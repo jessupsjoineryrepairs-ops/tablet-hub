@@ -70,6 +70,7 @@ async function fill(dev) {
 module.exports = {
   name: 'shelly',
   label: 'Shelly',
+  fields: [{ key: 'password', label: 'Shelly password', type: 'password' }],
   probePorts: [80],
   probe,
 

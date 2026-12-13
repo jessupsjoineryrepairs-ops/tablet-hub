@@ -70,6 +70,7 @@
   function statusText(d) {
     if (d.needs === 'pair') return 'Tap to pair';
     if (d.needs === 'credentials') return 'Tap to set up';
+    if (d.needs === 'update') return 'Needs a firmware update';
     if (!d.online) return d.error || 'Not responding';
     var s = d.state || {};
     if (d.kind === 'bridge') return s.lights != null ? s.lights + ' lights' : 'Connected';
@@ -220,11 +221,15 @@
       h += '<div class="help">' + esc(d.help || 'Pair this device to control it.') + '</div>' +
         '<div class="row"><button class="btn primary big" data-act="pair">Pair</button></div>';
     } else if (d.needs === 'credentials') {
-      h += '<div class="help">' + esc(d.help || 'This device needs a username and password.') + '</div>' +
-        (d.kind === 'camera' ? '<label class="block">Camera username<input id="credUser" autocomplete="off"></label>' : '') +
-        '<label class="block">Password<input id="credPass" type="password" autocomplete="off"></label>' +
-        (d.kind === 'camera' ? '<label class="block">Or the full stream address, if you know it (optional)<input id="credUrl" placeholder="rtsp://user:pass@192.168.1.50:554/stream1"></label>' : '') +
+      var fields = d.fields || [{ key: 'password', label: 'Password', type: 'password' }];
+      h += '<div class="help">' + esc(d.help || 'This device needs a password.') + '</div>' +
+        fields.map(function (f) {
+          return '<label class="block">' + esc(f.label) + '<input data-field="' + esc(f.key) + '" type="' + esc(f.type || 'text') + '"' +
+            (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') + ' autocomplete="off" autocapitalize="off"></label>';
+        }).join('') +
         '<div class="row"><button class="btn primary big" data-act="credentials">Connect</button></div>';
+    } else if (d.needs === 'update') {
+      h += '<div class="help">' + esc((d.info && d.info.note) || 'This device needs a firmware update in its own app.') + '</div>';
     } else {
       if (has(d, 'onoff')) {
         h += '<div class="row"><button class="btn big ' + (s.on ? 'on' : '') + '" data-act="power" data-val="1">On</button>' +
@@ -301,9 +306,9 @@
     }
     if (a === 'credentials') {
       b.disabled = true; b.textContent = 'Connecting…';
-      var cred = { password: $('credPass').value };
-      if ($('credUser')) cred.username = $('credUser').value;
-      if ($('credUrl') && $('credUrl').value.trim()) cred.url = $('credUrl').value.trim();
+      var cred = {};
+      var inputs = $('sheetBody').querySelectorAll('[data-field]');
+      for (var k = 0; k < inputs.length; k++) { if (inputs[k].value.trim()) cred[inputs[k].getAttribute('data-field')] = inputs[k].value.trim(); }
       return act(id, 'credentials', cred).then(function () { toast('Connected'); }, function () {}).then(function () { renderSheet(true); });
     }
     if (a === 'pair') {

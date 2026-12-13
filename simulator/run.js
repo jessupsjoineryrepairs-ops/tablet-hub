@@ -272,6 +272,97 @@ function plainTcp(ip, port, name) {
   servers.push(s);
 }
 
+// ---------- Tapo (KLAP) ----------
+const crypto = require('crypto');
+const TAPO_EMAIL = 'test@example.com', TAPO_PASS = 'tapo-pass';
+function tapo(ip, model, type, info) {
+  const sha256 = (b) => crypto.createHash('sha256').update(b).digest();
+  const sha1 = (b) => crypto.createHash('sha1').update(b).digest();
+  const auth = sha256(Buffer.concat([sha1(Buffer.from(TAPO_EMAIL)), sha1(Buffer.from(TAPO_PASS))]));
+  const st = devices[ip] = { type: 'tapo', info: Object.assign({ device_on: false, model, nickname: Buffer.from(info.name).toString('base64'), fw_ver: '1.3.0' }, info.extra) };
+  const sessions = {};
+  const raw = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const body = Buffer.concat(chunks);
+      const cookie = (req.headers.cookie || '').replace('TP_SESSIONID=', '');
+      const u = new URL(req.url, 'http://x');
+      if (u.pathname === '/app/handshake1') {
+        const remote = crypto.randomBytes(16), id = crypto.randomBytes(8).toString('hex');
+        sessions[id] = { local: body, remote, ok: false };
+        res.writeHead(200, { 'Set-Cookie': 'TP_SESSIONID=' + id + ';TIMEOUT=86400' });
+        return res.end(Buffer.concat([remote, sha256(Buffer.concat([body, remote, auth]))]));
+      }
+      const s = sessions[cookie];
+      if (!s) { res.writeHead(403); return res.end(); }
+      if (u.pathname === '/app/handshake2') {
+        s.ok = sha256(Buffer.concat([s.remote, s.local, auth])).equals(body);
+        res.writeHead(s.ok ? 200 : 403); return res.end();
+      }
+      if (u.pathname === '/app/request' && s.ok) {
+        const d = (pfx) => sha256(Buffer.concat([Buffer.from(pfx), s.local, s.remote, auth]));
+        const seqBuf = Buffer.alloc(4); seqBuf.writeInt32BE(Number(u.searchParams.get('seq')));
+        const key = d('lsk').slice(0, 16), iv = Buffer.concat([d('iv').slice(0, 12), seqBuf]);
+        const sig = d('ldk').slice(0, 28);
+        if (!sha256(Buffer.concat([sig, seqBuf, body.slice(32)])).equals(body.slice(0, 32))) { res.writeHead(400); return res.end(); }
+        const dc = crypto.createDecipheriv('aes-128-cbc', key, iv);
+        const reqJson = JSON.parse(Buffer.concat([dc.update(body.slice(32)), dc.final()]).toString());
+        let result = {};
+        if (reqJson.method === 'get_device_info') result = st.info;
+        if (reqJson.method === 'set_device_info') Object.assign(st.info, reqJson.params);
+        if (reqJson.method === 'get_current_power') result = { current_power: st.info.device_on ? 12 : 0 };
+        const ec = crypto.createCipheriv('aes-128-cbc', key, iv);
+        const ct = Buffer.concat([ec.update(JSON.stringify({ error_code: 0, result })), ec.final()]);
+        res.writeHead(200);
+        return res.end(Buffer.concat([sha256(Buffer.concat([sig, seqBuf, ct])), ct]));
+      }
+      res.writeHead(404); res.end();
+    });
+  });
+  raw.listen(80, ip);
+  servers.push(raw);
+  const sock = udpSocket(ip, 20002, () => {});
+  relay(20002, (m, r) => {
+    const reply = { error_code: 0, result: { device_type: type, device_model: model, ip, mac: info.mac, mgt_encrypt_schm: { encrypt_type: 'KLAP', http_port: 80, lv: 2 } } };
+    sock.send(Buffer.concat([Buffer.alloc(16), Buffer.from(JSON.stringify(reply))]), r.port, r.address);
+  });
+}
+
+// ---------- Nanoleaf ----------
+function nanoleaf(ip) {
+  const st = devices[ip] = { type: 'nanoleaf', pairing: false, token: null, on: true, bri: 70, hue: 30, sat: 80, mode: 'effect', effect: 'Northern Lights' };
+  httpDevice(ip, 16021, (req, reply, json) => {
+    const p = req.url;
+    if (p === '/api/v1/new' && req.method === 'POST') {
+      if (!st.pairing) return reply(403, '');
+      st.token = 'nltoken123';
+      return reply(200, { auth_token: st.token });
+    }
+    const m = /^\/api\/v1\/([^/]*)\/?(state|effects)?$/.exec(p);
+    if (!m || !st.token || m[1] !== st.token) return reply(401, '');
+    if (req.method === 'GET') {
+      return reply(200, { name: 'Shapes 4A2C', serialNo: 'S19124C8036', model: 'NL42', firmwareVersion: '9.2.4',
+        state: { on: { value: st.on }, brightness: { value: st.bri }, hue: { value: st.hue }, sat: { value: st.sat }, colorMode: st.mode },
+        effects: { select: st.mode === 'effect' ? st.effect : '*Solid*', effectsList: ['Northern Lights', 'Forest', 'Snowfall'] } });
+    }
+    if (m[2] === 'state') {
+      if (json.on) st.on = json.on.value;
+      if (json.brightness) st.bri = json.brightness.value;
+      if (json.hue) { st.hue = json.hue.value; st.sat = json.sat.value; st.mode = 'hs'; }
+      return reply(204, '');
+    }
+    if (m[2] === 'effects') { st.effect = json.select; st.mode = 'effect'; return reply(204, ''); }
+    reply(404, '');
+  });
+}
+
+function tapoCamera(ip) {
+  plainTcp(ip, 554, 'tapo camera');
+  const sock = udpSocket(ip, 20002, () => {});
+  relay(20002, (m, r) => sock.send(Buffer.concat([Buffer.alloc(16), Buffer.from(JSON.stringify({ error_code: 0, result: { device_type: 'SMART.IPCAMERA', device_model: 'C200', ip, mac: 'AA-BB-CC-00-00-28', mgt_encrypt_schm: { encrypt_type: 'AES', http_port: 443 } } }))]), r.port, r.address));
+}
+
 function start() {
   twinkly('127.0.0.10', 'Twinkly_Tree', '98:f4:ab:12:34:56');
   wiz('127.0.0.11', 'a8bb50aa0011', 'ESP01_SHRGB1C_31');
@@ -289,6 +380,10 @@ function start() {
   plainTcp('127.0.0.23', 6668, 'tuya');
   samsungTv('127.0.0.24');
   camera('127.0.0.25');
+  tapo('127.0.0.26', 'P110(UK)', 'SMART.TAPOPLUG', { name: 'Christmas tree', mac: 'AA-BB-CC-00-00-26' });
+  tapo('127.0.0.27', 'L530E(EU)', 'SMART.TAPOBULB', { name: 'Bedside lamp', mac: 'AA-BB-CC-00-00-27', extra: { brightness: 50, hue: 0, saturation: 100, color_temp: 2700 } });
+  tapoCamera('127.0.0.28');
+  nanoleaf('127.0.0.29');
   return { devices, close: () => servers.forEach((s) => { try { s.close(); } catch (e) {} }) };
 }
 
@@ -296,6 +391,6 @@ module.exports = { start, devices };
 
 if (require.main === module) {
   start();
-  console.log('Simulated devices running on 127.0.0.10 – 127.0.0.25.');
+  console.log('Simulated devices running on 127.0.0.10 – 127.0.0.29.');
   console.log('Run the hub with: HUB_DISCOVERY_TARGET=127.0.0.1 HUB_LOCAL_IP=127.0.0.1 node server.js');
 }

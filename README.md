@@ -12,8 +12,8 @@ app does. No extra box, no account, no cloud.
 
 | Type | Brands that work locally |
 |---|---|
-| Lights | **Twinkly** (on/off, brightness, colour, saved effects), Philips Hue, WiZ, LIFX, Govee*, Yeelight*, WLED, Shelly, Tasmota, TP-Link Kasa |
-| Plugs and switches | TP-Link Kasa (incl. power strips), Shelly, Tasmota, WiZ |
+| Lights | **Twinkly** (on/off, brightness, colour, saved effects), **Nanoleaf** (incl. effects), **Tapo bulbs and light strips**, Philips Hue, WiZ, LIFX, Govee*, Yeelight*, WLED, Shelly, Tasmota, TP-Link Kasa |
+| Plugs and switches | **Tapo plugs** (P100/P105/P110 with power use), TP-Link Kasa old and new (incl. power strips), Shelly, Tasmota, WiZ |
 | Speakers | Sonos, Google/Nest speakers, Chromecast |
 | TVs | Samsung (2016+), Roku and Roku TVs, Chromecast / Google TV |
 | Cameras | Any camera with RTSP or an HTTP snapshot: Tapo, Reolink, Eufy (RTSP on), Hikvision, Dahua/Amcrest, most ONVIF cameras |
@@ -22,12 +22,12 @@ app does. No extra box, no account, no cloud.
 
 **These can't be controlled locally** (they only work through their company's cloud). The hub
 still lists them under *Other things on your Wi-Fi*, with a note:
-Ring and Nest cameras and doorbells, Arlo, Blink, most Smart Life / Tuya devices, Tapo plugs and
-bulbs, newer Kasa models, Amazon Echo, LG TVs (not yet supported).
+Arlo, Ring and Nest cameras and doorbells, Blink, most Smart Life / Tuya devices, Tapo hubs and
+their sensors, Amazon Echo, LG TVs (not yet supported).
 
 ## Setting up the tablet
 
-**You need:** Android 7 or newer. To check: Settings → About tablet → Software information.
+**You need:** Android 7 or newer. Every Samsung Galaxy Tab A from 2016 on qualifies. To check: Settings → About tablet → Software information.
 
 1. **Clean it up (recommended).** Back up anything you want to keep, then factory reset it. Skip
    the Google account if you like. Connect it to your home Wi-Fi.
@@ -60,6 +60,11 @@ bulbs, newer Kasa models, Amazon Echo, LG TVs (not yet supported).
 
 ## Setting up particular devices
 
+- **Tapo plugs and bulbs:** tap any Tapo tile and enter the email and password you use in the Tapo app. You only do this once; every Tapo device then works. The password is turned into a login key on the tablet and isn't saved.
+- **Tapo cameras:** these use a separate *camera account*. In the Tapo app: camera → ⚙ → Advanced settings → Camera Account. Then tap the camera tile here and enter that username and password.
+- **Nanoleaf:** tap the tile, hold the power button on the Nanoleaf controller for 5–7 seconds until the lights flash, then tap **Pair**.
+- **Arlo:** can't be shown or controlled. Arlo cameras only talk to Arlo's cloud.
+- **eero:** eero has no local control. To check that everything was found, compare with the device list in the eero app (Home → devices).
 - **Philips Hue:** tap the bridge tile, press the round button on top of the bridge, then tap **Pair**. Each Hue light appears in its Hue room.
 - **Cameras:** tap the camera tile and enter the camera's username and password. On Tapo, first create a *Camera Account* in the Tapo app (camera settings → Advanced settings). If it still can't connect, paste the camera's RTSP address.
 - **Samsung TV:** the first time you press a button, the TV asks whether to allow *Wall Tablet Hub*. Choose Allow. To switch the TV *on* from the hub, turn on *Power On with Mobile* in the TV's network settings.

@@ -7,9 +7,9 @@ const mdns = require('./mdns');
 const onvif = require('./onvif');
 
 // Ports we knock on during the subnet sweep, and what an open port suggests.
-const SWEEP_PORTS = [80, 554, 1400, 6668, 8001, 8008, 8060, 9999, 55443, 3000, 7000];
+const SWEEP_PORTS = [80, 554, 1400, 2020, 6668, 8001, 8008, 8060, 9999, 16021, 55443, 3000, 7000];
 const PORT_HINT = {
-  554: 'Camera (RTSP)', 1400: 'Sonos', 6668: 'Smart Life / Tuya device', 8001: 'Samsung TV', 8008: 'Google Cast',
+  554: 'Camera (RTSP)', 2020: 'Camera (ONVIF)', 16021: 'Nanoleaf', 1400: 'Sonos', 6668: 'Smart Life / Tuya device', 8001: 'Samsung TV', 8008: 'Google Cast',
   8060: 'Roku', 9999: 'TP-Link Kasa', 55443: 'Yeelight', 3000: 'LG TV', 7000: 'AirPlay device',
 };
 // Brands that only work through their own cloud: say so instead of leaving people guessing.
@@ -18,12 +18,13 @@ const CLOUD_ONLY = [
   [/\bnest\b|google home/i, 'Nest cameras, doorbells and thermostats only work through Google\'s cloud.'],
   [/tuya|smart ?life|6668/i, 'Smart Life / Tuya devices are normally cloud-only. Local control needs a device key from Tuya\'s developer site.'],
   [/tapo/i, 'Tapo plugs and bulbs use TP-Link\'s cloud login. Tapo cameras can be added with a camera account.'],
-  [/arlo|blink/i, 'Arlo and Blink cameras only work through their own apps.'],
+  [/arlo|blink|netgear/i, 'Arlo and Blink cameras only work through their own apps and cloud, so they can\'t be shown or controlled here.'],
+  [/eero/i, 'This is part of your eero Wi-Fi system.'],
   [/\becho\b|amazon|alexa|amzn/i, 'Amazon Echo speakers can\'t be controlled locally.'],
   [/apple tv|airplay|homepod/i, 'Apple devices can\'t be controlled from Android without pairing via AirPlay (not supported yet).'],
   [/\bLG\b|webos/, 'LG webOS TVs are not supported yet.'],
 ];
-const MDNS_SERVICES = ['_googlecast._tcp.local', '_hue._tcp.local', '_shelly._tcp.local', '_wled._tcp.local', '_sonos._tcp.local',
+const MDNS_SERVICES = ['_googlecast._tcp.local', '_nanoleafapi._tcp.local', '_hue._tcp.local', '_shelly._tcp.local', '_wled._tcp.local', '_sonos._tcp.local',
   '_hap._tcp.local', '_http._tcp.local', '_airplay._tcp.local', '_spotify-connect._tcp.local', '_amzn-wplay._tcp.local', '_ipp._tcp.local'];
 
 async function sweep(subnet, onProgress) {

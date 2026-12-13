@@ -110,6 +110,46 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.strictEqual(r.headers.get('content-type'), 'image/jpeg');
   });
 
+  await t.test('Tapo: asks for the app login once, then controls plug and bulb', async () => {
+    const s0 = await j('GET', '/api/state');
+    const plug = s0.devices.find((d) => d.id === 'tapo-aabbcc000026');
+    assert.ok(plug, 'Tapo plug found');
+    assert.strictEqual(plug.needs, 'credentials');
+    const cam = s0.devices.find((d) => d.id === 'camera-127-0-0-28');
+    assert.ok(cam && /Tapo camera/.test(cam.name), 'Tapo camera found by discovery');
+    const wrong = await act('tapo-aabbcc000026', 'credentials', { username: 'test@example.com', password: 'nope' });
+    assert.strictEqual(wrong.ok, false);
+    const right = await act('tapo-aabbcc000026', 'credentials', { username: 'test@example.com', password: 'tapo-pass' });
+    assert.ok(right.ok, right.error);
+    await act('tapo-aabbcc000026', 'power', true);
+    assert.strictEqual(sim.devices['127.0.0.26'].info.device_on, true);
+    // The bulb uses the saved login without asking again.
+    const r = await act('tapo-aabbcc000027', 'color', '#00ff00');
+    assert.ok(r.ok, r.error);
+    assert.strictEqual(sim.devices['127.0.0.27'].info.hue, 120);
+    const s1 = await j('GET', '/api/state');
+    const bulb = s1.devices.find((d) => d.id === 'tapo-aabbcc000027');
+    assert.strictEqual(bulb.name, 'Bedside lamp');
+    assert.strictEqual(bulb.kind, 'light');
+    assert.strictEqual(bulb.state.color, '#00ff00');
+    const saved = JSON.parse(fs.readFileSync(path.join(dataDir, 'store.json'), 'utf8'));
+    assert.ok(!JSON.stringify(saved).includes('tapo-pass'), 'password is not stored');
+  });
+
+  await t.test('Nanoleaf: pairing, then effects and colour', async () => {
+    const id = (await j('GET', '/api/state')).devices.find((d) => d.adapter === 'nanoleaf').id;
+    assert.strictEqual((await act(id, 'pair')).ok, false);
+    sim.devices['127.0.0.29'].pairing = true;
+    assert.ok((await act(id, 'pair')).ok);
+    await act(id, 'effect', 'Forest');
+    assert.strictEqual(sim.devices['127.0.0.29'].effect, 'Forest');
+    await act(id, 'color', '#0000ff');
+    assert.strictEqual(sim.devices['127.0.0.29'].hue, 240);
+    const d = (await j('GET', '/api/state')).devices.find((x) => x.id === id);
+    assert.strictEqual(d.needs, null);
+    assert.strictEqual(d.state.effects.length, 3);
+  });
+
   await t.test('rename and room survive a restart (saved to disk)', async () => {
     await act('kasa-50c7bf000013', 'rename', 'Kettle plug');
     await act('kasa-50c7bf000013', 'room', 'Kitchen');

@@ -1,0 +1,92 @@
+'use strict';
+// Nanoleaf panels, Shapes, Lines, Canvas, Elements and Essentials: local "OpenAPI" on port 16021.
+// Pairing: hold the power button on the controller for 5–7 seconds until the lights flash, then tap Pair.
+
+const net = require('../core/net');
+const { hexToRgb, rgbToHsv, hsvToRgb, rgbToHex, clamp } = require('../core/color');
+
+const PORT = 16021;
+function base(dev) { return 'http://' + dev.ip + ':' + (dev.port || PORT) + '/api/v1'; }
+
+function fromInfo(dev, info) {
+  const s = info.state || {};
+  const st = {
+    on: !!(s.on && s.on.value),
+    brightness: s.brightness ? s.brightness.value : undefined,
+    color: null,
+  };
+  if (s.colorMode === 'hs' && s.hue) {
+    const c = hsvToRgb(s.hue.value, (s.sat ? s.sat.value : 100) / 100, 1);
+    st.color = rgbToHex(c.r, c.g, c.b);
+  }
+  if (info.effects) {
+    st.effect = info.effects.select && info.effects.select !== '*Solid*' && info.effects.select !== '*Static*' ? info.effects.select : null;
+    st.effects = (info.effects.effectsList || []).map((n) => ({ id: n, name: n }));
+  }
+  return st;
+}
+
+function device(ip, port, txt, name) {
+  const idPart = String((txt && txt.id) || ip).toLowerCase().replace(/[^0-9a-z]/g, '');
+  return {
+    id: 'nanoleaf-' + idPart, adapter: 'nanoleaf', kind: 'light', ip, port: port || PORT,
+    name: name || 'Nanoleaf', caps: ['onoff', 'brightness', 'color', 'effects', 'pair'],
+    info: { model: (txt && txt.md) || 'Nanoleaf', firmware: txt && txt.srcvers },
+  };
+}
+
+module.exports = {
+  name: 'nanoleaf',
+  label: 'Nanoleaf',
+  help: 'Hold the power button on the Nanoleaf controller for 5–7 seconds until the lights start flashing, then tap Pair within 30 seconds.',
+
+  mdnsServices: ['_nanoleafapi._tcp.local'],
+  fromMdns(svc) { return device(svc.ip, svc.port, svc.txt, svc.name); },
+
+  probePorts: [PORT],
+  async probe(ip, port, hints) {
+    // The API answers 401/403/404 without a token, which is enough to recognise it.
+    const r = await net.request('GET', 'http://' + ip + ':' + (port || PORT) + '/api/v1/', { timeout: 1500 });
+    if (![401, 403, 404].includes(r.status)) return null;
+    return device(ip, port, null, (hints && hints.name) || 'Nanoleaf');
+  },
+
+  async refresh(dev) {
+    if (!dev.config.token) { dev.needs = 'pair'; return; }
+    try {
+      const info = await net.getJson(base(dev) + '/' + dev.config.token + '/');
+      dev.needs = null;
+      if (info.name) dev.defaultName = info.name;
+      dev.info = Object.assign({}, dev.info, { model: info.model, firmware: info.firmwareVersion, serial: info.serialNo });
+      dev.state = Object.assign({}, dev.state, fromInfo(dev, info));
+    } catch (e) {
+      if (e.status === 401) { dev.config.token = null; dev.needs = 'pair'; throw new Error('Nanoleaf needs pairing again'); }
+      throw e;
+    }
+  },
+  refreshWhileUnpaired: false,
+
+  async action(dev, action, value) {
+    if (action === 'pair') {
+      const r = await net.request('POST', base(dev) + '/new', { body: '' });
+      if (r.status === 200) {
+        dev.config.token = JSON.parse(r.body).auth_token;
+        dev.needs = null;
+        return;
+      }
+      throw new Error('Hold the power button on the Nanoleaf for 5–7 seconds until the lights flash, then tap Pair again.');
+    }
+    if (!dev.config.token) throw new Error('Pair the Nanoleaf first');
+    const put = (path, body) => net.request('PUT', base(dev) + '/' + dev.config.token + path, { body }).then((r) => {
+      if (r.status >= 300) throw Object.assign(new Error('Nanoleaf said ' + r.status), { status: r.status });
+    });
+    if (action === 'power') return put('/state', { on: { value: !!value } });
+    if (action === 'brightness') return put('/state', { on: { value: true }, brightness: { value: clamp(value, 1, 100) | 0, duration: 1 } });
+    if (action === 'color') {
+      const c = hexToRgb(value), hsv = rgbToHsv(c.r, c.g, c.b);
+      return put('/state', { on: { value: true }, hue: { value: Math.round(hsv.h) }, sat: { value: Math.round(hsv.s * 100) } });
+    }
+    if (action === 'effect') return put('/effects', { select: String(value) });
+    throw new Error('Unknown action ' + action);
+  },
+};

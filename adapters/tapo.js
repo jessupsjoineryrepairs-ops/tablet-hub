@@ -1,0 +1,237 @@
+'use strict';
+// TP-Link Tapo plugs, bulbs, light strips and switches, and newer Kasa devices.
+// They are found with a UDP broadcast on port 20002 and controlled locally over the
+// "KLAP" protocol, which needs your Tapo / TP-Link account email and password.
+// Those are only used here on the tablet to make a login key; they are never sent anywhere.
+// Tapo cameras found this way are handed to the camera adapter (they use a camera account).
+
+const crypto = require('crypto');
+const net = require('../core/net');
+const store = require('../core/store');
+const { hexToRgb, rgbToHsv, hsvToRgb, rgbToHex, clamp } = require('../core/color');
+
+const DISCOVERY_PORT = Number(process.env.HUB_TAPO_DISCOVERY_PORT || 20002);
+// Fixed discovery request used by TP-Link's own apps.
+const DISCOVERY_QUERY = Buffer.from('020000010000000000000000463cb5d3', 'hex');
+
+const sha256 = (b) => crypto.createHash('sha256').update(b).digest();
+const sha1 = (b) => crypto.createHash('sha1').update(b).digest();
+const md5 = (b) => crypto.createHash('md5').update(b).digest();
+const cat = (...a) => Buffer.concat(a.map((x) => (Buffer.isBuffer(x) ? x : Buffer.from(x))));
+
+// Login keys. v2 is used by Tapo ("SMART.*") devices, v1 by newer Kasa ("IOT.*") devices.
+function authHashes(email, password) {
+  return {
+    v1: md5(cat(md5(email), md5(password))).toString('hex'),
+    v2: sha256(cat(sha1(email), sha1(password))).toString('hex'),
+  };
+}
+// Devices that were never set up in the app accept these.
+const BLANK = authHashes('', '');
+const KASA_DEFAULT = authHashes('kasa@tp-link.net', 'kasaSetup');
+
+function savedKeys() {
+  const t = store.load().settings.tplink;
+  return t && t.v1 ? t : null;
+}
+
+// ---------- KLAP session ----------
+const sessions = new Map(); // ip -> session
+
+function url(dev, path) { return 'http://' + dev.ip + ':' + (dev.port || 80) + path; }
+
+async function handshake(dev, keys) {
+  const local = crypto.randomBytes(16);
+  const r1 = await net.request('POST', url(dev, '/app/handshake1'), { body: local, raw: true, headers: { 'Content-Type': 'application/octet-stream' } });
+  if (r1.status !== 200 || r1.body.length < 48) throw new Error('Tapo handshake failed (' + r1.status + ')');
+  const cookie = String((r1.headers['set-cookie'] || [''])[0]).split(';')[0];
+  const remote = r1.body.slice(0, 16), serverHash = r1.body.slice(16, 48);
+  const prefer = dev.config.lv === 1 ? ['v1', 'v2'] : ['v2', 'v1'];
+  const candidates = [];
+  for (const k of [keys, BLANK, KASA_DEFAULT].filter(Boolean)) for (const v of prefer) candidates.push(Buffer.from(k[v], 'hex'));
+  const auth = candidates.find((a) => sha256(cat(local, remote, a)).equals(serverHash));
+  if (!auth) {
+    const err = new Error(keys ? 'Your Tapo email or password was not accepted by this device.' : 'Enter your Tapo app email and password.');
+    err.needsCredentials = true;
+    throw err;
+  }
+  const r2 = await net.request('POST', url(dev, '/app/handshake2'), {
+    body: sha256(cat(remote, local, auth)), raw: true, headers: { Cookie: cookie, 'Content-Type': 'application/octet-stream' },
+  });
+  if (r2.status !== 200) throw new Error('Tapo handshake step 2 failed (' + r2.status + ')');
+  const ivFull = sha256(cat('iv', local, remote, auth));
+  const s = {
+    cookie, key: sha256(cat('lsk', local, remote, auth)).slice(0, 16), iv: ivFull.slice(0, 12),
+    seq: ivFull.readInt32BE(28), sig: sha256(cat('ldk', local, remote, auth)).slice(0, 28),
+    expires: Date.now() + 20 * 3600 * 1000,
+  };
+  sessions.set(dev.ip, s);
+  return s;
+}
+
+function encrypt(s, plain) {
+  s.seq = s.seq === 2147483647 ? -2147483648 : s.seq + 1;
+  const seqBuf = Buffer.alloc(4);
+  seqBuf.writeInt32BE(s.seq);
+  const c = crypto.createCipheriv('aes-128-cbc', s.key, cat(s.iv, seqBuf));
+  const ct = cat(c.update(plain), c.final());
+  return { seq: s.seq, seqBuf, body: cat(sha256(cat(s.sig, seqBuf, ct)), ct) };
+}
+function decrypt(s, seqBuf, body) {
+  const d = crypto.createDecipheriv('aes-128-cbc', s.key, cat(s.iv, seqBuf));
+  return cat(d.update(body.slice(32)), d.final()).toString('utf8');
+}
+
+// Send one JSON request over KLAP; logs in again if the session has expired.
+async function klapRequest(dev, obj, retry = true) {
+  let s = sessions.get(dev.ip);
+  if (!s || s.expires < Date.now()) s = await handshake(dev, savedKeys());
+  const e = encrypt(s, JSON.stringify(obj));
+  const r = await net.request('POST', url(dev, '/app/request?seq=' + e.seq), {
+    body: e.body, raw: true, headers: { Cookie: s.cookie, 'Content-Type': 'application/octet-stream' },
+  });
+  if (r.status !== 200) {
+    sessions.delete(dev.ip);
+    if (retry) return klapRequest(dev, obj, false);
+    throw new Error('Tapo request failed (' + r.status + ')');
+  }
+  return JSON.parse(decrypt(s, e.seqBuf, r.body));
+}
+
+async function smart(dev, method, params) {
+  const req = { method, request_time_milis: Date.now(), terminal_uuid: 'd2FsbC10YWJsZXQtaHViLTAwMQ==' };
+  if (params) req.params = params;
+  const r = await klapRequest(dev, req);
+  if (r.error_code !== 0) throw new Error('Tapo error ' + r.error_code);
+  return r.result || {};
+}
+
+// ---------- Device info ----------
+function b64(s) { try { return Buffer.from(String(s || ''), 'base64').toString('utf8'); } catch (e) { return s; } }
+
+function applyInfo(dev, i) {
+  const st = { on: !!i.device_on };
+  if (i.brightness !== undefined) st.brightness = i.brightness;
+  if (i.hue !== undefined && !i.color_temp && i.saturation) {
+    const c = hsvToRgb(i.hue, i.saturation / 100, 1);
+    st.color = rgbToHex(c.r, c.g, c.b);
+  } else st.color = null;
+  dev.state = Object.assign({}, dev.state, st);
+  const caps = ['onoff'];
+  if (i.brightness !== undefined) caps.push('brightness');
+  if (i.hue !== undefined) caps.push('color');
+  dev.caps = caps;
+  dev.kind = caps.length > 1 || /BULB|LIGHT/.test(dev.info.type || '') ? 'light' : 'plug';
+  if (i.nickname) dev.defaultName = b64(i.nickname);
+  dev.info = Object.assign({}, dev.info, { model: i.model || dev.info.model, firmware: i.fw_ver });
+}
+
+function fromDiscovery(r, address) {
+  const type = r.device_type || '';
+  const model = r.device_model || '';
+  const ip = r.ip || address;
+  const mac = String(r.mac || '').toLowerCase().replace(/[^0-9a-f]/g, '');
+  const schm = r.mgt_encrypt_schm || {};
+  if (/IPCAMERA|DOORBELL/.test(type)) {
+    return {
+      id: 'camera-' + ip.replace(/\./g, '-'), adapter: 'camera', kind: 'camera', ip, name: 'Tapo camera ' + model.replace(/\(.*\)/, '').trim(),
+      caps: ['snapshot'], info: { model, mac: r.mac },
+    };
+  }
+  if (/HUB/.test(type)) return null; // Tapo hubs (H100/H200) are not supported yet; shown as "other"
+  if (schm.encrypt_type && schm.encrypt_type !== 'KLAP') {
+    return {
+      id: 'tapo-' + mac, adapter: 'tapo', kind: 'plug', ip, name: 'Tapo ' + model, caps: [],
+      info: { model, mac: r.mac, type, note: 'This device has old firmware. Update it in the Tapo app, then scan again.' },
+      needs: 'update',
+    };
+  }
+  return {
+    id: 'tapo-' + mac, adapter: 'tapo', kind: /BULB|STRIP/i.test(type + model) || /^L\d/.test(model) ? 'light' : 'plug',
+    ip, port: schm.http_port || 80, name: (/KASA|IOT/.test(type) ? 'Kasa ' : 'Tapo ') + model.replace(/\(.*\)/, '').trim(),
+    caps: ['onoff'], info: { model, mac: r.mac, type },
+    config: { lv: /^IOT\./.test(type) ? 1 : (schm.lv || 2), iot: /^IOT\./.test(type) },
+  };
+}
+
+module.exports = {
+  name: 'tapo',
+  label: 'TP-Link Tapo / Kasa',
+  help: 'Enter the email and password you use in the Tapo (or Kasa) app. They are only used on this tablet, to make a login key, and are not saved as they are. All your Tapo devices use the same login.',
+  fields: [{ key: 'username', label: 'Tapo app email', type: 'email' }, { key: 'password', label: 'Tapo app password', type: 'password' }],
+
+  async discover(ctx) {
+    const replies = await net.udpCollect({ targets: net.broadcastTargets(ctx.localIp), port: DISCOVERY_PORT, payload: DISCOVERY_QUERY, wait: 2500 });
+    const found = new Map();
+    for (const r of replies) {
+      if (r.msg.length <= 16) continue;
+      let j;
+      try { j = JSON.parse(r.msg.slice(16).toString('utf8')); } catch (e) { continue; }
+      const d = j && j.result && fromDiscovery(j.result, r.address);
+      if (d && !found.has(d.id)) found.set(d.id, d);
+    }
+    return Array.from(found.values());
+  },
+
+  async refresh(dev) {
+    if (dev.needs === 'update') return;
+    try {
+      if (dev.config.iot) {
+        // Newer Kasa: the classic Kasa commands, carried over KLAP.
+        const kasa = require('./kasa');
+        const s = (await klapRequest(dev, { system: { get_sysinfo: {} } })).system.get_sysinfo;
+        const me = kasa._test.sysinfoToDevices(dev.ip, s)[0];
+        dev.state = Object.assign({}, dev.state, me.state);
+        dev.caps = me.caps; dev.kind = me.kind;
+        dev.config = Object.assign({}, dev.config, me.config);
+        if (s.alias) dev.defaultName = s.alias;
+      } else {
+        applyInfo(dev, await smart(dev, 'get_device_info'));
+        if (/P110|P115|P125|KP125M/.test(dev.info.model || '')) {
+          const p = await smart(dev, 'get_current_power').catch(() => null);
+          if (p && p.current_power !== undefined) dev.state = Object.assign({}, dev.state, { power: p.current_power });
+        }
+      }
+      dev.needs = null;
+    } catch (e) {
+      if (e.needsCredentials) { dev.needs = 'credentials'; dev.error = null; return; }
+      throw e;
+    }
+  },
+  refreshWhileUnpaired: true,
+
+  async action(dev, action, value) {
+    if (action === 'credentials') {
+      const v = value || {};
+      if (!v.username || !v.password) throw new Error('Enter both the email and the password.');
+      const keys = authHashes(String(v.username).trim(), String(v.password));
+      sessions.delete(dev.ip);
+      await handshake(dev, keys); // throws if this device doesn't accept them
+      const db = store.load();
+      db.settings.tplink = { v1: keys.v1, v2: keys.v2, email: String(v.username).trim().replace(/^(.).*(@.*)$/, '$1…$2') };
+      store.save();
+      sessions.clear();
+      dev.needs = null;
+      return;
+    }
+    if (dev.config.iot) {
+      let cmd;
+      if (action === 'power') cmd = { system: { set_relay_state: { state: value ? 1 : 0 } } };
+      else if (action === 'brightness') cmd = { 'smartlife.iot.dimmer': { set_brightness: { brightness: clamp(value, 1, 100) | 0 } } };
+      else throw new Error('Unknown action ' + action);
+      await klapRequest(dev, cmd);
+      return;
+    }
+    let params;
+    if (action === 'power') params = { device_on: !!value };
+    else if (action === 'brightness') params = { device_on: true, brightness: clamp(value, 1, 100) | 0 };
+    else if (action === 'color') {
+      const c = hexToRgb(value), hsv = rgbToHsv(c.r, c.g, c.b);
+      params = { device_on: true, hue: Math.round(hsv.h), saturation: Math.max(1, Math.round(hsv.s * 100)), color_temp: 0 };
+    } else throw new Error('Unknown action ' + action);
+    await smart(dev, 'set_device_info', params);
+  },
+
+  // Tapo hubs and any device that answered discovery but we couldn't use.
+  _test: { authHashes, encrypt, decrypt, fromDiscovery, sessions },
+};

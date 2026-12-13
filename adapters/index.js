@@ -3,7 +3,9 @@
 const list = [
   require('./twinkly'),
   require('./wiz'),
+  require('./tapo'),
   require('./kasa'),
+  require('./nanoleaf'),
   require('./govee'),
   require('./lifx'),
   require('./yeelight'),

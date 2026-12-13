@@ -65,6 +65,11 @@ function hide(url) { return url.replace(/\/\/[^@/]*@/, '//***@').replace(/passwo
 module.exports = {
   name: 'camera',
   label: 'Camera',
+  fields: [
+    { key: 'username', label: 'Camera username' },
+    { key: 'password', label: 'Camera password', type: 'password' },
+    { key: 'url', label: 'Or the full stream address, if you know it (optional)', placeholder: 'rtsp://user:pass@192.168.4.50:554/stream1' },
+  ],
   help: 'Enter the camera account username and password. Tapo: create a "Camera Account" in the Tapo app (Camera settings → Advanced). Eufy: turn on RTSP in the Eufy app. Ring, Nest, Arlo and Blink cannot be shown here.',
 
   // Found by the RTSP port sweep or ONVIF discovery (see discovery/).

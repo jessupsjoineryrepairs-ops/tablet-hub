@@ -89,7 +89,7 @@ class Registry extends EventEmitter {
       id: dev.id, adapter: dev.adapter, brand: adapter.label || dev.adapter, kind: dev.kind, ip: dev.ip,
       name: dev.name, defaultName: dev.defaultName, room: dev.room, hidden: dev.hidden,
       parentId: dev.parentId, caps: dev.caps, state: dev.state, online: dev.online, needs: dev.needs,
-      error: dev.error, info: dev.info, lastSeen: dev.lastSeen, help: adapter.help || null,
+      error: dev.error, info: dev.info, lastSeen: dev.lastSeen, help: adapter.help || null, fields: adapter.fields || null,
     };
   }
 
@@ -101,9 +101,12 @@ class Registry extends EventEmitter {
       if (!adapter.refreshWhileUnpaired) return;
     }
     this.busy.add(dev.id);
-    const before = JSON.stringify([dev.state, dev.online, dev.needs, dev.error]);
+    const before = JSON.stringify([dev.state, dev.online, dev.needs, dev.error, dev.name]);
+    const oldDefault = dev.defaultName;
     try {
       const children = await adapter.refresh(dev, this.ctx(dev));
+      // Use the name set in the brand's own app, unless it was renamed here.
+      if (dev.defaultName !== oldDefault && dev.name === oldDefault) dev.name = dev.defaultName;
       dev.online = true;
       dev.error = null;
       dev.lastSeen = Date.now();
@@ -114,7 +117,7 @@ class Registry extends EventEmitter {
     } finally {
       this.busy.delete(dev.id);
     }
-    if (JSON.stringify([dev.state, dev.online, dev.needs, dev.error]) !== before) {
+    if (JSON.stringify([dev.state, dev.online, dev.needs, dev.error, dev.name]) !== before) {
       this._persist(dev);
       this.emit('change', dev);
     }
