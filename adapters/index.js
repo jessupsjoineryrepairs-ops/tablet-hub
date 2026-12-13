@@ -20,6 +20,7 @@ const list = [
   require('./camera'),
   require('./arlo'),
   require('./eero'),
+  require('./sensibo'),
   { name: 'unknown', label: 'Other device' },
 ];
 

@@ -386,6 +386,8 @@ function start() {
   nanoleaf('127.0.0.29');
   eeroCloud('127.0.0.40');
   arloCloud('127.0.0.41', '127.0.0.42');
+  sensiboCloud('127.0.0.43');
+  fakeClaude('127.0.0.44');
   return { devices, close: () => servers.forEach((s) => { try { s.close(); } catch (e) {} }) };
 }
 
@@ -460,5 +462,88 @@ function arloCloud(authIp, apiIp) {
       return reply(200, { success: true, data: { properties: { mode: st.mode }, revision: st.revision } });
     }
     reply(200, { success: true, data: {} });
+  });
+}
+
+// ---------- Sensibo cloud (heat pump), for tests only: HUB_SENSIBO_API=http://127.0.0.43:8081 ----------
+function sensiboCloud(ip) {
+  const temps = (a, b) => { const v = []; for (let t = a; t <= b; t++) v.push(t); return v; };
+  const pod = {
+    id: 'P1', room: { name: 'Lounge heat pump' }, macAddress: 'aa:bb:cc:00:00:43', productModel: 'skyv2', firmwareVersion: 'SKY30046',
+    temperatureUnit: 'C', connectionStatus: { isAlive: true }, timer: null,
+    acState: { on: false, mode: 'heat', targetTemperature: 20, temperatureUnit: 'C', fanLevel: 'auto', swing: 'stopped' },
+    measurements: { temperature: 18.4, humidity: 55, feelsLike: 17.9 },
+    remoteCapabilities: { modes: {
+      heat: { temperatures: { C: { values: temps(16, 30) } }, fanLevels: ['low', 'medium', 'high', 'auto'], swing: ['stopped', 'rangeFull'] },
+      cool: { temperatures: { C: { values: temps(18, 30) } }, fanLevels: ['low', 'medium', 'high', 'auto'], swing: ['stopped', 'rangeFull'] },
+      dry: { temperatures: { C: { values: temps(18, 30) } }, fanLevels: ['auto'], swing: ['stopped'] },
+      fan: { fanLevels: ['low', 'medium', 'high'], swing: ['stopped', 'rangeFull'] },
+    } },
+  };
+  const st = devices[ip] = { type: 'sensibo', key: 'sensibo-key', pod, calls: [] };
+  httpDevice(ip, 8081, (req, reply, json) => {
+    const u = new URL(req.url, 'http://x');
+    if (u.searchParams.get('apiKey') !== st.key) return reply(403, { status: 'error', reason: 'Bad API key' });
+    st.calls.push(req.method + ' ' + u.pathname);
+    if (u.pathname === '/api/v2/users/me/pods') return reply(200, { status: 'success', result: [pod] });
+    if (u.pathname === '/api/v2/pods/P1/acStates' && req.method === 'POST') {
+      pod.acState = Object.assign({}, json.acState);
+      return reply(200, { status: 'success', result: { status: 'Success', acState: pod.acState } });
+    }
+    if (u.pathname === '/api/v1/pods/P1/timer/') {
+      if (req.method === 'PUT') pod.timer = { isEnabled: true, targetTime: new Date(Date.now() + json.minutesFromNow * 60000).toISOString(), acState: json.acState };
+      if (req.method === 'DELETE') pod.timer = null;
+      return reply(200, { status: 'success', result: pod.timer || {} });
+    }
+    reply(404, { status: 'error', reason: 'not found' });
+  });
+}
+
+// ---------- A scripted stand-in for the Claude API, for tests only: HUB_ANTHROPIC_URL=http://127.0.0.44:8081 ----------
+// It answers a few fixed requests the way Claude would, using the tools the hub offers.
+function fakeClaude(ip) {
+  const st = devices[ip] = { type: 'claude', key: 'test-anthropic-key', requests: [] };
+  let n = 0;
+  const msg = (content, stop) => ({
+    id: 'msg_' + (++n), type: 'message', role: 'assistant', model: 'claude-opus-5-5', content, stop_reason: stop,
+    stop_sequence: null, usage: { input_tokens: 100, output_tokens: 20 },
+  });
+  const tool = (name, input) => ({ type: 'tool_use', id: 'toolu_' + (++n), name, input });
+  const text = (t) => ({ type: 'text', text: t });
+  httpDevice(ip, 8081, (req, reply, body) => {
+    if (!req.url.startsWith('/v1/messages')) return reply(404, { type: 'error', error: { type: 'not_found_error', message: 'nope' } });
+    const key = req.headers['x-api-key'] || String(req.headers.authorization || '').replace(/^Bearer /, '');
+    if (key !== st.key) return reply(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
+    st.requests.push({ headers: req.headers, body });
+    const msgs = body.messages;
+    const last = msgs[msgs.length - 1];
+    // After tool results, say what happened (or report errors).
+    if (last.content.some((b) => b.type === 'tool_result')) {
+      const errs = last.content.filter((b) => b.is_error);
+      return reply(200, msg([text(errs.length ? 'That didn\'t work: ' + errs.map((e) => e.content).join('; ') : 'Done.')], 'end_turn'));
+    }
+    const snap = last.content[0].text;
+    const said = last.content[last.content.length - 1].text.toLowerCase();
+    const idOf = (re) => { const m = new RegExp('"id":"(' + re + ')"').exec(snap); return m && m[1]; };
+    const heat = idOf('sensibo-[^"]+');
+    const tree = idOf('twinkly-[^"]+');
+    if (/heat pump to (\d+)/.test(said)) {
+      const t = Number(/heat pump to (\d+)/.exec(said)[1]);
+      return reply(200, msg([text('On it.'), tool('control_device', { device_id: heat, action: 'climate', value: { on: true, mode: 'heat', targetTemperature: t } }),
+        tool('control_device', { device_id: tree, action: 'power', value: true })], 'tool_use'));
+    }
+    if (/save .* as cosy/.test(said)) return reply(200, msg([tool('save_scene', { name: 'Cosy', device_ids: [heat, tree] })], 'tool_use'));
+    if (/every weekday/.test(said)) {
+      return reply(200, msg([tool('save_schedule', { name: 'Warm up before work', time: '06:30', days: [1, 2, 3, 4, 5],
+        step: { device_id: heat, action: 'climate', value: { on: true, mode: 'heat', targetTemperature: 21 } } })], 'tool_use'));
+    }
+    if (/internet off for sam/.test(said)) {
+      const grp = /"id":"(eerogroup-[^"]+)","name":"Sam"/.exec(snap)[1];
+      return reply(200, msg([tool('control_device', { device_id: grp, action: 'power', value: false })], 'tool_use'));
+    }
+    if (/turn it off in an hour/.test(said)) return reply(200, msg([tool('control_device', { device_id: heat, action: 'timer', value: { minutes: 60, on: false } })], 'tool_use'));
+    if (/nonsense mode/.test(said)) return reply(200, msg([tool('control_device', { device_id: heat, action: 'climate', value: { mode: 'turbo' } })], 'tool_use'));
+    if (/something bad/.test(said)) return reply(200, msg([], 'refusal'));
+    return reply(200, msg([text('Which device do you mean?')], 'end_turn'));
   });
 }

@@ -1,0 +1,439 @@
+'use strict';
+// "Talk to your home": Claude understands what you say or type, and the hub does it.
+// Claude can only use the tools below (control a device, run/save scenes, make schedules),
+// and the hub checks every request before doing it. Turning off someone's internet,
+// disarming cameras or removing a device always asks you "yes / no" first.
+//
+// Uses the Claude API (Messages API with tool use). The tools run here on the tablet,
+// because only the tablet can reach your devices.
+
+const Anthropic = require('@anthropic-ai/sdk');
+const store = require('./store');
+const { sensitiveReason, DAY_NAMES } = require('./automation');
+
+const DEFAULT_MODEL = 'claude-opus-5-5';
+const MAX_ROUNDS = 12; // tool rounds per request, so a confused reply can't loop forever
+const IDLE_MS = 15 * 60000; // forget the conversation after 15 quiet minutes
+const MAX_MESSAGES = 60;
+
+const DEVICE_ACTIONS = ['power', 'brightness', 'color', 'effect', 'volume', 'play', 'pause', 'next', 'key', 'mode', 'climate', 'timer'];
+
+const SYSTEM = `You are the voice of a smart home hub: a wall-mounted tablet in the user's home. People speak or type short requests, and you carry them out with the tools.
+
+How to work:
+- Each user message starts with a snapshot of the home: the current local time, every device with its id, state and options, the saved scenes and the schedules. Use the ids from the snapshot exactly.
+- Do what was asked with the fewest tool calls. If the request names several devices, call the tools for all of them in one go.
+- If a request is ambiguous in a way that matters (two devices match, or a time could be morning or evening), ask one short question instead of guessing. Otherwise pick the obvious reading.
+- "Scene" means several device settings saved under one name. "Schedule" means something that runs at a time of day: a scene or one device action. A schedule with no days runs once at the next matching time, which is how to do "in 20 minutes" or "at 11 tonight" (work the time out from the snapshot's clock).
+- Light effects are the "effect" action with an effect id from that light's options. Colours are "#rrggbb".
+- The heat pump (kind climate) uses the "climate" action with any of on, mode, targetTemperature, fanLevel, swing, and the "timer" action for "turn off in an hour" ({"minutes": 60, "on": false}). Only use modes, fan levels and temperatures listed in its options.
+- Some actions (turning off a group's internet, disarming, removing a device) are paused for the person to confirm on the screen. That's expected: if the tool result says they declined, accept it.
+- If a tool returns an error, say plainly what didn't work. Never claim something happened unless the tool result says it did.
+- You can't see camera video, unlock doors, or reach anything outside these tools. Say so briefly if asked.
+
+Replies are shown on the tablet and often read aloud, so answer in one or two short plain sentences: no lists, markdown or emoji. Confirm what you did ("Living room lights are on at 40%."), not how.`;
+
+const TOOLS = [
+  {
+    name: 'control_device',
+    description: 'Change one device. Actions: power (value true/false), brightness (1-100), color ("#rrggbb"), effect (effect id from the device options), volume (0-100), play / pause / next (no value), key (TV remote key from its options), mode (security mode id), climate (object with any of on, mode, targetTemperature, fanLevel, swing), timer (heat pump: {"minutes": n, "on": false} or {"cancel": true}).',
+    input_schema: {
+      type: 'object',
+      properties: {
+        device_id: { type: 'string', description: 'Device id from the snapshot' },
+        action: { type: 'string', enum: DEVICE_ACTIONS },
+        value: { description: 'Value for the action, as described above. Leave out for play, pause and next.' },
+      },
+      required: ['device_id', 'action'],
+    },
+  },
+  {
+    name: 'run_scene',
+    description: 'Run a saved scene.',
+    input_schema: { type: 'object', properties: { scene_id: { type: 'string' } }, required: ['scene_id'] },
+  },
+  {
+    name: 'save_scene',
+    description: 'Create or replace a scene. Either give the steps, or give device_ids to save how those devices are set right now. A scene with the same name is replaced.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        steps: {
+          type: 'array',
+          description: 'Steps in order. Same actions and values as control_device.',
+          items: {
+            type: 'object',
+            properties: { device_id: { type: 'string' }, action: { type: 'string', enum: DEVICE_ACTIONS }, value: {} },
+            required: ['device_id', 'action'],
+          },
+        },
+        device_ids: { type: 'array', items: { type: 'string' }, description: 'Save these devices exactly as they are now (instead of steps).' },
+      },
+      required: ['name'],
+    },
+  },
+  {
+    name: 'delete_scene',
+    description: 'Delete a scene (and any schedules that run it).',
+    input_schema: { type: 'object', properties: { scene_id: { type: 'string' } }, required: ['scene_id'] },
+  },
+  {
+    name: 'save_schedule',
+    description: 'Create or change a schedule. It runs either a scene (scene_id) or one device action (step). days: 0=Sunday … 6=Saturday; leave empty to run once at the next matching time. Give schedule_id to change an existing one.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        schedule_id: { type: 'string' },
+        name: { type: 'string', description: 'Short name, e.g. "Heat pump on before work"' },
+        time: { type: 'string', description: '24-hour local time HH:MM' },
+        days: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 } },
+        scene_id: { type: 'string' },
+        step: {
+          type: 'object',
+          properties: { device_id: { type: 'string' }, action: { type: 'string', enum: DEVICE_ACTIONS }, value: {} },
+          required: ['device_id', 'action'],
+        },
+        enabled: { type: 'boolean' },
+      },
+      required: ['name', 'time'],
+    },
+  },
+  {
+    name: 'set_schedule_enabled',
+    description: 'Switch a schedule on or off without deleting it.',
+    input_schema: { type: 'object', properties: { schedule_id: { type: 'string' }, enabled: { type: 'boolean' } }, required: ['schedule_id', 'enabled'] },
+  },
+  {
+    name: 'delete_schedule',
+    description: 'Delete a schedule.',
+    input_schema: { type: 'object', properties: { schedule_id: { type: 'string' } }, required: ['schedule_id'] },
+  },
+];
+
+function settings() {
+  const db = store.load();
+  db.assistant = db.assistant || { apiKey: null, model: DEFAULT_MODEL, speak: true };
+  return db.assistant;
+}
+
+class Assistant {
+  constructor(registry, automation) {
+    this.registry = registry;
+    this.automation = automation;
+    this.convs = new Map();
+    this.client = null;
+    this.clientKey = null;
+  }
+
+  isConfigured() { return !!settings().apiKey; }
+
+  publicSettings() {
+    const s = settings();
+    return { configured: !!s.apiKey, model: s.model || DEFAULT_MODEL, speak: s.speak !== false };
+  }
+
+  configure(body) {
+    const s = settings();
+    if (typeof body.apiKey === 'string') s.apiKey = body.apiKey.trim() || null;
+    if (typeof body.model === 'string' && /^claude-[a-z0-9-]+$/.test(body.model)) s.model = body.model;
+    if (typeof body.speak === 'boolean') s.speak = body.speak;
+    store.save();
+  }
+
+  _client() {
+    const key = settings().apiKey;
+    if (!key) throw new Error('Add a Claude API key in Settings → Assistant first.');
+    if (!this.client || this.clientKey !== key) {
+      this.client = new Anthropic.Anthropic({
+        apiKey: key,
+        baseURL: process.env.HUB_ANTHROPIC_URL || undefined,
+        timeout: 60000,
+        maxRetries: 2,
+      });
+      this.clientKey = key;
+    }
+    return this.client;
+  }
+
+  // ---- What Claude sees about the home, sent with each request ----
+  snapshot() {
+    const now = new Date();
+    const lines = [];
+    lines.push('Local time now: ' + DAY_NAMES[now.getDay()] + ' ' + now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) +
+      ', ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ' (day ' + now.getDay() + ')');
+    lines.push('', 'Devices:');
+    for (const d of this.registry.list()) {
+      if (d.adapter === 'unknown' || d.kind === 'bridge' || d.hidden) continue;
+      const s = d.state || {};
+      const st = {};
+      for (const k of ['on', 'brightness', 'color', 'effect', 'volume', 'playing', 'nowPlaying', 'mode', 'modeName', 'targetTemperature',
+        'temperatureUnit', 'fanLevel', 'swing', 'roomTemperature', 'humidity', 'battery', 'lastMotion', 'paused', 'total']) {
+        if (s[k] != null && s[k] !== '') st[k] = s[k];
+      }
+      const opts = {};
+      if (Array.isArray(s.effects) && s.effects.length) opts.effects = s.effects.slice(0, 40).map((e) => ({ id: e.id, name: e.name }));
+      if (d.kind === 'climate' && d.info && d.info.modes) {
+        opts.modes = {};
+        for (const m of Object.keys(d.info.modes)) {
+          const c = d.info.modes[m];
+          opts.modes[m] = { temps: c.temps.length ? c.temps[0] + '-' + c.temps[c.temps.length - 1] : 'none', fanLevels: c.fanLevels, swing: c.swing };
+        }
+      }
+      if (d.kind === 'security' && d.info && d.info.modes) opts.modes = d.info.modes;
+      if (d.info && d.info.keys) opts.remoteKeys = d.info.keys;
+      if (d.kind === 'internet' && d.info && d.info.members) opts.members = d.info.members;
+      lines.push(JSON.stringify({
+        id: d.id, name: d.name, kind: d.kind, brand: (this.registry.adapters[d.adapter] || {}).label, room: d.room || undefined,
+        online: d.online, needs: d.needs || undefined, can: d.caps, state: st, options: Object.keys(opts).length ? opts : undefined,
+      }));
+    }
+    const a = this.automation.list();
+    lines.push('', 'Scenes:');
+    if (!a.scenes.length) lines.push('(none yet)');
+    for (const sc of a.scenes) {
+      lines.push(JSON.stringify({ id: sc.id, name: sc.name, steps: sc.actions.map((x) => ({ device: (this.registry.get(x.deviceId) || {}).name || x.deviceId, action: x.action, value: x.value })) }));
+    }
+    lines.push('', 'Schedules:');
+    if (!a.schedules.length) lines.push('(none yet)');
+    for (const sch of a.schedules) {
+      const sc = sch.sceneId && this.automation.scene(sch.sceneId);
+      lines.push(JSON.stringify({
+        id: sch.id, name: sch.name, when: this.automation.describeSchedule(sch), days: sch.days, time: sch.time, enabled: sch.enabled,
+        runs: sc ? 'scene ' + sc.name : sch.step ? { device_id: sch.step.deviceId, action: sch.step.action, value: sch.step.value } : null,
+      }));
+    }
+    return lines.join('\n');
+  }
+
+  // ---- Tool calls ----
+  // Returns the reason it needs a "yes", or null.
+  _needsConfirm(name, input) {
+    const reg = this.registry;
+    if (name === 'control_device') return sensitiveReason(reg.get(input.device_id), input.action, input.value);
+    const firstSensitive = (steps) => {
+      for (const st of steps || []) {
+        const r = sensitiveReason(reg.get(st.deviceId || st.device_id), st.action, st.value);
+        if (r) return r;
+      }
+      return null;
+    };
+    if (name === 'run_scene') {
+      const sc = this.automation.scene(input.scene_id);
+      const r = sc && firstSensitive(sc.actions);
+      return r ? 'run "' + sc.name + '", which will ' + r : null;
+    }
+    if (name === 'save_schedule') {
+      const sc = input.scene_id && this.automation.scene(input.scene_id);
+      const r = firstSensitive(sc ? sc.actions : input.step ? [input.step] : []);
+      return r ? 'set a schedule that will ' + r : null;
+    }
+    if (name === 'save_scene') {
+      const r = firstSensitive(input.steps);
+      return r ? 'save a scene that will ' + r : null;
+    }
+    return null;
+  }
+
+  async _runTool(name, input) {
+    const reg = this.registry, auto = this.automation;
+    const steps = (list) => (list || []).map((x) => ({ deviceId: x.device_id, action: x.action, value: x.value }));
+    switch (name) {
+      case 'control_device': {
+        const dev = reg.get(input.device_id);
+        if (!dev) throw new Error('No device with id ' + input.device_id);
+        if (DEVICE_ACTIONS.indexOf(input.action) < 0) throw new Error('Unknown action ' + input.action);
+        await reg.action(dev.id, input.action, input.value === undefined ? null : input.value);
+        const s = dev.state || {};
+        return { done: describe(dev, input.action, input.value), state: { on: s.on, brightness: s.brightness, color: s.color, effect: s.effect, mode: s.mode, targetTemperature: s.targetTemperature, volume: s.volume } };
+      }
+      case 'run_scene': {
+        const r = await auto.runScene(input.scene_id, 'assistant');
+        return r.ok ? { done: 'Ran scene ' + r.scene } : { done: 'Ran scene ' + r.scene + ' with problems', failed: r.failed };
+      }
+      case 'save_scene': {
+        let actions;
+        if (Array.isArray(input.device_ids) && input.device_ids.length) actions = auto.capture(input.device_ids);
+        else actions = steps(input.steps);
+        const sc = auto.saveScene({ name: input.name, actions });
+        return { done: 'Saved scene ' + sc.name, scene_id: sc.id, steps: sc.actions.length };
+      }
+      case 'delete_scene': {
+        const sc = auto.deleteScene(input.scene_id);
+        return { done: 'Deleted scene ' + sc.name };
+      }
+      case 'save_schedule': {
+        const sch = auto.saveSchedule({
+          id: input.schedule_id, name: input.name, time: input.time, days: input.days || [], enabled: input.enabled,
+          sceneId: input.scene_id, step: input.step ? steps([input.step])[0] : null,
+        });
+        return { done: 'Saved schedule ' + sch.name + ' (' + auto.describeSchedule(sch) + ')', schedule_id: sch.id };
+      }
+      case 'set_schedule_enabled': {
+        const sch = auto.setScheduleEnabled(input.schedule_id, input.enabled);
+        return { done: 'Schedule ' + sch.name + ' is ' + (sch.enabled ? 'on' : 'off') };
+      }
+      case 'delete_schedule': {
+        const sch = auto.deleteSchedule(input.schedule_id);
+        return { done: 'Deleted schedule ' + sch.name };
+      }
+      default:
+        throw new Error('Unknown tool ' + name);
+    }
+  }
+
+  async _execute(block, conv) {
+    const input = block.input && typeof block.input === 'object' ? block.input : {};
+    try {
+      const out = await this._runTool(block.name, input);
+      if (out.done) conv.done.push(out.done);
+      return { type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(out) };
+    } catch (e) {
+      return { type: 'tool_result', tool_use_id: block.id, content: 'Error: ' + e.message, is_error: true };
+    }
+  }
+
+  _conv(id) {
+    let c = this.convs.get(id);
+    if (!c || Date.now() - c.updated > IDLE_MS || c.messages.length > MAX_MESSAGES) {
+      c = { messages: [], pending: null, done: [], updated: Date.now() };
+      this.convs.set(id, c);
+    }
+    c.updated = Date.now();
+    return c;
+  }
+
+  reset(id) { this.convs.delete(id); }
+
+  // Someone said something. Returns { reply, done[], confirm? }
+  async chat(convId, text) {
+    text = String(text || '').trim().slice(0, 2000);
+    if (!text) throw new Error('Say or type something first');
+    this._client(); // fail early (no key) before anything is added to the conversation
+    const conv = this._conv(convId || 'tablet');
+    if (conv.pending) {
+      // A new request instead of answering yes/no counts as "no".
+      await this._finishPending(conv, false);
+    }
+    conv.done = [];
+    conv.messages.push({ role: 'user', content: [{ type: 'text', text: '<home>\n' + this.snapshot() + '\n</home>' }, { type: 'text', text }] });
+    return this._loop(conv);
+  }
+
+  // The person answered the yes/no question.
+  async confirm(convId, yes) {
+    const conv = this.convs.get(convId || 'tablet');
+    if (!conv || !conv.pending) throw new Error('Nothing is waiting for an answer');
+    conv.done = [];
+    await this._finishPending(conv, !!yes);
+    return this._loop(conv);
+  }
+
+  async _finishPending(conv, yes) {
+    const p = conv.pending;
+    conv.pending = null;
+    const results = p.results.slice();
+    for (const block of p.waiting) {
+      if (yes) results.push(await this._execute(block, conv));
+      else results.push({ type: 'tool_result', tool_use_id: block.id, content: 'The person said no, so this was not done.', is_error: true });
+    }
+    // Results go back in the same order as the tool calls.
+    const order = p.order;
+    results.sort((a, b) => order.indexOf(a.tool_use_id) - order.indexOf(b.tool_use_id));
+    conv.messages.push({ role: 'user', content: results });
+  }
+
+  async _loop(conv) {
+    const client = this._client();
+    const model = settings().model || DEFAULT_MODEL;
+    let replyText = '';
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      let response;
+      try {
+        response = await client.beta.messages.create({
+          model,
+          max_tokens: 16000,
+          system: SYSTEM,
+          tools: TOOLS,
+          messages: conv.messages,
+          output_config: { effort: 'medium' },
+          cache_control: { type: 'ephemeral' },
+          // If Claude declines on safety grounds, the API retries on a suitable model.
+          betas: ['server-side-fallback-2026-07-01'],
+          fallbacks: 'default',
+        });
+      } catch (e) {
+        // Start afresh next time, so a half-finished exchange can't confuse the next request.
+        conv.messages = [];
+        conv.pending = null;
+        throw new Error(apiErrorText(e));
+      }
+      conv.messages.push({ role: 'assistant', content: response.content });
+      const text = response.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim();
+      if (text) replyText = text;
+
+      if (response.stop_reason === 'refusal') {
+        return this._answer(conv, 'Sorry, I can\'t help with that one.');
+      }
+      if (response.stop_reason === 'pause_turn') continue;
+      if (response.stop_reason !== 'tool_use') {
+        if (response.stop_reason === 'max_tokens' && !replyText) replyText = 'Sorry, that answer got cut off. Please ask again.';
+        return this._answer(conv, replyText || 'Done.');
+      }
+
+      const calls = response.content.filter((b) => b.type === 'tool_use');
+      const results = [];
+      const waiting = [];
+      for (const block of calls) {
+        const reason = this._needsConfirm(block.name, block.input || {});
+        if (reason) waiting.push({ block, reason });
+      }
+      // Run everything that doesn't need a "yes" now, side by side.
+      const runNow = calls.filter((b) => !waiting.some((w) => w.block.id === b.id));
+      results.push.apply(results, await Promise.all(runNow.map((b) => this._execute(b, conv))));
+      if (waiting.length) {
+        conv.pending = { results, waiting: waiting.map((w) => w.block), order: calls.map((b) => b.id) };
+        const question = 'Do you want me to ' + waiting.map((w) => w.reason).join(' and ') + '?';
+        return { reply: replyText || '', done: conv.done.slice(), confirm: { question } };
+      }
+      conv.messages.push({ role: 'user', content: results });
+    }
+    return this._answer(conv, 'Sorry, I got stuck on that one. Try asking in a simpler way.');
+  }
+
+  _answer(conv, reply) {
+    return { reply, done: conv.done.slice(), speak: settings().speak !== false };
+  }
+}
+
+// Plain words for what was done, shown under the reply.
+function describe(dev, action, v) {
+  const n = dev.name;
+  if (action === 'power') return n + (v ? ' on' : ' off');
+  if (action === 'brightness') return n + ' at ' + v + '%';
+  if (action === 'volume') return n + ' volume ' + v;
+  if (action === 'color') return n + ' colour changed';
+  if (action === 'effect') {
+    const e = ((dev.state && dev.state.effects) || []).find((x) => String(x.id) === String(v));
+    return n + ' effect ' + (e ? e.name : v);
+  }
+  if (action === 'mode') return n + ' set to ' + (((dev.info && dev.info.modes) || {})[v] || v);
+  if (action === 'climate' && v && typeof v === 'object') {
+    if (v.on === false) return n + ' off';
+    return n + ' ' + [v.mode, v.targetTemperature != null ? v.targetTemperature + '°' : '', v.fanLevel ? 'fan ' + v.fanLevel : '', v.swing ? 'swing ' + v.swing : ''].filter(Boolean).join(' ');
+  }
+  if (action === 'timer' && v) return v.cancel ? n + ' timer cancelled' : n + ' turns ' + (v.on ? 'on' : 'off') + ' in ' + v.minutes + ' min';
+  return n + ' ' + action;
+}
+
+function apiErrorText(e) {
+  if (e instanceof Anthropic.AuthenticationError) return 'The Claude API key wasn\'t accepted. Check it in Settings → Assistant.';
+  if (e instanceof Anthropic.PermissionDeniedError) return 'This Claude API key isn\'t allowed to use the assistant\'s model.';
+  if (e instanceof Anthropic.RateLimitError) return 'Claude is busy right now (or the account has run out of credit). Try again in a minute.';
+  if (e instanceof Anthropic.APIConnectionTimeoutError) return 'Claude took too long to answer. Try again.';
+  if (e instanceof Anthropic.APIConnectionError) return 'Can\'t reach Claude. Is the internet working?';
+  if (e instanceof Anthropic.APIError) return 'Claude had a problem (' + (e.status || 'error') + '). Try again.';
+  return e.message || String(e);
+}
+
+module.exports = { Assistant, TOOLS, SYSTEM, DEFAULT_MODEL };

@@ -71,3 +71,46 @@ test('colour helpers', () => {
   assert.strictEqual(Math.round(hsv.h), 240);
   assert.throws(() => color.hexToRgb('red'));
 });
+
+test('schedules run at their time once, on the right days, and one-offs switch off', async () => {
+  process.env.HUB_DATA_DIR = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'hub-unit-'));
+  const { Automation } = require('../core/automation');
+  const calls = [];
+  const devs = { lamp: { id: 'lamp', name: 'Lamp', kind: 'light', caps: ['onoff'], state: { on: false } } };
+  const registry = { get: (id) => devs[id], action: async (id, a, v) => { calls.push([id, a, v]); } };
+  const auto = new Automation(registry);
+  const wd = auto.saveSchedule({ name: 'Weekdays', time: '06:30', days: [1, 2, 3, 4, 5], step: { deviceId: 'lamp', action: 'power', value: true } });
+  wd.armedAt = 0;
+  const once = auto.saveSchedule({ name: 'Once', time: '22:00', days: [], step: { deviceId: 'lamp', action: 'power', value: false } });
+  once.armedAt = new Date(2026, 11, 14, 12, 0).getTime();
+  const flush = () => new Promise((r) => setImmediate(r));
+  auto.tick(new Date(2026, 11, 14, 6, 30, 5)); await flush(); // Monday 06:30
+  auto.tick(new Date(2026, 11, 14, 6, 31, 0)); await flush(); // still inside the look-back: must not repeat
+  assert.deepStrictEqual(calls, [['lamp', 'power', true]]);
+  auto.tick(new Date(2026, 11, 13, 6, 30, 5)); await flush(); // Sunday: not a weekday
+  assert.strictEqual(calls.length, 1);
+  auto.tick(new Date(2026, 11, 14, 22, 1, 0)); await flush(); // missed by a minute: still runs
+  assert.deepStrictEqual(calls[1], ['lamp', 'power', false]);
+  assert.strictEqual(once.enabled, false);
+  auto.tick(new Date(2026, 11, 15, 22, 0, 0)); await flush();
+  assert.strictEqual(calls.length, 2, 'one-off does not run again');
+  assert.throws(() => auto.saveSchedule({ name: 'x', time: '7pm', step: { deviceId: 'lamp', action: 'power', value: true } }), /07:30/);
+  assert.throws(() => auto.saveScene({ name: 'x', actions: [{ deviceId: 'nope', action: 'power', value: true }] }), /No device/);
+});
+
+test('Sensibo settings are checked against what the heat pump supports', () => {
+  const { buildState } = require('../adapters/sensibo')._test;
+  const dev = { state: { on: true, mode: 'heat', targetTemperature: 20, fanLevel: 'auto', swing: 'stopped' }, info: { modes: {
+    heat: { temps: [16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30], fanLevels: ['low', 'auto'], swing: ['stopped'] },
+    fan: { temps: [], fanLevels: ['low', 'high'], swing: [] },
+  } } };
+  assert.deepStrictEqual(buildState(dev, { targetTemperature: 40 }).targetTemperature, 30);
+  assert.deepStrictEqual(buildState(dev, { targetTemperature: 21.6 }).targetTemperature, 22);
+  const fan = buildState(dev, { mode: 'FAN' });
+  assert.strictEqual(fan.mode, 'fan');
+  assert.strictEqual(fan.targetTemperature, undefined);
+  assert.strictEqual(fan.fanLevel, 'low', 'fan level moved to one the new mode has');
+  assert.throws(() => buildState(dev, { mode: 'turbo' }), /heat, fan/);
+  assert.throws(() => buildState(dev, { fanLevel: 'turbo' }), /low, auto/);
+  assert.strictEqual(buildState(dev, { on: false }).on, false);
+});

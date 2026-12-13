@@ -12,6 +12,8 @@ const store = require('./core/store');
 const net = require('./core/net');
 const { Registry } = require('./core/registry');
 const discovery = require('./discovery');
+const { Automation } = require('./core/automation');
+const { Assistant } = require('./core/assistant');
 
 const PORT = Number(process.env.HUB_PORT || 8080);
 const HOST = process.env.HUB_HOST || '0.0.0.0';
@@ -20,6 +22,8 @@ const PUBLIC = path.join(__dirname, 'public');
 const VERSION = require('./package.json').version;
 
 const registry = new Registry(adapters);
+const automation = new Automation(registry);
+const assistant = new Assistant(registry, automation);
 const clients = new Set(); // open Server-Sent Events connections
 const scanState = { running: false, progress: 0, lastScan: 0, message: '', localIp: null, subnet: null };
 
@@ -29,6 +33,7 @@ function broadcast(event, data) {
 }
 registry.on('change', (dev) => broadcast('device', registry.publicView(dev)));
 registry.on('remove', (id) => broadcast('remove', { id }));
+automation.on('change', (a) => broadcast('automation', a));
 
 async function runScan() {
   if (scanState.running) return;
@@ -103,6 +108,7 @@ function snapshotState() {
   return {
     version: VERSION, devices: registry.list().map((d) => registry.publicView(d)),
     rooms: db.rooms, settings: db.settings, scan: scanState,
+    automation: automation.list(), assistant: assistant.publicSettings(),
     accounts: Object.values(adapters).filter((a) => a.account).map((a) => ({
       name: a.name, label: a.label, connected: a.isConnected(), fields: a.loginFields, help: a.help || null,
     })),
@@ -179,6 +185,53 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // ---- Scenes and schedules ----
+    if (p === '/api/scenes' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const actions = Array.isArray(body.deviceIds) ? automation.capture(body.deviceIds) : body.actions;
+        const scene = automation.saveScene({ id: body.id, name: body.name, actions });
+        return send(res, 200, { ok: true, scene });
+      } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    m = /^\/api\/scenes\/([^/]+)\/(run|delete)$/.exec(p);
+    if (m && req.method === 'POST') {
+      try {
+        if (m[2] === 'delete') { automation.deleteScene(decodeURIComponent(m[1])); return send(res, 200, { ok: true }); }
+        return send(res, 200, Object.assign(await automation.runScene(decodeURIComponent(m[1]), 'dashboard'), { ok: true }));
+      } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    if (p === '/api/schedules' && req.method === 'POST') {
+      const body = await readBody(req);
+      try { return send(res, 200, { ok: true, schedule: automation.saveSchedule(body) }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    m = /^\/api\/schedules\/([^/]+)\/(delete|enabled)$/.exec(p);
+    if (m && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const id = decodeURIComponent(m[1]);
+        if (m[2] === 'delete') automation.deleteSchedule(id); else automation.setScheduleEnabled(id, body.enabled);
+        return send(res, 200, { ok: true });
+      } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+
+    // ---- Assistant ----
+    m = /^\/api\/assistant\/(settings|chat|confirm|reset)$/.exec(p);
+    if (m && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        if (m[1] === 'settings') {
+          assistant.configure(body);
+          broadcast('assistant', assistant.publicSettings());
+          return send(res, 200, Object.assign({ ok: true }, assistant.publicSettings()));
+        }
+        if (m[1] === 'reset') { assistant.reset(String(body.conv || 'tablet')); return send(res, 200, { ok: true }); }
+        const conv = String(body.conv || 'tablet').slice(0, 64);
+        const out = m[1] === 'chat' ? await assistant.chat(conv, body.text) : await assistant.confirm(conv, body.yes);
+        return send(res, 200, Object.assign({ ok: true }, out));
+      } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+
     if (p === '/api/settings' && req.method === 'POST') {
       const body = await readBody(req);
       const db = store.load();
@@ -230,6 +283,7 @@ server.listen(PORT, HOST, async () => {
   if (ip) console.log('  From your phone:  http://' + ip + ':' + PORT);
   setTimeout(runScan, 1500);
   scheduleScans();
+  automation.start();
   setInterval(() => { if (!scanState.running) registry.refreshAll(); }, POLL_MS);
 });
 
@@ -239,4 +293,4 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
 process.on('uncaughtException', (e) => console.error('[error]', e)); // keep running on the wall
 process.on('unhandledRejection', (e) => console.error('[error]', e));
 
-module.exports = { server, registry, runScan };
+module.exports = { server, registry, runScan, automation, assistant };

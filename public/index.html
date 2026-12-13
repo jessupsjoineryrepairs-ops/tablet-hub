@@ -17,6 +17,9 @@
     <div id="date"></div>
   </div>
   <div class="top-actions">
+    <button id="chatBtn" class="icon-btn talk" aria-label="Talk to your home" title="Talk to your home">
+      <svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v7a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2z"/></svg>
+    </button>
     <button id="scanBtn" class="icon-btn" aria-label="Scan for devices" title="Scan for devices">
       <svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 7.75 10h-2.1A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35A7.96 7.96 0 0 0 12 4z"/></svg>
     </button>
@@ -29,6 +32,8 @@
 <div id="scanBar" class="scan-bar hidden"><div id="scanFill"></div><span id="scanText"></span></div>
 
 <nav id="roomTabs" class="room-tabs"></nav>
+
+<div id="scenesBar" class="scenes-bar"></div>
 
 <main id="main"></main>
 
@@ -65,6 +70,13 @@
     <h3>Accounts</h3>
     <p class="muted small">Arlo cameras and eero Wi-Fi only work through their own online accounts.</p>
     <div id="accountsList"></div>
+    <h3>Scenes and schedules</h3>
+    <div class="row"><button id="autoBtn" class="btn primary">Scenes and schedules</button></div>
+    <h3>Assistant</h3>
+    <p class="muted small">Lets you talk to the hub. It uses Claude, so it needs an API key from console.anthropic.com (pay as you go, roughly a few cents per request). The key stays on this tablet.</p>
+    <label class="block">Claude API key <span id="aiStatus" class="muted"></span><input id="aiKey" type="password" placeholder="sk-ant-…" autocomplete="off" autocapitalize="off"></label>
+    <label class="check-inline"><input id="aiSpeak" type="checkbox"> Read replies out loud</label>
+    <div class="row"><button id="aiSave" class="btn">Save assistant settings</button></div>
     <h3>Dashboard</h3>
     <label class="block">Rooms (one per line)<textarea id="roomsText" rows="5"></textarea></label>
     <label class="block">Network to scan (leave empty for automatic)
@@ -78,6 +90,23 @@
     <h3>Hidden devices</h3>
     <div id="hiddenList" class="muted">None</div>
     <p class="muted small" id="versionInfo"></p>
+  </div>
+</div>
+
+<!-- Talk to your home -->
+<div id="chat" class="sheet hidden" role="dialog" aria-modal="true">
+  <div class="sheet-card chat-card">
+    <button class="close" data-close aria-label="Close">×</button>
+    <h2>Talk to your home</h2>
+    <div id="chatLog" class="chat-log"></div>
+    <div id="chatConfirm" class="chat-confirm hidden"></div>
+    <div class="chat-input">
+      <button id="micBtn" class="icon-btn" aria-label="Speak" title="Speak">
+        <svg viewBox="0 0 24 24"><path d="M12 15a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v7a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V22h2v-3.08A7 7 0 0 0 19 12h-2z"/></svg>
+      </button>
+      <input id="chatInput" placeholder="e.g. Heat pump to 21 and dim the lounge lights" autocomplete="off">
+      <button id="chatSend" class="btn primary">Send</button>
+    </div>
   </div>
 </div>
 

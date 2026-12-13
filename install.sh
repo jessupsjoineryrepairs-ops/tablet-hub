@@ -41,6 +41,9 @@ cat > "$DIR/start.sh" <<'EOF'
 termux-wake-lock 2>/dev/null || true
 cd "$HOME/tablet-hub"
 while true; do
+  # Use the tablet's time zone, so schedules run at the right local time.
+  TZ_NOW="$(getprop persist.sys.timezone 2>/dev/null)"
+  [ -n "$TZ_NOW" ] && export TZ="$TZ_NOW"
   node server.js >> "$HOME/tablet-hub/hub.log" 2>&1
   echo "$(date) hub stopped, restarting in 3s" >> "$HOME/tablet-hub/hub.log"
   sleep 3
