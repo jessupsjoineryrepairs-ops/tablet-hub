@@ -4,3 +4,5 @@ data/*.tmp
 data/snapshots/
 *.log
 start.sh
+data/photos/
+data/live/

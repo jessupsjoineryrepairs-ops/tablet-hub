@@ -2,11 +2,20 @@
 
 Turns an old Android tablet into a smart home hub that hangs on the wall. It finds the devices on
 your Wi-Fi by itself and controls them directly over your home network, the same way the Twinkly
-app does. No extra box, no account, no cloud.
+app does. No extra box.
 
-- **Dashboard** on the tablet: big buttons by room, tap to switch on/off, press and hold (or ⋯) for brightness, colour, effects, volume, TV remote and camera view.
-- **From your phone too:** open `http://<tablet-address>:8080` on any phone on the same Wi-Fi (Settings shows the address).
-- **Dims itself at night**, rescans for new devices every 15 minutes, and starts by itself when the tablet turns on.
+- **Home page:** your Google Photos albums as a slideshow, a big clock, the weather from your own weather station, today's
+  calendar, the shopping list count, your scenes, and a button for each room (including Outside).
+- **Rooms:** every device has two buttons: the big one switches it on and off, the right-hand one opens its colours,
+  effects, brightness, heat pump settings, TV remote and so on.
+- **Cameras:** swipe left from the home page for a wall of live cameras. Battery Arlo cameras go live when you tap them,
+  when they see motion, or when the doorbell rings.
+- **Doorbell:** when the Arlo doorbell rings, the tablet wakes up, plays a chime and shows who's there.
+- **Calendar and shopping list:** your Google Calendar (see and add events) and a shopping list that is the same list as on
+  your phone (Google Tasks).
+- **Talk to it:** "heat pump to 21", "add milk and eggs to the shopping list", "what's on tomorrow?".
+- Light by day, **dark at night** (and dims itself), rescans for new devices every 15 minutes, and starts by itself when
+  the tablet turns on. Works from your phone too: open `http://<tablet-address>:8080` on the same Wi-Fi.
 
 ## What it can control
 
@@ -17,7 +26,7 @@ app does. No extra box, no account, no cloud.
 | Heat pumps / air con | **Sensibo** (on/off, mode, temperature, fan, swing, "off in…" timer, room temperature and humidity; uses Sensibo's official online API with an API key) |
 | Speakers | Sonos, Google/Nest speakers, Chromecast |
 | TVs | Samsung (2016+), Roku and Roku TVs, Chromecast / Google TV |
-| Cameras | **Arlo** (latest picture, battery, last motion, arm/disarm, button to open the Arlo app for live video; needs your Arlo login), any camera with RTSP or an HTTP snapshot: Tapo, Reolink, Eufy (RTSP on), Hikvision, Dahua/Amcrest, most ONVIF cameras |
+| Cameras | **Arlo** cameras and **battery doorbell** (live view, latest picture, battery, motion, doorbell ring, arm/disarm; needs your Arlo login), live video from any camera with RTSP: **Tapo**, Reolink, Eufy (RTSP on), Hikvision, Dahua/Amcrest, most ONVIF cameras |
 
 \* Govee and Yeelight: switch on **LAN Control** in their app first.
 
@@ -46,57 +55,118 @@ their sensors, Amazon Echo, LG TVs (not yet supported).
    It takes 5–10 minutes. When it says **Done!**, the hub is running.
 5. **Show the dashboard.** Open Chrome and go to `http://localhost:8080`. It starts scanning
    straight away. For a proper wall display, install **Fully Kiosk Browser** from the Play Store
-   and set:
-   - Start URL: `http://localhost:8080`
-   - Keep screen on: on
+   and set (Fully's Settings, swipe in from the left edge):
+   - Web Content Settings → Start URL: `http://localhost:8080`
+   - Web Content Settings → **Autoplay videos**: on, and **Autoplay audio**: on (for the doorbell chime)
+   - Web Browsing Settings → **Enable JavaScript Interface**: on (lets the doorbell wake the screen)
+   - Web Zoom and Scaling → Enable zoom: off
+   - Device Management → **Keep screen on**: on; Launch on boot: on
    - Motion detection (wakes the screen when you walk up): on, if you want it
-   - Start on boot: on
+   - Advanced Web Settings → Enable pull to refresh: off, so swiping doesn't reload the page
 
-   Or, in Chrome: ⋮ menu → *Add to Home screen*. This opens full-screen.
+   Or, in Chrome: ⋮ menu → *Add to Home screen*. This opens full-screen (the chime then plays only after you've
+   touched the screen once, and the doorbell can't wake the screen).
 6. **Stop Android from shutting the hub down:** Settings → Apps → Termux → Battery →
    **Unrestricted** (on some tablets: "Don't optimise" or "Never sleeping apps").
 7. **Look after the battery.** A tablet plugged in all the time can swell. If your tablet has
    Settings → Battery → **Protect battery** (stops charging at 85%), turn it on. If not, plug the
    charger into a smart plug and let the hub switch it on and off.
 
+## The home page
+
+- **Photos:** Settings ⚙ → Home screen → Photos. In Google Photos, open an album → **Share** → **Create link** (or
+  "Copy link"), and paste that link here. Add as many albums as you like. Photos you add to those albums later appear by
+  themselves (the hub checks every 3 hours) and photos you remove disappear. The pictures are saved on the tablet, so
+  the slideshow keeps going if the internet drops. (Google has no official way to read albums any more, so this reads the
+  album's shared page: if Google changes that page, it may need an update.)
+- **Weather:** your Holman station sends its readings to Weather Underground, and the hub reads them from there.
+  Settings ⚙ → Home screen → Weather station: enter your **station ID** (wunderground.com → My Profile → My Devices,
+  e.g. `IWELLI123`) and your **API key** (wunderground.com → My Profile → API Keys; free for station owners, and the
+  same key your TV uses works). It updates every 5 minutes and shows today's forecast too.
+- **Rooms:** the buttons follow your room list (Settings ⚙ → Devices → Rooms). Put a device in a room with its
+  right-hand button → *Name and room*. Devices without a room are under **No room yet**.
+- **Night:** Settings ⚙ → Home screen → Night: the hours of the night, whether the colours go dark then, and how much to
+  dim the screen. Touch the screen to wake it for 2 minutes.
+
+## Cameras and the doorbell
+
+Swipe left on the home page (or tap **Cameras** at the bottom).
+
+- Cameras that are plugged in (Tapo and other RTSP cameras) **play live all the time** while the page is open. They use
+  the camera's small stream on the wall and the sharp one when you tap a camera for full screen. The hub copies the
+  camera's video without re-encoding it, so the tablet can show several at once. If a camera only sends H.265 video,
+  switch it to H.264 in its app (the tablet's browser can't play H.265).
+- **Arlo** battery cameras show their latest picture and go live when you tap **▶ Live**, when they see motion (while the
+  camera page is open), or when the doorbell rings. They stop again after a few minutes, so the batteries last. Arlo's
+  live view takes a few seconds to start.
+- Choose which cameras are on the wall, and their order: Settings ⚙ → Cameras.
+- **Doorbell:** connect Arlo (below). When someone presses the doorbell, the tablet wakes up, plays a ding-dong and shows
+  the doorbell's live view for 3 minutes (or until you tap Close). **Open Arlo app to talk** opens the Arlo app for
+  two-way talk. Phones with the dashboard open chime too. Settings ⚙ → Cameras has the chime volume and a **Test the
+  doorbell** button. The ring arrives through Arlo's cloud, the same way the Arlo website gets it, so it takes a second or
+  two and depends on Arlo not changing it.
+
+## Calendar and shopping list (Google)
+
+The **Calendar** page shows the next two weeks from the calendars you choose (yours, the family's, holidays) and lets you
+add and delete events. The **Shopping** page is a list in **Google Tasks**: the same list shows on your phone in the
+Google Tasks app (or in Gmail / Google Calendar → Tasks), and changes on either side show up on the other within a minute.
+
+It needs your own free Google "app" so the hub can sign in. One-time setup, about 10 minutes, easiest on a computer:
+
+1. Go to **console.cloud.google.com**, sign in, and create a project called "Home hub".
+2. **APIs & Services → Library:** find and turn on **Google Calendar API** and **Google Tasks API**.
+3. **APIs & Services → OAuth consent screen** (on newer screens: *Google Auth Platform*): choose **External**, app name
+   "Home hub", your email as support and contact email. Under *Audience / Test users* add your own Google address.
+   Then press **Publish app** (→ *In production*). Without that, Google logs the hub out every 7 days.
+4. **APIs & Services → Credentials → Create credentials → OAuth client ID**, type **Desktop app**. Copy the
+   **Client ID** and **Client secret**.
+5. On the tablet: Settings ⚙ → Google: paste both, tap **Save codes**, then **Sign in with Google**. Google doesn't
+   allow signing in inside Fully Kiosk, so this opens Chrome. Choose your account. Google warns *"Google hasn't verified
+   this app"*: that's expected, because it's your own app. Tap **Advanced → Go to Home hub** and allow access. Chrome then
+   shows *Signed in ✓*; switch back to the hub.
+6. Choose which calendars to show and the name of the shopping list (default "Shopping"; the hub makes it if it doesn't
+   exist).
+
 ## Setting up particular devices
 
 - **Tapo plugs and bulbs:** tap any Tapo tile and enter the email and password you use in the Tapo app. You only do this once; every Tapo device then works. The password is turned into a login key on the tablet and isn't saved.
 - **Tapo cameras:** these use a separate *camera account*. In the Tapo app: camera → ⚙ → Advanced settings → Camera Account. Then tap the camera tile here and enter that username and password.
 - **Nanoleaf:** tap the tile, hold the power button on the Nanoleaf controller for 5–7 seconds until the lights flash, then tap **Pair**.
-- **Arlo:** Settings ⚙ → Accounts → **Connect Arlo**. Enter your Arlo email and password, then the code Arlo emails you. Each camera gets a tile with its latest picture (taken the last time it saw motion), its battery and when it last saw motion, plus an arm/disarm tile. Tap a camera → **Open Arlo app for live video** (works best in Fully Kiosk Browser). This goes through Arlo's cloud using the same calls as the Arlo website (Arlo has no official way to do it), so Arlo can break it with an update.
+- **Arlo:** Settings ⚙ → Devices → **Connect Arlo**. Enter your Arlo email and password, then the code Arlo emails you. The cameras and the doorbell then appear on the camera wall, with their latest picture, battery and last motion, plus an arm/disarm tile. This goes through Arlo's cloud using the same calls as the Arlo website (Arlo has no official way to do it), so Arlo can break it with an update.
 - **Sensibo:** log in at home.sensibo.com, open the menu → **Account** → **API**, create a key and copy it.
-  Then Settings ⚙ → Accounts → **Connect Sensibo** and paste it. Each Sensibo gets a tile under *Heating and cooling*.
-- **eero, Wi-Fi groups and internet blocking:** Settings ⚙ → Accounts → **Connect eero**. Enter the email or phone number of your eero account, then the code eero sends you. Then go to **Wi-Fi groups** → **New group**, name it (e.g. "Sam"), tick their phone and Mac, and save. The group gets a tile: tap it to switch their internet **off** or **on**. "Off" uses eero's pause: the devices stay on your Wi-Fi but can't reach the internet. Any Profiles you already made in the eero app appear as tiles too. This also goes through eero's cloud (no official API).
+  Then Settings ⚙ → Devices → **Connect Sensibo** and paste it. Each Sensibo gets a tile under *Heating and cooling*.
+- **eero, Wi-Fi groups and internet blocking:** Settings ⚙ → Devices → **Connect eero**. Enter the email or phone number of your eero account, then the code eero sends you. Then go to **Wi-Fi groups** → **New group**, name it (e.g. "Sam"), tick their phone and Mac, and save. The group gets a tile: tap it to switch their internet **off** or **on**. "Off" uses eero's pause: the devices stay on your Wi-Fi but can't reach the internet. Any Profiles you already made in the eero app appear as tiles too. This also goes through eero's cloud (no official API).
   - You can block smart devices from the internet in the same way: they keep working from the hub. Don't do this to Arlo cameras, or to anything that needs its app or cloud.
 - **Philips Hue:** tap the bridge tile, press the round button on top of the bridge, then tap **Pair**. Each Hue light appears in its Hue room.
 - **Cameras:** tap the camera tile and enter the camera's username and password. On Tapo, first create a *Camera Account* in the Tapo app (camera settings → Advanced settings). If it still can't connect, paste the camera's RTSP address.
 - **Samsung TV:** the first time you press a button, the TV asks whether to allow *Wall Tablet Hub*. Choose Allow. To switch the TV *on* from the hub, turn on *Power On with Mobile* in the TV's network settings.
-- **Rooms:** tap ⋯ on any tile → choose a room. Edit the room list in Settings ⚙.
-- **Something's missing?** Tap the scan button ⟳. Check that the device is on the same Wi-Fi as the tablet (not a guest network). Look under *Other things on your Wi-Fi* at the bottom.
+- **Rooms:** tap a device's right-hand button → *Name and room*. Edit the room list in Settings ⚙ → Devices.
+- **Something's missing?** Tap the scan button ⟳. Check that the device is on the same Wi-Fi as the tablet (not a guest network). Look under *Other things on your Wi-Fi* at the bottom of Rooms → Everything.
 
 ## Scenes and schedules
 
 - **Scenes** set several devices at once ("Movie night": Twinkly on a snowfall effect, lamp at 30%, heat pump on heat 21°).
-  Tap **＋** in the scenes row (or Settings ⚙ → Scenes and schedules) → **New scene**. Set the devices the way you
+  Settings ⚙ → Devices → **Scenes and schedules** → **New scene**. Set the devices the way you
   want them first, tick them, then **Save how they are now**. Effects, colours, brightness and heat pump settings
-  are all remembered. Scenes appear as buttons along the top of the dashboard.
+  are all remembered. Scenes appear as buttons under the clock on the home page.
 - **Schedules** run a scene, or switch one device on or off, at a time on chosen days. With no days ticked it runs
   once. Schedules run on the tablet, so it has to be on (it's on the wall, so it is).
 - Anything more detailed (e.g. "weekdays at 6:30 heat pump on heat 21, fan low") is easiest to set up by asking the assistant.
 
 ## Talking to it (the assistant)
 
-Tap the **microphone** at the top right and say or type what you want, for example:
+Tap **Talk** at the top right and say or type what you want, for example:
 "heat pump to 21 and turn on the tree", "make the Twinkly rainbow", "every weekday at 6:30 put the heat pump on heat 21",
-"save the lounge lights as Movie night", "turn the heat pump off in an hour", "turn off Sam's internet at 9pm".
+"save the lounge lights as Movie night", "turn the heat pump off in an hour", "turn off Sam's internet at 9pm",
+"add milk, eggs and bread to the shopping list", "what's on tomorrow?", "put the dentist in on Friday at 3".
 
 - It uses Claude, Anthropic's AI. You need a **Claude API key**: sign up at console.anthropic.com, add some credit
   (it's pay-as-you-go: roughly 1–3 cents per request), create an API key, and paste it into Settings ⚙ → Assistant.
   The key stays on the tablet.
 - Claude only works out *what* you want. The hub does the switching itself, and checks every request against what
   each device can do. It will never claim something happened that didn't.
-- Before it **turns off anyone's internet, disarms the cameras, or removes a device**, it asks you "Yes / No" on the screen.
+- Before it **turns off anyone's internet, disarms the cameras, removes a device or deletes a calendar event**, it asks you "Yes / No" on the screen.
 - The microphone button works where the browser supports speech recognition (Chrome does). In Fully Kiosk it may not:
   then just tap the microphone key on the tablet's keyboard, which types what you say.
 - It needs the internet (your local devices, scenes and schedules don't).
@@ -107,10 +177,13 @@ Settings ⚙ → **Check for updates**. Or in Termux: `cd tablet-hub && git pull
 
 ## Privacy and security
 
-Everything stays on your home network. Anyone on your Wi-Fi can open the dashboard, the same as
-with most smart home apps. Saved settings and pairing keys are kept in `data/store.json` on the
-tablet. The assistant sends Claude your request plus a list of your devices, scenes and schedules (names and
-settings only) so it can work out what to do.
+Your devices are controlled over your home network. Anyone on your Wi-Fi can open the dashboard, the same as
+with most smart home apps. Saved settings, pairing keys and login tokens (Google, Arlo, eero, Sensibo, Weather
+Underground and Claude keys) are kept in `data/store.json` on the tablet and are never sent to the dashboard; passwords
+aren't saved. Album photos are saved in `data/photos/`. The hub talks to these online services only if you connect
+them: Google (calendar, tasks, your shared albums), Weather Underground, Arlo, eero, Sensibo and Claude. The assistant
+sends Claude your request plus a list of your devices, scenes, schedules, the next two weeks of calendar events and the
+shopping list, so it can work out what to do.
 
 ## For developers
 
@@ -124,4 +197,7 @@ HUB_DISCOVERY_TARGET=127.0.0.1 HUB_LOCAL_IP=127.0.0.1 node server.js
 - `discovery/`: finds devices with brand broadcasts, SSDP/UPnP, mDNS, ONVIF, and a sweep of the local /24 subnet that checks well-known ports.
 - `adapters/`: one file per brand, each with the same parts: `discover` / `probe` / `refresh` / `action`. To add a brand, copy one and add it to `adapters/index.js`.
 - `core/automation.js`: scenes and schedules. `core/assistant.js`: the assistant (Claude Messages API with tool use; the tools run on the tablet).
-- `public/`: the dashboard, in plain JavaScript (no build step) so it runs on old Android WebView.
+- `core/weather.js` (Weather Underground), `core/photos.js` (shared album slideshow), `core/google.js` (Calendar + Tasks with OAuth/PKCE), `core/live.js` (ffmpeg → HLS live video, stopped when nobody watches).
+- `adapters/arlo.js`: Arlo cloud, live view (`startStream`) and doorbell/motion events over Arlo's MQTT service.
+- `public/`: the dashboard, in plain JavaScript (no build step). `public/vendor/hls.min.js` is hls.js (Apache 2.0).
+- The simulator also fakes Weather Underground, a shared album, Google sign-in/Calendar/Tasks, Arlo's event service and a camera stream.
