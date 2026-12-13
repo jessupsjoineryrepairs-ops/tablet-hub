@@ -1,0 +1,318 @@
+'use strict';
+// Google Calendar (see and add events) and a Google Tasks list used as the shopping list,
+// so it's the same list as in the Google Tasks app on your phone.
+//
+// Needs a one-time setup (see README → "Google Calendar and shopping list"): your own free
+// Google Cloud "Desktop app" login client. Sign-in happens once in Chrome on the tablet; the hub
+// then keeps a refresh token in data/store.json and never shows it to the dashboard.
+
+const crypto = require('crypto');
+const EventEmitter = require('events');
+const net = require('./net');
+const store = require('./store');
+
+const ACCOUNTS = process.env.HUB_GOOGLE_ACCOUNTS || 'https://accounts.google.com';
+const OAUTH = process.env.HUB_GOOGLE_OAUTH || 'https://oauth2.googleapis.com';
+const API = process.env.HUB_GOOGLE_API || 'https://www.googleapis.com';
+const SCOPES = [
+  'https://www.googleapis.com/auth/calendar.events',
+  'https://www.googleapis.com/auth/calendar.readonly',
+  'https://www.googleapis.com/auth/tasks',
+];
+const DAYS_AHEAD = 14;
+
+function settings() {
+  const db = store.load();
+  db.google = db.google || { clientId: '', clientSecret: '', refreshToken: null, account: '', calendars: null, taskListId: null, taskListTitle: 'Shopping' };
+  return db.google;
+}
+const form = (o) => Object.keys(o).map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(o[k])).join('&');
+const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const localZone = () => process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+const pad = (n) => String(n).padStart(2, '0');
+function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+
+class Google extends EventEmitter {
+  constructor(port) {
+    super();
+    this.port = port;
+    this.access = null; // { token, until }
+    this.pending = new Map(); // oauth state -> { verifier, at }
+    this.calendarList = [];
+    this.events = [];
+    this.shopping = { items: [], syncedAt: 0, error: null };
+    this.error = null;
+    this.timers = [];
+  }
+
+  redirectUri() { return 'http://127.0.0.1:' + this.port + '/oauth/google'; }
+
+  view() {
+    const s = settings();
+    return {
+      configured: !!(s.clientId && s.clientSecret), signedIn: !!s.refreshToken, account: s.account || '',
+      error: this.error,
+      calendars: this.calendarList.map((c) => ({ id: c.id, name: c.name, color: c.color, primary: c.primary, writable: c.writable, shown: this._shown(c) })),
+      events: this.events,
+      shopping: { listTitle: s.taskListTitle || 'Shopping', items: this.shopping.items, syncedAt: this.shopping.syncedAt, error: this.shopping.error },
+    };
+  }
+  _changed() { this.emit('change', this.view()); }
+  _shown(c) { const sel = settings().calendars; return sel ? sel.indexOf(c.id) >= 0 : (c.primary || c.selected); }
+
+  configure(body) {
+    const s = settings();
+    if (typeof body.clientId === 'string' && body.clientId.trim()) s.clientId = body.clientId.trim();
+    if (typeof body.clientSecret === 'string' && body.clientSecret.trim()) s.clientSecret = body.clientSecret.trim();
+    if (Array.isArray(body.calendars)) s.calendars = body.calendars.map(String);
+    if (typeof body.taskListTitle === 'string' && body.taskListTitle.trim()) { s.taskListTitle = body.taskListTitle.trim().slice(0, 60); s.taskListId = null; }
+    store.save();
+    this.refreshAll();
+    return this.view();
+  }
+
+  signOut() {
+    const s = settings();
+    s.refreshToken = null; s.account = ''; s.taskListId = null;
+    this.access = null; this.events = []; this.calendarList = []; this.shopping.items = [];
+    store.save();
+    this._changed();
+  }
+
+  // ---- Sign-in (OAuth with PKCE, loopback redirect) ----
+  authUrl() {
+    const s = settings();
+    if (!s.clientId || !s.clientSecret) throw new Error('Paste the Google client ID and secret first');
+    const state = b64url(crypto.randomBytes(16));
+    const verifier = b64url(crypto.randomBytes(32));
+    this.pending.set(state, { verifier, at: Date.now() });
+    const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
+    return ACCOUNTS + '/o/oauth2/v2/auth?' + form({
+      client_id: s.clientId, redirect_uri: this.redirectUri(), response_type: 'code', scope: SCOPES.join(' '),
+      access_type: 'offline', prompt: 'consent', state, code_challenge: challenge, code_challenge_method: 'S256',
+    });
+  }
+
+  async finishSignIn(code, state) {
+    const p = this.pending.get(state);
+    this.pending.delete(state);
+    if (!p || Date.now() - p.at > 15 * 60000) throw new Error('That sign-in link has expired. Start again from Settings.');
+    const s = settings();
+    const t = await this._token({ grant_type: 'authorization_code', code, redirect_uri: this.redirectUri(), code_verifier: p.verifier });
+    if (!t.refresh_token) throw new Error('Google didn\'t give a lasting login. Remove the hub from your Google account\'s third-party access and try again.');
+    s.refreshToken = t.refresh_token;
+    store.save();
+    this.access = { token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 };
+    this.error = null;
+    await this.refreshAll();
+  }
+
+  async _token(params) {
+    const s = settings();
+    const r = await net.request('POST', OAUTH + '/token', {
+      body: form(Object.assign({ client_id: s.clientId, client_secret: s.clientSecret }, params)),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, timeout: 15000,
+    });
+    let j = null;
+    try { j = JSON.parse(r.body); } catch (e) {}
+    if (r.status !== 200 || !j) {
+      if (j && j.error === 'invalid_grant' && params.grant_type === 'refresh_token') {
+        s.refreshToken = null; store.save();
+        throw new Error('The Google login has expired. Sign in again in Settings → Google.');
+      }
+      throw new Error('Google sign-in failed: ' + ((j && (j.error_description || j.error)) || r.status));
+    }
+    return j;
+  }
+
+  async _accessToken() {
+    const s = settings();
+    if (!s.refreshToken) throw new Error('Sign in with Google in Settings first');
+    if (this.access && Date.now() < this.access.until) return this.access.token;
+    const t = await this._token({ grant_type: 'refresh_token', refresh_token: s.refreshToken });
+    this.access = { token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 };
+    return this.access.token;
+  }
+
+  async call(method, path, body) {
+    const token = await this._accessToken();
+    const r = await net.request(method, API + path, { body, timeout: 15000, headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' } });
+    if (r.status === 401) { this.access = null; throw new Error('Google login problem, trying again shortly'); }
+    if (r.status === 204) return null;
+    let j = null;
+    try { j = r.body ? JSON.parse(r.body) : null; } catch (e) {}
+    if (r.status < 200 || r.status >= 300) {
+      const msg = j && j.error && (j.error.message || j.error);
+      if (r.status === 403 && /has not been used|disabled/i.test(msg || '')) throw new Error('Turn on the Google Calendar API and Tasks API in your Google Cloud project');
+      throw new Error('Google said: ' + (msg || r.status));
+    }
+    return j;
+  }
+
+  // ---- Calendar ----
+  async loadCalendars() {
+    const j = await this.call('GET', '/calendar/v3/users/me/calendarList?maxResults=100');
+    this.calendarList = (j.items || []).map((c) => ({
+      id: c.id, name: c.summaryOverride || c.summary, color: c.backgroundColor || '#1d6fb8', primary: !!c.primary,
+      selected: !!c.selected, writable: c.accessRole === 'owner' || c.accessRole === 'writer',
+    }));
+    const prim = this.calendarList.find((c) => c.primary);
+    if (prim && !settings().account) { settings().account = prim.id; store.save(); }
+  }
+
+  async loadEvents() {
+    if (!this.calendarList.length) await this.loadCalendars();
+    const from = new Date(); from.setHours(0, 0, 0, 0);
+    const to = new Date(from.getTime() + DAYS_AHEAD * 86400000);
+    const all = [];
+    for (const c of this.calendarList.filter((x) => this._shown(x))) {
+      const j = await this.call('GET', '/calendar/v3/calendars/' + encodeURIComponent(c.id) + '/events?' + form({
+        timeMin: from.toISOString(), timeMax: to.toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: 250,
+      }));
+      for (const e of j.items || []) {
+        if (e.status === 'cancelled') continue;
+        const allDay = !!(e.start && e.start.date);
+        all.push({
+          id: e.id, calendarId: c.id, calendar: c.name, color: c.color, title: e.summary || '(No title)', location: e.location || '',
+          allDay, start: allDay ? e.start.date : e.start.dateTime, end: allDay ? e.end.date : e.end.dateTime, writable: c.writable,
+        });
+      }
+    }
+    const key = (e) => (e.allDay ? e.start + 'T00:00' : new Date(e.start).toISOString());
+    all.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+    this.events = all;
+  }
+
+  // ev: { title, date: 'YYYY-MM-DD', start?: 'HH:MM', end?: 'HH:MM', calendarId?, location? }
+  async addEvent(ev) {
+    const title = String(ev.title || '').trim().slice(0, 200);
+    if (!title) throw new Error('Give the event a name');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(ev.date || '')) throw new Error('Choose a date');
+    if (!this.calendarList.length) await this.loadCalendars();
+    const cal = this.calendarList.find((c) => c.id === ev.calendarId) || this.calendarList.find((c) => c.primary) || this.calendarList[0];
+    if (!cal || !cal.writable) throw new Error('Can\'t add to that calendar');
+    const body = { summary: title };
+    if (ev.location) body.location = String(ev.location).slice(0, 200);
+    if (ev.start) {
+      if (!/^\d{2}:\d{2}$/.test(ev.start)) throw new Error('Start time must look like 14:30');
+      let end = ev.end;
+      if (!end || !/^\d{2}:\d{2}$/.test(end)) {
+        const [h, m] = ev.start.split(':').map(Number);
+        end = pad(Math.min(23, h + 1)) + ':' + pad(m); // one hour by default
+      }
+      body.start = { dateTime: ev.date + 'T' + ev.start + ':00', timeZone: localZone() };
+      body.end = { dateTime: ev.date + 'T' + end + ':00', timeZone: localZone() };
+    } else {
+      const next = new Date(ev.date + 'T12:00:00'); next.setDate(next.getDate() + 1);
+      body.start = { date: ev.date };
+      body.end = { date: ymd(next) };
+    }
+    const created = await this.call('POST', '/calendar/v3/calendars/' + encodeURIComponent(cal.id) + '/events', body);
+    await this.loadEvents().catch(() => null);
+    this._changed();
+    return { id: created.id, calendar: cal.name, title };
+  }
+
+  async deleteEvent(calendarId, eventId) {
+    await this.call('DELETE', '/calendar/v3/calendars/' + encodeURIComponent(calendarId) + '/events/' + encodeURIComponent(eventId));
+    this.events = this.events.filter((e) => e.id !== eventId);
+    this._changed();
+    this.loadEvents().then(() => this._changed(), () => null);
+  }
+
+  // ---- Shopping list (Google Tasks) ----
+  async _listId() {
+    const s = settings();
+    if (s.taskListId) return s.taskListId;
+    const j = await this.call('GET', '/tasks/v1/users/@me/lists?maxResults=100');
+    const want = (s.taskListTitle || 'Shopping').toLowerCase();
+    let list = (j.items || []).find((l) => l.title.toLowerCase() === want);
+    if (!list) list = await this.call('POST', '/tasks/v1/users/@me/lists', { title: s.taskListTitle || 'Shopping' });
+    s.taskListId = list.id;
+    store.save();
+    return list.id;
+  }
+
+  async loadShopping() {
+    try {
+      const id = await this._listId();
+      const j = await this.call('GET', '/tasks/v1/lists/' + encodeURIComponent(id) + '/tasks?showCompleted=true&showHidden=false&maxResults=100');
+      const items = (j.items || []).filter((t) => t.title && !t.deleted).map((t) => ({
+        id: t.id, title: t.title, done: t.status === 'completed', notes: t.notes || '', position: t.position || '', updated: t.updated,
+      }));
+      items.sort((a, b) => (a.done - b.done) || (a.position < b.position ? -1 : 1));
+      this.shopping = { items, syncedAt: Date.now(), error: null };
+    } catch (e) {
+      if (/list.*not found|Not Found/i.test(e.message)) settings().taskListId = null; // the list was deleted on the phone
+      this.shopping.error = e.message;
+      throw e;
+    }
+  }
+
+  async addItems(titles) {
+    const id = await this._listId();
+    if (!this.shopping.syncedAt) await this.loadShopping().catch(() => null);
+    const have = new Set(this.shopping.items.filter((x) => !x.done).map((x) => x.title.toLowerCase()));
+    const added = [];
+    for (const t of titles) {
+      const title = String(t || '').trim().slice(0, 120);
+      if (!title) continue;
+      if (have.has(title.toLowerCase())) { added.push(title + ' (already on the list)'); continue; }
+      await this.call('POST', '/tasks/v1/lists/' + encodeURIComponent(id) + '/tasks', { title });
+      have.add(title.toLowerCase());
+      added.push(title);
+    }
+    await this.loadShopping().catch(() => null);
+    this._changed();
+    return added;
+  }
+
+  async setDone(taskId, done) {
+    const id = await this._listId();
+    await this.call('PATCH', '/tasks/v1/lists/' + encodeURIComponent(id) + '/tasks/' + encodeURIComponent(taskId),
+      done ? { status: 'completed' } : { status: 'needsAction', completed: null });
+    await this.loadShopping().catch(() => null);
+    this._changed();
+  }
+
+  async removeItem(taskId) {
+    const id = await this._listId();
+    await this.call('DELETE', '/tasks/v1/lists/' + encodeURIComponent(id) + '/tasks/' + encodeURIComponent(taskId));
+    await this.loadShopping().catch(() => null);
+    this._changed();
+  }
+
+  async clearDone() {
+    const id = await this._listId();
+    await this.call('POST', '/tasks/v1/lists/' + encodeURIComponent(id) + '/clear');
+    await this.loadShopping().catch(() => null);
+    this._changed();
+  }
+
+  // ---- Background refresh ----
+  async refreshAll() {
+    if (!settings().refreshToken) { this._changed(); return; }
+    try {
+      await this.loadCalendars();
+      await this.loadEvents();
+      await this.loadShopping().catch(() => null);
+      this.error = null;
+    } catch (e) { this.error = e.message; }
+    this._changed();
+  }
+
+  start() {
+    this.timers.forEach(clearInterval);
+    this.refreshAll();
+    this.timers = [
+      setInterval(() => { if (settings().refreshToken) this.loadEvents().then(() => { this.error = null; this._changed(); }, (e) => { this.error = e.message; this._changed(); }); }, 5 * 60000),
+      setInterval(() => {
+        if (!settings().refreshToken) return;
+        const before = JSON.stringify(this.shopping.items);
+        this.loadShopping().then(() => { if (JSON.stringify(this.shopping.items) !== before) this._changed(); }, () => this._changed());
+      }, Number(process.env.HUB_SHOPPING_POLL_MS) || 60000),
+    ];
+  }
+}
+
+module.exports = { Google, SCOPES };

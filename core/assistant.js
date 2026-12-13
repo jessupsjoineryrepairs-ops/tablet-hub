@@ -27,9 +27,10 @@ How to work:
 - "Scene" means several device settings saved under one name. "Schedule" means something that runs at a time of day: a scene or one device action. A schedule with no days runs once at the next matching time, which is how to do "in 20 minutes" or "at 11 tonight" (work the time out from the snapshot's clock).
 - Light effects are the "effect" action with an effect id from that light's options. Colours are "#rrggbb".
 - The heat pump (kind climate) uses the "climate" action with any of on, mode, targetTemperature, fanLevel, swing, and the "timer" action for "turn off in an hour" ({"minutes": 60, "on": false}). Only use modes, fan levels and temperatures listed in its options.
-- Some actions (turning off a group's internet, disarming, removing a device) are paused for the person to confirm on the screen. That's expected: if the tool result says they declined, accept it.
+- The snapshot also has the family's Google Calendar for the next two weeks and the shopping list (shared with their phones). "Add milk", "we're out of eggs" → add_shopping_items. "What's on tomorrow?" → answer from the snapshot. "Put the dentist in for Friday at 3" → add_calendar_event (3 means 15:00 unless it's clearly morning).
+- Some actions (turning off a group's internet, disarming, removing a device, deleting a calendar event) are paused for the person to confirm on the screen. That's expected: if the tool result says they declined, accept it.
 - If a tool returns an error, say plainly what didn't work. Never claim something happened unless the tool result says it did.
-- You can't see camera video, unlock doors, or reach anything outside these tools. Say so briefly if asked.
+- You can't see camera video, unlock doors, send messages, or reach anything outside these tools. Say so briefly if asked.
 
 Replies are shown on the tablet and often read aloud, so answer in one or two short plain sentences: no lists, markdown or emoji. Confirm what you did ("Living room lights are on at 40%."), not how.`;
 
@@ -109,6 +110,41 @@ const TOOLS = [
     description: 'Delete a schedule.',
     input_schema: { type: 'object', properties: { schedule_id: { type: 'string' } }, required: ['schedule_id'] },
   },
+  {
+    name: 'add_shopping_items',
+    description: 'Add things to the shopping list (a Google Tasks list shared with the family\'s phones). One item per entry, written as a person would on a list, e.g. "Milk", "Eggs (dozen)".',
+    input_schema: { type: 'object', properties: { items: { type: 'array', items: { type: 'string' } } }, required: ['items'] },
+  },
+  {
+    name: 'update_shopping_item',
+    description: 'Tick off, un-tick or remove an item on the shopping list. Use the item id from the snapshot.',
+    input_schema: {
+      type: 'object',
+      properties: { item_id: { type: 'string' }, change: { type: 'string', enum: ['tick', 'untick', 'remove'] } },
+      required: ['item_id', 'change'],
+    },
+  },
+  {
+    name: 'add_calendar_event',
+    description: 'Add an event to Google Calendar. Leave out start for an all-day event. If no end is given it lasts one hour.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        date: { type: 'string', description: 'YYYY-MM-DD, worked out from the snapshot\'s clock' },
+        start: { type: 'string', description: '24-hour HH:MM' },
+        end: { type: 'string', description: '24-hour HH:MM' },
+        calendar_id: { type: 'string', description: 'Calendar id from the snapshot; leave out for the main calendar' },
+        location: { type: 'string' },
+      },
+      required: ['title', 'date'],
+    },
+  },
+  {
+    name: 'delete_calendar_event',
+    description: 'Delete an event from Google Calendar. Use the event id and calendar id from the snapshot.',
+    input_schema: { type: 'object', properties: { event_id: { type: 'string' }, calendar_id: { type: 'string' } }, required: ['event_id', 'calendar_id'] },
+  },
 ];
 
 function settings() {
@@ -118,9 +154,10 @@ function settings() {
 }
 
 class Assistant {
-  constructor(registry, automation) {
+  constructor(registry, automation, google) {
     this.registry = registry;
     this.automation = automation;
+    this.google = google || null;
     this.convs = new Map();
     this.client = null;
     this.clientKey = null;
@@ -203,6 +240,20 @@ class Assistant {
         runs: sc ? 'scene ' + sc.name : sch.step ? { device_id: sch.step.deviceId, action: sch.step.action, value: sch.step.value } : null,
       }));
     }
+    const g = this.google && this.google.view();
+    lines.push('', 'Calendar (next 14 days):');
+    if (!g || !g.signedIn) lines.push('(Google Calendar is not connected; tell the user to connect it in Settings → Google)');
+    else {
+      lines.push('Calendars: ' + JSON.stringify(g.calendars.filter((c) => c.writable).map((c) => ({ id: c.id, name: c.name, main: c.primary || undefined }))));
+      if (!g.events.length) lines.push('(nothing on)');
+      for (const e of g.events.slice(0, 80)) {
+        lines.push(JSON.stringify({ id: e.id, calendar_id: e.calendarId, calendar: e.calendar, title: e.title, allDay: e.allDay || undefined, start: e.start, end: e.end, location: e.location || undefined }));
+      }
+    }
+    lines.push('', 'Shopping list:');
+    if (!g || !g.signedIn) lines.push('(not connected)');
+    else if (!g.shopping.items.length) lines.push('(empty)');
+    else for (const it of g.shopping.items) lines.push(JSON.stringify({ id: it.id, item: it.title, ticked: it.done || undefined }));
     return lines.join('\n');
   }
 
@@ -231,6 +282,10 @@ class Assistant {
     if (name === 'save_scene') {
       const r = firstSensitive(input.steps);
       return r ? 'save a scene that will ' + r : null;
+    }
+    if (name === 'delete_calendar_event') {
+      const ev = this.google && this.google.events.find((e) => e.id === input.event_id);
+      return 'delete "' + (ev ? ev.title : 'that event') + '" from the calendar';
     }
     return null;
   }
@@ -277,9 +332,39 @@ class Assistant {
         const sch = auto.deleteSchedule(input.schedule_id);
         return { done: 'Deleted schedule ' + sch.name };
       }
+      case 'add_shopping_items': {
+        const g = this._google();
+        const added = await g.addItems(Array.isArray(input.items) ? input.items.slice(0, 30) : []);
+        return { done: 'Added to the shopping list: ' + added.join(', ') };
+      }
+      case 'update_shopping_item': {
+        const g = this._google();
+        const it = g.shopping.items.find((x) => x.id === input.item_id);
+        if (!it) throw new Error('That item isn\'t on the list any more');
+        if (input.change === 'remove') await g.removeItem(it.id);
+        else await g.setDone(it.id, input.change === 'tick');
+        return { done: (input.change === 'remove' ? 'Removed ' : input.change === 'tick' ? 'Ticked off ' : 'Put back ') + it.title };
+      }
+      case 'add_calendar_event': {
+        const g = this._google();
+        const r = await g.addEvent({ title: input.title, date: input.date, start: input.start, end: input.end, calendarId: input.calendar_id, location: input.location });
+        const when = new Date(input.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + (input.start ? ' at ' + input.start : '');
+        return { done: 'Added "' + r.title + '" on ' + when + ' to ' + r.calendar, event_id: r.id };
+      }
+      case 'delete_calendar_event': {
+        const g = this._google();
+        const ev = g.events.find((e) => e.id === input.event_id);
+        await g.deleteEvent(input.calendar_id, input.event_id);
+        return { done: 'Deleted "' + (ev ? ev.title : 'event') + '" from the calendar' };
+      }
       default:
         throw new Error('Unknown tool ' + name);
     }
+  }
+
+  _google() {
+    if (!this.google || !this.google.view().signedIn) throw new Error('Google isn\'t connected yet. Connect it in Settings → Google.');
+    return this.google;
   }
 
   async _execute(block, conv) {

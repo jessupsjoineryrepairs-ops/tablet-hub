@@ -1,0 +1,165 @@
+'use strict';
+// Photos for the home screen, from Google Photos albums you choose.
+// In Google Photos: open an album → Share → Create link, and paste that link in Settings.
+// The hub keeps a copy of each photo on the tablet (sized for the screen), so the slideshow
+// works without the internet. Albums are checked again every 3 hours, so photos you add
+// to them show up by themselves.
+// Google has no official way for apps to read albums any more, so this reads the album's
+// share page the way a browser does. If Google changes that page, this may need updating.
+
+const crypto = require('crypto');
+const EventEmitter = require('events');
+const fs = require('fs');
+const path = require('path');
+const net = require('./net');
+const store = require('./store');
+
+const DIR = path.join(path.dirname(store.FILE), 'photos');
+const MAX_PER_ALBUM = 500;
+const SIZE = '=w1920-h1200-no';
+const ALLOWED_HOSTS = /(^|\.)(photos\.app\.goo\.gl|photos\.google\.com|goo\.gl)$/;
+const PHOTO_RE = /"(https?:\/\/[a-z0-9.:-]+\/pw\/[A-Za-z0-9_-]{20,})",(\d+),(\d+)/g;
+
+function settings() {
+  const db = store.load();
+  db.photos = db.photos || { albums: [], seconds: 30 };
+  return db.photos;
+}
+const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
+
+async function fetchPage(url) {
+  for (let i = 0; i < 6; i++) {
+    const r = await net.request('GET', url, { timeout: 20000, headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36', 'Accept-Language': 'en' } });
+    if (r.status >= 300 && r.status < 400 && r.headers.location) { url = new URL(r.headers.location, url).toString(); continue; }
+    if (r.status !== 200) throw new Error('Google Photos said ' + r.status + '. Is the album link still shared?');
+    return r.body;
+  }
+  throw new Error('Too many redirects');
+}
+
+function parseAlbum(html) {
+  const seen = new Set();
+  const photos = [];
+  let m;
+  PHOTO_RE.lastIndex = 0;
+  while ((m = PHOTO_RE.exec(html)) && photos.length < MAX_PER_ALBUM) {
+    if (seen.has(m[1])) continue;
+    seen.add(m[1]);
+    photos.push({ url: m[1], w: +m[2], h: +m[3] });
+  }
+  const t = /<meta property="og:title" content="([^"]*)"/.exec(html) || /<title>([^<]*)<\/title>/.exec(html);
+  const title = t ? t[1].replace(/\s*[-–]\s*Google Photos\s*$/i, '').replace(/&amp;/g, '&').replace(/&#39;/g, "'").trim() : '';
+  return { title, photos };
+}
+
+class Photos extends EventEmitter {
+  constructor() {
+    super();
+    this.timer = null;
+    this.syncing = false;
+  }
+
+  list() {
+    const out = [];
+    for (const a of settings().albums) {
+      for (const f of a.files || []) out.push('/photos/' + a.id + '/' + f);
+    }
+    return out;
+  }
+
+  view() {
+    const s = settings();
+    return {
+      seconds: s.seconds,
+      albums: s.albums.map((a) => ({ id: a.id, url: a.url, title: a.title || 'Album', count: (a.files || []).length, error: a.error || null, checkedAt: a.checkedAt || 0 })),
+      photos: this.list(), syncing: this.syncing,
+    };
+  }
+
+  addAlbum(link) {
+    let u;
+    try { u = new URL(String(link || '').trim()); } catch (e) { throw new Error('Paste the album\'s share link (it starts with https://photos.app.goo.gl/)'); }
+    if (!process.env.HUB_PHOTOS_ANY_HOST && (u.protocol !== 'https:' || !ALLOWED_HOSTS.test(u.hostname))) {
+      throw new Error('That isn\'t a Google Photos album link. In Google Photos: album → Share → Create link → Copy.');
+    }
+    const s = settings();
+    if (s.albums.some((a) => a.url === u.toString())) throw new Error('That album is already added');
+    const album = { id: hash(u.toString()), url: u.toString(), title: '', files: [] };
+    s.albums.push(album);
+    store.save();
+    this.sync();
+    return album;
+  }
+
+  removeAlbum(id) {
+    const s = settings();
+    s.albums = s.albums.filter((a) => a.id !== id);
+    store.save();
+    fs.rmSync(path.join(DIR, id), { recursive: true, force: true });
+    this.emit('change', this.view());
+  }
+
+  configure(body) {
+    const n = Number(body.seconds);
+    if (n >= 5 && n <= 3600) { settings().seconds = Math.round(n); store.save(); }
+    this.emit('change', this.view());
+  }
+
+  async _syncAlbum(a) {
+    const { title, photos } = parseAlbum(await fetchPage(a.url));
+    if (!photos.length) throw new Error('No photos found. Check the album is shared with a link.');
+    a.title = title || a.title;
+    const dir = path.join(DIR, a.id);
+    fs.mkdirSync(dir, { recursive: true });
+    const want = photos.map((p) => ({ url: p.url, file: hash(p.url) + '.jpg' }));
+    const have = new Set(fs.readdirSync(dir));
+    const todo = want.filter((w) => !have.has(w.file));
+    // Download a few at a time.
+    let i = 0;
+    const worker = async () => {
+      while (i < todo.length) {
+        const w = todo[i++];
+        try {
+          const r = await net.request('GET', w.url + SIZE, { raw: true, timeout: 30000, followRedirect: true });
+          if (r.status === 200 && r.body.length > 1000) {
+            fs.writeFileSync(path.join(dir, w.file + '.tmp'), r.body);
+            fs.renameSync(path.join(dir, w.file + '.tmp'), path.join(dir, w.file));
+            have.add(w.file);
+          }
+        } catch (e) { /* try again next time */ }
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    // Remove photos taken out of the album.
+    const keep = new Set(want.map((w) => w.file));
+    for (const f of fs.readdirSync(dir)) if (!keep.has(f)) fs.rmSync(path.join(dir, f), { force: true });
+    a.files = want.map((w) => w.file).filter((f) => have.has(f));
+  }
+
+  async sync() {
+    if (this.syncing) return;
+    this.syncing = true;
+    this.emit('change', this.view());
+    for (const a of settings().albums.slice()) {
+      try { await this._syncAlbum(a); a.error = null; } catch (e) { a.error = e.message; }
+      a.checkedAt = Date.now();
+      store.save();
+    }
+    this.syncing = false;
+    this.emit('change', this.view());
+  }
+
+  // Serve /photos/<album>/<file> from disk.
+  filePath(albumId, file) {
+    if (!/^[a-f0-9]{16}$/.test(albumId) || !/^[a-f0-9]{16}\.jpg$/.test(file)) return null;
+    return path.join(DIR, albumId, file);
+  }
+
+  start() {
+    clearInterval(this.timer);
+    setTimeout(() => this.sync(), 5000);
+    this.timer = setInterval(() => this.sync(), 3 * 3600 * 1000);
+  }
+}
+
+module.exports = { Photos, parseAlbum };

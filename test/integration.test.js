@@ -25,7 +25,8 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-test-'));
   const hub = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
     env: Object.assign({}, process.env, { HUB_PORT: PORT, HUB_DATA_DIR: dataDir, HUB_DISCOVERY_TARGET: '127.0.0.1', HUB_LOCAL_IP: '127.0.0.1', HUB_POLL_MS: 60000, HUB_EERO_API: 'http://127.0.0.40:8081', HUB_ARLO_AUTH: 'http://127.0.0.41:8081', HUB_ARLO_API: 'http://127.0.0.42:8081',
-      HUB_SENSIBO_API: 'http://127.0.0.43:8081', HUB_ANTHROPIC_URL: 'http://127.0.0.44:8081' }),
+      HUB_SENSIBO_API: 'http://127.0.0.43:8081', HUB_ANTHROPIC_URL: 'http://127.0.0.44:8081', HUB_WU_API: 'http://127.0.0.45:8081', HUB_PHOTOS_ANY_HOST: '1',
+      HUB_GOOGLE_ACCOUNTS: 'http://127.0.0.47:8081', HUB_GOOGLE_OAUTH: 'http://127.0.0.47:8081', HUB_GOOGLE_API: 'http://127.0.0.47:8081', HUB_SHOPPING_POLL_MS: 1000 }),
     stdio: 'ignore',
   });
   t.after(() => { hub.kill(); sim.close(); });
@@ -325,6 +326,123 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
 
     s = await j('GET', '/api/state');
     assert.ok(!JSON.stringify(s).includes('test-anthropic-key'), 'API key not sent to the dashboard');
+  });
+
+  await t.test('weather from the Weather Underground station', async () => {
+    let r = await j('POST', '/api/weather/settings', { stationId: 'IHOLMAN12', apiKey: 'wrong', units: 'm' });
+    assert.match(r.error, /didn't accept/);
+    r = await j('POST', '/api/weather/settings', { stationId: 'IHOLMAN12', apiKey: 'wu-key', units: 'm' });
+    assert.ok(r.ok);
+    const s = await j('GET', '/api/state');
+    assert.strictEqual(s.weather.data.temp, 21.4);
+    assert.strictEqual(s.weather.data.rainToday, 2.8);
+    assert.strictEqual(s.weather.data.forecast.high, 23);
+    assert.strictEqual(s.weather.data.forecast.days.length, 5);
+    assert.strictEqual(s.weatherSettings.stationId, 'IHOLMAN12');
+    assert.ok(!JSON.stringify(s).includes('wu-key'), 'API key not sent to the dashboard');
+  });
+
+  await t.test('photos from a shared album', async () => {
+    let r = await j('POST', '/api/photos/add', { url: 'http://127.0.0.46:8081/album/holiday' });
+    assert.ok(r.ok, r.error);
+    let s;
+    for (let i = 0; i < 40; i++) {
+      await sleep(250);
+      s = await j('GET', '/api/state');
+      if (s.photos.photos.length === 4) break;
+    }
+    assert.strictEqual(s.photos.photos.length, 4);
+    assert.strictEqual(s.photos.albums[0].title, 'Summer at the bach');
+    assert.ok(sim.devices['127.0.0.46'].fetched.every((u) => u.endsWith('=w1920-h1200-no')));
+    const img = await fetch(base + s.photos.photos[0]);
+    assert.strictEqual(img.headers.get('content-type'), 'image/jpeg');
+    assert.ok((await img.arrayBuffer()).byteLength > 5000);
+    assert.strictEqual((await fetch(base + '/photos/../store.json')).status, 404);
+    // A photo taken out of the album goes from the slideshow at the next check.
+    sim.devices['127.0.0.46'].count = 3;
+    r = await j('POST', '/api/photos/sync', {});
+    for (let i = 0; i < 40; i++) {
+      await sleep(250);
+      s = await j('GET', '/api/state');
+      if (s.photos.photos.length === 3) break;
+    }
+    assert.strictEqual(s.photos.photos.length, 3);
+    r = await j('POST', '/api/photos/add', { url: 'https://example.com/x' });
+    assert.ok(r.ok, 'any host allowed in tests');
+    await j('POST', '/api/photos/remove', { id: r.albums.find((a) => a.url.includes('example')).id });
+  });
+
+  await t.test('Google sign-in, calendar and shopping list', async () => {
+    const g = sim.devices['127.0.0.47'];
+    let r = await j('POST', '/api/google/settings', { clientId: g.clientId, clientSecret: g.clientSecret });
+    assert.ok(r.ok, r.error);
+    r = await j('POST', '/api/google/signin', {});
+    assert.ok(r.ok, r.error);
+    assert.match(r.url, /code_challenge_method=S256/);
+    assert.match(r.url, /access_type=offline/);
+    // The fake consent page approves at once and says where the browser would go next.
+    const consent = await (await fetch(r.url)).json();
+    assert.ok(consent.redirect.startsWith('http://127.0.0.1:' + PORT + '/oauth/google?code='));
+    const page = await (await fetch(consent.redirect)).text();
+    assert.match(page, /Signed in/);
+    let s = await j('GET', '/api/state');
+    assert.ok(s.google.signedIn);
+    assert.strictEqual(s.google.account, 'me@example.com');
+    assert.deepStrictEqual(s.google.events.map((e) => e.title), ['Kitchen install – Hutt', 'Swimming lessons', 'Quote: deck repair', 'Mum & Dad for dinner', 'Wellington Anniversary']);
+    assert.strictEqual(s.google.events[4].allDay, true);
+    assert.ok(!JSON.stringify(s).includes(g.clientSecret) && !JSON.stringify(s).includes(g.refresh), 'secrets not sent to the dashboard');
+
+    // A second use of the same sign-in link is refused.
+    assert.match(await (await fetch(consent.redirect)).text(), /expired/);
+
+    // Add and delete an event.
+    const d = new Date(Date.now() + 86400000);
+    const date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    r = await j('POST', '/api/google/event', { title: 'Pick up timber', date, start: '07:30', calendarId: 'family#cal' });
+    assert.ok(r.ok, r.error);
+    const made = g.events['family#cal'].find((e) => e.summary === 'Pick up timber');
+    assert.strictEqual(made.start.dateTime, date + 'T07:30:00');
+    assert.strictEqual(made.end.dateTime, date + 'T08:30:00');
+    r = await j('POST', '/api/google/event', { title: 'Nope', date, calendarId: 'holidays#cal' });
+    assert.ok(!r.ok);
+    r = await j('POST', '/api/google/event-delete', { calendarId: 'family#cal', id: made.id });
+    assert.ok(r.ok, r.error);
+    assert.ok(!g.events['family#cal'].some((e) => e.summary === 'Pick up timber'));
+
+    // Shopping list: the hub makes a "Shopping" list in Google Tasks and uses it.
+    r = await j('POST', '/api/google/shop-add', { items: ['Milk', 'Bread', 'milk'] });
+    assert.ok(r.ok, r.error);
+    const list = g.lists.find((l) => l.title === 'Shopping');
+    assert.deepStrictEqual(g.tasks[list.id].map((x) => x.title), ['Milk', 'Bread']);
+    s = await j('GET', '/api/state');
+    const milk = s.google.shopping.items.find((x) => x.title === 'Milk');
+    r = await j('POST', '/api/google/shop-done', { id: milk.id, done: true });
+    assert.strictEqual(g.tasks[list.id][0].status, 'completed');
+    // Added on someone's phone: shows up on the hub at the next check.
+    g.tasks[list.id].push({ id: 'Tphone', title: 'Nappies', status: 'needsAction', position: '00000001' });
+    for (let i = 0; i < 20; i++) {
+      await sleep(250);
+      s = await j('GET', '/api/state');
+      if (s.google.shopping.items.some((x) => x.title === 'Nappies')) break;
+    }
+    assert.deepStrictEqual(s.google.shopping.items.map((x) => x.title + (x.done ? ' ✓' : '')), ['Nappies', 'Bread', 'Milk ✓']);
+    r = await j('POST', '/api/google/shop-clear', {});
+    s = await j('GET', '/api/state');
+    assert.deepStrictEqual(s.google.shopping.items.map((x) => x.title), ['Nappies', 'Bread']);
+
+    // The assistant can add to the list and the calendar.
+    r = await j('POST', '/api/assistant/chat', { conv: 'g1', text: 'add eggs and butter to the shopping list' });
+    assert.ok(r.ok, r.error);
+    assert.deepStrictEqual(r.done, ['Added to the shopping list: Eggs, Butter']);
+    r = await j('POST', '/api/assistant/chat', { conv: 'g1', text: 'put the dentist in on thursday at 3' });
+    assert.ok(r.ok, r.error);
+    assert.ok(g.events['me@example.com'].some((e) => e.summary === 'Dentist' && /T15:00:00$/.test(e.start.dateTime)));
+    const claude = sim.devices['127.0.0.44'];
+    assert.match(claude.requests[claude.requests.length - 1].body.messages[0].content[0].text, /Shopping list:\n.*Nappies/);
+
+    r = await j('POST', '/api/google/signout', {});
+    s = await j('GET', '/api/state');
+    assert.ok(!s.google.signedIn && s.google.events.length === 0);
   });
 
   await t.test('rename and room survive a restart (saved to disk)', async () => {

@@ -5,6 +5,8 @@
 //   HUB_DISCOVERY_TARGET=127.0.0.1 HUB_LOCAL_IP=127.0.0.1 node server.js
 
 const http = require('http');
+const fs = require('fs');
+const path = require('path');
 const dgram = require('dgram');
 const netCore = require('net');
 const { WebSocketServer } = require('ws');
@@ -388,6 +390,9 @@ function start() {
   arloCloud('127.0.0.41', '127.0.0.42');
   sensiboCloud('127.0.0.43');
   fakeClaude('127.0.0.44');
+  weatherCloud('127.0.0.45');
+  photosSite('127.0.0.46');
+  googleCloud('127.0.0.47');
   return { devices, close: () => servers.forEach((s) => { try { s.close(); } catch (e) {} }) };
 }
 
@@ -544,6 +549,164 @@ function fakeClaude(ip) {
     if (/turn it off in an hour/.test(said)) return reply(200, msg([tool('control_device', { device_id: heat, action: 'timer', value: { minutes: 60, on: false } })], 'tool_use'));
     if (/nonsense mode/.test(said)) return reply(200, msg([tool('control_device', { device_id: heat, action: 'climate', value: { mode: 'turbo' } })], 'tool_use'));
     if (/something bad/.test(said)) return reply(200, msg([], 'refusal'));
+    if (/add (.+) to the shopping/.test(said)) {
+      const items = /add (.+) to the shopping/.exec(said)[1].split(/,\s*|\s+and\s+/).map((x) => x[0].toUpperCase() + x.slice(1));
+      return reply(200, msg([tool('add_shopping_items', { items })], 'tool_use'));
+    }
+    if (/dentist/.test(said)) {
+      const d = new Date(Date.now() + 3 * 86400000);
+      const date = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+      return reply(200, msg([tool('add_calendar_event', { title: 'Dentist', date, start: '15:00' })], 'tool_use'));
+    }
     return reply(200, msg([text('Which device do you mean?')], 'end_turn'));
+  });
+}
+
+// ---------- Weather Underground (a Holman station), for tests only: HUB_WU_API=http://127.0.0.45:8081 ----------
+function weatherCloud(ip) {
+  const st = devices[ip] = { type: 'wu', key: 'wu-key', station: 'IHOLMAN12', temp: 21.4 };
+  httpDevice(ip, 8081, (req, reply) => {
+    const u = new URL(req.url, 'http://x');
+    if (u.searchParams.get('apiKey') !== st.key) return reply(401, { errors: [{ error: { message: 'Invalid apiKey' } }] });
+    if (u.pathname === '/v2/pws/observations/current') {
+      if (u.searchParams.get('stationId') !== st.station) return reply(204, '');
+      const metric = { temp: st.temp, heatIndex: st.temp, dewpt: 12.1, windChill: st.temp, windSpeed: 14.4, windGust: 22.3, pressure: 1016.9, precipRate: 0, precipTotal: 2.8, elev: 40 };
+      return reply(200, { observations: [{ stationID: st.station, neighborhood: 'Home', obsTimeUtc: new Date().toISOString(), lat: -41.29, lon: 174.78,
+        humidity: 62, winddir: 225, uv: 3, solarRadiation: 410.2, metric }] });
+    }
+    if (u.pathname === '/v3/wx/forecast/daily/5day') {
+      const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
+      return reply(200, { dayOfWeek: names, temperatureMax: [23, 24, 19, 18, 22, 25], temperatureMin: [13, 14, 12, 10, 11, 15],
+        daypart: [{ iconCode: [30, 29, 32, 31, 11, 11, 12, 27, 34, 33, 32, 31], precipChance: [10, 10, 0, 0, 80, 70, 90, 50, 10, 0, 0, 0],
+          wxPhraseLong: ['Partly Cloudy', 'Partly Cloudy', 'Sunny', 'Clear', 'Showers', 'Showers', 'Rain', 'Cloudy', 'Mostly Sunny', 'Clear', 'Sunny', 'Clear'] }] });
+    }
+    reply(404, {});
+  });
+}
+
+// ---------- A shared Google Photos album page + its pictures: album link http://127.0.0.46:8081/album/holiday ----------
+function photosSite(ip) {
+  const files = [1, 2, 3, 4].map((i) => fs.readFileSync(path.join(__dirname, 'assets', 'photo' + i + '.jpg')));
+  const st = devices[ip] = { type: 'photos', count: 4, fetched: [] };
+  const id = (i) => 'AF1Qip' + String(i).repeat(30);
+  httpDevice(ip, 8081, (req, reply) => {
+    const u = new URL(req.url, 'http://x');
+    if (u.pathname === '/album/holiday') {
+      let html = '<html><head><meta property="og:title" content="Summer at the bach - Google Photos"></head><body><script>AF_initDataCallback({data:[';
+      for (let i = 1; i <= st.count; i++) html += '["' + id(i) + '",["http://' + ip + ':8081/pw/' + id(i) + '",1280,800,null],1700000000000],';
+      html += ']});</script></body></html>';
+      return reply(200, html, 'text/html');
+    }
+    const m = /^\/pw\/AF1Qip(\d)/.exec(u.pathname);
+    if (m) { st.fetched.push(req.url); return reply(200, files[(Number(m[1]) - 1) % 4], 'image/jpeg'); }
+    reply(404, 'no', 'text/plain');
+  });
+}
+
+// ---------- Google sign-in, Calendar and Tasks, for tests only: HUB_GOOGLE_ACCOUNTS / _OAUTH / _API = http://127.0.0.47:8081 ----------
+function googleCloud(ip) {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const at = (days, h, m) => { const d = new Date(today.getTime() + days * 86400000); d.setHours(h, m || 0); return d.toISOString(); };
+  const dateOnly = (days) => { const d = new Date(today.getTime() + days * 86400000); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  const st = devices[ip] = {
+    type: 'google', clientId: 'client-1.apps.googleusercontent.com', clientSecret: 'secret-1', codes: {}, refresh: null, access: null, n: 100,
+    calendars: [
+      { id: 'me@example.com', summary: 'me@example.com', backgroundColor: '#1d6fb8', primary: true, selected: true, accessRole: 'owner' },
+      { id: 'family#cal', summary: 'Family', backgroundColor: '#1d7a46', selected: true, accessRole: 'writer' },
+      { id: 'holidays#cal', summary: 'Public holidays', backgroundColor: '#b26a00', selected: true, accessRole: 'reader' },
+    ],
+    events: {
+      'me@example.com': [
+        { id: 'e1', summary: 'Kitchen install – Hutt', start: { dateTime: at(0, 8) }, end: { dateTime: at(0, 12) }, location: 'Lower Hutt', status: 'confirmed' },
+        { id: 'e2', summary: 'Quote: deck repair', start: { dateTime: at(1, 14, 30) }, end: { dateTime: at(1, 15, 30) }, status: 'confirmed' },
+      ],
+      'family#cal': [
+        { id: 'e3', summary: 'Swimming lessons', start: { dateTime: at(0, 16) }, end: { dateTime: at(0, 17) }, status: 'confirmed' },
+        { id: 'e4', summary: 'Mum & Dad for dinner', start: { dateTime: at(2, 18) }, end: { dateTime: at(2, 21) }, status: 'confirmed' },
+      ],
+      'holidays#cal': [{ id: 'e5', summary: 'Wellington Anniversary', start: { date: dateOnly(4) }, end: { date: dateOnly(5) }, status: 'confirmed' }],
+    },
+    lists: [{ id: 'L0', title: 'My Tasks' }],
+    tasks: {},
+    calls: [],
+  };
+  const err = (code, message) => ({ error: { code, message } });
+  httpDevice(ip, 8081, (req, reply, json, raw) => {
+    const u = new URL(req.url, 'http://x');
+    const p = u.pathname;
+    if (p === '/token') {
+      const f = new URLSearchParams(raw);
+      if (f.get('client_id') !== st.clientId || f.get('client_secret') !== st.clientSecret) return reply(401, { error: 'invalid_client' });
+      if (f.get('grant_type') === 'authorization_code') {
+        const c = st.codes[f.get('code')];
+        if (!c || c.redirect !== f.get('redirect_uri')) return reply(400, { error: 'invalid_grant' });
+        if (crypto.createHash('sha256').update(f.get('code_verifier') || '').digest('base64url') !== c.challenge) return reply(400, { error: 'invalid_grant', error_description: 'PKCE' });
+        delete st.codes[f.get('code')];
+        st.refresh = 'refresh-' + (++st.n);
+        st.access = 'access-' + (++st.n);
+        return reply(200, { access_token: st.access, refresh_token: st.refresh, expires_in: 3599, token_type: 'Bearer' });
+      }
+      if (f.get('grant_type') === 'refresh_token') {
+        if (f.get('refresh_token') !== st.refresh) return reply(400, { error: 'invalid_grant' });
+        st.access = 'access-' + (++st.n);
+        return reply(200, { access_token: st.access, expires_in: 3599, token_type: 'Bearer' });
+      }
+      return reply(400, { error: 'unsupported_grant_type' });
+    }
+    // Stand-in for the Google consent page: approve straight away and hand a code back to the hub.
+    if (p === '/o/oauth2/v2/auth') {
+      const code = 'code-' + (++st.n);
+      st.codes[code] = { redirect: u.searchParams.get('redirect_uri'), challenge: u.searchParams.get('code_challenge') };
+      st.lastAuth = Object.fromEntries(u.searchParams);
+      return reply(200, { redirect: u.searchParams.get('redirect_uri') + '?code=' + code + '&state=' + encodeURIComponent(u.searchParams.get('state')) });
+    }
+    if (req.headers.authorization !== 'Bearer ' + st.access || !st.access) return reply(401, err(401, 'Invalid Credentials'));
+    st.calls.push(req.method + ' ' + p);
+    let m;
+    if (p === '/calendar/v3/users/me/calendarList') return reply(200, { items: st.calendars });
+    if ((m = /^\/calendar\/v3\/calendars\/([^/]+)\/events(?:\/([^/]+))?$/.exec(p))) {
+      const cal = decodeURIComponent(m[1]);
+      const list = st.events[cal];
+      if (!list) return reply(404, err(404, 'Not Found'));
+      if (req.method === 'GET') {
+        const from = new Date(u.searchParams.get('timeMin')), to = new Date(u.searchParams.get('timeMax'));
+        const start = (e) => new Date(e.start.dateTime || e.start.date + 'T00:00:00');
+        return reply(200, { items: list.filter((e) => start(e) >= from && start(e) < to).sort((a, b) => start(a) - start(b)) });
+      }
+      if (req.method === 'POST') {
+        const ev = Object.assign({ id: 'new' + (++st.n), status: 'confirmed' }, json);
+        list.push(ev);
+        return reply(200, ev);
+      }
+      if (req.method === 'DELETE') {
+        const i = list.findIndex((e) => e.id === decodeURIComponent(m[2]));
+        if (i < 0) return reply(404, err(404, 'Not Found'));
+        list.splice(i, 1);
+        return reply(204, '');
+      }
+    }
+    if (p === '/tasks/v1/users/@me/lists') {
+      if (req.method === 'POST') { const l = { id: 'L' + (++st.n), title: json.title }; st.lists.push(l); st.tasks[l.id] = []; return reply(200, l); }
+      return reply(200, { items: st.lists });
+    }
+    if ((m = /^\/tasks\/v1\/lists\/([^/]+)\/clear$/.exec(p))) {
+      (st.tasks[m[1]] || []).forEach((t) => { if (t.status === 'completed') t.hidden = true; });
+      return reply(204, '');
+    }
+    if ((m = /^\/tasks\/v1\/lists\/([^/]+)\/tasks(?:\/([^/]+))?$/.exec(p))) {
+      const tasks = st.tasks[m[1]];
+      if (!tasks) return reply(404, err(404, 'Task list not found.'));
+      if (req.method === 'GET') return reply(200, { items: tasks.filter((t) => !t.hidden) });
+      if (req.method === 'POST') {
+        const t = { id: 'T' + (++st.n), title: json.title, status: 'needsAction', position: String(10000 - st.n).padStart(8, '0'), updated: new Date().toISOString() };
+        tasks.push(t);
+        return reply(200, t);
+      }
+      const t = tasks.find((x) => x.id === m[2]);
+      if (!t) return reply(404, err(404, 'Not Found'));
+      if (req.method === 'PATCH') { Object.assign(t, json); if (json.completed === null) delete t.completed; return reply(200, t); }
+      if (req.method === 'DELETE') { tasks.splice(tasks.indexOf(t), 1); return reply(204, ''); }
+    }
+    reply(404, err(404, 'Not Found'));
   });
 }

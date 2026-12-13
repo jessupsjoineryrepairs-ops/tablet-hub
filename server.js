@@ -14,6 +14,9 @@ const { Registry } = require('./core/registry');
 const discovery = require('./discovery');
 const { Automation } = require('./core/automation');
 const { Assistant } = require('./core/assistant');
+const { Weather } = require('./core/weather');
+const { Photos } = require('./core/photos');
+const { Google } = require('./core/google');
 
 const PORT = Number(process.env.HUB_PORT || 8080);
 const HOST = process.env.HUB_HOST || '0.0.0.0';
@@ -23,7 +26,10 @@ const VERSION = require('./package.json').version;
 
 const registry = new Registry(adapters);
 const automation = new Automation(registry);
-const assistant = new Assistant(registry, automation);
+const weather = new Weather();
+const photos = new Photos();
+const google = new Google(PORT);
+const assistant = new Assistant(registry, automation, google);
 const clients = new Set(); // open Server-Sent Events connections
 const scanState = { running: false, progress: 0, lastScan: 0, message: '', localIp: null, subnet: null };
 
@@ -34,6 +40,9 @@ function broadcast(event, data) {
 registry.on('change', (dev) => broadcast('device', registry.publicView(dev)));
 registry.on('remove', (id) => broadcast('remove', { id }));
 automation.on('change', (a) => broadcast('automation', a));
+weather.on('change', (w) => broadcast('weather', w));
+photos.on('change', (p) => broadcast('photos', p));
+google.on('change', (g) => broadcast('google', g));
 
 async function runScan() {
   if (scanState.running) return;
@@ -109,6 +118,7 @@ function snapshotState() {
     version: VERSION, devices: registry.list().map((d) => registry.publicView(d)),
     rooms: db.rooms, settings: db.settings, scan: scanState,
     automation: automation.list(), assistant: assistant.publicSettings(),
+    weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(),
     accounts: Object.values(adapters).filter((a) => a.account).map((a) => ({
       name: a.name, label: a.label, connected: a.isConnected(), fields: a.loginFields, help: a.help || null,
     })),
@@ -215,6 +225,65 @@ const server = http.createServer(async (req, res) => {
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
 
+    // ---- Home screen: weather, photos ----
+    if (p === '/api/weather/settings' && req.method === 'POST') {
+      const body = await readBody(req);
+      await weather.configure(body);
+      return send(res, 200, Object.assign({ ok: true, settings: weather.publicSettings() }, weather.view()));
+    }
+    m = /^\/api\/photos\/(add|remove|settings|sync)$/.exec(p);
+    if (m && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        if (m[1] === 'add') photos.addAlbum(body.url);
+        else if (m[1] === 'remove') photos.removeAlbum(String(body.id || ''));
+        else if (m[1] === 'sync') photos.sync();
+        else photos.configure(body);
+        return send(res, 200, Object.assign({ ok: true }, photos.view()));
+      } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    m = /^\/photos\/([a-f0-9]{16})\/([a-f0-9]{16}\.jpg)$/.exec(p);
+    if (m && req.method === 'GET') {
+      const file = photos.filePath(m[1], m[2]);
+      return fs.readFile(file, (err, data) => {
+        if (err) { res.writeHead(404); return res.end(); }
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=86400' });
+        res.end(data);
+      });
+    }
+
+    // ---- Google: calendar and shopping list ----
+    if (p === '/oauth/google' && req.method === 'GET') {
+      let msg;
+      try {
+        if (u.searchParams.get('error')) throw new Error('Google sign-in was cancelled (' + u.searchParams.get('error') + ')');
+        await google.finishSignIn(u.searchParams.get('code'), u.searchParams.get('state'));
+        msg = '<h1>Signed in ✓</h1><p>Your calendar and shopping list are connected. You can close this tab and go back to the hub.</p>';
+      } catch (e) { msg = '<h1>Sign-in didn\'t work</h1><p>' + String(e.message).replace(/</g, '&lt;') + '</p>'; }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end('<!doctype html><meta name=viewport content="width=device-width"><body style="font:18px sans-serif;padding:30px;color:#18212b">' + msg + '</body>');
+    }
+    m = /^\/api\/google\/(settings|signin|signout|refresh|event|event-delete|shop-add|shop-done|shop-remove|shop-clear)$/.exec(p);
+    if (m && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        let out = {};
+        switch (m[1]) {
+          case 'settings': google.configure(body); break;
+          case 'signin': out.url = google.authUrl(); break;
+          case 'signout': google.signOut(); break;
+          case 'refresh': await google.refreshAll(); break;
+          case 'event': out.event = await google.addEvent(body); break;
+          case 'event-delete': await google.deleteEvent(String(body.calendarId), String(body.id)); break;
+          case 'shop-add': out.added = await google.addItems(Array.isArray(body.items) ? body.items : [body.title]); break;
+          case 'shop-done': await google.setDone(String(body.id), !!body.done); break;
+          case 'shop-remove': await google.removeItem(String(body.id)); break;
+          case 'shop-clear': await google.clearDone(); break;
+        }
+        return send(res, 200, Object.assign({ ok: true }, out));
+      } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+
     // ---- Assistant ----
     m = /^\/api\/assistant\/(settings|chat|confirm|reset)$/.exec(p);
     if (m && req.method === 'POST') {
@@ -284,6 +353,9 @@ server.listen(PORT, HOST, async () => {
   setTimeout(runScan, 1500);
   scheduleScans();
   automation.start();
+  weather.start();
+  photos.start();
+  google.start();
   setInterval(() => { if (!scanState.running) registry.refreshAll(); }, POLL_MS);
 });
 
@@ -293,4 +365,4 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
 process.on('uncaughtException', (e) => console.error('[error]', e)); // keep running on the wall
 process.on('unhandledRejection', (e) => console.error('[error]', e));
 
-module.exports = { server, registry, runScan, automation, assistant };
+module.exports = { server, registry, runScan, automation, assistant, weather, photos, google };
