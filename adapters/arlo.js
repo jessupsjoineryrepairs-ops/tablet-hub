@@ -1,21 +1,88 @@
 'use strict';
 // Arlo cameras and doorbells, through your Arlo account (Arlo has no local connection).
 // Shows each camera's latest picture, battery and last motion, and arms/disarms each location.
-// For live video, the dashboard opens the Arlo app.
+// Live video: on request Arlo's cloud starts a stream (battery cameras can't stream all day), which
+// core/live.js shows. Doorbell presses and motion arrive as events over Arlo's MQTT service.
 // Arlo has no official API; this follows the calls the Arlo website makes (as pyaarlo does).
 // Arlo can change these at any time, so this part may need updating now and then.
 
 const crypto = require('crypto');
+const EventEmitter = require('events');
 const net = require('../core/net');
 const store = require('../core/store');
 
 const AUTH = process.env.HUB_ARLO_AUTH || 'https://ocapi-app.arlo.com';
 const API = process.env.HUB_ARLO_API || 'https://myapi.arlo.com';
+const MQTT_URL = process.env.HUB_ARLO_MQTT || 'wss://mqtt-cluster.arloxcld.com:443/mqtt';
 const ACCOUNT_ID = 'arlo-account';
 const UA = 'Mozilla/5.0 (Linux; Android 11; SM-T500) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const MODES = { standby: 'Disarmed', armHome: 'Armed (home)', armAway: 'Armed (away)' };
 
 const images = new Map(); // camera id -> { url, at, jpeg }
+
+// Doorbell presses and motion. The server listens: events.on('doorbell' | 'motion', hubDeviceId)
+const events = new EventEmitter();
+const mq = { client: null, topics: [], token: null, deviceIds: new Map(), status: 'off', error: null };
+const lastEvent = new Map(); // `${kind}:${id}` -> time, to ignore repeats
+
+function hubId(arloId) { return 'arlo-' + String(arloId).toLowerCase(); }
+
+function handleMessage(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  const found = [];
+  const res = String(msg.resource || '');
+  const m = /^(cameras|doorbells|devices)\/(.+)$/.exec(res);
+  if (m && msg.properties) found.push([m[2], msg.properties]);
+  if (res === 'devices' && msg.devices) for (const id of Object.keys(msg.devices)) found.push([id, msg.devices[id]]);
+  for (const [arloId, props] of found) {
+    const id = mq.deviceIds.get(String(arloId)) || hubId(arloId);
+    const fire = (kind) => {
+      const k = kind + ':' + id;
+      if (Date.now() - (lastEvent.get(k) || 0) < 5000) return;
+      lastEvent.set(k, Date.now());
+      events.emit(kind, id);
+    };
+    if (props.buttonPressed === true) fire('doorbell');
+    if (props.motionDetected === true) fire('motion');
+  }
+}
+
+// Connect (or reconnect, when the login or device list changes) to Arlo's event service.
+function connectEvents(rawDevices) {
+  const a = arloData();
+  if (!a.token || !a.userId) return;
+  const topics = ['u/' + a.userId + '/in/#'];
+  for (const d of rawDevices || []) for (const t of d.allowedMqttTopics || []) if (topics.indexOf(t) < 0) topics.push(t);
+  if (mq.client && mq.token === a.token) {
+    const more = topics.filter((t) => mq.topics.indexOf(t) < 0);
+    if (more.length) { mq.client.subscribe(more); mq.topics = mq.topics.concat(more); }
+    return;
+  }
+  stopEvents();
+  let mqtt;
+  try { mqtt = require('mqtt'); } catch (e) { mq.error = 'mqtt module missing (run npm install)'; return; }
+  const clientId = 'user_' + a.userId + '_' + Array.from({ length: 10 }, () => crypto.randomInt(10)).join('');
+  mq.token = a.token;
+  mq.topics = topics;
+  mq.status = 'connecting';
+  const client = mqtt.connect(a.mqttUrl || MQTT_URL, {
+    clientId, username: String(a.userId), password: a.token, protocolVersion: 4, keepalive: 60, reconnectPeriod: 15000, connectTimeout: 20000,
+    wsOptions: { headers: { Origin: 'https://my.arlo.com', 'User-Agent': UA } },
+  });
+  mq.client = client;
+  client.on('connect', () => { mq.status = 'connected'; mq.error = null; client.subscribe(mq.topics); });
+  client.on('message', (topic, payload) => {
+    let msg;
+    try { msg = JSON.parse(payload.toString('utf8')); } catch (e) { return; }
+    handleMessage(msg);
+  });
+  client.on('error', (e) => { mq.error = e.message; });
+  client.on('close', () => { if (mq.client === client) mq.status = 'reconnecting'; });
+}
+function stopEvents() {
+  if (mq.client) { try { mq.client.end(true); } catch (e) {} }
+  mq.client = null; mq.token = null; mq.topics = []; mq.status = 'off';
+}
 
 function arloData() {
   const db = store.load();
@@ -106,7 +173,8 @@ async function finishLogin() {
     await auth('POST', '/api/startPairingFactor', { factorAuthCode: a.browserAuthCode, factorData: '', factorType: 'BROWSER' }).catch(() => null);
   }
   await auth('GET', '/api/validateAccessToken?data=' + Math.floor(Date.now() / 1000)).catch(() => null);
-  await api('GET', '/hmsweb/users/session/v3').catch(() => null);
+  const sess = await api('GET', '/hmsweb/users/session/v3').catch(() => null);
+  if (sess && sess.mqttUrl && /^wss?:/.test(sess.mqttUrl)) { arloData().mqttUrl = sess.mqttUrl; store.save(); }
   return { id: ACCOUNT_ID, adapter: 'arlo', kind: 'bridge', name: 'Arlo', caps: [], info: { model: 'Arlo account' }, needs: null };
 }
 
@@ -172,8 +240,13 @@ module.exports = {
     const a = arloData();
     a.token = null; a.pendingToken = null; a.factorAuthCode = null;
     for (const k of Object.keys(jar)) delete jar[k];
+    stopEvents();
     store.save();
   },
+
+  events,
+  eventStatus() { return { status: mq.status, error: mq.error }; },
+  _test: { handleMessage },
 
   async refresh(dev) {
     if (dev.parentId) return;
@@ -197,11 +270,16 @@ module.exports = {
       const type = String(d.deviceType || '').toLowerCase();
       if (!/camera|doorbell|arloq|arloqs/.test(type)) continue;
       const props = d.properties || {};
-      const id = 'arlo-' + String(d.deviceId).toLowerCase();
+      const id = hubId(d.deviceId);
+      mq.deviceIds.set(String(d.deviceId), id);
+      if (d.uniqueId) mq.deviceIds.set(String(d.uniqueId), id);
       if (d.presignedLastImageUrl) images.set(id, Object.assign(images.get(id) || {}, { url: d.presignedLastImageUrl }));
+      const doorbell = /doorbell/.test(type) || /^AVD|^AAD/i.test(String(d.modelId || ''));
       children.push({
-        id, adapter: 'arlo', kind: 'camera', parentId: dev.id, name: d.deviceName || 'Arlo camera',
-        caps: ['snapshot', 'app'], info: { model: d.modelId, cloud: true },
+        id, adapter: 'arlo', kind: 'camera', parentId: dev.id, name: d.deviceName || (doorbell ? 'Doorbell' : 'Arlo camera'),
+        caps: doorbell ? ['snapshot', 'app', 'live', 'doorbell'] : ['snapshot', 'app', 'live'],
+        config: { deviceId: d.deviceId, parentId: d.parentId || d.deviceId, xCloudId: d.xCloudId || '' },
+        info: { model: d.modelId, cloud: true, battery: true, doorbell },
         state: {
           hasPicture: !!d.presignedLastImageUrl, battery: props.batteryLevel !== undefined ? props.batteryLevel : null,
           lastMotion: lastMotion[d.deviceId] || null, online: d.state !== 'offline' && props.connectionState !== 'unavailable',
@@ -224,7 +302,8 @@ module.exports = {
         });
       }
     }
-    dev.state = { cameras: children.filter((c) => c.kind === 'camera').length };
+    dev.state = { cameras: children.filter((c) => c.kind === 'camera').length, events: mq.status };
+    try { connectEvents(devices); } catch (e) { mq.error = e.message; }
     return children;
   },
 
@@ -238,7 +317,23 @@ module.exports = {
       if (r && r.revision) dev.config.revision = r.revision;
       return;
     }
-    throw new Error('Arlo cameras can only be viewed here. Use "Open Arlo app" for live video.');
+    throw new Error('Arlo cameras can only be viewed here.');
+  },
+
+  // Ask Arlo's cloud to start a live stream; it answers with an RTSP(S) address that ffmpeg reads.
+  // Battery cameras only stream on request, and Arlo stops the stream after a few minutes (core/live.js restarts it).
+  async liveSource(dev) {
+    const a = arloData();
+    const c = dev.config || {};
+    if (!c.deviceId) throw new Error('Refresh Arlo first');
+    const body = {
+      to: c.parentId, from: a.userId + '_web', resource: 'cameras/' + c.deviceId, action: 'set', responseUrl: '', publishResponse: true,
+      transId: 'web!' + crypto.randomBytes(4).toString('hex') + '!' + Date.now(), properties: { activityState: 'startUserStream', cameraId: c.deviceId },
+    };
+    const r = await api('POST', '/hmsweb/users/devices/startStream', body, { xcloudId: c.xCloudId || '' });
+    const url = r && r.url;
+    if (!url) throw new Error('Arlo didn\'t start the stream (the camera may be asleep or offline)');
+    return { url: url.replace(/^rtsp:\/\//i, 'rtsps://') };
   },
 
   // Latest picture from Arlo's cloud (cached until Arlo gives a new link).

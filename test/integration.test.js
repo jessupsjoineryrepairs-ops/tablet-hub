@@ -25,7 +25,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-test-'));
   const hub = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
     env: Object.assign({}, process.env, { HUB_PORT: PORT, HUB_DATA_DIR: dataDir, HUB_DISCOVERY_TARGET: '127.0.0.1', HUB_LOCAL_IP: '127.0.0.1', HUB_POLL_MS: 60000, HUB_EERO_API: 'http://127.0.0.40:8081', HUB_ARLO_AUTH: 'http://127.0.0.41:8081', HUB_ARLO_API: 'http://127.0.0.42:8081',
-      HUB_SENSIBO_API: 'http://127.0.0.43:8081', HUB_ANTHROPIC_URL: 'http://127.0.0.44:8081', HUB_WU_API: 'http://127.0.0.45:8081', HUB_PHOTOS_ANY_HOST: '1',
+      HUB_SENSIBO_API: 'http://127.0.0.43:8081', HUB_ANTHROPIC_URL: 'http://127.0.0.44:8081', HUB_WU_API: 'http://127.0.0.45:8081', HUB_ARLO_MQTT: 'ws://127.0.0.42:8082/mqtt', HUB_LIVE_IDLE_MS: 3000, HUB_PHOTOS_ANY_HOST: '1',
       HUB_GOOGLE_ACCOUNTS: 'http://127.0.0.47:8081', HUB_GOOGLE_OAUTH: 'http://127.0.0.47:8081', HUB_GOOGLE_API: 'http://127.0.0.47:8081', HUB_SHOPPING_POLL_MS: 1000 }),
     stdio: 'ignore',
   });
@@ -206,6 +206,71 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.strictEqual(after.state.modeName, 'Armed (away)');
     const saved = fs.readFileSync(path.join(dataDir, 'store.json'), 'utf8');
     assert.ok(!saved.includes('arlo-pass'), 'Arlo password not stored');
+  });
+
+  await t.test('Arlo doorbell: ring event, live view, stream stops when nobody watches', async () => {
+    const arlo = sim.devices['127.0.0.42'];
+    await arlo.ready;
+    assert.ok(!arlo.mqttError, arlo.mqttError);
+    let s = await j('GET', '/api/state');
+    const bell = s.devices.find((d) => d.id === 'arlo-db1');
+    assert.ok(bell && bell.caps.includes('doorbell') && bell.caps.includes('live'), 'doorbell tile');
+    // The hub connects to Arlo's event service and subscribes.
+    for (let i = 0; i < 40 && !arlo.mqtt.includes('u/U1/in/#'); i++) await sleep(250);
+    assert.ok(arlo.mqtt.includes('u/U1/in/#'), 'subscribed: ' + arlo.mqtt);
+    assert.ok(arlo.mqtt.includes('d/XC-DB1/out/doorbells/DB1/#'));
+    assert.strictEqual(arlo.origin, 'https://my.arlo.com');
+
+    // Listen to the dashboard's event stream, then press the doorbell.
+    const ctl = new AbortController();
+    const events = [];
+    const sse = await fetch(base + '/api/events', { signal: ctl.signal });
+    (async () => {
+      const dec = new TextDecoder();
+      try { for await (const chunk of sse.body) events.push(dec.decode(chunk)); } catch (e) {}
+    })();
+    await sleep(300);
+    await arlo.publish('d/XC-DB1/out/doorbells/DB1/state', { resource: 'doorbells/DB1', action: 'is', properties: { buttonPressed: true } });
+    await arlo.publish('d/XC-DB1/out/doorbells/DB1/state', { resource: 'doorbells/DB1', action: 'is', properties: { buttonPressed: true } }); // a repeat is ignored
+    await arlo.publish('d/XC-BASE1/out/cameras/CAM1/state', { resource: 'cameras/CAM1', action: 'is', properties: { motionDetected: true } });
+    for (let i = 0; i < 40 && !events.join('').includes('event: motion'); i++) await sleep(250);
+    const all = events.join('');
+    assert.strictEqual((all.match(/event: doorbell/g) || []).length, 1, all.slice(-500));
+    assert.match(all, /"id":"arlo-db1","name":"Front doorbell"/);
+    assert.match(all, /event: motion\ndata: \{"id":"arlo-cam1"/);
+
+    // The ring started the doorbell's stream straight away.
+    for (let i = 0; i < 40 && !arlo.streams.length; i++) await sleep(250);
+    assert.deepStrictEqual(arlo.streams[0], { to: 'DB1', camera: 'DB1', xcloud: 'XC-DB1' });
+    const pl = await fetch(base + '/live/arlo-db1/main/index.m3u8');
+    assert.strictEqual(pl.status, 200);
+    const text = await pl.text();
+    assert.match(text, /#EXTM3U/);
+    const seg = /^(seg\d+\.ts)$/m.exec(text)[1];
+    const ts = await fetch(base + '/live/arlo-db1/main/' + seg);
+    assert.strictEqual(ts.headers.get('content-type'), 'video/mp2t');
+    assert.ok((await ts.arrayBuffer()).byteLength > 1000);
+    assert.strictEqual((await fetch(base + '/live/arlo-db1/main/..%2f..%2fstore.json')).status, 404);
+    s = await j('GET', '/api/state');
+    assert.strictEqual(s.live['arlo-db1'].main.state, 'live');
+    assert.strictEqual(s.live['arlo-db1'].main.codec, 'h264');
+
+    // Plain cameras without a stream say so.
+    assert.strictEqual((await fetch(base + '/live/kasa-50c7bf000013/sub/index.m3u8')).status, 503);
+
+    // Nobody watching for a while: the stream is stopped.
+    for (let i = 0; i < 40; i++) {
+      await sleep(250);
+      s = await j('GET', '/api/state');
+      if (!s.live['arlo-db1']) break;
+    }
+    assert.ok(!s.live['arlo-db1'], 'stream stopped');
+
+    // Test ring button in Settings.
+    await j('POST', '/api/doorbell/test', {});
+    await sleep(300);
+    ctl.abort();
+    assert.match(events.join(''), /"test":true/);
   });
 
   await t.test('Sensibo heat pump: API key, on/off, mode, temperature, fan, timer', async () => {

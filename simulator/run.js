@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const dgram = require('dgram');
 const netCore = require('net');
-const { WebSocketServer } = require('ws');
+const { WebSocketServer, createWebSocketStream } = require('ws');
 const kasa = require('../adapters/kasa')._test;
 
 const RELAY = '127.0.0.1';
@@ -433,7 +433,18 @@ function eeroCloud(ip) {
   });
 }
 function arloCloud(authIp, apiIp) {
-  const st = devices[authIp] = devices[apiIp] = { type: 'arlo', otp: '654321', mode: 'standby', revision: 3 };
+  const st = devices[authIp] = devices[apiIp] = { type: 'arlo', otp: '654321', mode: 'standby', revision: 3, streams: [], mqtt: [] };
+  // Arlo's event service: MQTT over a WebSocket (HUB_ARLO_MQTT=ws://127.0.0.42:8082/mqtt).
+  st.ready = import('aedes').then(async ({ Aedes }) => {
+    const broker = await Aedes.createBroker({
+      authenticate: (client, user, pass, cb) => cb(null, user === 'U1' && String(pass) === 'real-token' && /^user_U1_\d{10}$/.test(client.id)),
+    });
+    broker.on('subscribe', (subs) => { st.mqtt.push(...subs.map((x) => x.topic)); });
+    const wss = new WebSocketServer({ host: apiIp, port: 8082, path: '/mqtt' });
+    wss.on('connection', (ws, req) => { st.origin = req.headers.origin; broker.handle(createWebSocketStream(ws)); });
+    servers.push(wss, { close: () => broker.close() });
+    st.publish = (topic, msg) => new Promise((res) => broker.publish({ topic, payload: Buffer.from(JSON.stringify(msg)), qos: 0, retain: false }, res));
+  }).catch((e) => { st.mqttError = e.message; });
   const ok = (data) => ({ meta: { code: 200 }, data });
   httpDevice(authIp, 8081, (req, reply, json) => {
     const u = new URL(req.url, 'http://x');
@@ -454,12 +465,19 @@ function arloCloud(authIp, apiIp) {
   httpDevice(apiIp, 8081, (req, reply, json) => {
     // The picture lives elsewhere (S3 in real life) and needs no login.
     if (req.url.startsWith('/img/')) return reply(200, jpeg, 'image/jpeg');
+    // Stand-in for the camera's live stream (really RTSPS from Arlo): a short H.264 clip.
+    if (req.url.startsWith('/stream/')) { const clip = testClip(); return clip ? reply(200, clip, 'video/mp2t') : reply(500, 'no ffmpeg', 'text/plain'); }
     if (req.headers.authorization !== 'real-token') return reply(401, { success: false });
     const u = new URL(req.url, 'http://x');
     if (u.pathname === '/hmsweb/v2/users/devices') return reply(200, { success: true, data: [
-      { deviceId: 'CAM1', deviceType: 'camera', deviceName: 'Front door', modelId: 'VMC4041P', presignedLastImageUrl: 'http://' + apiIp + ':8081/img/cam1.jpg', properties: { batteryLevel: 81 } },
-      { deviceId: 'BASE1', deviceType: 'basestation', deviceName: 'SmartHub' },
+      { deviceId: 'CAM1', deviceType: 'camera', deviceName: 'Front door', modelId: 'VMC4041P', parentId: 'BASE1', xCloudId: 'XC-BASE1', presignedLastImageUrl: 'http://' + apiIp + ':8081/img/cam1.jpg', properties: { batteryLevel: 81 }, allowedMqttTopics: ['d/XC-BASE1/out/cameras/CAM1/#'] },
+      { deviceId: 'BASE1', deviceType: 'basestation', deviceName: 'SmartHub', xCloudId: 'XC-BASE1', allowedMqttTopics: ['d/XC-BASE1/out/#'] },
+      { deviceId: 'DB1', deviceType: 'doorbell', deviceName: 'Front doorbell', modelId: 'AVD1001', parentId: 'DB1', xCloudId: 'XC-DB1', presignedLastImageUrl: 'http://' + apiIp + ':8081/img/db1.jpg', properties: { batteryLevel: 64 }, allowedMqttTopics: ['d/XC-DB1/out/doorbells/DB1/#'] },
     ] });
+    if (u.pathname === '/hmsweb/users/devices/startStream') {
+      st.streams.push({ to: json.to, camera: json.properties.cameraId, xcloud: req.headers.xcloudid });
+      return reply(200, { success: true, data: { url: 'http://' + apiIp + ':8081/stream/' + json.properties.cameraId + '.ts' } });
+    }
     if (u.pathname === '/hmsweb/users/library') return reply(200, { success: true, data: [{ deviceId: 'CAM1', utcCreatedDate: Date.now() - 3600000 }] });
     if (u.pathname === '/hmsdevicemanagement/users/U1/locations') return reply(200, { success: true, data: { userLocations: [{ locationId: 'LOC1', locationName: 'Home' }] } });
     if (u.pathname === '/hmsweb/automation/v3/activeMode') {
@@ -560,6 +578,19 @@ function fakeClaude(ip) {
     }
     return reply(200, msg([text('Which device do you mean?')], 'end_turn'));
   });
+}
+
+// A 20-second H.264 test clip (MPEG-TS), made once with ffmpeg, for the fake live streams.
+let clipCache = null;
+function testClip() {
+  if (clipCache) return clipCache;
+  const file = path.join(require('os').tmpdir(), 'hub-sim-clip.ts');
+  if (!fs.existsSync(file)) {
+    require('child_process').spawnSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=s=640x360:r=25:d=20',
+      '-c:v', 'libx264', '-profile:v', 'baseline', '-pix_fmt', 'yuv420p', '-g', '25', '-b:v', '600k', '-f', 'mpegts', file]);
+  }
+  try { clipCache = fs.readFileSync(file); } catch (e) { return null; }
+  return clipCache;
 }
 
 // ---------- Weather Underground (a Holman station), for tests only: HUB_WU_API=http://127.0.0.45:8081 ----------

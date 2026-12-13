@@ -60,9 +60,27 @@ async function grab(url) {
   return ffmpegFrame(url);
 }
 
+// The camera's small and full-size streams. Cameras usually offer both on different paths.
+const STREAM_PAIRS = [
+  ['/stream2', '/stream1'], // Tapo
+  ['/h264Preview_01_sub', '/h264Preview_01_main'], // Reolink
+  ['/Streaming/Channels/102', '/Streaming/Channels/101'], // Hikvision
+  ['subtype=1', 'subtype=0'], // Dahua / Amcrest
+];
+function streamUrls(url) {
+  for (const [sub, main] of STREAM_PAIRS) {
+    if (url.includes(sub)) return { sub: url, main: url.replace(sub, main) };
+    if (url.includes(main)) return { sub: url.replace(main, sub), main: url };
+  }
+  return { sub: url, main: url };
+}
+const canLive = (dev) => /^rtsps?:/i.test((dev.config && dev.config.url) || '');
+function setCaps(dev) { dev.caps = canLive(dev) ? ['snapshot', 'live'] : ['snapshot']; }
+
 function hide(url) { return url.replace(/\/\/[^@/]*@/, '//***@').replace(/password=[^&]*/, 'password=***'); }
 
 module.exports = {
+  _test: { streamUrls },
   name: 'camera',
   label: 'Camera',
   fields: [
@@ -86,6 +104,7 @@ module.exports = {
   async refresh(dev) {
     if (!dev.config.url) { dev.needs = 'credentials'; return; }
     dev.needs = null;
+    setCaps(dev);
     dev.state = { hasPicture: true };
   },
   refreshWhileUnpaired: true,
@@ -103,6 +122,7 @@ module.exports = {
           dev.config.url = url;
           dev.needs = null;
           dev.info = Object.assign({}, dev.info, { stream: hide(url) });
+          setCaps(dev);
           cache.set(dev.id, { at: Date.now(), jpeg });
           return {};
         } catch (e) {
@@ -114,6 +134,12 @@ module.exports = {
       throw noFfmpeg || lastErr || new Error('Could not get a picture from this camera');
     }
     throw new Error('Unknown action ' + action);
+  },
+
+  // Live video (see core/live.js): the small stream for the camera wall, the full one full screen.
+  async liveSource(dev, quality) {
+    if (!canLive(dev)) throw new Error('This camera only gives still pictures here');
+    return { url: streamUrls(dev.config.url)[quality === 'main' ? 'main' : 'sub'] };
   },
 
   // Returns a JPEG Buffer. Cached for a few seconds so several screens don't hammer the camera.

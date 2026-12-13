@@ -17,6 +17,7 @@ const { Assistant } = require('./core/assistant');
 const { Weather } = require('./core/weather');
 const { Photos } = require('./core/photos');
 const { Google } = require('./core/google');
+const { Live } = require('./core/live');
 
 const PORT = Number(process.env.HUB_PORT || 8080);
 const HOST = process.env.HUB_HOST || '0.0.0.0';
@@ -27,6 +28,22 @@ const VERSION = require('./package.json').version;
 const registry = new Registry(adapters);
 const automation = new Automation(registry);
 const weather = new Weather();
+const live = new Live(registry);
+live.on('change', (v) => broadcast('live', v));
+
+// Doorbell presses and motion from camera clouds (Arlo). The doorbell's stream is started straight
+// away so the live view is ready by the time the screen has woken up.
+function ring(id, test) {
+  const dev = registry.get(id);
+  broadcast('doorbell', { id, name: dev ? dev.name : 'Doorbell', at: Date.now(), test: !!test });
+  if (dev && live.canPlay(dev)) live.ensure(id, 'main').catch(() => null);
+}
+for (const name of Object.keys(adapters)) {
+  const ev = adapters[name].events;
+  if (!ev) continue;
+  ev.on('doorbell', (id) => ring(id));
+  ev.on('motion', (id) => broadcast('motion', { id, at: Date.now() }));
+}
 const photos = new Photos();
 const google = new Google(PORT);
 const assistant = new Assistant(registry, automation, google);
@@ -118,6 +135,7 @@ function snapshotState() {
     version: VERSION, devices: registry.list().map((d) => registry.publicView(d)),
     rooms: db.rooms, settings: db.settings, scan: scanState,
     automation: automation.list(), assistant: assistant.publicSettings(),
+    live: live.view(),
     weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(),
     accounts: Object.values(adapters).filter((a) => a.account).map((a) => ({
       name: a.name, label: a.label, connected: a.isConnected(), fields: a.loginFields, help: a.help || null,
@@ -223,6 +241,33 @@ const server = http.createServer(async (req, res) => {
         if (m[2] === 'delete') automation.deleteSchedule(id); else automation.setScheduleEnabled(id, body.enabled);
         return send(res, 200, { ok: true });
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+
+    // ---- Live video (HLS made by core/live.js) ----
+    m = /^\/live\/([^/]+)\/(sub|main)\/(index\.m3u8|seg\d+\.ts)$/.exec(p);
+    if (m && req.method === 'GET') {
+      const id = decodeURIComponent(m[1]);
+      if (m[3] === 'index.m3u8') {
+        try { await live.ensure(id, m[2]); } catch (e) { return send(res, 503, { error: e.message }); }
+      }
+      const file = live.file(id, m[2], m[3]);
+      if (!file) return send(res, 404, { error: 'Not playing' });
+      return fs.readFile(file, (err, data) => {
+        if (err) { res.writeHead(404); return res.end(); }
+        res.writeHead(200, { 'Content-Type': m[3].endsWith('.ts') ? 'video/mp2t' : 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' });
+        res.end(data);
+      });
+    }
+    if (p === '/api/live/stop' && req.method === 'POST') {
+      const body = await readBody(req);
+      live.stop(body.id ? String(body.id) : null);
+      return send(res, 200, { ok: true });
+    }
+    if (p === '/api/doorbell/test' && req.method === 'POST') {
+      const body = await readBody(req);
+      const bell = registry.list().find((d) => d.id === body.id) || registry.list().find((d) => (d.caps || []).indexOf('doorbell') >= 0);
+      ring(bell ? bell.id : 'test-doorbell', true);
+      return send(res, 200, { ok: true });
     }
 
     // ---- Home screen: weather, photos ----
@@ -360,9 +405,9 @@ server.listen(PORT, HOST, async () => {
 });
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
-  process.on(sig, () => { try { store.flush(); } catch (e) {} process.exit(0); });
+  process.on(sig, () => { try { live.close(); store.flush(); } catch (e) {} process.exit(0); });
 }
 process.on('uncaughtException', (e) => console.error('[error]', e)); // keep running on the wall
 process.on('unhandledRejection', (e) => console.error('[error]', e));
 
-module.exports = { server, registry, runScan, automation, assistant, weather, photos, google };
+module.exports = { server, registry, runScan, automation, assistant, weather, photos, google, live };

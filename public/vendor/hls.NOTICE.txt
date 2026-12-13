@@ -1,0 +1,3 @@
+hls.min.js is hls.js 1.7.5 (light build), https://github.com/video-dev/hls.js
+Copyright (c) 2017 Dailymotion (http://www.dailymotion.com)
+Licensed under the Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0

@@ -114,3 +114,29 @@ test('Sensibo settings are checked against what the heat pump supports', () => {
   assert.throws(() => buildState(dev, { fanLevel: 'turbo' }), /low, auto/);
   assert.strictEqual(buildState(dev, { on: false }).on, false);
 });
+
+test('camera small and full-size stream addresses', () => {
+  const { streamUrls } = require('../adapters/camera')._test;
+  assert.deepStrictEqual(streamUrls('rtsp://u:p@10.0.0.5:554/stream2'), { sub: 'rtsp://u:p@10.0.0.5:554/stream2', main: 'rtsp://u:p@10.0.0.5:554/stream1' });
+  assert.deepStrictEqual(streamUrls('rtsp://10.0.0.6:554/Streaming/Channels/101'), { sub: 'rtsp://10.0.0.6:554/Streaming/Channels/102', main: 'rtsp://10.0.0.6:554/Streaming/Channels/101' });
+  assert.deepStrictEqual(streamUrls('rtsp://10.0.0.7:554/live0'), { sub: 'rtsp://10.0.0.7:554/live0', main: 'rtsp://10.0.0.7:554/live0' });
+});
+
+test('Arlo events: doorbell press and motion, repeats ignored', () => {
+  const arlo = require('../adapters/arlo');
+  const got = [];
+  const onBell = (id) => got.push('bell ' + id);
+  const onMotion = (id) => got.push('motion ' + id);
+  arlo.events.on('doorbell', onBell);
+  arlo.events.on('motion', onMotion);
+  const { handleMessage } = arlo._test;
+  handleMessage({ resource: 'doorbells/XYZ9', action: 'is', properties: { buttonPressed: true } });
+  handleMessage({ resource: 'doorbells/XYZ9', action: 'is', properties: { buttonPressed: true } });
+  handleMessage({ resource: 'doorbells/XYZ9', action: 'is', properties: { buttonPressed: false } });
+  handleMessage({ resource: 'devices', devices: { CAM7: { motionDetected: true } } });
+  handleMessage({ resource: 'subscriptions/U1_web', action: 'is' });
+  handleMessage(null);
+  arlo.events.off('doorbell', onBell);
+  arlo.events.off('motion', onMotion);
+  assert.deepStrictEqual(got, ['bell arlo-xyz9', 'motion arlo-cam7']);
+});

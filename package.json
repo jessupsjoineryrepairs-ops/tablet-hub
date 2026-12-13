@@ -16,6 +16,10 @@
     "@anthropic-ai/sdk": "^1.20.0",
     "castv2-client": "^1.2.0",
     "dns-packet": "^5.6.1",
+    "mqtt": "^5.17.0",
     "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "aedes": "^2.1.0"
   }
 }

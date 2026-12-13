@@ -1,0 +1,207 @@
+'use strict';
+// Live camera video for the dashboard.
+//
+// For each camera someone is watching, one ffmpeg copies the camera's own video (no re-encoding,
+// so the tablet can run several at once) into short HLS pieces in data/live/<camera>/<quality>/.
+// The browser plays them with hls.js. A stream stops 60 seconds after the last viewer goes, and
+// restarts by itself if the camera drops it.
+//
+// Where the video comes from is up to each adapter: adapter.liveSource(dev, quality) returns
+// { url } (rtsp://, rtsps:// or http://). quality is 'sub' (small, for the camera wall) or 'main'.
+
+const { spawn } = require('child_process');
+const EventEmitter = require('events');
+const fs = require('fs');
+const path = require('path');
+const store = require('./store');
+
+const DIR = path.join(path.dirname(store.FILE), 'live');
+const IDLE_MS = Number(process.env.HUB_LIVE_IDLE_MS) || 60000;
+const MAX_STREAMS = Number(process.env.HUB_LIVE_MAX) || 8;
+const READY_WAIT_MS = 20000;
+
+const safe = (s) => String(s).replace(/[^a-z0-9_-]/gi, '_');
+
+class Live extends EventEmitter {
+  constructor(registry) {
+    super();
+    this.registry = registry;
+    this.streams = new Map(); // key -> stream
+    fs.rmSync(DIR, { recursive: true, force: true }); // left over from last run
+    this.timer = setInterval(() => this._reap(), 5000);
+    this.timer.unref();
+  }
+
+  view() {
+    const out = {};
+    for (const s of this.streams.values()) {
+      out[s.devId] = out[s.devId] || {};
+      out[s.devId][s.quality] = { state: s.state, error: s.error, codec: s.codec || null };
+    }
+    return out;
+  }
+  _changed() { this.emit('change', this.view()); }
+
+  // Can this device play live? (Used by the dashboard to choose video or pictures.)
+  canPlay(dev) {
+    const a = dev && this.registry.adapters[dev.adapter];
+    return !!(a && a.liveSource && dev.caps && dev.caps.indexOf('live') >= 0);
+  }
+
+  // Start (or keep alive) a stream; resolves when its playlist exists.
+  async ensure(devId, quality) {
+    quality = quality === 'main' ? 'main' : 'sub';
+    const dev = this.registry.get(devId);
+    if (!this.canPlay(dev)) throw new Error('This camera can\'t show live video here');
+    const key = safe(devId) + '/' + quality;
+    let s = this.streams.get(key);
+    if (!s) {
+      if (this.streams.size >= MAX_STREAMS) this._stopOldest();
+      s = { key, devId, quality, dir: path.join(DIR, safe(devId), quality), state: 'starting', error: null, seen: Date.now(), tries: 0, proc: null, ready: null };
+      this.streams.set(key, s);
+      this._start(s);
+    }
+    s.seen = Date.now();
+    await this._waitReady(s);
+    return s;
+  }
+
+  // Keep a stream alive while its pieces are being fetched.
+  touch(devId, quality) {
+    const s = this.streams.get(safe(devId) + '/' + (quality === 'main' ? 'main' : 'sub'));
+    if (s) s.seen = Date.now();
+    return s;
+  }
+
+  file(devId, quality, name) {
+    if (!/^(index\.m3u8|seg\d+\.ts)$/.test(name)) return null;
+    const s = this.touch(devId, quality);
+    return s ? path.join(s.dir, name) : null;
+  }
+
+  stop(devId) {
+    for (const s of [...this.streams.values()]) if (!devId || s.devId === devId) this._stop(s);
+    this._changed();
+  }
+
+  async _start(s) {
+    const dev = this.registry.get(s.devId);
+    const adapter = dev && this.registry.adapters[dev.adapter];
+    s.state = 'starting';
+    s.error = null;
+    this._changed();
+    let src;
+    try {
+      src = await adapter.liveSource(dev, s.quality);
+    } catch (e) {
+      return this._failed(s, e.message);
+    }
+    if (!this.streams.has(s.key) || s.stopped) return;
+    fs.rmSync(s.dir, { recursive: true, force: true });
+    fs.mkdirSync(s.dir, { recursive: true });
+    const isRtsp = /^rtsps?:/i.test(src.url);
+    const args = ['-hide_banner', '-loglevel', 'info', '-nostdin'];
+    if (isRtsp) args.push('-rtsp_transport', 'tcp', '-timeout', '10000000');
+    else args.push('-re'); // a recording served over http: play it at real speed
+    args.push('-fflags', '+genpts', '-i', src.url, '-map', '0:v:0', '-c:v', 'copy', '-an',
+      '-f', 'hls', '-hls_time', '1', '-hls_list_size', '6', '-hls_flags', 'delete_segments+omit_endlist+independent_segments',
+      '-hls_segment_filename', path.join(s.dir, 'seg%d.ts'), path.join(s.dir, 'index.m3u8'));
+    let proc;
+    try {
+      proc = spawn(process.env.HUB_FFMPEG || 'ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    } catch (e) { return this._failed(s, e.message); }
+    s.proc = proc;
+    let err = '';
+    proc.stderr.on('data', (d) => {
+      err = (err + d).slice(-4000);
+      if (!s.codec) {
+        const m = /Video: (\w+)/.exec(err);
+        if (m) { s.codec = m[1]; if (/hevc|h265/i.test(s.codec)) s.error = 'This camera sends H.265 video, which the tablet\'s browser may not play. Set the camera to H.264 if you can.'; }
+      }
+    });
+    proc.on('error', (e) => {
+      s.proc = null;
+      this._failed(s, e.code === 'ENOENT' ? 'ffmpeg is not installed. In Termux run: pkg install ffmpeg' : e.message);
+    });
+    proc.on('exit', () => {
+      if (s.proc !== proc) return;
+      s.proc = null;
+      if (s.stopped) return;
+      const why = /401|Unauthorized/i.test(err) ? 'Wrong camera username or password'
+        : /Connection refused|timed out|No route/i.test(err) ? 'Can\'t reach the camera' : 'The camera stopped sending video';
+      this._failed(s, why);
+    });
+    // Mark ready once the first playlist is written.
+    const poll = setInterval(() => {
+      if (s.stopped || s.proc !== proc) return clearInterval(poll);
+      if (fs.existsSync(path.join(s.dir, 'index.m3u8'))) {
+        clearInterval(poll);
+        s.state = 'live';
+        s.tries = 0;
+        this._changed();
+      }
+    }, 300);
+  }
+
+  _failed(s, message) {
+    if (s.stopped) return;
+    s.state = 'error';
+    s.error = message;
+    this._changed();
+    if (/not installed|can't show/.test(message)) return; // retrying won't help
+    // Try again with growing gaps while someone is still watching.
+    s.tries++;
+    const wait = Math.min(30000, 1000 * Math.pow(2, Math.min(s.tries, 5)));
+    clearTimeout(s.retry);
+    s.retry = setTimeout(() => {
+      if (!s.stopped && Date.now() - s.seen < IDLE_MS) this._start(s);
+    }, wait);
+  }
+
+  _waitReady(s) {
+    return new Promise((resolve, reject) => {
+      const t0 = Date.now();
+      const check = () => {
+        if (s.state === 'live') return resolve(s);
+        if (s.stopped) return reject(new Error('Stream stopped'));
+        if (Date.now() - t0 > READY_WAIT_MS) return reject(new Error(s.error || 'The camera is slow to start. Trying again…'));
+        if (s.state === 'error' && /not installed|can't show/.test(s.error || '')) return reject(new Error(s.error));
+        setTimeout(check, 250);
+      };
+      check();
+    });
+  }
+
+  _stop(s) {
+    s.stopped = true;
+    clearTimeout(s.retry);
+    if (s.proc) { try { s.proc.kill('SIGKILL'); } catch (e) {} s.proc = null; }
+    this.streams.delete(s.key);
+    fs.rmSync(s.dir, { recursive: true, force: true });
+    const dev = this.registry.get(s.devId);
+    const adapter = dev && this.registry.adapters[dev.adapter];
+    if (adapter && adapter.liveStopped && ![...this.streams.values()].some((x) => x.devId === s.devId)) {
+      Promise.resolve(adapter.liveStopped(dev)).catch(() => null);
+    }
+  }
+
+  _stopOldest() {
+    const oldest = [...this.streams.values()].sort((a, b) => a.seen - b.seen)[0];
+    if (oldest) this._stop(oldest);
+  }
+
+  _reap() {
+    let changed = false;
+    for (const s of [...this.streams.values()]) {
+      if (Date.now() - s.seen > IDLE_MS) { this._stop(s); changed = true; }
+    }
+    if (changed) this._changed();
+  }
+
+  close() {
+    clearInterval(this.timer);
+    for (const s of [...this.streams.values()]) this._stop(s);
+  }
+}
+
+module.exports = { Live };
