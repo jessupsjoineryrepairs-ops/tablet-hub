@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0f1115">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<title>Home</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="clock">
+    <div id="time">--:--</div>
+    <div id="date"></div>
+  </div>
+  <div class="top-actions">
+    <button id="scanBtn" class="icon-btn" aria-label="Scan for devices" title="Scan for devices">
+      <svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 7.75 10h-2.1A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35A7.96 7.96 0 0 0 12 4z"/></svg>
+    </button>
+    <button id="settingsBtn" class="icon-btn" aria-label="Settings" title="Settings">
+      <svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1l-.4-2.6h-4l-.4 2.6c-.6.3-1.2.6-1.7 1l-2.5-1-2 3.5L4.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5L19.4 13zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
+    </button>
+  </div>
+</header>
+
+<div id="scanBar" class="scan-bar hidden"><div id="scanFill"></div><span id="scanText"></span></div>
+
+<nav id="roomTabs" class="room-tabs"></nav>
+
+<main id="main"></main>
+
+<section id="others" class="others hidden">
+  <button id="othersToggle" class="others-toggle">Other things on your Wi-Fi <span id="othersCount"></span></button>
+  <div id="othersList" class="others-list hidden"></div>
+</section>
+
+<!-- Device detail sheet -->
+<div id="sheet" class="sheet hidden" role="dialog" aria-modal="true">
+  <div class="sheet-card">
+    <button class="close" data-close aria-label="Close">×</button>
+    <div id="sheetBody"></div>
+  </div>
+</div>
+
+<!-- Settings -->
+<div id="settings" class="sheet hidden" role="dialog" aria-modal="true">
+  <div class="sheet-card">
+    <button class="close" data-close aria-label="Close">×</button>
+    <h2>Settings</h2>
+    <div class="field-grid">
+      <label>Dim the screen from <input id="dimStart" type="time"></label>
+      <label>until <input id="dimEnd" type="time"></label>
+      <label>How dark at night
+        <select id="dimLevel">
+          <option value="0">Don't dim</option><option value="0.5">A little</option><option value="0.75">Quite dark</option><option value="0.9">Very dark</option>
+        </select>
+      </label>
+      <label>Scan for new devices every
+        <select id="scanEvery"><option value="5">5 minutes</option><option value="15">15 minutes</option><option value="60">hour</option><option value="360">6 hours</option></select>
+      </label>
+    </div>
+    <label class="block">Rooms (one per line)<textarea id="roomsText" rows="5"></textarea></label>
+    <label class="block">Network to scan (leave empty for automatic)
+      <input id="subnet" placeholder="for example 192.168.1" inputmode="decimal">
+    </label>
+    <p class="muted" id="netInfo"></p>
+    <div class="row">
+      <button id="saveSettings" class="btn primary">Save</button>
+      <button id="updateBtn" class="btn">Check for updates</button>
+    </div>
+    <h3>Hidden devices</h3>
+    <div id="hiddenList" class="muted">None</div>
+    <p class="muted small" id="versionInfo"></p>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+<div id="dim" class="dim hidden"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,69 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Wall Tablet Hub installer for Termux on Android.
+# Usage (in Termux):  bash install.sh https://github.com/YOUR-NAME/tablet-hub.git
+set -e
+
+REPO="${1:-$HUB_REPO}"
+DIR="$HOME/tablet-hub"
+
+echo "== Wall Tablet Hub installer =="
+
+if [ -z "$PREFIX" ] || [ ! -d "/data/data/com.termux" ]; then
+  echo "This script is meant to run inside the Termux app on Android."
+  exit 1
+fi
+
+echo "-> Installing Node.js, git and ffmpeg (for cameras). This can take a few minutes…"
+pkg update -y
+pkg install -y nodejs-lts git ffmpeg || pkg install -y nodejs git ffmpeg
+
+if [ -d "$DIR/.git" ]; then
+  echo "-> Already installed, updating…"
+  git -C "$DIR" pull --ff-only
+elif [ -f "$DIR/server.js" ]; then
+  echo "-> Using the copy already in $DIR"
+else
+  if [ -z "$REPO" ]; then
+    echo "Tell me where to download it from, e.g.:"
+    echo "  bash install.sh https://github.com/YOUR-NAME/tablet-hub.git"
+    exit 1
+  fi
+  git clone "$REPO" "$DIR"
+fi
+
+cd "$DIR"
+echo "-> Installing packages…"
+npm install --omit=dev --no-audit --no-fund
+
+# Start script: keeps the hub running and restarts it if it stops (or after "Check for updates").
+cat > "$DIR/start.sh" <<'EOF'
+#!/data/data/com.termux/files/usr/bin/bash
+termux-wake-lock 2>/dev/null || true
+cd "$HOME/tablet-hub"
+while true; do
+  node server.js >> "$HOME/tablet-hub/hub.log" 2>&1
+  echo "$(date) hub stopped, restarting in 3s" >> "$HOME/tablet-hub/hub.log"
+  sleep 3
+done
+EOF
+chmod +x "$DIR/start.sh"
+
+# Start automatically when the tablet turns on (needs the Termux:Boot app, opened once).
+mkdir -p "$HOME/.termux/boot"
+cat > "$HOME/.termux/boot/start-hub.sh" <<'EOF'
+#!/data/data/com.termux/files/usr/bin/bash
+"$HOME/tablet-hub/start.sh"
+EOF
+chmod +x "$HOME/.termux/boot/start-hub.sh"
+
+# Start it now, in the background.
+if ! pgrep -f "node server.js" > /dev/null; then
+  nohup "$DIR/start.sh" > /dev/null 2>&1 &
+fi
+sleep 3
+
+echo ""
+echo "== Done! =="
+echo "Open this in the tablet's browser:   http://localhost:8080"
+echo "Log file: $DIR/hub.log"
+echo "To make it start when the tablet turns on, install Termux:Boot from F-Droid and open it once."

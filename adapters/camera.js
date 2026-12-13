@@ -1,0 +1,123 @@
+'use strict';
+// IP cameras that offer RTSP or an HTTP snapshot (Tapo, Reolink, Eufy with RTSP on,
+// Hikvision, Dahua/Amcrest, most ONVIF cameras). The dashboard shows a still image that refreshes.
+// Ring, Nest, Arlo, Blink and most doorbells only work through their own cloud apps.
+
+const { spawn } = require('child_process');
+const net = require('../core/net');
+
+const cache = new Map(); // id -> { at, jpeg }
+
+function candidates(ip, user, pass) {
+  const cred = user ? encodeURIComponent(user) + ':' + encodeURIComponent(pass || '') + '@' : '';
+  const r = (path) => 'rtsp://' + cred + ip + ':554' + path;
+  return [
+    r('/stream2'), // Tapo (low-res stream: quicker)
+    'http://' + ip + '/cgi-bin/api.cgi?cmd=Snap&channel=0&rs=hub&user=' + encodeURIComponent(user || '') + '&password=' + encodeURIComponent(pass || ''), // Reolink
+    r('/h264Preview_01_sub'), // Reolink
+    r('/live0'), // Eufy
+    r('/Streaming/Channels/102'), // Hikvision
+    r('/cam/realmonitor?channel=1&subtype=1'), // Dahua / Amcrest
+    r('/onvif1'), r('/stream1'), r('/live'), r('/11'), r('/'),
+  ];
+}
+
+function ffmpegFrame(url, timeout = 8000) {
+  return new Promise((resolve, reject) => {
+    let proc;
+    try {
+      proc = spawn(process.env.HUB_FFMPEG || 'ffmpeg', ['-loglevel', 'error', '-rtsp_transport', 'tcp', '-i', url,
+        '-frames:v', '1', '-vf', 'scale=960:-2', '-q:v', '6', '-f', 'image2', '-vcodec', 'mjpeg', 'pipe:1']);
+    } catch (e) { reject(e); return; }
+    const out = [];
+    let err = '';
+    const t = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error('Camera did not send a picture in time')); }, timeout);
+    proc.stdout.on('data', (d) => out.push(d));
+    proc.stderr.on('data', (d) => { err += d; });
+    proc.on('error', (e) => {
+      clearTimeout(t);
+      reject(e.code === 'ENOENT' ? new Error('ffmpeg is not installed. In Termux run: pkg install ffmpeg') : e);
+    });
+    proc.on('close', (code) => {
+      clearTimeout(t);
+      const buf = Buffer.concat(out);
+      if (code === 0 && buf.length > 1000) resolve(buf);
+      else reject(new Error(/401|Unauthorized/i.test(err) ? 'Wrong camera username or password' : 'No picture from this address'));
+    });
+  });
+}
+
+async function grab(url) {
+  if (/^https?:/.test(url)) {
+    const u = new URL(url);
+    const opts = { raw: true, timeout: 6000 };
+    if (u.username) { opts.auth = decodeURIComponent(u.username) + ':' + decodeURIComponent(u.password); u.username = ''; u.password = ''; }
+    const r = await net.request('GET', u.toString(), opts);
+    if (r.status === 401) throw new Error('Wrong camera username or password');
+    if (r.status !== 200 || !/image/.test(r.headers['content-type'] || '') || r.body.length < 1000) throw new Error('No picture from this address');
+    return r.body;
+  }
+  return ffmpegFrame(url);
+}
+
+function hide(url) { return url.replace(/\/\/[^@/]*@/, '//***@').replace(/password=[^&]*/, 'password=***'); }
+
+module.exports = {
+  name: 'camera',
+  label: 'Camera',
+  help: 'Enter the camera account username and password. Tapo: create a "Camera Account" in the Tapo app (Camera settings → Advanced). Eufy: turn on RTSP in the Eufy app. Ring, Nest, Arlo and Blink cannot be shown here.',
+
+  // Found by the RTSP port sweep or ONVIF discovery (see discovery/).
+  probePorts: [554],
+  async probe(ip, port, hints) {
+    if (port !== 554) return null;
+    return {
+      id: 'camera-' + ip.replace(/\./g, '-'), adapter: 'camera', kind: 'camera', ip,
+      name: (hints && hints.name) || 'Camera ' + ip.split('.').pop(), caps: ['snapshot'],
+      needs: undefined, info: { model: (hints && hints.model) || 'RTSP camera' },
+    };
+  },
+
+  async refresh(dev) {
+    if (!dev.config.url) { dev.needs = 'credentials'; return; }
+    dev.needs = null;
+    dev.state = { hasPicture: true };
+  },
+  refreshWhileUnpaired: true,
+
+  async action(dev, action, value) {
+    if (action === 'credentials') {
+      const v = value || {};
+      const list = v.url ? [v.url] : candidates(dev.ip, v.username, v.password);
+      let lastErr = null;
+      let noFfmpeg = null;
+      for (const url of list) {
+        if (noFfmpeg && /^rtsp:/.test(url)) continue; // still try the HTTP snapshot addresses
+        try {
+          const jpeg = await grab(url);
+          dev.config.url = url;
+          dev.needs = null;
+          dev.info = Object.assign({}, dev.info, { stream: hide(url) });
+          cache.set(dev.id, { at: Date.now(), jpeg });
+          return {};
+        } catch (e) {
+          if (/ffmpeg is not installed/.test(e.message)) { noFfmpeg = e; continue; }
+          lastErr = e;
+          if (/Wrong camera/.test(e.message)) break;
+        }
+      }
+      throw noFfmpeg || lastErr || new Error('Could not get a picture from this camera');
+    }
+    throw new Error('Unknown action ' + action);
+  },
+
+  // Returns a JPEG Buffer. Cached for a few seconds so several screens don't hammer the camera.
+  async snapshot(dev) {
+    if (!dev.config.url) throw new Error('Camera not set up');
+    const c = cache.get(dev.id);
+    if (c && Date.now() - c.at < 4000) return c.jpeg;
+    const jpeg = await grab(dev.config.url);
+    cache.set(dev.id, { at: Date.now(), jpeg });
+    return jpeg;
+  },
+};

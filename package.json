@@ -1,0 +1,21 @@
+{
+  "name": "tablet-hub",
+  "version": "1.0.0",
+  "description": "A self-contained smart home hub that runs on an old Android tablet (Termux). Finds devices on your Wi-Fi and controls them locally.",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "sim": "node simulator/run.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "castv2-client": "^1.2.0",
+    "dns-packet": "^5.6.1",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {}
+}

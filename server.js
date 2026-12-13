@@ -1,0 +1,211 @@
+'use strict';
+// Wall Tablet Hub: finds smart devices on the Wi-Fi, controls them locally,
+// and serves the touch dashboard on http://localhost:8080
+
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { execFile } = require('child_process');
+
+const adapters = require('./adapters');
+const store = require('./core/store');
+const net = require('./core/net');
+const { Registry } = require('./core/registry');
+const discovery = require('./discovery');
+
+const PORT = Number(process.env.HUB_PORT || 8080);
+const HOST = process.env.HUB_HOST || '0.0.0.0';
+const POLL_MS = Number(process.env.HUB_POLL_MS || 10000);
+const PUBLIC = path.join(__dirname, 'public');
+const VERSION = require('./package.json').version;
+
+const registry = new Registry(adapters);
+const clients = new Set(); // open Server-Sent Events connections
+const scanState = { running: false, progress: 0, lastScan: 0, message: '', localIp: null, subnet: null };
+
+function broadcast(event, data) {
+  const msg = 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
+  for (const res of clients) res.write(msg);
+}
+registry.on('change', (dev) => broadcast('device', registry.publicView(dev)));
+registry.on('remove', (id) => broadcast('remove', { id }));
+
+async function runScan() {
+  if (scanState.running) return;
+  Object.assign(scanState, { running: true, progress: 0, message: 'Looking for devices…' });
+  broadcast('scan', scanState);
+  try {
+    const found = await discovery.scan(adapters, store.load().settings, (e) => {
+      if (e.phase === 'start') Object.assign(scanState, { localIp: e.localIp, subnet: e.subnet });
+      if (e.phase === 'sweep') { scanState.progress = e.pct; scanState.message = 'Checking the network… ' + e.pct + '%'; broadcast('scan', scanState); }
+      if (e.phase === 'identify') { scanState.message = 'Working out what everything is…'; broadcast('scan', scanState); }
+      if (e.phase === 'warn') console.warn('[scan]', e.msg);
+    });
+    const realIps = new Set(found.filter((d) => d.adapter !== 'unknown').map((d) => d.ip));
+    const unknownNow = new Set(found.filter((d) => d.adapter === 'unknown' && !realIps.has(d.ip)).map((d) => d.id));
+    // Drop "other devices" that have gone, or that we now recognise.
+    for (const dev of registry.list()) {
+      if (dev.adapter === 'unknown' && !unknownNow.has(dev.id)) {
+        registry.devices.delete(dev.id);
+        broadcast('remove', { id: dev.id });
+      }
+    }
+    for (const d of found) {
+      if (d.adapter === 'unknown' && !unknownNow.has(d.id)) continue;
+      registry.upsert(d);
+    }
+    const known = found.filter((d) => d.adapter !== 'unknown').length;
+    scanState.message = 'Found ' + known + ' device' + (known === 1 ? '' : 's') + ' I can control, and ' + unknownNow.size + ' other' + (unknownNow.size === 1 ? '' : 's') + '.';
+    console.log('[scan] ' + scanState.message);
+    await registry.refreshAll();
+  } catch (e) {
+    scanState.message = 'Scan failed: ' + e.message;
+    console.error('[scan]', e);
+  } finally {
+    Object.assign(scanState, { running: false, progress: 100, lastScan: Date.now() });
+    broadcast('scan', scanState);
+  }
+}
+
+// ---------- HTTP ----------
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon' };
+
+function send(res, status, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+  res.end(body);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size > 1e6) { reject(new Error('Too big')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}); } catch (e) { reject(new Error('Bad JSON')); } });
+    req.on('error', reject);
+  });
+}
+
+function serveStatic(req, res, pathname) {
+  const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+  const file = path.join(PUBLIC, rel);
+  if (!file.startsWith(PUBLIC + path.sep)) { res.writeHead(403); res.end(); return; }
+  fs.readFile(file, (err, data) => {
+    if (err) { res.writeHead(404); res.end('Not found'); return; }
+    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    res.end(data);
+  });
+}
+
+function snapshotState() {
+  const db = store.load();
+  return {
+    version: VERSION, devices: registry.list().map((d) => registry.publicView(d)),
+    rooms: db.rooms, settings: db.settings, scan: scanState,
+  };
+}
+
+const server = http.createServer(async (req, res) => {
+  const u = new URL(req.url, 'http://localhost');
+  const p = u.pathname;
+  try {
+    if (p === '/api/state' && req.method === 'GET') return send(res, 200, snapshotState());
+
+    if (p === '/api/events' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+      res.write('retry: 3000\n\n');
+      clients.add(res);
+      const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+      req.on('close', () => { clearInterval(ping); clients.delete(res); });
+      return;
+    }
+
+    if (p === '/api/scan' && req.method === 'POST') { runScan(); return send(res, 202, { ok: true }); }
+
+    let m = /^\/api\/devices\/([^/]+)\/action$/.exec(p);
+    if (m && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const r = await registry.action(decodeURIComponent(m[1]), String(body.action || ''), body.value);
+        return send(res, 200, r);
+      } catch (e) {
+        return send(res, 400, { ok: false, error: e.message });
+      }
+    }
+
+    m = /^\/api\/devices\/([^/]+)\/snapshot$/.exec(p);
+    if (m && req.method === 'GET') {
+      const dev = registry.get(decodeURIComponent(m[1]));
+      const a = dev && adapters[dev.adapter];
+      if (!a || !a.snapshot) return send(res, 404, { error: 'No camera' });
+      try {
+        const jpeg = await a.snapshot(dev);
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
+        return res.end(jpeg);
+      } catch (e) {
+        return send(res, 502, { error: e.message });
+      }
+    }
+
+    if (p === '/api/settings' && req.method === 'POST') {
+      const body = await readBody(req);
+      const db = store.load();
+      const allowed = ['dimStart', 'dimEnd', 'dimLevel', 'subnet', 'scanEveryMinutes'];
+      for (const k of allowed) if (k in body) db.settings[k] = body[k];
+      if (Array.isArray(body.rooms)) db.rooms = body.rooms.map((r) => String(r).trim().slice(0, 40)).filter(Boolean).slice(0, 30);
+      store.save();
+      scheduleScans();
+      broadcast('settings', { settings: db.settings, rooms: db.rooms });
+      return send(res, 200, { ok: true });
+    }
+
+    if (p === '/api/update' && req.method === 'POST') {
+      if (!fs.existsSync(path.join(__dirname, '.git'))) return send(res, 400, { ok: false, error: 'Not installed from git, so it can\'t update itself.' });
+      execFile('git', ['pull', '--ff-only'], { cwd: __dirname, timeout: 60000 }, (err, stdout, stderr) => {
+        if (err) return send(res, 500, { ok: false, error: (stderr || err.message).trim() });
+        const changed = !/Already up to date/i.test(stdout);
+        send(res, 200, { ok: true, changed, output: stdout.trim() });
+        if (changed) {
+          // The start script restarts us; install any new packages first.
+          execFile('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], { cwd: __dirname, timeout: 300000 }, () => {
+            store.flush();
+            process.exit(0);
+          });
+        }
+      });
+      return;
+    }
+
+    if (p.startsWith('/api/')) return send(res, 404, { error: 'Unknown API' });
+    return serveStatic(req, res, p);
+  } catch (e) {
+    console.error(e);
+    return send(res, 500, { error: e.message });
+  }
+});
+
+let scanTimer = null;
+function scheduleScans() {
+  clearInterval(scanTimer);
+  const mins = Math.max(5, Number(store.load().settings.scanEveryMinutes) || 15);
+  scanTimer = setInterval(runScan, mins * 60000);
+}
+
+server.listen(PORT, HOST, async () => {
+  const ip = await net.localIp().catch(() => null);
+  console.log('Wall Tablet Hub ' + VERSION + ' running.');
+  console.log('  On this tablet:   http://localhost:' + PORT);
+  if (ip) console.log('  From your phone:  http://' + ip + ':' + PORT);
+  setTimeout(runScan, 1500);
+  scheduleScans();
+  setInterval(() => { if (!scanState.running) registry.refreshAll(); }, POLL_MS);
+});
+
+for (const sig of ['SIGINT', 'SIGTERM']) {
+  process.on(sig, () => { try { store.flush(); } catch (e) {} process.exit(0); });
+}
+process.on('uncaughtException', (e) => console.error('[error]', e)); // keep running on the wall
+process.on('unhandledRejection', (e) => console.error('[error]', e));
+
+module.exports = { server, registry, runScan };

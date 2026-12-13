@@ -1,0 +1,189 @@
+'use strict';
+// Keeps the list of devices, merges scan results, polls state, runs actions,
+// and tells the dashboard about changes.
+
+const EventEmitter = require('events');
+const store = require('./store');
+
+const KIND_ORDER = ['light', 'plug', 'tv', 'speaker', 'camera', 'bridge', 'unknown'];
+
+class Registry extends EventEmitter {
+  constructor(adapters) {
+    super();
+    this.adapters = adapters; // name -> adapter module
+    this.devices = new Map(); // id -> device
+    this.busy = new Set();
+    // Restore devices we've seen before so the dashboard is filled straight away.
+    const saved = store.load().devices;
+    for (const id of Object.keys(saved)) {
+      const s = saved[id];
+      if (!this.adapters[s.adapter]) continue;
+      this.devices.set(id, this._fromSaved(id, s));
+    }
+  }
+
+  _fromSaved(id, s) {
+    return {
+      id, adapter: s.adapter, kind: s.kind || 'unknown', ip: s.ip, port: s.port,
+      name: s.name || s.defaultName || id, defaultName: s.defaultName || s.name,
+      room: s.room || '', hidden: !!s.hidden, parentId: s.parentId || null,
+      config: s.config || {}, info: s.info || {}, caps: s.caps || [], state: {},
+      online: false, needs: s.needs || null, lastSeen: s.lastSeen || 0, error: null,
+    };
+  }
+
+  _persist(dev) {
+    const db = store.load();
+    // Unknown devices are not saved: they're re-found on every scan.
+    if (dev.adapter === 'unknown') return;
+    db.devices[dev.id] = {
+      adapter: dev.adapter, kind: dev.kind, ip: dev.ip, port: dev.port, name: dev.name,
+      defaultName: dev.defaultName, room: dev.room, hidden: dev.hidden, parentId: dev.parentId,
+      config: dev.config, info: dev.info, caps: dev.caps, needs: dev.needs, lastSeen: dev.lastSeen,
+    };
+    store.save();
+  }
+
+  // Add or update a device from a scan. `found` = { id, adapter, kind, ip, name, ... }
+  upsert(found) {
+    if (!found || !found.id) return null;
+    let dev = this.devices.get(found.id);
+    const isNew = !dev;
+    if (isNew) {
+      dev = {
+        id: found.id, adapter: found.adapter, kind: found.kind || 'unknown', ip: found.ip, port: found.port,
+        name: found.name || found.id, defaultName: found.name || found.id, room: found.room || '',
+        hidden: false, parentId: found.parentId || null, config: {}, info: {}, caps: [], state: {},
+        online: true, needs: null, lastSeen: Date.now(), error: null,
+      };
+      this.devices.set(dev.id, dev);
+    }
+    if (found.ip) dev.ip = found.ip; // devices can change IP; we follow by id (MAC / serial)
+    if (found.port) dev.port = found.port;
+    if (found.kind) dev.kind = found.kind;
+    if (found.parentId) dev.parentId = found.parentId;
+    if (found.name) dev.defaultName = found.name;
+    if (found.name && (isNew || dev.name === dev.id)) dev.name = found.name;
+    if (found.caps) dev.caps = found.caps;
+    if (found.needs !== undefined) dev.needs = found.needs;
+    if (found.info) dev.info = Object.assign({}, dev.info, found.info);
+    if (found.config) dev.config = Object.assign({}, found.config, dev.config);
+    if (found.state) dev.state = Object.assign({}, dev.state, found.state);
+    dev.online = true;
+    dev.lastSeen = Date.now();
+    this._persist(dev);
+    this.emit('change', dev);
+    return dev;
+  }
+
+  get(id) { return this.devices.get(id); }
+
+  list() {
+    return Array.from(this.devices.values()).sort((a, b) =>
+      (KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)) || a.name.localeCompare(b.name));
+  }
+
+  publicView(dev) {
+    const adapter = this.adapters[dev.adapter] || {};
+    return {
+      id: dev.id, adapter: dev.adapter, brand: adapter.label || dev.adapter, kind: dev.kind, ip: dev.ip,
+      name: dev.name, defaultName: dev.defaultName, room: dev.room, hidden: dev.hidden,
+      parentId: dev.parentId, caps: dev.caps, state: dev.state, online: dev.online, needs: dev.needs,
+      error: dev.error, info: dev.info, lastSeen: dev.lastSeen, help: adapter.help || null,
+    };
+  }
+
+  // Ask the adapter for fresh state. Bridges (Hue, Kasa strips) can return child devices.
+  async refresh(dev) {
+    const adapter = this.adapters[dev.adapter];
+    if (!adapter || !adapter.refresh || this.busy.has(dev.id)) return;
+    if (dev.needs === 'pair' || dev.needs === 'credentials') {
+      if (!adapter.refreshWhileUnpaired) return;
+    }
+    this.busy.add(dev.id);
+    const before = JSON.stringify([dev.state, dev.online, dev.needs, dev.error]);
+    try {
+      const children = await adapter.refresh(dev, this.ctx(dev));
+      dev.online = true;
+      dev.error = null;
+      dev.lastSeen = Date.now();
+      if (Array.isArray(children)) for (const c of children) this.upsert(c);
+    } catch (e) {
+      dev.online = false;
+      dev.error = friendlyError(e);
+    } finally {
+      this.busy.delete(dev.id);
+    }
+    if (JSON.stringify([dev.state, dev.online, dev.needs, dev.error]) !== before) {
+      this._persist(dev);
+      this.emit('change', dev);
+    }
+  }
+
+  async refreshAll() {
+    const devs = this.list().filter((d) => d.adapter !== 'unknown' && !d.parentId);
+    await Promise.all(devs.map((d) => this.refresh(d)));
+  }
+
+  async action(id, action, value) {
+    const dev = this.devices.get(id);
+    if (!dev) throw new Error('No such device');
+    // Settings handled here for every device.
+    if (action === 'rename') { dev.name = String(value || '').trim().slice(0, 40) || dev.defaultName; }
+    else if (action === 'room') { dev.room = String(value || '').slice(0, 40); }
+    else if (action === 'hide') { dev.hidden = !!value; }
+    else if (action === 'forget') {
+      this.devices.delete(id);
+      delete store.load().devices[id];
+      store.save();
+      this.emit('remove', id);
+      return { ok: true };
+    } else {
+      const adapter = this.adapters[dev.adapter];
+      if (!adapter || !adapter.action) throw new Error('This device can only be viewed');
+      // Adapters only need to understand "power"; turn a toggle into on/off here.
+      if (action === 'toggle') { action = 'power'; value = !dev.state.on; }
+      let result;
+      try {
+        result = await adapter.action(dev, action, value, this.ctx(dev));
+        dev.online = true;
+        dev.error = null;
+      } catch (e) {
+        dev.error = friendlyError(e);
+        this.emit('change', dev);
+        throw new Error(dev.error);
+      }
+      // Pairing can add child devices (e.g. Hue lights).
+      if (result && Array.isArray(result.children)) for (const c of result.children) this.upsert(c);
+      if (!(result && result.skipRefresh)) {
+        const target = dev.parentId ? this.devices.get(dev.parentId) || dev : dev;
+        // A child (e.g. a Hue light) gets its new state through its parent's refresh.
+        await this.refresh(target);
+      }
+      this._persist(dev);
+      this.emit('change', dev);
+      return Object.assign({ ok: true }, result || {});
+    }
+    this._persist(dev);
+    this.emit('change', dev);
+    return { ok: true };
+  }
+
+  ctx(dev) {
+    return {
+      parent: dev.parentId ? this.devices.get(dev.parentId) : null,
+      children: () => this.list().filter((d) => d.parentId === dev.id),
+      save: () => this._persist(dev),
+    };
+  }
+}
+
+function friendlyError(e) {
+  const m = (e && e.message) || String(e);
+  if (/ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|timeout|no reply|ETIMEDOUT|socket hang up/i.test(m)) {
+    return 'Not responding. Is it switched on?';
+  }
+  return m.slice(0, 160);
+}
+
+module.exports = { Registry };

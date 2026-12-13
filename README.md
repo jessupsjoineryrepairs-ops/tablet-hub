@@ -1,0 +1,90 @@
+# Wall Tablet Hub
+
+Turns an old Android tablet into a smart home hub that hangs on the wall. It finds the devices on
+your Wi-Fi by itself and controls them directly over your home network, the same way the Twinkly
+app does. No extra box, no account, no cloud.
+
+- **Dashboard** on the tablet: big buttons by room, tap to switch on/off, press and hold (or ⋯) for brightness, colour, effects, volume, TV remote and camera view.
+- **From your phone too:** open `http://<tablet-address>:8080` on any phone on the same Wi-Fi (Settings shows the address).
+- **Dims itself at night**, rescans for new devices every 15 minutes, and starts by itself when the tablet turns on.
+
+## What it can control
+
+| Type | Brands that work locally |
+|---|---|
+| Lights | **Twinkly** (on/off, brightness, colour, saved effects), Philips Hue, WiZ, LIFX, Govee*, Yeelight*, WLED, Shelly, Tasmota, TP-Link Kasa |
+| Plugs and switches | TP-Link Kasa (incl. power strips), Shelly, Tasmota, WiZ |
+| Speakers | Sonos, Google/Nest speakers, Chromecast |
+| TVs | Samsung (2016+), Roku and Roku TVs, Chromecast / Google TV |
+| Cameras | Any camera with RTSP or an HTTP snapshot: Tapo, Reolink, Eufy (RTSP on), Hikvision, Dahua/Amcrest, most ONVIF cameras |
+
+\* Govee and Yeelight: switch on **LAN Control** in their app first.
+
+**These can't be controlled locally** (they only work through their company's cloud). The hub
+still lists them under *Other things on your Wi-Fi*, with a note:
+Ring and Nest cameras and doorbells, Arlo, Blink, most Smart Life / Tuya devices, Tapo plugs and
+bulbs, newer Kasa models, Amazon Echo, LG TVs (not yet supported).
+
+## Setting up the tablet
+
+**You need:** Android 7 or newer. To check: Settings → About tablet → Software information.
+
+1. **Clean it up (recommended).** Back up anything you want to keep, then factory reset it. Skip
+   the Google account if you like. Connect it to your home Wi-Fi.
+2. **Install F-Droid** (an app store) from **f-droid.org** in the tablet's browser. Allow
+   "install unknown apps" when asked.
+3. In F-Droid, install **Termux** and **Termux:Boot**. Don't use the Play Store version of
+   Termux: it's out of date and won't work.
+4. Open **Termux:Boot** once (this lets the hub start when the tablet turns on). Then open
+   **Termux** and type:
+
+   ```
+   pkg install -y git && git clone https://github.com/YOUR-NAME/tablet-hub.git && bash tablet-hub/install.sh
+   ```
+
+   It takes 5–10 minutes. When it says **Done!**, the hub is running.
+5. **Show the dashboard.** Open Chrome and go to `http://localhost:8080`. It starts scanning
+   straight away. For a proper wall display, install **Fully Kiosk Browser** from the Play Store
+   and set:
+   - Start URL: `http://localhost:8080`
+   - Keep screen on: on
+   - Motion detection (wakes the screen when you walk up): on, if you want it
+   - Start on boot: on
+
+   Or, in Chrome: ⋮ menu → *Add to Home screen*. This opens full-screen.
+6. **Stop Android from shutting the hub down:** Settings → Apps → Termux → Battery →
+   **Unrestricted** (on some tablets: "Don't optimise" or "Never sleeping apps").
+7. **Look after the battery.** A tablet plugged in all the time can swell. If your tablet has
+   Settings → Battery → **Protect battery** (stops charging at 85%), turn it on. If not, plug the
+   charger into a smart plug and let the hub switch it on and off.
+
+## Setting up particular devices
+
+- **Philips Hue:** tap the bridge tile, press the round button on top of the bridge, then tap **Pair**. Each Hue light appears in its Hue room.
+- **Cameras:** tap the camera tile and enter the camera's username and password. On Tapo, first create a *Camera Account* in the Tapo app (camera settings → Advanced settings). If it still can't connect, paste the camera's RTSP address.
+- **Samsung TV:** the first time you press a button, the TV asks whether to allow *Wall Tablet Hub*. Choose Allow. To switch the TV *on* from the hub, turn on *Power On with Mobile* in the TV's network settings.
+- **Rooms:** tap ⋯ on any tile → choose a room. Edit the room list in Settings ⚙.
+- **Something's missing?** Tap the scan button ⟳. Check that the device is on the same Wi-Fi as the tablet (not a guest network). Look under *Other things on your Wi-Fi* at the bottom.
+
+## Updating
+
+Settings ⚙ → **Check for updates**. Or in Termux: `cd tablet-hub && git pull`, then restart the tablet.
+
+## Privacy and security
+
+Everything stays on your home network. Anyone on your Wi-Fi can open the dashboard, the same as
+with most smart home apps. Saved settings and pairing keys are kept in `data/store.json` on the
+tablet.
+
+## For developers
+
+```
+npm install
+npm test                 # unit tests + end-to-end test against simulated devices (needs root on Linux)
+sudo node simulator/run.js
+HUB_DISCOVERY_TARGET=127.0.0.1 HUB_LOCAL_IP=127.0.0.1 node server.js
+```
+
+- `discovery/`: finds devices with brand broadcasts, SSDP/UPnP, mDNS, ONVIF, and a sweep of the local /24 subnet that checks well-known ports.
+- `adapters/`: one file per brand, each with the same parts: `discover` / `probe` / `refresh` / `action`. To add a brand, copy one and add it to `adapters/index.js`.
+- `public/`: the dashboard, in plain JavaScript (no build step) so it runs on old Android WebView.

@@ -1,0 +1,174 @@
+'use strict';
+// Small networking helpers shared by discovery and adapters.
+// Only Node built-ins, so it runs anywhere Termux has Node.
+
+const dgram = require('dgram');
+const http = require('http');
+const net = require('net');
+const os = require('os');
+
+// When testing against the simulator, every broadcast / multicast goes to one
+// loopback address instead of the real network.
+const TEST_TARGET = process.env.HUB_DISCOVERY_TARGET || null;
+
+function broadcastTargets(localIp) {
+  if (TEST_TARGET) return [TEST_TARGET];
+  const list = ['255.255.255.255'];
+  if (localIp) list.push(localIp.split('.').slice(0, 3).join('.') + '.255');
+  return list;
+}
+
+function multicastTarget(addr) {
+  return TEST_TARGET || addr;
+}
+
+// Find this tablet's Wi-Fi IP. os.networkInterfaces() can throw on Android 11+
+// inside Termux, so we also use the "connect a UDP socket and look at our own
+// address" trick, which sends no packets.
+async function localIp() {
+  if (process.env.HUB_LOCAL_IP) return process.env.HUB_LOCAL_IP;
+  try {
+    const ifs = os.networkInterfaces();
+    const candidates = [];
+    for (const name of Object.keys(ifs)) {
+      for (const a of ifs[name] || []) {
+        if (a.family === 'IPv4' && !a.internal) candidates.push({ name, address: a.address });
+      }
+    }
+    const wlan = candidates.find((c) => /^wlan|^wl|^eth|^en/.test(c.name)) || candidates[0];
+    if (wlan) return wlan.address;
+  } catch (e) {
+    /* fall through */
+  }
+  return new Promise((resolve) => {
+    const s = dgram.createSocket('udp4');
+    s.on('error', () => { try { s.close(); } catch (e) {} resolve(null); });
+    s.connect(53, '8.8.8.8', () => {
+      const addr = s.address().address;
+      s.close();
+      resolve(addr && addr !== '0.0.0.0' ? addr : null);
+    });
+  });
+}
+
+// HTTP request returning { status, headers, body } (body as string).
+function request(method, url, opts = {}) {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const body = opts.body === undefined ? null
+      : (typeof opts.body === 'string' || Buffer.isBuffer(opts.body) ? opts.body : JSON.stringify(opts.body));
+    const headers = Object.assign({}, opts.headers || {});
+    if (body !== null) {
+      if (!headers['Content-Type']) headers['Content-Type'] = typeof opts.body === 'string' ? 'text/plain' : 'application/json';
+      headers['Content-Length'] = Buffer.byteLength(body);
+    }
+    if (opts.auth) headers.Authorization = 'Basic ' + Buffer.from(opts.auth).toString('base64');
+    const req = http.request({
+      method, hostname: u.hostname, port: u.port || 80, path: u.pathname + u.search, headers,
+      timeout: opts.timeout || 3000,
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        const buf = Buffer.concat(chunks);
+        resolve({ status: res.statusCode, headers: res.headers, body: opts.raw ? buf : buf.toString('utf8') });
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout')));
+    req.on('error', reject);
+    if (body !== null) req.write(body);
+    req.end();
+  });
+}
+
+async function getJson(url, opts = {}) {
+  const r = await request(opts.method || 'GET', url, opts);
+  if (r.status < 200 || r.status >= 300) {
+    const err = new Error('HTTP ' + r.status + ' from ' + url);
+    err.status = r.status;
+    throw err;
+  }
+  return JSON.parse(r.body);
+}
+
+// Send one UDP datagram and collect replies for `wait` ms.
+// Returns [{ msg: Buffer, address, port }].
+function udpCollect({ targets, port, payload, wait = 1500, bindPort = 0, broadcast = true, filter }) {
+  return new Promise((resolve) => {
+    const replies = [];
+    const s = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      try { s.close(); } catch (e) {}
+      resolve(replies);
+    };
+    s.on('error', finish);
+    s.on('message', (msg, rinfo) => {
+      if (!filter || filter(msg, rinfo)) replies.push({ msg, address: rinfo.address, port: rinfo.port });
+    });
+    s.bind(bindPort, () => {
+      try { if (broadcast) s.setBroadcast(true); } catch (e) {}
+      for (const t of targets) s.send(payload, port, t, () => {});
+      setTimeout(finish, wait);
+    });
+  });
+}
+
+// One UDP request to one device; resolves with the first reply or rejects on timeout.
+function udpRequest(host, port, payload, timeout = 1500) {
+  return new Promise((resolve, reject) => {
+    const s = dgram.createSocket('udp4');
+    const t = setTimeout(() => { try { s.close(); } catch (e) {} reject(new Error('no reply from ' + host)); }, timeout);
+    s.on('error', (e) => { clearTimeout(t); try { s.close(); } catch (x) {} reject(e); });
+    s.on('message', (msg, rinfo) => {
+      if (rinfo.address !== host && !TEST_TARGET) return;
+      clearTimeout(t);
+      try { s.close(); } catch (e) {}
+      resolve(msg);
+    });
+    s.send(payload, port, host);
+  });
+}
+
+// Is a TCP port open? Resolves true/false, never rejects.
+function tcpOpen(host, port, timeout = 600) {
+  return new Promise((resolve) => {
+    const sock = net.connect({ host, port });
+    let settled = false;
+    const end = (ok) => { if (settled) return; settled = true; sock.destroy(); resolve(ok); };
+    sock.setTimeout(timeout, () => end(false));
+    sock.on('connect', () => end(true));
+    sock.on('error', () => end(false));
+  });
+}
+
+// Run async tasks with a concurrency limit.
+async function pool(items, limit, fn) {
+  const out = [];
+  let i = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (i < items.length) {
+      const idx = i++;
+      try { out[idx] = await fn(items[idx], idx); } catch (e) { out[idx] = undefined; }
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
+function sendWakeOnLan(mac) {
+  const hex = String(mac || '').replace(/[^0-9a-f]/gi, '');
+  if (hex.length !== 12) return Promise.resolve(false);
+  const macBuf = Buffer.from(hex, 'hex');
+  const packet = Buffer.alloc(6 + 16 * 6, 0xff);
+  for (let i = 0; i < 16; i++) macBuf.copy(packet, 6 + i * 6);
+  return localIp().then((ip) => udpCollect({ targets: broadcastTargets(ip), port: 9, payload: packet, wait: 50 }))
+    .then(() => true);
+}
+
+module.exports = {
+  localIp, request, getJson, udpCollect, udpRequest, tcpOpen, pool,
+  broadcastTargets, multicastTarget, sendWakeOnLan, TEST_TARGET,
+};

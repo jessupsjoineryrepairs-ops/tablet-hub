@@ -1,0 +1,86 @@
+'use strict';
+// Samsung smart TVs (2016 and newer, Tizen): info on http://tv:8001/api/v2/,
+// remote-control keys over a WebSocket. The first time, the TV asks "Allow?" on screen.
+
+const WebSocket = require('ws');
+const net = require('../core/net');
+
+const APP_NAME = Buffer.from('Wall Tablet Hub').toString('base64');
+const KEYS = ['KEY_POWER', 'KEY_VOLUP', 'KEY_VOLDOWN', 'KEY_MUTE', 'KEY_CHUP', 'KEY_CHDOWN', 'KEY_HOME', 'KEY_RETURN',
+  'KEY_UP', 'KEY_DOWN', 'KEY_LEFT', 'KEY_RIGHT', 'KEY_ENTER', 'KEY_PLAY', 'KEY_PAUSE', 'KEY_SOURCE'];
+
+function sendKeys(dev, keys) {
+  return new Promise((resolve, reject) => {
+    const secure = dev.config.tokenAuth;
+    let url = (secure ? 'wss://' : 'ws://') + dev.ip + ':' + (secure ? 8002 : 8001)
+      + '/api/v2/channels/samsung.remote.control?name=' + APP_NAME;
+    if (dev.config.token) url += '&token=' + dev.config.token;
+    const ws = new WebSocket(url, { rejectUnauthorized: false, handshakeTimeout: 4000 });
+    // Leave time for someone to press "Allow" on the TV the first time.
+    const timer = setTimeout(() => { ws.terminate(); reject(new Error('The TV did not answer. If it shows an "Allow" message, choose Allow and try again.')); }, dev.config.token ? 6000 : 30000);
+    ws.on('message', async (raw) => {
+      let m;
+      try { m = JSON.parse(raw.toString()); } catch (e) { return; }
+      if (m.event === 'ms.channel.unauthorized') { clearTimeout(timer); ws.close(); reject(new Error('The TV refused the connection. Choose Allow on the TV.')); return; }
+      if (m.event !== 'ms.channel.connect') return;
+      if (m.data && m.data.token) dev.config.token = m.data.token;
+      for (const key of keys) {
+        ws.send(JSON.stringify({ method: 'ms.remote.control', params: { Cmd: 'Click', DataOfCmd: key, Option: 'false', TypeOfRemote: 'SendRemoteKey' } }));
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      clearTimeout(timer);
+      ws.close();
+      resolve();
+    });
+    ws.on('error', (e) => { clearTimeout(timer); reject(e); });
+  });
+}
+
+module.exports = {
+  name: 'samsungtv',
+  label: 'Samsung TV',
+  probePorts: [8001],
+  help: 'The first time you use it, the TV asks whether to allow "Wall Tablet Hub". To switch the TV on from here, turn on Settings → General → Network → Expert Settings → Power On with Mobile.',
+
+  async probe(ip, port) {
+    const r = await net.getJson('http://' + ip + ':' + (port || 8001) + '/api/v2/', { timeout: 2000 });
+    if (!r || !r.device || !/TV/i.test(r.device.type || r.type || '')) return null;
+    const d = r.device;
+    return {
+      id: 'samsungtv-' + String(d.wifiMac || d.id || ip).toLowerCase().replace(/[^0-9a-z]/g, ''),
+      adapter: 'samsungtv', kind: 'tv', ip, name: d.name || r.name || 'Samsung TV',
+      caps: ['onoff', 'remote'], info: { model: d.modelName, mac: d.wifiMac, keys: KEYS },
+      config: { tokenAuth: d.TokenAuthSupport === 'true', mac: d.wifiMac },
+      state: { on: d.PowerState ? d.PowerState === 'on' : true },
+    };
+  },
+
+  async refresh(dev) {
+    try {
+      const r = await net.getJson('http://' + dev.ip + ':8001/api/v2/', { timeout: 2000 });
+      const d = r.device || {};
+      dev.state = Object.assign({}, dev.state, { on: d.PowerState ? d.PowerState === 'on' : true });
+    } catch (e) {
+      dev.state = Object.assign({}, dev.state, { on: false }); // a TV in standby stops answering
+    }
+  },
+
+  async action(dev, action, value) {
+    if (action === 'power') {
+      if (value) {
+        await net.sendWakeOnLan(dev.config.mac);
+        if (dev.state.on === false) return { skipRefresh: true };
+        return;
+      }
+      await sendKeys(dev, ['KEY_POWER']);
+      await new Promise((r) => setTimeout(r, 1500));
+      return;
+    }
+    if (action === 'key') {
+      if (!KEYS.includes(value)) throw new Error('Unknown button');
+      await sendKeys(dev, [value]);
+      return { skipRefresh: value !== 'KEY_POWER' };
+    }
+    throw new Error('Unknown action ' + action);
+  },
+};
