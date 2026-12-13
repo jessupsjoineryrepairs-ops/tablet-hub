@@ -384,6 +384,8 @@ function start() {
   tapo('127.0.0.27', 'L530E(EU)', 'SMART.TAPOBULB', { name: 'Bedside lamp', mac: 'AA-BB-CC-00-00-27', extra: { brightness: 50, hue: 0, saturation: 100, color_temp: 2700 } });
   tapoCamera('127.0.0.28');
   nanoleaf('127.0.0.29');
+  eeroCloud('127.0.0.40');
+  arloCloud('127.0.0.41', '127.0.0.42');
   return { devices, close: () => servers.forEach((s) => { try { s.close(); } catch (e) {} }) };
 }
 
@@ -393,4 +395,70 @@ if (require.main === module) {
   start();
   console.log('Simulated devices running on 127.0.0.10 – 127.0.0.29.');
   console.log('Run the hub with: HUB_DISCOVERY_TARGET=127.0.0.1 HUB_LOCAL_IP=127.0.0.1 node server.js');
+}
+
+// ---------- Cloud services (eero and Arlo), for tests only ----------
+// Run on 127.0.0.40-42 port 8081; point the hub at them with HUB_EERO_API / HUB_ARLO_AUTH / HUB_ARLO_API.
+function eeroCloud(ip) {
+  const st = devices[ip] = { type: 'eero', code: '123456', clients: [
+    { url: '/2.2/networks/777/devices/aa:00:00:00:00:01', mac: 'aa:00:00:00:00:01', nickname: "Sam's iPhone", manufacturer: 'Apple', ip: '192.168.4.20', connected: true, paused: false },
+    { url: '/2.2/networks/777/devices/aa:00:00:00:00:02', mac: 'aa:00:00:00:00:02', hostname: 'Sams-MacBook-Air', manufacturer: 'Apple', ip: '192.168.4.21', connected: true, paused: false },
+    { url: '/2.2/networks/777/devices/aa:00:00:00:00:03', mac: 'aa:00:00:00:00:03', hostname: 'Tapo_Plug', manufacturer: 'TP-Link', ip: '192.168.4.30', connected: true, paused: false },
+  ], profiles: [{ url: '/2.2/networks/777/profiles/55', name: 'Kids', paused: false, devices: [] }] };
+  const ok = (data) => ({ meta: { code: 200 }, data });
+  httpDevice(ip, 8081, (req, reply, json) => {
+    const cookie = (req.headers.cookie || '').replace('s=', '');
+    if (req.url === '/2.2/login') { st.pending = 'tok-' + Date.now(); return reply(200, ok({ user_token: st.pending })); }
+    if (req.url === '/2.2/login/verify') {
+      if (cookie !== st.pending || json.code !== st.code) return reply(401, { meta: { code: 401, error: 'error.auth.code' } });
+      st.token = st.pending; return reply(200, ok({}));
+    }
+    if (cookie !== st.token) return reply(401, { meta: { code: 401, error: 'error.session.invalid' } });
+    if (req.url === '/2.2/account') return reply(200, ok({ networks: { data: [{ url: '/2.2/networks/777', name: 'Home' }] } }));
+    if (req.url === '/2.2/networks/777') return reply(200, ok({ name: 'Home', resources: { devices: '/2.2/networks/777/devices', profiles: '/2.2/networks/777/profiles' } }));
+    if (req.url === '/2.2/networks/777/devices') return reply(200, ok(st.clients));
+    if (req.url === '/2.2/networks/777/profiles') return reply(200, ok(st.profiles));
+    let m = /^\/2\.3\/networks\/777\/devices\/(.+)$/.exec(req.url);
+    if (m && req.method === 'PUT') { const c = st.clients.find((x) => x.mac === decodeURIComponent(m[1])); c.paused = json.paused; return reply(200, ok(c)); }
+    m = /^\/2\.2\/networks\/777\/profiles\/(\d+)$/.exec(req.url);
+    if (m && req.method === 'PUT') { st.profiles[0].paused = json.paused; return reply(200, ok(st.profiles[0])); }
+    reply(404, { meta: { code: 404 } });
+  });
+}
+function arloCloud(authIp, apiIp) {
+  const st = devices[authIp] = devices[apiIp] = { type: 'arlo', otp: '654321', mode: 'standby', revision: 3 };
+  const ok = (data) => ({ meta: { code: 200 }, data });
+  httpDevice(authIp, 8081, (req, reply, json) => {
+    const u = new URL(req.url, 'http://x');
+    if (u.pathname === '/api/auth') {
+      if (json.email !== 'me@example.com' || Buffer.from(json.password, 'base64').toString() !== 'arlo-pass') return reply(200, { meta: { code: 401, message: 'Wrong email or password' } });
+      return reply(200, ok({ token: 'pending-token', userId: 'U1', authCompleted: false, expiresIn: 9999 }));
+    }
+    if (u.pathname === '/api/getFactorId') return reply(400, { meta: { code: 400, message: 'not trusted' } });
+    if (u.pathname === '/api/getFactors') return reply(200, ok({ items: [{ factorId: 'F1', factorType: 'EMAIL', factorNickname: 'm***@example.com' }] }));
+    if (u.pathname === '/api/startAuth') return reply(200, ok({ factorAuthCode: 'FAC1' }));
+    if (u.pathname === '/api/finishAuth') {
+      if (json.otp !== st.otp) return reply(200, { meta: { code: 400, message: 'Wrong code' } });
+      return reply(200, ok({ token: 'real-token', userId: 'U1', authCompleted: true, expiresIn: 9999, browserAuthCode: 'BAC' }));
+    }
+    reply(200, ok({}));
+  });
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(3000)]);
+  httpDevice(apiIp, 8081, (req, reply, json) => {
+    // The picture lives elsewhere (S3 in real life) and needs no login.
+    if (req.url.startsWith('/img/')) return reply(200, jpeg, 'image/jpeg');
+    if (req.headers.authorization !== 'real-token') return reply(401, { success: false });
+    const u = new URL(req.url, 'http://x');
+    if (u.pathname === '/hmsweb/v2/users/devices') return reply(200, { success: true, data: [
+      { deviceId: 'CAM1', deviceType: 'camera', deviceName: 'Front door', modelId: 'VMC4041P', presignedLastImageUrl: 'http://' + apiIp + ':8081/img/cam1.jpg', properties: { batteryLevel: 81 } },
+      { deviceId: 'BASE1', deviceType: 'basestation', deviceName: 'SmartHub' },
+    ] });
+    if (u.pathname === '/hmsweb/users/library') return reply(200, { success: true, data: [{ deviceId: 'CAM1', utcCreatedDate: Date.now() - 3600000 }] });
+    if (u.pathname === '/hmsdevicemanagement/users/U1/locations') return reply(200, { success: true, data: { userLocations: [{ locationId: 'LOC1', locationName: 'Home' }] } });
+    if (u.pathname === '/hmsweb/automation/v3/activeMode') {
+      if (req.method === 'PUT') { st.mode = json.mode; st.revision++; }
+      return reply(200, { success: true, data: { properties: { mode: st.mode }, revision: st.revision } });
+    }
+    reply(200, { success: true, data: {} });
+  });
 }

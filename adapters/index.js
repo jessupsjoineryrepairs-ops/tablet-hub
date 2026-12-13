@@ -18,6 +18,8 @@ const list = [
   require('./samsungtv'),
   require('./roku'),
   require('./camera'),
+  require('./arlo'),
+  require('./eero'),
   { name: 'unknown', label: 'Other device' },
 ];
 

@@ -103,6 +103,9 @@ function snapshotState() {
   return {
     version: VERSION, devices: registry.list().map((d) => registry.publicView(d)),
     rooms: db.rooms, settings: db.settings, scan: scanState,
+    accounts: Object.values(adapters).filter((a) => a.account).map((a) => ({
+      name: a.name, label: a.label, connected: a.isConnected(), fields: a.loginFields, help: a.help || null,
+    })),
   };
 }
 
@@ -145,6 +148,34 @@ const server = http.createServer(async (req, res) => {
         return res.end(jpeg);
       } catch (e) {
         return send(res, 502, { error: e.message });
+      }
+    }
+
+    m = /^\/api\/accounts\/([a-z]+)\/(login|verify|disconnect)$/.exec(p);
+    if (m && req.method === 'POST') {
+      const a = adapters[m[1]];
+      if (!a || !a.account) return send(res, 404, { ok: false, error: 'Unknown account' });
+      const body = await readBody(req);
+      try {
+        let device = null, out = { ok: true, step: 'done' };
+        if (m[2] === 'login') {
+          const r = await a.login(body.fields || {});
+          if (r.step === 'done') device = r.device; else out = { ok: true, step: r.step, message: r.message };
+        } else if (m[2] === 'verify') {
+          device = await a.verify(body.code);
+        } else {
+          a.disconnect();
+          for (const d of registry.list()) if (d.adapter === a.name) registry.remove(d.id);
+        }
+        if (device) {
+          const dev = registry.upsert(device);
+          await registry.refresh(dev, true);
+          if (dev.error) out.warning = dev.error;
+        }
+        broadcast('accounts', snapshotState().accounts);
+        return send(res, 200, out);
+      } catch (e) {
+        return send(res, 400, { ok: false, error: e.message });
       }
     }
 

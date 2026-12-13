@@ -94,10 +94,21 @@ class Registry extends EventEmitter {
   }
 
   // Ask the adapter for fresh state. Bridges (Hue, Kasa strips) can return child devices.
-  async refresh(dev) {
+  remove(id) {
+    if (!this.devices.has(id)) return;
+    this.devices.delete(id);
+    delete store.load().devices[id];
+    store.save();
+    this.emit('remove', id);
+  }
+
+  async refresh(dev, force) {
     const adapter = this.adapters[dev.adapter];
     if (!adapter || !adapter.refresh || this.busy.has(dev.id)) return;
-    if (dev.needs === 'pair' || dev.needs === 'credentials') {
+    // Cloud accounts (eero, Arlo) are checked less often.
+    if (adapter.minRefreshMs && !force && Date.now() - (dev._refreshedAt || 0) < adapter.minRefreshMs) return;
+    dev._refreshedAt = Date.now();
+    if (dev.needs === 'pair' || dev.needs === 'credentials' || dev.needs === 'account') {
       if (!adapter.refreshWhileUnpaired) return;
     }
     this.busy.add(dev.id);
@@ -158,10 +169,11 @@ class Registry extends EventEmitter {
       }
       // Pairing can add child devices (e.g. Hue lights).
       if (result && Array.isArray(result.children)) for (const c of result.children) this.upsert(c);
+      if (result && result.removeChild) this.remove(result.removeChild);
       if (!(result && result.skipRefresh)) {
         const target = dev.parentId ? this.devices.get(dev.parentId) || dev : dev;
         // A child (e.g. a Hue light) gets its new state through its parent's refresh.
-        await this.refresh(target);
+        await this.refresh(target, true);
       }
       this._persist(dev);
       this.emit('change', dev);

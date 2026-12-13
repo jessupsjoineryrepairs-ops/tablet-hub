@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var state = { devices: {}, rooms: [], settings: {}, scan: {}, room: 'All', openId: null, version: '' };
+  var state = { devices: {}, rooms: [], settings: {}, scan: {}, room: 'All', openId: null, version: '', accounts: [], sheetMode: 'device', account: null, groupEdit: null };
   var $ = function (id) { return document.getElementById(id); };
 
   var ICONS = {
@@ -12,6 +12,8 @@
     speaker: 'M17 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-5 2a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm0 16a4 4 0 1 1 0-8 4 4 0 0 1 0 8z',
     camera: 'M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z',
     bridge: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 14a4 4 0 1 1 0-8 4 4 0 0 1 0 8z',
+    internet: 'M12 21l3.6-4.8A6 6 0 0 0 12 15a6 6 0 0 0-3.6 1.2L12 21zm0-18C7.95 3 4.21 4.34 1.2 6.6L3 9a14.9 14.9 0 0 1 18 0l1.8-2.4A19.9 19.9 0 0 0 12 3zm0 6c-2.7 0-5.19.89-7.2 2.4l1.8 2.4A8.96 8.96 0 0 1 12 12c2.03 0 3.9.67 5.4 1.8l1.8-2.4A11.94 11.94 0 0 0 12 9z',
+    security: 'M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z',
     unknown: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 17h-2v-2h2v2zm2.07-7.75-.9.92A3.4 3.4 0 0 0 13 15h-2v-.5a4 4 0 0 1 1.17-2.83l1.24-1.26A2 2 0 1 0 10 9H8a4 4 0 1 1 7.07 2.25z',
   };
   var COLORS = ['#ffb347', '#ffffff', '#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#007aff', '#5856d6', '#ff2d92'];
@@ -68,13 +70,19 @@
 
   // ---------- Rendering ----------
   function statusText(d) {
+    if (d.needs === 'account') return 'Tap to log in again';
     if (d.needs === 'pair') return 'Tap to pair';
     if (d.needs === 'credentials') return 'Tap to set up';
     if (d.needs === 'update') return 'Needs a firmware update';
     if (!d.online) return d.error || 'Not responding';
     var s = d.state || {};
     if (d.kind === 'bridge') return s.lights != null ? s.lights + ' lights' : 'Connected';
-    if (d.kind === 'camera') return 'Camera';
+    if (d.kind === 'camera') return s.battery != null ? 'Battery ' + s.battery + '%' : 'Camera';
+    if (d.kind === 'internet') {
+      if (!s.on) return 'Internet off';
+      return s.paused ? 'Internet on for ' + (s.total - s.paused) + ' of ' + s.total : 'Internet on';
+    }
+    if (d.kind === 'security') return s.modeName || 'Unknown';
     if (d.kind === 'speaker' || (d.kind === 'tv' && has(d, 'volume'))) {
       var parts = [s.playing ? 'Playing' : 'Paused'];
       if (s.nowPlaying) parts = [s.nowPlaying];
@@ -98,7 +106,7 @@
   function tileHtml(d) {
     if (d.kind === 'camera' && !d.needs) {
       return '<button class="tile camera" data-id="' + esc(d.id) + '">' +
-        '<img data-cam="' + esc(d.id) + '" alt="">' +
+        '<img data-cam="' + esc(d.id) + '" alt="" onerror="this.style.visibility=\'hidden\'" onload="this.style.visibility=\'visible\'">' +
         '<div class="cam-label">' + esc(d.name) + '</div></button>';
     }
     var cls = 'tile';
@@ -146,7 +154,8 @@
       groups.push({ title: rooms.length ? 'No room yet' : '', items: shown.filter(function (d) { return !d.room; }) });
     } else if (state.room === 'All') {
       var byKind = [['Needs setting up', function (d) { return !!d.needs; }], ['Lights', function (d) { return d.kind === 'light'; }], ['Plugs', function (d) { return d.kind === 'plug'; }],
-        ['TV and speakers', function (d) { return d.kind === 'tv' || d.kind === 'speaker'; }], ['Cameras', function (d) { return d.kind === 'camera'; }]];
+        ['TV and speakers', function (d) { return d.kind === 'tv' || d.kind === 'speaker'; }], ['Cameras and security', function (d) { return d.kind === 'camera' || d.kind === 'security'; }],
+        ['Wi-Fi and internet', function (d) { return d.kind === 'internet'; }]];
       var taken = {};
       byKind.forEach(function (g) {
         var items = shown.filter(function (d) { return !taken[d.id] && g[1](d); });
@@ -199,9 +208,24 @@
   setInterval(function () { camStamp = {}; loadCameraThumbs(); }, 10000);
 
   // ---------- Detail sheet ----------
-  function openSheet(id) { state.openId = id; renderSheet(true); $('sheet').className = 'sheet'; }
+  function openSheet(id) { state.sheetMode = 'device'; state.openId = id; renderSheet(true); $('sheet').className = 'sheet'; }
+  function openAccount(name) {
+    $('settings').className = 'sheet hidden';
+    state.sheetMode = 'account'; state.account = { name: name, step: 'fields', message: '' }; state.openId = '_';
+    renderSheet(true); $('sheet').className = 'sheet';
+  }
+  function openGroups() {
+    $('settings').className = 'sheet hidden';
+    state.sheetMode = 'groups'; state.groupEdit = null; state.openId = '_';
+    renderSheet(true); $('sheet').className = 'sheet';
+  }
+  function launchApp(pkg) {
+    // Fully Kiosk Browser can start apps directly; otherwise ask Android to open it.
+    if (window.fully && window.fully.startApplication) { window.fully.startApplication(pkg); return; }
+    location.href = 'intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=' + pkg + ';end';
+  }
   function closeSheets() {
-    state.openId = null;
+    state.openId = null; state.sheetMode = 'device';
     $('sheet').className = 'sheet hidden';
     $('settings').className = 'sheet hidden';
     clearInterval(liveTimer);
@@ -209,6 +233,10 @@
 
   var liveTimer;
   function renderSheet(first) {
+    var active0 = document.activeElement;
+    var typing = active0 && $('sheetBody').contains(active0) && /INPUT|TEXTAREA|SELECT/.test(active0.tagName);
+    if (state.sheetMode === 'account') { if (first) renderAccount(); return; } // never wipe what's being typed
+    if (state.sheetMode === 'groups') { if (first || (!typing && !state.groupEdit)) renderGroups(); return; }
     var d = state.devices[state.openId];
     if (!d) { closeSheets(); return; }
     // Don't rebuild while someone is typing or dragging a slider.
@@ -217,7 +245,10 @@
     var s = d.state || {};
     var h = '<h2>' + esc(d.name) + '</h2><div class="sub">' + esc(d.brand) + (d.info && d.info.model ? ' · ' + esc(d.info.model) : '') + ' · ' + esc(statusText(d)) + '</div>';
 
-    if (d.needs === 'pair') {
+    if (d.needs === 'account') {
+      h += '<div class="help">The ' + esc(d.brand) + ' login has expired. Log in again to keep using it.</div>' +
+        '<div class="row"><button class="btn primary big" data-act="relogin" data-val="' + esc(d.adapter) + '">Log in again</button></div>';
+    } else if (d.needs === 'pair') {
       h += '<div class="help">' + esc(d.help || 'Pair this device to control it.') + '</div>' +
         '<div class="row"><button class="btn primary big" data-act="pair">Pair</button></div>';
     } else if (d.needs === 'credentials') {
@@ -232,8 +263,21 @@
       h += '<div class="help">' + esc((d.info && d.info.note) || 'This device needs a firmware update in its own app.') + '</div>';
     } else {
       if (has(d, 'onoff')) {
-        h += '<div class="row"><button class="btn big ' + (s.on ? 'on' : '') + '" data-act="power" data-val="1">On</button>' +
-          '<button class="btn big ' + (s.on === false ? 'on' : '') + '" data-act="power" data-val="0">Off</button></div>';
+        var net = d.kind === 'internet';
+        h += '<div class="row"><button class="btn big ' + (s.on ? 'on' : '') + '" data-act="power" data-val="1">' + (net ? 'Internet on' : 'On') + '</button>' +
+          '<button class="btn big ' + (s.on === false ? 'on' : '') + '" data-act="power" data-val="0">' + (net ? 'Internet off' : 'Off') + '</button></div>';
+      }
+      if (d.kind === 'internet') {
+        var mem = (d.info && d.info.members) || [];
+        h += '<h3>In this group</h3><div class="sub">' + (mem.length ? mem.map(esc).join(', ') : 'No devices yet') + '</div>' +
+          (d.info && d.info.missing ? '<div class="sub">' + d.info.missing + ' device(s) are no longer on your Wi-Fi.</div>' : '') +
+          '<div class="help">Internet off: the devices stay connected to your Wi-Fi but can\'t reach the internet. This uses eero\'s pause.</div>' +
+          (d.id.indexOf('eerogroup-') === 0 ? '<div class="row"><button class="btn" data-act="editGroups">Edit groups</button></div>' : '');
+      }
+      if (has(d, 'mode') && d.info && d.info.modes) {
+        h += '<h3>Security mode</h3><div class="list-buttons">' + Object.keys(d.info.modes).map(function (k) {
+          return '<button data-act="mode" data-val="' + esc(k) + '" class="' + (s.mode === k ? 'sel' : '') + '">' + esc(d.info.modes[k]) + '</button>';
+        }).join('') + '</div>';
       }
       if (has(d, 'brightness')) {
         h += '<h3>Brightness</h3><input type="range" min="1" max="100" value="' + (s.brightness || 50) + '" data-range="brightness">';
@@ -263,6 +307,11 @@
       }
       if (d.kind === 'camera') {
         h += '<img class="cam-big" id="camBig" alt="Camera picture">';
+        if (has(d, 'app')) {
+          h += '<div class="sub" style="margin-top:10px">' + (s.lastMotion ? 'Last motion ' + new Date(s.lastMotion).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : 'No motion in the last 2 days') +
+            (s.battery != null ? ' · Battery ' + s.battery + '%' : '') + '</div>' +
+            '<div class="row"><button class="btn primary big" data-act="openApp" data-val="com.arlo.app">Open Arlo app for live video</button></div>';
+        }
       }
       if (d.help && d.kind !== 'camera') h += '<div class="help">' + esc(d.help) + '</div>';
     }
@@ -286,7 +335,7 @@
       var refreshCam = function () { var img = $('camBig'); if (img) img.src = '/api/devices/' + encodeURIComponent(d.id) + '/snapshot?t=' + Date.now(); };
       refreshCam();
       clearInterval(liveTimer);
-      liveTimer = setInterval(refreshCam, 2500);
+      liveTimer = setInterval(refreshCam, has(d, 'app') ? 30000 : 2500);
     }
   }
 
@@ -294,6 +343,11 @@
     var b = e.target.closest('[data-act]');
     if (!b) return;
     var id = state.openId, a = b.getAttribute('data-act'), v = b.getAttribute('data-val');
+    if (state.sheetMode === 'account') return accountClick(a, b);
+    if (state.sheetMode === 'groups') return groupsClick(a, v, b);
+    if (a === 'relogin') return openAccount(v);
+    if (a === 'editGroups') return openGroups();
+    if (a === 'openApp') return launchApp(v);
     if (a === 'power') return act(id, 'power', v === '1');
     if (a === 'saveName') {
       return act(id, 'rename', $('renameInput').value).then(function () { return act(id, 'room', $('roomSelect').value); })
@@ -322,6 +376,95 @@
     if (t.getAttribute('data-range')) { act(state.openId, t.getAttribute('data-range'), Number(t.value)); t.blur(); }
     if (t.hasAttribute('data-color')) { act(state.openId, 'color', t.value); t.blur(); }
   });
+
+  // ---------- Accounts (eero, Arlo) ----------
+  function accountInfo(name) { return state.accounts.filter(function (a) { return a.name === name; })[0]; }
+  function renderAccount() {
+    var f = state.account, a = accountInfo(f.name);
+    if (!a) { closeSheets(); return; }
+    var h = '<h2>Connect ' + esc(a.label) + '</h2>';
+    if (a.help) h += '<div class="help">' + esc(a.help) + '</div>';
+    if (f.step === 'code') {
+      h += '<div class="help">' + esc(f.message) + '</div>' +
+        '<label class="block">Code<input data-field="code" inputmode="numeric" autocomplete="one-time-code"></label>' +
+        '<div class="row"><button class="btn primary big" data-act="accVerify">Confirm</button><button class="btn" data-act="accRestart">Start again</button></div>';
+    } else {
+      h += a.fields.map(function (x) {
+        return '<label class="block">' + esc(x.label) + '<input data-field="' + esc(x.key) + '" type="' + esc(x.type || 'text') + '" autocomplete="off" autocapitalize="off"></label>';
+      }).join('') + '<div class="row"><button class="btn primary big" data-act="accLogin">Continue</button></div>';
+    }
+    h += '<p class="muted small">Your login is used only on this tablet to talk to ' + esc(a.label) + '. Passwords are not saved.</p>';
+    $('sheetBody').innerHTML = h;
+  }
+  function fieldValues() {
+    var out = {}, inputs = $('sheetBody').querySelectorAll('[data-field]');
+    for (var k = 0; k < inputs.length; k++) out[inputs[k].getAttribute('data-field')] = inputs[k].value.trim();
+    return out;
+  }
+  function accountClick(a, b) {
+    var f = state.account;
+    if (a === 'accRestart') { f.step = 'fields'; return renderAccount(); }
+    var busyText = b.textContent;
+    b.disabled = true; b.textContent = 'Please wait…';
+    var req = a === 'accLogin'
+      ? api('POST', '/api/accounts/' + f.name + '/login', { fields: fieldValues() })
+      : api('POST', '/api/accounts/' + f.name + '/verify', { code: fieldValues().code });
+    req.then(function (r) {
+      if (r.step === 'code') { f.step = 'code'; f.message = r.message; renderAccount(); return; }
+      toast(r.warning ? 'Connected, but: ' + r.warning : 'Connected', !!r.warning);
+      closeSheets();
+      load();
+    }, function (e) { toast(e.message, true); b.disabled = false; b.textContent = busyText; });
+  }
+
+  // ---------- Wi-Fi groups (eero) ----------
+  function renderGroups() {
+    var bridge = state.devices['eero-account'];
+    var bs = (bridge && bridge.state) || {};
+    var clients = bs.clients || [], groups = bs.groups || [];
+    var h = '<h2>Wi-Fi groups</h2>';
+    if (!bridge) { $('sheetBody').innerHTML = h + '<div class="help">Connect eero in Settings first.</div>'; return; }
+    var g = state.groupEdit;
+    if (!g) {
+      h += '<div class="sub">Put devices in a group, then switch the whole group\'s internet on or off from its tile.</div>';
+      h += groups.length ? groups.map(function (x) {
+        return '<div class="row"><button class="btn" data-act="grpEdit" data-val="' + esc(x.id) + '">' + esc(x.name) + ' (' + x.macs.length + ')</button></div>';
+      }).join('') : '<div class="help">No groups yet.</div>';
+      h += '<div class="row"><button class="btn primary big" data-act="grpNew">New group</button></div>';
+      if (!clients.length) h += '<div class="help">Loading your eero devices… (this can take a minute after connecting)</div>';
+      $('sheetBody').innerHTML = h;
+      return;
+    }
+    h += '<label class="block">Group name<input id="grpName" value="' + esc(g.name || '') + '" placeholder="e.g. Kids"></label>' +
+      '<h3>Devices on your Wi-Fi</h3><div class="check-list">' + clients.map(function (c) {
+        var on = g.macs.indexOf(c.mac) >= 0;
+        return '<label><input type="checkbox" data-mac="' + esc(c.mac) + '"' + (on ? ' checked' : '') + '><span><b>' + esc(c.name) + '</b><br><span class="muted">' +
+          esc([c.maker, c.connected ? 'connected' : 'not connected now', c.paused ? 'internet paused' : ''].filter(Boolean).join(' · ')) + '</span></span></label>';
+      }).join('') + '</div>' +
+      '<div class="row"><button class="btn primary big" data-act="grpSave">Save group</button><button class="btn" data-act="grpCancel">Cancel</button>' +
+      (g.id ? '<button class="btn danger" data-act="grpDelete">Delete group</button>' : '') + '</div>';
+    $('sheetBody').innerHTML = h;
+  }
+  function groupsClick(a, v) {
+    var bs = (state.devices['eero-account'] || {}).state || {};
+    if (a === 'grpNew') { state.groupEdit = { id: null, name: '', macs: [] }; return renderGroups(); }
+    if (a === 'grpEdit') {
+      var g = (bs.groups || []).filter(function (x) { return x.id === v; })[0];
+      state.groupEdit = { id: g.id, name: g.name, macs: g.macs.slice() };
+      return renderGroups();
+    }
+    if (a === 'grpCancel') { state.groupEdit = null; return renderGroups(); }
+    if (a === 'grpDelete') {
+      if (!confirm('Delete this group? The devices keep whatever internet setting they have now.')) return;
+      return act('eero-account', 'deleteGroup', state.groupEdit.id).then(function () { state.groupEdit = null; renderGroups(); });
+    }
+    if (a === 'grpSave') {
+      var macs = [], boxes = $('sheetBody').querySelectorAll('[data-mac]');
+      for (var k = 0; k < boxes.length; k++) if (boxes[k].checked) macs.push(boxes[k].getAttribute('data-mac'));
+      return act('eero-account', 'saveGroup', { id: state.groupEdit.id, name: $('grpName').value, macs: macs })
+        .then(function () { toast('Group saved. Its tile is on the dashboard.'); state.groupEdit = null; renderGroups(); });
+    }
+  }
 
   // ---------- Tile taps (tap = on/off, ⋯ or long-press = details) ----------
   var pressTimer = null, longPressed = false;
@@ -380,7 +523,24 @@
       return '<div class="row"><button class="btn" data-unhide="' + esc(d.id) + '">Show ' + esc(d.name) + '</button></div>';
     }).join('') : 'None';
     $('versionInfo').textContent = 'Wall Tablet Hub ' + state.version;
+    renderAccountsList();
     $('settings').className = 'sheet';
+  });
+  function renderAccountsList() {
+    $('accountsList').innerHTML = state.accounts.map(function (a) {
+      return '<div class="row"><b>' + esc(a.label) + '</b> <span class="muted">' + (a.connected ? 'connected' : 'not connected') + '</span><br>' +
+        (a.connected
+          ? '<button class="btn" data-acct-off="' + a.name + '">Disconnect</button>' + (a.name === 'eero' ? '<button class="btn primary" data-groups>Wi-Fi groups</button>' : '')
+          : '<button class="btn primary" data-acct-on="' + a.name + '">Connect ' + esc(a.label) + '</button>') + '</div>';
+    }).join('');
+  }
+  $('accountsList').addEventListener('click', function (e) {
+    var on = e.target.closest('[data-acct-on]'), off = e.target.closest('[data-acct-off]'), grp = e.target.closest('[data-groups]');
+    if (on) openAccount(on.getAttribute('data-acct-on'));
+    if (grp) openGroups();
+    if (off && confirm('Disconnect this account? Its tiles will be removed from the dashboard.')) {
+      api('POST', '/api/accounts/' + off.getAttribute('data-acct-off') + '/disconnect').then(function () { load().then(renderAccountsList); });
+    }
   });
   $('hiddenList').addEventListener('click', function (e) {
     var b = e.target.closest('[data-unhide]');
@@ -407,7 +567,7 @@
     return fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) {
       state.devices = {};
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
-      state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.version = s.version;
+      state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.version = s.version; state.accounts = s.accounts || [];
       render(); renderScan(); tick();
     });
   }
@@ -418,6 +578,7 @@
     es.addEventListener('device', function (e) { var d = JSON.parse(e.data); state.devices[d.id] = d; queueRender(); });
     es.addEventListener('remove', function (e) { delete state.devices[JSON.parse(e.data).id]; queueRender(); });
     es.addEventListener('scan', function (e) { state.scan = JSON.parse(e.data); renderScan(); if (!state.scan.running) queueRender(); });
+    es.addEventListener('accounts', function (e) { state.accounts = JSON.parse(e.data); if ($('settings').className === 'sheet') renderAccountsList(); });
     es.addEventListener('settings', function (e) { var s = JSON.parse(e.data); state.settings = s.settings; state.rooms = s.rooms; queueRender(); tick(); });
     es.onopen = function () { load(); }; // catch up after the server restarts
   }

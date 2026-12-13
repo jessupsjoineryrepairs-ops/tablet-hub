@@ -24,7 +24,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
   const sim = require('../simulator/run').start();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-test-'));
   const hub = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: Object.assign({}, process.env, { HUB_PORT: PORT, HUB_DATA_DIR: dataDir, HUB_DISCOVERY_TARGET: '127.0.0.1', HUB_LOCAL_IP: '127.0.0.1', HUB_POLL_MS: 60000 }),
+    env: Object.assign({}, process.env, { HUB_PORT: PORT, HUB_DATA_DIR: dataDir, HUB_DISCOVERY_TARGET: '127.0.0.1', HUB_LOCAL_IP: '127.0.0.1', HUB_POLL_MS: 60000, HUB_EERO_API: 'http://127.0.0.40:8081', HUB_ARLO_AUTH: 'http://127.0.0.41:8081', HUB_ARLO_API: 'http://127.0.0.42:8081' }),
     stdio: 'ignore',
   });
   t.after(() => { hub.kill(); sim.close(); });
@@ -148,6 +148,62 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     const d = (await j('GET', '/api/state')).devices.find((x) => x.id === id);
     assert.strictEqual(d.needs, null);
     assert.strictEqual(d.state.effects.length, 3);
+  });
+
+  await t.test('eero: log in with a code, group a phone and a Mac, switch their internet off and on', async () => {
+    const bad = await j('POST', '/api/accounts/eero/login', { fields: { login: '' } });
+    assert.strictEqual(bad.ok, false);
+    const step1 = await j('POST', '/api/accounts/eero/login', { fields: { login: 'me@example.com' } });
+    assert.strictEqual(step1.step, 'code');
+    const wrong = await j('POST', '/api/accounts/eero/verify', { code: '000000' });
+    assert.strictEqual(wrong.ok, false);
+    const step2 = await j('POST', '/api/accounts/eero/verify', { code: '123456' });
+    assert.ok(step2.ok, step2.error);
+    let s = await j('GET', '/api/state');
+    assert.ok(s.accounts.find((a) => a.name === 'eero').connected);
+    const bridge = s.devices.find((d) => d.id === 'eero-account');
+    assert.strictEqual(bridge.state.clients.length, 3);
+    assert.ok(s.devices.find((d) => d.id === 'eeroprofile-55'), 'eero profile shown');
+    const g = await act('eero-account', 'saveGroup', { name: 'Sam', macs: ['aa:00:00:00:00:01', 'aa:00:00:00:00:02'] });
+    assert.ok(g.ok, g.error);
+    s = await j('GET', '/api/state');
+    const tile = s.devices.find((d) => d.kind === 'internet' && d.name === 'Sam');
+    assert.ok(tile, 'group tile');
+    assert.strictEqual(tile.state.on, true);
+    await act(tile.id, 'power', false);
+    const ec = sim.devices['127.0.0.40'].clients;
+    assert.deepStrictEqual(ec.map((c) => c.paused), [true, true, false]);
+    s = await j('GET', '/api/state');
+    assert.strictEqual(s.devices.find((d) => d.id === tile.id).state.on, false);
+    await act(tile.id, 'toggle');
+    assert.deepStrictEqual(ec.map((c) => c.paused), [false, false, false]);
+    await act('eeroprofile-55', 'power', false);
+    assert.strictEqual(sim.devices['127.0.0.40'].profiles[0].paused, true);
+  });
+
+  await t.test('Arlo: log in with emailed code, cameras with pictures, arm and disarm', async () => {
+    const wrongPw = await j('POST', '/api/accounts/arlo/login', { fields: { email: 'me@example.com', password: 'x' } });
+    assert.strictEqual(wrongPw.ok, false);
+    const step1 = await j('POST', '/api/accounts/arlo/login', { fields: { email: 'me@example.com', password: 'arlo-pass' } });
+    assert.strictEqual(step1.step, 'code', JSON.stringify(step1));
+    const step2 = await j('POST', '/api/accounts/arlo/verify', { code: '654321' });
+    assert.ok(step2.ok, step2.error);
+    const s = await j('GET', '/api/state');
+    const cam = s.devices.find((d) => d.id === 'arlo-cam1');
+    assert.ok(cam, 'Arlo camera tile');
+    assert.strictEqual(cam.state.battery, 81);
+    assert.ok(cam.state.lastMotion);
+    assert.ok(!s.devices.find((d) => d.id === 'arlo-base1'), 'base station is not a camera');
+    const pic = await fetch(base + '/api/devices/arlo-cam1/snapshot');
+    assert.strictEqual(pic.status, 200);
+    const mode = s.devices.find((d) => d.kind === 'security');
+    assert.strictEqual(mode.state.modeName, 'Disarmed');
+    await act(mode.id, 'mode', 'armAway');
+    assert.strictEqual(sim.devices['127.0.0.42'].mode, 'armAway');
+    const after = (await j('GET', '/api/state')).devices.find((d) => d.id === mode.id);
+    assert.strictEqual(after.state.modeName, 'Armed (away)');
+    const saved = fs.readFileSync(path.join(dataDir, 'store.json'), 'utf8');
+    assert.ok(!saved.includes('arlo-pass'), 'Arlo password not stored');
   });
 
   await t.test('rename and room survive a restart (saved to disk)', async () => {

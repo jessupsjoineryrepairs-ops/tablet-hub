@@ -16,13 +16,13 @@ app does. No extra box, no account, no cloud.
 | Plugs and switches | **Tapo plugs** (P100/P105/P110 with power use), TP-Link Kasa old and new (incl. power strips), Shelly, Tasmota, WiZ |
 | Speakers | Sonos, Google/Nest speakers, Chromecast |
 | TVs | Samsung (2016+), Roku and Roku TVs, Chromecast / Google TV |
-| Cameras | Any camera with RTSP or an HTTP snapshot: Tapo, Reolink, Eufy (RTSP on), Hikvision, Dahua/Amcrest, most ONVIF cameras |
+| Cameras | **Arlo** (latest picture, battery, last motion, arm/disarm, button to open the Arlo app for live video; needs your Arlo login), any camera with RTSP or an HTTP snapshot: Tapo, Reolink, Eufy (RTSP on), Hikvision, Dahua/Amcrest, most ONVIF cameras |
 
 \* Govee and Yeelight: switch on **LAN Control** in their app first.
 
 **These can't be controlled locally** (they only work through their company's cloud). The hub
 still lists them under *Other things on your Wi-Fi*, with a note:
-Arlo, Ring and Nest cameras and doorbells, Blink, most Smart Life / Tuya devices, Tapo hubs and
+Ring and Nest cameras and doorbells, Blink, most Smart Life / Tuya devices, Tapo hubs and
 their sensors, Amazon Echo, LG TVs (not yet supported).
 
 ## Setting up the tablet
@@ -63,8 +63,9 @@ their sensors, Amazon Echo, LG TVs (not yet supported).
 - **Tapo plugs and bulbs:** tap any Tapo tile and enter the email and password you use in the Tapo app. You only do this once; every Tapo device then works. The password is turned into a login key on the tablet and isn't saved.
 - **Tapo cameras:** these use a separate *camera account*. In the Tapo app: camera → ⚙ → Advanced settings → Camera Account. Then tap the camera tile here and enter that username and password.
 - **Nanoleaf:** tap the tile, hold the power button on the Nanoleaf controller for 5–7 seconds until the lights flash, then tap **Pair**.
-- **Arlo:** can't be shown or controlled. Arlo cameras only talk to Arlo's cloud.
-- **eero:** eero has no local control. To check that everything was found, compare with the device list in the eero app (Home → devices).
+- **Arlo:** Settings ⚙ → Accounts → **Connect Arlo**. Enter your Arlo email and password, then the code Arlo emails you. Each camera gets a tile with its latest picture (taken the last time it saw motion), its battery and when it last saw motion, plus an arm/disarm tile. Tap a camera → **Open Arlo app for live video** (works best in Fully Kiosk Browser). This goes through Arlo's cloud using the same calls as the Arlo website (Arlo has no official way to do it), so Arlo can break it with an update.
+- **eero, Wi-Fi groups and internet blocking:** Settings ⚙ → Accounts → **Connect eero**. Enter the email or phone number of your eero account, then the code eero sends you. Then go to **Wi-Fi groups** → **New group**, name it (e.g. "Sam"), tick their phone and Mac, and save. The group gets a tile: tap it to switch their internet **off** or **on**. "Off" uses eero's pause: the devices stay on your Wi-Fi but can't reach the internet. Any Profiles you already made in the eero app appear as tiles too. This also goes through eero's cloud (no official API).
+  - You can block smart devices from the internet in the same way: they keep working from the hub. Don't do this to Arlo cameras, or to anything that needs its app or cloud.
 - **Philips Hue:** tap the bridge tile, press the round button on top of the bridge, then tap **Pair**. Each Hue light appears in its Hue room.
 - **Cameras:** tap the camera tile and enter the camera's username and password. On Tapo, first create a *Camera Account* in the Tapo app (camera settings → Advanced settings). If it still can't connect, paste the camera's RTSP address.
 - **Samsung TV:** the first time you press a button, the TV asks whether to allow *Wall Tablet Hub*. Choose Allow. To switch the TV *on* from the hub, turn on *Power On with Mobile* in the TV's network settings.

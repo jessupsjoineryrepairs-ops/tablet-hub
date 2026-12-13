@@ -4,6 +4,7 @@
 
 const dgram = require('dgram');
 const http = require('http');
+const https = require('https');
 const net = require('net');
 const os = require('os');
 
@@ -63,10 +64,16 @@ function request(method, url, opts = {}) {
       headers['Content-Length'] = Buffer.byteLength(body);
     }
     if (opts.auth) headers.Authorization = 'Basic ' + Buffer.from(opts.auth).toString('base64');
-    const req = http.request({
-      method, hostname: u.hostname, port: u.port || 80, path: u.pathname + u.search, headers,
+    const mod = u.protocol === 'https:' ? https : http;
+    const req = mod.request({
+      method, hostname: u.hostname, port: u.port || (u.protocol === 'https:' ? 443 : 80), path: u.pathname + u.search, headers,
       timeout: opts.timeout || 3000,
     }, (res) => {
+      if (opts.followRedirect && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume();
+        resolve(request('GET', new URL(res.headers.location, url).toString(), Object.assign({}, opts, { body: undefined, followRedirect: false })));
+        return;
+      }
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => {
