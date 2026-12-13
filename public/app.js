@@ -1,9 +1,12 @@
-/* Wall Tablet Hub dashboard. Plain JavaScript (ES2017) so it runs on older Android tablets. */
+/* Wall Tablet Hub dashboard. Plain JavaScript (ES2017, no build step) so it runs on the tablet's own browser.
+   Pages: Home (photos, clock, weather, rooms, today, shopping) · Cameras (live wall) · Rooms · Calendar · Shopping. */
 (function () {
   'use strict';
 
-  var state = { devices: {}, rooms: [], settings: {}, scan: {}, room: 'All', openId: null, version: '', accounts: [], sheetMode: 'device', account: null, groupEdit: null,
-    automation: { scenes: [], schedules: [] }, assistant: {}, autoEdit: null };
+  var state = { devices: {}, rooms: [], settings: {}, scan: {}, room: null, openId: null, version: '', accounts: [], sheetMode: 'device', account: null, groupEdit: null,
+    automation: { scenes: [], schedules: [] }, assistant: {}, autoEdit: null, page: 'home',
+    weather: { configured: false }, weatherSettings: {}, photos: { albums: [], photos: [], seconds: 30 },
+    google: { configured: false, signedIn: false, calendars: [], events: [], shopping: { items: [] } }, live: {}, setTab: 'home', calDay: null };
   var $ = function (id) { return document.getElementById(id); };
 
   var ICONS = {
@@ -17,6 +20,23 @@
     climate: 'M15 13V5a3 3 0 0 0-6 0v8a5 5 0 1 0 6 0zm-3 7a3 3 0 0 1-1.5-5.6V5a1.5 1.5 0 0 1 3 0v9.4A3 3 0 0 1 12 20z',
     security: 'M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z',
     unknown: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 17h-2v-2h2v2zm2.07-7.75-.9.92A3.4 3.4 0 0 0 13 15h-2v-.5a4 4 0 0 1 1.17-2.83l1.24-1.26A2 2 0 1 0 10 9H8a4 4 0 1 1 7.07 2.25z',
+    palette: 'M12 3a9 9 0 0 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01a1.5 1.5 0 0 1 1.13-2.49H16a5 5 0 0 0 5-5c0-4.42-4.03-8-9-8zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z',
+    sliders: 'M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z',
+    remote: 'M15 2H9a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2zm-3 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4zm-2 8h1.5v1.5H10V13zm2.5 0H14v1.5h-1.5V13zM10 15.5h1.5V17H10v-1.5zm2.5 0H14V17h-1.5v-1.5z',
+    dots: 'M6 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm6 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z',
+    play: 'M8 5v14l11-7z',
+    // Rooms
+    sofa: 'M21 9V7a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v2a2 2 0 0 0-2 2v5a3 3 0 0 0 3 3v1h2v-1h12v1h2v-1a3 3 0 0 0 3-3v-5a2 2 0 0 0-2-2zM5 7a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v2.78A2 2 0 0 0 18 11v2H6v-2a2 2 0 0 0-1-1.72V7z',
+    kitchen: 'M18 2.01 6 2a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V4a2 2 0 0 0-2-1.99zM18 20H6v-9.02h12V20zm0-11H6V4h12v5zM8 5h2v3H8V5zm0 7h2v5H8v-5z',
+    bed: 'M7 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm12-6h-8v7H3V5H1v15h2v-3h18v3h2v-9a4 4 0 0 0-4-4z',
+    tree: 'M17 12h2L12 2 5.05 12H7l-3.9 6h6.92v4h3.95v-4H21l-4-6z',
+    bath: 'M7 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm13 6V4.83A2.83 2.83 0 0 0 17.17 2c-.75 0-1.47.3-2 .83l-1.25 1.25A2.6 2.6 0 0 0 13.5 4c-.4 0-.77.1-1.1.26l2.76 2.76c.17-.33.26-.7.26-1.1 0-.18-.02-.33-.06-.49l1.25-1.25a.83.83 0 0 1 1.4.59V13h-8.65a2.67 2.67 0 0 0-.85-.6c-.27-.13-.57-.4-.85-.4H2v1h.01v6a2 2 0 0 0 2 2c0 .55.45 1 1 1h14c.55 0 1-.45 1-1a2 2 0 0 0 2-2v-6h-2z',
+    desk: 'M20 18a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2H0v2h24v-2h-4zM4 6h16v10H4V6z',
+    garage: 'M20 8.35V19h-2v-8H6v8H4V8.35l8-3.2 8 3.2zM22 21V7L12 3 2 7v14h6v-8h8v8h6zm-11-2H9v2h2v-2zm2-3h-2v2h2v-2zm2 3h-2v2h2v-2z',
+    dining: 'M8.1 13.34 2.91 8.16a4 4 0 0 1 0-5.66L10 9.59l-1.9 3.75zm6.78-1.81c1.53.71 3.68.21 5.27-1.38 1.91-1.91 2.28-4.65.81-6.12-1.46-1.46-4.2-1.1-6.12.81-1.59 1.59-2.09 3.74-1.38 5.27L3.7 19.87l1.41 1.41L12 14.41l6.88 6.88 1.41-1.41L13.41 13l1.47-1.47z',
+    all: 'M3 3h8v8H3V3zm10 0h8v8h-8V3zM3 13h8v8H3v-8zm10 0h8v8h-8v-8z',
+    door: 'M19 19V5a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v14H3v2h18v-2h-2zm-4-6h-2v-2h2v2z',
+    house: 'M12 3 2 11h3v9h6v-6h2v6h6v-9h3L12 3z',
   };
   var COLORS = ['#ffb347', '#ffffff', '#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#007aff', '#5856d6', '#ff2d92'];
   var REMOTE_LABELS = {
@@ -30,6 +50,13 @@
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function icon(kind) { return '<svg viewBox="0 0 24 24"><path d="' + (ICONS[kind] || ICONS.unknown) + '"/></svg>'; }
   function has(d, cap) { return d.caps && d.caps.indexOf(cap) >= 0; }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function hm(d) { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+  function ago(t) {
+    var s = Math.round((Date.now() - t) / 1000);
+    return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago';
+  }
 
   // ---------- API ----------
   function api(method, url, body) {
@@ -54,23 +81,30 @@
     toastTimer = setTimeout(function () { t.className = 'toast hidden'; }, bad ? 6000 : 3000);
   }
 
-  // ---------- Clock and night dimming ----------
+  // ---------- Clock, night theme and dimming ----------
   var wakeUntil = 0;
   function minutes(hhmm) { var p = String(hhmm || '0:0').split(':'); return (+p[0]) * 60 + (+p[1] || 0); }
+  function isNightTime() {
+    var s = state.settings, now = new Date();
+    var m = now.getHours() * 60 + now.getMinutes(), a = minutes(s.dimStart || '22:00'), b = minutes(s.dimEnd || '07:00');
+    return a <= b ? (m >= a && m < b) : (m >= a || m < b);
+  }
   function tick() {
     var now = new Date();
-    $('time').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    $('time').textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[ap]\.?m\.?$/i, '');
     $('date').textContent = now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
-    var s = state.settings, level = Number(s.dimLevel || 0);
-    var m = now.getHours() * 60 + now.getMinutes(), a = minutes(s.dimStart), b = minutes(s.dimEnd);
-    var night = a <= b ? (m >= a && m < b) : (m >= a || m < b);
+    $('topClock').textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    var s = state.settings, level = Number(s.dimLevel || 0), night = isNightTime();
+    var theme = s.theme || 'auto';
+    var dark = theme === 'dark' || (theme === 'auto' && night);
+    if (document.body.classList.contains('night') !== dark) document.body.classList.toggle('night', dark);
     var dim = $('dim');
-    if (level > 0 && night && Date.now() > wakeUntil) { dim.className = 'dim'; dim.style.opacity = level; }
+    if (level > 0 && night && Date.now() > wakeUntil && !doorbellOpen()) { dim.className = 'dim'; dim.style.opacity = level; }
     else { dim.className = 'dim hidden'; }
   }
   $('dim').addEventListener('click', function () { wakeUntil = Date.now() + 2 * 60000; tick(); });
 
-  // ---------- Rendering ----------
+  // ---------- Device text ----------
   function statusText(d) {
     if (d.needs === 'account') return 'Tap to log in again';
     if (d.needs === 'pair') return 'Tap to pair';
@@ -99,121 +133,58 @@
     if (s.on) {
       var t = 'On';
       if (has(d, 'brightness') && s.brightness != null) t += ' · ' + s.brightness + '%';
+      if (s.effect && s.effects) { var ef = s.effects.filter(function (x) { return String(x.id) === String(s.effect); })[0]; if (ef) t += ' · ' + ef.name; }
       if (s.power != null) t += ' · ' + Math.round(s.power) + ' W';
       return t;
     }
     return s.on === false ? 'Off' : '';
   }
-
   function isOn(d) {
     if (d.kind === 'speaker') return !!(d.state && d.state.playing);
     return !!(d.state && d.state.on) && d.online;
   }
-
-  function tileHtml(d) {
-    if (d.kind === 'camera' && !d.needs) {
-      return '<button class="tile camera" data-id="' + esc(d.id) + '">' +
-        '<img data-cam="' + esc(d.id) + '" alt="" onerror="this.style.visibility=\'hidden\'" onload="this.style.visibility=\'visible\'">' +
-        '<div class="cam-label">' + esc(d.name) + '</div></button>';
-    }
-    var cls = 'tile';
-    if (isOn(d)) cls += ' on';
-    if (!d.online) cls += ' offline';
-    if (d.needs) cls += ' attention';
-    var style = '';
-    if (isOn(d) && d.state.color) style = ' style="background:' + tint(d.state.color) + '"';
-    return '<button class="' + cls + '" data-id="' + esc(d.id) + '"' + style + '>' +
-      '<div class="ic">' + icon(d.kind) + '</div>' +
-      '<div class="name">' + esc(d.name) + '</div>' +
-      '<div class="status">' + esc(statusText(d)) + '</div>' +
-      '<span class="more" data-more="' + esc(d.id) + '">⋯</span></button>';
-  }
-
-  // Pale version of a light's colour, so the tile shows what colour it is.
-  function tint(hex) {
-    var n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
-    var mix = function (c) { return Math.round(c * 0.45 + 255 * 0.55); };
-    return 'rgb(' + mix(r) + ',' + mix(g) + ',' + mix(b) + ')';
-  }
-
+  function rgb(hex) { var n = parseInt(String(hex).slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
   function visibleDevices() {
     return Object.keys(state.devices).map(function (k) { return state.devices[k]; })
       .filter(function (d) { return d.adapter !== 'unknown' && !d.hidden && !(d.kind === 'bridge' && !d.needs); });
   }
 
-  function render() {
-    var devs = visibleDevices();
-    // Room tabs
-    var used = {};
-    devs.forEach(function (d) { if (d.room) used[d.room] = true; });
-    var rooms = state.rooms.filter(function (r) { return used[r]; });
-    Object.keys(used).forEach(function (r) { if (rooms.indexOf(r) < 0) rooms.push(r); });
-    if (state.room !== 'All' && rooms.indexOf(state.room) < 0) state.room = 'All';
-    $('roomTabs').innerHTML = rooms.length ? ['All'].concat(rooms).map(function (r) {
-      return '<button data-room="' + esc(r) + '" class="' + (r === state.room ? 'active' : '') + '">' + esc(r) + '</button>';
-    }).join('') : '';
-
-    // Sections: one per room (or by type when "All" and no rooms are set)
-    var groups = [];
-    var shown = state.room === 'All' ? devs : devs.filter(function (d) { return d.room === state.room; });
-    if (state.room === 'All' && rooms.length) {
-      rooms.forEach(function (r) { groups.push({ title: r, items: shown.filter(function (d) { return d.room === r; }) }); });
-      groups.push({ title: rooms.length ? 'No room yet' : '', items: shown.filter(function (d) { return !d.room; }) });
-    } else if (state.room === 'All') {
-      var byKind = [['Needs setting up', function (d) { return !!d.needs; }], ['Lights', function (d) { return d.kind === 'light'; }], ['Plugs', function (d) { return d.kind === 'plug'; }],
-        ['Heating and cooling', function (d) { return d.kind === 'climate'; }],
-        ['TV and speakers', function (d) { return d.kind === 'tv' || d.kind === 'speaker'; }], ['Cameras and security', function (d) { return d.kind === 'camera' || d.kind === 'security'; }],
-        ['Wi-Fi and internet', function (d) { return d.kind === 'internet'; }]];
-      var taken = {};
-      byKind.forEach(function (g) {
-        var items = shown.filter(function (d) { return !taken[d.id] && g[1](d); });
-        items.forEach(function (d) { taken[d.id] = 1; });
-        groups.push({ title: g[0], items: items });
-      });
-      groups.push({ title: 'Other', items: shown.filter(function (d) { return !taken[d.id]; }) });
-    } else {
-      groups.push({ title: '', items: shown });
-    }
-
-    var html = groups.filter(function (g) { return g.items.length; }).map(function (g) {
-      return '<div class="section">' + (g.title ? '<h2>' + esc(g.title) + '</h2>' : '') +
-        '<div class="grid">' + g.items.map(tileHtml).join('') + '</div></div>';
-    }).join('');
-    if (!html) {
-      html = state.scan.running
-        ? '<div class="empty">Looking for devices on your Wi-Fi…<br>This takes about 20 seconds.</div>'
-        : '<div class="empty">No devices found yet.<br>Make sure they are switched on and on the same Wi-Fi as this tablet,<br>then tap the scan button at the top.</div>';
-    }
-    $('main').innerHTML = html;
-    loadCameraThumbs();
-    renderOthers();
-    if (state.openId) renderSheet();
+  // The second button on each tile: what it opens.
+  function moreLabel(d) {
+    if (d.needs) return ['sliders', 'Set up'];
+    if (d.kind === 'light') return has(d, 'color') || has(d, 'effects') ? ['palette', 'Colour'] : ['sliders', 'Dim'];
+    if (d.kind === 'climate') return ['sliders', 'Adjust'];
+    if (d.kind === 'tv') return ['remote', 'Remote'];
+    if (d.kind === 'speaker') return ['sliders', 'Volume'];
+    if (d.kind === 'security') return ['sliders', 'Mode'];
+    if (d.kind === 'internet') return ['sliders', 'Group'];
+    return ['dots', 'More'];
   }
 
-  function renderOthers() {
-    var others = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.adapter === 'unknown'; });
-    $('others').className = others.length ? 'others' : 'others hidden';
-    $('othersCount').textContent = '(' + others.length + ')';
-    others.sort(function (a, b) { return a.ip.split('.').pop() - b.ip.split('.').pop(); });
-    $('othersList').innerHTML = others.map(function (d) {
-      var i = d.info || {};
-      return '<div class="item"><b>' + esc(d.name) + '</b> <span class="muted">' + esc(d.ip) +
-        (i.guess && i.guess !== d.name ? ' · ' + esc(i.guess) : '') + '</span>' +
-        (i.note ? '<div class="note">' + esc(i.note) + '</div>' : '') + '</div>';
-    }).join('');
-  }
-
-  // Camera thumbnails refresh every 10 s (a big live view refreshes faster).
-  var camStamp = {};
-  function loadCameraThumbs() {
-    var imgs = document.querySelectorAll('img[data-cam]');
-    for (var i = 0; i < imgs.length; i++) {
-      var id = imgs[i].getAttribute('data-cam');
-      if (!camStamp[id] || Date.now() - camStamp[id] > 10000) camStamp[id] = Date.now();
-      imgs[i].src = '/api/devices/' + encodeURIComponent(id) + '/snapshot?t=' + camStamp[id];
+  // Device tile: a big power button and a "colour / adjust" button.
+  function tileHtml(d) {
+    if (d.kind === 'camera' && !d.needs) {
+      return '<div class="tile cam" data-cam-open="' + esc(d.id) + '">' +
+        '<img data-cam="' + esc(d.id) + '" alt="" onerror="this.style.visibility=\'hidden\'" onload="this.style.visibility=\'visible\'">' +
+        '<div class="cam-label">' + esc(d.name) + '</div></div>';
     }
+    var cls = 'tile k-' + d.kind;
+    var on = isOn(d);
+    if (on) cls += ' on';
+    if (!d.online) cls += ' offline';
+    if (d.needs) cls += ' attention';
+    var style = '';
+    if (on && d.state.color && d.state.color !== '#ffffff') {
+      var c = rgb(d.state.color);
+      style = ' style="--tint:rgba(' + c.join(',') + ',.22);--accent:rgb(' + c.map(function (x) { return Math.round(x * 0.8); }).join(',') + ')"';
+    }
+    var m = moreLabel(d);
+    return '<div class="' + cls + '"' + style + '>' +
+      '<button class="main" data-tap="' + esc(d.id) + '"><div class="top-row"><div class="ic">' + icon(d.kind) + '</div>' +
+      (has(d, 'onoff') && !d.needs ? '<span class="pw"></span>' : '') + '</div>' +
+      '<div class="name">' + esc(d.name) + '</div><div class="status">' + esc(statusText(d)) + '</div></button>' +
+      '<button class="more" data-more="' + esc(d.id) + '">' + icon(m[0]) + m[1] + '</button></div>';
   }
-  setInterval(function () { camStamp = {}; loadCameraThumbs(); }, 10000);
 
   // ---------- Detail sheet ----------
   function openSheet(id) { state.sheetMode = 'device'; state.openId = id; renderSheet(true); $('sheet').className = 'sheet'; }
@@ -247,6 +218,7 @@
     if (state.sheetMode === 'account') { if (first) renderAccount(); return; } // never wipe what's being typed
     if (state.sheetMode === 'groups') { if (first || (!typing && !state.groupEdit)) renderGroups(); return; }
     if (state.sheetMode === 'automation') { if (first || (!typing && !state.autoEdit)) renderAutomation(); return; }
+    if (state.sheetMode === 'event') return;
     var d = state.devices[state.openId];
     if (!d) { closeSheets(); return; }
     // Don't rebuild while someone is typing or dragging a slider.
@@ -317,11 +289,11 @@
         }).join('') + '</div>';
       }
       if (d.kind === 'camera') {
-        h += '<img class="cam-big" id="camBig" alt="Camera picture">';
+        h += '<img class="cam-big" id="camBig" alt="Camera picture">' + (canLive(d) ? '<div class="row"><button class="btn primary big" data-act="watch">Watch live</button></div>' : '');
         if (has(d, 'app')) {
           h += '<div class="sub" style="margin-top:10px">' + (s.lastMotion ? 'Last motion ' + new Date(s.lastMotion).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : 'No motion in the last 2 days') +
             (s.battery != null ? ' · Battery ' + s.battery + '%' : '') + '</div>' +
-            '<div class="row"><button class="btn primary big" data-act="openApp" data-val="com.arlo.app">Open Arlo app for live video</button></div>';
+            '<div class="row"><button class="btn big" data-act="openApp" data-val="com.arlo.app">Open Arlo app</button></div>';
         }
       }
       if (d.help && d.kind !== 'camera') h += '<div class="help">' + esc(d.help) + '</div>';
@@ -357,6 +329,8 @@
     if (state.sheetMode === 'account') return accountClick(a, b);
     if (state.sheetMode === 'groups') return groupsClick(a, v, b);
     if (state.sheetMode === 'automation') return automationClick(a, v, b);
+    if (state.sheetMode === 'event') return eventClick(a, b);
+    if (a === 'watch') { closeSheets(); return openCamFull(id); }
     if (a === 'relogin') return openAccount(v);
     if (a === 'editGroups') return openGroups();
     if (a === 'openApp') return launchApp(v);
@@ -479,32 +453,6 @@
     }
   }
 
-  // ---------- Tile taps (tap = on/off, ⋯ or long-press = details) ----------
-  var pressTimer = null, longPressed = false;
-  $('main').addEventListener('pointerdown', function (e) {
-    var tile = e.target.closest('.tile');
-    if (!tile) return;
-    longPressed = false;
-    pressTimer = setTimeout(function () { longPressed = true; openSheet(tile.getAttribute('data-id')); }, 550);
-  });
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) {
-    $('main').addEventListener(ev, function () { clearTimeout(pressTimer); });
-  });
-  $('main').addEventListener('contextmenu', function (e) { e.preventDefault(); });
-  $('main').addEventListener('click', function (e) {
-    var tile = e.target.closest('.tile');
-    if (!tile || longPressed) return;
-    var id = tile.getAttribute('data-id'), d = state.devices[id];
-    if (e.target.closest('[data-more]') || d.needs || d.kind === 'camera' || d.kind === 'bridge') return openSheet(id);
-    if (has(d, 'onoff')) return act(id, 'toggle');
-    if (has(d, 'playpause')) return act(id, d.state.playing ? 'pause' : 'play');
-    openSheet(id);
-  });
-  $('roomTabs').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-room]');
-    if (b) { state.room = b.getAttribute('data-room'); render(); }
-  });
-  $('othersToggle').addEventListener('click', function () { $('othersList').classList.toggle('hidden'); });
   document.addEventListener('click', function (e) {
     if (e.target.hasAttribute('data-close') || e.target.classList.contains('sheet')) closeSheets();
   });
@@ -519,62 +467,6 @@
     $('scanText').textContent = s.message || '';
   }
   setInterval(renderScan, 2000);
-
-  // ---------- Settings ----------
-  $('settingsBtn').addEventListener('click', function () {
-    var s = state.settings;
-    $('dimStart').value = s.dimStart || '22:00';
-    $('dimEnd').value = s.dimEnd || '07:00';
-    $('dimLevel').value = String(s.dimLevel != null ? s.dimLevel : 0.75);
-    $('scanEvery').value = String(s.scanEveryMinutes || 15);
-    $('subnet').value = s.subnet || '';
-    $('roomsText').value = state.rooms.join('\n');
-    var sc = state.scan || {};
-    $('netInfo').textContent = sc.localIp ? 'This tablet is ' + sc.localIp + '. Open http://' + sc.localIp + ':' + (location.port || 80) + ' on your phone to use the hub from there too.' : '';
-    var hidden = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.hidden; });
-    $('hiddenList').innerHTML = hidden.length ? hidden.map(function (d) {
-      return '<div class="row"><button class="btn" data-unhide="' + esc(d.id) + '">Show ' + esc(d.name) + '</button></div>';
-    }).join('') : 'None';
-    $('versionInfo').textContent = 'Wall Tablet Hub ' + state.version;
-    renderAccountsList();
-    renderAssistantSettings();
-    $('settings').className = 'sheet';
-  });
-  function renderAccountsList() {
-    $('accountsList').innerHTML = state.accounts.map(function (a) {
-      return '<div class="row"><b>' + esc(a.label) + '</b> <span class="muted">' + (a.connected ? 'connected' : 'not connected') + '</span><br>' +
-        (a.connected
-          ? '<button class="btn" data-acct-off="' + a.name + '">Disconnect</button>' + (a.name === 'eero' ? '<button class="btn primary" data-groups>Wi-Fi groups</button>' : '')
-          : '<button class="btn primary" data-acct-on="' + a.name + '">Connect ' + esc(a.label) + '</button>') + '</div>';
-    }).join('');
-  }
-  $('accountsList').addEventListener('click', function (e) {
-    var on = e.target.closest('[data-acct-on]'), off = e.target.closest('[data-acct-off]'), grp = e.target.closest('[data-groups]');
-    if (on) openAccount(on.getAttribute('data-acct-on'));
-    if (grp) openGroups();
-    if (off && confirm('Disconnect this account? Its tiles will be removed from the dashboard.')) {
-      api('POST', '/api/accounts/' + off.getAttribute('data-acct-off') + '/disconnect').then(function () { load().then(renderAccountsList); });
-    }
-  });
-  $('hiddenList').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-unhide]');
-    if (b) act(b.getAttribute('data-unhide'), 'hide', false).then(function () { b.parentNode.remove(); });
-  });
-  $('saveSettings').addEventListener('click', function () {
-    api('POST', '/api/settings', {
-      dimStart: $('dimStart').value, dimEnd: $('dimEnd').value, dimLevel: Number($('dimLevel').value),
-      scanEveryMinutes: Number($('scanEvery').value), subnet: $('subnet').value.trim(),
-      rooms: $('roomsText').value.split('\n'),
-    }).then(function () { toast('Settings saved'); closeSheets(); }, function (e) { toast(e.message, true); });
-  });
-  $('updateBtn').addEventListener('click', function () {
-    var b = $('updateBtn');
-    b.disabled = true; b.textContent = 'Checking…';
-    api('POST', '/api/update').then(function (r) {
-      toast(r.changed ? 'Updated. Restarting…' : 'Already up to date');
-      if (r.changed) setTimeout(function () { location.reload(); }, 15000);
-    }, function (e) { toast(e.message, true); }).then(function () { b.disabled = false; b.textContent = 'Check for updates'; });
-  });
 
   // ---------- Heat pump (Sensibo) ----------
   function climateHtml(d) {
@@ -625,24 +517,6 @@
       return act(id, 'climate', { targetTemperature: next });
     }
   }
-
-  // ---------- Scenes bar ----------
-  function renderScenesBar() {
-    var sc = state.automation.scenes || [];
-    $('scenesBar').innerHTML = sc.map(function (x) {
-      return '<button data-scene="' + esc(x.id) + '">' + esc(x.name) + '</button>';
-    }).join('') + '<button class="add" data-scenes-edit>' + (sc.length ? '＋' : '＋ Scenes and schedules') + '</button>';
-  }
-  $('scenesBar').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-scene]');
-    if (b) {
-      b.classList.add('running');
-      return api('POST', '/api/scenes/' + encodeURIComponent(b.getAttribute('data-scene')) + '/run').then(function (r) {
-        toast(r.failed && r.failed.length ? r.scene + ': ' + r.failed.map(function (f) { return f.device + ' didn\'t respond'; }).join(', ') : r.scene, r.failed && r.failed.length);
-      }, function (er) { toast(er.message, true); }).then(function () { b.classList.remove('running'); });
-    }
-    if (e.target.closest('[data-scenes-edit]')) openAutomation();
-  });
 
   // ---------- Scenes and schedules editor ----------
   var DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
@@ -867,53 +741,967 @@
     try { rec.start(); } catch (e) { rec = null; $('micBtn').classList.remove('listening'); $('chatInput').focus(); }
   });
 
-  // ---------- Assistant settings ----------
-  function renderAssistantSettings() {
-    $('aiStatus').textContent = state.assistant.configured ? '(saved — leave empty to keep it)' : '(not set)';
-    $('aiKey').value = '';
-    $('aiSpeak').checked = state.assistant.speak !== false;
+  // ======================================================================
+  // Pages, tabs and swiping
+  // ======================================================================
+  var PAGES = ['home', 'cameras', 'rooms', 'calendar', 'shopping'];
+  var TITLES = { home: 'Home', cameras: 'Cameras', rooms: 'Rooms', calendar: 'Calendar', shopping: 'Shopping list' };
+  function go(page) {
+    if (PAGES.indexOf(page) < 0) return;
+    if (page === state.page) {
+      if (page === 'rooms' && state.room) { state.room = null; renderRooms(); }
+      return;
+    }
+    var old = state.page;
+    state.page = page;
+    PAGES.forEach(function (p) { $('pg-' + p).classList.toggle('hidden', p !== page); });
+    var el = $('pg-' + page);
+    el.classList.remove('slide-in-l', 'slide-in-r');
+    void el.offsetWidth;
+    el.classList.add(PAGES.indexOf(page) > PAGES.indexOf(old) ? 'slide-in-r' : 'slide-in-l');
+    var tabs = $('tabs').querySelectorAll('[data-tab]');
+    for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('active', tabs[i].getAttribute('data-tab') === page);
+    $('top').classList.toggle('over', page === 'home');
+    $('pageTitle').textContent = TITLES[page];
+    if (old === 'cameras') stopWall();
+    render();
   }
-  $('aiSave').addEventListener('click', function () {
-    var body = { speak: $('aiSpeak').checked };
-    if ($('aiKey').value.trim()) body.apiKey = $('aiKey').value.trim();
-    api('POST', '/api/assistant/settings', body).then(function (r) {
-      state.assistant = { configured: r.configured, model: r.model, speak: r.speak };
-      renderAssistantSettings();
-      toast('Assistant settings saved');
-    }, function (e) { toast(e.message, true); });
+  $('tabs').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-tab]');
+    if (b) go(b.getAttribute('data-tab'));
   });
-  $('autoBtn').addEventListener('click', openAutomation);
+  document.addEventListener('click', function (e) {
+    var g = e.target.closest('[data-go]');
+    if (g) go(g.getAttribute('data-go'));
+  });
 
-  // ---------- Live updates ----------
+  // Swipe left/right between pages (Home ⟷ Cameras ⟷ Rooms …).
+  var sw = null;
+  $('pages').addEventListener('touchstart', function (e) {
+    var t = e.touches[0];
+    if (e.touches.length !== 1 || e.target.closest('input, textarea, select, .scene-chips, .cal-days')) { sw = null; return; }
+    sw = { x: t.clientX, y: t.clientY, at: Date.now() };
+  }, { passive: true });
+  $('pages').addEventListener('touchend', function (e) {
+    if (!sw) return;
+    var t = e.changedTouches[0], dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+    var quick = Date.now() - sw.at < 700;
+    sw = null;
+    if (!quick || Math.abs(dx) < 90 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+    var i = PAGES.indexOf(state.page) + (dx < 0 ? 1 : -1);
+    if (i >= 0 && i < PAGES.length) go(PAGES[i]);
+  }, { passive: true });
+
+  // Back to Home after a few quiet minutes (the camera wall stays up if that's where it was left).
+  var lastTouch = Date.now();
+  ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, { passive: true }); });
+  setInterval(function () {
+    var open = ['sheet', 'settings', 'chat'].some(function (id) { return $(id).className === 'sheet'; });
+    if (Date.now() - lastTouch > 3 * 60000 && !open && !doorbellOpen() && state.page !== 'home' && state.page !== 'cameras') {
+      state.room = null; go('home');
+    }
+  }, 15000);
+
+  function render() {
+    if (state.page === 'home') renderHome();
+    else if (state.page === 'rooms') renderRooms();
+    else if (state.page === 'cameras') renderWall();
+    else if (state.page === 'calendar') renderCalendar();
+    else if (state.page === 'shopping') renderShopping();
+    renderBadge();
+    if (state.openId && state.sheetMode === 'device') renderSheet();
+  }
+
+  // ======================================================================
+  // Home
+  // ======================================================================
+  var ROOM_ICONS = [[/kitchen/i, 'kitchen'], [/bed|nursery|guest/i, 'bed'], [/living|lounge|family|sitting/i, 'sofa'], [/outside|garden|yard|deck|patio|porch|front|back/i, 'tree'],
+    [/bath|shower|toilet|laundry/i, 'bath'], [/office|study/i, 'desk'], [/garage|shed|workshop/i, 'garage'], [/dining/i, 'dining'], [/hall|entr/i, 'door']];
+  function roomIcon(name) {
+    if (name === '*') return icon('all');
+    for (var i = 0; i < ROOM_ICONS.length; i++) if (ROOM_ICONS[i][0].test(name)) return icon(ROOM_ICONS[i][1]);
+    return icon('house');
+  }
+  function roomList() {
+    var devs = visibleDevices(), out = [];
+    var names = state.rooms.slice();
+    devs.forEach(function (d) { if (d.room && names.indexOf(d.room) < 0) names.push(d.room); });
+    names.forEach(function (r) { out.push({ id: r, name: r, devs: devs.filter(function (d) { return d.room === r; }) }); });
+    var none = devs.filter(function (d) { return !d.room; });
+    if (none.length) out.push({ id: '-', name: 'No room yet', devs: none });
+    out.push({ id: '*', name: 'Everything', devs: devs });
+    return out;
+  }
+  function roomStatus(r) {
+    var on = r.devs.filter(function (d) { return d.kind !== 'camera' && d.kind !== 'internet' && d.kind !== 'security' && isOn(d); }).length;
+    return { on: on, text: on ? on + ' on' : r.devs.length ? r.devs.length + (r.devs.length === 1 ? ' device' : ' devices') : 'Nothing here yet' };
+  }
+
+  function renderHome() {
+    var rooms = roomList();
+    $('homeRooms').innerHTML = rooms.map(function (r) {
+      var st = roomStatus(r);
+      return '<button class="room-btn' + (st.on ? ' lit' : '') + '" data-room="' + esc(r.id) + '">' + roomIcon(r.id === '*' ? '*' : r.name) +
+        '<span class="rn">' + esc(r.name) + '</span><span class="rs">' + esc(st.text) + '</span></button>';
+    }).join('');
+    renderScenes();
+    renderWeather();
+    renderToday();
+    renderShopCard();
+    if (!photoTimer) startPhotos();
+  }
+  $('homeRooms').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-room]');
+    if (!b) return;
+    state.room = b.getAttribute('data-room');
+    go('rooms');
+    renderRooms();
+  });
+
+  // Scenes on the home page
+  function renderScenes() {
+    var sc = state.automation.scenes || [];
+    $('homeScenes').innerHTML = sc.map(function (x) {
+      return '<button data-scene="' + esc(x.id) + '">' + esc(x.name) + '</button>';
+    }).join('');
+  }
+  $('homeScenes').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-scene]');
+    if (!b) return;
+    b.classList.add('running');
+    api('POST', '/api/scenes/' + encodeURIComponent(b.getAttribute('data-scene')) + '/run').then(function (r) {
+      toast(r.failed && r.failed.length ? r.scene + ': ' + r.failed.map(function (f) { return f.device + ' didn\'t respond'; }).join(', ') : r.scene, r.failed && r.failed.length);
+    }, function (er) { toast(er.message, true); }).then(function () { b.classList.remove('running'); });
+  });
+
+  // Photo slideshow (albums chosen in Settings → Home screen), crossfading between two layers.
+  var photoTimer = null, photoOrder = [], photoIdx = 0, photoFront = 'photoA';
+  function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  function nextPhoto() {
+    var list = state.photos.photos || [];
+    if (!list.length) { $('photoA').className = 'photo'; $('photoB').className = 'photo'; return; }
+    if (photoIdx >= photoOrder.length || photoOrder.length !== list.length) { photoOrder = shuffle(list.slice()); photoIdx = 0; }
+    var url = photoOrder[photoIdx++];
+    var img = new Image();
+    img.onload = function () {
+      var back = photoFront === 'photoA' ? 'photoB' : 'photoA';
+      var el = $(back);
+      el.style.backgroundImage = 'url("' + url + '")';
+      el.className = 'photo';
+      void el.offsetWidth;
+      el.className = 'photo show';
+      $(photoFront).className = 'photo';
+      photoFront = back;
+    };
+    img.src = url;
+  }
+  function startPhotos() {
+    clearInterval(photoTimer);
+    nextPhoto();
+    photoTimer = setInterval(function () { if (state.page === 'home') nextPhoto(); }, Math.max(5, state.photos.seconds || 30) * 1000);
+  }
+
+  // Weather from the Weather Underground station
+  var WICON = {
+    clear: '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="13" fill="#f5b400"/><g stroke="#f5b400" stroke-width="4" stroke-linecap="round"><path d="M32 6v8M32 50v8M6 32h8M50 32h8M13.6 13.6l5.7 5.7M44.7 44.7l5.7 5.7M13.6 50.4l5.7-5.7M44.7 19.3l5.7-5.7"/></g></svg>',
+    partly: '<svg viewBox="0 0 64 64"><circle cx="24" cy="24" r="11" fill="#f5b400"/><g stroke="#f5b400" stroke-width="3.5" stroke-linecap="round"><path d="M24 4v6M4 24h6M10 10l4 4M38 10l-4 4"/></g><path d="M22 52h28a10 10 0 0 0 0-20 14 14 0 0 0-26 4 8 8 0 0 0-2 16z" fill="#c7d2de"/></svg>',
+    cloud: '<svg viewBox="0 0 64 64"><path d="M16 50h32a12 12 0 0 0 0-24 16 16 0 0 0-30 4 10 10 0 0 0-2 20z" fill="#aab7c6"/></svg>',
+    rain: '<svg viewBox="0 0 64 64"><path d="M16 40h32a11 11 0 0 0 0-22 15 15 0 0 0-28 4 9 9 0 0 0-4 18z" fill="#aab7c6"/><g stroke="#1d6fb8" stroke-width="4" stroke-linecap="round"><path d="M22 46l-3 8M33 46l-3 8M44 46l-3 8"/></g></svg>',
+    storm: '<svg viewBox="0 0 64 64"><path d="M16 38h32a11 11 0 0 0 0-22 15 15 0 0 0-28 4 9 9 0 0 0-4 18z" fill="#8e9bab"/><path d="M34 40l-8 12h7l-3 10 11-15h-7l4-7z" fill="#f5b400"/></svg>',
+    snow: '<svg viewBox="0 0 64 64"><path d="M16 40h32a11 11 0 0 0 0-22 15 15 0 0 0-28 4 9 9 0 0 0-4 18z" fill="#aab7c6"/><g fill="#7fb2e5"><circle cx="22" cy="50" r="3"/><circle cx="33" cy="54" r="3"/><circle cx="44" cy="50" r="3"/></g></svg>',
+    fog: '<svg viewBox="0 0 64 64"><g stroke="#aab7c6" stroke-width="5" stroke-linecap="round"><path d="M12 24h40M8 34h44M14 44h38"/></g></svg>',
+    wind: '<svg viewBox="0 0 64 64"><g fill="none" stroke="#8e9bab" stroke-width="5" stroke-linecap="round"><path d="M8 26h30a7 7 0 1 0-7-7M8 38h40a7 7 0 1 1-7 7"/></g></svg>',
+    night: '<svg viewBox="0 0 64 64"><path d="M40 8a22 22 0 1 0 16 36A18 18 0 0 1 40 8z" fill="#f2d16b"/></svg>',
+  };
+  var COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  function r1(v) { return v == null ? '–' : Math.round(v * 10) / 10; }
+  function renderWeather() {
+    var w = state.weather || {}, d = w.data;
+    var el = $('weatherCard');
+    if (!w.configured) {
+      el.innerHTML = '<h3>Weather</h3><div class="empty-hint">Add your weather station in Settings → Home screen.</div>';
+      return;
+    }
+    if (!d) { el.innerHTML = '<h3>Weather</h3><div class="empty-hint">' + esc(w.error || 'Loading…') + '</div>'; return; }
+    var f = d.forecast || {}, u = d.units || {};
+    var ic = f.icon === 'clear' && f.night ? 'night' : f.icon || 'partly';
+    var h = '<div class="w-now"><div class="w-icon">' + (WICON[ic] || WICON.cloud) + '</div>' +
+      '<div class="w-temp">' + (d.temp != null ? Math.round(d.temp) : '–') + '<small>' + esc(u.temp || '°') + '</small></div>' +
+      '<div class="w-side">' + (f.text ? '<b>' + esc(f.text) + '</b><br>' : '') +
+      (f.high != null || f.low != null ? 'High <b>' + (f.high != null ? Math.round(f.high) + '°' : '–') + '</b> · Low <b>' + (f.low != null ? Math.round(f.low) + '°' : '–') + '</b><br>' : '') +
+      (d.feelsLike != null ? 'Feels like ' + Math.round(d.feelsLike) + '°' : '') + '</div></div>';
+    h += '<div class="w-grid">' +
+      '<div><b>' + r1(d.wind) + ' ' + esc(u.wind || '') + '</b>Wind ' + (d.windDir != null ? COMPASS[Math.round(d.windDir / 45) % 8] : '') + (d.gust ? ', gusts ' + Math.round(d.gust) : '') + '</div>' +
+      '<div><b>' + r1(d.rainToday) + ' ' + esc(u.rain || '') + '</b>Rain today</div>' +
+      '<div><b>' + (d.humidity != null ? Math.round(d.humidity) + '%' : '–') + '</b>Humidity</div>' +
+      (f.rainChance != null ? '<div><b>' + f.rainChance + '%</b>Chance of rain</div>' : '') + '</div>';
+    if (f.days && f.days.length > 1) {
+      h += '<div class="w-days">' + f.days.slice(1, 5).map(function (x) {
+        return '<div>' + esc(x.name) + (WICON[x.icon] || WICON.cloud) + '<b>' + (x.high != null ? Math.round(x.high) + '°' : '') + '</b> ' + (x.low != null ? Math.round(x.low) + '°' : '') + '</div>';
+      }).join('') + '</div>';
+    }
+    el.innerHTML = h;
+  }
+
+  // Next events and the shopping count on the home page
+  function eventStart(e) { return e.allDay ? new Date(e.start + 'T00:00:00') : new Date(e.start); }
+  function eventDay(e) { return e.allDay ? e.start : ymd(new Date(e.start)); }
+  function renderToday() {
+    var g = state.google, el = $('todayCard');
+    if (!g.signedIn) { el.innerHTML = '<h3>Today</h3><div class="empty-hint">Connect Google Calendar in Settings → Google.</div>'; return; }
+    var today = ymd(new Date()), now = Date.now();
+    var todays = g.events.filter(function (e) { return eventDay(e) === today && (e.allDay || new Date(e.end).getTime() > now); });
+    var title = 'Today', list = todays;
+    if (!todays.length) {
+      var tomorrow = ymd(new Date(Date.now() + 86400000));
+      list = g.events.filter(function (e) { return eventDay(e) === tomorrow; });
+      title = list.length ? 'Nothing more today · Tomorrow' : 'Today';
+    }
+    el.innerHTML = '<h3>' + esc(title) + '</h3>' + (list.length ? list.slice(0, 4).map(function (e) {
+      return '<div class="mini-ev"><span class="t">' + (e.allDay ? 'All day' : esc(hm(new Date(e.start)))) + '</span><span class="bar" style="background:' + esc(e.color) + '"></span><span class="n">' + esc(e.title) + '</span></div>';
+    }).join('') + (list.length > 4 ? '<div class="empty-hint">and ' + (list.length - 4) + ' more</div>' : '') : '<div class="empty-hint">Nothing on today.</div>');
+  }
+  function toBuy() { return (state.google.shopping.items || []).filter(function (x) { return !x.done; }); }
+  function renderShopCard() {
+    var g = state.google, el = $('shopCard');
+    if (!g.signedIn) { el.innerHTML = '<h3>Shopping list</h3><div class="empty-hint">Connect Google in Settings to share the list with your phone.</div>'; return; }
+    var items = toBuy();
+    el.innerHTML = '<h3>Shopping list</h3><div class="shop-count">' + items.length + ' <small>to buy</small></div>' +
+      '<div class="shop-peek">' + (items.length ? esc(items.slice(0, 5).map(function (x) { return x.title; }).join(', ')) : 'All done') + '</div>';
+  }
+  function renderBadge() {
+    var n = state.google.signedIn ? toBuy().length : 0;
+    $('shopBadge').textContent = n;
+    $('shopBadge').className = n ? 'badge' : 'badge hidden';
+  }
+
+  // ======================================================================
+  // Rooms: pick a room, then two-button tiles
+  // ======================================================================
+  var KIND_GROUPS = [['Needs setting up', function (d) { return !!d.needs; }], ['Lights', function (d) { return d.kind === 'light'; }], ['Plugs', function (d) { return d.kind === 'plug'; }],
+    ['Heating and cooling', function (d) { return d.kind === 'climate'; }], ['TV and speakers', function (d) { return d.kind === 'tv' || d.kind === 'speaker'; }],
+    ['Cameras and security', function (d) { return d.kind === 'camera' || d.kind === 'security'; }], ['Wi-Fi and internet', function (d) { return d.kind === 'internet'; }]];
+  function renderRooms() {
+    var rooms = roomList(), h;
+    var r = state.room && rooms.filter(function (x) { return x.id === state.room; })[0];
+    if (!r) {
+      state.room = null;
+      $('pageTitle').textContent = 'Rooms';
+      h = '<div class="room-cards">' + rooms.map(function (x) {
+        var st = roomStatus(x);
+        return '<button class="card room-card' + (st.on ? ' lit' : '') + '" data-room="' + esc(x.id) + '">' + roomIcon(x.id === '*' ? '*' : x.name) +
+          '<div class="rn">' + esc(x.name) + '</div><div class="rs">' + esc(st.text) + '</div></button>';
+      }).join('') + '</div>';
+      if (!visibleDevices().length) {
+        h += state.scan.running ? '<div class="empty">Looking for devices on your Wi-Fi…<br>This takes about 20 seconds.</div>'
+          : '<div class="empty">No devices found yet.<br>Make sure they are switched on and on the same Wi-Fi as this tablet, then tap the scan button at the top.</div>';
+      }
+      $('roomsBody').innerHTML = h;
+      return;
+    }
+    $('pageTitle').textContent = r.name;
+    var st = roomStatus(r);
+    var anyOn = r.devs.some(function (d) { return has(d, 'onoff') && (d.kind === 'light' || d.kind === 'plug') && isOn(d); });
+    h = '<div class="page-head"><button class="back-btn" data-room-back>‹ Rooms</button><h2>' + esc(r.name) + '</h2>' +
+      '<span class="chip' + (st.on ? ' warn' : '') + '" style="margin-left:12px">' + esc(st.text) + '</span><span class="spacer"></span>' +
+      (anyOn ? '<button class="btn" data-room-off>Lights and plugs off</button>' : '') + '</div>';
+    var taken = {}, groups = [];
+    KIND_GROUPS.forEach(function (g) {
+      var items = r.devs.filter(function (d) { return !taken[d.id] && g[1](d); });
+      items.forEach(function (d) { taken[d.id] = 1; });
+      groups.push({ title: g[0], items: items });
+    });
+    groups.push({ title: 'Other', items: r.devs.filter(function (d) { return !taken[d.id]; }) });
+    // A room is one grid (ordered by type); "Everything" is split into sections by type.
+    var body = r.id === '*' ? groups.filter(function (g) { return g.items.length; }).map(function (g) {
+      return '<div class="section"><h3>' + esc(g.title) + '</h3><div class="grid">' + g.items.map(tileHtml).join('') + '</div></div>';
+    }).join('') : r.devs.length ? '<div class="grid">' + groups.map(function (g) { return g.items.map(tileHtml).join(''); }).join('') + '</div>' : '';
+    if (!body) body = '<div class="empty">Nothing in ' + esc(r.name) + ' yet.<br>Open a device (its right-hand button) and choose this room under "Name and room".</div>';
+    h += body;
+    if (r.id === '*') h += othersHtml();
+    $('roomsBody').innerHTML = h;
+    loadCameraThumbs();
+  }
+  function othersHtml() {
+    var others = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.adapter === 'unknown'; });
+    if (!others.length) return '';
+    others.sort(function (a, b) { return a.ip.split('.').pop() - b.ip.split('.').pop(); });
+    return '<div class="others"><button class="others-toggle" data-others>Other things on your Wi-Fi (' + others.length + ') ▾</button><div id="othersList" class="others-list hidden">' + others.map(function (d) {
+      var i = d.info || {};
+      return '<div class="item"><b>' + esc(d.name) + '</b> <span class="muted">' + esc(d.ip) + (i.guess && i.guess !== d.name ? ' · ' + esc(i.guess) : '') + '</span>' +
+        (i.note ? '<div class="note">' + esc(i.note) + '</div>' : '') + '</div>';
+    }).join('') + '</div></div>';
+  }
+  $('roomsBody').addEventListener('click', function (e) {
+    var b;
+    if ((b = e.target.closest('[data-room]'))) { state.room = b.getAttribute('data-room'); $('pg-rooms').scrollTop = 0; return renderRooms(); }
+    if (e.target.closest('[data-room-back]')) { state.room = null; return renderRooms(); }
+    if (e.target.closest('[data-others]')) { $('othersList').classList.toggle('hidden'); return; }
+    if (e.target.closest('[data-room-off]')) {
+      var r = roomList().filter(function (x) { return x.id === state.room; })[0];
+      r.devs.forEach(function (d) { if (has(d, 'onoff') && (d.kind === 'light' || d.kind === 'plug') && isOn(d)) act(d.id, 'power', false).catch(function () {}); });
+      return;
+    }
+    if ((b = e.target.closest('[data-cam-open]'))) return openCamFull(b.getAttribute('data-cam-open'));
+    if ((b = e.target.closest('[data-more]'))) return openSheet(b.getAttribute('data-more'));
+    if ((b = e.target.closest('[data-tap]'))) {
+      var id = b.getAttribute('data-tap'), d = state.devices[id];
+      if (!d) return;
+      if (d.needs || d.kind === 'bridge') return openSheet(id);
+      if (has(d, 'onoff')) return act(id, 'toggle').catch(function () {});
+      if (has(d, 'playpause')) return act(id, d.state.playing ? 'pause' : 'play').catch(function () {});
+      openSheet(id);
+    }
+  });
+
+  // Camera pictures in room pages refresh every 10 s.
+  var camStamp = {};
+  function loadCameraThumbs() {
+    var imgs = document.querySelectorAll('img[data-cam]');
+    for (var i = 0; i < imgs.length; i++) {
+      var id = imgs[i].getAttribute('data-cam');
+      if (!camStamp[id] || Date.now() - camStamp[id] > 10000) camStamp[id] = Date.now();
+      imgs[i].src = '/api/devices/' + encodeURIComponent(id) + '/snapshot?t=' + camStamp[id];
+    }
+  }
+  setInterval(function () { if (state.page === 'rooms') { camStamp = {}; loadCameraThumbs(); } }, 10000);
+
+  // ======================================================================
+  // Live video (HLS from the hub) and the camera wall
+  // ======================================================================
+  function liveUrl(id, q) { return '/live/' + encodeURIComponent(id) + '/' + q + '/index.m3u8'; }
+  function canLive(d) { return has(d, 'live'); }
+  function isBattery(d) { return !!(d.info && d.info.battery); }
+  // Plays a camera into a box; returns { stop() }. Shows the hub's reason if the stream can't start.
+  function play(box, id, q, onState) {
+    var video = document.createElement('video');
+    video.muted = true; video.autoplay = true; video.playsInline = true;
+    video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
+    box.appendChild(video);
+    var hls = null, stopped = false, retry = null;
+    var say = function (s, msg) { if (onState) onState(s, msg); };
+    function start() {
+      if (stopped) return;
+      say('starting');
+      if (window.Hls && window.Hls.isSupported()) {
+        hls = new window.Hls({ liveSyncDurationCount: 2, liveMaxLatencyDurationCount: 6, maxBufferLength: 8, manifestLoadingTimeOut: 25000, manifestLoadingMaxRetry: 1, levelLoadingTimeOut: 10000, enableWorker: true, lowLatencyMode: false });
+        hls.on(window.Hls.Events.ERROR, function (ev, data) {
+          if (!data.fatal || stopped) return;
+          hls.destroy(); hls = null;
+          fetch(liveUrl(id, q)).then(function (r) { return r.ok ? null : r.json(); }).catch(function () { return null; }).then(function (j) {
+            say('error', (j && j.error) || 'Reconnecting…');
+            retry = setTimeout(start, 5000);
+          });
+        });
+        hls.loadSource(liveUrl(id, q));
+        hls.attachMedia(video);
+      } else {
+        video.src = liveUrl(id, q); // browsers with built-in HLS
+      }
+      var p = video.play();
+      if (p && p.catch) p.catch(function () {});
+    }
+    video.addEventListener('playing', function () { say('live'); });
+    start();
+    return { video: video, stop: function () { stopped = true; clearTimeout(retry); if (hls) hls.destroy(); video.removeAttribute('src'); video.load(); if (video.parentNode) video.parentNode.removeChild(video); } };
+  }
+
+  var wall = { key: '', players: {}, arloLive: {}, timer: null };
+  function wallCameras() {
+    var cams = visibleDevices().filter(function (d) { return d.kind === 'camera' && !d.needs; });
+    var order = state.settings.wallCameras;
+    if (order && order.length) cams = order.map(function (id) { return cams.filter(function (d) { return d.id === id; })[0]; }).filter(Boolean);
+    return cams;
+  }
+  function gridFor(n) {
+    var cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
+    return { cols: cols, rows: Math.max(1, Math.ceil(n / cols)) };
+  }
+  function renderWall() {
+    var cams = wallCameras();
+    var key = cams.map(function (d) { return d.id + (wall.arloLive[d.id] ? '+' : ''); }).join(',');
+    if (key === wall.key) { updateWallLabels(cams); return; }
+    stopWall();
+    wall.key = key;
+    var g = gridFor(cams.length), el = $('camWall');
+    el.style.gridTemplateColumns = 'repeat(' + g.cols + ', 1fr)';
+    el.style.gridTemplateRows = 'repeat(' + g.rows + ', 1fr)';
+    if (!cams.length) {
+      el.innerHTML = '<div class="cam-empty">No cameras yet.<br>Tapo and other cameras appear after a scan (then tap them to enter the camera account).<br>Arlo cameras and the doorbell appear after connecting Arlo in Settings → Devices.</div>';
+      return;
+    }
+    el.innerHTML = cams.map(function (d) {
+      return '<div class="cam-tile" data-wall="' + esc(d.id) + '"><img data-snap="' + esc(d.id) + '" alt="">' +
+        '<div class="cam-name"></div><div class="cam-msg hidden"></div>' +
+        (isBattery(d) && canLive(d) && !wall.arloLive[d.id] ? '<button class="go-live" data-golive="' + esc(d.id) + '">▶ Live</button>' : '') + '</div>';
+    }).join('');
+    cams.forEach(function (d) {
+      var tile = el.querySelector('[data-wall="' + d.id + '"]');
+      var img = tile.querySelector('img');
+      img.src = '/api/devices/' + encodeURIComponent(d.id) + '/snapshot?t=' + Date.now();
+      img.onerror = function () { img.style.visibility = 'hidden'; };
+      // Mains-powered cameras play all the time; battery ones (Arlo) when asked, on motion or on a ring.
+      if (canLive(d) && (!isBattery(d) || wall.arloLive[d.id])) {
+        wall.players[d.id] = play(tile, d.id, 'sub', function (s, msg) {
+          var m = tile.querySelector('.cam-msg');
+          tile.setAttribute('data-state', s);
+          if (s === 'live') { m.className = 'cam-msg hidden'; img.style.visibility = 'hidden'; }
+          else if (s === 'error') { m.className = 'cam-msg'; m.textContent = msg; }
+          updateWallLabels(wallCameras());
+        });
+      }
+    });
+    updateWallLabels(cams);
+    clearInterval(wall.timer);
+    // Pictures for cameras that aren't streaming: every minute.
+    wall.timer = setInterval(function () {
+      var imgs = el.querySelectorAll('img[data-snap]');
+      for (var i = 0; i < imgs.length; i++) {
+        var id = imgs[i].getAttribute('data-snap');
+        if (!wall.players[id]) imgs[i].src = '/api/devices/' + encodeURIComponent(id) + '/snapshot?t=' + Date.now();
+      }
+    }, 60000);
+  }
+  function updateWallLabels(cams) {
+    cams.forEach(function (d) {
+      var tile = $('camWall').querySelector('[data-wall="' + d.id + '"]');
+      if (!tile) return;
+      var live = tile.getAttribute('data-state') === 'live';
+      var s = d.state || {};
+      tile.querySelector('.cam-name').innerHTML = (live ? '<span class="live-dot"></span>' : '') + esc(d.name) +
+        (s.battery != null ? ' <span class="chip' + (s.battery < 20 ? ' bad' : '') + '">' + s.battery + '%</span>' : '') +
+        (!live && s.lastMotion ? ' <span class="chip">Motion ' + esc(ago(s.lastMotion)) + '</span>' : '');
+    });
+  }
+  function stopWall() {
+    Object.keys(wall.players).forEach(function (id) { wall.players[id].stop(); });
+    wall.players = {};
+    wall.key = '';
+    clearInterval(wall.timer);
+  }
+  // Arlo: go live for a few minutes (battery cameras), then back to pictures.
+  function arloGoLive(id, ms) {
+    clearTimeout(wall.arloLive[id]);
+    wall.arloLive[id] = setTimeout(function () { delete wall.arloLive[id]; if (state.page === 'cameras') renderWall(); }, ms || 3 * 60000);
+    if (state.page === 'cameras') renderWall();
+  }
+  $('camWall').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-golive]');
+    if (b) { e.stopPropagation(); return arloGoLive(b.getAttribute('data-golive')); }
+    var t = e.target.closest('[data-wall]');
+    if (t) openCamFull(t.getAttribute('data-wall'));
+  });
+
+  // Full screen: the camera's main (sharper) stream.
+  var full = null;
+  function openCamFull(id) {
+    var d = state.devices[id];
+    if (!d) return;
+    closeCamFull();
+    $('camFullName').textContent = d.name;
+    $('camFullApp').className = has(d, 'app') ? 'btn light' : 'hidden';
+    var box = $('camFullBox');
+    box.innerHTML = '<img alt="" onerror="this.style.display=\'none\'" src="/api/devices/' + encodeURIComponent(id) + '/snapshot?t=' + Date.now() + '">';
+    $('camFull').className = 'cam-full';
+    if (canLive(d)) {
+      $('camFullNote').textContent = isBattery(d) ? 'Starting live view… (Arlo takes a few seconds)' : 'Starting live view…';
+      full = play(box, id, 'main', function (s, msg) {
+        $('camFullNote').textContent = s === 'live' ? 'Live' : s === 'error' ? msg : 'Starting live view…';
+      });
+    } else {
+      $('camFullNote').textContent = 'Picture updates every few seconds';
+      full = { stop: function () { clearInterval(full.timer); }, timer: setInterval(function () { var i = box.querySelector('img'); if (i) i.src = '/api/devices/' + encodeURIComponent(id) + '/snapshot?t=' + Date.now(); }, 2500) };
+    }
+  }
+  function closeCamFull() { if (full) full.stop(); full = null; $('camFull').className = 'cam-full hidden'; $('camFullBox').innerHTML = ''; }
+  $('camFullClose').addEventListener('click', closeCamFull);
+  $('camFullApp').addEventListener('click', function () { launchApp('com.arlo.app'); });
+
+  // ======================================================================
+  // Doorbell: chime, wake the screen, live view
+  // ======================================================================
+  var audioCtx = null, bell = null;
+  function audio() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  }
+  // Browsers only allow sound after the first touch; Fully Kiosk's "Autoplay audio" setting lifts that.
+  document.addEventListener('pointerdown', function unlock() { audio(); document.removeEventListener('pointerdown', unlock); });
+  function chime() {
+    var ctx = audio();
+    if (!ctx) return;
+    var vol = state.settings.chimeVolume != null ? Number(state.settings.chimeVolume) : 0.8;
+    if (!vol) return;
+    var strike = function (freq, at) {
+      [1, 2.76, 5.4].forEach(function (mult, i) {
+        var o = ctx.createOscillator(), g = ctx.createGain();
+        o.type = 'sine'; o.frequency.value = freq * mult;
+        var peak = vol * [0.5, 0.18, 0.07][i];
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.exponentialRampToValueAtTime(peak, at + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + [2.2, 1.2, 0.6][i]);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(at); o.stop(at + 2.4);
+      });
+    };
+    var t = ctx.currentTime + 0.05;
+    strike(659.25, t); strike(523.25, t + 0.65); // ding … dong
+    strike(659.25, t + 2.4); strike(523.25, t + 3.05);
+  }
+  function doorbellOpen() { return $('doorbell').className === 'doorbell'; }
+  function ring(ev) {
+    wakeUntil = Date.now() + 5 * 60000;
+    try { if (window.fully) { if (fully.turnScreenOn) fully.turnScreenOn(); if (fully.bringToForeground) fully.bringToForeground(); } } catch (e) {}
+    chime();
+    closeCamFull();
+    if (bell && bell.player) bell.player.stop();
+    clearTimeout(bell && bell.timer);
+    var d = state.devices[ev.id];
+    $('doorbellSub').textContent = (d ? d.name : ev.name || 'Doorbell') + ' · ' + hm(new Date(ev.at || Date.now())) + (ev.test ? ' · test ring' : '');
+    $('doorbellApp').className = d && has(d, 'app') ? 'btn big light' : 'hidden';
+    var box = $('doorbellBox');
+    box.innerHTML = d ? '<img alt="" onerror="this.style.display=\'none\'" src="/api/devices/' + encodeURIComponent(d.id) + '/snapshot?t=' + Date.now() + '">' : '';
+    $('doorbell').className = 'doorbell';
+    tick();
+    bell = { timer: setTimeout(closeDoorbell, 3 * 60000), player: d && canLive(d) ? play(box, d.id, 'main') : null };
+  }
+  function closeDoorbell() {
+    if (bell) { clearTimeout(bell.timer); if (bell.player) bell.player.stop(); }
+    bell = null;
+    $('doorbell').className = 'doorbell hidden';
+    $('doorbellBox').innerHTML = '';
+  }
+  $('doorbellClose').addEventListener('click', closeDoorbell);
+  $('doorbellApp').addEventListener('click', function () { launchApp('com.arlo.app'); });
+
+  // ======================================================================
+  // Calendar
+  // ======================================================================
+  function connectCard(what) {
+    var g = state.google;
+    return '<div class="card connect-card"><h2>' + esc(what) + '</h2><p>' +
+      (g.configured ? 'Sign in with Google to see your calendar and share the shopping list with your phone.' : 'Connect your Google account once (about 10 minutes, step by step in Settings → Google). Then your calendar and shopping list show here and stay in step with your phone.') +
+      '</p><button class="btn primary big" data-open-settings="google">' + (g.configured ? 'Sign in with Google' : 'Set up Google') + '</button></div>';
+  }
+  function dayLabel(dateStr) {
+    var d = new Date(dateStr + 'T12:00:00'), today = ymd(new Date()), tom = ymd(new Date(Date.now() + 86400000));
+    if (dateStr === today) return 'Today';
+    if (dateStr === tom) return 'Tomorrow';
+    return d.toLocaleDateString([], { weekday: 'long' });
+  }
+  function renderCalendar() {
+    var g = state.google;
+    if (!g.signedIn) { $('calBody').innerHTML = connectCard('Calendar'); return; }
+    var days = [], byDay = {};
+    for (var i = 0; i < 14; i++) days.push(ymd(new Date(Date.now() + i * 86400000)));
+    g.events.forEach(function (e) {
+      // An all-day event over several days shows on each of them.
+      if (e.allDay) {
+        var s = new Date(e.start + 'T12:00:00'), end = new Date(e.end + 'T12:00:00');
+        for (var d = s; d < end; d = new Date(d.getTime() + 86400000)) (byDay[ymd(d)] = byDay[ymd(d)] || []).push(e);
+      } else (byDay[eventDay(e)] = byDay[eventDay(e)] || []).push(e);
+    });
+    var h = '<div class="page-head"><h2>Calendar</h2><span class="sub">Next two weeks · ' + esc(g.calendars.filter(function (c) { return c.shown; }).map(function (c) { return c.name; }).join(', ')) + '</span>' +
+      '<span class="spacer"></span><button class="btn primary" data-add-event>＋ Add event</button></div>';
+    h += '<div class="cal-wrap"><div class="cal-days">' + days.map(function (d) {
+      var n = (byDay[d] || []).length, dt = new Date(d + 'T12:00:00');
+      return '<button data-day="' + d + '" class="' + (state.calDay === d ? 'sel' : '') + '"><b>' + dt.getDate() + '</b><span>' + esc(dayLabel(d).slice(0, dayLabel(d) === 'Tomorrow' || dayLabel(d) === 'Today' ? 9 : 3)) + '</span>' + (n ? '<i>' + n + '</i>' : '') + '</button>';
+    }).join('') + '</div><div class="cal-list" id="calList">';
+    var shown = days.filter(function (d, i) { return i < 2 || (byDay[d] || []).length; });
+    h += shown.map(function (d) {
+      var evs = byDay[d] || [];
+      return '<div class="card daybox" id="day-' + d + '"><div class="daybox-head">' + esc(dayLabel(d)) + '<span class="muted" style="font-weight:600;margin-left:8px">' +
+        esc(new Date(d + 'T12:00:00').toLocaleDateString([], { day: 'numeric', month: 'long' })) + '</span>' + (evs.length ? '<span class="chip">' + evs.length + '</span>' : '') + '</div>' +
+        (evs.length ? evs.map(function (e) {
+          return '<div class="slot"><div class="when">' + (e.allDay ? 'All day' : esc(hm(new Date(e.start))) + '<small>to ' + esc(hm(new Date(e.end))) + '</small>') + '</div>' +
+            '<span class="bar" style="background:' + esc(e.color) + '"></span><div class="what"><b>' + esc(e.title) + '</b><span>' + esc([e.location, e.calendar].filter(Boolean).join(' · ')) + '</span></div>' +
+            (e.writable ? '<button class="del" data-del-event="' + esc(e.id) + '" data-cal="' + esc(e.calendarId) + '" aria-label="Delete">×</button>' : '') + '</div>';
+        }).join('') : '<div class="slot none">Nothing on</div>') + '</div>';
+    }).join('');
+    h += (g.error ? '<div class="error">' + esc(g.error) + '</div>' : '') + '</div></div>';
+    $('calBody').innerHTML = h;
+  }
+  $('calBody').addEventListener('click', function (e) {
+    var b;
+    if ((b = e.target.closest('[data-day]'))) {
+      state.calDay = b.getAttribute('data-day');
+      var box = $('day-' + state.calDay);
+      renderCalendar();
+      if (box) $('day-' + state.calDay).scrollIntoView({ behavior: 'smooth', block: 'start' });
+      else openEventSheet(state.calDay);
+      return;
+    }
+    if (e.target.closest('[data-add-event]')) return openEventSheet(state.calDay);
+    if ((b = e.target.closest('[data-del-event]'))) {
+      var ev = state.google.events.filter(function (x) { return x.id === b.getAttribute('data-del-event'); })[0];
+      if (!confirm('Delete "' + (ev ? ev.title : 'this event') + '" from the calendar?')) return;
+      api('POST', '/api/google/event-delete', { calendarId: b.getAttribute('data-cal'), id: b.getAttribute('data-del-event') }).then(function () { toast('Deleted'); }, function (er) { toast(er.message, true); });
+    }
+  });
+  function openEventSheet(day) {
+    var cals = state.google.calendars.filter(function (c) { return c.writable; });
+    state.sheetMode = 'event'; state.openId = '_';
+    $('sheetBody').innerHTML = '<h2>Add event</h2>' +
+      '<label class="block">What<input id="evTitle" placeholder="e.g. Dentist"></label>' +
+      '<div class="field-grid"><label>Date<input id="evDate" type="date" value="' + esc(day || ymd(new Date())) + '"></label>' +
+      '<label>Calendar<select id="evCal">' + cals.map(function (c) { return '<option value="' + esc(c.id) + '"' + (c.primary ? ' selected' : '') + '>' + esc(c.name) + '</option>'; }).join('') + '</select></label></div>' +
+      '<label class="check-inline"><input id="evAllDay" type="checkbox"> All day</label>' +
+      '<div class="field-grid" id="evTimes"><label>Starts<input id="evStart" type="time" value="09:00"></label><label>Ends<input id="evEnd" type="time" value="10:00"></label></div>' +
+      '<label class="block">Where (optional)<input id="evWhere"></label>' +
+      '<div class="row"><button class="btn primary big" data-act="evSave">Add to calendar</button></div>';
+    $('sheet').className = 'sheet';
+    $('evAllDay').addEventListener('change', function () { $('evTimes').className = this.checked ? 'field-grid hidden' : 'field-grid'; });
+    $('evStart').addEventListener('change', function () {
+      var p = this.value.split(':'); if (p.length === 2) $('evEnd').value = pad(Math.min(23, +p[0] + 1)) + ':' + p[1];
+    });
+    setTimeout(function () { $('evTitle').focus(); }, 50);
+  }
+  function eventClick(a, b) {
+    if (a !== 'evSave') return;
+    var body = { title: $('evTitle').value, date: $('evDate').value, calendarId: $('evCal').value, location: $('evWhere').value };
+    if (!$('evAllDay').checked) { body.start = $('evStart').value; body.end = $('evEnd').value; }
+    b.disabled = true;
+    api('POST', '/api/google/event', body).then(function () { toast('Added to the calendar'); closeSheets(); }, function (er) { toast(er.message, true); b.disabled = false; });
+  }
+
+  // ======================================================================
+  // Shopping list (a Google Tasks list, the same one as on your phone)
+  // ======================================================================
+  function renderShopping() {
+    var g = state.google;
+    if (!g.signedIn) { $('shopBody').innerHTML = connectCard('Shopping list'); return; }
+    var active = document.activeElement && document.activeElement.id === 'shopInput';
+    var typed = $('shopInput') ? $('shopInput').value : '';
+    var items = g.shopping.items || [], open = items.filter(function (x) { return !x.done; }), done = items.filter(function (x) { return x.done; });
+    var h = '<div class="page-head"><h2>Shopping list</h2><span class="chip warn" style="margin-left:12px">' + open.length + ' to buy</span></div>' +
+      '<div class="shop-add"><input id="shopInput" placeholder="Add something… (e.g. milk, eggs, bread)" autocomplete="off" enterkeyhint="done"><button class="btn primary big" data-shop-add>Add</button></div>' +
+      '<div class="card shop-list">' + (items.length ? open.concat(done).map(function (x) {
+        return '<div class="shop-item' + (x.done ? ' done' : '') + '"><button class="tick" data-tick="' + esc(x.id) + '" aria-label="Tick"><i></i></button>' +
+          '<div class="title">' + esc(x.title) + '</div><button class="x" data-rm="' + esc(x.id) + '" aria-label="Remove">×</button></div>';
+      }).join('') : '<div class="empty" style="padding:40px">The list is empty.</div>') + '</div>' +
+      '<div class="shop-foot"><span>' + (g.shopping.error ? '<span class="warn">' + esc(g.shopping.error) + '</span>' : 'Same list as "' + esc(g.shopping.listTitle) + '" in Google Tasks on your phone' + (g.shopping.syncedAt ? ' · synced ' + esc(ago(g.shopping.syncedAt)) : '')) + '</span>' +
+      (done.length ? '<button class="btn" data-shop-clear>Clear ticked (' + done.length + ')</button>' : '') + '</div>';
+    $('shopBody').innerHTML = h;
+    $('shopInput').value = typed;
+    if (active) $('shopInput').focus();
+  }
+  function addShopping() {
+    var v = $('shopInput').value.trim();
+    if (!v) return;
+    var items = v.split(/\s*,\s*/).filter(Boolean);
+    $('shopInput').value = '';
+    api('POST', '/api/google/shop-add', { items: items }).then(function (r) {
+      var dup = (r.added || []).filter(function (x) { return / \(already on the list\)$/.test(x); });
+      if (dup.length) toast(dup.join(', '));
+    }, function (er) { toast(er.message, true); });
+  }
+  $('shopBody').addEventListener('click', function (e) {
+    var b;
+    if (e.target.closest('[data-shop-add]')) return addShopping();
+    if ((b = e.target.closest('[data-tick]'))) {
+      var id = b.getAttribute('data-tick'), it = state.google.shopping.items.filter(function (x) { return x.id === id; })[0];
+      if (!it) return;
+      it.done = !it.done; renderShopping(); renderBadge(); // straight away; Google confirms a moment later
+      return api('POST', '/api/google/shop-done', { id: id, done: it.done }).catch(function (er) { toast(er.message, true); });
+    }
+    if ((b = e.target.closest('[data-rm]'))) {
+      var rid = b.getAttribute('data-rm');
+      state.google.shopping.items = state.google.shopping.items.filter(function (x) { return x.id !== rid; });
+      renderShopping(); renderBadge();
+      return api('POST', '/api/google/shop-remove', { id: rid }).catch(function (er) { toast(er.message, true); });
+    }
+    if (e.target.closest('[data-shop-clear]')) return api('POST', '/api/google/shop-clear').catch(function (er) { toast(er.message, true); });
+  });
+  $('shopBody').addEventListener('keydown', function (e) { if (e.target.id === 'shopInput' && e.keyCode === 13) addShopping(); });
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-open-settings]');
+    if (b) openSettings(b.getAttribute('data-open-settings'));
+  });
+
+  // ======================================================================
+  // Settings (tabbed)
+  // ======================================================================
+  var SET_TABS = [['home', 'Home screen'], ['devices', 'Devices'], ['google', 'Google'], ['cameras', 'Cameras'], ['assistant', 'Assistant'], ['more', 'More']];
+  function openSettings(tab) {
+    closeSheets();
+    if (tab) state.setTab = tab;
+    $('settings').className = 'sheet';
+    renderSettings();
+  }
+  $('settingsBtn').addEventListener('click', function () { openSettings(); });
+  $('setTabs').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-settab]');
+    if (b) { state.setTab = b.getAttribute('data-settab'); renderSettings(); }
+  });
+  function opt(v, label, cur) { return '<option value="' + esc(v) + '"' + (String(cur) === String(v) ? ' selected' : '') + '>' + esc(label) + '</option>'; }
+  function settingsTyping() { var a = document.activeElement; return a && $('setBody').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName); }
+  function renderSettings() {
+    $('setTabs').innerHTML = SET_TABS.map(function (t) { return '<button data-settab="' + t[0] + '" class="' + (state.setTab === t[0] ? 'sel' : '') + '">' + t[1] + '</button>'; }).join('');
+    var s = state.settings, h = '';
+    var tab = state.setTab;
+    if (tab === 'home') {
+      var P = state.photos, W = state.weatherSettings || {}, w = state.weather || {};
+      h += '<h3>Photos</h3><div class="sub">Pick Google Photos albums to show behind the clock. In Google Photos open the album → Share → Create link, then paste the link here. New photos you add to those albums appear by themselves.</div>' +
+        P.albums.map(function (a) {
+          return '<div class="set-row"><div><b>' + esc(a.title) + '</b><div class="muted small">' + (a.error ? '<span class="warn">' + esc(a.error) + '</span>' : a.count + ' photos' + (a.checkedAt ? ' · checked ' + esc(ago(a.checkedAt)) : ' · loading…')) + '</div></div>' +
+            '<button class="btn danger" data-photo-rm="' + esc(a.id) + '">Remove</button></div>';
+        }).join('') +
+        '<div class="shop-add" style="margin-top:12px"><input id="albumLink" placeholder="https://photos.app.goo.gl/…" autocomplete="off" autocapitalize="off"><button class="btn primary" data-photo-add>Add album</button></div>' +
+        '<label class="block">Change photo every<select id="photoSecs">' + [[10, '10 seconds'], [20, '20 seconds'], [30, '30 seconds'], [60, 'minute'], [300, '5 minutes']].map(function (x) { return opt(x[0], x[1], P.seconds); }).join('') + '</select></label>';
+      h += '<h3>Weather station</h3><div class="sub">Your Holman station\'s readings from Weather Underground. The station ID is on wunderground.com (My Profile → My Devices, e.g. IWELLI123). The API key is under My Profile → API Keys — the same key your TV uses works.</div>' +
+        '<div class="field-grid"><label>Station ID<input id="wuStation" value="' + esc(W.stationId || '') + '" autocapitalize="characters"></label>' +
+        '<label>API key ' + (W.hasKey ? '<span class="muted">(saved)</span>' : '') + '<input id="wuKey" type="password" placeholder="' + (W.hasKey ? 'leave empty to keep it' : '') + '" autocomplete="off"></label>' +
+        '<label>Units<select id="wuUnits">' + opt('m', 'Metric (°C, km/h, mm)', W.units || 'm') + opt('h', 'UK (°C, mph, mm)', W.units) + opt('e', 'Imperial (°F, mph, in)', W.units) + '</select></label></div>' +
+        (w.error ? '<div class="error">' + esc(w.error) + '</div>' : w.data ? '<div class="sub" style="margin-top:8px">✓ ' + esc(w.data.station) + ': ' + esc(Math.round(w.data.temp)) + esc(w.data.units.temp) + '</div>' : '') +
+        '<div class="row"><button class="btn primary" data-save-weather>Save weather</button></div>';
+      h += '<h3>Night</h3><div class="field-grid">' +
+        '<label>Night starts<input id="dimStart" type="time" value="' + esc(s.dimStart || '22:00') + '"></label><label>and ends<input id="dimEnd" type="time" value="' + esc(s.dimEnd || '07:00') + '"></label>' +
+        '<label>Colours<select id="theme">' + opt('auto', 'Light by day, dark at night', s.theme || 'auto') + opt('light', 'Always light', s.theme) + opt('dark', 'Always dark', s.theme) + '</select></label>' +
+        '<label>Dim the screen at night<select id="dimLevel">' + opt(0, 'Don\'t dim', s.dimLevel) + opt(0.5, 'A little', s.dimLevel) + opt(0.75, 'Quite dark', s.dimLevel) + opt(0.9, 'Very dark', s.dimLevel) + '</select></label></div>' +
+        '<div class="row"><button class="btn primary" data-save-general>Save</button></div>';
+    } else if (tab === 'devices') {
+      h += '<h3>Accounts</h3><div class="sub">Arlo, eero and Sensibo only work through their own online accounts.</div><div id="accountsList">' + accountsHtml() + '</div>';
+      h += '<h3>Scenes and schedules</h3><div class="row"><button class="btn primary" data-open-auto>Scenes and schedules</button></div>';
+      h += '<h3>Rooms</h3><label class="block">One per line (the order they show on the home page)<textarea id="roomsText" rows="6">' + esc(state.rooms.join('\n')) + '</textarea></label>' +
+        '<div class="field-grid"><label>Look for new devices every<select id="scanEvery">' + opt(5, '5 minutes', s.scanEveryMinutes) + opt(15, '15 minutes', s.scanEveryMinutes) + opt(60, 'hour', s.scanEveryMinutes) + opt(360, '6 hours', s.scanEveryMinutes) + '</select></label>' +
+        '<label>Network to scan (empty = automatic)<input id="subnet" value="' + esc(s.subnet || '') + '" placeholder="for example 192.168.1" inputmode="decimal"></label></div>' +
+        '<div class="row"><button class="btn primary" data-save-general>Save</button></div>';
+      var hidden = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.hidden; });
+      h += '<h3>Hidden devices</h3>' + (hidden.length ? hidden.map(function (d) { return '<div class="set-row"><div>' + esc(d.name) + '</div><button class="btn" data-unhide="' + esc(d.id) + '">Show again</button></div>'; }).join('') : '<div class="muted">None</div>');
+    } else if (tab === 'google') {
+      h += googleSettingsHtml();
+    } else if (tab === 'cameras') {
+      var cams = visibleDevices().filter(function (d) { return d.kind === 'camera' && !d.needs; });
+      var order = s.wallCameras && s.wallCameras.length ? s.wallCameras.slice() : cams.map(function (d) { return d.id; });
+      cams.forEach(function (d) { if (order.indexOf(d.id) < 0 && !(s.wallCameras && s.wallCameras.length)) order.push(d.id); });
+      var listed = order.map(function (id) { return state.devices[id]; }).filter(Boolean).concat(cams.filter(function (d) { return order.indexOf(d.id) < 0; }));
+      state.camEdit = state.camEdit || { order: listed.map(function (d) { return d.id; }), on: order.slice() };
+      var ce = state.camEdit;
+      h += '<h3>Camera wall</h3><div class="sub">Swipe left from the home page to see these. Cameras plugged into power play live all the time. Battery cameras (Arlo) show their latest picture and go live when you tap ▶ Live, when they see motion or when the doorbell rings, so their batteries last.</div>' +
+        (ce.order.length ? ce.order.map(function (id, i) {
+          var d = state.devices[id];
+          if (!d) return '';
+          return '<div class="set-row"><div><label class="check-inline" style="margin:0"><input type="checkbox" data-wall-on="' + esc(id) + '"' + (ce.on.indexOf(id) >= 0 ? ' checked' : '') + '> ' + esc(d.name) + '</label>' +
+            '<div class="muted small">' + (canLive(d) ? (isBattery(d) ? 'Live on tap, motion or ring' : 'Live all the time') : 'Pictures only — set it up with its camera account for live video') + '</div></div>' +
+            '<button class="btn" data-wall-up="' + i + '"' + (i ? '' : ' disabled') + '>▲</button><button class="btn" data-wall-down="' + i + '"' + (i < ce.order.length - 1 ? '' : ' disabled') + '>▼</button></div>';
+        }).join('') + '<div class="row"><button class="btn primary" data-save-wall>Save camera wall</button></div>' : '<div class="muted">No cameras found yet.</div>');
+      h += '<h3>Doorbell</h3><div class="sub">When the Arlo doorbell rings, the tablet wakes, plays a chime and shows who\'s there (also on any phone with this page open).</div>' +
+        '<label class="block">Chime volume<input id="chimeVol" type="range" min="0" max="1" step="0.1" value="' + esc(s.chimeVolume != null ? s.chimeVolume : 0.8) + '"></label>' +
+        '<div class="row"><button class="btn primary" data-save-chime>Save volume</button><button class="btn" data-test-ring>Test the doorbell</button></div>';
+    } else if (tab === 'assistant') {
+      var A = state.assistant;
+      h += '<h3>Assistant</h3><div class="sub">Lets you talk to the hub ("turn on the Twinkly rainbow", "add milk to the shopping list", "what\'s on tomorrow?"). It uses Claude, so it needs an API key from console.anthropic.com (pay as you go, roughly a few cents per request). The key stays on this tablet.</div>' +
+        '<label class="block">Claude API key <span class="muted">' + (A.configured ? '(saved — leave empty to keep it)' : '(not set)') + '</span><input id="aiKey" type="password" placeholder="sk-ant-…" autocomplete="off" autocapitalize="off"></label>' +
+        '<label class="check-inline"><input id="aiSpeak" type="checkbox"' + (A.speak !== false ? ' checked' : '') + '> Read replies out loud</label>' +
+        '<div class="row"><button class="btn primary" data-save-ai>Save assistant settings</button></div>';
+    } else {
+      var sc = state.scan || {};
+      h += '<h3>Use it from your phone</h3><div class="sub">' + (sc.localIp ? 'Open <b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</b> on any phone or computer on your Wi-Fi.' : '') + '</div>' +
+        '<h3>Updates</h3><div class="row"><button class="btn" data-update>Check for updates</button></div>' +
+        '<p class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>';
+    }
+    $('setBody').innerHTML = h;
+  }
+  function accountsHtml() {
+    return state.accounts.map(function (a) {
+      return '<div class="set-row"><div><b>' + esc(a.label) + '</b> <span class="chip' + (a.connected ? ' ok' : '') + '">' + (a.connected ? 'connected' : 'not connected') + '</span></div>' +
+        (a.connected
+          ? (a.name === 'eero' ? '<button class="btn" data-groups>Wi-Fi groups</button>' : '') + '<button class="btn" data-acct-off="' + a.name + '">Disconnect</button>'
+          : '<button class="btn primary" data-acct-on="' + a.name + '">Connect</button>') + '</div>';
+    }).join('');
+  }
+  function renderAccountsList() { if ($('accountsList')) $('accountsList').innerHTML = accountsHtml(); }
+
+  function googleSettingsHtml() {
+    var g = state.google, h = '';
+    if (g.signedIn) {
+      h += '<h3>Google account</h3><div class="set-row"><div><b>' + esc(g.account || 'Signed in') + '</b> <span class="chip ok">connected</span></div><button class="btn" data-g-signout>Sign out</button></div>' +
+        (g.error ? '<div class="error">' + esc(g.error) + '</div>' : '') +
+        '<h3>Calendars to show</h3><div class="check-list">' + g.calendars.map(function (c) {
+          return '<label><input type="checkbox" data-gcal="' + esc(c.id) + '"' + (c.shown ? ' checked' : '') + '><span><b style="color:' + esc(c.color) + '">●</b> ' + esc(c.name) + (c.writable ? '' : ' <span class="muted">(read only)</span>') + '</span></label>';
+        }).join('') + '</div>' +
+        '<label class="block">Shopping list (a list in Google Tasks)<input id="gList" value="' + esc(g.shopping.listTitle || 'Shopping') + '"></label>' +
+        '<div class="sub">On your phone, install Google Tasks (or open Tasks in Gmail / Google Calendar) and open the list with this name. If it doesn\'t exist yet, the hub makes it.</div>' +
+        '<div class="row"><button class="btn primary" data-g-save>Save</button><button class="btn" data-g-refresh>Refresh now</button></div>';
+      return h;
+    }
+    h += '<h3>Connect Google Calendar and the shopping list</h3>' +
+      '<div class="help">One-time setup, about 10 minutes. Do it on a computer, then type the two codes in here.<ol>' +
+      '<li>Go to <b>console.cloud.google.com</b>, sign in with your Google account and create a project called "Home hub".</li>' +
+      '<li>APIs &amp; Services → Library: turn on <b>Google Calendar API</b> and <b>Google Tasks API</b>.</li>' +
+      '<li>APIs &amp; Services → OAuth consent screen: choose <b>External</b>, app name "Home hub", your email. Add yourself as a test user. Then press <b>Publish app</b> (otherwise Google logs the hub out every 7 days).</li>' +
+      '<li>APIs &amp; Services → Credentials → Create credentials → OAuth client ID → <b>Desktop app</b>. Copy the Client ID and Client secret here.</li>' +
+      '<li>Back here, tap <b>Sign in with Google</b> on the tablet itself. Google will warn that the app isn\'t verified — that\'s expected for your own app: tap Advanced → Go to Home hub.</li></ol></div>' +
+      '<label class="block">Client ID<input id="gId" placeholder="…apps.googleusercontent.com" autocomplete="off" autocapitalize="off"></label>' +
+      '<label class="block">Client secret ' + (g.configured ? '<span class="muted">(saved)</span>' : '') + '<input id="gSecret" type="password" placeholder="' + (g.configured ? 'leave empty to keep it' : '') + '" autocomplete="off"></label>' +
+      '<div class="row"><button class="btn" data-g-save-client>Save codes</button>' + (g.configured ? '<button class="btn primary big" data-g-signin>Sign in with Google</button>' : '') + '</div>' +
+      (g.error ? '<div class="error">' + esc(g.error) + '</div>' : '');
+    return h;
+  }
+
+  function fail(er) { toast(er.message, true); }
+  function saveGeneral() {
+    var body = {};
+    if ($('dimStart')) { body.dimStart = $('dimStart').value; body.dimEnd = $('dimEnd').value; body.dimLevel = Number($('dimLevel').value); body.theme = $('theme').value; }
+    if ($('roomsText')) { body.rooms = $('roomsText').value.split('\n'); body.scanEveryMinutes = Number($('scanEvery').value); body.subnet = $('subnet').value.trim(); }
+    return api('POST', '/api/settings', body).then(function () { toast('Saved'); }, fail);
+  }
+  $('setBody').addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b) return;
+    var v;
+    if (b.hasAttribute('data-save-general')) return saveGeneral();
+    if (b.hasAttribute('data-photo-add')) {
+      b.disabled = true;
+      return api('POST', '/api/photos/add', { url: $('albumLink').value }).then(function (r) { state.photos = r; renderSettings(); toast('Album added. Its photos are loading.'); }, function (er) { b.disabled = false; fail(er); });
+    }
+    if ((v = b.getAttribute('data-photo-rm'))) {
+      if (!confirm('Stop showing this album?')) return;
+      return api('POST', '/api/photos/remove', { id: v }).then(function (r) { state.photos = r; renderSettings(); }, fail);
+    }
+    if (b.hasAttribute('data-save-weather')) {
+      b.disabled = true; b.textContent = 'Checking…';
+      var body = { stationId: $('wuStation').value, units: $('wuUnits').value };
+      if ($('wuKey').value.trim()) body.apiKey = $('wuKey').value.trim();
+      return api('POST', '/api/weather/settings', body).then(function (r) {
+        state.weatherSettings = r.settings; state.weather = { data: r.data, error: r.error, configured: r.configured };
+        renderSettings(); renderWeather();
+        toast(r.error ? r.error : 'Weather connected', !!r.error);
+      }, function (er) { fail(er); renderSettings(); });
+    }
+    if (b.hasAttribute('data-open-auto')) return openAutomation();
+    if ((v = b.getAttribute('data-acct-on'))) return openAccount(v);
+    if (b.hasAttribute('data-groups')) return openGroups();
+    if ((v = b.getAttribute('data-acct-off'))) {
+      if (!confirm('Disconnect this account? Its tiles will be removed from the dashboard.')) return;
+      return api('POST', '/api/accounts/' + v + '/disconnect').then(function () { load().then(renderSettings); }, fail);
+    }
+    if ((v = b.getAttribute('data-unhide'))) return act(v, 'hide', false).then(function () { b.parentNode.remove(); });
+    if (b.hasAttribute('data-g-save-client')) {
+      var gb = { clientId: $('gId').value.trim() };
+      if ($('gSecret').value.trim()) gb.clientSecret = $('gSecret').value.trim();
+      return api('POST', '/api/google/settings', gb).then(function () { toast('Saved. Now sign in.'); return load(); }, fail).then(renderSettings);
+    }
+    if (b.hasAttribute('data-g-signin')) {
+      return api('POST', '/api/google/signin').then(function (r) {
+        // Google doesn't allow signing in inside kiosk browsers, so open Chrome for it.
+        if (window.fully && fully.startUrlInBrowser) fully.startUrlInBrowser(r.url);
+        else window.open(r.url, '_blank');
+        toast('Finish signing in in the browser, then come back here.');
+      }, fail);
+    }
+    if (b.hasAttribute('data-g-signout')) {
+      if (!confirm('Sign out of Google? The calendar and shopping list will stop showing here.')) return;
+      return api('POST', '/api/google/signout').then(function () { return load(); }, fail).then(renderSettings);
+    }
+    if (b.hasAttribute('data-g-save')) {
+      var ids = [], boxes = $('setBody').querySelectorAll('[data-gcal]');
+      for (var k = 0; k < boxes.length; k++) if (boxes[k].checked) ids.push(boxes[k].getAttribute('data-gcal'));
+      return api('POST', '/api/google/settings', { calendars: ids, taskListTitle: $('gList').value.trim() }).then(function () {
+        toast('Saved'); return api('POST', '/api/google/refresh');
+      }, fail);
+    }
+    if (b.hasAttribute('data-g-refresh')) return api('POST', '/api/google/refresh').then(function () { toast('Up to date'); }, fail);
+    var ce = state.camEdit;
+    if ((v = b.getAttribute('data-wall-up')) || (v = b.getAttribute('data-wall-down'))) {
+      var i = Number(v), j = b.hasAttribute('data-wall-up') ? i - 1 : i + 1;
+      var t = ce.order[i]; ce.order[i] = ce.order[j]; ce.order[j] = t;
+      return renderSettings();
+    }
+    if (b.hasAttribute('data-save-wall')) {
+      var list = ce.order.filter(function (id) { return ce.on.indexOf(id) >= 0; });
+      return api('POST', '/api/settings', { wallCameras: list }).then(function () { state.camEdit = null; toast('Camera wall saved'); }, fail);
+    }
+    if (b.hasAttribute('data-save-chime')) return api('POST', '/api/settings', { chimeVolume: Number($('chimeVol').value) }).then(function () { toast('Saved'); }, fail);
+    if (b.hasAttribute('data-test-ring')) { closeSheets(); return api('POST', '/api/doorbell/test', {}).catch(fail); }
+    if (b.hasAttribute('data-save-ai')) {
+      var ab = { speak: $('aiSpeak').checked };
+      if ($('aiKey').value.trim()) ab.apiKey = $('aiKey').value.trim();
+      return api('POST', '/api/assistant/settings', ab).then(function (r) {
+        state.assistant = { configured: r.configured, model: r.model, speak: r.speak };
+        renderSettings(); toast('Assistant settings saved');
+      }, fail);
+    }
+    if (b.hasAttribute('data-update')) {
+      b.disabled = true; b.textContent = 'Checking…';
+      return api('POST', '/api/update').then(function (r) {
+        toast(r.changed ? 'Updated. Restarting…' : 'Already up to date');
+        if (r.changed) setTimeout(function () { location.reload(); }, 15000);
+      }, fail).then(function () { b.disabled = false; b.textContent = 'Check for updates'; });
+    }
+  });
+  $('setBody').addEventListener('change', function (e) {
+    var t = e.target, ce = state.camEdit;
+    if (t.id === 'photoSecs') api('POST', '/api/photos/settings', { seconds: Number(t.value) }).then(function (r) { state.photos = r; startPhotos(); }, fail);
+    if (t.hasAttribute('data-wall-on') && ce) {
+      var id = t.getAttribute('data-wall-on'), i = ce.on.indexOf(id);
+      if (t.checked && i < 0) ce.on.push(id);
+      if (!t.checked && i >= 0) ce.on.splice(i, 1);
+    }
+  });
+  $('setBody').addEventListener('keydown', function (e) { if (e.target.id === 'albumLink' && e.keyCode === 13) $('setBody').querySelector('[data-photo-add]').click(); });
+
+  // ======================================================================
+  // Live updates
+  // ======================================================================
   function load() {
     return fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) {
       state.devices = {};
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
       state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.version = s.version; state.accounts = s.accounts || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {};
-      render(); renderScenesBar(); renderScan(); tick();
+      if (s.weather) state.weather = s.weather;
+      if (s.weatherSettings) state.weatherSettings = s.weatherSettings;
+      if (s.photos) state.photos = s.photos;
+      if (s.google) state.google = s.google;
+      state.live = s.live || {};
+      tick(); render(); renderScan();
     });
   }
   var renderQueued = false;
-  function queueRender() { if (renderQueued) return; renderQueued = true; setTimeout(function () { renderQueued = false; render(); }, 120); }
+  function queueRender() { if (renderQueued) return; renderQueued = true; setTimeout(function () { renderQueued = false; render(); }, 150); }
+  function on(es, name, fn) { es.addEventListener(name, function (e) { try { fn(JSON.parse(e.data)); } catch (er) { console.error(er); } }); }
   function connect() {
     var es = new EventSource('/api/events');
-    es.addEventListener('device', function (e) { var d = JSON.parse(e.data); state.devices[d.id] = d; queueRender(); });
-    es.addEventListener('remove', function (e) { delete state.devices[JSON.parse(e.data).id]; queueRender(); });
-    es.addEventListener('scan', function (e) { state.scan = JSON.parse(e.data); renderScan(); if (!state.scan.running) queueRender(); });
-    es.addEventListener('accounts', function (e) { state.accounts = JSON.parse(e.data); if ($('settings').className === 'sheet') renderAccountsList(); });
-    es.addEventListener('settings', function (e) { var s = JSON.parse(e.data); state.settings = s.settings; state.rooms = s.rooms; queueRender(); tick(); });
-    es.addEventListener('automation', function (e) {
-      state.automation = JSON.parse(e.data); renderScenesBar();
+    on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); });
+    on(es, 'remove', function (d) { delete state.devices[d.id]; queueRender(); });
+    on(es, 'scan', function (s) { state.scan = s; renderScan(); if (!s.running) queueRender(); });
+    on(es, 'accounts', function (a) { state.accounts = a; renderAccountsList(); });
+    on(es, 'settings', function (s) { state.settings = s.settings; state.rooms = s.rooms; queueRender(); tick(); });
+    on(es, 'automation', function (a) {
+      state.automation = a; if (state.page === 'home') renderScenes();
       if (state.sheetMode === 'automation' && $('sheet').className === 'sheet' && !state.autoEdit) renderAutomation();
     });
-    es.addEventListener('assistant', function (e) { state.assistant = JSON.parse(e.data); });
+    on(es, 'assistant', function (a) { state.assistant = a; });
+    on(es, 'weather', function (w) { state.weather = w; if (state.page === 'home') renderWeather(); });
+    on(es, 'photos', function (p) {
+      var first = !(state.photos.photos || []).length;
+      state.photos = p;
+      if (first && p.photos.length) startPhotos();
+      if ($('settings').className === 'sheet' && state.setTab === 'home' && !settingsTyping()) renderSettings();
+    });
+    on(es, 'google', function (g) {
+      state.google = g; queueRender();
+      if ($('settings').className === 'sheet' && state.setTab === 'google' && !settingsTyping()) renderSettings();
+    });
+    on(es, 'live', function (l) { state.live = l; });
+    on(es, 'doorbell', ring);
+    on(es, 'motion', function (m) {
+      var d = state.devices[m.id];
+      if (d) { d.state = Object.assign({}, d.state, { lastMotion: m.at }); }
+      if (state.page === 'cameras' && d && isBattery(d) && canLive(d)) arloGoLive(m.id, 2 * 60000);
+    });
     es.onopen = function () { load(); }; // catch up after the server restarts
   }
 
   load().catch(function () { setTimeout(load, 3000); });
   connect();
+  $('top').classList.add('over');
   setInterval(tick, 10000);
+  setInterval(function () { if (state.page === 'home') { renderToday(); renderShopCard(); } }, 60000);
   // Reload once a day so the page never gets stale on the wall.
   setTimeout(function () { location.reload(); }, 24 * 3600 * 1000);
 })();
