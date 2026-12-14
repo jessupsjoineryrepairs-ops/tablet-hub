@@ -183,7 +183,13 @@ class Registry extends EventEmitter {
       dev.online = true;
       dev.error = null;
       dev.lastSeen = Date.now();
-      if (Array.isArray(children)) for (const c of children) this.upsert(c);
+      if (Array.isArray(children)) {
+        for (const c of children) this.upsert(c);
+        if (adapter.pruneChildren) {
+          const keep = new Set(children.map((c) => c.id));
+          for (const d of this.list()) if (d.parentId === dev.id && !keep.has(d.id)) this.remove(d.id);
+        }
+      }
     } catch (e) {
       dev.online = false;
       dev.error = friendlyError(e);

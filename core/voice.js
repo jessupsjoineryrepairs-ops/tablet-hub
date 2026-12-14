@@ -14,6 +14,7 @@ const zlib = require('zlib');
 const store = require('./store');
 const intents = require('./intents');
 const { sensitiveReason } = require('./automation');
+const security = require('./security');
 
 const MODEL_URL = process.env.HUB_VOICE_MODEL_URL ||
   'https://raw.githubusercontent.com/ccoreilly/vosk-browser/gh-pages/models/vosk-model-small-en-us-0.15.tar.gz';
@@ -360,11 +361,18 @@ class Voice extends EventEmitter {
     return this.google;
   }
 
+  // One device step, unless it would switch the internet back on while it's locked with the PIN.
+  _guarded(st) {
+    const value = st.value === undefined ? null : st.value;
+    if (security.voiceBlocked(this.registry.get(st.id), st.action, value)) return Promise.reject(new Error(security.VOICE_LOCKED_REPLY));
+    return this.registry.action(st.id, st.action, value);
+  }
+
   // Runs device steps side by side. Returns the names that failed.
   async _steps(steps) {
     const failed = [];
     await Promise.all(steps.map(async (st) => {
-      try { await this.registry.action(st.id, st.action, st.value === undefined ? null : st.value); } catch (e) {
+      try { await this._guarded(st); } catch (e) {
         const d = this.registry.get(st.id);
         failed.push({ name: d ? d.name : st.id, error: e.message });
       }
@@ -522,6 +530,9 @@ class Voice extends EventEmitter {
       case 'scene': {
         const sc = this.automation.scene(it.sceneId);
         if (!sc) return { ok: false, reply: 'I can\'t find that scene any more.' };
+        if (sc.actions.some((st) => security.voiceBlocked(reg.get(st.deviceId), st.action, st.value))) {
+          return { ok: false, reply: sc.name + ' switches the internet on, and that\'s locked with the Settings PIN. Run it from the screen.' };
+        }
         const reason = sc.actions.map((st) => sensitiveReason(reg.get(st.deviceId), st.action, st.value)).find(Boolean);
         const run = async () => {
           const r = await this.automation.runScene(sc.id, 'voice');
@@ -535,6 +546,7 @@ class Voice extends EventEmitter {
       case 'internet': {
         const devs = it.targets.map((id) => this._dev(id));
         const names = sayList(devs.map((d) => d.name).filter((n, i, a) => a.indexOf(n) === i));
+        if (it.on && devs.some((d) => security.voiceBlocked(d, 'power', true))) return { ok: false, reply: security.VOICE_LOCKED_REPLY };
         const run = async () => {
           const failed = await this._steps(devs.map((d) => ({ id: d.id, action: 'power', value: !!it.on })));
           return this._result(failed, devs.length, it.on ? 'Internet is back on for ' + names + '.' : 'Internet paused for ' + names + '.');
@@ -653,7 +665,7 @@ class Voice extends EventEmitter {
     const failed = [];
     await Promise.all(Array.from(by.values()).map(async (list) => {
       for (const st of list) {
-        try { await this.registry.action(st.id, st.action, st.value === undefined ? null : st.value); } catch (e) {
+        try { await this._guarded(st); } catch (e) {
           const d = this.registry.get(st.id);
           failed.push({ name: d ? d.name : st.id, error: e.message });
           break;

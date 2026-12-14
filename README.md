@@ -104,8 +104,8 @@ Do these in order. Steps 1–8 take about half an hour, most of it waiting for d
      there, still pinned.
    - With Chrome, the doorbell and "Hey Nova" can't switch the screen on, which doesn't matter while it's always on.
 7. **Lock the hub's settings too:** in the hub, Settings ⚙ → More → **Settings PIN**. After that the kids can still
-   use everything (lights, scenes, voice, cameras, shopping, calendar), but Settings and renaming, hiding or removing a
-   device ask for the PIN. Closing Settings locks them again. Forgot it? Unpin the tablet, open Termux and type
+   use everything else (lights, scenes, voice, cameras, shopping, calendar), but Settings and renaming, hiding or removing a
+   device ask for the PIN, and so does switching anyone's internet (eero groups). Closing Settings locks them again. Forgot it? Unpin the tablet, open Termux and type
    `node tablet-hub/tools/reset-pin.js`.
 8. **Look after the battery.** A tablet plugged in all the time can swell. If your tablet has
    Settings → Battery → **Protect battery** (stops charging at 85%), turn it on. If not, plug the
@@ -177,7 +177,10 @@ It needs your own free Google "app" so the hub can sign in. One-time setup, abou
 - **Arlo:** nothing to set up in the hub. Tap **Cameras** and log in on Arlo's page once (see *Cameras and the doorbell*).
 - **Sensibo:** log in at home.sensibo.com, open the menu → **Account** → **API**, create a key and copy it.
   Then Settings ⚙ → Devices → **Connect Sensibo** and paste it. Each Sensibo gets a tile under *Heating and cooling*.
-- **eero, Wi-Fi groups and internet blocking:** Settings ⚙ → Devices → **Connect eero**. Enter the email or phone number of your eero account, then the code eero sends you. Then go to **Wi-Fi groups** → **New group**, name it (e.g. "Sam"), tick their phone and Mac, and save. The group gets a tile: tap it to switch their internet **off** or **on**. "Off" uses eero's pause: the devices stay on your Wi-Fi but can't reach the internet. Any Profiles you already made in the eero app appear as tiles too. This also goes through eero's cloud (no official API).
+- **eero, Wi-Fi groups and internet blocking:** Settings ⚙ → Devices → **Connect eero**. Enter the email or phone number of your eero account, then the code eero sends you. Then go to **Wi-Fi groups** → **New group**, name it (e.g. "Sam"), tick their phone and Mac, and save. The group gets a tile under **Internet** in Rooms: tap it to switch their internet **off** or **on**. "Off" uses eero's pause: the devices stay on your Wi-Fi but can't reach the internet. This also goes through eero's cloud (no official API).
+  - **Schedules:** open a group's window (its right-hand button) → **Add a schedule**, e.g. internet off at 8pm Sunday to Thursday, and a second one to switch it back on at 7am.
+  - **Keep the kids out:** set a Settings PIN (step 7). Then switching a group's internet on or off, and adding or changing its schedules, need the PIN. By voice, "pause the internet for Sam" still works (after a yes), but turning it back on by voice is refused. Schedules still run by themselves.
+  - The Profiles you made in the eero app are **not** shown, so you start from scratch. To show them as tiles too: Wi-Fi groups → **Show eero profiles too**. Hiding them changes nothing in the eero app.
   - You can block smart devices from the internet in the same way: they keep working from the hub. Don't do this to Arlo cameras, or to anything that needs its app or cloud.
 - **Philips Hue:** tap the bridge tile, press the round button on top of the bridge, then tap **Pair**. Each Hue light appears in its Hue room.
 - **Cameras:** tap the camera tile and enter the camera's username and password. On Tapo, first create a *Camera Account* in the Tapo app (camera settings → Advanced settings). If it still can't connect, paste the camera's RTSP address.

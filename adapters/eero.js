@@ -82,6 +82,8 @@ module.exports = {
   label: 'eero',
   account: true,
   minRefreshMs: 60000,
+  // Children not returned by refresh (a deleted group, hidden eero profiles) are removed.
+  pruneChildren: true,
   loginFields: [{ key: 'login', label: 'eero account email or phone number (with country code, e.g. +44…)', type: 'email' }],
 
   isConnected() { return !!eeroData().token; },
@@ -131,10 +133,12 @@ module.exports = {
         maker: c.manufacturer || '', type: c.device_type || '', profile: c.profile ? c.profile.name : null,
       })).sort((a, b) => (b.connected - a.connected) || a.name.localeCompare(b.name)),
       groups: eeroData().groups,
+      profiles: data.profiles.map((p) => p.name),
+      showProfiles: !!eeroData().showProfiles,
     };
     const children = eeroData().groups.map((g) => groupDevice(dev, g, byMac));
-    // eero's own Profiles can be switched too.
-    for (const p of data.profiles) {
+    // The Profiles made in the eero app are left out unless asked for: the hub's own groups replace them.
+    if (eeroData().showProfiles) for (const p of data.profiles) {
       children.push({
         id: 'eeroprofile-' + String(p.url).split('/').pop(), adapter: 'eero', kind: 'internet', parentId: dev.id,
         name: p.name, caps: ['onoff'], config: { profileUrl: p.url },
@@ -173,6 +177,11 @@ module.exports = {
       if (!g) { g = { id: crypto.randomBytes(4).toString('hex') }; groups.push(g); }
       g.name = name;
       g.macs = (v.macs || []).map(macKey);
+      store.save();
+      return;
+    }
+    if (action === 'showProfiles') {
+      eeroData().showProfiles = !!value;
       store.save();
       return;
     }

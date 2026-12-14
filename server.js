@@ -205,8 +205,10 @@ const server = http.createServer(async (req, res) => {
     let m = /^\/api\/devices\/([^/]+)\/action$/.exec(p);
     if (m && req.method === 'POST') {
       const body = await readBody(req);
-      if (security.ADMIN_ACTIONS.indexOf(String(body.action)) >= 0 && !security.allowed(req)) {
-        return send(res, 403, { ok: false, error: 'locked', locked: true });
+      const target = registry.get(decodeURIComponent(m[1]));
+      const needsPin = security.ADMIN_ACTIONS.indexOf(String(body.action)) >= 0 || security.internetLocked(target, String(body.action));
+      if (needsPin && !security.allowed(req)) {
+        return send(res, 403, { ok: false, error: 'locked', locked: true, why: security.internetLocked(target, String(body.action)) ? 'internet' : null });
       }
       try {
         const r = await registry.action(decodeURIComponent(m[1]), String(body.action || ''), body.value);
@@ -271,6 +273,10 @@ const server = http.createServer(async (req, res) => {
     if (m && req.method === 'POST') {
       try {
         if (m[2] === 'delete') { automation.deleteScene(decodeURIComponent(m[1])); return send(res, 200, { ok: true }); }
+        // A scene that switches someone's internet needs the PIN, like the internet tile itself.
+        const sc = automation.list().scenes.find((x) => x.id === decodeURIComponent(m[1]));
+        const netStep = sc && sc.actions.some((st) => security.internetLocked(registry.get(st.deviceId), st.action));
+        if (netStep && !security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true, why: 'internet' });
         return send(res, 200, Object.assign(await automation.runScene(decodeURIComponent(m[1]), 'dashboard'), { ok: true }));
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }

@@ -1,6 +1,7 @@
 'use strict';
 // The optional Settings PIN. With a PIN set, changing settings (and renaming, hiding or forgetting
-// devices) needs an unlock token from POST /api/pin/unlock. Switching things on and off, scenes,
+// devices) needs an unlock token from POST /api/pin/unlock. So does switching anyone's internet
+// on or off (eero groups), so the kids can't undo it. Switching other things on and off, scenes,
 // voice, cameras, the calendar and the shopping list stay open to everyone.
 // The PIN is stored as a salted scrypt hash and never sent to the dashboard.
 
@@ -23,7 +24,9 @@ const LOCKED_ROUTES = [
   /^\/api\/scenes$/, /^\/api\/scenes\/[^/]+\/delete$/, /^\/api\/schedules(\/|$)/,
 ];
 // Device actions that change the setup rather than the device.
-const ADMIN_ACTIONS = ['rename', 'room', 'hide', 'forget', 'credentials', 'pair', 'saveGroup', 'deleteGroup'];
+const ADMIN_ACTIONS = ['rename', 'room', 'hide', 'forget', 'credentials', 'pair', 'saveGroup', 'deleteGroup', 'showProfiles'];
+// Switching internet on or off: needs the PIN too (when one is set).
+const INTERNET_ACTIONS = ['power', 'toggle', 'pauseClient'];
 
 const tokens = new Map(); // token -> expiry time
 let fails = 0;
@@ -106,8 +109,22 @@ function lock(token) {
   if (token) tokens.delete(token);
 }
 
+// True when this device action switches someone's internet and a PIN is set.
+function internetLocked(dev, action) {
+  if (!dev || INTERNET_ACTIONS.indexOf(action) < 0) return false;
+  if (dev.kind !== 'internet' && !(dev.adapter === 'eero' && action === 'pauseClient')) return false;
+  return hasPin();
+}
+
+// Voice and the assistant can't enter a PIN: with the internet locked they may still pause it
+// (after a "yes"), but never turn it back on.
+function voiceBlocked(dev, action, value) {
+  return internetLocked(dev, action) && !(action === 'power' && value === false);
+}
+const VOICE_LOCKED_REPLY = 'The internet is locked with the Settings PIN. Turn it back on from the screen.';
+
 function isLockedRoute(p, method) {
   return method === 'POST' && LOCKED_ROUTES.some((re) => re.test(p));
 }
 
-module.exports = { RESET_FILE, hasPin, allowed, unlock, setPin, lock, isLockedRoute, ADMIN_ACTIONS, validPin };
+module.exports = { RESET_FILE, hasPin, allowed, unlock, setPin, lock, isLockedRoute, ADMIN_ACTIONS, validPin, internetLocked, voiceBlocked, VOICE_LOCKED_REPLY };

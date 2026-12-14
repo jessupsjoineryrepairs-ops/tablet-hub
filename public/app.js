@@ -76,7 +76,7 @@
           // Settings are locked with a PIN: ask for it, then try once more.
           if (r.status === 403 && j.locked && !retried) {
             unlockToken = null;
-            return askPin().then(function () { return api(method, url, body, true); });
+            return askPin(j.why === 'internet' ? 'Switching the internet needs the PIN.' : null).then(function () { return api(method, url, body, true); });
           }
           if (!r.ok || (j.ok === false && j.reply == null)) throw new Error(j.error || 'Something went wrong');
           return j;
@@ -93,13 +93,13 @@
     d.className = 'pin-dots' + (pinEntry.length ? '' : ' empty');
     d.innerHTML = new Array(pinEntry.length + 1).join('<span></span>');
   }
-  function askPin() {
+  function askPin(why) {
     if (!pinNeeded()) return Promise.resolve();
     if (pinWait) { $('pinPad').className = 'sheet pin-sheet'; return pinWait.promise; } // already asking: make sure it shows
     pinWait = {};
     pinWait.promise = new Promise(function (resolve, reject) { pinWait.resolve = resolve; pinWait.reject = reject; });
     pinEntry = ''; renderPinDots();
-    $('pinMsg').textContent = 'Settings are locked.'; $('pinMsg').className = 'sub';
+    $('pinMsg').textContent = why || 'Settings are locked.'; $('pinMsg').className = 'sub';
     $('pinPad').className = 'sheet pin-sheet';
     return pinWait.promise;
   }
@@ -149,9 +149,20 @@
   function act(id, action, value) {
     var d = state.devices[id];
     // Show the change straight away; the server confirms a moment later.
-    if (d && action === 'toggle') { d.state = Object.assign({}, d.state, { on: !d.state.on }); render(); }
+    // (Not for a locked internet group: it waits for the PIN.)
+    var flipped = d && action === 'toggle' && !(d.kind === 'internet' && state.security && state.security.pin);
+    if (flipped) { d.state = Object.assign({}, d.state, { on: !d.state.on }); render(); }
+    var net = d && d.kind === 'internet';
     return api('POST', '/api/devices/' + encodeURIComponent(id) + '/action', { action: action, value: value })
-      .catch(function (e) { toast(e.message, true); throw e; });
+      .then(function (r) {
+        // Internet switched from a tile, with no window open: lock again straight away so the PIN is asked next time too.
+        if (net && !state.openId) lockAgain();
+        return r;
+      }, function (e) {
+        if (flipped) { d.state = Object.assign({}, d.state, { on: !d.state.on }); render(); } // it didn't happen: show it as it was
+        if (!/locked/.test(e.message)) toast(e.message, true);
+        throw e;
+      });
   }
 
   // ---------- Toast ----------
@@ -338,6 +349,9 @@
         h += '<h3>In this group</h3><div class="sub">' + (mem.length ? mem.map(esc).join(', ') : 'No devices yet') + '</div>' +
           (d.info && d.info.missing ? '<div class="sub">' + d.info.missing + ' device(s) are no longer on your Wi-Fi.</div>' : '') +
           '<div class="help">Internet off: the devices stay connected to your Wi-Fi but can\'t reach the internet. This uses eero\'s pause.</div>' +
+          (state.security && state.security.pin ? '<div class="sub">🔒 Switching this group, and its schedules, need the Settings PIN.</div>'
+            : '<div class="sub warn">Anyone can switch this. To stop the kids: Settings ⚙ → More → Settings PIN.</div>') +
+          groupSchedulesHtml(d) +
           (d.id.indexOf('eerogroup-') === 0 ? '<div class="row"><button class="btn" data-act="editGroups">Edit groups</button></div>' : '');
       }
       if (has(d, 'mode') && d.info && d.info.modes) {
@@ -417,6 +431,7 @@
     if (a === 'watch') { closeSheets(); return openCamFull(id); }
     if (a === 'relogin') return openAccount(v);
     if (a === 'editGroups') return openGroups();
+    if (a === 'grpSched') return openAutomation(v ? { type: 'schedule', id: v } : { type: 'schedule', deviceId: id });
     if (a === 'openApp') return launchApp(v);
     if (a === 'power') return act(id, 'power', v === '1');
     if (a.indexOf('clm') === 0) return climateClick(id, a, v);
@@ -500,6 +515,16 @@
     });
   }
 
+  // A group's schedules, shown in its window ("Internet off at 8pm on school nights").
+  function groupSchedulesHtml(d) {
+    var list = state.automation.schedules.filter(function (x) { return x.step && x.step.deviceId === d.id; });
+    return '<h3>Schedules</h3>' + (list.length ? list.map(function (x) {
+      return '<div class="auto-item' + (x.enabled ? '' : ' off') + '"><div><b>' + esc(x.name) + '</b><div class="muted small">' + esc(schedWhen(x) + ' · internet ' + (x.step.value ? 'on' : 'off') + (x.enabled ? '' : ' · switched off')) + '</div></div>' +
+        '<div><button class="btn" data-act="grpSched" data-val="' + esc(x.id) + '">Edit</button></div></div>';
+    }).join('') : '<div class="sub">None yet. For example: internet off at 8pm on school nights, and back on at 7am.</div>') +
+      '<div class="row"><button class="btn" data-act="grpSched" data-val="">Add a schedule</button></div>';
+  }
+
   // ---------- Wi-Fi groups (eero) ----------
   function renderGroups() {
     var bridge = state.devices['eero-account'];
@@ -509,11 +534,19 @@
     if (!bridge) { $('sheetBody').innerHTML = h + '<div class="help">Connect eero in Settings first.</div>'; return; }
     var g = state.groupEdit;
     if (!g) {
-      h += '<div class="sub">Put devices in a group, then switch the whole group\'s internet on or off from its tile.</div>';
+      h += '<div class="sub">Make your own groups (for example "Sam" with Sam\'s phone and laptop), then switch the whole group\'s internet on or off from its tile, or on a schedule. The groups appear under <b>Internet</b> in Rooms.</div>';
+      if (!(state.security && state.security.pin)) h += '<div class="help">To stop the kids switching their internet back on, set a Settings PIN: Settings ⚙ → More → Settings PIN. Then switching a group, and changing its schedules, need the PIN.</div>';
       h += groups.length ? groups.map(function (x) {
         return '<div class="row"><button class="btn" data-act="grpEdit" data-val="' + esc(x.id) + '">' + esc(x.name) + ' (' + x.macs.length + ')</button></div>';
       }).join('') : '<div class="help">No groups yet.</div>';
       h += '<div class="row"><button class="btn primary big" data-act="grpNew">New group</button></div>';
+      var prof = bs.profiles || [];
+      if (prof.length || bs.showProfiles) {
+        h += '<h3>Profiles from the eero app</h3><div class="sub">' + (bs.showProfiles
+          ? 'Shown as tiles: ' + esc(prof.join(', ')) + '. Hide them to use only the groups you make here.'
+          : 'Hidden (' + esc(prof.join(', ')) + '). The hub uses only the groups you make here. Hiding them doesn\'t change anything in the eero app.') + '</div>' +
+          '<div class="row"><button class="btn" data-act="grpProfiles" data-val="' + (bs.showProfiles ? '0' : '1') + '">' + (bs.showProfiles ? 'Hide eero profiles' : 'Show eero profiles too') + '</button></div>';
+      }
       if (!clients.length) h += '<div class="help">Loading your eero devices… (this can take a minute after connecting)</div>';
       $('sheetBody').innerHTML = h;
       return;
@@ -537,6 +570,7 @@
       return renderGroups();
     }
     if (a === 'grpCancel') { state.groupEdit = null; return renderGroups(); }
+    if (a === 'grpProfiles') return act('eero-account', 'showProfiles', v === '1').then(function () { renderGroups(); }, function () {});
     if (a === 'grpDelete') {
       if (!confirm('Delete this group? The devices keep whatever internet setting they have now.')) return;
       return act('eero-account', 'deleteGroup', state.groupEdit.id).then(function () { state.groupEdit = null; renderGroups(); });
@@ -545,7 +579,7 @@
       var macs = [], boxes = $('sheetBody').querySelectorAll('[data-mac]');
       for (var k = 0; k < boxes.length; k++) if (boxes[k].checked) macs.push(boxes[k].getAttribute('data-mac'));
       return act('eero-account', 'saveGroup', { id: state.groupEdit.id, name: $('grpName').value, macs: macs })
-        .then(function () { toast('Group saved. Its tile is on the dashboard.'); state.groupEdit = null; renderGroups(); });
+        .then(function () { toast('Group saved. Its tile is under Internet in Rooms.'); state.groupEdit = null; renderGroups(); });
     }
   }
 
@@ -616,11 +650,26 @@
 
   // ---------- Scenes and schedules editor ----------
   var DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
-  function openAutomation() { state.sheetMode = 'automation'; state.autoEdit = null; renderAutomation(); $('settings').className = 'sheet hidden'; $('sheet').className = 'sheet'; }
+  // preset: open straight on a schedule ({ type: 'schedule', id } to edit, { type: 'schedule', deviceId } for a new one for that device).
+  function openAutomation(preset) {
+    state.sheetMode = 'automation'; state.autoEdit = null; state.openId = state.openId || '_';
+    if (preset && preset.id) {
+      var x = state.automation.schedules.filter(function (y) { return y.id === preset.id; })[0];
+      if (x) { state.autoEdit = scheduleEdit(x); state.autoEdit.back = x.step && x.step.deviceId; }
+    } else if (preset && preset.deviceId) {
+      var d = state.devices[preset.deviceId], nm = d ? d.name : '';
+      state.autoEdit = { type: 'schedule', days: [0, 1, 2, 3, 4], time: '20:00', what: 'off:' + preset.deviceId, name: nm + ' internet off', back: preset.deviceId };
+    }
+    renderAutomation(); $('settings').className = 'sheet hidden'; $('sheet').className = 'sheet';
+  }
+  function scheduleEdit(x) {
+    var what = x.sceneId ? 'scene:' + x.sceneId : (x.step && x.step.action === 'power' ? (x.step.value ? 'on:' : 'off:') + x.step.deviceId : 'keep');
+    return { type: 'schedule', id: x.id, name: x.name, time: x.time, days: x.days.slice(), what: what, keepStep: what === 'keep' ? x.step : null, enabled: x.enabled };
+  }
   function devName(id) { var d = state.devices[id]; return d ? d.name : 'a removed device'; }
   function stepText(st) {
     var v = st.value, a = st.action;
-    if (a === 'power') return devName(st.deviceId) + ' ' + (v ? 'on' : 'off');
+    if (a === 'power') { var dd = state.devices[st.deviceId]; return devName(st.deviceId) + (dd && dd.kind === 'internet' ? ' internet ' : ' ') + (v ? 'on' : 'off'); }
     if (a === 'climate' && v) return devName(st.deviceId) + ' ' + (v.on === false ? 'off' : [v.mode, v.targetTemperature != null ? v.targetTemperature + '°' : '', v.fanLevel ? 'fan ' + v.fanLevel : ''].filter(Boolean).join(' '));
     if (a === 'timer' && v) return devName(st.deviceId) + (v.cancel ? ' timer cancelled' : ' off in ' + v.minutes + ' min');
     if (a === 'effect') {
@@ -658,7 +707,8 @@
     } else if (e && e.type === 'schedule') {
       var opts = '<optgroup label="Scenes">' + A.scenes.map(function (s) { return '<option value="scene:' + esc(s.id) + '">' + esc(s.name) + '</option>'; }).join('') + '</optgroup>';
       opts += '<optgroup label="Devices">' + controllable().filter(function (d) { return has(d, 'onoff'); }).map(function (d) {
-        return '<option value="on:' + esc(d.id) + '">' + esc(d.name) + ' on</option><option value="off:' + esc(d.id) + '">' + esc(d.name) + ' off</option>';
+        var w = d.kind === 'internet' ? ' internet' : '';
+        return '<option value="on:' + esc(d.id) + '">' + esc(d.name) + w + ' on</option><option value="off:' + esc(d.id) + '">' + esc(d.name) + w + ' off</option>';
       }).join('') + '</optgroup>';
       if (e.keepStep) opts = '<option value="keep">' + esc(stepText(e.keepStep)) + ' (as set by the assistant)</option>' + opts;
       h = '<h2>' + (e.id ? 'Edit schedule' : 'New schedule') + '</h2>' +
@@ -692,9 +742,11 @@
   }
   function automationClick(a, v, b) {
     var A = state.automation, e = state.autoEdit;
-    var done = function (msg) { return function () { if (msg) toast(msg); state.autoEdit = null; renderAutomation(); }; };
-    var fail = function (er) { toast(er.message, true); };
-    if (a === 'autoBack') { state.autoEdit = null; return renderAutomation(); }
+    // Opened from a group's window: go back there afterwards.
+    var back = function () { if (e && e.back && state.devices[e.back]) { openSheet(e.back); return true; } return false; };
+    var done = function (msg) { return function () { if (msg) toast(msg); if (back()) return; state.autoEdit = null; renderAutomation(); }; };
+    var fail = function (er) { if (!/locked/.test(er.message)) toast(er.message, true); };
+    if (a === 'autoBack') { if (back()) return; state.autoEdit = null; return renderAutomation(); }
     if (a === 'scNew') { state.autoEdit = { type: 'scene', devs: [], steps: [] }; return renderAutomation(); }
     if (a === 'scEdit') {
       var sc = A.scenes.filter(function (x) { return x.id === v; })[0];
@@ -714,9 +766,7 @@
     }
     if (a === 'schNew') { state.autoEdit = { type: 'schedule', days: [1, 2, 3, 4, 5], time: '07:00' }; return renderAutomation(); }
     if (a === 'schEdit') {
-      var x = A.schedules.filter(function (y) { return y.id === v; })[0];
-      var what = x.sceneId ? 'scene:' + x.sceneId : (x.step && x.step.action === 'power' ? (x.step.value ? 'on:' : 'off:') + x.step.deviceId : 'keep');
-      state.autoEdit = { type: 'schedule', id: x.id, name: x.name, time: x.time, days: x.days.slice(), what: what, keepStep: what === 'keep' ? x.step : null, enabled: x.enabled };
+      state.autoEdit = scheduleEdit(A.schedules.filter(function (y) { return y.id === v; })[0]);
       return renderAutomation();
     }
     if (a === 'schDay') {
@@ -1050,6 +1100,7 @@
     [/bath|shower|toilet|laundry/i, 'bath'], [/office|study/i, 'desk'], [/garage|shed|workshop/i, 'garage'], [/dining/i, 'dining'], [/hall|entr/i, 'door']];
   function roomIcon(name) {
     if (name === '*') return icon('all');
+    if (name === 'net') return icon('internet');
     for (var i = 0; i < ROOM_ICONS.length; i++) if (ROOM_ICONS[i][0].test(name)) return icon(ROOM_ICONS[i][1]);
     return icon('house');
   }
@@ -1058,12 +1109,19 @@
     var names = state.rooms.slice();
     devs.forEach(function (d) { if (d.room && names.indexOf(d.room) < 0) names.push(d.room); });
     names.forEach(function (r) { out.push({ id: r, name: r, devs: devs.filter(function (d) { return d.room === r; }) }); });
-    var none = devs.filter(function (d) { return !d.room; });
+    // Internet groups without a room get their own card instead of "No room yet".
+    var net = devs.filter(function (d) { return !d.room && d.kind === 'internet'; });
+    if (net.length) out.push({ id: 'net', name: 'Internet', devs: net });
+    var none = devs.filter(function (d) { return !d.room && d.kind !== 'internet'; });
     if (none.length) out.push({ id: '-', name: 'No room yet', devs: none });
     out.push({ id: '*', name: 'Everything', devs: devs });
     return out;
   }
   function roomStatus(r) {
+    if (r.id === 'net') {
+      var off = r.devs.filter(function (d) { return d.state && d.state.on === false; }).length;
+      return { on: 0, text: off ? 'Off for ' + off + ' of ' + r.devs.length : r.devs.length + (r.devs.length === 1 ? ' group' : ' groups') + ', all on' };
+    }
     var on = r.devs.filter(function (d) { return d.kind !== 'camera' && d.kind !== 'internet' && d.kind !== 'security' && isOn(d); }).length;
     return { on: on, text: on ? on + ' on' : r.devs.length ? r.devs.length + (r.devs.length === 1 ? ' device' : ' devices') : 'Nothing here yet' };
   }
@@ -1072,7 +1130,7 @@
     var rooms = roomList();
     $('homeRooms').innerHTML = rooms.map(function (r) {
       var st = roomStatus(r);
-      return '<button class="room-btn' + (st.on ? ' lit' : '') + '" data-room="' + esc(r.id) + '">' + roomIcon(r.id === '*' ? '*' : r.name) +
+      return '<button class="room-btn' + (st.on ? ' lit' : '') + '" data-room="' + esc(r.id) + '">' + roomIcon(r.id === '*' || r.id === 'net' ? r.id : r.name) +
         '<span class="rn">' + esc(r.name) + '</span><span class="rs">' + esc(st.text) + '</span></button>';
     }).join('');
     renderScenes();
@@ -1102,7 +1160,7 @@
     b.classList.add('running');
     api('POST', '/api/scenes/' + encodeURIComponent(b.getAttribute('data-scene')) + '/run').then(function (r) {
       toast(r.failed && r.failed.length ? r.scene + ': ' + r.failed.map(function (f) { return f.device + ' didn\'t respond'; }).join(', ') : r.scene, r.failed && r.failed.length);
-    }, function (er) { toast(er.message, true); }).then(function () { b.classList.remove('running'); });
+    }, function (er) { if (!/locked/.test(er.message)) toast(er.message, true); }).then(function () { b.classList.remove('running'); if (!state.openId) lockAgain(); });
   });
 
   // Photo slideshow (albums chosen in Settings → Home screen), crossfading between two layers.
@@ -1220,7 +1278,7 @@
       $('pageTitle').textContent = 'Rooms';
       h = '<div class="room-cards">' + rooms.map(function (x) {
         var st = roomStatus(x);
-        return '<button class="card room-card' + (st.on ? ' lit' : '') + '" data-room="' + esc(x.id) + '">' + roomIcon(x.id === '*' ? '*' : x.name) +
+        return '<button class="card room-card' + (st.on ? ' lit' : '') + '" data-room="' + esc(x.id) + '">' + roomIcon(x.id === '*' || x.id === 'net' ? x.id : x.name) +
           '<div class="rn">' + esc(x.name) + '</div><div class="rs">' + esc(st.text) + '</div></button>';
       }).join('') + '<button class="card room-card room-new" data-room-new><div class="rn">+ Add a room</div><div class="rs">Type its name</div></button></div>';
       if (!visibleDevices().length) {
@@ -1236,7 +1294,7 @@
     h = '<div class="page-head"><button class="back-btn" data-room-back>‹ Rooms</button><h2>' + esc(r.name) + '</h2>' +
       '<span class="chip' + (st.on ? ' warn' : '') + '" style="margin-left:12px">' + esc(st.text) + '</span><span class="spacer"></span>' +
       (anyOn ? '<button class="btn" data-room-off>Lights and plugs off</button>' : '') +
-      (r.id !== '*' && r.id !== '-' ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>';
+      (r.id !== '*' && r.id !== '-' && r.id !== 'net' ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>';
     var taken = {}, groups = [];
     KIND_GROUPS.forEach(function (g) {
       var items = r.devs.filter(function (d) { return !taken[d.id] && g[1](d); });

@@ -10,6 +10,7 @@
 const Anthropic = require('@anthropic-ai/sdk');
 const store = require('./store');
 const { sensitiveReason, DAY_NAMES } = require('./automation');
+const security = require('./security');
 
 const DEFAULT_MODEL = 'claude-opus-5-5';
 const MAX_ROUNDS = 12; // tool rounds per request, so a confused reply can't loop forever
@@ -298,11 +299,14 @@ class Assistant {
         const dev = reg.get(input.device_id);
         if (!dev) throw new Error('No device with id ' + input.device_id);
         if (DEVICE_ACTIONS.indexOf(input.action) < 0) throw new Error('Unknown action ' + input.action);
+        if (security.voiceBlocked(dev, input.action, input.value === undefined ? null : input.value)) throw new Error(security.VOICE_LOCKED_REPLY);
         await reg.action(dev.id, input.action, input.value === undefined ? null : input.value);
         const s = dev.state || {};
         return { done: describe(dev, input.action, input.value), state: { on: s.on, brightness: s.brightness, color: s.color, effect: s.effect, mode: s.mode, targetTemperature: s.targetTemperature, volume: s.volume } };
       }
       case 'run_scene': {
+        const sc = auto.list().scenes.find((x) => x.id === input.scene_id);
+        if (sc && sc.actions.some((st) => security.voiceBlocked(reg.get(st.deviceId), st.action, st.value))) throw new Error(security.VOICE_LOCKED_REPLY);
         const r = await auto.runScene(input.scene_id, 'assistant');
         return r.ok ? { done: 'Ran scene ' + r.scene } : { done: 'Ran scene ' + r.scene + ' with problems', failed: r.failed };
       }

@@ -170,6 +170,11 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.ok(s.accounts.find((a) => a.name === 'eero').connected);
     const bridge = s.devices.find((d) => d.id === 'eero-account');
     assert.strictEqual(bridge.state.clients.length, 3);
+    // The eero app's own Profiles are left out until asked for: the hub's groups start from scratch.
+    assert.ok(!s.devices.find((d) => d.id === 'eeroprofile-55'), 'eero profile hidden at first');
+    assert.ok(bridge.state.profiles.length, 'their names are listed in Wi-Fi groups');
+    assert.ok((await act('eero-account', 'showProfiles', true)).ok);
+    s = await j('GET', '/api/state');
     assert.ok(s.devices.find((d) => d.id === 'eeroprofile-55'), 'eero profile shown');
     const g = await act('eero-account', 'saveGroup', { name: 'Sam', macs: ['aa:00:00:00:00:01', 'aa:00:00:00:00:02'] });
     assert.ok(g.ok, g.error);
@@ -186,6 +191,11 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.deepStrictEqual(ec.map((c) => c.paused), [false, false, false]);
     await act('eeroprofile-55', 'power', false);
     assert.strictEqual(sim.devices['127.0.0.40'].profiles[0].paused, true);
+    // Hiding them again takes their tiles away; the hub's own group stays.
+    assert.ok((await act('eero-account', 'showProfiles', false)).ok);
+    s = await j('GET', '/api/state');
+    assert.ok(!s.devices.find((d) => d.id === 'eeroprofile-55'), 'profile tile gone');
+    assert.ok(s.devices.find((d) => d.id === tile.id), 'group kept');
   });
 
   await t.test('Arlo: log in with emailed code, cameras with pictures, arm and disarm', async () => {
@@ -647,6 +657,30 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     const scenes = (await j('GET', '/api/state')).automation.scenes;
     if (scenes.length) assert.ok((await j('POST', '/api/scenes/' + scenes[0].id + '/run')).ok);
     assert.ok((await j('POST', '/api/voice/command', { text: 'what time is it', source: 'wall' })).ok);
+
+    // Internet groups: the kids can't switch them on or off, from a tile or by voice turning them back on
+    const sam = (await j('GET', '/api/state')).devices.find((d) => d.kind === 'internet' && d.name === 'Sam');
+    const ec = sim.devices['127.0.0.40'].clients;
+    const tp = (await j('POST', '/api/pin/unlock', { pin: '2468' })).token;
+    assert.ok((await j('POST', '/api/devices/' + sam.id + '/action', { action: 'power', value: false }, tp)).ok, 'a parent pauses Sam');
+    await j('POST', '/api/pin/lock', null, tp);
+    const before = ec.map((c) => c.paused);
+    assert.strictEqual(before[0], true);
+    r = await act(sam.id, 'toggle');
+    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.why, 'internet');
+    assert.strictEqual((await act(sam.id, 'power', true)).status, 403);
+    assert.strictEqual((await act('eero-account', 'pauseClient', { mac: ec[0].mac, paused: false })).status, 403);
+    assert.deepStrictEqual(ec.map((c) => c.paused), before, 'nothing changed');
+    r = await j('POST', '/api/voice/command', { text: 'resume the internet for sam', source: 'wall' });
+    assert.strictEqual(r.ok, false);
+    assert.match(r.reply, /locked/);
+    assert.deepStrictEqual(ec.map((c) => c.paused), before, 'voice did not turn it on');
+    // With the PIN it works (and schedules still run on their own)
+    const tn = (await j('POST', '/api/pin/unlock', { pin: '2468' })).token;
+    assert.ok((await j('POST', '/api/devices/' + sam.id + '/action', { action: 'power', value: true }, tn)).ok);
+    assert.strictEqual(ec[0].paused, false);
+    await j('POST', '/api/pin/lock', null, tn);
 
     // Wrong PIN, then the right one
     r = await j('POST', '/api/pin/unlock', { pin: '1111' });
