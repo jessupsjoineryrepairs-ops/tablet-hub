@@ -695,6 +695,17 @@
     renderAutomation(); $('settings').className = 'sheet hidden'; $('sheet').className = 'sheet';
   }
   function scheduleEdit(x) {
+    if (x.steps && x.steps.length) {
+      var L = { devs: [], power: '', bri: '', look: '' };
+      x.steps.forEach(function (st) {
+        if (L.devs.indexOf(st.deviceId) < 0) L.devs.push(st.deviceId);
+        if (st.action === 'power') L.power = st.value ? 'on' : 'off';
+        else if (st.action === 'brightness') L.bri = String(st.value);
+        else if (st.action === 'effect') L.look = 'effect:' + st.value;
+        else if (st.action === 'color') L.look = 'color:' + st.value;
+      });
+      return { type: 'schedule', id: x.id, name: x.name, time: x.time, days: x.days.slice(), what: 'lights', lights: L, enabled: x.enabled };
+    }
     var what = x.sceneId ? 'scene:' + x.sceneId : (x.step && x.step.action === 'power' ? (x.step.value ? 'on:' : 'off:') + x.step.deviceId : 'keep');
     return { type: 'schedule', id: x.id, name: x.name, time: x.time, days: x.days.slice(), what: what, keepStep: what === 'keep' ? x.step : null, enabled: x.enabled };
   }
@@ -719,7 +730,26 @@
   }
   function schedWhat(x) {
     if (x.sceneId) { var sc = state.automation.scenes.filter(function (s) { return s.id === x.sceneId; })[0]; return sc ? 'Scene: ' + sc.name : 'A deleted scene'; }
+    if (x.steps && x.steps.length) return x.steps.map(stepText).join(', ');
     return x.step ? stepText(x.step) : '';
+  }
+  // Lights part of the schedule editor: which lights, on/off, brightness, and what they play.
+  function lightsFormHtml(L) {
+    L = L || { devs: [], power: 'on', bri: '', look: '' };
+    var lights = visibleDevices().filter(function (d) { return d.kind === 'light' && !d.needs; });
+    var looks = {}, names = {};
+    lights.forEach(function (d) { ((d.state && d.state.effects) || []).forEach(function (f) { if (!names[f.name]) { names[f.name] = f.id; } }); });
+    var h = '<div id="schLights"><h3>Lights</h3><div class="check-list">' + lights.map(function (d) {
+      return '<label><input type="checkbox" data-sl="' + esc(d.id) + '"' + (L.devs.indexOf(d.id) >= 0 ? ' checked' : '') + '><span><b>' + esc(d.name) + '</b>' + (d.room ? '<br><span class="muted">' + esc(d.room) + '</span>' : '') + '</span></label>';
+    }).join('') + '</div><div class="field-grid">' +
+      '<label>Power<select id="slPower">' + opt('on', 'Turn on', L.power || 'on') + opt('off', 'Turn off', L.power) + opt('', 'Leave as is', L.power === '' ? '' : L.power || 'on') + '</select></label>' +
+      '<label>Brightness<select id="slBri">' + opt('', 'Leave as is', L.bri) + [100, 80, 60, 40, 20, 10].map(function (n) { return opt(n, n + '%', L.bri); }).join('') + '</select></label>' +
+      '<label>Play<select id="slLook">' + opt('', 'Leave as is', L.look) +
+      '<optgroup label="Hub effects (work on every colour light)">' + ((lights.filter(function (d) { return d.state && d.state.effects; })[0] || { state: { effects: [] } }).state.effects.filter(function (f) { return /^fx:/.test(f.id); }).map(function (f) { return opt('effect:' + f.id, f.name, L.look); }).join('')) + '</optgroup>' +
+      '<optgroup label="The light\'s own effects (by name)">' + Object.keys(names).filter(function (n) { return !/^fx:/.test(names[n]); }).sort().map(function (n) { return opt('effectname:' + n, n, L.look); }).join('') + '</optgroup>' +
+      '<optgroup label="Colour">' + COLORS.map(function (c) { return opt('color:' + c, c, L.look); }).join('') + '</optgroup>' +
+      '</select></label></div><div class="sub">Pick several lights to treat them together. Lights with their own effect of that name play it; "Mirror Christmas tree" makes them copy the tree.</div></div>';
+    return h;
   }
   function controllable() {
     return visibleDevices().filter(function (d) { return !d.needs && d.kind !== 'camera' && d.kind !== 'bridge'; });
@@ -742,11 +772,13 @@
         var w = d.kind === 'internet' ? ' internet' : '';
         return '<option value="on:' + esc(d.id) + '">' + esc(d.name) + w + ' on</option><option value="off:' + esc(d.id) + '">' + esc(d.name) + w + ' off</option>';
       }).join('') + '</optgroup>';
+      opts = '<option value="lights">Lights: on, dim, play an effect…</option>' + opts;
       if (e.keepStep) opts = '<option value="keep">' + esc(stepText(e.keepStep)) + ' (as set by the assistant)</option>' + opts;
       h = '<h2>' + (e.id ? 'Edit schedule' : 'New schedule') + '</h2>' +
         '<label class="block">Name<input id="schName" value="' + esc(e.name || '') + '" placeholder="e.g. Warm up before work"></label>' +
         '<div class="field-grid"><label>Time<input id="schTime" type="time" value="' + esc(e.time || '07:00') + '"></label>' +
         '<label>What to do<select id="schWhat">' + opts + '</select></label></div>' +
+        '<div id="schLightsBox"' + (e.what === 'lights' ? '' : ' class="hidden"') + '>' + lightsFormHtml(e.lights) + '</div>' +
         '<h3>Days</h3><div class="chips" id="schDays">' + DAYS.map(function (k) {
           return '<button data-act="schDay" data-val="' + k[0] + '" class="' + (e.days.indexOf(k[0]) >= 0 ? 'sel' : '') + '">' + k[1] + '</button>';
         }).join('') + '</div><div class="sub">No days ticked = just once, at the next ' + esc(e.time || 'time') + '.</div>' +
@@ -772,6 +804,10 @@
     }
     $('sheetBody').innerHTML = h;
   }
+  document.addEventListener('change', function (ev) {
+    if (ev.target && ev.target.id === 'schWhat' && $('schLightsBox')) $('schLightsBox').className = ev.target.value === 'lights' ? '' : 'hidden';
+  });
+  $('schedBtn').addEventListener('click', function () { openAutomation(); });
   function automationClick(a, v, b) {
     var A = state.automation, e = state.autoEdit;
     // Opened from a group's window: go back there afterwards.
@@ -814,7 +850,26 @@
     if (a === 'schSave') {
       var w = $('schWhat').value, body = { id: e.id, name: $('schName').value, time: $('schTime').value, days: e.days, enabled: true };
       if (!w) return toast('Make a scene first, or choose a device', true);
-      if (w === 'keep') body.step = e.keepStep;
+      if (w === 'lights') {
+        var sel = [], bx = $('sheetBody').querySelectorAll('[data-sl]');
+        for (var q = 0; q < bx.length; q++) if (bx[q].checked) sel.push(bx[q].getAttribute('data-sl'));
+        if (!sel.length) return toast('Tick at least one light', true);
+        var pw = $('slPower').value, br = $('slBri').value, lk = $('slLook').value, steps = [];
+        sel.forEach(function (id) {
+          if (pw) steps.push({ deviceId: id, action: 'power', value: pw === 'on' });
+          if (pw !== 'off') {
+            if (br) steps.push({ deviceId: id, action: 'brightness', value: Number(br) });
+            if (lk.indexOf('effect:') === 0) steps.push({ deviceId: id, action: 'effect', value: lk.slice(7) });
+            else if (lk.indexOf('color:') === 0) steps.push({ deviceId: id, action: 'color', value: lk.slice(6) });
+            else if (lk.indexOf('effectname:') === 0) {
+              var dv = state.devices[id], nm = lk.slice(11), ef = ((dv && dv.state && dv.state.effects) || []).filter(function (f) { return f.name === nm; })[0];
+              if (ef) steps.push({ deviceId: id, action: 'effect', value: ef.id });
+            }
+          }
+        });
+        if (!steps.length) return toast('Choose what the lights should do', true);
+        body.steps = steps;
+      } else if (w === 'keep') body.step = e.keepStep;
       else if (w.indexOf('scene:') === 0) body.sceneId = w.slice(6);
       else body.step = { deviceId: w.slice(w.indexOf(':') + 1), action: 'power', value: w.indexOf('on:') === 0 };
       return api('POST', '/api/schedules', body).then(done('Schedule saved'), fail);
@@ -1982,6 +2037,11 @@
     } else if (tab === 'devices') {
       h += '<h3>Accounts</h3><div class="sub">eero and Sensibo only work through their own online accounts. Arlo cameras are on the Cameras tab, through Arlo\'s own page.</div><div id="accountsList">' + accountsHtml() + '</div>';
       h += '<h3>Scenes and schedules</h3><div class="row"><button class="btn primary" data-open-auto>Scenes and schedules</button></div>';
+      var tw = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.adapter === 'twinkly'; });
+      h += '<h3>Christmas tree</h3><div class="sub">Tick the Twinkly strings that are on the tree. Only these are connected to the hub; the others (like the outside lights) are left completely alone so they don\'t glitch. To make a room light copy the tree, open the light → Effects → <b>Mirror Christmas tree</b>, or pick it in a schedule.</div>' +
+        (tw.length ? tw.map(function (d) {
+          return '<label class="check-inline"><input type="checkbox" data-tree-str="' + esc(d.id) + '"' + (d.hidden ? '' : ' checked') + '> ' + esc(d.name) + (d.info && d.info.leds ? ' <span class="muted">(' + d.info.leds + ' lights)</span>' : '') + '</label>';
+        }).join('') : '<div class="muted">No Twinkly strings found yet. Make sure they are on, then tap the scan button at the top.</div>');
       h += '<h3>Rooms</h3><label class="block">One per line (the order they show on the home page)<textarea id="roomsText" rows="6">' + esc(state.rooms.join('\n')) + '</textarea></label>' +
         '<div class="field-grid"><label>Look for new devices every<select id="scanEvery">' + opt(5, '5 minutes', s.scanEveryMinutes) + opt(15, '15 minutes', s.scanEveryMinutes) + opt(60, 'hour', s.scanEveryMinutes) + opt(360, '6 hours', s.scanEveryMinutes) + '</select></label>' +
         '<label>Network to scan (empty = automatic)<input id="subnet" value="' + esc(s.subnet || '') + '" placeholder="for example 192.168.1" inputmode="decimal"></label></div>' +
@@ -2277,6 +2337,7 @@
   $('setBody').addEventListener('change', function (e) {
     var t = e.target, ce = state.camEdit;
     if (t.id === 'autoUpdate') api('POST', '/api/settings', { autoUpdate: t.checked }).then(function () { state.settings.autoUpdate = t.checked; toast('Saved'); }, fail);
+    if (t.hasAttribute('data-tree-str')) act(t.getAttribute('data-tree-str'), 'tree', t.checked).then(function () { toast(t.checked ? 'On the tree' : 'Left alone'); }, fail);
     if (t.id === 'photoSecs') api('POST', '/api/photos/settings', { seconds: Number(t.value) }).then(function (r) { state.photos = r; startPhotos(); }, fail);
     if (t.hasAttribute('data-wall-on') && ce) {
       var id = t.getAttribute('data-wall-on'), i = ce.on.indexOf(id);

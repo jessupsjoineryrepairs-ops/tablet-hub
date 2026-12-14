@@ -153,7 +153,11 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.strictEqual(sim.devices['127.0.0.29'].hue, 240);
     const d = (await j('GET', '/api/state')).devices.find((x) => x.id === id);
     assert.strictEqual(d.needs, null);
-    assert.strictEqual(d.state.effects.length, 3);
+    assert.strictEqual(d.state.effects.length, 3 + 10, 'its own 3 plus the hub\'s 10 effects');
+    await act(id, 'effect', 'fx:christmas');
+    assert.strictEqual((await j('GET', '/api/state')).devices.find((x) => x.id === id).state.effect, 'fx:christmas');
+    await act(id, 'color', '#00ff00');
+    assert.notStrictEqual((await j('GET', '/api/state')).devices.find((x) => x.id === id).state.effect, 'fx:christmas', 'a colour stops the effect');
     assert.strictEqual(d.name, 'Nanoleaf Shapes', 'named from its model (NL42) once paired');
   });
 
@@ -342,6 +346,10 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.deepStrictEqual([pod.acState.on, pod.acState.mode, pod.acState.targetTemperature], [true, 'heat', 23]);
     const sch = await j('POST', '/api/schedules', { name: 'Evening lights', time: '18:00', days: [0, 6], sceneId: r.scene.id });
     assert.ok(sch.ok, sch.error);
+    const ms = await j('POST', '/api/schedules', { name: 'Tree glow', time: '17:30', days: [1], steps: [
+      { deviceId: 'twinkly-98f4ab123456', action: 'power', value: true }, { deviceId: 'twinkly-98f4ab123456', action: 'brightness', value: 40 }] });
+    assert.ok(ms.ok && ms.schedule.steps.length === 2, 'a light schedule can switch on and dim');
+    await j('POST', '/api/schedules/' + ms.schedule.id + '/delete');
     const bad = await j('POST', '/api/schedules', { name: 'x', time: '25:00', sceneId: r.scene.id });
     assert.strictEqual(bad.ok, false);
     await j('POST', '/api/schedules/' + sch.schedule.id + '/enabled', { enabled: false });

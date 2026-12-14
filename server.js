@@ -21,6 +21,8 @@ const { Live } = require('./core/live');
 const { Voice, modelPath } = require('./core/voice');
 const { Timers } = require('./core/timers');
 const security = require('./core/security');
+const { Tree } = require('./core/tree');
+const { Fx } = require('./core/fx');
 
 const PORT = Number(process.env.HUB_PORT || 8080);
 const HOST = process.env.HUB_HOST || '0.0.0.0';
@@ -42,6 +44,13 @@ registry.setOff(store.load().settings.offBrands);
   if (!db.settings.pinClearedV1) { delete db.security; db.settings.pinClearedV1 = true; store.save(); }
 }
 registry.setOffKinds(store.load().settings.offKinds);
+// One-off: Twinkly was left off because logging in to every string glitched the light show. Now only the tree strings are used.
+{
+  const db = store.load();
+  if (!db.settings.treeV1) { db.settings.offBrands = (db.settings.offBrands || []).filter((b) => b !== 'twinkly'); db.settings.treeV1 = true; store.save(); registry.setOff(db.settings.offBrands); }
+}
+registry.tree = new Tree(registry, adapters);
+registry.fx = new Fx(registry, registry.tree);
 const automation = new Automation(registry);
 const weather = new Weather();
 const live = new Live(registry);
@@ -575,6 +584,7 @@ server.listen(PORT, HOST, async () => {
   scheduleScans();
   automation.start();
   timers.start();
+  setTimeout(() => registry.fx.restore(), 8000);
   weather.start();
   photos.start();
   google.start();

@@ -21,7 +21,7 @@ app does. No extra box.
 
 | Type | Brands that work locally |
 |---|---|
-| Lights | **Twinkly** (off by default: switch it on in Settings ⚙ → Devices → Brands), **Nanoleaf** (incl. effects), **Tapo bulbs and light strips**, Philips Hue, WiZ, LIFX, Govee*, Yeelight*, WLED, Shelly, Tasmota, TP-Link Kasa |
+| Lights | **Twinkly** (only the Christmas tree strings, ticked in Settings ⚙ → Devices → Christmas tree), **Nanoleaf** (incl. effects), **Tapo bulbs and light strips**, Philips Hue, WiZ, LIFX, Govee*, Yeelight*, WLED, Shelly, Tasmota, TP-Link Kasa |
 | Plugs and switches | **Tapo plugs** (P100/P105/P110 with power use), TP-Link Kasa old and new (incl. power strips), Shelly, Tasmota, WiZ |
 | Heat pumps / air con | **Sensibo** (on/off, mode, temperature, fan, swing, "off in…" timer, room temperature and humidity; uses Sensibo's official online API with an API key) |
 | Speakers | Sonos, Google/Nest speakers, Chromecast |

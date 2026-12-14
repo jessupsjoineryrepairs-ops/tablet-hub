@@ -98,7 +98,7 @@ class Automation extends EventEmitter {
     for (const id of deviceIds || []) {
       const d = this.registry.get(id);
       if (!d) continue;
-      const s = d.state || {};
+      const s = (this.registry.publicView ? this.registry.publicView(d).state : d.state) || {};
       const has = (c) => (d.caps || []).indexOf(c) >= 0;
       const add = (action, value) => steps.push({ deviceId: d.id, action, value });
       if (d.kind === 'climate') {
@@ -148,8 +148,10 @@ class Automation extends EventEmitter {
     const name = cleanName(s.name, 'schedule');
     const time = cleanTime(s.time);
     const days = Array.isArray(s.days) ? Array.from(new Set(s.days.map(Number).filter((n) => n >= 0 && n <= 6))).sort() : [];
-    let sceneId = null, step = null;
-    if (s.sceneId) {
+    let sceneId = null, step = null, steps = null;
+    if (Array.isArray(s.steps) && s.steps.length) {
+      steps = this._checkActions(s.steps);
+    } else if (s.sceneId) {
       const sc = this.scene(s.sceneId);
       if (!sc) throw new Error('No such scene');
       sceneId = sc.id;
@@ -159,7 +161,7 @@ class Automation extends EventEmitter {
     let sch = s.id && a.schedules.find((x) => x.id === s.id);
     if (!sch) { sch = { id: newId(), created: Date.now() }; a.schedules.push(sch); }
     // armedAt: don't run for a time that had already passed when it was saved.
-    Object.assign(sch, { name, time, days, sceneId, step, enabled: s.enabled !== false, armedAt: Date.now() });
+    Object.assign(sch, { name, time, days, sceneId, step, steps, enabled: s.enabled !== false, armedAt: Date.now() });
     this._changed();
     return sch;
   }
@@ -194,7 +196,11 @@ class Automation extends EventEmitter {
     if (!s.days.length) s.enabled = false;
     let result;
     try {
-      if (s.sceneId) result = await this.runScene(s.sceneId, 'schedule ' + s.name);
+      if (s.steps && s.steps.length) {
+        const failed = [];
+        for (const st of s.steps) { try { await this.registry.action(st.deviceId, st.action, st.value); } catch (e) { failed.push({ error: e.message }); } }
+        result = { ok: !failed.length, failed };
+      } else if (s.sceneId) result = await this.runScene(s.sceneId, 'schedule ' + s.name);
       else { await this.registry.action(s.step.deviceId, s.step.action, s.step.value); result = { ok: true, failed: [] }; }
     } catch (e) { result = { ok: false, failed: [{ error: e.message }] }; }
     s.lastResult = result.ok ? 'ok' : (result.failed[0] && result.failed[0].error) || 'failed';

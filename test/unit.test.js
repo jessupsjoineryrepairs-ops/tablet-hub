@@ -158,3 +158,13 @@ test('leftover unpaired copies are removed after a scan, set-up devices are kept
   assert.ok(reg.get('nanoleaf-kept'));
   for (const id of ['nanoleaf-aaa', 'nanoleaf-bbb', 'nanoleaf-kept']) reg._drop(id);
 });
+
+test('tree sync: main colour of each movie frame', () => {
+  const { buildSteps } = require('../core/tree');
+  // 2 frames, 4 LEDs, 3 bytes each: frame 1 mostly red, frame 2 mostly green
+  const f1 = [255, 0, 0, 255, 0, 0, 255, 0, 0, 0, 0, 255], f2 = [0, 255, 0, 0, 255, 0, 0, 255, 0, 255, 0, 0];
+  const steps = buildSteps(Buffer.from(f1.concat(f2)), 4, 1000);
+  assert.strictEqual(steps.length, 2);
+  assert.strictEqual(steps[0].c, '#ff0000');
+  assert.strictEqual(steps[1].c, '#00ff00');
+});
