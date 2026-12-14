@@ -29,6 +29,11 @@ const VERSION = require('./package.json').version;
 
 const registry = new Registry(adapters);
 registry.setOff(store.load().settings.offBrands);
+// Once: take off the Settings PIN set before (it was locking the owner out). A new one can be set in Settings → More.
+{
+  const db = store.load();
+  if (!db.settings.pinClearedV1) { delete db.security; db.settings.pinClearedV1 = true; store.save(); }
+}
 registry.setOffKinds(store.load().settings.offKinds);
 const automation = new Automation(registry);
 const weather = new Weather();

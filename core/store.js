@@ -19,7 +19,7 @@ const DEFAULTS = {
     theme: 'dark', // 'dark' (the Jessups HQ glow look), 'light', or 'auto' = light by day, dark at night
     chimeVolume: 0.8,
     autoUpdate: true, // fetch updates from GitHub by itself every hour
-    arloOff: true, // Arlo left off the Cameras tab for now (turn back on in Settings → Cameras)
+    arloOff: false, // true = Arlo left off the Cameras tab
     arloOpen: 'web', // 'web' = Arlo's website, 'app' = the Arlo app
     arloDirect: null, // Cameras tab opens Arlo's website straight away (null = when Arlo is the only camera)
     // Brands the hub leaves completely alone. Twinkly is off by default: the light show runs it from elsewhere,
