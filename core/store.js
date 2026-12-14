@@ -16,7 +16,7 @@ const DEFAULTS = {
     dimLevel: 0.75,
     subnet: '', // e.g. "192.168.1" to override auto-detect
     scanEveryMinutes: 15,
-    theme: 'auto', // 'auto' = light by day, dark during the night hours; or 'light' / 'dark'
+    theme: 'dark', // 'dark' (the Jessups HQ glow look), 'light', or 'auto' = light by day, dark at night
     chimeVolume: 0.8,
     autoUpdate: true, // fetch updates from GitHub by itself every hour
     arloDirect: null, // Cameras tab opens Arlo's website straight away (null = when Arlo is the only camera)
@@ -41,7 +41,10 @@ function load() {
     data = {};
   }
   data.devices = data.devices || {};
-  data.settings = Object.assign({}, DEFAULTS.settings, data.settings || {});
+  const had = data.settings || {};
+  data.settings = Object.assign({}, DEFAULTS.settings, had);
+  // Once: hubs saved before dark became the default (theme 'auto') switch to the dark glow look.
+  if (!had.themeV) { if (data.settings.theme === 'auto') data.settings.theme = 'dark'; data.settings.themeV = 2; }
   data.rooms = Array.isArray(data.rooms) ? data.rooms : DEFAULTS.rooms.slice();
   return data;
 }

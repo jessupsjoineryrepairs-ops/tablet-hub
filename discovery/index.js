@@ -82,6 +82,9 @@ async function scan(adapters, settings, log = () => {}) {
     if (s.manufacturer) h.manufacturer = s.manufacturer;
     if (s.model) h.model = s.model;
     h.server = s.server;
+    h.st = (h.st || []).concat(s.st || []);
+    if (s.nlId) h.nlId = s.nlId;
+    if (s.nlName) h.names.push(s.nlName);
     if (s.hue || /Hue/i.test(s.model || '')) h.ports.add(80);
     if (s.port) h.ports.add(s.port);
   }
@@ -102,7 +105,7 @@ async function scan(adapters, settings, log = () => {}) {
       const port = a.probePorts.find((p) => h.ports.has(p));
       if (!port) continue;
       try {
-        const d = await a.probe(ip, port, h.camera || { name: h.names[0], model: h.model });
+        const d = await a.probe(ip, port, h.camera || { name: h.names[0], model: h.model, st: h.st || [], nlId: h.nlId });
         if (d) { found.push(d); claimed.add(ip); return; }
       } catch (e) { /* not this brand */ }
     }

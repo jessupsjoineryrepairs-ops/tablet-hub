@@ -30,6 +30,15 @@ function fromInfo(dev, info) {
 const MODELS = { NL22: 'Nanoleaf Triangles', NL29: 'Nanoleaf Canvas', NL42: 'Nanoleaf Shapes', NL45: 'Nanoleaf Essentials',
   NL47: 'Nanoleaf Triangles', NL48: 'Nanoleaf Mini Triangles', NL52: 'Nanoleaf Elements', NL59: 'Nanoleaf Lines', NL62: 'Nanoleaf 4D', NL69: 'Nanoleaf Skylight' };
 function modelName(md) { return MODELS[String(md || '').toUpperCase().slice(0, 4)] || null; }
+// SSDP search types say the model before pairing: nanoleaf_aurora:light = the original triangle panels.
+function modelFromSt(sts) {
+  for (const st of sts || []) {
+    if (/^nanoleaf_aurora:/i.test(st)) return 'NL22';
+    const m = /^nanoleaf:(nl\d+)/i.exec(st);
+    if (m) return m[1].toUpperCase();
+  }
+  return null;
+}
 
 function device(ip, port, txt, name) {
   const idPart = String((txt && txt.id) || ip).toLowerCase().replace(/[^0-9a-z]/g, '');
@@ -42,6 +51,7 @@ function device(ip, port, txt, name) {
 
 module.exports = {
   name: 'nanoleaf',
+  _modelFromSt: modelFromSt,
   label: 'Nanoleaf',
   help: 'Hold the power button on the Nanoleaf controller for 5–7 seconds until the lights start flashing, then tap Pair within 30 seconds.',
 
@@ -53,7 +63,9 @@ module.exports = {
     // The API answers 401/403/404 without a token, which is enough to recognise it.
     const r = await net.request('GET', 'http://' + ip + ':' + (port || PORT) + '/api/v1/', { timeout: 1500 });
     if (![401, 403, 404].includes(r.status)) return null;
-    return device(ip, port, null, (hints && hints.name) || 'Nanoleaf');
+    const md = hints && modelFromSt(hints.st);
+    const txt = (md || (hints && hints.nlId)) ? { md: md || undefined, id: hints && hints.nlId } : null;
+    return device(ip, port, txt, (hints && hints.name) || 'Nanoleaf');
   },
 
   async refresh(dev) {

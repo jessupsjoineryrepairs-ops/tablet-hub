@@ -16,7 +16,8 @@ function tag(xml, name) { const m = new RegExp('<' + name + '>([^<]*)</' + name 
 
 async function search(wait = 2500) {
   const out = new Map(); // ip -> { server, locations:Set, st:Set }
-  const sts = ['ssdp:all', 'upnp:rootdevice'];
+  // Nanoleaf only answers searches for its own types, which also tell us the model.
+  const sts = ['ssdp:all', 'upnp:rootdevice', 'nanoleaf_aurora:light', 'nanoleaf:nl29', 'nanoleaf:nl42', 'nanoleaf:nl52', 'nanoleaf:nl59'];
   const replies = [];
   for (const st of sts) {
     const msg = 'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 2\r\nST: ' + st + '\r\n\r\n';
@@ -28,6 +29,8 @@ async function search(wait = 2500) {
     if (h.location) e.locations.add(h.location);
     if (h.st) e.st.add(h.st);
     if (h['hue-bridgeid']) e.hue = true;
+    if (h['nl-devicename']) e.nlName = h['nl-devicename'];
+    if (h['nl-deviceid']) e.nlId = h['nl-deviceid'];
     out.set(r.address, e);
   }
   // Read one description per device for a friendly name.

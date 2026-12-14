@@ -170,7 +170,7 @@
     $('date').textContent = now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
     $('topClock').textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
     var s = state.settings, level = Number(s.dimLevel || 0), night = isNightTime();
-    var theme = s.theme || 'auto';
+    var theme = s.theme || 'dark';
     var dark = theme === 'dark' || (theme === 'auto' && night);
     if (document.body.classList.contains('night') !== dark) document.body.classList.toggle('night', dark);
     var dim = $('dim');
@@ -1696,7 +1696,7 @@
         '<div class="row"><button class="btn primary" data-save-weather>Save weather</button></div>';
       h += '<h3>Night</h3><div class="field-grid">' +
         '<label>Night starts<input id="dimStart" type="time" value="' + esc(s.dimStart || '22:00') + '"></label><label>and ends<input id="dimEnd" type="time" value="' + esc(s.dimEnd || '07:00') + '"></label>' +
-        '<label>Colours<select id="theme">' + opt('auto', 'Light by day, dark at night', s.theme || 'auto') + opt('light', 'Always light', s.theme) + opt('dark', 'Always dark', s.theme) + '</select></label>' +
+        '<label>Colours<select id="theme">' + opt('dark', 'Dark with blue glow (like Jessups HQ)', s.theme || 'dark') + opt('auto', 'Light by day, dark at night', s.theme) + opt('light', 'Always light', s.theme) + '</select></label>' +
         '<label>Dim the screen at night<select id="dimLevel">' + opt(0, 'Don\'t dim', s.dimLevel) + opt(0.5, 'A little', s.dimLevel) + opt(0.75, 'Quite dark', s.dimLevel) + opt(0.9, 'Very dark', s.dimLevel) + '</select></label></div>' +
         '<div class="row"><button class="btn primary" data-save-general>Save</button></div>';
     } else if (tab === 'devices') {
