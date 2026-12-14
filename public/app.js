@@ -87,7 +87,7 @@
   }
   function askPin() {
     if (!pinNeeded()) return Promise.resolve();
-    if (pinWait) return pinWait.promise;
+    if (pinWait) { $('pinPad').className = 'sheet pin-sheet'; return pinWait.promise; } // already asking: make sure it shows
     pinWait = {};
     pinWait.promise = new Promise(function (resolve, reject) { pinWait.resolve = resolve; pinWait.reject = reject; });
     pinEntry = ''; renderPinDots();
@@ -116,15 +116,27 @@
     if (k !== 'ok') { if (pinEntry.length < 8) pinEntry += k; return renderPinDots(); }
     if (!pinEntry) return;
     var tried = pinEntry;
+    $('pinMsg').textContent = 'Checking…'; $('pinMsg').className = 'sub';
+    // Don't wait forever if the hub has stopped (Android sometimes stops Termux in the background).
+    var gaveUp = false;
+    var timer = setTimeout(function () {
+      gaveUp = true; pinEntry = ''; renderPinDots();
+      $('pinMsg').textContent = 'The hub isn\'t answering. It may have stopped: open Termux and start it again, then try once more.'; $('pinMsg').className = 'sub bad';
+    }, 8000);
     fetch('/api/pin/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: tried }) })
       .then(function (r) { return r.json(); })
       .then(function (j) {
+        clearTimeout(timer);
+        if (gaveUp) return;
         if (j.ok) { unlockToken = j.token; return endPin(true); }
         pinEntry = ''; renderPinDots();
         $('pinMsg').textContent = j.error || 'Wrong PIN.'; $('pinMsg').className = 'sub bad';
         var card = $('pinPad').querySelector('.pin-card');
         card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
-      }, function () { $('pinMsg').textContent = 'Can\'t reach the hub.'; });
+      }, function () {
+        clearTimeout(timer); pinEntry = ''; renderPinDots();
+        $('pinMsg').textContent = 'Can\'t reach the hub. It may have stopped: open Termux and start it again, then try once more.'; $('pinMsg').className = 'sub bad';
+      });
   });
   function act(id, action, value) {
     var d = state.devices[id];
