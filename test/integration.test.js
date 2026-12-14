@@ -28,7 +28,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
   const sim = require('../simulator/run').start();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-test-'));
   const hub = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: Object.assign({}, process.env, { HUB_PORT: PORT, HUB_DATA_DIR: dataDir, HUB_DISCOVERY_TARGET: '127.0.0.1', HUB_LOCAL_IP: '127.0.0.1', HUB_POLL_MS: 60000, HUB_EERO_API: 'http://127.0.0.40:8081', HUB_ARLO_AUTH: 'http://127.0.0.41:8081', HUB_ARLO_API: 'http://127.0.0.42:8081',
+    env: Object.assign({}, process.env, { HUB_PORT: PORT, HUB_DATA_DIR: dataDir, HUB_DISCOVERY_TARGET: '127.0.0.1', HUB_LOCAL_IP: '127.0.0.1', HUB_POLL_MS: 60000, HUB_EERO_API: 'http://127.0.0.40:8081', HUB_ARLO_AUTH: 'http://127.0.0.41:8081', HUB_ARLO_WEB: 'http://127.0.0.41:8081', HUB_ARLO_RETRY_MS: 200, HUB_ARLO_API: 'http://127.0.0.42:8081',
       HUB_SENSIBO_API: 'http://127.0.0.43:8081', HUB_ANTHROPIC_URL: 'http://127.0.0.44:8081', HUB_WU_API: 'http://127.0.0.45:8081', HUB_ARLO_MQTT: 'ws://127.0.0.42:8082/mqtt', HUB_LIVE_IDLE_MS: 3000, HUB_PHOTOS_ANY_HOST: '1',
       HUB_GOOGLE_ACCOUNTS: 'http://127.0.0.47:8081', HUB_GOOGLE_OAUTH: 'http://127.0.0.47:8081', HUB_GOOGLE_API: 'http://127.0.0.47:8081', HUB_SHOPPING_POLL_MS: 1000, HUB_PIN_TOKEN_MS: 4000, HUB_PIN_WAIT_MS: 1500 }),
     stdio: 'ignore',
@@ -190,8 +190,18 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
   await t.test('Arlo: log in with emailed code, cameras with pictures, arm and disarm', async () => {
     const wrongPw = await j('POST', '/api/accounts/arlo/login', { fields: { email: 'me@example.com', password: 'x' } });
     assert.strictEqual(wrongPw.ok, false);
+    assert.match(JSON.stringify(wrongPw), /Wrong email or password/);
+    // Arlo's bot check refuses twice in a row: it says the password wasn't checked.
+    const fake = sim.devices['127.0.0.41'];
+    fake.blockNext = 2;
+    const blocked = await j('POST', '/api/accounts/arlo/login', { fields: { email: 'me@example.com', password: 'arlo-pass' } });
+    assert.strictEqual(blocked.ok, false);
+    assert.match(JSON.stringify(blocked), /before your password was checked/);
+    // Refused once, then let through: the automatic retry logs in.
+    fake.blockNext = 1;
     const step1 = await j('POST', '/api/accounts/arlo/login', { fields: { email: 'me@example.com', password: 'arlo-pass' } });
     assert.strictEqual(step1.step, 'code', JSON.stringify(step1));
+    assert.strictEqual(fake.blockNext, 0, 'the block was used up by the first try');
     const step2 = await j('POST', '/api/accounts/arlo/verify', { code: '654321' });
     assert.ok(step2.ok, step2.error);
     const s = await j('GET', '/api/state');

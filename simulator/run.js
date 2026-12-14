@@ -448,6 +448,11 @@ function arloCloud(authIp, apiIp) {
   const ok = (data) => ({ meta: { code: 200 }, data });
   httpDevice(authIp, 8081, (req, reply, json) => {
     const u = new URL(req.url, 'http://x');
+    // Like Cloudflare's bot check: when blockNext is set, refuse before looking at the password.
+    if (u.pathname === '/api/auth' && st.blockNext > 0) {
+      st.blockNext--;
+      return reply(403, '<!DOCTYPE html><html><head><title>Just a moment...</title></head><body>cf challenge</body></html>', 'text/html');
+    }
     if (u.pathname === '/api/auth') {
       if (json.email !== 'me@example.com' || Buffer.from(json.password, 'base64').toString() !== 'arlo-pass') return reply(200, { meta: { code: 401, message: 'Wrong email or password' } });
       return reply(200, ok({ token: 'pending-token', userId: 'U1', authCompleted: false, expiresIn: 9999 }));

@@ -13,9 +13,20 @@ const store = require('../core/store');
 
 const AUTH = process.env.HUB_ARLO_AUTH || 'https://ocapi-app.arlo.com';
 const API = process.env.HUB_ARLO_API || 'https://myapi.arlo.com';
+const WEB = process.env.HUB_ARLO_WEB || 'https://my.arlo.com';
+const RETRY_MS = Number(process.env.HUB_ARLO_RETRY_MS || 5000);
 const MQTT_URL = process.env.HUB_ARLO_MQTT || 'wss://mqtt-cluster.arloxcld.com:443/mqtt';
 const ACCOUNT_ID = 'arlo-account';
 const UA = 'Mozilla/5.0 (Linux; Android 11; SM-T500) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+// Headers Chrome on Android sends with the Arlo website's own requests.
+const BROWSER = {
+  'sec-ch-ua': '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"', 'sec-ch-ua-mobile': '?1', 'sec-ch-ua-platform': '"Android"',
+};
+let agent = net.browserAgent();
+function freshAgent() { try { agent.destroy(); } catch (e) { /* already closed */ } agent = net.browserAgent(); }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const WRONG_PASSWORD = 'Wrong email or password. Check them (use the ones that work in the Arlo app) and try again.';
+const BLOCKED = 'Arlo\'s bot protection stopped the login before your password was checked, so your password may be fine. Wait 15 minutes, then try once with the email and password that work in the Arlo app.';
 const MODES = { standby: 'Disarmed', armHome: 'Armed (home)', armAway: 'Armed (away)' };
 
 const images = new Map(); // camera id -> { url, at, jpeg }
@@ -106,25 +117,60 @@ function keepCookies(headers) {
 
 function authHeaders() {
   const a = arloData();
-  const h = {
-    Accept: 'application/json, text/plain, */*', 'Accept-Language': 'en-GB,en;q=0.9', 'Cache-Control': 'no-cache',
+  const h = Object.assign({}, BROWSER, {
+    Accept: 'application/json, text/plain, */*', 'Accept-Encoding': 'gzip, deflate, br', 'Accept-Language': 'en-GB,en;q=0.9', 'Cache-Control': 'no-cache',
     'Content-Type': 'application/json', Origin: 'https://my.arlo.com', Referer: 'https://my.arlo.com/', 'User-Agent': UA,
-    'X-Service-Version': '3', 'X-User-Device-Automation-Name': 'QlJPV1NFUg==', 'X-User-Device-Id': a.deviceId, 'X-User-Device-Type': 'BROWSER',
-  };
+    'Auth-Version': '2', Source: 'arloCamWeb', 'X-Service-Version': '3',
+    'X-User-Device-Automation-Name': 'QlJPV1NFUg==', 'X-User-Device-Id': a.deviceId, 'X-User-Device-Type': 'BROWSER',
+    'Sec-Fetch-Site': 'same-site', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'empty',
+  });
   if (a.pendingToken || a.token) h.Authorization = b64(a.pendingToken || a.token);
   const c = cookieHeader();
   if (c) h.Cookie = c;
   return h;
 }
 
-async function auth(method, path, body) {
-  const r = await net.request(method, AUTH + path, { body, headers: authHeaders(), timeout: 15000 });
+// Visit the Arlo website first, as a browser would, so its bot check hands out its cookie.
+async function warmUp() {
+  try {
+    const r = await net.request('GET', WEB + '/', {
+      agent, timeout: 10000,
+      headers: Object.assign({}, BROWSER, {
+        Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Encoding': 'gzip, deflate, br',
+        'Accept-Language': 'en-GB,en;q=0.9', 'Upgrade-Insecure-Requests': '1', 'User-Agent': UA,
+        'Sec-Fetch-Site': 'none', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-User': '?1', 'Sec-Fetch-Dest': 'document',
+      }),
+    });
+    keepCookies(r.headers);
+  } catch (e) { /* the login itself will say if Arlo can't be reached */ }
+}
+
+function isBlocked(r) { return r.status === 403 || r.status === 429 || /cloudflare|challenge|cf-ray|just a moment/i.test(String(r.body || '').slice(0, 4000)); }
+
+// What Arlo sent back when it refused, for hub.log (never the password or a token).
+function logBlock(r, path) {
+  const title = (/<title>([^<]{0,120})<\/title>/i.exec(String(r.body || '')) || [])[1] || '';
+  console.log('[arlo] login refused at ' + path + ': HTTP ' + r.status + ', server ' + (r.headers.server || '?') +
+    ', cf-ray ' + (r.headers['cf-ray'] || '-') + (title ? ', page "' + title.trim() + '"' : ''));
+}
+
+async function auth(method, path, body, retried) {
+  const r = await net.request(method, AUTH + path, { body, headers: authHeaders(), timeout: 15000, agent });
   keepCookies(r.headers);
   const j = safeJson(r.body);
   if (!j) {
-    throw new Error(r.status === 403 || /cloudflare|challenge/i.test(r.body || '')
-      ? 'Arlo blocked the login from this tablet (their bot protection). Try again in a few minutes.'
-      : 'Arlo login failed (' + r.status + ')');
+    if (isBlocked(r)) {
+      logBlock(r, path);
+      if (!retried) {
+        // Once more on a fresh connection, after a pause and a fresh visit to the website.
+        freshAgent();
+        await sleep(RETRY_MS);
+        await warmUp();
+        return auth(method, path, body, true);
+      }
+      const e = new Error(BLOCKED); e.blocked = true; throw e;
+    }
+    throw new Error('Arlo login failed (' + r.status + ')');
   }
   if (j.meta && j.meta.code !== 200) {
     const err = new Error(j.meta.message || ('Arlo said: ' + j.meta.code));
@@ -143,7 +189,7 @@ async function api(method, path, body, extra) {
   }, extra || {});
   const c = cookieHeader();
   if (c) headers.Cookie = c;
-  const r = await net.request(method, API + path, { body, headers, timeout: 15000 });
+  const r = await net.request(method, API + path, { body, headers, timeout: 15000, agent });
   keepCookies(r.headers);
   const j = safeJson(r.body);
   if (r.status === 401 || (j && j.meta && (j.meta.code === 401 || j.meta.error === 9204))) {
@@ -199,7 +245,15 @@ module.exports = {
     if (!f.email || !f.password) throw new Error('Enter your Arlo email and password');
     const a = arloData();
     a.token = null; a.pendingToken = null;
-    const data = await auth('POST', '/api/auth', { email: String(f.email).trim(), password: b64(f.password), language: 'en', EnvSource: 'prod' });
+    await warmUp();
+    let data;
+    try {
+      data = await auth('POST', '/api/auth', { email: String(f.email).trim(), password: b64(f.password), language: 'en', EnvSource: 'prod' });
+    } catch (e) {
+      // Arlo itself answered and said no: the email or password is wrong.
+      if (!e.blocked && (e.code === 400 || e.code === 401 || /password|credential|email|incorrect|invalid/i.test(e.message))) throw new Error(WRONG_PASSWORD);
+      throw e;
+    }
     const t = data.accessToken || data;
     const mfaOff = /DISABLED|NONE/i.test(String(t.MFA_State || data.MFA_State || '')) || t.mfa === false;
     if (t.authCompleted || data.authCompleted || mfaOff) { saveToken(data); return Object.assign({ step: 'done' }, { device: await finishLogin() }); }
