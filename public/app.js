@@ -1197,14 +1197,20 @@
     var url = photoOrder[photoIdx++];
     var img = new Image();
     img.onload = function () {
-      var back = photoFront === 'photoA' ? 'photoB' : 'photoA';
-      var el = $(back);
-      el.style.backgroundImage = 'url("' + url + '")';
-      el.className = 'photo';
-      void el.offsetWidth;
-      el.className = 'photo show';
-      $(photoFront).className = 'photo';
-      photoFront = back;
+      var go = function () {
+        var back = photoFront === 'photoA' ? 'photoB' : 'photoA';
+        var el = $(back), old = $(photoFront);
+        el.style.transition = 'none';
+        el.className = 'photo';
+        el.style.backgroundImage = 'url("' + url + '")';
+        void el.offsetWidth;
+        el.style.transition = '';
+        el.className = 'photo kb show';
+        old.className = 'photo kb prev';   // stays fully visible underneath until the new photo has covered it
+        setTimeout(function () { if (photoFront === back) old.className = 'photo'; }, 2000);
+        photoFront = back;
+      };
+      if (img.decode) img.decode().then(go, go); else go();
     };
     img.src = url;
   }
