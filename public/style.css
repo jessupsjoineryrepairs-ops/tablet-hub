@@ -506,3 +506,8 @@ body.night .pin-dots span { background: #8fd3ff; box-shadow: 0 0 10px rgba(91,18
 body.night .toast { background: rgba(10,24,40,.95); border: 1px solid var(--fx-border); box-shadow: 0 0 18px rgba(43,134,207,.45), 0 10px 30px rgba(0,0,0,.5); }
 body.night .page-cameras { background: transparent; }
 body.night .page-home { background: transparent; }
+
+.cam-tile.arlo-offer { cursor: default; text-align: center; padding: 20px; }
+.cam-tile.arlo-offer .arlo-btns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
+.cam-tile.arlo-offer .btn { color: #18212b; }
+.cam-tile.arlo-offer .btn.primary { color: #fff; }
