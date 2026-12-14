@@ -107,10 +107,11 @@ body.night .btn.on { color: #9cc3ec; }
 
 /* ---------- Home ---------- */
 .page-home { padding-top: 0; overflow: hidden; background: #1b2430; }
-.photo { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: #1b2430 center/cover no-repeat; opacity: 0; transition: opacity 2s ease; }
+.photo { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: #1b2430 center/cover no-repeat; opacity: 0; transition: opacity 2s ease; isolation: isolate; }
 .photo.show { opacity: 1; animation: kb 40s linear forwards; }
-@keyframes kb { from { transform: scale(1); } to { transform: scale(1.08); } }
-.photo-shade { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: linear-gradient(90deg, rgba(0,0,0,.55) 0%, rgba(0,0,0,.2) 55%, rgba(0,0,0,.35) 100%); }
+.photo-blur { position: absolute; left: -40px; top: -40px; right: -40px; bottom: -40px; background: center/cover no-repeat; filter: blur(28px) brightness(.8); z-index: -1; }
+@keyframes kb { from { transform: scale(1); } to { transform: scale(1.05); } }
+.photo-shade { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: linear-gradient(90deg, rgba(0,0,0,.3) 0%, rgba(0,0,0,.05) 55%, rgba(0,0,0,.18) 100%); }
 .home-grid { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: flex; padding: 70px 26px 22px 34px; }
 .home-left { flex: 1; display: flex; flex-direction: column; min-width: 0; color: #fff; }
 .home-right { width: 400px; display: flex; flex-direction: column; margin-left: 24px; }

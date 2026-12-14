@@ -183,6 +183,7 @@
     var m = now.getHours() * 60 + now.getMinutes(), a = minutes(s.dimStart || '22:00'), b = minutes(s.dimEnd || '07:00');
     return a <= b ? (m >= a && m < b) : (m >= a || m < b);
   }
+  var lastBright = 0;
   function tick() {
     var now = new Date();
     $('time').textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[ap]\.?m\.?$/i, '');
@@ -192,6 +193,8 @@
     var theme = s.theme || 'dark';
     var dark = theme === 'dark' || (theme === 'auto' && night);
     if (document.body.classList.contains('night') !== dark) document.body.classList.toggle('night', dark);
+    // Daytime: screen at full brightness (Fully Kiosk). The night dimming is a dark layer on top.
+    try { if (window.fully && fully.setScreenBrightness && lastBright !== 255) { fully.setScreenBrightness(255); lastBright = 255; } } catch (e) {}
     var dim = $('dim');
     if (level > 0 && night && Date.now() > wakeUntil && !doorbellOpen()) { dim.className = 'dim'; dim.style.opacity = level; }
     else { dim.className = 'dim hidden'; }
@@ -934,7 +937,7 @@
   // marked as the wall tablet in Settings → Assistant). Phones use the microphone button.
   function isWall() {
     try { var v = localStorage.getItem('hubWall'); if (v === '1') return true; if (v === '0') return false; } catch (e) {}
-    return /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+    return /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || (screen.width >= 900 && window.innerWidth > window.innerHeight && /Android/i.test(navigator.userAgent));
   }
   // This page is open on the tablet itself (not a phone or computer).
   function onTablet() { return /^(localhost|127\.0\.0\.1)$/.test(location.hostname); }
@@ -1008,15 +1011,28 @@
       wakeUntil = Date.now() + 2 * 60000; tick();
     }
   }
+  var listenRetry = null;
   function startListening() {
+    clearTimeout(listenRetry);
     if (!window.HubVoice || !isWall() || voiceMuted || !(state.voice && state.voice.enabled !== false)) return;
-    if (!(state.voice.model && state.voice.model.ready)) { voiceStatus = { state: 'error', error: 'The speech model hasn\'t been downloaded yet.' }; renderWakeBtn(); return; }
+    // Check again in a little while if it couldn't start (model still downloading, microphone not allowed yet…).
+    var retry = function (ms) { clearTimeout(listenRetry); listenRetry = setTimeout(startListening, ms); };
+    if (!(state.voice.model && state.voice.model.ready)) {
+      voiceStatus = { state: 'error', error: 'Getting the speech model ready (about 40 MB)…' }; renderWakeBtn();
+      if (!(state.voice.download && state.voice.download.running)) api('POST', '/api/voice/model').catch(function () {});
+      return retry(15000);
+    }
     HubVoice.start({
       onWake: function () { wakeUp(); chirp(); pill('listen', 'Listening…', 8000); },
       onCommand: voiceCommand,
       onState: function (st) { voiceStatus = st; renderWakeBtn(); if ($('settings').className === 'sheet' && state.setTab === 'assistant' && $('vStatus')) $('vStatus').innerHTML = voiceStatusHtml(); },
-    }).catch(function () {});
+    }).catch(function () { retry(20000); });
   }
+  // The first touch is when Android lets a page use the microphone and sound: make sure listening is on.
+  document.addEventListener('pointerdown', function () {
+    if (voiceStatus.state === 'error' || voiceStatus.state === 'off') startListening();
+  }, true);
+  setInterval(function () { if (voiceStatus.state === 'error' || voiceStatus.state === 'off') startListening(); }, 60000);
   function renderWakeBtn() {
     var b = $('wakeBtn');
     if (!isWall() || !(state.voice && state.voice.enabled !== false)) { b.classList.add('hidden'); return; }
@@ -1190,22 +1206,42 @@
   // Photo slideshow (albums chosen in Settings → Home screen), crossfading between two layers.
   var photoTimer = null, photoOrder = [], photoIdx = 0, photoFront = 'photoA';
   function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  // Fit each photo to the screen: a photo whose shape is close to the screen's fills it (cropped,
+  // keeping the upper part where faces usually are); a very different shape (tall portraits, panoramas)
+  // is shown whole over a blurred copy of itself, so nobody gets their head cut off.
+  function fitPhoto(el, img, url) {
+    var sw = window.innerWidth || 1280, sh = window.innerHeight || 800;
+    var sr = sw / sh, pr = img.naturalWidth / img.naturalHeight;
+    var ratio = pr > sr ? pr / sr : sr / pr; // 1 = same shape
+    var blur = ratio > 1.3;
+    el.style.backgroundImage = 'url("' + url + '")';
+    el.style.backgroundSize = blur ? 'contain' : 'cover';
+    el.style.backgroundPosition = blur ? 'center' : (pr < sr ? 'center 30%' : 'center');
+    el.dataset.blur = blur ? '1' : '';
+    el.firstChild.style.backgroundImage = blur ? 'url("' + url + '")' : 'none';
+  }
   function nextPhoto() {
     var list = state.photos.photos || [];
-    if (!list.length) { $('photoA').className = 'photo'; $('photoB').className = 'photo'; return; }
+    if (!list.length) { $('photoA').classList.remove('show'); $('photoB').classList.remove('show'); return; }
     if (photoIdx >= photoOrder.length || photoOrder.length !== list.length) { photoOrder = shuffle(list.slice()); photoIdx = 0; }
     var url = photoOrder[photoIdx++];
     var img = new Image();
     img.onload = function () {
-      var back = photoFront === 'photoA' ? 'photoB' : 'photoA';
-      var el = $(back);
-      el.style.backgroundImage = 'url("' + url + '")';
-      el.className = 'photo';
-      void el.offsetWidth;
-      el.className = 'photo show';
-      $(photoFront).className = 'photo';
-      photoFront = back;
+      // Decode first, so the new photo is ready to paint before it starts to fade in (no flash).
+      (img.decode ? img.decode() : Promise.resolve()).catch(function () {}).then(function () {
+        var back = photoFront === 'photoA' ? 'photoB' : 'photoA';
+        var el = $(back), old = $(photoFront);
+        fitPhoto(el, img, url);
+        // The new photo fades in on top of the old one, which stays put underneath until it's fully covered.
+        el.style.transition = 'none'; el.classList.remove('show'); el.style.zIndex = 2; old.style.zIndex = 1;
+        void el.offsetWidth;
+        el.style.transition = '';
+        el.classList.add('show');
+        photoFront = back;
+        setTimeout(function () { if (photoFront === back) old.classList.remove('show'); }, 2300);
+      });
     };
+    img.onerror = function () { setTimeout(nextPhoto, 1000); };
     img.src = url;
   }
   function startPhotos() {

@@ -503,6 +503,10 @@ server.listen(PORT, HOST, async () => {
   weather.start();
   photos.start();
   google.start();
+  // Fetch the speech model by itself (and try again later if the internet isn't up yet), so "Hey Nova" just works.
+  const ensureModel = () => { if (!voice.modelInfo().ready && !voice.download.running) voice.downloadModel(); };
+  setTimeout(ensureModel, 3000);
+  setInterval(ensureModel, 30 * 60000);
   setInterval(() => { if (!scanState.running) registry.refreshAll(); }, POLL_MS);
 });
 
