@@ -240,7 +240,23 @@ Without a key, everything above stays free.
 
 ## Updating
 
-Settings ⚙ → **Check for updates**. Or in Termux: `cd tablet-hub && git pull`, then restart the tablet.
+The hub checks GitHub every 10 seconds (one small web request, no extra programs). Changes to the screens (anything
+under `public/`) go live straight away with no restart: open screens refresh themselves. Changes to the hub's own code
+restart it in about a second. You can also use Settings ⚙ → **More** → Check for updates now.
+
+## Keeping it running (one-time Android settings)
+
+The hub runs under a small supervisor (`start.sh`) that restarts it if it stops, restarts it if it hangs, keeps the
+tablet awake with a wake lock, and starts at boot (Termux:Boot) and whenever Termux is opened. Android can still kill
+Termux to save battery, so do these once:
+
+1. Settings → Apps → **Termux** → Battery → **Unrestricted** (not "Optimised"). Do the same for **Termux:Boot**.
+2. Open **Termux:Boot** once so Android lets it start at boot.
+3. Keep the Termux notification ("wake lock held"). Don't swipe it away or "force stop" Termux.
+4. In the Recent Apps view, long-press the Termux card and choose **Lock** (or the pin icon), so it isn't cleared.
+5. Android 12 and newer: Settings → Developer options → **Disable child process restrictions** (Android 14 and newer) or run
+   `adb shell settings put global settings_enable_monitor_phantom_procs false` once from a computer.
+6. Keep the tablet on its charger and set Wi-Fi to stay on while asleep (Wi-Fi → Advanced).
 
 ## Privacy and security
 
