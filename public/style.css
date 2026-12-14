@@ -163,7 +163,6 @@ body.night .room-btn svg { color: #9cc3ec; }
 .shop-count { font-size: 30px; font-weight: 800; }
 .shop-count small { font-size: 15px; color: var(--muted); font-weight: 600; }
 .shop-peek { color: var(--muted); font-size: 14px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.swipe-hint { position: absolute; right: 26px; bottom: 8px; color: rgba(255,255,255,.75); font-size: 13px; font-weight: 700; }
 .empty-hint { color: var(--muted); font-size: 14px; }
 
 /* ---------- Rooms ---------- */
@@ -517,3 +516,7 @@ body.night .page-home { background: transparent; }
 .cam-tile.arlo-offer .btn.primary { color: #fff; }
 .room-card.room-new { border-style: dashed; display: flex; flex-direction: column; justify-content: center; }
 .room-card.room-new .rn { color: var(--brand); }
+
+/* Home screen: cards that only say "set this up in Settings" are hidden, so the photo and clock stay clean.
+   (Setup prompts still appear in Settings.) */
+.home-right .card:has(.empty-hint) { display: none; }
