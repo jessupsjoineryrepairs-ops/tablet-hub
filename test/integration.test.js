@@ -369,7 +369,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.notStrictEqual(sim.devices['127.0.0.10'].mode, 'off');
     // What was sent to Claude
     const req1 = claude.requests[0];
-    assert.strictEqual(req1.body.model, 'claude-opus-5-5');
+    assert.strictEqual(req1.body.model, 'claude-sonnet-5-5');
     assert.strictEqual(req1.body.fallbacks, 'default');
     assert.match(req1.headers['anthropic-beta'], /server-side-fallback-2026-07-01/);
     assert.deepStrictEqual(req1.body.output_config, { effort: 'medium' });

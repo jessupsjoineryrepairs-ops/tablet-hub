@@ -262,7 +262,9 @@ class Assistant {
     else {
       lines.push('Calendars: ' + JSON.stringify(g.calendars.filter((c) => c.writable).map((c) => ({ id: c.id, name: c.name, main: c.primary || undefined }))));
       if (!g.events.length) lines.push('(nothing on)');
-      for (const e of g.events.slice(0, 80)) {
+      const horizon = Date.now() + 14 * 86400000, dayStart = new Date().setHours(0, 0, 0, 0);
+      const upcoming = g.events.filter((e) => { const t = new Date(e.allDay ? e.end + 'T00:00:00' : e.end).getTime(); const st = new Date(e.allDay ? e.start + 'T00:00:00' : e.start).getTime(); return t > dayStart && st < horizon; });
+      for (const e of upcoming.slice(0, 80)) {
         lines.push(JSON.stringify({ id: e.id, calendar_id: e.calendarId, calendar: e.calendar, title: e.title, allDay: e.allDay || undefined, start: e.start, end: e.end, location: e.location || undefined }));
       }
     }

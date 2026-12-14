@@ -19,7 +19,7 @@ const SCOPES = [
   'https://www.googleapis.com/auth/calendar.readonly',
   'https://www.googleapis.com/auth/tasks',
 ];
-const DAYS_AHEAD = 14;
+const DAYS_AHEAD = 70; // enough for this month's grid and the next
 
 function settings() {
   const db = store.load();
@@ -162,8 +162,10 @@ class Google extends EventEmitter {
 
   async loadEvents() {
     if (!this.calendarList.length) await this.loadCalendars();
-    const from = new Date(); from.setHours(0, 0, 0, 0);
-    const to = new Date(from.getTime() + DAYS_AHEAD * 86400000);
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const from = new Date(today.getFullYear(), today.getMonth(), 1); // from the start of this month, for the month view
+    from.setDate(1 - ((from.getDay() + 6) % 7)); // back to the Monday that starts the first week shown
+    const to = new Date(today.getTime() + DAYS_AHEAD * 86400000);
     const all = [];
     for (const c of this.calendarList.filter((x) => this._shown(x))) {
       const j = await this.call('GET', '/calendar/v3/calendars/' + encodeURIComponent(c.id) + '/events?' + form({

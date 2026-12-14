@@ -477,11 +477,29 @@
     }
     act(id, a, v);
   });
+  // Sliders send while they are dragged, so lights follow your finger. At most one request per device is in
+  // flight; while it runs only the newest slider value is kept and sent next, so commands never pile up or arrive out of order.
+  var slideBusy = {}, slidePending = {};
+  function slideSend(id, action, value) {
+    var k = id + '|' + action, d = state.devices[id];
+    if (d && action === 'brightness') d.state = Object.assign({}, d.state, { on: true, brightness: value });
+    if (slideBusy[k]) { slidePending[k] = value; return; }
+    slideBusy[k] = true;
+    var done = function () {
+      slideBusy[k] = false;
+      if (slidePending[k] != null) { var v = slidePending[k]; delete slidePending[k]; slideSend(id, action, v); }
+    };
+    act(id, action, value).then(done, done);
+  }
+  $('sheetBody').addEventListener('input', function (e) {
+    var t = e.target;
+    if (t.getAttribute && t.getAttribute('data-range')) slideSend(state.openId, t.getAttribute('data-range'), Number(t.value));
+  });
   $('sheetBody').addEventListener('change', function (e) {
     // "+ New room…" asks for the name straight away and saves.
     if (e.target.id === 'roomSelect' && e.target.value === '__new') { var sv = document.querySelector('[data-act="saveName"]'); if (sv) sv.click(); return; }
     var t = e.target;
-    if (t.getAttribute('data-range')) { act(state.openId, t.getAttribute('data-range'), Number(t.value)); t.blur(); }
+    if (t.getAttribute('data-range')) { slideSend(state.openId, t.getAttribute('data-range'), Number(t.value)); t.blur(); }
     if (t.hasAttribute('data-color')) { act(state.openId, 'color', t.value); t.blur(); }
   });
 
@@ -1703,11 +1721,13 @@
     if (dateStr === tom) return 'Tomorrow';
     return d.toLocaleDateString([], { weekday: 'long' });
   }
+  // Full-screen month calendar: every day of the month with its events, and the chosen day's list on the right.
   function renderCalendar() {
     var g = state.google;
     if (!g.signedIn) { $('calBody').innerHTML = connectCard('Calendar'); return; }
-    var days = [], byDay = {};
-    for (var i = 0; i < 14; i++) days.push(ymd(new Date(Date.now() + i * 86400000)));
+    var now = new Date(), todayStr = ymd(now);
+    var m = new Date(now.getFullYear(), now.getMonth() + (state.calMonth || 0), 1);
+    var byDay = {};
     g.events.forEach(function (e) {
       // An all-day event over several days shows on each of them.
       if (e.allDay) {
@@ -1715,35 +1735,43 @@
         for (var d = s; d < end; d = new Date(d.getTime() + 86400000)) (byDay[ymd(d)] = byDay[ymd(d)] || []).push(e);
       } else (byDay[eventDay(e)] = byDay[eventDay(e)] || []).push(e);
     });
-    var h = '<div class="page-head"><h2>Calendar</h2><span class="sub">Next two weeks · ' + esc(g.calendars.filter(function (c) { return c.shown; }).map(function (c) { return c.name; }).join(', ')) + '</span>' +
-      '<span class="spacer"></span><button class="btn primary" data-add-event>＋ Add event</button></div>';
-    h += '<div class="cal-wrap"><div class="cal-days">' + days.map(function (d) {
-      var n = (byDay[d] || []).length, dt = new Date(d + 'T12:00:00');
-      return '<button data-day="' + d + '" class="' + (state.calDay === d ? 'sel' : '') + '"><b>' + dt.getDate() + '</b><span>' + esc(dayLabel(d).slice(0, dayLabel(d) === 'Tomorrow' || dayLabel(d) === 'Today' ? 9 : 3)) + '</span>' + (n ? '<i>' + n + '</i>' : '') + '</button>';
-    }).join('') + '</div><div class="cal-list" id="calList">';
-    var shown = days.filter(function (d, i) { return i < 2 || (byDay[d] || []).length; });
-    h += shown.map(function (d) {
-      var evs = byDay[d] || [];
-      return '<div class="card daybox" id="day-' + d + '"><div class="daybox-head">' + esc(dayLabel(d)) + '<span class="muted" style="font-weight:600;margin-left:8px">' +
-        esc(new Date(d + 'T12:00:00').toLocaleDateString([], { day: 'numeric', month: 'long' })) + '</span>' + (evs.length ? '<span class="chip">' + evs.length + '</span>' : '') + '</div>' +
-        (evs.length ? evs.map(function (e) {
-          return '<div class="slot"><div class="when">' + (e.allDay ? 'All day' : esc(hm(new Date(e.start))) + '<small>to ' + esc(hm(new Date(e.end))) + '</small>') + '</div>' +
-            '<span class="bar" style="background:' + esc(e.color) + '"></span><div class="what"><b>' + esc(e.title) + '</b><span>' + esc([e.location, e.calendar].filter(Boolean).join(' · ')) + '</span></div>' +
-            (e.writable ? '<button class="del" data-del-event="' + esc(e.id) + '" data-cal="' + esc(e.calendarId) + '" aria-label="Delete">×</button>' : '') + '</div>';
-        }).join('') : '<div class="slot none">Nothing on</div>') + '</div>';
-    }).join('');
-    h += (g.error ? '<div class="error">' + esc(g.error) + '</div>' : '') + '</div></div>';
+    if (!state.calDay || state.calDay.slice(0, 7) !== ymd(m).slice(0, 7)) state.calDay = (state.calMonth || 0) === 0 ? todayStr : ymd(m);
+    var start = new Date(m.getFullYear(), m.getMonth(), 1);
+    start = new Date(start.getFullYear(), start.getMonth(), 1 - ((start.getDay() + 6) % 7)); // Monday on or before the 1st
+    var weeks = Math.ceil((((new Date(m.getFullYear(), m.getMonth() + 1, 0)).getDate()) + ((new Date(m.getFullYear(), m.getMonth(), 1).getDay() + 6) % 7)) / 7);
+    var h = '<div class="mcal"><div class="mcal-main"><div class="mcal-head"><button class="btn" data-cal-prev aria-label="Previous month">‹</button>' +
+      '<h2>' + esc(m.toLocaleDateString([], { month: 'long', year: 'numeric' })) + '</h2><button class="btn" data-cal-next aria-label="Next month">›</button>' +
+      '<button class="btn" data-cal-today>Today</button><span class="spacer"></span><button class="btn primary" data-add-event>＋ Add event</button></div>' +
+      '<div class="mcal-dow">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (x) { return '<span>' + x + '</span>'; }).join('') + '</div>' +
+      '<div class="mcal-grid" style="grid-template-rows:repeat(' + weeks + ',1fr)">';
+    for (var i = 0; i < weeks * 7; i++) {
+      var dt = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i), d = ymd(dt), evs = byDay[d] || [];
+      h += '<button data-day="' + d + '" class="mcal-cell' + (dt.getMonth() !== m.getMonth() ? ' other' : '') + (d === todayStr ? ' today' : '') + (d === state.calDay ? ' sel' : '') + '">' +
+        '<b>' + dt.getDate() + '</b>' + evs.slice(0, 3).map(function (e) {
+          return '<span class="mcal-ev" style="border-left-color:' + esc(e.color) + '">' + (e.allDay ? '' : esc(hm(new Date(e.start)).replace(/ ?([ap])m$/i, '$1').toLowerCase()) + ' ') + esc(e.title) + '</span>';
+        }).join('') + (evs.length > 3 ? '<span class="mcal-more">+' + (evs.length - 3) + ' more</span>' : '') + '</button>';
+    }
+    h += '</div></div><div class="mcal-side card">';
+    var sel = byDay[state.calDay] || [];
+    h += '<div class="daybox-head">' + esc(dayLabel(state.calDay)) + '<span class="muted" style="font-weight:600;margin-left:8px">' +
+      esc(new Date(state.calDay + 'T12:00:00').toLocaleDateString([], { day: 'numeric', month: 'long' })) + '</span></div>' +
+      (sel.length ? sel.map(function (e) {
+        return '<div class="slot"><div class="when">' + (e.allDay ? 'All day' : esc(hm(new Date(e.start))) + '<small>to ' + esc(hm(new Date(e.end))) + '</small>') + '</div>' +
+          '<span class="bar" style="background:' + esc(e.color) + '"></span><div class="what"><b>' + esc(e.title) + '</b><span>' + esc([e.location, e.calendar].filter(Boolean).join(' · ')) + '</span></div>' +
+          (e.writable ? '<button class="del" data-del-event="' + esc(e.id) + '" data-cal="' + esc(e.calendarId) + '" aria-label="Delete">×</button>' : '') + '</div>';
+      }).join('') : '<div class="slot none">Nothing on</div>') +
+      '<div style="padding:12px 16px"><button class="btn" data-add-event>＋ Add to this day</button></div></div></div>' +
+      (g.error ? '<div class="error">' + esc(g.error) + '</div>' : '');
     $('calBody').innerHTML = h;
   }
   $('calBody').addEventListener('click', function (e) {
     var b;
+    if (e.target.closest('[data-cal-prev]')) { state.calMonth = (state.calMonth || 0) - 1; return renderCalendar(); }
+    if (e.target.closest('[data-cal-next]')) { state.calMonth = (state.calMonth || 0) + 1; return renderCalendar(); }
+    if (e.target.closest('[data-cal-today]')) { state.calMonth = 0; state.calDay = null; return renderCalendar(); }
     if ((b = e.target.closest('[data-day]'))) {
       state.calDay = b.getAttribute('data-day');
-      var box = $('day-' + state.calDay);
-      renderCalendar();
-      if (box) $('day-' + state.calDay).scrollIntoView({ behavior: 'smooth', block: 'start' });
-      else openEventSheet(state.calDay);
-      return;
+      return renderCalendar();
     }
     if (e.target.closest('[data-add-event]')) return openEventSheet(state.calDay);
     if ((b = e.target.closest('[data-del-event]'))) {

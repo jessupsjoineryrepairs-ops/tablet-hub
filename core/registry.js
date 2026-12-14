@@ -238,10 +238,15 @@ class Registry extends EventEmitter {
       // Pairing can add child devices (e.g. Hue lights).
       if (result && Array.isArray(result.children)) for (const c of result.children) this.upsert(c);
       if (result && result.removeChild) this.remove(result.removeChild);
+      // Show the new value straight away; the real state is read back in the background afterwards,
+      // so the screen (and a dragged brightness slider) never waits for a second round trip to the light.
+      if (action === 'brightness' && value != null && dev.state) dev.state = Object.assign({}, dev.state, { on: true, brightness: Math.round(Number(value)) });
+      else if (action === 'power' && dev.state) dev.state = Object.assign({}, dev.state, { on: !!value });
       if (!(result && result.skipRefresh)) {
         const target = dev.parentId ? this.devices.get(dev.parentId) || dev : dev;
         // A child (e.g. a Hue light) gets its new state through its parent's refresh.
-        await this.refresh(target, true);
+        if (action === 'brightness') setTimeout(() => { this.refresh(target, true).then(() => this.emit('change', dev), () => {}); }, 400);
+        else await this.refresh(target, true);
       }
       this._persist(dev);
       this.emit('change', dev);
