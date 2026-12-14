@@ -154,6 +154,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     const d = (await j('GET', '/api/state')).devices.find((x) => x.id === id);
     assert.strictEqual(d.needs, null);
     assert.strictEqual(d.state.effects.length, 3);
+    assert.strictEqual(d.name, 'Nanoleaf Shapes', 'named from its model (NL42) once paired');
   });
 
   await t.test('eero: log in with a code, group a phone and a Mac, switch their internet off and on', async () => {
