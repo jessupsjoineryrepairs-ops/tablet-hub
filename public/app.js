@@ -867,6 +867,7 @@
   document.addEventListener('visibilitychange', keepAwake);
   document.addEventListener('pointerdown', keepAwake, true);
   keepAwake();
+  setInterval(keepAwake, 60000); // Android can drop the lock quietly (e.g. after power saving); ask again
   var voiceStatus = { state: 'off' }, pillTimer = null, voiceMuted = false;
   try { voiceMuted = localStorage.getItem('hubVoiceMuted') === '1'; } catch (e) {}
   function pill(kind, text, ms) {
@@ -1324,7 +1325,10 @@
     var s = state.settings.arloDirect;
     return arloViaWeb() && (s != null ? !!s : !wallCameras().length);
   }
+  // The Arlo app itself, for tablets where Arlo's website won't load. If the app isn't installed, Chrome opens the website.
+  var ARLO_APP = 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.arlo.app;S.browser_fallback_url=' + encodeURIComponent(ARLO_WEB) + ';end';
   function openArloWeb() {
+    if (state.settings.arloOpen === 'app') { location.href = ARLO_APP; return; }
     if (!localStorage.getItem('arloWebSeen')) {
       localStorage.setItem('arloWebSeen', '1');
       toast('Log in on Arlo\'s page once. Press ◁ Back to come back to the hub.');
@@ -1743,7 +1747,9 @@
         h += '<h3>Arlo</h3><div class="sub">Arlo cameras show on Arlo\'s own page (Arlo doesn\'t let the hub log in itself). Log in there once; press ◁ Back to return to the hub. Doorbell rings come through the Arlo app\'s notifications.</div>' +
           '<div class="field-grid"><label>When I tap Cameras<select id="arloDirect">' +
           opt('auto', 'Go straight to Arlo if it\'s my only camera', ad) + opt('yes', 'Always go straight to Arlo', ad) + opt('no', 'Show the camera wall (with an Arlo tile)', ad) +
-          '</select></label></div><div class="row"><button class="btn primary" data-save-arlo>Save</button><button class="btn" data-arlo-web>Open Arlo now</button></div>';
+          '</select></label><label>Open Arlo with<select id="arloOpen">' +
+          opt('web', 'Arlo\'s website', s.arloOpen || 'web') + opt('app', 'The Arlo app (if the website gets stuck)', s.arloOpen || 'web') +
+          '</select></label></div><div class="sub">The Arlo app only opens while the hub isn\'t pinned: Android\'s pinning stops other apps opening.</div><div class="row"><button class="btn primary" data-save-arlo>Save</button><button class="btn" data-arlo-web>Open Arlo now</button></div>';
       }
       h += '<h3>Doorbell</h3><div class="sub">When the Arlo doorbell rings, the tablet wakes, plays a chime and shows who\'s there (also on any phone with this page open).</div>' +
         '<label class="block">Chime volume<input id="chimeVol" type="range" min="0" max="1" step="0.1" value="' + esc(s.chimeVolume != null ? s.chimeVolume : 0.8) + '"></label>' +
@@ -1930,7 +1936,7 @@
     }
     if (b.hasAttribute('data-save-arlo')) {
       var v = $('arloDirect').value;
-      return api('POST', '/api/settings', { arloDirect: v === 'auto' ? null : v === 'yes' }).then(function () { toast('Saved'); }, fail);
+      return api('POST', '/api/settings', { arloDirect: v === 'auto' ? null : v === 'yes', arloOpen: $('arloOpen').value }).then(function () { toast('Saved'); }, fail);
     }
     if (b.hasAttribute('data-arlo-web')) return openArloWeb();
     if (b.hasAttribute('data-save-chime')) return api('POST', '/api/settings', { chimeVolume: Number($('chimeVol').value) }).then(function () { toast('Saved'); }, fail);
