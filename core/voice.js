@@ -142,7 +142,7 @@ class Voice extends EventEmitter {
     const s = settings();
     return {
       name: s.name, enabled: s.enabled, speak: s.speak, volume: s.volume, wakeScreen: s.wakeScreen, anyWords: s.anyWords,
-      aliases: s.aliases, cloudKey: !!s.deepgramKey, model: this.modelInfo(), download: this.download, unheard: this.unheardNames(),
+      aliases: s.aliases, cloudKey: !!s.deepgramKey, ttsVoice: s.ttsVoice || 'aura-2-thalia-en', model: this.modelInfo(), download: this.download, unheard: this.unheardNames(),
     };
   }
 
@@ -156,6 +156,7 @@ class Voice extends EventEmitter {
       s.name = n;
     }
     for (const k of ['enabled', 'speak', 'wakeScreen', 'anyWords']) if (typeof body[k] === 'boolean') s[k] = body[k];
+    if (typeof body.ttsVoice === 'string' && /^aura(-2)?-[a-z]+-en$/.test(body.ttsVoice)) s.ttsVoice = body.ttsVoice;
     if (typeof body.deepgramKey === 'string') s.deepgramKey = body.deepgramKey.trim() || null;
     if (body.volume != null && !isNaN(body.volume)) s.volume = clamp(Number(body.volume), 0, 1);
     if (Array.isArray(body.aliases)) {
@@ -206,6 +207,29 @@ class Voice extends EventEmitter {
     const j = JSON.parse(r.body);
     const alt = (((j.results || {}).channels || [])[0] || {}).alternatives;
     return String((alt && alt[0] && alt[0].transcript) || '').trim();
+  }
+
+  // Natural speech (Deepgram Aura): text in, MP3 out. Throws if there's no key or the service fails.
+  speak(text) {
+    const key = settings().deepgramKey;
+    if (!key) return Promise.reject(new Error('No Deepgram key saved'));
+    const model = /^aura(-2)?-[a-z]+-en$/.test(settings().ttsVoice || '') ? settings().ttsVoice : 'aura-2-thalia-en';
+    text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 1500);
+    if (!text) return Promise.reject(new Error('Nothing to say'));
+    return new Promise((resolve, reject) => {
+      const body = JSON.stringify({ text });
+      const rq = require('https').request('https://api.deepgram.com/v1/speak?encoding=mp3&model=' + model, {
+        method: 'POST', timeout: 8000,
+        headers: { Authorization: 'Token ' + key, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
+      }, (r) => {
+        const chunks = [];
+        r.on('data', (c) => chunks.push(c));
+        r.on('end', () => (r.statusCode === 200 ? resolve(Buffer.concat(chunks)) : reject(new Error('Deepgram voice said ' + r.statusCode))));
+      });
+      rq.on('timeout', () => rq.destroy(new Error('Voice timed out')));
+      rq.on('error', reject);
+      rq.end(body);
+    });
   }
 
   // Words the speech model can hear (null until the model has been downloaded and read).

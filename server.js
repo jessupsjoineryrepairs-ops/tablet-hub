@@ -418,6 +418,14 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true, text });
       } catch (e) { return send(res, 502, { ok: false, error: e.message }); }
     }
+    if (p === '/api/voice/speak' && req.method === 'POST') {
+      try {
+        const body = await readBody(req);
+        const mp3 = await voice.speak(body.text);
+        res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': mp3.length, 'Cache-Control': 'no-store' });
+        return res.end(mp3);
+      } catch (e) { return send(res, 502, { ok: false, error: e.message }); }
+    }
     m = /^\/api\/voice\/(command|confirm|settings|model)$/.exec(p);
     if (m && req.method === 'POST') {
       const body = await readBody(req);
