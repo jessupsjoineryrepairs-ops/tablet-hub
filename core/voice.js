@@ -312,7 +312,7 @@ class Voice extends EventEmitter {
 
   // ---- Commands ----
   // text: what was heard after the wake word. source: which screen (so "yes" answers its own question).
-  async command(text, source) {
+  async command(text, source, onlyKnown) {
     source = String(source || 'tablet').slice(0, 64);
     text = String(text || '').trim().slice(0, 300);
     this._expire();
@@ -324,6 +324,8 @@ class Voice extends EventEmitter {
     if (mine) this.pending.delete(mine[0]); // something new instead of an answer counts as "no"
 
     const intent = intents.parse(text, this.context());
+    // The caller has something smarter for requests the built-in matcher doesn't know (Claude): hand those back untouched.
+    if (onlyKnown && intent.intent === 'unknown' && !intent.reason && !intent.missing && !intent.suggestion) return { ok: false, unhandled: true, heard: text, speak: false };
     let out;
     try {
       out = await this._do(intent, source);

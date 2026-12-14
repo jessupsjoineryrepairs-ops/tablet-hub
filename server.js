@@ -403,7 +403,7 @@ const server = http.createServer(async (req, res) => {
     if (m && req.method === 'POST') {
       const body = await readBody(req);
       try {
-        if (m[1] === 'command') return send(res, 200, Object.assign({ ok: true }, await voice.command(body.text, body.source)));
+        if (m[1] === 'command') return send(res, 200, Object.assign({ ok: true }, await voice.command(body.text, body.source, !!body.onlyKnown)));
         if (m[1] === 'confirm') return send(res, 200, await voice.confirm(String(body.id || ''), !!body.yes));
         if (m[1] === 'model') return send(res, 200, { ok: true, download: voice.downloadModel() });
         return send(res, 200, Object.assign({ ok: true }, voice.configure(body)));
@@ -431,7 +431,7 @@ const server = http.createServer(async (req, res) => {
         }
         if (m[1] === 'reset') { assistant.reset(String(body.conv || 'tablet')); return send(res, 200, { ok: true }); }
         const conv = String(body.conv || 'tablet').slice(0, 64);
-        const out = m[1] === 'chat' ? await assistant.chat(conv, body.text) : await assistant.confirm(conv, body.yes);
+        const out = m[1] === 'chat' ? await assistant.chat(conv, body.text, !!body.fast) : await assistant.confirm(conv, body.yes);
         return send(res, 200, Object.assign({ ok: true }, out));
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }

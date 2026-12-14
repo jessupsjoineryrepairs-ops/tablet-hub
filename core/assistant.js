@@ -437,7 +437,7 @@ class Assistant {
   reset(id) { this.convs.delete(id); }
 
   // Someone said something. Returns { reply, done[], confirm? }
-  async chat(convId, text) {
+  async chat(convId, text, fast) {
     text = String(text || '').trim().slice(0, 2000);
     if (!text) throw new Error('Say or type something first');
     this._client(); // fail early (no key) before anything is added to the conversation
@@ -447,6 +447,7 @@ class Assistant {
       await this._finishPending(conv, false);
     }
     conv.done = [];
+    conv.fast = !!fast; // spoken requests: short answers, less thinking
     conv.messages.push({ role: 'user', content: [{ type: 'text', text: '<home>\n' + this.snapshot() + '\n</home>' }, { type: 'text', text }] });
     return this._loop(conv);
   }
@@ -483,11 +484,11 @@ class Assistant {
       try {
         const request = (withSearch) => client.beta.messages.create({
           model,
-          max_tokens: 16000,
+          max_tokens: conv.fast ? 1500 : 16000,
           system: SYSTEM,
           tools: withSearch ? TOOLS.concat([{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }]) : TOOLS,
           messages: conv.messages,
-          output_config: { effort: 'medium' },
+          output_config: { effort: conv.fast ? 'low' : 'medium' },
           cache_control: { type: 'ephemeral' },
           // If Claude declines on safety grounds, the API retries on a suitable model.
           betas: ['server-side-fallback-2026-07-01'],
