@@ -401,6 +401,7 @@ const server = http.createServer(async (req, res) => {
       for (const k of allowed) if (k in body) db.settings[k] = body[k];
       if (['auto', 'light', 'dark'].indexOf(body.theme) >= 0) db.settings.theme = body.theme;
       if (body.chimeVolume != null && !isNaN(body.chimeVolume)) db.settings.chimeVolume = Math.max(0, Math.min(1, Number(body.chimeVolume)));
+      if (body.arloDirect === null || typeof body.arloDirect === 'boolean') db.settings.arloDirect = body.arloDirect;
       if (body.wallCameras === null || Array.isArray(body.wallCameras)) db.settings.wallCameras = body.wallCameras ? body.wallCameras.map(String).slice(0, 30) : null;
       if (Array.isArray(body.rooms)) db.rooms = body.rooms.map((r) => String(r).trim().slice(0, 40)).filter(Boolean).slice(0, 30);
       store.save();

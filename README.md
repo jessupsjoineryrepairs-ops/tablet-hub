@@ -8,9 +8,8 @@ app does. No extra box.
   calendar, the shopping list count, your scenes, and a button for each room (including Outside).
 - **Rooms:** every device has two buttons: the big one switches it on and off, the right-hand one opens its colours,
   effects, brightness, heat pump settings, TV remote and so on.
-- **Cameras:** swipe left from the home page for a wall of live cameras. Battery Arlo cameras go live when you tap them,
-  when they see motion, or when the doorbell rings.
-- **Doorbell:** when the Arlo doorbell rings, the tablet wakes up, plays a chime and shows who's there.
+- **Cameras:** swipe left from the home page for a wall of live cameras (Tapo and other RTSP cameras). Arlo cameras open
+  on Arlo's own page from the Cameras tab.
 - **Calendar and shopping list:** your Google Calendar (see and add events) and a shopping list that is the same list as on
   your phone (Google Tasks).
 - **Talk to it:** say "Hey Nova" (or whatever name you choose), then "heat pump to 21", "add milk and eggs to the
@@ -27,7 +26,7 @@ app does. No extra box.
 | Heat pumps / air con | **Sensibo** (on/off, mode, temperature, fan, swing, "off in…" timer, room temperature and humidity; uses Sensibo's official online API with an API key) |
 | Speakers | Sonos, Google/Nest speakers, Chromecast |
 | TVs | Samsung (2016+), Roku and Roku TVs, Chromecast / Google TV |
-| Cameras | **Arlo** cameras and **battery doorbell** (live view, latest picture, battery, motion, doorbell ring, arm/disarm; needs your Arlo login), live video from any camera with RTSP: **Tapo**, Reolink, Eufy (RTSP on), Hikvision, Dahua/Amcrest, most ONVIF cameras |
+| Cameras | **Arlo** cameras and doorbell through Arlo's own page (Cameras tab), live video from any camera with RTSP: **Tapo**, Reolink, Eufy (RTSP on), Hikvision, Dahua/Amcrest, most ONVIF cameras |
 
 \* Govee and Yeelight: switch on **LAN Control** in their app first.
 
@@ -97,7 +96,10 @@ Do these in order. Steps 1–8 take about half an hour, most of it waiting for d
    - Pinning ends when the tablet restarts (after an update or a long power cut). The hub itself starts again by itself,
      but with Chrome the tablet opens on the Samsung home screen: tap the hub icon, tap the screen once, and pin it
      again (step 6.4).
-   - While pinned, the hub can't open other apps (such as the Arlo app button in a camera window).
+   - While pinned, the hub can't open other apps (such as the Arlo app button in a camera window). Arlo's own page
+     (Cameras tab) opens inside the hub, so it still works. If it doesn't open while pinned, pin **Chrome** instead of
+     the hub icon: open `localhost:8080` in Chrome, then pin Chrome. The hub's Settings PIN still protects settings,
+     but someone could type a web address in Chrome's address bar.
    - The screen-lock PIN rarely shows, because the screen stays on. If it ever does, unlock it and the hub is still
      there, still pinned.
    - With Chrome, the doorbell and "Hey Nova" can't switch the screen on, which doesn't matter while it's always on.
@@ -135,15 +137,13 @@ Swipe left on the home page (or tap **Cameras** at the bottom).
   the camera's small stream on the wall and the sharp one when you tap a camera for full screen. The hub copies the
   camera's video without re-encoding it, so the tablet can show several at once. If a camera only sends H.265 video,
   switch it to H.264 in its app (the tablet's browser can't play H.265).
-- **Arlo** battery cameras show their latest picture and go live when you tap **▶ Live**, when they see motion (while the
-  camera page is open), or when the doorbell rings. They stop again after a few minutes, so the batteries last. Arlo's
-  live view takes a few seconds to start.
+- **Arlo:** Arlo blocks logins from anything that isn't an approved app or a real web browser, so the hub can't log in
+  to Arlo itself. Instead, the Cameras tab opens **Arlo's own page** (my.arlo.com) in the hub's window, with all your
+  Arlo cameras, the doorbell, live view and arm/disarm. Log in there once and Chrome remembers it. Press **◁ Back** to
+  return to the hub. If Arlo is your only camera, tapping Cameras goes straight there; otherwise the camera wall has a
+  green **Arlo** tile. Change this in Settings ⚙ → Cameras → Arlo.
+- **Arlo doorbell rings** come through the Arlo app's own notifications (the hub doesn't hear them).
 - Choose which cameras are on the wall, and their order: Settings ⚙ → Cameras.
-- **Doorbell:** connect Arlo (below). When someone presses the doorbell, the tablet wakes up, plays a ding-dong and shows
-  the doorbell's live view for 3 minutes (or until you tap Close). **Open Arlo app to talk** opens the Arlo app for
-  two-way talk. Phones with the dashboard open chime too. Settings ⚙ → Cameras has the chime volume and a **Test the
-  doorbell** button. The ring arrives through Arlo's cloud, the same way the Arlo website gets it, so it takes a second or
-  two and depends on Arlo not changing it.
 
 ## Calendar and shopping list (Google)
 
@@ -172,7 +172,7 @@ It needs your own free Google "app" so the hub can sign in. One-time setup, abou
 - **Tapo plugs and bulbs:** tap any Tapo tile and enter the email and password you use in the Tapo app. You only do this once; every Tapo device then works. The password is turned into a login key on the tablet and isn't saved.
 - **Tapo cameras:** these use a separate *camera account*. In the Tapo app: camera → ⚙ → Advanced settings → Camera Account. Then tap the camera tile here and enter that username and password.
 - **Nanoleaf:** tap the tile, hold the power button on the Nanoleaf controller for 5–7 seconds until the lights flash, then tap **Pair**.
-- **Arlo:** Settings ⚙ → Devices → **Connect Arlo**. Enter your Arlo email and password, then the code Arlo emails you. The cameras and the doorbell then appear on the camera wall, with their latest picture, battery and last motion, plus an arm/disarm tile. This goes through Arlo's cloud using the same calls as the Arlo website (Arlo has no official way to do it), so Arlo can break it with an update.
+- **Arlo:** nothing to set up in the hub. Tap **Cameras** and log in on Arlo's page once (see *Cameras and the doorbell*).
 - **Sensibo:** log in at home.sensibo.com, open the menu → **Account** → **API**, create a key and copy it.
   Then Settings ⚙ → Devices → **Connect Sensibo** and paste it. Each Sensibo gets a tile under *Heating and cooling*.
 - **eero, Wi-Fi groups and internet blocking:** Settings ⚙ → Devices → **Connect eero**. Enter the email or phone number of your eero account, then the code eero sends you. Then go to **Wi-Fi groups** → **New group**, name it (e.g. "Sam"), tick their phone and Mac, and save. The group gets a tile: tap it to switch their internet **off** or **on**. "Off" uses eero's pause: the devices stay on your Wi-Fi but can't reach the internet. Any Profiles you already made in the eero app appear as tiles too. This also goes through eero's cloud (no official API).

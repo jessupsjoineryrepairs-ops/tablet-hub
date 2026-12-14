@@ -963,7 +963,10 @@
   }
   $('tabs').addEventListener('click', function (e) {
     var b = e.target.closest('[data-tab]');
-    if (b) go(b.getAttribute('data-tab'));
+    if (!b) return;
+    // Tapping Cameras when Arlo is the camera system: straight to Arlo's page.
+    if (b.getAttribute('data-tab') === 'cameras' && arloDirect()) return openArloWeb();
+    go(b.getAttribute('data-tab'));
   });
   document.addEventListener('click', function (e) {
     var g = e.target.closest('[data-go]');
@@ -1301,6 +1304,23 @@
     return { video: video, stop: function () { stopped = true; clearTimeout(retry); if (hls) hls.destroy(); video.removeAttribute('src'); video.load(); if (video.parentNode) video.parentNode.removeChild(video); } };
   }
 
+  // Arlo through Arlo's own website: Arlo blocks the hub's own login, but a real browser is let in.
+  // The page opens in this same window (so it stays inside the pinned app); Back returns here.
+  var ARLO_WEB = 'https://my.arlo.com/';
+  function arloViaWeb() { var a = accountInfo('arlo'); return !a || !a.connected; }
+  function arloDirect() {
+    var s = state.settings.arloDirect;
+    return arloViaWeb() && (s != null ? !!s : !wallCameras().length);
+  }
+  function openArloWeb() {
+    if (!localStorage.getItem('arloWebSeen')) {
+      localStorage.setItem('arloWebSeen', '1');
+      toast('Log in on Arlo\'s page once. Press ◁ Back to come back to the hub.');
+      setTimeout(function () { location.href = ARLO_WEB; }, 2500);
+      return;
+    }
+    location.href = ARLO_WEB;
+  }
   var wall = { key: '', players: {}, arloLive: {}, timer: null };
   function wallCameras() {
     var cams = visibleDevices().filter(function (d) { return d.kind === 'camera' && !d.needs; });
@@ -1314,22 +1334,25 @@
   }
   function renderWall() {
     var cams = wallCameras();
-    var key = cams.map(function (d) { return d.id + (wall.arloLive[d.id] ? '+' : ''); }).join(',');
+    var arloTile = arloViaWeb();
+    var key = cams.map(function (d) { return d.id + (wall.arloLive[d.id] ? '+' : ''); }).join(',') + (arloTile ? ',arlo-web' : '');
     if (key === wall.key) { updateWallLabels(cams); return; }
     stopWall();
     wall.key = key;
-    var g = gridFor(cams.length), el = $('camWall');
+    var n = cams.length + (arloTile ? 1 : 0);
+    var g = gridFor(n), el = $('camWall');
     el.style.gridTemplateColumns = 'repeat(' + g.cols + ', 1fr)';
     el.style.gridTemplateRows = 'repeat(' + g.rows + ', 1fr)';
-    if (!cams.length) {
-      el.innerHTML = '<div class="cam-empty">No cameras yet.<br>Tapo and other cameras appear after a scan (then tap them to enter the camera account).<br>Arlo cameras and the doorbell appear after connecting Arlo in Settings → Devices.</div>';
+    if (!n) {
+      el.innerHTML = '<div class="cam-empty">No cameras yet.<br>Tapo and other cameras appear after a scan (then tap them to enter the camera account).</div>';
       return;
     }
     el.innerHTML = cams.map(function (d) {
       return '<div class="cam-tile" data-wall="' + esc(d.id) + '"><img data-snap="' + esc(d.id) + '" alt="">' +
         '<div class="cam-name"></div><div class="cam-msg hidden"></div>' +
         (isBattery(d) && canLive(d) && !wall.arloLive[d.id] ? '<button class="go-live" data-golive="' + esc(d.id) + '">▶ Live</button>' : '') + '</div>';
-    }).join('');
+    }).join('') + (arloTile ? '<button class="cam-tile arlo-web" data-arlo-web><span class="arlo-logo">arlo</span>' +
+      '<span class="arlo-text">Tap to see your Arlo cameras</span><span class="arlo-sub">Opens Arlo\'s page · ◁ Back returns here</span></button>' : '');
     cams.forEach(function (d) {
       var tile = el.querySelector('[data-wall="' + d.id + '"]');
       var img = tile.querySelector('img');
@@ -1381,6 +1404,7 @@
     if (state.page === 'cameras') renderWall();
   }
   $('camWall').addEventListener('click', function (e) {
+    if (e.target.closest('[data-arlo-web]')) return openArloWeb();
     var b = e.target.closest('[data-golive]');
     if (b) { e.stopPropagation(); return arloGoLive(b.getAttribute('data-golive')); }
     var t = e.target.closest('[data-wall]');
@@ -1664,7 +1688,7 @@
         '<label>Dim the screen at night<select id="dimLevel">' + opt(0, 'Don\'t dim', s.dimLevel) + opt(0.5, 'A little', s.dimLevel) + opt(0.75, 'Quite dark', s.dimLevel) + opt(0.9, 'Very dark', s.dimLevel) + '</select></label></div>' +
         '<div class="row"><button class="btn primary" data-save-general>Save</button></div>';
     } else if (tab === 'devices') {
-      h += '<h3>Accounts</h3><div class="sub">Arlo, eero and Sensibo only work through their own online accounts.</div><div id="accountsList">' + accountsHtml() + '</div>';
+      h += '<h3>Accounts</h3><div class="sub">eero and Sensibo only work through their own online accounts. Arlo cameras are on the Cameras tab, through Arlo\'s own page.</div><div id="accountsList">' + accountsHtml() + '</div>';
       h += '<h3>Scenes and schedules</h3><div class="row"><button class="btn primary" data-open-auto>Scenes and schedules</button></div>';
       h += '<h3>Rooms</h3><label class="block">One per line (the order they show on the home page)<textarea id="roomsText" rows="6">' + esc(state.rooms.join('\n')) + '</textarea></label>' +
         '<div class="field-grid"><label>Look for new devices every<select id="scanEvery">' + opt(5, '5 minutes', s.scanEveryMinutes) + opt(15, '15 minutes', s.scanEveryMinutes) + opt(60, 'hour', s.scanEveryMinutes) + opt(360, '6 hours', s.scanEveryMinutes) + '</select></label>' +
@@ -1689,6 +1713,13 @@
             '<div class="muted small">' + (canLive(d) ? (isBattery(d) ? 'Live on tap, motion or ring' : 'Live all the time') : 'Pictures only — set it up with its camera account for live video') + '</div></div>' +
             '<button class="btn" data-wall-up="' + i + '"' + (i ? '' : ' disabled') + '>▲</button><button class="btn" data-wall-down="' + i + '"' + (i < ce.order.length - 1 ? '' : ' disabled') + '>▼</button></div>';
         }).join('') + '<div class="row"><button class="btn primary" data-save-wall>Save camera wall</button></div>' : '<div class="muted">No cameras found yet.</div>');
+      if (arloViaWeb()) {
+        var ad = s.arloDirect == null ? 'auto' : s.arloDirect ? 'yes' : 'no';
+        h += '<h3>Arlo</h3><div class="sub">Arlo cameras show on Arlo\'s own page (Arlo doesn\'t let the hub log in itself). Log in there once; press ◁ Back to return to the hub. Doorbell rings come through the Arlo app\'s notifications.</div>' +
+          '<div class="field-grid"><label>When I tap Cameras<select id="arloDirect">' +
+          opt('auto', 'Go straight to Arlo if it\'s my only camera', ad) + opt('yes', 'Always go straight to Arlo', ad) + opt('no', 'Show the camera wall (with an Arlo tile)', ad) +
+          '</select></label></div><div class="row"><button class="btn primary" data-save-arlo>Save</button><button class="btn" data-arlo-web>Open Arlo now</button></div>';
+      }
       h += '<h3>Doorbell</h3><div class="sub">When the Arlo doorbell rings, the tablet wakes, plays a chime and shows who\'s there (also on any phone with this page open).</div>' +
         '<label class="block">Chime volume<input id="chimeVol" type="range" min="0" max="1" step="0.1" value="' + esc(s.chimeVolume != null ? s.chimeVolume : 0.8) + '"></label>' +
         '<div class="row"><button class="btn primary" data-save-chime>Save volume</button><button class="btn" data-test-ring>Test the doorbell</button></div>';
@@ -1738,7 +1769,8 @@
     $('setBody').innerHTML = h;
   }
   function accountsHtml() {
-    return state.accounts.map(function (a) {
+    // Arlo refuses the hub's own login, so it isn't offered: the Cameras tab opens Arlo's website instead.
+    return state.accounts.filter(function (a) { return a.name !== 'arlo' || a.connected; }).map(function (a) {
       return '<div class="set-row"><div><b>' + esc(a.label) + '</b> <span class="chip' + (a.connected ? ' ok' : '') + '">' + (a.connected ? 'connected' : 'not connected') + '</span></div>' +
         (a.connected
           ? (a.name === 'eero' ? '<button class="btn" data-groups>Wi-Fi groups</button>' : '') + '<button class="btn" data-acct-off="' + a.name + '">Disconnect</button>'
@@ -1862,6 +1894,11 @@
       var list = ce.order.filter(function (id) { return ce.on.indexOf(id) >= 0; });
       return api('POST', '/api/settings', { wallCameras: list }).then(function () { state.camEdit = null; toast('Camera wall saved'); }, fail);
     }
+    if (b.hasAttribute('data-save-arlo')) {
+      var v = $('arloDirect').value;
+      return api('POST', '/api/settings', { arloDirect: v === 'auto' ? null : v === 'yes' }).then(function () { toast('Saved'); }, fail);
+    }
+    if (b.hasAttribute('data-arlo-web')) return openArloWeb();
     if (b.hasAttribute('data-save-chime')) return api('POST', '/api/settings', { chimeVolume: Number($('chimeVol').value) }).then(function () { toast('Saved'); }, fail);
     if (b.hasAttribute('data-test-ring')) { closeSheets(); return api('POST', '/api/doorbell/test', {}).catch(fail); }
     if (b.hasAttribute('data-save-voice')) {

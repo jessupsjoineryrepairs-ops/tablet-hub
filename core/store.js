@@ -18,6 +18,7 @@ const DEFAULTS = {
     scanEveryMinutes: 15,
     theme: 'auto', // 'auto' = light by day, dark during the night hours; or 'light' / 'dark'
     chimeVolume: 0.8,
+    arloDirect: null, // Cameras tab opens Arlo's website straight away (null = when Arlo is the only camera)
     wallCameras: null, // camera ids in the order shown on the camera wall (null = all)
   },
   rooms: ['Living room', 'Kitchen', 'Bedroom', 'Outside'],
