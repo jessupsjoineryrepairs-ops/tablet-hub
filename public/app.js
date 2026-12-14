@@ -1064,6 +1064,7 @@
     var tabs = $('tabs').querySelectorAll('[data-tab]');
     for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('active', tabs[i].getAttribute('data-tab') === page);
     $('top').classList.toggle('over', page === 'home');
+    document.body.classList.toggle('on-home', page === 'home');
     $('pageTitle').textContent = TITLES[page];
     if (old === 'cameras') stopWall();
     render();
@@ -2219,6 +2220,7 @@
   load().catch(function () { setTimeout(load, 3000); });
   connect();
   $('top').classList.add('over');
+  document.body.classList.add('on-home');
   setInterval(tick, 10000);
   setInterval(function () { if (state.page === 'home') { renderToday(); renderShopCard(); } }, 60000);
   // Reload once a day so the page never gets stale on the wall.

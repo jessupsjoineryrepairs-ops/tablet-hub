@@ -484,7 +484,7 @@ function selfUpdate(done) {
     }
   });
 }
-const AUTO_UPDATE_MS = Number(process.env.HUB_AUTO_UPDATE_MS || 45000); // a quick look for new changes; it only downloads when something new was merged
+const AUTO_UPDATE_MS = Number(process.env.HUB_AUTO_UPDATE_MS || 10000); // a quick look for new changes; it only downloads when something new was merged
 if (AUTO_UPDATE_MS > 0) {
   setInterval(() => {
     // Not while someone is watching a camera or the doorbell is showing.
