@@ -1697,7 +1697,7 @@
         '<div class="field-grid"><label>Station ID<input id="wuStation" value="' + esc(W.stationId || '') + '" autocapitalize="characters"></label>' +
         '<label>API key ' + (W.hasKey ? '<span class="muted">(saved)</span>' : '') + '<input id="wuKey" type="password" placeholder="' + (W.hasKey ? 'leave empty to keep it' : '') + '" autocomplete="off"></label>' +
         '<label>Units<select id="wuUnits">' + opt('m', 'Metric (°C, km/h, mm)', W.units || 'm') + opt('h', 'UK (°C, mph, mm)', W.units) + opt('e', 'Imperial (°F, mph, in)', W.units) + '</select></label></div>' +
-        (w.error ? '<div class="error">' + esc(w.error) + '</div>' : w.data ? '<div class="sub" style="margin-top:8px">✓ ' + esc(w.data.station) + ': ' + esc(Math.round(w.data.temp)) + esc(w.data.units.temp) + '</div>' : '') +
+        '<div id="wuResult">' + (w.error ? '<div class="error">✗ Not working: ' + esc(w.error) + '</div>' : w.data ? '<div class="chip ok" style="margin-top:8px">✓ Connected — ' + esc(w.data.station) + ': ' + esc(Math.round(w.data.temp)) + esc(w.data.units.temp) + '. It shows on the home screen.</div>' : W.hasKey && W.stationId ? '<div class="sub" style="margin-top:8px">Saved. Waiting for the first reading…</div>' : '') + '</div>' +
         '<div class="row"><button class="btn primary" data-save-weather>Save weather</button></div>';
       h += '<h3>Night</h3><div class="field-grid">' +
         '<label>Night starts<input id="dimStart" type="time" value="' + esc(s.dimStart || '22:00') + '"></label><label>and ends<input id="dimEnd" type="time" value="' + esc(s.dimEnd || '07:00') + '"></label>' +
@@ -1800,7 +1800,10 @@
         '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
         '<p class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>';
     }
-    $('setBody').innerHTML = h;
+    var keep = [], el = $('setBody');
+    for (var n = el; n && n !== document.body; n = n.parentElement) keep.push([n, n.scrollTop]);
+    el.innerHTML = h;
+    keep.forEach(function (k) { k[0].scrollTop = k[1]; });
   }
   function accountsHtml() {
     // Arlo refuses the hub's own login, so it isn't offered: the Cameras tab opens Arlo's website instead.
@@ -1882,7 +1885,8 @@
       return api('POST', '/api/weather/settings', body).then(function (r) {
         state.weatherSettings = r.settings; state.weather = { data: r.data, error: r.error, configured: r.configured };
         renderSettings(); renderWeather();
-        toast(r.error ? r.error : 'Weather connected', !!r.error);
+        if ($('wuResult')) $('wuResult').scrollIntoView({ block: 'center' });
+        toast(r.error ? 'Weather not working: ' + r.error : 'Weather connected', !!r.error);
       }, function (er) { fail(er); renderSettings(); });
     }
     if (b.hasAttribute('data-open-auto')) return openAutomation();

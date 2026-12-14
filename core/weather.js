@@ -62,8 +62,8 @@ class Weather extends EventEmitter {
     try {
       const q = '&format=json&units=' + s.units + '&apiKey=' + encodeURIComponent(s.apiKey);
       const r = await net.request('GET', API + '/v2/pws/observations/current?numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + q, { timeout: 15000 });
-      if (r.status === 401 || r.status === 403) throw new Error('Weather Underground didn\'t accept the API key');
-      if (r.status === 204) throw new Error('Your station hasn\'t sent any readings recently');
+      if (r.status === 401 || r.status === 403) throw new Error('Weather Underground didn\'t accept the API key. Copy it again from wunderground.com → My Profile → API Keys');
+      if (r.status === 204) throw new Error('No readings for station ' + s.stationId + '. Check the station ID (it looks like IWELLI123) and that the station is online on wunderground.com');
       if (r.status !== 200) throw new Error('Weather Underground said ' + r.status);
       const o = JSON.parse(r.body).observations[0];
       const u = o[UNIT_KEY[s.units]] || {};
