@@ -12,7 +12,7 @@ const store = require('./store');
 const { sensitiveReason, DAY_NAMES } = require('./automation');
 const security = require('./security');
 
-const DEFAULT_MODEL = 'claude-opus-5-5';
+const DEFAULT_MODEL = 'claude-sonnet-5-5'; // quick enough to answer out loud; Settings can pick another
 const MAX_ROUNDS = 12; // tool rounds per request, so a confused reply can't loop forever
 const IDLE_MS = 15 * 60000; // forget the conversation after 15 quiet minutes
 const MAX_MESSAGES = 60;
@@ -31,6 +31,9 @@ How to work:
 - The snapshot also has the family's Google Calendar for the next two weeks and the shopping list (shared with their phones). "Add milk", "we're out of eggs" → add_shopping_items. "What's on tomorrow?" → answer from the snapshot. "Put the dentist in for Friday at 3" → add_calendar_event (3 means 15:00 unless it's clearly morning).
 - Some actions (turning off a group's internet, disarming, removing a device, deleting a calendar event) are paused for the person to confirm on the screen. That's expected: if the tool result says they declined, accept it.
 - If a tool returns an error, say plainly what didn't work. Never claim something happened unless the tool result says it did.
+- The snapshot also has the weather station's current readings and today's forecast. Use it for "is it going to rain", "how cold is it", "what should I wear". Say temperatures as plain numbers of degrees.
+- You are also a general assistant: answer any question the family asks (facts, maths, spelling, recipes, conversions, ideas, trivia, "how do I...") briefly and directly, like a clever friend. For current events, prices, opening hours, sport results, or anything that may have changed, search the web instead of guessing.
+- Their joinery and repair business is called Jessups. Job and work-order lists are not connected to the hub yet, so if asked about jobs say they aren't connected yet; never invent jobs.
 - You can't see camera video, unlock doors, send messages, or reach anything outside these tools. Say so briefly if asked.
 
 Replies are shown on the tablet and often read aloud, so answer in one or two short plain sentences: no lists, markdown or emoji. Confirm what you did ("Living room lights are on at 40%."), not how.`;
@@ -150,12 +153,16 @@ const TOOLS = [
 
 function settings() {
   const db = store.load();
-  db.assistant = db.assistant || { apiKey: null, model: DEFAULT_MODEL, speak: true };
+  db.assistant = db.assistant || { apiKey: null, model: null, speak: true };
+  // Once: the old default (the slowest model) is replaced by the faster default unless it was chosen on purpose.
+  if (!db.assistant.modelV2) { db.assistant.modelV2 = true; if (db.assistant.model === 'claude-opus-5-5') db.assistant.model = null; }
   return db.assistant;
 }
 
 class Assistant {
-  constructor(registry, automation, google) {
+  constructor(registry, automation, google, weather) {
+    this.weather = weather || null;
+    this.useSearch = true; // turned off for good if the account can't use web search
     this.registry = registry;
     this.automation = automation;
     this.google = google || null;
@@ -242,6 +249,14 @@ class Assistant {
       }));
     }
     const g = this.google && this.google.view();
+    const w = this.weather && this.weather.view();
+    lines.push('', 'Weather:');
+    if (!w || !w.data) lines.push('(weather station not set up yet)');
+    else {
+      const d = w.data, u = d.units || {};
+      lines.push(JSON.stringify({ outside_temp: d.temp, feels_like: d.feelsLike, humidity: d.humidity, wind: d.wind, gust: d.gust, rain_today: d.rainToday, raining_now: !!d.rainRate, uv: d.uv, units: u }));
+      if (d.forecast) lines.push('Today forecast: ' + JSON.stringify({ high: d.forecast.high, low: d.forecast.low, summary: d.forecast.text, rain_chance_percent: d.forecast.rainChance, next_days: d.forecast.days }));
+    }
     lines.push('', 'Calendar (next 14 days):');
     if (!g || !g.signedIn) lines.push('(Google Calendar is not connected; tell the user to connect it in Settings → Google)');
     else {
@@ -439,11 +454,11 @@ class Assistant {
     for (let round = 0; round < MAX_ROUNDS; round++) {
       let response;
       try {
-        response = await client.beta.messages.create({
+        const request = (withSearch) => client.beta.messages.create({
           model,
           max_tokens: 16000,
           system: SYSTEM,
-          tools: TOOLS,
+          tools: withSearch ? TOOLS.concat([{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }]) : TOOLS,
           messages: conv.messages,
           output_config: { effort: 'medium' },
           cache_control: { type: 'ephemeral' },
@@ -451,6 +466,14 @@ class Assistant {
           betas: ['server-side-fallback-2026-07-01'],
           fallbacks: 'default',
         });
+        try {
+          response = await request(this.useSearch);
+        } catch (e) {
+          // Web search not allowed on this account: carry on without it.
+          if (!this.useSearch || !/web_search|search/i.test(String(e && e.message))) throw e;
+          this.useSearch = false;
+          response = await request(false);
+        }
       } catch (e) {
         // Start afresh next time, so a half-finished exchange can't confuse the next request.
         conv.messages = [];

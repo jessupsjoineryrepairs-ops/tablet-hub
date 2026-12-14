@@ -61,7 +61,7 @@ for (const name of Object.keys(adapters)) {
 }
 const photos = new Photos();
 const google = new Google(PORT);
-const assistant = new Assistant(registry, automation, google);
+const assistant = new Assistant(registry, automation, google, weather);
 const voice = new Voice(registry, automation, google, weather);
 const clients = new Set(); // open Server-Sent Events connections
 const scanState = { running: false, progress: 0, lastScan: 0, message: '', localIp: null, subnet: null };
@@ -400,7 +400,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, Object.assign({ ok: true }, voice.configure(body)));
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
-    if (p === '/api/voice/vocab' && req.method === 'GET') return send(res, 200, voice.vocabulary());
+    if (p === '/api/voice/vocab' && req.method === 'GET') return send(res, 200, Object.assign(voice.vocabulary(), { claude: assistant.isConfigured() }));
     if (p === '/models/en-us.tar.gz' && req.method === 'GET') {
       const file = modelPath();
       return fs.stat(file, (err, st) => {
@@ -561,6 +561,8 @@ server.listen(PORT, HOST, async () => {
   console.log('  On this tablet:   http://localhost:' + PORT);
   if (ip) console.log('  From your phone:  http://' + ip + ':' + PORT);
   setTimeout(runScan, 1500);
+  // "Hey Nova" needs its speech model on the tablet: fetch it by itself if it isn't there yet.
+  try { if (!voice.modelInfo().ready) setTimeout(() => voice.downloadModel(), 5000); } catch (e) { /* not fatal */ }
   scheduleScans();
   automation.start();
   weather.start();

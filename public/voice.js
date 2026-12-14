@@ -174,6 +174,7 @@
     // Shopping items and calendar titles can be any words, so those commands are always heard again freely.
     var openWords = /^(add|put|pop|we need|we are out of|were out of|buy|book|remind|tick|cross|remove)\b/.test(words(cmd));
     var cloud = !!(cfg && cfg.cloud) && cloudOk;
+    if (cfg && cfg.claude) openWords = true; // Claude answers anything, so hear every command freely
     if (!wordList || !wordList.length || !model) return deliver(cmd);
     if (!cloud && !(hasUnknown || openWords)) return deliver(cmd);
     var name = words(wakeName || '');
