@@ -381,6 +381,14 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---- Built-in voice assistant ("Hey <name>") ----
+    if (p === '/api/voice/transcribe' && req.method === 'POST') {
+      try {
+        const chunks = []; let size = 0;
+        await new Promise((ok, bad) => { req.on('data', (c) => { size += c.length; if (size > 2e6) { bad(new Error('Too big')); req.destroy(); } else chunks.push(c); }); req.on('end', ok); req.on('error', bad); });
+        const text = await voice.transcribe(Buffer.concat(chunks), new URL(req.url, 'http://x').searchParams.get('rate'));
+        return send(res, 200, { ok: true, text });
+      } catch (e) { return send(res, 502, { ok: false, error: e.message }); }
+    }
     m = /^\/api\/voice\/(command|confirm|settings|model)$/.exec(p);
     if (m && req.method === 'POST') {
       const body = await readBody(req);
