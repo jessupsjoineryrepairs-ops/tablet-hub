@@ -57,35 +57,8 @@ if [ ! -s "$MODEL" ]; then
   fi
 fi
 
-# Start script: keeps the hub running and restarts it if it stops (or after "Check for updates").
-cat > "$DIR/start.sh" <<'EOF'
-#!/data/data/com.termux/files/usr/bin/bash
-termux-wake-lock 2>/dev/null || true
-cd "$HOME/tablet-hub"
-while true; do
-  # Use the tablet's time zone, so schedules run at the right local time.
-  TZ_NOW="$(getprop persist.sys.timezone 2>/dev/null)"
-  [ -n "$TZ_NOW" ] && export TZ="$TZ_NOW"
-  node server.js >> "$HOME/tablet-hub/hub.log" 2>&1
-  echo "$(date) hub stopped, restarting in 3s" >> "$HOME/tablet-hub/hub.log"
-  sleep 3
-done
-EOF
-chmod +x "$DIR/start.sh"
-
-# Start automatically when the tablet turns on (needs the Termux:Boot app, opened once).
-mkdir -p "$HOME/.termux/boot"
-cat > "$HOME/.termux/boot/start-hub.sh" <<'EOF'
-#!/data/data/com.termux/files/usr/bin/bash
-"$HOME/tablet-hub/start.sh"
-EOF
-chmod +x "$HOME/.termux/boot/start-hub.sh"
-
-# Start it now, in the background.
-if ! pgrep -f "node server.js" > /dev/null; then
-  nohup "$DIR/start.sh" > /dev/null 2>&1 &
-fi
-sleep 3
+# Keep it running: start script, start on boot (Termux:Boot) and whenever Termux is opened. Starts it now too.
+bash "$DIR/tools/keep-running.sh"
 
 echo ""
 echo "== Done! =="

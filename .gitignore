@@ -7,3 +7,4 @@ start.sh
 data/photos/
 data/live/
 data/models/
+.hub.pid
