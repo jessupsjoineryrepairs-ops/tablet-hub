@@ -2184,12 +2184,42 @@
   function settingsTyping() { var a = document.activeElement; return a && $('setBody').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName); }
   // Settings → Kids' internet: blocking is open to everyone, but switching a group back on, editing the groups and
   // their schedules, and the PIN itself are only here, behind the PIN.
+  var TYPE_NAMES = { computer: 'Computers', laptop: 'Computers', desktop: 'Computers', phone: 'Phones', tablet: 'Tablets', tv: 'TVs', television: 'TVs',
+    streaming_device: 'Streaming', media_player: 'Streaming', game_console: 'Game consoles', gaming: 'Game consoles', speaker: 'Speakers', smart_speaker: 'Speakers',
+    voice_assistant: 'Speakers', camera: 'Cameras', security_camera: 'Cameras', printer: 'Printers', smart_home: 'Smart home', iot: 'Smart home', light: 'Smart home',
+    thermostat: 'Smart home', wearable: 'Wearables', network: 'Network gear', router: 'Network gear', generic: 'Other', '': 'Other' };
+  function typeName(t) { t = String(t || '').toLowerCase(); return TYPE_NAMES[t] || (t.charAt(0).toUpperCase() + t.slice(1).replace(/_/g, ' ')); }
+  function clientsHtml() {
+    var bridge = state.devices['eero-account'];
+    if (!bridge) return '';
+    var list = (bridge.state && bridge.state.clients) || [];
+    var h = '<h3>All connected devices</h3>';
+    if (!list.length) return h + '<div class="help">Loading your eero devices… (this can take a minute)</div>';
+    var q = (state.clientQ || '').toLowerCase();
+    var shown = list.filter(function (c) { return !q || (c.name + ' ' + c.maker + ' ' + c.type).toLowerCase().indexOf(q) >= 0; });
+    var cats = {}, order = [];
+    shown.forEach(function (c) { var n = typeName(c.type); if (!cats[n]) { cats[n] = []; order.push(n); } cats[n].push(c); });
+    order.sort(function (a, b) { return a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b); });
+    var blocked = list.filter(function (c) { return c.paused; }).length;
+    h += '<div class="sub">' + list.filter(function (c) { return c.connected; }).length + ' online' + (blocked ? ' · ' + blocked + ' blocked' : '') + '. Block cuts a device off the internet straight away. Unblock turns it back on' + (state.security && state.security.pin ? ' (asks for the PIN)' : '') + '.</div>' +
+      '<input id="clientQ" class="search" placeholder="Search devices…" value="' + esc(state.clientQ || '') + '" autocomplete="off">';
+    order.forEach(function (n) {
+      var items = cats[n], nb = items.filter(function (c) { return c.paused; }).length;
+      h += '<details class="client-cat"' + (q || nb ? ' open' : '') + '><summary><b>' + esc(n) + '</b> <span class="muted">' + items.length + (nb ? ' · ' + nb + ' blocked' : '') + '</span></summary>' +
+        items.map(function (c) {
+          return '<div class="set-row"><div><b>' + esc(c.name) + '</b><div class="muted small">' + esc([c.maker, c.paused ? 'Blocked' : c.connected ? 'Online' : 'Offline', c.profile].filter(Boolean).join(' · ')) + '</div></div>' +
+            '<button class="btn ' + (c.paused ? 'primary' : 'danger') + '" data-client-mac="' + esc(c.mac) + '" data-paused="' + (c.paused ? '0' : '1') + '">' + (c.paused ? 'Unblock' : 'Block') + '</button></div>';
+        }).join('') + '</details>';
+    });
+    return h;
+  }
   function internetTabHtml() {
     var h = '<h3>Kids\' internet</h3>';
     var groups = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.kind === 'internet'; });
     if (pinNeeded()) {
-      return h + '<div class="sub">This tab is locked with the PIN. It is the only place to switch a blocked group back on.</div>' +
-        '<div class="row"><button class="btn primary big" data-inet-unlock>Enter PIN</button></div>' + (state.security && state.security.pin ? '' : '') ;
+      h += '<div class="sub">Groups and schedules are locked with the PIN. You can still block a device below. Switching one back on asks for the PIN.</div>' +
+        '<div class="row"><button class="btn primary big" data-inet-unlock>Enter PIN for groups</button></div>';
+      return h + clientsHtml();
     }
     h += '<div class="sub">Anyone can block a group from its tile. Switching it back on only works here' + (state.security && state.security.pin ? ', with the PIN.' : ' once a PIN is set. <b>Set a PIN below</b> or the kids can switch it back on too.') + '</div>';
     h += groups.length ? groups.map(function (d) {
@@ -2198,7 +2228,7 @@
         '<button class="btn ' + (on ? 'danger' : 'primary') + '" data-inet-set="' + esc(d.id) + '" data-on="' + (on ? '0' : '1') + '">' + (on ? 'Block' : 'Unblock') + '</button></div>';
     }).join('') : '<div class="help">No groups yet. Connect eero in the Devices tab, then make a group.</div>';
     h += '<div class="row"><button class="btn" data-act="editGroups" data-inet-groups>Edit groups and schedules</button></div>';
-    return h + pinSection();
+    return h + clientsHtml() + pinSection();
   }
   function pinSection() {
     return '<h3>PIN</h3>' + (state.security && state.security.pin
@@ -2401,6 +2431,11 @@
     if ($('roomsText')) { body.rooms = $('roomsText').value.split('\n'); body.scanEveryMinutes = Number($('scanEvery').value); body.subnet = $('subnet').value.trim(); }
     return api('POST', '/api/settings', body).then(function () { toast('Saved'); }, fail);
   }
+  $('setBody').addEventListener('input', function (e) {
+    if (e.target.id !== 'clientQ') return;
+    state.clientQ = e.target.value; var pos = e.target.selectionStart;
+    renderSettings(); var el = $('clientQ'); if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+  });
   $('setBody').addEventListener('click', function (e) {
     var b = e.target.closest('button');
     if (!b) return;
@@ -2409,6 +2444,11 @@
     if (b.hasAttribute('data-inet-set')) {
       var on = b.getAttribute('data-on') === '1';
       return act(b.getAttribute('data-inet-set'), 'power', on).then(function () { toast(on ? 'Internet is back on.' : 'Internet blocked.'); renderSettings(); }, function () {});
+    }
+    if (b.hasAttribute('data-client-mac')) {
+      var pz = b.getAttribute('data-paused') === '1';
+      b.disabled = true;
+      return act('eero-account', 'pauseClient', { mac: b.getAttribute('data-client-mac'), paused: pz }).then(function () { toast(pz ? 'Blocked.' : 'Back on.'); renderSettings(); }, function () { b.disabled = false; });
     }
     if (b.hasAttribute('data-inet-groups')) return openGroups();
     if (b.hasAttribute('data-save-general')) return saveGeneral();
