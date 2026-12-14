@@ -575,3 +575,16 @@ body.on-home .timer-dock { bottom: auto; top: 250px; left: 34px; }
 .timer-done { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 90; background: rgba(0,0,0,.72); display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; text-align: center; }
 .timer-done h2 { font-size: 54px; margin: 0 0 8px; font-weight: 300; animation: pulse 1s infinite; }
 .timer-done div { font-size: 24px; margin-bottom: 28px; opacity: .9; }
+
+/* ---------- Hidden menu: swipe in from the left edge or up from the bottom ---------- */
+.menu { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 70; }
+.menu-back { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.5); animation: menuFade .2s ease-out; }
+.menu-card { position: absolute; left: 0; top: 0; bottom: 0; width: 300px; background: var(--sheet); padding: 18px 14px; box-shadow: var(--shadow-lg); animation: menuIn .22s ease-out; overflow-y: auto; }
+.menu-title { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 6px 10px 12px; }
+.menu-card button { display: block; width: 100%; text-align: left; padding: 16px 18px; margin-bottom: 6px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); font-size: 20px; font-weight: 700; }
+.menu-card button:active, .menu-card button.cur { background: var(--hover); color: var(--brand); }
+body.night .menu-card button.cur { color: #9cc3ec; }
+@keyframes menuIn { from { transform: translateX(-100%); } to { transform: none; } }
+@keyframes menuFade { from { opacity: 0; } to { opacity: 1; } }
+/* A faint handle on the left edge, as a hint (and something to click with a mouse). */
+.menu-grip { position: fixed; left: 0; top: 50%; width: 8px; height: 90px; margin-top: -45px; border-radius: 0 6px 6px 0; background: rgba(255,255,255,.28); z-index: 30; }
