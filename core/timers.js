@@ -1,0 +1,86 @@
+'use strict';
+// Kitchen-style countdown timers ("Hey Nova, set a 5 minute timer"). They live on the hub, so every screen shows
+// the same countdown, and they carry on if the hub restarts. When one runs out the screens ring and speak.
+
+const EventEmitter = require('events');
+const crypto = require('crypto');
+const store = require('./store');
+
+const MAX_SECONDS = 24 * 3600;
+const MAX_TIMERS = 8;
+
+function sayDuration(sec) {
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  const parts = [];
+  if (h) parts.push(h + (h === 1 ? ' hour' : ' hours'));
+  if (m) parts.push(m + (m === 1 ? ' minute' : ' minutes'));
+  if (s) parts.push(s + (s === 1 ? ' second' : ' seconds'));
+  return parts.join(' and ') || '0 seconds';
+}
+
+class Timers extends EventEmitter {
+  constructor() {
+    super();
+    this.tick = null;
+  }
+
+  _db() {
+    const db = store.load();
+    db.timers = db.timers || [];
+    return db.timers;
+  }
+
+  start() {
+    clearInterval(this.tick);
+    this.tick = setInterval(() => this._check(), 1000);
+    this._check();
+  }
+
+  list() { return this._db().map((t) => ({ id: t.id, label: t.label, seconds: t.seconds, endsAt: t.endsAt })); }
+
+  add(seconds, label) {
+    seconds = Math.round(Number(seconds));
+    if (!(seconds >= 1)) throw Object.assign(new Error('How long should the timer be?'), { plain: true });
+    if (seconds > MAX_SECONDS) throw Object.assign(new Error('Timers can be up to 24 hours long.'), { plain: true });
+    const db = this._db();
+    if (db.length >= MAX_TIMERS) throw Object.assign(new Error('That\'s a lot of timers already. Cancel one first.'), { plain: true });
+    const t = { id: crypto.randomBytes(4).toString('hex'), label: String(label || '').replace(/[^A-Za-z0-9' -]/g, '').trim().slice(0, 30), seconds, endsAt: Date.now() + seconds * 1000 };
+    db.push(t);
+    store.save();
+    this.emit('change', this.list());
+    return t;
+  }
+
+  // Cancel one by id or by label, or all of them. Returns how many were stopped.
+  cancel(which) {
+    const db = this._db();
+    const w = String(which || '').toLowerCase().trim();
+    const keep = db.filter((t) => w && w !== 'all' && !(t.id === which || (t.label && t.label.toLowerCase() === w)));
+    // With no name and only one timer running, "cancel the timer" means that one.
+    const stopped = !w && db.length === 1 ? db.splice(0) : (w === 'all' || !w ? db.splice(0) : db.splice(0, db.length, ...keep));
+    const n = (!w || w === 'all') ? stopped.length : stopped.length - db.length;
+    store.save();
+    this.emit('change', this.list());
+    return n;
+  }
+
+  // The soonest to finish, for "how long is left".
+  soonest() {
+    return this._db().slice().sort((a, b) => a.endsAt - b.endsAt)[0] || null;
+  }
+
+  _check() {
+    const db = this._db(), now = Date.now();
+    const done = db.filter((t) => t.endsAt <= now);
+    if (!done.length) return;
+    for (const t of done) db.splice(db.indexOf(t), 1);
+    store.save();
+    this.emit('change', this.list());
+    for (const t of done) {
+      // A timer that ran out while the hub was off is dropped quietly after a couple of minutes.
+      if (now - t.endsAt < 120000) this.emit('done', { id: t.id, label: t.label, seconds: t.seconds, said: sayDuration(t.seconds) });
+    }
+  }
+}
+
+module.exports = { Timers, sayDuration };

@@ -271,6 +271,19 @@ function parseTime(s, dayUsed) {
   return { time: pad(h) + ':' + pad(min), used: m[0] };
 }
 
+// "5 minutes", "an hour and a half", "1 hour 30 minutes", "90 seconds", "half an hour". Returns seconds or 0.
+function parseDuration(s) {
+  let total = 0, m;
+  if (/\bhalf an hour\b|\ba half hour\b/.test(s)) total += 1800;
+  else if ((m = /\b(\d+)(?: and a half| and half)? (?:hour|hours|hr|hrs)\b/.exec(s))) { total += +m[1] * 3600; if (/and (a )?half/.test(m[0])) total += 1800; }
+  else if (/\b(an|a|one) hour\b/.test(s)) total += 3600;
+  if (/\b(an hour and a half|an hour and half)\b/.test(s)) total = 5400;
+  if ((m = /\b(\d+) (?:minute|minutes|min|mins)\b/.exec(s))) total += +m[1] * 60;
+  else if (/\b(a|one|1) minute\b/.test(s)) total += 60;
+  if ((m = /\b(\d+) (?:second|seconds|sec|secs)\b/.exec(s))) total += +m[1];
+  return total;
+}
+
 // "in an hour", "in 20 minutes", "in half an hour", "in 2 hours". Returns minutes or null.
 function parseDelay(s) {
   let m;
@@ -486,6 +499,8 @@ function numberIn(s) {
 
 function parse(text, ctx) {
   ctx = Object.assign({ devices: [], rooms: [], scenes: [], aliases: [], now: new Date() }, ctx || {});
+  // "30 second timer" would otherwise be read as the ordinal "32nd".
+  if (/\b(timers?|countdown)\b/i.test(String(text || ''))) text = String(text).replace(/\b(\d+|[a-z]+) (seconds?|secs?)\b/gi, '$1 sec');
   const s = normalise(text).replace(/^((and|but|so|ok|okay|hey|please|um|uh|oh|then) )+/, '');
   if (!s) return { intent: 'unknown', heard: '' };
   let m;
@@ -495,6 +510,24 @@ function parse(text, ctx) {
   if (/^(whats|tell me) the time\b|^what time is it\b|^(the )?time$/.test(s)) return { intent: 'time' };
   if (/^(whats the date|whats todays date|what day is it|what is today)\b/.test(s)) return { intent: 'date' };
   if (/^(cancel|never ?mind|forget it|stop listening|nothing|no thanks)$/.test(s)) return { intent: 'cancel' };
+
+  // ---- Timers ("set a 5 minute timer", "pasta timer for 12 minutes", "cancel the timer", "how long is left") ----
+  if (/\b(timers?|countdown)\b/.test(s) && !/\b(heat|pump|heatpump|aircon|air con|conditioner|heater|heating)\b/.test(s)) {
+    if (/^(cancel|stop|delete|clear|remove|turn off|kill|end|dismiss)\b/.test(s)) {
+      const all = /\b(all|every|timers)\b/.test(s);
+      const nm = /^(?:cancel|stop|delete|clear|remove|turn off|kill|end|dismiss) (?:the |my |our )?(?:all )?(?:(.+?) )?timers?$/.exec(s);
+      return { intent: 'timer_cancel', all, label: nm && nm[1] && !/^(all|every|my|the)$/.test(nm[1]) ? nm[1] : '' };
+    }
+    if (/\b(how (long|much)|time left|left on|remaining|whats left|what is left)\b/.test(s)) return { intent: 'timer_query' };
+    const secs = parseDuration(s);
+    if (secs) {
+      const lm = /\b(?:a|an|the|my) ([a-z' ]+?) (?:timer|countdown)\b/.exec(s) || /\b(?:timer|countdown) (?:called|named) ([a-z' ]+?)(?: for| in|$)/.exec(s);
+      let label = lm ? lm[1].replace(/\b(set|start|new|a|an|the|please|minute|minutes|second|seconds|hour|hours|\d+)\b/g, ' ').replace(/\s+/g, ' ').trim() : '';
+      if (/^(\d|one|two|three)/.test(label)) label = '';
+      return { intent: 'timer_set', seconds: secs, label };
+    }
+    return { intent: 'unknown', heard: s, reason: 'timer_how_long' };
+  }
 
   // ---- Shopping list ----
   const LIST = '(the |my |our |a )?(shopping|grocery|groceries|grocer|shop)( list)?';
@@ -780,7 +813,7 @@ const COMMAND_WORDS = ('hey turn switch on off the a an my all every everything 
   'internet wifi for pause resume block unblock kids add put to shopping list grocery groceries tick off remove from clear ' +
   'what whats is on today tomorrow tonight morning afternoon evening this next week weekend calendar got have we need ' +
   'and of out yes no yeah yep nope cancel never mind help time date temperature weather outside inside how hot cold warm ' +
-  'colour color effect scene arm disarm cameras toggle full half max hour hours minute minutes an one in noon midday past quarter am pm ' +
+  'timer timers countdown second seconds colour color effect scene arm disarm cameras toggle full half max hour hours minute minutes an one in noon midday past quarter am pm ' +
   'lounge living room kitchen bedroom garden deck patio outside tv television speaker music plug socket ' +
   'can you could would i me us it its that be make change go do there').split(' ');
 const NUMBER_WORDS = Object.keys(NUMBERS).concat(Object.keys(TENS), Object.keys(ORDINALS), ['hundred', 'point', 'and', 'half']);
@@ -806,4 +839,4 @@ function vocabulary(ctx) {
   return Array.from(words).filter(Boolean).sort();
 }
 
-module.exports = { parse, normalise, vocabulary, parseDay, parseTime, splitItems, COLOURS, _test: { sameWord, findRoom, resolveTargets } };
+module.exports = { parseDuration, parse, normalise, vocabulary, parseDay, parseTime, splitItems, COLOURS, _test: { sameWord, findRoom, resolveTargets } };

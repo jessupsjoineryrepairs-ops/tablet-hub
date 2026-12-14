@@ -32,6 +32,7 @@ How to work:
 - Some actions (turning off a group's internet, disarming, removing a device, deleting a calendar event) are paused for the person to confirm on the screen. That's expected: if the tool result says they declined, accept it.
 - If a tool returns an error, say plainly what didn't work. Never claim something happened unless the tool result says it did.
 - The snapshot also has the weather station's current readings and today's forecast. Use it for "is it going to rain", "how cold is it", "what should I wear". Say temperatures as plain numbers of degrees.
+- "Set a 5 minute timer" → set_timer (seconds). "Cancel the timer" → cancel_timer with the id from the snapshot. The snapshot lists running timers with seconds left.
 - You are also a general assistant: answer any question the family asks (facts, maths, spelling, recipes, conversions, ideas, trivia, "how do I...") briefly and directly, like a clever friend. For current events, prices, opening hours, sport results, or anything that may have changed, search the web instead of guessing.
 - Their joinery and repair business is called Jessups. Job and work-order lists are not connected to the hub yet, so if asked about jobs say they aren't connected yet; never invent jobs.
 - You can't see camera video, unlock doors, send messages, or reach anything outside these tools. Say so briefly if asked.
@@ -115,6 +116,16 @@ const TOOLS = [
     input_schema: { type: 'object', properties: { schedule_id: { type: 'string' } }, required: ['schedule_id'] },
   },
   {
+    name: 'set_timer',
+    description: 'Start a countdown timer that shows on the hub screens and rings when it ends. Give the length in seconds (5 minutes = 300) and an optional short label such as "pasta".',
+    input_schema: { type: 'object', properties: { seconds: { type: 'integer', minimum: 1, maximum: 86400 }, label: { type: 'string' } }, required: ['seconds'] },
+  },
+  {
+    name: 'cancel_timer',
+    description: 'Stop a running timer by its id from the snapshot, or all of them with "all".',
+    input_schema: { type: 'object', properties: { timer_id: { type: 'string', description: 'Timer id, or "all"' } }, required: ['timer_id'] },
+  },
+  {
     name: 'add_shopping_items',
     description: 'Add things to the shopping list (a Google Tasks list shared with the family\'s phones). One item per entry, written as a person would on a list, e.g. "Milk", "Eggs (dozen)".',
     input_schema: { type: 'object', properties: { items: { type: 'array', items: { type: 'string' } } }, required: ['items'] },
@@ -160,8 +171,9 @@ function settings() {
 }
 
 class Assistant {
-  constructor(registry, automation, google, weather) {
+  constructor(registry, automation, google, weather, timers) {
     this.weather = weather || null;
+    this.timers = timers || null;
     this.useSearch = true; // turned off for good if the account can't use web search
     this.registry = registry;
     this.automation = automation;
@@ -249,6 +261,10 @@ class Assistant {
       }));
     }
     const g = this.google && this.google.view();
+    lines.push('', 'Timers running:');
+    const tl = this.timers ? this.timers.list() : [];
+    if (!tl.length) lines.push('(none)');
+    for (const t of tl) lines.push(JSON.stringify({ id: t.id, label: t.label || undefined, seconds_left: Math.max(0, Math.round((t.endsAt - Date.now()) / 1000)) }));
     const w = this.weather && this.weather.view();
     lines.push('', 'Weather:');
     if (!w || !w.data) lines.push('(weather station not set up yet)');
@@ -320,6 +336,15 @@ class Assistant {
         await reg.action(dev.id, input.action, input.value === undefined ? null : input.value);
         const s = dev.state || {};
         return { done: describe(dev, input.action, input.value), state: { on: s.on, brightness: s.brightness, color: s.color, effect: s.effect, mode: s.mode, targetTemperature: s.targetTemperature, volume: s.volume } };
+      }
+      case 'set_timer': {
+        if (!this.timers) throw new Error('Timers aren\'t available');
+        const t = this.timers.add(input.seconds, input.label);
+        return { done: 'Timer set for ' + require('./timers').sayDuration(t.seconds), timer_id: t.id };
+      }
+      case 'cancel_timer': {
+        const n = this.timers ? this.timers.cancel(input.timer_id) : 0;
+        return { done: n ? 'Cancelled ' + n + (n === 1 ? ' timer' : ' timers') : 'No such timer' };
       }
       case 'run_scene': {
         const sc = auto.list().scenes.find((x) => x.id === input.scene_id);

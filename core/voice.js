@@ -13,6 +13,7 @@ const http = require('http');
 const zlib = require('zlib');
 const store = require('./store');
 const intents = require('./intents');
+const { Timers, sayDuration } = require('./timers');
 const { sensitiveReason } = require('./automation');
 const security = require('./security');
 
@@ -125,8 +126,9 @@ function sayDate(ymd) {
 function sayNumber(n) { return Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10); }
 
 class Voice extends EventEmitter {
-  constructor(registry, automation, google, weather) {
+  constructor(registry, automation, google, weather, timers) {
     super();
+    this.timers = timers || new Timers();
     this.registry = registry;
     this.automation = automation;
     this.google = google || null;
@@ -420,6 +422,19 @@ class Voice extends EventEmitter {
           'add milk to the shopping list', 'what\'s on tomorrow'];
         return { ok: true, reply: 'Say "Hey ' + settings().name + '" and then things like: ' + sayList(ex.map((x) => '"' + x + '"')) + '.' };
       }
+      case 'timer_set': {
+        const t = this.timers.add(it.seconds, it.label);
+        return { ok: true, reply: (it.label ? 'Okay, ' + it.label + ' timer' : 'Timer') + ' set for ' + sayDuration(t.seconds) + '.' };
+      }
+      case 'timer_cancel': {
+        const n = this.timers.cancel(it.all ? 'all' : it.label);
+        return n ? { ok: true, reply: n === 1 ? 'Timer cancelled.' : n + ' timers cancelled.' } : { ok: false, reply: 'There aren\'t any timers running.' };
+      }
+      case 'timer_query': {
+        const t = this.timers.soonest();
+        if (!t) return { ok: false, reply: 'There aren\'t any timers running.' };
+        return { ok: true, reply: (t.label ? 'The ' + t.label + ' timer has ' : 'The timer has ') + sayDuration(Math.max(1, Math.round((t.endsAt - Date.now()) / 1000))) + ' left.' };
+      }
       case 'time': {
         const d = new Date();
         return { ok: true, reply: 'It\'s ' + sayTime(pad(d.getHours()) + ':' + pad(d.getMinutes())) + '.' };
@@ -662,6 +677,7 @@ class Voice extends EventEmitter {
 
       case 'unknown':
       default: {
+        if (it.reason === 'timer_how_long') return { ok: false, reply: 'How long should the timer be? For example, "set a 5 minute timer".' };
         if (it.reason === 'which_group') return { ok: false, reply: 'Which group? ' + (it.options && it.options.length ? 'You have ' + sayList(it.options) + '.' : 'There are no internet groups yet.') };
         if (it.reason === 'no_colour') return { ok: false, reply: (it.plural ? 'The ' + it.label + " can't" : it.label + " can't") + ' change colour, only brightness.' };
         if (it.reason === 'climate_what') return { ok: false, reply: 'What should the ' + it.label + ' do? For example "' + it.label + ' to 21".' };

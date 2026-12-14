@@ -1223,6 +1223,44 @@
     }, function (er) { if (!/locked/.test(er.message)) toast(er.message, true); }).then(function () { b.classList.remove('running'); if (!state.openId) lockAgain(); });
   });
 
+  // ---------- Timers ----------
+  var timerAlert = null, timerRing = null;
+  function fmtLeft(ms) {
+    var t = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60;
+    return (h ? h + ':' + pad(m) : m) + ':' + pad(sec);
+  }
+  function renderTimers() {
+    var el = $('timerDock'), list = state.timers || [];
+    if (!list.length) { el.className = 'timer-dock hidden'; el.innerHTML = ''; return; }
+    el.className = 'timer-dock';
+    el.innerHTML = list.map(function (t) {
+      var left = t.endsAt - Date.now();
+      return '<div class="timer-chip' + (left < 10000 ? ' soon' : '') + '"><b data-t-end="' + t.endsAt + '">' + fmtLeft(left) + '</b>' + (t.label ? '<span>' + esc(t.label) + '</span>' : '') +
+        '<button data-timer-x="' + esc(t.id) + '" aria-label="Cancel timer">×</button></div>';
+    }).join('');
+  }
+  setInterval(function () {
+    var bs = $('timerDock').querySelectorAll('[data-t-end]');
+    for (var i = 0; i < bs.length; i++) { var left = Number(bs[i].getAttribute('data-t-end')) - Date.now(); bs[i].textContent = fmtLeft(left); bs[i].parentNode.classList.toggle('soon', left < 10000); }
+  }, 1000);
+  $('timerDock').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-timer-x]');
+    if (b) api('POST', '/api/timers/cancel', { id: b.getAttribute('data-timer-x') }).catch(function () {});
+  });
+  function timerRang(t) {
+    timerAlert = t;
+    wakeUp();
+    $('timerDone').className = 'timer-done';
+    $('timerDone').innerHTML = '<h2>' + (t.label ? esc(t.label) + ' timer' : 'Timer') + ' done</h2><div>' + esc(t.said) + '</div><button class="btn primary big" data-timer-ok>Stop</button>';
+    clearInterval(timerRing);
+    var ring = function () { chirp(); setTimeout(chirp, 220); setTimeout(chirp, 440); };
+    ring(); timerRing = setInterval(ring, 2500);
+    speak('Your ' + (t.label ? t.label + ' ' : '') + 'timer is done.');
+    setTimeout(stopTimerRing, 2 * 60000);
+  }
+  function stopTimerRing() { clearInterval(timerRing); timerRing = null; timerAlert = null; $('timerDone').className = 'timer-done hidden'; }
+  $('timerDone').addEventListener('click', stopTimerRing);
+
   // Photo slideshow (albums chosen in Settings → Home screen), crossfading between two layers.
   var photoTimer = null, photoOrder = [], photoIdx = 0, photoFront = 'photoA';
   function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
@@ -2222,7 +2260,7 @@
     return fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) {
       state.devices = {};
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
-      state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
+      state.timers = s.timers || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {};
       state.security = s.security || { pin: false };
       var firstVoice = !state.voice;
@@ -2257,6 +2295,8 @@
     var es = new EventSource('/api/events');
     // After an update the hub restarts with new screens: reload to show them (and fetch everything again).
     on(es, 'hello', function (h) { if (state.build && h.build && h.build !== state.build) safeReload(); else if (state.build) load(); });
+    on(es, 'timers', function (l) { state.timers = l; renderTimers(); });
+    on(es, 'timerDone', timerRang);
     on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); });
     on(es, 'remove', function (d) { delete state.devices[d.id]; queueRender(); });
     on(es, 'scan', function (s) { state.scan = s; renderScan(); if (!s.running) queueRender(); });

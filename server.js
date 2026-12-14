@@ -19,6 +19,7 @@ const { Photos } = require('./core/photos');
 const { Google } = require('./core/google');
 const { Live } = require('./core/live');
 const { Voice, modelPath } = require('./core/voice');
+const { Timers } = require('./core/timers');
 const security = require('./core/security');
 
 const PORT = Number(process.env.HUB_PORT || 8080);
@@ -61,8 +62,9 @@ for (const name of Object.keys(adapters)) {
 }
 const photos = new Photos();
 const google = new Google(PORT);
-const assistant = new Assistant(registry, automation, google, weather);
-const voice = new Voice(registry, automation, google, weather);
+const timers = new Timers();
+const assistant = new Assistant(registry, automation, google, weather, timers);
+const voice = new Voice(registry, automation, google, weather, timers);
 const clients = new Set(); // open Server-Sent Events connections
 const scanState = { running: false, progress: 0, lastScan: 0, message: '', localIp: null, subnet: null };
 
@@ -77,6 +79,8 @@ weather.on('change', (w) => broadcast('weather', w));
 photos.on('change', (p) => broadcast('photos', p));
 google.on('change', (g) => broadcast('google', g));
 voice.on('said', (v) => broadcast('voice', v));
+timers.on('change', (l) => broadcast('timers', l));
+timers.on('done', (t) => broadcast('timerDone', t));
 voice.on('settings', (v) => broadcast('voiceSettings', v));
 
 async function runScan() {
@@ -155,7 +159,7 @@ function snapshotState() {
   return {
     version: VERSION, build: BUILD, devices: registry.list().map((d) => registry.publicView(d)),
     rooms: db.rooms, settings: db.settings, scan: scanState,
-    automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
+    timers: timers.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
     live: live.view(), security: { pin: security.hasPin() },
     weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(),
     brands: Object.values(adapters).filter((a) => a.name && a.label && !a.account).map((a) => ({ name: a.name, label: a.label })),
@@ -169,6 +173,11 @@ const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
   const p = u.pathname;
   try {
+    if (p === '/api/timers/cancel' && req.method === 'POST') {
+      const body = await readBody(req);
+      timers.cancel(String(body.id || 'all'));
+      return send(res, 200, { ok: true });
+    }
     if (p === '/api/build' && req.method === 'GET') return send(res, 200, { build: BUILD });
     if (p === '/api/state' && req.method === 'GET') return send(res, 200, snapshotState());
 
@@ -565,6 +574,7 @@ server.listen(PORT, HOST, async () => {
   try { if (!voice.modelInfo().ready) setTimeout(() => voice.downloadModel(), 5000); } catch (e) { /* not fatal */ }
   scheduleScans();
   automation.start();
+  timers.start();
   weather.start();
   photos.start();
   google.start();
