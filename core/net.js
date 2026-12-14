@@ -5,6 +5,7 @@
 const dgram = require('dgram');
 const http = require('http');
 const https = require('https');
+const zlib = require('zlib');
 const net = require('net');
 const os = require('os');
 
@@ -68,6 +69,7 @@ function request(method, url, opts = {}) {
     const req = mod.request({
       method, hostname: u.hostname, port: u.port || (u.protocol === 'https:' ? 443 : 80), path: u.pathname + u.search, headers,
       timeout: opts.timeout || 3000,
+      agent: opts.agent && u.protocol === 'https:' ? opts.agent : undefined,
     }, (res) => {
       if (opts.followRedirect && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
@@ -77,7 +79,14 @@ function request(method, url, opts = {}) {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => {
-        const buf = Buffer.concat(chunks);
+        let buf = Buffer.concat(chunks);
+        // Compressed replies (only sent when we asked with Accept-Encoding).
+        try {
+          const enc = String(res.headers['content-encoding'] || '').toLowerCase();
+          if (enc === 'gzip') buf = zlib.gunzipSync(buf);
+          else if (enc === 'deflate') buf = zlib.inflateSync(buf);
+          else if (enc === 'br') buf = zlib.brotliDecompressSync(buf);
+        } catch (e) { /* leave it as it came */ }
         resolve({ status: res.statusCode, headers: res.headers, body: opts.raw ? buf : buf.toString('utf8') });
       });
     });
@@ -175,7 +184,27 @@ function sendWakeOnLan(mac) {
     .then(() => true);
 }
 
+// An HTTPS connection whose TLS handshake looks like Chrome's (cipher order, curves, signature
+// algorithms). Some bot checks (Cloudflare in front of Arlo's login) refuse Node's default handshake.
+const CHROME_CIPHERS = [
+  'TLS_AES_128_GCM_SHA256', 'TLS_AES_256_GCM_SHA384', 'TLS_CHACHA20_POLY1305_SHA256',
+  'ECDHE-ECDSA-AES128-GCM-SHA256', 'ECDHE-RSA-AES128-GCM-SHA256', 'ECDHE-ECDSA-AES256-GCM-SHA384', 'ECDHE-RSA-AES256-GCM-SHA384',
+  'ECDHE-ECDSA-CHACHA20-POLY1305', 'ECDHE-RSA-CHACHA20-POLY1305', 'ECDHE-RSA-AES128-SHA', 'ECDHE-RSA-AES256-SHA',
+  'AES128-GCM-SHA256', 'AES256-GCM-SHA384', 'AES128-SHA', 'AES256-SHA',
+].join(':');
+const CHROME_SIGALGS = [
+  'ecdsa_secp256r1_sha256', 'rsa_pss_rsae_sha256', 'rsa_pkcs1_sha256', 'ecdsa_secp384r1_sha384',
+  'rsa_pss_rsae_sha384', 'rsa_pkcs1_sha384', 'rsa_pss_rsae_sha512', 'rsa_pkcs1_sha512',
+].join(':');
+function browserAgent() {
+  return new https.Agent({
+    keepAlive: true, maxSockets: 4, ciphers: CHROME_CIPHERS, sigalgs: CHROME_SIGALGS, ecdhCurve: 'X25519:prime256v1:secp384r1',
+    minVersion: 'TLSv1.2', honorCipherOrder: false, ALPNProtocols: ['http/1.1'],
+  });
+}
+
 module.exports = {
+  browserAgent,
   localIp, request, getJson, udpCollect, udpRequest, tcpOpen, pool,
   broadcastTargets, multicastTarget, sendWakeOnLan, TEST_TARGET,
 };
