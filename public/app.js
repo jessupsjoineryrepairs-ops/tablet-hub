@@ -1321,9 +1321,10 @@
   // The page opens in this same window (so it stays inside the pinned app); Back returns here.
   var ARLO_WEB = 'https://my.arlo.com/';
   function arloViaWeb() { var a = accountInfo('arlo'); return !a || !a.connected; }
+  function arloShown() { return arloViaWeb() && !state.settings.arloOff; }
   function arloDirect() {
     var s = state.settings.arloDirect;
-    return arloViaWeb() && (s != null ? !!s : !wallCameras().length);
+    return arloShown() && (s != null ? !!s : !wallCameras().length);
   }
   // The Arlo app itself, for tablets where Arlo's website won't load. If the app isn't installed, Chrome opens the website.
   var ARLO_APP = 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.arlo.app;S.browser_fallback_url=' + encodeURIComponent(ARLO_WEB) + ';end';
@@ -1350,7 +1351,7 @@
   }
   function renderWall() {
     var cams = wallCameras();
-    var arloTile = arloViaWeb();
+    var arloTile = arloShown();
     var key = cams.map(function (d) { return d.id + (wall.arloLive[d.id] ? '+' : ''); }).join(',') + (arloTile ? ',arlo-web' : '');
     if (key === wall.key) { updateWallLabels(cams); return; }
     stopWall();
@@ -1745,7 +1746,8 @@
       if (arloViaWeb()) {
         var ad = s.arloDirect == null ? 'auto' : s.arloDirect ? 'yes' : 'no';
         h += '<h3>Arlo</h3><div class="sub">Arlo cameras show on Arlo\'s own page (Arlo doesn\'t let the hub log in itself). Log in there once; press ◁ Back to return to the hub. Doorbell rings come through the Arlo app\'s notifications.</div>' +
-          '<div class="field-grid"><label>When I tap Cameras<select id="arloDirect">' +
+          '<div class="field-grid"><label>Arlo on the Cameras tab<select id="arloOff">' + opt('1', 'Hidden for now', s.arloOff ? '1' : '0') + opt('0', 'Shown', s.arloOff ? '1' : '0') + '</select></label>' +
+          '<label>When I tap Cameras<select id="arloDirect">' +
           opt('auto', 'Go straight to Arlo if it\'s my only camera', ad) + opt('yes', 'Always go straight to Arlo', ad) + opt('no', 'Show the camera wall (with an Arlo tile)', ad) +
           '</select></label><label>Open Arlo with<select id="arloOpen">' +
           opt('web', 'Arlo\'s website', s.arloOpen || 'web') + opt('app', 'The Arlo app (if the website gets stuck)', s.arloOpen || 'web') +
@@ -1936,7 +1938,7 @@
     }
     if (b.hasAttribute('data-save-arlo')) {
       var v = $('arloDirect').value;
-      return api('POST', '/api/settings', { arloDirect: v === 'auto' ? null : v === 'yes', arloOpen: $('arloOpen').value }).then(function () { toast('Saved'); }, fail);
+      return api('POST', '/api/settings', { arloDirect: v === 'auto' ? null : v === 'yes', arloOpen: $('arloOpen').value, arloOff: $('arloOff').value === '1' }).then(function () { toast('Saved'); }, fail);
     }
     if (b.hasAttribute('data-arlo-web')) return openArloWeb();
     if (b.hasAttribute('data-save-chime')) return api('POST', '/api/settings', { chimeVolume: Number($('chimeVol').value) }).then(function () { toast('Saved'); }, fail);

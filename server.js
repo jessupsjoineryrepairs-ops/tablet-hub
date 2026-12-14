@@ -419,6 +419,7 @@ const server = http.createServer(async (req, res) => {
       if (typeof body.autoUpdate === 'boolean') db.settings.autoUpdate = body.autoUpdate;
       if (body.arloDirect === null || typeof body.arloDirect === 'boolean') db.settings.arloDirect = body.arloDirect;
       if (body.arloOpen === 'web' || body.arloOpen === 'app') db.settings.arloOpen = body.arloOpen;
+      if (typeof body.arloOff === 'boolean') db.settings.arloOff = body.arloOff;
       if (body.wallCameras === null || Array.isArray(body.wallCameras)) db.settings.wallCameras = body.wallCameras ? body.wallCameras.map(String).slice(0, 30) : null;
       if (Array.isArray(body.rooms)) db.rooms = body.rooms.map((r) => String(r).trim().slice(0, 40)).filter(Boolean).slice(0, 30);
       store.save();
