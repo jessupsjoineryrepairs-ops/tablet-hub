@@ -107,10 +107,14 @@ body.night .btn.on { color: #9cc3ec; }
 
 /* ---------- Home ---------- */
 .page-home { padding-top: 0; overflow: hidden; background: #1b2430; }
-.photo { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: #1b2430 center/cover no-repeat; opacity: 0; transition: opacity 2s ease; }
-.photo.show { opacity: 1; animation: kb 40s linear forwards; }
-@keyframes kb { from { transform: scale(1); } to { transform: scale(1.08); } }
-.photo-shade { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: linear-gradient(90deg, rgba(0,0,0,.55) 0%, rgba(0,0,0,.2) 55%, rgba(0,0,0,.35) 100%); }
+.photo { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: #1b2430 center 30%/cover no-repeat; opacity: 0; transition: opacity 1.6s ease-in-out; will-change: opacity, transform; z-index: 0; }
+/* The photo being shown sits on top and fades in over the old one, which stays fully opaque underneath
+   and keeps its slow zoom until the fade ends, so nothing jumps or flashes between photos. */
+.photo.show { opacity: 1; z-index: 1; }
+.photo.prev { opacity: 1; transition: none; }
+.photo.kb { animation: kb 40s linear forwards; }
+@keyframes kb { from { transform: scale(1); } to { transform: scale(1.04); } }
+.photo-shade { position: absolute; left: 0; top: 0; right: 0; bottom: 0; z-index: 2; background: linear-gradient(90deg, rgba(0,0,0,.3) 0%, rgba(0,0,0,.05) 50%, rgba(0,0,0,0) 100%); }
 .home-grid { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: flex; padding: 70px 26px 22px 34px; }
 .home-left { flex: 1; display: flex; flex-direction: column; min-width: 0; color: #fff; }
 .home-right { width: 400px; display: flex; flex-direction: column; margin-left: 24px; }

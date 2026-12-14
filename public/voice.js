@@ -20,6 +20,7 @@
   var mode = 'idle', modeUntil = 0, paused = false, muteUntil = 0;
   var chunks = [], totalSamples = 0, sampleRate = 16000; // ring buffer of recent audio
   var started = false, freeWaiting = null, pending = null, pendingTimer = null;
+  var cloudOk = true; // set false for a few minutes if the cloud service fails, so the offline recogniser takes over
   var QUIET_MS = 1100; // this much quiet ends a command
 
   function setState(s, extra) {
@@ -172,7 +173,9 @@
   function send(cmd, hasUnknown, wordList, wakeName) {
     // Shopping items and calendar titles can be any words, so those commands are always heard again freely.
     var openWords = /^(add|put|pop|we need|we are out of|were out of|buy|book|remind|tick|cross|remove)\b/.test(words(cmd));
-    if (!(hasUnknown || openWords) || !wordList || !wordList.length || !model) return deliver(cmd);
+    var cloud = !!(cfg && cfg.cloud) && cloudOk;
+    if (!wordList || !wordList.length || !model) return deliver(cmd);
+    if (!cloud && !(hasUnknown || openWords)) return deliver(cmd);
     var name = words(wakeName || '');
     var startSec = wordList[0].start;
     for (var i = 0; i < wordList.length; i++) {
@@ -190,6 +193,19 @@
     parts.forEach(function (p) { audio.set(p, off); off += p.length; });
     setState('thinking');
     var done = false;
+    if (cloud) {
+      var pcm = new Int16Array(audio.length);
+      for (var q = 0; q < audio.length; q++) { var v = Math.max(-1, Math.min(1, audio[q])); pcm[q] = v < 0 ? v * 32768 : v * 32767; }
+      fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
+        if (done) return;
+        done = true;
+        if (!j.ok) { cloudOk = false; setTimeout(function () { cloudOk = true; }, 5 * 60000); return deliver(cmd.replace(/\[unk\]/g, '')); }
+        var t = words(j.text), again = afterWake(t);
+        deliver(again !== null ? again : (t || cmd.replace(/\[unk\]/g, '')));
+      }, function () { if (!done) { done = true; deliver(cmd.replace(/\[unk\]/g, '')); } });
+      setTimeout(function () { if (!done) { done = true; deliver(cmd.replace(/\[unk\]/g, '')); } }, 9000);
+      return;
+    }
     if (!freeRec) {
       freeRec = new model.KaldiRecognizer(sampleRate);
       freeRec.on('result', function (m) { if (freeWaiting) { var f = freeWaiting; freeWaiting = null; f(m.result.text); } });

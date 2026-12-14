@@ -140,7 +140,7 @@ class Voice extends EventEmitter {
     const s = settings();
     return {
       name: s.name, enabled: s.enabled, speak: s.speak, volume: s.volume, wakeScreen: s.wakeScreen, anyWords: s.anyWords,
-      aliases: s.aliases, model: this.modelInfo(), download: this.download, unheard: this.unheardNames(),
+      aliases: s.aliases, cloudKey: !!s.deepgramKey, model: this.modelInfo(), download: this.download, unheard: this.unheardNames(),
     };
   }
 
@@ -154,6 +154,7 @@ class Voice extends EventEmitter {
       s.name = n;
     }
     for (const k of ['enabled', 'speak', 'wakeScreen', 'anyWords']) if (typeof body[k] === 'boolean') s[k] = body[k];
+    if (typeof body.deepgramKey === 'string') s.deepgramKey = body.deepgramKey.trim() || null;
     if (body.volume != null && !isNaN(body.volume)) s.volume = clamp(Number(body.volume), 0, 1);
     if (Array.isArray(body.aliases)) {
       s.aliases = body.aliases.slice(0, 50).map((a) => ({
@@ -188,7 +189,21 @@ class Voice extends EventEmitter {
     let words = intents.vocabulary(ctx);
     const known = this.knownWords();
     if (known) words = words.filter((w) => known.has(w));
-    return { name: settings().name, anyWords: settings().anyWords, words };
+    return { name: settings().name, anyWords: settings().anyWords, cloud: !!settings().deepgramKey, words };
+  }
+
+  // Cloud speech (Deepgram): turns a short recording of a command (16-bit mono PCM) into text.
+  async transcribe(pcm, rate) {
+    const key = settings().deepgramKey;
+    if (!key) throw new Error('No Deepgram key saved');
+    rate = Math.round(Number(rate)) || 16000;
+    const terms = [settings().name].concat(this.vocabulary().words.slice(0, 60)).map((w) => 'keywords=' + encodeURIComponent(w + ':1.5')).join('&');
+    const url = 'https://api.deepgram.com/v1/listen?model=nova-2&language=en&punctuate=false&smart_format=false&encoding=linear16&channels=1&sample_rate=' + rate + '&' + terms;
+    const r = await require('./net').request('POST', url, { body: pcm, timeout: 8000, headers: { Authorization: 'Token ' + key, 'Content-Type': 'application/octet-stream' } });
+    if (r.status !== 200) throw new Error('Deepgram said ' + r.status);
+    const j = JSON.parse(r.body);
+    const alt = (((j.results || {}).channels || [])[0] || {}).alternatives;
+    return String((alt && alt[0] && alt[0].transcript) || '').trim();
   }
 
   // Words the speech model can hear (null until the model has been downloaded and read).
