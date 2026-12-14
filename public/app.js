@@ -1121,6 +1121,7 @@
   $('pages').addEventListener('touchstart', function (e) {
     var t = e.touches[0];
     if (e.touches.length !== 1 || e.target.closest('input, textarea, select, .scene-chips, .cal-days')) { sw = null; return; }
+    if (t.clientX < 28 || t.clientY > window.innerHeight - 32) { sw = null; return; } // edge swipes open the menu instead
     sw = { x: t.clientX, y: t.clientY, at: Date.now() };
   }, { passive: true });
   $('pages').addEventListener('touchend', function (e) {
@@ -1132,6 +1133,41 @@
     var i = PAGES.indexOf(state.page) + (dx < 0 ? 1 : -1);
     if (i >= 0 && i < PAGES.length) go(PAGES[i]);
   }, { passive: true });
+
+  // ---------- Hidden menu ----------
+  // Swipe in from the left edge, or up from the bottom edge, to open it. The faint handle on the left also opens it.
+  function openMenu() {
+    var cur = state.page;
+    var bs = $('menu').querySelectorAll('[data-menu]');
+    for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('cur', bs[i].getAttribute('data-menu') === cur);
+    $('menu').className = 'menu';
+  }
+  function closeMenu() { $('menu').className = 'menu hidden'; }
+  $('menu').addEventListener('click', function (e) {
+    if (e.target.closest('[data-menu-close]')) return closeMenu();
+    var b = e.target.closest('[data-menu]');
+    if (!b) return;
+    var w = b.getAttribute('data-menu');
+    closeMenu();
+    if (w === 'settings') openSettings();
+    else if (w === 'schedules') openAutomation();
+    else { state.room = null; go(w); }
+  });
+  $('menuGrip').addEventListener('click', openMenu);
+  var edge = null;
+  document.addEventListener('touchstart', function (e) {
+    if (e.touches.length !== 1 || !$('menu').classList.contains('hidden')) { edge = null; return; }
+    var t = e.touches[0];
+    edge = t.clientX < 28 ? { kind: 'left', x: t.clientX, y: t.clientY } : t.clientY > window.innerHeight - 32 ? { kind: 'bottom', x: t.clientX, y: t.clientY } : null;
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!edge) return;
+    var t = e.touches[0], dx = t.clientX - edge.x, dy = t.clientY - edge.y;
+    if ((edge.kind === 'left' && dx > 50 && Math.abs(dy) < dx) || (edge.kind === 'bottom' && dy < -50 && Math.abs(dx) < -dy)) { edge = null; openMenu(); }
+  }, { passive: true });
+  var menuSw = null;
+  $('menu').addEventListener('touchstart', function (e) { menuSw = e.touches[0].clientX; }, { passive: true });
+  $('menu').addEventListener('touchend', function (e) { if (menuSw != null && menuSw - e.changedTouches[0].clientX > 70) closeMenu(); menuSw = null; }, { passive: true });
 
   // Back to Home after a few quiet minutes (the camera wall stays up if that's where it was left).
   var lastTouch = Date.now();
