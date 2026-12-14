@@ -1319,7 +1319,7 @@
 
   // Arlo through Arlo's own website: Arlo blocks the hub's own login, but a real browser is let in.
   // The page opens in this same window (so it stays inside the pinned app); Back returns here.
-  var ARLO_WEB = 'https://my.arlo.com/';
+  var ARLO_WEB = 'https://my.arlo.com/#/devices'; // straight to the cameras page, not the account pages
   function arloViaWeb() { var a = accountInfo('arlo'); return !a || !a.connected; }
   function arloShown() { return arloViaWeb() && !state.settings.arloOff; }
   function arloDirect() {
