@@ -388,7 +388,7 @@
     h += '<h3>Name and room</h3><input id="renameInput" value="' + esc(d.name) + '">' +
       '<select id="roomSelect"><option value="">No room</option>' + state.rooms.map(function (r) {
         return '<option ' + (d.room === r ? 'selected' : '') + '>' + esc(r) + '</option>';
-      }).join('') + '</select>' +
+      }).join('') + '<option value="__new">+ New room…</option></select>' +
       '<div class="row"><button class="btn" data-act="saveName">Save name and room</button>' +
       '<button class="btn" data-act="hide">Hide from dashboard</button>' +
       '<button class="btn danger" data-act="forget">Forget</button></div>';
@@ -421,8 +421,14 @@
     if (a === 'power') return act(id, 'power', v === '1');
     if (a.indexOf('clm') === 0) return climateClick(id, a, v);
     if (a === 'saveName') {
-      return act(id, 'rename', $('renameInput').value).then(function () { return act(id, 'room', $('roomSelect').value); })
-        .then(function () { toast('Saved'); });
+      var room = $('roomSelect').value, addRoom = Promise.resolve();
+      if (room === '__new') {
+        room = (window.prompt('Name of the new room (for example Front lounge):') || '').trim();
+        if (!room) return;
+        if (state.rooms.indexOf(room) < 0) addRoom = api('POST', '/api/settings', { rooms: state.rooms.concat([room]) }).then(function () { if (state.rooms.indexOf(room) < 0) state.rooms = state.rooms.concat([room]); });
+      }
+      return addRoom.then(function () { return act(id, 'rename', $('renameInput').value); }).then(function () { return act(id, 'room', room); })
+        .then(function () { toast('Saved' + (room ? ' in ' + room : '')); renderSheet(true); });
     }
     if (a === 'hide') return act(id, 'hide', true).then(function () { closeSheets(); toast('Hidden. Show it again in Settings.'); });
     if (a === 'forget') {
@@ -443,6 +449,8 @@
     act(id, a, v);
   });
   $('sheetBody').addEventListener('change', function (e) {
+    // "+ New room…" asks for the name straight away and saves.
+    if (e.target.id === 'roomSelect' && e.target.value === '__new') { var sv = document.querySelector('[data-act="saveName"]'); if (sv) sv.click(); return; }
     var t = e.target;
     if (t.getAttribute('data-range')) { act(state.openId, t.getAttribute('data-range'), Number(t.value)); t.blur(); }
     if (t.hasAttribute('data-color')) { act(state.openId, 'color', t.value); t.blur(); }
