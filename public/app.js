@@ -361,7 +361,7 @@
     } else {
       if (has(d, 'onoff')) {
         var net = d.kind === 'internet';
-        h += '<div class="row"><button class="btn big ' + (s.on ? 'on' : '') + '" data-act="power" data-val="1">' + (net ? 'Internet on' : 'On') + '</button>' +
+        h += '<div class="seg-power ' + (s.on ? 'is-on' : '') + '"><button class="btn big ' + (s.on ? 'on' : '') + '" data-act="power" data-val="1">' + (net ? 'Internet on' : 'On') + '</button>' +
           '<button class="btn big ' + (s.on === false ? 'on' : '') + '" data-act="power" data-val="0">' + (net ? 'Internet off' : 'Off') + '</button></div>';
       }
       if (d.kind === 'internet') {
@@ -381,15 +381,15 @@
       }
       if (d.kind === 'climate') h += climateHtml(d);
       if (has(d, 'brightness')) {
-        h += '<h3>Brightness</h3><input type="range" min="1" max="100" value="' + (s.brightness || 50) + '" data-range="brightness">';
+        h += '<h3>Brightness</h3><input type="range" min="1" max="100" value="' + (s.brightness || 50) + '" style="--p:' + (s.brightness || 50) + '%" data-range="brightness"><div class="range-val">' + (s.brightness || 50) + '%</div>';
       }
       if (has(d, 'color')) {
         h += '<h3>Colour</h3><div class="swatches">' + COLORS.map(function (c) {
-          return '<button style="background:' + c + '" data-act="color" data-val="' + c + '" class="' + (s.color === c ? 'sel' : '') + '" aria-label="' + c + '"></button>';
+          return '<button style="background:' + c + ';--c:' + c + '" data-act="color" data-val="' + c + '" class="' + (s.color === c ? 'sel' : '') + '" aria-label="' + c + '"></button>';
         }).join('') + '<input type="color" data-color value="' + (s.color || '#ffb347') + '"></div>';
       }
       if (has(d, 'effects') && s.effects && s.effects.length) {
-        h += '<h3>Effects</h3><div class="list-buttons">' + s.effects.map(function (e) {
+        h += '<h3>Effects</h3><div class="fx-grid">' + s.effects.map(function (e) {
           return '<button data-act="effect" data-val="' + esc(e.id) + '" class="' + (s.effect === e.id ? 'sel' : '') + '">' + esc(e.name) + '</button>';
         }).join('') + '</div>';
       }
@@ -399,7 +399,7 @@
           (has(d, 'next') ? '<button class="btn big" data-act="next">Next</button>' : '') + '</div>';
       }
       if (has(d, 'volume')) {
-        h += '<h3>Volume</h3><input type="range" min="0" max="100" value="' + (s.volume || 0) + '" data-range="volume">';
+        h += '<h3>Volume</h3><input type="range" min="0" max="100" value="' + (s.volume || 0) + '" style="--p:' + (s.volume || 0) + '%" data-range="volume">';
       }
       if (has(d, 'remote') && d.info && d.info.keys) {
         h += '<h3>Remote</h3><div class="remote">' + d.info.keys.map(function (k) {
@@ -499,6 +499,7 @@
   }
   $('sheetBody').addEventListener('input', function (e) {
     var t = e.target;
+    if (t.style && t.getAttribute && t.getAttribute('data-range')) { t.style.setProperty('--p', t.value + '%'); var rv = t.nextElementSibling; if (rv && rv.className === 'range-val') rv.textContent = t.value + '%'; }
     if (t.getAttribute && t.getAttribute('data-range')) slideSend(state.openId, t.getAttribute('data-range'), Number(t.value));
   });
   $('sheetBody').addEventListener('change', function (e) {
