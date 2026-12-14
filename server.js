@@ -468,39 +468,75 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+function fileText(f) { try { return fs.readFileSync(path.join(__dirname, f), 'utf8'); } catch (e) { return ''; } }
 // Updates from GitHub: on request, and by itself every hour (Settings → More can turn that off).
 function selfUpdate(done) {
   if (!fs.existsSync(path.join(__dirname, '.git'))) return done({ ok: false, status: 400, error: 'Not installed from git, so it can\'t update itself.' });
+  const lockBefore = fileText('package-lock.json') + fileText('package.json');
   execFile('git', ['pull', '--ff-only'], { cwd: __dirname, timeout: 60000 }, (err, stdout, stderr) => {
     if (err) return done({ ok: false, error: (stderr || err.message).trim() });
     const changed = !/Already up to date/i.test(stdout);
     done({ ok: true, changed, output: stdout.trim() });
     if (changed) {
       console.log('[update] new version downloaded, restarting');
-      // The start script restarts us; install any new packages first.
-      execFile('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], { cwd: __dirname, timeout: 300000 }, () => {
-        store.flush();
-        process.exit(0);
-      });
+      // The start script restarts us. Install packages only if the package files changed (npm is heavy on a tablet).
+      const restart = () => { store.flush(); process.exit(0); };
+      if (lockBefore === fileText('package-lock.json') + fileText('package.json')) return restart();
+      execFile('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], { cwd: __dirname, timeout: 300000 }, restart);
     }
   });
 }
 const AUTO_UPDATE_MS = Number(process.env.HUB_AUTO_UPDATE_MS || 10000); // a quick look for new changes; it only downloads when something new was merged
+
+// Checking for updates must not start programs: on Android, many short-lived processes get Termux (and the hub)
+// killed. So this reads the local commit from the .git folder and asks GitHub for the branch's latest commit
+// with one web request (a 304 "unchanged" answer costs nothing). Only when they differ does it run `git pull`.
+const GIT_DIR = path.join(__dirname, '.git');
+function localCommit() {
+  try {
+    const head = fs.readFileSync(path.join(GIT_DIR, 'HEAD'), 'utf8').trim();
+    if (!head.startsWith('ref: ')) return { branch: null, sha: head };
+    const ref = head.slice(5);
+    const branch = ref.replace(/^refs\/heads\//, '');
+    try { return { branch, sha: fs.readFileSync(path.join(GIT_DIR, ref), 'utf8').trim() }; } catch (e) { /* packed */ }
+    const packed = fs.readFileSync(path.join(GIT_DIR, 'packed-refs'), 'utf8').split('\n').find((l) => l.endsWith(' ' + ref));
+    return { branch, sha: packed ? packed.split(' ')[0] : null };
+  } catch (e) { return { branch: null, sha: null }; }
+}
+function githubRepo() {
+  try {
+    const m = /url\s*=\s*https?:\/\/(?:[^@\/]+@)?github\.com\/([^\/\s]+)\/([^\s]+?)(?:\.git)?\s*$/m.exec(fs.readFileSync(path.join(GIT_DIR, 'config'), 'utf8'));
+    return m ? m[1] + '/' + m[2] : null;
+  } catch (e) { return null; }
+}
+let updEtag = null, updFailures = 0;
+async function updateAvailable() {
+  const local = localCommit(), repo = githubRepo();
+  if (!local.sha || !local.branch || !repo) return null; // can't tell: let the slow fallback handle it
+  const headers = { 'User-Agent': 'tablet-hub', Accept: 'application/vnd.github.sha' };
+  if (updEtag) headers['If-None-Match'] = updEtag;
+  const r = await net.request('GET', 'https://api.github.com/repos/' + repo + '/commits/' + encodeURIComponent(local.branch), { timeout: 8000, headers });
+  if (r.status === 304) return false;
+  if (r.status !== 200) throw new Error('GitHub said ' + r.status);
+  updEtag = r.headers.etag || null;
+  return String(r.body).trim() !== local.sha;
+}
+function busyForUpdate() { return store.load().settings.autoUpdate === false || Object.keys(live.view() || {}).length; }
 if (AUTO_UPDATE_MS > 0) {
-  setInterval(() => {
+  setInterval(async () => {
     // Not while someone is watching a camera or the doorbell is showing.
-    if (store.load().settings.autoUpdate === false || Object.keys(live.view() || {}).length) return;
-    if (!fs.existsSync(path.join(__dirname, '.git'))) return;
-    // Cheap check first: compare our commit with the remote's, and only pull when they differ.
-    execFile('git', ['rev-parse', 'HEAD'], { cwd: __dirname, timeout: 10000 }, (e1, mine) => {
-      if (e1) return;
-      execFile('git', ['ls-remote', 'origin', 'HEAD'], { cwd: __dirname, timeout: 20000 }, (e2, theirs) => {
-        if (e2 || !theirs) return;
-        if (theirs.split(/\s/)[0] === mine.trim()) return;
-        selfUpdate((r) => { if (!r.ok) console.warn('[update] ' + r.error); });
-      });
-    });
+    if (busyForUpdate() || !fs.existsSync(GIT_DIR)) return;
+    try {
+      const yes = await updateAvailable();
+      updFailures = 0;
+      if (yes) selfUpdate((r) => { if (!r.ok) console.warn('[update] ' + r.error); });
+    } catch (e) { updFailures++; }
   }, AUTO_UPDATE_MS);
+  // If the quick check keeps failing (no internet, GitHub limits), fall back to a plain pull every 10 minutes.
+  setInterval(() => {
+    if (updFailures < 3 || busyForUpdate() || !fs.existsSync(GIT_DIR)) return;
+    selfUpdate((r) => { if (!r.ok) console.warn('[update] ' + r.error); });
+  }, 600000);
 }
 
 let scanTimer = null;
@@ -509,6 +545,15 @@ function scheduleScans() {
   const mins = Math.max(5, Number(store.load().settings.scanEveryMinutes) || 15);
   scanTimer = setInterval(runScan, mins * 60000);
 }
+
+// Keep the tablet's start script current (it is what restarts the hub). Swapped in with a rename, so the copy
+// that is running right now isn't disturbed; the new one is used the next time it starts.
+try {
+  const src = path.join(__dirname, 'tools', 'start.sh'), dst = path.join(__dirname, 'start.sh');
+  if (fs.existsSync(dst) && fs.readFileSync(src, 'utf8') !== fs.readFileSync(dst, 'utf8')) {
+    fs.copyFileSync(src, dst + '.new'); fs.chmodSync(dst + '.new', 0o755); fs.renameSync(dst + '.new', dst);
+  }
+} catch (e) { /* not on the tablet */ }
 
 server.listen(PORT, HOST, async () => {
   const ip = await net.localIp().catch(() => null);

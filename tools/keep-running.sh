@@ -3,23 +3,7 @@
 # (Termux:Boot), and a start whenever Termux is opened. Safe to run again.
 DIR="$HOME/tablet-hub"
 
-cat > "$DIR/start.sh" <<'EOF'
-#!/data/data/com.termux/files/usr/bin/bash
-# Only one copy: if the hub's start script is already running, do nothing.
-PIDF="$HOME/tablet-hub/.hub.pid"
-if [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then exit 0; fi
-echo $$ > "$PIDF"
-termux-wake-lock 2>/dev/null || true
-cd "$HOME/tablet-hub"
-while true; do
-  # Use the tablet's time zone, so schedules run at the right local time.
-  TZ_NOW="$(getprop persist.sys.timezone 2>/dev/null)"
-  [ -n "$TZ_NOW" ] && export TZ="$TZ_NOW"
-  node server.js >> "$HOME/tablet-hub/hub.log" 2>&1
-  echo "$(date) hub stopped, restarting in 3s" >> "$HOME/tablet-hub/hub.log"
-  sleep 3
-done
-EOF
+cp "$DIR/tools/start.sh" "$DIR/start.sh"
 chmod +x "$DIR/start.sh"
 
 # When the tablet turns on (needs the Termux:Boot app, opened once).
