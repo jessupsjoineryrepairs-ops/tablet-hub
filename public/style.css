@@ -563,3 +563,15 @@ body.night .room-btn { background: rgba(12,26,44,.6); }
 .mcal-more { font-size: 11px; color: var(--muted); font-weight: 700; }
 .mcal-side { width: 300px; flex: none; margin-left: 12px; padding: 0; overflow-y: auto; align-self: stretch; }
 @media (max-width: 760px) { .mcal { flex-direction: column; } .mcal-side { width: auto; margin: 8px 0 0; max-height: 40%; } }
+
+/* ---------- Timers ---------- */
+.timer-dock { position: fixed; left: 16px; bottom: 92px; z-index: 40; display: flex; flex-direction: column; align-items: flex-start; }
+body.on-home .timer-dock { bottom: auto; top: 250px; left: 34px; }
+.timer-chip { display: flex; align-items: center; margin-bottom: 8px; padding: 8px 8px 8px 16px; border-radius: 999px; background: rgba(12,26,44,.78); color: #fff; box-shadow: var(--shadow-lg); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); border: 1px solid rgba(255,255,255,.2); }
+.timer-chip b { font-size: 30px; font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: -1px; margin-right: 10px; }
+.timer-chip span { font-size: 15px; font-weight: 700; opacity: .85; margin-right: 10px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.timer-chip button { width: 34px; height: 34px; border-radius: 17px; border: 0; background: rgba(255,255,255,.18); color: #fff; font-size: 18px; }
+.timer-chip.soon b { color: #ffcf66; }
+.timer-done { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 90; background: rgba(0,0,0,.72); display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; text-align: center; }
+.timer-done h2 { font-size: 54px; margin: 0 0 8px; font-weight: 300; animation: pulse 1s infinite; }
+.timer-done div { font-size: 24px; margin-bottom: 28px; opacity: .9; }
