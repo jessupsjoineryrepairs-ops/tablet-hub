@@ -35,6 +35,17 @@ async function api(dev, method, path, body) {
   }
 }
 
+// Reads for the tree sync: JSON, or the raw bytes of the current movie.
+async function read(dev, path) { return api(dev, 'GET', path); }
+async function readRaw(dev, path) {
+  const get = (token) => net.request('GET', base(dev) + path, { raw: true, timeout: 20000, headers: { 'X-Auth-Token': token } });
+  const t = tokens.get(dev.id);
+  let r = await get(t && t.expires > Date.now() ? t.token : await login(dev));
+  if (r.status === 401) r = await get(await login(dev));
+  if (r.status !== 200) throw new Error('HTTP ' + r.status);
+  return r.body;
+}
+
 function ok(r) { return r && (r.code === undefined || r.code === 1000); }
 
 async function fromGestalt(ip, port) {
@@ -73,7 +84,19 @@ module.exports = {
   probePorts: [80],
   async probe(ip, port) { return fromGestalt(ip, port); },
 
+  read, readRaw,
+  // The tree is polled gently: every extra login or request can interrupt a light show.
+  minRefreshMs: 30000,
+
   async refresh(dev) {
+    // Only the Christmas tree strings are controlled. Anything else (the outside lights) is just looked at
+    // without logging in, because logging in to a Twinkly cuts off whatever else is driving it (its app or a show).
+    if (dev.config.tree === undefined) {
+      const tree = /tree/i.test(dev.defaultName || dev.name || '');
+      dev.config.tree = tree;
+      if (!tree) dev.hidden = true;
+    }
+    if (!dev.config.tree) { dev.state = {}; return; }
     const mode = await api(dev, 'GET', '/led/mode');
     const bri = await api(dev, 'GET', '/led/out/brightness').catch(() => null);
     const st = { on: mode.mode !== 'off', mode: mode.mode };

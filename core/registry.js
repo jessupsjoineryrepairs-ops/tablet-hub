@@ -145,10 +145,18 @@ class Registry extends EventEmitter {
 
   publicView(dev) {
     const adapter = this.adapters[dev.adapter] || {};
+    let state = dev.state, caps = dev.caps;
+    // Every colour light also gets the hub's own effects (core/fx.js).
+    if (this.fx && dev.kind === 'light' && (dev.caps || []).includes('color')) {
+      caps = caps.includes('effects') ? caps : caps.concat('effects');
+      state = Object.assign({}, state, { effects: (state.effects || []).concat(this.fx.list()) });
+      const cur = this.fx.current(dev.id);
+      if (cur) state.effect = cur;
+    }
     return {
       id: dev.id, adapter: dev.adapter, brand: adapter.label || dev.adapter, kind: dev.kind, ip: dev.ip,
       name: dev.name, defaultName: dev.defaultName, room: dev.room, hidden: dev.hidden,
-      parentId: dev.parentId, caps: dev.caps, state: dev.state, online: dev.online, needs: dev.needs,
+      parentId: dev.parentId, caps, state, online: dev.online, needs: dev.needs,
       error: dev.error, info: dev.info, lastSeen: dev.lastSeen, help: adapter.help || null, fields: adapter.fields || null,
     };
   }
@@ -214,6 +222,7 @@ class Registry extends EventEmitter {
     if (action === 'rename') { dev.name = String(value || '').trim().slice(0, 40) || dev.defaultName; }
     else if (action === 'room') { dev.room = String(value || '').slice(0, 40); }
     else if (action === 'hide') { dev.hidden = !!value; }
+    else if (action === 'tree') { dev.config.tree = !!value; dev.hidden = !value; dev.state = {}; if (value) setTimeout(() => this.refresh(dev, true), 100); }
     else if (action === 'forget') {
       this.devices.delete(id);
       delete store.load().devices[id];
@@ -226,6 +235,17 @@ class Registry extends EventEmitter {
       // Adapters only need to understand "power"; turn a toggle into on/off here.
       if (action === 'toggle') { action = 'power'; value = !dev.state.on; }
       let result;
+      if (this.fx) {
+        if (action === 'effect' && this.fx.isFx(value)) {
+          // The hub's own effects: switch the light on, then the hub drives its colours.
+          try { await adapter.action(dev, 'power', true, this.ctx(dev)); } catch (e) { dev.error = friendlyError(e); this.emit('change', dev); throw new Error(dev.error); }
+          dev.state = Object.assign({}, dev.state, { on: true });
+          this.fx.start(dev.id, value);
+          this._persist(dev); this.emit('change', dev);
+          return { ok: true };
+        }
+        if (action === 'color' || action === 'effect' || (action === 'power' && !value)) this.fx.stop(dev.id);
+      }
       try {
         result = await adapter.action(dev, action, value, this.ctx(dev));
         dev.online = true;
@@ -255,6 +275,15 @@ class Registry extends EventEmitter {
     this._persist(dev);
     this.emit('change', dev);
     return { ok: true };
+  }
+
+  // A quick command with no state refresh afterwards (used by effects that change colour every second).
+  async send(id, action, value) {
+    const dev = this.devices.get(id), adapter = dev && this.adapters[dev.adapter];
+    if (!adapter || !adapter.action) throw new Error('No such device');
+    await adapter.action(dev, action, value, this.ctx(dev));
+    if (action === 'color') { dev.state = Object.assign({}, dev.state, { on: true, color: value }); }
+    this.emit('change', dev);
   }
 
   ctx(dev) {
