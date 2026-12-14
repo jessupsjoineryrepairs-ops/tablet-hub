@@ -13,9 +13,13 @@ const canRun = process.getuid && process.getuid() === 0 && os.platform() === 'li
 const PORT = 18080;
 const base = 'http://127.0.0.1:' + PORT;
 
-async function j(method, url, body) {
-  const r = await fetch(base + url, { method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-  return r.json();
+async function j(method, url, body, token) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers['X-Hub-Unlock'] = token;
+  const r = await fetch(base + url, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const out = await r.json();
+  if (out && typeof out === 'object' && !Array.isArray(out)) Object.defineProperty(out, 'status', { value: r.status });
+  return out;
 }
 const act = (id, action, value) => j('POST', '/api/devices/' + id + '/action', { action, value });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -26,7 +30,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
   const hub = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
     env: Object.assign({}, process.env, { HUB_PORT: PORT, HUB_DATA_DIR: dataDir, HUB_DISCOVERY_TARGET: '127.0.0.1', HUB_LOCAL_IP: '127.0.0.1', HUB_POLL_MS: 60000, HUB_EERO_API: 'http://127.0.0.40:8081', HUB_ARLO_AUTH: 'http://127.0.0.41:8081', HUB_ARLO_API: 'http://127.0.0.42:8081',
       HUB_SENSIBO_API: 'http://127.0.0.43:8081', HUB_ANTHROPIC_URL: 'http://127.0.0.44:8081', HUB_WU_API: 'http://127.0.0.45:8081', HUB_ARLO_MQTT: 'ws://127.0.0.42:8082/mqtt', HUB_LIVE_IDLE_MS: 3000, HUB_PHOTOS_ANY_HOST: '1',
-      HUB_GOOGLE_ACCOUNTS: 'http://127.0.0.47:8081', HUB_GOOGLE_OAUTH: 'http://127.0.0.47:8081', HUB_GOOGLE_API: 'http://127.0.0.47:8081', HUB_SHOPPING_POLL_MS: 1000 }),
+      HUB_GOOGLE_ACCOUNTS: 'http://127.0.0.47:8081', HUB_GOOGLE_OAUTH: 'http://127.0.0.47:8081', HUB_GOOGLE_API: 'http://127.0.0.47:8081', HUB_SHOPPING_POLL_MS: 1000, HUB_PIN_TOKEN_MS: 4000, HUB_PIN_WAIT_MS: 1500 }),
     stdio: 'ignore',
   });
   t.after(() => { hub.kill(); sim.close(); });
@@ -603,5 +607,77 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     const saved = JSON.parse(fs.readFileSync(path.join(dataDir, 'store.json'), 'utf8'));
     assert.strictEqual(saved.devices['kasa-50c7bf000013'].name, 'Kettle plug');
     assert.strictEqual(saved.devices['kasa-50c7bf000013'].room, 'Kitchen');
+  });
+
+  await t.test('Settings PIN: settings need it, everyday use does not, and it can be reset', async () => {
+    const plug = 'kasa-50c7bf000013';
+    assert.strictEqual((await j('GET', '/api/state')).security.pin, false);
+    // Too short a PIN
+    assert.strictEqual((await j('POST', '/api/pin/set', { pin: '12' })).ok, false);
+    let r = await j('POST', '/api/pin/set', { pin: '2468' });
+    assert.ok(r.ok, r.error);
+    assert.ok(r.token);
+    const state = await j('GET', '/api/state');
+    assert.deepStrictEqual(state.security, { pin: true });
+    assert.ok(!JSON.stringify(state).includes('pinHash'), 'the hash never reaches the dashboard');
+
+    // Locked: settings and renaming
+    r = await j('POST', '/api/settings', { dimLevel: 0.5 });
+    assert.strictEqual(r.status, 403);
+    assert.strictEqual(r.locked, true);
+    assert.strictEqual((await act(plug, 'rename', 'Kids did this')).status, 403);
+    assert.strictEqual((await j('POST', '/api/voice/settings', { name: 'Zed' })).status, 403);
+    assert.strictEqual((await j('POST', '/api/schedules', { name: 'x' })).status, 403);
+    assert.strictEqual((await j('POST', '/api/pin/set', { pin: '' })).status, 403, 'removing the PIN needs it');
+
+    // Open to everyone: switching, scenes, voice
+    assert.ok((await act(plug, 'power', true)).ok);
+    assert.ok((await act(plug, 'power', false)).ok);
+    const scenes = (await j('GET', '/api/state')).automation.scenes;
+    if (scenes.length) assert.ok((await j('POST', '/api/scenes/' + scenes[0].id + '/run')).ok);
+    assert.ok((await j('POST', '/api/voice/command', { text: 'what time is it', source: 'wall' })).ok);
+
+    // Wrong PIN, then the right one
+    r = await j('POST', '/api/pin/unlock', { pin: '1111' });
+    assert.strictEqual(r.ok, false);
+    assert.strictEqual(r.status, 403);
+    r = await j('POST', '/api/pin/unlock', { pin: '2468' });
+    assert.ok(r.ok);
+    const token = r.token;
+    assert.ok((await j('POST', '/api/settings', { dimLevel: 0.5 }, token)).ok);
+    assert.ok((await act(plug, 'rename', 'Kettle plug')).status === 403);
+    assert.ok((await j('POST', '/api/devices/' + plug + '/action', { action: 'rename', value: 'Kettle plug' }, token)).ok);
+    assert.strictEqual((await j('POST', '/api/settings', { dimLevel: 0.5 }, 'made-up-token')).status, 403);
+
+    // Locking again ends the token
+    await j('POST', '/api/pin/lock', null, token);
+    assert.strictEqual((await j('POST', '/api/settings', { dimLevel: 0.5 }, token)).status, 403);
+
+    // Tokens expire (4 s in this test)
+    const t2 = (await j('POST', '/api/pin/unlock', { pin: '2468' })).token;
+    await sleep(4300);
+    assert.strictEqual((await j('POST', '/api/settings', { dimLevel: 0.5 }, t2)).status, 403);
+
+    // Guessing: 5 wrong tries, then a wait (1.5 s in this test) even for the right PIN
+    for (let i = 0; i < 4; i++) assert.strictEqual((await j('POST', '/api/pin/unlock', { pin: '0000' })).status, 403);
+    r = await j('POST', '/api/pin/unlock', { pin: '0000' });
+    assert.strictEqual(r.status, 429);
+    assert.strictEqual((await j('POST', '/api/pin/unlock', { pin: '2468' })).status, 429);
+    await sleep(1600);
+    const t3 = (await j('POST', '/api/pin/unlock', { pin: '2468' })).token;
+    assert.ok(t3);
+
+    // Changing the PIN with a token
+    r = await j('POST', '/api/pin/set', { pin: '135790' }, t3);
+    assert.ok(r.ok, r.error);
+    assert.strictEqual((await j('POST', '/api/pin/unlock', { pin: '2468' })).ok, false);
+
+    // Forgot it: tools/reset-pin.js while the hub is running
+    const { execFileSync } = require('child_process');
+    execFileSync(process.execPath, [path.join(__dirname, '..', 'tools', 'reset-pin.js')], { env: Object.assign({}, process.env, { HUB_DATA_DIR: dataDir }) });
+    assert.strictEqual((await j('GET', '/api/state')).security.pin, false);
+    assert.ok((await j('POST', '/api/settings', { dimLevel: 0.75 })).ok);
+    await sleep(500);
+    assert.ok(!JSON.parse(fs.readFileSync(path.join(dataDir, 'store.json'), 'utf8')).security);
   });
 });

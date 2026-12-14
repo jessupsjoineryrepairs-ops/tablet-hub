@@ -59,10 +59,73 @@
   }
 
   // ---------- API ----------
-  function api(method, url, body) {
-    return fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok || (j.ok === false && j.reply == null)) throw new Error(j.error || 'Something went wrong'); return j; }); });
+  function api(method, url, body, retried) {
+    var headers = { 'Content-Type': 'application/json' };
+    if (unlockToken) headers['X-Hub-Unlock'] = unlockToken;
+    return fetch(url, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined })
+      .then(function (r) {
+        return r.json().then(function (j) {
+          // Settings are locked with a PIN: ask for it, then try once more.
+          if (r.status === 403 && j.locked && !retried) {
+            unlockToken = null;
+            return askPin().then(function () { return api(method, url, body, true); });
+          }
+          if (!r.ok || (j.ok === false && j.reply == null)) throw new Error(j.error || 'Something went wrong');
+          return j;
+        });
+      });
   }
+
+  // ---------- Settings PIN ----------
+  // With a PIN set, Settings (and renaming, hiding or forgetting a device) need it. Closing the window locks again.
+  var unlockToken = null, pinEntry = '', pinWait = null;
+  function pinNeeded() { return !!(state.security && state.security.pin) && !unlockToken; }
+  function renderPinDots() {
+    var d = $('pinDots');
+    d.className = 'pin-dots' + (pinEntry.length ? '' : ' empty');
+    d.innerHTML = new Array(pinEntry.length + 1).join('<span></span>');
+  }
+  function askPin() {
+    if (!pinNeeded()) return Promise.resolve();
+    if (pinWait) return pinWait.promise;
+    pinWait = {};
+    pinWait.promise = new Promise(function (resolve, reject) { pinWait.resolve = resolve; pinWait.reject = reject; });
+    pinEntry = ''; renderPinDots();
+    $('pinMsg').textContent = 'Settings are locked.'; $('pinMsg').className = 'sub';
+    $('pinPad').className = 'sheet pin-sheet';
+    return pinWait.promise;
+  }
+  function endPin(ok) {
+    $('pinPad').className = 'sheet pin-sheet hidden';
+    var w = pinWait; pinWait = null; pinEntry = '';
+    if (!w) return;
+    if (ok) w.resolve(); else w.reject(new Error('Settings are locked.'));
+  }
+  function lockAgain() {
+    if (!unlockToken) return;
+    var t = unlockToken; unlockToken = null;
+    fetch('/api/pin/lock', { method: 'POST', headers: { 'X-Hub-Unlock': t } }).catch(function () {});
+  }
+  $('pinPad').addEventListener('click', function (e) {
+    e.stopPropagation(); // don't let the backdrop close other windows
+    if (e.target.hasAttribute('data-pin-cancel') || e.target === $('pinPad')) return endPin(false);
+    var b = e.target.closest('[data-pin-key]');
+    if (!b) return;
+    var k = b.getAttribute('data-pin-key');
+    if (k === 'back') { pinEntry = pinEntry.slice(0, -1); return renderPinDots(); }
+    if (k !== 'ok') { if (pinEntry.length < 8) pinEntry += k; return renderPinDots(); }
+    if (!pinEntry) return;
+    var tried = pinEntry;
+    fetch('/api/pin/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: tried }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j.ok) { unlockToken = j.token; return endPin(true); }
+        pinEntry = ''; renderPinDots();
+        $('pinMsg').textContent = j.error || 'Wrong PIN.'; $('pinMsg').className = 'sub bad';
+        var card = $('pinPad').querySelector('.pin-card');
+        card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
+      }, function () { $('pinMsg').textContent = 'Can\'t reach the hub.'; });
+  });
   function act(id, action, value) {
     var d = state.devices[id];
     // Show the change straight away; the server confirms a moment later.
@@ -204,6 +267,7 @@
     location.href = 'intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=' + pkg + ';end';
   }
   function closeSheets() {
+    lockAgain();
     state.openId = null; state.sheetMode = 'device';
     $('sheet').className = 'sheet hidden';
     $('settings').className = 'sheet hidden';
@@ -1546,6 +1610,10 @@
   var SET_TABS = [['home', 'Home screen'], ['devices', 'Devices'], ['google', 'Google'], ['cameras', 'Cameras'], ['assistant', 'Assistant'], ['more', 'More']];
   function openSettings(tab) {
     closeSheets();
+    if (pinNeeded()) return askPin().then(function () { openSettings2(tab); }, function () {});
+    openSettings2(tab);
+  }
+  function openSettings2(tab) {
     if (tab) state.setTab = tab;
     $('settings').className = 'sheet';
     renderSettings();
@@ -1643,6 +1711,13 @@
     } else {
       var sc = state.scan || {};
       h += '<h3>Use it from your phone</h3><div class="sub">' + (sc.localIp ? 'Open <b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</b> on any phone or computer on your Wi-Fi.' : '') + '</div>' +
+        '<h3>Settings PIN</h3>' + (state.security && state.security.pin
+          ? '<div class="sub">Settings are locked with a PIN. Lights, scenes, the cameras, voice, the calendar and the shopping list still work for everyone.</div>'
+          : '<div class="sub">Set a PIN so only grown-ups can open Settings, or rename, hide or remove devices. Lights, scenes, the cameras, voice, the calendar and the shopping list still work for everyone.</div>') +
+        '<div class="field-grid"><label>' + (state.security && state.security.pin ? 'New PIN' : 'PIN') + ' (4–8 digits)<input id="pinNew" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></label>' +
+        '<label>Type it again<input id="pinNew2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></label></div>' +
+        '<div class="row"><button class="btn primary" data-pin-set>' + (state.security && state.security.pin ? 'Change PIN' : 'Set PIN') + '</button>' +
+        (state.security && state.security.pin ? '<button class="btn danger" data-pin-remove>Remove PIN</button>' : '') + '</div>' +
         '<h3>Updates</h3><div class="row"><button class="btn" data-update>Check for updates</button></div>' +
         '<p class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>';
     }
@@ -1697,6 +1772,21 @@
     if (!b) return;
     var v;
     if (b.hasAttribute('data-save-general')) return saveGeneral();
+    if (b.hasAttribute('data-pin-set')) {
+      var p1 = $('pinNew').value.trim(), p2 = $('pinNew2').value.trim();
+      if (!/^\d{4,8}$/.test(p1)) return toast('The PIN must be 4 to 8 digits.', true);
+      if (p1 !== p2) return toast('The two PINs are different.', true);
+      return api('POST', '/api/pin/set', { pin: p1 }).then(function (r) {
+        unlockToken = r.token; state.security = { pin: true }; renderSettings();
+        toast('PIN set. Settings will ask for it from now on.');
+      }, fail);
+    }
+    if (b.hasAttribute('data-pin-remove')) {
+      if (!confirm('Remove the PIN? Anyone will be able to change the settings.')) return;
+      return api('POST', '/api/pin/set', { pin: '' }).then(function () {
+        unlockToken = null; state.security = { pin: false }; renderSettings(); toast('PIN removed.');
+      }, fail);
+    }
     if (b.hasAttribute('data-photo-add')) {
       b.disabled = true;
       return api('POST', '/api/photos/add', { url: $('albumLink').value }).then(function (r) { state.photos = r; renderSettings(); toast('Album added. Its photos are loading.'); }, function (er) { b.disabled = false; fail(er); });
@@ -1830,6 +1920,7 @@
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
       state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.version = s.version; state.accounts = s.accounts || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {};
+      state.security = s.security || { pin: false };
       var firstVoice = !state.voice;
       state.voice = s.voice || {};
       if (firstVoice) startListening();
@@ -1857,6 +1948,7 @@
       if (state.sheetMode === 'automation' && $('sheet').className === 'sheet' && !state.autoEdit) renderAutomation();
     });
     on(es, 'assistant', function (a) { state.assistant = a; });
+    on(es, 'security', function (sec) { state.security = sec; if ($('settings').className === 'sheet' && state.setTab === 'more' && !settingsTyping()) renderSettings(); });
     on(es, 'voiceSettings', function (v) {
       var hadModel = state.voice && state.voice.model && state.voice.model.ready;
       state.voice = v; renderWakeBtn();

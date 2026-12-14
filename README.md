@@ -40,40 +40,62 @@ their sensors, Amazon Echo, LG TVs (not yet supported).
 
 **You need:** Android 7 or newer. Every Samsung Galaxy Tab A from 2016 on qualifies. To check: Settings → About tablet → Software information.
 
-1. **Clean it up (recommended).** Back up anything you want to keep, then factory reset it. Skip
-   the Google account if you like. Connect it to your home Wi-Fi.
-2. **Install F-Droid** (an app store) from **f-droid.org** in the tablet's browser. Allow
-   "install unknown apps" when asked.
-3. In F-Droid, install **Termux** and **Termux:Boot**. Don't use the Play Store version of
-   Termux: it's out of date and won't work.
-4. Open **Termux:Boot** once (this lets the hub start when the tablet turns on). Then open
-   **Termux** and type:
+Do these in order. Steps 1–8 take about half an hour, most of it waiting for downloads.
+
+1. **Start fresh.** Factory reset the tablet (Settings → General management → Reset → Factory data reset) and go
+   through the welcome screens: connect to your home Wi-Fi. A Google account is needed for the Play Store (step 5); a
+   spare or family account is fine. Then Settings → Software update → Download and install, until it says it's up to date.
+2. **Install F-Droid** (an app store): open the tablet's browser, go to **f-droid.org**, tap *Download F-Droid* and open
+   the file. Allow "install unknown apps" for the browser when asked.
+3. In F-Droid, install **Termux** and **Termux:Boot**. Don't use the Play Store version of Termux: it's out of date and
+   won't work. Open **Termux:Boot** once and close it (this lets the hub start when the tablet turns on).
+4. **Install the hub.** Open **Termux** and type this line exactly, then press Enter:
 
    ```
    pkg install -y git && git clone https://github.com/YOUR-NAME/tablet-hub.git && bash tablet-hub/install.sh
    ```
 
-   It takes 5–10 minutes. When it says **Done!**, the hub is running.
-5. **Show the dashboard.** Open Chrome and go to `http://localhost:8080`. It starts scanning
-   straight away. For a proper wall display, install **Fully Kiosk Browser** from the Play Store
-   and set (Fully's Settings, swipe in from the left edge):
+   It takes 5–10 minutes (answer **y** if it asks anything). When it says **Done!**, the hub is running.
+   Then: Android Settings → Apps → Termux → Battery → **Unrestricted** (on some tablets "Don't optimise"), so Android
+   doesn't stop it.
+5. **Install Fully Kiosk Browser** from the Play Store (the free version is enough). Open it; when it asks, allow it to
+   use the microphone. Then open Fully's settings (swipe in from the left edge → Settings) and set:
    - Web Content Settings → Start URL: `http://localhost:8080`
    - Web Content Settings → **Autoplay videos**: on, and **Autoplay audio**: on (for the doorbell chime)
+   - Web Content Settings → **Enable Microphone Access**: on (for "Hey Nova"). If you missed the question, it's at
+     Android Settings → Apps → Fully Kiosk Browser → Permissions → Microphone → Allow.
    - Web Browsing Settings → **Enable JavaScript Interface**: on (lets the doorbell and "Hey Nova" wake the screen, and lets it talk back)
-   - Web Content Settings → **Enable Microphone Access**: on (for "Hey Nova"). When Android asks whether Fully may use
-     the microphone, choose **Allow** (or later: Android Settings → Apps → Fully Kiosk Browser → Permissions → Microphone).
    - Web Zoom and Scaling → Enable zoom: off
-   - Device Management → **Keep screen on**: on; Launch on boot: on
-   - Motion detection (wakes the screen when you walk up): on, if you want it
    - Advanced Web Settings → Enable pull to refresh: off, so swiping doesn't reload the page
+   - Device Management → **Keep screen on**: on, and **Launch on boot**: on
+   - Motion detection (wakes the screen when you walk up): on, if you want it
+6. **Make the hub the tablet's home screen:** Android Settings → Apps → ⋮ (top right) → **Default apps** → **Home app** →
+   **Fully Kiosk Browser**. Now pressing Home, or restarting the tablet, always brings back the hub.
+7. **Lock the hub on screen so the kids can't leave it (free, built into Android):**
+   1. Settings → Display → Navigation bar → **Buttons** (pinning is easiest with the three buttons).
+   2. Settings → Lock screen → Screen lock type → **PIN**, and choose a PIN the kids don't know.
+   3. Settings → Biometrics and security → Other security settings → **Pin windows**: on, and inside it,
+      **Ask for PIN before unpinning**: on. (Older tablets: Settings → Lock screen and security → Other security settings.)
+   4. Open Fully (the hub), tap the **Recents** button (|||), tap the Fully icon at the top of its preview, then **Pin this app**.
 
-   Or, in Chrome: ⋮ menu → *Add to Home screen*. This opens full-screen (the chime then plays only after you've
-   touched the screen once, and the doorbell can't wake the screen).
-6. **Stop Android from shutting the hub down:** Settings → Apps → Termux → Battery →
-   **Unrestricted** (on some tablets: "Don't optimise" or "Never sleeping apps").
-7. **Look after the battery.** A tablet plugged in all the time can swell. If your tablet has
+   Now the Home, Recents and notification buttons do nothing. **To get out:** hold **Back** and **Recents** together,
+   then enter your PIN. Things to know:
+   - Pinning ends when the tablet restarts (after an update or a long power cut). Because Fully is the home app the hub
+     comes back by itself; just pin it again (step 7.4).
+   - While pinned, the hub can't open other apps (such as the Arlo app button in a camera window).
+   - The screen-lock PIN rarely shows: with *Keep screen on* the tablet doesn't lock itself. If it ever does, unlock it
+     and the hub is still there, still pinned.
+   - Fully's paid **Kiosk Mode** (Fully Plus, a one-off licence of about NZ$15 per tablet) does the same job and stays
+     locked after a restart, if you'd rather not re-pin.
+8. **Lock the hub's settings too:** in the hub, Settings ⚙ → More → **Settings PIN**. After that the kids can still
+   use everything (lights, scenes, voice, cameras, shopping, calendar), but Settings and renaming, hiding or removing a
+   device ask for the PIN. Closing Settings locks them again. Forgot it? Unpin the tablet, open Termux and type
+   `node tablet-hub/tools/reset-pin.js`.
+9. **Look after the battery.** A tablet plugged in all the time can swell. If your tablet has
    Settings → Battery → **Protect battery** (stops charging at 85%), turn it on. If not, plug the
    charger into a smart plug and let the hub switch it on and off.
+
+Just trying it out? Open Chrome on the tablet and go to `http://localhost:8080` instead of steps 5–7.
 
 ## The home page
 

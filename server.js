@@ -19,6 +19,7 @@ const { Photos } = require('./core/photos');
 const { Google } = require('./core/google');
 const { Live } = require('./core/live');
 const { Voice, modelPath } = require('./core/voice');
+const security = require('./core/security');
 
 const PORT = Number(process.env.HUB_PORT || 8080);
 const HOST = process.env.HUB_HOST || '0.0.0.0';
@@ -139,7 +140,7 @@ function snapshotState() {
     version: VERSION, devices: registry.list().map((d) => registry.publicView(d)),
     rooms: db.rooms, settings: db.settings, scan: scanState,
     automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
-    live: live.view(),
+    live: live.view(), security: { pin: security.hasPin() },
     weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(),
     accounts: Object.values(adapters).filter((a) => a.account).map((a) => ({
       name: a.name, label: a.label, connected: a.isConnected(), fields: a.loginFields, help: a.help || null,
@@ -152,6 +153,25 @@ const server = http.createServer(async (req, res) => {
   const p = u.pathname;
   try {
     if (p === '/api/state' && req.method === 'GET') return send(res, 200, snapshotState());
+
+    // ---- Settings PIN ----
+    if (p === '/api/pin/unlock' && req.method === 'POST') {
+      const body = await readBody(req);
+      const r = security.unlock(typeof body.pin === 'string' ? body.pin : '');
+      return send(res, r.ok ? 200 : (r.wait ? 429 : 403), r);
+    }
+    if (p === '/api/pin/lock' && req.method === 'POST') { security.lock(req.headers['x-hub-unlock']); return send(res, 200, { ok: true }); }
+    if (p === '/api/pin/set' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const r = security.setPin(body.pin == null ? '' : String(body.pin), req.headers['x-hub-unlock']);
+        broadcast('security', { pin: r.pin });
+        return send(res, 200, Object.assign({ ok: true }, r));
+      } catch (e) { return send(res, e.locked ? 403 : 400, { ok: false, error: e.message, locked: !!e.locked }); }
+    }
+    if (security.isLockedRoute(p, req.method) && !security.allowed(req)) {
+      return send(res, 403, { ok: false, error: 'locked', locked: true });
+    }
 
     if (p === '/api/events' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
@@ -167,6 +187,9 @@ const server = http.createServer(async (req, res) => {
     let m = /^\/api\/devices\/([^/]+)\/action$/.exec(p);
     if (m && req.method === 'POST') {
       const body = await readBody(req);
+      if (security.ADMIN_ACTIONS.indexOf(String(body.action)) >= 0 && !security.allowed(req)) {
+        return send(res, 403, { ok: false, error: 'locked', locked: true });
+      }
       try {
         const r = await registry.action(decodeURIComponent(m[1]), String(body.action || ''), body.value);
         return send(res, 200, r);
