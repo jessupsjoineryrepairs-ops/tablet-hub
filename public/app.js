@@ -1017,14 +1017,24 @@
   }
   function voiceCommand(text) {
     pill('think', '“' + text + '”');
-    var local = function () { return api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId }).then(voiceReply, function (e) { pill('bad', e.message, 6000); }); };
-    if (useClaude()) {
+    var claudeFirst = function () {
       var yn = /^(yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|please do|confirm|correct)\b/i.test(text) ? 1 : /^(no|nope|nah|don'?t|cancel|stop|never ?mind|leave it)\b/i.test(text) ? 0 : -1;
       if (voiceClaudeAsk && yn >= 0) return api('POST', '/api/assistant/confirm', { conv: 'wall-' + convId, yes: yn === 1 }).then(claudeVoiceReply, function (e) { voiceClaudeAsk = false; pill('bad', e.message, 6000); });
       voiceClaudeAsk = false;
-      return api('POST', '/api/assistant/chat', { conv: 'wall-' + convId, text: text }).then(claudeVoiceReply, local);
+      return api('POST', '/api/assistant/chat', { conv: 'wall-' + convId, text: text, fast: true }).then(claudeVoiceReply, function () {
+        return api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId }).then(voiceReply, function (e) { pill('bad', e.message, 6000); });
+      });
+    };
+    // Everything the hub's own matcher understands ("lights on", "make it warmer", timers…) runs at once, with no
+    // trip to Claude. Only what it doesn't understand goes to Claude (when a key is saved).
+    if (!useClaude() || voiceClaudeAsk) {
+      if (useClaude()) return claudeFirst();
+      return api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId }).then(voiceReply, function (e) { pill('bad', e.message, 6000); });
     }
-    local();
+    api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId, onlyKnown: true }).then(function (r) {
+      if (r && r.unhandled) return claudeFirst();
+      voiceReply(r);
+    }, function () { claudeFirst(); });
   }
   $('voicePill').addEventListener('click', function (e) {
     var b = e.target.closest('[data-vp-yes]');
@@ -1289,10 +1299,48 @@
     $('timerDone').className = 'timer-done';
     $('timerDone').innerHTML = '<h2>' + (t.label ? esc(t.label) + ' timer' : 'Timer') + ' done</h2><div>' + esc(t.said) + '</div><button class="btn primary big" data-timer-ok>Stop</button>';
     clearInterval(timerRing);
-    var ring = function () { chirp(); setTimeout(chirp, 220); setTimeout(chirp, 440); };
-    ring(); timerRing = setInterval(ring, 2500);
+    var ring = function () { timerChime(); };
+    ring(); timerRing = setInterval(ring, 4200);
     speak('Your ' + (t.label ? t.label + ' ' : '') + 'timer is done.');
     setTimeout(stopTimerRing, 2 * 60000);
+  }
+  // The sound a finished timer makes: a gentle two-note chime, and in December a festive little tune with
+  // sleigh bells. Both are made from scratch here (no recordings).
+  function timerChime() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext, c = chirp.ctx || (chirp.ctx = new AC());
+      if (c.state === 'suspended') c.resume();
+      var t0 = c.currentTime + 0.05;
+      var vol = 0.5;
+      var bell = function (freq, at, len) { // a soft bell: a sine plus a quieter bright overtone, quick attack, long decay
+        [[1, 0.9], [2.76, 0.25], [5.4, 0.08]].forEach(function (p) {
+          var o = c.createOscillator(), g = c.createGain();
+          o.type = 'sine'; o.frequency.value = freq * p[0];
+          g.gain.setValueAtTime(0.0001, t0 + at);
+          g.gain.exponentialRampToValueAtTime(vol * 0.35 * p[1], t0 + at + 0.01);
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
+          o.connect(g); g.connect(c.destination); o.start(t0 + at); o.stop(t0 + at + len + 0.05);
+        });
+      };
+      var jingle = function (at) { // sleigh bells: short bursts of filtered noise
+        var n = c.createBufferSource(), len = 0.18, buf = c.createBuffer(1, Math.floor(c.sampleRate * len), c.sampleRate), d = buf.getChannelData(0);
+        for (var i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2);
+        n.buffer = buf;
+        var f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 7200; f.Q.value = 2.5;
+        var g = c.createGain(); g.gain.value = vol * 0.9;
+        n.connect(f); f.connect(g); g.connect(c.destination); n.start(t0 + at);
+      };
+      var m = new Date().getMonth(), day = new Date().getDate();
+      if (m === 11 && day <= 26) {
+        // An original tune in G major, with bells shaking on the beat.
+        var notes = [[392, 0], [494, 0.22], [587, 0.44], [784, 0.66], [740, 1.0], [587, 1.22], [659, 1.44], [587, 1.88], [494, 2.1], [440, 2.32], [494, 2.54], [392, 2.98]];
+        notes.forEach(function (n) { bell(n[0], n[1], 0.9); });
+        [0, 0.22, 0.44, 0.66, 1.0, 1.22, 1.44, 1.88, 2.1, 2.32, 2.54, 2.98].forEach(jingle);
+        bell(196, 2.98, 1.4); bell(587, 2.98, 1.4);
+      } else {
+        bell(880, 0, 1.2); bell(660, 0.5, 1.6);
+      }
+    } catch (e) { chirp(); }
   }
   function stopTimerRing() { clearInterval(timerRing); timerRing = null; timerAlert = null; $('timerDone').className = 'timer-done hidden'; }
   $('timerDone').addEventListener('click', stopTimerRing);

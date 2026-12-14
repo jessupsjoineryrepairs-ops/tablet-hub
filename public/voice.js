@@ -21,7 +21,7 @@
   var chunks = [], totalSamples = 0, sampleRate = 16000; // ring buffer of recent audio
   var started = false, freeWaiting = null, pending = null, pendingTimer = null;
   var cloudOk = true; // set false for a few minutes if the cloud service fails, so the offline recogniser takes over
-  var QUIET_MS = 1100; // this much quiet ends a command
+  var QUIET_MS = 650; // this much quiet ends a command
 
   function setState(s, extra) {
     st.state = s;
@@ -174,7 +174,6 @@
     // Shopping items and calendar titles can be any words, so those commands are always heard again freely.
     var openWords = /^(add|put|pop|we need|we are out of|were out of|buy|book|remind|tick|cross|remove)\b/.test(words(cmd));
     var cloud = !!(cfg && cfg.cloud) && cloudOk;
-    if (cfg && cfg.claude) openWords = true; // Claude answers anything, so hear every command freely
     if (!wordList || !wordList.length || !model) return deliver(cmd);
     if (!cloud && !(hasUnknown || openWords)) return deliver(cmd);
     var name = words(wakeName || '');
