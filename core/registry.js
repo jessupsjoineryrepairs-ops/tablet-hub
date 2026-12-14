@@ -54,6 +54,12 @@ class Registry extends EventEmitter {
     this.emit('remove', id);
   }
 
+  // Kinds of device the hub leaves out (e.g. smart plugs).
+  setOffKinds(kinds) {
+    this.offKinds = new Set(kinds || []);
+    for (const dev of this.list()) if (this.offKinds.has(dev.kind)) this._drop(dev.id);
+  }
+
   setOff(names) {
     this.offBrands = new Set(names || []);
     for (const dev of this.list()) if (this.offBrands.has(dev.adapter)) this.action(dev.id, 'forget');
@@ -62,6 +68,7 @@ class Registry extends EventEmitter {
   upsert(found) {
     if (!found || !found.id) return null;
     if (this.offBrands && this.offBrands.has(found.adapter)) return null;
+    if (this.offKinds && this.offKinds.has(found.kind)) { this._drop(found.id); return null; }
     // The same device can be found two ways: by its own id (e.g. mDNS) or, as a fallback, by its address
     // ("nanoleaf-192168146"). Keep one: the real id wins, and keeps the pairing, name and room.
     const ipId = found.ip ? found.adapter + '-' + String(found.ip).replace(/[^0-9]/g, '') : null;
@@ -154,6 +161,8 @@ class Registry extends EventEmitter {
       const children = await adapter.refresh(dev, this.ctx(dev));
       // Use the name set in the brand's own app, unless it was renamed here.
       if (dev.defaultName !== oldDefault && dev.name === oldDefault) dev.name = dev.defaultName;
+      // It turned out to be a kind the hub leaves out (e.g. a plug, once logged in).
+      if (this.offKinds && this.offKinds.has(dev.kind)) { this.busy.delete(dev.id); this._drop(dev.id); return; }
       dev.online = true;
       dev.error = null;
       dev.lastSeen = Date.now();

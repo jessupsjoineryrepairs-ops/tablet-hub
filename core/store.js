@@ -22,6 +22,8 @@ const DEFAULTS = {
     arloDirect: null, // Cameras tab opens Arlo's website straight away (null = when Arlo is the only camera)
     // Brands the hub leaves completely alone. Twinkly is off by default: the light show runs it from elsewhere,
     // and the hub logging in to a Twinkly cuts off whatever else is controlling it.
+    // Kinds of device left off the hub: smart plugs are off by default (only lights wanted).
+    offKinds: process.env.HUB_OFF_KINDS != null ? process.env.HUB_OFF_KINDS.split(',').filter(Boolean) : ['plug'],
     offBrands: process.env.HUB_OFF_BRANDS != null ? process.env.HUB_OFF_BRANDS.split(',').filter(Boolean) : ['twinkly'],
     wallCameras: null, // camera ids in the order shown on the camera wall (null = all)
   },

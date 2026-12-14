@@ -1710,6 +1710,11 @@
       Object.keys(state.devices).forEach(function (k) { seen[state.devices[k].adapter] = 1; });
       var offB = s.offBrands || [];
       var shownBrands = (state.brands || []).filter(function (b) { return seen[b.name] || offB.indexOf(b.name) >= 0; });
+      var offK = s.offKinds || [];
+      h += '<h3>What to show</h3><div class="sub">Untick a kind of device to leave it off the hub completely (tiles, rooms and voice).</div>' +
+        [['plug', 'Smart plugs'], ['tv', 'TVs'], ['speaker', 'Speakers']].map(function (k) {
+          return '<label class="check-inline"><input type="checkbox" data-kind-on="' + k[0] + '"' + (offK.indexOf(k[0]) < 0 ? ' checked' : '') + '> ' + k[1] + '</label>';
+        }).join('') + '<div class="row"><button class="btn primary" data-save-kinds>Save</button></div>';
       h += '<h3>Brands</h3><div class="sub">Untick a brand to make the hub leave it completely alone: it stops checking and controlling those devices, and they stay in their own app. Useful when the hub gets in the way, e.g. of a Twinkly light show.</div>' +
         (shownBrands.length ? shownBrands.map(function (b) {
           return '<label class="check-inline"><input type="checkbox" data-brand="' + esc(b.name) + '"' + (offB.indexOf(b.name) < 0 ? ' checked' : '') + '> ' + esc(b.label) + '</label>';
@@ -1914,6 +1919,10 @@
     if (b.hasAttribute('data-save-wall')) {
       var list = ce.order.filter(function (id) { return ce.on.indexOf(id) >= 0; });
       return api('POST', '/api/settings', { wallCameras: list }).then(function () { state.camEdit = null; toast('Camera wall saved'); }, fail);
+    }
+    if (b.hasAttribute('data-save-kinds')) {
+      var offk = [].slice.call(document.querySelectorAll('[data-kind-on]')).filter(function (x) { return !x.checked; }).map(function (x) { return x.getAttribute('data-kind-on'); });
+      return api('POST', '/api/settings', { offKinds: offk }).then(function () { load().then(renderSettings); toast('Saved'); }, fail);
     }
     if (b.hasAttribute('data-save-brands')) {
       var off = [].slice.call(document.querySelectorAll('[data-brand]')).filter(function (x) { return !x.checked; }).map(function (x) { return x.getAttribute('data-brand'); });

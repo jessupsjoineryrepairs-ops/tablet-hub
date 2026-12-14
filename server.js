@@ -29,6 +29,7 @@ const VERSION = require('./package.json').version;
 
 const registry = new Registry(adapters);
 registry.setOff(store.load().settings.offBrands);
+registry.setOffKinds(store.load().settings.offKinds);
 const automation = new Automation(registry);
 const weather = new Weather();
 const live = new Live(registry);
@@ -409,6 +410,11 @@ const server = http.createServer(async (req, res) => {
         const names = new Set(Object.values(adapters).map((a) => a.name));
         db.settings.offBrands = body.offBrands.map(String).filter((n) => names.has(n));
         registry.setOff(db.settings.offBrands);
+      }
+      if (Array.isArray(body.offKinds)) {
+        db.settings.offKinds = body.offKinds.map(String).filter((k) => ['plug', 'tv', 'speaker'].includes(k));
+        registry.setOffKinds(db.settings.offKinds);
+        setTimeout(runScan, 1000); // brings back anything switched on again
       }
       if (typeof body.autoUpdate === 'boolean') db.settings.autoUpdate = body.autoUpdate;
       if (body.arloDirect === null || typeof body.arloDirect === 'boolean') db.settings.arloDirect = body.arloDirect;
