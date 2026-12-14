@@ -393,3 +393,29 @@ input:focus, select:focus, textarea:focus { outline: 0; border-color: var(--bran
   .talk-btn svg { margin: 0; }
   .grid { grid-template-columns: 1fr; }
 }
+
+/* ---- Voice assistant: "Hey <name>" ---- */
+.wake-btn { position: relative; }
+.wake-btn.on::after { content: ''; position: absolute; right: 9px; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: #4cd38a; box-shadow: 0 0 0 2px rgba(0,0,0,.15); }
+.wake-btn.bad::after { content: ''; position: absolute; right: 9px; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: #ff8a5b; }
+.voice-pill {
+  position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); z-index: 55; display: flex; align-items: center; gap: 14px;
+  max-width: min(760px, 92vw); min-height: 64px; padding: 14px 24px 14px 20px; border-radius: 32px; background: var(--card); color: var(--ink);
+  box-shadow: 0 10px 30px rgba(0,0,0,.25); border: 1px solid var(--line); font-size: 21px; font-weight: 600; line-height: 1.3;
+  animation: vpIn .2s ease-out;
+}
+@keyframes vpIn { from { transform: translate(-50%, 16px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+.vp-dot { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--brand); }
+.voice-pill.listen .vp-dot { animation: vpPulse 1s ease-in-out infinite; }
+.voice-pill.think .vp-dot { background: var(--muted); animation: pulse 1s infinite; }
+.voice-pill.think { color: var(--muted); font-style: italic; }
+.voice-pill.ok .vp-dot { background: var(--ok); }
+.voice-pill.bad .vp-dot { background: var(--bad); }
+.voice-pill.ask .vp-dot { background: var(--warn); }
+@keyframes vpPulse { 0% { box-shadow: 0 0 0 0 rgba(29,111,184,.6); } 100% { box-shadow: 0 0 0 16px rgba(29,111,184,0); } }
+.vp-actions { display: flex; gap: 10px; margin-left: 6px; }
+.vp-actions:empty { display: none; }
+.vp-actions .btn { min-height: 46px; padding: 0 22px; font-size: 18px; }
+.ex-list { margin: 8px 0 0; padding-left: 20px; columns: 2; column-gap: 28px; }
+.ex-list li { margin: 4px 0; break-inside: avoid; }
+@media (max-width: 700px) { .ex-list { columns: 1; } .voice-pill { font-size: 17px; bottom: 90px; } }

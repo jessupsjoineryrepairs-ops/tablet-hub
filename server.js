@@ -18,6 +18,7 @@ const { Weather } = require('./core/weather');
 const { Photos } = require('./core/photos');
 const { Google } = require('./core/google');
 const { Live } = require('./core/live');
+const { Voice, modelPath } = require('./core/voice');
 
 const PORT = Number(process.env.HUB_PORT || 8080);
 const HOST = process.env.HUB_HOST || '0.0.0.0';
@@ -47,6 +48,7 @@ for (const name of Object.keys(adapters)) {
 const photos = new Photos();
 const google = new Google(PORT);
 const assistant = new Assistant(registry, automation, google);
+const voice = new Voice(registry, automation, google, weather);
 const clients = new Set(); // open Server-Sent Events connections
 const scanState = { running: false, progress: 0, lastScan: 0, message: '', localIp: null, subnet: null };
 
@@ -60,6 +62,8 @@ automation.on('change', (a) => broadcast('automation', a));
 weather.on('change', (w) => broadcast('weather', w));
 photos.on('change', (p) => broadcast('photos', p));
 google.on('change', (g) => broadcast('google', g));
+voice.on('said', (v) => broadcast('voice', v));
+voice.on('settings', (v) => broadcast('voiceSettings', v));
 
 async function runScan() {
   if (scanState.running) return;
@@ -134,7 +138,7 @@ function snapshotState() {
   return {
     version: VERSION, devices: registry.list().map((d) => registry.publicView(d)),
     rooms: db.rooms, settings: db.settings, scan: scanState,
-    automation: automation.list(), assistant: assistant.publicSettings(),
+    automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
     live: live.view(),
     weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(),
     accounts: Object.values(adapters).filter((a) => a.account).map((a) => ({
@@ -329,6 +333,27 @@ const server = http.createServer(async (req, res) => {
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
 
+    // ---- Built-in voice assistant ("Hey <name>") ----
+    m = /^\/api\/voice\/(command|confirm|settings|model)$/.exec(p);
+    if (m && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        if (m[1] === 'command') return send(res, 200, Object.assign({ ok: true }, await voice.command(body.text, body.source)));
+        if (m[1] === 'confirm') return send(res, 200, await voice.confirm(String(body.id || ''), !!body.yes));
+        if (m[1] === 'model') return send(res, 200, { ok: true, download: voice.downloadModel() });
+        return send(res, 200, Object.assign({ ok: true }, voice.configure(body)));
+      } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    if (p === '/api/voice/vocab' && req.method === 'GET') return send(res, 200, voice.vocabulary());
+    if (p === '/models/en-us.tar.gz' && req.method === 'GET') {
+      const file = modelPath();
+      return fs.stat(file, (err, st) => {
+        if (err) return send(res, 404, { error: 'The speech model hasn\'t been downloaded yet' });
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'max-age=604800' });
+        fs.createReadStream(file).pipe(res);
+      });
+    }
+
     // ---- Assistant ----
     m = /^\/api\/assistant\/(settings|chat|confirm|reset)$/.exec(p);
     if (m && req.method === 'POST') {
@@ -413,4 +438,4 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
 process.on('uncaughtException', (e) => console.error('[error]', e)); // keep running on the wall
 process.on('unhandledRejection', (e) => console.error('[error]', e));
 
-module.exports = { server, registry, runScan, automation, assistant, weather, photos, google, live };
+module.exports = { server, registry, runScan, automation, assistant, voice, weather, photos, google, live };

@@ -1,0 +1,240 @@
+// Listens for "Hey <name>" on the wall tablet, completely offline.
+// Speech recognition runs inside this page (vosk-browser, a WebAssembly build of Kaldi) with a
+// small English model served by the hub itself, so no audio ever leaves the tablet.
+//
+// To keep it accurate and light, the recogniser only listens for the words the hub can act on
+// (your device, room and scene names, numbers, colours, common groceries…). When a command
+// contains a word outside that list (say "add quinoa to the shopping list"), the few seconds of
+// audio after the wake word are run once more through an unrestricted recogniser.
+//
+// window.HubVoice.start({ onWake, onCommand, onState }) / .stop() / .pause(bool) / .status()
+(function () {
+  'use strict';
+  var BUFFER_SECONDS = 12;
+  var FOLLOW_MS = 7000; // after "Hey <name>" on its own, wait this long for the command
+  var ANSWER_MS = 10000; // after a yes/no question, wait this long for the answer
+
+  var cb = {}, cfg = null, model = null, grammarRec = null, freeRec = null;
+  var ctx = null, stream = null, node = null, source = null;
+  var st = { state: 'off', error: null, heard: '', loading: false };
+  var mode = 'idle', modeUntil = 0, paused = false, muteUntil = 0;
+  var chunks = [], totalSamples = 0, sampleRate = 16000; // ring buffer of recent audio
+  var started = false, freeWaiting = null, pending = null, pendingTimer = null;
+  var QUIET_MS = 1100; // this much quiet ends a command
+
+  function setState(s, extra) {
+    st.state = s;
+    if (extra) for (var k in extra) st[k] = extra[k];
+    if (cb.onState) try { cb.onState(status()); } catch (e) {}
+  }
+  function status() { return { state: st.state, error: st.error, heard: st.heard, mode: mode }; }
+
+  function loadScript(src) {
+    return new Promise(function (resolve, reject) {
+      if (window.Vosk) return resolve();
+      var s = document.createElement('script');
+      s.src = src; s.onload = resolve; s.onerror = function () { reject(new Error('Couldn\'t load the speech recogniser')); };
+      document.head.appendChild(s);
+    });
+  }
+
+  function words(text) {
+    return String(text || '').toLowerCase().replace(/\[unk\]/g, ' ').replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+
+  // Where the wake phrase is in a transcript. Returns the text after it, or null.
+  function afterWake(text) {
+    var t = words(text);
+    if (!t || !cfg) return null;
+    var name = words(cfg.name);
+    var re = new RegExp('(?:^|\\b(?:hey|hi|okay|ok|oi)\\s+)' + name.replace(/ /g, '\\s+') + '\\b\\s*(.*)$');
+    var m = re.exec(t);
+    return m ? m[1].trim() : null;
+  }
+
+  function start(options) {
+    cb = options || {};
+    if (started) return Promise.resolve();
+    started = true;
+    setState('loading', { error: null });
+    return fetch('/api/voice/vocab').then(function (r) { return r.json(); }).then(function (v) {
+      cfg = v;
+      return loadScript('vendor/vosk.js');
+    }).then(function () {
+      return window.Vosk.createModel(location.origin + '/models/en-us.tar.gz');
+    }).then(function (m) {
+      model = m;
+      if (model.setLogLevel) model.setLogLevel(-1);
+      return navigator.mediaDevices.getUserMedia({ video: false, audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+    }).then(function (s) {
+      stream = s;
+      var AC = window.AudioContext || window.webkitAudioContext;
+      ctx = new AC();
+      sampleRate = ctx.sampleRate;
+      makeGrammarRecogniser();
+      source = ctx.createMediaStreamSource(stream);
+      node = ctx.createScriptProcessor(4096, 1, 1);
+      node.onaudioprocess = function (ev) {
+        if (paused || Date.now() < muteUntil || !grammarRec) return;
+        var data = ev.inputBuffer.getChannelData(0);
+        var copy = new Float32Array(data.length);
+        copy.set(data);
+        chunks.push({ at: totalSamples, data: copy });
+        totalSamples += copy.length;
+        while (chunks.length && totalSamples - chunks[0].at > BUFFER_SECONDS * sampleRate) chunks.shift();
+        // The recogniser takes ownership of what it's given, so it gets its own copy.
+        try { grammarRec.acceptWaveformFloat(new Float32Array(copy), sampleRate); } catch (e) {}
+      };
+      source.connect(node);
+      node.connect(ctx.destination); // ScriptProcessor only runs when connected; it outputs silence
+      // Browsers start audio suspended until the first touch.
+      if (ctx.state === 'suspended') {
+        var resume = function () { ctx.resume(); };
+        document.addEventListener('touchstart', resume, { once: true, passive: true });
+        document.addEventListener('click', resume, { once: true });
+        ctx.resume().catch(function () {});
+      }
+      setState('listening', { error: null });
+    }).catch(function (e) {
+      started = false;
+      var msg = (e && e.name === 'NotAllowedError') ? 'The microphone isn\'t allowed. In Fully Kiosk turn on Web Content Settings → Enable Microphone Access, and allow the microphone for Fully Kiosk in Android settings.'
+        : (e && e.name === 'NotFoundError') ? 'No microphone found.'
+        : (e && e.message) || 'The speech model hasn\'t been downloaded yet (Settings → Assistant).';
+      setState('error', { error: msg });
+      throw new Error(msg);
+    });
+  }
+
+  function makeGrammarRecogniser() {
+    if (grammarRec) try { grammarRec.remove(); } catch (e) {}
+    totalSamples = 0; chunks = [];
+    var list = cfg.anyWords ? undefined : JSON.stringify(cfg.words.concat(['[unk]']));
+    grammarRec = new model.KaldiRecognizer(sampleRate, list);
+    grammarRec.setWords(true);
+    grammarRec.on('partialresult', function (m) { onText(m.result.partial, false, null); });
+    grammarRec.on('result', function (m) { onText(m.result.text, true, m.result.result || []); });
+  }
+
+  // New words (after changing the wake name or adding devices).
+  function refresh() {
+    if (!model) return Promise.resolve();
+    return fetch('/api/voice/vocab').then(function (r) { return r.json(); }).then(function (v) { cfg = v; makeGrammarRecogniser(); });
+  }
+
+  function onText(text, final, wordList) {
+    if (final && window.HUB_VOICE_DEBUG) console.log('[voice] heard: ' + text + ' (' + mode + ')');
+    var t = words(text);
+    if (!t) return;
+    var now = Date.now();
+    if (mode !== 'idle' && mode !== 'collect' && now > modeUntil) mode = 'idle';
+    if (!final) {
+      if (pending) clearTimeout(pendingTimer); // still talking
+      else if (mode === 'idle' && afterWake(t) !== null) { mode = 'wake'; modeUntil = now + FOLLOW_MS; if (cb.onWake) cb.onWake(); setState('heard', {}); }
+      if (cb.onPartial) cb.onPartial(t);
+      return;
+    }
+    st.heard = t;
+    var rest = afterWake(t), unk = String(text).indexOf('[unk]') >= 0;
+    if (pending) {
+      // More of the same command after a short pause.
+      pending.text += ' ' + (rest !== null ? rest : t);
+      pending.words = pending.words.concat(wordList || []);
+      pending.unk = pending.unk || unk;
+      return collectMore();
+    }
+    if (mode === 'answer' || mode === 'wake') return collect(rest !== null ? rest : t, wordList, unk, rest !== null ? cfg.name : null);
+    if (rest === null) { setState('listening'); return; }
+    if (cb.onWake) cb.onWake();
+    if (!rest && !unk) { mode = 'wake'; modeUntil = now + FOLLOW_MS; setState('heard'); return; }
+    collect(rest, wordList, unk, cfg.name);
+  }
+
+  // People pause in the middle of a command ("Hey Nova … add milk … to the shopping list"), so wait
+  // for a moment of quiet before acting on it.
+  function collect(text, wordList, unk, wakeName) {
+    if (!text && !unk) { mode = 'wake'; modeUntil = Date.now() + FOLLOW_MS; return; }
+    pending = { text: text, words: (wordList || []).slice(), unk: unk, wake: wakeName };
+    mode = 'collect';
+    collectMore();
+  }
+  function collectMore() {
+    clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(function () {
+      var p = pending;
+      pending = null;
+      mode = 'idle';
+      if (p) try { send(p.text, p.unk, p.words, p.wake); } catch (e) { console.error('[voice]', e); deliver(p.text); }
+    }, QUIET_MS);
+  }
+
+  // If part of the command wasn't in the word list, run the audio after the wake word through
+  // a recogniser that understands any words.
+  function send(cmd, hasUnknown, wordList, wakeName) {
+    // Shopping items and calendar titles can be any words, so those commands are always heard again freely.
+    var openWords = /^(add|put|pop|we need|we are out of|were out of|buy|book|remind|tick|cross|remove)\b/.test(words(cmd));
+    if (!(hasUnknown || openWords) || !wordList || !wordList.length || !model) return deliver(cmd);
+    var name = words(wakeName || '');
+    var startSec = wordList[0].start;
+    for (var i = 0; i < wordList.length; i++) {
+      if (name && words(wordList[i].word) === name.split(' ').pop()) { startSec = wordList[i].end; break; }
+    }
+    var endSec = wordList[wordList.length - 1].end + 0.4;
+    var from = Math.max(0, Math.floor((startSec - 0.1) * sampleRate)), to = Math.floor(endSec * sampleRate);
+    var parts = [], n = 0;
+    for (var c = 0; c < chunks.length; c++) {
+      var ch = chunks[c], a = Math.max(from, ch.at), b = Math.min(to, ch.at + ch.data.length);
+      if (b > a) { parts.push(ch.data.subarray(a - ch.at, b - ch.at)); n += b - a; }
+    }
+    if (n < sampleRate * 0.3) return deliver(cmd.replace(/\[unk\]/g, ''));
+    var audio = new Float32Array(n), off = 0;
+    parts.forEach(function (p) { audio.set(p, off); off += p.length; });
+    setState('thinking');
+    var done = false;
+    if (!freeRec) {
+      freeRec = new model.KaldiRecognizer(sampleRate);
+      freeRec.on('result', function (m) { if (freeWaiting) { var f = freeWaiting; freeWaiting = null; f(m.result.text); } });
+    }
+    freeWaiting = function (text) {
+      if (done) return;
+      done = true;
+      var t = words(text);
+      var again = afterWake(t);
+      deliver(again !== null ? again : (t || cmd));
+    };
+    freeRec.acceptWaveformFloat(audio, sampleRate);
+    freeRec.acceptWaveformFloat(new Float32Array(Math.floor(sampleRate * 0.6)), sampleRate); // a little silence ends the sentence
+    freeRec.retrieveFinalResult();
+    setTimeout(function () { if (!done) { done = true; deliver(cmd); } }, 4000);
+  }
+
+  function deliver(cmd) {
+    cmd = words(cmd);
+    if (!cmd) { setState('listening'); return; }
+    setState('thinking');
+    if (cb.onCommand) cb.onCommand(cmd);
+  }
+
+  // The hub asked a yes/no question: listen for the answer without the wake word.
+  function expectAnswer() { mode = 'answer'; modeUntil = Date.now() + ANSWER_MS; setState('heard'); }
+  // Don't listen while the tablet is talking, so it doesn't hear itself.
+  function muteFor(ms) { muteUntil = Date.now() + ms; }
+
+  function stop() {
+    try { if (node) node.disconnect(); if (source) source.disconnect(); } catch (e) {}
+    try { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+    try { if (ctx) ctx.close(); } catch (e) {}
+    try { if (model) model.terminate(); } catch (e) {}
+    node = source = stream = ctx = model = grammarRec = freeRec = null;
+    started = false; mode = 'idle'; pending = null; clearTimeout(pendingTimer);
+    setState('off');
+  }
+
+  window.HubVoice = {
+    start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
+    pause: function (p) { paused = !!p; },
+    // For testing without a microphone: feed text as if it had been heard.
+    _feed: function (text, final) { if (!cfg) cfg = { name: 'Nova', words: [] }; onText(text, final !== false, null); },
+    _debug: function () { return { pending: pending, mode: mode }; },
+    _config: function (c) { cfg = c; },
+  };
+})();

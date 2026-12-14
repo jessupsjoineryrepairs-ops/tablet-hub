@@ -1,0 +1,685 @@
+'use strict';
+// The free, built-in voice assistant. The wall tablet listens for "Hey <name>" (offline speech
+// recognition in the dashboard, see public/voice.js), sends the words it heard here, and this
+// works out what was meant (core/intents.js) and does it with the same hub functions the buttons
+// use. Nothing is sent to any outside service and there's nothing to pay for.
+
+const crypto = require('crypto');
+const EventEmitter = require('events');
+const fs = require('fs');
+const path = require('path');
+const https = require('https');
+const http = require('http');
+const zlib = require('zlib');
+const store = require('./store');
+const intents = require('./intents');
+const { sensitiveReason } = require('./automation');
+
+const MODEL_URL = process.env.HUB_VOICE_MODEL_URL ||
+  'https://raw.githubusercontent.com/ccoreilly/vosk-browser/gh-pages/models/vosk-model-small-en-us-0.15.tar.gz';
+const MODEL_SHA256 = 'f0b24bb92a48ca575b6a96500d6b543f0f079c573dfe85bbe16001fc0404e1d8';
+const CONFIRM_MS = 60000;
+
+function settings() {
+  const db = store.load();
+  db.voice = Object.assign({ name: 'Nova', enabled: true, speak: true, volume: 1, wakeScreen: true, anyWords: false, aliases: [] }, db.voice || {});
+  return db.voice;
+}
+
+// The words the speech model knows are stored in the symbol table at the start of graph/Gr.fst
+// inside the model archive. Read just that part (streaming), once, and keep it next to the model.
+function readModelWords(file) {
+  return new Promise((resolve, reject) => {
+    const gunzip = zlib.createGunzip();
+    const input = fs.createReadStream(file);
+    let buf = Buffer.alloc(0), header = null, remaining = 0, collecting = false, collected = [], got = 0, nextTry = 2e6, finished = false;
+    const finish = (err, words) => {
+      if (finished) return;
+      finished = true;
+      input.destroy(); gunzip.destroy();
+      if (err) reject(err); else resolve(words);
+    };
+    const tryParse = () => {
+      const b = Buffer.concat(collected);
+      try { const w = parseSymbols(b); if (w) finish(null, w); } catch (e) { if (got > 12e6) finish(e); }
+    };
+    gunzip.on('data', (chunk) => {
+      buf = buf.length ? Buffer.concat([buf, chunk]) : chunk;
+      while (!finished) {
+        if (!header) {
+          if (buf.length < 512) return;
+          const h = buf.subarray(0, 512);
+          buf = buf.subarray(512);
+          const name = h.toString('latin1', 0, 100).replace(/\0.*$/s, '');
+          const size = parseInt(h.toString('latin1', 124, 136).replace(/\0.*$/s, '').trim() || '0', 8);
+          if (!name) return finish(new Error('No word list in the speech model'));
+          header = { name, size };
+          remaining = size;
+          collecting = /(^|\/)graph\/Gr\.fst$/.test(name) && !/\/\._/.test(name);
+          continue;
+        }
+        const take = Math.min(remaining, buf.length);
+        if (collecting && take) { collected.push(buf.subarray(0, take)); got += take; if (got > nextTry) { nextTry = got + 2e6; tryParse(); } }
+        buf = buf.subarray(take);
+        remaining -= take;
+        if (remaining > 0) return;
+        if (collecting) { tryParse(); if (!finished) return finish(new Error('Couldn\'t read the word list')); }
+        const pad = (512 - (header.size % 512)) % 512;
+        if (buf.length < pad) { buf = Buffer.alloc(0); header = null; return; } // padding straddles chunks: rare, harmless
+        buf = buf.subarray(pad);
+        header = null;
+      }
+    });
+    gunzip.on('end', () => finish(new Error('No word list in the speech model')));
+    gunzip.on('error', finish);
+    input.on('error', finish);
+    input.pipe(gunzip);
+  });
+}
+
+// OpenFst binary header, then the output symbol table (the words). Returns null if more bytes are needed.
+function parseSymbols(b) {
+  let p = 0;
+  const need = (n) => { if (p + n > b.length) throw new RangeError('more'); };
+  const i32 = () => { need(4); const v = b.readInt32LE(p); p += 4; return v; };
+  const i64 = () => { need(8); const v = Number(b.readBigInt64LE(p)); p += 8; return v; };
+  const str = () => { const n = i32(); need(n); const v = b.toString('utf8', p, p + n); p += n; return v; };
+  try {
+    if (i32() !== 0x7eb2fdd6) throw new Error('Not a word list');
+    str(); str(); i32();
+    const flags = i32();
+    i64(); i64(); i64(); i64();
+    const table = () => { i32(); str(); i64(); const n = i64(); const out = []; for (let k = 0; k < n; k++) { out.push(str()); i64(); } return out; };
+    let words = null;
+    if (flags & 1) words = table();
+    if (flags & 2) words = table();
+    if (!words) throw new Error('No word list in the speech model');
+    return words.filter((w) => /^[a-z']+$/.test(w));
+  } catch (e) {
+    if (e instanceof RangeError) return null;
+    throw e;
+  }
+}
+
+function dataDir() { return process.env.HUB_DATA_DIR || path.join(__dirname, '..', 'data'); }
+function modelPath() { return process.env.HUB_VOICE_MODEL || path.join(dataDir(), 'models', 'en-us.tar.gz'); }
+
+const pad = (n) => String(n).padStart(2, '0');
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const has = (d, c) => (d.caps || []).indexOf(c) >= 0;
+
+// "15:30" -> "3:30 PM", "09:00" -> "9 AM"
+function sayTime(hhmm) {
+  const [h, m] = hhmm.split(':').map(Number);
+  const h12 = h % 12 || 12;
+  return h12 + (m ? ':' + pad(m) : '') + (h < 12 ? ' AM' : ' PM');
+}
+function sayList(items) {
+  if (items.length <= 1) return items.join('');
+  return items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
+}
+function sayDate(ymd) {
+  return new Date(ymd + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+function sayNumber(n) { return Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10); }
+
+class Voice extends EventEmitter {
+  constructor(registry, automation, google, weather) {
+    super();
+    this.registry = registry;
+    this.automation = automation;
+    this.google = google || null;
+    this.weather = weather || null;
+    this.pending = new Map(); // id -> { source, question, run, at }
+    this.download = { running: false, pct: 0, error: null };
+  }
+
+  // ---- Settings ----
+  publicSettings() {
+    const s = settings();
+    return {
+      name: s.name, enabled: s.enabled, speak: s.speak, volume: s.volume, wakeScreen: s.wakeScreen, anyWords: s.anyWords,
+      aliases: s.aliases, model: this.modelInfo(), download: this.download, unheard: this.unheardNames(),
+    };
+  }
+
+  configure(body) {
+    const s = settings();
+    if (typeof body.name === 'string') {
+      const n = body.name.replace(/[^A-Za-z' -]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24);
+      if (!n) throw new Error('Choose a name made of letters, like "Nova"');
+      const unknown = this.unknownWords(n);
+      if (unknown.length) throw new Error('The speech recogniser doesn\'t know the word "' + unknown[0] + '", so it would never hear it. Choose another name.');
+      s.name = n;
+    }
+    for (const k of ['enabled', 'speak', 'wakeScreen', 'anyWords']) if (typeof body[k] === 'boolean') s[k] = body[k];
+    if (body.volume != null && !isNaN(body.volume)) s.volume = clamp(Number(body.volume), 0, 1);
+    if (Array.isArray(body.aliases)) {
+      s.aliases = body.aliases.slice(0, 50).map((a) => ({
+        name: String((a && a.name) || '').replace(/[^A-Za-z0-9' -]/g, '').trim().slice(0, 40),
+        target: String((a && a.target) || '').slice(0, 120),
+      })).filter((a) => a.name && /^(device|room|scene):./.test(a.target));
+    }
+    store.save();
+    this.emit('settings', this.publicSettings());
+    return this.publicSettings();
+  }
+
+  // ---- What the parser knows about the home ----
+  context() {
+    const db = store.load();
+    const devices = this.registry.list().filter((d) => d.adapter !== 'unknown').map((d) => ({
+      id: d.id, name: d.name, kind: d.kind, room: d.room, hidden: d.hidden, needs: d.needs, caps: d.caps, state: d.state || {}, info: d.info || {},
+      brand: (this.registry.adapters[d.adapter] || {}).label || d.adapter,
+    }));
+    return {
+      devices, rooms: db.rooms || [], scenes: this.automation.list().scenes.map((s) => ({ id: s.id, name: s.name })),
+      aliases: settings().aliases, now: new Date(),
+    };
+  }
+
+  // Words for the speech recogniser to listen for.
+  vocabulary() {
+    const ctx = this.context();
+    const g = this.google && this.google.view();
+    ctx.extraWords = [settings().name];
+    if (g && g.signedIn) for (const it of g.shopping.items) ctx.extraWords.push(it.title);
+    let words = intents.vocabulary(ctx);
+    const known = this.knownWords();
+    if (known) words = words.filter((w) => known.has(w));
+    return { name: settings().name, anyWords: settings().anyWords, words };
+  }
+
+  // Words the speech model can hear (null until the model has been downloaded and read).
+  knownWords() {
+    if (this._words) return this._words;
+    const cache = modelPath().replace(/\.tar\.gz$/, '') + '.words.txt';
+    try {
+      const st = fs.statSync(modelPath());
+      const c = fs.statSync(cache);
+      if (c.mtimeMs >= st.mtimeMs) { this._words = new Set(fs.readFileSync(cache, 'utf8').split('\n').filter(Boolean)); return this._words; }
+    } catch (e) {}
+    if (!this._reading && this.modelInfo().ready) {
+      this._reading = readModelWords(modelPath()).then((words) => {
+        fs.writeFileSync(cache, words.join('\n'));
+        this._words = new Set(words);
+        console.log('[voice] the speech model knows ' + words.length + ' words');
+        this.emit('settings', this.publicSettings());
+      }).catch((e) => console.warn('[voice] couldn\'t read the model\'s words: ' + e.message)).then(() => { this._reading = null; });
+    }
+    return null;
+  }
+
+  // Device, room and scene names with a word the recogniser can't hear, so the user can rename them
+  // or add a nickname.
+  unheardNames() {
+    if (!this.knownWords()) return [];
+    const ctx = this.context();
+    const names = ctx.devices.filter((d) => !d.hidden && d.kind !== 'bridge' && d.kind !== 'camera').map((d) => d.name)
+      .concat(ctx.scenes.map((x) => x.name), ctx.rooms);
+    const out = [];
+    for (const n of names) {
+      const bad = this.unknownWords(n).filter((w) => !/^\d/.test(w));
+      if (bad.length && out.length < 20) out.push({ name: n, words: bad });
+    }
+    return out;
+  }
+
+  // Names the recogniser can't hear (so the wake word or a device would never be recognised).
+  unknownWords(text) {
+    const known = this.knownWords();
+    if (!known) return [];
+    return String(text || '').toLowerCase().replace(/[^a-z' ]/g, ' ').split(/\s+/).filter((w) => w && !known.has(w));
+  }
+
+  // ---- Speech model (downloaded once, then served to the dashboard from the tablet) ----
+  modelInfo() {
+    try {
+      const st = fs.statSync(modelPath());
+      return { ready: st.size > 1e6, size: st.size };
+    } catch (e) { return { ready: false, size: 0 }; }
+  }
+
+  downloadModel() {
+    if (this.download.running) return this.download;
+    this.download = { running: true, pct: 0, error: null };
+    const file = modelPath();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const part = file + '.part';
+    const hash = crypto.createHash('sha256');
+    const done = (err) => {
+      this.download.running = false;
+      if (err) {
+        this.download.error = err.message || String(err);
+        try { fs.unlinkSync(part); } catch (e) {}
+        console.warn('[voice] model download failed: ' + this.download.error);
+      } else {
+        this.download.pct = 100;
+        this._words = null;
+        console.log('[voice] speech model downloaded');
+        this.knownWords();
+      }
+      this.emit('settings', this.publicSettings());
+    };
+    const get = (url, hops) => {
+      const lib = url.startsWith('https:') ? https : http;
+      lib.get(url, { timeout: 30000 }, (res) => {
+        if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && hops < 5) {
+          res.resume();
+          return get(new URL(res.headers.location, url).toString(), hops + 1);
+        }
+        if (res.statusCode !== 200) { res.resume(); return done(new Error('Download failed (' + res.statusCode + ')')); }
+        const total = Number(res.headers['content-length']) || 41184862;
+        let got = 0, lastPct = 0;
+        const out = fs.createWriteStream(part);
+        res.on('data', (c) => {
+          hash.update(c);
+          got += c.length;
+          const pct = Math.min(99, Math.floor(got * 100 / total));
+          if (pct >= lastPct + 5) { lastPct = pct; this.download.pct = pct; this.emit('settings', this.publicSettings()); }
+        });
+        res.pipe(out);
+        out.on('finish', () => {
+          if (!process.env.HUB_VOICE_MODEL_URL && hash.digest('hex') !== MODEL_SHA256) return done(new Error('The download was damaged. Try again.'));
+          fs.rename(part, file, done);
+        });
+        out.on('error', done);
+        res.on('error', done);
+      }).on('error', done).on('timeout', function () { this.destroy(new Error('No answer from the download server')); });
+    };
+    get(MODEL_URL, 0);
+    this.emit('settings', this.publicSettings());
+    return this.download;
+  }
+
+  // ---- Commands ----
+  // text: what was heard after the wake word. source: which screen (so "yes" answers its own question).
+  async command(text, source) {
+    source = String(source || 'tablet').slice(0, 64);
+    text = String(text || '').trim().slice(0, 300);
+    this._expire();
+    // A "yes" or "no" answers this screen's question.
+    const yn = /^(yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|please do|confirm|correct)\b/i.test(text) ? true
+      : /^(no|nope|nah|don'?t|cancel|stop|never ?mind|leave it)\b/i.test(text) ? false : null;
+    const mine = Array.from(this.pending.entries()).filter(([, p]) => p.source === source).pop();
+    if (yn !== null && mine) return this.confirm(mine[0], yn, text);
+    if (mine) this.pending.delete(mine[0]); // something new instead of an answer counts as "no"
+
+    const intent = intents.parse(text, this.context());
+    let out;
+    try {
+      out = await this._do(intent, source);
+    } catch (e) {
+      out = { ok: false, reply: e.plain ? e.message : 'Sorry, that didn\'t work: ' + e.message };
+    }
+    out.heard = text;
+    out.intent = intent.intent;
+    out.speak = settings().speak;
+    this.emit('said', { source, heard: text, reply: out.reply, ok: out.ok !== false, confirm: !!out.confirm, at: Date.now() });
+    console.log('[voice] "' + text + '" -> ' + intent.intent + ': ' + out.reply);
+    return out;
+  }
+
+  async confirm(id, yes, heard) {
+    const p = this.pending.get(id);
+    if (!p) return { ok: false, reply: 'That question has expired. Please ask again.', speak: settings().speak };
+    this.pending.delete(id);
+    let out;
+    if (!yes) out = { ok: true, reply: 'Okay, I won\'t.' };
+    else {
+      try { out = await p.run(); } catch (e) { out = { ok: false, reply: 'Sorry, that didn\'t work: ' + e.message }; }
+    }
+    out.speak = settings().speak;
+    out.heard = heard || (yes ? 'yes' : 'no');
+    this.emit('said', { source: p.source, heard: out.heard, reply: out.reply, ok: out.ok !== false, at: Date.now() });
+    return out;
+  }
+
+  _expire() {
+    for (const [id, p] of this.pending) if (Date.now() - p.at > CONFIRM_MS) this.pending.delete(id);
+  }
+
+  _ask(source, question, run) {
+    const id = crypto.randomBytes(6).toString('hex');
+    this.pending.set(id, { source, question, run, at: Date.now() });
+    return { ok: true, reply: question + ' Say yes or no.', confirm: { id, question } };
+  }
+
+  _dev(id) {
+    const d = this.registry.get(id);
+    if (!d) throw new Error('that device has gone');
+    return d;
+  }
+
+  _google() {
+    if (!this.google || !this.google.view().signedIn) {
+      const e = new Error('Google isn\'t connected yet. Set it up in Settings, Google.');
+      e.plain = true;
+      throw e;
+    }
+    return this.google;
+  }
+
+  // Runs device steps side by side. Returns the names that failed.
+  async _steps(steps) {
+    const failed = [];
+    await Promise.all(steps.map(async (st) => {
+      try { await this.registry.action(st.id, st.action, st.value === undefined ? null : st.value); } catch (e) {
+        const d = this.registry.get(st.id);
+        failed.push({ name: d ? d.name : st.id, error: e.message });
+      }
+    }));
+    return failed;
+  }
+
+  _result(failed, total, okReply) {
+    if (!failed.length) return { ok: true, reply: okReply };
+    if (failed.length === total) return { ok: false, reply: 'Sorry, ' + failed[0].name + ' didn\'t respond: ' + failed[0].error };
+    return { ok: false, reply: okReply + ' But ' + sayList(failed.map((f) => f.name)) + ' didn\'t respond.' };
+  }
+
+  _label(ids, intent, noun) {
+    if (ids.length === 1) return (this.registry.get(ids[0]) || {}).name || 'It';
+    const devs = ids.map((id) => this.registry.get(id)).filter(Boolean);
+    const kind = devs.every((d) => d.kind === devs[0].kind) ? devs[0].kind : null;
+    const word = noun || { light: 'lights', plug: 'plugs', speaker: 'speakers', tv: 'TVs' }[kind] || 'devices';
+    return ids.length + ' ' + word + (intent.room ? ' in the ' + intent.room.toLowerCase() : '');
+  }
+
+  async _do(it, source) {
+    const reg = this.registry;
+    switch (it.intent) {
+      case 'help': {
+        const ctx = this.context();
+        const light = ctx.devices.find((d) => d.kind === 'light');
+        const scene = ctx.scenes[0];
+        const ex = [light ? 'turn on the ' + light.name : 'turn on the lights', scene ? 'run ' + scene.name : 'heat pump to 21',
+          'add milk to the shopping list', 'what\'s on tomorrow'];
+        return { ok: true, reply: 'Say "Hey ' + settings().name + '" and then things like: ' + sayList(ex.map((x) => '"' + x + '"')) + '.' };
+      }
+      case 'time': {
+        const d = new Date();
+        return { ok: true, reply: 'It\'s ' + sayTime(pad(d.getHours()) + ':' + pad(d.getMinutes())) + '.' };
+      }
+      case 'date':
+        return { ok: true, reply: 'It\'s ' + sayDate(localDay(new Date())) + '.' };
+      case 'cancel':
+        return { ok: true, reply: 'Okay.' };
+
+      case 'power': {
+        const ids = it.targets;
+        if (!ids.length) return { ok: false, reply: 'I couldn\'t find anything to switch there.' };
+        const steps = ids.map((id) => {
+          const d = this._dev(id);
+          if (it.on === 'toggle') return { id, action: 'toggle' };
+          if (!has(d, 'onoff') && has(d, 'playpause')) return { id, action: it.on ? 'play' : 'pause' };
+          return { id, action: 'power', value: it.on };
+        });
+        const sens = steps.map((st) => sensitiveReason(this._dev(st.id), st.action, st.value)).filter(Boolean);
+        const label = this._label(ids, it);
+        const run = async () => {
+          const failed = await this._steps(steps);
+          let word = it.on === 'toggle' ? (ids.length === 1 && this._dev(ids[0]).state.on ? 'on' : ids.length === 1 ? 'off' : 'switched') : it.on ? 'on' : 'off';
+          const reply = ids.length === 1 ? label + ' ' + (word === 'switched' ? 'switched' : word) + '.' : 'Turned ' + (word === 'switched' ? 'over' : word) + ' ' + label + '.';
+          return this._result(failed, steps.length, reply);
+        };
+        if (sens.length) return this._ask(source, 'Do you want me to ' + sens[0] + '?', run);
+        return run();
+      }
+
+      case 'brightness': {
+        const steps = [];
+        for (const id of it.targets) {
+          const d = this._dev(id);
+          const cur = d.state.brightness != null ? Number(d.state.brightness) : 50;
+          const v = it.value != null ? clamp(Math.round(it.value), 1, 100) : clamp(cur + it.delta, 1, 100);
+          if (d.state.on === false && has(d, 'onoff')) steps.push({ id, action: 'power', value: true });
+          steps.push({ id, action: 'brightness', value: v });
+        }
+        const failed = await this._seq(steps);
+        const one = it.targets.length === 1 ? this._dev(it.targets[0]) : null;
+        const reply = it.value != null ? this._label(it.targets, it) + ' at ' + Math.round(it.value) + ' percent.'
+          : (it.delta > 0 ? 'Brighter: ' : 'Dimmer: ') + (one ? one.name + ' at ' + one.state.brightness + ' percent.' : this._label(it.targets, it) + '.');
+        return this._result(failed, it.targets.length, reply);
+      }
+
+      case 'colour': {
+        const steps = [];
+        for (const id of it.targets) {
+          const d = this._dev(id);
+          if (d.state.on === false && has(d, 'onoff')) steps.push({ id, action: 'power', value: true });
+          steps.push({ id, action: 'color', value: it.color });
+        }
+        const failed = await this._seq(steps);
+        return this._result(failed, it.targets.length, this._label(it.targets, it) + ' ' + it.colourName + '.');
+      }
+
+      case 'device': {
+        const sens = it.steps.map((st) => sensitiveReason(this._dev(st.id), st.action, st.value)).filter(Boolean);
+        const steps = [];
+        for (const st of it.steps) {
+          const d = this._dev(st.id);
+          if (st.action === 'effect' && d.state.on === false && has(d, 'onoff')) steps.push({ id: st.id, action: 'power', value: true });
+          steps.push(st);
+        }
+        const run = async () => {
+          const failed = await this._seq(steps);
+          return this._result(failed, it.steps.length, (it.say || it.label + ' done') + '.');
+        };
+        if (sens.length) return this._ask(source, 'Do you want me to ' + sens[0] + '?', run);
+        return run();
+      }
+
+      case 'climate': {
+        const d = this._dev(it.id);
+        const c = Object.assign({}, it.change);
+        if (c.delta != null) {
+          const cur = Number(d.state.targetTemperature != null ? d.state.targetTemperature : 21);
+          c.targetTemperature = cur + c.delta;
+          delete c.delta;
+        }
+        if (c.on === undefined) c.on = true;
+        await reg.action(d.id, 'climate', c);
+        const s = d.state || {};
+        const bits = [];
+        if (it.change.mode) bits.push('on ' + (s.modeName || s.mode || it.change.mode).toString().toLowerCase());
+        if (s.targetTemperature != null && (it.change.targetTemperature != null || it.change.delta != null || !it.change.mode)) bits.push('set to ' + sayNumber(s.targetTemperature) + ' degrees');
+        if (it.change.fanLevel) bits.push('fan ' + (s.fanLevel || it.change.fanLevel));
+        return { ok: true, reply: d.name + ' ' + (bits.length ? bits.join(', ') : 'on') + '.' };
+      }
+
+      case 'later': {
+        const devs = it.targets.map((id) => this._dev(id));
+        const when = it.minutes >= 60 && it.minutes % 60 === 0 ? (it.minutes === 60 ? 'an hour' : (it.minutes / 60) + ' hours')
+          : it.minutes === 30 ? 'half an hour' : it.minutes + ' minutes';
+        const label = this._label(it.targets, it);
+        for (const d of devs) {
+          if (d.kind === 'climate' && has(d, 'climate')) {
+            await reg.action(d.id, 'timer', { minutes: it.minutes, on: !!it.on });
+          } else {
+            const at = new Date(Date.now() + it.minutes * 60000);
+            this.automation.saveSchedule({
+              name: d.name + ' ' + (it.on ? 'on' : 'off') + ' (voice)', time: pad(at.getHours()) + ':' + pad(at.getMinutes()), days: [],
+              step: { deviceId: d.id, action: 'power', value: !!it.on },
+            });
+          }
+        }
+        return { ok: true, reply: 'Okay, ' + label + ' will turn ' + (it.on ? 'on' : 'off') + ' in ' + when + '.' };
+      }
+
+      case 'volume': {
+        if (!it.targets.length) return { ok: false, reply: 'That can\'t change its volume.' };
+        const steps = it.targets.map((id) => {
+          const d = this._dev(id);
+          const cur = d.state.volume != null ? Number(d.state.volume) : 30;
+          return { id, action: 'volume', value: it.value != null ? clamp(it.value, 0, 100) : clamp(cur + it.delta, 0, 100) };
+        });
+        const failed = await this._steps(steps);
+        const v = steps[0].value;
+        return this._result(failed, steps.length, this._label(it.targets, it, 'speakers') + (v === 0 ? ' muted.' : ' volume ' + v + '.'));
+      }
+
+      case 'scene': {
+        const sc = this.automation.scene(it.sceneId);
+        if (!sc) return { ok: false, reply: 'I can\'t find that scene any more.' };
+        const reason = sc.actions.map((st) => sensitiveReason(reg.get(st.deviceId), st.action, st.value)).find(Boolean);
+        const run = async () => {
+          const r = await this.automation.runScene(sc.id, 'voice');
+          if (r.ok) return { ok: true, reply: sc.name + ', done.' };
+          return { ok: false, reply: sc.name + ' ran, but ' + sayList(r.failed.map((f) => f.device || 'one device')) + ' didn\'t respond.' };
+        };
+        if (reason) return this._ask(source, 'Running ' + sc.name + ' will ' + reason + '. Go ahead?', run);
+        return run();
+      }
+
+      case 'internet': {
+        const devs = it.targets.map((id) => this._dev(id));
+        const names = sayList(devs.map((d) => d.name).filter((n, i, a) => a.indexOf(n) === i));
+        const run = async () => {
+          const failed = await this._steps(devs.map((d) => ({ id: d.id, action: 'power', value: !!it.on })));
+          return this._result(failed, devs.length, it.on ? 'Internet is back on for ' + names + '.' : 'Internet paused for ' + names + '.');
+        };
+        if (!it.on) return this._ask(source, 'Pause the internet for ' + names + '?', run);
+        return run();
+      }
+
+      case 'status_device': {
+        const parts = it.targets.map((id) => {
+          const d = this._dev(id);
+          const s = d.state || {};
+          if (!d.online) return d.name + ' isn\'t responding';
+          if (s.playing != null && s.on == null) return d.name + (s.playing ? ' is playing' : ' isn\'t playing');
+          return d.name + ' is ' + (s.on ? 'on' + (s.brightness != null ? ' at ' + s.brightness + ' percent' : '') : 'off');
+        });
+        return { ok: true, reply: parts.slice(0, 6).join('. ') + '.' };
+      }
+
+      case 'status_temp': {
+        const w = this.weather && this.weather.view();
+        if (it.where === 'outside') {
+          if (!w || !w.data || w.data.temp == null) return { ok: false, reply: 'I don\'t have the weather station yet. Add it in Settings, Home screen.' };
+          const d = w.data;
+          let r = 'It\'s ' + sayNumber(d.temp) + ' degrees outside';
+          if (d.feelsLike != null && Math.abs(d.feelsLike - d.temp) >= 2) r += ', feels like ' + sayNumber(d.feelsLike);
+          if (d.rainRate) r += ', and it\'s raining';
+          else if (d.wind != null && d.wind >= 25) r += ', and windy';
+          return { ok: true, reply: r + '.' };
+        }
+        const withTemp = reg.list().filter((d) => d.state && d.state.roomTemperature != null && (!it.room || d.room === it.room));
+        const d = withTemp[0] || reg.list().find((x) => x.state && x.state.roomTemperature != null);
+        if (!d) return { ok: false, reply: 'Nothing here measures the inside temperature yet.' };
+        return { ok: true, reply: 'It\'s ' + sayNumber(d.state.roomTemperature) + ' degrees ' + (d.room ? 'in the ' + d.room.toLowerCase() : 'inside') + '.' };
+      }
+
+      // ---- Shopping list ----
+      case 'shop_add': {
+        const g = this._google();
+        if (!it.items.length) return { ok: false, reply: 'What should I add?' };
+        const added = await g.addItems(it.items);
+        const fresh = added.filter((x) => !/already on the list/.test(x));
+        const already = added.filter((x) => /already on the list/.test(x)).map((x) => x.replace(/ \(already on the list\)$/, ''));
+        let reply = fresh.length ? 'Added ' + sayList(fresh.map((x) => x.toLowerCase())) + ' to the shopping list.' : '';
+        if (already.length) reply += (reply ? ' ' : '') + sayList(already) + (already.length === 1 ? ' is' : ' are') + ' already on it.';
+        return { ok: true, reply };
+      }
+      case 'shop_tick':
+      case 'shop_remove': {
+        const g = this._google();
+        const done = [], missing = [];
+        for (const want of it.items) {
+          const item = this._findItem(g.shopping.items, want, it.intent === 'shop_tick');
+          if (!item) { missing.push(want.toLowerCase()); continue; }
+          if (it.intent === 'shop_tick') await g.setDone(item.id, true); else await g.removeItem(item.id);
+          done.push(item.title.toLowerCase());
+        }
+        let reply = done.length ? (it.intent === 'shop_tick' ? 'Ticked off ' : 'Removed ') + sayList(done) + '.' : '';
+        if (missing.length) reply += (reply ? ' ' : '') + 'I couldn\'t find ' + sayList(missing) + ' on the list.';
+        return { ok: done.length > 0, reply };
+      }
+      case 'shop_list': {
+        const g = this._google();
+        const open = g.shopping.items.filter((x) => !x.done).map((x) => x.title.toLowerCase());
+        if (!open.length) return { ok: true, reply: 'The shopping list is empty.' };
+        const more = open.length > 12 ? ' and ' + (open.length - 12) + ' more' : '';
+        return { ok: true, reply: 'On the list: ' + (more ? open.slice(0, 12).join(', ') + more : sayList(open)) + '.' };
+      }
+      case 'shop_clear': {
+        const g = this._google();
+        await g.clearDone();
+        return { ok: true, reply: 'Cleared the ticked items.' };
+      }
+
+      // ---- Calendar ----
+      case 'calendar_list': {
+        const g = this._google();
+        const evs = g.events.filter((e) => {
+          const day = e.allDay ? e.start : localDay(e.start);
+          const endDay = e.allDay ? prevDay(e.end) : localDay(e.end || e.start);
+          return day <= it.to && endDay >= it.from;
+        });
+        const label = it.label.replace(/^on /, 'On ').replace(/^./, (c) => c.toUpperCase());
+        if (!evs.length) return { ok: true, reply: 'Nothing on ' + it.label.replace(/^on /, '') + '.' };
+        const multi = it.from !== it.to;
+        const parts = evs.slice(0, 8).map((e) => {
+          const when = e.allDay ? '' : ' at ' + sayTime(new Date(e.start).toTimeString().slice(0, 5));
+          const day = multi ? ' on ' + new Date((e.allDay ? e.start : localDay(e.start)) + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long' }) : '';
+          return e.title + day + when;
+        });
+        return { ok: true, reply: label + ': ' + sayList(parts) + (evs.length > 8 ? ', and ' + (evs.length - 8) + ' more' : '') + '.' };
+      }
+      case 'calendar_add': {
+        const g = this._google();
+        const r = await g.addEvent({ title: it.title, date: it.date, start: it.start || undefined });
+        return { ok: true, reply: 'Added ' + r.title + ' on ' + sayDate(it.date) + (it.start ? ' at ' + sayTime(it.start) : '') + '.' };
+      }
+
+      case 'unknown':
+      default: {
+        if (it.reason === 'which_group') return { ok: false, reply: 'Which group? ' + (it.options && it.options.length ? 'You have ' + sayList(it.options) + '.' : 'There are no internet groups yet.') };
+        if (it.reason === 'no_colour') return { ok: false, reply: (it.plural ? 'The ' + it.label + " can't" : it.label + " can't") + ' change colour, only brightness.' };
+        if (it.reason === 'climate_what') return { ok: false, reply: 'What should the ' + it.label + ' do? For example "' + it.label + ' to 21".' };
+        if (it.reason === 'no_security') return { ok: false, reply: 'There\'s no security system connected.' };
+        if (it.missing) return { ok: false, reply: 'Sorry, I couldn\'t find a ' + it.missing + (it.suggestion ? '. Did you mean ' + it.suggestion + '?' : '.') };
+        if (it.suggestion) return { ok: false, reply: 'Sorry, I didn\'t catch that. Did you mean ' + it.suggestion + '?' };
+        return { ok: false, reply: 'Sorry, I didn\'t understand "' + (it.heard || '') + '". Say "what can I say" for ideas.' };
+      }
+    }
+  }
+
+  // Steps for the same device in order, different devices side by side.
+  async _seq(steps) {
+    const by = new Map();
+    for (const st of steps) { if (!by.has(st.id)) by.set(st.id, []); by.get(st.id).push(st); }
+    const failed = [];
+    await Promise.all(Array.from(by.values()).map(async (list) => {
+      for (const st of list) {
+        try { await this.registry.action(st.id, st.action, st.value === undefined ? null : st.value); } catch (e) {
+          const d = this.registry.get(st.id);
+          failed.push({ name: d ? d.name : st.id, error: e.message });
+          break;
+        }
+      }
+    }));
+    return failed;
+  }
+
+  _findItem(items, want, openOnly) {
+    const w = intents.normalise(want);
+    const list = items.filter((x) => !openOnly || !x.done);
+    return list.find((x) => intents.normalise(x.title) === w) ||
+      list.find((x) => intents.normalise(x.title).replace(/s$/, '') === w.replace(/s$/, '')) ||
+      list.find((x) => (' ' + intents.normalise(x.title) + ' ').indexOf(' ' + w + ' ') >= 0) || null;
+  }
+}
+
+function localDay(iso) {
+  const d = new Date(iso);
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+}
+function prevDay(ymd) {
+  const d = new Date(ymd + 'T12:00:00');
+  d.setDate(d.getDate() - 1);
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+}
+
+module.exports = { Voice, modelPath, MODEL_URL };

@@ -1,0 +1,7 @@
+vosk.js is vosk-browser 0.0.8 (Kaldi / Vosk speech recognition compiled to WebAssembly),
+https://github.com/ccoreilly/vosk-browser — Copyright Ciaran O'Reilly.
+Licensed under the Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0
+It includes the uuid package (MIT) and tslib (0BSD).
+
+The speech model it loads (downloaded when you install the hub, not included here) is
+vosk-model-small-en-us-0.15 by Alpha Cephei Inc, licensed under the Apache License, Version 2.0.

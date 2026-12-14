@@ -505,9 +505,95 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     const claude = sim.devices['127.0.0.44'];
     assert.match(claude.requests[claude.requests.length - 1].body.messages[0].content[0].text, /Shopping list:\n.*Nappies/);
 
+  });
+
+  await t.test('built-in voice assistant: no AI service, understands the home\'s own names', async () => {
+    const g = sim.devices['127.0.0.47'];
+    const tw = sim.devices['127.0.0.10'];
+    const pod = sim.devices['127.0.0.43'].pod;
+    const say = (text, source) => j('POST', '/api/voice/command', { text, source: source || 'wall' });
+    const claudeCalls = sim.devices['127.0.0.44'].requests.length;
+
+    let r = await j('POST', '/api/voice/settings', { name: 'Bruno' });
+    assert.ok(r.ok, r.error);
+    assert.strictEqual(r.name, 'Bruno');
+    const bad = await j('POST', '/api/voice/settings', { name: '!!' });
+    assert.strictEqual(bad.ok, false);
+    const vocab = await j('GET', '/api/voice/vocab');
+    assert.strictEqual(vocab.name, 'Bruno');
+    for (const w of ['bruno', 'twinkly', 'snowfall', 'evening', 'heat', 'nappies']) assert.ok(vocab.words.includes(w), 'vocab has ' + w);
+
+    await act('twinkly-98f4ab123456', 'power', true);
+    r = await say('turn off the twinkly tree');
+    assert.ok(r.ok, r.reply);
+    assert.strictEqual(tw.mode, 'off');
+    r = await say('twinkly snowfall');
+    assert.ok(r.ok, r.reply);
+    assert.strictEqual(tw.mode, 'movie', 'effect turns it back on');
+    assert.strictEqual(tw.movie, 1);
+    r = await say('make the twinkly tree blue');
+    assert.deepStrictEqual(tw.color, [0, 80, 255]);
+    assert.match(r.reply, /blue/);
+
+    r = await say('heat pump to twenty two');
+    assert.ok(r.ok, r.reply);
+    assert.deepStrictEqual([pod.acState.on, pod.acState.targetTemperature], [true, 22]);
+    assert.match(r.reply, /22 degrees/);
+    r = await say('make it warmer');
+    assert.strictEqual(pod.acState.targetTemperature, 23);
+    r = await say('turn the heat pump off in an hour');
+    assert.ok(r.ok, r.reply);
+    assert.strictEqual(pod.timer.acState.on, false);
+    assert.match(r.reply, /in an hour/);
+
+    r = await say('run evening');
+    assert.ok(r.ok, r.reply);
+    assert.deepStrictEqual(tw.color, [255, 0, 0]);
+
+    // Cutting someone's internet asks first; "yes" from the same screen answers it.
+    const sam = (await j('GET', '/api/state')).devices.find((d) => d.kind === 'internet' && d.name === 'Sam');
+    await act(sam.id, 'power', true);
+    r = await say('pause the internet for sam');
+    assert.ok(r.confirm, JSON.stringify(r));
+    const ec = sim.devices['127.0.0.40'].clients;
+    assert.strictEqual(ec[0].paused, false, 'not before yes');
+    r = await say('yes', 'phone');
+    assert.ok(!r.confirm && ec[0].paused === false, 'another screen can\'t answer');
+    r = await say('yes');
+    assert.ok(r.ok, r.reply);
+    assert.strictEqual(ec[0].paused, true);
+    r = await say('resume the internet for sam');
+    assert.strictEqual(ec[0].paused, false);
+
+    // Shopping list and calendar (Google)
+    r = await say('add cheese and apples to the shopping list');
+    assert.ok(r.ok, r.reply);
+    const list = g.lists.find((l) => l.title === 'Shopping');
+    assert.ok(['Cheese', 'Apples'].every((x) => g.tasks[list.id].some((t) => t.title === x)));
+    r = await say('tick off cheese');
+    assert.ok(r.ok, r.reply);
+    assert.strictEqual(g.tasks[list.id].find((t) => t.title === 'Cheese').status, 'completed');
+    r = await say("what's on the shopping list");
+    assert.match(r.reply, /apples/);
+    assert.doesNotMatch(r.reply, /cheese/);
+    r = await say('add haircut on friday at four');
+    assert.ok(r.ok, r.reply);
+    assert.ok(g.events['me@example.com'].some((e) => e.summary === 'Haircut' && /T16:00:00$/.test(e.start.dateTime)));
+    r = await say('whats on this week');
+    assert.ok(r.ok, r.reply);
+
+    r = await say('whats the temperature outside');
+    assert.match(r.reply, /21.4 degrees outside/);
+    r = await say('turn on the spaceship');
+    assert.strictEqual(r.ok, false);
+    assert.match(r.reply, /couldn't|didn't/);
+    assert.strictEqual(sim.devices['127.0.0.44'].requests.length, claudeCalls, 'no AI service used');
+
     r = await j('POST', '/api/google/signout', {});
-    s = await j('GET', '/api/state');
+    const s = await j('GET', '/api/state');
     assert.ok(!s.google.signedIn && s.google.events.length === 0);
+    r = await say('add milk');
+    assert.match(r.reply, /Google isn't connected/);
   });
 
   await t.test('rename and room survive a restart (saved to disk)', async () => {

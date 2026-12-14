@@ -61,7 +61,7 @@
   // ---------- API ----------
   function api(method, url, body) {
     return fetch(url, { method: method, headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined })
-      .then(function (r) { return r.json().then(function (j) { if (!r.ok || j.ok === false) throw new Error(j.error || 'Something went wrong'); return j; }); });
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok || (j.ok === false && j.reply == null)) throw new Error(j.error || 'Something went wrong'); return j; }); });
   }
   function act(id, action, value) {
     var d = state.devices[id];
@@ -648,21 +648,40 @@
   }
 
   // ---------- Talk to your home ----------
+  // The built-in assistant is free and works offline: the hub understands set phrases using your own
+  // device, room and scene names. (If a Claude key was saved earlier, typed requests still go to Claude.)
   var convId = (function () {
     try { var c = localStorage.getItem('hubConv'); if (!c) { c = 'c' + Math.random().toString(36).slice(2, 10); localStorage.setItem('hubConv', c); } return c; } catch (e) { return 'tablet'; }
   })();
-  var chatLog = [], chatBusy = false, chatConfirm = null;
+  var chatLog = [], chatBusy = false, chatConfirm = null, voiceConfirmId = null;
+  function useClaude() { return !!(state.assistant && state.assistant.configured); }
+  function wakeName() { return (state.voice && state.voice.name) || 'Nova'; }
+  function examples() {
+    var ds = visibleDevices(), ex = [];
+    var light = ds.filter(function (d) { return d.kind === 'light'; })[0];
+    var fx = ds.filter(function (d) { return d.state && d.state.effects && d.state.effects.length; })[0];
+    var hp = ds.filter(function (d) { return d.kind === 'climate'; })[0];
+    var sc = state.automation.scenes[0];
+    var room = state.rooms[0];
+    ex.push(room ? 'Turn on the ' + room.toLowerCase() + ' lights' : 'Turn on the lights');
+    if (light) ex.push('Dim the ' + light.name + ' to 30');
+    if (fx) ex.push(fx.name + ' ' + fx.state.effects[0].name);
+    if (light) ex.push('Make the ' + light.name + ' warm white');
+    ex.push((hp ? hp.name : 'Heat pump') + ' to 21');
+    if (sc) ex.push('Run ' + sc.name);
+    ex.push('Add milk and eggs to the shopping list', 'What\'s on tomorrow?', 'Add dentist on Friday at 3', 'Pause the internet for the kids', 'What\'s the temperature outside?');
+    return ex;
+  }
   function openChat() {
     $('chat').className = 'sheet';
     renderChat();
-    if (state.assistant.configured) setTimeout(function () { $('chatInput').focus(); }, 50);
+    setTimeout(function () { $('chatInput').focus(); }, 50);
   }
   function renderChat() {
     var h = '';
-    if (!state.assistant.configured) {
-      h = '<div class="help">To talk to the hub, add a Claude API key in Settings → Assistant.</div>';
-    } else if (!chatLog.length) {
-      h = '<div class="muted chat-hint">Try: "Turn on the Twinkly with a rainbow effect", "Heat pump on heat, 21 degrees", "Every weekday at 6:30 turn the heat pump on", "Save the lounge lights as Movie night", "Turn the internet off for the kids at 9pm".</div>';
+    if (!chatLog.length) {
+      h = '<div class="muted chat-hint">' + (isWall() ? 'Say <b>"Hey ' + esc(wakeName()) + '"</b> and then what you want, or type it here. ' : 'Tap the microphone or type. ') +
+        'For example:<ul class="ex-list">' + examples().slice(0, 7).map(function (x) { return '<li>"' + esc(x) + '"</li>'; }).join('') + '</ul></div>';
     }
     h += chatLog.map(function (m) {
       return '<div class="msg ' + m.who + (m.bad ? ' bad' : '') + '">' + esc(m.text) +
@@ -677,31 +696,40 @@
     } else $('chatConfirm').className = 'chat-confirm hidden';
     $('chatSend').disabled = chatBusy;
   }
+  function speakOn() { return useClaude() ? state.assistant.speak !== false : !state.voice || state.voice.speak !== false; }
   function speak(text) {
-    if (!text || !state.assistant.speak) return;
+    if (!text || !speakOn()) return;
+    // Don't let the wall tablet hear its own voice.
+    if (window.HubVoice) HubVoice.muteFor(900 + text.length * 75);
     try {
       if (window.fully && window.fully.textToSpeech) return window.fully.textToSpeech(text);
-      if (window.speechSynthesis) { window.speechSynthesis.cancel(); window.speechSynthesis.speak(new SpeechSynthesisUtterance(text)); }
+      if (window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+        var u = new SpeechSynthesisUtterance(text);
+        if (state.voice && state.voice.volume != null) u.volume = state.voice.volume;
+        window.speechSynthesis.speak(u);
+      }
     } catch (e) {}
   }
   function handleReply(r) {
     chatBusy = false;
-    if (r.reply || (r.done && r.done.length)) chatLog.push({ who: 'hub', text: r.reply || '', done: r.done });
+    if (r.reply || (r.done && r.done.length)) chatLog.push({ who: 'hub', text: r.reply || '', done: r.done, bad: r.ok === false });
     chatConfirm = r.confirm ? r.confirm.question : null;
+    voiceConfirmId = r.confirm && r.confirm.id ? r.confirm.id : null;
     renderChat();
-    speak(r.confirm ? r.confirm.question : r.reply);
+    speak(r.reply || (r.confirm && r.confirm.question));
   }
   function chatFail(e) { chatBusy = false; chatLog.push({ who: 'hub', text: e.message, bad: true }); renderChat(); }
   function sendChat(text) {
     text = String(text || '').trim();
     if (!text || chatBusy) return;
-    if (!state.assistant.configured) return toast('Add a Claude API key in Settings first', true);
     chatLog.push({ who: 'me', text: text });
     if (chatLog.length > 40) chatLog = chatLog.slice(-40);
     chatBusy = true; chatConfirm = null;
     $('chatInput').value = '';
     renderChat();
-    api('POST', '/api/assistant/chat', { conv: convId, text: text }).then(handleReply, chatFail);
+    if (useClaude()) return api('POST', '/api/assistant/chat', { conv: convId, text: text }).then(handleReply, chatFail);
+    api('POST', '/api/voice/command', { text: text, source: convId }).then(handleReply, chatFail);
   }
   $('chatBtn').addEventListener('click', openChat);
   $('chatSend').addEventListener('click', function () { sendChat($('chatInput').value); });
@@ -712,13 +740,13 @@
     var yes = b.getAttribute('data-yes') === '1';
     chatLog.push({ who: 'me', text: yes ? 'Yes' : 'No' });
     chatBusy = true; chatConfirm = null; renderChat();
-    api('POST', '/api/assistant/confirm', { conv: convId, yes: yes }).then(handleReply, chatFail);
+    if (useClaude()) return api('POST', '/api/assistant/confirm', { conv: convId, yes: yes }).then(handleReply, chatFail);
+    api('POST', '/api/voice/confirm', { id: voiceConfirmId, yes: yes }).then(handleReply, chatFail);
   });
-  // Microphone: uses the browser's speech recognition where there is one (Chrome);
+  // Microphone button: uses the browser's speech recognition where there is one (Chrome on phones);
   // otherwise the keyboard's own microphone key works in the text box.
   var Recognition = window.SpeechRecognition || window.webkitSpeechRecognition, rec = null;
   $('micBtn').addEventListener('click', function () {
-    if (!state.assistant.configured) return toast('Add a Claude API key in Settings first', true);
     if (!Recognition) { $('chatInput').focus(); return toast('Tap the microphone on the keyboard to speak'); }
     if (rec) { rec.stop(); return; }
     rec = new Recognition();
@@ -741,6 +769,95 @@
     try { rec.start(); } catch (e) { rec = null; $('micBtn').classList.remove('listening'); $('chatInput').focus(); }
   });
 
+  // ---------- "Hey <name>" on the wall tablet ----------
+  // Only the wall tablet listens all the time (it's the page opened at localhost, or one you've
+  // marked as the wall tablet in Settings → Assistant). Phones use the microphone button.
+  function isWall() {
+    try { var v = localStorage.getItem('hubWall'); if (v === '1') return true; if (v === '0') return false; } catch (e) {}
+    return /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  }
+  function setWall(on) { try { localStorage.setItem('hubWall', on ? '1' : '0'); } catch (e) {} }
+  var voiceStatus = { state: 'off' }, pillTimer = null, voiceMuted = false;
+  try { voiceMuted = localStorage.getItem('hubVoiceMuted') === '1'; } catch (e) {}
+  function pill(kind, text, ms) {
+    var p = $('voicePill');
+    clearTimeout(pillTimer);
+    if (!kind) { p.className = 'voice-pill hidden'; return; }
+    p.className = 'voice-pill ' + kind;
+    $('vpText').textContent = text;
+    $('vpActions').innerHTML = kind === 'ask' ? '<button class="btn primary" data-vp-yes="1">Yes</button><button class="btn" data-vp-yes="0">No</button>' : '';
+    if (ms) pillTimer = setTimeout(function () { pill(null); }, ms);
+  }
+  function chirp() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext, c = chirp.ctx || (chirp.ctx = new AC());
+      var o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
+      o.type = 'sine'; o.frequency.setValueAtTime(880, t); o.frequency.setValueAtTime(1320, t + 0.09);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+      o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.25);
+    } catch (e) {}
+  }
+  function voiceReply(r) {
+    voiceConfirmId = r.confirm ? r.confirm.id : null;
+    if (r.confirm) { pill('ask', r.reply, 12000); if (window.HubVoice) HubVoice.expectAnswer(); }
+    else pill(r.ok === false ? 'bad' : 'ok', r.reply, 6000 + Math.min(8000, (r.reply || '').length * 40));
+    speak(r.reply);
+  }
+  function voiceCommand(text) {
+    pill('think', '“' + text + '”');
+    api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId }).then(voiceReply, function (e) { pill('bad', e.message, 6000); });
+  }
+  $('voicePill').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-vp-yes]');
+    if (b) {
+      var yes = b.getAttribute('data-vp-yes') === '1';
+      pill('think', yes ? 'Yes' : 'No');
+      return api('POST', '/api/voice/confirm', { id: voiceConfirmId, yes: yes }).then(voiceReply, function (er) { pill('bad', er.message, 5000); });
+    }
+    pill(null);
+  });
+  function wakeUp() {
+    if (state.voice && state.voice.wakeScreen !== false) {
+      try { if (window.fully) { fully.turnScreenOn(); } } catch (e) {}
+      lastTouch = Date.now();
+      wakeUntil = Date.now() + 2 * 60000; tick();
+    }
+  }
+  function startListening() {
+    if (!window.HubVoice || !isWall() || voiceMuted || !(state.voice && state.voice.enabled !== false)) return;
+    if (!(state.voice.model && state.voice.model.ready)) { voiceStatus = { state: 'error', error: 'The speech model hasn\'t been downloaded yet.' }; renderWakeBtn(); return; }
+    HubVoice.start({
+      onWake: function () { wakeUp(); chirp(); pill('listen', 'Listening…', 8000); },
+      onCommand: voiceCommand,
+      onState: function (st) { voiceStatus = st; renderWakeBtn(); if ($('settings').className === 'sheet' && state.setTab === 'assistant' && $('vStatus')) $('vStatus').innerHTML = voiceStatusHtml(); },
+    }).catch(function () {});
+  }
+  function renderWakeBtn() {
+    var b = $('wakeBtn');
+    if (!isWall() || !(state.voice && state.voice.enabled !== false)) { b.classList.add('hidden'); return; }
+    b.classList.remove('hidden');
+    var on = !voiceMuted && (voiceStatus.state === 'listening' || voiceStatus.state === 'heard' || voiceStatus.state === 'thinking');
+    b.classList.toggle('on', on);
+    b.classList.toggle('bad', voiceStatus.state === 'error' && !voiceMuted);
+    b.title = voiceMuted ? 'Not listening (tap to listen for "Hey ' + wakeName() + '")' : on ? 'Listening for "Hey ' + wakeName() + '" (tap to stop)' : voiceStatus.error || 'Starting…';
+  }
+  $('wakeBtn').addEventListener('click', function () {
+    voiceMuted = !voiceMuted;
+    try { localStorage.setItem('hubVoiceMuted', voiceMuted ? '1' : '0'); } catch (e) {}
+    if (voiceMuted) { if (window.HubVoice) HubVoice.stop(); toast('Stopped listening'); }
+    else { startListening(); toast('Listening for "Hey ' + wakeName() + '"'); }
+    renderWakeBtn();
+  });
+  function voiceStatusHtml() {
+    var st = voiceStatus, m = (state.voice && state.voice.model) || {};
+    var line = !isWall() ? 'This screen doesn\'t listen (only the wall tablet does). Use the microphone button instead.'
+      : voiceMuted ? 'Listening is switched off on this screen (tap the ear button at the top to turn it on).'
+      : !m.ready ? 'The speech model isn\'t downloaded yet.'
+      : st.state === 'listening' || st.state === 'heard' || st.state === 'thinking' ? '✓ Listening for "Hey ' + esc(wakeName()) + '"'
+      : st.state === 'loading' ? 'Starting the speech recogniser…'
+      : st.state === 'error' ? '<span class="warn">' + esc(st.error) + '</span>' : 'Not listening';
+    return line + (st.heard ? '<div class="muted small">Last heard: "' + esc(st.heard) + '"</div>' : '');
+  }
   // ======================================================================
   // Pages, tabs and swiping
   // ======================================================================
@@ -1254,6 +1371,7 @@
   function doorbellOpen() { return $('doorbell').className === 'doorbell'; }
   function ring(ev) {
     wakeUntil = Date.now() + 5 * 60000;
+    if (window.HubVoice) HubVoice.pause(true); // the chime shouldn't count as talking
     try { if (window.fully) { if (fully.turnScreenOn) fully.turnScreenOn(); if (fully.bringToForeground) fully.bringToForeground(); } } catch (e) {}
     chime();
     closeCamFull();
@@ -1271,6 +1389,7 @@
   function closeDoorbell() {
     if (bell) { clearTimeout(bell.timer); if (bell.player) bell.player.stop(); }
     bell = null;
+    if (window.HubVoice) HubVoice.pause(false);
     $('doorbell').className = 'doorbell hidden';
     $('doorbellBox').innerHTML = '';
   }
@@ -1492,11 +1611,35 @@
         '<label class="block">Chime volume<input id="chimeVol" type="range" min="0" max="1" step="0.1" value="' + esc(s.chimeVolume != null ? s.chimeVolume : 0.8) + '"></label>' +
         '<div class="row"><button class="btn primary" data-save-chime>Save volume</button><button class="btn" data-test-ring>Test the doorbell</button></div>';
     } else if (tab === 'assistant') {
-      var A = state.assistant;
-      h += '<h3>Assistant</h3><div class="sub">Lets you talk to the hub ("turn on the Twinkly rainbow", "add milk to the shopping list", "what\'s on tomorrow?"). It uses Claude, so it needs an API key from console.anthropic.com (pay as you go, roughly a few cents per request). The key stays on this tablet.</div>' +
-        '<label class="block">Claude API key <span class="muted">' + (A.configured ? '(saved — leave empty to keep it)' : '(not set)') + '</span><input id="aiKey" type="password" placeholder="sk-ant-…" autocomplete="off" autocapitalize="off"></label>' +
-        '<label class="check-inline"><input id="aiSpeak" type="checkbox"' + (A.speak !== false ? ' checked' : '') + '> Read replies out loud</label>' +
-        '<div class="row"><button class="btn primary" data-save-ai>Save assistant settings</button></div>';
+      var V = state.voice || {}, M = V.model || {}, D = V.download || {};
+      h += '<h3>Voice assistant</h3><div class="sub">Free and private: the tablet understands you by itself, without the internet or any paid service. Say <b>"Hey ' + esc(wakeName()) + '"</b>, then what you want.</div>' +
+        '<div class="field-grid"><label>Its name<input id="vName" value="' + esc(V.name || 'Nova') + '" maxlength="24" autocomplete="off"></label></div>' +
+        '<div class="sub">Pick a name with two or three syllables that isn\'t an everyday word, so it doesn\'t wake up by accident (for example Nova, Jarvis, Bruno, Kiri).</div>' +
+        '<label class="check-inline"><input id="vEnabled" type="checkbox"' + (V.enabled !== false ? ' checked' : '') + '> Listen for "Hey ' + esc(wakeName()) + '" on the wall tablet</label>' +
+        '<label class="check-inline"><input id="vWall" type="checkbox"' + (isWall() ? ' checked' : '') + '> This screen is the wall tablet</label>' +
+        '<label class="check-inline"><input id="vSpeak" type="checkbox"' + (V.speak !== false ? ' checked' : '') + '> Read replies out loud</label>' +
+        '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Wake the screen when spoken to</label>' +
+        '<label class="check-inline"><input id="vAny" type="checkbox"' + (V.anyWords ? ' checked' : '') + '> Listen for any words (slower and more mistakes; only if it often mishears your device names)</label>' +
+        '<div class="row"><button class="btn primary" data-save-voice>Save</button></div>' +
+        '<div class="set-row"><div><b>Status</b><div id="vStatus" class="small">' + voiceStatusHtml() + '</div></div></div>' +
+        '<div class="set-row"><div><b>Speech model</b><div class="muted small">' + (M.ready ? '✓ Downloaded (' + Math.round(M.size / 1048576) + ' MB, stays on the tablet)' : D.running ? 'Downloading… ' + (D.pct || 0) + '%' : 'Not downloaded yet (about 40 MB, once)') +
+        (D.error ? ' <span class="warn">' + esc(D.error) + '</span>' : '') + '</div></div>' + (M.ready || D.running ? '' : '<button class="btn primary" data-voice-model>Download</button>') + '</div>';
+      h += '<h3>Try it</h3><div class="shop-add"><input id="vTry" placeholder="Type what you\'d say, e.g. turn on the lounge lights" autocomplete="off"><button class="btn primary" data-voice-try>Try</button></div><div id="vTryOut" class="sub"></div>';
+      h += '<h3>Things you can say</h3><div class="sub">It matches the names of your devices, rooms and scenes, so it\'s best to give them clear names.</div><ul class="ex-list">' +
+        examples().map(function (x) { return '<li>"' + esc(x) + '"</li>'; }).join('') +
+        '<li>"Turn the heat pump off in an hour", "Make it warmer", "Louder", "Tick off milk", "What\'s on the shopping list?"</li></ul>';
+      var aliases = V.aliases || [];
+      var targets = visibleDevices().filter(function (d) { return d.kind !== 'camera' && d.kind !== 'bridge'; }).map(function (d) { return ['device:' + d.id, d.name]; })
+        .concat(state.rooms.map(function (r) { return ['room:' + r, 'Room: ' + r]; }), state.automation.scenes.map(function (x) { return ['scene:' + x.id, 'Scene: ' + x.name]; }));
+      var targetName = function (t) { var f = targets.filter(function (x) { return x[0] === t; })[0]; return f ? f[1] : t; };
+      h += '<h3>Nicknames</h3><div class="sub">Other names you call things, e.g. "big light" for the lounge ceiling light, or "telly" for the TV.</div>' +
+        aliases.map(function (a, i) { return '<div class="set-row"><div><b>' + esc(a.name) + '</b> → ' + esc(targetName(a.target)) + '</div><button class="btn danger" data-alias-rm="' + i + '">Remove</button></div>'; }).join('') +
+        '<div class="field-grid"><label>Nickname<input id="aliasName" autocomplete="off"></label><label>means<select id="aliasTarget">' + targets.map(function (t) { return opt(t[0], t[1], ''); }).join('') + '</select></label></div>' +
+        '<div class="row"><button class="btn" data-alias-add>Add nickname</button></div>';
+      if (state.assistant && state.assistant.configured) {
+        h += '<h3>Claude (paid)</h3><div class="sub">A Claude API key is saved from before, so typed requests on this screen still go to Claude, which costs a little each time. Remove it to use only the free assistant.</div>' +
+          '<div class="row"><button class="btn danger" data-ai-remove>Remove Claude key</button></div>';
+      }
     } else {
       var sc = state.scan || {};
       h += '<h3>Use it from your phone</h3><div class="sub">' + (sc.localIp ? 'Open <b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</b> on any phone or computer on your Wi-Fi.' : '') + '</div>' +
@@ -1617,12 +1760,43 @@
     }
     if (b.hasAttribute('data-save-chime')) return api('POST', '/api/settings', { chimeVolume: Number($('chimeVol').value) }).then(function () { toast('Saved'); }, fail);
     if (b.hasAttribute('data-test-ring')) { closeSheets(); return api('POST', '/api/doorbell/test', {}).catch(fail); }
-    if (b.hasAttribute('data-save-ai')) {
-      var ab = { speak: $('aiSpeak').checked };
-      if ($('aiKey').value.trim()) ab.apiKey = $('aiKey').value.trim();
-      return api('POST', '/api/assistant/settings', ab).then(function (r) {
+    if (b.hasAttribute('data-save-voice')) {
+      var wasWall = isWall();
+      setWall($('vWall').checked);
+      return api('POST', '/api/voice/settings', { name: $('vName').value, enabled: $('vEnabled').checked, speak: $('vSpeak').checked, wakeScreen: $('vWake').checked, anyWords: $('vAny').checked }).then(function (r) {
+        state.voice = r; toast('Saved. Say "Hey ' + r.name + '"');
+        if (window.HubVoice) {
+          if (!isWall() || r.enabled === false) HubVoice.stop();
+          else if (wasWall && HubVoice.status().state !== 'off') HubVoice.refresh();
+          else startListening();
+        }
+        renderWakeBtn(); renderSettings();
+      }, fail);
+    }
+    if (b.hasAttribute('data-voice-model')) return api('POST', '/api/voice/model').then(function (r) { state.voice.download = r.download; renderSettings(); }, fail);
+    if (b.hasAttribute('data-voice-try')) {
+      var said = $('vTry').value.trim();
+      if (!said) return;
+      $('vTryOut').textContent = '…';
+      return api('POST', '/api/voice/command', { text: said, source: convId }).then(function (r) {
+        $('vTryOut').innerHTML = (r.ok === false ? '<span class="warn">' : '✓ ') + esc(r.reply) + (r.ok === false ? '</span>' : '');
+        voiceConfirmId = r.confirm ? r.confirm.id : null;
+      }, fail);
+    }
+    if (b.hasAttribute('data-alias-add') || (v = b.getAttribute('data-alias-rm'))) {
+      var al = ((state.voice && state.voice.aliases) || []).slice();
+      if (v) al.splice(Number(v), 1);
+      else {
+        if (!$('aliasName').value.trim()) return toast('Type the nickname first', true);
+        al.push({ name: $('aliasName').value.trim(), target: $('aliasTarget').value });
+      }
+      return api('POST', '/api/voice/settings', { aliases: al }).then(function (r) { state.voice = r; renderSettings(); if (window.HubVoice) HubVoice.refresh(); }, fail);
+    }
+    if (b.hasAttribute('data-ai-remove')) {
+      if (!confirm('Remove the Claude key? The free built-in assistant will answer instead.')) return;
+      return api('POST', '/api/assistant/settings', { apiKey: '' }).then(function (r) {
         state.assistant = { configured: r.configured, model: r.model, speak: r.speak };
-        renderSettings(); toast('Assistant settings saved');
+        renderSettings(); toast('Removed');
       }, fail);
     }
     if (b.hasAttribute('data-update')) {
@@ -1642,7 +1816,10 @@
       if (!t.checked && i >= 0) ce.on.splice(i, 1);
     }
   });
-  $('setBody').addEventListener('keydown', function (e) { if (e.target.id === 'albumLink' && e.keyCode === 13) $('setBody').querySelector('[data-photo-add]').click(); });
+  $('setBody').addEventListener('keydown', function (e) {
+    if (e.target.id === 'albumLink' && e.keyCode === 13) $('setBody').querySelector('[data-photo-add]').click();
+    if (e.target.id === 'vTry' && e.keyCode === 13) $('setBody').querySelector('[data-voice-try]').click();
+  });
 
   // ======================================================================
   // Live updates
@@ -1653,6 +1830,10 @@
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
       state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.version = s.version; state.accounts = s.accounts || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {};
+      var firstVoice = !state.voice;
+      state.voice = s.voice || {};
+      if (firstVoice) startListening();
+      renderWakeBtn();
       if (s.weather) state.weather = s.weather;
       if (s.weatherSettings) state.weatherSettings = s.weatherSettings;
       if (s.photos) state.photos = s.photos;
@@ -1676,6 +1857,17 @@
       if (state.sheetMode === 'automation' && $('sheet').className === 'sheet' && !state.autoEdit) renderAutomation();
     });
     on(es, 'assistant', function (a) { state.assistant = a; });
+    on(es, 'voiceSettings', function (v) {
+      var hadModel = state.voice && state.voice.model && state.voice.model.ready;
+      state.voice = v; renderWakeBtn();
+      if (!hadModel && v.model && v.model.ready) startListening();
+      if ($('settings').className === 'sheet' && state.setTab === 'assistant' && !settingsTyping()) renderSettings();
+    });
+    // Something said on another screen: show it here too (not on the screen that said it).
+    on(es, 'voice', function (v) {
+      if (v.source === 'wall-' + convId || v.source === convId) return;
+      if (isWall() && v.reply) pill(v.ok ? 'ok' : 'bad', v.reply, 5000);
+    });
     on(es, 'weather', function (w) { state.weather = w; if (state.page === 'home') renderWeather(); });
     on(es, 'photos', function (p) {
       var first = !(state.photos.photos || []).length;

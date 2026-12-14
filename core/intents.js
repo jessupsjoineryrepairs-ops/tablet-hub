@@ -1,0 +1,809 @@
+'use strict';
+// Understands short spoken commands without any AI service: "turn on the lounge lights",
+// "Twinkly rainbow", "heat pump to 21", "run movie night", "add milk and eggs to the shopping list",
+// "what's on tomorrow". It matches the words against the names of your own devices, rooms and
+// scenes (allowing for small mishearings), so it works offline and costs nothing.
+//
+// parse(text, ctx) returns a plain object describing what to do; core/voice.js does it.
+// ctx = { devices: [{id, name, kind, room, brand, caps, state, info}], rooms: [..], scenes: [{id, name}],
+//         aliases: [{name, target: 'device:<id>' | 'room:<name>' | 'scene:<id>'}], now: Date }
+
+// ---------- Words ----------
+
+const NUMBERS = {
+  zero: 0, oh: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19,
+};
+const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const ORDINALS = {
+  first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10,
+  eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14, fifteenth: 15, sixteenth: 16, seventeenth: 17,
+  eighteenth: 18, nineteenth: 19, twentieth: 20, thirtieth: 30,
+};
+
+const COLOURS = {
+  red: '#ff0000', 'dark red': '#8b0000', crimson: '#dc143c', orange: '#ff7a00', amber: '#ffb000', yellow: '#ffd400',
+  gold: '#ffc400', lime: '#9dff00', green: '#00c853', 'dark green': '#006400', mint: '#7dffb0', teal: '#00b3a4',
+  cyan: '#00e5ff', aqua: '#00e5ff', turquoise: '#30e0d0', 'light blue': '#7cc8ff', 'sky blue': '#5ec8ff', blue: '#0050ff',
+  'dark blue': '#0010a0', navy: '#001080', indigo: '#4b00c8', purple: '#8a2be2', violet: '#a040ff', lavender: '#c8a0ff',
+  magenta: '#ff00c8', pink: '#ff4fa3', 'hot pink': '#ff1f8f', 'light pink': '#ffb0d0', peach: '#ffb38a', coral: '#ff6f61',
+  white: '#ffffff', 'warm white': '#ffd9a8', 'soft white': '#ffe4bf', 'cool white': '#e6f0ff', 'daylight': '#f2f6ff',
+  'candle': '#ffb36b', 'candlelight': '#ffb36b',
+};
+
+// Words that don't change the meaning.
+const FILLER = new Set(['please', 'the', 'a', 'an', 'my', 'our', 'some', 'just', 'now', 'right', 'thanks', 'thank', 'you', 'can', 'could',
+  'would', 'will', 'hey', 'ok', 'okay', 'um', 'uh', 'er', 'go', 'ahead', 'for', 'me', 'us', 'kindly', 'quickly', 'all', 'of',
+  'and', 'to', 'in', 'on', 'off', 'at', 'up', 'down', 'is', 'it', 'its', 'set', 'turn', 'switch', 'put', 'make', 'change',
+  'be', 'that', 'this', 'there', 'room', 'please', 'lets', 'let', 'want', 'i', 'id', 'like', 'get', 'start', 'run', 'activate',
+  'scene', 'mode', 'with', 'by', 'percent', 'degrees', 'degree', 'brightness', 'colour', 'color', 'effect', 'level',
+  'stop', 'play', 'pause', 'resume', 'next', 'skip', 'volume', 'louder', 'quieter', 'softer', 'mute', 'unmute',
+  'dim', 'dimmer', 'brighter', 'brighten', 'darker', 'full', 'max', 'maximum', 'minimum', 'half', 'bright', 'low', 'high', 'medium',
+  'warmer', 'cooler', 'colder', 'hotter', 'everything', 'every', 'everywhere', 'house', 'home', 'whole', 'toggle', 'shut', 'kill',
+  'enable', 'disable', 'than', 'bit', 'little', 'more', 'less', 'too', 'very', 'so', 'much', 'way', 'what', 'whats', 'how', 'are']);
+
+// Words that point at a kind of device.
+const KIND_WORDS = {
+  light: ['light', 'lights', 'lamp', 'lamps', 'bulb', 'bulbs', 'lighting', 'strip', 'downlights', 'downlight', 'leds', 'led'],
+  plug: ['plug', 'plugs', 'socket', 'sockets', 'switch', 'outlet', 'power'],
+  climate: ['heat', 'heatpump', 'heater', 'heating', 'aircon', 'air', 'conditioner', 'conditioning', 'ac', 'climate', 'pump', 'hvac'],
+  tv: ['tv', 'telly', 'television', 'roku'],
+  speaker: ['speaker', 'speakers', 'music', 'sonos', 'stereo'],
+  internet: ['internet', 'wifi', 'wi', 'fi', 'net', 'online'],
+  security: ['alarm', 'security', 'cameras', 'arlo'],
+};
+const KIND_OF_WORD = {};
+for (const k of Object.keys(KIND_WORDS)) for (const w of KIND_WORDS[k]) if (!KIND_OF_WORD[w]) KIND_OF_WORD[w] = k;
+
+// Rooms are often called something else.
+const ROOM_SYNONYMS = [
+  ['living room', 'lounge', 'living', 'family room', 'sitting room', 'front room', 'tv room'],
+  ['bedroom', 'master bedroom', 'main bedroom', 'our room'],
+  ['outside', 'outdoors', 'outdoor', 'garden', 'yard', 'backyard', 'back yard', 'deck', 'patio', 'exterior'],
+  ['kitchen', 'dining', 'dining room'],
+  ['kids room', 'kids', 'childrens room'],
+  ['garage', 'shed'],
+  ['office', 'study'],
+  ['bathroom', 'ensuite', 'toilet', 'loo'],
+  ['hallway', 'hall', 'entry', 'entrance', 'front door'],
+];
+
+// Things vosk commonly mishears in home commands.
+const FIXES = [
+  [/\bnano leaf\b/g, 'nanoleaf'], [/\btwinkle(y)?\b/g, 'twinkly'], [/\bheat pumps?\b/g, 'heatpump'], [/\bair con\b/g, 'aircon'],
+  [/\bwi fi\b/g, 'wifi'], [/\bp m\b/g, 'pm'], [/\ba m\b/g, 'am'], [/\bper cent\b/g, 'percent'], [/\btv's\b/g, 'tv'],
+  [/\bturn of\b/g, 'turn off'], [/\bswitch of\b/g, 'switch off'], [/\bt v\b/g, 'tv'], [/\bo'clock\b/g, ''], [/\bo clock\b/g, ''],
+  [/\btoo\b(?= \d)/g, 'to'], [/\bset (it )?two\b/g, 'set to'], [/\bfor the shopping\b/g, 'to the shopping'],
+  [/\bgroceries list\b/g, 'grocery list'], [/\bshopping least\b/g, 'shopping list'], [/\bwhat is\b/g, 'whats'], [/\bwhat's\b/g, 'whats'],
+  [/\bwe're\b/g, 'we are'], [/\bit's\b/g, 'it is'], [/\bdon't\b/g, 'do not'], [/\blet's\b/g, 'lets'], [/\bi'd\b/g, 'id'],
+];
+
+const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+const MONTH_SHORT = { jan: 0, feb: 1, mar: 2, apr: 3, jun: 5, jul: 6, aug: 7, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11 };
+
+// ---------- Text helpers ----------
+
+// "twenty one point five" -> "21.5", "a hundred" -> "100", "fifty percent" -> "50%"
+function wordsToNumbers(text) {
+  const toks = text.split(' ');
+  const out = [];
+  for (let i = 0; i < toks.length; i++) {
+    const t = toks[i];
+    if (t in TENS) {
+      let n = TENS[t];
+      if (toks[i + 1] in NUMBERS && NUMBERS[toks[i + 1]] > 0 && NUMBERS[toks[i + 1]] < 10) { n += NUMBERS[toks[i + 1]]; i++; }
+      out.push(String(n));
+    } else if (t === 'hundred' && out.length && /^(a|one)$/.test(out[out.length - 1])) {
+      out[out.length - 1] = '100';
+    } else if (t === 'hundred') {
+      out.push('100');
+    } else if (t in NUMBERS && !(t === 'oh' && !/^\d+$/.test(out[out.length - 1] || ''))) {
+      out.push(String(NUMBERS[t]));
+    } else if (t in ORDINALS) {
+      out.push(ORDINALS[t] + 'th');
+    } else out.push(t);
+  }
+  // "twenty first" -> "20 1th" fix-up, and "21 point 5"
+  let s = out.join(' ')
+    .replace(/\b(20|30) (\d)th\b/g, (m, a, b) => (+a + +b) + 'th')
+    .replace(/\b(\d+) point (\d)\b/g, '$1.$2')
+    .replace(/\b(\d+) and a half\b/g, (m, a) => a + '.5')
+    .replace(/\b(\d+) (percent|%)/g, '$1%')
+    .replace(/\b(\d+)(st|nd|rd|th)\b/g, '$1th');
+  return s;
+}
+
+function normalise(text) {
+  let s = ' ' + String(text || '').toLowerCase()
+    .replace(/[“”"]/g, ' ').replace(/[’`]/g, "'").replace(/°c?/g, ' degrees ').replace(/%/g, ' percent ')
+    .replace(/[^a-z0-9':.#\s-]/g, ' ').replace(/(\d)\.(?!\d)/g, '$1 ').replace(/(^|\s)[.:]+|[.:]+(\s|$)/g, ' ')
+    .replace(/-/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
+  for (const [re, to] of FIXES) s = s.replace(re, to);
+  s = s.replace(/'s\b/g, '').replace(/'/g, '').replace(/\s+/g, ' ').trim();
+  return wordsToNumbers(s);
+}
+
+function singular(w) {
+  if (w.length > 4 && /ies$/.test(w)) return w.slice(0, -3) + 'y';
+  if (w.length > 3 && /[^s]s$/.test(w)) return w.slice(0, -1);
+  return w;
+}
+
+function editDistance(a, b) {
+  if (a === b) return 0;
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  const prev = new Array(b.length + 1);
+  for (let j = 0; j <= b.length; j++) prev[j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    let diag = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = prev[j];
+      prev[j] = Math.min(prev[j] + 1, prev[j - 1] + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1));
+      diag = tmp;
+    }
+  }
+  return prev[b.length];
+}
+
+// Same word, allowing plurals and a small mishearing on longer words.
+function sameWord(a, b) {
+  if (a === b) return true;
+  const sa = singular(a), sb = singular(b);
+  if (sa === sb) return true;
+  if (/^\d/.test(a) || /^\d/.test(b)) return false;
+  const len = Math.min(sa.length, sb.length);
+  if (len < 4) return false;
+  return editDistance(sa, sb) <= (len >= 7 ? 2 : 1);
+}
+
+function tokens(s) { return normalise(s).split(' ').filter(Boolean); }
+
+// Where `words` (a name) occurs in the phrase tokens. Joined pairs count too ("nano leaf").
+// Returns { hits: number of name words found, idx: Set of phrase positions used }.
+function findWords(words, toks) {
+  const idx = new Set();
+  let hits = 0;
+  for (const w of words) {
+    let found = -1;
+    for (let i = 0; i < toks.length && found < 0; i++) {
+      if (idx.has(i)) continue;
+      if (sameWord(w, toks[i])) found = i;
+      else if (i + 1 < toks.length && sameWord(w, toks[i] + toks[i + 1])) { found = i; idx.add(i + 1); }
+    }
+    if (found >= 0) { idx.add(found); hits++; }
+  }
+  return { hits, idx };
+}
+
+// The words of a name that actually identify it (not "the", not "light").
+function distinctive(name) {
+  return tokens(name).filter((w) => !FILLER.has(w) && !KIND_OF_WORD[w] && !/^\d+$/.test(w));
+}
+
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+const addDays = (d, n) => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, 12); return x; };
+
+// ---------- Dates and times ----------
+
+// Finds a day in the text. Returns { date: Date, range?: [Date, Date], label, used: RegExp match text } or null.
+function parseDay(s, now) {
+  let m;
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12);
+  if ((m = /\b(the )?day after tomorrow\b/.exec(s))) return { date: addDays(today, 2), label: 'the day after tomorrow', used: m[0] };
+  if ((m = /\btomorrow( morning| afternoon| evening| night)?\b/.exec(s))) return { date: addDays(today, 1), label: 'tomorrow', used: m[0] };
+  if ((m = /\b(today|tonight|this (morning|afternoon|evening))\b/.exec(s))) return { date: today, label: 'today', used: m[0] };
+  if ((m = /\b(this|the) weekend\b|\bweekend\b/.exec(s))) {
+    let sat = addDays(today, (6 - today.getDay() + 7) % 7);
+    if (today.getDay() === 0) sat = addDays(today, -1);
+    const start = today > sat ? today : sat;
+    return { date: start, range: [start, addDays(sat, 1)], label: 'this weekend', used: m[0] };
+  }
+  if ((m = /\bnext week\b/.exec(s))) {
+    const mon = addDays(today, ((8 - today.getDay()) % 7) || 7);
+    return { date: mon, range: [mon, addDays(mon, 6)], label: 'next week', used: m[0] };
+  }
+  if ((m = /\bthis week\b/.exec(s))) {
+    const sun = addDays(today, (7 - today.getDay()) % 7);
+    return { date: today, range: [today, sun], label: 'this week', used: m[0] };
+  }
+  // "the 20th (of december)", "december 20th", "20th december"
+  const monthRe = '(' + MONTHS.join('|') + '|' + Object.keys(MONTH_SHORT).join('|') + ')';
+  let dm = null;
+  if ((m = new RegExp('\\b(?:on )?(?:the )?(\\d{1,2})(?:th)?(?: of)? ' + monthRe + '\\b').exec(s))) dm = { m, day: +m[1], mon: m[2] };
+  else if ((m = new RegExp('\\b(?:on )?' + monthRe + ' (?:the )?(\\d{1,2})(?:th)?\\b').exec(s))) dm = { m, day: +m[2], mon: m[1] };
+  if (dm) {
+    const day = dm.day, mon = dm.mon;
+    m = dm.m;
+    const mi = MONTHS.indexOf(mon) >= 0 ? MONTHS.indexOf(mon) : MONTH_SHORT[mon];
+    if (day >= 1 && day <= 31 && mi != null) {
+      let d = new Date(now.getFullYear(), mi, day, 12);
+      if (d < addDays(today, -1)) d = new Date(now.getFullYear() + 1, mi, day, 12);
+      return { date: d, label: 'on ' + day + ' ' + MONTHS[mi].replace(/^./, (c) => c.toUpperCase()), used: m[0] };
+    }
+  }
+  if ((m = /\b(on )?the (\d{1,2})th\b/.exec(s))) {
+    const day = +m[2];
+    if (day >= 1 && day <= 31) {
+      let d = new Date(now.getFullYear(), now.getMonth(), day, 12);
+      if (d < today) d = new Date(now.getFullYear(), now.getMonth() + 1, day, 12);
+      return { date: d, label: 'on the ' + day + suffix(day), used: m[0] };
+    }
+  }
+  if ((m = new RegExp('\\b(on |this |next |coming )?(' + DAYS.join('|') + ')s?\\b').exec(s))) {
+    const want = DAYS.indexOf(m[2]);
+    let diff = (want - today.getDay() + 7) % 7;
+    if (diff === 0 && /next/.test(m[1] || '')) diff = 7;
+    const d = addDays(today, diff);
+    return { date: d, label: diff === 0 ? 'today' : diff === 1 ? 'tomorrow' : 'on ' + m[2].replace(/^./, (c) => c.toUpperCase()), used: m[0] };
+  }
+  return null;
+}
+
+function suffix(n) {
+  if (n >= 11 && n <= 13) return 'th';
+  return ['th', 'st', 'nd', 'rd'][n % 10] || 'th';
+}
+
+// "at 3", "at 3 30 pm", "at half past 3", "at quarter to 4", "at 15:00", "at noon". Returns { time: 'HH:MM', used } or null.
+function parseTime(s, dayUsed) {
+  let m, h, min = 0;
+  const evening = /\b(tonight|evening|afternoon|night|pm)\b/.test(s) || /\b(tonight|evening|afternoon|night)\b/.test(dayUsed || '');
+  const morning = /\b(morning|am)\b/.test(s) || /\bmorning\b/.test(dayUsed || '');
+  if ((m = /\b(at )?(noon|midday)\b/.exec(s))) return { time: '12:00', used: m[0] };
+  if ((m = /\b(at )?midnight\b/.exec(s))) return { time: '00:00', used: m[0] };
+  if ((m = /\b(at )?half past (\d{1,2})( am| pm)?\b/.exec(s))) { h = +m[2]; min = 30; }
+  else if ((m = /\b(at )?(a )?quarter past (\d{1,2})( am| pm)?\b/.exec(s))) { h = +m[3]; min = 15; }
+  else if ((m = /\b(at )?(a )?quarter to (\d{1,2})( am| pm)?\b/.exec(s))) { h = +m[3] - 1; min = 45; if (h === 0) h = 12; }
+  else if ((m = /\bat (\d{1,2})[: ](\d{2})( am| pm)?\b/.exec(s))) { h = +m[1]; min = +m[2]; }
+  else if ((m = /\bat (\d{1,2}) (\d{1,2})( am| pm)?\b/.exec(s)) && +m[2] < 60) { h = +m[1]; min = +m[2]; }
+  else if ((m = /\bat (\d{1,2})( am| pm)?\b/.exec(s))) { h = +m[1]; }
+  else if ((m = /\b(\d{1,2})( am| pm)\b/.exec(s))) { h = +m[1]; }
+  else return null;
+  if (h > 23 || min > 59) return null;
+  if (h <= 12) {
+    if (evening && h < 12) h += 12;
+    else if (morning && h === 12) h = 0;
+    else if (!morning && !evening && h >= 1 && h <= 6) h += 12; // "at 3" means the afternoon
+  }
+  return { time: pad(h) + ':' + pad(min), used: m[0] };
+}
+
+// "in an hour", "in 20 minutes", "in half an hour", "in 2 hours". Returns minutes or null.
+function parseDelay(s) {
+  let m;
+  if ((m = /\bin (an|1) hour and (a )?half\b/.exec(s))) return { minutes: 90, used: m[0] };
+  if ((m = /\bin (half an|a half) hour\b/.exec(s))) return { minutes: 30, used: m[0] };
+  if ((m = /\bin (an|a|1) hour\b/.exec(s))) return { minutes: 60, used: m[0] };
+  if ((m = /\bin (\d+(\.5)?) (hour|hours|hr|hrs)\b/.exec(s))) return { minutes: Math.round(+m[1] * 60), used: m[0] };
+  if ((m = /\bin (\d+) (minute|minutes|min|mins)\b/.exec(s))) return { minutes: +m[1], used: m[0] };
+  if ((m = /\bfor (an|a|1) hour\b/.exec(s))) return { minutes: 60, used: m[0], forDuration: true };
+  if ((m = /\bfor (\d+) (minute|minutes|min|mins)\b/.exec(s))) return { minutes: +m[1], used: m[0], forDuration: true };
+  if ((m = /\bfor (\d+) (hour|hours)\b/.exec(s))) return { minutes: +m[1] * 60, used: m[0], forDuration: true };
+  return null;
+}
+
+// ---------- Finding what the person means ----------
+
+function roomGroups(ctx) {
+  // Every room the home has, with the other names it might be called.
+  const names = new Set((ctx.rooms || []).map(String));
+  for (const d of ctx.devices) if (d.room) names.add(d.room);
+  const out = [];
+  for (const room of names) {
+    const low = normalise(room);
+    const syn = ROOM_SYNONYMS.find((g) => g.indexOf(low) >= 0 || g.some((x) => x === low));
+    out.push({ room, words: Array.from(new Set([low].concat(syn || []))) });
+  }
+  for (const a of ctx.aliases || []) {
+    if (/^room:/.test(a.target)) {
+      const r = out.find((x) => x.room === a.target.slice(5));
+      if (r) r.words.push(normalise(a.name));
+    }
+  }
+  return out;
+}
+
+// Which room is mentioned (whole phrase match, longest first).
+function findRoom(s, ctx) {
+  let best = null;
+  for (const g of roomGroups(ctx)) {
+    for (const w of g.words) {
+      const re = new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?\\b');
+      const m = re.exec(s);
+      if (m && (!best || w.length > best.word.length)) best = { room: g.room, word: w, used: m[0] };
+    }
+  }
+  return best;
+}
+
+// A plug called "Porch light" is a light as far as anyone is concerned.
+function isKind(d, kinds) {
+  return kinds.has(d.kind) || (kinds.has('light') && d.kind === 'plug' && /\b(light|lights|lamp|lamps|bulb|fairy|leds?)\b/i.test(d.name));
+}
+
+function kindsIn(toks) {
+  const kinds = new Set();
+  for (const t of toks) if (KIND_OF_WORD[t]) kinds.add(KIND_OF_WORD[t]);
+  // "heat pump" / "air con": the pump and air words alone are not enough for other kinds
+  return kinds;
+}
+
+// Score every device against the words. Distinctive name words count most, then the brand.
+function scoreDevices(toks, ctx, devices, fullOnly) {
+  const out = [];
+  const aliasFor = {};
+  for (const a of ctx.aliases || []) {
+    if (/^device:/.test(a.target)) (aliasFor[a.target.slice(7)] = aliasFor[a.target.slice(7)] || []).push(a.name);
+  }
+  for (const d of devices) {
+    let best = { score: 0, idx: new Set(), full: false };
+    const names = [d.name].concat(aliasFor[d.id] || []);
+    for (const n of names) {
+      // fullOnly: every word of the name must be said ("lounge lamp", not just "lounge").
+      const words = fullOnly ? tokens(n).filter((w) => !FILLER.has(w)) : distinctive(n);
+      if (!words.length) continue;
+      const f = findWords(words, toks);
+      if (!f.hits || (fullOnly && f.hits !== words.length)) continue;
+      const score = f.hits * 2 + (f.hits === words.length ? 1 : 0);
+      if (score > best.score) best = { score, idx: f.idx, full: f.hits === words.length };
+    }
+    if (d.brand && !fullOnly) {
+      const bw = distinctive(d.brand);
+      const f = bw.length ? findWords(bw, toks) : { hits: 0, idx: new Set() };
+      if (f.hits === bw.length && f.hits) {
+        if (best.score === 0) best = { score: 1, idx: f.idx, full: false };
+        else for (const i of f.idx) best.idx.add(i);
+      }
+    }
+    if (best.score) out.push({ dev: d, score: best.score, idx: best.idx, full: best.full });
+  }
+  out.sort((a, b) => b.score - a.score);
+  return out;
+}
+
+// Devices still waiting to be paired or logged in can't be switched, so they're left out.
+const CONTROLLABLE = (d) => d.kind !== 'bridge' && d.kind !== 'unknown' && d.kind !== 'camera' && !d.hidden && !d.needs;
+const has = (d, cap) => (d.caps || []).indexOf(cap) >= 0;
+
+// Works out which devices are meant. Returns { devices: [], label, used: Set of token positions, all, room }.
+function resolveTargets(s, ctx, opts) {
+  opts = opts || {};
+  const toks = s.split(' ').filter(Boolean);
+  const room = findRoom(s, ctx);
+  const roomToks = room ? room.used.split(' ') : [];
+  // Tokens left once the room words are taken out.
+  const used = new Set();
+  if (room) {
+    const start = toks.findIndex((t, i) => toks.slice(i, i + roomToks.length).join(' ') === room.used);
+    for (let i = 0; i < roomToks.length; i++) if (start >= 0) used.add(start + i);
+  }
+  const rest = toks.map((t, i) => (used.has(i) ? '' : t));
+  const kinds = kindsIn(rest);
+  const wantAll = /\b(all|every|everything|whole house|everywhere)\b/.test(s);
+  let pool = ctx.devices.filter(CONTROLLABLE);
+  if (opts.filter) pool = pool.filter(opts.filter);
+  const inRoom = (d) => room && (d.room === room.room || normalise(d.name).indexOf(room.word) >= 0);
+
+  // 1. Devices named (or nicknamed) in the phrase.
+  let scored = scoreDevices(rest, ctx, pool);
+  if (room) {
+    // A name that includes the room ("Lounge lamp") also counts as naming the device.
+    const both = scoreDevices(toks, ctx, pool.filter(inRoom), true);
+    if (both.length && (!scored.length || both[0].score >= scored[0].score)) scored = both;
+  }
+  if (scored.length) {
+    let top = scored.filter((x) => x.score === scored[0].score).map((x) => x);
+    if (room) {
+      const r = top.filter((x) => inRoom(x.dev));
+      if (r.length) top = r;
+    }
+    if (kinds.size) {
+      const k = top.filter((x) => isKind(x.dev, kinds));
+      if (k.length) top = k;
+    }
+    // A brand-only match ("Twinkly") with lots of devices of that brand: all of them.
+    const devices = top.map((x) => x.dev);
+    for (const x of top) for (const i of x.idx) used.add(i);
+    return { devices, used, room: room && room.room, all: wantAll, named: true, label: labelFor(devices, room, kinds) };
+  }
+
+  // 2. A room and/or a kind of device: "lounge lights", "all lights", "the heat pump".
+  let devices = pool;
+  if (room) devices = devices.filter(inRoom);
+  if (kinds.size) devices = devices.filter((d) => isKind(d, kinds));
+  else if (room || wantAll) devices = devices.filter((d) => ['light', 'plug', 'tv', 'speaker'].indexOf(d.kind) >= 0);
+  else devices = [];
+  rest.forEach((t, i) => { if (t && KIND_OF_WORD[t]) used.add(i); });
+  return { devices, used, room: room && room.room, all: wantAll || !!room, named: false, kinds, label: labelFor(devices, room, kinds) };
+}
+
+function labelFor(devices, room, kinds) {
+  if (devices.length === 1) return devices[0].name;
+  const kind = kinds && kinds.size === 1 ? Array.from(kinds)[0] : devices.length && devices.every((d) => d.kind === devices[0].kind) ? devices[0].kind : null;
+  const noun = { light: 'lights', plug: 'plugs', climate: 'heat pumps', tv: 'TVs', speaker: 'speakers', internet: 'internet', security: 'security' }[kind] || 'devices';
+  if (room) return room.room + ' ' + noun;
+  return 'all the ' + noun;
+}
+
+function findScene(s, ctx) {
+  const toks = s.split(' ').filter(Boolean);
+  const content = toks.filter((t) => !FILLER.has(t));
+  let best = null;
+  const scenes = (ctx.scenes || []).map((sc) => ({ sc, names: [sc.name].concat((ctx.aliases || []).filter((a) => a.target === 'scene:' + sc.id).map((a) => a.name)) }));
+  for (const { sc, names } of scenes) {
+    for (const n of names) {
+      const words = tokens(n).filter((w) => !FILLER.has(w) || tokens(n).length === 1);
+      if (!words.length) continue;
+      const f = findWords(words, toks);
+      if (f.hits !== words.length) continue;
+      // How much of what was said is the scene name.
+      const cover = words.length / Math.max(1, content.length);
+      if (!best || cover > best.cover) best = { scene: sc, cover, words };
+    }
+  }
+  return best;
+}
+
+function effectMatch(dev, toks, used) {
+  const effects = (dev.state && dev.state.effects) || [];
+  const left = toks.filter((t, i) => !used.has(i) && !FILLER.has(t));
+  if (!left.length || !effects.length) return null;
+  // "effect 3"
+  let best = null;
+  for (const e of effects) {
+    const words = tokens(e.name).filter((w) => !FILLER.has(w) || w === 'effect');
+    if (!words.length) continue;
+    const named = words.filter((w) => w !== 'effect' && w !== 'built' && w !== 'saved');
+    // "Built-in effect 3" is only chosen by saying "effect 3" (handled separately), not by "3" alone.
+    if (!named.some((w) => !/^\d+$/.test(w))) continue;
+    const f = findWords(named, left);
+    const need = named.length;
+    if (!need || !f.hits) continue;
+    const score = f.hits / need + f.hits / left.length;
+    if (f.hits === need && (!best || score > best.score)) best = { effect: e, score };
+  }
+  return best && best.effect;
+}
+
+function colourIn(s) {
+  let best = null;
+  for (const name of Object.keys(COLOURS)) {
+    const re = new RegExp('\\b' + name + '\\b');
+    if (re.test(s) && (!best || name.length > best.length)) best = name;
+  }
+  return best;
+}
+
+function numberIn(s) {
+  const m = /\b(\d+(\.\d+)?)(%)?/.exec(s);
+  return m ? { n: +m[1], pct: !!m[3] } : null;
+}
+
+// ---------- The parser ----------
+
+function parse(text, ctx) {
+  ctx = Object.assign({ devices: [], rooms: [], scenes: [], aliases: [], now: new Date() }, ctx || {});
+  const s = normalise(text).replace(/^((and|but|so|ok|okay|hey|please|um|uh|oh|then) )+/, '');
+  if (!s) return { intent: 'unknown', heard: '' };
+  let m;
+
+  // ---- Little things ----
+  if (/^(help|what can (i|you) (say|do|ask)|what do you do|how do (i|you) use (this|you))\b/.test(s)) return { intent: 'help' };
+  if (/^(whats|tell me) the time\b|^what time is it\b|^(the )?time$/.test(s)) return { intent: 'time' };
+  if (/^(whats the date|whats todays date|what day is it|what is today)\b/.test(s)) return { intent: 'date' };
+  if (/^(cancel|never ?mind|forget it|stop listening|nothing|no thanks)$/.test(s)) return { intent: 'cancel' };
+
+  // ---- Shopping list ----
+  const LIST = '(the |my |our |a )?(shopping|grocery|groceries|grocer|shop)( list)?';
+  if (new RegExp('^(whats|read|tell me|read out|what do we need|what is) ?(on |in )?' + LIST + '\\b|^what do (we|i) need\\b|^(read|show) ' + LIST).test(s)) {
+    return { intent: 'shop_list' };
+  }
+  if ((m = new RegExp('^(add|put|pop|chuck|stick|write) (.+?) (on|onto|to|in|into) ' + LIST + '$').exec(s)) ||
+      (m = new RegExp('^(?:shopping|grocery) list (add)? ?(.+)$').exec(s)) ||
+      (m = new RegExp('^()(.+?) (on|onto|to) ' + LIST + '$').exec(s)) ||
+      (m = /^(add|put) (.+?) (?:(?:the|my|our) )?(?:shopping|grocery) list$/.exec(s))) {
+    return { intent: 'shop_add', items: splitItems(m[2].replace(/^((and|but|so|at|add|then|um|uh) )+/, '')) };
+  }
+  if ((m = /^(we need|we are out of|were out of|we have run out of|we ran out of|need to buy|buy|get some|remind me to buy) (.+)$/.exec(s))) {
+    return { intent: 'shop_add', items: splitItems(m[2]) };
+  }
+  if ((m = new RegExp('^(tick|check|cross|mark)( off)? (.+?)( off)?( (on|from|off) ' + LIST + ')?( as (done|bought|got))?$').exec(s)) ||
+      (m = /^(i|we) (got|bought|have) (the )?(.+?)( now)?$/.exec(s)) && (m = [m[0], '', '', m[4]])) {
+    return { intent: 'shop_tick', items: splitItems(m[3]) };
+  }
+  if ((m = new RegExp('^(remove|delete|take|cross out|scrub) (.+?) (from|off|out of) ' + LIST + '$').exec(s))) {
+    return { intent: 'shop_remove', items: splitItems(m[2]) };
+  }
+  if (new RegExp('^(clear|empty) (the )?(ticked|done|bought)( items)?( from| on)? ?(' + LIST + ')?$').test(s)) return { intent: 'shop_clear' };
+
+  // ---- Calendar ----
+  const day = parseDay(s, ctx.now);
+  if (/^(whats|what have (we|i) got|what do (we|i) have|anything|is there anything|do (we|i) have anything|whats happening|whats on|read|what is on|hows|show)\b/.test(s) &&
+      (/\b(on|happening|got|have|calendar|planned|schedule|diary|anything|day|week|weekend)\b/.test(s)) &&
+      !/\b(shopping|grocery|temperature|weather|tv|heat ?pump|heatpump|playing)\b/.test(s)) {
+    const d = day || { date: new Date(ctx.now.getFullYear(), ctx.now.getMonth(), ctx.now.getDate(), 12), label: 'today' };
+    const range = d.range || [d.date, d.date];
+    return { intent: 'calendar_list', from: ymd(range[0]), to: ymd(range[1]), label: d.label };
+  }
+  if ((m = /^(add|put|book|schedule|make|create|pencil|note|remind (me|us) about)( in)? (an? )?(appointment|event|booking)? ?(for )?(.+)$/.exec(s)) &&
+      (day || /\b(calendar|diary)\b/.test(s)) && !new RegExp(LIST).test(s)) {
+    let rest = m[7];
+    const time = parseTime(rest, day && day.used);
+    if (day) rest = rest.replace(day.used, ' ');
+    if (time) rest = rest.replace(time.used, ' ');
+    rest = rest.replace(/\b(to|on|in|into) (the |my |our )?(family )?(calendar|diary)\b/g, ' ')
+      .replace(/\b(in the )?(morning|afternoon|evening|tonight)\b/g, ' ')
+      .replace(/\b(on|at|for|the|an?|appointment)\s*$/g, ' ').replace(/^\s*(an?|the)\s+/, ' ').replace(/\s+/g, ' ').trim();
+    rest = rest.replace(/\s+(on|at|for)$/, '').trim();
+    if (rest && day) {
+      return { intent: 'calendar_add', title: cap(rest), date: ymd(day.date), start: time ? time.time : null, label: day.label };
+    }
+  }
+  if ((m = /^(add|put) (.+)$/.exec(s)) && !day && !/\b(scene|light|lights)\b/.test(s)) {
+    // "add milk" on its own means the shopping list.
+    const items = m[2].replace(/\s+(to|on) (the )?list$/, '').replace(/\s+((to|on|in) )?(the )?(shopping|grocery)( list)?$/, '');
+    return { intent: 'shop_add', items: splitItems(items) };
+  }
+
+  // ---- Temperature and weather ----
+  if (/\b(temperature|how (hot|cold|warm) is it|weather|is it (hot|cold|warm|raining)|how warm|how cold|how hot|humidity)\b/.test(s) &&
+      /^(whats|what|how|is it|tell me|hows)\b/.test(s)) {
+    const room = findRoom(s, ctx);
+    const where = /\b(outside|out there|weather|raining)\b/.test(s) ? 'outside' : room ? 'room' : /\b(inside|in here|indoors|in the house)\b/.test(s) ? 'inside' : 'outside';
+    return { intent: 'status_temp', where, room: room && room.room };
+  }
+
+  // ---- Is the X on? ----
+  if ((m = /^(is|are) (.+?) (still )?(on|off|playing|running)$/.exec(s))) {
+    const t = resolveTargets(m[2], ctx);
+    if (t.devices.length) return { intent: 'status_device', targets: ids(t.devices), label: t.label };
+  }
+
+  // ---- Internet (eero groups) ----
+  if (/\b(internet|wifi|online)\b/.test(s)) {
+    const pauseWord = /\b(pause|block|stop|cut|kill|turn off|switch off|disable|disconnect|ban|off)\b/.test(s);
+    const resumeWord = /\b(resume|unpause|unblock|restore|allow|give|back on|turn on|switch on|enable|reconnect|let)\b/.test(s);
+    if (pauseWord || resumeWord) {
+      const t = resolveTargets(s.replace(/\b(internet|wifi|online)\b/g, ' ').replace(/\s+/g, ' '), ctx, { filter: (d) => d.kind === 'internet' });
+      let devs = t.devices;
+      if (!t.named) {
+        const all = ctx.devices.filter((d) => d.kind === 'internet' && !d.hidden);
+        devs = all.length === 1 ? all : [];
+        if (!devs.length) return { intent: 'unknown', heard: s, reason: 'which_group', options: all.map((d) => d.name) };
+      }
+      return { intent: 'internet', targets: ids(devs), on: resumeWord && !pauseWord, label: devs.map((d) => d.name).join(' and ') };
+    }
+  }
+
+  // ---- Security (Arlo modes) ----
+  if ((m = /^(arm|disarm)\b/.exec(s)) || /\b(arm|disarm) (the )?(cameras|alarm|security)\b/.test(s)) {
+    const sec = ctx.devices.filter((d) => d.kind === 'security' && !d.hidden);
+    const disarm = /\bdisarm\b/.test(s);
+    if (!sec.length) return { intent: 'unknown', heard: s, reason: 'no_security' };
+    const dev = sec[0];
+    const modes = (dev.info && dev.info.modes) || {};
+    const want = Object.keys(modes).find((k) => (disarm ? /disarm|standby|off/i : /^(?!.*disarm).*(arm|away)/i).test(modes[k] + ' ' + k));
+    if (!want) return { intent: 'unknown', heard: s, reason: 'no_mode' };
+    return { intent: 'device', steps: [{ id: dev.id, action: 'mode', value: want }], say: dev.name + ' ' + (disarm ? 'disarmed' : 'armed'), label: dev.name };
+  }
+
+  // ---- Scenes ----
+  const scene = findScene(s, ctx);
+  const sceneVerb = /^(run|start|activate|play|do|set|go|begin|scene|it is|time for|lets do|lets have|switch to|turn on)\b/.test(s);
+  if (scene && (scene.cover >= 0.6 || (sceneVerb && scene.cover >= 0.34))) {
+    return { intent: 'scene', sceneId: scene.scene.id, name: scene.scene.name };
+  }
+
+  // ---- Later: "turn the heat pump off in an hour" ----
+  const delay = parseDelay(s);
+  let body = delay ? s.replace(delay.used, ' ').replace(/\s+/g, ' ').trim() : s;
+
+  // ---- Devices ----
+  const t = resolveTargets(body, ctx);
+  const toks = body.split(' ').filter(Boolean);
+  const offWord = /\b(off|stop|kill|shut|disable|deactivate)\b/.test(body) && !/\bturn (it )?off the (music|tv)\b/.test('');
+  const onWord = /\b(on|start|enable|activate)\b/.test(body);
+  const toggleWord = /\btoggle\b/.test(body);
+
+  if (!t.devices.length) {
+    if (scene) return { intent: 'scene', sceneId: scene.scene.id, name: scene.scene.name };
+    // "make it warmer" with one heat pump; "turn it up" / "louder" for the speaker that's playing.
+    const pumps = ctx.devices.filter((d) => d.kind === 'climate' && !d.hidden);
+    if (pumps.length && /\b(warmer|hotter|cooler|colder|too (hot|cold|warm))\b/.test(body)) {
+      const up = /\b(warmer|hotter|too cold)\b/.test(body);
+      return { intent: 'climate', id: pumps[0].id, change: { delta: up ? 1 : -1 }, label: pumps[0].name };
+    }
+    const players = ctx.devices.filter((d) => has(d, 'volume') && !d.hidden);
+    const playing = players.filter((d) => d.state && d.state.playing);
+    const player = playing.length ? playing : players.length === 1 ? players : [];
+    if (player.length && !ctx._again && /\b(louder|quieter|softer|turn (it|that|the music) (up|down)|volume|mute|pause|resume|next|skip|play)\b/.test(body)) {
+      return parse(body + ' on the ' + player[0].name, Object.assign({}, ctx, { _again: true }));
+    }
+    return unknown(s, ctx);
+  }
+
+  const devs = t.devices;
+  const climate = devs.filter((d) => d.kind === 'climate');
+  const lights = devs.filter((d) => has(d, 'brightness') || has(d, 'color') || has(d, 'effects'));
+  const media = devs.filter((d) => has(d, 'volume') || has(d, 'playpause'));
+
+  // Timer
+  if (delay && !delay.forDuration) {
+    const on = offWord ? false : onWord ? true : false;
+    return withRoom(t, { intent: 'later', minutes: delay.minutes, targets: ids(devs), on, label: t.label });
+  }
+
+  // Heat pump
+  if (climate.length && climate.length >= devs.length / 2) {
+    const dev = climate[0];
+    const change = {};
+    const num = numberIn(body);
+    if (offWord && !/\bfan\b/.test(body)) return { intent: 'device', steps: [{ id: dev.id, action: 'power', value: false }], say: dev.name + ' off', label: dev.name };
+    if (/\b(warmer|hotter|up|higher|increase|raise)\b/.test(body)) change.delta = num && num.n < 6 ? num.n : 1;
+    else if (/\b(cooler|colder|down|lower|decrease|reduce)\b/.test(body) && !/\bcool(ing)? mode\b/.test(body)) change.delta = -(num && num.n < 6 ? num.n : 1);
+    else if (num && num.n >= 10 && num.n <= 32) change.targetTemperature = num.n;
+    const modeM = /\b(heat|heating|cool|cooling|dry|dehumidify|dehumidifier|fan only|fan mode|auto|automatic)\b/.exec(body.replace(/\bheat ?pump\b|\bheatpump\b/g, ' '));
+    if (modeM) change.mode = { heating: 'heat', cooling: 'cool', dehumidify: 'dry', dehumidifier: 'dry', 'fan only': 'fan', 'fan mode': 'fan', automatic: 'auto' }[modeM[1]] || modeM[1];
+    const fanM = /\bfan (speed |level )?(to |on )?(quiet|low|medium|med|high|strong|auto|max)\b/.exec(body);
+    if (fanM) change.fanLevel = { med: 'medium', max: 'strong' }[fanM[3]] || fanM[3];
+    if (!Object.keys(change).length) {
+      if (onWord || /\bwarm (it )?up\b/.test(s)) change.on = true;
+      else if (toggleWord) return { intent: 'device', steps: [{ id: dev.id, action: 'toggle' }], label: dev.name };
+      else return { intent: 'unknown', heard: s, reason: 'climate_what', label: dev.name };
+    }
+    return { intent: 'climate', id: dev.id, change, label: dev.name };
+  }
+
+  // A TV with a remote: play, pause, volume, mute and channel go through its remote keys.
+  const tvs = devs.filter((d) => d.kind === 'tv' && d.info && Array.isArray(d.info.keys) && d.info.keys.length);
+  if (tvs.length && tvs.length === devs.length && !offWord && !onWord) {
+    const tv = tvs[0];
+    let key = null, times = 1, say = null;
+    if ((m = /\b(pause|stop)\b/.exec(body))) { key = tvKey(tv, /^(key_)?pause$/i) || tvKey(tv, /^(key_)?play$/i); say = 'paused'; }
+    else if (/\b(play|resume)\b/.test(body)) { key = tvKey(tv, /^(key_)?play$/i); say = 'playing'; }
+    else if (/\b(unmute|mute)\b/.test(body)) { key = tvKey(tv, /mute/i); say = /\bunmute\b/.test(body) ? 'unmuted' : 'muted'; }
+    else if (/\bchannel\b/.test(body) && /\b(up|next)\b/.test(body)) { key = tvKey(tv, /^(key_)?ch(annel)?_?up$/i); say = 'next channel'; }
+    else if (/\bchannel\b/.test(body) && /\b(down|back|previous)\b/.test(body)) { key = tvKey(tv, /^(key_)?ch(annel)?_?down$/i); say = 'previous channel'; }
+    else if (/\b(louder|volume up|turn (it )?up|up)\b/.test(body)) { key = tvKey(tv, /vol(ume)?_?up/i); times = 3; say = 'louder'; }
+    else if (/\b(quieter|softer|volume down|turn (it )?down|down)\b/.test(body)) { key = tvKey(tv, /vol(ume)?_?down/i); times = 3; say = 'quieter'; }
+    if (key) {
+      const steps = [];
+      for (let i = 0; i < times; i++) steps.push({ id: tv.id, action: 'key', value: key });
+      return { intent: 'device', steps, say: tv.name + ' ' + say, label: tv.name };
+    }
+  }
+
+  // Volume and play/pause
+  if (media.length && /\b(volume|louder|quieter|softer|mute|unmute|turn (it )?(up|down)|up|down)\b/.test(body) && !lights.length) {
+    const num = numberIn(body);
+    let vol;
+    if (/\bmute\b/.test(body) && !/\bunmute\b/.test(body)) vol = { value: 0 };
+    else if (num && /\bvolume\b|%/.test(body)) vol = { value: Math.max(0, Math.min(100, num.n)) };
+    else if (/\b(louder|up|unmute)\b/.test(body)) vol = { delta: 10 };
+    else if (/\b(quieter|softer|down)\b/.test(body)) vol = { delta: -10 };
+    if (vol) return withRoom(t, { intent: 'volume', targets: ids(media.filter((d) => has(d, 'volume'))), value: vol.value, delta: vol.delta, label: t.label });
+  }
+  if (media.length && (m = /\b(play|resume|pause|stop|next|skip)\b/.exec(body)) && !lights.length) {
+    const a = { resume: 'play', stop: 'pause', skip: 'next' }[m[1]] || m[1];
+    return { intent: 'device', steps: media.map((d) => ({ id: d.id, action: a })), say: t.label + (a === 'play' ? ' playing' : a === 'pause' ? ' paused' : ' skipped'), label: t.label };
+  }
+
+  // Lights: effect, colour, brightness ("turn off the tree" is just off, whatever else was said)
+  if (lights.length && !(offWord && !onWord)) {
+    // Effect by name ("rainbow"), on the devices that have it.
+    for (const d of lights.filter((x) => has(x, 'effects'))) {
+      const e = effectMatch(d, toks, t.used);
+      if (e) return { intent: 'device', steps: [{ id: d.id, action: 'effect', value: e.id }], say: d.name + ': ' + e.name, label: d.name };
+    }
+    if ((m = /\beffect (number )?(\d+)\b/.exec(body))) {
+      const d = lights.find((x) => has(x, 'effects'));
+      const list = (d && d.state && d.state.effects) || [];
+      const e = list[+m[2] - 1];
+      if (d && e) return { intent: 'device', steps: [{ id: d.id, action: 'effect', value: e.id }], say: d.name + ': ' + e.name, label: d.name };
+    }
+    const colour = colourIn(body);
+    if (colour) {
+      const targets = lights.filter((x) => has(x, 'color'));
+      if (targets.length) return withRoom(t, { intent: 'colour', targets: ids(targets), color: COLOURS[colour], colourName: colour, label: t.label });
+      return { intent: 'unknown', heard: s, reason: 'no_colour', label: lights.length === 1 ? lights[0].name : t.label, plural: lights.length > 1 };
+    }
+    const num = numberIn(body);
+    let br = null;
+    if (/\b(full|max|maximum|all the way up)\b/.test(body) || /\b100%/.test(body)) br = { value: 100 };
+    else if (/\bhalf\b/.test(body)) br = { value: 50 };
+    else if (num && (num.pct || /\b(dim|brightness|to|at|percent)\b/.test(body)) && num.n >= 1 && num.n <= 100) br = { value: num.n };
+    else if (/\b(brighter|brighten|up|more)\b/.test(body) && !onWord) br = { delta: 20 };
+    else if (/\b(darker|dimmer|down|lower|less)\b/.test(body) && !offWord) br = { delta: -20 };
+    else if (/\bdim\b/.test(body)) br = { value: 30 };
+    if (br) {
+      const targets = lights.filter((x) => has(x, 'brightness'));
+      if (targets.length) return withRoom(t, { intent: 'brightness', targets: ids(targets), value: br.value, delta: br.delta, label: t.label });
+    }
+  }
+
+  // On / off
+  if (offWord || onWord || toggleWord || t.named) {
+    const on = toggleWord ? 'toggle' : offWord ? false : onWord ? true : 'toggle';
+    if (!offWord && !onWord && !toggleWord && !t.named) return unknown(s, ctx);
+    let targets = devs.filter((d) => has(d, 'onoff') || has(d, 'playpause'));
+    if (!targets.length) targets = devs;
+    const left = toks.filter((x, i) => !t.used.has(i) && !FILLER.has(x) && !KIND_OF_WORD[x] && !/^\d/.test(x));
+    // "the kitchen fan" when there's no fan: say so rather than switch the whole kitchen.
+    if (!t.named && left.length) return unknown(s, ctx, left.join(' '));
+    // Just a name ("the porch light") — only if nothing else was asked.
+    if (!offWord && !onWord && !toggleWord && left.length > 1) return unknown(s, ctx);
+    return withRoom(t, { intent: 'power', targets: ids(targets), on, label: t.label });
+  }
+  return unknown(s, ctx);
+}
+
+function tvKey(dev, re) {
+  return dev.info.keys.find((k) => re.test(k)) || null;
+}
+
+function unknown(s, ctx, missing) {
+  // Offer the closest name we know, to help when something was misheard.
+  const toks = s.split(' ').filter((w) => !FILLER.has(w) && w.length > 2);
+  let best = null;
+  const names = ctx.devices.filter(CONTROLLABLE).map((d) => d.name).concat((ctx.scenes || []).map((x) => x.name));
+  for (const n of names) {
+    for (const w of distinctive(n)) {
+      for (const t of toks) {
+        const dist = editDistance(w, t);
+        if (dist <= Math.max(2, Math.floor(w.length / 3)) && (!best || dist < best.dist)) best = { name: n, dist };
+      }
+    }
+  }
+  return { intent: 'unknown', heard: s, missing: missing || null, suggestion: best ? best.name : null };
+}
+
+function withRoom(t, o) { if (t.room) o.room = t.room; return o; }
+function ids(devs) { return devs.map((d) => d.id); }
+function cap(s) { return s.replace(/^./, (c) => c.toUpperCase()); }
+
+function splitItems(s) {
+  return String(s || '')
+    .split(/\s*,\s*|\s+and\s+|\s+&\s+|\s+plus\s+|\s+also\s+/)
+    .map((x) => x.replace(/^(some|a|an|the|more|another)\s+/, '').replace(/\s+(please|too|as well)$/, '').trim())
+    .filter((x) => x && !/^(and|the|a)$/.test(x))
+    .slice(0, 20)
+    .map(cap);
+}
+
+// Words the speech recogniser should listen for, so it can't hear things that aren't commands.
+const COMMAND_WORDS = ('hey turn switch on off the a an my all every everything lights light lamp lamps please set to at in up down ' +
+  'run start play pause stop next skip volume louder quieter mute unmute brighter dimmer darker dim brightness percent degrees ' +
+  'heat pump heatpump aircon air con conditioner heater heating cool cooling dry fan auto mode warmer cooler hotter colder ' +
+  'internet wifi for pause resume block unblock kids add put to shopping list grocery groceries tick off remove from clear ' +
+  'what whats is on today tomorrow tonight morning afternoon evening this next week weekend calendar got have we need ' +
+  'and of out yes no yeah yep nope cancel never mind help time date temperature weather outside inside how hot cold warm ' +
+  'colour color effect scene arm disarm cameras toggle full half max hour hours minute minutes an one in noon midday past quarter am pm ' +
+  'lounge living room kitchen bedroom garden deck patio outside tv television speaker music plug socket ' +
+  'can you could would i me us it its that be make change go do there').split(' ');
+const NUMBER_WORDS = Object.keys(NUMBERS).concat(Object.keys(TENS), Object.keys(ORDINALS), ['hundred', 'point', 'and', 'half']);
+const GROCERIES = ('milk bread eggs butter cheese yoghurt yogurt cream apples bananas oranges lemons limes avocados tomatoes potatoes ' +
+  'onions garlic carrots lettuce spinach broccoli cucumber capsicum mushrooms pumpkin kumara corn peas beans rice pasta noodles flour ' +
+  'sugar salt pepper oil olive coffee tea juice water chips crackers biscuits chocolate cereal oats honey jam peanut sauce tomato ' +
+  'chicken beef mince lamb pork sausages bacon ham fish salmon tuna prawns tofu nuts toilet paper tissues paper towels dishwasher ' +
+  'tablets detergent washing powder liquid soap shampoo conditioner toothpaste toothbrush deodorant nappies wipes dog cat food ' +
+  'batteries bin bags foil wrap gladwrap ice cream frozen berries fruit veges vegetables wine beer lemonade coke soda sparkling ' +
+  'mayo mayonnaise ketchup mustard vinegar spices herbs basil parsley coriander stock tins tinned soup bread rolls wraps buns pizza ' +
+  'cake muffins snacks lollies sweets dishwashing hand wash sponge sponges cleaner spray').split(' ');
+
+function vocabulary(ctx) {
+  const words = new Set(COMMAND_WORDS.concat(NUMBER_WORDS, DAYS, MONTHS, GROCERIES, Object.keys(COLOURS).join(' ').split(' ')));
+  const addName = (n) => String(n || '').toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).forEach((w) => { if (w.length > 0) words.add(w); });
+  for (const d of ctx.devices || []) { addName(d.name); addName(d.brand); }
+  for (const r of ctx.rooms || []) addName(r);
+  for (const g of ROOM_SYNONYMS) g.forEach(addName);
+  for (const sc of ctx.scenes || []) addName(sc.name);
+  for (const a of ctx.aliases || []) addName(a.name);
+  for (const d of ctx.devices || []) for (const e of (d.state && d.state.effects) || []) addName(e.name);
+  for (const w of ctx.extraWords || []) addName(w);
+  return Array.from(words).filter(Boolean).sort();
+}
+
+module.exports = { parse, normalise, vocabulary, parseDay, parseTime, splitItems, COLOURS, _test: { sameWord, findRoom, resolveTargets } };

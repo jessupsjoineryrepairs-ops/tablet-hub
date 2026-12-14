@@ -13,7 +13,8 @@ app does. No extra box.
 - **Doorbell:** when the Arlo doorbell rings, the tablet wakes up, plays a chime and shows who's there.
 - **Calendar and shopping list:** your Google Calendar (see and add events) and a shopping list that is the same list as on
   your phone (Google Tasks).
-- **Talk to it:** "heat pump to 21", "add milk and eggs to the shopping list", "what's on tomorrow?".
+- **Talk to it:** say "Hey Nova" (or whatever name you choose), then "heat pump to 21", "add milk and eggs to the
+  shopping list", "what's on tomorrow?". Free, and it works offline: the listening happens on the tablet itself.
 - Light by day, **dark at night** (and dims itself), rescans for new devices every 15 minutes, and starts by itself when
   the tablet turns on. Works from your phone too: open `http://<tablet-address>:8080` on the same Wi-Fi.
 
@@ -58,7 +59,9 @@ their sensors, Amazon Echo, LG TVs (not yet supported).
    and set (Fully's Settings, swipe in from the left edge):
    - Web Content Settings → Start URL: `http://localhost:8080`
    - Web Content Settings → **Autoplay videos**: on, and **Autoplay audio**: on (for the doorbell chime)
-   - Web Browsing Settings → **Enable JavaScript Interface**: on (lets the doorbell wake the screen)
+   - Web Browsing Settings → **Enable JavaScript Interface**: on (lets the doorbell and "Hey Nova" wake the screen, and lets it talk back)
+   - Web Content Settings → **Enable Microphone Access**: on (for "Hey Nova"). When Android asks whether Fully may use
+     the microphone, choose **Allow** (or later: Android Settings → Apps → Fully Kiosk Browser → Permissions → Microphone).
    - Web Zoom and Scaling → Enable zoom: off
    - Device Management → **Keep screen on**: on; Launch on boot: on
    - Motion detection (wakes the screen when you walk up): on, if you want it
@@ -152,24 +155,47 @@ It needs your own free Google "app" so the hub can sign in. One-time setup, abou
   are all remembered. Scenes appear as buttons under the clock on the home page.
 - **Schedules** run a scene, or switch one device on or off, at a time on chosen days. With no days ticked it runs
   once. Schedules run on the tablet, so it has to be on (it's on the wall, so it is).
-- Anything more detailed (e.g. "weekdays at 6:30 heat pump on heat 21, fan low") is easiest to set up by asking the assistant.
+- Schedules for the heat pump can set its mode, temperature and fan as well (Settings ⚙ → Devices → Scenes and schedules → New schedule).
 
-## Talking to it (the assistant)
+## Talking to it: "Hey Nova"
 
-Tap **Talk** at the top right and say or type what you want, for example:
-"heat pump to 21 and turn on the tree", "make the Twinkly rainbow", "every weekday at 6:30 put the heat pump on heat 21",
-"save the lounge lights as Movie night", "turn the heat pump off in an hour", "turn off Sam's internet at 9pm",
-"add milk, eggs and bread to the shopping list", "what's on tomorrow?", "put the dentist in on Friday at 3".
+The wall tablet listens for its name. Say **"Hey Nova"** and then what you want, in one go or after a short pause:
 
-- It uses Claude, Anthropic's AI. You need a **Claude API key**: sign up at console.anthropic.com, add some credit
-  (it's pay-as-you-go: roughly 1–3 cents per request), create an API key, and paste it into Settings ⚙ → Assistant.
-  The key stays on the tablet.
-- Claude only works out *what* you want. The hub does the switching itself, and checks every request against what
-  each device can do. It will never claim something happened that didn't.
-- Before it **turns off anyone's internet, disarms the cameras, removes a device or deletes a calendar event**, it asks you "Yes / No" on the screen.
-- The microphone button works where the browser supports speech recognition (Chrome does). In Fully Kiosk it may not:
-  then just tap the microphone key on the tablet's keyboard, which types what you say.
-- It needs the internet (your local devices, scenes and schedules don't).
+> "Hey Nova, turn on the living room lights" · "Hey Nova… dim the lounge to 30" · "Twinkly rainbow" ·
+> "make the lounge warm white" · "heat pump to 21" · "make it warmer" · "turn the heat pump off in an hour" ·
+> "run movie night" · "louder" · "pause the TV" · "turn the telly down" · "pause the internet for the kids" · "resume internet for the kids" ·
+> "add milk and eggs to the shopping list" · "tick off milk" · "what's on the shopping list" ·
+> "what's on tomorrow?" · "add dentist on Friday at 3" · "what's the temperature outside?" · "is the porch light on?"
+
+A bubble at the bottom of the screen shows what it heard and what it did, and it says the answer out loud. Say
+"what can I say" for help, or look at Settings ⚙ → **Assistant** → *Things you can say*, which uses your own device names.
+
+- **It's free, private and works without the internet.** The speech recogniser (Vosk, by Alpha Cephei) runs inside
+  the dashboard on the tablet. Your voice is never sent anywhere, and there's no account or API key.
+  It only understands commands like the ones above, so it isn't a chatbot.
+- **Choose its name** in Settings ⚙ → Assistant. A name of two or three syllables that isn't an everyday word works
+  best: Nova, Jarvis, Bruno, Luna. If the recogniser doesn't know your name, it tells you so you can choose another.
+- **The speech model** (about 40 MB) is downloaded when you install. If that didn't work, press **Download** in
+  Settings ⚙ → Assistant. It stays on the tablet.
+- **It uses your names.** Say devices, rooms and scenes the way they're named in the hub. If a name is odd
+  ("Twinkly_Tree", "Strip 2"), rename it, or add a **nickname** in Settings ⚙ → Assistant (for example "big light" →
+  Lounge ceiling, "telly" → Samsung TV). Settings also lists any names the recogniser can't hear, such as brand names
+  like "Sensibo". Use a nickname for those.
+- Rooms work too: "turn off the kitchen" switches the kitchen's lights, plugs, TV and speakers; "kitchen lights"
+  only the lights. "Everything off" and "outside lights on" work as well.
+- **Before it turns off anyone's internet or disarms the cameras** it asks "Say yes or no", and listens for your answer
+  without needing the name again. You can also tap Yes/No.
+- **Only the wall tablet listens.** The ear button at the top right turns listening off and on, and it pauses itself
+  while the doorbell is showing. The tablet counts as "the wall tablet" because it opens `http://localhost:8080`;
+  to make another screen listen, turn on *This screen is the wall tablet* in Settings ⚙ → Assistant on that screen.
+- **On your phone,** tap **Talk** and then the microphone (in Chrome), or type, or use your keyboard's microphone key.
+- **Not hearing you?** Check Fully's microphone settings (above). Settings ⚙ → Assistant shows the listening status
+  and the last thing it heard. The *Try it* box there lets you type a command to test what it understands.
+  The tablet's microphone works best within 3–4 metres. In a noisy room, say the name a little louder.
+
+**Optional: Claude.** Earlier versions of the hub used Claude (Anthropic's AI, a paid API) for free-form requests. If a
+Claude key was already saved, the Talk window still uses it and Settings ⚙ → Assistant has a *Remove key* button.
+Without a key, everything above stays free.
 
 ## Updating
 
@@ -179,11 +205,13 @@ Settings ⚙ → **Check for updates**. Or in Termux: `cd tablet-hub && git pull
 
 Your devices are controlled over your home network. Anyone on your Wi-Fi can open the dashboard, the same as
 with most smart home apps. Saved settings, pairing keys and login tokens (Google, Arlo, eero, Sensibo, Weather
-Underground and Claude keys) are kept in `data/store.json` on the tablet and are never sent to the dashboard; passwords
+Underground and any Claude keys) are kept in `data/store.json` on the tablet and are never sent to the dashboard; passwords
 aren't saved. Album photos are saved in `data/photos/`. The hub talks to these online services only if you connect
-them: Google (calendar, tasks, your shared albums), Weather Underground, Arlo, eero, Sensibo and Claude. The assistant
-sends Claude your request plus a list of your devices, scenes, schedules, the next two weeks of calendar events and the
-shopping list, so it can work out what to do.
+them: Google (calendar, tasks, your shared albums), Weather Underground, Arlo, eero and Sensibo. "Hey Nova" listens and
+understands on the tablet itself: no sound or text leaves it (commands for Google, Sensibo and so on are then sent to
+those services as usual). The microphone is only used on the screen set as the wall tablet, and can be turned off with
+the ear button. Only if you've saved a Claude key does the Talk window send typed requests, with a list of your devices,
+scenes, calendar and shopping list, to Claude.
 
 ## For developers
 
@@ -196,8 +224,15 @@ HUB_DISCOVERY_TARGET=127.0.0.1 HUB_LOCAL_IP=127.0.0.1 node server.js
 
 - `discovery/`: finds devices with brand broadcasts, SSDP/UPnP, mDNS, ONVIF, and a sweep of the local /24 subnet that checks well-known ports.
 - `adapters/`: one file per brand, each with the same parts: `discover` / `probe` / `refresh` / `action`. To add a brand, copy one and add it to `adapters/index.js`.
-- `core/automation.js`: scenes and schedules. `core/assistant.js`: the assistant (Claude Messages API with tool use; the tools run on the tablet).
+- `core/automation.js`: scenes and schedules. `core/assistant.js`: the optional Claude assistant (only if a key was saved).
+- Voice: `core/intents.js` turns a sentence into an intent using the home's own device, room and scene names (pure, unit-tested in `test/intents.test.js`).
+  `core/voice.js` carries it out, asks for confirmation, keeps the settings, serves the word list (`/api/voice/vocab`,
+  filtered to the words the speech model knows, read from the model's `Gr.fst`) and downloads the model.
+  `public/voice.js` runs vosk-browser (`public/vendor/vosk.js`, Apache 2.0) on the microphone with a word-list grammar
+  for the wake name and commands. Free-form words (shopping items, event titles) are re-recognised from the
+  last few seconds of audio without the grammar. The model is `data/models/en-us.tar.gz` (vosk-model-small-en-us-0.15;
+  `HUB_VOICE_MODEL_URL` overrides the download address). In the browser console, `HUB_VOICE_DEBUG = true` logs each sentence it hears.
 - `core/weather.js` (Weather Underground), `core/photos.js` (shared album slideshow), `core/google.js` (Calendar + Tasks with OAuth/PKCE), `core/live.js` (ffmpeg → HLS live video, stopped when nobody watches).
 - `adapters/arlo.js`: Arlo cloud, live view (`startStream`) and doorbell/motion events over Arlo's MQTT service.
-- `public/`: the dashboard, in plain JavaScript (no build step). `public/vendor/hls.min.js` is hls.js (Apache 2.0).
+- `public/`: the dashboard, in plain JavaScript (no build step). `public/vendor/hls.min.js` is hls.js (Apache 2.0); licences are in `public/vendor/*.NOTICE.txt`.
 - The simulator also fakes Weather Underground, a shared album, Google sign-in/Calendar/Tasks, Arlo's event service and a camera stream.

@@ -15,7 +15,7 @@ fi
 
 echo "-> Installing Node.js, git and ffmpeg (for cameras). This can take a few minutes…"
 pkg update -y
-pkg install -y nodejs-lts git ffmpeg || pkg install -y nodejs git ffmpeg
+pkg install -y nodejs-lts git ffmpeg curl || pkg install -y nodejs git ffmpeg curl
 
 if [ -d "$DIR/.git" ]; then
   echo "-> Already installed, updating…"
@@ -34,6 +34,19 @@ fi
 cd "$DIR"
 echo "-> Installing packages…"
 npm install --omit=dev --no-audit --no-fund
+
+# Offline speech recognition for "Hey <name>" (about 40 MB, downloaded once; it never sends audio anywhere).
+MODEL="$DIR/data/models/en-us.tar.gz"
+if [ ! -s "$MODEL" ]; then
+  echo "-> Downloading the speech model for the voice assistant (about 40 MB)…"
+  mkdir -p "$DIR/data/models"
+  if curl -fL --retry 3 -o "$MODEL.part" "https://raw.githubusercontent.com/ccoreilly/vosk-browser/gh-pages/models/vosk-model-small-en-us-0.15.tar.gz"; then
+    mv "$MODEL.part" "$MODEL"
+  else
+    rm -f "$MODEL.part"
+    echo "   Couldn't download it now. You can do it later in Settings → Assistant."
+  fi
+fi
 
 # Start script: keeps the hub running and restarts it if it stops (or after "Check for updates").
 cat > "$DIR/start.sh" <<'EOF'
