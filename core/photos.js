@@ -71,7 +71,7 @@ class Photos extends EventEmitter {
     const s = settings();
     return {
       seconds: s.seconds,
-      albums: s.albums.map((a) => ({ id: a.id, url: a.url, title: a.title || 'Album', count: (a.files || []).length, error: a.error || null, checkedAt: a.checkedAt || 0 })),
+      albums: s.albums.map((a) => ({ id: a.id, url: a.url, title: a.title || 'Album', count: (a.files || []).length, total: a.total || 0, error: a.error || null, checkedAt: a.checkedAt || 0 })),
       photos: this.list(), syncing: this.syncing,
     };
   }
@@ -114,8 +114,12 @@ class Photos extends EventEmitter {
     const want = photos.map((p) => ({ url: p.url, file: hash(p.url) + '.jpg' }));
     const have = new Set(fs.readdirSync(dir));
     const todo = want.filter((w) => !have.has(w.file));
+    // Show what's already here straight away, then more as they arrive (a big album takes a while).
+    const publish = () => { a.files = want.map((w) => w.file).filter((f) => have.has(f)); this.emit('change', this.view()); };
+    a.total = want.length;
+    publish();
     // Download a few at a time.
-    let i = 0;
+    let i = 0, sinceShown = 0;
     const worker = async () => {
       while (i < todo.length) {
         const w = todo[i++];
@@ -125,6 +129,7 @@ class Photos extends EventEmitter {
             fs.writeFileSync(path.join(dir, w.file + '.tmp'), r.body);
             fs.renameSync(path.join(dir, w.file + '.tmp'), path.join(dir, w.file));
             have.add(w.file);
+            if (++sinceShown >= 10) { sinceShown = 0; store.save(); publish(); }
           }
         } catch (e) { /* try again next time */ }
       }

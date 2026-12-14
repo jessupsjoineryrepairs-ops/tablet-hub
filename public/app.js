@@ -1671,7 +1671,7 @@
       var P = state.photos, W = state.weatherSettings || {}, w = state.weather || {};
       h += '<h3>Photos</h3><div class="sub">Pick Google Photos albums to show behind the clock. In Google Photos open the album → Share → Create link, then paste the link here. New photos you add to those albums appear by themselves.</div>' +
         P.albums.map(function (a) {
-          return '<div class="set-row"><div><b>' + esc(a.title) + '</b><div class="muted small">' + (a.error ? '<span class="warn">' + esc(a.error) + '</span>' : a.count + ' photos' + (a.checkedAt ? ' · checked ' + esc(ago(a.checkedAt)) : ' · loading…')) + '</div></div>' +
+          return '<div class="set-row"><div><b>' + esc(a.title) + '</b><div class="muted small">' + (a.error ? '<span class="warn">' + esc(a.error) + '</span>' : a.count + ' photos' + (a.total > a.count && P.syncing ? ' · downloading ' + a.count + ' of ' + a.total + '…' : a.checkedAt ? ' · checked ' + esc(ago(a.checkedAt)) : ' · loading…')) + '</div></div>' +
             '<button class="btn danger" data-photo-rm="' + esc(a.id) + '">Remove</button></div>';
         }).join('') +
         '<div class="shop-add" style="margin-top:12px"><input id="albumLink" placeholder="https://photos.app.goo.gl/…" autocomplete="off" autocapitalize="off"><button class="btn primary" data-photo-add>Add album</button></div>' +
