@@ -680,7 +680,7 @@ function googleCloud(ip) {
         delete st.codes[f.get('code')];
         st.refresh = 'refresh-' + (++st.n);
         st.access = 'access-' + (++st.n);
-        return reply(200, { access_token: st.access, refresh_token: st.refresh, expires_in: 3599, token_type: 'Bearer' });
+        return reply(200, { access_token: st.access, refresh_token: st.refresh, expires_in: 3599, token_type: 'Bearer', scope: c.scope });
       }
       if (f.get('grant_type') === 'refresh_token') {
         if (f.get('refresh_token') !== st.refresh) return reply(400, { error: 'invalid_grant' });
@@ -692,7 +692,7 @@ function googleCloud(ip) {
     // Stand-in for the Google consent page: approve straight away and hand a code back to the hub.
     if (p === '/o/oauth2/v2/auth') {
       const code = 'code-' + (++st.n);
-      st.codes[code] = { redirect: u.searchParams.get('redirect_uri'), challenge: u.searchParams.get('code_challenge') };
+      st.codes[code] = { redirect: u.searchParams.get('redirect_uri'), challenge: u.searchParams.get('code_challenge'), scope: u.searchParams.get('scope') };
       st.lastAuth = Object.fromEntries(u.searchParams);
       return reply(200, { redirect: u.searchParams.get('redirect_uri') + '?code=' + code + '&state=' + encodeURIComponent(u.searchParams.get('state')) });
     }
@@ -720,6 +720,19 @@ function googleCloud(ip) {
         list.splice(i, 1);
         return reply(204, '');
       }
+    }
+    if ((m = /^\/gmail\/v1\/users\/me\/messages(?:\/([^/]+))?$/.exec(p))) {
+      const mails = st.mail || (st.mail = []);
+      if (!m[1]) {
+        const unreadOnly = /is:unread/.test(u.searchParams.get('q') || '');
+        return reply(200, { messages: mails.filter((x) => !unreadOnly || x.unread).sort((a, b) => b.at - a.at).map((x) => ({ id: x.id, threadId: x.id })) });
+      }
+      const x = mails.find((y) => y.id === decodeURIComponent(m[1]));
+      if (!x) return reply(404, err(404, 'Not Found'));
+      const out = { id: x.id, threadId: x.id, snippet: x.body.slice(0, 80), internalDate: String(x.at), labelIds: ['INBOX'].concat(x.unread ? ['UNREAD'] : []),
+        payload: { mimeType: 'multipart/alternative', headers: [{ name: 'From', value: x.from }, { name: 'Subject', value: x.subject }, { name: 'Date', value: new Date(x.at).toUTCString() }, { name: 'To', value: 'me@example.com' }] } };
+      if (u.searchParams.get('format') === 'full') out.payload.parts = [{ mimeType: 'text/plain', body: { data: Buffer.from(x.body).toString('base64url') } }, { mimeType: 'application/pdf', filename: 'quote.pdf', body: {} }];
+      return reply(200, out);
     }
     if (p === '/tasks/v1/users/@me/lists') {
       if (req.method === 'POST') { const l = { id: 'L' + (++st.n), title: json.title }; st.lists.push(l); st.tasks[l.id] = []; return reply(200, l); }

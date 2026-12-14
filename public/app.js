@@ -1173,8 +1173,8 @@
   // ======================================================================
   // Pages, tabs and swiping
   // ======================================================================
-  var PAGES = ['home', 'cameras', 'rooms', 'calendar', 'shopping'];
-  var TITLES = { home: 'Home', cameras: 'Cameras', rooms: 'Rooms', calendar: 'Calendar', shopping: 'Shopping list' };
+  var PAGES = ['home', 'cameras', 'rooms', 'calendar', 'mail', 'shopping'];
+  var TITLES = { home: 'Home', cameras: 'Cameras', rooms: 'Rooms', calendar: 'Calendar', mail: 'Email', shopping: 'Shopping list' };
   function go(page) {
     if (PAGES.indexOf(page) < 0) return;
     if (page === state.page) {
@@ -1276,6 +1276,7 @@
     else if (state.page === 'rooms') renderRooms();
     else if (state.page === 'cameras') renderWall();
     else if (state.page === 'calendar') renderCalendar();
+    else if (state.page === 'mail') renderMail();
     else if (state.page === 'shopping') renderShopping();
     renderBadge();
     if (state.openId && state.sheetMode === 'device') renderSheet();
@@ -1325,6 +1326,7 @@
     renderWeather();
     renderToday();
     renderShopCard();
+    renderMailCard();
     if (!photoTimer) startPhotos();
   }
   $('homeRooms').addEventListener('click', function (e) {
@@ -1546,6 +1548,15 @@
     }).join('') + (list.length > 4 ? '<div class="empty-hint">and ' + (list.length - 4) + ' more</div>' : '') : '<div class="empty-hint">Nothing on today.</div>');
   }
   function toBuy() { return (state.google.shopping.items || []).filter(function (x) { return !x.done; }); }
+  function mailOn() { var g = state.google; return !!(g.signedIn && g.mail && g.mail.granted); }
+  function renderMailCard() {
+    var g = state.google, el = $('mailCard');
+    if (!g.signedIn) { el.innerHTML = '<h3>Email</h3><div class="empty-hint">Connect Google in Settings to see Gmail here.</div>'; return; }
+    if (!mailOn()) { el.innerHTML = '<h3>Email</h3><div class="empty-hint">Tap to add Gmail to the hub.</div>'; return; }
+    var m = g.mail, first = m.items.filter(function (x) { return x.unread; })[0];
+    el.innerHTML = '<h3>Email</h3><div class="shop-count">' + m.unread + ' <small>unread</small></div>' +
+      '<div class="mail-peek">' + (first ? esc(first.from + ': ' + first.subject) : 'Inbox is clear') + '</div>';
+  }
   function renderShopCard() {
     var g = state.google, el = $('shopCard');
     if (!g.signedIn) { el.innerHTML = '<h3>Shopping list</h3><div class="empty-hint">Connect Google in Settings to share the list with your phone.</div>'; return; }
@@ -1557,6 +1568,9 @@
     var n = state.google.signedIn ? toBuy().length : 0;
     $('shopBadge').textContent = n;
     $('shopBadge').className = n ? 'badge' : 'badge hidden';
+    var mu = mailOn() ? state.google.mail.unread : 0;
+    $('mailBadge').textContent = mu;
+    $('mailBadge').className = mu ? 'badge' : 'badge hidden';
   }
 
   // ======================================================================
@@ -2010,6 +2024,73 @@
     api('POST', '/api/google/event', body).then(function () { toast('Added to the calendar'); closeSheets(); }, function (er) { toast(er.message, true); b.disabled = false; });
   }
 
+
+  // ======================================================================
+  // Email (Gmail, read only): inbox list, message view and "new mail" banner
+  // ======================================================================
+  var mailSel = null, mailMsg = null, mailLoading = false;
+  function mailWhen(t) {
+    var d = new Date(t), n = new Date();
+    return d.toDateString() === n.toDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+  }
+  function renderMail() {
+    var g = state.google;
+    if (!g.signedIn) { $('mailBody').innerHTML = connectCard('Email'); return; }
+    if (!mailOn()) {
+      $('mailBody').innerHTML = '<div class="card connect-card"><h2>Email</h2><p>The hub needs your OK to read your Gmail. It can only read, never send or delete. Tap below and tick the Gmail box on the Google page.</p>' +
+        (onTablet() ? '<button class="btn primary big" data-g-signin>Allow Gmail</button>' : '<p>Open the hub on the tablet to finish.</p>') + '</div>';
+      return;
+    }
+    var m = g.mail, keep = $('mailList') ? $('mailList').scrollTop : 0;
+    var h = '<div class="page-head"><h2>Email</h2><span class="chip warn" style="margin-left:12px">' + m.unread + ' unread</span>' +
+      '<span style="margin-left:auto"><button class="btn" data-mail-refresh>Refresh</button></span></div>' +
+      (m.error ? '<div class="error">' + esc(m.error) + '</div>' : '') +
+      '<div class="mail-wrap' + (mailSel ? ' open' : '') + '"><div id="mailList" class="card mail-list">' + (m.items.length ? m.items.map(function (x) {
+        return '<button class="mail-row' + (x.unread ? ' unread' : '') + (x.id === mailSel ? ' cur' : '') + '" data-mail-open="' + esc(x.id) + '"><div class="top"><span class="from">' + esc(x.from) + '</span><span class="when">' + esc(mailWhen(x.at)) + '</span></div>' +
+          '<div class="subj">' + esc(x.subject) + '</div><div class="snip">' + esc(x.snippet) + '</div></button>';
+      }).join('') : '<div class="empty" style="padding:40px">Inbox is empty.</div>') + '</div>' +
+      '<div class="card mail-view">' + (mailMsg && mailMsg.id === mailSel ?
+        '<button class="btn back" data-mail-back>← Inbox</button><h2>' + esc(mailMsg.subject) + '</h2><div class="meta">' + esc(mailMsg.from) + (mailMsg.fromAddr && mailMsg.fromAddr !== mailMsg.from ? ' &lt;' + esc(mailMsg.fromAddr) + '&gt;' : '') + ' · ' + esc(mailMsg.date) +
+        (mailMsg.attachments.length ? '<br>Attachments (open in Gmail on your phone): ' + esc(mailMsg.attachments.join(', ')) : '') + '</div><div class="mail-text">' + esc(mailMsg.body || '(No text)') + '</div>' :
+        mailSel ? '<button class="btn back" data-mail-back>← Inbox</button><div class="empty">' + (mailLoading ? 'Opening…' : 'Couldn\'t open that email.') + '</div>' : '<div class="empty" style="padding:40px">Tap an email to read it.</div>') + '</div></div>';
+    $('mailBody').innerHTML = h;
+    if ($('mailList')) $('mailList').scrollTop = keep;
+  }
+  function openMail(id) {
+    mailSel = id; mailMsg = null; mailLoading = true;
+    if (state.page !== 'mail') go('mail'); else renderMail();
+    return api('GET', '/api/google/mail?id=' + encodeURIComponent(id)).then(function (r) {
+      mailLoading = false;
+      if (mailSel === id) { mailMsg = r.message; renderMail(); var v = document.querySelector('.mail-view'); if (v) v.scrollTop = 0; }
+    }, function (er) { mailLoading = false; toast(er.message, true); renderMail(); });
+  }
+  $('mailBody').addEventListener('click', function (e) {
+    var o = e.target.closest('[data-mail-open]');
+    if (o) return openMail(o.getAttribute('data-mail-open'));
+    if (e.target.closest('[data-mail-back]')) { mailSel = null; mailMsg = null; return renderMail(); }
+    if (e.target.closest('[data-mail-refresh]')) return api('POST', '/api/google/refresh').catch(function (er) { toast(er.message, true); });
+  });
+  function googleSignIn() {
+    return api('POST', '/api/google/signin').then(function (r) {
+      // Google doesn't allow signing in inside kiosk browsers, so open Chrome for it.
+      if (window.fully && fully.startUrlInBrowser) fully.startUrlInBrowser(r.url);
+      else window.open(r.url, '_blank');
+      toast('Finish signing in in the browser, then come back here.');
+    }, function (er) { toast(er.message, true); });
+  }
+  document.addEventListener('click', function (e) { if (e.target.closest('[data-g-signin]')) googleSignIn(); });
+  var mailBannerTimer;
+  function mailBanner(list) {
+    if (!list || !list.length) return;
+    var f = list[0], b = $('mailBanner');
+    b.innerHTML = '<b>' + (f.count > 1 ? f.count + ' new emails' : 'New email') + '</b><small>' + esc(f.from + ': ' + f.subject) + '</small>';
+    b.className = 'mail-banner';
+    b.onclick = function () { b.className = 'mail-banner hidden'; openMail(f.id); };
+    try { chirp(); } catch (e) {}
+    clearTimeout(mailBannerTimer);
+    mailBannerTimer = setTimeout(function () { b.className = 'mail-banner hidden'; }, 15000);
+  }
+
   // ======================================================================
   // Shopping list (a Google Tasks list, the same one as on your phone)
   // ======================================================================
@@ -2318,6 +2399,7 @@
     if (g.signedIn) {
       h += '<h3>Google account</h3><div class="set-row"><div><b>' + esc(g.account || 'Signed in') + '</b> <span class="chip ok">connected</span></div><button class="btn" data-g-signout>Sign out</button></div>' +
         (g.error ? '<div class="error">' + esc(g.error) + '</div>' : '') +
+        (g.mail && !g.mail.granted ? '<div class="set-row"><div><b>Gmail</b><div class="muted small">Not allowed yet. Turn on the Gmail API in your Google Cloud project, then allow it here.</div></div>' + (onTablet() ? '<button class="btn primary" data-g-signin>Allow Gmail</button>' : '') + '</div>' : '') +
         '<h3>Calendars to show</h3><div class="check-list">' + g.calendars.map(function (c) {
           return '<label><input type="checkbox" data-gcal="' + esc(c.id) + '"' + (c.shown ? ' checked' : '') + '><span><b style="color:' + esc(c.color) + '">●</b> ' + esc(c.name) + (c.writable ? '' : ' <span class="muted">(read only)</span>') + '</span></label>';
         }).join('') + '</div>' +
@@ -2330,7 +2412,7 @@
       (g.configured ? '<div class="set-row"><div><b>Codes saved</b><div class="muted small">' + (onTablet() ? 'Sign in to finish.' : 'Now open Settings → Google on the tablet and sign in there.') + '</div></div>' + (onTablet() ? '<button class="btn primary" data-g-signin>Sign in with Google</button>' : '') + '</div>' : '') +
       how('gsetup', 'Setup steps (about 10 minutes, on a computer)', '<ol>' +
       '<li>Go to <b>console.cloud.google.com</b> and create a project called "Home hub".</li>' +
-      '<li>APIs &amp; Services → Library: turn on <b>Google Calendar API</b> and <b>Google Tasks API</b>.</li>' +
+      '<li>APIs &amp; Services → Library: turn on <b>Google Calendar API</b>, <b>Google Tasks API</b> and <b>Gmail API</b>.</li>' +
       '<li>OAuth consent screen: <b>External</b>, app name "Home hub", add yourself as a test user, then <b>Publish app</b> (otherwise Google signs the hub out every 7 days).</li>' +
       '<li>Credentials → Create credentials → OAuth client ID → <b>Desktop app</b>. Paste the Client ID and secret below.</li>' +
       '<li>On the tablet tap <b>Sign in with Google</b>. If Google warns the app isn\'t verified: Advanced → Go to Home hub.</li></ol>' + googleFromMacTip(), !g.configured) +
@@ -2416,14 +2498,6 @@
       var gb = { clientId: $('gId').value.trim() };
       if ($('gSecret').value.trim()) gb.clientSecret = $('gSecret').value.trim();
       return api('POST', '/api/google/settings', gb).then(function () { toast('Saved. Now sign in.'); return load(); }, fail).then(renderSettings);
-    }
-    if (b.hasAttribute('data-g-signin')) {
-      return api('POST', '/api/google/signin').then(function (r) {
-        // Google doesn't allow signing in inside kiosk browsers, so open Chrome for it.
-        if (window.fully && fully.startUrlInBrowser) fully.startUrlInBrowser(r.url);
-        else window.open(r.url, '_blank');
-        toast('Finish signing in in the browser, then come back here.');
-      }, fail);
     }
     if (b.hasAttribute('data-g-signout')) {
       if (!confirm('Sign out of Google? The calendar and shopping list will stop showing here.')) return;
@@ -2612,6 +2686,7 @@
       state.google = g; queueRender();
       if ($('settings').className === 'sheet' && state.setTab === 'google' && !settingsTyping()) renderSettings();
     });
+    on(es, 'mail', mailBanner);
     on(es, 'live', function (l) { state.live = l; });
     on(es, 'doorbell', ring);
     on(es, 'motion', function (m) {
@@ -2627,7 +2702,7 @@
   $('top').classList.add('over');
   document.body.classList.add('on-home');
   setInterval(tick, 10000);
-  setInterval(function () { if (state.page === 'home') { renderToday(); renderShopCard(); } }, 60000);
+  setInterval(function () { if (state.page === 'home') { renderToday(); renderShopCard(); renderMailCard(); } }, 60000);
   // Reload once a day so the page never gets stale on the wall.
   setTimeout(safeReload, 24 * 3600 * 1000);
 })();

@@ -151,6 +151,10 @@ The **Calendar** page shows the next two weeks from the calendars you choose (yo
 add and delete events. The **Shopping** page is a list in **Google Tasks**: the same list shows on your phone in the
 Google Tasks app (or in Gmail / Google Calendar → Tasks), and changes on either side show up on the other within a minute.
 
+The **Email** page shows your Gmail inbox (read only: the hub can't send, delete or change anything). New mail pops up as a
+banner on the hub within a minute; tap it to read the message. For this, turn on the **Gmail API** in the same Google Cloud
+project, then Settings → Google → **Allow Gmail** (one extra sign-in) on the tablet.
+
 It needs your own free Google "app" so the hub can sign in. One-time setup, about 10 minutes, easiest on a computer:
 
 1. Go to **console.cloud.google.com**, sign in, and create a project called "Home hub".
