@@ -1436,6 +1436,7 @@
   function photoFocus(img, f) {
     var a = img.naturalWidth / Math.max(1, img.naturalHeight), sc = window.innerWidth / Math.max(1, window.innerHeight);
     f.fit = 1 - Math.min(a, sc) / Math.max(a, sc) > 0.2;
+    f.portrait = f.fit && a < sc; // tall photo: zoom in rather than show it small with blurred sides
     return f;
   }
   function nextPhoto() {
@@ -1453,10 +1454,12 @@
         el.className = 'photo';
         el.style.setProperty('--img', 'url("' + url + '")');
         el.style.setProperty('--pos', focus.pos);
+        el.style.setProperty('--py', (focus.py != null ? focus.py : 30) + '%');
         el.classList.toggle('fit', focus.fit);
+        el.classList.toggle('zoom', !!focus.portrait);
         void el.offsetWidth;
         el.style.transition = '';
-        el.className = 'photo kb show' + (focus.fit ? ' fit' : '');
+        el.className = 'photo kb show' + (focus.fit ? ' fit' : '') + (focus.portrait ? ' zoom' : '');
         old.className = 'photo kb prev';   // stays fully visible underneath until the new photo has covered it
         setTimeout(function () { if (photoFront === back) old.className = 'photo'; }, 2000);
         photoFront = back;
@@ -1464,13 +1467,14 @@
       var start = function () { if (img.decode) img.decode().then(go, go); else go(); };
       // If the browser can find faces (Chrome's FaceDetector), aim the crop at them.
       try {
-        if (!focus.fit && window.FaceDetector) {
+        if ((!focus.fit || focus.portrait) && window.FaceDetector) {
           new FaceDetector({ fastMode: true, maxDetectedFaces: 6 }).detect(img).then(function (faces) {
             if (faces && faces.length) {
               var cx = 0, cy = 0;
               faces.forEach(function (f) { cx += f.boundingBox.x + f.boundingBox.width / 2; cy += f.boundingBox.y + f.boundingBox.height / 2; });
               cx /= faces.length; cy /= faces.length;
               focus.pos = Math.round(100 * cx / img.naturalWidth) + '% ' + Math.round(100 * cy / img.naturalHeight) + '%';
+              focus.py = Math.max(0, Math.min(100, Math.round(100 * cy / img.naturalHeight)));
             }
             start();
           }, start);

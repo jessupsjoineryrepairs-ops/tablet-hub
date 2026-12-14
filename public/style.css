@@ -114,6 +114,8 @@ body.night .btn.on { color: #9cc3ec; }
 .photo::before { content: ''; position: absolute; left: -50px; top: -50px; right: -50px; bottom: -50px; background: var(--img) center / cover no-repeat; filter: blur(30px); -webkit-filter: blur(30px); }
 .photo::after { content: ''; position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: var(--img) var(--pos, 50% 30%) / cover no-repeat; }
 .photo.fit::after { background-size: contain; background-position: center; }
+/* Tall photos are zoomed in about 1.4x (cropping the top and bottom, aimed at faces or just above the middle). */
+.photo.fit.zoom::after { background-size: auto 140%; background-position: 50% var(--py, 30%); }
 .photo.show { opacity: 1; z-index: 1; }
 .photo.prev { opacity: 1; transition: none; }
 .photo.kb { animation: kb 40s linear forwards; }
