@@ -841,6 +841,20 @@
     return /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
   }
   function setWall(on) { try { localStorage.setItem('hubWall', on ? '1' : '0'); } catch (e) {} }
+
+  // Keep the wall tablet's screen on in Chrome (Samsung's screen timeout has no "Never").
+  // Fully Kiosk keeps the screen on itself. Android drops the lock when the page is hidden, so ask again.
+  var wakeLock = null;
+  function keepAwake() {
+    if (window.fully || !isWall() || !navigator.wakeLock || document.visibilityState !== 'visible' || wakeLock) return;
+    navigator.wakeLock.request('screen').then(function (l) {
+      wakeLock = l;
+      l.addEventListener('release', function () { wakeLock = null; });
+    }).catch(function () { wakeLock = null; });
+  }
+  document.addEventListener('visibilitychange', keepAwake);
+  document.addEventListener('pointerdown', keepAwake, true);
+  keepAwake();
   var voiceStatus = { state: 'off' }, pillTimer = null, voiceMuted = false;
   try { voiceMuted = localStorage.getItem('hubVoiceMuted') === '1'; } catch (e) {}
   function pill(kind, text, ms) {

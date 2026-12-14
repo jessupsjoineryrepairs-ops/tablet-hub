@@ -68,7 +68,8 @@ Do these in order. Steps 1–8 take about half an hour, most of it waiting for d
    2. Chrome ⋮ menu → **Add to Home screen** (or **Install app**) → Add. Open the hub from that icon from now on: it runs
       full-screen, without the address bar.
    3. Tap the screen once after it opens: Chrome only plays the doorbell chime and spoken replies after a touch.
-   4. **Keep the screen on:** Settings → About tablet → Software information → tap **Build number** 7 times
+   4. **Keep the screen on:** the hub keeps the screen awake by itself while it's showing in Chrome. As a backup (and
+      for when Chrome isn't open), Samsung's screen timeout has no "Never", so: Settings → About tablet → Software information → tap **Build number** 7 times
       ("Developer mode turned on"), then Settings → **Developer options** (at the bottom) → **Stay awake**: on. The
       screen then never sleeps while it's charging; the hub dims itself at night.
 
