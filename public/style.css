@@ -588,3 +588,35 @@ body.night .menu-card button.cur { color: #9cc3ec; }
 @keyframes menuFade { from { opacity: 0; } to { opacity: 1; } }
 /* A faint handle on the left edge, as a hint (and something to click with a mouse). */
 .menu-grip { position: fixed; left: 0; top: 50%; width: 8px; height: 90px; margin-top: -45px; border-radius: 0 6px 6px 0; background: rgba(255,255,255,.28); z-index: 30; }
+
+/* ---- Settings: clean cards, toggle switches, tucked-away help ---- */
+.set-sec { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 2px 18px 14px; margin: 14px 0; }
+.set-sec > h3 { margin: 16px 0 8px; }
+.set-sec > .sub { font-size: 14px; margin-bottom: 6px; }
+.set-sec .set-row:first-of-type { border-top: 0; }
+.set-sec .field-grid { margin-top: 8px; }
+.autosave { display: none !important; }
+.row:empty { display: none; }
+.check-inline, .check-list label { flex-direction: row-reverse; justify-content: space-between; margin-top: 0; padding: 13px 0; border-top: 1px solid var(--line); font-size: 17px; }
+.set-sec > h3 + .check-inline, .set-sec > h3 + .check-list label:first-child, .check-list label:first-child { border-top: 0; }
+.check-list { max-height: none; }
+.check-inline input[type=checkbox], .check-list input[type=checkbox] {
+  -webkit-appearance: none; appearance: none; flex: none; position: relative; width: 52px; height: 32px; margin: 0 0 0 14px; padding: 0;
+  border-radius: 16px; border: 0; background: var(--line); transition: background .18s; cursor: pointer;
+}
+.check-inline input[type=checkbox]::after, .check-list input[type=checkbox]::after {
+  content: ''; position: absolute; left: 3px; top: 3px; width: 26px; height: 26px; border-radius: 13px; background: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .18s;
+}
+.check-inline input[type=checkbox]:checked, .check-list input[type=checkbox]:checked { background: var(--brand); }
+.check-inline input[type=checkbox]:checked::after, .check-list input[type=checkbox]:checked::after { transform: translateX(20px); }
+details.how { margin-top: 10px; border-radius: 12px; background: var(--chip); }
+details.how > summary { list-style: none; padding: 11px 14px; font-size: 14px; font-weight: 700; color: var(--brand); cursor: pointer; }
+details.how > summary::-webkit-details-marker { display: none; }
+details.how > summary::before { content: '▸'; display: inline-block; margin-right: 8px; transition: transform .15s; }
+details.how[open] > summary::before { transform: rotate(90deg); }
+details.how > .how-body { padding: 0 14px 14px; font-size: 15px; line-height: 1.45; color: var(--ink); }
+details.how ol { margin: 4px 0 0; padding-left: 20px; }
+details.how .field-grid:first-child, details.how label.block:first-child { margin-top: 0; }
+body.night .set-sec { background: rgba(91,180,236,.06); }
+body.night details.how > summary { color: #9cc3ec; }
