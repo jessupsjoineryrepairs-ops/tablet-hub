@@ -484,12 +484,21 @@ function selfUpdate(done) {
     }
   });
 }
-const AUTO_UPDATE_MS = Number(process.env.HUB_AUTO_UPDATE_MS || 600000);
+const AUTO_UPDATE_MS = Number(process.env.HUB_AUTO_UPDATE_MS || 45000); // a quick look for new changes; it only downloads when something new was merged
 if (AUTO_UPDATE_MS > 0) {
   setInterval(() => {
     // Not while someone is watching a camera or the doorbell is showing.
     if (store.load().settings.autoUpdate === false || Object.keys(live.view() || {}).length) return;
-    selfUpdate((r) => { if (!r.ok) console.warn('[update] ' + r.error); });
+    if (!fs.existsSync(path.join(__dirname, '.git'))) return;
+    // Cheap check first: compare our commit with the remote's, and only pull when they differ.
+    execFile('git', ['rev-parse', 'HEAD'], { cwd: __dirname, timeout: 10000 }, (e1, mine) => {
+      if (e1) return;
+      execFile('git', ['ls-remote', 'origin', 'HEAD'], { cwd: __dirname, timeout: 20000 }, (e2, theirs) => {
+        if (e2 || !theirs) return;
+        if (theirs.split(/\s/)[0] === mine.trim()) return;
+        selfUpdate((r) => { if (!r.ok) console.warn('[update] ' + r.error); });
+      });
+    });
   }, AUTO_UPDATE_MS);
 }
 
