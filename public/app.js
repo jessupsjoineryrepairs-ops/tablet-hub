@@ -76,7 +76,12 @@
           // Settings are locked with a PIN: ask for it, then try once more.
           if (r.status === 403 && j.locked && !retried) {
             unlockToken = null;
-            return askPin(j.why === 'internet' ? 'Switching the internet needs the PIN.' : null).then(function () { return api(method, url, body, true); });
+            // Switching a blocked group back on is done in Settings → Kids' internet, not from a tile.
+            if (j.why === 'internet' && !(settingsOpen() && state.setTab === 'internet')) {
+              openSettings('internet'); toast('To switch the internet back on, use Kids\' internet here (it needs the PIN).');
+              throw new Error('locked');
+            }
+            return askPin(j.why === 'internet' ? 'Switching the internet back on needs the PIN.' : null).then(function () { return api(method, url, body, true); });
           }
           if (!r.ok || (j.ok === false && j.reply == null)) throw new Error(j.error || 'Something went wrong');
           return j;
@@ -87,6 +92,7 @@
   // ---------- Settings PIN ----------
   // With a PIN set, Settings (and renaming, hiding or forgetting a device) need it. Closing the window locks again.
   var unlockToken = null, pinEntry = '', pinWait = null;
+  function settingsOpen() { return $('settings') && $('settings').className === 'sheet'; }
   function pinNeeded() { return !!(state.security && state.security.pin) && !unlockToken; }
   function renderPinDots() {
     var d = $('pinDots');
@@ -363,8 +369,8 @@
         h += '<h3>In this group</h3><div class="sub">' + (mem.length ? mem.map(esc).join(', ') : 'No devices yet') + '</div>' +
           (d.info && d.info.missing ? '<div class="sub">' + d.info.missing + ' device(s) are no longer on your Wi-Fi.</div>' : '') +
           '<div class="help">Internet off: the devices stay connected to your Wi-Fi but can\'t reach the internet. This uses eero\'s pause.</div>' +
-          (state.security && state.security.pin ? '<div class="sub">🔒 Switching this group, and its schedules, need the Settings PIN.</div>'
-            : '<div class="sub warn">Anyone can switch this. To stop the kids: Settings ⚙ → More → Settings PIN.</div>') +
+          (state.security && state.security.pin ? '<div class="sub">🔒 Blocking is open to everyone. Switching this group back on needs the PIN, in Settings → Kids\' internet.</div>'
+            : '<div class="sub warn">Anyone can switch this. To stop the kids: Settings ⚙ → Kids\' internet → set a PIN.</div>') +
           groupSchedulesHtml(d) +
           (d.id.indexOf('eerogroup-') === 0 ? '<div class="row"><button class="btn" data-act="editGroups">Edit groups</button></div>' : '');
       }
@@ -567,7 +573,7 @@
     var g = state.groupEdit;
     if (!g) {
       h += '<div class="sub">Make your own groups (for example "Sam" with Sam\'s phone and laptop), then switch the whole group\'s internet on or off from its tile, or on a schedule. The groups appear under <b>Internet</b> in Rooms.</div>';
-      if (!(state.security && state.security.pin)) h += '<div class="help">To stop the kids switching their internet back on, set a Settings PIN: Settings ⚙ → More → Settings PIN. Then switching a group, and changing its schedules, need the PIN.</div>';
+      if (!(state.security && state.security.pin)) h += '<div class="help">To stop the kids switching their internet back on, set a PIN: Settings ⚙ → Kids\' internet. Then switching a group, and changing its schedules, need the PIN.</div>';
       h += groups.length ? groups.map(function (x) {
         return '<div class="row"><button class="btn" data-act="grpEdit" data-val="' + esc(x.id) + '">' + esc(x.name) + ' (' + x.macs.length + ')</button></div>';
       }).join('') : '<div class="help">No groups yet.</div>';
@@ -2040,11 +2046,10 @@
   // ======================================================================
   // Settings (tabbed)
   // ======================================================================
-  var SET_TABS = [['home', 'Home screen'], ['devices', 'Devices'], ['google', 'Google'], ['cameras', 'Cameras'], ['assistant', 'Assistant'], ['more', 'More']];
+  var SET_TABS = [['home', 'Home screen'], ['devices', 'Devices'], ['google', 'Google'], ['cameras', 'Cameras'], ['internet', 'Kids\' internet'], ['assistant', 'Assistant'], ['more', 'More']];
   function openSettings(tab) {
     closeSheets();
-    if (pinNeeded()) return askPin().then(function () { openSettings2(tab); }, function () {});
-    openSettings2(tab);
+    openSettings2(tab); // Settings are open to everyone; only the Kids' internet tab asks for the PIN
   }
   function openSettings2(tab) {
     if (tab) state.setTab = tab;
@@ -2058,6 +2063,33 @@
   });
   function opt(v, label, cur) { return '<option value="' + esc(v) + '"' + (String(cur) === String(v) ? ' selected' : '') + '>' + esc(label) + '</option>'; }
   function settingsTyping() { var a = document.activeElement; return a && $('setBody').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName); }
+  // Settings → Kids' internet: blocking is open to everyone, but switching a group back on, editing the groups and
+  // their schedules, and the PIN itself are only here, behind the PIN.
+  function internetTabHtml() {
+    var h = '<h3>Kids\' internet</h3>';
+    var groups = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.kind === 'internet'; });
+    if (pinNeeded()) {
+      return h + '<div class="sub">This tab is locked with the PIN. It is the only place to switch a blocked group back on.</div>' +
+        '<div class="row"><button class="btn primary big" data-inet-unlock>Enter PIN</button></div>' + (state.security && state.security.pin ? '' : '') ;
+    }
+    h += '<div class="sub">Anyone can block a group from its tile. Switching it back on only works here' + (state.security && state.security.pin ? ', with the PIN.' : ' once a PIN is set. <b>Set a PIN below</b> or the kids can switch it back on too.') + '</div>';
+    h += groups.length ? groups.map(function (d) {
+      var on = d.state && d.state.on !== false;
+      return '<div class="set-row"><div><b>' + esc(d.name) + '</b><div class="muted small">' + (on ? 'Internet is on' : 'Internet is blocked') + '</div></div>' +
+        '<button class="btn ' + (on ? 'danger' : 'primary') + '" data-inet-set="' + esc(d.id) + '" data-on="' + (on ? '0' : '1') + '">' + (on ? 'Block' : 'Unblock') + '</button></div>';
+    }).join('') : '<div class="help">No groups yet. Connect eero in the Devices tab, then make a group.</div>';
+    h += '<div class="row"><button class="btn" data-act="editGroups" data-inet-groups>Edit groups and schedules</button></div>';
+    return h + pinSection();
+  }
+  function pinSection() {
+    return '<h3>PIN</h3>' + (state.security && state.security.pin
+          ? '<div class="sub">The PIN protects this tab only: switching the kids\' internet back on, editing their groups and their schedules. Everything else, including the rest of Settings, is open to everyone.</div>'
+          : '<div class="sub">Set a PIN so only grown-ups can switch the kids\' internet back on or change their groups and schedules. The rest of Settings stays open to everyone.</div>') +
+        '<div class="field-grid"><label>' + (state.security && state.security.pin ? 'New PIN' : 'PIN') + ' (4–8 digits)<input id="pinNew" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></label>' +
+        '<label>Type it again<input id="pinNew2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></label></div>' +
+        '<div class="row"><button class="btn primary" data-pin-set>' + (state.security && state.security.pin ? 'Change PIN' : 'Set PIN') + '</button>' +
+        (state.security && state.security.pin ? '<button class="btn danger" data-pin-remove>Remove PIN</button>' : '') + '</div>';
+  }
   function renderSettings() {
     $('setTabs').innerHTML = SET_TABS.map(function (t) { return '<button data-settab="' + t[0] + '" class="' + (state.setTab === t[0] ? 'sel' : '') + '">' + t[1] + '</button>'; }).join('');
     var s = state.settings, h = '';
@@ -2141,6 +2173,8 @@
       h += '<h3>Doorbell</h3><div class="sub">When the Arlo doorbell rings, the tablet wakes, plays a chime and shows who\'s there (also on any phone with this page open).</div>' +
         '<label class="block">Chime volume<input id="chimeVol" type="range" min="0" max="1" step="0.1" value="' + esc(s.chimeVolume != null ? s.chimeVolume : 0.8) + '"></label>' +
         '<div class="row"><button class="btn primary" data-save-chime>Save volume</button><button class="btn" data-test-ring>Test the doorbell</button></div>';
+    } else if (tab === 'internet') {
+      h += internetTabHtml();
     } else if (tab === 'assistant') {
       var V = state.voice || {}, M = V.model || {}, D = V.download || {};
       h += '<h3>Voice assistant</h3><div class="sub">The tablet listens for its name by itself, and with a cloud speech key below it understands commands much more accurately. Say <b>"Hey ' + esc(wakeName()) + '"</b>, then what you want.</div>' +
@@ -2175,13 +2209,6 @@
     } else {
       var sc = state.scan || {};
       h += '<h3>Use it from your phone</h3><div class="sub">' + (sc.localIp ? 'Open <b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</b> on any phone or computer on your Wi-Fi.' : '') + '</div>' +
-        '<h3>Settings PIN</h3>' + (state.security && state.security.pin
-          ? '<div class="sub">Settings are locked with a PIN. Lights, scenes, the cameras, voice, the calendar and the shopping list still work for everyone.</div>'
-          : '<div class="sub">Set a PIN so only grown-ups can open Settings, or rename, hide or remove devices. Lights, scenes, the cameras, voice, the calendar and the shopping list still work for everyone.</div>') +
-        '<div class="field-grid"><label>' + (state.security && state.security.pin ? 'New PIN' : 'PIN') + ' (4–8 digits)<input id="pinNew" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></label>' +
-        '<label>Type it again<input id="pinNew2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></label></div>' +
-        '<div class="row"><button class="btn primary" data-pin-set>' + (state.security && state.security.pin ? 'Change PIN' : 'Set PIN') + '</button>' +
-        (state.security && state.security.pin ? '<button class="btn danger" data-pin-remove>Remove PIN</button>' : '') + '</div>' +
         '<h3>Updates</h3><label class="check-inline"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself (checks every 10 minutes, restarts in a few seconds when there is something new)</label>' +
         '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
         '<p class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>';
@@ -2242,6 +2269,12 @@
     var b = e.target.closest('button');
     if (!b) return;
     var v;
+    if (b.hasAttribute('data-inet-unlock')) return askPin('Kids\' internet needs the PIN.').then(function () { renderSettings(); }, function () {});
+    if (b.hasAttribute('data-inet-set')) {
+      var on = b.getAttribute('data-on') === '1';
+      return act(b.getAttribute('data-inet-set'), 'power', on).then(function () { toast(on ? 'Internet is back on.' : 'Internet blocked.'); renderSettings(); }, function () {});
+    }
+    if (b.hasAttribute('data-inet-groups')) return openGroups();
     if (b.hasAttribute('data-save-general')) return saveGeneral();
     if (b.hasAttribute('data-pin-set')) {
       var p1 = $('pinNew').value.trim(), p2 = $('pinNew2').value.trim();
