@@ -988,15 +988,32 @@
     else pill(r.ok === false ? 'bad' : 'ok', r.reply, 6000 + Math.min(8000, (r.reply || '').length * 40));
     speak(r.reply);
   }
+  // With a Claude key saved, spoken requests go to Claude (it can answer anything and runs the home);
+  // the built-in word matcher is the fallback if Claude can't be reached.
+  var voiceClaudeAsk = false;
+  function claudeVoiceReply(r) {
+    voiceClaudeAsk = !!r.confirm;
+    if (r.confirm) { pill('ask', r.confirm.question, 12000); if (window.HubVoice) HubVoice.expectAnswer(); speak(r.confirm.question); return; }
+    pill('ok', r.reply, 6000 + Math.min(10000, (r.reply || '').length * 40));
+    speak(r.reply);
+  }
   function voiceCommand(text) {
     pill('think', '“' + text + '”');
-    api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId }).then(voiceReply, function (e) { pill('bad', e.message, 6000); });
+    var local = function () { return api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId }).then(voiceReply, function (e) { pill('bad', e.message, 6000); }); };
+    if (useClaude()) {
+      var yn = /^(yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|please do|confirm|correct)\b/i.test(text) ? 1 : /^(no|nope|nah|don'?t|cancel|stop|never ?mind|leave it)\b/i.test(text) ? 0 : -1;
+      if (voiceClaudeAsk && yn >= 0) return api('POST', '/api/assistant/confirm', { conv: 'wall-' + convId, yes: yn === 1 }).then(claudeVoiceReply, function (e) { voiceClaudeAsk = false; pill('bad', e.message, 6000); });
+      voiceClaudeAsk = false;
+      return api('POST', '/api/assistant/chat', { conv: 'wall-' + convId, text: text }).then(claudeVoiceReply, local);
+    }
+    local();
   }
   $('voicePill').addEventListener('click', function (e) {
     var b = e.target.closest('[data-vp-yes]');
     if (b) {
       var yes = b.getAttribute('data-vp-yes') === '1';
       pill('think', yes ? 'Yes' : 'No');
+      if (voiceClaudeAsk) return api('POST', '/api/assistant/confirm', { conv: 'wall-' + convId, yes: yes }).then(claudeVoiceReply, function (er) { voiceClaudeAsk = false; pill('bad', er.message, 5000); });
       return api('POST', '/api/voice/confirm', { id: voiceConfirmId, yes: yes }).then(voiceReply, function (er) { pill('bad', er.message, 5000); });
     }
     pill(null);
@@ -1191,6 +1208,12 @@
   // Photo slideshow (albums chosen in Settings → Home screen), crossfading between two layers.
   var photoTimer = null, photoOrder = [], photoIdx = 0, photoFront = 'photoA';
   function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  // Photos far from the screen's shape would lose too much if filled in, so they are shown whole instead.
+  function photoFocus(img, f) {
+    var a = img.naturalWidth / Math.max(1, img.naturalHeight), sc = window.innerWidth / Math.max(1, window.innerHeight);
+    f.fit = 1 - Math.min(a, sc) / Math.max(a, sc) > 0.2;
+    return f;
+  }
   function nextPhoto() {
     var list = state.photos.photos || [];
     if (!list.length) { $('photoA').className = 'photo'; $('photoB').className = 'photo'; return; }
@@ -1198,20 +1221,39 @@
     var url = photoOrder[photoIdx++];
     var img = new Image();
     img.onload = function () {
+      var focus = photoFocus(img, { pos: '50% 30%', fit: false });
       var go = function () {
         var back = photoFront === 'photoA' ? 'photoB' : 'photoA';
         var el = $(back), old = $(photoFront);
         el.style.transition = 'none';
         el.className = 'photo';
-        el.style.backgroundImage = 'url("' + url + '")';
+        el.style.setProperty('--img', 'url("' + url + '")');
+        el.style.setProperty('--pos', focus.pos);
+        el.classList.toggle('fit', focus.fit);
         void el.offsetWidth;
         el.style.transition = '';
-        el.className = 'photo kb show';
+        el.className = 'photo kb show' + (focus.fit ? ' fit' : '');
         old.className = 'photo kb prev';   // stays fully visible underneath until the new photo has covered it
         setTimeout(function () { if (photoFront === back) old.className = 'photo'; }, 2000);
         photoFront = back;
       };
-      if (img.decode) img.decode().then(go, go); else go();
+      var start = function () { if (img.decode) img.decode().then(go, go); else go(); };
+      // If the browser can find faces (Chrome's FaceDetector), aim the crop at them.
+      try {
+        if (!focus.fit && window.FaceDetector) {
+          new FaceDetector({ fastMode: true, maxDetectedFaces: 6 }).detect(img).then(function (faces) {
+            if (faces && faces.length) {
+              var cx = 0, cy = 0;
+              faces.forEach(function (f) { cx += f.boundingBox.x + f.boundingBox.width / 2; cy += f.boundingBox.y + f.boundingBox.height / 2; });
+              cx /= faces.length; cy /= faces.length;
+              focus.pos = Math.round(100 * cx / img.naturalWidth) + '% ' + Math.round(100 * cy / img.naturalHeight) + '%';
+            }
+            start();
+          }, start);
+          return;
+        }
+      } catch (e) {}
+      start();
     };
     img.src = url;
   }
