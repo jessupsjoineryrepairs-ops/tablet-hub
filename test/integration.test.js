@@ -650,14 +650,12 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.deepStrictEqual(state.security, { pin: true });
     assert.ok(!JSON.stringify(state).includes('pinHash'), 'the hash never reaches the dashboard');
 
-    // Locked: settings and renaming
-    r = await j('POST', '/api/settings', { dimLevel: 0.5 });
-    assert.strictEqual(r.status, 403);
-    assert.strictEqual(r.locked, true);
-    assert.strictEqual((await act(plug, 'rename', 'Kids did this')).status, 403);
-    assert.strictEqual((await j('POST', '/api/voice/settings', { name: 'Zed' })).status, 403);
-    assert.strictEqual((await j('POST', '/api/schedules', { name: 'x' })).status, 403);
+    // Settings in general are open to everyone; only the kids' internet and the PIN itself are locked
+    assert.ok((await j('POST', '/api/settings', { dimLevel: 0.5 })).ok);
+    assert.ok((await act(plug, 'rename', 'Kettle plug')).ok);
+    assert.ok((await j('POST', '/api/voice/settings', { name: 'Zed' })).status !== 403);
     assert.strictEqual((await j('POST', '/api/pin/set', { pin: '' })).status, 403, 'removing the PIN needs it');
+    assert.strictEqual((await act('eero-account', 'saveGroup', { name: 'Kids2', macs: [] })).status, 403, 'editing groups needs the PIN');
 
     // Open to everyone: switching, scenes, voice
     assert.ok((await act(plug, 'power', true)).ok);
@@ -669,9 +667,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     // Internet groups: the kids can't switch them on or off, from a tile or by voice turning them back on
     const sam = (await j('GET', '/api/state')).devices.find((d) => d.kind === 'internet' && d.name === 'Sam');
     const ec = sim.devices['127.0.0.40'].clients;
-    const tp = (await j('POST', '/api/pin/unlock', { pin: '2468' })).token;
-    assert.ok((await j('POST', '/api/devices/' + sam.id + '/action', { action: 'power', value: false }, tp)).ok, 'a parent pauses Sam');
-    await j('POST', '/api/pin/lock', null, tp);
+    assert.ok((await act(sam.id, 'power', false)).ok, 'anyone can block Sam');
     const before = ec.map((c) => c.paused);
     assert.strictEqual(before[0], true);
     r = await act(sam.id, 'toggle');
@@ -682,7 +678,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.deepStrictEqual(ec.map((c) => c.paused), before, 'nothing changed');
     r = await j('POST', '/api/voice/command', { text: 'resume the internet for sam', source: 'wall' });
     assert.strictEqual(r.ok, false);
-    assert.match(r.reply, /locked/);
+    assert.match(r.reply, /needs the PIN/);
     assert.deepStrictEqual(ec.map((c) => c.paused), before, 'voice did not turn it on');
     // With the PIN it works (and schedules still run on their own)
     const tn = (await j('POST', '/api/pin/unlock', { pin: '2468' })).token;
@@ -691,25 +687,27 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     await j('POST', '/api/pin/lock', null, tn);
 
     // Wrong PIN, then the right one
+    const unblock = (tok) => j('POST', '/api/devices/' + sam.id + '/action', { action: 'power', value: true }, tok);
+    await act(sam.id, 'power', false);
     r = await j('POST', '/api/pin/unlock', { pin: '1111' });
     assert.strictEqual(r.ok, false);
     assert.strictEqual(r.status, 403);
     r = await j('POST', '/api/pin/unlock', { pin: '2468' });
     assert.ok(r.ok);
     const token = r.token;
-    assert.ok((await j('POST', '/api/settings', { dimLevel: 0.5 }, token)).ok);
-    assert.ok((await act(plug, 'rename', 'Kettle plug')).status === 403);
-    assert.ok((await j('POST', '/api/devices/' + plug + '/action', { action: 'rename', value: 'Kettle plug' }, token)).ok);
-    assert.strictEqual((await j('POST', '/api/settings', { dimLevel: 0.5 }, 'made-up-token')).status, 403);
+    assert.ok((await j('POST', '/api/devices/' + sam.id + '/action', { action: 'saveGroup', value: { id: 'x', name: 'Sam', macs: [] } }, token)).status !== 403);
+    assert.strictEqual((await unblock('made-up-token')).status, 403);
+    assert.ok((await unblock(token)).ok);
+    await act(sam.id, 'power', false);
 
     // Locking again ends the token
     await j('POST', '/api/pin/lock', null, token);
-    assert.strictEqual((await j('POST', '/api/settings', { dimLevel: 0.5 }, token)).status, 403);
+    assert.strictEqual((await unblock(token)).status, 403);
 
     // Tokens expire (4 s in this test)
     const t2 = (await j('POST', '/api/pin/unlock', { pin: '2468' })).token;
     await sleep(4300);
-    assert.strictEqual((await j('POST', '/api/settings', { dimLevel: 0.5 }, t2)).status, 403);
+    assert.strictEqual((await unblock(t2)).status, 403);
 
     // Guessing: 5 wrong tries, then a wait (1.5 s in this test) even for the right PIN
     for (let i = 0; i < 4; i++) assert.strictEqual((await j('POST', '/api/pin/unlock', { pin: '0000' })).status, 403);
@@ -729,6 +727,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     const { execFileSync } = require('child_process');
     execFileSync(process.execPath, [path.join(__dirname, '..', 'tools', 'reset-pin.js')], { env: Object.assign({}, process.env, { HUB_DATA_DIR: dataDir }) });
     assert.strictEqual((await j('GET', '/api/state')).security.pin, false);
+    assert.ok((await unblock()).ok, 'with no PIN anyone can unblock');
     assert.ok((await j('POST', '/api/settings', { dimLevel: 0.75 })).ok);
     await sleep(500);
     assert.ok(!JSON.parse(fs.readFileSync(path.join(dataDir, 'store.json'), 'utf8')).security);

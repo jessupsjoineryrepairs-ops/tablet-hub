@@ -17,16 +17,12 @@ const TOKEN_MS = Number(process.env.HUB_PIN_TOKEN_MS || 10 * 60 * 1000);
 const MAX_TRIES = 5;
 const WAIT_MS = Number(process.env.HUB_PIN_WAIT_MS || 30 * 1000);
 
-// Requests that change how the hub is set up. Anything not listed stays open.
-const LOCKED_ROUTES = [
-  /^\/api\/settings$/, /^\/api\/update$/, /^\/api\/accounts\//, /^\/api\/weather\/settings$/, /^\/api\/photos\//,
-  /^\/api\/google\/(settings|signin|signout)$/, /^\/api\/voice\/(settings|model)$/, /^\/api\/assistant\/settings$/,
-  /^\/api\/scenes$/, /^\/api\/scenes\/[^/]+\/delete$/, /^\/api\/schedules(\/|$)/,
-];
-// Device actions that change the setup rather than the device.
-const ADMIN_ACTIONS = ['rename', 'room', 'hide', 'forget', 'credentials', 'pair', 'saveGroup', 'deleteGroup', 'showProfiles'];
-// Switching internet on or off: needs the PIN too (when one is set).
-const INTERNET_ACTIONS = ['power', 'toggle', 'pauseClient'];
+// Requests that need the PIN. Settings in general are open to everyone; only the kids' internet is locked:
+// eero's login (so the block can't be removed by disconnecting it) and, in server.js, anything that switches
+// a group's internet back on or touches its schedules.
+const LOCKED_ROUTES = [/^\/api\/accounts\/eero(\/|$)/];
+// Device actions that change the setup of the internet groups.
+const ADMIN_ACTIONS = ['saveGroup', 'deleteGroup', 'showProfiles'];
 
 const tokens = new Map(); // token -> expiry time
 let fails = 0;
@@ -109,19 +105,23 @@ function lock(token) {
   if (token) tokens.delete(token);
 }
 
-// True when this device action switches someone's internet and a PIN is set.
-function internetLocked(dev, action) {
-  if (!dev || INTERNET_ACTIONS.indexOf(action) < 0) return false;
-  if (dev.kind !== 'internet' && !(dev.adapter === 'eero' && action === 'pauseClient')) return false;
-  return hasPin();
+// Blocking someone's internet is open to everyone. Switching it back ON (or resuming one device) needs the PIN,
+// when one is set, and is done from Settings → Kids' internet.
+function internetLocked(dev, action, value) {
+  if (!dev || !hasPin()) return false;
+  const isGroup = dev.kind === 'internet', isClient = dev.adapter === 'eero' && action === 'pauseClient';
+  if (!isGroup && !isClient) return false;
+  if (action === 'power') return value === true || value === 'true' || value === 1;
+  if (action === 'toggle') return !!(dev.state && dev.state.on === false); // it is blocked now, so toggling would unblock it
+  if (action === 'pauseClient') return !(value && value.paused);
+  return false;
 }
 
-// Voice and the assistant can't enter a PIN: with the internet locked they may still pause it
-// (after a "yes"), but never turn it back on.
+// Voice and the assistant can't enter a PIN: they may block the internet (after a "yes"), never unblock it.
 function voiceBlocked(dev, action, value) {
-  return internetLocked(dev, action) && !(action === 'power' && value === false);
+  return internetLocked(dev, action, value);
 }
-const VOICE_LOCKED_REPLY = 'The internet is locked with the Settings PIN. Turn it back on from the screen.';
+const VOICE_LOCKED_REPLY = 'Switching the internet back on needs the PIN. Do it from Settings, Kids\' internet.';
 
 function isLockedRoute(p, method) {
   return method === 'POST' && LOCKED_ROUTES.some((re) => re.test(p));
