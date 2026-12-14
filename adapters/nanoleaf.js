@@ -26,11 +26,16 @@ function fromInfo(dev, info) {
   return st;
 }
 
+// Friendly names from the model number, e.g. NL42 → "Nanoleaf Shapes".
+const MODELS = { NL22: 'Nanoleaf Triangles', NL29: 'Nanoleaf Canvas', NL42: 'Nanoleaf Shapes', NL45: 'Nanoleaf Essentials',
+  NL47: 'Nanoleaf Triangles', NL48: 'Nanoleaf Mini Triangles', NL52: 'Nanoleaf Elements', NL59: 'Nanoleaf Lines', NL62: 'Nanoleaf 4D', NL69: 'Nanoleaf Skylight' };
+function modelName(md) { return MODELS[String(md || '').toUpperCase().slice(0, 4)] || null; }
+
 function device(ip, port, txt, name) {
   const idPart = String((txt && txt.id) || ip).toLowerCase().replace(/[^0-9a-z]/g, '');
   return {
     id: 'nanoleaf-' + idPart, adapter: 'nanoleaf', kind: 'light', ip, port: port || PORT,
-    name: name || 'Nanoleaf', caps: ['onoff', 'brightness', 'color', 'effects', 'pair'],
+    name: modelName(txt && txt.md) || name || 'Nanoleaf', caps: ['onoff', 'brightness', 'color', 'effects', 'pair'],
     info: { model: (txt && txt.md) || 'Nanoleaf', firmware: txt && txt.srcvers },
   };
 }
@@ -56,7 +61,12 @@ module.exports = {
     try {
       const info = await net.getJson(base(dev) + '/' + dev.config.token + '/');
       dev.needs = null;
-      if (info.name) dev.defaultName = info.name;
+      // Follow the model's name unless it has been renamed here.
+      const friendly = modelName(info.model) || info.name;
+      if (friendly && friendly !== dev.defaultName) {
+        if (dev.name === dev.defaultName || /^nanoleaf( panels)?$/i.test(dev.name)) dev.name = friendly;
+        dev.defaultName = friendly;
+      }
       dev.info = Object.assign({}, dev.info, { model: info.model, firmware: info.firmwareVersion, serial: info.serialNo });
       dev.state = Object.assign({}, dev.state, fromInfo(dev, info));
     } catch (e) {

@@ -410,6 +410,7 @@ const server = http.createServer(async (req, res) => {
         db.settings.offBrands = body.offBrands.map(String).filter((n) => names.has(n));
         registry.setOff(db.settings.offBrands);
       }
+      if (typeof body.autoUpdate === 'boolean') db.settings.autoUpdate = body.autoUpdate;
       if (body.arloDirect === null || typeof body.arloDirect === 'boolean') db.settings.arloDirect = body.arloDirect;
       if (body.wallCameras === null || Array.isArray(body.wallCameras)) db.settings.wallCameras = body.wallCameras ? body.wallCameras.map(String).slice(0, 30) : null;
       if (Array.isArray(body.rooms)) db.rooms = body.rooms.map((r) => String(r).trim().slice(0, 40)).filter(Boolean).slice(0, 30);
@@ -420,20 +421,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === '/api/update' && req.method === 'POST') {
-      if (!fs.existsSync(path.join(__dirname, '.git'))) return send(res, 400, { ok: false, error: 'Not installed from git, so it can\'t update itself.' });
-      execFile('git', ['pull', '--ff-only'], { cwd: __dirname, timeout: 60000 }, (err, stdout, stderr) => {
-        if (err) return send(res, 500, { ok: false, error: (stderr || err.message).trim() });
-        const changed = !/Already up to date/i.test(stdout);
-        send(res, 200, { ok: true, changed, output: stdout.trim() });
-        if (changed) {
-          // The start script restarts us; install any new packages first.
-          execFile('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], { cwd: __dirname, timeout: 300000 }, () => {
-            store.flush();
-            process.exit(0);
-          });
-        }
-      });
-      return;
+      return selfUpdate((r) => send(res, r.ok ? 200 : r.status || 500, r));
     }
 
     if (p.startsWith('/api/')) return send(res, 404, { error: 'Unknown API' });
@@ -443,6 +431,32 @@ const server = http.createServer(async (req, res) => {
     return send(res, 500, { error: e.message });
   }
 });
+
+// Updates from GitHub: on request, and by itself every hour (Settings → More can turn that off).
+function selfUpdate(done) {
+  if (!fs.existsSync(path.join(__dirname, '.git'))) return done({ ok: false, status: 400, error: 'Not installed from git, so it can\'t update itself.' });
+  execFile('git', ['pull', '--ff-only'], { cwd: __dirname, timeout: 60000 }, (err, stdout, stderr) => {
+    if (err) return done({ ok: false, error: (stderr || err.message).trim() });
+    const changed = !/Already up to date/i.test(stdout);
+    done({ ok: true, changed, output: stdout.trim() });
+    if (changed) {
+      console.log('[update] new version downloaded, restarting');
+      // The start script restarts us; install any new packages first.
+      execFile('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], { cwd: __dirname, timeout: 300000 }, () => {
+        store.flush();
+        process.exit(0);
+      });
+    }
+  });
+}
+const AUTO_UPDATE_MS = Number(process.env.HUB_AUTO_UPDATE_MS || 3600000);
+if (AUTO_UPDATE_MS > 0) {
+  setInterval(() => {
+    // Not while someone is watching a camera or the doorbell is showing.
+    if (store.load().settings.autoUpdate === false || Object.keys(live.view() || {}).length) return;
+    selfUpdate((r) => { if (!r.ok) console.warn('[update] ' + r.error); });
+  }, AUTO_UPDATE_MS);
+}
 
 let scanTimer = null;
 function scheduleScans() {
