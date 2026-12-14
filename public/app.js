@@ -62,7 +62,15 @@
   function api(method, url, body, retried) {
     var headers = { 'Content-Type': 'application/json' };
     if (unlockToken) headers['X-Hub-Unlock'] = unlockToken;
-    return fetch(url, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined })
+    // The hub restarts for a few seconds after an update: wait and try again rather than fail
+    // (not for a toggle, which could switch twice).
+    function send(tries) {
+      return fetch(url, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined }).catch(function () {
+        if (tries > 0 && !(body && body.action === 'toggle')) return new Promise(function (ok) { setTimeout(ok, 4000); }).then(function () { return send(tries - 1); });
+        throw new Error('Can\'t reach the hub right now. It may be restarting after an update: wait 10 seconds and try again. If it keeps happening, open Termux.');
+      });
+    }
+    return send(2)
       .then(function (r) {
         return r.json().then(function (j) {
           // Settings are locked with a PIN: ask for it, then try once more.
