@@ -47,8 +47,10 @@
   function afterWake(text) {
     var t = words(text);
     if (!t || !cfg) return null;
-    var name = words(cfg.name);
-    var re = new RegExp('(?:^|\\b(?:hey|hi|okay|ok|oi)\\s+)' + name.replace(/ /g, '\\s+') + '\\b\\s*(.*)$');
+    var name = words(cfg.name), pat = name.replace(/ /g, '\\s+');
+    // Speech recognisers often mishear a short name, so accept the common slips for "Nova" too.
+    if (name === 'nova') pat = '(?:nova|novah|novo|noah|nover|nova\'s|no\\s+va|know\\s+va)';
+    var re = new RegExp('(?:^|\\b(?:hey|hay|hi|hello|okay|ok|oi|a|ay)\\s+|^)' + pat + '\\b\\s*(.*)$');
     var m = re.exec(t);
     return m ? m[1].trim() : null;
   }
@@ -109,7 +111,8 @@
   function makeGrammarRecogniser() {
     if (grammarRec) try { grammarRec.remove(); } catch (e) {}
     totalSamples = 0; chunks = [];
-    var list = cfg.anyWords ? undefined : JSON.stringify(cfg.words.concat(['[unk]']));
+    var extra = words(cfg.name) === 'nova' ? ['nova', 'novo', 'noah', 'nover', 'hey', 'hay', 'hi', 'okay', 'ok'] : [];
+    var list = cfg.anyWords ? undefined : JSON.stringify(cfg.words.concat(extra, ['[unk]']));
     grammarRec = new model.KaldiRecognizer(sampleRate, list);
     grammarRec.setWords(true);
     grammarRec.on('partialresult', function (m) { onText(m.result.partial, false, null); });

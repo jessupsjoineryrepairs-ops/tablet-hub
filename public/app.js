@@ -2005,10 +2005,21 @@
           '<div class="title">' + esc(x.title) + '</div><button class="x" data-rm="' + esc(x.id) + '" aria-label="Remove">×</button></div>';
       }).join('') : '<div class="empty" style="padding:40px">The list is empty.</div>') + '</div>' +
       '<div class="shop-foot"><span>' + (g.shopping.error ? '<span class="warn">' + esc(g.shopping.error) + '</span>' : 'Same list as "' + esc(g.shopping.listTitle) + '" in Google Tasks on your phone' + (g.shopping.syncedAt ? ' · synced ' + esc(ago(g.shopping.syncedAt)) : '')) + '</span>' +
-      (done.length ? '<button class="btn" data-shop-clear>Clear ticked (' + done.length + ')</button>' : '') + '</div>';
+      '<span>' + (open.length ? '<button class="btn" data-shop-print>Print list</button> ' : '') + (done.length ? '<button class="btn" data-shop-clear>Clear ticked (' + done.length + ')</button>' : '') + '</span></div>';
     $('shopBody').innerHTML = h;
     $('shopInput').value = typed;
     if (active) $('shopInput').focus();
+  }
+  function printShopping() {
+    var open = toBuy(), w = window.open('', '_blank');
+    var html = '<!doctype html><title>Shopping list</title><style>body{font:22px/1.6 system-ui,sans-serif;margin:32px}h1{margin:0 0 4px}small{color:#666}ul{list-style:none;padding:0}li{border-bottom:1px solid #ddd;padding:8px 0}li:before{content:"\\2610  ";}</style><h1>Shopping list</h1><small>' + esc(new Date().toLocaleDateString()) + '</small><ul>' + open.map(function (x) { return '<li>' + esc(x.title) + '</li>'; }).join('') + '</ul>';
+    if (!w) { // popup blocked: print through a hidden frame
+      var f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0'; document.body.appendChild(f);
+      f.contentDocument.open(); f.contentDocument.write(html); f.contentDocument.close();
+      setTimeout(function () { try { f.contentWindow.print(); } catch (e) {} setTimeout(function () { f.remove(); }, 2000); }, 300);
+      return;
+    }
+    w.document.write(html); w.document.close(); w.focus(); setTimeout(function () { w.print(); }, 300);
   }
   function addShopping() {
     var v = $('shopInput').value.trim();
@@ -2023,6 +2034,7 @@
   $('shopBody').addEventListener('click', function (e) {
     var b;
     if (e.target.closest('[data-shop-add]')) return addShopping();
+    if (e.target.closest('[data-shop-print]')) return printShopping();
     if ((b = e.target.closest('[data-tick]'))) {
       var id = b.getAttribute('data-tick'), it = state.google.shopping.items.filter(function (x) { return x.id === id; })[0];
       if (!it) return;
