@@ -30,7 +30,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
   const hub = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
     env: Object.assign({}, process.env, { HUB_PORT: PORT, HUB_DATA_DIR: dataDir, HUB_DISCOVERY_TARGET: '127.0.0.1', HUB_LOCAL_IP: '127.0.0.1', HUB_POLL_MS: 60000, HUB_OFF_BRANDS: '', HUB_OFF_KINDS: '', HUB_AUTO_UPDATE_MS: 0, HUB_EERO_API: 'http://127.0.0.40:8081', HUB_ARLO_AUTH: 'http://127.0.0.41:8081', HUB_ARLO_WEB: 'http://127.0.0.41:8081', HUB_ARLO_RETRY_MS: 200, HUB_ARLO_API: 'http://127.0.0.42:8081',
       HUB_SENSIBO_API: 'http://127.0.0.43:8081', HUB_ANTHROPIC_URL: 'http://127.0.0.44:8081', HUB_WU_API: 'http://127.0.0.45:8081', HUB_ARLO_MQTT: 'ws://127.0.0.42:8082/mqtt', HUB_LIVE_IDLE_MS: 3000, HUB_PHOTOS_ANY_HOST: '1',
-      HUB_GOOGLE_ACCOUNTS: 'http://127.0.0.47:8081', HUB_GOOGLE_OAUTH: 'http://127.0.0.47:8081', HUB_GOOGLE_API: 'http://127.0.0.47:8081', HUB_SHOPPING_POLL_MS: 1000, HUB_PIN_TOKEN_MS: 4000, HUB_PIN_WAIT_MS: 1500 }),
+      HUB_GOOGLE_ACCOUNTS: 'http://127.0.0.47:8081', HUB_GOOGLE_OAUTH: 'http://127.0.0.47:8081', HUB_GOOGLE_API: 'http://127.0.0.47:8081', HUB_SHOPPING_POLL_MS: 1000, HUB_MAIL_POLL_MS: 1000, HUB_PIN_TOKEN_MS: 4000, HUB_PIN_WAIT_MS: 1500 }),
     stdio: 'ignore',
   });
   t.after(() => { hub.kill(); sim.close(); });
@@ -538,6 +538,37 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     const claude = sim.devices['127.0.0.44'];
     assert.match(claude.requests[claude.requests.length - 1].body.messages[0].content[0].text, /Shopping list:\n.*Nappies/);
 
+  });
+
+  await t.test('Gmail: inbox, new mail and reading a message', async () => {
+    const g = sim.devices['127.0.0.47'];
+    g.mail = [
+      { id: 'm1', from: '"Pat Smith" <pat@example.com>', subject: 'Quote for deck', body: 'Hi, can you quote a deck?\nThanks, Pat', at: Date.now() - 7200000, unread: true },
+      { id: 'm2', from: 'Bank <bank@example.com>', subject: 'Statement', body: 'Your statement is ready', at: Date.now() - 86400000, unread: false },
+    ];
+    let r = await j('POST', '/api/google/refresh', {});
+    let s = await j('GET', '/api/state');
+    assert.ok(s.google.mail.granted);
+    assert.deepStrictEqual(s.google.mail.items.map((x) => x.id), ['m1', 'm2']);
+    assert.strictEqual(s.google.mail.items[0].from, 'Pat Smith');
+    assert.strictEqual(s.google.mail.unread, 1);
+    // A new email arrives; the hub picks it up by itself.
+    g.mail.push({ id: 'm3', from: 'Sam <sam@example.com>', subject: 'Work order', body: 'Fix the gate', at: Date.now(), unread: true });
+    for (let i = 0; i < 40; i++) {
+      await sleep(250);
+      s = await j('GET', '/api/state');
+      if (s.google.mail.items.length === 3) break;
+    }
+    assert.strictEqual(s.google.mail.items[0].id, 'm3');
+    assert.strictEqual(s.google.mail.unread, 2);
+    r = await j('GET', '/api/google/mail?id=m1');
+    assert.ok(r.ok, r.error);
+    assert.match(r.message.body, /quote a deck/);
+    assert.deepStrictEqual(r.message.attachments, ['quote.pdf']);
+    s = await j('GET', '/api/state');
+    assert.strictEqual(s.google.mail.unread, 1, 'opening marks it read on the hub');
+    r = await j('GET', '/api/google/mail?id=../x');
+    assert.ok(!r.ok);
   });
 
   await t.test('built-in voice assistant: no AI service, understands the home\'s own names', async () => {

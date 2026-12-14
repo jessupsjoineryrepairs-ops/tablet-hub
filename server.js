@@ -88,6 +88,7 @@ automation.on('change', (a) => broadcast('automation', a));
 weather.on('change', (w) => broadcast('weather', w));
 photos.on('change', (p) => broadcast('photos', p));
 google.on('change', (g) => broadcast('google', g));
+google.on('mail-new', (m) => broadcast('mail', m));
 voice.on('said', (v) => broadcast('voice', v));
 timers.on('change', (l) => broadcast('timers', l));
 timers.on('done', (t) => broadcast('timerDone', t));
@@ -389,6 +390,9 @@ const server = http.createServer(async (req, res) => {
       return res.end('<!doctype html><meta name=viewport content="width=device-width"><body style="font:18px sans-serif;padding:30px;color:#18212b">' + msg + '</body>');
     }
     m = /^\/api\/google\/(settings|signin|signout|refresh|event|event-delete|shop-add|shop-done|shop-remove|shop-clear)$/.exec(p);
+    if (p === '/api/google/mail' && req.method === 'GET') {
+      try { return send(res, 200, { ok: true, message: await google.getMessage(u.searchParams.get('id')) }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
     if (m && req.method === 'POST') {
       const body = await readBody(req);
       try {

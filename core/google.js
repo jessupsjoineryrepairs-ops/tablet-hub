@@ -18,7 +18,10 @@ const SCOPES = [
   'https://www.googleapis.com/auth/calendar.events',
   'https://www.googleapis.com/auth/calendar.readonly',
   'https://www.googleapis.com/auth/tasks',
+  'https://www.googleapis.com/auth/gmail.readonly',
 ];
+const MAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
+const MAIL_LIST = 30; // inbox messages kept on the hub
 const DAYS_AHEAD = 70; // enough for this month's grid and the next
 
 function settings() {
@@ -32,6 +35,15 @@ const localZone = () => process.env.TZ || Intl.DateTimeFormat().resolvedOptions(
 const pad = (n) => String(n).padStart(2, '0');
 function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
 
+function decodeEntities(t) {
+  return String(t).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n)).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&amp;/g, '&');
+}
+function htmlToText(h) {
+  return decodeEntities(String(h).replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>|<\/(p|div|tr|li|h\d)>/gi, '\n').replace(/<[^>]+>/g, ''))
+    .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
 class Google extends EventEmitter {
   constructor(port) {
     super();
@@ -43,7 +55,12 @@ class Google extends EventEmitter {
     this.shopping = { items: [], syncedAt: 0, error: null };
     this.error = null;
     this.timers = [];
+    this.mail = { items: [], unread: 0, syncedAt: 0, error: null };
+    this.mailCache = new Map(); // message id -> summary
+    this.mailPrimed = false;
   }
+
+  _mailGranted() { return String(settings().scope || '').indexOf(MAIL_SCOPE) >= 0; }
 
   redirectUri() { return 'http://127.0.0.1:' + this.port + '/oauth/google'; }
 
@@ -54,6 +71,7 @@ class Google extends EventEmitter {
       error: this.error,
       calendars: this.calendarList.map((c) => ({ id: c.id, name: c.name, color: c.color, primary: c.primary, writable: c.writable, shown: this._shown(c) })),
       events: this.events,
+      mail: { granted: this._mailGranted(), items: this.mail.items, unread: this.mail.unread, syncedAt: this.mail.syncedAt, error: this.mail.error },
       shopping: { listTitle: s.taskListTitle || 'Shopping', items: this.shopping.items, syncedAt: this.shopping.syncedAt, error: this.shopping.error },
     };
   }
@@ -73,7 +91,8 @@ class Google extends EventEmitter {
 
   signOut() {
     const s = settings();
-    s.refreshToken = null; s.account = ''; s.taskListId = null;
+    s.refreshToken = null; s.account = ''; s.taskListId = null; s.scope = ''; s.mailRead = []; s.mailSeen = 0;
+    this.mail = { items: [], unread: 0, syncedAt: 0, error: null }; this.mailCache.clear(); this.mailPrimed = false;
     this.access = null; this.events = []; this.calendarList = []; this.shopping.items = [];
     store.save();
     this._changed();
@@ -101,6 +120,7 @@ class Google extends EventEmitter {
     const t = await this._token({ grant_type: 'authorization_code', code, redirect_uri: this.redirectUri(), code_verifier: p.verifier });
     if (!t.refresh_token) throw new Error('Google didn\'t give a lasting login. Remove the hub from your Google account\'s third-party access and try again.');
     s.refreshToken = t.refresh_token;
+    s.scope = t.scope || SCOPES.join(' ');
     store.save();
     this.access = { token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 };
     this.error = null;
@@ -130,6 +150,7 @@ class Google extends EventEmitter {
     if (!s.refreshToken) throw new Error('Sign in with Google in Settings first');
     if (this.access && Date.now() < this.access.until) return this.access.token;
     const t = await this._token({ grant_type: 'refresh_token', refresh_token: s.refreshToken });
+    if (t.scope && t.scope !== s.scope) { s.scope = t.scope; store.save(); }
     this.access = { token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 };
     return this.access.token;
   }
@@ -143,7 +164,7 @@ class Google extends EventEmitter {
     try { j = r.body ? JSON.parse(r.body) : null; } catch (e) {}
     if (r.status < 200 || r.status >= 300) {
       const msg = j && j.error && (j.error.message || j.error);
-      if (r.status === 403 && /has not been used|disabled/i.test(msg || '')) throw new Error('Turn on the Google Calendar API and Tasks API in your Google Cloud project');
+      if (r.status === 403 && /has not been used|disabled/i.test(msg || '')) throw new Error('Turn on the Google Calendar, Tasks and Gmail APIs in your Google Cloud project');
       throw new Error('Google said: ' + (msg || r.status));
     }
     return j;
@@ -291,6 +312,71 @@ class Google extends EventEmitter {
     this._changed();
   }
 
+
+  // ---- Gmail (read only: inbox list, message view, "new mail" alerts) ----
+  _hdr(m, name) {
+    const h = ((m.payload && m.payload.headers) || []).find((x) => x.name.toLowerCase() === name.toLowerCase());
+    return h ? h.value : '';
+  }
+  _summary(m) {
+    const from = this._hdr(m, 'From');
+    const nm = /^\s*"?([^"<]*?)"?\s*<([^>]+)>/.exec(from);
+    return {
+      id: m.id, threadId: m.threadId, from: (nm && nm[1].trim()) || (nm && nm[2]) || from, fromAddr: nm ? nm[2] : from,
+      subject: this._hdr(m, 'Subject') || '(No subject)', snippet: decodeEntities(m.snippet || ''),
+      at: Number(m.internalDate) || Date.parse(this._hdr(m, 'Date')) || 0,
+    };
+  }
+
+  async loadMail() {
+    if (!this._mailGranted()) { this.mail = { items: [], unread: 0, syncedAt: 0, error: null }; return; }
+    try {
+      const s = settings();
+      const inbox = await this.call('GET', '/gmail/v1/users/me/messages?' + form({ labelIds: 'INBOX', maxResults: MAIL_LIST }));
+      const unreadIds = new Set(((await this.call('GET', '/gmail/v1/users/me/messages?' + form({ q: 'in:inbox is:unread', maxResults: MAIL_LIST }))).messages || []).map((x) => x.id));
+      const ids = (inbox.messages || []).map((x) => x.id);
+      for (const id of ids) {
+        if (this.mailCache.has(id)) continue;
+        const m = await this.call('GET', '/gmail/v1/users/me/messages/' + encodeURIComponent(id) + '?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date');
+        this.mailCache.set(id, this._summary(m));
+      }
+      const read = new Set(s.mailRead || []);
+      const items = ids.map((id) => Object.assign({}, this.mailCache.get(id), { unread: unreadIds.has(id) && !read.has(id) })).filter((x) => x.id);
+      for (const k of [...this.mailCache.keys()]) if (ids.indexOf(k) < 0) this.mailCache.delete(k);
+      // New mail = unread and newer than anything the hub has already announced.
+      const fresh = items.filter((x) => x.unread && x.at > (s.mailSeen || 0));
+      const newest = items.reduce((a, x) => Math.max(a, x.at), 0);
+      if (newest > (s.mailSeen || 0)) { s.mailSeen = newest; store.save(); }
+      this.mail = { items, unread: items.filter((x) => x.unread).length, syncedAt: Date.now(), error: null };
+      if (this.mailPrimed && fresh.length) this.emit('mail-new', fresh.slice(0, 5).map((x) => ({ id: x.id, from: x.from, subject: x.subject, count: fresh.length })));
+      this.mailPrimed = true;
+    } catch (e) {
+      this.mail.error = e.message;
+      throw e;
+    }
+  }
+
+  async getMessage(id) {
+    id = String(id || '');
+    if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('Unknown message');
+    const m = await this.call('GET', '/gmail/v1/users/me/messages/' + encodeURIComponent(id) + '?format=full');
+    const parts = [], files = [];
+    (function walk(p) {
+      if (!p) return;
+      if (p.filename) files.push(p.filename);
+      else if (p.body && p.body.data && /^text\/(plain|html)/.test(p.mimeType || '')) parts.push({ type: p.mimeType, text: Buffer.from(p.body.data, 'base64url').toString('utf8') });
+      (p.parts || []).forEach(walk);
+    })(m.payload);
+    const plain = parts.filter((x) => x.type === 'text/plain').map((x) => x.text).join('\n').trim();
+    const body = plain || htmlToText(parts.filter((x) => x.type === 'text/html').map((x) => x.text).join('\n'));
+    const s = settings();
+    s.mailRead = [id].concat((s.mailRead || []).filter((x) => x !== id)).slice(0, 300);
+    store.save();
+    const it = this.mail.items.find((x) => x.id === id);
+    if (it && it.unread) { it.unread = false; this.mail.unread = this.mail.items.filter((x) => x.unread).length; this._changed(); }
+    return Object.assign(this._summary(m), { to: this._hdr(m, 'To'), date: this._hdr(m, 'Date'), body: body.slice(0, 60000), attachments: files });
+  }
+
   // ---- Background refresh ----
   async refreshAll() {
     if (!settings().refreshToken) { this._changed(); return; }
@@ -298,6 +384,7 @@ class Google extends EventEmitter {
       await this.loadCalendars();
       await this.loadEvents();
       await this.loadShopping().catch(() => null);
+      await this.loadMail().catch(() => null);
       this.error = null;
     } catch (e) { this.error = e.message; }
     this._changed();
@@ -307,6 +394,7 @@ class Google extends EventEmitter {
     this.timers.forEach(clearInterval);
     this.refreshAll();
     this.timers = [
+      setInterval(() => { if (settings().refreshToken) this.loadMail().then(() => this._changed(), () => this._changed()); }, Number(process.env.HUB_MAIL_POLL_MS) || 60000),
       setInterval(() => { if (settings().refreshToken) this.loadEvents().then(() => { this.error = null; this._changed(); }, (e) => { this.error = e.message; this._changed(); }); }, 5 * 60000),
       setInterval(() => {
         if (!settings().refreshToken) return;
