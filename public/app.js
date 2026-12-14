@@ -1796,7 +1796,7 @@
         '<label>Type it again<input id="pinNew2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></label></div>' +
         '<div class="row"><button class="btn primary" data-pin-set>' + (state.security && state.security.pin ? 'Change PIN' : 'Set PIN') + '</button>' +
         (state.security && state.security.pin ? '<button class="btn danger" data-pin-remove>Remove PIN</button>' : '') + '</div>' +
-        '<h3>Updates</h3><label class="check-inline"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself (checks every hour, restarts in a few seconds)</label>' +
+        '<h3>Updates</h3><label class="check-inline"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself (checks every 10 minutes, restarts in a few seconds when there is something new)</label>' +
         '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
         '<p class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>';
     }

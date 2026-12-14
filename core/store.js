@@ -18,7 +18,7 @@ const DEFAULTS = {
     scanEveryMinutes: 15,
     theme: 'dark', // 'dark' (the Jessups HQ glow look), 'light', or 'auto' = light by day, dark at night
     chimeVolume: 0.8,
-    autoUpdate: true, // fetch updates from GitHub by itself every hour
+    autoUpdate: true, // fetch updates from GitHub by itself every 10 minutes
     arloOff: false, // true = Arlo left off the Cameras tab
     arloOpen: 'web', // 'web' = Arlo's website, 'app' = the Arlo app
     arloDirect: null, // Cameras tab opens Arlo's website straight away (null = when Arlo is the only camera)

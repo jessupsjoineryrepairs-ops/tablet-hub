@@ -462,7 +462,7 @@ function selfUpdate(done) {
     }
   });
 }
-const AUTO_UPDATE_MS = Number(process.env.HUB_AUTO_UPDATE_MS || 3600000);
+const AUTO_UPDATE_MS = Number(process.env.HUB_AUTO_UPDATE_MS || 600000);
 if (AUTO_UPDATE_MS > 0) {
   setInterval(() => {
     // Not while someone is watching a camera or the doorbell is showing.
