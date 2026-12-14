@@ -154,17 +154,19 @@ Google Tasks app (or in Gmail / Google Calendar → Tasks), and changes on eithe
 It needs your own free Google "app" so the hub can sign in. One-time setup, about 10 minutes, easiest on a computer:
 
 1. Go to **console.cloud.google.com**, sign in, and create a project called "Home hub".
-2. **APIs & Services → Library:** find and turn on **Google Calendar API** and **Google Tasks API**.
-3. **APIs & Services → OAuth consent screen** (on newer screens: *Google Auth Platform*): choose **External**, app name
-   "Home hub", your email as support and contact email. Under *Audience / Test users* add your own Google address.
-   Then press **Publish app** (→ *In production*). Without that, Google logs the hub out every 7 days.
-4. **APIs & Services → Credentials → Create credentials → OAuth client ID**, type **Desktop app**. Copy the
-   **Client ID** and **Client secret**.
-5. On the tablet: Settings ⚙ → Google: paste both, tap **Save codes**, then **Sign in with Google**. It opens a Chrome
+2. Search (top bar) for **Google Calendar API** → **Enable**, then **Google Tasks API** → **Enable**.
+3. Open **Google Auth Platform** (older screens: *APIs & Services → OAuth consent screen*) → **Get started**:
+   app name "Home hub", your email as support email → Next → Audience **External** → Next → your email as contact →
+   Next → agree → **Create**.
+4. Still in Google Auth Platform → **Audience**: under *Test users* add your own Google address. Then press
+   **Publish app** → Confirm (it should say *In production*). Without that, Google logs the hub out every 7 days.
+5. Google Auth Platform → **Clients** → **Create client** (older screens: *Credentials → Create credentials → OAuth
+   client ID*), type **Desktop app**, name "Home hub tablet" → Create. Copy the **Client ID** and **Client secret**.
+6. On the tablet: Settings ⚙ → Google: paste both, tap **Save codes**, then **Sign in with Google**. It opens a Chrome
    window (do this before pinning the tablet, or unpin it first: a pinned tablet can't open another window). Choose your account. Google warns *"Google hasn't verified
    this app"*: that's expected, because it's your own app. Tap **Advanced → Go to Home hub** and allow access. Chrome then
    shows *Signed in ✓*; switch back to the hub.
-6. Choose which calendars to show and the name of the shopping list (default "Shopping"; the hub makes it if it doesn't
+7. Choose which calendars to show and the name of the shopping list (default "Shopping"; the hub makes it if it doesn't
    exist).
 
 ## Setting up particular devices
