@@ -30,11 +30,12 @@ const POLL_MS = Number(process.env.HUB_POLL_MS || 10000);
 const PUBLIC = path.join(__dirname, 'public');
 const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
-const BUILD = (() => {
+function computeBuild() {
   const h = require('crypto').createHash('sha1');
   for (const f of ['index.html', 'app.js', 'style.css', 'voice.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
-})();
+}
+let BUILD = computeBuild();
 
 const registry = new Registry(adapters);
 registry.setOff(store.load().settings.offBrands);
@@ -499,18 +500,30 @@ function fileText(f) { try { return fs.readFileSync(path.join(__dirname, f), 'ut
 // Updates from GitHub: on request, and by itself every hour (Settings → More can turn that off).
 function selfUpdate(done) {
   if (!fs.existsSync(path.join(__dirname, '.git'))) return done({ ok: false, status: 400, error: 'Not installed from git, so it can\'t update itself.' });
-  const lockBefore = fileText('package-lock.json') + fileText('package.json');
+  const before = localCommit().sha;
   execFile('git', ['pull', '--ff-only'], { cwd: __dirname, timeout: 60000 }, (err, stdout, stderr) => {
     if (err) return done({ ok: false, error: (stderr || err.message).trim() });
     const changed = !/Already up to date/i.test(stdout);
     done({ ok: true, changed, output: stdout.trim() });
-    if (changed) {
+    if (!changed) return;
+    const restart = () => {
       console.log('[update] new version downloaded, restarting');
-      // The start script restarts us. Install packages only if the package files changed (npm is heavy on a tablet).
-      const restart = () => { store.flush(); process.exit(0); };
-      if (lockBefore === fileText('package-lock.json') + fileText('package.json')) return restart();
+      store.flush();
+      process.exit(0); // the start script brings it straight back
+    };
+    // Screens only (files under public/, tests, docs): no restart at all. The files are read from disk on every
+    // request, so just tell every open screen there is a new build and they refresh themselves in a moment.
+    execFile('git', ['diff', '--name-only', before || 'HEAD@{1}', 'HEAD'], { cwd: __dirname, timeout: 15000 }, (e2, names) => {
+      const files = e2 ? null : String(names).split('\n').filter(Boolean);
+      if (files && files.length && files.every((f) => /^(public\/|test\/|README|.*\.md$)/.test(f))) {
+        BUILD = computeBuild();
+        console.log('[update] screens updated without a restart');
+        return broadcast('hello', { build: BUILD });
+      }
+      // Install packages only if the package files changed (npm is heavy on a tablet).
+      if (files && !files.some((f) => /^package(-lock)?\.json$/.test(f))) return restart();
       execFile('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], { cwd: __dirname, timeout: 300000 }, restart);
-    }
+    });
   });
 }
 const AUTO_UPDATE_MS = Number(process.env.HUB_AUTO_UPDATE_MS || 10000); // a quick look for new changes; it only downloads when something new was merged
@@ -573,12 +586,20 @@ function scheduleScans() {
   scanTimer = setInterval(runScan, mins * 60000);
 }
 
-// Keep the tablet's start script current (it is what restarts the hub). Swapped in with a rename, so the copy
-// that is running right now isn't disturbed; the new one is used the next time it starts.
+// Keep the tablet's start script current (it is what restarts the hub). When it changed, the old copy is still the one
+// running, so once: stop the old one and start the new one, with the hub restarting in between.
 try {
-  const src = path.join(__dirname, 'tools', 'start.sh'), dst = path.join(__dirname, 'start.sh');
+  const src = path.join(__dirname, 'tools', 'start.sh'), dst = path.join(__dirname, 'start.sh'), pidf = path.join(__dirname, '.hub.pid');
   if (fs.existsSync(dst) && fs.readFileSync(src, 'utf8') !== fs.readFileSync(dst, 'utf8')) {
     fs.copyFileSync(src, dst + '.new'); fs.chmodSync(dst + '.new', 0o755); fs.renameSync(dst + '.new', dst);
+    const pid = fs.existsSync(pidf) ? fs.readFileSync(pidf, 'utf8').trim() : '';
+    let mine = false;
+    try { mine = /^\d+$/.test(pid) && fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').indexOf('start.sh') >= 0; } catch (e) { /* not on the tablet */ }
+    if (mine) {
+      console.log('[update] switching to the new start script');
+      require('child_process').spawn('bash', ['-c', 'sleep 1; kill ' + pid + ' 2>/dev/null; sleep 1; exec bash "' + dst + '"'], { detached: true, stdio: 'ignore', cwd: __dirname }).unref();
+      setTimeout(() => process.exit(0), 300);
+    }
   }
 } catch (e) { /* not on the tablet */ }
 
