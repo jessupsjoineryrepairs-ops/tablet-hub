@@ -1890,14 +1890,14 @@
         '<div class="row"><button class="btn primary" data-save-chime>Save volume</button><button class="btn" data-test-ring>Test the doorbell</button></div>';
     } else if (tab === 'assistant') {
       var V = state.voice || {}, M = V.model || {}, D = V.download || {};
-      h += '<h3>Voice assistant</h3><div class="sub">Free and private: the tablet understands you by itself, without the internet or any paid service. Say <b>"Hey ' + esc(wakeName()) + '"</b>, then what you want.</div>' +
+      h += '<h3>Voice assistant</h3><div class="sub">The tablet listens for its name by itself, and with a cloud speech key below it understands commands much more accurately. Say <b>"Hey ' + esc(wakeName()) + '"</b>, then what you want.</div>' +
         '<div class="field-grid"><label>Its name<input id="vName" value="' + esc(V.name || 'Nova') + '" maxlength="24" autocomplete="off"></label></div>' +
         '<div class="sub">Pick a name with two or three syllables that isn\'t an everyday word, so it doesn\'t wake up by accident (for example Nova, Jarvis, Bruno, Kiri).</div>' +
         '<label class="check-inline"><input id="vEnabled" type="checkbox"' + (V.enabled !== false ? ' checked' : '') + '> Listen for "Hey ' + esc(wakeName()) + '" on the wall tablet</label>' +
         '<label class="check-inline"><input id="vWall" type="checkbox"' + (isWall() ? ' checked' : '') + '> This screen is the wall tablet</label>' +
         '<label class="check-inline"><input id="vSpeak" type="checkbox"' + (V.speak !== false ? ' checked' : '') + '> Read replies out loud</label>' +
         '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Wake the screen when spoken to</label>' +
-        '<label>Cloud speech key (Deepgram) ' + (V.cloudKey ? '<span class="muted">(saved: commands are understood in the cloud)</span>' : '<span class="muted">(optional, makes commands much more accurate)</span>') + '<input id="vKey" type="password" placeholder="' + (V.cloudKey ? 'leave empty to keep it' : 'paste key from deepgram.com') + '" autocomplete="off"></label>' +
+        '<label style="margin-top:14px">Cloud speech key (Deepgram) ' + (V.cloudKey ? '<span class="muted">(saved: commands are understood in the cloud)</span>' : '<span class="muted">(optional, makes commands much more accurate)</span>') + '<input id="vKey" type="password" placeholder="' + (V.cloudKey ? 'leave empty to keep it' : 'paste key from deepgram.com') + '" autocomplete="off"></label>' +
         '<label class="check-inline"><input id="vAny" type="checkbox"' + (V.anyWords ? ' checked' : '') + '> Listen for any words (slower and more mistakes; only if it often mishears your device names)</label>' +
         '<div class="row"><button class="btn primary" data-save-voice>Save</button></div>' +
         '<div class="set-row"><div><b>Status</b><div id="vStatus" class="small">' + voiceStatusHtml() + '</div></div></div>' +

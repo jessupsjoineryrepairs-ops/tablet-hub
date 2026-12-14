@@ -67,7 +67,7 @@ h2, h3 { font-weight: 800; }
 body.night .talk-btn { background: #e8edf3; color: #1d4f80; }
 .talk-btn svg { width: 24px; height: 24px; margin-right: 6px; }
 
-.scan-bar { position: fixed; left: 50%; top: 72px; transform: translateX(-50%); width: 520px; max-width: 90%; height: 36px; border-radius: 18px; background: var(--card); box-shadow: var(--shadow-lg); overflow: hidden; z-index: 11; }
+.scan-bar { position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); width: 380px; max-width: 90%; height: 36px; border-radius: 18px; background: var(--card); box-shadow: var(--shadow-lg); overflow: hidden; z-index: 11; }
 #scanFill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--brand-soft); transition: width .4s; }
 #scanText { position: relative; line-height: 36px; padding: 0 16px; font-size: 15px; }
 
@@ -520,3 +520,6 @@ body.night .page-home { background: transparent; }
 /* Home screen: cards that only say "set this up in Settings" are hidden, so the photo and clock stay clean.
    (Setup prompts still appear in Settings.) */
 .home-right .card:has(.empty-hint) { display: none; }
+
+/* Secondary button on the green Arlo panel was dark text on dark green. */
+.arlo-web .btn:not(.primary) { background: rgba(255,255,255,.2); color: #fff; border-color: rgba(255,255,255,.5); }
