@@ -52,7 +52,7 @@ Do these in order. Steps 1–8 take about half an hour, most of it waiting for d
 4. **Install the hub.** Open **Termux** and type this line exactly, then press Enter:
 
    ```
-   pkg install -y git && git clone https://github.com/YOUR-NAME/tablet-hub.git && bash tablet-hub/install.sh
+   pkg install -y git && git clone https://github.com/jessupsjoineryrepairs-ops/tablet-hub.git && bash tablet-hub/install.sh
    ```
 
    It takes 5–10 minutes (answer **y** if it asks anything). When it says **Done!**, the hub is running.

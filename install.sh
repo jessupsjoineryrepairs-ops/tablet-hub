@@ -1,6 +1,6 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # Wall Tablet Hub installer for Termux on Android.
-# Usage (in Termux):  bash install.sh https://github.com/YOUR-NAME/tablet-hub.git
+# Usage (in Termux):  bash install.sh https://github.com/jessupsjoineryrepairs-ops/tablet-hub.git
 set -e
 
 REPO="${1:-$HUB_REPO}"
@@ -25,7 +25,7 @@ elif [ -f "$DIR/server.js" ]; then
 else
   if [ -z "$REPO" ]; then
     echo "Tell me where to download it from, e.g.:"
-    echo "  bash install.sh https://github.com/YOUR-NAME/tablet-hub.git"
+    echo "  bash install.sh https://github.com/jessupsjoineryrepairs-ops/tablet-hub.git"
     exit 1
   fi
   git clone "$REPO" "$DIR"
