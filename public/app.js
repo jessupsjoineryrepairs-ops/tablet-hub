@@ -2061,6 +2061,11 @@
     var b = e.target.closest('[data-settab]');
     if (b) { state.setTab = b.getAttribute('data-settab'); renderSettings(); }
   });
+  // Collapsible "how to" help: stays out of the way (and remembers whether you opened it).
+  function how(key, title, body, defOpen) {
+    var o = state.openHow && state.openHow[key] != null ? state.openHow[key] : !!defOpen;
+    return '<details class="how" data-how="' + key + '"' + (o ? ' open' : '') + '><summary>' + title + '</summary><div class="how-body">' + body + '</div></details>';
+  }
   function opt(v, label, cur) { return '<option value="' + esc(v) + '"' + (String(cur) === String(v) ? ' selected' : '') + '>' + esc(label) + '</option>'; }
   function settingsTyping() { var a = document.activeElement; return a && $('setBody').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName); }
   // Settings → Kids' internet: blocking is open to everyone, but switching a group back on, editing the groups and
@@ -2096,32 +2101,38 @@
     var tab = state.setTab;
     if (tab === 'home') {
       var P = state.photos, W = state.weatherSettings || {}, w = state.weather || {};
-      h += '<h3>Photos</h3><div class="sub">Pick Google Photos albums to show behind the clock. In Google Photos open the album → Share → Create link, then paste the link here. New photos you add to those albums appear by themselves.</div>' +
+      h += '<h3>Photos</h3>' +
         P.albums.map(function (a) {
           return '<div class="set-row"><div><b>' + esc(a.title) + '</b><div class="muted small">' + (a.error ? '<span class="warn">' + esc(a.error) + '</span>' : a.count + ' photos' + (a.total > a.count && P.syncing ? ' · downloading ' + a.count + ' of ' + a.total + '…' : a.checkedAt ? ' · checked ' + esc(ago(a.checkedAt)) : ' · loading…')) + '</div></div>' +
             '<button class="btn danger" data-photo-rm="' + esc(a.id) + '">Remove</button></div>';
         }).join('') +
         '<div class="shop-add" style="margin-top:12px"><input id="albumLink" placeholder="https://photos.app.goo.gl/…" autocomplete="off" autocapitalize="off"><button class="btn primary" data-photo-add>Add album</button></div>' +
+        how('photolink', 'How to add an album', 'In Google Photos open the album → Share → Create link, then paste the link above. New photos in it appear by themselves.') +
         '<label class="block">Change photo every<select id="photoSecs">' + [[10, '10 seconds'], [20, '20 seconds'], [30, '30 seconds'], [60, 'minute'], [300, '5 minutes']].map(function (x) { return opt(x[0], x[1], P.seconds); }).join('') + '</select></label>';
-      h += '<h3>Weather station</h3><div class="sub">Your Holman station\'s readings from Weather Underground. The station ID is on wunderground.com (My Profile → My Devices, e.g. IWELLI123). The API key is under My Profile → API Keys — the same key your TV uses works.</div>' +
+      var wxOk = !!(w.data && !w.error);
+      h += '<h3>Weather station</h3>' +
+        (wxOk ? '<div class="set-row"><div><b>' + esc(w.data.station) + '</b><div class="muted small">' + esc(Math.round(w.data.temp)) + esc(w.data.units.temp) + ' now, shown on the home screen</div></div><span class="chip ok">connected</span></div>' : '') +
+        (w.error ? '<div class="error">✗ ' + esc(w.error) + '</div>' : W.hasKey && W.stationId && !wxOk ? '<div class="sub">Saved. Waiting for the first reading…</div>' : '') +
+        how('wxfields', wxOk ? 'Change station or units' : 'Connect your station',
+        (wxOk ? '' : '<div class="sub">Station ID and API key are on wunderground.com → My Profile.</div>') +
         '<div class="field-grid"><label>Station ID<input id="wuStation" value="' + esc(W.stationId || '') + '" autocapitalize="characters"></label>' +
         '<label>API key ' + (W.hasKey ? '<span class="muted">(saved)</span>' : '') + '<input id="wuKey" type="password" placeholder="' + (W.hasKey ? 'leave empty to keep it' : '') + '" autocomplete="off"></label>' +
         '<label>Units<select id="wuUnits">' + opt('m', 'Metric (°C, km/h, mm)', W.units || 'm') + opt('h', 'UK (°C, mph, mm)', W.units) + opt('e', 'Imperial (°F, mph, in)', W.units) + '</select></label></div>' +
-        '<div id="wuResult">' + (w.error ? '<div class="error">✗ Not working: ' + esc(w.error) + '</div>' : w.data ? '<div class="chip ok" style="margin-top:8px">✓ Connected — ' + esc(w.data.station) + ': ' + esc(Math.round(w.data.temp)) + esc(w.data.units.temp) + '. It shows on the home screen.</div>' : W.hasKey && W.stationId ? '<div class="sub" style="margin-top:8px">Saved. Waiting for the first reading…</div>' : '') + '</div>' +
-        '<div class="row"><button class="btn primary" data-save-weather>Save weather</button></div>';
+        '<div id="wuResult"></div><div class="row"><button class="btn primary" data-save-weather>Save weather</button></div>', !wxOk);
       h += '<h3>Night</h3><div class="field-grid">' +
         '<label>Night starts<input id="dimStart" type="time" value="' + esc(s.dimStart || '22:00') + '"></label><label>and ends<input id="dimEnd" type="time" value="' + esc(s.dimEnd || '07:00') + '"></label>' +
         '<label>Colours<select id="theme">' + opt('dark', 'Dark with blue glow (like Jessups HQ)', s.theme || 'dark') + opt('auto', 'Light by day, dark at night', s.theme) + opt('light', 'Always light', s.theme) + '</select></label>' +
         '<label>Dim the screen at night<select id="dimLevel">' + opt(0, 'Don\'t dim', s.dimLevel) + opt(0.5, 'A little', s.dimLevel) + opt(0.75, 'Quite dark', s.dimLevel) + opt(0.9, 'Very dark', s.dimLevel) + '</select></label></div>' +
-        '<div class="row"><button class="btn primary" data-save-general>Save</button></div>';
+        '<div class="row"><button class="btn primary autosave" data-save-general>Save</button></div>';
     } else if (tab === 'devices') {
-      h += '<h3>Accounts</h3><div class="sub">eero and Sensibo only work through their own online accounts. Arlo cameras are on the Cameras tab, through Arlo\'s own page.</div><div id="accountsList">' + accountsHtml() + '</div>';
+      h += '<h3>Accounts</h3><div id="accountsList">' + accountsHtml() + '</div>';
       h += '<h3>Scenes and schedules</h3><div class="row"><button class="btn primary" data-open-auto>Scenes and schedules</button></div>';
       var tw = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.adapter === 'twinkly'; });
-      h += '<h3>Christmas tree</h3><div class="sub">Tick the Twinkly strings that are on the tree. Only these are connected to the hub; the others (like the outside lights) are left completely alone so they don\'t glitch. To make a room light copy the tree, open the light → Effects → <b>Mirror Christmas tree</b>, or pick it in a schedule.</div>' +
+      h += '<h3>Christmas tree</h3><div class="sub">Strings switched on here are on the tree. The rest are left alone.</div>' +
         (tw.length ? tw.map(function (d) {
           return '<label class="check-inline"><input type="checkbox" data-tree-str="' + esc(d.id) + '"' + (d.hidden ? '' : ' checked') + '> ' + esc(d.name) + (d.info && d.info.leds ? ' <span class="muted">(' + d.info.leds + ' lights)</span>' : '') + '</label>';
-        }).join('') : '<div class="muted">No Twinkly strings found yet. Make sure they are on, then tap the scan button at the top.</div>');
+        }).join('') : '<div class="muted">No Twinkly strings found yet.</div>') +
+        how('treehelp', 'Make a room light copy the tree', 'Open the light → Effects → <b>Mirror Christmas tree</b>, or pick it in a schedule.');
       h += '<h3>Rooms</h3><label class="block">One per line (the order they show on the home page)<textarea id="roomsText" rows="6">' + esc(state.rooms.join('\n')) + '</textarea></label>' +
         '<div class="field-grid"><label>Look for new devices every<select id="scanEvery">' + opt(5, '5 minutes', s.scanEveryMinutes) + opt(15, '15 minutes', s.scanEveryMinutes) + opt(60, 'hour', s.scanEveryMinutes) + opt(360, '6 hours', s.scanEveryMinutes) + '</select></label>' +
         '<label>Network to scan (empty = automatic)<input id="subnet" value="' + esc(s.subnet || '') + '" placeholder="for example 192.168.1" inputmode="decimal"></label></div>' +
@@ -2131,14 +2142,14 @@
       var offB = s.offBrands || [];
       var shownBrands = (state.brands || []).filter(function (b) { return seen[b.name] || offB.indexOf(b.name) >= 0; });
       var offK = s.offKinds || [];
-      h += '<h3>What to show</h3><div class="sub">Untick a kind of device to leave it off the hub completely (tiles, rooms and voice).</div>' +
+      h += '<h3>What to show</h3>' +
         [['plug', 'Smart plugs'], ['tv', 'TVs'], ['speaker', 'Speakers']].map(function (k) {
           return '<label class="check-inline"><input type="checkbox" data-kind-on="' + k[0] + '"' + (offK.indexOf(k[0]) < 0 ? ' checked' : '') + '> ' + k[1] + '</label>';
-        }).join('') + '<div class="row"><button class="btn primary" data-save-kinds>Save</button></div>';
-      h += '<h3>Brands</h3><div class="sub">Untick a brand to make the hub leave it completely alone: it stops checking and controlling those devices, and they stay in their own app. Useful when the hub gets in the way, e.g. of a Twinkly light show.</div>' +
+        }).join('') + '<div class="row"><button class="btn primary autosave" data-save-kinds>Save</button></div>';
+      h += '<h3>Brands</h3>' +
         (shownBrands.length ? shownBrands.map(function (b) {
           return '<label class="check-inline"><input type="checkbox" data-brand="' + esc(b.name) + '"' + (offB.indexOf(b.name) < 0 ? ' checked' : '') + '> ' + esc(b.label) + '</label>';
-        }).join('') + '<div class="row"><button class="btn primary" data-save-brands>Save brands</button></div>' : '<div class="muted">No devices found yet.</div>');
+        }).join('') + '<div class="row"><button class="btn primary autosave" data-save-brands>Save brands</button></div>' + how('brandhelp', 'What switching a brand off does', 'The hub stops checking and controlling those devices and leaves them to their own app. Handy if it gets in the way, e.g. of a Twinkly light show.') : '<div class="muted">No devices found yet.</div>');
       var hidden = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.hidden; });
       h += '<h3>Hidden devices</h3>' + (hidden.length ? hidden.map(function (d) { return '<div class="set-row"><div>' + esc(d.name) + '</div><button class="btn" data-unhide="' + esc(d.id) + '">Show again</button></div>'; }).join('') : '<div class="muted">None</div>');
     } else if (tab === 'google') {
@@ -2150,55 +2161,55 @@
       var listed = order.map(function (id) { return state.devices[id]; }).filter(Boolean).concat(cams.filter(function (d) { return order.indexOf(d.id) < 0; }));
       state.camEdit = state.camEdit || { order: listed.map(function (d) { return d.id; }), on: order.slice() };
       var ce = state.camEdit;
-      h += '<h3>Camera wall</h3><div class="sub">Swipe left from the home page to see these. Cameras plugged into power play live all the time. Battery cameras (Arlo) show their latest picture and go live when you tap ▶ Live, when they see motion or when the doorbell rings, so their batteries last.</div>' +
+      h += '<h3>Camera wall</h3><div class="sub">Swipe left from the home page to see these.</div>' +
         (ce.order.length ? ce.order.map(function (id, i) {
           var d = state.devices[id];
           if (!d) return '';
           return '<div class="set-row"><div><label class="check-inline" style="margin:0"><input type="checkbox" data-wall-on="' + esc(id) + '"' + (ce.on.indexOf(id) >= 0 ? ' checked' : '') + '> ' + esc(d.name) + '</label>' +
             '<div class="muted small">' + (canLive(d) ? (isBattery(d) ? 'Live on tap, motion or ring' : 'Live all the time') : 'Pictures only — set it up with its camera account for live video') + '</div></div>' +
             '<button class="btn" data-wall-up="' + i + '"' + (i ? '' : ' disabled') + '>▲</button><button class="btn" data-wall-down="' + i + '"' + (i < ce.order.length - 1 ? '' : ' disabled') + '>▼</button></div>';
-        }).join('') + '<div class="row"><button class="btn primary" data-save-wall>Save camera wall</button></div>' : '<div class="muted">No cameras found yet.</div>');
+        }).join('') + '<div class="row"><button class="btn primary" data-save-wall>Save camera wall</button></div>' + how('camhelp', 'Live vs battery cameras', 'Plugged-in cameras play live all the time. Battery cameras (Arlo) show their latest picture and go live on ▶ Live, motion or a doorbell ring, to save battery.') : '<div class="muted">No cameras found yet.</div>');
       if (arloViaWeb()) {
         var ad = s.arloDirect == null ? 'auto' : s.arloDirect ? 'yes' : 'no';
-        h += '<h3>Arlo</h3><div class="sub">Arlo cameras show on Arlo\'s own page (Arlo doesn\'t let the hub log in itself). Log in there once; press ◁ Back to return to the hub. Doorbell rings come through the Arlo app\'s notifications.</div>' +
+        h += '<h3>Arlo</h3>' + how('arloadv', 'Advanced Arlo options', '' +
           '<div class="field-grid"><label>Arlo on the Cameras tab<select id="arloOff">' + opt('1', 'Hidden for now', s.arloOff ? '1' : '0') + opt('0', 'Shown', s.arloOff ? '1' : '0') + '</select></label>' +
           '<label>When I tap Cameras<select id="arloDirect">' +
           opt('auto', 'Go straight to Arlo if it\'s my only camera', ad) + opt('yes', 'Always go straight to Arlo', ad) + opt('no', 'Show the camera wall (with an Arlo tile)', ad) +
           '</select></label><label>Open Arlo with<select id="arloOpen">' +
           opt('web', 'Arlo\'s website', s.arloOpen || 'web') + opt('app', 'The Arlo app (if the website gets stuck)', s.arloOpen || 'web') +
-          '</select></label></div><div class="sub">The Arlo app only opens while the hub isn\'t pinned: Android\'s pinning stops other apps opening.</div><div class="row"><button class="btn primary" data-save-arlo>Save</button><button class="btn" data-arlo-web>Open Arlo now</button></div>' +
-          '<div class="sub" style="margin-top:14px"><b>Want the 3 live views right inside the hub?</b> That needs the hub to log in to Arlo itself. Arlo blocked that earlier today; it can be a temporary block, so it\'s worth one try. Use the same email and password as the Arlo app. If it works, the Cameras tab shows your cameras live.</div>' +
-          '<div class="row"><button class="btn primary" data-acct-on="arlo">Show Arlo in the hub (log in)</button></div>';
+          '</select></label></div><div class="row"><button class="btn primary autosave" data-save-arlo>Save</button><button class="btn" data-arlo-web>Open Arlo now</button></div>' +
+          how('arlohelp', 'About Arlo', 'Arlo shows on its own page because it won\'t let the hub log in. Log in there once; ◁ Back returns to the hub. The Arlo app only opens while the hub isn\'t pinned. Doorbell rings come through the Arlo app\'s notifications.') +
+          how('arlolive', 'Try live views inside the hub', 'The hub can try logging in to Arlo itself (same email and password as the app). Arlo has blocked this before, but it can be temporary.<div class="row"><button class="btn primary" data-acct-on="arlo">Show Arlo in the hub (log in)</button></div>'));
       }
-      h += '<h3>Doorbell</h3><div class="sub">When the Arlo doorbell rings, the tablet wakes, plays a chime and shows who\'s there (also on any phone with this page open).</div>' +
+      h += '<h3>Doorbell</h3><div class="sub">The tablet wakes, chimes and shows who\'s there.</div>' +
         '<label class="block">Chime volume<input id="chimeVol" type="range" min="0" max="1" step="0.1" value="' + esc(s.chimeVolume != null ? s.chimeVolume : 0.8) + '"></label>' +
-        '<div class="row"><button class="btn primary" data-save-chime>Save volume</button><button class="btn" data-test-ring>Test the doorbell</button></div>';
+        '<div class="row"><button class="btn primary autosave" data-save-chime>Save volume</button><button class="btn" data-test-ring>Test the doorbell</button></div>';
     } else if (tab === 'internet') {
       h += internetTabHtml();
     } else if (tab === 'assistant') {
       var V = state.voice || {}, M = V.model || {}, D = V.download || {};
-      h += '<h3>Voice assistant</h3><div class="sub">The tablet listens for its name by itself, and with a cloud speech key below it understands commands much more accurately. Say <b>"Hey ' + esc(wakeName()) + '"</b>, then what you want.</div>' +
+      h += '<h3>Voice assistant</h3><div class="sub">Say <b>"Hey ' + esc(wakeName()) + '"</b>, then what you want.</div>' +
         '<div class="field-grid"><label>Its name<input id="vName" value="' + esc(V.name || 'Nova') + '" maxlength="24" autocomplete="off"></label></div>' +
-        '<div class="sub">Pick a name with two or three syllables that isn\'t an everyday word, so it doesn\'t wake up by accident (for example Nova, Jarvis, Bruno, Kiri).</div>' +
+        how('namehelp', 'Choosing a name', 'Two or three syllables and not an everyday word, so it doesn\'t wake by accident (Nova, Jarvis, Bruno, Kiri).') +
         '<label class="check-inline"><input id="vEnabled" type="checkbox"' + (V.enabled !== false ? ' checked' : '') + '> Listen for "Hey ' + esc(wakeName()) + '" on the wall tablet</label>' +
         '<label class="check-inline"><input id="vWall" type="checkbox"' + (isWall() ? ' checked' : '') + '> This screen is the wall tablet</label>' +
         '<label class="check-inline"><input id="vSpeak" type="checkbox"' + (V.speak !== false ? ' checked' : '') + '> Read replies out loud</label>' +
         '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Wake the screen when spoken to</label>' +
         '<label style="margin-top:14px">Cloud speech key (Deepgram) ' + (V.cloudKey ? '<span class="muted">(saved: commands are understood in the cloud)</span>' : '<span class="muted">(optional, makes commands much more accurate)</span>') + '<input id="vKey" type="password" placeholder="' + (V.cloudKey ? 'leave empty to keep it' : 'paste key from deepgram.com') + '" autocomplete="off"></label>' +
-        '<label class="check-inline"><input id="vAny" type="checkbox"' + (V.anyWords ? ' checked' : '') + '> Listen for any words (slower and more mistakes; only if it often mishears your device names)</label>' +
-        '<div class="row"><button class="btn primary" data-save-voice>Save</button></div>' +
+        '<label class="check-inline"><input id="vAny" type="checkbox"' + (V.anyWords ? ' checked' : '') + '> Listen for any words <span class="muted small">(slower, more mistakes)</span></label>' +
+        '<div class="row"><button class="btn primary" data-save-voice>Save name and key</button></div>' +
         '<div class="set-row"><div><b>Status</b><div id="vStatus" class="small">' + voiceStatusHtml() + '</div></div></div>' +
         '<div class="set-row"><div><b>Speech model</b><div class="muted small">' + (M.ready ? '✓ Downloaded (' + Math.round(M.size / 1048576) + ' MB, stays on the tablet)' : D.running ? 'Downloading… ' + (D.pct || 0) + '%' : 'Not downloaded yet (about 40 MB, once)') +
         (D.error ? ' <span class="warn">' + esc(D.error) + '</span>' : '') + '</div></div>' + (M.ready || D.running ? '' : '<button class="btn primary" data-voice-model>Download</button>') + '</div>';
       h += '<h3>Try it</h3><div class="shop-add"><input id="vTry" placeholder="Type what you\'d say, e.g. turn on the lounge lights" autocomplete="off"><button class="btn primary" data-voice-try>Try</button></div><div id="vTryOut" class="sub"></div>';
-      h += '<h3>Things you can say</h3><div class="sub">It matches the names of your devices, rooms and scenes, so it\'s best to give them clear names.</div><ul class="ex-list">' +
+      h += '<h3>Things you can say</h3>' + how('sayhelp', 'Show examples', '<div class="sub">It matches your device, room and scene names, so give them clear names.</div><ul class="ex-list">' +
         examples().map(function (x) { return '<li>"' + esc(x) + '"</li>'; }).join('') +
-        '<li>"Turn the heat pump off in an hour", "Make it warmer", "Louder", "Tick off milk", "What\'s on the shopping list?"</li></ul>';
+        '<li>"Turn the heat pump off in an hour", "Make it warmer", "Louder", "Tick off milk", "What\'s on the shopping list?"</li></ul>');
       var aliases = V.aliases || [];
       var targets = visibleDevices().filter(function (d) { return d.kind !== 'camera' && d.kind !== 'bridge'; }).map(function (d) { return ['device:' + d.id, d.name]; })
         .concat(state.rooms.map(function (r) { return ['room:' + r, 'Room: ' + r]; }), state.automation.scenes.map(function (x) { return ['scene:' + x.id, 'Scene: ' + x.name]; }));
       var targetName = function (t) { var f = targets.filter(function (x) { return x[0] === t; })[0]; return f ? f[1] : t; };
-      h += '<h3>Nicknames</h3><div class="sub">Other names you call things, e.g. "big light" for the lounge ceiling light, or "telly" for the TV.</div>' +
+      h += '<h3>Nicknames</h3><div class="sub">e.g. "telly" for the TV.</div>' +
         aliases.map(function (a, i) { return '<div class="set-row"><div><b>' + esc(a.name) + '</b> → ' + esc(targetName(a.target)) + '</div><button class="btn danger" data-alias-rm="' + i + '">Remove</button></div>'; }).join('') +
         '<div class="field-grid"><label>Nickname<input id="aliasName" autocomplete="off"></label><label>means<select id="aliasTarget">' + targets.map(function (t) { return opt(t[0], t[1], ''); }).join('') + '</select></label></div>' +
         '<div class="row"><button class="btn" data-alias-add>Add nickname</button></div>';
@@ -2216,7 +2227,16 @@
     var keep = [], el = $('setBody');
     for (var n = el; n && n !== document.body; n = n.parentElement) keep.push([n, n.scrollTop]);
     el.innerHTML = h;
+    groupSections(el);
     keep.forEach(function (k) { k[0].scrollTop = k[1]; });
+  }
+  // Wrap each heading and what follows it in its own rounded card.
+  function groupSections(el) {
+    var kids = [].slice.call(el.childNodes), sec = null;
+    kids.forEach(function (n) {
+      if (n.nodeType === 1 && n.tagName === 'H3') { sec = document.createElement('section'); sec.className = 'set-sec'; el.insertBefore(sec, n); }
+      if (sec) sec.appendChild(n);
+    });
   }
   function accountsHtml() {
     // Arlo refuses the hub's own login, so it isn't offered: the Cameras tab opens Arlo's website instead.
@@ -2238,22 +2258,22 @@
           return '<label><input type="checkbox" data-gcal="' + esc(c.id) + '"' + (c.shown ? ' checked' : '') + '><span><b style="color:' + esc(c.color) + '">●</b> ' + esc(c.name) + (c.writable ? '' : ' <span class="muted">(read only)</span>') + '</span></label>';
         }).join('') + '</div>' +
         '<label class="block">Shopping list (a list in Google Tasks)<input id="gList" value="' + esc(g.shopping.listTitle || 'Shopping') + '"></label>' +
-        '<div class="sub">On your phone, install Google Tasks (or open Tasks in Gmail / Google Calendar) and open the list with this name. If it doesn\'t exist yet, the hub makes it.</div>' +
-        '<div class="row"><button class="btn primary" data-g-save>Save</button><button class="btn" data-g-refresh>Refresh now</button></div>';
+        how('tasknote', 'Using the list on your phone', 'Open Google Tasks (or Tasks in Gmail / Calendar) and pick the list with this name. The hub creates it if it doesn\'t exist.') +
+        '<div class="row"><button class="btn primary autosave" data-g-save>Save</button><button class="btn" data-g-refresh>Refresh now</button></div>';
       return h;
     }
-    h += '<h3>Connect Google Calendar and the shopping list</h3>' +
-      '<div class="help">One-time setup, about 10 minutes. Do it on a computer, then paste the two codes in here.<ol>' +
-      '<li>Go to <b>console.cloud.google.com</b>, sign in with your Google account and create a project called "Home hub".</li>' +
+    h += '<h3>Google Calendar and shopping list</h3>' +
+      (g.configured ? '<div class="set-row"><div><b>Codes saved</b><div class="muted small">' + (onTablet() ? 'Sign in to finish.' : 'Now open Settings → Google on the tablet and sign in there.') + '</div></div>' + (onTablet() ? '<button class="btn primary" data-g-signin>Sign in with Google</button>' : '') + '</div>' : '') +
+      how('gsetup', 'Setup steps (about 10 minutes, on a computer)', '<ol>' +
+      '<li>Go to <b>console.cloud.google.com</b> and create a project called "Home hub".</li>' +
       '<li>APIs &amp; Services → Library: turn on <b>Google Calendar API</b> and <b>Google Tasks API</b>.</li>' +
-      '<li>APIs &amp; Services → OAuth consent screen: choose <b>External</b>, app name "Home hub", your email. Add yourself as a test user. Then press <b>Publish app</b> (otherwise Google logs the hub out every 7 days).</li>' +
-      '<li>APIs &amp; Services → Credentials → Create credentials → OAuth client ID → <b>Desktop app</b>. Copy the Client ID and Client secret here.</li>' +
-      '<li>Back here, tap <b>Sign in with Google</b> on the tablet itself. Google will warn that the app isn\'t verified — that\'s expected for your own app: tap Advanced → Go to Home hub.</li></ol></div>' +
-      googleFromMacTip() +
-      '<label class="block">Client ID<input id="gId" placeholder="…apps.googleusercontent.com" autocomplete="off" autocapitalize="off"></label>' +
-      '<label class="block">Client secret ' + (g.configured ? '<span class="muted">(saved)</span>' : '') + '<input id="gSecret" type="password" placeholder="' + (g.configured ? 'leave empty to keep it' : '') + '" autocomplete="off"></label>' +
-      '<div class="row"><button class="btn" data-g-save-client>Save codes</button>' + (g.configured && onTablet() ? '<button class="btn primary big" data-g-signin>Sign in with Google</button>' : '') + '</div>' +
-      (g.configured && !onTablet() ? '<div class="sub">Codes saved. Now on the <b>tablet</b>: Settings ⚙ → Google → <b>Sign in with Google</b> (Google only lets the tablet itself finish signing in).</div>' : '') +
+      '<li>OAuth consent screen: <b>External</b>, app name "Home hub", add yourself as a test user, then <b>Publish app</b> (otherwise Google signs the hub out every 7 days).</li>' +
+      '<li>Credentials → Create credentials → OAuth client ID → <b>Desktop app</b>. Paste the Client ID and secret below.</li>' +
+      '<li>On the tablet tap <b>Sign in with Google</b>. If Google warns the app isn\'t verified: Advanced → Go to Home hub.</li></ol>' + googleFromMacTip(), !g.configured) +
+      how('gcodes', g.configured ? 'Change saved codes' : 'Paste your codes',
+        '<label class="block">Client ID<input id="gId" placeholder="…apps.googleusercontent.com" autocomplete="off" autocapitalize="off"></label>' +
+        '<label class="block">Client secret ' + (g.configured ? '<span class="muted">(saved)</span>' : '') + '<input id="gSecret" type="password" placeholder="' + (g.configured ? 'leave empty to keep it' : '') + '" autocomplete="off"></label>' +
+        '<div class="row"><button class="btn primary" data-g-save-client>Save codes</button></div>', !g.configured) +
       (g.error ? '<div class="error">' + esc(g.error) + '</div>' : '');
     return h;
   }
@@ -2415,8 +2435,18 @@
       }, fail).then(function () { b.disabled = false; b.textContent = 'Check for updates'; });
     }
   });
+  var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vWake,#vAny', 'data-save-voice'],
+    ['[data-gcal]', 'data-g-save'], ['#arloOff,#arloDirect,#arloOpen', 'data-save-arlo'], ['#chimeVol', 'data-save-chime'], ['#dimStart,#dimEnd,#theme,#dimLevel', 'data-save-general']];
+  $('setBody').addEventListener('toggle', function (e) {
+    var k = e.target.getAttribute && e.target.getAttribute('data-how');
+    if (k) { state.openHow = state.openHow || {}; state.openHow[k] = e.target.open; }
+  }, true);
   $('setBody').addEventListener('change', function (e) {
     var t = e.target, ce = state.camEdit;
+    // Toggles and dropdowns save themselves: no Save button to hunt for.
+    for (var ai = 0; ai < AUTO.length; ai++) {
+      if (t.matches && t.matches(AUTO[ai][0])) { var ab = $('setBody').querySelector('[' + AUTO[ai][1] + ']'); if (ab) ab.click(); break; }
+    }
     if (t.id === 'autoUpdate') api('POST', '/api/settings', { autoUpdate: t.checked }).then(function () { state.settings.autoUpdate = t.checked; toast('Saved'); }, fail);
     if (t.hasAttribute('data-tree-str')) act(t.getAttribute('data-tree-str'), 'tree', t.checked).then(function () { toast(t.checked ? 'On the tree' : 'Left alone'); }, fail);
     if (t.id === 'photoSecs') api('POST', '/api/photos/settings', { seconds: Number(t.value) }).then(function (r) { state.photos = r; startPhotos(); }, fail);
