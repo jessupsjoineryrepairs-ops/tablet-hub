@@ -209,7 +209,7 @@
       var t = 'On';
       if (has(d, 'brightness') && s.brightness != null) t += ' · ' + s.brightness + '%';
       if (s.effect && s.effects) { var ef = s.effects.filter(function (x) { return String(x.id) === String(s.effect); })[0]; if (ef) t += ' · ' + ef.name; }
-      if (s.power != null) t += ' · ' + Math.round(s.power) + ' W';
+      if (s.power != null) t += ' · using ' + Math.round(s.power) + ' watts';
       return t;
     }
     return s.on === false ? 'Off' : '';

@@ -46,14 +46,39 @@ class Registry extends EventEmitter {
 
   // Add or update a device from a scan. `found` = { id, adapter, kind, ip, name, ... }
   // Brands the hub leaves completely alone: not added, checked or controlled.
+  _drop(id) {
+    if (!this.devices.has(id)) return;
+    this.devices.delete(id);
+    delete store.load().devices[id];
+    store.save();
+    this.emit('remove', id);
+  }
+
   setOff(names) {
-    this.off = new Set(names || []);
-    for (const dev of this.list()) if (this.off.has(dev.adapter)) this.action(dev.id, 'forget');
+    this.offBrands = new Set(names || []);
+    for (const dev of this.list()) if (this.offBrands.has(dev.adapter)) this.action(dev.id, 'forget');
   }
 
   upsert(found) {
     if (!found || !found.id) return null;
-    if (this.off && this.off.has(found.adapter)) return null;
+    if (this.offBrands && this.offBrands.has(found.adapter)) return null;
+    // The same device can be found two ways: by its own id (e.g. mDNS) or, as a fallback, by its address
+    // ("nanoleaf-192168146"). Keep one: the real id wins, and keeps the pairing, name and room.
+    const ipId = found.ip ? found.adapter + '-' + String(found.ip).replace(/[^0-9]/g, '') : null;
+    if (ipId && found.id === ipId) {
+      const twin = this.list().find((d) => d.adapter === found.adapter && d.ip === found.ip && d.id !== ipId && !d.parentId);
+      if (twin) { this._drop(ipId); return twin; }
+    } else if (ipId && this.devices.has(ipId) && !this.devices.has(found.id)) {
+      const old = this.devices.get(ipId);
+      this._drop(ipId);
+      found = Object.assign({}, found, { config: Object.assign({}, old.config, found.config), room: found.room || old.room });
+      if (old.name && old.name !== old.defaultName) found.name = found.name || old.name;
+      this.upsert(found);
+      const d = this.devices.get(found.id);
+      if (d && old.name && old.name !== old.defaultName) d.name = old.name;
+      if (d && old.room) d.room = old.room;
+      return d;
+    }
     let dev = this.devices.get(found.id);
     const isNew = !dev;
     if (isNew) {
@@ -142,7 +167,7 @@ class Registry extends EventEmitter {
   }
 
   async refreshAll() {
-    const devs = this.list().filter((d) => d.adapter !== 'unknown' && !d.parentId && !(this.off && this.off.has(d.adapter)));
+    const devs = this.list().filter((d) => d.adapter !== 'unknown' && !d.parentId && !(this.offBrands && this.offBrands.has(d.adapter)));
     await Promise.all(devs.map((d) => this.refresh(d)));
   }
 
