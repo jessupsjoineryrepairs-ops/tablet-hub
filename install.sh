@@ -14,8 +14,17 @@ if [ -z "$PREFIX" ] || [ ! -d "/data/data/com.termux" ]; then
 fi
 
 echo "-> Installing Node.js, git and ffmpeg (for cameras). This can take a few minutes…"
+# Bring all of Termux up to date first. A new git or node next to an old openssl fails with
+# 'library "libcrypto.so.N" not found'. Keep existing config files without asking.
 pkg update -y
+DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade
 pkg install -y nodejs-lts git ffmpeg curl || pkg install -y nodejs git ffmpeg curl
+for tool in git node npm; do
+  if ! "$tool" --version >/dev/null 2>&1; then
+    echo "!! $tool won't start. Run:  pkg upgrade -y   then run this installer again."
+    exit 1
+  fi
+done
 
 if [ -d "$DIR/.git" ]; then
   echo "-> Already installed, updating…"

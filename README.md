@@ -52,10 +52,12 @@ Do these in order. Steps 1–8 take about half an hour, most of it waiting for d
 4. **Install the hub.** Open **Termux** and type this line exactly, then press Enter:
 
    ```
-   pkg install -y git && git clone https://github.com/jessupsjoineryrepairs-ops/tablet-hub.git && bash tablet-hub/install.sh
+   pkg upgrade -y && pkg install -y git && git clone https://github.com/jessupsjoineryrepairs-ops/tablet-hub.git && bash tablet-hub/install.sh
    ```
 
-   It takes 5–10 minutes (answer **y** if it asks anything). When it says **Done!**, the hub is running.
+   It takes 10–15 minutes. If it asks **y/n**, type **y**; if it asks about a "configuration file", just press Enter.
+   When it says **Done!**, the hub is running. (Tip: the ↑ key above the keyboard brings back the last line you typed.)
+   If you see `library "libcrypto…" not found`, Termux wasn't up to date: type `pkg upgrade -y`, then the line above again.
    Then: Android Settings → Apps → Termux → Battery → **Unrestricted** (on some tablets "Don't optimise"), so Android
    doesn't stop it.
 5. **Install Fully Kiosk Browser** from the Play Store (the free version is enough). Open it; when it asks, allow it to
