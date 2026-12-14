@@ -297,6 +297,20 @@
     if (window.fully && window.fully.startApplication) { window.fully.startApplication(pkg); return; }
     location.href = 'intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=' + pkg + ';end';
   }
+  // Reload for a new version, but never while a window is open or someone is typing: what they
+  // typed would be lost. It waits, then reloads once the window is closed.
+  var reloadWaiting = false;
+  function busyTyping() {
+    var a = document.activeElement;
+    if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+    return ['sheet', 'settings', 'chat', 'pinPad'].some(function (id) { var el = $(id); return el && !/\bhidden\b/.test(el.className); });
+  }
+  function safeReload() {
+    if (!busyTyping()) return location.reload();
+    if (!reloadWaiting) toast('The hub has been updated. It will refresh when you close this window.');
+    reloadWaiting = true;
+    setTimeout(safeReload, 3000);
+  }
   function closeSheets() {
     lockAgain();
     state.openId = null; state.sheetMode = 'device';
@@ -921,6 +935,16 @@
   function isWall() {
     try { var v = localStorage.getItem('hubWall'); if (v === '1') return true; if (v === '0') return false; } catch (e) {}
     return /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  }
+  // This page is open on the tablet itself (not a phone or computer).
+  function onTablet() { return /^(localhost|127\.0\.0\.1)$/.test(location.hostname); }
+  // Typing long codes on the tablet is painful: paste them on a computer instead.
+  function googleFromMacTip() {
+    if (!onTablet()) return '';
+    var ip = state.scan && state.scan.localIp;
+    return '<div class="help"><b>Quicker: paste the codes from your computer.</b> On your Mac (same Wi-Fi), open ' +
+      (ip ? '<b>http://' + esc(ip) + ':' + esc(location.port || 80) + '</b>' : 'this tablet\'s address (Settings ⚙ → More → Use it from your phone)') +
+      ' in Chrome or Safari, go to Settings ⚙ → Google, paste the Client ID and secret and tap Save codes. Then come back to this tablet and tap Sign in with Google.</div>';
   }
   function setWall(on) { try { localStorage.setItem('hubWall', on ? '1' : '0'); } catch (e) {} }
 
@@ -1932,15 +1956,17 @@
       return h;
     }
     h += '<h3>Connect Google Calendar and the shopping list</h3>' +
-      '<div class="help">One-time setup, about 10 minutes. Do it on a computer, then type the two codes in here.<ol>' +
+      '<div class="help">One-time setup, about 10 minutes. Do it on a computer, then paste the two codes in here.<ol>' +
       '<li>Go to <b>console.cloud.google.com</b>, sign in with your Google account and create a project called "Home hub".</li>' +
       '<li>APIs &amp; Services → Library: turn on <b>Google Calendar API</b> and <b>Google Tasks API</b>.</li>' +
       '<li>APIs &amp; Services → OAuth consent screen: choose <b>External</b>, app name "Home hub", your email. Add yourself as a test user. Then press <b>Publish app</b> (otherwise Google logs the hub out every 7 days).</li>' +
       '<li>APIs &amp; Services → Credentials → Create credentials → OAuth client ID → <b>Desktop app</b>. Copy the Client ID and Client secret here.</li>' +
       '<li>Back here, tap <b>Sign in with Google</b> on the tablet itself. Google will warn that the app isn\'t verified — that\'s expected for your own app: tap Advanced → Go to Home hub.</li></ol></div>' +
+      googleFromMacTip() +
       '<label class="block">Client ID<input id="gId" placeholder="…apps.googleusercontent.com" autocomplete="off" autocapitalize="off"></label>' +
       '<label class="block">Client secret ' + (g.configured ? '<span class="muted">(saved)</span>' : '') + '<input id="gSecret" type="password" placeholder="' + (g.configured ? 'leave empty to keep it' : '') + '" autocomplete="off"></label>' +
-      '<div class="row"><button class="btn" data-g-save-client>Save codes</button>' + (g.configured ? '<button class="btn primary big" data-g-signin>Sign in with Google</button>' : '') + '</div>' +
+      '<div class="row"><button class="btn" data-g-save-client>Save codes</button>' + (g.configured && onTablet() ? '<button class="btn primary big" data-g-signin>Sign in with Google</button>' : '') + '</div>' +
+      (g.configured && !onTablet() ? '<div class="sub">Codes saved. Now on the <b>tablet</b>: Settings ⚙ → Google → <b>Sign in with Google</b> (Google only lets the tablet itself finish signing in).</div>' : '') +
       (g.error ? '<div class="error">' + esc(g.error) + '</div>' : '');
     return h;
   }
@@ -2092,7 +2118,7 @@
       b.disabled = true; b.textContent = 'Checking…';
       return api('POST', '/api/update').then(function (r) {
         toast(r.changed ? 'Updated. Restarting…' : 'Already up to date');
-        if (r.changed) setTimeout(function () { location.reload(); }, 15000);
+        if (r.changed) { closeSheets(); setTimeout(safeReload, 15000); }
       }, fail).then(function () { b.disabled = false; b.textContent = 'Check for updates'; });
     }
   });
@@ -2139,7 +2165,7 @@
   function connect() {
     var es = new EventSource('/api/events');
     // After an update the hub restarts with new screens: reload to show them (and fetch everything again).
-    on(es, 'hello', function (h) { if (state.build && h.build && h.build !== state.build) location.reload(); else if (state.build) load(); });
+    on(es, 'hello', function (h) { if (state.build && h.build && h.build !== state.build) safeReload(); else if (state.build) load(); });
     on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); });
     on(es, 'remove', function (d) { delete state.devices[d.id]; queueRender(); });
     on(es, 'scan', function (s) { state.scan = s; renderScan(); if (!s.running) queueRender(); });
@@ -2189,5 +2215,5 @@
   setInterval(tick, 10000);
   setInterval(function () { if (state.page === 'home') { renderToday(); renderShopCard(); } }, 60000);
   // Reload once a day so the page never gets stale on the wall.
-  setTimeout(function () { location.reload(); }, 24 * 3600 * 1000);
+  setTimeout(safeReload, 24 * 3600 * 1000);
 })();

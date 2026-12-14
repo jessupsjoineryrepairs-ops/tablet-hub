@@ -162,7 +162,7 @@ It needs your own free Google "app" so the hub can sign in. One-time setup, abou
    **Publish app** → Confirm (it should say *In production*). Without that, Google logs the hub out every 7 days.
 5. Google Auth Platform → **Clients** → **Create client** (older screens: *Credentials → Create credentials → OAuth
    client ID*), type **Desktop app**, name "Home hub tablet" → Create. Copy the **Client ID** and **Client secret**.
-6. On the tablet: Settings ⚙ → Google: paste both, tap **Save codes**, then **Sign in with Google**. It opens a Chrome
+6. Paste both codes into the hub: easiest from the Mac itself. Open `http://<tablet-address>:8080` in its browser (the address is in Settings ⚙ → More → Use it from your phone), go to Settings ⚙ → Google, paste both and tap **Save codes**. Then, **on the tablet**, Settings ⚙ → Google → **Sign in with Google**. It opens a Chrome
    window (do this before pinning the tablet, or unpin it first: a pinned tablet can't open another window). Choose your account. Google warns *"Google hasn't verified
    this app"*: that's expected, because it's your own app. Tap **Advanced → Go to Home hub** and allow access. Chrome then
    shows *Signed in ✓*; switch back to the hub.
