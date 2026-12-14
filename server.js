@@ -169,6 +169,7 @@ const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
   const p = u.pathname;
   try {
+    if (p === '/api/build' && req.method === 'GET') return send(res, 200, { build: BUILD });
     if (p === '/api/state' && req.method === 'GET') return send(res, 200, snapshotState());
 
     // ---- Settings PIN ----
