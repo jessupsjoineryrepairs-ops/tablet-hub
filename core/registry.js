@@ -45,8 +45,15 @@ class Registry extends EventEmitter {
   }
 
   // Add or update a device from a scan. `found` = { id, adapter, kind, ip, name, ... }
+  // Brands the hub leaves completely alone: not added, checked or controlled.
+  setOff(names) {
+    this.off = new Set(names || []);
+    for (const dev of this.list()) if (this.off.has(dev.adapter)) this.action(dev.id, 'forget');
+  }
+
   upsert(found) {
     if (!found || !found.id) return null;
+    if (this.off && this.off.has(found.adapter)) return null;
     let dev = this.devices.get(found.id);
     const isNew = !dev;
     if (isNew) {
@@ -135,7 +142,7 @@ class Registry extends EventEmitter {
   }
 
   async refreshAll() {
-    const devs = this.list().filter((d) => d.adapter !== 'unknown' && !d.parentId);
+    const devs = this.list().filter((d) => d.adapter !== 'unknown' && !d.parentId && !(this.off && this.off.has(d.adapter)));
     await Promise.all(devs.map((d) => this.refresh(d)));
   }
 

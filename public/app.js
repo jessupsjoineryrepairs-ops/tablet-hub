@@ -1694,6 +1694,14 @@
         '<div class="field-grid"><label>Look for new devices every<select id="scanEvery">' + opt(5, '5 minutes', s.scanEveryMinutes) + opt(15, '15 minutes', s.scanEveryMinutes) + opt(60, 'hour', s.scanEveryMinutes) + opt(360, '6 hours', s.scanEveryMinutes) + '</select></label>' +
         '<label>Network to scan (empty = automatic)<input id="subnet" value="' + esc(s.subnet || '') + '" placeholder="for example 192.168.1" inputmode="decimal"></label></div>' +
         '<div class="row"><button class="btn primary" data-save-general>Save</button></div>';
+      var seen = {};
+      Object.keys(state.devices).forEach(function (k) { seen[state.devices[k].adapter] = 1; });
+      var offB = s.offBrands || [];
+      var shownBrands = (state.brands || []).filter(function (b) { return seen[b.name] || offB.indexOf(b.name) >= 0; });
+      h += '<h3>Brands</h3><div class="sub">Untick a brand to make the hub leave it completely alone: it stops checking and controlling those devices, and they stay in their own app. Useful when the hub gets in the way, e.g. of a Twinkly light show.</div>' +
+        (shownBrands.length ? shownBrands.map(function (b) {
+          return '<label class="check-inline"><input type="checkbox" data-brand="' + esc(b.name) + '"' + (offB.indexOf(b.name) < 0 ? ' checked' : '') + '> ' + esc(b.label) + '</label>';
+        }).join('') + '<div class="row"><button class="btn primary" data-save-brands>Save brands</button></div>' : '<div class="muted">No devices found yet.</div>');
       var hidden = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.hidden; });
       h += '<h3>Hidden devices</h3>' + (hidden.length ? hidden.map(function (d) { return '<div class="set-row"><div>' + esc(d.name) + '</div><button class="btn" data-unhide="' + esc(d.id) + '">Show again</button></div>'; }).join('') : '<div class="muted">None</div>');
     } else if (tab === 'google') {
@@ -1894,6 +1902,10 @@
       var list = ce.order.filter(function (id) { return ce.on.indexOf(id) >= 0; });
       return api('POST', '/api/settings', { wallCameras: list }).then(function () { state.camEdit = null; toast('Camera wall saved'); }, fail);
     }
+    if (b.hasAttribute('data-save-brands')) {
+      var off = [].slice.call(document.querySelectorAll('[data-brand]')).filter(function (x) { return !x.checked; }).map(function (x) { return x.getAttribute('data-brand'); });
+      return api('POST', '/api/settings', { offBrands: off }).then(function () { load().then(renderSettings); toast(off.length ? 'Saved. The hub now leaves ' + off.length + ' brand' + (off.length > 1 ? 's' : '') + ' alone.' : 'Saved'); }, fail);
+    }
     if (b.hasAttribute('data-save-arlo')) {
       var v = $('arloDirect').value;
       return api('POST', '/api/settings', { arloDirect: v === 'auto' ? null : v === 'yes' }).then(function () { toast('Saved'); }, fail);
@@ -1969,7 +1981,7 @@
     return fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) {
       state.devices = {};
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
-      state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.version = s.version; state.accounts = s.accounts || [];
+      state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.version = s.version; state.accounts = s.accounts || []; state.brands = s.brands || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {};
       state.security = s.security || { pin: false };
       var firstVoice = !state.voice;

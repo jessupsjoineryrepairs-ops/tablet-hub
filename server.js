@@ -28,6 +28,7 @@ const PUBLIC = path.join(__dirname, 'public');
 const VERSION = require('./package.json').version;
 
 const registry = new Registry(adapters);
+registry.setOff(store.load().settings.offBrands);
 const automation = new Automation(registry);
 const weather = new Weather();
 const live = new Live(registry);
@@ -71,7 +72,9 @@ async function runScan() {
   Object.assign(scanState, { running: true, progress: 0, message: 'Looking for devices…' });
   broadcast('scan', scanState);
   try {
-    const found = await discovery.scan(adapters, store.load().settings, (e) => {
+    const off = new Set(store.load().settings.offBrands || []);
+    const using = Object.fromEntries(Object.entries(adapters).filter(([k, a]) => !off.has(a.name || k)));
+    const found = await discovery.scan(using, store.load().settings, (e) => {
       if (e.phase === 'start') Object.assign(scanState, { localIp: e.localIp, subnet: e.subnet });
       if (e.phase === 'sweep') { scanState.progress = e.pct; scanState.message = 'Checking the network… ' + e.pct + '%'; broadcast('scan', scanState); }
       if (e.phase === 'identify') { scanState.message = 'Working out what everything is…'; broadcast('scan', scanState); }
@@ -142,6 +145,7 @@ function snapshotState() {
     automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
     live: live.view(), security: { pin: security.hasPin() },
     weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(),
+    brands: Object.values(adapters).filter((a) => a.name && a.label && !a.account).map((a) => ({ name: a.name, label: a.label })),
     accounts: Object.values(adapters).filter((a) => a.account).map((a) => ({
       name: a.name, label: a.label, connected: a.isConnected(), fields: a.loginFields, help: a.help || null,
     })),
@@ -401,6 +405,11 @@ const server = http.createServer(async (req, res) => {
       for (const k of allowed) if (k in body) db.settings[k] = body[k];
       if (['auto', 'light', 'dark'].indexOf(body.theme) >= 0) db.settings.theme = body.theme;
       if (body.chimeVolume != null && !isNaN(body.chimeVolume)) db.settings.chimeVolume = Math.max(0, Math.min(1, Number(body.chimeVolume)));
+      if (Array.isArray(body.offBrands)) {
+        const names = new Set(Object.values(adapters).map((a) => a.name));
+        db.settings.offBrands = body.offBrands.map(String).filter((n) => names.has(n));
+        registry.setOff(db.settings.offBrands);
+      }
       if (body.arloDirect === null || typeof body.arloDirect === 'boolean') db.settings.arloDirect = body.arloDirect;
       if (body.wallCameras === null || Array.isArray(body.wallCameras)) db.settings.wallCameras = body.wallCameras ? body.wallCameras.map(String).slice(0, 30) : null;
       if (Array.isArray(body.rooms)) db.rooms = body.rooms.map((r) => String(r).trim().slice(0, 40)).filter(Boolean).slice(0, 30);

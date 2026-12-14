@@ -19,6 +19,9 @@ const DEFAULTS = {
     theme: 'auto', // 'auto' = light by day, dark during the night hours; or 'light' / 'dark'
     chimeVolume: 0.8,
     arloDirect: null, // Cameras tab opens Arlo's website straight away (null = when Arlo is the only camera)
+    // Brands the hub leaves completely alone. Twinkly is off by default: the light show runs it from elsewhere,
+    // and the hub logging in to a Twinkly cuts off whatever else is controlling it.
+    offBrands: process.env.HUB_OFF_BRANDS != null ? process.env.HUB_OFF_BRANDS.split(',').filter(Boolean) : ['twinkly'],
     wallCameras: null, // camera ids in the order shown on the camera wall (null = all)
   },
   rooms: ['Living room', 'Kitchen', 'Bedroom', 'Outside'],
