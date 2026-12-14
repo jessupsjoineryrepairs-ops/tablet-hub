@@ -1751,7 +1751,9 @@
           opt('auto', 'Go straight to Arlo if it\'s my only camera', ad) + opt('yes', 'Always go straight to Arlo', ad) + opt('no', 'Show the camera wall (with an Arlo tile)', ad) +
           '</select></label><label>Open Arlo with<select id="arloOpen">' +
           opt('web', 'Arlo\'s website', s.arloOpen || 'web') + opt('app', 'The Arlo app (if the website gets stuck)', s.arloOpen || 'web') +
-          '</select></label></div><div class="sub">The Arlo app only opens while the hub isn\'t pinned: Android\'s pinning stops other apps opening.</div><div class="row"><button class="btn primary" data-save-arlo>Save</button><button class="btn" data-arlo-web>Open Arlo now</button></div>';
+          '</select></label></div><div class="sub">The Arlo app only opens while the hub isn\'t pinned: Android\'s pinning stops other apps opening.</div><div class="row"><button class="btn primary" data-save-arlo>Save</button><button class="btn" data-arlo-web>Open Arlo now</button></div>' +
+          '<div class="sub" style="margin-top:14px"><b>Want the 3 live views right inside the hub?</b> That needs the hub to log in to Arlo itself. Arlo blocked that earlier today; it can be a temporary block, so it\'s worth one try. Use the same email and password as the Arlo app. If it works, the Cameras tab shows your cameras live.</div>' +
+          '<div class="row"><button class="btn primary" data-acct-on="arlo">Show Arlo in the hub (log in)</button></div>';
       }
       h += '<h3>Doorbell</h3><div class="sub">When the Arlo doorbell rings, the tablet wakes, plays a chime and shows who\'s there (also on any phone with this page open).</div>' +
         '<label class="block">Chime volume<input id="chimeVol" type="range" min="0" max="1" step="0.1" value="' + esc(s.chimeVolume != null ? s.chimeVolume : 0.8) + '"></label>' +
