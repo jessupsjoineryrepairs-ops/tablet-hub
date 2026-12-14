@@ -43,8 +43,8 @@ their sensors, Amazon Echo, LG TVs (not yet supported).
 Do these in order. Steps 1–8 take about half an hour, most of it waiting for downloads.
 
 1. **Start fresh.** Factory reset the tablet (Settings → General management → Reset → Factory data reset) and go
-   through the welcome screens: connect to your home Wi-Fi. A Google account is needed for the Play Store (step 5); a
-   spare or family account is fine. Then Settings → Software update → Download and install, until it says it's up to date.
+   through the welcome screens: connect to your home Wi-Fi. Sign in with a Google account when asked (it keeps Chrome and
+   the Play Store updated); a spare or family account is fine. Then Settings → Software update → Download and install, until it says it's up to date.
 2. **Install F-Droid** (an app store): open the tablet's browser, go to **f-droid.org**, tap *Download F-Droid* and open
    the file. Allow "install unknown apps" for the browser when asked.
 3. In F-Droid, install **Termux** and **Termux:Boot**. Don't use the Play Store version of Termux: it's out of date and
@@ -60,44 +60,55 @@ Do these in order. Steps 1–8 take about half an hour, most of it waiting for d
    If you see `library "libcrypto…" not found`, Termux wasn't up to date: type `pkg upgrade -y`, then the line above again.
    Then: Android Settings → Apps → Termux → Battery → **Unrestricted** (on some tablets "Don't optimise"), so Android
    doesn't stop it.
-5. **Install Fully Kiosk Browser** from the Play Store (the free version is enough). Open it; when it asks, allow it to
-   use the microphone. Then open Fully's settings (swipe in from the left edge → Settings) and set:
+5. **Show the hub full-screen.** Either way works; Chrome is free.
+
+   **A. Chrome (free).**
+   1. Open **Chrome**, go to `localhost:8080`. When it asks to use the **microphone**, tap **Allow** (if it doesn't ask:
+      tap the icon left of the address → Permissions → Microphone → Allow).
+   2. Chrome ⋮ menu → **Add to Home screen** (or **Install app**) → Add. Open the hub from that icon from now on: it runs
+      full-screen, without the address bar.
+   3. Tap the screen once after it opens: Chrome only plays the doorbell chime and spoken replies after a touch.
+   4. **Keep the screen on:** Settings → About tablet → Software information → tap **Build number** 7 times
+      ("Developer mode turned on"), then Settings → **Developer options** (at the bottom) → **Stay awake**: on. The
+      screen then never sleeps while it's charging; the hub dims itself at night.
+
+   **B. Fully Kiosk Browser** (Play Store: *Fully Kiosk Browser & Lockdown*). Its microphone and JavaScript Interface
+   settings need **Fully PLUS** (a one-off licence of about NZ$15; without it they show a watermark). With PLUS, open
+   Fully's settings (swipe in from the left edge → Settings) and set:
    - Web Content Settings → Start URL: `http://localhost:8080`
    - Web Content Settings → **Autoplay videos**: on, and **Autoplay audio**: on (for the doorbell chime)
-   - Web Content Settings → **Enable Microphone Access**: on (for "Hey Nova"). If you missed the question, it's at
-     Android Settings → Apps → Fully Kiosk Browser → Permissions → Microphone → Allow.
-   - Web Browsing Settings → **Enable JavaScript Interface**: on (lets the doorbell and "Hey Nova" wake the screen, and lets it talk back)
-   - Web Zoom and Scaling → Enable zoom: off
-   - Advanced Web Settings → Enable pull to refresh: off, so swiping doesn't reload the page
+   - Web Content Settings → **Enable Microphone Access**: on, and allow the microphone when Android asks
+   - Web Browsing Settings → **Enable JavaScript Interface**: on (lets the doorbell and "Hey Nova" wake the screen and talk back)
+   - Web Zoom and Scaling → Enable zoom: off; Advanced Web Settings → Enable pull to refresh: off
    - Device Management → **Keep screen on**: on, and **Launch on boot**: on
-   - Motion detection (wakes the screen when you walk up): on, if you want it
-6. **Make the hub the tablet's home screen:** Android Settings → Apps → ⋮ (top right) → **Default apps** → **Home app** →
-   **Fully Kiosk Browser**. Now pressing Home, or restarting the tablet, always brings back the hub.
-7. **Lock the hub on screen so the kids can't leave it (free, built into Android):**
+   - Then make it the home screen: Android Settings → Apps → ⋮ → **Default apps** → **Home app** → Fully Kiosk Browser.
+   - Fully PLUS also has its own **Kiosk Mode** with a PIN, which stays locked after a restart; use that instead of step 6.
+6. **Lock the hub on screen so the kids can't leave it (free, built into Android):**
    1. Settings → Display → Navigation bar → **Buttons** (pinning is easiest with the three buttons).
    2. Settings → Lock screen → Screen lock type → **PIN**, and choose a PIN the kids don't know.
    3. Settings → Biometrics and security → Other security settings → **Pin windows**: on, and inside it,
       **Ask for PIN before unpinning**: on. (Older tablets: Settings → Lock screen and security → Other security settings.)
-   4. Open Fully (the hub), tap the **Recents** button (|||), tap the Fully icon at the top of its preview, then **Pin this app**.
+   4. Open the hub (from its home-screen icon), tap the **Recents** button (|||), tap the hub's icon at the top of its
+      preview, then **Pin this app**.
 
    Now the Home, Recents and notification buttons do nothing. **To get out:** hold **Back** and **Recents** together,
    then enter your PIN. Things to know:
-   - Pinning ends when the tablet restarts (after an update or a long power cut). Because Fully is the home app the hub
-     comes back by itself; just pin it again (step 7.4).
+   - Pinning ends when the tablet restarts (after an update or a long power cut). The hub itself starts again by itself,
+     but with Chrome the tablet opens on the Samsung home screen: tap the hub icon, tap the screen once, and pin it
+     again (step 6.4).
    - While pinned, the hub can't open other apps (such as the Arlo app button in a camera window).
-   - The screen-lock PIN rarely shows: with *Keep screen on* the tablet doesn't lock itself. If it ever does, unlock it
-     and the hub is still there, still pinned.
-   - Fully's paid **Kiosk Mode** (Fully Plus, a one-off licence of about NZ$15 per tablet) does the same job and stays
-     locked after a restart, if you'd rather not re-pin.
-8. **Lock the hub's settings too:** in the hub, Settings ⚙ → More → **Settings PIN**. After that the kids can still
+   - The screen-lock PIN rarely shows, because the screen stays on. If it ever does, unlock it and the hub is still
+     there, still pinned.
+   - With Chrome, the doorbell and "Hey Nova" can't switch the screen on, which doesn't matter while it's always on.
+7. **Lock the hub's settings too:** in the hub, Settings ⚙ → More → **Settings PIN**. After that the kids can still
    use everything (lights, scenes, voice, cameras, shopping, calendar), but Settings and renaming, hiding or removing a
    device ask for the PIN. Closing Settings locks them again. Forgot it? Unpin the tablet, open Termux and type
    `node tablet-hub/tools/reset-pin.js`.
-9. **Look after the battery.** A tablet plugged in all the time can swell. If your tablet has
+8. **Look after the battery.** A tablet plugged in all the time can swell. If your tablet has
    Settings → Battery → **Protect battery** (stops charging at 85%), turn it on. If not, plug the
    charger into a smart plug and let the hub switch it on and off.
 
-Just trying it out? Open Chrome on the tablet and go to `http://localhost:8080` instead of steps 5–7.
+Just trying it out? Open Chrome on the tablet and go to `http://localhost:8080`.
 
 ## The home page
 
@@ -148,8 +159,8 @@ It needs your own free Google "app" so the hub can sign in. One-time setup, abou
    Then press **Publish app** (→ *In production*). Without that, Google logs the hub out every 7 days.
 4. **APIs & Services → Credentials → Create credentials → OAuth client ID**, type **Desktop app**. Copy the
    **Client ID** and **Client secret**.
-5. On the tablet: Settings ⚙ → Google: paste both, tap **Save codes**, then **Sign in with Google**. Google doesn't
-   allow signing in inside Fully Kiosk, so this opens Chrome. Choose your account. Google warns *"Google hasn't verified
+5. On the tablet: Settings ⚙ → Google: paste both, tap **Save codes**, then **Sign in with Google**. It opens a Chrome
+   window (do this before pinning the tablet, or unpin it first: a pinned tablet can't open another window). Choose your account. Google warns *"Google hasn't verified
    this app"*: that's expected, because it's your own app. Tap **Advanced → Go to Home hub** and allow access. Chrome then
    shows *Signed in ✓*; switch back to the hub.
 6. Choose which calendars to show and the name of the shopping list (default "Shopping"; the hub makes it if it doesn't
@@ -213,7 +224,7 @@ A bubble at the bottom of the screen shows what it heard and what it did, and it
   while the doorbell is showing. The tablet counts as "the wall tablet" because it opens `http://localhost:8080`;
   to make another screen listen, turn on *This screen is the wall tablet* in Settings ⚙ → Assistant on that screen.
 - **On your phone,** tap **Talk** and then the microphone (in Chrome), or type, or use your keyboard's microphone key.
-- **Not hearing you?** Check Fully's microphone settings (above). Settings ⚙ → Assistant shows the listening status
+- **Not hearing you?** Check that the browser may use the microphone (step 5 above). Settings ⚙ → Assistant shows the listening status
   and the last thing it heard. The *Try it* box there lets you type a command to test what it understands.
   The tablet's microphone works best within 3–4 metres. In a noisy room, say the name a little louder.
 
