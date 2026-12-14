@@ -2170,6 +2170,19 @@
   var renderQueued = false;
   function queueRender() { if (renderQueued) return; renderQueued = true; setTimeout(function () { renderQueued = false; render(); }, 150); }
   function on(es, name, fn) { es.addEventListener(name, function (e) { try { fn(JSON.parse(e.data)); } catch (er) { console.error(er); } }); }
+  // Safety net for screens whose live connection dropped (a sleeping laptop, a background tab): every 10 seconds,
+  // and as soon as the tab is shown again, ask the hub which version it is and reload if it changed.
+  var staleSince = 0;
+  function checkBuild() {
+    if (!state.build) return;
+    fetch('/api/build', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.build || j.build === state.build) { staleSince = 0; return; }
+      if (!staleSince) staleSince = Date.now();
+      if (!busyTyping() || Date.now() - staleSince > 60000) location.reload(); // don't wait forever on an open window
+    }, function () {});
+  }
+  setInterval(checkBuild, 10000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) checkBuild(); });
   function connect() {
     var es = new EventSource('/api/events');
     // After an update the hub restarts with new screens: reload to show them (and fetch everything again).
