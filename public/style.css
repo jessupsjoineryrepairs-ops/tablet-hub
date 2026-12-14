@@ -511,3 +511,5 @@ body.night .page-home { background: transparent; }
 .cam-tile.arlo-offer .arlo-btns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
 .cam-tile.arlo-offer .btn { color: #18212b; }
 .cam-tile.arlo-offer .btn.primary { color: #fff; }
+.room-card.room-new { border-style: dashed; display: flex; flex-direction: column; justify-content: center; }
+.room-card.room-new .rn { color: var(--brand); }

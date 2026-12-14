@@ -1206,7 +1206,7 @@
         var st = roomStatus(x);
         return '<button class="card room-card' + (st.on ? ' lit' : '') + '" data-room="' + esc(x.id) + '">' + roomIcon(x.id === '*' ? '*' : x.name) +
           '<div class="rn">' + esc(x.name) + '</div><div class="rs">' + esc(st.text) + '</div></button>';
-      }).join('') + '</div>';
+      }).join('') + '<button class="card room-card room-new" data-room-new><div class="rn">+ Add a room</div><div class="rs">Type its name</div></button></div>';
       if (!visibleDevices().length) {
         h += state.scan.running ? '<div class="empty">Looking for devices on your Wi-Fi…<br>This takes about 20 seconds.</div>'
           : '<div class="empty">No devices found yet.<br>Make sure they are switched on and on the same Wi-Fi as this tablet, then tap the scan button at the top.</div>';
@@ -1219,7 +1219,8 @@
     var anyOn = r.devs.some(function (d) { return has(d, 'onoff') && (d.kind === 'light' || d.kind === 'plug') && isOn(d); });
     h = '<div class="page-head"><button class="back-btn" data-room-back>‹ Rooms</button><h2>' + esc(r.name) + '</h2>' +
       '<span class="chip' + (st.on ? ' warn' : '') + '" style="margin-left:12px">' + esc(st.text) + '</span><span class="spacer"></span>' +
-      (anyOn ? '<button class="btn" data-room-off>Lights and plugs off</button>' : '') + '</div>';
+      (anyOn ? '<button class="btn" data-room-off>Lights and plugs off</button>' : '') +
+      (r.id !== '*' && r.id !== '-' ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>';
     var taken = {}, groups = [];
     KIND_GROUPS.forEach(function (g) {
       var items = r.devs.filter(function (d) { return !taken[d.id] && g[1](d); });
@@ -1251,6 +1252,20 @@
     var b;
     if ((b = e.target.closest('[data-room]'))) { state.room = b.getAttribute('data-room'); $('pg-rooms').scrollTop = 0; return renderRooms(); }
     if (e.target.closest('[data-room-back]')) { state.room = null; return renderRooms(); }
+    if (e.target.closest('[data-room-new]')) {
+      var name = (window.prompt('Name of the new room (for example Front lounge):') || '').trim();
+      if (!name) return;
+      if (state.rooms.some(function (x) { return x.toLowerCase() === name.toLowerCase(); })) return toast(name + ' is already a room');
+      return api('POST', '/api/settings', { rooms: state.rooms.concat([name]) }).then(function () { if (state.rooms.indexOf(name) < 0) state.rooms = state.rooms.concat([name]); renderRooms(); toast('Added ' + name + '. Tap a device → Room to put it there.'); }, fail);
+    }
+    if (e.target.closest('[data-room-rm]')) {
+      var gone = state.room;
+      if (!window.confirm('Remove the room "' + gone + '"? Its devices move to "No room yet".')) return;
+      var moved = visibleDevices().filter(function (d) { return d.room === gone; });
+      return api('POST', '/api/settings', { rooms: state.rooms.filter(function (x) { return x !== gone; }) })
+        .then(function () { return Promise.all(moved.map(function (d) { return act(d.id, 'room', ''); })); })
+        .then(function () { state.rooms = state.rooms.filter(function (x) { return x !== gone; }); state.room = null; load().then(renderRooms); toast('Removed ' + gone); }, fail);
+    }
     if (e.target.closest('[data-others]')) { $('othersList').classList.toggle('hidden'); return; }
     if (e.target.closest('[data-room-off]')) {
       var r = roomList().filter(function (x) { return x.id === state.room; })[0];
