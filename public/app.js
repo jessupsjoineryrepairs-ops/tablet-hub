@@ -2060,7 +2060,7 @@
     return fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) {
       state.devices = {};
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
-      state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.version = s.version; state.accounts = s.accounts || []; state.brands = s.brands || [];
+      state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {};
       state.security = s.security || { pin: false };
       var firstVoice = !state.voice;
@@ -2080,6 +2080,8 @@
   function on(es, name, fn) { es.addEventListener(name, function (e) { try { fn(JSON.parse(e.data)); } catch (er) { console.error(er); } }); }
   function connect() {
     var es = new EventSource('/api/events');
+    // After an update the hub restarts with new screens: reload to show them (and fetch everything again).
+    on(es, 'hello', function (h) { if (state.build && h.build && h.build !== state.build) location.reload(); else if (state.build) load(); });
     on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); });
     on(es, 'remove', function (d) { delete state.devices[d.id]; queueRender(); });
     on(es, 'scan', function (s) { state.scan = s; renderScan(); if (!s.running) queueRender(); });

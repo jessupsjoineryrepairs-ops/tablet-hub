@@ -26,6 +26,12 @@ const HOST = process.env.HUB_HOST || '0.0.0.0';
 const POLL_MS = Number(process.env.HUB_POLL_MS || 10000);
 const PUBLIC = path.join(__dirname, 'public');
 const VERSION = require('./package.json').version;
+// Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
+const BUILD = (() => {
+  const h = require('crypto').createHash('sha1');
+  for (const f of ['index.html', 'app.js', 'style.css', 'voice.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  return h.digest('hex').slice(0, 12);
+})();
 
 const registry = new Registry(adapters);
 registry.setOff(store.load().settings.offBrands);
@@ -147,7 +153,7 @@ function serveStatic(req, res, pathname) {
 function snapshotState() {
   const db = store.load();
   return {
-    version: VERSION, devices: registry.list().map((d) => registry.publicView(d)),
+    version: VERSION, build: BUILD, devices: registry.list().map((d) => registry.publicView(d)),
     rooms: db.rooms, settings: db.settings, scan: scanState,
     automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
     live: live.view(), security: { pin: security.hasPin() },
@@ -187,6 +193,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/events' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
       res.write('retry: 3000\n\n');
+      res.write('event: hello\ndata: ' + JSON.stringify({ build: BUILD }) + '\n\n');
       clients.add(res);
       const ping = setInterval(() => res.write(': ping\n\n'), 25000);
       req.on('close', () => { clearInterval(ping); clients.delete(res); });
