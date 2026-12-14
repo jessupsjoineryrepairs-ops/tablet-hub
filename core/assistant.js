@@ -32,6 +32,8 @@ How to work:
 - Some actions (turning off a group's internet, disarming, removing a device, deleting a calendar event) are paused for the person to confirm on the screen. That's expected: if the tool result says they declined, accept it.
 - If a tool returns an error, say plainly what didn't work. Never claim something happened unless the tool result says it did.
 - The snapshot also has the weather station's current readings and today's forecast. Use it for "is it going to rain", "how cold is it", "what should I wear". Say temperatures as plain numbers of degrees.
+- The snapshot has a household memory. Use it so you know the family (partner, kids, pets, likes). When someone tells you about themselves or the family, or says "remember…", call remember, then confirm warmly in a few words. You can't recognise voices: "Who is talking" in the snapshot is only what someone told you. If it matters who is asking (e.g. "my calendar", "my bedroom") and it isn't known, ask "Who's that?" once; when they answer, call set_speaker (and remember them if new).
+- Sound like a warm, upbeat person, not a robot: natural contractions, a little personality, short sentences, no lists or markdown, because your reply is spoken aloud.
 - "Set a 5 minute timer" → set_timer (seconds). "Cancel the timer" → cancel_timer with the id from the snapshot. The snapshot lists running timers with seconds left.
 - You are also a general assistant: answer any question the family asks (facts, maths, spelling, recipes, conversions, ideas, trivia, "how do I...") briefly and directly, like a clever friend. For current events, prices, opening hours, sport results, or anything that may have changed, search the web instead of guessing.
 - Their joinery and repair business is called Jessups. Job and work-order lists are not connected to the hub yet, so if asked about jobs say they aren't connected yet; never invent jobs.
@@ -116,6 +118,21 @@ const TOOLS = [
     input_schema: { type: 'object', properties: { schedule_id: { type: 'string' } }, required: ['schedule_id'] },
   },
   {
+    name: 'remember',
+    description: 'Save something about the household so you remember it next time: a family member (name, who they are, age, likes), a preference ("Daniel likes the lounge warm at night"), or any fact the family tells you to remember. Keep it short. Use person for facts about one person.',
+    input_schema: { type: 'object', properties: { fact: { type: 'string' }, person: { type: 'string' } }, required: ['fact'] },
+  },
+  {
+    name: 'forget',
+    description: 'Delete a remembered fact by its id from the household memory in the snapshot.',
+    input_schema: { type: 'object', properties: { memory_id: { type: 'string' } }, required: ['memory_id'] },
+  },
+  {
+    name: 'set_speaker',
+    description: 'Record who is talking right now, after they say who they are ("it\'s Mia", "this is Dad") or you ask them. Use the name as it appears in the household memory.',
+    input_schema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
+  },
+  {
     name: 'set_timer',
     description: 'Start a countdown timer that shows on the hub screens and rings when it ends. Give the length in seconds (5 minutes = 300) and an optional short label such as "pasta".',
     input_schema: { type: 'object', properties: { seconds: { type: 'integer', minimum: 1, maximum: 86400 }, label: { type: 'string' } }, required: ['seconds'] },
@@ -161,6 +178,12 @@ const TOOLS = [
     input_schema: { type: 'object', properties: { event_id: { type: 'string' }, calendar_id: { type: 'string' } }, required: ['event_id', 'calendar_id'] },
   },
 ];
+
+function household() {
+  const db = store.load();
+  db.household = db.household || [];
+  return db.household;
+}
 
 function settings() {
   const db = store.load();
@@ -245,6 +268,12 @@ class Assistant {
         online: d.online, needs: d.needs || undefined, can: d.caps, state: st, options: Object.keys(opts).length ? opts : undefined,
       }));
     }
+    lines.push('', 'Household memory (things you were told to remember):');
+    const hh = household();
+    if (!hh.length) lines.push('(nothing yet)');
+    for (const x of hh) lines.push(JSON.stringify({ id: x.id, fact: x.fact, person: x.person || undefined }));
+    const sp = this._current && this._current.speaker;
+    lines.push(sp && Date.now() - sp.at < 15 * 60000 ? 'Who is talking: ' + sp.name + ' (they said so ' + Math.round((Date.now() - sp.at) / 60000) + ' min ago)' : 'Who is talking: not known');
     const a = this.automation.list();
     lines.push('', 'Scenes:');
     if (!a.scenes.length) lines.push('(none yet)');
@@ -336,6 +365,26 @@ class Assistant {
         await reg.action(dev.id, input.action, input.value === undefined ? null : input.value);
         const s = dev.state || {};
         return { done: describe(dev, input.action, input.value), state: { on: s.on, brightness: s.brightness, color: s.color, effect: s.effect, mode: s.mode, targetTemperature: s.targetTemperature, volume: s.volume } };
+      }
+      case 'remember': {
+        const h = household();
+        const fact = String(input.fact || '').trim().slice(0, 300);
+        if (!fact) throw new Error('Nothing to remember');
+        const person = input.person ? String(input.person).trim().slice(0, 40) : null;
+        if (!h.some((x) => x.fact.toLowerCase() === fact.toLowerCase())) h.push({ id: 'm' + Date.now().toString(36) + h.length, fact, person, at: Date.now() });
+        if (h.length > 200) h.shift();
+        store.save();
+        return { done: 'Remembered' };
+      }
+      case 'forget': {
+        const h = household(), i = h.findIndex((x) => x.id === input.memory_id);
+        if (i >= 0) { h.splice(i, 1); store.save(); }
+        return { done: i >= 0 ? 'Forgotten' : 'No such memory' };
+      }
+      case 'set_speaker': {
+        const conv = this._current;
+        if (conv) conv.speaker = { name: String(input.name || '').slice(0, 40), at: Date.now() };
+        return { done: 'Noted' };
       }
       case 'set_timer': {
         if (!this.timers) throw new Error('Timers aren\'t available');
@@ -442,6 +491,7 @@ class Assistant {
     if (!text) throw new Error('Say or type something first');
     this._client(); // fail early (no key) before anything is added to the conversation
     const conv = this._conv(convId || 'tablet');
+    this._current = conv;
     if (conv.pending) {
       // A new request instead of answering yes/no counts as "no".
       await this._finishPending(conv, false);

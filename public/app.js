@@ -936,10 +936,8 @@
     $('chatSend').disabled = chatBusy;
   }
   function speakOn() { return useClaude() ? state.assistant.speak !== false : !state.voice || state.voice.speak !== false; }
-  function speak(text) {
-    if (!text || !speakOn()) return;
-    // Don't let the wall tablet hear its own voice.
-    if (window.HubVoice) HubVoice.muteFor(900 + text.length * 75);
+  var speakAudio = null;
+  function browserSpeak(text) {
     try {
       if (window.fully && window.fully.textToSpeech) return window.fully.textToSpeech(text);
       if (window.speechSynthesis) {
@@ -949,6 +947,28 @@
         window.speechSynthesis.speak(u);
       }
     } catch (e) {}
+  }
+  function speak(text) {
+    if (!text || !speakOn()) return;
+    // Don't let the wall tablet hear its own voice.
+    if (window.HubVoice) HubVoice.muteFor(900 + text.length * 75);
+    // A natural cloud voice when a Deepgram key is saved; the tablet's built-in voice if that fails.
+    if (state.voice && state.voice.cloudKey && speak.cloudOk !== false) {
+      if (speakAudio) { try { speakAudio.pause(); } catch (e) {} }
+      fetch('/api/voice/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text }) })
+        .then(function (r) { if (!r.ok) throw new Error('voice ' + r.status); return r.blob(); })
+        .then(function (b) {
+          var a = new Audio(URL.createObjectURL(b));
+          a.volume = state.voice.volume != null ? Math.min(1, state.voice.volume) : 1;
+          speakAudio = a;
+          a.onloadedmetadata = function () { if (window.HubVoice && isFinite(a.duration)) HubVoice.muteFor(a.duration * 1000 + 600); };
+          a.onended = function () { URL.revokeObjectURL(a.src); };
+          return a.play();
+        })
+        .catch(function () { speak.cloudOk = false; setTimeout(function () { speak.cloudOk = true; }, 120000); browserSpeak(text); });
+      return;
+    }
+    browserSpeak(text);
   }
   function handleReply(r) {
     chatBusy = false;
@@ -2207,6 +2227,7 @@
         '<label class="check-inline"><input id="vWall" type="checkbox"' + (isWall() ? ' checked' : '') + '> This screen is the wall tablet</label>' +
         '<label class="check-inline"><input id="vSpeak" type="checkbox"' + (V.speak !== false ? ' checked' : '') + '> Read replies out loud</label>' +
         '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Wake the screen when spoken to</label>' +
+        '<label style="margin-top:14px">Nova\'s voice (needs the cloud speech key below)<select id="vVoice">' + [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']].map(function (o) { return '<option value="' + o[0] + '"' + (V.ttsVoice === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
         '<label style="margin-top:14px">Cloud speech key (Deepgram) ' + (V.cloudKey ? '<span class="muted">(saved: commands are understood in the cloud)</span>' : '<span class="muted">(optional, makes commands much more accurate)</span>') + '<input id="vKey" type="password" placeholder="' + (V.cloudKey ? 'leave empty to keep it' : 'paste key from deepgram.com') + '" autocomplete="off"></label>' +
         '<label class="check-inline"><input id="vAny" type="checkbox"' + (V.anyWords ? ' checked' : '') + '> Listen for any words <span class="muted small">(slower, more mistakes)</span></label>' +
         '<div class="row"><button class="btn primary" data-save-voice>Save name and key</button></div>' +
@@ -2403,7 +2424,7 @@
     if (b.hasAttribute('data-save-voice')) {
       var wasWall = isWall();
       setWall($('vWall').checked);
-      return api('POST', '/api/voice/settings', { name: $('vName').value, enabled: $('vEnabled').checked, speak: $('vSpeak').checked, wakeScreen: $('vWake').checked, anyWords: $('vAny').checked, deepgramKey: $('vKey').value.trim() || undefined }).then(function (r) {
+      return api('POST', '/api/voice/settings', { name: $('vName').value, enabled: $('vEnabled').checked, speak: $('vSpeak').checked, wakeScreen: $('vWake').checked, anyWords: $('vAny').checked, deepgramKey: $('vKey').value.trim() || undefined, ttsVoice: $('vVoice') ? $('vVoice').value : undefined }).then(function (r) {
         state.voice = r; toast('Saved. Say "Hey ' + r.name + '"');
         if (window.HubVoice) {
           if (!isWall() || r.enabled === false) HubVoice.stop();
