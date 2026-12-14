@@ -119,6 +119,23 @@ class Registry extends EventEmitter {
     return dev;
   }
 
+  // After a scan: remove leftover copies nobody set up. An unpaired, unnamed device with no room that this scan
+  // didn't find goes if another device of the same brand now answers at its address (the same thing under a new id),
+  // or if it hasn't been seen for a day. Anything paired, renamed or put in a room is kept.
+  pruneStale(foundIds) {
+    const removed = [];
+    const now = Date.now();
+    const found = this.list().filter((d) => foundIds.has(d.id));
+    for (const dev of this.list()) {
+      if (foundIds.has(dev.id) || dev.parentId || dev.adapter === 'unknown') continue;
+      const setUp = Object.keys(dev.config || {}).length || dev.room || (dev.name && dev.name !== dev.defaultName) || dev.hidden;
+      if (setUp || dev.needs !== 'pair') continue;
+      const twin = found.some((d) => d.adapter === dev.adapter && d.ip === dev.ip);
+      if (twin || now - (dev.lastSeen || 0) > 24 * 3600000) { this._drop(dev.id); removed.push(dev.id); }
+    }
+    return removed;
+  }
+
   get(id) { return this.devices.get(id); }
 
   list() {

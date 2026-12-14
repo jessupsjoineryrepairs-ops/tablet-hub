@@ -99,6 +99,7 @@ async function runScan() {
       if (d.adapter === 'unknown' && !unknownNow.has(d.id)) continue;
       registry.upsert(d);
     }
+    registry.pruneStale(new Set(found.map((d) => d.id))); // leftover unpaired copies (e.g. a third Nanoleaf)
     const known = found.filter((d) => d.adapter !== 'unknown').length;
     scanState.message = 'Found ' + known + ' device' + (known === 1 ? '' : 's') + ' I can control, and ' + unknownNow.size + ' other' + (unknownNow.size === 1 ? '' : 's') + '.';
     console.log('[scan] ' + scanState.message);

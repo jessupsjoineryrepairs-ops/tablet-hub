@@ -140,3 +140,21 @@ test('Arlo events: doorbell press and motion, repeats ignored', () => {
   arlo.events.off('motion', onMotion);
   assert.deepStrictEqual(got, ['bell arlo-xyz9', 'motion arlo-cam7']);
 });
+
+test('leftover unpaired copies are removed after a scan, set-up devices are kept', () => {
+  const os = require('os'), fs = require('fs'), path = require('path');
+  process.env.HUB_DATA_DIR = process.env.HUB_DATA_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'hub-prune-'));
+  const { Registry } = require('../core/registry');
+  const reg = new Registry({ nanoleaf: { name: 'nanoleaf', label: 'Nanoleaf' } });
+  const nl = (id, ip) => ({ id, adapter: 'nanoleaf', kind: 'light', ip, name: 'Nanoleaf' });
+  reg.upsert(nl('nanoleaf-aaa', '192.168.1.20'));
+  reg.upsert(nl('nanoleaf-bbb', '192.168.1.21'));
+  reg.upsert(nl('nanoleaf-old', '192.168.1.20')); // same light, old id
+  reg.upsert(nl('nanoleaf-kept', '192.168.1.21'));
+  for (const d of reg.list()) d.needs = 'pair';
+  reg.get('nanoleaf-kept').room = 'Lounge';
+  const removed = reg.pruneStale(new Set(['nanoleaf-aaa', 'nanoleaf-bbb']));
+  assert.deepStrictEqual(removed, ['nanoleaf-old']);
+  assert.ok(reg.get('nanoleaf-kept'));
+  for (const id of ['nanoleaf-aaa', 'nanoleaf-bbb', 'nanoleaf-kept']) reg._drop(id);
+});
