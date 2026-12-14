@@ -1436,7 +1436,9 @@
   function photoFocus(img, f) {
     var a = img.naturalWidth / Math.max(1, img.naturalHeight), sc = window.innerWidth / Math.max(1, window.innerHeight);
     f.fit = 1 - Math.min(a, sc) / Math.max(a, sc) > 0.2;
-    f.portrait = f.fit && a < sc; // tall photo: zoom in rather than show it small with blurred sides
+    f.portrait = f.fit && a < sc;
+    // Zoom until the photo is about 85% of the screen's width, but never crop away more than about 45% of its height.
+    f.zoom = Math.round(100 * Math.max(1.25, Math.min(0.85 * sc / a, 1.8))); // tall photo: zoom in rather than show it small with blurred sides
     return f;
   }
   function nextPhoto() {
@@ -1454,6 +1456,7 @@
         el.className = 'photo';
         el.style.setProperty('--img', 'url("' + url + '")');
         el.style.setProperty('--pos', focus.pos);
+        el.style.setProperty('--zoom', (focus.zoom || 140) + '%');
         el.style.setProperty('--py', (focus.py != null ? focus.py : 30) + '%');
         el.classList.toggle('fit', focus.fit);
         el.classList.toggle('zoom', !!focus.portrait);
