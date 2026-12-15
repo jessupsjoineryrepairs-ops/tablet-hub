@@ -896,7 +896,7 @@ body.night .wx-line { stroke: #8b7cff; } body.night .wx-area { fill: #8b7cff; }
 .ndial .small { font-size: 15px; fill: var(--muted); }
 .ncard-row { display: flex; justify-content: center; gap: 14px; margin: 4px 0 8px; }
 .ncard-row button { min-width: 84px; border: 0; border-radius: 16px; padding: 12px 0; background: var(--hover); color: var(--ink); font-size: 26px; font-weight: 600; }
-.ncard-chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 8px; }
+.ncard-chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 8px; max-height: 190px; overflow-y: auto; }
 .ncard-chips button { border: 0; border-radius: 999px; padding: 9px 16px; background: var(--hover); color: var(--ink); font-size: 15px; font-weight: 600; }
 .ncard-chips button.sel { background: var(--brand); color: #fff; }
 .ncard-sw { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 8px; }
