@@ -24,7 +24,7 @@ const CONFIRM_MS = 60000;
 
 function settings() {
   const db = store.load();
-  db.voice = Object.assign({ name: 'Nova', enabled: true, speak: true, volume: 1, wakeScreen: true, anyWords: false, aliases: [] }, db.voice || {});
+  db.voice = Object.assign({ name: 'Nova', enabled: true, speak: true, volume: 1, wakeScreen: true, anyWords: false, wakeSensitivity: 2, aliases: [] }, db.voice || {});
   return db.voice;
 }
 
@@ -145,7 +145,7 @@ class Voice extends EventEmitter {
   publicSettings() {
     const s = settings();
     return {
-      name: s.name, enabled: s.enabled, speak: s.speak, volume: s.volume, wakeScreen: s.wakeScreen, anyWords: s.anyWords,
+      name: s.name, enabled: s.enabled, speak: s.speak, volume: s.volume, wakeScreen: s.wakeScreen, anyWords: s.anyWords, wakeSensitivity: s.wakeSensitivity || 2,
       aliases: s.aliases, cloudKey: !!s.deepgramKey, cloudVoice: !!(s.deepgramKey || (store.load().assistant || {}).geminiKey), ttsVoice: (s.ttsVoice === 'aura-2-thalia-en' && !s.ttsPicked) ? 'gemini:Aoede' : (s.ttsVoice || 'gemini:Aoede'), model: this.modelInfo(), download: this.download, unheard: this.unheardNames(),
     };
   }
@@ -159,6 +159,7 @@ class Voice extends EventEmitter {
       if (unknown.length) throw new Error('The speech recogniser doesn\'t know the word "' + unknown[0] + '", so it would never hear it. Choose another name.');
       s.name = n;
     }
+    if ([1, 2, 3].includes(Number(body.wakeSensitivity))) s.wakeSensitivity = Number(body.wakeSensitivity);
     for (const k of ['enabled', 'speak', 'wakeScreen', 'anyWords']) if (typeof body[k] === 'boolean') s[k] = body[k];
     if (typeof body.ttsVoice === 'string' && /^(aura(-2)?-[a-z]+-en|gemini:[A-Za-z]+)$/.test(body.ttsVoice)) { s.ttsVoice = body.ttsVoice; s.ttsPicked = body.ttsVoice !== 'aura-2-thalia-en' || !!s.ttsPicked; }
     if (typeof body.deepgramKey === 'string') s.deepgramKey = body.deepgramKey.trim() || null;
@@ -204,7 +205,7 @@ class Voice extends EventEmitter {
     let words = intents.vocabulary(ctx);
     const known = this.knownWords();
     if (known) words = words.filter((w) => known.has(w));
-    return { name: settings().name, aliases: settings().aliases || [], anyWords: settings().anyWords, cloud: !!settings().deepgramKey, words };
+    return { name: settings().name, aliases: settings().aliases || [], sens: settings().wakeSensitivity || 2, anyWords: settings().anyWords, cloud: !!settings().deepgramKey, words };
   }
 
   // Cloud speech (Deepgram): turns a short recording of a command (16-bit mono PCM) into text.

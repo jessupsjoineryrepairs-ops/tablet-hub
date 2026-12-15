@@ -46,7 +46,11 @@
     return String(text || '').toLowerCase().replace(/\[unk\]/g, ' ').replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim();
   }
 
-  var GREET = { hey: 1, hay: 1, hi: 1, hello: 1, okay: 1, ok: 1, oi: 1, a: 1, ay: 1, hei: 1, heya: 1, yo: 1 };
+  // How easily it wakes: 1 careful (greeting + the name, double-checked in the cloud when there is a key), 2 balanced, 3 very sensitive.
+  function sens() { return (cfg && cfg.sens) || 2; }
+  var GREET_CORE = { hey: 1, hay: 1, hi: 1, hello: 1, okay: 1, ok: 1, heya: 1, hei: 1 };
+  var GREET_LOOSE = { a: 1, ay: 1, oi: 1, yo: 1 };
+  function isGreet(t) { return !!(GREET_CORE[t] || (sens() >= 3 && GREET_LOOSE[t])); }
   function lev(a, b) {
     var d = [], i, j;
     for (i = 0; i <= a.length; i++) { d[i] = [i]; }
@@ -54,13 +58,14 @@
     for (i = 1; i <= a.length; i++) for (j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
     return d[a.length][b.length];
   }
-  var NOVA_LIKE = { nova: 1, novah: 1, novo: 1, noah: 1, nover: 1, "nova's": 1, novas: 1, nava: 1, nuva: 1, noba: 1, mova: 1, nover: 1, novia: 1, novel: 1, nofa: 1 };
-  // Is this one word the assistant's name, or a slip of it? Close enough counts: a missed "Hey Nova" costs more than a stray wake.
-  function nameLike(tok, name) {
+  var NOVA_SURE = { nova: 1, novah: 1, novo: 1, nover: 1, novas: 1, "nova's": 1 };   // sounds like the name
+  var NOVA_LOOSE = { noah: 1, nava: 1, nuva: 1, noba: 1, mova: 1, novia: 1, nofa: 1 }; // only for the very sensitive setting
+  // Is this one word the assistant's name? Greeting + name needs only a close match; the name on its own needs the real thing.
+  function nameLike(tok, name, greeted) {
     if (!tok) return false;
     if (tok === name) return true;
-    if (name === 'nova' && NOVA_LIKE[tok]) return true;
-    return name.length >= 4 && tok.length >= 3 && lev(tok, name) <= 1;
+    if (name === 'nova') return !!(NOVA_SURE[tok] && (greeted || sens() >= 2)) || !!(NOVA_LOOSE[tok] && greeted && sens() >= 3);
+    return greeted && sens() >= 3 && name.length >= 5 && tok.length >= 4 && lev(tok, name) <= 1;
   }
   // Where the wake phrase is in a transcript. Returns the text after it, or null.
   function afterWake(text) {
@@ -68,23 +73,21 @@
     if (!t || !cfg) return null;
     var name = words(cfg.name), parts = name.split(' '), toks = t.split(' ');
     var aliasOk = (cfg.aliases || []).map(words);
+    var lvl = sens();
     for (var i = 0; i < toks.length; i++) {
       var tok = toks[i], hit = false, used = 1;
-      if (parts.length === 1) hit = nameLike(tok, name);
+      var greeted = i >= 1 && (isGreet(toks[i - 1]) || (i >= 2 && isGreet(toks[i - 2]) && lvl >= 2));
+      if (parts.length === 1) hit = nameLike(tok, name, greeted);
       else if (toks.slice(i, i + parts.length).join(' ') === name) { hit = true; used = parts.length; }
       if (!hit && aliasOk.indexOf(tok) >= 0) hit = true;
-      // "no va", "know va": the name split in two
-      if (!hit && name === 'nova' && (tok === 'no' || tok === 'know') && toks[i + 1] === 'va') { hit = true; used = 2; }
+      // "no va", "know va": the name split in two (needs a greeting)
+      if (!hit && name === 'nova' && greeted && (tok === 'no' || tok === 'know') && toks[i + 1] === 'va') { hit = true; used = 2; }
       if (!hit) continue;
-      // Only at the start, or right after a greeting (so the name in the middle of a sentence doesn't count).
-      if (i === 0 || GREET[toks[i - 1]] || (i >= 2 && GREET[toks[i - 2]])) return toks.slice(i + used).join(' ').trim();
+      // The name on its own only counts at the very start (careful: never on its own), or right after a greeting.
+      if (greeted) return toks.slice(i + used).join(' ').trim();
+      if (i === 0 && lvl >= 2) return toks.slice(i + used).join(' ').trim();
     }
     return null;
-  }
-  // "hey" on its own followed by something the recogniser couldn't place: that is very likely "Hey <name>".
-  function greetUnknown(raw) {
-    var m = /^\s*(?:hey|hay|hi|hello|okay|ok|oi|a|ay)\s+\[unk\](?:\s+\[unk\])*\s*$/.exec(String(raw || '').toLowerCase());
-    return !!m;
   }
 
   function start(options) {
@@ -179,22 +182,56 @@
     if (wakeRec) try { wakeRec.remove(); } catch (e) {}
     wakeRec = null;
     try {
-      var nm = words(cfg.name), pre = ['', 'hey ', 'hay ', 'hi ', 'okay ', 'ok ', 'hello ', 'a ', 'oi '], ph = [];
-      var names = [nm].concat(nm === 'nova' ? ['novah', 'novo', 'nover', 'nava', 'no va'] : [], (cfg.aliases || []).map(words)).filter(Boolean);
+      var lvl = sens(), nm = words(cfg.name);
+      var pre = lvl >= 3 ? ['hey ', 'hay ', 'hi ', 'okay ', 'ok ', 'hello ', 'a ', 'oi ', ''] : lvl === 2 ? ['hey ', 'hay ', 'hi ', 'okay ', 'ok ', 'hello ', ''] : ['hey ', 'hay ', 'hi ', 'okay ', 'ok ', 'hello '];
+      var names = [nm].concat(nm === 'nova' ? ['novah', 'novo', 'nover'].concat(lvl >= 3 ? ['nava', 'noah'] : []) : [], (cfg.aliases || []).map(words)).filter(Boolean);
+      var ph = [];
       names.forEach(function (n) { pre.forEach(function (p) { ph.push(p + n); }); });
       wakeRec = new model.KaldiRecognizer(sampleRate, JSON.stringify(ph.concat(['[unk]'])));
-      var fire = function (txt) {
+      wakeRec.setWords(true);
+      // How sure the recogniser must be of the name itself.
+      var minConf = lvl === 1 ? 0.75 : lvl === 2 ? 0.55 : 0;
+      var fire = function (txt, list, final) {
         var now = Date.now();
         if (paused || now < muteUntil || pending || mode === 'collect' || now - lastWakeAt < 1500) return;
         if (afterWake(txt) === null) return;
-        lastWakeAt = now;
-        mode = 'wake'; modeUntil = now + FOLLOW_MS;
-        if (cb.onWake) cb.onWake();
-        setState('heard', {});
+        if (minConf && list && list.length) {
+          var worst = 1;
+          list.forEach(function (w) { if (w.word && w.word !== '[unk]' && nameLike(w.word, words(cfg.name), true) && w.conf != null) worst = Math.min(worst, w.conf); });
+          if (worst < minConf) return;
+        }
+        var go = function () {
+          lastWakeAt = Date.now();
+          mode = 'wake'; modeUntil = lastWakeAt + FOLLOW_MS;
+          if (cb.onWake) cb.onWake();
+          setState('heard', {});
+        };
+        // Careful: have the cloud listen to the last two seconds and agree it really was the name.
+        if (lvl === 1 && cfg.cloud && cloudOk && final) return confirmWake(go);
+        go();
       };
-      wakeRec.on('partialresult', function (m) { fire(m.result.partial); });
-      wakeRec.on('result', function (m) { fire(m.result.text); });
+      // Quick (partial) hearing only for the very sensitive setting; otherwise wait for the phrase to finish.
+      if (lvl >= 3) wakeRec.on('partialresult', function (m) { fire(m.result.partial, null, false); });
+      wakeRec.on('result', function (m) { fire(m.result.text, m.result.result, true); });
     } catch (e) { wakeRec = null; }
+  }
+
+  // The last second or two of audio goes to the cloud speech service: it only wakes if that hears the name too.
+  function confirmWake(go) {
+    var n = Math.min(totalSamples, Math.floor(sampleRate * 2.2)), from = totalSamples - n, parts = [];
+    for (var c = 0; c < chunks.length; c++) {
+      var ch = chunks[c], a = Math.max(from, ch.at), b = Math.min(totalSamples, ch.at + ch.data.length);
+      if (b > a) parts.push(ch.data.subarray(a - ch.at, b - ch.at));
+    }
+    var pcm = new Int16Array(n), off = 0;
+    parts.forEach(function (p) { for (var i = 0; i < p.length && off < n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i])); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
+    var done = false;
+    var finish = function (ok) { if (done) return; done = true; if (ok) go(); };
+    fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.ok) return finish(true); // the cloud isn't answering: trust the offline hearing
+      finish(afterWake(words(j.text)) !== null || /\bno\s*va\b/.test(words(j.text)));
+    }, function () { finish(true); });
+    setTimeout(function () { finish(true); }, 3500);
   }
 
   // New words (after changing the wake name or adding devices).
@@ -224,7 +261,6 @@
       pending.unk = pending.unk || unk;
       return collectMore();
     }
-    if (rest === null && greetUnknown(text) && mode === 'idle') { lastWakeAt = now; mode = 'wake'; modeUntil = now + FOLLOW_MS; if (cb.onWake) cb.onWake(); setState('heard'); return; }
     if (mode === 'answer' || mode === 'wake') return collect(rest !== null ? rest : t.replace(/^(?:hey|hay|hi|hello|okay|ok|oi|a|ay)\s+/, ''), wordList, unk, rest !== null ? cfg.name : null);
     if (rest === null) { setState('listening'); return; }
     if (cb.onWake) cb.onWake();
@@ -335,6 +371,6 @@
     _feed: function (text, final) { if (!cfg) cfg = { name: 'Nova', words: [] }; onText(text, final !== false, null); },
     _debug: function () { return { pending: pending, mode: mode }; },
     _config: function (c) { cfg = c; },
-    _afterWake: function (t) { return afterWake(t); }, _greetUnknown: greetUnknown,
+    _afterWake: function (t) { return afterWake(t); },
   };
 })();
