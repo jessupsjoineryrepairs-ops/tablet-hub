@@ -1204,3 +1204,29 @@ input[type=range].cs::-webkit-slider-thumb { margin-top: -8px; }
 .st-ficon { width: 64px; height: 64px; margin: 6px auto 0; } .st-ficon svg { width: 100%; height: 100%; }
 .st-note { margin-top: 12px; font-size: 12px; color: var(--muted); text-align: center; }
 .w-now .w-side { white-space: nowrap; font-size: 13px; }
+
+/* ---- Room pages on tablets: compact so a whole room fits on one screen (app.js fitRoom() shrinks any remainder) ---- */
+@media (min-width: 901px) {
+  .rs-main .rh-title { margin: 6px 0 0; font-size: 60px; letter-spacing: -2px; }
+  .rs-main .stat-chips { margin: 10px 0 14px; gap: 8px; }
+  .rs-main .schip { font-size: 16px; padding: 7px 14px; }
+  .rs-side { padding-top: 0; width: 340px; }
+  .rs-bg { height: 360px; top: -70px; }
+  .gcard { margin-bottom: 10px; padding: 12px 16px 12px; border-radius: 22px; }
+  .dial { width: 190px; }
+  .dial-mid { top: 44px; } .dial-mid b { font-size: 46px; }
+  .dial-btns { margin-top: -26px; } .dial-btns .btn { height: 42px; }
+  .rs-main .dtable { display: grid; grid-template-columns: 1fr 1fr; column-gap: 0; padding-bottom: 4px; }
+  .rs-main .dtable .dhead, .rs-main .dtable .dcols { grid-column: 1 / -1; }
+  .rs-main .dtable .dcols { display: none; }
+  .rs-main .dhead { padding: 10px 22px 4px; font-size: 18px; }
+  .rs-main .drow { min-height: 56px; padding: 0 10px 0 18px; }
+  .rs-main .drow:nth-of-type(odd) { border-right: 1px solid var(--line); }
+  .rs-main .drow .main { padding: 4px 0; }
+  .rs-main .drow .ic { width: 36px; height: 36px; margin-right: 10px; } .rs-main .drow .ic svg { width: 20px; height: 20px; }
+  .rs-main .drow .dstat { display: none; }
+  .rs-main .drow .more { width: 52px; margin-left: 4px; }
+  .rs-main .grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); grid-gap: 10px; }
+  .rs-main .section { margin-top: 10px; }
+  .room-stage { padding-top: 12px; padding-bottom: 10px; }
+}

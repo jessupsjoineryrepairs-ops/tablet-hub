@@ -2080,7 +2080,28 @@
     $('roomsBody').innerHTML = h;
     loadWxHist();
     loadCameraThumbs();
+    fitRoom();
+    setTimeout(fitRoom, 400); setTimeout(fitRoom, 1500);
   }
+  // Shrink a room page so all of it shows on one screen (tablet only; phones scroll).
+  function fitRoom() {
+    var pg = $('pg-rooms'), st = pg && pg.querySelector('.room-stage');
+    if (!pg) return;
+    pg.style.overflowY = '';
+    if (!st) return;
+    st.style.zoom = '';
+    if (window.innerWidth <= 900) return;
+    var g = st.querySelector('.rs-grid');
+    var need = g.offsetHeight + 40, avail = pg.clientHeight - 64 - 6;
+    if (need > avail) {
+      var z = Math.max(0.45, avail / need);
+      st.style.zoom = z.toFixed(3);
+    }
+    pg.style.overflowY = 'hidden';
+    pg.scrollTop = 0;
+  }
+  window.addEventListener('resize', function () { if (state.room) fitRoom(); });
+  document.addEventListener('load', function (e) { if (state.room && e.target && e.target.tagName === 'IMG') fitRoom(); }, true);
   // A Fire Stick remote under the room's TV, with a Connect button (it makes the TV ask "Allow USB debugging?").
   function fireStickHtml(r) {
     var all = Object.keys(state.devices).map(function (k) { return state.devices[k]; });
