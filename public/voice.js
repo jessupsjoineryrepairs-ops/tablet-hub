@@ -31,6 +31,12 @@
     if (extra) for (var k in extra) st[k] = extra[k];
     if (cb.onState) try { cb.onState(status()); } catch (e) {}
   }
+  function diag() {
+    return { at: Date.now(), state: st.state, error: st.error || null, heard: st.heard || null, wakeInfo: st.wakeInfo || null, mode: mode,
+      rate: sampleRate, ctx: ctx && ctx.state, blocks: blocks, lastBlockAgoMs: lastBlockAt ? Date.now() - lastBlockAt : null,
+      micPeak: Math.round(agc.peak * 1000) / 1000, gain: Math.round(agc.gain * 10) / 10, sens: sens(), cloud: !!(cfg && cfg.cloud), cloudOk: cloudOk,
+      pico: !!pico, wakeRec: !!wakeRec, paused: !!paused, ua: navigator.userAgent.slice(0, 120) };
+  }
   function status() { return { state: st.state, error: st.error, heard: st.heard, mode: mode, wakeInfo: st.wakeInfo }; }
 
   function loadScript(src) {
@@ -461,7 +467,7 @@
   }
 
   window.HubVoice = {
-    start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
+    diag: diag, start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
     pause: function (p) { paused = !!p; },
     // For testing without a microphone: feed text as if it had been heard.
     _feed: function (text, final) { if (!cfg) cfg = { name: 'Nova', words: [] }; onText(text, final !== false, null); },

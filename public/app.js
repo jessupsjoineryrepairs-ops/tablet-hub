@@ -3207,6 +3207,11 @@
       tick(); render(); renderScan();
     });
   }
+  // Let the hub keep the latest voice diagnostics from this screen, so a wake-word problem can be looked at from anywhere.
+  setInterval(function () {
+    if (!window.HubVoice || !HubVoice.diag || !isWall() || HubVoice.status().state === 'off') return;
+    try { fetch('/api/voice/diag', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(HubVoice.diag()) }).catch(function () {}); } catch (e) {}
+  }, 5000);
   var renderQueued = false;
   function queueRender() { if (renderQueued) return; renderQueued = true; setTimeout(function () { renderQueued = false; render(); }, 150); }
   function on(es, name, fn) { es.addEventListener(name, function (e) { try { fn(JSON.parse(e.data)); } catch (er) { console.error(er); } }); }
