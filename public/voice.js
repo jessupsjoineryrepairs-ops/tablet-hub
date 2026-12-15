@@ -190,12 +190,16 @@
       wakeRec = new model.KaldiRecognizer(sampleRate, JSON.stringify(ph.concat(['[unk]'])));
       wakeRec.setWords(true);
       // How sure the recogniser must be of the name itself.
-      var minConf = lvl === 1 ? 0.85 : lvl === 2 ? 0.7 : 0;
+      // With the cloud available, the offline ear is just a quick trigger (any confidence, even mid-phrase) and the cloud
+      // makes the final call, which is both more reliable and far fewer false wakes. Without it, fall back to confidence.
+      var viaCloud = function () { return lvl <= 2 && cfg.cloud && cloudOk; };
+      var confirming = false;
+      var minConf = lvl === 1 ? 0.8 : lvl === 2 ? 0.55 : 0;
       var fire = function (txt, list, final) {
         var now = Date.now();
         if (paused || now < muteUntil || pending || mode === 'collect' || now - lastWakeAt < 1500) return;
         if (afterWake(txt) === null) return;
-        if (minConf && list && list.length) {
+        if (!viaCloud() && minConf && list && list.length) {
           var worst = 1;
           list.forEach(function (w) { if (w.word && w.word !== '[unk]' && nameLike(w.word, words(cfg.name), true) && w.conf != null) worst = Math.min(worst, w.conf); });
           if (worst < minConf) return;
@@ -207,17 +211,24 @@
           setState('heard', {});
         };
         // Careful: have the cloud listen to the last two seconds and agree it really was the name.
-        if (lvl === 1 && cfg.cloud && cloudOk && final) return confirmWake(go);
+        if (viaCloud()) {
+          if (confirming) return;
+          confirming = true;
+          // Let the rest of the phrase arrive before sending the last couple of seconds to the cloud.
+          setTimeout(function () { confirmWake(function () { confirming = false; go(); }, function () { confirming = false; }); }, final ? 0 : 500);
+          return;
+        }
+        if (!final && lvl < 3) return;
         go();
       };
       // Quick (partial) hearing only for the very sensitive setting; otherwise wait for the phrase to finish.
-      if (lvl >= 3) wakeRec.on('partialresult', function (m) { fire(m.result.partial, null, false); });
+      if (lvl >= 3 || (lvl <= 2 && cfg.cloud && cloudOk)) wakeRec.on('partialresult', function (m) { fire(m.result.partial, null, false); });
       wakeRec.on('result', function (m) { fire(m.result.text, m.result.result, true); });
     } catch (e) { wakeRec = null; }
   }
 
   // The last second or two of audio goes to the cloud speech service: it only wakes if that hears the name too.
-  function confirmWake(go) {
+  function confirmWake(go, stop) {
     var n = Math.min(totalSamples, Math.floor(sampleRate * 2.2)), from = totalSamples - n, parts = [];
     for (var c = 0; c < chunks.length; c++) {
       var ch = chunks[c], a = Math.max(from, ch.at), b = Math.min(totalSamples, ch.at + ch.data.length);
@@ -226,7 +237,7 @@
     var pcm = new Int16Array(n), off = 0;
     parts.forEach(function (p) { for (var i = 0; i < p.length && off < n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i])); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
     var done = false;
-    var finish = function (ok) { if (done) return; done = true; if (ok) go(); };
+    var finish = function (ok) { if (done) return; done = true; if (ok) go(); else if (stop) stop(); };
     fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j.ok) return finish(true); // the cloud isn't answering: trust the offline hearing
       finish(afterWake(words(j.text)) !== null || /\bno\s*va\b/.test(words(j.text)));
