@@ -21,6 +21,9 @@ fi
 echo $$ > "$PIDF"
 termux-wake-lock 2>/dev/null || true   # keeps the CPU and Wi-Fi awake while the screen is off
 cd "$DIR"
+# GitHub redirects plain http addresses; make sure the hub updates from the https one.
+URL="$(git config --get remote.origin.url 2>/dev/null)"
+case "$URL" in http://github.com/*) git remote set-url origin "https://${URL#http://}" 2>/dev/null ;; esac
 
 CRASHES=0
 while true; do
