@@ -12,19 +12,28 @@ a.g{background:#445a73}small{opacity:.75;display:block;margin-top:6px}code{backg
 <h1>Link your Arlo cameras</h1>
 <p>Arlo blocks the hub from signing in itself, but not Chrome. You sign in on Arlo's page as normal and one tap hands that
 sign-in to the hub. After that the Cameras page shows your cameras, with live view and the doorbell.</p>
+<p id="result" style="font-weight:600"></p>
 <ol>
 <li><b>Copy the link code.</b><br><button id="copy">Copy link code</button><span id="ok"></span></li>
 <li><b>Open Arlo and sign in</b> (skip if you're already signed in).<br><a class="b" href="https://my.arlo.com/#/devices" id="open">Open Arlo</a></li>
 <li><b>In the address bar</b> type <code>javascript:</code> then paste, then press Go.<br>
-<small>You'll see "Linked!". If Chrome asks to allow access to this device, tap Allow. Then press Back to return to the hub.</small></li>
+<small>Arlo's page then jumps back here and says "Linked!". It needs you to be signed in to Arlo in that tab.</small></li>
 </ol>
 <a class="g b" href="/">Back to the hub</a>
 <script>
 (function () {
-  var port = location.port || '80';
+  var m = /[#&]t=([^&]+)&u=([^&]*)/.exec(location.hash);
+  if (m) {
+    var res = document.getElementById('result'); res.textContent = 'Linking…';
+    var tok = decodeURIComponent(m[1]), uid = decodeURIComponent(m[2]);
+    history.replaceState(null, '', location.pathname);
+    fetch('/api/arlo/handoff', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: tok, userId: uid }) })
+      .then(function (r) { return r.json(); }).then(function (j) { res.textContent = j.ok ? 'Linked! Your Arlo cameras are on the Cameras page.' : 'Could not link: ' + j.error; res.style.color = j.ok ? '#7dff9b' : '#ff9b9b'; })
+      .catch(function (e) { res.textContent = 'Could not link: ' + e.message; });
+  }
+  var hub = location.origin;
   var code = "(function(){var u=null,t=null,sent=0;" +
-    "function go(){if(sent||!t)return;sent=1;fetch('http://localhost:" + port + "/api/arlo/handoff',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:t,userId:u})})" +
-    ".then(function(r){return r.json()}).then(function(j){alert(j.ok?'Linked! Go back to the hub.':'Hub says: '+j.error)}).catch(function(e){alert('Could not reach the hub: '+e.message)})}" +
+    "function go(){if(sent||!t)return;sent=1;location.href='" + hub + "/arlo-link.html#t='+encodeURIComponent(t)+'&u='+encodeURIComponent(u||'')}" +
     "function see(url,k,v){url=String(url||'');var m=/users\\/([A-Za-z0-9]+-[0-9]+-[0-9]+)/.exec(url);if(m)u=m[1];" +
     "if(/^authorization$/i.test(k)&&v&&/myapi\\.arlo\\.com/.test(url)&&String(v).length>20){t=String(v);setTimeout(go,1500)}}" +
     "var o=XMLHttpRequest.prototype.open,h=XMLHttpRequest.prototype.setRequestHeader;" +
@@ -33,7 +42,7 @@ sign-in to the hub. After that the Cameras page shows your cameras, with live vi
     "var f=window.fetch;window.fetch=function(i,n){var url=typeof i==='string'?i:(i&&i.url);var hd=(n&&n.headers)||(i&&i.headers);" +
     "if(hd){if(Array.isArray(hd))hd.forEach(function(p){see(url,p[0],p[1])});else if(hd.forEach)hd.forEach(function(v,k){see(url,k,v)});else for(var k in hd)see(url,k,hd[k])}return f.apply(this,arguments)};" +
     "location.hash='#/feed';setTimeout(function(){location.hash='#/devices'},1200);" +
-    "setTimeout(function(){if(!sent)alert('Nothing happened. Make sure you are signed in on my.arlo.com, then run it again.')},10000)})()";
+    "setTimeout(function(){if(!sent)alert('Arlo is signed out here. Sign in on this page first, then run the link code again.')},10000)})()";
   document.getElementById('copy').onclick = function () {
     var done = function () { document.getElementById('ok').textContent = ' Copied'; };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, fallback); else fallback();
