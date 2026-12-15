@@ -124,7 +124,9 @@ class Live extends EventEmitter {
     const args = ['-hide_banner', '-loglevel', 'verbose', '-nostdin'];
     if (/^rtsps:/i.test(src.url)) {
       const ca = caFile();
-      if (ca && !s.insecure) args.push('-ca_file', ca); else args.push('-tls_verify', '0');
+      // Arlo hands out streams by bare IP address, which can never match a certificate name: don't try to verify those.
+      const byIp = /^rtsps:\/\/(?:[^/@]*@)?\d{1,3}(?:\.\d{1,3}){3}[:/]/i.test(src.url);
+      if (ca && !s.insecure && !byIp) args.push('-ca_file', ca); else args.push('-tls_verify', '0');
     }
     if (isRtsp) args.push('-rtsp_transport', 'tcp', '-timeout', '10000000', '-user_agent', 'LibVLC/3.0.18 (LIVE555 Streaming Media v2016.11.28)'); // some cloud cameras (Arlo) are fussy about who is asking
     else args.push('-re'); // a recording served over http: play it at real speed
