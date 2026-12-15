@@ -41,8 +41,23 @@
     var pkg = PACKAGES[id];
     return 'intent://' + LINKS[id] + '#Intent;scheme=https;package=' + pkg + ';S.browser_fallback_url=' + encodeURIComponent(PLAY(pkg)) + ';end';
   }
+  // Tiles whose website allows it open inside the hub, with a Back button to Home; the rest start the real app.
+  // (YouTube, Netflix and Spotify forbid being framed, so they can only be the real apps.)
+  var SITE_ID = { youtube: 1, spotify: 1, google: 1, maps: 1, metservice: 1, netflix: 1 };
   function launch(id) {
     close();
+    if (!SITE_ID[id] || !android) return nativeLaunch(id);
+    fetch('/api/app/frameable?id=' + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (j) {
+      if (j && j.frame) return frame(BUILTIN[id].title, j.url);
+      nativeLaunch(id);
+    }).catch(function () { nativeLaunch(id); });
+  }
+  function frame(title, url) {
+    app(title, '<iframe class="app-frame" src="' + esc(url) + '" allow="geolocation; fullscreen; autoplay" referrerpolicy="no-referrer"></iframe>', null, 'web');
+    var bar = view.querySelector('.app-bar');
+    if (bar) bar.querySelector('.app-close').textContent = '← Back to Home';
+  }
+  function nativeLaunch(id) {
     var pkg = PACKAGES[id];
     try { if (window.fully && window.fully.startApplication && pkg) return window.fully.startApplication(pkg); } catch (e) {}
     if (!android) return window.open(HOME_DEFAULT_URL[id], '_blank');

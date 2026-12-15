@@ -40,7 +40,7 @@ const launch = async (id) => {
   const a = APPS[appId(id)];
   if (!a) throw new Error('Unknown app');
   try {
-    const start = () => am(['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10000000', '-p', a.pkg]);
+    const start = () => am(['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10808000', '-p', a.pkg]);
     // The first start can fail while Android wakes the app; try once more before giving up.
     try { await start(); } catch (e) { if (/isn't installed|only do this when/.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 600)); await start(); }
     return 'app';

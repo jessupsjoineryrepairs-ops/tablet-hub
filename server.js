@@ -20,6 +20,7 @@ const icons = require('./core/icons');
 const { Google } = require('./core/google');
 const { Media } = require('./core/media');
 const apps = require('./core/apps');
+const { frameable } = require('./core/frameable');
 const { Live } = require('./core/live');
 const { Voice, modelPath } = require('./core/voice');
 const { Timers } = require('./core/timers');
@@ -205,6 +206,9 @@ const APP_PACKAGES = {
   google: 'com.google.android.googlequicksearchbox', youtube: 'com.google.android.youtube', spotify: 'com.spotify.music',
 };
 
+// The websites of those apps: shown inside the hub when the site allows it.
+const APP_SITES = { maps: 'https://www.google.com/maps', metservice: 'https://www.metservice.com', google: 'https://www.google.com/webhp?igu=1', youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', netflix: 'https://www.netflix.com' };
+
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
   const p = u.pathname;
@@ -215,6 +219,11 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': r.type, 'Cache-Control': 'max-age=604800' });
       return res.end(r.buf);
     }
+    if (p === '/api/app/frameable' && req.method === 'GET') {
+      const url = APP_SITES[String(u.searchParams.get('id') || '')];
+      if (!url) return send(res, 400, { ok: false, error: 'Unknown app' });
+      return send(res, 200, { ok: true, frame: await frameable(url), url });
+    }
     if (p === '/api/app/launch' && req.method === 'POST') {
       const body = await readBody(req);
       const pkgs = [].concat(APP_PACKAGES[String(body.id || '')] || []);
@@ -222,7 +231,7 @@ const server = http.createServer(async (req, res) => {
       // Open the installed Android app (from Termux, one short "am start" on the tap). Lighter apps are listed first.
       // A first start can fail while Android is still waking the app or the "show over other apps" permission settles, so a
       // failure is tried once more after a moment before the tap is reported as failed.
-      const tryOne = (i, again) => require('child_process').execFile('am', ['start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10000000', '-p', pkgs[i]], { timeout: 8000 }, (err, out, errout) => {
+      const tryOne = (i, again) => require('child_process').execFile('am', ['start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10808000', '-p', pkgs[i]], { timeout: 8000 }, (err, out, errout) => {
         const text = String(out || '') + String(errout || '');
         if (err && err.code === 'ENOENT') return send(res, 200, { ok: false, reason: 'unavailable' });
         // "Activity not started ... brought to the front / delivered to the running instance" means the app is already open: success.
