@@ -2010,11 +2010,32 @@
     }).join('') : r.devs.length ? deviceTable(groups.reduce(function (a, g) { return a.concat(g.items); }, [])) : '';
     if (!body) body = '<div class="empty">Nothing in ' + esc(r.name) + ' yet.<br>Open a device (its right-hand button) and choose this room under "Name and room".</div>';
     h += body;
+    h += fireStickHtml(r);
     if (r.id === '*') h += othersHtml();
     h += '</div><div class="rs-side">' + roomSideHtml(r) + '</div></div></div>';
     $('roomsBody').innerHTML = h;
     loadWxHist();
     loadCameraThumbs();
+  }
+  // A Fire Stick remote under the room's TV, with a Connect button (it makes the TV ask "Allow USB debugging?").
+  function fireStickHtml(r) {
+    var all = Object.keys(state.devices).map(function (k) { return state.devices[k]; });
+    var fs = all.filter(function (d) { return d.adapter === 'firetv' && !d.hidden; });
+    var hasTv = r.id === '*' || r.devs.some(function (d) { return d.kind === 'tv'; }) || /lounge|living|tv|family|front room/i.test(r.name);
+    if (!hasTv) return '';
+    var mine = fs.filter(function (d) { return d.room === r.name || r.id === '*' || (!d.room && r.devs.some(function (x) { return x.kind === 'tv'; })); })[0] || (fs.length === 1 && !fs[0].room ? fs[0] : null);
+    if (!mine) {
+      if (fs.length) return '';
+      return '<div class="section fs-card"><h3>Fire Stick</h3><div class="sub">Not found yet. On the Fire Stick turn on Settings → My Fire TV → Developer options → ADB debugging, then tap Find.</div>' +
+        '<div class="row"><button class="btn primary big" data-fs-find>Find my Fire Stick</button></div>' +
+        '<div class="row"><input id="fsIp" inputmode="decimal" placeholder="or type its address, e.g. 192.168.4.60" style="flex:1"><button class="btn" data-fs-add>Add</button></div></div>';
+    }
+    var keys = (mine.info && mine.info.keys) || [];
+    return '<div class="section fs-card"><h3>Fire Stick remote' + (mine.name ? ' · ' + esc(mine.name) : '') + '</h3>' +
+      '<div class="row"><button class="btn primary big" data-fs-connect="' + esc(mine.id) + '">Connect</button></div>' +
+      '<div class="sub">Tap Connect, then look at the TV: choose “Always allow”.</div>' +
+      '<div class="remote">' + keys.map(function (k) { return '<button data-fs-key="' + esc(k) + '" data-fs-id="' + esc(mine.id) + '">' + esc(REMOTE_LABELS[k] || k) + '</button>'; }).join('') + '</div>' +
+      (mine.error ? '<div class="error">' + esc(mine.error) + '</div>' : '') + '</div>';
   }
   function othersHtml() {
     var others = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.adapter === 'unknown'; });
@@ -2044,6 +2065,11 @@
         .then(function () { return Promise.all(moved.map(function (d) { return act(d.id, 'room', ''); })); })
         .then(function () { state.rooms = state.rooms.filter(function (x) { return x !== gone; }); state.room = null; load().then(renderRooms); toast('Removed ' + gone); }, fail);
     }
+    var fb;
+    if ((fb = e.target.closest('[data-fs-connect]'))) { toast('Look at the TV: choose Always allow'); return act(fb.getAttribute('data-fs-connect'), 'connect').then(function () { toast('Fire Stick connected'); load().then(renderRooms); }, function () {}); }
+    if ((fb = e.target.closest('[data-fs-key]'))) return act(fb.getAttribute('data-fs-id'), 'key', fb.getAttribute('data-fs-key')).catch(function () {});
+    if (e.target.closest('[data-fs-find]')) { toast('Looking for the Fire Stick…'); return api('POST', '/api/scan').catch(fail); }
+    if (e.target.closest('[data-fs-add]')) { return api('POST', '/api/firetv/add', { ip: ($('fsIp').value || '').trim() }).then(function () { toast('Added. Tap Connect, then choose Always allow on the TV.'); load().then(renderRooms); }, fail); }
     if (e.target.closest('[data-others]')) { $('othersList').classList.toggle('hidden'); return; }
     var clb = e.target.closest('[data-clm]');
     if (clb) {
@@ -3198,7 +3224,13 @@
       if (box) return;
       box = document.createElement('div');
       box.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99998;background:#7a1f1f;color:#fff;padding:14px 18px;font:600 18px system-ui,sans-serif;display:flex;gap:16px;align-items:center;justify-content:center;text-align:center';
-      box.innerHTML = '<span>The hub has stopped.</span><span style="font-weight:400">Open the Termux app on the tablet (not a link: Android won\'t let a web page open it), then come back.</span>';
+      box.innerHTML = '<span>The hub has stopped.</span><span id="hwMsg" style="font-weight:400">Tap Restart (the Hub Keeper app on the tablet starts it again), or open the Termux app on the tablet.</span>' +
+        '<button id="hwBtn" style="font:600 17px system-ui,sans-serif;padding:10px 18px;border-radius:10px;border:0;background:#fff;color:#7a1f1f">Restart hub</button>';
+      $('hwBtn').onclick = function () {
+        // The keeper app on the tablet listens on port 8090, separate from the hub, so it answers even when the hub is down.
+        fetch('http://' + location.hostname + ':8090/restart', { mode: 'no-cors' }).then(function () { $('hwMsg').textContent = 'Asked the tablet to restart the hub. This page reloads when it is back (up to a minute).'; },
+          function () { $('hwMsg').textContent = 'The Hub Keeper app did not answer. Open the Termux app on the tablet instead.'; });
+      };
       document.body.appendChild(box);
     }
     setInterval(function () {

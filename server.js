@@ -333,6 +333,15 @@ const server = http.createServer(async (req, res) => {
       runScan();
       return send(res, 200, { ok: true });
     }
+    if (p === '/api/firetv/add' && req.method === 'POST') {
+      const body = await readBody(req);
+      const ip = String(body.ip || '').trim();
+      if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip)) return send(res, 400, { ok: false, error: 'Type the Fire Stick address like 192.168.4.60' });
+      const d = registry.upsert(adapters.firetv.fromIp(ip, 'Fire Stick'));
+      if (d && !d.room) { const t = registry.list().find((x) => x.kind === 'tv' && x.room); if (t) d.room = t.room; }
+      registry.refresh(d).catch(() => {});
+      return send(res, 200, { ok: true, id: d && d.id });
+    }
     if (p === '/api/scan' && req.method === 'POST') { runScan(); return send(res, 202, { ok: true }); }
 
     let m = /^\/api\/devices\/([^/]+)\/action$/.exec(p);
@@ -403,7 +412,8 @@ const server = http.createServer(async (req, res) => {
           device = await a.verify(body.code);
         } else {
           a.disconnect();
-          for (const d of registry.list()) if (d.adapter === a.name) registry.remove(d.id);
+          // Dyson fans are found on the network, not through the account: keep their tiles (they ask to sign in again).
+          for (const d of registry.list()) if (d.adapter === a.name && (!a.keepDevicesOnDisconnect || d.kind === 'bridge')) registry.remove(d.id);
         }
         if (device) {
           const dev = registry.upsert(device);
@@ -411,6 +421,7 @@ const server = http.createServer(async (req, res) => {
           if (dev.error) out.warning = dev.error;
         }
         broadcast('accounts', snapshotState().accounts);
+        if (device && a.scanAfterLogin) runScan().catch(() => {}); // e.g. Dyson: now the fan can be found and unlocked
         return send(res, 200, out);
       } catch (e) {
         return send(res, 400, { ok: false, error: e.message });

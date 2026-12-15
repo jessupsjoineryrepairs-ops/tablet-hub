@@ -17,14 +17,40 @@ function sensiboData() {
   db.sensibo = db.sensibo || { apiKey: null };
   return db.sensibo;
 }
+
+// Sensibo rate-limits per API key. These timestamps are saved, so a hub restart
+// (Android often kills Termux) doesn't set off a fresh burst of requests.
+const MIN_FETCH_GAP_MS = 30000;   // never list pods more often than this, even when forced
+const BACKOFF_START_MS = 60000;
+const BACKOFF_MAX_MS = 15 * 60000;
+function limitedMessage(wait) {
+  return 'Sensibo is busy, so the hub is pausing for ' + Math.max(1, Math.ceil(wait / 60000)) + ' min. Try again soon.';
+}
+function backoffLeft() { return Math.max(0, (sensiboData().backoffUntil || 0) - Date.now()); }
+function noteLimited() {
+  const d = sensiboData();
+  d.backoffStep = Math.min((d.backoffStep || 0) + 1, 6);
+  d.backoffUntil = Date.now() + Math.min(BACKOFF_MAX_MS, BACKOFF_START_MS * Math.pow(2, d.backoffStep - 1));
+  store.save();
+}
+function noteOk() {
+  const d = sensiboData();
+  if (d.backoffStep || d.backoffUntil) { d.backoffStep = 0; d.backoffUntil = 0; store.save(); }
+}
 function safeJson(t) { try { return JSON.parse(t); } catch (e) { return null; } }
 
 async function call(method, path, body, keyOverride) {
   const key = keyOverride || sensiboData().apiKey;
   if (!key) { const e = new Error('Connect Sensibo in Settings'); e.loggedOut = true; throw e; }
   const url = API + path + (path.indexOf('?') >= 0 ? '&' : '?') + 'apiKey=' + encodeURIComponent(key);
-  const r = await net.request(method, url, { body, timeout: 15000, headers: { Accept: 'application/json' } });
+  const r = await net.request(method, url, { body, timeout: 15000, headers: { Accept: 'application/json', 'Accept-Encoding': 'gzip' } });
   const j = safeJson(r.body);
+  if (r.status === 429 || /limit/i.test((j && (j.reason || j.message)) || '')) {
+    noteLimited();
+    const e = new Error(limitedMessage(backoffLeft()));
+    e.rateLimited = true;
+    throw e;
+  }
   if (r.status === 401 || r.status === 403) {
     const e = new Error('Sensibo didn\'t accept the API key. Check it in Settings.');
     e.loggedOut = true;
@@ -130,7 +156,7 @@ module.exports = {
   name: 'sensibo',
   label: 'Sensibo',
   account: true,
-  minRefreshMs: 45000,
+  minRefreshMs: 120000,
   help: 'Get an API key at home.sensibo.com: log in, open the menu, choose "Account" then "API", and create a key.',
   loginFields: [{ key: 'apiKey', label: 'Sensibo API key (from home.sensibo.com → Account → API)', type: 'password' }],
 
@@ -150,8 +176,14 @@ module.exports = {
   async refresh(dev) {
     if (dev.parentId) return; // heat pumps are refreshed by the account
     if (!sensiboData().apiKey) { dev.needs = 'account'; return; }
+    const d = sensiboData();
+    // Backing off, or fetched very recently (including before a restart): keep what we have.
+    if (backoffLeft() > 0) { if (dev.state && dev.state.count != null) return; throw new Error(limitedMessage(backoffLeft())); }
+    if (Date.now() - (d.lastFetchAt || 0) < MIN_FETCH_GAP_MS) return;
+    d.lastFetchAt = Date.now(); store.save();
     let pods;
     try { pods = await call('GET', '/api/v2/users/me/pods?fields=*'); } catch (e) { if (e.loggedOut) dev.needs = 'account'; throw e; }
+    noteOk();
     dev.needs = null;
     dev.state = { count: pods.length };
     return pods.map((p) => podToDevice(dev, p));
@@ -159,6 +191,7 @@ module.exports = {
 
   async action(dev, action, value, ctx) {
     if (!dev.parentId) throw new Error('Choose a heat pump');
+    if (backoffLeft() > 0) throw new Error(limitedMessage(backoffLeft()));
     const pod = dev.config.podId;
     if (action === 'power') value = { on: !!value };
     if (action === 'mode') value = { mode: value };
@@ -167,7 +200,7 @@ module.exports = {
       const acState = buildState(dev, value);
       await call('POST', '/api/v2/pods/' + pod + '/acStates', { acState });
       Object.assign(dev.state, acState, { modeName: MODE_NAMES[acState.mode] || acState.mode });
-      return;
+      return { skipRefresh: true }; // we already know the new state; don't spend another API call
     }
     if (action === 'timer') {
       // value: { minutes, on } — e.g. { minutes: 60, on: false } = "turn off in an hour"
@@ -182,5 +215,5 @@ module.exports = {
     throw new Error('Unknown action ' + action);
   },
 
-  _test: { buildState, capabilities },
+  _test: { buildState, capabilities, noteLimited, backoffLeft },
 };

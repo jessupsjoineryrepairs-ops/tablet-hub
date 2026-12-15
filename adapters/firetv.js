@@ -58,6 +58,20 @@ module.exports = {
   mdnsServices: ['_amzn-wplay._tcp.local'],
   help: 'One-off on the Fire TV: Settings → My Fire TV → About → select the device name 7 times. Then Settings → My Fire TV → Developer options → ADB debugging ON. The first time the hub talks to it, the TV asks "Allow USB debugging?": choose Always allow with the Fire TV remote.',
 
+  probePorts: [5555],
+  // ADB debugging switched on: port 5555 answers. Nothing else on a home network normally does.
+  async probe(ip, port, hint) {
+    const name = (hint && hint.name) || 'Fire Stick';
+    return module.exports.fromIp(ip, /fire|amazon|aft/i.test(name) ? name : 'Fire Stick');
+  },
+
+  fromIp(ip, name) {
+    return {
+      id: 'firetv-' + ip.replace(/\./g, '-'), adapter: 'firetv', kind: 'tv', ip, port: 5555, name: name || 'Fire Stick',
+      caps: ['onoff', 'remote', 'apps'], info: { keys: KEYS, apps: Object.keys(APPS).filter((k) => APPS[k].firetv) }, state: { on: true },
+    };
+  },
+
   fromMdns(svc) {
     const t = svc.txt || {};
     const name = t.n || t.fn || svc.name || 'Fire TV';
@@ -78,6 +92,13 @@ module.exports = {
   },
 
   async action(dev, action, value) {
+    // "Connect": the first command makes the TV ask "Allow USB debugging?". Choose Always allow with the Fire TV remote.
+    if (action === 'connect') {
+      const out = await shell(dev, 'echo connected');
+      if (!/connected/.test(out)) throw plain('Look at the Fire TV: choose "Always allow" on the message, then tap Connect again.');
+      dev.state = Object.assign({}, dev.state, { on: true });
+      return;
+    }
     if (action === 'power') { await shell(dev, 'input keyevent ' + (value ? 'KEYCODE_WAKEUP' : 'KEYCODE_SLEEP')); return; }
     if (action === 'app') {
       const a = APPS[value];

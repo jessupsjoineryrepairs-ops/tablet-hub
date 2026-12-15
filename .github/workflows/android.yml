@@ -24,5 +24,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk hub.apk
+          cp android/keeper/build/outputs/apk/debug/keeper-debug.apk keeper.apk
           gh release view phone-app >/dev/null 2>&1 || gh release create phone-app --title "Phone app" --notes "Home hub app for Android. Open hub.apk on the phone to install."
-          gh release upload phone-app hub.apk --clobber
+          gh release upload phone-app hub.apk keeper.apk --clobber

@@ -286,3 +286,15 @@ test('Twinkly: switching the tree on/off also tells the show app', async () => {
   srv.close();
   assert.deepStrictEqual(calls, ['POST /api/live/stop {"zone":"tree"}', 'POST /api/live/start {"zone":"tree"}']);
 });
+
+test('Sensibo backs off after hitting the rate limit', () => {
+  const { noteLimited, backoffLeft } = require('../adapters/sensibo')._test;
+  assert.strictEqual(backoffLeft(), 0);
+  noteLimited();
+  const first = backoffLeft();
+  assert.ok(first > 30000 && first <= 60000);
+  noteLimited();
+  assert.ok(backoffLeft() > first, 'each hit waits longer');
+  const db = require('../core/store').load();
+  db.sensibo.backoffUntil = 0; db.sensibo.backoffStep = 0;
+});

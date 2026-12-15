@@ -137,6 +137,7 @@ const VARIANTS = [
   { user: (s) => s, client: (s) => s },
   { user: (s) => s.toLowerCase(), client: () => null },
   { user: (s) => s, client: () => 'dyson_hub' },
+  { user: (s) => s, client: () => null, pass: (p) => crypto.createHash('sha512').update(p).digest('base64') }, // hashed once more
 ];
 
 // ---------- MQTT (a short connection per request: the fan only allows a few at once) ----------
@@ -149,7 +150,7 @@ function withFan(dev, fn, timeout, proto) {
     let done = false, stage = 'connecting';
     const seen = [], granted = [];
     const client = mqtt.connect('mqtt://' + dev.ip + ':' + (dev.port || PORT), {
-      username: (VARIANTS[cfg.variant || 0] || VARIANTS[0]).user(cfg.serial), password: cfg.mqttPass, protocolVersion: proto, protocolId: proto === 3 ? 'MQIsdp' : 'MQTT', reconnectPeriod: 0, connectTimeout: 6000,
+      username: (VARIANTS[cfg.variant || 0] || VARIANTS[0]).user(cfg.serial), password: ((VARIANTS[cfg.variant || 0] || VARIANTS[0]).pass || ((p) => p))(cfg.mqttPass), protocolVersion: proto, protocolId: proto === 3 ? 'MQIsdp' : 'MQTT', reconnectPeriod: 0, connectTimeout: 6000,
       clientId: (VARIANTS[cfg.variant || 0] || VARIANTS[0]).client(cfg.serial) || 'hub_' + crypto.randomBytes(4).toString('hex'),
     });
     const finish = (err, val) => {
@@ -210,12 +211,11 @@ async function readState(dev) {
       dev.info = Object.assign({}, dev.info, { link: LINK_TYPES.includes(root) });
       return m;
     } catch (e) {
-      if (e.needsAccount) throw e;
-      tried.push(root + ': ' + String(e.message).replace(/^(The Dyson fan didn't answer\.|Can't reach the Dyson fan) ?/, '').slice(0, 90));
+      tried.push(root + ': ' + (e.needsAccount ? 'login refused (' + e.raw + ')' : '') + String(e.message).replace(/^(The Dyson fan didn't answer\.|Can't reach the Dyson fan) ?/, '').slice(0, 90));
     }
   }
   // Every subscribe was refused: perhaps it is the way we log in. Try the other variants on the likely root.
-  if (tried.length && tried.every((t) => /subscribe refused/.test(t)) && !cfg.variantFound) {
+  if (tried.length && tried.every((t) => /subscribe refused|login refused/.test(t)) && !cfg.variantFound) {
     for (let v = 1; v < VARIANTS.length; v++) {
       const attempt = Object.assign({}, dev, { config: Object.assign({}, cfg, { variant: v, type: roots[0] }) });
       try {
@@ -227,8 +227,7 @@ async function readState(dev) {
         dev.config = Object.assign({}, dev.config, { variant: v, variantFound: true, type: roots[0], typeFound: true });
         return m;
       } catch (e) {
-        if (e.needsAccount) throw e;
-        tried.push('login variant ' + v + ': ' + String(e.message).slice(0, 60));
+        tried.push('login variant ' + v + ': ' + String(e.raw || e.message).slice(0, 60));
       }
     }
   }
@@ -236,6 +235,7 @@ async function readState(dev) {
   if (Date.now() - ((dev.info || {}).diagAt || 0) > 3600000) {
     dev.info = Object.assign({}, dev.info, { diagAt: Date.now(), diag: await diagnose(dev) });
   }
+  if (tried.every((t) => /login refused/.test(t))) throw Object.assign(plain('The Dyson fan refused the login'), { needsAccount: true, raw: tried.join(' | ') });
   throw plain('The Dyson fan didn\'t reply (' + dev.ip + ':' + (dev.port || PORT) + '; tried ' + tried.join(' | ') + ')');
 }
 
@@ -271,6 +271,8 @@ module.exports = {
   name: 'dyson',
   label: 'Dyson',
   account: true,
+  keepDevicesOnDisconnect: true,
+  scanAfterLogin: true,
   mdnsServices: ['_dyson_mqtt._tcp.local'],
   refreshWhileUnpaired: true,
   help: 'Sign in with the account you use in the MyDyson app. Dyson emails you a one-time code. The hub only uses this to fetch the fan\'s local key, then controls the fan directly over your Wi-Fi. Your password isn\'t saved.',
@@ -282,13 +284,16 @@ module.exports = {
     const email = String((fields && fields.email) || '').trim(), password = String((fields && fields.password) || '');
     if (!email || !password) throw plain('Enter the email and password for your MyDyson account');
     // Dyson keeps accounts per country: ask NZ first, then the neighbours, until one knows this email.
-    const tries = (fields && fields.country ? [String(fields.country).trim().toUpperCase()] : []).concat(COUNTRIES).filter((c, i, l) => c && l.indexOf(c) === i);
+    const typed = fields && fields.country ? String(fields.country).trim().toUpperCase() : null;
+    // Once a country has worked, use only that one: asking several countries in a row can get the email throttled.
+    const known = dysonData().country;
+    const tries = (typed ? [typed] : known ? [known] : COUNTRIES).filter((c, i, l) => c && l.indexOf(c) === i);
     let r = null, lastErr = null;
     for (const c of tries) {
       try {
         await call('POST', '/v3/userregistration/email/userstatus?country=' + encodeURIComponent(c), { email }).catch(() => null);
         r = await call('POST', '/v3/userregistration/email/auth?country=' + encodeURIComponent(c), { email });
-        country = c; break;
+        country = c; dysonData().country = c; store.save(); break;
       } catch (e) { lastErr = e; if (!/accept|authenticate/i.test(e.message)) throw e; }
     }
     if (!r) throw lastErr || plain('Dyson didn\'t send a code.');
