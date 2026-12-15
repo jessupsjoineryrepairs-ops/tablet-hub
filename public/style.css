@@ -874,3 +874,34 @@ body.night .wx-line { stroke: #6cc4f7; } body.night .wx-area { fill: #6cc4f7; }
 
 .drawer-tile .ico { position: relative; overflow: hidden; }
 .drawer-tile .ico img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 18px; background: #fff; }
+
+/* ---------- Control card that pops up when Nova changes a device ---------- */
+.ncard { position: fixed; left: 50%; bottom: 96px; width: min(420px, 94vw); margin-left: calc(min(420px, 94vw) / -2); z-index: 65; background: var(--sheet); color: var(--ink); border: 1px solid var(--line); border-radius: 24px; padding: 14px 18px 18px; box-shadow: var(--shadow-lg); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); max-height: 80vh; overflow-y: auto; animation: ncardIn .22s ease-out; }
+@keyframes ncardIn { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+.ncard-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.ncard-head b { flex: 1; font-size: 20px; }
+.ncard-pw, .ncard-x { border: 0; border-radius: 999px; padding: 8px 16px; background: var(--hover); color: var(--ink); font-size: 16px; font-weight: 700; }
+.ncard-pw.on { background: var(--brand); color: #fff; }
+.ncard-tabs { display: flex; gap: 6px; margin-bottom: 8px; overflow-x: auto; }
+.ncard-tabs button { border: 0; border-radius: 999px; padding: 6px 14px; background: var(--hover); color: var(--muted); font-weight: 700; white-space: nowrap; }
+.ncard-tabs button.sel { background: var(--brand); color: #fff; }
+.ndial-wrap { display: flex; justify-content: center; }
+.ndial { width: min(240px, 62vw); touch-action: none; user-select: none; -webkit-user-select: none; }
+.ndial .trk, .ndial .val { fill: none; stroke-width: 16; stroke-linecap: round; }
+.ndial .trk { stroke: var(--line); }
+.ndial .val { stroke: var(--brand); }
+.ndial .knob { fill: #fff; stroke: var(--brand); stroke-width: 4; }
+.ndial text { text-anchor: middle; fill: var(--ink); }
+.ndial .big { font-size: 46px; font-weight: 300; }
+.ndial .small { font-size: 15px; fill: var(--muted); }
+.ncard-row { display: flex; justify-content: center; gap: 14px; margin: 4px 0 8px; }
+.ncard-row button { min-width: 84px; border: 0; border-radius: 16px; padding: 12px 0; background: var(--hover); color: var(--ink); font-size: 26px; font-weight: 600; }
+.ncard-chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 8px; }
+.ncard-chips button { border: 0; border-radius: 999px; padding: 9px 16px; background: var(--hover); color: var(--ink); font-size: 15px; font-weight: 600; }
+.ncard-chips button.sel { background: var(--brand); color: #fff; }
+.ncard-sw { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 8px; }
+.ncard-sw button { width: 38px; height: 38px; border-radius: 50%; border: 3px solid transparent; }
+.ncard-sw button.sel { border-color: #fff; box-shadow: 0 0 0 2px var(--brand); }
+.ncard-bar { height: 3px; border-radius: 2px; background: var(--line); margin-top: 14px; overflow: hidden; }
+.ncard-bar i { display: block; height: 100%; background: var(--brand); transform-origin: left; animation: ncardBar 10s linear forwards; }
+@keyframes ncardBar { from { transform: scaleX(1); } to { transform: scaleX(0); } }

@@ -466,6 +466,7 @@ class Assistant {
         if (DEVICE_ACTIONS.indexOf(input.action) < 0) throw new Error('Unknown action ' + input.action);
         if (security.voiceBlocked(dev, input.action, input.value === undefined ? null : input.value)) throw new Error(security.VOICE_LOCKED_REPLY);
         await reg.action(dev.id, input.action, input.value === undefined ? null : input.value);
+        if (this._current && this._current.touched && !this._current.touched.includes(dev.id) && !['internet', 'bridge', 'camera', 'security'].includes(dev.kind)) this._current.touched.push(dev.id);
         const s = dev.state || {};
         return { done: describe(dev, input.action, input.value), state: { on: s.on, brightness: s.brightness, color: s.color, effect: s.effect, mode: s.mode, targetTemperature: s.targetTemperature, volume: s.volume } };
       }
@@ -634,6 +635,7 @@ class Assistant {
       await this._finishPending(conv, false);
     }
     conv.done = [];
+    conv.touched = [];
     conv.fast = !!fast; // spoken requests: short answers, less thinking
     conv.messages.push({ role: 'user', content: [{ type: 'text', text: '<home>\n' + this.snapshot() + '\n</home>' }, { type: 'text', text }] });
     return this._loop(conv);
@@ -644,6 +646,8 @@ class Assistant {
     const conv = this.convs.get(convId || 'tablet');
     if (!conv || !conv.pending) throw new Error('Nothing is waiting for an answer');
     conv.done = [];
+    conv.touched = [];
+    this._current = conv;
     await this._finishPending(conv, !!yes);
     return this._loop(conv);
   }
@@ -734,7 +738,7 @@ class Assistant {
   }
 
   _answer(conv, reply) {
-    return { reply, done: conv.done.slice(), speak: settings().speak !== false };
+    return { reply, done: conv.done.slice(), speak: settings().speak !== false, devices: (conv.touched || []).slice(0, 3) };
   }
 }
 

@@ -372,10 +372,25 @@ class Voice extends EventEmitter {
     }
     out.heard = text;
     out.intent = intent.intent;
+    if (out.ok !== false && !out.confirm) { const ids = this._touched(intent); if (ids.length) out.devices = ids; }
     out.speak = settings().speak;
     this.emit('said', { source, heard: text, reply: out.reply, ok: out.ok !== false, confirm: !!out.confirm, at: Date.now() });
     console.log('[voice] "' + text + '" -> ' + intent.intent + ': ' + out.reply);
     return out;
+  }
+
+  // The devices a command just acted on, so the screen can pop up their controls.
+  _touched(it) {
+    if (!it || /^(status_|timer_|calendar_|shop_|scene|schedule|unknown|later|internet|client)/.test(it.intent || '')) return [];
+    const ids = [].concat(it.targets || [], it.id ? [it.id] : [], (it.steps || []).map((x) => x.id || x.deviceId));
+    const out = [];
+    for (const id of ids) {
+      const d = this.registry.get(id);
+      if (!d || d.hidden || d.kind === 'internet' || d.kind === 'bridge' || d.kind === 'camera' || d.kind === 'security') continue;
+      if (!(has(d, 'onoff') || has(d, 'brightness') || has(d, 'climate') || has(d, 'volume') || d.kind === 'climate')) continue;
+      if (!out.includes(id)) out.push(id);
+    }
+    return out.slice(0, 3);
   }
 
   // "play <song>" / "play it on YouTube" / "pause the music": handled by core/media.js (null = not for it).

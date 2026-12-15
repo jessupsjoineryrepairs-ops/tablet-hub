@@ -1094,6 +1094,7 @@
     if (r.confirm) { pill('ask', r.reply, 12000); if (window.HubVoice) HubVoice.expectAnswer(); }
     else pill(r.ok === false ? 'bad' : 'ok', r.reply, 6000 + Math.min(8000, (r.reply || '').length * 40));
     speak(r.reply);
+    if (r.devices && r.devices.length && !r.confirm && window.HubCard) HubCard.show(r.devices);
   }
   // With a Claude key saved, spoken requests go to Claude (it can answer anything and runs the home);
   // the built-in word matcher is the fallback if Claude can't be reached.
@@ -1103,6 +1104,7 @@
     if (r.confirm) { pill('ask', r.confirm.question, 12000); if (window.HubVoice) HubVoice.expectAnswer(); speak(r.confirm.question); return; }
     pill('ok', r.reply, 6000 + Math.min(10000, (r.reply || '').length * 40));
     speak(r.reply);
+    if (r.devices && r.devices.length && window.HubCard) HubCard.show(r.devices);
   }
   function voiceCommand(text) {
     pill('think', '“' + text + '”');
@@ -2885,6 +2887,7 @@
   // Bridge for media.js (Spotify and YouTube)
   window.HubUI = {
     $: $, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
+    act: act, slideSend: slideSend, COLORS: COLORS,
     addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },
     addSettingsTab: function (name, label, draw) { SET_TABS.splice(SET_TABS.length - 1, 0, [name, label]); EXTRA_SET[name] = draw; },
     on: function (name, fn) { if (window.__hubEs) on(window.__hubEs, name, fn); else (window.__hubOn = window.__hubOn || []).push([name, fn]); },
