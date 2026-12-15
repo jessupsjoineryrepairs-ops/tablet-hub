@@ -297,7 +297,7 @@
   // Doesn't depend on the offline recogniser at all: our own loudness check notices someone finished speaking.
   var vad = { floor: 0.008, run: 0, quiet: 0, speaking: false };
   function vadBlock(pk) {
-    var thr = Math.max(0.025, vad.floor * 3);
+    var thr = Math.max(0.004, vad.floor * 4); // the tablet's mic is quiet (speech often peaks at 1-5%), so judge against the room's own noise floor
     if (pk > thr) { vad.run++; vad.quiet = 0; if (vad.run >= 1) vad.speaking = true; }
     else {
       vad.floor += (pk - vad.floor) * 0.05;
@@ -321,8 +321,8 @@
       if (b > a) parts.push(ch.data.subarray(a - ch.at, b - ch.at));
     }
     var pcm = new Int16Array(n), off = 0;
-    var pk2 = 0.01; parts.forEach(function (p) { for (var i = 0; i < p.length; i++) { var a2 = p[i] < 0 ? -p[i] : p[i]; if (a2 > pk2) pk2 = a2; } });
-    var nm = Math.min(25, 0.85 / pk2); // quiet speech makes the cloud return nothing, so bring the clip up to a good level
+    var pk2 = 0.003; parts.forEach(function (p) { for (var i = 0; i < p.length; i++) { var a2 = p[i] < 0 ? -p[i] : p[i]; if (a2 > pk2) pk2 = a2; } });
+    var nm = Math.min(80, 0.85 / pk2); // quiet speech makes the cloud return nothing, so bring the clip up to a good level
     parts.forEach(function (p) { for (var i = 0; i < p.length && off < n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i] * nm)); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
     var wasMode = mode;
     setState('thinking');
@@ -351,8 +351,8 @@
       if (b > a) parts.push(ch.data.subarray(a - ch.at, b - ch.at));
     }
     var pcm = new Int16Array(n), off = 0;
-    var pk2 = 0.01; parts.forEach(function (p) { for (var i = 0; i < p.length; i++) { var a2 = p[i] < 0 ? -p[i] : p[i]; if (a2 > pk2) pk2 = a2; } });
-    var nm = Math.min(25, 0.85 / pk2); // quiet speech makes the cloud return nothing, so bring the clip up to a good level
+    var pk2 = 0.003; parts.forEach(function (p) { for (var i = 0; i < p.length; i++) { var a2 = p[i] < 0 ? -p[i] : p[i]; if (a2 > pk2) pk2 = a2; } });
+    var nm = Math.min(80, 0.85 / pk2); // quiet speech makes the cloud return nothing, so bring the clip up to a good level
     parts.forEach(function (p) { for (var i = 0; i < p.length && off < n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i] * nm)); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
     fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j.ok || mode !== 'idle' || pending) return;
@@ -376,8 +376,8 @@
       if (b > a) parts.push(ch.data.subarray(a - ch.at, b - ch.at));
     }
     var pcm = new Int16Array(n), off = 0;
-    var pk2 = 0.01; parts.forEach(function (p) { for (var i = 0; i < p.length; i++) { var a2 = p[i] < 0 ? -p[i] : p[i]; if (a2 > pk2) pk2 = a2; } });
-    var nm = Math.min(25, 0.85 / pk2); // quiet speech makes the cloud return nothing, so bring the clip up to a good level
+    var pk2 = 0.003; parts.forEach(function (p) { for (var i = 0; i < p.length; i++) { var a2 = p[i] < 0 ? -p[i] : p[i]; if (a2 > pk2) pk2 = a2; } });
+    var nm = Math.min(80, 0.85 / pk2); // quiet speech makes the cloud return nothing, so bring the clip up to a good level
     parts.forEach(function (p) { for (var i = 0; i < p.length && off < n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i] * nm)); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
     var done = false;
     var finish = function (ok) { if (done) return; done = true; if (ok) go(); else if (stop) stop(); };
