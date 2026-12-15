@@ -30,6 +30,11 @@ echo $$ > "$PIDF"
 echo "$(date) supervisor $$ starting (takeover=$TAKEOVER, tablet $(uptime 2>/dev/null | cut -c1-60), free memory $(grep MemAvailable /proc/meminfo 2>/dev/null | tr -s ' ' | cut -d' ' -f2) kB)" >> "$LOG"
 if [ -f "$DIR/.job-last" ]; then echo "$(date) the Android restart job last ran $(( ($(date +%s) - $(cat "$DIR/.job-last" 2>/dev/null || echo 0)) / 60 )) minutes ago" >> "$LOG"; else echo "$(date) the Android restart job has never run yet" >> "$LOG"; fi
 termux-wake-lock 2>/dev/null || true   # keeps the CPU and Wi-Fi awake while the screen is off
+# Lets the Hub Keeper app (which restarts the hub when Android kills Termux) run commands in Termux.
+mkdir -p "$HOME/.termux" 2>/dev/null
+if ! grep -qs '^allow-external-apps *= *true' "$HOME/.termux/termux.properties"; then
+  echo 'allow-external-apps = true' >> "$HOME/.termux/termux.properties"; termux-reload-settings 2>/dev/null
+fi
 # If Android kills Termux (and so this script), have Android itself start it again: a repeating job every 15 minutes.
 # Needs the Termux:API app and package; without them this does nothing. The guard at the top makes extra runs harmless.
 # Runs in the background (installing can take a minute), and logs what happened.

@@ -3224,7 +3224,13 @@
       if (box) return;
       box = document.createElement('div');
       box.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99998;background:#7a1f1f;color:#fff;padding:14px 18px;font:600 18px system-ui,sans-serif;display:flex;gap:16px;align-items:center;justify-content:center;text-align:center';
-      box.innerHTML = '<span>The hub has stopped.</span><span style="font-weight:400">Open the Termux app on the tablet (not a link: Android won\'t let a web page open it), then come back.</span>';
+      box.innerHTML = '<span>The hub has stopped.</span><span id="hwMsg" style="font-weight:400">Tap Restart (the Hub Keeper app on the tablet starts it again), or open the Termux app on the tablet.</span>' +
+        '<button id="hwBtn" style="font:600 17px system-ui,sans-serif;padding:10px 18px;border-radius:10px;border:0;background:#fff;color:#7a1f1f">Restart hub</button>';
+      $('hwBtn').onclick = function () {
+        // The keeper app on the tablet listens on port 8090, separate from the hub, so it answers even when the hub is down.
+        fetch('http://' + location.hostname + ':8090/restart', { mode: 'no-cors' }).then(function () { $('hwMsg').textContent = 'Asked the tablet to restart the hub. This page reloads when it is back (up to a minute).'; },
+          function () { $('hwMsg').textContent = 'The Hub Keeper app did not answer. Open the Termux app on the tablet instead.'; });
+      };
       document.body.appendChild(box);
     }
     setInterval(function () {

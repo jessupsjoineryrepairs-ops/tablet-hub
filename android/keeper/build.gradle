@@ -1,0 +1,20 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'nz.jessups.keeper'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'nz.jessups.keeper'
+        minSdk 24
+        targetSdk 30
+        versionCode 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        // Same fixed (non-secret) key as the phone app, so every new build installs over the old one.
+        main { storeFile file('../app/hub.keystore'); storePassword 'homehub'; keyAlias 'hub'; keyPassword 'homehub' }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.main }
+        release { signingConfig signingConfigs.main; minifyEnabled false }
+    }
+}
