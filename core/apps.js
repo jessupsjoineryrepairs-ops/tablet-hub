@@ -27,6 +27,7 @@ function am(args) {
   return new Promise((resolve, reject) => {
     execFile('am', ['start'].concat(args), { timeout: 8000 }, (err, stdout, stderr) => {
       const out = String(stdout || '') + String(stderr || '');
+      if (!err && /brought to the front|has been delivered to currently running/i.test(out) && !/^Error/m.test(out)) return resolve(); // already open: fine
       if (err) return reject(new Error(err.code === 'ENOENT' ? 'The hub can only do this when it runs in Termux on the tablet.' : 'Android refused: ' + out.trim().slice(0, 120)));
       if (/Error|does not exist|unable to resolve/i.test(out)) return reject(new Error(/unable to resolve|does not exist/i.test(out) ? 'That app isn\'t installed on the tablet.' : out.trim().slice(0, 120)));
       resolve();
@@ -39,7 +40,9 @@ const launch = async (id) => {
   const a = APPS[appId(id)];
   if (!a) throw new Error('Unknown app');
   try {
-    await am(['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-p', a.pkg]);
+    const start = () => am(['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10000000', '-p', a.pkg]);
+    // The first start can fail while Android wakes the app; try once more before giving up.
+    try { await start(); } catch (e) { if (/isn't installed|only do this when/.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 600)); await start(); }
     return 'app';
   } catch (e) {
     if (!/isn't installed/.test(e.message)) throw e;

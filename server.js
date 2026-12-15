@@ -220,16 +220,21 @@ const server = http.createServer(async (req, res) => {
       const pkgs = [].concat(APP_PACKAGES[String(body.id || '')] || []);
       if (!pkgs.length) return send(res, 400, { ok: false, error: 'Unknown app' });
       // Open the installed Android app (from Termux, one short "am start" on the tap). Lighter apps are listed first.
-      const tryOne = (i) => require('child_process').execFile('am', ['start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-p', pkgs[i]], { timeout: 5000 }, (err, out, errout) => {
+      // A first start can fail while Android is still waking the app or the "show over other apps" permission settles, so a
+      // failure is tried once more after a moment before the tap is reported as failed.
+      const tryOne = (i, again) => require('child_process').execFile('am', ['start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10000000', '-p', pkgs[i]], { timeout: 8000 }, (err, out, errout) => {
         const text = String(out || '') + String(errout || '');
         if (err && err.code === 'ENOENT') return send(res, 200, { ok: false, reason: 'unavailable' });
-        const missing = /unable to resolve|Activity not started|does not exist|No activities found/i.test(text);
-        if (missing && i + 1 < pkgs.length) return tryOne(i + 1);
+        // "Activity not started ... brought to the front / delivered to the running instance" means the app is already open: success.
+        if (/brought to the front|has been delivered to currently running/i.test(text) && !/^Error/m.test(text)) return send(res, 200, { ok: true });
+        const missing = /unable to resolve|Activity not started|does not exist|No activities found|not found/i.test(text);
+        if (missing && i + 1 < pkgs.length) return tryOne(i + 1, again);
+        if (missing && again) return setTimeout(() => tryOne(0, false), 600);
         if (missing) return send(res, 200, { ok: false, reason: 'notinstalled' });
-        if (err || /^Error/m.test(text) || /Exception/.test(text)) return send(res, 200, { ok: false, reason: 'failed' });
+        if (err || /^Error/m.test(text) || /Exception/.test(text)) return again ? setTimeout(() => tryOne(0, false), 600) : send(res, 200, { ok: false, reason: 'failed' });
         return send(res, 200, { ok: true });
       });
-      return tryOne(0);
+      return tryOne(0, true);
     }
     if (p === '/api/timers/cancel' && req.method === 'POST') {
       const body = await readBody(req);

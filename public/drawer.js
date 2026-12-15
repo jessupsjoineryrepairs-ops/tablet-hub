@@ -46,14 +46,20 @@
     var pkg = PACKAGES[id];
     try { if (window.fully && window.fully.startApplication && pkg) return window.fully.startApplication(pkg); } catch (e) {}
     if (!android) return window.open(HOME_DEFAULT_URL[id], '_blank');
-    fetch('/api/app/launch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) })
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        if (j.ok) return;
-        if (j.reason === 'notinstalled') return window.open(PLAY(pkg), '_blank'); // not installed: its Play Store page
-        window.location.href = intentUrl(id);
-      })
-      .catch(function () { window.location.href = intentUrl(id); });
+    // Ask the hub to start it (the hub retries once itself). Only if the hub can't be reached at all do we fall back to an
+    // Android link, because a failed link makes Android drop back to the home screen.
+    function ask(tries) {
+      fetch('/api/app/launch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (j.ok) return;
+          if (j.reason === 'notinstalled') return window.open(PLAY(pkg), '_blank'); // not installed: its Play Store page
+          if (j.reason === 'failed' && tries > 0) return setTimeout(function () { ask(tries - 1); }, 500);
+          window.location.href = intentUrl(id);
+        })
+        .catch(function () { if (tries > 0) setTimeout(function () { ask(tries - 1); }, 500); else window.location.href = intentUrl(id); });
+    }
+    ask(1);
   }
 
   // ---------- Drawer ----------
