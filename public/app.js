@@ -3360,5 +3360,5 @@
   setInterval(tick, 10000);
   setInterval(function () { if (mailOn() && (state.page === 'home' || state.page === 'mail')) refreshMailSoon(); if (state.page === 'home') { renderToday(); renderShopCard(); renderMailCard(); } }, 60000);
   // Reload once a day so the page never gets stale on the wall.
-  setTimeout(safeReload, 24 * 3600 * 1000);
+  setTimeout(safeReload, 4 * 3600 * 1000);
 })();
