@@ -1461,11 +1461,19 @@
         el.classList.toggle('fit', focus.fit);
         el.classList.toggle('zoom', !!focus.portrait);
         void el.offsetWidth;
+        // Paint the new photo (nearly invisible) for a couple of frames first, so its sharp and blurred layers are ready
+        // and the dissolve is smooth rather than popping in part-way through.
+        el.className = 'photo pre' + (focus.fit ? ' fit' : '') + (focus.portrait ? ' zoom' : '');
         el.style.transition = '';
-        el.className = 'photo kb show' + (focus.fit ? ' fit' : '') + (focus.portrait ? ' zoom' : '');
-        old.className = 'photo kb prev';   // stays fully visible underneath until the new photo has covered it
-        setTimeout(function () { if (photoFront === back) old.className = 'photo'; }, 2000);
+        // The old photo keeps its exact look (zoom, fit) and stays fully visible underneath until the new one has covered it.
+        old.classList.remove('show'); old.classList.add('prev');
         photoFront = back;
+        var swap = function () {
+          if (photoFront !== back) return; // a newer photo already took over
+          el.classList.remove('pre'); el.classList.add('kb', 'show');
+          setTimeout(function () { if (photoFront === back) { old.className = 'photo'; } }, 2200);
+        };
+        requestAnimationFrame(function () { requestAnimationFrame(swap); });
       };
       var start = function () { if (img.decode) img.decode().then(go, go); else go(); };
       // If the browser can find faces (Chrome's FaceDetector), aim the crop at them.

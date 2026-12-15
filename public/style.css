@@ -107,7 +107,7 @@ body.night .btn.on { color: #9cc3ec; }
 
 /* ---------- Home ---------- */
 .page-home { padding-top: 0; overflow: hidden; background: #1b2430; }
-.photo { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: #1b2430; overflow: hidden; opacity: 0; transition: opacity 1.6s ease-in-out; will-change: opacity, transform; z-index: 0; }
+.photo { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: #1b2430; overflow: hidden; opacity: 0; transition: opacity 1.8s ease-in-out; will-change: opacity, transform; z-index: 0; }
 /* Each photo is drawn twice: a blurred, enlarged copy fills the screen behind it, and the sharp photo sits on top.
    Photos close to the screen's shape fill it ("cover", aimed at faces or just above centre); tall photos are
    shown whole ("fit") with the blurred copy at the sides, so nobody gets their head cut off. */
@@ -116,6 +116,7 @@ body.night .btn.on { color: #9cc3ec; }
 .photo.fit::after { background-size: contain; background-position: center; }
 /* Tall photos are zoomed in (up to about 1.8x, until it is ~85% of the screen width) (cropping the top and bottom, aimed at faces or just above the middle). */
 .photo.fit.zoom::after { background-size: auto var(--zoom, 140%); background-position: 50% var(--py, 30%); }
+.photo.pre { opacity: .01; transition: none; z-index: 1; }
 .photo.show { opacity: 1; z-index: 1; }
 .photo.prev { opacity: 1; transition: none; }
 .photo.kb { animation: kb 40s linear forwards; }
