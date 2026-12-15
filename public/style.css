@@ -704,8 +704,17 @@ input.search { width: 100%; box-sizing: border-box; margin: 8px 0; }
   .mail-list { flex-basis: 100%; }
   .mail-view .back { display: inline-block; }
 }
-.mail-banner { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 60; max-width: 90vw; min-width: 280px; background: #18212b; color: #fff; padding: 14px 20px; border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.4); font-size: 17px; border-left: 6px solid var(--brand); }
-.mail-banner small { display: block; opacity: .75; font-size: 14px; margin-top: 2px; }
+.mail-banner { position: fixed; top: 84px; right: 18px; z-index: 95; width: min(420px, 92vw); display: flex; gap: 14px; align-items: center; background: rgba(255,255,255,.97); color: #18212b; padding: 16px 18px; border-radius: 22px; box-shadow: 0 14px 40px rgba(0,0,0,.45); border-left: 8px solid var(--brand); cursor: pointer; animation: mailIn .35s ease-out; }
+.mail-banner .mb-ic { flex: 0 0 44px; height: 44px; border-radius: 50%; background: var(--brand); display: flex; align-items: center; justify-content: center; }
+.mail-banner .mb-ic svg { width: 26px; height: 26px; fill: #fff; }
+.mail-banner .mb-txt { flex: 1; min-width: 0; }
+.mail-banner b { display: block; font-size: 18px; }
+.mail-banner .mb-from { font-size: 16px; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mail-banner .mb-subj { font-size: 15px; color: #4a5866; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.mail-banner .mb-x { flex: 0 0 40px; height: 40px; border: 0; border-radius: 50%; background: rgba(0,0,0,.08); font-size: 24px; color: #18212b; }
+body.night .mail-banner { background: rgba(16,20,52,.96); color: #fff; border: 1px solid var(--fx-border); border-left: 8px solid #5bb4ec; }
+body.night .mail-banner .mb-subj { color: #b9c6d6; }
+body.night .mail-banner .mb-x { background: rgba(255,255,255,.15); color: #fff; }
 .mail-banner.hidden { display: none; }
 
 /* ---- Weather detail ---- */
@@ -1083,3 +1092,4 @@ body:not(.night) .gcard { background: var(--card); border-color: var(--line); bo
 .sens-btn small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .sens-btn.sel { background: var(--brand); border-color: var(--brand); color: #fff; }
 .sens-btn.sel small { color: rgba(255,255,255,.8); }
+@keyframes mailIn { from { opacity: 0; transform: translateY(-16px); } to { opacity: 1; transform: none; } }

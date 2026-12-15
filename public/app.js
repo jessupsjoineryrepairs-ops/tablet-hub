@@ -2470,12 +2470,13 @@
   function mailBanner(list) {
     if (!list || !list.length) return;
     var f = list[0], b = $('mailBanner');
-    b.innerHTML = '<b>' + (f.count > 1 ? f.count + ' new emails' : 'New email') + '</b><small>' + esc(f.from + ': ' + f.subject) + '</small>';
+    b.innerHTML = '<span class="mb-ic"><svg viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"/></svg></span>' +
+      '<span class="mb-txt"><b>' + (f.count > 1 ? f.count + ' new emails' : 'New email') + '</b><span class="mb-from">' + esc(f.from) + '</span><span class="mb-subj">' + esc(f.subject) + '</span></span><button class="mb-x" data-mb-x aria-label="Dismiss">×</button>';
     b.className = 'mail-banner';
-    b.onclick = function () { b.className = 'mail-banner hidden'; openMail(f.id); };
+    b.onclick = function (e) { b.className = 'mail-banner hidden'; if (!e.target.closest('[data-mb-x]')) openMail(f.id); };
     try { chirp(); } catch (e) {}
     clearTimeout(mailBannerTimer);
-    mailBannerTimer = setTimeout(function () { b.className = 'mail-banner hidden'; }, 15000);
+    mailBannerTimer = setTimeout(function () { b.className = 'mail-banner hidden'; }, 30000);
   }
 
   // ======================================================================
