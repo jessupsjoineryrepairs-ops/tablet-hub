@@ -103,7 +103,7 @@ class Live extends EventEmitter {
     fs.mkdirSync(s.dir, { recursive: true });
     const isRtsp = /^rtsps?:/i.test(src.url);
     const args = ['-hide_banner', '-loglevel', 'info', '-nostdin'];
-    if (isRtsp) args.push('-rtsp_transport', 'tcp', '-timeout', '10000000');
+    if (isRtsp) args.push('-rtsp_transport', 'tcp', '-timeout', '10000000', '-user_agent', 'LibVLC/3.0.18 (LIVE555 Streaming Media v2016.11.28)'); // some cloud cameras (Arlo) are fussy about who is asking
     else args.push('-re'); // a recording served over http: play it at real speed
     args.push('-fflags', '+genpts', '-i', src.url, '-map', '0:v:0', '-c:v', 'copy', '-an',
       '-f', 'hls', '-hls_time', '1', '-hls_list_size', '6', '-hls_flags', 'delete_segments+omit_endlist+independent_segments',
@@ -129,9 +129,12 @@ class Live extends EventEmitter {
       if (s.proc !== proc) return;
       s.proc = null;
       if (s.stopped) return;
-      const lastLine = err.split('\n').map((l) => l.trim()).filter(Boolean).pop() || '';
-      const clean = lastLine.replace(/\S*:\/\/\S+/g, '<address>').slice(0, 160);
-      console.log('[live] ' + s.devId + ' ffmpeg ended: ' + clean);
+      // The most telling lines ffmpeg printed (the last line alone is usually just "Input/output error").
+      const lines = err.split('\n').map((l) => l.trim().replace(/\S*:\/\/\S+/g, '<address>').replace(/^\[[^\]]+\]\s*/, '')).filter(Boolean);
+      const key = lines.filter((l) => /error|fail|refused|denied|certificate|tls|ssl|unauthor|forbidden|not found|40\d|50\d|method|protocol|timed/i.test(l));
+      const pick = [].concat(key.slice(0, 2), lines.slice(-1)).filter((l, i, a) => a.indexOf(l) === i);
+      const clean = pick.join(' / ').slice(0, 260);
+      console.log('[live] ' + s.devId + ' ffmpeg ended: ' + lines.slice(-8).join(' | '));
       const why = /401|Unauthorized/i.test(err) ? 'Wrong camera username or password'
         : /Connection refused|timed out|No route/i.test(err) ? 'Can\'t reach the camera' : 'The camera stopped sending video' + (clean ? ' (' + clean + ')' : '');
       this._failed(s, why);
