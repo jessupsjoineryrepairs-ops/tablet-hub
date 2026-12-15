@@ -28,6 +28,14 @@ const security = require('./core/security');
 const { Tree } = require('./core/tree');
 const { Fx } = require('./core/fx');
 
+// Never let one stray error take the hub down (this is a wall display). Registered first, so it also covers startup.
+process.on('uncaughtException', (e) => console.error('[error]', e));
+process.on('unhandledRejection', (e) => console.error('[error]', e));
+// Boot check: the updater starts the new version like this (spare port, empty data folder, nothing touching devices) and only switches over if /health answers.
+const BOOT_CHECK = process.env.HUB_BOOT_CHECK === '1';
+// Run a startup step so that a failure in it is logged but can never stop the hub from starting.
+function safely(name, fn) { try { return fn(); } catch (e) { console.warn('[startup] ' + name + ' skipped:', e && e.message); } }
+
 const PORT = Number(process.env.HUB_PORT || 8080);
 const HOST = process.env.HUB_HOST || '0.0.0.0';
 const POLL_MS = Number(process.env.HUB_POLL_MS || 10000);
@@ -44,18 +52,18 @@ let BUILD = computeBuild();
 const registry = new Registry(adapters);
 registry.setOff(store.load().settings.offBrands);
 // Once: take off the Settings PIN set before (it was locking the owner out). A new one can be set in Settings → More.
-{
+safely('pin migration', () => {
   const db = store.load();
   if (!db.settings.pinClearedV1) { delete db.security; db.settings.pinClearedV1 = true; store.save(); }
-}
-registry.setOffKinds(store.load().settings.offKinds);
+});
+safely('off kinds', () => registry.setOffKinds(store.load().settings.offKinds));
 // One-off: Twinkly was left off because logging in to every string glitched the light show. Now only the tree strings are used.
-{
+safely('tree migration', () => {
   const db = store.load();
   if (!db.settings.treeV1) { db.settings.offBrands = (db.settings.offBrands || []).filter((b) => b !== 'twinkly'); db.settings.treeV1 = true; store.save(); registry.setOff(db.settings.offBrands); }
-}
+});
 // Twinkly lights other than the Christmas tree are no longer part of the hub at all: remove any added before.
-for (const d of registry.list()) if (d.adapter === 'twinkly' && d.id !== 'twinkly-tree') registry._drop(d.id);
+safely('twinkly cleanup', () => { for (const d of registry.list()) if (d.adapter === 'twinkly' && d.id !== 'twinkly-tree') registry._drop(d.id); });
 // Scenes and schedules must not mention any other Twinkly either (they would be refused, but they shouldn't be there).
 {
   try {
@@ -270,6 +278,7 @@ const server = http.createServer(async (req, res) => {
       timers.cancel(String(body.id || 'all'));
       return send(res, 200, { ok: true });
     }
+    if (p === '/health' && req.method === 'GET') return send(res, 200, { ok: true, version: VERSION, build: BUILD, uptime: Math.round(process.uptime()), boot: BOOT_CHECK });
     if (p === '/api/build' && req.method === 'GET') return send(res, 200, { build: BUILD });
     if (p === '/api/update/status' && req.method === 'GET') return send(res, 200, updateStatus());
     if (p === '/api/state' && req.method === 'GET') return send(res, 200, snapshotState());
@@ -650,51 +659,101 @@ function updateStatus() {
   const l = localCommit();
   return { commit: l.sha ? l.sha.slice(0, 7) : null, branch: l.branch, startedAt: UPD.startedAt, checkedAt: UPD.checkedAt, checkOk: UPD.checkOk, updatedAt: UPD.pulledAt, error: UPD.error, auto: store.load().settings.autoUpdate !== false };
 }
-function pullLatest(cb) {
-  // A normal fast-forward. If that is refused (a stray local change, a different history), take GitHub's copy instead: this folder only ever holds the hub's own code, and the hub's data lives in files git ignores.
-  execFile('git', ['pull', '--ff-only'], { cwd: __dirname, timeout: 60000 }, (err, stdout, stderr) => {
-    if (!err) return cb(null, stdout);
-    const first = (stderr || err.message).trim();
-    const branch = localCommit().branch || 'main';
-    execFile('git', ['fetch', 'origin', branch], { cwd: __dirname, timeout: 60000 }, (e2, o2, se2) => {
-      if (e2) return cb(new Error((se2 || e2.message).trim() || first));
-      execFile('git', ['reset', '--hard', 'FETCH_HEAD'], { cwd: __dirname, timeout: 30000 }, (e3, o3, se3) => {
-        if (e3) return cb(new Error((se3 || e3.message).trim() || first));
-        console.warn('[update] a plain pull was refused (' + first.split('\n')[0] + '); used GitHub\'s copy instead');
-        cb(null, 'Updated (reset to GitHub)');
-      });
-    });
-  });
+// ---- Safe updates -------------------------------------------------------------------------------------------------
+// 1. Download the new version (git fetch) without touching the running copy.
+// 2. Unpack it into a staging folder and start it there, on a spare port, with an empty data folder and nothing allowed to
+//    touch real devices. It must answer /health.
+// 3. Only then switch the real copy over and restart. The old copy keeps serving the whole time, so a broken version
+//    never takes the wall screen down. A version that fails is remembered (.bad-sha) and skipped until the next one.
+const STAGE_DIR = path.join(__dirname, '..', '.tablet-hub-stage');
+function run(cmd, args, opts) {
+  return new Promise((ok, no) => execFile(cmd, args, Object.assign({ timeout: 60000, maxBuffer: 8 * 1024 * 1024 }, opts || {}), (err, out, se) => err ? no(new Error(String(se || err.message).trim() || err.message)) : ok(String(out))));
 }
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+function writeSha(name, sha) { try { fs.writeFileSync(path.join(__dirname, name), sha + '\n'); } catch (e) { /* not fatal */ } }
+
+async function fetchLatest() {
+  const branch = localCommit().branch || 'main';
+  await run('git', ['fetch', 'origin', branch], { cwd: __dirname });
+  return (await run('git', ['rev-parse', 'FETCH_HEAD'], { cwd: __dirname })).trim();
+}
+// Start the downloaded version in a scratch folder and wait for /health. Rejects with the reason if it can't.
+async function bootCheck(sha, packagesChanged) {
+  const stage = STAGE_DIR, data = fs.mkdtempSync(path.join(require('os').tmpdir(), 'hub-bootcheck-'));
+  const cleanup = () => { try { fs.rmSync(stage, { recursive: true, force: true }); fs.rmSync(data, { recursive: true, force: true }); } catch (e) { /* ignore */ } };
+  cleanup(); fs.mkdirSync(stage, { recursive: true }); fs.mkdirSync(data, { recursive: true });
+  let child = null;
+  try {
+    await run('sh', ['-c', 'git archive "$1" | tar -x -C "$2"', 'sh', sha, stage], { cwd: __dirname, timeout: 120000 });
+    if (packagesChanged) await run('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], { cwd: stage, timeout: 300000 });
+    else fs.symlinkSync(path.join(__dirname, 'node_modules'), path.join(stage, 'node_modules'), 'dir');
+    const port = 20000 + Math.floor(Math.random() * 20000);
+    let log = '', exited = null;
+    child = require('child_process').spawn(process.execPath, ['server.js'], { cwd: stage, stdio: ['ignore', 'pipe', 'pipe'],
+      env: Object.assign({}, process.env, { HUB_BOOT_CHECK: '1', HUB_PORT: String(port), HUB_HOST: '127.0.0.1', HUB_DATA_DIR: data, HUB_AUTO_UPDATE_MS: '0' }) });
+    const keep = (d) => { log = (log + d).slice(-4000); };
+    const why = () => { const l = log.split('\n').map((x) => x.trim()).filter(Boolean); const e = l.filter((x) => /error/i.test(x)).slice(0, 2); return (e.length ? e : l.slice(-3)).join(' | '); };
+    child.stdout.on('data', keep); child.stderr.on('data', keep);
+    child.on('exit', (code) => { exited = code; });
+    const until = Date.now() + 60000;
+    while (Date.now() < until) {
+      await sleepMs(1000);
+      if (exited !== null) throw new Error('the new version crashed on start (exit ' + exited + '): ' + why());
+      try {
+        const r = await net.request('GET', 'http://127.0.0.1:' + port + '/health', { timeout: 3000 });
+        if (r.status === 200 && JSON.parse(r.body).ok) return true;
+      } catch (e) { /* not up yet */ }
+    }
+    throw new Error('the new version did not answer /health within a minute: ' + why());
+  } finally {
+    if (child && child.exitCode === null) { try { child.kill('SIGKILL'); } catch (e) { /* gone */ } }
+    cleanup();
+  }
+}
+let updating = false;
 function selfUpdate(done) {
   if (!fs.existsSync(path.join(__dirname, '.git'))) return done({ ok: false, status: 400, error: 'Not installed from git, so it can\'t update itself.' });
-  const before = localCommit().sha;
-  pullLatest((err, stdout) => {
-    UPD.checkedAt = Date.now();
-    if (err) { UPD.checkOk = false; UPD.error = err.message; return done({ ok: false, error: err.message }); }
-    UPD.checkOk = true; UPD.error = null;
-    const changed = !/Already up to date/i.test(stdout);
-    if (changed) { UPD.pulledAt = Date.now(); UPD.behindSince = null; }
-    done({ ok: true, changed, output: String(stdout).trim() });
-    if (!changed) return;
-    const restart = () => {
-      console.log('[update] new version downloaded, restarting');
-      store.flush();
-      process.exit(0); // the start script brings it straight back
-    };
-    // Screens only (files under public/, tests, docs): no restart at all. The files are read from disk on every
-    // request, so just tell every open screen there is a new build and they refresh themselves in a moment.
-    execFile('git', ['diff', '--name-only', before || 'HEAD@{1}', 'HEAD'], { cwd: __dirname, timeout: 15000 }, (e2, names) => {
-      const files = e2 ? null : String(names).split('\n').filter(Boolean);
-      if (files && files.length && files.every((f) => /^(public\/|test\/|README|.*\.md$)/.test(f))) {
-        BUILD = computeBuild();
-        console.log('[update] screens updated without a restart');
-        return broadcast('hello', { build: BUILD });
+  if (updating) return done({ ok: false, error: 'An update is already in progress.' });
+  updating = true;
+  (async () => {
+    const before = localCommit().sha;
+    const sha = await fetchLatest();
+    UPD.checkedAt = Date.now(); UPD.checkOk = true; UPD.error = null;
+    if (sha === before) return { ok: true, changed: false, output: 'Already up to date.' };
+    const files = (await run('git', ['diff', '--name-only', before, sha], { cwd: __dirname }).catch(() => null));
+    const list = files == null ? null : files.split('\n').filter(Boolean);
+    const screensOnly = !!(list && list.length && list.every((f) => /^(public\/|test\/|README|.*\.md$)/.test(f)));
+    const packagesChanged = !list || list.some((f) => /^package(-lock)?\.json$/.test(f));
+    if (!screensOnly) {
+      try { await bootCheck(sha, packagesChanged); }
+      catch (e) {
+        writeSha('.bad-sha', sha);
+        UPD.error = 'The newest version failed its start-up check and was NOT installed (' + sha.slice(0, 7) + '): ' + e.message;
+        console.warn('[update] ' + UPD.error);
+        return { ok: false, error: UPD.error };
       }
-      // Install packages only if the package files changed (npm is heavy on a tablet).
-      if (files && !files.some((f) => /^package(-lock)?\.json$/.test(f))) return restart();
-      execFile('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], { cwd: __dirname, timeout: 300000 }, restart);
-    });
+    }
+    // Healthy. The version running now has been serving, so it is a good one to fall back to.
+    if (before && (process.uptime() > 30 || !fs.existsSync(path.join(__dirname, '.good-sha')))) writeSha('.good-sha', before);
+    await run('git', ['reset', '--hard', sha], { cwd: __dirname, timeout: 60000 });
+    UPD.pulledAt = Date.now(); UPD.behindSince = null;
+    return { ok: true, changed: true, output: 'Updated to ' + sha.slice(0, 7), screensOnly, packagesChanged };
+  })().then((r) => {
+    updating = false;
+    done(r.ok ? { ok: true, changed: r.changed, output: r.output } : r);
+    if (!r.ok || !r.changed) return;
+    if (r.screensOnly) {
+      // Screens only: no restart. The files are read from disk on every request, so open screens just refresh.
+      BUILD = computeBuild();
+      console.log('[update] screens updated without a restart');
+      return broadcast('hello', { build: BUILD });
+    }
+    const restart = () => { console.log('[update] new version checked and installed, restarting'); store.flush(); process.exit(0); }; // the start script brings it straight back
+    if (!r.packagesChanged) return restart();
+    execFile('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], { cwd: __dirname, timeout: 300000 }, restart);
+  }).catch((e) => {
+    updating = false; UPD.checkedAt = Date.now(); UPD.checkOk = false; UPD.error = e.message;
+    done({ ok: false, error: e.message });
   });
 }
 const AUTO_UPDATE_MS = Number(process.env.HUB_AUTO_UPDATE_MS || 30000); // a quick look for new changes; it only downloads when something new was merged
@@ -737,10 +796,14 @@ async function remoteCommit(branch) {
   if (!m) throw new Error('GitHub did not list branch ' + branch);
   return m[1];
 }
+let seenRemote = null, seenRemoteSince = 0;
+const UPDATE_QUIET_MS = Number(process.env.HUB_UPDATE_QUIET_MS != null ? process.env.HUB_UPDATE_QUIET_MS : 120000);
+function quietEnough() { return Date.now() - seenRemoteSince >= UPDATE_QUIET_MS; }
 async function updateAvailable() {
   const local = localCommit();
   if (!local.sha || !local.branch) return null; // can't tell: let the slow fallback handle it
   const remote = await remoteCommit(local.branch);
+  if (remote !== seenRemote) { seenRemote = remote; seenRemoteSince = Date.now(); }
   try { if (remote === fs.readFileSync(path.join(__dirname, '.bad-sha'), 'utf8').trim()) return false; } catch (e) { /* none */ } // a version that crashed on this tablet: wait for the next one
   return remote !== local.sha;
 }
@@ -750,7 +813,7 @@ function busyForUpdate() {
   if (!Object.keys(live.view() || {}).length) return false;
   return !(UPD.behindSince && Date.now() - UPD.behindSince > 30 * 60000);
 }
-if (AUTO_UPDATE_MS > 0) {
+if (AUTO_UPDATE_MS > 0 && !BOOT_CHECK) {
   setInterval(async () => {
     // Not while someone is watching a camera or the doorbell is showing.
     if (!fs.existsSync(GIT_DIR) || Date.now() < updNextAt) return;
@@ -760,7 +823,8 @@ if (AUTO_UPDATE_MS > 0) {
       updFailures = 0; updNextAt = 0; UPD.checkedAt = Date.now(); UPD.checkOk = true; UPD.error = null;
       if (!yes) UPD.behindSince = null;
       if (yes && UPD.behindSince == null) UPD.behindSince = Date.now();
-      if (yes) selfUpdate((r) => { if (!r.ok) console.warn('[update] ' + r.error); });
+      // A burst of merges should cause one restart: wait until main has stayed the same for a couple of minutes.
+      if (yes && quietEnough()) selfUpdate((r) => { if (!r.ok) console.warn('[update] ' + r.error); });
     } catch (e) { updFailures++; UPD.checkedAt = Date.now(); UPD.checkOk = false; UPD.error = e.message; updNextAt = Date.now() + Math.min(600000, 30000 * Math.pow(2, updFailures)); } // back off: 1 min, 2, 4 … up to 10
   }, AUTO_UPDATE_MS);
   // If the quick check keeps failing (no internet, GitHub limits), fall back to a plain pull every 10 minutes.
@@ -779,7 +843,7 @@ function scheduleScans() {
 
 // Keep the tablet's start script current (it is what restarts the hub). When it changed, the old copy is still the one
 // running, so once: stop the old one and start the new one, with the hub restarting in between.
-try {
+if (!BOOT_CHECK) try {
   const src = path.join(__dirname, 'tools', 'start.sh'), dst = path.join(__dirname, 'start.sh'), pidf = path.join(__dirname, '.hub.pid');
   if (fs.existsSync(dst) && fs.readFileSync(src, 'utf8') !== fs.readFileSync(dst, 'utf8')) {
     fs.copyFileSync(src, dst + '.new'); fs.chmodSync(dst + '.new', 0o755); fs.renameSync(dst + '.new', dst);
@@ -799,6 +863,7 @@ server.listen(PORT, HOST, async () => {
   console.log('Wall Tablet Hub ' + VERSION + ' running.');
   console.log('  On this tablet:   http://localhost:' + PORT);
   if (ip) console.log('  From your phone:  http://' + ip + ':' + PORT);
+  if (BOOT_CHECK) return; // update check: only prove that it starts and answers; never touch devices, accounts or the network
   setTimeout(runScan, 1500);
   media.start();
   // "Hey Nova" needs its speech model on the tablet: fetch it by itself if it isn't there yet.
@@ -816,7 +881,5 @@ server.listen(PORT, HOST, async () => {
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => { try { live.close(); store.flush(); } catch (e) {} process.exit(0); });
 }
-process.on('uncaughtException', (e) => console.error('[error]', e)); // keep running on the wall
-process.on('unhandledRejection', (e) => console.error('[error]', e));
 
 module.exports = { server, registry, runScan, automation, assistant, voice, weather, photos, google, live };

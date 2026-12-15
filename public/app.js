@@ -67,10 +67,11 @@
     function send(tries) {
       return fetch(url, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined }).catch(function () {
         if (tries > 0 && !(body && body.action === 'toggle')) return new Promise(function (ok) { setTimeout(ok, 4000); }).then(function () { return send(tries - 1); });
-        throw new Error('Can\'t reach the hub right now. It may be restarting after an update: wait 20 seconds and try again. If it keeps happening, open Termux.');
+        throw new Error('Can\'t reach the hub right now. It may be restarting: wait 20 seconds and try again. If it keeps happening, open Termux.');
       });
     }
-    return send(5)
+    // Reading data is safe to repeat, so wait quietly for about 90 seconds (a restart takes 10-20); actions give up sooner.
+    return send(method === 'GET' ? 22 : 5)
       .then(function (r) {
         return r.json().then(function (j) {
           // Settings are locked with a PIN: ask for it, then try once more.

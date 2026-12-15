@@ -34,10 +34,13 @@ while true; do
     TICKS=$((TICKS + 1))
     [ "$TICKS" -ge 15 ] || continue
     TICKS=0
-    if curl -fsS --max-time 8 "http://127.0.0.1:$PORT/api/build" >/dev/null 2>&1; then
+    if curl -fsS --max-time 8 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
       FAILS=0
-      # Running well for a minute: remember this version as a good one to go back to.
-      if [ "$(( $(date +%s) - START ))" -gt 60 ]; then git rev-parse HEAD > "$DIR/.good-sha" 2>/dev/null; fi
+      # Answering /health for 30 seconds: remember this version as a good one to go back to (also on the very first run).
+      if [ "$(( $(date +%s) - START ))" -gt 30 ]; then
+        NOWSHA="$(git rev-parse HEAD 2>/dev/null)"
+        [ -n "$NOWSHA" ] && [ "$NOWSHA" != "$(cat "$DIR/.good-sha" 2>/dev/null)" ] && echo "$NOWSHA" > "$DIR/.good-sha"
+      fi
     elif [ $(( $(date +%s) - START )) -gt 60 ]; then
       FAILS=$((FAILS + 1))
       if [ "$FAILS" -ge 3 ]; then echo "$(date) hub stopped answering, restarting it" >> "$LOG"; kill -9 "$NODE" 2>/dev/null; fi
@@ -46,20 +49,25 @@ while true; do
   wait "$NODE" 2>/dev/null
   RAN=$(( $(date +%s) - START ))
   echo "$(date) hub stopped after ${RAN}s, restarting" >> "$LOG"
-  # An update restarts it on purpose: come straight back. A crash right after starting waits a few seconds so it can't spin.
+  # An update restarts it on purpose: come straight back. A crash right after starting is retried quickly, then a little slower so it can't spin.
   if [ "$RAN" -lt 20 ]; then
     CRASHES=$((CRASHES + 1))
-    # Three quick crashes in a row after an update: that version is broken. Go back to the last good one and don't take it again.
-    if [ "$CRASHES" -ge 3 ] && [ -f "$DIR/.good-sha" ]; then
-      GOOD="$(cat "$DIR/.good-sha")"; NOW="$(git rev-parse HEAD 2>/dev/null)"
+    # Three quick crashes in a row: this version is broken. Go back to the last known good one and don't take it again.
+    if [ "$CRASHES" -ge 3 ]; then
+      NOW="$(git rev-parse HEAD 2>/dev/null)"
+      GOOD="$(cat "$DIR/.good-sha" 2>/dev/null)"
+      # Never run yet healthy (first run, or no record)? Use the commit before the current one.
+      if [ -z "$GOOD" ] || [ "$GOOD" = "$NOW" ]; then GOOD="$(git rev-parse HEAD@{1} 2>/dev/null)"; fi
+      if [ -z "$GOOD" ] || [ "$GOOD" = "$NOW" ]; then GOOD="$(git rev-parse HEAD~1 2>/dev/null)"; fi
       if [ -n "$GOOD" ] && [ "$GOOD" != "$NOW" ]; then
-        echo "$(date) this version keeps crashing, going back to the last good one" >> "$LOG"
+        echo "$(date) this version keeps crashing, going back to $GOOD" >> "$LOG"
         echo "$NOW" > "$DIR/.bad-sha"
         git reset --hard "$GOOD" >> "$LOG" 2>&1
+        echo "$GOOD" > "$DIR/.good-sha"
         CRASHES=0
       fi
     fi
-    sleep 3
+    if [ "$CRASHES" -le 1 ]; then sleep 1; elif [ "$CRASHES" -le 3 ]; then sleep 2; else sleep 5; fi
   else
     CRASHES=0; sleep 1
   fi
