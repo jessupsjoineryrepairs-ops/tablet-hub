@@ -16,6 +16,8 @@ const list = [
   require('./sonos'),
   require('./chromecast'),
   require('./samsungtv'),
+  require('./lgtv'),
+  require('./firetv'),
   require('./roku'),
   require('./camera'),
   require('./arlo'),

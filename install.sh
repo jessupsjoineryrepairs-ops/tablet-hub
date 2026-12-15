@@ -18,7 +18,7 @@ echo "-> Installing Node.js, git and ffmpeg (for cameras). This can take a few m
 # 'library "libcrypto.so.N" not found'. Keep existing config files without asking.
 pkg update -y
 DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold full-upgrade
-pkg install -y nodejs-lts git ffmpeg curl || pkg install -y nodejs git ffmpeg curl
+pkg install -y nodejs-lts git ffmpeg curl android-tools || pkg install -y nodejs git ffmpeg curl android-tools || pkg install -y nodejs-lts git ffmpeg curl
 for tool in git node npm; do
   if ! "$tool" --version >/dev/null 2>&1; then
     echo "!! $tool won't start. Run:  pkg upgrade -y   then run this installer again."
