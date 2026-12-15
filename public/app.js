@@ -1496,6 +1496,29 @@
     };
     img.src = url;
   }
+  // Shrink each chosen photo to about 1600px and send it to the hub, a few at a time.
+  function uploadPhotos(files) {
+    files = files.filter(function (f) { return /^image\//.test(f.type) || /\.(jpe?g|png|heic|webp)$/i.test(f.name); });
+    if (!files.length) return;
+    var done = 0, failed = 0, i = 0, say = function () { state.photoUpMsg = ' Sending ' + (done + failed) + ' of ' + files.length + (failed ? ' (' + failed + ' skipped)' : '') + '…'; var el = $('photoUpStatus'); if (el) el.textContent = state.photoUpMsg; };
+    say();
+    function one(f) {
+      return createImageBitmap(f).then(function (bm) {
+        var sc = Math.min(1, 1600 / Math.max(bm.width, bm.height)), c = document.createElement('canvas');
+        c.width = Math.round(bm.width * sc); c.height = Math.round(bm.height * sc);
+        c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height);
+        if (bm.close) bm.close();
+        return new Promise(function (ok, bad) { c.toBlob(function (b) { b ? ok(b) : bad(new Error('resize')); }, 'image/jpeg', 0.85); });
+      }).then(function (blob) {
+        return fetch('/api/photos/upload', { method: 'POST', body: blob }).then(function (r) { if (!r.ok) throw new Error('upload'); });
+      }).then(function () { done++; }, function () { failed++; }).then(say);
+    }
+    function worker() { if (i >= files.length) return Promise.resolve(); return one(files[i++]).then(worker); }
+    Promise.all([worker(), worker(), worker()]).then(function () {
+      state.photoUpMsg = '';
+      toast(done + ' photos added' + (failed ? ', ' + failed + ' couldn\'t be read' : '') + '.', !done);
+    });
+  }
   function startPhotos() {
     clearInterval(photoTimer);
     nextPhoto();
@@ -2353,6 +2376,8 @@
             '<button class="btn danger" data-photo-rm="' + esc(a.id) + '">Remove</button></div>';
         }).join('') +
         '<div class="shop-add" style="margin-top:12px"><input id="albumLink" placeholder="https://photos.app.goo.gl/…" autocomplete="off" autocapitalize="off"><button class="btn primary" data-photo-add>Add album</button></div>' +
+        '<div class="row"><button class="btn" data-photo-upload>Add photos from this device</button><span id="photoUpStatus" class="muted small">' + esc(state.photoUpMsg || '') + '</span><input id="photoFiles" type="file" accept="image/*" multiple class="hidden"></div>' +
+        '<div class="sub">Pick as many photos as you like (thousands are fine). They are shrunk here and sent to the hub. Do it from your computer or phone for a big batch.</div>' +
         how('photolink', 'How to add an album', 'In Google Photos open the album → Share → Create link, then paste the link above. New photos in it appear by themselves.') +
         '<label class="block">Change photo every<select id="photoSecs">' + [[10, '10 seconds'], [20, '20 seconds'], [30, '30 seconds'], [60, 'minute'], [300, '5 minutes']].map(function (x) { return opt(x[0], x[1], P.seconds); }).join('') + '</select></label>';
       var wxOk = !!(w.data && !w.error);
@@ -2569,6 +2594,7 @@
         unlockToken = null; state.security = { pin: false }; renderSettings(); toast('PIN removed.');
       }, fail);
     }
+    if (b.hasAttribute('data-photo-upload')) return $('photoFiles').click();
     if (b.hasAttribute('data-photo-add')) {
       b.disabled = true;
       return api('POST', '/api/photos/add', { url: $('albumLink').value }).then(function (r) { state.photos = r; renderSettings(); toast('Album added. Its photos are loading.'); }, function (er) { b.disabled = false; fail(er); });
@@ -2699,6 +2725,7 @@
     }
     if (t.id === 'autoUpdate') api('POST', '/api/settings', { autoUpdate: t.checked }).then(function () { state.settings.autoUpdate = t.checked; toast('Saved'); }, fail);
     if (t.hasAttribute('data-tree-str')) act(t.getAttribute('data-tree-str'), 'tree', t.checked).then(function () { toast(t.checked ? 'On the tree' : 'Left alone'); }, fail);
+    if (t.id === 'photoFiles') return uploadPhotos(Array.prototype.slice.call(t.files || []));
     if (t.id === 'photoSecs') api('POST', '/api/photos/settings', { seconds: Number(t.value) }).then(function (r) { state.photos = r; startPhotos(); }, fail);
     if (t.hasAttribute('data-wall-on') && ce) {
       var id = t.getAttribute('data-wall-on'), i = ce.on.indexOf(id);
