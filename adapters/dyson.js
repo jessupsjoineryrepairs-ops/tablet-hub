@@ -191,10 +191,14 @@ function readState(dev) {
         finish(null, m);
       }
     });
-    client.subscribe(['+/' + cfg.serial + '/status/current', topic(dev, 'status/current')], () => {
-      const ask = JSON.stringify({ msg: 'REQUEST-CURRENT-STATE', time: new Date().toISOString() });
-      for (const r of roots) client.publish(r + '/' + cfg.serial + '/command', ask);
-    });
+    // Like the Dyson app: one plain subscription per topic (the fan ignores a subscribe that lists several or uses wildcards),
+    // then the request. Try the likely model codes one after another.
+    const ask = JSON.stringify({ msg: 'REQUEST-CURRENT-STATE', time: new Date().toISOString() });
+    roots.slice(0, 6).forEach((r, i) => setTimeout(() => {
+      if (client.connected === false) return;
+      client.subscribe(r + '/' + cfg.serial + '/status/current', { qos: 0 });
+      client.publish(r + '/' + cfg.serial + '/command', ask, { qos: 0 });
+    }, i * 800));
   });
 }
 
@@ -300,6 +304,7 @@ module.exports = {
       dev.state = Object.assign({}, dev.state, parseState(m, !!dev.info.link));
       dev.needs = null;
     } catch (e) {
+      dev.info = Object.assign({}, dev.info, { lastError: e.message }); // the tile shortens long errors; this keeps all of it
       if (e.needsAccount) {
         dev.needs = 'account'; dev.error = null;
         if (e.raw) dev.info = Object.assign({}, dev.info, { lastError: e.raw }); // so it can be diagnosed from /api/state
