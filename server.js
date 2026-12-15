@@ -38,6 +38,8 @@ function safely(name, fn) { try { return fn(); } catch (e) { console.warn('[star
 
 const PORT = Number(process.env.HUB_PORT || 8080);
 const HOST = process.env.HUB_HOST || '0.0.0.0';
+// When the front door (tools/front.js) is in use, the hub listens on an inside port but is known to the outside by the public one.
+const PUBLIC_PORT = Number(process.env.HUB_PUBLIC_PORT || PORT);
 const POLL_MS = Number(process.env.HUB_POLL_MS || 10000);
 const PUBLIC = path.join(__dirname, 'public');
 const VERSION = require('./package.json').version;
@@ -105,11 +107,11 @@ for (const name of Object.keys(adapters)) {
   ev.on('motion', (id) => broadcast('motion', { id, at: Date.now() }));
 }
 const photos = new Photos();
-const google = new Google(PORT);
+const google = new Google(PUBLIC_PORT);
 const timers = new Timers();
 const assistant = new Assistant(registry, automation, google, weather, timers);
 const voice = new Voice(registry, automation, google, weather, timers);
-const media = new Media(PORT);
+const media = new Media(PUBLIC_PORT);
 assistant.media = media;
 voice.media = media;
 media.registry = registry;
@@ -903,8 +905,8 @@ server.on('error', (e) => { console.error('[fatal] cannot listen on ' + HOST + '
 server.listen(PORT, HOST, async () => {
   const ip = await net.localIp().catch(() => null);
   console.log('Wall Tablet Hub ' + VERSION + ' running.');
-  console.log('  On this tablet:   http://localhost:' + PORT);
-  if (ip) console.log('  From your phone:  http://' + ip + ':' + PORT);
+  console.log('  On this tablet:   http://localhost:' + PUBLIC_PORT);
+  if (ip) console.log('  From your phone:  http://' + ip + ':' + PUBLIC_PORT);
   if (BOOT_CHECK) return; // update check: only prove that it starts and answers; never touch devices, accounts or the network
   setTimeout(runScan, 1500);
   media.start();
