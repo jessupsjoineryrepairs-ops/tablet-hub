@@ -1299,7 +1299,7 @@
       : st.state === 'listening' || st.state === 'heard' || st.state === 'thinking' ? '✓ Listening for "Hey ' + esc(wakeName()) + '"'
       : st.state === 'loading' ? 'Starting the speech recogniser…'
       : st.state === 'error' ? '<span class="warn">' + esc(st.error) + '</span>' : 'Not listening';
-    return line + (st.heard ? '<div class="muted small">Last heard: "' + esc(st.heard) + '"</div>' : '');
+    return line + (st.heard ? '<div class="muted small">Last heard: "' + esc(st.heard) + '"</div>' : '') + (st.wakeInfo ? '<div class="muted small">Wake check: ' + esc(st.wakeInfo) + '</div>' : '');
   }
   // ======================================================================
   // Pages, tabs and swiping
