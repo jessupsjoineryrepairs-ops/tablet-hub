@@ -6,7 +6,7 @@
   var state = { devices: {}, rooms: [], settings: {}, scan: {}, room: null, openId: null, version: '', accounts: [], sheetMode: 'device', account: null, groupEdit: null,
     automation: { scenes: [], schedules: [] }, assistant: {}, autoEdit: null, page: 'home',
     weather: { configured: false }, weatherSettings: {}, photos: { albums: [], photos: [], seconds: 30 },
-    google: { configured: false, signedIn: false, calendars: [], events: [], shopping: { items: [] } }, live: {}, setTab: 'home', calDay: null };
+    google: { configured: false, signedIn: false, calendars: [], events: [], shopping: { items: [] } }, live: {}, setTab: 'home', calDay: null, calView: (function () { try { return localStorage.getItem('calView') || 'month'; } catch (e) { return 'month'; } })() };
   var $ = function (id) { return document.getElementById(id); };
 
   var ICONS = {
@@ -2243,6 +2243,54 @@
     if (dateStr === tom) return 'Tomorrow';
     return d.toLocaleDateString([], { weekday: 'long' });
   }
+  var TG_H = 52; // pixels per hour in the Day and Week views
+  function weekDays(d) {
+    var mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)), out = [];
+    for (var i = 0; i < 7; i++) out.push(ymd(new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i)));
+    return out;
+  }
+  function weekTitle(d) {
+    var w = weekDays(d), a = new Date(w[0] + 'T12:00:00'), z = new Date(w[6] + 'T12:00:00');
+    return a.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' – ' + z.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+  // Day and week: all-day events across the top, then an hour grid with each event placed at its time.
+  function timeGrid(days, byDay, todayStr) {
+    var h = '<div class="tg"><div class="tg-head"><span class="tg-gut"></span>' + days.map(function (d) {
+      var dt = new Date(d + 'T12:00:00');
+      return '<button data-day-open="' + d + '" class="tg-day' + (d === todayStr ? ' today' : '') + '"><small>' + esc(dt.toLocaleDateString([], { weekday: 'short' })) + '</small><b>' + dt.getDate() + '</b></button>';
+    }).join('') + '</div>';
+    var anyAll = days.some(function (d) { return (byDay[d] || []).some(function (e) { return e.allDay; }); });
+    if (anyAll) h += '<div class="tg-all"><span class="tg-gut">all day</span>' + days.map(function (d) {
+      return '<div class="tg-col">' + (byDay[d] || []).filter(function (e) { return e.allDay; }).map(function (e) { return evChip(e, ''); }).join('') + '</div>';
+    }).join('') + '</div>';
+    h += '<div class="tg-scroll"><div class="tg-body" style="height:' + (24 * TG_H) + 'px"><div class="tg-gut tg-hours">';
+    for (var i = 0; i < 24; i++) h += '<span style="top:' + (i * TG_H) + 'px">' + (i === 0 ? '' : esc(new Date(2000, 0, 1, i).toLocaleTimeString([], { hour: 'numeric' }).toLowerCase())) + '</span>';
+    h += '</div>' + days.map(function (d) {
+      var evs = (byDay[d] || []).filter(function (e) { return !e.allDay; }).map(function (e) {
+        var s = new Date(e.start), en = new Date(e.end || e.start), top = (s.getHours() + s.getMinutes() / 60) * TG_H;
+        var len = Math.max(0.5, (en - s) / 3600000); if (ymd(en) !== d && en > s) len = 24 - top / TG_H;
+        return { e: e, top: top, h: Math.max(22, len * TG_H - 2), s: s.getTime(), z: Math.max(en.getTime(), s.getTime() + 1800000), lane: 0, lanes: 1 };
+      }).sort(function (a, b) { return a.s - b.s; });
+      // side-by-side lanes for overlapping events
+      var group = [];
+      evs.forEach(function (x) {
+        if (group.length && x.s >= Math.max.apply(null, group.map(function (y) { return y.z; }))) { group.forEach(function (y) { y.lanes = Math.max.apply(null, group.map(function (q) { return q.lane; })) + 1; }); group = []; }
+        var used = group.filter(function (y) { return y.z > x.s; }).map(function (y) { return y.lane; });
+        while (used.indexOf(x.lane) >= 0) x.lane++;
+        group.push(x);
+      });
+      group.forEach(function (y) { y.lanes = Math.max.apply(null, group.map(function (q) { return q.lane; })) + 1; });
+      var line = d === todayStr ? '<i class="tg-now" style="top:' + ((new Date().getHours() + new Date().getMinutes() / 60) * TG_H) + 'px"></i>' : '';
+      return '<div class="tg-col" data-day-open="' + d + '">' + line + evs.map(function (x) {
+        return evChip(x.e, 'top:' + x.top + 'px;height:' + x.h + 'px;left:' + (x.lane / x.lanes * 100) + '%;width:' + (100 / x.lanes) + '%');
+      }).join('') + '</div>';
+    }).join('') + '</div></div></div></div>';
+    return h;
+  }
+  function evChip(e, pos) {
+    return '<div class="tg-ev" style="' + pos + ';border-left-color:' + esc(e.color) + '"><b>' + esc(e.title) + '</b>' + (e.allDay ? '' : '<span>' + esc(hm(new Date(e.start))) + (e.location ? ' · ' + esc(e.location) : '') + '</span>') +
+      (e.writable ? '<button class="del" data-del-event="' + esc(e.id) + '" data-cal="' + esc(e.calendarId) + '" aria-label="Delete">×</button>' : '') + '</div>';
+  }
   // Full-screen month calendar: every day of the month with its events, and the chosen day's list on the right.
   function renderCalendar() {
     var g = state.google;
@@ -2257,13 +2305,25 @@
         for (var d = s; d < end; d = new Date(d.getTime() + 86400000)) (byDay[ymd(d)] = byDay[ymd(d)] || []).push(e);
       } else (byDay[eventDay(e)] = byDay[eventDay(e)] || []).push(e);
     });
-    if (!state.calDay || state.calDay.slice(0, 7) !== ymd(m).slice(0, 7)) state.calDay = (state.calMonth || 0) === 0 ? todayStr : ymd(m);
+    if (!state.calDay || ((state.calView || 'month') === 'month' && state.calDay.slice(0, 7) !== ymd(m).slice(0, 7))) state.calDay = (state.calMonth || 0) === 0 ? todayStr : ymd(m);
     var start = new Date(m.getFullYear(), m.getMonth(), 1);
     start = new Date(start.getFullYear(), start.getMonth(), 1 - ((start.getDay() + 6) % 7)); // Monday on or before the 1st
     var weeks = Math.ceil((((new Date(m.getFullYear(), m.getMonth() + 1, 0)).getDate()) + ((new Date(m.getFullYear(), m.getMonth(), 1).getDay() + 6) % 7)) / 7);
-    var h = '<div class="mcal"><div class="mcal-main"><div class="mcal-head"><button class="btn" data-cal-prev aria-label="Previous month">‹</button>' +
-      '<h2>' + esc(m.toLocaleDateString([], { month: 'long', year: 'numeric' })) + '</h2><button class="btn" data-cal-next aria-label="Next month">›</button>' +
-      '<button class="btn" data-cal-today>Today</button><span class="spacer"></span><button class="btn primary" data-add-event>＋ Add event</button></div>' +
+    var view = state.calView || 'month', anchor = new Date(state.calDay + 'T12:00:00');
+    var title = view === 'month' ? m.toLocaleDateString([], { month: 'long', year: 'numeric' }) :
+      view === 'day' ? anchor.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) : weekTitle(anchor);
+    var head = '<div class="mcal-head"><button class="btn" data-cal-prev aria-label="Previous">‹</button>' +
+      '<h2>' + esc(title) + '</h2><button class="btn" data-cal-next aria-label="Next">›</button>' +
+      '<button class="btn" data-cal-today>Today</button><span class="spacer"></span>' +
+      '<span class="seg">' + [['day', 'Day'], ['week', 'Week'], ['month', 'Month']].map(function (v) { return '<button data-cal-view="' + v[0] + '" class="' + (view === v[0] ? 'sel' : '') + '">' + v[1] + '</button>'; }).join('') + '</span>' +
+      '<button class="btn primary" data-add-event>＋ Add event</button></div>';
+    if (view !== 'month') {
+      $('calBody').innerHTML = '<div class="mcal"><div class="mcal-main">' + head + timeGrid(view === 'day' ? [ymd(anchor)] : weekDays(anchor), byDay, todayStr) + '</div></div>' + (g.error ? '<div class="error">' + esc(g.error) + '</div>' : '');
+      var sc = $('calBody').querySelector('.tg-scroll');
+      if (sc) sc.scrollTop = state.calScroll != null ? state.calScroll : Math.max(6, now.getHours() - 1) * TG_H;
+      return;
+    }
+    var h = '<div class="mcal"><div class="mcal-main">' + head +
       '<div class="mcal-dow">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (x) { return '<span>' + x + '</span>'; }).join('') + '</div>' +
       '<div class="mcal-grid" style="grid-template-rows:repeat(' + weeks + ',1fr)">';
     for (var i = 0; i < weeks * 7; i++) {
@@ -2288,9 +2348,24 @@
   }
   $('calBody').addEventListener('click', function (e) {
     var b;
-    if (e.target.closest('[data-cal-prev]')) { state.calMonth = (state.calMonth || 0) - 1; return renderCalendar(); }
-    if (e.target.closest('[data-cal-next]')) { state.calMonth = (state.calMonth || 0) + 1; return renderCalendar(); }
+    var sc0 = $('calBody').querySelector('.tg-scroll'); if (sc0) state.calScroll = sc0.scrollTop;
+    var step = function (dir) {
+      var v = state.calView || 'month';
+      if (v === 'month') { state.calMonth = (state.calMonth || 0) + dir; return renderCalendar(); }
+      var a = new Date((state.calDay || ymd(new Date())) + 'T12:00:00'); a.setDate(a.getDate() + dir * (v === 'week' ? 7 : 1));
+      state.calDay = ymd(a); var n = new Date(); state.calMonth = (a.getFullYear() - n.getFullYear()) * 12 + a.getMonth() - n.getMonth();
+      renderCalendar();
+    };
+    if (e.target.closest('[data-cal-prev]')) return step(-1);
+    if (e.target.closest('[data-cal-next]')) return step(1);
     if (e.target.closest('[data-cal-today]')) { state.calMonth = 0; state.calDay = null; return renderCalendar(); }
+    if ((b = e.target.closest('[data-cal-view]'))) { state.calView = b.getAttribute('data-cal-view'); state.calScroll = null; try { localStorage.setItem('calView', state.calView); } catch (er) {} return renderCalendar(); }
+    if ((b = e.target.closest('[data-day-open]')) && !e.target.closest('[data-del-event]')) {
+      state.calDay = b.getAttribute('data-day-open');
+      if (b.classList.contains('tg-day')) { state.calView = 'day'; state.calScroll = null; }
+      else return;
+      return renderCalendar();
+    }
     if ((b = e.target.closest('[data-day]'))) {
       state.calDay = b.getAttribute('data-day');
       return renderCalendar();

@@ -1028,3 +1028,29 @@ body:not(.night) .gcard { background: var(--card); border-color: var(--line); bo
 .menu-title span { display: flex; flex-direction: column; font-size: 24px; font-weight: 800; letter-spacing: -.3px; line-height: 1.05; }
 .menu-title small { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-top: 3px; }
 .menu-title span { text-transform: none; color: var(--ink); } .menu-title small { text-transform: uppercase; }
+
+/* Calendar: Day / Week / Month switch and the hour grid */
+.seg { display: inline-flex; background: var(--hover); border: 1px solid var(--line); border-radius: 999px; padding: 3px; margin-right: 10px; }
+.seg button { border: 0; background: transparent; color: var(--muted); font: inherit; font-weight: 700; padding: 7px 16px; border-radius: 999px; }
+.seg button.sel { background: var(--brand); color: #fff; }
+.tg { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden; }
+.tg-head, .tg-all { display: flex; border-bottom: 1px solid var(--line); }
+.tg-gut { width: 54px; flex: none; font-size: 11px; color: var(--muted); text-align: right; padding-right: 8px; box-sizing: border-box; }
+.tg-all .tg-gut { align-self: center; }
+.tg-day { flex: 1; border: 0; background: transparent; color: var(--ink); font: inherit; padding: 8px 0; text-align: center; }
+.tg-day small { display: block; color: var(--muted); font-weight: 700; text-transform: uppercase; letter-spacing: .06em; font-size: 12px; }
+.tg-day b { display: inline-block; font-size: 20px; min-width: 32px; line-height: 32px; border-radius: 16px; }
+.tg-day.today b { background: var(--brand); color: #fff; }
+.tg-all .tg-col { padding: 3px 2px; min-height: 28px; position: relative; }
+.tg-all .tg-ev { position: static; margin-bottom: 2px; padding: 3px 6px; }
+.tg-scroll { flex: 1; overflow-y: auto; min-height: 0; }
+.tg-body { display: flex; position: relative; }
+.tg-hours { position: relative; }
+.tg-hours span { position: absolute; right: 8px; transform: translateY(-50%); }
+.tg-body .tg-col { flex: 1; position: relative; border-left: 1px solid var(--line); background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 51px, var(--line) 51px, var(--line) 52px); }
+.tg-ev { position: absolute; box-sizing: border-box; overflow: hidden; padding: 3px 6px; border-left: 4px solid var(--brand); border-radius: 6px; background: var(--hover); backdrop-filter: blur(6px); font-size: 13px; line-height: 1.25; }
+.tg-ev b { display: block; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 16px; }
+.tg-ev span { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.tg-ev .del { position: absolute; top: 0; right: 2px; border: 0; background: transparent; color: var(--muted); font-size: 18px; }
+.tg-now { position: absolute; left: 0; right: 0; height: 2px; background: #ff3b30; z-index: 2; }
+.tg-now::before { content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; }
