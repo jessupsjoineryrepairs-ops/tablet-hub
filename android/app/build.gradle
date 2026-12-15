@@ -1,0 +1,20 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'nz.jessups.hub'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'nz.jessups.hub'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        // A fixed key (not a secret) so every new build installs over the old one.
+        main { storeFile file('hub.keystore'); storePassword 'homehub'; keyAlias 'hub'; keyPassword 'homehub' }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.main }
+        release { signingConfig signingConfigs.main; minifyEnabled false }
+    }
+}
