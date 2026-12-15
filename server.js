@@ -92,6 +92,13 @@ google.on('mail-new', (m) => broadcast('mail', m));
 voice.on('said', (v) => broadcast('voice', v));
 timers.on('change', (l) => broadcast('timers', l));
 timers.on('done', (t) => broadcast('timerDone', t));
+timers.on('action', async (t) => {
+  let failed = 0;
+  for (const st of (t.action.steps || [])) {
+    try { await registry.action(st.deviceId, st.action, st.value === undefined ? null : st.value); } catch (e) { failed++; console.error('[timer] ' + t.label + ': ' + e.message); }
+  }
+  broadcast('actionDone', { label: t.label, said: failed ? 'I couldn\'t finish: ' + t.label + '.' : (t.action.said || t.label + ' done.'), bad: !!failed });
+});
 voice.on('settings', (v) => broadcast('voiceSettings', v));
 
 async function runScan() {

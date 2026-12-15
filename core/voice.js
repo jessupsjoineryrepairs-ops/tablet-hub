@@ -106,6 +106,10 @@ function parseSymbols(b) {
 function dataDir() { return process.env.HUB_DATA_DIR || path.join(__dirname, '..', 'data'); }
 function modelPath() { return process.env.HUB_VOICE_MODEL || path.join(dataDir(), 'models', 'en-us.tar.gz'); }
 
+function sayClock(hhmm) {
+  const [h, m] = hhmm.split(':').map(Number);
+  return ((h % 12) || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + (h >= 12 ? ' pm' : ' am');
+}
 const pad = (n) => String(n).padStart(2, '0');
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const has = (d, c) => (d.caps || []).indexOf(c) >= 0;
@@ -170,6 +174,12 @@ class Voice extends EventEmitter {
     return this.publicSettings();
   }
 
+  // Devices on the Wi-Fi router (eero) that can be blocked, by name.
+  clients() {
+    const b = this.registry.get('eero-account');
+    return b && b.state && Array.isArray(b.state.clients) ? b.state.clients.map((c) => ({ mac: c.mac, name: c.name, paused: !!c.paused })) : [];
+  }
+
   // ---- What the parser knows about the home ----
   context() {
     const db = store.load();
@@ -180,6 +190,7 @@ class Voice extends EventEmitter {
     return {
       devices, rooms: db.rooms || [], scenes: this.automation.list().scenes.map((s) => ({ id: s.id, name: s.name })),
       aliases: settings().aliases, now: new Date(),
+      clients: this.clients(),
     };
   }
 
@@ -189,6 +200,7 @@ class Voice extends EventEmitter {
     const g = this.google && this.google.view();
     ctx.extraWords = [settings().name];
     if (g && g.signedIn) for (const it of g.shopping.items) ctx.extraWords.push(it.title);
+    for (const c of ctx.clients || []) ctx.extraWords.push(c.name);
     let words = intents.vocabulary(ctx);
     const known = this.knownWords();
     if (known) words = words.filter((w) => known.has(w));
@@ -552,23 +564,37 @@ class Voice extends EventEmitter {
         return { ok: true, reply: d.name + ' ' + (bits.length ? bits.join(', ') : 'on') + '.' };
       }
 
+      case 'client': {
+        const bridge = this.registry.get('eero-account');
+        if (!bridge) return { ok: false, reply: 'The router isn\'t connected, so I can\'t block devices.' };
+        const names = sayList(it.names);
+        if (!it.block && security.voiceBlocked(bridge, 'pauseClient', { paused: false })) return { ok: false, reply: security.VOICE_LOCKED_REPLY };
+        const steps = it.macs.map((mac) => ({ deviceId: bridge.id, action: 'pauseClient', value: { mac, paused: !!it.block } }));
+        if (it.seconds) {
+          this.timers.addAction(it.seconds, names + (it.block ? ' blocked' : ' back on'), { steps, said: names + (it.block ? ' is blocked from the internet.' : ' is back on the internet.') });
+          const when = it.at ? 'at ' + sayClock(it.at) : 'in ' + (it.seconds >= 3600 ? Math.round(it.seconds / 360) / 10 + ' hours' : Math.max(1, Math.round(it.seconds / 60)) + ' minutes');
+          return { ok: true, reply: 'Okay, I\'ll ' + (it.block ? 'block ' : 'unblock ') + names + ' ' + when + '.' };
+        }
+        const failed = await this._steps(steps.map((x) => ({ id: x.deviceId, action: x.action, value: x.value })));
+        return this._result(failed, steps.length, it.block ? names + ' is blocked from the internet.' : names + ' is back on the internet.');
+      }
+
       case 'later': {
         const devs = it.targets.map((id) => this._dev(id));
         const when = it.minutes >= 60 && it.minutes % 60 === 0 ? (it.minutes === 60 ? 'an hour' : (it.minutes / 60) + ' hours')
           : it.minutes === 30 ? 'half an hour' : it.minutes + ' minutes';
         const label = this._label(it.targets, it);
+        if (it.on && devs.some((d) => security.voiceBlocked(d, 'power', true))) return { ok: false, reply: security.VOICE_LOCKED_REPLY };
         for (const d of devs) {
           if (d.kind === 'climate' && has(d, 'climate')) {
             await reg.action(d.id, 'timer', { minutes: it.minutes, on: !!it.on });
           } else {
-            const at = new Date(Date.now() + it.minutes * 60000);
-            this.automation.saveSchedule({
-              name: d.name + ' ' + (it.on ? 'on' : 'off') + ' (voice)', time: pad(at.getHours()) + ':' + pad(at.getMinutes()), days: [],
-              step: { deviceId: d.id, action: 'power', value: !!it.on },
+            this.timers.addAction(it.seconds || it.minutes * 60, d.name + (it.on ? ' on' : ' off'), {
+              steps: [{ deviceId: d.id, action: 'power', value: !!it.on }], said: d.name + ' is ' + (it.on ? 'on' : 'off') + '.',
             });
           }
         }
-        return { ok: true, reply: 'Okay, ' + label + ' will turn ' + (it.on ? 'on' : 'off') + ' in ' + when + '.' };
+        return { ok: true, reply: 'Okay, ' + label + ' will turn ' + (it.on ? 'on' : 'off') + (it.at ? ' at ' + sayClock(it.at) : ' in ' + when) + '.' };
       }
 
       case 'volume': {
