@@ -1072,3 +1072,6 @@ body:not(.night) .gcard { background: var(--card); border-color: var(--line); bo
 .rs-main .empty { margin-top: 10px; padding: 26px; border-radius: 24px; background: rgba(14,16,46,.55); border: 1px solid rgba(150,140,255,.16); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
 .rs-main .grid .tile { border-radius: 24px; border: 1px solid rgba(150,140,255,.16); box-shadow: 0 12px 34px rgba(2,3,20,.55); overflow: hidden; }
 .rh-top .btn { background: rgba(14,16,46,.6); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+.app-view.web .app-bar { padding: 8px 14px; }
+.app-view.web .app-body { flex: 1; display: flex; padding: 0; align-items: stretch; }
+.app-frame { flex: 1; width: 100%; border: 0; background: #fff; }
