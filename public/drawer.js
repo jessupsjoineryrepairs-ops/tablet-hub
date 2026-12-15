@@ -3,15 +3,16 @@
 // Other parts of the hub can add or replace tiles with window.HubApps.register(id, { title, icon, open }).
 (function () {
   'use strict';
-  var HOME_DEFAULT_URL = { youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', google: 'https://www.google.com', metservice: 'https://www.metservice.com', netflix: 'https://www.netflix.com' };
-  var PACKAGES = { youtube: 'com.google.android.youtube', spotify: 'com.spotify.music', google: 'com.google.android.googlequicksearchbox', netflix: 'com.netflix.mediaclient' };
+  var HOME_DEFAULT_URL = { youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', google: 'https://www.google.com', metservice: 'https://www.metservice.com', netflix: 'https://www.netflix.com', maps: 'https://www.google.com/maps' };
+  var PACKAGES = { youtube: 'com.google.android.youtube', spotify: 'com.spotify.music', google: 'com.google.android.googlequicksearchbox', netflix: 'com.netflix.mediaclient', maps: 'com.google.android.apps.mapslite', metservice: 'com.metservice.kryten' }; // Maps Go (light) first; the hub tries full Maps if that's what is installed
   var registry = {};
-  var order = ['youtube', 'spotify', 'google', 'metservice', 'netflix', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
+  var order = ['youtube', 'spotify', 'google', 'maps', 'metservice', 'netflix', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
   var BUILTIN = {
     // YouTube and Music have their own pages in the hub (media.js); the phone app/website is the fallback.
     youtube: { site: 'youtube', title: 'YouTube', icon: '▶', color: '#e53935', open: function () { if (!hubPage('youtube')) launch('youtube'); } },
     spotify: { site: 'spotify', title: 'Music', icon: '♫', color: '#1db954', open: function () { if (!hubPage('music')) launch('spotify'); } },
     google: { site: 'google', title: 'Google', icon: 'G', color: '#4285f4', open: function () { launch('google'); } },
+    maps: { site: 'maps', title: 'Maps', icon: '⌖', color: '#34a853', open: function () { launch('maps'); } },
     metservice: { site: 'metservice', title: 'MetService', icon: '☁', color: '#0072bc', open: function () { launch('metservice'); } },
     netflix: { site: 'netflix', title: 'Netflix', icon: 'N', color: '#e50914', open: function () { launch('netflix'); } },
     calc: { title: 'Calculator', icon: '＝', color: '#546e7a', open: function () { app('Calculator', calcHtml(), calcInit); } },
@@ -31,11 +32,28 @@
     try { U.go(name); return true; } catch (e) { return false; }
   }
 
-  // Open a phone/tablet app if the kiosk browser can, otherwise its website.
+  // Open the real Android app, not a web page. Order: the kiosk browser's own launcher, then the hub (which starts the app
+  // from Termux), then an Android link that opens the app or its Play Store page. Only a computer's browser gets the website.
+  var PLAY = function (pkg) { return 'https://play.google.com/store/apps/details?id=' + pkg; };
+  var LINKS = { maps: 'www.google.com/maps', youtube: 'www.youtube.com', spotify: 'open.spotify.com', netflix: 'www.netflix.com', google: 'www.google.com', metservice: 'www.metservice.com' };
+  var android = /Android/i.test(navigator.userAgent);
+  function intentUrl(id) {
+    var pkg = PACKAGES[id];
+    return 'intent://' + LINKS[id] + '#Intent;scheme=https;package=' + pkg + ';S.browser_fallback_url=' + encodeURIComponent(PLAY(pkg)) + ';end';
+  }
   function launch(id) {
     close();
-    try { if (window.fully && window.fully.startApplication && PACKAGES[id]) return window.fully.startApplication(PACKAGES[id]); } catch (e) {}
-    window.open(HOME_DEFAULT_URL[id], '_blank');
+    var pkg = PACKAGES[id];
+    try { if (window.fully && window.fully.startApplication && pkg) return window.fully.startApplication(pkg); } catch (e) {}
+    if (!android) return window.open(HOME_DEFAULT_URL[id], '_blank');
+    fetch('/api/app/launch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j.ok) return;
+        if (j.reason === 'notinstalled') return window.open(PLAY(pkg), '_blank'); // not installed: its Play Store page
+        window.location.href = intentUrl(id);
+      })
+      .catch(function () { window.location.href = intentUrl(id); });
   }
 
   // ---------- Drawer ----------
