@@ -121,11 +121,12 @@ function parseResponse(j) {
 function errorText(e) {
   const s = e && e.status;
   if (e instanceof GeminiError) {
+    const tried = (/\(tried [^)]*\)/.exec(e.message) || [''])[0], why = e.message.replace(/\s*\(tried [^)]*\)/, '').slice(0, 140);
     if (s === 400 && /API key|API_KEY/i.test(e.message)) return 'Google didn\'t accept that Gemini key. Copy it again from aistudio.google.com/apikey.';
     if (s === 401 || s === 403) return 'Google says this Gemini key isn\'t allowed. Check it at aistudio.google.com/apikey.';
-    if (s === 429) return 'Nova has used up Gemini\'s free allowance for the moment (it refills every minute and every day). The built-in commands still work.';
+    if (s === 429) return 'Gemini is refusing for now: ' + why + ' ' + tried + ' It may be the free allowance (it refills every minute and every day). The built-in commands still work.';
     if (s >= 500) return 'Gemini is having a problem (' + s + '). Try again in a moment.';
-    return 'Gemini said: ' + e.message.slice(0, 160);
+    return 'Gemini said: ' + why + ' ' + tried;
   }
   if (e && /ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|timed out|timeout/i.test(String(e.message))) return 'Can\'t reach Gemini. Is the internet working?';
   return (e && e.message) || String(e);
