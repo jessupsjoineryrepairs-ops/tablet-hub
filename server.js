@@ -466,7 +466,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---- Assistant ----
-    m = /^\/api\/assistant\/(settings|chat|confirm|reset)$/.exec(p);
+    m = /^\/api\/assistant\/(settings|chat|confirm|reset|test)$/.exec(p);
     if (m && req.method === 'POST') {
       const body = await readBody(req);
       try {
@@ -475,6 +475,7 @@ const server = http.createServer(async (req, res) => {
           broadcast('assistant', assistant.publicSettings());
           return send(res, 200, Object.assign({ ok: true }, assistant.publicSettings()));
         }
+        if (m[1] === 'test') { const r = await assistant.test(); broadcast('assistant', r); return send(res, 200, Object.assign({ ok: true }, r)); }
         if (m[1] === 'reset') { assistant.reset(String(body.conv || 'tablet')); return send(res, 200, { ok: true }); }
         const conv = String(body.conv || 'tablet').slice(0, 64);
         const out = m[1] === 'chat' ? await assistant.chat(conv, body.text, !!body.fast) : await assistant.confirm(conv, body.yes);

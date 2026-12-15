@@ -2479,6 +2479,19 @@
       h += internetTabHtml();
     } else if (tab === 'assistant') {
       var V = state.voice || {}, M = V.model || {}, D = V.download || {};
+      var AI = state.assistant || {}, st = AI.status;
+      h += '<h3>Nova\'s brain (free Gemini)</h3><div class="sub">This is what lets ' + esc(wakeName()) + ' answer any question, remember your family and plan things. It runs on the hub, uses Google\'s free Gemini, and has no bill.</div>' +
+        '<div class="set-row"><div><b>Status</b><div class="small" id="aiStatus">' +
+          (!AI.geminiKey ? '<span class="warn">Not set up yet. Built-in commands (lights, timers, shopping) still work.</span>'
+            : st && st.ok ? '✓ Working with <b>' + esc(st.model) + '</b>'
+            : st && st.error ? '<span class="warn">' + esc(st.error) + '</span>'
+            : 'Key saved. Press Save and test to check it.') + '</div></div></div>' +
+        '<label>Gemini key ' + (AI.geminiKey ? '<span class="muted">(saved)</span>' : '') + '<input id="aiKey" type="password" placeholder="' + (AI.geminiKey ? 'leave empty to keep it' : 'paste the key from Google AI Studio') + '" autocomplete="off"></label>' +
+        '<label style="margin-top:10px">Model<select id="aiModel">' + opt('', 'Automatic: newest fast model' + (AI.autoModel ? ' (' + AI.autoModel + ')' : ''), AI.model || '') +
+          (AI.models || []).map(function (m) { return opt(m, m, AI.model || ''); }).join('') + '</select></label>' +
+        '<div class="row"><button class="btn primary" data-ai-save>Save and test</button></div>' +
+        how('aihow', AI.geminiKey ? 'Get a new key' : 'How to get the free key (1 minute)',
+          '<ol class="ex-list"><li>On your phone or computer open <b>aistudio.google.com/apikey</b> and sign in with your Google account.</li><li>Tap <b>Create API key</b>, then <b>Copy</b>.</li><li>Paste it in the box above and press <b>Save and test</b>.</li></ol><div class="sub">The free allowance is plenty for a home. If it ever runs out, the built-in commands keep working.</div>', !AI.geminiKey);
       h += '<h3>Voice assistant</h3><div class="sub">Say <b>"Hey ' + esc(wakeName()) + '"</b>, then what you want.</div>' +
         '<div class="field-grid"><label>Its name<input id="vName" value="' + esc(V.name || 'Nova') + '" maxlength="24" autocomplete="off"></label></div>' +
         how('namehelp', 'Choosing a name', 'Two or three syllables and not an everyday word, so it doesn\'t wake by accident (Nova, Jarvis, Bruno, Kiri).') +
@@ -2505,8 +2518,8 @@
         aliases.map(function (a, i) { return '<div class="set-row"><div><b>' + esc(a.name) + '</b> → ' + esc(targetName(a.target)) + '</div><button class="btn danger" data-alias-rm="' + i + '">Remove</button></div>'; }).join('') +
         '<div class="field-grid"><label>Nickname<input id="aliasName" autocomplete="off"></label><label>means<select id="aliasTarget">' + targets.map(function (t) { return opt(t[0], t[1], ''); }).join('') + '</select></label></div>' +
         '<div class="row"><button class="btn" data-alias-add>Add nickname</button></div>';
-      if (state.assistant && state.assistant.configured) {
-        h += '<h3>Claude (paid)</h3><div class="sub">A Claude API key is saved from before, so typed requests on this screen still go to Claude, which costs a little each time. Remove it to use only the free assistant.</div>' +
+      if (state.assistant && state.assistant.claudeKey) {
+        h += '<h3>Claude (paid)</h3><div class="sub">A Claude API key is saved from before. It is only used if there is no Gemini key, and it costs a little each time. Remove it to stay completely free.</div>' +
           '<div class="row"><button class="btn danger" data-ai-remove>Remove Claude key</button></div>';
       }
     } else {
@@ -2716,10 +2729,19 @@
       }
       return api('POST', '/api/voice/settings', { aliases: al }).then(function (r) { state.voice = r; renderSettings(); if (window.HubVoice) HubVoice.refresh(); }, fail);
     }
+    if (b.hasAttribute('data-ai-save')) {
+      var body2 = { geminiModel: $('aiModel').value };
+      if ($('aiKey').value.trim()) body2.geminiKey = $('aiKey').value.trim();
+      b.disabled = true; b.textContent = 'Checking…';
+      return api('POST', '/api/assistant/settings', body2).then(function () { return api('POST', '/api/assistant/test'); }).then(function (r) {
+        state.assistant = r; if (window.HubVoice) HubVoice.refresh(); renderSettings();
+        toast(r.status && r.status.ok ? 'Nova is connected to Gemini.' : (r.status && r.status.error) || 'Saved', !(r.status && r.status.ok));
+      }, function (er) { b.disabled = false; b.textContent = 'Save and test'; fail(er); });
+    }
     if (b.hasAttribute('data-ai-remove')) {
       if (!confirm('Remove the Claude key? The free built-in assistant will answer instead.')) return;
       return api('POST', '/api/assistant/settings', { apiKey: '' }).then(function (r) {
-        state.assistant = { configured: r.configured, model: r.model, speak: r.speak };
+        state.assistant = r;
         renderSettings(); toast('Removed');
       }, fail);
     }

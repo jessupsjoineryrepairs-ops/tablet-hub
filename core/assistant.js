@@ -11,8 +11,9 @@ const Anthropic = require('@anthropic-ai/sdk');
 const store = require('./store');
 const { sensitiveReason, DAY_NAMES } = require('./automation');
 const security = require('./security');
+const G = require('./gemini');
 
-const DEFAULT_MODEL = 'claude-sonnet-5-5'; // quick enough to answer out loud; Settings can pick another
+const DEFAULT_MODEL = 'claude-sonnet-5-5'; // only used if a Claude key is saved instead of a Gemini key // quick enough to answer out loud; Settings can pick another
 const MAX_ROUNDS = 12; // tool rounds per request, so a confused reply can't loop forever
 const IDLE_MS = 15 * 60000; // forget the conversation after 15 quiet minutes
 const MAX_MESSAGES = 60;
@@ -190,6 +191,13 @@ const TOOLS = [
   },
 ];
 
+// Gemini can't mix its own web search with these tools in one request, so web search is a tool that asks Gemini separately.
+const WEB_TOOL = {
+  name: 'ask_web',
+  description: 'Look something up on the web (news, facts, opening hours, sports scores, anything you aren\'t sure of or that may have changed). Returns a short answer.',
+  input_schema: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] },
+};
+
 function household() {
   const db = store.load();
   db.household = db.household || [];
@@ -198,7 +206,7 @@ function household() {
 
 function settings() {
   const db = store.load();
-  db.assistant = db.assistant || { apiKey: null, model: null, speak: true };
+  db.assistant = db.assistant || { apiKey: null, model: null, speak: true, geminiKey: null, geminiModel: null };
   // Once: the old default (the slowest model) is replaced by the faster default unless it was chosen on purpose.
   if (!db.assistant.modelV2) { db.assistant.modelV2 = true; if (db.assistant.model === 'claude-opus-5-5') db.assistant.model = null; }
   return db.assistant;
@@ -217,24 +225,63 @@ class Assistant {
     this.clientKey = null;
   }
 
-  isConfigured() { return !!settings().apiKey; }
+  // Gemini (free) unless only a Claude key is saved.
+  provider() { const a = settings(); return a.geminiKey ? 'gemini' : a.apiKey ? 'claude' : 'gemini'; }
+  isConfigured() { const a = settings(); return !!(a.geminiKey || a.apiKey); }
 
   publicSettings() {
     const s = settings();
-    return { configured: !!s.apiKey, model: s.model || DEFAULT_MODEL, speak: s.speak !== false };
+    const p = this.provider();
+    return {
+      configured: this.isConfigured(), provider: p, geminiKey: !!s.geminiKey, claudeKey: !!s.apiKey,
+      model: p === 'gemini' ? (s.geminiModel || null) : (s.model || DEFAULT_MODEL), autoModel: this._auto ? this._auto.name : null,
+      models: this._models || [], status: this.status || null, speak: s.speak !== false,
+    };
   }
 
   configure(body) {
     const s = settings();
     if (typeof body.apiKey === 'string') s.apiKey = body.apiKey.trim() || null;
+    if (typeof body.geminiKey === 'string') { s.geminiKey = body.geminiKey.trim() || null; this._auto = null; this._models = null; this.status = null; this.noThinking = false; }
+    if (typeof body.geminiModel === 'string') { s.geminiModel = /^gemini-[a-z0-9.\-]+$/.test(body.geminiModel) ? body.geminiModel : null; }
     if (typeof body.model === 'string' && /^claude-[a-z0-9-]+$/.test(body.model)) s.model = body.model;
     if (typeof body.speak === 'boolean') s.speak = body.speak;
     store.save();
   }
 
+  // Check the Gemini key and find the model to use. Returns the public settings.
+  async test() {
+    const key = settings().geminiKey;
+    if (!key) throw new Error('Paste your Gemini key first (free from aistudio.google.com/apikey).');
+    try {
+      this._models = await G.listModels(key);
+      this._auto = { name: G.bestModel(this._models), at: Date.now() };
+      const model = settings().geminiModel || this._auto.name;
+      await G.post(key, model, { contents: [{ role: 'user', parts: [{ text: 'Say OK' }] }], generationConfig: { maxOutputTokens: 20 } }, 20000);
+      this.status = { ok: true, at: Date.now(), model };
+    } catch (e) {
+      this.status = { ok: false, at: Date.now(), error: G.errorText(e) };
+    }
+    return this.publicSettings();
+  }
+
+  async _geminiModel() {
+    const s = settings();
+    if (s.geminiModel) return s.geminiModel;
+    if (!this._auto || Date.now() - this._auto.at > 24 * 3600000) {
+      try { this._models = await G.listModels(s.geminiKey); this._auto = { name: G.bestModel(this._models), at: Date.now() }; }
+      catch (e) { if (!this._auto) this._auto = { name: G.FALLBACK_MODEL, at: Date.now() - 23 * 3600000 }; } // try again in an hour
+    }
+    return this._auto.name;
+  }
+
   _client() {
     const key = settings().apiKey;
-    if (!key) throw new Error('Add a Claude API key in Settings → Assistant first.');
+    if (this.provider() === 'gemini') {
+      if (!settings().geminiKey) throw new Error('Nova\'s brain needs a free Gemini API key. Settings → Assistant explains how to get one in a minute.');
+      return null;
+    }
+    if (!key) throw new Error('Add a Gemini key in Settings → Assistant first.');
     if (!this.client || this.clientKey !== key) {
       this.client = new Anthropic.Anthropic({
         apiKey: key,
@@ -245,6 +292,45 @@ class Assistant {
       this.clientKey = key;
     }
     return this.client;
+  }
+
+  // One round with Gemini: the conversation so far in, the answer (text and/or tool calls) out.
+  async _askGemini(conv) {
+    const key = settings().geminiKey;
+    const model = await this._geminiModel();
+    const name = ((store.load().voice || {}).name) || 'Nova';
+    const body = {
+      systemInstruction: { parts: [{ text: SYSTEM + '\n- The household calls you ' + name + '. Never say you are Gemini or Google; you are ' + name + '. Use ask_web for anything you can\'t answer from the snapshot or from what you know for certain.' }] },
+      contents: G.contents(conv.messages),
+      tools: [{ functionDeclarations: G.declarations(TOOLS.concat([WEB_TOOL])) }],
+      generationConfig: { maxOutputTokens: conv.fast ? 1200 : 4000, temperature: 0.6 },
+    };
+    if (!this.noThinking) body.generationConfig.thinkingConfig = { thinkingBudget: conv.fast ? 0 : 512 };
+    let j;
+    try {
+      try { j = await G.post(key, model, body); }
+      catch (e) {
+        if (e.status === 400 && /thinking/i.test(e.message) && body.generationConfig.thinkingConfig) { this.noThinking = true; delete body.generationConfig.thinkingConfig; j = await G.post(key, model, body); }
+        else if (e.status === 404 && !settings().geminiModel) { this._auto = null; throw e; }
+        else throw e;
+      }
+      this.status = { ok: true, at: Date.now(), model };
+    } catch (e) {
+      this.status = { ok: false, at: Date.now(), error: G.errorText(e) };
+      throw Object.assign(new Error(G.errorText(e)), { plain: true });
+    }
+    return G.parseResponse(j);
+  }
+
+  async _askWeb(question) {
+    const key = settings().geminiKey;
+    const model = await this._geminiModel();
+    const j = await G.post(key, model, {
+      contents: [{ role: 'user', parts: [{ text: String(question || '').slice(0, 500) + '\n(Answer in two short sentences.)' }] }],
+      tools: [{ googleSearch: {} }], generationConfig: { maxOutputTokens: 400 },
+    }, 25000);
+    const r = G.parseResponse(j);
+    return r.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim() || 'I couldn\'t find anything.';
   }
 
   // ---- What Claude sees about the home, sent with each request ----
@@ -381,6 +467,9 @@ class Assistant {
         await reg.action(dev.id, input.action, input.value === undefined ? null : input.value);
         const s = dev.state || {};
         return { done: describe(dev, input.action, input.value), state: { on: s.on, brightness: s.brightness, color: s.color, effect: s.effect, mode: s.mode, targetTemperature: s.targetTemperature, volume: s.volume } };
+      }
+      case 'ask_web': {
+        try { return { answer: await this._askWeb(input.question) }; } catch (e) { throw new Error('Web search isn\'t available right now'); }
       }
       case 'do_later': {
         if (!this.timers) throw new Error('Timers aren\'t available');
@@ -569,11 +658,14 @@ class Assistant {
 
   async _loop(conv) {
     const client = this._client();
+    const gem = this.provider() === 'gemini';
     const model = settings().model || DEFAULT_MODEL;
     let replyText = '';
     for (let round = 0; round < MAX_ROUNDS; round++) {
       let response;
       try {
+        if (gem) response = await this._askGemini(conv);
+        else {
         const request = (withSearch) => client.beta.messages.create({
           model,
           max_tokens: conv.fast ? 1500 : 16000,
@@ -594,13 +686,14 @@ class Assistant {
           this.useSearch = false;
           response = await request(false);
         }
+        }
       } catch (e) {
         // Start afresh next time, so a half-finished exchange can't confuse the next request.
         conv.messages = [];
         conv.pending = null;
-        throw new Error(apiErrorText(e));
+        throw new Error(e && e.plain ? e.message : apiErrorText(e));
       }
-      conv.messages.push({ role: 'assistant', content: response.content });
+      conv.messages.push(gem ? { role: 'assistant', content: response.content, _gparts: response._gparts } : { role: 'assistant', content: response.content });
       const text = response.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim();
       if (text) replyText = text;
 
@@ -614,6 +707,7 @@ class Assistant {
       }
 
       const calls = response.content.filter((b) => b.type === 'tool_use');
+      if (gem) for (const b of calls) b.input = G.coerceInput(b.input);
       const results = [];
       const waiting = [];
       for (const block of calls) {
