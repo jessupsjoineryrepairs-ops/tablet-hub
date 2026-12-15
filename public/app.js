@@ -2950,7 +2950,7 @@
     shown.forEach(function (c) { var n = typeName(c.type); if (!cats[n]) { cats[n] = []; order.push(n); } cats[n].push(c); });
     order.sort(function (a, b) { return a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b); });
     var blocked = list.filter(function (c) { return c.paused; }).length;
-    h += '<div class="sub">' + list.filter(function (c) { return c.connected; }).length + ' online' + (blocked ? ' · ' + blocked + ' blocked' : '') + '. Block cuts a device off the internet straight away. Unblock turns it back on' + (state.security && state.security.pin ? ' (asks for the PIN)' : '') + '.</div>' +
+    h += '<div class="sub">' + list.filter(function (c) { return c.connected; }).length + ' online' + (blocked ? ' · ' + blocked + ' blocked' : '') + '</div>' +
       '<input id="clientQ" class="search" placeholder="Search devices…" value="' + esc(state.clientQ || '') + '" autocomplete="off">';
     order.forEach(function (n) {
       var items = cats[n], nb = items.filter(function (c) { return c.paused; }).length;
@@ -2969,11 +2969,10 @@
     var h = '<h3>Kids\' internet</h3>';
     var groups = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.kind === 'internet'; });
     if (pinNeeded()) {
-      h += '<div class="sub">Groups and schedules are locked with the PIN. You can still block a device below. Switching one back on asks for the PIN.</div>' +
+      h += 
         '<div class="row"><button class="btn primary big" data-inet-unlock>Enter PIN for groups</button></div>';
       return h + clientsHtml();
     }
-    h += '<div class="sub">Anyone can block a group from its tile. Switching it back on only works here' + (state.security && state.security.pin ? ', with the PIN.' : ' once a PIN is set. <b>Set a PIN below</b> or the kids can switch it back on too.') + '</div>';
     h += groups.length ? groups.map(function (d) {
       var on = d.state && d.state.on !== false;
       return '<div class="set-row"><div><b>' + esc(d.name) + '</b><div class="muted small">' + (on ? 'Internet is on' : 'Internet is blocked') + '</div></div>' +
@@ -2984,8 +2983,8 @@
   }
   function pinSection() {
     return '<h3>PIN</h3>' + (state.security && state.security.pin
-          ? '<div class="sub">The PIN protects this tab only: switching the kids\' internet back on, editing their groups and their schedules. Everything else, including the rest of Settings, is open to everyone.</div>'
-          : '<div class="sub">Set a PIN so only grown-ups can switch the kids\' internet back on or change their groups and schedules. The rest of Settings stays open to everyone.</div>') +
+          ? ''
+          : '') +
         '<div class="field-grid"><label>' + (state.security && state.security.pin ? 'New PIN' : 'PIN') + ' (4–8 digits)<input id="pinNew" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></label>' +
         '<label>Type it again<input id="pinNew2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="8" autocomplete="off"></label></div>' +
         '<div class="row"><button class="btn primary" data-pin-set>' + (state.security && state.security.pin ? 'Change PIN' : 'Set PIN') + '</button>' +
@@ -3004,8 +3003,6 @@
         }).join('') +
         '<div class="shop-add" style="margin-top:12px"><input id="albumLink" placeholder="https://photos.app.goo.gl/…" autocomplete="off" autocapitalize="off"><button class="btn primary" data-photo-add>Add album</button></div>' +
         '<div class="row"><button class="btn" data-photo-upload>Add photos from this device</button><span id="photoUpStatus" class="muted small">' + esc(state.photoUpMsg || '') + '</span><input id="photoFiles" type="file" accept="image/*" multiple class="hidden"></div>' +
-        '<div class="sub">Pick as many photos as you like (thousands are fine). They are shrunk here and sent to the hub. Do it from your computer or phone for a big batch.</div>' +
-        how('photolink', 'How to add an album', 'In Google Photos open the album → Share → Create link, then paste the link above. New photos in it appear by themselves.') +
         '<label class="block">Change photo every<select id="photoSecs">' + [[10, '10 seconds'], [20, '20 seconds'], [30, '30 seconds'], [60, 'minute'], [300, '5 minutes']].map(function (x) { return opt(x[0], x[1], P.seconds); }).join('') + '</select></label>';
       var wxOk = !!(w.data && !w.error);
       h += '<h3>Weather station</h3>' +
@@ -3030,7 +3027,7 @@
       h += '<h3>Accounts</h3><div id="accountsList">' + accountsHtml() + '</div>';
       h += '<h3>Scenes and schedules</h3><div class="row"><button class="btn primary" data-open-auto>Scenes and schedules</button></div>';
       var tt = state.devices['twinkly-tree'], oth = state.twinklyOthers || [];
-      h += '<h3>Christmas tree</h3><div class="sub">Only your Christmas tree is on the hub, as one light called <b>Christmas tree</b> (strings with "tree" in their name in the Twinkly app). Other Twinkly lights are never touched, so they can\'t glitch. To make a room light copy the tree: open the light → Effects → <b>Mirror Christmas tree</b>, or pick it in a schedule.</div>' +
+      h += '<h3>Christmas tree</h3>' +
         (tt && tt.info && tt.info.strings ? '<div class="sub">Strings: ' + tt.info.strings.map(function (x) { return esc(x.name); }).join(', ') + '</div>' : '<div class="muted">No tree found yet. Make sure it is on, then tap the scan button at the top.</div>') +
         (oth.length ? '<div class="sub" style="margin-top:8px">Other Twinkly lights seen (not on the hub). Is one of these part of the tree?</div>' + oth.map(function (o) {
           return '<div class="set-row"><div>' + esc(o.name) + '</div><button class="btn" data-tree-add="' + esc(o.id) + '">Add to the tree</button></div>';
@@ -3052,7 +3049,7 @@
       h += '<h3>Brands</h3>' +
         (shownBrands.length ? shownBrands.map(function (b) {
           return '<label class="check-inline"><input type="checkbox" data-brand="' + esc(b.name) + '"' + (offB.indexOf(b.name) < 0 ? ' checked' : '') + '> ' + esc(b.label) + '</label>';
-        }).join('') + '<div class="row"><button class="btn primary autosave" data-save-brands>Save brands</button></div>' + how('brandhelp', 'What switching a brand off does', 'The hub stops checking and controlling those devices and leaves them to their own app. Handy if it gets in the way, e.g. of a Twinkly light show.') : '<div class="muted">No devices found yet.</div>');
+        }).join('') + '<div class="row"><button class="btn primary autosave" data-save-brands>Save brands</button></div>' : '<div class="muted">No devices found yet.</div>');
       var hidden = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.hidden; });
       h += '<h3>Hidden devices</h3>' + (hidden.length ? hidden.map(function (d) { return '<div class="set-row"><div>' + esc(d.name) + '</div><button class="btn" data-unhide="' + esc(d.id) + '">Show again</button></div>'; }).join('') : '<div class="muted">None</div>');
     } else if (tab === 'google') {
@@ -3064,14 +3061,14 @@
       var listed = order.map(function (id) { return state.devices[id]; }).filter(Boolean).concat(cams.filter(function (d) { return order.indexOf(d.id) < 0; }));
       state.camEdit = state.camEdit || { order: listed.map(function (d) { return d.id; }), on: order.slice() };
       var ce = state.camEdit;
-      h += '<h3>Camera wall</h3><div class="sub">Swipe left from the home page to see these.</div>' +
+      h += '<h3>Camera wall</h3>' +
         (ce.order.length ? ce.order.map(function (id, i) {
           var d = state.devices[id];
           if (!d) return '';
           return '<div class="set-row"><div><label class="check-inline" style="margin:0"><input type="checkbox" data-wall-on="' + esc(id) + '"' + (ce.on.indexOf(id) >= 0 ? ' checked' : '') + '> ' + esc(d.name) + '</label>' +
             '<div class="muted small">' + (canLive(d) ? (isBattery(d) ? 'Live on tap, motion or ring' : 'Live all the time') : 'Pictures only — set it up with its camera account for live video') + '</div></div>' +
             '<button class="btn" data-wall-up="' + i + '"' + (i ? '' : ' disabled') + '>▲</button><button class="btn" data-wall-down="' + i + '"' + (i < ce.order.length - 1 ? '' : ' disabled') + '>▼</button></div>';
-        }).join('') + '<div class="row"><button class="btn primary" data-save-wall>Save camera wall</button></div>' + how('camhelp', 'Live vs battery cameras', 'Plugged-in cameras play live all the time. Battery cameras (Arlo) show their latest picture and go live on ▶ Live, motion or a doorbell ring, to save battery.') : '<div class="muted">No cameras found yet.</div>');
+        }).join('') + '<div class="row"><button class="btn primary" data-save-wall>Save camera wall</button></div>' : '<div class="muted">No cameras found yet.</div>');
       h += '<h3>Arlo cameras</h3><div class="field-grid"><label>Live view when Cameras opens (uses Arlo battery)<select id="autoLive">' + opt('1', 'Always live', s.autoLive === false ? '0' : '1') + opt('0', 'Only when I tap', s.autoLive === false ? '0' : '1') + '</select></label>' +
         '<label>Unused Arlo cameras (no picture or battery)<select id="showEmpty">' + opt('0', 'Hidden', s.showEmptyCameras ? '1' : '0') + opt('1', 'Shown', s.showEmptyCameras ? '1' : '0') + '</select></label></div>' +
         '<div class="row"><button class="btn primary autosave" data-save-arlocams>Save</button></div>';
@@ -3089,7 +3086,7 @@
       }
       var arloBridge = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (x) { return x.adapter === 'arlo' && x.kind === 'bridge'; })[0];
       var sig = arloBridge && arloBridge.state ? arloBridge.state : null;
-      h += '<h3>Doorbell</h3><div class="sub">The tablet wakes, chimes and shows who\'s there.</div>' +
+      h += '<h3>Doorbell</h3>' +
         (sig ? '<div class="sub">Arlo doorbell signal: <b>' + esc(sig.events === 'connected' ? 'connected' : (sig.events || 'off')) + '</b> · ' + (sig.eventCount || 0) + ' messages received' + (sig.eventError ? ' · ' + esc(sig.eventError) : '') + '</div>' : '') +
         '<label class="block">Chime volume<input id="chimeVol" type="range" min="0" max="1" step="0.1" value="' + esc(s.chimeVolume != null ? s.chimeVolume : 0.8) + '"></label>' +
         '<div class="row"><button class="btn primary autosave" data-save-chime>Save volume</button><button class="btn" data-test-ring>Test the doorbell</button></div>';
@@ -3098,7 +3095,7 @@
     } else if (tab === 'assistant') {
       var V = state.voice || {}, M = V.model || {}, D = V.download || {};
       var AI = state.assistant || {}, st = AI.status;
-      h += '<h3>Nova\'s brain (free Gemini)</h3><div class="sub">This is what lets ' + esc(wakeName()) + ' answer any question, remember your family and plan things. It runs on the hub, uses Google\'s free Gemini, and has no bill.</div>' +
+      h += '<h3>Nova\'s brain (free Gemini)</h3>' +
         '<div class="set-row"><div><b>Status</b><div class="small" id="aiStatus">' +
           (!AI.geminiKey ? '<span class="warn">Not set up yet. Built-in commands (lights, timers, shopping) still work.</span>'
             : st && st.ok ? '✓ Working with <b>' + esc(st.model) + '</b>'
@@ -3110,9 +3107,8 @@
         '<div class="row"><button class="btn primary" data-ai-save>Save and test</button></div>' +
         how('aihow', AI.geminiKey ? 'Get a new key' : 'How to get the free key (1 minute)',
           '<ol class="ex-list"><li>On your phone or computer open <b>aistudio.google.com/apikey</b> and sign in with your Google account.</li><li>Tap <b>Create API key</b>, then <b>Copy</b>.</li><li>Paste it in the box above and press <b>Save and test</b>.</li></ol><div class="sub">The free allowance is plenty for a home. If it ever runs out, the built-in commands keep working.</div>', !AI.geminiKey);
-      h += '<h3>Voice assistant</h3><div class="sub">Say <b>"Hey ' + esc(wakeName()) + '"</b>, then what you want.</div>' +
+      h += '<h3>Voice assistant</h3>' +
         '<div class="field-grid"><label>Its name<input id="vName" value="' + esc(V.name || 'Nova') + '" maxlength="24" autocomplete="off"></label></div>' +
-        how('namehelp', 'Choosing a name', 'Two or three syllables and not an everyday word, so it doesn\'t wake by accident (Nova, Jarvis, Bruno, Kiri).') +
         '<label class="check-inline"><input id="vEnabled" type="checkbox"' + (V.enabled !== false ? ' checked' : '') + '> Listen for "Hey ' + esc(wakeName()) + '" on the wall tablet</label>' +
         '<label class="check-inline"><input id="vWall" type="checkbox"' + (isWall() ? ' checked' : '') + '> This screen is the wall tablet</label>' +
         '<label class="check-inline"><input id="vSpeak" type="checkbox"' + (V.speak !== false ? ' checked' : '') + '> Read replies out loud</label>' +
@@ -3131,14 +3127,11 @@
         '<div class="set-row"><div><b>Speech model</b><div class="muted small">' + (M.ready ? '✓ Downloaded (' + Math.round(M.size / 1048576) + ' MB, stays on the tablet)' : D.running ? 'Downloading… ' + (D.pct || 0) + '%' : 'Not downloaded yet (about 40 MB, once)') +
         (D.error ? ' <span class="warn">' + esc(D.error) + '</span>' : '') + '</div></div>' + (M.ready || D.running ? '' : '<button class="btn primary" data-voice-model>Download</button>') + '</div>';
       h += '<h3>Try it</h3><div class="shop-add"><input id="vTry" placeholder="Type what you\'d say, e.g. turn on the lounge lights" autocomplete="off"><button class="btn primary" data-voice-try>Try</button></div><div id="vTryOut" class="sub"></div>';
-      h += '<h3>Things you can say</h3>' + how('sayhelp', 'Show examples', '<div class="sub">It matches your device, room and scene names, so give them clear names.</div><ul class="ex-list">' +
-        examples().map(function (x) { return '<li>"' + esc(x) + '"</li>'; }).join('') +
-        '<li>"Turn the heat pump off in an hour", "Make it warmer", "Louder", "Tick off milk", "What\'s on the shopping list?"</li></ul>');
       var aliases = V.aliases || [];
       var targets = visibleDevices().filter(function (d) { return d.kind !== 'camera' && d.kind !== 'bridge'; }).map(function (d) { return ['device:' + d.id, d.name]; })
         .concat(state.rooms.map(function (r) { return ['room:' + r, 'Room: ' + r]; }), state.automation.scenes.map(function (x) { return ['scene:' + x.id, 'Scene: ' + x.name]; }));
       var targetName = function (t) { var f = targets.filter(function (x) { return x[0] === t; })[0]; return f ? f[1] : t; };
-      h += '<h3>Nicknames</h3><div class="sub">e.g. "telly" for the TV.</div>' +
+      h += '<h3>Nicknames</h3>' +
         aliases.map(function (a, i) { return '<div class="set-row"><div><b>' + esc(a.name) + '</b> → ' + esc(targetName(a.target)) + '</div><button class="btn danger" data-alias-rm="' + i + '">Remove</button></div>'; }).join('') +
         '<div class="field-grid"><label>Nickname<input id="aliasName" autocomplete="off"></label><label>means<select id="aliasTarget">' + targets.map(function (t) { return opt(t[0], t[1], ''); }).join('') + '</select></label></div>' +
         '<div class="row"><button class="btn" data-alias-add>Add nickname</button></div>';
@@ -3193,7 +3186,6 @@
           return '<label><input type="checkbox" data-gcal="' + esc(c.id) + '"' + (c.shown ? ' checked' : '') + '><span><b style="color:' + esc(c.color) + '">●</b> ' + esc(c.name) + (c.writable ? '' : ' <span class="muted">(read only)</span>') + '</span></label>';
         }).join('') + '</div>' +
         '<label class="block">Shopping list (a list in Google Tasks)<input id="gList" value="' + esc(g.shopping.listTitle || 'Shopping') + '"></label>' +
-        how('tasknote', 'Using the list on your phone', 'Open Google Tasks (or Tasks in Gmail / Calendar) and pick the list with this name. The hub creates it if it doesn\'t exist.') +
         '<div class="row"><button class="btn primary autosave" data-g-save>Save</button><button class="btn" data-g-refresh>Refresh now</button></div>';
       return h;
     }
