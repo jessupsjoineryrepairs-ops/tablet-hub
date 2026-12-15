@@ -257,8 +257,10 @@ class Assistant {
     if (s.geminiModel) return [s.geminiModel];
     const list = [];
     if (this._good) list.push(this._good);
+    // The long-established model first: the newest one can be slow, not enabled yet for this key, or have no free quota.
+    list.push('gemini-2.5-flash');
     if (this._auto && this._auto.name) list.push(this._auto.name);
-    list.push('gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-flash-latest');
+    list.push('gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-flash-latest');
     for (const m of this._models || []) if (/flash/.test(m)) list.push(m);
     return Array.from(new Set(list)).slice(0, 7);
   }
@@ -284,10 +286,13 @@ class Assistant {
       } catch (e) {
         last = e;
         const badKey = e.status === 401 || e.status === 403 || (e.status === 400 && /API key|API_KEY/i.test(e.message));
-        if (badKey || !(e.status === 404 || e.status === 429 || e.status === 400 || e.status >= 500)) break;
+        const offline = !e.status && /ENOTFOUND|ECONNREFUSED|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH/i.test(String(e.message));
+        const slow = !e.status && /timeout|timed out|ECONNRESET|socket hang up/i.test(String(e.message)); // this model didn't answer: another one may
+        if (slow) { e.slow = true; timeout = Math.min(timeout || 30000, 15000); }
+        if (badKey || offline || !(slow || e.status === 404 || e.status === 429 || e.status === 400 || e.status >= 500)) break;
       }
     }
-    if (last && tried.length > 1 && last.status !== 401) last.message += ' (tried ' + tried.join(', ') + ')';
+    if (last && tried.length > 0 && last.status !== 401) last.message += ' (tried ' + tried.join(', ') + ')';
     throw last;
   }
 
@@ -299,7 +304,7 @@ class Assistant {
     try {
       try { this._models = await G.listModels(key); this._auto = { name: G.bestModel(this._models), at: Date.now() }; }
       catch (e) { if (e.status === 400 || e.status === 401 || e.status === 403) throw e; /* listing failed: try the usual models anyway */ }
-      const { model } = await this._postGemini(key, { contents: [{ role: 'user', parts: [{ text: 'Say OK' }] }], generationConfig: { maxOutputTokens: 20 } }, 20000);
+      const { model } = await this._postGemini(key, { contents: [{ role: 'user', parts: [{ text: 'Say OK' }] }], generationConfig: { maxOutputTokens: 20 } }, 12000);
       this.status = { ok: true, at: Date.now(), model };
     } catch (e) {
       this.status = { ok: false, at: Date.now(), error: G.errorText(e) };
