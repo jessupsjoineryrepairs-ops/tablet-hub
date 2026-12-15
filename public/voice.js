@@ -173,7 +173,7 @@
     grammarRec = new model.KaldiRecognizer(sampleRate, list);
     grammarRec.setWords(true);
     grammarRec.on('partialresult', function (m) { onText(m.result.partial, false, null); });
-    grammarRec.on('result', function (m) { onText(m.result.text, true, m.result.result || []); });
+    grammarRec.on('result', function (m) { onText(m.result.text, true, m.result.result || []); cloudProbe(m.result.text); });
     makeWakeRecogniser();
     if (cfg.pico) startPico();
   }
@@ -275,6 +275,35 @@
       sc.src = '/vendor/porcupine.js'; sc.onload = resolve; sc.onerror = function () { reject(new Error('couldn\'t load it')); };
       document.head.appendChild(sc);
     });
+  }
+
+  // Safety net for the offline ear missing "Hey Nova" (loud, quick, accented, background noise): whenever someone finishes
+  // saying anything at all while we're idle and nothing woke us, the cloud transcribes the last few seconds and wakes if
+  // it hears the name. Cheap (a couple of seconds of audio) and far more accurate than the offline ear.
+  var lastProbe = 0;
+  function cloudProbe(text) {
+    var now = Date.now();
+    if (pico || !cfg || !cfg.cloud || !cloudOk || paused || now < muteUntil || pending || mode !== 'idle' || now - lastWakeAt < 2500 || now - lastProbe < 2500) return;
+    if (!String(text || '').trim() || afterWake(words(text)) !== null) return;
+    lastProbe = now;
+    var n = Math.min(totalSamples, Math.floor(sampleRate * 3.5)), from = totalSamples - n, parts = [];
+    for (var c = 0; c < chunks.length; c++) {
+      var ch = chunks[c], a = Math.max(from, ch.at), b = Math.min(totalSamples, ch.at + ch.data.length);
+      if (b > a) parts.push(ch.data.subarray(a - ch.at, b - ch.at));
+    }
+    var pcm = new Int16Array(n), off = 0;
+    parts.forEach(function (p) { for (var i = 0; i < p.length && off < n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i])); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
+    fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.ok || mode !== 'idle' || pending) return;
+      var ct = words(j.text), rest = afterWake(ct);
+      if (rest === null && /^(?:hang\s*over|hey\s*no\s*v\w*)\b/.test(ct)) rest = ct.replace(/^(?:hang\s*over|hey\s*no\s*v\w*)\s*/, '');
+      if (rest === null) { st.wakeInfo = 'Cloud heard "' + ct + '" → ignored'; if (cb.onState) try { cb.onState(status()); } catch (e) {} return; }
+      st.wakeInfo = 'Cloud heard "' + ct + '" → woke';
+      lastWakeAt = Date.now();
+      if (cb.onWake) cb.onWake();
+      if (rest) return collect(rest, [], false, cfg.name);
+      mode = 'wake'; modeUntil = lastWakeAt + FOLLOW_MS; setState('heard', {});
+    }, function () {});
   }
 
   // The last second or two of audio goes to the cloud speech service: it only wakes if that hears the name too.
