@@ -18,10 +18,12 @@
   var ctx = null, stream = null, node = null, source = null;
   var st = { state: 'off', error: null, heard: '', loading: false };
   var mode = 'idle', modeUntil = 0, paused = false, muteUntil = 0;
+  var wakeRec = null, lastWakeAt = 0, lastBlockAt = 0, blocks = 0;
   var chunks = [], totalSamples = 0, sampleRate = 16000; // ring buffer of recent audio
   var started = false, freeWaiting = null, pending = null, pendingTimer = null;
   var cloudOk = true; // set false for a few minutes if the cloud service fails, so the offline recogniser takes over
   var AGC_MAX = 12, agc = { gain: 4, peak: 0.02 }; // microphone lift: up to 12 times for a quiet voice
+  var watch = null;
   var QUIET_MS = 650; // this much quiet ends a command
 
   function setState(s, extra) {
@@ -44,16 +46,45 @@
     return String(text || '').toLowerCase().replace(/\[unk\]/g, ' ').replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim();
   }
 
+  var GREET = { hey: 1, hay: 1, hi: 1, hello: 1, okay: 1, ok: 1, oi: 1, a: 1, ay: 1, hei: 1, heya: 1, yo: 1 };
+  function lev(a, b) {
+    var d = [], i, j;
+    for (i = 0; i <= a.length; i++) { d[i] = [i]; }
+    for (j = 1; j <= b.length; j++) d[0][j] = j;
+    for (i = 1; i <= a.length; i++) for (j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    return d[a.length][b.length];
+  }
+  var NOVA_LIKE = { nova: 1, novah: 1, novo: 1, noah: 1, nover: 1, "nova's": 1, novas: 1, nava: 1, nuva: 1, noba: 1, mova: 1, nover: 1, novia: 1, novel: 1, nofa: 1 };
+  // Is this one word the assistant's name, or a slip of it? Close enough counts: a missed "Hey Nova" costs more than a stray wake.
+  function nameLike(tok, name) {
+    if (!tok) return false;
+    if (tok === name) return true;
+    if (name === 'nova' && NOVA_LIKE[tok]) return true;
+    return name.length >= 4 && tok.length >= 3 && lev(tok, name) <= 1;
+  }
   // Where the wake phrase is in a transcript. Returns the text after it, or null.
   function afterWake(text) {
     var t = words(text);
     if (!t || !cfg) return null;
-    var name = words(cfg.name), pat = name.replace(/ /g, '\\s+');
-    // Speech recognisers often mishear a short name, so accept the common slips for "Nova" too.
-    if (name === 'nova') pat = '(?:nova|novah|novo|noah|nover|nova\'s|no\\s+va|know\\s+va)';
-    var re = new RegExp('(?:^|\\b(?:hey|hay|hi|hello|okay|ok|oi|a|ay)\\s+|^)' + pat + '\\b\\s*(.*)$');
-    var m = re.exec(t);
-    return m ? m[1].trim() : null;
+    var name = words(cfg.name), parts = name.split(' '), toks = t.split(' ');
+    var aliasOk = (cfg.aliases || []).map(words);
+    for (var i = 0; i < toks.length; i++) {
+      var tok = toks[i], hit = false, used = 1;
+      if (parts.length === 1) hit = nameLike(tok, name);
+      else if (toks.slice(i, i + parts.length).join(' ') === name) { hit = true; used = parts.length; }
+      if (!hit && aliasOk.indexOf(tok) >= 0) hit = true;
+      // "no va", "know va": the name split in two
+      if (!hit && name === 'nova' && (tok === 'no' || tok === 'know') && toks[i + 1] === 'va') { hit = true; used = 2; }
+      if (!hit) continue;
+      // Only at the start, or right after a greeting (so the name in the middle of a sentence doesn't count).
+      if (i === 0 || GREET[toks[i - 1]] || (i >= 2 && GREET[toks[i - 2]])) return toks.slice(i + used).join(' ').trim();
+    }
+    return null;
+  }
+  // "hey" on its own followed by something the recogniser couldn't place: that is very likely "Hey <name>".
+  function greetUnknown(raw) {
+    var m = /^\s*(?:hey|hay|hi|hello|okay|ok|oi|a|ay)\s+\[unk\](?:\s+\[unk\])*\s*$/.exec(String(raw || '').toLowerCase());
+    return !!m;
   }
 
   function start(options) {
@@ -73,12 +104,13 @@
     }).then(function (s) {
       stream = s;
       var AC = window.AudioContext || window.webkitAudioContext;
-      ctx = new AC();
+      try { ctx = new AC({ sampleRate: 16000 }); } catch (e) { ctx = new AC(); } // 16 kHz is what the recogniser wants: a third of the work on a slow tablet
       sampleRate = ctx.sampleRate;
       makeGrammarRecogniser();
       source = ctx.createMediaStreamSource(stream);
       node = ctx.createScriptProcessor(4096, 1, 1);
       node.onaudioprocess = function (ev) {
+        lastBlockAt = Date.now(); blocks++;
         if (paused || Date.now() < muteUntil || !grammarRec) return;
         var data = ev.inputBuffer.getChannelData(0);
         var copy = new Float32Array(data.length);
@@ -95,6 +127,7 @@
         while (chunks.length && totalSamples - chunks[0].at > BUFFER_SECONDS * sampleRate) chunks.shift();
         // The recogniser takes ownership of what it's given, so it gets its own copy.
         try { grammarRec.acceptWaveformFloat(new Float32Array(copy), sampleRate); } catch (e) {}
+        if (wakeRec) try { wakeRec.acceptWaveformFloat(new Float32Array(copy), sampleRate); } catch (e) {}
       };
       source.connect(node);
       node.connect(ctx.destination); // ScriptProcessor only runs when connected; it outputs silence
@@ -106,6 +139,18 @@
         ctx.resume().catch(function () {});
       }
       setState('listening', { error: null });
+      lastBlockAt = Date.now();
+      clearInterval(watch);
+      // Android can suspend the microphone or the audio engine (screen off, another app). Notice and wake them, or start over.
+      watch = setInterval(function () {
+        if (!started || paused) return;
+        if (ctx && ctx.state !== 'running') { try { ctx.resume(); } catch (e) {} }
+        var dead = !stream || stream.getTracks().every(function (t) { return t.readyState === 'ended'; });
+        if (dead || (Date.now() - lastBlockAt > 8000 && Date.now() - lastBlockAt < 3600000 && ctx && ctx.state === 'running')) {
+          console.warn('[voice] microphone went quiet, restarting it');
+          var o = cb; stop(); lastBlockAt = Date.now(); setTimeout(function () { start(o).catch(function () {}); }, 800);
+        }
+      }, 4000);
     }).catch(function (e) {
       started = false;
       var msg = (e && e.name === 'NotAllowedError') ? 'The microphone isn\'t allowed. In Fully Kiosk turn on Web Content Settings → Enable Microphone Access, and allow the microphone for Fully Kiosk in Android settings.'
@@ -125,6 +170,31 @@
     grammarRec.setWords(true);
     grammarRec.on('partialresult', function (m) { onText(m.result.partial, false, null); });
     grammarRec.on('result', function (m) { onText(m.result.text, true, m.result.result || []); });
+    makeWakeRecogniser();
+  }
+
+  // A second, tiny recogniser that listens for nothing but the wake phrase. With so few words to choose from it is far
+  // more likely to catch "Hey Nova" the first time, even when the big recogniser is busy with the rest of the vocabulary.
+  function makeWakeRecogniser() {
+    if (wakeRec) try { wakeRec.remove(); } catch (e) {}
+    wakeRec = null;
+    try {
+      var nm = words(cfg.name), pre = ['', 'hey ', 'hay ', 'hi ', 'okay ', 'ok ', 'hello ', 'a ', 'oi '], ph = [];
+      var names = [nm].concat(nm === 'nova' ? ['novah', 'novo', 'nover', 'nava', 'no va'] : [], (cfg.aliases || []).map(words)).filter(Boolean);
+      names.forEach(function (n) { pre.forEach(function (p) { ph.push(p + n); }); });
+      wakeRec = new model.KaldiRecognizer(sampleRate, JSON.stringify(ph.concat(['[unk]'])));
+      var fire = function (txt) {
+        var now = Date.now();
+        if (paused || now < muteUntil || pending || mode === 'collect' || now - lastWakeAt < 1500) return;
+        if (afterWake(txt) === null) return;
+        lastWakeAt = now;
+        mode = 'wake'; modeUntil = now + FOLLOW_MS;
+        if (cb.onWake) cb.onWake();
+        setState('heard', {});
+      };
+      wakeRec.on('partialresult', function (m) { fire(m.result.partial); });
+      wakeRec.on('result', function (m) { fire(m.result.text); });
+    } catch (e) { wakeRec = null; }
   }
 
   // New words (after changing the wake name or adding devices).
@@ -154,7 +224,8 @@
       pending.unk = pending.unk || unk;
       return collectMore();
     }
-    if (mode === 'answer' || mode === 'wake') return collect(rest !== null ? rest : t, wordList, unk, rest !== null ? cfg.name : null);
+    if (rest === null && greetUnknown(text) && mode === 'idle') { lastWakeAt = now; mode = 'wake'; modeUntil = now + FOLLOW_MS; if (cb.onWake) cb.onWake(); setState('heard'); return; }
+    if (mode === 'answer' || mode === 'wake') return collect(rest !== null ? rest : t.replace(/^(?:hey|hay|hi|hello|okay|ok|oi|a|ay)\s+/, ''), wordList, unk, rest !== null ? cfg.name : null);
     if (rest === null) { setState('listening'); return; }
     if (cb.onWake) cb.onWake();
     if (!rest && !unk) { mode = 'wake'; modeUntil = now + FOLLOW_MS; setState('heard'); return; }
@@ -251,6 +322,7 @@
     try { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
     try { if (ctx) ctx.close(); } catch (e) {}
     try { if (model) model.terminate(); } catch (e) {}
+    clearInterval(watch); wakeRec = null;
     node = source = stream = ctx = model = grammarRec = freeRec = null;
     started = false; mode = 'idle'; pending = null; clearTimeout(pendingTimer);
     setState('off');
@@ -263,5 +335,6 @@
     _feed: function (text, final) { if (!cfg) cfg = { name: 'Nova', words: [] }; onText(text, final !== false, null); },
     _debug: function () { return { pending: pending, mode: mode }; },
     _config: function (c) { cfg = c; },
+    _afterWake: function (t) { return afterWake(t); }, _greetUnknown: greetUnknown,
   };
 })();
