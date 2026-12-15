@@ -59,7 +59,12 @@ class Tree {
     this.fallbackT0 = Date.now();
   }
 
-  strings() { return this.registry.list().filter((d) => d.adapter === 'twinkly' && d.config && d.config.tree && d.online !== false); }
+  // The first string of the combined "Christmas tree" device.
+  strings() {
+    const d = this.registry.get('twinkly-tree');
+    const s = d && d.info && d.info.strings && d.info.strings[0];
+    return s ? [{ id: s.id, ip: s.ip, port: s.port, info: { leds: s.leds }, config: {}, state: {} }] : [];
+  }
 
   need(on) {
     this.users = Math.max(0, this.users + (on ? 1 : -1));

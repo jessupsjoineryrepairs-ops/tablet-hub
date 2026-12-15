@@ -222,7 +222,6 @@ class Registry extends EventEmitter {
     if (action === 'rename') { dev.name = String(value || '').trim().slice(0, 40) || dev.defaultName; }
     else if (action === 'room') { dev.room = String(value || '').slice(0, 40); }
     else if (action === 'hide') { dev.hidden = !!value; }
-    else if (action === 'tree') { dev.config.tree = !!value; dev.hidden = !value; dev.state = {}; if (value) setTimeout(() => this.refresh(dev, true), 100); }
     else if (action === 'forget') {
       this.devices.delete(id);
       delete store.load().devices[id];
