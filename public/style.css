@@ -1141,3 +1141,7 @@ input[type=range].cs.sat::-webkit-slider-runnable-track { background: linear-gra
 input[type=range].cs::-webkit-slider-thumb { margin-top: -8px; }
 .swatches.quick { margin-top: 12px; }
 .swatches.quick button { width: 40px; height: 40px; border-radius: 20px; }
+
+.fs-card { margin-top: 18px; }
+.fs-card .row { margin: 8px 0; display: flex; gap: 8px; }
+.fs-card input { padding: 12px; border-radius: 10px; border: 1px solid var(--line); font-size: 16px; }

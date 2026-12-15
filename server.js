@@ -333,6 +333,15 @@ const server = http.createServer(async (req, res) => {
       runScan();
       return send(res, 200, { ok: true });
     }
+    if (p === '/api/firetv/add' && req.method === 'POST') {
+      const body = await readBody(req);
+      const ip = String(body.ip || '').trim();
+      if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(ip)) return send(res, 400, { ok: false, error: 'Type the Fire Stick address like 192.168.4.60' });
+      const d = registry.upsert(adapters.firetv.fromIp(ip, 'Fire Stick'));
+      if (d && !d.room) { const t = registry.list().find((x) => x.kind === 'tv' && x.room); if (t) d.room = t.room; }
+      registry.refresh(d).catch(() => {});
+      return send(res, 200, { ok: true, id: d && d.id });
+    }
     if (p === '/api/scan' && req.method === 'POST') { runScan(); return send(res, 202, { ok: true }); }
 
     let m = /^\/api\/devices\/([^/]+)\/action$/.exec(p);
