@@ -49,7 +49,23 @@ async function call(method, path, body, tokenOverride) {
 }
 function safeJson(t) { try { return JSON.parse(t); } catch (e) { return null; } }
 
+// Phones use a random "private" address per network, so the same iPhone can show up many times. Those addresses have bit 2 of the first byte set.
+function isPrivate(mac) { const h = parseInt(String(mac || '').slice(1, 2), 16); return !isNaN(h) && (h & 2) === 2; }
 function clientName(c) { return c.nickname || c.hostname || c.display_name || c.model_name || c.manufacturer || c.mac; }
+function typeLabel(t) { t = String(t || '').replace(/_/g, ' '); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ''; }
+// Offline private-address copies of the same name are old addresses of one device: show them as one row, blocking all of them together.
+function dedupe(list) {
+  const out = [], seen = {};
+  for (const c of list) {
+    if (c.private && !c.connected && !c.renamed) {
+      const k = c.name + '|' + c.maker;
+      if (seen[k]) { seen[k].others.push(c.mac); seen[k].copies++; continue; }
+      c.others = []; c.copies = 1; seen[k] = c;
+    }
+    out.push(c);
+  }
+  return out;
+}
 function macKey(mac) { return String(mac || '').toLowerCase(); }
 
 async function load(bridge) {
@@ -128,9 +144,16 @@ module.exports = {
     for (const c of data.clients) byMac[macKey(c.mac)] = c;
     dev.state = {
       network: data.network.name,
-      clients: data.clients.map((c) => ({
-        mac: macKey(c.mac), name: clientName(c), ip: c.ip, connected: !!c.connected, paused: !!c.paused,
-        maker: c.manufacturer || '', type: c.device_type || '', profile: c.profile ? c.profile.name : null,
+      clients: dedupe(data.clients.map((c) => {
+        const mac = macKey(c.mac), custom = (eeroData().names || {})[mac], priv = isPrivate(mac);
+        let name = custom || clientName(c);
+        const generic = !custom && !c.nickname && !c.hostname && !c.display_name;
+        if (generic && (priv || name === mac)) name = (c.manufacturer && c.manufacturer !== 'Apple' ? c.manufacturer + ' ' : '') + (typeLabel(c.device_type) || 'Device') + ' (' + mac.slice(-5) + ')';
+        return {
+          mac, name, renamed: !!custom, ip: c.ip, connected: !!c.connected, paused: !!c.paused, private: priv,
+          maker: c.manufacturer || '', model: c.model_name || '', type: c.device_type || '', profile: c.profile ? c.profile.name : null,
+          lastSeen: c.last_active || null, nickname: c.nickname || '',
+        };
       })).sort((a, b) => (b.connected - a.connected) || a.name.localeCompare(b.name)),
       groups: eeroData().groups,
       profiles: data.profiles.map((p) => p.name),
@@ -165,7 +188,15 @@ module.exports = {
       return;
     }
     if (action === 'pauseClient') {
-      await pause(macKey(value.mac), !!value.paused);
+      for (const m of [value.mac].concat(value.others || [])) await pause(macKey(m), !!value.paused);
+      return;
+    }
+    if (action === 'renameClient') {
+      const mac = macKey(value.mac), name = String(value.name || '').trim().slice(0, 40);
+      const e = eeroData(); e.names = e.names || {};
+      if (name) e.names[mac] = name; else delete e.names[mac];
+      store.save();
+      if (name) { try { await call('PUT', netPath + '/devices/' + mac, { nickname: name }); } catch (er) { /* eero may refuse: the hub name still shows here */ } }
       return;
     }
     if (action === 'saveGroup') {
