@@ -1145,3 +1145,30 @@ input[type=range].cs::-webkit-slider-thumb { margin-top: -8px; }
 .fs-card { margin-top: 18px; }
 .fs-card .row { margin: 8px 0; display: flex; gap: 8px; }
 .fs-card input { padding: 12px; border-radius: 10px; border: 1px solid var(--line); font-size: 16px; }
+
+/* Home-screen widgets (made in Settings → Widgets) */
+.widgets { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; max-width: 520px; }
+.widgets:empty { display: none; }
+.wdg { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; box-sizing: border-box; padding: 12px 14px; border-radius: 22px; border: 1px solid rgba(255,255,255,.35); background: rgba(16,20,52,.55); color: #fff; text-align: left; font: inherit; backdrop-filter: blur(8px); }
+.wdg.s { width: 108px; height: 108px; }
+.wdg.w { width: 228px; height: 108px; }
+.wdg.l { width: 228px; min-height: 228px; }
+.wdg .wi { font-size: 34px; line-height: 1; }
+.wdg.w .wi, .wdg.l .wi { font-size: 40px; }
+.wdg .wn { font-size: 15px; font-weight: 700; line-height: 1.15; }
+.wdg .ws { font-size: 12px; opacity: .8; }
+.wdg.on { background: #fff; color: var(--brand); border-color: #fff; }
+.wdg.busy { opacity: .7; }
+.wdg .wrows { width: 100%; margin-top: 6px; }
+.wdg .wrow { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 6px 0; border: 0; border-top: 1px solid rgba(128,128,128,.3); background: none; color: inherit; font: inherit; font-size: 14px; }
+.wdg .wrow i { font-style: normal; font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: rgba(128,128,128,.3); }
+.wdg .wrow.on i { background: var(--brand); color: #fff; }
+.wdg-main { display: contents; }
+.icon-pick { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.icon-pick button { width: 46px; height: 46px; font-size: 26px; border-radius: 12px; border: 2px solid transparent; background: rgba(128,128,128,.16); }
+.icon-pick button.sel { border-color: var(--brand); background: rgba(128,128,128,.32); }
+.size-pick { display: flex; gap: 10px; margin: 8px 0; flex-wrap: wrap; }
+.size-pick button { padding: 10px 14px; border-radius: 12px; border: 2px solid transparent; background: rgba(128,128,128,.16); font-weight: 700; color: inherit; }
+.size-pick button.sel { border-color: var(--brand); }
+.dev-pick { max-height: 260px; overflow-y: auto; margin: 8px 0; }
+@media (max-width: 700px) { .widgets { max-width: none; } }

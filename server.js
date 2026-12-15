@@ -660,6 +660,17 @@ const server = http.createServer(async (req, res) => {
         Object.keys(body.roomPhotos).slice(0, 40).forEach((k) => { const v = String(body.roomPhotos[k] || ''); if (v) rp[String(k).slice(0, 40)] = v.slice(0, 600); });
         db.settings.roomPhotos = rp;
       }
+      if (Array.isArray(body.widgets)) {
+        const cl = (v, n) => String(v == null ? '' : v).slice(0, n);
+        db.settings.widgets = body.widgets.slice(0, 40).map((w) => w && typeof w === 'object' ? {
+          id: cl(w.id, 20) || Math.random().toString(36).slice(2, 10), name: cl(w.name, 30).trim() || 'Widget', icon: cl(w.icon, 8) || '💡',
+          size: ['s', 'w', 'l'].includes(w.size) ? w.size : 's',
+          tap: ['devices', 'scene', 'app', 'page'].includes(w.tap) ? w.tap : 'devices',
+          mode: ['toggle', 'on', 'off'].includes(w.mode) ? w.mode : 'toggle',
+          devices: (Array.isArray(w.devices) ? w.devices : []).slice(0, 40).map((x) => cl(x, 80)),
+          scene: cl(w.scene, 40), app: cl(w.app, 20), page: cl(w.page, 20),
+        } : null).filter(Boolean);
+      }
       if (Array.isArray(body.rooms)) db.rooms = body.rooms.map((r) => String(r).trim().slice(0, 40)).filter(Boolean).slice(0, 30);
       store.save();
       scheduleScans();
