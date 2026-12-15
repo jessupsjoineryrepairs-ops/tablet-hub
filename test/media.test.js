@@ -97,3 +97,19 @@ test('"the TV" picks the real TV over a Fire Stick; names and rooms both work', 
   await m.handle('open netflix on the fire stick');
   assert.deepStrictEqual(sent, [['lg', 'netflix'], ['lg', 'netflix'], ['ft', 'netflix']]);
 });
+
+test('Netflix opens the tablet app, or its Play Store page when missing', async () => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-am-'));
+  const log = path.join(dir, 'log');
+  // A fake `am`: says the app can't be found unless the intent is the Play Store link.
+  fs.writeFileSync(path.join(dir, 'am'), '#!/bin/sh\necho "$@" >> ' + log + '\ncase "$*" in *market://*) exit 0;; *) echo "Error: Activity not started, unable to resolve Intent"; exit 0;; esac\n', { mode: 0o755 });
+  const old = process.env.PATH; process.env.PATH = dir + ':' + old;
+  try {
+    const apps = require('../core/apps');
+    assert.strictEqual(await apps.launch('netflix'), 'store');
+    const lines = fs.readFileSync(log, 'utf8').trim().split('\n');
+    assert.match(lines[0], /-p com\.netflix\.mediaclient/);
+    assert.match(lines[1], /market:\/\/details\?id=com\.netflix\.mediaclient/);
+  } finally { process.env.PATH = old; }
+});

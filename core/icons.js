@@ -14,7 +14,7 @@ const RETRY_MS = 10 * 60 * 1000;
 const UA = 'Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36';
 
 const SITES = {
-  youtube: 'youtube.com', spotify: 'spotify.com', google: 'google.com', metservice: 'metservice.com', netflix: 'netflix.com',
+  youtube: 'youtube.com', spotify: 'spotify.com', google: 'google.com', maps: 'maps.google.com', metservice: 'metservice.com', netflix: 'netflix.com',
 };
 
 const failed = new Map();

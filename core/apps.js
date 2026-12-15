@@ -34,10 +34,18 @@ function am(args) {
   });
 }
 
-const launch = (id) => {
+// Opens the app on the tablet; if it isn't installed, opens its Play Store page instead. Resolves 'app' or 'store'.
+const launch = async (id) => {
   const a = APPS[appId(id)];
-  if (!a) return Promise.reject(new Error('Unknown app'));
-  return am(['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-p', a.pkg]);
+  if (!a) throw new Error('Unknown app');
+  try {
+    await am(['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-p', a.pkg]);
+    return 'app';
+  } catch (e) {
+    if (!/isn't installed/.test(e.message)) throw e;
+    await am(['-a', 'android.intent.action.VIEW', '-d', 'market://details?id=' + a.pkg]);
+    return 'store';
+  }
 };
 const openSettings = (panel) => (PANELS[panel] ? am(['-a', PANELS[panel]]) : Promise.reject(new Error('Unknown settings screen')));
 
@@ -46,8 +54,9 @@ async function http(req, res, p, readBody, send) {
   if (req.method !== 'POST' || (p !== '/api/android/launch' && p !== '/api/android/settings')) return false;
   const body = await readBody(req);
   try {
-    if (p === '/api/android/launch') await launch(body.app); else await openSettings(String(body.panel || ''));
-    send(res, 200, { ok: true });
+    let how = null;
+    if (p === '/api/android/launch') how = await launch(body.app); else await openSettings(String(body.panel || ''));
+    send(res, 200, { ok: true, opened: how });
   } catch (e) { send(res, 400, { ok: false, error: e.message }); }
   return true;
 }

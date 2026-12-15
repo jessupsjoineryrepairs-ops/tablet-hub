@@ -125,32 +125,36 @@
   }
   function launchOnTablet(id) {
     var PK = { netflix: 'com.netflix.mediaclient', youtube: 'com.google.android.youtube', prime: 'com.amazon.avod.thirdpartyclient', disney: 'com.disney.disneyplus', spotify: 'com.spotify.music' };
-    openAndroid('/api/android/launch', { app: id }, function () {
-      if (window.fully && fully.startApplication) return fully.startApplication(PK[id]);
-      location.href = 'intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=' + PK[id] + ';end';
+    return api('POST', '/api/android/launch', { app: id }).then(function (r) {
+      if (r && r.opened === 'store') U.toast(APP_NAMES[id] + ' isn\'t installed yet: tap Install in the Play Store.');
+    }, function (e) {
+      // Not running in Termux (or Android refused): ask the browser to open the app, or the Play Store if it's missing.
+      try {
+        if (window.fully && fully.startApplication) return fully.startApplication(PK[id]);
+        location.href = 'intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=' + PK[id] + ';end';
+      } catch (x) { U.toast(e.message, true); }
     });
   }
-  // Drawer tile: choose where to open an app (this tablet or one of the TVs).
-  function chooseWhere(id) {
+  // The Netflix tile opens the app on the tablet straight away. If a TV can open it too, a short bar offers that instead.
+  function tileOpen(id) {
+    launchOnTablet(id);
     var list = tvs().filter(function (d) { return (d.info.apps || []).indexOf(id) >= 0; });
-    if (!list.length) return launchOnTablet(id);
-    var o = document.createElement('div');
-    o.className = 'pick-back';
-    o.innerHTML = '<div class="pick-card"><h3>Open ' + esc(APP_NAMES[id]) + ' on…</h3><button class="btn big" data-pick="tablet">This tablet</button>' +
-      list.map(function (d) { return '<button class="btn primary big" data-pick="' + esc(d.id) + '">' + esc(d.name) + '</button>'; }).join('') + '<button class="btn" data-pick="x">Cancel</button></div>';
-    o.addEventListener('click', function (e) {
-      var b = e.target.closest('[data-pick]');
-      if (!b && e.target !== o) return;
-      var v = b ? b.getAttribute('data-pick') : 'x';
-      o.remove();
-      if (v === 'tablet') launchOnTablet(id);
-      else if (v !== 'x') api('POST', '/api/devices/' + encodeURIComponent(v) + '/action', { action: 'app', value: id }).then(function () { U.toast('Opening ' + APP_NAMES[id] + ' on the TV…'); }, function (er) { U.toast(er.message, true); });
+    if (!list.length) return;
+    var old = document.getElementById('tvAlt'); if (old) old.remove();
+    var bar = document.createElement('div');
+    bar.id = 'tvAlt'; bar.className = 'tv-alt';
+    bar.innerHTML = '<span>' + esc(APP_NAMES[id]) + ' on the tablet</span>' + list.map(function (d) { return '<button class="btn" data-tv-alt="' + esc(d.id) + '">Play on ' + esc(d.name) + ' instead</button>'; }).join('');
+    bar.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-tv-alt]'); if (!b) return;
+      bar.remove();
+      api('POST', '/api/devices/' + encodeURIComponent(b.getAttribute('data-tv-alt')) + '/action', { action: 'app', value: id }).then(function () { U.toast('Opening ' + APP_NAMES[id] + ' on the TV…'); }, function (er) { U.toast(er.message, true); });
     });
-    document.body.appendChild(o);
+    document.body.appendChild(bar);
+    setTimeout(function () { if (bar.parentNode) bar.remove(); }, 8000);
   }
   window.addEventListener('load', function () {
     if (!window.HubApps) return;
-    HubApps.register('netflix', { title: 'Netflix', icon: 'N', color: '#e50914', open: function () { HubApps.close(); chooseWhere('netflix'); } });
+    HubApps.register('netflix', { title: 'Netflix', icon: 'N', color: '#e50914', open: function () { HubApps.close(); tileOpen('netflix'); } });
     HubApps.register('speakers', { title: 'Speakers', icon: '🔊', color: '#607d8b', open: function () { HubApps.close(); document.getElementById('settingsBtn').click(); U.state.setTab = 'speakers'; U.renderSettings(); } });
   });
 

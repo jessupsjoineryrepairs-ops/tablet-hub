@@ -418,8 +418,8 @@ class Media extends EventEmitter {
         await this.registry.action(tv.id, 'app', id);
         return { reply: 'Opening ' + a.name + ' on the ' + tv.name + '.' };
       }
-      await require('./apps').launch(id);
-      return { reply: 'Opening ' + a.name + '.' };
+      const how = await require('./apps').launch(id);
+      return { reply: how === 'store' ? a.name + ' isn\'t on this tablet yet, so I\'ve opened its page in the Play Store. Tap Install.' : 'Opening ' + a.name + '.' };
     }
     if (m.kind === 'open') return { reply: m.service === 'youtube' ? 'Here\'s YouTube.' : 'Here\'s your music.', show: m.service === 'youtube' ? 'youtube' : 'music' };
     // "play X": YouTube when asked for, otherwise Spotify (or YouTube if Spotify isn't set up and the caller allows a fallback)
