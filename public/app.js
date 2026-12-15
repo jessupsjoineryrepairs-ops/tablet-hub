@@ -1380,11 +1380,30 @@
     if (!b) return;
     var w = b.getAttribute('data-menu');
     closeMenu();
-    if (w === 'settings') openSettings();
+    if (w === 'fullscreen') toggleFullscreen();
+    else if (w === 'settings') openSettings();
     else if (w === 'schedules') openAutomation();
     else { state.room = null; go(w); }
   });
   $('menuGrip').addEventListener('click', openMenu);
+  $('menuBtn').addEventListener('click', openMenu);
+  // Phones: hide Chrome's bars. The Fullscreen API works over plain http; the first tap turns it on.
+  var canFs = !!(document.documentElement.requestFullscreen) && !onTablet() && !window.fully;
+  var standalone = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+  function toggleFullscreen() {
+    if (document.fullscreenElement) { document.exitFullscreen(); try { localStorage.setItem('hubFs', '0'); } catch (e) {} }
+    else { document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(function () {}); try { localStorage.setItem('hubFs', '1'); } catch (e) {} }
+  }
+  if (canFs && !standalone) {
+    document.querySelector('.fs-item').classList.remove('hidden');
+    var fsTried = false;
+    document.addEventListener('click', function () {
+      var off = false; try { off = localStorage.getItem('hubFs') === '0'; } catch (e) {}
+      if (fsTried || off || document.fullscreenElement) return;
+      fsTried = true;
+      document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(function () {});
+    }, true);
+  }
   var edge = null;
   document.addEventListener('touchstart', function (e) {
     if (e.touches.length !== 1 || !$('menu').classList.contains('hidden')) { edge = null; return; }
