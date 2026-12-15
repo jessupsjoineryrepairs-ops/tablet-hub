@@ -658,16 +658,27 @@ function localCommit() {
   } catch (e) { return { branch: null, sha: null }; }
 }
 let updFailures = 0, updNextAt = 0;
-// One small `git ls-remote` asks GitHub for the branch's latest commit. Unlike the web API (60 requests an hour without a login, which a
-// frequent check used up: "GitHub said 403"), the git protocol has no such limit. Only when the commit differs does it run `git pull`.
-function remoteCommit(branch) {
-  return new Promise((resolve, reject) => {
-    execFile('git', ['ls-remote', 'origin', 'refs/heads/' + branch], { cwd: __dirname, timeout: 20000, env: Object.assign({}, process.env, { GIT_TERMINAL_PROMPT: '0' }) }, (err, out, se) => {
-      if (err) return reject(new Error(String(se || err.message).trim().split('\n')[0] || 'could not reach GitHub'));
-      const m = /^([0-9a-f]{40})\s/.exec(String(out));
-      m ? resolve(m[1]) : reject(new Error('GitHub did not list branch ' + branch));
-    });
-  });
+// One small web request asks GitHub for the branch's latest commit, the same way `git ls-remote` does but without starting a program
+// (many short-lived processes get Termux killed on Android). This is git's own address, not the web API, so it has no 60-an-hour limit.
+// Only when the commit differs does it run `git pull`.
+function originUrl() {
+  try {
+    const m = /url\s*=\s*(https?:\/\/[^\s]+?)(?:\.git)?\s*$/m.exec(fs.readFileSync(path.join(GIT_DIR, 'config'), 'utf8'));
+    return m ? new URL(m[1]) : null;
+  } catch (e) { return null; }
+}
+async function remoteCommit(branch) {
+  const u = originUrl();
+  if (!u) throw new Error('This copy has no web address to update from');
+  const auth = u.username ? decodeURIComponent(u.username) + ':' + decodeURIComponent(u.password || '') : null;
+  const url = u.protocol + '//' + u.host + u.pathname.replace(/\.git$/, '') + '.git/info/refs?service=git-upload-pack';
+  const r = await net.request('GET', url, { timeout: 12000, auth, headers: { 'User-Agent': 'git/2.43.0', Accept: '*/*', 'Cache-Control': 'no-cache' } });
+  if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error('GitHub said ' + r.status + ' (is the repository private? it needs a token in its address)');
+  if (r.status !== 200) throw new Error('GitHub said ' + r.status);
+  const esc = branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = new RegExp('([0-9a-f]{40}) refs/heads/' + esc + '(?:\\0|\\n|$)').exec(String(r.body));
+  if (!m) throw new Error('GitHub did not list branch ' + branch);
+  return m[1];
 }
 async function updateAvailable() {
   const local = localCommit();
