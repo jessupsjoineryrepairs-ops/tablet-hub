@@ -24,6 +24,7 @@ const list = [
   require('./eero'),
   require('./sensibo'),
   require('./dyson'),
+  require('./tuya'),
   { name: 'unknown', label: 'Other device' },
 ];
 

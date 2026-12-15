@@ -15,7 +15,8 @@ const AUTH = process.env.HUB_ARLO_AUTH || 'https://ocapi-app.arlo.com';
 const API = process.env.HUB_ARLO_API || 'https://myapi.arlo.com';
 const WEB = process.env.HUB_ARLO_WEB || 'https://my.arlo.com';
 const RETRY_MS = Number(process.env.HUB_ARLO_RETRY_MS || 5000);
-const MQTT_URL = process.env.HUB_ARLO_MQTT || 'wss://mqtt-cluster.arloxcld.com:443/mqtt';
+// Arlo's session answer names the event server (seen: wss://mqtt-cluster-v2-z1-1.arloxcld.com:8084). The old mqtt-cluster.arloxcld.com no longer exists.
+const MQTT_URL = process.env.HUB_ARLO_MQTT || 'wss://mqtt-cluster-v2-z1-1.arloxcld.com:8084';
 const ACCOUNT_ID = 'arlo-account';
 const UA = 'Mozilla/5.0 (Linux; Android 11; SM-T500) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 // Headers Chrome on Android sends with the Arlo website's own requests.
@@ -33,7 +34,7 @@ const images = new Map(); // camera id -> { url, at, jpeg }
 
 // Doorbell presses and motion. The server listens: events.on('doorbell' | 'motion', hubDeviceId)
 const events = new EventEmitter();
-const mq = { client: null, topics: [], token: null, deviceIds: new Map(), status: 'off', error: null };
+const mq = { client: null, topics: [], token: null, deviceIds: new Map(), status: 'off', error: null, seen: 0, count: 0 };
 const lastEvent = new Map(); // `${kind}:${id}` -> time, to ignore repeats
 
 function hubId(arloId) { return 'arlo-' + String(arloId).toLowerCase(); }
@@ -45,6 +46,13 @@ function handleMessage(msg) {
   const m = /^(cameras|doorbells|devices)\/(.+)$/.exec(res);
   if (m && msg.properties) found.push([m[2], msg.properties]);
   if (res === 'devices' && msg.devices) for (const id of Object.keys(msg.devices)) found.push([id, msg.devices[id]]);
+  // Some doorbell notices come as "basestation" (or another resource) with the device named in from/deviceId.
+  if (!found.length && msg.properties && (msg.from || msg.deviceId)) {
+    const who = String(msg.deviceId || msg.from).split('_').pop();
+    if (mq.deviceIds.has(who)) found.push([who, msg.properties]);
+  }
+  if (mq.seen < 40) { mq.seen++; console.log('[arlo] event ' + res + (msg.properties ? ' {' + Object.keys(msg.properties).join(',') + '}' : '')); }
+  mq.count++;
   for (const [arloId, props] of found) {
     const id = mq.deviceIds.get(String(arloId)) || hubId(arloId);
     const fire = (kind) => {
@@ -53,7 +61,8 @@ function handleMessage(msg) {
       lastEvent.set(k, Date.now());
       events.emit(kind, id);
     };
-    if (props.buttonPressed === true) fire('doorbell');
+    // Arlo only says "buttonPressed" (there is no "released"), so its presence is the press.
+    if ('buttonPressed' in props && props.buttonPressed !== false) fire('doorbell');
     if (props.motionDetected === true) fire('motion');
   }
 }
@@ -76,9 +85,12 @@ function connectEvents(rawDevices) {
   mq.token = a.token;
   mq.topics = topics;
   mq.status = 'connecting';
-  const client = mqtt.connect(a.mqttUrl || MQTT_URL, {
+  // A saved address from an earlier version can be malformed (e.g. wss://ssl://host): use it only if it parses properly.
+  let url = MQTT_URL;
+  try { const fixed = normMqtt(String(a.mqttUrl || '').replace(/^wss:\/\/(ssl|tls|tcp|mqtt):\/\//i, '$1://')); if (fixed) { const h = new URL(fixed).hostname; if (/\./.test(h)) url = fixed; } } catch (e) { /* use the default */ }
+  const client = mqtt.connect(url, {
     clientId, username: String(a.userId), password: a.token, protocolVersion: 4, keepalive: 60, reconnectPeriod: 15000, connectTimeout: 20000,
-    wsOptions: { headers: { Origin: 'https://my.arlo.com', 'User-Agent': UA } },
+    wsOptions: { headers: { Origin: 'https://my.arlo.com', 'User-Agent': UA }, lookup: net.lookupWithFallback },
   });
   mq.client = client;
   client.on('connect', () => { mq.status = 'connected'; mq.error = null; client.subscribe(mq.topics); });
@@ -220,14 +232,33 @@ async function finishLogin() {
   }
   await auth('GET', '/api/validateAccessToken?data=' + Math.floor(Date.now() / 1000)).catch(() => null);
   const sess = await api('GET', '/hmsweb/users/session/v3').catch(() => null);
-  if (sess && sess.mqttUrl && /^wss?:/.test(sess.mqttUrl)) { arloData().mqttUrl = sess.mqttUrl; store.save(); }
+  if (sess && sess.mqttUrl) { arloData().mqttUrl = normMqtt(sess.mqttUrl); store.save(); }
   return { id: ACCOUNT_ID, adapter: 'arlo', kind: 'bridge', name: 'Arlo', caps: [], info: { model: 'Arlo account' }, needs: null };
+}
+
+// The event server address as Arlo gives it in the session answer: normally a full wss:// address, but accept a bare host too.
+function normMqtt(u) {
+  u = String(u || '').trim();
+  if (/^(wss?|mqtts?):\/\//i.test(u)) return u;
+  // The session answer can give a plain TLS address (ssl://host:port): that is mqtts:// to the MQTT library.
+  if (/^(ssl|tls|tcps):\/\//i.test(u)) return u.replace(/^\w+:\/\//, 'mqtts://');
+  if (/^(tcp|mqtt):\/\//i.test(u)) return u.replace(/^\w+:\/\//, 'mqtt://');
+  return u ? 'wss://' + u.replace(/^\/+/, '') : '';
+}
+// Ask Arlo (again) where its event server is. Done whenever we have no address or the connection isn't up.
+async function refreshMqttUrl() {
+  try {
+    const sess = await api('GET', '/hmsweb/users/session/v3');
+    if (sess && sess.mqttUrl) { const a = arloData(); const n = normMqtt(sess.mqttUrl); if (n && n !== a.mqttUrl) { a.mqttUrl = n; store.save(); console.log('[arlo] event server: ' + n); return true; } }
+  } catch (e) { /* keep what we have */ }
+  return false;
 }
 
 function ymd(d) { return d.toISOString().slice(0, 10).replace(/-/g, ''); }
 
 module.exports = {
   name: 'arlo',
+  normMqtt,
   label: 'Arlo',
   account: true,
   minRefreshMs: 60000,
@@ -287,6 +318,25 @@ module.exports = {
     const data = await auth('POST', '/api/finishAuth', { factorAuthCode: a.factorAuthCode, otp: String(code || '').trim(), isBrowserTrusted: true });
     a.factorAuthCode = null;
     saveToken(data);
+    return finishLogin();
+  },
+
+  // Sign-in handed over by a real browser (Arlo's login blocks the hub, but not Chrome). The Arlo website's own
+  // session token is sent here by the one-tap link on /arlo-link; we check it and carry on as if we had logged in.
+  async importSession(token, userId) {
+    token = String(token || '').trim();
+    if (token.length < 20 || /\s/.test(token)) throw new Error('That is not an Arlo session');
+    const a = arloData();
+    a.token = token; a.pendingToken = null; a.factorAuthCode = null;
+    a.userId = userId ? String(userId) : a.userId;
+    store.save();
+    try {
+      await api('GET', '/hmsweb/v2/users/devices?t=' + Date.now());
+      if (!a.userId) {
+        const sess = await api('GET', '/hmsweb/users/session/v3');
+        a.userId = sess && sess.userId; store.save();
+      }
+    } catch (e) { a.token = null; store.save(); throw new Error('Arlo didn\'t accept that session: ' + e.message); }
     return finishLogin();
   },
 
@@ -356,7 +406,11 @@ module.exports = {
         });
       }
     }
-    dev.state = { cameras: children.filter((c) => c.kind === 'camera').length, events: mq.status };
+    dev.state = { cameras: children.filter((c) => c.kind === 'camera').length, events: mq.status, eventCount: mq.count, eventError: mq.error };
+    if (!a.mqttUrl || mq.status !== 'connected') {
+      const changed = await refreshMqttUrl();
+      if (changed && mq.client && mq.status !== 'connected') stopEvents(); // reconnect to the new address
+    }
     try { connectEvents(devices); } catch (e) { mq.error = e.message; }
     return children;
   },
@@ -386,7 +440,10 @@ module.exports = {
     };
     const r = await api('POST', '/hmsweb/users/devices/startStream', body, { xcloudId: c.xCloudId || '' });
     const url = r && r.url;
-    if (!url) throw new Error('Arlo didn\'t start the stream (the camera may be asleep or offline)');
+    if (!url) {
+      console.log('[arlo] startStream gave no address for ' + (dev.name || c.deviceId) + ': ' + JSON.stringify(r || null).slice(0, 300));
+      throw new Error('Arlo didn\'t start the stream (the camera may be asleep or offline)');
+    }
     return { url: url.replace(/^rtsp:\/\//i, 'rtsps://') };
   },
 

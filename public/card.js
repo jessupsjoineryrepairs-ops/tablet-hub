@@ -66,7 +66,7 @@
       var b = s.on === false ? 0 : (s.brightness || 50);
       h += '<div class="ndial-wrap" data-dial="brightness">' + dialHtml({ min: 1, max: 100, value: Math.max(1, b), big: s.on === false ? 'Off' : b + '%', small: 'Brightness' }) + '</div>';
       if (has(d, 'color')) h += '<div class="ncard-sw">' + U.COLORS.map(function (c) { return '<button style="background:' + c + '" data-ncard-color="' + c + '" class="' + (s.color === c ? 'sel' : '') + '" aria-label="' + c + '"></button>'; }).join('') + '</div>';
-      if (has(d, 'effects') && s.effects && s.effects.length) h += '<div class="ncard-chips">' + s.effects.slice(0, 8).map(function (e) { return '<button data-ncard-fx="' + esc(e.id) + '" class="' + (s.effect === e.id ? 'sel' : '') + '">' + esc(e.name) + '</button>'; }).join('') + '</div>';
+      if (has(d, 'effects') && s.effects && s.effects.length) h += '<div class="ncard-chips">' + s.effects.map(function (e) { return '<button data-ncard-fx="' + esc(e.id) + '" class="' + (s.effect === e.id ? 'sel' : '') + '">' + esc(e.name) + '</button>'; }).join('') + '</div>';
     } else if (has(d, 'volume')) {
       var v = s.volume || 0;
       h += '<div class="ndial-wrap" data-dial="volume">' + dialHtml({ min: 0, max: 100, value: v, big: String(v), small: 'Volume' }) + '</div>';

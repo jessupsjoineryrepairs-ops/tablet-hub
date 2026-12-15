@@ -8,9 +8,9 @@
   var registry = {};
   var order = ['youtube', 'spotify', 'google', 'maps', 'metservice', 'netflix', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
   var BUILTIN = {
-    // YouTube and Music have their own pages in the hub (media.js); the phone app/website is the fallback.
-    youtube: { site: 'youtube', title: 'YouTube', icon: '▶', color: '#e53935', open: function () { if (!hubPage('youtube')) launch('youtube'); } },
-    spotify: { site: 'spotify', title: 'Music', icon: '♫', color: '#1db954', open: function () { if (!hubPage('music')) launch('spotify'); } },
+    // Every tile opens the real Android app (the hub's own YouTube/Music pages are still in the main menu).
+    youtube: { site: 'youtube', title: 'YouTube', icon: '▶', color: '#e53935', open: function () { launch('youtube'); } },
+    spotify: { site: 'spotify', title: 'Music', icon: '♫', color: '#1db954', open: function () { launch('spotify'); } },
     google: { site: 'google', title: 'Google', icon: 'G', color: '#4285f4', open: function () { launch('google'); } },
     maps: { site: 'maps', title: 'Maps', icon: '⌖', color: '#34a853', open: function () { launch('maps'); } },
     metservice: { site: 'metservice', title: 'MetService', icon: '☁', color: '#0072bc', open: function () { launch('metservice'); } },
@@ -41,19 +41,40 @@
     var pkg = PACKAGES[id];
     return 'intent://' + LINKS[id] + '#Intent;scheme=https;package=' + pkg + ';S.browser_fallback_url=' + encodeURIComponent(PLAY(pkg)) + ';end';
   }
+  // Tiles whose website allows it open inside the hub, with a Back button to Home; the rest start the real app.
+  // (YouTube, Netflix and Spotify forbid being framed, so they can only be the real apps.)
+  var SITE_ID = { youtube: 1, spotify: 1, google: 1, maps: 1, metservice: 1, netflix: 1 };
   function launch(id) {
     close();
+    if (!SITE_ID[id] || !android) return nativeLaunch(id);
+    fetch('/api/app/frameable?id=' + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (j) {
+      if (j && j.frame) return frame(BUILTIN[id].title, j.url);
+      nativeLaunch(id);
+    }).catch(function () { nativeLaunch(id); });
+  }
+  function frame(title, url) {
+    app(title, '<iframe class="app-frame" src="' + esc(url) + '" allow="geolocation; fullscreen; autoplay" referrerpolicy="no-referrer"></iframe>', null, 'web');
+    var bar = view.querySelector('.app-bar');
+    if (bar) bar.querySelector('.app-close').textContent = '← Back to Home';
+  }
+  function nativeLaunch(id) {
     var pkg = PACKAGES[id];
     try { if (window.fully && window.fully.startApplication && pkg) return window.fully.startApplication(pkg); } catch (e) {}
     if (!android) return window.open(HOME_DEFAULT_URL[id], '_blank');
-    fetch('/api/app/launch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) })
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        if (j.ok) return;
-        if (j.reason === 'notinstalled') return window.open(PLAY(pkg), '_blank'); // not installed: its Play Store page
-        window.location.href = intentUrl(id);
-      })
-      .catch(function () { window.location.href = intentUrl(id); });
+    // Ask the hub to start it (the hub retries once itself). Only if the hub can't be reached at all do we fall back to an
+    // Android link, because a failed link makes Android drop back to the home screen.
+    function ask(tries) {
+      fetch('/api/app/launch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (j.ok) return;
+          if (j.reason === 'notinstalled') return window.open(PLAY(pkg), '_blank'); // not installed: its Play Store page
+          if (j.reason === 'failed' && tries > 0) return setTimeout(function () { ask(tries - 1); }, 500);
+          window.location.href = intentUrl(id);
+        })
+        .catch(function () { if (tries > 0) setTimeout(function () { ask(tries - 1); }, 500); else window.location.href = intentUrl(id); });
+    }
+    ask(1);
   }
 
   // ---------- Drawer ----------

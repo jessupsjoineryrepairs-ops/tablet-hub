@@ -203,8 +203,37 @@ function browserAgent() {
   });
 }
 
+
+// Some tablets' DNS can't find certain names (seen with Arlo's event server). A lookup that asks the normal DNS first and,
+// if that says "not found", asks Cloudflare over HTTPS instead. Pass it as the `lookup` option of http(s)/ws connections.
+const dns = require('dns');
+const dohCache = new Map(); // name -> { ips, until }
+function dohResolve(name, getter) {
+  const hit = dohCache.get(name);
+  if (hit && hit.until > Date.now()) return Promise.resolve(hit.ips);
+  const get = getter || ((url) => request('GET', url, { headers: { Accept: 'application/dns-json' }, timeout: 6000 }).then((r) => JSON.parse(r.body)));
+  const ask = (host) => get('https://' + host + '/dns-query?type=A&name=' + encodeURIComponent(name));
+  return ask('1.1.1.1').catch(() => ask('8.8.8.8')).then((j) => {
+    const ips = ((j && j.Answer) || []).filter((a) => a.type === 1 && /^\d+\.\d+\.\d+\.\d+$/.test(a.data)).map((a) => a.data);
+    if (!ips.length) throw Object.assign(new Error('getaddrinfo ENOTFOUND ' + name), { code: 'ENOTFOUND' });
+    dohCache.set(name, { ips, until: Date.now() + 5 * 60000 });
+    return ips;
+  });
+}
+function lookupWithFallback(hostname, options, cb, _getter) {
+  if (typeof options === 'function') { cb = options; options = {}; }
+  options = options || {};
+  dns.lookup(hostname, options, (err, address, family) => {
+    if (!err || !/ENOTFOUND|EAI_AGAIN|ESERVFAIL|ETIMEOUT/.test(err.code || '')) return cb(err, address, family);
+    dohResolve(hostname, _getter).then((ips) => {
+      if (options.all) cb(null, ips.map((a) => ({ address: a, family: 4 })));
+      else cb(null, ips[0], 4);
+    }, () => cb(err));
+  });
+}
+
 module.exports = {
-  browserAgent,
+  browserAgent, lookupWithFallback, dohResolve,
   localIp, request, getJson, udpCollect, udpRequest, tcpOpen, pool,
   broadcastTargets, multicastTarget, sendWakeOnLan, TEST_TARGET,
 };

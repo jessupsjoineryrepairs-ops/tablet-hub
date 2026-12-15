@@ -81,6 +81,8 @@ module.exports = {
       }
       dev.info = Object.assign({}, dev.info, { model: info.model, firmware: info.firmwareVersion, serial: info.serialNo });
       dev.state = Object.assign({}, dev.state, fromInfo(dev, info));
+      // Remember the last real effect so switching on from the hub brings it back.
+      if (dev.state.effect && dev.config.lastEffect !== dev.state.effect) { dev.config.lastEffect = dev.state.effect; }
     } catch (e) {
       if (e.status === 401) { dev.config.token = null; dev.needs = 'pair'; throw new Error('Nanoleaf needs pairing again'); }
       throw e;
@@ -102,13 +104,25 @@ module.exports = {
     const put = (path, body) => net.request('PUT', base(dev) + '/' + dev.config.token + path, { body }).then((r) => {
       if (r.status >= 300) throw Object.assign(new Error('Nanoleaf said ' + r.status), { status: r.status });
     });
-    if (action === 'power') return put('/state', { on: { value: !!value } });
+    if (action === 'power') {
+      await put('/state', { on: { value: !!value } });
+      const last = dev.config.lastEffect;
+      if (value && last && !(dev.state && dev.state.effect)) {
+        try { await put('/effects', { select: last }); dev.state = Object.assign({}, dev.state, { effect: last }); } catch (e) { /* effect may have been deleted */ }
+      }
+      return { skipRefresh: false };
+    }
     if (action === 'brightness') return put('/state', { on: { value: true }, brightness: { value: clamp(value, 1, 100) | 0, duration: 1 } });
     if (action === 'color') {
       const c = hexToRgb(value), hsv = rgbToHsv(c.r, c.g, c.b);
       return put('/state', { on: { value: true }, hue: { value: Math.round(hsv.h) }, sat: { value: Math.round(hsv.s * 100) } });
     }
-    if (action === 'effect') return put('/effects', { select: String(value) });
+    if (action === 'effect') {
+      await put('/effects', { select: String(value) });
+      dev.config.lastEffect = String(value);
+      dev.state = Object.assign({}, dev.state, { on: true, effect: String(value) });
+      return { refreshLater: true };
+    }
     throw new Error('Unknown action ' + action);
   },
 };

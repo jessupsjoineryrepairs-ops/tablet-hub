@@ -121,13 +121,16 @@ function parseResponse(j) {
 function errorText(e) {
   const s = e && e.status;
   if (e instanceof GeminiError) {
+    const tried = (/\(tried [^)]*\)/.exec(e.message) || [''])[0], why = e.message.replace(/\s*\(tried [^)]*\)/, '').slice(0, 140);
     if (s === 400 && /API key|API_KEY/i.test(e.message)) return 'Google didn\'t accept that Gemini key. Copy it again from aistudio.google.com/apikey.';
     if (s === 401 || s === 403) return 'Google says this Gemini key isn\'t allowed. Check it at aistudio.google.com/apikey.';
-    if (s === 429) return 'Nova has used up Gemini\'s free allowance for the moment (it refills every minute and every day). The built-in commands still work.';
+    if (s === 429) return 'Gemini is refusing for now: ' + why + ' ' + tried + ' It may be the free allowance (it refills every minute and every day). The built-in commands still work.';
     if (s >= 500) return 'Gemini is having a problem (' + s + '). Try again in a moment.';
-    return 'Gemini said: ' + e.message.slice(0, 160);
+    return 'Gemini said: ' + why + ' ' + tried;
   }
-  if (e && /ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|timed out|timeout/i.test(String(e.message))) return 'Can\'t reach Gemini. Is the internet working?';
+  const tried2 = (/\(tried [^)]*\)/.exec(String(e && e.message)) || [''])[0];
+  if (e && /ENOTFOUND|ECONNREFUSED|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH/i.test(String(e.message))) return 'Can\'t reach Gemini. Is the internet working?';
+  if (e && /ECONNRESET|timed out|timeout|socket hang up/i.test(String(e.message))) return 'Gemini is reachable but didn\'t answer in time ' + tried2 + '. Try Save and test again; if it keeps happening, pick a different model in the list.';
   return (e && e.message) || String(e);
 }
 
@@ -168,4 +171,21 @@ function bestModel(list) {
   return flash[0] || list.find((id) => /flash/.test(id) && !/lite/.test(id)) || list[0] || FALLBACK_MODEL;
 }
 
-module.exports = { GeminiError, declarations, coerceInput, contents, parseResponse, errorText, post, listModels, bestModel, FALLBACK_MODEL };
+// Speech from text (Gemini's own voices): returns a WAV file. The model answers with raw 16-bit 24 kHz audio, so it gets a WAV header.
+async function tts(key, model, text, voice) {
+  const j = await post(key, model, {
+    contents: [{ parts: [{ text: text }] }],
+    generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
+  }, 25000);
+  const part = (((j.candidates || [])[0] || {}).content || {}).parts;
+  const inl = part && part.map((p) => p.inlineData).filter(Boolean)[0];
+  if (!inl || !inl.data) throw new GeminiError('Gemini returned no audio', 502);
+  const pcm = Buffer.from(inl.data, 'base64');
+  const m = /rate=(\d+)/.exec(inl.mimeType || ''), rate = m ? Number(m[1]) : 24000;
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(rate, 24); h.writeUInt32LE(rate * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([h, pcm]);
+}
+
+module.exports = { tts, GeminiError, declarations, coerceInput, contents, parseResponse, errorText, post, listModels, bestModel, FALLBACK_MODEL };

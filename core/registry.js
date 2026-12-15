@@ -264,7 +264,7 @@ class Registry extends EventEmitter {
       if (!(result && result.skipRefresh)) {
         const target = dev.parentId ? this.devices.get(dev.parentId) || dev : dev;
         // A child (e.g. a Hue light) gets its new state through its parent's refresh.
-        if (action === 'brightness') setTimeout(() => { this.refresh(target, true).then(() => this.emit('change', dev), () => {}); }, 400);
+        if (action === 'brightness' || (result && result.refreshLater)) setTimeout(() => { this.refresh(target, true).then(() => this.emit('change', dev), () => {}); }, 400);
         else await this.refresh(target, true);
       }
       this._persist(dev);

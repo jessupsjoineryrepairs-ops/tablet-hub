@@ -20,6 +20,25 @@ const IDLE_MS = Number(process.env.HUB_LIVE_IDLE_MS) || 60000;
 const MAX_STREAMS = Number(process.env.HUB_LIVE_MAX) || 8;
 const READY_WAIT_MS = 20000;
 
+let tlsCache = null;
+// Does this ffmpeg have TLS (needed for rtsps:// streams)? Asked once.
+function tlsNote() {
+  if (tlsCache) return tlsCache;
+  try {
+    const out = require('child_process').execFileSync(process.env.HUB_FFMPEG || 'ffmpeg', ['-hide_banner', '-protocols'], { timeout: 5000 }).toString();
+    tlsCache = /\btls\b/.test(out) ? 'ffmpeg has TLS' : 'this ffmpeg has NO TLS';
+  } catch (e) { tlsCache = 'ffmpeg check failed'; }
+  return tlsCache;
+}
+
+// Termux's ffmpeg often can't find the system certificates on its own, so rtsps:// (Arlo) fails with
+// "certificate verify failed". Point it at Termux's bundle; only if there is none (or it still fails) skip the check.
+function caFile() {
+  const list = [process.env.SSL_CERT_FILE, process.env.PREFIX && process.env.PREFIX + '/etc/tls/cert.pem', '/data/data/com.termux/files/usr/etc/tls/cert.pem',
+    '/etc/ssl/certs/ca-certificates.crt', '/etc/ssl/cert.pem'].filter(Boolean);
+  return list.find((f) => { try { return fs.statSync(f).isFile(); } catch (e) { return false; } }) || null;
+}
+
 const safe = (s) => String(s).replace(/[^a-z0-9_-]/gi, '_');
 
 class Live extends EventEmitter {
@@ -94,16 +113,27 @@ class Live extends EventEmitter {
     try {
       src = await adapter.liveSource(dev, s.quality);
     } catch (e) {
+      console.log('[live] ' + s.devId + ' could not get a stream: ' + e.message);
       return this._failed(s, e.message);
     }
+    console.log('[live] ' + s.devId + ' starting ffmpeg for ' + String(src.url).replace(/^(\w+:\/\/)[^/]*@/, '$1').replace(/[?].*$/, '?…'));
     if (!this.streams.has(s.key) || s.stopped) return;
     fs.rmSync(s.dir, { recursive: true, force: true });
     fs.mkdirSync(s.dir, { recursive: true });
     const isRtsp = /^rtsps?:/i.test(src.url);
-    const args = ['-hide_banner', '-loglevel', 'info', '-nostdin'];
-    if (isRtsp) args.push('-rtsp_transport', 'tcp', '-timeout', '10000000');
+    const args = ['-hide_banner', '-loglevel', 'verbose', '-nostdin'];
+    if (/^rtsps:/i.test(src.url)) {
+      const ca = caFile();
+      // Arlo hands out streams by bare IP address, which can never match a certificate name: don't try to verify those.
+      const byIp = /^rtsps:\/\/(?:[^/@]*@)?\d{1,3}(?:\.\d{1,3}){3}[:/]/i.test(src.url);
+      if (ca && !s.insecure && !byIp) args.push('-ca_file', ca); else args.push('-tls_verify', '0');
+    }
+    if (isRtsp) args.push('-rtsp_transport', 'tcp', '-timeout', '10000000', '-user_agent', 'LibVLC/3.0.18 (LIVE555 Streaming Media v2016.11.28)'); // some cloud cameras (Arlo) are fussy about who is asking
     else args.push('-re'); // a recording served over http: play it at real speed
-    args.push('-fflags', '+genpts', '-i', src.url, '-map', '0:v:0', '-c:v', 'copy', '-an',
+    args.push('-fflags', '+genpts', '-i', src.url, '-map', '0:v:0');
+    if (s.transcode) args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-vf', 'scale=-2:' + (s.quality === 'main' ? '720' : '480'), '-pix_fmt', 'yuv420p', '-g', '30');
+    else args.push('-c:v', 'copy');
+    args.push('-an',
       '-f', 'hls', '-hls_time', '1', '-hls_list_size', '6', '-hls_flags', 'delete_segments+omit_endlist+independent_segments',
       '-hls_segment_filename', path.join(s.dir, 'seg%d.ts'), path.join(s.dir, 'index.m3u8'));
     let proc;
@@ -116,7 +146,18 @@ class Live extends EventEmitter {
       err = (err + d).slice(-4000);
       if (!s.codec) {
         const m = /Video: (\w+)/.exec(err);
-        if (m) { s.codec = m[1]; if (/hevc|h265/i.test(s.codec)) s.error = 'This camera sends H.265 video, which the tablet\'s browser may not play. Set the camera to H.264 if you can.'; }
+        if (m) {
+          s.codec = m[1];
+          // Browsers on tablets often can't play H.265: convert it to H.264 (heavier on the tablet, so only when needed).
+          if (/hevc|h265/i.test(s.codec) && !s.transcode) {
+            s.transcode = true;
+            console.log('[live] ' + s.devId + ' sends H.265, restarting with conversion to H.264');
+            const old = proc;
+            s.proc = null;
+            try { old.kill('SIGKILL'); } catch (e) {}
+            setTimeout(() => { if (!s.stopped && this.streams.has(s.key)) this._start(s); }, 300);
+          }
+        }
       }
     });
     proc.on('error', (e) => {
@@ -127,10 +168,28 @@ class Live extends EventEmitter {
       if (s.proc !== proc) return;
       s.proc = null;
       if (s.stopped) return;
+      // The most telling lines ffmpeg printed (the last line alone is usually just "Input/output error").
+      const lines = err.split('\n').map((l) => l.trim().replace(/\S*:\/\/\S+/g, '<address>').replace(/^\[[^\]]+\]\s*/, '')).filter(Boolean);
+      const key = lines.filter((l) => /error|fail|refused|denied|certificate|tls|ssl|unauthor|forbidden|not found|40\d|50\d|method|protocol|timed/i.test(l));
+      const pick = [].concat(key.slice(0, 2), lines.slice(-1)).filter((l, i, a) => a.indexOf(l) === i);
+      let clean = pick.join(' / ').slice(0, 260);
+      console.log('[live] ' + s.devId + ' ffmpeg ended: ' + lines.slice(-12).join(' | '));
+      // Say where it was trying to go (no tokens) and whether this ffmpeg can do secure streams at all.
+      const where = (/^(\w+):\/\/(?:[^/@]*@)?([^/?]+)/.exec(src.url) || []).slice(1).join('://');
+      clean += ' [' + (where || 'no address') + '; ' + tlsNote() + ']';
+      if (/certificate verify failed|unable to get local issuer/i.test(err) && !s.insecure) { s.insecure = true; console.log('[live] ' + s.devId + ' certificate check failed, retrying without it'); }
       const why = /401|Unauthorized/i.test(err) ? 'Wrong camera username or password'
-        : /Connection refused|timed out|No route/i.test(err) ? 'Can\'t reach the camera' : 'The camera stopped sending video';
+        : /Connection refused|timed out|No route/i.test(err) ? 'Can\'t reach the camera' : 'The camera stopped sending video' + (clean ? ' (' + clean + ')' : '');
       this._failed(s, why);
     });
+    // If ffmpeg hasn't written a first picture in 25 seconds, stop it and say so (it is retried while someone watches).
+    const t0 = Date.now();
+    const giveUp = setTimeout(() => {
+      if (s.stopped || s.proc !== proc || s.state === 'live') return;
+      console.log('[live] ' + s.devId + ' no video after 25s: ' + (err.split('\n').pop() || '').replace(/\S*:\/\/\S+/g, '<address>').slice(0, 160));
+      try { proc.kill('SIGKILL'); } catch (e) {}
+    }, 25000);
+    proc.on('exit', () => clearTimeout(giveUp));
     // Mark ready once the first playlist is written.
     const poll = setInterval(() => {
       if (s.stopped || s.proc !== proc) return clearInterval(poll);

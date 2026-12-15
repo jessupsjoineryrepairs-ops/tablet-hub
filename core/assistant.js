@@ -244,22 +244,68 @@ class Assistant {
   configure(body) {
     const s = settings();
     if (typeof body.apiKey === 'string') s.apiKey = body.apiKey.trim() || null;
-    if (typeof body.geminiKey === 'string') { s.geminiKey = body.geminiKey.trim() || null; this._auto = null; this._models = null; this.status = null; this.noThinking = false; }
+    if (typeof body.geminiKey === 'string') { s.geminiKey = body.geminiKey.trim() || null; this._auto = null; this._models = null; this._good = null; this.status = null; this.noThinking = false; }
     if (typeof body.geminiModel === 'string') { s.geminiModel = /^gemini-[a-z0-9.\-]+$/.test(body.geminiModel) ? body.geminiModel : null; }
     if (typeof body.model === 'string' && /^claude-[a-z0-9-]+$/.test(body.model)) s.model = body.model;
     if (typeof body.speak === 'boolean') s.speak = body.speak;
     store.save();
   }
 
+  // The models to try, best first. The one that last worked goes first, so a model whose free allowance is zero for this key (or that
+  // isn't offered to it) costs one failed try, once, instead of breaking Nova.
+  _candidates() {
+    const s = settings();
+    if (s.geminiModel) return [s.geminiModel];
+    const list = [];
+    if (this._good) list.push(this._good);
+    // The long-established model first: the newest one can be slow, not enabled yet for this key, or have no free quota.
+    list.push('gemini-2.5-flash');
+    if (this._auto && this._auto.name) list.push(this._auto.name);
+    list.push('gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-flash-latest');
+    for (const m of this._models || []) if (/flash/.test(m)) list.push(m);
+    return Array.from(new Set(list)).slice(0, 7);
+  }
+
+  // Send one request, trying other models when this one is refused for a reason that is about the model (not the key).
+  async _postGemini(key, body, timeout) {
+    const tried = [];
+    let last;
+    for (const model of this._candidates()) {
+      tried.push(model);
+      const b = Object.assign({}, body);
+      if (b.generationConfig && b.generationConfig.thinkingConfig && this.noThinking) b.generationConfig = Object.assign({}, b.generationConfig, { thinkingConfig: undefined });
+      try {
+        let j;
+        try { j = await G.post(key, model, b, timeout); }
+        catch (e) {
+          if (e.status === 400 && /thinking/i.test(e.message) && b.generationConfig && b.generationConfig.thinkingConfig) {
+            this.noThinking = true; b.generationConfig = Object.assign({}, b.generationConfig, { thinkingConfig: undefined }); j = await G.post(key, model, b, timeout);
+          } else throw e;
+        }
+        this._good = model;
+        return { j, model };
+      } catch (e) {
+        last = e;
+        const badKey = e.status === 401 || e.status === 403 || (e.status === 400 && /API key|API_KEY/i.test(e.message));
+        const offline = !e.status && /ENOTFOUND|ECONNREFUSED|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH/i.test(String(e.message));
+        const slow = !e.status && /timeout|timed out|ECONNRESET|socket hang up/i.test(String(e.message)); // this model didn't answer: another one may
+        if (slow) { e.slow = true; timeout = Math.min(timeout || 30000, 15000); }
+        if (badKey || offline || !(slow || e.status === 404 || e.status === 429 || e.status === 400 || e.status >= 500)) break;
+      }
+    }
+    if (last && tried.length > 0 && last.status !== 401) last.message += ' (tried ' + tried.join(', ') + ')';
+    throw last;
+  }
+
   // Check the Gemini key and find the model to use. Returns the public settings.
   async test() {
     const key = settings().geminiKey;
     if (!key) throw new Error('Paste your Gemini key first (free from aistudio.google.com/apikey).');
+    this._good = null;
     try {
-      this._models = await G.listModels(key);
-      this._auto = { name: G.bestModel(this._models), at: Date.now() };
-      const model = settings().geminiModel || this._auto.name;
-      await G.post(key, model, { contents: [{ role: 'user', parts: [{ text: 'Say OK' }] }], generationConfig: { maxOutputTokens: 20 } }, 20000);
+      try { this._models = await G.listModels(key); this._auto = { name: G.bestModel(this._models), at: Date.now() }; }
+      catch (e) { if (e.status === 400 || e.status === 401 || e.status === 403) throw e; /* listing failed: try the usual models anyway */ }
+      const { model } = await this._postGemini(key, { contents: [{ role: 'user', parts: [{ text: 'Say OK' }] }], generationConfig: { maxOutputTokens: 20 } }, 12000);
       this.status = { ok: true, at: Date.now(), model };
     } catch (e) {
       this.status = { ok: false, at: Date.now(), error: G.errorText(e) };
@@ -270,6 +316,7 @@ class Assistant {
   async _geminiModel() {
     const s = settings();
     if (s.geminiModel) return s.geminiModel;
+    if (this._good) return this._good;
     if (!this._auto || Date.now() - this._auto.at > 24 * 3600000) {
       try { this._models = await G.listModels(s.geminiKey); this._auto = { name: G.bestModel(this._models), at: Date.now() }; }
       catch (e) { if (!this._auto) this._auto = { name: G.FALLBACK_MODEL, at: Date.now() - 23 * 3600000 }; } // try again in an hour
@@ -299,7 +346,6 @@ class Assistant {
   // One round with Gemini: the conversation so far in, the answer (text and/or tool calls) out.
   async _askGemini(conv) {
     const key = settings().geminiKey;
-    const model = await this._geminiModel();
     const name = ((store.load().voice || {}).name) || 'Nova';
     const body = {
       systemInstruction: { parts: [{ text: SYSTEM + '\n- The household calls you ' + name + '. Never say you are Gemini or Google; you are ' + name + '. Use ask_web for anything you can\'t answer from the snapshot or from what you know for certain.' }] },
@@ -308,14 +354,9 @@ class Assistant {
       generationConfig: { maxOutputTokens: conv.fast ? 1200 : 4000, temperature: 0.6 },
     };
     if (!this.noThinking) body.generationConfig.thinkingConfig = { thinkingBudget: conv.fast ? 0 : 512 };
-    let j;
+    let j, model;
     try {
-      try { j = await G.post(key, model, body); }
-      catch (e) {
-        if (e.status === 400 && /thinking/i.test(e.message) && body.generationConfig.thinkingConfig) { this.noThinking = true; delete body.generationConfig.thinkingConfig; j = await G.post(key, model, body); }
-        else if (e.status === 404 && !settings().geminiModel) { this._auto = null; throw e; }
-        else throw e;
-      }
+      ({ j, model } = await this._postGemini(key, body));
       this.status = { ok: true, at: Date.now(), model };
     } catch (e) {
       this.status = { ok: false, at: Date.now(), error: G.errorText(e) };
@@ -326,8 +367,7 @@ class Assistant {
 
   async _askWeb(question) {
     const key = settings().geminiKey;
-    const model = await this._geminiModel();
-    const j = await G.post(key, model, {
+    const { j } = await this._postGemini(key, {
       contents: [{ role: 'user', parts: [{ text: String(question || '').slice(0, 500) + '\n(Answer in two short sentences.)' }] }],
       tools: [{ googleSearch: {} }], generationConfig: { maxOutputTokens: 400 },
     }, 25000);

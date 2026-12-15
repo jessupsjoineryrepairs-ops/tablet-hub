@@ -197,7 +197,7 @@ class Google extends EventEmitter {
         if (e.status === 'cancelled') continue;
         const allDay = !!(e.start && e.start.date);
         all.push({
-          id: e.id, calendarId: c.id, calendar: c.name, color: c.color, title: e.summary || '(No title)', location: e.location || '',
+          id: e.id, recurringId: e.recurringEventId || '', calendarId: c.id, calendar: c.name, color: c.color, title: e.summary || '(No title)', location: e.location || '',
           allDay, start: allDay ? e.start.date : e.start.dateTime, end: allDay ? e.end.date : e.end.dateTime, writable: c.writable,
         });
       }
@@ -205,6 +205,25 @@ class Google extends EventEmitter {
     const key = (e) => (e.allDay ? e.start + 'T00:00' : new Date(e.start).toISOString());
     all.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
     this.events = all;
+    await this._purgeTestPool().catch(() => null);
+  }
+
+  // One-time cleanup: remove every "Test the pool" event (whole repeating series, or each single copy).
+  async _purgeTestPool() {
+    const st = settings();
+    if (st.poolPurged) return;
+    const hits = this.events.filter((e) => /test the pool/i.test(e.title) && e.writable);
+    const seen = new Set();
+    for (const e of hits) {
+      const id = e.recurringId || e.id;
+      const k = e.calendarId + '|' + id;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      await this.call('DELETE', '/calendar/v3/calendars/' + encodeURIComponent(e.calendarId) + '/events/' + encodeURIComponent(id)).catch((er) => { if (!/404|410|deleted|not found/i.test(er.message || '')) throw er; });
+    }
+    st.poolPurged = true;
+    store.save();
+    if (hits.length) { this.events = this.events.filter((e) => !/test the pool/i.test(e.title)); this._changed(); }
   }
 
   // ev: { title, date: 'YYYY-MM-DD', start?: 'HH:MM', end?: 'HH:MM', calendarId?, location? }
@@ -237,9 +256,12 @@ class Google extends EventEmitter {
     return { id: created.id, calendar: cal.name, title };
   }
 
+  // A repeating event is deleted as a whole series (its master), so it disappears from every day.
   async deleteEvent(calendarId, eventId) {
-    await this.call('DELETE', '/calendar/v3/calendars/' + encodeURIComponent(calendarId) + '/events/' + encodeURIComponent(eventId));
-    this.events = this.events.filter((e) => e.id !== eventId);
+    const ev = this.events.find((e) => e.id === eventId);
+    const masterId = (ev && ev.recurringId) || eventId;
+    await this.call('DELETE', '/calendar/v3/calendars/' + encodeURIComponent(calendarId) + '/events/' + encodeURIComponent(masterId));
+    this.events = this.events.filter((e) => e.id !== eventId && e.recurringId !== masterId);
     this._changed();
     this.loadEvents().then(() => this._changed(), () => null);
   }

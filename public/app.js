@@ -68,10 +68,11 @@
     function send(tries) {
       return fetch(url, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined }).catch(function () {
         if (tries > 0 && !(body && body.action === 'toggle')) return new Promise(function (ok) { setTimeout(ok, 4000); }).then(function () { return send(tries - 1); });
-        throw new Error('Can\'t reach the hub right now. It may be restarting after an update: wait 10 seconds and try again. If it keeps happening, open Termux.');
+        throw new Error('Can\'t reach the hub right now. It may be restarting: wait 20 seconds and try again. If it keeps happening, open Termux.');
       });
     }
-    return send(2)
+    // Reading data is safe to repeat, so wait quietly for about 90 seconds (a restart takes 10-20); actions give up sooner.
+    return send(method === 'GET' ? 22 : 5)
       .then(function (r) {
         return r.json().then(function (j) {
           // Settings are locked with a PIN: ask for it, then try once more.
@@ -723,8 +724,11 @@
 
   // ---------- Scan ----------
   $('scanBtn').addEventListener('click', function () { api('POST', '/api/scan').catch(function (e) { toast(e.message, true); }); });
+  setInterval(function () { if (state.scan && state.scan.running) renderScan(); }, 20000);
   function renderScan() {
     var s = state.scan || {};
+    // If the hub went quiet mid-scan (it restarted, or the last message was lost), don't spin for ever.
+    if (s.running && state.scanSeenAt && Date.now() - state.scanSeenAt > 300000) s = Object.assign({}, s, { running: false });
     $('scanBtn').className = 'icon-btn' + (s.running ? ' spinning' : '');
     $('scanBar').className = 'scan-bar' + (s.running || (s.message && Date.now() - (s.lastScan || 0) < 8000) ? '' : ' hidden');
     $('scanFill').style.width = (s.running ? (s.progress || 3) : 100) + '%';
@@ -1079,7 +1083,7 @@
     // Don't let the wall tablet hear its own voice.
     if (window.HubVoice) HubVoice.muteFor(900 + text.length * 75);
     // A natural cloud voice when a Deepgram key is saved; the tablet's built-in voice if that fails.
-    if (state.voice && state.voice.cloudKey && speak.cloudOk !== false) {
+    if (state.voice && (state.voice.cloudVoice || state.voice.cloudKey) && speak.cloudOk !== false) {
       if (speakAudio) { try { speakAudio.pause(); } catch (e) {} }
       fetch('/api/voice/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text }) })
         .then(function (r) { if (!r.ok) throw new Error('voice ' + r.status); return r.blob(); })
@@ -2013,7 +2017,7 @@
     video.muted = true; video.autoplay = true; video.playsInline = true;
     video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
     box.appendChild(video);
-    var hls = null, stopped = false, retry = null;
+    var hls = null, stopped = false, retry = null, recovered = false;
     var say = function (s, msg) { if (onState) onState(s, msg); };
     function start() {
       if (stopped) return;
@@ -2022,9 +2026,11 @@
         hls = new window.Hls({ liveSyncDurationCount: 2, liveMaxLatencyDurationCount: 6, maxBufferLength: 8, manifestLoadingTimeOut: 25000, manifestLoadingMaxRetry: 1, levelLoadingTimeOut: 10000, enableWorker: true, lowLatencyMode: false });
         hls.on(window.Hls.Events.ERROR, function (ev, data) {
           if (!data.fatal || stopped) return;
+          if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && !recovered) { recovered = true; hls.recoverMediaError(); return; }
+          var why = data.details || data.type || 'error';
           hls.destroy(); hls = null;
           fetch(liveUrl(id, q)).then(function (r) { return r.ok ? null : r.json(); }).catch(function () { return null; }).then(function (j) {
-            say('error', (j && j.error) || 'Reconnecting…');
+            say('error', (j && j.error) || ('Reconnecting… (' + why + ')'));
             retry = setTimeout(start, 5000);
           });
         });
@@ -2036,21 +2042,28 @@
       var p = video.play();
       if (p && p.catch) p.catch(function () {});
     }
-    video.addEventListener('playing', function () { say('live'); });
+    video.addEventListener('playing', function () { say('live'); clearInterval(watch); });
+    // Don't sit on "Starting…" for ever: show the hub's own error as soon as it has one, and give up waiting after 45 seconds.
+    var began = Date.now(), watch = setInterval(function () {
+      if (stopped) return clearInterval(watch);
+      var l = state.live && state.live[id] && state.live[id][q];
+      if (l && l.state === 'error' && l.error) say('error', l.error);
+      else if (Date.now() - began > 45000 && video.paused) say('error', 'No video yet. ' + (l && l.error ? l.error : 'The camera or Arlo is not answering. It will keep trying.'));
+    }, 2000);
     start();
-    return { video: video, stop: function () { stopped = true; clearTimeout(retry); if (hls) hls.destroy(); video.removeAttribute('src'); video.load(); if (video.parentNode) video.parentNode.removeChild(video); } };
+    return { video: video, stop: function () { stopped = true; clearTimeout(retry); clearInterval(watch); if (hls) hls.destroy(); video.removeAttribute('src'); video.load(); if (video.parentNode) video.parentNode.removeChild(video); } };
   }
 
   // Arlo through Arlo's own website: Arlo blocks the hub's own login, but a real browser is let in.
   // The page opens in this same window (so it stays inside the pinned app); Back returns here.
   var ARLO_WEB = 'https://my.arlo.com/#/devices'; // straight to the cameras page, not the account pages
   function arloViaWeb() { var a = accountInfo('arlo'); return !a || !a.connected; }
-  function arloShown() { return arloViaWeb() && !state.settings.arloOff; }
+  function arloShown() { return arloViaWeb(); } // the Link Arlo tile stays until Arlo is linked (the old 'hide Arlo' setting no longer hides it)
   // Until the hub's own Arlo login has been tried, the Cameras tab offers it (live views right in the hub).
   function arloHubTried() { try { return localStorage.getItem('arloHubTried') === '1'; } catch (e) { return true; } }
   function arloDirect() {
     var s = state.settings.arloDirect;
-    return arloShown() && arloHubTried() && (s != null ? !!s : !wallCameras().length);
+    return arloShown() && s === true; // by default the camera wall (with its Link Arlo tile) comes first
   }
   // The Arlo app itself, for tablets where Arlo's website won't load. If the app isn't installed, Chrome opens the website.
   var ARLO_APP = 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.arlo.app;S.browser_fallback_url=' + encodeURIComponent(ARLO_WEB) + ';end';
@@ -2067,6 +2080,8 @@
   var wall = { key: '', players: {}, arloLive: {}, timer: null };
   function wallCameras() {
     var cams = visibleDevices().filter(function (d) { return d.kind === 'camera' && !d.needs; });
+    // An Arlo camera that has never sent a picture, motion or battery level is an unused one left on the account: hidden unless asked for.
+    if (!state.settings.showEmptyCameras) cams = cams.filter(function (d) { var st = d.state || {}; return d.adapter !== 'arlo' || st.hasPicture || st.lastMotion || st.battery != null; });
     var order = state.settings.wallCameras;
     if (order && order.length) cams = order.map(function (id) { return cams.filter(function (d) { return d.id === id; })[0]; }).filter(Boolean);
     return cams;
@@ -2078,13 +2093,17 @@
   function renderWall() {
     var cams = wallCameras();
     var arloTile = arloShown();
-    var offer = arloTile && !arloHubTried();
+    var offer = arloTile;
     var key = cams.map(function (d) { return d.id + (wall.arloLive[d.id] ? '+' : ''); }).join(',') + (arloTile ? ',arlo-web' : '') + (offer ? '-offer' : '');
     if (key === wall.key) { updateWallLabels(cams); return; }
     stopWall();
     wall.key = key;
+    // A doorbell gets the whole left half; every other camera is stacked on the right half.
+    var bell = cams.filter(function (d) { return has(d, 'doorbell'); })[0];
+    if (bell) cams = [bell].concat(cams.filter(function (d) { return d !== bell; }));
     var n = cams.length + (arloTile ? 1 : 0);
     var g = gridFor(n), el = $('camWall');
+    if (bell && n > 1) g = { cols: 2, rows: n - 1 };
     el.style.gridTemplateColumns = 'repeat(' + g.cols + ', 1fr)';
     el.style.gridTemplateRows = 'repeat(' + g.rows + ', 1fr)';
     if (!n) {
@@ -2092,12 +2111,13 @@
       return;
     }
     el.innerHTML = cams.map(function (d) {
-      return '<div class="cam-tile" data-wall="' + esc(d.id) + '"><img data-snap="' + esc(d.id) + '" alt="">' +
+      var pos = bell && d === bell && n > 1 ? ' style="grid-column:1;grid-row:1 / span ' + g.rows + '"' : (bell && n > 1 ? ' style="grid-column:2"' : '');
+      return '<div class="cam-tile" data-wall="' + esc(d.id) + '"' + pos + '><img data-snap="' + esc(d.id) + '" alt="">' +
         '<div class="cam-name"></div><div class="cam-msg hidden"></div>' +
-        (isBattery(d) && canLive(d) && !wall.arloLive[d.id] ? '<button class="go-live" data-golive="' + esc(d.id) + '">▶ Live</button>' : '') + '</div>';
-    }).join('') + (offer ? '<div class="cam-tile arlo-web arlo-offer"><span class="arlo-logo">arlo</span>' +
+        (isBattery(d) && canLive(d) && !wall.arloLive[d.id] && state.settings.autoLive === false ? '<button class="go-live" data-golive="' + esc(d.id) + '">▶ Tap for live view</button>' : '') + '</div>';
+    }).join('') + (offer ? '<div class="cam-tile arlo-web arlo-offer"' + (bell && n > 1 ? ' style="grid-column:2"' : '') + '><span class="arlo-logo">arlo</span>' +
       '<span class="arlo-text">See all your Arlo cameras right here</span><span class="arlo-sub">Log in to Arlo once with the email and password from the Arlo app.</span>' +
-      '<span class="arlo-btns"><button class="btn primary big" data-arlo-login>Log in to Arlo</button><button class="btn" data-arlo-web>Open Arlo\'s website instead</button></span></div>'
+      '<span class="arlo-btns"><button class="btn primary big" data-arlo-link>Link Arlo cameras</button><button class="btn" data-arlo-web>Open Arlo\'s website instead</button></span></div>'
       : arloTile ? '<button class="cam-tile arlo-web" data-arlo-web><span class="arlo-logo">arlo</span>' +
       '<span class="arlo-text">Tap to see your Arlo cameras</span><span class="arlo-sub">Opens Arlo\'s page · ◁ Back returns here</span></button>' : '');
     cams.forEach(function (d) {
@@ -2106,11 +2126,12 @@
       img.src = '/api/devices/' + encodeURIComponent(d.id) + '/snapshot?t=' + Date.now();
       img.onerror = function () { img.style.visibility = 'hidden'; };
       // Mains-powered cameras play all the time; battery ones (Arlo) when asked, on motion or on a ring.
-      if (canLive(d) && (!isBattery(d) || wall.arloLive[d.id])) {
+      if (canLive(d) && (!isBattery(d) || wall.arloLive[d.id] || state.settings.autoLive !== false)) { // battery cameras too, unless switched off in Settings
         wall.players[d.id] = play(tile, d.id, 'sub', function (s, msg) {
           var m = tile.querySelector('.cam-msg');
           tile.setAttribute('data-state', s);
-          if (s === 'live') { m.className = 'cam-msg hidden'; img.style.visibility = 'hidden'; }
+          if (s === 'starting' && !m.textContent.length) { m.className = 'cam-msg'; m.textContent = 'Starting live view… (up to 20 seconds)'; }
+          else if (s === 'live') { m.className = 'cam-msg hidden'; m.textContent = ''; img.style.visibility = 'hidden'; }
           else if (s === 'error') { m.className = 'cam-msg'; m.textContent = msg; }
           updateWallLabels(wallCameras());
         });
@@ -2150,7 +2171,11 @@
     wall.arloLive[id] = setTimeout(function () { delete wall.arloLive[id]; if (state.page === 'cameras') renderWall(); }, ms || 3 * 60000);
     if (state.page === 'cameras') renderWall();
   }
+  // The home icon at the top left always goes to the Home page.
+  var brandMark = document.querySelector('.brand-mark');
+  if (brandMark) { brandMark.style.cursor = 'pointer'; brandMark.addEventListener('click', function () { go('home'); }); }
   $('camWall').addEventListener('click', function (e) {
+    if (e.target.closest('[data-arlo-link]')) { location.href = '/arlo-link.html'; return; }
     if (e.target.closest('[data-arlo-login]')) return openAccount('arlo');
     if (e.target.closest('[data-arlo-web]')) return openArloWeb();
     var b = e.target.closest('[data-golive]');
@@ -2391,7 +2416,7 @@
     if (e.target.closest('[data-add-event]')) return openEventSheet(state.calDay);
     if ((b = e.target.closest('[data-del-event]'))) {
       var ev = state.google.events.filter(function (x) { return x.id === b.getAttribute('data-del-event'); })[0];
-      if (!confirm('Delete "' + (ev ? ev.title : 'this event') + '" from the calendar?')) return;
+      if (!confirm('Delete "' + (ev ? ev.title : 'this event') + '"' + (ev && ev.recurringId ? ' and every repeat of it' : '') + ' from the calendar?')) return;
       api('POST', '/api/google/event-delete', { calendarId: b.getAttribute('data-cal'), id: b.getAttribute('data-del-event') }).then(function () { toast('Deleted'); }, function (er) { toast(er.message, true); });
     }
   });
@@ -2435,7 +2460,7 @@
     if (!g.signedIn) { $('mailBody').innerHTML = connectCard('Email'); return; }
     if (!mailOn()) {
       $('mailBody').innerHTML = '<div class="card connect-card"><h2>Email</h2><p>The hub needs your OK to read your Gmail. It can only read, never send or delete. Tap below and tick the Gmail box on the Google page.</p>' +
-        (onTablet() ? '<button class="btn primary big" data-g-signin>Allow Gmail</button>' : '<p>Open the hub on the tablet to finish.</p>') + '</div>';
+        '<button class="btn primary big" data-g-signin>Allow Gmail</button>' + (onTablet() ? '' : '<p class="muted">Do this on the tablet itself, not on another device.</p>') + '</div>';
       return;
     }
     var m = g.mail, keep = $('mailList') ? $('mailList').scrollTop : 0;
@@ -2480,12 +2505,13 @@
   function mailBanner(list) {
     if (!list || !list.length) return;
     var f = list[0], b = $('mailBanner');
-    b.innerHTML = '<b>' + (f.count > 1 ? f.count + ' new emails' : 'New email') + '</b><small>' + esc(f.from + ': ' + f.subject) + '</small>';
+    b.innerHTML = '<span class="mb-ic"><svg viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"/></svg></span>' +
+      '<span class="mb-txt"><b>' + (f.count > 1 ? f.count + ' new emails' : 'New email') + '</b><span class="mb-from">' + esc(f.from) + '</span><span class="mb-subj">' + esc(f.subject) + '</span></span><button class="mb-x" data-mb-x aria-label="Dismiss">×</button>';
     b.className = 'mail-banner';
-    b.onclick = function () { b.className = 'mail-banner hidden'; openMail(f.id); };
+    b.onclick = function (e) { b.className = 'mail-banner hidden'; if (!e.target.closest('[data-mb-x]')) openMail(f.id); };
     try { chirp(); } catch (e) {}
     clearTimeout(mailBannerTimer);
-    mailBannerTimer = setTimeout(function () { b.className = 'mail-banner hidden'; }, 15000);
+    mailBannerTimer = setTimeout(function () { b.className = 'mail-banner hidden'; }, 30000);
   }
 
   // ======================================================================
@@ -2715,6 +2741,9 @@
             '<div class="muted small">' + (canLive(d) ? (isBattery(d) ? 'Live on tap, motion or ring' : 'Live all the time') : 'Pictures only — set it up with its camera account for live video') + '</div></div>' +
             '<button class="btn" data-wall-up="' + i + '"' + (i ? '' : ' disabled') + '>▲</button><button class="btn" data-wall-down="' + i + '"' + (i < ce.order.length - 1 ? '' : ' disabled') + '>▼</button></div>';
         }).join('') + '<div class="row"><button class="btn primary" data-save-wall>Save camera wall</button></div>' + how('camhelp', 'Live vs battery cameras', 'Plugged-in cameras play live all the time. Battery cameras (Arlo) show their latest picture and go live on ▶ Live, motion or a doorbell ring, to save battery.') : '<div class="muted">No cameras found yet.</div>');
+      h += '<h3>Arlo cameras</h3><div class="field-grid"><label>Live view when Cameras opens (uses Arlo battery)<select id="autoLive">' + opt('1', 'Always live', s.autoLive === false ? '0' : '1') + opt('0', 'Only when I tap', s.autoLive === false ? '0' : '1') + '</select></label>' +
+        '<label>Unused Arlo cameras (no picture or battery)<select id="showEmpty">' + opt('0', 'Hidden', s.showEmptyCameras ? '1' : '0') + opt('1', 'Shown', s.showEmptyCameras ? '1' : '0') + '</select></label></div>' +
+        '<div class="row"><button class="btn primary autosave" data-save-arlocams>Save</button></div>';
       if (arloViaWeb()) {
         var ad = s.arloDirect == null ? 'auto' : s.arloDirect ? 'yes' : 'no';
         h += '<h3>Arlo</h3>' + how('arloadv', 'Advanced Arlo options', '' +
@@ -2723,11 +2752,14 @@
           opt('auto', 'Go straight to Arlo if it\'s my only camera', ad) + opt('yes', 'Always go straight to Arlo', ad) + opt('no', 'Show the camera wall (with an Arlo tile)', ad) +
           '</select></label><label>Open Arlo with<select id="arloOpen">' +
           opt('web', 'Arlo\'s website', s.arloOpen || 'web') + opt('app', 'The Arlo app (if the website gets stuck)', s.arloOpen || 'web') +
-          '</select></label></div><div class="row"><button class="btn primary autosave" data-save-arlo>Save</button><button class="btn" data-arlo-web>Open Arlo now</button></div>' +
+          '</select></label></div><div class="row"><button class="btn primary autosave" data-save-arlo>Save</button><button class="btn" data-arlo-link>Link Arlo cameras</button><button class="btn" data-arlo-web>Open Arlo now</button></div>' +
           how('arlohelp', 'About Arlo', 'Arlo shows on its own page because it won\'t let the hub log in. Log in there once; ◁ Back returns to the hub. The Arlo app only opens while the hub isn\'t pinned. Doorbell rings come through the Arlo app\'s notifications.') +
           how('arlolive', 'Try live views inside the hub', 'The hub can try logging in to Arlo itself (same email and password as the app). Arlo has blocked this before, but it can be temporary.<div class="row"><button class="btn primary" data-acct-on="arlo">Show Arlo in the hub (log in)</button></div>'));
       }
+      var arloBridge = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (x) { return x.adapter === 'arlo' && x.kind === 'bridge'; })[0];
+      var sig = arloBridge && arloBridge.state ? arloBridge.state : null;
       h += '<h3>Doorbell</h3><div class="sub">The tablet wakes, chimes and shows who\'s there.</div>' +
+        (sig ? '<div class="sub">Arlo doorbell signal: <b>' + esc(sig.events === 'connected' ? 'connected' : (sig.events || 'off')) + '</b> · ' + (sig.eventCount || 0) + ' messages received' + (sig.eventError ? ' · ' + esc(sig.eventError) : '') + '</div>' : '') +
         '<label class="block">Chime volume<input id="chimeVol" type="range" min="0" max="1" step="0.1" value="' + esc(s.chimeVolume != null ? s.chimeVolume : 0.8) + '"></label>' +
         '<div class="row"><button class="btn primary autosave" data-save-chime>Save volume</button><button class="btn" data-test-ring>Test the doorbell</button></div>';
     } else if (tab === 'internet') {
@@ -2753,8 +2785,9 @@
         '<label class="check-inline"><input id="vEnabled" type="checkbox"' + (V.enabled !== false ? ' checked' : '') + '> Listen for "Hey ' + esc(wakeName()) + '" on the wall tablet</label>' +
         '<label class="check-inline"><input id="vWall" type="checkbox"' + (isWall() ? ' checked' : '') + '> This screen is the wall tablet</label>' +
         '<label class="check-inline"><input id="vSpeak" type="checkbox"' + (V.speak !== false ? ' checked' : '') + '> Read replies out loud</label>' +
+        '<h3 style="margin-top:14px">How easily it wakes</h3><div class="sens-row">' + [[1, 'Careful', 'fewest false wakes'], [2, 'Balanced', ''], [3, 'Very sensitive', 'hears you from further away']].map(function (o) { return '<button class="sens-btn' + ((V.wakeSensitivity || 2) === o[0] ? ' sel' : '') + '" data-sens="' + o[0] + '"><b>' + o[1] + '</b><small>' + o[2] + '</small></button>'; }).join('') + '</div><div class="muted small">If it wakes when nobody said "Hey ' + esc(V.name || 'Nova') + '", choose Careful. If it misses you, choose Very sensitive.</div>' +
         '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Wake the screen when spoken to</label>' +
-        '<label style="margin-top:14px">Nova\'s voice (needs the cloud speech key below)<select id="vVoice">' + [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']].map(function (o) { return '<option value="' + o[0] + '"' + (V.ttsVoice === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+        '<label style="margin-top:14px">Nova\'s voice (free Gemini voices need the Gemini key above)<select id="vVoice">' + [['Gemini voices (free)', [['gemini:Aoede', 'Aoede: breezy, bright woman'], ['gemini:Sulafat', 'Sulafat: warm woman'], ['gemini:Leda', 'Leda: youthful woman'], ['gemini:Zephyr', 'Zephyr: bright, lively'], ['gemini:Puck', 'Puck: upbeat man'], ['gemini:Charon', 'Charon: calm, informative man'], ['gemini:Kore', 'Kore: firm woman']]], ['Deepgram voices (needs the cloud speech key)', [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']]]].map(function (g) { return '<optgroup label="' + g[0] + '">' + g[1].map(function (o) { return '<option value="' + o[0] + '"' + ((V.ttsVoice || 'gemini:Aoede') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label>' +
         '<label style="margin-top:14px">Cloud speech key (Deepgram) ' + (V.cloudKey ? '<span class="muted">(saved: commands are understood in the cloud)</span>' : '<span class="muted">(optional, makes commands much more accurate)</span>') + '<input id="vKey" type="password" placeholder="' + (V.cloudKey ? 'leave empty to keep it' : 'paste key from deepgram.com') + '" autocomplete="off"></label>' +
         '<label class="check-inline"><input id="vAny" type="checkbox"' + (V.anyWords ? ' checked' : '') + '> Listen for any words <span class="muted small">(slower, more mistakes)</span></label>' +
         '<div class="row"><button class="btn primary" data-save-voice>Save name and key</button></div>' +
@@ -2817,7 +2850,9 @@
     if (g.signedIn) {
       h += '<h3>Google account</h3><div class="set-row"><div><b>' + esc(g.account || 'Signed in') + '</b> <span class="chip ok">connected</span></div><button class="btn" data-g-signout>Sign out</button></div>' +
         (g.error ? '<div class="error">' + esc(g.error) + '</div>' : '') +
-        (g.mail && !g.mail.granted ? '<div class="set-row"><div><b>Gmail</b><div class="muted small">Not allowed yet. Turn on the Gmail API in your Google Cloud project, then allow it here.</div></div>' + (onTablet() ? '<button class="btn primary" data-g-signin>Allow Gmail</button>' : '') + '</div>' : '') +
+        (g.mail ? '<div class="set-row"><div><b>Gmail</b> ' + (g.mail.granted ? (g.mail.error ? '<span class="chip warn">problem</span>' : '<span class="chip ok">allowed</span>') : '<span class="chip warn">needs your OK</span>') +
+          '<div class="muted small">' + (g.mail.granted ? (g.mail.error ? esc(g.mail.error) : 'Reading your inbox' + (g.mail.syncedAt ? ' · synced ' + esc(ago(g.mail.syncedAt)) : '')) : 'One tap: allow the hub to read your Gmail. Do it on the tablet itself, and tick the Gmail box on Google\'s page.') + '</div></div>' +
+          (g.mail.granted ? '' : '<button class="btn primary" data-g-signin>Allow Gmail</button>') + '</div>' : '') +
         '<h3>Calendars to show</h3><div class="check-list">' + g.calendars.map(function (c) {
           return '<label><input type="checkbox" data-gcal="' + esc(c.id) + '"' + (c.shown ? ' checked' : '') + '><span><b style="color:' + esc(c.color) + '">●</b> ' + esc(c.name) + (c.writable ? '' : ' <span class="muted">(read only)</span>') + '</span></label>';
         }).join('') + '</div>' +
@@ -2958,9 +2993,18 @@
       var v = $('arloDirect').value;
       return api('POST', '/api/settings', { arloDirect: v === 'auto' ? null : v === 'yes', arloOpen: $('arloOpen').value, arloOff: $('arloOff').value === '1' }).then(function () { toast('Saved'); }, fail);
     }
+    if (b.hasAttribute('data-save-arlocams')) {
+      return api('POST', '/api/settings', { showEmptyCameras: $('showEmpty').value === '1', autoLive: $('autoLive').value === '1' }).then(function () { toast('Saved'); }, fail);
+    }
+    if (b.hasAttribute('data-arlo-link')) { location.href = '/arlo-link.html'; return; }
     if (b.hasAttribute('data-arlo-web')) return openArloWeb();
     if (b.hasAttribute('data-save-chime')) return api('POST', '/api/settings', { chimeVolume: Number($('chimeVol').value) }).then(function () { toast('Saved'); }, fail);
     if (b.hasAttribute('data-test-ring')) { closeSheets(); return api('POST', '/api/doorbell/test', {}).catch(fail); }
+    if (b.hasAttribute('data-sens')) {
+      return api('POST', '/api/voice/settings', { wakeSensitivity: Number(b.getAttribute('data-sens')) }).then(function (r) {
+        state.voice = r; renderSettings(); toast('Saved'); if (window.HubVoice && HubVoice.status().state !== 'off') HubVoice.refresh();
+      }, fail);
+    }
     if (b.hasAttribute('data-save-voice')) {
       var wasWall = isWall();
       setWall($('vWall').checked);
@@ -3012,11 +3056,34 @@
     if (b.hasAttribute('data-update')) {
       b.disabled = true; b.textContent = 'Checking…';
       return api('POST', '/api/update').then(function (r) {
-        toast(r.changed ? 'Updated. Restarting…' : 'Already up to date');
-        if (r.changed) { closeSheets(); setTimeout(safeReload, 15000); }
+        if (r.changed && !r.screensOnly) { closeSheets(); return waitForHub(); }
+        toast(r.changed ? 'Updated.' : 'Already up to date');
       }, fail).then(function () { b.disabled = false; b.textContent = 'Check for updates'; updLine(); });
     }
   });
+  // After an update the hub restarts for a few seconds: show a calm message and reload by itself once it answers again,
+  // instead of letting the screen fail. Gives up after five minutes.
+  function waitForHub() {
+    var box = document.getElementById('hubUpdating');
+    if (!box) {
+      box = document.createElement('div'); box.id = 'hubUpdating';
+      box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(10,12,16,.92);color:#fff;display:flex;align-items:center;justify-content:center;font:600 22px system-ui,sans-serif;text-align:center;padding:24px';
+      box.textContent = 'Updating… back in a few seconds';
+      document.body.appendChild(box);
+    }
+    var started = Date.now(), wentDown = false;
+    (function poll() {
+      fetch('/health', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : Promise.reject(); }).then(function (h) {
+        // Back (it restarted: it was down, or its uptime is brand new): reload into the new version.
+        if (wentDown || h.uptime < 20 || Date.now() - started > 90000) return location.reload();
+        setTimeout(poll, 1000);
+      }, function () {
+        wentDown = true;
+        if (Date.now() - started > 300000) { box.remove(); toast('The hub is taking longer than usual to come back.', true); return; }
+        setTimeout(poll, 1500);
+      });
+    })();
+  }
   // "Version abc1234 · updated 5 min ago · last check 8 s ago" (or what went wrong).
   function updLine() {
     var el = $('updLine'); if (!el) return;
@@ -3029,7 +3096,7 @@
     }, function () {});
   }
   var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vWake,#vAny', 'data-save-voice'],
-    ['[data-gcal]', 'data-g-save'], ['#arloOff,#arloDirect,#arloOpen', 'data-save-arlo'], ['#chimeVol', 'data-save-chime'], ['#dimStart,#dimEnd,#theme,#dimLevel', 'data-save-general']];
+    ['[data-gcal]', 'data-g-save'], ['#arloOff,#arloDirect,#arloOpen', 'data-save-arlo'], ['#showEmpty,#autoLive', 'data-save-arlocams'], ['#chimeVol', 'data-save-chime'], ['#dimStart,#dimEnd,#theme,#dimLevel', 'data-save-general']];
   $('setBody').addEventListener('toggle', function (e) {
     var k = e.target.getAttribute && e.target.getAttribute('data-how');
     if (k) { state.openHow = state.openHow || {}; state.openHow[k] = e.target.open; }
@@ -3062,7 +3129,7 @@
     return fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) {
       state.devices = {};
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
-      state.timers = s.timers || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
+      state.timers = s.timers || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.scanSeenAt = Date.now(); state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {}; state.twinklyOthers = s.twinklyOthers || [];
       state.security = s.security || { pin: false };
       var firstVoice = !state.voice;
@@ -3103,7 +3170,7 @@
     on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said); });
     on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); });
     on(es, 'remove', function (d) { delete state.devices[d.id]; queueRender(); });
-    on(es, 'scan', function (s) { state.scan = s; renderScan(); if (!s.running) queueRender(); });
+    on(es, 'scan', function (s) { state.scan = s; state.scanSeenAt = Date.now(); renderScan(); if (!s.running) queueRender(); });
     on(es, 'accounts', function (a) { state.accounts = a; renderAccountsList(); });
     on(es, 'settings', function (s) { state.settings = s.settings; state.rooms = s.rooms; queueRender(); tick(); });
     on(es, 'automation', function (a) {

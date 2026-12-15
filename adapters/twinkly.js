@@ -9,7 +9,14 @@ const tokens = new Map(); // device id -> { token, expires }
 
 function base(dev) { return 'http://' + dev.ip + (dev.port && dev.port !== 80 ? ':' + dev.port : '') + '/xled/v1'; }
 
+// The only addresses this hub may ever log in to or control: the Christmas tree strings. Anything else is refused
+// here, whatever asked (a scene, a schedule, a voice command, an old saved device).
+const allowed = new Set();
+function allow(list) { for (const x of list) if (x && x.ip) allowed.add(x.ip); }
+function guard(dev) { if (!allowed.has(dev.ip)) throw new Error('Not part of the Christmas tree: the hub leaves it alone'); }
+
 async function login(dev) {
+  guard(dev);
   const challenge = crypto.randomBytes(32).toString('base64');
   const r = await net.getJson(base(dev) + '/login', { method: 'POST', body: { challenge } });
   if (!r.authentication_token) throw new Error('Twinkly login failed');
@@ -24,6 +31,7 @@ async function login(dev) {
 }
 
 async function api(dev, method, path, body) {
+  guard(dev);
   let t = tokens.get(dev.id);
   let token = t && t.expires > Date.now() ? t.token : await login(dev);
   try {
@@ -38,6 +46,7 @@ async function api(dev, method, path, body) {
 // Reads for the tree sync: JSON, or the raw bytes of the current movie.
 async function read(dev, path) { return api(dev, 'GET', path); }
 async function readRaw(dev, path) {
+  guard(dev);
   const get = (token) => net.request('GET', base(dev) + path, { raw: true, timeout: 20000, headers: { 'X-Auth-Token': token } });
   const t = tokens.get(dev.id);
   let r = await get(t && t.expires > Date.now() ? t.token : await login(dev));
@@ -63,6 +72,7 @@ async function fromGestalt(ip, port) {
 const store = require('../core/store');
 
 const TREE_ID = 'twinkly-tree';
+{ const t = store.load().devices[TREE_ID]; if (t && t.info) allow(t.info.strings || []); }
 // Strings that are not part of the Christmas tree. Never added to the hub (talking to them is what glitched shows);
 // kept here only so Settings can offer "Add to the tree" for a string that doesn't have "tree" in its name.
 const others = new Map();
@@ -73,7 +83,7 @@ function isTree(g) {
 }
 
 // Every string of the tree is addressed through a small stand-in device that carries its own id and address.
-function strings(dev) { return ((dev.info && dev.info.strings) || []).map((x) => ({ id: x.id, ip: x.ip, port: x.port, config: {}, state: {} })); }
+function strings(dev) { allow((dev.info && dev.info.strings) || []); return ((dev.info && dev.info.strings) || []).map((x) => ({ id: x.id, ip: x.ip, port: x.port, config: {}, state: {} })); }
 
 async function fanOut(dev, fn) {
   const list = strings(dev);
@@ -90,17 +100,26 @@ module.exports = {
   others: () => Array.from(others.values()),
 
   async discover(ctx) {
-    const replies = await net.udpCollect({
-      targets: net.broadcastTargets(ctx.localIp), port: 5555,
-      payload: Buffer.concat([Buffer.from([0x01]), Buffer.from('discover')]),
-      wait: 2000,
-      filter: (m) => m.length > 6 && m.toString('latin1', 4, 6) === 'OK',
-    });
     const all = new Map();
-    for (const r of replies) {
-      // First 4 bytes are the device's IP, reversed.
-      const ip = [r.msg[3], r.msg[2], r.msg[1], r.msg[0]].join('.');
-      try { const d = await fromGestalt(ip === '0.0.0.0' ? r.address : ip); if (d) all.set(d.id, d); } catch (e) {}
+    // Known tree strings are asked directly, one by one: nothing is broadcast to the network while they answer,
+    // so other Twinkly lights (the outside ones, mid-show) are never pinged.
+    const saved = store.load().devices[TREE_ID];
+    const known = (saved && saved.info && saved.info.strings) || [];
+    for (const k of known) {
+      try { const d = await fromGestalt(k.ip, k.port); if (d && d.id === k.id) all.set(d.id, d); } catch (e) {}
+    }
+    if (!all.size) {
+      const replies = await net.udpCollect({
+        targets: net.broadcastTargets(ctx.localIp), port: 5555,
+        payload: Buffer.concat([Buffer.from([0x01]), Buffer.from('discover')]),
+        wait: 2000,
+        filter: (m) => m.length > 6 && m.toString('latin1', 4, 6) === 'OK',
+      });
+      for (const r of replies) {
+        // First 4 bytes are the device's IP, reversed.
+        const ip = [r.msg[3], r.msg[2], r.msg[1], r.msg[0]].join('.');
+        try { const d = await fromGestalt(ip === '0.0.0.0' ? r.address : ip); if (d) all.set(d.id, d); } catch (e) {}
+      }
     }
     const tree = [];
     others.clear();
@@ -108,7 +127,9 @@ module.exports = {
       if (isTree(d)) tree.push({ id: d.id, ip: d.ip, port: d.port, name: d.name, leds: d.info.leds });
       else others.set(d.id, { id: d.id, name: d.name, ip: d.ip });
     }
+    for (const k of known) if (!tree.some((x) => x.id === k.id)) tree.push(k);
     if (!tree.length) return [];
+    allow(tree);
     tree.sort((a, b) => a.id.localeCompare(b.id));
     return [{
       id: TREE_ID, adapter: 'twinkly', kind: 'light', ip: tree[0].ip, port: tree[0].port, name: 'Christmas tree',

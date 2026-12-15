@@ -6,14 +6,44 @@ DIR="$HOME/tablet-hub"
 PIDF="$DIR/.hub.pid"
 LOG="$DIR/hub.log"
 PORT="${HUB_PORT:-8080}"
+TAKEOVER=0; [ "$1" = "takeover" ] && TAKEOVER=1
 if [ -f "$PIDF" ]; then
   OLD="$(cat "$PIDF")"
-  if [ -n "$OLD" ] && [ "$OLD" != "$$" ] && kill -0 "$OLD" 2>/dev/null && tr '\0' ' ' < "/proc/$OLD/cmdline" 2>/dev/null | grep -q 'start.sh'; then exit 0; fi
+  if [ -n "$OLD" ] && [ "$OLD" != "$$" ] && kill -0 "$OLD" 2>/dev/null && tr '\0' ' ' < "/proc/$OLD/cmdline" 2>/dev/null | grep -q 'start.sh'; then
+    if [ "$TAKEOVER" = "1" ]; then
+      # The hub switched to a newer start script: stop the old supervisor first, so two never run at once.
+      kill "$OLD" 2>/dev/null; sleep 1; kill -9 "$OLD" 2>/dev/null
+    else
+      exit 0
+    fi
+  fi
 fi
 echo $$ > "$PIDF"
-termux-wake-lock 2>/dev/null || true   # keeps the CPU and Wi-Fi awake while the screen is off
+echo "$(date) supervisor $$ starting (takeover=$TAKEOVER, tablet $(uptime 2>/dev/null | cut -c1-60), free memory $(grep MemAvailable /proc/meminfo 2>/dev/null | tr -s ' ' | cut -d' ' -f2) kB)" >> "$LOG"
+termux-wake-lock 2>/dev/null || true
+# If Android kills Termux (and so this script), have Android itself start it again: a repeating job every 15 minutes.
+# Needs the Termux:API app and package; without them this does nothing. The guard at the top makes extra runs harmless.
+if command -v termux-job-scheduler >/dev/null 2>&1; then
+  timeout 15 termux-job-scheduler --script "$DIR/start.sh" --job-id 7 --period-ms 900000 --persisted true --network any >/dev/null 2>&1 || true
+fi   # keeps the CPU and Wi-Fi awake while the screen is off
 cd "$DIR"
+# GitHub redirects plain http addresses; make sure the hub updates from the https one.
+URL="$(git config --get remote.origin.url 2>/dev/null)"
+case "$URL" in http://github.com/*) git remote set-url origin "https://${URL#http://}" 2>/dev/null ;; esac
 
+# When taking over (after a manual run or a script switch), catch up with GitHub first, unless that version is one that crashed here.
+if [ "$TAKEOVER" = "1" ]; then
+  BR="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"; [ -z "$BR" ] || [ "$BR" = "HEAD" ] && BR=main
+  if timeout 90 git fetch origin "$BR" >> "$LOG" 2>&1; then
+    REMOTE="$(git rev-parse FETCH_HEAD 2>/dev/null)"
+    if [ -n "$REMOTE" ] && [ "$REMOTE" != "$(git rev-parse HEAD 2>/dev/null)" ] && [ "$REMOTE" != "$(cat "$DIR/.bad-sha" 2>/dev/null)" ]; then
+      echo "$(date) takeover: updating to $REMOTE" >> "$LOG"
+      git reset --hard "$REMOTE" >> "$LOG" 2>&1
+    fi
+  fi
+fi
+# Only one supervisor runs (checked above), so any hub already running is a stray left by an old one: stop it.
+pkill -f 'node server.js' 2>/dev/null; sleep 1; pkill -9 -f 'node server.js' 2>/dev/null
 CRASHES=0
 while true; do
   # Keep the log from growing forever.
@@ -22,6 +52,11 @@ while true; do
   TZ_NOW="$(getprop persist.sys.timezone 2>/dev/null)"
   [ -n "$TZ_NOW" ] && export TZ="$TZ_NOW"
 
+  # Something already listening on the port (even one still starting up) would make this copy fail: stop it first.
+  curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$PORT/health"; if [ "$?" -ne 7 ]; then
+    echo "$(date) something is already using port $PORT, stopping it" >> "$LOG"
+    pkill -f 'node server.js' 2>/dev/null; sleep 2; pkill -9 -f 'node server.js' 2>/dev/null; sleep 1
+  fi
   START=$(date +%s)
   node server.js >> "$LOG" 2>&1 &
   NODE=$!
@@ -34,10 +69,13 @@ while true; do
     TICKS=$((TICKS + 1))
     [ "$TICKS" -ge 15 ] || continue
     TICKS=0
-    if curl -fsS --max-time 8 "http://127.0.0.1:$PORT/api/build" >/dev/null 2>&1; then
+    if curl -fsS --max-time 8 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then
       FAILS=0
-      # Running well for a minute: remember this version as a good one to go back to.
-      if [ "$(( $(date +%s) - START ))" -gt 60 ]; then git rev-parse HEAD > "$DIR/.good-sha" 2>/dev/null; fi
+      # Answering /health for 30 seconds: remember this version as a good one to go back to (also on the very first run).
+      if [ "$(( $(date +%s) - START ))" -gt 30 ]; then
+        NOWSHA="$(git rev-parse HEAD 2>/dev/null)"
+        [ -n "$NOWSHA" ] && [ "$NOWSHA" != "$(cat "$DIR/.good-sha" 2>/dev/null)" ] && echo "$NOWSHA" > "$DIR/.good-sha"
+      fi
     elif [ $(( $(date +%s) - START )) -gt 60 ]; then
       FAILS=$((FAILS + 1))
       if [ "$FAILS" -ge 3 ]; then echo "$(date) hub stopped answering, restarting it" >> "$LOG"; kill -9 "$NODE" 2>/dev/null; fi
@@ -46,20 +84,28 @@ while true; do
   wait "$NODE" 2>/dev/null
   RAN=$(( $(date +%s) - START ))
   echo "$(date) hub stopped after ${RAN}s, restarting" >> "$LOG"
-  # An update restarts it on purpose: come straight back. A crash right after starting waits a few seconds so it can't spin.
-  if [ "$RAN" -lt 20 ]; then
+  # An update restarts it on purpose: come straight back. A crash right after starting is retried quickly, then a little slower so it can't spin.
+  if [ "$RAN" -lt 20 ] && tail -n 5 "$LOG" 2>/dev/null | grep -q 'cannot listen'; then
+    # Not a broken version: the port was busy. Never roll back for that; clear it and try again.
+    pkill -f 'node server.js' 2>/dev/null; sleep 3
+  elif [ "$RAN" -lt 20 ]; then
     CRASHES=$((CRASHES + 1))
-    # Three quick crashes in a row after an update: that version is broken. Go back to the last good one and don't take it again.
-    if [ "$CRASHES" -ge 3 ] && [ -f "$DIR/.good-sha" ]; then
-      GOOD="$(cat "$DIR/.good-sha")"; NOW="$(git rev-parse HEAD 2>/dev/null)"
+    # Three quick crashes in a row: this version is broken. Go back to the last known good one and don't take it again.
+    if [ "$CRASHES" -ge 3 ]; then
+      NOW="$(git rev-parse HEAD 2>/dev/null)"
+      GOOD="$(cat "$DIR/.good-sha" 2>/dev/null)"
+      # Never run yet healthy (first run, or no record)? Use the commit before the current one.
+      if [ -z "$GOOD" ] || [ "$GOOD" = "$NOW" ]; then GOOD="$(git rev-parse HEAD@{1} 2>/dev/null)"; fi
+      if [ -z "$GOOD" ] || [ "$GOOD" = "$NOW" ]; then GOOD="$(git rev-parse HEAD~1 2>/dev/null)"; fi
       if [ -n "$GOOD" ] && [ "$GOOD" != "$NOW" ]; then
-        echo "$(date) this version keeps crashing, going back to the last good one" >> "$LOG"
+        echo "$(date) this version keeps crashing, going back to $GOOD" >> "$LOG"
         echo "$NOW" > "$DIR/.bad-sha"
         git reset --hard "$GOOD" >> "$LOG" 2>&1
+        echo "$GOOD" > "$DIR/.good-sha"
         CRASHES=0
       fi
     fi
-    sleep 3
+    if [ "$CRASHES" -le 1 ]; then sleep 1; elif [ "$CRASHES" -le 3 ]; then sleep 2; else sleep 5; fi
   else
     CRASHES=0; sleep 1
   fi

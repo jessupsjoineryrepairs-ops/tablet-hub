@@ -20,12 +20,21 @@ const icons = require('./core/icons');
 const { Google } = require('./core/google');
 const { Media } = require('./core/media');
 const apps = require('./core/apps');
+const { frameable } = require('./core/frameable');
 const { Live } = require('./core/live');
 const { Voice, modelPath } = require('./core/voice');
 const { Timers } = require('./core/timers');
 const security = require('./core/security');
 const { Tree } = require('./core/tree');
 const { Fx } = require('./core/fx');
+
+// Never let one stray error take the hub down (this is a wall display). Registered first, so it also covers startup.
+process.on('uncaughtException', (e) => console.error('[error]', e));
+process.on('unhandledRejection', (e) => console.error('[error]', e));
+// Boot check: the updater starts the new version like this (spare port, empty data folder, nothing touching devices) and only switches over if /health answers.
+const BOOT_CHECK = process.env.HUB_BOOT_CHECK === '1';
+// Run a startup step so that a failure in it is logged but can never stop the hub from starting.
+function safely(name, fn) { try { return fn(); } catch (e) { console.warn('[startup] ' + name + ' skipped:', e && e.message); } }
 
 const PORT = Number(process.env.HUB_PORT || 8080);
 const HOST = process.env.HUB_HOST || '0.0.0.0';
@@ -43,18 +52,38 @@ let BUILD = computeBuild();
 const registry = new Registry(adapters);
 registry.setOff(store.load().settings.offBrands);
 // Once: take off the Settings PIN set before (it was locking the owner out). A new one can be set in Settings → More.
-{
+safely('pin migration', () => {
   const db = store.load();
   if (!db.settings.pinClearedV1) { delete db.security; db.settings.pinClearedV1 = true; store.save(); }
-}
-registry.setOffKinds(store.load().settings.offKinds);
+});
+safely('off kinds', () => registry.setOffKinds(store.load().settings.offKinds));
 // One-off: Twinkly was left off because logging in to every string glitched the light show. Now only the tree strings are used.
-{
+safely('tree migration', () => {
   const db = store.load();
   if (!db.settings.treeV1) { db.settings.offBrands = (db.settings.offBrands || []).filter((b) => b !== 'twinkly'); db.settings.treeV1 = true; store.save(); registry.setOff(db.settings.offBrands); }
-}
+});
 // Twinkly lights other than the Christmas tree are no longer part of the hub at all: remove any added before.
-for (const d of registry.list()) if (d.adapter === 'twinkly' && d.id !== 'twinkly-tree') registry._drop(d.id);
+safely('twinkly cleanup', () => { for (const d of registry.list()) if (d.adapter === 'twinkly' && d.id !== 'twinkly-tree') registry._drop(d.id); });
+// Scenes and schedules must not mention any other Twinkly either (they would be refused, but they shouldn't be there).
+{
+  try {
+    const a = store.load().automation;
+    const bad = (id) => /^twinkly-/.test(String(id)) && id !== 'twinkly-tree';
+    if (a) {
+      a.scenes = (Array.isArray(a.scenes) ? a.scenes : []).filter((sc) => sc && Array.isArray(sc.actions))
+        .map((sc) => Object.assign(sc, { actions: sc.actions.filter((x) => x && !bad(x.deviceId)) })).filter((sc) => sc.actions.length);
+      const ids = new Set(a.scenes.map((sc) => sc.id));
+      a.schedules = (Array.isArray(a.schedules) ? a.schedules : []).filter((sh) => {
+        if (!sh) return false;
+        if (Array.isArray(sh.steps)) sh.steps = sh.steps.filter((x) => x && !bad(x.deviceId));
+        if (sh.step && bad(sh.step.deviceId)) return false;
+        if (sh.sceneId) return ids.has(sh.sceneId);
+        return !!sh.step || (Array.isArray(sh.steps) && sh.steps.length > 0);
+      });
+      store.save();
+    }
+  } catch (e) { console.warn('[startup] automation cleanup skipped:', e.message); }
+}
 registry.tree = new Tree(registry, adapters);
 registry.fx = new Fx(registry, registry.tree);
 const automation = new Automation(registry);
@@ -112,10 +141,20 @@ timers.on('action', async (t) => {
 });
 voice.on('settings', (v) => broadcast('voiceSettings', v));
 
+let scanSeq = 0;
 async function runScan() {
   if (scanState.running) return;
+  const mine = ++scanSeq;
   Object.assign(scanState, { running: true, progress: 0, message: 'Looking for devices…' });
   broadcast('scan', scanState);
+  // A scan that hangs (one device that never answers) must not spin forever or block the regular refreshes: give up after 4 minutes.
+  const guard = setTimeout(() => {
+    if (scanState.running && scanSeq === mine) {
+      console.warn('[scan] took too long, giving up on it');
+      Object.assign(scanState, { running: false, progress: 100, lastScan: Date.now(), message: 'The scan took too long and was stopped.' });
+      broadcast('scan', scanState);
+    }
+  }, 240000);
   try {
     const off = new Set(store.load().settings.offBrands || []);
     const using = Object.fromEntries(Object.entries(adapters).filter(([k, a]) => !off.has(a.name || k)));
@@ -147,8 +186,8 @@ async function runScan() {
     scanState.message = 'Scan failed: ' + e.message;
     console.error('[scan]', e);
   } finally {
-    Object.assign(scanState, { running: false, progress: 100, lastScan: Date.now() });
-    broadcast('scan', scanState);
+    clearTimeout(guard);
+    if (scanSeq === mine) { Object.assign(scanState, { running: false, progress: 100, lastScan: Date.now() }); broadcast('scan', scanState); }
   }
 }
 
@@ -205,6 +244,9 @@ const APP_PACKAGES = {
   google: 'com.google.android.googlequicksearchbox', youtube: 'com.google.android.youtube', spotify: 'com.spotify.music',
 };
 
+// The websites of those apps: shown inside the hub when the site allows it.
+const APP_SITES = { maps: 'https://www.google.com/maps', metservice: 'https://www.metservice.com', google: 'https://www.google.com/webhp?igu=1', youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', netflix: 'https://www.netflix.com' };
+
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
   const p = u.pathname;
@@ -215,27 +257,38 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': r.type, 'Cache-Control': 'max-age=604800' });
       return res.end(r.buf);
     }
+    if (p === '/api/app/frameable' && req.method === 'GET') {
+      const url = APP_SITES[String(u.searchParams.get('id') || '')];
+      if (!url) return send(res, 400, { ok: false, error: 'Unknown app' });
+      return send(res, 200, { ok: true, frame: await frameable(url), url });
+    }
     if (p === '/api/app/launch' && req.method === 'POST') {
       const body = await readBody(req);
       const pkgs = [].concat(APP_PACKAGES[String(body.id || '')] || []);
       if (!pkgs.length) return send(res, 400, { ok: false, error: 'Unknown app' });
       // Open the installed Android app (from Termux, one short "am start" on the tap). Lighter apps are listed first.
-      const tryOne = (i) => require('child_process').execFile('am', ['start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-p', pkgs[i]], { timeout: 5000 }, (err, out, errout) => {
+      // A first start can fail while Android is still waking the app or the "show over other apps" permission settles, so a
+      // failure is tried once more after a moment before the tap is reported as failed.
+      const tryOne = (i, again) => require('child_process').execFile('am', ['start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10808000', '-p', pkgs[i]], { timeout: 8000 }, (err, out, errout) => {
         const text = String(out || '') + String(errout || '');
         if (err && err.code === 'ENOENT') return send(res, 200, { ok: false, reason: 'unavailable' });
-        const missing = /unable to resolve|Activity not started|does not exist|No activities found/i.test(text);
-        if (missing && i + 1 < pkgs.length) return tryOne(i + 1);
+        // "Activity not started ... brought to the front / delivered to the running instance" means the app is already open: success.
+        if (/brought to the front|has been delivered to currently running/i.test(text) && !/^Error/m.test(text)) return send(res, 200, { ok: true });
+        const missing = /unable to resolve|Activity not started|does not exist|No activities found|not found/i.test(text);
+        if (missing && i + 1 < pkgs.length) return tryOne(i + 1, again);
+        if (missing && again) return setTimeout(() => tryOne(0, false), 600);
         if (missing) return send(res, 200, { ok: false, reason: 'notinstalled' });
-        if (err || /^Error/m.test(text) || /Exception/.test(text)) return send(res, 200, { ok: false, reason: 'failed' });
+        if (err || /^Error/m.test(text) || /Exception/.test(text)) return again ? setTimeout(() => tryOne(0, false), 600) : send(res, 200, { ok: false, reason: 'failed' });
         return send(res, 200, { ok: true });
       });
-      return tryOne(0);
+      return tryOne(0, true);
     }
     if (p === '/api/timers/cancel' && req.method === 'POST') {
       const body = await readBody(req);
       timers.cancel(String(body.id || 'all'));
       return send(res, 200, { ok: true });
     }
+    if (p === '/health' && req.method === 'GET') return send(res, 200, { ok: true, version: VERSION, build: BUILD, uptime: Math.round(process.uptime()), boot: BOOT_CHECK });
     if (p === '/api/build' && req.method === 'GET') return send(res, 200, { build: BUILD });
     if (p === '/api/update/status' && req.method === 'GET') return send(res, 200, updateStatus());
     if (p === '/api/state' && req.method === 'GET') return send(res, 200, snapshotState());
@@ -306,6 +359,30 @@ const server = http.createServer(async (req, res) => {
         return res.end(jpeg);
       } catch (e) {
         return send(res, 502, { error: e.message });
+      }
+    }
+
+    // Arlo blocks the hub's own login but lets a real browser in. /arlo-link gives a one-tap script to run on
+    // my.arlo.com (signed in there); it sends that session here.
+    if (p === '/api/arlo/handoff') {
+      const origin = String(req.headers.origin || '');
+      const sameHub = origin !== '' && origin === 'http://' + String(req.headers.host || '');
+      const okOrigin = sameHub || /^https:\/\/my\.arlo\.com$/.test(origin);
+      const cors = okOrigin ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        'Access-Control-Allow-Private-Network': 'true', 'Vary': 'Origin' } : {};
+      if (req.method === 'OPTIONS') { res.writeHead(okOrigin ? 204 : 403, cors); return res.end(); }
+      if (req.method !== 'POST' || !okOrigin) return send(res, 403, { ok: false, error: 'Use the link page on the hub' });
+      const body = await readBody(req);
+      try {
+        const device = await adapters.arlo.importSession(body.token, body.userId);
+        const dev = registry.upsert(device);
+        await registry.refresh(dev, true);
+        broadcast('accounts', snapshotState().accounts);
+        res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, cors));
+        return res.end(JSON.stringify({ ok: true }));
+      } catch (e) {
+        res.writeHead(400, Object.assign({ 'Content-Type': 'application/json' }, cors));
+        return res.end(JSON.stringify({ ok: false, error: e.message }));
       }
     }
 
@@ -494,9 +571,9 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/voice/speak' && req.method === 'POST') {
       try {
         const body = await readBody(req);
-        const mp3 = await voice.speak(body.text);
-        res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': mp3.length, 'Cache-Control': 'no-store' });
-        return res.end(mp3);
+        const out = await voice.speak(body.text);
+        res.writeHead(200, { 'Content-Type': out.type, 'Content-Length': out.buf.length, 'Cache-Control': 'no-store' });
+        return res.end(out.buf);
       } catch (e) { return send(res, 502, { ok: false, error: e.message }); }
     }
     m = /^\/api\/voice\/(command|confirm|settings|model)$/.exec(p);
@@ -558,6 +635,8 @@ const server = http.createServer(async (req, res) => {
       if (body.arloDirect === null || typeof body.arloDirect === 'boolean') db.settings.arloDirect = body.arloDirect;
       if (body.arloOpen === 'web' || body.arloOpen === 'app') db.settings.arloOpen = body.arloOpen;
       if (typeof body.arloOff === 'boolean') db.settings.arloOff = body.arloOff;
+      if (typeof body.autoLive === 'boolean') db.settings.autoLive = body.autoLive;
+      if (typeof body.showEmptyCameras === 'boolean') db.settings.showEmptyCameras = body.showEmptyCameras;
       if (body.wallCameras === null || Array.isArray(body.wallCameras)) db.settings.wallCameras = body.wallCameras ? body.wallCameras.map(String).slice(0, 30) : null;
       if (body.roomPhotos && typeof body.roomPhotos === 'object' && !Array.isArray(body.roomPhotos)) {
         const rp = {};
@@ -591,53 +670,105 @@ const server = http.createServer(async (req, res) => {
 const UPD = { checkedAt: null, checkOk: null, pulledAt: null, error: null, behindSince: null, startedAt: Date.now() };
 function updateStatus() {
   const l = localCommit();
-  return { commit: l.sha ? l.sha.slice(0, 7) : null, branch: l.branch, startedAt: UPD.startedAt, checkedAt: UPD.checkedAt, checkOk: UPD.checkOk, updatedAt: UPD.pulledAt, error: UPD.error, auto: store.load().settings.autoUpdate !== false };
+  return { commit: l.sha ? l.sha.slice(0, 7) : null, branch: l.branch, startedAt: UPD.startedAt, checkedAt: UPD.checkedAt, checkOk: UPD.checkOk, updatedAt: UPD.pulledAt, error: UPD.error, rejected: UPD.rejected || null, auto: store.load().settings.autoUpdate !== false };
 }
-function pullLatest(cb) {
-  // A normal fast-forward. If that is refused (a stray local change, a different history), take GitHub's copy instead: this folder only ever holds the hub's own code, and the hub's data lives in files git ignores.
-  execFile('git', ['pull', '--ff-only'], { cwd: __dirname, timeout: 60000 }, (err, stdout, stderr) => {
-    if (!err) return cb(null, stdout);
-    const first = (stderr || err.message).trim();
-    const branch = localCommit().branch || 'main';
-    execFile('git', ['fetch', 'origin', branch], { cwd: __dirname, timeout: 60000 }, (e2, o2, se2) => {
-      if (e2) return cb(new Error((se2 || e2.message).trim() || first));
-      execFile('git', ['reset', '--hard', 'FETCH_HEAD'], { cwd: __dirname, timeout: 30000 }, (e3, o3, se3) => {
-        if (e3) return cb(new Error((se3 || e3.message).trim() || first));
-        console.warn('[update] a plain pull was refused (' + first.split('\n')[0] + '); used GitHub\'s copy instead');
-        cb(null, 'Updated (reset to GitHub)');
-      });
-    });
-  });
+// ---- Safe updates -------------------------------------------------------------------------------------------------
+// 1. Download the new version (git fetch) without touching the running copy.
+// 2. Unpack it into a staging folder and start it there, on a spare port, with an empty data folder and nothing allowed to
+//    touch real devices. It must answer /health.
+// 3. Only then switch the real copy over and restart. The old copy keeps serving the whole time, so a broken version
+//    never takes the wall screen down. A version that fails is remembered (.bad-sha) and skipped until the next one.
+const STAGE_DIR = path.join(__dirname, '..', '.tablet-hub-stage');
+function run(cmd, args, opts) {
+  return new Promise((ok, no) => execFile(cmd, args, Object.assign({ timeout: 60000, maxBuffer: 8 * 1024 * 1024 }, opts || {}), (err, out, se) => err ? no(new Error(String(se || err.message).trim() || err.message)) : ok(String(out))));
 }
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+function writeSha(name, sha) { try { fs.writeFileSync(path.join(__dirname, name), sha + '\n'); } catch (e) { /* not fatal */ } }
+
+async function fetchLatest() {
+  const branch = localCommit().branch || 'main';
+  await run('git', ['fetch', 'origin', branch], { cwd: __dirname });
+  return (await run('git', ['rev-parse', 'FETCH_HEAD'], { cwd: __dirname })).trim();
+}
+// Start the downloaded version in a scratch folder and wait for /health. Rejects with the reason if it can't.
+async function bootCheck(sha, packagesChanged) {
+  const stage = STAGE_DIR, data = fs.mkdtempSync(path.join(require('os').tmpdir(), 'hub-bootcheck-'));
+  const cleanup = () => { try { fs.rmSync(stage, { recursive: true, force: true }); fs.rmSync(data, { recursive: true, force: true }); } catch (e) { /* ignore */ } };
+  cleanup(); fs.mkdirSync(stage, { recursive: true }); fs.mkdirSync(data, { recursive: true });
+  let child = null;
+  try {
+    await run('sh', ['-c', 'git archive "$1" | tar -x -C "$2"', 'sh', sha, stage], { cwd: __dirname, timeout: 120000 });
+    if (packagesChanged) await run('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], { cwd: stage, timeout: 300000 });
+    else fs.symlinkSync(path.join(__dirname, 'node_modules'), path.join(stage, 'node_modules'), 'dir');
+    const port = 20000 + Math.floor(Math.random() * 20000);
+    let log = '', exited = null;
+    child = require('child_process').spawn(process.execPath, ['server.js'], { cwd: stage, stdio: ['ignore', 'pipe', 'pipe'],
+      env: Object.assign({}, process.env, { HUB_BOOT_CHECK: '1', HUB_PORT: String(port), HUB_HOST: '127.0.0.1', HUB_DATA_DIR: data, HUB_AUTO_UPDATE_MS: '0' }) });
+    const keep = (d) => { log = (log + d).slice(-4000); };
+    const why = () => { const l = log.split('\n').map((x) => x.trim()).filter(Boolean); const e = l.filter((x) => /error/i.test(x)).slice(0, 2); return (e.length ? e : l.slice(-3)).join(' | '); };
+    child.stdout.on('data', keep); child.stderr.on('data', keep);
+    child.on('exit', (code) => { exited = code; });
+    const until = Date.now() + 60000;
+    while (Date.now() < until) {
+      await sleepMs(1000);
+      if (exited !== null) throw new Error('the new version crashed on start (exit ' + exited + '): ' + why());
+      try {
+        const r = await net.request('GET', 'http://127.0.0.1:' + port + '/health', { timeout: 3000 });
+        if (r.status === 200 && JSON.parse(r.body).ok) return true;
+      } catch (e) { /* not up yet */ }
+    }
+    throw new Error('the new version did not answer /health within a minute: ' + why());
+  } finally {
+    if (child && child.exitCode === null) { try { child.kill('SIGKILL'); } catch (e) { /* gone */ } }
+    cleanup();
+  }
+}
+let updating = false;
 function selfUpdate(done) {
   if (!fs.existsSync(path.join(__dirname, '.git'))) return done({ ok: false, status: 400, error: 'Not installed from git, so it can\'t update itself.' });
-  const before = localCommit().sha;
-  pullLatest((err, stdout) => {
-    UPD.checkedAt = Date.now();
-    if (err) { UPD.checkOk = false; UPD.error = err.message; return done({ ok: false, error: err.message }); }
-    UPD.checkOk = true; UPD.error = null;
-    const changed = !/Already up to date/i.test(stdout);
-    if (changed) { UPD.pulledAt = Date.now(); UPD.behindSince = null; }
-    done({ ok: true, changed, output: String(stdout).trim() });
-    if (!changed) return;
-    const restart = () => {
-      console.log('[update] new version downloaded, restarting');
-      store.flush();
-      process.exit(0); // the start script brings it straight back
-    };
-    // Screens only (files under public/, tests, docs): no restart at all. The files are read from disk on every
-    // request, so just tell every open screen there is a new build and they refresh themselves in a moment.
-    execFile('git', ['diff', '--name-only', before || 'HEAD@{1}', 'HEAD'], { cwd: __dirname, timeout: 15000 }, (e2, names) => {
-      const files = e2 ? null : String(names).split('\n').filter(Boolean);
-      if (files && files.length && files.every((f) => /^(public\/|test\/|README|.*\.md$)/.test(f))) {
-        BUILD = computeBuild();
-        console.log('[update] screens updated without a restart');
-        return broadcast('hello', { build: BUILD });
+  if (updating) return done({ ok: false, error: 'An update is already in progress.' });
+  updating = true;
+  (async () => {
+    const before = localCommit().sha;
+    const sha = await fetchLatest();
+    UPD.checkedAt = Date.now(); UPD.checkOk = true; UPD.error = null;
+    if (sha === before) return { ok: true, changed: false, output: 'Already up to date.' };
+    const files = (await run('git', ['diff', '--name-only', before, sha], { cwd: __dirname }).catch(() => null));
+    const list = files == null ? null : files.split('\n').filter(Boolean);
+    const screensOnly = !!(list && list.length && list.every((f) => /^(public\/|test\/|README|.*\.md$)/.test(f)));
+    const packagesChanged = !list || list.some((f) => /^package(-lock)?\.json$/.test(f));
+    if (!screensOnly) {
+      try { await bootCheck(sha, packagesChanged); }
+      catch (e) {
+        writeSha('.bad-sha', sha);
+        UPD.rejected = { sha: sha.slice(0, 7), at: Date.now(), why: e.message };
+        UPD.error = 'The newest version failed its start-up check and was NOT installed (' + sha.slice(0, 7) + '): ' + e.message;
+        console.warn('[update] ' + UPD.error);
+        return { ok: false, error: UPD.error };
       }
-      // Install packages only if the package files changed (npm is heavy on a tablet).
-      if (files && !files.some((f) => /^package(-lock)?\.json$/.test(f))) return restart();
-      execFile('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], { cwd: __dirname, timeout: 300000 }, restart);
-    });
+    }
+    // Healthy. The version running now has been serving, so it is a good one to fall back to.
+    if (before && (process.uptime() > 30 || !fs.existsSync(path.join(__dirname, '.good-sha')))) writeSha('.good-sha', before);
+    await run('git', ['reset', '--hard', sha], { cwd: __dirname, timeout: 60000 });
+    UPD.pulledAt = Date.now(); UPD.behindSince = null;
+    return { ok: true, changed: true, output: 'Updated to ' + sha.slice(0, 7), screensOnly, packagesChanged };
+  })().then((r) => {
+    updating = false;
+    done(r.ok ? { ok: true, changed: r.changed, output: r.output, screensOnly: !!r.screensOnly } : r);
+    if (!r.ok || !r.changed) return;
+    if (r.screensOnly) {
+      // Screens only: no restart. The files are read from disk on every request, so open screens just refresh.
+      BUILD = computeBuild();
+      console.log('[update] screens updated without a restart');
+      return broadcast('hello', { build: BUILD });
+    }
+    // Give the answer a moment to reach the screen before going down, or the screen sees a dropped connection.
+    const restart = () => { console.log('[update] new version checked and installed, restarting'); store.flush(); ensureSupervisor(); setTimeout(() => process.exit(0), 1500); }; // the start script brings it straight back
+    if (!r.packagesChanged) return restart();
+    execFile('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], { cwd: __dirname, timeout: 300000 }, restart);
+  }).catch((e) => {
+    updating = false; UPD.checkedAt = Date.now(); UPD.checkOk = false; UPD.error = e.message;
+    done({ ok: false, error: e.message });
   });
 }
 const AUTO_UPDATE_MS = Number(process.env.HUB_AUTO_UPDATE_MS || 30000); // a quick look for new changes; it only downloads when something new was merged
@@ -658,21 +789,40 @@ function localCommit() {
   } catch (e) { return { branch: null, sha: null }; }
 }
 let updFailures = 0, updNextAt = 0;
-// One small `git ls-remote` asks GitHub for the branch's latest commit. Unlike the web API (60 requests an hour without a login, which a
-// frequent check used up: "GitHub said 403"), the git protocol has no such limit. Only when the commit differs does it run `git pull`.
-function remoteCommit(branch) {
-  return new Promise((resolve, reject) => {
-    execFile('git', ['ls-remote', 'origin', 'refs/heads/' + branch], { cwd: __dirname, timeout: 20000, env: Object.assign({}, process.env, { GIT_TERMINAL_PROMPT: '0' }) }, (err, out, se) => {
-      if (err) return reject(new Error(String(se || err.message).trim().split('\n')[0] || 'could not reach GitHub'));
-      const m = /^([0-9a-f]{40})\s/.exec(String(out));
-      m ? resolve(m[1]) : reject(new Error('GitHub did not list branch ' + branch));
-    });
-  });
+// One small web request asks GitHub for the branch's latest commit, the same way `git ls-remote` does but without starting a program
+// (many short-lived processes get Termux killed on Android). This is git's own address, not the web API, so it has no 60-an-hour limit.
+// Only when the commit differs does it run `git pull`.
+function originUrl() {
+  try {
+    const m = /url\s*=\s*(https?:\/\/[^\s]+?)(?:\.git)?\s*$/m.exec(fs.readFileSync(path.join(GIT_DIR, 'config'), 'utf8'));
+    return m ? new URL(m[1]) : null;
+  } catch (e) { return null; }
 }
+async function remoteCommit(branch) {
+  const u = originUrl();
+  if (!u) throw new Error('This copy has no web address to update from');
+  const auth = u.username ? decodeURIComponent(u.username) + ':' + decodeURIComponent(u.password || '') : null;
+  const url = u.protocol + '//' + u.host + u.pathname.replace(/\.git$/, '') + '.git/info/refs?service=git-upload-pack';
+  const ask = (u) => net.request('GET', u, { timeout: 12000, auth, headers: { 'User-Agent': 'git/2.43.0', Accept: '*/*', 'Cache-Control': 'no-cache' } });
+  let r = await ask(url.replace(/^http:\/\//, 'https://')); // GitHub only answers on https (plain http gets a 301)
+  for (let hop = 0; hop < 3 && [301, 302, 307, 308].includes(r.status) && r.headers && r.headers.location; hop++) {
+    r = await ask(new URL(r.headers.location, url).toString());
+  }
+  if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error('GitHub said ' + r.status + ' (is the repository private? it needs a token in its address)');
+  if (r.status !== 200) throw new Error('GitHub said ' + r.status);
+  const esc = branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = new RegExp('([0-9a-f]{40}) refs/heads/' + esc + '(?:\\0|\\n|$)').exec(String(r.body));
+  if (!m) throw new Error('GitHub did not list branch ' + branch);
+  return m[1];
+}
+let seenRemote = null, seenRemoteSince = 0;
+const UPDATE_QUIET_MS = Number(process.env.HUB_UPDATE_QUIET_MS != null ? process.env.HUB_UPDATE_QUIET_MS : 45000);
+function quietEnough() { return Date.now() - seenRemoteSince >= UPDATE_QUIET_MS; }
 async function updateAvailable() {
   const local = localCommit();
   if (!local.sha || !local.branch) return null; // can't tell: let the slow fallback handle it
   const remote = await remoteCommit(local.branch);
+  if (remote !== seenRemote) { seenRemote = remote; seenRemoteSince = Date.now(); }
   try { if (remote === fs.readFileSync(path.join(__dirname, '.bad-sha'), 'utf8').trim()) return false; } catch (e) { /* none */ } // a version that crashed on this tablet: wait for the next one
   return remote !== local.sha;
 }
@@ -682,7 +832,7 @@ function busyForUpdate() {
   if (!Object.keys(live.view() || {}).length) return false;
   return !(UPD.behindSince && Date.now() - UPD.behindSince > 30 * 60000);
 }
-if (AUTO_UPDATE_MS > 0) {
+if (AUTO_UPDATE_MS > 0 && !BOOT_CHECK) {
   setInterval(async () => {
     // Not while someone is watching a camera or the doorbell is showing.
     if (!fs.existsSync(GIT_DIR) || Date.now() < updNextAt) return;
@@ -692,7 +842,8 @@ if (AUTO_UPDATE_MS > 0) {
       updFailures = 0; updNextAt = 0; UPD.checkedAt = Date.now(); UPD.checkOk = true; UPD.error = null;
       if (!yes) UPD.behindSince = null;
       if (yes && UPD.behindSince == null) UPD.behindSince = Date.now();
-      if (yes) selfUpdate((r) => { if (!r.ok) console.warn('[update] ' + r.error); });
+      // A burst of merges should cause one restart: wait until main has stayed the same for a short while (45 s).
+      if (yes && quietEnough()) selfUpdate((r) => { if (!r.ok) console.warn('[update] ' + r.error); });
     } catch (e) { updFailures++; UPD.checkedAt = Date.now(); UPD.checkOk = false; UPD.error = e.message; updNextAt = Date.now() + Math.min(600000, 30000 * Math.pow(2, updFailures)); } // back off: 1 min, 2, 4 … up to 10
   }, AUTO_UPDATE_MS);
   // If the quick check keeps failing (no internet, GitHub limits), fall back to a plain pull every 10 minutes.
@@ -709,9 +860,30 @@ function scheduleScans() {
   scanTimer = setInterval(runScan, mins * 60000);
 }
 
+// The start script is what brings the hub back after any restart. If it is not running (for example Termux was closed
+// or the screen it ran in was swiped away), nothing would restart the hub: so the hub checks for it, and starts one itself.
+const START_SH = path.join(__dirname, 'start.sh'), PID_FILE = path.join(__dirname, '.hub.pid');
+function supervisorAlive() {
+  try {
+    const pid = fs.readFileSync(PID_FILE, 'utf8').trim();
+    return /^\d+$/.test(pid) && fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').indexOf('start.sh') >= 0;
+  } catch (e) { return false; }
+}
+function ensureSupervisor() {
+  if (BOOT_CHECK || !fs.existsSync(START_SH) || !fs.existsSync('/proc/self/cmdline')) return false; // only on the tablet
+  if (supervisorAlive()) return false;
+  console.warn('[supervisor] the start script was not running: starting it again');
+  try {
+    // a detached copy that outlives this process; it adopts this hub or replaces it
+    require('child_process').spawn('bash', [START_SH, 'takeover'], { detached: true, stdio: 'ignore', cwd: __dirname }).unref();
+    return true;
+  } catch (e) { console.warn('[supervisor] could not start it:', e.message); return false; }
+}
+if (!BOOT_CHECK) setInterval(ensureSupervisor, 60000).unref();
+
 // Keep the tablet's start script current (it is what restarts the hub). When it changed, the old copy is still the one
 // running, so once: stop the old one and start the new one, with the hub restarting in between.
-try {
+if (!BOOT_CHECK) try {
   const src = path.join(__dirname, 'tools', 'start.sh'), dst = path.join(__dirname, 'start.sh'), pidf = path.join(__dirname, '.hub.pid');
   if (fs.existsSync(dst) && fs.readFileSync(src, 'utf8') !== fs.readFileSync(dst, 'utf8')) {
     fs.copyFileSync(src, dst + '.new'); fs.chmodSync(dst + '.new', 0o755); fs.renameSync(dst + '.new', dst);
@@ -720,24 +892,25 @@ try {
     try { mine = /^\d+$/.test(pid) && fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').indexOf('start.sh') >= 0; } catch (e) { /* not on the tablet */ }
     if (mine) {
       console.log('[update] switching to the new start script');
-      require('child_process').spawn('bash', ['-c', 'sleep 1; kill ' + pid + ' 2>/dev/null; sleep 1; exec bash "' + dst + '"'], { detached: true, stdio: 'ignore', cwd: __dirname }).unref();
+      require('child_process').spawn('bash', [dst, 'takeover'], { detached: true, stdio: 'ignore', cwd: __dirname }).unref(); // the new script stops the old one itself, then runs the hub
       setTimeout(() => process.exit(0), 300);
     }
   }
 } catch (e) { /* not on the tablet */ }
 
+server.on('error', (e) => { console.error('[fatal] cannot listen on ' + HOST + ':' + PORT + ': ' + e.message); process.exit(1); }); // let the start script retry rather than sit there deaf
 server.listen(PORT, HOST, async () => {
   const ip = await net.localIp().catch(() => null);
   console.log('Wall Tablet Hub ' + VERSION + ' running.');
   console.log('  On this tablet:   http://localhost:' + PORT);
   if (ip) console.log('  From your phone:  http://' + ip + ':' + PORT);
+  if (BOOT_CHECK) return; // update check: only prove that it starts and answers; never touch devices, accounts or the network
   setTimeout(runScan, 1500);
   media.start();
   // "Hey Nova" needs its speech model on the tablet: fetch it by itself if it isn't there yet.
   try { if (!voice.modelInfo().ready) setTimeout(() => voice.downloadModel(), 5000); } catch (e) { /* not fatal */ }
   scheduleScans();
   automation.start();
-  timers.start();
   setTimeout(() => registry.fx.restore(), 8000);
   weather.start();
   photos.start();
@@ -749,7 +922,5 @@ server.listen(PORT, HOST, async () => {
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => { try { live.close(); store.flush(); } catch (e) {} process.exit(0); });
 }
-process.on('uncaughtException', (e) => console.error('[error]', e)); // keep running on the wall
-process.on('unhandledRejection', (e) => console.error('[error]', e));
 
 module.exports = { server, registry, runScan, automation, assistant, voice, weather, photos, google, live };

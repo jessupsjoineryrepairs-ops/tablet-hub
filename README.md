@@ -154,6 +154,7 @@ Swipe left on the home page (or tap **Cameras** at the bottom).
   the camera's small stream on the wall and the sharp one when you tap a camera for full screen. The hub copies the
   camera's video without re-encoding it, so the tablet can show several at once. If a camera only sends H.265 video,
   switch it to H.264 in its app (the tablet's browser can't play H.265).
+- **Arlo link:** the Cameras page has a **Link Arlo cameras** tile. It opens `/arlo-link.html`, which copies a one-tap script; run it once on my.arlo.com (signed in) and the hub takes over that session, so your cameras, live view and doorbell appear on the Cameras page. Redo it if Arlo ever signs you out.
 - **Arlo:** Arlo blocks logins from anything that isn't an approved app or a real web browser, so the hub can't log in
   to Arlo itself. Instead, the Cameras tab opens **Arlo's own page** (my.arlo.com) in the hub's window, with all your
   Arlo cameras, the doorbell, live view and arm/disarm. Log in there once and Chrome remembers it. Press **◁ Back** to
@@ -333,3 +334,13 @@ HUB_DISCOVERY_TARGET=127.0.0.1 HUB_LOCAL_IP=127.0.0.1 node server.js
 - `adapters/arlo.js`: Arlo cloud, live view (`startStream`) and doorbell/motion events over Arlo's MQTT service.
 - `public/`: the dashboard, in plain JavaScript (no build step). `public/vendor/hls.min.js` is hls.js (Apache 2.0); licences are in `public/vendor/*.NOTICE.txt`.
 - The simulator also fakes Weather Underground, a shared album, Google sign-in/Calendar/Tasks, Arlo's event service and a camera stream.
+
+## How updates stay safe
+
+The hub updates itself from `main`, but never installs a version that doesn't start:
+
+1. When `main` changes, it waits until `main` has been quiet for 2 minutes (a burst of merges causes one restart).
+2. It downloads the new version and starts it in a scratch folder on a spare port (`HUB_BOOT_CHECK=1`: empty data, no device or network activity). It must answer `/health`.
+3. Only then does it switch over and restart. If the check fails, the running version keeps serving, the bad commit is remembered in `.bad-sha`, and Settings → More shows why.
+4. The start script (`tools/start.sh`) restarts a crashed hub within seconds. Three quick crashes in a row roll back to the last known good commit (`.good-sha`, or the previous commit if none is recorded).
+5. Startup migrations run inside `safely(...)` so a bad migration can't stop the hub booting. CI (`.github/workflows/ci.yml`) runs the tests on every PR.
