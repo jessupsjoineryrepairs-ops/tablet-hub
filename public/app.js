@@ -3034,8 +3034,7 @@
         }).join('') : '');
       if (state.treeStatus) h += '<div class="sub" style="margin-top:8px"><b>Mirroring:</b> ' + esc(state.treeStatus.text) + '</div>';
       h += '<h3>Rooms</h3><label class="block">One per line (the order they show on the home page)<textarea id="roomsText" rows="6">' + esc(state.rooms.join('\n')) + '</textarea></label>' +
-        '<div class="field-grid"><label>Look for new devices every<select id="scanEvery">' + opt(5, '5 minutes', s.scanEveryMinutes) + opt(15, '15 minutes', s.scanEveryMinutes) + opt(60, 'hour', s.scanEveryMinutes) + opt(360, '6 hours', s.scanEveryMinutes) + '</select></label>' +
-        '<label>Network to scan (empty = automatic)<input id="subnet" value="' + esc(s.subnet || '') + '" placeholder="for example 192.168.1" inputmode="decimal"></label></div>' +
+        '<div class="field-grid"><label>Look for new devices every<select id="scanEvery">' + opt(5, '5 minutes', s.scanEveryMinutes) + opt(15, '15 minutes', s.scanEveryMinutes) + opt(60, 'hour', s.scanEveryMinutes) + opt(360, '6 hours', s.scanEveryMinutes) + '</select></label></div>' +
         '<div class="row"><button class="btn primary" data-save-general>Save</button></div>';
       var seen = {};
       Object.keys(state.devices).forEach(function (k) { seen[state.devices[k].adapter] = 1; });
@@ -3143,10 +3142,18 @@
       h += EXTRA_SET[tab]();
     } else {
       var sc = state.scan || {};
-      h += '<h3>Use it from your phone</h3><div class="sub">' + (sc.localIp ? 'Open <b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</b> on any phone or computer on your Wi-Fi.' : '') + '</div>' +
-        '<h3>Updates</h3><label class="check-inline"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself (checks every half minute, restarts in a few seconds when there is something new)</label>' +
+      h += '<h3>Hub health</h3><div id="sysLine" class="muted small">Checking…</div>' +
+        '<div class="row"><button class="btn" data-restart-hub>Restart hub</button></div>' +
+        '<label class="check-inline"><input id="nightRestart" type="checkbox"' + (s.nightRestart ? ' checked' : '') + '> Fresh start every night at 3:30 am (keeps a low-memory tablet quick)</label>' +
+        '<h3>Updates</h3><label class="check-inline"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
         '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
-        '<p id="updLine" class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>';
+        '<p id="updLine" class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>' +
+        (sc.localIp ? '<h3>Phone address</h3><div><b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</b></div>' : '');
+      api('GET', '/api/system').then(function (y) {
+        var el = $('sysLine'); if (!el) return;
+        var up = y.uptime < 5400 ? Math.round(y.uptime / 60) + ' min' : Math.round(y.uptime / 3600) + ' h';
+        el.textContent = 'Running ' + up + ' · hub memory ' + y.rss + ' MB' + (y.freeMB != null ? ' · tablet free memory ' + y.freeMB + ' MB' + (y.freeMB < 300 ? ' (low)' : '') : '');
+      }, function () {});
       setTimeout(updLine, 0);
     }
     var keep = [], el = $('setBody');
@@ -3209,7 +3216,7 @@
   function saveGeneral() {
     var body = {};
     if ($('dimStart')) { body.dimStart = $('dimStart').value; body.dimEnd = $('dimEnd').value; body.dimLevel = Number($('dimLevel').value); body.theme = $('theme').value; }
-    if ($('roomsText')) { body.rooms = $('roomsText').value.split('\n'); body.scanEveryMinutes = Number($('scanEvery').value); body.subnet = $('subnet').value.trim(); }
+    if ($('roomsText')) { body.rooms = $('roomsText').value.split('\n'); body.scanEveryMinutes = Number($('scanEvery').value); }
     return api('POST', '/api/settings', body).then(function () { toast('Saved'); }, fail);
   }
   $('setBody').addEventListener('input', function (e) {
@@ -3398,6 +3405,7 @@
         renderSettings(); toast('Removed');
       }, fail);
     }
+    if (b.hasAttribute('data-restart-hub')) { if (!confirm('Restart the hub? It is back in about 20 seconds.')) return; api('POST', '/api/restart').catch(function () {}); closeSheets(); return waitForHub(); }
     if (b.hasAttribute('data-update')) {
       b.disabled = true; b.textContent = 'Checking…';
       return api('POST', '/api/update').then(function (r) {
@@ -3477,6 +3485,7 @@
     for (var ai = 0; ai < AUTO.length; ai++) {
       if (t.matches && t.matches(AUTO[ai][0])) { var ab = $('setBody').querySelector('[' + AUTO[ai][1] + ']'); if (ab) ab.click(); break; }
     }
+    if (t.id === 'nightRestart') api('POST', '/api/settings', { nightRestart: t.checked }).then(function () { state.settings.nightRestart = t.checked; toast('Saved'); }, fail);
     if (t.id === 'autoUpdate') api('POST', '/api/settings', { autoUpdate: t.checked }).then(function () { state.settings.autoUpdate = t.checked; toast('Saved'); }, fail);
     if (t.id === 'photoFiles') return uploadPhotos(Array.prototype.slice.call(t.files || []));
     if (t.id === 'photoSecs') api('POST', '/api/photos/settings', { seconds: Number(t.value) }).then(function (r) { state.photos = r; startPhotos(); }, fail);
