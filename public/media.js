@@ -151,8 +151,6 @@
   window.addEventListener('load', function () {
     if (!window.HubApps) return;
     HubApps.register('netflix', { title: 'Netflix', icon: 'N', color: '#e50914', open: function () { HubApps.close(); chooseWhere('netflix'); } });
-    HubApps.register('prime', { title: 'Prime Video', icon: 'P', color: '#00a8e1', open: function () { HubApps.close(); chooseWhere('prime'); } });
-    HubApps.register('disney', { title: 'Disney+', icon: 'D+', color: '#113ccf', open: function () { HubApps.close(); chooseWhere('disney'); } });
     HubApps.register('speakers', { title: 'Speakers', icon: '🔊', color: '#607d8b', open: function () { HubApps.close(); document.getElementById('settingsBtn').click(); U.state.setTab = 'speakers'; U.renderSettings(); } });
   });
 
