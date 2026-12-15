@@ -139,6 +139,7 @@ function withFan(dev, fn, timeout, proto) {
   const mqtt = require('mqtt');
   return new Promise((resolve, reject) => {
     let done = false, stage = 'connecting';
+    const seen = [], granted = [];
     const client = mqtt.connect('mqtt://' + dev.ip + ':' + (dev.port || PORT), {
       username: cfg.serial, password: cfg.mqttPass, protocolVersion: proto, protocolId: proto === 3 ? 'MQIsdp' : 'MQTT', reconnectPeriod: 0, connectTimeout: 6000,
       clientId: 'hub_' + crypto.randomBytes(4).toString('hex'),
@@ -148,12 +149,14 @@ function withFan(dev, fn, timeout, proto) {
       try { client.end(true); } catch (e) { /* closed */ }
       if (err) reject(err); else resolve(val);
     };
-    const timer = setTimeout(() => finish(plain('The Dyson fan didn\'t answer. Check it is plugged in and on the Wi-Fi. (' + dev.ip + ':' + (dev.port || PORT) + ', stopped at: ' + stage + ', topic ' + (cfg.type || '?') + '/' + (cfg.serial || '?') + ')')), timeout || 8000);
+    const timer = setTimeout(() => finish(plain('The Dyson fan didn\'t answer. Check it is plugged in and on the Wi-Fi. (' + dev.ip + ':' + (dev.port || PORT) + ', stopped at: ' + stage + (granted.length ? ', subscribed ' + granted.join(' ') : '') + (seen.length ? ', heard ' + seen.slice(0, 5).join(' ') : ', heard nothing') + ', topic ' + (cfg.type || '?') + '/' + (cfg.serial || '?') + ')')), timeout || 8000);
     client.on('error', (e) => {
       if (/not authori|bad user|identifier rejected|refused: not/i.test(e.message)) {
         finish(Object.assign(plain('The Dyson fan didn\'t accept that Wi-Fi password. Sign in to Dyson again in Settings.'), { needsAccount: true, raw: e.message, proto }));
       } else finish(plain('Can\'t reach the Dyson fan (' + e.message + ')'));
     });
+    client.on('message', (t, buf) => { if (seen.length < 8) seen.push(t + '=' + String(buf).slice(0, 60).replace(/\s+/g, '')); });
+    client.on('packetreceive', (pk) => { if (pk.cmd === 'suback') granted.push(JSON.stringify(pk.granted)); });
     client.on('connect', () => { stage = 'connected, waiting for the fan\'s reply'; fn(client, finish); });
   });
 }
