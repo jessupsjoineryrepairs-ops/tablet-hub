@@ -1093,3 +1093,7 @@ body:not(.night) .gcard { background: var(--card); border-color: var(--line); bo
 .sens-btn.sel { background: var(--brand); border-color: var(--brand); color: #fff; }
 .sens-btn.sel small { color: rgba(255,255,255,.8); }
 @keyframes mailIn { from { opacity: 0; transform: translateY(-16px); } to { opacity: 1; transform: none; } }
+
+/* Menu button: phones have no easy left-edge swipe (Android uses it for Back). */
+.menu-btn { display: none; margin: 0 10px 0 0; }
+@media (max-width: 900px) { .menu-btn { display: inline-flex; } .top.over .menu-btn { visibility: visible; } }
