@@ -357,6 +357,7 @@ const server = http.createServer(async (req, res) => {
       await weather.configure(body);
       return send(res, 200, Object.assign({ ok: true, settings: weather.publicSettings() }, weather.view()));
     }
+    if (p === '/api/weather/history') return send(res, 200, weather.historyView());
     m = /^\/api\/photos\/(add|remove|settings|sync)$/.exec(p);
     if (m && req.method === 'POST') {
       const body = await readBody(req);
