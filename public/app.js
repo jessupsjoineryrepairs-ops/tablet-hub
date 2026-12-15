@@ -265,9 +265,9 @@
   // Devices as a clean table: icon and name, status, a toggle, and the settings button.
   // Each room gets its own background photo: the one picked for it, or one of the family photos chosen by the room's name.
   // Photos that ship with the hub (free Unsplash photos), picked by what the room is called.
-  var ROOM_STOCK = [[/lounge|sitting|family|front room|tv room/i, 'lounge'], [/living/i, 'living'], [/bed|nursery|guest|master/i, 'bedroom'], [/kitchen|dining|pantry/i, 'kitchen'],
-    [/bath|shower|toilet|laundry|wc/i, 'bathroom'], [/outside|garden|yard|deck|patio|porch|garage|shed|pool|driveway/i, 'outside'], [/office|study|hall|entry|workshop/i, 'office']];
-  var STOCK_ALL = ['living', 'lounge', 'bedroom', 'kitchen', 'bathroom', 'outside', 'office', 'home', 'cosy', 'studio', 'plants'];
+  var ROOM_STOCK = [[/lounge|sitting|family|front room|tv room/i, 'lounge'], [/living/i, 'living-night'], [/bed|nursery|guest|master/i, 'bedroom-night'], [/kitchen|dining|pantry/i, 'kitchen-night'],
+    [/bath|shower|toilet|laundry|wc/i, 'bathroom'], [/outside|garden|yard|deck|patio|porch|garage|shed|pool|driveway/i, 'outside'], [/office|study|hall|entry|workshop/i, 'office-night']];
+  var STOCK_ALL = ['living-night', 'lounge', 'bedroom-night', 'kitchen-night', 'bathroom', 'outside', 'office-night', 'living', 'bedroom', 'kitchen', 'office', 'home', 'cosy', 'studio', 'plants'];
   function stockUrl(k) { return 'rooms/' + k + '.jpg'; }
   function roomStock(r) {
     for (var i = 0; i < ROOM_STOCK.length; i++) if (ROOM_STOCK[i][0].test(r.name)) return stockUrl(ROOM_STOCK[i][1]);
@@ -1876,7 +1876,7 @@
     else if (wd && wd.humidity != null) chips += '<span class="schip">' + CHIP_ICON.drop + Math.round(wd.humidity) + '%</span>';
     var bg = roomPhoto(r);
     h = '<div class="room-stage"' + (bg ? ' style="--rimg:url(\'' + bg.replace(/'/g, '%27') + '\')"' : '') + '><div class="rs-bg"></div><div class="rs-grid"><div class="rs-main">' +
-      '<div class="rh-top"><button class="back-btn" data-room-back>‹ Rooms</button><span class="spacer"></span>' +
+      '<div class="rh-top"><button class="back-btn" data-room-back>‹ Home</button><span class="spacer"></span>' +
       '<button class="btn" data-room-photo>Change photo</button>' +
       (anyOn ? '<button class="btn" data-room-off style="margin-left:10px">Lights and plugs off</button>' : '') +
       (r.id !== '*' && r.id !== '-' && r.id !== 'net' ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>' +
@@ -1913,7 +1913,7 @@
   $('roomsBody').addEventListener('click', function (e) {
     var b;
     if ((b = e.target.closest('[data-room]'))) { state.room = b.getAttribute('data-room'); $('pg-rooms').scrollTop = 0; return renderRooms(); }
-    if (e.target.closest('[data-room-back]')) { state.room = null; return renderRooms(); }
+    if (e.target.closest('[data-room-back]')) { state.room = null; return go('home'); }
     if (e.target.closest('[data-room-new]')) {
       var name = (window.prompt('Name of the new room (for example Front lounge):') || '').trim();
       if (!name) return;
