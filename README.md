@@ -344,3 +344,7 @@ The hub updates itself from `main`, but never installs a version that doesn't st
 3. Only then does it switch over and restart. If the check fails, the running version keeps serving, the bad commit is remembered in `.bad-sha`, and Settings → More shows why.
 4. The start script (`tools/start.sh`) restarts a crashed hub within seconds. Three quick crashes in a row roll back to the last known good commit (`.good-sha`, or the previous commit if none is recorded).
 5. Startup migrations run inside `safely(...)` so a bad migration can't stop the hub booting. CI (`.github/workflows/ci.yml`) runs the tests on every PR.
+
+### The front door
+
+`tools/front.js` answers on port 8080 and passes everything to the hub, which listens on 8081 (set up by `tools/start.sh`). While the hub restarts for an update, API calls are held for up to 25 s and pages show "Updating…" and reload themselves, so the browser never shows "can't be reached". If a rolled-back version has no front door, `start.sh` runs the hub directly on 8080 as before.
