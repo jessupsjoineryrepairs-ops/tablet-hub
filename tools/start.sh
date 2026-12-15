@@ -25,6 +25,19 @@ cd "$DIR"
 URL="$(git config --get remote.origin.url 2>/dev/null)"
 case "$URL" in http://github.com/*) git remote set-url origin "https://${URL#http://}" 2>/dev/null ;; esac
 
+# When taking over (after a manual run or a script switch), catch up with GitHub first, unless that version is one that crashed here.
+if [ "$TAKEOVER" = "1" ]; then
+  BR="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"; [ -z "$BR" ] || [ "$BR" = "HEAD" ] && BR=main
+  if timeout 90 git fetch origin "$BR" >> "$LOG" 2>&1; then
+    REMOTE="$(git rev-parse FETCH_HEAD 2>/dev/null)"
+    if [ -n "$REMOTE" ] && [ "$REMOTE" != "$(git rev-parse HEAD 2>/dev/null)" ] && [ "$REMOTE" != "$(cat "$DIR/.bad-sha" 2>/dev/null)" ]; then
+      echo "$(date) takeover: updating to $REMOTE" >> "$LOG"
+      git reset --hard "$REMOTE" >> "$LOG" 2>&1
+    fi
+  fi
+fi
+# Only one supervisor runs (checked above), so any hub already running is a stray left by an old one: stop it.
+pkill -f 'node server.js' 2>/dev/null; sleep 1; pkill -9 -f 'node server.js' 2>/dev/null
 CRASHES=0
 while true; do
   # Keep the log from growing forever.
@@ -33,9 +46,9 @@ while true; do
   TZ_NOW="$(getprop persist.sys.timezone 2>/dev/null)"
   [ -n "$TZ_NOW" ] && export TZ="$TZ_NOW"
 
-  # A hub left running by an old supervisor would hold the port and make the new one fail: stop any stray copy first.
-  if curl -fsS --max-time 3 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 || curl -fsS --max-time 3 "http://127.0.0.1:$PORT/api/build" >/dev/null 2>&1; then
-    echo "$(date) a stray hub is holding port $PORT, stopping it" >> "$LOG"
+  # Something already listening on the port (even one still starting up) would make this copy fail: stop it first.
+  curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$PORT/health"; if [ "$?" -ne 7 ]; then
+    echo "$(date) something is already using port $PORT, stopping it" >> "$LOG"
     pkill -f 'node server.js' 2>/dev/null; sleep 2; pkill -9 -f 'node server.js' 2>/dev/null; sleep 1
   fi
   START=$(date +%s)
@@ -66,7 +79,10 @@ while true; do
   RAN=$(( $(date +%s) - START ))
   echo "$(date) hub stopped after ${RAN}s, restarting" >> "$LOG"
   # An update restarts it on purpose: come straight back. A crash right after starting is retried quickly, then a little slower so it can't spin.
-  if [ "$RAN" -lt 20 ]; then
+  if [ "$RAN" -lt 20 ] && tail -n 5 "$LOG" 2>/dev/null | grep -q 'cannot listen'; then
+    # Not a broken version: the port was busy. Never roll back for that; clear it and try again.
+    pkill -f 'node server.js' 2>/dev/null; sleep 3
+  elif [ "$RAN" -lt 20 ]; then
     CRASHES=$((CRASHES + 1))
     # Three quick crashes in a row: this version is broken. Go back to the last known good one and don't take it again.
     if [ "$CRASHES" -ge 3 ]; then
