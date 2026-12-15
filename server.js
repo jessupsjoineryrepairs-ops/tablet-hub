@@ -356,11 +356,12 @@ const server = http.createServer(async (req, res) => {
     // my.arlo.com (signed in there); it sends that session here.
     if (p === '/api/arlo/handoff') {
       const origin = String(req.headers.origin || '');
-      const okOrigin = /^https:\/\/my\.arlo\.com$/.test(origin);
+      const sameHub = origin !== '' && origin === 'http://' + String(req.headers.host || '');
+      const okOrigin = sameHub || /^https:\/\/my\.arlo\.com$/.test(origin);
       const cors = okOrigin ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS',
         'Access-Control-Allow-Private-Network': 'true', 'Vary': 'Origin' } : {};
       if (req.method === 'OPTIONS') { res.writeHead(okOrigin ? 204 : 403, cors); return res.end(); }
-      if (req.method !== 'POST' || !okOrigin) return send(res, 403, { ok: false, error: 'Run this from my.arlo.com' });
+      if (req.method !== 'POST' || !okOrigin) return send(res, 403, { ok: false, error: 'Use the link page on the hub' });
       const body = await readBody(req);
       try {
         const device = await adapters.arlo.importSession(body.token, body.userId);
