@@ -39,6 +39,7 @@ class Weather extends EventEmitter {
     this.lastForecast = 0;
     this.hist = []; this.histDay = ''; this.lastHist = 0; this.live = [];
     this.hourly = null; this.lastHourly = 0;
+    this.local = null; this.localAt = 0; this.localEmit = 0; this.win = null; this.lastLocalPt = 0;
     // Readings taken so far today survive a hub restart (each update restarts it), so "peak" isn't just "now".
     const sv = store.load().weatherLive;
     if (sv && sv.day === this.dayKey() && Array.isArray(sv.points)) { this.live = sv.points; this.histDay = sv.day; }
@@ -88,6 +89,51 @@ class Weather extends EventEmitter {
       });
       this.hourly = out;
     } catch (e) { /* nice-to-have */ }
+  }
+
+  // Live readings pushed by the console itself (Ecowitt / Wunderground custom-server upload), as often as it sends them.
+  localFresh() { return this.local && Date.now() - this.localAt < 3 * 60000; }
+
+  ingestLocal(q) {
+    const s = settings(), metric = s.units !== 'e';
+    const num = (k) => { const v = q.get(k); if (v == null || v === '') return null; const n = Number(v); return isFinite(n) ? n : null; };
+    const first = (...ks) => { for (const k of ks) { const v = num(k); if (v != null) return v; } return null; };
+    const r1 = (v) => v == null ? null : Math.round(v * 10) / 10;
+    const wind = first('windspeedmph'), gust = first('windgustmph');
+    const tf = first('tempf'), baro = first('baromrelin', 'baromin', 'baromabsin'), rain = first('dailyrainin', 'rainin'), rate = first('rainratein', 'rainratein');
+    const fl = first('feelslikef'), dew = first('dewptf');
+    const L = {
+      wind: wind == null ? null : r1(s.units === 'm' ? wind * 1.609344 : wind), gust: gust == null ? null : r1(s.units === 'm' ? gust * 1.609344 : gust),
+      windDir: first('winddir'), temp: tf == null ? null : r1(metric ? (tf - 32) / 1.8 : tf), humidity: first('humidity'),
+      feelsLike: fl == null ? null : r1(metric ? (fl - 32) / 1.8 : fl), dewPoint: dew == null ? null : r1(metric ? (dew - 32) / 1.8 : dew),
+      pressure: baro == null ? null : r1(metric ? baro * 33.8639 : baro), rainToday: rain == null ? null : r1(metric ? rain * 25.4 : rain),
+      rainRate: rate == null ? null : r1(metric ? rate * 25.4 : rate), uv: first('uv', 'UV'), solar: first('solarradiation'),
+    };
+    if (L.temp == null && L.wind == null) return false;
+    this.local = L; this.localAt = Date.now();
+    // Largest gust and wind since the last stored point, so a short gust is never lost between points.
+    const w = this.win || (this.win = { wind: null, gust: null });
+    if (L.wind != null && (w.wind == null || L.wind > w.wind)) w.wind = L.wind;
+    if (L.gust != null && (w.gust == null || L.gust > w.gust)) w.gust = L.gust;
+    if (Date.now() - this.lastLocalPt >= 60000) {
+      this.lastLocalPt = Date.now();
+      const pt = { t: Date.now(), temp: L.temp, wind: w.wind != null ? w.wind : L.wind, gust: w.gust != null ? w.gust : L.gust, rain: L.rainToday, rate: L.rainRate, hum: L.humidity, press: L.pressure, dew: L.dewPoint, uv: L.uv, solar: L.solar };
+      this.live.push(pt); if (this.live.length > 1500) this.live.shift();
+      this.win = null;
+    }
+    if (this.data) {
+      this.applyLocal(this.data);
+      if (Date.now() - this.localEmit >= 900) { this.localEmit = Date.now(); this.emit('change', this.view()); }
+    }
+    return true;
+  }
+
+  applyLocal(d) {
+    if (!this.localFresh()) return d;
+    const L = this.local;
+    for (const k of Object.keys(L)) if (L[k] != null) d[k] = L[k];
+    d.at = new Date(this.localAt).toISOString(); d.live = true;
+    return d;
   }
 
   publicSettings() {
@@ -147,7 +193,7 @@ class Weather extends EventEmitter {
       }
       d.forecast = this.forecast ? Object.assign({}, this.forecast) : null;
       const t = Date.parse(o.obsTimeUtc) || Date.now();
-      if (!this.live.length || this.live[this.live.length - 1].t < t) {
+      if (!this.localFresh() && (!this.live.length || this.live[this.live.length - 1].t < t)) {
         this.live.push({ t, temp: u.temp, wind: u.windSpeed, gust: u.windGust, rain: u.precipTotal, rate: u.precipRate, hum: o.humidity, press: u.pressure, dew: u.dewpt, uv: o.uv, solar: o.solarRadiation });
         if (this.live.length > 1500) this.live.shift();
         if (!this.lastLiveSave || Date.now() - this.lastLiveSave > 5 * 60000) {
@@ -168,6 +214,7 @@ class Weather extends EventEmitter {
         else if (f.high != null && temps.length) f.high = Math.max(f.high, Math.max.apply(null, temps));
         if (f.low == null && temps.length) f.low = Math.min.apply(null, temps);
       }
+      this.applyLocal(d);
       this.data = d;
       this.error = null;
     } catch (e) {
