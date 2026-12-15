@@ -7,10 +7,10 @@ const mdns = require('./mdns');
 const onvif = require('./onvif');
 
 // Ports we knock on during the subnet sweep, and what an open port suggests.
-const SWEEP_PORTS = [80, 554, 1400, 2020, 6668, 8001, 8008, 8060, 9999, 16021, 55443, 3000, 3001, 7000];
+const SWEEP_PORTS = [80, 554, 1400, 2020, 6668, 8001, 8008, 8060, 9999, 16021, 55443, 3000, 3001, 7000, 1883];
 const PORT_HINT = {
   554: 'Camera (RTSP)', 2020: 'Camera (ONVIF)', 16021: 'Nanoleaf', 1400: 'Sonos', 6668: 'Smart Life / Tuya device', 8001: 'Samsung TV', 8008: 'Google Cast',
-  8060: 'Roku', 9999: 'TP-Link Kasa', 55443: 'Yeelight', 3000: 'LG TV', 3001: 'LG TV', 7000: 'AirPlay device',
+  8060: 'Roku', 9999: 'TP-Link Kasa', 55443: 'Yeelight', 3000: 'LG TV', 3001: 'LG TV', 7000: 'AirPlay device', 1883: 'MQTT device',
 };
 // Brands that only work through their own cloud: say so instead of leaving people guessing.
 const CLOUD_ONLY = [

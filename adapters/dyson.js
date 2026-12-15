@@ -9,10 +9,12 @@ const store = require('../core/store');
 const net = require('../core/net');
 
 const API = process.env.HUB_DYSON_API || 'https://appapi.cp.dyson.com';
-const COUNTRY = process.env.HUB_DYSON_COUNTRY || 'NZ';
+const COUNTRIES = (process.env.HUB_DYSON_COUNTRY || 'NZ,AU,GB').split(',');
 const ACCOUNT_ID = 'dyson-account';
 const KEY = Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1)); // Dyson's fixed key for the local-broker credentials
-let pending = null; // { email, password, challengeId }: kept in memory only, between the two sign-in steps
+let pending = null; // set at sign-in; also remembers which country's Dyson service answered
+let country = null;
+// // { email, password, challengeId }: kept in memory only, between the two sign-in steps
 
 function dysonData() {
   const db = store.load();
@@ -28,7 +30,7 @@ async function call(method, path, body, token) {
   const j = safeJson(r.body);
   if (r.status < 200 || r.status >= 300) {
     const msg = (j && (j.message || j.Message || j.error)) || '';
-    if (r.status === 401 || r.status === 403) throw plain('Dyson didn\'t accept that. Check the email, password and code' + (msg ? ' (' + msg + ')' : '') + '.');
+    if (r.status === 401 || r.status === 403) throw plain('Dyson said "' + (msg || 'not accepted') + '" (code ' + r.status + '). Check the email, password, code and country.');
     if (r.status === 429) throw plain('Dyson says too many tries. Wait a few minutes and try again.');
     throw plain('Dyson said: ' + (msg || r.status));
   }
@@ -65,15 +67,21 @@ function parseName(name) {
   return s ? { type: s[2].toUpperCase(), serial: s[1].toUpperCase() } : null;
 }
 
-// Vala's room: use the one that already exists, or add it, so the fan lands in her room by itself.
+// Valour's Room: use the one that exists, or make it (renaming an older "Vala's room"), so the fan lands there by itself.
+const ROOM = 'Valour\'s Room';
 function valaRoom() {
   const db = store.load();
   db.rooms = Array.isArray(db.rooms) ? db.rooms : [];
-  const have = db.rooms.find((r) => /vala/i.test(r));
+  const have = db.rooms.find((r) => /valour/i.test(r));
   if (have) return have;
-  db.rooms.push('Vala\'s room');
+  const old = db.rooms.findIndex((r) => /^vala\W*s room$/i.test(r));
+  if (old >= 0) {
+    const was = db.rooms[old];
+    db.rooms[old] = ROOM;
+    for (const d of Object.values(db.devices || {})) if (d && d.room === was) d.room = ROOM;
+  } else db.rooms.push(ROOM);
   store.save();
-  return 'Vala\'s room';
+  return ROOM;
 }
 
 function deviceFrom(ip, port, type, serial) {
@@ -177,14 +185,24 @@ module.exports = {
   mdnsServices: ['_dyson_mqtt._tcp.local'],
   refreshWhileUnpaired: true,
   help: 'Sign in with the account you use in the MyDyson app. Dyson emails you a one-time code. The hub only uses this to fetch the fan\'s local key, then controls the fan directly over your Wi-Fi. Your password isn\'t saved.',
-  loginFields: [{ key: 'email', label: 'MyDyson account email', type: 'email' }, { key: 'password', label: 'MyDyson account password', type: 'password' }],
+  loginFields: [{ key: 'email', label: 'MyDyson account email', type: 'email' }, { key: 'password', label: 'MyDyson account password', type: 'password' }, { key: 'country', label: 'Country of the account, 2 letters (optional, e.g. NZ)', type: 'text' }],
 
   isConnected() { return Object.keys(dysonData().keys).length > 0; },
 
   async login(fields) {
     const email = String((fields && fields.email) || '').trim(), password = String((fields && fields.password) || '');
     if (!email || !password) throw plain('Enter the email and password for your MyDyson account');
-    const r = await call('POST', '/v3/userregistration/email/auth?country=' + encodeURIComponent(COUNTRY), { email });
+    // Dyson keeps accounts per country: ask NZ first, then the neighbours, until one knows this email.
+    const tries = (fields && fields.country ? [String(fields.country).trim().toUpperCase()] : []).concat(COUNTRIES).filter((c, i, l) => c && l.indexOf(c) === i);
+    let r = null, lastErr = null;
+    for (const c of tries) {
+      try {
+        await call('POST', '/v3/userregistration/email/userstatus?country=' + encodeURIComponent(c), { email }).catch(() => null);
+        r = await call('POST', '/v3/userregistration/email/auth?country=' + encodeURIComponent(c), { email });
+        country = c; break;
+      } catch (e) { lastErr = e; if (!/accept|authenticate/i.test(e.message)) throw e; }
+    }
+    if (!r) throw lastErr || plain('Dyson didn\'t send a code.');
     if (!r.challengeId) throw plain('Dyson didn\'t send a code. Check the email address.');
     pending = { email, password, challengeId: r.challengeId };
     return { step: 'code', message: 'Dyson has emailed a code to ' + email + '. Enter it here.' };
@@ -193,7 +211,7 @@ module.exports = {
   async verify(code) {
     if (!pending) throw plain('Start again: enter your email and password first');
     const p = pending;
-    const r = await call('POST', '/v3/userregistration/email/verify?country=' + encodeURIComponent(COUNTRY), { email: p.email, password: p.password, otpCode: String(code || '').trim(), challengeId: p.challengeId });
+    const r = await call('POST', '/v3/userregistration/email/verify?country=' + encodeURIComponent(country || COUNTRIES[0]), { email: p.email, password: p.password, otpCode: String(code || '').trim(), challengeId: p.challengeId });
     if (!r.token) throw plain('Dyson didn\'t accept the code.');
     const keys = {};
     for (const d of await manifest(r.token)) {
@@ -201,9 +219,10 @@ module.exports = {
       const enc = ((d.connectedConfiguration || d.ConnectedConfiguration || {}).mqtt || (d.connectedConfiguration || d.ConnectedConfiguration || {}).MQTT || {});
       const cred = enc.localBrokerCredentials || enc.LocalBrokerCredentials;
       if (!serial || !cred) continue;
-      try { keys[String(serial).toUpperCase()] = { pass: decryptCredentials(cred), name: d.name || d.Name || null, type: d.productType || d.ProductType || null }; } catch (e) { /* not a fan we can use */ }
+      try { keys[String(serial).toUpperCase()] = { pass: decryptCredentials(cred), model: d.model || d.Model || null, name: d.name || d.Name || null, type: d.productType || d.ProductType || null }; } catch (e) { /* not a fan we can use */ }
     }
     pending = null;
+    valaRoom(); // make the room now, so it's there even before the fan is found
     if (!Object.keys(keys).length) throw plain('That account has no Dyson fans the hub can control. Is the fan added in the MyDyson app?');
     dysonData().keys = keys;
     store.save();
@@ -220,8 +239,25 @@ module.exports = {
     return deviceFrom(svc.ip, svc.port, p.type, p.serial);
   },
 
+  // Fans that don't announce themselves by mDNS: knock on port 1883 and see which stored key it accepts.
+  probePorts: [1883],
+  async probe(ip, port) {
+    const keys = dysonData().keys;
+    for (const serial of Object.keys(keys)) {
+      const type = keys[serial].type || (/^[A-Z0-9]{3}-/.test(serial) ? '438' : '438');
+      const dev = { ip, port, config: { type, serial, mqttPass: keys[serial].pass }, info: {} };
+      try {
+        await withFan(dev, (client, finish) => finish(null, true), 4000);
+      } catch (e) { continue; }
+      const d = deviceFrom(ip, port, String(type), serial);
+      d.name = keys[serial].name || d.name;
+      return d;
+    }
+    return null;
+  },
+
   async refresh(dev) {
-    if (dev.kind === 'bridge') return;
+    if (dev.kind === 'bridge') { valaRoom(); return; }
     const k = dysonData().keys[String((dev.config || {}).serial || '').toUpperCase()];
     if (k) { dev.config = Object.assign({}, dev.config, { mqttPass: k.pass }); if (k.name && dev.defaultName === 'Dyson fan') dev.defaultName = k.name; }
     else { dev.config = Object.assign({}, dev.config, { mqttPass: null }); }
