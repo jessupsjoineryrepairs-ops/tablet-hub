@@ -137,6 +137,7 @@ const VARIANTS = [
   { user: (s) => s, client: (s) => s },
   { user: (s) => s.toLowerCase(), client: () => null },
   { user: (s) => s, client: () => 'dyson_hub' },
+  { user: (s) => s, client: () => null, pass: (p) => crypto.createHash('sha512').update(p).digest('base64') }, // hashed once more
 ];
 
 // ---------- MQTT (a short connection per request: the fan only allows a few at once) ----------
@@ -149,7 +150,7 @@ function withFan(dev, fn, timeout, proto) {
     let done = false, stage = 'connecting';
     const seen = [], granted = [];
     const client = mqtt.connect('mqtt://' + dev.ip + ':' + (dev.port || PORT), {
-      username: (VARIANTS[cfg.variant || 0] || VARIANTS[0]).user(cfg.serial), password: cfg.mqttPass, protocolVersion: proto, protocolId: proto === 3 ? 'MQIsdp' : 'MQTT', reconnectPeriod: 0, connectTimeout: 6000,
+      username: (VARIANTS[cfg.variant || 0] || VARIANTS[0]).user(cfg.serial), password: ((VARIANTS[cfg.variant || 0] || VARIANTS[0]).pass || ((p) => p))(cfg.mqttPass), protocolVersion: proto, protocolId: proto === 3 ? 'MQIsdp' : 'MQTT', reconnectPeriod: 0, connectTimeout: 6000,
       clientId: (VARIANTS[cfg.variant || 0] || VARIANTS[0]).client(cfg.serial) || 'hub_' + crypto.randomBytes(4).toString('hex'),
     });
     const finish = (err, val) => {
@@ -210,12 +211,11 @@ async function readState(dev) {
       dev.info = Object.assign({}, dev.info, { link: LINK_TYPES.includes(root) });
       return m;
     } catch (e) {
-      if (e.needsAccount) throw e;
-      tried.push(root + ': ' + String(e.message).replace(/^(The Dyson fan didn't answer\.|Can't reach the Dyson fan) ?/, '').slice(0, 90));
+      tried.push(root + ': ' + (e.needsAccount ? 'login refused (' + e.raw + ')' : '') + String(e.message).replace(/^(The Dyson fan didn't answer\.|Can't reach the Dyson fan) ?/, '').slice(0, 90));
     }
   }
   // Every subscribe was refused: perhaps it is the way we log in. Try the other variants on the likely root.
-  if (tried.length && tried.every((t) => /subscribe refused/.test(t)) && !cfg.variantFound) {
+  if (tried.length && tried.every((t) => /subscribe refused|login refused/.test(t)) && !cfg.variantFound) {
     for (let v = 1; v < VARIANTS.length; v++) {
       const attempt = Object.assign({}, dev, { config: Object.assign({}, cfg, { variant: v, type: roots[0] }) });
       try {
@@ -227,8 +227,7 @@ async function readState(dev) {
         dev.config = Object.assign({}, dev.config, { variant: v, variantFound: true, type: roots[0], typeFound: true });
         return m;
       } catch (e) {
-        if (e.needsAccount) throw e;
-        tried.push('login variant ' + v + ': ' + String(e.message).slice(0, 60));
+        tried.push('login variant ' + v + ': ' + String(e.raw || e.message).slice(0, 60));
       }
     }
   }
@@ -236,6 +235,7 @@ async function readState(dev) {
   if (Date.now() - ((dev.info || {}).diagAt || 0) > 3600000) {
     dev.info = Object.assign({}, dev.info, { diagAt: Date.now(), diag: await diagnose(dev) });
   }
+  if (tried.every((t) => /login refused/.test(t))) throw Object.assign(plain('The Dyson fan refused the login'), { needsAccount: true, raw: tried.join(' | ') });
   throw plain('The Dyson fan didn\'t reply (' + dev.ip + ':' + (dev.port || PORT) + '; tried ' + tried.join(' | ') + ')');
 }
 
