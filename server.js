@@ -196,6 +196,12 @@ function snapshotState() {
   };
 }
 
+// Apps the drawer may open on the tablet (by the name the drawer sends).
+const APP_PACKAGES = {
+  maps: ['com.google.android.apps.mapslite', 'com.google.android.apps.maps'], metservice: 'com.metservice.kryten', netflix: 'com.netflix.mediaclient',
+  google: 'com.google.android.googlequicksearchbox', youtube: 'com.google.android.youtube', spotify: 'com.spotify.music',
+};
+
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
   const p = u.pathname;
@@ -205,6 +211,22 @@ const server = http.createServer(async (req, res) => {
       if (!r) { res.writeHead(404); return res.end(); }
       res.writeHead(200, { 'Content-Type': r.type, 'Cache-Control': 'max-age=604800' });
       return res.end(r.buf);
+    }
+    if (p === '/api/app/launch' && req.method === 'POST') {
+      const body = await readBody(req);
+      const pkgs = [].concat(APP_PACKAGES[String(body.id || '')] || []);
+      if (!pkgs.length) return send(res, 400, { ok: false, error: 'Unknown app' });
+      // Open the installed Android app (from Termux, one short "am start" on the tap). Lighter apps are listed first.
+      const tryOne = (i) => require('child_process').execFile('am', ['start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-p', pkgs[i]], { timeout: 5000 }, (err, out, errout) => {
+        const text = String(out || '') + String(errout || '');
+        if (err && err.code === 'ENOENT') return send(res, 200, { ok: false, reason: 'unavailable' });
+        const missing = /unable to resolve|Activity not started|does not exist|No activities found/i.test(text);
+        if (missing && i + 1 < pkgs.length) return tryOne(i + 1);
+        if (missing) return send(res, 200, { ok: false, reason: 'notinstalled' });
+        if (err || /^Error/m.test(text) || /Exception/.test(text)) return send(res, 200, { ok: false, reason: 'failed' });
+        return send(res, 200, { ok: true });
+      });
+      return tryOne(0);
     }
     if (p === '/api/timers/cancel' && req.method === 'POST') {
       const body = await readBody(req);
