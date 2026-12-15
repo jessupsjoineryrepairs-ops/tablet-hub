@@ -2500,7 +2500,7 @@
     var h = '<h3>All connected devices</h3>';
     if (!list.length) return h + '<div class="help">Loading your eero devices… (this can take a minute)</div>';
     var q = (state.clientQ || '').toLowerCase();
-    var shown = list.filter(function (c) { return !q || (c.name + ' ' + c.maker + ' ' + c.type).toLowerCase().indexOf(q) >= 0; });
+    var shown = list.filter(function (c) { return !q || (c.name + ' ' + c.maker + ' ' + c.model + ' ' + c.type + ' ' + (c.ip || '')).toLowerCase().indexOf(q) >= 0; });
     var cats = {}, order = [];
     shown.forEach(function (c) { var n = typeName(c.type); if (!cats[n]) { cats[n] = []; order.push(n); } cats[n].push(c); });
     order.sort(function (a, b) { return a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b); });
@@ -2511,8 +2511,11 @@
       var items = cats[n], nb = items.filter(function (c) { return c.paused; }).length;
       h += '<details class="client-cat"' + (q || nb ? ' open' : '') + '><summary><b>' + esc(n) + '</b> <span class="muted">' + items.length + (nb ? ' · ' + nb + ' blocked' : '') + '</span></summary>' +
         items.map(function (c) {
-          return '<div class="set-row"><div><b>' + esc(c.name) + '</b><div class="muted small">' + esc([c.maker, c.paused ? 'Blocked' : c.connected ? 'Online' : 'Offline', c.profile].filter(Boolean).join(' · ')) + '</div></div>' +
-            '<button class="btn ' + (c.paused ? 'primary' : 'danger') + '" data-client-mac="' + esc(c.mac) + '" data-paused="' + (c.paused ? '0' : '1') + '">' + (c.paused ? 'Unblock' : 'Block') + '</button></div>';
+          var seen = c.connected ? 'Online' : c.lastSeen ? 'Last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline';
+          var info = [c.maker, c.model, c.paused ? 'Blocked' : seen, c.ip && c.connected ? c.ip : '', c.profile, c.private ? 'Private address' : '', c.copies > 1 ? c.copies + ' old addresses' : ''].filter(Boolean);
+          return '<div class="set-row"><div><b>' + esc(c.name) + '</b><div class="muted small">' + esc(info.join(' · ')) + '</div></div>' +
+            '<button class="btn" data-client-rename="' + esc(c.mac) + '" data-name="' + esc(c.name) + '">Rename</button>' +
+            '<button class="btn ' + (c.paused ? 'primary' : 'danger') + '" data-client-mac="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (c.paused ? '0' : '1') + '">' + (c.paused ? 'Unblock' : 'Block') + '</button></div>';
         }).join('') + '</details>';
     });
     return h;
@@ -2769,7 +2772,12 @@
     if (b.hasAttribute('data-client-mac')) {
       var pz = b.getAttribute('data-paused') === '1';
       b.disabled = true;
-      return act('eero-account', 'pauseClient', { mac: b.getAttribute('data-client-mac'), paused: pz }).then(function () { toast(pz ? 'Blocked.' : 'Back on.'); renderSettings(); }, function () { b.disabled = false; });
+      return act('eero-account', 'pauseClient', { mac: b.getAttribute('data-client-mac'), others: (b.getAttribute('data-others') || '').split(',').filter(Boolean), paused: pz }).then(function () { toast(pz ? 'Blocked.' : 'Back on.'); renderSettings(); }, function () { b.disabled = false; });
+    }
+    if (b.hasAttribute('data-client-rename')) {
+      var nn = prompt('What is this device? (e.g. Mia\'s iPhone). Leave empty to go back to the automatic name.', b.getAttribute('data-name') || '');
+      if (nn === null) return;
+      return act('eero-account', 'renameClient', { mac: b.getAttribute('data-client-rename'), name: nn }).then(function () { toast('Renamed.'); renderSettings(); }, function () {});
     }
     if (b.hasAttribute('data-inet-groups')) return openGroups();
     if (b.hasAttribute('data-save-general')) return saveGeneral();
