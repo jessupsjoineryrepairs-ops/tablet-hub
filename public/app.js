@@ -1175,6 +1175,8 @@
   // ======================================================================
   var PAGES = ['home', 'cameras', 'rooms', 'calendar', 'mail', 'shopping'];
   var TITLES = { home: 'Home', cameras: 'Cameras', rooms: 'Rooms', calendar: 'Calendar', mail: 'Email', shopping: 'Shopping list' };
+  // Pages and Settings tabs added by media.js (Music, YouTube): name -> function that draws it.
+  var EXTRA_PAGE = {}, EXTRA_SET = {};
   function go(page) {
     if (PAGES.indexOf(page) < 0) return;
     if (page === state.page) {
@@ -1278,6 +1280,7 @@
     else if (state.page === 'calendar') renderCalendar();
     else if (state.page === 'mail') renderMail();
     else if (state.page === 'shopping') renderShopping();
+    else if (EXTRA_PAGE[state.page]) EXTRA_PAGE[state.page]();
     renderBadge();
     if (state.openId && state.sheetMode === 'device') renderSheet();
   }
@@ -2522,6 +2525,8 @@
         h += '<h3>Claude (paid)</h3><div class="sub">A Claude API key is saved from before. It is only used if there is no Gemini key, and it costs a little each time. Remove it to stay completely free.</div>' +
           '<div class="row"><button class="btn danger" data-ai-remove>Remove Claude key</button></div>';
       }
+    } else if (EXTRA_SET[tab]) {
+      h += EXTRA_SET[tab]();
     } else {
       var sc = state.scan || {};
       h += '<h3>Use it from your phone</h3><div class="sub">' + (sc.localIp ? 'Open <b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</b> on any phone or computer on your Wi-Fi.' : '') + '</div>' +
@@ -2820,6 +2825,7 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden) checkBuild(); });
   function connect() {
     var es = new EventSource('/api/events');
+    window.__hubEs = es; (window.__hubOn || []).forEach(function (x) { on(es, x[0], x[1]); }); window.__hubOn = [];
     // After an update the hub restarts with new screens: reload to show them (and fetch everything again).
     on(es, 'hello', function (h) { if (state.build && h.build && h.build !== state.build) safeReload(); else if (state.build) load(); });
     on(es, 'timers', function (l) { state.timers = l; renderTimers(); });
@@ -2869,6 +2875,13 @@
     es.onopen = function () { load(); }; // catch up after the server restarts
   }
 
+  // Bridge for media.js (Spotify and YouTube)
+  window.HubUI = {
+    $: $, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
+    addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },
+    addSettingsTab: function (name, label, draw) { SET_TABS.splice(SET_TABS.length - 1, 0, [name, label]); EXTRA_SET[name] = draw; },
+    on: function (name, fn) { if (window.__hubEs) on(window.__hubEs, name, fn); else (window.__hubOn = window.__hubOn || []).push([name, fn]); },
+  };
   load().catch(function () { setTimeout(load, 3000); });
   connect();
   $('top').classList.add('over');

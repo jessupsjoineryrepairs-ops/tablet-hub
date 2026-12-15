@@ -8,8 +8,9 @@
   var registry = {};
   var order = ['youtube', 'spotify', 'google', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
   var BUILTIN = {
-    youtube: { title: 'YouTube', icon: '▶', color: '#e53935', open: function () { launch('youtube'); } },
-    spotify: { title: 'Spotify', icon: '♫', color: '#1db954', open: function () { launch('spotify'); } },
+    // YouTube and Music have their own pages in the hub (media.js); the phone app/website is the fallback.
+    youtube: { title: 'YouTube', icon: '▶', color: '#e53935', open: function () { if (!hubPage('youtube')) launch('youtube'); } },
+    spotify: { title: 'Music', icon: '♫', color: '#1db954', open: function () { if (!hubPage('music')) launch('spotify'); } },
     google: { title: 'Google', icon: 'G', color: '#4285f4', open: function () { launch('google'); } },
     calc: { title: 'Calculator', icon: '＝', color: '#546e7a', open: function () { app('Calculator', calcHtml(), calcInit); } },
     timer: { title: 'Timer', icon: '⏱', color: '#fb8c00', open: function () { app('Timer', timerHtml(), timerInit); } },
@@ -21,6 +22,12 @@
 
   function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  function hubPage(name) {
+    var U = window.HubUI;
+    if (!U || !U.go || !document.getElementById('pg-' + name)) return false;
+    try { U.go(name); return true; } catch (e) { return false; }
+  }
 
   // Open a phone/tablet app if the kiosk browser can, otherwise its website.
   function launch(id) {

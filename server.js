@@ -17,6 +17,7 @@ const { Assistant } = require('./core/assistant');
 const { Weather } = require('./core/weather');
 const { Photos } = require('./core/photos');
 const { Google } = require('./core/google');
+const { Media } = require('./core/media');
 const { Live } = require('./core/live');
 const { Voice, modelPath } = require('./core/voice');
 const { Timers } = require('./core/timers');
@@ -75,6 +76,9 @@ const google = new Google(PORT);
 const timers = new Timers();
 const assistant = new Assistant(registry, automation, google, weather, timers);
 const voice = new Voice(registry, automation, google, weather, timers);
+const media = new Media(PORT);
+assistant.media = media;
+voice.media = media;
 const clients = new Set(); // open Server-Sent Events connections
 const scanState = { running: false, progress: 0, lastScan: 0, message: '', localIp: null, subnet: null };
 
@@ -90,6 +94,8 @@ photos.on('change', (p) => broadcast('photos', p));
 google.on('change', (g) => broadcast('google', g));
 google.on('mail-new', (m) => broadcast('mail', m));
 voice.on('said', (v) => broadcast('voice', v));
+media.on('change', (v) => broadcast('media', v));
+media.on('show', (page) => broadcast('mediaShow', { page }));
 timers.on('change', (l) => broadcast('timers', l));
 timers.on('done', (t) => broadcast('timerDone', t));
 timers.on('action', async (t) => {
@@ -179,7 +185,7 @@ function snapshotState() {
     rooms: db.rooms, settings: db.settings, scan: scanState,
     timers: timers.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
     live: live.view(), security: { pin: security.hasPin() },
-    weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(),
+    weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(), media: media.view(),
     brands: Object.values(adapters).filter((a) => a.name && a.label && !a.account).map((a) => ({ name: a.name, label: a.label })),
     accounts: Object.values(adapters).filter((a) => a.account).map((a) => ({
       name: a.name, label: a.label, connected: a.isConnected(), fields: a.loginFields, help: a.help || null,
@@ -392,6 +398,9 @@ const server = http.createServer(async (req, res) => {
         res.end(data);
       });
     }
+
+    // ---- Music (Spotify) and YouTube ----
+    if (p === '/oauth/spotify' || p.indexOf('/api/media/') === 0) { if (await media.http(req, res, u, p, readBody, send)) return; }
 
     // ---- Google: calendar and shopping list ----
     if (p === '/oauth/google' && req.method === 'GET') {
@@ -637,6 +646,7 @@ server.listen(PORT, HOST, async () => {
   console.log('  On this tablet:   http://localhost:' + PORT);
   if (ip) console.log('  From your phone:  http://' + ip + ':' + PORT);
   setTimeout(runScan, 1500);
+  media.start();
   // "Hey Nova" needs its speech model on the tablet: fetch it by itself if it isn't there yet.
   try { if (!voice.modelInfo().ready) setTimeout(() => voice.downloadModel(), 5000); } catch (e) { /* not fatal */ }
   scheduleScans();
