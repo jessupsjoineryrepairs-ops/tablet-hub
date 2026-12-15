@@ -1,0 +1,444 @@
+'use strict';
+// Music and video: "Hey Nova, play <song or artist>" plays it on Spotify and shows a now-playing
+// card; "play <something> on YouTube" opens it in the YouTube tab.
+//
+// Spotify: the hub drives the Spotify app on the tablet through Spotify's Web API ("Spotify Connect"),
+// so there is no browser audio hack to break. It needs Spotify Premium, the Spotify app installed and
+// signed in on the tablet, and a free Spotify developer app (client ID only, no secret) for the login.
+// YouTube: the tab plays YouTube's own embedded player. Searching needs no key.
+//
+// This file is self-contained: voice.js and assistant.js only call match()/handle() and tools().
+
+const crypto = require('crypto');
+const EventEmitter = require('events');
+const { execFile } = require('child_process');
+const net = require('./net');
+const store = require('./store');
+
+// Read when used, so tests can point them at a fake server.
+const ACCOUNTS = () => process.env.HUB_SPOTIFY_ACCOUNTS || 'https://accounts.spotify.com';
+const API = () => process.env.HUB_SPOTIFY_API || 'https://api.spotify.com/v1';
+const YT_SEARCH = () => process.env.HUB_YOUTUBE_SEARCH || 'https://www.youtube.com/results';
+const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing';
+const POLL_PLAYING = 4000, POLL_IDLE = 20000;
+
+const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const form = (o) => Object.keys(o).map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(o[k])).join('&');
+const norm = (s) => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+const plain = (msg) => { const e = new Error(msg); e.plain = true; return e; };
+
+function settings() {
+  const db = store.load();
+  db.spotify = Object.assign({ clientId: '', refreshToken: null, account: '', deviceId: '' }, db.spotify || {});
+  return db.spotify;
+}
+
+// What was said -> what to do. Returns null when it's not about music or video.
+//   { kind: 'play', query, service: 'spotify'|'youtube'|null } or { kind: 'control', action, value? }
+function match(text) {
+  const s = String(text || '').toLowerCase().replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/^(hey |ok |okay )?(nova )?(please |can you |could you |would you )/, '');
+  let m;
+  if ((m = /^(?:play|put on|listen to|start playing|queue up)\s+(.+)$/.exec(s))) {
+    let q = m[1], service = null;
+    let sm = /^(.*?)\s+(?:on|in|using|with|from)\s+(?:the\s+)?(spotify|you ?tube)(?:\s+please)?$/.exec(q);
+    if (sm) { q = sm[1]; service = sm[2].replace(' ', ''); }
+    else if ((sm = /^(?:spotify|you ?tube)\s+(.+)$/.exec(q))) { service = /^spotify/.test(q) ? 'spotify' : 'youtube'; q = sm[1]; }
+    q = q.replace(/^(?:me )?(?:some )?(?:the )?(?:song |track |artist |band |music by |songs by |something by )?/, '').trim();
+    if (!q || /^(it|that|music|the music|something|a song|spotify|youtube)$/.test(q)) {
+      if (q === 'spotify' || q === 'youtube') return { kind: 'open', service: q };
+      return /^(it|that|music|the music)$/.test(q) ? { kind: 'control', action: 'resume' } : null;
+    }
+    return { kind: 'play', query: q, service };
+  }
+  if ((m = /^(?:open|show|go to|switch to)\s+(?:the\s+)?(spotify|you ?tube|music)$/.exec(s))) return { kind: 'open', service: m[1] === 'music' ? 'spotify' : m[1].replace(' ', '') };
+  if ((m = /^(?:turn off|stop|close)\s+(?:the\s+)?you ?tube$/.exec(s))) return { kind: 'control', action: 'youtube-stop' };
+  // Bare controls only count when music is on (the caller checks); "pause the speaker" etc. stay with the devices.
+  if ((m = /^(pause|resume|stop|next|skip|previous|go back|back|louder|quieter|softer|turn it up|turn it down|turn up|turn down)(?: the)?(?: music| song| track| spotify| playing)?(?: please)?$/.exec(s))) {
+    const a = { pause: 'pause', stop: 'pause', resume: 'resume', next: 'next', skip: 'next', previous: 'previous', 'go back': 'previous', back: 'previous',
+      louder: 'louder', 'turn it up': 'louder', 'turn up': 'louder', quieter: 'quieter', softer: 'quieter', 'turn it down': 'quieter', 'turn down': 'quieter' }[m[1]];
+    return { kind: 'control', action: a, bare: !/music|song|track|spotify|playing/.test(s) };
+  }
+  if (/^(?:what'?s|what is) (?:this song|playing|this track|this)$/.test(s) || /^what song is this$/.test(s)) return { kind: 'control', action: 'whats-playing' };
+  return null;
+}
+
+class Media extends EventEmitter {
+  constructor(port) {
+    super();
+    this.port = port;
+    this.pending = new Map(); // oauth state -> { verifier, at }
+    this.access = null;
+    this.now = null; // Spotify now-playing
+    this.error = null;
+    this.devices = [];
+    this.youtube = { current: null, results: [], query: '', error: null };
+    this.pollTimer = null;
+    this.lastAsk = 0;
+  }
+
+  start() { this._schedule(2000); }
+  stop() { clearTimeout(this.pollTimer); }
+  redirectUri() { return 'http://127.0.0.1:' + this.port + '/oauth/spotify'; }
+  signedIn() { return !!settings().refreshToken; }
+
+  view() {
+    const s = settings();
+    return {
+      spotify: { configured: !!s.clientId, signedIn: !!s.refreshToken, account: s.account || '', error: this.error, now: this.now, devices: this.devices, redirect: this.redirectUri() },
+      youtube: this.youtube,
+    };
+  }
+  _changed() { this.emit('change', this.view()); }
+
+  configure(body) {
+    const s = settings();
+    if (typeof body.clientId === 'string') { s.clientId = body.clientId.trim().slice(0, 64); if (!s.clientId) s.refreshToken = null; }
+    store.save();
+    this._changed();
+    return this.view();
+  }
+
+  // ---- Spotify sign-in (PKCE, loopback redirect, no client secret) ----
+  authUrl() {
+    const s = settings();
+    if (!s.clientId) throw plain('Paste the Spotify client ID first.');
+    const state = b64url(crypto.randomBytes(16)), verifier = b64url(crypto.randomBytes(32));
+    this.pending.set(state, { verifier, at: Date.now() });
+    return ACCOUNTS() + '/authorize?' + form({
+      client_id: s.clientId, response_type: 'code', redirect_uri: this.redirectUri(), scope: SCOPES, state,
+      code_challenge_method: 'S256', code_challenge: b64url(crypto.createHash('sha256').update(verifier).digest()),
+    });
+  }
+
+  async finishSignIn(code, state) {
+    const p = this.pending.get(state);
+    this.pending.delete(state);
+    if (!p || Date.now() - p.at > 15 * 60000) throw plain('That sign-in link has expired. Start again from Settings.');
+    const t = await this._token({ grant_type: 'authorization_code', code, redirect_uri: this.redirectUri(), code_verifier: p.verifier });
+    const s = settings();
+    s.refreshToken = t.refresh_token;
+    this.access = { token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 };
+    try { const me = await this._api('GET', '/me'); s.account = me.display_name || me.id || ''; } catch (e) {}
+    store.save();
+    this.error = null;
+    this._changed();
+    this._schedule(500);
+  }
+
+  signOut() {
+    const s = settings();
+    s.refreshToken = null; s.account = ''; s.deviceId = '';
+    this.access = null; this.now = null; this.devices = [];
+    store.save();
+    this._changed();
+  }
+
+  async _token(params) {
+    const r = await net.request('POST', ACCOUNTS() + '/api/token', {
+      body: form(Object.assign({ client_id: settings().clientId }, params)),
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, timeout: 15000,
+    });
+    let j = null; try { j = JSON.parse(r.body); } catch (e) {}
+    if (r.status !== 200 || !j) {
+      if (j && j.error === 'invalid_grant' && params.grant_type === 'refresh_token') { settings().refreshToken = null; store.save(); throw plain('Spotify signed the hub out. Sign in again in Settings, Music.'); }
+      throw plain('Spotify login failed: ' + ((j && (j.error_description || j.error)) || 'HTTP ' + r.status));
+    }
+    return j;
+  }
+
+  async _bearer() {
+    const s = settings();
+    if (!s.refreshToken) throw plain('Spotify isn\'t connected yet. Set it up in Settings, Music.');
+    if (!this.access || Date.now() > this.access.until) {
+      const t = await this._token({ grant_type: 'refresh_token', refresh_token: s.refreshToken });
+      if (t.refresh_token) { s.refreshToken = t.refresh_token; store.save(); }
+      this.access = { token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 };
+    }
+    return this.access.token;
+  }
+
+  // Returns parsed JSON ({} for empty answers). Throws errors with .status.
+  async _api(method, path, body) {
+    const token = await this._bearer();
+    const r = await net.request(method, API() + path, {
+      body: body === undefined ? undefined : JSON.stringify(body), timeout: 10000,
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+    });
+    if (r.status === 429) throw plain('Spotify says to slow down. Try again in a few seconds.');
+    if (r.status >= 200 && r.status < 300) { try { return r.body ? JSON.parse(r.body) : {}; } catch (e) { return {}; } }
+    let j = {}; try { j = JSON.parse(r.body); } catch (e) {}
+    const reason = j.error && j.error.reason;
+    const e = new Error((j.error && j.error.message) || 'Spotify said ' + r.status);
+    e.status = r.status; e.reason = reason;
+    throw e;
+  }
+
+  // ---- Now playing ----
+  _schedule(ms) {
+    clearTimeout(this.pollTimer);
+    if (!this.signedIn()) return;
+    this.pollTimer = setTimeout(() => this.refresh().catch(() => null), ms);
+    if (this.pollTimer.unref) this.pollTimer.unref();
+  }
+
+  async refresh() {
+    if (!this.signedIn()) return;
+    try {
+      const r = await net.request('GET', API() + '/me/player', { timeout: 10000, headers: { Authorization: 'Bearer ' + await this._bearer() } });
+      let next = null;
+      if (r.status === 200 && r.body) {
+        const j = JSON.parse(r.body), it = j.item;
+        if (it) {
+          const imgs = (it.album && it.album.images) || (it.images) || [];
+          next = {
+            title: it.name, artist: (it.artists || []).map((a) => a.name).join(', ') || (it.show && it.show.name) || '', album: it.album ? it.album.name : '',
+            art: (imgs.find((i) => i.width && i.width <= 400) || imgs[0] || {}).url || '', uri: it.uri, playing: !!j.is_playing,
+            progress: j.progress_ms || 0, duration: it.duration_ms || 0, at: Date.now(),
+            device: j.device ? j.device.name : '', volume: j.device ? j.device.volume_percent : null,
+          };
+        }
+      }
+      this.error = null;
+      const same = JSON.stringify(Object.assign({}, this.now, { progress: 0, at: 0 })) === JSON.stringify(Object.assign({}, next, { progress: 0, at: 0 }));
+      this.now = next;
+      if (!same || (next && next.playing)) this._changed();
+    } catch (e) {
+      if (this.error !== e.message) { this.error = e.message; this._changed(); }
+    }
+    this._schedule(this.now && this.now.playing ? POLL_PLAYING : POLL_IDLE);
+  }
+
+  async _devices() {
+    const j = await this._api('GET', '/me/player/devices');
+    this.devices = (j.devices || []).map((d) => ({ id: d.id, name: d.name, type: d.type, active: d.is_active }));
+    return j.devices || [];
+  }
+
+  // Start the Spotify app on this tablet (Termux can start apps), then wait for it to show up as a Connect device.
+  async _wakeApp() {
+    await new Promise((ok) => execFile('am', ['start', '-a', 'android.intent.action.VIEW', '-d', 'spotify:'], { timeout: 5000 }, () => ok()));
+    for (let i = 0; i < 8; i++) {
+      await new Promise((ok) => setTimeout(ok, 1500));
+      const list = await this._devices();
+      if (list.length) return list;
+    }
+    return [];
+  }
+
+  async _pickDevice() {
+    let list = await this._devices();
+    if (!list.length) list = await this._wakeApp();
+    if (!list.length) throw plain('I can\'t find Spotify on this tablet. Open the Spotify app once and make sure it\'s signed in.');
+    const s = settings();
+    const mine = list.find((d) => d.id === s.deviceId);
+    const active = list.find((d) => d.is_active);
+    const local = list.find((d) => /smartphone|tablet/i.test(d.type));
+    return mine || active || local || list[0];
+  }
+
+  // ---- Playing ----
+  async _find(query) {
+    const q = norm(query);
+    const wantPlaylist = /\b(playlist|mix)\b/.test(q);
+    const wantAlbum = /\balbum\b/.test(q);
+    const clean = query.replace(/\b(playlist|album)\b/ig, '').trim() || query;
+    const byM = /^(.+?)\s+by\s+(.+)$/i.exec(clean);
+    const term = byM ? 'track:' + byM[1] + ' artist:' + byM[2] : clean;
+    const types = wantPlaylist ? 'playlist' : wantAlbum ? 'album' : 'track,artist,playlist';
+    const j = await this._api('GET', '/search?' + form({ q: term, type: types, limit: 5 }));
+    const tracks = (j.tracks && j.tracks.items) || [], artists = (j.artists && j.artists.items) || [], lists = ((j.playlists && j.playlists.items) || []).filter(Boolean), albums = (j.albums && j.albums.items) || [];
+    if (wantPlaylist && lists[0]) return { context: lists[0].uri, said: lists[0].name };
+    if (wantAlbum && albums[0]) return { context: albums[0].uri, said: albums[0].name + ' by ' + (albums[0].artists[0] || {}).name };
+    // "play Taylor Swift" -> the artist's top tracks; "play Shake It Off" -> that track.
+    const artist = artists.find((a) => norm(a.name) === norm(clean)) || null;
+    if (artist) return { context: artist.uri, said: artist.name };
+    if (tracks[0]) return { uris: [tracks[0].uri], said: tracks[0].name + ' by ' + tracks[0].artists[0].name };
+    if (artists[0]) return { context: artists[0].uri, said: artists[0].name };
+    if (lists[0]) return { context: lists[0].uri, said: lists[0].name };
+    if (byM) return this._find(byM[1]);
+    return null;
+  }
+
+  async playSpotify(query) {
+    const hit = await this._find(query);
+    if (!hit) throw plain('I couldn\'t find "' + query + '" on Spotify.');
+    const body = hit.uris ? { uris: hit.uris } : { context_uri: hit.context };
+    const dev = await this._pickDevice();
+    const send = () => this._api('PUT', '/me/player/play?device_id=' + encodeURIComponent(dev.id), body);
+    try { await send(); } catch (e) {
+      if (e.status === 404) { // the device is asleep: wake it with a transfer, then try again
+        await this._api('PUT', '/me/player', { device_ids: [dev.id], play: false }).catch(() => null);
+        await new Promise((ok) => setTimeout(ok, 1200));
+        try { await send(); } catch (e2) { throw this._friendly(e2); }
+      } else throw this._friendly(e);
+    }
+    settings().deviceId = dev.id; store.save();
+    this.youtube.current = null;
+    this.lastAsk = Date.now();
+    this._schedule(1200);
+    return { said: hit.said, device: dev.name };
+  }
+
+  _friendly(e) {
+    if (e.reason === 'PREMIUM_REQUIRED' || (e.status === 403 && /premium/i.test(e.message))) return plain('Spotify needs a Premium account to be controlled from the hub.');
+    if (e.status === 404) return plain('Spotify isn\'t awake on this tablet. Open the Spotify app once, then ask again.');
+    if (e.status === 401 || e.status === 403) return plain('Spotify wants you to sign in again: Settings, Music.');
+    return e;
+  }
+
+  async control(action) {
+    if (action === 'youtube-stop') { this.youtube.current = null; this._changed(); return 'YouTube stopped.'; }
+    if (action === 'whats-playing') {
+      await this.refresh();
+      return this.now && this.now.playing ? 'This is ' + this.now.title + ' by ' + this.now.artist + '.' : 'Nothing is playing right now.';
+    }
+    if (!this.signedIn()) throw plain('Spotify isn\'t connected yet. Set it up in Settings, Music.');
+    try {
+      if (action === 'pause') await this._api('PUT', '/me/player/pause');
+      else if (action === 'resume') await this._api('PUT', '/me/player/play');
+      else if (action === 'next') await this._api('POST', '/me/player/next');
+      else if (action === 'previous') await this._api('POST', '/me/player/previous');
+      else if (action === 'louder' || action === 'quieter') {
+        if (!this.now) await this.refresh();
+        const cur = this.now && this.now.volume != null ? this.now.volume : 50;
+        await this._api('PUT', '/me/player/volume?volume_percent=' + Math.max(0, Math.min(100, cur + (action === 'louder' ? 15 : -15))));
+      } else throw plain('I don\'t know how to do that with music.');
+    } catch (e) { throw this._friendly(e); }
+    this.lastAsk = Date.now();
+    this._schedule(700);
+    return { pause: 'Paused.', resume: 'Playing.', next: 'Skipping.', previous: 'Going back.', louder: 'Turned up.', quieter: 'Turned down.' }[action];
+  }
+
+  // ---- YouTube ----
+  async searchYoutube(query) {
+    query = String(query || '').trim().slice(0, 120);
+    if (!query) throw plain('What should I search YouTube for?');
+    const r = await net.request('GET', YT_SEARCH() + '?' + form({ search_query: query, hl: 'en' }), {
+      timeout: 10000, headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36', 'Accept-Language': 'en' },
+    });
+    if (r.status !== 200) throw plain('YouTube didn\'t answer (' + r.status + ').');
+    const m = /var ytInitialData = (\{.+?\});<\/script>/s.exec(r.body);
+    if (!m) throw plain('I couldn\'t read YouTube\'s search results.');
+    const out = [];
+    const walk = (o) => {
+      if (!o || typeof o !== 'object' || out.length >= 12) return;
+      if (o.videoRenderer && o.videoRenderer.videoId) {
+        const v = o.videoRenderer;
+        out.push({
+          id: v.videoId, title: ((v.title && v.title.runs) || []).map((x) => x.text).join(''),
+          channel: ((v.ownerText && v.ownerText.runs) || [{}])[0].text || '', length: (v.lengthText && v.lengthText.simpleText) || (v.badges ? 'live' : ''),
+          thumb: 'https://i.ytimg.com/vi/' + v.videoId + '/mqdefault.jpg',
+        });
+        return;
+      }
+      for (const k of Object.keys(o)) walk(o[k]);
+    };
+    walk(JSON.parse(m[1]));
+    return out;
+  }
+
+  async playYoutube(query) {
+    const results = await this.searchYoutube(query);
+    this.youtube.query = query; this.youtube.results = results; this.youtube.error = null;
+    if (!results.length) { this._changed(); throw plain('I couldn\'t find "' + query + '" on YouTube.'); }
+    if (this.now && this.now.playing) this.control('pause').catch(() => null);
+    this.youtube.current = Object.assign({ at: Date.now() }, results[0]);
+    this._changed();
+    return results[0];
+  }
+
+  setYoutube(id) {
+    const v = this.youtube.results.find((x) => x.id === id) || (/^[\w-]{11}$/.test(id) ? { id, title: '', channel: '', thumb: '' } : null);
+    if (!v) throw plain('That video isn\'t in the list.');
+    this.youtube.current = Object.assign({ at: Date.now() }, v);
+    this._changed();
+  }
+
+  // ---- Voice / Claude entry points ----
+  // Returns { reply, show } or null when it isn't a music/video request.
+  async handle(text, opts = {}) {
+    const m = typeof text === 'string' ? match(text) : text;
+    if (!m) return null;
+    const r = await this._handle(m, opts);
+    if (r && r.show) this.emit('show', r.show);
+    return r;
+  }
+
+  async _handle(m, opts) {
+    if (m.kind === 'control') {
+      // "pause" / "next" alone belong to the speakers unless music from the hub is on.
+      if (m.bare && !(this.now && (this.now.playing || Date.now() - this.lastAsk < 30 * 60000))) return null;
+      if (m.action !== 'youtube-stop' && m.action !== 'whats-playing' && !this.signedIn()) return null;
+      return { reply: await this.control(m.action) };
+    }
+    if (m.kind === 'open') return { reply: m.service === 'youtube' ? 'Here\'s YouTube.' : 'Here\'s your music.', show: m.service === 'youtube' ? 'youtube' : 'music' };
+    // "play X": YouTube when asked for, otherwise Spotify (or YouTube if Spotify isn't set up and the caller allows a fallback)
+    const service = m.service || (this.signedIn() ? 'spotify' : (opts.fallback === false ? 'spotify' : 'youtube'));
+    if (service === 'youtube') {
+      const v = await this.playYoutube(m.query);
+      return { reply: 'Playing ' + v.title + ' on YouTube.', show: 'youtube' };
+    }
+    const r = await this.playSpotify(m.query);
+    return { reply: 'Playing ' + r.said + ' on Spotify.', show: 'music' };
+  }
+
+  // Tools for the Claude assistant (core/assistant.js adds these to its list).
+  tools() {
+    return [{
+      name: 'play_media',
+      description: 'Play music on Spotify, or a video on YouTube, on this tablet. "Play Shake It Off" / "play some Taylor Swift" / "play my chill playlist" → service spotify. "Show me a video of…" or when YouTube is named → service youtube. Also pause, resume, next, previous, louder, quieter, and "what\'s playing".',
+      input_schema: {
+        type: 'object',
+        properties: {
+          service: { type: 'string', enum: ['spotify', 'youtube'] },
+          query: { type: 'string', description: 'Song, artist, album, playlist or video to find. Leave out for the controls.' },
+          control: { type: 'string', enum: ['pause', 'resume', 'next', 'previous', 'louder', 'quieter', 'whats-playing', 'youtube-stop'] },
+        },
+      },
+    }];
+  }
+
+  async runTool(name, input) {
+    if (name !== 'play_media') throw new Error('Unknown tool ' + name);
+    const m = input.control ? { kind: 'control', action: input.control } : { kind: 'play', query: String(input.query || '').trim(), service: input.service || null };
+    if (m.kind === 'play' && !m.query) throw new Error('Say what to play');
+    const r = await this.handle(m, { fallback: false });
+    return { done: r.reply, show: r.show };
+  }
+
+  // ---- HTTP (called from server.js; returns true when it handled the request) ----
+  async http(req, res, u, p, readBody, send) {
+    if (p === '/oauth/spotify' && req.method === 'GET') {
+      let msg;
+      try {
+        if (u.searchParams.get('error')) throw new Error('Spotify sign-in was cancelled (' + u.searchParams.get('error') + ')');
+        await this.finishSignIn(u.searchParams.get('code'), u.searchParams.get('state'));
+        msg = '<h1>Spotify connected ✓</h1><p>You can close this tab and go back to the hub.</p>';
+      } catch (e) { msg = '<h1>Sign-in didn\'t work</h1><p>' + String(e.message).replace(/</g, '&lt;') + '</p>'; }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><meta name=viewport content="width=device-width"><body style="font:18px sans-serif;padding:30px;color:#18212b">' + msg + '</body>');
+      return true;
+    }
+    const m = /^\/api\/media\/(settings|signin|signout|control|play|youtube-search|youtube-play|refresh)$/.exec(p);
+    if (!m || req.method !== 'POST') return false;
+    const body = await readBody(req);
+    try {
+      let out = {};
+      switch (m[1]) {
+        case 'settings': this.configure(body); break;
+        case 'signin': out.url = this.authUrl(); break;
+        case 'signout': this.signOut(); break;
+        case 'refresh': await this.refresh(); break;
+        case 'control': out.reply = await this.control(String(body.action || '')); break;
+        case 'play': { const r = await this.handle({ kind: 'play', query: String(body.query || '').trim().slice(0, 200), service: body.service === 'youtube' ? 'youtube' : 'spotify' }, { fallback: false }); out.reply = r.reply; break; }
+        case 'youtube-search': this.youtube.results = await this.searchYoutube(body.query); this.youtube.query = String(body.query).slice(0, 120); this._changed(); break;
+        case 'youtube-play': this.setYoutube(String(body.id || '')); break;
+      }
+      send(res, 200, Object.assign({ ok: true }, out));
+    } catch (e) { send(res, 400, { ok: false, error: e.message }); }
+    return true;
+  }
+}
+
+module.exports = { Media, match };

@@ -173,6 +173,12 @@ It needs your own free Google "app" so the hub can sign in. One-time setup, abou
 7. Choose which calendars to show and the name of the shopping list (default "Shopping"; the hub makes it if it doesn't
    exist).
 
+## Music (Spotify) and YouTube
+
+Say "Hey Nova, play Shake It Off", "play some Taylor Swift" or "play my chill playlist" and it plays in the Spotify app on the tablet, with a now-playing card on the Home page and a Music tab (pause, skip, volume). "Pause", "skip", "louder" and "what's playing" work too. "Play baby shark on YouTube" opens it in the YouTube tab, which also has its own search.
+
+Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on the tablet**, and a free Spotify developer app (one-off): at developer.spotify.com/dashboard create an app with redirect URI `http://127.0.0.1:8080/oauth/spotify` and Web API ticked, paste its Client ID under Settings → Music, then tap Sign in with Spotify. The hub controls the Spotify app through Spotify's Web API (Spotify Connect), which is more dependable than playing audio inside the browser (Spotify's own web player doesn't work on Android browsers). If the app is asleep the hub tries to start it. YouTube needs nothing: it uses YouTube's own embedded player, so a few videos that forbid embedding open in the YouTube app instead. Code: `core/media.js`, `public/media.js`.
+
 ## Setting up particular devices
 
 - **Tapo plugs and bulbs:** tap any Tapo tile and enter the email and password you use in the Tapo app. You only do this once; every Tapo device then works. The password is turned into a login key on the tablet and isn't saved.

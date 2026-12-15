@@ -359,6 +359,8 @@ class Voice extends EventEmitter {
     if (yn !== null && mine) return this.confirm(mine[0], yn, text);
     if (mine) this.pending.delete(mine[0]); // something new instead of an answer counts as "no"
 
+    const mediaOut = await this._media(text, source);
+    if (mediaOut) return mediaOut;
     const intent = intents.parse(text, this.context());
     // The caller has something smarter for requests the built-in matcher doesn't know (Claude): hand those back untouched.
     if (onlyKnown && intent.intent === 'unknown' && !intent.reason && !intent.missing && !intent.suggestion) return { ok: false, unhandled: true, heard: text, speak: false };
@@ -373,6 +375,27 @@ class Voice extends EventEmitter {
     out.speak = settings().speak;
     this.emit('said', { source, heard: text, reply: out.reply, ok: out.ok !== false, confirm: !!out.confirm, at: Date.now() });
     console.log('[voice] "' + text + '" -> ' + intent.intent + ': ' + out.reply);
+    return out;
+  }
+
+  // "play <song>" / "play it on YouTube" / "pause the music": handled by core/media.js (null = not for it).
+  async _media(text, source) {
+    if (!this.media) return null;
+    const m = require('./media').match(text);
+    if (!m) return null;
+    if (m.kind === 'play' && !m.service) { // "play movie night" is a scene, not a song
+      const w = intents.normalise(m.query);
+      if (this.automation.list().scenes.some((x) => intents.normalise(x.name) === w)) return null;
+    }
+    let out;
+    try {
+      const r = await this.media.handle(m);
+      if (!r) return null;
+      out = { ok: true, reply: r.reply, show: r.show };
+    } catch (e) { out = { ok: false, reply: e.plain ? e.message : 'Sorry, that didn\'t work: ' + e.message }; }
+    out.heard = text; out.intent = 'media'; out.speak = settings().speak;
+    this.emit('said', { source, heard: text, reply: out.reply, ok: out.ok !== false, at: Date.now() });
+    console.log('[voice] "' + text + '" -> media: ' + out.reply);
     return out;
   }
 
