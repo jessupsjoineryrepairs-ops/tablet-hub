@@ -333,7 +333,7 @@
     if (state.sheetMode === 'account') { if (first) renderAccount(); return; } // never wipe what's being typed
     if (state.sheetMode === 'groups') { if (first || (!typing && !state.groupEdit)) renderGroups(); return; }
     if (state.sheetMode === 'automation') { if (first || (!typing && !state.autoEdit)) renderAutomation(); return; }
-    if (state.sheetMode === 'event') return;
+    if (state.sheetMode === 'event' || state.sheetMode === 'wx') return;
     var d = state.devices[state.openId];
     if (!d) { closeSheets(); return; }
     // Don't rebuild while someone is typing or dragging a slider.
@@ -1549,17 +1549,110 @@
     if (!d) { el.innerHTML = '<h3>Weather</h3><div class="empty-hint">' + esc(w.error || 'Loading…') + '</div>'; return; }
     var f = d.forecast || {}, u = d.units || {};
     var ic = f.icon === 'clear' && f.night ? 'night' : f.icon || 'partly';
-    var h = '<div class="w-now"><div class="w-icon">' + (WICON[ic] || WICON.cloud) + '</div>' +
+    var h = '<div class="w-now" data-wx="temp"><div class="w-icon">' + (WICON[ic] || WICON.cloud) + '</div>' +
       '<div class="w-temp">' + (d.temp != null ? Math.round(d.temp) : '–') + '<small>' + esc(u.temp || '°') + '</small></div>' +
       '<div class="w-side">' +       (f.high != null || f.low != null ? 'High <b>' + (f.high != null ? Math.round(f.high) + '°' : '–') + '</b> · Low <b>' + (f.low != null ? Math.round(f.low) + '°' : '–') + '</b><br>' : '') +
       (d.feelsLike != null ? 'Feels like ' + Math.round(d.feelsLike) + '°' : '') + '</div></div>';
     h += '<div class="w-grid">' +
-      '<div><b>' + r1(d.wind) + ' ' + esc(u.wind || '') + '</b>Wind ' + (d.windDir != null ? COMPASS[Math.round(d.windDir / 45) % 8] : '') + (d.gust ? ', gusts ' + Math.round(d.gust) : '') + '</div>' +
-      '<div><b>' + r1(d.rainToday) + ' ' + esc(u.rain || '') + '</b>Rain today</div>' +
-      '<div><b>' + (d.humidity != null ? Math.round(d.humidity) + '%' : '–') + '</b>Humidity</div>' +
+      '<div data-wx="gust"><b>' + r1(d.wind) + ' ' + esc(u.wind || '') + '</b>Wind ' + (d.windDir != null ? COMPASS[Math.round(d.windDir / 45) % 8] : '') + (d.gust ? ', gusts ' + Math.round(d.gust) : '') + '</div>' +
+      '<div data-wx="rain"><b>' + r1(d.rainToday) + ' ' + esc(u.rain || '') + '</b>Rain today</div>' +
+      '<div data-wx="hum"><b>' + (d.humidity != null ? Math.round(d.humidity) + '%' : '–') + '</b>Humidity</div>' +
       '</div>';
     el.innerHTML = h;
   }
+
+  // ---------- Weather detail: today's readings as a chart and a table (like Weather Underground) ----------
+  var WX = {
+    temp: { label: 'Temperature', key: 'temp', unit: function (u) { return u.temp || '°'; }, mode: 'max', lo: true },
+    gust: { label: 'Wind gust', key: 'gust', unit: function (u) { return u.wind || ''; }, mode: 'max', zero: true },
+    wind: { label: 'Wind speed', key: 'wind', unit: function (u) { return u.wind || ''; }, mode: 'max', zero: true },
+    rain: { label: 'Rainfall', key: 'rain', unit: function (u) { return u.rain || ''; }, mode: 'last', zero: true, extra: 'rate' },
+    rate: { label: 'Rain rate', key: 'rate', unit: function (u) { return (u.rain || '') + '/h'; }, mode: 'max', zero: true },
+    hum: { label: 'Humidity', key: 'hum', unit: function () { return '%'; }, mode: 'max', lo: true },
+    press: { label: 'Pressure', key: 'press', unit: function (u, w) { return w === 'e' ? 'inHg' : 'hPa'; }, mode: 'max', lo: true },
+    uv: { label: 'UV', key: 'uv', unit: function () { return ''; }, mode: 'max', zero: true },
+    solar: { label: 'Solar', key: 'solar', unit: function () { return 'W/m²'; }, mode: 'max', zero: true }
+  };
+  function openWeatherDetail(metric) {
+    closeSheets();
+    state.sheetMode = 'wx'; state.openId = '_'; state.wx = { metric: metric, points: null };
+    $('sheet').className = 'sheet';
+    renderWx();
+    loadWx();
+    liveTimer = setInterval(loadWx, 60000);
+  }
+  function loadWx() {
+    fetch('/api/weather/history').then(function (r) { return r.json(); }).then(function (j) {
+      if (state.sheetMode !== 'wx') return;
+      state.wx.points = j.points || []; renderWx();
+    }, function () {});
+  }
+  function wxChart(pts, m, unit, peak) {
+    var W = 640, H = 220, L = 44, R = 12, T = 14, B = 26;
+    var d0 = new Date(); d0.setHours(0, 0, 0, 0); var t0 = d0.getTime(), t1 = t0 + 86400000;
+    var vals = pts.map(function (p) { return p[m.key]; });
+    var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+    if (m.zero) min = 0;
+    if (max === min) max = min + 1;
+    var pad = m.zero ? 0 : (max - min) * 0.1; if (!m.zero) { min -= pad; max += pad; } else max *= 1.1;
+    function X(t) { return L + (t - t0) / (t1 - t0) * (W - L - R); }
+    function Y(v) { return T + (1 - (v - min) / (max - min)) * (H - T - B); }
+    var g = '';
+    for (var i = 0; i <= 4; i++) {
+      var v = min + (max - min) * i / 4, y = Y(v);
+      g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" class="wx-grid"/><text x="' + (L - 6) + '" y="' + (y + 4) + '" text-anchor="end" class="wx-ax">' + (Math.abs(max - min) < 6 ? Math.round(v * 10) / 10 : Math.round(v)) + '</text>';
+    }
+    for (var hr = 0; hr <= 24; hr += 6) g += '<text x="' + X(t0 + hr * 3600000) + '" y="' + (H - 6) + '" text-anchor="middle" class="wx-ax">' + (hr % 24 === 0 ? (hr ? '24:00' : '0:00') : hr + ':00') + '</text>';
+    var path = pts.map(function (p, k) { return (k ? 'L' : 'M') + X(p.t).toFixed(1) + ' ' + Y(p[m.key]).toFixed(1); }).join('');
+    var area = path + 'L' + X(pts[pts.length - 1].t).toFixed(1) + ' ' + Y(min) + 'L' + X(pts[0].t).toFixed(1) + ' ' + Y(min) + 'Z';
+    var pk = '';
+    if (peak) {
+      var px = X(peak.t), py = Y(peak[m.key]), anchor = px > W - 90 ? 'end' : px < L + 90 ? 'start' : 'middle';
+      pk = '<line x1="' + px + '" x2="' + px + '" y1="' + py + '" y2="' + Y(min) + '" class="wx-peakline"/><circle cx="' + px + '" cy="' + py + '" r="6" class="wx-peakdot"/>' +
+        '<text x="' + px + '" y="' + (py - 12) + '" text-anchor="' + anchor + '" class="wx-peaktxt">' + r1(peak[m.key]) + ' ' + esc(unit) + ' · ' + hm(new Date(peak.t)) + '</text>';
+    }
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" class="wx-chart">' + g + '<path d="' + area + '" class="wx-area"/><path d="' + path + '" class="wx-line"/>' + pk + '</svg>';
+  }
+  function renderWx() {
+    var w = state.wx, wd = (state.weather && state.weather.data) || {}, u = wd.units || {}, units = (state.weatherSettings || {}).units || 'm';
+    var m = WX[w.metric], unit = m.unit(u, units);
+    var tabs = ['temp', 'gust', 'wind', 'rain', 'hum', 'press', 'uv', 'solar'];
+    var h = '<h2>Weather today</h2><div class="sub">' + esc(wd.station || 'Your station') + ' · ' + new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) + '</div>' +
+      '<div class="wx-tabs">' + tabs.map(function (k) { var kk = k === w.metric || (w.metric === 'rate' && k === 'rain'); return '<button data-wxm="' + k + '" class="' + (kk ? 'sel' : '') + '">' + esc(WX[k].label) + '</button>'; }).join('') + '</div>';
+    var pts = (w.points || []).filter(function (p) { return p[m.key] != null; });
+    if (!w.points) return void ($('sheetBody').innerHTML = h + '<div class="empty-hint">Loading…</div>');
+    if (!pts.length) return void ($('sheetBody').innerHTML = h + '<div class="empty-hint">No readings for today yet. They fill in as the station reports.</div>');
+    var peak = pts[0];
+    pts.forEach(function (p) { if (p[m.key] > peak[m.key]) peak = p; });
+    var low = pts[0]; pts.forEach(function (p) { if (p[m.key] < low[m.key]) low = p; });
+    var cur = pts[pts.length - 1];
+    var stats = [['Now', r1(cur[m.key]) + ' ' + unit, hm(new Date(cur.t))]];
+    if (m.mode === 'last') stats = [['Total today', r1(cur[m.key]) + ' ' + unit, 'so far']];
+    else stats.push([m.key === 'temp' ? 'High' : 'Peak', r1(peak[m.key]) + ' ' + unit, 'at ' + hm(new Date(peak.t))]);
+    if (m.lo) stats.push(['Low', r1(low[m.key]) + ' ' + unit, 'at ' + hm(new Date(low.t))]);
+    if (m.mode === 'last') {
+      var rp = pts[0]; pts.forEach(function (p) { if ((p.rate || 0) > (rp.rate || 0)) rp = p; });
+      stats.push(['Heaviest rate', r1(rp.rate || 0) + ' ' + esc(u.rain || '') + '/h', 'at ' + hm(new Date(rp.t))]);
+    }
+    h += '<div class="wx-stats">' + stats.map(function (x) { return '<div><span>' + x[0] + '</span><b>' + x[1] + '</b><small>' + x[2] + '</small></div>'; }).join('') + '</div>';
+    h += wxChart(pts, m, unit, m.mode === 'last' ? null : peak);
+    var rows = pts.slice().reverse();
+    h += '<div class="wx-table"><div class="wx-tr wx-th"><span>Time</span><span>' + esc(m.label) + ' (' + esc(unit) + ')</span>' + (m.extra ? '<span>Rate</span>' : '') + '</div>' +
+      rows.map(function (p) {
+        return '<div class="wx-tr' + (p === peak && m.mode !== 'last' ? ' peak' : '') + '"><span>' + hm(new Date(p.t)) + '</span><span>' + r1(p[m.key]) + (p === peak && m.mode !== 'last' ? ' ★' : '') + '</span>' + (m.extra ? '<span>' + r1(p[m.extra] || 0) + '</span>' : '') + '</div>';
+      }).join('') + '</div>';
+    var sc = $('sheetBody').scrollTop;
+    $('sheetBody').innerHTML = h;
+    $('sheetBody').scrollTop = sc;
+  }
+  $('weatherCard').addEventListener('click', function (e) {
+    var t = e.target.closest('[data-wx]');
+    if (t) openWeatherDetail(t.getAttribute('data-wx'));
+  });
+  $('sheetBody').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-wxm]');
+    if (b && state.sheetMode === 'wx') { state.wx.metric = b.getAttribute('data-wxm'); renderWx(); }
+  });
 
   // Next events and the shopping count on the home page
   function eventStart(e) { return e.allDay ? new Date(e.start + 'T00:00:00') : new Date(e.start); }

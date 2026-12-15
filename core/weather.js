@@ -37,6 +37,31 @@ class Weather extends EventEmitter {
     this.error = null;
     this.timer = null;
     this.lastForecast = 0;
+    this.hist = []; this.histDay = ''; this.lastHist = 0; this.live = [];
+  }
+
+  // Today's readings for the detail charts: the station's own 5-minute history from Weather Underground
+  // (fetched every 10 minutes), plus each live reading we take in between.
+  historyView() {
+    const last = this.hist.length ? this.hist[this.hist.length - 1].t : 0;
+    return { day: this.histDay, points: this.hist.concat(this.live.filter((p) => p.t > last)) };
+  }
+
+  async fetchHistory(s, q) {
+    const now = new Date();
+    const day = now.getFullYear() + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0');
+    if (day !== this.histDay) { this.hist = []; this.live = []; this.histDay = day; this.lastHist = 0; }
+    if (Date.now() - this.lastHist < 10 * 60000) return;
+    this.lastHist = Date.now();
+    try {
+      const r = await net.request('GET', API + '/v2/pws/history/all?numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + '&date=' + day + q, { timeout: 15000 });
+      if (r.status !== 200) return;
+      const key = UNIT_KEY[s.units];
+      this.hist = (JSON.parse(r.body).observations || []).map((o) => {
+        const u = o[key] || {};
+        return { t: Date.parse(o.obsTimeUtc), temp: u.tempAvg, wind: u.windspeedAvg, gust: u.windgustHigh, rain: u.precipTotal, rate: u.precipRate, hum: o.humidityAvg, press: u.pressureMax, dew: u.dewptAvg, uv: o.uvHigh, solar: o.solarRadiationHigh };
+      }).filter((p) => p.t);
+    } catch (e) { /* the charts still fill in from live readings */ }
   }
 
   publicSettings() {
@@ -95,6 +120,12 @@ class Weather extends EventEmitter {
         } catch (e) { /* forecast is a nice-to-have */ }
       }
       d.forecast = this.forecast || null;
+      const t = Date.parse(o.obsTimeUtc) || Date.now();
+      if (!this.live.length || this.live[this.live.length - 1].t < t) {
+        this.live.push({ t, temp: u.temp, wind: u.windSpeed, gust: u.windGust, rain: u.precipTotal, rate: u.precipRate, hum: o.humidity, press: u.pressure, dew: u.dewpt, uv: o.uv, solar: o.solarRadiation });
+        if (this.live.length > 1500) this.live.shift();
+      }
+      await this.fetchHistory(s, q);
       this.data = d;
       this.error = null;
     } catch (e) {
@@ -106,7 +137,7 @@ class Weather extends EventEmitter {
   start() {
     clearInterval(this.timer);
     this.refresh();
-    this.timer = setInterval(() => this.refresh(), 65000); // Weather Underground allows 1,500 calls a day per key and the station only uploads about once a minute, so faster polling gains nothing the forecast is fetched separately, every 30 minutes;
+    this.timer = setInterval(() => this.refresh(), 70000); // Weather Underground allows 1,500 calls a day per key and the station only uploads about once a minute, so faster polling gains nothing the forecast is fetched separately, every 30 minutes;
   }
 }
 

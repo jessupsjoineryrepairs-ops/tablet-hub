@@ -371,6 +371,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true, count: photos.addLocal(Buffer.concat(chunks)) });
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
+    if (p === '/api/weather/history') return send(res, 200, weather.historyView());
     m = /^\/api\/photos\/(add|remove|settings|sync)$/.exec(p);
     if (m && req.method === 'POST') {
       const body = await readBody(req);
