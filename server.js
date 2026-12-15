@@ -566,7 +566,10 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith('/api/')) return send(res, 404, { error: 'Unknown API' });
     return serveStatic(req, res, p);
   } catch (e) {
+    // A bad or oversized request body is the caller's mistake, not a hub fault: answer it quietly.
+    if (e && (e.message === 'Bad JSON' || e.message === 'Too big')) return send(res, e.message === 'Too big' ? 413 : 400, { ok: false, error: e.message === 'Too big' ? 'That request is too big' : 'Bad JSON' });
     console.error(e);
+    if (res.headersSent) return res.end();
     return send(res, 500, { error: e.message });
   }
 });
