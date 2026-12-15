@@ -56,17 +56,17 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
 
   await t.test('Twinkly on/off, colour, effects', async () => {
     const tw = sim.devices['127.0.0.10'];
-    await act('twinkly-98f4ab123456', 'power', false);
+    await act('twinkly-tree', 'power', false);
     assert.strictEqual(tw.mode, 'off');
-    await act('twinkly-98f4ab123456', 'power', true);
+    await act('twinkly-tree', 'power', true);
     assert.strictEqual(tw.mode, 'movie');
-    await act('twinkly-98f4ab123456', 'color', '#0000ff');
+    await act('twinkly-tree', 'color', '#0000ff');
     assert.deepStrictEqual(tw.color, [0, 0, 255]);
     assert.strictEqual(tw.mode, 'color');
-    await act('twinkly-98f4ab123456', 'effect', 'effect:3');
+    await act('twinkly-tree', 'effect', 'effect:3');
     assert.strictEqual(tw.effect, 3);
     tw.token = 'expired'; // the hub must log in again by itself
-    const r = await act('twinkly-98f4ab123456', 'brightness', 20);
+    const r = await act('twinkly-tree', 'brightness', 20);
     assert.ok(r.ok);
     assert.strictEqual(tw.brightness, 20);
   });
@@ -332,12 +332,12 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
   });
 
   await t.test('scenes: save how devices are now, run it later; schedules are saved', async () => {
-    await act('twinkly-98f4ab123456', 'color', '#ff0000');
+    await act('twinkly-tree', 'color', '#ff0000');
     await act('sensibo-P1', 'climate', { on: true, mode: 'heat', targetTemperature: 23 });
-    const r = await j('POST', '/api/scenes', { name: 'Evening', deviceIds: ['twinkly-98f4ab123456', 'sensibo-P1'] });
+    const r = await j('POST', '/api/scenes', { name: 'Evening', deviceIds: ['twinkly-tree', 'sensibo-P1'] });
     assert.ok(r.ok, r.error);
     assert.deepStrictEqual(r.scene.actions.map((x) => x.action), ['power', 'brightness', 'color', 'climate']);
-    await act('twinkly-98f4ab123456', 'power', false);
+    await act('twinkly-tree', 'power', false);
     await act('sensibo-P1', 'power', false);
     const run = await j('POST', '/api/scenes/' + r.scene.id + '/run');
     assert.ok(run.ok, JSON.stringify(run));
@@ -347,7 +347,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     const sch = await j('POST', '/api/schedules', { name: 'Evening lights', time: '18:00', days: [0, 6], sceneId: r.scene.id });
     assert.ok(sch.ok, sch.error);
     const ms = await j('POST', '/api/schedules', { name: 'Tree glow', time: '17:30', days: [1], steps: [
-      { deviceId: 'twinkly-98f4ab123456', action: 'power', value: true }, { deviceId: 'twinkly-98f4ab123456', action: 'brightness', value: 40 }] });
+      { deviceId: 'twinkly-tree', action: 'power', value: true }, { deviceId: 'twinkly-tree', action: 'brightness', value: 40 }] });
     assert.ok(ms.ok && ms.schedule.steps.length === 2, 'a light schedule can switch on and dim');
     await j('POST', '/api/schedules/' + ms.schedule.id + '/delete');
     const bad = await j('POST', '/api/schedules', { name: 'x', time: '25:00', sceneId: r.scene.id });
@@ -366,7 +366,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     r = await j('POST', '/api/assistant/settings', { apiKey: 'test-anthropic-key', speak: false });
     assert.ok(r.configured);
     await act('sensibo-P1', 'power', false);
-    await act('twinkly-98f4ab123456', 'power', false);
+    await act('twinkly-tree', 'power', false);
 
     r = await j('POST', '/api/assistant/chat', { conv: 't1', text: 'Put the heat pump to 22 and the tree on' });
     assert.ok(r.ok, r.error);
@@ -587,7 +587,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.strictEqual(vocab.name, 'Bruno');
     for (const w of ['bruno', 'twinkly', 'snowfall', 'evening', 'heat', 'nappies']) assert.ok(vocab.words.includes(w), 'vocab has ' + w);
 
-    await act('twinkly-98f4ab123456', 'power', true);
+    await act('twinkly-tree', 'power', true);
     r = await say('turn off the twinkly tree');
     assert.ok(r.ok, r.reply);
     assert.strictEqual(tw.mode, 'off');

@@ -53,6 +53,8 @@ registry.setOffKinds(store.load().settings.offKinds);
   const db = store.load();
   if (!db.settings.treeV1) { db.settings.offBrands = (db.settings.offBrands || []).filter((b) => b !== 'twinkly'); db.settings.treeV1 = true; store.save(); registry.setOff(db.settings.offBrands); }
 }
+// Twinkly lights other than the Christmas tree are no longer part of the hub at all: remove any added before.
+for (const d of registry.list()) if (d.adapter === 'twinkly' && d.id !== 'twinkly-tree') registry._drop(d.id);
 registry.tree = new Tree(registry, adapters);
 registry.fx = new Fx(registry, registry.tree);
 const automation = new Automation(registry);
@@ -189,6 +191,7 @@ function snapshotState() {
     timers: timers.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
     live: live.view(), security: { pin: security.hasPin() },
     weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(), media: media.view(),
+    twinklyOthers: adapters.twinkly.others ? adapters.twinkly.others() : [],
     brands: Object.values(adapters).filter((a) => a.name && a.label && !a.account).map((a) => ({ name: a.name, label: a.label })),
     accounts: Object.values(adapters).filter((a) => a.account).map((a) => ({
       name: a.name, label: a.label, connected: a.isConnected(), fields: a.loginFields, help: a.help || null,
@@ -266,6 +269,14 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (p === '/api/tree/add' && req.method === 'POST') {
+      const body = await readBody(req);
+      const db = store.load();
+      db.settings.treeStrings = Array.from(new Set((db.settings.treeStrings || []).concat(String(body.id || '')))).filter(Boolean).slice(0, 12);
+      store.save();
+      runScan();
+      return send(res, 200, { ok: true });
+    }
     if (p === '/api/scan' && req.method === 'POST') { runScan(); return send(res, 202, { ok: true }); }
 
     let m = /^\/api\/devices\/([^/]+)\/action$/.exec(p);

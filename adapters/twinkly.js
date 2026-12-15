@@ -60,9 +60,34 @@ async function fromGestalt(ip, port) {
   };
 }
 
+const store = require('../core/store');
+
+const TREE_ID = 'twinkly-tree';
+// Strings that are not part of the Christmas tree. Never added to the hub (talking to them is what glitched shows);
+// kept here only so Settings can offer "Add to the tree" for a string that doesn't have "tree" in its name.
+const others = new Map();
+
+function isTree(g) {
+  const extra = store.load().settings.treeStrings || [];
+  return /tree/i.test(g.name || '') || extra.includes(g.id);
+}
+
+// Every string of the tree is addressed through a small stand-in device that carries its own id and address.
+function strings(dev) { return ((dev.info && dev.info.strings) || []).map((x) => ({ id: x.id, ip: x.ip, port: x.port, config: {}, state: {} })); }
+
+async function fanOut(dev, fn) {
+  const list = strings(dev);
+  if (!list.length) throw new Error('No tree strings found yet');
+  const res = await Promise.allSettled(list.map(fn));
+  const ok = res.filter((r) => r.status === 'fulfilled');
+  if (!ok.length) throw res[0].reason;
+  return ok[0].value;
+}
+
 module.exports = {
   name: 'twinkly',
   label: 'Twinkly',
+  others: () => Array.from(others.values()),
 
   async discover(ctx) {
     const replies = await net.udpCollect({
@@ -71,60 +96,64 @@ module.exports = {
       wait: 2000,
       filter: (m) => m.length > 6 && m.toString('latin1', 4, 6) === 'OK',
     });
-    const found = [];
+    const all = new Map();
     for (const r of replies) {
       // First 4 bytes are the device's IP, reversed.
       const ip = [r.msg[3], r.msg[2], r.msg[1], r.msg[0]].join('.');
-      try { const d = await fromGestalt(ip === '0.0.0.0' ? r.address : ip); if (d) found.push(d); } catch (e) {}
+      try { const d = await fromGestalt(ip === '0.0.0.0' ? r.address : ip); if (d) all.set(d.id, d); } catch (e) {}
     }
-    return found;
+    const tree = [];
+    others.clear();
+    for (const d of all.values()) {
+      if (isTree(d)) tree.push({ id: d.id, ip: d.ip, port: d.port, name: d.name, leds: d.info.leds });
+      else others.set(d.id, { id: d.id, name: d.name, ip: d.ip });
+    }
+    if (!tree.length) return [];
+    tree.sort((a, b) => a.id.localeCompare(b.id));
+    return [{
+      id: TREE_ID, adapter: 'twinkly', kind: 'light', ip: tree[0].ip, port: tree[0].port, name: 'Christmas tree',
+      caps: ['onoff', 'brightness', 'color', 'effects'],
+      info: { strings: tree, leds: tree.reduce((a, x) => a + (x.leds || 0), 0), model: 'Twinkly tree' },
+    }];
   },
 
-  // Subnet sweep fallback: anything answering /xled/v1/gestalt is a Twinkly.
-  probePorts: [80],
-  async probe(ip, port) { return fromGestalt(ip, port); },
-
+  // No subnet sweep: other Twinkly lights on the network must not be touched at all.
+  async probe() { return null; },
   read, readRaw,
-  // The tree is polled gently: every extra login or request can interrupt a light show.
   minRefreshMs: 30000,
 
   async refresh(dev) {
-    // Only the Christmas tree strings are controlled. Anything else (the outside lights) is just looked at
-    // without logging in, because logging in to a Twinkly cuts off whatever else is driving it (its app or a show).
-    if (dev.config.tree === undefined) {
-      const tree = /tree/i.test(dev.defaultName || dev.name || '');
-      dev.config.tree = tree;
-      if (!tree) dev.hidden = true;
-    }
-    if (!dev.config.tree) { dev.state = {}; return; }
-    const mode = await api(dev, 'GET', '/led/mode');
-    const bri = await api(dev, 'GET', '/led/out/brightness').catch(() => null);
+    // State comes from the first string; the others are kept the same by the actions.
+    const lead = strings(dev).find(Boolean);
+    if (!lead) throw new Error('No tree strings found yet');
+    const mode = await api(lead, 'GET', '/led/mode');
+    const bri = await api(lead, 'GET', '/led/out/brightness').catch(() => null);
     const st = { on: mode.mode !== 'off', mode: mode.mode };
     if (bri) st.brightness = bri.mode === 'disabled' ? 100 : bri.value;
     if (mode.mode !== 'off') dev.config.lastMode = mode.mode;
     st.color = null;
     if (mode.mode === 'color') {
-      const c = await api(dev, 'GET', '/led/color').catch(() => null);
+      const c = await api(lead, 'GET', '/led/color').catch(() => null);
       if (c && 'red' in c) st.color = rgbToHex(c.red, c.green, c.blue);
     }
     // Effects list: saved movies (with names) plus the built-in effects.
     if (!dev.state.effects || !dev.config.effectsLoadedAt || Date.now() - dev.config.effectsLoadedAt > 600000) {
       const effects = [];
-      const movies = await api(dev, 'GET', '/movies').catch(() => null);
+      const movies = await api(lead, 'GET', '/movies').catch(() => null);
       if (movies && Array.isArray(movies.movies)) {
         for (const m of movies.movies) effects.push({ id: 'movie:' + m.id, name: m.name || 'Saved effect ' + m.id });
       }
-      const fx = await api(dev, 'GET', '/led/effects').catch(() => null);
+      const fx = await api(lead, 'GET', '/led/effects').catch(() => null);
       const n = fx && fx.effects_number ? fx.effects_number : 0;
       for (let i = 0; i < n; i++) effects.push({ id: 'effect:' + i, name: 'Built-in effect ' + (i + 1) });
       st.effects = effects;
       dev.config.effectsLoadedAt = Date.now();
     }
     if (mode.mode === 'movie') {
-      const cur = await api(dev, 'GET', '/movies/current').catch(() => null);
+      const cur = await api(lead, 'GET', '/movies/current').catch(() => null);
       if (cur && cur.id !== undefined) st.effect = 'movie:' + cur.id;
     } else if (mode.mode === 'effect') {
-      const cur = await api(dev, 'GET', '/led/effects/current').catch(() => null);
+      const cur = await api(lead, 'GET', '/led/effects/current').catch(() => null);
       if (cur && cur.effect_id !== undefined) st.effect = 'effect:' + cur.effect_id;
     } else if (mode.mode !== 'off') {
       st.effect = null;
@@ -135,35 +164,38 @@ module.exports = {
   async action(dev, action, value) {
     if (action === 'power' || action === 'toggle') {
       const on = action === 'toggle' ? !dev.state.on : !!value;
-      if (!on) { await api(dev, 'POST', '/led/mode', { mode: 'off' }); return; }
-      const preferred = dev.config.lastMode && dev.config.lastMode !== 'off' ? dev.config.lastMode : 'movie';
-      for (const mode of [preferred, 'movie', 'playlist', 'effect']) {
-        const r = await api(dev, 'POST', '/led/mode', { mode }).catch(() => null);
-        if (ok(r)) return;
-      }
-      throw new Error('Twinkly would not switch on');
+      return fanOut(dev, async (d) => {
+        if (!on) { await api(d, 'POST', '/led/mode', { mode: 'off' }); return; }
+        const preferred = dev.config.lastMode && dev.config.lastMode !== 'off' ? dev.config.lastMode : 'movie';
+        for (const mode of [preferred, 'movie', 'playlist', 'effect']) {
+          const r = await api(d, 'POST', '/led/mode', { mode }).catch(() => null);
+          if (ok(r)) return;
+        }
+        throw new Error('The tree would not switch on');
+      });
     }
     if (action === 'brightness') {
-      await api(dev, 'POST', '/led/out/brightness', { mode: 'enabled', type: 'A', value: clamp(value, 1, 100) | 0 });
-      return;
+      return fanOut(dev, (d) => api(d, 'POST', '/led/out/brightness', { mode: 'enabled', type: 'A', value: clamp(value, 1, 100) | 0 }));
     }
     if (action === 'color') {
       const { r, g, b } = hexToRgb(value);
-      const res = await api(dev, 'POST', '/led/color', { red: r, green: g, blue: b });
-      if (!ok(res)) throw new Error('This Twinkly needs newer firmware for solid colours');
-      await api(dev, 'POST', '/led/mode', { mode: 'color' });
-      return;
+      return fanOut(dev, async (d) => {
+        const res = await api(d, 'POST', '/led/color', { red: r, green: g, blue: b });
+        if (!ok(res)) throw new Error('This Twinkly needs newer firmware for solid colours');
+        await api(d, 'POST', '/led/mode', { mode: 'color' });
+      });
     }
     if (action === 'effect') {
       const [type, id] = String(value).split(':');
-      if (type === 'movie') {
-        await api(dev, 'POST', '/movies/current', { id: Number(id) });
-        await api(dev, 'POST', '/led/mode', { mode: 'movie' });
-      } else {
-        await api(dev, 'POST', '/led/effects/current', { effect_id: Number(id) });
-        await api(dev, 'POST', '/led/mode', { mode: 'effect' });
-      }
-      return;
+      return fanOut(dev, async (d) => {
+        if (type === 'movie') {
+          await api(d, 'POST', '/movies/current', { id: Number(id) });
+          await api(d, 'POST', '/led/mode', { mode: 'movie' });
+        } else {
+          await api(d, 'POST', '/led/effects/current', { effect_id: Number(id) });
+          await api(d, 'POST', '/led/mode', { mode: 'effect' });
+        }
+      });
     }
     throw new Error('Unknown action ' + action);
   },

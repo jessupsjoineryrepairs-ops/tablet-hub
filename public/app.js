@@ -2650,12 +2650,12 @@
     } else if (tab === 'devices') {
       h += '<h3>Accounts</h3><div id="accountsList">' + accountsHtml() + '</div>';
       h += '<h3>Scenes and schedules</h3><div class="row"><button class="btn primary" data-open-auto>Scenes and schedules</button></div>';
-      var tw = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.adapter === 'twinkly'; });
-      h += '<h3>Christmas tree</h3><div class="sub">Strings switched on here are on the tree. The rest are left alone.</div>' +
-        (tw.length ? tw.map(function (d) {
-          return '<label class="check-inline"><input type="checkbox" data-tree-str="' + esc(d.id) + '"' + (d.hidden ? '' : ' checked') + '> ' + esc(d.name) + (d.info && d.info.leds ? ' <span class="muted">(' + d.info.leds + ' lights)</span>' : '') + '</label>';
-        }).join('') : '<div class="muted">No Twinkly strings found yet.</div>') +
-        how('treehelp', 'Make a room light copy the tree', 'Open the light → Effects → <b>Mirror Christmas tree</b>, or pick it in a schedule.');
+      var tt = state.devices['twinkly-tree'], oth = state.twinklyOthers || [];
+      h += '<h3>Christmas tree</h3><div class="sub">Only your Christmas tree is on the hub, as one light called <b>Christmas tree</b> (strings with "tree" in their name in the Twinkly app). Other Twinkly lights are never touched, so they can\'t glitch. To make a room light copy the tree: open the light → Effects → <b>Mirror Christmas tree</b>, or pick it in a schedule.</div>' +
+        (tt && tt.info && tt.info.strings ? '<div class="sub">Strings: ' + tt.info.strings.map(function (x) { return esc(x.name); }).join(', ') + '</div>' : '<div class="muted">No tree found yet. Make sure it is on, then tap the scan button at the top.</div>') +
+        (oth.length ? '<div class="sub" style="margin-top:8px">Other Twinkly lights seen (not on the hub). Is one of these part of the tree?</div>' + oth.map(function (o) {
+          return '<div class="set-row"><div>' + esc(o.name) + '</div><button class="btn" data-tree-add="' + esc(o.id) + '">Add to the tree</button></div>';
+        }).join('') : '');
       h += '<h3>Rooms</h3><label class="block">One per line (the order they show on the home page)<textarea id="roomsText" rows="6">' + esc(state.rooms.join('\n')) + '</textarea></label>' +
         '<div class="field-grid"><label>Look for new devices every<select id="scanEvery">' + opt(5, '5 minutes', s.scanEveryMinutes) + opt(15, '15 minutes', s.scanEveryMinutes) + opt(60, 'hour', s.scanEveryMinutes) + opt(360, '6 hours', s.scanEveryMinutes) + '</select></label>' +
         '<label>Network to scan (empty = automatic)<input id="subnet" value="' + esc(s.subnet || '') + '" placeholder="for example 192.168.1" inputmode="decimal"></label></div>' +
@@ -2894,6 +2894,7 @@
       if (!confirm('Disconnect this account? Its tiles will be removed from the dashboard.')) return;
       return api('POST', '/api/accounts/' + v + '/disconnect').then(function () { load().then(renderSettings); }, fail);
     }
+    if ((v = b.getAttribute('data-tree-add'))) return api('POST', '/api/tree/add', { id: v }).then(function () { toast('Added. Scanning…'); }, fail);
     if ((v = b.getAttribute('data-unhide'))) return act(v, 'hide', false).then(function () { b.parentNode.remove(); });
     if (b.hasAttribute('data-g-save-client')) {
       var gb = { clientId: $('gId').value.trim() };
@@ -3017,7 +3018,6 @@
       if (t.matches && t.matches(AUTO[ai][0])) { var ab = $('setBody').querySelector('[' + AUTO[ai][1] + ']'); if (ab) ab.click(); break; }
     }
     if (t.id === 'autoUpdate') api('POST', '/api/settings', { autoUpdate: t.checked }).then(function () { state.settings.autoUpdate = t.checked; toast('Saved'); }, fail);
-    if (t.hasAttribute('data-tree-str')) act(t.getAttribute('data-tree-str'), 'tree', t.checked).then(function () { toast(t.checked ? 'On the tree' : 'Left alone'); }, fail);
     if (t.id === 'photoFiles') return uploadPhotos(Array.prototype.slice.call(t.files || []));
     if (t.id === 'photoSecs') api('POST', '/api/photos/settings', { seconds: Number(t.value) }).then(function (r) { state.photos = r; startPhotos(); }, fail);
     if (t.hasAttribute('data-wall-on') && ce) {
@@ -3040,7 +3040,7 @@
       state.devices = {};
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
       state.timers = s.timers || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
-      state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {};
+      state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {}; state.twinklyOthers = s.twinklyOthers || [];
       state.security = s.security || { pin: false };
       var firstVoice = !state.voice;
       state.voice = s.voice || {};
