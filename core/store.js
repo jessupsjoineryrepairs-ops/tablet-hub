@@ -13,7 +13,7 @@ const DEFAULTS = {
   settings: {
     dimStart: '22:00',
     dimEnd: '07:00',
-    dimLevel: 0.75,
+    dimLevel: 0, // photos stay at full brightness; dimming is opt-in under Settings
     subnet: '', // e.g. "192.168.1" to override auto-detect
     scanEveryMinutes: 15,
     theme: 'dark', // 'dark' (the Jessups HQ glow look), 'light', or 'auto' = light by day, dark at night
@@ -46,6 +46,7 @@ function load() {
   data.settings = Object.assign({}, DEFAULTS.settings, had);
   // Once: hubs saved before dark became the default (theme 'auto') switch to the dark glow look.
   if (!had.themeV) { if (data.settings.theme === 'auto') data.settings.theme = 'dark'; data.settings.themeV = 2; }
+  if (!had.dimV) { data.settings.dimLevel = 0; data.settings.dimV = 1; } // the old 75% night dim made the photos look dim
   data.rooms = Array.isArray(data.rooms) ? data.rooms : DEFAULTS.rooms.slice();
   return data;
 }
