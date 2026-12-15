@@ -20,7 +20,12 @@ if [ -f "$PIDF" ]; then
 fi
 echo $$ > "$PIDF"
 echo "$(date) supervisor $$ starting (takeover=$TAKEOVER, tablet $(uptime 2>/dev/null | cut -c1-60), free memory $(grep MemAvailable /proc/meminfo 2>/dev/null | tr -s ' ' | cut -d' ' -f2) kB)" >> "$LOG"
-termux-wake-lock 2>/dev/null || true   # keeps the CPU and Wi-Fi awake while the screen is off
+termux-wake-lock 2>/dev/null || true
+# If Android kills Termux (and so this script), have Android itself start it again: a repeating job every 15 minutes.
+# Needs the Termux:API app and package; without them this does nothing. The guard at the top makes extra runs harmless.
+if command -v termux-job-scheduler >/dev/null 2>&1; then
+  timeout 15 termux-job-scheduler --script "$DIR/start.sh" --job-id 7 --period-ms 900000 --persisted true --network any >/dev/null 2>&1 || true
+fi   # keeps the CPU and Wi-Fi awake while the screen is off
 cd "$DIR"
 # GitHub redirects plain http addresses; make sure the hub updates from the https one.
 URL="$(git config --get remote.origin.url 2>/dev/null)"
