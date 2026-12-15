@@ -85,7 +85,10 @@ function connectEvents(rawDevices) {
   mq.token = a.token;
   mq.topics = topics;
   mq.status = 'connecting';
-  const client = mqtt.connect(a.mqttUrl || MQTT_URL, {
+  // A saved address from an earlier version can be malformed (e.g. wss://ssl://host): use it only if it parses properly.
+  let url = MQTT_URL;
+  try { const fixed = normMqtt(String(a.mqttUrl || '').replace(/^wss:\/\/(ssl|tls|tcp|mqtt):\/\//i, '$1://')); if (fixed) { const h = new URL(fixed).hostname; if (/\./.test(h)) url = fixed; } } catch (e) { /* use the default */ }
+  const client = mqtt.connect(url, {
     clientId, username: String(a.userId), password: a.token, protocolVersion: 4, keepalive: 60, reconnectPeriod: 15000, connectTimeout: 20000,
     wsOptions: { headers: { Origin: 'https://my.arlo.com', 'User-Agent': UA }, lookup: net.lookupWithFallback },
   });
@@ -237,13 +240,16 @@ async function finishLogin() {
 function normMqtt(u) {
   u = String(u || '').trim();
   if (/^(wss?|mqtts?):\/\//i.test(u)) return u;
+  // The session answer can give a plain TLS address (ssl://host:port): that is mqtts:// to the MQTT library.
+  if (/^(ssl|tls|tcps):\/\//i.test(u)) return u.replace(/^\w+:\/\//, 'mqtts://');
+  if (/^(tcp|mqtt):\/\//i.test(u)) return u.replace(/^\w+:\/\//, 'mqtt://');
   return u ? 'wss://' + u.replace(/^\/+/, '') : '';
 }
 // Ask Arlo (again) where its event server is. Done whenever we have no address or the connection isn't up.
 async function refreshMqttUrl() {
   try {
     const sess = await api('GET', '/hmsweb/users/session/v3');
-    if (sess && sess.mqttUrl) { const a = arloData(); const n = normMqtt(sess.mqttUrl); if (n && n !== a.mqttUrl) { a.mqttUrl = n; store.save(); return true; } }
+    if (sess && sess.mqttUrl) { const a = arloData(); const n = normMqtt(sess.mqttUrl); if (n && n !== a.mqttUrl) { a.mqttUrl = n; store.save(); console.log('[arlo] event server: ' + n); return true; } }
   } catch (e) { /* keep what we have */ }
   return false;
 }
@@ -252,6 +258,7 @@ function ymd(d) { return d.toISOString().slice(0, 10).replace(/-/g, ''); }
 
 module.exports = {
   name: 'arlo',
+  normMqtt,
   label: 'Arlo',
   account: true,
   minRefreshMs: 60000,
