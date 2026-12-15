@@ -1114,3 +1114,16 @@ body:not(.night) .gcard { background: var(--card); border-color: var(--line); bo
   .weather-card .w-grid { flex-wrap: wrap; }
   .w-now { flex-wrap: wrap; }
 }
+
+/* Listening: just a glowing, breathing orb (no words), in the spirit of Gemini's. */
+.voice-pill.listen { background: transparent; border: 0; box-shadow: none; padding: 0; min-height: 0; bottom: 84px; }
+.voice-pill.listen #vpText, .voice-pill.listen .vp-actions { display: none; }
+.voice-pill.listen .vp-dot {
+  position: relative; width: 84px; height: 84px; border-radius: 50%; animation: orbBreathe 1.6s ease-in-out infinite;
+  background: conic-gradient(from 0deg, #4285f4, #9b72f2, #f26fa8, #ffb35c, #4cd3c8, #4285f4);
+  box-shadow: 0 0 28px 6px rgba(138,120,255,.55), 0 0 70px 18px rgba(66,133,244,.35);
+}
+.voice-pill.listen .vp-dot::before { content: ''; position: absolute; inset: -14px; border-radius: 50%; background: inherit; filter: blur(22px); opacity: .65; animation: orbSpin 3s linear infinite; z-index: -1; }
+.voice-pill.listen .vp-dot::after { content: ''; position: absolute; inset: 9px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.95), rgba(255,255,255,.15) 60%, transparent 72%); animation: orbSpin 6s linear infinite reverse; }
+@keyframes orbBreathe { 0%, 100% { transform: scale(.88); } 50% { transform: scale(1.08); } }
+@keyframes orbSpin { to { transform: rotate(360deg); } }
