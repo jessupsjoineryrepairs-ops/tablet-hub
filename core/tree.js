@@ -57,6 +57,7 @@ class Tree {
     this.timer = null;
     this.key = null; this.steps = null; this.t0 = 0; this.total = 0; this.solid = null; this.busy = false;
     this.fallbackT0 = Date.now();
+    this.status = { source: 'idle', text: 'Not mirroring yet. Pick Mirror Christmas tree on a light.' };
   }
 
   // The first string of the combined "Christmas tree" device.
@@ -81,11 +82,12 @@ class Tree {
       const mode = (await this.tw.read(lead, '/led/mode')).mode;
       let key = mode;
       if (mode === 'movie') { const cur = await this.tw.read(lead, '/movies/current').catch(() => ({})); key = 'movie:' + cur.id + ':' + (cur.unique_id || ''); }
+      this.mode = mode;
       if (key === this.key) return;
       this.key = key; this.steps = null; this.solid = null;
-      if (mode === 'off') { this.solid = null; this.off = true; return; }
+      if (mode === 'off') { this.solid = null; this.off = true; this.status = { source: 'off', text: 'The tree is off, so the lights stay as they are.' }; return; }
       this.off = false;
-      if (mode === 'color') { const c = await this.tw.read(lead, '/led/color'); this.solid = rgbToHex(c.red, c.green, c.blue); return; }
+      if (mode === 'color') { const c = await this.tw.read(lead, '/led/color'); this.solid = rgbToHex(c.red, c.green, c.blue); this.status = { source: 'solid', text: 'The tree is one solid colour; the lights copy it.' }; return; }
       if (mode === 'movie' || mode === 'playlist') {
         const cfg = await this.tw.read(lead, '/led/movie/config');
         const leds = Number(cfg.leds_number || (lead.info && lead.info.leds) || 0);
@@ -94,9 +96,16 @@ class Tree {
         const steps = buildSteps(raw, leds, delay);
         if (steps && steps.length) {
           this.steps = steps; this.total = steps.reduce((a, s) => a + s.ms, 0); this.t0 = Date.now();
+          this.status = { source: 'movie', text: 'Copying the tree\'s effect: ' + steps.length + ' colour changes over ' + Math.round(this.total / 1000) + ' seconds, read from the tree itself.' };
+          return;
         }
+        this.status = { source: 'fallback', text: 'Could not read the tree\'s colours (' + leds + ' lights, ' + raw.length + ' bytes). Playing a plain Christmas cycle instead.' };
+        return;
       }
-    } catch (e) { /* tree unreachable: keep the last colours going */ } finally { this.busy = false; }
+      this.status = mode === 'rt'
+        ? { source: 'live', text: 'Another app is driving the tree live (real-time mode), so its colours can\'t be read. Playing a plain Christmas cycle instead.' }
+        : { source: 'fallback', text: 'The tree is on a built-in effect (' + mode + ') whose colours can\'t be read. Choose a saved effect in the Twinkly app (they are movies) and the hub can copy it. Playing a plain Christmas cycle meanwhile.' };
+    } catch (e) { this.status = { source: 'error', text: 'Could not read the tree: ' + String(e.message).slice(0, 80) + '. Keeping the last colours.' }; } finally { this.busy = false; }
   }
 
   // What the room lights should show right now (null = leave them alone).

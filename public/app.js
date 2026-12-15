@@ -2705,6 +2705,7 @@
         (oth.length ? '<div class="sub" style="margin-top:8px">Other Twinkly lights seen (not on the hub). Is one of these part of the tree?</div>' + oth.map(function (o) {
           return '<div class="set-row"><div>' + esc(o.name) + '</div><button class="btn" data-tree-add="' + esc(o.id) + '">Add to the tree</button></div>';
         }).join('') : '');
+      if (state.treeStatus) h += '<div class="sub" style="margin-top:8px"><b>Mirroring:</b> ' + esc(state.treeStatus.text) + '</div>';
       h += '<h3>Rooms</h3><label class="block">One per line (the order they show on the home page)<textarea id="roomsText" rows="6">' + esc(state.rooms.join('\n')) + '</textarea></label>' +
         '<div class="field-grid"><label>Look for new devices every<select id="scanEvery">' + opt(5, '5 minutes', s.scanEveryMinutes) + opt(15, '15 minutes', s.scanEveryMinutes) + opt(60, 'hour', s.scanEveryMinutes) + opt(360, '6 hours', s.scanEveryMinutes) + '</select></label>' +
         '<label>Network to scan (empty = automatic)<input id="subnet" value="' + esc(s.subnet || '') + '" placeholder="for example 192.168.1" inputmode="decimal"></label></div>' +
@@ -3130,7 +3131,7 @@
       state.devices = {};
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
       state.timers = s.timers || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.scanSeenAt = Date.now(); state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
-      state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {}; state.twinklyOthers = s.twinklyOthers || [];
+      state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {}; state.twinklyOthers = s.twinklyOthers || []; state.treeStatus = s.treeStatus || null;
       state.security = s.security || { pin: false };
       var firstVoice = !state.voice;
       state.voice = s.voice || {};
