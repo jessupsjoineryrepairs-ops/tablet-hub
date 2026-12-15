@@ -56,6 +56,18 @@ registry.setOffKinds(store.load().settings.offKinds);
 }
 // Twinkly lights other than the Christmas tree are no longer part of the hub at all: remove any added before.
 for (const d of registry.list()) if (d.adapter === 'twinkly' && d.id !== 'twinkly-tree') registry._drop(d.id);
+// Scenes and schedules must not mention any other Twinkly either (they would be refused, but they shouldn't be there).
+{
+  const a = store.load().automation;
+  const bad = (id) => /^twinkly-/.test(String(id)) && id !== 'twinkly-tree';
+  if (a) {
+    a.scenes = (a.scenes || []).map((sc) => Object.assign(sc, { actions: sc.actions.filter((x) => !bad(x.deviceId)) })).filter((sc) => sc.actions.length);
+    const ids = new Set(a.scenes.map((sc) => sc.id));
+    a.schedules = (a.schedules || []).map((sh) => { if (sh.steps) sh.steps = sh.steps.filter((x) => !bad(x.deviceId)); return sh; })
+      .filter((sh) => !(sh.step && bad(sh.step.deviceId)) && !(sh.steps && !sh.steps.length && !sh.sceneId && !sh.step) && !(sh.sceneId && !ids.has(sh.sceneId)));
+    store.save();
+  }
+}
 registry.tree = new Tree(registry, adapters);
 registry.fx = new Fx(registry, registry.tree);
 const automation = new Automation(registry);
