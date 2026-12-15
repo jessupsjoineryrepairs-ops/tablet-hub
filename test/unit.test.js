@@ -235,7 +235,7 @@ test('Dyson fan: account sign-in fetches the local key, then controls the fan ov
   assert.equal(dev.needs, 'account'); // not signed in yet
   await assert.rejects(d.action(dev, 'power', true), /Sign in/);
   assert.equal((await d.login({ email: 'a@b.c', password: 'pw' })).step, 'code');
-  await assert.rejects(d.verify('000000'), /accept/);
+  await assert.rejects(d.verify('000000'), /Dyson said/);
   const bridge = await d.verify('123456');
   assert.equal(bridge.kind, 'bridge');
   assert.ok(d.isConnected());
