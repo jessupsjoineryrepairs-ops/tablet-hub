@@ -547,6 +547,11 @@ const server = http.createServer(async (req, res) => {
       if (body.arloOpen === 'web' || body.arloOpen === 'app') db.settings.arloOpen = body.arloOpen;
       if (typeof body.arloOff === 'boolean') db.settings.arloOff = body.arloOff;
       if (body.wallCameras === null || Array.isArray(body.wallCameras)) db.settings.wallCameras = body.wallCameras ? body.wallCameras.map(String).slice(0, 30) : null;
+      if (body.roomPhotos && typeof body.roomPhotos === 'object' && !Array.isArray(body.roomPhotos)) {
+        const rp = {};
+        Object.keys(body.roomPhotos).slice(0, 40).forEach((k) => { const v = String(body.roomPhotos[k] || ''); if (v) rp[String(k).slice(0, 40)] = v.slice(0, 600); });
+        db.settings.roomPhotos = rp;
+      }
       if (Array.isArray(body.rooms)) db.rooms = body.rooms.map((r) => String(r).trim().slice(0, 40)).filter(Boolean).slice(0, 30);
       store.save();
       scheduleScans();
