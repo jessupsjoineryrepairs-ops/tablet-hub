@@ -3021,6 +3021,7 @@
   });
   $('setBody').addEventListener('keydown', function (e) {
     if (e.target.id === 'albumLink' && e.keyCode === 13) $('setBody').querySelector('[data-photo-add]').click();
+    if (e.target.id === 'aiKey' && e.keyCode === 13) $('setBody').querySelector('[data-ai-save]').click();
     if (e.target.id === 'vTry' && e.keyCode === 13) $('setBody').querySelector('[data-voice-try]').click();
   });
 

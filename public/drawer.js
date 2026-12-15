@@ -123,6 +123,12 @@
   drawer.addEventListener('touchstart', function (e) { down = e.touches[0].clientY; }, { passive: true });
   drawer.addEventListener('touchend', function (e) { if (down != null && e.changedTouches[0].clientY - down > 70) close(); down = null; }, { passive: true });
 
+  // From a computer: Escape closes the drawer or the tool that's open.
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (!drawer.classList.contains('hidden')) close(); else if (!view.classList.contains('hidden')) closeApp();
+  });
+
   // ---------- Tools (full-screen, with a Back button) ----------
   var cleanup = null;
   function app(title, body, init, kind) {
