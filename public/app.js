@@ -1326,6 +1326,7 @@
     $('top').classList.toggle('over', page === 'home');
     document.body.classList.toggle('on-home', page === 'home');
     $('pageTitle').textContent = TITLES[page];
+    if ((page === 'home' || page === 'mail') && mailOn()) refreshMailSoon();
     if (old === 'cameras') stopWall();
     render();
   }
@@ -1860,6 +1861,8 @@
     }).join('') + (list.length > 4 ? '<div class="empty-hint">and ' + (list.length - 4) + ' more</div>' : '') : '<div class="empty-hint">Nothing on today.</div>');
   }
   function toBuy() { return (state.google.shopping.items || []).filter(function (x) { return !x.done; }); }
+  var mailAsked = 0;
+  function refreshMailSoon() { if (Date.now() - mailAsked < 10000) return; mailAsked = Date.now(); api('POST', '/api/google/mail-refresh').catch(function () {}); }
   function mailOn() { var g = state.google; return !!(g.signedIn && g.mail && g.mail.granted); }
   function renderMailCard() {
     var g = state.google, el = $('mailCard');
@@ -3288,7 +3291,7 @@
   $('top').classList.add('over');
   document.body.classList.add('on-home');
   setInterval(tick, 10000);
-  setInterval(function () { if (state.page === 'home') { renderToday(); renderShopCard(); renderMailCard(); } }, 60000);
+  setInterval(function () { if (mailOn() && (state.page === 'home' || state.page === 'mail')) refreshMailSoon(); if (state.page === 'home') { renderToday(); renderShopCard(); renderMailCard(); } }, 60000);
   // Reload once a day so the page never gets stale on the wall.
   setTimeout(safeReload, 24 * 3600 * 1000);
 })();

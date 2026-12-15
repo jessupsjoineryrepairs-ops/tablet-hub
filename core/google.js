@@ -357,6 +357,8 @@ class Google extends EventEmitter {
       const s = settings();
       const inbox = await this.call('GET', '/gmail/v1/users/me/messages?' + form({ labelIds: 'INBOX', maxResults: MAIL_LIST }));
       const unreadIds = new Set(((await this.call('GET', '/gmail/v1/users/me/messages?' + form({ q: 'in:inbox is:unread', maxResults: MAIL_LIST }))).messages || []).map((x) => x.id));
+      // Gmail's own unread count for the inbox (the number Gmail shows), so it always agrees with Gmail.
+      const label = await this.call('GET', '/gmail/v1/users/me/labels/INBOX').catch(() => null);
       const ids = (inbox.messages || []).map((x) => x.id);
       for (const id of ids) {
         if (this.mailCache.has(id)) continue;
@@ -370,13 +372,20 @@ class Google extends EventEmitter {
       const fresh = items.filter((x) => x.unread && x.at > (s.mailSeen || 0));
       const newest = items.reduce((a, x) => Math.max(a, x.at), 0);
       if (newest > (s.mailSeen || 0)) { s.mailSeen = newest; store.save(); }
-      this.mail = { items, unread: items.filter((x) => x.unread).length, syncedAt: Date.now(), error: null };
+      const localRead = items.filter((x) => !x.unread && unreadIds.has(x.id)).length; // opened on the hub, still unread in Gmail
+      const unread = label && typeof label.messagesUnread === 'number' ? Math.max(0, label.messagesUnread - localRead) : items.filter((x) => x.unread).length;
+      this.mail = { items, unread, syncedAt: Date.now(), error: null };
       if (this.mailPrimed && fresh.length) this.emit('mail-new', fresh.slice(0, 5).map((x) => ({ id: x.id, from: x.from, subject: x.subject, count: fresh.length })));
       this.mailPrimed = true;
     } catch (e) {
       this.mail.error = e.message;
       throw e;
     }
+  }
+
+  async refreshMail() {
+    try { await this.loadMail(); } catch (e) { /* shown in mail.error */ }
+    this._changed();
   }
 
   async getMessage(id) {
@@ -396,7 +405,7 @@ class Google extends EventEmitter {
     s.mailRead = [id].concat((s.mailRead || []).filter((x) => x !== id)).slice(0, 300);
     store.save();
     const it = this.mail.items.find((x) => x.id === id);
-    if (it && it.unread) { it.unread = false; this.mail.unread = this.mail.items.filter((x) => x.unread).length; this._changed(); }
+    if (it && it.unread) { it.unread = false; this.mail.unread = Math.max(0, this.mail.unread - 1); this._changed(); }
     return Object.assign(this._summary(m), { to: this._hdr(m, 'To'), date: this._hdr(m, 'Date'), body: body.slice(0, 60000), attachments: files });
   }
 
@@ -417,7 +426,7 @@ class Google extends EventEmitter {
     this.timers.forEach(clearInterval);
     this.refreshAll();
     this.timers = [
-      setInterval(() => { if (settings().refreshToken) this.loadMail().then(() => this._changed(), () => this._changed()); }, Number(process.env.HUB_MAIL_POLL_MS) || 60000),
+      setInterval(() => { if (settings().refreshToken) this.loadMail().then(() => this._changed(), () => this._changed()); }, Number(process.env.HUB_MAIL_POLL_MS) || 30000),
       setInterval(() => { if (settings().refreshToken) this.loadEvents().then(() => { this.error = null; this._changed(); }, (e) => { this.error = e.message; this._changed(); }); }, 5 * 60000),
       setInterval(() => {
         if (!settings().refreshToken) return;

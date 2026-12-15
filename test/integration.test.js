@@ -567,6 +567,12 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.deepStrictEqual(r.message.attachments, ['quote.pdf']);
     s = await j('GET', '/api/state');
     assert.strictEqual(s.google.mail.unread, 1, 'opening marks it read on the hub');
+    // Deleting mail in Gmail drops it from the hub and the count follows.
+    g.mail = g.mail.filter((x) => x.id === 'm2');
+    r = await j('POST', '/api/google/mail-refresh', {});
+    s = await j('GET', '/api/state');
+    assert.deepStrictEqual(s.google.mail.items.map((x) => x.id), ['m2']);
+    assert.strictEqual(s.google.mail.unread, 0);
     r = await j('GET', '/api/google/mail?id=../x');
     assert.ok(!r.ok);
   });
