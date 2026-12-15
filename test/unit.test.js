@@ -272,3 +272,17 @@ test('Twinkly: the hub refuses to talk to any string that is not part of the tre
   await assert.rejects(() => tw.read({ id: 'twinkly-aabbcc', ip: '10.9.9.9', port: 80 }, '/led/mode'), /Not part of the Christmas tree/);
   await assert.rejects(() => tw.action({ id: 'twinkly-tree', ip: '10.9.9.9', info: { strings: [] }, state: {}, config: {} }, 'power', true), /No tree strings/);
 });
+
+test('Twinkly: switching the tree on/off also tells the show app', async () => {
+  const http = require('http'), store = require('../core/store');
+  const calls = [];
+  const srv = http.createServer((req, res) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => { calls.push(req.method + ' ' + req.url + ' ' + b); res.end('{}'); }); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  store.load().settings.teinklyUrl = 'http://127.0.0.1:' + srv.address().port;
+  const tw = require('../adapters/twinkly');
+  assert.ok(await tw.notifyApp(false));
+  assert.ok(await tw.notifyApp(true));
+  delete store.load().settings.teinklyUrl;
+  srv.close();
+  assert.deepStrictEqual(calls, ['POST /api/live/stop {"zone":"tree"}', 'POST /api/live/start {"zone":"tree"}']);
+});

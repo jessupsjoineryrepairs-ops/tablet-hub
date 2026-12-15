@@ -94,8 +94,22 @@ async function fanOut(dev, fn) {
   return ok[0].value;
 }
 
+// Daniel's own Twinkly show app (runs on his Mac) keeps driving the tree, so switching the tree off here also
+// has to stop it there, and switching on starts it again. Best effort: the direct command to the tree is always sent too.
+const APP_URL = 'http://192.168.4.153:8750';
+async function notifyApp(on) {
+  const st = store.load().settings;
+  const base = st.teinklyUrl === undefined ? APP_URL : st.teinklyUrl;
+  if (!base) return false;
+  try {
+    const r = await net.request('POST', String(base).replace(/\/+$/, '') + '/api/live/' + (on ? 'start' : 'stop'), { body: { zone: 'tree' }, timeout: 2500 });
+    return r.status >= 200 && r.status < 300;
+  } catch (e) { return false; }
+}
+
 module.exports = {
   name: 'twinkly',
+  notifyApp,
   label: 'Twinkly',
   others: () => Array.from(others.values()),
 
@@ -185,7 +199,8 @@ module.exports = {
   async action(dev, action, value) {
     if (action === 'power' || action === 'toggle') {
       const on = action === 'toggle' ? !dev.state.on : !!value;
-      return fanOut(dev, async (d) => {
+      if (!on) await notifyApp(false); // stop the show first, or it would switch the tree straight back on
+      const res = await fanOut(dev, async (d) => {
         if (!on) { await api(d, 'POST', '/led/mode', { mode: 'off' }); return; }
         const preferred = dev.config.lastMode && dev.config.lastMode !== 'off' ? dev.config.lastMode : 'movie';
         for (const mode of [preferred, 'movie', 'playlist', 'effect']) {
@@ -194,6 +209,8 @@ module.exports = {
         }
         throw new Error('The tree would not switch on');
       });
+      if (on) await notifyApp(true);
+      return res;
     }
     if (action === 'brightness') {
       return fanOut(dev, (d) => api(d, 'POST', '/led/out/brightness', { mode: 'enabled', type: 'A', value: clamp(value, 1, 100) | 0 }));
