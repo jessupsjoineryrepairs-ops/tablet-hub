@@ -295,6 +295,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/build' && req.method === 'GET') return send(res, 200, { build: BUILD });
     if (p === '/api/update/status' && req.method === 'GET') return send(res, 200, updateStatus());
     if (p === '/api/state' && req.method === 'GET') return send(res, 200, snapshotState());
+    if (p === '/api/system' && req.method === 'GET') return send(res, 200, { rss: Math.round(process.memoryUsage().rss / 1048576), freeMB: freeMemMB(), uptime: Math.round(process.uptime()) });
+    if (p === '/api/restart' && req.method === 'POST') { send(res, 200, { ok: true }); store.flush(); setTimeout(() => process.exit(0), 600); return; } // the start script brings it straight back
 
     // ---- Settings PIN ----
     if (p === '/api/pin/unlock' && req.method === 'POST') {
@@ -661,6 +663,7 @@ const server = http.createServer(async (req, res) => {
         setTimeout(runScan, 1000); // brings back anything switched on again
       }
       if (typeof body.autoUpdate === 'boolean') db.settings.autoUpdate = body.autoUpdate;
+      if (typeof body.nightRestart === 'boolean') db.settings.nightRestart = body.nightRestart;
       if (body.arloDirect === null || typeof body.arloDirect === 'boolean') db.settings.arloDirect = body.arloDirect;
       if (body.arloOpen === 'web' || body.arloOpen === 'app') db.settings.arloOpen = body.arloOpen;
       if (typeof body.arloOff === 'boolean') db.settings.arloOff = body.arloOff;
@@ -961,6 +964,13 @@ if (!BOOT_CHECK) try {
   }
 } catch (e) { /* not on the tablet */ }
 
+// Optional fresh start at 3:30 am (Settings → More): the tablet has little memory, so this keeps the hub quick.
+if (!BOOT_CHECK) setInterval(() => {
+  try {
+    const d = new Date();
+    if (store.load().settings.nightRestart && d.getHours() === 3 && d.getMinutes() >= 30 && process.uptime() > 7200) { console.log('[restart] nightly fresh start'); store.flush(); process.exit(0); }
+  } catch (e) { /* ignore */ }
+}, 60000).unref();
 // Every minute, say so in the log if the hub itself is working hard or using a lot of memory, so slowness can be traced.
 if (!BOOT_CHECK) {
   let lastCpu = process.cpuUsage(), lastAt = Date.now();
