@@ -126,7 +126,11 @@ function applyInfo(dev, i) {
     caps.push('effects');
     const le = i.lighting_effect || {};
     dev.state.effects = stripFx.LIST;
-    const k = le.enable ? stripFx.keyForName(le.name) : null;
+    // Match by name or by the id we gave it; if the strip words it differently, keep the one the hub chose so the tick stays.
+    let k = le.enable ? (stripFx.keyForName(le.name) || (/^hub-/.test(le.id || '') && stripFx.EFFECTS[le.id.slice(4)] ? le.id.slice(4) : null)) : null;
+    if (le.enable && !k && dev._fxKey) k = dev._fxKey;
+    if (!le.enable && dev._fxKey && Date.now() - (dev._fxAt || 0) < 10000) k = dev._fxKey; // just set; strip may not report it yet
+    else if (!le.enable) dev._fxKey = null;
     dev.state.effect = k ? 'tapo:' + k : (le.enable ? 'tapo:other' : null);
     dev.info = Object.assign({}, dev.info, { strip: true });
   }
@@ -237,13 +241,14 @@ module.exports = {
       const key = String(value).replace(/^tapo:/, '');
       if (!dev.state.on) await smart(dev, 'set_device_info', { device_on: true });
       await smart(dev, 'set_lighting_effect', stripFx.payload(key));
+      dev._fxKey = key; dev._fxAt = Date.now();
       dev.state = Object.assign({}, dev.state, { on: true, effect: 'tapo:' + key });
       return { refreshLater: true };
     }
     // A plain colour on a strip must switch its effect off first, or the effect keeps running over it.
     if (action === 'color' && dev.info.strip && dev.state.effect) {
       await smart(dev, 'set_lighting_effect', { enable: 0, id: '', name: '' }).catch(() => null);
-      dev.state.effect = null;
+      dev.state.effect = null; dev._fxKey = null;
     }
     let params;
     if (action === 'power') params = { device_on: !!value };
