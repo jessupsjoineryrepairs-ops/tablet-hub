@@ -1580,6 +1580,7 @@
   function photoFocus(img, f) {
     var a = img.naturalWidth / Math.max(1, img.naturalHeight), sc = window.innerWidth / Math.max(1, window.innerHeight);
     f.fit = 1 - Math.min(a, sc) / Math.max(a, sc) > 0.2;
+    if (window.innerWidth <= 700 && sc < 1) f.fit = false; // phone held upright: fill the screen (aimed at faces) instead of a thin strip
     f.portrait = f.fit && a < sc;
     // Zoom until the photo is about 85% of the screen's width, but never crop away more than about 45% of its height.
     f.zoom = Math.round(100 * Math.max(1.25, Math.min(0.85 * sc / a, 1.8))); // tall photo: zoom in rather than show it small with blurred sides
