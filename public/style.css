@@ -1057,3 +1057,18 @@ body:not(.night) .gcard { background: var(--card); border-color: var(--line); bo
 .menu-rooms { margin: -2px 0 6px 14px; padding-left: 8px; border-left: 2px solid var(--line); }
 .menu-card .menu-rooms button { padding: 10px 14px; font-size: 17px; font-weight: 600; margin-bottom: 2px; color: var(--muted); }
 .menu-card .menu-rooms button.cur { color: var(--brand); }
+
+/* ---- No bottom tab bar: the left menu and the swipe-up drawer are the navigation ---- */
+.tabs, #tabs { display: none !important; }
+.pages { bottom: 0; }
+.scan-bar { bottom: 26px; }
+#time small { font-size: 34px; font-weight: 400; letter-spacing: 0; margin-left: 8px; opacity: .8; vertical-align: top; position: relative; top: 14px; }
+.weather-card { cursor: pointer; }
+.w-grid { gap: 8px; }
+.w-grid > div { padding: 8px 8px; border-radius: 14px; background: rgba(150,140,255,.12); transition: background .15s; }
+.w-grid > div[data-wx]:active, .w-now[data-wx]:active { background: rgba(150,140,255,.3); }
+.w-grid > div[data-wx]::after { content: ' ›'; color: #a79bff; }
+/* every room page looks the same, even with no devices or only cameras */
+.rs-main .empty { margin-top: 10px; padding: 26px; border-radius: 24px; background: rgba(14,16,46,.55); border: 1px solid rgba(150,140,255,.16); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+.rs-main .grid .tile { border-radius: 24px; border: 1px solid rgba(150,140,255,.16); box-shadow: 0 12px 34px rgba(2,3,20,.55); overflow: hidden; }
+.rh-top .btn { background: rgba(14,16,46,.6); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
