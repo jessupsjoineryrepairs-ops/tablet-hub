@@ -52,7 +52,7 @@
   function has(d, cap) { return d.caps && d.caps.indexOf(cap) >= 0; }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
-  function hm(d) { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+  function hm(d) { return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }); }
   function ago(t) {
     var s = Math.round((Date.now() - t) / 1000);
     return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago';
@@ -191,9 +191,9 @@
   }
   function tick() {
     var now = new Date();
-    $('time').textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[ap]\.?m\.?$/i, '');
+    $('time').innerHTML = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s?([ap])\.?m\.?$/i, function (m, x) { return '<small>' + x.toUpperCase() + 'M</small>'; });
     $('date').textContent = now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
-    $('topClock').textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    $('topClock').textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
     var s = state.settings, level = Number(s.dimLevel || 0), night = isNightTime();
     var theme = s.theme || 'dark';
     var dark = theme === 'dark' || (theme === 'auto' && night);
@@ -264,13 +264,17 @@
   // Device tile: a big power button and a "colour / adjust" button.
   // Devices as a clean table: icon and name, status, a toggle, and the settings button.
   // Each room gets its own background photo: the one picked for it, or one of the family photos chosen by the room's name.
-  function roomPhoto(r) {
-    var map = state.settings.roomPhotos || {}, list = state.photos.photos || [];
-    if (map[r.id]) return map[r.id];
-    if (!list.length) return '';
-    var n = 0; String(r.id).split('').forEach(function (ch) { n = (n * 31 + ch.charCodeAt(0)) % 9973; });
-    return list[n % list.length];
+  // Photos that ship with the hub (free Unsplash photos), picked by what the room is called.
+  var ROOM_STOCK = [[/lounge|sitting|family|front room|tv room/i, 'lounge'], [/living/i, 'living'], [/bed|nursery|guest|master/i, 'bedroom'], [/kitchen|dining|pantry/i, 'kitchen'],
+    [/bath|shower|toilet|laundry|wc/i, 'bathroom'], [/outside|garden|yard|deck|patio|porch|garage|shed|pool|driveway/i, 'outside'], [/office|study|hall|entry|workshop/i, 'office']];
+  var STOCK_ALL = ['living', 'lounge', 'bedroom', 'kitchen', 'bathroom', 'outside', 'office', 'home', 'cosy', 'studio', 'plants'];
+  function stockUrl(k) { return 'rooms/' + k + '.jpg'; }
+  function roomStock(r) {
+    for (var i = 0; i < ROOM_STOCK.length; i++) if (ROOM_STOCK[i][0].test(r.name)) return stockUrl(ROOM_STOCK[i][1]);
+    return stockUrl('home');
   }
+  function roomPhotoChoices(r) { return [roomStock(r)].concat(STOCK_ALL.map(stockUrl).filter(function (u) { return u !== roomStock(r); }), state.photos.photos || []); }
+  function roomPhoto(r) { var map = state.settings.roomPhotos || {}; return map[r.id] || roomStock(r); }
   var wxHist = { at: 0, points: [] };
   function loadWxHist() {
     if (Date.now() - wxHist.at < 300000 || !(state.weather && state.weather.configured)) return;
@@ -1344,7 +1348,7 @@
   $('menu').addEventListener('click', function (e) {
     if (e.target.closest('[data-menu-close]')) return closeMenu();
     var rb = e.target.closest('[data-menu-room]');
-    if (rb) { closeMenu(); state.room = rb.getAttribute('data-menu-room'); go('rooms'); renderRooms(); return; }
+    if (rb) { closeMenu(); go('rooms'); state.room = rb.getAttribute('data-menu-room'); renderRooms(); return; } // go() first: on the Rooms page it sends you back to the list
     var b = e.target.closest('[data-menu]');
     if (!b) return;
     var w = b.getAttribute('data-menu');
@@ -1784,6 +1788,7 @@
   $('weatherCard').addEventListener('click', function (e) {
     var t = e.target.closest('[data-wx]');
     if (t) openWeatherDetail(t.getAttribute('data-wx'));
+    else if (state.weather && state.weather.data) openWeatherDetail('temp');
   });
   $('sheetBody').addEventListener('click', function (e) {
     var b = e.target.closest('[data-wxm]');
@@ -1872,7 +1877,7 @@
     var bg = roomPhoto(r);
     h = '<div class="room-stage"' + (bg ? ' style="--rimg:url(\'' + bg.replace(/'/g, '%27') + '\')"' : '') + '><div class="rs-bg"></div><div class="rs-grid"><div class="rs-main">' +
       '<div class="rh-top"><button class="back-btn" data-room-back>‹ Rooms</button><span class="spacer"></span>' +
-      ((state.photos.photos || []).length > 1 ? '<button class="btn" data-room-photo>Change photo</button>' : '') +
+      '<button class="btn" data-room-photo>Change photo</button>' +
       (anyOn ? '<button class="btn" data-room-off style="margin-left:10px">Lights and plugs off</button>' : '') +
       (r.id !== '*' && r.id !== '-' && r.id !== 'net' ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>' +
       '<h2 class="rh-title">' + esc(r.name) + '</h2><div class="stat-chips">' + chips + '</div>';
@@ -1933,7 +1938,7 @@
       return act(cd.id, 'climate', { targetTemperature: cn }).catch(function () {});
     }
     if (e.target.closest('[data-room-photo]')) {
-      var rr = roomList().filter(function (x) { return x.id === state.room; })[0], pl = state.photos.photos || [], cur = pl.indexOf(roomPhoto(rr));
+      var rr = roomList().filter(function (x) { return x.id === state.room; })[0], pl = roomPhotoChoices(rr), cur = pl.indexOf(roomPhoto(rr));
       var map2 = Object.assign({}, state.settings.roomPhotos || {}); map2[rr.id] = pl[(cur + 1) % pl.length];
       state.settings.roomPhotos = map2; renderRooms();
       return api('POST', '/api/settings', { roomPhotos: map2 }).catch(function () {});
