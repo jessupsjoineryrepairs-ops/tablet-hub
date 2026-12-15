@@ -17,7 +17,13 @@ jobs:
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
-      - run: gradle -p android assembleDebug --no-daemon
+      - name: Build (retries: Maven Central sometimes rate-limits CI)
+        run: |
+          for i in 1 2 3 4; do
+            gradle -p android assembleDebug --no-daemon && exit 0
+            echo "Build attempt $i failed, waiting before retry"; sleep $((i*45))
+          done
+          exit 1
       - name: Publish hub.apk
         if: github.ref == 'refs/heads/main'
         env:
