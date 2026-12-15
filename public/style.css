@@ -1054,3 +1054,6 @@ body:not(.night) .gcard { background: var(--card); border-color: var(--line); bo
 .tg-ev .del { position: absolute; top: 0; right: 2px; border: 0; background: transparent; color: var(--muted); font-size: 18px; }
 .tg-now { position: absolute; left: 0; right: 0; height: 2px; background: #ff3b30; z-index: 2; }
 .tg-now::before { content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; }
+.menu-rooms { margin: -2px 0 6px 14px; padding-left: 8px; border-left: 2px solid var(--line); }
+.menu-card .menu-rooms button { padding: 10px 14px; font-size: 17px; font-weight: 600; margin-bottom: 2px; color: var(--muted); }
+.menu-card .menu-rooms button.cur { color: var(--brand); }

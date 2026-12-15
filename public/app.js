@@ -1334,11 +1334,17 @@
     var cur = state.page;
     var bs = $('menu').querySelectorAll('[data-menu]');
     for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('cur', bs[i].getAttribute('data-menu') === cur);
+    // Every room, straight under "Rooms".
+    $('menuRooms').innerHTML = roomList().map(function (r) {
+      return '<button data-menu-room="' + esc(r.id) + '" class="' + (cur === 'rooms' && state.room === r.id ? 'cur' : '') + '">' + esc(r.name) + '</button>';
+    }).join('');
     $('menu').className = 'menu';
   }
   function closeMenu() { $('menu').className = 'menu hidden'; }
   $('menu').addEventListener('click', function (e) {
     if (e.target.closest('[data-menu-close]')) return closeMenu();
+    var rb = e.target.closest('[data-menu-room]');
+    if (rb) { closeMenu(); state.room = rb.getAttribute('data-menu-room'); go('rooms'); renderRooms(); return; }
     var b = e.target.closest('[data-menu]');
     if (!b) return;
     var w = b.getAttribute('data-menu');
@@ -1419,12 +1425,6 @@
   }
 
   function renderHome() {
-    var rooms = roomList();
-    $('homeRooms').innerHTML = rooms.map(function (r) {
-      var st = roomStatus(r);
-      return '<button class="room-btn' + (st.on ? ' lit' : '') + '" data-room="' + esc(r.id) + '">' + roomIcon(r.id === '*' || r.id === 'net' ? r.id : r.name) +
-        '<span class="rn">' + esc(r.name) + '</span><span class="rs">' + esc(st.text) + '</span></button>';
-    }).join('');
     renderScenes();
     renderWeather();
     renderToday();
@@ -1432,14 +1432,6 @@
     renderMailCard();
     if (!photoTimer) startPhotos();
   }
-  $('homeRooms').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-room]');
-    if (!b) return;
-    state.room = b.getAttribute('data-room');
-    go('rooms');
-    renderRooms();
-  });
-
   // Scenes on the home page
   function renderScenes() {
     var sc = state.automation.scenes || [];
