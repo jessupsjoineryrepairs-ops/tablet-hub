@@ -15,7 +15,8 @@ const AUTH = process.env.HUB_ARLO_AUTH || 'https://ocapi-app.arlo.com';
 const API = process.env.HUB_ARLO_API || 'https://myapi.arlo.com';
 const WEB = process.env.HUB_ARLO_WEB || 'https://my.arlo.com';
 const RETRY_MS = Number(process.env.HUB_ARLO_RETRY_MS || 5000);
-const MQTT_URL = process.env.HUB_ARLO_MQTT || 'wss://mqtt-cluster.arloxcld.com:443/mqtt';
+// Arlo's session answer names the event server (seen: wss://mqtt-cluster-v2-z1-1.arloxcld.com:8084). The old mqtt-cluster.arloxcld.com no longer exists.
+const MQTT_URL = process.env.HUB_ARLO_MQTT || 'wss://mqtt-cluster-v2-z1-1.arloxcld.com:8084';
 const ACCOUNT_ID = 'arlo-account';
 const UA = 'Mozilla/5.0 (Linux; Android 11; SM-T500) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 // Headers Chrome on Android sends with the Arlo website's own requests.
@@ -228,8 +229,23 @@ async function finishLogin() {
   }
   await auth('GET', '/api/validateAccessToken?data=' + Math.floor(Date.now() / 1000)).catch(() => null);
   const sess = await api('GET', '/hmsweb/users/session/v3').catch(() => null);
-  if (sess && sess.mqttUrl && /^wss?:/.test(sess.mqttUrl)) { arloData().mqttUrl = sess.mqttUrl; store.save(); }
+  if (sess && sess.mqttUrl) { arloData().mqttUrl = normMqtt(sess.mqttUrl); store.save(); }
   return { id: ACCOUNT_ID, adapter: 'arlo', kind: 'bridge', name: 'Arlo', caps: [], info: { model: 'Arlo account' }, needs: null };
+}
+
+// The event server address as Arlo gives it in the session answer: normally a full wss:// address, but accept a bare host too.
+function normMqtt(u) {
+  u = String(u || '').trim();
+  if (/^(wss?|mqtts?):\/\//i.test(u)) return u;
+  return u ? 'wss://' + u.replace(/^\/+/, '') : '';
+}
+// Ask Arlo (again) where its event server is. Done whenever we have no address or the connection isn't up.
+async function refreshMqttUrl() {
+  try {
+    const sess = await api('GET', '/hmsweb/users/session/v3');
+    if (sess && sess.mqttUrl) { const a = arloData(); const n = normMqtt(sess.mqttUrl); if (n && n !== a.mqttUrl) { a.mqttUrl = n; store.save(); return true; } }
+  } catch (e) { /* keep what we have */ }
+  return false;
 }
 
 function ymd(d) { return d.toISOString().slice(0, 10).replace(/-/g, ''); }
@@ -384,6 +400,10 @@ module.exports = {
       }
     }
     dev.state = { cameras: children.filter((c) => c.kind === 'camera').length, events: mq.status, eventCount: mq.count, eventError: mq.error };
+    if (!a.mqttUrl || mq.status !== 'connected') {
+      const changed = await refreshMqttUrl();
+      if (changed && mq.client && mq.status !== 'connected') stopEvents(); // reconnect to the new address
+    }
     try { connectEvents(devices); } catch (e) { mq.error = e.message; }
     return children;
   },
