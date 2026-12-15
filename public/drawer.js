@@ -1,0 +1,197 @@
+// App drawer: swipe up from the little handle near the bottom (or tap it) for the apps and tools.
+// The very bottom edge is left alone so Android's own swipe (leave the hub / unpin it) still works.
+// Other parts of the hub can add or replace tiles with window.HubApps.register(id, { title, icon, open }).
+(function () {
+  'use strict';
+  var HOME_DEFAULT_URL = { youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', google: 'https://www.google.com' };
+  var PACKAGES = { youtube: 'com.google.android.youtube', spotify: 'com.spotify.music', google: 'com.google.android.googlequicksearchbox' };
+  var registry = {};
+  var order = ['youtube', 'spotify', 'google', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
+  var BUILTIN = {
+    youtube: { title: 'YouTube', icon: '▶', color: '#e53935', open: function () { launch('youtube'); } },
+    spotify: { title: 'Spotify', icon: '♫', color: '#1db954', open: function () { launch('spotify'); } },
+    google: { title: 'Google', icon: 'G', color: '#4285f4', open: function () { launch('google'); } },
+    calc: { title: 'Calculator', icon: '＝', color: '#546e7a', open: function () { app('Calculator', calcHtml(), calcInit); } },
+    timer: { title: 'Timer', icon: '⏱', color: '#fb8c00', open: function () { app('Timer', timerHtml(), timerInit); } },
+    notes: { title: 'Notes', icon: '✎', color: '#fbc02d', open: function () { app('Notes', notesHtml(), notesInit); } },
+    convert: { title: 'Converter', icon: '⇄', color: '#8e24aa', open: function () { app('Unit converter', convHtml(), convInit); } },
+    clock: { title: 'Big clock', icon: '◷', color: '#3949ab', open: function () { app('', clockHtml(), clockInit, 'clock'); } },
+    light: { title: 'Screen light', icon: '☀', color: '#9e9e9e', open: function () { app('', '<div class="app-light"></div>', null, 'light'); } },
+  };
+
+  function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  // Open a phone/tablet app if the kiosk browser can, otherwise its website.
+  function launch(id) {
+    close();
+    try { if (window.fully && window.fully.startApplication && PACKAGES[id]) return window.fully.startApplication(PACKAGES[id]); } catch (e) {}
+    window.open(HOME_DEFAULT_URL[id], '_blank');
+  }
+
+  // ---------- Drawer ----------
+  var drawer = el('div', 'drawer hidden');
+  drawer.innerHTML = '<div class="drawer-back" data-drawer-close></div><div class="drawer-card"><div class="drawer-pull" data-drawer-close></div><div class="drawer-grid" id="drawerGrid"></div></div>';
+  var grip = el('div', 'drawer-grip');
+  grip.setAttribute('aria-label', 'Apps');
+  grip.innerHTML = '<i></i>';
+  var view = el('div', 'app-view hidden');
+  document.body.appendChild(drawer); document.body.appendChild(grip); document.body.appendChild(view);
+
+  function tiles() {
+    var ids = order.slice();
+    Object.keys(registry).forEach(function (k) { if (ids.indexOf(k) < 0) ids.push(k); });
+    return ids.map(function (id) { var t = registry[id] || BUILTIN[id]; return t ? { id: id, t: t } : null; }).filter(Boolean);
+  }
+  function open() {
+    $grid().innerHTML = tiles().map(function (x) {
+      return '<button class="drawer-tile" data-app="' + esc(x.id) + '"><span class="ico" style="background:' + esc(x.t.color || '#2b86cf') + '">' + esc(x.t.icon || '•') + '</span><span>' + esc(x.t.title) + '</span></button>';
+    }).join('');
+    drawer.className = 'drawer';
+  }
+  function close() { drawer.className = 'drawer hidden'; }
+  function $grid() { return document.getElementById('drawerGrid'); }
+  drawer.addEventListener('click', function (e) {
+    if (e.target.closest('[data-drawer-close]')) return close();
+    var b = e.target.closest('[data-app]');
+    if (!b) return;
+    var id = b.getAttribute('data-app'), t = registry[id] || BUILTIN[id];
+    close();
+    if (t && t.open) t.open();
+  });
+
+  // Swipe up opens it: from the handle on any page, or from anywhere on the Home screen (but not from the bottom 60px,
+  // which is left to Android's own swipe for leaving or unpinning the hub).
+  function overlaysOpen() {
+    return ['sheet', 'settings', 'chat', 'pinPad'].some(function (id) { var e = document.getElementById(id); return e && e.className.indexOf('hidden') < 0 && /sheet/.test(e.className); }) ||
+      !view.classList.contains('hidden') || !document.getElementById('menu').classList.contains('hidden');
+  }
+  var start = null;
+  function begin(e) {
+    if (e.touches.length !== 1 || !drawer.classList.contains('hidden')) { start = null; return; }
+    var t = e.touches[0], H = window.innerHeight, tgt = e.target;
+    var onHandle = tgt.closest && tgt.closest('.drawer-grip');
+    var home = document.body.classList.contains('on-home') && t.clientY < H - 60 && t.clientX > 28 &&
+      !(tgt.closest && tgt.closest('input, textarea, select, .timer-dock')) && !overlaysOpen();
+    start = onHandle || home ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
+  }
+  document.addEventListener('touchstart', begin, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!start) return;
+    var t = e.touches[0], dx = t.clientX - start.x, dy = t.clientY - start.y;
+    if (dy < -80 && Math.abs(dx) < -dy * 0.6) { start = null; open(); }
+  }, { passive: true });
+  grip.addEventListener('click', open);
+  // Swipe down on the open drawer to close it.
+  var down = null;
+  drawer.addEventListener('touchstart', function (e) { down = e.touches[0].clientY; }, { passive: true });
+  drawer.addEventListener('touchend', function (e) { if (down != null && e.changedTouches[0].clientY - down > 70) close(); down = null; }, { passive: true });
+
+  // ---------- Tools (full-screen, with a Back button) ----------
+  var cleanup = null;
+  function app(title, body, init, kind) {
+    view.className = 'app-view' + (kind ? ' ' + kind : '');
+    view.innerHTML = '<div class="app-bar">' + (kind ? '' : '<b>' + esc(title) + '</b>') + '<button class="app-close" data-app-close aria-label="Back">✕ Close</button></div><div class="app-body">' + body + '</div>';
+    if (init) init(view.querySelector('.app-body'));
+  }
+  function closeApp() { if (cleanup) { try { cleanup(); } catch (e) {} cleanup = null; } view.className = 'app-view hidden'; view.innerHTML = ''; }
+  view.addEventListener('click', function (e) { if (e.target.closest('[data-app-close]')) closeApp(); });
+
+  // Calculator
+  function calcHtml() {
+    var keys = ['C', '±', '%', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '0', '.', '⌫', '='];
+    return '<div class="calc"><div class="calc-out" id="calcOut">0</div><div class="calc-keys">' + keys.map(function (k) { return '<button data-k="' + k + '" class="' + (/[÷×−+=]/.test(k) ? 'op' : /[C±%]/.test(k) ? 'fn' : '') + '">' + k + '</button>'; }).join('') + '</div></div>';
+  }
+  function calcInit(body) {
+    var cur = '0', acc = null, op = null, fresh = false;
+    var out = body.querySelector('#calcOut');
+    function show() { out.textContent = cur.length > 14 ? String(Number(cur).toPrecision(10)) : cur; }
+    function num(s) { return Number(s); }
+    function apply(a, b, o) { return o === '+' ? a + b : o === '−' ? a - b : o === '×' ? a * b : o === '÷' ? (b === 0 ? NaN : a / b) : b; }
+    function fmt(n) { return isFinite(n) ? String(Math.round(n * 1e10) / 1e10) : 'Error'; }
+    body.querySelector('.calc-keys').addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return; var k = b.getAttribute('data-k');
+      if (/^\d$/.test(k)) { cur = (fresh || cur === '0' || cur === 'Error') ? k : cur + k; fresh = false; }
+      else if (k === '.') { if (fresh) { cur = '0.'; fresh = false; } else if (cur.indexOf('.') < 0) cur += '.'; }
+      else if (k === 'C') { cur = '0'; acc = null; op = null; fresh = false; }
+      else if (k === '⌫') { cur = cur.length > 1 && cur !== 'Error' ? cur.slice(0, -1) : '0'; }
+      else if (k === '±') { if (cur !== '0' && cur !== 'Error') cur = cur[0] === '-' ? cur.slice(1) : '-' + cur; }
+      else if (k === '%') { cur = fmt(num(cur) / 100); }
+      else if (k === '=') { if (op != null && acc != null) { cur = fmt(apply(acc, num(cur), op)); acc = null; op = null; fresh = true; } }
+      else { // + − × ÷
+        if (op != null && acc != null && !fresh) { cur = fmt(apply(acc, num(cur), op)); }
+        acc = num(cur); op = k; fresh = true;
+      }
+      show();
+    });
+  }
+
+  // Timer: quick lengths, using the hub's own timers so they show on every screen and ring at the end
+  function timerHtml() {
+    return '<div class="app-center"><div class="sub">Tap a length. It counts down on the hub\'s home screen and rings when done.</div><div class="quick-grid">' +
+      [1, 2, 3, 5, 10, 15, 20, 30, 45, 60].map(function (m) { return '<button data-min="' + m + '">' + (m === 60 ? '1 hour' : m + ' min') + '</button>'; }).join('') +
+      '</div><div id="timerSaid" class="sub"></div></div>';
+  }
+  function timerInit(body) {
+    body.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-min]'); if (!b) return;
+      var m = Number(b.getAttribute('data-min'));
+      fetch('/api/voice/command', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'set a ' + (m === 60 ? '1 hour' : m + ' minute') + ' timer', source: 'drawer' }) })
+        .then(function (r) { return r.json(); }).then(function (j) { body.querySelector('#timerSaid').textContent = j.reply || 'Timer set.'; setTimeout(closeApp, 900); })
+        .catch(function () { body.querySelector('#timerSaid').textContent = 'Couldn\'t reach the hub.'; });
+    });
+  }
+
+  // Notes (kept on this screen)
+  function notesHtml() { return '<textarea class="notes" id="notesBox" placeholder="Type a note… it is saved on this screen automatically"></textarea>'; }
+  function notesInit(body) {
+    var box = body.querySelector('#notesBox');
+    try { box.value = localStorage.getItem('hubNotes') || ''; } catch (e) {}
+    box.addEventListener('input', function () { try { localStorage.setItem('hubNotes', box.value); } catch (e) {} });
+  }
+
+  // Unit converter
+  var UNITS = {
+    Length: { m: 1, km: 1000, cm: 0.01, mm: 0.001, inch: 0.0254, foot: 0.3048, yard: 0.9144, mile: 1609.344 },
+    Weight: { kg: 1, g: 0.001, mg: 1e-6, lb: 0.45359237, oz: 0.028349523 },
+    Volume: { litre: 1, ml: 0.001, 'cup (US)': 0.2365882, 'tbsp (US)': 0.0147868, 'tsp (US)': 0.0049289, 'gallon (US)': 3.785411784, 'pint (UK)': 0.56826125 },
+    Temperature: { '°C': 1, '°F': 1, K: 1 },
+  };
+  function convHtml() {
+    return '<div class="conv"><select id="cvKind">' + Object.keys(UNITS).map(function (k) { return '<option>' + k + '</option>'; }).join('') + '</select>' +
+      '<div class="conv-row"><input id="cvA" type="number" inputmode="decimal" value="1"><select id="cvFrom"></select></div>' +
+      '<div class="conv-eq">=</div><div class="conv-row"><input id="cvB" readonly><select id="cvTo"></select></div></div>';
+  }
+  function convInit(body) {
+    var kind = body.querySelector('#cvKind'), a = body.querySelector('#cvA'), b = body.querySelector('#cvB'), f = body.querySelector('#cvFrom'), t = body.querySelector('#cvTo');
+    function fill() {
+      var names = Object.keys(UNITS[kind.value]);
+      f.innerHTML = t.innerHTML = names.map(function (n) { return '<option>' + n + '</option>'; }).join('');
+      t.selectedIndex = Math.min(1, names.length - 1); calc();
+    }
+    function toC(v, u) { return u === '°F' ? (v - 32) * 5 / 9 : u === 'K' ? v - 273.15 : v; }
+    function fromC(c, u) { return u === '°F' ? c * 9 / 5 + 32 : u === 'K' ? c + 273.15 : c; }
+    function calc() {
+      var v = parseFloat(a.value), r;
+      if (isNaN(v)) { b.value = ''; return; }
+      if (kind.value === 'Temperature') r = fromC(toC(v, f.value), t.value);
+      else r = v * UNITS[kind.value][f.value] / UNITS[kind.value][t.value];
+      b.value = String(Math.round(r * 1e6) / 1e6);
+    }
+    kind.addEventListener('change', fill); [a, f, t].forEach(function (x) { x.addEventListener('input', calc); x.addEventListener('change', calc); });
+    fill();
+  }
+
+  // Big clock
+  function clockHtml() { return '<div class="big-clock"><div id="bcTime"></div><div id="bcDate"></div></div>'; }
+  function clockInit(body) {
+    var tt = body.querySelector('#bcTime'), dd = body.querySelector('#bcDate');
+    function tick() { var d = new Date(); tt.textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); dd.textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }); }
+    tick(); var iv = setInterval(tick, 1000); cleanup = function () { clearInterval(iv); };
+  }
+
+  window.HubApps = {
+    register: function (id, tile) { registry[id] = tile; },
+    open: open, close: close,
+  };
+})();
