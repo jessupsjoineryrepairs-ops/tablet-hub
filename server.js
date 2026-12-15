@@ -742,7 +742,7 @@ function selfUpdate(done) {
     return { ok: true, changed: true, output: 'Updated to ' + sha.slice(0, 7), screensOnly, packagesChanged };
   })().then((r) => {
     updating = false;
-    done(r.ok ? { ok: true, changed: r.changed, output: r.output } : r);
+    done(r.ok ? { ok: true, changed: r.changed, output: r.output, screensOnly: !!r.screensOnly } : r);
     if (!r.ok || !r.changed) return;
     if (r.screensOnly) {
       // Screens only: no restart. The files are read from disk on every request, so open screens just refresh.
@@ -750,7 +750,8 @@ function selfUpdate(done) {
       console.log('[update] screens updated without a restart');
       return broadcast('hello', { build: BUILD });
     }
-    const restart = () => { console.log('[update] new version checked and installed, restarting'); store.flush(); process.exit(0); }; // the start script brings it straight back
+    // Give the answer a moment to reach the screen before going down, or the screen sees a dropped connection.
+    const restart = () => { console.log('[update] new version checked and installed, restarting'); store.flush(); setTimeout(() => process.exit(0), 1500); }; // the start script brings it straight back
     if (!r.packagesChanged) return restart();
     execFile('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], { cwd: __dirname, timeout: 300000 }, restart);
   }).catch((e) => {
@@ -803,7 +804,7 @@ async function remoteCommit(branch) {
   return m[1];
 }
 let seenRemote = null, seenRemoteSince = 0;
-const UPDATE_QUIET_MS = Number(process.env.HUB_UPDATE_QUIET_MS != null ? process.env.HUB_UPDATE_QUIET_MS : 120000);
+const UPDATE_QUIET_MS = Number(process.env.HUB_UPDATE_QUIET_MS != null ? process.env.HUB_UPDATE_QUIET_MS : 45000);
 function quietEnough() { return Date.now() - seenRemoteSince >= UPDATE_QUIET_MS; }
 async function updateAvailable() {
   const local = localCommit();
@@ -829,7 +830,7 @@ if (AUTO_UPDATE_MS > 0 && !BOOT_CHECK) {
       updFailures = 0; updNextAt = 0; UPD.checkedAt = Date.now(); UPD.checkOk = true; UPD.error = null;
       if (!yes) UPD.behindSince = null;
       if (yes && UPD.behindSince == null) UPD.behindSince = Date.now();
-      // A burst of merges should cause one restart: wait until main has stayed the same for a couple of minutes.
+      // A burst of merges should cause one restart: wait until main has stayed the same for a short while (45 s).
       if (yes && quietEnough()) selfUpdate((r) => { if (!r.ok) console.warn('[update] ' + r.error); });
     } catch (e) { updFailures++; UPD.checkedAt = Date.now(); UPD.checkOk = false; UPD.error = e.message; updNextAt = Date.now() + Math.min(600000, 30000 * Math.pow(2, updFailures)); } // back off: 1 min, 2, 4 … up to 10
   }, AUTO_UPDATE_MS);
