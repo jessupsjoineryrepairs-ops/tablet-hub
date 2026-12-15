@@ -774,6 +774,16 @@ server.listen(PORT, HOST, async () => {
   try { if (!voice.modelInfo().ready) setTimeout(() => voice.downloadModel(), 5000); } catch (e) { /* not fatal */ }
   scheduleScans();
   automation.start();
+  // ONE-OFF: switch the "bedroom right" Twinkly off (it came on by itself). Tries on up to 5 starts, then stops for good.
+  {
+    const db = store.load();
+    if (!db.settings.bedroomOffDone && (db.settings.bedroomOffTries || 0) < 5) {
+      db.settings.bedroomOffTries = (db.settings.bedroomOffTries || 0) + 1; store.save();
+      setTimeout(async () => {
+        try { if (await adapters.twinkly.switchOffOnce({ localIp: ip })) { db.settings.bedroomOffDone = true; store.save(); console.log('[twinkly] bedroom right switched off'); } } catch (e) { /* tries again next start */ }
+      }, 20000);
+    }
+  }
   timers.start();
   setTimeout(() => registry.fx.restore(), 8000);
   weather.start();
