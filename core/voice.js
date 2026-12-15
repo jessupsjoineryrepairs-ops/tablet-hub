@@ -146,7 +146,7 @@ class Voice extends EventEmitter {
     const s = settings();
     return {
       name: s.name, enabled: s.enabled, speak: s.speak, volume: s.volume, wakeScreen: s.wakeScreen, anyWords: s.anyWords,
-      aliases: s.aliases, cloudKey: !!s.deepgramKey, ttsVoice: s.ttsVoice || 'aura-2-thalia-en', model: this.modelInfo(), download: this.download, unheard: this.unheardNames(),
+      aliases: s.aliases, cloudKey: !!s.deepgramKey, cloudVoice: !!(s.deepgramKey || (store.load().assistant || {}).geminiKey), ttsVoice: (s.ttsVoice === 'aura-2-thalia-en' && !s.ttsPicked) ? 'gemini:Aoede' : (s.ttsVoice || 'gemini:Aoede'), model: this.modelInfo(), download: this.download, unheard: this.unheardNames(),
     };
   }
 
@@ -160,7 +160,7 @@ class Voice extends EventEmitter {
       s.name = n;
     }
     for (const k of ['enabled', 'speak', 'wakeScreen', 'anyWords']) if (typeof body[k] === 'boolean') s[k] = body[k];
-    if (typeof body.ttsVoice === 'string' && /^aura(-2)?-[a-z]+-en$/.test(body.ttsVoice)) s.ttsVoice = body.ttsVoice;
+    if (typeof body.ttsVoice === 'string' && /^(aura(-2)?-[a-z]+-en|gemini:[A-Za-z]+)$/.test(body.ttsVoice)) { s.ttsVoice = body.ttsVoice; s.ttsPicked = body.ttsVoice !== 'aura-2-thalia-en' || !!s.ttsPicked; }
     if (typeof body.deepgramKey === 'string') s.deepgramKey = body.deepgramKey.trim() || null;
     if (body.volume != null && !isNaN(body.volume)) s.volume = clamp(Number(body.volume), 0, 1);
     if (Array.isArray(body.aliases)) {
@@ -221,13 +221,42 @@ class Voice extends EventEmitter {
     return String((alt && alt[0] && alt[0].transcript) || '').trim();
   }
 
-  // Natural speech (Deepgram Aura): text in, MP3 out. Throws if there's no key or the service fails.
-  speak(text) {
-    const key = settings().deepgramKey;
-    if (!key) return Promise.reject(new Error('No Deepgram key saved'));
-    const model = /^aura(-2)?-[a-z]+-en$/.test(settings().ttsVoice || '') ? settings().ttsVoice : 'aura-2-thalia-en';
-    text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 1500);
-    if (!text) return Promise.reject(new Error('Nothing to say'));
+  // Natural speech. Gemini's own voices first (free with the Gemini key), then Deepgram Aura if there is a key for it.
+  // Resolves to { buf, type }; throws if neither works, and the screen then uses the tablet's built-in voice.
+  async speak(text) {
+    const s = settings();
+    text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 1200);
+    if (!text) throw new Error('Nothing to say');
+    const gkey = (store.load().assistant || {}).geminiKey;
+    if (s.ttsVoice === 'aura-2-thalia-en' && !s.ttsPicked) s.ttsVoice = undefined; // the old default: move to the free Gemini voice
+    const want = String(s.ttsVoice || 'gemini:Aoede');
+    const gv = /^gemini:([A-Za-z]+)$/.exec(want), voiceName = gv ? gv[1] : 'Aoede';
+    let lastErr = null;
+    if (gkey && (gv || !s.deepgramKey) && Date.now() > (this._gttsPause || 0)) {
+      const cacheKey = voiceName + '|' + text;
+      this._ttsCache = this._ttsCache || new Map();
+      if (this._ttsCache.has(cacheKey)) return { buf: this._ttsCache.get(cacheKey), type: 'audio/wav' };
+      const G = require('./gemini');
+      for (const model of Array.from(new Set([this._ttsModel, 'gemini-2.5-flash-preview-tts', 'gemini-2.5-flash-tts'].filter(Boolean)))) {
+        try {
+          const buf = await G.tts(gkey, model, 'Say warmly and naturally, like a friendly person at home: ' + text, voiceName);
+          this._ttsModel = model;
+          this._ttsCache.set(cacheKey, buf);
+          if (this._ttsCache.size > 40) this._ttsCache.delete(this._ttsCache.keys().next().value);
+          return { buf, type: 'audio/wav' };
+        } catch (e) {
+          lastErr = e;
+          if (e.status === 429) { this._gttsPause = Date.now() + 90000; break; } // free allowance used up for a moment
+          if (e.status === 401 || e.status === 403) break;
+        }
+      }
+    }
+    if (!s.deepgramKey) throw lastErr || new Error('No voice key saved');
+    const model = /^aura(-2)?-[a-z]+-en$/.test(want) ? want : 'aura-2-thalia-en';
+    return { buf: await this._aura(s.deepgramKey, model, text), type: 'audio/mpeg' };
+  }
+
+  _aura(key, model, text) {
     return new Promise((resolve, reject) => {
       const body = JSON.stringify({ text });
       const rq = require('https').request('https://api.deepgram.com/v1/speak?encoding=mp3&model=' + model, {
