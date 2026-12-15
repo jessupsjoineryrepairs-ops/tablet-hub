@@ -10,3 +10,4 @@ data/models/
 .hub.pid
 .good-sha
 .bad-sha
+.job-last
