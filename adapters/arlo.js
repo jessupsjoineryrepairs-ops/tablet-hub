@@ -10,6 +10,7 @@ const crypto = require('crypto');
 const EventEmitter = require('events');
 const net = require('../core/net');
 const store = require('../core/store');
+const tlsfetch = require('../core/tlsfetch');
 
 const AUTH = process.env.HUB_ARLO_AUTH || 'https://ocapi-app.arlo.com';
 const API = process.env.HUB_ARLO_API || 'https://myapi.arlo.com';
@@ -147,8 +148,8 @@ function authHeaders() {
 // Visit the Arlo website first, as a browser would, so its bot check hands out its cookie.
 async function warmUp() {
   try {
-    const r = await net.request('GET', WEB + '/', {
-      agent, timeout: 10000,
+    const r = await authRequest('GET', WEB + '/', {
+      timeout: 10000,
       headers: Object.assign({}, BROWSER, {
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Encoding': 'gzip, deflate, br',
         'Accept-Language': 'en-GB,en;q=0.9', 'Upgrade-Insecure-Requests': '1', 'User-Agent': UA,
@@ -168,8 +169,16 @@ function logBlock(r, path) {
     ', cf-ray ' + (r.headers['cf-ray'] || '-') + (title ? ', page "' + title.trim() + '"' : ''));
 }
 
+// Login calls go through the Chrome-like helper when this device has it (Cloudflare refuses Node's connection), else plain Node.
+async function authRequest(method, url, opts) {
+  if (tlsfetch.available()) {
+    try { return await tlsfetch.request(method, url, opts); } catch (e) { console.log('[arlo] tls helper failed: ' + e.message); }
+  }
+  return net.request(method, url, Object.assign({ agent }, opts));
+}
+
 async function auth(method, path, body, retried) {
-  const r = await net.request(method, AUTH + path, { body, headers: authHeaders(), timeout: 15000, agent });
+  const r = await authRequest(method, AUTH + path, { body, headers: authHeaders(), timeout: 15000 });
   keepCookies(r.headers);
   const j = safeJson(r.body);
   if (!j) {
@@ -226,6 +235,8 @@ function saveToken(data) {
   a.token = t.token;
   a.userId = t.userId;
   a.pendingToken = null;
+  a.tokenAt = Date.now();
+  if (a.pendingCred) { a.cred = a.pendingCred; a.pendingCred = null; }
   if (t.browserAuthCode) a.browserAuthCode = t.browserAuthCode;
   store.save();
 }
@@ -280,7 +291,31 @@ async function refreshMqttUrl() {
 
 function ymd(d) { return d.toISOString().slice(0, 10).replace(/-/g, ''); }
 
-module.exports = {
+// The hub signs itself back in with the saved email and password (this tablet is trusted by Arlo, so no code is asked).
+// Done before the sign-in runs out, and straight away if it was lost. A code request or a block just leaves things as they were.
+const RENEW_MS = 5 * 3600 * 1000;
+let reloginAt = 0, relogging = false;
+async function relogin(why) {
+  const a = arloData();
+  if (relogging || !a.cred || !tlsfetch.available() || Date.now() - reloginAt < 10 * 60 * 1000) return false;
+  relogging = true; reloginAt = Date.now();
+  const keep = { token: a.token, tokenAt: a.tokenAt, userId: a.userId };
+  try {
+    const pw = Buffer.from(a.cred.pw, 'base64').toString('utf8');
+    const r = await adapter.login({ email: a.cred.email, password: pw });
+    if (r && r.step === 'done') { console.log('[arlo] signed in again by itself (' + why + ')'); return true; }
+    console.log('[arlo] sign-in again needs a code; leaving it');
+  } catch (e) { console.log('[arlo] sign-in again failed: ' + e.message); }
+  finally {
+    relogging = false;
+    const b = arloData();
+    if (!b.token && keep.token) { b.token = keep.token; b.tokenAt = keep.tokenAt; b.userId = keep.userId; }
+    b.factorAuthCode = null; b.pendingToken = null; b.pendingCred = null; store.save();
+  }
+  return false;
+}
+
+const adapter = module.exports = {
   name: 'arlo',
   normMqtt,
   label: 'Arlo',
@@ -300,6 +335,7 @@ module.exports = {
     if (!f.email || !f.password) throw new Error('Enter your Arlo email and password');
     const a = arloData();
     a.token = null; a.pendingToken = null;
+    a.pendingCred = { email: String(f.email).trim(), pw: b64(f.password) };
     await warmUp();
     let data;
     try {
@@ -351,7 +387,7 @@ module.exports = {
     token = String(token || '').trim();
     if (token.length < 20 || /\s/.test(token)) throw new Error('That is not an Arlo session');
     const a = arloData();
-    a.token = token; a.pendingToken = null; a.factorAuthCode = null;
+    a.token = token; a.pendingToken = null; a.factorAuthCode = null; a.tokenAt = Date.now();
     a.userId = userId ? String(userId) : a.userId;
     store.save();
     try {
@@ -378,6 +414,8 @@ module.exports = {
 
   async refresh(dev) {
     if (dev.parentId) return;
+    if (!arloData().token) await relogin('lost');
+    else if (arloData().cred && Date.now() - (arloData().tokenAt || 0) > RENEW_MS) await relogin('renewing');
     if (!arloData().token) { dev.needs = 'account'; return; }
     const a = arloData();
     let devices;
@@ -385,7 +423,6 @@ module.exports = {
       devices = await api('GET', '/hmsweb/v2/users/devices?t=' + Date.now());
     } catch (e) { if (e.loggedOut && !arloData().token) dev.needs = 'account'; throw e; }
     dev.needs = null;
-    keepalive().catch(() => {});
     const children = [];
     // When each camera last recorded (motion), from the last two days of the library.
     const lastMotion = {};

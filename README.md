@@ -348,3 +348,5 @@ The hub updates itself from `main`, but never installs a version that doesn't st
 ### The front door
 
 `tools/front.js` answers on port 8080 and passes everything to the hub, which listens on 8081 (set up by `tools/start.sh`). While the hub restarts for an update, API calls are held for up to 25 s and pages show "Updating…" and reload themselves, so the browser never shows "can't be reached". If a rolled-back version has no front door, `start.sh` runs the hub directly on 8080 as before.
+
+- **Arlo sign-in**: the hub signs in to Arlo itself using `bin/tlshelper-linux-arm64` (source in `tools/tlshelper`, a Go helper whose TLS handshake looks like Chrome, because Arlo's login is behind Cloudflare). It saves the email and password (base64, in data/) and signs back in before the session runs out.
