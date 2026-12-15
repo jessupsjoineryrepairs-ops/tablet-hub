@@ -131,6 +131,14 @@ function buildCommand(dev, action, value) {
   return data;
 }
 
+// Ways of presenting the login. The fan's access list can depend on the client id as well as the user name.
+const VARIANTS = [
+  { user: (s) => s, client: () => null },
+  { user: (s) => s, client: (s) => s },
+  { user: (s) => s.toLowerCase(), client: () => null },
+  { user: (s) => s, client: () => 'dyson_hub' },
+];
+
 // ---------- MQTT (a short connection per request: the fan only allows a few at once) ----------
 function withFan(dev, fn, timeout, proto) {
   const cfg = dev.config || {};
@@ -141,8 +149,8 @@ function withFan(dev, fn, timeout, proto) {
     let done = false, stage = 'connecting';
     const seen = [], granted = [];
     const client = mqtt.connect('mqtt://' + dev.ip + ':' + (dev.port || PORT), {
-      username: cfg.serial, password: cfg.mqttPass, protocolVersion: proto, protocolId: proto === 3 ? 'MQIsdp' : 'MQTT', reconnectPeriod: 0, connectTimeout: 6000,
-      clientId: 'hub_' + crypto.randomBytes(4).toString('hex'),
+      username: (VARIANTS[cfg.variant || 0] || VARIANTS[0]).user(cfg.serial), password: cfg.mqttPass, protocolVersion: proto, protocolId: proto === 3 ? 'MQIsdp' : 'MQTT', reconnectPeriod: 0, connectTimeout: 6000,
+      clientId: (VARIANTS[cfg.variant || 0] || VARIANTS[0]).client(cfg.serial) || 'hub_' + crypto.randomBytes(4).toString('hex'),
     });
     const finish = (err, val) => {
       if (done) return; done = true; clearTimeout(timer);
@@ -204,6 +212,24 @@ async function readState(dev) {
     } catch (e) {
       if (e.needsAccount) throw e;
       tried.push(root + ': ' + String(e.message).replace(/^(The Dyson fan didn't answer\.|Can't reach the Dyson fan) ?/, '').slice(0, 90));
+    }
+  }
+  // Every subscribe was refused: perhaps it is the way we log in. Try the other variants on the likely root.
+  if (tried.length && tried.every((t) => /subscribe refused/.test(t)) && !cfg.variantFound) {
+    for (let v = 1; v < VARIANTS.length; v++) {
+      const attempt = Object.assign({}, dev, { config: Object.assign({}, cfg, { variant: v, type: roots[0] }) });
+      try {
+        const m = await withFanAuto(attempt, (client, finish) => {
+          client.on('message', (t, buf) => { let j; try { j = JSON.parse(buf.toString()); } catch (e) { return; } if (j.msg === 'CURRENT-STATE' || j.msg === 'STATE-CHANGE') finish(null, j); });
+          const ask = JSON.stringify({ msg: 'REQUEST-CURRENT-STATE', time: new Date().toISOString() });
+          client.subscribe(roots[0] + '/' + cfg.serial + '/status/current', { qos: 0 }, (err) => { if (err) return finish(plain('subscribe refused')); client.publish(roots[0] + '/' + cfg.serial + '/command', ask, { qos: 0 }); });
+        }, 4500);
+        dev.config = Object.assign({}, dev.config, { variant: v, variantFound: true, type: roots[0], typeFound: true });
+        return m;
+      } catch (e) {
+        if (e.needsAccount) throw e;
+        tried.push('login variant ' + v + ': ' + String(e.message).slice(0, 60));
+      }
     }
   }
   // Nothing worked: find out what this fan does let us listen to, once an hour, and keep the answer in info.diag.
