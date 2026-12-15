@@ -31,10 +31,11 @@ public class MainActivity extends Activity {
     private WebView web;
     private SharedPreferences prefs;
     private PermissionRequest pendingMic;
+    private boolean triedAway;
     private LinearLayout overlay;
     private TextView msg;
     private final Handler handler = new Handler();
-    private final Runnable timeout = new Runnable() { public void run() { showProblem("Still trying to reach the hub at " + url() + "..."); } };
+    private final Runnable timeout = new Runnable() { public void run() { failOver("Still trying to reach the hub at " + url() + "..."); } };
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -69,7 +70,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 29) s.setForceDark(WebSettings.FORCE_DARK_OFF);
         web.setWebViewClient(new WebViewClient() {
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-                if (r.isForMainFrame()) showProblem("Can't reach the hub at " + url() + "\n\nCheck the phone is on your home Wi-Fi.");
+                if (r.isForMainFrame()) failOver("Can't reach the hub at " + cur + "\n\nCheck the phone is on your home Wi-Fi, or set the away address.");
             }
             @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, android.webkit.WebResourceResponse e) {
                 if (r.isForMainFrame()) showProblem("The hub at " + url() + " answered with an error (" + e.getStatusCode() + ").");
@@ -89,13 +90,26 @@ public class MainActivity extends Activity {
         load();
     }
 
-    private void load() {
+    private String cur = DEFAULT_URL;
+
+    private void load() { triedAway = false; start(url()); }
+
+    private void start(String u) {
+        cur = u;
         msg.setText("Connecting to the hub...");
         overlay.setVisibility(View.VISIBLE);
         handler.removeCallbacks(timeout);
-        handler.postDelayed(timeout, 12000);
-        web.loadUrl(url());
+        handler.postDelayed(timeout, triedAway || away().isEmpty() ? 12000 : 5000);
+        web.loadUrl(u);
     }
+
+    // Home address first; if it doesn't answer quickly, try the away (Tailscale) address.
+    private void failOver(String text) {
+        if (!triedAway && !away().isEmpty() && !cur.equals(away())) { triedAway = true; start(away()); }
+        else showProblem(text);
+    }
+
+    private String away() { return prefs.getString("away", ""); }
 
     private void showProblem(String text) {
         handler.removeCallbacks(timeout);
@@ -106,12 +120,21 @@ public class MainActivity extends Activity {
     private String url() { return prefs.getString("url", DEFAULT_URL); }
 
     private void askAddress() {
-        final EditText in = new EditText(this);
-        in.setText(url());
-        new AlertDialog.Builder(this).setTitle("Hub address").setView(in)
-            .setPositiveButton("Save", (d, w) -> { String u = in.getText().toString().trim(); if (!u.startsWith("http")) u = "http://" + u; prefs.edit().putString("url", u).apply(); load(); })
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(40, 16, 40, 0);
+        final EditText home = new EditText(this); home.setHint("Home address"); home.setText(url());
+        final EditText awayIn = new EditText(this); awayIn.setHint("Away address (Tailscale, 100.x.x.x:8080)"); awayIn.setText(away());
+        box.addView(home); box.addView(awayIn);
+        new AlertDialog.Builder(this).setTitle("Hub addresses").setView(box)
+            .setPositiveButton("Save", (d, w) -> {
+                prefs.edit().putString("url", fix(home.getText().toString())).putString("away", fix(awayIn.getText().toString())).apply();
+                load();
+            })
             .setNegativeButton("Cancel", null).show();
     }
+
+    private String fix(String u) { u = u.trim(); if (u.isEmpty()) return u; return u.startsWith("http") ? u : "http://" + u; }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] g) {
         if (pendingMic != null) { if (g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) pendingMic.grant(pendingMic.getResources()); else pendingMic.deny(); pendingMic = null; }
