@@ -1541,6 +1541,7 @@
 
   function renderHome() {
     renderScenes();
+    renderWidgets();
     renderWeather();
     renderToday();
     renderShopCard();
@@ -2689,10 +2690,128 @@
     if (b) openSettings(b.getAttribute('data-open-settings'));
   });
 
+
+  // ---------- Widgets: tiles on the home screen that Daniel makes in Settings → Widgets ----------
+  var W_ICONS = ['💡','🛋️','🛏️','🍳','🚿','🌳','🚗','🏠','🔦','🕯️','✨','🌙','☀️','🌅','🎬','📺','🎵','🔊','🎮','🔌','🌀','❄️','🔥','🌡️','🔒','🔓','🚪','📷','🔔','🎄','🎉','🎃','🍿','☕','🍽️','🧺','🛁','👶','🐶','🐱','🌿','💧','⚡','⭐','❤️','🔆','🌈','📚','💻','🖥️','📱','🎧','🧹','🗑️','🛒','⏰','🏃','😴','👋','🏡'];
+  var W_APPS = [['netflix', 'Netflix'], ['youtube', 'YouTube'], ['spotify', 'Spotify'], ['maps', 'Maps'], ['metservice', 'MetService'], ['google', 'Google']];
+  var W_PAGES = [['rooms', 'Rooms'], ['cameras', 'Cameras'], ['calendar', 'Calendar'], ['mail', 'Email'], ['shopping', 'Shopping list'], ['music', 'Music'], ['youtube', 'YouTube']];
+  var W_SIZES = [['s', 'Small', 'square'], ['w', 'Wide', '2 across'], ['l', 'Large', 'big, lists its devices']];
+  function widgetDevs(w) { return (w.devices || []).map(function (id) { return state.devices[id]; }).filter(Boolean); }
+  function widgetOn(w) { return w.tap === 'devices' && widgetDevs(w).some(isOn); }
+  function renderWidgets() {
+    var el = $('homeWidgets'); if (!el) return;
+    var list = state.settings.widgets || [];
+    el.innerHTML = list.map(function (w) {
+      var on = widgetOn(w), devs = widgetDevs(w), n = devs.filter(isOn).length;
+      var sub = w.tap === 'devices' ? (devs.length ? (on ? (devs.length > 1 ? n + ' of ' + devs.length + ' on' : 'On') : 'Off') : 'No devices') : '';
+      var h = '<div class="wdg ' + w.size + (on ? ' on' : '') + '" data-wid="' + esc(w.id) + '" role="button" tabindex="0"><div class="wi">' + esc(w.icon) + '</div><div><div class="wn">' + esc(w.name) + '</div>' + (sub ? '<div class="ws">' + esc(sub) + '</div>' : '') + '</div>';
+      if (w.size === 'l' && w.tap === 'devices' && devs.length) h += '<div class="wrows">' + devs.slice(0, 6).map(function (d) { return '<button class="wrow' + (isOn(d) ? ' on' : '') + '" data-wdev="' + esc(d.id) + '"><span>' + esc(d.name) + '</span><i>' + (isOn(d) ? 'On' : 'Off') + '</i></button>'; }).join('') + '</div>';
+      return h + '</div>';
+    }).join('');
+  }
+  function runWidget(w, node) {
+    if (w.tap === 'scene') {
+      node.classList.add('busy');
+      return api('POST', '/api/scenes/' + encodeURIComponent(w.scene) + '/run').then(function (r) { toast(r.scene || w.name); }, function (er) { if (!/locked/.test(er.message)) toast(er.message, true); }).then(function () { node.classList.remove('busy'); });
+    }
+    if (w.tap === 'page') return go(w.page);
+    if (w.tap === 'app') {
+      return api('POST', '/api/app/launch', { id: w.app }).then(function (r) { if (r && r.ok === false) toast(r.reason === 'notinstalled' ? 'That app isn\'t installed on the tablet.' : 'Couldn\'t open the app.', true); }, function (er) { toast(er.message, true); });
+    }
+    var devs = widgetDevs(w); if (!devs.length) return;
+    var want = w.mode === 'on' ? true : w.mode === 'off' ? false : !devs.some(isOn);
+    devs.forEach(function (d) { act(d.id, 'power', want).catch(function () {}); });
+  }
+  $('homeWidgets').addEventListener('click', function (e) {
+    var row = e.target.closest('[data-wdev]');
+    if (row) { e.stopPropagation(); return act(row.getAttribute('data-wdev'), 'toggle').catch(function () {}); }
+    var n = e.target.closest('[data-wid]'); if (!n) return;
+    var w = (state.settings.widgets || []).filter(function (x) { return x.id === n.getAttribute('data-wid'); })[0];
+    if (w) runWidget(w, n);
+  });
+  function saveWidgets(list, msg) {
+    return api('POST', '/api/settings', { widgets: list }).then(function () { state.settings.widgets = list; renderWidgets(); if (msg) toast(msg); }, fail);
+  }
+  function newWidget() { return { id: Math.random().toString(36).slice(2, 10), name: '', icon: '💡', size: 's', tap: 'devices', mode: 'toggle', devices: [], scene: '', app: 'netflix', page: 'rooms', _new: true }; }
+  function widgetsTab() {
+    var list = state.settings.widgets || [], e = state.wEdit, h = '';
+    if (!e) {
+      h += '<h3>Widgets</h3><div class="sub">Make your own buttons for the home screen: pick devices, what the tap does, how big it is and its icon.</div>';
+      h += list.map(function (w) {
+        return '<div class="set-row"><div><b>' + esc(w.icon) + ' ' + esc(w.name) + '</b><div class="muted small">' + (w.size === 's' ? 'Small' : w.size === 'w' ? 'Wide' : 'Large') + ' · ' + esc(widgetSummary(w)) + '</div></div>' +
+          '<div class="row"><button class="btn" data-w-edit="' + esc(w.id) + '">Edit</button><button class="btn danger" data-w-del="' + esc(w.id) + '">Delete</button></div></div>';
+      }).join('');
+      return h + '<div class="row"><button class="btn primary" data-w-new>+ Create widget</button></div>';
+    }
+    var devs = visibleDevices().sort(function (a, b) { return a.name.localeCompare(b.name); });
+    h += '<h3>' + (e._new ? 'New widget' : 'Edit widget') + '</h3>';
+    h += '<label class="block">Name<input id="wName" value="' + esc(e.name) + '" maxlength="30" placeholder="for example Lounge lights"></label>';
+    h += '<div class="sub">Icon</div><div class="icon-pick">' + W_ICONS.map(function (i) { return '<button data-w-icon="' + i + '" class="' + (e.icon === i ? 'sel' : '') + '">' + i + '</button>'; }).join('') + '</div>';
+    h += '<div class="sub">Size</div><div class="size-pick">' + W_SIZES.map(function (z) { return '<button data-w-size="' + z[0] + '" class="' + (e.size === z[0] ? 'sel' : '') + '">' + z[1] + '<div class="muted small">' + z[2] + '</div></button>'; }).join('') + '</div>';
+    h += '<label class="block">When tapped<select id="wTap">' + opt('devices', 'Switch devices on / off', e.tap) + opt('scene', 'Run a scene', e.tap) + opt('app', 'Open an app', e.tap) + opt('page', 'Go to a page', e.tap) + '</select></label>';
+    if (e.tap === 'devices') {
+      h += '<label class="block">Tap does<select id="wMode">' + opt('toggle', 'Toggle (all on, or all off if any is on)', e.mode) + opt('on', 'Always turn on', e.mode) + opt('off', 'Always turn off', e.mode) + '</select></label>';
+      h += '<div class="sub">Devices in this widget</div><div class="dev-pick">' + (devs.length ? devs.map(function (d) {
+        return '<label class="check-inline"><input type="checkbox" data-w-dev="' + esc(d.id) + '"' + (e.devices.indexOf(d.id) >= 0 ? ' checked' : '') + '> ' + esc(d.name) + '</label>';
+      }).join('') : '<div class="muted">No devices found yet.</div>') + '</div>';
+    } else if (e.tap === 'scene') {
+      var sc = (state.automation && state.automation.scenes) || [];
+      h += '<label class="block">Scene<select id="wScene">' + (sc.length ? sc.map(function (x) { return opt(x.id, x.name, e.scene || sc[0].id); }).join('') : '<option value="">No scenes yet (make one in Devices → Scenes)</option>') + '</select></label>';
+    } else if (e.tap === 'app') {
+      h += '<label class="block">App<select id="wApp">' + W_APPS.map(function (a) { return opt(a[0], a[1], e.app); }).join('') + '</select></label>';
+    } else {
+      h += '<label class="block">Page<select id="wPage">' + W_PAGES.map(function (a) { return opt(a[0], a[1], e.page); }).join('') + '</select></label>';
+    }
+    h += '<div class="row"><button class="btn primary" data-w-save>Save widget</button><button class="btn" data-w-cancel>Cancel</button></div>';
+    return h;
+  }
+  function widgetSummary(w) {
+    if (w.tap === 'scene') { var s = ((state.automation && state.automation.scenes) || []).filter(function (x) { return x.id === w.scene; })[0]; return 'runs ' + (s ? s.name : 'a scene'); }
+    if (w.tap === 'app') return 'opens ' + w.app;
+    if (w.tap === 'page') return 'opens ' + w.page;
+    return (w.mode === 'toggle' ? 'toggles ' : w.mode === 'on' ? 'turns on ' : 'turns off ') + w.devices.length + ' device' + (w.devices.length === 1 ? '' : 's');
+  }
+  // Reads the typed fields into the widget being edited, so changing an icon or size doesn't lose them.
+  function wSync() {
+    var e = state.wEdit; if (!e) return;
+    if ($('wName')) e.name = $('wName').value;
+    if ($('wMode')) e.mode = $('wMode').value;
+    if ($('wScene')) e.scene = $('wScene').value;
+    if ($('wApp')) e.app = $('wApp').value;
+    if ($('wPage')) e.page = $('wPage').value;
+    var cbs = $('setBody').querySelectorAll('[data-w-dev]');
+    if (cbs.length) e.devices = Array.prototype.filter.call(cbs, function (c) { return c.checked; }).map(function (c) { return c.getAttribute('data-w-dev'); });
+  }
+  $('setBody').addEventListener('click', function (ev) {
+    var b = ev.target.closest('button'); if (!b || state.setTab !== 'widgets') return;
+    var v, e = state.wEdit, list = (state.settings.widgets || []).slice();
+    if (b.hasAttribute('data-w-new')) { state.wEdit = newWidget(); return renderSettings(); }
+    if ((v = b.getAttribute('data-w-edit'))) { var w = list.filter(function (x) { return x.id === v; })[0]; if (w) { state.wEdit = JSON.parse(JSON.stringify(w)); renderSettings(); } return; }
+    if ((v = b.getAttribute('data-w-del'))) { if (!confirm('Delete this widget?')) return; return saveWidgets(list.filter(function (x) { return x.id !== v; }), 'Widget deleted').then(renderSettings); }
+    if (!e) return;
+    if (b.hasAttribute('data-w-cancel')) { state.wEdit = null; return renderSettings(); }
+    if ((v = b.getAttribute('data-w-icon'))) { wSync(); e.icon = v; return renderSettings(); }
+    if ((v = b.getAttribute('data-w-size'))) { wSync(); e.size = v; return renderSettings(); }
+    if (b.hasAttribute('data-w-save')) {
+      wSync();
+      if (!e.name.trim()) return toast('Give the widget a name', true);
+      if (e.tap === 'devices' && !e.devices.length) return toast('Tick at least one device', true);
+      if (e.tap === 'scene' && !e.scene) return toast('Pick a scene', true);
+      var out = JSON.parse(JSON.stringify(e)); delete out._new;
+      var i = -1; list.forEach(function (x, k) { if (x.id === out.id) i = k; });
+      if (i >= 0) list[i] = out; else list.push(out);
+      state.wEdit = null;
+      return saveWidgets(list, 'Widget saved. It is on the home screen.').then(renderSettings);
+    }
+  });
+  $('setBody').addEventListener('change', function (ev) {
+    if (ev.target.id === 'wTap' && state.wEdit) { wSync(); state.wEdit.tap = ev.target.value; renderSettings(); }
+  });
+
   // ======================================================================
   // Settings (tabbed)
   // ======================================================================
-  var SET_TABS = [['home', 'Home screen'], ['devices', 'Devices'], ['google', 'Google'], ['cameras', 'Cameras'], ['internet', 'Kids\' internet'], ['assistant', 'Assistant'], ['more', 'More']];
+  var SET_TABS = [['home', 'Home screen'], ['devices', 'Devices'], ['google', 'Google'], ['cameras', 'Cameras'], ['internet', 'Kids\' internet'], ['assistant', 'Assistant'], ['widgets', 'Widgets'], ['more', 'More']];
   function openSettings(tab) {
     closeSheets();
     openSettings2(tab); // Settings are open to everyone; only the Kids' internet tab asks for the PIN
@@ -2805,6 +2924,8 @@
         '<label>Colours<select id="theme">' + opt('dark', 'Dark with blue glow (like Jessups HQ)', s.theme || 'dark') + opt('auto', 'Light by day, dark at night', s.theme) + opt('light', 'Always light', s.theme) + '</select></label>' +
         '<label>Dim the screen at night<select id="dimLevel">' + opt(0, 'Don\'t dim', s.dimLevel) + opt(0.5, 'A little', s.dimLevel) + opt(0.75, 'Quite dark', s.dimLevel) + opt(0.9, 'Very dark', s.dimLevel) + '</select></label></div>' +
         '<div class="row"><button class="btn primary autosave" data-save-general>Save</button></div>';
+    } else if (tab === 'widgets') {
+      h += widgetsTab();
     } else if (tab === 'devices') {
       h += '<h3>Accounts</h3><div id="accountsList">' + accountsHtml() + '</div>';
       h += '<h3>Scenes and schedules</h3><div class="row"><button class="btn primary" data-open-auto>Scenes and schedules</button></div>';
