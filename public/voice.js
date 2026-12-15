@@ -18,7 +18,7 @@
   var ctx = null, stream = null, node = null, source = null;
   var st = { state: 'off', error: null, heard: '', loading: false };
   var mode = 'idle', modeUntil = 0, paused = false, muteUntil = 0;
-  var wakeRec = null, lastWakeAt = 0, lastBlockAt = 0, blocks = 0;
+  var pico = null, picoBuf = new Int16Array(512), picoFill = 0, picoLoading = false, wakeRec = null, lastWakeAt = 0, lastBlockAt = 0, blocks = 0;
   var chunks = [], totalSamples = 0, sampleRate = 16000; // ring buffer of recent audio
   var started = false, freeWaiting = null, pending = null, pendingTimer = null;
   var cloudOk = true; // set false for a few minutes if the cloud service fails, so the offline recogniser takes over
@@ -131,6 +131,7 @@
         // The recogniser takes ownership of what it's given, so it gets its own copy.
         try { grammarRec.acceptWaveformFloat(new Float32Array(copy), sampleRate); } catch (e) {}
         if (wakeRec) try { wakeRec.acceptWaveformFloat(new Float32Array(copy), sampleRate); } catch (e) {}
+        if (pico) feedPico(copy);
       };
       source.connect(node);
       node.connect(ctx.destination); // ScriptProcessor only runs when connected; it outputs silence
@@ -174,6 +175,7 @@
     grammarRec.on('partialresult', function (m) { onText(m.result.partial, false, null); });
     grammarRec.on('result', function (m) { onText(m.result.text, true, m.result.result || []); });
     makeWakeRecogniser();
+    if (cfg.pico) startPico();
   }
 
   // A second, tiny recogniser that listens for nothing but the wake phrase. With so few words to choose from it is far
@@ -181,6 +183,7 @@
   function makeWakeRecogniser() {
     if (wakeRec) try { wakeRec.remove(); } catch (e) {}
     wakeRec = null;
+    if (pico) return;
     try {
       var lvl = sens(), nm = words(cfg.name);
       var pre = lvl >= 3 ? ['hey ', 'hay ', 'hi ', 'okay ', 'ok ', 'hello ', 'a ', 'oi ', ''] : lvl === 2 ? ['hey ', 'hay ', 'hi ', 'okay ', 'ok ', 'hello '] : ['hey ', 'hay ', 'hi ', 'okay ', 'ok ', 'hello '];
@@ -227,6 +230,53 @@
     } catch (e) { wakeRec = null; }
   }
 
+  // Porcupine (Picovoice) is a purpose-built wake-word engine, the kind in smart speakers. When a key and a trained
+  // "Hey Nova" file are saved in Settings it does the waking, and the speech recogniser only handles what comes after.
+  function feedPico(f) {
+    var step = sampleRate / 16000;
+    for (var i = 0; i < f.length; i += step) {
+      var v = f[Math.floor(i)]; v = v > 1 ? 1 : v < -1 ? -1 : v;
+      picoBuf[picoFill++] = v < 0 ? v * 32768 : v * 32767;
+      if (picoFill === 512) {
+        picoFill = 0;
+        try { pico.process(new Int16Array(picoBuf)); } catch (e) {}
+      }
+    }
+  }
+  function picoWake() {
+    var now = Date.now();
+    if (paused || now < muteUntil || pending || mode === 'collect' || now - lastWakeAt < 1500) return;
+    lastWakeAt = now;
+    mode = 'wake'; modeUntil = now + FOLLOW_MS;
+    st.wakeInfo = 'Wake word engine heard "Hey ' + cfg.name + '"';
+    if (cb.onWake) cb.onWake();
+    setState('heard', {});
+  }
+  function startPico() {
+    if (pico || picoLoading || !cfg || !cfg.pico) return;
+    if (sampleRate < 16000) return;
+    picoLoading = true;
+    loadPicoScript().then(function () {
+      return window.PorcupineWeb.Porcupine.create(cfg.pico.key, [{ base64: cfg.pico.ppn, label: 'wake', sensitivity: 0.65 }], picoWake, { publicPath: '/vendor/porcupine_params.pv', forceWrite: true });
+    }).then(function (p) {
+      pico = p; picoLoading = false; picoFill = 0;
+      if (wakeRec) { try { wakeRec.remove(); } catch (e3) {} wakeRec = null; }
+      st.wakeInfo = 'Wake word engine is on'; if (cb.onState) try { cb.onState(status()); } catch (e) {}
+    }, function (e) {
+      picoLoading = false; pico = null;
+      st.wakeInfo = 'Wake word engine failed (' + ((e && e.message) || e) + '), using the built-in ear';
+      if (cb.onState) try { cb.onState(status()); } catch (e2) {}
+    });
+  }
+  function loadPicoScript() {
+    return new Promise(function (resolve, reject) {
+      if (window.PorcupineWeb) return resolve();
+      var sc = document.createElement('script');
+      sc.src = '/vendor/porcupine.js'; sc.onload = resolve; sc.onerror = function () { reject(new Error('couldn\'t load it')); };
+      document.head.appendChild(sc);
+    });
+  }
+
   // The last second or two of audio goes to the cloud speech service: it only wakes if that hears the name too.
   function confirmWake(go, stop) {
     var n = Math.min(totalSamples, Math.floor(sampleRate * 2.2)), from = totalSamples - n, parts = [];
@@ -254,7 +304,7 @@
   // New words (after changing the wake name or adding devices).
   function refresh() {
     if (!model) return Promise.resolve();
-    return fetch('/api/voice/vocab').then(function (r) { return r.json(); }).then(function (v) { cfg = v; makeGrammarRecogniser(); });
+    return fetch('/api/voice/vocab').then(function (r) { return r.json(); }).then(function (v) { cfg = v; if (pico) { try { pico.release(); } catch (e) {} pico = null; } makeGrammarRecogniser(); });
   }
 
   function onText(text, final, wordList) {
@@ -265,7 +315,7 @@
     if (mode !== 'idle' && mode !== 'collect' && now > modeUntil) mode = 'idle';
     if (!final) {
       if (pending) clearTimeout(pendingTimer); // still talking
-      else if (mode === 'idle' && afterWake(t) !== null) { mode = 'wake'; modeUntil = now + FOLLOW_MS; if (cb.onWake) cb.onWake(); setState('heard', {}); }
+      else if (mode === 'idle' && !pico && afterWake(t) !== null) { mode = 'wake'; modeUntil = now + FOLLOW_MS; if (cb.onWake) cb.onWake(); setState('heard', {}); }
       if (cb.onPartial) cb.onPartial(t);
       return;
     }
@@ -279,7 +329,7 @@
       return collectMore();
     }
     if (mode === 'answer' || mode === 'wake') return collect(rest !== null ? rest : t.replace(/^(?:hey|hay|hi|hello|okay|ok|oi|a|ay)\s+/, ''), wordList, unk, rest !== null ? cfg.name : null);
-    if (rest === null) { setState('listening'); return; }
+    if (rest === null || pico) { setState('listening'); return; }
     if (cb.onWake) cb.onWake();
     if (!rest && !unk) { mode = 'wake'; modeUntil = now + FOLLOW_MS; setState('heard'); return; }
     collect(rest, wordList, unk, cfg.name);
@@ -375,7 +425,7 @@
     try { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
     try { if (ctx) ctx.close(); } catch (e) {}
     try { if (model) model.terminate(); } catch (e) {}
-    clearInterval(watch); wakeRec = null;
+    clearInterval(watch); wakeRec = null; if (pico) { try { pico.release(); } catch (e) {} pico = null; }
     node = source = stream = ctx = model = grammarRec = freeRec = null;
     started = false; mode = 'idle'; pending = null; clearTimeout(pendingTimer);
     setState('off');

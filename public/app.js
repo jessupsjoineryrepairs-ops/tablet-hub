@@ -2807,6 +2807,11 @@
         '<h3 style="margin-top:14px">How easily it wakes</h3><div class="sens-row">' + [[1, 'Careful', 'fewest false wakes'], [2, 'Balanced', ''], [3, 'Very sensitive', 'hears you from further away']].map(function (o) { return '<button class="sens-btn' + ((V.wakeSensitivity || 2) === o[0] ? ' sel' : '') + '" data-sens="' + o[0] + '"><b>' + o[1] + '</b><small>' + o[2] + '</small></button>'; }).join('') + '</div><div class="muted small">If it wakes when nobody said "Hey ' + esc(V.name || 'Nova') + '", choose Careful. If it misses you, choose Very sensitive.</div>' +
         '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Wake the screen when spoken to</label>' +
         '<label style="margin-top:14px">Nova\'s voice (free Gemini voices need the Gemini key above)<select id="vVoice">' + [['Gemini voices (free)', [['gemini:Aoede', 'Aoede: breezy, bright woman'], ['gemini:Sulafat', 'Sulafat: warm woman'], ['gemini:Leda', 'Leda: youthful woman'], ['gemini:Zephyr', 'Zephyr: bright, lively'], ['gemini:Puck', 'Puck: upbeat man'], ['gemini:Charon', 'Charon: calm, informative man'], ['gemini:Kore', 'Kore: firm woman']]], ['Deepgram voices (needs the cloud speech key)', [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']]]].map(function (g) { return '<optgroup label="' + g[0] + '">' + g[1].map(function (o) { return '<option value="' + o[0] + '"' + ((V.ttsVoice || 'gemini:Aoede') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label>' +
+        '<h3 style="margin-top:14px">Best wake word ("Hey ' + esc(V.name || 'Nova') + '")</h3>' +
+        '<div class="muted small">' + (V.pico ? '✓ Using the Picovoice wake-word engine, the same kind of engine smart speakers use.' : 'Optional but much more reliable. Free: sign in at console.picovoice.ai, copy your AccessKey, then under Porcupine create the wake word "Hey ' + esc(V.name || 'Nova') + '" (English, platform Web WASM) and download the .ppn file. Put both here.') + '</div>' +
+        '<label>Picovoice AccessKey<input id="vPicoKey" type="password" placeholder="' + (V.pico ? 'leave empty to keep it' : 'paste AccessKey') + '" autocomplete="off"></label>' +
+        '<label>Wake word file (.ppn)<input id="vPpn" type="file" accept=".ppn"></label>' +
+        '<div class="row"><button class="btn" data-save-pico>Save wake word</button>' + (V.pico ? ' <button class="btn" data-clear-pico>Remove</button>' : '') + '</div>' +
         '<label style="margin-top:14px">Cloud speech key (Deepgram) ' + (V.cloudKey ? '<span class="muted">(saved: commands are understood in the cloud)</span>' : '<span class="muted">(optional, makes commands much more accurate)</span>') + '<input id="vKey" type="password" placeholder="' + (V.cloudKey ? 'leave empty to keep it' : 'paste key from deepgram.com') + '" autocomplete="off"></label>' +
         '<label class="check-inline"><input id="vAny" type="checkbox"' + (V.anyWords ? ' checked' : '') + '> Listen for any words <span class="muted small">(slower, more mistakes)</span></label>' +
         '<div class="row"><button class="btn primary" data-save-voice>Save name and key</button></div>' +
@@ -3019,6 +3024,23 @@
     if (b.hasAttribute('data-arlo-web')) return openArloWeb();
     if (b.hasAttribute('data-save-chime')) return api('POST', '/api/settings', { chimeVolume: Number($('chimeVol').value) }).then(function () { toast('Saved'); }, fail);
     if (b.hasAttribute('data-test-ring')) { closeSheets(); return api('POST', '/api/doorbell/test', {}).catch(fail); }
+    if (b.hasAttribute('data-clear-pico')) {
+      return api('POST', '/api/voice/settings', { picoClear: true }).then(function (r) { state.voice = r; renderSettings(); toast('Removed'); if (window.HubVoice && HubVoice.status().state !== 'off') HubVoice.refresh(); }, fail);
+    }
+    if (b.hasAttribute('data-save-pico')) {
+      var pf = $('vPpn').files && $('vPpn').files[0], pk = $('vPicoKey').value.trim();
+      var sendPico = function (ppn) {
+        var body = {}; if (pk) body.picoKey = pk; if (ppn) body.picoPpn = ppn;
+        if (!pk && !ppn) return toast('Paste the AccessKey and choose the .ppn file.', true);
+        return api('POST', '/api/voice/settings', body).then(function (r) { state.voice = r; renderSettings(); toast(r.pico ? 'Saved. Say "Hey ' + (r.name || 'Nova') + '".' : 'Saved. Now add the other half (key and .ppn file).'); if (window.HubVoice && HubVoice.status().state !== 'off') HubVoice.refresh(); }, fail);
+      };
+      if (!pf) return sendPico(null);
+      var fr = new FileReader();
+      fr.onload = function () { var u = new Uint8Array(fr.result), bin = ''; for (var i = 0; i < u.length; i++) bin += String.fromCharCode(u[i]); sendPico(btoa(bin)); };
+      fr.onerror = function () { toast('Couldn\'t read that file.', true); };
+      fr.readAsArrayBuffer(pf);
+      return;
+    }
     if (b.hasAttribute('data-sens')) {
       return api('POST', '/api/voice/settings', { wakeSensitivity: Number(b.getAttribute('data-sens')) }).then(function (r) {
         state.voice = r; renderSettings(); toast('Saved'); if (window.HubVoice && HubVoice.status().state !== 'off') HubVoice.refresh();

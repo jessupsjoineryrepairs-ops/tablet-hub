@@ -146,7 +146,7 @@ class Voice extends EventEmitter {
     const s = settings();
     return {
       name: s.name, enabled: s.enabled, speak: s.speak, volume: s.volume, wakeScreen: s.wakeScreen, anyWords: s.anyWords, wakeSensitivity: s.wakeSensitivity || 2,
-      aliases: s.aliases, cloudKey: !!s.deepgramKey, cloudVoice: !!(s.deepgramKey || (store.load().assistant || {}).geminiKey), ttsVoice: (s.ttsVoice === 'aura-2-thalia-en' && !s.ttsPicked) ? 'gemini:Aoede' : (s.ttsVoice || 'gemini:Aoede'), model: this.modelInfo(), download: this.download, unheard: this.unheardNames(),
+      aliases: s.aliases, pico: !!(s.picoKey && s.picoPpn), cloudKey: !!s.deepgramKey, cloudVoice: !!(s.deepgramKey || (store.load().assistant || {}).geminiKey), ttsVoice: (s.ttsVoice === 'aura-2-thalia-en' && !s.ttsPicked) ? 'gemini:Aoede' : (s.ttsVoice || 'gemini:Aoede'), model: this.modelInfo(), download: this.download, unheard: this.unheardNames(),
     };
   }
 
@@ -162,6 +162,13 @@ class Voice extends EventEmitter {
     if ([1, 2, 3].includes(Number(body.wakeSensitivity))) s.wakeSensitivity = Number(body.wakeSensitivity);
     for (const k of ['enabled', 'speak', 'wakeScreen', 'anyWords']) if (typeof body[k] === 'boolean') s[k] = body[k];
     if (typeof body.ttsVoice === 'string' && /^(aura(-2)?-[a-z]+-en|gemini:[A-Za-z]+)$/.test(body.ttsVoice)) { s.ttsVoice = body.ttsVoice; s.ttsPicked = body.ttsVoice !== 'aura-2-thalia-en' || !!s.ttsPicked; }
+    if (typeof body.picoKey === 'string') s.picoKey = body.picoKey.trim().slice(0, 200) || null;
+    if (typeof body.picoPpn === 'string') {
+      const b = body.picoPpn.replace(/\s+/g, '');
+      if (b && (!/^[A-Za-z0-9+/=]+$/.test(b) || b.length > 400000)) throw new Error('That doesn\'t look like a Picovoice .ppn file.');
+      s.picoPpn = b || null;
+    }
+    if (body.picoClear === true) { s.picoKey = null; s.picoPpn = null; }
     if (typeof body.deepgramKey === 'string') s.deepgramKey = body.deepgramKey.trim() || null;
     if (body.volume != null && !isNaN(body.volume)) s.volume = clamp(Number(body.volume), 0, 1);
     if (Array.isArray(body.aliases)) {
@@ -205,7 +212,7 @@ class Voice extends EventEmitter {
     let words = intents.vocabulary(ctx);
     const known = this.knownWords();
     if (known) words = words.filter((w) => known.has(w));
-    return { name: settings().name, aliases: settings().aliases || [], sens: settings().wakeSensitivity || 2, anyWords: settings().anyWords, cloud: !!settings().deepgramKey, words };
+    return { name: settings().name, aliases: settings().aliases || [], sens: settings().wakeSensitivity || 2, anyWords: settings().anyWords, cloud: !!settings().deepgramKey, pico: (settings().picoKey && settings().picoPpn) ? { key: settings().picoKey, ppn: settings().picoPpn } : null, words };
   }
 
   // Cloud speech (Deepgram): turns a short recording of a command (16-bit mono PCM) into text.
