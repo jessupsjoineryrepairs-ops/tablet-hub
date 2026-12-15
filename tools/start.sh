@@ -19,6 +19,7 @@ if [ -f "$PIDF" ]; then
   fi
 fi
 echo $$ > "$PIDF"
+echo "$(date) supervisor $$ starting (takeover=$TAKEOVER, tablet $(uptime 2>/dev/null | cut -c1-60), free memory $(grep MemAvailable /proc/meminfo 2>/dev/null | tr -s ' ' | cut -d' ' -f2) kB)" >> "$LOG"
 termux-wake-lock 2>/dev/null || true   # keeps the CPU and Wi-Fi awake while the screen is off
 cd "$DIR"
 # GitHub redirects plain http addresses; make sure the hub updates from the https one.
