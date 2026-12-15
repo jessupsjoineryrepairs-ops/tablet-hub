@@ -2,7 +2,7 @@
 // Smart Life / Tuya Wi-Fi lights (light bars, strips, bulbs), through Tuya's official cloud API.
 // Needs a free "cloud project" at iot.tuya.com: its Access ID and Access Secret, and the Smart Life
 // app linked to it (Devices → Link App Account). Every light in that app then shows up here.
-// New lights are put in the Bedroom; move them in the light's settings.
+// Only devices with "bar" in their name are added (light bars). New lights are put in the Bedroom; move them in the light's settings.
 
 const crypto = require('crypto');
 const net = require('../core/net');
@@ -88,6 +88,9 @@ function isLight(dev) {
   const m = statusMap(dev.status);
   return !!powerCode(m) && (!!brightSpec(m) || !!colourSpec(m) || has(m, 'work_mode')) || /^(dj|dd|xdd|fwd|dc|fsd|tgq|tgkg)$/.test(dev.category || '');
 }
+
+// Light bars only: "bar" in the name set in the app, or in the product name.
+function isBar(dev) { return /\bbars?\b|lightbar/i.test((dev.name || '') + ' ' + (dev.product_name || '')); }
 
 function stateFrom(dev) {
   const m = statusMap(dev.status);
@@ -201,8 +204,11 @@ module.exports = {
     let list;
     try { list = await fetchLights(); } catch (e) { if (e.loggedOut) dev.needs = 'account'; throw e; }
     dev.needs = null;
-    const lights = list.filter(isLight);
+    // Only light bars: the hub already has the other lights, so nothing is doubled up.
+    const all = list.filter(isLight);
+    const lights = all.filter(isBar);
     dev.state = { count: lights.length };
+    if (all.length && !lights.length) throw new Error('Found Smart Life lights (' + all.map((l) => l.name).join(', ') + ') but none with "bar" in the name. Rename the light bars in the Smart Life app to include "bar".');
     if (!lights.length) throw new Error('No Smart Life lights yet. In your Tuya project open Devices → Link App Account and scan the QR code with the Smart Life app.');
     return lights.map((l) => toDevice(dev, l));
   },
@@ -216,5 +222,5 @@ module.exports = {
     if (res === false) throw new Error('Tuya could not send that to the light. Is it powered on and online?');
   },
 
-  _test: { sign, commandsFor, stateFrom, isLight, toDevice },
+  _test: { isBar, sign, commandsFor, stateFrom, isLight, toDevice },
 };

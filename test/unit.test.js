@@ -185,6 +185,7 @@ test('Smart Life (Tuya) lights: state, commands and signing', () => {
   const tuya = require('../adapters/tuya')._test;
   const status = [{ code: 'switch_led', value: true }, { code: 'work_mode', value: 'white' }, { code: 'bright_value_v2', value: 505 }, { code: 'colour_data_v2', value: '{"h":0,"s":1000,"v":1000}' }];
   assert.ok(tuya.isLight({ category: 'dj', status }));
+  assert.ok(tuya.isBar({ name: 'Bedroom Light Bar' }) && !tuya.isBar({ name: 'Hallway bulb' }));
   assert.ok(!tuya.isLight({ category: 'cz', status: [{ code: 'switch_1', value: true }] }));
   const dev = tuya.toDevice({ id: 'tuya-account' }, { id: 'abc', name: 'Light bar', status });
   assert.strictEqual(dev.room, 'Bedroom');
