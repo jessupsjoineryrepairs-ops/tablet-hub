@@ -1991,7 +1991,7 @@
     video.muted = true; video.autoplay = true; video.playsInline = true;
     video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
     box.appendChild(video);
-    var hls = null, stopped = false, retry = null;
+    var hls = null, stopped = false, retry = null, recovered = false;
     var say = function (s, msg) { if (onState) onState(s, msg); };
     function start() {
       if (stopped) return;
@@ -2000,9 +2000,11 @@
         hls = new window.Hls({ liveSyncDurationCount: 2, liveMaxLatencyDurationCount: 6, maxBufferLength: 8, manifestLoadingTimeOut: 25000, manifestLoadingMaxRetry: 1, levelLoadingTimeOut: 10000, enableWorker: true, lowLatencyMode: false });
         hls.on(window.Hls.Events.ERROR, function (ev, data) {
           if (!data.fatal || stopped) return;
+          if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && !recovered) { recovered = true; hls.recoverMediaError(); return; }
+          var why = data.details || data.type || 'error';
           hls.destroy(); hls = null;
           fetch(liveUrl(id, q)).then(function (r) { return r.ok ? null : r.json(); }).catch(function () { return null; }).then(function (j) {
-            say('error', (j && j.error) || 'Reconnecting…');
+            say('error', (j && j.error) || ('Reconnecting… (' + why + ')'));
             retry = setTimeout(start, 5000);
           });
         });
