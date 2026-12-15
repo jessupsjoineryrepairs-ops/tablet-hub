@@ -789,7 +789,11 @@ async function remoteCommit(branch) {
   if (!u) throw new Error('This copy has no web address to update from');
   const auth = u.username ? decodeURIComponent(u.username) + ':' + decodeURIComponent(u.password || '') : null;
   const url = u.protocol + '//' + u.host + u.pathname.replace(/\.git$/, '') + '.git/info/refs?service=git-upload-pack';
-  const r = await net.request('GET', url, { timeout: 12000, auth, headers: { 'User-Agent': 'git/2.43.0', Accept: '*/*', 'Cache-Control': 'no-cache' } });
+  const ask = (u) => net.request('GET', u, { timeout: 12000, auth, headers: { 'User-Agent': 'git/2.43.0', Accept: '*/*', 'Cache-Control': 'no-cache' } });
+  let r = await ask(url.replace(/^http:\/\//, 'https://')); // GitHub only answers on https (plain http gets a 301)
+  for (let hop = 0; hop < 3 && [301, 302, 307, 308].includes(r.status) && r.headers && r.headers.location; hop++) {
+    r = await ask(new URL(r.headers.location, url).toString());
+  }
   if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error('GitHub said ' + r.status + ' (is the repository private? it needs a token in its address)');
   if (r.status !== 200) throw new Error('GitHub said ' + r.status);
   const esc = branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
