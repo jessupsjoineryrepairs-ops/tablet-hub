@@ -31,8 +31,10 @@
     if (extra) for (var k in extra) st[k] = extra[k];
     if (cb.onState) try { cb.onState(status()); } catch (e) {}
   }
+  var evlog = [];
+  function note(m) { evlog.push(new Date().toTimeString().slice(0, 8) + ' ' + String(m).slice(0, 160)); if (evlog.length > 16) evlog.shift(); }
   function diag() {
-    return { at: Date.now(), state: st.state, error: st.error || null, heard: st.heard || null, wakeInfo: st.wakeInfo || null, mode: mode,
+    return { log: evlog.slice(), at: Date.now(), state: st.state, error: st.error || null, heard: st.heard || null, wakeInfo: st.wakeInfo || null, mode: mode,
       probes: st.probes || 0, vadFloor: Math.round(vad.floor * 1000) / 1000, rate: sampleRate, ctx: ctx && ctx.state, blocks: blocks, lastBlockAgoMs: lastBlockAt ? Date.now() - lastBlockAt : null,
       micPeak: Math.round(agc.peak * 1000) / 1000, gain: Math.round(agc.gain * 10) / 10, sens: sens(), cloud: !!(cfg && cfg.cloud), cloudOk: cloudOk,
       pico: !!pico, wakeRec: !!wakeRec, paused: !!paused, ua: navigator.userAgent.slice(0, 120) };
@@ -330,7 +332,7 @@
       if (pending || mode !== wasMode) return; // the offline recogniser already handled it
       if (!j.ok) { setState('listening'); return; }
       var t = words(j.text);
-      st.wakeInfo = 'Command heard: "' + t + '"';
+      st.wakeInfo = 'Command heard: "' + t + '"'; note('command heard: "' + t + '"');
       if (!t) { mode = 'wake'; setState('heard'); return; }
       var rest = afterWake(t);
       mode = 'idle';
@@ -357,8 +359,8 @@
       var ct = words(j.text), rest = afterWake(ct);
       if (rest === null && /^(?:hang\s*over|hey\s*no\s*v\w*)\b/.test(ct)) rest = ct.replace(/^(?:hang\s*over|hey\s*no\s*v\w*)\s*/, '');
       if (rest === null && !ct && st.heardAt && Date.now() - st.heardAt < 6000 && afterWake(st.heard || '') !== null) rest = ''; // cloud returned nothing but the offline ear did hear it
-      if (rest === null) { st.wakeInfo = 'Cloud heard "' + ct + '" → ignored'; if (cb.onState) try { cb.onState(status()); } catch (e) {} return; }
-      st.wakeInfo = 'Cloud heard "' + ct + '" → woke';
+      if (rest === null) { note('cloud heard "' + ct + '" → ignored'); st.wakeInfo = 'Cloud heard "' + ct + '" → ignored'; if (cb.onState) try { cb.onState(status()); } catch (e) {} return; }
+      st.wakeInfo = 'Cloud heard "' + ct + '" → woke'; note('wake via cloud, heard "' + ct + '"');
       lastWakeAt = Date.now();
       if (cb.onWake) cb.onWake();
       if (rest) return collect(rest, [], false, cfg.name);
@@ -500,7 +502,7 @@
   }
 
   function deliver(cmd) {
-    cmd = words(cmd);
+    cmd = words(cmd); note('deliver: "' + cmd + '"');
     if (!cmd) { setState('listening'); return; }
     setState('thinking');
     if (cb.onCommand) cb.onCommand(cmd);
@@ -523,7 +525,7 @@
   }
 
   window.HubVoice = {
-    diag: diag, start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
+    diag: diag, note: note, start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
     pause: function (p) { paused = !!p; },
     // For testing without a microphone: feed text as if it had been heard.
     _feed: function (text, final) { if (!cfg) cfg = { name: 'Nova', words: [] }; onText(text, final !== false, null); },
