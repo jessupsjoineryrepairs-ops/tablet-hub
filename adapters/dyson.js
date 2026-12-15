@@ -206,7 +206,32 @@ async function readState(dev) {
       tried.push(root + ': ' + String(e.message).replace(/^(The Dyson fan didn't answer\.|Can't reach the Dyson fan) ?/, '').slice(0, 90));
     }
   }
+  // Nothing worked: find out what this fan does let us listen to, once an hour, and keep the answer in info.diag.
+  if (Date.now() - ((dev.info || {}).diagAt || 0) > 3600000) {
+    dev.info = Object.assign({}, dev.info, { diagAt: Date.now(), diag: await diagnose(dev) });
+  }
   throw plain('The Dyson fan didn\'t reply (' + dev.ip + ':' + (dev.port || PORT) + '; tried ' + tried.join(' | ') + ')');
+}
+
+// One connection per pattern: what does the fan say to this subscribe, and what does it publish if it says yes?
+async function diagnose(dev) {
+  const serial = (dev.config || {}).serial;
+  const patterns = ['#', '+/+/status/current', serial + '/#', '+/' + serial + '/#', '+/' + serial + '/status/current'];
+  const out = [];
+  for (const pat of patterns) {
+    try {
+      const r = await withFanAuto(dev, (client, finish) => {
+        const seen = [];
+        client.on('message', (t, buf) => { if (seen.length < 4) seen.push(t + '=' + String(buf).slice(0, 40).replace(/\s+/g, '')); });
+        client.subscribe(pat, { qos: 0 }, (err, granted) => {
+          if (err) return finish(null, 'refused');
+          setTimeout(() => finish(null, 'ok' + (seen.length ? ' heard ' + seen.join(' ') : ', heard nothing')), 2500);
+        });
+      }, 6000);
+      out.push(pat + ' -> ' + r);
+    } catch (e) { out.push(pat + ' -> ' + String(e.message).slice(0, 50)); }
+  }
+  return out.join(' | ');
 }
 
 function sendCommand(dev, data) {
