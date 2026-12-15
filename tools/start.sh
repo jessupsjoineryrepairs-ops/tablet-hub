@@ -6,9 +6,17 @@ DIR="$HOME/tablet-hub"
 PIDF="$DIR/.hub.pid"
 LOG="$DIR/hub.log"
 PORT="${HUB_PORT:-8080}"
+TAKEOVER=0; [ "$1" = "takeover" ] && TAKEOVER=1
 if [ -f "$PIDF" ]; then
   OLD="$(cat "$PIDF")"
-  if [ -n "$OLD" ] && [ "$OLD" != "$$" ] && kill -0 "$OLD" 2>/dev/null && tr '\0' ' ' < "/proc/$OLD/cmdline" 2>/dev/null | grep -q 'start.sh'; then exit 0; fi
+  if [ -n "$OLD" ] && [ "$OLD" != "$$" ] && kill -0 "$OLD" 2>/dev/null && tr '\0' ' ' < "/proc/$OLD/cmdline" 2>/dev/null | grep -q 'start.sh'; then
+    if [ "$TAKEOVER" = "1" ]; then
+      # The hub switched to a newer start script: stop the old supervisor first, so two never run at once.
+      kill "$OLD" 2>/dev/null; sleep 1; kill -9 "$OLD" 2>/dev/null
+    else
+      exit 0
+    fi
+  fi
 fi
 echo $$ > "$PIDF"
 termux-wake-lock 2>/dev/null || true   # keeps the CPU and Wi-Fi awake while the screen is off
@@ -22,6 +30,11 @@ while true; do
   TZ_NOW="$(getprop persist.sys.timezone 2>/dev/null)"
   [ -n "$TZ_NOW" ] && export TZ="$TZ_NOW"
 
+  # A hub left running by an old supervisor would hold the port and make the new one fail: stop any stray copy first.
+  if curl -fsS --max-time 3 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 || curl -fsS --max-time 3 "http://127.0.0.1:$PORT/api/build" >/dev/null 2>&1; then
+    echo "$(date) a stray hub is holding port $PORT, stopping it" >> "$LOG"
+    pkill -f 'node server.js' 2>/dev/null; sleep 2; pkill -9 -f 'node server.js' 2>/dev/null; sleep 1
+  fi
   START=$(date +%s)
   node server.js >> "$LOG" 2>&1 &
   NODE=$!
