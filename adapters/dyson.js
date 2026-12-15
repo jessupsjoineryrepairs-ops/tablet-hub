@@ -1,11 +1,52 @@
 'use strict';
-// Dyson fans and purifiers (Pure Cool, Pure Cool Link, Hot+Cool, Humidify+Cool), controlled locally over MQTT
-// on the home Wi-Fi. No Dyson account is needed: the fan's own "Wi-Fi password" (the product key on the
-// sticker under the filter cover or in the manual) is the login. Only a hash of it is kept, not the password.
-// The fan must already be set up on Wi-Fi with the MyDyson app. Found through mDNS (_dyson_mqtt._tcp).
+// Dyson fans and purifiers (Pure Cool, Hot+Cool, Humidify+Cool, Purifier Big+Quiet...), controlled locally over MQTT
+// on the home Wi-Fi. Sign in once with the Dyson (MyDyson app) account: Dyson emails a one-time code, and the hub
+// fetches each fan's local key from the account, then talks to the fan directly. The account password is only used
+// for that sign-in and is never saved. Fans are found through mDNS (_dyson_mqtt._tcp).
 
 const crypto = require('crypto');
 const store = require('../core/store');
+const net = require('../core/net');
+
+const API = process.env.HUB_DYSON_API || 'https://appapi.cp.dyson.com';
+const COUNTRY = process.env.HUB_DYSON_COUNTRY || 'NZ';
+const ACCOUNT_ID = 'dyson-account';
+const KEY = Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1)); // Dyson's fixed key for the local-broker credentials
+let pending = null; // { email, password, challengeId }: kept in memory only, between the two sign-in steps
+
+function dysonData() {
+  const db = store.load();
+  db.dyson = db.dyson || { keys: {} };
+  db.dyson.keys = db.dyson.keys || {};
+  return db.dyson;
+}
+function safeJson(t) { try { return JSON.parse(t); } catch (e) { return null; } }
+async function call(method, path, body, token) {
+  const headers = { Accept: 'application/json', 'User-Agent': 'android client' };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const r = await net.request(method, API + path, { body, timeout: 15000, headers });
+  const j = safeJson(r.body);
+  if (r.status < 200 || r.status >= 300) {
+    const msg = (j && (j.message || j.Message || j.error)) || '';
+    if (r.status === 401 || r.status === 403) throw plain('Dyson didn\'t accept that. Check the email, password and code' + (msg ? ' (' + msg + ')' : '') + '.');
+    if (r.status === 429) throw plain('Dyson says too many tries. Wait a few minutes and try again.');
+    throw plain('Dyson said: ' + (msg || r.status));
+  }
+  return j || {};
+}
+// The fan's local password: AES-256-CBC (zero IV) of {"serial":…,"apPasswordHash":…}, base64.
+function decryptCredentials(b64) {
+  const d = crypto.createDecipheriv('aes-256-cbc', KEY, Buffer.alloc(16));
+  const out = Buffer.concat([d.update(Buffer.from(String(b64), 'base64')), d.final()]).toString('utf8');
+  const j = JSON.parse(out);
+  if (!j.apPasswordHash) throw new Error('no key');
+  return j.apPasswordHash;
+}
+async function manifest(token) {
+  let list;
+  try { list = await call('GET', '/v3/manifest', null, token); } catch (e) { list = await call('GET', '/v2/provisioningservice/manifest', null, token); }
+  return Array.isArray(list) ? list : (list.devices || []);
+}
 
 const PORT = Number(process.env.HUB_DYSON_PORT || 1883);
 const LINK_TYPES = ['455', '469', '475']; // older "Link" models use different setting names
@@ -15,11 +56,6 @@ const MODELS = {
   '664': 'Purifier Big+Quiet', '739': 'Purifier Cool', '705': 'Purifier Hot+Cool',
 };
 const plain = (m) => { const e = new Error(m); e.plain = true; return e; };
-
-// The fan's MQTT password is the base64 of the SHA-512 of the Wi-Fi password on its sticker.
-function mqttPassword(wifiPassword) {
-  return crypto.createHash('sha512').update(String(wifiPassword).trim()).digest('base64');
-}
 
 // "475_ABC-AU-XYZ1234A" (mDNS instance name) -> { type: '475', serial: 'ABC-AU-XYZ1234A' }
 function parseName(name) {
@@ -44,7 +80,7 @@ function deviceFrom(ip, port, type, serial) {
   return {
     id: 'dyson-' + serial.toLowerCase(), adapter: 'dyson', kind: 'fan', ip, port: PORT || port, name: 'Dyson fan', room: valaRoom(),
     caps: ['onoff', 'fan'], config: { type, serial }, info: { model: 'Dyson ' + (MODELS[type] || type), serial, link: LINK_TYPES.includes(type) },
-    needs: 'credentials', state: {},
+    needs: 'account', state: {},
   };
 }
 
@@ -90,7 +126,7 @@ function buildCommand(dev, action, value) {
 // ---------- MQTT (a short connection per request: the fan only allows a few at once) ----------
 function withFan(dev, fn, timeout) {
   const cfg = dev.config || {};
-  if (!cfg.mqttPass) { dev.needs = 'credentials'; return Promise.reject(Object.assign(new Error('needs credentials'), { needsCredentials: true })); }
+  if (!cfg.mqttPass) { dev.needs = 'account'; return Promise.reject(Object.assign(new Error('needs account'), { needsAccount: true })); }
   const mqtt = require('mqtt');
   return new Promise((resolve, reject) => {
     let done = false;
@@ -106,7 +142,7 @@ function withFan(dev, fn, timeout) {
     const timer = setTimeout(() => finish(plain('The Dyson fan didn\'t answer. Check it is plugged in and on the Wi-Fi.')), timeout || 8000);
     client.on('error', (e) => {
       if (/not authori|bad user|identifier rejected|refused: not/i.test(e.message)) {
-        finish(Object.assign(plain('The Dyson fan didn\'t accept that Wi-Fi password. Check the product key on its sticker.'), { needsCredentials: true }));
+        finish(Object.assign(plain('The Dyson fan didn\'t accept that Wi-Fi password. Sign in to Dyson again in Settings.'), { needsAccount: true }));
       } else finish(plain('Can\'t reach the Dyson fan (' + e.message + ')'));
     });
     client.on('connect', () => fn(client, finish));
@@ -137,10 +173,46 @@ function sendCommand(dev, data) {
 module.exports = {
   name: 'dyson',
   label: 'Dyson',
+  account: true,
   mdnsServices: ['_dyson_mqtt._tcp.local'],
-  help: 'Enter the Wi-Fi password printed on the Dyson\'s sticker (under the filter cover, or in the manual). It is not your home Wi-Fi password. The fan needs to be set up on your Wi-Fi with the MyDyson app first.',
-  fields: [{ key: 'password', label: 'Dyson Wi-Fi password (from its sticker)', type: 'password' }],
-  refreshWhileUnpaired: false,
+  refreshWhileUnpaired: true,
+  help: 'Sign in with the account you use in the MyDyson app. Dyson emails you a one-time code. The hub only uses this to fetch the fan\'s local key, then controls the fan directly over your Wi-Fi. Your password isn\'t saved.',
+  loginFields: [{ key: 'email', label: 'MyDyson account email', type: 'email' }, { key: 'password', label: 'MyDyson account password', type: 'password' }],
+
+  isConnected() { return Object.keys(dysonData().keys).length > 0; },
+
+  async login(fields) {
+    const email = String((fields && fields.email) || '').trim(), password = String((fields && fields.password) || '');
+    if (!email || !password) throw plain('Enter the email and password for your MyDyson account');
+    const r = await call('POST', '/v3/userregistration/email/auth?country=' + encodeURIComponent(COUNTRY), { email });
+    if (!r.challengeId) throw plain('Dyson didn\'t send a code. Check the email address.');
+    pending = { email, password, challengeId: r.challengeId };
+    return { step: 'code', message: 'Dyson has emailed a code to ' + email + '. Enter it here.' };
+  },
+
+  async verify(code) {
+    if (!pending) throw plain('Start again: enter your email and password first');
+    const p = pending;
+    const r = await call('POST', '/v3/userregistration/email/verify?country=' + encodeURIComponent(COUNTRY), { email: p.email, password: p.password, otpCode: String(code || '').trim(), challengeId: p.challengeId });
+    if (!r.token) throw plain('Dyson didn\'t accept the code.');
+    const keys = {};
+    for (const d of await manifest(r.token)) {
+      const serial = d.serialNumber || d.Serial || d.serial;
+      const enc = ((d.connectedConfiguration || d.ConnectedConfiguration || {}).mqtt || (d.connectedConfiguration || d.ConnectedConfiguration || {}).MQTT || {});
+      const cred = enc.localBrokerCredentials || enc.LocalBrokerCredentials;
+      if (!serial || !cred) continue;
+      try { keys[String(serial).toUpperCase()] = { pass: decryptCredentials(cred), name: d.name || d.Name || null, type: d.productType || d.ProductType || null }; } catch (e) { /* not a fan we can use */ }
+    }
+    pending = null;
+    if (!Object.keys(keys).length) throw plain('That account has no Dyson fans the hub can control. Is the fan added in the MyDyson app?');
+    dysonData().keys = keys;
+    store.save();
+    return { id: ACCOUNT_ID, adapter: 'dyson', kind: 'bridge', name: 'Dyson', caps: [], info: { model: 'Dyson account' }, needs: null };
+  },
+
+  disconnect() {
+    pending = null; dysonData().keys = {}; store.save();
+  },
 
   fromMdns(svc) {
     const p = parseName(svc.name) || parseName(svc.instance) || parseName((svc.txt && (svc.txt.serial || svc.txt.name)) || '');
@@ -149,27 +221,23 @@ module.exports = {
   },
 
   async refresh(dev) {
+    if (dev.kind === 'bridge') return;
+    const k = dysonData().keys[String((dev.config || {}).serial || '').toUpperCase()];
+    if (k) { dev.config = Object.assign({}, dev.config, { mqttPass: k.pass }); if (k.name && dev.defaultName === 'Dyson fan') dev.defaultName = k.name; }
+    else { dev.config = Object.assign({}, dev.config, { mqttPass: null }); }
+    if (!dev.config.mqttPass) { dev.needs = 'account'; return; }
     try {
       const m = await readState(dev);
       dev.state = Object.assign({}, dev.state, parseState(m, !!dev.info.link));
       dev.needs = null;
     } catch (e) {
-      if (e.needsCredentials) { dev.needs = 'credentials'; dev.error = null; return; }
+      if (e.needsAccount) { dev.needs = 'account'; dev.error = null; return; }
       throw e;
     }
   },
 
   async action(dev, action, value) {
-    if (action === 'credentials') {
-      const pw = String((value || {}).password || '').trim();
-      if (!pw) throw plain('Enter the Wi-Fi password from the Dyson\'s sticker.');
-      const probe = Object.assign({}, dev, { config: Object.assign({}, dev.config, { mqttPass: mqttPassword(pw) }) });
-      const m = await readState(probe).catch((e) => { dev.needs = 'credentials'; throw e; }); // throws if it doesn't accept it
-      dev.config.mqttPass = probe.config.mqttPass;
-      dev.state = Object.assign({}, dev.state, parseState(m, !!dev.info.link));
-      dev.needs = null;
-      return;
-    }
+    if (!(dev.config || {}).mqttPass) throw plain('Sign in to Dyson first (Settings → Dyson).');
     const data = buildCommand(dev, action, value);
     await sendCommand(dev, data);
     // Show the change straight away; the registry reads the real state back afterwards.
@@ -184,5 +252,5 @@ module.exports = {
     }
   },
 
-  _test: { mqttPassword, parseName, buildCommand, parseState },
+  _test: { parseName, buildCommand, parseState, decryptCredentials },
 };

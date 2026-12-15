@@ -181,9 +181,8 @@ test('Tapo strip effects: every effect builds a complete request', () => {
   }
 });
 
-test('Dyson fan: login hash, names and commands for both fan families', () => {
-  const { mqttPassword, parseName, buildCommand, parseState } = require('../adapters/dyson')._test;
-  assert.equal(mqttPassword('abc'), require('crypto').createHash('sha512').update('abc').digest('base64'));
+test('Dyson fan: names and commands for both fan families', () => {
+  const { parseName, buildCommand, parseState } = require('../adapters/dyson')._test;
   assert.deepEqual(parseName('438_AB1-AU-ABC1234D._dyson_mqtt._tcp.local'), { type: '438', serial: 'AB1-AU-ABC1234D' });
   assert.deepEqual(parseName('DYSON-AB1-AU-ABC1234D-475'), { type: '475', serial: 'AB1-AU-ABC1234D' });
   const tower = { info: { link: false } }, link = { info: { link: true } };
@@ -196,29 +195,55 @@ test('Dyson fan: login hash, names and commands for both fan families', () => {
   assert.deepEqual(st, { on: true, auto: false, speed: 7, oscillating: true, nightMode: false });
 });
 
-test('Dyson fan: talks to a fan over MQTT with its sticker password', async () => {
+test('Dyson fan: account sign-in fetches the local key, then controls the fan over MQTT', async () => {
+  const crypto = require('crypto'), http = require('http');
   const { Aedes } = await import('aedes');
-  const dyson = require('../adapters/dyson');
-  const broker = await Aedes.createBroker({ authenticate: (c, u, p, cb) => cb(null, u === 'AB1-AU-ABC1234D' && String(p) === dyson._test.mqttPassword('sticker')) });
+  const serial = 'AB1-AU-ABC1234D';
+  const enc = crypto.createCipheriv('aes-256-cbc', Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1)), Buffer.alloc(16));
+  const cred = Buffer.concat([enc.update(JSON.stringify({ serial, apPasswordHash: 'local-pass' })), enc.final()]).toString('base64');
+  const calls = [];
+  const cloud = http.createServer((req, res) => {
+    let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => {
+      calls.push(req.method + ' ' + req.url.split('?')[0]);
+      const out = (o, code) => { res.writeHead(code || 200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+      if (req.url.startsWith('/v3/userregistration/email/auth')) return out({ challengeId: 'c1' });
+      if (req.url.startsWith('/v3/userregistration/email/verify')) {
+        const j = JSON.parse(b);
+        return j.otpCode === '123456' && j.challengeId === 'c1' ? out({ token: 'tok', account: 'a' }) : out({ message: 'bad' }, 401);
+      }
+      if (req.url === '/v3/manifest' && req.headers.authorization === 'Bearer tok') return out([{ serialNumber: serial, name: 'Vala fan', productType: '438', connectedConfiguration: { mqtt: { localBrokerCredentials: cred } } }]);
+      out({}, 404);
+    });
+  });
+  await new Promise((r) => cloud.listen(0, '127.0.0.1', r));
+  const broker = await Aedes.createBroker({ authenticate: (c, u, p, cb) => cb(null, u === serial && String(p) === 'local-pass') });
   const sets = [];
   broker.on('publish', (pkt) => {
-    if (pkt.topic === '438/AB1-AU-ABC1234D/command') {
+    if (pkt.topic === '438/' + serial + '/command') {
       const m = JSON.parse(pkt.payload.toString());
       if (m.msg === 'STATE-SET') sets.push(m.data);
-      else broker.publish({ topic: '438/AB1-AU-ABC1234D/status/current', payload: Buffer.from(JSON.stringify({ msg: 'CURRENT-STATE', 'product-state': { fpwr: 'ON', auto: 'OFF', fnsp: '0003', oson: 'OFF', nmod: 'OFF' } })), qos: 0, retain: false }, () => {});
+      else broker.publish({ topic: '438/' + serial + '/status/current', payload: Buffer.from(JSON.stringify({ msg: 'CURRENT-STATE', 'product-state': { fpwr: 'ON', auto: 'OFF', fnsp: '0003', oson: 'OFF', nmod: 'OFF' } })), qos: 0, retain: false }, () => {});
     }
   });
-  const server = require('net').createServer(broker.handle);
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  process.env.HUB_DYSON_PORT = String(server.address().port);
+  const mq = require('net').createServer(broker.handle);
+  await new Promise((r) => mq.listen(0, '127.0.0.1', r));
+  process.env.HUB_DYSON_API = 'http://127.0.0.1:' + cloud.address().port;
   delete require.cache[require.resolve('../adapters/dyson')];
-  const d2 = require('../adapters/dyson');
-  const dev = { ip: '127.0.0.1', port: server.address().port, config: { type: '438', serial: 'AB1-AU-ABC1234D' }, info: { link: false }, state: {}, needs: 'credentials' };
-  await assert.rejects(d2.action(dev, 'credentials', { password: 'wrong' }), /Wi-Fi password|accept/);
-  await d2.action(dev, 'credentials', { password: 'sticker' });
+  const d = require('../adapters/dyson');
+  const dev = { ip: '127.0.0.1', port: mq.address().port, kind: 'fan', config: { type: '438', serial }, info: { link: false }, state: {}, needs: 'account', defaultName: 'Dyson fan' };
+  await d.refresh(dev);
+  assert.equal(dev.needs, 'account'); // not signed in yet
+  await assert.rejects(d.action(dev, 'power', true), /Sign in/);
+  assert.equal((await d.login({ email: 'a@b.c', password: 'pw' })).step, 'code');
+  await assert.rejects(d.verify('000000'), /accept/);
+  const bridge = await d.verify('123456');
+  assert.equal(bridge.kind, 'bridge');
+  assert.ok(d.isConnected());
+  await d.refresh(dev);
   assert.equal(dev.needs, null);
   assert.equal(dev.state.speed, 3);
-  await d2.action(dev, 'fan', { speed: 8 });
+  await d.action(dev, 'fan', { speed: 8 });
   assert.deepEqual(sets[0], { fnsp: '0008', fpwr: 'ON', auto: 'OFF' });
-  server.close(); broker.close();
+  d.disconnect();
+  cloud.close(); mq.close(); broker.close();
 });
