@@ -871,3 +871,6 @@ body.night .wx-line { stroke: #6cc4f7; } body.night .wx-area { fill: #6cc4f7; }
 .pick-card { background: var(--card-solid, #1b2430); color: inherit; border-radius: 16px; padding: 22px; min-width: 300px; display: flex; flex-direction: column; gap: 10px; }
 .pick-card h3 { margin: 0 0 6px; }
 .tv-alt { position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 70; display: flex; gap: 10px; align-items: center; background: rgba(20,26,34,.95); color: #fff; padding: 10px 14px; border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.4); }
+
+.drawer-tile .ico { position: relative; overflow: hidden; }
+.drawer-tile .ico img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 18px; background: #fff; }

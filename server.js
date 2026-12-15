@@ -16,6 +16,7 @@ const { Automation } = require('./core/automation');
 const { Assistant } = require('./core/assistant');
 const { Weather } = require('./core/weather');
 const { Photos } = require('./core/photos');
+const icons = require('./core/icons');
 const { Google } = require('./core/google');
 const { Media } = require('./core/media');
 const apps = require('./core/apps');
@@ -199,6 +200,12 @@ const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
   const p = u.pathname;
   try {
+    if (p === '/api/icon' && req.method === 'GET') {
+      const r = await icons.icon(String(u.searchParams.get('site') || '')).catch(() => null);
+      if (!r) { res.writeHead(404); return res.end(); }
+      res.writeHead(200, { 'Content-Type': r.type, 'Cache-Control': 'max-age=604800' });
+      return res.end(r.buf);
+    }
     if (p === '/api/timers/cancel' && req.method === 'POST') {
       const body = await readBody(req);
       timers.cancel(String(body.id || 'all'));
@@ -659,6 +666,7 @@ server.listen(PORT, HOST, async () => {
   setTimeout(() => registry.fx.restore(), 8000);
   weather.start();
   photos.start();
+  setTimeout(() => { for (const id of Object.keys(icons.SITES)) icons.icon(id).catch(() => {}); }, 20000); // fetch the drawer icons once, ready for when they're needed
   google.start();
   setInterval(() => { if (!scanState.running) registry.refreshAll(); }, POLL_MS);
 });
