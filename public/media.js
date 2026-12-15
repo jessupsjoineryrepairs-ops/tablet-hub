@@ -48,6 +48,11 @@
         '<button class="btn big" data-m-ctl="next" aria-label="Next">⏭</button><button class="btn big" data-m-ctl="quieter" aria-label="Quieter">🔉</button><button class="btn big" data-m-ctl="louder" aria-label="Louder">🔊</button></div>' +
         '</div></div>';
     } else h += '<div class="card"><div class="empty" style="padding:30px">Nothing is playing. Say “Hey Nova, play …” or search below.</div></div>';
+    if (sp.devices && sp.devices.length > 1) {
+      h += '<div class="card" style="margin-top:14px"><div class="sub" style="margin:0 0 8px">Play on</div><div class="row">' + sp.devices.map(function (d) {
+        return '<button class="btn' + (d.active ? ' primary' : '') + '" data-m-dev="' + esc(d.id) + '">' + esc(d.name) + '</button>';
+      }).join('') + '</div></div>';
+    }
     h += '<div class="card" style="margin-top:14px"><div class="row"><input id="musicQ" class="search" placeholder="Song, artist or playlist…" autocomplete="off"><button class="btn primary" data-m-play>Play on Spotify</button></div></div>';
     el.innerHTML = h;
   }
@@ -94,10 +99,68 @@
     return h;
   }
 
+  // ---------- Settings → Speakers ----------
+  var APP_NAMES = { netflix: 'Netflix', youtube: 'YouTube', prime: 'Prime Video', disney: 'Disney+', spotify: 'Spotify' };
+  function tvs() { return Object.keys(U.state.devices).map(function (k) { return U.state.devices[k]; }).filter(function (d) { return d.kind === 'tv' && !d.hidden && (d.caps || []).indexOf('apps') >= 0; }); }
+  function speakersHtml() {
+    var sp = M.spotify, h = '<h3>Bluetooth speaker</h3><div class="sub">Pair a speaker or headphones with the tablet, and everything the tablet plays (Spotify, YouTube, Netflix and Nova\'s voice) comes out of it. Android chooses the output by itself, so there is nothing to set here after pairing.</div>' +
+      '<div class="row"><button class="btn primary big" data-an-settings="bluetooth">Pair or connect a speaker</button><button class="btn" data-an-settings="sound">Sound settings</button></div>' +
+      U.how('btsteps', 'How to pair', '<ol><li>Put the speaker in pairing mode (usually hold its Bluetooth button until it flashes).</li><li>Tap <b>Pair or connect a speaker</b>, then tap the speaker\'s name in the list.</li><li>Come back to the hub. Play something: it comes out of the speaker. To go back to the tablet\'s own speaker, switch Bluetooth off or tap the speaker\'s name again to disconnect.</li></ol>' +
+        '<p class="muted small">If the button does nothing: in Android Settings → Apps → Termux → Display over other apps → allow, or open Settings → Bluetooth yourself.</p>', false);
+    h += '<h3>Spotify speakers and TVs</h3>';
+    if (!sp.signedIn) h += '<div class="sub">Connect Spotify in the Music tab of Settings first.</div>';
+    else h += '<div class="sub">Speakers and TVs with Spotify built in or Chromecast built in show up here once you have opened Spotify on them. Say <b>"play Abba on the living room TV"</b>, or pick one under Play on in the Music tab.</div>' +
+      (sp.devices && sp.devices.length ? sp.devices.map(function (d) { return '<div class="set-row"><div><b>' + esc(d.name) + '</b><div class="muted small">' + esc(d.type) + (d.active ? ' · playing' : '') + '</div></div><button class="btn" data-m-dev="' + esc(d.id) + '">Play here</button></div>'; }).join('') : '<div class="help">None found yet. Open Spotify on the speaker or TV, or on this tablet.</div>');
+    var t = tvs();
+    h += '<h3>TV apps</h3><div class="sub">The hub can open Netflix and other apps on a TV it controls, then you use the remote buttons in the TV\'s tile. <b>Netflix no longer lets phones and tablets cast to most TVs</b>, so it can\'t play from the tablet to the TV; opening it on the TV is the way. (YouTube still casts: use the cast icon inside the YouTube app.)</div>' +
+      (t.length ? t.map(function (d) { return '<div class="set-row"><div><b>' + esc(d.name) + '</b></div><div class="row">' + (d.info.apps || []).map(function (k) { return '<button class="btn" data-tv-app="' + esc(d.id) + '|' + esc(k) + '">' + esc(APP_NAMES[k] || k) + '</button>'; }).join('') + '</div></div>'; }).join('')
+        : '<div class="help">No Samsung or Roku TV found on your Wi-Fi yet.</div>');
+    return h;
+  }
+  function openAndroid(path, body, fallback) {
+    return api('POST', path, body).then(function (r) { return r; }, function (e) {
+      if (fallback) { try { fallback(); return; } catch (x) {} }
+      U.toast(e.message, true);
+    });
+  }
+  function launchOnTablet(id) {
+    var PK = { netflix: 'com.netflix.mediaclient', youtube: 'com.google.android.youtube', prime: 'com.amazon.avod.thirdpartyclient', disney: 'com.disney.disneyplus', spotify: 'com.spotify.music' };
+    openAndroid('/api/android/launch', { app: id }, function () {
+      if (window.fully && fully.startApplication) return fully.startApplication(PK[id]);
+      location.href = 'intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=' + PK[id] + ';end';
+    });
+  }
+  // Drawer tile: choose where to open an app (this tablet or one of the TVs).
+  function chooseWhere(id) {
+    var list = tvs().filter(function (d) { return (d.info.apps || []).indexOf(id) >= 0; });
+    if (!list.length) return launchOnTablet(id);
+    var o = document.createElement('div');
+    o.className = 'pick-back';
+    o.innerHTML = '<div class="pick-card"><h3>Open ' + esc(APP_NAMES[id]) + ' on…</h3><button class="btn big" data-pick="tablet">This tablet</button>' +
+      list.map(function (d) { return '<button class="btn primary big" data-pick="' + esc(d.id) + '">' + esc(d.name) + '</button>'; }).join('') + '<button class="btn" data-pick="x">Cancel</button></div>';
+    o.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-pick]');
+      if (!b && e.target !== o) return;
+      var v = b ? b.getAttribute('data-pick') : 'x';
+      o.remove();
+      if (v === 'tablet') launchOnTablet(id);
+      else if (v !== 'x') api('POST', '/api/devices/' + encodeURIComponent(v) + '/action', { action: 'app', value: id }).then(function () { U.toast('Opening ' + APP_NAMES[id] + ' on the TV…'); }, function (er) { U.toast(er.message, true); });
+    });
+    document.body.appendChild(o);
+  }
+  window.addEventListener('load', function () {
+    if (!window.HubApps) return;
+    HubApps.register('netflix', { title: 'Netflix', icon: 'N', color: '#e50914', open: function () { HubApps.close(); chooseWhere('netflix'); } });
+    HubApps.register('prime', { title: 'Prime Video', icon: 'P', color: '#00a8e1', open: function () { HubApps.close(); chooseWhere('prime'); } });
+    HubApps.register('disney', { title: 'Disney+', icon: 'D+', color: '#113ccf', open: function () { HubApps.close(); chooseWhere('disney'); } });
+    HubApps.register('speakers', { title: 'Speakers', icon: '🔊', color: '#607d8b', open: function () { HubApps.close(); document.getElementById('settingsBtn').click(); U.state.setTab = 'speakers'; U.renderSettings(); } });
+  });
+
   // ---------- Wiring ----------
   U.addPage('music', 'Music', drawMusic);
   U.addPage('youtube', 'YouTube', drawYoutube);
   U.addSettingsTab('music', 'Music', settingsHtml);
+  U.addSettingsTab('speakers', 'Speakers', speakersHtml);
 
   function apply(v) {
     var prevId = M.youtube.current && M.youtube.current.id;
@@ -108,7 +171,7 @@
     if (page === 'youtube' && !(document.activeElement && document.activeElement.id === 'ytQ')) drawYoutube();
     if (page === 'youtube' && prevId !== (M.youtube.current && M.youtube.current.id)) drawYoutube();
     var s = $('settings');
-    if (s.className === 'sheet' && U.state.setTab === 'music' && !U.settingsTyping()) U.renderSettings();
+    if (s.className === 'sheet' && (U.state.setTab === 'music' || U.state.setTab === 'speakers') && !U.settingsTyping()) U.renderSettings();
   }
   U.on('media', apply);
   U.on('mediaShow', function (m) { if (m && m.page) U.go(m.page); });
@@ -124,8 +187,11 @@
   }, 1000);
 
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-m-ctl],[data-m-play],[data-yt-search],[data-yt-id],[data-yt-stop],[data-yt-app],[data-m-settings],[data-go-music-settings],[data-sp-in],[data-sp-out],[data-sp-save]');
+    var t = e.target.closest('[data-m-ctl],[data-m-play],[data-yt-search],[data-yt-id],[data-yt-stop],[data-yt-app],[data-m-settings],[data-go-music-settings],[data-sp-in],[data-sp-out],[data-sp-save],[data-m-dev],[data-an-settings],[data-tv-app]');
     if (!t) return;
+    if (t.hasAttribute('data-m-dev')) return call('device', { id: t.getAttribute('data-m-dev') }).then(function (r) { if (r && r.name) U.toast('Playing on ' + r.name); });
+    if (t.hasAttribute('data-an-settings')) return openAndroid('/api/android/settings', { panel: t.getAttribute('data-an-settings') }, function () { if (window.fully && fully.startIntent) return fully.startIntent('intent:#Intent;action=android.settings.BLUETOOTH_SETTINGS;end'); throw new Error('x'); });
+    if (t.hasAttribute('data-tv-app')) { var tp = t.getAttribute('data-tv-app').split('|'); return api('POST', '/api/devices/' + encodeURIComponent(tp[0]) + '/action', { action: 'app', value: tp[1] }).then(function () { U.toast('Opening ' + (APP_NAMES[tp[1]] || tp[1]) + ' on the TV…'); }, function (er) { U.toast(er.message, true); }); }
     if (t.hasAttribute('data-m-ctl')) return ctl(t.getAttribute('data-m-ctl'));
     if (t.hasAttribute('data-m-play')) { var q = $('musicQ').value.trim(); if (q) call('play', { query: q, service: 'spotify' }).then(function () { U.toast('Starting…'); }); return; }
     if (t.hasAttribute('data-yt-search')) { var yq = $('ytQ').value.trim(); if (yq) call('youtube-search', { query: yq }); return; }

@@ -406,6 +406,10 @@
           return '<button data-act="key" data-val="' + esc(k) + '">' + esc(REMOTE_LABELS[k] || k) + '</button>';
         }).join('') + '</div>';
       }
+      if (has(d, 'apps') && d.info && d.info.apps) {
+        var APPN = { netflix: 'Netflix', youtube: 'YouTube', prime: 'Prime Video', disney: 'Disney+', spotify: 'Spotify' };
+        h += '<h3>Open an app on this TV</h3><div class="row">' + d.info.apps.map(function (k) { return '<button class="btn" data-act="app" data-val="' + esc(k) + '">' + esc(APPN[k] || k) + '</button>'; }).join('') + '</div>';
+      }
       if (d.kind === 'camera') {
         h += '<img class="cam-big" id="camBig" alt="Camera picture">' + (canLive(d) ? '<div class="row"><button class="btn primary big" data-act="watch">Watch live</button></div>' : '');
         if (has(d, 'app')) {

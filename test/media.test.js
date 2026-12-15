@@ -25,16 +25,21 @@ const fake = http.createServer((req, res) => {
 test('phrases', () => {
   const { match } = require('../core/media');
   const t = (s) => match(s);
-  assert.deepStrictEqual(t('play shake it off by taylor swift'), { kind: 'play', query: 'shake it off by taylor swift', service: null });
-  assert.deepStrictEqual(t('Please play Abba on Spotify'), { kind: 'play', query: 'abba', service: 'spotify' });
-  assert.deepStrictEqual(t('play cat videos on youtube'), { kind: 'play', query: 'cat videos', service: 'youtube' });
-  assert.deepStrictEqual(t('play youtube baby shark'), { kind: 'play', query: 'baby shark', service: 'youtube' });
+  assert.deepStrictEqual(t('play shake it off by taylor swift'), { kind: 'play', query: 'shake it off by taylor swift', service: null, device: null });
+  assert.deepStrictEqual(t('Please play Abba on Spotify'), { kind: 'play', query: 'abba', service: 'spotify', device: null });
+  assert.deepStrictEqual(t('play cat videos on youtube'), { kind: 'play', query: 'cat videos', service: 'youtube', device: null });
+  assert.deepStrictEqual(t('play youtube baby shark'), { kind: 'play', query: 'baby shark', service: 'youtube', device: null });
   assert.strictEqual(t('play some music by queen').query, 'queen');
   assert.deepStrictEqual(t('pause the music'), { kind: 'control', action: 'pause', bare: false });
   assert.strictEqual(t('skip').bare, true);
   assert.strictEqual(t('what song is this').action, 'whats-playing');
   assert.strictEqual(t('turn on the lights'), null);
   assert.strictEqual(t('open youtube').service, 'youtube');
+  assert.deepStrictEqual(t('play abba on the living room speaker'), { kind: 'play', query: 'abba', service: null, device: 'living room speaker' });
+  assert.deepStrictEqual(t('play abba on spotify on the kitchen tv'), { kind: 'play', query: 'abba', service: 'spotify', device: 'kitchen tv' });
+  assert.deepStrictEqual(t('open netflix on the living room tv'), { kind: 'app', app: 'netflix', device: 'living room tv' });
+  assert.deepStrictEqual(t('put on netflix'), { kind: 'app', app: 'netflix', device: null });
+  assert.deepStrictEqual(t('play netflix on the tv'), { kind: 'app', app: 'netflix', device: 'tv' });
 });
 
 test('plays a song through the Spotify API', async () => {
@@ -57,4 +62,20 @@ test('plays a song through the Spotify API', async () => {
   assert.strictEqual(m.now.playing, true);
   m.stop();
   fake.closeAllConnections(); fake.close();
+});
+
+test('opens streaming apps on a TV by name', async () => {
+  process.env.HUB_DATA_DIR = process.env.HUB_DATA_DIR || '/tmp/hub-media-test';
+  const { Media } = require('../core/media');
+  const sent = [];
+  const m = new Media(8099);
+  m.registry = {
+    list: () => [{ id: 'roku1', name: 'Living room TV', kind: 'tv', caps: ['remote', 'apps'] }, { id: 'old', name: 'Bedroom TV', kind: 'tv', caps: ['remote'] }],
+    action: async (id, a, v) => { sent.push([id, a, v]); },
+  };
+  const r = await m.handle('open netflix on the living room tv');
+  assert.match(r.reply, /Opening Netflix on the Living room TV/);
+  assert.deepStrictEqual(sent, [['roku1', 'app', 'netflix']]);
+  await assert.rejects(m.handle('open disney plus on the garage tv'), /can't find a TV called garage tv/);
+  assert.strictEqual(require('../core/apps').appId('Prime Video'), 'prime');
 });

@@ -18,6 +18,7 @@ const { Weather } = require('./core/weather');
 const { Photos } = require('./core/photos');
 const { Google } = require('./core/google');
 const { Media } = require('./core/media');
+const apps = require('./core/apps');
 const { Live } = require('./core/live');
 const { Voice, modelPath } = require('./core/voice');
 const { Timers } = require('./core/timers');
@@ -79,6 +80,7 @@ const voice = new Voice(registry, automation, google, weather, timers);
 const media = new Media(PORT);
 assistant.media = media;
 voice.media = media;
+media.registry = registry;
 const clients = new Set(); // open Server-Sent Events connections
 const scanState = { running: false, progress: 0, lastScan: 0, message: '', localIp: null, subnet: null };
 
@@ -398,6 +400,8 @@ const server = http.createServer(async (req, res) => {
         res.end(data);
       });
     }
+
+    if (p.indexOf('/api/android/') === 0 && await apps.http(req, res, p, readBody, send)) return;
 
     // ---- Music (Spotify) and YouTube ----
     if (p === '/oauth/spotify' || p.indexOf('/api/media/') === 0) { if (await media.http(req, res, u, p, readBody, send)) return; }

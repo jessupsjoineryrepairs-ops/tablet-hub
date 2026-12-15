@@ -40,7 +40,10 @@ function match(text) {
     .replace(/^(hey |ok |okay )?(nova )?(please |can you |could you |would you )/, '');
   let m;
   if ((m = /^(?:play|put on|listen to|start playing|queue up)\s+(.+)$/.exec(s))) {
-    let q = m[1], service = null;
+    let q = m[1], service = null, device = null;
+    // "... on the living room speaker": the last "on <something>" is a device unless it names Spotify or YouTube.
+    const dm = /^(.*)\s+on\s+(?:the\s+|my\s+)?(.+?)(?:\s+please)?$/.exec(q);
+    if (dm && !/^(spotify|you ?tube)$/.test(dm[2])) { q = dm[1]; device = dm[2]; }
     let sm = /^(.*?)\s+(?:on|in|using|with|from)\s+(?:the\s+)?(spotify|you ?tube)(?:\s+please)?$/.exec(q);
     if (sm) { q = sm[1]; service = sm[2].replace(' ', ''); }
     else if ((sm = /^(?:spotify|you ?tube)\s+(.+)$/.exec(q))) { service = /^spotify/.test(q) ? 'spotify' : 'youtube'; q = sm[1]; }
@@ -49,8 +52,10 @@ function match(text) {
       if (q === 'spotify' || q === 'youtube') return { kind: 'open', service: q };
       return /^(it|that|music|the music)$/.test(q) ? { kind: 'control', action: 'resume' } : null;
     }
-    return { kind: 'play', query: q, service };
+    if (!service && require('./apps').appId(q) && q !== 'spotify' && q !== 'youtube') return { kind: 'app', app: q, device };
+    return { kind: 'play', query: q, service, device };
   }
+  if ((m = /^(?:open|launch|start|put on|turn on|go to)\s+(netflix|disney ?plus|disney\+|prime video|amazon prime(?: video)?)(?:\s+on\s+(?:the\s+|my\s+)?(.+?))?(?:\s+please)?$/.exec(s))) return { kind: 'app', app: m[1], device: m[2] || null };
   if ((m = /^(?:open|show|go to|switch to)\s+(?:the\s+)?(spotify|you ?tube|music)$/.exec(s))) return { kind: 'open', service: m[1] === 'music' ? 'spotify' : m[1].replace(' ', '') };
   if ((m = /^(?:turn off|stop|close)\s+(?:the\s+)?you ?tube$/.exec(s))) return { kind: 'control', action: 'youtube-stop' };
   // Bare controls only count when music is on (the caller checks); "pause the speaker" etc. stay with the devices.
@@ -226,8 +231,16 @@ class Media extends EventEmitter {
     return [];
   }
 
-  async _pickDevice() {
+  async _pickDevice(want) {
     let list = await this._devices();
+    if (want) {
+      const w = norm(want);
+      if (/^(this tablet|the tablet|tablet|here|this device)$/.test(w)) { const t = list.find((d) => /smartphone|tablet/i.test(d.type)); if (t) return t; }
+      const hit = list.find((d) => norm(d.name) === w) || list.find((d) => norm(d.name).indexOf(w) >= 0 || w.indexOf(norm(d.name)) >= 0);
+      if (hit) return hit;
+      const seen = list.map((d) => d.name).join(', ');
+      throw plain('I can\'t see a Spotify speaker called ' + want + (seen ? '. I can see ' + seen + '.' : '. Open Spotify on it once so it shows up.'));
+    }
     if (!list.length) list = await this._wakeApp();
     if (!list.length) throw plain('I can\'t find Spotify on this tablet. Open the Spotify app once and make sure it\'s signed in.');
     const s = settings();
@@ -260,11 +273,11 @@ class Media extends EventEmitter {
     return null;
   }
 
-  async playSpotify(query) {
+  async playSpotify(query, deviceName) {
     const hit = await this._find(query);
     if (!hit) throw plain('I couldn\'t find "' + query + '" on Spotify.');
     const body = hit.uris ? { uris: hit.uris } : { context_uri: hit.context };
-    const dev = await this._pickDevice();
+    const dev = await this._pickDevice(deviceName);
     const send = () => this._api('PUT', '/me/player/play?device_id=' + encodeURIComponent(dev.id), body);
     try { await send(); } catch (e) {
       if (e.status === 404) { // the device is asleep: wake it with a transfer, then try again
@@ -273,7 +286,7 @@ class Media extends EventEmitter {
         try { await send(); } catch (e2) { throw this._friendly(e2); }
       } else throw this._friendly(e);
     }
-    settings().deviceId = dev.id; store.save();
+    if (!deviceName) { settings().deviceId = dev.id; store.save(); }
     this.youtube.current = null;
     this.lastAsk = Date.now();
     this._schedule(1200);
@@ -308,6 +321,17 @@ class Media extends EventEmitter {
     this.lastAsk = Date.now();
     this._schedule(700);
     return { pause: 'Paused.', resume: 'Playing.', next: 'Skipping.', previous: 'Going back.', louder: 'Turned up.', quieter: 'Turned down.' }[action];
+  }
+
+  // Move what's playing (or the next song) to another Spotify device, and keep using it.
+  async setDevice(id) {
+    const list = await this._devices();
+    const d = list.find((x) => x.id === id);
+    if (!d) throw plain('That speaker isn\'t available any more.');
+    try { await this._api('PUT', '/me/player', { device_ids: [id], play: !!(this.now && this.now.playing) }); } catch (e) { throw this._friendly(e); }
+    settings().deviceId = id; store.save();
+    this._schedule(1000);
+    return d.name;
   }
 
   // ---- YouTube ----
@@ -372,15 +396,31 @@ class Media extends EventEmitter {
       if (m.action !== 'youtube-stop' && m.action !== 'whats-playing' && !this.signedIn()) return null;
       return { reply: await this.control(m.action) };
     }
+    if (m.kind === 'app') {
+      const id = require('./apps').appId(m.app);
+      if (!id) return null;
+      const a = require('./apps').APPS[id];
+      if (m.device) {
+        const w = norm(m.device);
+        const tvs = (this.registry ? this.registry.list() : []).filter((d) => d.kind === 'tv' && !d.hidden && (d.caps || []).indexOf('apps') >= 0);
+        const tv = tvs.find((d) => norm(d.name) === w) || tvs.find((d) => norm(d.name).indexOf(w) >= 0 || w.indexOf(norm(d.name)) >= 0) || (/^(tv|telly|television)$/.test(w) && tvs.length === 1 ? tvs[0] : null);
+        if (!tv) throw plain('I can\'t find a TV called ' + m.device + ' that I can open apps on.');
+        await this.registry.action(tv.id, 'app', id);
+        return { reply: 'Opening ' + a.name + ' on the ' + tv.name + '.' };
+      }
+      await require('./apps').launch(id);
+      return { reply: 'Opening ' + a.name + '.' };
+    }
     if (m.kind === 'open') return { reply: m.service === 'youtube' ? 'Here\'s YouTube.' : 'Here\'s your music.', show: m.service === 'youtube' ? 'youtube' : 'music' };
     // "play X": YouTube when asked for, otherwise Spotify (or YouTube if Spotify isn't set up and the caller allows a fallback)
     const service = m.service || (this.signedIn() ? 'spotify' : (opts.fallback === false ? 'spotify' : 'youtube'));
     if (service === 'youtube') {
+      if (m.device) throw plain('I can\'t send YouTube to ' + m.device + ' from here. Use the cast button in the YouTube app.');
       const v = await this.playYoutube(m.query);
       return { reply: 'Playing ' + v.title + ' on YouTube.', show: 'youtube' };
     }
-    const r = await this.playSpotify(m.query);
-    return { reply: 'Playing ' + r.said + ' on Spotify.', show: 'music' };
+    const r = await this.playSpotify(m.query, m.device);
+    return { reply: 'Playing ' + r.said + (m.device ? ' on ' + r.device : ' on Spotify') + '.', show: 'music' };
   }
 
   // Tools for the Claude assistant (core/assistant.js adds these to its list).
@@ -393,6 +433,7 @@ class Media extends EventEmitter {
         properties: {
           service: { type: 'string', enum: ['spotify', 'youtube'] },
           query: { type: 'string', description: 'Song, artist, album, playlist or video to find. Leave out for the controls.' },
+          device: { type: 'string', description: 'Speaker or TV name when asked to play somewhere else, e.g. "living room TV". Leave out for the tablet.' },
           control: { type: 'string', enum: ['pause', 'resume', 'next', 'previous', 'louder', 'quieter', 'whats-playing', 'youtube-stop'] },
         },
       },
@@ -401,7 +442,7 @@ class Media extends EventEmitter {
 
   async runTool(name, input) {
     if (name !== 'play_media') throw new Error('Unknown tool ' + name);
-    const m = input.control ? { kind: 'control', action: input.control } : { kind: 'play', query: String(input.query || '').trim(), service: input.service || null };
+    const m = input.control ? { kind: 'control', action: input.control } : { kind: 'play', query: String(input.query || '').trim(), service: input.service || null, device: input.device || null };
     if (m.kind === 'play' && !m.query) throw new Error('Say what to play');
     const r = await this.handle(m, { fallback: false });
     return { done: r.reply, show: r.show };
@@ -420,7 +461,7 @@ class Media extends EventEmitter {
       res.end('<!doctype html><meta name=viewport content="width=device-width"><body style="font:18px sans-serif;padding:30px;color:#18212b">' + msg + '</body>');
       return true;
     }
-    const m = /^\/api\/media\/(settings|signin|signout|control|play|youtube-search|youtube-play|refresh)$/.exec(p);
+    const m = /^\/api\/media\/(settings|signin|signout|control|play|youtube-search|youtube-play|refresh|device)$/.exec(p);
     if (!m || req.method !== 'POST') return false;
     const body = await readBody(req);
     try {
@@ -433,6 +474,7 @@ class Media extends EventEmitter {
         case 'control': out.reply = await this.control(String(body.action || '')); break;
         case 'play': { const r = await this.handle({ kind: 'play', query: String(body.query || '').trim().slice(0, 200), service: body.service === 'youtube' ? 'youtube' : 'spotify' }, { fallback: false }); out.reply = r.reply; break; }
         case 'youtube-search': this.youtube.results = await this.searchYoutube(body.query); this.youtube.query = String(body.query).slice(0, 120); this._changed(); break;
+        case 'device': out.name = await this.setDevice(String(body.id || '')); break;
         case 'youtube-play': this.setYoutube(String(body.id || '')); break;
       }
       send(res, 200, Object.assign({ ok: true }, out));
