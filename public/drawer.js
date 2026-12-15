@@ -3,15 +3,16 @@
 // Other parts of the hub can add or replace tiles with window.HubApps.register(id, { title, icon, open }).
 (function () {
   'use strict';
-  var HOME_DEFAULT_URL = { youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', google: 'https://www.google.com' };
+  var HOME_DEFAULT_URL = { youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', google: 'https://www.google.com', metservice: 'https://www.metservice.com' };
   var PACKAGES = { youtube: 'com.google.android.youtube', spotify: 'com.spotify.music', google: 'com.google.android.googlequicksearchbox' };
   var registry = {};
-  var order = ['youtube', 'spotify', 'google', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
+  var order = ['youtube', 'spotify', 'google', 'metservice', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
   var BUILTIN = {
     // YouTube and Music have their own pages in the hub (media.js); the phone app/website is the fallback.
     youtube: { title: 'YouTube', icon: '▶', color: '#e53935', open: function () { if (!hubPage('youtube')) launch('youtube'); } },
     spotify: { title: 'Music', icon: '♫', color: '#1db954', open: function () { if (!hubPage('music')) launch('spotify'); } },
     google: { title: 'Google', icon: 'G', color: '#4285f4', open: function () { launch('google'); } },
+    metservice: { title: 'MetService', icon: '☁', color: '#0072bc', open: function () { launch('metservice'); } },
     calc: { title: 'Calculator', icon: '＝', color: '#546e7a', open: function () { app('Calculator', calcHtml(), calcInit); } },
     timer: { title: 'Timer', icon: '⏱', color: '#fb8c00', open: function () { app('Timer', timerHtml(), timerInit); } },
     notes: { title: 'Notes', icon: '✎', color: '#fbc02d', open: function () { app('Notes', notesHtml(), notesInit); } },
