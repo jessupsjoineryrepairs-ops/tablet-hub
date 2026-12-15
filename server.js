@@ -364,6 +364,13 @@ const server = http.createServer(async (req, res) => {
       await weather.configure(body);
       return send(res, 200, Object.assign({ ok: true, settings: weather.publicSettings() }, weather.view()));
     }
+    if (p === '/api/photos/upload' && req.method === 'POST') {
+      try {
+        const chunks = []; let size = 0;
+        await new Promise((ok, bad) => { req.on('data', (c) => { size += c.length; if (size > 6e6) { bad(new Error('That photo is too big')); req.destroy(); } else chunks.push(c); }); req.on('end', ok); req.on('error', bad); });
+        return send(res, 200, { ok: true, count: photos.addLocal(Buffer.concat(chunks)) });
+      } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
     m = /^\/api\/photos\/(add|remove|settings|sync)$/.exec(p);
     if (m && req.method === 'POST') {
       const body = await readBody(req);

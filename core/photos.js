@@ -15,8 +15,10 @@ const net = require('./net');
 const store = require('./store');
 
 const DIR = path.join(path.dirname(store.FILE), 'photos');
-const MAX_PER_ALBUM = 500;
+const MAX_PER_ALBUM = 5000;
 const SIZE = '=w1920-h1200-no';
+const SIZE_BIG = '=w1600-h1000-no'; // big albums: slightly smaller copies, so thousands of photos fit on the tablet
+const LOCAL_ID = crypto.createHash('sha1').update('local-uploads').digest('hex').slice(0, 16);
 const ALLOWED_HOSTS = /(^|\.)(photos\.app\.goo\.gl|photos\.google\.com|goo\.gl)$/;
 const PHOTO_RE = /"(https?:\/\/[a-z0-9.:-]+\/pw\/[A-Za-z0-9_-]{20,})",(\d+),(\d+)/g;
 
@@ -91,6 +93,30 @@ class Photos extends EventEmitter {
     return album;
   }
 
+  // Photos sent from a computer or phone browser (already resized there). They live in one album called "From my devices".
+  addLocal(buf) {
+    if (!Buffer.isBuffer(buf) || buf.length < 1000 || buf[0] !== 0xff || buf[1] !== 0xd8) throw new Error('That isn\'t a JPEG photo');
+    const s = settings();
+    let a = s.albums.find((x) => x.id === LOCAL_ID);
+    if (!a) { a = { id: LOCAL_ID, url: 'local:uploads', title: 'From my devices', files: [], local: true, total: 0 }; s.albums.push(a); }
+    const dir = path.join(DIR, LOCAL_ID);
+    fs.mkdirSync(dir, { recursive: true });
+    const file = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16) + '.jpg';
+    if (!a.files.includes(file)) {
+      fs.writeFileSync(path.join(dir, file), buf);
+      a.files.push(file);
+      a.total = a.files.length;
+      a.checkedAt = Date.now();
+      this._saveSoon();
+    }
+    return a.files.length;
+  }
+
+  _saveSoon() {
+    if (this._saveTimer) return;
+    this._saveTimer = setTimeout(() => { this._saveTimer = null; store.save(); this.emit('change', this.view()); }, 2500);
+  }
+
   removeAlbum(id) {
     const s = settings();
     s.albums = s.albums.filter((a) => a.id !== id);
@@ -124,12 +150,12 @@ class Photos extends EventEmitter {
       while (i < todo.length) {
         const w = todo[i++];
         try {
-          const r = await net.request('GET', w.url + SIZE, { raw: true, timeout: 30000, followRedirect: true });
+          const r = await net.request('GET', w.url + (want.length > 600 ? SIZE_BIG : SIZE), { raw: true, timeout: 30000, followRedirect: true });
           if (r.status === 200 && r.body.length > 1000) {
             fs.writeFileSync(path.join(dir, w.file + '.tmp'), r.body);
             fs.renameSync(path.join(dir, w.file + '.tmp'), path.join(dir, w.file));
             have.add(w.file);
-            if (++sinceShown >= 10) { sinceShown = 0; store.save(); publish(); }
+            if (++sinceShown >= 40) { sinceShown = 0; store.save(); publish(); }
           }
         } catch (e) { /* try again next time */ }
       }
@@ -146,6 +172,7 @@ class Photos extends EventEmitter {
     this.syncing = true;
     this.emit('change', this.view());
     for (const a of settings().albums.slice()) {
+      if (a.local) continue;
       try { await this._syncAlbum(a); a.error = null; } catch (e) { a.error = e.message; }
       a.checkedAt = Date.now();
       store.save();
