@@ -303,7 +303,7 @@ class Assistant {
     const body = {
       systemInstruction: { parts: [{ text: SYSTEM + '\n- The household calls you ' + name + '. Never say you are Gemini or Google; you are ' + name + '. Use ask_web for anything you can\'t answer from the snapshot or from what you know for certain.' }] },
       contents: G.contents(conv.messages),
-      tools: [{ functionDeclarations: G.declarations(TOOLS.concat([WEB_TOOL])) }],
+      tools: [{ functionDeclarations: G.declarations(this._tools().concat([WEB_TOOL])) }],
       generationConfig: { maxOutputTokens: conv.fast ? 1200 : 4000, temperature: 0.6 },
     };
     if (!this.noThinking) body.generationConfig.thinkingConfig = { thinkingBudget: conv.fast ? 0 : 512 };
