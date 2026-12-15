@@ -1645,9 +1645,9 @@
   // Photos far from the screen's shape would lose too much if filled in, so they are shown whole instead.
   function photoFocus(img, f) {
     var a = img.naturalWidth / Math.max(1, img.naturalHeight), sc = window.innerWidth / Math.max(1, window.innerHeight);
-    f.fit = 1 - Math.min(a, sc) / Math.max(a, sc) > 0.2;
+    f.fit = 1 - Math.min(a, sc) / Math.max(a, sc) > 0.04; // show the whole photo unless it is almost exactly the screen's shape
     if (window.innerWidth <= 700 && sc < 1) f.fit = false; // phone held upright: fill the screen (aimed at faces) instead of a thin strip
-    f.portrait = f.fit && a < sc;
+    f.portrait = false; // never zoom in on tall photos: people were getting cut off
     // Zoom until the photo is about 85% of the screen's width, but never crop away more than about 45% of its height.
     f.zoom = Math.round(100 * Math.max(1.25, Math.min(0.85 * sc / a, 1.8))); // tall photo: zoom in rather than show it small with blurred sides
     return f;
