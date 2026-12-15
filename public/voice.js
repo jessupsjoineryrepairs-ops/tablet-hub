@@ -319,7 +319,9 @@
       if (b > a) parts.push(ch.data.subarray(a - ch.at, b - ch.at));
     }
     var pcm = new Int16Array(n), off = 0;
-    parts.forEach(function (p) { for (var i = 0; i < p.length && off < n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i])); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
+    var pk2 = 0.01; parts.forEach(function (p) { for (var i = 0; i < p.length; i++) { var a2 = p[i] < 0 ? -p[i] : p[i]; if (a2 > pk2) pk2 = a2; } });
+    var nm = Math.min(25, 0.85 / pk2); // quiet speech makes the cloud return nothing, so bring the clip up to a good level
+    parts.forEach(function (p) { for (var i = 0; i < p.length && off < n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i] * nm)); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
     var wasMode = mode;
     setState('thinking');
     var fin = function () { cmdBusy = false; };
@@ -347,11 +349,14 @@
       if (b > a) parts.push(ch.data.subarray(a - ch.at, b - ch.at));
     }
     var pcm = new Int16Array(n), off = 0;
-    parts.forEach(function (p) { for (var i = 0; i < p.length && off < n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i])); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
+    var pk2 = 0.01; parts.forEach(function (p) { for (var i = 0; i < p.length; i++) { var a2 = p[i] < 0 ? -p[i] : p[i]; if (a2 > pk2) pk2 = a2; } });
+    var nm = Math.min(25, 0.85 / pk2); // quiet speech makes the cloud return nothing, so bring the clip up to a good level
+    parts.forEach(function (p) { for (var i = 0; i < p.length && off < n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i] * nm)); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
     fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j.ok || mode !== 'idle' || pending) return;
       var ct = words(j.text), rest = afterWake(ct);
       if (rest === null && /^(?:hang\s*over|hey\s*no\s*v\w*)\b/.test(ct)) rest = ct.replace(/^(?:hang\s*over|hey\s*no\s*v\w*)\s*/, '');
+      if (rest === null && !ct && st.heardAt && Date.now() - st.heardAt < 6000 && afterWake(st.heard || '') !== null) rest = ''; // cloud returned nothing but the offline ear did hear it
       if (rest === null) { st.wakeInfo = 'Cloud heard "' + ct + '" → ignored'; if (cb.onState) try { cb.onState(status()); } catch (e) {} return; }
       st.wakeInfo = 'Cloud heard "' + ct + '" → woke';
       lastWakeAt = Date.now();
@@ -369,7 +374,9 @@
       if (b > a) parts.push(ch.data.subarray(a - ch.at, b - ch.at));
     }
     var pcm = new Int16Array(n), off = 0;
-    parts.forEach(function (p) { for (var i = 0; i < p.length && off < n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i])); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
+    var pk2 = 0.01; parts.forEach(function (p) { for (var i = 0; i < p.length; i++) { var a2 = p[i] < 0 ? -p[i] : p[i]; if (a2 > pk2) pk2 = a2; } });
+    var nm = Math.min(25, 0.85 / pk2); // quiet speech makes the cloud return nothing, so bring the clip up to a good level
+    parts.forEach(function (p) { for (var i = 0; i < p.length && off < n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i] * nm)); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
     var done = false;
     var finish = function (ok) { if (done) return; done = true; if (ok) go(); else if (stop) stop(); };
     fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
@@ -403,7 +410,7 @@
       if (cb.onPartial) cb.onPartial(t);
       return;
     }
-    st.heard = t;
+    st.heard = t; st.heardAt = Date.now();
     var rest = afterWake(t), unk = String(text).indexOf('[unk]') >= 0;
     if (pending) {
       // More of the same command after a short pause.
