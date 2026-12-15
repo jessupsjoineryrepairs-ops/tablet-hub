@@ -177,29 +177,36 @@ async function withFanAuto(dev, fn, timeout) {
 
 const topic = (dev, t) => dev.config.type + '/' + dev.config.serial + '/' + t;
 
-// Which topic root a fan uses (its model code: 438, 438E, 438K...) isn't always what we guessed. Listen on every root for
-// this serial, ask on the likely ones, and remember the root the fan actually answers on.
-function readState(dev) {
+// Which topic root a fan uses (its model code: 438, 438E, 438K...) isn't always what we guessed, and the fan drops the
+// connection if we ask for a topic it doesn't own. So try one root per connection, the likely one first, and remember
+// the root the fan actually answers on.
+async function readState(dev) {
   const cfg = dev.config || {};
-  const roots = [cfg.type, '438', '438E', '438K', '438M', '520', '358', '358K', '527', '664', '475', '455'].filter((r, i, l) => r && l.indexOf(r) === i);
-  return withFanAuto(dev, (client, finish) => {
-    client.on('message', (t, buf) => {
-      let m; try { m = JSON.parse(buf.toString()); } catch (e) { return; }
-      if (m.msg === 'CURRENT-STATE' || m.msg === 'STATE-CHANGE') {
-        const root = String(t).split('/')[0];
-        if (root && root !== 'status') { dev.config = Object.assign({}, dev.config, { type: root, typeFound: true }); dev.info = Object.assign({}, dev.info, { link: LINK_TYPES.includes(root) }); }
-        finish(null, m);
-      }
-    });
-    // Like the Dyson app: one plain subscription per topic (the fan ignores a subscribe that lists several or uses wildcards),
-    // then the request. Try the likely model codes one after another.
-    const ask = JSON.stringify({ msg: 'REQUEST-CURRENT-STATE', time: new Date().toISOString() });
-    roots.slice(0, 6).forEach((r, i) => setTimeout(() => {
-      if (client.connected === false) return;
-      client.subscribe(r + '/' + cfg.serial + '/status/current', { qos: 0 });
-      client.publish(r + '/' + cfg.serial + '/command', ask, { qos: 0 });
-    }, i * 800));
-  });
+  const roots = [cfg.type, '438', '438E', '438K', '438M', '520', '527'].filter((r, i, l) => r && l.indexOf(r) === i).slice(0, cfg.typeFound ? 1 : 5);
+  const tried = [];
+  for (const root of roots) {
+    const attempt = Object.assign({}, dev, { config: Object.assign({}, cfg, { type: root }) });
+    try {
+      const m = await withFanAuto(attempt, (client, finish) => {
+        client.on('message', (t, buf) => {
+          let j; try { j = JSON.parse(buf.toString()); } catch (e) { return; }
+          if (j.msg === 'CURRENT-STATE' || j.msg === 'STATE-CHANGE') finish(null, j);
+        });
+        const ask = JSON.stringify({ msg: 'REQUEST-CURRENT-STATE', time: new Date().toISOString() });
+        client.subscribe(root + '/' + cfg.serial + '/status/current', { qos: 0 }, (err) => {
+          if (err) return finish(plain('subscribe refused'));
+          client.publish(root + '/' + cfg.serial + '/command', ask, { qos: 0 });
+        });
+      }, 4500);
+      dev.config = Object.assign({}, dev.config, { type: root, typeFound: true, proto: attempt.config.proto || (dev.config || {}).proto });
+      dev.info = Object.assign({}, dev.info, { link: LINK_TYPES.includes(root) });
+      return m;
+    } catch (e) {
+      if (e.needsAccount) throw e;
+      tried.push(root + ': ' + String(e.message).replace(/^(The Dyson fan didn't answer\.|Can't reach the Dyson fan) ?/, '').slice(0, 90));
+    }
+  }
+  throw plain('The Dyson fan didn\'t reply (' + dev.ip + ':' + (dev.port || PORT) + '; tried ' + tried.join(' | ') + ')');
 }
 
 function sendCommand(dev, data) {
