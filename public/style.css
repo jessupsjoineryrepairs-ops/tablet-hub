@@ -1023,3 +1023,8 @@ body:not(.night) .gcard { background: var(--card); border-color: var(--line); bo
 .glight.on svg, .glight.on small { color: #fff; opacity: .9; }
 .dtable { background: rgba(14,16,46,.55); }
 @media (max-width: 1000px) { .rs-grid { flex-direction: column; } .rs-side { width: 100%; padding-top: 0; } .rs-main .rh-title { font-size: 64px; margin-top: 70px; } }
+.menu-title { display: flex; align-items: center; }
+.menu-logo { width: 44px; height: 44px; margin-right: 12px; object-fit: contain; filter: drop-shadow(0 0 12px rgba(79,172,228,.55)); }
+.menu-title span { display: flex; flex-direction: column; font-size: 24px; font-weight: 800; letter-spacing: -.3px; line-height: 1.05; }
+.menu-title small { font-size: 12px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-top: 3px; }
+.menu-title span { text-transform: none; color: var(--ink); } .menu-title small { text-transform: uppercase; }
