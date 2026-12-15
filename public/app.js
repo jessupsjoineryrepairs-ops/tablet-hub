@@ -199,7 +199,7 @@
     var dark = theme === 'dark' || (theme === 'auto' && night);
     if (document.body.classList.contains('night') !== dark) document.body.classList.toggle('night', dark);
     var dim = $('dim');
-    if (level > 0 && night && Date.now() > wakeUntil && !doorbellOpen()) { dim.className = 'dim'; dim.style.opacity = level; }
+    if (level > 0 && night && isWall() && Date.now() > wakeUntil && !doorbellOpen()) { dim.className = 'dim'; dim.style.opacity = level; }
     else { dim.className = 'dim hidden'; }
   }
   $('dim').addEventListener('click', function () { wakeUntil = Date.now() + 2 * 60000; tick(); });
@@ -2882,7 +2882,10 @@
     addSettingsTab: function (name, label, draw) { SET_TABS.splice(SET_TABS.length - 1, 0, [name, label]); EXTRA_SET[name] = draw; },
     on: function (name, fn) { if (window.__hubEs) on(window.__hubEs, name, fn); else (window.__hubOn = window.__hubOn || []).push([name, fn]); },
   };
-  load().catch(function () { setTimeout(load, 3000); });
+  // Phone: installable app (needs HTTPS or localhost for the service worker) and shortcut links like /?go=cameras.
+  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(function () {});
+  var goParam = new URLSearchParams(location.search).get('go');
+  load().then(function () { if (goParam) go(goParam); }, function () { setTimeout(load, 3000); });
   connect();
   $('top').classList.add('over');
   document.body.classList.add('on-home');

@@ -17,6 +17,22 @@ app does. No extra box.
 - Light by day, **dark at night** (and dims itself), rescans for new devices every 15 minutes, and starts by itself when
   the tablet turns on. Works from your phone too: open `http://<tablet-address>:8080` on the same Wi-Fi.
 
+## Using it on your phone (Oppo foldable)
+
+The hub is a web app, so your phone can open it, and it can be installed on the home screen like a normal app
+(own icon, no browser bars). The layout adapts to the narrow cover screen and the unfolded inner screen.
+
+**At home (same Wi-Fi):** in Chrome on the phone open `http://<tablet-address>:8080` (the tablet prints the address when
+the hub starts), then Chrome menu ⋮ → **Add to Home screen** (or **Install app**). To get the full "installed app" look
+over plain `http`, do this once in Chrome: open `chrome://flags`, search *Insecure origins treated as secure*, enter
+`http://<tablet-address>:8080`, set it to **Enabled**, relaunch Chrome, then install again.
+
+**Away from home:** don't open the hub to the internet. Install **Tailscale** (free) on the tablet and the phone, sign in
+to the same account on both, then open `http://<tablet's Tailscale address>:8080` on the phone. Only your own devices
+can reach it.
+
+The phone never dims at night and doesn't listen for "Hey Nova"; only the wall tablet does that.
+
 ## What it can control
 
 | Type | Brands that work locally |
