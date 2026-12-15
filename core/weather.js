@@ -119,7 +119,7 @@ class Weather extends EventEmitter {
       const o = JSON.parse(r.body).observations[0];
       const u = o[UNIT_KEY[s.units]] || {};
       const d = {
-        station: o.neighborhood || o.stationID, at: o.obsTimeUtc,
+        station: o.neighborhood || o.stationID, at: o.obsTimeUtc, lat: o.lat, lon: o.lon,
         temp: u.temp, feelsLike: u.windChill != null && u.temp != null && u.windChill < u.temp ? u.windChill : u.heatIndex,
         humidity: o.humidity, dewPoint: u.dewpt, wind: u.windSpeed, gust: u.windGust, windDir: o.winddir,
         rainToday: u.precipTotal, rainRate: u.precipRate, pressure: u.pressure, uv: o.uv, solar: o.solarRadiation,

@@ -1172,3 +1172,35 @@ input[type=range].cs::-webkit-slider-thumb { margin-top: -8px; }
 .size-pick button.sel { border-color: var(--brand); }
 .dev-pick { max-height: 260px; overflow-y: auto; margin: 8px 0; }
 @media (max-width: 700px) { .widgets { max-width: none; } }
+
+/* Weather card: temperature left, wind dial top right, today's forecast icon in the grid */
+.w-now { align-items: center; gap: 10px; }
+.w-now .w-temp { flex: 0 0 auto; }
+.w-now .w-side { margin-left: 0; text-align: left; flex: 1; }
+.w-dial { flex: 0 0 auto; width: 124px; height: 124px; margin: -8px -4px -8px auto; }
+.w-dial svg { width: 100%; height: 100%; display: block; }
+.w-dial:active { opacity: .6; }
+.wd-ring { fill: rgba(150,140,255,.08); stroke: rgba(160,160,200,.45); stroke-width: 1.5; }
+.wd-tick { stroke: rgba(160,160,200,.5); stroke-width: 1; }
+.wd-lab { fill: var(--muted); font-size: 10px; }
+.wd-mark { fill: #a79bff; }
+.wd-spd { fill: var(--ink); font-size: 22px; font-weight: 700; }
+.wd-unit { fill: var(--muted); font-size: 9px; }
+.wd-gust { fill: #a79bff; font-size: 10px; font-weight: 600; }
+.w-today .w-ic { display: block; width: 28px; height: 28px; margin-bottom: 2px; }
+.w-today .w-ic svg { width: 100%; height: 100%; }
+.w-today b { font-size: 13px; }
+
+/* Full station view */
+.st-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+.st-box { position: relative; background: rgba(20,20,30,.55); border: 1px solid rgba(160,160,200,.25); border-radius: 18px; padding: 26px 12px 12px; text-align: center; min-height: 110px; }
+.st-l { position: absolute; top: 8px; left: 10px; font-size: 10px; font-weight: 700; letter-spacing: .06em; background: #2a7fff; color: #fff; border-radius: 8px; padding: 1px 7px; }
+.st-big { font-size: 44px; font-weight: 700; line-height: 1.05; color: #fff; }
+.st-big.sm { font-size: 32px; } .st-big small { font-size: 16px; color: var(--muted); margin-left: 3px; }
+.st-big.teal { color: #2de2c8; } .st-big.blue { color: #3aa0ff; }
+.st-hum { font-size: 30px; font-weight: 700; color: #3aa0ff; } .st-hum small { font-size: 14px; }
+.st-sub { font-size: 12px; color: var(--muted); margin-top: 4px; } .st-sub.big { font-size: 15px; color: var(--ink); margin-top: 14px; }
+.st-wind { grid-row: span 2; } .st-wind .w-dial { width: 190px; height: 190px; margin: 0 auto; }
+.st-ficon { width: 64px; height: 64px; margin: 6px auto 0; } .st-ficon svg { width: 100%; height: 100%; }
+.st-note { margin-top: 12px; font-size: 12px; color: var(--muted); text-align: center; }
+.w-now .w-side { white-space: nowrap; font-size: 13px; }
