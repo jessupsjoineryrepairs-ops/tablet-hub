@@ -120,7 +120,8 @@ function applyInfo(dev, i) {
   dev.state = Object.assign({}, dev.state, st);
   const caps = ['onoff'];
   if (i.brightness !== undefined) caps.push('brightness');
-  if (i.hue !== undefined) caps.push('color');
+  // Some colour lights leave hue out while in white or effect mode: once a light has colour (or is a known colour model), keep it.
+  if (i.hue !== undefined || i.saturation !== undefined || /^(L5[3-9]\d|L6[3-9]\d|L9[0-3]\d)/i.test(String(i.model || '')) || (dev.caps || []).includes('color')) caps.push('color');
   // LED strips run their own lighting effects (see tapo-effects.js); list them and say which is playing.
   if (i.lighting_effect !== undefined) {
     caps.push('effects');
