@@ -280,8 +280,13 @@
     for (var i = 0; i < ROOM_STOCK.length; i++) if (ROOM_STOCK[i][0].test(r.name)) return stockUrl(ROOM_STOCK[i][1]);
     return stockUrl('home');
   }
-  function roomPhotoChoices(r) { return [roomStock(r)].concat(STOCK_ALL.map(stockUrl).filter(function (u) { return u !== roomStock(r); }), state.photos.photos || []); }
-  function roomPhoto(r) { var map = state.settings.roomPhotos || {}; return map[r.id] || roomStock(r); }
+  // Scenic photos rotate once a day; each room is offset so neighbouring rooms show different views.
+  var SCENIC = 13;
+  function roomPhoto(r) {
+    var d = new Date(), day = Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000 + 0.5), h = 0, id = String(r.id);
+    for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 9973;
+    return 'rooms/scenic-' + (((day + h) % SCENIC) + 1) + '.jpg';
+  }
   var wxHist = { at: 0, points: [] };
   function loadWxHist() {
     if (Date.now() - wxHist.at < 300000 || !(state.weather && state.weather.configured)) return;
@@ -1932,7 +1937,6 @@
     var bg = roomPhoto(r);
     h = '<div class="room-stage"' + (bg ? ' style="--rimg:url(\'' + bg.replace(/'/g, '%27') + '\')"' : '') + '><div class="rs-bg"></div><div class="rs-grid"><div class="rs-main">' +
       '<div class="rh-top"><button class="back-btn" data-room-back>‹ Home</button><span class="spacer"></span>' +
-      '<button class="btn" data-room-photo>Change photo</button>' +
       (anyOn ? '<button class="btn" data-room-off style="margin-left:10px">Lights and plugs off</button>' : '') +
       (r.id !== '*' && r.id !== '-' && r.id !== 'net' ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>' +
       '<h2 class="rh-title">' + esc(r.name) + '</h2><div class="stat-chips">' + chips + '</div>';
@@ -1991,12 +1995,6 @@
       if (cn == null || cn === cs.targetTemperature) return;
       cs.targetTemperature = cn; renderRooms();
       return act(cd.id, 'climate', { targetTemperature: cn }).catch(function () {});
-    }
-    if (e.target.closest('[data-room-photo]')) {
-      var rr = roomList().filter(function (x) { return x.id === state.room; })[0], pl = roomPhotoChoices(rr), cur = pl.indexOf(roomPhoto(rr));
-      var map2 = Object.assign({}, state.settings.roomPhotos || {}); map2[rr.id] = pl[(cur + 1) % pl.length];
-      state.settings.roomPhotos = map2; renderRooms();
-      return api('POST', '/api/settings', { roomPhotos: map2 }).catch(function () {});
     }
     if (e.target.closest('[data-rl-all]')) {
       var r3 = roomList().filter(function (x) { return x.id === state.room; })[0], ls = r3.devs.filter(function (d) { return d.kind === 'light' && has(d, 'onoff'); });
