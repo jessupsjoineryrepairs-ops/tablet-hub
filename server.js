@@ -297,6 +297,29 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    // Arlo blocks the hub's own login but lets a real browser in. /arlo-link gives a one-tap script to run on
+    // my.arlo.com (signed in there); it sends that session here.
+    if (p === '/api/arlo/handoff') {
+      const origin = String(req.headers.origin || '');
+      const okOrigin = /^https:\/\/my\.arlo\.com$/.test(origin);
+      const cors = okOrigin ? { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        'Access-Control-Allow-Private-Network': 'true', 'Vary': 'Origin' } : {};
+      if (req.method === 'OPTIONS') { res.writeHead(okOrigin ? 204 : 403, cors); return res.end(); }
+      if (req.method !== 'POST' || !okOrigin) return send(res, 403, { ok: false, error: 'Run this from my.arlo.com' });
+      const body = await readBody(req);
+      try {
+        const device = await adapters.arlo.importSession(body.token, body.userId);
+        const dev = registry.upsert(device);
+        await registry.refresh(dev, true);
+        broadcast('accounts', snapshotState().accounts);
+        res.writeHead(200, Object.assign({ 'Content-Type': 'application/json' }, cors));
+        return res.end(JSON.stringify({ ok: true }));
+      } catch (e) {
+        res.writeHead(400, Object.assign({ 'Content-Type': 'application/json' }, cors));
+        return res.end(JSON.stringify({ ok: false, error: e.message }));
+      }
+    }
+
     m = /^\/api\/accounts\/([a-z]+)\/(login|verify|disconnect)$/.exec(p);
     if (m && req.method === 'POST') {
       const a = adapters[m[1]];

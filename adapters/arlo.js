@@ -290,6 +290,25 @@ module.exports = {
     return finishLogin();
   },
 
+  // Sign-in handed over by a real browser (Arlo's login blocks the hub, but not Chrome). The Arlo website's own
+  // session token is sent here by the one-tap link on /arlo-link; we check it and carry on as if we had logged in.
+  async importSession(token, userId) {
+    token = String(token || '').trim();
+    if (token.length < 20 || /\s/.test(token)) throw new Error('That is not an Arlo session');
+    const a = arloData();
+    a.token = token; a.pendingToken = null; a.factorAuthCode = null;
+    a.userId = userId ? String(userId) : a.userId;
+    store.save();
+    try {
+      await api('GET', '/hmsweb/v2/users/devices?t=' + Date.now());
+      if (!a.userId) {
+        const sess = await api('GET', '/hmsweb/users/session/v3');
+        a.userId = sess && sess.userId; store.save();
+      }
+    } catch (e) { a.token = null; store.save(); throw new Error('Arlo didn\'t accept that session: ' + e.message); }
+    return finishLogin();
+  },
+
   disconnect() {
     const a = arloData();
     a.token = null; a.pendingToken = null; a.factorAuthCode = null;

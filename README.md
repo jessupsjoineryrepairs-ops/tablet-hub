@@ -153,6 +153,7 @@ Swipe left on the home page (or tap **Cameras** at the bottom).
   the camera's small stream on the wall and the sharp one when you tap a camera for full screen. The hub copies the
   camera's video without re-encoding it, so the tablet can show several at once. If a camera only sends H.265 video,
   switch it to H.264 in its app (the tablet's browser can't play H.265).
+- **Arlo link:** the Cameras page has a **Link Arlo cameras** tile. It opens `/arlo-link.html`, which copies a one-tap script; run it once on my.arlo.com (signed in) and the hub takes over that session, so your cameras, live view and doorbell appear on the Cameras page. Redo it if Arlo ever signs you out.
 - **Arlo:** Arlo blocks logins from anything that isn't an approved app or a real web browser, so the hub can't log in
   to Arlo itself. Instead, the Cameras tab opens **Arlo's own page** (my.arlo.com) in the hub's window, with all your
   Arlo cameras, the doorbell, live view and arm/disarm. Log in there once and Chrome remembers it. Press **◁ Back** to
