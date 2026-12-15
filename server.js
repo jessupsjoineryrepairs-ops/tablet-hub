@@ -58,15 +58,23 @@ registry.setOffKinds(store.load().settings.offKinds);
 for (const d of registry.list()) if (d.adapter === 'twinkly' && d.id !== 'twinkly-tree') registry._drop(d.id);
 // Scenes and schedules must not mention any other Twinkly either (they would be refused, but they shouldn't be there).
 {
-  const a = store.load().automation;
-  const bad = (id) => /^twinkly-/.test(String(id)) && id !== 'twinkly-tree';
-  if (a) {
-    a.scenes = (a.scenes || []).map((sc) => Object.assign(sc, { actions: sc.actions.filter((x) => !bad(x.deviceId)) })).filter((sc) => sc.actions.length);
-    const ids = new Set(a.scenes.map((sc) => sc.id));
-    a.schedules = (a.schedules || []).map((sh) => { if (sh.steps) sh.steps = sh.steps.filter((x) => !bad(x.deviceId)); return sh; })
-      .filter((sh) => !(sh.step && bad(sh.step.deviceId)) && !(sh.steps && !sh.steps.length && !sh.sceneId && !sh.step) && !(sh.sceneId && !ids.has(sh.sceneId)));
-    store.save();
-  }
+  try {
+    const a = store.load().automation;
+    const bad = (id) => /^twinkly-/.test(String(id)) && id !== 'twinkly-tree';
+    if (a) {
+      a.scenes = (Array.isArray(a.scenes) ? a.scenes : []).filter((sc) => sc && Array.isArray(sc.actions))
+        .map((sc) => Object.assign(sc, { actions: sc.actions.filter((x) => x && !bad(x.deviceId)) })).filter((sc) => sc.actions.length);
+      const ids = new Set(a.scenes.map((sc) => sc.id));
+      a.schedules = (Array.isArray(a.schedules) ? a.schedules : []).filter((sh) => {
+        if (!sh) return false;
+        if (Array.isArray(sh.steps)) sh.steps = sh.steps.filter((x) => x && !bad(x.deviceId));
+        if (sh.step && bad(sh.step.deviceId)) return false;
+        if (sh.sceneId) return ids.has(sh.sceneId);
+        return !!sh.step || (Array.isArray(sh.steps) && sh.steps.length > 0);
+      });
+      store.save();
+    }
+  } catch (e) { console.warn('[startup] automation cleanup skipped:', e.message); }
 }
 registry.tree = new Tree(registry, adapters);
 registry.fx = new Fx(registry, registry.tree);
@@ -774,17 +782,6 @@ server.listen(PORT, HOST, async () => {
   try { if (!voice.modelInfo().ready) setTimeout(() => voice.downloadModel(), 5000); } catch (e) { /* not fatal */ }
   scheduleScans();
   automation.start();
-  // ONE-OFF: switch the "bedroom right" Twinkly off (it came on by itself). Tries on up to 5 starts, then stops for good.
-  {
-    const db = store.load();
-    if (!db.settings.bedroomOffDone && (db.settings.bedroomOffTries || 0) < 5) {
-      db.settings.bedroomOffTries = (db.settings.bedroomOffTries || 0) + 1; store.save();
-      setTimeout(async () => {
-        try { if (await adapters.twinkly.switchOffOnce({ localIp: ip })) { db.settings.bedroomOffDone = true; store.save(); console.log('[twinkly] bedroom right switched off'); } } catch (e) { /* tries again next start */ }
-      }, 20000);
-    }
-  }
-  timers.start();
   setTimeout(() => registry.fx.restore(), 8000);
   weather.start();
   photos.start();
