@@ -39,6 +39,7 @@ How to work:
 - "Set a 5 minute timer" → set_timer (seconds). "Cancel the timer" → cancel_timer with the id from the snapshot. The snapshot lists running timers with seconds left.
 - You are also a general assistant: answer any question the family asks (facts, maths, spelling, recipes, conversions, ideas, trivia, "how do I...") briefly and directly, like a clever friend. For current events, prices, opening hours, sport results, or anything that may have changed, search the web instead of guessing.
 - Their joinery and repair business is called Jessups. Job and work-order lists are not connected to the hub yet, so if asked about jobs say they aren't connected yet; never invent jobs.
+- "Play <song, artist or playlist>" → play_media (Spotify). When YouTube is named or they want to watch a video → play_media with service youtube. "Pause", "skip", "turn the music up" and "what's playing" → play_media with a control. The hub shows a now-playing card by itself.
 - You can't see camera video, unlock doors, send messages, or reach anything outside these tools. Say so briefly if asked.
 
 Replies are shown on the tablet and often read aloud, so answer in one or two short plain sentences: no lists, markdown or emoji. Confirm what you did ("Living room lights are on at 40%."), not how.`;
@@ -583,10 +584,15 @@ class Assistant {
         await g.deleteEvent(input.calendar_id, input.event_id);
         return { done: 'Deleted "' + (ev ? ev.title : 'event') + '" from the calendar' };
       }
+      case 'play_media':
+        if (!this.media) throw new Error('Music isn\'t available');
+        return this.media.runTool(name, input);
       default:
         throw new Error('Unknown tool ' + name);
     }
   }
+
+  _tools() { return this.media ? TOOLS.concat(this.media.tools()) : TOOLS; }
 
   _google() {
     if (!this.google || !this.google.view().signedIn) throw new Error('Google isn\'t connected yet. Connect it in Settings → Google.');
@@ -670,7 +676,7 @@ class Assistant {
           model,
           max_tokens: conv.fast ? 1500 : 16000,
           system: SYSTEM,
-          tools: withSearch ? TOOLS.concat([{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }]) : TOOLS,
+          tools: withSearch ? this._tools().concat([{ type: 'web_search_20250305', name: 'web_search', max_uses: 3 }]) : this._tools(),
           messages: conv.messages,
           output_config: { effort: conv.fast ? 'low' : 'medium' },
           cache_control: { type: 'ephemeral' },
