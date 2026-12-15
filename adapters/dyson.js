@@ -86,7 +86,7 @@ function valaRoom() {
 
 function deviceFrom(ip, port, type, serial) {
   return {
-    id: 'dyson-' + serial.toLowerCase(), adapter: 'dyson', kind: 'fan', ip, port: PORT || port, name: 'Dyson fan', room: valaRoom(),
+    id: 'dyson-' + serial.toLowerCase(), adapter: 'dyson', kind: 'fan', ip, port: PORT || port, name: 'Dyson', room: valaRoom(),
     caps: ['onoff', 'fan'], config: { type, serial }, info: { model: 'Dyson ' + (MODELS[type] || type), serial, link: LINK_TYPES.includes(type) },
     needs: 'account', state: {},
   };
@@ -132,14 +132,15 @@ function buildCommand(dev, action, value) {
 }
 
 // ---------- MQTT (a short connection per request: the fan only allows a few at once) ----------
-function withFan(dev, fn, timeout) {
+function withFan(dev, fn, timeout, proto) {
   const cfg = dev.config || {};
+  proto = proto || cfg.proto || 3;
   if (!cfg.mqttPass) { dev.needs = 'account'; return Promise.reject(Object.assign(new Error('needs account'), { needsAccount: true })); }
   const mqtt = require('mqtt');
   return new Promise((resolve, reject) => {
     let done = false;
     const client = mqtt.connect('mqtt://' + dev.ip + ':' + (dev.port || PORT), {
-      username: cfg.serial, password: cfg.mqttPass, protocolVersion: 3, protocolId: 'MQIsdp', reconnectPeriod: 0, connectTimeout: 6000,
+      username: cfg.serial, password: cfg.mqttPass, protocolVersion: proto, protocolId: proto === 3 ? 'MQIsdp' : 'MQTT', reconnectPeriod: 0, connectTimeout: 6000,
       clientId: 'hub_' + crypto.randomBytes(4).toString('hex'),
     });
     const finish = (err, val) => {
@@ -150,17 +151,31 @@ function withFan(dev, fn, timeout) {
     const timer = setTimeout(() => finish(plain('The Dyson fan didn\'t answer. Check it is plugged in and on the Wi-Fi.')), timeout || 8000);
     client.on('error', (e) => {
       if (/not authori|bad user|identifier rejected|refused: not/i.test(e.message)) {
-        finish(Object.assign(plain('The Dyson fan didn\'t accept that Wi-Fi password. Sign in to Dyson again in Settings.'), { needsAccount: true }));
+        finish(Object.assign(plain('The Dyson fan didn\'t accept that Wi-Fi password. Sign in to Dyson again in Settings.'), { needsAccount: true, raw: e.message, proto }));
       } else finish(plain('Can\'t reach the Dyson fan (' + e.message + ')'));
     });
     client.on('connect', () => fn(client, finish));
   });
 }
 
+// Older fans speak MQTT 3.1, newer ones may want 3.1.1: if one is refused, try the other and remember which worked.
+async function withFanAuto(dev, fn, timeout) {
+  const first = (dev.config || {}).proto || 3, second = first === 3 ? 4 : 3;
+  try {
+    const r = await withFan(dev, fn, timeout, first);
+    return r;
+  } catch (e) {
+    if (!e.needsAccount || !e.raw) throw e;
+    const r = await withFan(dev, fn, timeout, second).catch((e2) => { e2.raw = (e.raw || '') + ' / ' + (e2.raw || ''); throw e2; });
+    dev.config = Object.assign({}, dev.config, { proto: second });
+    return r;
+  }
+}
+
 const topic = (dev, t) => dev.config.type + '/' + dev.config.serial + '/' + t;
 
 function readState(dev) {
-  return withFan(dev, (client, finish) => {
+  return withFanAuto(dev, (client, finish) => {
     client.on('message', (t, buf) => {
       let m; try { m = JSON.parse(buf.toString()); } catch (e) { return; }
       if (m.msg === 'CURRENT-STATE' || m.msg === 'STATE-CHANGE') finish(null, m);
@@ -172,7 +187,7 @@ function readState(dev) {
 }
 
 function sendCommand(dev, data) {
-  return withFan(dev, (client, finish) => {
+  return withFanAuto(dev, (client, finish) => {
     const body = { msg: 'STATE-SET', time: new Date().toISOString(), 'mode-reason': 'LAPP', data };
     client.publish(topic(dev, 'command'), JSON.stringify(body), { qos: 1 }, (err) => finish(err || null));
   });
@@ -250,7 +265,6 @@ module.exports = {
         await withFan(dev, (client, finish) => finish(null, true), 4000);
       } catch (e) { continue; }
       const d = deviceFrom(ip, port, String(type), serial);
-      d.name = keys[serial].name || d.name;
       return d;
     }
     return null;
@@ -259,7 +273,12 @@ module.exports = {
   async refresh(dev) {
     if (dev.kind === 'bridge') { valaRoom(); return; }
     const k = dysonData().keys[String((dev.config || {}).serial || '').toUpperCase()];
-    if (k) { dev.config = Object.assign({}, dev.config, { mqttPass: k.pass }); if (k.name && dev.defaultName === 'Dyson fan') dev.defaultName = k.name; }
+    if (k) {
+      dev.config = Object.assign({}, dev.config, { mqttPass: k.pass });
+      // Earlier versions called it "Dyson fan" or used the name from the Dyson app ("Master bedroom"): it is just "Dyson".
+      if (dev.name === k.name || dev.name === 'Dyson fan') dev.name = 'Dyson';
+      if (dev.defaultName === k.name || dev.defaultName === 'Dyson fan') dev.defaultName = 'Dyson';
+    }
     else { dev.config = Object.assign({}, dev.config, { mqttPass: null }); }
     if (!dev.config.mqttPass) { dev.needs = 'account'; return; }
     try {
@@ -267,9 +286,14 @@ module.exports = {
       dev.state = Object.assign({}, dev.state, parseState(m, !!dev.info.link));
       dev.needs = null;
     } catch (e) {
-      if (e.needsAccount) { dev.needs = 'account'; dev.error = null; return; }
+      if (e.needsAccount) {
+        dev.needs = 'account'; dev.error = null;
+        if (e.raw) dev.info = Object.assign({}, dev.info, { lastError: e.raw }); // so it can be diagnosed from /api/state
+        return;
+      }
       throw e;
     }
+    if (dev.info && dev.info.lastError) dev.info = Object.assign({}, dev.info, { lastError: null });
   },
 
   async action(dev, action, value) {
