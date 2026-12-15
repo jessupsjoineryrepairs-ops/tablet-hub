@@ -19,18 +19,19 @@ const WAIT_PAGE = '<!doctype html><meta charset="utf-8"><meta name="viewport" co
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function once(req, body, res) {
+// One upstream request at a time per client request; `current` is the attempt in progress, so the 'close' listener is added once.
+function once(req, body, res, state) {
   return new Promise((resolve, reject) => {
     const headers = Object.assign({}, req.headers);
     const up = http.request({ host: HUB_HOST, port: HUB_PORT, method: req.method, path: req.url, headers }, (ur) => {
+      state.ur = ur;
       res.writeHead(ur.statusCode, ur.headers);
       ur.pipe(res);
       ur.on('end', resolve);
       ur.on('error', () => { res.destroy(); resolve(); });
-      res.on('close', () => ur.destroy());
     });
+    state.up = up;
     up.on('error', reject);
-    res.on('close', () => up.destroy());
     if (body === null) req.pipe(up); else up.end(body);
   });
 }
@@ -45,10 +46,12 @@ const server = http.createServer(async (req, res) => {
     if (len > MAX_BUFFER || req.headers['transfer-encoding']) body = null;
     else body = await new Promise((r) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => r(Buffer.concat(c))); req.on('error', () => r(Buffer.alloc(0))); });
   } else body = Buffer.alloc(0);
+  const state = { up: null, ur: null };
+  res.on('close', () => { if (state.up) state.up.destroy(); if (state.ur) state.ur.destroy(); });
   const hold = wantsPage ? HOLD_PAGE_MS : (isApi ? HOLD_API_MS : 12000);
   const until = Date.now() + hold;
   for (;;) {
-    try { return await once(req, body, res); }
+    try { return await once(req, body, res, state); }
     catch (e) {
       if (res.headersSent) return res.destroy();
       if (body === null || Date.now() >= until || req.aborted) break; // can't replay a streamed body

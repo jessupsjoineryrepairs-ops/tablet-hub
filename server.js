@@ -927,6 +927,16 @@ if (!BOOT_CHECK) try {
   }
 } catch (e) { /* not on the tablet */ }
 
+// Every minute, say so in the log if the hub itself is working hard or using a lot of memory, so slowness can be traced.
+if (!BOOT_CHECK) {
+  let lastCpu = process.cpuUsage(), lastAt = Date.now();
+  setInterval(() => {
+    const now = Date.now(), cpu = process.cpuUsage(lastCpu), pct = Math.round(((cpu.user + cpu.system) / 1000) / (now - lastAt) * 100);
+    lastCpu = process.cpuUsage(); lastAt = now;
+    const rss = Math.round(process.memoryUsage().rss / 1048576), mem = freeMemMB();
+    if (pct > 60 || rss > 350 || (mem != null && mem < 300)) console.warn('[perf] hub cpu ' + pct + '%, memory ' + rss + ' MB, tablet free memory ' + (mem == null ? '?' : mem + ' MB') + ', live streams ' + Object.keys(live.view() || {}).length);
+  }, 60000).unref();
+}
 server.on('error', (e) => { console.error('[fatal] cannot listen on ' + HOST + ':' + PORT + ': ' + e.message); process.exit(1); }); // let the start script retry rather than sit there deaf
 server.listen(PORT, HOST, async () => {
   const ip = await net.localIp().catch(() => null);
