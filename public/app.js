@@ -1183,7 +1183,21 @@
     if (useClaude()) return api('POST', '/api/assistant/chat', { conv: convId, text: text }).then(handleReply, chatFail);
     api('POST', '/api/voice/command', { text: text, source: convId }).then(handleReply, chatFail);
   }
-  $('chatBtn').addEventListener('click', openChat);
+  // Tap = start listening right now (no "Hey Nova"); press and hold = the typed chat.
+  (function () {
+    var holdT = null, held = false;
+    var down = function () { held = false; clearTimeout(holdT); holdT = setTimeout(function () { held = true; openChat(); }, 700); };
+    var up = function () { clearTimeout(holdT); };
+    $('chatBtn').addEventListener('touchstart', down, { passive: true });
+    $('chatBtn').addEventListener('mousedown', down);
+    ['touchend', 'touchcancel', 'mouseup', 'mouseleave'].forEach(function (ev) { $('chatBtn').addEventListener(ev, up); });
+    $('chatBtn').addEventListener('click', function () {
+      if (held) { held = false; return; }
+      var running = window.HubVoice && isWall() && !voiceMuted && HubVoice.status().state !== 'off' && HubVoice.status().state !== 'error';
+      if (running && HubVoice.listenNow()) return;
+      openChat();
+    });
+  })();
   $('chatSend').addEventListener('click', function () { sendChat($('chatInput').value); });
   $('chatInput').addEventListener('keydown', function (e) { if (e.keyCode === 13) sendChat($('chatInput').value); });
   $('chatConfirm').addEventListener('click', function (e) {

@@ -512,6 +512,16 @@
   }
 
   // The hub asked a yes/no question: listen for the answer without the wake word.
+  // The talk button: start listening for a command right now, no "Hey Nova" needed.
+  function listenNow() {
+    if (!model || paused || !grammarRec) return false;
+    var now = Date.now();
+    pending = null; mode = 'wake'; modeUntil = now + 10000; lastWakeAt = now;
+    note('talk button');
+    if (cb.onWake) cb.onWake();
+    setState('heard');
+    return true;
+  }
   function expectAnswer() { mode = 'answer'; modeUntil = Date.now() + ANSWER_MS; setState('heard'); }
   // Don't listen while the tablet is talking, so it doesn't hear itself.
   function muteFor(ms) { muteUntil = Date.now() + ms; }
@@ -528,7 +538,7 @@
   }
 
   window.HubVoice = {
-    diag: diag, note: note, start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
+    diag: diag, note: note, listenNow: listenNow, start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
     pause: function (p) { paused = !!p; },
     // For testing without a microphone: feed text as if it had been heard.
     _feed: function (text, final) { if (!cfg) cfg = { name: 'Nova', words: [] }; onText(text, final !== false, null); },
