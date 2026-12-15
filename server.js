@@ -625,6 +625,7 @@ const server = http.createServer(async (req, res) => {
       if (body.arloDirect === null || typeof body.arloDirect === 'boolean') db.settings.arloDirect = body.arloDirect;
       if (body.arloOpen === 'web' || body.arloOpen === 'app') db.settings.arloOpen = body.arloOpen;
       if (typeof body.arloOff === 'boolean') db.settings.arloOff = body.arloOff;
+      if (typeof body.autoLive === 'boolean') db.settings.autoLive = body.autoLive;
       if (typeof body.showEmptyCameras === 'boolean') db.settings.showEmptyCameras = body.showEmptyCameras;
       if (body.wallCameras === null || Array.isArray(body.wallCameras)) db.settings.wallCameras = body.wallCameras ? body.wallCameras.map(String).slice(0, 30) : null;
       if (body.roomPhotos && typeof body.roomPhotos === 'object' && !Array.isArray(body.roomPhotos)) {
