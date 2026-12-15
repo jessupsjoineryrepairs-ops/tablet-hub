@@ -243,7 +243,7 @@
       var ct = words(j.text);
       // The offline ear already heard greeting + name; the cloud only has to agree it sounded like it. Speech-to-text
       // often writes "Hey Nova" as things like "hangover", "hey nover" or "a nova", so accept those sound-alikes.
-      var ok = afterWake(ct) !== null || /no\s*v|nuv|nof|hang\s*over|hey\s*no|hay\s*no|ay\s*no/.test(ct);
+      var ok = afterWake(ct) !== null || /\bno\s*v(a|ah|o|er)\b|\bnuv(a|ah)\b|\bnofa\b|\bhang\s*over\b|\bhey\s*no\s*v/.test(ct);
       st.wakeInfo = 'Cloud heard "' + ct + '" → ' + (ok ? 'woke' : 'ignored');
       if (cb.onState) try { cb.onState(status()); } catch (e) {}
       finish(ok);
