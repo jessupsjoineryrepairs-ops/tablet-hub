@@ -33,7 +33,7 @@
   }
   function diag() {
     return { at: Date.now(), state: st.state, error: st.error || null, heard: st.heard || null, wakeInfo: st.wakeInfo || null, mode: mode,
-      rate: sampleRate, ctx: ctx && ctx.state, blocks: blocks, lastBlockAgoMs: lastBlockAt ? Date.now() - lastBlockAt : null,
+      probes: st.probes || 0, vadFloor: Math.round(vad.floor * 1000) / 1000, rate: sampleRate, ctx: ctx && ctx.state, blocks: blocks, lastBlockAgoMs: lastBlockAt ? Date.now() - lastBlockAt : null,
       micPeak: Math.round(agc.peak * 1000) / 1000, gain: Math.round(agc.gain * 10) / 10, sens: sens(), cloud: !!(cfg && cfg.cloud), cloudOk: cloudOk,
       pico: !!pico, wakeRec: !!wakeRec, paused: !!paused, ua: navigator.userAgent.slice(0, 120) };
   }
@@ -128,6 +128,7 @@
         var pk = 0, i;
         for (i = 0; i < copy.length; i++) { var a = copy[i] < 0 ? -copy[i] : copy[i]; if (a > pk) pk = a; }
         agc.peak = Math.max(pk, agc.peak * 0.97);
+        if (!pico) vadBlock(pk);
         var target = Math.min(AGC_MAX, Math.max(1, 0.35 / Math.max(agc.peak, 0.012)));
         agc.gain += (target - agc.gain) * (target < agc.gain ? 0.6 : 0.1);
         if (agc.gain > 1.05) for (i = 0; i < copy.length; i++) { var v = copy[i] * agc.gain; copy[i] = v > 1 ? 1 : v < -1 ? -1 : v; }
@@ -286,13 +287,33 @@
   // Safety net for the offline ear missing "Hey Nova" (loud, quick, accented, background noise): whenever someone finishes
   // saying anything at all while we're idle and nothing woke us, the cloud transcribes the last few seconds and wakes if
   // it hears the name. Cheap (a couple of seconds of audio) and far more accurate than the offline ear.
-  var lastProbe = 0;
+  var lastProbe = 0, probeHour = 0, probeCount = 0;
   function cloudProbe(text) {
+    if (!String(text || '').trim() || afterWake(words(text)) !== null) return;
+    probeAudio(3.5);
+  }
+  // Doesn't depend on the offline recogniser at all: our own loudness check notices someone finished speaking.
+  var vad = { floor: 0.008, run: 0, quiet: 0, speaking: false };
+  function vadBlock(pk) {
+    var thr = Math.max(0.025, vad.floor * 3);
+    if (pk > thr) { vad.run++; vad.quiet = 0; if (vad.run >= 1) vad.speaking = true; }
+    else {
+      vad.floor += (pk - vad.floor) * 0.05;
+      if (vad.speaking && ++vad.quiet >= 2) {
+        var secs = Math.min(5, (vad.run + vad.quiet + 1) * 4096 / sampleRate);
+        var ok = vad.run >= 1 && vad.run * 4096 / sampleRate <= 7;
+        vad.speaking = false; vad.run = 0; vad.quiet = 0;
+        if (ok) probeAudio(Math.max(2, secs));
+      } else if (!vad.speaking) vad.run = 0;
+    }
+  }
+  function probeAudio(secs) {
     var now = Date.now();
     if (pico || !cfg || !cfg.cloud || !cloudOk || paused || now < muteUntil || pending || mode !== 'idle' || now - lastWakeAt < 2500 || now - lastProbe < 2500) return;
-    if (!String(text || '').trim() || afterWake(words(text)) !== null) return;
-    lastProbe = now;
-    var n = Math.min(totalSamples, Math.floor(sampleRate * 3.5)), from = totalSamples - n, parts = [];
+    if (!probeHour || now - probeHour > 3600000) { probeHour = now; probeCount = 0; }
+    if (++probeCount > 90) return; // keeps a noisy room from running up the speech bill
+    lastProbe = now; st.probes = (st.probes || 0) + 1;
+    var n = Math.min(totalSamples, Math.floor(sampleRate * secs)), from = totalSamples - n, parts = [];
     for (var c = 0; c < chunks.length; c++) {
       var ch = chunks[c], a = Math.max(from, ch.at), b = Math.min(totalSamples, ch.at + ch.data.length);
       if (b > a) parts.push(ch.data.subarray(a - ch.at, b - ch.at));
