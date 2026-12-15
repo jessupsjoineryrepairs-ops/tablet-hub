@@ -3,16 +3,17 @@
 // Other parts of the hub can add or replace tiles with window.HubApps.register(id, { title, icon, open }).
 (function () {
   'use strict';
-  var HOME_DEFAULT_URL = { youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', google: 'https://www.google.com', metservice: 'https://www.metservice.com' };
-  var PACKAGES = { youtube: 'com.google.android.youtube', spotify: 'com.spotify.music', google: 'com.google.android.googlequicksearchbox' };
+  var HOME_DEFAULT_URL = { youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', google: 'https://www.google.com', metservice: 'https://www.metservice.com', netflix: 'https://www.netflix.com' };
+  var PACKAGES = { youtube: 'com.google.android.youtube', spotify: 'com.spotify.music', google: 'com.google.android.googlequicksearchbox', netflix: 'com.netflix.mediaclient' };
   var registry = {};
-  var order = ['youtube', 'spotify', 'google', 'metservice', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
+  var order = ['youtube', 'spotify', 'google', 'metservice', 'netflix', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
   var BUILTIN = {
     // YouTube and Music have their own pages in the hub (media.js); the phone app/website is the fallback.
-    youtube: { title: 'YouTube', icon: '▶', color: '#e53935', open: function () { if (!hubPage('youtube')) launch('youtube'); } },
-    spotify: { title: 'Music', icon: '♫', color: '#1db954', open: function () { if (!hubPage('music')) launch('spotify'); } },
-    google: { title: 'Google', icon: 'G', color: '#4285f4', open: function () { launch('google'); } },
-    metservice: { title: 'MetService', icon: '☁', color: '#0072bc', open: function () { launch('metservice'); } },
+    youtube: { site: 'youtube', title: 'YouTube', icon: '▶', color: '#e53935', open: function () { if (!hubPage('youtube')) launch('youtube'); } },
+    spotify: { site: 'spotify', title: 'Music', icon: '♫', color: '#1db954', open: function () { if (!hubPage('music')) launch('spotify'); } },
+    google: { site: 'google', title: 'Google', icon: 'G', color: '#4285f4', open: function () { launch('google'); } },
+    metservice: { site: 'metservice', title: 'MetService', icon: '☁', color: '#0072bc', open: function () { launch('metservice'); } },
+    netflix: { site: 'netflix', title: 'Netflix', icon: 'N', color: '#e50914', open: function () { launch('netflix'); } },
     calc: { title: 'Calculator', icon: '＝', color: '#546e7a', open: function () { app('Calculator', calcHtml(), calcInit); } },
     timer: { title: 'Timer', icon: '⏱', color: '#fb8c00', open: function () { app('Timer', timerHtml(), timerInit); } },
     notes: { title: 'Notes', icon: '✎', color: '#fbc02d', open: function () { app('Notes', notesHtml(), notesInit); } },
@@ -59,6 +60,15 @@
   }
   function close() { drawer.className = 'drawer hidden'; }
   function $grid() { return document.getElementById('drawerGrid'); }
+  // The service's real icon replaces the plain symbol once it has loaded; if it can't be fetched the symbol stays.
+  drawer.addEventListener('load', function (e) {
+    var img = e.target;
+    if (img.tagName !== 'IMG' || !img.parentNode) return;
+    img.parentNode.classList.add('real');
+    img.parentNode.style.background = 'transparent';
+    img.parentNode.firstChild.nodeType === 3 && (img.parentNode.firstChild.nodeValue = '');
+  }, true);
+  drawer.addEventListener('error', function (e) { if (e.target.tagName === 'IMG') e.target.remove(); }, true);
   drawer.addEventListener('click', function (e) {
     if (e.target.closest('[data-drawer-close]')) return close();
     var b = e.target.closest('[data-app]');
