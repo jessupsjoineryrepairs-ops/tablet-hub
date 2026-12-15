@@ -590,6 +590,8 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, Object.assign({ ok: true }, voice.configure(body)));
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
+    if (p === '/api/voice/diag' && req.method === 'POST') { try { const d = await readBody(req); global.__voiceDiag = Object.assign({ receivedAt: Date.now() }, d); } catch (e) {} return send(res, 200, { ok: true }); }
+    if (p === '/api/voice/diag' && req.method === 'GET') return send(res, 200, global.__voiceDiag ? Object.assign({ ageSeconds: Math.round((Date.now() - global.__voiceDiag.receivedAt) / 1000) }, global.__voiceDiag) : { none: true, note: 'No wall screen has reported yet.' });
     if (p === '/api/voice/vocab' && req.method === 'GET') return send(res, 200, Object.assign(voice.vocabulary(), { claude: assistant.isConfigured() }));
     if (p === '/models/en-us.tar.gz' && req.method === 'GET') {
       const file = modelPath();
