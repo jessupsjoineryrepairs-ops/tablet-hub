@@ -2368,7 +2368,7 @@
     if (e.target.closest('[data-add-event]')) return openEventSheet(state.calDay);
     if ((b = e.target.closest('[data-del-event]'))) {
       var ev = state.google.events.filter(function (x) { return x.id === b.getAttribute('data-del-event'); })[0];
-      if (!confirm('Delete "' + (ev ? ev.title : 'this event') + '" from the calendar?')) return;
+      if (!confirm('Delete "' + (ev ? ev.title : 'this event') + '"' + (ev && ev.recurringId ? ' and every repeat of it' : '') + ' from the calendar?')) return;
       api('POST', '/api/google/event-delete', { calendarId: b.getAttribute('data-cal'), id: b.getAttribute('data-del-event') }).then(function () { toast('Deleted'); }, function (er) { toast(er.message, true); });
     }
   });

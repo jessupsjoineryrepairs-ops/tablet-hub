@@ -197,7 +197,7 @@ class Google extends EventEmitter {
         if (e.status === 'cancelled') continue;
         const allDay = !!(e.start && e.start.date);
         all.push({
-          id: e.id, calendarId: c.id, calendar: c.name, color: c.color, title: e.summary || '(No title)', location: e.location || '',
+          id: e.id, recurringId: e.recurringEventId || '', calendarId: c.id, calendar: c.name, color: c.color, title: e.summary || '(No title)', location: e.location || '',
           allDay, start: allDay ? e.start.date : e.start.dateTime, end: allDay ? e.end.date : e.end.dateTime, writable: c.writable,
         });
       }
@@ -237,9 +237,12 @@ class Google extends EventEmitter {
     return { id: created.id, calendar: cal.name, title };
   }
 
+  // A repeating event is deleted as a whole series (its master), so it disappears from every day.
   async deleteEvent(calendarId, eventId) {
-    await this.call('DELETE', '/calendar/v3/calendars/' + encodeURIComponent(calendarId) + '/events/' + encodeURIComponent(eventId));
-    this.events = this.events.filter((e) => e.id !== eventId);
+    const ev = this.events.find((e) => e.id === eventId);
+    const masterId = (ev && ev.recurringId) || eventId;
+    await this.call('DELETE', '/calendar/v3/calendars/' + encodeURIComponent(calendarId) + '/events/' + encodeURIComponent(masterId));
+    this.events = this.events.filter((e) => e.id !== eventId && e.recurringId !== masterId);
     this._changed();
     this.loadEvents().then(() => this._changed(), () => null);
   }
