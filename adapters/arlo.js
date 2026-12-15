@@ -30,6 +30,7 @@ const WRONG_PASSWORD = 'Wrong email or password. Check them (use the ones that w
 const BLOCKED = 'Arlo\'s bot protection stopped the login before your password was checked, so your password may be fine. Wait 15 minutes, then try once with the email and password that work in the Arlo app.';
 const MODES = { standby: 'Disarmed', armHome: 'Armed (home)', armAway: 'Armed (away)' };
 
+let authFails = 0;
 const images = new Map(); // camera id -> { url, at, jpeg }
 
 // Doorbell presses and motion. The server listens: events.on('doorbell' | 'motion', hubDeviceId)
@@ -41,6 +42,7 @@ function hubId(arloId) { return 'arlo-' + String(arloId).toLowerCase(); }
 
 function handleMessage(msg) {
   if (!msg || typeof msg !== 'object') return;
+  if (msg.action === 'logout') console.log('[arlo] Arlo says this sign-in was logged out (signed in elsewhere?)');
   const found = [];
   const res = String(msg.resource || '');
   const m = /^(cameras|doorbells|devices)\/(.+)$/.exec(res);
@@ -205,9 +207,13 @@ async function api(method, path, body, extra) {
   keepCookies(r.headers);
   const j = safeJson(r.body);
   if (r.status === 401 || (j && j.meta && (j.meta.code === 401 || j.meta.error === 9204))) {
-    a.token = null; store.save();
+    // One refused call (an optional one, or a blip) must not throw the sign-in away: only several in a row do.
+    authFails++;
+    console.log('[arlo] ' + path.split('?')[0] + ' refused the saved sign-in (' + authFails + ' in a row)');
+    if (authFails >= 4) { a.token = null; store.save(); authFails = 0; }
     const e = new Error('Arlo login has expired. Connect Arlo again in Settings.'); e.loggedOut = true; throw e;
   }
+  authFails = 0;
   if (!j || r.status !== 200) throw new Error('Arlo request failed (' + r.status + ')');
   if (j.meta) { if (j.meta.code !== 200) throw new Error('Arlo said: ' + (j.meta.message || j.meta.code)); return j.data; }
   if (j.success === false) throw new Error('Arlo said: ' + ((j.data && j.data.message) || 'error'));
@@ -359,7 +365,7 @@ module.exports = {
     let devices;
     try {
       devices = await api('GET', '/hmsweb/v2/users/devices?t=' + Date.now());
-    } catch (e) { if (e.loggedOut) dev.needs = 'account'; throw e; }
+    } catch (e) { if (e.loggedOut && !arloData().token) dev.needs = 'account'; throw e; }
     dev.needs = null;
     const children = [];
     // When each camera last recorded (motion), from the last two days of the library.
