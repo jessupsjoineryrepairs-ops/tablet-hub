@@ -12,7 +12,7 @@ a.g{background:#445a73}small{opacity:.75;display:block;margin-top:6px}code{backg
 <h1>Link your Arlo cameras</h1>
 <p>Arlo blocks the hub from signing in itself, but not Chrome. You sign in on Arlo's page as normal and one tap hands that
 sign-in to the hub. After that the Cameras page shows your cameras, with live view and the doorbell.</p>
-<p id="result" style="font-weight:600"></p>
+<div id="result" style="display:none;font-size:22px;font-weight:700;padding:18px;border-radius:14px;background:#244b78;margin:0 0 18px"></div>
 <ol>
 <li><b>Copy the link code.</b><br><button id="copy">Copy link code</button><span id="ok"></span></li>
 <li><b>Open Arlo and sign in</b> (skip if you're already signed in).<br><a class="b" href="https://my.arlo.com/#/devices" id="open">Open Arlo</a></li>
@@ -24,12 +24,12 @@ sign-in to the hub. After that the Cameras page shows your cameras, with live vi
 (function () {
   var m = /[#&]t=([^&]+)&u=([^&]*)/.exec(location.hash);
   if (m) {
-    var res = document.getElementById('result'); res.textContent = 'Linking…';
+    var res = document.getElementById('result'); res.style.display = 'block'; res.textContent = 'Got your Arlo sign-in (' + decodeURIComponent(m[1]).length + ' characters). Linking…';
     var tok = decodeURIComponent(m[1]), uid = decodeURIComponent(m[2]);
     history.replaceState(null, '', location.pathname);
     fetch('/api/arlo/handoff', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: tok, userId: uid }) })
-      .then(function (r) { return r.json(); }).then(function (j) { res.textContent = j.ok ? 'Linked! Your Arlo cameras are on the Cameras page.' : 'Could not link: ' + j.error; res.style.color = j.ok ? '#7dff9b' : '#ff9b9b'; })
-      .catch(function (e) { res.textContent = 'Could not link: ' + e.message; });
+      .then(function (r) { return r.json(); }).then(function (j) { res.textContent = j.ok ? 'Linked! Taking you to your cameras…' : 'Could not link: ' + j.error; res.style.background = j.ok ? '#1f7a3a' : '#8a2a2a'; if (j.ok) setTimeout(function () { location.href = '/'; }, 2000); })
+      .catch(function (e) { res.textContent = 'Could not link: ' + e.message; res.style.background = '#8a2a2a'; });
   }
   var hub = location.origin;
   var code = "(function(){var u=null,t=null,sent=0;" +
