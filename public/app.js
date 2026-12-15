@@ -2425,7 +2425,7 @@
     if (!g.signedIn) { $('mailBody').innerHTML = connectCard('Email'); return; }
     if (!mailOn()) {
       $('mailBody').innerHTML = '<div class="card connect-card"><h2>Email</h2><p>The hub needs your OK to read your Gmail. It can only read, never send or delete. Tap below and tick the Gmail box on the Google page.</p>' +
-        (onTablet() ? '<button class="btn primary big" data-g-signin>Allow Gmail</button>' : '<p>Open the hub on the tablet to finish.</p>') + '</div>';
+        '<button class="btn primary big" data-g-signin>Allow Gmail</button>' + (onTablet() ? '' : '<p class="muted">Do this on the tablet itself, not on another device.</p>') + '</div>';
       return;
     }
     var m = g.mail, keep = $('mailList') ? $('mailList').scrollTop : 0;
@@ -2809,7 +2809,9 @@
     if (g.signedIn) {
       h += '<h3>Google account</h3><div class="set-row"><div><b>' + esc(g.account || 'Signed in') + '</b> <span class="chip ok">connected</span></div><button class="btn" data-g-signout>Sign out</button></div>' +
         (g.error ? '<div class="error">' + esc(g.error) + '</div>' : '') +
-        (g.mail && !g.mail.granted ? '<div class="set-row"><div><b>Gmail</b><div class="muted small">Not allowed yet. Turn on the Gmail API in your Google Cloud project, then allow it here.</div></div>' + (onTablet() ? '<button class="btn primary" data-g-signin>Allow Gmail</button>' : '') + '</div>' : '') +
+        (g.mail ? '<div class="set-row"><div><b>Gmail</b> ' + (g.mail.granted ? (g.mail.error ? '<span class="chip warn">problem</span>' : '<span class="chip ok">allowed</span>') : '<span class="chip warn">needs your OK</span>') +
+          '<div class="muted small">' + (g.mail.granted ? (g.mail.error ? esc(g.mail.error) : 'Reading your inbox' + (g.mail.syncedAt ? ' · synced ' + esc(ago(g.mail.syncedAt)) : '')) : 'One tap: allow the hub to read your Gmail. Do it on the tablet itself, and tick the Gmail box on Google\'s page.') + '</div></div>' +
+          (g.mail.granted ? '' : '<button class="btn primary" data-g-signin>Allow Gmail</button>') + '</div>' : '') +
         '<h3>Calendars to show</h3><div class="check-list">' + g.calendars.map(function (c) {
           return '<label><input type="checkbox" data-gcal="' + esc(c.id) + '"' + (c.shown ? ' checked' : '') + '><span><b style="color:' + esc(c.color) + '">●</b> ' + esc(c.name) + (c.writable ? '' : ' <span class="muted">(read only)</span>') + '</span></label>';
         }).join('') + '</div>' +
