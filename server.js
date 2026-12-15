@@ -659,7 +659,7 @@ const server = http.createServer(async (req, res) => {
 const UPD = { checkedAt: null, checkOk: null, pulledAt: null, error: null, behindSince: null, startedAt: Date.now() };
 function updateStatus() {
   const l = localCommit();
-  return { commit: l.sha ? l.sha.slice(0, 7) : null, branch: l.branch, startedAt: UPD.startedAt, checkedAt: UPD.checkedAt, checkOk: UPD.checkOk, updatedAt: UPD.pulledAt, error: UPD.error, auto: store.load().settings.autoUpdate !== false };
+  return { commit: l.sha ? l.sha.slice(0, 7) : null, branch: l.branch, startedAt: UPD.startedAt, checkedAt: UPD.checkedAt, checkOk: UPD.checkOk, updatedAt: UPD.pulledAt, error: UPD.error, rejected: UPD.rejected || null, auto: store.load().settings.autoUpdate !== false };
 }
 // ---- Safe updates -------------------------------------------------------------------------------------------------
 // 1. Download the new version (git fetch) without touching the running copy.
@@ -730,6 +730,7 @@ function selfUpdate(done) {
       try { await bootCheck(sha, packagesChanged); }
       catch (e) {
         writeSha('.bad-sha', sha);
+        UPD.rejected = { sha: sha.slice(0, 7), at: Date.now(), why: e.message };
         UPD.error = 'The newest version failed its start-up check and was NOT installed (' + sha.slice(0, 7) + '): ' + e.message;
         console.warn('[update] ' + UPD.error);
         return { ok: false, error: UPD.error };
@@ -751,7 +752,7 @@ function selfUpdate(done) {
       return broadcast('hello', { build: BUILD });
     }
     // Give the answer a moment to reach the screen before going down, or the screen sees a dropped connection.
-    const restart = () => { console.log('[update] new version checked and installed, restarting'); store.flush(); setTimeout(() => process.exit(0), 1500); }; // the start script brings it straight back
+    const restart = () => { console.log('[update] new version checked and installed, restarting'); store.flush(); ensureSupervisor(); setTimeout(() => process.exit(0), 1500); }; // the start script brings it straight back
     if (!r.packagesChanged) return restart();
     execFile('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], { cwd: __dirname, timeout: 300000 }, restart);
   }).catch((e) => {
@@ -847,6 +848,27 @@ function scheduleScans() {
   const mins = Math.max(5, Number(store.load().settings.scanEveryMinutes) || 15);
   scanTimer = setInterval(runScan, mins * 60000);
 }
+
+// The start script is what brings the hub back after any restart. If it is not running (for example Termux was closed
+// or the screen it ran in was swiped away), nothing would restart the hub: so the hub checks for it, and starts one itself.
+const START_SH = path.join(__dirname, 'start.sh'), PID_FILE = path.join(__dirname, '.hub.pid');
+function supervisorAlive() {
+  try {
+    const pid = fs.readFileSync(PID_FILE, 'utf8').trim();
+    return /^\d+$/.test(pid) && fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').indexOf('start.sh') >= 0;
+  } catch (e) { return false; }
+}
+function ensureSupervisor() {
+  if (BOOT_CHECK || !fs.existsSync(START_SH) || !fs.existsSync('/proc/self/cmdline')) return false; // only on the tablet
+  if (supervisorAlive()) return false;
+  console.warn('[supervisor] the start script was not running: starting it again');
+  try {
+    // a detached copy that outlives this process; it adopts this hub or replaces it
+    require('child_process').spawn('bash', [START_SH, 'takeover'], { detached: true, stdio: 'ignore', cwd: __dirname }).unref();
+    return true;
+  } catch (e) { console.warn('[supervisor] could not start it:', e.message); return false; }
+}
+if (!BOOT_CHECK) setInterval(ensureSupervisor, 60000).unref();
 
 // Keep the tablet's start script current (it is what restarts the hub). When it changed, the old copy is still the one
 // running, so once: stop the old one and start the new one, with the hub restarting in between.
