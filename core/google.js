@@ -104,6 +104,7 @@ class Google extends EventEmitter {
     if (!s.clientId || !s.clientSecret) throw new Error('Paste the Google client ID and secret first');
     const state = b64url(crypto.randomBytes(16));
     const verifier = b64url(crypto.randomBytes(32));
+    for (const [k, p] of this.pending) if (Date.now() - p.at > 15 * 60000) this.pending.delete(k);
     this.pending.set(state, { verifier, at: Date.now() });
     const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
     return ACCOUNTS + '/o/oauth2/v2/auth?' + form({

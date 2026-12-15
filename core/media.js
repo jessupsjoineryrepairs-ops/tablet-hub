@@ -109,6 +109,7 @@ class Media extends EventEmitter {
     const s = settings();
     if (!s.clientId) throw plain('Paste the Spotify client ID first.');
     const state = b64url(crypto.randomBytes(16)), verifier = b64url(crypto.randomBytes(32));
+    for (const [k, p] of this.pending) if (Date.now() - p.at > 15 * 60000) this.pending.delete(k);
     this.pending.set(state, { verifier, at: Date.now() });
     return ACCOUNTS() + '/authorize?' + form({
       client_id: s.clientId, response_type: 'code', redirect_uri: this.redirectUri(), scope: SCOPES, state,

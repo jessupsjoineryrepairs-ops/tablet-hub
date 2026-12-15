@@ -50,6 +50,7 @@ function validPin(pin) {
 
 function issueToken() {
   const t = crypto.randomBytes(24).toString('hex');
+  for (const [k, exp] of tokens) if (exp < Date.now()) tokens.delete(k); // forget expired ones so the list can't grow forever
   tokens.set(t, Date.now() + TOKEN_MS);
   return t;
 }
