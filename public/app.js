@@ -2022,7 +2022,7 @@
   // The page opens in this same window (so it stays inside the pinned app); Back returns here.
   var ARLO_WEB = 'https://my.arlo.com/#/devices'; // straight to the cameras page, not the account pages
   function arloViaWeb() { var a = accountInfo('arlo'); return !a || !a.connected; }
-  function arloShown() { return arloViaWeb() && !state.settings.arloOff; }
+  function arloShown() { return arloViaWeb(); } // the Link Arlo tile stays until Arlo is linked (the old 'hide Arlo' setting no longer hides it)
   // Until the hub's own Arlo login has been tried, the Cameras tab offers it (live views right in the hub).
   function arloHubTried() { try { return localStorage.getItem('arloHubTried') === '1'; } catch (e) { return true; } }
   function arloDirect() {
@@ -2701,7 +2701,7 @@
           opt('auto', 'Go straight to Arlo if it\'s my only camera', ad) + opt('yes', 'Always go straight to Arlo', ad) + opt('no', 'Show the camera wall (with an Arlo tile)', ad) +
           '</select></label><label>Open Arlo with<select id="arloOpen">' +
           opt('web', 'Arlo\'s website', s.arloOpen || 'web') + opt('app', 'The Arlo app (if the website gets stuck)', s.arloOpen || 'web') +
-          '</select></label></div><div class="row"><button class="btn primary autosave" data-save-arlo>Save</button><button class="btn" data-arlo-web>Open Arlo now</button></div>' +
+          '</select></label></div><div class="row"><button class="btn primary autosave" data-save-arlo>Save</button><button class="btn" data-arlo-link>Link Arlo cameras</button><button class="btn" data-arlo-web>Open Arlo now</button></div>' +
           how('arlohelp', 'About Arlo', 'Arlo shows on its own page because it won\'t let the hub log in. Log in there once; ◁ Back returns to the hub. The Arlo app only opens while the hub isn\'t pinned. Doorbell rings come through the Arlo app\'s notifications.') +
           how('arlolive', 'Try live views inside the hub', 'The hub can try logging in to Arlo itself (same email and password as the app). Arlo has blocked this before, but it can be temporary.<div class="row"><button class="btn primary" data-acct-on="arlo">Show Arlo in the hub (log in)</button></div>'));
       }
@@ -2937,6 +2937,7 @@
       var v = $('arloDirect').value;
       return api('POST', '/api/settings', { arloDirect: v === 'auto' ? null : v === 'yes', arloOpen: $('arloOpen').value, arloOff: $('arloOff').value === '1' }).then(function () { toast('Saved'); }, fail);
     }
+    if (b.hasAttribute('data-arlo-link')) { location.href = '/arlo-link.html'; return; }
     if (b.hasAttribute('data-arlo-web')) return openArloWeb();
     if (b.hasAttribute('data-save-chime')) return api('POST', '/api/settings', { chimeVolume: Number($('chimeVol').value) }).then(function () { toast('Saved'); }, fail);
     if (b.hasAttribute('data-test-ring')) { closeSheets(); return api('POST', '/api/doorbell/test', {}).catch(fail); }
