@@ -31,7 +31,7 @@
     if (extra) for (var k in extra) st[k] = extra[k];
     if (cb.onState) try { cb.onState(status()); } catch (e) {}
   }
-  function status() { return { state: st.state, error: st.error, heard: st.heard, mode: mode }; }
+  function status() { return { state: st.state, error: st.error, heard: st.heard, mode: mode, wakeInfo: st.wakeInfo }; }
 
   function loadScript(src) {
     return new Promise(function (resolve, reject) {
@@ -240,7 +240,13 @@
     var finish = function (ok) { if (done) return; done = true; if (ok) go(); else if (stop) stop(); };
     fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j.ok) return finish(true); // the cloud isn't answering: trust the offline hearing
-      finish(afterWake(words(j.text)) !== null || /\bno\s*va\b/.test(words(j.text)));
+      var ct = words(j.text);
+      // The offline ear already heard greeting + name; the cloud only has to agree it sounded like it. Speech-to-text
+      // often writes "Hey Nova" as things like "hangover", "hey nover" or "a nova", so accept those sound-alikes.
+      var ok = afterWake(ct) !== null || /no\s*v|nuv|nof|hang\s*over|hey\s*no|hay\s*no|ay\s*no/.test(ct);
+      st.wakeInfo = 'Cloud heard "' + ct + '" → ' + (ok ? 'woke' : 'ignored');
+      if (cb.onState) try { cb.onState(status()); } catch (e) {}
+      finish(ok);
     }, function () { finish(true); });
     setTimeout(function () { finish(true); }, 3500);
   }
