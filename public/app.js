@@ -18,6 +18,7 @@
     bridge: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 14a4 4 0 1 1 0-8 4 4 0 0 1 0 8z',
     internet: 'M12 21l3.6-4.8A6 6 0 0 0 12 15a6 6 0 0 0-3.6 1.2L12 21zm0-18C7.95 3 4.21 4.34 1.2 6.6L3 9a14.9 14.9 0 0 1 18 0l1.8-2.4A19.9 19.9 0 0 0 12 3zm0 6c-2.7 0-5.19.89-7.2 2.4l1.8 2.4A8.96 8.96 0 0 1 12 12c2.03 0 3.9.67 5.4 1.8l1.8-2.4A11.94 11.94 0 0 0 12 9z',
     climate: 'M15 13V5a3 3 0 0 0-6 0v8a5 5 0 1 0 6 0zm-3 7a3 3 0 0 1-1.5-5.6V5a1.5 1.5 0 0 1 3 0v9.4A3 3 0 0 1 12 20z',
+    fan: 'M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm0-9c-2.6 0-4 1.6-4 3.5 0 1.7 1.2 3.1 3 3.4V9.5c-.6-.2-1-.7-1-1.3 0-.8.7-1.2 2-1.2s2 .4 2 1.2c0 .6-.4 1.1-1 1.3v-.6c1.8-.3 3-1.7 3-3.4C16 3.6 14.6 2 12 2zM3.5 14.5c-1.3 2.2-.9 4.1.8 5.1 1.5.9 3.2.5 4.2-.8l-1.9-.9c-.4.4-1 .5-1.5.2-.6-.4-.7-1.1 0-2.4l.5-.9 -1.9-.9zm17 0-1.9.9.5.9c.7 1.3.6 2-.1 2.4-.5.3-1.1.2-1.5-.2l-1.9.9c1 1.3 2.7 1.7 4.2.8 1.7-1 2.1-2.9.7-5.1z',
     security: 'M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z',
     unknown: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 17h-2v-2h2v2zm2.07-7.75-.9.92A3.4 3.4 0 0 0 13 15h-2v-.5a4 4 0 0 1 1.17-2.83l1.24-1.26A2 2 0 1 0 10 9H8a4 4 0 1 1 7.07 2.25z',
     palette: 'M12 3a9 9 0 0 0 0 18c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01a1.5 1.5 0 0 1 1.13-2.49H16a5 5 0 0 0 5-5c0-4.42-4.03-8-9-8zm-5.5 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3-4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm3 4a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z',
@@ -225,6 +226,10 @@
       if (!s.on) return 'Off' + (room ? ' · ' + room : '');
       return (s.modeName || 'On') + (s.targetTemperature != null ? ' ' + s.targetTemperature + '°' : '') + (room ? ' · ' + room : '');
     }
+    if (d.kind === 'fan') {
+      if (!s.on) return 'Off';
+      return 'On · ' + (s.auto ? 'Auto' : s.speed != null ? 'Speed ' + s.speed : '') + (s.oscillating ? ' · Swinging' : '') + (s.nightMode ? ' · Night' : '');
+    }
     if (d.kind === 'speaker' || (d.kind === 'tv' && has(d, 'volume'))) {
       var parts = [s.playing ? 'Playing' : 'Paused'];
       if (s.nowPlaying) parts = [s.nowPlaying];
@@ -255,6 +260,7 @@
     if (d.needs) return ['sliders', 'Set up'];
     if (d.kind === 'light') return has(d, 'color') || has(d, 'effects') ? ['palette', 'Colour'] : ['sliders', 'Dim'];
     if (d.kind === 'climate') return ['sliders', 'Adjust'];
+    if (d.kind === 'fan') return ['sliders', 'Speed'];
     if (d.kind === 'tv') return ['remote', 'Remote'];
     if (d.kind === 'speaker') return ['sliders', 'Volume'];
     if (d.kind === 'security') return ['sliders', 'Mode'];
@@ -461,6 +467,7 @@
         }).join('') + '</div>';
       }
       if (d.kind === 'climate') h += climateHtml(d);
+      if (d.kind === 'fan') h += fanHtml(d);
       if (has(d, 'brightness')) {
         h += '<h3>Brightness</h3><input type="range" min="1" max="100" value="' + (s.brightness || 50) + '" style="--p:' + (s.brightness || 50) + '%" data-range="brightness"><div class="range-val">' + (s.brightness || 50) + '%</div>';
       }
@@ -543,6 +550,7 @@
     if (a === 'openApp') return launchApp(v);
     if (a === 'power') return act(id, 'power', v === '1');
     if (a.indexOf('clm') === 0) return climateClick(id, a, v);
+    if (a.indexOf('fan') === 0) return fanClick(id, a, v);
     if (a === 'saveName') {
       var room = $('roomSelect').value, addRoom = Promise.resolve();
       if (room === '__new') {
@@ -772,6 +780,21 @@
         return '<button data-act="clmTimer" data-val="' + t[0] + '">Off in ' + t[1] + '</button>';
       }).join('') + (s.timer ? '<button data-act="clmTimerCancel">Cancel timer</button>' : '') + '</div>';
     return h;
+  }
+  function fanHtml(d) {
+    var s = d.state || {}, h = '<h3>Speed</h3><div class="chips">';
+    h += '<button data-act="fanAuto" data-val="1" class="' + (s.on && s.auto ? 'sel' : '') + '">Auto</button>';
+    for (var i = 1; i <= 10; i++) h += '<button data-act="fanSpeed" data-val="' + i + '" class="' + (s.on && !s.auto && s.speed === i ? 'sel' : '') + '">' + i + '</button>';
+    h += '</div><h3>Options</h3><div class="chips">' +
+      '<button data-act="fanOsc" data-val="' + (s.oscillating ? 0 : 1) + '" class="' + (s.oscillating ? 'sel' : '') + '">Swing side to side</button>' +
+      '<button data-act="fanNight" data-val="' + (s.nightMode ? 0 : 1) + '" class="' + (s.nightMode ? 'sel' : '') + '">Night mode</button></div>';
+    return h;
+  }
+  function fanClick(id, a, v) {
+    if (a === 'fanSpeed') return act(id, 'fan', { speed: Number(v) });
+    if (a === 'fanAuto') return act(id, 'fan', { auto: true });
+    if (a === 'fanOsc') return act(id, 'fan', { oscillate: v === '1' });
+    if (a === 'fanNight') return act(id, 'fan', { night: v === '1' });
   }
   function swingName(f) {
     var names = { stopped: 'Off', rangeFull: 'Full', fixedTop: 'Top', fixedBottom: 'Bottom', fixedMiddle: 'Middle', fixedMiddleTop: 'Middle top', fixedMiddleBottom: 'Middle bottom', horizontal: 'Side to side', both: 'Both ways' };
@@ -1846,7 +1869,7 @@
   // Rooms: pick a room, then two-button tiles
   // ======================================================================
   var KIND_GROUPS = [['Needs setting up', function (d) { return !!d.needs; }], ['Lights', function (d) { return d.kind === 'light'; }], ['Plugs', function (d) { return d.kind === 'plug'; }],
-    ['Heating and cooling', function (d) { return d.kind === 'climate'; }], ['TV and speakers', function (d) { return d.kind === 'tv' || d.kind === 'speaker'; }],
+    ['Heating and cooling', function (d) { return d.kind === 'climate' || d.kind === 'fan'; }], ['TV and speakers', function (d) { return d.kind === 'tv' || d.kind === 'speaker'; }],
     ['Cameras and security', function (d) { return d.kind === 'camera' || d.kind === 'security'; }], ['Wi-Fi and internet', function (d) { return d.kind === 'internet'; }]];
   function renderRooms() {
     var rooms = roomList(), h;

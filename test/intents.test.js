@@ -89,7 +89,7 @@ const CASES = [
   ["disarm the cameras", {"intent": "device", "steps": [{"id": "arlo", "action": "mode", "value": "mode0"}]}],
   ["what can i say", {"intent": "help"}],
   ["what time is it", {"intent": "time"}],
-  ["turn on the kitchen fan", {"intent": "unknown", "missing": "fan"}],
+  ["turn on the kitchen fan", {"intent": "unknown", "missing": null}],
   ["blah blah", {"intent": "unknown"}],
 ];
 
