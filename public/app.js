@@ -1441,11 +1441,31 @@
     f.zoom = Math.round(100 * Math.max(1.25, Math.min(0.85 * sc / a, 1.8))); // tall photo: zoom in rather than show it small with blurred sides
     return f;
   }
+  // Every photo is shown once before any is shown again. The photos already shown in this round are remembered
+  // (also across restarts and reloads) so new photos arriving or the page reloading never restarts the round.
+  function pickPhoto(list) {
+    var seen = {};
+    try { (JSON.parse(localStorage.getItem('photoSeen') || '[]') || []).forEach(function (u) { seen[u] = 1; }); } catch (e) {}
+    var left = list.filter(function (u) { return !seen[u]; });
+    if (!left.length) { // everyone has had a turn: start a new round, but not with the photo just shown
+      var last = (function () { try { return localStorage.getItem('photoLast'); } catch (e) { return null; } })();
+      seen = {};
+      left = list.filter(function (u) { return u !== last; });
+      if (!left.length) left = list.slice();
+    }
+    var url = left[Math.floor(Math.random() * left.length)];
+    seen[url] = 1;
+    try {
+      // Keep only entries that still exist, so a removed album doesn't fill the memory.
+      var keep = list.filter(function (u) { return seen[u]; });
+      localStorage.setItem('photoSeen', JSON.stringify(keep)); localStorage.setItem('photoLast', url);
+    } catch (e) {}
+    return url;
+  }
   function nextPhoto() {
     var list = state.photos.photos || [];
     if (!list.length) { $('photoA').className = 'photo'; $('photoB').className = 'photo'; return; }
-    if (photoIdx >= photoOrder.length || photoOrder.length !== list.length) { photoOrder = shuffle(list.slice()); photoIdx = 0; }
-    var url = photoOrder[photoIdx++];
+    var url = pickPhoto(list);
     var img = new Image();
     img.onload = function () {
       var focus = photoFocus(img, { pos: '50% 30%', fit: false });
