@@ -629,7 +629,7 @@ function selfUpdate(done) {
     });
   });
 }
-const AUTO_UPDATE_MS = Number(process.env.HUB_AUTO_UPDATE_MS || 10000); // a quick look for new changes; it only downloads when something new was merged
+const AUTO_UPDATE_MS = Number(process.env.HUB_AUTO_UPDATE_MS || 30000); // a quick look for new changes; it only downloads when something new was merged
 
 // Checking for updates must not start programs: on Android, many short-lived processes get Termux (and the hub)
 // killed. So this reads the local commit from the .git folder and asks GitHub for the branch's latest commit
@@ -646,23 +646,22 @@ function localCommit() {
     return { branch, sha: packed ? packed.split(' ')[0] : null };
   } catch (e) { return { branch: null, sha: null }; }
 }
-function githubRepo() {
-  try {
-    const m = /url\s*=\s*https?:\/\/(?:[^@\/]+@)?github\.com\/([^\/\s]+)\/([^\s]+?)(?:\.git)?\s*$/m.exec(fs.readFileSync(path.join(GIT_DIR, 'config'), 'utf8'));
-    return m ? m[1] + '/' + m[2] : null;
-  } catch (e) { return null; }
+let updFailures = 0, updNextAt = 0;
+// One small `git ls-remote` asks GitHub for the branch's latest commit. Unlike the web API (60 requests an hour without a login, which a
+// frequent check used up: "GitHub said 403"), the git protocol has no such limit. Only when the commit differs does it run `git pull`.
+function remoteCommit(branch) {
+  return new Promise((resolve, reject) => {
+    execFile('git', ['ls-remote', 'origin', 'refs/heads/' + branch], { cwd: __dirname, timeout: 20000, env: Object.assign({}, process.env, { GIT_TERMINAL_PROMPT: '0' }) }, (err, out, se) => {
+      if (err) return reject(new Error(String(se || err.message).trim().split('\n')[0] || 'could not reach GitHub'));
+      const m = /^([0-9a-f]{40})\s/.exec(String(out));
+      m ? resolve(m[1]) : reject(new Error('GitHub did not list branch ' + branch));
+    });
+  });
 }
-let updEtag = null, updFailures = 0;
 async function updateAvailable() {
-  const local = localCommit(), repo = githubRepo();
-  if (!local.sha || !local.branch || !repo) return null; // can't tell: let the slow fallback handle it
-  const headers = { 'User-Agent': 'tablet-hub', Accept: 'application/vnd.github.sha' };
-  if (updEtag) headers['If-None-Match'] = updEtag;
-  const r = await net.request('GET', 'https://api.github.com/repos/' + repo + '/commits/' + encodeURIComponent(local.branch), { timeout: 8000, headers });
-  if (r.status === 304) return false;
-  if (r.status !== 200) throw new Error('GitHub said ' + r.status);
-  updEtag = r.headers.etag || null;
-  const remote = String(r.body).trim();
+  const local = localCommit();
+  if (!local.sha || !local.branch) return null; // can't tell: let the slow fallback handle it
+  const remote = await remoteCommit(local.branch);
   try { if (remote === fs.readFileSync(path.join(__dirname, '.bad-sha'), 'utf8').trim()) return false; } catch (e) { /* none */ } // a version that crashed on this tablet: wait for the next one
   return remote !== local.sha;
 }
@@ -675,15 +674,15 @@ function busyForUpdate() {
 if (AUTO_UPDATE_MS > 0) {
   setInterval(async () => {
     // Not while someone is watching a camera or the doorbell is showing.
-    if (!fs.existsSync(GIT_DIR)) return;
+    if (!fs.existsSync(GIT_DIR) || Date.now() < updNextAt) return;
     if (busyForUpdate()) { if (UPD.behindSince == null) UPD.behindSince = Date.now(); return; }
     try {
       const yes = await updateAvailable();
-      updFailures = 0; UPD.checkedAt = Date.now(); UPD.checkOk = true; UPD.error = null;
+      updFailures = 0; updNextAt = 0; UPD.checkedAt = Date.now(); UPD.checkOk = true; UPD.error = null;
       if (!yes) UPD.behindSince = null;
       if (yes && UPD.behindSince == null) UPD.behindSince = Date.now();
       if (yes) selfUpdate((r) => { if (!r.ok) console.warn('[update] ' + r.error); });
-    } catch (e) { updFailures++; UPD.checkedAt = Date.now(); UPD.checkOk = false; UPD.error = e.message; }
+    } catch (e) { updFailures++; UPD.checkedAt = Date.now(); UPD.checkOk = false; UPD.error = e.message; updNextAt = Date.now() + Math.min(600000, 30000 * Math.pow(2, updFailures)); } // back off: 1 min, 2, 4 … up to 10
   }, AUTO_UPDATE_MS);
   // If the quick check keeps failing (no internet, GitHub limits), fall back to a plain pull every 10 minutes.
   setInterval(() => {
