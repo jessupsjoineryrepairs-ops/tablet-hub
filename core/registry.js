@@ -5,7 +5,7 @@
 const EventEmitter = require('events');
 const store = require('./store');
 
-const KIND_ORDER = ['light', 'plug', 'climate', 'tv', 'speaker', 'camera', 'security', 'internet', 'bridge', 'unknown'];
+const KIND_ORDER = ['light', 'plug', 'climate', 'fan', 'tv', 'speaker', 'camera', 'security', 'internet', 'bridge', 'unknown'];
 
 class Registry extends EventEmitter {
   constructor(adapters) {

@@ -47,6 +47,7 @@ const KIND_WORDS = {
   light: ['light', 'lights', 'lamp', 'lamps', 'bulb', 'bulbs', 'lighting', 'strip', 'downlights', 'downlight', 'leds', 'led'],
   plug: ['plug', 'plugs', 'socket', 'sockets', 'switch', 'outlet', 'power'],
   climate: ['heat', 'heatpump', 'heater', 'heating', 'aircon', 'air', 'conditioner', 'conditioning', 'ac', 'climate', 'pump', 'hvac'],
+  fan: ['fan', 'fans', 'dyson', 'purifier'],
   tv: ['tv', 'telly', 'television', 'roku'],
   speaker: ['speaker', 'speakers', 'music', 'sonos', 'stereo'],
   internet: ['internet', 'wifi', 'wi', 'fi', 'net', 'online'],

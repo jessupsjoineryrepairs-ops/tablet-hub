@@ -18,7 +18,7 @@ const MAX_ROUNDS = 12; // tool rounds per request, so a confused reply can't loo
 const IDLE_MS = 15 * 60000; // forget the conversation after 15 quiet minutes
 const MAX_MESSAGES = 60;
 
-const DEVICE_ACTIONS = ['power', 'brightness', 'color', 'effect', 'volume', 'play', 'pause', 'next', 'key', 'mode', 'climate', 'timer'];
+const DEVICE_ACTIONS = ['power', 'brightness', 'color', 'effect', 'volume', 'play', 'pause', 'next', 'key', 'mode', 'climate', 'timer', 'fan'];
 
 const SYSTEM = `You are the voice of a smart home hub: a wall-mounted tablet in the user's home. People speak or type short requests, and you carry them out with the tools.
 
@@ -29,6 +29,7 @@ How to work:
 - "Scene" means several device settings saved under one name. "Schedule" means something that runs at a time of day: a scene or one device action. A schedule with no days runs once at the next matching time, which is how to do "in 20 minutes" or "at 11 tonight" (work the time out from the snapshot's clock).
 - Light effects are the "effect" action with an effect id from that light's options. Colours are "#rrggbb".
 - The heat pump (kind climate) uses the "climate" action with any of on, mode, targetTemperature, fanLevel, swing, and the "timer" action for "turn off in an hour" ({"minutes": 60, "on": false}). Only use modes, fan levels and temperatures listed in its options.
+- Fans (kind fan, e.g. the Dyson) use power for on/off and the "fan" action with any of speed (1 to 10), auto (true/false), oscillate (true/false) and night (true/false for the quiet night mode).
 - The snapshot also has the family's Google Calendar for the next two weeks and the shopping list (shared with their phones). "Add milk", "we're out of eggs" → add_shopping_items. "What's on tomorrow?" → answer from the snapshot. "Put the dentist in for Friday at 3" → add_calendar_event (3 means 15:00 unless it's clearly morning).
 - Some actions (turning off a group's internet, disarming, removing a device, deleting a calendar event) are paused for the person to confirm on the screen. That's expected: if the tool result says they declined, accept it.
 - If a tool returns an error, say plainly what didn't work. Never claim something happened unless the tool result says it did.
@@ -346,7 +347,7 @@ class Assistant {
       const s = d.state || {};
       const st = {};
       for (const k of ['on', 'brightness', 'color', 'effect', 'volume', 'playing', 'nowPlaying', 'mode', 'modeName', 'targetTemperature',
-        'temperatureUnit', 'fanLevel', 'swing', 'roomTemperature', 'humidity', 'battery', 'lastMotion', 'paused', 'total']) {
+        'temperatureUnit', 'fanLevel', 'swing', 'speed', 'auto', 'oscillating', 'nightMode', 'roomTemperature', 'humidity', 'battery', 'lastMotion', 'paused', 'total']) {
         if (s[k] != null && s[k] !== '') st[k] = s[k];
       }
       const opts = {};
@@ -758,6 +759,7 @@ function describe(dev, action, v) {
     if (v.on === false) return n + ' off';
     return n + ' ' + [v.mode, v.targetTemperature != null ? v.targetTemperature + '°' : '', v.fanLevel ? 'fan ' + v.fanLevel : '', v.swing ? 'swing ' + v.swing : ''].filter(Boolean).join(' ');
   }
+  if (action === 'fan' && v && typeof v === 'object') return n + ' ' + [v.speed != null ? 'speed ' + v.speed : '', v.auto ? 'auto' : '', v.oscillate != null ? 'oscillation ' + (v.oscillate ? 'on' : 'off') : '', v.night != null ? 'night mode ' + (v.night ? 'on' : 'off') : ''].filter(Boolean).join(', ');
   if (action === 'timer' && v) return v.cancel ? n + ' timer cancelled' : n + ' turns ' + (v.on ? 'on' : 'off') + ' in ' + v.minutes + ' min';
   return n + ' ' + action;
 }

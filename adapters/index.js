@@ -23,6 +23,7 @@ const list = [
   require('./arlo'),
   require('./eero'),
   require('./sensibo'),
+  require('./dyson'),
   { name: 'unknown', label: 'Other device' },
 ];
 
