@@ -63,8 +63,8 @@
   // Is this one word the assistant's name? Greeting + name needs only a close match; the name on its own needs the real thing.
   function nameLike(tok, name, greeted) {
     if (!tok) return false;
-    if (tok === name) return true;
-    if (name === 'nova') return !!(NOVA_SURE[tok] && (greeted || sens() >= 2)) || !!(NOVA_LOOSE[tok] && greeted && sens() >= 3);
+    if (tok === name) return greeted || sens() >= 3;
+    if (name === 'nova') return !!(NOVA_SURE[tok] && (greeted || sens() >= 3)) || !!(NOVA_LOOSE[tok] && greeted && sens() >= 3);
     return greeted && sens() >= 3 && name.length >= 5 && tok.length >= 4 && lev(tok, name) <= 1;
   }
   // Where the wake phrase is in a transcript. Returns the text after it, or null.
@@ -85,7 +85,7 @@
       if (!hit) continue;
       // The name on its own only counts at the very start (careful: never on its own), or right after a greeting.
       if (greeted) return toks.slice(i + used).join(' ').trim();
-      if (i === 0 && lvl >= 2) return toks.slice(i + used).join(' ').trim();
+      if (i === 0 && lvl >= 3) return toks.slice(i + used).join(' ').trim();
     }
     return null;
   }
@@ -183,14 +183,14 @@
     wakeRec = null;
     try {
       var lvl = sens(), nm = words(cfg.name);
-      var pre = lvl >= 3 ? ['hey ', 'hay ', 'hi ', 'okay ', 'ok ', 'hello ', 'a ', 'oi ', ''] : lvl === 2 ? ['hey ', 'hay ', 'hi ', 'okay ', 'ok ', 'hello ', ''] : ['hey ', 'hay ', 'hi ', 'okay ', 'ok ', 'hello '];
+      var pre = lvl >= 3 ? ['hey ', 'hay ', 'hi ', 'okay ', 'ok ', 'hello ', 'a ', 'oi ', ''] : lvl === 2 ? ['hey ', 'hay ', 'hi ', 'okay ', 'ok ', 'hello '] : ['hey ', 'hay ', 'hi ', 'okay ', 'ok ', 'hello '];
       var names = [nm].concat(nm === 'nova' ? ['novah', 'novo', 'nover'].concat(lvl >= 3 ? ['nava', 'noah'] : []) : [], (cfg.aliases || []).map(words)).filter(Boolean);
       var ph = [];
       names.forEach(function (n) { pre.forEach(function (p) { ph.push(p + n); }); });
       wakeRec = new model.KaldiRecognizer(sampleRate, JSON.stringify(ph.concat(['[unk]'])));
       wakeRec.setWords(true);
       // How sure the recogniser must be of the name itself.
-      var minConf = lvl === 1 ? 0.75 : lvl === 2 ? 0.55 : 0;
+      var minConf = lvl === 1 ? 0.85 : lvl === 2 ? 0.7 : 0;
       var fire = function (txt, list, final) {
         var now = Date.now();
         if (paused || now < muteUntil || pending || mode === 'collect' || now - lastWakeAt < 1500) return;

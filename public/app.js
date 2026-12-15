@@ -2745,7 +2745,7 @@
         '<label class="check-inline"><input id="vEnabled" type="checkbox"' + (V.enabled !== false ? ' checked' : '') + '> Listen for "Hey ' + esc(wakeName()) + '" on the wall tablet</label>' +
         '<label class="check-inline"><input id="vWall" type="checkbox"' + (isWall() ? ' checked' : '') + '> This screen is the wall tablet</label>' +
         '<label class="check-inline"><input id="vSpeak" type="checkbox"' + (V.speak !== false ? ' checked' : '') + '> Read replies out loud</label>' +
-        '<label style="margin-top:10px">How easily it wakes: <b id="vSensTxt">' + ['', 'Careful (fewest false wakes)', 'Balanced', 'Very sensitive'][V.wakeSensitivity || 2] + '</b><input id="vSens" type="range" min="1" max="3" step="1" value="' + (V.wakeSensitivity || 2) + '" style="width:100%"></label><div class="muted small">If it wakes when nobody said "Hey ' + esc(V.name || 'Nova') + '", move it left. If it misses you, move it right.</div>' +
+        '<h3 style="margin-top:14px">How easily it wakes</h3><div class="sens-row">' + [[1, 'Careful', 'fewest false wakes'], [2, 'Balanced', ''], [3, 'Very sensitive', 'hears you from further away']].map(function (o) { return '<button class="sens-btn' + ((V.wakeSensitivity || 2) === o[0] ? ' sel' : '') + '" data-sens="' + o[0] + '"><b>' + o[1] + '</b><small>' + o[2] + '</small></button>'; }).join('') + '</div><div class="muted small">If it wakes when nobody said "Hey ' + esc(V.name || 'Nova') + '", choose Careful. If it misses you, choose Very sensitive.</div>' +
         '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Wake the screen when spoken to</label>' +
         '<label style="margin-top:14px">Nova\'s voice (free Gemini voices need the Gemini key above)<select id="vVoice">' + [['Gemini voices (free)', [['gemini:Aoede', 'Aoede: breezy, bright woman'], ['gemini:Sulafat', 'Sulafat: warm woman'], ['gemini:Leda', 'Leda: youthful woman'], ['gemini:Zephyr', 'Zephyr: bright, lively'], ['gemini:Puck', 'Puck: upbeat man'], ['gemini:Charon', 'Charon: calm, informative man'], ['gemini:Kore', 'Kore: firm woman']]], ['Deepgram voices (needs the cloud speech key)', [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']]]].map(function (g) { return '<optgroup label="' + g[0] + '">' + g[1].map(function (o) { return '<option value="' + o[0] + '"' + ((V.ttsVoice || 'gemini:Aoede') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label>' +
         '<label style="margin-top:14px">Cloud speech key (Deepgram) ' + (V.cloudKey ? '<span class="muted">(saved: commands are understood in the cloud)</span>' : '<span class="muted">(optional, makes commands much more accurate)</span>') + '<input id="vKey" type="password" placeholder="' + (V.cloudKey ? 'leave empty to keep it' : 'paste key from deepgram.com') + '" autocomplete="off"></label>' +
@@ -2957,10 +2957,15 @@
     if (b.hasAttribute('data-arlo-web')) return openArloWeb();
     if (b.hasAttribute('data-save-chime')) return api('POST', '/api/settings', { chimeVolume: Number($('chimeVol').value) }).then(function () { toast('Saved'); }, fail);
     if (b.hasAttribute('data-test-ring')) { closeSheets(); return api('POST', '/api/doorbell/test', {}).catch(fail); }
+    if (b.hasAttribute('data-sens')) {
+      return api('POST', '/api/voice/settings', { wakeSensitivity: Number(b.getAttribute('data-sens')) }).then(function (r) {
+        state.voice = r; renderSettings(); toast('Saved'); if (window.HubVoice && HubVoice.status().state !== 'off') HubVoice.refresh();
+      }, fail);
+    }
     if (b.hasAttribute('data-save-voice')) {
       var wasWall = isWall();
       setWall($('vWall').checked);
-      return api('POST', '/api/voice/settings', { name: $('vName').value, enabled: $('vEnabled').checked, speak: $('vSpeak').checked, wakeScreen: $('vWake').checked, anyWords: $('vAny').checked, wakeSensitivity: $('vSens') ? Number($('vSens').value) : undefined, deepgramKey: $('vKey').value.trim() || undefined, ttsVoice: $('vVoice') ? $('vVoice').value : undefined }).then(function (r) {
+      return api('POST', '/api/voice/settings', { name: $('vName').value, enabled: $('vEnabled').checked, speak: $('vSpeak').checked, wakeScreen: $('vWake').checked, anyWords: $('vAny').checked, deepgramKey: $('vKey').value.trim() || undefined, ttsVoice: $('vVoice') ? $('vVoice').value : undefined }).then(function (r) {
         state.voice = r; toast('Saved. Say "Hey ' + r.name + '"');
         if (window.HubVoice) {
           if (!isWall() || r.enabled === false) HubVoice.stop();
@@ -3024,7 +3029,7 @@
         (u.checkOk === false ? '<br><b style="color:#d33">Can\'t get updates: ' + esc(u.error || 'unknown') + '</b>' : '') + (u.auto ? '' : '<br><b>Automatic updates are off.</b>');
     }, function () {});
   }
-  var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vWake,#vAny,#vSens', 'data-save-voice'],
+  var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vWake,#vAny', 'data-save-voice'],
     ['[data-gcal]', 'data-g-save'], ['#arloOff,#arloDirect,#arloOpen,#showEmpty', 'data-save-arlo'], ['#chimeVol', 'data-save-chime'], ['#dimStart,#dimEnd,#theme,#dimLevel', 'data-save-general']];
   $('setBody').addEventListener('toggle', function (e) {
     var k = e.target.getAttribute && e.target.getAttribute('data-how');
