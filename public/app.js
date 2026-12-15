@@ -1528,19 +1528,13 @@
     var ic = f.icon === 'clear' && f.night ? 'night' : f.icon || 'partly';
     var h = '<div class="w-now"><div class="w-icon">' + (WICON[ic] || WICON.cloud) + '</div>' +
       '<div class="w-temp">' + (d.temp != null ? Math.round(d.temp) : '–') + '<small>' + esc(u.temp || '°') + '</small></div>' +
-      '<div class="w-side">' + (f.text ? '<b>' + esc(f.text) + '</b><br>' : '') +
-      (f.high != null || f.low != null ? 'High <b>' + (f.high != null ? Math.round(f.high) + '°' : '–') + '</b> · Low <b>' + (f.low != null ? Math.round(f.low) + '°' : '–') + '</b><br>' : '') +
+      '<div class="w-side">' +       (f.high != null || f.low != null ? 'High <b>' + (f.high != null ? Math.round(f.high) + '°' : '–') + '</b> · Low <b>' + (f.low != null ? Math.round(f.low) + '°' : '–') + '</b><br>' : '') +
       (d.feelsLike != null ? 'Feels like ' + Math.round(d.feelsLike) + '°' : '') + '</div></div>';
     h += '<div class="w-grid">' +
       '<div><b>' + r1(d.wind) + ' ' + esc(u.wind || '') + '</b>Wind ' + (d.windDir != null ? COMPASS[Math.round(d.windDir / 45) % 8] : '') + (d.gust ? ', gusts ' + Math.round(d.gust) : '') + '</div>' +
       '<div><b>' + r1(d.rainToday) + ' ' + esc(u.rain || '') + '</b>Rain today</div>' +
       '<div><b>' + (d.humidity != null ? Math.round(d.humidity) + '%' : '–') + '</b>Humidity</div>' +
-      (f.rainChance != null ? '<div><b>' + f.rainChance + '%</b>Chance of rain</div>' : '') + '</div>';
-    if (f.days && f.days.length > 1) {
-      h += '<div class="w-days">' + f.days.slice(1, 5).map(function (x) {
-        return '<div>' + esc(x.name) + (WICON[x.icon] || WICON.cloud) + '<b>' + (x.high != null ? Math.round(x.high) + '°' : '') + '</b> ' + (x.low != null ? Math.round(x.low) + '°' : '') + '</div>';
-      }).join('') + '</div>';
-    }
+      '</div>';
     el.innerHTML = h;
   }
 

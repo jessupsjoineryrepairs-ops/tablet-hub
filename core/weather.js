@@ -106,7 +106,7 @@ class Weather extends EventEmitter {
   start() {
     clearInterval(this.timer);
     this.refresh();
-    this.timer = setInterval(() => this.refresh(), 5 * 60000);
+    this.timer = setInterval(() => this.refresh(), 45000) // the station uploads about once a minute; the forecast is fetched separately, every 30 minutes;
   }
 }
 
