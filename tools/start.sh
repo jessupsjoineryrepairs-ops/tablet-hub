@@ -29,6 +29,10 @@ echo "$(date) supervisor $$ starting (takeover=$TAKEOVER, tablet $(uptime 2>/dev
 termux-wake-lock 2>/dev/null || true   # keeps the CPU and Wi-Fi awake while the screen is off
 # If Android kills Termux (and so this script), have Android itself start it again: a repeating job every 15 minutes.
 # Needs the Termux:API app and package; without them this does nothing. The guard at the top makes extra runs harmless.
+if ! command -v termux-job-scheduler >/dev/null 2>&1; then
+  # The command comes with the termux-api package: fetch it quietly in the background (the Termux:API app is also needed).
+  ( timeout 300 pkg install -y termux-api >> "$LOG" 2>&1 & )
+fi
 if command -v termux-job-scheduler >/dev/null 2>&1; then
   timeout 15 termux-job-scheduler --script "$DIR/start.sh" --job-id 7 --period-ms 900000 --persisted true --network any >/dev/null 2>&1 || true
 fi
