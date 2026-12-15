@@ -2027,7 +2027,7 @@
   function arloHubTried() { try { return localStorage.getItem('arloHubTried') === '1'; } catch (e) { return true; } }
   function arloDirect() {
     var s = state.settings.arloDirect;
-    return arloShown() && arloHubTried() && (s != null ? !!s : !wallCameras().length);
+    return arloShown() && s === true; // by default the camera wall (with its Link Arlo tile) comes first
   }
   // The Arlo app itself, for tablets where Arlo's website won't load. If the app isn't installed, Chrome opens the website.
   var ARLO_APP = 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.arlo.app;S.browser_fallback_url=' + encodeURIComponent(ARLO_WEB) + ';end';
@@ -2055,7 +2055,7 @@
   function renderWall() {
     var cams = wallCameras();
     var arloTile = arloShown();
-    var offer = arloTile && !arloHubTried();
+    var offer = arloTile;
     var key = cams.map(function (d) { return d.id + (wall.arloLive[d.id] ? '+' : ''); }).join(',') + (arloTile ? ',arlo-web' : '') + (offer ? '-offer' : '');
     if (key === wall.key) { updateWallLabels(cams); return; }
     stopWall();
@@ -2074,7 +2074,7 @@
         (isBattery(d) && canLive(d) && !wall.arloLive[d.id] ? '<button class="go-live" data-golive="' + esc(d.id) + '">▶ Live</button>' : '') + '</div>';
     }).join('') + (offer ? '<div class="cam-tile arlo-web arlo-offer"><span class="arlo-logo">arlo</span>' +
       '<span class="arlo-text">See all your Arlo cameras right here</span><span class="arlo-sub">Log in to Arlo once with the email and password from the Arlo app.</span>' +
-      '<span class="arlo-btns"><button class="btn primary big" data-arlo-login>Log in to Arlo</button><button class="btn" data-arlo-web>Open Arlo\'s website instead</button></span></div>'
+      '<span class="arlo-btns"><button class="btn primary big" data-arlo-link>Link Arlo cameras</button><button class="btn" data-arlo-web>Open Arlo\'s website instead</button></span></div>'
       : arloTile ? '<button class="cam-tile arlo-web" data-arlo-web><span class="arlo-logo">arlo</span>' +
       '<span class="arlo-text">Tap to see your Arlo cameras</span><span class="arlo-sub">Opens Arlo\'s page · ◁ Back returns here</span></button>' : '');
     cams.forEach(function (d) {
@@ -2128,6 +2128,7 @@
     if (state.page === 'cameras') renderWall();
   }
   $('camWall').addEventListener('click', function (e) {
+    if (e.target.closest('[data-arlo-link]')) { location.href = '/arlo-link.html'; return; }
     if (e.target.closest('[data-arlo-login]')) return openAccount('arlo');
     if (e.target.closest('[data-arlo-web]')) return openArloWeb();
     var b = e.target.closest('[data-golive]');
