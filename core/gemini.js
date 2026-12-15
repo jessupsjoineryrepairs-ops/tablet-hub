@@ -128,7 +128,9 @@ function errorText(e) {
     if (s >= 500) return 'Gemini is having a problem (' + s + '). Try again in a moment.';
     return 'Gemini said: ' + why + ' ' + tried;
   }
-  if (e && /ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|timed out|timeout/i.test(String(e.message))) return 'Can\'t reach Gemini. Is the internet working?';
+  const tried2 = (/\(tried [^)]*\)/.exec(String(e && e.message)) || [''])[0];
+  if (e && /ENOTFOUND|ECONNREFUSED|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH/i.test(String(e.message))) return 'Can\'t reach Gemini. Is the internet working?';
+  if (e && /ECONNRESET|timed out|timeout|socket hang up/i.test(String(e.message))) return 'Gemini is reachable but didn\'t answer in time ' + tried2 + '. Try Save and test again; if it keeps happening, pick a different model in the list.';
   return (e && e.message) || String(e);
 }
 
