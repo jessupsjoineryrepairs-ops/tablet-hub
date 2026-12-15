@@ -498,6 +498,18 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     }
 
+    // ---- The weather console pushing its readings straight to the hub (Ecowitt / Wunderground custom upload) ----
+    if (p.indexOf('/data/report') === 0 || p.indexOf('/weatherstation/') === 0) {
+      let qs = u.searchParams;
+      if (req.method === 'POST') {
+        const raw = await new Promise((ok) => { let b = ''; req.on('data', (c) => { if (b.length < 20000) b += c; }); req.on('end', () => ok(b)); req.on('error', () => ok(b)); });
+        qs = new URLSearchParams(raw);
+      }
+      const ok = weather.ingestLocal(qs);
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      return res.end(ok ? 'success' : 'ignored');
+    }
+
     // ---- Home screen: weather, photos ----
     if (p === '/api/weather/settings' && req.method === 'POST') {
       const body = await readBody(req);
