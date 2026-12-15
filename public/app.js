@@ -3125,6 +3125,25 @@
       });
     })();
   }
+  // If the hub stays unreachable for a while (Android killed Termux), offer a one-tap way back: on an Android tablet the button opens
+  // Termux, and opening Termux starts the hub again. The screen then reloads itself as soon as the hub answers.
+  (function hubWatch() {
+    var fails = 0, box = null, isAndroid = /Android/i.test(navigator.userAgent);
+    function show() {
+      if (box) return;
+      box = document.createElement('div');
+      box.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99998;background:#7a1f1f;color:#fff;padding:14px 18px;font:600 18px system-ui,sans-serif;display:flex;gap:16px;align-items:center;justify-content:center;text-align:center';
+      box.innerHTML = '<span>The hub has stopped.</span>' + (isAndroid ? '<a href="intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.termux;end" style="background:#fff;color:#7a1f1f;padding:10px 18px;border-radius:10px;text-decoration:none">Tap to restart it</a>' : '<span style="font-weight:400">Open Termux on the tablet.</span>');
+      document.body.appendChild(box);
+    }
+    setInterval(function () {
+      fetch('/health', { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('x');
+        if (fails >= 3) return location.reload(); // it was down and is back: load the fresh page
+        fails = 0; if (box) { box.remove(); box = null; }
+      }).catch(function () { fails++; if (fails >= 8) show(); }); // about 40 seconds of silence
+    }, 5000);
+  })();
   // "Version abc1234 · updated 5 min ago · last check 8 s ago" (or what went wrong).
   function updLine() {
     var el = $('updLine'); if (!el) return;
