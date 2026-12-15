@@ -282,13 +282,16 @@ module.exports = {
     const email = String((fields && fields.email) || '').trim(), password = String((fields && fields.password) || '');
     if (!email || !password) throw plain('Enter the email and password for your MyDyson account');
     // Dyson keeps accounts per country: ask NZ first, then the neighbours, until one knows this email.
-    const tries = (fields && fields.country ? [String(fields.country).trim().toUpperCase()] : []).concat(COUNTRIES).filter((c, i, l) => c && l.indexOf(c) === i);
+    const typed = fields && fields.country ? String(fields.country).trim().toUpperCase() : null;
+    // Once a country has worked, use only that one: asking several countries in a row can get the email throttled.
+    const known = dysonData().country;
+    const tries = (typed ? [typed] : known ? [known] : COUNTRIES).filter((c, i, l) => c && l.indexOf(c) === i);
     let r = null, lastErr = null;
     for (const c of tries) {
       try {
         await call('POST', '/v3/userregistration/email/userstatus?country=' + encodeURIComponent(c), { email }).catch(() => null);
         r = await call('POST', '/v3/userregistration/email/auth?country=' + encodeURIComponent(c), { email });
-        country = c; break;
+        country = c; dysonData().country = c; store.save(); break;
       } catch (e) { lastErr = e; if (!/accept|authenticate/i.test(e.message)) throw e; }
     }
     if (!r) throw lastErr || plain('Dyson didn\'t send a code.');
