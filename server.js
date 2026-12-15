@@ -853,12 +853,13 @@ if (!BOOT_CHECK) try {
     try { mine = /^\d+$/.test(pid) && fs.readFileSync('/proc/' + pid + '/cmdline', 'utf8').indexOf('start.sh') >= 0; } catch (e) { /* not on the tablet */ }
     if (mine) {
       console.log('[update] switching to the new start script');
-      require('child_process').spawn('bash', ['-c', 'sleep 1; kill ' + pid + ' 2>/dev/null; sleep 1; exec bash "' + dst + '"'], { detached: true, stdio: 'ignore', cwd: __dirname }).unref();
+      require('child_process').spawn('bash', [dst, 'takeover'], { detached: true, stdio: 'ignore', cwd: __dirname }).unref(); // the new script stops the old one itself, then runs the hub
       setTimeout(() => process.exit(0), 300);
     }
   }
 } catch (e) { /* not on the tablet */ }
 
+server.on('error', (e) => { console.error('[fatal] cannot listen on ' + HOST + ':' + PORT + ': ' + e.message); process.exit(1); }); // let the start script retry rather than sit there deaf
 server.listen(PORT, HOST, async () => {
   const ip = await net.localIp().catch(() => null);
   console.log('Wall Tablet Hub ' + VERSION + ' running.');
