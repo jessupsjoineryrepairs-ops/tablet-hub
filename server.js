@@ -412,7 +412,8 @@ const server = http.createServer(async (req, res) => {
           device = await a.verify(body.code);
         } else {
           a.disconnect();
-          for (const d of registry.list()) if (d.adapter === a.name) registry.remove(d.id);
+          // Dyson fans are found on the network, not through the account: keep their tiles (they ask to sign in again).
+          for (const d of registry.list()) if (d.adapter === a.name && (!a.keepDevicesOnDisconnect || d.kind === 'bridge')) registry.remove(d.id);
         }
         if (device) {
           const dev = registry.upsert(device);
@@ -420,6 +421,7 @@ const server = http.createServer(async (req, res) => {
           if (dev.error) out.warning = dev.error;
         }
         broadcast('accounts', snapshotState().accounts);
+        if (device && a.scanAfterLogin) runScan().catch(() => {}); // e.g. Dyson: now the fan can be found and unlocked
         return send(res, 200, out);
       } catch (e) {
         return send(res, 400, { ok: false, error: e.message });
