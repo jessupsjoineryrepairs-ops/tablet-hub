@@ -2759,7 +2759,7 @@
     } else {
       var sc = state.scan || {};
       h += '<h3>Use it from your phone</h3><div class="sub">' + (sc.localIp ? 'Open <b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</b> on any phone or computer on your Wi-Fi.' : '') + '</div>' +
-        '<h3>Updates</h3><label class="check-inline"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself (checks every 10 minutes, restarts in a few seconds when there is something new)</label>' +
+        '<h3>Updates</h3><label class="check-inline"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself (checks every half minute, restarts in a few seconds when there is something new)</label>' +
         '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
         '<p id="updLine" class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>';
       setTimeout(updLine, 0);
