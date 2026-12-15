@@ -94,8 +94,10 @@ class Live extends EventEmitter {
     try {
       src = await adapter.liveSource(dev, s.quality);
     } catch (e) {
+      console.log('[live] ' + s.devId + ' could not get a stream: ' + e.message);
       return this._failed(s, e.message);
     }
+    console.log('[live] ' + s.devId + ' starting ffmpeg for ' + String(src.url).replace(/^(\w+:\/\/)[^/]*@/, '$1').replace(/[?].*$/, '?…'));
     if (!this.streams.has(s.key) || s.stopped) return;
     fs.rmSync(s.dir, { recursive: true, force: true });
     fs.mkdirSync(s.dir, { recursive: true });
@@ -127,8 +129,11 @@ class Live extends EventEmitter {
       if (s.proc !== proc) return;
       s.proc = null;
       if (s.stopped) return;
+      const lastLine = err.split('\n').map((l) => l.trim()).filter(Boolean).pop() || '';
+      const clean = lastLine.replace(/\S*:\/\/\S+/g, '<address>').slice(0, 160);
+      console.log('[live] ' + s.devId + ' ffmpeg ended: ' + clean);
       const why = /401|Unauthorized/i.test(err) ? 'Wrong camera username or password'
-        : /Connection refused|timed out|No route/i.test(err) ? 'Can\'t reach the camera' : 'The camera stopped sending video';
+        : /Connection refused|timed out|No route/i.test(err) ? 'Can\'t reach the camera' : 'The camera stopped sending video' + (clean ? ' (' + clean + ')' : '');
       this._failed(s, why);
     });
     // Mark ready once the first playlist is written.

@@ -2014,9 +2014,16 @@
       var p = video.play();
       if (p && p.catch) p.catch(function () {});
     }
-    video.addEventListener('playing', function () { say('live'); });
+    video.addEventListener('playing', function () { say('live'); clearInterval(watch); });
+    // Don't sit on "Starting…" for ever: show the hub's own error as soon as it has one, and give up waiting after 45 seconds.
+    var began = Date.now(), watch = setInterval(function () {
+      if (stopped) return clearInterval(watch);
+      var l = state.live && state.live[id] && state.live[id][q];
+      if (l && l.state === 'error' && l.error) say('error', l.error);
+      else if (Date.now() - began > 45000 && video.paused) say('error', 'No video yet. ' + (l && l.error ? l.error : 'The camera or Arlo is not answering. It will keep trying.'));
+    }, 2000);
     start();
-    return { video: video, stop: function () { stopped = true; clearTimeout(retry); if (hls) hls.destroy(); video.removeAttribute('src'); video.load(); if (video.parentNode) video.parentNode.removeChild(video); } };
+    return { video: video, stop: function () { stopped = true; clearTimeout(retry); clearInterval(watch); if (hls) hls.destroy(); video.removeAttribute('src'); video.load(); if (video.parentNode) video.parentNode.removeChild(video); } };
   }
 
   // Arlo through Arlo's own website: Arlo blocks the hub's own login, but a real browser is let in.
