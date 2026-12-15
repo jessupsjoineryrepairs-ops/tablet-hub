@@ -1212,6 +1212,7 @@
     } catch (e) {}
   }
   function voiceReply(r) {
+    if (window.HubVoice && HubVoice.note) HubVoice.note('hub: ' + (r.ok === false ? 'FAILED ' : '') + (r.reply || ''));
     voiceConfirmId = r.confirm ? r.confirm.id : null;
     if (r.confirm) { pill('ask', r.reply, 12000); if (window.HubVoice) HubVoice.expectAnswer(); }
     else pill(r.ok === false ? 'bad' : 'ok', r.reply, 6000 + Math.min(8000, (r.reply || '').length * 40));
@@ -1222,6 +1223,7 @@
   // the built-in word matcher is the fallback if Claude can't be reached.
   var voiceClaudeAsk = false;
   function claudeVoiceReply(r) {
+    if (window.HubVoice && HubVoice.note) HubVoice.note('assistant: ' + (r.reply || (r.confirm && r.confirm.question) || ''));
     voiceClaudeAsk = !!r.confirm;
     if (r.confirm) { pill('ask', r.confirm.question, 12000); if (window.HubVoice) HubVoice.expectAnswer(); speak(r.confirm.question); return; }
     pill('ok', r.reply, 6000 + Math.min(10000, (r.reply || '').length * 40));
@@ -1235,14 +1237,14 @@
       if (voiceClaudeAsk && yn >= 0) return api('POST', '/api/assistant/confirm', { conv: 'wall-' + convId, yes: yn === 1 }).then(claudeVoiceReply, function (e) { voiceClaudeAsk = false; pill('bad', e.message, 6000); });
       voiceClaudeAsk = false;
       return api('POST', '/api/assistant/chat', { conv: 'wall-' + convId, text: text, fast: true }).then(claudeVoiceReply, function () {
-        return api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId }).then(voiceReply, function (e) { pill('bad', e.message, 6000); });
+        return api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId }).then(voiceReply, function (e) { if (window.HubVoice && HubVoice.note) HubVoice.note('error: ' + e.message); pill('bad', e.message, 6000); });
       });
     };
     // Everything the hub's own matcher understands ("lights on", "make it warmer", timers…) runs at once, with no
     // trip to Claude. Only what it doesn't understand goes to Claude (when a key is saved).
     if (!useClaude() || voiceClaudeAsk) {
       if (useClaude()) return claudeFirst();
-      return api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId }).then(voiceReply, function (e) { pill('bad', e.message, 6000); });
+      return api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId }).then(voiceReply, function (e) { if (window.HubVoice && HubVoice.note) HubVoice.note('error: ' + e.message); pill('bad', e.message, 6000); });
     }
     api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId, onlyKnown: true }).then(function (r) {
       if (r && r.unhandled) return claudeFirst();
@@ -1270,7 +1272,7 @@
     if (!window.HubVoice || !isWall() || voiceMuted || !(state.voice && state.voice.enabled !== false)) return;
     if (!(state.voice.model && state.voice.model.ready)) { voiceStatus = { state: 'error', error: 'The speech model hasn\'t been downloaded yet.' }; renderWakeBtn(); return; }
     HubVoice.start({
-      onWake: function () { wakeUp(); chirp(); pill('listen', '', 9000); },
+      onWake: function () { wakeUp(); chirp(); pill('listen', '', 9000); if (HubVoice.note) HubVoice.note('wake'); },
       onCommand: voiceCommand,
       onState: function (st) { voiceStatus = st; renderWakeBtn(); if ($('settings').className === 'sheet' && state.setTab === 'assistant' && $('vStatus')) $('vStatus').innerHTML = voiceStatusHtml(); },
     }).catch(function () {});
