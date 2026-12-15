@@ -205,6 +205,25 @@ class Google extends EventEmitter {
     const key = (e) => (e.allDay ? e.start + 'T00:00' : new Date(e.start).toISOString());
     all.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
     this.events = all;
+    await this._purgeTestPool().catch(() => null);
+  }
+
+  // One-time cleanup: remove every "Test the pool" event (whole repeating series, or each single copy).
+  async _purgeTestPool() {
+    const st = settings();
+    if (st.poolPurged) return;
+    const hits = this.events.filter((e) => /test the pool/i.test(e.title) && e.writable);
+    const seen = new Set();
+    for (const e of hits) {
+      const id = e.recurringId || e.id;
+      const k = e.calendarId + '|' + id;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      await this.call('DELETE', '/calendar/v3/calendars/' + encodeURIComponent(e.calendarId) + '/events/' + encodeURIComponent(id)).catch((er) => { if (!/404|410|deleted|not found/i.test(er.message || '')) throw er; });
+    }
+    st.poolPurged = true;
+    store.save();
+    if (hits.length) { this.events = this.events.filter((e) => !/test the pool/i.test(e.title)); this._changed(); }
   }
 
   // ev: { title, date: 'YYYY-MM-DD', start?: 'HH:MM', end?: 'HH:MM', calendarId?, location? }
