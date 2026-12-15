@@ -736,6 +736,44 @@ body.night .wx-tabs button { background: var(--fx-ghost); border-color: var(--fx
 body.night .wx-tabs button.sel { background: var(--fx-btn); box-shadow: var(--fx-glow); }
 body.night .wx-line { stroke: #6cc4f7; } body.night .wx-area { fill: #6cc4f7; }
 
+/* ---------- App drawer (swipe up from the handle) ---------- */
+.drawer-grip { position: fixed; left: 50%; bottom: 46px; width: 150px; height: 36px; margin-left: -75px; z-index: 31; display: flex; align-items: center; justify-content: center; }
+.drawer-grip i { display: block; width: 64px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.4); box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.drawer { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 75; }
+.drawer-back { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.5); animation: menuFade .2s ease-out; }
+.drawer-card { position: absolute; left: 0; right: 0; bottom: 0; max-height: 78%; background: var(--sheet); border-radius: 22px 22px 0 0; padding: 8px 22px 56px; box-shadow: var(--shadow-lg); animation: drawerUp .24s ease-out; overflow-y: auto; }
+.drawer-pull { width: 56px; height: 5px; border-radius: 3px; background: var(--line); margin: 6px auto 16px; }
+.drawer-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 14px; }
+.drawer-tile { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 6px; border: 0; border-radius: 16px; background: transparent; color: var(--ink); font-size: 16px; font-weight: 700; }
+.drawer-tile:active { background: var(--hover); }
+.drawer-tile .ico { width: 64px; height: 64px; border-radius: 18px; display: flex; align-items: center; justify-content: center; font-size: 30px; color: #fff; }
+@keyframes drawerUp { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.app-view { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 80; background: var(--bg); color: var(--ink); display: flex; flex-direction: column; }
+.app-view.clock, .app-view.light { background: #000; }
+.app-view.light { background: #fff8e6; }
+.app-bar { display: flex; align-items: center; justify-content: space-between; padding: 14px 22px; font-size: 22px; }
+.app-close { padding: 12px 20px; border: 0; border-radius: 12px; background: var(--hover); color: var(--ink); font-size: 18px; font-weight: 700; }
+.app-view.clock .app-close, .app-view.light .app-close { position: fixed; right: 18px; top: 14px; opacity: .45; }
+.app-body { flex: 1; display: flex; align-items: center; justify-content: center; padding: 10px 22px 30px; overflow: auto; }
+.app-light { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: #fff8e6; }
+.big-clock { text-align: center; color: #fff; }
+.big-clock #bcTime { font-size: min(26vw, 36vh); font-weight: 200; line-height: 1; }
+.big-clock #bcDate { font-size: 3vw; opacity: .7; margin-top: 2vh; }
+.calc { width: min(420px, 92vw); }
+.calc-out { text-align: right; font-size: 54px; font-weight: 300; padding: 10px 14px; min-height: 76px; overflow: hidden; }
+.calc-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.calc-keys button, .quick-grid button { padding: 18px 0; border: 0; border-radius: 16px; background: var(--card); color: var(--ink); font-size: 26px; font-weight: 600; }
+.calc-keys button.op { background: var(--brand); color: #fff; }
+.calc-keys button.fn { background: var(--hover); }
+.calc-keys button:active, .quick-grid button:active { filter: brightness(1.2); }
+.app-center { text-align: center; width: min(560px, 92vw); }
+.quick-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin: 18px 0; }
+.quick-grid button { font-size: 20px; padding: 22px 0; }
+.notes { width: min(820px, 94vw); height: 68vh; padding: 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--input); color: var(--ink); font-size: 22px; resize: none; }
+.conv { width: min(560px, 92vw); display: flex; flex-direction: column; gap: 14px; }
+.conv-row { display: flex; gap: 10px; }
+.conv input, .conv select { flex: 1; padding: 16px; font-size: 24px; border-radius: 12px; border: 1px solid var(--line); background: var(--input); color: var(--ink); min-width: 0; }
+.conv-eq { text-align: center; font-size: 28px; color: var(--muted); }
 /* Music (Spotify) and YouTube */
 .now-card { cursor: pointer; }
 .now-row { display: flex; gap: 12px; align-items: center; }

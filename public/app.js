@@ -1229,7 +1229,7 @@
   }, { passive: true });
 
   // ---------- Hidden menu ----------
-  // Swipe in from the left edge, or up from the bottom edge, to open it. The faint handle on the left also opens it.
+  // Swipe in from the left edge to open it. The faint handle on the left also opens it. (The bottom edge is left to Android, and the app drawer has its own handle.)
   function openMenu() {
     var cur = state.page;
     var bs = $('menu').querySelectorAll('[data-menu]');
@@ -1252,12 +1252,12 @@
   document.addEventListener('touchstart', function (e) {
     if (e.touches.length !== 1 || !$('menu').classList.contains('hidden')) { edge = null; return; }
     var t = e.touches[0];
-    edge = t.clientX < 28 ? { kind: 'left', x: t.clientX, y: t.clientY } : t.clientY > window.innerHeight - 32 ? { kind: 'bottom', x: t.clientX, y: t.clientY } : null;
+    edge = t.clientX < 28 ? { kind: 'left', x: t.clientX, y: t.clientY } : null;
   }, { passive: true });
   document.addEventListener('touchmove', function (e) {
     if (!edge) return;
     var t = e.touches[0], dx = t.clientX - edge.x, dy = t.clientY - edge.y;
-    if ((edge.kind === 'left' && dx > 50 && Math.abs(dy) < dx) || (edge.kind === 'bottom' && dy < -50 && Math.abs(dx) < -dy)) { edge = null; openMenu(); }
+    if (edge.kind === 'left' && dx > 50 && Math.abs(dy) < dx) { edge = null; openMenu(); }
   }, { passive: true });
   var menuSw = null;
   $('menu').addEventListener('touchstart', function (e) { menuSw = e.touches[0].clientX; }, { passive: true });
