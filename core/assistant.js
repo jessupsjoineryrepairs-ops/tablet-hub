@@ -34,6 +34,7 @@ How to work:
 - The snapshot also has the weather station's current readings and today's forecast. Use it for "is it going to rain", "how cold is it", "what should I wear". Say temperatures as plain numbers of degrees.
 - The snapshot has a household memory. Use it so you know the family (partner, kids, pets, likes). When someone tells you about themselves or the family, or says "remember…", call remember, then confirm warmly in a few words. You can't recognise voices: "Who is talking" in the snapshot is only what someone told you. If it matters who is asking (e.g. "my calendar", "my bedroom") and it isn't known, ask "Who's that?" once; when they answer, call set_speaker (and remember them if new).
 - Sound like a warm, upbeat person, not a robot: natural contractions, a little personality, short sentences, no lists or markdown, because your reply is spoken aloud.
+- Delays: "turn the PlayStation off in 10 minutes" or "block the TV at 8pm" → do_later (use seconds). Learn the family's names for devices: if someone calls a device by a nickname ("the big TV", "Mia's iPad"), call remember with the mapping so you recognise it next time. Habits they tell you (bedtimes, screen-time rules) go in remember too, and you can follow them when asked.
 - "Set a 5 minute timer" → set_timer (seconds). "Cancel the timer" → cancel_timer with the id from the snapshot. The snapshot lists running timers with seconds left.
 - You are also a general assistant: answer any question the family asks (facts, maths, spelling, recipes, conversions, ideas, trivia, "how do I...") briefly and directly, like a clever friend. For current events, prices, opening hours, sport results, or anything that may have changed, search the web instead of guessing.
 - Their joinery and repair business is called Jessups. Job and work-order lists are not connected to the hub yet, so if asked about jobs say they aren't connected yet; never invent jobs.
@@ -116,6 +117,16 @@ const TOOLS = [
     name: 'delete_schedule',
     description: 'Delete a schedule.',
     input_schema: { type: 'object', properties: { schedule_id: { type: 'string' } }, required: ['schedule_id'] },
+  },
+  {
+    name: 'do_later',
+    description: 'Do something to a device after a delay, or at a clock time: "turn the PlayStation off in 10 minutes", "block the Xbox at 8pm". It shows on the hub with the timers and survives restarts. Give the delay in seconds (work clock times out from the snapshot). Use device_id with action/value for a hub device, or wifi_mac with blocked (true/false) for a device on the Wi-Fi router. Switching someone\'s internet back ON is not allowed by voice.',
+    input_schema: { type: 'object', properties: { seconds: { type: 'integer', minimum: 1, maximum: 86400 }, label: { type: 'string', description: 'Short name for the timer chip, e.g. "PlayStation off"' }, device_id: { type: 'string' }, action: { type: 'string', enum: DEVICE_ACTIONS }, value: {}, wifi_mac: { type: 'string' }, blocked: { type: 'boolean' } }, required: ['seconds', 'label'] },
+  },
+  {
+    name: 'block_wifi_device',
+    description: 'Block or unblock one device on the Wi-Fi router right now, by its mac from the "Wi-Fi devices" list in the snapshot. Unblocking is not allowed by voice.',
+    input_schema: { type: 'object', properties: { wifi_mac: { type: 'string' }, blocked: { type: 'boolean' } }, required: ['wifi_mac', 'blocked'] },
   },
   {
     name: 'remember',
@@ -268,6 +279,11 @@ class Assistant {
         online: d.online, needs: d.needs || undefined, can: d.caps, state: st, options: Object.keys(opts).length ? opts : undefined,
       }));
     }
+    const br = this.registry.get('eero-account');
+    if (br && br.state && Array.isArray(br.state.clients) && br.state.clients.length) {
+      lines.push('', 'Wi-Fi devices (can be blocked with block_wifi_device / do_later):');
+      for (const c of br.state.clients.slice(0, 80)) lines.push(JSON.stringify({ mac: c.mac, name: c.name, type: c.type || undefined, online: c.connected, blocked: c.paused || undefined }));
+    }
     lines.push('', 'Household memory (things you were told to remember):');
     const hh = household();
     if (!hh.length) lines.push('(nothing yet)');
@@ -365,6 +381,32 @@ class Assistant {
         await reg.action(dev.id, input.action, input.value === undefined ? null : input.value);
         const s = dev.state || {};
         return { done: describe(dev, input.action, input.value), state: { on: s.on, brightness: s.brightness, color: s.color, effect: s.effect, mode: s.mode, targetTemperature: s.targetTemperature, volume: s.volume } };
+      }
+      case 'do_later': {
+        if (!this.timers) throw new Error('Timers aren\'t available');
+        let step, said;
+        if (input.wifi_mac) {
+          const br = reg.get('eero-account');
+          if (!br) throw new Error('The router isn\'t connected');
+          if (!input.blocked && security.voiceBlocked(br, 'pauseClient', { paused: false })) throw new Error(security.VOICE_LOCKED_REPLY);
+          step = { deviceId: br.id, action: 'pauseClient', value: { mac: input.wifi_mac, paused: !!input.blocked } };
+          said = input.label + ' done.';
+        } else {
+          const dev = reg.get(input.device_id);
+          if (!dev) throw new Error('No such device ' + input.device_id);
+          if (security.voiceBlocked(dev, input.action, input.value === undefined ? null : input.value)) throw new Error(security.VOICE_LOCKED_REPLY);
+          step = { deviceId: dev.id, action: input.action || 'power', value: input.value === undefined ? (input.action ? null : false) : input.value };
+          said = input.label + ' done.';
+        }
+        const t = this.timers.addAction(input.seconds, input.label, { steps: [step], said });
+        return { done: 'Planned: ' + input.label + ' in ' + require('./timers').sayDuration(t.seconds), timer_id: t.id };
+      }
+      case 'block_wifi_device': {
+        const br = reg.get('eero-account');
+        if (!br) throw new Error('The router isn\'t connected');
+        if (!input.blocked && security.voiceBlocked(br, 'pauseClient', { paused: false })) throw new Error(security.VOICE_LOCKED_REPLY);
+        await reg.action(br.id, 'pauseClient', { mac: input.wifi_mac, paused: !!input.blocked });
+        return { done: input.blocked ? 'Blocked' : 'Unblocked' };
       }
       case 'remember': {
         const h = household();
