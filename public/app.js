@@ -2756,7 +2756,8 @@
       h += '<h3>Use it from your phone</h3><div class="sub">' + (sc.localIp ? 'Open <b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</b> on any phone or computer on your Wi-Fi.' : '') + '</div>' +
         '<h3>Updates</h3><label class="check-inline"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself (checks every 10 minutes, restarts in a few seconds when there is something new)</label>' +
         '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
-        '<p class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>';
+        '<p id="updLine" class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>';
+      setTimeout(updLine, 0);
     }
     var keep = [], el = $('setBody');
     for (var n = el; n && n !== document.body; n = n.parentElement) keep.push([n, n.scrollTop]);
@@ -2984,9 +2985,20 @@
       return api('POST', '/api/update').then(function (r) {
         toast(r.changed ? 'Updated. Restarting…' : 'Already up to date');
         if (r.changed) { closeSheets(); setTimeout(safeReload, 15000); }
-      }, fail).then(function () { b.disabled = false; b.textContent = 'Check for updates'; });
+      }, fail).then(function () { b.disabled = false; b.textContent = 'Check for updates'; updLine(); });
     }
   });
+  // "Version abc1234 · updated 5 min ago · last check 8 s ago" (or what went wrong).
+  function updLine() {
+    var el = $('updLine'); if (!el) return;
+    api('GET', '/api/update/status').then(function (u) {
+      var ago = function (t) { if (!t) return 'not yet'; var s = Math.round((Date.now() - t) / 1000); return s < 90 ? s + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; };
+      var e = $('updLine'); if (!e) return;
+      e.innerHTML = 'Wall Tablet Hub ' + esc(state.version) + (u.commit ? ' · version <b>' + esc(u.commit) + '</b>' : '') + ' · running for ' + ago(u.startedAt).replace(' ago', '') +
+        (u.updatedAt ? ' · updated ' + ago(u.updatedAt) : '') + ' · last check ' + ago(u.checkedAt) +
+        (u.checkOk === false ? '<br><b style="color:#d33">Can\'t get updates: ' + esc(u.error || 'unknown') + '</b>' : '') + (u.auto ? '' : '<br><b>Automatic updates are off.</b>');
+    }, function () {});
+  }
   var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vWake,#vAny', 'data-save-voice'],
     ['[data-gcal]', 'data-g-save'], ['#arloOff,#arloDirect,#arloOpen', 'data-save-arlo'], ['#chimeVol', 'data-save-chime'], ['#dimStart,#dimEnd,#theme,#dimLevel', 'data-save-general']];
   $('setBody').addEventListener('toggle', function (e) {

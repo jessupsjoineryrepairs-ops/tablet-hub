@@ -8,3 +8,5 @@ data/photos/
 data/live/
 data/models/
 .hub.pid
+.good-sha
+.bad-sha
