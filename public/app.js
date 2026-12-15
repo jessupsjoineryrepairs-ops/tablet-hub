@@ -1533,8 +1533,7 @@
   $('timerDone').addEventListener('click', stopTimerRing);
 
   // Photo slideshow (albums chosen in Settings → Home screen), crossfading between two layers.
-  var photoTimer = null, photoOrder = [], photoIdx = 0, photoFront = 'photoA';
-  function shuffle(a) { for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  var photoTimer = null, photoFront = 'photoA';
   // Photos far from the screen's shape would lose too much if filled in, so they are shown whole instead.
   function photoFocus(img, f) {
     var a = img.naturalWidth / Math.max(1, img.naturalHeight), sc = window.innerWidth / Math.max(1, window.innerHeight);
@@ -1800,7 +1799,6 @@
   });
 
   // Next events and the shopping count on the home page
-  function eventStart(e) { return e.allDay ? new Date(e.start + 'T00:00:00') : new Date(e.start); }
   function eventDay(e) { return e.allDay ? e.start : ymd(new Date(e.start)); }
   function renderToday() {
     var g = state.google, el = $('todayCard');

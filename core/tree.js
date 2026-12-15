@@ -3,7 +3,7 @@
 // copy it. The tree's current movie is read once from the lead string (frames of LED colours), boiled down
 // to one main colour per moment, and then played back on a clock. Nothing is sent to the tree except reads.
 
-const { rgbToHsv, hsvToRgb, rgbToHex, hexToRgb } = require('./color');
+const { rgbToHsv, hsvToRgb, rgbToHex } = require('./color');
 
 const STEP_MS = 900; // room lights change about once a second; faster only makes them stutter
 const FALLBACK = ['#ff0000', '#00c800', '#ffb000', '#ffffff'];
