@@ -716,8 +716,11 @@
 
   // ---------- Scan ----------
   $('scanBtn').addEventListener('click', function () { api('POST', '/api/scan').catch(function (e) { toast(e.message, true); }); });
+  setInterval(function () { if (state.scan && state.scan.running) renderScan(); }, 20000);
   function renderScan() {
     var s = state.scan || {};
+    // If the hub went quiet mid-scan (it restarted, or the last message was lost), don't spin for ever.
+    if (s.running && state.scanSeenAt && Date.now() - state.scanSeenAt > 300000) s = Object.assign({}, s, { running: false });
     $('scanBtn').className = 'icon-btn' + (s.running ? ' spinning' : '');
     $('scanBar').className = 'scan-bar' + (s.running || (s.message && Date.now() - (s.lastScan || 0) < 8000) ? '' : ' hidden');
     $('scanFill').style.width = (s.running ? (s.progress || 3) : 100) + '%';
@@ -3096,7 +3099,7 @@
     return fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) {
       state.devices = {};
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
-      state.timers = s.timers || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
+      state.timers = s.timers || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.scanSeenAt = Date.now(); state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {}; state.twinklyOthers = s.twinklyOthers || [];
       state.security = s.security || { pin: false };
       var firstVoice = !state.voice;
@@ -3137,7 +3140,7 @@
     on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said); });
     on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); });
     on(es, 'remove', function (d) { delete state.devices[d.id]; queueRender(); });
-    on(es, 'scan', function (s) { state.scan = s; renderScan(); if (!s.running) queueRender(); });
+    on(es, 'scan', function (s) { state.scan = s; state.scanSeenAt = Date.now(); renderScan(); if (!s.running) queueRender(); });
     on(es, 'accounts', function (a) { state.accounts = a; renderAccountsList(); });
     on(es, 'settings', function (s) { state.settings = s.settings; state.rooms = s.rooms; queueRender(); tick(); });
     on(es, 'automation', function (a) {

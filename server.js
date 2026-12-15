@@ -141,10 +141,20 @@ timers.on('action', async (t) => {
 });
 voice.on('settings', (v) => broadcast('voiceSettings', v));
 
+let scanSeq = 0;
 async function runScan() {
   if (scanState.running) return;
+  const mine = ++scanSeq;
   Object.assign(scanState, { running: true, progress: 0, message: 'Looking for devices…' });
   broadcast('scan', scanState);
+  // A scan that hangs (one device that never answers) must not spin forever or block the regular refreshes: give up after 4 minutes.
+  const guard = setTimeout(() => {
+    if (scanState.running && scanSeq === mine) {
+      console.warn('[scan] took too long, giving up on it');
+      Object.assign(scanState, { running: false, progress: 100, lastScan: Date.now(), message: 'The scan took too long and was stopped.' });
+      broadcast('scan', scanState);
+    }
+  }, 240000);
   try {
     const off = new Set(store.load().settings.offBrands || []);
     const using = Object.fromEntries(Object.entries(adapters).filter(([k, a]) => !off.has(a.name || k)));
@@ -176,8 +186,8 @@ async function runScan() {
     scanState.message = 'Scan failed: ' + e.message;
     console.error('[scan]', e);
   } finally {
-    Object.assign(scanState, { running: false, progress: 100, lastScan: Date.now() });
-    broadcast('scan', scanState);
+    clearTimeout(guard);
+    if (scanSeq === mine) { Object.assign(scanState, { running: false, progress: 100, lastScan: Date.now() }); broadcast('scan', scanState); }
   }
 }
 
