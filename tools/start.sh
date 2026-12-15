@@ -11,7 +11,9 @@ PORT="$INNER"
 FRONT=""
 stop_front() { [ -n "$FRONT" ] && kill "$FRONT" 2>/dev/null; }
 trap stop_front EXIT
-trap 'stop_front; [ -n "$NODE" ] && kill "$NODE" 2>/dev/null; exit 0' TERM INT HUP
+trap 'stop_front; [ -n "$NODE" ] && kill "$NODE" 2>/dev/null; exit 0' TERM INT
+# Closing or backgrounding the Termux window sends HUP: the supervisor must ignore it and keep the hub running.
+trap '' HUP
 TAKEOVER=0; [ "$1" = "takeover" ] && TAKEOVER=1
 if [ -f "$PIDF" ]; then
   OLD="$(cat "$PIDF")"
