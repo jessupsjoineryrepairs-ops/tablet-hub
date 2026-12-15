@@ -230,6 +230,24 @@ function saveToken(data) {
   store.save();
 }
 
+// When the borrowed web sign-in runs out, if the token says (JWT 'exp'). Logged so we can see how long Arlo gives us.
+function tokenExpiry(t) {
+  try { const p = JSON.parse(Buffer.from(String(t).split('.')[1], 'base64').toString()); return p.exp ? p.exp * 1000 : 0; } catch (e) { return 0; }
+}
+let lastKeepalive = 0;
+// Best effort: ask Arlo to treat the session as active (what its website does while open). Never throws.
+async function keepalive() {
+  const a = arloData();
+  if (!a.token || Date.now() - lastKeepalive < 20 * 60 * 1000) return;
+  lastKeepalive = Date.now();
+  const exp = tokenExpiry(a.token);
+  if (exp && !a.tokenExp) { a.tokenExp = exp; store.save(); }
+  console.log('[arlo] keepalive; sign-in ends ' + (exp ? new Date(exp).toISOString() : 'at an unknown time'));
+  const r = await auth('GET', '/api/validateAccessToken?data=' + Math.floor(Date.now() / 1000)).catch(e => ({ err: e.message }));
+  if (r && r.err) console.log('[arlo] keepalive: ' + r.err);
+  else if (r && r.token && r.token !== a.token) { a.token = r.token; store.save(); console.log('[arlo] sign-in renewed'); }
+}
+
 async function finishLogin() {
   const a = arloData();
   // Trust this tablet so the next login doesn't need a code (best effort).
@@ -367,6 +385,7 @@ module.exports = {
       devices = await api('GET', '/hmsweb/v2/users/devices?t=' + Date.now());
     } catch (e) { if (e.loggedOut && !arloData().token) dev.needs = 'account'; throw e; }
     dev.needs = null;
+    keepalive().catch(() => {});
     const children = [];
     // When each camera last recorded (motion), from the last two days of the library.
     const lastMotion = {};
