@@ -405,7 +405,10 @@ module.exports = {
     };
     const r = await api('POST', '/hmsweb/users/devices/startStream', body, { xcloudId: c.xCloudId || '' });
     const url = r && r.url;
-    if (!url) throw new Error('Arlo didn\'t start the stream (the camera may be asleep or offline)');
+    if (!url) {
+      console.log('[arlo] startStream gave no address for ' + (dev.name || c.deviceId) + ': ' + JSON.stringify(r || null).slice(0, 300));
+      throw new Error('Arlo didn\'t start the stream (the camera may be asleep or offline)');
+    }
     return { url: url.replace(/^rtsp:\/\//i, 'rtsps://') };
   },
 

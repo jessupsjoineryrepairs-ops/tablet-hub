@@ -2061,8 +2061,12 @@
     if (key === wall.key) { updateWallLabels(cams); return; }
     stopWall();
     wall.key = key;
+    // A doorbell gets the whole left half; every other camera is stacked on the right half.
+    var bell = cams.filter(function (d) { return has(d, 'doorbell'); })[0];
+    if (bell) cams = [bell].concat(cams.filter(function (d) { return d !== bell; }));
     var n = cams.length + (arloTile ? 1 : 0);
     var g = gridFor(n), el = $('camWall');
+    if (bell && n > 1) g = { cols: 2, rows: n - 1 };
     el.style.gridTemplateColumns = 'repeat(' + g.cols + ', 1fr)';
     el.style.gridTemplateRows = 'repeat(' + g.rows + ', 1fr)';
     if (!n) {
@@ -2070,10 +2074,11 @@
       return;
     }
     el.innerHTML = cams.map(function (d) {
-      return '<div class="cam-tile" data-wall="' + esc(d.id) + '"><img data-snap="' + esc(d.id) + '" alt="">' +
+      var pos = bell && d === bell && n > 1 ? ' style="grid-column:1;grid-row:1 / span ' + g.rows + '"' : (bell && n > 1 ? ' style="grid-column:2"' : '');
+      return '<div class="cam-tile" data-wall="' + esc(d.id) + '"' + pos + '><img data-snap="' + esc(d.id) + '" alt="">' +
         '<div class="cam-name"></div><div class="cam-msg hidden"></div>' +
-        (isBattery(d) && canLive(d) && !wall.arloLive[d.id] ? '<button class="go-live" data-golive="' + esc(d.id) + '">▶ Live</button>' : '') + '</div>';
-    }).join('') + (offer ? '<div class="cam-tile arlo-web arlo-offer"><span class="arlo-logo">arlo</span>' +
+        (isBattery(d) && canLive(d) && !wall.arloLive[d.id] ? '<button class="go-live" data-golive="' + esc(d.id) + '">▶ Tap for live view</button>' : '') + '</div>';
+    }).join('') + (offer ? '<div class="cam-tile arlo-web arlo-offer"' + (bell && n > 1 ? ' style="grid-column:2"' : '') + '><span class="arlo-logo">arlo</span>' +
       '<span class="arlo-text">See all your Arlo cameras right here</span><span class="arlo-sub">Log in to Arlo once with the email and password from the Arlo app.</span>' +
       '<span class="arlo-btns"><button class="btn primary big" data-arlo-link>Link Arlo cameras</button><button class="btn" data-arlo-web>Open Arlo\'s website instead</button></span></div>'
       : arloTile ? '<button class="cam-tile arlo-web" data-arlo-web><span class="arlo-logo">arlo</span>' +
@@ -2088,7 +2093,8 @@
         wall.players[d.id] = play(tile, d.id, 'sub', function (s, msg) {
           var m = tile.querySelector('.cam-msg');
           tile.setAttribute('data-state', s);
-          if (s === 'live') { m.className = 'cam-msg hidden'; img.style.visibility = 'hidden'; }
+          if (s === 'starting' && !m.textContent.length) { m.className = 'cam-msg'; m.textContent = 'Starting live view… (up to 20 seconds)'; }
+          else if (s === 'live') { m.className = 'cam-msg hidden'; m.textContent = ''; img.style.visibility = 'hidden'; }
           else if (s === 'error') { m.className = 'cam-msg'; m.textContent = msg; }
           updateWallLabels(wallCameras());
         });
@@ -2128,6 +2134,9 @@
     wall.arloLive[id] = setTimeout(function () { delete wall.arloLive[id]; if (state.page === 'cameras') renderWall(); }, ms || 3 * 60000);
     if (state.page === 'cameras') renderWall();
   }
+  // The home icon at the top left always goes to the Home page.
+  var brandMark = document.querySelector('.brand-mark');
+  if (brandMark) { brandMark.style.cursor = 'pointer'; brandMark.addEventListener('click', function () { go('home'); }); }
   $('camWall').addEventListener('click', function (e) {
     if (e.target.closest('[data-arlo-link]')) { location.href = '/arlo-link.html'; return; }
     if (e.target.closest('[data-arlo-login]')) return openAccount('arlo');
