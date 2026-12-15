@@ -31,6 +31,14 @@ function tlsNote() {
   return tlsCache;
 }
 
+// Termux's ffmpeg often can't find the system certificates on its own, so rtsps:// (Arlo) fails with
+// "certificate verify failed". Point it at Termux's bundle; only if there is none (or it still fails) skip the check.
+function caFile() {
+  const list = [process.env.SSL_CERT_FILE, process.env.PREFIX && process.env.PREFIX + '/etc/tls/cert.pem', '/data/data/com.termux/files/usr/etc/tls/cert.pem',
+    '/etc/ssl/certs/ca-certificates.crt', '/etc/ssl/cert.pem'].filter(Boolean);
+  return list.find((f) => { try { return fs.statSync(f).isFile(); } catch (e) { return false; } }) || null;
+}
+
 const safe = (s) => String(s).replace(/[^a-z0-9_-]/gi, '_');
 
 class Live extends EventEmitter {
@@ -114,6 +122,10 @@ class Live extends EventEmitter {
     fs.mkdirSync(s.dir, { recursive: true });
     const isRtsp = /^rtsps?:/i.test(src.url);
     const args = ['-hide_banner', '-loglevel', 'verbose', '-nostdin'];
+    if (/^rtsps:/i.test(src.url)) {
+      const ca = caFile();
+      if (ca && !s.insecure) args.push('-ca_file', ca); else args.push('-tls_verify', '0');
+    }
     if (isRtsp) args.push('-rtsp_transport', 'tcp', '-timeout', '10000000', '-user_agent', 'LibVLC/3.0.18 (LIVE555 Streaming Media v2016.11.28)'); // some cloud cameras (Arlo) are fussy about who is asking
     else args.push('-re'); // a recording served over http: play it at real speed
     args.push('-fflags', '+genpts', '-i', src.url, '-map', '0:v:0', '-c:v', 'copy', '-an',
@@ -149,6 +161,7 @@ class Live extends EventEmitter {
       // Say where it was trying to go (no tokens) and whether this ffmpeg can do secure streams at all.
       const where = (/^(\w+):\/\/(?:[^/@]*@)?([^/?]+)/.exec(src.url) || []).slice(1).join('://');
       clean += ' [' + (where || 'no address') + '; ' + tlsNote() + ']';
+      if (/certificate verify failed|unable to get local issuer/i.test(err) && !s.insecure) { s.insecure = true; console.log('[live] ' + s.devId + ' certificate check failed, retrying without it'); }
       const why = /401|Unauthorized/i.test(err) ? 'Wrong camera username or password'
         : /Connection refused|timed out|No route/i.test(err) ? 'Can\'t reach the camera' : 'The camera stopped sending video' + (clean ? ' (' + clean + ')' : '');
       this._failed(s, why);
