@@ -79,3 +79,21 @@ test('opens streaming apps on a TV by name', async () => {
   await assert.rejects(m.handle('open disney plus on the garage tv'), /can't find a TV called garage tv/);
   assert.strictEqual(require('../core/apps').appId('Prime Video'), 'prime');
 });
+
+test('"the TV" picks the real TV over a Fire Stick; names and rooms both work', async () => {
+  process.env.HUB_DATA_DIR = process.env.HUB_DATA_DIR || '/tmp/hub-media-test';
+  const { Media } = require('../core/media');
+  const sent = [];
+  const m = new Media(8099);
+  m.registry = {
+    list: () => [
+      { id: 'lg', name: 'LG OLED', kind: 'tv', adapter: 'lgtv', room: 'Living room', caps: ['apps'] },
+      { id: 'ft', name: 'Fire TV', kind: 'tv', adapter: 'firetv', room: 'Living room', caps: ['apps'] },
+    ],
+    action: async (id, a, v) => { sent.push([id, v]); },
+  };
+  await m.handle('open netflix on the tv');
+  await m.handle('open netflix on the living room tv');
+  await m.handle('open netflix on the fire stick');
+  assert.deepStrictEqual(sent, [['lg', 'netflix'], ['lg', 'netflix'], ['ft', 'netflix']]);
+});

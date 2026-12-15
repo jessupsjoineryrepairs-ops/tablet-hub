@@ -44,7 +44,7 @@
     KEY_HOME: 'Home', KEY_RETURN: 'Back', KEY_UP: '▲', KEY_DOWN: '▼', KEY_LEFT: '◀', KEY_RIGHT: '▶', KEY_ENTER: 'OK',
     KEY_PLAY: 'Play', KEY_PAUSE: 'Pause', KEY_SOURCE: 'Source',
     Power: 'Power', VolumeUp: 'Vol +', VolumeDown: 'Vol −', VolumeMute: 'Mute', Home: 'Home', Back: 'Back',
-    Up: '▲', Down: '▼', Left: '◀', Right: '▶', Select: 'OK', Play: 'Play/Pause',
+    Up: '▲', Down: '▼', Left: '◀', Right: '▶', Select: 'OK', Play: 'Play/Pause', Mute: 'Mute', Pause: 'Pause', Menu: 'Menu',
   };
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -405,6 +405,9 @@
         h += '<h3>Remote</h3><div class="remote">' + d.info.keys.map(function (k) {
           return '<button data-act="key" data-val="' + esc(k) + '">' + esc(REMOTE_LABELS[k] || k) + '</button>';
         }).join('') + '</div>';
+      }
+      if (d.state && d.state.inputs && d.state.inputs.length) {
+        h += '<h3>Input</h3><div class="row">' + d.state.inputs.map(function (i) { return '<button class="btn' + (i.connected ? '' : ' muted') + '" data-act="input" data-val="' + esc(i.id) + '">' + esc(i.label) + '</button>'; }).join('') + '</div>';
       }
       if (has(d, 'apps') && d.info && d.info.apps) {
         var APPN = { netflix: 'Netflix', youtube: 'YouTube', prime: 'Prime Video', disney: 'Disney+', spotify: 'Spotify' };

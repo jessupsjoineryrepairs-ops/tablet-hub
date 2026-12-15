@@ -41,7 +41,7 @@ The phone never dims at night and doesn't listen for "Hey Nova"; only the wall t
 | Plugs and switches | **Tapo plugs** (P100/P105/P110 with power use), TP-Link Kasa old and new (incl. power strips), Shelly, Tasmota, WiZ |
 | Heat pumps / air con | **Sensibo** (on/off, mode, temperature, fan, swing, "off in…" timer, room temperature and humidity; uses Sensibo's official online API with an API key) |
 | Speakers | Sonos, Google/Nest speakers, Chromecast |
-| TVs | Samsung (2016+), Roku and Roku TVs, Chromecast / Google TV |
+| TVs | Samsung (2016+), LG webOS, Fire TV / Fire Stick, Roku and Roku TVs, Chromecast / Google TV |
 | Cameras | **Arlo** cameras and doorbell through Arlo's own page (Cameras tab), live video from any camera with RTSP: **Tapo**, Reolink, Eufy (RTSP on), Hikvision, Dahua/Amcrest, most ONVIF cameras |
 
 \* Govee and Yeelight: switch on **LAN Control** in their app first.
@@ -201,6 +201,12 @@ Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on
 - **Speakers and TVs with Spotify or Chromecast built in** show up in Spotify's device list once opened: "Hey Nova, play Abba on the living room TV", or *Play on* in the Music tab.
 - **Netflix, Prime Video, Disney+** are tiles in the app drawer. Pick *This tablet* or a Samsung/Roku TV, and the hub opens the app on that TV (then use the remote buttons in the TV's tile). "Hey Nova, open Netflix on the living room TV" does the same. Netflix stopped letting phones and tablets cast to most TVs in late 2025, so it can't play from the tablet to a TV; YouTube still casts from the YouTube app's own cast icon. Chromecast / Google TV: open Netflix with its own remote.
 - Opening apps on a Samsung TV is best effort (Samsung's app ids differ between models).
+
+### LG TV and Fire TV
+
+- **LG (webOS, 2014 or newer):** found automatically. The first time you press a button in its tile, or say "open Netflix on the TV", the TV shows **Allow Wall Tablet Hub?**: choose Allow with the LG remote (once). Then power off, volume, mute, the arrow/OK/back/home buttons, input (HDMI 1, 2…) and apps (Netflix, YouTube, Prime Video, Disney+, Spotify) all work. To switch it *on* from the hub, turn on TV Settings → General → Devices → External Devices → TV On With Mobile → *Turn on via Wi-Fi*, and let the hub see the TV on once so it learns its address.
+- **Fire TV / Fire Stick:** controlled with `adb` over Wi-Fi (installed with the hub; an older hub installs it itself the first time, about a minute). On the Fire TV: Settings → My Fire TV → About → select the device name 7 times, then Settings → My Fire TV → Developer options → **ADB debugging ON**. The first time, the TV asks "Allow USB debugging?": choose **Always allow**. Then wake/sleep, the remote buttons and opening apps work. Volume only works if the stick controls the TV by HDMI-CEC.
+- "Hey Nova, open Netflix on the TV" picks the real TV over a stick; say "on the Fire Stick" for the stick.
 
 ## Setting up particular devices
 

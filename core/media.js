@@ -403,7 +403,17 @@ class Media extends EventEmitter {
       if (m.device) {
         const w = norm(m.device);
         const tvs = (this.registry ? this.registry.list() : []).filter((d) => d.kind === 'tv' && !d.hidden && (d.caps || []).indexOf('apps') >= 0);
-        const tv = tvs.find((d) => norm(d.name) === w) || tvs.find((d) => norm(d.name).indexOf(w) >= 0 || w.indexOf(norm(d.name)) >= 0) || (/^(tv|telly|television)$/.test(w) && tvs.length === 1 ? tvs[0] : null);
+        const names = (d) => [norm(d.name), d.room ? norm(d.room + ' tv') : ''].filter(Boolean);
+        const sticks = /fire ?(tv|stick)|firestick|amazon/.test(w);
+        let tv = tvs.find((d) => names(d).indexOf(w) >= 0) || tvs.find((d) => names(d).some((n) => n.indexOf(w) >= 0 || w.indexOf(n) >= 0));
+        if (!tv && sticks) tv = tvs.find((d) => d.adapter === 'firetv');
+        if (!tv && /^(tv|telly|television)$/.test(w)) {
+          // plain "the TV": the real TV beats a stick plugged into it; if still unclear, ask
+          const real = tvs.filter((d) => d.adapter !== 'firetv');
+          const pool = real.length ? real : tvs;
+          if (pool.length === 1) tv = pool[0];
+          else if (pool.length > 1) throw plain('Which TV? ' + pool.map((d) => d.name).join(' or ') + '.');
+        }
         if (!tv) throw plain('I can\'t find a TV called ' + m.device + ' that I can open apps on.');
         await this.registry.action(tv.id, 'app', id);
         return { reply: 'Opening ' + a.name + ' on the ' + tv.name + '.' };

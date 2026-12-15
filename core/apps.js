@@ -9,11 +9,11 @@ const { execFile } = require('child_process');
 
 // Streaming apps: tablet package, and the ids the TV's own app store uses.
 const APPS = {
-  netflix: { name: 'Netflix', pkg: 'com.netflix.mediaclient', roku: '12', samsung: ['11101200001', '3201907018807'] },
-  youtube: { name: 'YouTube', pkg: 'com.google.android.youtube', roku: '837', samsung: ['111299001912'] },
-  prime: { name: 'Prime Video', pkg: 'com.amazon.avod.thirdpartyclient', roku: '13', samsung: ['3201512006785'] },
-  disney: { name: 'Disney+', pkg: 'com.disney.disneyplus', roku: '291097', samsung: ['3201901017640'] },
-  spotify: { name: 'Spotify', pkg: 'com.spotify.music', roku: '22297', samsung: ['3201606009684'] },
+  netflix: { name: 'Netflix', pkg: 'com.netflix.mediaclient', roku: '12', samsung: ['11101200001', '3201907018807'], lg: 'netflix', firetv: 'com.netflix.ninja' },
+  youtube: { name: 'YouTube', pkg: 'com.google.android.youtube', roku: '837', samsung: ['111299001912'], lg: 'youtube.leanback.v4', firetv: 'com.amazon.firetv.youtube' },
+  prime: { name: 'Prime Video', pkg: 'com.amazon.avod.thirdpartyclient', roku: '13', samsung: ['3201512006785'], lg: 'amazon', firetv: 'com.amazon.avod' },
+  disney: { name: 'Disney+', pkg: 'com.disney.disneyplus', roku: '291097', samsung: ['3201901017640'], lg: 'com.disney.disneyplus-prod', firetv: 'com.disney.disneyplus' },
+  spotify: { name: 'Spotify', pkg: 'com.spotify.music', roku: '22297', samsung: ['3201606009684'], lg: 'spotify-beehive', firetv: 'com.spotify.tv.android' },
 };
 const PANELS = { bluetooth: 'android.settings.BLUETOOTH_SETTINGS', sound: 'android.settings.SOUND_SETTINGS', wifi: 'android.settings.WIFI_SETTINGS' };
 const ALIASES = { 'disney plus': 'disney', 'disney+': 'disney', disneyplus: 'disney', 'prime video': 'prime', 'amazon prime': 'prime', 'amazon prime video': 'prime', amazon: 'prime' };
