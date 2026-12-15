@@ -538,7 +538,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end('<!doctype html><meta name=viewport content="width=device-width"><body style="font:18px sans-serif;padding:30px;color:#18212b">' + msg + '</body>');
     }
-    m = /^\/api\/google\/(settings|signin|signout|refresh|event|event-delete|shop-add|shop-done|shop-remove|shop-clear)$/.exec(p);
+    m = /^\/api\/google\/(settings|signin|signout|refresh|event|event-delete|shop-add|shop-done|shop-remove|shop-clear|mail-refresh)$/.exec(p);
     if (p === '/api/google/mail' && req.method === 'GET') {
       try { return send(res, 200, { ok: true, message: await google.getMessage(u.searchParams.get('id')) }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
@@ -551,6 +551,7 @@ const server = http.createServer(async (req, res) => {
           case 'signin': out.url = google.authUrl(); break;
           case 'signout': google.signOut(); break;
           case 'refresh': await google.refreshAll(); break;
+          case 'mail-refresh': await google.refreshMail(); break;
           case 'event': out.event = await google.addEvent(body); break;
           case 'event-delete': await google.deleteEvent(String(body.calendarId), String(body.id)); break;
           case 'shop-add': out.added = await google.addItems(Array.isArray(body.items) ? body.items : [body.title]); break;
