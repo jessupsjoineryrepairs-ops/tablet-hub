@@ -33,7 +33,7 @@ const images = new Map(); // camera id -> { url, at, jpeg }
 
 // Doorbell presses and motion. The server listens: events.on('doorbell' | 'motion', hubDeviceId)
 const events = new EventEmitter();
-const mq = { client: null, topics: [], token: null, deviceIds: new Map(), status: 'off', error: null };
+const mq = { client: null, topics: [], token: null, deviceIds: new Map(), status: 'off', error: null, seen: 0, count: 0 };
 const lastEvent = new Map(); // `${kind}:${id}` -> time, to ignore repeats
 
 function hubId(arloId) { return 'arlo-' + String(arloId).toLowerCase(); }
@@ -45,6 +45,13 @@ function handleMessage(msg) {
   const m = /^(cameras|doorbells|devices)\/(.+)$/.exec(res);
   if (m && msg.properties) found.push([m[2], msg.properties]);
   if (res === 'devices' && msg.devices) for (const id of Object.keys(msg.devices)) found.push([id, msg.devices[id]]);
+  // Some doorbell notices come as "basestation" (or another resource) with the device named in from/deviceId.
+  if (!found.length && msg.properties && (msg.from || msg.deviceId)) {
+    const who = String(msg.deviceId || msg.from).split('_').pop();
+    if (mq.deviceIds.has(who)) found.push([who, msg.properties]);
+  }
+  if (mq.seen < 40) { mq.seen++; console.log('[arlo] event ' + res + (msg.properties ? ' {' + Object.keys(msg.properties).join(',') + '}' : '')); }
+  mq.count++;
   for (const [arloId, props] of found) {
     const id = mq.deviceIds.get(String(arloId)) || hubId(arloId);
     const fire = (kind) => {
@@ -53,7 +60,8 @@ function handleMessage(msg) {
       lastEvent.set(k, Date.now());
       events.emit(kind, id);
     };
-    if (props.buttonPressed === true) fire('doorbell');
+    // Arlo only says "buttonPressed" (there is no "released"), so its presence is the press.
+    if ('buttonPressed' in props && props.buttonPressed !== false) fire('doorbell');
     if (props.motionDetected === true) fire('motion');
   }
 }
@@ -375,7 +383,7 @@ module.exports = {
         });
       }
     }
-    dev.state = { cameras: children.filter((c) => c.kind === 'camera').length, events: mq.status };
+    dev.state = { cameras: children.filter((c) => c.kind === 'camera').length, events: mq.status, eventCount: mq.count, eventError: mq.error };
     try { connectEvents(devices); } catch (e) { mq.error = e.message; }
     return children;
   },
