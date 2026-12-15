@@ -173,6 +173,61 @@
       });
   }
 
+
+  // ---------- Colour wheel: every colour, plus hue and saturation sliders ----------
+  function hexHS(hex) {
+    var m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return { h: 30, s: 0 };
+    var n = parseInt(m[1], 16), r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+    var mx = Math.max(r, g, b), mn = Math.min(r, g, b), df = mx - mn, h = 0;
+    if (df) { h = mx === r ? ((g - b) / df) % 6 : mx === g ? (b - r) / df + 2 : (r - g) / df + 4; h *= 60; if (h < 0) h += 360; }
+    return { h: h, s: mx ? df / mx : 0 };
+  }
+  function hsHex(h, s) {
+    var c = s, x = c * (1 - Math.abs(((h / 60) % 2) - 1)), m = 1 - c;
+    var i = Math.floor(((h % 360) + 360) % 360 / 60);
+    var t = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][i];
+    return '#' + t.map(function (v) { return ('0' + Math.round((v + m) * 255).toString(16)).slice(-2); }).join('');
+  }
+  var wheelBusy = false;
+  function knobPos(h, s) { var a = h * Math.PI / 180 - Math.PI / 2; return [50 + s * 50 * Math.cos(a), 50 + s * 50 * Math.sin(a)]; }
+  function colourHtml(s) {
+    var hs = hexHS(s.color || '#ffb347'), kp = knobPos(hs.h, hs.s);
+    return '<h3>Colour</h3><div class="cwheel" data-wheel><div class="cknob" style="left:' + kp[0] + '%;top:' + kp[1] + '%;background:' + hsHex(hs.h, hs.s) + '"></div></div>' +
+      '<div class="cslide-l">Hue</div><input type="range" class="cs hue" min="0" max="360" value="' + Math.round(hs.h) + '" data-hs="h">' +
+      '<div class="cslide-l">Saturation</div><input type="range" class="cs sat" min="0" max="100" value="' + Math.round(hs.s * 100) + '" data-hs="s" style="--c:' + hsHex(hs.h, 1) + '">' +
+      '<div class="swatches quick">' + COLORS.map(function (c) {
+        return '<button style="background:' + c + ';--c:' + c + '" data-act="color" data-val="' + c + '" aria-label="' + c + '"></button>';
+      }).join('') + '</div>';
+  }
+  function wheelSet(root, h, sat, send) {
+    var hex = hsHex(h, sat), kp = knobPos(h, sat), k = root.querySelector('.cknob');
+    if (k) { k.style.left = kp[0] + '%'; k.style.top = kp[1] + '%'; k.style.background = hex; }
+    var hi = root.querySelector('[data-hs="h"]'), si = root.querySelector('[data-hs="s"]');
+    if (hi && document.activeElement !== hi) hi.value = Math.round(h);
+    if (si) { if (document.activeElement !== si) si.value = Math.round(sat * 100); si.style.setProperty('--c', hsHex(h, 1)); }
+    if (send) slideSend(state.openId, 'color', hex);
+  }
+  function wheelPoint(e, w) {
+    var r = w.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+    var h = Math.atan2(dy, dx) * 180 / Math.PI + 90; if (h < 0) h += 360;
+    return { h: h, s: Math.min(1, Math.sqrt(dx * dx + dy * dy) / (r.width / 2)) };
+  }
+  (function () {
+    var sb = $('sheetBody'), cur = null;
+    sb.addEventListener('pointerdown', function (e) {
+      var w = e.target.closest('[data-wheel]'); if (!w) return;
+      cur = w; wheelBusy = true; try { w.setPointerCapture(e.pointerId); } catch (x) {}
+      var p = wheelPoint(e, w); wheelSet(sb, p.h, p.s, true); e.preventDefault();
+    });
+    sb.addEventListener('pointermove', function (e) { if (!cur) return; var p = wheelPoint(e, cur); wheelSet(sb, p.h, p.s, true); });
+    var end = function () { if (cur) { cur = null; setTimeout(function () { wheelBusy = false; }, 600); } };
+    sb.addEventListener('pointerup', end); sb.addEventListener('pointercancel', end);
+    sb.addEventListener('input', function (e) {
+      var t = e.target; if (!(t.getAttribute && t.getAttribute('data-hs'))) return;
+      wheelSet(sb, Number(sb.querySelector('[data-hs="h"]').value), Number(sb.querySelector('[data-hs="s"]').value) / 100, true);
+    });
+  })();
+
   // ---------- Toast ----------
   var toastTimer;
   function toast(msg, bad) {
@@ -431,6 +486,7 @@
     // Don't rebuild while someone is typing or dragging a slider.
     var active = document.activeElement;
     if (!first && active && $('sheetBody').contains(active) && /INPUT|TEXTAREA|SELECT/.test(active.tagName)) return;
+    if (!first && wheelBusy) return;
     var s = d.state || {};
     var h = '<h2>' + esc(d.name) + '</h2><div class="sub">' + esc(d.brand) + (d.info && d.info.model ? ' · ' + esc(d.info.model) : '') + ' · ' + esc(statusText(d)) + '</div>';
 
@@ -477,9 +533,7 @@
         h += '<h3>Brightness</h3><input type="range" min="1" max="100" value="' + (s.brightness || 50) + '" style="--p:' + (s.brightness || 50) + '%" data-range="brightness"><div class="range-val">' + (s.brightness || 50) + '%</div>';
       }
       if (has(d, 'color')) {
-        h += '<h3>Colour</h3><div class="swatches">' + COLORS.map(function (c) {
-          return '<button style="background:' + c + ';--c:' + c + '" data-act="color" data-val="' + c + '" class="' + (s.color === c ? 'sel' : '') + '" aria-label="' + c + '"></button>';
-        }).join('') + '<input type="color" data-color value="' + (s.color || '#ffb347') + '"></div>';
+        h += colourHtml(s);
       }
       if (has(d, 'effects') && s.effects && s.effects.length) {
         h += '<h3>Effects</h3><div class="fx-grid">' + s.effects.map(function (e) {
@@ -581,6 +635,10 @@
     if (a === 'pair') {
       b.disabled = true; b.textContent = 'Pairing…';
       return act(id, 'pair').then(function () { toast('Paired'); closeSheets(); }, function () { renderSheet(true); });
+    }
+    if (a === 'effect' && state.devices[id]) {
+      // Tick it straight away and keep it ticked; the light confirms a moment later.
+      var dd = state.devices[id]; dd.state = Object.assign({}, dd.state, { on: true, effect: v }); renderSheet(true);
     }
     act(id, a, v);
   });
@@ -1468,8 +1526,7 @@
     // Internet groups without a room get their own card instead of "No room yet".
     var net = devs.filter(function (d) { return !d.room && d.kind === 'internet'; });
     if (net.length) out.push({ id: 'net', name: 'Internet', devs: net });
-    var none = devs.filter(function (d) { return !d.room && d.kind !== 'internet'; });
-    if (none.length) out.push({ id: '-', name: 'No room yet', devs: none });
+    // Devices with no room only show under Everything (no "No room yet" card).
     out.push({ id: '*', name: 'Everything', devs: devs });
     return out;
   }
@@ -1981,7 +2038,7 @@
     }
     if (e.target.closest('[data-room-rm]')) {
       var gone = state.room;
-      if (!window.confirm('Remove the room "' + gone + '"? Its devices move to "No room yet".')) return;
+      if (!window.confirm('Remove the room "' + gone + '"? Its devices are left without a room.')) return;
       var moved = visibleDevices().filter(function (d) { return d.room === gone; });
       return api('POST', '/api/settings', { rooms: state.rooms.filter(function (x) { return x !== gone; }) })
         .then(function () { return Promise.all(moved.map(function (d) { return act(d.id, 'room', ''); })); })

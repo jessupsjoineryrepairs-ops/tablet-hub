@@ -1127,3 +1127,16 @@ body:not(.night) .gcard { background: var(--card); border-color: var(--line); bo
 .voice-pill.listen .vp-dot::after { content: ''; position: absolute; inset: 9px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.95), rgba(255,255,255,.15) 60%, transparent 72%); animation: orbSpin 6s linear infinite reverse; }
 @keyframes orbBreathe { 0%, 100% { transform: scale(.88); } 50% { transform: scale(1.08); } }
 @keyframes orbSpin { to { transform: rotate(360deg); } }
+
+/* Colour wheel */
+.cwheel { position: relative; width: min(300px, 80%); aspect-ratio: 1; margin: 6px auto 14px; border-radius: 50%; touch-action: none; cursor: crosshair;
+  background: radial-gradient(circle closest-side, #fff, rgba(255,255,255,0)), conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  box-shadow: 0 4px 16px rgba(0,0,0,.25), inset 0 0 0 3px rgba(255,255,255,.8); }
+.cknob { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; border: 4px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.6); pointer-events: none; }
+.cslide-l { font-size: 13px; font-weight: 700; color: var(--muted); margin-top: 6px; }
+input[type=range].cs::-webkit-slider-runnable-track { height: 18px; border-radius: 9px; }
+input[type=range].cs.hue::-webkit-slider-runnable-track { background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+input[type=range].cs.sat::-webkit-slider-runnable-track { background: linear-gradient(90deg, #fff, var(--c, #f00)); }
+input[type=range].cs::-webkit-slider-thumb { margin-top: -8px; }
+.swatches.quick { margin-top: 12px; }
+.swatches.quick button { width: 40px; height: 40px; border-radius: 20px; }
