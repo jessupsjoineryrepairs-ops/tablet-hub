@@ -174,14 +174,23 @@ async function withFanAuto(dev, fn, timeout) {
 
 const topic = (dev, t) => dev.config.type + '/' + dev.config.serial + '/' + t;
 
+// Which topic root a fan uses (its model code: 438, 438E, 438K...) isn't always what we guessed. Listen on every root for
+// this serial, ask on the likely ones, and remember the root the fan actually answers on.
 function readState(dev) {
+  const cfg = dev.config || {};
+  const roots = [cfg.type, '438', '438E', '438K', '438M', '520', '358', '358K', '527', '664', '475', '455'].filter((r, i, l) => r && l.indexOf(r) === i);
   return withFanAuto(dev, (client, finish) => {
     client.on('message', (t, buf) => {
       let m; try { m = JSON.parse(buf.toString()); } catch (e) { return; }
-      if (m.msg === 'CURRENT-STATE' || m.msg === 'STATE-CHANGE') finish(null, m);
+      if (m.msg === 'CURRENT-STATE' || m.msg === 'STATE-CHANGE') {
+        const root = String(t).split('/')[0];
+        if (root && root !== 'status') { dev.config = Object.assign({}, dev.config, { type: root, typeFound: true }); dev.info = Object.assign({}, dev.info, { link: LINK_TYPES.includes(root) }); }
+        finish(null, m);
+      }
     });
-    client.subscribe(topic(dev, 'status/current'), () => {
-      client.publish(topic(dev, 'command'), JSON.stringify({ msg: 'REQUEST-CURRENT-STATE', time: new Date().toISOString() }));
+    client.subscribe(['+/' + cfg.serial + '/status/current', topic(dev, 'status/current')], () => {
+      const ask = JSON.stringify({ msg: 'REQUEST-CURRENT-STATE', time: new Date().toISOString() });
+      for (const r of roots) client.publish(r + '/' + cfg.serial + '/command', ask);
     });
   });
 }
@@ -276,7 +285,7 @@ module.exports = {
     if (k) {
       dev.config = Object.assign({}, dev.config, { mqttPass: k.pass });
       // The Dyson account knows the model exactly; the fan's network name can be ambiguous. The topics start with it.
-      if (k.type && String(k.type) !== String(dev.config.type)) { dev.config.type = String(k.type); dev.info = Object.assign({}, dev.info, { link: LINK_TYPES.includes(String(k.type)) }); }
+      if (!dev.config.typeFound && k.type && String(k.type) !== String(dev.config.type)) { dev.config.type = String(k.type); dev.info = Object.assign({}, dev.info, { link: LINK_TYPES.includes(String(k.type)) }); }
       // Earlier versions called it "Dyson fan" or used the name from the Dyson app ("Master bedroom"): it is just "Dyson".
       if (dev.name === k.name || dev.name === 'Dyson fan') dev.name = 'Dyson';
       if (dev.defaultName === k.name || dev.defaultName === 'Dyson fan') dev.defaultName = 'Dyson';
