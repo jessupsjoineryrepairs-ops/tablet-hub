@@ -262,6 +262,27 @@
   }
 
   // Device tile: a big power button and a "colour / adjust" button.
+  // Devices as a clean table: icon and name, status, a toggle, and the settings button.
+  function deviceRowHtml(d) {
+    if (d.kind === 'camera' && !d.needs) return tileHtml(d);
+    var on = isOn(d), cls = 'drow k-' + d.kind + (on ? ' on' : '') + (!d.online ? ' offline' : '') + (d.needs ? ' attention' : '');
+    var style = '';
+    if (on && d.state.color && d.state.color !== '#ffffff') { var c = rgb(d.state.color); style = ' style="--accent:rgb(' + c.join(',') + ')"'; }
+    var m = moreLabel(d);
+    var stat = d.needs ? 'Needs attention' : !d.online ? 'Offline' : has(d, 'onoff') ? (on ? 'On' : 'Off') : '';
+    return '<div class="' + cls + '"' + style + '><button class="main" data-tap="' + esc(d.id) + '"><span class="ic">' + icon(d.kind) + '</span>' +
+      '<span class="nm"><b>' + esc(d.name) + '</b><small>' + esc(statusText(d)) + '</small></span></button>' +
+      '<span class="dstat">' + (stat ? '<i></i>' + stat : '') + '</span>' +
+      (has(d, 'onoff') && !d.needs ? '<button class="tog" data-tap="' + esc(d.id) + '" aria-label="Switch ' + esc(d.name) + '"><span></span></button>' : '<span class="tog-gap"></span>') +
+      '<button class="more" data-more="' + esc(d.id) + '">' + icon(m[0]) + '<span>' + m[1] + '</span></button></div>';
+  }
+  function deviceTable(items) {
+    var cams = items.filter(function (d) { return d.kind === 'camera' && !d.needs; }), rest = items.filter(function (d) { return !(d.kind === 'camera' && !d.needs); });
+    var active = rest.filter(function (d) { return isOn(d); }).length;
+    return (rest.length ? '<div class="dtable"><div class="dhead"><span>Devices overview <em>' + active + ' active</em></span></div>' +
+      '<div class="dcols"><span>Device</span><span>Status</span><span>Control</span></div>' + rest.map(deviceRowHtml).join('') + '</div>' : '') +
+      (cams.length ? '<div class="grid" style="margin-top:16px">' + cams.map(tileHtml).join('') + '</div>' : '');
+  }
   function tileHtml(d) {
     if (d.kind === 'camera' && !d.needs) {
       return '<div class="tile cam" data-cam-open="' + esc(d.id) + '">' +
@@ -645,6 +666,23 @@
   setInterval(renderScan, 2000);
 
   // ---------- Heat pump (Sensibo) ----------
+  // Dial gauge: a 270-degree arc with tick marks, the target in the middle and − / + underneath.
+  function dialHtml(val, temps, unit, room) {
+    var nums = (temps || []).map(Number).filter(function (x) { return !isNaN(x); });
+    var lo = nums.length ? Math.min.apply(null, nums) : 16, hi = nums.length ? Math.max.apply(null, nums) : 30;
+    var f = val == null || hi === lo ? 0 : Math.max(0, Math.min(1, (val - lo) / (hi - lo)));
+    var cx = 120, cy = 120, R = 98;
+    function pt(a, r) { var t = a * Math.PI / 180; return [cx + r * Math.cos(t), cy + r * Math.sin(t)]; }
+    function arc(a0, a1, r) { var p0 = pt(a0, r), p1 = pt(a1, r); return 'M' + p0[0].toFixed(1) + ' ' + p0[1].toFixed(1) + 'A' + r + ' ' + r + ' 0 ' + (a1 - a0 > 180 ? 1 : 0) + ' 1 ' + p1[0].toFixed(1) + ' ' + p1[1].toFixed(1); }
+    var ticks = '';
+    for (var i = 0; i <= 54; i++) { var a = 135 + i * 5, p0 = pt(a, 108), p1 = pt(a, i % 6 === 0 ? 120 : 115); ticks += '<line x1="' + p0[0].toFixed(1) + '" y1="' + p0[1].toFixed(1) + '" x2="' + p1[0].toFixed(1) + '" y2="' + p1[1].toFixed(1) + '" class="dial-tick' + (i / 54 <= f ? ' on' : '') + '"/>'; }
+    var end = 135 + 270 * f, kp = pt(end, R);
+    return '<div class="dial"><svg viewBox="0 0 240 230"><defs><linearGradient id="dg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#34d399"/><stop offset=".5" stop-color="#6d5ef0"/><stop offset="1" stop-color="#b86cf5"/></linearGradient></defs>' +
+      ticks + '<path d="' + arc(135, 405, R) + '" class="dial-track"/>' + (f > 0.01 ? '<path d="' + arc(135, end, R) + '" class="dial-val"/>' : '') +
+      '<circle cx="' + kp[0].toFixed(1) + '" cy="' + kp[1].toFixed(1) + '" r="7" class="dial-knob"/></svg>' +
+      '<div class="dial-mid"><b>' + (val != null ? val : '–') + '<small>' + esc(unit) + '</small></b>' + (room != null ? '<span>Room ' + esc(room) + esc(unit) + '</span>' : '') + '</div>' +
+      '<div class="dial-btns"><button class="btn" data-act="clmTemp" data-val="-1">−</button><button class="btn" data-act="clmTemp" data-val="1">+</button></div></div>';
+  }
   function climateHtml(d) {
     var s = d.state || {}, modes = (d.info && d.info.modes) || {}, cur = modes[s.mode] || {};
     var unit = '°' + (s.temperatureUnit || 'C');
@@ -654,9 +692,7 @@
       return '<button data-act="clmMode" data-val="' + esc(m) + '" class="' + (s.on && s.mode === m ? 'sel' : '') + '">' + esc(modes[m].name || m) + '</button>';
     }).join('') + '</div>';
     if (cur.temps && cur.temps.length) {
-      h += '<h3>Temperature</h3><div class="temp-row"><button class="btn big" data-act="clmTemp" data-val="-1">−</button>' +
-        '<span class="temp-big">' + (s.targetTemperature != null ? s.targetTemperature : '–') + unit + '</span>' +
-        '<button class="btn big" data-act="clmTemp" data-val="1">+</button></div>';
+      h += '<h3>Temperature</h3>' + dialHtml(s.targetTemperature, cur.temps, unit, s.roomTemperature);
     }
     if (cur.fanLevels && cur.fanLevels.length) {
       h += '<h3>Fan</h3><div class="chips">' + cur.fanLevels.map(function (f) {
@@ -1288,7 +1324,7 @@
     else if (state.page === 'mail') renderMail();
     else if (state.page === 'shopping') renderShopping();
     else if (EXTRA_PAGE[state.page]) EXTRA_PAGE[state.page]();
-    renderBadge();
+    renderBadge(); renderChips();
     if (state.openId && state.sheetMode === 'device') renderSheet();
   }
 
@@ -1569,7 +1605,29 @@
   };
   var COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   function r1(v) { return v == null ? '–' : Math.round(v * 10) / 10; }
+  var CHIP_ICON = {
+    temp: '<svg viewBox="0 0 24 24"><path d="M15 13V5a3 3 0 0 0-6 0v8a5 5 0 1 0 6 0zm-3-9a1 1 0 0 1 1 1v3h-2V5a1 1 0 0 1 1-1z"/></svg>',
+    bolt: '<svg viewBox="0 0 24 24"><path d="M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66L13 3h1l-1 7h3.5c.49 0 .56.33.47.51L11 21z"/></svg>',
+    drop: '<svg viewBox="0 0 24 24"><path d="M12 2.7c-.3 0-5.8 6.2-5.8 10.6a5.8 5.8 0 0 0 11.6 0C17.8 8.9 12.3 2.7 12 2.7z"/></svg>',
+    wind: '<svg viewBox="0 0 24 24"><path d="M4 8h9a3 3 0 1 0-3-3h2a1 1 0 1 1 1 1H4v2zm0 4h13a3 3 0 1 1-3 3h2a1 1 0 1 0 1-1H4v-2zm0 4h6a2 2 0 1 1-2 2H6a.01.01 0 1 0 .01-.01L4 16z"/></svg>'
+  };
+  // Stat chips under the date: outside temperature, humidity, wind, how many things are on, and whether anything needs you.
+  function renderChips() {
+    var el = $('homeChips'); if (!el) return;
+    var w = state.weather && state.weather.data, u = (w && w.units) || {}, devs = visibleDevices();
+    var on = devs.filter(function (d) { return isOn(d); }).length, need = devs.filter(function (d) { return d.needs || (!d.online && d.kind !== 'bridge'); }).length;
+    var h = '';
+    if (w) {
+      if (w.temp != null) h += '<span class="schip">' + CHIP_ICON.temp + Math.round(w.temp) + esc(u.temp || '°') + '</span>';
+      if (w.humidity != null) h += '<span class="schip">' + CHIP_ICON.drop + Math.round(w.humidity) + '%</span>';
+      if (w.wind != null) h += '<span class="schip">' + CHIP_ICON.wind + Math.round(w.wind) + ' ' + esc(u.wind || '') + '</span>';
+    }
+    if (devs.length) h += '<span class="schip">' + CHIP_ICON.bolt + on + ' on</span>';
+    if (devs.length) h += '<span class="schip ' + (need ? 'warn' : 'ok') + '"><i></i>' + (need ? need + ' need attention' : 'All devices OK') + '</span>';
+    el.innerHTML = h;
+  }
   function renderWeather() {
+    renderChips();
     var w = state.weather || {}, d = w.data;
     var el = $('weatherCard');
     if (!w.configured) {
@@ -1755,10 +1813,19 @@
     $('pageTitle').textContent = r.name;
     var st = roomStatus(r);
     var anyOn = r.devs.some(function (d) { return has(d, 'onoff') && (d.kind === 'light' || d.kind === 'plug') && isOn(d); });
-    h = '<div class="page-head"><button class="back-btn" data-room-back>‹ Rooms</button><h2>' + esc(r.name) + '</h2>' +
-      '<span class="chip' + (st.on ? ' warn' : '') + '" style="margin-left:12px">' + esc(st.text) + '</span><span class="spacer"></span>' +
+    var onCount = r.devs.filter(function (d) { return isOn(d); }).length;
+    var clim = r.devs.filter(function (d) { return d.kind === 'climate' && d.state && d.state.roomTemperature != null; })[0];
+    var wd = (state.weather && state.weather.data) || null;
+    var chips = '';
+    if (clim) chips += '<span class="schip">' + CHIP_ICON.temp + clim.state.roomTemperature + '°' + esc(clim.state.temperatureUnit || 'C') + '</span>';
+    else if (wd && wd.temp != null) chips += '<span class="schip">' + CHIP_ICON.temp + Math.round(wd.temp) + esc((wd.units || {}).temp || '°') + ' outside</span>';
+    chips += '<span class="schip">' + CHIP_ICON.bolt + onCount + ' of ' + r.devs.length + ' on</span>';
+    if (clim && clim.state.humidity != null) chips += '<span class="schip">' + CHIP_ICON.drop + Math.round(clim.state.humidity) + '%</span>';
+    else if (wd && wd.humidity != null) chips += '<span class="schip">' + CHIP_ICON.drop + Math.round(wd.humidity) + '%</span>';
+    h = '<div class="room-hero"><div class="rh-top"><button class="back-btn" data-room-back>‹ Rooms</button><span class="spacer"></span>' +
       (anyOn ? '<button class="btn" data-room-off>Lights and plugs off</button>' : '') +
-      (r.id !== '*' && r.id !== '-' && r.id !== 'net' ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>';
+      (r.id !== '*' && r.id !== '-' && r.id !== 'net' ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>' +
+      '<h2 class="rh-title">' + esc(r.name) + '</h2><div class="stat-chips">' + chips + '</div></div>';
     var taken = {}, groups = [];
     KIND_GROUPS.forEach(function (g) {
       var items = r.devs.filter(function (d) { return !taken[d.id] && g[1](d); });
@@ -1768,8 +1835,8 @@
     groups.push({ title: 'Other', items: r.devs.filter(function (d) { return !taken[d.id]; }) });
     // A room is one grid (ordered by type); "Everything" is split into sections by type.
     var body = r.id === '*' ? groups.filter(function (g) { return g.items.length; }).map(function (g) {
-      return '<div class="section"><h3>' + esc(g.title) + '</h3><div class="grid">' + g.items.map(tileHtml).join('') + '</div></div>';
-    }).join('') : r.devs.length ? '<div class="grid">' + groups.map(function (g) { return g.items.map(tileHtml).join(''); }).join('') + '</div>' : '';
+      return '<div class="section"><h3>' + esc(g.title) + '</h3>' + deviceTable(g.items) + '</div>';
+    }).join('') : r.devs.length ? deviceTable(groups.reduce(function (a, g) { return a.concat(g.items); }, [])) : '';
     if (!body) body = '<div class="empty">Nothing in ' + esc(r.name) + ' yet.<br>Open a device (its right-hand button) and choose this room under "Name and room".</div>';
     h += body;
     if (r.id === '*') h += othersHtml();
