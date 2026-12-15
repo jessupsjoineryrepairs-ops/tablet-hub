@@ -697,6 +697,21 @@ async function fetchLatest() {
   return (await run('git', ['rev-parse', 'FETCH_HEAD'], { cwd: __dirname })).trim();
 }
 // Start the downloaded version in a scratch folder and wait for /health. Rejects with the reason if it can't.
+function freeMemMB() {
+  try { const m = /MemAvailable:\s+(\d+) kB/.exec(fs.readFileSync('/proc/meminfo', 'utf8')); return m ? Math.round(Number(m[1]) / 1024) : null; } catch (e) { return null; }
+}
+const LOW_MEM_MB = Number(process.env.HUB_LOW_MEM_MB || 600);
+// Light check for when the tablet is short of memory: only look for syntax errors, one small program at a time.
+async function syntaxCheck(stage) {
+  const files = [];
+  const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) {
+    if (f.name === 'node_modules' || f.name === '.git') continue;
+    const p = path.join(d, f.name);
+    if (f.isDirectory()) { if (!/^(public|test|data|simulator)$/.test(f.name)) walk(p); } else if (/\.js$/.test(f.name)) files.push(p);
+  } };
+  walk(stage);
+  for (const f of files) await run(process.execPath, ['--check', f], { cwd: stage, timeout: 30000 });
+}
 async function bootCheck(sha, packagesChanged) {
   const stage = STAGE_DIR, data = fs.mkdtempSync(path.join(require('os').tmpdir(), 'hub-bootcheck-'));
   const cleanup = () => { try { fs.rmSync(stage, { recursive: true, force: true }); fs.rmSync(data, { recursive: true, force: true }); } catch (e) { /* ignore */ } };
@@ -706,10 +721,18 @@ async function bootCheck(sha, packagesChanged) {
     await run('sh', ['-c', 'git archive "$1" | tar -x -C "$2"', 'sh', sha, stage], { cwd: __dirname, timeout: 120000 });
     if (packagesChanged) await run('npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], { cwd: stage, timeout: 300000 });
     else fs.symlinkSync(path.join(__dirname, 'node_modules'), path.join(stage, 'node_modules'), 'dir');
+    const mem = freeMemMB();
+    console.log('[update] checking ' + sha.slice(0, 7) + ', free memory ' + (mem == null ? 'unknown' : mem + ' MB'));
+    if (mem != null && mem < LOW_MEM_MB) {
+      // Starting a second copy of the hub now could make Android kill Termux (and the hub with it): check the code lightly instead.
+      console.warn('[update] low memory, using the light check');
+      await syntaxCheck(stage);
+      return true;
+    }
     const port = 20000 + Math.floor(Math.random() * 20000);
     let log = '', exited = null;
     child = require('child_process').spawn(process.execPath, ['server.js'], { cwd: stage, stdio: ['ignore', 'pipe', 'pipe'],
-      env: Object.assign({}, process.env, { HUB_BOOT_CHECK: '1', HUB_PORT: String(port), HUB_HOST: '127.0.0.1', HUB_DATA_DIR: data, HUB_AUTO_UPDATE_MS: '0' }) });
+      env: Object.assign({}, process.env, { NODE_OPTIONS: '--max-old-space-size=160', HUB_BOOT_CHECK: '1', HUB_PORT: String(port), HUB_HOST: '127.0.0.1', HUB_DATA_DIR: data, HUB_AUTO_UPDATE_MS: '0' }) });
     const keep = (d) => { log = (log + d).slice(-4000); };
     const why = () => { const l = log.split('\n').map((x) => x.trim()).filter(Boolean); const e = l.filter((x) => /error/i.test(x)).slice(0, 2); return (e.length ? e : l.slice(-3)).join(' | '); };
     child.stdout.on('data', keep); child.stderr.on('data', keep);
@@ -822,7 +845,7 @@ async function remoteCommit(branch) {
   return m[1];
 }
 let seenRemote = null, seenRemoteSince = 0;
-const UPDATE_QUIET_MS = Number(process.env.HUB_UPDATE_QUIET_MS != null ? process.env.HUB_UPDATE_QUIET_MS : 45000);
+const UPDATE_QUIET_MS = Number(process.env.HUB_UPDATE_QUIET_MS != null ? process.env.HUB_UPDATE_QUIET_MS : 120000);
 function quietEnough() { return Date.now() - seenRemoteSince >= UPDATE_QUIET_MS; }
 async function updateAvailable() {
   const local = localCommit();
@@ -848,7 +871,7 @@ if (AUTO_UPDATE_MS > 0 && !BOOT_CHECK) {
       updFailures = 0; updNextAt = 0; UPD.checkedAt = Date.now(); UPD.checkOk = true; UPD.error = null;
       if (!yes) UPD.behindSince = null;
       if (yes && UPD.behindSince == null) UPD.behindSince = Date.now();
-      // A burst of merges should cause one restart: wait until main has stayed the same for a short while (45 s).
+      // A burst of merges should cause one restart: wait until main has stayed the same for two minutes.
       if (yes && quietEnough()) selfUpdate((r) => { if (!r.ok) console.warn('[update] ' + r.error); });
     } catch (e) { updFailures++; UPD.checkedAt = Date.now(); UPD.checkOk = false; UPD.error = e.message; updNextAt = Date.now() + Math.min(600000, 30000 * Math.pow(2, updFailures)); } // back off: 1 min, 2, 4 … up to 10
   }, AUTO_UPDATE_MS);
