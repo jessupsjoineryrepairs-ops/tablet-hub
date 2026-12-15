@@ -311,6 +311,7 @@
   }
   // After the wake word, the next thing said is the command. Don't rely on the offline recogniser for it: when the
   // speaker stops, the cloud transcribes that stretch and the hub gets the words.
+  function cloudGated() { return sens() <= 2 && !!(cfg && cfg.cloud) && cloudOk; }
   var cmdBusy = false;
   function commandAudio(secs) {
     if (cmdBusy || pending || !cfg || !cfg.cloud || !cloudOk || paused || Date.now() < muteUntil) return;
@@ -408,7 +409,7 @@
     if (mode !== 'idle' && mode !== 'collect' && now > modeUntil) mode = 'idle';
     if (!final) {
       if (pending) clearTimeout(pendingTimer); // still talking
-      else if (mode === 'idle' && !pico && afterWake(t) !== null) { mode = 'wake'; modeUntil = now + FOLLOW_MS; if (cb.onWake) cb.onWake(); setState('heard', {}); }
+      else if (mode === 'idle' && !pico && !cloudGated() && afterWake(t) !== null) { mode = 'wake'; modeUntil = now + FOLLOW_MS; if (cb.onWake) cb.onWake(); setState('heard', {}); }
       if (cb.onPartial) cb.onPartial(t);
       return;
     }
@@ -423,6 +424,8 @@
     }
     if (mode === 'answer' || mode === 'wake') return collect(rest !== null ? rest : t.replace(/^(?:hey|hay|hi|hello|okay|ok|oi|a|ay)\s+/, ''), wordList, unk, rest !== null ? cfg.name : null);
     if (rest === null || pico) { setState('listening'); return; }
+    // Careful/Balanced with the cloud on: the offline ear only suggests; the cloud transcript must agree before waking.
+    if (cloudGated() && mode === 'idle') { probeAudio(3.5); return; }
     if (cb.onWake) cb.onWake();
     if (!rest && !unk) { mode = 'wake'; modeUntil = now + FOLLOW_MS; setState('heard'); return; }
     collect(rest, wordList, unk, cfg.name);
