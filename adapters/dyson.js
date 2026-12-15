@@ -138,7 +138,7 @@ function withFan(dev, fn, timeout, proto) {
   if (!cfg.mqttPass) { dev.needs = 'account'; return Promise.reject(Object.assign(new Error('needs account'), { needsAccount: true })); }
   const mqtt = require('mqtt');
   return new Promise((resolve, reject) => {
-    let done = false;
+    let done = false, stage = 'connecting';
     const client = mqtt.connect('mqtt://' + dev.ip + ':' + (dev.port || PORT), {
       username: cfg.serial, password: cfg.mqttPass, protocolVersion: proto, protocolId: proto === 3 ? 'MQIsdp' : 'MQTT', reconnectPeriod: 0, connectTimeout: 6000,
       clientId: 'hub_' + crypto.randomBytes(4).toString('hex'),
@@ -148,13 +148,13 @@ function withFan(dev, fn, timeout, proto) {
       try { client.end(true); } catch (e) { /* closed */ }
       if (err) reject(err); else resolve(val);
     };
-    const timer = setTimeout(() => finish(plain('The Dyson fan didn\'t answer. Check it is plugged in and on the Wi-Fi.')), timeout || 8000);
+    const timer = setTimeout(() => finish(plain('The Dyson fan didn\'t answer. Check it is plugged in and on the Wi-Fi. (' + dev.ip + ':' + (dev.port || PORT) + ', stopped at: ' + stage + ', topic ' + (cfg.type || '?') + '/' + (cfg.serial || '?') + ')')), timeout || 8000);
     client.on('error', (e) => {
       if (/not authori|bad user|identifier rejected|refused: not/i.test(e.message)) {
         finish(Object.assign(plain('The Dyson fan didn\'t accept that Wi-Fi password. Sign in to Dyson again in Settings.'), { needsAccount: true, raw: e.message, proto }));
       } else finish(plain('Can\'t reach the Dyson fan (' + e.message + ')'));
     });
-    client.on('connect', () => fn(client, finish));
+    client.on('connect', () => { stage = 'connected, waiting for the fan\'s reply'; fn(client, finish); });
   });
 }
 
@@ -275,6 +275,8 @@ module.exports = {
     const k = dysonData().keys[String((dev.config || {}).serial || '').toUpperCase()];
     if (k) {
       dev.config = Object.assign({}, dev.config, { mqttPass: k.pass });
+      // The Dyson account knows the model exactly; the fan's network name can be ambiguous. The topics start with it.
+      if (k.type && String(k.type) !== String(dev.config.type)) { dev.config.type = String(k.type); dev.info = Object.assign({}, dev.info, { link: LINK_TYPES.includes(String(k.type)) }); }
       // Earlier versions called it "Dyson fan" or used the name from the Dyson app ("Master bedroom"): it is just "Dyson".
       if (dev.name === k.name || dev.name === 'Dyson fan') dev.name = 'Dyson';
       if (dev.defaultName === k.name || dev.defaultName === 'Dyson fan') dev.defaultName = 'Dyson';
