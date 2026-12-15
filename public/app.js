@@ -2732,7 +2732,10 @@
           how('arlohelp', 'About Arlo', 'Arlo shows on its own page because it won\'t let the hub log in. Log in there once; ◁ Back returns to the hub. The Arlo app only opens while the hub isn\'t pinned. Doorbell rings come through the Arlo app\'s notifications.') +
           how('arlolive', 'Try live views inside the hub', 'The hub can try logging in to Arlo itself (same email and password as the app). Arlo has blocked this before, but it can be temporary.<div class="row"><button class="btn primary" data-acct-on="arlo">Show Arlo in the hub (log in)</button></div>'));
       }
+      var arloBridge = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (x) { return x.adapter === 'arlo' && x.kind === 'bridge'; })[0];
+      var sig = arloBridge && arloBridge.state ? arloBridge.state : null;
       h += '<h3>Doorbell</h3><div class="sub">The tablet wakes, chimes and shows who\'s there.</div>' +
+        (sig ? '<div class="sub">Arlo doorbell signal: <b>' + esc(sig.events === 'connected' ? 'connected' : (sig.events || 'off')) + '</b> · ' + (sig.eventCount || 0) + ' messages received' + (sig.eventError ? ' · ' + esc(sig.eventError) : '') + '</div>' : '') +
         '<label class="block">Chime volume<input id="chimeVol" type="range" min="0" max="1" step="0.1" value="' + esc(s.chimeVolume != null ? s.chimeVolume : 0.8) + '"></label>' +
         '<div class="row"><button class="btn primary autosave" data-save-chime>Save volume</button><button class="btn" data-test-ring>Test the doorbell</button></div>';
     } else if (tab === 'internet') {
