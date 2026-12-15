@@ -1270,7 +1270,7 @@
     if (!window.HubVoice || !isWall() || voiceMuted || !(state.voice && state.voice.enabled !== false)) return;
     if (!(state.voice.model && state.voice.model.ready)) { voiceStatus = { state: 'error', error: 'The speech model hasn\'t been downloaded yet.' }; renderWakeBtn(); return; }
     HubVoice.start({
-      onWake: function () { wakeUp(); chirp(); pill('listen', 'Listening…', 8000); },
+      onWake: function () { wakeUp(); chirp(); pill('listen', '', 9000); },
       onCommand: voiceCommand,
       onState: function (st) { voiceStatus = st; renderWakeBtn(); if ($('settings').className === 'sheet' && state.setTab === 'assistant' && $('vStatus')) $('vStatus').innerHTML = voiceStatusHtml(); },
     }).catch(function () {});

@@ -303,9 +303,37 @@
         var secs = Math.min(5, (vad.run + vad.quiet + 1) * 4096 / sampleRate);
         var ok = vad.run >= 1 && vad.run * 4096 / sampleRate <= 7;
         vad.speaking = false; vad.run = 0; vad.quiet = 0;
-        if (ok) probeAudio(Math.max(2, secs));
+        if (ok) { if ((mode === 'wake' || mode === 'answer') && Date.now() < modeUntil + 1500) commandAudio(Math.max(1.5, secs)); else { if (mode !== 'idle' && mode !== 'collect' && Date.now() > modeUntil) mode = 'idle'; probeAudio(Math.max(2, secs)); } }
       } else if (!vad.speaking) vad.run = 0;
     }
+  }
+  // After the wake word, the next thing said is the command. Don't rely on the offline recogniser for it: when the
+  // speaker stops, the cloud transcribes that stretch and the hub gets the words.
+  var cmdBusy = false;
+  function commandAudio(secs) {
+    if (cmdBusy || pending || !cfg || !cfg.cloud || !cloudOk || paused || Date.now() < muteUntil) return;
+    cmdBusy = true;
+    var n = Math.min(totalSamples, Math.floor(sampleRate * secs)), from = totalSamples - n, parts = [];
+    for (var c = 0; c < chunks.length; c++) {
+      var ch = chunks[c], a = Math.max(from, ch.at), b = Math.min(totalSamples, ch.at + ch.data.length);
+      if (b > a) parts.push(ch.data.subarray(a - ch.at, b - ch.at));
+    }
+    var pcm = new Int16Array(n), off = 0;
+    parts.forEach(function (p) { for (var i = 0; i < p.length && off < n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i])); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
+    var wasMode = mode;
+    setState('thinking');
+    var fin = function () { cmdBusy = false; };
+    fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
+      fin();
+      if (pending || mode !== wasMode) return; // the offline recogniser already handled it
+      if (!j.ok) { setState('listening'); return; }
+      var t = words(j.text);
+      st.wakeInfo = 'Command heard: "' + t + '"';
+      if (!t) { mode = 'wake'; setState('heard'); return; }
+      var rest = afterWake(t);
+      mode = 'idle';
+      deliver(rest !== null ? rest : t.replace(/^(?:hey|hay|hi|hello|okay|ok)\s+(?:nova|novo|nover)\s*/, ''));
+    }, function () { fin(); setState('listening'); });
   }
   function probeAudio(secs) {
     var now = Date.now();
