@@ -333,3 +333,13 @@ HUB_DISCOVERY_TARGET=127.0.0.1 HUB_LOCAL_IP=127.0.0.1 node server.js
 - `adapters/arlo.js`: Arlo cloud, live view (`startStream`) and doorbell/motion events over Arlo's MQTT service.
 - `public/`: the dashboard, in plain JavaScript (no build step). `public/vendor/hls.min.js` is hls.js (Apache 2.0); licences are in `public/vendor/*.NOTICE.txt`.
 - The simulator also fakes Weather Underground, a shared album, Google sign-in/Calendar/Tasks, Arlo's event service and a camera stream.
+
+## How updates stay safe
+
+The hub updates itself from `main`, but never installs a version that doesn't start:
+
+1. When `main` changes, it waits until `main` has been quiet for 2 minutes (a burst of merges causes one restart).
+2. It downloads the new version and starts it in a scratch folder on a spare port (`HUB_BOOT_CHECK=1`: empty data, no device or network activity). It must answer `/health`.
+3. Only then does it switch over and restart. If the check fails, the running version keeps serving, the bad commit is remembered in `.bad-sha`, and Settings → More shows why.
+4. The start script (`tools/start.sh`) restarts a crashed hub within seconds. Three quick crashes in a row roll back to the last known good commit (`.good-sha`, or the previous commit if none is recorded).
+5. Startup migrations run inside `safely(...)` so a bad migration can't stop the hub booting. CI (`.github/workflows/ci.yml`) runs the tests on every PR.
