@@ -2045,6 +2045,8 @@
   var wall = { key: '', players: {}, arloLive: {}, timer: null };
   function wallCameras() {
     var cams = visibleDevices().filter(function (d) { return d.kind === 'camera' && !d.needs; });
+    // An Arlo camera that has never sent a picture, motion or battery level is an unused one left on the account: hidden unless asked for.
+    if (!state.settings.showEmptyCameras) cams = cams.filter(function (d) { var st = d.state || {}; return d.adapter !== 'arlo' || st.hasPicture || st.lastMotion || st.battery != null; });
     var order = state.settings.wallCameras;
     if (order && order.length) cams = order.map(function (id) { return cams.filter(function (d) { return d.id === id; })[0]; }).filter(Boolean);
     return cams;
@@ -2706,6 +2708,7 @@
       if (arloViaWeb()) {
         var ad = s.arloDirect == null ? 'auto' : s.arloDirect ? 'yes' : 'no';
         h += '<h3>Arlo</h3>' + how('arloadv', 'Advanced Arlo options', '' +
+          '<div class="field-grid"><label>Unused Arlo cameras (no picture or battery)<select id="showEmpty">' + opt('0', 'Hidden', s.showEmptyCameras ? '1' : '0') + opt('1', 'Shown', s.showEmptyCameras ? '1' : '0') + '</select></label></div>' +
           '<div class="field-grid"><label>Arlo on the Cameras tab<select id="arloOff">' + opt('1', 'Hidden for now', s.arloOff ? '1' : '0') + opt('0', 'Shown', s.arloOff ? '1' : '0') + '</select></label>' +
           '<label>When I tap Cameras<select id="arloDirect">' +
           opt('auto', 'Go straight to Arlo if it\'s my only camera', ad) + opt('yes', 'Always go straight to Arlo', ad) + opt('no', 'Show the camera wall (with an Arlo tile)', ad) +
@@ -2945,7 +2948,7 @@
     }
     if (b.hasAttribute('data-save-arlo')) {
       var v = $('arloDirect').value;
-      return api('POST', '/api/settings', { arloDirect: v === 'auto' ? null : v === 'yes', arloOpen: $('arloOpen').value, arloOff: $('arloOff').value === '1' }).then(function () { toast('Saved'); }, fail);
+      return api('POST', '/api/settings', { arloDirect: v === 'auto' ? null : v === 'yes', arloOpen: $('arloOpen').value, arloOff: $('arloOff').value === '1', showEmptyCameras: $('showEmpty').value === '1' }).then(function () { toast('Saved'); }, fail);
     }
     if (b.hasAttribute('data-arlo-link')) { location.href = '/arlo-link.html'; return; }
     if (b.hasAttribute('data-arlo-web')) return openArloWeb();
@@ -3019,7 +3022,7 @@
     }, function () {});
   }
   var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vWake,#vAny,#vSens', 'data-save-voice'],
-    ['[data-gcal]', 'data-g-save'], ['#arloOff,#arloDirect,#arloOpen', 'data-save-arlo'], ['#chimeVol', 'data-save-chime'], ['#dimStart,#dimEnd,#theme,#dimLevel', 'data-save-general']];
+    ['[data-gcal]', 'data-g-save'], ['#arloOff,#arloDirect,#arloOpen,#showEmpty', 'data-save-arlo'], ['#chimeVol', 'data-save-chime'], ['#dimStart,#dimEnd,#theme,#dimLevel', 'data-save-general']];
   $('setBody').addEventListener('toggle', function (e) {
     var k = e.target.getAttribute && e.target.getAttribute('data-how');
     if (k) { state.openHow = state.openHow || {}; state.openHow[k] = e.target.open; }
