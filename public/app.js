@@ -1056,7 +1056,7 @@
     // Don't let the wall tablet hear its own voice.
     if (window.HubVoice) HubVoice.muteFor(900 + text.length * 75);
     // A natural cloud voice when a Deepgram key is saved; the tablet's built-in voice if that fails.
-    if (state.voice && state.voice.cloudKey && speak.cloudOk !== false) {
+    if (state.voice && (state.voice.cloudVoice || state.voice.cloudKey) && speak.cloudOk !== false) {
       if (speakAudio) { try { speakAudio.pause(); } catch (e) {} }
       fetch('/api/voice/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text }) })
         .then(function (r) { if (!r.ok) throw new Error('voice ' + r.status); return r.blob(); })
@@ -2731,7 +2731,7 @@
         '<label class="check-inline"><input id="vWall" type="checkbox"' + (isWall() ? ' checked' : '') + '> This screen is the wall tablet</label>' +
         '<label class="check-inline"><input id="vSpeak" type="checkbox"' + (V.speak !== false ? ' checked' : '') + '> Read replies out loud</label>' +
         '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Wake the screen when spoken to</label>' +
-        '<label style="margin-top:14px">Nova\'s voice (needs the cloud speech key below)<select id="vVoice">' + [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']].map(function (o) { return '<option value="' + o[0] + '"' + (V.ttsVoice === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+        '<label style="margin-top:14px">Nova\'s voice (free Gemini voices need the Gemini key above)<select id="vVoice">' + [['Gemini voices (free)', [['gemini:Aoede', 'Aoede: breezy, bright woman'], ['gemini:Sulafat', 'Sulafat: warm woman'], ['gemini:Leda', 'Leda: youthful woman'], ['gemini:Zephyr', 'Zephyr: bright, lively'], ['gemini:Puck', 'Puck: upbeat man'], ['gemini:Charon', 'Charon: calm, informative man'], ['gemini:Kore', 'Kore: firm woman']]], ['Deepgram voices (needs the cloud speech key)', [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']]]].map(function (g) { return '<optgroup label="' + g[0] + '">' + g[1].map(function (o) { return '<option value="' + o[0] + '"' + ((V.ttsVoice || 'gemini:Aoede') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label>' +
         '<label style="margin-top:14px">Cloud speech key (Deepgram) ' + (V.cloudKey ? '<span class="muted">(saved: commands are understood in the cloud)</span>' : '<span class="muted">(optional, makes commands much more accurate)</span>') + '<input id="vKey" type="password" placeholder="' + (V.cloudKey ? 'leave empty to keep it' : 'paste key from deepgram.com') + '" autocomplete="off"></label>' +
         '<label class="check-inline"><input id="vAny" type="checkbox"' + (V.anyWords ? ' checked' : '') + '> Listen for any words <span class="muted small">(slower, more mistakes)</span></label>' +
         '<div class="row"><button class="btn primary" data-save-voice>Save name and key</button></div>' +
