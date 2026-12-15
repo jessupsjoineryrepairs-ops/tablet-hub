@@ -86,7 +86,7 @@ function connectEvents(rawDevices) {
   mq.status = 'connecting';
   const client = mqtt.connect(a.mqttUrl || MQTT_URL, {
     clientId, username: String(a.userId), password: a.token, protocolVersion: 4, keepalive: 60, reconnectPeriod: 15000, connectTimeout: 20000,
-    wsOptions: { headers: { Origin: 'https://my.arlo.com', 'User-Agent': UA } },
+    wsOptions: { headers: { Origin: 'https://my.arlo.com', 'User-Agent': UA }, lookup: net.lookupWithFallback },
   });
   mq.client = client;
   client.on('connect', () => { mq.status = 'connected'; mq.error = null; client.subscribe(mq.topics); });
