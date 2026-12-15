@@ -8,9 +8,9 @@
   var registry = {};
   var order = ['youtube', 'spotify', 'google', 'maps', 'metservice', 'netflix', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
   var BUILTIN = {
-    // YouTube and Music have their own pages in the hub (media.js); the phone app/website is the fallback.
-    youtube: { site: 'youtube', title: 'YouTube', icon: '▶', color: '#e53935', open: function () { if (!hubPage('youtube')) launch('youtube'); } },
-    spotify: { site: 'spotify', title: 'Music', icon: '♫', color: '#1db954', open: function () { if (!hubPage('music')) launch('spotify'); } },
+    // Every tile opens the real Android app (the hub's own YouTube/Music pages are still in the main menu).
+    youtube: { site: 'youtube', title: 'YouTube', icon: '▶', color: '#e53935', open: function () { launch('youtube'); } },
+    spotify: { site: 'spotify', title: 'Music', icon: '♫', color: '#1db954', open: function () { launch('spotify'); } },
     google: { site: 'google', title: 'Google', icon: 'G', color: '#4285f4', open: function () { launch('google'); } },
     maps: { site: 'maps', title: 'Maps', icon: '⌖', color: '#34a853', open: function () { launch('maps'); } },
     metservice: { site: 'metservice', title: 'MetService', icon: '☁', color: '#0072bc', open: function () { launch('metservice'); } },
