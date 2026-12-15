@@ -235,9 +235,10 @@ module.exports = {
     if (action === 'effect') {
       if (!dev.info.strip) throw new Error('This light has no built-in effects');
       const key = String(value).replace(/^tapo:/, '');
-      await smart(dev, 'set_device_info', { device_on: true });
+      if (!dev.state.on) await smart(dev, 'set_device_info', { device_on: true });
       await smart(dev, 'set_lighting_effect', stripFx.payload(key));
-      return;
+      dev.state = Object.assign({}, dev.state, { on: true, effect: 'tapo:' + key });
+      return { refreshLater: true };
     }
     // A plain colour on a strip must switch its effect off first, or the effect keeps running over it.
     if (action === 'color' && dev.info.strip && dev.state.effect) {
