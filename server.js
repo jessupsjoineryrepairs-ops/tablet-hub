@@ -234,6 +234,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     }
     if (p === '/api/build' && req.method === 'GET') return send(res, 200, { build: BUILD });
+    if (p === '/api/update/status' && req.method === 'GET') return send(res, 200, updateStatus());
     if (p === '/api/state' && req.method === 'GET') return send(res, 200, snapshotState());
 
     // ---- Settings PIN ----
@@ -575,13 +576,38 @@ const server = http.createServer(async (req, res) => {
 });
 
 // Updates from GitHub: on request, and by itself shortly after something new is merged (Settings → More can turn that off).
+// What the hub can tell you about updating (Settings → More): the version it runs, when it last looked and what went wrong.
+const UPD = { checkedAt: null, checkOk: null, pulledAt: null, error: null, behindSince: null, startedAt: Date.now() };
+function updateStatus() {
+  const l = localCommit();
+  return { commit: l.sha ? l.sha.slice(0, 7) : null, branch: l.branch, startedAt: UPD.startedAt, checkedAt: UPD.checkedAt, checkOk: UPD.checkOk, updatedAt: UPD.pulledAt, error: UPD.error, auto: store.load().settings.autoUpdate !== false };
+}
+function pullLatest(cb) {
+  // A normal fast-forward. If that is refused (a stray local change, a different history), take GitHub's copy instead: this folder only ever holds the hub's own code, and the hub's data lives in files git ignores.
+  execFile('git', ['pull', '--ff-only'], { cwd: __dirname, timeout: 60000 }, (err, stdout, stderr) => {
+    if (!err) return cb(null, stdout);
+    const first = (stderr || err.message).trim();
+    const branch = localCommit().branch || 'main';
+    execFile('git', ['fetch', 'origin', branch], { cwd: __dirname, timeout: 60000 }, (e2, o2, se2) => {
+      if (e2) return cb(new Error((se2 || e2.message).trim() || first));
+      execFile('git', ['reset', '--hard', 'FETCH_HEAD'], { cwd: __dirname, timeout: 30000 }, (e3, o3, se3) => {
+        if (e3) return cb(new Error((se3 || e3.message).trim() || first));
+        console.warn('[update] a plain pull was refused (' + first.split('\n')[0] + '); used GitHub\'s copy instead');
+        cb(null, 'Updated (reset to GitHub)');
+      });
+    });
+  });
+}
 function selfUpdate(done) {
   if (!fs.existsSync(path.join(__dirname, '.git'))) return done({ ok: false, status: 400, error: 'Not installed from git, so it can\'t update itself.' });
   const before = localCommit().sha;
-  execFile('git', ['pull', '--ff-only'], { cwd: __dirname, timeout: 60000 }, (err, stdout, stderr) => {
-    if (err) return done({ ok: false, error: (stderr || err.message).trim() });
+  pullLatest((err, stdout) => {
+    UPD.checkedAt = Date.now();
+    if (err) { UPD.checkOk = false; UPD.error = err.message; return done({ ok: false, error: err.message }); }
+    UPD.checkOk = true; UPD.error = null;
     const changed = !/Already up to date/i.test(stdout);
-    done({ ok: true, changed, output: stdout.trim() });
+    if (changed) { UPD.pulledAt = Date.now(); UPD.behindSince = null; }
+    done({ ok: true, changed, output: String(stdout).trim() });
     if (!changed) return;
     const restart = () => {
       console.log('[update] new version downloaded, restarting');
@@ -636,18 +662,28 @@ async function updateAvailable() {
   if (r.status === 304) return false;
   if (r.status !== 200) throw new Error('GitHub said ' + r.status);
   updEtag = r.headers.etag || null;
-  return String(r.body).trim() !== local.sha;
+  const remote = String(r.body).trim();
+  try { if (remote === fs.readFileSync(path.join(__dirname, '.bad-sha'), 'utf8').trim()) return false; } catch (e) { /* none */ } // a version that crashed on this tablet: wait for the next one
+  return remote !== local.sha;
 }
-function busyForUpdate() { return store.load().settings.autoUpdate === false || Object.keys(live.view() || {}).length; }
+// Not while a camera is on screen, so the picture doesn't drop. But never for more than half an hour behind.
+function busyForUpdate() {
+  if (store.load().settings.autoUpdate === false) return true;
+  if (!Object.keys(live.view() || {}).length) return false;
+  return !(UPD.behindSince && Date.now() - UPD.behindSince > 30 * 60000);
+}
 if (AUTO_UPDATE_MS > 0) {
   setInterval(async () => {
     // Not while someone is watching a camera or the doorbell is showing.
-    if (busyForUpdate() || !fs.existsSync(GIT_DIR)) return;
+    if (!fs.existsSync(GIT_DIR)) return;
+    if (busyForUpdate()) { if (UPD.behindSince == null) UPD.behindSince = Date.now(); return; }
     try {
       const yes = await updateAvailable();
-      updFailures = 0;
+      updFailures = 0; UPD.checkedAt = Date.now(); UPD.checkOk = true; UPD.error = null;
+      if (!yes) UPD.behindSince = null;
+      if (yes && UPD.behindSince == null) UPD.behindSince = Date.now();
       if (yes) selfUpdate((r) => { if (!r.ok) console.warn('[update] ' + r.error); });
-    } catch (e) { updFailures++; }
+    } catch (e) { updFailures++; UPD.checkedAt = Date.now(); UPD.checkOk = false; UPD.error = e.message; }
   }, AUTO_UPDATE_MS);
   // If the quick check keeps failing (no internet, GitHub limits), fall back to a plain pull every 10 minutes.
   setInterval(() => {
