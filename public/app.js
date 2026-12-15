@@ -1774,7 +1774,7 @@
   function loadWx() {
     fetch('/api/weather/history').then(function (r) { return r.json(); }).then(function (j) {
       if (state.sheetMode !== 'wx') return;
-      state.wx.points = j.points || []; renderWx();
+      state.wx.points = j.points || []; state.wx.hourly = j.hourly || null; renderWx();
     }, function () {});
   }
   function wxChart(pts, m, unit, peak) {
@@ -1819,6 +1819,11 @@
     var stats = [['Now', r1(cur[m.key]) + ' ' + unit, hm(new Date(cur.t))]];
     if (m.mode === 'last') stats = [['Total today', r1(cur[m.key]) + ' ' + unit, 'so far']];
     else stats.push([m.key === 'temp' ? 'High' : 'Peak', r1(peak[m.key]) + ' ' + unit, 'at ' + hm(new Date(peak.t))]);
+    var fh = (w.hourly || []).filter(function (p) { return p[m.key] != null; });
+    if (fh.length && (m.key === 'temp' || m.key === 'wind' || m.key === 'gust')) {
+      var fp = fh[0]; fh.forEach(function (p) { if (p[m.key] > fp[m.key]) fp = p; });
+      stats.push(['Forecast ' + (m.key === 'temp' ? 'high' : 'peak'), r1(fp[m.key]) + ' ' + unit, 'around ' + hm(new Date(fp.t))]);
+    }
     if (m.lo) stats.push(['Low', r1(low[m.key]) + ' ' + unit, 'at ' + hm(new Date(low.t))]);
     if (m.mode === 'last') {
       var rp = pts[0]; pts.forEach(function (p) { if ((p.rate || 0) > (rp.rate || 0)) rp = p; });

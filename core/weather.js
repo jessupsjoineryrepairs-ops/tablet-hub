@@ -38,13 +38,22 @@ class Weather extends EventEmitter {
     this.timer = null;
     this.lastForecast = 0;
     this.hist = []; this.histDay = ''; this.lastHist = 0; this.live = [];
+    this.hourly = null; this.lastHourly = 0;
+    // Readings taken so far today survive a hub restart (each update restarts it), so "peak" isn't just "now".
+    const sv = store.load().weatherLive;
+    if (sv && sv.day === this.dayKey() && Array.isArray(sv.points)) { this.live = sv.points; this.histDay = sv.day; }
+  }
+
+  dayKey() {
+    const n = new Date();
+    return n.getFullYear() + String(n.getMonth() + 1).padStart(2, '0') + String(n.getDate()).padStart(2, '0');
   }
 
   // Today's readings for the detail charts: the station's own 5-minute history from Weather Underground
   // (fetched every 10 minutes), plus each live reading we take in between.
   historyView() {
     const last = this.hist.length ? this.hist[this.hist.length - 1].t : 0;
-    return { day: this.histDay, points: this.hist.concat(this.live.filter((p) => p.t > last)) };
+    return { day: this.histDay, points: this.hist.concat(this.live.filter((p) => p.t > last)), hourly: this.hourly, histStatus: this.histStatus || null };
   }
 
   async fetchHistory(s, q) {
@@ -55,6 +64,7 @@ class Weather extends EventEmitter {
     this.lastHist = Date.now();
     try {
       const r = await net.request('GET', API + '/v2/pws/history/all?numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + '&date=' + day + q, { timeout: 15000 });
+      this.histStatus = r.status;
       if (r.status !== 200) return;
       const key = UNIT_KEY[s.units];
       this.hist = (JSON.parse(r.body).observations || []).map((o) => {
@@ -62,6 +72,22 @@ class Weather extends EventEmitter {
         return { t: Date.parse(o.obsTimeUtc), temp: u.tempAvg, wind: u.windspeedAvg, gust: u.windgustHigh, rain: u.precipTotal, rate: u.precipRate, hum: o.humidityAvg, press: u.pressureMax, dew: u.dewptAvg, uv: o.uvHigh, solar: o.solarRadiationHigh };
       }).filter((p) => p.t);
     } catch (e) { /* the charts still fill in from live readings */ }
+  }
+
+  // Today's hourly forecast, so the detail view can show the forecast peak alongside what the station recorded.
+  async fetchHourly(o, q, s) {
+    if (o.lat == null || Date.now() - this.lastHourly < 30 * 60000) return;
+    this.lastHourly = Date.now();
+    try {
+      const r = await net.request('GET', API + '/v3/wx/forecast/hourly/2day?language=en-GB&format=json&geocode=' + o.lat + ',' + o.lon + '&units=' + s.units + '&apiKey=' + encodeURIComponent(s.apiKey), { timeout: 15000 });
+      if (r.status !== 200) return;
+      const j = JSON.parse(r.body), today = new Date().getDate(), out = [];
+      (j.validTimeUtc || []).forEach((ts, i) => {
+        if (new Date(ts * 1000).getDate() !== today) return;
+        out.push({ t: ts * 1000, temp: j.temperature[i], wind: j.windSpeed[i], gust: j.windGust ? j.windGust[i] : null });
+      });
+      this.hourly = out;
+    } catch (e) { /* nice-to-have */ }
   }
 
   publicSettings() {
@@ -119,13 +145,29 @@ class Weather extends EventEmitter {
           }
         } catch (e) { /* forecast is a nice-to-have */ }
       }
-      d.forecast = this.forecast || null;
+      d.forecast = this.forecast ? Object.assign({}, this.forecast) : null;
       const t = Date.parse(o.obsTimeUtc) || Date.now();
       if (!this.live.length || this.live[this.live.length - 1].t < t) {
         this.live.push({ t, temp: u.temp, wind: u.windSpeed, gust: u.windGust, rain: u.precipTotal, rate: u.precipRate, hum: o.humidity, press: u.pressure, dew: u.dewpt, uv: o.uv, solar: o.solarRadiation });
         if (this.live.length > 1500) this.live.shift();
+        if (!this.lastLiveSave || Date.now() - this.lastLiveSave > 5 * 60000) {
+          this.lastLiveSave = Date.now();
+          store.load().weatherLive = { day: this.dayKey(), points: this.live }; store.save();
+        }
       }
+      await this.fetchHourly(o, q, s);
       await this.fetchHistory(s, q);
+      // Weather Underground leaves today's forecast high empty once the day is under way, so fall back to
+      // the highest temperature the station recorded (and the hourly forecast) so the home page never shows a dash.
+      {
+        const temps = this.historyView().points.map((p) => p.temp).filter((v) => typeof v === 'number');
+        if (typeof d.temp === 'number') temps.push(d.temp);
+        const f = d.forecast || (d.forecast = {});
+        const hi = temps.concat((this.hourly || []).map((p) => p.temp).filter((v) => typeof v === 'number'));
+        if (f.high == null && hi.length) f.high = Math.max.apply(null, hi);
+        else if (f.high != null && temps.length) f.high = Math.max(f.high, Math.max.apply(null, temps));
+        if (f.low == null && temps.length) f.low = Math.min.apply(null, temps);
+      }
       this.data = d;
       this.error = null;
     } catch (e) {
