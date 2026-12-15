@@ -1865,9 +1865,7 @@
     var g = state.google, el = $('mailCard');
     if (!g.signedIn) { el.innerHTML = '<h3>Email</h3><div class="empty-hint">Connect Google in Settings to see Gmail here.</div>'; return; }
     if (!mailOn()) { el.innerHTML = '<h3>Email</h3><div class="empty-hint">Tap to add Gmail to the hub.</div>'; return; }
-    var m = g.mail, first = m.items.filter(function (x) { return x.unread; })[0];
-    el.innerHTML = '<h3>Email</h3><div class="shop-count">' + m.unread + ' <small>unread</small></div>' +
-      '<div class="mail-peek">' + (first ? esc(first.from + ': ' + first.subject) : 'Inbox is clear') + '</div>';
+    el.innerHTML = '<h3>Email</h3><div class="shop-count">' + g.mail.unread + ' <small>unread</small></div>';
   }
   function renderShopCard() {
     var g = state.google, el = $('shopCard');
