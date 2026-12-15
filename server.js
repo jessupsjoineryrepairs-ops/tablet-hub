@@ -230,6 +230,7 @@ function snapshotState() {
     timers: timers.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
     live: live.view(), security: { pin: security.hasPin() },
     weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(), media: media.view(),
+    treeStatus: registry.tree ? registry.tree.status : null,
     twinklyOthers: adapters.twinkly.others ? adapters.twinkly.others() : [],
     brands: Object.values(adapters).filter((a) => a.name && a.label && !a.account).map((a) => ({ name: a.name, label: a.label })),
     accounts: Object.values(adapters).filter((a) => a.account).map((a) => ({
