@@ -199,3 +199,9 @@ test('Smart Life (Tuya) lights: state, commands and signing', () => {
   assert.strictEqual(JSON.parse(c[1].value).h, 120);
   assert.strictEqual(tuya.sign('id', 'secret', '', '1', 'n', 'GET', '/v1.0/token?grant_type=1', '').length, 64);
 });
+
+test('Twinkly: the hub refuses to talk to any string that is not part of the tree', async () => {
+  const tw = require('../adapters/twinkly');
+  await assert.rejects(() => tw.read({ id: 'twinkly-aabbcc', ip: '10.9.9.9', port: 80 }, '/led/mode'), /Not part of the Christmas tree/);
+  await assert.rejects(() => tw.action({ id: 'twinkly-tree', ip: '10.9.9.9', info: { strings: [] }, state: {}, config: {} }, 'power', true), /No tree strings/);
+});
