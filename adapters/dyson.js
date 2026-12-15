@@ -271,6 +271,8 @@ module.exports = {
   name: 'dyson',
   label: 'Dyson',
   account: true,
+  keepDevicesOnDisconnect: true,
+  scanAfterLogin: true,
   mdnsServices: ['_dyson_mqtt._tcp.local'],
   refreshWhileUnpaired: true,
   help: 'Sign in with the account you use in the MyDyson app. Dyson emails you a one-time code. The hub only uses this to fetch the fan\'s local key, then controls the fan directly over your Wi-Fi. Your password isn\'t saved.',
