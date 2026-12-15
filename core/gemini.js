@@ -1,0 +1,171 @@
+'use strict';
+// Google Gemini as Nova's brain (free tier with a key from Google AI Studio). It runs here in the hub, never in the
+// browser. This file only translates: the assistant keeps its conversation in one format, and these helpers turn it into
+// Gemini's request format and Gemini's answer back into the same blocks (text and tool calls).
+
+const net = require('./net');
+
+const BASE = () => process.env.HUB_GEMINI_URL || 'https://generativelanguage.googleapis.com';
+const FALLBACK_MODEL = 'gemini-2.5-flash';
+
+class GeminiError extends Error {
+  constructor(message, status) { super(message); this.status = status; }
+}
+
+// Gemini wants an OpenAPI-style subset of JSON Schema: a type everywhere, no extra keywords.
+function schema(s) {
+  if (!s || typeof s !== 'object') return { type: 'string' };
+  let type = Array.isArray(s.type) ? s.type.find((t) => t !== 'null') : s.type;
+  const out = {};
+  if (!type) { // "any value" fields: let the model write it as text, the hub turns it back into a number or object
+    return { type: 'string', description: ((s.description || '') + ' (any value: write numbers, true/false and {objects} as plain JSON text)').trim() };
+  }
+  out.type = type;
+  if (s.description) out.description = s.description;
+  if (s.enum) out.enum = s.enum.map(String);
+  if (type === 'object') {
+    out.properties = {};
+    for (const k of Object.keys(s.properties || {})) out.properties[k] = schema(s.properties[k]);
+    if (!Object.keys(out.properties).length) { out.type = 'string'; delete out.properties; }
+    else if (Array.isArray(s.required) && s.required.length) out.required = s.required.filter((k) => out.properties[k]);
+  }
+  if (type === 'array') out.items = s.items ? schema(s.items) : { type: 'string' };
+  if (s.minimum != null && (type === 'integer' || type === 'number')) out.minimum = s.minimum;
+  if (s.maximum != null && (type === 'integer' || type === 'number')) out.maximum = s.maximum;
+  return out;
+}
+
+function declarations(tools) {
+  return tools.map((t) => {
+    const params = schema(t.input_schema || { type: 'object', properties: {} });
+    const d = { name: t.name, description: t.description || t.name };
+    if (params.type === 'object' && params.properties) d.parameters = params;
+    return d;
+  });
+}
+
+// Values written as text back to what they mean ("30" → 30, "true" → true, '{"on":false}' → object).
+function coerce(v) {
+  if (typeof v !== 'string') return v;
+  const t = v.trim();
+  if (/^-?\d+(\.\d+)?$/.test(t) || /^(true|false|null)$/.test(t) || /^[\[{]/.test(t)) { try { return JSON.parse(t); } catch (e) { return v; } }
+  return v;
+}
+function coerceInput(input) {
+  const out = {};
+  for (const k of Object.keys(input || {})) {
+    const v = input[k];
+    out[k] = k === 'value' || (typeof v === 'string' && /^[\[{]/.test(v.trim())) ? coerce(v) : v;
+  }
+  return out;
+}
+
+// The conversation (messages with text, tool_use and tool_result blocks) as Gemini "contents".
+function contents(messages) {
+  const names = {}, gids = {};
+  for (const m of messages) if (m.role === 'assistant') for (const b of m.content || []) if (b.type === 'tool_use') { names[b.id] = b.name; gids[b.id] = b.gid; }
+  let lastText = -1;
+  messages.forEach((m, i) => { if (m.role === 'user' && (m.content || []).some((b) => b.type === 'text')) lastText = i; });
+  const out = [];
+  messages.forEach((m, i) => {
+    let parts = [];
+    if (m.role === 'assistant') {
+      parts = m._gparts && m._gparts.length ? m._gparts : (m.content || []).map((b) => {
+        if (b.type === 'text') return { text: b.text };
+        if (b.type === 'tool_use') return { functionCall: { name: b.name, args: b.input || {} } };
+        return null;
+      }).filter(Boolean);
+    } else {
+      for (const b of m.content || []) {
+        if (b.type === 'text') {
+          if (/^<home>/.test(b.text) && i !== lastText) continue; // older home snapshots are out of date; only the newest is sent
+          parts.push({ text: b.text });
+        } else if (b.type === 'tool_result') {
+          let resp;
+          if (b.is_error) resp = { error: String(b.content) };
+          else { try { const j = JSON.parse(b.content); resp = j && typeof j === 'object' && !Array.isArray(j) ? j : { result: j }; } catch (e) { resp = { result: String(b.content) }; } }
+          const fr = { name: names[b.tool_use_id] || 'tool', response: resp };
+          if (gids[b.tool_use_id]) fr.id = gids[b.tool_use_id];
+          parts.push({ functionResponse: fr });
+        }
+      }
+    }
+    if (parts.length) out.push({ role: m.role === 'assistant' ? 'model' : 'user', parts });
+  });
+  return out;
+}
+
+let counter = 0;
+// Gemini's answer in the assistant's own shape: { content: [text / tool_use blocks], stop_reason, _gparts }.
+function parseResponse(j) {
+  const cand = (j.candidates || [])[0];
+  if (!cand || !cand.content) {
+    const why = (j.promptFeedback && j.promptFeedback.blockReason) || (cand && cand.finishReason);
+    return { content: [], stop_reason: why && why !== 'STOP' && why !== 'MAX_TOKENS' ? 'refusal' : 'end_turn', _gparts: [] };
+  }
+  const parts = cand.content.parts || [];
+  const content = [];
+  for (const p of parts) {
+    if (p.thought) continue;
+    if (p.text) content.push({ type: 'text', text: p.text });
+    else if (p.functionCall) content.push({ type: 'tool_use', id: 'g' + Date.now().toString(36) + (counter++), gid: p.functionCall.id, name: p.functionCall.name, input: p.functionCall.args || {} });
+  }
+  let stop = content.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn';
+  if (stop === 'end_turn') {
+    if (cand.finishReason === 'MAX_TOKENS') stop = 'max_tokens';
+    else if (/SAFETY|PROHIBITED|BLOCKLIST|RECITATION|SPII/.test(cand.finishReason || '')) stop = 'refusal';
+  }
+  return { content, stop_reason: stop, _gparts: parts };
+}
+
+function errorText(e) {
+  const s = e && e.status;
+  if (e instanceof GeminiError) {
+    if (s === 400 && /API key|API_KEY/i.test(e.message)) return 'Google didn\'t accept that Gemini key. Copy it again from aistudio.google.com/apikey.';
+    if (s === 401 || s === 403) return 'Google says this Gemini key isn\'t allowed. Check it at aistudio.google.com/apikey.';
+    if (s === 429) return 'Nova has used up Gemini\'s free allowance for the moment (it refills every minute and every day). The built-in commands still work.';
+    if (s >= 500) return 'Gemini is having a problem (' + s + '). Try again in a moment.';
+    return 'Gemini said: ' + e.message.slice(0, 160);
+  }
+  if (e && /ENOTFOUND|ECONNREFUSED|ECONNRESET|EAI_AGAIN|timed out|timeout/i.test(String(e.message))) return 'Can\'t reach Gemini. Is the internet working?';
+  return (e && e.message) || String(e);
+}
+
+async function post(key, model, body, timeout) {
+  const r = await net.request('POST', BASE() + '/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+    body: JSON.stringify(body), timeout: timeout || 30000, headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
+  });
+  let j = null;
+  try { j = JSON.parse(r.body); } catch (e) { /* not JSON */ }
+  if (r.status !== 200) throw new GeminiError((j && j.error && j.error.message) || ('HTTP ' + r.status), r.status);
+  return j;
+}
+
+// The text models this key can use, newest flash model first.
+async function listModels(key) {
+  const out = [];
+  let token = '';
+  for (let page = 0; page < 4; page++) {
+    const r = await net.request('GET', BASE() + '/v1beta/models?pageSize=200' + (token ? '&pageToken=' + encodeURIComponent(token) : ''), { timeout: 15000, headers: { 'x-goog-api-key': key } });
+    let j = null;
+    try { j = JSON.parse(r.body); } catch (e) { /* ignore */ }
+    if (r.status !== 200) throw new GeminiError((j && j.error && j.error.message) || ('HTTP ' + r.status), r.status);
+    for (const m of j.models || []) {
+      const id = String(m.name || '').replace(/^models\//, '');
+      if (/^gemini-/.test(id) && !/(image|tts|live|embedding|audio|robotics|computer|vision|aqa|exp)/.test(id) && (m.supportedGenerationMethods || []).includes('generateContent')) out.push(id);
+    }
+    token = j.nextPageToken || '';
+    if (!token) break;
+  }
+  const ver = (id) => { const m = /^gemini-(\d+(?:\.\d+)?)/.exec(id); return m ? parseFloat(m[1]) : 0; };
+  out.sort((a, b) => ver(b) - ver(a) || a.length - b.length);
+  return out;
+}
+
+// Pick the newest plain "flash" model: fast and free-tier friendly.
+function bestModel(list) {
+  const flash = list.filter((id) => /^gemini-[\d.]+-flash$/.test(id));
+  return flash[0] || list.find((id) => /flash/.test(id) && !/lite/.test(id)) || list[0] || FALLBACK_MODEL;
+}
+
+module.exports = { GeminiError, declarations, coerceInput, contents, parseResponse, errorText, post, listModels, bestModel, FALLBACK_MODEL };
