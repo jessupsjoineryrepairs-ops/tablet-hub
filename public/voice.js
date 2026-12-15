@@ -22,7 +22,7 @@
   var chunks = [], totalSamples = 0, sampleRate = 16000; // ring buffer of recent audio
   var started = false, freeWaiting = null, pending = null, pendingTimer = null;
   var cloudOk = true; // set false for a few minutes if the cloud service fails, so the offline recogniser takes over
-  var AGC_MAX = 12, agc = { gain: 4, peak: 0.02 }; // microphone lift: up to 12 times for a quiet voice
+  var AGC_MAX = 40, agc = { gain: 4, peak: 0.02 }; // microphone lift: up to 40 times: the tablet microphone is very quiet
   var watch = null;
   var QUIET_MS = 650; // this much quiet ends a command
 
@@ -131,7 +131,7 @@
         for (i = 0; i < copy.length; i++) { var a = copy[i] < 0 ? -copy[i] : copy[i]; if (a > pk) pk = a; }
         agc.peak = Math.max(pk, agc.peak * 0.97);
         if (!pico) vadBlock(pk);
-        var target = Math.min(AGC_MAX, Math.max(1, 0.35 / Math.max(agc.peak, 0.012)));
+        var target = Math.min(AGC_MAX, Math.max(1, 0.35 / Math.max(agc.peak, 0.007)));
         agc.gain += (target - agc.gain) * (target < agc.gain ? 0.6 : 0.1);
         if (agc.gain > 1.05) for (i = 0; i < copy.length; i++) { var v = copy[i] * agc.gain; copy[i] = v > 1 ? 1 : v < -1 ? -1 : v; }
         chunks.push({ at: totalSamples, data: copy });
