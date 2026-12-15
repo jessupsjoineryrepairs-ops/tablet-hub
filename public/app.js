@@ -2668,6 +2668,7 @@
     on(es, 'hello', function (h) { if (state.build && h.build && h.build !== state.build) safeReload(); else if (state.build) load(); });
     on(es, 'timers', function (l) { state.timers = l; renderTimers(); });
     on(es, 'timerDone', timerRang);
+    on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said); });
     on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); });
     on(es, 'remove', function (d) { delete state.devices[d.id]; queueRender(); });
     on(es, 'scan', function (s) { state.scan = s; renderScan(); if (!s.running) queueRender(); });

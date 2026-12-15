@@ -36,7 +36,7 @@ class Timers extends EventEmitter {
     this._check();
   }
 
-  list() { return this._db().map((t) => ({ id: t.id, label: t.label, seconds: t.seconds, endsAt: t.endsAt })); }
+  list() { return this._db().map((t) => ({ id: t.id, label: t.label, seconds: t.seconds, endsAt: t.endsAt, action: !!t.action })); }
 
   add(seconds, label) {
     seconds = Math.round(Number(seconds));
@@ -45,6 +45,21 @@ class Timers extends EventEmitter {
     const db = this._db();
     if (db.length >= MAX_TIMERS) throw Object.assign(new Error('That\'s a lot of timers already. Cancel one first.'), { plain: true });
     const t = { id: crypto.randomBytes(4).toString('hex'), label: String(label || '').replace(/[^A-Za-z0-9' -]/g, '').trim().slice(0, 30), seconds, endsAt: Date.now() + seconds * 1000 };
+    db.push(t);
+    store.save();
+    this.emit('change', this.list());
+    return t;
+  }
+
+  // A delayed command ("turn the PlayStation off in 10 minutes"): shows with the timers and runs the action when it ends.
+  // spec = { steps: [{ deviceId, action, value }], said: 'PlayStation is off.' }
+  addAction(seconds, label, spec) {
+    seconds = Math.round(Number(seconds));
+    if (!(seconds >= 1)) throw Object.assign(new Error('When should that happen?'), { plain: true });
+    if (seconds > MAX_SECONDS) throw Object.assign(new Error('I can only plan up to 24 hours ahead.'), { plain: true });
+    const db = this._db();
+    if (db.length >= MAX_TIMERS * 2) throw Object.assign(new Error('That\'s a lot of timers and plans already. Cancel one first.'), { plain: true });
+    const t = { id: crypto.randomBytes(4).toString('hex'), label: String(label || '').replace(/[^A-Za-z0-9' -]/g, '').trim().slice(0, 40), seconds, endsAt: Date.now() + seconds * 1000, action: spec };
     db.push(t);
     store.save();
     this.emit('change', this.list());
@@ -77,6 +92,11 @@ class Timers extends EventEmitter {
     store.save();
     this.emit('change', this.list());
     for (const t of done) {
+      if (t.action) {
+        // Run it unless the hub was off for a long time past the moment.
+        if (now - t.endsAt < 15 * 60000) this.emit('action', t);
+        continue;
+      }
       // A timer that ran out while the hub was off is dropped quietly after a couple of minutes.
       if (now - t.endsAt < 120000) this.emit('done', { id: t.id, label: t.label, seconds: t.seconds, said: sayDuration(t.seconds) });
     }

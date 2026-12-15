@@ -285,8 +285,21 @@ function parseDuration(s) {
 }
 
 // "in an hour", "in 20 minutes", "in half an hour", "in 2 hours". Returns minutes or null.
-function parseDelay(s) {
+const STOP_WORDS_CLIENT = new Set(['the','my','our','a','an','please','block','unblock','pause','unpause','resume','cut','kill','kick','ban','disconnect','turn','switch','shut','off','on','in','at','for','internet','wifi','from','to','and','allow','restore','reconnect','minutes','minute','hour','hours','hr','mins','min','half','pm','am','tonight','noon','midnight','of']);
+function parseDelay(s, now) {
   let m;
+  // "at 8pm", "at 7:30 tonight": wait until then (today, or tomorrow if it has passed). Not for repeating phrases.
+  if (now && !/\b(every|each|daily|weekdays?|weekends?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|tomorrow)\b/.test(s) && /\b(at |\d{1,2}(:\d{2})? ?(am|pm)\b|noon|midday|midnight)/.test(s)) {
+    const s2 = s.replace(/(\d)(am|pm)\b/g, '$1 $2');
+    const tm = parseTime(s2, '');
+    if (tm) {
+      const [h, mi] = tm.time.split(':').map(Number);
+      const at = new Date(now); at.setHours(h, mi, 0, 0);
+      if (at <= now) at.setDate(at.getDate() + 1);
+      const secs = Math.round((at - now) / 1000);
+      return { minutes: Math.max(1, Math.round(secs / 60)), seconds: secs, used: tm.used, atTime: tm.time };
+    }
+  }
   if ((m = /\bin (an|1) hour and (a )?half\b/.exec(s))) return { minutes: 90, used: m[0] };
   if ((m = /\bin (half an|a half) hour\b/.exec(s))) return { minutes: 30, used: m[0] };
   if ((m = /\bin (an|a|1) hour\b/.exec(s))) return { minutes: 60, used: m[0] };
@@ -631,11 +644,29 @@ function parse(text, ctx) {
   }
 
   // ---- Later: "turn the heat pump off in an hour" ----
-  const delay = parseDelay(s);
-  let body = delay ? s.replace(delay.used, ' ').replace(/\s+/g, ' ').trim() : s;
+  const delay = parseDelay(s, ctx.now);
+  let body = delay ? s.replace(/(\d)(am|pm)\b/g, '$1 $2').replace(delay.used, ' ').replace(/\s+/g, ' ').trim() : s;
 
   // ---- Devices ----
   const t = resolveTargets(body, ctx);
+
+  // ---- Devices on the Wi-Fi router (eero) that aren't hub devices: "block the PlayStation", "unblock Mia's iPad" ----
+  if (!t.devices.length && (ctx.clients || []).length) {
+    const blockW = /\b(block|pause|cut|kill|kick|ban|disconnect|turn off|switch off|shut off|off)\b/.test(body);
+    const allowW = /\b(unblock|unpause|resume|restore|allow|reconnect|turn on|switch on|on)\b/.test(body);
+    if (blockW || allowW) {
+      const bw = body.split(' ').filter((w) => w && !STOP_WORDS_CLIENT.has(w));
+      const hits = (ctx.clients || []).filter((c) => {
+        const cw = normalise(c.name).split(' ').filter((w) => w.length > 1 && !STOP_WORDS_CLIENT.has(w));
+        return cw.length && cw.every((w) => bw.some((x) => sameWord(x, w)));
+      }).sort((a, b) => b.name.length - a.name.length);
+      if (hits.length) {
+        const top = hits.filter((c) => c.name.length === hits[0].name.length).slice(0, 1);
+        const unblock = /\b(unblock|unpause|resume|restore|allow|reconnect)\b/.test(body) || (!/\b(block|pause|cut|kill|kick|ban|disconnect)\b/.test(body) && /\bon\b/.test(body));
+        return { intent: 'client', macs: top.map((c) => c.mac), names: top.map((c) => c.name), block: !unblock, at: delay && delay.atTime || null, minutes: delay && !delay.forDuration ? delay.minutes : 0, seconds: delay && !delay.forDuration ? (delay.seconds || delay.minutes * 60) : 0 };
+      }
+    }
+  }
   const toks = body.split(' ').filter(Boolean);
   const offWord = /\b(off|stop|kill|shut|disable|deactivate)\b/.test(body) && !/\bturn (it )?off the (music|tv)\b/.test('');
   const onWord = /\b(on|start|enable|activate)\b/.test(body);
@@ -666,7 +697,7 @@ function parse(text, ctx) {
   // Timer
   if (delay && !delay.forDuration) {
     const on = offWord ? false : onWord ? true : false;
-    return withRoom(t, { intent: 'later', minutes: delay.minutes, targets: ids(devs), on, label: t.label });
+    return withRoom(t, { intent: 'later', minutes: delay.minutes, seconds: delay.seconds || delay.minutes * 60, at: delay.atTime || null, targets: ids(devs), on, label: t.label });
   }
 
   // Heat pump
