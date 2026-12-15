@@ -20,6 +20,17 @@ const IDLE_MS = Number(process.env.HUB_LIVE_IDLE_MS) || 60000;
 const MAX_STREAMS = Number(process.env.HUB_LIVE_MAX) || 8;
 const READY_WAIT_MS = 20000;
 
+let tlsCache = null;
+// Does this ffmpeg have TLS (needed for rtsps:// streams)? Asked once.
+function tlsNote() {
+  if (tlsCache) return tlsCache;
+  try {
+    const out = require('child_process').execFileSync(process.env.HUB_FFMPEG || 'ffmpeg', ['-hide_banner', '-protocols'], { timeout: 5000 }).toString();
+    tlsCache = /\btls\b/.test(out) ? 'ffmpeg has TLS' : 'this ffmpeg has NO TLS';
+  } catch (e) { tlsCache = 'ffmpeg check failed'; }
+  return tlsCache;
+}
+
 const safe = (s) => String(s).replace(/[^a-z0-9_-]/gi, '_');
 
 class Live extends EventEmitter {
@@ -102,7 +113,7 @@ class Live extends EventEmitter {
     fs.rmSync(s.dir, { recursive: true, force: true });
     fs.mkdirSync(s.dir, { recursive: true });
     const isRtsp = /^rtsps?:/i.test(src.url);
-    const args = ['-hide_banner', '-loglevel', 'info', '-nostdin'];
+    const args = ['-hide_banner', '-loglevel', 'verbose', '-nostdin'];
     if (isRtsp) args.push('-rtsp_transport', 'tcp', '-timeout', '10000000', '-user_agent', 'LibVLC/3.0.18 (LIVE555 Streaming Media v2016.11.28)'); // some cloud cameras (Arlo) are fussy about who is asking
     else args.push('-re'); // a recording served over http: play it at real speed
     args.push('-fflags', '+genpts', '-i', src.url, '-map', '0:v:0', '-c:v', 'copy', '-an',
@@ -133,8 +144,11 @@ class Live extends EventEmitter {
       const lines = err.split('\n').map((l) => l.trim().replace(/\S*:\/\/\S+/g, '<address>').replace(/^\[[^\]]+\]\s*/, '')).filter(Boolean);
       const key = lines.filter((l) => /error|fail|refused|denied|certificate|tls|ssl|unauthor|forbidden|not found|40\d|50\d|method|protocol|timed/i.test(l));
       const pick = [].concat(key.slice(0, 2), lines.slice(-1)).filter((l, i, a) => a.indexOf(l) === i);
-      const clean = pick.join(' / ').slice(0, 260);
-      console.log('[live] ' + s.devId + ' ffmpeg ended: ' + lines.slice(-8).join(' | '));
+      let clean = pick.join(' / ').slice(0, 260);
+      console.log('[live] ' + s.devId + ' ffmpeg ended: ' + lines.slice(-12).join(' | '));
+      // Say where it was trying to go (no tokens) and whether this ffmpeg can do secure streams at all.
+      const where = (/^(\w+):\/\/(?:[^/@]*@)?([^/?]+)/.exec(src.url) || []).slice(1).join('://');
+      clean += ' [' + (where || 'no address') + '; ' + tlsNote() + ']';
       const why = /401|Unauthorized/i.test(err) ? 'Wrong camera username or password'
         : /Connection refused|timed out|No route/i.test(err) ? 'Can\'t reach the camera' : 'The camera stopped sending video' + (clean ? ' (' + clean + ')' : '');
       this._failed(s, why);
