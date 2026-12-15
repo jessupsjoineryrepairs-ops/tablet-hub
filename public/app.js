@@ -2718,11 +2718,12 @@
             '<div class="muted small">' + (canLive(d) ? (isBattery(d) ? 'Live on tap, motion or ring' : 'Live all the time') : 'Pictures only — set it up with its camera account for live video') + '</div></div>' +
             '<button class="btn" data-wall-up="' + i + '"' + (i ? '' : ' disabled') + '>▲</button><button class="btn" data-wall-down="' + i + '"' + (i < ce.order.length - 1 ? '' : ' disabled') + '>▼</button></div>';
         }).join('') + '<div class="row"><button class="btn primary" data-save-wall>Save camera wall</button></div>' + how('camhelp', 'Live vs battery cameras', 'Plugged-in cameras play live all the time. Battery cameras (Arlo) show their latest picture and go live on ▶ Live, motion or a doorbell ring, to save battery.') : '<div class="muted">No cameras found yet.</div>');
+      h += '<h3>Arlo cameras</h3><div class="field-grid"><label>Live view when Cameras opens (uses Arlo battery)<select id="autoLive">' + opt('1', 'Always live', s.autoLive === false ? '0' : '1') + opt('0', 'Only when I tap', s.autoLive === false ? '0' : '1') + '</select></label>' +
+        '<label>Unused Arlo cameras (no picture or battery)<select id="showEmpty">' + opt('0', 'Hidden', s.showEmptyCameras ? '1' : '0') + opt('1', 'Shown', s.showEmptyCameras ? '1' : '0') + '</select></label></div>' +
+        '<div class="row"><button class="btn primary autosave" data-save-arlocams>Save</button></div>';
       if (arloViaWeb()) {
         var ad = s.arloDirect == null ? 'auto' : s.arloDirect ? 'yes' : 'no';
         h += '<h3>Arlo</h3>' + how('arloadv', 'Advanced Arlo options', '' +
-          '<div class="field-grid"><label>Live view when Cameras opens (uses Arlo battery)<select id="autoLive">' + opt('1', 'Always live', s.autoLive === false ? '0' : '1') + opt('0', 'Only when I tap', s.autoLive === false ? '0' : '1') + '</select></label></div>' +
-          '<div class="field-grid"><label>Unused Arlo cameras (no picture or battery)<select id="showEmpty">' + opt('0', 'Hidden', s.showEmptyCameras ? '1' : '0') + opt('1', 'Shown', s.showEmptyCameras ? '1' : '0') + '</select></label></div>' +
           '<div class="field-grid"><label>Arlo on the Cameras tab<select id="arloOff">' + opt('1', 'Hidden for now', s.arloOff ? '1' : '0') + opt('0', 'Shown', s.arloOff ? '1' : '0') + '</select></label>' +
           '<label>When I tap Cameras<select id="arloDirect">' +
           opt('auto', 'Go straight to Arlo if it\'s my only camera', ad) + opt('yes', 'Always go straight to Arlo', ad) + opt('no', 'Show the camera wall (with an Arlo tile)', ad) +
@@ -2967,7 +2968,10 @@
     }
     if (b.hasAttribute('data-save-arlo')) {
       var v = $('arloDirect').value;
-      return api('POST', '/api/settings', { arloDirect: v === 'auto' ? null : v === 'yes', arloOpen: $('arloOpen').value, arloOff: $('arloOff').value === '1', showEmptyCameras: $('showEmpty').value === '1', autoLive: $('autoLive').value === '1' }).then(function () { toast('Saved'); }, fail);
+      return api('POST', '/api/settings', { arloDirect: v === 'auto' ? null : v === 'yes', arloOpen: $('arloOpen').value, arloOff: $('arloOff').value === '1' }).then(function () { toast('Saved'); }, fail);
+    }
+    if (b.hasAttribute('data-save-arlocams')) {
+      return api('POST', '/api/settings', { showEmptyCameras: $('showEmpty').value === '1', autoLive: $('autoLive').value === '1' }).then(function () { toast('Saved'); }, fail);
     }
     if (b.hasAttribute('data-arlo-link')) { location.href = '/arlo-link.html'; return; }
     if (b.hasAttribute('data-arlo-web')) return openArloWeb();
@@ -3069,7 +3073,7 @@
     }, function () {});
   }
   var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vWake,#vAny', 'data-save-voice'],
-    ['[data-gcal]', 'data-g-save'], ['#arloOff,#arloDirect,#arloOpen,#showEmpty,#autoLive', 'data-save-arlo'], ['#chimeVol', 'data-save-chime'], ['#dimStart,#dimEnd,#theme,#dimLevel', 'data-save-general']];
+    ['[data-gcal]', 'data-g-save'], ['#arloOff,#arloDirect,#arloOpen', 'data-save-arlo'], ['#showEmpty,#autoLive', 'data-save-arlocams'], ['#chimeVol', 'data-save-chime'], ['#dimStart,#dimEnd,#theme,#dimLevel', 'data-save-general']];
   $('setBody').addEventListener('toggle', function (e) {
     var k = e.target.getAttribute && e.target.getAttribute('data-how');
     if (k) { state.openHow = state.openHow || {}; state.openHow[k] = e.target.open; }
