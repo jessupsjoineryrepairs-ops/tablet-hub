@@ -136,6 +136,14 @@ class Live extends EventEmitter {
         : /Connection refused|timed out|No route/i.test(err) ? 'Can\'t reach the camera' : 'The camera stopped sending video' + (clean ? ' (' + clean + ')' : '');
       this._failed(s, why);
     });
+    // If ffmpeg hasn't written a first picture in 25 seconds, stop it and say so (it is retried while someone watches).
+    const t0 = Date.now();
+    const giveUp = setTimeout(() => {
+      if (s.stopped || s.proc !== proc || s.state === 'live') return;
+      console.log('[live] ' + s.devId + ' no video after 25s: ' + (err.split('\n').pop() || '').replace(/\S*:\/\/\S+/g, '<address>').slice(0, 160));
+      try { proc.kill('SIGKILL'); } catch (e) {}
+    }, 25000);
+    proc.on('exit', () => clearTimeout(giveUp));
     // Mark ready once the first playlist is written.
     const poll = setInterval(() => {
       if (s.stopped || s.proc !== proc) return clearInterval(poll);
