@@ -8,6 +8,7 @@
 const crypto = require('crypto');
 const net = require('../core/net');
 const store = require('../core/store');
+const stripFx = require('./tapo-effects');
 const { hexToRgb, rgbToHsv, hsvToRgb, rgbToHex, clamp } = require('../core/color');
 
 const DISCOVERY_PORT = Number(process.env.HUB_TAPO_DISCOVERY_PORT || 20002);
@@ -120,6 +121,15 @@ function applyInfo(dev, i) {
   const caps = ['onoff'];
   if (i.brightness !== undefined) caps.push('brightness');
   if (i.hue !== undefined) caps.push('color');
+  // LED strips run their own lighting effects (see tapo-effects.js); list them and say which is playing.
+  if (i.lighting_effect !== undefined) {
+    caps.push('effects');
+    const le = i.lighting_effect || {};
+    dev.state.effects = stripFx.LIST;
+    const k = le.enable ? stripFx.keyForName(le.name) : null;
+    dev.state.effect = k ? 'tapo:' + k : (le.enable ? 'tapo:other' : null);
+    dev.info = Object.assign({}, dev.info, { strip: true });
+  }
   dev.caps = caps;
   dev.kind = caps.length > 1 || /BULB|LIGHT/.test(dev.info.type || '') ? 'light' : 'plug';
   if (i.nickname) dev.defaultName = b64(i.nickname);
@@ -221,6 +231,18 @@ module.exports = {
       else throw new Error('Unknown action ' + action);
       await klapRequest(dev, cmd);
       return;
+    }
+    if (action === 'effect') {
+      if (!dev.info.strip) throw new Error('This light has no built-in effects');
+      const key = String(value).replace(/^tapo:/, '');
+      await smart(dev, 'set_device_info', { device_on: true });
+      await smart(dev, 'set_lighting_effect', stripFx.payload(key));
+      return;
+    }
+    // A plain colour on a strip must switch its effect off first, or the effect keeps running over it.
+    if (action === 'color' && dev.info.strip && dev.state.effect) {
+      await smart(dev, 'set_lighting_effect', { enable: 0, id: '', name: '' }).catch(() => null);
+      dev.state.effect = null;
     }
     let params;
     if (action === 'power') params = { device_on: !!value };
