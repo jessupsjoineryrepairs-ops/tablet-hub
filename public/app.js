@@ -3013,11 +3013,34 @@
     if (b.hasAttribute('data-update')) {
       b.disabled = true; b.textContent = 'Checking…';
       return api('POST', '/api/update').then(function (r) {
-        toast(r.changed ? 'Updated. Restarting…' : 'Already up to date');
-        if (r.changed) { closeSheets(); setTimeout(safeReload, 15000); }
+        if (r.changed && !r.screensOnly) { closeSheets(); return waitForHub(); }
+        toast(r.changed ? 'Updated.' : 'Already up to date');
       }, fail).then(function () { b.disabled = false; b.textContent = 'Check for updates'; updLine(); });
     }
   });
+  // After an update the hub restarts for a few seconds: show a calm message and reload by itself once it answers again,
+  // instead of letting the screen fail. Gives up after five minutes.
+  function waitForHub() {
+    var box = document.getElementById('hubUpdating');
+    if (!box) {
+      box = document.createElement('div'); box.id = 'hubUpdating';
+      box.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(10,12,16,.92);color:#fff;display:flex;align-items:center;justify-content:center;font:600 22px system-ui,sans-serif;text-align:center;padding:24px';
+      box.textContent = 'Updating… back in a few seconds';
+      document.body.appendChild(box);
+    }
+    var started = Date.now(), wentDown = false;
+    (function poll() {
+      fetch('/health', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : Promise.reject(); }).then(function (h) {
+        // Back (it restarted: it was down, or its uptime is brand new): reload into the new version.
+        if (wentDown || h.uptime < 20 || Date.now() - started > 90000) return location.reload();
+        setTimeout(poll, 1000);
+      }, function () {
+        wentDown = true;
+        if (Date.now() - started > 300000) { box.remove(); toast('The hub is taking longer than usual to come back.', true); return; }
+        setTimeout(poll, 1500);
+      });
+    })();
+  }
   // "Version abc1234 · updated 5 min ago · last check 8 s ago" (or what went wrong).
   function updLine() {
     var el = $('updLine'); if (!el) return;
