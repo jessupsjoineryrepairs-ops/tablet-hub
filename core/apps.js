@@ -1,0 +1,55 @@
+'use strict';
+// Starting Android apps and Android's own settings screens from the hub (it runs in Termux on the tablet),
+// and the streaming apps a TV can be told to open. A web page can't pair Bluetooth or start other apps by itself.
+//
+// Termux can only start screens while another app is in front if it has "Display over other apps":
+// Android Settings → Apps → Termux → Display over other apps → allow (see README).
+
+const { execFile } = require('child_process');
+
+// Streaming apps: tablet package, and the ids the TV's own app store uses.
+const APPS = {
+  netflix: { name: 'Netflix', pkg: 'com.netflix.mediaclient', roku: '12', samsung: ['11101200001', '3201907018807'] },
+  youtube: { name: 'YouTube', pkg: 'com.google.android.youtube', roku: '837', samsung: ['111299001912'] },
+  prime: { name: 'Prime Video', pkg: 'com.amazon.avod.thirdpartyclient', roku: '13', samsung: ['3201512006785'] },
+  disney: { name: 'Disney+', pkg: 'com.disney.disneyplus', roku: '291097', samsung: ['3201901017640'] },
+  spotify: { name: 'Spotify', pkg: 'com.spotify.music', roku: '22297', samsung: ['3201606009684'] },
+};
+const PANELS = { bluetooth: 'android.settings.BLUETOOTH_SETTINGS', sound: 'android.settings.SOUND_SETTINGS', wifi: 'android.settings.WIFI_SETTINGS' };
+const ALIASES = { 'disney plus': 'disney', 'disney+': 'disney', disneyplus: 'disney', 'prime video': 'prime', 'amazon prime': 'prime', 'amazon prime video': 'prime', amazon: 'prime' };
+
+function appId(name) {
+  const k = String(name || '').toLowerCase().trim();
+  return APPS[k] ? k : ALIASES[k] || null;
+}
+
+function am(args) {
+  return new Promise((resolve, reject) => {
+    execFile('am', ['start'].concat(args), { timeout: 8000 }, (err, stdout, stderr) => {
+      const out = String(stdout || '') + String(stderr || '');
+      if (err) return reject(new Error(err.code === 'ENOENT' ? 'The hub can only do this when it runs in Termux on the tablet.' : 'Android refused: ' + out.trim().slice(0, 120)));
+      if (/Error|does not exist|unable to resolve/i.test(out)) return reject(new Error(/unable to resolve|does not exist/i.test(out) ? 'That app isn\'t installed on the tablet.' : out.trim().slice(0, 120)));
+      resolve();
+    });
+  });
+}
+
+const launch = (id) => {
+  const a = APPS[appId(id)];
+  if (!a) return Promise.reject(new Error('Unknown app'));
+  return am(['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-p', a.pkg]);
+};
+const openSettings = (panel) => (PANELS[panel] ? am(['-a', PANELS[panel]]) : Promise.reject(new Error('Unknown settings screen')));
+
+// Routes: POST /api/android/launch {app}  and  POST /api/android/settings {panel}. Returns true when handled.
+async function http(req, res, p, readBody, send) {
+  if (req.method !== 'POST' || (p !== '/api/android/launch' && p !== '/api/android/settings')) return false;
+  const body = await readBody(req);
+  try {
+    if (p === '/api/android/launch') await launch(body.app); else await openSettings(String(body.panel || ''));
+    send(res, 200, { ok: true });
+  } catch (e) { send(res, 400, { ok: false, error: e.message }); }
+  return true;
+}
+
+module.exports = { APPS, appId, launch, openSettings, http };

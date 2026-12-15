@@ -866,3 +866,7 @@ body.night .wx-line { stroke: #6cc4f7; } body.night .wx-area { fill: #6cc4f7; }
   .pages { bottom: calc(48px + var(--sab)); }
   body.on-home .pages { bottom: 0; }
 }
+
+.pick-back { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; }
+.pick-card { background: var(--card-solid, #1b2430); color: inherit; border-radius: 16px; padding: 22px; min-width: 300px; display: flex; flex-direction: column; gap: 10px; }
+.pick-card h3 { margin: 0 0 6px; }

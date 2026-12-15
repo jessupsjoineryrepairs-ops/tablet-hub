@@ -4,11 +4,13 @@
 
 const WebSocket = require('ws');
 const net = require('../core/net');
+const { APPS } = require('../core/apps');
 
 const APP_NAME = Buffer.from('Wall Tablet Hub').toString('base64');
 const KEYS = ['KEY_POWER', 'KEY_VOLUP', 'KEY_VOLDOWN', 'KEY_MUTE', 'KEY_CHUP', 'KEY_CHDOWN', 'KEY_HOME', 'KEY_RETURN',
   'KEY_UP', 'KEY_DOWN', 'KEY_LEFT', 'KEY_RIGHT', 'KEY_ENTER', 'KEY_PLAY', 'KEY_PAUSE', 'KEY_SOURCE'];
 
+// keys: remote key names, or ready-made messages ({ method, params }) for things like starting an app.
 function sendKeys(dev, keys) {
   return new Promise((resolve, reject) => {
     const secure = dev.config.tokenAuth;
@@ -25,7 +27,7 @@ function sendKeys(dev, keys) {
       if (m.event !== 'ms.channel.connect') return;
       if (m.data && m.data.token) dev.config.token = m.data.token;
       for (const key of keys) {
-        ws.send(JSON.stringify({ method: 'ms.remote.control', params: { Cmd: 'Click', DataOfCmd: key, Option: 'false', TypeOfRemote: 'SendRemoteKey' } }));
+        ws.send(JSON.stringify(typeof key === 'object' ? key : { method: 'ms.remote.control', params: { Cmd: 'Click', DataOfCmd: key, Option: 'false', TypeOfRemote: 'SendRemoteKey' } }));
         await new Promise((r) => setTimeout(r, 250));
       }
       clearTimeout(timer);
@@ -49,7 +51,7 @@ module.exports = {
     return {
       id: 'samsungtv-' + String(d.wifiMac || d.id || ip).toLowerCase().replace(/[^0-9a-z]/g, ''),
       adapter: 'samsungtv', kind: 'tv', ip, name: d.name || r.name || 'Samsung TV',
-      caps: ['onoff', 'remote'], info: { model: d.modelName, mac: d.wifiMac, keys: KEYS },
+      caps: ['onoff', 'remote', 'apps'], info: { model: d.modelName, mac: d.wifiMac, keys: KEYS, apps: Object.keys(APPS).filter((k) => APPS[k].samsung) },
       config: { tokenAuth: d.TokenAuthSupport === 'true', mac: d.wifiMac },
       state: { on: d.PowerState ? d.PowerState === 'on' : true },
     };
@@ -75,6 +77,13 @@ module.exports = {
       await sendKeys(dev, ['KEY_POWER']);
       await new Promise((r) => setTimeout(r, 1500));
       return;
+    }
+    if (action === 'app') {
+      // Samsung's newer and older ids for the same app: ask for both, the TV ignores the one it doesn't have.
+      const a = APPS[value];
+      if (!a || !a.samsung) throw new Error('That app isn\'t available on this TV');
+      await sendKeys(dev, a.samsung.map((id) => ({ method: 'ms.channel.emit', params: { event: 'ed.apps.launch', to: 'host', data: { action_type: 'DEEP_LINK', appId: id } } })));
+      return { skipRefresh: true };
     }
     if (action === 'key') {
       if (!KEYS.includes(value)) throw new Error('Unknown button');

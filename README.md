@@ -195,6 +195,13 @@ Say "Hey Nova, play Shake It Off", "play some Taylor Swift" or "play my chill pl
 
 Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on the tablet**, and a free Spotify developer app (one-off): at developer.spotify.com/dashboard create an app with redirect URI `http://127.0.0.1:8080/oauth/spotify` and Web API ticked, paste its Client ID under Settings → Music, then tap Sign in with Spotify. The hub controls the Spotify app through Spotify's Web API (Spotify Connect), which is more dependable than playing audio inside the browser (Spotify's own web player doesn't work on Android browsers). If the app is asleep the hub tries to start it. YouTube needs nothing: it uses YouTube's own embedded player, so a few videos that forbid embedding open in the YouTube app instead. Code: `core/media.js`, `public/media.js`.
 
+### Speakers, Netflix and TVs
+
+- **Bluetooth speaker:** Settings → Speakers → *Pair or connect a speaker* opens Android's Bluetooth screen. Once paired, everything the tablet plays comes out of the speaker. This (and the app tiles below) needs Termux to be allowed over other apps: Android Settings → Apps → Termux → *Display over other apps* → allow.
+- **Speakers and TVs with Spotify or Chromecast built in** show up in Spotify's device list once opened: "Hey Nova, play Abba on the living room TV", or *Play on* in the Music tab.
+- **Netflix, Prime Video, Disney+** are tiles in the app drawer. Pick *This tablet* or a Samsung/Roku TV, and the hub opens the app on that TV (then use the remote buttons in the TV's tile). "Hey Nova, open Netflix on the living room TV" does the same. Netflix stopped letting phones and tablets cast to most TVs in late 2025, so it can't play from the tablet to a TV; YouTube still casts from the YouTube app's own cast icon. Chromecast / Google TV: open Netflix with its own remote.
+- Opening apps on a Samsung TV is best effort (Samsung's app ids differ between models).
+
 ## Setting up particular devices
 
 - **Tapo plugs and bulbs:** tap any Tapo tile and enter the email and password you use in the Tapo app. You only do this once; every Tapo device then works. The password is turned into a login key on the tablet and isn't saved.
