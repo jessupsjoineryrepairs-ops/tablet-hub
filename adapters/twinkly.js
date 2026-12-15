@@ -94,8 +94,29 @@ async function fanOut(dev, fn) {
   return ok[0].value;
 }
 
+// ONE-OFF (Daniel asked): switch off the "bedroom right" string that came on by itself, then never touch it again.
+// Runs at most a few times at startup until it succeeds (see server.js), and is to be deleted afterwards.
+async function switchOffOnce(ctx) {
+  const replies = await net.udpCollect({
+    targets: net.broadcastTargets(ctx.localIp), port: 5555,
+    payload: Buffer.concat([Buffer.from([0x01]), Buffer.from('discover')]),
+    wait: 2000,
+    filter: (m) => m.length > 6 && m.toString('latin1', 4, 6) === 'OK',
+  });
+  for (const r of replies) {
+    const ip = [r.msg[3], r.msg[2], r.msg[1], r.msg[0]].join('.');
+    const d = await fromGestalt(ip === '0.0.0.0' ? r.address : ip).catch(() => null);
+    if (!d || !/bedroom\s*right/i.test(d.name) || /tree/i.test(d.name)) continue;
+    const dev = { id: d.id, ip: d.ip, port: d.port };
+    allowed.add(dev.ip);
+    try { await api(dev, 'POST', '/led/mode', { mode: 'off' }); return true; } finally { allowed.delete(dev.ip); tokens.delete(dev.id); }
+  }
+  return false;
+}
+
 module.exports = {
   name: 'twinkly',
+  switchOffOnce,
   label: 'Twinkly',
   others: () => Array.from(others.values()),
 
