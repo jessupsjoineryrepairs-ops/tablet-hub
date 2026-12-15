@@ -281,7 +281,7 @@
     return stockUrl('home');
   }
   // Scenic photos rotate once a day; each room is offset so neighbouring rooms show different views.
-  var SCENIC = 13;
+  var SCENIC = 17;
   function roomPhoto(r) {
     var d = new Date(), day = Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000 + 0.5), h = 0, id = String(r.id);
     for (var i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 9973;
