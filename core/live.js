@@ -128,7 +128,10 @@ class Live extends EventEmitter {
     }
     if (isRtsp) args.push('-rtsp_transport', 'tcp', '-timeout', '10000000', '-user_agent', 'LibVLC/3.0.18 (LIVE555 Streaming Media v2016.11.28)'); // some cloud cameras (Arlo) are fussy about who is asking
     else args.push('-re'); // a recording served over http: play it at real speed
-    args.push('-fflags', '+genpts', '-i', src.url, '-map', '0:v:0', '-c:v', 'copy', '-an',
+    args.push('-fflags', '+genpts', '-i', src.url, '-map', '0:v:0');
+    if (s.transcode) args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-vf', 'scale=-2:' + (s.quality === 'main' ? '720' : '480'), '-pix_fmt', 'yuv420p', '-g', '30');
+    else args.push('-c:v', 'copy');
+    args.push('-an',
       '-f', 'hls', '-hls_time', '1', '-hls_list_size', '6', '-hls_flags', 'delete_segments+omit_endlist+independent_segments',
       '-hls_segment_filename', path.join(s.dir, 'seg%d.ts'), path.join(s.dir, 'index.m3u8'));
     let proc;
@@ -141,7 +144,18 @@ class Live extends EventEmitter {
       err = (err + d).slice(-4000);
       if (!s.codec) {
         const m = /Video: (\w+)/.exec(err);
-        if (m) { s.codec = m[1]; if (/hevc|h265/i.test(s.codec)) s.error = 'This camera sends H.265 video, which the tablet\'s browser may not play. Set the camera to H.264 if you can.'; }
+        if (m) {
+          s.codec = m[1];
+          // Browsers on tablets often can't play H.265: convert it to H.264 (heavier on the tablet, so only when needed).
+          if (/hevc|h265/i.test(s.codec) && !s.transcode) {
+            s.transcode = true;
+            console.log('[live] ' + s.devId + ' sends H.265, restarting with conversion to H.264');
+            const old = proc;
+            s.proc = null;
+            try { old.kill('SIGKILL'); } catch (e) {}
+            setTimeout(() => { if (!s.stopped && this.streams.has(s.key)) this._start(s); }, 300);
+          }
+        }
       }
     });
     proc.on('error', (e) => {
