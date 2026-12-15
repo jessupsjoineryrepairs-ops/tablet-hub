@@ -574,8 +574,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-function fileText(f) { try { return fs.readFileSync(path.join(__dirname, f), 'utf8'); } catch (e) { return ''; } }
-// Updates from GitHub: on request, and by itself every hour (Settings → More can turn that off).
+// Updates from GitHub: on request, and by itself shortly after something new is merged (Settings → More can turn that off).
 function selfUpdate(done) {
   if (!fs.existsSync(path.join(__dirname, '.git'))) return done({ ok: false, status: 400, error: 'Not installed from git, so it can\'t update itself.' });
   const before = localCommit().sha;
