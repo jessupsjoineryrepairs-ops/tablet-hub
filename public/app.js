@@ -263,6 +263,61 @@
 
   // Device tile: a big power button and a "colour / adjust" button.
   // Devices as a clean table: icon and name, status, a toggle, and the settings button.
+  // Each room gets its own background photo: the one picked for it, or one of the family photos chosen by the room's name.
+  function roomPhoto(r) {
+    var map = state.settings.roomPhotos || {}, list = state.photos.photos || [];
+    if (map[r.id]) return map[r.id];
+    if (!list.length) return '';
+    var n = 0; String(r.id).split('').forEach(function (ch) { n = (n * 31 + ch.charCodeAt(0)) % 9973; });
+    return list[n % list.length];
+  }
+  var wxHist = { at: 0, points: [] };
+  function loadWxHist() {
+    if (Date.now() - wxHist.at < 300000 || !(state.weather && state.weather.configured)) return;
+    wxHist.at = Date.now();
+    fetch('/api/weather/history').then(function (r) { return r.json(); }).then(function (j) { wxHist.points = j.points || []; if (state.page === 'rooms' && state.room) { var s = document.querySelector('.rs-side'); var r = roomList().filter(function (x) { return x.id === state.room; })[0]; if (s && r) s.innerHTML = roomSideHtml(r); } }, function () {});
+  }
+  function spark(points, key, color) {
+    var pts = points.filter(function (p) { return p[key] != null; });
+    if (pts.length < 2) return '';
+    var W = 150, H = 64, vals = pts.map(function (p) { return p[key]; }), mn = Math.min.apply(null, vals), mx = Math.max.apply(null, vals);
+    if (mx === mn) mx = mn + 1;
+    var t0 = pts[0].t, t1 = pts[pts.length - 1].t || t0 + 1;
+    var xy = pts.map(function (p) { return [((p.t - t0) / (t1 - t0 || 1) * (W - 8) + 2), (H - 8 - (p[key] - mn) / (mx - mn) * (H - 18))]; });
+    var d = xy.map(function (q, i) { return (i ? 'L' : 'M') + q[0].toFixed(1) + ' ' + q[1].toFixed(1); }).join('');
+    var last = xy[xy.length - 1];
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" class="spark"><defs><linearGradient id="sg' + key + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + color + '" stop-opacity=".45"/><stop offset="1" stop-color="' + color + '" stop-opacity="0"/></linearGradient></defs>' +
+      '<path d="' + d + 'L' + last[0].toFixed(1) + ' ' + H + 'L' + xy[0][0].toFixed(1) + ' ' + H + 'Z" fill="url(#sg' + key + ')"/><path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="2.5" stroke-linejoin="round"/><circle cx="' + last[0].toFixed(1) + '" cy="' + last[1].toFixed(1) + '" r="4" fill="#fff"/></svg>';
+  }
+  // The right-hand column of glass cards for a room: climate dial, outside charts, security and lights.
+  function roomSideHtml(r) {
+    var h = '', w = state.weather && state.weather.data, u = (w && w.units) || {};
+    var clim = r.devs.filter(function (d) { return d.kind === 'climate' && d.state && d.state.targetTemperature != null; })[0];
+    if (clim) {
+      var cm = ((clim.info && clim.info.modes) || {})[clim.state.mode] || {};
+      h += '<div class="gcard"><div class="gt">Climate control<small>' + esc(clim.name) + '</small></div>' + dialHtml(clim.state.targetTemperature, cm.temps, '°' + (clim.state.temperatureUnit || 'C'), clim.state.roomTemperature).replace(/data-act="clmTemp"/g, 'data-clm="' + esc(clim.id) + '" data-act="clmTemp"') +
+        '<div class="gfoot"><span class="schip">' + (clim.state.on ? 'On' : 'Off') + ' · ' + esc(((clim.info && clim.info.modes) || {})[clim.state.mode] ? clim.info.modes[clim.state.mode].name || clim.state.mode : (clim.state.mode || '')) + '</span></div></div>';
+    }
+    if (w) {
+      var P = wxHist.points;
+      h += '<div class="gcard"><div class="gt">Outside<small>Today</small></div><div class="gmini"><div><div class="gbig">' + (w.temp != null ? r1(w.temp) : '–') + '<small>' + esc(u.temp || '°') + '</small></div><div class="gsub">Temperature' + (w.humidity != null ? ' · ' + Math.round(w.humidity) + '%' : '') + '</div></div>' + spark(P, 'temp', '#a79bff') + '</div>' +
+        '<div class="gmini"><div><div class="gbig">' + (w.rainToday != null ? r1(w.rainToday) : '–') + '<small>' + esc(u.rain || '') + '</small></div><div class="gsub">Rain today</div></div>' + spark(P, 'rain', '#5eead4') + '</div></div>';
+    }
+    var cams = r.devs.filter(function (d) { return d.kind === 'camera'; }), allDevs = r.devs.filter(function (d) { return d.kind !== 'bridge'; });
+    var need = allDevs.filter(function (d) { return d.needs || !d.online; }).length;
+    h += '<div class="gcard"><div class="gt">Security<small class="' + (need ? 'warn' : 'ok') + '">' + (need ? need + ' need attention' : 'All systems normal') + '</small></div><div class="gsec">' +
+      '<div class="' + (need ? 'warn' : 'ok') + '"><span>' + CHIP_ICON.bolt + '</span><b>Devices</b><small>' + (allDevs.length - need) + ' of ' + allDevs.length + ' online</small></div>' +
+      '<div><span><svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/></svg></span><b>Cameras</b><small>' + (cams.length ? cams.filter(function (c) { return c.online; }).length + ' active' : 'None here') + '</small></div></div></div>';
+    var lights = r.devs.filter(function (d) { return d.kind === 'light' && has(d, 'onoff'); });
+    if (lights.length) {
+      var lon = lights.filter(isOn).length;
+      h += '<div class="gcard"><div class="gt">Lights<small>' + lon + ' of ' + lights.length + ' on</small><button class="gtog' + (lon ? ' on' : '') + '" data-rl-all aria-label="All lights"><span></span></button></div><div class="glights">' + lights.map(function (d) {
+        var on = isOn(d);
+        return '<button class="glight' + (on ? ' on' : '') + '" data-tap="' + esc(d.id) + '">' + icon('light') + '<b>' + esc(d.name) + '</b><small>' + (on ? (d.state.brightness != null ? Math.round(d.state.brightness) + '%' : 'On') : 'Off') + '</small></button>';
+      }).join('') + '</div></div>';
+    }
+    return h;
+  }
   function deviceRowHtml(d) {
     if (d.kind === 'camera' && !d.needs) return tileHtml(d);
     var on = isOn(d), cls = 'drow k-' + d.kind + (on ? ' on' : '') + (!d.online ? ' offline' : '') + (d.needs ? ' attention' : '');
@@ -1824,10 +1879,13 @@
     chips += '<span class="schip">' + CHIP_ICON.bolt + onCount + ' of ' + r.devs.length + ' on</span>';
     if (clim && clim.state.humidity != null) chips += '<span class="schip">' + CHIP_ICON.drop + Math.round(clim.state.humidity) + '%</span>';
     else if (wd && wd.humidity != null) chips += '<span class="schip">' + CHIP_ICON.drop + Math.round(wd.humidity) + '%</span>';
-    h = '<div class="room-hero"><div class="rh-top"><button class="back-btn" data-room-back>‹ Rooms</button><span class="spacer"></span>' +
-      (anyOn ? '<button class="btn" data-room-off>Lights and plugs off</button>' : '') +
+    var bg = roomPhoto(r);
+    h = '<div class="room-stage"' + (bg ? ' style="--rimg:url(\'' + bg.replace(/'/g, '%27') + '\')"' : '') + '><div class="rs-bg"></div><div class="rs-grid"><div class="rs-main">' +
+      '<div class="rh-top"><button class="back-btn" data-room-back>‹ Rooms</button><span class="spacer"></span>' +
+      ((state.photos.photos || []).length > 1 ? '<button class="btn" data-room-photo>Change photo</button>' : '') +
+      (anyOn ? '<button class="btn" data-room-off style="margin-left:10px">Lights and plugs off</button>' : '') +
       (r.id !== '*' && r.id !== '-' && r.id !== 'net' ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>' +
-      '<h2 class="rh-title">' + esc(r.name) + '</h2><div class="stat-chips">' + chips + '</div></div>';
+      '<h2 class="rh-title">' + esc(r.name) + '</h2><div class="stat-chips">' + chips + '</div>';
     var taken = {}, groups = [];
     KIND_GROUPS.forEach(function (g) {
       var items = r.devs.filter(function (d) { return !taken[d.id] && g[1](d); });
@@ -1842,7 +1900,9 @@
     if (!body) body = '<div class="empty">Nothing in ' + esc(r.name) + ' yet.<br>Open a device (its right-hand button) and choose this room under "Name and room".</div>';
     h += body;
     if (r.id === '*') h += othersHtml();
+    h += '</div><div class="rs-side">' + roomSideHtml(r) + '</div></div></div>';
     $('roomsBody').innerHTML = h;
+    loadWxHist();
     loadCameraThumbs();
   }
   function othersHtml() {
@@ -1874,6 +1934,26 @@
         .then(function () { state.rooms = state.rooms.filter(function (x) { return x !== gone; }); state.room = null; load().then(renderRooms); toast('Removed ' + gone); }, fail);
     }
     if (e.target.closest('[data-others]')) { $('othersList').classList.toggle('hidden'); return; }
+    var clb = e.target.closest('[data-clm]');
+    if (clb) {
+      var cd = state.devices[clb.getAttribute('data-clm')], cs = cd.state || {}, cl = (((cd.info && cd.info.modes) || {})[cs.mode] || {}).temps || [], ci = cl.indexOf(cs.targetTemperature);
+      var cn = ci < 0 ? cs.targetTemperature + Number(clb.getAttribute('data-val')) : cl[Math.max(0, Math.min(cl.length - 1, ci + Number(clb.getAttribute('data-val'))))];
+      if (cn == null || cn === cs.targetTemperature) return;
+      cs.targetTemperature = cn; renderRooms();
+      return act(cd.id, 'climate', { targetTemperature: cn }).catch(function () {});
+    }
+    if (e.target.closest('[data-room-photo]')) {
+      var rr = roomList().filter(function (x) { return x.id === state.room; })[0], pl = state.photos.photos || [], cur = pl.indexOf(roomPhoto(rr));
+      var map2 = Object.assign({}, state.settings.roomPhotos || {}); map2[rr.id] = pl[(cur + 1) % pl.length];
+      state.settings.roomPhotos = map2; renderRooms();
+      return api('POST', '/api/settings', { roomPhotos: map2 }).catch(function () {});
+    }
+    if (e.target.closest('[data-rl-all]')) {
+      var r3 = roomList().filter(function (x) { return x.id === state.room; })[0], ls = r3.devs.filter(function (d) { return d.kind === 'light' && has(d, 'onoff'); });
+      var anyOn2 = ls.some(isOn);
+      ls.forEach(function (d) { act(d.id, 'power', !anyOn2).catch(function () {}); });
+      return;
+    }
     if (e.target.closest('[data-room-off]')) {
       var r = roomList().filter(function (x) { return x.id === state.room; })[0];
       r.devs.forEach(function (d) { if (has(d, 'onoff') && (d.kind === 'light' || d.kind === 'plug') && isOn(d)) act(d.id, 'power', false).catch(function () {}); });
