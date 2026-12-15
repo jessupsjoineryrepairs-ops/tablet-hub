@@ -1097,3 +1097,20 @@ body:not(.night) .gcard { background: var(--card); border-color: var(--line); bo
 /* Menu button: phones have no easy left-edge swipe (Android uses it for Back). */
 .menu-btn { display: none; margin: 0 10px 0 0; }
 @media (max-width: 900px) { .menu-btn { display: inline-flex; } .top.over .menu-btn { visibility: visible; } }
+
+/* ---- Phone home screen (must come last: it overrides the tablet rules above) ---- */
+@media (max-width: 900px) {
+  .home-grid { display: block; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; }
+  .home-left, .home-right { width: auto; max-width: 100%; margin: 0; min-width: 0; }
+  .home-right { margin-top: 18px; }
+  .home-right .card { width: 100%; max-width: 100%; }
+  .home-rooms-wrap { margin-top: 18px; }
+  .photo-shade { background: linear-gradient(180deg, rgba(0,0,0,.35) 0%, rgba(0,0,0,.05) 30%, rgba(0,0,0,.2) 100%); }
+}
+@media (max-width: 700px) {
+  #time { font-size: 60px; letter-spacing: -2px; }
+  #time small { font-size: 20px; margin-left: 6px; top: 8px; }
+  #date { font-size: 18px; margin-top: 4px; }
+  .weather-card .w-grid { flex-wrap: wrap; }
+  .w-now { flex-wrap: wrap; }
+}
