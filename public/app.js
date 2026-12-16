@@ -2287,7 +2287,7 @@
       return '<details class="netcat"' + (nb ? ' open' : '') + '><summary><b>' + esc(n) + '</b> <span>' + items.length + (nb ? ' · ' + nb + ' blocked' : '') + '</span></summary><div class="netclients">' + items.map(function (c) {
         var bl = isBlocked(c);
         return '<div class="netc' + (bl ? ' blk' : '') + '"><div><b>' + esc(c.name) + '</b><small>' + esc(c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? 'Blocked' : [c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') + '</small></div>' +
-          (c.blockedOther ? '' : '<button class="btn ' + (c.paused ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (c.paused ? '0' : '1') + '">' + (c.paused ? 'Unblock' : 'Block') + '</button>') + '</div>';
+          ('<button class="btn ' + (isBlocked(c) ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (isBlocked(c) ? '0' : '1') + '">' + (isBlocked(c) ? 'Unblock' : 'Block') + '</button>') + '</div>';
       }).join('') + '</div></details>';
     }).join('') + '</div>';
   }
@@ -3267,7 +3267,7 @@
           var info = [c.maker, c.model, c.paused ? 'Blocked' : c.blockedOther ? 'Blocked in eero' : seen, c.ip && c.connected ? c.ip : '', c.profile, c.private ? 'Private address' : '', c.copies > 1 ? c.copies + ' old addresses' : ''].filter(Boolean);
           return '<div class="set-row"><div><b>' + esc(c.name) + '</b><div class="muted small">' + esc(info.join(' · ')) + '</div></div>' +
             '<button class="btn" data-client-rename="' + esc(c.mac) + '" data-name="' + esc(c.name) + '">Rename</button>' +
-            '<button class="btn ' + (c.paused ? 'primary' : 'danger') + '" data-client-mac="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (c.paused ? '0' : '1') + '">' + (c.paused ? 'Unblock' : 'Block') + '</button></div>';
+            '<button class="btn ' + (isBlocked(c) ? 'primary' : 'danger') + '" data-client-mac="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (isBlocked(c) ? '0' : '1') + '">' + (isBlocked(c) ? 'Unblock' : 'Block') + '</button></div>';
         }).join('') + '</details>';
     });
     return h;

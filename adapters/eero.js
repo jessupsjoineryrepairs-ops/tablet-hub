@@ -171,7 +171,7 @@ module.exports = {
           mac, name, renamed: !!custom, ip: c.ip, connected: !!c.connected, paused: !!c.paused, private: priv,
           maker: c.manufacturer || '', model: c.model_name || '', type: c.device_type || '', profile: c.profile ? c.profile.name : null,
           lastSeen: c.last_active || null, nickname: c.nickname || '',
-          blockedOther: !c.paused && (flagged(c).length ? 'eero' : (c.profile && profPaused[c.profile.name] ? c.profile.name : '')),
+          blockKeys: flagged(c), blockedOther: !c.paused && (flagged(c).length ? 'eero' : (c.profile && profPaused[c.profile.name] ? c.profile.name : '')),
         };
       })).sort((a, b) => (b.connected - a.connected) || a.name.localeCompare(b.name)),
       groups: eeroData().groups,
@@ -209,7 +209,24 @@ module.exports = {
       return;
     }
     if (action === 'pauseClient') {
-      for (const m of [value.mac].concat(value.others || [])) await pause(macKey(m), !!value.paused);
+      for (const m of [value.mac].concat(value.others || [])) {
+        const mac = macKey(m);
+        if (value.paused) { await pause(mac, true); continue; }
+        // Unblock: lift the hub's pause and any other block flag eero has set on this device (e.g. blocked in the eero app).
+        let dev2 = null;
+        try { dev2 = await call('GET', netPath + '/devices/' + mac); } catch (e) { /* fall back to a plain unpause */ }
+        const keys = Object.keys(dev2 || {}).filter((k) => /block|paus|black/i.test(k) && dev2[k] === true);
+        await pause(mac, false);
+        const failed = [];
+        for (const k of keys) {
+          if (k === 'paused') continue;
+          try { await call('PUT', netPath + '/devices/' + mac, { [k]: false }); } catch (e) { failed.push(k + ' (' + e.message + ')'); }
+        }
+        let after = null;
+        try { after = await call('GET', netPath + '/devices/' + mac); } catch (e) { /* ignore */ }
+        const left = Object.keys(after || {}).filter((k) => /block|paus|black/i.test(k) && after[k] === true);
+        if (left.length) throw new Error('eero still has this device blocked: ' + left.join(', ') + (failed.length ? '. Could not clear: ' + failed.join('; ') : '') + (after.profile ? '. Profile: ' + after.profile.name : ''));
+      }
       return;
     }
     if (action === 'renameClient') {
