@@ -1841,11 +1841,11 @@
     var f = d.forecast || {}, u = d.units || {};
     var ic = f.icon === 'clear' && f.night ? 'night' : f.icon || 'partly';
     var h = '<div class="w-now"><div class="w-temp" data-wx="temp">' + (d.temp != null ? Math.round(d.temp) : '–') + '<small>' + esc(u.temp || '°') + '</small></div>' +
-      '<div class="w-side" data-wx="temp">' + (f.high != null || f.low != null ? 'High <b>' + (f.high != null ? Math.round(f.high) + '°' : '–') + '</b> · Low <b>' + (f.low != null ? Math.round(f.low) + '°' : '–') + '</b><br>' : '') +
-      (d.feelsLike != null ? 'Feels like ' + Math.round(d.feelsLike) + '°' : '') + '</div></div>' +
+      '<div class="w-side" data-wx="temp">' + (f.high != null || f.low != null ? 'High <b>' + (f.high != null ? Math.round(f.high) + '°' : '–') + '</b><br>Low <b>' + (f.low != null ? Math.round(f.low) + '°' : '–') + '</b><br>' : '') +
+      (d.feelsLike != null ? 'Feels ' + Math.round(d.feelsLike) + '°' : '') + '</div>' +
+      '<div data-wx="today" class="w-today"><span class="w-ic">' + (WICON[ic] || WICON.cloud) + '</span><b>' + esc(f.text || 'Today') + '</b>' + (f.rainChance != null ? f.rainChance + '% rain' : 'Forecast') + '</div></div>' +
       '<div class="w-dialwrap">' + windDial(d, u) + '</div>';
     h += '<div class="w-grid">' +
-      '<div data-wx="today" class="w-today"><span class="w-ic">' + (WICON[ic] || WICON.cloud) + '</span><b>' + esc(f.text || 'Today') + '</b>' + (f.rainChance != null ? f.rainChance + '% rain' : 'Forecast') + '</div>' +
       '<div data-wx="rain"><b>' + r1(d.rainToday) + ' ' + esc(u.rain || '') + '</b>Rain today</div>' +
       '<div data-wx="hum"><b>' + (d.humidity != null ? Math.round(d.humidity) + '%' : '–') + '</b>Humidity</div>' +
       '</div>';
