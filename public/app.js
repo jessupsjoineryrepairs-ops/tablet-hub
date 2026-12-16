@@ -1960,7 +1960,7 @@
       box('RAIN TODAY', '<div class="st-big sm blue">' + r1(wd.rainToday) + '<small>' + esc(u.rain || '') + '</small></div><div class="st-sub">' + (wd.rainRate ? 'Raining now: ' + r1(wd.rainRate) + ' ' + esc(u.rain || '') + '/h' : 'Dry now') + '</div>', '') +
       box('SUN', sun ? '<svg viewBox="0 0 120 70" class="st-sun"><path d="M10 60 Q60 -40 110 60" class="st-sunpath"/><circle cx="' + sx.toFixed(1) + '" cy="' + sy.toFixed(1) + '" r="6" class="st-sundot"/><line x1="4" y1="60" x2="116" y2="60" class="st-sunhor"/></svg><div class="st-sub">↑ ' + hm(sun.rise) + ' &nbsp; ↓ ' + hm(sun.set) + '</div>' : '<div class="st-sub">–</div>', 'st-sunbox') +
       '</div>';
-    return h + g + '<div class="st-note">Tap a tab above for today\'s chart. Updates about once a minute, as fast as the station reports to Weather Underground.</div>';
+    return h + g + '<div class="st-note">' + (wd.live ? '● Live from the console' : 'From Weather Underground, about once a minute (the console is not being read; see Settings → Home screen)') + '. Tap a tab above for today\'s chart.</div>';
   }
   function renderWx() {
     var w = state.wx, wd = (state.weather && state.weather.data) || {}, u = wd.units || {}, units = (state.weatherSettings || {}).units || 'm';
@@ -3038,6 +3038,7 @@
         '<label>API key ' + (W.hasKey ? '<span class="muted">(saved)</span>' : '') + '<input id="wuKey" type="password" placeholder="' + (W.hasKey ? 'leave empty to keep it' : '') + '" autocomplete="off"></label>' +
         '<label>Console address <span class="muted">(live readings)</span><input id="wuConsole" value="' + esc(W.consoleIp || '') + '" placeholder="192.168.7.97" autocapitalize="off"></label>' + '<label>Units<select id="wuUnits">' + opt('m', 'Metric (°C, km/h, mm)', W.units || 'm') + opt('h', 'UK (°C, mph, mm)', W.units) + opt('e', 'Imperial (°F, mph, in)', W.units) + '</select></label></div>' +
         '<div id="wuResult"></div><div class="row"><button class="btn primary" data-save-weather>Save weather</button></div>', !wxOk);
+      h += '<div class="sub"><b>Live console:</b> ' + esc(W.consoleStatus || 'starting…') + '</div>';
       h += how('wxlive', 'Faster updates straight from the console' + (w.data && w.data.live ? ' (on)' : ''),
         '<div class="sub">Instead of waiting for Weather Underground (about once a minute), the console can send its readings to the hub every few seconds. In the <b>WS View Plus</b> app: pick the station → <b>Weather Services</b> → <b>Customized</b>. Protocol <b>Ecowitt</b>, Server/IP <b>' + esc(location.hostname) + '</b>, Path <b>/data/report/</b>, Port <b>' + esc(location.port || '80') + '</b>, upload interval as short as it allows (16 seconds or less). Enable it and save.</div>', false);
       h += '<h3>Night</h3><div class="field-grid">' +
