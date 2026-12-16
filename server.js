@@ -411,6 +411,7 @@ const server = http.createServer(async (req, res) => {
 
     // Arlo blocks the hub's own login but lets a real browser in. /arlo-link gives a one-tap script to run on
     // my.arlo.com (signed in there); it sends that session here.
+    if (p === '/api/arlo/debug' && req.method === 'GET') return send(res, 200, adapters.arlo.debug());
     if (p === '/api/arlo/handoff') {
       const origin = String(req.headers.origin || '');
       const sameHub = origin !== '' && origin === 'http://' + String(req.headers.host || '');
