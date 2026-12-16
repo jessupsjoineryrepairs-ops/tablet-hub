@@ -2217,6 +2217,7 @@
     if (!body) body = '<div class="empty">Nothing in ' + esc(r.name) + ' yet.<br>Open a device (its right-hand button) and choose this room under "Name and room".</div>';
     h += body;
     h += fireStickHtml(r);
+    if (r.id === 'net') h += netClientsHtml();
     if (r.id === '*') h += othersHtml();
     h += '</div><div class="rs-side">' + roomSideHtml(r) + '</div></div></div>';
     $('roomsBody').innerHTML = h;
@@ -2224,6 +2225,16 @@
     loadCameraThumbs();
     fitRoom();
     setTimeout(fitRoom, 400); setTimeout(fitRoom, 1500);
+  }
+  // The Internet page also lists every device on the Wi-Fi that is online (or blocked), each with a Block / Unblock button.
+  function netClientsHtml() {
+    var b = state.devices['eero-account'], list = (b && b.state && b.state.clients) || [];
+    var shown = list.filter(function (c) { return c.connected || c.paused; });
+    if (!shown.length) return b ? '<div class="section"><h3>Devices on your Wi-Fi</h3><div class="help">Loading your eero devices…</div></div>' : '';
+    return '<div class="section"><h3>Devices on your Wi-Fi <em>' + shown.length + '</em></h3><div class="netclients">' + shown.map(function (c) {
+      return '<div class="set-row"><div><b>' + esc(c.name) + '</b><div class="muted small">' + esc(c.paused ? 'Blocked' : [c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') + '</div></div>' +
+        '<button class="btn ' + (c.paused ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (c.paused ? '0' : '1') + '">' + (c.paused ? 'Unblock' : 'Block') + '</button></div>';
+    }).join('') + '</div></div>';
   }
   // Shrink a room page so all of it shows on one screen (tablet only; phones scroll).
   function fitRoom() {
@@ -2281,6 +2292,12 @@
   $('roomsBody').addEventListener('click', function (e) {
     var b;
     if ((b = e.target.closest('[data-room]'))) { state.room = b.getAttribute('data-room'); $('pg-rooms').scrollTop = 0; return renderRooms(); }
+    var nc = e.target.closest('[data-netclient]');
+    if (nc) {
+      var npz = nc.getAttribute('data-paused') === '1'; nc.disabled = true;
+      act('eero-account', 'pauseClient', { mac: nc.getAttribute('data-netclient'), others: (nc.getAttribute('data-others') || '').split(',').filter(Boolean), paused: npz }).then(function () { toast(npz ? 'Blocked.' : 'Back on.'); renderRooms(); }, function () { nc.disabled = false; });
+      return;
+    }
     if (e.target.closest('[data-room-back]')) { state.room = null; return go('home'); }
     if (e.target.closest('[data-room-new]')) {
       var name = (window.prompt('Name of the new room (for example Front lounge):') || '').trim();
