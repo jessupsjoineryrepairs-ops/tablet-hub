@@ -2277,17 +2277,22 @@
   function isBlocked(c) { return !!(c.paused || c.blockedOther); }
   function netClientsHtml() {
     var b = state.devices['eero-account'], list = (b && b.state && b.state.clients) || [];
-    var shown = list.filter(function (c) { return c.connected || isBlocked(c); });
-    if (!shown.length) return b ? '<div class="netwrap"><h3>Devices on your Wi-Fi</h3><div class="help">Loading your eero devices…</div></div>' : '';
+    if (!list.length) return b ? '<div class="netwrap"><h3>Devices on your Wi-Fi</h3><div class="help">Loading your eero devices…</div></div>' : '';
+    var q = (state.netQ || '').toLowerCase();
+    var shown = list.filter(function (c) { return !q || (c.name + ' ' + c.maker + ' ' + c.model + ' ' + c.type + ' ' + typeName(c.type) + ' ' + (c.ip || '')).toLowerCase().indexOf(q) >= 0; });
     var cats = {}, order = [];
     shown.forEach(function (c) { var n = typeName(c.type); if (!cats[n]) { cats[n] = []; order.push(n); } cats[n].push(c); });
     order.sort(function (a, b2) { var ba = cats[a].some(isBlocked), bb = cats[b2].some(isBlocked); return a === 'Other' ? 1 : b2 === 'Other' ? -1 : (bb - ba) || a.localeCompare(b2); });
-    return '<div class="netwrap"><h3>Devices on your Wi-Fi <em>' + shown.length + '</em></h3>' + order.map(function (n) {
-      var items = cats[n], nb = items.filter(isBlocked).length;
-      return '<details class="netcat"' + (nb ? ' open' : '') + '><summary><b>' + esc(n) + '</b> <span>' + items.length + (nb ? ' · ' + nb + ' blocked' : '') + '</span></summary><div class="netclients">' + items.map(function (c) {
+    var online = list.filter(function (c) { return c.connected; }).length;
+    return '<div class="netwrap"><h3>All devices <em>' + list.length + ' · ' + online + ' online</em></h3>' +
+      '<input id="netQ" class="search" placeholder="Search all devices (PS5, Chromebook…)" value="' + esc(state.netQ || '') + '" autocomplete="off">' +
+      (shown.length ? '' : '<div class="help">No device matches.</div>') + order.map(function (n) {
+      var items = cats[n].slice().sort(function (x, y) { return (isBlocked(y) - isBlocked(x)) || (y.connected - x.connected) || x.name.localeCompare(y.name); }), nb = items.filter(isBlocked).length;
+      return '<details class="netcat"' + (nb || q ? ' open' : '') + '><summary><b>' + esc(n) + '</b> <span>' + items.length + (nb ? ' · ' + nb + ' blocked' : '') + '</span></summary><div class="netclients">' + items.map(function (c) {
         var bl = isBlocked(c);
-        return '<div class="netc' + (bl ? ' blk' : '') + '"><div><b>' + esc(c.name) + '</b><small>' + esc(c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? 'Blocked' : [c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') + '</small></div>' +
-          ('<button class="btn ' + (isBlocked(c) ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (isBlocked(c) ? '0' : '1') + '">' + (isBlocked(c) ? 'Unblock' : 'Block') + '</button>') + '</div>';
+        var sub = c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? 'Blocked' : c.connected ? ([c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : (c.lastSeen ? 'Offline · last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline');
+        return '<div class="netc' + (bl ? ' blk' : '') + (c.connected ? '' : ' off') + '"><div><b>' + esc(c.name) + '</b><small>' + esc(sub) + '</small></div>' +
+          '<button class="btn ' + (bl ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (bl ? '0' : '1') + '">' + (bl ? 'Unblock' : 'Block') + '</button></div>';
       }).join('') + '</div></details>';
     }).join('') + '</div>';
   }
@@ -2376,6 +2381,11 @@
         (i.note ? '<div class="note">' + esc(i.note) + '</div>' : '') + '</div>';
     }).join('') + '</div></div>';
   }
+  $('roomsBody').addEventListener('input', function (e) {
+    if (e.target.id !== 'netQ') return;
+    state.netQ = e.target.value; var pos = e.target.selectionStart;
+    renderRooms(); var el = $('netQ'); if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+  });
   $('roomsBody').addEventListener('click', function (e) {
     var b;
     if ((b = e.target.closest('[data-room]'))) { state.room = b.getAttribute('data-room'); $('pg-rooms').scrollTop = 0; return renderRooms(); }

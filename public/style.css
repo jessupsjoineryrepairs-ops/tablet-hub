@@ -1584,3 +1584,5 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .page { overscroll-behavior: contain; }
 .page-home .home-grid { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
 .page-home .home-left { min-height: min-content; }
+.netc.off b { opacity: .7; }
+.net-room .netwrap .search { width: 100%; margin: 6px 0 10px; font-size: 20px; padding: 14px 16px; }
