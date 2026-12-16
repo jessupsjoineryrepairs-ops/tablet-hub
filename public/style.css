@@ -1457,4 +1457,4 @@ body.on-home .t-ring { width: 210px; height: 210px; }
 .t-ring .tr-mid b { font-size: 34px; font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: -1px; }
 body.on-home .t-ring .tr-mid b { font-size: 48px; }
 .t-ring .tr-mid span { font-size: 14px; font-weight: 700; opacity: .8; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.t-ring button { position: absolute; right: 4px; top: 4px; width: 34px; height: 34px; border-radius: 17px; border: 0; background: rgba(255,255,255,.16); color: #fff; font-size: 18px; }
+.t-ring { cursor: pointer; -webkit-tap-highlight-color: transparent; }
