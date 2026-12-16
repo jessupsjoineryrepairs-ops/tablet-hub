@@ -137,6 +137,30 @@ class Weather extends EventEmitter {
     return d;
   }
 
+  // rtl_433 (a USB radio dongle listening to the outdoor sensor) sends one JSON line per sensor message by UDP syslog:
+  //   rtl_433 -F syslog:<hub address>:1514
+  startRadio() {
+    if (this.radio) return;
+    try {
+      const sock = require('dgram').createSocket({ type: 'udp4', reuseAddr: true });
+      sock.on('error', () => { try { sock.close(); } catch (e) {} this.radio = null; });
+      sock.on('message', (msg) => {
+        const m = /\{.*\}/s.exec(msg.toString());
+        if (!m) return;
+        let j; try { j = JSON.parse(m[0]); } catch (e) { return; }
+        const q = new URLSearchParams(), put = (k, v) => { if (typeof v === 'number' && isFinite(v)) q.set(k, String(v)); };
+        const kmh = (a, b) => typeof j[a] === 'number' ? j[a] / 1.609344 : typeof j[b] === 'number' ? j[b] * 2.23694 : null;
+        put('windspeedmph', kmh('wind_avg_km_h', 'wind_avg_m_s')); put('windgustmph', kmh('wind_max_km_h', 'wind_max_m_s'));
+        put('winddir', j.wind_dir_deg); put('humidity', j.humidity);
+        if (typeof j.temperature_C === 'number') put('tempf', j.temperature_C * 1.8 + 32);
+        if (typeof j.uv_index === 'number') put('uv', j.uv_index);
+        if (typeof j.light_lux === 'number') put('solarradiation', j.light_lux / 126.7);
+        if (q.has('windspeedmph') || q.has('tempf')) { this.radioAt = Date.now(); this.ingestLocal(q); }
+      });
+      sock.bind(Number(process.env.HUB_RADIO_PORT || 1514), () => { this.radio = sock; });
+    } catch (e) { /* optional */ }
+  }
+
   publicSettings() {
     const s = settings();
     return { stationId: s.stationId, units: s.units, hasKey: !!s.apiKey, consoleIp: s.consoleIp === undefined ? '192.168.7.97' : s.consoleIp, consoleStatus: this.console.status };
@@ -229,6 +253,7 @@ class Weather extends EventEmitter {
     clearInterval(this.timer);
     this.refresh();
     this.console.start();
+    this.startRadio();
     this.timer = setInterval(() => this.refresh(), 70000); // Weather Underground allows 1,500 calls a day per key and the station only uploads about once a minute, so faster polling gains nothing the forecast is fetched separately, every 30 minutes;
   }
 }
