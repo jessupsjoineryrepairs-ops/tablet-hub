@@ -1984,6 +1984,47 @@
     });
     return res.rise && res.set ? res : null;
   }
+  // Sun over the horizon: sky that follows the time of day, hills, and the sun on its arc (it glides to its place the first time the tile appears).
+  function sunBox(sun, now, wd) {
+    if (!sun) return '<div class="st-box st-half"><span class="st-l">SUN</span><div class="st-sub">–</div></div>';
+    if (sun.set <= sun.rise) sun = { rise: sun.rise, set: new Date(sun.set.getTime() + 86400000) };
+    var span = sun.set - sun.rise, f = (now - sun.rise) / span, up = f >= 0 && f <= 1;
+    var fc = Math.max(0, Math.min(1, f)), ang = fc * Math.PI;
+    var sx = 10 + fc * 140, sy = 78 - Math.sin(ang) * 62;
+    if (!up) sy = 84;
+    var sky = !up ? ['#0a0f2e', '#1b2150'] : (f < 0.08 || f > 0.92) ? ['#3d3a7a', '#f2994a'] : (f < 0.2 || f > 0.8) ? ['#3a79c9', '#f7c978'] : ['#2f7fe0', '#8cc8ff'];
+    var mins = Math.round(span / 60000), left = up ? Math.round((sun.set - now) / 60000) : null;
+    var sub = up ? 'Sunset in ' + Math.floor(left / 60) + 'h ' + (left % 60) + 'm' : (now < sun.rise ? 'Sunrise in ' + Math.floor((sun.rise - now) / 3600000) + 'h ' + Math.round(((sun.rise - now) % 3600000) / 60000) + 'm' : 'Sun is down');
+    var go = state.wx && !state.wx.sunShown; if (state.wx) state.wx.sunShown = true;
+    var dur = (fc * 3).toFixed(1);
+    return '<div class="st-box st-half"><span class="st-l">SUN</span><svg viewBox="0 0 160 90" class="st-sunsvg"><defs><linearGradient id="skg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + sky[0] + '"/><stop offset="1" stop-color="' + sky[1] + '"/></linearGradient>' +
+      '<radialGradient id="sung"><stop offset="0" stop-color="#fff6c8"/><stop offset=".45" stop-color="#ffd24a"/><stop offset="1" stop-color="#ff9a1f"/></radialGradient></defs>' +
+      '<rect x="0" y="0" width="160" height="90" rx="10" fill="url(#skg)"/>' +
+      '<path d="M10 78 Q80 -46 150 78" class="st-sunpath"/>' +
+      (up ? '<circle cx="' + sx.toFixed(1) + '" cy="' + sy.toFixed(1) + '" r="13" fill="#ffd24a" opacity=".28"/>' : '') +
+      '<g class="st-sunmove' + (go && up ? ' go' : '') + '" style="' + (go && up ? 'animation-duration:' + dur + 's;' : '') + '"><circle cx="' + sx.toFixed(1) + '" cy="' + sy.toFixed(1) + '" r="8" fill="url(#sung)"/></g>' +
+      '<path d="M0 90 V74 Q20 66 40 73 T80 72 T120 70 T160 74 V90 Z" fill="#0c1a22"/><path d="M0 90 V80 Q30 74 60 79 T120 78 T160 80 V90 Z" fill="#06100f"/></svg>' +
+      '<div class="st-sub">↑ ' + hm(sun.rise) + ' &nbsp; ↓ ' + hm(sun.set) + '</div><div class="st-sub">' + sub + '</div><div class="st-sub">' + Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm of daylight</div></div>';
+  }
+  // Moon: real surface photo, shaded to today's phase (computed from the date), tipped over in the southern hemisphere.
+  function moonInfo(now) {
+    var syn = 29.530588853, age = (((now.getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 86400000) % syn + syn) % syn, p = age / syn;
+    var illum = (1 - Math.cos(2 * Math.PI * p)) / 2;
+    var names = ['New moon', 'Waxing crescent', 'First quarter', 'Waxing gibbous', 'Full moon', 'Waning gibbous', 'Last quarter', 'Waning crescent'];
+    var name = names[Math.floor((p * 8 + 0.5)) % 8];
+    return { age: age, p: p, illum: illum, name: name, toFull: ((0.5 - p + 1) % 1) * syn, toNew: ((1 - p) % 1) * syn };
+  }
+  function moonBox(now, wd) {
+    var m = moonInfo(now), R = 50, waxing = m.p < 0.5, pp = waxing ? m.p : 1 - m.p;
+    var k = Math.cos(2 * Math.PI * pp), rx = Math.abs(k) * R;
+    var shadow = 'M50 0 A50 50 0 0 0 50 100 A' + rx.toFixed(2) + ' 50 0 0 ' + (k > 0 ? 0 : 1) + ' 50 0 Z';
+    var flipN = wd.lat != null && wd.lat < 0 ? 180 : 0;
+    var rot = (waxing ? 0 : 180) + 0; // waning: lit side on the left
+    var d = function (x) { return Math.round(x); };
+    return '<div class="st-box st-half"><span class="st-l">MOON</span><div class="st-moonwrap" style="transform:rotate(' + flipN + 'deg)"><div class="st-moon"><i class="st-moonimg"></i>' +
+      '<svg viewBox="0 0 100 100" class="st-moonshade"><path d="' + shadow + '" transform="' + (waxing ? '' : 'translate(100 0) scale(-1 1)') + '"/></svg></div></div>' +
+      '<div class="st-sub"><b class="st-mname">' + m.name + '</b> · ' + Math.round(m.illum * 100) + '% lit</div><div class="st-sub">Full in ' + d(m.toFull) + ' days · New in ' + d(m.toNew) + ' days</div></div>';
+  }
   // Full station view, laid out like the Holman console.
   function renderStation(h, wd, u, units) {
     var f = wd.forecast || {}, ic = f.icon === 'clear' && f.night ? 'night' : f.icon || 'partly';
@@ -2017,7 +2058,7 @@
       box('UV INDEX', '<div class="st-big sm" style="color:' + uvCol + '">' + (uv != null ? uv : '–') + '</div><div class="st-bar uv"><b style="left:' + uvPct + '%"></b></div><div class="st-sub">' + uvTxt + (wd.solar != null ? ' · ' + Math.round(wd.solar) + ' W/m²' : '') + '</div>', '') +
       box('PRESSURE', '<div class="st-big sm">' + r1(wd.pressure) + '<small>' + pu + '</small></div>', '') +
       box('RAIN TODAY', '<div class="st-big sm blue">' + r1(wd.rainToday) + '<small>' + esc(u.rain || '') + '</small></div><div class="st-sub">' + (wd.rainRate ? 'Raining now: ' + r1(wd.rainRate) + ' ' + esc(u.rain || '') + '/h' : 'Dry now') + '</div>', '') +
-      box('SUN', sun ? '<svg viewBox="0 0 120 70" class="st-sun"><path d="M10 60 Q60 -40 110 60" class="st-sunpath"/><circle cx="' + sx.toFixed(1) + '" cy="' + sy.toFixed(1) + '" r="6" class="st-sundot"/><line x1="4" y1="60" x2="116" y2="60" class="st-sunhor"/></svg><div class="st-sub">↑ ' + hm(sun.rise) + ' &nbsp; ↓ ' + hm(sun.set) + '</div>' : '<div class="st-sub">–</div>', 'st-sunbox') +
+      '<div class="st-sunmoon">' + sunBox(sun, now, wd) + moonBox(now, wd) + '</div>' +
       '</div>';
     return h + g + '<div class="st-note">' + (wd.live ? '● Live from the console' : 'From Weather Underground, about once a minute (the console is not being read; see Settings → Home screen)') + '. Tap a tab above for today\'s chart.</div>';
   }
