@@ -234,6 +234,7 @@ class Voice extends EventEmitter {
   async speak(text) {
     const s = settings();
     text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 1200);
+    text = text.replace(/(\d)\s*%/g, '$1 percent').replace(/(\d)\s*°\s*C\b/g, '$1 degrees').replace(/(\d)\s*°/g, '$1 degrees').replace(/\s*—\s*/g, ', ');
     if (!text) throw new Error('Nothing to say');
     const gkey = (store.load().assistant || {}).geminiKey;
     if (s.ttsVoice === 'aura-2-thalia-en' && !s.ttsPicked) s.ttsVoice = undefined; // the old default: move to the free Gemini voice
@@ -247,7 +248,7 @@ class Voice extends EventEmitter {
       const G = require('./gemini');
       for (const model of Array.from(new Set([this._ttsModel, 'gemini-2.5-flash-preview-tts', 'gemini-2.5-flash-tts'].filter(Boolean)))) {
         try {
-          const buf = await G.tts(gkey, model, 'Say warmly and naturally, like a friendly person at home: ' + text, voiceName);
+          const buf = await G.tts(gkey, model, 'Speak like a relaxed, warm real person chatting at home, not an announcer or a robot: natural unhurried pace, gentle rises and falls in pitch, small natural pauses between phrases, a hint of a smile. Say exactly this: ' + text, voiceName);
           this._ttsModel = model;
           this._ttsCache.set(cacheKey, buf);
           if (this._ttsCache.size > 40) this._ttsCache.delete(this._ttsCache.keys().next().value);
