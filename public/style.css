@@ -1417,3 +1417,13 @@ body #pg-home #weatherCard.card.glass.weather-card, body.night #pg-home #weather
 #weatherCard .w-today .w-ic { width: 92px; height: 92px; margin-bottom: 0; }
 #weatherCard .w-today b { font-size: 16px; }
 #weatherCard .w-now .w-side { margin-left: 0; }
+
+/* Home weather: everything centred on the dial; Email + Shopping side by side underneath */
+.home-right { margin-right: -16px; }
+#weatherCard .w-now { align-items: center; justify-content: space-between; padding: 0 6px; }
+#weatherCard .w-now .w-side { flex: 0 0 auto; text-align: center; }
+#weatherCard .w-today { max-width: 130px; text-align: center; }
+#weatherCard .w-today .w-ic { margin: 0 auto 2px; }
+#weatherCard .w-dialwrap { max-width: 250px; margin: 0 auto; }
+.home-low { flex-direction: row !important; justify-content: center; align-items: stretch; gap: 10px; }
+.home-low .card { flex: 0 1 auto !important; width: auto !important; min-width: 130px; text-align: center; }
