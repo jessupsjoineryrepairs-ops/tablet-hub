@@ -1512,6 +1512,23 @@ body.on-home .t-ring .tr-mid b { font-size: 48px; }
 .netc.blk b { color: #fca5a5; } .netc .btn { padding: 6px 12px; font-size: 13px; }
 .nrow { display: flex; justify-content: space-between; padding: 7px 0; font-size: 15px; border-top: 1px solid rgba(150,140,255,.16); } .nrow:first-of-type { margin-top: 8px; } .nrow b.warn { color: #fbbf6a; }
 
+/* ---------- Semi-transparent boxes: --ta (20-100%) is set from Settings → General → Box transparency ---------- */
+:root { --ta: .7; }
+.bg-photo { display: none; position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 0; background: #0b0e24 center / cover no-repeat; pointer-events: none; }
+.bg-photo::after { content: ''; position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(6,9,25,.35); }
+body.has-bgp .bg-photo { display: block; }
+body.has-bgp:not(.on-home) { background: transparent; }
+.pages { z-index: 1; }
+:root { --card: rgba(255,255,255,var(--ta)); --glass: rgba(255,255,255,var(--ta)); --sheet: rgba(255,255,255,var(--ta)); --input: rgba(255,255,255,var(--ta)); }
+body.night { --card: rgba(22,26,62,var(--ta)); --glass: rgba(16,20,52,var(--ta)); --sheet: rgba(12,16,48,var(--ta)); --input: rgba(255,255,255,.07); }
+body.night .glass, body.night .card, body.night .room-btn { background: linear-gradient(160deg, rgba(34,38,92,var(--ta)), rgba(14,16,46,var(--ta))); }
+body.night .dtable { background: linear-gradient(160deg, rgba(30,34,86,var(--ta)), rgba(12,14,42,var(--ta))); }
+.gcard { background: linear-gradient(160deg, rgba(36,40,98,var(--ta)), rgba(14,16,46,var(--ta))); }
+body:not(.night) .gcard { background: var(--card); }
+.schip, .rs-main .empty, .rh-top .btn { background: rgba(20,24,64,var(--ta)); }
+body:not(.night) .schip { background: var(--chip); }
+body.night .tabs, .tabs { background: var(--tabbar); }
+
 /* Internet page: bigger groups and devices, easy to tap */
 .net-room .netwrap h3 { font-size: 28px; margin-top: 22px; }
 .net-room .netcat > summary { padding: 16px 4px; font-size: 24px; } .net-room .netcat > summary span { font-size: 18px; }
