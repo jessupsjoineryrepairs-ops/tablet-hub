@@ -3373,6 +3373,7 @@
       var sc = state.scan || {};
       h += '<h3>Hub health</h3><div id="sysLine" class="muted small">Checking…</div>' +
         '<div class="row"><button class="btn" data-restart-hub>Restart hub</button></div>' +
+        '<h3>Hub Keeper</h3><p id="keeperLine" class="muted small">Checking…</p><div class="row"><button class="btn hidden" id="keeperBtn" data-keeper-install>Install Hub Keeper</button></div>' +
         '<label class="check-inline"><input id="nightRestart" type="checkbox"' + (s.nightRestart ? ' checked' : '') + '> Fresh start every night at 3:30 am (keeps a low-memory tablet quick)</label>' +
         '<h3>Updates</h3><label class="check-inline"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
         '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
@@ -3384,6 +3385,14 @@
         el.textContent = 'Running ' + up + ' · hub memory ' + y.rss + ' MB' + (y.freeMB != null ? ' · tablet free memory ' + y.freeMB + ' MB' + (y.freeMB < 300 ? ' (low)' : '') : '');
       }, function () {});
       setTimeout(updLine, 0);
+      // Hub Keeper (a small app on the tablet) restarts the hub within a minute if Android stops it. It answers on port 8090.
+      fetch('http://' + location.hostname + ':8090/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (k) {
+        if ($('keeperLine')) $('keeperLine').textContent = 'Running: ' + (k.message || 'ok') + '. It restarts the hub by itself if Android stops it.';
+      }, function () {
+        if (!$('keeperLine')) return;
+        $('keeperLine').textContent = 'Not installed (or not running). It brings the hub back within a minute when Android stops it. On the tablet: tap Install, then Install again on the Android screen, then open Hub Keeper once and tap Allow.';
+        $('keeperBtn').classList.remove('hidden');
+      });
     }
     var keep = [], el = $('setBody');
     for (var n = el; n && n !== document.body; n = n.parentElement) keep.push([n, n.scrollTop]);
@@ -3634,6 +3643,11 @@
         state.assistant = r;
         renderSettings(); toast('Removed');
       }, fail);
+    }
+    if (b.hasAttribute('data-keeper-install')) {
+      b.disabled = true; b.textContent = 'Downloading…';
+      api('POST', '/api/keeper/install', {}).then(function (r) { b.disabled = false; b.textContent = 'Install Hub Keeper'; toast(r && r.ok ? 'Tap Install on the Android screen that opened.' : (r && r.error) || 'Could not start the install.'); }, function () { b.disabled = false; b.textContent = 'Install Hub Keeper'; toast('Could not start the install.'); });
+      return;
     }
     if (b.hasAttribute('data-restart-hub')) { if (!confirm('Restart the hub? It is back in about 20 seconds.')) return; api('POST', '/api/restart').catch(function () {}); closeSheets(); return waitForHub(); }
     if (b.hasAttribute('data-update')) {

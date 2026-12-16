@@ -308,6 +308,15 @@ const server = http.createServer(async (req, res) => {
       });
       return tryOne(0, true);
     }
+    if (p === '/api/keeper/install' && req.method === 'POST') {
+      // Downloads the Hub Keeper app and opens Android's installer on the tablet (Termux can do both).
+      const apk = path.join(require('os').homedir(), 'keeper.apk');
+      try {
+        await run('curl', ['-L', '-f', '-s', '-o', apk, 'https://github.com/jessupsjoineryrepairs-ops/tablet-hub/releases/download/phone-app/keeper.apk'], { timeout: 120000 });
+        await run('termux-open', ['--view', '--content-type', 'application/vnd.android.package-archive', apk], { timeout: 20000 });
+        return send(res, 200, { ok: true });
+      } catch (e) { return send(res, 200, { ok: false, error: 'Could not open the installer: ' + String(e.message).slice(0, 120) }); }
+    }
     if (p === '/api/timers/cancel' && req.method === 'POST') {
       const body = await readBody(req);
       timers.cancel(String(body.id || 'all'));
