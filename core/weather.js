@@ -39,6 +39,7 @@ class Weather extends EventEmitter {
     this.lastForecast = 0;
     this.hist = []; this.histDay = ''; this.lastHist = 0; this.live = [];
     this.hourly = null; this.lastHourly = 0;
+    this.console = new (require('./console').Console)(this, settings);
     this.local = null; this.localAt = 0; this.localEmit = 0; this.win = null; this.lastLocalPt = 0;
     // Readings taken so far today survive a hub restart (each update restarts it), so "peak" isn't just "now".
     const sv = store.load().weatherLive;
@@ -138,7 +139,7 @@ class Weather extends EventEmitter {
 
   publicSettings() {
     const s = settings();
-    return { stationId: s.stationId, units: s.units, hasKey: !!s.apiKey };
+    return { stationId: s.stationId, units: s.units, hasKey: !!s.apiKey, consoleIp: s.consoleIp === undefined ? '192.168.7.97' : s.consoleIp, consoleStatus: this.console.status };
   }
 
   configure(body) {
@@ -146,6 +147,7 @@ class Weather extends EventEmitter {
     if (typeof body.stationId === 'string') s.stationId = body.stationId.trim().toUpperCase();
     if (typeof body.apiKey === 'string' && body.apiKey.trim()) s.apiKey = body.apiKey.trim();
     if (UNIT_KEY[body.units]) s.units = body.units;
+    if (typeof body.consoleIp === 'string') { s.consoleIp = body.consoleIp.trim(); this.console.mode = null; this.console.fails = 0; }
     store.save();
     this.lastForecast = 0;
     return this.refresh();
@@ -226,6 +228,7 @@ class Weather extends EventEmitter {
   start() {
     clearInterval(this.timer);
     this.refresh();
+    this.console.start();
     this.timer = setInterval(() => this.refresh(), 70000); // Weather Underground allows 1,500 calls a day per key and the station only uploads about once a minute, so faster polling gains nothing the forecast is fetched separately, every 30 minutes;
   }
 }
