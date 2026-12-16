@@ -3068,23 +3068,61 @@
   function widgetDevs(w) { return (w.devices || []).map(function (id) { return state.devices[id]; }).filter(Boolean); }
   function widgetOn(w) { return w.tap === 'devices' && widgetDevs(w).some(isOn); }
   var wDrag = null, wPress = false;
+  var W_COLORS = ['#2a1450', '#0f2a5c', '#0b4a4a', '#14502a', '#5a1620', '#6b3a0a', '#5a1450', '#2b2b30', '#000000', '#ffffff'];
+  var W_TYPES = [['devices', 'Devices on / off'], ['scene', 'Scene'], ['app', 'Open an app'], ['page', 'Go to a page'], ['calendar', 'Calendar: coming up'], ['weather', 'Weather'], ['clock', 'Clock'], ['shopping', 'Shopping list'], ['mail', 'Email unread']];
+  var INFO = { calendar: 1, weather: 1, clock: 1, shopping: 1, mail: 1 };
+  function wStyle(w) { var st = w.style || {}; return { bg: st.bg || '#2a1450', opacity: st.opacity == null ? 1 : st.opacity, text: st.text || 'm', label: st.label !== false, icon: st.icon !== false, glow: st.glow !== false, round: st.round || 'md' }; }
+  function wColors(st, on) {
+    var n = parseInt(st.bg.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255, lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    var lift = function (c) { return Math.min(255, Math.round(c + (255 - c) * 0.45)); };
+    var br = on ? function (c) { return Math.min(255, Math.round(c + (255 - c) * 0.22)); } : function (c) { return c; };
+    return { bg: 'rgba(' + br(r) + ',' + br(g) + ',' + br(b) + ',' + st.opacity + ')', fg: lum > 0.6 ? '#1b1b1f' : '#fff', glow: 'rgba(' + lift(r) + ',' + lift(g) + ',' + lift(b) + ',.6)', edge: 'rgba(' + lift(r) + ',' + lift(g) + ',' + lift(b) + ',.9)' };
+  }
+  function wInfoBody(w, st) {
+    var big = w.size === 'l', n = big ? 6 : w.size === 'w' ? 2 : 1, g = state.google || {};
+    if (w.tap === 'clock') { var d = new Date(); return '<div class="wbig">' + esc(hm(d).replace(/ ?[AP]M/i, '')) + '</div><div class="ws">' + esc(d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' })) + '</div>'; }
+    if (w.tap === 'weather') {
+      var wx = state.weather || {}, d2 = wx.data; if (!d2) return '<div class="ws">' + (wx.configured ? 'Loading…' : 'No weather station yet') + '</div>';
+      var f = d2.forecast || {}, u = d2.units || {};
+      return '<div class="wbig">' + (d2.temp != null ? Math.round(d2.temp) : '–') + '<small>' + esc(u.temp || '°') + '</small></div><div class="ws">' + esc(f.text || '') + (w.size !== 's' && f.high != null ? ' · H ' + Math.round(f.high) + '° L ' + Math.round(f.low) + '°' : '') + '</div>' +
+        (big ? '<div class="ws">' + (d2.humidity != null ? 'Humidity ' + Math.round(d2.humidity) + '%' : '') + (f.rainChance != null ? ' · ' + f.rainChance + '% rain' : '') + '</div>' : '');
+    }
+    if (w.tap === 'shopping') {
+      if (!g.signedIn) return '<div class="ws">Connect Google first</div>';
+      var items = toBuy(); return '<div class="wbig">' + items.length + '</div><div class="ws">to buy</div>' + (w.size !== 's' ? '<div class="wlist">' + (items.length ? items.slice(0, n + 2).map(function (x) { return '<div>' + esc(x.title) + '</div>'; }).join('') : '<div>All done</div>') + '</div>' : '');
+    }
+    if (w.tap === 'mail') return !mailOn() ? '<div class="ws">Gmail not connected</div>' : '<div class="wbig">' + g.mail.unread + '</div><div class="ws">unread</div>';
+    // calendar
+    if (!g.signedIn) return '<div class="ws">Connect Google first</div>';
+    var now = Date.now(), evs = (g.events || []).filter(function (e) { return e.allDay ? eventDay(e) >= ymd(new Date()) : new Date(e.end).getTime() > now; }).sort(function (a, b) { return new Date(a.start) - new Date(b.start); }).slice(0, n);
+    if (!evs.length) return '<div class="ws">Nothing coming up</div>';
+    return '<div class="wlist ev">' + evs.map(function (e) {
+      var day = eventDay(e) === ymd(new Date()) ? '' : eventDay(e) === ymd(new Date(now + 86400000)) ? 'Tomorrow ' : new Date(e.allDay ? e.start + 'T12:00' : e.start).toLocaleDateString([], { weekday: 'short' }) + ' ';
+      return '<div><b>' + esc(day + (e.allDay ? 'All day' : hm(new Date(e.start)))) + '</b> ' + esc(e.title) + '</div>';
+    }).join('') + '</div>';
+  }
+  function widgetHtml(w, preview) {
+    var st = wStyle(w), on = widgetOn(w), c = wColors(st, on), devs = widgetDevs(w), n = devs.filter(isOn).length;
+    var sub = w.tap === 'devices' ? (devs.length ? (on ? (devs.length > 1 ? n + ' of ' + devs.length + ' on' : 'On') : 'Off') : 'No devices') : '';
+    var sty = 'background:' + c.bg + ';color:' + c.fg + ';border-color:' + (on ? '#fff' : c.edge) + ';box-shadow:' + (st.glow ? '0 0 ' + (on ? '18px 4px ' : '14px 2px ') + c.glow : 'none') + ';font-size:' + (st.text === 's' ? 12 : st.text === 'l' ? 17 : 14.5) + 'px;border-radius:' + (st.round === 'sq' ? '6px' : st.round === 'full' ? '34px' : '22px');
+    var h = '<div class="wdg ' + w.size + (on ? ' on' : '') + '"' + (preview ? '' : ' data-wid="' + esc(w.id) + '" role="button" tabindex="0"') + ' style="' + sty + '">';
+    h += INFO[w.tap] ? '<div class="wtop">' + (st.icon ? '<span class="wi">' + esc(w.icon) + '</span>' : '') + (st.label ? '<span class="wn">' + esc(w.name) + '</span>' : '') + '</div><div class="wbody">' + wInfoBody(w, st) + '</div>'
+      : (st.icon ? '<div class="wi">' + esc(w.icon) + '</div>' : '<div></div>') + '<div>' + (st.label ? '<div class="wn">' + esc(w.name) + '</div>' : '') + (sub ? '<div class="ws">' + esc(sub) + '</div>' : '') + '</div>';
+    if (w.size === 'l' && w.tap === 'devices' && devs.length) h += '<div class="wrows">' + devs.slice(0, 6).map(function (d) { return '<button class="wrow' + (isOn(d) ? ' on' : '') + '"' + (preview ? '' : ' data-wdev="' + esc(d.id) + '"') + '><span>' + esc(d.name) + '</span><i>' + (isOn(d) ? 'On' : 'Off') + '</i></button>'; }).join('') + '</div>';
+    return h + '</div>';
+  }
   function renderWidgets() {
     var el = $('homeWidgets'); if (!el || wDrag || wPress) return; // not while a finger is down on one: a redraw would pull it from under the finger
-    var list = state.settings.widgets || [];
-    el.innerHTML = list.map(function (w) {
-      var on = widgetOn(w), devs = widgetDevs(w), n = devs.filter(isOn).length;
-      var sub = w.tap === 'devices' ? (devs.length ? (on ? (devs.length > 1 ? n + ' of ' + devs.length + ' on' : 'On') : 'Off') : 'No devices') : '';
-      var h = '<div class="wdg ' + w.size + (on ? ' on' : '') + '" data-wid="' + esc(w.id) + '" role="button" tabindex="0"><div class="wi">' + esc(w.icon) + '</div><div><div class="wn">' + esc(w.name) + '</div>' + (sub ? '<div class="ws">' + esc(sub) + '</div>' : '') + '</div>';
-      if (w.size === 'l' && w.tap === 'devices' && devs.length) h += '<div class="wrows">' + devs.slice(0, 6).map(function (d) { return '<button class="wrow' + (isOn(d) ? ' on' : '') + '" data-wdev="' + esc(d.id) + '"><span>' + esc(d.name) + '</span><i>' + (isOn(d) ? 'On' : 'Off') + '</i></button>'; }).join('') + '</div>';
-      return h + '</div>';
-    }).join('');
+    el.innerHTML = (state.settings.widgets || []).map(function (w) { return widgetHtml(w); }).join('');
   }
+  setInterval(function () { if ((state.settings.widgets || []).some(function (w) { return w.tap === 'clock'; }) && state.page === 'home') renderWidgets(); }, 20000);
   function runWidget(w, node) {
     if (w.tap === 'scene') {
       node.classList.add('busy');
       return api('POST', '/api/scenes/' + encodeURIComponent(w.scene) + '/run').then(function (r) { toast(r.scene || w.name); }, function (er) { if (!/locked/.test(er.message)) toast(er.message, true); }).then(function () { node.classList.remove('busy'); });
     }
     if (w.tap === 'page') return go(w.page);
+    if (INFO[w.tap]) { var pg = { calendar: 'calendar', shopping: 'shopping', mail: 'mail' }[w.tap]; if (pg) go(pg); return; }
     if (w.tap === 'app') {
       return api('POST', '/api/app/launch', { id: w.app }).then(function (r) { if (r && r.ok === false) toast(r.reason === 'notinstalled' ? 'That app isn\'t installed on the tablet.' : 'Couldn\'t open the app.', true); }, function (er) { toast(er.message, true); });
     }
@@ -3155,7 +3193,7 @@
   function saveWidgets(list, msg) {
     return api('POST', '/api/settings', { widgets: list }).then(function () { state.settings.widgets = list; renderWidgets(); if (msg) toast(msg); }, fail);
   }
-  function newWidget() { return { id: Math.random().toString(36).slice(2, 10), name: '', icon: '💡', size: 's', tap: 'devices', mode: 'toggle', devices: [], scene: '', app: 'netflix', page: 'rooms', _new: true }; }
+  function newWidget() { return { id: Math.random().toString(36).slice(2, 10), name: '', icon: '💡', size: 's', tap: 'devices', mode: 'toggle', devices: [], scene: '', app: 'netflix', page: 'rooms', style: { bg: '#2a1450', opacity: 1, text: 'm', label: true, icon: true, glow: true, round: 'md' }, _new: true }; }
   function widgetsTab() {
     var list = state.settings.widgets || [], e = state.wEdit, h = '';
     if (!e) {
@@ -3171,8 +3209,15 @@
     h += '<label class="block">Name<input id="wName" value="' + esc(e.name) + '" maxlength="30" placeholder="for example Lounge lights"></label>';
     h += '<div class="sub">Icon</div><div class="icon-pick">' + W_ICONS.map(function (i) { return '<button data-w-icon="' + i + '" class="' + (e.icon === i ? 'sel' : '') + '">' + i + '</button>'; }).join('') + '</div>';
     h += '<div class="sub">Size</div><div class="size-pick">' + W_SIZES.map(function (z) { return '<button data-w-size="' + z[0] + '" class="' + (e.size === z[0] ? 'sel' : '') + '">' + z[1] + '<div class="muted small">' + z[2] + '</div></button>'; }).join('') + '</div>';
-    h += '<label class="block">When tapped<select id="wTap">' + opt('devices', 'Switch devices on / off', e.tap) + opt('scene', 'Run a scene', e.tap) + opt('app', 'Open an app', e.tap) + opt('page', 'Go to a page', e.tap) + '</select></label>';
-    if (e.tap === 'devices') {
+    var st = wStyle(e);
+    h += '<div class="sub">Look</div><div class="icon-pick">' + W_COLORS.map(function (c) { return '<button data-w-bg="' + c + '" class="' + (st.bg === c ? 'sel' : '') + '" style="background:' + c + ';font-size:12px"></button>'; }).join('') + '<input type="color" id="wBgCustom" value="' + esc(st.bg) + '" title="Any colour" style="width:46px;height:46px;border:0;padding:0;background:none"></div>';
+    h += '<label class="block">See-through<input type="range" id="wOpacity" min="10" max="100" step="5" value="' + Math.round(st.opacity * 100) + '"></label>';
+    h += '<div class="field-grid"><label>Text size<select id="wText">' + opt('s', 'Small', st.text) + opt('m', 'Medium', st.text) + opt('l', 'Large', st.text) + '</select></label><label>Corners<select id="wRound">' + opt('sq', 'Square', st.round) + opt('md', 'Rounded', st.round) + opt('full', 'Very round', st.round) + '</select></label></div>';
+    h += '<label class="check-inline"><input type="checkbox" id="wLabel"' + (st.label ? ' checked' : '') + '> Show name</label> <label class="check-inline"><input type="checkbox" id="wShowIcon"' + (st.icon ? ' checked' : '') + '> Show icon</label> <label class="check-inline"><input type="checkbox" id="wGlow"' + (st.glow ? ' checked' : '') + '> Glow</label>';
+    h += '<div class="sub">Preview</div><div id="wPrev" class="widgets">' + widgetHtml(e, true) + '</div>';
+    h += '<label class="block">Type<select id="wTap">' + W_TYPES.map(function (t) { return opt(t[0], t[1], e.tap); }).join('') + '</select></label>';
+    if (INFO[e.tap]) h += '<div class="sub">Shows live information on the home screen. Tapping it opens the matching page.</div>';
+    else if (e.tap === 'devices') {
       h += '<label class="block">Tap does<select id="wMode">' + opt('toggle', 'Toggle (all on, or all off if any is on)', e.mode) + opt('on', 'Always turn on', e.mode) + opt('off', 'Always turn off', e.mode) + '</select></label>';
       h += '<div class="sub">Devices in this widget</div><div class="dev-pick">' + (devs.length ? devs.map(function (d) {
         return '<label class="check-inline"><input type="checkbox" data-w-dev="' + esc(d.id) + '"' + (e.devices.indexOf(d.id) >= 0 ? ' checked' : '') + '> ' + esc(d.name) + '</label>';
@@ -3190,6 +3235,7 @@
   }
   function widgetSummary(w) {
     if (w.tap === 'scene') { var s = ((state.automation && state.automation.scenes) || []).filter(function (x) { return x.id === w.scene; })[0]; return 'runs ' + (s ? s.name : 'a scene'); }
+    if (INFO[w.tap]) return (W_TYPES.filter(function (t) { return t[0] === w.tap; })[0] || [0, w.tap])[1];
     if (w.tap === 'app') return 'opens ' + w.app;
     if (w.tap === 'page') return 'opens ' + w.page;
     return (w.mode === 'toggle' ? 'toggles ' : w.mode === 'on' ? 'turns on ' : 'turns off ') + w.devices.length + ' device' + (w.devices.length === 1 ? '' : 's');
@@ -3198,6 +3244,7 @@
   function wSync() {
     var e = state.wEdit; if (!e) return;
     if ($('wName')) e.name = $('wName').value;
+    if ($('wOpacity')) e.style = { bg: e.style.bg, opacity: Number($('wOpacity').value) / 100, text: $('wText').value, round: $('wRound').value, label: $('wLabel').checked, icon: $('wShowIcon').checked, glow: $('wGlow').checked };
     if ($('wMode')) e.mode = $('wMode').value;
     if ($('wScene')) e.scene = $('wScene').value;
     if ($('wApp')) e.app = $('wApp').value;
@@ -3213,6 +3260,7 @@
     if ((v = b.getAttribute('data-w-del'))) { if (!confirm('Delete this widget?')) return; return saveWidgets(list.filter(function (x) { return x.id !== v; }), 'Widget deleted').then(renderSettings); }
     if (!e) return;
     if (b.hasAttribute('data-w-cancel')) { state.wEdit = null; return renderSettings(); }
+    if ((v = b.getAttribute('data-w-bg'))) { wSync(); e.style.bg = v; return renderSettings(); }
     if ((v = b.getAttribute('data-w-icon'))) { wSync(); e.icon = v; return renderSettings(); }
     if ((v = b.getAttribute('data-w-size'))) { wSync(); e.size = v; return renderSettings(); }
     if (b.hasAttribute('data-w-save')) {
@@ -3227,8 +3275,16 @@
       return saveWidgets(list, 'Widget saved. It is on the home screen.').then(renderSettings);
     }
   });
+  function wPreview() { if (state.wEdit && $('wPrev')) { wSync(); $('wPrev').innerHTML = widgetHtml(state.wEdit, true); } }
+  $('setBody').addEventListener('input', function (ev) {
+    if (!state.wEdit) return;
+    if (ev.target.id === 'wBgCustom') { wSync(); state.wEdit.style.bg = ev.target.value; return wPreview(); }
+    if (/^w(Name|Opacity)$/.test(ev.target.id)) wPreview();
+  });
   $('setBody').addEventListener('change', function (ev) {
     if (ev.target.id === 'wTap' && state.wEdit) { wSync(); state.wEdit.tap = ev.target.value; renderSettings(); }
+    else if (state.wEdit && /^w(Text|Round|Label|ShowIcon|Glow|Mode)$/.test(ev.target.id)) wPreview();
+    if (ev.target.id === 'wBgCustom') renderSettings();
   });
 
   // ======================================================================

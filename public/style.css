@@ -1586,3 +1586,13 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .page-home .home-left { min-height: min-content; }
 .netc.off b { opacity: .7; }
 .net-room .netwrap .search { width: 100%; margin: 6px 0 10px; font-size: 20px; padding: 14px 16px; }
+
+/* Widget content for the information types */
+.wdg { color: #fff; }
+.wdg .wtop { display: flex; align-items: center; gap: 6px; width: 100%; }
+.wdg .wtop .wi { font-size: 1.5em; } .wdg .wtop .wn { font-size: 1em; opacity: .85; }
+.wdg .wbody { width: 100%; }
+.wdg .wbig { font-size: 2.4em; font-weight: 300; line-height: 1.05; } .wdg .wbig small { font-size: .45em; opacity: .8; }
+.wdg .wlist { font-size: .95em; line-height: 1.35; max-height: 8.5em; overflow: hidden; } .wdg .wlist.ev b { opacity: .8; }
+.wdg .wn { font-size: 1.03em; } .wdg .ws { font-size: .85em; }
+.wdg .wtop .wn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
