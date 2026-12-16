@@ -2200,7 +2200,7 @@
     if (clim && clim.state.humidity != null) chips += '<span class="schip">' + CHIP_ICON.drop + Math.round(clim.state.humidity) + '%</span>';
     else if (wd && wd.humidity != null) chips += '<span class="schip">' + CHIP_ICON.drop + Math.round(wd.humidity) + '%</span>';
     var bg = roomPhoto(r);
-    h = '<div class="room-stage"' + (bg ? ' style="--rimg:url(\'' + bg.replace(/'/g, '%27') + '\')"' : '') + '><div class="rs-bg"></div><div class="rs-grid"><div class="rs-main">' +
+    h = '<div class="room-stage' + (r.id === 'net' ? ' net-room' : '') + '"' + (bg ? ' style="--rimg:url(\'' + bg.replace(/'/g, '%27') + '\')"' : '') + '><div class="rs-bg"></div><div class="rs-grid"><div class="rs-main">' +
       '<div class="rh-top"><button class="back-btn" data-room-back>‹ Home</button><span class="spacer"></span>' +
       (anyOn ? '<button class="btn" data-room-off style="margin-left:10px">Lights and plugs off</button>' : '') +
       (r.id !== '*' && r.id !== '-' && r.id !== 'net' ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>' +

@@ -1511,3 +1511,14 @@ body.on-home .t-ring .tr-mid b { font-size: 48px; }
 .netc { display: flex; align-items: center; gap: 10px; padding: 4px 0; } .netc > div { flex: 1; min-width: 0; } .netc b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .netc small { display: block; font-size: 12px; }
 .netc.blk b { color: #fca5a5; } .netc .btn { padding: 6px 12px; font-size: 13px; }
 .nrow { display: flex; justify-content: space-between; padding: 7px 0; font-size: 15px; border-top: 1px solid rgba(150,140,255,.16); } .nrow:first-of-type { margin-top: 8px; } .nrow b.warn { color: #fbbf6a; }
+
+/* Internet page: bigger groups and devices, easy to tap */
+.net-room .netwrap h3 { font-size: 28px; margin-top: 22px; }
+.net-room .netcat > summary { padding: 16px 4px; font-size: 24px; } .net-room .netcat > summary span { font-size: 18px; }
+.net-room .netclients { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 8px 22px; }
+.net-room .netc { padding: 12px 0; gap: 14px; } .net-room .netc b { font-size: 21px; } .net-room .netc small { font-size: 15px; }
+.net-room .netc .btn { padding: 14px 22px; font-size: 18px; min-width: 110px; border-radius: 14px; }
+.net-room .drow { min-height: 104px; } .net-room .drow .nm b { font-size: 25px; } .net-room .drow .nm small { font-size: 16px; }
+.net-room .drow .ic { width: 60px; height: 60px; border-radius: 30px; } .net-room .drow .ic svg { width: 32px; height: 32px; }
+.net-room .drow .tog { width: 84px; height: 48px; border-radius: 24px; } .net-room .drow .tog span { width: 42px; height: 42px; border-radius: 21px; } .net-room .drow.on .tog span { transform: translateX(36px); }
+.net-room .dhead { font-size: 26px; }
