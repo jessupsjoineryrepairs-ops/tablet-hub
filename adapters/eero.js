@@ -106,7 +106,7 @@ module.exports = {
   name: 'eero',
   label: 'eero',
   account: true,
-  minRefreshMs: 15000,
+  minRefreshMs: 60000, // each check is several eero requests through the helper program; every 15 s was too heavy for the 2 GB tablet (opening the Internet page still re-reads at once)
   // Children not returned by refresh (a deleted group, hidden eero profiles) are removed.
   pruneChildren: true,
   loginFields: [{ key: 'login', label: 'eero account email or phone number (with country code, e.g. +44…)', type: 'email' }],
