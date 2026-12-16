@@ -322,6 +322,14 @@ const server = http.createServer(async (req, res) => {
       });
       return tryOne(0, true);
     }
+    if (p === '/api/keeper/open' && req.method === 'POST') {
+      // Opens the Hub Keeper app on the tablet (also starts its watcher). Says if it isn't installed.
+      return require('child_process').execFile('am', ['start', '-n', 'nz.jessups.keeper/.MainActivity', '-f', '0x10000000'], { timeout: 8000 }, (err, out, errout) => {
+        const text = String(out || '') + String(errout || '');
+        if (err || /Error|does not exist|Exception/i.test(text)) return send(res, 200, { ok: false, reason: 'notinstalled' });
+        return send(res, 200, { ok: true });
+      });
+    }
     if (p === '/api/keeper/install' && req.method === 'GET') return send(res, 200, KEEPER);
     if (p === '/api/keeper/install' && req.method === 'POST') {
       // Downloads the Hub Keeper app and opens Android's installer on the tablet (Termux can do both). Runs in the background

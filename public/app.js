@@ -3578,7 +3578,7 @@
       var sc = state.scan || {};
       h += '<h3>Hub health</h3><div id="sysLine" class="muted small">Checking…</div>' +
         '<div class="row"><button class="btn" data-restart-hub>Restart hub</button></div>' +
-        '<h3>Hub Keeper</h3><p id="keeperLine" class="muted small">Checking…</p><div class="row"><button class="btn hidden" id="keeperBtn" data-keeper-install>Install Hub Keeper</button></div>' +
+        '<h3>Hub Keeper</h3><p id="keeperLine" class="muted small">Checking…</p><div class="row"><button class="btn" data-keeper-open>Open Hub Keeper</button><button class="btn hidden" id="keeperBtn" data-keeper-install>Install Hub Keeper</button></div>' +
         '<label class="check-inline"><input id="nightRestart" type="checkbox"' + (s.nightRestart ? ' checked' : '') + '> Fresh start every night at 3:30 am (keeps a low-memory tablet quick)</label>' +
         '<h3>Updates</h3><label class="check-inline"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
         '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
@@ -3850,6 +3850,12 @@
         state.assistant = r;
         renderSettings(); toast('Removed');
       }, fail);
+    }
+    if (b.hasAttribute('data-keeper-open')) {
+      api('POST', '/api/keeper/open', {}).then(function (r) {
+        toast(r && r.ok ? 'Opening Hub Keeper. Tap Allow on any question it asks.' : 'Hub Keeper is not installed (Android may have removed it). Tap Install Hub Keeper, and on the Play Protect screen choose More details, then Install anyway.', !(r && r.ok));
+      }, function () { toast('The hub did not answer. Try again in a minute.', true); });
+      return;
     }
     if (b.hasAttribute('data-keeper-install')) {
       b.disabled = true; b.textContent = 'Working…';
