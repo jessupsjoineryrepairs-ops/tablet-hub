@@ -10,9 +10,17 @@ const chimes = require('./chimes');
 const IS_TERMUX = /com\.termux/.test(process.env.PREFIX || '') || fs.existsSync('/data/data/com.termux');
 let installing = null, ringTimer = null, child = null, count = 0, idx = 0;
 
+// Installing a package is heavy on a 2 GB tablet (it can starve the hub and the photos), so: only when there is plenty of free
+// memory, at the lowest priority, at most twice a day, and never again after two failures. A marker file remembers across restarts.
+const MARK = path.join(process.env.HUB_DATA_DIR || path.join(__dirname, '..', 'data'), 'play-audio-tries.json');
+function freeMB() { try { const m = /MemAvailable:\s+(\d+) kB/.exec(fs.readFileSync('/proc/meminfo', 'utf8')); return m ? Number(m[1]) / 1024 : 0; } catch (e) { return 0; } }
 function installPlayer() {
   if (!IS_TERMUX || installing) return;
-  installing = new Promise((res) => execFile('pkg', ['install', '-y', 'play-audio'], { timeout: 300000 }, () => res())).then(() => { installing = null; });
+  let t = { n: 0, last: 0 };
+  try { t = JSON.parse(fs.readFileSync(MARK, 'utf8')); } catch (e) { /* first time */ }
+  if (t.n >= 2 || Date.now() - t.last < 12 * 3600 * 1000 || freeMB() < 700) return;
+  try { fs.writeFileSync(MARK, JSON.stringify({ n: t.n + 1, last: Date.now() })); } catch (e) { return; }
+  installing = new Promise((res) => execFile('nice', ['-n', '19', 'pkg', 'install', '-y', 'play-audio'], { timeout: 300000 }, () => res())).then(() => { installing = null; });
 }
 
 function have(cmd) {
@@ -73,7 +81,7 @@ function pick() {
 // Get the player ready in the background shortly after start, so the first timer isn't the one that finds it missing.
 function prepare() {
   if (!IS_TERMUX) return;
-  setTimeout(async () => { if (!(await have('play-audio'))) installPlayer(); }, 45000).unref();
+  setTimeout(async () => { if (!(await have('play-audio'))) installPlayer(); }, 5 * 60000).unref();
 }
 
 module.exports = { ring, stop, pick, prepare };
