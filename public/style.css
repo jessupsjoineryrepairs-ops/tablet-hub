@@ -1546,3 +1546,9 @@ body.night .tabs, .tabs { background: var(--tabbar); }
 .ring .rlab { position: absolute; left: 0; right: 0; top: 58%; text-align: center; font-size: 13px; opacity: .8; }
 
 body.has-bgp .rs-bg { display: none; } /* the whole page already has the room photo behind it */
+
+/* Internet page: every box follows the Box transparency slider (--ta) */
+body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, body .net-room .netcat { background: linear-gradient(160deg, rgba(30,34,86,var(--ta)), rgba(12,14,42,var(--ta))); border: 1px solid rgba(150,140,255,.16); border-radius: 22px; }
+.net-room .netcat { margin: 10px 0; padding: 4px 18px; border-top: 1px solid rgba(150,140,255,.16); }
+.net-room .netcat > summary { padding: 14px 0; }
+.net-room .netc { border-top: 1px solid rgba(255,255,255,.08); }
