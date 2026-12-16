@@ -1497,7 +1497,7 @@ body.on-home .t-ring .tr-mid b { font-size: 48px; }
 .wdg .wrow i { background: rgba(255,255,255,.2); }
 .wdg .wrow.on i { background: #fff; color: #2a1450; }
 
-.wdg { touch-action: none; } /* so a finger drag moves the widget instead of being taken over as a scroll */
+.wdg { touch-action: pan-y; } /* so a finger drag moves the widget instead of being taken over as a scroll */
 
 
 /* Room pages: no boxes on the left, so the photo shows through (text stays readable with a shadow) */
@@ -1579,3 +1579,8 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .net-room .netcat { margin: 10px 0; padding: 4px 18px; border-top: 1px solid rgba(150,140,255,.16); }
 .net-room .netcat > summary { padding: 14px 0; }
 .net-room .netc { border-top: 1px solid rgba(255,255,255,.08); }
+
+/* Scrolling: every page and the home screen can always be dragged up and down */
+.page { overscroll-behavior: contain; }
+.page-home .home-grid { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.page-home .home-left { min-height: min-content; }
