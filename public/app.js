@@ -2442,7 +2442,7 @@
   });
   $('roomsBody').addEventListener('click', function (e) {
     var b;
-    if ((b = e.target.closest('[data-room]'))) { state.room = b.getAttribute('data-room'); $('pg-rooms').scrollTop = 0; return renderRooms(); }
+    if ((b = e.target.closest('[data-room]'))) { state.room = b.getAttribute('data-room'); if (state.room === 'net' && state.devices['eero-account']) act('eero-account', 'sync').then(function () { if (state.room === 'net') renderRooms(); }, function () {}); $('pg-rooms').scrollTop = 0; return renderRooms(); }
     if ((b = e.target.closest('[data-netinfo]'))) return netInfoOpen(b.getAttribute('data-netinfo'));
     var nc = e.target.closest('[data-netclient]');
     if (nc) {

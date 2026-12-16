@@ -106,7 +106,7 @@ module.exports = {
   name: 'eero',
   label: 'eero',
   account: true,
-  minRefreshMs: 60000,
+  minRefreshMs: 15000,
   // Children not returned by refresh (a deleted group, hidden eero profiles) are removed.
   pruneChildren: true,
   loginFields: [{ key: 'login', label: 'eero account email or phone number (with country code, e.g. +44…)', type: 'email' }],
@@ -239,6 +239,7 @@ module.exports = {
       if (name) { try { await call('PUT', netPath + '/devices/' + mac, { nickname: name }); } catch (er) { /* eero may refuse: the hub name still shows here */ } }
       return;
     }
+    if (action === 'sync') return; // the hub then re-reads eero (block changes made in the eero app show straight away)
     if (action === 'setClientRoom') {
       const mac = macKey(value.mac), room = String(value.room || '').trim().slice(0, 40);
       const e = eeroData(); e.rooms = e.rooms || {};
