@@ -1499,4 +1499,15 @@ body.on-home .t-ring .tr-mid b { font-size: 48px; }
 
 .wdg { touch-action: none; } /* so a finger drag moves the widget instead of being taken over as a scroll */
 
-.netclients { max-height: 38vh; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 14px; }
+
+/* Room pages: no boxes on the left, so the photo shows through (text stays readable with a shadow) */
+.dtable, body.night .dtable, .rs-main .empty { background: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.rs-main { text-shadow: 0 1px 6px rgba(0,0,0,.85), 0 0 18px rgba(0,0,0,.6); }
+.rs-main .drow { border-top-color: rgba(255,255,255,.14); }
+.rs-main .muted, .rs-main small, .rs-main .dcols { color: rgba(255,255,255,.82); }
+.netwrap h3 { margin: 14px 0 6px; font-size: 20px; } .netwrap h3 em { font-style: normal; font-size: 15px; color: #cfc7ff; margin-left: 8px; }
+.netcat { border-top: 1px solid rgba(255,255,255,.14); } .netcat > summary { padding: 8px 0; cursor: pointer; font-size: 16px; } .netcat > summary span { opacity: .8; margin-left: 6px; font-size: 14px; }
+.netclients { max-height: none; overflow: visible; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px 16px; padding-bottom: 8px; }
+.netc { display: flex; align-items: center; gap: 10px; padding: 4px 0; } .netc > div { flex: 1; min-width: 0; } .netc b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .netc small { display: block; font-size: 12px; }
+.netc.blk b { color: #fca5a5; } .netc .btn { padding: 6px 12px; font-size: 13px; }
+.nrow { display: flex; justify-content: space-between; padding: 7px 0; font-size: 15px; border-top: 1px solid rgba(150,140,255,.16); } .nrow:first-of-type { margin-top: 8px; } .nrow b.warn { color: #fbbf6a; }

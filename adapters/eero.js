@@ -82,6 +82,13 @@ async function load(bridge) {
   return { network, clients: clients || [], profiles: profiles || [] };
 }
 
+function netInfo(n) {
+  const sp = n.speed || {}, h = (n.health && n.health.internet) || {};
+  const f = (x) => (x && x.value != null ? Math.round(x.value) + ' ' + (x.units || 'Mbps') : null);
+  return { status: h.status || null, down: f(sp.down), up: f(sp.up), isp: (n.isp_info && n.isp_info.isp) || (n.isp && n.isp.name) || null,
+    eeros: (n.eeros && (n.eeros.count != null ? n.eeros.count : (n.eeros.data || []).length)) || null };
+}
+
 function groupDevice(bridge, g, clientsByMac) {
   const members = g.macs.map((m) => clientsByMac[m]).filter(Boolean);
   const paused = members.filter((c) => c.paused).length;
@@ -146,10 +153,15 @@ module.exports = {
     let data;
     try { data = await load(dev); } catch (e) { if (e.loggedOut) dev.needs = 'account'; throw e; }
     dev.needs = null;
+    // Blocked in the eero app in some other way than "pause" (e.g. a blocked device, or its profile paused): any true flag with block/paus/black in its name.
+    const flagged = (o) => Object.keys(o || {}).filter((k) => /block|paus|black/i.test(k) && o[k] === true);
+    const profPaused = {};
+    for (const p of data.profiles) if (flagged(p).length) profPaused[p.name] = true;
     const byMac = {};
     for (const c of data.clients) byMac[macKey(c.mac)] = c;
     dev.state = {
       network: data.network.name,
+      net: netInfo(data.network),
       clients: dedupe(data.clients.map((c) => {
         const mac = macKey(c.mac), custom = (eeroData().names || {})[mac], priv = isPrivate(mac);
         let name = custom || clientName(c);
@@ -159,13 +171,14 @@ module.exports = {
           mac, name, renamed: !!custom, ip: c.ip, connected: !!c.connected, paused: !!c.paused, private: priv,
           maker: c.manufacturer || '', model: c.model_name || '', type: c.device_type || '', profile: c.profile ? c.profile.name : null,
           lastSeen: c.last_active || null, nickname: c.nickname || '',
+          blockedOther: !c.paused && (flagged(c).length ? 'eero' : (c.profile && profPaused[c.profile.name] ? c.profile.name : '')),
         };
       })).sort((a, b) => (b.connected - a.connected) || a.name.localeCompare(b.name)),
       groups: eeroData().groups,
       profiles: data.profiles.map((p) => p.name),
       showProfiles: !!eeroData().showProfiles,
     };
-    eeroData().cache = { network: dev.state.network, clients: dev.state.clients, profiles: dev.state.profiles, showProfiles: dev.state.showProfiles };
+    eeroData().cache = { network: dev.state.network, net: dev.state.net, clients: dev.state.clients, profiles: dev.state.profiles, showProfiles: dev.state.showProfiles };
     store.save();
     const children = eeroData().groups.map((g) => groupDevice(dev, g, byMac));
     // The Profiles made in the eero app are left out unless asked for: the hub's own groups replace them.
