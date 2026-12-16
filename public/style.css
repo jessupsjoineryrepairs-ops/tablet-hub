@@ -1354,3 +1354,17 @@ body.night .wd-ring { stroke: rgba(167,155,255,.6); }
 .home-right .weather-card h3 { color: #fff; }
 .home-right .weather-card .w-grid > div { background: rgba(10,14,40,.38); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .home-right .weather-card .w-grid b, .home-right .weather-card .w-side b { color: #fff; }
+
+/* Home weather: really no box (beat every .card/.glass/night rule), smaller dial, bigger forecast icon */
+body #pg-home #weatherCard.card.glass.weather-card, body.night #pg-home #weatherCard.card.glass.weather-card {
+  background: none !important; background-color: transparent !important; border: 0 !important; outline: 0 !important; box-shadow: none !important;
+  -webkit-backdrop-filter: none !important; backdrop-filter: none !important; padding-left: 4px; padding-right: 4px;
+}
+#weatherCard .w-grid { border-top: 0 !important; }
+#weatherCard .w-dialwrap { max-width: 250px; }
+#weatherCard .w-today .w-ic { width: 52px; height: 52px; margin-bottom: 4px; }
+#weatherCard .w-today b { font-size: 15px; }
+#weatherCard .w-grid > div { padding: 10px; font-size: 14px; }
+#weatherCard .w-grid b { font-size: 18px; }
+#weatherCard .w-grid > div { background: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+#weatherCard .w-grid > div.w-today { flex: 1.5; }
