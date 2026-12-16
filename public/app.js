@@ -1358,6 +1358,7 @@
   function startListening() {
     if (!window.HubVoice || !isWall() || voiceMuted || !(state.voice && state.voice.enabled !== false)) return;
     if (!(state.voice.model && state.voice.model.ready)) { voiceStatus = { state: 'error', error: 'The speech model hasn\'t been downloaded yet.' }; renderWakeBtn(); return; }
+    if (HubVoice.setLiveCheck) HubVoice.setLiveCheck(liveOn);
     HubVoice.start({
       onWake: function () {
         wakeUp(); chirp(); pill('listen', '', 9000); if (HubVoice.note) HubVoice.note('wake');

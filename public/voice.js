@@ -24,7 +24,7 @@
   var cloudOk = true; // set false for a few minutes if the cloud service fails, so the offline recogniser takes over
   var BLK = 2048; // audio block size: small blocks notice the end of a phrase sooner
   var AGC_MAX = 40, agc = { gain: 4, peak: 0.02 }; // microphone lift: up to 40 times: the tablet microphone is very quiet
-  var watch = null, tapFn = null;
+  var watch = null, tapFn = null, liveCheck = null;
   var QUIET_MS = 650; // this much quiet ends a command
 
   function setState(s, extra) {
@@ -206,13 +206,15 @@
       // How sure the recogniser must be of the name itself.
       // With the cloud available, the offline ear is just a quick trigger (any confidence, even mid-phrase) and the cloud
       // makes the final call, which is both more reliable and far fewer false wakes. Without it, fall back to confidence.
-      var viaCloud = function () { return lvl <= 2 && cfg.cloud && cloudOk; };
+      var liveFast = function () { try { return !!(liveCheck && liveCheck()); } catch (e) { return false; } }; // live conversation does the real listening: wake straight away, no cloud double-check
+      var viaCloud = function () { return lvl <= 2 && cfg.cloud && cloudOk && !liveFast(); };
       var confirming = false;
       var minConf = lvl === 1 ? 0.8 : lvl === 2 ? 0.55 : 0;
       var fire = function (txt, list, final) {
         var now = Date.now();
         if (paused || now < muteUntil || pending || mode === 'collect' || now - lastWakeAt < 1500) return;
         if (afterWake(txt) === null) return;
+        if (!final && !(lvl >= 3 || liveFast() || viaCloud())) return;
         if (!viaCloud() && minConf && list && list.length) {
           var worst = 1;
           list.forEach(function (w) { if (w.word && w.word !== '[unk]' && nameLike(w.word, words(cfg.name), true) && w.conf != null) worst = Math.min(worst, w.conf); });
@@ -232,11 +234,11 @@
           setTimeout(function () { confirmWake(function () { confirming = false; go(); }, function () { confirming = false; }); }, final ? 0 : 500);
           return;
         }
-        if (!final && lvl < 3) return;
+        if (!final && lvl < 3 && !liveFast()) return;
         go();
       };
       // Quick (partial) hearing only for the very sensitive setting; otherwise wait for the phrase to finish.
-      if (lvl >= 3 || (lvl <= 2 && cfg.cloud && cloudOk)) wakeRec.on('partialresult', function (m) { fire(m.result.partial, null, false); });
+      if (true) wakeRec.on('partialresult', function (m) { fire(m.result.partial, null, false); });
       wakeRec.on('result', function (m) { fire(m.result.text, m.result.result, true); });
     } catch (e) { wakeRec = null; }
   }
@@ -572,7 +574,7 @@
     note('live: mic handed to Nova');
     setState('thinking');
   }
-  function tapStop() { tapFn = null; chunks = []; totalSamples = 0; mode = 'idle'; muteUntil = Date.now() + 500; setState('listening'); note('live: mic back to wake word'); }
+  function tapStop() { tapFn = null; try { if (grammarRec && grammarRec.retrieveFinalResult) grammarRec.retrieveFinalResult(); if (wakeRec && wakeRec.retrieveFinalResult) wakeRec.retrieveFinalResult(); } catch (e) {} lastWakeAt = Date.now() - 800; pending = null; clearTimeout(pendingTimer); chunks = []; totalSamples = 0; mode = 'idle'; muteUntil = Date.now() + 500; setState('listening'); note('live: mic back to wake word'); }
   function expectAnswer() { mode = 'answer'; modeUntil = Date.now() + ANSWER_MS; setState('heard'); }
   // Don't listen while the tablet is talking, so it doesn't hear itself.
   function muteFor(ms) { muteUntil = Date.now() + ms; }
@@ -589,7 +591,7 @@
   }
 
   window.HubVoice = {
-    diag: diag, note: note, tapStart: tapStart, tapStop: tapStop, listenNow: listenNow, start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
+    diag: diag, note: note, setLiveCheck: function (f) { liveCheck = f; }, tapStart: tapStart, tapStop: tapStop, listenNow: listenNow, start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
     pause: function (p) { paused = !!p; clearTimeout(pauseT); if (paused) pauseT = setTimeout(function () { paused = false; }, 4 * 60000); }, // never stay deaf if something forgets to un-pause
     // For testing without a microphone: feed text as if it had been heard.
     _feed: function (text, final) { if (!cfg) cfg = { name: 'Nova', words: [] }; onText(text, final !== false, null); },
