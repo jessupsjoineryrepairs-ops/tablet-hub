@@ -1544,3 +1544,5 @@ body.night .tabs, .tabs { background: var(--tabbar); }
 .ring { position: relative; aspect-ratio: 1; } .ring svg { width: 100%; height: 100%; display: block; }
 .ring .rbig { position: absolute; left: 0; right: 0; top: 34%; text-align: center; font-size: 34px; font-weight: 700; line-height: 1; }
 .ring .rlab { position: absolute; left: 0; right: 0; top: 58%; text-align: center; font-size: 13px; opacity: .8; }
+
+body.has-bgp .rs-bg { display: none; } /* the whole page already has the room photo behind it */
