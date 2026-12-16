@@ -1153,8 +1153,9 @@
         .then(function (b) {
           var a = new Audio(URL.createObjectURL(b));
           a.volume = state.voice.volume != null ? Math.min(1, state.voice.volume) : 1;
+          a.playbackRate = 1.15; // a touch quicker: the cloud voice speaks slowly (pitch is kept)
           speakAudio = a;
-          a.onloadedmetadata = function () { if (window.HubVoice && isFinite(a.duration)) HubVoice.muteFor(a.duration * 1000 + 600); };
+          a.onloadedmetadata = function () { if (window.HubVoice && isFinite(a.duration)) HubVoice.muteFor(a.duration * 1000 / 1.15 + 600); };
           a.onended = function () { URL.revokeObjectURL(a.src); };
           return a.play();
         })
@@ -1584,19 +1585,28 @@
     var t = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60;
     return (h ? h + ':' + pad(m) : m) + ':' + pad(sec);
   }
+  var RING_C = 2 * Math.PI * 44;
+  function ringOffset(left, total) { return (RING_C * (1 - Math.max(0, Math.min(1, left / Math.max(1, total * 1000))))).toFixed(1); }
   function renderTimers() {
     var el = $('timerDock'), list = state.timers || [];
     if (!list.length) { el.className = 'timer-dock hidden'; el.innerHTML = ''; return; }
     el.className = 'timer-dock';
     el.innerHTML = list.map(function (t) {
       var left = t.endsAt - Date.now();
-      return '<div class="timer-chip' + (left < 10000 ? ' soon' : '') + '"><b data-t-end="' + t.endsAt + '">' + fmtLeft(left) + '</b>' + (t.label ? '<span>' + esc(t.label) + '</span>' : '') +
+      return '<div class="t-ring' + (left < 10000 ? ' soon' : '') + '" data-t-end="' + t.endsAt + '" data-t-total="' + (t.seconds || 60) + '">' +
+        '<svg viewBox="0 0 100 100"><circle class="tr-bg" cx="50" cy="50" r="44"></circle><circle class="tr-fg" cx="50" cy="50" r="44" transform="rotate(-90 50 50)" stroke-dasharray="' + RING_C.toFixed(1) + '" stroke-dashoffset="' + ringOffset(left, t.seconds || 60) + '"></circle></svg>' +
+        '<div class="tr-mid"><b>' + fmtLeft(left) + '</b>' + (t.label ? '<span>' + esc(t.label) + '</span>' : '') + '</div>' +
         '<button data-timer-x="' + esc(t.id) + '" aria-label="Cancel timer">×</button></div>';
     }).join('');
   }
   setInterval(function () {
     var bs = $('timerDock').querySelectorAll('[data-t-end]');
-    for (var i = 0; i < bs.length; i++) { var left = Number(bs[i].getAttribute('data-t-end')) - Date.now(); bs[i].textContent = fmtLeft(left); bs[i].parentNode.classList.toggle('soon', left < 10000); }
+    for (var i = 0; i < bs.length; i++) {
+      var left = Number(bs[i].getAttribute('data-t-end')) - Date.now();
+      bs[i].querySelector('b').textContent = fmtLeft(left);
+      bs[i].querySelector('.tr-fg').setAttribute('stroke-dashoffset', ringOffset(left, Number(bs[i].getAttribute('data-t-total'))));
+      bs[i].classList.toggle('soon', left < 10000);
+    }
   }, 1000);
   $('timerDock').addEventListener('click', function (e) {
     var b = e.target.closest('[data-timer-x]');

@@ -248,7 +248,7 @@ class Voice extends EventEmitter {
       const G = require('./gemini');
       for (const model of Array.from(new Set([this._ttsModel, 'gemini-2.5-flash-preview-tts', 'gemini-2.5-flash-tts'].filter(Boolean)))) {
         try {
-          const buf = await G.tts(gkey, model, 'Speak like a relaxed, warm real person chatting at home, not an announcer or a robot: natural unhurried pace, gentle rises and falls in pitch, small natural pauses between phrases, a hint of a smile. Say exactly this: ' + text, voiceName);
+          const buf = await G.tts(gkey, model, 'Speak like a relaxed, warm real person chatting at home, not an announcer or a robot: brisk, upbeat and energetic, a quick conversational pace, never slow or sleepy, gentle rises and falls in pitch, small natural pauses between phrases, a hint of a smile. Say exactly this: ' + text, voiceName);
           this._ttsModel = model;
           this._ttsCache.set(cacheKey, buf);
           if (this._ttsCache.size > 40) this._ttsCache.delete(this._ttsCache.keys().next().value);
