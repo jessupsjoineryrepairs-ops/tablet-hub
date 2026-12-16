@@ -21,7 +21,7 @@ function request(method, url, opts = {}) {
     const headers = {};
     for (const [k, v] of Object.entries(opts.headers || {})) if (!/^accept-encoding$/i.test(k) && v !== undefined) headers[k] = String(v);
     const body = opts.body === undefined || opts.body === null ? '' : (typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body));
-    const env = Object.assign({}, process.env);
+    const env = Object.assign({}, process.env, { GOGC: '20', GOMEMLIMIT: '48MiB', GOMAXPROCS: '2' }); // small tablet: keep the helper light
     for (const f of [env.SSL_CERT_FILE, (env.PREFIX || '') + '/etc/tls/cert.pem', '/data/data/com.termux/files/usr/etc/tls/cert.pem', '/etc/ssl/certs/ca-certificates.crt']) {
       if (f && f !== '/etc/tls/cert.pem' && fs.existsSync(f)) { env.SSL_CERT_FILE = f; break; }
     }
