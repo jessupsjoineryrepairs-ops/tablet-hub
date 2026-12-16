@@ -1325,6 +1325,8 @@
       if (useClaude()) return claudeFirst();
       return api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId }).then(voiceReply, function (e) { if (window.HubVoice && HubVoice.note) HubVoice.note('error: ' + e.message); pill('bad', e.message, 6000); });
     }
+    // Weather and forecast questions go to Nova's brain, which answers from the family's own station and forecast.
+    if (/\b(weather|forecast|umbrella|raining|rain today|going to rain|what (should|do) i wear|how('?s| is) (it|the day) (looking|going))\b/i.test(text) && !/\b(set|turn|make|switch)\b/i.test(text)) return claudeFirst();
     api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId, onlyKnown: true }).then(function (r) {
       if (r && r.unhandled) return claudeFirst();
       voiceReply(r);
@@ -1629,8 +1631,9 @@
       return timerChime(pick);
     };
     var ok = ring(); timerRing = setInterval(ring, 5200);
+    if (!t.hubSound) api('POST', '/api/timers/ring', {}).catch(function () {}); // the hub missed it: ask it to play now
     ringBlocked = !ok ? pick : null;
-    if (!ok) { var tip = document.createElement('div'); tip.textContent = 'Tap the screen to hear it'; $('timerDone').insertBefore(tip, $('timerDone').querySelector('button')); }
+    
     speak('Your ' + (t.label ? t.label + ' ' : '') + 'timer is done.');
     setTimeout(function () { if (timerAlert === t) stopTimerRing(); }, 30000); // gone by itself after 30 seconds
   }
@@ -1700,7 +1703,7 @@
   function stopTimerRing() { clearInterval(timerRing); timerRing = null; timerAlert = null; api('POST', '/api/timers/silence', {}).catch(function () {}); $('timerDone').className = 'timer-done hidden'; }
   var ringBlocked = null;
   $('timerDone').addEventListener('click', function () {
-    if (ringBlocked) { var b = ringBlocked; ringBlocked = null; var t = $('timerDone').querySelector('div:last-of-type'); timerChime(b); return; }
+    ringBlocked = null; // a tap always dismisses; it never starts a sound
     stopTimerRing();
   });
 

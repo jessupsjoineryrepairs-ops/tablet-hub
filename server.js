@@ -323,6 +323,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/timers/sound-status' && req.method === 'GET') return send(res, 200, hubSound.status());
     if (p === '/api/timers/test-chime' && req.method === 'POST') { const c = hubSound.pick(); const ok = await hubSound.ring(c.kind, c.i); setTimeout(() => hubSound.stop(), 7000); return send(res, 200, Object.assign({ ok }, hubSound.status())); }
+    if (p === '/api/timers/ring' && req.method === 'POST') { const c = hubSound.pick(); const ok = await hubSound.ring(c.kind, c.i); return send(res, 200, { ok }); }
     if (p === '/api/timers/silence' && req.method === 'POST') { hubSound.stop(); return send(res, 200, { ok: true }); }
     if (p === '/api/build' && req.method === 'GET') return send(res, 200, { build: BUILD });
     if (p === '/api/update/status' && req.method === 'GET') return send(res, 200, updateStatus());
