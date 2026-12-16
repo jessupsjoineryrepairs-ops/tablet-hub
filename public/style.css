@@ -1488,3 +1488,11 @@ body.on-home .t-ring .tr-mid b { font-size: 48px; }
 .st-moonbox .st-moonimg { width: 96px; height: 96px; background-size: 864px 96px; }
 @keyframes moonsway { 0% { background-position: 0 0 } 11% { background-position: -96px 0 } 22% { background-position: -192px 0 } 33% { background-position: -288px 0 } 44% { background-position: -384px 0 } 55% { background-position: -480px 0 } 66% { background-position: -576px 0 } 77% { background-position: -672px 0 } 88%, 100% { background-position: -768px 0 } }
 .st-moonshade path { fill: rgba(2,4,14,.78); }
+
+/* Widgets: dark purple with a still glow (no blur or animation: the tablet has little memory) */
+.wdg { background: #2a1450; border: 1px solid #7b4fd1; box-shadow: 0 0 14px 2px rgba(150,90,255,.55); backdrop-filter: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.wdg.on { background: #5b2bb5; color: #fff; border-color: #c4a2ff; box-shadow: 0 0 18px 4px rgba(176,120,255,.8); }
+.wdg.drag { z-index: 20; opacity: .92; box-shadow: 0 0 22px 6px rgba(200,150,255,.95); }
+.wdg.drop { border-color: #fff; }
+.wdg .wrow i { background: rgba(255,255,255,.2); }
+.wdg .wrow.on i { background: #fff; color: #2a1450; }

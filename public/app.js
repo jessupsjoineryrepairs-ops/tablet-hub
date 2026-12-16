@@ -2953,8 +2953,9 @@
   var W_SIZES = [['s', 'Small', 'square'], ['w', 'Wide', '2 across'], ['l', 'Large', 'big, lists its devices']];
   function widgetDevs(w) { return (w.devices || []).map(function (id) { return state.devices[id]; }).filter(Boolean); }
   function widgetOn(w) { return w.tap === 'devices' && widgetDevs(w).some(isOn); }
+  var wDrag = null;
   function renderWidgets() {
-    var el = $('homeWidgets'); if (!el) return;
+    var el = $('homeWidgets'); if (!el || wDrag) return;
     var list = state.settings.widgets || [];
     el.innerHTML = list.map(function (w) {
       var on = widgetOn(w), devs = widgetDevs(w), n = devs.filter(isOn).length;
@@ -2978,12 +2979,54 @@
     devs.forEach(function (d) { act(d.id, 'power', want).catch(function () {}); });
   }
   $('homeWidgets').addEventListener('click', function (e) {
+    if (Date.now() < wNoClick) return;
     var row = e.target.closest('[data-wdev]');
     if (row) { e.stopPropagation(); return act(row.getAttribute('data-wdev'), 'toggle').catch(function () {}); }
     var n = e.target.closest('[data-wid]'); if (!n) return;
     var w = (state.settings.widgets || []).filter(function (x) { return x.id === n.getAttribute('data-wid'); })[0];
     if (w) runWidget(w, n);
   });
+
+  // Press and hold a widget (about half a second), then drag it onto another to move it. The order is saved.
+  var wNoClick = 0, wHold = null;
+  (function () {
+    var box = $('homeWidgets');
+    box.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    box.addEventListener('touchmove', function (e) { if (wDrag) e.preventDefault(); }, { passive: false });
+    box.addEventListener('pointerdown', function (e) {
+      var n = e.target.closest('.wdg'); if (!n || e.button > 0) return;
+      var x0 = e.clientX, y0 = e.clientY, id = e.pointerId;
+      clearTimeout(wHold);
+      wHold = setTimeout(function () {
+        wDrag = { node: n, id: id, x0: x0, y0: y0, over: null };
+        n.classList.add('drag');
+        try { n.setPointerCapture(id); } catch (er) {}
+      }, 450);
+      var cancel = function () { clearTimeout(wHold); };
+      var mv = function (ev) {
+        if (!wDrag) { if (Math.abs(ev.clientX - x0) > 10 || Math.abs(ev.clientY - y0) > 10) cancel(); return; }
+        ev.preventDefault();
+        wDrag.node.style.transform = 'translate(' + (ev.clientX - wDrag.x0) + 'px,' + (ev.clientY - wDrag.y0) + 'px)';
+        wDrag.node.style.pointerEvents = 'none';
+        var t = document.elementFromPoint(ev.clientX, ev.clientY), o = t && t.closest ? t.closest('.wdg') : null;
+        wDrag.node.style.pointerEvents = '';
+        if (wDrag.over && wDrag.over !== o) wDrag.over.classList.remove('drop');
+        wDrag.over = o && o !== wDrag.node ? o : null;
+        if (wDrag.over) wDrag.over.classList.add('drop');
+      };
+      var up = function () {
+        cancel();
+        document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+        if (!wDrag) return;
+        var d = wDrag; wDrag = null; wNoClick = Date.now() + 400;
+        var list = (state.settings.widgets || []).slice(), from = -1, to = -1;
+        list.forEach(function (w, i) { if (w.id === d.node.getAttribute('data-wid')) from = i; if (d.over && w.id === d.over.getAttribute('data-wid')) to = i; });
+        if (from >= 0 && to >= 0 && from !== to) { var m = list.splice(from, 1)[0]; list.splice(to, 0, m); state.settings.widgets = list; saveWidgets(list); }
+        else renderWidgets();
+      };
+      document.addEventListener('pointermove', mv, { passive: false }); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+    });
+  })();
   function saveWidgets(list, msg) {
     return api('POST', '/api/settings', { widgets: list }).then(function () { state.settings.widgets = list; renderWidgets(); if (msg) toast(msg); }, fail);
   }
