@@ -3467,7 +3467,7 @@
         }).join('') : '');
       if (state.treeStatus) h += '<div class="sub" style="margin-top:8px"><b>Mirroring:</b> ' + esc(state.treeStatus.text) + '</div>';
       h += '<h3>Rooms</h3><label class="block">One per line (the order they show on the home page)<textarea id="roomsText" rows="6">' + esc(state.rooms.join('\n')) + '</textarea></label>' +
-        '<div class="field-grid"><label>Look for new devices every<select id="scanEvery">' + opt(5, '5 minutes', s.scanEveryMinutes) + opt(15, '15 minutes', s.scanEveryMinutes) + opt(60, 'hour', s.scanEveryMinutes) + opt(360, '6 hours', s.scanEveryMinutes) + '</select></label></div>' +
+        '<div class="field-grid"><label>Look for new devices<select id="scanEvery">' + opt(0, 'Only when I tap the scan button', s.scanEveryMinutes) + opt(5, 'every 5 minutes', s.scanEveryMinutes) + opt(15, 'every 15 minutes', s.scanEveryMinutes) + opt(60, 'every hour', s.scanEveryMinutes) + opt(360, 'every 6 hours', s.scanEveryMinutes) + '</select></label></div>' +
         '<div class="row"><button class="btn primary" data-save-general>Save</button></div>';
       var seen = {};
       Object.keys(state.devices).forEach(function (k) { seen[state.devices[k].adapter] = 1; });

@@ -992,7 +992,8 @@ if (AUTO_UPDATE_MS > 0 && !BOOT_CHECK) {
 let scanTimer = null;
 function scheduleScans() {
   clearInterval(scanTimer);
-  const mins = Math.max(5, Number(store.load().settings.scanEveryMinutes) || 15);
+  const mins = Number(store.load().settings.scanEveryMinutes) || 0;
+  if (mins <= 0) return; // never by itself: only the scan button (or a first start with no devices)
   scanTimer = setInterval(runScan, mins * 60000);
 }
 
@@ -1065,7 +1066,7 @@ server.listen(PORT, HOST, async () => {
   console.log('  On this tablet:   http://localhost:' + PUBLIC_PORT);
   if (ip) console.log('  From your phone:  http://' + ip + ':' + PUBLIC_PORT);
   if (BOOT_CHECK) return; // update check: only prove that it starts and answers; never touch devices, accounts or the network
-  setTimeout(runScan, 1500);
+  if (!Object.keys(store.load().devices || {}).length) setTimeout(runScan, 1500); // only the very first start needs a look around; later starts keep the devices already found
   media.start();
   // "Hey Nova" needs its speech model on the tablet: fetch it by itself if it isn't there yet.
   try { if (!voice.modelInfo().ready) setTimeout(() => voice.downloadModel(), 5000); } catch (e) { /* not fatal */ }
