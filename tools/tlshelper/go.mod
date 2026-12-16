@@ -5,6 +5,7 @@ go 1.27
 require (
 	github.com/bogdanfinn/fhttp v0.7.3
 	github.com/bogdanfinn/tls-client v1.18.1
+	golang.org/x/crypto/x509roots/fallback v0.0.0-20261215175312-e3d827ec6894
 )
 
 require (

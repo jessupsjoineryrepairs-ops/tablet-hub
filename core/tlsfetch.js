@@ -21,7 +21,11 @@ function request(method, url, opts = {}) {
     const headers = {};
     for (const [k, v] of Object.entries(opts.headers || {})) if (!/^accept-encoding$/i.test(k) && v !== undefined) headers[k] = String(v);
     const body = opts.body === undefined || opts.body === null ? '' : (typeof opts.body === 'string' ? opts.body : JSON.stringify(opts.body));
-    const p = spawn(bin, [], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const env = Object.assign({}, process.env);
+    for (const f of [env.SSL_CERT_FILE, (env.PREFIX || '') + '/etc/tls/cert.pem', '/data/data/com.termux/files/usr/etc/tls/cert.pem', '/etc/ssl/certs/ca-certificates.crt']) {
+      if (f && f !== '/etc/tls/cert.pem' && fs.existsSync(f)) { env.SSL_CERT_FILE = f; break; }
+    }
+    const p = spawn(bin, [], { stdio: ['pipe', 'pipe', 'ignore'], env });
     const chunks = [];
     const timer = setTimeout(() => { try { p.kill('SIGKILL'); } catch (e) {} }, ((opts.timeout || 20000) + 5000));
     p.stdout.on('data', (c) => chunks.push(c));
