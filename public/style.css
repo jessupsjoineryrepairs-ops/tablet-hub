@@ -1579,3 +1579,6 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .net-room .netcat { margin: 10px 0; padding: 4px 18px; border-top: 1px solid rgba(150,140,255,.16); }
 .net-room .netcat > summary { padding: 14px 0; }
 .net-room .netc { border-top: 1px solid rgba(255,255,255,.08); }
+
+.netc.off b { opacity: .7; }
+.net-room .netwrap .search { width: 100%; margin: 6px 0 10px; font-size: 20px; padding: 14px 16px; }
