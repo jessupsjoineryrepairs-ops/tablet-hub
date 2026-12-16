@@ -2123,13 +2123,17 @@
     if (!pg) return;
     pg.style.overflowY = '';
     if (!st) return;
-    st.style.zoom = '';
+    st.style.zoom = ''; st.style.height = ''; st.classList.remove('fit');
     if (window.innerWidth <= 900) return;
-    var g = st.querySelector('.rs-grid');
-    var need = g.offsetHeight + 40, avail = pg.clientHeight - 64 - 6;
-    if (need > avail) {
-      var z = Math.max(0.45, avail / need);
+    var avail = pg.clientHeight - 64 - 4;
+    st.classList.add('fit');
+    st.style.height = avail + 'px';
+    var m = st.querySelector('.rs-main'), sd = st.querySelector('.rs-side');
+    var need = Math.max(m.scrollHeight, sd.scrollHeight) + 34;
+    if (need > avail + 2) {
+      var z = Math.max(0.78, avail / need);
       st.style.zoom = z.toFixed(3);
+      st.style.height = (avail / z) + 'px';
     }
     pg.style.overflowY = 'hidden';
     pg.scrollTop = 0;

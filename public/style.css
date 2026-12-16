@@ -1368,3 +1368,29 @@ body #pg-home #weatherCard.card.glass.weather-card, body.night #pg-home #weather
 #weatherCard .w-grid b { font-size: 18px; }
 #weatherCard .w-grid > div { background: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
 #weatherCard .w-grid > div.w-today { flex: 1.5; }
+
+/* Fill the whole screen height: devices and side cards stretch, text stays readable */
+@media (min-width: 901px) {
+  .room-stage.fit { display: flex; flex-direction: column; min-height: 0; box-sizing: border-box; overflow: hidden; }
+  .room-stage.fit .rs-grid { flex: 1; min-height: 0; align-items: stretch; }
+  .room-stage.fit .rs-main { display: flex; flex-direction: column; min-height: 0; }
+  .room-stage.fit .rs-main > .dtable { flex: 1; min-height: 0; grid-template-rows: auto; grid-auto-rows: minmax(60px, 1fr); }
+  .room-stage.fit .rs-main > .section, .room-stage.fit .rs-main > .fs-card { flex: none; }
+  .room-stage.fit .rs-side { display: flex; flex-direction: column; min-height: 0; }
+  .room-stage.fit .rs-side .gcard { flex: 1 1 auto; margin-bottom: 10px; display: flex; flex-direction: column; justify-content: center; }
+  .room-stage.fit .rs-side .gcard:last-child { margin-bottom: 0; }
+  .rs-main .dhead { font-size: 22px; padding: 12px 22px 6px; }
+  .rs-main .drow { min-height: 60px; }
+  .rs-main .drow .ic { width: 46px; height: 46px; margin-right: 14px; } .rs-main .drow .ic svg { width: 26px; height: 26px; }
+  .rs-main .drow .nm b { font-size: 21px; } .rs-main .drow .nm small { font-size: 15px; margin-top: 3px; }
+  .rs-main .drow .tog { width: 64px; height: 38px; border-radius: 19px; } .rs-main .drow .tog span { width: 32px; height: 32px; border-radius: 16px; } .rs-main .drow.on .tog span { transform: translateX(26px); }
+  .rs-main .drow .more { width: 64px; font-size: 13px; } .rs-main .drow .more svg { width: 28px; height: 28px; }
+  .rs-main .rh-title { font-size: 64px; }
+  .gt { font-size: 22px; }
+  .glight b, .gsec b { font-size: 16px; } .glight small, .gsec small { font-size: 14px; }
+}
+@media (min-width: 901px) {
+  .room-stage.fit .rs-main > .dtable { grid-auto-rows: minmax(54px, 1fr); }
+  .room-stage.fit .fs-card { margin-top: 8px; } .room-stage.fit .fs-card .sub { display: none; }
+  .room-stage.fit .fs-card .btn.big { padding: 8px 16px; }
+}
