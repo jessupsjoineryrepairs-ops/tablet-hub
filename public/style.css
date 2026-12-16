@@ -1394,3 +1394,15 @@ body #pg-home #weatherCard.card.glass.weather-card, body.night #pg-home #weather
   .room-stage.fit .fs-card { margin-top: 8px; } .room-stage.fit .fs-card .sub { display: none; }
   .room-stage.fit .fs-card .btn.big { padding: 8px 16px; }
 }
+
+/* Home weather: forecast top right, rain + humidity centred under the dial, Email above Shopping list */
+#weatherCard .w-now { align-items: flex-start; }
+#weatherCard .w-now .w-side { flex: 1; margin-left: 6px; font-size: 14px; line-height: 1.35; padding-bottom: 0; }
+#weatherCard .w-today { flex: 0 0 auto; text-align: right; font-size: 13px; color: var(--muted); max-width: 120px; }
+#weatherCard .w-today .w-ic { width: 52px; height: 52px; margin: 0 0 2px auto; }
+#weatherCard .w-today b { display: block; color: #fff; font-size: 14px; line-height: 1.2; }
+#weatherCard .w-grid { justify-content: center; gap: 36px; text-align: center; }
+#weatherCard .w-grid > div { flex: 0 0 auto !important; }
+#weatherCard .w-grid > div::after { content: none !important; }
+.home-low { flex-direction: column; gap: 10px; }
+.home-low .card { flex: 0 0 auto; width: 100%; }
