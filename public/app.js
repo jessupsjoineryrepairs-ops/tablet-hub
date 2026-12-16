@@ -1618,7 +1618,11 @@
     $('timerDone').className = 'timer-done';
     $('timerDone').innerHTML = '<h2>' + (t.label ? esc(t.label) + ' timer' : 'Timer') + ' done</h2><div>' + esc(t.said) + '</div><button class="btn primary big" data-timer-ok>Stop</button>';
     clearInterval(timerRing);
-    var pick = nextChime(), ring = function () { return timerChime(pick); };
+    var pick = nextChime(), ring = function () {
+      // The kiosk app can play a sound file with no touch needed; a plain browser can't, so it uses the page's own synth.
+      try { if (window.fully && typeof fully.playSound === 'function') { fully.playSound(location.origin + pick.url); return true; } } catch (e) {}
+      return timerChime(pick);
+    };
     var ok = ring(); timerRing = setInterval(ring, 5200);
     ringBlocked = !ok ? pick : null;
     if (!ok) { var tip = document.createElement('div'); tip.textContent = 'Tap the screen to hear it'; $('timerDone').insertBefore(tip, $('timerDone').querySelector('button')); }
@@ -1630,29 +1634,12 @@
   // Ten chimes, a different one each time a timer finishes. Through December they are all Christmas ones (old public-domain
   // carols played on soft bells, plus sleigh bells); the rest of the year they are ten plain, pleasant chimes.
   // Notes are [MIDI note, beats]; made from scratch with oscillators (no recordings).
-  var XMAS = [
-    { n: [[64,1],[64,1],[64,2],[64,1],[64,1],[64,2],[64,1],[67,1],[60,1.5],[62,.5],[64,4]], jingle: 1 },
-    { n: [[79,1.5],[77,.5],[76,1],[72,1],[77,1],[79,1],[81,1],[77,1],[79,.5],[81,.5],[83,.5],[79,.5],[81,2]] },
-    { n: [[62,1],[67,1],[67,.5],[69,.5],[67,.5],[66,.5],[64,1],[64,1],[64,1],[69,1],[69,.5],[71,.5],[69,.5],[67,.5],[66,1],[62,1],[62,1]] },
-    { n: [[67,1.5],[69,.5],[67,1],[64,3],[67,1.5],[69,.5],[67,1],[64,3],[74,2],[74,1],[71,3],[72,2],[72,1],[67,3]], slow: 1 },
-    { n: [[72,1.5],[71,.5],[69,1],[67,1.5],[65,.5],[64,1],[62,1],[60,2]] },
-    { n: [[79,.5],[78,.25],[79,.25],[76,.5],[79,.5],[78,.25],[79,.25],[76,.5],[79,.5],[78,.25],[79,.25],[76,.5],[79,.5],[78,.25],[79,.25],[76,.5],[72,2]] },
-    { n: [[72,1],[77,1.5],[77,.5],[77,1],[76,1],[77,1],[79,1],[81,2]] },
-    { n: [[67,1],[67,1],[67,1],[69,1],[67,1],[67,1],[62,2],[64,1],[66,1],[62,1],[67,2]] },
-    { n: [[72,.5],[76,.5],[79,.5],[84,.5],[79,.5],[76,.5],[72,.5],[76,.5],[79,.5],[84,1.5]], handbell: 1 },
-    { n: [[67,.5],[71,.5],[74,.5],[79,.5],[83,2]], jingle: 1, sleigh: 1 }
-  ];
-  var PLAIN = [
-    { n: [[79,1],[72,2]] }, { n: [[72,.5],[76,.5],[79,.5],[84,1.5]] }, { n: [[84,.5],[79,.5],[76,.5],[72,1.5]] },
-    { n: [[76,1],[72,2]] }, { n: [[72,.3],[74,.3],[76,.3],[79,.3],[84,1.5]] }, { n: [[79,.6],[79,.6],[79,1.6]] },
-    { n: [[72,.7],[74,.7],[76,.7],[79,.7],[76,.7],[74,.7],[72,1.5]] },
-    { n: [[64,1],[60,1],[62,1],[55,2],[55,1],[62,1],[64,1],[60,2]], slow: 1 },
-    { n: [[84,.25],[88,.25],[91,.25],[96,1.5]] }, { n: [[55,3]], gong: 1 }
-  ];
+  var XMAS = (window.HubChimes || {}).XMAS || [{ n: [[79, 1], [72, 2]] }], PLAIN = (window.HubChimes || {}).PLAIN || [{ n: [[79, 1], [72, 2]] }];
   function nextChime() {
     var xmas = new Date().getMonth() === 11 && new Date().getDate() <= 26, list = xmas ? XMAS : PLAIN, i = 0;
     try { i = (Number(localStorage.getItem('chimeIdx') || -1) + 1) % list.length; localStorage.setItem('chimeIdx', String(i)); } catch (e) { i = Math.floor(Math.random() * list.length); }
-    return list[i];
+    var c = Object.assign({}, list[i]); c.url = '/api/chime/' + (xmas ? 'x' : 'p') + i + '.wav';
+    return c;
   }
   function audioCtx() {
     var AC = window.AudioContext || window.webkitAudioContext;
