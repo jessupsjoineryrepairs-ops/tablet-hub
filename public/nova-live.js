@@ -4,10 +4,10 @@
 (function () {
   'use strict';
   var IDLE_MS = 12000;      // quiet this long after she finishes and the chat ends
-  var FIRST_MS = 9000;      // nobody said anything after the wake word
+  var FIRST_MS = 7000;      // nobody said anything after the wake word
   var BARGE_PEAK = 0.12;    // while she talks, only mic blocks louder than this go up (stops her hearing herself)
-  var ws = null, out = null, nextAt = 0, sources = [], active = false, ready = false, lastAct = 0, watch = null, heardAny = false, cb = {};
-  var failedAt = 0, gain = 4, peak = 0.02;
+  var wakeAt = 0, gotAny = false, ws = null, out = null, nextAt = 0, sources = [], active = false, ready = false, lastAct = 0, watch = null, heardAny = false, cb = {};
+  var failHandled = false, failedAt = 0, gain = 4, peak = 0.02;
 
   function ok() { return !!(window.WebSocket && (window.AudioContext || window.webkitAudioContext)) && Date.now() - failedAt > 5 * 60000; }
   function playing() { return out && nextAt > out.currentTime + 0.05; }
@@ -57,8 +57,10 @@
     try { if (ws) { ws.onmessage = ws.onclose = ws.onerror = null; ws.close(); } } catch (e) {}
     ws = null;
     setTimeout(function () { stopPlayback(); try { if (out) out.close(); } catch (e) {} out = null; }, playing() ? Math.max(300, (nextAt - (out ? out.currentTime : 0)) * 1000 + 300) : 0);
-    if (window.HubVoice && HubVoice.note) HubVoice.note('live ended: ' + why);
+    if (window.HubVoice && HubVoice.note) HubVoice.note('live ended: ' + why + (gotAny ? '' : ' (nothing happened)'));
     if (cb.onEnd) cb.onEnd(why);
+    // Ended without Nova hearing or saying anything, and not just because nobody spoke: hand over to the older path so the request isn't lost.
+    if (!gotAny && !/^quiet|^stopped|^bye/.test(why) && !failHandled) { failHandled = true; failedAt = Date.now(); if (cb.onFail) cb.onFail(why); }
   }
 
   function begin(options) {
@@ -68,29 +70,29 @@
     var AC = window.AudioContext || window.webkitAudioContext;
     try { out = new AC({ sampleRate: 24000 }); } catch (e) { try { out = new AC(); } catch (e2) { return false; } }
     try { out.resume(); } catch (e) {}
-    active = true; ready = false; heardAny = false; lastAct = Date.now(); nextAt = 0;
+    failHandled = false; active = true; ready = false; heardAny = false; gotAny = false; wakeAt = Date.now(); lastAct = Date.now(); nextAt = 0;
     try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/nova/live'); } catch (e) { active = false; return false; }
     ws.binaryType = 'arraybuffer';
     var openedAt = Date.now();
     ws.onmessage = function (ev) {
-      if (typeof ev.data !== 'string') { play(ev.data); return; }
+      if (typeof ev.data !== 'string') { gotAny = true; play(ev.data); return; }
       var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-      if (m.type === 'ready') { ready = true; lastAct = Date.now(); if (cb.onReady) cb.onReady(m); }
+      if (m.type === 'ready') { ready = true; if (window.HubVoice && HubVoice.note) HubVoice.note('live ready in ' + (Date.now() - wakeAt) + 'ms (' + m.model + ')'); lastAct = Date.now(); if (cb.onReady) cb.onReady(m); }
       else if (m.type === 'interrupted') { stopPlayback(); }
-      else if (m.type === 'heard') { heardAny = true; lastAct = Date.now(); if (cb.onHeard) cb.onHeard(m.text); }
+      else if (m.type === 'heard') { heardAny = true; gotAny = true; lastAct = Date.now(); if (cb.onHeard) cb.onHeard(m.text); }
       else if (m.type === 'said') { lastAct = Date.now(); if (cb.onSaid) cb.onSaid(m.text); }
       else if (m.type === 'done') { if (cb.onDone) cb.onDone(m.text); }
       else if (m.type === 'turn') { lastAct = Date.now(); }
-      else if (m.type === 'error') { var early = !ready; if (m.fatal) failedAt = Date.now(); end('error: ' + m.error); if (early && cb.onFail) cb.onFail(m.error); }
+      else if (m.type === 'error') { var early = !ready; if (m.fatal) failedAt = Date.now(); end('error: ' + m.error); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail(m.error); } }
       else if (m.type === 'end') end(m.reason || 'ended');
     };
-    ws.onclose = function () { var early = !ready; if (early) failedAt = Date.now(); end('closed'); if (early && cb.onFail) cb.onFail('connection closed'); };
+    ws.onclose = function () { var early = !ready; if (early) failedAt = Date.now(); end('closed'); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail('connection closed'); } };
     ws.onerror = function () {};
     // Include the last couple of seconds already heard, so "Hey Nova, turn on the light" said in one breath isn't cut off.
     HubVoice.tapStart(tap, 2.5);
     watch = setInterval(function () {
       var quiet = Date.now() - lastAct;
-      if (!ready && Date.now() - openedAt > 12000) { failedAt = Date.now(); end('no answer from Gemini'); if (cb.onFail) cb.onFail('no answer'); return; }
+      if (!ready && Date.now() - openedAt > 12000) { failedAt = Date.now(); end('no answer from Gemini'); if (cb.onFail && !failHandled) { failHandled = true; cb.onFail('no answer'); } return; }
       if (ready && !playing() && quiet > (heardAny ? IDLE_MS : FIRST_MS)) end('quiet');
     }, 500);
     return true;

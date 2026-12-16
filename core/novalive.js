@@ -37,6 +37,7 @@ async function pickModel(key) {
   const s = (store.load().assistant || {});
   if (s.liveModel) return s.liveModel;
   if (modelCache && Date.now() - modelCache.at < 6 * 3600e3) return modelCache.name;
+  if (!modelCache && s.liveModelAuto) { modelCache = { name: s.liveModelAuto, at: Date.now() - 5 * 3600e3 }; return s.liveModelAuto; } // remembered from last time: no slow lookup after a restart
   let name = 'gemini-2.5-flash-native-audio-preview-12-2025';
   try {
     const r = await net.request('GET', (process.env.HUB_GEMINI_URL || 'https://generativelanguage.googleapis.com') + '/v1beta/models?pageSize=200', { timeout: 12000, headers: { 'x-goog-api-key': key } });
@@ -47,6 +48,7 @@ async function pickModel(key) {
     if (live.length) name = live[0];
   } catch (e) { /* use the default */ }
   modelCache = { name, at: Date.now() };
+  try { const as = store.load().assistant; if (as) { as.liveModelAuto = name; store.save(); } } catch (e) { /* not fatal */ }
   return name;
 }
 
@@ -196,6 +198,7 @@ async function handle(client, assistant, voice) {
 // Hooks the hub's HTTP server so /api/nova/live becomes a WebSocket.
 function attach(server, assistant, voice) {
   const wss = new WebSocket.Server({ noServer: true, maxPayload: 1 << 20 });
+  setTimeout(() => { const k = (store.load().assistant || {}).geminiKey; if (k) pickModel(k).catch(() => {}); }, 15000); // look the model up once at start, not at the first "Hey Nova"
   server.on('upgrade', (req, socket, head) => {
     let p = '';
     try { p = new URL(req.url, 'http://x').pathname; } catch (e) { /* bad url */ }
