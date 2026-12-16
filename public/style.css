@@ -1427,3 +1427,10 @@ body #pg-home #weatherCard.card.glass.weather-card, body.night #pg-home #weather
 #weatherCard .w-dialwrap { max-width: 250px; margin: 0 auto; }
 .home-low { flex-direction: row !important; justify-content: center; align-items: stretch; gap: 10px; }
 .home-low .card { flex: 0 1 auto !important; width: auto !important; min-width: 130px; text-align: center; }
+
+/* Rain/Humidity match the Email/Shopping tiles below (same width, same text size); hi/low/feels as tall as the temperature */
+#weatherCard .w-grid { gap: 10px; }
+#weatherCard .w-grid > div, .home-low .card { box-sizing: border-box; width: 150px !important; min-width: 150px; max-width: 150px; text-align: center; }
+#weatherCard .w-grid > div { padding: 8px 14px !important; font-size: 12px; min-height: 66px; display: flex; flex-direction: column; justify-content: center; }
+#weatherCard .w-grid b { font-size: 22px !important; font-weight: 700; line-height: 1.15; }
+#weatherCard .w-now .w-side { font-size: 17px; line-height: 1.22; }
