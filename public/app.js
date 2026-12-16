@@ -1275,6 +1275,7 @@
     var p = $('voicePill');
     clearTimeout(pillTimer);
     if (!kind) { p.className = 'voice-pill hidden'; return; }
+    if (kind === 'think' || kind === 'ok') { p.className = 'voice-pill hidden'; return; } // Nova just speaks: no text bubbles
     p.className = 'voice-pill ' + kind;
     $('vpText').textContent = text;
     $('vpActions').innerHTML = kind === 'ask' ? '<button class="btn primary" data-vp-yes="1">Yes</button><button class="btn" data-vp-yes="0">No</button>' : '';
@@ -1293,7 +1294,7 @@
     if (window.HubVoice && HubVoice.note) HubVoice.note('hub: ' + (r.ok === false ? 'FAILED ' : '') + (r.reply || ''));
     voiceConfirmId = r.confirm ? r.confirm.id : null;
     if (r.confirm) { pill('ask', r.reply, 12000); if (window.HubVoice) HubVoice.expectAnswer(); }
-    else pill(r.ok === false ? 'bad' : 'ok', r.reply, 6000 + Math.min(8000, (r.reply || '').length * 40));
+    else pill('ok', r.reply, 6000 + Math.min(8000, (r.reply || '').length * 40));
     speak(r.reply);
     if (r.devices && r.devices.length && !r.confirm && window.HubCard) HubCard.show(r.devices);
   }
@@ -1309,7 +1310,7 @@
     if (r.devices && r.devices.length && window.HubCard) HubCard.show(r.devices);
   }
   function voiceCommand(text) {
-    pill('think', '“' + text + '”');
+    pill('listen', '', 20000); // the orb stays while Nova works on it
     var claudeFirst = function () {
       var yn = /^(yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|please do|confirm|correct)\b/i.test(text) ? 1 : /^(no|nope|nah|don'?t|cancel|stop|never ?mind|leave it)\b/i.test(text) ? 0 : -1;
       if (voiceClaudeAsk && yn >= 0) return api('POST', '/api/assistant/confirm', { conv: 'wall-' + convId, yes: yn === 1 }).then(claudeVoiceReply, function (e) { voiceClaudeAsk = false; pill('bad', e.message, 6000); });
@@ -1333,7 +1334,7 @@
     var b = e.target.closest('[data-vp-yes]');
     if (b) {
       var yes = b.getAttribute('data-vp-yes') === '1';
-      pill('think', yes ? 'Yes' : 'No');
+      pill('listen', '', 15000);
       if (voiceClaudeAsk) return api('POST', '/api/assistant/confirm', { conv: 'wall-' + convId, yes: yes }).then(claudeVoiceReply, function (er) { voiceClaudeAsk = false; pill('bad', er.message, 5000); });
       return api('POST', '/api/voice/confirm', { id: voiceConfirmId, yes: yes }).then(voiceReply, function (er) { pill('bad', er.message, 5000); });
     }
