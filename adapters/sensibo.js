@@ -202,6 +202,14 @@ module.exports = {
       Object.assign(dev.state, acState, { modeName: MODE_NAMES[acState.mode] || acState.mode });
       return { skipRefresh: true }; // we already know the new state; don't spend another API call
     }
+    if (action === 'sync') {
+      // The heat pump was changed with its own remote, which the Sensibo can't see. Correct what Sensibo
+      // thinks without sending any signal to the heat pump (same as "fix state" in the Sensibo app).
+      const on = !!(value && typeof value === 'object' ? value.on : value);
+      await call('PATCH', '/api/v2/pods/' + pod + '/acStates/on', { newValue: on, reason: 'StateCorrectionByUser' });
+      dev.state.on = on;
+      return { skipRefresh: true };
+    }
     if (action === 'timer') {
       // value: { minutes, on } — e.g. { minutes: 60, on: false } = "turn off in an hour"
       const v = value || {};
