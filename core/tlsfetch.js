@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 
 function binary() {
-  const arch = process.arch === 'arm64' ? 'arm64' : process.arch === 'x64' ? 'amd64' : null;
+  const arch = process.arch === 'arm64' ? 'arm64' : process.arch === 'x64' ? 'amd64' : process.arch === 'arm' ? 'arm' : null;
   if (!arch || process.platform === 'win32' || process.platform === 'darwin') return null;
   const f = path.join(__dirname, '..', 'bin', 'tlshelper-linux-' + arch);
   return fs.existsSync(f) ? f : null;

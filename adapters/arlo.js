@@ -24,6 +24,9 @@ const UA = 'Mozilla/5.0 (Linux; Android 11; SM-T500) AppleWebKit/537.36 (KHTML, 
 const BROWSER = {
   'sec-ch-ua': '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"', 'sec-ch-ua-mobile': '?1', 'sec-ch-ua-platform': '"Android"',
 };
+const DESKTOP_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const DESKTOP = { 'sec-ch-ua': BROWSER['sec-ch-ua'], 'sec-ch-ua-mobile': '?0', 'sec-ch-ua-platform': '"macOS"' };
+let lastVia = 'node';
 let agent = net.browserAgent();
 function freshAgent() { try { agent.destroy(); } catch (e) { /* already closed */ } agent = net.browserAgent(); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -163,8 +166,10 @@ async function warmUp() {
 function isBlocked(r) { return r.status === 403 || r.status === 429 || /cloudflare|challenge|cf-ray|just a moment/i.test(String(r.body || '').slice(0, 4000)); }
 
 // What Arlo sent back when it refused, for hub.log (never the password or a token).
+let lastBlock = '';
 function logBlock(r, path) {
   const title = (/<title>([^<]{0,120})<\/title>/i.exec(String(r.body || '')) || [])[1] || '';
+  lastBlock = 'via ' + lastVia + ', HTTP ' + r.status + (r.headers['cf-mitigated'] ? ', ' + r.headers['cf-mitigated'] : '');
   console.log('[arlo] login refused at ' + path + ': HTTP ' + r.status + ', server ' + (r.headers.server || '?') +
     ', cf-ray ' + (r.headers['cf-ray'] || '-') + (title ? ', page "' + title.trim() + '"' : ''));
 }
@@ -172,8 +177,13 @@ function logBlock(r, path) {
 // Login calls go through the Chrome-like helper when this device has it (Cloudflare refuses Node's connection), else plain Node.
 async function authRequest(method, url, opts) {
   if (tlsfetch.available()) {
-    try { return await tlsfetch.request(method, url, opts); } catch (e) { console.log('[arlo] tls helper failed: ' + e.message); }
-  }
+    try {
+      // The helper's handshake is desktop Chrome's, so say the same in the headers.
+      const h = Object.assign({}, opts.headers, DESKTOP, { 'User-Agent': DESKTOP_UA });
+      lastVia = 'helper';
+      return await tlsfetch.request(method, url, Object.assign({}, opts, { headers: h }));
+    } catch (e) { lastVia = 'node (helper failed: ' + e.message + ')'; console.log('[arlo] tls helper failed: ' + e.message); }
+  } else lastVia = 'node (no helper for ' + process.arch + ')';
   return net.request(method, url, Object.assign({ agent }, opts));
 }
 
@@ -191,7 +201,7 @@ async function auth(method, path, body, retried) {
         await warmUp();
         return auth(method, path, body, true);
       }
-      const e = new Error(BLOCKED); e.blocked = true; throw e;
+      const e = new Error(BLOCKED + (lastBlock ? ' [' + lastBlock + ']' : '')); e.blocked = true; throw e;
     }
     throw new Error('Arlo login failed (' + r.status + ')');
   }
