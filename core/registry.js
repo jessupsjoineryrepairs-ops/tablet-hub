@@ -222,7 +222,9 @@ class Registry extends EventEmitter {
 
   async refreshAll() {
     const devs = this.list().filter((d) => d.adapter !== 'unknown' && !d.parentId && !(this.offBrands && this.offBrands.has(d.adapter)));
-    await Promise.all(devs.map((d) => this.refresh(d)));
+    // A few at a time, not all at once: dozens of simultaneous requests every few seconds is a lot for a 2 GB tablet.
+    let i = 0;
+    await Promise.all(Array.from({ length: Math.min(4, devs.length) }, async () => { while (i < devs.length) await this.refresh(devs[i++]).catch(() => {}); }));
   }
 
   async action(id, action, value) {

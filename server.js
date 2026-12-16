@@ -40,7 +40,7 @@ const PORT = Number(process.env.HUB_PORT || 8080);
 const HOST = process.env.HUB_HOST || '0.0.0.0';
 // When the front door (tools/front.js) is in use, the hub listens on an inside port but is known to the outside by the public one.
 const PUBLIC_PORT = Number(process.env.HUB_PUBLIC_PORT || PORT);
-const POLL_MS = Number(process.env.HUB_POLL_MS || 10000);
+const POLL_MS = Number(process.env.HUB_POLL_MS || 20000);
 const PUBLIC = path.join(__dirname, 'public');
 const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
@@ -321,6 +321,10 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true });
       });
       return tryOne(0, true);
+    }
+    if (p === '/api/logtail' && req.method === 'GET') {
+      // The last lines of the hub's log (for working out why it stopped).
+      try { const t = fs.readFileSync(path.join(__dirname, 'hub.log'), 'utf8').split('\n').slice(-120).join('\n'); return send(res, 200, { log: t }); } catch (e) { return send(res, 200, { log: '' }); }
     }
     if (p === '/api/keeper/open' && req.method === 'POST') {
       // Opens the Hub Keeper app on the tablet (also starts its watcher). Says if it isn't installed.

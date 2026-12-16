@@ -17,8 +17,8 @@ const store = require('./store');
 
 const DIR = path.join(path.dirname(store.FILE), 'live');
 const IDLE_MS = Number(process.env.HUB_LIVE_IDLE_MS) || 25000; // stop a camera shortly after nobody is watching: each one is a video encoder on a small tablet
-const MAX_STREAMS = Number(process.env.HUB_LIVE_MAX) || 6;
-const LOW_MEM_MB = Number(process.env.HUB_LIVE_LOW_MEM_MB) || 150;
+const MAX_STREAMS = Number(process.env.HUB_LIVE_MAX) || 3; // each camera is an ffmpeg process: more than a few at once gets the whole tablet's apps killed
+const LOW_MEM_MB = Number(process.env.HUB_LIVE_LOW_MEM_MB) || 320;
 function freeMemMB() { try { const m = /MemAvailable:\s+(\d+) kB/.exec(require('fs').readFileSync('/proc/meminfo', 'utf8')); return m ? Math.round(Number(m[1]) / 1024) : null; } catch (e) { return null; } }
 const READY_WAIT_MS = 20000;
 
@@ -77,10 +77,14 @@ class Live extends EventEmitter {
     const key = safe(devId) + '/' + quality;
     let s = this.streams.get(key);
     if (!s) {
+      // Never let video push the tablet into killing apps: past the limit, or when memory is short, only an idle camera makes room.
       if (this.streams.size >= MAX_STREAMS) this._stopOldest(8000);
-      // Short of memory: make room by stopping the oldest camera first, so Android doesn't kill the whole hub for it.
+      if (this.streams.size >= MAX_STREAMS) throw new Error('Too many cameras at once for this tablet. Close one first.');
       const mem = freeMemMB();
-      if (mem != null && mem < LOW_MEM_MB && this.streams.size > 0) this._stopOldest(8000);
+      if (mem != null && mem < LOW_MEM_MB && this.streams.size > 0) {
+        this._stopOldest(8000);
+        if (this.streams.size > 0) throw new Error('The tablet is short of memory right now, so it can only show the cameras already open.');
+      }
       s = { key, devId, quality, dir: path.join(DIR, safe(devId), quality), state: 'starting', error: null, seen: Date.now(), tries: 0, proc: null, ready: null };
       this.streams.set(key, s);
       this._start(s);
@@ -136,7 +140,7 @@ class Live extends EventEmitter {
     if (isRtsp) args.push('-rtsp_transport', 'tcp', '-timeout', '10000000', '-user_agent', 'LibVLC/3.0.18 (LIVE555 Streaming Media v2016.11.28)'); // some cloud cameras (Arlo) are fussy about who is asking
     else args.push('-re'); // a recording served over http: play it at real speed
     args.push('-fflags', '+genpts', '-i', src.url, '-map', '0:v:0');
-    if (s.transcode) args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-vf', 'scale=-2:' + (s.quality === 'main' ? '720' : '480'), '-pix_fmt', 'yuv420p', '-g', '30');
+    if (s.transcode) args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '1', '-vf', 'scale=-2:' + (s.quality === 'main' ? '720' : '480'), '-pix_fmt', 'yuv420p', '-g', '30');
     else args.push('-c:v', 'copy');
     args.push('-an',
       '-f', 'hls', '-hls_time', '1', '-hls_list_size', '6', '-hls_flags', 'delete_segments+omit_endlist+independent_segments',
@@ -155,6 +159,8 @@ class Live extends EventEmitter {
           s.codec = m[1];
           // Browsers on tablets often can't play H.265: convert it to H.264 (heavier on the tablet, so only when needed).
           if (/hevc|h265/i.test(s.codec) && !s.transcode) {
+            // Converting video is by far the heaviest thing the hub does: one at a time.
+            if ([...this.streams.values()].some((o) => o !== s && o.transcode)) { try { proc.kill('SIGKILL'); } catch (e) {} s.proc = null; return this._failed(s, 'Only one H.265 camera can be shown at a time on this tablet.'); }
             s.transcode = true;
             console.log('[live] ' + s.devId + ' sends H.265, restarting with conversion to H.264');
             const old = proc;
