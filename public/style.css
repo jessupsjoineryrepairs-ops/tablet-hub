@@ -1475,3 +1475,16 @@ body.on-home .t-ring .tr-mid b { font-size: 48px; }
 .st-mname { color: #fff; }
 .sheet.wx-full .st-half .st-sub { font-size: 13px; margin-top: 1px; text-align: center; }
 @media (max-width: 1100px) { .st-sunmoon { grid-column: 1 / -1; } }
+
+/* Sun and moon fill their whole tiles; moon sits on a starry sky photo; the dark side is never pure black */
+.sheet.wx-full .st-full { padding: 0; position: relative; overflow: hidden; justify-content: flex-end; }
+.st-full .st-sunsvg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; max-height: none; margin: 0; }
+.st-full .st-cap { position: relative; z-index: 2; width: 100%; padding: 22px 8px 8px; background: linear-gradient(transparent, rgba(0,0,0,.55)); text-shadow: 0 1px 4px rgba(0,0,0,.8); }
+.st-full .st-sub { color: #fff; }
+.st-full .st-l { z-index: 3; }
+.st-moonbox { background: #060a1c url(stars.jpg) center / cover no-repeat !important; }
+.st-moonbox .st-moonwrap { position: absolute; left: 0; right: 0; top: 0; bottom: 56px; display: flex; align-items: center; justify-content: center; }
+.st-moonbox .st-moon { width: 96px; height: 96px; margin: 0; background: #7d7d86; box-shadow: 0 0 0 1px rgba(255,255,255,.12); }
+.st-moonbox .st-moonimg { width: 96px; height: 96px; background-size: 864px 96px; }
+@keyframes moonsway { 0% { background-position: 0 0 } 11% { background-position: -96px 0 } 22% { background-position: -192px 0 } 33% { background-position: -288px 0 } 44% { background-position: -384px 0 } 55% { background-position: -480px 0 } 66% { background-position: -576px 0 } 77% { background-position: -672px 0 } 88%, 100% { background-position: -768px 0 } }
+.st-moonshade path { fill: rgba(2,4,14,.78); }

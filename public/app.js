@@ -2000,14 +2000,14 @@
     var sub = up ? 'Sunset in ' + Math.floor(left / 60) + 'h ' + (left % 60) + 'm' : (now < sun.rise ? 'Sunrise in ' + Math.floor((sun.rise - now) / 3600000) + 'h ' + Math.round(((sun.rise - now) % 3600000) / 60000) + 'm' : 'Sun is down');
     var go = state.wx && !state.wx.sunShown; if (state.wx) state.wx.sunShown = true;
     var dur = (fc * 3).toFixed(1);
-    return '<div class="st-box st-half"><span class="st-l">SUN</span><svg viewBox="0 0 160 90" class="st-sunsvg"><defs><linearGradient id="skg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + sky[0] + '"/><stop offset="1" stop-color="' + sky[1] + '"/></linearGradient>' +
+    return '<div class="st-box st-half st-full"><svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" class="st-sunsvg"><defs><linearGradient id="skg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + sky[0] + '"/><stop offset="1" stop-color="' + sky[1] + '"/></linearGradient>' +
       '<radialGradient id="sung"><stop offset="0" stop-color="#fff6c8"/><stop offset=".45" stop-color="#ffd24a"/><stop offset="1" stop-color="#ff9a1f"/></radialGradient></defs>' +
-      '<rect x="0" y="0" width="160" height="90" rx="10" fill="url(#skg)"/>' +
+      '<rect x="0" y="0" width="160" height="90" fill="url(#skg)"/>' +
       '<path d="M10 78 Q80 -46 150 78" class="st-sunpath"/>' +
       (up ? '<circle cx="' + sx.toFixed(1) + '" cy="' + sy.toFixed(1) + '" r="13" fill="#ffd24a" opacity=".28"/>' : '') +
       '<g class="st-sunmove' + (go && up ? ' go' : '') + '" style="' + (go && up ? 'animation-duration:' + dur + 's;' : '') + '"><circle cx="' + sx.toFixed(1) + '" cy="' + sy.toFixed(1) + '" r="8" fill="url(#sung)"/></g>' +
       '<path d="M0 90 V74 Q20 66 40 73 T80 72 T120 70 T160 74 V90 Z" fill="#0c1a22"/><path d="M0 90 V80 Q30 74 60 79 T120 78 T160 80 V90 Z" fill="#06100f"/></svg>' +
-      '<div class="st-sub">↑ ' + hm(sun.rise) + ' &nbsp; ↓ ' + hm(sun.set) + '</div><div class="st-sub">' + sub + '</div><div class="st-sub">' + Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm of daylight</div></div>';
+      '<span class="st-l">SUN</span><div class="st-cap"><div class="st-sub">↑ ' + hm(sun.rise) + ' &nbsp; ↓ ' + hm(sun.set) + '</div><div class="st-sub">' + sub + '</div><div class="st-sub">' + Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm of daylight</div></div></div>';
   }
   // Moon: real surface photo, shaded to today's phase (computed from the date), tipped over in the southern hemisphere.
   function moonInfo(now) {
@@ -2024,9 +2024,9 @@
     var flipN = wd.lat != null && wd.lat < 0 ? 180 : 0;
     var rot = (waxing ? 0 : 180) + 0; // waning: lit side on the left
     var d = function (x) { return Math.round(x); };
-    return '<div class="st-box st-half"><span class="st-l">MOON</span><div class="st-moonwrap" style="transform:rotate(' + flipN + 'deg)"><div class="st-moon"><i class="st-moonimg"></i>' +
+    return '<div class="st-box st-half st-full st-moonbox"><span class="st-l">MOON</span><div class="st-moonwrap" style="transform:rotate(' + flipN + 'deg)"><div class="st-moon"><i class="st-moonimg"></i>' +
       '<svg viewBox="0 0 100 100" class="st-moonshade"><path d="' + shadow + '" transform="' + (waxing ? '' : 'translate(100 0) scale(-1 1)') + '"/></svg></div></div>' +
-      '<div class="st-sub"><b class="st-mname">' + m.name + '</b> · ' + Math.round(m.illum * 100) + '% lit</div><div class="st-sub">Full in ' + d(m.toFull) + ' days · New in ' + d(m.toNew) + ' days</div></div>';
+      '<div class="st-cap"><div class="st-sub"><b class="st-mname">' + m.name + '</b> · ' + Math.round(m.illum * 100) + '% lit</div><div class="st-sub">Full in ' + d(m.toFull) + ' days · New in ' + d(m.toNew) + ' days</div></div></div>';
   }
   // Full station view, laid out like the Holman console.
   function renderStation(h, wd, u, units) {
@@ -2071,7 +2071,12 @@
     var tabs = ['station', 'temp', 'gust', 'wind', 'rain', 'hum', 'press', 'uv', 'solar'];
     var h = '<h2>Weather today</h2><div class="sub">' + esc(wd.station || 'Your station') + ' · ' + new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) + '</div>' +
       '<div class="wx-tabs">' + tabs.map(function (k) { var kk = k === w.metric || (w.metric === 'rate' && k === 'rain'); return '<button data-wxm="' + k + '" class="' + (kk ? 'sel' : '') + '">' + esc(WX[k].label) + '</button>'; }).join('') + '</div>';
-    if (w.metric === 'station') { $('sheetBody').innerHTML = renderStation(h, wd, u, units); return; }
+    if (w.metric === 'station') {
+      if (w.stAt && Date.now() - w.stAt < 25000) return; // live readings arrive every few seconds: don't rebuild (and flash) the page each time
+      var html = renderStation(h, wd, u, units); w.stAt = Date.now();
+      if (html !== w.lastHtml) { w.lastHtml = html; $('sheetBody').innerHTML = html; }
+      return;
+    }
     var pts = (w.points || []).filter(function (p) { return p[m.key] != null; });
     if (!w.points) return void ($('sheetBody').innerHTML = h + '<div class="empty-hint">' + (w.failed ? 'Couldn\'t reach the hub just now. Trying again…' : 'Loading…') + '</div>');
     if (!pts.length) return void ($('sheetBody').innerHTML = h + '<div class="empty-hint">No readings for today yet. They fill in as the station reports.</div>');
@@ -2110,7 +2115,7 @@
   });
   $('sheetBody').addEventListener('click', function (e) {
     var b = e.target.closest('[data-wxm]');
-    if (b && state.sheetMode === 'wx') { state.wx.metric = b.getAttribute('data-wxm'); renderWx(); }
+    if (b && state.sheetMode === 'wx') { state.wx.metric = b.getAttribute('data-wxm'); state.wx.stAt = 0; state.wx.lastHtml = null; renderWx(); }
   });
 
   // Next events and the shopping count on the home page
