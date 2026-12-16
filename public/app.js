@@ -822,6 +822,7 @@
     var unit = '°' + (s.temperatureUnit || 'C');
     var h = '<div class="sub">' + [s.roomTemperature != null ? 'Room ' + s.roomTemperature + unit : '', s.humidity != null ? 'Humidity ' + Math.round(s.humidity) + '%' : '']
       .filter(Boolean).join(' · ') + '</div>';
+    h += '<div class="sub">Used the remote? Sensibo can\'t see it. <button class="btn" data-act="clmSync" data-val="' + (s.on ? 0 : 1) + '">It\'s actually ' + (s.on ? 'off' : 'on') + '</button></div>';
     h += '<h3>Mode</h3><div class="chips">' + Object.keys(modes).map(function (m) {
       return '<button data-act="clmMode" data-val="' + esc(m) + '" class="' + (s.on && s.mode === m ? 'sel' : '') + '">' + esc(modes[m].name || m) + '</button>';
     }).join('') + '</div>';
@@ -865,6 +866,7 @@
   }
   function climateClick(id, a, v) {
     var d = state.devices[id], s = d.state || {}, cur = ((d.info && d.info.modes) || {})[s.mode] || {};
+    if (a === 'clmSync') return act(id, 'sync', { on: v === '1' }).then(function () { toast(v === '1' ? 'Marked as on (nothing was sent)' : 'Marked as off (nothing was sent)'); });
     if (a === 'clmMode') return act(id, 'climate', { on: true, mode: v });
     if (a === 'clmFan') return act(id, 'climate', { fanLevel: v });
     if (a === 'clmSwing') return act(id, 'climate', { swing: v });
