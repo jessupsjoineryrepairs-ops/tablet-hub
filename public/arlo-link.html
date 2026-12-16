@@ -10,8 +10,17 @@ a.g{background:#445a73}small{opacity:.75;display:block;margin-top:6px}code{backg
 #ok{color:#7dff9b;font-weight:600}
 </style></head><body>
 <h1>Link your Arlo cameras</h1>
-<p>Arlo blocks the hub from signing in itself, but not Chrome. You sign in on Arlo's page as normal and one tap hands that
+<p>If signing in here is blocked, you can use Chrome instead. You sign in on Arlo's page as normal and one tap hands that
 sign-in to the hub. After that the Cameras page shows your cameras, with live view and the doorbell.</p>
+<div id="direct" style="background:#1a3556;padding:16px;border-radius:14px;margin:0 0 22px">
+<b style="font-size:20px">Sign in here (recommended, stays signed in)</b>
+<p style="margin:8px 0">Your Arlo email and password. The hub keeps you signed in by itself.</p>
+<input id="em" type="email" placeholder="Arlo email" autocomplete="username" style="font:inherit;padding:12px;border-radius:10px;border:0;width:100%;box-sizing:border-box;margin:4px 0">
+<input id="pw" type="password" placeholder="Arlo password" autocomplete="current-password" style="font:inherit;padding:12px;border-radius:10px;border:0;width:100%;box-sizing:border-box;margin:4px 0">
+<div id="codebox" style="display:none"><input id="cd" inputmode="numeric" placeholder="Code from your email" style="font:inherit;padding:12px;border-radius:10px;border:0;width:100%;box-sizing:border-box;margin:4px 0"></div>
+<button id="go">Sign in</button><div id="dmsg" style="margin-top:8px;font-weight:600"></div>
+</div>
+<p style="opacity:.75">If that is blocked, use the steps below instead.</p>
 <div id="result" style="display:none;font-size:22px;font-weight:700;padding:18px;border-radius:14px;background:#244b78;margin:0 0 18px"></div>
 <ol>
 <li><b>Copy the link code.</b><br><button id="copy">Copy link code</button><span id="ok"></span></li>
@@ -47,6 +56,21 @@ sign-in to the hub. After that the Cameras page shows your cameras, with live vi
     var done = function () { document.getElementById('ok').textContent = ' Copied'; };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(done, fallback); else fallback();
     function fallback() { var t = document.createElement('textarea'); t.value = code; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); done(); } catch (e) {} t.remove(); }
+  };
+})();
+
+(function () {
+  var step = 'login', $ = function (i) { return document.getElementById(i); };
+  function post(u, b) { return fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then(function (r) { return r.json(); }); }
+  $('go').onclick = function () {
+    var m = $('dmsg'); m.textContent = 'Working…';
+    var p = step === 'login' ? post('/api/accounts/arlo/login', { fields: { email: $('em').value, password: $('pw').value } })
+                             : post('/api/accounts/arlo/verify', { code: $('cd').value });
+    p.then(function (r) {
+      if (!r.ok) { m.textContent = r.error || 'That did not work.'; return; }
+      if (r.step === 'code') { step = 'code'; $('codebox').style.display = 'block'; m.textContent = r.message || 'Enter the code Arlo emailed you.'; return; }
+      m.textContent = 'Linked! Taking you to your cameras…'; setTimeout(function () { location.href = '/'; }, 1200);
+    }).catch(function (e) { m.textContent = 'Could not reach the hub: ' + e.message; });
   };
 })();
 </script></body></html>
