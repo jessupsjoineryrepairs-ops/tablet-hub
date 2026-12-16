@@ -255,6 +255,8 @@
     var theme = s.theme || 'dark';
     var dark = theme === 'dark' || (theme === 'auto' && night);
     if (document.body.classList.contains('night') !== dark) document.body.classList.toggle('night', dark);
+    var ta = s.boxOpacity != null ? Number(s.boxOpacity) : 70; ta = Math.max(20, Math.min(100, isNaN(ta) ? 70 : ta)) / 100;
+    if (state.ta !== ta) { state.ta = ta; document.documentElement.style.setProperty('--ta', String(ta)); }
     var dim = $('dim');
     if (level > 0 && night && isWall() && Date.now() > wakeUntil && !doorbellOpen()) { dim.className = 'dim'; dim.style.opacity = level; }
     else { dim.className = 'dim hidden'; }
@@ -1755,6 +1757,7 @@
         el.style.transition = 'none';
         el.className = 'photo';
         el.style.setProperty('--img', 'url("' + url + '")');
+        var bgp = $('bgPhoto'); if (bgp) { bgp.style.backgroundImage = 'url("' + url + '")'; document.body.classList.add('has-bgp'); } // same photo, still, behind the other pages
         el.style.setProperty('--pos', focus.pos);
         el.style.setProperty('--zoom', (focus.zoom || 140) + '%');
         el.style.setProperty('--py', (focus.py != null ? focus.py : 30) + '%');
@@ -3268,6 +3271,7 @@
         '<label>Night starts<input id="dimStart" type="time" value="' + esc(s.dimStart || '22:00') + '"></label><label>and ends<input id="dimEnd" type="time" value="' + esc(s.dimEnd || '07:00') + '"></label>' +
         '<label>Colours<select id="theme">' + opt('dark', 'Dark with blue glow (like Jessups HQ)', s.theme || 'dark') + opt('auto', 'Light by day, dark at night', s.theme) + opt('light', 'Always light', s.theme) + '</select></label>' +
         '<label>Dim the screen at night<select id="dimLevel">' + opt(0, 'Don\'t dim', s.dimLevel) + opt(0.5, 'A little', s.dimLevel) + opt(0.75, 'Quite dark', s.dimLevel) + opt(0.9, 'Very dark', s.dimLevel) + '</select></label></div>' +
+        '<label class="block">Box transparency (boxes and cards over the photo)<input id="boxOpacity" type="range" min="20" max="100" step="5" value="' + esc(s.boxOpacity != null ? s.boxOpacity : 70) + '"><span class="muted small">Left = see-through, right = solid</span></label>' +
         '<div class="row"><button class="btn primary autosave" data-save-general>Save</button></div>';
     } else if (tab === 'widgets') {
       h += widgetsTab();
@@ -3472,7 +3476,7 @@
   function fail(er) { toast(er.message, true); }
   function saveGeneral() {
     var body = {};
-    if ($('dimStart')) { body.dimStart = $('dimStart').value; body.dimEnd = $('dimEnd').value; body.dimLevel = Number($('dimLevel').value); body.theme = $('theme').value; }
+    if ($('dimStart')) { body.dimStart = $('dimStart').value; body.dimEnd = $('dimEnd').value; body.dimLevel = Number($('dimLevel').value); body.theme = $('theme').value; if ($('boxOpacity')) body.boxOpacity = Number($('boxOpacity').value); }
     if ($('roomsText')) { body.rooms = $('roomsText').value.split('\n'); body.scanEveryMinutes = Number($('scanEvery').value); }
     return api('POST', '/api/settings', body).then(function () { toast('Saved'); }, fail);
   }
@@ -3737,7 +3741,7 @@
     }, function () {});
   }
   var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vWake,#vAny', 'data-save-voice'],
-    ['[data-gcal]', 'data-g-save'], ['#arloOff,#arloDirect,#arloOpen', 'data-save-arlo'], ['#showEmpty,#autoLive', 'data-save-arlocams'], ['#chimeVol', 'data-save-chime'], ['#dimStart,#dimEnd,#theme,#dimLevel', 'data-save-general']];
+    ['[data-gcal]', 'data-g-save'], ['#arloOff,#arloDirect,#arloOpen', 'data-save-arlo'], ['#showEmpty,#autoLive', 'data-save-arlocams'], ['#chimeVol', 'data-save-chime'], ['#dimStart,#dimEnd,#theme,#dimLevel,#boxOpacity', 'data-save-general']];
   $('setBody').addEventListener('toggle', function (e) {
     var k = e.target.getAttribute && e.target.getAttribute('data-how');
     if (k) { state.openHow = state.openHow || {}; state.openHow[k] = e.target.open; }

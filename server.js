@@ -718,6 +718,7 @@ const server = http.createServer(async (req, res) => {
       const allowed = ['dimStart', 'dimEnd', 'dimLevel', 'subnet', 'scanEveryMinutes'];
       for (const k of allowed) if (k in body) db.settings[k] = body[k];
       if (['auto', 'light', 'dark'].indexOf(body.theme) >= 0) db.settings.theme = body.theme;
+      if (body.boxOpacity != null && !isNaN(body.boxOpacity)) db.settings.boxOpacity = Math.max(20, Math.min(100, Math.round(Number(body.boxOpacity))));
       if (body.chimeVolume != null && !isNaN(body.chimeVolume)) db.settings.chimeVolume = Math.max(0, Math.min(1, Number(body.chimeVolume)));
       if (Array.isArray(body.offBrands)) {
         const names = new Set(Object.values(adapters).map((a) => a.name));
