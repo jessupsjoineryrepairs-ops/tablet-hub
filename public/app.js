@@ -2281,6 +2281,7 @@
     pg.style.overflowY = '';
     if (!st) return;
     st.style.zoom = ''; st.style.height = ''; st.classList.remove('fit');
+    if (state.room === 'net') { pg.style.overflowY = 'auto'; return; } // the Internet page is long: it scrolls instead of shrinking to fit
     if (window.innerWidth <= 900) return;
     var avail = pg.clientHeight - 64 - 4;
     st.classList.add('fit');
