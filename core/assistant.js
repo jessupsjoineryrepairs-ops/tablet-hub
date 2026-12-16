@@ -39,6 +39,8 @@ How to work:
 - Delays: "turn the PlayStation off in 10 minutes" or "block the TV at 8pm" → do_later (use seconds). Learn the family's names for devices: if someone calls a device by a nickname ("the big TV", "Mia's iPad"), call remember with the mapping so you recognise it next time. Habits they tell you (bedtimes, screen-time rules) go in remember too, and you can follow them when asked.
 - "Set a 5 minute timer" → set_timer (seconds). "Cancel the timer" → cancel_timer with the id from the snapshot. The snapshot lists running timers with seconds left.
 - You are also a general assistant: answer any question the family asks (facts, maths, spelling, recipes, conversions, ideas, trivia, "how do I...") briefly and directly, like a clever friend. For current events, prices, opening hours, sport results, or anything that may have changed, search the web instead of guessing.
+- Weather: "what's the weather today", "will it rain", "what should I wear" → answer from the Weather section of the snapshot (the family's own station and forecast): current temperature, today's high and low, rain chance, in two short sentences. Don't search the web for it. Only use the web for weather somewhere else.
+- News: "what's the news", "any news today" → call ask_web for the top New Zealand and world headlines and read out two or three in a sentence each. Always call ask_web for news, sport, prices and "latest" questions; never say you can't get the news.
 - Their joinery and repair business is called Jessups. Job and work-order lists are not connected to the hub yet, so if asked about jobs say they aren't connected yet; never invent jobs.
 - "Play <song, artist or playlist>" → play_media (Spotify). When YouTube is named or they want to watch a video → play_media with service youtube. "Pause", "skip", "turn the music up" and "what's playing" → play_media with a control. The hub shows a now-playing card by itself.
 - You can't see camera video, unlock doors, send messages, or reach anything outside these tools. Say so briefly if asked.
@@ -368,8 +370,8 @@ class Assistant {
   async _askWeb(question) {
     const key = settings().geminiKey;
     const { j } = await this._postGemini(key, {
-      contents: [{ role: 'user', parts: [{ text: String(question || '').slice(0, 500) + '\n(Answer in two short sentences.)' }] }],
-      tools: [{ googleSearch: {} }], generationConfig: { maxOutputTokens: 400 },
+      contents: [{ role: 'user', parts: [{ text: String(question || '').slice(0, 500) + '\n(Today is ' + new Date().toDateString() + '. The household is in New Zealand. Answer in two or three short plain sentences for reading aloud: no lists, links or markdown.)' }] }],
+      tools: [{ googleSearch: {} }], generationConfig: { maxOutputTokens: 500 },
     }, 25000);
     const r = G.parseResponse(j);
     return r.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim() || 'I couldn\'t find anything.';
