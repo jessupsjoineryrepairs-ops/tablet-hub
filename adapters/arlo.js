@@ -37,7 +37,7 @@ const WRONG_PASSWORD = 'Wrong email or password. Check them (use the ones that w
 const BLOCKED = 'Arlo\'s bot protection stopped the login before your password was checked, so your password may be fine. Wait 15 minutes, then try once with the email and password that work in the Arlo app.';
 const MODES = { standby: 'Disarmed', armHome: 'Armed (home)', armAway: 'Armed (away)' };
 
-let authFails = 0;
+let authFails = 0, coolUntil = 0, coolStep = 0; // after a refused sign-in, wait (1, 2, 4 … 30 minutes) instead of asking Arlo again every few seconds
 const images = new Map(); // camera id -> { url, at, jpeg }
 
 // Doorbell presses and motion. The server listens: events.on('doorbell' | 'motion', hubDeviceId)
@@ -219,6 +219,7 @@ async function auth(method, path, body, retried) {
 async function api(method, path, body, extra) {
   const a = arloData();
   if (!a.token) { const e = new Error('Connect Arlo in Settings'); e.loggedOut = true; throw e; }
+  if (Date.now() < coolUntil) throw new Error('Arlo refused the sign-in a moment ago; waiting a little before asking again.');
   const headers = Object.assign({
     Accept: 'application/json', 'Auth-Version': '2', Authorization: a.token, 'Content-Type': 'application/json; charset=utf-8;',
     Origin: 'https://my.arlo.com', Referer: 'https://my.arlo.com/', SchemaVersion: '1', 'User-Agent': UA,
@@ -231,11 +232,12 @@ async function api(method, path, body, extra) {
   if (r.status === 401 || (j && j.meta && (j.meta.code === 401 || j.meta.error === 9204))) {
     // One refused call (an optional one, or a blip) must not throw the sign-in away: only several in a row do.
     authFails++;
+    coolUntil = Date.now() + Math.min(30, Math.pow(2, coolStep++)) * 60000;
     log('[arlo] ' + path.split('?')[0] + ' refused the saved sign-in (' + authFails + ' in a row)');
     if (authFails >= 4) { a.token = null; store.save(); authFails = 0; }
     const e = new Error('Arlo login has expired. Connect Arlo again in Settings.'); e.loggedOut = true; throw e;
   }
-  authFails = 0;
+  authFails = 0; coolStep = 0; coolUntil = 0;
   if (!j || r.status !== 200) throw new Error('Arlo request failed (' + r.status + ')');
   if (j.meta) { if (j.meta.code !== 200) throw new Error('Arlo said: ' + (j.meta.message || j.meta.code)); return j.data; }
   if (j.success === false) throw new Error('Arlo said: ' + ((j.data && j.data.message) || 'error'));
@@ -249,6 +251,7 @@ function saveToken(data) {
   a.userId = t.userId;
   a.pendingToken = null;
   a.tokenAt = Date.now();
+  coolUntil = 0; coolStep = 0;
   if (a.pendingCred) { a.cred = a.pendingCred; a.pendingCred = null; }
   if (t.browserAuthCode) a.browserAuthCode = t.browserAuthCode;
   store.save();
