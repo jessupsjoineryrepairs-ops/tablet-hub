@@ -168,7 +168,7 @@ module.exports = {
         const generic = !custom && !c.nickname && !c.hostname && !c.display_name;
         if (generic && (priv || name === mac)) name = (c.manufacturer && c.manufacturer !== 'Apple' ? c.manufacturer + ' ' : '') + (typeLabel(c.device_type) || 'Device') + ' (' + mac.slice(-5) + ')';
         return {
-          mac, name, renamed: !!custom, ip: c.ip, connected: !!c.connected, paused: !!c.paused, private: priv,
+          mac, name, renamed: !!custom, room: (eeroData().rooms || {})[mac] || '', ip: c.ip, connected: !!c.connected, paused: !!c.paused, private: priv,
           maker: c.manufacturer || '', model: c.model_name || '', type: c.device_type || '', profile: c.profile ? c.profile.name : null,
           lastSeen: c.last_active || null, nickname: c.nickname || '',
           blockKeys: flagged(c), blockedOther: !c.paused && (flagged(c).length ? 'eero' : (c.profile && profPaused[c.profile.name] ? c.profile.name : '')),
@@ -235,6 +235,14 @@ module.exports = {
       if (name) e.names[mac] = name; else delete e.names[mac];
       store.save();
       if (name) { try { await call('PUT', netPath + '/devices/' + mac, { nickname: name }); } catch (er) { /* eero may refuse: the hub name still shows here */ } }
+      return;
+    }
+    if (action === 'setClientRoom') {
+      const mac = macKey(value.mac), room = String(value.room || '').trim().slice(0, 40);
+      const e = eeroData(); e.rooms = e.rooms || {};
+      if (room) e.rooms[mac] = room; else delete e.rooms[mac];
+      for (const list of [dev.state && dev.state.clients, e.cache && e.cache.clients]) for (const c of list || []) if (c.mac === mac) c.room = room;
+      store.save();
       return;
     }
     if (action === 'saveGroup') {

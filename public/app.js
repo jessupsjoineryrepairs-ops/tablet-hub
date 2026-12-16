@@ -2265,6 +2265,7 @@
     h += body;
     h += fireStickHtml(r);
     if (r.id === 'net') h += netClientsHtml();
+    else if (r.id !== '*') h += roomWifiHtml(r);
     if (r.id === '*') h += othersHtml();
     h += '</div><div class="rs-side">' + (r.id === 'net' ? netSideHtml() : roomSideHtml(r)) + '</div></div></div>';
     $('roomsBody').innerHTML = h;
@@ -2291,10 +2292,44 @@
       return '<details class="netcat"' + (nb || q ? ' open' : '') + '><summary><b>' + esc(n) + '</b> <span>' + items.length + (nb ? ' · ' + nb + ' blocked' : '') + '</span></summary><div class="netclients">' + items.map(function (c) {
         var bl = isBlocked(c);
         var sub = c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? 'Blocked' : c.connected ? ([c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : (c.lastSeen ? 'Offline · last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline');
-        return '<div class="netc' + (bl ? ' blk' : '') + (c.connected ? '' : ' off') + '"><div><b>' + esc(c.name) + '</b><small>' + esc(sub) + '</small></div>' +
+        return '<div class="netc' + (bl ? ' blk' : '') + (c.connected ? '' : ' off') + '"><div data-netinfo="' + esc(c.mac) + '" style="cursor:pointer"><b>' + esc(c.name) + '</b><small>' + esc(sub) + (c.room ? ' · ' + esc(c.room) : '') + '</small></div>' +
           '<button class="btn ' + (bl ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (bl ? '0' : '1') + '">' + (bl ? 'Unblock' : 'Block') + '</button></div>';
       }).join('') + '</div></details>';
     }).join('') + '</div>';
+  }
+  // Wi-Fi devices (from eero) that were moved into this room.
+  function netClients() { var b = state.devices['eero-account']; return (b && b.state && b.state.clients) || []; }
+  function roomWifiHtml(r) {
+    var mine = netClients().filter(function (c) { return c.room === r.name; });
+    if (!mine.length) return '';
+    return '<div class="netwrap"><h3>Wi-Fi devices <em>' + mine.length + '</em></h3><div class="netclients">' + mine.map(function (c) {
+      return '<div class="netc' + (c.connected ? '' : ' off') + '"><div data-netinfo="' + esc(c.mac) + '" style="cursor:pointer"><b>' + esc(c.name) + '</b><small>' + esc(c.connected ? ([c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : 'Offline') + '</small></div></div>';
+    }).join('') + '</div></div>';
+  }
+  function netInfoOpen(mac) {
+    var c = netClients().filter(function (x) { return x.mac === mac; })[0];
+    if (!c) return;
+    var old = document.getElementById('netInfo'); if (old) old.remove();
+    var seen = c.connected ? 'Online now' : (c.lastSeen ? new Date(c.lastSeen).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'Unknown');
+    var grp = ((state.devices['eero-account'].state || {}).groups || []).filter(function (g) { return (g.macs || []).indexOf(mac) >= 0; }).map(function (g) { return g.name; }).join(', ');
+    var rows = [['Name', c.name], ['Type', typeName(c.type) + (c.model ? ' · ' + c.model : '')], ['Maker', c.maker || '–'], ['IP address', c.ip || '–'], ['MAC address', c.mac], ['Connection', c.connected ? 'Online' : 'Offline'], ['Last seen', seen], ['Internet', isBlocked(c) ? 'Blocked' : 'Allowed'], ['Group', grp || 'None'], ['Profile', c.profile || '–']];
+    var el = document.createElement('div'); el.id = 'netInfo'; el.className = 'netinfo-bg';
+    el.innerHTML = '<div class="netinfo"><h3>' + esc(c.name) + '</h3>' + rows.map(function (x) { return '<div class="nrow"><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b></div>'; }).join('') +
+      '<label class="block">Move to room<select id="netInfoRoom"><option value="">No room</option>' + state.rooms.map(function (n) { return '<option' + (c.room === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></label>' +
+      '<div class="row"><button class="btn" data-ni-close>Close</button><button class="btn ' + (isBlocked(c) ? 'primary' : 'danger') + '" data-ni-block>' + (isBlocked(c) ? 'Unblock' : 'Block') + '</button></div></div>';
+    el.addEventListener('click', function (e) {
+      if (e.target === el || e.target.closest('[data-ni-close]')) return el.remove();
+      if (e.target.closest('[data-ni-block]')) {
+        var bl = isBlocked(c);
+        return act('eero-account', 'pauseClient', { mac: c.mac, others: c.others || [], paused: !bl }).then(function () { toast(bl ? 'Back on.' : 'Blocked.'); el.remove(); renderRooms(); }, function () {});
+      }
+    });
+    el.addEventListener('change', function (e) {
+      if (e.target.id !== 'netInfoRoom') return;
+      var room = e.target.value;
+      act('eero-account', 'setClientRoom', { mac: c.mac, room: room }).then(function () { c.room = room; toast(room ? 'Moved to ' + room : 'Removed from room'); el.remove(); renderRooms(); }, function () {});
+    });
+    document.body.appendChild(el);
   }
   // A round gauge: a ring filled to frac (0..1) with a big value and a label.
   function ringHtml(frac, big, label, color) {
@@ -2389,6 +2424,7 @@
   $('roomsBody').addEventListener('click', function (e) {
     var b;
     if ((b = e.target.closest('[data-room]'))) { state.room = b.getAttribute('data-room'); $('pg-rooms').scrollTop = 0; return renderRooms(); }
+    if ((b = e.target.closest('[data-netinfo]'))) return netInfoOpen(b.getAttribute('data-netinfo'));
     var nc = e.target.closest('[data-netclient]');
     if (nc) {
       var npz = nc.getAttribute('data-paused') === '1'; nc.disabled = true;

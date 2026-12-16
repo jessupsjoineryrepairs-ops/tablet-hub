@@ -1596,3 +1596,8 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .wdg .wlist { font-size: .95em; line-height: 1.35; max-height: 8.5em; overflow: hidden; } .wdg .wlist.ev b { opacity: .8; }
 .wdg .wn { font-size: 1.03em; } .wdg .ws { font-size: .85em; }
 .wdg .wtop .wn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+.netinfo-bg { position: fixed; inset: 0; z-index: 9000; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; }
+.netinfo { background: #161a3a; color: #fff; border-radius: 22px; padding: 22px 26px; width: min(520px, 92vw); max-height: 90vh; overflow-y: auto; border: 1px solid rgba(150,140,255,.25); }
+.netinfo h3 { margin: 0 0 10px; font-size: 24px; } .netinfo .nrow { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 16px; } .netinfo .nrow b { text-align: right; word-break: break-all; }
+.netinfo select { width: 100%; margin-top: 6px; padding: 12px; font-size: 18px; } .netinfo .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
