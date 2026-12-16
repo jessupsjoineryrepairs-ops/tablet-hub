@@ -1496,3 +1496,5 @@ body.on-home .t-ring .tr-mid b { font-size: 48px; }
 .wdg.drop { border-color: #fff; }
 .wdg .wrow i { background: rgba(255,255,255,.2); }
 .wdg .wrow.on i { background: #fff; color: #2a1450; }
+
+.wdg { touch-action: none; } /* so a finger drag moves the widget instead of being taken over as a scroll */
