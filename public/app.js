@@ -3032,7 +3032,7 @@
         (wxOk ? '' : '<div class="sub">Station ID and API key are on wunderground.com → My Profile.</div>') +
         '<div class="field-grid"><label>Station ID<input id="wuStation" value="' + esc(W.stationId || '') + '" autocapitalize="characters"></label>' +
         '<label>API key ' + (W.hasKey ? '<span class="muted">(saved)</span>' : '') + '<input id="wuKey" type="password" placeholder="' + (W.hasKey ? 'leave empty to keep it' : '') + '" autocomplete="off"></label>' +
-        '<label>Units<select id="wuUnits">' + opt('m', 'Metric (°C, km/h, mm)', W.units || 'm') + opt('h', 'UK (°C, mph, mm)', W.units) + opt('e', 'Imperial (°F, mph, in)', W.units) + '</select></label></div>' +
+        '<label>Console address <span class="muted">(live readings)</span><input id="wuConsole" value="' + esc(W.consoleIp || '') + '" placeholder="192.168.7.97" autocapitalize="off"></label>' + '<label>Units<select id="wuUnits">' + opt('m', 'Metric (°C, km/h, mm)', W.units || 'm') + opt('h', 'UK (°C, mph, mm)', W.units) + opt('e', 'Imperial (°F, mph, in)', W.units) + '</select></label></div>' +
         '<div id="wuResult"></div><div class="row"><button class="btn primary" data-save-weather>Save weather</button></div>', !wxOk);
       h += how('wxlive', 'Faster updates straight from the console' + (w.data && w.data.live ? ' (on)' : ''),
         '<div class="sub">Instead of waiting for Weather Underground (about once a minute), the console can send its readings to the hub every few seconds. In the <b>WS View Plus</b> app: pick the station → <b>Weather Services</b> → <b>Customized</b>. Protocol <b>Ecowitt</b>, Server/IP <b>' + esc(location.hostname) + '</b>, Path <b>/data/report/</b>, Port <b>' + esc(location.port || '80') + '</b>, upload interval as short as it allows (16 seconds or less). Enable it and save.</div>', false);
@@ -3293,6 +3293,7 @@
       b.disabled = true; b.textContent = 'Checking…';
       var body = { stationId: $('wuStation').value, units: $('wuUnits').value };
       if ($('wuKey').value.trim()) body.apiKey = $('wuKey').value.trim();
+      if ($('wuConsole')) body.consoleIp = $('wuConsole').value;
       return api('POST', '/api/weather/settings', body).then(function (r) {
         state.weatherSettings = r.settings; state.weather = { data: r.data, error: r.error, configured: r.configured };
         renderSettings(); renderWeather();
