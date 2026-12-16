@@ -1593,10 +1593,10 @@
     el.className = 'timer-dock';
     el.innerHTML = list.map(function (t) {
       var left = t.endsAt - Date.now();
-      return '<div class="t-ring' + (left < 10000 ? ' soon' : '') + '" data-t-end="' + t.endsAt + '" data-t-total="' + (t.seconds || 60) + '">' +
+      return '<div class="t-ring' + (left < 10000 ? ' soon' : '') + '" data-timer-x="' + esc(t.id) + '" data-t-end="' + t.endsAt + '" data-t-total="' + (t.seconds || 60) + '">' +
         '<svg viewBox="0 0 100 100"><circle class="tr-bg" cx="50" cy="50" r="44"></circle><circle class="tr-fg" cx="50" cy="50" r="44" transform="rotate(-90 50 50)" stroke-dasharray="' + RING_C.toFixed(1) + '" stroke-dashoffset="' + ringOffset(left, t.seconds || 60) + '"></circle></svg>' +
         '<div class="tr-mid"><b>' + fmtLeft(left) + '</b>' + (t.label ? '<span>' + esc(t.label) + '</span>' : '') + '</div>' +
-        '<button data-timer-x="' + esc(t.id) + '" aria-label="Cancel timer">×</button></div>';
+        '</div>';
     }).join('');
   }
   setInterval(function () {
@@ -1618,25 +1618,69 @@
     $('timerDone').className = 'timer-done';
     $('timerDone').innerHTML = '<h2>' + (t.label ? esc(t.label) + ' timer' : 'Timer') + ' done</h2><div>' + esc(t.said) + '</div><button class="btn primary big" data-timer-ok>Stop</button>';
     clearInterval(timerRing);
-    var ring = function () { timerChime(); };
-    ring(); timerRing = setInterval(ring, 4200);
+    var pick = nextChime(), ring = function () { return timerChime(pick); };
+    var ok = ring(); timerRing = setInterval(ring, 5200);
+    ringBlocked = !ok ? pick : null;
+    if (!ok) { var tip = document.createElement('div'); tip.textContent = 'Tap the screen to hear it'; $('timerDone').insertBefore(tip, $('timerDone').querySelector('button')); }
     speak('Your ' + (t.label ? t.label + ' ' : '') + 'timer is done.');
     setTimeout(stopTimerRing, 2 * 60000);
   }
   // The sound a finished timer makes: a gentle two-note chime, and in December a festive little tune with
   // sleigh bells. Both are made from scratch here (no recordings).
-  function timerChime() {
+  // Ten chimes, a different one each time a timer finishes. Through December they are all Christmas ones (old public-domain
+  // carols played on soft bells, plus sleigh bells); the rest of the year they are ten plain, pleasant chimes.
+  // Notes are [MIDI note, beats]; made from scratch with oscillators (no recordings).
+  var XMAS = [
+    { n: [[64,1],[64,1],[64,2],[64,1],[64,1],[64,2],[64,1],[67,1],[60,1.5],[62,.5],[64,4]], jingle: 1 },
+    { n: [[79,1.5],[77,.5],[76,1],[72,1],[77,1],[79,1],[81,1],[77,1],[79,.5],[81,.5],[83,.5],[79,.5],[81,2]] },
+    { n: [[62,1],[67,1],[67,.5],[69,.5],[67,.5],[66,.5],[64,1],[64,1],[64,1],[69,1],[69,.5],[71,.5],[69,.5],[67,.5],[66,1],[62,1],[62,1]] },
+    { n: [[67,1.5],[69,.5],[67,1],[64,3],[67,1.5],[69,.5],[67,1],[64,3],[74,2],[74,1],[71,3],[72,2],[72,1],[67,3]], slow: 1 },
+    { n: [[72,1.5],[71,.5],[69,1],[67,1.5],[65,.5],[64,1],[62,1],[60,2]] },
+    { n: [[79,.5],[78,.25],[79,.25],[76,.5],[79,.5],[78,.25],[79,.25],[76,.5],[79,.5],[78,.25],[79,.25],[76,.5],[79,.5],[78,.25],[79,.25],[76,.5],[72,2]] },
+    { n: [[72,1],[77,1.5],[77,.5],[77,1],[76,1],[77,1],[79,1],[81,2]] },
+    { n: [[67,1],[67,1],[67,1],[69,1],[67,1],[67,1],[62,2],[64,1],[66,1],[62,1],[67,2]] },
+    { n: [[72,.5],[76,.5],[79,.5],[84,.5],[79,.5],[76,.5],[72,.5],[76,.5],[79,.5],[84,1.5]], handbell: 1 },
+    { n: [[67,.5],[71,.5],[74,.5],[79,.5],[83,2]], jingle: 1, sleigh: 1 }
+  ];
+  var PLAIN = [
+    { n: [[79,1],[72,2]] }, { n: [[72,.5],[76,.5],[79,.5],[84,1.5]] }, { n: [[84,.5],[79,.5],[76,.5],[72,1.5]] },
+    { n: [[76,1],[72,2]] }, { n: [[72,.3],[74,.3],[76,.3],[79,.3],[84,1.5]] }, { n: [[79,.6],[79,.6],[79,1.6]] },
+    { n: [[72,.7],[74,.7],[76,.7],[79,.7],[76,.7],[74,.7],[72,1.5]] },
+    { n: [[64,1],[60,1],[62,1],[55,2],[55,1],[62,1],[64,1],[60,2]], slow: 1 },
+    { n: [[84,.25],[88,.25],[91,.25],[96,1.5]] }, { n: [[55,3]], gong: 1 }
+  ];
+  function nextChime() {
+    var xmas = new Date().getMonth() === 11 && new Date().getDate() <= 26, list = xmas ? XMAS : PLAIN, i = 0;
+    try { i = (Number(localStorage.getItem('chimeIdx') || -1) + 1) % list.length; localStorage.setItem('chimeIdx', String(i)); } catch (e) { i = Math.floor(Math.random() * list.length); }
+    return list[i];
+  }
+  function audioCtx() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!chirp.ctx) chirp.ctx = new AC();
+    return chirp.ctx;
+  }
+  // Browsers only let a page make sound after a touch: the first touch unlocks it for everything after.
+  ['touchstart', 'mousedown', 'keydown'].forEach(function (ev) {
+    document.addEventListener(ev, function unlock() {
+      try { var c = audioCtx(); if (c && c.state === 'suspended') c.resume(); } catch (e) {}
+    }, { passive: true });
+  });
+  function timerChime(ch) {
     try {
-      var AC = window.AudioContext || window.webkitAudioContext, c = chirp.ctx || (chirp.ctx = new AC());
+      var c = audioCtx();
+      if (!c) return false;
       if (c.state === 'suspended') c.resume();
-      var t0 = c.currentTime + 0.05;
-      var vol = 0.5;
-      var bell = function (freq, at, len) { // a soft bell: a sine plus a quieter bright overtone, quick attack, long decay
-        [[1, 0.9], [2.76, 0.25], [5.4, 0.08]].forEach(function (p) {
+      ch = ch || nextChime();
+      var t0 = c.currentTime + 0.05, vol = 0.5;
+      var total = ch.n.reduce(function (a, x) { return a + x[1]; }, 0);
+      var beat = Math.min(ch.slow ? 0.42 : 0.3, 3.4 / total);
+      var bell = function (freq, at, len, v) { // a soft bell: a sine plus quieter bright overtones, quick attack, long decay
+        [[1, 0.9], [2.76, ch.gong ? 0.5 : 0.25], [5.4, 0.08]].forEach(function (p) {
           var o = c.createOscillator(), g = c.createGain();
           o.type = 'sine'; o.frequency.value = freq * p[0];
           g.gain.setValueAtTime(0.0001, t0 + at);
-          g.gain.exponentialRampToValueAtTime(vol * 0.35 * p[1], t0 + at + 0.01);
+          g.gain.exponentialRampToValueAtTime((v || vol) * 0.35 * p[1], t0 + at + 0.01);
           g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
           o.connect(g); g.connect(c.destination); o.start(t0 + at); o.stop(t0 + at + len + 0.05);
         });
@@ -1649,20 +1693,24 @@
         var g = c.createGain(); g.gain.value = vol * 0.9;
         n.connect(f); f.connect(g); g.connect(c.destination); n.start(t0 + at);
       };
-      var m = new Date().getMonth(), day = new Date().getDate();
-      if (m === 11 && day <= 26) {
-        // An original tune in G major, with bells shaking on the beat.
-        var notes = [[392, 0], [494, 0.22], [587, 0.44], [784, 0.66], [740, 1.0], [587, 1.22], [659, 1.44], [587, 1.88], [494, 2.1], [440, 2.32], [494, 2.54], [392, 2.98]];
-        notes.forEach(function (n) { bell(n[0], n[1], 0.9); });
-        [0, 0.22, 0.44, 0.66, 1.0, 1.22, 1.44, 1.88, 2.1, 2.32, 2.54, 2.98].forEach(jingle);
-        bell(196, 2.98, 1.4); bell(587, 2.98, 1.4);
-      } else {
-        bell(880, 0, 1.2); bell(660, 0.5, 1.6);
-      }
-    } catch (e) { chirp(); }
+      var at = 0;
+      ch.n.forEach(function (x) {
+        var hz = 440 * Math.pow(2, (x[0] - 69) / 12), dur = x[1] * beat;
+        bell(hz, at, Math.max(0.9, dur + (ch.handbell || ch.gong ? 1.8 : 0.9)));
+        if (ch.jingle && x[1] <= 1.5) jingle(at);
+        at += dur;
+      });
+      var last = ch.n[ch.n.length - 1][0];
+      if (!ch.gong) bell(440 * Math.pow(2, (last - 69 - 12) / 12), at - ch.n[ch.n.length - 1][1] * beat, 1.8, vol * 0.7);
+      return c.state === 'running' || c.state === 'suspended' ? c.state === 'running' : true;
+    } catch (e) { chirp(); return false; }
   }
   function stopTimerRing() { clearInterval(timerRing); timerRing = null; timerAlert = null; $('timerDone').className = 'timer-done hidden'; }
-  $('timerDone').addEventListener('click', stopTimerRing);
+  var ringBlocked = null;
+  $('timerDone').addEventListener('click', function () {
+    if (ringBlocked) { var b = ringBlocked; ringBlocked = null; var t = $('timerDone').querySelector('div:last-of-type'); timerChime(b); return; }
+    stopTimerRing();
+  });
 
   // Photo slideshow (albums chosen in Settings → Home screen), crossfading between two layers.
   var photoTimer = null, photoFront = 'photoA';
