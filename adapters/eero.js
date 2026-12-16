@@ -104,6 +104,12 @@ module.exports = {
 
   isConnected() { return !!eeroData().token; },
 
+  // The hub restarts often on the small tablet: bring back the last device list straight away, so the Internet page is never empty.
+  restoreState() {
+    const e = eeroData();
+    return e.cache ? Object.assign({}, e.cache, { groups: e.groups, stale: true }) : {};
+  },
+
   // Step 1: eero sends a code by email or text.
   async login(fields) {
     const login = String((fields && fields.login) || '').trim();
@@ -159,6 +165,8 @@ module.exports = {
       profiles: data.profiles.map((p) => p.name),
       showProfiles: !!eeroData().showProfiles,
     };
+    eeroData().cache = { network: dev.state.network, clients: dev.state.clients, profiles: dev.state.profiles, showProfiles: dev.state.showProfiles };
+    store.save();
     const children = eeroData().groups.map((g) => groupDevice(dev, g, byMac));
     // The Profiles made in the eero app are left out unless asked for: the hub's own groups replace them.
     if (eeroData().showProfiles) for (const p of data.profiles) {
