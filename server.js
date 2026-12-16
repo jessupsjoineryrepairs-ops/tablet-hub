@@ -1033,6 +1033,7 @@ server.listen(PORT, HOST, async () => {
   try { if (!voice.modelInfo().ready) setTimeout(() => voice.downloadModel(), 5000); } catch (e) { /* not fatal */ }
   scheduleScans();
   automation.start();
+  timers.start(); // checks every second for finished timers (this line was lost once, so no timer ever rang)
   setTimeout(() => registry.fx.restore(), 8000);
   weather.start();
   photos.start();
