@@ -2989,6 +2989,15 @@
 
   // Press and hold a widget (about half a second), then drag it onto another to move it. The order is saved.
   var wNoClick = 0, wHold = null;
+  function wNearest(node, x, y) {
+    var best = null, bd = 1e12, all = $('homeWidgets').querySelectorAll('.wdg');
+    for (var i = 0; i < all.length; i++) {
+      if (all[i] === node) continue;
+      var r = all[i].getBoundingClientRect(), dx = x - (r.left + r.width / 2), dy = y - (r.top + r.height / 2), dd = dx * dx + dy * dy;
+      if (dd < bd) { bd = dd; best = all[i]; }
+    }
+    return best;
+  }
   (function () {
     var box = $('homeWidgets');
     box.addEventListener('contextmenu', function (e) { e.preventDefault(); });
@@ -3007,18 +3016,18 @@
         if (!wDrag) { if (Math.abs(ev.clientX - x0) > 10 || Math.abs(ev.clientY - y0) > 10) cancel(); return; }
         ev.preventDefault();
         wDrag.node.style.transform = 'translate(' + (ev.clientX - wDrag.x0) + 'px,' + (ev.clientY - wDrag.y0) + 'px)';
-        wDrag.node.style.pointerEvents = 'none';
-        var t = document.elementFromPoint(ev.clientX, ev.clientY), o = t && t.closest ? t.closest('.wdg') : null;
-        wDrag.node.style.pointerEvents = '';
+        wDrag.x = ev.clientX; wDrag.y = ev.clientY;
+        var o = wNearest(wDrag.node, ev.clientX, ev.clientY);
         if (wDrag.over && wDrag.over !== o) wDrag.over.classList.remove('drop');
-        wDrag.over = o && o !== wDrag.node ? o : null;
-        if (wDrag.over) wDrag.over.classList.add('drop');
+        wDrag.over = o;
+        if (o) o.classList.add('drop');
       };
       var up = function () {
         cancel();
         document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
         if (!wDrag) return;
         var d = wDrag; wDrag = null; wNoClick = Date.now() + 400;
+        if (d.x != null) d.over = wNearest(d.node, d.x, d.y); // dropping anywhere works: it goes to the nearest widget's place
         var list = (state.settings.widgets || []).slice(), from = -1, to = -1;
         list.forEach(function (w, i) { if (w.id === d.node.getAttribute('data-wid')) from = i; if (d.over && w.id === d.over.getAttribute('data-wid')) to = i; });
         if (from >= 0 && to >= 0 && from !== to) { var m = list.splice(from, 1)[0]; list.splice(to, 0, m); state.settings.widgets = list; saveWidgets(list); }
