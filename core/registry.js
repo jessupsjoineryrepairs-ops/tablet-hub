@@ -207,6 +207,13 @@ class Registry extends EventEmitter {
     } finally {
       this.busy.delete(dev.id);
     }
+    // A lamp reads back in-between values while it fades (or its old value just after a command). For a few seconds after a
+    // brightness was set, keep showing what was asked for, and remember what the lamp really said.
+    const w = dev._want;
+    if (w && dev.state && dev.state.brightness != null) {
+      dev._raw = dev.state.brightness;
+      if (Date.now() < w.until && Math.abs(dev.state.brightness - w.value) > 3) dev.state = Object.assign({}, dev.state, { brightness: w.value });
+    }
     if (JSON.stringify([dev.state, dev.online, dev.needs, dev.error, dev.name]) !== before) {
       this._persist(dev);
       this.emit('change', dev);
@@ -262,6 +269,7 @@ class Registry extends EventEmitter {
       if (result && result.removeChild) this.remove(result.removeChild);
       // Show the new value straight away; the real state is read back in the background afterwards,
       // so the screen (and a dragged brightness slider) never waits for a second round trip to the light.
+      if (action === 'brightness' && value != null) this._holdBrightness(dev, Math.round(Number(value)), adapter);
       if (action === 'brightness' && value != null && dev.state) dev.state = Object.assign({}, dev.state, { on: true, brightness: Math.round(Number(value)) });
       else if (action === 'power' && dev.state) dev.state = Object.assign({}, dev.state, { on: !!value });
       if (!(result && result.skipRefresh)) {
@@ -277,6 +285,26 @@ class Registry extends EventEmitter {
     this._persist(dev);
     this.emit('change', dev);
     return { ok: true };
+  }
+
+  // Brightness that doesn't stick (a command dropped while another was fading): a few seconds after the last change, read the lamp
+  // and send the value again, once, if it is somewhere else.
+  _holdBrightness(dev, value, adapter) {
+    dev._want = { value, until: Date.now() + 9000 };
+    clearTimeout(dev._wantT);
+    dev._wantT = setTimeout(async () => {
+      try {
+        const target = dev.parentId ? this.devices.get(dev.parentId) || dev : dev;
+        await this.refresh(target, true);
+        const w = dev._want;
+        if (w && w.value === value && dev._raw != null && Math.abs(dev._raw - value) > 3) {
+          await adapter.action(dev, 'brightness', value, this.ctx(dev));
+          w.until = Date.now() + 5000;
+        }
+      } catch (e) { /* the next normal poll will show the truth */ }
+      this.emit('change', dev);
+    }, 2500);
+    if (dev._wantT.unref) dev._wantT.unref();
   }
 
   // A quick command with no state refresh afterwards (used by effects that change colour every second).
