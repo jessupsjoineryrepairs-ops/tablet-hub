@@ -22,6 +22,7 @@
   var chunks = [], totalSamples = 0, sampleRate = 16000; // ring buffer of recent audio
   var started = false, freeWaiting = null, pending = null, pendingTimer = null;
   var cloudOk = true; // set false for a few minutes if the cloud service fails, so the offline recogniser takes over
+  var BLK = 2048; // audio block size: small blocks notice the end of a phrase sooner
   var AGC_MAX = 40, agc = { gain: 4, peak: 0.02 }; // microphone lift: up to 40 times: the tablet microphone is very quiet
   var watch = null;
   var QUIET_MS = 650; // this much quiet ends a command
@@ -32,7 +33,7 @@
     if (cb.onState) try { cb.onState(status()); } catch (e) {}
   }
   var evlog = [];
-  function note(m) { evlog.push(new Date().toTimeString().slice(0, 8) + ' ' + String(m).slice(0, 160)); if (evlog.length > 16) evlog.shift(); }
+  function note(m) { evlog.push(new Date().toTimeString().slice(0, 8) + ' ' + String(m).slice(0, 160)); if (evlog.length > 60) evlog.shift(); }
   function diag() {
     return { log: evlog.slice(), at: Date.now(), state: st.state, error: st.error || null, heard: st.heard || null, wakeInfo: st.wakeInfo || null, mode: mode,
       probes: st.probes || 0, vadFloor: Math.round(vad.floor * 1000) / 1000, rate: sampleRate, ctx: ctx && ctx.state, blocks: blocks, lastBlockAgoMs: lastBlockAt ? Date.now() - lastBlockAt : null,
@@ -119,7 +120,7 @@
       sampleRate = ctx.sampleRate;
       makeGrammarRecogniser();
       source = ctx.createMediaStreamSource(stream);
-      node = ctx.createScriptProcessor(4096, 1, 1);
+      node = ctx.createScriptProcessor(BLK, 1, 1);
       node.onaudioprocess = function (ev) {
         lastBlockAt = Date.now(); blocks++;
         if (paused || Date.now() < muteUntil || !grammarRec) return;
@@ -301,9 +302,9 @@
     if (pk > thr) { vad.run++; vad.quiet = 0; if (vad.run >= 1) vad.speaking = true; }
     else {
       vad.floor += (pk - vad.floor) * 0.05;
-      if (vad.speaking && ++vad.quiet >= 2) {
-        var secs = Math.min(5, (vad.run + vad.quiet + 1) * 4096 / sampleRate);
-        var ok = vad.run >= 1 && vad.run * 4096 / sampleRate <= 6.5;
+      if (vad.speaking && ++vad.quiet >= 3) {
+        var secs = Math.min(5, (vad.run + vad.quiet + 1) * BLK / sampleRate);
+        var ok = vad.run >= 2 && vad.run * BLK / sampleRate <= 6.5;
         vad.speaking = false; vad.run = 0; vad.quiet = 0;
         if (ok) { if ((mode === 'wake' || mode === 'answer') && Date.now() < modeUntil + 1500) commandAudio(Math.max(1.5, secs)); else { if (mode !== 'idle' && mode !== 'collect' && Date.now() > modeUntil) mode = 'idle'; probeAudio(Math.max(2, secs)); } }
       } else if (!vad.speaking) vad.run = 0;
@@ -380,7 +381,7 @@
         return;
       }
       st.wakeInfo = 'Cloud heard "' + ct + '" → woke'; note('wake via cloud, heard "' + ct + '"' + info);
-      lastWakeAt = Date.now();
+      lastWakeAt = Date.now(); wakeExtends = 0;
       if (cb.onWake) cb.onWake();
       if (rest) return collect(rest, [], false, cfg.name);
       mode = 'wake'; modeUntil = lastWakeAt + FOLLOW_MS; setState('heard', {});
@@ -522,9 +523,22 @@
     setTimeout(function () { if (!done) { done = true; deliver(cmd); } }, 4000);
   }
 
+  // One-word commands that mean something on their own.
+  var ONE_WORD = /^(stop|cancel|yes|no|yeah|yep|nope|pause|play|resume|next|skip|mute|unmute|help|time|date|louder|quieter|warmer|cooler|brighter|dimmer)$/;
+  var wakeExtends = 0;
   function deliver(cmd) {
-    cmd = words(cmd); note('deliver: "' + cmd + '"');
-    if (!cmd) { setState('listening'); return; }
+    cmd = words(cmd);
+    // "Hey Nova" said again (or a bit of it) is not a command: take it off, and ignore what's left if it is nothing.
+    var prev;
+    do { prev = cmd; cmd = cmd.replace(/^(?:(?:hey|hay|hi|hello|ok|okay|a)\s+)?(?:nova|novo|nover|novah|no va|hang\s*over)\b\s*/, '').replace(/^(?:hey|hay|hi|hello|ok|okay)$/, ''); } while (cmd !== prev && cmd);
+    note('deliver: "' + cmd + '"');
+    if (!cmd || (cmd.split(' ').length === 1 && !ONE_WORD.test(cmd))) {
+      // Nothing usable yet: stay quietly listening for the real command (a couple of times, then give up).
+      if (cmd) note('ignored fragment "' + cmd + '"');
+      if (wakeExtends < 2) { wakeExtends++; mode = 'wake'; modeUntil = Date.now() + FOLLOW_MS; setState('heard'); } else setState('listening');
+      return;
+    }
+    wakeExtends = 0;
     setState('thinking');
     if (cb.onCommand) cb.onCommand(cmd);
   }
