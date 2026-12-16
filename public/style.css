@@ -1498,3 +1498,5 @@ body.on-home .t-ring .tr-mid b { font-size: 48px; }
 .wdg .wrow.on i { background: #fff; color: #2a1450; }
 
 .wdg { touch-action: none; } /* so a finger drag moves the widget instead of being taken over as a scroll */
+
+.netclients { max-height: 38vh; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 14px; }
