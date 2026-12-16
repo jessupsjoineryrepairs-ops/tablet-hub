@@ -1348,3 +1348,9 @@ body.night .wd-ring { stroke: rgba(167,155,255,.6); }
 .sheet.wx-full .st-wind .w-dial { flex: 0 0 auto; width: 100%; max-width: min(100%, 52vh); height: auto; aspect-ratio: 1 / 1; }
 @media (max-width: 1100px) { .w-dialwrap { height: auto; } }
 .home-right { width: 390px; }
+
+/* Home weather: no box around the whole thing, just see-through over the photo */
+.home-right .weather-card, body.night .home-right .weather-card { background: transparent !important; border: 0 !important; box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; --ink: #fff; --muted: rgba(255,255,255,.8); --line: rgba(255,255,255,.25); color: #fff; text-shadow: 0 1px 8px rgba(0,0,0,.55); }
+.home-right .weather-card h3 { color: #fff; }
+.home-right .weather-card .w-grid > div { background: rgba(10,14,40,.38); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.home-right .weather-card .w-grid b, .home-right .weather-card .w-side b { color: #fff; }
