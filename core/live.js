@@ -17,7 +17,7 @@ const store = require('./store');
 
 const DIR = path.join(path.dirname(store.FILE), 'live');
 const IDLE_MS = Number(process.env.HUB_LIVE_IDLE_MS) || 25000; // stop a camera shortly after nobody is watching: each one is a video encoder on a small tablet
-const MAX_STREAMS = Number(process.env.HUB_LIVE_MAX) || 4;
+const MAX_STREAMS = Number(process.env.HUB_LIVE_MAX) || 6;
 const LOW_MEM_MB = Number(process.env.HUB_LIVE_LOW_MEM_MB) || 150;
 function freeMemMB() { try { const m = /MemAvailable:\s+(\d+) kB/.exec(require('fs').readFileSync('/proc/meminfo', 'utf8')); return m ? Math.round(Number(m[1]) / 1024) : null; } catch (e) { return null; } }
 const READY_WAIT_MS = 20000;
@@ -77,10 +77,10 @@ class Live extends EventEmitter {
     const key = safe(devId) + '/' + quality;
     let s = this.streams.get(key);
     if (!s) {
-      if (this.streams.size >= MAX_STREAMS) this._stopOldest();
+      if (this.streams.size >= MAX_STREAMS) this._stopOldest(8000);
       // Short of memory: make room by stopping the oldest camera first, so Android doesn't kill the whole hub for it.
       const mem = freeMemMB();
-      if (mem != null && mem < LOW_MEM_MB && this.streams.size > 0) this._stopOldest();
+      if (mem != null && mem < LOW_MEM_MB && this.streams.size > 0) this._stopOldest(8000);
       s = { key, devId, quality, dir: path.join(DIR, safe(devId), quality), state: 'starting', error: null, seen: Date.now(), tries: 0, proc: null, ready: null };
       this.streams.set(key, s);
       this._start(s);
@@ -249,9 +249,11 @@ class Live extends EventEmitter {
     }
   }
 
-  _stopOldest() {
+  // Make room by stopping the stream nobody has fetched for longest, but never one still being watched (idle under idleMs):
+  // stopping those made cameras on the same page evict each other, so none ever started.
+  _stopOldest(idleMs) {
     const oldest = [...this.streams.values()].sort((a, b) => a.seen - b.seen)[0];
-    if (oldest) this._stop(oldest);
+    if (oldest && Date.now() - oldest.seen >= (idleMs || 0)) this._stop(oldest);
   }
 
   _reap() {
