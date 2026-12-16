@@ -1805,23 +1805,29 @@
     if (devs.length) h += '<span class="schip ' + (need ? 'warn' : 'ok') + '"><i></i>' + (need ? need + ' need attention' : 'All devices OK') + '</span>';
     el.innerHTML = h;
   }
-  // Compass dial like the Holman console: ring with N/E/S/W, a marker where the wind is coming from, speed in the middle, gust underneath.
+  // Compass dial like the Holman console: glowing ring, 36 ticks, N/E/S/W plus the in-between points, a lit arc and arrow where the wind is coming from, speed in the middle, gust underneath.
   function windDial(d, u) {
-    var dir = d.windDir, cx = 60, cy = 60, R = 50, mk = '';
+    var dir = d.windDir, cx = 60, cy = 60, R = 50, mk = '', i;
+    function P(deg, r) { var q = (deg - 90) * Math.PI / 180; return [cx + Math.cos(q) * r, cy + Math.sin(q) * r]; }
     if (dir != null) {
-      var a = (dir - 90) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
-      var tip = [cx + ca * (R - 2), cy + sa * (R - 2)], b1 = [cx + Math.cos(a + 0.22) * (R + 9), cy + Math.sin(a + 0.22) * (R + 9)], b2 = [cx + Math.cos(a - 0.22) * (R + 9), cy + Math.sin(a - 0.22) * (R + 9)];
-      mk = '<polygon points="' + tip.join(',') + ' ' + b1.join(',') + ' ' + b2.join(',') + '" class="wd-mark"/>';
+      var s0 = P(dir - 16, R), s1 = P(dir + 16, R);
+      var tip = P(dir, R - 4), b1 = P(dir + 7, R + 10), b2 = P(dir - 7, R + 10);
+      mk = '<path d="M' + s0.join(' ') + ' A' + R + ' ' + R + ' 0 0 1 ' + s1.join(' ') + '" class="wd-arc"/>' +
+        '<polygon points="' + tip.join(',') + ' ' + b1.join(',') + ' ' + b2.join(',') + '" class="wd-mark"/>';
     }
     var lab = [['N', 0], ['E', 90], ['S', 180], ['W', 270]].map(function (l) {
-      var q = (l[1] - 90) * Math.PI / 180; return '<text x="' + (cx + Math.cos(q) * (R - 11)).toFixed(1) + '" y="' + (cy + Math.sin(q) * (R - 11) + 4).toFixed(1) + '" text-anchor="middle" class="wd-lab">' + l[0] + '</text>';
+      var q = P(l[1], R - 13); return '<text x="' + q[0].toFixed(1) + '" y="' + (q[1] + 4).toFixed(1) + '" text-anchor="middle" class="wd-lab' + (l[0] === 'N' ? ' n' : '') + '">' + l[0] + '</text>';
+    }).join('') + [['NE', 45], ['SE', 135], ['SW', 225], ['NW', 315]].map(function (l) {
+      var q = P(l[1], R - 12); return '<text x="' + q[0].toFixed(1) + '" y="' + (q[1] + 2.5).toFixed(1) + '" text-anchor="middle" class="wd-lab2">' + l[0] + '</text>';
     }).join('');
     var ticks = '';
-    for (var i = 0; i < 16; i++) { var q2 = i * Math.PI / 8; ticks += '<line x1="' + (cx + Math.cos(q2) * (R - 3)).toFixed(1) + '" y1="' + (cy + Math.sin(q2) * (R - 3)).toFixed(1) + '" x2="' + (cx + Math.cos(q2) * R).toFixed(1) + '" y2="' + (cy + Math.sin(q2) * R).toFixed(1) + '" class="wd-tick"/>'; }
-    return '<div class="w-dial" data-wx="gust"><svg viewBox="-10 -10 140 140"><circle cx="60" cy="60" r="' + R + '" class="wd-ring"/>' + ticks + lab + mk +
+    for (i = 0; i < 36; i++) { var big = i % 9 === 0, o = P(i * 10, R), n = P(i * 10, R - (big ? 6 : i % 3 === 0 ? 4.5 : 2.5)); ticks += '<line x1="' + n[0].toFixed(1) + '" y1="' + n[1].toFixed(1) + '" x2="' + o[0].toFixed(1) + '" y2="' + o[1].toFixed(1) + '" class="wd-tick' + (big ? ' big' : '') + '"/>'; }
+    return '<div class="w-dial" data-wx="gust"><svg viewBox="-3 -3 126 126"><defs><radialGradient id="wdg" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#1b2a5e" stop-opacity=".9"/><stop offset=".75" stop-color="#241a5a" stop-opacity=".55"/><stop offset="1" stop-color="#5b4de0" stop-opacity=".35"/></radialGradient></defs>' +
+      '<circle cx="60" cy="60" r="' + (R + 5) + '" class="wd-halo"/><circle cx="60" cy="60" r="' + R + '" class="wd-ring"/>' +
+      '<circle cx="60" cy="60" r="27" class="wd-core"/><g class="wd-sweep"><path d="M60 60 L60 12 A48 48 0 0 1 80 16 Z" class="wd-beam"/></g>' + ticks + lab + mk +
       '<text x="60" y="64" text-anchor="middle" class="wd-spd">' + (d.wind != null ? r1(d.wind) : '–') + '</text>' +
-      '<text x="60" y="78" text-anchor="middle" class="wd-unit">' + esc(u.wind || '') + '</text>' +
-      '<text x="60" y="90" text-anchor="middle" class="wd-gust">' + (d.gust != null ? 'gust ' + Math.round(d.gust) : '') + '</text></svg></div>';
+      '<text x="60" y="75" text-anchor="middle" class="wd-unit">' + esc(u.wind || '') + '</text>' +
+      '<text x="60" y="87" text-anchor="middle" class="wd-gust">' + (d.gust != null ? 'gust ' + Math.round(d.gust) : '') + '</text></svg></div>';
   }
   function renderWeather() {
     renderChips();
@@ -1835,8 +1841,9 @@
     var f = d.forecast || {}, u = d.units || {};
     var ic = f.icon === 'clear' && f.night ? 'night' : f.icon || 'partly';
     var h = '<div class="w-now"><div class="w-temp" data-wx="temp">' + (d.temp != null ? Math.round(d.temp) : '–') + '<small>' + esc(u.temp || '°') + '</small></div>' +
-      '<div class="w-side" data-wx="temp">' + (f.high != null || f.low != null ? 'High <b>' + (f.high != null ? Math.round(f.high) + '°' : '–') + '</b><br>Low <b>' + (f.low != null ? Math.round(f.low) + '°' : '–') + '</b><br>' : '') +
-      (d.feelsLike != null ? 'Feels like ' + Math.round(d.feelsLike) + '°' : '') + '</div>' + windDial(d, u) + '</div>';
+      '<div class="w-side" data-wx="temp">' + (f.high != null || f.low != null ? 'High <b>' + (f.high != null ? Math.round(f.high) + '°' : '–') + '</b> · Low <b>' + (f.low != null ? Math.round(f.low) + '°' : '–') + '</b><br>' : '') +
+      (d.feelsLike != null ? 'Feels like ' + Math.round(d.feelsLike) + '°' : '') + '</div></div>' +
+      '<div class="w-dialwrap">' + windDial(d, u) + '</div>';
     h += '<div class="w-grid">' +
       '<div data-wx="today" class="w-today"><span class="w-ic">' + (WICON[ic] || WICON.cloud) + '</span><b>' + esc(f.text || 'Today') + '</b>' + (f.rainChance != null ? f.rainChance + '% rain' : 'Forecast') + '</div>' +
       '<div data-wx="rain"><b>' + r1(d.rainToday) + ' ' + esc(u.rain || '') + '</b>Rain today</div>' +
@@ -1862,7 +1869,7 @@
     if (metric === 'today') metric = 'station';
     closeSheets();
     state.sheetMode = 'wx'; state.openId = '_'; state.wx = { metric: metric, points: null };
-    $('sheet').className = 'sheet';
+    $('sheet').className = 'sheet wx-full';
     renderWx();
     loadWx();
     liveTimer = setInterval(loadWx, 60000);
@@ -1929,16 +1936,29 @@
     var uv = wd.uv != null ? Math.round(wd.uv) : null;
     var uvCol = uv == null ? '#888' : uv < 3 ? '#4cd964' : uv < 6 ? '#ffd60a' : uv < 8 ? '#ff9f0a' : '#ff453a';
     function box(label, body, cls) { return '<div class="st-box ' + (cls || '') + '"><span class="st-l">' + label + '</span>' + body + '</div>'; }
-    var g = '<div class="st-grid">' +
-      box('OUT', '<div class="st-big">' + r1(wd.temp) + '<small>' + esc(u.temp || '°') + '</small></div><div class="st-hum">' + (wd.humidity != null ? Math.round(wd.humidity) : '–') + '<small>%</small></div><div class="st-sub">' + (hiT != null ? 'High ' + r1(hiT) + '° · Low ' + r1(loT) + '°' : '') + '</div>', 'st-out') +
-      box('WIND', windDial(wd, u) + '<div class="st-sub">' + (wd.windDir != null ? COMPASS[Math.round(wd.windDir / 45) % 8] + ' ' + Math.round(wd.windDir) + '°' : '') + (peakG != null ? ' · top gust today ' + r1(peakG) + ' ' + esc(u.wind || '') : '') + '</div>', 'st-wind') +
-      box('FORECAST', '<div class="st-ficon">' + (WICON[ic] || WICON.cloud) + '</div><div class="st-sub">' + esc(f.text || '') + (f.rainChance != null ? ' · ' + f.rainChance + '% rain' : '') + '</div>', 'st-fc') +
-      box('FEELS LIKE', '<div class="st-big teal">' + r1(wd.feelsLike != null ? wd.feelsLike : wd.temp) + '<small>' + esc(u.temp || '°') + '</small></div>', '') +
-      box('UV INDEX', '<div class="st-big" style="color:' + uvCol + '">' + (uv != null ? uv : '–') + '</div><div class="st-sub">' + (wd.solar != null ? Math.round(wd.solar) + ' W/m²' : '') + '</div>', '') +
-      box('BARO', '<div class="st-big sm">' + r1(wd.pressure) + '<small>' + pu + '</small></div>', '') +
+    var hum = wd.humidity != null ? Math.round(wd.humidity) : null;
+    var uvPct = uv == null ? 0 : Math.min(100, uv / 12 * 100);
+    var uvTxt = uv == null ? '' : uv < 3 ? 'Low' : uv < 6 ? 'Moderate' : uv < 8 ? 'High' : uv < 11 ? 'Very high' : 'Extreme';
+    var sunPct = 0;
+    if (sun) sunPct = Math.max(0, Math.min(1, (now - sun.rise) / (sun.set - sun.rise)));
+    var sx = 10 + sunPct * 100, sy = 60 - Math.sin(sunPct * Math.PI) * 50;
+    var tNow = wd.temp != null ? wd.temp : 0;
+    var heat = tNow < 8 ? 'cold' : tNow < 18 ? 'cool' : tNow < 27 ? 'mild' : 'hot';
+    var skyCls = f.icon === 'rain' || f.icon === 'storm' ? 'rain' : f.icon === 'snow' ? 'snow' : f.night ? 'night' : f.icon === 'cloud' || f.icon === 'fog' ? 'cloud' : 'clear';
+    var drops = '';
+    if (skyCls === 'rain' || (wd.rainRate && wd.rainRate > 0)) for (var di = 0; di < 26; di++) drops += '<i style="left:' + (di * 4 + (di * 7) % 5) + '%;animation-delay:-' + ((di * 37) % 100) / 50 + 's;animation-duration:' + (0.7 + (di % 5) * 0.12) + 's"></i>';
+    var g = '<div class="st-sky st-' + skyCls + '"><div class="st-rain">' + drops + '</div></div>' +
+      '<div class="st-grid">' +
+      '<div class="st-box st-hero ' + heat + '" data-wx="temp"><span class="st-l">OUTSIDE</span>' +
+        '<div class="st-hero-top"><div class="st-ficon">' + (WICON[ic] || WICON.cloud) + '</div><div class="st-big xl">' + r1(wd.temp) + '<small>' + esc(u.temp || '°') + '</small></div></div>' +
+        '<div class="st-fcast">' + esc(f.text || '') + (f.rainChance != null ? ' · ' + f.rainChance + '% chance of rain' : '') + '</div>' +
+        '<div class="st-hl"><span><em>HIGH</em>' + (hiT != null ? r1(hiT) : (f.high != null ? Math.round(f.high) : '–')) + '°</span><span><em>LOW</em>' + (loT != null ? r1(loT) : (f.low != null ? Math.round(f.low) : '–')) + '°</span><span><em>FEELS</em>' + r1(wd.feelsLike != null ? wd.feelsLike : wd.temp) + '°</span></div></div>' +
+      box('WIND', windDial(wd, u) + '<div class="st-sub">' + (wd.windDir != null ? COMPASS[Math.round(wd.windDir / 45) % 8] + ' · ' + Math.round(wd.windDir) + '°' : '') + (peakG != null ? ' · top gust today ' + r1(peakG) + ' ' + esc(u.wind || '') : '') + '</div>', 'st-wind') +
+      box('HUMIDITY', '<div class="st-big sm blue">' + (hum != null ? hum : '–') + '<small>%</small></div><div class="st-bar"><b style="width:' + (hum || 0) + '%"></b></div>', '') +
+      box('UV INDEX', '<div class="st-big sm" style="color:' + uvCol + '">' + (uv != null ? uv : '–') + '</div><div class="st-bar uv"><b style="left:' + uvPct + '%"></b></div><div class="st-sub">' + uvTxt + (wd.solar != null ? ' · ' + Math.round(wd.solar) + ' W/m²' : '') + '</div>', '') +
+      box('PRESSURE', '<div class="st-big sm">' + r1(wd.pressure) + '<small>' + pu + '</small></div>', '') +
       box('RAIN TODAY', '<div class="st-big sm blue">' + r1(wd.rainToday) + '<small>' + esc(u.rain || '') + '</small></div><div class="st-sub">' + (wd.rainRate ? 'Raining now: ' + r1(wd.rainRate) + ' ' + esc(u.rain || '') + '/h' : 'Dry now') + '</div>', '') +
-      box('TIME', '<div class="st-big sm">' + hm(now) + '</div><div class="st-sub">' + now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) + '</div>', '') +
-      box('SUN', sun ? '<div class="st-sub big">↑ ' + hm(sun.rise) + '<br>↓ ' + hm(sun.set) + '</div>' : '<div class="st-sub">–</div>', '') +
+      box('SUN', sun ? '<svg viewBox="0 0 120 70" class="st-sun"><path d="M10 60 Q60 -40 110 60" class="st-sunpath"/><circle cx="' + sx.toFixed(1) + '" cy="' + sy.toFixed(1) + '" r="6" class="st-sundot"/><line x1="4" y1="60" x2="116" y2="60" class="st-sunhor"/></svg><div class="st-sub">↑ ' + hm(sun.rise) + ' &nbsp; ↓ ' + hm(sun.set) + '</div>' : '<div class="st-sub">–</div>', 'st-sunbox') +
       '</div>';
     return h + g + '<div class="st-note">Tap a tab above for today\'s chart. Updates about once a minute, as fast as the station reports to Weather Underground.</div>';
   }
