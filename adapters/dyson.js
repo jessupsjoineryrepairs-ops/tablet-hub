@@ -272,6 +272,7 @@ module.exports = {
   label: 'Dyson',
   account: true,
   keepDevicesOnDisconnect: true,
+  autoCode: true, // the hub reads the emailed code from Gmail itself (see server.js)
   scanAfterLogin: true,
   mdnsServices: ['_dyson_mqtt._tcp.local'],
   refreshWhileUnpaired: true,
@@ -313,7 +314,7 @@ module.exports = {
       const enc = ((d.connectedConfiguration || d.ConnectedConfiguration || {}).mqtt || (d.connectedConfiguration || d.ConnectedConfiguration || {}).MQTT || {});
       const cred = enc.localBrokerCredentials || enc.LocalBrokerCredentials;
       if (!serial || !cred) continue;
-      try { keys[String(serial).toUpperCase()] = { pass: decryptCredentials(cred), model: d.model || d.Model || null, name: d.name || d.Name || null, type: d.productType || d.ProductType || null }; } catch (e) { /* not a fan we can use */ }
+      try { keys[String(serial).toUpperCase()] = { pass: decryptCredentials(cred), root: enc.mqttRootTopicLevel || enc.MqttRootTopicLevel || null, model: d.model || d.Model || null, name: d.name || d.Name || null, type: d.productType || d.ProductType || null }; } catch (e) { /* not a fan we can use */ }
     }
     pending = null;
     valaRoom(); // make the room now, so it's there even before the fan is found
@@ -355,7 +356,8 @@ module.exports = {
     if (k) {
       dev.config = Object.assign({}, dev.config, { mqttPass: k.pass });
       // The Dyson account knows the model exactly; the fan's network name can be ambiguous. The topics start with it.
-      if (!dev.config.typeFound && k.type && String(k.type) !== String(dev.config.type)) { dev.config.type = String(k.type); dev.info = Object.assign({}, dev.info, { link: LINK_TYPES.includes(String(k.type)) }); }
+      if (k.root && !dev.config.typeFound && String(k.root) !== String(dev.config.type)) { dev.config.type = String(k.root); dev.info = Object.assign({}, dev.info, { link: LINK_TYPES.includes(String(k.root)) }); }
+      else if (!dev.config.typeFound && k.type && String(k.type) !== String(dev.config.type)) { dev.config.type = String(k.type); dev.info = Object.assign({}, dev.info, { link: LINK_TYPES.includes(String(k.type)) }); }
       // Earlier versions called it "Dyson fan" or used the name from the Dyson app ("Master bedroom"): it is just "Dyson".
       if (dev.name === k.name || dev.name === 'Dyson fan') dev.name = 'Dyson';
       if (dev.defaultName === k.name || dev.defaultName === 'Dyson fan') dev.defaultName = 'Dyson';
