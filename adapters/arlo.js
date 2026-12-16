@@ -29,6 +29,9 @@ const DESKTOP = { 'sec-ch-ua': BROWSER['sec-ch-ua'], 'sec-ch-ua-mobile': '?0', '
 let lastVia = 'node';
 let agent = net.browserAgent();
 function freshAgent() { try { agent.destroy(); } catch (e) { /* already closed */ } agent = net.browserAgent(); }
+// The last lines the Arlo adapter logged, for /api/arlo/debug (no tokens or passwords are ever logged).
+const recent = [];
+function log(line) { recent.push(new Date().toISOString().slice(11, 19) + ' ' + line); if (recent.length > 60) recent.shift(); console.log(line); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const WRONG_PASSWORD = 'Wrong email or password. Check them (use the ones that work in the Arlo app) and try again.';
 const BLOCKED = 'Arlo\'s bot protection stopped the login before your password was checked, so your password may be fine. Wait 15 minutes, then try once with the email and password that work in the Arlo app.';
@@ -46,7 +49,7 @@ function hubId(arloId) { return 'arlo-' + String(arloId).toLowerCase(); }
 
 function handleMessage(msg) {
   if (!msg || typeof msg !== 'object') return;
-  if (msg.action === 'logout') console.log('[arlo] Arlo says this sign-in was logged out (signed in elsewhere?)');
+  if (msg.action === 'logout') log('[arlo] Arlo says this sign-in was logged out (signed in elsewhere?)');
   const found = [];
   const res = String(msg.resource || '');
   const m = /^(cameras|doorbells|devices)\/(.+)$/.exec(res);
@@ -57,7 +60,7 @@ function handleMessage(msg) {
     const who = String(msg.deviceId || msg.from).split('_').pop();
     if (mq.deviceIds.has(who)) found.push([who, msg.properties]);
   }
-  if (mq.seen < 40) { mq.seen++; console.log('[arlo] event ' + res + (msg.properties ? ' {' + Object.keys(msg.properties).join(',') + '}' : '')); }
+  if (mq.seen < 40) { mq.seen++; log('[arlo] event ' + res + (msg.properties ? ' {' + Object.keys(msg.properties).join(',') + '}' : '')); }
   mq.count++;
   for (const [arloId, props] of found) {
     const id = mq.deviceIds.get(String(arloId)) || hubId(arloId);
@@ -170,7 +173,7 @@ let lastBlock = '';
 function logBlock(r, path) {
   const title = (/<title>([^<]{0,120})<\/title>/i.exec(String(r.body || '')) || [])[1] || '';
   lastBlock = 'via ' + lastVia + ', HTTP ' + r.status + (r.headers['cf-mitigated'] ? ', ' + r.headers['cf-mitigated'] : '');
-  console.log('[arlo] login refused at ' + path + ': HTTP ' + r.status + ', server ' + (r.headers.server || '?') +
+  log('[arlo] login refused at ' + path + ': HTTP ' + r.status + ', server ' + (r.headers.server || '?') +
     ', cf-ray ' + (r.headers['cf-ray'] || '-') + (title ? ', page "' + title.trim() + '"' : ''));
 }
 
@@ -182,7 +185,7 @@ async function authRequest(method, url, opts) {
       const h = Object.assign({}, opts.headers, DESKTOP, { 'User-Agent': DESKTOP_UA });
       lastVia = 'helper';
       return await tlsfetch.request(method, url, Object.assign({}, opts, { headers: h }));
-    } catch (e) { lastVia = 'node (helper failed: ' + e.message + ')'; console.log('[arlo] tls helper failed: ' + e.message); }
+    } catch (e) { lastVia = 'node (helper failed: ' + e.message + ')'; log('[arlo] tls helper failed: ' + e.message); }
   } else lastVia = 'node (no helper for ' + process.arch + ')';
   return net.request(method, url, Object.assign({ agent }, opts));
 }
@@ -228,7 +231,7 @@ async function api(method, path, body, extra) {
   if (r.status === 401 || (j && j.meta && (j.meta.code === 401 || j.meta.error === 9204))) {
     // One refused call (an optional one, or a blip) must not throw the sign-in away: only several in a row do.
     authFails++;
-    console.log('[arlo] ' + path.split('?')[0] + ' refused the saved sign-in (' + authFails + ' in a row)');
+    log('[arlo] ' + path.split('?')[0] + ' refused the saved sign-in (' + authFails + ' in a row)');
     if (authFails >= 4) { a.token = null; store.save(); authFails = 0; }
     const e = new Error('Arlo login has expired. Connect Arlo again in Settings.'); e.loggedOut = true; throw e;
   }
@@ -263,10 +266,10 @@ async function keepalive() {
   lastKeepalive = Date.now();
   const exp = tokenExpiry(a.token);
   if (exp && !a.tokenExp) { a.tokenExp = exp; store.save(); }
-  console.log('[arlo] keepalive; sign-in ends ' + (exp ? new Date(exp).toISOString() : 'at an unknown time'));
+  log('[arlo] keepalive; sign-in ends ' + (exp ? new Date(exp).toISOString() : 'at an unknown time'));
   const r = await auth('GET', '/api/validateAccessToken?data=' + Math.floor(Date.now() / 1000)).catch(e => ({ err: e.message }));
-  if (r && r.err) console.log('[arlo] keepalive: ' + r.err);
-  else if (r && r.token && r.token !== a.token) { a.token = r.token; store.save(); console.log('[arlo] sign-in renewed'); }
+  if (r && r.err) log('[arlo] keepalive: ' + r.err);
+  else if (r && r.token && r.token !== a.token) { a.token = r.token; store.save(); log('[arlo] sign-in renewed'); }
 }
 
 async function finishLogin() {
@@ -294,7 +297,7 @@ function normMqtt(u) {
 async function refreshMqttUrl() {
   try {
     const sess = await api('GET', '/hmsweb/users/session/v3');
-    if (sess && sess.mqttUrl) { const a = arloData(); const n = normMqtt(sess.mqttUrl); if (n && n !== a.mqttUrl) { a.mqttUrl = n; store.save(); console.log('[arlo] event server: ' + n); return true; } }
+    if (sess && sess.mqttUrl) { const a = arloData(); const n = normMqtt(sess.mqttUrl); if (n && n !== a.mqttUrl) { a.mqttUrl = n; store.save(); log('[arlo] event server: ' + n); return true; } }
   } catch (e) { /* keep what we have */ }
   return false;
 }
@@ -312,17 +315,17 @@ async function relogin(why) {
   const keep = { token: a.token, tokenAt: a.tokenAt, userId: a.userId };
   try {
     const pw = Buffer.from(a.cred.pw, 'base64').toString('utf8');
-    const r = await adapter.login({ email: a.cred.email, password: pw });
-    if (r && r.step === 'done') { console.log('[arlo] signed in again by itself (' + why + ')'); return true; }
-    console.log('[arlo] sign-in again needs a code; reading it from Gmail');
+    const r = await adapter.login({ email: a.cred.email, password: pw }, { keep: true });
+    if (r && r.step === 'done') { log('[arlo] signed in again by itself (' + why + ')'); return true; }
+    log('[arlo] sign-in again needs a code; reading it from Gmail');
     const since = Date.now() - 20000;
     for (let i = 0; i < 8 && adapter.fetchCode; i++) {
       await sleep(i ? 8000 : 4000);
-      const code = await adapter.fetchCode(since).catch((e) => { console.log('[arlo] reading the code from Gmail failed: ' + e.message); return null; });
-      if (code) { await adapter.verify(code); console.log('[arlo] signed in again with the emailed code'); return true; }
+      const code = await adapter.fetchCode(since).catch((e) => { log('[arlo] reading the code from Gmail failed: ' + e.message); return null; });
+      if (code) { await adapter.verify(code); log('[arlo] signed in again with the emailed code'); return true; }
     }
-    console.log('[arlo] no code found in Gmail; leaving it');
-  } catch (e) { console.log('[arlo] sign-in again failed: ' + e.message); }
+    log('[arlo] no code found in Gmail; leaving it');
+  } catch (e) { log('[arlo] sign-in again failed: ' + e.message); }
   finally {
     relogging = false;
     const b = arloData();
@@ -347,11 +350,12 @@ const adapter = module.exports = {
 
   isConnected() { return !!arloData().token; },
 
-  async login(fields) {
+  async login(fields, opts) {
     const f = fields || {};
     if (!f.email || !f.password) throw new Error('Enter your Arlo email and password');
     const a = arloData();
-    a.token = null; a.pendingToken = null;
+    if (!(opts && opts.keep)) a.token = null;
+    a.pendingToken = null;
     a.pendingCred = { email: String(f.email).trim(), pw: b64(f.password) };
     await warmUp();
     let data;
@@ -425,6 +429,11 @@ const adapter = module.exports = {
     store.save();
   },
 
+  debug() {
+    const a = arloData();
+    return { hasToken: !!a.token, hasLogin: !!a.cred, tokenAgeMin: a.tokenAt ? Math.round((Date.now() - a.tokenAt) / 60000) : null,
+      helper: tlsfetch.available(), arch: process.arch, gmailReader: !!adapter.fetchCode, events: mq.status, eventError: mq.error, recent };
+  },
   events,
   eventStatus() { return { status: mq.status, error: mq.error }; },
   _test: { handleMessage },
@@ -520,7 +529,7 @@ const adapter = module.exports = {
     const r = await api('POST', '/hmsweb/users/devices/startStream', body, { xcloudId: c.xCloudId || '' });
     const url = r && r.url;
     if (!url) {
-      console.log('[arlo] startStream gave no address for ' + (dev.name || c.deviceId) + ': ' + JSON.stringify(r || null).slice(0, 300));
+      log('[arlo] startStream gave no address for ' + (dev.name || c.deviceId) + ': ' + JSON.stringify(r || null).slice(0, 300));
       throw new Error('Arlo didn\'t start the stream (the camera may be asleep or offline)');
     }
     return { url: url.replace(/^rtsp:\/\//i, 'rtsps://') };
