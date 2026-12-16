@@ -3910,7 +3910,7 @@
   // If the hub stays unreachable for a while (Android killed Termux), offer a one-tap way back: on an Android tablet the button opens
   // Termux, and opening Termux starts the hub again. The screen then reloads itself as soon as the hub answers.
   (function hubWatch() {
-    var fails = 0, box = null;
+    var fails = 0, box = null, soft = null;
     function show() {
       if (box) return;
       box = document.createElement('div');
@@ -3929,8 +3929,18 @@
       fetch('/health', { cache: 'no-store' }).then(function (r) {
         if (!r.ok) throw new Error('x');
         if (fails >= 3) return location.reload(); // it was down and is back: load the fresh page
-        fails = 0; if (box) { box.remove(); box = null; }
-      }).catch(function () { fails++; if (fails >= 8) show(); }); // about 40 seconds of silence
+        fails = 0; if (box) { box.remove(); box = null; } if (soft) { soft.remove(); soft = null; }
+      }).catch(function () {
+        fails++;
+        // A restart for an update takes up to a minute on this tablet: say so quietly first, and only call it stopped after 90 seconds.
+        if (fails >= 2 && fails < 18 && !soft) {
+          soft = document.createElement('div');
+          soft.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:99997;background:rgba(20,40,90,.92);color:#fff;padding:10px 20px;border-radius:999px;font:600 16px system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.4)';
+          soft.textContent = 'Updating… back in a moment';
+          document.body.appendChild(soft);
+        }
+        if (fails >= 18) { if (soft) { soft.remove(); soft = null; } show(); }
+      });
     }, 5000);
   })();
   // "Version abc1234 · updated 5 min ago · last check 8 s ago" (or what went wrong).
