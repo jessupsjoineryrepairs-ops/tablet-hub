@@ -64,11 +64,13 @@
       if (m.fanLevels && m.fanLevels.length) h += '<div class="ncard-chips">' + m.fanLevels.map(function (f) { return '<button data-ncard-fan="' + esc(f) + '" class="' + (s.fanLevel === f ? 'sel' : '') + '">Fan ' + esc(f) + '</button>'; }).join('') + '</div>';
     } else if (has(d, 'brightness')) {
       var b = s.on === false ? 0 : (s.brightness || 50);
-      h += '<div class="ndial-wrap" data-dial="brightness">' + dialHtml({ min: 1, max: 100, value: Math.max(1, b), big: s.on === false ? 'Off' : b + '%', small: 'Brightness' }) + '</div>';
+      if (held && held.id === cur && held.kind === 'brightness' && Date.now() < held.until) b = held.value; // what you just set, not the lamp's in-between readings
+      h += '<div class="ndial-wrap" data-dial="brightness">' + dialHtml({ min: 1, max: 100, value: Math.max(1, b), big: (s.on === false && !(held && held.id === cur && Date.now() < held.until)) ? 'Off' : b + '%', small: 'Brightness' }) + '</div>';
       if (has(d, 'color')) h += '<div class="ncard-sw">' + U.COLORS.map(function (c) { return '<button style="background:' + c + '" data-ncard-color="' + c + '" class="' + (s.color === c ? 'sel' : '') + '" aria-label="' + c + '"></button>'; }).join('') + '</div>';
       if (has(d, 'effects') && s.effects && s.effects.length) h += '<div class="ncard-chips">' + s.effects.map(function (e) { return '<button data-ncard-fx="' + esc(e.id) + '" class="' + (s.effect === e.id ? 'sel' : '') + '">' + esc(e.name) + '</button>'; }).join('') + '</div>';
     } else if (has(d, 'volume')) {
       var v = s.volume || 0;
+      if (held && held.id === cur && held.kind === 'volume' && Date.now() < held.until) v = held.value;
       h += '<div class="ndial-wrap" data-dial="volume">' + dialHtml({ min: 0, max: 100, value: v, big: String(v), small: 'Volume' }) + '</div>';
       if (has(d, 'playpause')) h += '<div class="ncard-row"><button data-ncard-play="' + (s.playing ? 'pause' : 'play') + '">' + (s.playing ? 'Pause' : 'Play') + '</button>' + (has(d, 'next') ? '<button data-ncard-play="next">Next</button>' : '') + '</div>';
     }
@@ -89,7 +91,7 @@
   ['pointerdown', 'pointermove', 'touchstart', 'input', 'click'].forEach(function (ev) { card.addEventListener(ev, function () { lastPoke = Date.now(); poke(); }, { passive: true }); });
 
   // Dial dragging
-  var drag = null, lastSend = 0;
+  var drag = null, lastSend = 0, held = null;
   card.addEventListener('pointerdown', function (e) {
     var svg = e.target.closest && e.target.closest('.ndial');
     if (!svg) return;
@@ -119,7 +121,19 @@
     var d = drag; drag = null; dragging = false;
     if (d.value == null) return;
     if (d.kind === 'temp') act(cur, 'climate', { targetTemperature: d.value });
-    else slideSend(cur, d.kind, d.value);
+    else {
+      slideSend(cur, d.kind, d.value);
+      // Lamps report in-between values while they fade, and can drop an overlapping command. Remember what was asked
+      // for, show it, and make sure the lamp really ends up there (checked twice, resent only if it's off).
+      var id = cur, kind = d.kind, want = d.value;
+      held = { id: id, kind: kind, value: want, until: Date.now() + 7000 };
+      [1600, 4200].forEach(function (ms) {
+        setTimeout(function () {
+          var dv = state.devices[id], got = dv && dv.state ? (kind === 'brightness' ? dv.state.brightness : dv.state.volume) : null;
+          if (held && held.id === id && held.value === want && (got == null || Math.abs(got - want) > 3)) slideSend(id, kind, want);
+        }, ms);
+      });
+    }
   }
   card.addEventListener('pointerup', end);
   card.addEventListener('pointercancel', end);
