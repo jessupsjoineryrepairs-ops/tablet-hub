@@ -2953,9 +2953,9 @@
   var W_SIZES = [['s', 'Small', 'square'], ['w', 'Wide', '2 across'], ['l', 'Large', 'big, lists its devices']];
   function widgetDevs(w) { return (w.devices || []).map(function (id) { return state.devices[id]; }).filter(Boolean); }
   function widgetOn(w) { return w.tap === 'devices' && widgetDevs(w).some(isOn); }
-  var wDrag = null;
+  var wDrag = null, wPress = false;
   function renderWidgets() {
-    var el = $('homeWidgets'); if (!el || wDrag) return;
+    var el = $('homeWidgets'); if (!el || wDrag || wPress) return; // not while a finger is down on one: a redraw would pull it from under the finger
     var list = state.settings.widgets || [];
     el.innerHTML = list.map(function (w) {
       var on = widgetOn(w), devs = widgetDevs(w), n = devs.filter(isOn).length;
@@ -3005,15 +3005,17 @@
     box.addEventListener('pointerdown', function (e) {
       var n = e.target.closest('.wdg'); if (!n || e.button > 0) return;
       var x0 = e.clientX, y0 = e.clientY, id = e.pointerId;
-      clearTimeout(wHold);
+      clearTimeout(wHold); wPress = true;
+      var wid = n.getAttribute('data-wid');
       wHold = setTimeout(function () {
+        n = box.querySelector('[data-wid="' + wid + '"]') || n;
         wDrag = { node: n, id: id, x0: x0, y0: y0, over: null };
         n.classList.add('drag');
         try { n.setPointerCapture(id); } catch (er) {}
-      }, 450);
-      var cancel = function () { clearTimeout(wHold); };
+      }, 380);
+      var cancel = function () { clearTimeout(wHold); if (!wDrag) { wPress = false; setTimeout(renderWidgets, 300); } };
       var mv = function (ev) {
-        if (!wDrag) { if (Math.abs(ev.clientX - x0) > 10 || Math.abs(ev.clientY - y0) > 10) cancel(); return; }
+        if (!wDrag) { if (Math.abs(ev.clientX - x0) > 24 || Math.abs(ev.clientY - y0) > 24) cancel(); return; }
         ev.preventDefault();
         wDrag.node.style.transform = 'translate(' + (ev.clientX - wDrag.x0) + 'px,' + (ev.clientY - wDrag.y0) + 'px)';
         wDrag.x = ev.clientX; wDrag.y = ev.clientY;
@@ -3026,11 +3028,11 @@
         cancel();
         document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
         if (!wDrag) return;
-        var d = wDrag; wDrag = null; wNoClick = Date.now() + 400;
+        var d = wDrag; wDrag = null; wPress = false; wNoClick = Date.now() + 400;
         if (d.x != null) d.over = wNearest(d.node, d.x, d.y); // dropping anywhere works: it goes to the nearest widget's place
         var list = (state.settings.widgets || []).slice(), from = -1, to = -1;
         list.forEach(function (w, i) { if (w.id === d.node.getAttribute('data-wid')) from = i; if (d.over && w.id === d.over.getAttribute('data-wid')) to = i; });
-        if (from >= 0 && to >= 0 && from !== to) { var m = list.splice(from, 1)[0]; list.splice(to, 0, m); state.settings.widgets = list; saveWidgets(list); }
+        if (from >= 0 && to >= 0 && from !== to) { var m = list.splice(from, 1)[0]; list.splice(to, 0, m); state.settings.widgets = list; renderWidgets(); saveWidgets(list); }
         else renderWidgets();
       };
       document.addEventListener('pointermove', mv, { passive: false }); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
