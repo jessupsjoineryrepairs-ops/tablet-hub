@@ -109,6 +109,20 @@ for (const name of Object.keys(adapters)) {
 const photos = new Photos();
 const google = new Google(PUBLIC_PORT);
 // Arlo emails a sign-in code when the hub signs itself back in; read it from Gmail (if Gmail is allowed on the hub) so nobody has to.
+// Same for Dyson's one-time sign-in code.
+adapters.dyson.fetchCode = async (sinceMs) => {
+  if (!google.view().mail.granted) return null;
+  const list = await google.call('GET', '/gmail/v1/users/me/messages?q=' + encodeURIComponent('from:dyson newer_than:1d') + '&maxResults=5');
+  for (const it of (list && list.messages) || []) {
+    const m = await google.call('GET', '/gmail/v1/users/me/messages/' + encodeURIComponent(it.id) + '?format=full');
+    if (Number(m.internalDate) < sinceMs - 60000) continue;
+    let text = String(m.snippet || '');
+    (function walk(x) { if (!x) return; if (x.body && x.body.data) text += ' ' + Buffer.from(x.body.data, 'base64url').toString('utf8').replace(/<[^>]+>/g, ' '); (x.parts || []).forEach(walk); })(m.payload);
+    const c = /\b(\d{6})\b/.exec(text);
+    if (c) return c[1];
+  }
+  return null;
+};
 adapters.arlo.fetchCode = async (sinceMs) => {
   if (!google.view().mail.granted) return null;
   const list = await google.call('GET', '/gmail/v1/users/me/messages?q=' + encodeURIComponent('from:arlo newer_than:1d') + '&maxResults=5');
@@ -453,6 +467,16 @@ const server = http.createServer(async (req, res) => {
         if (m[2] === 'login') {
           const r = await a.login(body.fields || {});
           if (r.step === 'done') device = r.device; else out = { ok: true, step: r.step, message: r.message };
+          // Dyson: the code arrives by email within seconds. If Gmail is connected on the hub, fetch it so nobody has to type it.
+          if (r.step === 'code' && a.autoCode && a.fetchCode) {
+            const since = Date.now() - 2000;
+            for (let i = 0; i < 12 && !device; i++) {
+              await new Promise((ok) => setTimeout(ok, 3500));
+              const code = await a.fetchCode(since).catch(() => null);
+              if (code) { device = await a.verify(code); out = { ok: true, step: 'done' }; }
+              else if (i === 0 && !google.view().mail.granted) break; // Gmail isn't connected: the person types it
+            }
+          }
         } else if (m[2] === 'verify') {
           device = await a.verify(body.code);
         } else {
