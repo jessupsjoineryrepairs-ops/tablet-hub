@@ -27,7 +27,8 @@ class Registry extends EventEmitter {
       id, adapter: s.adapter, kind: s.kind || 'unknown', ip: s.ip, port: s.port,
       name: s.name || s.defaultName || id, defaultName: s.defaultName || s.name,
       room: s.room || '', hidden: !!s.hidden, parentId: s.parentId || null,
-      config: s.config || {}, info: s.info || {}, caps: s.caps || [], state: {},
+      config: s.config || {}, info: s.info || {}, caps: s.caps || [],
+      state: (this.adapters[s.adapter].restoreState && !s.parentId && this.adapters[s.adapter].restoreState()) || {},
       online: false, needs: s.needs || null, lastSeen: s.lastSeen || 0, error: null,
     };
   }
@@ -177,7 +178,9 @@ class Registry extends EventEmitter {
     if (adapter.minRefreshMs && !force && Date.now() - (dev._refreshedAt || 0) < adapter.minRefreshMs) return;
     dev._refreshedAt = Date.now();
     if (dev.needs === 'pair' || dev.needs === 'credentials' || dev.needs === 'account') {
-      if (!adapter.refreshWhileUnpaired) return;
+      // A saved "log in again" is re-checked when a login is still stored (it may only have been a hiccup).
+      const stillLoggedIn = dev.needs === 'account' && adapter.isConnected && adapter.isConnected();
+      if (!adapter.refreshWhileUnpaired && !stillLoggedIn) return;
     }
     this.busy.add(dev.id);
     const before = JSON.stringify([dev.state, dev.online, dev.needs, dev.error, dev.name]);
