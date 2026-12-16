@@ -129,6 +129,9 @@ function sayDate(ymd) {
 }
 function sayNumber(n) { return Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10); }
 
+let _dg = null;
+function dgAgent() { return _dg || (_dg = new (require('https').Agent)({ keepAlive: true, maxSockets: 2, keepAliveMsecs: 30000 })); } // reuse the connection: no new handshake for every wake check
+
 class Voice extends EventEmitter {
   constructor(registry, automation, google, weather, timers) {
     super();
@@ -222,7 +225,7 @@ class Voice extends EventEmitter {
     rate = Math.round(Number(rate)) || 16000;
     const terms = [settings().name + ':2', 'percent:2', 'ten:1.5', 'twenty:1.5', 'thirty:1.5', 'fifty:1.5', 'lights:1.5'].concat(this.vocabulary().words.slice(0, 60).map((w) => w + ':1.5')).map((w) => 'keywords=' + encodeURIComponent(w)).join('&');
     const url = 'https://api.deepgram.com/v1/listen?model=nova-2&language=en&punctuate=false&smart_format=false&encoding=linear16&channels=1&sample_rate=' + rate + '&' + terms;
-    const r = await require('./net').request('POST', url, { body: pcm, timeout: 8000, headers: { Authorization: 'Token ' + key, 'Content-Type': 'application/octet-stream' } });
+    const r = await require('./net').request('POST', url, { body: pcm, timeout: 8000, agent: dgAgent(), headers: { Authorization: 'Token ' + key, 'Content-Type': 'application/octet-stream' } });
     if (r.status !== 200) throw new Error('Deepgram said ' + r.status);
     const j = JSON.parse(r.body);
     const alt = (((j.results || {}).channels || [])[0] || {}).alternatives;
