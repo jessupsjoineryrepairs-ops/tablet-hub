@@ -3852,8 +3852,13 @@
       }, fail);
     }
     if (b.hasAttribute('data-keeper-install')) {
-      b.disabled = true; b.textContent = 'Downloading…';
-      api('POST', '/api/keeper/install', {}).then(function (r) { b.disabled = false; b.textContent = 'Install Hub Keeper'; toast(r && r.ok ? 'Tap Install on the Android screen that opened.' : (r && r.error) || 'Could not start the install.'); }, function () { b.disabled = false; b.textContent = 'Install Hub Keeper'; toast('Could not start the install.'); });
+      b.disabled = true; b.textContent = 'Working…';
+      var left = 60, poll = function (r) {
+        if (r && r.message && $('keeperLine')) $('keeperLine').textContent = r.message;
+        if (r && (r.state === 'done' || r.state === 'failed') || --left <= 0) { b.disabled = false; b.textContent = 'Install Hub Keeper'; if (r && r.message) toast(r.message, r.state === 'failed'); return; }
+        setTimeout(function () { api('GET', '/api/keeper/install').then(poll, function () { poll(null); }); }, 3000);
+      };
+      api('POST', '/api/keeper/install', {}).then(poll, function (e) { b.disabled = false; b.textContent = 'Install Hub Keeper'; toast('The hub did not answer (' + ((e && e.message) || 'no reply') + '). Wait a minute and try again.', true); });
       return;
     }
     if (b.hasAttribute('data-restart-hub')) { if (!confirm('Restart the hub? It is back in about 20 seconds.')) return; api('POST', '/api/restart').catch(function () {}); closeSheets(); return waitForHub(); }

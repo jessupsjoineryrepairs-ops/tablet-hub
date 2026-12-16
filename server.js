@@ -322,14 +322,23 @@ const server = http.createServer(async (req, res) => {
       });
       return tryOne(0, true);
     }
+    if (p === '/api/keeper/install' && req.method === 'GET') return send(res, 200, KEEPER);
     if (p === '/api/keeper/install' && req.method === 'POST') {
-      // Downloads the Hub Keeper app and opens Android's installer on the tablet (Termux can do both).
+      // Downloads the Hub Keeper app and opens Android's installer on the tablet (Termux can do both). Runs in the background
+      // so the answer is instant even when the tablet is slow; the screen then asks how it went.
+      if (KEEPER.state === 'working') return send(res, 200, KEEPER);
+      Object.assign(KEEPER, { state: 'working', message: 'Downloading Hub Keeper…' });
       const apk = path.join(require('os').homedir(), 'keeper.apk');
-      try {
-        await run('curl', ['-L', '-f', '-s', '-o', apk, 'https://github.com/jessupsjoineryrepairs-ops/tablet-hub/releases/download/phone-app/keeper.apk'], { timeout: 120000 });
-        await run('termux-open', ['--view', '--content-type', 'application/vnd.android.package-archive', apk], { timeout: 20000 });
-        return send(res, 200, { ok: true });
-      } catch (e) { return send(res, 200, { ok: false, error: 'Could not open the installer: ' + String(e.message).slice(0, 120) }); }
+      (async () => {
+        try {
+          await run('curl', ['-L', '-f', '-s', '-o', apk, 'https://github.com/jessupsjoineryrepairs-ops/tablet-hub/releases/download/phone-app/keeper.apk'], { timeout: 180000 });
+        } catch (e) { return Object.assign(KEEPER, { state: 'failed', message: 'The download failed: ' + String(e.message).slice(0, 100) }); }
+        try {
+          await run('termux-open', ['--view', '--content-type', 'application/vnd.android.package-archive', apk], { timeout: 30000 });
+          Object.assign(KEEPER, { state: 'done', message: 'Tap Install on the Android screen that opened. If nothing opened, Android blocked it: allow installs from Termux in the tablet settings (Apps, Termux, Install unknown apps).' });
+        } catch (e) { Object.assign(KEEPER, { state: 'failed', message: 'Could not open the installer: ' + String(e.message).slice(0, 100) + ' (needs the Termux:API app and package)' }); }
+      })();
+      return send(res, 200, KEEPER);
     }
     if (p === '/api/timers/cancel' && req.method === 'POST') {
       const body = await readBody(req);
@@ -792,6 +801,7 @@ function updateStatus() {
 // 3. Only then switch the real copy over and restart. The old copy keeps serving the whole time, so a broken version
 //    never takes the wall screen down. A version that fails is remembered (.bad-sha) and skipped until the next one.
 const STAGE_DIR = path.join(__dirname, '..', '.tablet-hub-stage');
+const KEEPER = { state: 'idle', message: '' };
 function run(cmd, args, opts) {
   return new Promise((ok, no) => execFile(cmd, args, Object.assign({ timeout: 60000, maxBuffer: 8 * 1024 * 1024 }, opts || {}), (err, out, se) => err ? no(new Error(String(se || err.message).trim() || err.message)) : ok(String(out))));
 }
