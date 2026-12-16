@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -16,6 +17,7 @@ import (
 	http "github.com/bogdanfinn/fhttp"
 	tls_client "github.com/bogdanfinn/tls-client"
 	"github.com/bogdanfinn/tls-client/profiles"
+	_ "golang.org/x/crypto/x509roots/fallback"
 )
 
 type req struct {
@@ -30,6 +32,24 @@ type resp struct {
 	Headers map[string][]string `json:"headers"`
 	Body    string              `json:"body"` // base64
 	Error   string              `json:"error,omitempty"`
+}
+
+// Root certificates: a bundle file if this device has one (Termux keeps it under $PREFIX/etc/tls), else the
+// list built into this program (golang.org/x/crypto/x509roots/fallback), which is used when roots stays nil.
+func roots() *x509.CertPool {
+	files := []string{os.Getenv("SSL_CERT_FILE"), os.Getenv("PREFIX") + "/etc/tls/cert.pem", "/data/data/com.termux/files/usr/etc/tls/cert.pem", "/etc/ssl/certs/ca-certificates.crt"}
+	for _, f := range files {
+		if f == "" || f == "/etc/tls/cert.pem" {
+			continue
+		}
+		if b, err := os.ReadFile(f); err == nil {
+			p := x509.NewCertPool()
+			if p.AppendCertsFromPEM(b) {
+				return p
+			}
+		}
+	}
+	return nil
 }
 
 func out(r resp) { json.NewEncoder(os.Stdout).Encode(r) }
@@ -55,6 +75,7 @@ func main() {
 		tls_client.WithTimeoutSeconds(in.Timeout),
 		tls_client.WithClientProfile(profiles.Chrome_131),
 		tls_client.WithCookieJar(tls_client.NewCookieJar()),
+		tls_client.WithTransportOptions(&tls_client.TransportOptions{RootCAs: roots()}),
 		tls_client.WithDialer(net.Dialer{Timeout: 10 * time.Second, Resolver: resolver}),
 	)
 	if err != nil {
