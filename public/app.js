@@ -1824,7 +1824,7 @@
     for (i = 0; i < 36; i++) { var big = i % 9 === 0, o = P(i * 10, R), n = P(i * 10, R - (big ? 6 : i % 3 === 0 ? 4.5 : 2.5)); ticks += '<line x1="' + n[0].toFixed(1) + '" y1="' + n[1].toFixed(1) + '" x2="' + o[0].toFixed(1) + '" y2="' + o[1].toFixed(1) + '" class="wd-tick' + (big ? ' big' : '') + '"/>'; }
     return '<div class="w-dial" data-wx="gust"><svg viewBox="-3 -3 126 126"><defs><radialGradient id="wdg" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#1b2a5e" stop-opacity=".9"/><stop offset=".75" stop-color="#241a5a" stop-opacity=".55"/><stop offset="1" stop-color="#5b4de0" stop-opacity=".35"/></radialGradient></defs>' +
       '<circle cx="60" cy="60" r="' + (R + 5) + '" class="wd-halo"/><circle cx="60" cy="60" r="' + R + '" class="wd-ring"/>' +
-      '<circle cx="60" cy="60" r="27" class="wd-core"/><g class="wd-sweep"><path d="M60 60 L60 12 A48 48 0 0 1 80 16 Z" class="wd-beam"/></g>' + ticks + lab + mk +
+      '<circle cx="60" cy="60" r="27" class="wd-core"/>' + ticks + lab + mk +
       '<text x="60" y="64" text-anchor="middle" class="wd-spd">' + (d.wind != null ? r1(d.wind) : '–') + '</text>' +
       '<text x="60" y="75" text-anchor="middle" class="wd-unit">' + esc(u.wind || '') + '</text>' +
       '<text x="60" y="87" text-anchor="middle" class="wd-gust">' + (d.gust != null ? 'gust ' + Math.round(d.gust) : '') + '</text></svg></div>';
@@ -1874,11 +1874,20 @@
     loadWx();
     liveTimer = setInterval(loadWx, 60000);
   }
+  var wxRetry = null;
   function loadWx() {
-    fetch('/api/weather/history').then(function (r) { return r.json(); }).then(function (j) {
+    clearTimeout(wxRetry);
+    var ctl = window.AbortController ? new AbortController() : null, to = setTimeout(function () { if (ctl) ctl.abort(); }, 15000);
+    fetch('/api/weather/history', ctl ? { signal: ctl.signal } : undefined).then(function (r) { return r.json(); }).then(function (j) {
+      clearTimeout(to);
       if (state.sheetMode !== 'wx') return;
-      state.wx.points = j.points || []; state.wx.hourly = j.hourly || null; renderWx();
-    }, function () {});
+      state.wx.points = j.points || []; state.wx.hourly = j.hourly || null; state.wx.failed = false; renderWx();
+    }, function () {
+      clearTimeout(to);
+      if (state.sheetMode !== 'wx') return;
+      if (!state.wx.points) { state.wx.failed = true; renderWx(); }
+      wxRetry = setTimeout(loadWx, 4000);
+    });
   }
   function wxChart(pts, m, unit, peak) {
     var W = 640, H = 220, L = 44, R = 12, T = 14, B = 26;
@@ -1970,7 +1979,7 @@
       '<div class="wx-tabs">' + tabs.map(function (k) { var kk = k === w.metric || (w.metric === 'rate' && k === 'rain'); return '<button data-wxm="' + k + '" class="' + (kk ? 'sel' : '') + '">' + esc(WX[k].label) + '</button>'; }).join('') + '</div>';
     if (w.metric === 'station') { $('sheetBody').innerHTML = renderStation(h, wd, u, units); return; }
     var pts = (w.points || []).filter(function (p) { return p[m.key] != null; });
-    if (!w.points) return void ($('sheetBody').innerHTML = h + '<div class="empty-hint">Loading…</div>');
+    if (!w.points) return void ($('sheetBody').innerHTML = h + '<div class="empty-hint">' + (w.failed ? 'Couldn\'t reach the hub just now. Trying again…' : 'Loading…') + '</div>');
     if (!pts.length) return void ($('sheetBody').innerHTML = h + '<div class="empty-hint">No readings for today yet. They fill in as the station reports.</div>');
     var peak = pts[0];
     pts.forEach(function (p) { if (p[m.key] > peak[m.key]) peak = p; });
