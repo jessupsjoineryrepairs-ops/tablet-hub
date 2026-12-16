@@ -1,4 +1,6 @@
 'use strict';
+// Only keys that really mean "this device is blocked" (not ad-blocking, threat blocking, schedules...).
+const BLOCK_KEY = /^(blacklisted|blocked|is_blocked|device_blocked|blocked_by_\w+)$/i;
 // eero Wi-Fi: log in with your eero account (a code is sent by email or text), then make
 // groups of devices (e.g. "Kids: phone + Mac") and switch their internet on or off.
 // "Internet off" uses eero's own pause: the devices stay on the Wi-Fi (so smart devices can
@@ -154,7 +156,7 @@ module.exports = {
     try { data = await load(dev); } catch (e) { if (e.loggedOut) dev.needs = 'account'; throw e; }
     dev.needs = null;
     // Blocked in the eero app in some other way than "pause" (e.g. a blocked device, or its profile paused): any true flag with block/paus/black in its name.
-    const flagged = (o) => Object.keys(o || {}).filter((k) => /block|paus|black/i.test(k) && o[k] === true);
+    const flagged = (o) => Object.keys(o || {}).filter((k) => BLOCK_KEY.test(k) && o[k] === true);
     const profPaused = {};
     for (const p of data.profiles) if (flagged(p).length) profPaused[p.name] = true;
     const byMac = {};
@@ -215,7 +217,7 @@ module.exports = {
         // Unblock: lift the hub's pause and any other block flag eero has set on this device (e.g. blocked in the eero app).
         let dev2 = null;
         try { dev2 = await call('GET', netPath + '/devices/' + mac); } catch (e) { /* fall back to a plain unpause */ }
-        const keys = Object.keys(dev2 || {}).filter((k) => /block|paus|black/i.test(k) && dev2[k] === true);
+        const keys = Object.keys(dev2 || {}).filter((k) => (BLOCK_KEY.test(k) || k === 'paused') && dev2[k] === true);
         await pause(mac, false);
         const failed = [];
         for (const k of keys) {
@@ -224,7 +226,7 @@ module.exports = {
         }
         let after = null;
         try { after = await call('GET', netPath + '/devices/' + mac); } catch (e) { /* ignore */ }
-        const left = Object.keys(after || {}).filter((k) => /block|paus|black/i.test(k) && after[k] === true);
+        const left = Object.keys(after || {}).filter((k) => (BLOCK_KEY.test(k) || k === 'paused') && after[k] === true);
         if (left.length) throw new Error('eero still has this device blocked: ' + left.join(', ') + (failed.length ? '. Could not clear: ' + failed.join('; ') : '') + (after.profile ? '. Profile: ' + after.profile.name : ''));
       }
       return;
