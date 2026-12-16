@@ -9,7 +9,11 @@ const chimes = require('./chimes');
 
 const IS_TERMUX = /com\.termux/.test(process.env.PREFIX || '') || fs.existsSync('/data/data/com.termux');
 let installing = null, ringTimer = null, child = null, count = 0, idx = 0;
-const report = { at: null, tried: [], played: null }; // what the last attempt did, readable at /api/timers/sound-status
+const REPORT = path.join(process.env.HUB_DATA_DIR || path.join(__dirname, '..', 'data'), 'chime-report.json');
+let report = { at: null, tried: [], played: null }; // what the last attempt did, readable at /api/timers/sound-status
+try { report = JSON.parse(fs.readFileSync(REPORT, 'utf8')); } catch (e) { /* none yet */ }
+const BOOT = Date.now();
+function saveReport() { try { fs.writeFileSync(REPORT, JSON.stringify(report)); } catch (e) { /* ignore */ } }
 
 // Installing a package is heavy on a 2 GB tablet (it can starve the hub and the photos), so: only when there is plenty of free
 // memory, at the lowest priority, at most twice a day, and never again after two failures. A marker file remembers across restarts.
@@ -59,8 +63,12 @@ async function mediaPlayerPlaying() {
 }
 
 async function playOnce(kind, i) {
-  const file = wavFile(kind, i), tried = [];
+  const tried = [];
   report.at = Date.now(); report.tried = tried; report.played = null;
+  try { return await playOnce2(kind, i, tried); } finally { saveReport(); }
+}
+async function playOnce2(kind, i, tried) {
+  const file = wavFile(kind, i);
   const log = (what, ok, extra) => tried.push({ what, ok, extra: extra || undefined });
   if (await have('play-audio')) {
     const ok = await tryPlay('play-audio', [file]); log('play-audio', ok);
@@ -112,6 +120,6 @@ function prepare() {
   setTimeout(async () => { if (!(await have('play-audio'))) installPlayer(); }, 5 * 60000).unref();
 }
 
-function status() { return Object.assign({ termux: IS_TERMUX, freeMB: Math.round(freeMB()) }, report); }
+function status() { return Object.assign({ termux: IS_TERMUX, freeMB: Math.round(freeMB()), hubUpSince: new Date(BOOT).toISOString() }, report); }
 
 module.exports = { ring, stop, pick, prepare, status };
