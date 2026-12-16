@@ -1314,6 +1314,7 @@
     if (r.devices && r.devices.length && window.HubCard) HubCard.show(r.devices);
   }
   function voiceCommand(text) {
+    if (window.NovaLive && NovaLive.active()) return Promise.resolve(); // the live conversation is handling it
     pill('listen', '', 20000); // the orb stays while Nova works on it
     var claudeFirst = function () {
       var yn = /^(yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|please do|confirm|correct)\b/i.test(text) ? 1 : /^(no|nope|nah|don'?t|cancel|stop|never ?mind|leave it)\b/i.test(text) ? 0 : -1;
@@ -1353,11 +1354,24 @@
       wakeUntil = Date.now() + 2 * 60000; tick();
     }
   }
+  function liveOn() { return !!(window.NovaLive && NovaLive.ok() && state.assistant && state.assistant.geminiKey && state.assistant.liveVoice !== false); }
   function startListening() {
     if (!window.HubVoice || !isWall() || voiceMuted || !(state.voice && state.voice.enabled !== false)) return;
     if (!(state.voice.model && state.voice.model.ready)) { voiceStatus = { state: 'error', error: 'The speech model hasn\'t been downloaded yet.' }; renderWakeBtn(); return; }
     HubVoice.start({
-      onWake: function () { wakeUp(); chirp(); pill('listen', '', 9000); if (HubVoice.note) HubVoice.note('wake'); },
+      onWake: function () {
+        wakeUp(); chirp(); pill('listen', '', 9000); if (HubVoice.note) HubVoice.note('wake');
+        if (!liveOn() || NovaLive.active()) return;
+        // Natural live conversation with Gemini; if it can't start, the older listen-then-answer path carries on.
+        var started = NovaLive.begin({
+          onReady: function () { pill('listen', 'Listening…', 12000); },
+          onHeard: function (t) { pill('listen', t, 8000); },
+          onDone: function (t) { toast(t); },
+          onEnd: function () { pill(null); },
+          onFail: function () { if (window.HubVoice && HubVoice.listenNow) HubVoice.listenNow(); },
+        });
+        if (!started && HubVoice.note) HubVoice.note('live not started');
+      },
       onCommand: voiceCommand,
       onState: function (st) { voiceStatus = st; renderWakeBtn(); if ($('settings').className === 'sheet' && state.setTab === 'assistant' && $('vStatus')) $('vStatus').innerHTML = voiceStatusHtml(); },
     }).catch(function () {});
@@ -3530,6 +3544,7 @@
         '<label class="check-inline"><input id="vEnabled" type="checkbox"' + (V.enabled !== false ? ' checked' : '') + '> Listen for "Hey ' + esc(wakeName()) + '" on the wall tablet</label>' +
         '<label class="check-inline"><input id="vWall" type="checkbox"' + (isWall() ? ' checked' : '') + '> This screen is the wall tablet</label>' +
         '<label class="check-inline"><input id="vSpeak" type="checkbox"' + (V.speak !== false ? ' checked' : '') + '> Read replies out loud</label>' +
+        '<label class="check-inline"><input id="aiLive" type="checkbox"' + (AI.liveVoice !== false ? ' checked' : '') + '> Natural live conversation after "Hey ' + esc(wakeName()) + '" (Gemini Live: she talks back straight away and you can interrupt her)</label>' +
         '<h3 style="margin-top:14px">How easily it wakes</h3><div class="sens-row">' + [[1, 'Careful', 'fewest false wakes'], [2, 'Balanced', ''], [3, 'Very sensitive', 'hears you from further away']].map(function (o) { return '<button class="sens-btn' + ((V.wakeSensitivity || 2) === o[0] ? ' sel' : '') + '" data-sens="' + o[0] + '"><b>' + o[1] + '</b><small>' + o[2] + '</small></button>'; }).join('') + '</div><div class="muted small">If it wakes when nobody said "Hey ' + esc(V.name || 'Nova') + '", choose Careful. If it misses you, choose Very sensitive.</div>' +
         '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Wake the screen when spoken to</label>' +
         '<label style="margin-top:14px">Nova\'s voice (free Gemini voices need the Gemini key above)<select id="vVoice">' + [['Gemini voices (free)', [['gemini:Aoede', 'Aoede: breezy, bright woman'], ['gemini:Sulafat', 'Sulafat: warm woman'], ['gemini:Leda', 'Leda: youthful woman'], ['gemini:Zephyr', 'Zephyr: bright, lively'], ['gemini:Puck', 'Puck: upbeat man'], ['gemini:Charon', 'Charon: calm, informative man'], ['gemini:Kore', 'Kore: firm woman']]], ['Deepgram voices (needs the cloud speech key)', [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']]]].map(function (g) { return '<optgroup label="' + g[0] + '">' + g[1].map(function (o) { return '<option value="' + o[0] + '"' + ((V.ttsVoice || 'gemini:Aoede') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label>' +
@@ -3789,6 +3804,7 @@
     if (b.hasAttribute('data-save-voice')) {
       var wasWall = isWall();
       setWall($('vWall').checked);
+      if ($('aiLive')) api('POST', '/api/assistant/settings', { liveVoice: $('aiLive').checked }).then(function (r) { state.assistant = r; }, function () {});
       return api('POST', '/api/voice/settings', { name: $('vName').value, enabled: $('vEnabled').checked, speak: $('vSpeak').checked, wakeScreen: $('vWake').checked, anyWords: $('vAny').checked, deepgramKey: $('vKey').value.trim() || undefined, ttsVoice: $('vVoice') ? $('vVoice').value : undefined }).then(function (r) {
         state.voice = r; toast('Saved. Say "Hey ' + r.name + '"');
         if (window.HubVoice) {
@@ -3820,6 +3836,7 @@
     }
     if (b.hasAttribute('data-ai-save')) {
       var body2 = { geminiModel: $('aiModel').value };
+      if ($('aiLive')) body2.liveVoice = $('aiLive').checked;
       if ($('aiKey').value.trim()) body2.geminiKey = $('aiKey').value.trim();
       b.disabled = true; b.textContent = 'Checking…';
       return api('POST', '/api/assistant/settings', body2).then(function () { return api('POST', '/api/assistant/test'); }).then(function (r) {
@@ -3907,7 +3924,7 @@
         (u.checkOk === false ? '<br><b style="color:#d33">Can\'t get updates: ' + esc(u.error || 'unknown') + '</b>' : '') + (u.auto ? '' : '<br><b>Automatic updates are off.</b>');
     }, function () {});
   }
-  var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vWake,#vAny', 'data-save-voice'],
+  var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vWake,#vAny,#aiLive', 'data-save-voice'],
     ['[data-gcal]', 'data-g-save'], ['#arloOff,#arloDirect,#arloOpen', 'data-save-arlo'], ['#showEmpty,#autoLive', 'data-save-arlocams'], ['#chimeVol', 'data-save-chime'], ['#dimStart,#dimEnd,#theme,#dimLevel,#boxOpacity', 'data-save-general']];
   $('setBody').addEventListener('toggle', function (e) {
     var k = e.target.getAttribute && e.target.getAttribute('data-how');

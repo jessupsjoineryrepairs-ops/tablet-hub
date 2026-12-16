@@ -24,7 +24,7 @@
   var cloudOk = true; // set false for a few minutes if the cloud service fails, so the offline recogniser takes over
   var BLK = 2048; // audio block size: small blocks notice the end of a phrase sooner
   var AGC_MAX = 40, agc = { gain: 4, peak: 0.02 }; // microphone lift: up to 40 times: the tablet microphone is very quiet
-  var watch = null;
+  var watch = null, tapFn = null;
   var QUIET_MS = 650; // this much quiet ends a command
 
   function setState(s, extra) {
@@ -123,6 +123,7 @@
       node = ctx.createScriptProcessor(BLK, 1, 1);
       node.onaudioprocess = function (ev) {
         lastBlockAt = Date.now(); blocks++;
+        if (tapFn) { var tdata = ev.inputBuffer.getChannelData(0); var tc = new Float32Array(tdata.length); tc.set(tdata); try { tapFn(tc, sampleRate); } catch (e) {} return; } // live conversation: the microphone goes to Nova instead
         if (paused || Date.now() < muteUntil || !grammarRec) return;
         var data = ev.inputBuffer.getChannelData(0);
         var copy = new Float32Array(data.length);
@@ -561,6 +562,17 @@
     setState('heard');
     return true;
   }
+  // Live conversation: hand the microphone to fn(float32Block, sampleRate) until tapStop(). The last few seconds already heard go first.
+  function tapStart(fn, preSeconds) {
+    mode = 'idle'; pending = null; clearTimeout(pendingTimer);
+    var want = Math.round((preSeconds || 0) * sampleRate), have = 0, i, pre = [];
+    for (i = chunks.length - 1; i >= 0 && have < want; i--) { pre.unshift(chunks[i].data); have += chunks[i].data.length; }
+    tapFn = fn;
+    pre.forEach(function (b) { try { fn(b, sampleRate); } catch (e) {} });
+    note('live: mic handed to Nova');
+    setState('thinking');
+  }
+  function tapStop() { tapFn = null; chunks = []; totalSamples = 0; mode = 'idle'; muteUntil = Date.now() + 500; setState('listening'); note('live: mic back to wake word'); }
   function expectAnswer() { mode = 'answer'; modeUntil = Date.now() + ANSWER_MS; setState('heard'); }
   // Don't listen while the tablet is talking, so it doesn't hear itself.
   function muteFor(ms) { muteUntil = Date.now() + ms; }
@@ -577,7 +589,7 @@
   }
 
   window.HubVoice = {
-    diag: diag, note: note, listenNow: listenNow, start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
+    diag: diag, note: note, tapStart: tapStart, tapStop: tapStop, listenNow: listenNow, start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
     pause: function (p) { paused = !!p; clearTimeout(pauseT); if (paused) pauseT = setTimeout(function () { paused = false; }, 4 * 60000); }, // never stay deaf if something forgets to un-pause
     // For testing without a microphone: feed text as if it had been heard.
     _feed: function (text, final) { if (!cfg) cfg = { name: 'Nova', words: [] }; onText(text, final !== false, null); },

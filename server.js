@@ -46,7 +46,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'app.js', 'style.css', 'voice.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'app.js', 'style.css', 'voice.js', 'nova-live.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -1057,6 +1057,8 @@ if (!BOOT_CHECK) {
   setInterval(() => { const late = Date.now() - due; due = Date.now() + 1000; if (late > 2000) console.warn('[lag] the hub was stuck for ' + Math.round(late / 1000) + ' s (tablet free memory ' + freeMemMB() + ' MB)'); }, 1000).unref();
 }
 server.on('error', (e) => { console.error('[fatal] cannot listen on ' + HOST + ':' + PORT + ': ' + e.message); process.exit(1); }); // let the start script retry rather than sit there deaf
+try { require('./core/novalive').attach(server, assistant, voice); } catch (e) { console.error('Live voice not available:', e.message); }
+
 server.listen(PORT, HOST, async () => {
   const ip = await net.localIp().catch(() => null);
   console.log('Wall Tablet Hub ' + VERSION + ' running.');

@@ -239,7 +239,7 @@ class Assistant {
     return {
       configured: this.isConfigured(), provider: p, geminiKey: !!s.geminiKey, claudeKey: !!s.apiKey,
       model: p === 'gemini' ? (s.geminiModel || null) : (s.model || DEFAULT_MODEL), autoModel: this._auto ? this._auto.name : null,
-      models: this._models || [], status: this.status || null, speak: s.speak !== false,
+      models: this._models || [], status: this.status || null, speak: s.speak !== false, liveVoice: s.liveVoice !== false,
     };
   }
 
@@ -250,6 +250,8 @@ class Assistant {
     if (typeof body.geminiModel === 'string') { s.geminiModel = /^gemini-[a-z0-9.\-]+$/.test(body.geminiModel) ? body.geminiModel : null; }
     if (typeof body.model === 'string' && /^claude-[a-z0-9-]+$/.test(body.model)) s.model = body.model;
     if (typeof body.speak === 'boolean') s.speak = body.speak;
+    if (typeof body.liveVoice === 'boolean') s.liveVoice = body.liveVoice;
+    if (typeof body.liveModel === 'string') s.liveModel = /^[a-z0-9.\-]+$/.test(body.liveModel) ? body.liveModel : null;
     store.save();
   }
 
