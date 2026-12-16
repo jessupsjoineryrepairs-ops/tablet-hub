@@ -292,6 +292,13 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     }
     if (p === '/health' && req.method === 'GET') return send(res, 200, { ok: true, version: VERSION, build: BUILD, uptime: Math.round(process.uptime()), boot: BOOT_CHECK });
+    const cm = req.method === 'GET' ? /^\/api\/chime\/([xp])(\d)\.wav$/.exec(p) : null;
+    if (cm) {
+      const w = require('./core/chimes').wav(cm[1], Number(cm[2]));
+      if (!w) return send(res, 404, { error: 'No such chime' });
+      res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': w.length, 'Cache-Control': 'max-age=86400' });
+      return res.end(w);
+    }
     if (p === '/api/build' && req.method === 'GET') return send(res, 200, { build: BUILD });
     if (p === '/api/update/status' && req.method === 'GET') return send(res, 200, updateStatus());
     if (p === '/api/state' && req.method === 'GET') return send(res, 200, snapshotState());
