@@ -3598,7 +3598,7 @@
       // Hub Keeper (a small app on the tablet) restarts the hub within a minute if Android stops it. It answers on port 8090.
       fetch('http://' + location.hostname + ':8090/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (k) {
         if ($('keeperLine')) $('keeperLine').textContent = 'Running: ' + (k.message || 'ok') + '. It restarts the hub by itself if Android stops it.' + (k.v >= 2 ? '' : ' A newer version is available: tap Install Hub Keeper (it installs over this one).');
-        if (k.v < 2 && $('keeperBtn')) $('keeperBtn').classList.remove('hidden');
+        if (!(k.v >= 2) && $('keeperBtn')) $('keeperBtn').classList.remove('hidden');
       }, function () {
         if (!$('keeperLine')) return;
         $('keeperLine').textContent = 'Not installed (or not running). It brings the hub back within a minute when Android stops it. On the tablet: tap Install, then Install again on the Android screen, then open Hub Keeper once and tap Allow.';
