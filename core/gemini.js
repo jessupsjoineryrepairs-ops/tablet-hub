@@ -134,9 +134,12 @@ function errorText(e) {
   return (e && e.message) || String(e);
 }
 
+let _agent = null;
+function agent() { return _agent || (_agent = new (require('https').Agent)({ keepAlive: true, maxSockets: 3, keepAliveMsecs: 30000 })); } // keep the connection to Google open: no new handshake per reply
+
 async function post(key, model, body, timeout) {
   const r = await net.request('POST', BASE() + '/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
-    body: JSON.stringify(body), timeout: timeout || 30000, headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body), timeout: timeout || 30000, agent: agent(), headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
   });
   let j = null;
   try { j = JSON.parse(r.body); } catch (e) { /* not JSON */ }

@@ -9,6 +9,7 @@ const chimes = require('./chimes');
 
 const IS_TERMUX = /com\.termux/.test(process.env.PREFIX || '') || fs.existsSync('/data/data/com.termux');
 let installing = null, ringTimer = null, child = null, count = 0, idx = 0;
+const report = { at: null, tried: [], played: null }; // what the last attempt did, readable at /api/timers/sound-status
 
 // Installing a package is heavy on a 2 GB tablet (it can starve the hub and the photos), so: only when there is plenty of free
 // memory, at the lowest priority, at most twice a day, and never again after two failures. A marker file remembers across restarts.
@@ -46,10 +47,37 @@ function wavFile(kind, i) {
   return file;
 }
 
+function sh(cmd, ms) {
+  return new Promise((res) => execFile('sh', ['-c', cmd], { timeout: ms || 4000 }, (e, out, err) => res({ ok: !e, out: String(out || '') + String(err || '') })));
+}
+
+// termux-media-player returns at once even when Termux:API isn't actually allowed to play, so ask it whether it is playing.
+async function mediaPlayerPlaying() {
+  await new Promise((r) => setTimeout(r, 900));
+  const r = await sh('termux-media-player info', 3000);
+  return /playing/i.test(r.out) && !/not playing|no track/i.test(r.out);
+}
+
 async function playOnce(kind, i) {
-  const file = wavFile(kind, i);
-  if (await have('play-audio') && await tryPlay('play-audio', [file])) return true;
-  if (await have('termux-media-player') && await tryPlay('termux-media-player', ['play', file])) return true;
+  const file = wavFile(kind, i), tried = [];
+  report.at = Date.now(); report.tried = tried; report.played = null;
+  const log = (what, ok, extra) => tried.push({ what, ok, extra: extra || undefined });
+  if (await have('play-audio')) {
+    const ok = await tryPlay('play-audio', [file]); log('play-audio', ok);
+    if (ok) { report.played = 'play-audio'; return true; }
+  } else log('play-audio', false, 'not installed');
+  if (await have('termux-media-player')) {
+    const started = await tryPlay('termux-media-player', ['play', file]);
+    const ok = started && await mediaPlayerPlaying();
+    log('termux-media-player', ok, started ? (ok ? undefined : 'started but not playing (is Termux:API allowed to run in the background?)') : 'failed to start');
+    if (ok) { report.played = 'termux-media-player'; return true; }
+  } else log('termux-media-player', false, 'not installed (pkg install termux-api)');
+  // Last resort: say it out loud through Termux:API so a finished timer is never silent.
+  if (await have('termux-tts-speak')) {
+    const r = await sh('termux-tts-speak "Your timer is done"', 6000);
+    log('termux-tts-speak', r.ok);
+    if (r.ok) { report.played = 'termux-tts-speak'; return true; }
+  }
   installPlayer();
   return false;
 }
@@ -66,7 +94,7 @@ async function ring(kind, i) {
   if (!(await playOnce(kind, i))) return false;
   count = 1;
   ringTimer = setInterval(() => {
-    if (++count > 20) return stop();
+    if (++count > 5) return stop(); // about 30 seconds, then it stops on its own
     playOnce(kind, i).catch(() => {});
   }, 6500);
   return true;
@@ -84,4 +112,6 @@ function prepare() {
   setTimeout(async () => { if (!(await have('play-audio'))) installPlayer(); }, 5 * 60000).unref();
 }
 
-module.exports = { ring, stop, pick, prepare };
+function status() { return Object.assign({ termux: IS_TERMUX, freeMB: Math.round(freeMB()) }, report); }
+
+module.exports = { ring, stop, pick, prepare, status };

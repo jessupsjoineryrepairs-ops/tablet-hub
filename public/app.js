@@ -1632,7 +1632,7 @@
     ringBlocked = !ok ? pick : null;
     if (!ok) { var tip = document.createElement('div'); tip.textContent = 'Tap the screen to hear it'; $('timerDone').insertBefore(tip, $('timerDone').querySelector('button')); }
     speak('Your ' + (t.label ? t.label + ' ' : '') + 'timer is done.');
-    setTimeout(stopTimerRing, 2 * 60000);
+    setTimeout(function () { if (timerAlert === t) stopTimerRing(); }, 30000); // gone by itself after 30 seconds
   }
   // The sound a finished timer makes: a gentle two-note chime, and in December a festive little tune with
   // sleigh bells. Both are made from scratch here (no recordings).
