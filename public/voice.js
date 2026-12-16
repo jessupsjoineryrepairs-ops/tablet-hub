@@ -340,28 +340,46 @@
       deliver(rest !== null ? rest : t.replace(/^(?:hey|hay|hi|hello|okay|ok)\s+(?:nova|novo|nover)\s*/, ''));
     }, function () { fin(); setState('listening'); });
   }
-  function probeAudio(secs) {
-    var now = Date.now();
-    if (pico || !cfg || !cfg.cloud || !cloudOk || paused || now < muteUntil || pending || mode !== 'idle' || now - lastWakeAt < 2500 || now - lastProbe < 1200) return;
-    if (!probeHour || now - probeHour > 3600000) { probeHour = now; probeCount = 0; }
-    if (++probeCount > 400) return; // keeps a noisy room from running up the speech bill
-    lastProbe = now; st.probes = (st.probes || 0) + 1;
+  // Last `secs` seconds of audio as 16-bit PCM for the cloud: levelled with the loudest 0.5% of samples ignored (so one bump
+  // can't leave speech too quiet), with a little silence either side (the cloud often drops a word that starts the clip).
+  function clipPcm(secs) {
     var n = Math.min(totalSamples, Math.floor(sampleRate * secs)), from = totalSamples - n, parts = [];
     for (var c = 0; c < chunks.length; c++) {
       var ch = chunks[c], a = Math.max(from, ch.at), b = Math.min(totalSamples, ch.at + ch.data.length);
       if (b > a) parts.push(ch.data.subarray(a - ch.at, b - ch.at));
     }
-    var pcm = new Int16Array(n), off = 0;
-    var pk2 = 0.003; parts.forEach(function (p) { for (var i = 0; i < p.length; i++) { var a2 = p[i] < 0 ? -p[i] : p[i]; if (a2 > pk2) pk2 = a2; } });
-    var nm = Math.min(80, 0.85 / pk2); // quiet speech makes the cloud return nothing, so bring the clip up to a good level
-    parts.forEach(function (p) { for (var i = 0; i < p.length && off < n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i] * nm)); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
-    fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
+    var sample = [];
+    parts.forEach(function (p) { for (var i = 0; i < p.length; i += 8) sample.push(p[i] < 0 ? -p[i] : p[i]); });
+    sample.sort(function (x, y) { return x - y; });
+    var pk = Math.max(0.003, sample[Math.floor(sample.length * 0.995)] || 0.003);
+    var nm = Math.min(80, 0.8 / pk);
+    var lead = Math.floor(sampleRate * 0.4), tail = Math.floor(sampleRate * 0.25);
+    var pcm = new Int16Array(lead + n + tail), off = lead;
+    parts.forEach(function (p) { for (var i = 0; i < p.length && off < lead + n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i] * nm)); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
+    return { pcm: pcm, peak: pk };
+  }
+  function probeAudio(secs, retry) {
+    var now = Date.now();
+    if (pico || !cfg || !cfg.cloud || !cloudOk || paused || now < muteUntil || pending || mode !== 'idle' || now - lastWakeAt < 2500) return;
+    if (!retry) {
+      if (now - lastProbe < 1200) return;
+      if (!probeHour || now - probeHour > 3600000) { probeHour = now; probeCount = 0; }
+      if (++probeCount > 400) return; // keeps a noisy room from running up the speech bill
+      lastProbe = now; st.probes = (st.probes || 0) + 1;
+    }
+    var clip = clipPcm(secs);
+    fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: clip.pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j.ok || mode !== 'idle' || pending) return;
       var ct = words(j.text), rest = afterWake(ct);
       if (rest === null && /^(?:hang\s*over|hey\s*no\s*v\w*)\b/.test(ct)) rest = ct.replace(/^(?:hang\s*over|hey\s*no\s*v\w*)\s*/, '');
       if (rest === null && !ct && st.heardAt && Date.now() - st.heardAt < 6000 && /^(?:hey|hi|ok|okay) (?:nova|novo|nover)$/.test(st.heard || '')) rest = ''; // cloud returned nothing but the offline ear did hear it
-      if (rest === null) { note('cloud heard "' + ct + '" → ignored'); st.wakeInfo = 'Cloud heard "' + ct + '" → ignored'; if (cb.onState) try { cb.onState(status()); } catch (e) {} return; }
-      st.wakeInfo = 'Cloud heard "' + ct + '" → woke'; note('wake via cloud, heard "' + ct + '"');
+      var info = ' (' + secs.toFixed(1) + 's, level ' + clip.peak.toFixed(3) + (retry ? ', retry' : '') + ')';
+      if (rest === null) {
+        note('cloud heard "' + ct + '"' + info + ' → ignored'); st.wakeInfo = 'Cloud heard "' + ct + '" → ignored'; if (cb.onState) try { cb.onState(status()); } catch (e) {}
+        if (!ct && !retry) probeAudio(secs + 1.5, true); // an empty answer: once more with a little more audio around it
+        return;
+      }
+      st.wakeInfo = 'Cloud heard "' + ct + '" → woke'; note('wake via cloud, heard "' + ct + '"' + info);
       lastWakeAt = Date.now();
       if (cb.onWake) cb.onWake();
       if (rest) return collect(rest, [], false, cfg.name);
