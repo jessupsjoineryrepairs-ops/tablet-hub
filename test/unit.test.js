@@ -298,3 +298,20 @@ test('Sensibo backs off after hitting the rate limit', () => {
   const db = require('../core/store').load();
   db.sensibo.backoffUntil = 0; db.sensibo.backoffStep = 0;
 });
+
+test('Sensibo "sync" corrects the state without a signal', async () => {
+  const sensibo = require('../adapters/sensibo');
+  const store = require('../core/store');
+  const net = require('../core/net');
+  const orig = net.request; const calls = [];
+  net.request = async (m, u, o) => { calls.push([m, u.split('?')[0], o.body]); return { status: 200, body: '{"status":"success","result":[]}' }; };
+  store.load().sensibo = { apiKey: 'k' };
+  const dev = { parentId: 'x', config: { podId: 'P1' }, state: { on: false } };
+  const r = await sensibo.action(dev, 'sync', { on: true });
+  net.request = orig; delete store.load().sensibo;
+  assert.strictEqual(dev.state.on, true);
+  assert.ok(r.skipRefresh);
+  assert.strictEqual(calls[0][0], 'PATCH');
+  assert.ok(/acStates\/on$/.test(calls[0][1]));
+  assert.deepStrictEqual(calls[0][2], { newValue: true, reason: 'StateCorrectionByUser' });
+});
