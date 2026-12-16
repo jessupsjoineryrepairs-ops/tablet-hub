@@ -1618,7 +1618,11 @@
     $('timerDone').className = 'timer-done';
     $('timerDone').innerHTML = '<h2>' + (t.label ? esc(t.label) + ' timer' : 'Timer') + ' done</h2><div>' + esc(t.said) + '</div><button class="btn primary big" data-timer-ok>Stop</button>';
     clearInterval(timerRing);
-    var pick = nextChime(), ring = function () {
+    var pick = nextChime();
+    if (t.chime) pick = Object.assign({}, pick, { url: '/api/chime/' + t.chime + '.wav' });
+    var ring = function () {
+      if (t.hubSound) return true; // the hub is playing it
+
       // The kiosk app can play a sound file with no touch needed; a plain browser can't, so it uses the page's own synth.
       try { if (window.fully && typeof fully.playSound === 'function') { fully.playSound(location.origin + pick.url); return true; } } catch (e) {}
       return timerChime(pick);
@@ -1692,7 +1696,7 @@
       return c.state === 'running' || c.state === 'suspended' ? c.state === 'running' : true;
     } catch (e) { chirp(); return false; }
   }
-  function stopTimerRing() { clearInterval(timerRing); timerRing = null; timerAlert = null; $('timerDone').className = 'timer-done hidden'; }
+  function stopTimerRing() { clearInterval(timerRing); timerRing = null; timerAlert = null; api('POST', '/api/timers/silence', {}).catch(function () {}); $('timerDone').className = 'timer-done hidden'; }
   var ringBlocked = null;
   $('timerDone').addEventListener('click', function () {
     if (ringBlocked) { var b = ringBlocked; ringBlocked = null; var t = $('timerDone').querySelector('div:last-of-type'); timerChime(b); return; }

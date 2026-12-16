@@ -133,7 +133,15 @@ voice.on('said', (v) => broadcast('voice', v));
 media.on('change', (v) => broadcast('media', v));
 media.on('show', (page) => broadcast('mediaShow', { page }));
 timers.on('change', (l) => broadcast('timers', l));
-timers.on('done', (t) => broadcast('timerDone', t));
+const hubSound = require('./core/hubsound');
+hubSound.prepare();
+timers.on('done', async (t) => {
+  // The hub plays the chime itself (no touch needed); the screen only plays its own if the hub couldn't.
+  const c = hubSound.pick();
+  let hub = false;
+  try { hub = await hubSound.ring(c.kind, c.i); } catch (e) { console.error('[timer sound] ' + e.message); }
+  broadcast('timerDone', Object.assign({}, t, { hubSound: hub, chime: c.kind + c.i }));
+});
 timers.on('action', async (t) => {
   let failed = 0;
   for (const st of (t.action.steps || [])) {
@@ -299,6 +307,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': w.length, 'Cache-Control': 'max-age=86400' });
       return res.end(w);
     }
+    if (p === '/api/timers/silence' && req.method === 'POST') { hubSound.stop(); return send(res, 200, { ok: true }); }
     if (p === '/api/build' && req.method === 'GET') return send(res, 200, { build: BUILD });
     if (p === '/api/update/status' && req.method === 'GET') return send(res, 200, updateStatus());
     if (p === '/api/state' && req.method === 'GET') return send(res, 200, snapshotState());
