@@ -314,7 +314,14 @@ async function relogin(why) {
     const pw = Buffer.from(a.cred.pw, 'base64').toString('utf8');
     const r = await adapter.login({ email: a.cred.email, password: pw });
     if (r && r.step === 'done') { console.log('[arlo] signed in again by itself (' + why + ')'); return true; }
-    console.log('[arlo] sign-in again needs a code; leaving it');
+    console.log('[arlo] sign-in again needs a code; reading it from Gmail');
+    const since = Date.now() - 20000;
+    for (let i = 0; i < 8 && adapter.fetchCode; i++) {
+      await sleep(i ? 8000 : 4000);
+      const code = await adapter.fetchCode(since).catch((e) => { console.log('[arlo] reading the code from Gmail failed: ' + e.message); return null; });
+      if (code) { await adapter.verify(code); console.log('[arlo] signed in again with the emailed code'); return true; }
+    }
+    console.log('[arlo] no code found in Gmail; leaving it');
   } catch (e) { console.log('[arlo] sign-in again failed: ' + e.message); }
   finally {
     relogging = false;

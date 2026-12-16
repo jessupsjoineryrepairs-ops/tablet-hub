@@ -108,6 +108,20 @@ for (const name of Object.keys(adapters)) {
 }
 const photos = new Photos();
 const google = new Google(PUBLIC_PORT);
+// Arlo emails a sign-in code when the hub signs itself back in; read it from Gmail (if Gmail is allowed on the hub) so nobody has to.
+adapters.arlo.fetchCode = async (sinceMs) => {
+  if (!google.view().mail.granted) return null;
+  const list = await google.call('GET', '/gmail/v1/users/me/messages?q=' + encodeURIComponent('from:arlo newer_than:1d') + '&maxResults=5');
+  for (const it of (list && list.messages) || []) {
+    const m = await google.call('GET', '/gmail/v1/users/me/messages/' + encodeURIComponent(it.id) + '?format=full');
+    if (Number(m.internalDate) < sinceMs - 60000) continue;
+    let text = String(m.snippet || '');
+    (function walk(x) { if (!x) return; if (x.body && x.body.data) text += ' ' + Buffer.from(x.body.data, 'base64url').toString('utf8').replace(/<[^>]+>/g, ' '); (x.parts || []).forEach(walk); })(m.payload);
+    const c = /\b(\d{6})\b/.exec(text);
+    if (c) return c[1];
+  }
+  return null;
+};
 const timers = new Timers();
 const assistant = new Assistant(registry, automation, google, weather, timers);
 const voice = new Voice(registry, automation, google, weather, timers);
