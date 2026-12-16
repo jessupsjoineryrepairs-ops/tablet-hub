@@ -359,11 +359,12 @@
     parts.forEach(function (p) { for (var i = 0; i < p.length && off < lead + n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i] * nm)); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
     return { pcm: pcm, peak: pk };
   }
+  var emptyRun = 0, lastEmpty = 0, probeHold = 0;
   function probeAudio(secs, retry) {
     var now = Date.now();
     if (pico || !cfg || !cfg.cloud || !cloudOk || paused || now < muteUntil || pending || mode !== 'idle' || now - lastWakeAt < 2500) return;
     if (!retry) {
-      if (now - lastProbe < 1200) return;
+      if (now - lastProbe < 1200 || now < probeHold) return;
       if (!probeHour || now - probeHour > 3600000) { probeHour = now; probeCount = 0; }
       if (++probeCount > 400) return; // keeps a noisy room from running up the speech bill
       lastProbe = now; st.probes = (st.probes || 0) + 1;
@@ -377,7 +378,13 @@
       var info = ' (' + secs.toFixed(1) + 's, level ' + clip.peak.toFixed(3) + (retry ? ', retry' : '') + ')';
       if (rest === null) {
         note('cloud heard "' + ct + '"' + info + ' → ignored'); st.wakeInfo = 'Cloud heard "' + ct + '" → ignored'; if (cb.onState) try { cb.onState(status()); } catch (e) {}
-        if (!ct && !retry) probeAudio(secs + 1.5, true); // an empty answer: once more with a little more audio around it
+        // An empty answer on quiet audio: once more with a little more audio around it. Loud noise that isn't speech (TV, music,
+        // chimes) isn't retried, and a run of empty answers backs off for a while so noise can't keep running up the speech bill.
+        if (!ct) {
+          var t0 = Date.now(); emptyRun = (t0 - lastEmpty < 20000) ? emptyRun + 1 : 1; lastEmpty = t0;
+          if (emptyRun >= 3) { probeHold = t0 + 6000; emptyRun = 0; }
+          else if (!retry && clip.peak < 0.15) probeAudio(secs + 1.5, true);
+        }
         return;
       }
       st.wakeInfo = 'Cloud heard "' + ct + '" → woke'; note('wake via cloud, heard "' + ct + '"' + info);
