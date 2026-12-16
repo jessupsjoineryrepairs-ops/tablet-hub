@@ -1933,6 +1933,16 @@
     uv: { label: 'UV', key: 'uv', unit: function () { return ''; }, mode: 'max', zero: true },
     solar: { label: 'Solar', key: 'solar', unit: function () { return 'W/m²'; }, mode: 'max', zero: true }
   };
+  // Which sky photo goes behind the weather page: from the forecast and what the station sees right now.
+  function skyKind(wd) {
+    var f = wd.forecast || {}, ic = f.icon || '';
+    if (ic === 'rain' || ic === 'storm' || (wd.rainRate && wd.rainRate > 0)) return 'rain';
+    var sun = sunTimes(wd.lat, wd.lon), now = new Date(), dark = f.night && !sun ? true : sun ? (now < sun.rise || now > sun.set) : false;
+    if (dark) return 'night';
+    if (ic === 'snow' || ic === 'fog' || ic === 'cloud') return 'cloud';
+    if (ic === 'partly') return 'partly';
+    return 'clear';
+  }
   function openWeatherDetail(metric) {
     if (metric === 'today') metric = 'station';
     closeSheets();
@@ -1942,14 +1952,14 @@
     loadWx();
     liveTimer = setInterval(loadWx, 60000);
   }
-  var wxRetry = null;
+  var wxRetry = null, wxCache = { points: null, hourly: null };
   function loadWx() {
     clearTimeout(wxRetry);
-    var ctl = window.AbortController ? new AbortController() : null, to = setTimeout(function () { if (ctl) ctl.abort(); }, 15000);
+    var ctl = window.AbortController ? new AbortController() : null, to = setTimeout(function () { if (ctl) ctl.abort(); }, 30000);
     fetch('/api/weather/history', ctl ? { signal: ctl.signal } : undefined).then(function (r) { return r.json(); }).then(function (j) {
       clearTimeout(to);
       if (state.sheetMode !== 'wx') return;
-      state.wx.points = j.points || []; state.wx.hourly = j.hourly || null; state.wx.failed = false; renderWx();
+      state.wx.points = j.points || []; state.wx.hourly = j.hourly || null; state.wx.failed = false; state.wx.status = j.histStatus; wxCache.points = state.wx.points; wxCache.hourly = state.wx.hourly; state.wx.stAt = 0; renderWx();
     }, function () {
       clearTimeout(to);
       if (state.sheetMode !== 'wx') return;
@@ -2065,24 +2075,40 @@
     var skyCls = f.icon === 'rain' || f.icon === 'storm' ? 'rain' : f.icon === 'snow' ? 'snow' : f.night ? 'night' : f.icon === 'cloud' || f.icon === 'fog' ? 'cloud' : 'clear';
     var drops = '';
     if (skyCls === 'rain' || (wd.rainRate && wd.rainRate > 0)) for (var di = 0; di < 26; di++) drops += '<i style="left:' + (di * 4 + (di * 7) % 5) + '%;animation-delay:-' + ((di * 37) % 100) / 50 + 's;animation-duration:' + (0.7 + (di % 5) * 0.12) + 's"></i>';
-    var g = '<div class="st-sky st-' + skyCls + '"><div class="st-rain">' + drops + '</div></div>' +
+    // Pressure trend over the last 3 hours, average wind and rain so far, for the extra info tiles.
+    var pT = null, nowT = Date.now();
+    pts.forEach(function (p) { if (p.press != null && Math.abs(p.t - (nowT - 3 * 3600000)) < 40 * 60000 && (pT == null || Math.abs(p.t - (nowT - 3 * 3600000)) < Math.abs(pT.t - (nowT - 3 * 3600000)))) pT = p; });
+    var pLast = null; pts.forEach(function (p) { if (p.press != null) pLast = p; });
+    var pTrend = '';
+    if (pT && pLast && wd.pressure != null) { var dp = wd.pressure - pT.press, lim = units === 'e' ? 0.03 : 1; pTrend = dp > lim ? '↑ Rising' : dp < -lim ? '↓ Falling' : '→ Steady'; }
+    var wsum = 0, wn = 0; pts.forEach(function (p) { if (p.wind != null) { wsum += p.wind; wn++; } });
+    var days = (f.days || []).slice(0, 5).map(function (d, i) {
+      return '<div class="st-day"><b>' + (i === 0 ? 'Today' : esc(d.name || '')) + '</b><i>' + (WICON[d.icon === 'clear' ? 'clear' : d.icon] || WICON.cloud) + '</i><span>' + (d.high != null ? Math.round(d.high) : '–') + '° <em>' + (d.low != null ? Math.round(d.low) : '–') + '°</em></span></div>';
+    }).join('');
+    var strip = '<div class="st-strip"><div class="st-days">' + days + '</div><div class="st-today">' +
+      '<div><em>PEAK GUST</em><b>' + (peakG != null ? r1(peakG) : '–') + '</b><small>' + esc(u.wind || '') + '</small></div>' +
+      '<div><em>AVG WIND</em><b>' + (wn ? r1(wsum / wn) : '–') + '</b><small>' + esc(u.wind || '') + '</small></div>' +
+      '<div><em>DEW POINT</em><b>' + (wd.dewPoint != null ? r1(wd.dewPoint) : '–') + '</b><small>' + esc(u.temp || '°') + '</small></div>' +
+      '<div><em>RAIN CHANCE</em><b>' + (f.rainChance != null ? f.rainChance : '–') + '</b><small>%</small></div></div></div>';
+    var g = '<div class="st-sky"><div class="st-rain">' + drops + '</div></div>' +
       '<div class="st-grid">' +
       '<div class="st-box st-hero ' + heat + '" data-wx="temp"><span class="st-l">OUTSIDE</span>' +
         '<div class="st-hero-top"><div class="st-ficon">' + (WICON[ic] || WICON.cloud) + '</div><div class="st-big xl">' + r1(wd.temp) + '<small>' + esc(u.temp || '°') + '</small></div></div>' +
         '<div class="st-fcast">' + esc(f.text || '') + (f.rainChance != null ? ' · ' + f.rainChance + '% chance of rain' : '') + '</div>' +
         '<div class="st-hl"><span><em>HIGH</em>' + (hiT != null ? r1(hiT) : (f.high != null ? Math.round(f.high) : '–')) + '°</span><span><em>LOW</em>' + (loT != null ? r1(loT) : (f.low != null ? Math.round(f.low) : '–')) + '°</span><span><em>FEELS</em>' + r1(wd.feelsLike != null ? wd.feelsLike : wd.temp) + '°</span></div></div>' +
       box('WIND', windDial(wd, u) + '<div class="st-sub">' + (wd.windDir != null ? COMPASS[Math.round(wd.windDir / 45) % 8] + ' · ' + Math.round(wd.windDir) + '°' : '') + (peakG != null ? ' · top gust today ' + r1(peakG) + ' ' + esc(u.wind || '') : '') + '</div>', 'st-wind') +
-      box('HUMIDITY', '<div class="st-big sm blue">' + (hum != null ? hum : '–') + '<small>%</small></div><div class="st-bar"><b style="width:' + (hum || 0) + '%"></b></div>', '') +
+      box('HUMIDITY', '<div class="st-big sm blue">' + (hum != null ? hum : '–') + '<small>%</small></div><div class="st-bar"><b style="width:' + (hum || 0) + '%"></b></div><div class="st-sub">' + (wd.dewPoint != null ? 'Dew point ' + r1(wd.dewPoint) + '°' : '') + '</div>', '') +
       box('UV INDEX', '<div class="st-big sm" style="color:' + uvCol + '">' + (uv != null ? uv : '–') + '</div><div class="st-bar uv"><b style="left:' + uvPct + '%"></b></div><div class="st-sub">' + uvTxt + (wd.solar != null ? ' · ' + Math.round(wd.solar) + ' W/m²' : '') + '</div>', '') +
-      box('PRESSURE', '<div class="st-big sm">' + r1(wd.pressure) + '<small>' + pu + '</small></div>', '') +
+      box('PRESSURE', '<div class="st-big sm">' + r1(wd.pressure) + '<small>' + pu + '</small></div><div class="st-sub">' + pTrend + '</div>', '') +
       box('RAIN TODAY', '<div class="st-big sm blue">' + r1(wd.rainToday) + '<small>' + esc(u.rain || '') + '</small></div><div class="st-sub">' + (wd.rainRate ? 'Raining now: ' + r1(wd.rainRate) + ' ' + esc(u.rain || '') + '/h' : 'Dry now') + '</div>', '') +
-      '<div class="st-sunmoon">' + sunBox(sun, now, wd) + moonBox(now, wd) + '</div>' +
+      '<div class="st-sunmoon">' + sunBox(sun, now, wd) + moonBox(now, wd) + '</div>' + strip +
       '</div>';
     return h + g + '<div class="st-note">' + (wd.live ? '● Live from the console' : 'From Weather Underground, about once a minute (the console is not being read; see Settings → Home screen)') + '. Tap a tab above for today\'s chart.</div>';
   }
   function renderWx() {
     var w = state.wx, wd = (state.weather && state.weather.data) || {}, u = wd.units || {}, units = (state.weatherSettings || {}).units || 'm';
     var m = WX[w.metric] || WX.temp, unit = m.unit(u, units);
+    var skyc = 'sheet wx-full sky-' + skyKind(wd); if ($('sheet').className !== skyc) $('sheet').className = skyc;
     var tabs = ['station', 'temp', 'gust', 'wind', 'rain', 'hum', 'press', 'uv', 'solar'];
     var h = '<h2>Weather today</h2><div class="sub">' + esc(wd.station || 'Your station') + ' · ' + new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) + '</div>' +
       '<div class="wx-tabs">' + tabs.map(function (k) { var kk = k === w.metric || (w.metric === 'rate' && k === 'rain'); return '<button data-wxm="' + k + '" class="' + (kk ? 'sel' : '') + '">' + esc(WX[k].label) + '</button>'; }).join('') + '</div>';
@@ -2094,7 +2120,12 @@
     }
     var pts = (w.points || []).filter(function (p) { return p[m.key] != null; });
     if (!w.points) return void ($('sheetBody').innerHTML = h + '<div class="empty-hint">' + (w.failed ? 'Couldn\'t reach the hub just now. Trying again…' : 'Loading…') + '</div>');
-    if (!pts.length) return void ($('sheetBody').innerHTML = h + '<div class="empty-hint">No readings for today yet. They fill in as the station reports.</div>');
+    if (!pts.length) {
+      // No history for this reading (yet): at least show what the station says right now.
+      var WK = { temp: 'temp', gust: 'gust', wind: 'wind', rain: 'rainToday', rate: 'rainRate', hum: 'humidity', press: 'pressure', uv: 'uv', solar: 'solar' }, nowV = wd[WK[m.key]];
+      if (nowV == null) return void ($('sheetBody').innerHTML = h + '<div class="empty-hint">No readings for today yet. They fill in as the station reports' + (w.status && w.status !== 200 ? ' (Weather Underground history said ' + w.status + ')' : '') + '.</div>');
+      pts = [{ t: Date.now() }]; pts[0][m.key] = nowV;
+    }
     var peak = pts[0];
     pts.forEach(function (p) { if (p[m.key] > peak[m.key]) peak = p; });
     var low = pts[0]; pts.forEach(function (p) { if (p[m.key] < low[m.key]) low = p; });
@@ -2113,7 +2144,8 @@
       stats.push(['Heaviest rate', r1(rp.rate || 0) + ' ' + esc(u.rain || '') + '/h', 'at ' + hm(new Date(rp.t))]);
     }
     h += '<div class="wx-stats">' + stats.map(function (x) { return '<div><span>' + x[0] + '</span><b>' + x[1] + '</b><small>' + x[2] + '</small></div>'; }).join('') + '</div>';
-    h += wxChart(pts, m, unit, m.mode === 'last' ? null : peak);
+    if (pts.length > 1) h += wxChart(pts, m, unit, m.mode === 'last' ? null : peak);
+    else h += '<div class="empty-hint">The chart fills in as the station reports through the day.</div>';
     var rows = pts.slice().reverse();
     h += '<div class="wx-table"><div class="wx-tr wx-th"><span>Time</span><span>' + esc(m.label) + ' (' + esc(unit) + ')</span>' + (m.extra ? '<span>Rate</span>' : '') + '</div>' +
       rows.map(function (p) {
