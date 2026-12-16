@@ -79,7 +79,7 @@
           if (r.status === 403 && j.locked && !retried) {
             unlockToken = null;
             // Switching a blocked group back on is done in Settings → Kids' internet, not from a tile.
-            if (j.why === 'internet' && !(settingsOpen() && state.setTab === 'internet')) {
+            if (j.why === 'internet' && !(settingsOpen() && state.setTab === 'internet') && !(body && body.action === 'pauseClient') && !state.room) {
               openSettings('internet'); toast('To switch the internet back on, use Kids\' internet here (it needs the PIN).');
               throw new Error('locked');
             }
