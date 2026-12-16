@@ -2326,13 +2326,18 @@
     var old = document.getElementById('netInfo'); if (old) old.remove();
     var seen = c.connected ? 'Online now' : (c.lastSeen ? new Date(c.lastSeen).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'Unknown');
     var grp = ((state.devices['eero-account'].state || {}).groups || []).filter(function (g) { return (g.macs || []).indexOf(mac) >= 0; }).map(function (g) { return g.name; }).join(', ');
-    var rows = [['Name', c.name], ['Type', typeName(c.type) + (c.model ? ' · ' + c.model : '')], ['Maker', c.maker || '–'], ['IP address', c.ip || '–'], ['MAC address', c.mac], ['Connection', c.connected ? 'Online' : 'Offline'], ['Last seen', seen], ['Internet', isBlocked(c) ? 'Blocked' : 'Allowed'], ['Group', grp || 'None'], ['Profile', c.profile || '–']];
+    var rows = [['Name', c.name], ['Type', typeName(c.type) + (c.model ? ' · ' + c.model : '')], ['Maker', c.maker || '–'], ['IP address', c.ip || '–'], ['MAC address', c.mac], ['Connection', c.connected ? 'Online' : 'Offline'], ['Last seen', seen], ['Internet', isBlocked(c) ? 'Blocked' : 'Allowed'], ['Group', grp || 'None'], ['Block flags', (c.blockKeys || []).join(', ') || 'none'], ['Profile', c.profile || '–']];
     var el = document.createElement('div'); el.id = 'netInfo'; el.className = 'netinfo-bg';
     el.innerHTML = '<div class="netinfo"><h3>' + esc(c.name) + '</h3>' + rows.map(function (x) { return '<div class="nrow"><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b></div>'; }).join('') +
+      '<label class="block">Rename<span style="display:flex;gap:8px"><input id="netInfoName" value="' + esc(c.name) + '" style="flex:1;padding:10px;font-size:18px"><button class="btn primary" data-ni-rename>Save</button></span></label>' +
       '<label class="block">Move to room<select id="netInfoRoom"><option value="">No room</option>' + state.rooms.map(function (n) { return '<option' + (c.room === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></label>' +
       '<div class="row"><button class="btn" data-ni-close>Close</button><button class="btn ' + (isBlocked(c) ? 'primary' : 'danger') + '" data-ni-block>' + (isBlocked(c) ? 'Unblock' : 'Block') + '</button></div></div>';
     el.addEventListener('click', function (e) {
       if (e.target === el || e.target.closest('[data-ni-close]')) return el.remove();
+      if (e.target.closest('[data-ni-rename]')) {
+        var nn = (document.getElementById('netInfoName').value || '').trim();
+        return act('eero-account', 'renameClient', { mac: c.mac, name: nn }).then(function () { c.name = nn || c.name; toast('Renamed.'); el.remove(); renderRooms(); }, function () {});
+      }
       if (e.target.closest('[data-ni-block]')) {
         var bl = isBlocked(c);
         return act('eero-account', 'pauseClient', { mac: c.mac, others: c.others || [], paused: !bl }).then(function () { toast(bl ? 'Back on.' : 'Blocked.'); el.remove(); renderRooms(); }, function () {});
