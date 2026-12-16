@@ -214,20 +214,27 @@ module.exports = {
       for (const m of [value.mac].concat(value.others || [])) {
         const mac = macKey(m);
         if (value.paused) { await pause(mac, true); continue; }
-        // Unblock: lift the hub's pause and any other block flag eero has set on this device (e.g. blocked in the eero app).
+        // Unblock: lift the hub's pause and any other block flag eero has set on this device, then read eero back
+        // (after a short wait) and only report success if eero itself now says the device is not blocked.
+        const BROAD = /block|paus|black|deny|denied|restrict|ban/i, BENIGN = /ad_?block|adblock|threat|malware|safe|filter|schedule/i;
+        const bad = (o) => Object.keys(o || {}).filter((k) => (BLOCK_KEY.test(k) || k === 'paused' || (BROAD.test(k) && !BENIGN.test(k))) && o[k] === true);
         let dev2 = null;
         try { dev2 = await call('GET', netPath + '/devices/' + mac); } catch (e) { /* fall back to a plain unpause */ }
-        const keys = Object.keys(dev2 || {}).filter((k) => (BLOCK_KEY.test(k) || k === 'paused') && dev2[k] === true);
         await pause(mac, false);
         const failed = [];
-        for (const k of keys) {
+        for (const k of bad(dev2)) {
           if (k === 'paused') continue;
           try { await call('PUT', netPath + '/devices/' + mac, { [k]: false }); } catch (e) { failed.push(k + ' (' + e.message + ')'); }
         }
-        let after = null;
-        try { after = await call('GET', netPath + '/devices/' + mac); } catch (e) { /* ignore */ }
-        const left = Object.keys(after || {}).filter((k) => (BLOCK_KEY.test(k) || k === 'paused') && after[k] === true);
-        if (left.length) throw new Error('eero still has this device blocked: ' + left.join(', ') + (failed.length ? '. Could not clear: ' + failed.join('; ') : '') + (after.profile ? '. Profile: ' + after.profile.name : ''));
+        let left = [], after = null;
+        for (let i = 0; i < 3; i++) {
+          await new Promise((r) => setTimeout(r, 1200));
+          try { after = await call('GET', netPath + '/devices/' + mac); } catch (e) { after = null; }
+          left = bad(after);
+          if (!left.length) break;
+          if (left.includes('paused')) { try { await pause(mac, false); } catch (e) { /* retry next loop */ } }
+        }
+        if (left.length) throw new Error('eero still has this device blocked: ' + left.join(', ') + (failed.length ? '. Could not clear: ' + failed.join('; ') : '') + (after && after.profile ? '. Profile: ' + after.profile.name : ''));
       }
       return;
     }
