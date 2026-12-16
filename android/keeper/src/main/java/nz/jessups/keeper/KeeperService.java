@@ -36,6 +36,11 @@ public class KeeperService extends Service {
         } else b = new Notification.Builder(this);
         b.setSmallIcon(android.R.drawable.ic_popup_sync).setContentTitle("Hub Keeper").setContentText("Keeping the hub running");
         startForeground(1, b.build());
+        TickReceiver.arm(this);
+        try {
+            android.app.job.JobScheduler js = (android.app.job.JobScheduler) getSystemService(JOB_SCHEDULER_SERVICE);
+            js.schedule(new android.app.job.JobInfo.Builder(1, new android.content.ComponentName(this, KeeperJob.class)).setPeriodic(15 * 60 * 1000L).setPersisted(true).build());
+        } catch (Exception ignored) { }
         synchronized (KeeperService.class) {
             if (!started) {
                 started = true;
@@ -96,7 +101,7 @@ public class KeeperService extends Service {
 
     static String status(KeeperService s) {
         long now = System.currentTimeMillis();
-        return "{\"ok\":" + (now - lastOk < 70000) + ",\"message\":\"" + lastMsg.replace("\"", "'") + "\",\"lastOkSecondsAgo\":" + (lastOk == 0 ? -1 : (now - lastOk) / 1000)
+        return "{\"v\":2,\"ok\":" + (now - lastOk < 70000) + ",\"message\":\"" + lastMsg.replace("\"", "'") + "\",\"lastOkSecondsAgo\":" + (lastOk == 0 ? -1 : (now - lastOk) / 1000)
             + ",\"lastRestartSecondsAgo\":" + (lastRestart == 0 ? -1 : (now - lastRestart) / 1000) + "}";
     }
 

@@ -26,6 +26,10 @@ if [ -f "$PIDF" ]; then
     fi
   fi
 fi
+if [ -f "$DIR/.alive" ]; then
+  GAP=$(( $(date +%s) - $(cat "$DIR/.alive" 2>/dev/null || echo 0) ))
+  echo "$(date) the previous supervisor was last alive $((GAP / 60)) min ago (if that is long, Android killed Termux; it did not stop by itself)" >> "$LOG"
+fi
 echo $$ > "$PIDF"
 echo "$(date) supervisor $$ starting (takeover=$TAKEOVER, tablet $(uptime 2>/dev/null | cut -c1-60), free memory $(grep MemAvailable /proc/meminfo 2>/dev/null | tr -s ' ' | cut -d' ' -f2) kB)" >> "$LOG"
 if [ -f "$DIR/.job-last" ]; then echo "$(date) the Android restart job last ran $(( ($(date +%s) - $(cat "$DIR/.job-last" 2>/dev/null || echo 0)) / 60 )) minutes ago" >> "$LOG"; else echo "$(date) the Android restart job has never run yet" >> "$LOG"; fi
@@ -93,9 +97,9 @@ while true; do
   fi
   START=$(date +%s)
   if [ "$MODE" = "front" ]; then
-    HUB_PORT="$INNER" HUB_PUBLIC_PORT="$PUBLIC" node server.js >> "$LOG" 2>&1 &
+    HUB_PORT="$INNER" HUB_PUBLIC_PORT="$PUBLIC" node --max-old-space-size=192 server.js >> "$LOG" 2>&1 &
   else
-    HUB_PORT="$PUBLIC" node server.js >> "$LOG" 2>&1 &
+    HUB_PORT="$PUBLIC" node --max-old-space-size=192 server.js >> "$LOG" 2>&1 &
   fi
   NODE=$!
   FAILS=0
@@ -110,6 +114,7 @@ while true; do
       FRONT=$!
     fi
     TICKS=$((TICKS + 1))
+    [ $((TICKS % 5)) -eq 0 ] && date +%s > "$DIR/.alive"
     [ "$TICKS" -ge 15 ] || continue
     TICKS=0
     if curl -fsS --max-time 8 "http://127.0.0.1:$PORT/health" >/dev/null 2>&1; then

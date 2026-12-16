@@ -11,3 +11,4 @@ data/models/
 .good-sha
 .bad-sha
 .job-last
+.alive
