@@ -303,7 +303,7 @@
       vad.floor += (pk - vad.floor) * 0.05;
       if (vad.speaking && ++vad.quiet >= 2) {
         var secs = Math.min(5, (vad.run + vad.quiet + 1) * 4096 / sampleRate);
-        var ok = vad.run >= 1 && vad.run * 4096 / sampleRate <= 7;
+        var ok = vad.run >= 1 && vad.run * 4096 / sampleRate <= 6.5;
         vad.speaking = false; vad.run = 0; vad.quiet = 0;
         if (ok) { if ((mode === 'wake' || mode === 'answer') && Date.now() < modeUntil + 1500) commandAudio(Math.max(1.5, secs)); else { if (mode !== 'idle' && mode !== 'collect' && Date.now() > modeUntil) mode = 'idle'; probeAudio(Math.max(2, secs)); } }
       } else if (!vad.speaking) vad.run = 0;
@@ -312,7 +312,7 @@
   // After the wake word, the next thing said is the command. Don't rely on the offline recogniser for it: when the
   // speaker stops, the cloud transcribes that stretch and the hub gets the words.
   function cloudGated() { return sens() <= 2 && !!(cfg && cfg.cloud) && cloudOk; }
-  var cmdBusy = false;
+  var pauseT = null, cmdBusy = false;
   function commandAudio(secs) {
     if (cmdBusy || pending || !cfg || !cfg.cloud || !cloudOk || paused || Date.now() < muteUntil) return;
     cmdBusy = true;
@@ -342,9 +342,9 @@
   }
   function probeAudio(secs) {
     var now = Date.now();
-    if (pico || !cfg || !cfg.cloud || !cloudOk || paused || now < muteUntil || pending || mode !== 'idle' || now - lastWakeAt < 2500 || now - lastProbe < 2500) return;
+    if (pico || !cfg || !cfg.cloud || !cloudOk || paused || now < muteUntil || pending || mode !== 'idle' || now - lastWakeAt < 2500 || now - lastProbe < 1200) return;
     if (!probeHour || now - probeHour > 3600000) { probeHour = now; probeCount = 0; }
-    if (++probeCount > 90) return; // keeps a noisy room from running up the speech bill
+    if (++probeCount > 400) return; // keeps a noisy room from running up the speech bill
     lastProbe = now; st.probes = (st.probes || 0) + 1;
     var n = Math.min(totalSamples, Math.floor(sampleRate * secs)), from = totalSamples - n, parts = [];
     for (var c = 0; c < chunks.length; c++) {
@@ -359,7 +359,7 @@
       if (!j.ok || mode !== 'idle' || pending) return;
       var ct = words(j.text), rest = afterWake(ct);
       if (rest === null && /^(?:hang\s*over|hey\s*no\s*v\w*)\b/.test(ct)) rest = ct.replace(/^(?:hang\s*over|hey\s*no\s*v\w*)\s*/, '');
-      if (rest === null && !ct && st.heardAt && Date.now() - st.heardAt < 6000 && afterWake(st.heard || '') !== null) rest = ''; // cloud returned nothing but the offline ear did hear it
+      if (rest === null && !ct && st.heardAt && Date.now() - st.heardAt < 6000 && /^(?:hey|hi|ok|okay) (?:nova|novo|nover)$/.test(st.heard || '')) rest = ''; // cloud returned nothing but the offline ear did hear it
       if (rest === null) { note('cloud heard "' + ct + '" → ignored'); st.wakeInfo = 'Cloud heard "' + ct + '" → ignored'; if (cb.onState) try { cb.onState(status()); } catch (e) {} return; }
       st.wakeInfo = 'Cloud heard "' + ct + '" → woke'; note('wake via cloud, heard "' + ct + '"');
       lastWakeAt = Date.now();
@@ -539,7 +539,7 @@
 
   window.HubVoice = {
     diag: diag, note: note, listenNow: listenNow, start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
-    pause: function (p) { paused = !!p; },
+    pause: function (p) { paused = !!p; clearTimeout(pauseT); if (paused) pauseT = setTimeout(function () { paused = false; }, 4 * 60000); }, // never stay deaf if something forgets to un-pause
     // For testing without a microphone: feed text as if it had been heard.
     _feed: function (text, final) { if (!cfg) cfg = { name: 'Nova', words: [] }; onText(text, final !== false, null); },
     _debug: function () { return { pending: pending, mode: mode }; },
