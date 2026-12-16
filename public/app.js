@@ -1412,6 +1412,7 @@
     for (var i = 0; i < tabs.length; i++) tabs[i].classList.toggle('active', tabs[i].getAttribute('data-tab') === page);
     $('top').classList.toggle('over', page === 'home');
     document.body.classList.toggle('on-home', page === 'home');
+    if (!(page === 'rooms' && state.room)) setBg(homeBg());
     $('pageTitle').textContent = TITLES[page];
     if ((page === 'home' || page === 'mail') && mailOn()) refreshMailSoon();
     if (old === 'cameras') stopWall();
@@ -1744,6 +1745,14 @@
     } catch (e) {}
     return url;
   }
+  // A still photo behind every page except Home (which shows the slideshow): the room's own photo inside a room, else the current home photo.
+  function setBg(url) {
+    var b = $('bgPhoto'); if (!b || !url) return;
+    var v = 'url("' + url + '")';
+    if (b.style.backgroundImage !== v) b.style.backgroundImage = v;
+    document.body.classList.add('has-bgp');
+  }
+  function homeBg() { return state.homeBgUrl || 'rooms/scenic-' + (new Date().getDate() % SCENIC + 1) + '.jpg'; }
   function nextPhoto() {
     var list = state.photos.photos || [];
     if (!list.length) { $('photoA').className = 'photo'; $('photoB').className = 'photo'; return; }
@@ -1757,7 +1766,7 @@
         el.style.transition = 'none';
         el.className = 'photo';
         el.style.setProperty('--img', 'url("' + url + '")');
-        var bgp = $('bgPhoto'); if (bgp) { bgp.style.backgroundImage = 'url("' + url + '")'; document.body.classList.add('has-bgp'); } // same photo, still, behind the other pages
+        state.homeBgUrl = url; if (!(state.page === 'rooms' && state.room)) setBg(url); // same photo, still, behind the other pages
         el.style.setProperty('--pos', focus.pos);
         el.style.setProperty('--zoom', (focus.zoom || 140) + '%');
         el.style.setProperty('--py', (focus.py != null ? focus.py : 30) + '%');
@@ -1823,6 +1832,7 @@
     });
   }
   function startPhotos() {
+    setBg(homeBg());
     clearInterval(photoTimer);
     nextPhoto();
     photoTimer = setInterval(function () { if (state.page === 'home') nextPhoto(); }, Math.max(5, state.photos.seconds || 30) * 1000);
@@ -2176,7 +2186,7 @@
     var rooms = roomList(), h;
     var r = state.room && rooms.filter(function (x) { return x.id === state.room; })[0];
     if (!r) {
-      state.room = null;
+      state.room = null; setBg(homeBg());
       $('pageTitle').textContent = 'Rooms';
       h = '<div class="room-cards">' + rooms.map(function (x) {
         var st = roomStatus(x);
@@ -2202,7 +2212,7 @@
     chips += '<span class="schip">' + CHIP_ICON.bolt + onCount + ' of ' + r.devs.length + ' on</span>';
     if (clim && clim.state.humidity != null) chips += '<span class="schip">' + CHIP_ICON.drop + Math.round(clim.state.humidity) + '%</span>';
     else if (wd && wd.humidity != null) chips += '<span class="schip">' + CHIP_ICON.drop + Math.round(wd.humidity) + '%</span>';
-    var bg = roomPhoto(r);
+    var bg = roomPhoto(r); setBg(bg);
     h = '<div class="room-stage' + (r.id === 'net' ? ' net-room' : '') + '"' + (bg ? ' style="--rimg:url(\'' + bg.replace(/'/g, '%27') + '\')"' : '') + '><div class="rs-bg"></div><div class="rs-grid"><div class="rs-main">' +
       '<div class="rh-top"><button class="back-btn" data-room-back>‹ Home</button><span class="spacer"></span>' +
       (anyOn ? '<button class="btn" data-room-off style="margin-left:10px">Lights and plugs off</button>' : '') +
@@ -2281,6 +2291,7 @@
     pg.style.overflowY = '';
     if (!st) return;
     st.style.zoom = ''; st.style.height = ''; st.classList.remove('fit');
+    if (st.classList.contains('net-room')) return; // the internet page is long: let it scroll
     if (window.innerWidth <= 900) return;
     var avail = pg.clientHeight - 64 - 4;
     st.classList.add('fit');
