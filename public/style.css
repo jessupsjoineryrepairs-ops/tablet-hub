@@ -1528,3 +1528,14 @@ body:not(.night) .gcard { background: var(--card); }
 .schip, .rs-main .empty, .rh-top .btn { background: rgba(20,24,64,var(--ta)); }
 body:not(.night) .schip { background: var(--chip); }
 body.night .tabs, .tabs { background: var(--tabbar); }
+
+/* Internet page: bigger groups and devices, easy to tap */
+.net-room .netwrap h3 { font-size: 28px; margin-top: 22px; }
+.net-room .netcat > summary { padding: 16px 4px; font-size: 24px; } .net-room .netcat > summary span { font-size: 18px; }
+.net-room .netclients { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 8px 22px; }
+.net-room .netc { padding: 12px 0; gap: 14px; } .net-room .netc b { font-size: 21px; } .net-room .netc small { font-size: 15px; }
+.net-room .netc .btn { padding: 14px 22px; font-size: 18px; min-width: 110px; border-radius: 14px; }
+.net-room .drow { min-height: 104px; } .net-room .drow .nm b { font-size: 25px; } .net-room .drow .nm small { font-size: 16px; }
+.net-room .drow .ic { width: 60px; height: 60px; border-radius: 30px; } .net-room .drow .ic svg { width: 32px; height: 32px; }
+.net-room .drow .tog { width: 84px; height: 48px; border-radius: 24px; } .net-room .drow .tog span { width: 42px; height: 42px; border-radius: 21px; } .net-room .drow.on .tog span { transform: translateX(36px); }
+.net-room .dhead { font-size: 26px; }
