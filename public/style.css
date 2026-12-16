@@ -1546,3 +1546,30 @@ body.night .tabs, .tabs { background: var(--tabbar); }
 .ring .rlab { position: absolute; left: 0; right: 0; top: 58%; text-align: center; font-size: 13px; opacity: .8; }
 
 body.has-bgp .rs-bg { display: none; } /* the whole page already has the room photo behind it */
+
+/* ---------- Weather page: a sky photo behind everything (no blur, no animation: light on the tablet) ---------- */
+.sheet.wx-full.sky-clear, body.night .sheet.wx-full.sky-clear { background: linear-gradient(rgba(0,10,40,.12), rgba(0,10,40,.32)), url(sky/clear.jpg) center / cover #1c5ab8; }
+.sheet.wx-full.sky-partly, body.night .sheet.wx-full.sky-partly { background: linear-gradient(rgba(0,10,40,.12), rgba(0,10,40,.34)), url(sky/partly.jpg) center / cover #1c4a98; }
+.sheet.wx-full.sky-cloud, body.night .sheet.wx-full.sky-cloud { background: linear-gradient(rgba(10,16,30,.2), rgba(10,16,30,.42)), url(sky/storm.jpg) center / cover #4b5d7e; }
+.sheet.wx-full.sky-rain, body.night .sheet.wx-full.sky-rain { background: linear-gradient(rgba(6,10,24,.38), rgba(6,10,24,.55)), url(sky/storm.jpg) center / cover #2d4468; }
+.sheet.wx-full.sky-night, body.night .sheet.wx-full.sky-night { background: linear-gradient(rgba(4,6,24,.25), rgba(4,6,24,.45)), url(stars.jpg) center / cover #060919; }
+.st-sky, .st-sky.st-clear, .st-sky.st-rain, .st-sky.st-cloud, .st-sky.st-night, .st-sky.st-snow { background: none !important; }
+/* Boxes follow Settings → General → Box transparency (--ta) */
+.sheet.wx-full .st-box { background: rgba(14,22,56,var(--ta)); }
+.sheet.wx-full .wx-stats div, .sheet.wx-full .wx-table, .sheet.wx-full .wx-tabs button { background: rgba(14,22,56,var(--ta)); }
+.sheet.wx-full .wx-tabs button.sel { background: linear-gradient(135deg, #5b4de0, #2a7fff); }
+.sheet.wx-full .wx-th { background: rgba(10,16,44,var(--ta)); }
+.sheet.wx-full .st-hl span { background: rgba(0,0,0,.25); }
+/* Extra info row: five-day outlook and today so far */
+.sheet.wx-full .st-grid { grid-template-rows: repeat(3, minmax(100px, 1fr)) auto; height: auto; min-height: calc(100vh - 215px); }
+.st-strip { grid-column: 1 / -1; display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; }
+.st-days, .st-today { display: flex; gap: 8px; background: rgba(14,22,56,var(--ta)); border: 1px solid rgba(190,200,255,.28); border-radius: 18px; padding: 10px 12px; }
+.st-day { flex: 1; text-align: center; color: #fff; }
+.st-day b { display: block; font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: #cfd8ff; }
+.st-day i { display: block; width: 40px; height: 40px; margin: 2px auto; } .st-day i svg { width: 100%; height: 100%; }
+.st-day span { font-size: 20px; font-weight: 700; } .st-day em { font-style: normal; color: #9fb0d0; font-weight: 500; }
+.st-today > div { flex: 1; text-align: center; color: #fff; }
+.st-today em { display: block; font-style: normal; font-size: 10px; letter-spacing: .14em; color: #9fb0d0; margin-bottom: 4px; }
+.st-today b { font-size: 30px; font-weight: 400; } .st-today small { font-size: 13px; color: #9fb0d0; margin-left: 3px; }
+@media (max-width: 1100px) { .st-strip { grid-template-columns: 1fr; } }
+.sheet.wx-full .sheet-card .sub { color: #e3eaff; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
