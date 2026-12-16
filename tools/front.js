@@ -4,6 +4,9 @@
 // API calls are held for up to 25 seconds, pages show a friendly "Updating…" screen that reloads itself.
 // Keep this file small and dependency-free: it must almost never need to change or restart.
 const http = require('http');
+const path = require('path');
+const os = require('os');
+const { execFile, spawn } = require('child_process');
 
 const FRONT_PORT = Number(process.env.HUB_FRONT_PORT || 8080);
 const HUB_PORT = Number(process.env.HUB_PORT || 8081);
@@ -36,7 +39,40 @@ function once(req, body, res, state) {
   });
 }
 
+
+// ---- Things the front door does even when the hub is down (it is a separate, tiny process that usually outlives the hub) ----
+const KEEPER = { state: 'idle', message: '' };
+function json(res, code, obj) { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); }
+// Starts the hub's start script if it isn't running (the Android job script does exactly that, inside the Termux app).
+function kick(why) {
+  console.log('[front] ' + why + ': making sure the hub is running');
+  try { spawn('bash', [path.join(__dirname, 'job-kick.sh')], { detached: true, stdio: 'ignore' }).unref(); } catch (e) { console.error('[front] could not start the job script: ' + e.message); }
+}
+function installKeeper() {
+  if (KEEPER.state === 'working') return;
+  Object.assign(KEEPER, { state: 'working', message: 'Downloading Hub Keeper…' });
+  const apk = path.join(os.homedir(), 'keeper.apk');
+  execFile('curl', ['-L', '-f', '-s', '-o', apk, 'https://github.com/jessupsjoineryrepairs-ops/tablet-hub/releases/download/phone-app/keeper.apk'], { timeout: 180000 }, (err) => {
+    if (err) return Object.assign(KEEPER, { state: 'failed', message: 'The download failed: ' + String(err.message).slice(0, 100) });
+    execFile('termux-open', ['--view', '--content-type', 'application/vnd.android.package-archive', apk], { timeout: 30000 }, (e2) => {
+      if (e2) return Object.assign(KEEPER, { state: 'failed', message: 'Could not open the installer: ' + String(e2.message).slice(0, 100) + ' (needs the Termux:API app and package)' });
+      Object.assign(KEEPER, { state: 'done', message: 'Tap Install on the Android screen that opened. If nothing opened, Android blocked it: allow installs from Termux in the tablet settings (Apps, Termux, Install unknown apps).' });
+    });
+  });
+}
+// If the hub has not answered for about two minutes (Android killed the start script), start it again: no app needed.
+if (process.env.HUB_FRONT_WATCHDOG !== '0') {
+  let fails = 0, lastKick = 0;
+  setInterval(() => {
+    const r = http.get({ host: HUB_HOST, port: HUB_PORT, path: '/health', timeout: 4000 }, (ur) => { ur.resume(); if (ur.statusCode === 200) fails = 0; else fails++; });
+    r.on('timeout', () => r.destroy());
+    r.on('error', () => { fails++; if (fails >= 4 && Date.now() - lastKick > 300000) { lastKick = Date.now(); kick('hub not answering for ' + fails * 30 + ' s'); } });
+  }, 30000).unref();
+}
+
 const server = http.createServer(async (req, res) => {
+  if (req.url === '/front/restart' && req.method === 'POST') { execFile('pkill', ['-f', 'node server.js'], () => kick('restart asked')); return json(res, 200, { ok: true }); }
+  if (req.url === '/front/keeper-install') { if (req.method === 'POST') installKeeper(); return json(res, 200, KEEPER); }
   if (req.url === '/front-health') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
   const wantsPage = req.method === 'GET' && String(req.headers.accept || '').includes('text/html');
   const isApi = req.url.startsWith('/api/') || req.url === '/health';

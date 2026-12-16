@@ -3856,9 +3856,10 @@
       var left = 60, poll = function (r) {
         if (r && r.message && $('keeperLine')) $('keeperLine').textContent = r.message;
         if (r && (r.state === 'done' || r.state === 'failed') || --left <= 0) { b.disabled = false; b.textContent = 'Install Hub Keeper'; if (r && r.message) toast(r.message, r.state === 'failed'); return; }
-        setTimeout(function () { api('GET', '/api/keeper/install').then(poll, function () { poll(null); }); }, 3000);
+        setTimeout(function () { kp('GET').then(poll, function () { poll(null); }); }, 3000);
       };
-      api('POST', '/api/keeper/install', {}).then(poll, function (e) { b.disabled = false; b.textContent = 'Install Hub Keeper'; toast('The hub did not answer (' + ((e && e.message) || 'no reply') + '). Wait a minute and try again.', true); });
+      var kp = function (m) { return api(m, '/front/keeper-install', m === 'POST' ? {} : undefined).then(function (r) { if (!r || !r.state) throw new Error('old'); return r; }, function () { return api(m, '/api/keeper/install', m === 'POST' ? {} : undefined); }); };
+      kp('POST').then(poll, function (e) { b.disabled = false; b.textContent = 'Install Hub Keeper'; toast('The hub did not answer (' + ((e && e.message) || 'no reply') + '). Wait a minute and try again.', true); });
       return;
     }
     if (b.hasAttribute('data-restart-hub')) { if (!confirm('Restart the hub? It is back in about 20 seconds.')) return; api('POST', '/api/restart').catch(function () {}); closeSheets(); return waitForHub(); }
@@ -3905,6 +3906,7 @@
         '<button id="hwBtn" style="font:600 17px system-ui,sans-serif;padding:10px 18px;border-radius:10px;border:0;background:#fff;color:#7a1f1f">Restart hub</button>';
       $('hwBtn').onclick = function () {
         // The keeper app on the tablet listens on port 8090, separate from the hub, so it answers even when the hub is down.
+        fetch('/front/restart', { method: 'POST' }).catch(function () {});
         fetch('http://' + location.hostname + ':8090/restart', { mode: 'no-cors' }).then(function () { $('hwMsg').textContent = 'Asked the tablet to restart the hub. This page reloads when it is back (up to a minute).'; },
           function () { $('hwMsg').textContent = 'The Hub Keeper app did not answer. Open the Termux app on the tablet instead.'; });
       };
