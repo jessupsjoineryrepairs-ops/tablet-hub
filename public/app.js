@@ -2249,16 +2249,30 @@
       }).join('') + '</div></details>';
     }).join('') + '</div>';
   }
+  // A round gauge: a ring filled to frac (0..1) with a big value and a label.
+  function ringHtml(frac, big, label, color) {
+    var R = 42, C = 2 * Math.PI * R, f = Math.max(0, Math.min(1, frac || 0));
+    return '<div class="ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="' + R + '" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="9"/>' +
+      '<circle cx="50" cy="50" r="' + R + '" fill="none" stroke="' + color + '" stroke-width="9" stroke-linecap="round" stroke-dasharray="' + (C * f).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 50 50)"/></svg>' +
+      '<div class="rbig">' + esc(big) + '</div><div class="rlab">' + esc(label) + '</div></div>';
+  }
   function netSideHtml() {
     var b = state.devices['eero-account'], st = (b && b.state) || {}, n = st.net || {}, list = st.clients || [];
     var on = list.filter(function (c) { return c.connected; }).length, bl = list.filter(isBlocked).length;
     var groups = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.kind === 'internet'; });
     var gb = groups.filter(function (d) { return d.state && d.state.on === false; }).length;
-    function row(t, v, cls) { return '<div class="nrow"><span>' + t + '</span><b class="' + (cls || '') + '">' + esc(v) + '</b></div>'; }
-    return '<div class="gcard"><div class="gt">Internet<small class="' + (b && b.online && !b.needs ? 'ok' : 'warn') + '">' + (!b ? 'eero not connected' : b.needs ? 'Log in to eero again' : !b.online ? 'eero not responding' : (n.status ? (/connect|online|ok/i.test(n.status) ? 'Connected' : n.status) : 'Online')) + '</small></div>' +
-      row('Network', st.network || '–') +
-      (n.down ? row('Download', n.down) : '') + (n.up ? row('Upload', n.up) : '') + (n.isp ? row('Provider', n.isp) : '') + (n.eeros ? row('eero units', n.eeros) : '') +
-      row('Devices online', on) + row('Devices blocked', bl, bl ? 'warn' : '') + row('Groups blocked', gb + ' of ' + groups.length, gb ? 'warn' : '') + '</div>';
+    var ok = b && b.online && !b.needs;
+    function mbps(t) { var m = /([\d.]+)\s*(\w+)/.exec(t || ''); if (!m) return null; var v = parseFloat(m[1]); return /g/i.test(m[2]) ? v * 1000 : /k/i.test(m[2]) ? v / 1000 : v; }
+    var dn = mbps(n.down), up = mbps(n.up), top = Math.max(100, dn || 0, up || 0);
+    var h = '<div class="gcard"><div class="gt">Internet<small class="' + (ok ? 'ok' : 'warn') + '">' + (!b ? 'eero not connected' : b.needs ? 'Log in to eero again' : !b.online ? 'eero not responding' : (n.status ? (/connect|online|ok/i.test(n.status) ? 'Connected' : n.status) : 'Online')) + '</small></div>' +
+      '<div class="rings">' + ringHtml(list.length ? on / list.length : 0, on, 'of ' + list.length + ' online', '#34d399') +
+      ringHtml(on ? bl / Math.max(1, list.length) : 0, bl, 'blocked', bl ? '#fbbf6a' : '#6d5ef0') +
+      (dn != null ? ringHtml(dn / top, n.down.split(' ')[0], 'Mbps down', '#5eead4') : ringHtml(groups.length ? gb / groups.length : 0, gb + '/' + groups.length, 'groups blocked', gb ? '#fbbf6a' : '#8f7fff')) +
+      (up != null ? ringHtml(up / top, n.up.split(' ')[0], 'Mbps up', '#a79bff') : ringHtml(ok ? 1 : 0, ok ? 'OK' : '–', 'eero', ok ? '#34d399' : '#fbbf6a')) + '</div>' +
+      '<div class="nrow"><span>Network</span><b>' + esc(st.network || '–') + '</b></div>' +
+      (n.isp ? '<div class="nrow"><span>Provider</span><b>' + esc(n.isp) + '</b></div>' : '') +
+      '<div class="nrow"><span>Groups blocked</span><b class="' + (gb ? 'warn' : '') + '">' + gb + ' of ' + groups.length + '</b></div></div>';
+    return h;
   }
   // Shrink a room page so all of it shows on one screen (tablet only; phones scroll).
   function fitRoom() {
