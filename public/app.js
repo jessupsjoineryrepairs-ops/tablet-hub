@@ -2290,6 +2290,31 @@
   // The page opens in this same window (so it stays inside the pinned app); Back returns here.
   var ARLO_WEB = 'https://my.arlo.com/#/devices'; // straight to the cameras page, not the account pages
   function arloViaWeb() { var a = accountInfo('arlo'); return !a || !a.connected; }
+  // Sign in to Arlo right here (no page change): the hub signs itself in and renews it. Needs the email code once.
+  function arloSignIn() {
+    var old = document.getElementById('arloSignIn'); if (old) old.remove();
+    var d = document.createElement('div'); d.id = 'arloSignIn';
+    d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#000c;display:flex;align-items:center;justify-content:center;padding:16px';
+    var f = 'font:inherit;font-size:18px;padding:12px;border-radius:10px;border:0;width:100%;box-sizing:border-box;margin:5px 0;background:#fff;color:#000';
+    d.innerHTML = '<div style="background:#10233a;color:#fff;border-radius:16px;padding:20px;width:min(460px,100%)"><h2 style="margin:0 0 8px">Sign in to Arlo</h2>' +
+      '<p style="margin:0 0 8px;opacity:.8">Your Arlo email and password. The hub then keeps itself signed in.</p>' +
+      '<input id="asEm" type="email" placeholder="Arlo email" style="' + f + '"><input id="asPw" type="password" placeholder="Arlo password" style="' + f + '">' +
+      '<input id="asCd" inputmode="numeric" placeholder="Code from your email" style="' + f + ';display:none">' +
+      '<div id="asMsg" style="margin:8px 0;font-weight:600"></div>' +
+      '<button class="btn primary" id="asGo">Sign in</button> <button class="btn" id="asX">Close</button></div>';
+    document.body.appendChild(d);
+    var step = 'login', msg = d.querySelector('#asMsg');
+    d.querySelector('#asX').onclick = function () { d.remove(); };
+    d.querySelector('#asGo').onclick = function () {
+      msg.textContent = 'Working…';
+      var req = step === 'login' ? api('POST', '/api/accounts/arlo/login', { fields: { email: d.querySelector('#asEm').value, password: d.querySelector('#asPw').value } })
+                                 : api('POST', '/api/accounts/arlo/verify', { code: d.querySelector('#asCd').value });
+      req.then(function (r) {
+        if (r && r.step === 'code') { step = 'code'; d.querySelector('#asCd').style.display = 'block'; msg.textContent = r.message || 'Enter the code Arlo emailed you.'; return; }
+        msg.textContent = 'Linked!'; setTimeout(function () { d.remove(); render(); }, 1200);
+      }, function (e) { msg.textContent = (e && e.message) || 'That did not work.'; });
+    };
+  }
   function arloShown() { return arloViaWeb(); } // the Link Arlo tile stays until Arlo is linked (the old 'hide Arlo' setting no longer hides it)
   // Until the hub's own Arlo login has been tried, the Cameras tab offers it (live views right in the hub).
   function arloHubTried() { try { return localStorage.getItem('arloHubTried') === '1'; } catch (e) { return true; } }
@@ -2407,7 +2432,7 @@
   var brandMark = document.querySelector('.brand-mark');
   if (brandMark) { brandMark.style.cursor = 'pointer'; brandMark.addEventListener('click', function () { go('home'); }); }
   $('camWall').addEventListener('click', function (e) {
-    if (e.target.closest('[data-arlo-link]')) { location.href = '/arlo-link.html'; return; }
+    if (e.target.closest('[data-arlo-link]')) { arloSignIn(); return; }
     if (e.target.closest('[data-arlo-login]')) return openAccount('arlo');
     if (e.target.closest('[data-arlo-web]')) return openArloWeb();
     var b = e.target.closest('[data-golive]');
@@ -3357,7 +3382,7 @@
     if (b.hasAttribute('data-save-arlocams')) {
       return api('POST', '/api/settings', { showEmptyCameras: $('showEmpty').value === '1', autoLive: $('autoLive').value === '1' }).then(function () { toast('Saved'); }, fail);
     }
-    if (b.hasAttribute('data-arlo-link')) { location.href = '/arlo-link.html'; return; }
+    if (b.hasAttribute('data-arlo-link')) { arloSignIn(); return; }
     if (b.hasAttribute('data-arlo-web')) return openArloWeb();
     if (b.hasAttribute('data-save-chime')) return api('POST', '/api/settings', { chimeVolume: Number($('chimeVol').value) }).then(function () { toast('Saved'); }, fail);
     if (b.hasAttribute('data-test-ring')) { closeSheets(); return api('POST', '/api/doorbell/test', {}).catch(fail); }
