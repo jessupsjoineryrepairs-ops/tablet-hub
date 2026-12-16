@@ -1074,6 +1074,14 @@ if (!BOOT_CHECK) {
     if (pct > 60 || rss > 350 || (mem != null && mem < 300)) console.warn('[perf] hub cpu ' + pct + '%, memory ' + rss + ' MB, tablet free memory ' + (mem == null ? '?' : mem + ' MB') + ', live streams ' + Object.keys(live.view() || {}).length);
   }, 60000).unref();
 }
+// Short of memory: ask the wall screen to refresh itself (a fresh page gives its memory back), at most every 15 minutes.
+if (!BOOT_CHECK) {
+  let lastRelief = 0;
+  setInterval(() => {
+    const mem = freeMemMB();
+    if (mem != null && mem < 130 && Date.now() - lastRelief > 15 * 60000) { lastRelief = Date.now(); console.warn('[relief] tablet free memory ' + mem + ' MB: asking the screens to refresh'); broadcast('relief', { mem }); }
+  }, 30000).unref();
+}
 // If the hub's own loop is blocked for over 2 seconds (everything, photos included, stops answering), say so in the log.
 if (!BOOT_CHECK) {
   let due = Date.now() + 1000;
