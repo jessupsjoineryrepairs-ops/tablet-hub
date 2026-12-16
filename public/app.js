@@ -2339,6 +2339,12 @@
       var z = Math.max(0.78, avail / need);
       st.style.zoom = z.toFixed(3);
       st.style.height = (avail / z) + 'px';
+      if (need * z > avail * 1.03 + 2 && z <= 0.781) {
+        // Too long to fit even when shrunk: stop forcing one screen and let it scroll
+        st.style.zoom = ''; st.style.height = ''; st.classList.remove('fit');
+        pg.style.overflowY = 'auto';
+        return;
+      }
     }
     pg.style.overflowY = 'hidden';
     pg.scrollTop = 0;
