@@ -2229,6 +2229,99 @@
   var KIND_GROUPS = [['Needs setting up', function (d) { return !!d.needs; }], ['Lights', function (d) { return d.kind === 'light'; }], ['Plugs', function (d) { return d.kind === 'plug'; }],
     ['Heating and cooling', function (d) { return d.kind === 'climate' || d.kind === 'fan'; }], ['TV and speakers', function (d) { return d.kind === 'tv' || d.kind === 'speaker'; }],
     ['Cameras and security', function (d) { return d.kind === 'camera' || d.kind === 'security'; }], ['Wi-Fi and internet', function (d) { return d.kind === 'internet'; }]];
+  // ---------- Your own room photo, with the lights marked on it ----------
+  // Each marked device glows on the photo while it's on (in its colour, at its brightness); tapping the spot switches it.
+  function realRoom(r) { return r && r.id !== '*' && r.id !== '-' && r.id !== 'net'; }
+  function roomView(r) { var rv = (state.settings && state.settings.roomViews) || {}; return realRoom(r) ? rv[r.name] || null : null; }
+  function placeable(d) { return has(d, 'onoff') && d.kind !== 'camera' && d.kind !== 'internet'; }
+  function roomViewHtml(r) {
+    var v = roomView(r);
+    if (!v || !v.photo) return '';
+    var placing = state.rvPlace && state.rvPlace.room === r.name, spots = v.spots || {};
+    var lit = r.devs.filter(function (d) { return spots[d.id] && isOn(d); }).length;
+    var h = '<div class="rv' + (placing ? ' placing' : '') + (lit ? ' lit' : '') + '"><div class="rv-pic" data-rv-pic><img src="' + esc(v.photo) + '" alt="">';
+    r.devs.forEach(function (d) {
+      var sp = spots[d.id]; if (!sp) return;
+      var on = isOn(d), c = d.state && d.state.color && d.state.color !== '#ffffff' ? rgb(d.state.color) : [255, 196, 120];
+      var br = d.state && d.state.brightness != null ? Math.max(0.35, d.state.brightness / 100) : 1;
+      h += '<button class="rv-spot' + (on ? ' on' : '') + (placing && state.rvPlace.id === d.id ? ' sel' : '') + '" data-rv-spot="' + esc(d.id) + '" style="left:' + sp[0] + '%;top:' + sp[1] + '%;--glow:rgba(' + c.join(',') + ',' + (0.85 * br).toFixed(2) + ')" aria-label="' + esc(d.name) + '"><i></i>' + (placing ? '<span>' + esc(d.name) + '</span>' : '') + '</button>';
+    });
+    h += '</div>';
+    if (placing) {
+      h += '<div class="rv-help">Pick a light, then tap where it is on the photo. Tap <b>Done</b> when they\'re all placed.</div><div class="rv-picks">' +
+        r.devs.filter(placeable).map(function (d) { return '<button class="btn' + (state.rvPlace.id === d.id ? ' primary' : '') + '" data-rv-pick="' + esc(d.id) + '">' + (spots[d.id] ? '✓ ' : '') + esc(d.name) + '</button>'; }).join('') +
+        '</div><div class="row"><button class="btn primary" data-rv-done>Done</button>' + (state.rvPlace.id && spots[state.rvPlace.id] ? ' <button class="btn" data-rv-unplace>Take this one off the photo</button>' : '') + '</div>';
+    }
+    return h + '</div>';
+  }
+  function roomNow() { return roomList().filter(function (x) { return x.id === state.room; })[0]; }
+  // Shrinks the photo on the device (big phone photos are 5–10 MB) and sends it to the hub as a JPEG.
+  function uploadRoomPhoto(r, file) {
+    toast('Uploading the photo…');
+    var img = new Image(), url = URL.createObjectURL(file);
+    img.onload = function () {
+      var max = 1920, k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(function (blob) {
+        fetch('/api/rooms/photo?room=' + encodeURIComponent(r.name), { method: 'POST', body: blob }).then(function (x) { return x.json(); }).then(function (j) {
+          if (!j.ok) return toast(j.error || 'That didn\'t work', true);
+          state.settings.roomViews = state.settings.roomViews || {}; state.settings.roomViews[r.name] = j.view;
+          state.rvPlace = { room: r.name, id: (r.devs.filter(placeable)[0] || {}).id || null };
+          renderRooms(); toast('Now show me where each light is.');
+        }, function () { toast('Couldn\'t reach the hub', true); });
+      }, 'image/jpeg', 0.85);
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); toast('That file isn\'t a photo the browser can open', true); };
+    img.src = url;
+  }
+  function roomPhotoMenu(r) {
+    var v = roomView(r), old = document.getElementById('rvMenu'); if (old) old.remove();
+    var d = document.createElement('div'); d.id = 'rvMenu'; d.className = 'rv-menu';
+    d.innerHTML = '<div class="card"><h3>Photo of ' + esc(r.name) + '</h3><div class="sub">Take it from where you can see the lights, in landscape.</div>' +
+      '<label class="btn primary">' + (v ? 'Use a new photo' : 'Take or choose a photo') + '<input type="file" accept="image/*" id="rvFile" hidden></label>' +
+      (v ? '<button class="btn" data-rv-place>Place the lights</button><button class="btn danger" data-rv-remove>Remove the photo</button>' : '') +
+      '<button class="btn" data-rv-close>Cancel</button></div>';
+    document.body.appendChild(d);
+    d.addEventListener('change', function (e) { if (e.target.id === 'rvFile' && e.target.files[0]) { d.remove(); uploadRoomPhoto(r, e.target.files[0]); } });
+    d.addEventListener('click', function (e) {
+      if (e.target === d || e.target.closest('[data-rv-close]')) return d.remove();
+      if (e.target.closest('[data-rv-place]')) { d.remove(); state.rvPlace = { room: r.name, id: (r.devs.filter(placeable)[0] || {}).id || null }; return renderRooms(); }
+      if (e.target.closest('[data-rv-remove]')) {
+        d.remove();
+        api('POST', '/api/rooms/photo/remove', { room: r.name }).then(function () { delete state.settings.roomViews[r.name]; state.rvPlace = null; renderRooms(); }, fail);
+      }
+    });
+  }
+  function saveSpot(r, id, x, y) {
+    return api('POST', '/api/rooms/spot', { room: r.name, deviceId: id, x: x, y: y }).then(function (j) { state.settings.roomViews[r.name] = j.view; renderRooms(); }, fail);
+  }
+  $('roomsBody').addEventListener('click', function (e) {
+    var r = roomNow(), b;
+    if (!r) return;
+    if (e.target.closest('[data-rv-photo]')) return roomPhotoMenu(r);
+    if ((b = e.target.closest('[data-rv-pick]'))) { state.rvPlace.id = b.getAttribute('data-rv-pick'); return renderRooms(); }
+    if (e.target.closest('[data-rv-done]')) { state.rvPlace = null; return renderRooms(); }
+    if (e.target.closest('[data-rv-unplace]')) return saveSpot(r, state.rvPlace.id, null, null);
+    var placing = state.rvPlace && state.rvPlace.room === r.name;
+    if ((b = e.target.closest('[data-rv-spot]')) && !placing) {
+      var id = b.getAttribute('data-rv-spot'), d = state.devices[id];
+      if (d) act(id, 'toggle').catch(function () {});
+      return;
+    }
+    if (placing && (b = e.target.closest('[data-rv-pic]'))) {
+      if (e.target.closest('[data-rv-spot]')) { state.rvPlace.id = e.target.closest('[data-rv-spot]').getAttribute('data-rv-spot'); return renderRooms(); }
+      if (!state.rvPlace.id) return toast('Pick a light first', true);
+      var box = b.getBoundingClientRect(), x = (e.clientX - box.left) / box.width * 100, y = (e.clientY - box.top) / box.height * 100;
+      var cur = state.rvPlace.id, spots = (roomView(r) || {}).spots || {};
+      // Next, the first light not placed yet.
+      var next = r.devs.filter(function (d) { return placeable(d) && d.id !== cur && !spots[d.id]; })[0];
+      state.rvPlace.id = next ? next.id : cur;
+      return saveSpot(r, cur, x, y);
+    }
+  });
+
   function renderRooms() {
     var rooms = roomList(), h;
     var r = state.room && rooms.filter(function (x) { return x.id === state.room; })[0];
@@ -2263,6 +2356,7 @@
     h = '<div class="room-stage' + (r.id === 'net' ? ' net-room' : '') + '"' + (bg ? ' style="--rimg:url(\'' + bg.replace(/'/g, '%27') + '\')"' : '') + '><div class="rs-bg"></div><div class="rs-grid"><div class="rs-main">' +
       '<div class="rh-top"><button class="back-btn" data-room-back>‹ Home</button><span class="spacer"></span>' +
       (anyOn ? '<button class="btn" data-room-off style="margin-left:10px">Lights and plugs off</button>' : '') +
+      (realRoom(r) ? '<button class="btn" data-rv-photo style="margin-left:10px">' + (roomView(r) ? 'Room photo' : 'Add room photo') + '</button>' : '') +
       (r.id !== '*' && r.id !== '-' && r.id !== 'net' ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>' +
       '<h2 class="rh-title">' + esc(r.name) + '</h2><div class="stat-chips">' + chips + '</div>';
     var taken = {}, groups = [];

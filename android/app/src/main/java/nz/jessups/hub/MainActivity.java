@@ -91,6 +91,13 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            // Lets a page pick or take a photo (Rooms → Room photo).
+            @Override public boolean onShowFileChooser(WebView v, android.webkit.ValueCallback<android.net.Uri[]> cb, FileChooserParams p) {
+                if (filePick != null) filePick.onReceiveValue(null);
+                filePick = cb;
+                try { startActivityForResult(p.createIntent(), 7); } catch (Exception e) { filePick = null; return false; }
+                return true;
+            }
             @Override public void onPermissionRequest(final PermissionRequest r) {
                 if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     pendingMic = r; requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
@@ -146,6 +153,12 @@ public class MainActivity extends Activity {
     }
 
     private String fix(String u) { u = u.trim(); if (u.isEmpty()) return u; return u.startsWith("http") ? u : "http://" + u; }
+
+    private android.webkit.ValueCallback<android.net.Uri[]> filePick;
+    @Override protected void onActivityResult(int code, int result, android.content.Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code == 7 && filePick != null) { filePick.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data)); filePick = null; }
+    }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] g) {
         if (pendingMic != null) { if (g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) pendingMic.grant(pendingMic.getResources()); else pendingMic.deny(); pendingMic = null; }

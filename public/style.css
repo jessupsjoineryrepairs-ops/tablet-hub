@@ -1601,3 +1601,23 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .netinfo { background: #161a3a; color: #fff; border-radius: 22px; padding: 22px 26px; width: min(520px, 92vw); max-height: 90vh; overflow-y: auto; border: 1px solid rgba(150,140,255,.25); }
 .netinfo h3 { margin: 0 0 10px; font-size: 24px; } .netinfo .nrow { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 16px; } .netinfo .nrow b { text-align: right; word-break: break-all; }
 .netinfo select { width: 100%; margin-top: 6px; padding: 12px; font-size: 18px; } .netinfo .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
+
+/* Your own room photo with the lights on it (Rooms → a room → Room photo). A light glows on the photo while it's on. */
+.rv { margin: 0 0 22px; }
+.rv-pic { position: relative; border-radius: 24px; overflow: hidden; box-shadow: 0 12px 34px rgba(2,3,20,.55); border: 1px solid rgba(150,140,255,.16); line-height: 0; }
+.rv-pic img { width: 100%; max-height: 62vh; object-fit: cover; display: block; filter: brightness(.55) saturate(.85); transition: filter .6s; }
+.rv.lit .rv-pic img { filter: brightness(.8) saturate(1); }
+.rv.placing .rv-pic { cursor: crosshair; }
+.rv.placing .rv-pic img { filter: none; }
+.rv-spot { position: absolute; width: 64px; height: 64px; margin: -32px 0 0 -32px; border: 0; padding: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.rv-spot i { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: rgba(255,255,255,.35); border: 2px solid rgba(255,255,255,.7); }
+.rv-spot::before { content: ''; position: absolute; left: 50%; top: 50%; width: 260px; height: 260px; margin: -130px 0 0 -130px; border-radius: 50%; background: radial-gradient(circle, var(--glow) 0%, transparent 65%); opacity: 0; transition: opacity .5s; pointer-events: none; mix-blend-mode: screen; }
+.rv-spot.on::before { opacity: 1; }
+.rv-spot.on i { background: #fff; border-color: #fff; box-shadow: 0 0 18px 6px var(--glow); }
+.rv-spot.sel i { border-color: #8ab4f8; box-shadow: 0 0 0 4px rgba(138,180,248,.6); }
+.rv-spot span { position: absolute; left: 50%; top: 58px; transform: translateX(-50%); white-space: nowrap; font-size: 13px; line-height: 1.2; color: #fff; background: rgba(0,0,0,.6); padding: 3px 8px; border-radius: 8px; }
+.rv-help { margin: 12px 0 8px; font-size: 16px; }
+.rv-picks { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.rv-menu { position: fixed; inset: 0; z-index: 120; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; }
+.rv-menu .card { width: min(420px, 92vw); display: flex; flex-direction: column; gap: 10px; padding: 22px; }
+.rv-menu label.btn { text-align: center; cursor: pointer; }

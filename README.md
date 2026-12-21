@@ -212,6 +212,15 @@ changes the `-` in it, use the `-` key on the row above Termux's keyboard.
 - **Night:** Settings ⚙ → Home screen → Night: the hours of the night, whether the colours go dark then, and how much to
   dim the screen. Touch the screen to wake it for 2 minutes.
 
+### Your own room photos, with the lights glowing
+
+Open a room (Rooms → the room) and tap **Add room photo**. Take a photo of the room in landscape, from where you can see
+the lights, or choose one you've already taken (on the phone, open the hub in the Home app or Chrome). Then place the
+lights: pick a light from the buttons under the photo and tap where it is on the photo; the next light is picked for you.
+Tap **Done** when they're all placed. From then on each light glows on the photo while it's on, in its colour and
+brightness, and tapping a light on the photo switches it on or off. **Room photo** → *Place the lights* moves them,
+*Use a new photo* replaces the photo, *Remove the photo* goes back to the scenic background. Plugs and TVs can be placed too.
+
 ## Cameras and the doorbell
 
 Swipe left on the home page (or tap **Cameras** at the bottom).

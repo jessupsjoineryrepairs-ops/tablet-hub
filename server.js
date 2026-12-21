@@ -623,6 +623,50 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true, count: photos.addLocal(Buffer.concat(chunks)) });
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
+    // Room photos: your own photo of a room, with the lights marked on it; each light glows on the photo when it's on.
+    // Kept in settings.roomViews[room] = { photo, spots: { deviceId: [x%, y%] } }; the photo file goes in data/roomphotos.
+    if (p === '/api/rooms/photo' && req.method === 'POST') {
+      try {
+        const room = String(u.searchParams.get('room') || '').slice(0, 40);
+        if (!room) throw new Error('Which room?');
+        const chunks = []; let size = 0;
+        await new Promise((ok, bad) => { req.on('data', (c) => { size += c.length; if (size > 6e6) { bad(new Error('That photo is too big')); req.destroy(); } else chunks.push(c); }); req.on('end', ok); req.on('error', bad); });
+        const buf = Buffer.concat(chunks);
+        if (!(buf[0] === 0xff && buf[1] === 0xd8)) throw new Error('That isn\'t a JPEG photo');
+        const key = require('crypto').createHash('sha1').update(room).digest('hex').slice(0, 16);
+        const dir = path.join(path.dirname(store.FILE), 'roomphotos');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, key + '.jpg'), buf);
+        const db = store.load(), rv = db.settings.roomViews = db.settings.roomViews || {};
+        rv[room] = Object.assign({ spots: {} }, rv[room], { photo: '/roomphoto/' + key + '.jpg?v=' + Date.now() });
+        store.save(); broadcast('settings', { settings: db.settings, rooms: db.rooms });
+        return send(res, 200, { ok: true, view: rv[room] });
+      } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    if ((p === '/api/rooms/spot' || p === '/api/rooms/photo/remove') && req.method === 'POST') {
+      const body = await readBody(req);
+      const room = String(body.room || '').slice(0, 40), db = store.load(), rv = db.settings.roomViews = db.settings.roomViews || {};
+      if (!rv[room]) return send(res, 400, { ok: false, error: 'Add a photo of this room first' });
+      if (p === '/api/rooms/photo/remove') {
+        try { fs.unlinkSync(path.join(path.dirname(store.FILE), 'roomphotos', require('crypto').createHash('sha1').update(room).digest('hex').slice(0, 16) + '.jpg')); } catch (e) { /* already gone */ }
+        delete rv[room];
+      } else {
+        const id = String(body.deviceId || '').slice(0, 120), x = Number(body.x), y = Number(body.y);
+        rv[room].spots = rv[room].spots || {};
+        if (body.x == null || isNaN(x) || isNaN(y)) delete rv[room].spots[id];
+        else rv[room].spots[id] = [Math.max(0, Math.min(100, Math.round(x * 10) / 10)), Math.max(0, Math.min(100, Math.round(y * 10) / 10))];
+      }
+      store.save(); broadcast('settings', { settings: db.settings, rooms: db.rooms });
+      return send(res, 200, { ok: true, view: rv[room] || null });
+    }
+    m = /^\/roomphoto\/([a-f0-9]{16})\.jpg$/.exec(p);
+    if (m && req.method === 'GET') {
+      return fs.readFile(path.join(path.dirname(store.FILE), 'roomphotos', m[1] + '.jpg'), (err, data) => {
+        if (err) { res.writeHead(404); return res.end(); }
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=31536000' });
+        res.end(data);
+      });
+    }
     if (p === '/api/weather/history') return send(res, 200, weather.historyView());
     m = /^\/api\/photos\/(add|remove|settings|sync)$/.exec(p);
     if (m && req.method === 'POST') {
