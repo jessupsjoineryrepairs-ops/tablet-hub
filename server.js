@@ -295,7 +295,7 @@ const APP_PACKAGES = {
 };
 
 // The websites of those apps: shown inside the hub when the site allows it.
-const APP_SITES = { maps: 'https://www.google.com/maps', metservice: 'https://www.metservice.com', google: 'https://www.google.com/webhp?igu=1', youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', netflix: 'https://www.netflix.com' };
+const APP_SITES = { maps: 'https://maps.google.com/maps?output=embed&q=New%20Zealand', metservice: 'https://www.metservice.com', google: 'https://www.google.com/webhp?igu=1', youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', netflix: 'https://www.netflix.com' };
 
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
