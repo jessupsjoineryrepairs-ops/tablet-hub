@@ -28,6 +28,8 @@ const security = require('./core/security');
 const { Tree } = require('./core/tree');
 const { Fx } = require('./core/fx');
 const { Phone } = require('./core/phone');
+const { Rules } = require('./core/rules');
+const { Notes } = require('./core/notes');
 
 // Never let one stray error take the hub down (this is a wall display). Registered first, so it also covers startup.
 process.on('uncaughtException', (e) => console.error('[error]', e));
@@ -90,6 +92,8 @@ safely('twinkly cleanup', () => { for (const d of registry.list()) if (d.adapter
 registry.tree = new Tree(registry, adapters);
 registry.fx = new Fx(registry, registry.tree);
 const automation = new Automation(registry);
+const rules = new Rules(store, registry, automation); // "when this happens, do that" (core/rules.js)
+const notes = new Notes(store); // the family message board
 const weather = new Weather();
 const live = new Live(registry);
 live.on('change', (v) => broadcast('live', v));
@@ -104,8 +108,8 @@ function ring(id, test) {
 for (const name of Object.keys(adapters)) {
   const ev = adapters[name].events;
   if (!ev) continue;
-  ev.on('doorbell', (id) => ring(id));
-  ev.on('motion', (id) => broadcast('motion', { id, at: Date.now() }));
+  ev.on('doorbell', (id) => { ring(id); rules.trigger('doorbell', id); });
+  ev.on('motion', (id) => { broadcast('motion', { id, at: Date.now() }); rules.trigger('motion', id); });
 }
 const photos = new Photos();
 const google = new Google(PUBLIC_PORT);
@@ -152,7 +156,10 @@ function broadcast(event, data) {
   const msg = 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
   for (const res of clients) res.write(msg);
 }
-registry.on('change', (dev) => broadcast('device', registry.publicView(dev)));
+registry.on('change', (dev) => { broadcast('device', registry.publicView(dev)); rules.deviceChanged(dev); });
+rules.on('change', (l) => broadcast('rules', l));
+rules.on('ran', (r) => broadcast('ruleRan', r));
+notes.on('change', (l) => broadcast('notes', l));
 registry.on('remove', (id) => broadcast('remove', { id }));
 automation.on('change', (a) => broadcast('automation', a));
 weather.on('change', (w) => broadcast('weather', w));
@@ -269,7 +276,7 @@ function snapshotState() {
   return {
     version: VERSION, build: BUILD, devices: registry.list().map((d) => registry.publicView(d)),
     rooms: db.rooms, settings: db.settings, scan: scanState,
-    timers: timers.list(), phone: phone.view(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
+    timers: timers.list(), phone: phone.view(), rules: rules.list(), notes: notes.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
     live: live.view(), security: { pin: security.hasPin() },
     weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(), media: media.view(),
     treeStatus: registry.tree ? registry.tree.status : null,
@@ -356,6 +363,16 @@ const server = http.createServer(async (req, res) => {
       })();
       return send(res, 200, KEEPER);
     }
+    // Automations ("when this happens, do that") and the family message board.
+    if (p === '/api/rules' && req.method === 'POST') { const body = await readBody(req); try { return send(res, 200, { ok: true, rule: rules.save(body), rules: rules.list() }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
+    if (p === '/api/rules/remove' && req.method === 'POST') { const body = await readBody(req); rules.remove(String(body.id || '')); return send(res, 200, { ok: true, rules: rules.list() }); }
+    if (p === '/api/rules/test' && req.method === 'POST') {
+      const body = await readBody(req); const r = rules.list().find((x) => x.id === String(body.id || ''));
+      if (!r) return send(res, 404, { ok: false, error: 'No such automation' });
+      return send(res, 200, { ok: true, failed: await rules.run(r) });
+    }
+    if (p === '/api/notes' && req.method === 'POST') { const body = await readBody(req); try { notes.add(body); return send(res, 200, { ok: true, notes: notes.list() }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
+    if (p === '/api/notes/remove' && req.method === 'POST') { const body = await readBody(req); notes.remove(String(body.id || '')); return send(res, 200, { ok: true, notes: notes.list() }); }
     // Messages and calls from the phone app (see core/phone.js). The wall shows the sender, or nothing, unless chosen otherwise.
     if (p === '/api/phone/notice' && req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: true, result: phone.accept(body) }); }
     if (p === '/api/phone' && req.method === 'GET') return send(res, 200, phone.view());

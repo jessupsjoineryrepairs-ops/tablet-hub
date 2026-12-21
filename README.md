@@ -314,6 +314,19 @@ Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on
   once. Schedules run on the tablet, so it has to be on (it's on the wall, so it is).
 - Schedules for the heat pump can set its mode, temperature and fan as well (Settings ⚙ → Devices → Scenes and schedules → New schedule).
 
+## Automations: "when this happens, do that"
+
+Settings ⚙ → **Automations**. Give it a name, choose what starts it (*the doorbell rings*, *a camera sees motion*, *a device
+turns on*, *a device turns off*) and what it does (*turn on*, *turn off*, *pause* a TV or speaker, or *run a scene*; add more
+steps with **+ Another step**). Tick *Only at night* to limit it to the night dimming hours. **Try it** runs the steps
+straight away. Each automation runs at most once a minute. Example: when the doorbell rings, turn on the porch light and
+pause the lounge TV. The doorbell and motion come from Arlo; Tapo cameras don't tell the hub about motion yet.
+
+## Family message board
+
+The home screen has **+ Note** under the scenes: write a note ("Gone to netball, back at 5"), add who it's from if you
+like, and it stays on the wall as a sticky note until someone taps its ×. Up to 12 notes are kept; the newest six show.
+
 ## Talking to it: "Hey Nova"
 
 The wall tablet listens for its name. Say **"Hey Nova"** and then what you want, in one go or after a short pause:

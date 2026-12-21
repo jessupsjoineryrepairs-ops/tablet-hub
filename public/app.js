@@ -3197,6 +3197,109 @@
     if (e.target.closest('[data-phone-access]') && window.HubApp) { try { HubApp.openNoticeAccess(); } catch (er) {} }
   });
 
+  // ---------- Automations: "when this happens, do that" (core/rules.js) ----------
+  var WHEN_OPTS = [['doorbell', 'The doorbell rings'], ['motion', 'A camera sees motion'], ['on', 'A device turns on'], ['off', 'A device turns off']];
+  var DO_OPTS = [['on', 'Turn on'], ['off', 'Turn off'], ['pause', 'Pause'], ['scene', 'Run the scene']];
+  function ruleDevs(kind) {
+    var all = visibleDevices();
+    if (kind === 'doorbell') return all.filter(function (d) { return has(d, 'doorbell'); });
+    if (kind === 'motion') return all.filter(function (d) { return d.kind === 'camera'; });
+    if (kind === 'pause') return all.filter(function (d) { return d.kind === 'tv' || d.kind === 'speaker'; });
+    if (kind === 'scene') return ((state.automation && state.automation.scenes) || []).map(function (x) { return { id: x.id, name: x.name }; });
+    return all.filter(function (d) { return has(d, 'onoff') && d.kind !== 'internet'; });
+  }
+  function nameOf(id) { var d = state.devices[id]; if (d) return d.name; var sc = ((state.automation && state.automation.scenes) || []).filter(function (x) { return x.id === id; })[0]; return sc ? sc.name : 'a missing device'; }
+  function ruleSays(r) {
+    var w = r.when.type === 'doorbell' ? (r.when.id ? nameOf(r.when.id) + ' rings' : 'the doorbell rings') : r.when.type === 'motion' ? (r.when.id ? nameOf(r.when.id) + ' sees motion' : 'a camera sees motion') : nameOf(r.when.id) + ' turns ' + r.when.type;
+    var d = r.do.map(function (x) { return x.type === 'scene' ? 'run ' + nameOf(x.id) : (x.type === 'pause' ? 'pause ' : 'turn ' + x.type + ' ') + nameOf(x.id); }).join(', ');
+    return 'When ' + w + (r.night ? ' at night' : '') + ': ' + d;
+  }
+  function newRuleDraft() { return { name: '', when: { type: 'doorbell', id: '' }, do: [{ type: 'on', id: '' }], night: false }; }
+  EXTRA_SET.automations = function () {
+    var R = state.ruleDraft || (state.ruleDraft = newRuleDraft()), list = state.rules || [];
+    var h = '<h3>Automations</h3><div class="sub">Things the hub does by itself when something happens, like turning the porch light on when the doorbell rings. ' +
+      '"At night" means during the night dimming hours (Settings → Home screen).</div>' +
+      (list.length ? list.map(function (r) {
+        return '<div class="set-row"><div><b>' + esc(r.name) + '</b><div class="muted small">' + esc(ruleSays(r)) + '</div></div>' +
+          '<span><button class="btn" data-rule-try="' + esc(r.id) + '">Try it</button> <button class="btn" data-rule-edit="' + esc(r.id) + '">Change</button> <button class="btn danger" data-rule-rm="' + esc(r.id) + '">Remove</button></span></div>';
+      }).join('') : '<div class="muted small">None yet.</div>');
+    var whenDevs = ruleDevs(R.when.type), anyOk = R.when.type === 'doorbell' || R.when.type === 'motion';
+    h += '<h3 style="margin-top:16px">' + (R.id ? 'Change "' + esc(R.name) + '"' : 'New automation') + '</h3>' +
+      '<div class="field-grid"><label>Name<input id="ruleName" value="' + esc(R.name) + '" placeholder="Porch light for visitors" autocomplete="off" maxlength="40"></label>' +
+      '<label>When<select id="ruleWhen">' + WHEN_OPTS.map(function (o) { return opt(o[0], o[1], R.when.type); }).join('') + '</select></label>' +
+      '<label>Which<select id="ruleWhenId">' + (anyOk ? opt('', R.when.type === 'doorbell' ? 'Any doorbell' : 'Any camera', R.when.id) : '') + whenDevs.map(function (d) { return opt(d.id, d.name, R.when.id); }).join('') + '</select></label></div>' +
+      R.do.map(function (st, i) {
+        var targets = ruleDevs(st.type);
+        return '<div class="field-grid"><label>' + (i ? 'And' : 'Then') + '<select data-rule-dotype="' + i + '">' + DO_OPTS.map(function (o) { return opt(o[0], o[1], st.type); }).join('') + '</select></label>' +
+          '<label>&nbsp;<select data-rule-doid="' + i + '">' + opt('', 'Choose…', st.id) + targets.map(function (d) { return opt(d.id, d.name, st.id); }).join('') + '</select></label>' +
+          (R.do.length > 1 ? '<label>&nbsp;<button class="btn" data-rule-dorm="' + i + '">Remove</button></label>' : '') + '</div>';
+      }).join('') +
+      (R.do.length < 6 ? '<div class="row"><button class="btn" data-rule-doadd>+ Another step</button></div>' : '') +
+      '<label class="check-inline"><input id="ruleNight" type="checkbox"' + (R.night ? ' checked' : '') + '> Only at night</label>' +
+      '<div class="row"><button class="btn primary" data-rule-save>' + (R.id ? 'Save changes' : 'Save automation') + '</button>' + (R.id ? ' <button class="btn" data-rule-new>Cancel</button>' : '') + '</div>';
+    return h;
+  };
+  function readRuleForm() {
+    var R = state.ruleDraft, b = $('setBody');
+    if (!R || !$('ruleName')) return R;
+    R.name = $('ruleName').value; R.night = $('ruleNight').checked;
+    R.when = { type: $('ruleWhen').value, id: $('ruleWhenId').value };
+    R.do = R.do.map(function (st, i) { var t = b.querySelector('[data-rule-dotype="' + i + '"]'), d = b.querySelector('[data-rule-doid="' + i + '"]'); return { type: t ? t.value : st.type, id: d ? d.value : st.id }; });
+    return R;
+  }
+  $('setBody').addEventListener('change', function (e) {
+    var t = e.target;
+    if (state.setTab !== 'automations') return;
+    if (t.id === 'ruleWhen') { readRuleForm(); state.ruleDraft.when.id = ''; return renderSettings(); }
+    if (t.hasAttribute && t.hasAttribute('data-rule-dotype')) { readRuleForm(); state.ruleDraft.do[Number(t.getAttribute('data-rule-dotype'))].id = ''; return renderSettings(); }
+  });
+  $('setBody').addEventListener('click', function (e) {
+    if (state.setTab !== 'automations') return;
+    var b;
+    if (e.target.closest('[data-rule-doadd]')) { readRuleForm(); state.ruleDraft.do.push({ type: 'off', id: '' }); return renderSettings(); }
+    if ((b = e.target.closest('[data-rule-dorm]'))) { readRuleForm(); state.ruleDraft.do.splice(Number(b.getAttribute('data-rule-dorm')), 1); return renderSettings(); }
+    if (e.target.closest('[data-rule-new]')) { state.ruleDraft = newRuleDraft(); return renderSettings(); }
+    if ((b = e.target.closest('[data-rule-edit]'))) { var r = (state.rules || []).filter(function (x) { return x.id === b.getAttribute('data-rule-edit'); })[0]; if (r) { state.ruleDraft = JSON.parse(JSON.stringify(r)); renderSettings(); } return; }
+    if ((b = e.target.closest('[data-rule-rm]'))) return api('POST', '/api/rules/remove', { id: b.getAttribute('data-rule-rm') }).then(function (j) { state.rules = j.rules; renderSettings(); }, fail);
+    if ((b = e.target.closest('[data-rule-try]'))) return api('POST', '/api/rules/test', { id: b.getAttribute('data-rule-try') }).then(function (j) { toast(j.failed && j.failed.length ? 'Didn\'t work: ' + j.failed[0] : 'Done', j.failed && j.failed.length); }, fail);
+    if (e.target.closest('[data-rule-save]')) {
+      var R = readRuleForm();
+      if (R.do.some(function (st) { return !st.id; })) return toast('Choose a device or scene for each step', true);
+      return api('POST', '/api/rules', R).then(function (j) { state.rules = j.rules; state.ruleDraft = newRuleDraft(); toast('Saved'); renderSettings(); }, fail);
+    }
+  });
+
+  // ---------- Family message board (core/notes.js): sticky notes on the home screen ----------
+  function renderNotes() {
+    var el = $('homeNotes'); if (!el) return;
+    var list = state.notes || [];
+    el.innerHTML = list.slice(0, 6).map(function (n) {
+      return '<div class="note n-' + esc(n.colour || 'yellow') + '"><button class="note-x" data-note-x="' + esc(n.id) + '" aria-label="Done">×</button><div class="note-t">' + esc(n.text) + '</div>' +
+        '<div class="note-by">' + (n.from ? esc(n.from) + ' · ' : '') + esc(ago(n.at)) + '</div></div>';
+    }).join('') + '<button class="note-add" data-note-add>+ Note</button>';
+  }
+  function noteDialog() {
+    var old = document.getElementById('noteDlg'); if (old) old.remove();
+    var d = document.createElement('div'); d.id = 'noteDlg'; d.className = 'rv-menu';
+    d.innerHTML = '<div class="card"><h3>Leave a note</h3><textarea id="noteText" rows="3" maxlength="200" placeholder="Gone to netball, back at 5"></textarea>' +
+      '<input id="noteFrom" maxlength="30" placeholder="From (optional)" autocomplete="off">' +
+      '<div class="row"><button class="btn primary" data-note-save>Put it up</button> <button class="btn" data-note-cancel>Cancel</button></div></div>';
+    document.body.appendChild(d);
+    setTimeout(function () { $('noteText').focus(); }, 50);
+    d.addEventListener('click', function (e) {
+      if (e.target === d || e.target.closest('[data-note-cancel]')) return d.remove();
+      if (e.target.closest('[data-note-save]')) {
+        api('POST', '/api/notes', { text: $('noteText').value, from: $('noteFrom').value }).then(function (j) { state.notes = j.notes; renderNotes(); d.remove(); }, fail);
+      }
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var b;
+    if (e.target.closest('[data-note-add]')) return noteDialog();
+    if ((b = e.target.closest('[data-note-x]'))) api('POST', '/api/notes/remove', { id: b.getAttribute('data-note-x') }).then(function (j) { state.notes = j.notes; renderNotes(); }, fail);
+  });
+  setInterval(renderNotes, 60000); // keeps "5 min ago" current
+
   // ======================================================================
   // Shopping list (a Google Tasks list, the same one as on your phone)
   // ======================================================================
@@ -3494,7 +3597,7 @@
   // ======================================================================
   // Settings (tabbed)
   // ======================================================================
-  var SET_TABS = [['home', 'Home screen'], ['devices', 'Devices'], ['google', 'Google'], ['cameras', 'Cameras'], ['internet', 'Kids\' internet'], ['assistant', 'Assistant'], ['widgets', 'Widgets'], ['phone', 'Phone'], ['more', 'More']];
+  var SET_TABS = [['home', 'Home screen'], ['devices', 'Devices'], ['google', 'Google'], ['cameras', 'Cameras'], ['internet', 'Kids\' internet'], ['assistant', 'Assistant'], ['widgets', 'Widgets'], ['automations', 'Automations'], ['phone', 'Phone'], ['more', 'More']];
   function openSettings(tab) {
     closeSheets();
     openSettings2(tab); // Settings are open to everyone; only the Kids' internet tab asks for the PIN
@@ -4138,6 +4241,7 @@
       state.devices = {};
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
       state.phone = s.phone || null;
+      state.rules = s.rules || []; state.notes = s.notes || []; renderNotes();
       state.timers = s.timers || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.scanSeenAt = Date.now(); state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {}; state.twinklyOthers = s.twinklyOthers || []; state.treeStatus = s.treeStatus || null;
       state.security = s.security || { pin: false };
@@ -4219,6 +4323,8 @@
     });
     on(es, 'mail', mailBanner);
     on(es, 'phoneNotice', phoneBanner);
+    on(es, 'rules', function (l) { state.rules = l; if ($('settings').className === 'sheet' && state.setTab === 'automations' && !settingsTyping()) renderSettings(); });
+    on(es, 'notes', function (l) { state.notes = l; renderNotes(); });
     on(es, 'phone', function (v) { state.phone = v; if ($('settings').className === 'sheet' && state.setTab === 'phone' && !settingsTyping()) renderSettings(); });
     on(es, 'live', function (l) { state.live = l; });
     on(es, 'doorbell', ring);
