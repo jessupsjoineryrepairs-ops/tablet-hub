@@ -170,8 +170,12 @@ changes the `-` in it, use the `-` key on the row above Termux's keyboard.
    debugging?*, choose Allow / Always allow. If the Cameras tab asks you to connect Arlo, link it again there.
 10. **Point your phone at the new tablet:** the phone app's *Change address* takes the new tablet's address (the hub
     shows it under Settings ⚙ → More → Use it from your phone). If you use Tailscale, install it on the new tablet too.
-11. **Switch the old hub off,** or both tablets will run your schedules and answer "Hey Nova": on the old tablet, uninstall
-    Termux (or factory reset it).
+11. **Only one tablet runs the hub.** The new tablet is the main hub: it runs schedules, cameras and "Hey Nova". If both ran
+    it, your schedules would run twice and both would answer. To keep the old tablet as a second screen instead, uninstall
+    Termux, Termux:Boot, Termux:API and Hub Keeper on it (the settings are already on the new tablet). Then in Chrome on the
+    old tablet open the new tablet's address (Settings ⚙ → More → Use it from your phone), ⋮ → **Add to Home screen**.
+    It shows and controls everything like the main tablet, without running anything in the background, so a 2 GB tablet
+    copes. It doesn't listen for "Hey Nova" (only the main tablet does); keep **Stay awake** on so its screen stays on.
 
 ## The home page
 
