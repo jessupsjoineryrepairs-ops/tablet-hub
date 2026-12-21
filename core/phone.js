@@ -35,6 +35,7 @@ class Phone extends EventEmitter {
     const p = Object.assign({}, db.settings.phoneMsgs || {});
     if (SHOWS.includes(body.show)) p.show = body.show;
     if (typeof body.nightOff === 'boolean') p.nightOff = body.nightOff;
+    if (Array.isArray(body.widget)) p.widget = body.widget.map(String).slice(0, 4);
     db.settings.phoneMsgs = p;
     this.store.save();
     // Switching away from showing text forgets any text already held.
@@ -42,6 +43,13 @@ class Phone extends EventEmitter {
     if (p.show === 'off') this.recent = [];
     this.emit('change', this.view());
     return this.view();
+  }
+
+  // Scenes on the phone's home-screen widget, in order (at most 4). None picked yet: the first four scenes.
+  widgetScenes(scenes) {
+    const ids = (this.store.load().settings.phoneMsgs || {}).widget;
+    const list = Array.isArray(ids) ? ids.map((id) => scenes.find((x) => x.id === id)).filter(Boolean) : scenes;
+    return list.slice(0, 4).map((x) => ({ id: x.id, name: x.name }));
   }
 
   isNight(now) {
@@ -85,7 +93,7 @@ class Phone extends EventEmitter {
   view() {
     this.prune();
     const s = this.settings();
-    return { show: s.show, nightOff: s.nightOff, recent: this.recent.map((n) => Object.assign({}, n)) };
+    return { show: s.show, nightOff: s.nightOff, widget: (this.store.load().settings.phoneMsgs || {}).widget || null, recent: this.recent.map((n) => Object.assign({}, n)) };
   }
 }
 

@@ -360,6 +360,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/phone/notice' && req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: true, result: phone.accept(body) }); }
     if (p === '/api/phone' && req.method === 'GET') return send(res, 200, phone.view());
     if (p === '/api/phone/settings' && req.method === 'POST') { const body = await readBody(req); return send(res, 200, phone.setSettings(body)); }
+    if (p === '/api/phone/widget' && req.method === 'GET') return send(res, 200, { scenes: phone.widgetScenes(automation.list().scenes) }); // the phone's home-screen widget
     if (p === '/api/phone/clear' && req.method === 'POST') { phone.clear(); return send(res, 200, phone.view()); }
     if (p === '/api/timers/cancel' && req.method === 'POST') {
       const body = await readBody(req);

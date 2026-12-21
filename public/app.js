@@ -3079,6 +3079,9 @@
     } else {
       h += '<h3>Set up your phone</h3><div class="sub">Install the latest Home app on your phone, open the hub in it, then Settings ⚙ → Phone → <b>Turn on for this phone</b>.</div>';
     }
+    var sc = (state.automation && state.automation.scenes) || [], picked = P.widget || sc.slice(0, 4).map(function (x) { return x.id; });
+    h += '<h3>Phone widget</h3><div class="sub">Long-press your phone\'s home screen → Widgets → <b>Home scenes</b>. Tick up to four scenes for it' + (P.widget ? '' : ' (until you choose, it shows the first four)') + '.</div>' +
+      (sc.length ? sc.map(function (x) { return '<label class="check-inline"><input type="checkbox" data-phone-widget="' + esc(x.id) + '"' + (picked.indexOf(x.id) >= 0 ? ' checked' : '') + '> ' + esc(x.name) + '</label>'; }).join('') : '<div class="muted small">No scenes yet: make one under Devices → Scenes and schedules.</div>');
     var r = P.recent || [];
     h += '<h3>Recent</h3>' + (r.length ? r.map(function (n) { return '<div class="set-row"><div><b>' + esc(n.from) + '</b> <span class="muted">' + esc(n.app || '') + ' · ' + esc(ago(n.at)) + '</span>' + (n.text ? '<div class="muted small">' + esc(n.text) + '</div>' : '') + '</div></div>'; }).join('') +
       '<div class="row"><button class="btn" data-phone-clear>Clear</button></div>' : '<div class="muted small">Nothing yet.</div>');
@@ -3086,6 +3089,11 @@
   };
   $('setBody').addEventListener('change', function (e) {
     var t = e.target;
+    if (t.hasAttribute && t.hasAttribute('data-phone-widget')) {
+      var ids = Array.prototype.slice.call($('setBody').querySelectorAll('[data-phone-widget]')).filter(function (c) { return c.checked; }).map(function (c) { return c.getAttribute('data-phone-widget'); });
+      if (ids.length > 4) { t.checked = false; return toast('Up to four scenes fit on the widget', true); }
+      api('POST', '/api/phone/settings', { widget: ids }).then(function (v) { state.phone = v; toast('Saved. The widget updates next time you open the Home app.'); }, fail);
+    }
     if (t.id === 'phoneShow' || t.id === 'phoneNight') {
       api('POST', '/api/phone/settings', t.id === 'phoneShow' ? { show: t.value } : { nightOff: t.checked }).then(function (v) { state.phone = v; toast('Saved'); }, fail);
     }

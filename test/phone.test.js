@@ -49,3 +49,11 @@ test('calls, repeats and junk', () => {
   assert.strictEqual(p.accept({ from: 'A'.repeat(500) }, noon), 'shown');
   assert.strictEqual(p.view().recent[0].from.length, 60);
 });
+
+test('the phone widget shows the chosen scenes in order, or the first four', () => {
+  const scenes = [1, 2, 3, 4, 5].map((i) => ({ id: 's' + i, name: 'Scene ' + i, actions: [] }));
+  const p = new Phone(fakeStore());
+  assert.deepStrictEqual(p.widgetScenes(scenes).map((x) => x.id), ['s1', 's2', 's3', 's4']);
+  p.setSettings({ widget: ['s5', 'gone', 's2'] });
+  assert.deepStrictEqual(p.widgetScenes(scenes), [{ id: 's5', name: 'Scene 5' }, { id: 's2', name: 'Scene 2' }]);
+});

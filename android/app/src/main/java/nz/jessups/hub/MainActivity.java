@@ -140,6 +140,7 @@ public class MainActivity extends Activity {
             .setPositiveButton("Save", (d, w) -> {
                 prefs.edit().putString("url", fix(home.getText().toString())).putString("away", fix(awayIn.getText().toString())).apply();
                 load();
+                SceneWidget.refresh(this, null); // the widget uses the same addresses
             })
             .setNegativeButton("Cancel", null).show();
     }
@@ -158,5 +159,5 @@ public class MainActivity extends Activity {
 
     @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
     @Override protected void onPause() { super.onPause(); web.onPause(); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); SceneWidget.refresh(this, null); } // picks up scene changes
 }

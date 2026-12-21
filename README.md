@@ -33,6 +33,13 @@ can reach it.
 
 The phone never dims at night and doesn't listen for "Hey Nova"; only the wall tablet does that.
 
+### Scene widget on your phone
+
+The Home app has a home-screen widget with up to four scenes, one tap each: long-press the phone's home screen →
+Widgets → **Home scenes**. Choose its scenes in Settings ⚙ → **Phone** → *Phone widget* (until you do, it shows the first
+four). Tap the widget's title to reload it. A scene that switches someone's internet still needs the PIN, so run that one
+on the hub.
+
 ### Messages from your phone on the hub
 
 When a text, WhatsApp, Messenger message or call comes in on your phone, the hub shows who it's from for 30 seconds.

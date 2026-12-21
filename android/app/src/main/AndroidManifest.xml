@@ -28,5 +28,12 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+        <!-- Home-screen widget with favourite scenes (picked in the hub: Settings → Phone). -->
+        <receiver android:name=".SceneWidget" android:exported="true" android:label="Home scenes">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/scene_widget_info" />
+        </receiver>
     </application>
 </manifest>
