@@ -75,6 +75,11 @@ fi
 # Only one supervisor runs (checked above), so any hub already running is a stray left by an old one: stop it.
 pkill -f 'tools/front.js' 2>/dev/null
 pkill -f 'node server.js' 2>/dev/null; sleep 1; pkill -9 -f 'node server.js' 2>/dev/null; pkill -9 -f 'tools/front.js' 2>/dev/null
+# How much memory the hub may use: kept small on a 2 GB tablet, more room on a bigger one (6 GB on the OPPO Pad Neo).
+TOTAL_KB="$(grep MemTotal /proc/meminfo 2>/dev/null | tr -s ' ' | cut -d' ' -f2)"
+HEAP=192
+[ -n "$TOTAL_KB" ] && [ "$TOTAL_KB" -gt 3500000 ] 2>/dev/null && HEAP=512
+echo "$(date) tablet memory $((${TOTAL_KB:-0} / 1024)) MB, hub memory limit $HEAP MB" >> "$LOG"
 CRASHES=0
 while true; do
   # Keep the log from growing forever.
@@ -97,9 +102,9 @@ while true; do
   fi
   START=$(date +%s)
   if [ "$MODE" = "front" ]; then
-    HUB_PORT="$INNER" HUB_PUBLIC_PORT="$PUBLIC" node --max-old-space-size=192 server.js >> "$LOG" 2>&1 &
+    HUB_PORT="$INNER" HUB_PUBLIC_PORT="$PUBLIC" node --max-old-space-size=$HEAP server.js >> "$LOG" 2>&1 &
   else
-    HUB_PORT="$PUBLIC" node --max-old-space-size=192 server.js >> "$LOG" 2>&1 &
+    HUB_PORT="$PUBLIC" node --max-old-space-size=$HEAP server.js >> "$LOG" 2>&1 &
   fi
   NODE=$!
   FAILS=0

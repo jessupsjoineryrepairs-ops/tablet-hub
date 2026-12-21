@@ -130,6 +130,53 @@ Do these in order. Steps 1–8 take about half an hour, most of it waiting for d
 
 Just trying it out? Open Chrome on the tablet and go to `http://localhost:8080`.
 
+## Moving the hub to a new tablet (for example the OPPO Pad Neo)
+
+Your devices, rooms, scenes, keys and sign-ins move across with one command, so the TV, Fire Stick, Google, Spotify and
+Arlo don't need setting up again. Every command below has no dashes in it except the web address; if your keyboard
+changes the `-` in it, use the `-` key on the row above Termux's keyboard.
+
+1. **On the new tablet:** connect to the home Wi-Fi and install all system updates (Settings → Software update).
+2. **Install F-Droid** from f-droid.org in Chrome, then in F-Droid install **Termux**, **Termux:Boot** and **Termux:API**.
+   Open Termux:Boot once and close it.
+3. **Install the hub.** Open Termux and type these one at a time, pressing Enter after each (type **y** if it asks):
+
+   ```
+   pkg upgrade
+   pkg install git
+   git clone https://github.com/jessupsjoineryrepairs-ops/tablet-hub
+   bash tablet-hub/install.sh
+   ```
+
+4. **Bring your settings across.** On the **old** tablet, open Termux and type `node tablet-hub/tools/move.js send`. It shows a
+   line with its address and a 6-digit code: type that line in Termux on the **new** tablet. It says *Done* and the hub
+   restarts with your settings.
+5. **Stop Android killing it** (OPPO / ColorOS; do this for Termux, Termux:Boot and Termux:API, and later Hub Keeper):
+   Settings → Apps → App management → the app → **Battery usage** → turn on *Allow background activity* and
+   *Allow auto launch* (and *Allow foreground activity* if it's there). Also turn off Power saving mode (Settings → Battery),
+   and in Recent apps pull the Termux card down (or tap its ⋮) and choose **Lock**.
+6. **Turn on Developer options:** Settings → About tablet → Version → tap **Build number** 7 times. Then in Developer
+   options turn on **Stay awake**, and **Disable child process restrictions** if you see it. If that switch isn't there
+   (Android 13), do this once instead: put Settings and Termux side by side (split screen), turn on Developer options →
+   **Wireless debugging**, tap *Pair device with pairing code*, and in Termux type `adb pair localhost:PORT CODE` with the
+   port and code shown. Then type `adb connect localhost:PORT` with the port on the main Wireless debugging screen, and
+   `adb shell settings put global settings_enable_monitor_phantom_procs false`. Wireless debugging can go off again after.
+7. **Show it full-screen:** Chrome → `localhost:8080` → allow the microphone → ⋮ → **Add to Home screen**, as in step 5A
+   above. Tap the screen once after it opens.
+8. **Hub Keeper:** in the hub, Settings ⚙ → More → **Install Hub Keeper**, open it once and tap Allow. Give it the same
+   battery settings as Termux (step 5).
+9. **Redo what lives on the tablet itself:** pair the **Bluetooth speaker** again (Settings ⚙ → Speakers), and allow
+   Termux to *Display over other apps*. If the LG TV asks *Allow Wall Tablet Hub?* or the Fire Stick asks *Allow USB
+   debugging?*, choose Allow / Always allow. If the Cameras tab asks you to connect Arlo, link it again there.
+10. **Point your phone at the new tablet:** the phone app's *Change address* takes the new tablet's address (the hub
+    shows it under Settings ⚙ → More → Use it from your phone). If you use Tailscale, install it on the new tablet too.
+11. **Only one tablet runs the hub.** The new tablet is the main hub: it runs schedules, cameras and "Hey Nova". If both ran
+    it, your schedules would run twice and both would answer. To keep the old tablet as a second screen instead, uninstall
+    Termux, Termux:Boot, Termux:API and Hub Keeper on it (the settings are already on the new tablet). Then in Chrome on the
+    old tablet open the new tablet's address (Settings ⚙ → More → Use it from your phone), ⋮ → **Add to Home screen**.
+    It shows and controls everything like the main tablet, without running anything in the background, so a 2 GB tablet
+    copes. It doesn't listen for "Hey Nova" (only the main tablet does); keep **Stay awake** on so its screen stays on.
+
 ## The home page
 
 - **Photos:** Settings ⚙ → Home screen → Photos. In Google Photos, open an album → **Share** → **Create link** (or
