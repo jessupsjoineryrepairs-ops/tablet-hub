@@ -3049,6 +3049,52 @@
     mailBannerTimer = setTimeout(function () { b.className = 'mail-banner hidden'; }, 30000);
   }
 
+  // A message or call on Daniel's phone, sent by the hub phone app (core/phone.js). Shows the sender only, unless Settings → Phone
+  // says to show the text. Not shown on the phone itself (it already has the notification).
+  var phoneBannerTimer;
+  function phoneBanner(n) {
+    if (!n || window.HubApp) return;
+    var b = $('mailBanner'), call = n.kind === 'call';
+    var icon = call ? '<path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/>'
+      : '<path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/>';
+    b.innerHTML = '<span class="mb-ic"><svg viewBox="0 0 24 24">' + icon + '</svg></span>' +
+      '<span class="mb-txt"><b>' + (call ? 'Call from ' : 'Message from ') + esc(n.from) + '</b>' + (n.app ? '<span class="mb-from">' + esc(n.app) + '</span>' : '') +
+      (n.text ? '<span class="mb-subj">' + esc(n.text) + '</span>' : '') + '</span><button class="mb-x" data-mb-x aria-label="Dismiss">×</button>';
+    b.className = 'mail-banner';
+    b.onclick = function () { b.className = 'mail-banner hidden'; };
+    try { chirp(); } catch (e) {}
+    clearTimeout(phoneBannerTimer); clearTimeout(mailBannerTimer);
+    phoneBannerTimer = setTimeout(function () { b.className = 'mail-banner hidden'; }, call ? 45000 : 30000);
+  }
+  EXTRA_SET.phone = function () {
+    var P = state.phone || { show: 'sender', nightOff: true, recent: [] };
+    var h = '<h3>Messages from your phone</h3><div class="sub">When a text, WhatsApp, Messenger message or call comes in on your phone, the hub shows who it\'s from for 30 seconds. ' +
+      'Nothing is saved: the hub forgets them after two hours.</div>' +
+      '<label>On the wall show<select id="phoneShow">' + [['sender', 'Who it\'s from only'], ['text', 'Who it\'s from and the message'], ['off', 'Nothing (off)']].map(function (o) { return '<option value="' + o[0] + '"' + (P.show === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+      '<label class="check-inline"><input id="phoneNight" type="checkbox"' + (P.nightOff !== false ? ' checked' : '') + '> Quiet at night (during the night dimming hours)</label>';
+    if (window.HubApp && HubApp.noticeAccess) {
+      var on = false; try { on = !!HubApp.noticeAccess(); } catch (e) {}
+      h += '<h3>This phone</h3><div class="sub">' + (on ? '✓ This phone sends its messages and calls to the hub.' : 'Not on yet. Tap the button, find <b>Home</b> in the list and allow it.') + '</div>' +
+        '<div class="row"><button class="btn' + (on ? '' : ' primary') + '" data-phone-access>' + (on ? 'Notification access settings' : 'Turn on for this phone') + '</button></div>';
+    } else {
+      h += '<h3>Set up your phone</h3><div class="sub">Install the latest Home app on your phone, open the hub in it, then Settings ⚙ → Phone → <b>Turn on for this phone</b>.</div>';
+    }
+    var r = P.recent || [];
+    h += '<h3>Recent</h3>' + (r.length ? r.map(function (n) { return '<div class="set-row"><div><b>' + esc(n.from) + '</b> <span class="muted">' + esc(n.app || '') + ' · ' + esc(ago(n.at)) + '</span>' + (n.text ? '<div class="muted small">' + esc(n.text) + '</div>' : '') + '</div></div>'; }).join('') +
+      '<div class="row"><button class="btn" data-phone-clear>Clear</button></div>' : '<div class="muted small">Nothing yet.</div>');
+    return h;
+  };
+  $('setBody').addEventListener('change', function (e) {
+    var t = e.target;
+    if (t.id === 'phoneShow' || t.id === 'phoneNight') {
+      api('POST', '/api/phone/settings', t.id === 'phoneShow' ? { show: t.value } : { nightOff: t.checked }).then(function (v) { state.phone = v; toast('Saved'); }, fail);
+    }
+  });
+  $('setBody').addEventListener('click', function (e) {
+    if (e.target.closest('[data-phone-clear]')) api('POST', '/api/phone/clear', {}).then(function (v) { state.phone = v; renderSettings(); }, fail);
+    if (e.target.closest('[data-phone-access]') && window.HubApp) { try { HubApp.openNoticeAccess(); } catch (er) {} }
+  });
+
   // ======================================================================
   // Shopping list (a Google Tasks list, the same one as on your phone)
   // ======================================================================
@@ -3346,7 +3392,7 @@
   // ======================================================================
   // Settings (tabbed)
   // ======================================================================
-  var SET_TABS = [['home', 'Home screen'], ['devices', 'Devices'], ['google', 'Google'], ['cameras', 'Cameras'], ['internet', 'Kids\' internet'], ['assistant', 'Assistant'], ['widgets', 'Widgets'], ['more', 'More']];
+  var SET_TABS = [['home', 'Home screen'], ['devices', 'Devices'], ['google', 'Google'], ['cameras', 'Cameras'], ['internet', 'Kids\' internet'], ['assistant', 'Assistant'], ['widgets', 'Widgets'], ['phone', 'Phone'], ['more', 'More']];
   function openSettings(tab) {
     closeSheets();
     openSettings2(tab); // Settings are open to everyone; only the Kids' internet tab asks for the PIN
@@ -3989,6 +4035,7 @@
     return fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) {
       state.devices = {};
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
+      state.phone = s.phone || null;
       state.timers = s.timers || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.scanSeenAt = Date.now(); state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {}; state.twinklyOthers = s.twinklyOthers || []; state.treeStatus = s.treeStatus || null;
       state.security = s.security || { pin: false };
@@ -4069,6 +4116,8 @@
       if ($('settings').className === 'sheet' && state.setTab === 'google' && !settingsTyping()) renderSettings();
     });
     on(es, 'mail', mailBanner);
+    on(es, 'phoneNotice', phoneBanner);
+    on(es, 'phone', function (v) { state.phone = v; if ($('settings').className === 'sheet' && state.setTab === 'phone' && !settingsTyping()) renderSettings(); });
     on(es, 'live', function (l) { state.live = l; });
     on(es, 'doorbell', ring);
     on(es, 'motion', function (m) {

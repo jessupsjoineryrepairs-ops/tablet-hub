@@ -27,6 +27,7 @@ const { Timers } = require('./core/timers');
 const security = require('./core/security');
 const { Tree } = require('./core/tree');
 const { Fx } = require('./core/fx');
+const { Phone } = require('./core/phone');
 
 // Never let one stray error take the hub down (this is a wall display). Registered first, so it also covers startup.
 process.on('uncaughtException', (e) => console.error('[error]', e));
@@ -137,6 +138,7 @@ adapters.arlo.fetchCode = async (sinceMs) => {
   return null;
 };
 const timers = new Timers();
+const phone = new Phone(store); // messages and calls from the phone app
 const assistant = new Assistant(registry, automation, google, weather, timers);
 const voice = new Voice(registry, automation, google, weather, timers);
 const media = new Media(PUBLIC_PORT);
@@ -157,6 +159,8 @@ weather.on('change', (w) => broadcast('weather', w));
 photos.on('change', (p) => broadcast('photos', p));
 google.on('change', (g) => broadcast('google', g));
 google.on('mail-new', (m) => broadcast('mail', m));
+phone.on('notice', (n) => broadcast('phoneNotice', n));
+phone.on('change', (v) => broadcast('phone', v));
 voice.on('said', (v) => broadcast('voice', v));
 media.on('change', (v) => broadcast('media', v));
 media.on('show', (page) => broadcast('mediaShow', { page }));
@@ -265,7 +269,7 @@ function snapshotState() {
   return {
     version: VERSION, build: BUILD, devices: registry.list().map((d) => registry.publicView(d)),
     rooms: db.rooms, settings: db.settings, scan: scanState,
-    timers: timers.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
+    timers: timers.list(), phone: phone.view(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
     live: live.view(), security: { pin: security.hasPin() },
     weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(), media: media.view(),
     treeStatus: registry.tree ? registry.tree.status : null,
@@ -352,6 +356,11 @@ const server = http.createServer(async (req, res) => {
       })();
       return send(res, 200, KEEPER);
     }
+    // Messages and calls from the phone app (see core/phone.js). The wall shows the sender, or nothing, unless chosen otherwise.
+    if (p === '/api/phone/notice' && req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: true, result: phone.accept(body) }); }
+    if (p === '/api/phone' && req.method === 'GET') return send(res, 200, phone.view());
+    if (p === '/api/phone/settings' && req.method === 'POST') { const body = await readBody(req); return send(res, 200, phone.setSettings(body)); }
+    if (p === '/api/phone/clear' && req.method === 'POST') { phone.clear(); return send(res, 200, phone.view()); }
     if (p === '/api/timers/cancel' && req.method === 'POST') {
       const body = await readBody(req);
       timers.cancel(String(body.id || 'all'));

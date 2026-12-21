@@ -27,7 +27,7 @@ import android.widget.TextView;
 
 /** Full-screen window onto the Home hub. No browser bars, works over plain http. */
 public class MainActivity extends Activity {
-    private static final String DEFAULT_URL = "http://192.168.4.79:8080";
+    static final String DEFAULT_URL = "http://192.168.4.79:8080";
     private WebView web;
     private SharedPreferences prefs;
     private PermissionRequest pendingMic;
@@ -68,6 +68,16 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         if (Build.VERSION.SDK_INT >= 29) s.setForceDark(WebSettings.FORCE_DARK_OFF);
+        // Lets the hub's Settings → Phone show whether this phone sends its messages, and open Android's switch for it.
+        web.addJavascriptInterface(new Object() {
+            @android.webkit.JavascriptInterface public boolean noticeAccess() {
+                String on = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+                return on != null && on.contains(getPackageName() + "/");
+            }
+            @android.webkit.JavascriptInterface public void openNoticeAccess() {
+                try { startActivity(new android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } catch (Exception ignored) { }
+            }
+        }, "HubApp");
         web.setWebViewClient(new WebViewClient() {
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                 if (r.isForMainFrame()) failOver("Can't reach the hub at " + cur + "\n\nCheck the phone is on your home Wi-Fi, or set the away address.");

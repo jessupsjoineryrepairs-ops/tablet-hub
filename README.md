@@ -33,6 +33,18 @@ can reach it.
 
 The phone never dims at night and doesn't listen for "Hey Nova"; only the wall tablet does that.
 
+### Messages from your phone on the hub
+
+When a text, WhatsApp, Messenger message or call comes in on your phone, the hub shows who it's from for 30 seconds.
+By default it shows only the sender ("Message from Mum · WhatsApp"), never the message, because everyone in the house
+can see the wall. Settings ⚙ → **Phone** lets you show the message too, or nothing, and *Quiet at night* hides them during
+the night dimming hours. Nothing is saved: the hub forgets them after two hours.
+
+One-time setup on the phone: install the latest **Home** app (`hub.apk` from the *Phone app* release), open the hub in it,
+go to Settings ⚙ → **Phone** → **Turn on for this phone**, find **Home** in Android's list and allow it. On OPPO phones
+also give the Home app *Allow background activity* (App management → Home → Battery usage). It works on the home Wi-Fi,
+and away from home when the app has the Tailscale address. Code: `core/phone.js`, `android/app/.../NoticeListener.java`.
+
 ## What it can control
 
 | Type | Brands that work locally |
