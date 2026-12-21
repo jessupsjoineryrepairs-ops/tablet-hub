@@ -156,8 +156,8 @@ Arlo don't need setting up again. Every command below has no dashes in it except
 changes the `-` in it, use the `-` key on the row above Termux's keyboard.
 
 1. **On the new tablet:** connect to the home Wi-Fi and install all system updates (Settings → Software update).
-2. **Install F-Droid** from f-droid.org in Chrome, then in F-Droid install **Termux**, **Termux:Boot** and **Termux:API**.
-   Open Termux:Boot once and close it.
+2. **Install F-Droid** from f-droid.org in Chrome, then in F-Droid install **Termux**, **Termux:Boot**, **Termux:API** and
+   **Termux:Widget**. Open Termux:Boot once and close it.
 3. **Install the hub.** Open Termux and type these one at a time, pressing Enter after each (type **y** if it asks):
 
    ```
@@ -189,7 +189,15 @@ changes the `-` in it, use the `-` key on the row above Termux's keyboard.
    debugging?*, choose Allow / Always allow. If the Cameras tab asks you to connect Arlo, link it again there.
 10. **Point your phone at the new tablet:** the phone app's *Change address* takes the new tablet's address (the hub
     shows it under Settings ⚙ → More → Use it from your phone). If you use Tailscale, install it on the new tablet too.
-11. **Only one tablet runs the hub.** The new tablet is the main hub: it runs schedules, cameras and "Hey Nova". If both ran
+11. **Hub buttons on the home screen (Termux:Widget):** long-press the home screen → Widgets → **Termux:Widget**, and drop it
+    on the screen. It lists **Restart hub** and **Update hub**: one tap each, no typing. (If the list is empty, open Termux
+    once and type `bash tablet-hub/tools/keep-running.sh`.)
+12. **Copy backups off the tablet (Syncthing):** in Termux type `bash tablet-hub/tools/share-backups.sh` and tap Allow when
+    Android asks. That makes a **HomeHub** folder in the tablet's storage, and from then on the hub copies its nightly
+    backups and room photos into it. Install **Syncthing-Fork** from F-Droid on the tablet and on your phone or computer,
+    pair them (each shows a QR code or device ID), share the **HomeHub** folder, and accept it on the other side. Only
+    share it with your own devices: the backups hold your keys and sign-ins.
+13. **Only one tablet runs the hub.** The new tablet is the main hub: it runs schedules, cameras and "Hey Nova". If both ran
     it, your schedules would run twice and both would answer. To keep the old tablet as a second screen instead, uninstall
     Termux, Termux:Boot, Termux:API and Hub Keeper on it (the settings are already on the new tablet). Then in Chrome on the
     old tablet open the new tablet's address (Settings ⚙ → More → Use it from your phone), ⋮ → **Add to Home screen**.

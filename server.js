@@ -676,6 +676,7 @@ const server = http.createServer(async (req, res) => {
         fs.writeFileSync(path.join(dir, key + '.jpg'), buf);
         const db = store.load(), rv = db.settings.roomViews = db.settings.roomViews || {};
         rv[room] = Object.assign({ spots: {} }, rv[room], { photo: '/roomphoto/' + key + '.jpg?v=' + Date.now() });
+        backup.mirror(); // a copy for Syncthing, if the HomeHub folder is set up
         store.save(); broadcast('settings', { settings: db.settings, rooms: db.rooms });
         return send(res, 200, { ok: true, view: rv[room] });
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }

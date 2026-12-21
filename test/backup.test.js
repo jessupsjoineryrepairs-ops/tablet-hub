@@ -31,3 +31,19 @@ test('one copy a day, the newest 7 kept, and a restore keeps the settings it rep
   assert.throws(() => b.make(new Date(2026, 11, 10)));
   assert.strictEqual(b.list()[0].day, '2026-12-09'); // a broken file is never kept as a copy
 });
+
+test('with a HomeHub folder, backups and room photos are copied there for Syncthing', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-mirror-'));
+  const FILE = path.join(dir, 'store.json');
+  fs.writeFileSync(FILE, '{}');
+  fs.mkdirSync(path.join(dir, 'roomphotos'));
+  fs.writeFileSync(path.join(dir, 'roomphotos', 'abcdefabcdefabcd.jpg'), 'jpg');
+  const b = new Backup({ FILE });
+  b.sharedDir = path.join(dir, 'HomeHub');
+  b.make(new Date(2026, 11, 22));
+  assert.ok(!fs.existsSync(b.sharedDir)); // no folder: nothing copied out
+  fs.mkdirSync(b.sharedDir);
+  b.make(new Date(2026, 11, 22));
+  assert.deepStrictEqual(fs.readdirSync(path.join(b.sharedDir, 'backups')), ['store-2026-12-22.json']);
+  assert.deepStrictEqual(fs.readdirSync(path.join(b.sharedDir, 'room-photos')), ['abcdefabcdefabcd.jpg']);
+});

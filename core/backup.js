@@ -39,7 +39,27 @@ class Backup {
     fs.writeFileSync(tmp, text, { mode: 0o600 });
     fs.renameSync(tmp, path.join(this.dir, name));
     this.list().slice(KEEP).forEach((b) => { try { fs.unlinkSync(path.join(this.dir, b.name)); } catch (e) { /* gone */ } });
+    this.mirror();
     return name;
+  }
+
+  // For Syncthing: when the tablet's shared HomeHub folder exists (tools/share-backups.sh makes it), keep a copy of the
+  // backups and the room photos there, so Syncthing can carry them to a phone or computer. Termux's own folder is private to
+  // Termux, which is why they're copied out. Returns false when there's no HomeHub folder.
+  mirror() {
+    const shared = this.sharedDir || process.env.HUB_SHARED_DIR || path.join(require('os').homedir(), 'storage', 'shared', 'HomeHub');
+    if (!fs.existsSync(shared)) return false;
+    const sync = (from, to, keep) => {
+      fs.mkdirSync(to, { recursive: true });
+      let names = []; try { names = fs.readdirSync(from).filter(keep); } catch (e) { /* none yet */ }
+      names.forEach((n) => { try { fs.copyFileSync(path.join(from, n), path.join(to, n)); } catch (e) { /* skip */ } });
+      try { fs.readdirSync(to).filter((n) => keep(n) && names.indexOf(n) < 0).forEach((n) => fs.unlinkSync(path.join(to, n))); } catch (e) { /* fine */ }
+    };
+    try {
+      sync(this.dir, path.join(shared, 'backups'), (n) => NAME.test(n));
+      sync(path.join(path.dirname(this.store.FILE), 'roomphotos'), path.join(shared, 'room-photos'), (n) => /^[a-f0-9]{16}\.jpg$/.test(n));
+      return true;
+    } catch (e) { console.warn('[backup] could not copy to HomeHub: ' + e.message); return false; }
   }
 
   read(name) {
