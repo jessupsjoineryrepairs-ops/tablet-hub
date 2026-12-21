@@ -388,6 +388,14 @@ Termux to save battery, so do these once:
    `adb shell settings put global settings_enable_monitor_phantom_procs false` once from a computer.
 6. Keep the tablet on its charger and set Wi-Fi to stay on while asleep (Wi-Fi → Advanced).
 
+## Settings backups
+
+Every night (and a few minutes after the hub starts, if there's no copy yet that day) the hub keeps a copy of its settings:
+devices, rooms, scenes, automations, notes, keys and sign-ins. The newest 7 are kept on the tablet. Settings ⚙ → **More** →
+*Settings backups* lists them: **Download** saves one to the device you're using (keep it private: it holds your keys),
+**Restore** puts the settings back to that day and restarts the hub (the settings it replaced are kept as
+`data/backups/before-restore.json`). With a Settings PIN set, both ask for it. Room photos aren't in the copies.
+
 ## Privacy and security
 
 Your devices are controlled over your home network. Anyone on your Wi-Fi can open the dashboard, the same as

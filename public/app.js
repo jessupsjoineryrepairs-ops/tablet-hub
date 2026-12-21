@@ -3269,6 +3269,37 @@
     }
   });
 
+  // ---------- Settings backups (core/backup.js): Settings → More ----------
+  function renderBackups() {
+    api('GET', '/api/backups').then(function (j) {
+      var el = $('backupList'); if (!el) return;
+      var l = j.backups || [];
+      el.innerHTML = l.length ? l.map(function (b) {
+        var d = new Date(b.day + 'T12:00:00');
+        return '<div class="set-row"><div><b>' + esc(d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })) + '</b> <span class="muted">' + Math.max(1, Math.round(b.size / 1024)) + ' KB</span></div>' +
+          '<span><button class="btn" data-backup-get="' + esc(b.name) + '">Download</button> <button class="btn" data-backup-restore="' + esc(b.name) + '">Restore</button></span></div>';
+      }).join('') : 'No copies yet. The first one is made a few minutes after the hub starts.';
+    }, function () {});
+  }
+  $('setBody').addEventListener('click', function (e) {
+    var b;
+    if (e.target.closest('[data-backup-now]')) return api('POST', '/api/backups/now').then(function () { toast('Copy made'); renderBackups(); }, fail);
+    if ((b = e.target.closest('[data-backup-get]'))) {
+      return api('POST', '/api/backups/download', { name: b.getAttribute('data-backup-get') }).then(function (j) {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([j.content], { type: 'application/json' }));
+        a.download = 'home-hub-' + j.name; document.body.appendChild(a); a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+        toast('Downloaded. It holds your keys and sign-ins, so keep it somewhere private.');
+      }, fail);
+    }
+    if ((b = e.target.closest('[data-backup-restore]'))) {
+      var nm = b.getAttribute('data-backup-restore');
+      if (!confirm('Put the settings back to how they were in this copy? Anything changed since then is undone, and the hub restarts.')) return;
+      return api('POST', '/api/backups/restore', { name: nm }).then(function () { toast('Restoring. The hub restarts in a few seconds.'); }, fail);
+    }
+  });
+
   // ---------- Family message board (core/notes.js): sticky notes on the home screen ----------
   function renderNotes() {
     var el = $('homeNotes'); if (!el) return;
@@ -3837,6 +3868,8 @@
         '<div class="row"><button class="btn" data-restart-hub>Restart hub</button></div>' +
         '<h3>Hub Keeper</h3><p id="keeperLine" class="muted small">Checking…</p><div class="row"><button class="btn" data-keeper-open>Open Hub Keeper</button><button class="btn hidden" id="keeperBtn" data-keeper-install>Install Hub Keeper</button></div>' +
         '<label class="check-inline"><input id="nightRestart" type="checkbox"' + (s.nightRestart ? ' checked' : '') + '> Fresh start every night at 3:30 am (keeps a low-memory tablet quick)</label>' +
+        '<h3>Settings backups</h3><div class="sub">A copy of your devices, rooms, scenes, automations and sign-ins is kept every night (the last 7). Room photos aren\'t included.</div><div id="backupList" class="muted small">Checking…</div>' +
+        '<div class="row"><button class="btn" data-backup-now>Make a copy now</button></div>' +
         '<h3>Updates</h3><label class="check-inline"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
         '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
         '<p id="updLine" class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>' +
@@ -3847,6 +3880,7 @@
         el.textContent = 'Running ' + up + ' · hub memory ' + y.rss + ' MB' + (y.freeMB != null ? ' · tablet free memory ' + y.freeMB + ' MB' + (y.freeMB < 300 ? ' (low)' : '') : '');
       }, function () {});
       setTimeout(updLine, 0);
+      setTimeout(renderBackups, 0);
       // Hub Keeper (a small app on the tablet) restarts the hub within a minute if Android stops it. It answers on port 8090.
       fetch('http://' + location.hostname + ':8090/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (k) {
         if ($('keeperLine')) $('keeperLine').textContent = 'Running: ' + (k.message || 'ok') + '. It restarts the hub by itself if Android stops it.' + (k.v >= 2 ? '' : ' A newer version is available: tap Install Hub Keeper (it installs over this one).');

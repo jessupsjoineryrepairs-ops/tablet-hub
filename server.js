@@ -30,6 +30,7 @@ const { Fx } = require('./core/fx');
 const { Phone } = require('./core/phone');
 const { Rules } = require('./core/rules');
 const { Notes } = require('./core/notes');
+const { Backup } = require('./core/backup');
 
 // Never let one stray error take the hub down (this is a wall display). Registered first, so it also covers startup.
 process.on('uncaughtException', (e) => console.error('[error]', e));
@@ -94,6 +95,8 @@ registry.fx = new Fx(registry, registry.tree);
 const automation = new Automation(registry);
 const rules = new Rules(store, registry, automation); // "when this happens, do that" (core/rules.js)
 const notes = new Notes(store); // the family message board
+const backup = new Backup(store); // a copy of the settings every night, the newest 7 kept (core/backup.js)
+if (!BOOT_CHECK) backup.start();
 const weather = new Weather();
 const live = new Live(registry);
 live.on('change', (v) => broadcast('live', v));
@@ -362,6 +365,23 @@ const server = http.createServer(async (req, res) => {
         } catch (e) { Object.assign(KEEPER, { state: 'failed', message: 'Could not open the installer: ' + String(e.message).slice(0, 100) + ' (needs the Termux:API app and package)' }); }
       })();
       return send(res, 200, KEEPER);
+    }
+    // Settings backups. Listing and making a copy are open; downloading or restoring one needs the Settings PIN (if set),
+    // because a copy holds the hub's keys and sign-ins.
+    if (p === '/api/backups' && req.method === 'GET') return send(res, 200, { ok: true, backups: backup.list() });
+    if (p === '/api/backups/now' && req.method === 'POST') { try { backup.make(); return send(res, 200, { ok: true, backups: backup.list() }); } catch (e) { return send(res, 500, { ok: false, error: e.message }); } }
+    if ((p === '/api/backups/download' || p === '/api/backups/restore') && req.method === 'POST') {
+      const body = await readBody(req);
+      if (!security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true });
+      try {
+        if (p === '/api/backups/download') return send(res, 200, { ok: true, name: String(body.name), content: backup.read(String(body.name || '')) });
+        backup.restore(String(body.name || ''));
+        store.reload();
+        console.log('[backup] restored ' + body.name + ', restarting');
+        send(res, 200, { ok: true });
+        setTimeout(() => process.exit(0), 300); // the start script brings it straight back with the restored settings
+        return;
+      } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
     // Automations ("when this happens, do that") and the family message board.
     if (p === '/api/rules' && req.method === 'POST') { const body = await readBody(req); try { return send(res, 200, { ok: true, rule: rules.save(body), rules: rules.list() }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
