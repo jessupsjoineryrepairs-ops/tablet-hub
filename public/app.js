@@ -1968,36 +1968,31 @@
     f.zoom = Math.round(100 * Math.max(1.25, Math.min(0.85 * sc / a, 1.8))); // tall photo: zoom in rather than show it small with blurred sides
     return f;
   }
-  // The albums take turns at random with an even share each, so a big album can't crowd out a small one. Within an album every
-  // photo is shown once before any is shown again. The photos already shown are remembered (also across restarts and reloads)
-  // so new photos arriving or the page reloading never starts an album over.
+  // All the albums are one mixed pile: every photo in all of them is shown once before any is shown again. The photos already shown
+  // are remembered (also across restarts and reloads), so new photos arriving or the page reloading never starts the round over.
   function albumOf(u) { return u.split('/')[2]; }
+  var photoSeen = null;
+  function seenPhotos() {
+    if (photoSeen) return photoSeen;
+    photoSeen = {};
+    try { (JSON.parse(localStorage.getItem('photoSeen') || '[]') || []).forEach(function (u) { photoSeen[u] = 1; }); } catch (e) {}
+    return photoSeen;
+  }
   function pickPhoto(list) {
-    var seen = {}, last = null, turns = [], albums = {};
-    try {
-      (JSON.parse(localStorage.getItem('photoSeen') || '[]') || []).forEach(function (u) { seen[u] = 1; });
-      last = localStorage.getItem('photoLast');
-      turns = JSON.parse(localStorage.getItem('photoTurns') || '[]') || [];
-    } catch (e) {}
-    list.forEach(function (u) { (albums[albumOf(u)] = albums[albumOf(u)] || []).push(u); });
-    var ids = Object.keys(albums);
-    // Never the same album three times running.
-    if (ids.length > 1 && turns.length > 1 && turns[0] === turns[1]) ids = ids.filter(function (a) { return a !== turns[0]; });
-    var id = ids[Math.floor(Math.random() * ids.length)], mine = albums[id];
-    var left = mine.filter(function (u) { return !seen[u]; });
-    if (!left.length) { // this album has been all the way round: start it again, but not with the photo just shown
-      mine.forEach(function (u) { delete seen[u]; });
-      left = mine.filter(function (u) { return u !== last; });
-      if (!left.length) left = mine.slice();
+    var seen = seenPhotos(), last = null, albums = {};
+    try { last = localStorage.getItem('photoLast'); } catch (e) {}
+    list.forEach(function (u) { albums[albumOf(u)] = 1; });
+    var left = list.filter(function (u) { return !seen[u]; });
+    if (!left.length) { // all shown: a new round, but not starting with the photo just shown
+      seen = photoSeen = {};
+      left = list.filter(function (u) { return u !== last; });
+      if (!left.length) left = list.slice();
     }
     var url = left[Math.floor(Math.random() * left.length)];
     seen[url] = 1;
-    try {
-      // Keep only entries that still exist, so a removed album doesn't fill the memory.
-      var keep = list.filter(function (u) { return seen[u]; });
-      localStorage.setItem('photoSeen', JSON.stringify(keep)); localStorage.setItem('photoLast', url);
-      localStorage.setItem('photoTurns', JSON.stringify([id].concat(turns).slice(0, 2)));
-    } catch (e) {}
+    // Forget a removed album, but not a photo that is only missing for a moment (an album being checked).
+    Object.keys(seen).forEach(function (u) { if (!albums[albumOf(u)]) delete seen[u]; });
+    try { localStorage.setItem('photoSeen', JSON.stringify(Object.keys(seen))); localStorage.setItem('photoLast', url); localStorage.removeItem('photoTurns'); } catch (e) {}
     return url;
   }
   // A still photo behind every page except Home (which shows the slideshow): the room's own photo inside a room, else the current home photo.
@@ -2006,6 +2001,11 @@
     var v = 'url("' + url + '")';
     if (b.style.backgroundImage !== v) b.style.backgroundImage = v;
     document.body.classList.add('has-bgp');
+  }
+  // For Settings: how far through its photos an album is on this screen.
+  function shownOf(id) {
+    var seen = seenPhotos(), mine = (state.photos.photos || []).filter(function (u) { return albumOf(u) === id; });
+    return mine.length ? ' · ' + mine.filter(function (u) { return seen[u]; }).length + ' shown so far this round' : '';
   }
   function homeBg() { return state.homeBgUrl || 'rooms/scenic-' + (new Date().getDate() % SCENIC + 1) + '.jpg'; }
   function nextPhoto(tries) {
@@ -4452,7 +4452,7 @@
       var P = state.photos, W = state.weatherSettings || {}, w = state.weather || {};
       h += '<h3>Photos</h3>' +
         P.albums.map(function (a) {
-          return '<div class="set-row"><div><b>' + esc(a.title) + '</b><div class="muted small">' + (a.error ? '<span class="warn">' + esc(a.error) + '</span>' : a.count + ' photos' + (a.total > a.count && P.syncing ? ' · downloading ' + a.count + ' of ' + a.total + '…' : a.checkedAt ? ' · checked ' + esc(ago(a.checkedAt)) : ' · loading…')) + '</div></div>' +
+          return '<div class="set-row"><div><b>' + esc(a.title) + '</b><div class="muted small">' + (a.error ? '<span class="warn">' + esc(a.error) + '</span>' : a.count + ' photos' + shownOf(a.id) + (a.total > a.count && P.syncing ? ' · downloading ' + a.count + ' of ' + a.total + '…' : a.checkedAt ? ' · checked ' + esc(ago(a.checkedAt)) : ' · loading…')) + '</div></div>' +
             '<button class="btn danger" data-photo-rm="' + esc(a.id) + '">Remove</button></div>';
         }).join('') +
         '<div class="shop-add" style="margin-top:12px"><input id="albumLink" placeholder="https://photos.app.goo.gl/…" autocomplete="off" autocapitalize="off"><button class="btn primary" data-photo-add>Add album</button></div>' +

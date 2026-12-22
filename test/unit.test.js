@@ -381,20 +381,33 @@ test('more live cameras on a tablet with more memory', () => {
   assert.strictEqual(maxStreams(5600), 8);
 });
 
-test('photo albums share the slideshow evenly, and every photo gets a turn', () => {
+test('slideshow: all albums mixed, every photo once before any repeats, also after a restart', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'app.js'), 'utf8');
   const code = src.slice(src.indexOf('  function albumOf(u)'), src.indexOf('  // A still photo behind every page except Home'));
-  const mem = {}, localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = v; } };
-  const pick = new Function('localStorage', code + 'return pickPhoto;')(localStorage);
-  const big = Array.from({ length: 600 }, (_, i) => '/photos/big/' + i + '.jpg'), small = Array.from({ length: 20 }, (_, i) => '/photos/small/' + i + '.jpg');
-  const shown = Array.from({ length: 400 }, () => pick(big.concat(small)));
-  const s = shown.filter((u) => u.includes('/small/'));
-  assert.ok(s.length > 140 && s.length < 260, 'small album shown ' + s.length + ' of 400');
-  assert.strictEqual(new Set(s.slice(0, 20)).size, 20, 'all of the small album before any repeat');
-  const b = shown.filter((u) => u.includes('/big/'));
-  assert.strictEqual(new Set(b).size, b.length, 'no repeats in the big album');
-  for (let i = 2; i < shown.length; i++) assert.ok(new Set(shown.slice(i - 2, i + 1).map((u) => u.split('/')[2])).size > 1);
-  assert.ok(Array.from({ length: 30 }, () => pick(small)).every((u) => small.includes(u)), 'one album still works');
+  const mem = {}, localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = v; }, removeItem: (k) => { delete mem[k]; } };
+  const boot = () => new Function('localStorage', code + 'return pickPhoto;')(localStorage);
+  const big = Array.from({ length: 300 }, (_, i) => '/photos/big/' + i + '.jpg'), small = Array.from({ length: 60 }, (_, i) => '/photos/small/' + i + '.jpg'), all = big.concat(small);
+  let pick = boot();
+  const shown = [];
+  for (let i = 0; i < 360; i++) {
+    if (i % 50 === 0) pick = boot(); // the page reloads
+    shown.push(pick(i === 100 ? all.filter((u) => u !== shown[5]) : all)); // one photo missing for a moment
+  }
+  assert.strictEqual(new Set(shown).size, 360, 'every photo of both albums once');
+  const early = shown.slice(0, 180).filter((u) => u.includes('/small/')).length;
+  assert.ok(early > 12 && early < 48, 'mixed through each other: ' + early);
+  const next = Array.from({ length: 360 }, () => pick(all));
+  assert.notStrictEqual(next[0], shown[359]);
+  assert.strictEqual(new Set(next).size, 360, 'and the next round the same');
+  assert.ok(Array.from({ length: 100 }, () => pick(small)).every((u) => small.includes(u)), 'one album still works');
+  assert.ok(!mem.photoSeen.includes('/big/'), 'a removed album is forgotten');
+});
+
+test('album photos keep their file when Google gives them a new address', () => {
+  const { parseAlbum } = require('../core/photos');
+  const at = (x) => '["AF1QipPhotoNumberOne1",["https://lh3.googleusercontent.com/pw/' + x.repeat(30) + '",4000,3000,null]]';
+  const [a, b] = [at('A'), at('B')].map((h) => parseAlbum(h).photos[0]);
+  assert.ok(a.id && a.id === b.id && a.url !== b.url);
 });
 
 test('photos left behind on another tablet are not in the slideshow, and are counted', () => {
