@@ -346,6 +346,7 @@
     [/bath|shower|toilet|laundry|wc/i, 'bathroom'], [/outside|garden|yard|deck|patio|porch|garage|shed|pool|driveway/i, 'outside'], [/office|study|hall|entry|workshop/i, 'office-night']];
   var STOCK_ALL = ['living-night', 'lounge', 'bedroom-night', 'kitchen-night', 'bathroom', 'outside', 'office-night', 'living', 'bedroom', 'kitchen', 'office', 'home', 'cosy', 'studio', 'plants'];
   function stockUrl(k) { return 'rooms/' + k + '.jpg'; }
+  function isOutside(r) { return ROOM_STOCK[5][0].test(r.name) && !/garage|shed/i.test(r.name); }
   function roomStock(r) {
     for (var i = 0; i < ROOM_STOCK.length; i++) if (ROOM_STOCK[i][0].test(r.name)) return stockUrl(ROOM_STOCK[i][1]);
     return stockUrl('home');
@@ -1565,6 +1566,7 @@
     $('pageTitle').textContent = TITLES[page];
     if ((page === 'home' || page === 'mail') && mailOn()) refreshMailSoon();
     if (old === 'cameras') stopWall();
+    if (old === 'rooms') stopRoomCams();
     render();
   }
   $('tabs').addEventListener('click', function (e) {
@@ -1711,6 +1713,9 @@
     var names = state.rooms.slice();
     devs.forEach(function (d) { if (d.room && names.indexOf(d.room) < 0) names.push(d.room); });
     names.forEach(function (r) { out.push({ id: r, name: r, devs: devs.filter(function (d) { return d.room === r; }) }); });
+    // Arlo cameras nobody has given a room show on the Outside page.
+    var out1 = out.filter(isOutside)[0];
+    if (out1) out1.devs = out1.devs.concat(wallCameras().filter(function (d) { return !d.room && d.adapter === 'arlo'; }));
     // Internet groups without a room get their own card instead of "No room yet".
     var net = devs.filter(function (d) { return !d.room && d.kind === 'internet'; });
     if (net.length) out.push({ id: 'net', name: 'Internet', devs: net });
@@ -2567,6 +2572,7 @@
     var rooms = roomList(), h;
     var r = state.room && rooms.filter(function (x) { return x.id === state.room; })[0];
     if (!r) {
+      stopRoomCams();
       state.room = null; setBg(homeBg());
       $('pageTitle').textContent = 'Rooms';
       h = dropHtml() + '<div class="room-cards">' + rooms.map(function (x) {
@@ -2600,7 +2606,10 @@
     var hero = roomViewHtml(r, top + '<div class="rv-name">' + name + '</div>');
     h = '<div class="room-stage' + (r.id === 'net' ? ' net-room' : '') + (hero ? ' has-hero' : '') + '"' + (bg ? ' style="--rimg:url(\'' + bg.replace(/'/g, '%27') + '\')"' : '') + '><div class="rs-bg"></div>' + hero + '<div class="rs-grid"><div class="rs-main' + (hero && heroDialHtml(r) ? ' has-dial' : '') + '">' +
       (hero ? '' : top + name) + (r.id === 'net' ? '' : dropHtml());
+    var live = isOutside(r) ? r.devs.filter(function (d) { return d.kind === 'camera' && !d.needs; }) : [];
+    if (live.length) h += '<div id="roomCams"></div>';
     var taken = {}, groups = [];
+    live.forEach(function (d) { taken[d.id] = 1; });
     KIND_GROUPS.forEach(function (g) {
       var items = r.devs.filter(function (d) { return !taken[d.id] && g[1](d); });
       items.forEach(function (d) { taken[d.id] = 1; });
@@ -2611,7 +2620,7 @@
     var body = r.id === '*' ? groups.filter(function (g) { return g.items.length; }).map(function (g) {
       return '<div class="section"><h3>' + esc(g.title) + '</h3>' + deviceTable(g.items) + '</div>';
     }).join('') : r.devs.length ? deviceTable(groups.reduce(function (a, g) { return a.concat(g.items); }, [])) : '';
-    if (!body) body = '<div class="empty">Nothing in ' + esc(r.name) + ' yet.<br>Open a device (its right-hand button) and choose this room under "Name and room".</div>';
+    if (!body && !live.length) body = '<div class="empty">Nothing in ' + esc(r.name) + ' yet.<br>Open a device (its right-hand button) and choose this room under "Name and room".</div>';
     h += body;
     h += fireStickHtml(r);
     if (r.id === 'net') h += netClientsHtml();
@@ -2619,10 +2628,37 @@
     if (r.id === '*') h += othersHtml();
     h += '</div><div class="rs-side">' + (r.id === 'net' ? netSideHtml() : roomSideHtml(r)) + '</div></div></div>';
     $('roomsBody').innerHTML = h;
+    mountRoomCams(live);
     loadWxHist();
     loadCameraThumbs();
     fitRoom();
     setTimeout(fitRoom, 400); setTimeout(fitRoom, 1500);
+  }
+  // Live cameras on the Outside page. The page is redrawn often, so the pictures live in their own box that is put back each time.
+  var roomCams = { key: '', el: null, players: [] };
+  function stopRoomCams() { roomCams.players.forEach(function (p) { p.stop(); }); roomCams = { key: '', el: null, players: [] }; }
+  function mountRoomCams(cams) {
+    var key = cams.map(function (d) { return d.id; }).join(',');
+    if (key !== roomCams.key) {
+      stopRoomCams();
+      if (!cams.length) return;
+      var el = document.createElement('div'); el.className = 'room-cams n' + Math.min(3, cams.length);
+      roomCams.key = key; roomCams.el = el;
+      cams.forEach(function (d) {
+        var t = document.createElement('div'); t.className = 'cam-tile'; t.setAttribute('data-cam-open', d.id);
+        t.innerHTML = '<img data-cam="' + esc(d.id) + '" alt="" onerror="this.style.visibility=\'hidden\'"><div class="cam-name">' + esc(d.name) + '</div><div class="cam-msg hidden"></div>';
+        el.appendChild(t);
+        if (!canLive(d) || (isBattery(d) && state.settings.autoLive === false)) return;
+        roomCams.players.push(play(t, d.id, 'sub', function (s, msg) {
+          var m = t.querySelector('.cam-msg');
+          m.className = 'cam-msg' + (s === 'live' ? ' hidden' : ''); m.textContent = s === 'error' ? msg : 'Starting live view…';
+        }, 1500));
+      });
+    }
+    if (roomCams.el) {
+      $('roomCams').appendChild(roomCams.el);
+      roomCams.players.forEach(function (p) { var q = p.video.play(); if (q && q.catch) q.catch(function () {}); }); // moving a video pauses it
+    }
   }
   // The Internet page also lists every device on the Wi-Fi that is online (or blocked), each with a Block / Unblock button.
   function isBlocked(c) { return !!(c.paused || c.blockedOther); }
