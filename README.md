@@ -40,6 +40,15 @@ Widgets → **Home scenes**. Choose its scenes in Settings ⚙ → **Phone** →
 four). Tap the widget's title to reload it. A scene that switches someone's internet still needs the PIN, so run that one
 on the hub.
 
+### New devices on the Wi-Fi are blocked until allowed
+
+With eero connected and a PIN set, a device the hub has never seen is blocked within about a minute, and a card says so. Allow it with the PIN
+from the card or the Internet page. This stops a phone getting past its block by changing its private Wi-Fi address. The tablet the hub runs on
+is never blocked. Switch: Settings → Kids' internet → New devices. Code: `guardNew` in `adapters/eero.js`.
+
+A phone that must never lose the internet: Internet page → tap its name → **Always keep online** (needs the PIN). It leaves any group,
+nobody can block it, and a block put on in the eero app is lifted. Code: `keepOnline` in `adapters/eero.js`.
+
 ### Look through the tablet's camera
 
 On your phone: Cameras → **Hub tablet camera**, then the PIN. The tablet's front camera comes on with a red "Camera on" message and a

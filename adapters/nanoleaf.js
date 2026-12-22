@@ -129,7 +129,18 @@ module.exports = {
       return put('/state', { on: { value: true }, hue: { value: Math.round(hsv.h) }, sat: { value: Math.round(hsv.s * 100) } });
     }
     if (action === 'effect') {
-      await put('/effects', { select: String(value) });
+      const name = String(value);
+      const playing = async () => { const i = await net.getJson(base(dev) + '/' + dev.config.token + '/'); return i.effects && i.effects.select === name && !!(i.state && i.state.on && i.state.on.value); };
+      if (!(dev.state && dev.state.on)) await put('/state', { on: { value: true } }); // picking an effect doesn't wake every model
+      const pick = () => put('/effects', { select: name }).catch((e) => { throw e.status === 404 || e.status === 422 ? new Error('"' + name + '" isn\'t on the Nanoleaf any more. Save it again in the Nanoleaf app.') : e; });
+      await pick();
+      // Only call it done when the Nanoleaf itself says that effect is playing.
+      await new Promise((r) => setTimeout(r, 250));
+      if (!(await playing())) {
+        await put('/state', { on: { value: true } }); await pick();
+        await new Promise((r) => setTimeout(r, 800));
+        if (!(await playing())) throw new Error('The Nanoleaf didn\'t start "' + name + '". Try again, or try it in the Nanoleaf app.');
+      }
       dev.config.lastEffect = String(value);
       dev.state = Object.assign({}, dev.state, { on: true, effect: String(value) });
       return { refreshLater: true };

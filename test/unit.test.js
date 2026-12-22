@@ -175,7 +175,8 @@ test('Tapo strip effects: every effect builds a complete request', () => {
   for (const e of fx.LIST) {
     const p = fx.payload(e.id.replace('tapo:', ''));
     assert.ok(p.name && p.id && p.enable === 1 && ['sequence', 'random', 'pulse'].includes(p.type), e.id);
-    if (p.type === 'random') assert.ok(p.hue_range && p.brightness_range, e.id);
+    assert.ok(p.display_colors.length && require('../core/fx').EFFECTS[fx.hubEffect(e.id).slice(3)], e.id);
+    if (p.type === 'random') assert.ok(p.hue_range && p.brightness_range && p.init_states && p.backgrounds, e.id);
     else assert.ok(p.sequence.every((c) => c.length === 3 && c[0] <= 360 && c[1] <= 100 && c[2] <= 100), e.id);
     assert.strictEqual(fx.keyForName(p.name), e.id.replace('tapo:', ''));
   }
@@ -246,6 +247,38 @@ test('Dyson fan: account sign-in fetches the local key, then controls the fan ov
   assert.deepEqual(sets[0], { fnsp: '0008', fpwr: 'ON', auto: 'OFF' });
   d.disconnect();
   cloud.close(); mq.close(); broker.close();
+});
+
+test('Samsung screens: on or off, for ones that say so, ones that don\'t, and ones taught by hand', () => {
+  const { isOn } = require('../adapters/samsungtv')._test, sig = (ps, ...ports) => ({ ps, ports });
+  assert.strictEqual(isOn({}, sig('on')), true);
+  assert.strictEqual(isOn({}, sig('standby', 9197)), false);
+  const c = {};
+  assert.strictEqual(isOn(c, sig('')), true, 'nothing to go on yet');
+  assert.strictEqual(isOn(c, sig('', 9197)), true);
+  assert.strictEqual(isOn(c, sig('')), false, 'the media port has closed');
+  const taught = { offSig: sig('on', 8002) };
+  assert.strictEqual(isOn(taught, sig('on', 8002)), false, 'says on, but this is how it answers when off');
+  assert.strictEqual(isOn(taught, sig('on', 8002, 9110)), true);
+  assert.strictEqual(isOn({ offSig: sig('on', 8002), onSig: sig('on', 8002, 9110, 7678) }, sig('on', 8002, 7678, 9110)), true);
+});
+
+test('Google speakers: what is playing', () => {
+  const { track } = require('../adapters/chromecast')._test;
+  const media = { metadata: { title: 'Song', artist: 'Band', images: [{ url: 'https://x/y.jpg' }] } };
+  assert.deepStrictEqual(track({ playerState: 'PLAYING', media }), { playing: true, paused: false, title: 'Song', artist: 'Band', art: 'https://x/y.jpg' });
+  assert.strictEqual(track({ playerState: 'PAUSED', media }).paused, true);
+  assert.deepStrictEqual(track({ playerState: 'IDLE', media }), { playing: false, paused: false, title: null, artist: null, art: null });
+  assert.strictEqual(track(null).playing, false);
+});
+
+test('a new phone is matched to the one that dropped off at the same time', () => {
+  const who = require('../adapters/eero')._test.whoseIsIt, at = Date.now(), min = (n) => new Date(at + n * 60000).toISOString();
+  const c = (name, seen, o) => Object.assign({ name, type: 'phone', connected: false, lastSeen: min(seen) }, o);
+  assert.deepStrictEqual(who([c('Sam', -1), c('Mia', -300), c('Dad', 0, { connected: true }), c('TV', -1, { type: 'tv' }), c('New', 0, { isNew: true })], at), ['Sam']);
+  assert.deepStrictEqual(who([c('Mia', -8), c('Sam', -1)], at), ['Sam', 'Mia'], 'closest first');
+  assert.strictEqual(who([c('Mia', -300)], at), null);
+  assert.strictEqual(who([1, 2, 3, 4].map((n) => c('P' + n, -1)), at), null, 'too many to say');
 });
 
 test('Wi-Fi devices go under the right heading', () => {
@@ -348,20 +381,33 @@ test('more live cameras on a tablet with more memory', () => {
   assert.strictEqual(maxStreams(5600), 8);
 });
 
-test('photo albums share the slideshow evenly, and every photo gets a turn', () => {
+test('slideshow: all albums mixed, every photo once before any repeats, also after a restart', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'app.js'), 'utf8');
   const code = src.slice(src.indexOf('  function albumOf(u)'), src.indexOf('  // A still photo behind every page except Home'));
-  const mem = {}, localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = v; } };
-  const pick = new Function('localStorage', code + 'return pickPhoto;')(localStorage);
-  const big = Array.from({ length: 600 }, (_, i) => '/photos/big/' + i + '.jpg'), small = Array.from({ length: 20 }, (_, i) => '/photos/small/' + i + '.jpg');
-  const shown = Array.from({ length: 400 }, () => pick(big.concat(small)));
-  const s = shown.filter((u) => u.includes('/small/'));
-  assert.ok(s.length > 140 && s.length < 260, 'small album shown ' + s.length + ' of 400');
-  assert.strictEqual(new Set(s.slice(0, 20)).size, 20, 'all of the small album before any repeat');
-  const b = shown.filter((u) => u.includes('/big/'));
-  assert.strictEqual(new Set(b).size, b.length, 'no repeats in the big album');
-  for (let i = 2; i < shown.length; i++) assert.ok(new Set(shown.slice(i - 2, i + 1).map((u) => u.split('/')[2])).size > 1);
-  assert.ok(Array.from({ length: 30 }, () => pick(small)).every((u) => small.includes(u)), 'one album still works');
+  const mem = {}, localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = v; }, removeItem: (k) => { delete mem[k]; } };
+  const boot = () => new Function('localStorage', code + 'return pickPhoto;')(localStorage);
+  const big = Array.from({ length: 300 }, (_, i) => '/photos/big/' + i + '.jpg'), small = Array.from({ length: 60 }, (_, i) => '/photos/small/' + i + '.jpg'), all = big.concat(small);
+  let pick = boot();
+  const shown = [];
+  for (let i = 0; i < 360; i++) {
+    if (i % 50 === 0) pick = boot(); // the page reloads
+    shown.push(pick(i === 100 ? all.filter((u) => u !== shown[5]) : all)); // one photo missing for a moment
+  }
+  assert.strictEqual(new Set(shown).size, 360, 'every photo of both albums once');
+  const early = shown.slice(0, 180).filter((u) => u.includes('/small/')).length;
+  assert.ok(early > 12 && early < 48, 'mixed through each other: ' + early);
+  const next = Array.from({ length: 360 }, () => pick(all));
+  assert.notStrictEqual(next[0], shown[359]);
+  assert.strictEqual(new Set(next).size, 360, 'and the next round the same');
+  assert.ok(Array.from({ length: 100 }, () => pick(small)).every((u) => small.includes(u)), 'one album still works');
+  assert.ok(!mem.photoSeen.includes('/big/'), 'a removed album is forgotten');
+});
+
+test('album photos keep their file when Google gives them a new address', () => {
+  const { parseAlbum } = require('../core/photos');
+  const at = (x) => '["AF1QipPhotoNumberOne1",["https://lh3.googleusercontent.com/pw/' + x.repeat(30) + '",4000,3000,null]]';
+  const [a, b] = [at('A'), at('B')].map((h) => parseAlbum(h).photos[0]);
+  assert.ok(a.id && a.id === b.id && a.url !== b.url);
 });
 
 test('photos left behind on another tablet are not in the slideshow, and are counted', () => {

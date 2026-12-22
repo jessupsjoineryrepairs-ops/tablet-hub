@@ -10,6 +10,7 @@ const BLOCK_KEY = /^(blacklisted|blocked|is_blocked|device_blocked|blocked_by_\w
 const crypto = require('crypto');
 const net = require('../core/net');
 const store = require('../core/store');
+const security = require('../core/security');
 
 const API = process.env.HUB_EERO_API || 'https://api-user.e2ro.com';
 const ACCOUNT_ID = 'eero-account';
@@ -59,7 +60,7 @@ function typeLabel(t) { t = String(t || '').replace(/_/g, ' '); return t ? t.cha
 function dedupe(list) {
   const out = [], seen = {};
   for (const c of list) {
-    if (c.private && !c.connected && !c.renamed) {
+    if (c.private && !c.connected && !c.renamed && !c.always) {
       const k = c.name + '|' + c.maker;
       if (seen[k]) { seen[k].others.push(c.mac); seen[k].copies++; continue; }
       c.others = []; c.copies = 1; seen[k] = c;
@@ -189,6 +190,45 @@ function netInfo(n) {
     eeros: (n.eeros && (n.eeros.count != null ? n.eeros.count : (n.eeros.data || []).length)) || null };
 }
 
+// New devices are blocked until someone allows them with the PIN: a phone that changes its private Wi-Fi address looks brand new, and would
+// otherwise walk straight past its block. Works only while a PIN is set (without one anybody could allow them); until then everything that
+// turns up is simply remembered. guard = { on, net, known: { mac: 1 }, held: { mac: when } }.
+async function guardNew(bridge, data, pause) {
+  const e = eeroData(), g = e.guard = e.guard || { on: true, known: {}, held: {} };
+  if (!data.clients.length) return;
+  const first = g.net !== bridge.config.networkId, watching = g.on && security.hasPin() && !first; // another network (or the first look): all of it is remembered
+  const macs = data.clients.map((c) => macKey(c.mac));
+  const fresh = data.clients.filter((c) => macKey(c.mac) && !g.known[macKey(c.mac)] && !g.held[macKey(c.mac)]);
+  // Let through in the eero app: that counts as allowed.
+  for (const c of data.clients) { const m = macKey(c.mac); if (g.held[m] && !c.paused && Date.now() - g.held[m] > 3 * 60000) { delete g.held[m]; g.known[m] = 1; } }
+  for (const m of Object.keys(g.held)) if (!macs.includes(m)) delete g.held[m]; // eero has forgotten it: new again if it comes back
+  if (!watching) { for (const c of fresh) g.known[macKey(c.mac)] = 1; g.net = bridge.config.networkId; store.save(); return; }
+  // Never the tablet the hub runs on: it would cut itself off from eero. If none of these is known to be it (it may have a Tailscale
+  // address too, or Android won't say), nothing is blocked, and Settings says so (blind).
+  const own = new Set([await net.localIp().catch(() => null)]);
+  try { for (const list of Object.values(require('os').networkInterfaces())) for (const a of list || []) own.add(a.address); } catch (err) { /* Android may refuse */ }
+  g.blind = !data.clients.some((c) => c.ip && own.has(c.ip));
+  if (g.blind || !fresh.length) return;
+  for (const c of fresh) {
+    const m = macKey(c.mac);
+    if (own.has(c.ip)) { g.known[m] = 1; continue; }
+    if (c.connected && !c.ip) continue; // no address yet, so it can't be told apart from the hub: next look
+    try { await pause(m); g.held[m] = Date.now(); c.paused = true; } catch (err) { if (err.loggedOut) throw err; console.error('[eero] could not block a new device: ' + err.message); }
+  }
+  store.save();
+}
+
+// Whose is it? A phone that changes its address drops off as the "new" one turns up: known phones, tablets and computers that went offline
+// within a few minutes of it are the likely ones. More than three is no clue at all. Worked out while it is fresh, and then kept.
+function whoseIsIt(list, at) {
+  const near = list.filter((c) => !c.isNew && !c.connected && /^(phone|tablet|computer)$/.test(c.type) && c.lastSeen && new Date(c.lastSeen) - at > -12 * 60000 && new Date(c.lastSeen) - at < 5 * 60000);
+  return near.length && near.length <= 3 ? near.sort((a, b) => Math.abs(new Date(a.lastSeen) - at) - Math.abs(new Date(b.lastSeen) - at)).map((c) => c.name) : null;
+}
+
+// Phones that must never lose the internet, picked by hand with the PIN: no block here touches them, and one put on from elsewhere is lifted.
+const always = (mac) => !!(eeroData().always || {})[macKey(mac)];
+const KEPT = 'This device is set to always stay online. Tap its name to change that.';
+
 function groupDevice(bridge, g, clientsByMac) {
   const members = g.macs.map((m) => clientsByMac[m]).filter(Boolean);
   const paused = members.filter((c) => c.paused).length;
@@ -265,8 +305,13 @@ module.exports = {
       if (own.names && own.names[m] && own.names[m] === c.nickname) delete own.names[m];
       if (own.types && own.types[m] && own.types[m] === c.device_type && c.device_type !== 'generic') delete own.types[m]; // "Other" picked by hand is kept: it would be guessed at again
     }
+    for (const c of data.clients) if (always(c.mac) && c.paused) {
+      try { await call('PUT', '/2.3/networks/' + dev.config.networkId + '/devices/' + macKey(c.mac), { paused: false }); c.paused = false; } catch (e) { if (e.loggedOut) throw e; console.error('[eero] could not put ' + clientName(c) + ' back online: ' + e.message); }
+    }
     const hubKinds = {};
     for (const d of Object.values(store.load().devices || {})) if (d && d.ip && d.kind) hubKinds[d.ip] = d.kind;
+    await guardNew(dev, data, (mac) => call('PUT', '/2.3/networks/' + dev.config.networkId + '/devices/' + mac, { paused: true }));
+    const guard = eeroData().guard;
     const byMac = {};
     for (const c of data.clients) byMac[macKey(c.mac)] = c;
     dev.state = {
@@ -281,13 +326,18 @@ module.exports = {
           mac, name, renamed: !!custom, room: (eeroData().rooms || {})[mac] || '', ip: c.ip, connected: !!c.connected, paused: !!c.paused, private: priv,
           maker: c.manufacturer || '', model: c.model_name || '', type: clientType(c, (eeroData().types || {})[mac], hubKinds), profile: c.profile ? c.profile.name : null,
           lastSeen: c.last_active || null, nickname: c.nickname || '',
-          blockKeys: flagged(c), blockedOther: !c.paused && (flagged(c).length ? 'eero' : (c.profile && profPaused[c.profile.name] ? c.profile.name : '')),
+          always: always(mac), isNew: !!guard.held[mac], blockKeys: flagged(c), blockedOther: !c.paused && (flagged(c).length ? 'eero' : (c.profile && profPaused[c.profile.name] ? c.profile.name : '')),
         };
       })).sort((a, b) => (b.connected - a.connected) || a.name.localeCompare(b.name)),
       groups: eeroData().groups,
       profiles: data.profiles.map((p) => p.name),
+      held: Object.assign({}, guard.held), guard: !!guard.on, blind: !!guard.blind,
       showProfiles: !!eeroData().showProfiles, sync: !!eeroData().sync, syncedAt: Date.now(),
     };
+    guard.maybe = guard.maybe || {};
+    for (const m of Object.keys(guard.maybe)) if (!guard.held[m]) delete guard.maybe[m];
+    for (const m of Object.keys(guard.held)) if (Date.now() - guard.held[m] < 15 * 60000) { const who = whoseIsIt(dev.state.clients, guard.held[m]); if (who) guard.maybe[m] = who; }
+    for (const c of dev.state.clients) if (c.isNew && guard.maybe[c.mac]) c.maybe = guard.maybe[c.mac];
     eeroData().cache = { network: dev.state.network, net: dev.state.net, clients: dev.state.clients, profiles: dev.state.profiles, showProfiles: dev.state.showProfiles };
     store.save();
     const children = eeroData().groups.map((g) => groupDevice(dev, g, byMac));
@@ -323,6 +373,7 @@ module.exports = {
       const failed = [], names = {};
       for (const c of (bridge.state && bridge.state.clients) || []) names[c.mac] = c.name;
       for (const mac of g.macs) {
+        if (!value && always(mac)) continue;
         try { await pause(mac, !value); } catch (e) {
           if (e.loggedOut) throw e;
           if (!/404|not.?found/i.test(e.message) || g.macs.length === 1) failed.push((names[mac] || mac) + ': ' + e.message);
@@ -336,9 +387,11 @@ module.exports = {
       return;
     }
     if (action === 'pauseClient') {
+      if (value.paused && always(value.mac)) throw new Error(KEPT);
       for (const m of [value.mac].concat(value.others || [])) {
         const mac = macKey(m);
-        if (value.paused) { await pause(mac, true); continue; }
+        if (value.paused) { if (!always(mac)) await pause(mac, true); continue; } // an old address can share its name with one that stays online
+        const allow = () => { const g = eeroData().guard; if (g) { delete g.held[mac]; g.known[mac] = 1; store.save(); } };
         const whole = eeroData().sync && eeroData().groups.find((x) => x.paused && x.macs.includes(mac));
         if (whole) throw new Error('The whole group ' + whole.name + ' is blocked. Unblock the group, or move this device out of it.');
         // Unblock: lift the hub's pause and any other block flag eero has set on this device, then read eero back
@@ -362,6 +415,7 @@ module.exports = {
           if (left.includes('paused')) { try { await pause(mac, false); } catch (e) { /* retry next loop */ } }
         }
         if (left.length) throw new Error('eero still has this device blocked: ' + left.join(', ') + (failed.length ? '. Could not clear: ' + failed.join('; ') : '') + (after && after.profile ? '. Profile: ' + after.profile.name : ''));
+        allow();
       }
       return;
     }
@@ -371,6 +425,19 @@ module.exports = {
       if (name) e.names[mac] = name; else delete e.names[mac];
       store.save();
       if (name) { try { await call('PUT', netPath + '/devices/' + mac, { nickname: name }); } catch (er) { /* eero may refuse: the hub name still shows here */ } }
+      return;
+    }
+    if (action === 'keepOnline') { // { mac, on }: out of every group first, as a blocked group would take it along
+      const mac = macKey(value.mac), e = eeroData(), kept = e.always = e.always || {};
+      if (!mac) throw new Error('Which device?');
+      if (!value.on) { delete kept[mac]; store.save(); return; }
+      const now = await readProfiles(bridge);
+      if (now.profiles.some((p) => profileMacs(p, now.clients).includes(mac))) await setMembers(bridge, null, [mac]);
+      for (const x of e.groups) x.macs = x.macs.filter((m) => m !== mac);
+      store.save();
+      await module.exports.action(dev, 'pauseClient', { mac, paused: false }, ctx); // lifts any block it has now, and counts as allowed
+      kept[mac] = 1;
+      store.save();
       return;
     }
     if (action === 'sync') return; // the hub then re-reads eero (block changes made in the eero app show straight away)
@@ -396,6 +463,7 @@ module.exports = {
       if (!mac) throw new Error('Which device?');
       let g = value.groupId ? groups.find((x) => x.id === value.groupId) : null;
       if (value.groupId && !g) throw new Error('Group not found');
+      if ((g || newName) && always(mac)) throw new Error(KEPT);
       if (eeroData().sync) {
         const url = newName ? await createProfile(bridge, newName) : g ? g.profileUrl : null;
         await setMembers(bridge, url, (g ? g.macs.filter((m) => m !== mac) : []).concat([mac]));
@@ -415,6 +483,7 @@ module.exports = {
       const v = value || {};
       const name = String(v.name || '').trim().slice(0, 40);
       if (!name) throw new Error('Give the group a name');
+      if ((v.macs || []).some(always)) throw new Error('One of these devices is set to always stay online, so it can\'t be in a group that gets blocked.');
       const groups = eeroData().groups;
       let g = v.id && groups.find((x) => x.id === v.id);
       if (eeroData().sync) {
@@ -426,6 +495,12 @@ module.exports = {
       if (!g) { g = { id: crypto.randomBytes(4).toString('hex') }; groups.push(g); }
       g.name = name;
       g.macs = (v.macs || []).map(macKey);
+      store.save();
+      return;
+    }
+    if (action === 'guardNew') { // the switch in Settings → Kids' internet; devices waiting stay blocked until allowed
+      const g = eeroData().guard = eeroData().guard || { known: {}, held: {} };
+      g.on = !!value;
       store.save();
       return;
     }
@@ -451,4 +526,4 @@ module.exports = {
     throw new Error('Unknown action ' + action);
   },
 };
-module.exports._test = { clientType };
+module.exports._test = { clientType, whoseIsIt };

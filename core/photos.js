@@ -20,7 +20,7 @@ const SIZE = '=w1920-h1200-no';
 const SIZE_BIG = '=w1600-h1000-no'; // big albums: slightly smaller copies, so thousands of photos fit on the tablet
 const LOCAL_ID = crypto.createHash('sha1').update('local-uploads').digest('hex').slice(0, 16);
 const ALLOWED_HOSTS = /(^|\.)(photos\.app\.goo\.gl|photos\.google\.com|goo\.gl)$/;
-const PHOTO_RE = /"(https?:\/\/[a-z0-9.:-]+\/pw\/[A-Za-z0-9_-]{20,})",(\d+),(\d+)/g;
+const PHOTO_RE = /(?:"(AF1Qip[A-Za-z0-9_-]{10,})",\[)?"(https?:\/\/[a-z0-9.:-]+\/pw\/[A-Za-z0-9_-]{20,})",(\d+),(\d+)/g;
 
 function settings() {
   const db = store.load();
@@ -45,9 +45,9 @@ function parseAlbum(html) {
   let m;
   PHOTO_RE.lastIndex = 0;
   while ((m = PHOTO_RE.exec(html)) && photos.length < MAX_PER_ALBUM) {
-    if (seen.has(m[1])) continue;
-    seen.add(m[1]);
-    photos.push({ url: m[1], w: +m[2], h: +m[3] });
+    if (seen.has(m[2])) continue;
+    seen.add(m[2]);
+    photos.push({ id: m[1] || null, url: m[2], w: +m[3], h: +m[4] });
   }
   const t = /<meta property="og:title" content="([^"]*)"/.exec(html) || /<title>([^<]*)<\/title>/.exec(html);
   const title = t ? t[1].replace(/\s*[-–]\s*Google Photos\s*$/i, '').replace(/&amp;/g, '&').replace(/&#39;/g, "'").trim() : '';
@@ -153,8 +153,12 @@ class Photos extends EventEmitter {
     a.title = title || a.title;
     const dir = path.join(DIR, a.id);
     fs.mkdirSync(dir, { recursive: true });
-    const want = photos.map((p) => ({ url: p.url, file: hash(p.url) + '.jpg' }));
     const have = new Set(fs.readdirSync(dir));
+    // Google can give a photo a new address: it keeps the file it had, or it would be downloaded, and shown, all over again.
+    const idFile = path.join(dir, 'ids.json');
+    let ids = {}; try { ids = JSON.parse(fs.readFileSync(idFile, 'utf8')) || {}; } catch (e) { /* first time */ }
+    const want = photos.map((p) => { const was = p.id && ids[p.id]; return { id: p.id, url: p.url, file: was && have.has(was) ? was : hash(p.url) + '.jpg' }; });
+    fs.writeFileSync(idFile, JSON.stringify(Object.fromEntries(want.filter((w) => w.id).map((w) => [w.id, w.file]))));
     const todo = want.filter((w) => !have.has(w.file));
     // Show what's already here straight away, then more as they arrive (a big album takes a while).
     const publish = () => { a.files = want.map((w) => w.file).filter((f) => have.has(f)); this.emit('change', this.view()); };
@@ -178,7 +182,7 @@ class Photos extends EventEmitter {
     };
     await Promise.all([worker(), worker()]);
     // Remove photos taken out of the album.
-    const keep = new Set(want.map((w) => w.file));
+    const keep = new Set(want.map((w) => w.file).concat('ids.json'));
     for (const f of fs.readdirSync(dir)) if (!keep.has(f)) fs.rmSync(path.join(dir, f), { force: true });
     a.files = want.map((w) => w.file).filter((f) => have.has(f));
   }

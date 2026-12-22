@@ -149,7 +149,7 @@ class Registry extends EventEmitter {
   // A TV with Google Cast built in answers twice: as itself (with a remote) and as a cast player (volume only). Resolves the TV's id
   // when this is that second copy, so it's only shown once. Matched by address, or by the same name in the same room (Wi-Fi and cable).
   twinOf(dev) {
-    if (dev.adapter !== 'chromecast') return null;
+    if (dev.adapter !== 'chromecast' || /google (home|nest)|home mini|nest (mini|audio|hub)/i.test((dev.info && dev.info.model) || '')) return null; // a Google speaker is never a TV's second copy, whatever it's called
     const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     const tv = Array.from(this.devices.values()).find((d) => d.kind === 'tv' && d.adapter !== 'chromecast' && !d.hidden && !d.needs &&
       ((d.ip && d.ip === dev.ip) || (norm(d.name) && norm(d.name) === norm(dev.name) && (!d.room || !dev.room || d.room === dev.room))));
@@ -268,19 +268,25 @@ class Registry extends EventEmitter {
       if (this.fx) {
         if (action === 'effect' && this.fx.isFx(value)) {
           // The hub's own effects: switch the light on, then the hub drives its colours.
-          try { await adapter.action(dev, 'power', true, this.ctx(dev)); } catch (e) { dev.error = friendlyError(e); this.emit('change', dev); throw new Error(dev.error); }
-          dev.state = Object.assign({}, dev.state, { on: true });
-          this.fx.start(dev.id, value);
+          try {
+            await this.fx.stop(dev.id);
+            await adapter.action(dev, 'power', true, this.ctx(dev));
+            dev.state = Object.assign({}, dev.state, { on: true });
+            await this.fx.start(dev.id, value);
+          } catch (e) { this.fx.stop(dev.id); dev.error = friendlyError(e); this.emit('change', dev); throw new Error(dev.error); }
+          dev.error = null;
           this._persist(dev); this.emit('change', dev);
-          return { ok: true };
+          return { ok: true, note: value === 'fx:tree' && this.tree && this.tree.off ? 'The Christmas tree is off. This light will copy it once it\'s on.' : undefined };
         }
-        if (action === 'color' || action === 'effect' || (action === 'power' && !value)) this.fx.stop(dev.id);
+        if (action === 'color' || action === 'effect' || (action === 'power' && !value)) await this.fx.stop(dev.id);
       }
       try {
         result = await adapter.action(dev, action, value, this.ctx(dev));
         dev.online = true;
         dev.error = null;
       } catch (e) {
+        const near = action === 'effect' && e.refused && this.fx && adapter.hubEffect && adapter.hubEffect(value);
+        if (near) { console.warn('[fx] ' + dev.name + ' refused ' + value + ' (' + e.message + '), playing ' + near); return Object.assign(await this.action(id, 'effect', near), { note: 'This strip can\'t run that one itself, so the hub is playing a similar one.' }); }
         dev.error = friendlyError(e);
         this.emit('change', dev);
         throw new Error(dev.error);

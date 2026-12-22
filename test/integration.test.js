@@ -161,6 +161,46 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.strictEqual(d.name, 'Nanoleaf Shapes', 'named from its model (NL42) once paired');
   });
 
+  await t.test('Every effect on a Tapo strip and a Nanoleaf really starts when picked', async () => {
+    const strip = 'tapo-aabbcc000041', st = sim.devices['127.0.0.58'], view = async (id) => (await j('GET', '/api/state')).devices.find((d) => d.id === id);
+    const fxOf = async (id, own) => (await view(id)).state.effects.map((e) => e.id).filter((e) => /^fx:/.test(e) !== own);
+    await act(strip, 'power', true); // read once after logging in
+    const own = await fxOf(strip, true), hub = await fxOf(strip, false);
+    assert.ok(own.length >= 12 && hub.length === 10);
+    for (const e of own) {
+      const [r] = await Promise.all([act(strip, 'effect', e), act(strip, 'effect', e)]); // tapped twice in a hurry
+      assert.ok(r.ok, e + ': ' + r.error);
+      assert.deepStrictEqual([st.info.device_on, st.info.lighting_effect.enable, st.info.lighting_effect.id], [true, 1, 'hub-' + e.slice(5)]);
+    }
+    await act(strip, 'brightness', 35);
+    assert.deepStrictEqual([st.info.lighting_effect.brightness, st.info.lighting_effect.enable], [35, 1], 'dimmed, and the effect plays on');
+    for (const e of hub) {
+      await act(strip, 'effect', own[0]);
+      st.info.hue = -1;
+      const r = await act(strip, 'effect', e);
+      assert.ok(r.ok, e + ': ' + r.error);
+      assert.strictEqual(st.info.lighting_effect.enable, 0, e + ': the strip\'s own effect must make way');
+      if (e !== 'fx:tree') assert.notStrictEqual(st.info.hue, -1, e + ' sent a colour');
+      assert.strictEqual((await view(strip)).state.effect, e);
+    }
+    st.refuse = true;
+    const r = await act(strip, 'effect', 'tapo:rainbow');
+    assert.ok(r.ok && r.note, JSON.stringify(r));
+    assert.strictEqual((await view(strip)).state.effect, 'fx:rainbow', 'the hub plays it when the strip won\'t');
+    st.refuse = false;
+    await act(strip, 'power', false);
+
+    const id = (await j('GET', '/api/state')).devices.find((d) => d.adapter === 'nanoleaf').id, nl = sim.devices['127.0.0.29'];
+    for (const e of await fxOf(id, true)) {
+      await act(id, 'effect', 'fx:party'); // a hub effect must not come back over it
+      nl.on = false;
+      assert.ok((await act(id, 'effect', e)).ok);
+      await new Promise((ok) => setTimeout(ok, 1700));
+      assert.deepStrictEqual([nl.on, nl.mode, nl.effect], [true, 'effect', e]);
+    }
+    assert.match((await act(id, 'effect', 'Deleted one')).error, /isn't on the Nanoleaf/);
+  });
+
   await t.test('eero: log in with a code, group a phone and a Mac, switch their internet off and on', async () => {
     const bad = await j('POST', '/api/accounts/eero/login', { fields: { login: '' } });
     assert.strictEqual(bad.ok, false);
@@ -852,6 +892,43 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     }
     assert.ok((await j('POST', '/api/schedules/' + bed.id + '/delete', null, tn)).ok);
     assert.ok((await j('POST', '/api/scenes/' + night.id + '/delete', null, tn)).ok);
+    // A device never seen before (or a phone with a new private address) is blocked until it's allowed with the PIN; the hub's own tablet never is
+    const wasThere = ec.length, look = () => act('eero-account', 'sync');
+    await look();
+    const newOne = (n, ip) => Object.assign({}, ec[0], { url: '/2.2/networks/1/devices/n' + n, mac: 'da:00:00:00:00:0' + n, nickname: null, hostname: 'New-' + n, paused: false, connected: true, ip });
+    ec.push(newOne(1, '10.9.9.1'), newOne(2, '127.0.0.1'));
+    await look();
+    assert.deepStrictEqual(ec.slice(wasThere).map((c) => c.paused), [true, false]);
+    const held = () => j('GET', '/api/state').then((x) => x.devices.find((d) => d.id === 'eero-account').state.clients.filter((c) => c.isNew).map((c) => c.name));
+    assert.deepStrictEqual(await held(), ['New-1']);
+    assert.strictEqual((await act('eero-account', 'pauseClient', { mac: 'da:00:00:00:00:01', paused: false })).status, 403);
+    assert.strictEqual((await act('eero-account', 'guardNew', false)).status, 403, 'switching it off needs the PIN');
+    const tk = (await j('POST', '/api/pin/unlock', { pin: '2468' })).token;
+    r = await j('POST', '/api/devices/eero-account/action', { action: 'pauseClient', value: { mac: 'da:00:00:00:00:01', paused: false } }, tk);
+    assert.ok(r.ok, r.error);
+    await look();
+    assert.deepStrictEqual([ec[wasThere].paused, await held()], [false, []], 'allowed, and it stays allowed');
+    ec.splice(wasThere);
+    // A phone set to always stay online (needs the PIN) can't be blocked by anyone, leaves its group, and a block from elsewhere is lifted
+    {
+      const mac = ec[0].mac.toLowerCase(), keep = (on, token) => j('POST', '/api/devices/eero-account/action', { action: 'keepOnline', value: { mac, on } }, token);
+      const groupMacs = () => j('GET', '/api/state').then((x) => x.devices.find((d) => d.id === 'eero-account').state.groups.find((g) => 'eerogroup-' + g.id === sam.id));
+      const before = await groupMacs(); assert.ok(before.macs.includes(mac));
+      assert.strictEqual((await act('eero-account', 'keepOnline', { mac, on: true })).status, 403);
+      r = await keep(true, tk); assert.ok(r.ok, r.error);
+      assert.strictEqual(ec[0].paused, false);
+      assert.ok(!(await groupMacs()).macs.includes(mac));
+      assert.ok((await act('eero-account', 'pauseClient', { mac, paused: true })).error);
+      assert.ok((await act(sam.id, 'power', false)).ok);
+      assert.strictEqual(ec[0].paused, false, 'the group is blocked without it');
+      ec[0].paused = true; await look();
+      assert.strictEqual(ec[0].paused, false, 'blocked in the eero app: put back');
+      assert.ok((await j('POST', '/api/devices/eero-account/action', { action: 'saveGroup', value: { id: before.id, name: before.name, macs: before.macs } }, tk)).error);
+      assert.strictEqual((await act('eero-account', 'keepOnline', { mac, on: false })).status, 403, 'nor switched off without the PIN');
+      assert.ok((await keep(false, tk)).ok);
+      assert.ok((await j('POST', '/api/devices/eero-account/action', { action: 'saveGroup', value: { id: before.id, name: before.name, macs: before.macs } }, tk)).ok);
+      assert.ok((await act(sam.id, 'power', false)).ok);
+    }
     // With the PIN it works (and schedules still run on their own)
     assert.ok((await j('POST', '/api/devices/' + sam.id + '/action', { action: 'power', value: true }, tn)).ok);
     assert.strictEqual(ec[0].paused, false);

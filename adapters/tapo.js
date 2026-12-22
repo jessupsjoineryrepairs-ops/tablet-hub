@@ -83,8 +83,15 @@ function decrypt(s, seqBuf, body) {
   return cat(d.update(body.slice(32)), d.final()).toString('utf8');
 }
 
+// One request at a time per device: the strip counts them, and refuses ones that arrive out of order (an effect while its state was being read).
+const queue = new Map(); // ip -> the last request
+function klapRequest(dev, obj) {
+  const run = (queue.get(dev.ip) || Promise.resolve()).then(() => klapSend(dev, obj));
+  queue.set(dev.ip, run.catch(() => null));
+  return run;
+}
 // Send one JSON request over KLAP; logs in again if the session has expired.
-async function klapRequest(dev, obj, retry = true) {
+async function klapSend(dev, obj, retry = true) {
   let s = sessions.get(dev.ip);
   if (!s || s.expires < Date.now()) s = await handshake(dev, savedKeys());
   const e = encrypt(s, JSON.stringify(obj));
@@ -93,7 +100,7 @@ async function klapRequest(dev, obj, retry = true) {
   });
   if (r.status !== 200) {
     sessions.delete(dev.ip);
-    if (retry) return klapRequest(dev, obj, false);
+    if (retry) return klapSend(dev, obj, false);
     throw new Error('Tapo request failed (' + r.status + ')');
   }
   return JSON.parse(decrypt(s, e.seqBuf, r.body));
@@ -103,7 +110,7 @@ async function smart(dev, method, params) {
   const req = { method, request_time_milis: Date.now(), terminal_uuid: 'd2FsbC10YWJsZXQtaHViLTAwMQ==' };
   if (params) req.params = params;
   const r = await klapRequest(dev, req);
-  if (r.error_code !== 0) throw new Error('Tapo error ' + r.error_code);
+  if (r.error_code !== 0) throw Object.assign(new Error('Tapo error ' + r.error_code), { refused: true });
   return r.result || {};
 }
 
@@ -127,6 +134,7 @@ function applyInfo(dev, i) {
   if (i.lighting_effect !== undefined) {
     caps.push('effects');
     const le = i.lighting_effect || {};
+    if (le.enable && le.brightness) dev.state.brightness = le.brightness;
     dev.state.effects = stripFx.LIST;
     // Match by name or by the id we gave it; if the strip words it differently, keep the one the hub chose so the tick stays.
     let k = le.enable ? (stripFx.keyForName(le.name) || (/^hub-/.test(le.id || '') && stripFx.EFFECTS[le.id.slice(4)] ? le.id.slice(4) : null)) : null;
@@ -218,6 +226,7 @@ module.exports = {
     }
   },
   refreshWhileUnpaired: true,
+  hubEffect: stripFx.hubEffect, // the hub's own effect to play when a strip refuses one of these
 
   async action(dev, action, value) {
     if (action === 'credentials') {
@@ -245,15 +254,20 @@ module.exports = {
       if (!dev.info.strip) throw new Error('This light has no built-in effects');
       const key = String(value).replace(/^tapo:/, '');
       if (!dev.state.on) await smart(dev, 'set_device_info', { device_on: true });
-      await smart(dev, 'set_lighting_effect', stripFx.payload(key));
+      await smart(dev, 'set_lighting_effect', stripFx.payload(key, dev.state.brightness));
       dev._fxKey = key; dev._fxAt = Date.now();
       dev.state = Object.assign({}, dev.state, { on: true, effect: 'tapo:' + key });
       return { refreshLater: true };
     }
     // A plain colour on a strip must switch its effect off first, or the effect keeps running over it.
     if (action === 'color' && dev.info.strip && dev.state.effect) {
-      await smart(dev, 'set_lighting_effect', { enable: 0, id: '', name: '' }).catch(() => null);
+      // It wants the whole effect described, with enable 0: a short "off" is refused.
+      await smart(dev, 'set_lighting_effect', stripFx.offPayload(dev._fxKey)).catch((e) => { if (!e.refused) throw e; console.warn('[tapo] ' + dev.name + ' would not stop its effect: ' + e.message); });
       dev.state.effect = null; dev._fxKey = null;
+    }
+    // Dimming while an effect plays: the effect has a brightness of its own.
+    if (action === 'brightness' && dev.info.strip && dev.state.effect && dev.state.on) {
+      try { await smart(dev, 'set_lighting_effect', { brightness: clamp(value, 1, 100) | 0, bAdjusted: true }); return; } catch (e) { if (!e.refused) throw e; }
     }
     let params;
     if (action === 'power') params = { device_on: !!value };

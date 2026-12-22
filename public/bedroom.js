@@ -90,23 +90,24 @@
     var m = now.getHours() * 60 + now.getMinutes(), a = mins(from()), b = mins(to());
     return a <= b ? (m >= a && m < b) : (m >= a || m < b);
   }
-  var awakeUntil = 0, forced = false; // forced = "Dim now" was pressed
+  var awakeUntil = 0, forced = 0; // forced = "Dim now" was pressed: dark until a touch, or until the night ends (it used to stay dark all morning)
+  function nightEnd() { var d = new Date(), e = mins(to()); d.setHours(Math.floor(e / 60), e % 60, 0, 0); if (d <= new Date()) d.setDate(d.getDate() + 1); return d.getTime(); }
   function tick() {
     var now = new Date(), h = now.getHours(), t = (h % 12 || 12) + ':' + ('0' + now.getMinutes()).slice(-2);
     put('time', t + '<small>' + (h < 12 ? 'AM' : 'PM') + '</small>');
     put('date', esc(now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })));
     put('nightTime', t);
     var night = isNight(now), awake = Date.now() < awakeUntil;
-    var dark = forced || (night && !awake);
+    var dark = Date.now() < forced || (night && !awake);
     var lvl = DIM[get('dim', 'faint')]; $('nightTime').style.opacity = lvl == null ? DIM.faint : lvl;
     if (dark && $('night').classList.contains('hidden')) show('panel', false);
     show('night', dark);
     show('shade', night && !dark);
   }
   // Swallow the tap that wakes the screen, so it can't switch a light on by accident.
-  $('night').addEventListener('click', function (e) { e.stopPropagation(); forced = false; awakeUntil = Date.now() + 30000; tick(); fullScreen(); });
+  $('night').addEventListener('click', function (e) { e.stopPropagation(); forced = 0; awakeUntil = Date.now() + 30000; tick(); fullScreen(); });
   document.addEventListener('pointerdown', function () { if (Date.now() < awakeUntil) awakeUntil = Date.now() + 30000; }, true);
-  $('dimNow').addEventListener('click', function () { forced = true; awakeUntil = 0; tick(); });
+  $('dimNow').addEventListener('click', function () { forced = nightEnd(); awakeUntil = 0; tick(); });
 
   // Full screen comes back on the next touch (Chrome only allows it after one). Keeping the screen on from the page needs a
   // secure address, so the steps also use Android's "Stay awake".

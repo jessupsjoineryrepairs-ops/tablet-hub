@@ -1921,3 +1921,12 @@ body:has(#tcamOn:not(.hidden)) .notice-cards { top: 84px; }
 #tcamTalk.hidden { display: none; }
 .netc b.gtag { display: inline; font-size: inherit !important; color: #a79bff; }
 #pg-rooms { overflow-x: hidden; }
+.nt-ic.art { background-size: cover; background-position: center; border-radius: 16px; } .nt-ic.art svg { display: none; }
+.nt-btns { display: flex; gap: 10px; flex: none; } .nt-btns .btn { margin: 0; min-width: 104px; padding: 18px 20px; font-size: 20px; }
+@media (max-width: 600px) { .ncard-top.music { flex-wrap: wrap; } .ncard-top.music .nt-txt { flex: 1 1 60%; } .nt-btns { flex: 1 1 100%; } .nt-btns .btn { flex: 1; padding: 14px; font-size: 18px; } }
+/* The menu fills the screen from top to bottom: its buttons share the height, and it only scrolls when there are too many to read. */
+.menu-card { display: flex; flex-direction: column; box-sizing: border-box; padding: calc(12px + var(--sat, 0px)) 14px calc(12px + var(--sab, 0px)); }
+.menu-card .menu-title { flex: none; margin: 4px 10px 8px; }
+.menu-card button { flex: 1 0 0; min-height: 34px; margin: 0 0 3px; padding: 0 18px; display: flex; align-items: center; line-height: 1.1; } .menu-card button.hidden { display: none; }
+.menu-card .menu-rooms { flex: 1 0 0; display: flex; flex-direction: column; margin: 0 0 3px 14px; }
+.menu-card .menu-rooms button { flex: 1 0 0; min-height: 32px; margin: 0; padding: 0 14px; font-size: 19px; }

@@ -165,6 +165,7 @@
       .then(function (r) {
         // Internet switched from a tile, with no window open: lock again straight away so the PIN is asked next time too.
         if (net && !state.openId) lockAgain();
+        if (r && r.note) toast(r.note);
         return r;
       }, function (e) {
         if (flipped) { d.state = Object.assign({}, d.state, { on: !d.state.on }); render(); } // it didn't happen: show it as it was
@@ -301,8 +302,8 @@
       return (s.nowPlaying || 'On') + (s.volume != null ? ' · Vol ' + s.volume : '');
     }
     if (d.kind === 'speaker' || (d.kind === 'tv' && has(d, 'volume'))) {
-      var parts = [s.playing ? 'Playing' : 'Paused'];
-      if (s.nowPlaying) parts = [s.nowPlaying];
+      var parts = [s.playing ? 'Playing' : s.app === null ? 'Nothing playing' : 'Paused'];
+      if (s.nowPlaying) parts = [(s.paused ? 'Paused: ' : '') + (s.title ? s.title + (s.artist ? ' · ' + s.artist : '') : s.nowPlaying)];
       if (s.volume != null) parts.push('Vol ' + s.volume);
       return parts.join(' · ');
     }
@@ -591,6 +592,7 @@
       if (has(d, 'playpause')) {
         h += '<h3>Playing</h3>' + (s.nowPlaying ? '<div class="sub">' + esc(s.nowPlaying) + '</div>' : '') +
           '<div class="row"><button class="btn big" data-act="' + (s.playing ? 'pause' : 'play') + '">' + (s.playing ? 'Pause' : 'Play') + '</button>' +
+          (has(d, 'stop') ? '<button class="btn big" data-act="stop">Stop</button>' : '') +
           (has(d, 'next') ? '<button class="btn big" data-act="next">Next</button>' : '') + '</div>';
       }
       if (has(d, 'volume')) {
@@ -626,6 +628,7 @@
       }).join('') + '<option value="__new">+ New room…</option></select>' +
       '<div class="row"><button class="btn" data-act="saveName">Save</button>' +
       '<button class="btn" data-act="hide">Hide</button>' +
+      (d.adapter === 'samsungtv' ? '<button class="btn" data-act="reportPower" data-val="' + (s.on ? '0' : '1') + '">It\'s actually ' + (s.on ? 'off' : 'on') + '</button>' : '') +
       '<button class="btn danger" data-act="forget">Forget</button></div>';
     var i = d.info || {};
     if (d.kind !== 'light') h += '<div class="info-table">' + [['Address', d.ip], ['Model', i.model], ['Firmware', i.firmware], ['MAC', i.mac], ['LEDs', i.leds], ['Stream', i.stream]]
@@ -678,6 +681,7 @@
     if (state.sheetMode === 'event') return eventClick(a, b);
     if (a === 'watch') { closeSheets(); return openCamFull(id); }
     if (a === 'relogin') return openAccount(v);
+    if (a === 'reportPower') { b.disabled = true; return act(id, 'reportPower', v === '1').then(function () { toast('Thanks. The hub will remember how the screen answers when it\'s ' + (v === '1' ? 'on' : 'off') + '.'); renderSheet(true); }, function () { b.disabled = false; }); }
     if (a === 'editGroups') return openGroups();
     if (a === 'grpSched') return openAutomation(v ? { type: 'schedule', id: v } : { type: 'schedule', deviceId: id });
     if (a === 'openApp') return launchApp(v);
@@ -865,7 +869,9 @@
   function syncHtml() {
     var bs = (state.devices['eero-account'] || {}).state || {};
     if (!bs.clients) return '';
-    return '<h3>Same groups as the eero app</h3><div class="sub">' + (bs.sync ? '✓ On. Groups, names and blocking are the same here and in the eero app, whichever one you change.' : 'Off. Blocked devices and names already match the eero app, but the groups are only on this hub.') + '</div>' +
+    return '<h3>New devices</h3><div class="sub">' + (bs.guard ? (state.security && state.security.pin ? bs.blind ? '⚠ Not working right now: the hub can\'t tell which device on the list is this tablet, so it blocks nothing new in case it blocks itself.' : '✓ On. A device the hub hasn\'t seen before is blocked until you allow it with the PIN, so changing a phone\'s Wi-Fi address doesn\'t get past a block. Visitors need allowing too.' : '⚠ This needs a PIN. Set one below and it starts.') : 'Off. New devices can use the internet straight away.') + '</div>' +
+      '<div class="row"><button class="btn' + (bs.guard ? '' : ' primary') + '" data-act="grpGuard" data-val="' + (bs.guard ? '0' : '1') + '">' + (bs.guard ? 'Stop blocking new devices' : 'Block new devices until I allow them') + '</button></div>' +
+      '<h3>Same groups as the eero app</h3><div class="sub">' + (bs.sync ? '✓ On. Groups, names and blocking are the same here and in the eero app, whichever one you change.' : 'Off. Blocked devices and names already match the eero app, but the groups are only on this hub.') + '</div>' +
       '<div class="row"><button class="btn' + (bs.sync ? '' : ' primary') + '" data-act="grpSync" data-val="' + (bs.sync ? '0' : '1') + '">' + (bs.sync ? 'Stop matching groups' : 'Match groups with the eero app') + '</button></div>';
   }
   // While an internet screen is showing, eero is read again every 20 seconds, so a change made in the eero app shows up here.
@@ -889,6 +895,7 @@
       toast(v === '1' ? 'Matching the groups with eero…' : 'Stopping…');
       return act('eero-account', 'syncGroups', v === '1').then(function () { toast(v === '1' ? 'Done. The hub and the eero app have the same groups now.' : 'The groups here and in the eero app are separate again.'); state.sheetMode === 'groups' && $('sheet').className === 'sheet' ? renderGroups() : renderSettings(); }, function () {});
     }
+    if (a === 'grpGuard') return act('eero-account', 'guardNew', v === '1').then(function () { toast(v === '1' ? 'New devices are blocked until you allow them.' : 'New devices can use the internet straight away.'); state.sheetMode === 'groups' ? renderGroups() : renderSettings(); }, function () {});
     if (a === 'grpProfiles') return act('eero-account', 'showProfiles', v === '1').then(function () { renderGroups(); }, function () {});
     if (a === 'grpDelete') {
       if (!confirm(bs.sync ? 'Delete this group here and in the eero app? Its devices will be in no group.' : 'Delete this group? The devices keep whatever internet setting they have now.')) return;
@@ -1666,6 +1673,7 @@
     var bs = $('menu').querySelectorAll('[data-menu]');
     for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('cur', bs[i].getAttribute('data-menu') === cur);
     // Every room, straight under "Rooms".
+    var many = roomList().length, box = $('menuRooms').style; box.flexGrow = many; box.minHeight = many * 32 + 'px'; // each room as tall as the other buttons
     $('menuRooms').innerHTML = roomList().map(function (r) {
       return '<button data-menu-room="' + esc(r.id) + '" class="' + (cur === 'rooms' && state.room === r.id ? 'cur' : '') + '">' + esc(r.name) + '</button>';
     }).join('');
@@ -1960,36 +1968,31 @@
     f.zoom = Math.round(100 * Math.max(1.25, Math.min(0.85 * sc / a, 1.8))); // tall photo: zoom in rather than show it small with blurred sides
     return f;
   }
-  // The albums take turns at random with an even share each, so a big album can't crowd out a small one. Within an album every
-  // photo is shown once before any is shown again. The photos already shown are remembered (also across restarts and reloads)
-  // so new photos arriving or the page reloading never starts an album over.
+  // All the albums are one mixed pile: every photo in all of them is shown once before any is shown again. The photos already shown
+  // are remembered (also across restarts and reloads), so new photos arriving or the page reloading never starts the round over.
   function albumOf(u) { return u.split('/')[2]; }
+  var photoSeen = null;
+  function seenPhotos() {
+    if (photoSeen) return photoSeen;
+    photoSeen = {};
+    try { (JSON.parse(localStorage.getItem('photoSeen') || '[]') || []).forEach(function (u) { photoSeen[u] = 1; }); } catch (e) {}
+    return photoSeen;
+  }
   function pickPhoto(list) {
-    var seen = {}, last = null, turns = [], albums = {};
-    try {
-      (JSON.parse(localStorage.getItem('photoSeen') || '[]') || []).forEach(function (u) { seen[u] = 1; });
-      last = localStorage.getItem('photoLast');
-      turns = JSON.parse(localStorage.getItem('photoTurns') || '[]') || [];
-    } catch (e) {}
-    list.forEach(function (u) { (albums[albumOf(u)] = albums[albumOf(u)] || []).push(u); });
-    var ids = Object.keys(albums);
-    // Never the same album three times running.
-    if (ids.length > 1 && turns.length > 1 && turns[0] === turns[1]) ids = ids.filter(function (a) { return a !== turns[0]; });
-    var id = ids[Math.floor(Math.random() * ids.length)], mine = albums[id];
-    var left = mine.filter(function (u) { return !seen[u]; });
-    if (!left.length) { // this album has been all the way round: start it again, but not with the photo just shown
-      mine.forEach(function (u) { delete seen[u]; });
-      left = mine.filter(function (u) { return u !== last; });
-      if (!left.length) left = mine.slice();
+    var seen = seenPhotos(), last = null, albums = {};
+    try { last = localStorage.getItem('photoLast'); } catch (e) {}
+    list.forEach(function (u) { albums[albumOf(u)] = 1; });
+    var left = list.filter(function (u) { return !seen[u]; });
+    if (!left.length) { // all shown: a new round, but not starting with the photo just shown
+      seen = photoSeen = {};
+      left = list.filter(function (u) { return u !== last; });
+      if (!left.length) left = list.slice();
     }
     var url = left[Math.floor(Math.random() * left.length)];
     seen[url] = 1;
-    try {
-      // Keep only entries that still exist, so a removed album doesn't fill the memory.
-      var keep = list.filter(function (u) { return seen[u]; });
-      localStorage.setItem('photoSeen', JSON.stringify(keep)); localStorage.setItem('photoLast', url);
-      localStorage.setItem('photoTurns', JSON.stringify([id].concat(turns).slice(0, 2)));
-    } catch (e) {}
+    // Forget a removed album, but not a photo that is only missing for a moment (an album being checked).
+    Object.keys(seen).forEach(function (u) { if (!albums[albumOf(u)]) delete seen[u]; });
+    try { localStorage.setItem('photoSeen', JSON.stringify(Object.keys(seen))); localStorage.setItem('photoLast', url); localStorage.removeItem('photoTurns'); } catch (e) {}
     return url;
   }
   // A still photo behind every page except Home (which shows the slideshow): the room's own photo inside a room, else the current home photo.
@@ -1998,6 +2001,11 @@
     var v = 'url("' + url + '")';
     if (b.style.backgroundImage !== v) b.style.backgroundImage = v;
     document.body.classList.add('has-bgp');
+  }
+  // For Settings: how far through its photos an album is on this screen.
+  function shownOf(id) {
+    var seen = seenPhotos(), mine = (state.photos.photos || []).filter(function (u) { return albumOf(u) === id; });
+    return mine.length ? ' · ' + mine.filter(function (u) { return seen[u]; }).length + ' shown so far this round' : '';
   }
   function homeBg() { return state.homeBgUrl || 'rooms/scenic-' + (new Date().getDate() % SCENIC + 1) + '.jpg'; }
   function nextPhoto(tries) {
@@ -2717,6 +2725,20 @@
       roomCams.players.forEach(function (p) { var q = p.video.play(); if (q && q.catch) q.catch(function () {}); }); // moving a video pauses it
     }
   }
+  // A card for each new device the hub has just blocked. Ones that were there before this page opened only show in the list.
+  function maybeWho(c) { return (c.maybe || []).length ? '. ' + (c.maybe.length === 1 ? 'Probably ' : 'Maybe ') + c.maybe.join(' or ') + ' with a new address' : ''; }
+  var heldSeen = null;
+  function heldCards() {
+    var st = (state.devices['eero-account'] || {}).state; if (!st || !st.held) return;
+    var first = !heldSeen; heldSeen = heldSeen || {};
+    Object.keys(st.held).forEach(function (m) {
+      if (heldSeen[m] === st.held[m]) return;
+      heldSeen[m] = st.held[m];
+      var c = netClients().filter(function (x) { return x.mac === m; })[0];
+      if (!c || (first && Date.now() - st.held[m] > 120000)) return;
+      noticeCard({ key: 'new ' + m, icon: '<path d="' + ICONS.internet + '"/>', title: 'New device blocked', sub: 'Your Wi-Fi', text: c.name + maybeWho(c), hint: 'Tap to allow it (needs the PIN) or swipe away', tap: function (card) { card.gone(); netInfoOpen(m); } });
+    });
+  }
   // The Internet page also lists every device on the Wi-Fi that is online (or blocked), each with a Block / Unblock button.
   function isBlocked(c) { return !!(c.paused || c.blockedOther); }
   // Devices under fixed headings, everything showing: Phones, Computers, Tablets… and Other last. Blocked ones first, then online ones.
@@ -2724,7 +2746,7 @@
     var names = TYPE_KEYS.map(function (k) { return TYPE_NAMES[k]; }), cats = {};
     list.forEach(function (c) { var n = typeName(c.type); if (names.indexOf(n) < 0) n = 'Other'; (cats[n] = cats[n] || []).push(c); });
     return names.filter(function (n) { return cats[n]; }).map(function (n) {
-      var items = cats[n].sort(function (x, y) { return (isBlocked(y) - isBlocked(x)) || (y.connected - x.connected) || x.name.localeCompare(y.name); });
+      var items = cats[n].sort(function (x, y) { return (!!y.isNew - !!x.isNew) || (isBlocked(y) - isBlocked(x)) || (y.connected - x.connected) || x.name.localeCompare(y.name); });
       return { name: n, items: items, blocked: items.filter(isBlocked).length };
     });
   }
@@ -2741,9 +2763,10 @@
       (shown.length ? '' : '<div class="help">No device matches.</div>') + byKind(shown).map(function (k) {
       return '<section class="netcat"><h4>' + kindHead(k) + '</h4><div class="netclients">' + k.items.map(function (c) {
         var bl = isBlocked(c);
-        var sub = c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? 'Blocked' : c.connected ? ([c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : (c.lastSeen ? 'Offline · last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline');
+        var sub = c.isNew ? 'New: blocked until you allow it' + maybeWho(c) : c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? 'Blocked' : c.connected ? ([c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : (c.lastSeen ? 'Offline · last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline');
+        if (c.always && !bl) sub = 'Always online · ' + sub;
         return '<div class="netc' + (bl ? ' blk' : '') + (c.connected ? '' : ' off') + '"><div data-netinfo="' + esc(c.mac) + '" style="cursor:pointer"><b>' + esc(c.name) + '</b><small>' + esc(sub) + (c.room ? ' · ' + esc(c.room) : '') + groupTag(c.mac) + '</small></div>' +
-          '<button class="btn ' + (bl ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (bl ? '0' : '1') + '">' + (bl ? 'Unblock' : 'Block') + '</button></div>';
+          (c.always && !bl ? '' : '<button class="btn ' + (bl ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (bl ? '0' : '1') + '">' + (c.isNew ? 'Allow' : bl ? 'Unblock' : 'Block') + '</button>') + '</div>';
       }).join('') + '</div></section>';
     }).join('') + '</div>';
   }
@@ -2766,7 +2789,8 @@
     var old = document.getElementById('netInfo'); if (old) old.remove();
     var seen = c.connected ? 'Online now' : (c.lastSeen ? new Date(c.lastSeen).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'Unknown');
     var grp = ((state.devices['eero-account'].state || {}).groups || []).filter(function (g) { return (g.macs || []).indexOf(mac) >= 0; }).map(function (g) { return g.name; }).join(', ');
-    var rows = [['Name', c.name], ['Type', typeName(c.type) + (c.model ? ' · ' + c.model : '')], ['Maker', c.maker || '–'], ['IP address', c.ip || '–'], ['MAC address', c.mac], ['Connection', c.connected ? 'Online' : 'Offline'], ['Last seen', seen], ['Internet', isBlocked(c) ? 'Blocked' : 'Allowed']];
+    var rows = [['Name', c.name], ['Type', typeName(c.type) + (c.model ? ' · ' + c.model : '')], ['Maker', c.maker || '–'], ['IP address', c.ip || '–'], ['MAC address', c.mac], ['Connection', c.connected ? 'Online' : 'Offline'], ['Last seen', seen], ['Internet', c.isNew ? 'New: blocked until you allow it' : isBlocked(c) ? 'Blocked' : c.always ? 'Always online' : 'Allowed']];
+    if (maybeWho(c)) rows.push(['Whose', maybeWho(c).slice(2)]);
     if ((c.blockKeys || []).length) rows.push(['Blocked by', c.blockKeys.join(', ')]);
     var groups = (state.devices['eero-account'].state || {}).groups || [], many = groups.filter(function (g) { return g.macs.indexOf(mac) >= 0; });
     var el = document.createElement('div'); el.id = 'netInfo'; el.className = 'netinfo-bg';
@@ -2777,7 +2801,8 @@
       '<div id="netInfoNew" class="hidden" style="display:flex;gap:8px;margin-top:8px"><input id="netInfoNewName" placeholder="Name of the new group" autocomplete="off" style="flex:1;min-width:0;padding:10px;font-size:18px"><button class="btn primary" data-ni-newgroup>Add</button></div>' +
       '<label class="block">List it under<select id="netInfoType">' + TYPE_KEYS.map(function (k) { return '<option value="' + k + '"' + (typeName(c.type) === TYPE_NAMES[k] ? ' selected' : '') + '>' + TYPE_NAMES[k] + '</option>'; }).join('') + '</select></label>' +
       '<label class="block">Move to room<select id="netInfoRoom"><option value="">No room</option>' + state.rooms.map(function (n) { return '<option' + (c.room === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></label>' +
-      '<div class="row"><button class="btn" data-ni-close>Close</button><button class="btn ' + (isBlocked(c) ? 'primary' : 'danger') + '" data-ni-block>' + (isBlocked(c) ? 'Unblock' : 'Block') + '</button></div></div>';
+      '<div class="row"><button class="btn" data-ni-close>Close</button><button class="btn" data-ni-always>' + (c.always ? 'Stop keeping online' : 'Always keep online') + '</button>' +
+      (c.always && !isBlocked(c) ? '' : '<button class="btn ' + (isBlocked(c) ? 'primary' : 'danger') + '" data-ni-block>' + (c.isNew ? 'Allow' : isBlocked(c) ? 'Unblock' : 'Block') + '</button>') + '</div></div>';
     var redraw = function () { el.remove(); if (state.page === 'rooms') renderRooms(); if ($('settings').className === 'sheet') renderSettings(); };
     var moveTo = function (what, name) {
       return act('eero-account', 'moveClient', Object.assign({ mac: c.mac }, what)).then(function () { toast(name ? c.name + ' is in ' + name + ' now.' : c.name + ' is in no group now.'); redraw(); }, function () { $('netInfoGroup').value = many.length > 1 ? '?' : many.length ? many[0].id : ''; });
@@ -2791,6 +2816,9 @@
       if (e.target.closest('[data-ni-rename]')) {
         var nn = (document.getElementById('netInfoName').value || '').trim();
         return act('eero-account', 'renameClient', { mac: c.mac, name: nn }).then(function () { c.name = nn || c.name; toast('Renamed.'); redraw(); }, function () {});
+      }
+      if (e.target.closest('[data-ni-always]')) {
+        return act('eero-account', 'keepOnline', { mac: c.mac, on: !c.always }).then(function () { toast(c.always ? c.name + ' can be blocked again.' : c.name + ' will always stay online.'); redraw(); }, function () {});
       }
       if (e.target.closest('[data-ni-block]')) {
         var bl = isBlocked(c);
@@ -3701,7 +3729,7 @@
     Array.prototype.slice.call(box.children).forEach(function (x) { if (x.getAttribute('data-key') === o.key) x.remove(); }); // the newest from the same person replaces the last
     c.className = 'ncard-top'; c.setAttribute('data-key', o.key);
     c.innerHTML = '<span class="nt-ic"><svg viewBox="0 0 24 24">' + o.icon + '</svg></span><span class="nt-txt"><b>' + esc(o.title) + '</b>' + (o.sub ? '<span class="nt-sub">' + esc(o.sub) + '</span>' : '') +
-      '<span class="nt-body">' + esc(o.text || '') + '</span>' + (o.hint ? '<span class="nt-hint">' + esc(o.hint) + '</span>' : '') + '</span><i class="nt-bar"></i>';
+      '<span class="nt-body">' + esc(o.text || '') + '</span>' + (o.hint ? '<span class="nt-hint">' + esc(o.hint) + '</span>' : '') + '</span>' + (o.more || '') + '<i class="nt-bar"></i>';
     c.gone = function (dx, dy) {
       clearTimeout(timer); if (c.leaving) return; c.leaving = true;
       c.style.transition = 'transform .25s ease-in, opacity .25s'; c.style.transform = 'translate(' + (dx || 0) + 'px,' + (dx ? 0 : dy || -160) + 'px)'; c.style.opacity = '0';
@@ -3712,7 +3740,7 @@
       var bar = c.querySelector('.nt-bar'); bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = 'ntbar ' + ms + 'ms linear forwards';
     };
     c.read = function (text) { c.classList.add('open'); c.querySelector('.nt-body').textContent = text; var h = c.querySelector('.nt-hint'); if (h) h.textContent = 'Tap or swipe to close'; c.stay(READ_MS); };
-    c.addEventListener('pointerdown', function (e) { if (c.leaving) return; drag = { x: e.clientX, y: e.clientY }; moved = false; try { c.setPointerCapture(e.pointerId); } catch (er) {} });
+    c.addEventListener('pointerdown', function (e) { if (c.leaving || e.target.closest('button')) return; drag = { x: e.clientX, y: e.clientY }; moved = false; try { c.setPointerCapture(e.pointerId); } catch (er) {} });
     c.addEventListener('pointermove', function (e) {
       if (!drag || c.leaving) return;
       var dx = e.clientX - drag.x, dy = Math.min(0, e.clientY - drag.y);
@@ -3734,7 +3762,32 @@
     box.insertBefore(c, box.firstChild);
     while (box.children.length > 3) box.lastChild.remove();
     c.stay(CARD_MS);
-    try { chirp(); } catch (e) {}
+    if (!o.quiet) try { chirp(); } catch (e) {}
+    return c;
+  }
+  // Music starting on a speaker: what it is, with pause, play and stop. It follows along while it shows, then the speaker's own tile has the same buttons.
+  var music = {};
+  function musicCard(d) {
+    if (d.kind !== 'speaker' || !has(d, 'playpause') || d.hidden) return;
+    var s = d.state || {}, m = music[d.id], first = !m; m = music[d.id] = m || {};
+    var on = !!(d.online && s.playing), live = on || !!(d.online && s.paused), was = m.live; m.live = live;
+    var fill = function (c) {
+      c.querySelector('b').textContent = s.title || s.nowPlaying || 'Music';
+      c.querySelector('.nt-sub').textContent = [s.artist, s.app].filter(Boolean).join(' · ') || 'Playing';
+      c.querySelector('.nt-body').textContent = (on ? 'Playing' : 'Paused') + (d.room ? ' in ' + d.room : ' on ' + d.name);
+      var b = c.querySelector('[data-mu="pp"]'); b.textContent = on ? 'Pause' : 'Play'; b.setAttribute('data-do', on ? 'pause' : 'play');
+      var ic = c.querySelector('.nt-ic'); ic.style.backgroundImage = s.art ? 'url("' + encodeURI(s.art) + '")' : ''; ic.classList.toggle('art', !!s.art);
+    };
+    if (m.card && !m.card.leaving && m.card.isConnected) { if (live) fill(m.card); else m.card.gone(); return; }
+    if (first || was || !on) return;
+    m.card = noticeCard({ key: 'music ' + d.id, quiet: true, icon: '<path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/>', title: 'Music', sub: ' ', text: ' ', tap: function (c) { c.gone(); openSheet(d.id); },
+      more: '<span class="nt-btns"><button class="btn primary" data-mu="pp">Pause</button>' + (has(d, 'stop') ? '<button class="btn" data-mu="stop" data-do="stop">Stop</button>' : '') + '</span>' });
+    m.card.classList.add('music'); fill(m.card);
+    m.card.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-do]'), c = m.card; if (!b || b.disabled) return;
+      e.stopPropagation(); b.disabled = true; c.stay(CARD_MS);
+      act(d.id, b.getAttribute('data-do')).then(function () { if (b.getAttribute('data-do') === 'stop') c.gone(); }, function () {}).then(function () { b.disabled = false; });
+    });
   }
   function mailBanner(list) {
     if (!list || !list.length) return;
@@ -4355,10 +4408,10 @@
       h += '<section class="client-cat"><h4>' + kindHead(k) + '</h4>' +
         k.items.map(function (c) {
           var seen = c.connected ? 'Online' : c.lastSeen ? 'Last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline';
-          var info = [c.maker, c.model, c.paused ? 'Blocked' : c.blockedOther ? 'Blocked in eero' : seen, c.ip && c.connected ? c.ip : '', c.profile, c.private ? 'Private address' : '', c.copies > 1 ? c.copies + ' old addresses' : ''].filter(Boolean);
+          var info = [c.maker, c.model, c.isNew ? 'New: blocked until you allow it' + maybeWho(c) : c.paused ? 'Blocked' : c.blockedOther ? 'Blocked in eero' : c.always ? 'Always online' : seen, c.ip && c.connected ? c.ip : '', c.profile, c.private ? 'Private address' : '', c.copies > 1 ? c.copies + ' old addresses' : ''].filter(Boolean);
           return '<div class="set-row"><div><b>' + esc(c.name) + '</b><div class="muted small">' + esc(info.join(' · ')) + groupTag(c.mac) + '</div></div>' +
             '<button class="btn" data-client-edit="' + esc(c.mac) + '">Group and name</button>' +
-            '<button class="btn ' + (isBlocked(c) ? 'primary' : 'danger') + '" data-client-mac="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (isBlocked(c) ? '0' : '1') + '">' + (isBlocked(c) ? 'Unblock' : 'Block') + '</button></div>';
+            (c.always && !isBlocked(c) ? '' : '<button class="btn ' + (isBlocked(c) ? 'primary' : 'danger') + '" data-client-mac="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (isBlocked(c) ? '0' : '1') + '">' + (c.isNew ? 'Allow' : isBlocked(c) ? 'Unblock' : 'Block') + '</button>') + '</div>';
         }).join('') + '</section>';
     });
     return h;
@@ -4399,7 +4452,7 @@
       var P = state.photos, W = state.weatherSettings || {}, w = state.weather || {};
       h += '<h3>Photos</h3>' +
         P.albums.map(function (a) {
-          return '<div class="set-row"><div><b>' + esc(a.title) + '</b><div class="muted small">' + (a.error ? '<span class="warn">' + esc(a.error) + '</span>' : a.count + ' photos' + (a.total > a.count && P.syncing ? ' · downloading ' + a.count + ' of ' + a.total + '…' : a.checkedAt ? ' · checked ' + esc(ago(a.checkedAt)) : ' · loading…')) + '</div></div>' +
+          return '<div class="set-row"><div><b>' + esc(a.title) + '</b><div class="muted small">' + (a.error ? '<span class="warn">' + esc(a.error) + '</span>' : a.count + ' photos' + shownOf(a.id) + (a.total > a.count && P.syncing ? ' · downloading ' + a.count + ' of ' + a.total + '…' : a.checkedAt ? ' · checked ' + esc(ago(a.checkedAt)) : ' · loading…')) + '</div></div>' +
             '<button class="btn danger" data-photo-rm="' + esc(a.id) + '">Remove</button></div>';
         }).join('') +
         '<div class="shop-add" style="margin-top:12px"><input id="albumLink" placeholder="https://photos.app.goo.gl/…" autocomplete="off" autocapitalize="off"><button class="btn primary" data-photo-add>Add album</button></div>' +
@@ -4964,6 +5017,7 @@
       state.dropWaiting = s.dropWaiting || 0; state.timers = s.timers || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.scanSeenAt = Date.now(); state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {}; state.twinklyOthers = s.twinklyOthers || []; state.treeStatus = s.treeStatus || null;
       state.security = s.security || { pin: false };
+      heldCards(); s.devices.forEach(musicCard);
       var firstVoice = !state.voice;
       state.voice = s.voice || {};
       if (firstVoice) startListening();
@@ -5013,7 +5067,7 @@
     on(es, 'timerDone', timerRang);
     on(es, 'tabletCam', tabletCamMsg);
     on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said); });
-    on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); });
+    on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); if (d.id === 'eero-account') heldCards(); musicCard(d); });
     on(es, 'remove', function (d) { delete state.devices[d.id]; queueRender(); });
     // The tablet is short of memory: refresh this page when nobody is using it, which gives the browser's memory back.
     on(es, 'relief', function () { if (Date.now() - lastTouch > 60000 && !doorbellOpen()) location.reload(); });
