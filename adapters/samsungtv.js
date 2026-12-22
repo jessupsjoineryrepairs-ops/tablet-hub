@@ -38,6 +38,30 @@ function sendKeys(dev, keys) {
   });
 }
 
+// Is the picture on? Many Samsung screens keep answering while they are off. Newer ones say so (PowerState "standby"). Others say nothing,
+// or always "on": then the media port (9197), which closes in standby on most of them, tells, once it has been seen open. If that isn't
+// enough either, "It's actually off" in the screen's menu remembers how it answers right then (reportPower), and that is compared from then on.
+const PORTS = [9197, 9110, 9119, 7678, 8002, 8080];
+async function signals(ip, d) {
+  const open = await Promise.all(PORTS.map((p) => net.tcpOpen(ip, p, 700)));
+  return { ps: String(d.PowerState || ''), ports: PORTS.filter((p, i) => open[i]) };
+}
+const apart = (a, b) => (a.ps === b.ps ? 0 : 3) + PORTS.filter((p) => a.ports.includes(p) !== b.ports.includes(p)).length;
+function isOn(config, sig) {
+  if (sig.ps && sig.ps !== 'on') return false;
+  if (config.offSig) return config.onSig ? apart(sig, config.onSig) <= apart(sig, config.offSig) : apart(sig, config.offSig) > 0;
+  if (sig.ps) return true;
+  if (sig.ports.includes(9197)) { config.media = true; return true; }
+  return !config.media;
+}
+async function readPower(dev, ctx) {
+  const r = await net.getJson('http://' + dev.ip + ':8001/api/v2/', { timeout: 2000 }), d = r.device || {}, had = dev.config.media;
+  const simple = d.PowerState && !dev.config.offSig; // it says so itself: no need to try the ports
+  const on = isOn(dev.config, simple ? { ps: d.PowerState, ports: [] } : await signals(dev.ip, d));
+  if (!had && dev.config.media && ctx && ctx.save) ctx.save();
+  return on;
+}
+
 module.exports = {
   name: 'samsungtv',
   label: 'Samsung TV',
@@ -57,24 +81,38 @@ module.exports = {
     };
   },
 
-  async refresh(dev) {
+  async refresh(dev, ctx) {
     try {
-      const r = await net.getJson('http://' + dev.ip + ':8001/api/v2/', { timeout: 2000 });
-      const d = r.device || {};
-      dev.state = Object.assign({}, dev.state, { on: d.PowerState ? d.PowerState === 'on' : true });
+      const on = await readPower(dev, ctx);
+      dev.state = Object.assign({}, dev.state, { on: on && !(dev._offUntil > Date.now()) }); // just switched off here: it takes a while to say so
     } catch (e) {
       dev.state = Object.assign({}, dev.state, { on: false }); // a TV in standby stops answering
     }
   },
 
-  async action(dev, action, value) {
+  async action(dev, action, value, ctx) {
+    if (action === 'reportPower') { // value: is it really on right now?
+      let sig;
+      try { const r = await net.getJson('http://' + dev.ip + ':8001/api/v2/', { timeout: 2000 }); sig = await signals(dev.ip, r.device || {}); } catch (e) { throw new Error('The screen isn\'t answering right now. Try again in a minute.'); }
+      const other = value ? dev.config.offSig : dev.config.onSig;
+      if (other && !apart(sig, other)) {
+        delete dev.config.offSig; delete dev.config.onSig;
+        throw new Error('This screen answers exactly the same when it\'s on and off, so the hub can\'t tell the difference.');
+      }
+      dev.config[value ? 'onSig' : 'offSig'] = sig;
+      dev._offUntil = 0;
+      return;
+    }
     if (action === 'power') {
+      dev._offUntil = 0;
+      if (!value && dev.state && dev.state.on === false) return { skipRefresh: true }; // the power key is a toggle: it would switch it on
       if (value) {
         await net.sendWakeOnLan(dev.config.mac);
         if (dev.state.on === false) return { skipRefresh: true };
         return;
       }
       await sendKeys(dev, ['KEY_POWER']);
+      dev._offUntil = Date.now() + 30000;
       await new Promise((r) => setTimeout(r, 1500));
       return;
     }
@@ -93,3 +131,4 @@ module.exports = {
     throw new Error('Unknown action ' + action);
   },
 };
+module.exports._test = { isOn, apart };

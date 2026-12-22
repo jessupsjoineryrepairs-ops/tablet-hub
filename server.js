@@ -247,6 +247,18 @@ timers.on('action', async (t) => {
 voice.on('settings', (v) => broadcast('voiceSettings', v));
 
 let scanSeq = 0;
+// A Google speaker says which room it's in by its name ("Kitchen speaker"). The Google Home Mini goes in the Front lounge, once: asked for by name.
+function placeCast() {
+  const db = store.load(), rooms = db.rooms || [], cast = registry.list().filter((d) => d.adapter === 'chromecast' && d.kind === 'speaker');
+  const put = (d, room, show) => { registry.action(d.id, 'room', room).catch(() => {}); if (show && d.hidden) registry.action(d.id, 'hide', false).catch(() => {}); };
+  const front = rooms.find((r) => /front\s*(lounge|room)/i.test(r)), minis = cast.filter((d) => /\bmini\b/i.test(((d.info && d.info.model) || '') + ' ' + d.name));
+  if (!db.settings.miniV1 && front && minis.length) {
+    const inName = (d) => d.name.toLowerCase().includes(front.toLowerCase()) || d.room === front;
+    const mini = minis.find(inName) || (minis.length === 1 ? minis[0] : null);
+    if (mini) { put(mini, front, true); db.settings.miniV1 = 1; store.save(); }
+  }
+  for (const d of cast) if (!d.room) { const r = rooms.find((x) => d.name.toLowerCase().includes(x.toLowerCase())); if (r) put(d, r); }
+}
 async function runScan() {
   if (scanState.running) return;
   const mine = ++scanSeq;
@@ -283,6 +295,7 @@ async function runScan() {
       registry.upsert(d);
     }
     registry.pruneStale(new Set(found.map((d) => d.id))); // leftover unpaired copies (e.g. a third Nanoleaf)
+    placeCast();
     const known = found.filter((d) => d.adapter !== 'unknown').length;
     scanState.message = 'Found ' + known + ' device' + (known === 1 ? '' : 's') + ' I can control, and ' + unknownNow.size + ' other' + (unknownNow.size === 1 ? '' : 's') + '.';
     console.log('[scan] ' + scanState.message);
@@ -1375,6 +1388,8 @@ server.listen(PORT, HOST, async () => {
   if (ip) console.log('  From your phone:  http://' + ip + ':' + PUBLIC_PORT);
   if (BOOT_CHECK) return; // update check: only prove that it starts and answers; never touch devices, accounts or the network
   if (!Object.keys(store.load().devices || {}).length) setTimeout(runScan, 1500); // only the very first start needs a look around; later starts keep the devices already found
+  // Once: look for the Google speaker, which nothing has found yet (the hub doesn't look around by itself).
+  else if (!store.load().settings.castLookV1) setTimeout(() => { store.load().settings.castLookV1 = 1; store.save(); runScan(); }, 90000);
   media.start();
   // "Hey Nova" needs its speech model on the tablet: fetch it by itself if it isn't there yet.
   try { if (!voice.modelInfo().ready) setTimeout(() => voice.downloadModel(), 5000); } catch (e) { /* not fatal */ }

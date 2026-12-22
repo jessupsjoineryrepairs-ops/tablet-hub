@@ -36,11 +36,20 @@ async function mediaSession(client) {
   return { session: s, app, status };
 }
 
+// What is playing, from the speaker's media status: { playing, paused, title, artist, art }.
+function track(ms) {
+  const st = ms && ms.playerState, md = (ms && ms.media && ms.media.metadata) || {};
+  const live = st === 'PLAYING' || st === 'BUFFERING' || st === 'PAUSED', art = (md.images || []).map((x) => x && x.url).filter((x) => /^https?:/.test(x || ''))[0];
+  return { playing: st === 'PLAYING' || st === 'BUFFERING', paused: st === 'PAUSED', title: (live && (md.title || md.songName)) || null,
+    artist: (live && (md.artist || md.albumArtist || md.subtitle)) || null, art: (live && art) || null };
+}
+const CAPS = ['playpause', 'stop', 'volume'];
+
 function fromTxt(ip, port, txt) {
   return {
     id: 'cast-' + String(txt.id || ip).toLowerCase(), adapter: 'chromecast',
     kind: /tv|^chromecast( ultra)?$|bravia|shield/i.test(txt.md || '') ? 'tv' : 'speaker',
-    ip, port: port || 8009, name: txt.fn || 'Chromecast', caps: ['playpause', 'volume'], info: { model: txt.md },
+    ip, port: port || 8009, name: txt.fn || 'Chromecast', caps: CAPS.slice(), info: { model: txt.md },
   };
 }
 
@@ -62,14 +71,15 @@ module.exports = {
     const st = await withClient(dev, async (client) => {
       const vol = await p((cb) => client.getVolume(cb));
       const m = await mediaSession(client);
-      const ms = m.status;
-      return {
+      const t = track(m.status);
+      return Object.assign(t, {
+        app: m.session ? m.session.displayName || '' : null,
         volume: Math.round((vol.level || 0) * 100), muted: !!vol.muted,
-        playing: !!(ms && ms.playerState === 'PLAYING'),
-        nowPlaying: m.session ? [m.session.displayName, ms && ms.media && ms.media.metadata && ms.media.metadata.title].filter(Boolean).join(' – ') : null,
-      };
+        nowPlaying: m.session ? [m.session.displayName, t.title].filter(Boolean).join(' – ') : null,
+      });
     });
     st.on = st.playing;
+    if (!dev.caps.includes('stop')) dev.caps = CAPS.slice(); // found before the hub could stop it
     dev.state = Object.assign({}, dev.state, st);
   },
 
@@ -82,7 +92,13 @@ module.exports = {
         const play = action === 'play' || (action === 'power' && value);
         return p((cb) => (play ? m.app.play(cb) : m.app.pause(cb)));
       }
+      if (action === 'stop') {
+        const m = await mediaSession(client);
+        if (m.app) await p((cb) => client.stop(m.app, cb));
+        return;
+      }
       throw new Error('Unknown action ' + action);
     });
   },
 };
+module.exports._test = { track };

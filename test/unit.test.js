@@ -248,6 +248,29 @@ test('Dyson fan: account sign-in fetches the local key, then controls the fan ov
   cloud.close(); mq.close(); broker.close();
 });
 
+test('Samsung screens: on or off, for ones that say so, ones that don\'t, and ones taught by hand', () => {
+  const { isOn } = require('../adapters/samsungtv')._test, sig = (ps, ...ports) => ({ ps, ports });
+  assert.strictEqual(isOn({}, sig('on')), true);
+  assert.strictEqual(isOn({}, sig('standby', 9197)), false);
+  const c = {};
+  assert.strictEqual(isOn(c, sig('')), true, 'nothing to go on yet');
+  assert.strictEqual(isOn(c, sig('', 9197)), true);
+  assert.strictEqual(isOn(c, sig('')), false, 'the media port has closed');
+  const taught = { offSig: sig('on', 8002) };
+  assert.strictEqual(isOn(taught, sig('on', 8002)), false, 'says on, but this is how it answers when off');
+  assert.strictEqual(isOn(taught, sig('on', 8002, 9110)), true);
+  assert.strictEqual(isOn({ offSig: sig('on', 8002), onSig: sig('on', 8002, 9110, 7678) }, sig('on', 8002, 7678, 9110)), true);
+});
+
+test('Google speakers: what is playing', () => {
+  const { track } = require('../adapters/chromecast')._test;
+  const media = { metadata: { title: 'Song', artist: 'Band', images: [{ url: 'https://x/y.jpg' }] } };
+  assert.deepStrictEqual(track({ playerState: 'PLAYING', media }), { playing: true, paused: false, title: 'Song', artist: 'Band', art: 'https://x/y.jpg' });
+  assert.strictEqual(track({ playerState: 'PAUSED', media }).paused, true);
+  assert.deepStrictEqual(track({ playerState: 'IDLE', media }), { playing: false, paused: false, title: null, artist: null, art: null });
+  assert.strictEqual(track(null).playing, false);
+});
+
 test('a new phone is matched to the one that dropped off at the same time', () => {
   const who = require('../adapters/eero')._test.whoseIsIt, at = Date.now(), min = (n) => new Date(at + n * 60000).toISOString();
   const c = (name, seen, o) => Object.assign({ name, type: 'phone', connected: false, lastSeen: min(seen) }, o);

@@ -301,8 +301,8 @@
       return (s.nowPlaying || 'On') + (s.volume != null ? ' · Vol ' + s.volume : '');
     }
     if (d.kind === 'speaker' || (d.kind === 'tv' && has(d, 'volume'))) {
-      var parts = [s.playing ? 'Playing' : 'Paused'];
-      if (s.nowPlaying) parts = [s.nowPlaying];
+      var parts = [s.playing ? 'Playing' : s.app === null ? 'Nothing playing' : 'Paused'];
+      if (s.nowPlaying) parts = [(s.paused ? 'Paused: ' : '') + (s.title ? s.title + (s.artist ? ' · ' + s.artist : '') : s.nowPlaying)];
       if (s.volume != null) parts.push('Vol ' + s.volume);
       return parts.join(' · ');
     }
@@ -591,6 +591,7 @@
       if (has(d, 'playpause')) {
         h += '<h3>Playing</h3>' + (s.nowPlaying ? '<div class="sub">' + esc(s.nowPlaying) + '</div>' : '') +
           '<div class="row"><button class="btn big" data-act="' + (s.playing ? 'pause' : 'play') + '">' + (s.playing ? 'Pause' : 'Play') + '</button>' +
+          (has(d, 'stop') ? '<button class="btn big" data-act="stop">Stop</button>' : '') +
           (has(d, 'next') ? '<button class="btn big" data-act="next">Next</button>' : '') + '</div>';
       }
       if (has(d, 'volume')) {
@@ -626,6 +627,7 @@
       }).join('') + '<option value="__new">+ New room…</option></select>' +
       '<div class="row"><button class="btn" data-act="saveName">Save</button>' +
       '<button class="btn" data-act="hide">Hide</button>' +
+      (d.adapter === 'samsungtv' ? '<button class="btn" data-act="reportPower" data-val="' + (s.on ? '0' : '1') + '">It\'s actually ' + (s.on ? 'off' : 'on') + '</button>' : '') +
       '<button class="btn danger" data-act="forget">Forget</button></div>';
     var i = d.info || {};
     if (d.kind !== 'light') h += '<div class="info-table">' + [['Address', d.ip], ['Model', i.model], ['Firmware', i.firmware], ['MAC', i.mac], ['LEDs', i.leds], ['Stream', i.stream]]
@@ -678,6 +680,7 @@
     if (state.sheetMode === 'event') return eventClick(a, b);
     if (a === 'watch') { closeSheets(); return openCamFull(id); }
     if (a === 'relogin') return openAccount(v);
+    if (a === 'reportPower') { b.disabled = true; return act(id, 'reportPower', v === '1').then(function () { toast('Thanks. The hub will remember how the screen answers when it\'s ' + (v === '1' ? 'on' : 'off') + '.'); renderSheet(true); }, function () { b.disabled = false; }); }
     if (a === 'editGroups') return openGroups();
     if (a === 'grpSched') return openAutomation(v ? { type: 'schedule', id: v } : { type: 'schedule', deviceId: id });
     if (a === 'openApp') return launchApp(v);
@@ -3719,7 +3722,7 @@
     Array.prototype.slice.call(box.children).forEach(function (x) { if (x.getAttribute('data-key') === o.key) x.remove(); }); // the newest from the same person replaces the last
     c.className = 'ncard-top'; c.setAttribute('data-key', o.key);
     c.innerHTML = '<span class="nt-ic"><svg viewBox="0 0 24 24">' + o.icon + '</svg></span><span class="nt-txt"><b>' + esc(o.title) + '</b>' + (o.sub ? '<span class="nt-sub">' + esc(o.sub) + '</span>' : '') +
-      '<span class="nt-body">' + esc(o.text || '') + '</span>' + (o.hint ? '<span class="nt-hint">' + esc(o.hint) + '</span>' : '') + '</span><i class="nt-bar"></i>';
+      '<span class="nt-body">' + esc(o.text || '') + '</span>' + (o.hint ? '<span class="nt-hint">' + esc(o.hint) + '</span>' : '') + '</span>' + (o.more || '') + '<i class="nt-bar"></i>';
     c.gone = function (dx, dy) {
       clearTimeout(timer); if (c.leaving) return; c.leaving = true;
       c.style.transition = 'transform .25s ease-in, opacity .25s'; c.style.transform = 'translate(' + (dx || 0) + 'px,' + (dx ? 0 : dy || -160) + 'px)'; c.style.opacity = '0';
@@ -3730,7 +3733,7 @@
       var bar = c.querySelector('.nt-bar'); bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = 'ntbar ' + ms + 'ms linear forwards';
     };
     c.read = function (text) { c.classList.add('open'); c.querySelector('.nt-body').textContent = text; var h = c.querySelector('.nt-hint'); if (h) h.textContent = 'Tap or swipe to close'; c.stay(READ_MS); };
-    c.addEventListener('pointerdown', function (e) { if (c.leaving) return; drag = { x: e.clientX, y: e.clientY }; moved = false; try { c.setPointerCapture(e.pointerId); } catch (er) {} });
+    c.addEventListener('pointerdown', function (e) { if (c.leaving || e.target.closest('button')) return; drag = { x: e.clientX, y: e.clientY }; moved = false; try { c.setPointerCapture(e.pointerId); } catch (er) {} });
     c.addEventListener('pointermove', function (e) {
       if (!drag || c.leaving) return;
       var dx = e.clientX - drag.x, dy = Math.min(0, e.clientY - drag.y);
@@ -3752,7 +3755,32 @@
     box.insertBefore(c, box.firstChild);
     while (box.children.length > 3) box.lastChild.remove();
     c.stay(CARD_MS);
-    try { chirp(); } catch (e) {}
+    if (!o.quiet) try { chirp(); } catch (e) {}
+    return c;
+  }
+  // Music starting on a speaker: what it is, with pause, play and stop. It follows along while it shows, then the speaker's own tile has the same buttons.
+  var music = {};
+  function musicCard(d) {
+    if (d.kind !== 'speaker' || !has(d, 'playpause') || d.hidden) return;
+    var s = d.state || {}, m = music[d.id], first = !m; m = music[d.id] = m || {};
+    var on = !!(d.online && s.playing), live = on || !!(d.online && s.paused), was = m.live; m.live = live;
+    var fill = function (c) {
+      c.querySelector('b').textContent = s.title || s.nowPlaying || 'Music';
+      c.querySelector('.nt-sub').textContent = [s.artist, s.app].filter(Boolean).join(' · ') || 'Playing';
+      c.querySelector('.nt-body').textContent = (on ? 'Playing' : 'Paused') + (d.room ? ' in ' + d.room : ' on ' + d.name);
+      var b = c.querySelector('[data-mu="pp"]'); b.textContent = on ? 'Pause' : 'Play'; b.setAttribute('data-do', on ? 'pause' : 'play');
+      var ic = c.querySelector('.nt-ic'); ic.style.backgroundImage = s.art ? 'url("' + encodeURI(s.art) + '")' : ''; ic.classList.toggle('art', !!s.art);
+    };
+    if (m.card && !m.card.leaving && m.card.isConnected) { if (live) fill(m.card); else m.card.gone(); return; }
+    if (first || was || !on) return;
+    m.card = noticeCard({ key: 'music ' + d.id, quiet: true, icon: '<path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/>', title: 'Music', sub: ' ', text: ' ', tap: function (c) { c.gone(); openSheet(d.id); },
+      more: '<span class="nt-btns"><button class="btn primary" data-mu="pp">Pause</button>' + (has(d, 'stop') ? '<button class="btn" data-mu="stop" data-do="stop">Stop</button>' : '') + '</span>' });
+    m.card.classList.add('music'); fill(m.card);
+    m.card.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-do]'), c = m.card; if (!b || b.disabled) return;
+      e.stopPropagation(); b.disabled = true; c.stay(CARD_MS);
+      act(d.id, b.getAttribute('data-do')).then(function () { if (b.getAttribute('data-do') === 'stop') c.gone(); }, function () {}).then(function () { b.disabled = false; });
+    });
   }
   function mailBanner(list) {
     if (!list || !list.length) return;
@@ -4982,7 +5010,7 @@
       state.dropWaiting = s.dropWaiting || 0; state.timers = s.timers || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.scanSeenAt = Date.now(); state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {}; state.twinklyOthers = s.twinklyOthers || []; state.treeStatus = s.treeStatus || null;
       state.security = s.security || { pin: false };
-      heldCards();
+      heldCards(); s.devices.forEach(musicCard);
       var firstVoice = !state.voice;
       state.voice = s.voice || {};
       if (firstVoice) startListening();
@@ -5032,7 +5060,7 @@
     on(es, 'timerDone', timerRang);
     on(es, 'tabletCam', tabletCamMsg);
     on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said); });
-    on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); if (d.id === 'eero-account') heldCards(); });
+    on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); if (d.id === 'eero-account') heldCards(); musicCard(d); });
     on(es, 'remove', function (d) { delete state.devices[d.id]; queueRender(); });
     // The tablet is short of memory: refresh this page when nobody is using it, which gives the browser's memory back.
     on(es, 'relief', function () { if (Date.now() - lastTouch > 60000 && !doorbellOpen()) location.reload(); });

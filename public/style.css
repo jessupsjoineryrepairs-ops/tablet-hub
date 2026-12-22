@@ -1921,3 +1921,6 @@ body:has(#tcamOn:not(.hidden)) .notice-cards { top: 84px; }
 #tcamTalk.hidden { display: none; }
 .netc b.gtag { display: inline; font-size: inherit !important; color: #a79bff; }
 #pg-rooms { overflow-x: hidden; }
+.nt-ic.art { background-size: cover; background-position: center; border-radius: 16px; } .nt-ic.art svg { display: none; }
+.nt-btns { display: flex; gap: 10px; flex: none; } .nt-btns .btn { margin: 0; min-width: 104px; padding: 18px 20px; font-size: 20px; }
+@media (max-width: 600px) { .ncard-top.music { flex-wrap: wrap; } .ncard-top.music .nt-txt { flex: 1 1 60%; } .nt-btns { flex: 1 1 100%; } .nt-btns .btn { flex: 1; padding: 14px; font-size: 18px; } }
