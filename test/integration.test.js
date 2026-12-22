@@ -666,6 +666,28 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.match(r.reply, /Google isn't connected/);
   });
 
+  await t.test('bedroom screen: a light page, a small state and only the events it shows', async () => {
+    const page = await fetch(base + '/bedroom');
+    assert.strictEqual(page.status, 200);
+    assert.match(await page.text(), /bedroom\.js/);
+    const l = await j('GET', '/api/lite'), full = await j('GET', '/api/state');
+    assert.ok(l.devices.length && l.devices.every((d) => ['light', 'plug', 'climate', 'fan', 'tv', 'speaker'].includes(d.kind)), 'no cameras or internet');
+    assert.ok(l.devices.every((d) => !d.state.effects && !d.ip && !d.info));
+    assert.ok(!l.google && !l.photos && !l.accounts);
+    assert.ok(JSON.stringify(l).length < JSON.stringify(full).length / 3, 'much smaller than the full state');
+    const ac = new AbortController();
+    const es = await fetch(base + '/api/events?lite=1', { signal: ac.signal });
+    let got = '';
+    const reading = (async () => { const dec = new TextDecoder(); for await (const c of es.body) got += dec.decode(c); })().catch(() => {});
+    await act('wiz-a8bb50aa0011', 'brightness', 44);
+    await j('POST', '/api/doorbell/test', {});
+    await sleep(1500);
+    ac.abort(); await reading;
+    assert.match(got, /event: hello/);
+    assert.match(got, /event: device\ndata: .*wiz-a8bb50aa0011.*"brightness":44/);
+    assert.ok(!/event: (doorbell|live|photos|google|scan)/.test(got));
+  });
+
   await t.test('rename and room survive a restart (saved to disk)', async () => {
     await act('kasa-50c7bf000013', 'rename', 'Kettle plug');
     await act('kasa-50c7bf000013', 'room', 'Kitchen');

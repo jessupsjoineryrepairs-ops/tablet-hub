@@ -46,7 +46,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'app.js', 'style.css', 'voice.js', 'nova-live.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'app.js', 'style.css', 'voice.js', 'nova-live.js', 'bedroom.html', 'bedroom.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -144,11 +144,27 @@ assistant.media = media;
 voice.media = media;
 media.registry = registry;
 const clients = new Set(); // open Server-Sent Events connections
+const liteClients = new Set(); // the same for light bedroom screens (core/lite.js)
+const lite = require('./core/lite');
 const scanState = { running: false, progress: 0, lastScan: 0, message: '', localIp: null, subnet: null };
 
 function broadcast(event, data) {
   const msg = 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
   for (const res of clients) res.write(msg);
+  if (!liteClients.size) return;
+  const cut = lite.event(event, data);
+  if (!cut) return;
+  const json = JSON.stringify(cut[1]);
+  const small = 'event: ' + cut[0] + '\ndata: ' + json + '\n\n';
+  const key = cut[0] + ':' + ((cut[1] && cut[1].id) || '');
+  for (const res of liteClients) {
+    // The hub re-reads every device all the time; the old tablet only hears about it when something it shows has changed.
+    if (cut[0] !== 'hello' && res.liteSent.get(key) === json) continue;
+    if (cut[0] === 'device') res.liteSent.delete('remove:' + cut[1].id);
+    if (cut[0] === 'remove') res.liteSent.delete('device:' + cut[1].id);
+    res.liteSent.set(key, json);
+    res.write(small);
+  }
 }
 registry.on('change', (dev) => broadcast('device', registry.publicView(dev)));
 registry.on('remove', (id) => broadcast('remove', { id }));
@@ -372,6 +388,10 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/build' && req.method === 'GET') return send(res, 200, { build: BUILD });
     if (p === '/api/update/status' && req.method === 'GET') return send(res, 200, updateStatus());
     if (p === '/api/state' && req.method === 'GET') return send(res, 200, snapshotState());
+    if (p === '/api/lite' && req.method === 'GET') {
+      const db = store.load();
+      return send(res, 200, { build: BUILD, rooms: db.rooms, settings: lite.settings(db.settings), devices: registry.list().map((d) => lite.device(registry.publicView(d))).filter(Boolean), scenes: lite.scenes(automation.list()), weather: lite.weather(weather.view()) });
+    }
     if (p === '/api/system' && req.method === 'GET') return send(res, 200, { rss: Math.round(process.memoryUsage().rss / 1048576), freeMB: freeMemMB(), uptime: Math.round(process.uptime()) });
     if (p === '/api/restart' && req.method === 'POST') { send(res, 200, { ok: true }); store.flush(); setTimeout(() => process.exit(0), 600); return; } // the start script brings it straight back
 
@@ -398,9 +418,11 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
       res.write('retry: 3000\n\n');
       res.write('event: hello\ndata: ' + JSON.stringify({ build: BUILD }) + '\n\n');
-      clients.add(res);
+      const set = u.searchParams.get('lite') ? liteClients : clients;
+      res.liteSent = new Map();
+      set.add(res);
       const ping = setInterval(() => res.write(': ping\n\n'), 25000);
-      req.on('close', () => { clearInterval(ping); clients.delete(res); });
+      req.on('close', () => { clearInterval(ping); set.delete(res); });
       return;
     }
 
@@ -789,7 +811,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p.startsWith('/api/')) return send(res, 404, { error: 'Unknown API' });
-    return serveStatic(req, res, p);
+    return serveStatic(req, res, /^\/bedroom\/?$/.test(p) ? '/bedroom.html' : p);
   } catch (e) {
     // A bad or oversized request body is the caller's mistake, not a hub fault: answer it quietly.
     if (e && (e.message === 'Bad JSON' || e.message === 'Too big')) return send(res, e.message === 'Too big' ? 413 : 400, { ok: false, error: e.message === 'Too big' ? 'That request is too big' : 'Bad JSON' });

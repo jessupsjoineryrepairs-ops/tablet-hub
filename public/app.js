@@ -3589,7 +3589,8 @@
         '<h3>Updates</h3><label class="check-inline"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
         '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
         '<p id="updLine" class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>' +
-        (sc.localIp ? '<h3>Phone address</h3><div><b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</b></div>' : '');
+        (sc.localIp ? '<h3>Phone address</h3><div><b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</b></div>' +
+          '<h3>Bedroom tablet</h3><div><b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '/bedroom</b></div><p class="muted small">A light version for an older tablet: clock, one room, scenes and weather, and it dims at night.</p>' : '');
       api('GET', '/api/system').then(function (y) {
         var el = $('sysLine'); if (!el) return;
         var up = y.uptime < 5400 ? Math.round(y.uptime / 60) + ' min' : Math.round(y.uptime / 3600) + ' h';

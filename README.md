@@ -171,11 +171,21 @@ changes the `-` in it, use the `-` key on the row above Termux's keyboard.
 10. **Point your phone at the new tablet:** the phone app's *Change address* takes the new tablet's address (the hub
     shows it under Settings ⚙ → More → Use it from your phone). If you use Tailscale, install it on the new tablet too.
 11. **Only one tablet runs the hub.** The new tablet is the main hub: it runs schedules, cameras and "Hey Nova". If both ran
-    it, your schedules would run twice and both would answer. To keep the old tablet as a second screen instead, uninstall
-    Termux, Termux:Boot, Termux:API and Hub Keeper on it (the settings are already on the new tablet). Then in Chrome on the
-    old tablet open the new tablet's address (Settings ⚙ → More → Use it from your phone), ⋮ → **Add to Home screen**.
-    It shows and controls everything like the main tablet, without running anything in the background, so a 2 GB tablet
-    copes. It doesn't listen for "Hey Nova" (only the main tablet does); keep **Stay awake** on so its screen stays on.
+    it, your schedules would run twice and both would answer. To keep the old tablet as a bedroom screen, uninstall
+    Termux, Termux:Boot, Termux:API and Hub Keeper on it once the new tablet works (its settings are already copied), then
+    follow *The light bedroom screen* below.
+
+## The light bedroom screen (for an older tablet)
+
+`http://<main tablet's address>:8080/bedroom` is a small page of its own for a 2 GB tablet: clock, weather, scenes and one
+room's lights, heat pump, fan, TV and speakers. It loads no cameras, photos or voice, and shows no doorbell pop-ups. The
+main tablet does all the work, so it must be on. The exact address is in the hub under Settings ⚙ → More → Bedroom tablet.
+
+1. In Chrome on the old tablet open that address, then ⋮ → **Add to Home screen**. Open it from the icon and tap once for full screen.
+2. Developer options → **Stay awake** on, and leave it on the charger.
+3. **At night** (10 pm to 7 am unless changed) it goes black with a faint clock. The first tap only wakes it; it goes dark
+   again 30 seconds after the last touch. **Dim now** does it straight away. **Settings** on that page has the room, the
+   times and how bright the clock is. A web page can't turn the backlight down, so also set the tablet's own brightness low.
 
 ## The home page
 
