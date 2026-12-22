@@ -51,7 +51,10 @@ class RoomDrops {
         try { got = await unlock(fs.readFileSync(path.join(DIR(), f)), use); } catch (e) { if (given) throw new Error('That code didn\'t open the photo. Check the numbers and try again.'); continue; }
         const room = this._room(got.header.rooms || []);
         if (!room) { if (given) throw new Error('There\'s no living room or lounge on this hub to put the photo in.'); continue; }
-        this.save(room, got.jpg, { ratio: got.header.ratio, marks: got.header.marks, spots: {} });
+        // parts: the photo with every light off, then one picture per light of just its glow (marks[].layer says which).
+        const pics = []; let at = 0;
+        for (const n of got.header.parts || [got.jpg.length]) { pics.push(got.jpg.subarray(at, at + n)); at += n; }
+        this.save(room, pics[0], { ratio: got.header.ratio, marks: got.header.marks, spots: {} }, pics.slice(1));
         db.roomCode = use;
         db.roomDropsDone = (db.roomDropsDone || []).concat([f]).slice(-50);
         this.store.save();

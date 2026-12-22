@@ -133,6 +133,7 @@ function applyInfo(dev, i) {
     if (!le.enable && dev._fxKey && Date.now() - (dev._fxAt || 0) < 10000) k = dev._fxKey; // just set; strip may not report it yet
     else if (!le.enable) dev._fxKey = null;
     dev.state.effect = k ? 'tapo:' + k : (le.enable ? 'tapo:other' : null);
+    dev.state.palette = le.enable && !k ? require('../core/palette').ofTapo(le) : null; // an effect picked in the Tapo app
     dev.info = Object.assign({}, dev.info, { strip: true });
   }
   dev.caps = caps;

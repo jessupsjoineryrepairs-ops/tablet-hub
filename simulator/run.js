@@ -354,6 +354,7 @@ function nanoleaf(ip) {
       if (json.hue) { st.hue = json.hue.value; st.sat = json.sat.value; st.mode = 'hs'; }
       return reply(204, '');
     }
+    if (m[2] === 'effects' && json.write && json.write.command === 'request') return reply(200, { animName: json.write.animName, palette: [{ hue: 120, saturation: 100, brightness: 100 }, { hue: 280, saturation: 100, brightness: 100 }] });
     if (m[2] === 'effects') { st.effect = json.select; st.mode = 'effect'; return reply(204, ''); }
     reply(404, '');
   });

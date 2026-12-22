@@ -97,10 +97,13 @@ const rules = new Rules(store, registry, automation); // "when this happens, do 
 const notes = new Notes(store); // the family message board
 const backup = new Backup(store); // a copy of the settings every night, the newest 7 kept (core/backup.js)
 // Your own photo of a room: the file goes in data/roomphotos, what's marked on it in settings.roomViews.
-function saveRoomPhoto(room, jpg, extra) {
+function saveRoomPhoto(room, jpg, extra, glows) {
   const key = require('crypto').createHash('sha1').update(room).digest('hex').slice(0, 16), dir = path.join(path.dirname(store.FILE), 'roomphotos');
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, key + '.jpg'), jpg);
+  (glows || []).forEach((g, i) => fs.writeFileSync(path.join(dir, key + '-' + (i + 1) + '.jpg'), g));
+  const url = (n) => (n ? '/roomphoto/' + key + '-' + n + '.jpg?v=' + Date.now() : undefined);
+  if (glows && glows.length) extra = Object.assign({}, extra, { marks: extra.marks.map((m) => Object.assign({}, m, { glow: url(m.layer), glow2: url(m.layer2) })) });
   const db = store.load(), rv = db.settings.roomViews = db.settings.roomViews || {};
   rv[room] = Object.assign({ spots: {} }, rv[room], { ratio: undefined, marks: undefined }, extra, { photo: '/roomphoto/' + key + '.jpg?v=' + Date.now() });
   backup.mirror(); // a copy for Syncthing, if the HomeHub folder is set up
@@ -108,6 +111,10 @@ function saveRoomPhoto(room, jpg, extra) {
   return rv[room];
 }
 const drops = new (require('./core/roomdrop').RoomDrops)(store, saveRoomPhoto, () => { const db = store.load(); broadcast('settings', { settings: db.settings, rooms: db.rooms }); broadcast('drop', { waiting: drops.waiting().length }); });
+// A room photo that glows in the tree's colours needs to know what the tree is playing.
+let treeOn = false;
+const watchTree = () => { if (!treeOn && registry.tree && registry.get('twinkly-tree') && Object.values(store.load().settings.roomViews || {}).some((v) => (v.marks || []).some((m) => m.glow))) { treeOn = true; registry.tree.need(true); } };
+if (!BOOT_CHECK) setInterval(watchTree, 15000).unref();
 let dropsSeen = -1;
 const checkDrops = () => drops.open('').catch(() => []).then(() => { const n = drops.waiting().length; if (n !== dropsSeen) { dropsSeen = n; broadcast('drop', { waiting: n }); } });
 if (!BOOT_CHECK) { setTimeout(checkDrops, 8000).unref(); setInterval(checkDrops, 60000).unref(); }
@@ -745,7 +752,7 @@ const server = http.createServer(async (req, res) => {
       store.save(); broadcast('settings', { settings: db.settings, rooms: db.rooms });
       return send(res, 200, { ok: true, view: rv[room] || null });
     }
-    m = /^\/roomphoto\/([a-f0-9]{16})\.jpg$/.exec(p);
+    m = /^\/roomphoto\/([a-f0-9]{16}(?:-\d{1,2})?)\.jpg$/.exec(p);
     if (m && req.method === 'GET') {
       return fs.readFile(path.join(path.dirname(store.FILE), 'roomphotos', m[1] + '.jpg'), (err, data) => {
         if (err) { res.writeHead(404); return res.end(); }

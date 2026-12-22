@@ -81,6 +81,15 @@ module.exports = {
       }
       dev.info = Object.assign({}, dev.info, { model: info.model, firmware: info.firmwareVersion, serial: info.serialNo });
       dev.state = Object.assign({}, dev.state, fromInfo(dev, info));
+      // Which colours that effect uses (asked once per effect).
+      const fx = dev.state.effect;
+      if (!fx) { dev._palFor = null; dev.state.palette = null; } else if (dev._palFor !== fx) {
+        dev._palFor = fx; dev.state.palette = null;
+        try {
+          const r = await net.request('PUT', base(dev) + '/' + dev.config.token + '/effects', { body: { write: { command: 'request', animName: fx } } });
+          if (r.status === 200) dev.state.palette = require('../core/palette').ofNanoleaf(JSON.parse(r.body).palette);
+        } catch (e) { /* the photo uses its own colours */ }
+      }
       // Remember the last real effect so switching on from the hub brings it back.
       if (dev.state.effect && dev.config.lastEffect !== dev.state.effect) { dev.config.lastEffect = dev.state.effect; }
     } catch (e) {
