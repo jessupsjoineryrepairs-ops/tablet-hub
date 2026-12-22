@@ -126,6 +126,7 @@ function isBar(dev) { return /\bbars?\b|lightbar/i.test((dev.name || '') + ' ' +
 // Some lights report back to Tuya late, or never, so its cloud keeps saying "off" after we switched them on. What we sent counts
 // until the light reports something different from what it said before (and always for the first seconds).
 const GRACE_MS = 15000;
+const last = new Map(); // light id -> what Tuya last said about it
 const sent = new Map(); // light id -> { code: { want, was, at } }
 function remember(id, status, commands) {
   const m = statusMap(status), all = sent.get(id) || {};
@@ -226,7 +227,7 @@ module.exports = {
   name: 'tuya',
   label: 'Smart Life',
   account: true,
-  minRefreshMs: 20000,
+  minRefreshMs: 300000, // Tuya's free plan is about 26,000 calls a month: a look every 5 minutes is a third of it, the rest is for switching
   help: 'Create a free project at iot.tuya.com (Cloud → Development → Create, "Smart Home"), copy its Access ID and Access Secret, then under Devices → Link App Account scan the QR code with the Smart Life app.',
   loginFields: [
     { key: 'id', label: 'Tuya Access ID / Client ID', type: 'text' },
@@ -250,7 +251,7 @@ module.exports = {
     return { step: 'done', device: { id: ACCOUNT_ID, adapter: 'tuya', kind: 'bridge', name: 'Smart Life', caps: [], info: { model: 'Smart Life account' }, needs: null } };
   },
 
-  disconnect() { const d = tuyaData(); d.id = d.secret = d.host = null; tokens.clear(); sent.clear(); specs.clear(); store.save(); },
+  disconnect() { const d = tuyaData(); d.id = d.secret = d.host = null; tokens.clear(); sent.clear(); specs.clear(); last.clear(); store.save(); },
 
   async refresh(dev) {
     if (dev.parentId) return;
@@ -265,17 +266,23 @@ module.exports = {
     if (all.length && !lights.length) throw new Error('Found Smart Life lights (' + all.map((l) => l.name).join(', ') + ') but none with "bar" in the name. Rename the light bars in the Smart Life app to include "bar".');
     if (!lights.length) throw new Error('No Smart Life lights yet. In your Tuya project open Devices → Link App Account and scan the QR code with the Smart Life app.');
     await Promise.all(lights.map(loadSpec));
+    lights.forEach((l) => last.set(l.id, l.status));
     return lights.map((l) => toDevice(dev, Object.assign({}, l, { status: withSent(l.id, l.status) })));
   },
 
   async action(dev, action, value) {
     if (!dev.parentId) throw new Error('Choose a light');
     const id = dev.config.deviceId;
-    const r = await call('GET', '/v1.0/devices/' + id + '/status');
+    const r = last.get(id) || await call('GET', '/v1.0/devices/' + id + '/status');
     const commands = commandsFor(withSent(id, r), action, value, specs.get(id));
+    const p = powerCode(statusMap(r));
+    if (action !== 'power' && p && !dev.state.on) commands.unshift({ code: p, value: true }); // dimming or colouring a light that is off switches it on
     const res = await call('POST', '/v1.0/devices/' + id + '/commands', { commands });
     if (res === false) throw new Error('Tuya could not send that to the light. Is it powered on and online?');
     remember(id, r, commands);
+    last.set(id, r);
+    dev.state = Object.assign({}, dev.state, stateFrom({ id, status: withSent(id, r) }));
+    return { skipRefresh: true }; // no need to ask again: saves calls
   },
 
   _test: { isBar, sign, commandsFor, stateFrom, isLight, toDevice, remember, withSent, specs, loadSpec },
