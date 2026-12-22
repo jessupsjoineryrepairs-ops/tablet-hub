@@ -79,7 +79,7 @@
           if (r.status === 403 && j.locked && !retried) {
             unlockToken = null;
             // Switching a blocked group back on is done in Settings → Kids' internet, not from a tile.
-            if (j.why === 'internet' && !(settingsOpen() && state.setTab === 'internet') && !(body && body.action === 'pauseClient') && !state.room) {
+            if (j.why === 'internet' && !(settingsOpen() && state.setTab === 'internet') && !(body && body.action === 'pauseClient') && !/^\/api\/scenes\//.test(url) && !state.room) {
               openSettings('internet'); toast('To switch the internet back on, use Kids\' internet here (it needs the PIN).');
               throw new Error('locked');
             }
@@ -3765,10 +3765,13 @@
   var W_PAGES = [['rooms', 'Rooms'], ['cameras', 'Cameras'], ['calendar', 'Calendar'], ['mail', 'Email'], ['shopping', 'Shopping list'], ['music', 'Music'], ['youtube', 'YouTube']];
   var W_SIZES = [['s', 'Small', 'little square'], ['m', 'Medium', 'square'], ['w', 'Wide', '2 across'], ['l', 'Large', 'big, lists its devices']];
   function widgetDevs(w) { return (w.devices || []).map(function (id) { return state.devices[id]; }).filter(Boolean); }
+  // An internet group's widget: blocked or not (null = the group is gone).
+  function wBlocked(w) { var d = widgetDevs(w)[0]; return d ? !!(d.state && d.state.on === false) : null; }
+  function inetGroups() { return Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.kind === 'internet' && !d.hidden; }); }
   function widgetOn(w) { return w.tap === 'devices' && widgetDevs(w).some(isOn); }
   var wDrag = null, wPress = false;
   var W_COLORS = ['#2a1450', '#0f2a5c', '#0b4a4a', '#14502a', '#5a1620', '#6b3a0a', '#5a1450', '#2b2b30', '#000000', '#ffffff'];
-  var W_TYPES = [['devices', 'Devices on / off'], ['scene', 'Scene'], ['app', 'Open an app'], ['page', 'Go to a page'], ['calendar', 'Calendar: coming up'], ['weather', 'Weather'], ['clock', 'Clock'], ['shopping', 'Shopping list'], ['mail', 'Email unread']];
+  var W_TYPES = [['devices', 'Devices on / off'], ['internet', 'Internet group: block / unblock'], ['scene', 'Scene'], ['app', 'Open an app'], ['page', 'Go to a page'], ['calendar', 'Calendar: coming up'], ['weather', 'Weather'], ['clock', 'Clock'], ['shopping', 'Shopping list'], ['mail', 'Email unread']];
   var INFO = { calendar: 1, weather: 1, clock: 1, shopping: 1, mail: 1 };
   function wStyle(w) { var st = w.style || {}; return { bg: st.bg || '#2a1450', opacity: st.opacity == null ? 1 : st.opacity, text: st.text || 'm', label: st.label !== false, icon: st.icon !== false, glow: st.glow !== false, round: st.round || 'md' }; }
   function wColors(st, on) {
@@ -3803,6 +3806,7 @@
   function widgetHtml(w, preview) {
     var st = wStyle(w), on = widgetOn(w), c = wColors(st, on), devs = widgetDevs(w), n = devs.filter(isOn).length;
     var sub = w.tap === 'devices' ? (devs.length ? (on ? (devs.length > 1 ? n + ' of ' + devs.length + ' on' : 'On') : 'Off') : 'No devices') : '';
+    if (w.tap === 'internet') { var bl = wBlocked(w); sub = bl == null ? 'Pick a group' : bl ? 'Blocked' : 'Internet on'; if (bl) c = { bg: '#a01d2e', fg: '#fff', edge: '#ff9aa5', glow: 'rgba(255,80,100,.6)' }; }
     var sty = 'background:' + c.bg + ';color:' + c.fg + ';border-color:' + (on ? '#fff' : c.edge) + ';box-shadow:' + (st.glow ? '0 0 ' + (on ? '18px 4px ' : '14px 2px ') + c.glow : 'none') + ';font-size:' + (st.text === 's' ? 12 : st.text === 'l' ? 17 : 14.5) + 'px;border-radius:' + (st.round === 'sq' ? '6px' : st.round === 'full' ? '34px' : '22px');
     var h = '<div class="wdg ' + w.size + (on ? ' on' : '') + '"' + (preview ? '' : ' data-wid="' + esc(w.id) + '" role="button" tabindex="0"') + ' style="' + sty + '">';
     h += INFO[w.tap] ? '<div class="wtop">' + (st.icon ? '<span class="wi">' + esc(w.icon) + '</span>' : '') + (st.label ? '<span class="wn">' + esc(w.name) + '</span>' : '') + '</div><div class="wbody">' + wInfoBody(w, st) + '</div>'
@@ -3868,16 +3872,28 @@
   }
   window.addEventListener('resize', function () { renderWidgets(); });
   setInterval(function () { if ((state.settings.widgets || []).some(function (w) { return w.tap === 'clock'; }) && state.page === 'home') renderWidgets(); }, 20000);
+  // Block or unblock a group from the home screen. The PIN is asked every time, and forgotten straight after.
+  function runInternet(w, node) {
+    var d = widgetDevs(w)[0], blocked = wBlocked(w);
+    if (!d) return toast('That internet group is gone. Pick another in Settings → Widgets.', true);
+    if (node.classList.contains('busy')) return;
+    lockAgain();
+    (blocked || w.pinBlock !== false ? askPin((blocked ? 'Unblock ' : 'Block ') + d.name + ': enter the PIN.') : Promise.resolve()).then(function () {
+      node.classList.add('busy'); toast((blocked ? 'Unblocking ' : 'Blocking ') + d.name + '…');
+      return act(d.id, 'power', blocked).then(function () { toast(d.name + (blocked ? ': internet is back on.' : ': internet is blocked.')); }, function () {});
+    }, function () {}).then(function () { node.classList.remove('busy'); lockAgain(); renderWidgets(); });
+  }
   function runWidget(w, node) {
     if (w.tap === 'scene') {
       node.classList.add('busy');
-      return api('POST', '/api/scenes/' + encodeURIComponent(w.scene) + '/run').then(function (r) { toast(r.scene || w.name); }, function (er) { if (!/locked/.test(er.message)) toast(er.message, true); }).then(function () { node.classList.remove('busy'); });
+      return api('POST', '/api/scenes/' + encodeURIComponent(w.scene) + '/run').then(function (r) { toast(r.scene || w.name); }, function (er) { if (!/locked/.test(er.message)) toast(er.message, true); }).then(function () { node.classList.remove('busy'); if (!settingsOpen()) lockAgain(); });
     }
     if (w.tap === 'page') return go(w.page);
     if (INFO[w.tap]) { var pg = { calendar: 'calendar', shopping: 'shopping', mail: 'mail' }[w.tap]; if (pg) go(pg); return; }
     if (w.tap === 'app') {
       return api('POST', '/api/app/launch', { id: w.app }).then(function (r) { if (r && r.ok === false) toast(r.reason === 'notinstalled' ? 'That app isn\'t installed on the tablet.' : 'Couldn\'t open the app.', true); }, function (er) { toast(er.message, true); });
     }
+    if (w.tap === 'internet') return runInternet(w, node);
     var devs = widgetDevs(w); if (!devs.length) return;
     var want = w.mode === 'on' ? true : w.mode === 'off' ? false : !devs.some(isOn);
     devs.forEach(function (d) { act(d.id, 'power', want).catch(function () {}); });
@@ -3969,8 +3985,16 @@
         return '<div class="set-row"><div><b>' + esc(w.icon) + ' ' + esc(w.name) + '</b><div class="muted small">' + (w.size === 's' ? 'Small' : w.size === 'm' ? 'Medium' : w.size === 'w' ? 'Wide' : 'Large') + ' · ' + esc(widgetSummary(w)) + '</div></div>' +
           '<div class="row"><button class="btn" data-w-edit="' + esc(w.id) + '">Edit</button><button class="btn danger" data-w-del="' + esc(w.id) + '">Delete</button></div></div>';
       }).join('');
+      // One tap makes a ready widget for each internet group and scene that has none yet.
+      var has = function (t, id) { return list.some(function (w) { return w.tap === t && (t === 'scene' ? w.scene === id : w.devices[0] === id); }); };
+      var quick = function (t, items, none) {
+        var left = items.filter(function (x) { return !has(t, x.id); });
+        return '<h3>' + (t === 'scene' ? 'Add a scene' : 'Add an internet group (block / unblock)') + '</h3>' + (left.length ? '<div class="row">' + left.map(function (x) { return '<button class="btn" data-w-quick="' + t + '" data-id="' + esc(x.id) + '" data-name="' + esc(x.name) + '">+ ' + esc(x.name) + '</button>'; }).join('') + '</div>' : '<div class="muted">' + (items.length ? 'All of them are on the home screen.' : none) + '</div>');
+      };
+      var more = quick('internet', inetGroups(), 'No internet groups yet: make one in Kids\' internet.') + (inetGroups().length && !(state.security && state.security.pin) ? '<div class="sub warn">No PIN is set, so anyone can unblock. Set one in Kids\' internet.</div>' : '') +
+        quick('scene', (state.automation && state.automation.scenes) || [], 'No scenes yet: make one with the clock button at the top.');
       return h + '<div class="row"><button class="btn primary" data-w-new>+ Create widget</button>' + (list.some(function (w) { return w.pos; }) ? ' <button class="btn" data-w-tidy>Put them back in rows</button>' : '') + '</div>' +
-        (list.length ? '<div class="sub">To move one: on the home screen, hold your finger on it for half a second, then drag it anywhere and let go.</div>' : '');
+        (list.length ? '<div class="sub">To move one: on the home screen, hold your finger on it for half a second, then drag it anywhere and let go.</div>' : '') + more;
     }
     var devs = visibleDevices().sort(function (a, b) { return a.name.localeCompare(b.name); });
     h += '<h3>' + (e._new ? 'New widget' : 'Edit widget') + '</h3>';
@@ -3990,6 +4014,10 @@
       h += '<div class="sub">Devices in this widget</div><div class="dev-pick">' + (devs.length ? devs.map(function (d) {
         return '<label class="check-inline"><input type="checkbox" data-w-dev="' + esc(d.id) + '"' + (e.devices.indexOf(d.id) >= 0 ? ' checked' : '') + '> ' + esc(d.name) + '</label>';
       }).join('') : '<div class="muted">No devices found yet.</div>') + '</div>';
+    } else if (e.tap === 'internet') {
+      var ig = inetGroups();
+      h += '<label class="block">Group<select id="wInet">' + (ig.length ? ig.map(function (x) { return opt(x.id, x.name, e.devices[0] || ig[0].id); }).join('') : '<option value="">No groups yet (make one in Kids\' internet)</option>') + '</select></label>' +
+        '<label class="check-inline"><input type="checkbox" id="wPinBlock"' + (e.pinBlock !== false ? ' checked' : '') + '> Ask for the PIN to block too (unblocking always asks)</label>';
     } else if (e.tap === 'scene') {
       var sc = (state.automation && state.automation.scenes) || [];
       h += '<label class="block">Scene<select id="wScene">' + (sc.length ? sc.map(function (x) { return opt(x.id, x.name, e.scene || sc[0].id); }).join('') : '<option value="">No scenes yet (make one in Devices → Scenes)</option>') + '</select></label>';
@@ -4004,6 +4032,7 @@
   function widgetSummary(w) {
     if (w.tap === 'scene') { var s = ((state.automation && state.automation.scenes) || []).filter(function (x) { return x.id === w.scene; })[0]; return 'runs ' + (s ? s.name : 'a scene'); }
     if (INFO[w.tap]) return (W_TYPES.filter(function (t) { return t[0] === w.tap; })[0] || [0, w.tap])[1];
+    if (w.tap === 'internet') return 'blocks / unblocks ' + ((widgetDevs(w)[0] || {}).name || 'a group that is gone');
     if (w.tap === 'app') return 'opens ' + w.app;
     if (w.tap === 'page') return 'opens ' + w.page;
     return (w.mode === 'toggle' ? 'toggles ' : w.mode === 'on' ? 'turns on ' : 'turns off ') + w.devices.length + ' device' + (w.devices.length === 1 ? '' : 's');
@@ -4014,6 +4043,7 @@
     if ($('wName')) e.name = $('wName').value;
     if ($('wOpacity')) e.style = { bg: e.style.bg, opacity: Number($('wOpacity').value) / 100, text: $('wText').value, round: $('wRound').value, label: $('wLabel').checked, icon: $('wShowIcon').checked, glow: $('wGlow').checked };
     if ($('wMode')) e.mode = $('wMode').value;
+    if ($('wInet')) { e.devices = $('wInet').value ? [$('wInet').value] : []; e.pinBlock = $('wPinBlock').checked; }
     if ($('wScene')) e.scene = $('wScene').value;
     if ($('wApp')) e.app = $('wApp').value;
     if ($('wPage')) e.page = $('wPage').value;
@@ -4024,6 +4054,11 @@
     var b = ev.target.closest('button'); if (!b || state.setTab !== 'widgets') return;
     var v, e = state.wEdit, list = (state.settings.widgets || []).slice();
     if (b.hasAttribute('data-w-tidy')) return saveWidgets(list.map(function (x) { var o = Object.assign({}, x); delete o.pos; return o; }), 'Widgets are back in rows').then(renderSettings);
+    if ((v = b.getAttribute('data-w-quick'))) {
+      var nw = Object.assign(newWidget(), { name: b.getAttribute('data-name').slice(0, 30), icon: v === 'scene' ? '🎬' : '🌐', tap: v }); delete nw._new;
+      if (v === 'scene') nw.scene = b.getAttribute('data-id'); else { nw.devices = [b.getAttribute('data-id')]; nw.pinBlock = true; }
+      return saveWidgets(list.concat([nw]), nw.name + ' is on the home screen.').then(renderSettings);
+    }
     if (b.hasAttribute('data-w-new')) { state.wEdit = newWidget(); return renderSettings(); }
     if ((v = b.getAttribute('data-w-edit'))) { var w = list.filter(function (x) { return x.id === v; })[0]; if (w) { state.wEdit = JSON.parse(JSON.stringify(w)); renderSettings(); } return; }
     if ((v = b.getAttribute('data-w-del'))) { if (!confirm('Delete this widget?')) return; return saveWidgets(list.filter(function (x) { return x.id !== v; }), 'Widget deleted').then(renderSettings); }
@@ -4036,6 +4071,7 @@
       wSync();
       if (!e.name.trim()) return toast('Give the widget a name', true);
       if (e.tap === 'devices' && !e.devices.length) return toast('Tick at least one device', true);
+      if (e.tap === 'internet' && !e.devices.length) return toast('Make an internet group first', true);
       if (e.tap === 'scene' && !e.scene) return toast('Pick a scene', true);
       var out = JSON.parse(JSON.stringify(e)); delete out._new;
       var i = -1; list.forEach(function (x, k) { if (x.id === out.id) i = k; });
@@ -4051,7 +4087,7 @@
     if (/^w(Name|Opacity)$/.test(ev.target.id)) wPreview();
   });
   $('setBody').addEventListener('change', function (ev) {
-    if (ev.target.id === 'wTap' && state.wEdit) { wSync(); state.wEdit.tap = ev.target.value; renderSettings(); }
+    if (ev.target.id === 'wTap' && state.wEdit) { wSync(); state.wEdit.tap = ev.target.value; if (ev.target.value === 'internet' || state.wEdit.devices.some(function (x) { return (state.devices[x] || {}).kind === 'internet'; })) state.wEdit.devices = []; renderSettings(); }
     else if (state.wEdit && /^w(Text|Round|Label|ShowIcon|Glow|Mode)$/.test(ev.target.id)) wPreview();
     if (ev.target.id === 'wBgCustom') renderSettings();
   });
