@@ -1837,3 +1837,15 @@ body:not(.night) .menu-card { background: #f4f5fb; }
   .sheet.wx-full .wx-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; border-radius: 14px; } .sheet.wx-full .wx-tabs button { flex: none; padding: 7px 13px; font-size: 14px; }
   .wx-days button { flex-basis: 84px; padding: 6px 4px; } .wx-days b { font-size: 17px; } .wx-days span, .wx-days small { font-size: 12px; } .wx-says { font-size: 15px; padding: 9px 13px; margin-top: 8px; }
 }
+/* Windows over a page are solid: the page behind made them hard to read. */
+body.night .sheet:not(.wx-full) > .sheet-card { background: linear-gradient(165deg, #251f5e, #0f1334); }
+body:not(.night) .sheet:not(.wx-full) > .sheet-card { background: #f4f5fb; }
+@media (max-width: 700px) {
+  .rs-main .rh-title { font-size: 38px; margin-top: 10px; letter-spacing: -1px; }
+  .drawer-grip { width: 120px; }
+}
+@media (max-width: 700px) and (orientation: portrait) { /* cameras one above the other, each the width of the phone */
+  .cam-wall { grid-template-columns: 1fr !important; grid-template-rows: none !important; grid-auto-rows: minmax(210px, 1fr); overflow-y: auto; }
+  .cam-wall > * { grid-row: auto !important; grid-column: 1 !important; min-height: 0; }
+  .cam-wall > .cam-small { position: relative; left: auto; bottom: auto; width: auto; aspect-ratio: auto; } .cam-wall > .cam-new { height: 74px; align-self: start; }
+}
