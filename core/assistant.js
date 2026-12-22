@@ -403,7 +403,7 @@ class Assistant {
       ', ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ' (day ' + now.getDay() + ')');
     lines.push('', 'Devices:');
     for (const d of this.registry.list()) {
-      if (d.adapter === 'unknown' || d.kind === 'bridge' || d.hidden) continue;
+      if (d.adapter === 'unknown' || d.kind === 'bridge' || d.hidden || (this.registry.twinOf && this.registry.twinOf(d))) continue;
       const s = d.state || {};
       const st = {};
       for (const k of ['on', 'brightness', 'color', 'effect', 'volume', 'playing', 'nowPlaying', 'mode', 'modeName', 'targetTemperature',

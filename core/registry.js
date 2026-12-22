@@ -145,7 +145,18 @@ class Registry extends EventEmitter {
       (KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)) || a.name.localeCompare(b.name));
   }
 
+  // A TV with Google Cast built in answers twice: as itself (with a remote) and as a cast player (volume only). Resolves the TV's id
+  // when this is that second copy, so it's only shown once. Matched by address, or by the same name in the same room (Wi-Fi and cable).
+  twinOf(dev) {
+    if (dev.adapter !== 'chromecast') return null;
+    const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const tv = Array.from(this.devices.values()).find((d) => d.kind === 'tv' && d.adapter !== 'chromecast' && !d.hidden && !d.needs &&
+      ((d.ip && d.ip === dev.ip) || (norm(d.name) && norm(d.name) === norm(dev.name) && (!d.room || !dev.room || d.room === dev.room))));
+    return tv ? tv.id : null;
+  }
+
   publicView(dev) {
+    const twin = this.twinOf(dev);
     const adapter = this.adapters[dev.adapter] || {};
     let state = dev.state, caps = dev.caps;
     // Every colour light also gets the hub's own effects (core/fx.js).
@@ -155,10 +166,10 @@ class Registry extends EventEmitter {
       const cur = this.fx.current(dev.id);
       if (cur) state.effect = cur;
     }
-    if (dev.kind === 'light' && state && (state.effect || state.palette)) state = Object.assign({}, state, { palette: palette.of(dev, state, this.tree) });
+    if (dev.kind === 'light' && state && (state.effect || state.palette || dev.adapter === 'twinkly')) state = Object.assign({}, state, { palette: palette.of(dev, state, this.tree) });
     return {
       id: dev.id, adapter: dev.adapter, brand: adapter.label || dev.adapter, kind: dev.kind, ip: dev.ip,
-      name: dev.name, defaultName: dev.defaultName, room: dev.room, hidden: dev.hidden,
+      name: dev.name, defaultName: dev.defaultName, room: dev.room, hidden: dev.hidden || !!twin, twin: twin || undefined,
       parentId: dev.parentId, caps, state, online: dev.online, needs: dev.needs,
       error: dev.error, info: dev.info, lastSeen: dev.lastSeen, help: adapter.help || null, fields: adapter.fields || null,
     };

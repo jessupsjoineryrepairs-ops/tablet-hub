@@ -205,7 +205,7 @@ class Voice extends EventEmitter {
   context() {
     const db = store.load();
     const devices = this.registry.list().filter((d) => d.adapter !== 'unknown').map((d) => ({
-      id: d.id, name: d.name, kind: d.kind, room: d.room, hidden: d.hidden, needs: d.needs, caps: d.caps, state: d.state || {}, info: d.info || {},
+      id: d.id, name: d.name, kind: d.kind, room: d.room, hidden: d.hidden || !!(this.registry.twinOf && this.registry.twinOf(d)), needs: d.needs, caps: d.caps, state: d.state || {}, info: d.info || {},
       brand: (this.registry.adapters[d.adapter] || {}).label || d.adapter,
     }));
     return {
