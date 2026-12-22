@@ -17,7 +17,7 @@
     metservice: { site: 'metservice', title: 'MetService', icon: '☁', color: '#0072bc', open: function () { launch('metservice'); } },
     netflix: { site: 'netflix', title: 'Netflix', icon: 'N', color: '#e50914', open: function () { launch('netflix'); } },
     calc: { title: 'Calculator', icon: '＝', color: '#546e7a', open: function () { app('Calculator', calcHtml(), calcInit); } },
-    timer: { title: 'Timer', icon: '⏱', color: '#fb8c00', open: function () { app('Timer', timerHtml(), timerInit); } },
+    timer: { title: 'Timer', icon: '⏱', color: '#6d5ef0', open: function () { app('Timer', timerHtml(), timerInit); } },
     notes: { title: 'Notes', icon: '✎', color: '#fbc02d', open: function () { app('Notes', notesHtml(), notesInit); } },
     convert: { title: 'Converter', icon: '⇄', color: '#8e24aa', open: function () { app('Unit converter', convHtml(), convInit); } },
     clock: { title: 'Big clock', icon: '◷', color: '#3949ab', open: function () { app('', clockHtml(), clockInit, 'clock'); } },

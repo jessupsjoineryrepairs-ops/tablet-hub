@@ -556,8 +556,8 @@ class Voice extends EventEmitter {
         return { ok: true, reply: 'Say "Hey ' + settings().name + '" and then things like: ' + sayList(ex.map((x) => '"' + x + '"')) + '.' };
       }
       case 'timer_set': {
-        const t = this.timers.add(it.seconds, it.label);
-        return { ok: true, reply: (it.label ? 'Okay, ' + it.label + ' timer' : 'Timer') + ' set for ' + sayDuration(t.seconds) + '.' };
+        this.timers.add(it.seconds, it.label);
+        return { ok: true, reply: 'Timer set.' }; // how long is on the screen
       }
       case 'timer_cancel': {
         const n = this.timers.cancel(it.all ? 'all' : it.label);

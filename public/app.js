@@ -1784,36 +1784,56 @@
   }
   var RING_C = 2 * Math.PI * 44;
   function ringOffset(left, total) { return (RING_C * (1 - Math.max(0, Math.min(1, left / Math.max(1, total * 1000))))).toFixed(1); }
+  // A new timer fills the wall tablet's screen; "Hide" shrinks it to a ring in the corner, and tapping a ring makes it big again.
+  // Phones only show the ring until it's tapped. "Turn the TV off in 10 minutes" stays a ring: it's a plan, not a countdown to watch.
+  var tfPick = null, tfHidden = [];
+  try { tfHidden = JSON.parse(sessionStorage.getItem('hubTimerHide') || '[]'); } catch (e) {}
+  function hideTimers(ids) { tfHidden = ids; try { sessionStorage.setItem('hubTimerHide', JSON.stringify(ids)); } catch (e) {} }
+  function bigTimer() {
+    var list = state.timers || [], picked = list.filter(function (t) { return t.id === tfPick; })[0];
+    if (picked) return picked;
+    if (!isWall()) return null;
+    return list.filter(function (t) { return !t.action && tfHidden.indexOf(t.id) < 0; }).sort(function (a, b) { return a.endsAt - b.endsAt; })[0] || null;
+  }
+  function timerRingHtml(t, big) {
+    var left = t.endsAt - Date.now(), total = t.seconds || 60, dash = 'cx="50" cy="50" r="44" transform="rotate(-90 50 50)" stroke-dasharray="' + RING_C.toFixed(1) + '" stroke-dashoffset="' + ringOffset(left, total) + '"';
+    return '<' + (big ? 'div' : 'button') + ' class="t-ring' + (big ? ' big' : '') + (left < 10000 ? ' soon' : '') + '"' + (big ? '' : ' data-timer-open="' + esc(t.id) + '" aria-label="Show this timer"') + ' data-t-end="' + t.endsAt + '" data-t-total="' + total + '">' +
+      '<svg viewBox="0 0 100 100"><defs><linearGradient id="tg' + (big ? 'b' : '') + esc(t.id) + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5cc8ff"/><stop offset=".5" stop-color="#8b7cff"/><stop offset="1" stop-color="#c77dff"/></linearGradient></defs>' +
+      '<circle class="tr-bg" cx="50" cy="50" r="44"></circle>' + (big ? '<circle class="tr-halo wide" ' + dash + '></circle><circle class="tr-halo" ' + dash + '></circle>' : '') +
+      '<circle class="tr-fg" style="stroke:url(#tg' + (big ? 'b' : '') + esc(t.id) + ')" ' + dash + '></circle></svg>' +
+      '<span class="tr-mid"><b' + (left >= 3600000 ? ' class="long"' : '') + '>' + fmtLeft(left) + '</b>' + (t.label ? '<span>' + esc(t.label) + '</span>' : '') + '</span></' + (big ? 'div' : 'button') + '>';
+  }
   function renderTimers() {
-    var el = $('timerDock'), list = state.timers || [];
-    if (!list.length) { el.className = 'timer-dock hidden'; el.innerHTML = ''; return; }
-    el.className = 'timer-dock';
-    el.innerHTML = list.map(function (t) {
-      var left = t.endsAt - Date.now();
-      return '<div class="t-ring' + (left < 10000 ? ' soon' : '') + '" data-timer-x="' + esc(t.id) + '" data-t-end="' + t.endsAt + '" data-t-total="' + (t.seconds || 60) + '">' +
-        '<svg viewBox="0 0 100 100"><circle class="tr-bg" cx="50" cy="50" r="44"></circle><circle class="tr-fg" cx="50" cy="50" r="44" transform="rotate(-90 50 50)" stroke-dasharray="' + RING_C.toFixed(1) + '" stroke-dashoffset="' + ringOffset(left, t.seconds || 60) + '"></circle></svg>' +
-        '<div class="tr-mid"><b>' + fmtLeft(left) + '</b>' + (t.label ? '<span>' + esc(t.label) + '</span>' : '') + '</div>' +
-        '</div>';
-    }).join('');
+    var el = $('timerDock'), full = $('timerFull'), list = state.timers || [], big = bigTimer(), rest = list.filter(function (t) { return t !== big; });
+    el.className = 'timer-dock' + (rest.length && !big ? '' : ' hidden');
+    el.innerHTML = big ? '' : rest.map(function (t) { return timerRingHtml(t); }).join('');
+    full.className = 'timer-full' + (big ? '' : ' hidden');
+    full.innerHTML = !big ? '' : '<div class="tf-glow"></div><div class="tf-said">' + (big.action ? 'Coming up' : 'Timer set') + '</div>' + timerRingHtml(big, true) +
+      (rest.length ? '<div class="tf-rest">' + rest.map(function (t) { return timerRingHtml(t); }).join('') + '</div>' : '') +
+      '<div class="tf-btns"><button class="btn big" data-timer-hide>Hide</button><button class="btn big" data-timer-x="' + esc(big.id) + '">Cancel timer</button></div>';
   }
   setInterval(function () {
-    var bs = $('timerDock').querySelectorAll('[data-t-end]');
+    var bs = document.querySelectorAll('#timerDock [data-t-end], #timerFull [data-t-end]');
     for (var i = 0; i < bs.length; i++) {
-      var left = Number(bs[i].getAttribute('data-t-end')) - Date.now();
-      bs[i].querySelector('b').textContent = fmtLeft(left);
-      bs[i].querySelector('.tr-fg').setAttribute('stroke-dashoffset', ringOffset(left, Number(bs[i].getAttribute('data-t-total'))));
+      var left = Number(bs[i].getAttribute('data-t-end')) - Date.now(), off = ringOffset(left, Number(bs[i].getAttribute('data-t-total'))), b = bs[i].querySelector('b');
+      b.textContent = fmtLeft(left); b.className = left >= 3600000 ? 'long' : '';
+      bs[i].querySelectorAll('.tr-fg, .tr-halo').forEach(function (c) { c.setAttribute('stroke-dashoffset', off); });
       bs[i].classList.toggle('soon', left < 10000);
     }
   }, 1000);
-  $('timerDock').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-timer-x]');
-    if (b) api('POST', '/api/timers/cancel', { id: b.getAttribute('data-timer-x') }).catch(function () {});
-  });
+  function timerTap(e) {
+    var x = e.target.closest('[data-timer-x]'), o = e.target.closest('[data-timer-open]');
+    if (x) return api('POST', '/api/timers/cancel', { id: x.getAttribute('data-timer-x') }).catch(function () {});
+    if (o) { tfPick = o.getAttribute('data-timer-open'); hideTimers(tfHidden.filter(function (id) { return id !== tfPick; })); return renderTimers(); }
+    if (e.target.closest('[data-timer-hide]')) { tfPick = null; hideTimers((state.timers || []).map(function (t) { return t.id; })); renderTimers(); }
+  }
+  $('timerDock').addEventListener('click', timerTap);
+  $('timerFull').addEventListener('click', timerTap);
   function timerRang(t) {
     timerAlert = t;
     wakeUp();
     $('timerDone').className = 'timer-done';
-    $('timerDone').innerHTML = '<h2>' + (t.label ? esc(t.label) + ' timer' : 'Timer') + ' done</h2><div>' + esc(t.said) + '</div><button class="btn primary big" data-timer-ok>Stop</button>';
+    $('timerDone').innerHTML = '<div class="tf-glow"></div><h2>' + (t.label ? esc(t.label) + ' timer' : 'Timer') + ' done</h2><div class="td-said">' + esc(t.said) + '</div><button class="btn primary big" data-timer-ok>Stop</button>';
     clearInterval(timerRing);
     var pick = nextChime();
     if (t.chime) pick = Object.assign({}, pick, { url: '/api/chime/' + t.chime + '.wav' });
@@ -1827,8 +1847,6 @@
     var ok = ring(); timerRing = setInterval(ring, 5200);
     if (!t.hubSound) api('POST', '/api/timers/ring', {}).catch(function () {}); // the hub missed it: ask it to play now
     ringBlocked = !ok ? pick : null;
-    
-    speak('Your ' + (t.label ? t.label + ' ' : '') + 'timer is done.');
     setTimeout(function () { if (timerAlert === t) stopTimerRing(); }, 30000); // gone by itself after 30 seconds
   }
   // The sound a finished timer makes: a gentle two-note chime, and in December a festive little tune with

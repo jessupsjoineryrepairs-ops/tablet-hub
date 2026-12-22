@@ -1467,20 +1467,40 @@ body #pg-home #weatherCard.card.glass.weather-card, body.night #pg-home #weather
 .st-rain i { will-change: transform; }
 .sheet.wx-full .wx-chart { max-height: 40vh; }
 
-/* Timers: a round countdown ring, bottom left (no blur or glow: light on the tablet). */
+/* Timers: a round countdown ring, bottom left, or filling the screen (.timer-full). */
 .timer-dock { flex-direction: row; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
 body.on-home .timer-dock { top: auto; bottom: 72px; left: 24px; }
 .t-ring { position: relative; width: 150px; height: 150px; color: #fff; background: rgba(16,20,52,.85); border-radius: 50%; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
 body.on-home .t-ring { width: 210px; height: 210px; }
 .t-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .t-ring .tr-bg { fill: none; stroke: rgba(255,255,255,.16); stroke-width: 7; }
-.t-ring .tr-fg { fill: none; stroke: #8ab4f8; stroke-width: 7; stroke-linecap: round; }
-.t-ring.soon .tr-fg { stroke: #ffcf66; }
+.t-ring .tr-fg { fill: none; stroke: #8b7cff; stroke-width: 7; stroke-linecap: round; }
 .t-ring .tr-mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .t-ring .tr-mid b { font-size: 34px; font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: -1px; }
 body.on-home .t-ring .tr-mid b { font-size: 48px; }
 .t-ring .tr-mid span { font-size: 14px; font-weight: 700; opacity: .8; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.t-ring { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.t-ring { cursor: pointer; -webkit-tap-highlight-color: transparent; border: 0; padding: 0; font: inherit; }
+/* Full screen. The glow is plain gradients and see-through strokes, and only its opacity moves: blur filters are too slow on the tablet. */
+.timer-full { position: fixed; inset: 0; z-index: 54; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; color: #fff; overflow: hidden; background: radial-gradient(120% 90% at 50% 110%, #2a1f7a, transparent 60%), radial-gradient(90% 70% at 50% -10%, #17307c, transparent 60%), #080b24; animation: tfin .35s ease-out; }
+.timer-full.hidden { display: none; }
+@keyframes tfin { from { opacity: 0; } to { opacity: 1; } }
+.tf-glow { position: absolute; left: 50%; top: 50%; width: 150vmin; height: 150vmin; margin: -75vmin 0 0 -75vmin; border-radius: 50%; pointer-events: none; background: radial-gradient(circle closest-side, rgba(124,104,255,.6), rgba(92,140,255,.26) 48%, transparent); animation: tfglow 4s ease-in-out infinite alternate; will-change: opacity; }
+@keyframes tfglow { from { opacity: .55; } to { opacity: 1; } }
+.timer-full > *:not(.tf-glow) { position: relative; }
+.tf-said { font-size: clamp(22px, 4vmin, 38px); font-weight: 600; letter-spacing: .02em; text-shadow: 0 0 24px rgba(139,124,255,.9); }
+.timer-full .t-ring.big { width: min(64vh, 82vw); height: min(64vh, 82vw); flex: none; cursor: default; background: radial-gradient(circle, rgba(10,13,44,.92) 55%, rgba(30,28,96,.75)); box-shadow: 0 0 60px rgba(109,94,240,.55), inset 0 0 50px rgba(109,94,240,.35); }
+.t-ring.big .tr-bg { stroke: rgba(160,150,255,.16); stroke-width: 4; } .t-ring.big .tr-fg { stroke-width: 4; }
+.t-ring .tr-halo { fill: none; stroke: #8b7cff; stroke-width: 7; stroke-linecap: round; opacity: .32; } .t-ring .tr-halo.wide { stroke-width: 11; opacity: .16; }
+.timer-full .t-ring.big .tr-mid b { font-size: min(19vh, 24vw); line-height: 1; font-weight: 200; letter-spacing: -.03em; text-shadow: 0 0 34px rgba(139,124,255,.85); } .timer-full .t-ring.big .tr-mid b.long { font-size: min(14vh, 18vw); }
+.timer-full .t-ring.big .tr-mid > span { font-size: min(4vh, 6vw); margin-top: 1vh; text-transform: capitalize; }
+.t-ring.big.soon .tr-mid b { animation: pulse 1s infinite; } .t-ring.big.soon .tr-halo { opacity: .6; }
+.tf-btns { display: flex; gap: 16px; } .tf-btns .btn { min-width: 150px; color: #fff; background: rgba(139,124,255,.18); border: 1px solid rgba(160,150,255,.45); }
+.timer-full .tf-rest { position: absolute; right: 24px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 12px; } .timer-full .tf-rest .t-ring { width: 120px; height: 120px; } .timer-full .tf-rest .t-ring .tr-mid b { font-size: 28px; } .timer-full .tf-rest .t-ring .tr-mid b.long { font-size: 22px; }
+body .timer-dock .t-ring .tr-mid b.long { font-size: 28px; } body.on-home .timer-dock .t-ring .tr-mid b.long { font-size: 40px; }
+@media (orientation: portrait) { .timer-full .tf-rest { position: relative; right: auto; top: auto; transform: none; flex-direction: row; flex-wrap: wrap; justify-content: center; } }
+.timer-done { background: radial-gradient(120% 90% at 50% 110%, #2a1f7a, transparent 60%), #080b24; } .timer-done > *:not(.tf-glow) { position: relative; } .timer-done .tf-glow { animation-duration: 1s; margin-bottom: 0; }
+.timer-done h2::first-letter { text-transform: uppercase; }
+.timer-done h2 { font-size: clamp(48px, 13vmin, 120px); font-weight: 200; text-shadow: 0 0 40px rgba(139,124,255,.9); }
 
 /* Sun and moon: the bottom-right tile split in half */
 .st-sunmoon { grid-column: 3 / 5; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; min-height: 0; }
