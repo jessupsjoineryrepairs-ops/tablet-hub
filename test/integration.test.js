@@ -303,6 +303,14 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     cloud.ignoreMoves = true;
     assert.strictEqual((await act('eero-account', 'moveClient', { mac: mac(2), groupId: tile.id.replace('eerogroup-', '') })).ok, false);
     cloud.ignoreMoves = false;
+    // Names: the newest one wins, wherever it was typed, even after eero turned down the hub's.
+    const named = async () => { await act('eero-account', 'sync'); return (await j('GET', '/api/state')).devices.find((d) => d.id === 'eero-account').state.clients.find((c) => c.mac === mac(1)).name; };
+    cloud.ignoreNames = true; await act('eero-account', 'renameClient', { mac: mac(1), name: 'Hub name' });
+    assert.strictEqual(await named(), 'Hub name');
+    cloud.ignoreNames = false; cloud.clients[0].nickname = 'Eero name'; assert.strictEqual(await named(), 'Eero name');
+    await act('eero-account', 'renameClient', { mac: mac(1), name: 'Hub again' });
+    assert.deepStrictEqual([await named(), cloud.clients[0].nickname], ['Hub again', 'Hub again']);
+    cloud.clients[0].nickname = 'Eero again'; assert.strictEqual(await named(), 'Eero again');
     // Back to how the tests after this one expect it.
     await act('eero-account', 'deleteGroup', kids.id);
     assert.deepStrictEqual(inEero(), [['Samuel', '']], 'deleted in eero too');
