@@ -38,7 +38,7 @@ class Weather extends EventEmitter {
     this.timer = null;
     this.lastForecast = 0;
     this.hist = []; this.histDay = ''; this.lastHist = 0; this.live = [];
-    this.hourly = null; this.lastHourly = 0;
+    this.hourly = null; this.lastHourly = 0; this.past = new Map();
     this.console = new (require('./console').Console)(this, settings);
     this.local = null; this.localAt = 0; this.localEmit = 0; this.win = null; this.lastLocalPt = 0;
     // Readings taken so far today survive a hub restart (each update restarts it), so "peak" isn't just "now".
@@ -68,12 +68,48 @@ class Weather extends EventEmitter {
       const r = await net.request('GET', API + '/v2/pws/history/all?numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + '&date=' + day + q, { timeout: 15000 });
       this.histStatus = r.status;
       if (r.status !== 200) return;
-      const key = UNIT_KEY[s.units];
-      this.hist = (JSON.parse(r.body).observations || []).map((o) => {
-        const u = o[key] || {};
-        return { t: Date.parse(o.obsTimeUtc), temp: u.tempAvg, wind: u.windspeedAvg, gust: u.windgustHigh, rain: u.precipTotal, rate: u.precipRate, hum: o.humidityAvg, press: u.pressureMax, dew: u.dewptAvg, uv: o.uvHigh, solar: o.solarRadiationHigh };
-      }).filter((p) => p.t);
+      this.hist = this.readings(r.body, UNIT_KEY[s.units]);
     } catch (e) { /* the charts still fill in from live readings */ }
+  }
+
+  readings(body, key) {
+    return (JSON.parse(body).observations || []).map((o) => {
+      const u = o[key] || {};
+      return { t: Date.parse(o.obsTimeUtc), temp: u.tempAvg, wind: u.windspeedAvg, gust: u.windgustHigh, rain: u.precipTotal, rate: u.precipRate, hum: o.humidityAvg, press: u.pressureMax, dew: u.dewptAvg, uv: o.uvHigh, solar: o.solarRadiationHigh };
+    }).filter((p) => p.t);
+  }
+
+  // One finished day's readings (YYYYMMDD). They don't change any more, so each day is fetched once and kept.
+  async pastDay(day) {
+    const s = settings(), id = s.stationId + '|' + s.units + '|' + day, kept = this.past.get(id);
+    if (kept) return kept;
+    if (!s.stationId || !s.apiKey) return [];
+    const ask = net.request('GET', API + '/v2/pws/history/all?format=json&numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + '&date=' + day + '&units=' + s.units + '&apiKey=' + encodeURIComponent(s.apiKey), { timeout: 15000 }).then((r) => {
+      if (r.status === 204) return [];
+      if (r.status !== 200) throw new Error('Weather Underground said ' + r.status);
+      return this.readings(r.body, UNIT_KEY[s.units]);
+    });
+    this.past.set(id, ask);
+    if (this.past.size > 24) this.past.delete(this.past.keys().next().value);
+    ask.then((pts) => { if (!pts.length) setTimeout(() => this.past.delete(id), 30 * 60000).unref(); }, () => this.past.delete(id)); // ask again later
+    return ask;
+  }
+
+  // The six days before today, newest first, each with its highest and lowest readings and when they happened.
+  async pastDays() {
+    const n = new Date(), days = [];
+    for (let i = 1; i <= 6; i++) { const d = new Date(n.getFullYear(), n.getMonth(), n.getDate() - i); days.push(d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0')); }
+    return Promise.all(days.map(async (day) => {
+      const out = { day, top: {}, low: {} };
+      try {
+        for (const p of await this.pastDay(day)) for (const k of Object.keys(p)) {
+          if (k === 't' || typeof p[k] !== 'number') continue;
+          if (!out.top[k] || p[k] > out.top[k].v) out.top[k] = { v: p[k], t: p.t };
+          if (!out.low[k] || p[k] < out.low[k].v) out.low[k] = { v: p[k], t: p.t };
+        }
+      } catch (e) { out.failed = true; }
+      return out;
+    }));
   }
 
   // Today's hourly forecast, so the detail view can show the forecast peak alongside what the station recorded.

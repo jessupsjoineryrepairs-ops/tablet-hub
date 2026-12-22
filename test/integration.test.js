@@ -437,6 +437,12 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.strictEqual(s.weather.data.forecast.high, 23);
     assert.strictEqual(s.weather.data.forecast.days.length, 5);
     assert.strictEqual(s.weatherSettings.stationId, 'IHOLMAN12');
+    const days = (await j('GET', '/api/weather/days')).days, y = new Date(); y.setDate(y.getDate() - 1);
+    assert.strictEqual(days.length, 6);
+    assert.strictEqual(days[0].day.slice(6), String(y.getDate()).padStart(2, '0'), 'yesterday first');
+    assert.strictEqual(days[0].top.gust.v, 40 + y.getDate());
+    const at = new Date(days[0].top.gust.t); assert.deepStrictEqual([at.getDate(), at.getHours(), at.getMinutes()], [y.getDate(), 15, 40]);
+    assert.strictEqual((await j('GET', '/api/weather/history/' + days[0].day)).points.length, 288);
     assert.ok(!JSON.stringify(s).includes('wu-key'), 'API key not sent to the dashboard');
   });
 

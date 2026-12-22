@@ -737,6 +737,9 @@ const server = http.createServer(async (req, res) => {
         res.end(data);
       });
     }
+    if (p === '/api/weather/days') return send(res, 200, { days: await weather.pastDays() });
+    m = /^\/api\/weather\/history\/(\d{8})$/.exec(p);
+    if (m) { try { return send(res, 200, { day: m[1], points: await weather.pastDay(m[1]) }); } catch (e) { return send(res, 502, { error: e.message }); } }
     if (p === '/api/weather/history') return send(res, 200, weather.historyView());
     m = /^\/api\/photos\/(add|remove|settings|sync)$/.exec(p);
     if (m && req.method === 'POST') {
