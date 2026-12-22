@@ -129,7 +129,7 @@ async function handle(client, assistant, voice) {
   const a = (store.load().assistant || {});
   const key = a.geminiKey;
   const send = (o) => { if (client.readyState === 1) client.send(JSON.stringify(o)); };
-  if (!key) { send({ type: 'error', error: 'Nova needs the free Gemini key (Settings → Assistant).', fatal: true }); return client.close(); }
+  if (!key) { send({ type: 'error', error: 'Nova needs the free Gemini key (Settings → Nova → Keys and set-up).', fatal: true }); return client.close(); }
 
   const name = ((store.load().voice || {}).name) || 'Nova';
   // Keep what the tablet sends while things are being set up: it includes the words said in the same breath as the wake word.

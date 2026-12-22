@@ -377,7 +377,7 @@ class Assistant {
   _client() {
     const key = settings().apiKey;
     if (this.provider() === 'gemini') {
-      if (!settings().geminiKey) throw new Error('Nova\'s brain needs a free Gemini API key. Settings → Assistant explains how to get one in a minute.');
+      if (!settings().geminiKey) throw new Error('Nova\'s brain needs a free Gemini API key. Settings → Nova → Keys and set-up explains how to get one in a minute.');
       return null;
     }
     if (!key) throw new Error('Add a Gemini key in Settings → Assistant first.');

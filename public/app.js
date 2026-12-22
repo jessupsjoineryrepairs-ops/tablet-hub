@@ -893,7 +893,7 @@
   function syncHtml() {
     var bs = (state.devices['eero-account'] || {}).state || {};
     if (!bs.clients) return '';
-    return '<h3>New devices</h3><div class="sub">' + (bs.guard ? (state.security && state.security.pin ? bs.blind ? '⚠ Not working right now: the hub can\'t tell which device on the list is this tablet, so it blocks nothing new in case it blocks itself.' : '✓ On. A device the hub hasn\'t seen before is blocked until you allow it with the PIN, so changing a phone\'s Wi-Fi address doesn\'t get past a block. Visitors need allowing too.' : '⚠ This needs a PIN. Set one below and it starts.') : 'Off. New devices can use the internet straight away.') + '</div>' +
+    return '<h3>New devices</h3><div class="' + (bs.guard && (bs.blind || !(state.security && state.security.pin)) ? 'error' : 'sub') + '">' + (bs.guard ? (state.security && state.security.pin ? bs.blind ? '⚠ Not working right now: the hub can\'t tell which device on the list is this tablet, so it blocks nothing new in case it blocks itself.' : '✓ On. A device the hub hasn\'t seen before is blocked until you allow it with the PIN, so changing a phone\'s Wi-Fi address doesn\'t get past a block. Visitors need allowing too.' : '⚠ This needs a PIN. Set one below and it starts.') : 'Off. New devices can use the internet straight away.') + '</div>' +
       '<div class="row"><button class="btn' + (bs.guard ? '' : ' primary') + '" data-act="grpGuard" data-val="' + (bs.guard ? '0' : '1') + '">' + (bs.guard ? 'Stop blocking new devices' : 'Block new devices until I allow them') + '</button></div>' +
       '<h3>Same groups as the eero app</h3><div class="sub">' + (bs.sync ? '✓ On. Groups, names and blocking are the same here and in the eero app, whichever one you change.' : 'Off. Blocked devices and names already match the eero app, but the groups are only on this hub.') + '</div>' +
       '<div class="row"><button class="btn' + (bs.sync ? '' : ' primary') + '" data-act="grpSync" data-val="' + (bs.sync ? '0' : '1') + '">' + (bs.sync ? 'Stop matching groups' : 'Match groups with the eero app') + '</button></div>';
@@ -1590,7 +1590,7 @@
       onWake: function (w) {
         if (!(w && w.button)) wokeNow();
         wakeUp(); chirp(); pill('listen', '', 9000); if (HubVoice.note) HubVoice.note('wake');
-        if (!liveOn() && HubVoice.note) HubVoice.note('live voice not used: ' + (!(state.assistant && state.assistant.geminiKey) ? 'no Gemini key' : state.assistant.liveVoice === false ? 'switched off in Settings, Assistant' : (window.NovaLive && NovaLive.why()) || 'not available'));
+        if (!liveOn() && HubVoice.note) HubVoice.note('live voice not used: ' + (!(state.assistant && state.assistant.geminiKey) ? 'no Gemini key' : state.assistant.liveVoice === false ? 'switched off in Settings' : (window.NovaLive && NovaLive.why()) || 'not available'));
         if (!liveOn() || NovaLive.active()) return;
         // Natural live conversation with Gemini; if it can't start, the older listen-then-answer path carries on.
         var started = NovaLive.begin({
@@ -1675,8 +1675,8 @@
   // ======================================================================
   var PAGES = ['home', 'cameras', 'rooms', 'calendar', 'mail', 'shopping'];
   var TITLES = { home: 'Home', cameras: 'Cameras', rooms: 'Rooms', calendar: 'Calendar', mail: 'Email', shopping: 'Shopping list' };
-  // Pages and Settings tabs added by media.js (Music, YouTube): name -> function that draws it.
-  var EXTRA_PAGE = {}, EXTRA_SET = {};
+  // Pages added by media.js (Music, YouTube): name -> function that draws it.
+  var EXTRA_PAGE = {};
   function go(page) {
     if (PAGES.indexOf(page) < 0) return;
     if (page === state.page) {
@@ -2450,7 +2450,7 @@
       box('RAIN TODAY', '<div class="st-big sm blue">' + r1(wd.rainToday) + '<small>' + esc(u.rain || '') + '</small></div><div class="st-sub">' + (wd.rainRate ? 'Raining now: ' + r1(wd.rainRate) + ' ' + esc(u.rain || '') + '/h' : 'Dry now') + '</div>', '') +
       '<div class="st-sunmoon">' + sunBox(sun, now, wd) + moonBox(now, wd) + '</div>' + strip +
       '</div>';
-    return h + g + '<div class="st-note">' + (wd.live ? '● Live from the console' : 'From Weather Underground, about once a minute (the console is not being read; see Settings → Home screen)') + '. Tap a tab above for today\'s chart.</div>';
+    return h + g + '<div class="st-note">' + (wd.live ? '● Live from the console' : 'From Weather Underground, about once a minute (the console is not being read; see Settings → More → Connections)') + '. Tap a tab above for today\'s chart.</div>';
   }
   function renderWx() {
     var w = state.wx, wd = (state.weather && state.weather.data) || {}, u = wd.units || {}, units = (state.weatherSettings || {}).units || 'm';
@@ -3597,7 +3597,7 @@
   function connectCard(what) {
     var g = state.google;
     return '<div class="card connect-card"><h2>' + esc(what) + '</h2><p>' +
-      (g.configured ? 'Sign in with Google to see your calendar and share the shopping list with your phone.' : 'Connect your Google account once (about 10 minutes, step by step in Settings → Google). Then your calendar and shopping list show here and stay in step with your phone.') +
+      (g.configured ? 'Sign in with Google to see your calendar and share the shopping list with your phone.' : 'Connect your Google account once (about 10 minutes, step by step in Settings → More → Connections). Then your calendar and shopping list show here and stay in step with your phone.') +
       '</p><button class="btn primary big" data-open-settings="google">' + (g.configured ? 'Sign in with Google' : 'Set up Google') + '</button></div>';
   }
   function dayLabel(dateStr) {
@@ -3910,27 +3910,26 @@
         api('POST', '/api/phone/read', { id: n.id }).then(function (m) { if (!c.leaving) c.read(m.text); }, function () { c.gone(); toast('That message has gone. It\'s still on your phone.'); });
       } });
   }
-  EXTRA_SET.phone = function () {
+  function phoneHtml() {
     var P = state.phone || { show: 'sender', nightOff: true, recent: [] };
-    var h = '<h3>Messages from your phone</h3><div class="sub">When a text, WhatsApp, Messenger message or call comes in on your phone, a card at the top of the hub shows who it\'s from for 10 seconds. Tap it to read the message, or swipe it away. ' +
-      'Nothing is saved: the hub forgets them after two hours.</div>' +
+    var h = '<h3>Your phone</h3><div class="sub">A card at the top of the hub for texts, WhatsApp, Messenger and calls. Forgotten after two hours.</div>' +
       '<label>On the wall show<select id="phoneShow">' + [['sender', 'Who it\'s from (tap to read)'], ['text', 'Who it\'s from and the message'], ['off', 'Nothing (off)']].map(function (o) { return '<option value="' + o[0] + '"' + (P.show === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
       '<label class="check-inline"><input id="phoneNight" type="checkbox"' + (P.nightOff !== false ? ' checked' : '') + '> Quiet at night (during the night dimming hours)</label>';
+    var r = P.recent || [];
+    if (r.length) h += how('phonerecent', 'Recent messages (' + r.length + ')', r.map(function (n) { return '<div class="set-row"><div><b>' + esc(n.from) + '</b> <span class="muted">' + esc(n.app || '') + ' · ' + esc(ago(n.at)) + '</span>' + (n.text ? '<div class="muted small">' + esc(n.text) + '</div>' : '') + '</div></div>'; }).join('') +
+      '<div class="row"><button class="btn" data-phone-clear>Clear</button></div>');
     if (window.HubApp && HubApp.noticeAccess) {
       var on = false; try { on = !!HubApp.noticeAccess(); } catch (e) {}
-      h += '<h3>This phone</h3><div class="sub">' + (on ? '✓ This phone sends its messages and calls to the hub.' : 'Not on yet. Tap the button, find <b>Home</b> in the list and allow it.') + '</div>' +
+      h += '<div class="sub" style="margin-top:12px">' + (on ? '✓ This phone sends its messages and calls to the hub.' : 'Not on yet. Tap the button, find <b>Home</b> in the list and allow it.') + '</div>' +
         '<div class="row"><button class="btn' + (on ? '' : ' primary') + '" data-phone-access>' + (on ? 'Notification access settings' : 'Turn on for this phone') + '</button></div>';
     } else {
-      h += '<h3>Set up your phone</h3><div class="sub">Install the latest Home app on your phone, open the hub in it, then Settings ⚙ → Phone → <b>Turn on for this phone</b>.</div>';
+      h += how('phoneset', 'Set up a phone', 'Install the latest Home app on the phone, open the hub in it, then Settings ⚙ → More → Your phone → <b>Turn on for this phone</b>.');
     }
     var sc = (state.automation && state.automation.scenes) || [], picked = P.widget || sc.slice(0, 4).map(function (x) { return x.id; });
-    h += '<h3>Phone widget</h3><div class="sub">Long-press your phone\'s home screen → Widgets → <b>Home scenes</b>. Tick up to four scenes for it' + (P.widget ? '' : ' (until you choose, it shows the first four)') + '.</div>' +
-      (sc.length ? sc.map(function (x) { return '<label class="check-inline"><input type="checkbox" data-phone-widget="' + esc(x.id) + '"' + (picked.indexOf(x.id) >= 0 ? ' checked' : '') + '> ' + esc(x.name) + '</label>'; }).join('') : '<div class="muted small">No scenes yet: make one under Devices → Scenes and schedules.</div>');
-    var r = P.recent || [];
-    h += '<h3>Recent</h3>' + (r.length ? r.map(function (n) { return '<div class="set-row"><div><b>' + esc(n.from) + '</b> <span class="muted">' + esc(n.app || '') + ' · ' + esc(ago(n.at)) + '</span>' + (n.text ? '<div class="muted small">' + esc(n.text) + '</div>' : '') + '</div></div>'; }).join('') +
-      '<div class="row"><button class="btn" data-phone-clear>Clear</button></div>' : '<div class="muted small">Nothing yet.</div>');
+    h += how('phonewidget', 'Scenes widget for your phone', '<div class="sub">Long-press your phone\'s home screen → Widgets → <b>Home scenes</b>. Tick up to four scenes for it' + (P.widget ? '' : ' (until you choose, it shows the first four)') + '.</div>' +
+      (sc.length ? sc.map(function (x) { return '<label class="check-inline"><input type="checkbox" data-phone-widget="' + esc(x.id) + '"' + (picked.indexOf(x.id) >= 0 ? ' checked' : '') + '> ' + esc(x.name) + '</label>'; }).join('') : '<div class="muted small">No scenes yet: make one with the clock button at the top.</div>'));
     return h;
-  };
+  }
   $('setBody').addEventListener('change', function (e) {
     var t = e.target;
     if (t.hasAttribute && t.hasAttribute('data-phone-widget')) {
@@ -3965,16 +3964,17 @@
     return 'When ' + w + (r.night ? ' at night' : '') + ': ' + d;
   }
   function newRuleDraft() { return { name: '', when: { type: 'doorbell', id: '' }, do: [{ type: 'on', id: '' }], night: false }; }
-  EXTRA_SET.automations = function () {
-    var R = state.ruleDraft || (state.ruleDraft = newRuleDraft()), list = state.rules || [];
+  function rulesHtml() {
+    var R = state.ruleDraft, list = state.rules || [];
     var h = '<h3>Automations</h3><div class="sub">Things the hub does by itself when something happens, like turning the porch light on when the doorbell rings. ' +
-      '"At night" means during the night dimming hours (Settings → Home screen).</div>' +
+      '</div>' +
       (list.length ? list.map(function (r) {
         return '<div class="set-row"><div><b>' + esc(r.name) + '</b><div class="muted small">' + esc(ruleSays(r)) + '</div></div>' +
           '<span><button class="btn" data-rule-try="' + esc(r.id) + '">Try it</button> <button class="btn" data-rule-edit="' + esc(r.id) + '">Change</button> <button class="btn danger" data-rule-rm="' + esc(r.id) + '">Remove</button></span></div>';
-      }).join('') : '<div class="muted small">None yet.</div>');
+      }).join('') : '') + '<div class="row"><button class="btn primary" data-rule-new>+ New automation</button></div>';
+    if (!R) return h;
     var whenDevs = ruleDevs(R.when.type), anyOk = R.when.type === 'doorbell' || R.when.type === 'motion';
-    h += '<h3 style="margin-top:16px">' + (R.id ? 'Change "' + esc(R.name) + '"' : 'New automation') + '</h3>' +
+    h = '<h3>' + (R.id ? 'Change "' + esc(R.name) + '"' : 'New automation') + '</h3>' +
       '<div class="field-grid"><label>Name<input id="ruleName" value="' + esc(R.name) + '" placeholder="Porch light for visitors" autocomplete="off" maxlength="40"></label>' +
       '<label>When<select id="ruleWhen">' + WHEN_OPTS.map(function (o) { return opt(o[0], o[1], R.when.type); }).join('') + '</select></label>' +
       '<label>Which<select id="ruleWhenId">' + (anyOk ? opt('', R.when.type === 'doorbell' ? 'Any doorbell' : 'Any camera', R.when.id) : '') + whenDevs.map(function (d) { return opt(d.id, d.name, R.when.id); }).join('') + '</select></label></div>' +
@@ -3985,10 +3985,10 @@
           (R.do.length > 1 ? '<label>&nbsp;<button class="btn" data-rule-dorm="' + i + '">Remove</button></label>' : '') + '</div>';
       }).join('') +
       (R.do.length < 6 ? '<div class="row"><button class="btn" data-rule-doadd>+ Another step</button></div>' : '') +
-      '<label class="check-inline"><input id="ruleNight" type="checkbox"' + (R.night ? ' checked' : '') + '> Only at night</label>' +
-      '<div class="row"><button class="btn primary" data-rule-save>' + (R.id ? 'Save changes' : 'Save automation') + '</button>' + (R.id ? ' <button class="btn" data-rule-new>Cancel</button>' : '') + '</div>';
+      '<label class="check-inline"><input id="ruleNight" type="checkbox"' + (R.night ? ' checked' : '') + '> Only at night (the night mode hours)</label>' +
+      '<div class="row"><button class="btn primary" data-rule-save>' + (R.id ? 'Save changes' : 'Save automation') + '</button> <button class="btn" data-rule-cancel>Cancel</button></div>';
     return h;
-  };
+  }
   function readRuleForm() {
     var R = state.ruleDraft, b = $('setBody');
     if (!R || !$('ruleName')) return R;
@@ -3999,15 +3999,16 @@
   }
   $('setBody').addEventListener('change', function (e) {
     var t = e.target;
-    if (state.setTab !== 'automations') return;
+    if (state.setTab !== 'devices') return;
     if (t.id === 'ruleWhen') { readRuleForm(); state.ruleDraft.when.id = ''; return renderSettings(); }
     if (t.hasAttribute && t.hasAttribute('data-rule-dotype')) { readRuleForm(); state.ruleDraft.do[Number(t.getAttribute('data-rule-dotype'))].id = ''; return renderSettings(); }
   });
   $('setBody').addEventListener('click', function (e) {
-    if (state.setTab !== 'automations') return;
+    if (state.setTab !== 'devices') return;
     var b;
     if (e.target.closest('[data-rule-doadd]')) { readRuleForm(); state.ruleDraft.do.push({ type: 'off', id: '' }); return renderSettings(); }
     if ((b = e.target.closest('[data-rule-dorm]'))) { readRuleForm(); state.ruleDraft.do.splice(Number(b.getAttribute('data-rule-dorm')), 1); return renderSettings(); }
+    if (e.target.closest('[data-rule-cancel]')) { state.ruleDraft = null; return renderSettings(); }
     if (e.target.closest('[data-rule-new]')) { state.ruleDraft = newRuleDraft(); return renderSettings(); }
     if ((b = e.target.closest('[data-rule-edit]'))) { var r = (state.rules || []).filter(function (x) { return x.id === b.getAttribute('data-rule-edit'); })[0]; if (r) { state.ruleDraft = JSON.parse(JSON.stringify(r)); renderSettings(); } return; }
     if ((b = e.target.closest('[data-rule-rm]'))) return api('POST', '/api/rules/remove', { id: b.getAttribute('data-rule-rm') }).then(function (j) { state.rules = j.rules; renderSettings(); }, fail);
@@ -4015,7 +4016,7 @@
     if (e.target.closest('[data-rule-save]')) {
       var R = readRuleForm();
       if (R.do.some(function (st) { return !st.id; })) return toast('Choose a device or scene for each step', true);
-      return api('POST', '/api/rules', R).then(function (j) { state.rules = j.rules; state.ruleDraft = newRuleDraft(); toast('Saved'); renderSettings(); }, fail);
+      return api('POST', '/api/rules', R).then(function (j) { state.rules = j.rules; state.ruleDraft = null; toast('Saved'); renderSettings(); }, fail);
     }
   });
 
@@ -4338,7 +4339,7 @@
   function widgetsTab() {
     var list = state.settings.widgets || [], e = state.wEdit, h = '';
     if (!e) {
-      h += '<h3>Widgets</h3><div class="sub">Make your own buttons for the home screen: pick devices, what the tap does, how big it is and its icon.</div>';
+      h += '<h3>Widgets</h3><div class="sub">Your own buttons on the home screen.</div>';
       h += list.map(function (w) {
         return '<div class="set-row"><div><b>' + esc(w.icon) + ' ' + esc(w.name) + '</b><div class="muted small">' + (w.size === 's' ? 'Small' : w.size === 'm' ? 'Medium' : w.size === 'w' ? 'Wide' : 'Large') + ' · ' + esc(widgetSummary(w)) + '</div></div>' +
           '<div class="row"><button class="btn" data-w-edit="' + esc(w.id) + '">Edit</button><button class="btn danger" data-w-del="' + esc(w.id) + '">Delete</button></div></div>';
@@ -4347,12 +4348,12 @@
       var has = function (t, id) { return list.some(function (w) { return w.tap === t && (t === 'scene' ? w.scene === id : w.devices[0] === id); }); };
       var quick = function (t, items, none) {
         var left = items.filter(function (x) { return !has(t, x.id); });
-        return '<h3>' + (t === 'scene' ? 'Add a scene' : 'Add an internet group (block / unblock)') + '</h3>' + (left.length ? '<div class="row">' + left.map(function (x) { return '<button class="btn" data-w-quick="' + t + '" data-id="' + esc(x.id) + '" data-name="' + esc(x.name) + '">+ ' + esc(x.name) + '</button>'; }).join('') + '</div>' : '<div class="muted">' + (items.length ? 'All of them are on the home screen.' : none) + '</div>');
+        return '<div class="sub" style="margin-top:10px">' + (t === 'scene' ? 'Scenes' : 'Internet groups (block / unblock)') + '</div>' + (left.length ? '<div class="row">' + left.map(function (x) { return '<button class="btn" data-w-quick="' + t + '" data-id="' + esc(x.id) + '" data-name="' + esc(x.name) + '">+ ' + esc(x.name) + '</button>'; }).join('') + '</div>' : '<div class="muted">' + (items.length ? 'All of them are on the home screen.' : none) + '</div>');
       };
       var more = quick('internet', inetGroups(), 'No internet groups yet: make one in Kids\' internet.') + (inetGroups().length && !(state.security && state.security.pin) ? '<div class="sub warn">No PIN is set, so anyone can unblock. Set one in Kids\' internet.</div>' : '') +
         quick('scene', (state.automation && state.automation.scenes) || [], 'No scenes yet: make one with the clock button at the top.');
       return h + '<div class="row"><button class="btn primary" data-w-new>+ Create widget</button>' + (list.some(function (w) { return w.pos; }) ? ' <button class="btn" data-w-tidy>Put them back in rows</button>' : '') + '</div>' +
-        (list.length ? '<div class="sub">To move one: on the home screen, hold your finger on it for half a second, then drag it anywhere and let go.</div>' : '') + more;
+        (list.length ? '<div class="sub">To move one: on the home screen, hold your finger on it for half a second, then drag it anywhere and let go.</div>' : '') + how('wquick', 'One-tap widgets for scenes and internet groups', more);
     }
     var devs = visibleDevices().sort(function (a, b) { return a.name.localeCompare(b.name); });
     h += '<h3>' + (e._new ? 'New widget' : 'Edit widget') + '</h3>';
@@ -4378,7 +4379,7 @@
         '<label class="check-inline"><input type="checkbox" id="wPinBlock"' + (e.pinBlock !== false ? ' checked' : '') + '> Ask for the PIN to block too (unblocking always asks)</label>';
     } else if (e.tap === 'scene') {
       var sc = (state.automation && state.automation.scenes) || [];
-      h += '<label class="block">Scene<select id="wScene">' + (sc.length ? sc.map(function (x) { return opt(x.id, x.name, e.scene || sc[0].id); }).join('') : '<option value="">No scenes yet (make one in Devices → Scenes)</option>') + '</select></label>';
+      h += '<label class="block">Scene<select id="wScene">' + (sc.length ? sc.map(function (x) { return opt(x.id, x.name, e.scene || sc[0].id); }).join('') : '<option value="">No scenes yet (make one with the clock button at the top)</option>') + '</select></label>';
     } else if (e.tap === 'app') {
       h += '<label class="block">App<select id="wApp">' + W_APPS.map(function (a) { return opt(a[0], a[1], e.app); }).join('') + '</select></label>';
     } else {
@@ -4409,7 +4410,7 @@
     if (cbs.length) e.devices = Array.prototype.filter.call(cbs, function (c) { return c.checked; }).map(function (c) { return c.getAttribute('data-w-dev'); });
   }
   $('setBody').addEventListener('click', function (ev) {
-    var b = ev.target.closest('button'); if (!b || state.setTab !== 'widgets') return;
+    var b = ev.target.closest('button'); if (!b || state.setTab !== 'home') return;
     var v, e = state.wEdit, list = (state.settings.widgets || []).slice();
     if (b.hasAttribute('data-w-tidy')) return saveWidgets(list.map(function (x) { var o = Object.assign({}, x); delete o.pos; return o; }), 'Widgets are back in rows').then(renderSettings);
     if ((v = b.getAttribute('data-w-quick'))) {
@@ -4453,7 +4454,9 @@
   // ======================================================================
   // Settings (tabbed)
   // ======================================================================
-  var SET_TABS = [['home', 'Home screen'], ['widgets', 'Widgets'], ['devices', 'Devices'], ['cameras', 'Cameras'], ['internet', 'Kids\' internet'], ['assistant', 'Assistant'], ['automations', 'Automations'], ['google', 'Google'], ['phone', 'Phone'], ['more', 'More']];
+  var SET_TABS = [['home', 'Home screen'], ['internet', 'Kids\' internet'], ['assistant', 'Nova'], ['cameras', 'Cameras'], ['devices', 'Devices'], ['more', 'More']];
+  // Where the tabs that used to exist went: [tab, section, what to open in it]. Buttons elsewhere still ask for them by name.
+  var SET_ALIAS = { widgets: ['home', 'Widgets'], automations: ['devices', 'Automations'], google: ['more', 'Connections', 'c-google'], photos: ['more', 'Connections', 'c-photos'], music: ['more', 'Connections', 'c-spotify'], speakers: ['more', 'Speakers'], phone: ['more', 'Your phone'] };
   function openSettings(tab) {
     closeSheets();
     openSettings2(tab); // Settings are open to everyone; only the Kids' internet tab asks for the PIN
@@ -4527,9 +4530,11 @@
       var on = d.state && d.state.on !== false;
       return '<div class="set-row"><div><b>' + esc(d.name) + '</b><div class="muted small">' + (on ? 'Internet is on' : 'Internet is blocked') + '</div></div>' +
         '<button class="btn ' + (on ? 'danger' : 'primary') + '" data-inet-set="' + esc(d.id) + '" data-on="' + (on ? '0' : '1') + '">' + (on ? 'Block' : 'Unblock') + '</button></div>';
-    }).join('') : '<div class="help">No groups yet. Connect eero in the Devices tab, then make a group.</div>';
+    }).join('') : '<div class="help">No groups yet. Connect eero under Devices → Add a device, then make a group.</div>';
     h += '<div class="row"><button class="btn" data-act="editGroups" data-inet-groups>Edit groups and schedules</button></div>';
-    return h + syncHtml() + clientsHtml() + pinSection();
+    var sy = syncHtml(), at = sy.indexOf('<h3>Same groups'), nd = at < 0 ? sy : sy.slice(0, at);
+    // New devices comes first only while it isn't protecting anything.
+    return /⚠/.test(nd) ? h + nd + clientsHtml() + pinSection() + sy.slice(nd.length) : h + clientsHtml() + nd + pinSection() + sy.slice(nd.length);
   }
   function pinSection() {
     return '<h3>PIN</h3>' + (state.security && state.security.pin
@@ -4549,94 +4554,123 @@
       $('lastRing').textContent = r.last ? 'Last ring: ' + r.last.name + ', ' + new Date(r.last.at).toDateString().slice(0, 10) + ' at ' + hm(new Date(r.last.at)) + '.' : 'No ring has reached the hub since this update.';
     }, function () {});
   }
+  // Everything the hub signs in to. Set up once, so it stays out of the way: a tick for each, the details behind a tap, and only a problem opens by itself.
+  function weatherSetHtml() {
+    var h = '', W = state.weatherSettings || {}, w = state.weather || {};
+    var wxOk = !!(w.data && !w.error);
+    h +=
+      (wxOk ? '<div class="set-row"><div><b>' + esc(w.data.station) + '</b><div class="muted small">' + esc(Math.round(w.data.temp)) + esc(w.data.units.temp) + ' now, shown on the home screen</div></div><span class="chip ok">connected</span></div>' : '') +
+      (w.error ? '<div class="error">✗ ' + esc(w.error) + '</div>' : W.hasKey && W.stationId && !wxOk ? '<div class="sub">Saved. Waiting for the first reading…</div>' : '') +
+      how('wxfields', wxOk ? 'Change station or units' : 'Connect your station',
+      (wxOk ? '' : '<div class="sub">Station ID and API key are on wunderground.com → My Profile.</div>') +
+      '<div class="field-grid"><label>Station ID<input id="wuStation" value="' + esc(W.stationId || '') + '" autocapitalize="characters"></label>' +
+      '<label>API key ' + (W.hasKey ? '<span class="muted">(saved)</span>' : '') + '<input id="wuKey" type="password" placeholder="' + (W.hasKey ? 'leave empty to keep it' : '') + '" autocomplete="off"></label>' +
+      '<label>Console address <span class="muted">(live readings)</span><input id="wuConsole" value="' + esc(W.consoleIp || '') + '" placeholder="192.168.7.97" autocapitalize="off"></label>' + '<label>Units<select id="wuUnits">' + opt('m', 'Metric (°C, km/h, mm)', W.units || 'm') + opt('h', 'UK (°C, mph, mm)', W.units) + opt('e', 'Imperial (°F, mph, in)', W.units) + '</select></label></div>' +
+      '<div id="wuResult"></div><div class="row"><button class="btn primary" data-save-weather>Save weather</button></div>', !wxOk);
+    h += '<div class="adv"><div class="sub"><b>Live console:</b> ' + esc(W.consoleStatus || 'starting…') + '</div>';
+    h += how('wxlive', 'Faster updates straight from the console' + (w.data && w.data.live ? ' (on)' : ''),
+      '<div class="sub">Instead of waiting for Weather Underground (about once a minute), the console can send its readings to the hub every few seconds. In the <b>WS View Plus</b> app: pick the station → <b>Weather Services</b> → <b>Customized</b>. Protocol <b>Ecowitt</b>, Server/IP <b>' + esc(location.hostname) + '</b>, Path <b>/data/report/</b>, Port <b>' + esc(location.port || '80') + '</b>, upload interval as short as it allows (16 seconds or less). Enable it and save.</div>', false);
+    h += '</div>';
+    return h;
+  }
+  function connections() {
+    var g = state.google || {}, P = state.photos || { albums: [] }, W = state.weatherSettings || {}, w = state.weather || {}, l = [], bare = function (x) { return x.replace(/^<h3[^>]*>[^<]*<\/h3>/, ''); };
+    var badAlbum = P.albums.filter(function (a) { return a.error; })[0];
+    l.push({ key: 'google', name: 'Google calendar, email and shopping', on: g.signedIn, bad: g.error || (g.signedIn && g.mail && (g.mail.granted ? g.mail.error : 'Gmail needs your OK')) || '', body: function () { return bare(googleSettingsHtml()); } });
+    l.push({ key: 'photos', name: 'Photo albums', on: P.albums.length > 0, bad: badAlbum ? badAlbum.error : '', body: function () {
+      return (P.albums.map(function (a) {
+        return '<div class="set-row"><div><b>' + esc(a.title) + '</b><div class="muted small">' + (a.error ? '<span class="warn">' + esc(a.error) + '</span>' : a.count + ' photos' + shownOf(a.id) + (a.total > a.count && P.syncing ? ' · downloading ' + a.count + ' of ' + a.total + '…' : a.checkedAt ? ' · checked ' + esc(ago(a.checkedAt)) : ' · loading…')) + '</div></div>' +
+          '<button class="btn danger" data-photo-rm="' + esc(a.id) + '">Remove</button></div>';
+      }).join('') || '<div class="muted">None yet: add one under Home screen → Photos.</div>'); } });
+    l.push({ key: 'weather', name: 'Weather station', on: !!(W.hasKey && W.stationId), bad: w.error || '', body: weatherSetHtml });
+    if (MEDIA_SET.spotify) l.push({ key: 'spotify', name: 'Spotify', on: MEDIA_SET.spotifyOn(), bad: '', body: function () { return bare(MEDIA_SET.spotify()); } });
+    state.accounts.filter(function (a) { return a.connected || a.name === 'arlo'; }).forEach(function (a) {
+      var br = state.devices[a.name + '-account'];
+      l.push({ key: a.name, name: a.label, on: a.connected, bad: a.connected && br && br.needs === 'account' ? 'Needs signing in again' : '', body: function () {
+        return '<div class="row">' + (a.name === 'eero' ? '<button class="btn" data-groups>Wi-Fi groups</button>' : '') + (a.name === 'arlo' ? '<button class="btn" data-arlo-link>Sign in to Arlo again</button>' : '') +
+          (a.connected ? '<button class="btn" data-acct-off="' + a.name + '">Disconnect</button>' : '') + '</div>'; } });
+    });
+    return l;
+  }
+  function connectionsHtml() {
+    var l = connections(), bad = l.filter(function (c) { return c.bad; });
+    return '<h3>Connections</h3>' + (bad.length ? '<div class="error">Needs a look: ' + bad.map(function (c) { return esc(c.name); }).join(', ') + '</div>' : '<div class="sub">Everything below keeps itself connected. There\'s nothing to do here unless one shows a ⚠.</div>') +
+      '<div class="conn">' + l.map(function (c) {
+        return how('c-' + c.key, '<span>' + esc(c.name) + '</span><small class="' + (c.bad ? 'warn' : '') + '">' + (c.bad ? '⚠ ' + esc(c.bad) : c.on ? '✓ Connected' : 'Not set up') + '</small>', c.body());
+      }).join('') + '</div>';
+  }
+  function camAllowed() { try { return localStorage.getItem('hubCamOk') === '1'; } catch (e) { return false; } }
+  var MEDIA_SET = {}; // Spotify and speakers, from media.js
+  function settingsShow(tab) { return $('settings').className === 'sheet' && state.setTab === tab && !settingsTyping(); }
   function renderSettings() {
+    var was = SET_ALIAS[state.setTab];
+    if (was) { state.setTab = was[0]; secHand[was[0] + '|' + was[1]] = true; if (was[2]) (state.openHow = state.openHow || {})[was[2]] = true; }
     $('setBody').classList.add('no-adv');
-    $('setTabs').innerHTML = SET_TABS.map(function (t) { return '<button data-settab="' + t[0] + '" class="' + (state.setTab === t[0] ? 'sel' : '') + '">' + t[1] + '</button>'; }).join('');
+    $('setTabs').innerHTML = SET_TABS.map(function (t) { return '<button data-settab="' + t[0] + '" class="' + (state.setTab === t[0] ? 'sel' : '') + '">' + (t[0] === 'assistant' ? esc(wakeName()) : t[1]) + (t[0] === 'more' && connections().some(function (c) { return c.bad; }) ? ' <i class="tab-dot" title="Something needs a look"></i>' : '') + '</button>'; }).join('');
     var s = state.settings, h = '';
     var tab = state.setTab;
     if (tab === 'home') {
-      var P = state.photos, W = state.weatherSettings || {}, w = state.weather || {};
-      h += '<h3>Photos</h3>' +
-        P.albums.map(function (a) {
-          return '<div class="set-row"><div><b>' + esc(a.title) + '</b><div class="muted small">' + (a.error ? '<span class="warn">' + esc(a.error) + '</span>' : a.count + ' photos' + shownOf(a.id) + (a.total > a.count && P.syncing ? ' · downloading ' + a.count + ' of ' + a.total + '…' : a.checkedAt ? ' · checked ' + esc(ago(a.checkedAt)) : ' · loading…')) + '</div></div>' +
-            '<button class="btn danger" data-photo-rm="' + esc(a.id) + '">Remove</button></div>';
-        }).join('') +
-        '<div class="shop-add" style="margin-top:12px"><input id="albumLink" placeholder="https://photos.app.goo.gl/…" autocomplete="off" autocapitalize="off"><button class="btn primary" data-photo-add>Add album</button></div>' +
-        '<div class="row"><button class="btn" data-photo-upload>' + (onTablet() ? 'Add photos from this tablet' : 'Add photos from this phone or computer') + '</button><span id="photoUpStatus" class="muted small">' + esc(state.photoUpMsg || '') + '</span><input id="photoFiles" type="file" accept="image/*" multiple class="hidden"></div>' +
-        '<label class="block">Change photo every<select id="photoSecs">' + [[10, '10 seconds'], [20, '20 seconds'], [30, '30 seconds'], [60, 'minute'], [300, '5 minutes']].map(function (x) { return opt(x[0], x[1], P.seconds); }).join('') + '</select></label>';
-      var wxOk = !!(w.data && !w.error);
-      h += '<h3' + adv(W.hasKey && W.stationId) + '>Weather station</h3>' + // set up once, then out of the way
-        (wxOk ? '<div class="set-row"><div><b>' + esc(w.data.station) + '</b><div class="muted small">' + esc(Math.round(w.data.temp)) + esc(w.data.units.temp) + ' now, shown on the home screen</div></div><span class="chip ok">connected</span></div>' : '') +
-        (w.error ? '<div class="error">✗ ' + esc(w.error) + '</div>' : W.hasKey && W.stationId && !wxOk ? '<div class="sub">Saved. Waiting for the first reading…</div>' : '') +
-        how('wxfields', wxOk ? 'Change station or units' : 'Connect your station',
-        (wxOk ? '' : '<div class="sub">Station ID and API key are on wunderground.com → My Profile.</div>') +
-        '<div class="field-grid"><label>Station ID<input id="wuStation" value="' + esc(W.stationId || '') + '" autocapitalize="characters"></label>' +
-        '<label>API key ' + (W.hasKey ? '<span class="muted">(saved)</span>' : '') + '<input id="wuKey" type="password" placeholder="' + (W.hasKey ? 'leave empty to keep it' : '') + '" autocomplete="off"></label>' +
-        '<label>Console address <span class="muted">(live readings)</span><input id="wuConsole" value="' + esc(W.consoleIp || '') + '" placeholder="192.168.7.97" autocapitalize="off"></label>' + '<label>Units<select id="wuUnits">' + opt('m', 'Metric (°C, km/h, mm)', W.units || 'm') + opt('h', 'UK (°C, mph, mm)', W.units) + opt('e', 'Imperial (°F, mph, in)', W.units) + '</select></label></div>' +
-        '<div id="wuResult"></div><div class="row"><button class="btn primary" data-save-weather>Save weather</button></div>', !wxOk);
-      h += '<div class="adv"><div class="sub"><b>Live console:</b> ' + esc(W.consoleStatus || 'starting…') + '</div>';
-      h += how('wxlive', 'Faster updates straight from the console' + (w.data && w.data.live ? ' (on)' : ''),
-        '<div class="sub">Instead of waiting for Weather Underground (about once a minute), the console can send its readings to the hub every few seconds. In the <b>WS View Plus</b> app: pick the station → <b>Weather Services</b> → <b>Customized</b>. Protocol <b>Ecowitt</b>, Server/IP <b>' + esc(location.hostname) + '</b>, Path <b>/data/report/</b>, Port <b>' + esc(location.port || '80') + '</b>, upload interval as short as it allows (16 seconds or less). Enable it and save.</div>', false);
-      h += '</div>';
-      h += '<h3>Night mode</h3><div class="sub" id="nightLine">' + nightText() + '</div><div class="field-grid">' +
-        '<label>Dim the screen at night<select id="dimLevel">' + opt(0, 'Off (stay bright)', s.dimLevel) + opt(0.5, 'A little', s.dimLevel) + opt(0.75, 'Quite dark', s.dimLevel) + opt(0.9, 'Very dark', s.dimLevel) + '</select></label>' +
-        '<label>Night starts<input id="dimStart" type="time" value="' + esc(s.dimStart || '22:00') + '"></label><label>and ends<input id="dimEnd" type="time" value="' + esc(s.dimEnd || '07:00') + '"></label>' +
-        '<label>Colours<select id="theme">' + opt('dark', 'Dark with blue glow (like Jessups HQ)', s.theme || 'dark') + opt('auto', 'Light by day, dark at night', s.theme) + opt('light', 'Always light', s.theme) + '</select></label>' +
-        '</div><div class="row"><button class="btn" data-try-night>See how it looks</button></div>' +
-        '<label class="block">Box transparency (boxes and cards over the photo)<input id="boxOpacity" type="range" min="20" max="100" step="5" value="' + esc(s.boxOpacity != null ? s.boxOpacity : 70) + '"><span class="muted small">Left = see-through, right = solid</span></label>' +
-        '<div class="row"><button class="btn primary autosave" data-save-general>Save</button></div>';
-    } else if (tab === 'widgets') {
-      h += widgetsTab();
+      if (state.wEdit) h += widgetsTab(); // making or changing a widget: nothing else in the way
+      else {
+        var P = state.photos, n = P.albums.reduce(function (t, a) { return t + (a.count || 0); }, 0);
+        h += '<h3>Photos</h3><div class="sub">' + (n ? n + ' photos' + (P.syncing ? ', and more on the way…' : '') : 'No photos yet.') + '</div>' +
+          '<label class="block">Change photo every<select id="photoSecs">' + [[10, '10 seconds'], [20, '20 seconds'], [30, '30 seconds'], [60, 'minute'], [300, '5 minutes']].map(function (x) { return opt(x[0], x[1], P.seconds); }).join('') + '</select></label>' +
+          '<div class="row"><button class="btn primary" data-photo-upload>' + (onTablet() ? 'Add photos from this tablet' : 'Add photos from this device') + '</button><span id="photoUpStatus" class="muted small">' + esc(state.photoUpMsg || '') + '</span><input id="photoFiles" type="file" accept="image/*" multiple class="hidden"></div>' +
+          how('addalbum', 'Add a Google Photos album', '<div class="shop-add"><input id="albumLink" placeholder="https://photos.app.goo.gl/…" autocomplete="off" autocapitalize="off"><button class="btn primary" data-photo-add>Add album</button></div>', !P.albums.length);
+        h += '<h3>Night mode and look</h3><div class="sub" id="nightLine">' + nightText() + '</div><div class="field-grid">' +
+          '<label>Dim the screen at night<select id="dimLevel">' + opt(0, 'Off (stay bright)', s.dimLevel) + opt(0.5, 'A little', s.dimLevel) + opt(0.75, 'Quite dark', s.dimLevel) + opt(0.9, 'Very dark', s.dimLevel) + '</select></label>' +
+          '<label>Night starts<input id="dimStart" type="time" value="' + esc(s.dimStart || '22:00') + '"></label><label>and ends<input id="dimEnd" type="time" value="' + esc(s.dimEnd || '07:00') + '"></label>' +
+          '<label>Colours<select id="theme">' + opt('dark', 'Dark with blue glow (like Jessups HQ)', s.theme || 'dark') + opt('auto', 'Light by day, dark at night', s.theme) + opt('light', 'Always light', s.theme) + '</select></label>' +
+          '</div><div class="row"><button class="btn" data-try-night>See how it looks</button></div>' +
+          '<label class="block">Box transparency (boxes and cards over the photo)<input id="boxOpacity" type="range" min="20" max="100" step="5" value="' + esc(s.boxOpacity != null ? s.boxOpacity : 70) + '"><span class="muted small">Left = see-through, right = solid</span></label>' +
+          '<div class="row"><button class="btn primary autosave" data-save-general>Save</button></div>';
+        h += widgetsTab();
+      }
     } else if (tab === 'devices') {
-      h += '<h3>Accounts</h3><div id="accountsList">' + accountsHtml() + '</div>';
-      h += '<h3>New devices</h3><div class="sub">Plugged in something new? Tap this and it shows up in about 10 seconds.</div><div class="row"><button class="btn" data-scan-now>Look for new devices</button></div>';
-      h += '<h3>Scenes and schedules</h3><div class="row"><button class="btn primary" data-open-auto>Scenes and schedules</button></div>';
-      var tt = state.devices['twinkly-tree'], oth = state.twinklyOthers || [];
-      h += '<h3' + adv(!tt && !oth.length) + '>Christmas tree</h3>' +
-        (tt && tt.info && tt.info.strings ? '<div class="sub">Strings: ' + tt.info.strings.map(function (x) { return esc(x.name); }).join(', ') + '</div>' : '<div class="muted">No tree found yet. Make sure it is on, then tap Settings → Devices → Look for new devices.</div>') +
-        (oth.length ? '<div class="sub" style="margin-top:8px">Other Twinkly lights seen (not on the hub). Is one of these part of the tree?</div>' + oth.map(function (o) {
-          return '<div class="set-row"><div>' + esc(o.name) + '</div><button class="btn" data-tree-add="' + esc(o.id) + '">Add to the tree</button></div>';
-        }).join('') : '');
-      if (state.treeStatus) h += '<div class="sub" style="margin-top:8px"><b>Mirroring:</b> ' + esc(state.treeStatus.text) + '</div>';
-      h += '<h3>Rooms</h3><label class="block">One per line (the order they show on the home page)<textarea id="roomsText" rows="6">' + esc(state.rooms.join('\n')) + '</textarea></label>' +
-        '<div class="field-grid adv"><label>Look for new devices<select id="scanEvery">' + opt(0, 'Only when I tap Look for new devices', s.scanEveryMinutes) + opt(5, 'every 5 minutes', s.scanEveryMinutes) + opt(15, 'every 15 minutes', s.scanEveryMinutes) + opt(60, 'every hour', s.scanEveryMinutes) + opt(360, 'every 6 hours', s.scanEveryMinutes) + '</select></label></div>' +
-        '<div class="row"><button class="btn primary" data-save-general>Save</button></div>';
-      var seen = {};
-      Object.keys(state.devices).forEach(function (k) { seen[state.devices[k].adapter] = 1; });
-      var offB = s.offBrands || [];
-      var shownBrands = (state.brands || []).filter(function (b) { return seen[b.name] || offB.indexOf(b.name) >= 0; });
+      if (state.ruleDraft) h += rulesHtml(); // making or changing an automation: nothing else in the way
+      else {
+        var fresh = accountsHtml(false), oth = state.twinklyOthers || [];
+        h += '<h3>Add a device</h3><div class="sub">Plugged in something new? Tap this and it shows up in about 10 seconds.</div><div class="row"><button class="btn primary" data-scan-now>Look for new devices</button></div>' +
+          (oth.length ? '<div class="sub" style="margin-top:8px">Twinkly lights that aren\'t on the hub. Is one of these part of the Christmas tree?</div>' + oth.map(function (o) {
+            return '<div class="set-row"><div>' + esc(o.name) + '</div><button class="btn" data-tree-add="' + esc(o.id) + '">Add to the tree</button></div>';
+          }).join('') : '') +
+          (fresh ? how('newacct', 'Connect an account (' + esc(state.accounts.filter(function (a) { return a.name !== 'arlo' && !a.connected; }).map(function (a) { return a.label; }).join(', ')) + ')', fresh) : '');
+        h += '<h3>Scenes and schedules</h3><div class="sub">Also the clock button at the top of the home screen.</div><div class="row"><button class="btn primary" data-open-auto>Open scenes and schedules</button></div>';
+        h += rulesHtml();
+        h += '<h3>Rooms</h3><label class="block">One per line, in the order they show on the home page<textarea id="roomsText" rows="6">' + esc(state.rooms.join('\n')) + '</textarea></label>' +
+          '<div class="row"><button class="btn primary" data-save-general>Save rooms</button></div>';
       var offK = s.offKinds || [];
       h += '<h3' + adv(!offK.length) + '>What to show</h3>' +
         [['plug', 'Smart plugs'], ['tv', 'TVs'], ['speaker', 'Speakers']].map(function (k) {
           return '<label class="check-inline"><input type="checkbox" data-kind-on="' + k[0] + '"' + (offK.indexOf(k[0]) < 0 ? ' checked' : '') + '> ' + k[1] + '</label>';
         }).join('') + '<div class="row"><button class="btn primary autosave" data-save-kinds>Save</button></div>';
-      h += '<h3 class="adv">Brands</h3>' +
-        (shownBrands.length ? shownBrands.map(function (b) {
-          return '<label class="check-inline"><input type="checkbox" data-brand="' + esc(b.name) + '"' + (offB.indexOf(b.name) < 0 ? ' checked' : '') + '> ' + esc(b.label) + '</label>';
-        }).join('') + '<div class="row"><button class="btn primary autosave" data-save-brands>Save brands</button></div>' : '<div class="muted">No devices found yet.</div>');
       var hidden = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.hidden && !d.twin; });
-      h += '<h3' + adv(!hidden.length) + '>Hidden devices</h3>' + (hidden.length ? hidden.map(function (d) { return '<div class="set-row"><div>' + esc(d.name) + '</div><button class="btn" data-unhide="' + esc(d.id) + '">Show again</button></div>'; }).join('') : '<div class="muted">None</div>');
-    } else if (tab === 'google') {
-      h += googleSettingsHtml();
+      if (hidden.length) h += '<h3>Hidden devices</h3>' + (hidden.length ? hidden.map(function (d) { return '<div class="set-row"><div>' + esc(d.name) + '</div><button class="btn" data-unhide="' + esc(d.id) + '">Show again</button></div>'; }).join('') : '<div class="muted">None</div>');
+      }
     } else if (tab === 'cameras') {
-      if (onTablet()) h += '<h3>This tablet\'s camera</h3><div class="sub">See through it from your phone: Cameras → Hub tablet camera, with the PIN' + (state.security && state.security.pin ? '' : ' (<b>set one first</b>, under Kids\' internet)') + '. The tablet always shows when it\'s on.</div><div class="row"><button class="btn" data-tcam-allow>Allow the front camera</button></div><div id="tcamSay" class="sub"></div>';
       var cams = visibleDevices().filter(function (d) { return d.kind === 'camera' && !d.needs; });
       var order = s.wallCameras && s.wallCameras.length ? s.wallCameras.slice() : cams.map(function (d) { return d.id; });
       cams.forEach(function (d) { if (order.indexOf(d.id) < 0 && !(s.wallCameras && s.wallCameras.length)) order.push(d.id); });
       var listed = order.map(function (id) { return state.devices[id]; }).filter(Boolean).concat(cams.filter(function (d) { return order.indexOf(d.id) < 0; }));
       state.camEdit = state.camEdit || { order: listed.map(function (d) { return d.id; }), on: order.slice() };
       var ce = state.camEdit;
-      h += '<h3>Camera wall</h3>' +
+      h += '<h3>Cameras to show</h3>' +
         (ce.order.length ? ce.order.map(function (id, i) {
           var d = state.devices[id];
           if (!d) return '';
           return '<div class="set-row"><div><label class="check-inline" style="margin:0"><input type="checkbox" data-wall-on="' + esc(id) + '"' + (ce.on.indexOf(id) >= 0 ? ' checked' : '') + '> ' + esc(d.name) + '</label>' +
             '<div class="muted small">' + (canLive(d) ? (isBattery(d) && s.autoLive === false ? 'Live on tap, motion or ring' : 'Live all the time') : 'Pictures only — set it up with its camera account for live video') + '</div></div>' +
             '<button class="btn" data-wall-up="' + i + '"' + (i ? '' : ' disabled') + '>▲</button><button class="btn" data-wall-down="' + i + '"' + (i < ce.order.length - 1 ? '' : ' disabled') + '>▼</button></div>';
-        }).join('') + '<div class="row"><button class="btn primary" data-save-wall>Save camera wall</button></div>' : '<div class="muted">No cameras found yet.</div>');
-      h += '<h3>Arlo cameras</h3><div class="field-grid"><label>Live view when Cameras opens (uses Arlo battery)<select id="autoLive">' + opt('1', 'Always live', s.autoLive === false ? '0' : '1') + opt('0', 'Only when I tap', s.autoLive === false ? '0' : '1') + '</select></label>' +
-        '<label class="adv">Unused Arlo cameras (no picture or battery)<select id="showEmpty">' + opt('0', 'Hidden', s.showEmptyCameras ? '1' : '0') + opt('1', 'Shown', s.showEmptyCameras ? '1' : '0') + '</select></label></div>' +
-        '<div class="row"><button class="btn primary autosave" data-save-arlocams>Save</button><button class="btn" data-arlo-link>Sign in to Arlo again</button></div>';
+        }).join('') + '<div class="row"><button class="btn primary autosave" data-save-wall>Save camera wall</button></div>' : '<div class="muted">No cameras found yet.</div>');
+      h += '<h3>Live view</h3><label class="block">When Cameras opens (live uses Arlo battery)<select id="autoLive">' + opt('1', 'Always live', s.autoLive === false ? '0' : '1') + opt('0', 'Only when I tap', s.autoLive === false ? '0' : '1') + '</select></label>' +
+        '<div class="adv"><select id="showEmpty">' + opt('0', 'Hidden', s.showEmptyCameras ? '1' : '0') + opt('1', 'Shown', s.showEmptyCameras ? '1' : '0') + '</select></div>' +
+        '<button class="btn primary autosave" data-save-arlocams>Save</button>';
+      var arloBridge = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (x) { return x.adapter === 'arlo' && x.kind === 'bridge'; })[0];
+      var sig = arloBridge && arloBridge.state ? arloBridge.state : null;
+      h += '<h3>Doorbell</h3><div class="sub" id="lastRing"></div>' +
+        (sig ? sig.events === 'connected' ? '<div class="sub">✓ Listening for the doorbell.</div>' : '<div class="error">The hub can\'t hear the doorbell: ' + esc(sig.eventError || sig.events || 'off') + '</div>' : '') +
+        '<div class="row"><button class="btn" data-test-ring>Test the doorbell</button></div>';
+      if (onTablet() && !camAllowed()) h += '<h3>This tablet\'s camera</h3><div class="sub">See through it from your phone: Cameras → Hub tablet camera, with the PIN' + (state.security && state.security.pin ? '' : ' (<b>set one first</b>, under Kids\' internet)') + '. The tablet always shows when it\'s on.</div><div class="row"><button class="btn primary" data-tcam-allow>Allow the front camera</button></div><div id="tcamSay" class="sub"></div>';
       if (arloViaWeb()) {
         var ad = s.arloDirect == null ? 'auto' : s.arloDirect ? 'yes' : 'no';
         h += '<h3>Arlo</h3>' + how('arloadv', 'Advanced Arlo options', '' +
@@ -4649,76 +4683,62 @@
           how('arlohelp', 'About Arlo', 'Arlo shows on its own page because it won\'t let the hub log in. Log in there once; ◁ Back returns to the hub. The Arlo app only opens while the hub isn\'t pinned. Doorbell rings come through the Arlo app\'s notifications.') +
           how('arlolive', 'Try live views inside the hub', 'The hub can try logging in to Arlo itself (same email and password as the app). Arlo has blocked this before, but it can be temporary.<div class="row"><button class="btn primary" data-acct-on="arlo">Show Arlo in the hub (log in)</button></div>'));
       }
-      var arloBridge = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (x) { return x.adapter === 'arlo' && x.kind === 'bridge'; })[0];
-      var sig = arloBridge && arloBridge.state ? arloBridge.state : null;
-      h += '<h3>Doorbell</h3>' +
-        (sig ? '<div class="sub">Arlo doorbell signal: <b>' + esc(sig.events === 'connected' ? 'connected' : (sig.events || 'off')) + '</b> · ' + (sig.eventCount || 0) + ' messages received' + (sig.eventError ? ' · ' + esc(sig.eventError) : '') + '</div>' : '') +
-        '<div class="sub" id="lastRing"></div><div class="sub">The chime rings for 10 seconds; the live picture closes 20 seconds after it starts.</div>' +
-        '<div class="vol-kinds">' + soundRows() + '</div>' +
-        '<div class="row"><button class="btn" data-test-ring>Test the doorbell</button></div>';
     } else if (tab === 'internet') {
       h += internetTabHtml();
     } else if (tab === 'assistant') {
-      var V = state.voice || {}, M = V.model || {}, D = V.download || {};
-      var AI = state.assistant || {}, st = AI.status;
-      h += '<h3>Nova\'s brain (free Gemini)</h3>' +
-        '<div class="set-row"><div><b>Status</b><div class="small" id="aiStatus">' +
-          (!AI.geminiKey ? '<span class="warn">Not set up yet. Built-in commands (lights, timers, shopping) still work.</span>'
-            : st && st.ok ? '✓ Working with <b>' + esc(st.model) + '</b>'
-            : st && st.error ? '<span class="warn">' + esc(st.error) + '</span>'
-            : 'Key saved. Press Save and test to check it.') + (AI.liveProblem ? '<div class="warn">Live conversation didn\'t start at ' + hm(new Date(AI.liveProblem.at)) + ': ' + esc(AI.liveProblem.error) + ' She used the slower way instead.</div>' : '') + '</div></div></div>' +
+      var V = state.voice || {}, M = V.model || {}, D = V.download || {}, AI = state.assistant || {}, st = AI.status, name = esc(wakeName());
+      var brainBad = !AI.geminiKey ? 'Not set up yet: add the free Gemini key under Keys and set-up. Built-in commands (lights, timers, shopping) still work.' : st && !st.ok && st.error ? st.error : '';
+      h += '<h3>' + name + '</h3>' + (brainBad ? '<div class="error">' + esc(brainBad) + '</div>' : '') +
+        '<label class="check-inline"><input id="vEnabled" type="checkbox"' + (V.enabled !== false ? ' checked' : '') + '> Listen for "Hey ' + name + '"</label>' +
+        '<label class="check-inline"><input id="vSpeak" type="checkbox"' + (V.speak !== false ? ' checked' : '') + '> Read replies out loud</label>' +
+        '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Light the screen up when spoken to</label>' +
+        '<label class="check-inline"><input id="aiLive" type="checkbox"' + (AI.liveVoice !== false ? ' checked' : '') + '> Natural conversation (you can interrupt)</label>' +
+        '<label style="margin-top:14px">Voice<select id="vVoice">' + [['Gemini voices (free)', [['gemini:Aoede', 'Aoede: breezy, bright woman'], ['gemini:Sulafat', 'Sulafat: warm woman'], ['gemini:Leda', 'Leda: youthful woman'], ['gemini:Zephyr', 'Zephyr: bright, lively'], ['gemini:Puck', 'Puck: upbeat man'], ['gemini:Charon', 'Charon: calm, informative man'], ['gemini:Kore', 'Kore: firm woman']]], ['Deepgram voices (needs the cloud speech key)', [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']]]].map(function (g) { return '<optgroup label="' + g[0] + '">' + g[1].map(function (o) { return '<option value="' + o[0] + '"' + ((V.ttsVoice || 'gemini:Aoede') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label>';
+      h += '<h3>How easily it wakes</h3>' + '<div class="sens-row">' + [[1, 'Careful', 'fewest false wakes'], [2, 'Balanced', ''], [3, 'Very sensitive', 'hears you from further away']].map(function (o) { return '<button class="sens-btn' + ((V.wakeSensitivity || 2) === o[0] ? ' sel' : '') + '" data-sens="' + o[0] + '"><b>' + o[1] + '</b><small>' + o[2] + '</small></button>'; }).join('') + '</div><div class="muted small">Wakes when nobody called? Choose Careful. Misses you? Choose Very sensitive.</div>';
+      h += '<h3>False alarms and microphone</h3><div id="vStatus" class="small">' + voiceStatusHtml() + '</div>';
+      var aliases = V.aliases || [];
+      var targets = visibleDevices().filter(function (d) { return d.kind !== 'camera' && d.kind !== 'bridge'; }).map(function (d) { return ['device:' + d.id, d.name]; })
+        .concat(state.rooms.map(function (r) { return ['room:' + r, 'Room: ' + r]; }), state.automation.scenes.map(function (x) { return ['scene:' + x.id, 'Scene: ' + x.name]; }));
+      var targetName = function (t) { var f = targets.filter(function (x) { return x[0] === t; })[0]; return f ? f[1] : t; };
+      h += '<h3>Nicknames</h3><div class="sub">Not needed for most things: "the lounge nanoleaf" works by itself.</div>' +
+        aliases.map(function (a, i) { return '<div class="set-row"><div><b>' + esc(a.name) + '</b> → ' + esc(targetName(a.target)) + '</div><button class="btn danger" data-alias-rm="' + i + '">Remove</button></div>'; }).join('') +
+        how('addalias', 'Add a nickname', '<div class="field-grid"><label>Nickname<input id="aliasName" autocomplete="off"></label><label>means<select id="aliasTarget">' + targets.map(function (t) { return opt(t[0], t[1], ''); }).join('') + '</select></label></div>' +
+        '<div class="row"><button class="btn" data-alias-add>Add nickname</button></div>');
+      h += '<h3>Keys and set-up</h3>' +
+        (AI.geminiKey && !brainBad ? '<div class="sub">✓ ' + (st && st.ok ? 'Working with ' + esc(st.model) : 'Gemini key saved') + '</div>' : '') +
+        (AI.liveProblem ? '<div class="warn small">Live conversation didn\'t start at ' + hm(new Date(AI.liveProblem.at)) + ': ' + esc(AI.liveProblem.error) + ' The slower way was used instead.</div>' : '') +
         '<label>Gemini key ' + (AI.geminiKey ? '<span class="muted">(saved)</span>' : '') + '<input id="aiKey" type="password" placeholder="' + (AI.geminiKey ? 'leave empty to keep it' : 'paste the key from Google AI Studio') + '" autocomplete="off"></label>' +
         '<label' + adv(!AI.model) + ' style="margin-top:10px">Model<select id="aiModel">' + opt('', 'Automatic: newest fast model' + (AI.autoModel ? ' (' + AI.autoModel + ')' : ''), AI.model || '') +
           (AI.models || []).map(function (m) { return opt(m, m, AI.model || ''); }).join('') + '</select></label>' +
         '<div class="row"><button class="btn primary" data-ai-save>Save and test</button></div>' +
         how('aihow', AI.geminiKey ? 'Get a new key' : 'How to get the free key (1 minute)',
-          '<ol class="ex-list"><li>On your phone or computer open <b>aistudio.google.com/apikey</b> and sign in with your Google account.</li><li>Tap <b>Create API key</b>, then <b>Copy</b>.</li><li>Paste it in the box above and press <b>Save and test</b>.</li></ol><div class="sub">The free allowance is plenty for a home. If it ever runs out, the built-in commands keep working.</div>', !AI.geminiKey);
-      h += '<h3>Voice assistant</h3>' +
-        '<div class="field-grid"><label>Its name<input id="vName" value="' + esc(V.name || 'Nova') + '" maxlength="24" autocomplete="off"></label></div>' +
-        '<label class="check-inline"><input id="vEnabled" type="checkbox"' + (V.enabled !== false ? ' checked' : '') + '> Listen for "Hey ' + esc(wakeName()) + '" on the wall tablet</label>' +
+          '<ol class="ex-list"><li>On your phone or computer open <b>aistudio.google.com/apikey</b> and sign in with your Google account.</li><li>Tap <b>Create API key</b>, then <b>Copy</b>.</li><li>Paste it in the box above and press <b>Save and test</b>.</li></ol><div class="sub">The free allowance is plenty for a home. If it ever runs out, the built-in commands keep working.</div>', !AI.geminiKey) +
+        '<div class="field-grid" style="margin-top:18px"><label>Its name<input id="vName" value="' + esc(V.name || 'Nova') + '" maxlength="24" autocomplete="off"></label>' +
+        '<label>Deepgram key ' + (V.cloudKey ? '<span class="muted">(saved)</span>' : '<span class="muted">(fewer false alarms, hears you better)</span>') + '<input id="vKey" type="password" placeholder="' + (V.cloudKey ? 'leave empty to keep it' : 'paste key from deepgram.com') + '" autocomplete="off"></label></div>' +
         '<label class="check-inline"><input id="vWall" type="checkbox"' + (isWall() ? ' checked' : '') + '> This screen is the wall tablet</label>' +
-        '<label class="check-inline"><input id="vSpeak" type="checkbox"' + (V.speak !== false ? ' checked' : '') + '> Read replies out loud</label>' +
-        '<label class="check-inline"><input id="aiLive" type="checkbox"' + (AI.liveVoice !== false ? ' checked' : '') + '> Natural live conversation after "Hey ' + esc(wakeName()) + '" (Gemini Live: she talks back straight away and you can interrupt her)</label>' +
-        '<h3 style="margin-top:14px">How easily it wakes</h3><div class="sens-row">' + [[1, 'Careful', 'fewest false wakes'], [2, 'Balanced', ''], [3, 'Very sensitive', 'hears you from further away']].map(function (o) { return '<button class="sens-btn' + ((V.wakeSensitivity || 2) === o[0] ? ' sel' : '') + '" data-sens="' + o[0] + '"><b>' + o[1] + '</b><small>' + o[2] + '</small></button>'; }).join('') + '</div><div class="muted small">If it wakes when nobody said "Hey ' + esc(V.name || 'Nova') + '", choose Careful. If it misses you, choose Very sensitive.</div>' +
-        '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Wake the screen when spoken to</label>' +
-        '<label style="margin-top:14px">Nova\'s voice (free Gemini voices need the Gemini key above)<select id="vVoice">' + [['Gemini voices (free)', [['gemini:Aoede', 'Aoede: breezy, bright woman'], ['gemini:Sulafat', 'Sulafat: warm woman'], ['gemini:Leda', 'Leda: youthful woman'], ['gemini:Zephyr', 'Zephyr: bright, lively'], ['gemini:Puck', 'Puck: upbeat man'], ['gemini:Charon', 'Charon: calm, informative man'], ['gemini:Kore', 'Kore: firm woman']]], ['Deepgram voices (needs the cloud speech key)', [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']]]].map(function (g) { return '<optgroup label="' + g[0] + '">' + g[1].map(function (o) { return '<option value="' + o[0] + '"' + ((V.ttsVoice || 'gemini:Aoede') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label>' +
-        '<div' + adv(!V.pico && !V.anyWords) + '><h3 style="margin-top:14px">Best wake word ("Hey ' + esc(V.name || 'Nova') + '")</h3>' +
-        '<div class="muted small">' + (V.pico ? 'A Picovoice key is saved. Picovoice\'s free keys stopped working after June 30, 2026: unless you pay for Picovoice, tap Remove so the built-in ear does the listening.' : 'Optional, and now paid only: Picovoice\'s free keys ended on June 30, 2026. The built-in ear listens without it. With a paid AccessKey from console.picovoice.ai, create the wake word "Hey ' + esc(V.name || 'Nova') + '" under Porcupine (English, platform Web WASM), download the .ppn file and put both here.') + '</div>' +
+        '<label class="check-inline' + (V.anyWords ? '' : ' adv') + '"><input id="vAny" type="checkbox"' + (V.anyWords ? ' checked' : '') + '> Listen for any words (slower, more mistakes)</label>' +
+        '<div class="row"><button class="btn primary" data-save-voice>Save name and key</button></div>' +
+        '<div' + adv(!V.pico) + '>' + '<div class="muted small">' + (V.pico ? 'A Picovoice key is saved. Picovoice\'s free keys stopped working after June 30, 2026: unless you pay for Picovoice, tap Remove so the built-in ear does the listening.' : 'Optional, and now paid only: Picovoice\'s free keys ended on June 30, 2026. The built-in ear listens without it. With a paid AccessKey from console.picovoice.ai, create the wake word "Hey ' + esc(V.name || 'Nova') + '" under Porcupine (English, platform Web WASM), download the .ppn file and put both here.') + '</div>' +
         '<label>Picovoice AccessKey<input id="vPicoKey" type="password" placeholder="' + (V.pico ? 'leave empty to keep it' : 'paste AccessKey') + '" autocomplete="off"></label>' +
         '<label>Wake word file (.ppn)<input id="vPpn" type="file" accept=".ppn"></label>' +
-        '<div class="row"><button class="btn" data-save-pico>Save wake word</button>' + (V.pico ? ' <button class="btn" data-clear-pico>Remove</button>' : '') + '</div>' +
-        '<label style="margin-top:14px">Cloud speech key (Deepgram) ' + (V.cloudKey ? '<span class="muted">(saved: commands are understood in the cloud)</span>' : '<span class="muted">(optional, makes commands much more accurate)</span>') + '<input id="vKey" type="password" placeholder="' + (V.cloudKey ? 'leave empty to keep it' : 'paste key from deepgram.com') + '" autocomplete="off"></label>' +
-        '<label class="check-inline"><input id="vAny" type="checkbox"' + (V.anyWords ? ' checked' : '') + '> Listen for any words <span class="muted small">(slower, more mistakes)</span></label></div>' +
-        '<div class="row"><button class="btn primary" data-save-voice>Save name and key</button></div>' +
-        '<div class="set-row"><div><b>Status</b><div id="vStatus" class="small">' + voiceStatusHtml() + '</div></div></div>' +
+        '<div class="row"><button class="btn" data-save-pico>Save wake word</button>' + (V.pico ? ' <button class="btn" data-clear-pico>Remove</button>' : '') + '</div>' + '</div>' +
         '<div class="set-row' + (M.ready && !D.error ? ' adv' : '') + '"><div><b>Speech model</b><div class="muted small">' + (M.ready ? '✓ Downloaded (' + Math.round(M.size / 1048576) + ' MB, stays on the tablet)' : D.running ? 'Downloading… ' + (D.pct || 0) + '%' : 'Not downloaded yet (about 40 MB, once)') +
         (D.error ? ' <span class="warn">' + esc(D.error) + '</span>' : '') + '</div></div>' + (M.ready || D.running ? '' : '<button class="btn primary" data-voice-model>Download</button>') + '</div>';
-      h += '<h3 class="adv">Try it</h3><div class="shop-add"><input id="vTry" placeholder="Type what you\'d say, e.g. turn on the lounge lights" autocomplete="off"><button class="btn primary" data-voice-try>Try</button></div><div id="vTryOut" class="sub"></div>';
-      var aliases = V.aliases || [];
-      var targets = visibleDevices().filter(function (d) { return d.kind !== 'camera' && d.kind !== 'bridge'; }).map(function (d) { return ['device:' + d.id, d.name]; })
-        .concat(state.rooms.map(function (r) { return ['room:' + r, 'Room: ' + r]; }), state.automation.scenes.map(function (x) { return ['scene:' + x.id, 'Scene: ' + x.name]; }));
-      var targetName = function (t) { var f = targets.filter(function (x) { return x[0] === t; })[0]; return f ? f[1] : t; };
-      h += '<h3>Nicknames</h3>' +
-        aliases.map(function (a, i) { return '<div class="set-row"><div><b>' + esc(a.name) + '</b> → ' + esc(targetName(a.target)) + '</div><button class="btn danger" data-alias-rm="' + i + '">Remove</button></div>'; }).join('') +
-        '<div class="field-grid"><label>Nickname<input id="aliasName" autocomplete="off"></label><label>means<select id="aliasTarget">' + targets.map(function (t) { return opt(t[0], t[1], ''); }).join('') + '</select></label></div>' +
-        '<div class="row"><button class="btn" data-alias-add>Add nickname</button></div>';
-      if (state.assistant && state.assistant.claudeKey) {
-        h += '<h3>Claude (paid)</h3><div class="sub">A Claude API key is saved from before. It is only used if there is no Gemini key, and it costs a little each time. Remove it to stay completely free.</div>' +
-          '<div class="row"><button class="btn danger" data-ai-remove>Remove Claude key</button></div>';
-      }
-    } else if (EXTRA_SET[tab]) {
-      h += EXTRA_SET[tab]();
+      if (AI.claudeKey) h += '<div class="set-row"><div><b>Claude key (paid)</b><div class="muted small">Only used if there is no Gemini key. Remove it to stay completely free.</div></div><button class="btn danger" data-ai-remove>Remove</button></div>';
     } else {
       var sc = state.scan || {};
+      var conn = connectionsHtml(), broken = connections().some(function (c) { return c.bad; });
+      h += (broken ? conn : '') + phoneHtml() + (MEDIA_SET.speakers ? MEDIA_SET.speakers() : '');
       h += '<h3 class="adv">Hub health</h3>' +
         '<label class="check-inline' + (s.nightRestart ? '' : ' adv') + '"><input id="nightRestart" type="checkbox"' + (s.nightRestart ? ' checked' : '') + '> Fresh start every night at 3:30 am (keeps a low-memory tablet quick)</label>' +
         (onTablet() && (!appVolume() || !HubApp.hasCamera) ? '<h3>Home app</h3><div class="sub">' + (window.HubApp ? 'A newer Home app is ready. It adds the volume button and the tablet\'s camera.' : 'Shows the real YouTube, Spotify and more in a window on top of the hub, and lets the volume button work.') +
           ' Unpin the hub first, then tap Install, and Install again on the Android screen.</div><div class="row"><button class="btn primary" data-homeapp>' + (window.HubApp ? 'Update' : 'Install') + ' the Home app</button></div><div id="homeAppSay" class="sub"></div>' : '') +
-        '<h3>Updates</h3><label class="check-inline' + (s.autoUpdate !== false ? ' adv' : '') + '"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
+        '<h3>This hub</h3><label class="check-inline' + (s.autoUpdate !== false ? ' adv' : '') + '"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
         '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
         '<p id="updLine" class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>' +
-        (sc.localIp ? '<h3>Phone address</h3><div><b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</b></div>' +
-          '<h3>Bedroom tablet</h3><div><b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '/bedroom</b></div><p class="muted small">A light version for an older tablet: clock, one room, scenes and weather, and it dims at night.</p>' : '');
+        (sc.localIp ? '<div class="set-row"><div><b>On your phone at home</b><div class="muted">http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</div></div></div>' +
+          '<div class="set-row"><div><b>Bedroom tablet</b><div class="muted">http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '/bedroom</div></div></div>' : '');
+      if (!broken) h += conn; // all well: last, and closed
       setTimeout(updLine, 0);
     }
     var keep = [], el = $('setBody');
@@ -4727,6 +4747,7 @@
     lastRingLine();
     groupSections(el);
     keep.forEach(function (k) { k[0].scrollTop = k[1]; });
+    if (was) [].forEach.call(el.querySelectorAll('.set-sec > h3'), function (x) { if (x.textContent === was[1]) x.scrollIntoView(); });
   }
   // Each heading and what follows it becomes one row that opens with a tap. The first one starts open, and so does one with a problem.
   var secHand = {};
@@ -4753,16 +4774,15 @@
     });
     foldSections(el);
   }
-  function accountsHtml() {
+  function accountsHtml(on) {
     // Arlo refuses the hub's own login, so it isn't offered: the Cameras tab opens Arlo's website instead.
-    return state.accounts.filter(function (a) { return a.name !== 'arlo' || a.connected; }).map(function (a) {
+    return state.accounts.filter(function (a) { return !!a.connected === !!on && (a.name !== 'arlo' || a.connected); }).map(function (a) {
       return '<div class="set-row"><div><b>' + esc(a.label) + '</b> <span class="chip' + (a.connected ? ' ok' : '') + '">' + (a.connected ? 'connected' : 'not connected') + '</span></div>' +
         (a.connected
           ? (a.name === 'eero' ? '<button class="btn" data-groups>Wi-Fi groups</button>' : '') + '<button class="btn" data-acct-off="' + a.name + '">Disconnect</button>'
           : '<button class="btn primary" data-acct-on="' + a.name + '">Connect</button>') + '</div>';
     }).join('');
   }
-  function renderAccountsList() { if ($('accountsList')) $('accountsList').innerHTML = accountsHtml(); }
 
   function googleSettingsHtml() {
     var g = state.google, h = '';
@@ -4780,7 +4800,7 @@
       return h;
     }
     h += '<h3>Google Calendar and shopping list</h3>' +
-      (g.configured ? '<div class="set-row"><div><b>Codes saved</b><div class="muted small">' + (onTablet() ? 'Sign in to finish.' : 'Now open Settings → Google on the tablet and sign in there.') + '</div></div>' + (onTablet() ? '<button class="btn primary" data-g-signin>Sign in with Google</button>' : '') + '</div>' : '') +
+      (g.configured ? '<div class="set-row"><div><b>Codes saved</b><div class="muted small">' + (onTablet() ? 'Sign in to finish.' : 'Now open Settings → More → Connections → Google on the tablet and sign in there.') + '</div></div>' + (onTablet() ? '<button class="btn primary" data-g-signin>Sign in with Google</button>' : '') + '</div>' : '') +
       how('gsetup', 'Setup steps (about 10 minutes, on a computer)', '<ol>' +
       '<li>Go to <b>console.cloud.google.com</b> and create a project called "Home hub".</li>' +
       '<li>APIs &amp; Services → Library: turn on <b>Google Calendar API</b>, <b>Google Tasks API</b> and <b>Gmail API</b>.</li>' +
@@ -4893,15 +4913,15 @@
       }, fail);
     }
     if (b.hasAttribute('data-g-refresh')) return api('POST', '/api/google/refresh').then(function () { toast('Up to date'); }, fail);
-    var ce = state.camEdit;
+    var ce = state.camEdit, saveWall = function () { var x = $('setBody').querySelector('[data-save-wall]'); if (x) x.click(); };
     if ((v = b.getAttribute('data-wall-up')) || (v = b.getAttribute('data-wall-down'))) {
       var i = Number(v), j = b.hasAttribute('data-wall-up') ? i - 1 : i + 1;
       var t = ce.order[i]; ce.order[i] = ce.order[j]; ce.order[j] = t;
-      return renderSettings();
+      return saveWall();
     }
     if (b.hasAttribute('data-save-wall')) {
       var list = ce.order.filter(function (id) { return ce.on.indexOf(id) >= 0; });
-      return api('POST', '/api/settings', { wallCameras: list }).then(function () { state.camEdit = null; toast('Camera wall saved'); }, fail);
+      return api('POST', '/api/settings', { wallCameras: list }).then(function () { state.settings.wallCameras = list; state.camEdit = null; renderSettings(); toast('Saved'); }, fail);
     }
     if (b.hasAttribute('data-save-kinds')) {
       var offk = [].slice.call(document.querySelectorAll('[data-kind-on]')).filter(function (x) { return !x.checked; }).map(function (x) { return x.getAttribute('data-kind-on'); });
@@ -4995,7 +5015,7 @@
       }, fail);
     }
     if (b.hasAttribute('data-tcam-allow')) {
-      return openFrontCam().then(function (st) { st.getTracks().forEach(function (t) { t.stop(); }); $('tcamSay').textContent = '✓ Allowed. It works, and it\'s off again now.'; }, function (e) {
+      return openFrontCam().then(function (st) { st.getTracks().forEach(function (t) { t.stop(); }); try { localStorage.setItem('hubCamOk', '1'); } catch (e) {} $('tcamSay').textContent = '✓ Allowed. It works, and it\'s off again now.'; }, function (e) {
         $('tcamSay').textContent = window.HubApp && !HubApp.hasCamera ? 'The Home app needs updating first: Settings → More → Update the Home app.' : e.message; });
     }
     if (b.hasAttribute('data-scan-now')) { toast('Looking for devices…'); return api('POST', '/api/scan').catch(fail); }
@@ -5085,7 +5105,7 @@
         (u.checkOk === false ? '<br><b style="color:#d33">Can\'t get updates: ' + esc(u.error || 'unknown') + '</b>' : '') + (u.auto ? '' : '<br><b>Automatic updates are off.</b>');
     }, function () {});
   }
-  var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vWake,#vAny,#aiLive', 'data-save-voice'],
+  var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vWake,#vAny,#aiLive,#vVoice', 'data-save-voice'],
     ['[data-gcal]', 'data-g-save'], ['#arloOff,#arloDirect,#arloOpen', 'data-save-arlo'], ['#showEmpty,#autoLive', 'data-save-arlocams'], ['#dimStart,#dimEnd,#theme,#dimLevel,#boxOpacity', 'data-save-general']];
   $('setBody').addEventListener('toggle', function (e) {
     var k = e.target.getAttribute && e.target.getAttribute('data-how');
@@ -5105,6 +5125,7 @@
       var id = t.getAttribute('data-wall-on'), i = ce.on.indexOf(id);
       if (t.checked && i < 0) ce.on.push(id);
       if (!t.checked && i >= 0) ce.on.splice(i, 1);
+      var sw = $('setBody').querySelector('[data-save-wall]'); if (sw) sw.click();
     }
   });
   $('setBody').addEventListener('keydown', function (e) {
@@ -5185,7 +5206,7 @@
     // The tablet is short of memory: refresh this page when nobody is using it, which gives the browser's memory back.
     on(es, 'relief', function () { if (Date.now() - lastTouch > 60000 && !doorbellOpen()) location.reload(); });
     on(es, 'scan', function (s) { state.scan = s; state.scanSeenAt = Date.now(); renderScan(); if (!s.running) queueRender(); });
-    on(es, 'accounts', function (a) { state.accounts = a; renderAccountsList(); });
+    on(es, 'accounts', function (a) { state.accounts = a; if (settingsShow('devices') || settingsShow('more')) renderSettings(); });
     on(es, 'settings', function (s) { state.settings = s.settings; state.rooms = s.rooms; queueRender(); tick(); });
     on(es, 'automation', function (a) {
       state.automation = a; if (state.page === 'home') renderScenes();
@@ -5193,12 +5214,12 @@
     });
     on(es, 'assistant', function (a) { state.assistant = a; });
     on(es, 'drop', function (x) { state.dropWaiting = x.waiting; queueRender(); });
-    on(es, 'security', function (sec) { state.security = sec; if ($('settings').className === 'sheet' && state.setTab === 'more' && !settingsTyping()) renderSettings(); });
+    on(es, 'security', function (sec) { state.security = sec; if (settingsShow('internet')) renderSettings(); });
     on(es, 'voiceSettings', function (v) {
       var hadModel = state.voice && state.voice.model && state.voice.model.ready;
       state.voice = v; renderWakeBtn();
       if (!hadModel && v.model && v.model.ready) startListening();
-      if ($('settings').className === 'sheet' && state.setTab === 'assistant' && !settingsTyping()) renderSettings();
+      if (settingsShow('assistant')) renderSettings();
     });
     // Something said on another screen: show it here too (not on the screen that said it).
     on(es, 'voice', function (v) {
@@ -5210,17 +5231,17 @@
       var first = !(state.photos.photos || []).length;
       state.photos = p;
       if (first && p.photos.length) startPhotos();
-      if ($('settings').className === 'sheet' && state.setTab === 'home' && !settingsTyping()) renderSettings();
+      if (settingsShow('home') || settingsShow('more')) renderSettings();
     });
     on(es, 'google', function (g) {
       state.google = g; queueRender();
-      if ($('settings').className === 'sheet' && state.setTab === 'google' && !settingsTyping()) renderSettings();
+      if (settingsShow('more')) renderSettings();
     });
     on(es, 'mail', mailBanner);
     on(es, 'phoneNotice', phoneBanner);
-    on(es, 'rules', function (l) { state.rules = l; if ($('settings').className === 'sheet' && state.setTab === 'automations' && !settingsTyping()) renderSettings(); });
+    on(es, 'rules', function (l) { state.rules = l; if (settingsShow('devices') && !state.ruleDraft) renderSettings(); });
     on(es, 'notes', function (l) { state.notes = l; renderNotes(); });
-    on(es, 'phone', function (v) { state.phone = v; if ($('settings').className === 'sheet' && state.setTab === 'phone' && !settingsTyping()) renderSettings(); });
+    on(es, 'phone', function (v) { state.phone = v; if (settingsShow('more')) renderSettings(); });
     on(es, 'live', function (l) { state.live = l; });
     on(es, 'doorbell', ring);
     on(es, 'motion', function (m) {
@@ -5237,7 +5258,7 @@
     $: $, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
     act: act, slideSend: slideSend, COLORS: COLORS,
     addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },
-    addSettingsTab: function (name, label, draw) { SET_TABS.splice(SET_TABS.length - 1, 0, [name, label]); EXTRA_SET[name] = draw; },
+    mediaSettings: function (o) { MEDIA_SET = o; }, openSettings: openSettings,
     on: function (name, fn) { (window.__hubOn = window.__hubOn || []).push([name, fn]); if (window.__hubEs) on(window.__hubEs, name, fn); },
   };
   // Phone: installable app (needs HTTPS or localhost for the service worker) and shortcut links like /?go=cameras.

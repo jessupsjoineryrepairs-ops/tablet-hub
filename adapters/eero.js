@@ -303,7 +303,9 @@ module.exports = {
     const own = eeroData();
     for (const c of data.clients) {
       const m = macKey(c.mac);
-      if (own.names && own.names[m] && own.names[m] === c.nickname) delete own.names[m];
+      // Renamed in the eero app since it was named here (or eero took the hub's name): eero's name counts from now on.
+      const was = (own.namesWas || {})[m];
+      if (own.names && own.names[m] && c.nickname && (own.names[m] === c.nickname || c.nickname !== was)) { delete own.names[m]; if (own.namesWas) delete own.namesWas[m]; }
       if (own.types && own.types[m] && own.types[m] === c.device_type && c.device_type !== 'generic') delete own.types[m]; // "Other" picked by hand is kept: it would be guessed at again
     }
     for (const c of data.clients) if (always(c.mac) && c.paused) {
@@ -442,7 +444,10 @@ module.exports = {
     if (action === 'renameClient') {
       const mac = macKey(value.mac), name = String(value.name || '').trim().slice(0, 40);
       const e = eeroData(); e.names = e.names || {};
-      if (name) e.names[mac] = name; else delete e.names[mac];
+      // What eero called it at the time, to notice a later rename in the eero app even if eero refuses this one.
+      const before = ((dev.state && dev.state.clients) || []).find((c) => c.mac === mac);
+      e.namesWas = e.namesWas || {};
+      if (name) { e.names[mac] = name; e.namesWas[mac] = (before && before.nickname) || ''; } else { delete e.names[mac]; delete e.namesWas[mac]; }
       store.save();
       if (name) { try { await call('PUT', netPath + '/devices/' + mac, { nickname: name }); } catch (er) { /* eero may refuse: the hub name still shows here */ } }
       return;

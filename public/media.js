@@ -147,7 +147,7 @@
       h += '<div class="set-row"><div><b>Connected' + (sp.account ? ' as ' + esc(sp.account) : '') + '</b><div class="muted small">' + (sp.devices && sp.devices.length ? 'Plays on: ' + esc(sp.devices.map(function (d) { return d.name; }).join(', ')) : 'Open the Spotify app on this tablet once so it can be found.') + '</div></div><button class="btn danger" data-sp-out>Disconnect</button></div>';
     } else {
       h += '<div class="sub">Say “Hey Nova, play …” and it plays right here in the hub, even while the tablet is pinned. Needs <b>Spotify Premium</b>, the <b>Spotify app</b> installed and signed in on the tablet, and a free Spotify developer app (a one-off, about 5 minutes on a computer).</div>' +
-        (sp.configured ? '<div class="set-row"><div><b>Client ID saved</b><div class="muted small">' + (U.onTablet() ? 'Now sign in to finish.' : 'Now open Settings → Music on the tablet and sign in there.') + '</div></div>' + (U.onTablet() ? '<button class="btn primary" data-sp-in>Sign in with Spotify</button>' : '') + '</div>' : '') +
+        (sp.configured ? '<div class="set-row"><div><b>Client ID saved</b><div class="muted small">' + (U.onTablet() ? 'Now sign in to finish.' : 'Now open Settings → More → Connections on the tablet and sign in there.') + '</div></div>' + (U.onTablet() ? '<button class="btn primary" data-sp-in>Sign in with Spotify</button>' : '') + '</div>' : '') +
         U.how('spsetup', 'Setup steps', '<ol><li>On a computer go to <b>developer.spotify.com/dashboard</b> and log in with your Spotify account. Create app: name "Home hub", any description.</li>' +
           '<li>Redirect URI: <b>' + esc(red) + '</b> (exactly this). Tick <b>Web API</b> and <b>Web Playback SDK</b>, save.</li>' +
           '<li>Open the app\'s Settings and copy the <b>Client ID</b> (you don\'t need the secret). Paste it below.</li>' +
@@ -162,18 +162,12 @@
   var APP_NAMES = { netflix: 'Netflix', youtube: 'YouTube', prime: 'Prime Video', disney: 'Disney+', spotify: 'Spotify' };
   function tvs() { return Object.keys(U.state.devices).map(function (k) { return U.state.devices[k]; }).filter(function (d) { return d.kind === 'tv' && !d.hidden && (d.caps || []).indexOf('apps') >= 0; }); }
   function speakersHtml() {
-    var sp = M.spotify, h = '<h3>Bluetooth speaker</h3><div class="sub">Pair a speaker or headphones with the tablet, and everything the tablet plays (Spotify, YouTube, Netflix and Nova\'s voice) comes out of it. Android chooses the output by itself, so there is nothing to set here after pairing.</div>' +
+    var sp = M.spotify, h = '<h3>Speakers</h3><div class="sub">Pair a Bluetooth speaker and everything the tablet plays comes out of it.</div>' +
       '<div class="row"><button class="btn primary big" data-an-settings="bluetooth">Pair or connect a speaker</button><button class="btn" data-an-settings="sound">Sound settings</button></div>' +
       U.how('btsteps', 'How to pair', '<ol><li>Put the speaker in pairing mode (usually hold its Bluetooth button until it flashes).</li><li>Tap <b>Pair or connect a speaker</b>, then tap the speaker\'s name in the list.</li><li>Come back to the hub. Play something: it comes out of the speaker. To go back to the tablet\'s own speaker, switch Bluetooth off or tap the speaker\'s name again to disconnect.</li></ol>' +
         '<p class="muted small">If the button does nothing: in Android Settings → Apps → Termux → Display over other apps → allow, or open Settings → Bluetooth yourself.</p>', false);
-    h += '<h3>Spotify speakers and TVs</h3>';
-    if (!sp.signedIn) h += '<div class="sub">Connect Spotify first (above).</div>';
-    else h += '<div class="sub">Speakers and TVs with Spotify built in or Chromecast built in show up here once you have opened Spotify on them. Say <b>"play Abba on the living room TV"</b>, or pick one under Play on in the Music tab.</div>' +
-      (sp.devices && sp.devices.length ? sp.devices.map(function (d) { return '<div class="set-row"><div><b>' + esc(d.name) + '</b><div class="muted small">' + esc(d.type) + (d.active ? ' · playing' : '') + '</div></div><button class="btn" data-m-dev="' + esc(d.id) + '">Play here</button></div>'; }).join('') : '<div class="help">None found yet. Open Spotify on the speaker or TV, or on this tablet.</div>');
-    var t = tvs();
-    h += '<h3 class="adv">TV apps</h3><div class="sub">The hub can open Netflix and other apps on a TV it controls, then you use the remote buttons in the TV\'s tile. <b>Netflix no longer lets phones and tablets cast to most TVs</b>, so it can\'t play from the tablet to the TV; opening it on the TV is the way. (YouTube still casts: use the cast icon inside the YouTube app.)</div>' +
-      (t.length ? t.map(function (d) { return '<div class="set-row"><div><b>' + esc(d.name) + '</b></div><div class="row">' + (d.info.apps || []).map(function (k) { return '<button class="btn" data-tv-app="' + esc(d.id) + '|' + esc(k) + '">' + esc(APP_NAMES[k] || k) + '</button>'; }).join('') + '</div></div>'; }).join('')
-        : '<div class="help">No Samsung or Roku TV found on your Wi-Fi yet.</div>');
+    if (sp.signedIn) h += U.how('spdev', 'Spotify speakers and TVs', '<div class="sub">They show up once you have opened Spotify on them. Say <b>"play Abba on the living room TV"</b>.</div>' +
+      (sp.devices && sp.devices.length ? sp.devices.map(function (d) { return '<div class="set-row"><div><b>' + esc(d.name) + '</b><div class="muted small">' + esc(d.type) + (d.active ? ' · playing' : '') + '</div></div><button class="btn" data-m-dev="' + esc(d.id) + '">Play here</button></div>'; }).join('') : '<div class="help">None found yet.</div>'));
     return h;
   }
   function openAndroid(path, body, fallback) {
@@ -216,13 +210,13 @@
     // Ready to play in here: the hub's own Spotify page, at once. Otherwise the Spotify app.
     HubApps.register('spotify', Object.assign({}, HubApps.tile('spotify'), { open: function () { HubApps.close(); if (HubApps.site('spotify')) return; if (M.spotify.here && U.onTablet()) U.go('music'); else HubApps.native('spotify'); } }));
     HubApps.register('netflix', { title: 'Netflix', icon: 'N', color: '#e50914', open: function () { HubApps.close(); if (!HubApps.site('netflix')) tileOpen('netflix'); } });
-    HubApps.register('speakers', { title: 'Speakers', icon: '🔊', color: '#607d8b', open: function () { HubApps.close(); document.getElementById('settingsBtn').click(); U.state.setTab = 'music'; U.renderSettings(); } });
+    HubApps.register('speakers', { title: 'Speakers', icon: '🔊', color: '#607d8b', open: function () { HubApps.close(); U.openSettings('speakers'); } });
   });
 
   // ---------- Wiring ----------
   U.addPage('music', 'Music', drawMusic);
   U.addPage('youtube', 'YouTube', drawYoutube);
-  U.addSettingsTab('music', 'Music and speakers', function () { return settingsHtml() + speakersHtml(); });
+  U.mediaSettings({ spotify: settingsHtml, spotifyOn: function () { return !!M.spotify.signedIn; }, speakers: speakersHtml });
 
   function apply(v) {
     var prevId = M.youtube.current && M.youtube.current.id;
@@ -234,7 +228,7 @@
     if (page === 'youtube' && !(document.activeElement && document.activeElement.id === 'ytQ')) drawYoutube();
     if (page === 'youtube' && prevId !== (M.youtube.current && M.youtube.current.id)) drawYoutube();
     var s = $('settings');
-    if (s.className === 'sheet' && U.state.setTab === 'music' && !U.settingsTyping()) U.renderSettings();
+    if (s.className === 'sheet' && U.state.setTab === 'more' && !U.settingsTyping()) U.renderSettings();
   }
   U.on('media', apply);
   U.on('mediaShow', function (m) {
@@ -270,7 +264,7 @@
     if (t.hasAttribute('data-yt-id')) return call('youtube-play', { id: t.getAttribute('data-yt-id') });
     if (t.hasAttribute('data-yt-stop')) return call('control', { action: 'youtube-stop' });
     if (t.hasAttribute('data-m-close')) { if (t.getAttribute('data-m-close') === 'youtube' && M.youtube.current) call('control', { action: 'youtube-stop' }); return U.go('home'); } // music keeps playing
-    if (t.hasAttribute('data-m-settings') || t.hasAttribute('data-go-music-settings')) { document.getElementById('settingsBtn').click(); U.state.setTab = 'music'; U.renderSettings(); return; }
+    if (t.hasAttribute('data-m-settings') || t.hasAttribute('data-go-music-settings')) { U.openSettings('music'); return; }
     if (t.hasAttribute('data-sp-save')) return call('settings', { clientId: $('spId').value }).then(function () { U.toast('Saved.'); });
     if (t.hasAttribute('data-sp-out')) return call('signout');
     if (t.hasAttribute('data-sp-in')) {

@@ -1935,3 +1935,14 @@ body:has(#tcamOn:not(.hidden)) .notice-cards { top: 84px; }
 .menu-card button { flex: 1 0 0; min-height: 34px; margin: 0 0 3px; padding: 0 18px; display: flex; align-items: center; line-height: 1.1; } .menu-card button.hidden { display: none; }
 .menu-card .menu-rooms { flex: 1 0 0; display: flex; flex-direction: column; margin: 0 0 3px 14px; }
 .menu-card .menu-rooms button { flex: 1 0 0; min-height: 32px; margin: 0; padding: 0 14px; font-size: 19px; }
+
+/* Settings → More → Connections: a quiet list, the details behind a tap */
+.conn details.how { margin: 0; border-radius: 0; background: none; border-top: 1px solid var(--line); }
+.conn details.how:first-child { border-top: 0; }
+.conn details.how > summary { display: flex; align-items: center; padding: 15px 0; font-size: 17px; color: var(--ink) !important; }
+.conn details.how > summary > span { flex: 1; min-width: 0; }
+.conn details.how > summary > small { font-size: 14px; font-weight: 600; color: var(--muted); margin-left: 12px; text-align: right; }
+.conn details.how > summary > small.warn { color: #ff9f43; }
+.conn details.how > .how-body { padding: 0 0 18px 22px; }
+.tab-dot { display: inline-block; width: 9px; height: 9px; border-radius: 5px; background: #ff9f43; margin-left: 6px; }
+@media (max-width: 700px) { #settings #setTabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; overflow: visible; margin: 0; padding: 0 0 10px; } #settings #setTabs button { text-align: center; padding: 12px 4px; } }
