@@ -429,3 +429,11 @@ test('Smart Life: a strip gets its colour on its own scale', async () => {
   assert.strictEqual(red(specs.get('bar9')).s, 500, 'the light\'s own range wins');
   assert.strictEqual(stateFrom({ id: 'bar9', status: status.map((x) => (x.code === 'work_mode' ? { code: x.code, value: 'colour' } : x.code === 'colour_data' ? { code: x.code, value: '{"h":0,"s":500,"v":500}' } : x)) }).color, '#ff0000');
 });
+
+test('Smart Life: the slider shows and sets the brightness of a colour', () => {
+  const { stateFrom, commandsFor } = require('../adapters/tuya')._test;
+  const status = [{ code: 'switch_led', value: true }, { code: 'work_mode', value: 'colour' }, { code: 'bright_value', value: 1000 }, { code: 'colour_data', value: '{"h":0,"s":1000,"v":255}' }];
+  const st = stateFrom({ category: 'dd', status });
+  assert.strictEqual(st.brightness, 26); assert.strictEqual(st.color, '#ff0000');
+  assert.deepStrictEqual(JSON.parse(commandsFor(status, 'brightness', 100, { category: 'dd' })[0].value), { h: 0, s: 1000, v: 1000 });
+});

@@ -153,6 +153,7 @@ function stateFrom(dev) {
   if (c && m.work_mode === 'colour' && m[c.code]) {
     const v = typeof m[c.code] === 'string' ? safeJson(m[c.code]) : m[c.code];
     if (v && v.h != null) { const rgb = hsvToRgb(v.h, v.s / c.sMax, 1); st.color = rgbToHex(rgb.r, rgb.g, rgb.b); }
+    if (v && v.v != null) st.brightness = clamp(Math.round((v.v / c.vMax) * 100), 1, 100); // a colour has its own brightness
   } else st.color = null;
   return st;
 }
