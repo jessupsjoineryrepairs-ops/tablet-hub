@@ -514,6 +514,7 @@
     if (!first && wheelBusy) return;
     var s = d.state || {};
     var h = '<h2>' + esc(d.name) + '</h2><div class="sub">' + esc(d.brand) + (d.info && d.info.model ? ' · ' + esc(d.info.model) : '') + ' · ' + esc(statusText(d)) + '</div>';
+    if (d.info && d.info.codes) h += '<details class="muted small"><summary>Light details</summary>' + esc(d.info.codes) + '</details>'; // what a Smart Life light says it can do
 
     if (d.needs === 'account') {
       h += '<div class="help">The ' + esc(d.brand) + ' login has expired. Log in again to keep using it.</div>' +
