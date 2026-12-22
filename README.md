@@ -79,7 +79,7 @@ and away from home when the app has the Tailscale address. Code: `core/phone.js`
 | Lights | **Twinkly** (only the Christmas tree strings, ticked in Settings ⚙ → Devices → Christmas tree), **Nanoleaf** (incl. effects), **Tapo bulbs and light strips**, Philips Hue, WiZ, LIFX, Govee*, Yeelight*, WLED, Shelly, Tasmota, TP-Link Kasa |
 | Plugs and switches | **Tapo plugs** (P100/P105/P110 with power use), TP-Link Kasa old and new (incl. power strips), Shelly, Tasmota, WiZ |
 | Heat pumps / air con | **Sensibo** (on/off, mode, temperature, fan, swing, "off in…" timer, room temperature and humidity; uses Sensibo's official online API with an API key) |
-| Fans / purifiers | **Dyson** Pure Cool, Hot+Cool, Humidify+Cool (on/off, speed 1–10, auto, swing, night mode). Sign in once with your MyDyson account (Settings → Dyson; Dyson emails a code), then it is controlled locally. It lands in Valour's Room by itself |
+| Fans / purifiers | **Dyson** Pure Cool, Hot+Cool, Humidify+Cool (on/off, speed 1–10, auto, swing, night mode). Sign in once with your MyDyson account (Settings → Dyson; Dyson emails a code), or type the Wi-Fi name and password from the sticker on the fan (most fans from before 2021; no account needed), then it is controlled locally. It lands in Valour's Room by itself |
 | Speakers | Sonos, Google/Nest speakers, Chromecast |
 | TVs | Samsung (2016+), LG webOS, Fire TV / Fire Stick, Roku and Roku TVs, Chromecast / Google TV |
 | Cameras | **Arlo** cameras and doorbell through Arlo's own page (Cameras tab), live video from any camera with RTSP: **Tapo**, Reolink, Eufy (RTSP on), Hikvision, Dahua/Amcrest, most ONVIF cameras |

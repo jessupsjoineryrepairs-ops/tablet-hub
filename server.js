@@ -160,9 +160,9 @@ adapters.dyson.fetchCode = async (sinceMs) => {
     const m = await google.call('GET', '/gmail/v1/users/me/messages/' + encodeURIComponent(it.id) + '?format=full');
     if (Number(m.internalDate) < sinceMs - 60000) continue;
     let text = String(m.snippet || '');
-    (function walk(x) { if (!x) return; if (x.body && x.body.data) text += ' ' + Buffer.from(x.body.data, 'base64url').toString('utf8').replace(/<[^>]+>/g, ' '); (x.parts || []).forEach(walk); })(m.payload);
-    const c = /\b(\d{6})\b/.exec(text);
-    if (c) return c[1];
+    (function walk(x) { if (!x) return; if (x.body && x.body.data) text += ' ' + Buffer.from(x.body.data, 'base64url').toString('utf8'); (x.parts || []).forEach(walk); })(m.payload);
+    const c = require('./core/emailcode').findCode(text);
+    if (c) return c;
   }
   return null;
 };
@@ -173,9 +173,9 @@ adapters.arlo.fetchCode = async (sinceMs) => {
     const m = await google.call('GET', '/gmail/v1/users/me/messages/' + encodeURIComponent(it.id) + '?format=full');
     if (Number(m.internalDate) < sinceMs - 60000) continue;
     let text = String(m.snippet || '');
-    (function walk(x) { if (!x) return; if (x.body && x.body.data) text += ' ' + Buffer.from(x.body.data, 'base64url').toString('utf8').replace(/<[^>]+>/g, ' '); (x.parts || []).forEach(walk); })(m.payload);
-    const c = /\b(\d{6})\b/.exec(text);
-    if (c) return c[1];
+    (function walk(x) { if (!x) return; if (x.body && x.body.data) text += ' ' + Buffer.from(x.body.data, 'base64url').toString('utf8'); (x.parts || []).forEach(walk); })(m.payload);
+    const c = require('./core/emailcode').findCode(text);
+    if (c) return c;
   }
   return null;
 };
@@ -708,15 +708,21 @@ const server = http.createServer(async (req, res) => {
       try {
         let device = null, out = { ok: true, step: 'done' };
         if (m[2] === 'login') {
+          const asked = Date.now();
           const r = await a.login(body.fields || {});
           if (r.step === 'done') device = r.device; else out = { ok: true, step: r.step, message: r.message };
           // Dyson: the code arrives by email within seconds. If Gmail is connected on the hub, fetch it so nobody has to type it.
           if (r.step === 'code' && a.autoCode && a.fetchCode) {
-            const since = Date.now() - 2000;
+            const since = asked + 50000; // only this try's email (the reader allows a minute): the code from a try just before no longer works
             for (let i = 0; i < 12 && !device; i++) {
               await new Promise((ok) => setTimeout(ok, 3500));
               const code = await a.fetchCode(since).catch(() => null);
-              if (code) { device = await a.verify(code); out = { ok: true, step: 'done' }; }
+              if (code) {
+                try { device = await a.verify(code); out = { ok: true, step: 'done' }; } catch (e) {
+                  if (!e.badCode) throw e;
+                  out.message = 'The hub read a code from your email, but Dyson didn\'t take it. Type the code from the newest Dyson email here.'; break;
+                }
+              }
               else if (i === 0 && !google.view().mail.granted) break; // Gmail isn't connected: the person types it
             }
           }
