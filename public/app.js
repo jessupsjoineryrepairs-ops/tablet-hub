@@ -1592,6 +1592,20 @@
     if (i >= 0 && i < PAGES.length) go(PAGES[i]);
   }, { passive: true });
 
+  // Already swiping towards the cameras: start their video before the page is even there.
+  $('pages').addEventListener('touchmove', function (e) {
+    if (!sw || sw.warm) return;
+    var t = e.touches[0], dx = t.clientX - sw.x;
+    if (Math.abs(dx) < 30 || Math.abs(t.clientY - sw.y) > Math.abs(dx) * 0.6) return;
+    if (PAGES[PAGES.indexOf(state.page) + (dx < 0 ? 1 : -1)] === 'cameras') { sw.warm = true; warmCams(); }
+  }, { passive: true });
+  var warmedAt = 0;
+  function warmCams() {
+    if (Date.now() - warmedAt < 5000 || state.settings.autoLive === false) return;
+    warmedAt = Date.now();
+    wallCameras().filter(canLive).forEach(function (d) { fetch(liveUrl(d.id, 'sub')).catch(function () {}); });
+  }
+
   // ---------- Hidden menu ----------
   // Swipe in from the left edge to open it. The faint handle on the left also opens it. (The bottom edge is left to Android, and the app drawer has its own handle.)
   function openMenu() {
@@ -2988,11 +3002,11 @@
         wall.players[d.id] = play(tile, d.id, 'sub', function (s, msg) {
           var m = tile.querySelector('.cam-msg');
           tile.setAttribute('data-state', s);
-          if (s === 'starting' && !m.textContent.length) { m.className = 'cam-msg'; m.textContent = 'Starting live view… (up to 20 seconds)'; }
+          if (s === 'starting' && !m.textContent.length) { m.className = 'cam-msg'; m.textContent = 'Starting live view…'; }
           else if (s === 'live') { m.className = 'cam-msg hidden'; m.textContent = ''; img.style.visibility = 'hidden'; }
           else if (s === 'error') { m.className = 'cam-msg'; m.textContent = msg; }
           updateWallLabels(wallCameras());
-        });
+        }, 1500);
       }
     });
     updateWallLabels(cams);

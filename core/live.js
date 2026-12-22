@@ -3,7 +3,7 @@
 //
 // For each camera someone is watching, one ffmpeg copies the camera's own video (no re-encoding,
 // so the tablet can run several at once) into short HLS pieces in data/live/<camera>/<quality>/.
-// The browser plays them with hls.js. A stream stops 60 seconds after the last viewer goes, and
+// The browser plays them with hls.js. A stream stops up to a minute after the last viewer goes, and
 // restarts by itself if the camera drops it.
 //
 // Where the video comes from is up to each adapter: adapter.liveSource(dev, quality) returns
@@ -16,7 +16,9 @@ const path = require('path');
 const store = require('./store');
 
 const DIR = path.join(path.dirname(store.FILE), 'live');
-const IDLE_MS = Number(process.env.HUB_LIVE_IDLE_MS) || 25000; // stop a camera shortly after nobody is watching: each one is a video encoder on a small tablet
+const BIG = require('os').totalmem() / 1048576 > 3500;
+// Stop a camera shortly after nobody is watching: each one is a process on the tablet, and uses camera battery. A roomy tablet keeps it a minute, so going back is instant.
+const IDLE_MS = Number(process.env.HUB_LIVE_IDLE_MS) || (BIG ? 60000 : 25000);
 // Each camera is an ffmpeg process: more than a few at once gets the whole tablet's apps killed on a 2 GB tablet. One with over 3.5 GB can show more.
 const maxStreams = (totalMB) => (totalMB > 3500 ? 8 : 3);
 const MAX_STREAMS = Number(process.env.HUB_LIVE_MAX) || maxStreams(require('os').totalmem() / 1048576);
@@ -156,7 +158,8 @@ class Live extends EventEmitter {
     if (s.transcode) args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '1', '-vf', 'scale=-2:' + (s.quality === 'main' ? '720' : '480'), '-pix_fmt', 'yuv420p', '-g', '30');
     else args.push('-c:v', 'copy');
     args.push('-an',
-      '-f', 'hls', '-hls_time', '1', '-hls_list_size', '6', '-hls_flags', 'delete_segments+omit_endlist+independent_segments',
+      // Half-second pieces, cut without waiting for the camera's next full picture (often 4 seconds away), so the first one is ready at once.
+      '-f', 'hls', '-hls_time', '0.5', '-hls_list_size', '16', '-hls_flags', 'delete_segments+omit_endlist+split_by_time',
       '-hls_segment_filename', path.join(s.dir, 'seg%d.ts'), path.join(s.dir, 'index.m3u8'));
     let proc;
     try {
@@ -223,7 +226,7 @@ class Live extends EventEmitter {
         s.tries = 0;
         this._changed();
       }
-    }, 300);
+    }, 100);
   }
 
   _failed(s, message) {
@@ -249,7 +252,7 @@ class Live extends EventEmitter {
         if (s.stopped) return reject(new Error('Stream stopped'));
         if (Date.now() - t0 > READY_WAIT_MS) return reject(new Error(s.error || 'The camera is slow to start. Trying again…'));
         if (s.state === 'error' && /not installed|can't show/.test(s.error || '')) return reject(new Error(s.error));
-        setTimeout(check, 250);
+        setTimeout(check, 80);
       };
       check();
     });
