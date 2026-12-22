@@ -372,8 +372,17 @@
       '<path d="' + d + 'L' + last[0].toFixed(1) + ' ' + H + 'L' + xy[0][0].toFixed(1) + ' ' + H + 'Z" fill="url(#sg' + key + ')"/><path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="2.5" stroke-linejoin="round"/><circle cx="' + last[0].toFixed(1) + '" cy="' + last[1].toFixed(1) + '" r="4" fill="#fff"/></svg>';
   }
   // The right-hand column of glass cards for a room: climate dial, outside charts, security and lights.
+  // Under a room photo: the heat pump dial. With more than one heat pump, their names at the top choose which one it turns.
+  function heroDialHtml(r) {
+    var cl = r.devs.filter(function (d) { return d.kind === 'climate' && !d.needs && d.state && d.state.targetTemperature != null; });
+    if (!cl.length) return '';
+    var d = cl.filter(function (x) { return x.id === state.climPick; })[0] || cl.filter(isOn)[0] || cl[0], s = d.state, cm = ((d.info && d.info.modes) || {})[s.mode] || {}, unit = '°' + (s.temperatureUnit || 'C');
+    return '<div class="gcard hdial">' + (cl.length > 1 ? '<div class="hpick">' + cl.map(function (x) { return '<button class="' + (x.id === d.id ? 'sel' : '') + '" data-clm-pick="' + esc(x.id) + '">' + esc(x.name) + '</button>'; }).join('') + '</div>' : '<div class="gt">' + esc(d.name) + '</div>') +
+      dialHtml(s.targetTemperature, cm.temps, unit, s.roomTemperature).replace(/data-act="clmTemp"/g, 'data-clm="' + esc(d.id) + '" data-act="clmTemp"') +
+      '<div class="hmode">' + (isOn(d) ? esc(cm.name || s.modeName || s.mode || 'On') : 'Off') + '</div></div>';
+  }
   function roomSideHtml(r) {
-    if ((roomView(r) || {}).photo) return ''; // the photo has the lights on it, heat pumps have − and + on their own tile: the space goes to the tiles
+    if ((roomView(r) || {}).photo) return heroDialHtml(r); // the photo has the lights on it already
     var h = '', w = state.weather && state.weather.data, u = (w && w.units) || {};
     var clim = r.devs.filter(function (d) { return d.kind === 'climate' && d.state && d.state.targetTemperature != null; })[0];
     if (clim) {
@@ -401,28 +410,24 @@
     }
     return h;
   }
-  function deviceRowHtml(d, hero) {
+  function deviceRowHtml(d) {
     if (d.kind === 'camera' && !d.needs) return tileHtml(d);
     var on = isOn(d), cls = 'drow k-' + d.kind + (on ? ' on' : '') + (!d.online ? ' offline' : '') + (d.needs ? ' attention' : '');
     var style = '';
     if (on && d.state.color && d.state.color !== '#ffffff') { var c = rgb(d.state.color); style = ' style="--accent:rgb(' + c.join(',') + ')"'; }
-    var m = moreLabel(d), s = d.state || {}, temp = '';
-    if (hero && d.kind === 'climate' && !d.needs && s.targetTemperature != null) {
-      cls += ' wide';
-      temp = '<span class="dtemp"><button class="btn" data-clm="' + esc(d.id) + '" data-act="clmTemp" data-val="-1" aria-label="Cooler">−</button><b>' + s.targetTemperature + '°</b><button class="btn" data-clm="' + esc(d.id) + '" data-act="clmTemp" data-val="1" aria-label="Warmer">+</button></span>';
-    }
+    var m = moreLabel(d);
     var stat = d.needs ? 'Needs attention' : !d.online ? 'Offline' : has(d, 'onoff') ? (on ? 'On' : 'Off') : '';
     return '<div class="' + cls + '"' + style + '><button class="main" data-tap="' + esc(d.id) + '"><span class="ic">' + icon(d.kind) + '</span>' +
       '<span class="nm"><b>' + esc(d.name) + '</b><small>' + esc(statusText(d)) + '</small></span></button>' +
-      temp + '<span class="dstat">' + (stat ? '<i></i>' + stat : '') + '</span>' +
+      '<span class="dstat">' + (stat ? '<i></i>' + stat : '') + '</span>' +
       (has(d, 'onoff') && !d.needs ? '<button class="tog" data-tap="' + esc(d.id) + '" aria-label="Switch ' + esc(d.name) + '"><span></span></button>' : '<span class="tog-gap"></span>') +
       '<button class="more" data-more="' + esc(d.id) + '">' + icon(m[0]) + '<span>' + m[1] + '</span></button></div>';
   }
-  function deviceTable(items, hero) {
+  function deviceTable(items) {
     var cams = items.filter(function (d) { return d.kind === 'camera' && !d.needs; }), rest = items.filter(function (d) { return !(d.kind === 'camera' && !d.needs); });
     var active = rest.filter(function (d) { return isOn(d); }).length;
     return (rest.length ? '<div class="dtable"><div class="dhead"><span>Devices overview <em>' + active + ' active</em></span></div>' +
-      '<div class="dcols"><span>Device</span><span>Status</span><span>Control</span></div>' + rest.map(function (d) { return deviceRowHtml(d, hero); }).join('') + '</div>' : '') +
+      '<div class="dcols"><span>Device</span><span>Status</span><span>Control</span></div>' + rest.map(deviceRowHtml).join('') + '</div>' : '') +
       (cams.length ? '<div class="grid" style="margin-top:16px">' + cams.map(tileHtml).join('') + '</div>' : '');
   }
   function tileHtml(d) {
@@ -2466,7 +2471,7 @@
       (realRoom(r) && !r.devs.length ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>';
     var name = '<h2 class="rh-title">' + esc(r.name) + '</h2><div class="stat-chips">' + chips + '</div>';
     var hero = roomViewHtml(r, top + '<div class="rv-name">' + name + '</div>');
-    h = '<div class="room-stage' + (r.id === 'net' ? ' net-room' : '') + (hero ? ' has-hero' : '') + '"' + (bg ? ' style="--rimg:url(\'' + bg.replace(/'/g, '%27') + '\')"' : '') + '><div class="rs-bg"></div>' + hero + '<div class="rs-grid"><div class="rs-main">' +
+    h = '<div class="room-stage' + (r.id === 'net' ? ' net-room' : '') + (hero ? ' has-hero' : '') + '"' + (bg ? ' style="--rimg:url(\'' + bg.replace(/'/g, '%27') + '\')"' : '') + '><div class="rs-bg"></div>' + hero + '<div class="rs-grid"><div class="rs-main' + (hero && heroDialHtml(r) ? ' has-dial' : '') + '">' +
       (hero ? '' : top + name) + (r.id === 'net' ? '' : dropHtml());
     var taken = {}, groups = [];
     KIND_GROUPS.forEach(function (g) {
@@ -2478,7 +2483,7 @@
     // A room is one grid (ordered by type); "Everything" is split into sections by type.
     var body = r.id === '*' ? groups.filter(function (g) { return g.items.length; }).map(function (g) {
       return '<div class="section"><h3>' + esc(g.title) + '</h3>' + deviceTable(g.items) + '</div>';
-    }).join('') : r.devs.length ? deviceTable(groups.reduce(function (a, g) { return a.concat(g.items); }, []), !!hero) : '';
+    }).join('') : r.devs.length ? deviceTable(groups.reduce(function (a, g) { return a.concat(g.items); }, [])) : '';
     if (!body) body = '<div class="empty">Nothing in ' + esc(r.name) + ' yet.<br>Open a device (its right-hand button) and choose this room under "Name and room".</div>';
     h += body;
     h += fireStickHtml(r);
@@ -2685,6 +2690,8 @@
     if (e.target.closest('[data-fs-find]')) { toast('Looking for the Fire Stick…'); return api('POST', '/api/scan').catch(fail); }
     if (e.target.closest('[data-fs-add]')) { return api('POST', '/api/firetv/add', { ip: ($('fsIp').value || '').trim() }).then(function () { toast('Added. Tap Connect, then choose Always allow on the TV.'); load().then(renderRooms); }, fail); }
     if (e.target.closest('[data-others]')) { $('othersList').classList.toggle('hidden'); return; }
+    var cpk = e.target.closest('[data-clm-pick]');
+    if (cpk) { state.climPick = cpk.getAttribute('data-clm-pick'); return renderRooms(); }
     var clb = e.target.closest('[data-clm]');
     if (clb) {
       var cd = state.devices[clb.getAttribute('data-clm')], cs = cd.state || {}, cl = (((cd.info && cd.info.modes) || {})[cs.mode] || {}).temps || [], ci = cl.indexOf(cs.targetTemperature);

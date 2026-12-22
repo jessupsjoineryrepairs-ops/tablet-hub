@@ -1657,13 +1657,18 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .rv-glow { position: absolute; inset: 0; background-size: 100% 100%; background-blend-mode: multiply; mix-blend-mode: screen; pointer-events: none; transition: opacity .6s; }
 .rv-in { isolation: isolate; }
 .rv-spot.area.real::before { display: none; }
-.dtemp { display: flex; align-items: center; gap: 8px; margin-right: 14px; } .dtemp b { font-size: 26px; font-weight: 500; min-width: 52px; text-align: center; }
-.dtemp .btn { width: 52px; height: 46px; padding: 0; font-size: 26px; border-radius: 23px; }
-@media (max-width: 900px) { .drow.wide .dstat, .drow.wide .dtemp b { display: none; } .dtemp { gap: 4px; margin-right: 6px; } .dtemp .btn { width: 40px; height: 40px; } }
+/* The heat pump dial beside the tiles */
+.hpick { display: flex; gap: 6px; margin-bottom: 4px; } .hpick button { flex: 1; min-width: 0; min-height: 44px; border: 0; border-radius: 14px; padding: 4px 8px; font-size: 15px; line-height: 1.15; color: inherit; background: rgba(255,255,255,.08); }
+.hpick button.sel { background: linear-gradient(135deg, #8f7fff, #6d5ef0); color: #fff; }
+.hmode { text-align: center; font-size: 16px; margin-top: 4px; color: var(--muted); }
 @media (min-width: 901px) {
-  .has-hero .rs-main .dtable { grid-auto-flow: dense; }
-  .has-hero .rs-main .drow.wide { grid-column: span 2; }
+  .has-hero .rs-grid { gap: 12px; }
+  .has-hero .rs-main .dtable:not(.x) { grid-template-columns: repeat(3, 1fr); }
+  .has-hero .has-dial .dtable:not(.x) { grid-template-columns: 1fr 1fr; }
   .has-hero .rs-main .drow { border-right: 1px solid var(--line); }
+  .has-hero .hdial { padding: 12px 14px; }
+  .has-hero .hdial .dial { width: 200px; margin-top: 2px; } .has-hero .hdial .dial-mid { top: 44px; } .has-hero .hdial .dial-mid b { font-size: 48px; }
+  .room-stage.has-hero.fit .rs-side .gcard { flex-shrink: 0; }
 }
 
 /* Family message board: sticky notes under the scenes on the home screen. */
