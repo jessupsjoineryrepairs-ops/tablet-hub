@@ -665,7 +665,7 @@
     cmd = words(cmd);
     // "Hey Nova" said again (or a bit of it) is not a command: take it off, and ignore what's left if it is nothing.
     var prev;
-    do { prev = cmd; cmd = cmd.replace(/^(?:(?:hey|hay|hi|hello|ok|okay|a)\s+)?(?:nova|novo|nover|novah|no va|hang\s*over)\b\s*/, '').replace(/^(?:hey|hay|hi|hello|ok|okay)$/, ''); } while (cmd !== prev && cmd);
+    do { prev = cmd; cmd = cmd.replace(/^(?:(?:hey|hay|hi|hello|ok|okay|a)\s+)?(?:nova|novo|nover|novah|no va|hang\s*over)\b\s*/, '').replace(/^(?:hey|hay|hi|hello|ok|okay)(?: there)?$/, ''); } while (cmd !== prev && cmd);
     note('deliver: "' + cmd + '"');
     if (!cmd || (cmd.split(' ').length === 1 && !ONE_WORD.test(cmd))) {
       // Nothing usable yet: stay quietly listening for the real command (a couple of times, then give up).

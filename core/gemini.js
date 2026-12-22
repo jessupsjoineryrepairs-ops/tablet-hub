@@ -192,17 +192,26 @@ function wav(pcm, rate) {
 }
 
 // Speech from text (Gemini's own voices): returns a WAV file. The model answers with raw 16-bit 24 kHz audio, so it gets a WAV header.
+// Fades the last moment out and adds a little silence, so it doesn't stop with a click or crackle.
+function soften(pcm, rate) {
+  const n = pcm.length >> 1, f = Math.min(n, Math.round(rate * 0.03)), out = Buffer.alloc(n * 2 + Math.round(rate * 0.25) * 2);
+  pcm.copy(out, 0, 0, n * 2);
+  for (let i = 0; i < f; i++) { const at = (n - f + i) * 2; out.writeInt16LE(Math.round(out.readInt16LE(at) * (1 - i / f)), at); }
+  return out;
+}
+
 async function tts(key, model, text, voice) {
   const j = await post(key, model, {
     contents: [{ parts: [{ text: text }] }],
     generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } } },
   }, 15000);
   const part = (((j.candidates || [])[0] || {}).content || {}).parts;
-  const inl = part && part.map((p) => p.inlineData).filter(Boolean)[0];
+  const all = (part || []).map((p) => p.inlineData).filter((d) => d && d.data), inl = all[0];
   if (!inl || !inl.data) throw new GeminiError('Gemini returned no audio', 502);
-  const pcm = Buffer.from(inl.data, 'base64');
+  const pcm = Buffer.concat(all.map((d) => Buffer.from(d.data, 'base64')));
+  if (pcm.toString('latin1', 0, 4) === 'RIFF') return pcm; // already a sound file
   const m = /rate=(\d+)/.exec(inl.mimeType || ''), rate = m ? Number(m[1]) : 24000;
-  return wav(pcm, rate);
+  return wav(soften(pcm, rate), rate);
 }
 
 module.exports = { tts, wav, GeminiError, declarations, coerceInput, contents, parseResponse, errorText, post, listModels, bestModel, thinking, FALLBACK_MODEL, USUAL_MODELS };

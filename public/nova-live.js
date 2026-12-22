@@ -24,7 +24,7 @@
     ab.copyToChannel(f, 0);
     var s = out.createBufferSource();
     s.buffer = ab; s.connect(out.destination);
-    var t = Math.max(out.currentTime + 0.04, nextAt);
+    var t = nextAt > out.currentTime + 0.01 ? nextAt : out.currentTime + 0.15; // a small head start, so a slow moment doesn't crackle
     s.start(t); nextAt = t + ab.duration;
     sources.push(s);
     s.onended = function () { var k = sources.indexOf(s); if (k >= 0) sources.splice(k, 1); lastAct = Date.now(); };
@@ -83,7 +83,8 @@
     tell();
     active = false; ready = false;
     clearInterval(watch);
-    try { if (window.HubVoice) HubVoice.tapStop(); } catch (e) {}
+    var left = playing() ? (nextAt - out.currentTime) * 1000 : 0; // her last words are still coming out: don't let them wake her again
+    try { if (window.HubVoice) { HubVoice.tapStop(); if (gotAny) HubVoice.muteFor(left + 1200); } } catch (e) {}
     try { if (ws) { ws.onmessage = ws.onclose = ws.onerror = null; ws.close(); } } catch (e) {}
     ws = null; waiting = []; held = [];
     var mine = out; // a new conversation may start before this one's last words have finished

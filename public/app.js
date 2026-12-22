@@ -1156,6 +1156,7 @@
       }
     } catch (e) {}
   }
+  var SPEAK_RATE = 0.93; // a touch slower than the voice comes, so it's unhurried
   function speak(text) {
     if (!text || !speakOn()) return;
     // Don't let the wall tablet hear its own voice.
@@ -1169,8 +1170,11 @@
           var a = new Audio(URL.createObjectURL(b));
           a.volume = state.voice.volume != null ? Math.min(1, state.voice.volume) : 1;
           speakAudio = a;
-          a.onloadedmetadata = function () { if (window.HubVoice && isFinite(a.duration)) HubVoice.muteFor(a.duration * 1000 + 600); };
-          a.onended = function () { URL.revokeObjectURL(a.src); };
+          a.defaultPlaybackRate = a.playbackRate = SPEAK_RATE;
+          // Deaf until she has really finished, plus a moment for the room to go quiet: she says her own name, and must not wake herself.
+          var hush = function () { if (window.HubVoice && isFinite(a.duration)) HubVoice.muteFor((a.duration - a.currentTime) / SPEAK_RATE * 1000 + 1200); };
+          a.onloadedmetadata = a.onplaying = a.ontimeupdate = hush;
+          a.onended = function () { if (window.HubVoice) HubVoice.muteFor(1200); URL.revokeObjectURL(a.src); };
           return a.play();
         })
         .catch(function () { speak.cloudOk = false; setTimeout(function () { speak.cloudOk = true; }, 120000); browserSpeak(text); });

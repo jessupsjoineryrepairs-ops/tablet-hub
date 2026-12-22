@@ -11,7 +11,7 @@
     // Tiles stay inside the hub where they can: YouTube and Music open the hub's own pages, Google and Maps open inside the
     // hub when Google allows it. Netflix (and anything a site won't let be shown in a page) opens the real Android app.
     youtube: { site: 'youtube', title: 'YouTube', icon: '▶', color: '#e53935', open: function () { close(); if (!hubPage('youtube')) launch('youtube'); } },
-    spotify: { site: 'spotify', title: 'Music', icon: '♫', color: '#1db954', open: function () { close(); if (!hubPage('music')) launch('spotify'); } },
+    spotify: { site: 'spotify', title: 'Spotify', icon: '♫', color: '#1db954', open: function () { close(); nativeLaunch('spotify'); } },
     google: { site: 'google', title: 'Google', icon: 'G', color: '#4285f4', open: function () { launch('google'); } },
     maps: { site: 'maps', title: 'Maps', icon: '⌖', color: '#34a853', open: function () { mapsInHub(); } },
     metservice: { site: 'metservice', title: 'MetService', icon: '☁', color: '#0072bc', open: function () { launch('metservice'); } },
@@ -88,6 +88,7 @@
         .then(function (r) { return r.json(); })
         .then(function (j) {
           if (j.ok) return;
+          if (j.reason === 'pinned') return window.HubUI && window.HubUI.toast('The hub is pinned to the screen. Unpin it first, then other apps can open.', true);
           if (j.reason === 'notinstalled') return window.open(PLAY(pkg), '_blank'); // not installed: its Play Store page
           if (j.reason === 'failed' && tries > 0) return setTimeout(function () { ask(tries - 1); }, 500);
           window.location.href = intentUrl(id);
