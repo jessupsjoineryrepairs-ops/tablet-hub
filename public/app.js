@@ -1372,6 +1372,7 @@
       onFalseWake: function () { if (window.NovaLive && NovaLive.falseWake()) { wakeUntil = wakeBefore; tick(); } }, // and let the screen go dark again
       onWake: function (w) {
         wakeUp(); chirp(); pill('listen', '', 9000); if (HubVoice.note) HubVoice.note('wake');
+        if (!liveOn() && HubVoice.note) HubVoice.note('live voice not used: ' + (!(state.assistant && state.assistant.geminiKey) ? 'no Gemini key' : state.assistant.liveVoice === false ? 'switched off in Settings, Assistant' : (window.NovaLive && NovaLive.why()) || 'not available'));
         if (!liveOn() || NovaLive.active()) return;
         // Natural live conversation with Gemini; if it can't start, the older listen-then-answer path carries on.
         var started = NovaLive.begin({
@@ -1385,6 +1386,7 @@
         if (!started && HubVoice.note) HubVoice.note('live not started');
       },
       onCommand: voiceCommand,
+      onNothing: function () { pill(null); speak('Sorry, I couldn\'t make that out. Say hey ' + wakeName() + ' and try again.'); },
       onState: function (st) { voiceStatus = st; renderWakeBtn(); if ($('settings').className === 'sheet' && state.setTab === 'assistant' && $('vStatus')) $('vStatus').innerHTML = voiceStatusHtml(); },
     }).catch(function () {});
   }
@@ -1421,7 +1423,7 @@
     for (i = log.length - 1; i >= 0 && from < 0; i--) if (/ wake( via|$)/.test(log[i])) from = i;
     if (from > 0 && / wake via/.test(log[from - 1])) from--;
     log = from < 0 ? log.slice(-6) : log.slice(from).slice(0, 18);
-    return log.length ? '<div class="small" style="margin-top:8px"><b>What happened last time</b>' + log.map(function (l) { return '<div class="muted">' + esc(l) + '</div>'; }).join('') + '</div>' : '';
+    return log.length ? '<div class="small" style="margin-top:8px"><b>What happened last time</b>' + log.map(function (l) { return '<div class="muted">' + esc(l) + '</div>'; }).join('') + '<div class="row"><button class="btn" data-voice-hear>Hear what Nova heard</button></div></div>' : '';
   }
   // ======================================================================
   // Pages, tabs and swiping
@@ -3786,6 +3788,9 @@
   $('setTabs').addEventListener('click', function (e) {
     var b = e.target.closest('[data-settab]');
     if (b) { state.setTab = b.getAttribute('data-settab'); renderSettings(); }
+  });
+  $('setBody').addEventListener('click', function (e) {
+    if (e.target.closest('[data-voice-hear]') && !(window.HubVoice && HubVoice.playLast && HubVoice.playLast())) toast('Nothing recorded yet. Say "Hey ' + wakeName() + '" and a request first.');
   });
   // Collapsible "how to" help: stays out of the way (and remembers whether you opened it).
   function how(key, title, body, defOpen) {

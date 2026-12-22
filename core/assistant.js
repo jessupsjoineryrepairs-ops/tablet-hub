@@ -386,6 +386,15 @@ class Assistant {
     return r.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim() || 'I couldn\'t find anything.';
   }
 
+  // Speech to words, for when Deepgram isn't there or hears nothing. pcm: 16-bit mono.
+  async writeDown(pcm, rate) {
+    const key = settings().geminiKey, name = ((store.load().voice || {}).name) || 'Nova';
+    if (!key) throw new Error('No Gemini key saved');
+    const { j } = await this._postGemini(key, { contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'audio/wav', data: G.wav(pcm, rate).toString('base64') } }, { text: 'Write down exactly what is said to ' + name + ', a home assistant, in this recording. Only the words that are clearly spoken, nothing else. If nobody clearly speaks, answer with just: NOTHING' }] }], generationConfig: { maxOutputTokens: 200, thinkingConfig: { thinkingBudget: 0 } } }, 6000, 8000);
+    const t = G.parseResponse(j).content.map((b) => b.text || '').join(' ').trim();
+    return /^\W*(nothing|silence|no speech)\W*$/i.test(t) || /^[\[(]/.test(t) ? '' : t;
+  }
+
   // ---- What Claude sees about the home, sent with each request ----
   snapshot() {
     const now = new Date();

@@ -116,8 +116,7 @@ async function missed(queue, voice, assistant) {
     let words;
     try { words = await voice.transcribe(pcm, 16000); }
     catch (e) { // no Deepgram key, or it isn't answering: Gemini can write it down too
-      const { j } = await assistant._postGemini(store.load().assistant.geminiKey, { contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'audio/wav', data: G.wav(pcm, 16000).toString('base64') } }, { text: 'Write down exactly what is said to ' + name + ', a home assistant, in this recording. Only the words. If nobody speaks, write nothing.' }] }], generationConfig: { maxOutputTokens: 200, thinkingConfig: { thinkingBudget: 0 } } }, 6000, 8000);
-      words = G.parseResponse(j).content.map((b) => b.text || '').join(' ');
+      words = await assistant.writeDown(pcm, 16000);
     }
     return afterName(words);
   } catch (e) { return ''; }
