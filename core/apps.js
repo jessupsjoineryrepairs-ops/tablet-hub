@@ -23,12 +23,15 @@ function appId(name) {
   return APPS[k] ? k : ALIASES[k] || null;
 }
 
+const PINNED = /error code 101\b|lock task/i; // what Android says when screen pinning blocks an app
+
 function am(args) {
   return new Promise((resolve, reject) => {
     execFile('am', ['start'].concat(args), { timeout: 8000 }, (err, stdout, stderr) => {
       const out = String(stdout || '') + String(stderr || '');
       if (!err && /brought to the front|has been delivered to currently running/i.test(out) && !/^Error/m.test(out)) return resolve(); // already open: fine
       if (err) return reject(new Error(err.code === 'ENOENT' ? 'The hub can only do this when it runs in Termux on the tablet.' : 'Android refused: ' + out.trim().slice(0, 120)));
+      if (PINNED.test(out)) { const e = new Error('The hub is pinned to the screen, so Android won\'t let another app open. Unpin it first, then try again.'); e.pinned = true; return reject(e); }
       if (/Error|does not exist|unable to resolve/i.test(out)) return reject(new Error(/unable to resolve|does not exist/i.test(out) ? 'That app isn\'t installed on the tablet.' : out.trim().slice(0, 120)));
       resolve();
     });
@@ -36,13 +39,13 @@ function am(args) {
 }
 
 // Opens the app on the tablet; if it isn't installed, opens its Play Store page instead. Resolves 'app' or 'store'.
-const launch = async (id) => {
+const launch = async (id, keep) => { // keep: come back to the app as it is (music may be playing), don't start it afresh
   const a = APPS[appId(id)];
   if (!a) throw new Error('Unknown app');
   try {
-    const start = () => am(['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10808000', '-p', a.pkg]);
+    const start = () => am(['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', keep ? '0x10000000' : '0x10808000', '-p', a.pkg]);
     // The first start can fail while Android wakes the app; try once more before giving up.
-    try { await start(); } catch (e) { if (/isn't installed|only do this when/.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 600)); await start(); }
+    try { await start(); } catch (e) { if (e.pinned || /isn't installed|only do this when/.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 600)); await start(); }
     return 'app';
   } catch (e) {
     if (!/isn't installed/.test(e.message)) throw e;
@@ -50,6 +53,8 @@ const launch = async (id) => {
     return 'store';
   }
 };
+// Opens Spotify and has it find and play something by itself: Android's own "play this" request, which needs no sign-in on the hub.
+const playSearch = (query) => am(['-a', 'android.media.action.MEDIA_PLAY_FROM_SEARCH', '-f', '0x10000000', '-p', APPS.spotify.pkg, '--es', 'android.intent.extra.focus', 'vnd.android.cursor.item/*', '--es', 'query', String(query)]);
 const openSettings = (panel) => (PANELS[panel] ? am(['-a', PANELS[panel]]) : Promise.reject(new Error('Unknown settings screen')));
 
 // Routes: POST /api/android/launch {app}  and  POST /api/android/settings {panel}. Returns true when handled.
@@ -64,4 +69,4 @@ async function http(req, res, p, readBody, send) {
   return true;
 }
 
-module.exports = { APPS, appId, launch, openSettings, http };
+module.exports = { APPS, PINNED, appId, launch, playSearch, openSettings, http };

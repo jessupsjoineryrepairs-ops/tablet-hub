@@ -261,7 +261,7 @@ class Voice extends EventEmitter {
       const G = require('./gemini');
       for (const model of Array.from(new Set([this._ttsModel, 'gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'].filter(Boolean)))) {
         try {
-          const buf = await G.tts(gkey, model, 'Say this warmly, at a relaxed, unhurried pace, like a friendly person chatting: ' + text, voiceName);
+          const buf = await G.tts(gkey, model, text, voiceName); // only the words themselves: some voices read any instructions out loud (the screen plays it a touch slower instead)
           this._ttsModel = model;
           this._ttsCache.set(cacheKey, buf);
           if (this._ttsCache.size > 40) this._ttsCache.delete(this._ttsCache.keys().next().value);

@@ -358,6 +358,7 @@ const server = http.createServer(async (req, res) => {
         if (err && err.code === 'ENOENT') return send(res, 200, { ok: false, reason: 'unavailable' });
         // "Activity not started ... brought to the front / delivered to the running instance" means the app is already open: success.
         if (/brought to the front|has been delivered to currently running/i.test(text) && !/^Error/m.test(text)) return send(res, 200, { ok: true });
+        if (apps.PINNED.test(text)) return send(res, 200, { ok: false, reason: 'pinned' });
         const missing = /unable to resolve|Activity not started|does not exist|No activities found|not found/i.test(text);
         if (missing && i + 1 < pkgs.length) return tryOne(i + 1, again);
         if (missing && again) return setTimeout(() => tryOne(0, false), 600);

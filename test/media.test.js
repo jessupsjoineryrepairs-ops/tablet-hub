@@ -126,3 +126,30 @@ test('Netflix opens the tablet app, or its Play Store page when missing', async 
     assert.match(lines[1], /market:\/\/details\?id=com\.netflix\.mediaclient/);
   } finally { process.env.PATH = old; }
 });
+
+test('carols open Spotify: picked by the hub when signed in, otherwise by the Spotify app itself', async () => {
+  const fs = require('fs'), os = require('os'), path = require('path'), store = require('../core/store');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-am-')), log = path.join(dir, 'log');
+  const am = (says) => { fs.writeFileSync(log, ''); fs.writeFileSync(path.join(dir, 'am'), '#!/bin/sh\necho "$@" >> ' + log + '\necho "' + says + '"\n', { mode: 0o755 }); };
+  const old = process.env.PATH, was = store.load().spotify; process.env.PATH = dir + ':' + old;
+  try {
+    const { Media } = require('../core/media');
+    const m = new Media(8099), lines = () => fs.readFileSync(log, 'utf8');
+    store.load().spotify = { clientId: '', refreshToken: null };
+    am('Starting: Intent');
+    assert.match((await m.handle('play christmas carols on spotify')).reply, /Opening Spotify for christmas carols/);
+    assert.match(lines(), /MEDIA_PLAY_FROM_SEARCH .*-p com\.spotify\.music .*query christmas carols/);
+    am('Starting: Intent');
+    assert.strictEqual((await m.handle('open spotify')).reply, 'Opening Spotify.');
+    assert.match(lines(), /MAIN .*-p com\.spotify\.music/);
+    store.load().spotify = { clientId: 'x', refreshToken: 'r' };
+    m.playSpotify = async () => ({ said: 'Carols from Kings', device: 'Tab' });
+    am('Starting: Intent');
+    const r = await m.handle('play christmas carols');
+    assert.strictEqual(r.reply, 'Playing Carols from Kings on Spotify.');
+    assert.ok(!r.show && /-f 0x10000000 -p com\.spotify\.music/.test(lines()), 'the app comes up without being started afresh');
+    m.playSpotify = async () => { throw new Error('no'); };
+    am('Error: Activity not started, unknown error code 101');
+    await assert.rejects(m.handle('play christmas carols'), /pinned/);
+  } finally { process.env.PATH = old; store.load().spotify = was; }
+});

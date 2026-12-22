@@ -427,16 +427,39 @@ class Media extends EventEmitter {
       const how = await require('./apps').launch(id);
       return { reply: how === 'store' ? a.name + ' isn\'t on this tablet yet, so I\'ve opened its page in the Play Store. Tap Install.' : 'Opening ' + a.name + '.' };
     }
+    if (m.kind === 'open' && m.service === 'spotify') {
+      try { await require('./apps').launch('spotify', true); return { reply: 'Opening Spotify.' }; } catch (e) { if (e.pinned) throw plain(e.message); }
+    }
     if (m.kind === 'open') return { reply: m.service === 'youtube' ? 'Here\'s YouTube.' : 'Here\'s your music.', show: m.service === 'youtube' ? 'youtube' : 'music' };
     // "play X": YouTube when asked for, otherwise Spotify (or YouTube if Spotify isn't set up and the caller allows a fallback)
-    const service = m.service || (this.signedIn() ? 'spotify' : (opts.fallback === false ? 'spotify' : 'youtube'));
-    if (service === 'youtube') {
-      if (m.device) throw plain('I can\'t send YouTube to ' + m.device + ' from here. Use the cast button in the YouTube app.');
-      const v = await this.playYoutube(m.query);
-      return { reply: 'Playing ' + v.title + ' on YouTube.', show: 'youtube' };
+    if (m.service !== 'youtube') {
+      const r = await this._onSpotify(m, opts);
+      if (r) return r;
     }
-    const r = await this.playSpotify(m.query, m.device);
-    return { reply: 'Playing ' + r.said + (m.device ? ' on ' + r.device : ' on Spotify') + '.', show: 'music' };
+    if (m.device) throw plain('I can\'t send YouTube to ' + m.device + ' from here. Use the cast button in the YouTube app.');
+    const v = await this.playYoutube(m.query);
+    return { reply: 'Playing ' + v.title + ' on YouTube.', show: 'youtube' };
+  }
+
+  // Plays it and brings the Spotify app up on the tablet. Signed in on the hub, the hub picks the music itself; otherwise, or if that
+  // doesn't work, the Spotify app is asked to find and play it. null: no Spotify here, so YouTube may do it.
+  async _onSpotify(m, opts) {
+    const apps = require('./apps');
+    let err = null;
+    if (this.signedIn() || m.device) {
+      try {
+        const r = await this.playSpotify(m.query, m.device);
+        if (m.device) return { reply: 'Playing ' + r.said + ' on ' + r.device + '.', show: 'music' };
+        const open = await apps.launch('spotify', true).then((how) => how === 'app', () => false);
+        return { reply: 'Playing ' + r.said + ' on Spotify.', show: open ? undefined : 'music' };
+      } catch (e) { err = e; if (m.device) throw e; }
+    }
+    try { await apps.playSearch(m.query); if (err) console.warn('[media] asked the Spotify app instead: ' + err.message); return { reply: 'Opening Spotify for ' + m.query + '.' }; } catch (e) {
+      if (e.pinned) throw plain(e.message);
+      if (err) throw err;
+      if (!m.service && opts.fallback !== false) return null;
+      throw plain(/isn't installed/.test(e.message) ? 'Spotify isn\'t installed on this tablet.' : 'Spotify isn\'t connected yet. Set it up in Settings, Music.');
+    }
   }
 
   // Tools for the Claude assistant (core/assistant.js adds these to its list).
