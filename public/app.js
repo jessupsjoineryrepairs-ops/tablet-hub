@@ -383,8 +383,8 @@
     if (!cl.length) return '';
     var d = cl.filter(function (x) { return x.id === state.climPick; })[0] || cl.filter(isOn)[0] || cl[0], s = d.state, cm = ((d.info && d.info.modes) || {})[s.mode] || {}, unit = '°' + (s.temperatureUnit || 'C');
     return '<div class="gcard hdial">' + (cl.length > 1 ? '<div class="hpick">' + cl.map(function (x) { return '<button class="' + (x.id === d.id ? 'sel' : '') + '" data-clm-pick="' + esc(x.id) + '">' + esc(x.name) + '</button>'; }).join('') + '</div>' : '<div class="gt">' + esc(d.name) + '</div>') +
-      dialHtml(s.targetTemperature, cm.temps, unit, s.roomTemperature).replace(/data-act="clmTemp"/g, 'data-clm="' + esc(d.id) + '" data-act="clmTemp"') +
-      '<div class="hmode">' + (isOn(d) ? esc(cm.name || s.modeName || s.mode || 'On') : 'Off') + '</div></div>';
+      '<div class="dial-fit' + (isOn(d) ? ' on' : '') + '">' + dialHtml(s.targetTemperature, cm.temps, unit, s.roomTemperature, isOn(d) ? cm.name || s.modeName || s.mode || 'On' : 'Off').replace(/data-act="clmTemp"/g, 'data-clm="' + esc(d.id) + '" data-act="clmTemp"') +
+      '</div></div>';
   }
   function roomSideHtml(r) {
     if ((roomView(r) || {}).photo) return heroDialHtml(r); // the photo has the lights on it already
@@ -891,7 +891,7 @@
 
   // ---------- Heat pump (Sensibo) ----------
   // Dial gauge: a 270-degree arc with tick marks, the target in the middle and − / + underneath.
-  function dialHtml(val, temps, unit, room) {
+  function dialHtml(val, temps, unit, room, mode) { // mode: an extra line in the middle ("Off", "Cool")
     var nums = (temps || []).map(Number).filter(function (x) { return !isNaN(x); });
     var lo = nums.length ? Math.min.apply(null, nums) : 16, hi = nums.length ? Math.max.apply(null, nums) : 30;
     var f = val == null || hi === lo ? 0 : Math.max(0, Math.min(1, (val - lo) / (hi - lo)));
@@ -904,7 +904,7 @@
     return '<div class="dial"><svg viewBox="0 0 240 230"><defs><linearGradient id="dg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#34d399"/><stop offset=".5" stop-color="#6d5ef0"/><stop offset="1" stop-color="#b86cf5"/></linearGradient></defs>' +
       ticks + '<path d="' + arc(135, 405, R) + '" class="dial-track"/>' + (f > 0.01 ? '<path d="' + arc(135, end, R) + '" class="dial-val"/>' : '') +
       '<circle cx="' + kp[0].toFixed(1) + '" cy="' + kp[1].toFixed(1) + '" r="7" class="dial-knob"/></svg>' +
-      '<div class="dial-mid"><b>' + (val != null ? val : '–') + '<small>' + esc(unit) + '</small></b>' + (room != null ? '<span>Room ' + esc(room) + esc(unit) + '</span>' : '') + '</div>' +
+      '<div class="dial-mid"><b>' + (val != null ? val : '–') + '<small>' + esc(unit) + '</small></b>' + (room != null ? '<span>Room ' + esc(room) + esc(unit) + '</span>' : '') + (mode ? '<span class="dial-mode">' + esc(mode) + '</span>' : '') + '</div>' +
       '<div class="dial-btns"><button class="btn" data-act="clmTemp" data-val="-1">−</button><button class="btn" data-act="clmTemp" data-val="1">+</button></div></div>';
   }
   function climateHtml(d) {
