@@ -1605,8 +1605,11 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 /* Your own room photo with the lights on it (Rooms → a room → Room photo). A light glows on the photo while it's on. */
 .rv { margin: 0 0 22px; }
 .rv-pic { position: relative; border-radius: 24px; overflow: hidden; box-shadow: 0 12px 34px rgba(2,3,20,.55); border: 1px solid rgba(150,140,255,.16); line-height: 0; }
-.rv-pic img { width: 100%; max-height: 62vh; object-fit: cover; display: block; filter: brightness(.55) saturate(.85); transition: filter .6s; }
-.rv.lit .rv-pic img { filter: brightness(.8) saturate(1); }
+.rv-pic { width: 100%; aspect-ratio: var(--ar); max-height: 50vh; }
+.rv-in { position: absolute; left: 0; right: 0; top: 45%; transform: translateY(-45%); } /* wider than it's tall: a little is trimmed off the top and bottom on short screens, and the marks stay put */
+.rv-pic img { width: 100%; height: auto; display: block; filter: brightness(.6) saturate(.85); transition: filter .6s; }
+.rv.lit .rv-pic img { filter: none; }
+.rv.placing .rv-pic { max-height: none; }
 .rv.placing .rv-pic { cursor: crosshair; }
 .rv.placing .rv-pic img { filter: none; }
 .rv-spot { position: absolute; width: 64px; height: 64px; margin: -32px 0 0 -32px; border: 0; padding: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
@@ -1621,6 +1624,34 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .rv-menu { position: fixed; inset: 0; z-index: 120; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; }
 .rv-menu .card { width: min(420px, 92vw); display: flex; flex-direction: column; gap: 10px; padding: 22px; }
 .rv-menu label.btn { text-align: center; cursor: pointer; }
+
+/* A light marked as an area (it was on when the photo was taken): tinted a little in its colour while on, darkened while off. */
+.rv-spot.area { margin: 0; transform: translate(-50%, -50%); }
+.rv-spot.area i { display: none; }
+.rv-spot.area::before { inset: -18% -12%; left: -12%; top: -18%; width: auto; height: auto; margin: 0; opacity: 1; background: radial-gradient(ellipse, rgba(8,8,16,.8) 25%, rgba(8,8,16,.5) 50%, transparent 70%); mix-blend-mode: normal; }
+.rv-spot.area.on::before { background: radial-gradient(ellipse, var(--glow) 0%, transparent 70%); mix-blend-mode: screen; }
+.rv-spot.area span { top: 100%; margin-top: 2px; font-size: 12px; opacity: .85; background: rgba(0,0,0,.5); }
+.rv-spot.area.up span { top: auto; bottom: 100%; margin: 0 0 2px; }
+.rv .rh-top { position: absolute; left: 14px; right: 14px; top: 12px; margin: 0; line-height: 1.2; display: flex; align-items: center; }
+.rv .rh-top .spacer { flex: 1; }
+.rv-name { position: absolute; left: 20px; bottom: 12px; line-height: 1.1; pointer-events: none; color: #fff; text-shadow: 0 2px 12px rgba(0,0,0,.8); display: flex; align-items: flex-end; gap: 16px; }
+.has-hero .rv { position: relative; z-index: 1; margin: 0 0 12px; }
+.has-hero .rv-name .rh-title { margin: 0; font-size: 40px; letter-spacing: -1px; } .has-hero .rv-name .stat-chips { margin: 0; }
+.drop { margin: 0 0 14px; font-size: 18px; max-width: 640px; } .drop .row { display: flex; gap: 10px; margin-top: 10px; }
+.drop input { flex: 1; min-width: 0; font-size: 24px; letter-spacing: 2px; padding: 10px 14px; border-radius: 14px; border: 1px solid rgba(255,255,255,.3); background: rgba(255,255,255,.95); color: #111; }
+/* Under a photo there is half a screen left: smaller tiles, three across, and the side cards in a row beneath them. */
+@media (min-width: 901px) {
+  .has-hero .rs-side:empty { display: none; }
+  .has-hero .rs-main .dtable { grid-template-columns: repeat(3, 1fr); }
+  .room-stage.has-hero .rs-main > .dtable { flex-shrink: 0; grid-template-rows: none; }
+  .has-hero .rs-main .dhead { display: none; }
+  .has-hero .rs-main .drow, .has-hero.fit .rs-main .drow { min-height: 46px; }
+  .has-hero.fit .rs-main > .dtable { grid-auto-rows: minmax(46px, 1fr); }
+  .has-hero .rs-main .drow .ic { width: 34px; height: 34px; margin-right: 10px; } .has-hero .rs-main .drow .ic svg { width: 20px; height: 20px; }
+  .has-hero .rs-main .drow .nm b { font-size: 17px; } .has-hero .rs-main .drow .nm small { font-size: 13px; margin-top: 1px; }
+  .has-hero .rs-main .drow .more { width: 50px; font-size: 11px; } .has-hero .rs-main .drow .more svg { width: 22px; height: 22px; }
+  .has-hero .rs-side { width: 280px; flex: none; }
+}
 
 /* Family message board: sticky notes under the scenes on the home screen. */
 .notes-board { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; align-items: flex-start; max-width: 760px; }

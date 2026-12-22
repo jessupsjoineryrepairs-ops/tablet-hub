@@ -92,8 +92,22 @@ test('request: the whole thing since the wake word is sent, and silence is owned
     await wake(); await say(''); await say(''); await say('');
     assert.strictEqual(h.nothing, n, 'she says so');
   }
-  assert.strictEqual(store.hubMicMode, 'plain', 'twice in a row: try the microphone without its noise filter');
-  assert.match(h.voice.diag().log.join('|'), /command heard: "" \(\d.*filtered mic; Deepgram heard nothing\)/);
+  assert.strictEqual(store.hubMic, '1', 'twice in a row: try the next way of using the microphone');
+  assert.match(h.voice.diag().log.join('|'), /command heard: "" \(\d.*plain mic; Deepgram heard nothing\)/);
   const again = await listener(2, 'hey nova', true, false, store);
-  assert.deepStrictEqual([h.mics[0], again.mics[0]], [true, false]);
+  assert.deepStrictEqual([h.mics[0], again.mics[0]], [false, true]);
+});
+
+test('microphone: 48 kHz comes down to 16 kHz with speech intact and no whistles folded back', async () => {
+  const h = await listener(2, '');
+  const tone = (hz, rate = 48000) => { const out = [], d = h.voice._down(rate, 16000); for (let b = 0; b < 20; b++) d(Float32Array.from({ length: 2048 }, (_, i) => Math.sin(2 * Math.PI * hz * (b * 2048 + i) / rate)), (v) => out.push(v)); return out; };
+  const loud = (a) => Math.sqrt(a.slice(500).reduce((s, v) => s + v * v, 0) / (a.length - 500));
+  const cycles = (a) => { let n = 0; for (let i = 1; i < a.length; i++) if (a[i - 1] < 0 && a[i] >= 0) n++; return n / (a.length / 16000); };
+  for (const rate of [48000, 44100]) {
+    const a = tone(440, rate);
+    assert.ok(Math.abs(a.length - 40960 / rate * 16000) < 2);
+    assert.ok(Math.abs(cycles(a) - 440) < 8, 'same pitch: ' + cycles(a));
+    assert.ok(loud(a) > 0.65 && loud(tone(2000, rate)) > 0.5);
+    assert.ok(loud(tone(15000, rate)) < 0.12, 'folded back: ' + loud(tone(15000, rate)));
+  }
 });

@@ -96,6 +96,21 @@ const automation = new Automation(registry);
 const rules = new Rules(store, registry, automation); // "when this happens, do that" (core/rules.js)
 const notes = new Notes(store); // the family message board
 const backup = new Backup(store); // a copy of the settings every night, the newest 7 kept (core/backup.js)
+// Your own photo of a room: the file goes in data/roomphotos, what's marked on it in settings.roomViews.
+function saveRoomPhoto(room, jpg, extra) {
+  const key = require('crypto').createHash('sha1').update(room).digest('hex').slice(0, 16), dir = path.join(path.dirname(store.FILE), 'roomphotos');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, key + '.jpg'), jpg);
+  const db = store.load(), rv = db.settings.roomViews = db.settings.roomViews || {};
+  rv[room] = Object.assign({ spots: {} }, rv[room], { ratio: undefined, marks: undefined }, extra, { photo: '/roomphoto/' + key + '.jpg?v=' + Date.now() });
+  backup.mirror(); // a copy for Syncthing, if the HomeHub folder is set up
+  store.save();
+  return rv[room];
+}
+const drops = new (require('./core/roomdrop').RoomDrops)(store, saveRoomPhoto, () => { const db = store.load(); broadcast('settings', { settings: db.settings, rooms: db.rooms }); broadcast('drop', { waiting: drops.waiting().length }); });
+let dropsSeen = -1;
+const checkDrops = () => drops.open('').catch(() => []).then(() => { const n = drops.waiting().length; if (n !== dropsSeen) { dropsSeen = n; broadcast('drop', { waiting: n }); } });
+if (!BOOT_CHECK) { setTimeout(checkDrops, 8000).unref(); setInterval(checkDrops, 60000).unref(); }
 if (!BOOT_CHECK) backup.start();
 const weather = new Weather();
 const live = new Live(registry);
@@ -294,7 +309,7 @@ function snapshotState() {
   const db = store.load();
   return {
     version: VERSION, build: BUILD, devices: registry.list().map((d) => registry.publicView(d)),
-    rooms: db.rooms, settings: db.settings, scan: scanState,
+    rooms: db.rooms, settings: db.settings, scan: scanState, dropWaiting: drops.waiting().length,
     timers: timers.list(), phone: phone.view(), rules: rules.list(), notes: notes.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
     live: live.view(), security: { pin: security.hasPin() },
     weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(), media: media.view(),
@@ -702,16 +717,16 @@ const server = http.createServer(async (req, res) => {
         await new Promise((ok, bad) => { req.on('data', (c) => { size += c.length; if (size > 6e6) { bad(new Error('That photo is too big')); req.destroy(); } else chunks.push(c); }); req.on('end', ok); req.on('error', bad); });
         const buf = Buffer.concat(chunks);
         if (!(buf[0] === 0xff && buf[1] === 0xd8)) throw new Error('That isn\'t a JPEG photo');
-        const key = require('crypto').createHash('sha1').update(room).digest('hex').slice(0, 16);
-        const dir = path.join(path.dirname(store.FILE), 'roomphotos');
-        fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(path.join(dir, key + '.jpg'), buf);
-        const db = store.load(), rv = db.settings.roomViews = db.settings.roomViews || {};
-        rv[room] = Object.assign({ spots: {} }, rv[room], { photo: '/roomphoto/' + key + '.jpg?v=' + Date.now() });
-        backup.mirror(); // a copy for Syncthing, if the HomeHub folder is set up
-        store.save(); broadcast('settings', { settings: db.settings, rooms: db.rooms });
-        return send(res, 200, { ok: true, view: rv[room] });
+        const view = saveRoomPhoto(room, buf, {});
+        const db = store.load();
+        broadcast('settings', { settings: db.settings, rooms: db.rooms });
+        return send(res, 200, { ok: true, view });
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    // A photo that came with an update, locked: opened with the code it was sent with (core/roomdrop.js).
+    if (p === '/api/rooms/drop' && req.method === 'POST') {
+      const body = await readBody(req);
+      try { return send(res, 200, { ok: true, rooms: await drops.open(String(body.code || '')) }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
     if ((p === '/api/rooms/spot' || p === '/api/rooms/photo/remove') && req.method === 'POST') {
       const body = await readBody(req);

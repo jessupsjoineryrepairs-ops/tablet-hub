@@ -235,12 +235,13 @@ main tablet does all the work, so it must be on. The exact address is in the hub
 
 ### Your own room photos, with the lights glowing
 
-Open a room (Rooms → the room) and tap **Add room photo**. Take a photo of the room in landscape, from where you can see
-the lights, or choose one you've already taken (on the phone, open the hub in the Home app or Chrome). Then place the
-lights: pick a light from the buttons under the photo and tap where it is on the photo; the next light is picked for you.
-Tap **Done** when they're all placed. From then on each light glows on the photo while it's on, in its colour and
-brightness, and tapping a light on the photo switches it on or off. **Room photo** → *Place the lights* moves them,
-*Use a new photo* replaces the photo, *Remove the photo* goes back to the scenic background. Plugs and TVs can be placed too.
+A room can have your own photo across the top half of its page, with the room's tiles smaller underneath. Each light marked
+on it is lit while it's on and dark while it's off; tap a light on the photo to switch it. Hold a finger on an empty part of
+the photo to move the lights.
+
+Photos are sent with an update. This project is public, so a photo of your home is never put here as it is: it comes locked,
+in `drops/` (AES-256, see `core/roomdrop.js`). The first time, the room page asks for the 12-number code; the hub remembers
+it, so later photos locked with the same code appear by themselves. The opened photo stays in `data/roomphotos` on the tablet.
 
 ## Cameras and the doorbell
 

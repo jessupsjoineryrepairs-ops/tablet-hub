@@ -27,18 +27,52 @@
   var watch = null, tapFn = null, liveCheck = null;
   var QUIET_MS = 650; // this much quiet ends a command
 
-  // Some tablets' own noise filter wipes out speech from across the room. When request after request comes back with no words,
-  // the microphone is switched to its unfiltered setting (and back again if that is no better). Remembered on this tablet.
+  // Ways to take in the microphone, best first. Some tablets turn speech into squeaks when their own noise filter is on, or when Chrome is asked
+  // for 16 kHz sound straight away; the first way uses neither. When request after request comes back with no words, the next way is tried.
+  // Remembered on this tablet; Settings → Assistant can switch it too.
+  var MICS = [{ name: 'plain', filter: false, native: true }, { name: 'filtered', filter: true, native: true }, { name: 'filtered 16k', filter: true, native: false }];
   function saved(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; }
-  function micMode() { return saved('hubMicMode') === 'plain' ? 'plain' : 'filtered'; }
-  var misses = 0, empties = 0, lastClip = null, tapped = []; // tapped: what the live conversation got
+  function micNo() { var n = Number(saved('hubMic')); return n >= 0 && n < MICS.length ? n : 0; }
+  function micMode() { return MICS[micNo()].name; }
+  function restart(ms) { var o = cb; setTimeout(function () { if (!started || tapFn) return; stop(); start(o).catch(function () {}); }, ms); }
+  function nextMic() {
+    saved('hubMic', String((micNo() + 1) % MICS.length)); misses = 0;
+    note('microphone switched to setting ' + (micNo() + 1) + ' (' + micMode() + ')');
+    return micNo() + 1;
+  }
+  // Records a few seconds and plays them back, so anyone can hear whether the microphone is any good.
+  function micTest(secs) {
+    return new Promise(function (ok, bad) {
+      if (!started || !ctx || tapFn || testing) return bad(new Error('She isn\'t listening right now. Try again in a few seconds.'));
+      var t0 = Date.now(), got = []; testing = got; mode = 'idle'; pending = null;
+      setTimeout(function () {
+        testing = null;
+        var n = got.length * BLK, share = n / ((Date.now() - t0) / 1000 * sampleRate);
+        if (!n) return bad(new Error('No sound is arriving from the microphone.'));
+        tapped = got; playLast();
+        note('microphone test: ' + micMode() + ', ' + Math.round(share * 100) + '% of the sound arrived' + (ctx ? ', tablet rate ' + ctx.sampleRate : ''));
+        ok({ share: share, setting: micNo() + 1, of: MICS.length });
+      }, secs * 1000);
+    });
+  }
+  // From the tablet's own rate (usually 48000) down to 16000, averaging as it goes so nothing folds back as whistles.
+  function downsampler(from, to) {
+    var step = from / to, pos = 0, sum = 0, w = 0, l1 = 0, l2 = 0, k = 1 - Math.exp(-2 * Math.PI * 6500 / from);
+    return function (inp, push) {
+      for (var i = 0; i < inp.length; i++) {
+        l1 += (inp[i] - l1) * k; l2 += (l1 - l2) * k; // soft low-pass first
+        var room = step - pos;
+        if (room > 1) { sum += l2; w += 1; pos += 1; }
+        else { sum += l2 * room; w += room; push(sum / w); pos = 1 - room; sum = l2 * pos; w = pos; }
+      }
+    };
+  }
+  var misses = 0, empties = 0, lastClip = null, testing = null, tapped = []; // tapped: what the live conversation got
   function requestMissed() {
     empties = 0; mode = 'idle'; setState('listening');
     if (++misses >= 2) {
       misses = 0;
-      saved('hubMicMode', micMode() === 'plain' ? 'filtered' : 'plain');
-      note('microphone switched to its ' + micMode() + ' setting');
-      var o = cb; setTimeout(function () { if (!started || tapFn) return; stop(); start(o).catch(function () {}); }, 4000);
+      nextMic(); restart(4000);
     }
     if (cb.onNothing) cb.onNothing();
   }
@@ -69,7 +103,7 @@
     return { log: evlog.slice(), at: Date.now(), state: st.state, error: st.error || null, heard: st.heard || null, wakeInfo: st.wakeInfo || null, mode: mode,
       probes: st.probes || 0, vadFloor: Math.round(vad.floor * 1000) / 1000, rate: sampleRate, ctx: ctx && ctx.state, blocks: blocks, lastBlockAgoMs: lastBlockAt ? Date.now() - lastBlockAt : null,
       micPeak: Math.round(agc.peak * 1000) / 1000, gain: Math.round(agc.gain * 10) / 10, sens: sens(), cloud: !!(cfg && cfg.cloud), cloudOk: cloudOk,
-      pico: !!pico, wakeRec: !!wakeRec, mic: micKind, micMode: micMode(), paused: !!paused, ua: navigator.userAgent.slice(0, 120) };
+      pico: !!pico, wakeRec: !!wakeRec, mic: micKind, micMode: micMode(), micNo: micNo() + 1, tabletRate: ctx && ctx.sampleRate, paused: !!paused, ua: navigator.userAgent.slice(0, 120) };
   }
   function status() { return { state: st.state, error: st.error, heard: st.heard, mode: mode, wakeInfo: st.wakeInfo }; }
 
@@ -130,30 +164,39 @@
     return null;
   }
 
+  // Each start has a number. One that was stopped (or stopped and started again) while it was still loading gives up, instead of
+  // opening a second microphone whose sound would be mixed into the first one's.
+  var run = 0, STALE = {};
   function start(options) {
     cb = options || {};
     if (started) return Promise.resolve();
     started = true;
+    var my = ++run, still = function () { if (my !== run) throw STALE; };
     setState('loading', { error: null });
     return fetch('/api/voice/vocab').then(function (r) { return r.json(); }).then(function (v) {
-      cfg = v;
+      still(); cfg = v;
       return loadScript('vendor/vosk.js');
     }).then(function () {
-      return window.Vosk.createModel(location.origin + '/models/en-us.tar.gz');
+      still(); return window.Vosk.createModel(location.origin + '/models/en-us.tar.gz');
     }).then(function (m) {
+      if (my !== run) { try { m.terminate(); } catch (e) {} throw STALE; }
       model = m;
       if (model.setLogLevel) model.setLogLevel(-1);
-      return navigator.mediaDevices.getUserMedia({ video: false, audio: micMode() === 'plain' ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } : { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      return navigator.mediaDevices.getUserMedia({ video: false, audio: !MICS[micNo()].filter ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } : { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
     }).then(function (s) {
+      if (my !== run) { s.getTracks().forEach(function (t) { t.stop(); }); throw STALE; }
       stream = s;
       var AC = window.AudioContext || window.webkitAudioContext;
-      try { ctx = new AC({ sampleRate: 16000 }); } catch (e) { ctx = new AC(); } // 16 kHz is what the recogniser wants: a third of the work on a slow tablet
-      sampleRate = ctx.sampleRate;
+      if (MICS[micNo()].native) ctx = new AC();
+      else try { ctx = new AC({ sampleRate: 16000 }); } catch (e) { ctx = new AC(); }
+      sampleRate = 16000; // what the recogniser and the cloud want, whatever the tablet's own rate
       makeGrammarRecogniser();
       source = ctx.createMediaStreamSource(stream);
       // Each block of microphone audio (its own copy, which this function may change).
       var onBlock = function (copy) {
+        if (my !== run) return;
         lastBlockAt = Date.now(); blocks++;
+        if (testing) { testing.push(copy); return; }
         if (tapFn && tapped.length * BLK < BUFFER_SECONDS * sampleRate) tapped.push(new Float32Array(copy));
         if (tapFn) { try { tapFn(new Float32Array(copy), sampleRate); } catch (e) {} return; } // live conversation: the microphone goes to Nova instead
         if (paused || Date.now() < muteUntil || !grammarRec) return;
@@ -173,9 +216,12 @@
         if (wakeRec) try { wakeRec.acceptWaveformFloat(new Float32Array(copy), sampleRate); } catch (e) {}
         if (pico) feedPico(copy);
       };
-      return micNode(onBlock);
+      if (ctx.sampleRate === sampleRate) return micNode(onBlock);
+      var down = downsampler(ctx.sampleRate, sampleRate), buf = new Float32Array(BLK), fill = 0;
+      var push = function (v) { buf[fill++] = v; if (fill === BLK) { var b = buf; buf = new Float32Array(BLK); fill = 0; onBlock(b); } };
+      return micNode(function (raw) { down(raw, push); });
     }).then(function (n) {
-      if (!ctx || !source) { try { n.disconnect(); } catch (e) {} return; } // stopped while it was starting
+      if (my !== run || !ctx || !source) { try { n.disconnect(); } catch (e) {} return; } // stopped while it was starting
       node = n;
       source.connect(node);
       node.connect(ctx.destination); // only runs when connected; it outputs silence
@@ -200,6 +246,7 @@
         }
       }, 4000);
     }).catch(function (e) {
+      if (e === STALE || my !== run) return;
       started = false;
       var msg = (e && e.name === 'NotAllowedError') ? (window.fully ? 'The microphone isn\'t allowed. In Fully Kiosk turn on Web Content Settings → Enable Microphone Access, and allow the microphone for Fully Kiosk in Android settings.' : 'The microphone isn\'t allowed. Close the hub and open it again from its icon. Still not working? In Chrome: ⋮ → Settings → Site settings → Microphone, and allow ' + location.host + '.')
         : (e && e.name === 'NotFoundError') ? 'No microphone found.'
@@ -658,6 +705,7 @@
   function muteFor(ms) { muteUntil = Date.now() + ms; }
 
   function stop() {
+    run++;
     try { if (node) node.disconnect(); if (source) source.disconnect(); } catch (e) {}
     try { if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
     try { if (ctx) ctx.close(); } catch (e) {}
@@ -669,7 +717,7 @@
   }
 
   window.HubVoice = {
-    diag: diag, playLast: playLast, note: note, setLiveCheck: function (f) { liveCheck = f; }, tapStart: tapStart, tapStop: tapStop, listenNow: listenNow, start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
+    micTest: micTest, nextMic: function () { var n = nextMic(); restart(100); return n; }, mics: MICS.length, _down: downsampler, diag: diag, playLast: playLast, note: note, setLiveCheck: function (f) { liveCheck = f; }, tapStart: tapStart, tapStop: tapStop, listenNow: listenNow, start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
     pause: function (p) { paused = !!p; clearTimeout(pauseT); if (paused) pauseT = setTimeout(function () { paused = false; }, 4 * 60000); }, // never stay deaf if something forgets to un-pause
     // For testing without a microphone: feed text as if it had been heard.
     _feed: function (text, final) { if (!cfg) cfg = { name: 'Nova', words: [] }; onText(text, final !== false, null); },
