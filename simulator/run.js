@@ -484,6 +484,7 @@ function arloCloud(authIp, apiIp) {
       st.streams.push({ to: json.to, camera: json.properties.cameraId, xcloud: req.headers.xcloudid });
       return reply(200, { success: true, data: { url: 'http://' + apiIp + ':8081/stream/' + json.properties.cameraId + '.ts' } });
     }
+    if (u.pathname.startsWith('/hmsweb/users/devices/notify/')) { (st.pings = st.pings || []).push(u.pathname.split('/').pop() + ' ' + json.resource); return reply(200, { success: true }); }
     if (u.pathname === '/hmsweb/users/library') return reply(200, { success: true, data: [{ deviceId: 'CAM1', utcCreatedDate: Date.now() - 3600000 }] });
     if (u.pathname === '/hmsdevicemanagement/users/U1/locations') return reply(200, { success: true, data: { userLocations: [{ locationId: 'LOC1', locationName: 'Home' }] } });
     if (u.pathname === '/hmsweb/automation/v3/activeMode') {

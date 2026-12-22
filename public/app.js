@@ -2807,7 +2807,7 @@
   function canLive(d) { return has(d, 'live'); }
   function isBattery(d) { return !!(d.info && d.info.battery); }
   // Plays a camera into a box; returns { stop() }. Shows the hub's reason if the stream can't start.
-  function play(box, id, q, onState) {
+  function play(box, id, q, onState, again) {
     var video = document.createElement('video');
     video.muted = true; video.autoplay = true; video.playsInline = true;
     video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
@@ -2826,7 +2826,7 @@
           hls.destroy(); hls = null;
           fetch(liveUrl(id, q)).then(function (r) { return r.ok ? null : r.json(); }).catch(function () { return null; }).then(function (j) {
             say('error', (j && j.error) || ('Reconnecting… (' + why + ')'));
-            retry = setTimeout(start, 5000);
+            retry = setTimeout(start, again || 5000);
           });
         });
         hls.loadSource(liveUrl(id, q));
@@ -3043,11 +3043,18 @@
   }
   // Browsers only allow sound after the first touch; Fully Kiosk's "Autoplay audio" setting lifts that.
   document.addEventListener('pointerdown', function unlock() { audio(); document.removeEventListener('pointerdown', unlock); });
+  // Plays the doorbell chime; resolves false if this browser won't make a sound yet.
   function chime() {
-    var ctx = audio();
-    if (!ctx) return;
-    var vol = state.settings.chimeVolume != null ? Number(state.settings.chimeVolume) : 0.8;
-    if (!vol) return;
+    var ctx = audio(), vol = state.settings.chimeVolume != null ? Number(state.settings.chimeVolume) : 0.8;
+    if (!vol) return Promise.resolve(true);
+    if (!ctx) return Promise.resolve(false);
+    if (ctx.state === 'running') { dingDong(ctx, vol); return Promise.resolve(true); }
+    return Promise.race([ctx.resume(), new Promise(function (r) { setTimeout(r, 300); })]).then(function () {
+      if (ctx.state !== 'running') return false; // not queued up, or it would chime at the next touch
+      dingDong(ctx, vol); return true;
+    }, function () { return false; });
+  }
+  function dingDong(ctx, vol) {
     var strike = function (freq, at) {
       [1, 2.76, 5.4].forEach(function (mult, i) {
         var o = ctx.createOscillator(), g = ctx.createGain();
@@ -3069,7 +3076,8 @@
     wakeUntil = Date.now() + 5 * 60000;
     if (window.HubVoice) HubVoice.pause(true); // the chime shouldn't count as talking
     try { if (window.fully) { if (fully.turnScreenOn) fully.turnScreenOn(); if (fully.bringToForeground) fully.bringToForeground(); } } catch (e) {}
-    chime();
+    chime().then(function (ok) { if (ok && isWall()) api('POST', '/api/doorbell/chimed', {}).catch(function () {}); });
+    try { if (window.HubApp && HubApp.closeSite) HubApp.closeSite(); } catch (e) {} // YouTube's window would be in front
     closeCamFull();
     if (bell && bell.player) bell.player.stop();
     clearTimeout(bell && bell.timer);
@@ -3077,10 +3085,13 @@
     $('doorbellSub').textContent = (d ? d.name : ev.name || 'Doorbell') + ' · ' + hm(new Date(ev.at || Date.now())) + (ev.test ? ' · test ring' : '');
     $('doorbellApp').className = d && has(d, 'app') ? 'btn big light' : 'hidden';
     var box = $('doorbellBox');
-    box.innerHTML = d ? '<img alt="" onerror="this.style.display=\'none\'" src="/api/devices/' + encodeURIComponent(d.id) + '/snapshot?t=' + Date.now() + '">' : '';
+    box.innerHTML = d ? '<img alt="" onerror="this.style.display=\'none\'" src="/api/devices/' + encodeURIComponent(d.id) + '/snapshot?t=' + Date.now() + '"><div class="bell-msg"></div>' : '';
     $('doorbell').className = 'doorbell';
     tick();
-    bell = { timer: setTimeout(closeDoorbell, 3 * 60000), player: d && canLive(d) ? play(box, d.id, 'main') : null };
+    bell = { timer: setTimeout(closeDoorbell, 3 * 60000), player: d && canLive(d) ? play(box, d.id, ev.quality || 'main', function (s, msg) {
+      var m = box.querySelector('.bell-msg');
+      if (m) m.textContent = s === 'live' ? '' : s === 'error' ? msg : 'Last picture · starting the live view…';
+    }, 1500) : null };
   }
   function closeDoorbell() {
     if (bell) { clearTimeout(bell.timer); if (bell.player) bell.player.stop(); }

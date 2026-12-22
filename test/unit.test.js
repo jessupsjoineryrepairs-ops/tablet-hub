@@ -452,3 +452,18 @@ test('Smart Life: a change is one call, and dimming a light that is off switches
     assert.ok(dev.state.on && dev.state.brightness === 100);
   } finally { net.request = orig; store.load().tuya = was; }
 });
+
+test('the doorbell gets a video slot even when the tablet is full, and reuses one it has', () => {
+  const { Live } = require('../core/live');
+  const dev = (id) => ({ id, adapter: 'x', caps: ['live'] });
+  const l = new Live({ get: dev, adapters: { x: { liveSource: async () => { throw new Error('test'); } } } });
+  l._start = () => {}; // no real video
+  try {
+    for (let i = 0; i < 12; i++) l.streams.set('c' + i, { key: 'c' + i, devId: 'c' + i, quality: 'sub', dir: '/nonexistent-hub', state: 'live', seen: Date.now() });
+    assert.strictEqual(l.bell('door'), 'main');
+    assert.ok([...l.streams.values()].some((s) => s.devId === 'door'));
+    l.stop(); l.streams.set('d', { key: 'd', devId: 'door', quality: 'sub', dir: '/nonexistent-hub', state: 'live', seen: 0 });
+    assert.strictEqual(l.bell('door'), 'sub', 'the one already playing');
+  } finally { l.close(); }
+  assert.ok(require('../core/chimes').wav('d', 0).length > 50000, 'the chime the hub plays itself');
+});

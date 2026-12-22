@@ -49,9 +49,9 @@ function render(ch) {
   return pcm;
 }
 
-// kind 'x' (Christmas) or 'p' (plain), index 0-9
+// kind 'x' (Christmas) or 'p' (plain), index 0-9; 'd' 0 is the doorbell
 function wav(kind, i) {
-  const list = SHARED.list(kind === 'x'), ch = list[i];
+  const list = kind === 'd' ? SHARED.BELL : SHARED.list(kind === 'x'), ch = list[i];
   if (!ch) return null;
   const k = kind + i;
   if (!cache.has(k)) cache.set(k, render(ch));

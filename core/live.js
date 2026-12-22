@@ -96,6 +96,16 @@ class Live extends EventEmitter {
     return s;
   }
 
+  // The doorbell rang: its picture comes first. Uses a stream it already has, else makes room for one. Returns the quality to play.
+  bell(devId) {
+    const has = [...this.streams.values()].find((s) => s.devId === devId && s.state !== 'error');
+    if (has) { has.seen = Date.now(); return has.quality; }
+    const mem = freeMemMB();
+    while (this.streams.size && (this.streams.size >= MAX_STREAMS || (mem != null && mem < LOW_MEM_MB))) this._stopOldest(0);
+    this.ensure(devId, 'main').catch(() => null);
+    return 'main';
+  }
+
   // Keep a stream alive while its pieces are being fetched.
   touch(devId, quality) {
     const s = this.streams.get(safe(devId) + '/' + (quality === 'main' ? 'main' : 'sub'));
@@ -141,6 +151,7 @@ class Live extends EventEmitter {
     }
     if (isRtsp) args.push('-rtsp_transport', 'tcp', '-timeout', '10000000', '-user_agent', 'LibVLC/3.0.18 (LIVE555 Streaming Media v2016.11.28)'); // some cloud cameras (Arlo) are fussy about who is asking
     else args.push('-re'); // a recording served over http: play it at real speed
+    if (isRtsp && !s.tries) args.push('-analyzeduration', '1500000', '-probesize', '1000000'); // start sooner; a retry looks longer
     args.push('-fflags', '+genpts', '-i', src.url, '-map', '0:v:0');
     if (s.transcode) args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '1', '-vf', 'scale=-2:' + (s.quality === 'main' ? '720' : '480'), '-pix_fmt', 'yuv420p', '-g', '30');
     else args.push('-c:v', 'copy');

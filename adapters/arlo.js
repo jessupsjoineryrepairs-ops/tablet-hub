@@ -98,7 +98,7 @@ function connectEvents(rawDevices) {
   let url = MQTT_URL;
   try { const fixed = normMqtt(String(a.mqttUrl || '').replace(/^wss:\/\/(ssl|tls|tcp|mqtt):\/\//i, '$1://')); if (fixed) { const h = new URL(fixed).hostname; if (/\./.test(h)) url = fixed; } } catch (e) { /* use the default */ }
   const client = mqtt.connect(url, {
-    clientId, username: String(a.userId), password: a.token, protocolVersion: 4, keepalive: 60, reconnectPeriod: 15000, connectTimeout: 20000,
+    clientId, username: String(a.userId), password: a.token, protocolVersion: 4, keepalive: 30, reconnectPeriod: 4000, connectTimeout: 20000,
     wsOptions: { headers: { Origin: 'https://my.arlo.com', 'User-Agent': UA }, lookup: net.lookupWithFallback },
   });
   mq.client = client;
@@ -111,7 +111,28 @@ function connectEvents(rawDevices) {
   client.on('error', (e) => { mq.error = e.message; });
   client.on('close', () => { if (mq.client === client) mq.status = 'reconnecting'; });
 }
+// Base stations and the first wired doorbell only pass their events on while someone says "still listening", once a minute.
+// Never to the others: it would drain their batteries.
+let pings = [], pingTimer = null;
+function needsPing(d) { return /^(basestation|arlobridge)$/i.test(String(d.deviceType || '')) || /^AVD1001/i.test(String(d.modelId || '')); }
+function pingAll() {
+  const a = arloData();
+  if (!a.token || !a.userId || !mq.client) return;
+  for (const d of pings) {
+    api('POST', '/hmsweb/users/devices/notify/' + d.deviceId, {
+      action: 'set', resource: 'subscriptions/' + a.userId + '_web', publishResponse: false, properties: { devices: [d.deviceId] },
+      to: d.deviceId, from: a.userId + '_web', transId: 'web!' + crypto.randomBytes(4).toString('hex') + '!' + Date.now(),
+    }, { xcloudId: d.xCloudId || '' }).catch((e) => { if (!d.said) { d.said = true; log('[arlo] listening message refused: ' + e.message); } });
+  }
+}
+function keepListening(rawDevices) {
+  pings = (rawDevices || []).filter(needsPing);
+  if (pingTimer) return;
+  pingAll();
+  pingTimer = setInterval(pingAll, 60000); pingTimer.unref();
+}
 function stopEvents() {
+  clearInterval(pingTimer); pingTimer = null;
   if (mq.client) { try { mq.client.end(true); } catch (e) {} }
   mq.client = null; mq.token = null; mq.topics = []; mq.status = 'off';
 }
@@ -502,7 +523,7 @@ const adapter = module.exports = {
       const changed = await refreshMqttUrl();
       if (changed && mq.client && mq.status !== 'connected') stopEvents(); // reconnect to the new address
     }
-    try { connectEvents(devices); } catch (e) { mq.error = e.message; }
+    try { connectEvents(devices); keepListening(devices); } catch (e) { mq.error = e.message; }
     return children;
   },
 

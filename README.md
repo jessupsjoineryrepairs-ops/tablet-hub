@@ -262,7 +262,8 @@ Swipe left on the home page (or tap **Cameras** at the bottom).
   Arlo cameras, the doorbell, live view and arm/disarm. Log in there once and Chrome remembers it. Press **◁ Back** to
   return to the hub. If Arlo is your only camera, tapping Cameras goes straight there; otherwise the camera wall has a
   green **Arlo** tile. Change this in Settings ⚙ → Cameras → Arlo.
-- **Arlo doorbell rings** come through the Arlo app's own notifications (the hub doesn't hear them).
+- **Arlo doorbell rings:** once Arlo is linked, a press chimes straight away, shows the last picture, then the live view. If the browser won't
+  make a sound yet, the hub plays the chime itself. Settings ⚙ → Cameras → **Test the doorbell**.
 - Choose which cameras are on the wall, and their order: Settings ⚙ → Cameras.
 
 ## Calendar and shopping list (Google)
