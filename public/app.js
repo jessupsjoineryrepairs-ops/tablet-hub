@@ -414,6 +414,17 @@
     }
     return h;
   }
+  function dimHtml(attrs, value, label, off) {
+    return '<span class="dimr"><input type="range" min="1" max="100" value="' + value + '" style="--p:' + value + '%" ' + attrs + (off ? ' disabled' : '') + '><em>' + label + '</em></span>';
+  }
+  function dimmables(devs) { return devs.filter(function (d) { return d.kind === 'light' && has(d, 'brightness') && d.online && !d.needs; }); }
+  // One slider for every light that is on in the room.
+  function dimAllHtml(r) {
+    var all = dimmables(r.devs), on = all.filter(isOn);
+    if (all.length < 2) return '';
+    var v = on.length ? Math.max(1, Math.round(on.reduce(function (a, d) { return a + (d.state.brightness || 1); }, 0) / on.length)) : 50;
+    return '<div class="dim-all">' + icon('light') + '<b>All lights</b>' + dimHtml('data-dim-all aria-label="Brightness of all the lights that are on"', v, on.length ? v + '%' : 'Off', !on.length) + '</div>';
+  }
   function deviceRowHtml(d) {
     if (d.kind === 'camera' && !d.needs) return tileHtml(d);
     var on = isOn(d), cls = 'drow k-' + d.kind + (on ? ' on' : '') + (!d.online ? ' offline' : '') + (d.needs ? ' attention' : '');
@@ -421,6 +432,13 @@
     if (on && d.state.color && d.state.color !== '#ffffff') { var c = rgb(d.state.color); style = ' style="--accent:rgb(' + c.join(',') + ')"'; }
     var m = moreLabel(d);
     var stat = d.needs ? 'Needs attention' : !d.online ? 'Offline' : has(d, 'onoff') ? (on ? 'On' : 'Off') : '';
+    if (d.kind === 'light' && has(d, 'brightness') && !d.needs) { // every light has its dimmer right here
+      var br = Math.round(d.state.brightness || 0) || 50;
+      return '<div class="' + cls + ' has-dim"' + style + '><div class="dimw"><button class="icb" data-tap="' + esc(d.id) + '" aria-label="Switch ' + esc(d.name) + '"><span class="ic">' + icon(d.kind) + '</span></button><div class="nm"><button class="nmb" data-tap="' + esc(d.id) + '"><b>' + esc(d.name) + '</b></button>' +
+        dimHtml('data-dim="' + esc(d.id) + '" aria-label="Brightness of ' + esc(d.name) + '"', br, !d.online ? 'Offline' : on ? br + '%' : 'Off', !d.online) + '</div></div>' +
+        (has(d, 'onoff') ? '<button class="tog" data-tap="' + esc(d.id) + '" aria-label="Switch ' + esc(d.name) + '"><span></span></button>' : '') +
+        '<button class="more" data-more="' + esc(d.id) + '">' + icon(m[0]) + '<span>' + m[1] + '</span></button></div>';
+    }
     return '<div class="' + cls + '"' + style + '><button class="main" data-tap="' + esc(d.id) + '"><span class="ic">' + icon(d.kind) + '</span>' +
       '<span class="nm"><b>' + esc(d.name) + '</b><small>' + (d.kind === 'speaker' ? esc((d.info && d.info.model) || d.brand) + ' · ' : '') + esc(statusText(d)) + '</small></span></button>' + // a speaker says what it is: its name alone often doesn't
       '<span class="dstat">' + (stat ? '<i></i>' + stat : '') + '</span>' +
@@ -671,8 +689,11 @@
   // Sliders send while they are dragged, so lights follow your finger. At most one request per device is in
   // flight; while it runs only the newest slider value is kept and sent next, so commands never pile up or arrive out of order.
   var slideBusy = {}, slidePending = {};
-  function slideSend(id, action, value) {
+  var slideWait = {};
+  function slideSend(id, action, value, now) {
     var k = id + '|' + action, d = state.devices[id];
+    // Smart Life lights go through the internet, with a monthly limit: send once the finger rests, not all the way along.
+    if (d && d.adapter === 'tuya' && !now) { clearTimeout(slideWait[k]); slideWait[k] = setTimeout(function () { slideSend(id, action, value, true); }, 300); return; }
     if (d && action === 'brightness') d.state = Object.assign({}, d.state, { on: true, brightness: value });
     if (slideBusy[k]) { slidePending[k] = value; return; }
     slideBusy[k] = true;
@@ -682,6 +703,26 @@
     };
     act(id, action, value).then(done, done);
   }
+  // The dimmers on the tiles. The page isn't redrawn while a finger is on one.
+  var dimTimer = 0;
+  $('roomsBody').addEventListener('input', function (e) {
+    var t = e.target, one = t.getAttribute('data-dim'), all = t.hasAttribute('data-dim-all'), v = Number(t.value);
+    if (!one && !all) return;
+    state.dimming = true; clearTimeout(dimTimer); dimTimer = setTimeout(dimDone, 4000);
+    var show = function (x) { x.style.setProperty('--p', v + '%'); x.nextElementSibling.textContent = v + '%'; };
+    show(t);
+    if (one) return slideSend(one, 'brightness', v);
+    var r = roomList().filter(function (x) { return x.id === state.room; })[0];
+    if (r) dimmables(withPhotoLights(r).devs).filter(isOn).forEach(function (d) {
+      var x = $('roomsBody').querySelector('[data-dim="' + d.id + '"]');
+      if (x) { x.value = v; show(x); }
+      slideSend(d.id, 'brightness', v);
+    });
+  });
+  $('roomsBody').addEventListener('change', function (e) {
+    if (e.target.hasAttribute('data-dim') || e.target.hasAttribute('data-dim-all')) { clearTimeout(dimTimer); dimTimer = setTimeout(dimDone, 700); }
+  });
+  function dimDone() { state.dimming = false; queueRender(); }
   $('sheetBody').addEventListener('input', function (e) {
     var t = e.target;
     if (t.style && t.getAttribute && t.getAttribute('data-range')) { t.style.setProperty('--p', t.value + '%'); var rv = t.nextElementSibling; if (rv && rv.className === 'range-val') rv.textContent = t.value + '%'; }
@@ -2465,6 +2506,7 @@
   });
 
   function renderRooms() {
+    if (state.dimming && state.room) return; // a finger is on a dimmer; drawn again right after
     var rooms = roomList(), h;
     var r = state.room && rooms.filter(function (x) { return x.id === state.room; })[0];
     if (!r) {
@@ -2495,7 +2537,7 @@
     if (clim && clim.state.humidity != null) chips += '<span class="schip">' + CHIP_ICON.drop + Math.round(clim.state.humidity) + '%</span>';
     else if (wd && wd.humidity != null) chips += '<span class="schip">' + CHIP_ICON.drop + Math.round(wd.humidity) + '%</span>';
     var bg = roomPhoto(r); setBg(bg);
-    var top = '<div class="rh-top"><button class="back-btn" data-room-back>‹ Home</button><span class="spacer"></span>' +
+    var top = '<div class="rh-top"><button class="back-btn" data-room-back>‹ Home</button>' + (r.id === 'net' ? '' : dimAllHtml(r)) + '<span class="spacer"></span>' +
       (realRoom(r) && !r.devs.length ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>';
     var name = '<h2 class="rh-title">' + esc(r.name) + '</h2><div class="stat-chips">' + chips + '</div>';
     var hero = roomViewHtml(r, top + '<div class="rv-name">' + name + '</div>');

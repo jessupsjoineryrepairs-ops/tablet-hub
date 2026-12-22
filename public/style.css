@@ -1739,3 +1739,14 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
   .st-day i { width: min(40px, 4.4vh); height: min(40px, 4.4vh); } .st-day span { font-size: min(20px, 1.7vw); white-space: nowrap; } .st-today b { font-size: min(30px, 2.3vw); }
   .st-today em { letter-spacing: .06em; }
 }
+
+/* Dimmers on the light tiles */
+.dimw { flex: 1; min-width: 0; display: flex; align-items: center; } .dimw .nm { flex: 1; min-width: 0; padding-right: 14px; }
+.dimw .icb, .dimw .nmb { border: 0; background: transparent; padding: 0; color: inherit; text-align: left; } .dimw .nmb { display: block; width: 100%; } .dimw .nmb b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dimr { display: flex; align-items: center; } .dimr em { flex: none; width: 48px; margin-left: 10px; font: 600 14px/1 inherit; font-style: normal; font-size: 14px; color: var(--muted); text-align: right; }
+.dimr input[type=range] { flex: 1; min-width: 0; width: 100%; margin: 0; height: 30px; padding: 0; background: transparent; -webkit-appearance: none; appearance: none; touch-action: pan-y; }
+.dimr input[type=range]::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, #ffd27a var(--p), rgba(255,255,255,.2) var(--p)); }
+.dimr input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -8px; border-radius: 12px; border: 0; background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.45); }
+.drow.has-dim:not(.on) .dimr input, .dim-all input:disabled { opacity: .5; }
+.dim-all { display: flex; align-items: center; height: 44px; margin-left: 10px; padding: 0 8px 0 14px; border-radius: 14px; background: rgba(16,18,46,.82); border: 1px solid var(--line); color: #fff; }
+.dim-all svg { width: 20px; height: 20px; margin-right: 6px; color: #ffd27a; fill: currentColor; } .dim-all b { font-size: 15px; margin-right: 12px; white-space: nowrap; } .dim-all .dimr { width: 210px; } .dim-all .dimr em { color: #fff; }

@@ -437,3 +437,18 @@ test('Smart Life: the slider shows and sets the brightness of a colour', () => {
   assert.strictEqual(st.brightness, 26); assert.strictEqual(st.color, '#ff0000');
   assert.deepStrictEqual(JSON.parse(commandsFor(status, 'brightness', 100, { category: 'dd' })[0].value), { h: 0, s: 1000, v: 1000 });
 });
+
+test('Smart Life: a change is one call, and dimming a light that is off switches it on', async () => {
+  const tuya = require('../adapters/tuya'), store = require('../core/store'), net = require('../core/net');
+  const orig = net.request, was = store.load().tuya, calls = [];
+  const status = [{ code: 'switch_led', value: false }, { code: 'work_mode', value: 'white' }, { code: 'bright_value_v2', value: 10 }];
+  store.load().tuya = { id: 'c', secret: 'd', host: 'http://tuya2.test' };
+  net.request = async (m, u, o) => { const p = u.replace('http://tuya2.test', ''); calls.push(m + ' ' + p); if (m === 'POST') calls.push(o.body); return { status: 200, body: JSON.stringify({ success: true, result: /token/.test(p) ? { access_token: 't', expire_time: 7200 } : m === 'POST' ? true : status }) }; };
+  const dev = { parentId: 'x', config: { deviceId: 'bar5' }, state: { on: false } };
+  try {
+    await tuya.action(dev, 'power', false); calls.length = 0;
+    await tuya.action(dev, 'brightness', 100);
+    assert.deepStrictEqual(calls, ['POST /v1.0/devices/bar5/commands', '{"commands":[{"code":"switch_led","value":true},{"code":"bright_value_v2","value":1000}]}']);
+    assert.ok(dev.state.on && dev.state.brightness === 100);
+  } finally { net.request = orig; store.load().tuya = was; }
+});
