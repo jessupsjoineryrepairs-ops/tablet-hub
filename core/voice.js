@@ -259,7 +259,7 @@ class Voice extends EventEmitter {
       this._ttsCache = this._ttsCache || new Map();
       if (this._ttsCache.has(cacheKey)) return { buf: this._ttsCache.get(cacheKey), type: 'audio/wav' };
       const G = require('./gemini');
-      for (const model of Array.from(new Set([this._ttsModel, 'gemini-2.5-flash-preview-tts', 'gemini-2.5-flash-tts'].filter(Boolean)))) {
+      for (const model of Array.from(new Set([this._ttsModel, 'gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'].filter(Boolean)))) {
         try {
           const buf = await G.tts(gkey, model, 'Say this warmly, at a relaxed, unhurried pace, like a friendly person chatting: ' + text, voiceName);
           this._ttsModel = model;
@@ -429,6 +429,11 @@ class Voice extends EventEmitter {
     this.emit('said', { source, heard: text, reply: out.reply, ok: out.ok !== false, confirm: !!out.confirm, at: Date.now() });
     console.log('[voice] "' + text + '" -> ' + intent.intent + ': ' + out.reply);
     return out;
+  }
+
+  // Something the hub can do by itself, with no Gemini (music, lights, timers...).
+  knows(text) {
+    try { return !!(this.media && require('./media').match(text)) || intents.parse(text, this.context()).intent !== 'unknown'; } catch (e) { return false; }
   }
 
   // The devices a command just acted on, so the screen can pop up their controls.

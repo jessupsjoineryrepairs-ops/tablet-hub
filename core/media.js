@@ -37,8 +37,11 @@ function settings() {
 //   { kind: 'play', query, service: 'spotify'|'youtube'|null } or { kind: 'control', action, value? }
 function match(text) {
   const s = String(text || '').toLowerCase().replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim()
-    .replace(/^(hey |ok |okay )?(nova )?((please|can you|could you|would you|will you|i want you to|i'd like you to|just) )*/, '');
+    .replace(/^(hey |ok |okay )?(nova )?((please|can you|could you|would you|will you|i want you to|i'd like you to|just) )*/, '')
+    .replace(/ (on|in|using|with|from) spot(?:ter|ted|a|if|i)?(?: (?:a|if|of|i))?(?: ?(?:fi|fy|fie|fire|fly|eye|i))( please)?$/, ' $1 spotify$2'); // how "Spotify" is often misheard
   let m;
+  // Words left over in front ("... no over play carols on Spotify"): naming Spotify or YouTube at the end makes it clear enough.
+  if ((m = /^.{1,40}? ((?:play|put on) .+ on (?:spotify|you ?tube)(?: please)?)$/.exec(s)) && !/^(?:play|put on|listen to|start playing|queue up|don'?t|stop|open|show|search)\b/.test(s) && !/\b(?:don'?t|not|never|stop|how|why|what|when|who|can i|remind)\b/.test(s.slice(0, s.length - m[1].length))) return match(m[1]);
   if ((m = /^(?:play|put on|listen to|start playing|queue up)\s+(.+)$/.exec(s))) {
     let q = m[1], service = null, device = null;
     // "... on the living room speaker": the last "on <something>" is a device unless it names Spotify or YouTube.
@@ -267,6 +270,8 @@ class Media extends EventEmitter {
     // "play Taylor Swift" -> the artist's top tracks; "play Shake It Off" -> that track.
     const artist = artists.find((a) => norm(a.name) === norm(clean)) || null;
     if (artist) return { context: artist.uri, said: artist.name };
+    // "Christmas carols", "dinner music", "80s hits" is a kind of music, not one song: a playlist keeps going.
+    if (!byM && lists[0] && !tracks.some((t) => norm(t.name) === norm(clean)) && /\b(carols?|music|songs|hits|tunes|classics|christmas|xmas|jazz|classical|lullabies|\d0s)\b/.test(q)) return { context: lists[0].uri, said: lists[0].name };
     if (tracks[0]) return { uris: [tracks[0].uri], said: tracks[0].name + ' by ' + tracks[0].artists[0].name };
     if (artists[0]) return { context: artists[0].uri, said: artists[0].name };
     if (lists[0]) return { context: lists[0].uri, said: lists[0].name };

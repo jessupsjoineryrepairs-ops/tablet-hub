@@ -38,8 +38,21 @@ test('phrases', () => {
   assert.deepStrictEqual(t('play abba on the living room speaker'), { kind: 'play', query: 'abba', service: null, device: 'living room speaker' });
   assert.deepStrictEqual(t('play abba on spotify on the kitchen tv'), { kind: 'play', query: 'abba', service: 'spotify', device: 'kitchen tv' });
   assert.deepStrictEqual(t('open netflix on the living room tv'), { kind: 'app', app: 'netflix', device: 'living room tv' });
+  assert.deepStrictEqual(t('play christmas carols on spotify'), { kind: 'play', query: 'christmas carols', service: 'spotify', device: null });
+  for (const heard of ['play christmas carols on spot a fire', 'play christmas carols on spot if i', 'no over play christmas carols on spotify', 'hey no va can you play christmas carols on spotify please']) assert.deepStrictEqual(t(heard), { kind: 'play', query: 'christmas carols', service: 'spotify', device: null }, heard);
+  assert.strictEqual(t('how do i play music on spotify'), null);
+  assert.strictEqual(t('don\'t play abba on spotify'), null);
+  assert.deepStrictEqual(t('play some abba on the kitchen speaker').device, 'kitchen speaker');
   assert.deepStrictEqual(t('put on netflix'), { kind: 'app', app: 'netflix', device: null });
   assert.deepStrictEqual(t('play netflix on the tv'), { kind: 'app', app: 'netflix', device: 'tv' });
+});
+
+test('a kind of music plays a playlist, a song plays the song', async () => {
+  const { Media } = require('../core/media');
+  const m = new Media(8099);
+  m._api = async () => ({ tracks: { items: [{ uri: 'spotify:track:5', name: 'Silent Night', artists: [{ name: 'Choir' }] }] }, artists: { items: [] }, playlists: { items: [null, { uri: 'spotify:playlist:7', name: 'Christmas Carols' }] } });
+  assert.deepStrictEqual(await m._find('christmas carols'), { context: 'spotify:playlist:7', said: 'Christmas Carols' });
+  assert.deepStrictEqual((await m._find('silent night')).uris, ['spotify:track:5']);
 });
 
 test('plays a song through the Spotify API', async () => {
