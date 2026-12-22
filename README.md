@@ -280,6 +280,7 @@ Swipe left on the home page (or tap **Cameras** at the bottom).
   green **Arlo** tile. Change this in Settings ⚙ → Cameras → Arlo.
 - **Volume:** the speaker button at the top changes the wall tablet's own volume (through the Home app, or Termux:API without it).
 - **Settings** shows only what is used. Hub Keeper, brands and other technical settings are not shown (their saved values keep working).
+- **When someone rings:** the chime goes for 10 seconds and the live picture closes 20 seconds after it starts (**Keep watching** holds it for three minutes). The speaker button at the top sets how loud everything is, and separately the doorbell, timers and alarms, messages, and Nova's voice.
 - **Arlo doorbell rings:** once Arlo is linked, a press chimes straight away, shows the last picture, then the live view. If the browser won't
   make a sound yet, the hub plays the chime itself. Settings ⚙ → Cameras → **Test the doorbell**.
 - Choose which cameras are on the wall, and their order: Settings ⚙ → Cameras.
@@ -389,8 +390,17 @@ It also does several things at once ("living room lights to red at 10%"), later 
 - **Internet:** "block the PS5", "block the kids at 8pm", "what's blocked?", "unblock the Chromebook" (PIN pad). A console or phone can't be switched off from the hub; "turn off the PS5" stops its internet, and Nova says so.
 - **Several, all but one, for a while, every day:** "lamp off and heat pump on", "all the lights except the lamp", "heater on for 20 minutes", "turn off the lights every night at 10" (saved as a schedule).
 - **Calendar and shopping:** "add dentist on Friday at 3pm", "what's on tomorrow?", "do we need milk?", "take eggs off the list", "clear the shopping list" (asks first). With Gemini also "move the dentist to Monday" and "add a birthday every year".
-- **Reminders and notes:** "remind me to call Mum at 5"; with Gemini "leave a note that dinner is in the oven".
-- **Fans and pages:** "Dyson speed 7", "make the fan swing", "open the cameras".
+- **No false alarms:** when a speech key (Deepgram) is saved, "Hey Nova" makes no sound and lights nothing until a second listener has heard the name too. Settings → Assistant → **False alarms** lists each time she woke and what was said next.
+- **Reminders and alarms:** "remind me to ring the bank tomorrow at 9", "put the bins out every Tuesday at 7pm" (start with "remind me to"), "wake me at 6:30 on weekdays". An alarm rings until you say "stop" or "snooze". They're listed under Schedules & scenes.
+- **Your day:** "good morning" (weather, calendar, reminders, emails), "good night" (runs a scene called Good night or Bedtime, or offers to turn off what's on), "is anything still on?"
+- **Email, messages, family:** "any new emails?", "read my messages", "tell everyone dinner is ready" (spoken on every open screen), "leave a note that dinner is in the oven".
+- **Extra time:** "give the kids another half hour" (PIN pad; blocked again by itself afterwards).
+- **Again and back:** "turn it off", "undo that", "say that again". Sums, conversions, a coin toss and "how many sleeps until Christmas" work without the internet; anything else needs Gemini.
+
+You don't need the exact names, or to set up nicknames: "the lounge nanoleaf", "nanoleaf lounge", "the bedroom strip", "the monitor" and "make it 21 in here" all work from the room, the make and what the thing is.
+
+A question never switches anything.
+- **Fans, cameras, pages:** "Dyson speed 7", "make the fan swing", "who's at the door?", "open the calendar".
 
 If a light or plug doesn't switch, Nova tries once more and then tells you.
 

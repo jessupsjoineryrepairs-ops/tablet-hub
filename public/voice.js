@@ -24,7 +24,7 @@
   var cloudOk = true; // set false for a few minutes if the cloud service fails, so the offline recogniser takes over
   var BLK = 2048; // audio block size: small blocks notice the end of a phrase sooner
   var AGC_MAX = 40, agc = { gain: 4, peak: 0.02 }; // microphone lift: up to 40 times: the tablet microphone is very quiet
-  var watch = null, tapFn = null, liveCheck = null;
+  var watch = null, tapFn = null;
   var QUIET_MS = 650; // this much quiet ends a command
 
   // Ways to take in the microphone, best first. Some tablets turn speech into squeaks when their own noise filter is on, or when Chrome is asked
@@ -150,7 +150,7 @@
     var lvl = sens();
     for (var i = 0; i < toks.length; i++) {
       var tok = toks[i], hit = false, used = 1;
-      var greeted = i >= 1 && (isGreet(toks[i - 1]) || (i >= 2 && isGreet(toks[i - 2]) && lvl >= 2));
+      var greeted = i >= 1 && (isGreet(toks[i - 1]) || (i >= 2 && isGreet(toks[i - 2]) && (lvl >= 3 || (lvl === 2 && /^(um|uh|er|a|ah|there)$/.test(toks[i - 1])))));
       if (parts.length === 1) hit = nameLike(tok, name, greeted);
       else if (toks.slice(i, i + parts.length).join(' ') === name) { hit = true; used = parts.length; }
       if (!hit && aliasOk.indexOf(tok) >= 0) hit = true;
@@ -304,52 +304,40 @@
       names.forEach(function (n) { pre.forEach(function (p) { ph.push(p + n); }); });
       wakeRec = new model.KaldiRecognizer(sampleRate, JSON.stringify(ph.concat(['[unk]'])));
       wakeRec.setWords(true);
-      // How sure the recogniser must be of the name itself.
-      // With the cloud available, the offline ear is just a quick trigger (any confidence, even mid-phrase) and the cloud
-      // makes the final call, which is both more reliable and far fewer false wakes. Without it, fall back to confidence.
-      var liveFast = function () { try { return !!(liveCheck && liveCheck()); } catch (e) { return false; } }; // live conversation does the real listening: wake straight away, no cloud double-check
-      var viaCloud = function () { return lvl <= 2 && cfg.cloud && cloudOk && !liveFast(); };
-      var confirming = false, run = 0;
-      // Half-finished phrases can wake her too, for speed: at once when very sensitive, only when heard twice in a row when balanced, never when careful.
+      // False alarms are worse than a moment's wait: when the cloud can listen too, she makes no sound and lights no screen until it
+      // has heard her name in the same couple of seconds. What you say meanwhile is kept and goes with the request.
+      // Without the cloud, only a finished phrase the tablet is sure of counts.
+      var viaCloud = function () { return cfg.cloud && cloudOk; };
+      var confirming = false, run = 0, sureAt = 0;
+      // How many half-finished hearings in a row are worth asking the cloud about: one when very sensitive, two when balanced, never when careful.
       var partialsNeeded = lvl >= 3 ? 1 : lvl === 2 ? 2 : Infinity;
-      var minConf = lvl === 1 ? 0.8 : lvl === 2 ? 0.55 : 0;
+      var minConf = lvl === 1 ? 0.9 : lvl === 2 ? 0.8 : 0.6;
       var fire = function (txt, list, final) {
         var now = Date.now();
         if (paused || now < muteUntil || pending || mode === 'collect' || now - lastWakeAt < 1500) return;
         if (afterWake(txt) === null) { run = 0; return; }
-        run++;
-        if (!final && liveFast() && run < partialsNeeded) return;
-        if (!final && !(lvl >= 3 || liveFast() || viaCloud())) return;
-        if (!viaCloud() && minConf && list && list.length) {
-          var worst = 1;
-          list.forEach(function (w) { if (w.word && w.word !== '[unk]' && nameLike(w.word, words(cfg.name), true) && w.conf != null) worst = Math.min(worst, w.conf); });
-          if (worst < minConf) return;
-        }
+        var talking = vad.run * BLK / sampleRate > 2; // the name turning up in the middle of a sentence is probably just talk
+        if (final) {
+          var worst = list && list.length ? 1 : 0;
+          (list || []).forEach(function (w) { if (w.word && w.word !== '[unk]' && nameLike(w.word, words(cfg.name), true) && w.conf != null) worst = Math.min(worst, w.conf); });
+          if (worst >= minConf && !talking) sureAt = now;
+        } else if (++run < partialsNeeded) return;
         run = 0;
-        // Heard in the middle of a sentence ("...there's no night mode..."): people pause before calling her, so this is probably
-        // just talk. The cloud has to agree before anything happens.
-        var mid = lvl <= 2 && cfg.cloud && cloudOk && vad.run * BLK / sampleRate > 2, from = now;
         var go = function () {
-          // Live conversation starts at once; meanwhile the cloud listens to the same moment and calls it off if it was plainly something else.
-          if (!mid && liveFast() && lvl <= 2 && cfg.cloud && cloudOk) confirmWake(function () {}, function (ct) { if (plainlyNot(ct) && cb.onFalseWake) { note('false wake, heard "' + ct + '"'); cb.onFalseWake(); } });
           lastWakeAt = Date.now();
           mode = 'wake'; modeUntil = lastWakeAt + FOLLOW_MS; empties = 0;
-          if (cb.onWake) cb.onWake(mid ? { before: 1.8 + (lastWakeAt - from) / 1000 } : undefined);
+          if (cb.onWake) cb.onWake({ before: 1.8 + (lastWakeAt - now) / 1000 });
           setState('heard', {});
         };
-        // Careful: have the cloud listen to the last two seconds and agree it really was the name.
-        if (viaCloud() || mid) {
-          if (confirming) return;
-          confirming = true;
-          // Let the rest of the phrase arrive before sending the last couple of seconds to the cloud.
-          setTimeout(function () { confirmWake(function () { confirming = false; go(); }, function () { confirming = false; }); }, final ? 0 : 500);
-          return;
-        }
-        if (!final && lvl < 3 && !liveFast()) return;
-        go();
+        if (!viaCloud()) { if (final && sureAt === now) go(); return; }
+        if (confirming) return;
+        confirming = true;
+        // Let the rest of the phrase arrive before sending the last couple of seconds to the cloud. If it doesn't answer, only a sure hearing counts.
+        setTimeout(function () {
+          confirmWake(function () { confirming = false; go(); }, function (ct) { confirming = false; note('not woken, cloud heard "' + ct + '"'); }, function () { return sureAt >= now; });
+        }, final ? 0 : 400);
       };
-      // Quick (partial) hearing only for the very sensitive setting; otherwise wait for the phrase to finish.
-      if (true) wakeRec.on('partialresult', function (m) { fire(m.result.partial, null, false); });
+      wakeRec.on('partialresult', function (m) { fire(m.result.partial, null, false); });
       wakeRec.on('result', function (m) { fire(m.result.text, m.result.result, true); });
     } catch (e) { wakeRec = null; }
   }
@@ -429,7 +417,7 @@
   }
   // After the wake word, the next thing said is the command. Don't rely on the offline recogniser for it: when the
   // speaker stops, the cloud transcribes that stretch and the hub gets the words.
-  function cloudGated() { return sens() <= 2 && !!(cfg && cfg.cloud) && cloudOk; }
+  function cloudGated() { return !!(cfg && cfg.cloud) && cloudOk; }
   var pauseT = null, cmdBusy = false;
   function commandAudio(secs) {
     if (cmdBusy || pending || !cfg || !cfg.cloud || !cloudOk || paused || Date.now() < muteUntil) return;
@@ -497,8 +485,10 @@
     fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: clip.pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j.ok || mode !== 'idle' || pending) return;
       var ct = words(j.text), rest = afterWake(ct);
-      if (rest === null && /^(?:hang\s*over|hey\s*no\s*v\w*)\b/.test(ct)) rest = ct.replace(/^(?:hang\s*over|hey\s*no\s*v\w*)\s*/, '');
-      if (rest === null && !ct && st.heardAt && Date.now() - st.heardAt < 6000 && /^(?:hey|hi|ok|okay) (?:nova|novo|nover)$/.test(st.heard || '')) rest = ''; // cloud returned nothing but the offline ear did hear it
+      // "Hangover" is how the cloud often writes "Hey Nova", but it's also a word: only when the tablet's own ear heard her name too.
+      var earToo = st.heardAt && Date.now() - st.heardAt < 6000 && /^(?:hey|hi|ok|okay) (?:nova|novo|nover)$/.test(st.heard || '');
+      if (rest === null && earToo && SOUNDS_LIKE.test(ct)) rest = ct.replace(SOUNDS_LIKE, ' ').trim();
+      
       var info = ' (' + secs.toFixed(1) + 's, level ' + clip.peak.toFixed(3) + (retry ? ', retry' : '') + ')';
       if (rest === null) {
         note('cloud heard "' + ct + '"' + info + ' → ignored'); st.wakeInfo = 'Cloud heard "' + ct + '" → ignored'; if (cb.onState) try { cb.onState(status()); } catch (e) {}
@@ -520,11 +510,12 @@
     }, function () {});
   }
 
-  // Only sure when there are several clear words with no greeting and nothing like the name in them.
-  function plainlyNot(t) { return t.split(' ').length >= 3 && !/\b(hey|hay|hi|hello|ok|okay|a?nov\w*|nor?v?a|noah|know|over|hangover)\b/.test(t) && !(cfg.aliases || []).some(function (a) { return a && t.indexOf(words(a)) >= 0; }) && t.indexOf(words(cfg.name)) < 0; }
+  // How speech-to-text writes "Hey Nova" when it gets it wrong. At the start, or after a greeting: "a super nova" is not a call.
+  var SOUNDS_LIKE = /(?:^|\b(?:hey|hay|hi|hello|ok|okay|eh|ay|a) )(?:nova|no ?v(?:a|ah|o|er)|nuv(?:a|ah)|nofa|hang ?over)\b/;
 
   // The last second or two of audio goes to the cloud speech service: it only wakes if that hears the name too.
-  function confirmWake(go, stop) {
+  // sure(): the tablet's own ear was certain, for when the cloud can't say.
+  function confirmWake(go, stop, sure) {
     var n = Math.min(totalSamples, Math.floor(sampleRate * 2.2)), from = totalSamples - n, parts = [];
     for (var c = 0; c < chunks.length; c++) {
       var ch = chunks[c], a = Math.max(from, ch.at), b = Math.min(totalSamples, ch.at + ch.data.length);
@@ -537,16 +528,16 @@
     var done = false;
     var finish = function (ok) { if (done) return; done = true; if (ok) go(); else if (stop) stop(ct0); }, ct0 = '';
     fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
-      if (!j.ok) return finish(true); // the cloud isn't answering: trust the offline hearing
+      if (!j.ok) return finish(sure());
       var ct = ct0 = words(j.text);
       // The offline ear already heard greeting + name; the cloud only has to agree it sounded like it. Speech-to-text
       // often writes "Hey Nova" as things like "hangover", "hey nover" or "a nova", so accept those sound-alikes.
-      var ok = afterWake(ct) !== null || /\bno\s*v(a|ah|o|er)\b|\bnuv(a|ah)\b|\bnofa\b|\bhang\s*over\b|\bhey\s*no\s*v/.test(ct);
+      var ok = afterWake(ct) !== null || SOUNDS_LIKE.test(ct);
       st.wakeInfo = 'Cloud heard "' + ct + '" → ' + (ok ? 'woke' : 'ignored');
       if (cb.onState) try { cb.onState(status()); } catch (e) {}
       finish(ok);
-    }, function () { finish(true); });
-    setTimeout(function () { finish(true); }, 3500);
+    }, function () { finish(sure()); });
+    setTimeout(function () { finish(sure()); }, 3000);
   }
 
   // New words (after changing the wake name or adding devices).
@@ -563,7 +554,6 @@
     if (mode !== 'idle' && mode !== 'collect' && now > modeUntil) mode = 'idle';
     if (!final) {
       if (pending) clearTimeout(pendingTimer); // still talking
-      else if (mode === 'idle' && !pico && !cloudGated() && afterWake(t) !== null) { mode = 'wake'; modeUntil = now + FOLLOW_MS; if (cb.onWake) cb.onWake(); setState('heard', {}); }
       if (cb.onPartial) cb.onPartial(t);
       return;
     }
@@ -578,8 +568,10 @@
     }
     if (mode === 'answer' || mode === 'wake') return collect(rest !== null ? rest : t.replace(/^(?:hey|hay|hi|hello|okay|ok|oi|a|ay)\s+/, ''), wordList, unk, rest !== null ? cfg.name : null);
     if (rest === null || pico) { setState('listening'); return; }
-    // Careful/Balanced with the cloud on: the offline ear only suggests; the cloud transcript must agree before waking.
+    // With the cloud on, the offline ear only suggests; the cloud transcript must agree before waking.
     if (cloudGated() && mode === 'idle') { probeAudio(3.5); return; }
+    // No cloud: the name has to be clear, or it was probably just talk.
+    if ((wordList || []).some(function (w) { return w.conf != null && w.conf < 0.8 && nameLike(w.word, words(cfg.name), true); })) { note('not woken, not sure it was her name'); setState('listening'); return; }
     if (cb.onWake) cb.onWake();
     if (!rest && !unk) { mode = 'wake'; modeUntil = now + FOLLOW_MS; setState('heard'); return; }
     collect(rest, wordList, unk, cfg.name);
@@ -685,7 +677,7 @@
     var now = Date.now();
     pending = null; mode = 'wake'; modeUntil = now + 10000; lastWakeAt = now;
     note('talk button');
-    if (cb.onWake) cb.onWake();
+    if (cb.onWake) cb.onWake({ button: true });
     setState('heard');
     return true;
   }
@@ -717,7 +709,7 @@
   }
 
   window.HubVoice = {
-    micTest: micTest, nextMic: function () { var n = nextMic(); restart(100); return n; }, mics: MICS.length, _down: downsampler, diag: diag, playLast: playLast, note: note, setLiveCheck: function (f) { liveCheck = f; }, tapStart: tapStart, tapStop: tapStop, listenNow: listenNow, start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
+    micTest: micTest, nextMic: function () { var n = nextMic(); restart(100); return n; }, mics: MICS.length, _down: downsampler, diag: diag, playLast: playLast, note: note, tapStart: tapStart, tapStop: tapStop, listenNow: listenNow, start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
     pause: function (p) { paused = !!p; clearTimeout(pauseT); if (paused) pauseT = setTimeout(function () { paused = false; }, 4 * 60000); }, // never stay deaf if something forgets to un-pause
     // For testing without a microphone: feed text as if it had been heard.
     _feed: function (text, final) { if (!cfg) cfg = { name: 'Nova', words: [] }; onText(text, final !== false, null); },

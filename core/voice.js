@@ -15,6 +15,7 @@ const store = require('./store');
 const intents = require('./intents');
 const { Timers, sayDuration } = require('./timers');
 const { sure } = require('./sure');
+const { answer } = require('./answers');
 const { sensitiveReason } = require('./automation');
 const security = require('./security');
 
@@ -112,6 +113,7 @@ function sayClock(hhmm) {
   return ((h % 12) || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + (h >= 12 ? ' pm' : ' am');
 }
 const pad = (n) => String(n).padStart(2, '0');
+const ymdOf = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const cap = (s) => String(s).replace(/^./, (c) => c.toUpperCase());
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const has = (d, c) => (d.caps || []).indexOf(c) >= 0;
@@ -152,6 +154,9 @@ class Voice extends EventEmitter {
     this.automation = automation;
     this.google = google || null;
     this.weather = weather || null;
+    this.last = new Map(); // source -> what was switched last, and how it was before
+    this.lastReply = new Map();
+    this.ringing = false; // an alarm or timer is sounding (server.js)
     this.pending = new Map(); // id -> { source, question, run, at }
     this.download = { running: false, pct: 0, error: null };
   }
@@ -413,9 +418,22 @@ class Voice extends EventEmitter {
     if (yn !== null && mine) return this.confirm(mine[0], yn, text);
     if (mine) this.pending.delete(mine[0]); // something new instead of an answer counts as "no"
 
+    // Something is ringing: "stop" means that.
+    if (this.ringing && /^(stop|okay|ok|i'?m (up|awake)|turn (it|that) off|thanks|thank you|shush|be quiet|quiet)\b/i.test(text)) { this.emit('silence'); return this._said({ ok: true, reply: '' }, text, 'silence', source); }
+    // "Turn it off", "make them blue": whatever was switched last.
+    const last = this.last.get(source);
+    if (last && last.label && Date.now() - last.at < 3 * 60000 && !(this.media && /\b(up|down|louder|quieter)\b/i.test(text))) {
+      const t2 = text.replace(/^((?:please |now |and |can you |actually )*(?:turn|switch|make|set|dim|brighten|put)) (it|them|that|those)\b(?! (warmer|cooler|hotter|colder|cosy|cozy|back\b(?! (on|off))|(a bit )?(brighter|darker) in))/i, '$1 ' + last.label).replace(/ back (on|off)$/i, ' $1');
+      if (t2 !== text && !/unknown/.test(intents.parse(t2, this.context()).intent)) text = t2;
+    }
+    const known = answer(text, { weather: this.weather && this.weather.view(), now: new Date() });
+    if (known) return this._said({ ok: true, reply: known }, text, 'answer', source);
     const mediaOut = await this._media(text, source);
     if (mediaOut) return mediaOut;
     const intent = intents.parse(text, this.context());
+    // How things are now, for "undo that". Never someone's internet: putting that back would be an unblock.
+    const acts = (intent.intent === 'several' ? intent.parts : [intent]).filter((x) => /^(power|colour|brightness|volume|climate|device|mood)$/.test(x.intent));
+    const targets = [].concat(...acts.map((x) => (x.intent === 'mood' ? this._lit().map((d) => d.id) : this._touched(x, true)))), before = targets.length && this.automation.capture ? this.automation.capture(targets) : [];
     // The caller has something smarter for requests the built-in matcher doesn't know (Claude): hand those back untouched.
     if (onlyKnown && intent.intent === 'unknown') return { ok: false, unhandled: true, heard: text, speak: false };
     let out;
@@ -425,6 +443,8 @@ class Voice extends EventEmitter {
     } catch (e) {
       out = { ok: false, reply: e.plain ? e.message : 'Sorry, that didn\'t work: ' + e.message };
     }
+    if (targets.length && out.ok !== false) this.last.set(source, { at: Date.now(), label: acts.length === 1 && acts[0].label, before });
+    if (out.reply && intent.intent !== 'repeat') this.lastReply.set(source, out.reply);
     out.heard = text;
     out.intent = intent.intent;
     if (out.ok !== false && !out.confirm) { const ids = this._touched(intent); if (ids.length) out.devices = ids; }
@@ -434,13 +454,21 @@ class Voice extends EventEmitter {
     return out;
   }
 
+  _said(out, text, intent, source) {
+    if (out.reply) this.lastReply.set(source, out.reply);
+    Object.assign(out, { heard: text, intent, speak: settings().speak });
+    this.emit('said', { source, heard: text, reply: out.reply, ok: out.ok !== false, confirm: false, at: Date.now() });
+    return out;
+  }
+  _lit() { return this.registry.list().filter((d) => d.kind === 'light' && !d.hidden && (d.state || {}).on && d.online !== false); }
+
   // Something the hub can do by itself, with no Gemini (music, lights, timers...).
   knows(text) {
-    try { return !!(this.media && require('./media').match(text)) || intents.parse(text, this.context()).intent !== 'unknown'; } catch (e) { return false; }
+    try { return !!answer(text, { weather: this.weather && this.weather.view() }) || !!(this.media && require('./media').match(text)) || intents.parse(text, this.context()).intent !== 'unknown'; } catch (e) { return false; }
   }
 
   // The devices a command just acted on, so the screen can pop up their controls.
-  _touched(it) {
+  _touched(it, all) {
     if (!it || /^(status_|timer_|calendar_|shop_|scene|schedule|event_|tool|several|remind|page|unknown|later|internet|client)/.test(it.intent || '')) return [];
     const ids = [].concat(it.targets || [], it.id ? [it.id] : [], (it.steps || []).map((x) => x.id || x.deviceId));
     const out = [];
@@ -450,7 +478,7 @@ class Voice extends EventEmitter {
       if (!(has(d, 'onoff') || has(d, 'brightness') || has(d, 'climate') || has(d, 'volume') || d.kind === 'climate')) continue;
       if (!out.includes(id)) out.push(id);
     }
-    return out.slice(0, 3);
+    return all ? out : out.slice(0, 3);
   }
 
   // "play <song>" / "play it on YouTube" / "pause the music": handled by core/media.js (null = not for it).
@@ -572,11 +600,27 @@ class Voice extends EventEmitter {
     }));
   }
 
+  // "Good morning": the weather, what's on today, today's reminders, and what's waiting.
+  briefing() {
+    const now = new Date(), h = now.getHours(), out = [h < 12 ? 'Good morning!' : h < 18 ? 'Good afternoon!' : 'Good evening!'];
+    const w = answer('whats the weather', { weather: this.weather && this.weather.view(), now });
+    if (w) out.push(w);
+    const g = this.google && this.google.view().signedIn ? this.google : null, day = now.toDateString();
+    if (g) {
+      const ev = (g.events || []).filter((e) => (e.allDay ? e.start <= ymdOf(now) && e.end > ymdOf(now) : new Date(e.start).toDateString() === day && new Date(e.end) > now));
+      out.push(ev.length ? 'On today: ' + sayList(ev.slice(0, 5).map((e) => e.title + (e.allDay ? '' : ' at ' + sayClock(new Date(e.start).toTimeString().slice(0, 5))))) + '.' : 'Nothing is on in the calendar today.');
+    }
+    const r = this.reminders ? this.reminders.list().filter((x) => !x.alarm && new Date(x.at).toDateString() === day) : [];
+    if (r.length) out.push('Reminders: ' + sayList(r.slice(0, 4).map((x) => x.text)) + '.');
+    if (g && g.mail && g.mail.unread) out.push(g.mail.unread + (g.mail.unread === 1 ? ' new email.' : ' new emails.'));
+    return out.join(' ');
+  }
+
   // The assistant's own tools, so the hub's matcher and Gemini do these the same way, with the same questions and the same PIN.
   async _tool(name, input, source) {
     if (/calendar/.test(name)) this._google();
     const go = async () => {
-      try { return { ok: true, reply: (await this.assistant._runTool(name, input)).done + '.' }; } catch (e) {
+      try { return { ok: true, reply: cap(String((await this.assistant._runTool(name, input)).done)).replace(/\.?$/, '.') }; } catch (e) {
         if (e.pin) return { ok: true, reply: 'Put in your PIN and I\'ll ' + e.pin.what + '.', pin: e.pin };
         throw e;
       }
@@ -723,13 +767,17 @@ class Voice extends EventEmitter {
         if (!bridge) return { ok: false, reply: 'The router isn\'t connected, so I can\'t block devices.' };
         const names = sayList(it.names), are = it.names.length > 1 ? ' are ' : ' is ';
         const steps = it.macs.map((mac) => ({ deviceId: bridge.id, action: 'pauseClient', value: { mac, paused: !!it.block } }));
-        if (!it.block && !pinOk && security.voiceBlocked(bridge, 'pauseClient', { paused: false })) return this._pin('unblock ' + names + (it.seconds ? ' ' + this._when(it) : ''), () => this._do(it, source, true));
+        if (!it.block && !pinOk && security.voiceBlocked(bridge, 'pauseClient', { paused: false })) return this._pin('unblock ' + names + (it.seconds ? ' ' + this._when(it) : it.forSeconds ? ' for ' + sayDuration(it.forSeconds) : ''), () => this._do(it, source, true));
         const honest = it.power ? (it.block ? 'I can\'t switch ' + names + ' off, but ' : 'I can\'t switch ' + names + ' on, but ') : '';
         if (it.seconds) {
           this.timers.addAction(it.seconds, names + (it.block ? ' blocked' : ' back on'), { steps, said: names + are + (it.block ? 'blocked from the internet.' : 'back on the internet.') });
           return { ok: true, reply: (honest || 'Okay, ') + 'I\'ll ' + (it.block ? 'block ' + (honest ? 'the internet' : names) : 'unblock ' + (honest ? 'it' : names)) + ' ' + this._when(it) + '.' };
         }
         const failed = (await this._steps(steps.map((x) => ({ id: x.deviceId, action: x.action, value: x.value })), pinOk)).map((f, i) => Object.assign(f, { name: it.names[i] || names }));
+        if (!it.block && it.forSeconds && !failed.length) {
+          this.timers.addAction(it.forSeconds, names + ' blocked', { steps: steps.map((x) => Object.assign({}, x, { value: { mac: x.value.mac, paused: true } })), said: names + are + 'blocked from the internet again.' });
+          return { ok: true, reply: names + are + 'back on the internet for ' + sayDuration(it.forSeconds) + '.' };
+        }
         if (failed.length || !it.block || !it.forSeconds) return this._result(failed, steps.length, honest ? honest + 'I\'ve ' + (it.block ? 'blocked' : 'unblocked') + ' its internet.' : names + are + (it.block ? 'blocked from the internet.' : 'back on the internet.'));
         return this._backOn(names, steps.map((x) => Object.assign({}, x, { value: { mac: x.value.mac, paused: false } })), it.forSeconds, (honest ? honest + 'I\'ve blocked its internet' : names + are + 'blocked'));
       }
@@ -781,7 +829,7 @@ class Voice extends EventEmitter {
       case 'internet': {
         const devs = it.targets.map((id) => this._dev(id));
         const names = sayList(devs.map((d) => d.name).filter((n, i, a) => a.indexOf(n) === i));
-        if (it.on && !pinOk && devs.some((d) => security.voiceBlocked(d, 'power', true))) return this._pin('switch the internet back on for ' + names + (it.seconds ? ' ' + this._when(it) : ''), () => this._do(it, source, true));
+        if (it.on && !pinOk && devs.some((d) => security.voiceBlocked(d, 'power', true))) return this._pin('switch the internet back on for ' + names + (it.seconds ? ' ' + this._when(it) : it.forSeconds ? ', for ' + sayDuration(it.forSeconds) : ''), () => this._do(it, source, true));
         const steps = devs.map((d) => ({ deviceId: d.id, action: 'power', value: !!it.on }));
         const run = async () => {
           if (it.seconds) {
@@ -789,6 +837,10 @@ class Voice extends EventEmitter {
             return { ok: true, reply: 'Okay, internet ' + (it.on ? 'on' : 'off') + ' for ' + names + ' ' + this._when(it) + '.' };
           }
           const failed = await this._steps(steps.map((x) => ({ id: x.deviceId, action: x.action, value: x.value })), pinOk);
+          if (it.on && it.forSeconds && !failed.length) {
+            this.timers.addAction(it.forSeconds, names + ' internet off', { steps: steps.map((x) => Object.assign({}, x, { value: false })), said: 'Time\'s up: internet paused for ' + names + '.' });
+            return { ok: true, reply: 'Internet is on for ' + names + ' for ' + sayDuration(it.forSeconds) + '.' };
+          }
           if (failed.length || it.on || !it.forSeconds) return this._result(failed, devs.length, it.on ? 'Internet is back on for ' + names + '.' : 'Internet paused for ' + names + '.');
           return this._backOn(names, steps.map((x) => Object.assign({}, x, { value: true })), it.forSeconds, 'Internet paused for ' + names);
         };
@@ -809,6 +861,7 @@ class Voice extends EventEmitter {
           const d = this._dev(id);
           const s = d.state || {};
           if (!d.online) return d.name + ' isn\'t responding';
+          if (d.kind === 'climate' && s.on) return d.name + ' is on' + (s.modeName || s.mode ? ', ' + String(s.modeName || s.mode).toLowerCase() : '') + (s.targetTemperature != null ? ', set to ' + sayNumber(s.targetTemperature) + ' degrees' : '') + (s.roomTemperature != null ? '. It\'s ' + sayNumber(s.roomTemperature) + ' in the room' : '');
           if (s.playing != null && s.on == null) return d.name + (s.playing ? ' is playing' : ' isn\'t playing');
           return d.name + ' is ' + (s.on ? 'on' + (s.brightness != null ? ' at ' + s.brightness + ' percent' : '') : 'off');
         });
@@ -916,9 +969,71 @@ class Voice extends EventEmitter {
       }
 
       case 'page': return { ok: true, reply: '', page: it.page };
-      case 'remind': {
-        this.timers.addAction(it.seconds, 'Reminder ' + it.what, { steps: [], remind: it.what, said: 'Here\'s your reminder: ' + it.what + '.' });
-        return { ok: true, reply: 'Okay, I\'ll remind you ' + this._when(it) + '.' };
+      case 'reminders': {
+        const l = this.reminders.list().filter((x) => it.alarm === undefined || !!x.alarm === it.alarm);
+        return { ok: true, reply: l.length ? l.slice(0, 5).map((x) => cap((x.text ? x.text : 'alarm') + ' ' + x.when)).join('. ') + '.' + (l.length > 5 ? ' And ' + (l.length - 5) + ' more.' : '') : it.alarm ? 'There are no alarms set.' : 'There are no reminders.' };
+      }
+      case 'reminder_cancel': {
+        if (it.stop && this.ringing) { this.emit('silence'); return { ok: true, reply: '' }; }
+        const gone = this.reminders.remove({ alarm: it.alarm, text: it.text, all: it.all });
+        return gone.length ? { ok: true, reply: gone.length > 1 ? 'All cancelled.' : (it.alarm ? 'Alarm' : 'Reminder') + ' cancelled.' } : { ok: false, reply: it.alarm ? 'I don\'t have an alarm like that.' : 'I don\'t have a reminder like that.' };
+      }
+      case 'snooze': {
+        this.emit('silence');
+        this.reminders.add({ alarm: true, seconds: 9 * 60 });
+        return { ok: true, reply: 'Nine more minutes.' };
+      }
+      case 'briefing': return { ok: true, reply: this.briefing() };
+      case 'goodnight': case 'leaving': {
+        const sc = this.automation.list().scenes.find((x) => (it.intent === 'goodnight' ? /\b(good ?night|bed ?time|sleep)\b/i : /\b(leaving|away|goodbye|going out)\b/i).test(x.name));
+        if (sc) return this._do({ intent: 'scene', sceneId: sc.id, name: sc.name }, source);
+        const hi = it.intent === 'goodnight' ? 'Good night!' : 'Have a good one!';
+        const on = reg.list().filter((d) => !d.hidden && d.online !== false && /^(light|tv)$/.test(d.kind) && (d.state || {}).on);
+        if (!on.length) return { ok: true, reply: hi };
+        return this._ask(source, hi + ' Shall I turn off the lights and TVs? ' + (on.length === 1 ? on[0].name + ' is' : on.length + ' are') + ' on.', async () => this._result(await this._steps(on.map((d) => ({ id: d.id, action: 'power', value: false }))), on.length, 'All off.'));
+      }
+      case 'arrived': return { ok: true, reply: 'Welcome home!' };
+      case 'mail': {
+        const g = this._google(), l = (g.mail.items || []).filter((x) => (it.from ? x.from.toLowerCase().includes(it.from) : x.unread));
+        if (!l.length) return { ok: true, reply: it.from ? 'Nothing from ' + it.from + '.' : 'No new emails.', page: 'mail' };
+        return { ok: true, page: 'mail', reply: (it.from ? '' : (g.mail.unread || l.length) + ' unread. ') + l.slice(0, 3).map((x) => x.from + ': ' + x.subject).join('. ') + '.' };
+      }
+      case 'messages': {
+        const l = this.phone ? this.phone.view().recent : [];
+        return { ok: true, reply: l.length ? l.slice(0, 3).map((x) => (x.kind === 'call' ? 'A call from ' + x.from : x.from + (x.text ? ' says: ' + x.text : ' sent a message'))).join('. ') + '.' : 'No new messages.' };
+      }
+      case 'repeat': return { ok: true, reply: this.lastReply.get(source) || 'I haven\'t said anything yet.' };
+      case 'undo': {
+        const l = this.last.get(source);
+        if (!l || !l.before.length || Date.now() - l.at > 15 * 60000) return { ok: false, reply: 'There\'s nothing to undo.' };
+        this.last.delete(source);
+        const failed = await this._seq(l.before.map((x) => ({ id: x.deviceId, action: x.action, value: x.value })));
+        return this._result(failed, l.before.length, 'Back how it was.');
+      }
+      case 'camera': return { ok: true, reply: '', page: 'cameras', camera: it.id };
+      case 'status_on': {
+        const l = reg.list().filter((d) => !d.hidden && d.online !== false && (it.lights ? /^light$/ : /^(light|tv|plug|climate|fan|speaker)$/).test(d.kind) && (d.state || {}).on);
+        return { ok: true, reply: l.length ? (l.length > 6 ? l.length + ' things are on, including ' + sayList(l.slice(0, 4).map((d) => d.name)) : sayList(l.map((d) => d.name)) + (l.length > 1 ? ' are' : ' is') + ' on') + '.' : it.lights ? 'No lights are on.' : 'Everything is off.' };
+      }
+      case 'status_online': {
+        const b = reg.get('eero-account'), l = ((b && b.state && b.state.clients) || []).filter((c) => c.connected);
+        if (!b) return { ok: false, reply: 'The router isn\'t connected to the hub.' };
+        return { ok: true, reply: l.length ? l.length + ' online: ' + l.slice(0, 8).map((c) => c.name).join(', ') + (l.length > 8 ? ' and ' + (l.length - 8) + ' more' : '') + '.' : 'Nothing is online.' };
+      }
+      case 'mood': {
+        const l = this._lit();
+        if (!l.length) return { ok: false, reply: 'No lights are on. Which ones would you like?' };
+        const steps = [];
+        for (const d of l) {
+          const b = Number(d.state.brightness) || 50;
+          if (it.what === 'cosy' && has(d, 'color')) steps.push({ id: d.id, action: 'color', value: '#ffb46b' });
+          if (has(d, 'brightness')) steps.push({ id: d.id, action: 'brightness', value: it.what === 'cosy' ? 30 : clamp(b + (it.what === 'brighter' ? 25 : -25), 1, 100) });
+        }
+        return this._result(await this._seq(steps), l.length, it.what === 'cosy' ? 'Nice and cosy.' : it.what === 'brighter' ? 'A bit brighter.' : 'A bit dimmer.');
+      }
+      case 'event_next': {
+        const e = this._google().events.find((x) => new Date(x.allDay ? x.start + 'T23:59:00' : x.start) > new Date());
+        return e ? this._do({ intent: 'event_when', event: e.id }, source) : { ok: true, reply: 'Nothing is coming up in the calendar.' };
       }
       // "Make the lamp red in 5 minutes"
       case 'later_do': {
@@ -955,6 +1070,10 @@ class Voice extends EventEmitter {
       case 'unknown':
       default: {
         if (it.reason === 'timer_how_long') return { ok: false, reply: 'How long should the timer be? For example, "set a 5 minute timer".' };
+        if (it.reason === 'alarm_when') return { ok: false, reply: 'What time should I wake you?' };
+        if (it.reason === 'reminder_when') return { ok: false, reply: 'When should I remind you? Say it again with the time.' };
+        if (it.reason === 'reminder_what') return { ok: false, reply: 'What should I remind you about?' };
+        if (it.reason === 'reminder_place') return { ok: false, reply: 'I can remind you at a time, but I can\'t tell when someone gets home. What time suits?' };
         if (it.reason === 'repeat_when') return { ok: false, reply: 'What time should that be? Say it again with the time.' };
         if (it.reason === 'repeat_what') return { ok: false, reply: 'I couldn\'t work out what to do at that time. Try "turn the lounge lights off every night at ten".' };
         if (it.reason === 'calendar_when') return { ok: false, reply: 'What day is that? Say it again with the day, and the time if there is one.' };

@@ -12,6 +12,7 @@
   function ok() { return !!(window.WebSocket && (window.AudioContext || window.webkitAudioContext)) && Date.now() - failedAt > coolMs; }
   function playing() { return out && nextAt > out.currentTime + 0.05; }
 
+  var loud = 1; // her own volume, 0 to 1 (the speaker button at the top)
   function stopPlayback() {
     sources.forEach(function (s) { try { s.onended = null; s.stop(); } catch (e) {} });
     sources = []; nextAt = 0;
@@ -23,7 +24,8 @@
     var ab = out.createBuffer(1, n, 24000);
     ab.copyToChannel(f, 0);
     var s = out.createBufferSource();
-    s.buffer = ab; s.connect(out.destination);
+    s.buffer = ab;
+    var g = out.createGain(); g.gain.value = loud; s.connect(g); g.connect(out.destination);
     var t = nextAt > out.currentTime + 0.01 ? nextAt : out.currentTime + 0.15; // a small head start, so a slow moment doesn't crackle
     s.start(t); nextAt = t + ab.duration;
     sources.push(s);
@@ -121,7 +123,7 @@
       else if (m.type === 'heard') { heardAny = true; gotAny = true; heardNow = m.text; lastAct = Date.now(); if (cb.onHeard) cb.onHeard(m.text); }
       else if (m.type === 'said') { lastAct = Date.now(); saidNow += m.text; if (cb.onSaid) cb.onSaid(m.text); }
       else if (m.type === 'pin') { lastAct = Date.now(); if (cb.onPin) cb.onPin(m.pin); }
-      else if (m.type === 'page') { if (cb.onPage) cb.onPage(m.page); }
+      else if (m.type === 'page') { if (cb.onPage) cb.onPage(m.page, m.camera); }
       else if (m.type === 'done') { if (cb.onDone) cb.onDone(m.text); }
       else if (m.type === 'turn') { lastAct = Date.now(); tell(); }
       else if (m.type === 'error') { var early = !ready || !!m.text; if (m.fatal) failed(/allowance|key/i.test(m.error) ? 5 * 60000 : 30000); end('error: ' + m.error, m.text); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail(m.error, m.text); } }
@@ -139,8 +141,6 @@
     return true;
   }
 
-  window.NovaLive = { begin: begin, end: function () { end('stopped'); }, active: function () { return active; },
-    // The wake word turned out to be something else (the TV, say): stop before she joins in.
-    falseWake: function () { if (!active || playing() || Date.now() - wakeAt >= 5000) return false; end('stopped: not the wake word'); return true; },
+  window.NovaLive = { begin: begin, volume: function (v) { loud = Math.max(0, Math.min(1, Number(v))); }, end: function () { end('stopped'); }, active: function () { return active; },
     ok: ok, why: why, playing: playing };
 })();

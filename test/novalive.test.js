@@ -253,7 +253,7 @@ function wall(peak) {
   const vm = require('vm'), fs = require('fs'), path = require('path');
   const h = { sent: [], t: 0, now: 1e6, tap: null, before: 0 };
   class WS { constructor() { this.readyState = 0; h.ws = this; } send(b) { h.sent.push(new Int16Array(b)); } close() { this.readyState = 3; } }
-  class AC { get currentTime() { return h.t; } resume() {} close() {} createBuffer(c, n, r) { return { duration: n / r, copyToChannel() {} }; } createBufferSource() { return { connect() {}, start() {}, stop() {} }; } }
+  class AC { get currentTime() { return h.t; } resume() {} close() {} createBuffer(c, n, r) { return { duration: n / r, copyToChannel() {} }; } createGain() { return { gain: {}, connect() {} }; } createBufferSource() { return { connect() {}, start() {}, stop() {} }; } }
   const win = { WebSocket: WS, AudioContext: AC, HubVoice: { diag: () => ({ micPeak: peak }), note() {}, tapStart: (fn, before) => { h.tap = fn; h.before = before; fn(new Float32Array(2048).fill(0.3), 16000, true); }, tapStop() {} } };
   const D = { now: () => h.now };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-live.js'), 'utf8'), { window: win, WebSocket: WS, HubVoice: win.HubVoice, location: { protocol: 'http:', host: 'x' }, Date: D, setInterval: () => 1, clearInterval() {}, setTimeout() {}, Int16Array, Float32Array, ArrayBuffer, Math, JSON });
