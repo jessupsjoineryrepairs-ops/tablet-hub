@@ -984,7 +984,7 @@ const server = http.createServer(async (req, res) => {
         const cl = (v, n) => String(v == null ? '' : v).slice(0, n);
         db.settings.widgets = body.widgets.slice(0, 40).map((w) => w && typeof w === 'object' ? {
           id: cl(w.id, 20) || Math.random().toString(36).slice(2, 10), name: cl(w.name, 30).trim() || 'Widget', icon: cl(w.icon, 8) || '💡',
-          size: ['s', 'w', 'l'].includes(w.size) ? w.size : 's',
+          size: ['s', 'm', 'w', 'l'].includes(w.size) ? w.size : 'm',
           tap: ['devices', 'scene', 'app', 'page', 'calendar', 'weather', 'clock', 'shopping', 'mail'].includes(w.tap) ? w.tap : 'devices',
           style: (() => { const st = w.style && typeof w.style === 'object' ? w.style : {}; const num = (v, lo, hi, d) => isNaN(v) || v === '' || v == null ? d : Math.max(lo, Math.min(hi, Number(v)));
             return { bg: /^#[0-9a-f]{6}$/i.test(st.bg) ? st.bg : '#2a1450', opacity: num(st.opacity, 0.1, 1, 1), text: ['s', 'm', 'l'].includes(st.text) ? st.text : 'm', label: st.label !== false, icon: st.icon !== false, glow: st.glow !== false, round: ['sq', 'md', 'full'].includes(st.round) ? st.round : 'md' }; })(),

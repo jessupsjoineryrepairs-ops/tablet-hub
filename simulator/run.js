@@ -424,12 +424,17 @@ function eeroCloud(ip) {
     if (cookie !== st.token) return reply(401, { meta: { code: 401, error: 'error.session.invalid' } });
     if (req.url === '/2.2/account') return reply(200, ok({ networks: { data: [{ url: '/2.2/networks/777', name: 'Home' }] } }));
     if (req.url === '/2.2/networks/777') return reply(200, ok({ name: 'Home', resources: { devices: '/2.2/networks/777/devices', profiles: '/2.2/networks/777/profiles' } }));
+    // Like eero: a device is in one profile at most.
+    const setDevs = (p, list) => { for (const o of st.profiles) o.devices = o.devices.filter((d) => !list.some((x) => x.url === d.url)); p.devices = list.map((x) => { const c = st.clients.find((y) => y.url === x.url); return { url: x.url, mac: c && c.mac }; }); for (const c of st.clients) { const o = st.profiles.find((q) => q.devices.some((d) => d.url === c.url)); c.profile = o ? { url: o.url, name: o.name } : null; } };
+    if (req.url === '/2.2/networks/777/profiles' && req.method === 'POST') { const p = { url: '/2.2/networks/777/profiles/' + (100 + st.profiles.length), name: json.name, paused: false, devices: [] }; st.profiles.push(p); return reply(200, ok(p)); }
     if (req.url === '/2.2/networks/777/devices') return reply(200, ok(st.clients));
     if (req.url === '/2.2/networks/777/profiles') return reply(200, ok(st.profiles));
     let m = /^\/2\.3\/networks\/777\/devices\/(.+)$/.exec(req.url);
-    if (m && req.method === 'PUT') { const c = st.clients.find((x) => x.mac === decodeURIComponent(m[1])); c.paused = json.paused; return reply(200, ok(c)); }
+    if (m && req.method === 'PUT') { const c = st.clients.find((x) => x.mac === decodeURIComponent(m[1])); if (!c) return reply(404, { meta: { code: 404 } }); for (const k of ['paused', 'nickname', 'device_type']) if (k in json) c[k] = json[k]; return reply(200, ok(c)); }
     m = /^\/2\.2\/networks\/777\/profiles\/(\d+)$/.exec(req.url);
-    if (m && req.method === 'PUT') { st.profiles[0].paused = json.paused; return reply(200, ok(st.profiles[0])); }
+    const pr = m && st.profiles.find((x) => x.url === req.url);
+    if (pr && req.method === 'PUT') { if (st.ignoreMoves && json.devices) return reply(200, ok(pr)); if ('paused' in json) pr.paused = json.paused; if (json.name) pr.name = json.name; if (json.devices) setDevs(pr, json.devices); return reply(200, ok(pr)); }
+    if (pr && req.method === 'DELETE') { setDevs(pr, []); st.profiles = st.profiles.filter((x) => x !== pr); return reply(200, ok({})); }
     reply(404, { meta: { code: 404 } });
   });
 }

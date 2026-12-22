@@ -193,6 +193,20 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.strictEqual(s.devices.find((d) => d.id === tile.id).state.on, false);
     await act(tile.id, 'toggle');
     assert.deepStrictEqual(ec.map((c) => c.paused), [false, false, false]);
+    // Moving a device between groups, and a group that still lists a device eero has forgotten.
+    const eeroState = async () => (await j('GET', '/api/state')).devices.find((d) => d.id === 'eero-account').state;
+    const macOf = 'aa:00:00:00:00:02', samId = (await eeroState()).groups.find((x) => x.name === 'Sam').id;
+    assert.ok((await act('eero-account', 'moveClient', { mac: macOf, newName: 'Mia' })).ok);
+    assert.deepStrictEqual((await eeroState()).groups.map((x) => [x.name, x.macs.includes(macOf)]), [['Sam', false], ['Mia', true]]);
+    assert.ok((await act('eero-account', 'setClientType', { mac: macOf, type: 'game_console' })).ok);
+    assert.strictEqual((await eeroState()).clients.find((c) => c.mac === macOf).type, 'game_console');
+    assert.ok((await act('eero-account', 'moveClient', { mac: macOf, groupId: samId })).ok);
+    const miaId = (await eeroState()).groups.find((x) => x.name === 'Mia').id;
+    await act('eero-account', 'saveGroup', { id: miaId, name: 'Mia', macs: ['ff:ff:ff:ff:ff:01', 'aa:00:00:00:00:03'] });
+    assert.ok((await act('eerogroup-' + miaId, 'power', false)).ok, 'the forgotten device is skipped');
+    assert.strictEqual(sim.devices['127.0.0.40'].clients[2].paused, true);
+    await act('eerogroup-' + miaId, 'power', true);
+    await act('eero-account', 'deleteGroup', miaId);
     await act('eeroprofile-55', 'power', false);
     assert.strictEqual(sim.devices['127.0.0.40'].profiles[0].paused, true);
     // Hiding them again takes their tiles away; the hub's own group stays.
@@ -200,6 +214,38 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     s = await j('GET', '/api/state');
     assert.ok(!s.devices.find((d) => d.id === 'eeroprofile-55'), 'profile tile gone');
     assert.ok(s.devices.find((d) => d.id === tile.id), 'group kept');
+
+    // One set of groups, here and in the eero app.
+    const cloud = sim.devices['127.0.0.40'], mac = (n) => 'aa:00:00:00:00:0' + n;
+    const inEero = () => cloud.profiles.map((p) => [p.name, p.devices.map((d) => d.mac.slice(-1)).join('')]);
+    cloud.profiles[0].paused = false;
+    assert.ok((await act('eero-account', 'syncGroups', true)).ok);
+    assert.deepStrictEqual(inEero(), [['Kids', ''], ['Sam', '12']], 'the hub group is in eero, eero\'s own is kept');
+    assert.deepStrictEqual((await eeroState()).groups.map((x) => x.name), ['Kids', 'Sam']);
+    const kids = (await eeroState()).groups.find((x) => x.name === 'Kids');
+    assert.ok((await act('eero-account', 'moveClient', { mac: mac(2), groupId: kids.id })).ok);
+    assert.deepStrictEqual(inEero(), [['Kids', '2'], ['Sam', '1']]);
+    assert.ok((await act(tile.id, 'power', false)).ok);
+    assert.strictEqual(cloud.profiles[1].paused, true, 'blocking uses eero\'s own switch for the group');
+    const one = await act('eero-account', 'pauseClient', { mac: mac(1), paused: false });
+    assert.match(one.error, /whole group Sam is blocked/);
+    // Changed in the eero app: name, blocking and members all show here.
+    Object.assign(cloud.profiles[1], { name: 'Samuel', paused: false, devices: [] }); cloud.clients[0].nickname = 'New phone';
+    assert.ok((await act('eero-account', 'sync')).ok);
+    s = await j('GET', '/api/state');
+    assert.deepStrictEqual([s.devices.find((d) => d.id === tile.id).name, s.devices.find((d) => d.id === tile.id).state.on], ['Samuel', true]);
+    assert.ok((await eeroState()).clients.some((c) => c.name === 'New phone'));
+    // eero says yes but doesn't do it: the hub says so.
+    cloud.ignoreMoves = true;
+    assert.strictEqual((await act('eero-account', 'moveClient', { mac: mac(2), groupId: tile.id.replace('eerogroup-', '') })).ok, false);
+    cloud.ignoreMoves = false;
+    // Back to how the tests after this one expect it.
+    await act('eero-account', 'deleteGroup', kids.id);
+    assert.deepStrictEqual(inEero(), [['Samuel', '']], 'deleted in eero too');
+    assert.ok((await act('eero-account', 'syncGroups', false)).ok);
+    await act('eero-account', 'saveGroup', { id: tile.id.replace('eerogroup-', ''), name: 'Sam', macs: [mac(1), mac(2)] });
+    cloud.clients[0].nickname = "Sam's iPhone"; cloud.clients[1].device_type = undefined; await act('eero-account', 'sync');
+    assert.deepStrictEqual(cloud.clients.map((c) => c.paused), [false, false, false]);
   });
 
   await t.test('Arlo: log in with emailed code, cameras with pictures, arm and disarm', async () => {

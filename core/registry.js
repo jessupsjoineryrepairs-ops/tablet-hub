@@ -106,9 +106,10 @@ class Registry extends EventEmitter {
     const prevDefault = dev.defaultName;
     if (found.name) dev.defaultName = found.name;
     // Take a better name when it was only the brand before (e.g. "Nanoleaf" → "Nanoleaf Shapes"), unless renamed here.
+    // Something inside an account (a Wi-Fi group, a cloud lamp) follows a new name given in that account.
     const label = String((this.adapters[found.adapter] || {}).label || found.adapter || '').toLowerCase();
     const generic = (n) => { n = String(n || '').toLowerCase(); return n === label || n === label + ' panels'; };
-    if (found.name && (isNew || dev.name === dev.id || (dev.name === prevDefault && generic(prevDefault) && !generic(found.name)))) dev.name = found.name;
+    if (found.name && (isNew || dev.name === dev.id || (found.parentId && dev.name === prevDefault) || (dev.name === prevDefault && generic(prevDefault) && !generic(found.name)))) dev.name = found.name;
     if (found.caps) dev.caps = found.caps;
     if (found.needs !== undefined) dev.needs = found.needs;
     if (found.info) dev.info = Object.assign({}, dev.info, found.info);
