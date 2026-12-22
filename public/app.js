@@ -117,6 +117,24 @@
     if (!w) return;
     if (ok) w.resolve(); else w.reject(new Error('Settings are locked.'));
   }
+  // Asked for out loud ("Hey Nova, unblock the PS5"): the PIN pad, and then it happens. Always asked, even if Settings are open and unlocked
+  // on this screen, and only for the newest thing asked for.
+  function voicePin(p) {
+    if (!p || !p.id) return;
+    lockAgain(); if (pinWait) endPin(false);
+    var say = function (r) { pill(r.ok === false ? 'bad' : 'ok', r.reply, 7000); if (r.ok !== false) toast(r.reply); speak(r.reply); };
+    var asked = askPin(p.what.charAt(0).toUpperCase() + p.what.slice(1)), mine = pinWait;
+    setTimeout(function () { if (pinWait && pinWait === mine) endPin(false); }, 100000); // nobody came: it runs out on the hub too
+    asked.then(function () {
+      if (window.NovaLive && NovaLive.active()) NovaLive.end(); // the answer below is hers
+      return api('POST', '/api/voice/pin', { id: p.id }, true).then(say, function (e) { say({ ok: false, reply: e.message }); }).then(lockAgain);
+    }, function () { toast('Not done: it needs the PIN.'); });
+  }
+  // What came back with an answer besides words: the PIN pad, or a page to open.
+  function replyExtras(r) {
+    if (r.pin) voicePin(r.pin);
+    if (r.page) { closeSheets(); go(r.page); }
+  }
   function lockAgain() {
     if (!unlockToken) return;
     var t = unlockToken; unlockToken = null;
@@ -1337,6 +1355,7 @@
     chatBusy = false;
     if (r.reply || (r.done && r.done.length)) chatLog.push({ who: 'hub', text: r.reply || '', done: r.done, bad: r.ok === false });
     chatConfirm = r.confirm ? r.confirm.question : null;
+    replyExtras(r);
     voiceConfirmId = r.confirm && r.confirm.id ? r.confirm.id : null;
     renderChat();
     speak(r.reply || (r.confirm && r.confirm.question));
@@ -1461,6 +1480,7 @@
   }
   function voiceReply(r) {
     if (window.HubVoice && HubVoice.note) HubVoice.note('hub: ' + (r.ok === false ? 'FAILED ' : '') + (r.reply || ''));
+    replyExtras(r);
     voiceConfirmId = r.confirm ? r.confirm.id : null;
     if (r.confirm) { pill('ask', r.reply, 12000); if (window.HubVoice) HubVoice.expectAnswer(); }
     else pill('ok', r.reply, 6000 + Math.min(8000, (r.reply || '').length * 40));
@@ -1473,6 +1493,7 @@
   function claudeVoiceReply(r) {
     if (window.HubVoice && HubVoice.note) HubVoice.note('assistant: ' + (r.reply || (r.confirm && r.confirm.question) || ''));
     voiceClaudeAsk = !!r.confirm;
+    replyExtras(r);
     if (r.confirm) { pill('ask', r.confirm.question, 12000); if (window.HubVoice) HubVoice.expectAnswer(); speak(r.confirm.question); return; }
     pill('ok', r.reply, 6000 + Math.min(10000, (r.reply || '').length * 40));
     speak(r.reply);
@@ -1537,6 +1558,8 @@
           onReady: function () { pill('listen', 'Listening…', 12000); },
           onHeard: function (t) { pill('listen', t, 8000); },
           onDone: function (t) { toast(t); },
+          onPin: voicePin,
+          onPage: function (p) { closeSheets(); go(p); },
           onEnd: function () { pill(null); },
           onFail: function (why, words) { if (words) return voiceCommand(words); if (window.HubVoice && HubVoice.listenNow) HubVoice.listenNow(); }, // no need to repeat what was already said
         });
@@ -4858,6 +4881,7 @@
       return api('POST', '/api/voice/command', { text: said, source: convId }).then(function (r) {
         $('vTryOut').innerHTML = (r.ok === false ? '<span class="warn">' : '✓ ') + esc(r.reply) + (r.ok === false ? '</span>' : '');
         voiceConfirmId = r.confirm ? r.confirm.id : null;
+        if (r.pin) voicePin(r.pin);
       }, fail);
     }
     if (b.hasAttribute('data-alias-add') || (v = b.getAttribute('data-alias-rm'))) {
@@ -5066,7 +5090,9 @@
     on(es, 'timers', function (l) { state.timers = l; renderTimers(); });
     on(es, 'timerDone', timerRang);
     on(es, 'tabletCam', tabletCamMsg);
-    on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said); });
+    on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said);
+      if (a.remind) noticeCard({ key: 'remind ' + a.remind, icon: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 11h-6v-2h4V6h2z"/>', title: 'Reminder', text: a.remind.charAt(0).toUpperCase() + a.remind.slice(1), tap: function (card) { card.gone(); } });
+    });
     on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); if (d.id === 'eero-account') heldCards(); musicCard(d); });
     on(es, 'remove', function (d) { delete state.devices[d.id]; queueRender(); });
     // The tablet is short of memory: refresh this page when nobody is using it, which gives the browser's memory back.

@@ -182,6 +182,51 @@ test('Tapo strip effects: every effect builds a complete request', () => {
   }
 });
 
+test('internet schedules: tried again when eero fails, caught up on after the tablet was off, and a person\'s own switch wins', async () => {
+  process.env.HUB_DATA_DIR = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'hub-unit-'));
+  const { Automation } = require('../core/automation');
+  let calls = [], fail = false;
+  const devs = { kids: { id: 'kids', name: 'Kids', kind: 'internet', state: {} }, lamp: { id: 'lamp', name: 'Lamp', kind: 'light', state: {} } };
+  const registry = { get: (id) => devs[id], switchedAt: {}, action: async (id, a, v) => { calls.push([id, v]); if (fail) throw new Error('eero is not answering'); } };
+  const auto = new Automation(registry);
+  const all = [0, 1, 2, 3, 4, 5, 6], at = (d, h, m) => new Date(2026, 11, d, h, m, 5), flush = () => new Promise((r) => setTimeout(r, 5));
+  const add = (name, time, id, value) => { const s = auto.saveSchedule({ name, time, days: all, step: { deviceId: id, action: 'power', value } }); s.armedAt = 0; return s; };
+  const off = add('Off', '20:00', 'kids', false), on = add('On', '07:00', 'kids', true), lamp = add('Lamp', '20:00', 'lamp', true);
+  const tick = async (t) => { calls = []; auto.tick(t); await flush(); return calls; };
+  assert.deepStrictEqual(await tick(at(14, 20, 0)), [['kids', false], ['lamp', true]]);
+  assert.deepStrictEqual(await tick(at(14, 20, 30)), []);
+  // Off for the night: at 6 there is nothing to do, at 7:20 only the morning one is, and the lamp never comes on late.
+  assert.deepStrictEqual(await tick(at(15, 7, 20)), [['kids', true]]);
+  assert.deepStrictEqual(await tick(at(15, 7, 21)), []);
+  assert.deepStrictEqual(await tick(at(15, 22, 40)), [['kids', false]], 'bedtime missed: done as soon as the tablet is back');
+  assert.deepStrictEqual(await tick(at(16, 3, 0)), []);
+  // Both missed: only the newest counts.
+  assert.deepStrictEqual(await tick(at(17, 7, 30)), [['kids', true]]);
+  // eero fails: again until it works.
+  fail = true;
+  await tick(at(17, 20, 0));
+  assert.match(off.lastResult, /not answering/);
+  off.retry.until = at(17, 20, 30).getTime();
+  assert.deepStrictEqual(await tick(at(17, 20, 5)), [['kids', false]]);
+  fail = false;
+  assert.deepStrictEqual(await tick(at(17, 20, 6)), [['kids', false]]);
+  assert.strictEqual(off.lastResult, 'ok');
+  assert.deepStrictEqual(await tick(at(17, 20, 7)), []);
+  // eero fails, then someone switches it by hand: left as they want it.
+  fail = true; await tick(at(18, 7, 0)); fail = false;
+  on.retry.until = at(18, 7, 30).getTime(); registry.switchedAt.kids = Date.now() + 1000;
+  assert.deepStrictEqual(await tick(at(18, 7, 5)), []);
+  assert.ok(!on.retry && !lamp.retry);
+});
+
+test('sign-in code in an email: not a colour, a style or a link', () => {
+  const { findCode } = require('../core/emailcode');
+  assert.strictEqual(findCode('<style>p{color:#333333;width:600000px}</style><td bgcolor="#000000">Hi 2026</td><p style="color:#111111">Your code is</p><h1>482913</h1> Ref 998877'), '482913');
+  assert.strictEqual(findCode('Order 123456. 654321 is your verification code'), '654321');
+  assert.strictEqual(findCode('Enter 555666 to sign in. https://x.y/222333'), '555666');
+  assert.strictEqual(findCode('<p style="color:#333333">No number here &#160160;</p> #444444'), null);
+});
+
 test('Dyson fan: names and commands for both fan families', () => {
   const { parseName, buildCommand, parseState } = require('../adapters/dyson')._test;
   assert.deepEqual(parseName('438_AB1-AU-ABC1234D._dyson_mqtt._tcp.local'), { type: '438', serial: 'AB1-AU-ABC1234D' });
@@ -202,8 +247,10 @@ test('Dyson fan: account sign-in fetches the local key, then controls the fan ov
   const serial = 'AB1-AU-ABC1234D';
   const enc = crypto.createCipheriv('aes-256-cbc', Buffer.from(Array.from({ length: 32 }, (_, i) => i + 1)), Buffer.alloc(16));
   const cred = Buffer.concat([enc.update(JSON.stringify({ serial, apPasswordHash: 'local-pass' })), enc.final()]).toString('base64');
-  const calls = [];
+  const calls = [], seenAgents = [];
+  let accept = 'local-pass';
   const cloud = http.createServer((req, res) => {
+    seenAgents.push(req.headers['user-agent']);
     let b = ''; req.on('data', (c) => (b += c)); req.on('end', () => {
       calls.push(req.method + ' ' + req.url.split('?')[0]);
       const out = (o, code) => { res.writeHead(code || 200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
@@ -217,7 +264,7 @@ test('Dyson fan: account sign-in fetches the local key, then controls the fan ov
     });
   });
   await new Promise((r) => cloud.listen(0, '127.0.0.1', r));
-  const broker = await Aedes.createBroker({ authenticate: (c, u, p, cb) => cb(null, u === serial && String(p) === 'local-pass') });
+  const broker = await Aedes.createBroker({ authenticate: (c, u, p, cb) => cb(null, u === serial && String(p) === accept) });
   const sets = [];
   broker.on('publish', (pkt) => {
     if (pkt.topic === '438/' + serial + '/command') {
@@ -243,8 +290,31 @@ test('Dyson fan: account sign-in fetches the local key, then controls the fan ov
   await d.refresh(dev);
   assert.equal(dev.needs, null);
   assert.equal(dev.state.speed, 3);
+  await d.refresh(dev);
+  const link = d._test.links.get(serial);
+  assert.ok(link, 'one connection stays open');
   await d.action(dev, 'fan', { speed: 8 });
   assert.deepEqual(sets[0], { fnsp: '0008', fpwr: 'ON', auto: 'OFF' });
+  await d.refresh(dev);
+  assert.equal(d._test.links.get(serial), link, 'and is used again');
+  assert.equal(broker.connectedClients, 1);
+  link.client.stream.destroy(); // the fan is unplugged and plugged in again
+  await new Promise((r) => setTimeout(r, 50));
+  await d.action(dev, 'power', false);
+  assert.deepEqual(sets[1], { fpwr: 'OFF' });
+  assert.ok(seenAgents.every((a) => a && !/android/i.test(a)) && calls[0].includes('/provisioningservice/'));
+  // The sticker instead of the account
+  d.disconnect();
+  await d.refresh(dev);
+  assert.equal(dev.needs, 'account');
+  await assert.rejects(d.login({ stickerName: 'My home wifi', stickerPass: 'x' }), /isn't the name on the sticker/);
+  const st = await d.login({ stickerName: 'dyson-ab1-au-abc1234d-438', stickerPass: 'stickerpw' });
+  assert.equal(st.step, 'done');
+  accept = crypto.createHash('sha512').update('stickerpw').digest('base64');
+  dev.config.typeFound = false;
+  await d.refresh(dev);
+  assert.equal(dev.needs, null);
+  assert.equal((await d.probe('127.0.0.1', mq.address().port)).id, 'dyson-' + serial.toLowerCase(), 'found by its key when it does not announce itself');
   d.disconnect();
   cloud.close(); mq.close(); broker.close();
 });

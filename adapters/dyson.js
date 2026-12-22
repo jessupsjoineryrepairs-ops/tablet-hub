@@ -24,17 +24,30 @@ function dysonData() {
 }
 function safeJson(t) { try { return JSON.parse(t); } catch (e) { return null; } }
 async function call(method, path, body, token) {
-  const headers = { Accept: 'application/json', 'User-Agent': 'android client' };
+  // Its own name: since October 2026 Dyson's website turns away the code step for anything calling itself "android client".
+  const headers = { Accept: 'application/json', 'User-Agent': 'WallTabletHub/1.0' };
   if (token) headers.Authorization = 'Bearer ' + token;
   const r = await net.request(method, API + path, { body, timeout: 15000, headers });
   const j = safeJson(r.body);
   if (r.status < 200 || r.status >= 300) {
     const msg = (j && (j.message || j.Message || j.error)) || '';
-    if (r.status === 401 || r.status === 403) throw plain('Dyson said "' + (msg || 'not accepted') + '" (code ' + r.status + '). Check the email, password, code and country.');
-    if (r.status === 429) throw plain('Dyson says too many tries. Wait a few minutes and try again.');
-    throw plain('Dyson said: ' + (msg || r.status));
+    if (r.status === 401 || r.status === 403) throw Object.assign(plain('Dyson said "' + (msg || 'not accepted') + '" (code ' + r.status + '). Check the email, password, code and country.'), { badCode: true });
+    if (r.status === 429) throw plain('Dyson is turning away sign-ins for now (code 429). Leave it for a day before trying again: each try makes it longer. Or use the Wi-Fi sticker on the fan, which needs no sign-in.');
+    throw Object.assign(plain('Dyson said: ' + (msg || r.status)), { badCode: r.status === 400 });
   }
   return j || {};
+}
+// Dyson's service only listens to someone who has asked for this first.
+const hello = () => call('GET', '/v1/provisioningservice/application/Android/version').catch(() => null);
+const where = (c) => '?country=' + encodeURIComponent(c) + '&culture=en-' + encodeURIComponent(c);
+
+// The sticker on the fan (or its manual) with the fan's own Wi-Fi name and password: the key is made from those, so no account is needed.
+// "DYSON-AB1-AU-ABC1234D-475" -> { serial, type, pass }
+function fromSticker(name, password) {
+  const m = /^(?:DYSON-)?([A-Z0-9]{3}-[A-Z]{2,3}-[A-Z0-9]{8,})-([0-9]{3}[A-Z]?)$/.exec(String(name || '').toUpperCase().replace(/[\u2010-\u2015]/g, '-').replace(/\s+/g, ''));
+  if (!m) throw plain('That isn\'t the name on the sticker. It looks like DYSON-AB1-AU-ABC1234D-475. It is the fan\'s own Wi-Fi name, not your home Wi-Fi.');
+  if (!String(password || '').trim()) throw plain('Type the Wi-Fi password from the fan\'s sticker too (not your home Wi-Fi password).');
+  return { serial: m[1], type: m[2] === '455A' ? '455' : m[2], pass: crypto.createHash('sha512').update(String(password).trim(), 'utf8').digest('base64') };
 }
 // The fan's local password: AES-256-CBC (zero IV) of {"serial":…,"apPasswordHash":…}, base64.
 function decryptCredentials(b64) {
@@ -155,7 +168,8 @@ function withFan(dev, fn, timeout, proto) {
     });
     const finish = (err, val) => {
       if (done) return; done = true; clearTimeout(timer);
-      try { client.end(true); } catch (e) { /* closed */ }
+      // Say goodbye properly: some fans keep a dropped connection open, and after a few of those let nobody in until they are unplugged.
+      try { client.end(false); setTimeout(() => { try { client.end(true); } catch (e) { /* closed */ } }, 800).unref(); } catch (e) { /* closed */ }
       if (err) reject(err); else resolve(val);
     };
     const timer = setTimeout(() => finish(plain('The Dyson fan didn\'t answer. Check it is plugged in and on the Wi-Fi. (' + dev.ip + ':' + (dev.port || PORT) + ', stopped at: ' + stage + (granted.length ? ', subscribed ' + granted.join(' ') : '') + (seen.length ? ', heard ' + seen.slice(0, 5).join(' ') : ', heard nothing') + ', topic ' + (cfg.type || '?') + '/' + (cfg.serial || '?') + ')')), timeout || 8000);
@@ -186,11 +200,53 @@ async function withFanAuto(dev, fn, timeout) {
 
 const topic = (dev, t) => dev.config.type + '/' + dev.config.serial + '/' + t;
 
+// One connection to each fan stays open once it is known how to talk to it, so a tap works at once.
+const links = new Map(); // serial -> { client, sig, ready, wait }
+function closeLink(serial) {
+  const l = links.get(serial);
+  if (!l) return;
+  links.delete(serial);
+  l.wait.splice(0).forEach((w) => w.no(plain('Lost the Dyson fan')));
+  try { l.client.end(false); setTimeout(() => { try { l.client.end(true); } catch (e) { /* closed */ } }, 800).unref(); } catch (e) { /* closed */ }
+}
+function openLink(dev) {
+  const cfg = dev.config, v = VARIANTS[cfg.variant || 0] || VARIANTS[0], proto = cfg.proto || 3;
+  const sig = [dev.ip, dev.port, cfg.mqttPass, cfg.variant, proto, cfg.type].join('|'), had = links.get(cfg.serial);
+  if (had && had.sig === sig) return had;
+  closeLink(cfg.serial);
+  const client = require('mqtt').connect('mqtt://' + dev.ip + ':' + (dev.port || PORT), {
+    username: v.user(cfg.serial), password: (v.pass || ((p) => p))(cfg.mqttPass), protocolVersion: proto, protocolId: proto === 3 ? 'MQIsdp' : 'MQTT',
+    reconnectPeriod: 0, connectTimeout: 5000, keepalive: 30, clientId: v.client(cfg.serial) || 'hub_' + crypto.randomBytes(4).toString('hex'),
+  });
+  const l = { client, sig, wait: [] };
+  l.ready = new Promise((ok, no) => {
+    client.on('connect', () => client.subscribe(cfg.type + '/' + cfg.serial + '/status/current', { qos: 0 }, (e) => (e ? no(e) : ok())));
+    client.on('error', no); client.on('close', () => no(new Error('closed')));
+  });
+  l.ready.catch(() => {});
+  client.on('close', () => { if (links.get(cfg.serial) === l) closeLink(cfg.serial); }); // the next look opens a new one
+  client.on('message', (t, buf) => {
+    let j; try { j = JSON.parse(buf.toString()); } catch (e) { return; }
+    if (j.msg === 'CURRENT-STATE' || j.msg === 'STATE-CHANGE') l.wait.splice(0).forEach((w) => w.ok(j));
+  });
+  links.set(cfg.serial, l);
+  return l;
+}
+const within = (p, ms) => { let t; return Promise.race([p, new Promise((ok, no) => { t = setTimeout(() => no(plain('The Dyson fan didn\'t answer.')), ms); })]).finally(() => clearTimeout(t)); };
+async function askLink(dev) {
+  const l = openLink(dev);
+  await within(l.ready, 5000);
+  const answer = new Promise((ok, no) => l.wait.push({ ok, no }));
+  l.client.publish(topic(dev, 'command'), JSON.stringify({ msg: 'REQUEST-CURRENT-STATE', time: new Date().toISOString() }), { qos: 0 });
+  return within(answer, 4500);
+}
+
 // Which topic root a fan uses (its model code: 438, 438E, 438K...) isn't always what we guessed, and the fan drops the
 // connection if we ask for a topic it doesn't own. So try one root per connection, the likely one first, and remember
 // the root the fan actually answers on.
 async function readState(dev) {
   const cfg = dev.config || {};
+  if (cfg.typeFound) { try { return await askLink(dev); } catch (e) { closeLink(cfg.serial); } } // else: the slower, careful way below
   const roots = [cfg.type, '438', '438E', '438K', '438M', '520', '527'].filter((r, i, l) => r && l.indexOf(r) === i).slice(0, cfg.typeFound ? 1 : 5);
   const tried = [];
   for (const root of roots) {
@@ -260,7 +316,15 @@ async function diagnose(dev) {
   return out.join(' | ');
 }
 
-function sendCommand(dev, data) {
+async function sendCommand(dev, data) {
+  if (dev.config.typeFound) {
+    try {
+      const l = openLink(dev);
+      await within(l.ready, 5000);
+      const body = JSON.stringify({ msg: 'STATE-SET', time: new Date().toISOString(), 'mode-reason': 'LAPP', data });
+      return await within(new Promise((ok, no) => l.client.publish(topic(dev, 'command'), body, { qos: 1 }, (e) => (e ? no(e) : ok()))), 4000);
+    } catch (e) { closeLink(dev.config.serial); } // once more, on a connection of its own (a setting sent twice does no harm)
+  }
   return withFanAuto(dev, (client, finish) => {
     const body = { msg: 'STATE-SET', time: new Date().toISOString(), 'mode-reason': 'LAPP', data };
     client.publish(topic(dev, 'command'), JSON.stringify(body), { qos: 1 }, (err) => finish(err || null));
@@ -276,27 +340,39 @@ module.exports = {
   scanAfterLogin: true,
   mdnsServices: ['_dyson_mqtt._tcp.local'],
   refreshWhileUnpaired: true,
-  help: 'Sign in with the account you use in the MyDyson app. Dyson emails you a one-time code. The hub only uses this to fetch the fan\'s local key, then controls the fan directly over your Wi-Fi. Your password isn\'t saved.',
-  loginFields: [{ key: 'email', label: 'MyDyson account email', type: 'email' }, { key: 'password', label: 'MyDyson account password', type: 'password' }, { key: 'country', label: 'Country of the account, 2 letters (optional, e.g. NZ)', type: 'text' }],
+  help: 'Two ways; fill in one. 1: the account you use in the MyDyson app. Dyson then emails a code. 2: the Wi-Fi sticker on the fan or in its manual (most fans from before 2021), with no sign-in at all. The fan must already be on your Wi-Fi. After this the hub talks straight to the fan; passwords aren\'t saved.',
+  loginFields: [{ key: 'email', label: 'MyDyson account email', type: 'email' }, { key: 'password', label: 'MyDyson account password', type: 'password' }, { key: 'country', label: 'Country of the account, 2 letters (optional, e.g. NZ)', type: 'text' },
+    { key: 'stickerName', label: 'OR from the fan\'s sticker: Wi-Fi name (DYSON-…)', type: 'text' }, { key: 'stickerPass', label: 'Wi-Fi password on the fan\'s sticker', type: 'text' }],
 
   isConnected() { return Object.keys(dysonData().keys).length > 0; },
 
   async login(fields) {
+    if (fields && (fields.stickerName || fields.stickerPass)) {
+      const k = fromSticker(fields.stickerName, fields.stickerPass);
+      closeLink(k.serial);
+      dysonData().keys[k.serial] = { pass: k.pass, type: k.type, root: null, model: null, name: null, sticker: true };
+      store.save(); valaRoom();
+      return { step: 'done', device: { id: ACCOUNT_ID, adapter: 'dyson', kind: 'bridge', name: 'Dyson', caps: [], info: { model: 'Dyson sticker' }, needs: null } };
+    }
     const email = String((fields && fields.email) || '').trim(), password = String((fields && fields.password) || '');
     if (!email || !password) throw plain('Enter the email and password for your MyDyson account');
     // Dyson keeps accounts per country: ask NZ first, then the neighbours, until one knows this email.
     const typed = fields && fields.country ? String(fields.country).trim().toUpperCase() : null;
     // Once a country has worked, use only that one: asking several countries in a row can get the email throttled.
-    const known = dysonData().country;
+    const known = Object.keys(dysonData().keys).length ? dysonData().country : null; // (older versions kept a country before it had really worked)
     const tries = (typed ? [typed] : known ? [known] : COUNTRIES).filter((c, i, l) => c && l.indexOf(c) === i);
-    let r = null, lastErr = null;
+    let r = null, lastErr = null, nobody = 0;
+    pending = null;
+    await hello();
     for (const c of tries) {
       try {
-        await call('POST', '/v3/userregistration/email/userstatus?country=' + encodeURIComponent(c), { email }).catch(() => null);
-        r = await call('POST', '/v3/userregistration/email/auth?country=' + encodeURIComponent(c), { email });
-        country = c; dysonData().country = c; store.save(); break;
+        const who = await call('POST', '/v3/userregistration/email/userstatus' + where(c), { email }).catch(() => null);
+        if (who && /unregistered|not.?found/i.test(String(who.accountStatus || ''))) { nobody++; continue; }
+        r = await call('POST', '/v3/userregistration/email/auth' + where(c), { email });
+        country = c; break;
       } catch (e) { lastErr = e; if (!/accept|authenticate/i.test(e.message)) throw e; }
     }
+    if (!r && nobody === tries.length) { delete dysonData().country; store.save(); throw plain('Dyson has no account for ' + email + ' in ' + tries.join(', ') + '. Check the email in the MyDyson app, and type the account\'s country below.'); }
     if (!r) throw lastErr || plain('Dyson didn\'t send a code.');
     if (!r.challengeId) throw plain('Dyson didn\'t send a code. Check the email address.');
     pending = { email, password, challengeId: r.challengeId };
@@ -306,8 +382,10 @@ module.exports = {
   async verify(code) {
     if (!pending) throw plain('Start again: enter your email and password first');
     const p = pending;
-    const r = await call('POST', '/v3/userregistration/email/verify?country=' + encodeURIComponent(country || COUNTRIES[0]), { email: p.email, password: p.password, otpCode: String(code || '').trim(), challengeId: p.challengeId });
-    if (!r.token) throw plain('Dyson didn\'t accept the code.');
+    await hello();
+    const r = await call('POST', '/v3/userregistration/email/verify' + where(country || COUNTRIES[0]), { email: p.email, password: p.password, otpCode: String(code || '').trim(), challengeId: p.challengeId });
+    if (!r.token) throw Object.assign(plain('Dyson didn\'t accept the code.'), { badCode: true });
+    dysonData().country = country; store.save(); // only once it really worked: a wrong one would be used for every try after
     const keys = {};
     for (const d of await manifest(r.token)) {
       const serial = d.serialNumber || d.Serial || d.serial;
@@ -319,12 +397,14 @@ module.exports = {
     pending = null;
     valaRoom(); // make the room now, so it's there even before the fan is found
     if (!Object.keys(keys).length) throw plain('That account has no Dyson fans the hub can control. Is the fan added in the MyDyson app?');
-    dysonData().keys = keys;
+    dysonData().keys = Object.assign({}, dysonData().keys, keys);
+    for (const serial of Object.keys(keys)) closeLink(serial);
     store.save();
     return { id: ACCOUNT_ID, adapter: 'dyson', kind: 'bridge', name: 'Dyson', caps: [], info: { model: 'Dyson account' }, needs: null };
   },
 
   disconnect() {
+    for (const serial of [...links.keys()]) closeLink(serial);
     pending = null; dysonData().keys = {}; store.save();
   },
 
@@ -396,5 +476,5 @@ module.exports = {
     }
   },
 
-  _test: { parseName, buildCommand, parseState, decryptCredentials },
+  _test: { parseName, buildCommand, parseState, decryptCredentials, fromSticker, links },
 };

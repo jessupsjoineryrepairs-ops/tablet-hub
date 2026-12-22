@@ -160,9 +160,9 @@ adapters.dyson.fetchCode = async (sinceMs) => {
     const m = await google.call('GET', '/gmail/v1/users/me/messages/' + encodeURIComponent(it.id) + '?format=full');
     if (Number(m.internalDate) < sinceMs - 60000) continue;
     let text = String(m.snippet || '');
-    (function walk(x) { if (!x) return; if (x.body && x.body.data) text += ' ' + Buffer.from(x.body.data, 'base64url').toString('utf8').replace(/<[^>]+>/g, ' '); (x.parts || []).forEach(walk); })(m.payload);
-    const c = /\b(\d{6})\b/.exec(text);
-    if (c) return c[1];
+    (function walk(x) { if (!x) return; if (x.body && x.body.data) text += ' ' + Buffer.from(x.body.data, 'base64url').toString('utf8'); (x.parts || []).forEach(walk); })(m.payload);
+    const c = require('./core/emailcode').findCode(text);
+    if (c) return c;
   }
   return null;
 };
@@ -173,9 +173,9 @@ adapters.arlo.fetchCode = async (sinceMs) => {
     const m = await google.call('GET', '/gmail/v1/users/me/messages/' + encodeURIComponent(it.id) + '?format=full');
     if (Number(m.internalDate) < sinceMs - 60000) continue;
     let text = String(m.snippet || '');
-    (function walk(x) { if (!x) return; if (x.body && x.body.data) text += ' ' + Buffer.from(x.body.data, 'base64url').toString('utf8').replace(/<[^>]+>/g, ' '); (x.parts || []).forEach(walk); })(m.payload);
-    const c = /\b(\d{6})\b/.exec(text);
-    if (c) return c[1];
+    (function walk(x) { if (!x) return; if (x.body && x.body.data) text += ' ' + Buffer.from(x.body.data, 'base64url').toString('utf8'); (x.parts || []).forEach(walk); })(m.payload);
+    const c = require('./core/emailcode').findCode(text);
+    if (c) return c;
   }
   return null;
 };
@@ -187,7 +187,9 @@ const assistant = new Assistant(registry, automation, google, weather, timers);
 const voice = new Voice(registry, automation, google, weather, timers);
 const media = new Media(PUBLIC_PORT);
 assistant.media = media;
+assistant.notes = notes;
 voice.media = media;
+voice.assistant = assistant;
 media.registry = registry;
 const clients = new Set(); // open Server-Sent Events connections
 const liteClients = new Set(); // the same for light bedroom screens (core/lite.js)
@@ -242,7 +244,7 @@ timers.on('action', async (t) => {
   for (const st of (t.action.steps || [])) {
     try { await registry.action(st.deviceId, st.action, st.value === undefined ? null : st.value); } catch (e) { failed++; console.error('[timer] ' + t.label + ': ' + e.message); }
   }
-  broadcast('actionDone', { label: t.label, said: failed ? 'I couldn\'t finish: ' + t.label + '.' : (t.action.said || t.label + ' done.'), bad: !!failed });
+  broadcast('actionDone', { label: t.label, said: failed ? 'I couldn\'t finish: ' + t.label + '.' : (t.action.said || t.label + ' done.'), bad: !!failed, remind: t.action.remind });
 });
 voice.on('settings', (v) => broadcast('voiceSettings', v));
 
@@ -708,15 +710,21 @@ const server = http.createServer(async (req, res) => {
       try {
         let device = null, out = { ok: true, step: 'done' };
         if (m[2] === 'login') {
+          const asked = Date.now();
           const r = await a.login(body.fields || {});
           if (r.step === 'done') device = r.device; else out = { ok: true, step: r.step, message: r.message };
           // Dyson: the code arrives by email within seconds. If Gmail is connected on the hub, fetch it so nobody has to type it.
           if (r.step === 'code' && a.autoCode && a.fetchCode) {
-            const since = Date.now() - 2000;
+            const since = asked + 50000; // only this try's email (the reader allows a minute): the code from a try just before no longer works
             for (let i = 0; i < 12 && !device; i++) {
               await new Promise((ok) => setTimeout(ok, 3500));
               const code = await a.fetchCode(since).catch(() => null);
-              if (code) { device = await a.verify(code); out = { ok: true, step: 'done' }; }
+              if (code) {
+                try { device = await a.verify(code); out = { ok: true, step: 'done' }; } catch (e) {
+                  if (!e.badCode) throw e;
+                  out.message = 'The hub read a code from your email, but Dyson didn\'t take it. Type the code from the newest Dyson email here.'; break;
+                }
+              }
               else if (i === 0 && !google.view().mail.granted) break; // Gmail isn't connected: the person types it
             }
           }
@@ -980,6 +988,12 @@ const server = http.createServer(async (req, res) => {
         if (m[1] === 'model') return send(res, 200, { ok: true, download: voice.downloadModel() });
         return send(res, 200, Object.assign({ ok: true }, voice.configure(body)));
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    // Asked for out loud, and the PIN pad has been answered (core/security.js, hold).
+    if (p === '/api/voice/pin' && req.method === 'POST') {
+      const body = await readBody(req);
+      if (!security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true });
+      try { const r = (await security.runHeld(body.id)) || {}; return send(res, 200, { ok: r.ok !== false, reply: r.reply || (r.done ? r.done + '.' : 'Done.') }); } catch (e) { return send(res, 200, { ok: false, reply: 'Sorry, that didn\'t work: ' + e.message }); }
     }
     if (p === '/api/voice/diag' && req.method === 'POST') { try { const d = await readBody(req); global.__voiceDiag = Object.assign({ receivedAt: Date.now() }, d); } catch (e) {} return send(res, 200, { ok: true }); }
     if (p === '/api/voice/diag' && req.method === 'GET') return send(res, 200, global.__voiceDiag ? Object.assign({ ageSeconds: Math.round((Date.now() - global.__voiceDiag.receivedAt) / 1000) }, global.__voiceDiag) : { none: true, note: 'No wall screen has reported yet.' });

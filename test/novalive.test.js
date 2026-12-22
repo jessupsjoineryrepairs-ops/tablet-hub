@@ -286,3 +286,29 @@ test('Nova does not interrupt herself with her own echo, but you can', () => {
   h.block(0.1); h.block(0.1); h.block(0.1);
   assert.ok(h.loud() >= before + 3, 'talking over her gets through, from the first word');
 });
+
+test('live voice: the PIN pad and a page to open are passed on to the screen', async () => {
+  const store = require('../core/store'), told = [], got = [];
+  store.load().assistant = { geminiKey: 'K', liveModel: 'gemini-test-live' };
+  const g = new WebSocket.Server({ port: 0 });
+  g.on('connection', (s) => s.on('message', (d) => {
+    const m = JSON.parse(String(d));
+    if (m.setup) s.send(JSON.stringify({ setupComplete: {} }));
+    if (m.realtimeInput) s.send(JSON.stringify({ toolCall: { functionCalls: [{ id: '1', name: 'unblock', args: {} }, { id: '2', name: 'page', args: {} }] } }));
+    if (m.toolResponse) { told.push(m.toolResponse); s.send(JSON.stringify({ serverContent: { turnComplete: true } })); }
+  }));
+  process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port;
+  const srv = http.createServer();
+  require('../core/novalive').attach(srv, { _tools: () => [], snapshot: () => '', _needsConfirm: () => null, _runTool: async (n) => { if (n === 'page') return { done: 'Opened', page: 'calendar' }; throw Object.assign(new Error('Put in the PIN'), { pin: { id: 'h', what: 'unblock PS5' } }); } }, null);
+  await new Promise((r) => srv.listen(0, r));
+  const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live');
+  await new Promise((ok, no) => {
+    c.on('open', () => c.send(Buffer.alloc(640)));
+    c.on('message', (d, bin) => { if (bin) return; const m = JSON.parse(String(d)); got.push(m); if (m.type === 'turn') ok(); });
+    setTimeout(() => no(new Error('timeout')), 4000);
+  });
+  assert.strictEqual(got.find((m) => m.type === 'pin').pin.what, 'unblock PS5');
+  assert.strictEqual(got.find((m) => m.type === 'page').page, 'calendar');
+  assert.strictEqual(told[0].functionResponses[0].response.needs_pin, 'Put in the PIN');
+  c.close(); g.close(); srv.close();
+});

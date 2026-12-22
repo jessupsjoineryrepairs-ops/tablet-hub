@@ -79,7 +79,7 @@ and away from home when the app has the Tailscale address. Code: `core/phone.js`
 | Lights | **Twinkly** (only the Christmas tree strings, ticked in Settings ⚙ → Devices → Christmas tree), **Nanoleaf** (incl. effects), **Tapo bulbs and light strips**, Philips Hue, WiZ, LIFX, Govee*, Yeelight*, WLED, Shelly, Tasmota, TP-Link Kasa |
 | Plugs and switches | **Tapo plugs** (P100/P105/P110 with power use), TP-Link Kasa old and new (incl. power strips), Shelly, Tasmota, WiZ |
 | Heat pumps / air con | **Sensibo** (on/off, mode, temperature, fan, swing, "off in…" timer, room temperature and humidity; uses Sensibo's official online API with an API key) |
-| Fans / purifiers | **Dyson** Pure Cool, Hot+Cool, Humidify+Cool (on/off, speed 1–10, auto, swing, night mode). Sign in once with your MyDyson account (Settings → Dyson; Dyson emails a code), then it is controlled locally. It lands in Valour's Room by itself |
+| Fans / purifiers | **Dyson** Pure Cool, Hot+Cool, Humidify+Cool (on/off, speed 1–10, auto, swing, night mode). Sign in once with your MyDyson account (Settings → Dyson; Dyson emails a code), or type the Wi-Fi name and password from the sticker on the fan (most fans from before 2021; no account needed), then it is controlled locally. It lands in Valour's Room by itself |
 | Speakers | Sonos, Google/Nest speakers, Chromecast |
 | TVs | Samsung (2016+), LG webOS, Fire TV / Fire Stick, Roku and Roku TVs, Chromecast / Google TV |
 | Cameras | **Arlo** cameras and doorbell through Arlo's own page (Cameras tab), live video from any camera with RTSP: **Tapo**, Reolink, Eufy (RTSP on), Hikvision, Dahua/Amcrest, most ONVIF cameras |
@@ -342,7 +342,7 @@ Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on
   Then Settings ⚙ → Devices → **Connect Sensibo** and paste it. Each Sensibo gets a tile under *Heating and cooling*.
 - **eero, Wi-Fi groups and internet blocking:** Settings ⚙ → Devices → **Connect eero**. Enter the email or phone number of your eero account, then the code eero sends you. Then go to **Wi-Fi groups** → **New group**, name it (e.g. "Sam"), tick their phone and Mac, and save. The group gets a tile under **Internet** in Rooms: tap it to switch their internet **off** or **on**. "Off" uses eero's pause: the devices stay on your Wi-Fi but can't reach the internet. This also goes through eero's cloud (no official API).
   - **Schedules:** open a group's window (its right-hand button) → **Add a schedule**, e.g. internet off at 8pm Sunday to Thursday, and a second one to switch it back on at 7am.
-  - **Keep the kids out:** set a Settings PIN (step 7). Then switching a group's internet on or off, and adding or changing its schedules, need the PIN. By voice, "pause the internet for Sam" still works (after a yes), but turning it back on by voice is refused. Schedules still run by themselves.
+  - **Keep the kids out:** set a Settings PIN (step 7). Then switching a group's internet on or off, and adding or changing its schedules, need the PIN. By voice, "pause the internet for Sam" still works (after a yes), and "unblock the PS5" or "turn Sam's internet back on" puts the PIN pad on the screen: it happens once the PIN is right, and not otherwise. Schedules still run by themselves.
   - The Profiles you made in the eero app are **not** shown, so you start from scratch. To show them as tiles too: Wi-Fi groups → **Show eero profiles too**. Hiding them changes nothing in the eero app.
   - You can block smart devices from the internet in the same way: they keep working from the hub. Don't do this to Arlo cameras, or to anything that needs its app or cloud.
 - **Philips Hue:** tap the bridge tile, press the round button on top of the bridge, then tap **Pair**. Each Hue light appears in its Hue room.
@@ -383,6 +383,16 @@ The wall tablet listens for its name. Say **"Hey Nova"** and then what you want,
 > "run movie night" · "louder" · "pause the TV" · "turn the telly down" · "pause the internet for the kids" · "resume internet for the kids" ·
 > "add milk and eggs to the shopping list" · "tick off milk" · "what's on the shopping list" ·
 > "what's on tomorrow?" · "add dentist on Friday at 3" · "what's the temperature outside?" · "is the porch light on?"
+
+It also does several things at once ("living room lights to red at 10%"), later ("make the lamp blue in 5 minutes"), and:
+
+- **Internet:** "block the PS5", "block the kids at 8pm", "what's blocked?", "unblock the Chromebook" (PIN pad). A console or phone can't be switched off from the hub; "turn off the PS5" stops its internet, and Nova says so.
+- **Several, all but one, for a while, every day:** "lamp off and heat pump on", "all the lights except the lamp", "heater on for 20 minutes", "turn off the lights every night at 10" (saved as a schedule).
+- **Calendar and shopping:** "add dentist on Friday at 3pm", "what's on tomorrow?", "do we need milk?", "take eggs off the list", "clear the shopping list" (asks first). With Gemini also "move the dentist to Monday" and "add a birthday every year".
+- **Reminders and notes:** "remind me to call Mum at 5"; with Gemini "leave a note that dinner is in the oven".
+- **Fans and pages:** "Dyson speed 7", "make the fan swing", "open the cameras".
+
+If a light or plug doesn't switch, Nova tries once more and then tells you.
 
 A bubble at the bottom of the screen shows what it heard and what it did, and it says the answer out loud. Say
 "what can I say" for help, or look at Settings ⚙ → **Assistant** → *Things you can say*, which uses your own device names.

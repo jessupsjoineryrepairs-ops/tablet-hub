@@ -275,6 +275,30 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     s = await j('GET', '/api/state');
     assert.deepStrictEqual([s.devices.find((d) => d.id === tile.id).name, s.devices.find((d) => d.id === tile.id).state.on], ['Samuel', true]);
     assert.ok((await eeroState()).clients.some((c) => c.name === 'New phone'));
+    // Blocked or unblocked on either side, one device or a group: both sides agree.
+    const inHub = async (n) => { const c = (await eeroState()).clients.find((x) => x.mac === mac(n)); return !!(c.paused || c.blockedOther); };
+    const groupOn = async () => (await j('GET', '/api/state')).devices.find((d) => d.id === tile.id).state.on;
+    for (const on of [true, false]) {
+      assert.ok((await act('eero-account', 'pauseClient', { mac: mac(3), paused: on })).ok);
+      assert.deepStrictEqual([cloud.clients[2].paused, await inHub(3)], [on, on], 'hub to eero');
+    }
+    for (const on of [true, false]) {
+      cloud.clients[2].paused = on; await act('eero-account', 'sync');
+      assert.strictEqual(await inHub(3), on, 'eero to hub');
+    }
+    assert.ok((await act('eero-account', 'moveClient', { mac: mac(1), groupId: tile.id.replace('eerogroup-', '') })).ok);
+    for (const on of [false, true]) {
+      assert.ok((await act(tile.id, 'power', on)).ok);
+      assert.deepStrictEqual([cloud.profiles[1].paused, await groupOn(), await inHub(1)], [!on, on, !on], 'group, hub to eero');
+    }
+    for (const on of [false, true]) {
+      cloud.profiles[1].paused = !on; await act('eero-account', 'sync');
+      assert.deepStrictEqual([await groupOn(), await inHub(1)], [on, !on], 'group, eero to hub');
+    }
+    cloud.ignorePause = true;
+    assert.match((await act('eero-account', 'pauseClient', { mac: mac(3), paused: true })).error, /did not block/);
+    cloud.ignorePause = false;
+    assert.ok((await act('eero-account', 'moveClient', { mac: mac(1) })).ok);
     // eero says yes but doesn't do it: the hub says so.
     cloud.ignoreMoves = true;
     assert.strictEqual((await act('eero-account', 'moveClient', { mac: mac(2), groupId: tile.id.replace('eerogroup-', '') })).ok, false);
@@ -850,9 +874,21 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.strictEqual((await act('eero-account', 'pauseClient', { mac: ec[0].mac, paused: false })).status, 403);
     assert.deepStrictEqual(ec.map((c) => c.paused), before, 'nothing changed');
     r = await j('POST', '/api/voice/command', { text: 'resume the internet for sam', source: 'wall' });
-    assert.strictEqual(r.ok, false);
-    assert.match(r.reply, /needs the PIN/);
+    // By voice: the PIN pad comes up. Nothing happens without the PIN, with a made-up one, or twice.
+    assert.match(r.reply, /Put in your PIN/);
+    assert.match(r.pin.what, /internet back on for Sam/);
     assert.deepStrictEqual(ec.map((c) => c.paused), before, 'voice did not turn it on');
+    assert.strictEqual((await j('POST', '/api/voice/pin', { id: r.pin.id })).status, 403);
+    assert.strictEqual((await j('POST', '/api/voice/pin', { id: r.pin.id }, 'made-up')).status, 403);
+    assert.deepStrictEqual(ec.map((c) => c.paused), before, 'still blocked');
+    const vt = (await j('POST', '/api/pin/unlock', { pin: '2468' })).token;
+    let done = await j('POST', '/api/voice/pin', { id: r.pin.id }, vt);
+    assert.match(done.reply, /back on for Sam/);
+    assert.strictEqual(ec[0].paused, false, 'on once the PIN was right');
+    done = await j('POST', '/api/voice/pin', { id: r.pin.id }, vt);
+    assert.strictEqual(done.ok, false, 'works once');
+    await act(sam.id, 'power', false);
+    assert.deepStrictEqual(ec.map((c) => c.paused), before);
     // Nor through an automation, directly or by way of a test run; one about a light stays open to everyone
     const sneaky = { name: 'x', when: { type: 'doorbell' }, do: [{ type: 'on', id: sam.id }] };
     assert.strictEqual((await j('POST', '/api/rules', sneaky)).status, 403);

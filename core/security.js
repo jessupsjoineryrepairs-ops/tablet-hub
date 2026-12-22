@@ -130,14 +130,34 @@ function touchesInternet(registry, steps) {
 const sceneSteps = (automation, id) => ((automation.list().scenes.find((x) => x.id === id) || {}).actions || []);
 const scheduleSteps = (automation, s) => (!s ? [] : [].concat(s.steps || [], s.step || [], sceneSteps(automation, s.sceneId || s.scene_id)));
 
-// Voice and the assistant can't enter a PIN: they may block the internet (after a "yes"), never unblock it.
+// Voice and the assistant can't enter a PIN: they may block the internet (after a "yes"), never unblock it. The screen asks for the PIN instead (hold).
 function voiceBlocked(dev, action, value) {
   return internetLocked(dev, action, value);
 }
-const VOICE_LOCKED_REPLY = 'Switching the internet back on needs the PIN. Do it from Settings, Kids\' internet.';
+
+// Something asked for out loud that needs the PIN: kept here for two minutes while the screen shows the PIN pad. It only ever runs from
+// a request that carries the PIN's token (/api/voice/pin), once.
+const HOLD_MS = 2 * 60000, held = new Map(); // id -> { what, run, at }
+function hold(what, run) {
+  for (const [k, h] of held) if (Date.now() - h.at > HOLD_MS) held.delete(k);
+  while (held.size > 5) held.delete(held.keys().next().value);
+  const id = crypto.randomBytes(9).toString('hex');
+  held.set(id, { what, run, at: Date.now() });
+  return { id, what };
+}
+// The same, as an error for the assistant's tools.
+function needPin(what, run) {
+  return Object.assign(new Error('This needs the PIN. The PIN pad is on the screen now, for: ' + what + '. Say only that they should put in the PIN. It happens by itself once the PIN is right: do not call this again, and do not say it is done.'), { pin: hold(what, run) });
+}
+async function runHeld(id) {
+  const h = held.get(String(id || ''));
+  held.delete(String(id || ''));
+  if (!h || Date.now() - h.at > HOLD_MS) throw new Error('That took too long. Please ask again.');
+  return h.run();
+}
 
 function isLockedRoute(p, method) {
   return method === 'POST' && LOCKED_ROUTES.some((re) => re.test(p));
 }
 
-module.exports = { RESET_FILE, hasPin, allowed, unlock, setPin, lock, isLockedRoute, ADMIN_ACTIONS, validPin, internetLocked, touchesInternet, sceneSteps, scheduleSteps, voiceBlocked, VOICE_LOCKED_REPLY };
+module.exports = { RESET_FILE, hasPin, allowed, unlock, setPin, lock, isLockedRoute, ADMIN_ACTIONS, validPin, internetLocked, touchesInternet, sceneSteps, scheduleSteps, voiceBlocked, hold, needPin, runHeld };

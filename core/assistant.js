@@ -11,6 +11,7 @@ const Anthropic = require('@anthropic-ai/sdk');
 const store = require('./store');
 const { sensitiveReason, DAY_NAMES } = require('./automation');
 const security = require('./security');
+const { sure } = require('./sure');
 const G = require('./gemini');
 
 const DEFAULT_MODEL = 'claude-sonnet-5-5'; // only used if a Claude key is saved instead of a Gemini key // quick enough to answer out loud; Settings can pick another
@@ -27,6 +28,9 @@ How to work:
 - Do what was asked with the fewest tool calls. If the request names several devices, call the tools for all of them in one go.
 - If a request is ambiguous in a way that matters (two devices match, or a time could be morning or evening), ask one short question instead of guessing. Otherwise pick the obvious reading.
 - "Scene" means several device settings saved under one name. "Schedule" means something that runs at a time of day: a scene or one device action. A schedule with no days runs once at the next matching time, which is how to do "in 20 minutes" or "at 11 tonight" (work the time out from the snapshot's clock).
+- Several things about one light in one go ("living room lights red at 10%") need every call: color and then brightness, for each of the lights. "At 10%" is a brightness, never a time.
+- Unblocking internet (a group, or one Wi-Fi device) is allowed, with the PIN: call the tool as usual. The hub then shows the PIN pad by itself; say only "Put in your PIN" and stop. Never say you can't unblock, and never send people to Settings for it.
+- Things in the "Wi-Fi devices" list that are not also in "Devices" (consoles, phones, computers) can't be switched on or off, only blocked and unblocked. If asked to turn one off, block it, and say honestly that it is the internet you stopped, not the power.
 - Light effects are the "effect" action with an effect id from that light's options. Colours are "#rrggbb".
 - The heat pump (kind climate) uses the "climate" action with any of on, mode, targetTemperature, fanLevel, swing, and the "timer" action for "turn off in an hour" ({"minutes": 60, "on": false}). Only use modes, fan levels and temperatures listed in its options.
 - Fans (kind fan, e.g. the Dyson) use power for on/off and the "fan" action with any of speed (1 to 10), auto (true/false), oscillate (true/false) and night (true/false for the quiet night mode).
@@ -130,7 +134,7 @@ const TOOLS = [
   },
   {
     name: 'block_wifi_device',
-    description: 'Block or unblock one device on the Wi-Fi router right now, by its mac from the "Wi-Fi devices" list in the snapshot. Unblocking is not allowed by voice.',
+    description: 'Block or unblock one device on the Wi-Fi router right now, by its mac from the "Wi-Fi devices" list in the snapshot. Unblocking puts the PIN pad on the screen: call this anyway, then say only that they should put in the PIN.',
     input_schema: { type: 'object', properties: { wifi_mac: { type: 'string' }, blocked: { type: 'boolean' } }, required: ['wifi_mac', 'blocked'] },
   },
   {
@@ -184,9 +188,31 @@ const TOOLS = [
         end: { type: 'string', description: '24-hour HH:MM' },
         calendar_id: { type: 'string', description: 'Calendar id from the snapshot; leave out for the main calendar' },
         location: { type: 'string' },
+        repeat: { type: 'string', enum: ['daily', 'weekly', 'fortnightly', 'monthly', 'yearly'], description: 'Only if it repeats (birthdays: yearly)' },
       },
       required: ['title', 'date'],
     },
+  },
+  {
+    name: 'update_calendar_event',
+    description: 'Move or change an event that is already in Google Calendar ("move the dentist to Monday at 2"). Give only what changes. For a repeating event only that one day changes. Use the event id and calendar id from the snapshot.',
+    input_schema: { type: 'object', properties: { event_id: { type: 'string' }, calendar_id: { type: 'string' }, title: { type: 'string' }, date: { type: 'string', description: 'YYYY-MM-DD' }, start: { type: 'string', description: '24-hour HH:MM' }, end: { type: 'string', description: '24-hour HH:MM' }, location: { type: 'string' } }, required: ['event_id', 'calendar_id'] },
+  },
+  {
+    name: 'set_reminder',
+    description: 'Remind the household out loud and on the screen after a delay, up to 24 hours ("remind me to call Mum at 5"). Work clock times out in seconds from the snapshot. For anything later than that, add a calendar event.',
+    input_schema: { type: 'object', properties: { seconds: { type: 'integer', minimum: 1, maximum: 86400 }, text: { type: 'string', description: 'What to say, e.g. "call Mum"' } }, required: ['seconds', 'text'] },
+  },
+  {
+    name: 'add_note',
+    description: 'Leave a short note on the hub\'s home screen for the family ("leave a note that dinner is in the oven").',
+    input_schema: { type: 'object', properties: { text: { type: 'string' }, from: { type: 'string', description: 'Who it is from, if they said' } }, required: ['text'] },
+  },
+  { name: 'remove_note', description: 'Take down a note from the hub\'s home screen, by its id from the snapshot.', input_schema: { type: 'object', properties: { note_id: { type: 'string' } }, required: ['note_id'] } },
+  {
+    name: 'show_page',
+    description: 'Open a page on the hub\'s screen, when they ask to see or open it.',
+    input_schema: { type: 'object', properties: { page: { type: 'string', enum: ['home', 'rooms', 'cameras', 'calendar', 'mail', 'shopping', 'music', 'youtube'] } }, required: ['page'] },
   },
   {
     name: 'delete_calendar_event',
@@ -430,7 +456,7 @@ class Assistant {
     const br = this.registry.get('eero-account');
     if (br && br.state && Array.isArray(br.state.clients) && br.state.clients.length) {
       lines.push('', 'Wi-Fi devices (can be blocked with block_wifi_device / do_later):');
-      for (const c of br.state.clients.slice(0, 80)) lines.push(JSON.stringify({ mac: c.mac, name: c.name, type: c.type || undefined, online: c.connected, blocked: c.paused || undefined }));
+      for (const c of br.state.clients.slice(0, 80)) lines.push(JSON.stringify({ mac: c.mac, name: c.name, type: c.type || undefined, online: c.connected, blocked: c.paused || !!c.blockedOther || undefined }));
     }
     lines.push('', 'Household memory (things you were told to remember):');
     const hh = household();
@@ -459,6 +485,8 @@ class Assistant {
     if (!tl.length) lines.push('(none)');
     for (const t of tl) lines.push(JSON.stringify({ id: t.id, label: t.label || undefined, seconds_left: Math.max(0, Math.round((t.endsAt - Date.now()) / 1000)) }));
     const w = this.weather && this.weather.view();
+    const nl = this.notes ? this.notes.list() : [];
+    if (nl.length) { lines.push('', 'Notes on the home screen:'); for (const n of nl) lines.push(JSON.stringify({ id: n.id, note: n.text, from: n.from || undefined })); }
     lines.push('', 'Weather:');
     if (!w || !w.data) lines.push('(weather station not set up yet)');
     else {
@@ -517,12 +545,18 @@ class Assistant {
     return null;
   }
 
-  async _runTool(name, input) {
+  // pinOk: the PIN was just given for exactly this call.
+  async _runTool(name, input, pinOk) {
     const reg = this.registry, auto = this.automation;
     // The assistant can't enter a PIN: it may add an internet block, never an unblock, and never change or remove what's planned.
-    const noInternet = (fresh, old) => {
-      if ((fresh || []).some((s) => security.voiceBlocked(reg.get(s.deviceId), s.action, s.value)) || security.touchesInternet(reg, old)) throw new Error(security.VOICE_LOCKED_REPLY);
+    // Those put the PIN pad on the screen, and run once the PIN is right.
+    const locked = (what) => { if (!pinOk) throw security.needPin(what, () => this._runTool(name, input, true)); };
+    const wifiName = (mac) => { const c = (((reg.get('eero-account') || {}).state || {}).clients || []).find((x) => x.mac === mac); return c ? c.name : 'that device'; };
+    const inWords = (sec) => ' in ' + require('./timers').sayDuration(Math.round(Number(sec)) || 0);
+    const noInternet = (fresh, old, what) => {
+      if ((fresh || []).some((s) => security.voiceBlocked(reg.get(s.deviceId), s.action, s.value)) || security.touchesInternet(reg, old)) locked(what);
     };
+    const schedName = () => 'the schedule ' + ((auto.list().schedules.find((x) => x.id === input.schedule_id) || {}).name || input.name || '');
     const oldSchedule = () => security.scheduleSteps(auto, auto.list().schedules.find((x) => x.id === input.schedule_id));
     const steps = (list) => (list || []).map((x) => ({ deviceId: x.device_id, action: x.action, value: x.value }));
     switch (name) {
@@ -530,8 +564,8 @@ class Assistant {
         const dev = reg.get(input.device_id);
         if (!dev) throw new Error('No device with id ' + input.device_id);
         if (DEVICE_ACTIONS.indexOf(input.action) < 0) throw new Error('Unknown action ' + input.action);
-        if (security.voiceBlocked(dev, input.action, input.value === undefined ? null : input.value)) throw new Error(security.VOICE_LOCKED_REPLY);
-        await reg.action(dev.id, input.action, input.value === undefined ? null : input.value);
+        if (security.voiceBlocked(dev, input.action, input.value === undefined ? null : input.value)) locked('switch the internet back on for ' + dev.name);
+        await sure(reg, dev.id, input.action, input.value === undefined ? null : input.value);
         if (this._current && this._current.touched && !this._current.touched.includes(dev.id) && !['internet', 'bridge', 'camera', 'security'].includes(dev.kind)) this._current.touched.push(dev.id);
         const s = dev.state || {};
         return { done: describe(dev, input.action, input.value), state: { on: s.on, brightness: s.brightness, color: s.color, effect: s.effect, mode: s.mode, targetTemperature: s.targetTemperature, volume: s.volume } };
@@ -545,13 +579,13 @@ class Assistant {
         if (input.wifi_mac) {
           const br = reg.get('eero-account');
           if (!br) throw new Error('The router isn\'t connected');
-          if (!input.blocked && security.voiceBlocked(br, 'pauseClient', { paused: false })) throw new Error(security.VOICE_LOCKED_REPLY);
+          if (!input.blocked && security.voiceBlocked(br, 'pauseClient', { paused: false })) locked('unblock ' + wifiName(input.wifi_mac) + inWords(input.seconds));
           step = { deviceId: br.id, action: 'pauseClient', value: { mac: input.wifi_mac, paused: !!input.blocked } };
           said = input.label + ' done.';
         } else {
           const dev = reg.get(input.device_id);
           if (!dev) throw new Error('No such device ' + input.device_id);
-          if (security.voiceBlocked(dev, input.action, input.value === undefined ? null : input.value)) throw new Error(security.VOICE_LOCKED_REPLY);
+          if (security.voiceBlocked(dev, input.action, input.value === undefined ? null : input.value)) locked('switch the internet back on for ' + dev.name + inWords(input.seconds));
           step = { deviceId: dev.id, action: input.action || 'power', value: input.value === undefined ? (input.action ? null : false) : input.value };
           said = input.label + ' done.';
         }
@@ -561,9 +595,9 @@ class Assistant {
       case 'block_wifi_device': {
         const br = reg.get('eero-account');
         if (!br) throw new Error('The router isn\'t connected');
-        if (!input.blocked && security.voiceBlocked(br, 'pauseClient', { paused: false })) throw new Error(security.VOICE_LOCKED_REPLY);
+        if (!input.blocked && security.voiceBlocked(br, 'pauseClient', { paused: false })) locked('unblock ' + wifiName(input.wifi_mac));
         await reg.action(br.id, 'pauseClient', { mac: input.wifi_mac, paused: !!input.blocked });
-        return { done: input.blocked ? 'Blocked' : 'Unblocked' };
+        return { done: wifiName(input.wifi_mac) + (input.blocked ? ' is blocked' : ' is unblocked') };
       }
       case 'remember': {
         const h = household();
@@ -596,7 +630,7 @@ class Assistant {
       }
       case 'run_scene': {
         const sc = auto.list().scenes.find((x) => x.id === input.scene_id);
-        if (sc && sc.actions.some((st) => security.voiceBlocked(reg.get(st.deviceId), st.action, st.value))) throw new Error(security.VOICE_LOCKED_REPLY);
+        if (sc && sc.actions.some((st) => security.voiceBlocked(reg.get(st.deviceId), st.action, st.value))) locked('run ' + sc.name + ' (it switches the internet on)');
         const r = await auto.runScene(input.scene_id, 'assistant');
         return r.ok ? { done: 'Ran scene ' + r.scene } : { done: 'Ran scene ' + r.scene + ' with problems', failed: r.failed };
       }
@@ -605,18 +639,18 @@ class Assistant {
         if (Array.isArray(input.device_ids) && input.device_ids.length) actions = auto.capture(input.device_ids);
         else actions = steps(input.steps);
         const same = auto.list().scenes.find((x) => x.name.toLowerCase() === String(input.name || '').trim().toLowerCase());
-        noInternet(actions, same && same.actions);
+        noInternet(actions, same && same.actions, 'save the scene ' + input.name + ' (it switches the internet)');
         const sc = auto.saveScene({ name: input.name, actions });
         return { done: 'Saved scene ' + sc.name, scene_id: sc.id, steps: sc.actions.length };
       }
       case 'delete_scene': {
-        noInternet(null, security.sceneSteps(auto, input.scene_id));
+        noInternet(null, security.sceneSteps(auto, input.scene_id), 'delete the scene ' + ((auto.scene(input.scene_id) || {}).name || ''));
         const sc = auto.deleteScene(input.scene_id);
         return { done: 'Deleted scene ' + sc.name };
       }
       case 'save_schedule': {
         const step = input.step ? steps([input.step])[0] : null;
-        noInternet(security.scheduleSteps(auto, { step, sceneId: input.scene_id }), oldSchedule());
+        noInternet(security.scheduleSteps(auto, { step, sceneId: input.scene_id }), oldSchedule(), 'save ' + schedName() + ' (it switches the internet)');
         const sch = auto.saveSchedule({
           id: input.schedule_id, name: input.name, time: input.time, days: input.days || [], enabled: input.enabled,
           sceneId: input.scene_id, step,
@@ -624,12 +658,12 @@ class Assistant {
         return { done: 'Saved schedule ' + sch.name + ' (' + auto.describeSchedule(sch) + ')', schedule_id: sch.id };
       }
       case 'set_schedule_enabled': {
-        noInternet(null, oldSchedule());
+        noInternet(null, oldSchedule(), 'switch ' + (input.enabled ? 'on ' : 'off ') + schedName());
         const sch = auto.setScheduleEnabled(input.schedule_id, input.enabled);
         return { done: 'Schedule ' + sch.name + ' is ' + (sch.enabled ? 'on' : 'off') };
       }
       case 'delete_schedule': {
-        noInternet(null, oldSchedule());
+        noInternet(null, oldSchedule(), 'delete ' + schedName());
         const sch = auto.deleteSchedule(input.schedule_id);
         return { done: 'Deleted schedule ' + sch.name };
       }
@@ -648,10 +682,32 @@ class Assistant {
       }
       case 'add_calendar_event': {
         const g = this._google();
-        const r = await g.addEvent({ title: input.title, date: input.date, start: input.start, end: input.end, calendarId: input.calendar_id, location: input.location });
+        const r = await g.addEvent({ title: input.title, date: input.date, start: input.start, end: input.end, calendarId: input.calendar_id, location: input.location, repeat: input.repeat });
         const when = new Date(input.date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + (input.start ? ' at ' + input.start : '');
         return { done: 'Added "' + r.title + '" on ' + when + ' to ' + r.calendar, event_id: r.id };
       }
+      case 'update_calendar_event': {
+        const g = this._google(), r = await g.updateEvent(input.calendar_id, input.event_id, input);
+        return { done: 'Changed "' + r.title + '" to ' + r.when };
+      }
+      case 'set_reminder': {
+        if (!this.timers) throw new Error('Timers aren\'t available');
+        const what = String(input.text || '').trim().slice(0, 120);
+        if (!what) throw new Error('What is the reminder?');
+        const t = this.timers.addAction(input.seconds, 'Reminder ' + what, { steps: [], remind: what, said: 'Here\'s your reminder: ' + what + '.' });
+        return { done: 'Reminder in ' + require('./timers').sayDuration(t.seconds) + ': ' + what, timer_id: t.id };
+      }
+      case 'add_note': {
+        if (!this.notes) throw new Error('Notes aren\'t available');
+        this.notes.add({ text: input.text, from: input.from });
+        return { done: 'Note left on the hub' };
+      }
+      case 'remove_note': {
+        if (!this.notes) throw new Error('Notes aren\'t available');
+        this.notes.remove(String(input.note_id));
+        return { done: 'Note taken down' };
+      }
+      case 'show_page': return { done: 'Opened ' + input.page, page: input.page };
       case 'delete_calendar_event': {
         const g = this._google();
         const ev = g.events.find((e) => e.id === input.event_id);
@@ -678,8 +734,10 @@ class Assistant {
     try {
       const out = await this._runTool(block.name, input);
       if (out.done) conv.done.push(out.done);
+      if (out.page) conv.page = out.page;
       return { type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(out) };
     } catch (e) {
+      if (e.pin) { conv.pin = e.pin; return { type: 'tool_result', tool_use_id: block.id, content: e.message }; }
       return { type: 'tool_result', tool_use_id: block.id, content: 'Error: ' + e.message, is_error: true };
     }
   }
@@ -708,6 +766,7 @@ class Assistant {
       await this._finishPending(conv, false);
     }
     conv.done = [];
+    conv.pin = conv.page = undefined;
     conv.touched = [];
     conv.fast = !!fast; // spoken requests: short answers, less thinking
     conv.messages.push({ role: 'user', content: [{ type: 'text', text: '<home>\n' + this.snapshot() + '\n</home>' }, { type: 'text', text }] });
@@ -719,6 +778,7 @@ class Assistant {
     const conv = this.convs.get(convId || 'tablet');
     if (!conv || !conv.pending) throw new Error('Nothing is waiting for an answer');
     conv.done = [];
+    conv.pin = conv.page = undefined;
     conv.touched = [];
     this._current = conv;
     await this._finishPending(conv, !!yes);
@@ -811,7 +871,7 @@ class Assistant {
   }
 
   _answer(conv, reply) {
-    return { reply, done: conv.done.slice(), speak: settings().speak !== false, devices: (conv.touched || []).slice(0, 3) };
+    return { reply, done: conv.done.slice(), speak: settings().speak !== false, devices: (conv.touched || []).slice(0, 3), pin: conv.pin, page: conv.page };
   }
 }
 
