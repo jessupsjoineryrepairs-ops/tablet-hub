@@ -110,13 +110,25 @@ function lock(token) {
 // when one is set, and is done from Settings → Kids' internet.
 function internetLocked(dev, action, value) {
   if (!dev || !hasPin()) return false;
-  const isGroup = dev.kind === 'internet', isClient = dev.adapter === 'eero' && action === 'pauseClient';
+  const isGroup = dev.kind === 'internet', isClient = dev.adapter === 'eero' && (action === 'pauseClient' || action === 'forget');
   if (!isGroup && !isClient) return false;
-  if (action === 'power') return value === true || value === 'true' || value === 1;
+  if (action === 'forget') return true; // or the schedules that block it would have nothing left to switch
+  if (action === 'power') return !!value; // anything but "off", however it is written: eero reads it the same way
   if (action === 'toggle') return !!(dev.state && dev.state.on === false); // it is blocked now, so toggling would unblock it
   if (action === 'pauseClient') return !(value && value.paused);
   return false;
 }
+
+// Do any of these steps switch someone's internet, on or off? Scenes, schedules, automations and timers that do are part of the
+// kids' internet setup: without the PIN they can't be added, changed, switched off or deleted (or a bedtime block could be undone that way).
+function touchesInternet(registry, steps) {
+  return hasPin() && (steps || []).some((x) => {
+    const d = x && registry.get(x.deviceId);
+    return !!d && (d.kind === 'internet' || (d.adapter === 'eero' && x.action === 'pauseClient'));
+  });
+}
+const sceneSteps = (automation, id) => ((automation.list().scenes.find((x) => x.id === id) || {}).actions || []);
+const scheduleSteps = (automation, s) => (!s ? [] : [].concat(s.steps || [], s.step || [], sceneSteps(automation, s.sceneId || s.scene_id)));
 
 // Voice and the assistant can't enter a PIN: they may block the internet (after a "yes"), never unblock it.
 function voiceBlocked(dev, action, value) {
@@ -128,4 +140,4 @@ function isLockedRoute(p, method) {
   return method === 'POST' && LOCKED_ROUTES.some((re) => re.test(p));
 }
 
-module.exports = { RESET_FILE, hasPin, allowed, unlock, setPin, lock, isLockedRoute, ADMIN_ACTIONS, validPin, internetLocked, voiceBlocked, VOICE_LOCKED_REPLY };
+module.exports = { RESET_FILE, hasPin, allowed, unlock, setPin, lock, isLockedRoute, ADMIN_ACTIONS, validPin, internetLocked, touchesInternet, sceneSteps, scheduleSteps, voiceBlocked, VOICE_LOCKED_REPLY };

@@ -86,6 +86,11 @@ public class MainActivity extends Activity {
             @android.webkit.JavascriptInterface public void openSite(String id, String name, String url, boolean play) { runOnUiThread(() -> sites.show(id, name, url, play)); }
             @android.webkit.JavascriptInterface public void preloadSite(String id, String url) { runOnUiThread(() -> sites.preload(id, url)); }
             @android.webkit.JavascriptInterface public void closeSite() { runOnUiThread(() -> sites.close()); }
+            // This app can use the camera (the hub's Settings offers an update when this is missing).
+            @android.webkit.JavascriptInterface public boolean hasCamera() { return true; }
+            // Talking through the tablet: the phone's microphone, handed to the hub's page as it comes (window.hubMic).
+            @android.webkit.JavascriptInterface public void micStart() { runOnUiThread(() -> micStart1()); }
+            @android.webkit.JavascriptInterface public void micStop() { micStop1(); }
             // The speaker button at the top of the hub: this tablet's volume, 0-100.
             @android.webkit.JavascriptInterface public int volume() {
                 android.media.AudioManager a = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
@@ -143,16 +148,48 @@ public class MainActivity extends Activity {
                 return true;
             }
             @Override public void onPermissionRequest(final PermissionRequest r) {
-                // Spotify's player inside the hub needs copy protection; the microphone is only for the hub's own page.
+                // Spotify's player inside the hub needs copy protection; the microphone and camera are only for the hub's own page.
                 for (String x : r.getResources()) if (PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID.equals(x)) { r.grant(new String[]{x}); return; }
                 if (!isHub(r.getOrigin())) { r.deny(); return; }
-                if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    pendingMic = r; requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
+                java.util.List<String> need = new java.util.ArrayList<>();
+                for (String x : r.getResources()) {
+                    String perm = PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(x) ? Manifest.permission.CAMERA : PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(x) ? Manifest.permission.RECORD_AUDIO : null;
+                    if (perm != null && checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) need.add(perm);
+                }
+                if (!need.isEmpty()) {
+                    if (pendingMic != null) pendingMic.deny();
+                    pendingMic = r; requestPermissions(need.toArray(new String[0]), 1);
                 } else r.grant(r.getResources());
             }
         });
         findLocalHub();
     }
+
+    private volatile Thread mic;
+    private void micStart1() {
+        if (!isHub(android.net.Uri.parse(String.valueOf(web.getUrl())))) return;
+        if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 9); return; }
+        micStop1();
+        Thread t = new Thread(() -> {
+            android.media.AudioRecord a = null;
+            try {
+                int min = android.media.AudioRecord.getMinBufferSize(16000, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT);
+                // VOICE_COMMUNICATION: the phone takes its own speaker's sound back out of the microphone.
+                a = new android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, Math.max(min, 12800));
+                a.startRecording();
+                byte[] b = new byte[3200]; // a tenth of a second
+                while (mic == Thread.currentThread()) {
+                    int n = a.read(b, 0, b.length);
+                    if (n < 0) throw new IllegalStateException("read " + n);
+                    if (n > 0) toPage(android.util.Base64.encodeToString(b, 0, n, android.util.Base64.NO_WRAP), "");
+                }
+            } catch (Exception e) { if (mic == Thread.currentThread()) toPage("", "The microphone wouldn't start. Another app may be using it."); }
+            finally { if (a != null) a.release(); }
+        });
+        mic = t; t.start();
+    }
+    private void micStop1() { mic = null; }
+    private void toPage(String sound, String error) { runOnUiThread(() -> web.evaluateJavascript("window.hubMic&&hubMic(\"" + sound + "\",\"" + error + "\")", null)); }
 
     private boolean isHub(android.net.Uri u) {
         String h = u == null ? null : u.getHost();
@@ -238,7 +275,8 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] g) {
-        if (pendingMic != null) { if (g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) pendingMic.grant(pendingMic.getResources()); else pendingMic.deny(); pendingMic = null; }
+        if (code == 9) { if (g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) micStart1(); else toPage("", "The microphone isn't allowed for the Home app."); return; }
+        if (pendingMic != null) { boolean all = g.length > 0; for (int x : g) all &= x == PackageManager.PERMISSION_GRANTED; if (all) pendingMic.grant(pendingMic.getResources()); else pendingMic.deny(); pendingMic = null; }
     }
 
     @Override public void onWindowFocusChanged(boolean focus) {
@@ -248,6 +286,6 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() { if (sites.back()) return; if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
-    @Override protected void onPause() { super.onPause(); web.onPause(); }
+    @Override protected void onPause() { super.onPause(); micStop1(); web.onPause(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); SceneWidget.refresh(this, null); } // picks up scene changes
 }

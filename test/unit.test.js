@@ -248,6 +248,32 @@ test('Dyson fan: account sign-in fetches the local key, then controls the fan ov
   cloud.close(); mq.close(); broker.close();
 });
 
+test('Wi-Fi devices go under the right heading', () => {
+  const t = require('../adapters/eero')._test.clientType, k = (o, own, hub) => t(o, own, hub || {});
+  const names = { "Sam's iPhone": 'phone', 'Galaxy-S23': 'phone', iPad: 'tablet', 'Galaxy Tab A8': 'tablet', 'MacBook Pro': 'computer', 'Chromebook-4412': 'computer', 'DESKTOP-9AB': 'computer',
+    'PS5-123': 'game_console', 'Xbox One': 'game_console', 'Nintendo Switch': 'game_console', 'Living Room TV': 'tv', 'Apple TV': 'streaming_device', 'Fire TV Stick': 'streaming_device', Chromecast: 'streaming_device',
+    'Sonos One': 'speaker', 'EPSON ET-2850': 'printer', 'Tapo_C200': 'camera', 'Front doorbell': 'camera', 'Tapo_L530': 'smart_home', 'ESP_12AB': 'smart_home', 'Apple Watch': 'wearable', 'Mystery thing': 'generic' };
+  for (const n of Object.keys(names)) assert.strictEqual(k({ hostname: n, device_type: 'generic' }), names[n], n);
+  assert.strictEqual(k({ hostname: 'iPad', device_type: 'phone' }), 'phone', 'what eero says counts');
+  assert.strictEqual(k({ hostname: 'iPad', device_type: 'phone' }, 'tv'), 'tv', 'what you picked counts most');
+  assert.strictEqual(k({ hostname: 'iPad' }, 'generic'), 'generic');
+  assert.strictEqual(k({ hostname: 'x', device_type: 'desktop_computer' }), 'computer');
+  assert.strictEqual(k({ hostname: 'x', device_type: 'digital_assistant' }), 'speaker');
+  assert.strictEqual(k({ hostname: 'x', device_type: 'media_streamer' }), 'streaming_device');
+  assert.strictEqual(k({ hostname: 'x', ip: '10.0.0.5' }, '', { '10.0.0.5': 'light' }), 'smart_home', 'a light the hub controls');
+});
+
+test('renaming a room moves everything kept under its name', () => {
+  const { renameRoom } = require('../core/store');
+  const db = { rooms: ['Kitchen', 'Bedroom'], devices: { a: { room: 'Bedroom' }, b: { room: 'Kitchen' } }, eero: { rooms: { m1: 'Bedroom' } },
+    settings: { roomViews: { Bedroom: { photo: 'x' } }, roomPhotos: { Bedroom: 'y' } }, voice: { aliases: [{ name: 'our room', target: 'room:Bedroom' }] } };
+  renameRoom(db, 'Bedroom', 'Master bedroom');
+  assert.deepStrictEqual(db.rooms, ['Kitchen', 'Master bedroom']);
+  assert.strictEqual(db.devices.a.room, 'Master bedroom');
+  assert.ok(!/"Bedroom"|room:Bedroom/.test(JSON.stringify(db)));
+  assert.strictEqual(db.settings.roomViews['Master bedroom'].photo, 'x');
+});
+
 test('Smart Life (Tuya) lights: state, commands and signing', () => {
   const tuya = require('../adapters/tuya')._test;
   const status = [{ code: 'switch_led', value: true }, { code: 'work_mode', value: 'white' }, { code: 'bright_value_v2', value: 505 }, { code: 'colour_data_v2', value: '{"h":0,"s":1000,"v":1000}' }];
@@ -255,7 +281,7 @@ test('Smart Life (Tuya) lights: state, commands and signing', () => {
   assert.ok(tuya.isBar({ name: 'Bedroom Light Bar' }) && !tuya.isBar({ name: 'Hallway bulb' }));
   assert.ok(!tuya.isLight({ category: 'cz', status: [{ code: 'switch_1', value: true }] }));
   const dev = tuya.toDevice({ id: 'tuya-account' }, { id: 'abc', name: 'Light bar', status });
-  assert.strictEqual(dev.room, 'Bedroom');
+  assert.strictEqual(dev.room, 'Master bedroom');
   assert.deepStrictEqual(dev.caps, ['onoff', 'brightness', 'color']);
   assert.strictEqual(dev.state.on, true);
   assert.strictEqual(dev.state.brightness, 51);

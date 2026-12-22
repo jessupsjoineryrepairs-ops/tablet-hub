@@ -696,7 +696,7 @@ body.night .swatches button.sel { box-shadow: 0 0 0 3px #c4bbff, 0 0 20px var(--
 
 /* Connected devices list (Settings → Kids' internet) */
 .client-cat { margin: 8px 0; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 4px 12px; }
-.client-cat > summary { cursor: pointer; padding: 10px 0; font-size: 1.05em; }
+.client-cat > h4 { margin: 0; font-weight: 400; padding: 10px 0; font-size: 1.05em; }
 input.search { width: 100%; box-sizing: border-box; margin: 8px 0; }
 
 /* Email */
@@ -1550,7 +1550,7 @@ body .timer-dock .t-ring .tr-mid b.long { font-size: 28px; } body.on-home .timer
 .rs-main .drow { border-top-color: rgba(255,255,255,.14); }
 .rs-main .muted, .rs-main small, .rs-main .dcols { color: rgba(255,255,255,.82); }
 .netwrap h3 { margin: 14px 0 6px; font-size: 20px; } .netwrap h3 em { font-style: normal; font-size: 15px; color: #cfc7ff; margin-left: 8px; }
-.netcat { border-top: 1px solid rgba(255,255,255,.14); } .netcat > summary { padding: 8px 0; cursor: pointer; font-size: 16px; } .netcat > summary span { opacity: .8; margin-left: 6px; font-size: 14px; }
+.netcat { border-top: 1px solid rgba(255,255,255,.14); } .netcat > h4 { margin: 0; font-weight: 400; padding: 8px 0; font-size: 16px; } .netcat > h4 span { opacity: .8; margin-left: 6px; font-size: 14px; }
 .netclients { max-height: none; overflow: visible; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px 16px; padding-bottom: 8px; }
 .netc { display: flex; align-items: center; gap: 10px; padding: 4px 0; } .netc > div { flex: 1; min-width: 0; } .netc b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .netc small { display: block; font-size: 12px; }
 .netc.blk b { color: #fca5a5; } .netc .btn { padding: 6px 12px; font-size: 13px; }
@@ -1575,7 +1575,7 @@ body.night .tabs, .tabs { background: var(--tabbar); }
 
 /* Internet page: bigger groups and devices, easy to tap */
 .net-room .netwrap h3 { font-size: 28px; margin-top: 22px; }
-.net-room .netcat > summary { padding: 16px 4px; font-size: 24px; } .net-room .netcat > summary span { font-size: 18px; }
+.net-room .netcat > h4 { padding: 16px 4px; font-size: 24px; } .net-room .netcat > h4 span { font-size: 18px; }
 .net-room .netclients { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 8px 22px; }
 .net-room .netc { padding: 12px 0; gap: 14px; } .net-room .netc b { font-size: 21px; } .net-room .netc small { font-size: 15px; }
 .net-room .netc .btn { padding: 14px 22px; font-size: 18px; min-width: 110px; border-radius: 14px; }
@@ -1621,7 +1621,7 @@ body.has-bgp .rs-bg { display: none; } /* the whole page already has the room ph
 /* Internet page: every box follows the Box transparency slider (--ta) */
 body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, body .net-room .netcat { background: linear-gradient(160deg, rgba(30,34,86,var(--ta)), rgba(12,14,42,var(--ta))); border: 1px solid rgba(150,140,255,.16); border-radius: 22px; }
 .net-room .netcat { margin: 10px 0; padding: 4px 18px; border-top: 1px solid rgba(150,140,255,.16); }
-.net-room .netcat > summary { padding: 14px 0; }
+.net-room .netcat > h4 { padding: 14px 0; }
 .net-room .netc { border-top: 1px solid rgba(255,255,255,.08); }
 
 /* Scrolling: every page and the home screen can always be dragged up and down */
@@ -1765,7 +1765,6 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .wx-tip { margin-top: 6px; text-align: center; font-size: 14px; color: #e3eaff; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
 .sheet.wx-full .wx-chart { width: 100%; height: 100%; max-height: none; margin: 0; display: block; touch-action: pan-y; }
 .sheet.wx-full .wx-line { stroke: #2de2c8; stroke-width: 2; }
-.wx-bar { fill: #59b7ff; opacity: .75; } .wx-bar.on { fill: #ffb020; opacity: 1; }
 .sheet.wx-full .wx-ax { fill: #dbe4ff; font-size: 13px; }
 .sheet.wx-full .wx-peakline { stroke: #ffb020; } .sheet.wx-full .wx-peakdot { fill: #ffb020; }
 .sheet.wx-full .wx-peaktxt { fill: #ffd07a; font-size: 16px; }
@@ -1892,3 +1891,33 @@ body:not(.night) .sheet:not(.wx-full) > .sheet-card { background: #f4f5fb; }
   .cam-wall > * { grid-row: auto !important; grid-column: 1 !important; min-height: 0; }
   .cam-wall > .cam-small { position: relative; left: auto; bottom: auto; width: auto; aspect-ratio: auto; } .cam-wall > .cam-new { height: 74px; align-self: start; }
 }
+
+/* A device's menu on the tablet: all of it on one screen (app.js fitSheet() picks the number of columns). */
+.sheet.dev .sheet-card { padding: 20px 24px; max-height: 96vh; box-sizing: border-box; }
+.sheet.dev.c2 .sheet-card { max-width: min(1000px, 96vw); width: 96vw; } .sheet.dev.c3 .sheet-card, .sheet.dev.c2 .sheet-card:has(.dv-fx) { max-width: min(1360px, 97vw); width: 97vw; }
+.sheet.dev #sheetBody > .sub { margin-bottom: 4px; }
+.dv { display: flex; gap: 28px; margin-top: 10px; } .dv-main { flex: 1.35; min-width: 0; column-gap: 28px; } .dv-fx { flex: 1; min-width: 0; }
+.sheet.c2 .dv-main { column-count: 2; } .sheet.c3 .dv-main { column-count: 3; } .sheet.c1 .dv-main { flex: 1; }
+.dv section { break-inside: avoid; padding-bottom: 14px; } .sheet.dev .dv h3 { margin: 0 0 8px; } .dv .seg-power { margin-top: 0; }
+.dv .row { margin-top: 8px; } .dv .row > * { margin-bottom: 4px; }
+.dv .cwheel { width: min(250px, 34vh, 80%); margin: 0 auto 8px; } .dv .cslide-l { margin-top: 2px; } .dv .swatches.quick { margin-top: 8px; gap: 9px; }
+.dv .fx-grid { max-height: none; overflow: visible; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); } .dv .fx-grid button { padding: 11px 24px 11px 12px; font-size: 15px; border-radius: 13px; line-height: 1.15; } .dv .fx-grid button.sel::after { right: 8px; }
+.dv .list-buttons { max-height: none; } .dv .cam-big { max-height: 48vh; object-fit: contain; }
+.dv #renameInput, .dv #roomSelect { width: 100%; box-sizing: border-box; margin-top: 0; margin-bottom: 8px; }
+.sheet.tight .sheet-card { padding: 14px 20px; } .sheet.tight .dv { gap: 18px; margin-top: 4px; } .sheet.tight .dv-main { column-gap: 18px; } .sheet.tight .dv section { padding-bottom: 8px; }
+.sheet.tight .dv .seg-power .btn { padding: 10px; } .sheet.tight .dv .cwheel { width: min(190px, 28vh); } .sheet.tight .dv input[type=range] { height: 34px; } .sheet.tight .dv .swatches.quick button { width: 34px; height: 34px; }
+.sheet.tight .dv .fx-grid { gap: 5px; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); } .sheet.tight .dv .fx-grid button { padding: 7px 18px 7px 9px; font-size: 13.5px; border-radius: 10px; }
+.sheet.tight .dv .remote { grid-gap: 6px; } .sheet.tight .dv .remote button { padding: 10px 2px; font-size: 14px; } .sheet.tight .dv .dial { width: 180px; } .sheet.tight .dv .dial-mid { top: 40px; } .sheet.tight .dv .dial-mid b { font-size: 44px; }
+.sheet.dev.c2 .dv-main section:has([data-sec="colour"]) { break-before: column; }
+/* Dozens of effects: small one-line buttons, so they still all show. */
+.sheet.tiny .dv-fx { flex: 1.5; } .sheet.tiny .dv .fx-grid { gap: 4px; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); } .sheet.tiny .dv .fx-grid button { padding: 7px 6px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sheet.tiny .dv .fx-grid button.sel::after { content: none; }
+.gtemps { align-items: flex-start; gap: 14px; } .gtemps > div { flex: 1; min-width: 0; } .gio { font-size: 15px; font-weight: 700; color: #a79bff; margin-bottom: 6px; }
+.tcam-btn { position: absolute; right: 18px; bottom: 58px; z-index: 5; }
+.tcam-on { position: fixed; left: 50%; top: calc(12px + var(--sat, 0px)); transform: translateX(-50%); z-index: 9600; display: flex; align-items: center; gap: 12px; white-space: nowrap; padding: 10px 12px 10px 20px; border-radius: 999px; color: #fff; font-size: 17px; background: #b3202c; box-shadow: 0 8px 30px rgba(0,0,0,.5), 0 0 30px rgba(255,60,80,.6); }
+.tcam-on.hidden { display: none; } .tcam-on i { width: 14px; height: 14px; border-radius: 50%; background: #fff; animation: pulse 1.2s infinite; } .tcam-on .btn { margin: 0; background: #fff; color: #7a1420; border: 0; }
+body:has(#tcamOn:not(.hidden)) .notice-cards { top: 84px; }
+.talking { background: #b3202c !important; }
+#tcamTalk { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 3; margin: 0; font-size: 20px; padding: 16px 32px; white-space: nowrap; }
+#tcamTalk.hidden { display: none; }
+.netc b.gtag { display: inline; font-size: inherit !important; color: #a79bff; }
+#pg-rooms { overflow-x: hidden; }

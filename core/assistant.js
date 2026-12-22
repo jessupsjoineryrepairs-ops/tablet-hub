@@ -519,6 +519,11 @@ class Assistant {
 
   async _runTool(name, input) {
     const reg = this.registry, auto = this.automation;
+    // The assistant can't enter a PIN: it may add an internet block, never an unblock, and never change or remove what's planned.
+    const noInternet = (fresh, old) => {
+      if ((fresh || []).some((s) => security.voiceBlocked(reg.get(s.deviceId), s.action, s.value)) || security.touchesInternet(reg, old)) throw new Error(security.VOICE_LOCKED_REPLY);
+    };
+    const oldSchedule = () => security.scheduleSteps(auto, auto.list().schedules.find((x) => x.id === input.schedule_id));
     const steps = (list) => (list || []).map((x) => ({ deviceId: x.device_id, action: x.action, value: x.value }));
     switch (name) {
       case 'control_device': {
@@ -599,25 +604,32 @@ class Assistant {
         let actions;
         if (Array.isArray(input.device_ids) && input.device_ids.length) actions = auto.capture(input.device_ids);
         else actions = steps(input.steps);
+        const same = auto.list().scenes.find((x) => x.name.toLowerCase() === String(input.name || '').trim().toLowerCase());
+        noInternet(actions, same && same.actions);
         const sc = auto.saveScene({ name: input.name, actions });
         return { done: 'Saved scene ' + sc.name, scene_id: sc.id, steps: sc.actions.length };
       }
       case 'delete_scene': {
+        noInternet(null, security.sceneSteps(auto, input.scene_id));
         const sc = auto.deleteScene(input.scene_id);
         return { done: 'Deleted scene ' + sc.name };
       }
       case 'save_schedule': {
+        const step = input.step ? steps([input.step])[0] : null;
+        noInternet(security.scheduleSteps(auto, { step, sceneId: input.scene_id }), oldSchedule());
         const sch = auto.saveSchedule({
           id: input.schedule_id, name: input.name, time: input.time, days: input.days || [], enabled: input.enabled,
-          sceneId: input.scene_id, step: input.step ? steps([input.step])[0] : null,
+          sceneId: input.scene_id, step,
         });
         return { done: 'Saved schedule ' + sch.name + ' (' + auto.describeSchedule(sch) + ')', schedule_id: sch.id };
       }
       case 'set_schedule_enabled': {
+        noInternet(null, oldSchedule());
         const sch = auto.setScheduleEnabled(input.schedule_id, input.enabled);
         return { done: 'Schedule ' + sch.name + ' is ' + (sch.enabled ? 'on' : 'off') };
       }
       case 'delete_schedule': {
+        noInternet(null, oldSchedule());
         const sch = auto.deleteSchedule(input.schedule_id);
         return { done: 'Deleted schedule ' + sch.name };
       }

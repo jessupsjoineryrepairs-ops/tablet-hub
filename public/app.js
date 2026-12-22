@@ -83,7 +83,7 @@
               openSettings('internet'); toast('To switch the internet back on, use Kids\' internet here (it needs the PIN).');
               throw new Error('locked');
             }
-            return askPin(j.why === 'internet' ? 'Switching the internet back on needs the PIN.' : null).then(function () { return api(method, url, body, true); });
+            return askPin(j.why === 'internet' ? 'Switching the internet back on needs the PIN.' : j.why === 'camera' ? 'Enter the PIN to see through the tablet\'s camera.' : null).then(function () { return api(method, url, body, true); });
           }
           if (!r.ok || (j.ok === false && j.reply == null)) throw new Error(j.error || 'Something went wrong');
           return j;
@@ -160,7 +160,7 @@
     // (Not for a locked internet group: it waits for the PIN.)
     var flipped = d && action === 'toggle' && !(d.kind === 'internet' && state.security && state.security.pin);
     if (flipped) { d.state = Object.assign({}, d.state, { on: !d.state.on }); render(); }
-    var net = d && d.kind === 'internet';
+    var net = d && (d.kind === 'internet' || (id === 'eero-account' && !settingsOpen()));
     return api('POST', '/api/devices/' + encodeURIComponent(id) + '/action', { action: action, value: value })
       .then(function (r) {
         // Internet switched from a tile, with no window open: lock again straight away so the PIN is asked next time too.
@@ -192,7 +192,7 @@
   function knobPos(h, s) { var a = h * Math.PI / 180 - Math.PI / 2; return [50 + s * 50 * Math.cos(a), 50 + s * 50 * Math.sin(a)]; }
   function colourHtml(s) {
     var hs = hexHS(s.color || '#ffb347'), kp = knobPos(hs.h, hs.s);
-    return '<h3>Colour</h3><div class="cwheel" data-wheel><div class="cknob" style="left:' + kp[0] + '%;top:' + kp[1] + '%;background:' + hsHex(hs.h, hs.s) + '"></div></div>' +
+    return '<h3 data-sec="colour">Colour</h3><div class="cwheel" data-wheel><div class="cknob" style="left:' + kp[0] + '%;top:' + kp[1] + '%;background:' + hsHex(hs.h, hs.s) + '"></div></div>' +
       '<div class="cslide-l">Hue</div><input type="range" class="cs hue" min="0" max="360" value="' + Math.round(hs.h) + '" data-hs="h">' +
       '<div class="cslide-l">Saturation</div><input type="range" class="cs sat" min="0" max="100" value="' + Math.round(hs.s * 100) + '" data-hs="s" style="--c:' + hsHex(hs.h, 1) + '">' +
       '<div class="swatches quick">' + COLORS.map(function (c) {
@@ -397,7 +397,12 @@
     }
     if (w) {
       var P = wxHist.points;
-      h += '<div class="gcard"><div class="gt">Outside<small>Today</small></div><div class="gmini"><div><div class="gbig">' + (w.temp != null ? r1(w.temp) : '–') + '<small>' + esc(u.temp || '°') + '</small></div><div class="gsub">Temperature' + (w.humidity != null ? ' · ' + Math.round(w.humidity) + '%' : '') + '</div></div>' + spark(P, 'temp', '#a79bff') + '</div>' +
+      // Indoors: this room's own reading, or the nearest thing to it (another room's, named).
+      var warm = function (d) { return d.online && d.state && d.state.roomTemperature != null; };
+      var own = r.devs.filter(warm)[0], ind = own || visibleDevices().filter(warm)[0];
+      var deg = function (name, t, unit, hum) { return '<div><div class="gio">' + esc(name) + '</div><div class="gbig">' + (t != null ? r1(t) : '–') + '<small>' + esc(unit) + '</small></div><div class="gsub">' + (hum != null ? Math.round(hum) + '% humidity' : '') + '</div></div>'; };
+      h += '<div class="gcard"><div class="gt">Temperature</div><div class="gmini gtemps">' +
+        (ind ? deg(own || !ind.room ? 'Indoor' : 'Indoor · ' + ind.room, ind.state.roomTemperature, '°' + (ind.state.temperatureUnit || 'C'), ind.state.humidity) : '') + deg('Outdoor', w.temp, u.temp || '°', w.humidity) + '</div>' +
         '<div class="gmini"><div><div class="gbig">' + (w.rainToday != null ? r1(w.rainToday) : '–') + '<small>' + esc(u.rain || '') + '</small></div><div class="gsub">Rain today</div></div>' + spark(P, 'rain', '#5eead4') + '</div></div>';
     }
     var cams = r.devs.filter(function (d) { return d.kind === 'camera'; }), allDevs = r.devs.filter(function (d) { return d.kind !== 'bridge'; });
@@ -478,7 +483,7 @@
   }
 
   // ---------- Detail sheet ----------
-  function openSheet(id) { state.sheetMode = 'device'; state.openId = id; renderSheet(true); $('sheet').className = 'sheet'; }
+  function openSheet(id) { state.sheetMode = 'device'; state.openId = id; $('sheet').className = 'sheet'; renderSheet(true); } // shown first, so fitSheet() can measure it
   function openAccount(name) {
     $('settings').className = 'sheet hidden';
     state.sheetMode = 'account'; state.account = { name: name, step: 'fields', message: '' }; state.openId = '_';
@@ -533,7 +538,6 @@
     if (!first && wheelBusy) return;
     var s = d.state || {};
     var h = '<h2>' + esc(d.name) + '</h2><div class="sub">' + esc(d.brand) + (d.info && d.info.model ? ' · ' + esc(d.info.model) : '') + ' · ' + esc(statusText(d)) + '</div>';
-    if (d.info && d.info.codes) h += '<details class="muted small"><summary>Light details</summary>' + esc(d.info.codes) + '</details>'; // what a Smart Life light says it can do
 
     if (d.needs === 'account') {
       h += '<div class="help">The ' + esc(d.brand) + ' login has expired. Log in again to keep using it.</div>' +
@@ -561,7 +565,6 @@
         var mem = (d.info && d.info.members) || [];
         h += '<h3>In this group</h3><div class="sub">' + (mem.length ? mem.map(esc).join(', ') : 'No devices yet') + '</div>' +
           (d.info && d.info.missing ? '<div class="sub">' + d.info.missing + ' device(s) are no longer on your Wi-Fi.</div>' : '') +
-          '<div class="help">Internet off: the devices stay connected to your Wi-Fi but can\'t reach the internet. This uses eero\'s pause.</div>' +
           (state.security && state.security.pin ? '<div class="sub">🔒 Blocking is open to everyone. Switching this group back on needs the PIN, in Settings → Kids\' internet.</div>'
             : '<div class="sub warn">Anyone can switch this. To stop the kids: Settings ⚙ → Kids\' internet → set a PIN.</div>') +
           groupSchedulesHtml(d) +
@@ -581,7 +584,7 @@
         h += colourHtml(s);
       }
       if (has(d, 'effects') && s.effects && s.effects.length) {
-        h += '<h3>Effects</h3><div class="fx-grid">' + s.effects.map(function (e) {
+        h += '<h3 data-sec="fx">Effects</h3><div class="fx-grid">' + s.effects.map(function (e) {
           return '<button data-act="effect" data-val="' + esc(e.id) + '" class="' + (s.effect === e.id ? 'sel' : '') + '">' + esc(e.name) + '</button>';
         }).join('') + '</div>';
       }
@@ -613,24 +616,24 @@
             '<div class="row"><button class="btn big" data-act="openApp" data-val="com.arlo.app">Open Arlo app</button></div>';
         }
       }
-      if (d.help && d.kind !== 'camera') h += '<div class="help">' + esc(d.help) + '</div>';
     }
     if (d.error) h += '<div class="error">' + esc(d.error) + '</div>';
 
     // Settings for every device
-    h += '<h3>Name and room</h3><input id="renameInput" value="' + esc(d.name) + '">' +
+    h += '<h3 data-sec="name">Name and room</h3><input id="renameInput" value="' + esc(d.name) + '">' +
       '<select id="roomSelect"><option value="">No room</option>' + state.rooms.map(function (r) {
         return '<option ' + (d.room === r ? 'selected' : '') + '>' + esc(r) + '</option>';
       }).join('') + '<option value="__new">+ New room…</option></select>' +
-      '<div class="row"><button class="btn" data-act="saveName">Save name and room</button>' +
-      '<button class="btn" data-act="hide">Hide from dashboard</button>' +
+      '<div class="row"><button class="btn" data-act="saveName">Save</button>' +
+      '<button class="btn" data-act="hide">Hide</button>' +
       '<button class="btn danger" data-act="forget">Forget</button></div>';
     var i = d.info || {};
-    h += '<div class="info-table">' + [['Address', d.ip], ['Model', i.model], ['Firmware', i.firmware], ['MAC', i.mac], ['LEDs', i.leds], ['Stream', i.stream]]
+    if (d.kind !== 'light') h += '<div class="info-table">' + [['Address', d.ip], ['Model', i.model], ['Firmware', i.firmware], ['MAC', i.mac], ['LEDs', i.leds], ['Stream', i.stream]]
       .filter(function (r) { return r[1] != null && r[1] !== ''; })
       .map(function (r) { return r[0] + ': <b>' + esc(r[1]) + '</b>'; }).join('<br>') + '</div>';
 
     $('sheetBody').innerHTML = h;
+    fitSheet();
     if (d.kind === 'camera' && !d.needs) {
       var refreshCam = function () { var img = $('camBig'); if (img) img.src = '/api/devices/' + encodeURIComponent(d.id) + '/snapshot?t=' + Date.now(); };
       refreshCam();
@@ -638,6 +641,32 @@
       liveTimer = setInterval(refreshCam, has(d, 'app') ? 30000 : 2500);
     }
   }
+
+  // On the tablet a device's whole menu shows at once, with nothing to scroll: each heading and what's under it is one block, set out in
+  // as many columns as it takes, with the effects in a column of their own. Phones keep one long list.
+  function fitSheet() {
+    var sh = $('sheet'), body = $('sheetBody'), card = sh.querySelector('.sheet-card');
+    sh.className = sh.className.replace(/ ?\b(dev|c[123]|tight|tiny)\b/g, '');
+    if (window.innerWidth <= 900 || window.innerHeight >= window.innerWidth || state.sheetMode !== 'device') return;
+    if (!body.querySelector('.dv')) {
+      var wrap = document.createElement('div'), main = document.createElement('div'), sec = null, fx = null, kids = Array.prototype.slice.call(body.childNodes);
+      wrap.className = 'dv'; main.className = 'dv-main'; wrap.appendChild(main);
+      kids.forEach(function (n, i) {
+        if (i < 2) return; // the name and the line under it stay across the top
+        if (!sec || n.tagName === 'H3') { sec = document.createElement('section'); if (n.getAttribute && n.getAttribute('data-sec') === 'fx') { fx = sec; sec.className = 'dv-fx'; } else main.appendChild(sec); }
+        sec.appendChild(n);
+      });
+      var col = main.querySelector('[data-sec="colour"]'), nm = main.querySelector('[data-sec="name"]');
+      if (col && nm) main.insertBefore(nm.parentNode, col.parentNode); // the colour wheel gets a column to itself
+      if (fx) wrap.appendChild(fx);
+      body.appendChild(wrap);
+    }
+    var fits = function () { return card.scrollHeight <= card.clientHeight + 1 && card.scrollWidth <= card.clientWidth + 1; };
+    var hasFx = !!body.querySelector('.dv-fx'), tries = hasFx ? ['c2', 'c2 tight', 'c2 tight tiny'] : ['c1', 'c2', 'c3', 'c2 tight', 'c3 tight'], base = sh.className;
+    for (var i = 0; i < tries.length; i++) { sh.className = base + ' dev ' + tries[i]; if (fits()) return; }
+  }
+  window.addEventListener('resize', function () { if (state.openId && state.sheetMode === 'device' && !/hidden/.test($('sheet').className)) fitSheet(); });
+  $('sheetBody').addEventListener('load', function (e) { if (e.target.id === 'camBig' && state.sheetMode === 'device') fitSheet(); }, true);
 
   $('sheetBody').addEventListener('click', function (e) {
     var b = e.target.closest('[data-act]');
@@ -912,7 +941,7 @@
     var unit = '°' + (s.temperatureUnit || 'C');
     var h = '<div class="sub">' + [s.roomTemperature != null ? 'Room ' + s.roomTemperature + unit : '', s.humidity != null ? 'Humidity ' + Math.round(s.humidity) + '%' : '']
       .filter(Boolean).join(' · ') + '</div>';
-    h += '<div class="sub">Used the remote? Sensibo can\'t see it. <button class="btn" data-act="clmSync" data-val="' + (s.on ? 0 : 1) + '">It\'s actually ' + (s.on ? 'off' : 'on') + '</button></div>';
+    h += '<div class="sub"><button class="btn" data-act="clmSync" data-val="' + (s.on ? 0 : 1) + '">It\'s actually ' + (s.on ? 'off' : 'on') + '</button></div>';
     h += '<h3>Mode</h3><div class="chips">' + Object.keys(modes).map(function (m) {
       return '<button data-act="clmMode" data-val="' + esc(m) + '" class="' + (s.on && s.mode === m ? 'sel' : '') + '">' + esc(modes[m].name || m) + '</button>';
     }).join('') + '</div>';
@@ -2195,9 +2224,9 @@
       wxRetry = setTimeout(loadWx, 4000);
     });
   }
-  // The chart is drawn at the exact size of its space, so lines and text are never stretched. Wind is a bar an hour (the strongest in
-  // that hour); everything else is a thin line. Touch it anywhere to read off that time.
-  function wxChart(pts, m, unit, day0, W, H, bars, peak) {
+  // The chart is drawn at the exact size of its space, so lines and text are never stretched. Touch it
+  // anywhere, or slide along it, to read off that time.
+  function wxChart(pts, m, unit, day0, W, H, peak) {
     var L = 46, R = 14, T = 34, B = 28, t0 = day0.getTime(), t1 = new Date(day0.getFullYear(), day0.getMonth(), day0.getDate() + 1).getTime();
     var vals = pts.map(function (p) { return p[m.key]; }), min = m.zero ? 0 : Math.min.apply(null, vals), max = Math.max.apply(null, vals);
     if (max === min) max = min + 1;
@@ -2211,27 +2240,11 @@
     }
     for (i = 0; i <= 24; i += window.innerWidth <= 700 ? 6 : 3) g += '<text x="' + X(t0 + (t1 - t0) * i / 24).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (i === 24 ? 'end' : 'middle') + '" class="wx-ax">' + (i % 24 === 0 ? 'Midnight' : i === 12 ? 'Midday' : (i % 12) + (i < 12 ? ' am' : ' pm')) + '</text>';
     var pick = state.wx.pick, mark = null;
-    if (bars) {
-      var bw = (W - L - R) / 24;
-      wxHours(pts, m.key).forEach(function (p, hr) {
-        if (!p) return;
-        var on = pick != null ? Math.floor(pick * 24) === hr : p === peak, yy = Y(p[m.key]);
-        g += '<rect x="' + (L + hr * bw + bw * 0.2).toFixed(1) + '" y="' + yy.toFixed(1) + '" width="' + (bw * 0.6).toFixed(1) + '" height="' + Math.max(2, Y(0) - yy).toFixed(1) + '" rx="4" class="wx-bar' + (on ? ' on' : '') + '"/>';
-        if (on) mark = { x: L + (hr + 0.5) * bw, y: yy, p: p };
-      });
-    } else {
-      g += '<path d="' + pts.map(function (p, k) { return (k ? 'L' : 'M') + X(p.t).toFixed(1) + ' ' + Y(p[m.key]).toFixed(1); }).join('') + '" class="wx-line"/>';
-      var want = t0 + pick * (t1 - t0), mp = pick == null ? peak : pts.reduce(function (a, p) { return Math.abs(p.t - want) < Math.abs(a.t - want) ? p : a; }, pts[0]);
-      if (mp) { mark = { x: X(mp.t), y: Y(mp[m.key]), p: mp }; g += '<line x1="' + mark.x + '" x2="' + mark.x + '" y1="' + mark.y + '" y2="' + (H - B) + '" class="wx-peakline"/><circle cx="' + mark.x + '" cy="' + mark.y + '" r="5" class="wx-peakdot"/>'; }
-    }
-    if (mark) g += '<text x="' + Math.max(L, Math.min(W - R, mark.x)) + '" y="' + (mark.y - 11) + '" text-anchor="' + (mark.x > W - 110 ? 'end' : mark.x < L + 80 ? 'start' : 'middle') + '" class="wx-peaktxt">' + r1(mark.p[m.key]) + ' ' + esc(unit) + ' at ' + hm(new Date(mark.p.t)) + '</text>';
+    g += '<path d="' + pts.map(function (p, k) { return (k ? 'L' : 'M') + X(p.t).toFixed(1) + ' ' + Y(p[m.key]).toFixed(1); }).join('') + '" class="wx-line"/>';
+    var want = t0 + pick * (t1 - t0), mp = pick == null ? peak : pts.reduce(function (a, p) { return Math.abs(p.t - want) < Math.abs(a.t - want) ? p : a; }, pts[0]);
+    if (mp) { mark = { x: X(mp.t), y: Y(mp[m.key]), p: mp }; g += '<line x1="' + mark.x + '" x2="' + mark.x + '" y1="' + (T - 8) + '" y2="' + (H - B) + '" class="wx-peakline"/><circle cx="' + mark.x + '" cy="' + mark.y + '" r="5" class="wx-peakdot"/>'; }
+    if (mark) g += '<text x="' + Math.max(L, Math.min(W - R, mark.x)) + '" y="' + (T - 14) + '" text-anchor="' + (mark.x > W - 110 ? 'end' : mark.x < L + 80 ? 'start' : 'middle') + '" class="wx-peaktxt">' + r1(mark.p[m.key]) + ' ' + esc(unit) + ' at ' + hm(new Date(mark.p.t)) + '</text>';
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" class="wx-chart" data-l="' + L + '" data-r="' + R + '">' + g + '</svg>';
-  }
-  // The highest reading in each hour of the day (null: none).
-  function wxHours(pts, key) {
-    var out = []; for (var i = 0; i < 24; i++) out.push(null);
-    pts.forEach(function (p) { var hr = new Date(p.t).getHours(); if (!out[hr] || p[key] > out[hr][key]) out[hr] = p; });
-    return out;
   }
   // What a gust that strong is like, in plain words.
   function gustWords(v, unit) {
@@ -2391,10 +2404,10 @@
     if (!back && m.mode !== 'last') says += ' Now: ' + val(cur) + '.';
     var fh = back ? [] : (w.hourly || []).filter(function (p) { return p[m.key] != null && p.t > Date.now(); });
     if (fh.length && (m.key === 'temp' || wind)) { var fp = best(fh, true); says += ' Still to come: up to ' + val(fp) + ' around <b>' + hm(new Date(fp.t)) + '</b>.'; }
-    show('<div class="wx-says">' + says + '</div><div id="wxPlot" class="wx-plot"></div><div class="wx-tip">' + (wind ? 'Each bar is the strongest ' + (m.key === 'gust' ? 'gust' : 'wind') + ' in that hour. ' : '') + 'Touch the chart to see any time.</div>');
+    show('<div class="wx-says">' + says + '</div><div id="wxPlot" class="wx-plot"></div><div class="wx-tip">Slide your finger along the chart to see any time.</div>');
     var el = $('wxPlot');
-    if (pts.length < 2 && !wind) el.innerHTML = '<div class="empty-hint">The chart fills in as the station reports through the day.</div>';
-    else el.innerHTML = wxChart(pts, m, unit, day0, Math.max(300, el.clientWidth), Math.max(180, el.clientHeight), wind, m.mode === 'last' ? null : peak);
+    if (pts.length < 2) el.innerHTML = '<div class="empty-hint">The chart fills in as the station reports through the day.</div>';
+    else el.innerHTML = wxChart(pts, m, unit, day0, Math.max(300, el.clientWidth), Math.max(180, el.clientHeight), m.mode === 'last' ? null : peak);
   }
   function wxGo(back) { // look at another day
     var w = state.wx; w.back = back; w.pick = null;
@@ -2666,7 +2679,7 @@
     }).join('') : r.devs.length ? deviceTable(groups.reduce(function (a, g) { return a.concat(g.items); }, [])) : '';
     if (!body && !live.length) body = '<div class="empty">Nothing in ' + esc(r.name) + ' yet.<br>Open a device (its right-hand button) and choose this room under "Name and room".</div>';
     h += body;
-    h += fireStickHtml(r);
+    if (r.id === '*') h += fireStickHtml(r); // in a room, the TV's own tile opens its remote
     if (r.id === 'net') h += netClientsHtml();
     else if (r.id !== '*') h += roomWifiHtml(r);
     if (r.id === '*') h += othersHtml();
@@ -2706,32 +2719,32 @@
   }
   // The Internet page also lists every device on the Wi-Fi that is online (or blocked), each with a Block / Unblock button.
   function isBlocked(c) { return !!(c.paused || c.blockedOther); }
-  // The page is redrawn when eero is read again: a list opened or closed by hand stays that way.
-  var catHand = {};
-  function catOpen(n, dflt) { return catHand[n] != null ? catHand[n] : !!dflt; }
-  document.addEventListener('click', function (e) {
-    var s = e.target.closest && e.target.closest('details[data-cat] > summary');
-    if (s) catHand[s.parentNode.getAttribute('data-cat')] = !s.parentNode.open;
-  }, true);
+  // Devices under fixed headings, everything showing: Phones, Computers, Tablets… and Other last. Blocked ones first, then online ones.
+  function byKind(list) {
+    var names = TYPE_KEYS.map(function (k) { return TYPE_NAMES[k]; }), cats = {};
+    list.forEach(function (c) { var n = typeName(c.type); if (names.indexOf(n) < 0) n = 'Other'; (cats[n] = cats[n] || []).push(c); });
+    return names.filter(function (n) { return cats[n]; }).map(function (n) {
+      var items = cats[n].sort(function (x, y) { return (isBlocked(y) - isBlocked(x)) || (y.connected - x.connected) || x.name.localeCompare(y.name); });
+      return { name: n, items: items, blocked: items.filter(isBlocked).length };
+    });
+  }
+  function kindHead(k) { return '<b>' + esc(k.name) + '</b> <span>' + k.items.length + (k.blocked ? ' · ' + k.blocked + ' blocked' : '') + (k.name === 'Other' ? ' · tap a name to choose its heading' : '') + '</span>'; }
   function netClientsHtml() {
     var b = state.devices['eero-account'], list = (b && b.state && b.state.clients) || [];
     if (!list.length) return b ? '<div class="netwrap"><h3>Devices on your Wi-Fi</h3><div class="help">Loading your eero devices…</div></div>' : '';
     var q = (state.netQ || '').toLowerCase();
     var shown = list.filter(function (c) { return !q || (c.name + ' ' + c.maker + ' ' + c.model + ' ' + c.type + ' ' + typeName(c.type) + ' ' + (c.ip || '')).toLowerCase().indexOf(q) >= 0; });
-    var cats = {}, order = [];
-    shown.forEach(function (c) { var n = typeName(c.type); if (!cats[n]) { cats[n] = []; order.push(n); } cats[n].push(c); });
-    order.sort(function (a, b2) { var ba = cats[a].some(isBlocked), bb = cats[b2].some(isBlocked); return a === 'Other' ? 1 : b2 === 'Other' ? -1 : (bb - ba) || a.localeCompare(b2); });
     var online = list.filter(function (c) { return c.connected; }).length;
     return '<div class="netwrap"><h3>All devices <em>' + list.length + ' · ' + online + ' online</em></h3>' +
       '<input id="netQ" class="search" placeholder="Search all devices (PS5, Chromebook…)" value="' + esc(state.netQ || '') + '" autocomplete="off">' +
-      (shown.length ? '' : '<div class="help">No device matches.</div>') + order.map(function (n) {
-      var items = cats[n].slice().sort(function (x, y) { return (isBlocked(y) - isBlocked(x)) || (y.connected - x.connected) || x.name.localeCompare(y.name); }), nb = items.filter(isBlocked).length;
-      return '<details class="netcat" data-cat="' + esc(n) + '"' + (catOpen(n, nb || q) ? ' open' : '') + '><summary><b>' + esc(n) + '</b> <span>' + items.length + (nb ? ' · ' + nb + ' blocked' : '') + '</span></summary><div class="netclients">' + items.map(function (c) {
+      (state.security && state.security.pin ? '' : '<div class="help">⚠ No PIN is set, so anyone can unblock. Set one in Settings ⚙ → Kids\' internet.</div>') +
+      (shown.length ? '' : '<div class="help">No device matches.</div>') + byKind(shown).map(function (k) {
+      return '<section class="netcat"><h4>' + kindHead(k) + '</h4><div class="netclients">' + k.items.map(function (c) {
         var bl = isBlocked(c);
         var sub = c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? 'Blocked' : c.connected ? ([c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : (c.lastSeen ? 'Offline · last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline');
         return '<div class="netc' + (bl ? ' blk' : '') + (c.connected ? '' : ' off') + '"><div data-netinfo="' + esc(c.mac) + '" style="cursor:pointer"><b>' + esc(c.name) + '</b><small>' + esc(sub) + (c.room ? ' · ' + esc(c.room) : '') + groupTag(c.mac) + '</small></div>' +
           '<button class="btn ' + (bl ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (bl ? '0' : '1') + '">' + (bl ? 'Unblock' : 'Block') + '</button></div>';
-      }).join('') + '</div></details>';
+      }).join('') + '</div></section>';
     }).join('') + '</div>';
   }
   // Wi-Fi devices (from eero) that were moved into this room.
@@ -3211,6 +3224,171 @@
   }
   function closeCamFull() { if (full) full.stop(); full = null; $('camFull').className = 'cam-full hidden'; $('camFullBox').innerHTML = ''; }
   $('camFullClose').addEventListener('click', closeCamFull);
+
+  // ---------- The wall tablet's own front camera (core/tabletcam.js) ----------
+  // On a phone: ask for the PIN, then show the pictures as they come.
+  if (!onTablet()) $('tabletCamBtn').classList.remove('hidden');
+  $('tabletCamBtn').addEventListener('click', function () {
+    var btn = this;
+    if (!(state.security && state.security.pin)) return toast('Set a PIN first (Settings → Kids\' internet), so only you can look through the camera.', true);
+    btn.disabled = true;
+    askPin('Enter the PIN to see through the tablet\'s camera.').then(function () {
+      closeCamFull();
+      $('camFullName').textContent = 'Hub tablet'; $('camFullApp').className = 'hidden'; $('camFullNote').textContent = 'Switching the camera on…';
+      $('camFull').className = 'cam-full';
+      var on = true, id = null, img = null, url = null;
+      var leave = function () { if (id) { fetch('/api/tabletcam/leave', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) }).catch(function () {}); id = null; } };
+      var talk = null, talkOff = function () { if (!talk) return; talk.stop(); talk = null; $('tcamTalk').textContent = '🎤 Talk'; $('tcamTalk').classList.remove('talking'); };
+      var tell = function (yes) { return api('POST', '/api/tabletcam/talk', { id: id, on: yes }); };
+      full = { talk: function () {
+        if (!id) return;
+        if (talk) { talkOff(); return tell(false).catch(function () {}); }
+        $('tcamTalk').disabled = true;
+        tell(true).then(function () {
+          if (!on) return;
+          talk = talkLink(id); $('tcamTalk').textContent = '● Talking (tap to stop)'; $('tcamTalk').classList.add('talking');
+          return talk.ready;
+        }).catch(function (e) { talkOff(); if (id) tell(false).catch(function () {}); toast(e.message, true); }).then(function () { $('tcamTalk').disabled = false; });
+      }, stop: function () { on = false; talkOff(); $('tcamTalk').classList.add('hidden'); leave(); document.removeEventListener('visibilitychange', hid); if (url) URL.revokeObjectURL(url); } };
+      var hid = function () { if (document.hidden && on) closeCamFull(); }; // phone put away: camera off
+      document.addEventListener('visibilitychange', hid);
+      var over = function (why) { if (!on) return; on = false; id = null; talkOff(); $('tcamTalk').classList.add('hidden'); $('camFullNote').textContent = why; if (img) img.style.opacity = '.35'; };
+      var next = function (after, tries) {
+        if (!on) return;
+        fetch('/api/tabletcam/next', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id, after: after }) }).then(function (r) {
+          if (r.status !== 200) return r.json().then(function (j) { over(j.error || 'The camera has stopped.'); });
+          var seq = Number(r.headers.get('X-Seq'));
+          return r.blob().then(function (b) {
+            if (!on) return;
+            var old = url; url = URL.createObjectURL(b);
+            if (!img) { img = document.createElement('img'); img.alt = 'What the tablet sees'; $('camFullBox').innerHTML = ''; $('camFullBox').appendChild(img); }
+            img.onload = img.onerror = function () { if (old) URL.revokeObjectURL(old); next(seq, 0); };
+            img.src = url; $('camFullNote').textContent = 'Live'; $('tcamTalk').classList.remove('hidden');
+          });
+        }).catch(function () { if (tries > 5) return over('Lost the connection to the hub.'); setTimeout(function () { next(after, tries + 1); }, 1000); });
+      };
+      return api('POST', '/api/tabletcam/start', {}).then(function (j) { id = j.id; if (!on) return leave(); next(0, 0); }, function (e) { over(e.message); });
+    }).catch(function () {}).then(function () { btn.disabled = false; lockAgain(); });
+  });
+  $('tcamTalk').addEventListener('click', function () { if (full && full.talk) full.talk(); });
+
+  // Talking through the tablet: this end's microphone out, the other end's sound in. Returns { stop }.
+  // A phone on the hub's plain http address has no microphone in the page, so there the Home app listens instead (HubApp.micStart).
+  var RATE = 16000;
+  function openMic(onPcm) {
+    if (window.HubApp && HubApp.micStart && !onTablet()) return new Promise(function (ok, no) {
+      window.hubMic = function (b64, err) {
+        if (err) return no(new Error(err));
+        ok(function () { window.hubMic = null; HubApp.micStop(); });
+        if (!b64) return;
+        var s = atob(b64), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+        onPcm(new Int16Array(u.buffer));
+      };
+      HubApp.micStart();
+    });
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new Error(window.HubApp ? 'Talking needs the newest Home app on this phone.' : 'Talking works from the Home app on your phone, not from the browser.'));
+    return navigator.mediaDevices.getUserMedia({ video: false, audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (st) {
+      var AC = window.AudioContext || window.webkitAudioContext, c = new AC(), src = c.createMediaStreamSource(st), n = c.createScriptProcessor(4096, 1, 1), step = c.sampleRate / RATE, at = 0, sum = 0, cnt = 0;
+      n.onaudioprocess = function (e) {
+        var d = e.inputBuffer.getChannelData(0), out = [];
+        for (var i = 0; i < d.length; i++) { sum += d[i]; cnt++; at++; if (at >= step) { at -= step; out.push(Math.max(-1, Math.min(1, sum / cnt)) * 32767); sum = cnt = 0; } }
+        onPcm(Int16Array.from(out));
+      };
+      src.connect(n); n.connect(c.destination);
+      if (c.resume) c.resume();
+      return function () { n.onaudioprocess = null; st.getTracks().forEach(function (t) { t.stop(); }); c.close(); };
+    }, function () { throw new Error('The microphone isn\'t allowed.'); });
+  }
+  function talkLink(who, onHeard) {
+    var AC = window.AudioContext || window.webkitAudioContext, out = new AC(), on = true, stopMic = null, queue = [], sending = false, playAt = 0, loudAt = 0;
+    if (out.resume) out.resume();
+    var send = function () {
+      if (!on || sending || !queue.length) return;
+      var n = queue.reduce(function (a, b) { return a + b.length; }, 0), all = new Int16Array(n), at = 0;
+      queue.forEach(function (q) { all.set(q, at); at += q.length; }); queue = []; sending = true;
+      if (n > RATE) all = all.slice(n - RATE); // fell behind: only the last second matters
+      fetch('/api/tabletcam/sound', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Cam-Key': who }, body: all.buffer }).catch(function () {}).then(function () { sending = false; send(); });
+    };
+    var play = function (pcm) {
+      var b = out.createBuffer(1, pcm.length, RATE), d = b.getChannelData(0), top = 0;
+      for (var i = 0; i < pcm.length; i++) { d[i] = pcm[i] / 32768; if (Math.abs(d[i]) > top) top = Math.abs(d[i]); }
+      if (playAt - out.currentTime > 0.8) return; // too far behind: skip a piece to catch up
+      if (playAt < out.currentTime + 0.02) playAt = out.currentTime + 0.12;
+      var s = out.createBufferSource(); s.buffer = b; s.connect(out.destination); s.start(playAt); playAt += b.duration;
+      if (top > 0.04) loudAt = Date.now() + (playAt - out.currentTime) * 1000 + 250;
+      if (onHeard) onHeard(top > 0.04 ? (playAt - out.currentTime) * 1000 + 600 : 0);
+    };
+    var hear = function (after, tries) {
+      if (!on) return;
+      fetch('/api/tabletcam/hear', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ who: who, after: after }) }).then(function (r) {
+        if (r.status !== 200) return;
+        return r.arrayBuffer().then(function (b) { if (!on) return; if (b.byteLength) play(new Int16Array(b)); hear(Number(r.headers.get('X-Seq')), 0); });
+      }).catch(function () { if (tries < 5) setTimeout(function () { hear(after, tries + 1); }, 500); });
+    };
+    hear(0, 0);
+    var link = { stop: function () { if (!on) return; on = false; if (stopMic) stopMic(); out.close(); } };
+    link.ready = openMic(function (pcm) {
+      if (!on) return;
+      // The tablet's speaker is right beside its microphone: turn it down while the phone's voice is playing, so you don't hear yourself.
+      if (onTablet() && Date.now() < loudAt) for (var i = 0; i < pcm.length; i++) pcm[i] = pcm[i] * 0.12;
+      queue.push(pcm); send();
+    }).then(function (f) { if (on) stopMic = f; else f(); }, function (e) { link.stop(); throw e; });
+    return link;
+  }
+
+  // On the tablet: camera on, a message across the top for as long as it is, and a picture about five times a second.
+  var tcam = null;
+  function openFrontCam() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new Error('This tablet\'s browser can\'t use the camera.'));
+    return navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 10, max: 15 } } })
+      .catch(function (e) { throw new Error(/NotAllowed|Permission|Security/i.test(e.name) ? 'The camera isn\'t allowed yet. On the tablet: Settings → Cameras → Allow the front camera.' : /NotFound|Overconstrained/i.test(e.name) ? 'No front camera was found on the tablet.' : 'The tablet\'s camera wouldn\'t start. Another app may be using it.'); });
+  }
+  function tcamEnd(why) {
+    var c = tcam; if (!c) return; tcam = null;
+    tcamTalk(c, false);
+    if (c.stream) c.stream.getTracks().forEach(function (t) { t.stop(); });
+    $('tcamOn').className = 'tcam-on hidden';
+    if (why) fetch('/api/tabletcam/refuse', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: c.key, why: why }) }).catch(function () {});
+  }
+  function tcamTalk(c, on) {
+    $('tcamSaid').textContent = on ? 'Someone is watching and talking. They can hear you' : 'Someone is looking through this tablet';
+    if (!on) { if (c.talk) c.talk.stop(); c.talk = null; if (c.vol != null) { HubApp.setVolume(c.vol); c.vol = null; } return; }
+    if (c.talk) return;
+    var a = appVolume(); if (a && a.volume() < 50) { c.vol = a.volume(); a.setVolume(50); } // loud enough to hear, then back to how it was
+    c.talk = talkLink(c.key, function (ms) { if (ms && window.HubVoice) HubVoice.muteFor(ms); }); // Nova doesn't answer the phone's voice
+    c.talk.ready.catch(function () { $('tcamSaid').textContent = 'Someone is watching and talking. They can\'t hear you: the microphone isn\'t allowed'; });
+  }
+  function tabletCamMsg(m) {
+    if (!onTablet() || document.hidden) return;
+    if (m.on && tcam && tcam.key === m.key) return tcamTalk(tcam, m.talk);
+    tcamEnd();
+    if (!m.on) return;
+    var c = tcam = { key: m.key, stream: null }, bad = 0;
+    try { if (window.HubApp && HubApp.closeSite) HubApp.closeSite(); } catch (e) {} // YouTube's window would hide the message
+    $('tcamOn').className = 'tcam-on'; tcamTalk(c, false);
+    try { chirp(); } catch (e) {}
+    openFrontCam().then(function (st) {
+      if (tcam !== c) return st.getTracks().forEach(function (t) { t.stop(); });
+      c.stream = st;
+      var v = document.createElement('video'), cv = document.createElement('canvas');
+      v.muted = true; v.playsInline = true; v.srcObject = st;
+      var shoot = function () {
+        if (tcam !== c) return;
+        var t0 = Date.now(), again = function () { setTimeout(shoot, Math.max(20, 200 - (Date.now() - t0))); };
+        if (!v.videoWidth) return again();
+        var k = Math.min(1, 800 / Math.max(v.videoWidth, v.videoHeight));
+        cv.width = Math.round(v.videoWidth * k); cv.height = Math.round(v.videoHeight * k);
+        cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
+        cv.toBlob(function (b) {
+          if (tcam !== c || !b) return;
+          fetch('/api/tabletcam/frame', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Cam-Key': c.key }, body: b })
+            .then(function (r) { if (r.status === 410) return tcam === c && tcamEnd(); bad = 0; again(); }, function () { if (++bad > 5) return tcam === c && tcamEnd(); again(); });
+        }, 'image/jpeg', 0.6);
+      };
+      return v.play().then(shoot);
+    }).catch(function (e) { if (tcam === c) tcamEnd(e.message || 'The tablet\'s camera wouldn\'t start.'); });
+  }
+  $('tcamStop').addEventListener('click', function () { tcamEnd('Someone at the tablet stopped the camera.'); });
   $('camFullApp').addEventListener('click', function () { launchApp('com.arlo.app'); });
 
   // ======================================================================
@@ -4170,22 +4348,18 @@
     if (!list.length) return h + '<div class="help">Loading your eero devices… (this can take a minute)</div>';
     var q = (state.clientQ || '').toLowerCase();
     var shown = list.filter(function (c) { return !q || (c.name + ' ' + c.maker + ' ' + c.model + ' ' + c.type + ' ' + (c.ip || '')).toLowerCase().indexOf(q) >= 0; });
-    var cats = {}, order = [];
-    shown.forEach(function (c) { var n = typeName(c.type); if (!cats[n]) { cats[n] = []; order.push(n); } cats[n].push(c); });
-    order.sort(function (a, b) { return a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b); });
-    var blocked = list.filter(function (c) { return c.paused; }).length;
+    var blocked = list.filter(isBlocked).length;
     h += '<div class="sub">' + list.filter(function (c) { return c.connected; }).length + ' online' + (blocked ? ' · ' + blocked + ' blocked' : '') + '</div>' +
       '<input id="clientQ" class="search" placeholder="Search devices…" value="' + esc(state.clientQ || '') + '" autocomplete="off">';
-    order.forEach(function (n) {
-      var items = cats[n], nb = items.filter(function (c) { return c.paused; }).length;
-      h += '<details class="client-cat" data-cat="' + esc(n) + '"' + (catOpen(n, q || nb) ? ' open' : '') + '><summary><b>' + esc(n) + '</b> <span class="muted">' + items.length + (nb ? ' · ' + nb + ' blocked' : '') + '</span></summary>' +
-        items.map(function (c) {
+    byKind(shown).forEach(function (k) {
+      h += '<section class="client-cat"><h4>' + kindHead(k) + '</h4>' +
+        k.items.map(function (c) {
           var seen = c.connected ? 'Online' : c.lastSeen ? 'Last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline';
           var info = [c.maker, c.model, c.paused ? 'Blocked' : c.blockedOther ? 'Blocked in eero' : seen, c.ip && c.connected ? c.ip : '', c.profile, c.private ? 'Private address' : '', c.copies > 1 ? c.copies + ' old addresses' : ''].filter(Boolean);
           return '<div class="set-row"><div><b>' + esc(c.name) + '</b><div class="muted small">' + esc(info.join(' · ')) + groupTag(c.mac) + '</div></div>' +
             '<button class="btn" data-client-edit="' + esc(c.mac) + '">Group and name</button>' +
             '<button class="btn ' + (isBlocked(c) ? 'primary' : 'danger') + '" data-client-mac="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (isBlocked(c) ? '0' : '1') + '">' + (isBlocked(c) ? 'Unblock' : 'Block') + '</button></div>';
-        }).join('') + '</details>';
+        }).join('') + '</section>';
     });
     return h;
   }
@@ -4286,6 +4460,7 @@
     } else if (tab === 'google') {
       h += googleSettingsHtml();
     } else if (tab === 'cameras') {
+      if (onTablet()) h += '<h3>This tablet\'s camera</h3><div class="sub">See through it from your phone: Cameras → Hub tablet camera, with the PIN' + (state.security && state.security.pin ? '' : ' (<b>set one first</b>, under Kids\' internet)') + '. The tablet always shows when it\'s on.</div><div class="row"><button class="btn" data-tcam-allow>Allow the front camera</button></div><div id="tcamSay" class="sub"></div>';
       var cams = visibleDevices().filter(function (d) { return d.kind === 'camera' && !d.needs; });
       var order = s.wallCameras && s.wallCameras.length ? s.wallCameras.slice() : cams.map(function (d) { return d.id; });
       cams.forEach(function (d) { if (order.indexOf(d.id) < 0 && !(s.wallCameras && s.wallCameras.length)) order.push(d.id); });
@@ -4377,7 +4552,7 @@
       var sc = state.scan || {};
       h += '<h3 class="adv">Hub health</h3>' +
         '<label class="check-inline' + (s.nightRestart ? '' : ' adv') + '"><input id="nightRestart" type="checkbox"' + (s.nightRestart ? ' checked' : '') + '> Fresh start every night at 3:30 am (keeps a low-memory tablet quick)</label>' +
-        (onTablet() && !appVolume() ? '<h3>Home app</h3><div class="sub">' + (window.HubApp ? 'A newer Home app is ready. It adds the volume button.' : 'Shows the real YouTube, Spotify and more in a window on top of the hub, and lets the volume button work.') +
+        (onTablet() && (!appVolume() || !HubApp.hasCamera) ? '<h3>Home app</h3><div class="sub">' + (window.HubApp ? 'A newer Home app is ready. It adds the volume button and the tablet\'s camera.' : 'Shows the real YouTube, Spotify and more in a window on top of the hub, and lets the volume button work.') +
           ' Unpin the hub first, then tap Install, and Install again on the Android screen.</div><div class="row"><button class="btn primary" data-homeapp>' + (window.HubApp ? 'Update' : 'Install') + ' the Home app</button></div><div id="homeAppSay" class="sub"></div>' : '') +
         '<h3>Updates</h3><label class="check-inline' + (s.autoUpdate !== false ? ' adv' : '') + '"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
         '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
@@ -4658,6 +4833,10 @@
         renderSettings(); toast('Removed');
       }, fail);
     }
+    if (b.hasAttribute('data-tcam-allow')) {
+      return openFrontCam().then(function (st) { st.getTracks().forEach(function (t) { t.stop(); }); $('tcamSay').textContent = '✓ Allowed. It works, and it\'s off again now.'; }, function (e) {
+        $('tcamSay').textContent = window.HubApp && !HubApp.hasCamera ? 'The Home app needs updating first: Settings → More → Update the Home app.' : e.message; });
+    }
     if (b.hasAttribute('data-scan-now')) { toast('Looking for devices…'); return api('POST', '/api/scan').catch(fail); }
     if (b.hasAttribute('data-homeapp')) {
       b.disabled = true;
@@ -4667,7 +4846,6 @@
       }, hx = function (er) { b.disabled = false; if ($('homeAppSay')) $('homeAppSay').textContent = er.message; };
       return api('POST', '/api/hubapp/install', {}).then(ha, hx);
     }
-    if (b.hasAttribute('data-restart-hub')) { if (!confirm('Restart the hub? It is back in about 20 seconds.')) return; api('POST', '/api/restart').catch(function () {}); closeSheets(); return waitForHub(); }
     if (b.hasAttribute('data-update')) {
       b.disabled = true; b.textContent = 'Checking…';
       return api('POST', '/api/update').then(function (r) {
@@ -4833,6 +5011,7 @@
     on(es, 'hello', function (h) { if (state.build && h.build && h.build !== state.build) safeReload(); else if (state.build) load(); });
     on(es, 'timers', function (l) { state.timers = l; renderTimers(); });
     on(es, 'timerDone', timerRang);
+    on(es, 'tabletCam', tabletCamMsg);
     on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said); });
     on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); });
     on(es, 'remove', function (d) { delete state.devices[d.id]; queueRender(); });

@@ -40,6 +40,13 @@ Widgets → **Home scenes**. Choose its scenes in Settings ⚙ → **Phone** →
 four). Tap the widget's title to reload it. A scene that switches someone's internet still needs the PIN, so run that one
 on the hub.
 
+### Look through the tablet's camera
+
+On your phone: Cameras → **Hub tablet camera**, then the PIN. The tablet's front camera comes on with a red "Camera on" message and a
+chime, and goes off when you close it, when someone taps Stop on the tablet, or after five minutes. Tap **Talk** to speak through the tablet and hear the room; the microphone is off
+until then, and talking needs the Home app on the phone. Nothing is recorded. It needs a PIN
+(Settings → Kids' internet) and, once on the tablet, Settings → Cameras → **Allow the front camera**. Code: `core/tabletcam.js`.
+
 ### Messages from your phone on the hub
 
 When a text, WhatsApp, Messenger message or call comes in on your phone, a big card at the top of the hub shows who it's from
