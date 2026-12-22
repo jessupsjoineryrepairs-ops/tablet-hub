@@ -33,6 +33,25 @@ can reach it.
 
 The phone never dims at night and doesn't listen for "Hey Nova"; only the wall tablet does that.
 
+### Scene widget on your phone
+
+The Home app has a home-screen widget with up to four scenes, one tap each: long-press the phone's home screen →
+Widgets → **Home scenes**. Choose its scenes in Settings ⚙ → **Phone** → *Phone widget* (until you do, it shows the first
+four). Tap the widget's title to reload it. A scene that switches someone's internet still needs the PIN, so run that one
+on the hub.
+
+### Messages from your phone on the hub
+
+When a text, WhatsApp, Messenger message or call comes in on your phone, the hub shows who it's from for 30 seconds.
+By default it shows only the sender ("Message from Mum · WhatsApp"), never the message, because everyone in the house
+can see the wall. Settings ⚙ → **Phone** lets you show the message too, or nothing, and *Quiet at night* hides them during
+the night dimming hours. Nothing is saved: the hub forgets them after two hours.
+
+One-time setup on the phone: install the latest **Home** app (`hub.apk` from the *Phone app* release), open the hub in it,
+go to Settings ⚙ → **Phone** → **Turn on for this phone**, find **Home** in Android's list and allow it. On OPPO phones
+also give the Home app *Allow background activity* (App management → Home → Battery usage). It works on the home Wi-Fi,
+and away from home when the app has the Tailscale address. Code: `core/phone.js`, `android/app/.../NoticeListener.java`.
+
 ## What it can control
 
 | Type | Brands that work locally |
@@ -137,8 +156,8 @@ Arlo don't need setting up again. Every command below has no dashes in it except
 changes the `-` in it, use the `-` key on the row above Termux's keyboard.
 
 1. **On the new tablet:** connect to the home Wi-Fi and install all system updates (Settings → Software update).
-2. **Install F-Droid** from f-droid.org in Chrome, then in F-Droid install **Termux**, **Termux:Boot** and **Termux:API**.
-   Open Termux:Boot once and close it.
+2. **Install F-Droid** from f-droid.org in Chrome, then in F-Droid install **Termux**, **Termux:Boot**, **Termux:API** and
+   **Termux:Widget**. Open Termux:Boot once and close it.
 3. **Install the hub.** Open Termux and type these one at a time, pressing Enter after each (type **y** if it asks):
 
    ```
@@ -170,7 +189,15 @@ changes the `-` in it, use the `-` key on the row above Termux's keyboard.
    debugging?*, choose Allow / Always allow. If the Cameras tab asks you to connect Arlo, link it again there.
 10. **Point your phone at the new tablet:** the phone app's *Change address* takes the new tablet's address (the hub
     shows it under Settings ⚙ → More → Use it from your phone). If you use Tailscale, install it on the new tablet too.
-11. **Only one tablet runs the hub.** The new tablet is the main hub: it runs schedules, cameras and "Hey Nova". If both ran
+11. **Hub buttons on the home screen (Termux:Widget):** long-press the home screen → Widgets → **Termux:Widget**, and drop it
+    on the screen. It lists **Restart hub** and **Update hub**: one tap each, no typing. (If the list is empty, open Termux
+    once and type `bash tablet-hub/tools/keep-running.sh`.)
+12. **Copy backups off the tablet (Syncthing):** in Termux type `bash tablet-hub/tools/share-backups.sh` and tap Allow when
+    Android asks. That makes a **HomeHub** folder in the tablet's storage, and from then on the hub copies its nightly
+    backups and room photos into it. Install **Syncthing-Fork** from F-Droid on the tablet and on your phone or computer,
+    pair them (each shows a QR code or device ID), share the **HomeHub** folder, and accept it on the other side. Only
+    share it with your own devices: the backups hold your keys and sign-ins.
+13. **Only one tablet runs the hub.** The new tablet is the main hub: it runs schedules, cameras and "Hey Nova". If both ran
     it, your schedules would run twice and both would answer. To keep the old tablet as a bedroom screen, uninstall
     Termux, Termux:Boot, Termux:API and Hub Keeper on it once the new tablet works (its settings are already copied), then
     follow *The light bedroom screen* below.
@@ -202,6 +229,15 @@ main tablet does all the work, so it must be on. The exact address is in the hub
   right-hand button → *Name and room*. Devices without a room are under **No room yet**.
 - **Night:** Settings ⚙ → Home screen → Night: the hours of the night, whether the colours go dark then, and how much to
   dim the screen. Touch the screen to wake it for 2 minutes.
+
+### Your own room photos, with the lights glowing
+
+Open a room (Rooms → the room) and tap **Add room photo**. Take a photo of the room in landscape, from where you can see
+the lights, or choose one you've already taken (on the phone, open the hub in the Home app or Chrome). Then place the
+lights: pick a light from the buttons under the photo and tap where it is on the photo; the next light is picked for you.
+Tap **Done** when they're all placed. From then on each light glows on the photo while it's on, in its colour and
+brightness, and tapping a light on the photo switches it on or off. **Room photo** → *Place the lights* moves them,
+*Use a new photo* replaces the photo, *Remove the photo* goes back to the scenic background. Plugs and TVs can be placed too.
 
 ## Cameras and the doorbell
 
@@ -258,6 +294,7 @@ Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on
 
 - **Bluetooth speaker:** Settings → Speakers → *Pair or connect a speaker* opens Android's Bluetooth screen. Once paired, everything the tablet plays comes out of the speaker. This (and the app tiles below) needs Termux to be allowed over other apps: Android Settings → Apps → Termux → *Display over other apps* → allow.
 - **Speakers and TVs with Spotify or Chromecast built in** show up in Spotify's device list once opened: "Hey Nova, play Abba on the living room TV", or *Play on* in the Music tab.
+- **Apps stay inside the hub where they can:** in the app drawer, YouTube and Music open the hub's own YouTube and Music pages, and Google and Maps (with a search box) open inside the hub with a *Back to Home* button. Netflix, Prime Video and Disney+ can't run inside a web page (they protect their video), so they open the real app; press Back to return to the hub.
 - **Netflix, Prime Video, Disney+** are tiles in the app drawer. Pick *This tablet* or a Samsung/Roku TV, and the hub opens the app on that TV (then use the remote buttons in the TV's tile). "Hey Nova, open Netflix on the living room TV" does the same. Netflix stopped letting phones and tablets cast to most TVs in late 2025, so it can't play from the tablet to a TV; YouTube still casts from the YouTube app's own cast icon. Chromecast / Google TV: open Netflix with its own remote.
 - Opening apps on a Samsung TV is best effort (Samsung's app ids differ between models).
 
@@ -295,6 +332,19 @@ Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on
 - **Schedules** run a scene, or switch one device on or off, at a time on chosen days. With no days ticked it runs
   once. Schedules run on the tablet, so it has to be on (it's on the wall, so it is).
 - Schedules for the heat pump can set its mode, temperature and fan as well (Settings ⚙ → Devices → Scenes and schedules → New schedule).
+
+## Automations: "when this happens, do that"
+
+Settings ⚙ → **Automations**. Give it a name, choose what starts it (*the doorbell rings*, *a camera sees motion*, *a device
+turns on*, *a device turns off*) and what it does (*turn on*, *turn off*, *pause* a TV or speaker, or *run a scene*; add more
+steps with **+ Another step**). Tick *Only at night* to limit it to the night dimming hours. **Try it** runs the steps
+straight away. Each automation runs at most once a minute. Example: when the doorbell rings, turn on the porch light and
+pause the lounge TV. The doorbell and motion come from Arlo; Tapo cameras don't tell the hub about motion yet.
+
+## Family message board
+
+The home screen has **+ Note** under the scenes: write a note ("Gone to netball, back at 5"), add who it's from if you
+like, and it stays on the wall as a sticky note until someone taps its ×. Up to 12 notes are kept; the newest six show.
 
 ## Talking to it: "Hey Nova"
 
@@ -355,6 +405,14 @@ Termux to save battery, so do these once:
 5. Android 12 and newer: Settings → Developer options → **Disable child process restrictions** (Android 14 and newer) or run
    `adb shell settings put global settings_enable_monitor_phantom_procs false` once from a computer.
 6. Keep the tablet on its charger and set Wi-Fi to stay on while asleep (Wi-Fi → Advanced).
+
+## Settings backups
+
+Every night (and a few minutes after the hub starts, if there's no copy yet that day) the hub keeps a copy of its settings:
+devices, rooms, scenes, automations, notes, keys and sign-ins. The newest 7 are kept on the tablet. Settings ⚙ → **More** →
+*Settings backups* lists them: **Download** saves one to the device you're using (keep it private: it holds your keys),
+**Restore** puts the settings back to that day and restarts the hub (the settings it replaced are kept as
+`data/backups/before-restore.json`). With a Settings PIN set, both ask for it. Room photos aren't in the copies.
 
 ## Privacy and security
 

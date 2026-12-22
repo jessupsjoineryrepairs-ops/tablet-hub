@@ -1,0 +1,12 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Termux:Widget button: fetches the newest hub from GitHub now (instead of waiting for the automatic check), then restarts.
+DIR="$HOME/tablet-hub"
+cd "$DIR" || exit 1
+echo "Checking GitHub for a newer hub…"
+if git pull --ff-only; then
+  curl -s -o /dev/null --max-time 5 -X POST http://127.0.0.1:8080/api/restart || (nohup "$DIR/start.sh" > /dev/null 2>&1 &)
+  echo "Up to date. The hub restarts in a moment."
+else
+  echo "Couldn't update (no internet, or files changed on the tablet). The hub keeps running as it is."
+fi
+sleep 4

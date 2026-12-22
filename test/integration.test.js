@@ -700,6 +700,8 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
   await t.test('Settings PIN: settings need it, everyday use does not, and it can be reset', async () => {
     const plug = 'kasa-50c7bf000013';
     assert.strictEqual((await j('GET', '/api/state')).security.pin, false);
+    const r0 = await j('POST', '/api/backups/download', { name: 'store-2026-01-01.json' });
+    assert.match(r0.error, /Set a PIN first/, 'no settings download until a PIN is set');
     // Too short a PIN
     assert.strictEqual((await j('POST', '/api/pin/set', { pin: '12' })).ok, false);
     let r = await j('POST', '/api/pin/set', { pin: '2468' });
@@ -739,6 +741,13 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.strictEqual(r.ok, false);
     assert.match(r.reply, /needs the PIN/);
     assert.deepStrictEqual(ec.map((c) => c.paused), before, 'voice did not turn it on');
+    // Nor through an automation, directly or by way of a test run; one about a light stays open to everyone
+    const sneaky = { name: 'x', when: { type: 'doorbell' }, do: [{ type: 'on', id: sam.id }] };
+    assert.strictEqual((await j('POST', '/api/rules', sneaky)).status, 403);
+    r = await j('POST', '/api/rules', { name: 'Porch', when: { type: 'doorbell' }, do: [{ type: 'on', id: 'wiz-a8bb50aa0011' }] });
+    assert.ok(r.ok, r.error);
+    assert.ok((await j('POST', '/api/rules/remove', { id: r.rule.id })).ok);
+    assert.strictEqual((await j('POST', '/api/backups/download', { name: 'store-2026-01-01.json' })).status, 403, 'a settings copy needs the PIN');
     // With the PIN it works (and schedules still run on their own)
     const tn = (await j('POST', '/api/pin/unlock', { pin: '2468' })).token;
     assert.ok((await j('POST', '/api/devices/' + sam.id + '/action', { action: 'power', value: true }, tn)).ok);

@@ -38,7 +38,7 @@
     return { log: evlog.slice(), at: Date.now(), state: st.state, error: st.error || null, heard: st.heard || null, wakeInfo: st.wakeInfo || null, mode: mode,
       probes: st.probes || 0, vadFloor: Math.round(vad.floor * 1000) / 1000, rate: sampleRate, ctx: ctx && ctx.state, blocks: blocks, lastBlockAgoMs: lastBlockAt ? Date.now() - lastBlockAt : null,
       micPeak: Math.round(agc.peak * 1000) / 1000, gain: Math.round(agc.gain * 10) / 10, sens: sens(), cloud: !!(cfg && cfg.cloud), cloudOk: cloudOk,
-      pico: !!pico, wakeRec: !!wakeRec, paused: !!paused, ua: navigator.userAgent.slice(0, 120) };
+      pico: !!pico, wakeRec: !!wakeRec, mic: micKind, paused: !!paused, ua: navigator.userAgent.slice(0, 120) };
   }
   function status() { return { state: st.state, error: st.error, heard: st.heard, mode: mode, wakeInfo: st.wakeInfo }; }
 
@@ -120,14 +120,11 @@
       sampleRate = ctx.sampleRate;
       makeGrammarRecogniser();
       source = ctx.createMediaStreamSource(stream);
-      node = ctx.createScriptProcessor(BLK, 1, 1);
-      node.onaudioprocess = function (ev) {
+      // Each block of microphone audio (its own copy, which this function may change).
+      var onBlock = function (copy) {
         lastBlockAt = Date.now(); blocks++;
-        if (tapFn) { var tdata = ev.inputBuffer.getChannelData(0); var tc = new Float32Array(tdata.length); tc.set(tdata); try { tapFn(tc, sampleRate); } catch (e) {} return; } // live conversation: the microphone goes to Nova instead
+        if (tapFn) { try { tapFn(new Float32Array(copy), sampleRate); } catch (e) {} return; } // live conversation: the microphone goes to Nova instead
         if (paused || Date.now() < muteUntil || !grammarRec) return;
-        var data = ev.inputBuffer.getChannelData(0);
-        var copy = new Float32Array(data.length);
-        copy.set(data);
         // Make it very sensitive: lift quiet speech to a good level (the louder the room, the less lift). Fast to turn down, slow to turn up.
         var pk = 0, i;
         for (i = 0; i < copy.length; i++) { var a = copy[i] < 0 ? -copy[i] : copy[i]; if (a > pk) pk = a; }
@@ -144,8 +141,12 @@
         if (wakeRec) try { wakeRec.acceptWaveformFloat(new Float32Array(copy), sampleRate); } catch (e) {}
         if (pico) feedPico(copy);
       };
+      return micNode(onBlock);
+    }).then(function (n) {
+      if (!ctx || !source) { try { n.disconnect(); } catch (e) {} return; } // stopped while it was starting
+      node = n;
       source.connect(node);
-      node.connect(ctx.destination); // ScriptProcessor only runs when connected; it outputs silence
+      node.connect(ctx.destination); // only runs when connected; it outputs silence
       // Browsers start audio suspended until the first touch.
       if (ctx.state === 'suspended') {
         var resume = function () { ctx.resume(); };
@@ -174,6 +175,27 @@
       setState('error', { error: msg });
       throw new Error(msg);
     });
+  }
+
+  // The microphone, block by block. On the wall tablet (opened at localhost, a secure page) an AudioWorklet does this on the
+  // audio thread, so nothing is lost while the page is busy. Elsewhere, or if that fails, the older ScriptProcessor does it.
+  var micKind = 'none';
+  function micNode(onBlock) {
+    var fallback = function (why) {
+      if (why) note('mic: worklet unavailable (' + why + '), using ScriptProcessor');
+      var sp = ctx.createScriptProcessor(BLK, 1, 1);
+      sp.onaudioprocess = function (ev) { var d = ev.inputBuffer.getChannelData(0), c = new Float32Array(d.length); c.set(d); onBlock(c); };
+      micKind = 'script';
+      return sp;
+    };
+    if (!ctx.audioWorklet || typeof window.AudioWorkletNode !== 'function') return Promise.resolve(fallback(''));
+    return ctx.audioWorklet.addModule('/mic-worklet.js').then(function () {
+      var w = new window.AudioWorkletNode(ctx, 'hub-mic', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], processorOptions: { size: BLK } });
+      w.port.onmessage = function (ev) { onBlock(ev.data); };
+      micKind = 'worklet';
+      note('mic: audio worklet');
+      return w;
+    }).catch(function (e) { return fallback((e && e.message) || String(e)); });
   }
 
   function makeGrammarRecogniser() {
@@ -277,7 +299,10 @@
       st.wakeInfo = 'Wake word engine is on'; if (cb.onState) try { cb.onState(status()); } catch (e) {}
     }, function (e) {
       picoLoading = false; pico = null;
-      st.wakeInfo = 'Wake word engine failed (' + ((e && e.message) || e) + '), using the built-in ear';
+      var why = String((e && e.message) || e);
+      // Picovoice's free keys stopped working after June 30, 2026: say so plainly instead of a cryptic error.
+      st.wakeInfo = /access ?key|activation|invalid|unauthori|401|403|limit/i.test(why) ? 'The Picovoice key no longer works (their free keys ended in June 2026), so the built-in ear is listening. Remove the key below.' : 'Wake word engine failed (' + why + '), using the built-in ear';
+      note('pico: ' + why.slice(0, 120));
       if (cb.onState) try { cb.onState(status()); } catch (e2) {}
     });
   }
@@ -585,7 +610,7 @@
     try { if (ctx) ctx.close(); } catch (e) {}
     try { if (model) model.terminate(); } catch (e) {}
     clearInterval(watch); wakeRec = null; if (pico) { try { pico.release(); } catch (e) {} pico = null; }
-    node = source = stream = ctx = model = grammarRec = freeRec = null;
+    node = source = stream = ctx = model = grammarRec = freeRec = null; micKind = 'none';
     started = false; mode = 'idle'; pending = null; clearTimeout(pendingTimer);
     setState('off');
   }

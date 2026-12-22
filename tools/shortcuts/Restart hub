@@ -1,0 +1,10 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# Termux:Widget button: restarts the hub (or starts it if it isn't running). Installed into ~/.shortcuts by keep-running.sh.
+DIR="$HOME/tablet-hub"
+if curl -s -o /dev/null --max-time 5 -X POST http://127.0.0.1:8080/api/restart; then
+  echo "Restarting the hub. It's back in about 20 seconds."
+else
+  (nohup "$DIR/start.sh" > /dev/null 2>&1 &)
+  echo "The hub wasn't running: starting it now."
+fi
+sleep 3

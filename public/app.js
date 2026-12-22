@@ -2236,6 +2236,99 @@
   var KIND_GROUPS = [['Needs setting up', function (d) { return !!d.needs; }], ['Lights', function (d) { return d.kind === 'light'; }], ['Plugs', function (d) { return d.kind === 'plug'; }],
     ['Heating and cooling', function (d) { return d.kind === 'climate' || d.kind === 'fan'; }], ['TV and speakers', function (d) { return d.kind === 'tv' || d.kind === 'speaker'; }],
     ['Cameras and security', function (d) { return d.kind === 'camera' || d.kind === 'security'; }], ['Wi-Fi and internet', function (d) { return d.kind === 'internet'; }]];
+  // ---------- Your own room photo, with the lights marked on it ----------
+  // Each marked device glows on the photo while it's on (in its colour, at its brightness); tapping the spot switches it.
+  function realRoom(r) { return r && r.id !== '*' && r.id !== '-' && r.id !== 'net'; }
+  function roomView(r) { var rv = (state.settings && state.settings.roomViews) || {}; return realRoom(r) ? rv[r.name] || null : null; }
+  function placeable(d) { return has(d, 'onoff') && d.kind !== 'camera' && d.kind !== 'internet'; }
+  function roomViewHtml(r) {
+    var v = roomView(r);
+    if (!v || !v.photo) return '';
+    var placing = state.rvPlace && state.rvPlace.room === r.name, spots = v.spots || {};
+    var lit = r.devs.filter(function (d) { return spots[d.id] && isOn(d); }).length;
+    var h = '<div class="rv' + (placing ? ' placing' : '') + (lit ? ' lit' : '') + '"><div class="rv-pic" data-rv-pic><img src="' + esc(v.photo) + '" alt="">';
+    r.devs.forEach(function (d) {
+      var sp = spots[d.id]; if (!sp) return;
+      var on = isOn(d), c = d.state && d.state.color && d.state.color !== '#ffffff' ? rgb(d.state.color) : [255, 196, 120];
+      var br = d.state && d.state.brightness != null ? Math.max(0.35, d.state.brightness / 100) : 1;
+      h += '<button class="rv-spot' + (on ? ' on' : '') + (placing && state.rvPlace.id === d.id ? ' sel' : '') + '" data-rv-spot="' + esc(d.id) + '" style="left:' + sp[0] + '%;top:' + sp[1] + '%;--glow:rgba(' + c.join(',') + ',' + (0.85 * br).toFixed(2) + ')" aria-label="' + esc(d.name) + '"><i></i>' + (placing ? '<span>' + esc(d.name) + '</span>' : '') + '</button>';
+    });
+    h += '</div>';
+    if (placing) {
+      h += '<div class="rv-help">Pick a light, then tap where it is on the photo. Tap <b>Done</b> when they\'re all placed.</div><div class="rv-picks">' +
+        r.devs.filter(placeable).map(function (d) { return '<button class="btn' + (state.rvPlace.id === d.id ? ' primary' : '') + '" data-rv-pick="' + esc(d.id) + '">' + (spots[d.id] ? '✓ ' : '') + esc(d.name) + '</button>'; }).join('') +
+        '</div><div class="row"><button class="btn primary" data-rv-done>Done</button>' + (state.rvPlace.id && spots[state.rvPlace.id] ? ' <button class="btn" data-rv-unplace>Take this one off the photo</button>' : '') + '</div>';
+    }
+    return h + '</div>';
+  }
+  function roomNow() { return roomList().filter(function (x) { return x.id === state.room; })[0]; }
+  // Shrinks the photo on the device (big phone photos are 5–10 MB) and sends it to the hub as a JPEG.
+  function uploadRoomPhoto(r, file) {
+    toast('Uploading the photo…');
+    var img = new Image(), url = URL.createObjectURL(file);
+    img.onload = function () {
+      var max = 1920, k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(function (blob) {
+        fetch('/api/rooms/photo?room=' + encodeURIComponent(r.name), { method: 'POST', body: blob }).then(function (x) { return x.json(); }).then(function (j) {
+          if (!j.ok) return toast(j.error || 'That didn\'t work', true);
+          state.settings.roomViews = state.settings.roomViews || {}; state.settings.roomViews[r.name] = j.view;
+          state.rvPlace = { room: r.name, id: (r.devs.filter(placeable)[0] || {}).id || null };
+          renderRooms(); toast('Now show me where each light is.');
+        }, function () { toast('Couldn\'t reach the hub', true); });
+      }, 'image/jpeg', 0.85);
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); toast('That file isn\'t a photo the browser can open', true); };
+    img.src = url;
+  }
+  function roomPhotoMenu(r) {
+    var v = roomView(r), old = document.getElementById('rvMenu'); if (old) old.remove();
+    var d = document.createElement('div'); d.id = 'rvMenu'; d.className = 'rv-menu';
+    d.innerHTML = '<div class="card"><h3>Photo of ' + esc(r.name) + '</h3><div class="sub">Take it from where you can see the lights, in landscape.</div>' +
+      '<label class="btn primary">' + (v ? 'Use a new photo' : 'Take or choose a photo') + '<input type="file" accept="image/*" id="rvFile" hidden></label>' +
+      (v ? '<button class="btn" data-rv-place>Place the lights</button><button class="btn danger" data-rv-remove>Remove the photo</button>' : '') +
+      '<button class="btn" data-rv-close>Cancel</button></div>';
+    document.body.appendChild(d);
+    d.addEventListener('change', function (e) { if (e.target.id === 'rvFile' && e.target.files[0]) { d.remove(); uploadRoomPhoto(r, e.target.files[0]); } });
+    d.addEventListener('click', function (e) {
+      if (e.target === d || e.target.closest('[data-rv-close]')) return d.remove();
+      if (e.target.closest('[data-rv-place]')) { d.remove(); state.rvPlace = { room: r.name, id: (r.devs.filter(placeable)[0] || {}).id || null }; return renderRooms(); }
+      if (e.target.closest('[data-rv-remove]')) {
+        d.remove();
+        api('POST', '/api/rooms/photo/remove', { room: r.name }).then(function () { delete state.settings.roomViews[r.name]; state.rvPlace = null; renderRooms(); }, fail);
+      }
+    });
+  }
+  function saveSpot(r, id, x, y) {
+    return api('POST', '/api/rooms/spot', { room: r.name, deviceId: id, x: x, y: y }).then(function (j) { state.settings.roomViews[r.name] = j.view; renderRooms(); }, fail);
+  }
+  $('roomsBody').addEventListener('click', function (e) {
+    var r = roomNow(), b;
+    if (!r) return;
+    if (e.target.closest('[data-rv-photo]')) return roomPhotoMenu(r);
+    if ((b = e.target.closest('[data-rv-pick]'))) { state.rvPlace.id = b.getAttribute('data-rv-pick'); return renderRooms(); }
+    if (e.target.closest('[data-rv-done]')) { state.rvPlace = null; return renderRooms(); }
+    if (e.target.closest('[data-rv-unplace]')) return saveSpot(r, state.rvPlace.id, null, null);
+    var placing = state.rvPlace && state.rvPlace.room === r.name;
+    if ((b = e.target.closest('[data-rv-spot]')) && !placing) {
+      var id = b.getAttribute('data-rv-spot'), d = state.devices[id];
+      if (d) act(id, 'toggle').catch(function () {});
+      return;
+    }
+    if (placing && (b = e.target.closest('[data-rv-pic]'))) {
+      if (e.target.closest('[data-rv-spot]')) { state.rvPlace.id = e.target.closest('[data-rv-spot]').getAttribute('data-rv-spot'); return renderRooms(); }
+      if (!state.rvPlace.id) return toast('Pick a light first', true);
+      var box = b.getBoundingClientRect(), x = (e.clientX - box.left) / box.width * 100, y = (e.clientY - box.top) / box.height * 100;
+      var cur = state.rvPlace.id, spots = (roomView(r) || {}).spots || {};
+      // Next, the first light not placed yet.
+      var next = r.devs.filter(function (d) { return placeable(d) && d.id !== cur && !spots[d.id]; })[0];
+      state.rvPlace.id = next ? next.id : cur;
+      return saveSpot(r, cur, x, y);
+    }
+  });
+
   function renderRooms() {
     var rooms = roomList(), h;
     var r = state.room && rooms.filter(function (x) { return x.id === state.room; })[0];
@@ -2270,6 +2363,7 @@
     h = '<div class="room-stage' + (r.id === 'net' ? ' net-room' : '') + '"' + (bg ? ' style="--rimg:url(\'' + bg.replace(/'/g, '%27') + '\')"' : '') + '><div class="rs-bg"></div><div class="rs-grid"><div class="rs-main">' +
       '<div class="rh-top"><button class="back-btn" data-room-back>‹ Home</button><span class="spacer"></span>' +
       (anyOn ? '<button class="btn" data-room-off style="margin-left:10px">Lights and plugs off</button>' : '') +
+      (realRoom(r) ? '<button class="btn" data-rv-photo style="margin-left:10px">' + (roomView(r) ? 'Room photo' : 'Add room photo') + '</button>' : '') +
       (r.id !== '*' && r.id !== '-' && r.id !== 'net' ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>' +
       '<h2 class="rh-title">' + esc(r.name) + '</h2><div class="stat-chips">' + chips + '</div>';
     var taken = {}, groups = [];
@@ -3057,6 +3151,194 @@
     mailBannerTimer = setTimeout(function () { b.className = 'mail-banner hidden'; }, 30000);
   }
 
+  // A message or call on Daniel's phone, sent by the hub phone app (core/phone.js). Shows the sender only, unless Settings → Phone
+  // says to show the text. Not shown on the phone itself (it already has the notification).
+  var phoneBannerTimer;
+  function phoneBanner(n) {
+    if (!n || window.HubApp) return;
+    var b = $('mailBanner'), call = n.kind === 'call';
+    var icon = call ? '<path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/>'
+      : '<path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/>';
+    b.innerHTML = '<span class="mb-ic"><svg viewBox="0 0 24 24">' + icon + '</svg></span>' +
+      '<span class="mb-txt"><b>' + (call ? 'Call from ' : 'Message from ') + esc(n.from) + '</b>' + (n.app ? '<span class="mb-from">' + esc(n.app) + '</span>' : '') +
+      (n.text ? '<span class="mb-subj">' + esc(n.text) + '</span>' : '') + '</span><button class="mb-x" data-mb-x aria-label="Dismiss">×</button>';
+    b.className = 'mail-banner';
+    b.onclick = function () { b.className = 'mail-banner hidden'; };
+    try { chirp(); } catch (e) {}
+    clearTimeout(phoneBannerTimer); clearTimeout(mailBannerTimer);
+    phoneBannerTimer = setTimeout(function () { b.className = 'mail-banner hidden'; }, call ? 45000 : 30000);
+  }
+  EXTRA_SET.phone = function () {
+    var P = state.phone || { show: 'sender', nightOff: true, recent: [] };
+    var h = '<h3>Messages from your phone</h3><div class="sub">When a text, WhatsApp, Messenger message or call comes in on your phone, the hub shows who it\'s from for 30 seconds. ' +
+      'Nothing is saved: the hub forgets them after two hours.</div>' +
+      '<label>On the wall show<select id="phoneShow">' + [['sender', 'Who it\'s from only'], ['text', 'Who it\'s from and the message'], ['off', 'Nothing (off)']].map(function (o) { return '<option value="' + o[0] + '"' + (P.show === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+      '<label class="check-inline"><input id="phoneNight" type="checkbox"' + (P.nightOff !== false ? ' checked' : '') + '> Quiet at night (during the night dimming hours)</label>';
+    if (window.HubApp && HubApp.noticeAccess) {
+      var on = false; try { on = !!HubApp.noticeAccess(); } catch (e) {}
+      h += '<h3>This phone</h3><div class="sub">' + (on ? '✓ This phone sends its messages and calls to the hub.' : 'Not on yet. Tap the button, find <b>Home</b> in the list and allow it.') + '</div>' +
+        '<div class="row"><button class="btn' + (on ? '' : ' primary') + '" data-phone-access>' + (on ? 'Notification access settings' : 'Turn on for this phone') + '</button></div>';
+    } else {
+      h += '<h3>Set up your phone</h3><div class="sub">Install the latest Home app on your phone, open the hub in it, then Settings ⚙ → Phone → <b>Turn on for this phone</b>.</div>';
+    }
+    var sc = (state.automation && state.automation.scenes) || [], picked = P.widget || sc.slice(0, 4).map(function (x) { return x.id; });
+    h += '<h3>Phone widget</h3><div class="sub">Long-press your phone\'s home screen → Widgets → <b>Home scenes</b>. Tick up to four scenes for it' + (P.widget ? '' : ' (until you choose, it shows the first four)') + '.</div>' +
+      (sc.length ? sc.map(function (x) { return '<label class="check-inline"><input type="checkbox" data-phone-widget="' + esc(x.id) + '"' + (picked.indexOf(x.id) >= 0 ? ' checked' : '') + '> ' + esc(x.name) + '</label>'; }).join('') : '<div class="muted small">No scenes yet: make one under Devices → Scenes and schedules.</div>');
+    var r = P.recent || [];
+    h += '<h3>Recent</h3>' + (r.length ? r.map(function (n) { return '<div class="set-row"><div><b>' + esc(n.from) + '</b> <span class="muted">' + esc(n.app || '') + ' · ' + esc(ago(n.at)) + '</span>' + (n.text ? '<div class="muted small">' + esc(n.text) + '</div>' : '') + '</div></div>'; }).join('') +
+      '<div class="row"><button class="btn" data-phone-clear>Clear</button></div>' : '<div class="muted small">Nothing yet.</div>');
+    return h;
+  };
+  $('setBody').addEventListener('change', function (e) {
+    var t = e.target;
+    if (t.hasAttribute && t.hasAttribute('data-phone-widget')) {
+      var ids = Array.prototype.slice.call($('setBody').querySelectorAll('[data-phone-widget]')).filter(function (c) { return c.checked; }).map(function (c) { return c.getAttribute('data-phone-widget'); });
+      if (ids.length > 4) { t.checked = false; return toast('Up to four scenes fit on the widget', true); }
+      api('POST', '/api/phone/settings', { widget: ids }).then(function (v) { state.phone = v; toast('Saved. The widget updates next time you open the Home app.'); }, fail);
+    }
+    if (t.id === 'phoneShow' || t.id === 'phoneNight') {
+      api('POST', '/api/phone/settings', t.id === 'phoneShow' ? { show: t.value } : { nightOff: t.checked }).then(function (v) { state.phone = v; toast('Saved'); }, fail);
+    }
+  });
+  $('setBody').addEventListener('click', function (e) {
+    if (e.target.closest('[data-phone-clear]')) api('POST', '/api/phone/clear', {}).then(function (v) { state.phone = v; renderSettings(); }, fail);
+    if (e.target.closest('[data-phone-access]') && window.HubApp) { try { HubApp.openNoticeAccess(); } catch (er) {} }
+  });
+
+  // ---------- Automations: "when this happens, do that" (core/rules.js) ----------
+  var WHEN_OPTS = [['doorbell', 'The doorbell rings'], ['motion', 'A camera sees motion'], ['on', 'A device turns on'], ['off', 'A device turns off']];
+  var DO_OPTS = [['on', 'Turn on'], ['off', 'Turn off'], ['pause', 'Pause'], ['scene', 'Run the scene']];
+  function ruleDevs(kind) {
+    var all = visibleDevices();
+    if (kind === 'doorbell') return all.filter(function (d) { return has(d, 'doorbell'); });
+    if (kind === 'motion') return all.filter(function (d) { return d.kind === 'camera'; });
+    if (kind === 'pause') return all.filter(function (d) { return d.kind === 'tv' || d.kind === 'speaker'; });
+    if (kind === 'scene') return ((state.automation && state.automation.scenes) || []).map(function (x) { return { id: x.id, name: x.name }; });
+    return all.filter(function (d) { return has(d, 'onoff') && d.kind !== 'internet'; });
+  }
+  function nameOf(id) { var d = state.devices[id]; if (d) return d.name; var sc = ((state.automation && state.automation.scenes) || []).filter(function (x) { return x.id === id; })[0]; return sc ? sc.name : 'a missing device'; }
+  function ruleSays(r) {
+    var w = r.when.type === 'doorbell' ? (r.when.id ? nameOf(r.when.id) + ' rings' : 'the doorbell rings') : r.when.type === 'motion' ? (r.when.id ? nameOf(r.when.id) + ' sees motion' : 'a camera sees motion') : nameOf(r.when.id) + ' turns ' + r.when.type;
+    var d = r.do.map(function (x) { return x.type === 'scene' ? 'run ' + nameOf(x.id) : (x.type === 'pause' ? 'pause ' : 'turn ' + x.type + ' ') + nameOf(x.id); }).join(', ');
+    return 'When ' + w + (r.night ? ' at night' : '') + ': ' + d;
+  }
+  function newRuleDraft() { return { name: '', when: { type: 'doorbell', id: '' }, do: [{ type: 'on', id: '' }], night: false }; }
+  EXTRA_SET.automations = function () {
+    var R = state.ruleDraft || (state.ruleDraft = newRuleDraft()), list = state.rules || [];
+    var h = '<h3>Automations</h3><div class="sub">Things the hub does by itself when something happens, like turning the porch light on when the doorbell rings. ' +
+      '"At night" means during the night dimming hours (Settings → Home screen).</div>' +
+      (list.length ? list.map(function (r) {
+        return '<div class="set-row"><div><b>' + esc(r.name) + '</b><div class="muted small">' + esc(ruleSays(r)) + '</div></div>' +
+          '<span><button class="btn" data-rule-try="' + esc(r.id) + '">Try it</button> <button class="btn" data-rule-edit="' + esc(r.id) + '">Change</button> <button class="btn danger" data-rule-rm="' + esc(r.id) + '">Remove</button></span></div>';
+      }).join('') : '<div class="muted small">None yet.</div>');
+    var whenDevs = ruleDevs(R.when.type), anyOk = R.when.type === 'doorbell' || R.when.type === 'motion';
+    h += '<h3 style="margin-top:16px">' + (R.id ? 'Change "' + esc(R.name) + '"' : 'New automation') + '</h3>' +
+      '<div class="field-grid"><label>Name<input id="ruleName" value="' + esc(R.name) + '" placeholder="Porch light for visitors" autocomplete="off" maxlength="40"></label>' +
+      '<label>When<select id="ruleWhen">' + WHEN_OPTS.map(function (o) { return opt(o[0], o[1], R.when.type); }).join('') + '</select></label>' +
+      '<label>Which<select id="ruleWhenId">' + (anyOk ? opt('', R.when.type === 'doorbell' ? 'Any doorbell' : 'Any camera', R.when.id) : '') + whenDevs.map(function (d) { return opt(d.id, d.name, R.when.id); }).join('') + '</select></label></div>' +
+      R.do.map(function (st, i) {
+        var targets = ruleDevs(st.type);
+        return '<div class="field-grid"><label>' + (i ? 'And' : 'Then') + '<select data-rule-dotype="' + i + '">' + DO_OPTS.map(function (o) { return opt(o[0], o[1], st.type); }).join('') + '</select></label>' +
+          '<label>&nbsp;<select data-rule-doid="' + i + '">' + opt('', 'Choose…', st.id) + targets.map(function (d) { return opt(d.id, d.name, st.id); }).join('') + '</select></label>' +
+          (R.do.length > 1 ? '<label>&nbsp;<button class="btn" data-rule-dorm="' + i + '">Remove</button></label>' : '') + '</div>';
+      }).join('') +
+      (R.do.length < 6 ? '<div class="row"><button class="btn" data-rule-doadd>+ Another step</button></div>' : '') +
+      '<label class="check-inline"><input id="ruleNight" type="checkbox"' + (R.night ? ' checked' : '') + '> Only at night</label>' +
+      '<div class="row"><button class="btn primary" data-rule-save>' + (R.id ? 'Save changes' : 'Save automation') + '</button>' + (R.id ? ' <button class="btn" data-rule-new>Cancel</button>' : '') + '</div>';
+    return h;
+  };
+  function readRuleForm() {
+    var R = state.ruleDraft, b = $('setBody');
+    if (!R || !$('ruleName')) return R;
+    R.name = $('ruleName').value; R.night = $('ruleNight').checked;
+    R.when = { type: $('ruleWhen').value, id: $('ruleWhenId').value };
+    R.do = R.do.map(function (st, i) { var t = b.querySelector('[data-rule-dotype="' + i + '"]'), d = b.querySelector('[data-rule-doid="' + i + '"]'); return { type: t ? t.value : st.type, id: d ? d.value : st.id }; });
+    return R;
+  }
+  $('setBody').addEventListener('change', function (e) {
+    var t = e.target;
+    if (state.setTab !== 'automations') return;
+    if (t.id === 'ruleWhen') { readRuleForm(); state.ruleDraft.when.id = ''; return renderSettings(); }
+    if (t.hasAttribute && t.hasAttribute('data-rule-dotype')) { readRuleForm(); state.ruleDraft.do[Number(t.getAttribute('data-rule-dotype'))].id = ''; return renderSettings(); }
+  });
+  $('setBody').addEventListener('click', function (e) {
+    if (state.setTab !== 'automations') return;
+    var b;
+    if (e.target.closest('[data-rule-doadd]')) { readRuleForm(); state.ruleDraft.do.push({ type: 'off', id: '' }); return renderSettings(); }
+    if ((b = e.target.closest('[data-rule-dorm]'))) { readRuleForm(); state.ruleDraft.do.splice(Number(b.getAttribute('data-rule-dorm')), 1); return renderSettings(); }
+    if (e.target.closest('[data-rule-new]')) { state.ruleDraft = newRuleDraft(); return renderSettings(); }
+    if ((b = e.target.closest('[data-rule-edit]'))) { var r = (state.rules || []).filter(function (x) { return x.id === b.getAttribute('data-rule-edit'); })[0]; if (r) { state.ruleDraft = JSON.parse(JSON.stringify(r)); renderSettings(); } return; }
+    if ((b = e.target.closest('[data-rule-rm]'))) return api('POST', '/api/rules/remove', { id: b.getAttribute('data-rule-rm') }).then(function (j) { state.rules = j.rules; renderSettings(); }, fail);
+    if ((b = e.target.closest('[data-rule-try]'))) return api('POST', '/api/rules/test', { id: b.getAttribute('data-rule-try') }).then(function (j) { toast(j.failed && j.failed.length ? 'Didn\'t work: ' + j.failed[0] : 'Done', j.failed && j.failed.length); }, fail);
+    if (e.target.closest('[data-rule-save]')) {
+      var R = readRuleForm();
+      if (R.do.some(function (st) { return !st.id; })) return toast('Choose a device or scene for each step', true);
+      return api('POST', '/api/rules', R).then(function (j) { state.rules = j.rules; state.ruleDraft = newRuleDraft(); toast('Saved'); renderSettings(); }, fail);
+    }
+  });
+
+  // ---------- Settings backups (core/backup.js): Settings → More ----------
+  function renderBackups() {
+    api('GET', '/api/backups').then(function (j) {
+      var el = $('backupList'); if (!el) return;
+      var l = j.backups || [];
+      el.innerHTML = l.length ? l.map(function (b) {
+        var d = new Date(b.day + 'T12:00:00');
+        return '<div class="set-row"><div><b>' + esc(d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })) + '</b> <span class="muted">' + Math.max(1, Math.round(b.size / 1024)) + ' KB</span></div>' +
+          '<span><button class="btn" data-backup-get="' + esc(b.name) + '">Download</button> <button class="btn" data-backup-restore="' + esc(b.name) + '">Restore</button></span></div>';
+      }).join('') : 'No copies yet. The first one is made a few minutes after the hub starts.';
+    }, function () {});
+  }
+  $('setBody').addEventListener('click', function (e) {
+    var b;
+    if (e.target.closest('[data-backup-now]')) return api('POST', '/api/backups/now').then(function () { toast('Copy made'); renderBackups(); }, fail);
+    if ((b = e.target.closest('[data-backup-get]'))) {
+      return api('POST', '/api/backups/download', { name: b.getAttribute('data-backup-get') }).then(function (j) {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([j.content], { type: 'application/json' }));
+        a.download = 'home-hub-' + j.name; document.body.appendChild(a); a.click();
+        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+        toast('Downloaded. It holds your keys and sign-ins, so keep it somewhere private.');
+      }, fail);
+    }
+    if ((b = e.target.closest('[data-backup-restore]'))) {
+      var nm = b.getAttribute('data-backup-restore');
+      if (!confirm('Put the settings back to how they were in this copy? Anything changed since then is undone, and the hub restarts.')) return;
+      return api('POST', '/api/backups/restore', { name: nm }).then(function () { toast('Restoring. The hub restarts in a few seconds.'); }, fail);
+    }
+  });
+
+  // ---------- Family message board (core/notes.js): sticky notes on the home screen ----------
+  function renderNotes() {
+    var el = $('homeNotes'); if (!el) return;
+    var list = state.notes || [];
+    el.innerHTML = list.slice(0, 6).map(function (n) {
+      return '<div class="note n-' + esc(n.colour || 'yellow') + '"><button class="note-x" data-note-x="' + esc(n.id) + '" aria-label="Done">×</button><div class="note-t">' + esc(n.text) + '</div>' +
+        '<div class="note-by">' + (n.from ? esc(n.from) + ' · ' : '') + esc(ago(n.at)) + '</div></div>';
+    }).join('') + '<button class="note-add" data-note-add>+ Note</button>';
+  }
+  function noteDialog() {
+    var old = document.getElementById('noteDlg'); if (old) old.remove();
+    var d = document.createElement('div'); d.id = 'noteDlg'; d.className = 'rv-menu';
+    d.innerHTML = '<div class="card"><h3>Leave a note</h3><textarea id="noteText" rows="3" maxlength="200" placeholder="Gone to netball, back at 5"></textarea>' +
+      '<input id="noteFrom" maxlength="30" placeholder="From (optional)" autocomplete="off">' +
+      '<div class="row"><button class="btn primary" data-note-save>Put it up</button> <button class="btn" data-note-cancel>Cancel</button></div></div>';
+    document.body.appendChild(d);
+    setTimeout(function () { $('noteText').focus(); }, 50);
+    d.addEventListener('click', function (e) {
+      if (e.target === d || e.target.closest('[data-note-cancel]')) return d.remove();
+      if (e.target.closest('[data-note-save]')) {
+        api('POST', '/api/notes', { text: $('noteText').value, from: $('noteFrom').value }).then(function (j) { state.notes = j.notes; renderNotes(); d.remove(); }, fail);
+      }
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var b;
+    if (e.target.closest('[data-note-add]')) return noteDialog();
+    if ((b = e.target.closest('[data-note-x]'))) api('POST', '/api/notes/remove', { id: b.getAttribute('data-note-x') }).then(function (j) { state.notes = j.notes; renderNotes(); }, fail);
+  });
+  setInterval(renderNotes, 60000); // keeps "5 min ago" current
+
   // ======================================================================
   // Shopping list (a Google Tasks list, the same one as on your phone)
   // ======================================================================
@@ -3354,7 +3636,7 @@
   // ======================================================================
   // Settings (tabbed)
   // ======================================================================
-  var SET_TABS = [['home', 'Home screen'], ['devices', 'Devices'], ['google', 'Google'], ['cameras', 'Cameras'], ['internet', 'Kids\' internet'], ['assistant', 'Assistant'], ['widgets', 'Widgets'], ['more', 'More']];
+  var SET_TABS = [['home', 'Home screen'], ['devices', 'Devices'], ['google', 'Google'], ['cameras', 'Cameras'], ['internet', 'Kids\' internet'], ['assistant', 'Assistant'], ['widgets', 'Widgets'], ['automations', 'Automations'], ['phone', 'Phone'], ['more', 'More']];
   function openSettings(tab) {
     closeSheets();
     openSettings2(tab); // Settings are open to everyone; only the Kids' internet tab asks for the PIN
@@ -3563,7 +3845,7 @@
         '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Wake the screen when spoken to</label>' +
         '<label style="margin-top:14px">Nova\'s voice (free Gemini voices need the Gemini key above)<select id="vVoice">' + [['Gemini voices (free)', [['gemini:Aoede', 'Aoede: breezy, bright woman'], ['gemini:Sulafat', 'Sulafat: warm woman'], ['gemini:Leda', 'Leda: youthful woman'], ['gemini:Zephyr', 'Zephyr: bright, lively'], ['gemini:Puck', 'Puck: upbeat man'], ['gemini:Charon', 'Charon: calm, informative man'], ['gemini:Kore', 'Kore: firm woman']]], ['Deepgram voices (needs the cloud speech key)', [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']]]].map(function (g) { return '<optgroup label="' + g[0] + '">' + g[1].map(function (o) { return '<option value="' + o[0] + '"' + ((V.ttsVoice || 'gemini:Aoede') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label>' +
         '<h3 style="margin-top:14px">Best wake word ("Hey ' + esc(V.name || 'Nova') + '")</h3>' +
-        '<div class="muted small">' + (V.pico ? '✓ Using the Picovoice wake-word engine, the same kind of engine smart speakers use.' : 'Optional but much more reliable. Free: sign in at console.picovoice.ai, copy your AccessKey, then under Porcupine create the wake word "Hey ' + esc(V.name || 'Nova') + '" (English, platform Web WASM) and download the .ppn file. Put both here.') + '</div>' +
+        '<div class="muted small">' + (V.pico ? 'A Picovoice key is saved. Picovoice\'s free keys stopped working after June 30, 2026: unless you pay for Picovoice, tap Remove so the built-in ear does the listening.' : 'Optional, and now paid only: Picovoice\'s free keys ended on June 30, 2026. The built-in ear listens without it. With a paid AccessKey from console.picovoice.ai, create the wake word "Hey ' + esc(V.name || 'Nova') + '" under Porcupine (English, platform Web WASM), download the .ppn file and put both here.') + '</div>' +
         '<label>Picovoice AccessKey<input id="vPicoKey" type="password" placeholder="' + (V.pico ? 'leave empty to keep it' : 'paste AccessKey') + '" autocomplete="off"></label>' +
         '<label>Wake word file (.ppn)<input id="vPpn" type="file" accept=".ppn"></label>' +
         '<div class="row"><button class="btn" data-save-pico>Save wake word</button>' + (V.pico ? ' <button class="btn" data-clear-pico>Remove</button>' : '') + '</div>' +
@@ -3594,6 +3876,8 @@
         '<div class="row"><button class="btn" data-restart-hub>Restart hub</button></div>' +
         '<h3>Hub Keeper</h3><p id="keeperLine" class="muted small">Checking…</p><div class="row"><button class="btn" data-keeper-open>Open Hub Keeper</button><button class="btn hidden" id="keeperBtn" data-keeper-install>Install Hub Keeper</button></div>' +
         '<label class="check-inline"><input id="nightRestart" type="checkbox"' + (s.nightRestart ? ' checked' : '') + '> Fresh start every night at 3:30 am (keeps a low-memory tablet quick)</label>' +
+        '<h3>Settings backups</h3><div class="sub">A copy of your devices, rooms, scenes, automations and sign-ins is kept every night (the last 7). Room photos aren\'t included.</div><div id="backupList" class="muted small">Checking…</div>' +
+        '<div class="row"><button class="btn" data-backup-now>Make a copy now</button></div>' +
         '<h3>Updates</h3><label class="check-inline"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
         '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
         '<p id="updLine" class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>' +
@@ -3605,6 +3889,7 @@
         el.textContent = 'Running ' + up + ' · hub memory ' + y.rss + ' MB' + (y.freeMB != null ? ' · tablet free memory ' + y.freeMB + ' MB' + (y.freeMB < 300 ? ' (low)' : '') : '');
       }, function () {});
       setTimeout(updLine, 0);
+      setTimeout(renderBackups, 0);
       // Hub Keeper (a small app on the tablet) restarts the hub within a minute if Android stops it. It answers on port 8090.
       fetch('http://' + location.hostname + ':8090/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (k) {
         if ($('keeperLine')) $('keeperLine').textContent = 'Running: ' + (k.message || 'ok') + '. It restarts the hub by itself if Android stops it.' + (k.v >= 2 ? '' : ' A newer version is available: tap Install Hub Keeper (it installs over this one).');
@@ -3998,6 +4283,8 @@
     return fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) {
       state.devices = {};
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
+      state.phone = s.phone || null;
+      state.rules = s.rules || []; state.notes = s.notes || []; renderNotes();
       state.timers = s.timers || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.scanSeenAt = Date.now(); state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {}; state.twinklyOthers = s.twinklyOthers || []; state.treeStatus = s.treeStatus || null;
       state.security = s.security || { pin: false };
@@ -4078,6 +4365,10 @@
       if ($('settings').className === 'sheet' && state.setTab === 'google' && !settingsTyping()) renderSettings();
     });
     on(es, 'mail', mailBanner);
+    on(es, 'phoneNotice', phoneBanner);
+    on(es, 'rules', function (l) { state.rules = l; if ($('settings').className === 'sheet' && state.setTab === 'automations' && !settingsTyping()) renderSettings(); });
+    on(es, 'notes', function (l) { state.notes = l; renderNotes(); });
+    on(es, 'phone', function (v) { state.phone = v; if ($('settings').className === 'sheet' && state.setTab === 'phone' && !settingsTyping()) renderSettings(); });
     on(es, 'live', function (l) { state.live = l; });
     on(es, 'doorbell', ring);
     on(es, 'motion', function (m) {

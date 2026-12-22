@@ -6,8 +6,8 @@ android {
         applicationId 'nz.jessups.hub'
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '1.1'
     }
     signingConfigs {
         // A fixed key (not a secret) so every new build installs over the old one.

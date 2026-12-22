@@ -26,6 +26,10 @@ fi
 EOF
 fi
 
+# Home-screen buttons for the Termux:Widget app (F-Droid): "Restart hub" and "Update hub".
+mkdir -p "$HOME/.shortcuts"
+for f in "$DIR/tools/shortcuts/"*; do [ -f "$f" ] && cp "$f" "$HOME/.shortcuts/" && chmod +x "$HOME/.shortcuts/$(basename "$f")"; done
+
 # Start it now.
 (nohup "$DIR/start.sh" > /dev/null 2>&1 &)
 sleep 3
