@@ -22,7 +22,7 @@ const WAIT_MS = Number(process.env.HUB_PIN_WAIT_MS || 30 * 1000);
 // a group's internet back on or touches its schedules.
 const LOCKED_ROUTES = [/^\/api\/accounts\/eero(\/|$)/];
 // Device actions that change the setup of the internet groups.
-const ADMIN_ACTIONS = ['saveGroup', 'moveClient', 'syncGroups', 'deleteGroup', 'showProfiles', 'guardNew'];
+const ADMIN_ACTIONS = ['saveGroup', 'moveClient', 'syncGroups', 'deleteGroup', 'showProfiles', 'guardNew', 'keepOnline'];
 
 const tokens = new Map(); // token -> expiry time
 let fails = 0;

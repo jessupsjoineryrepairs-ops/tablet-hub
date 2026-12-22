@@ -869,6 +869,26 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     await look();
     assert.deepStrictEqual([ec[wasThere].paused, await held()], [false, []], 'allowed, and it stays allowed');
     ec.splice(wasThere);
+    // A phone set to always stay online (needs the PIN) can't be blocked by anyone, leaves its group, and a block from elsewhere is lifted
+    {
+      const mac = ec[0].mac.toLowerCase(), keep = (on, token) => j('POST', '/api/devices/eero-account/action', { action: 'keepOnline', value: { mac, on } }, token);
+      const groupMacs = () => j('GET', '/api/state').then((x) => x.devices.find((d) => d.id === 'eero-account').state.groups.find((g) => 'eerogroup-' + g.id === sam.id));
+      const before = await groupMacs(); assert.ok(before.macs.includes(mac));
+      assert.strictEqual((await act('eero-account', 'keepOnline', { mac, on: true })).status, 403);
+      r = await keep(true, tk); assert.ok(r.ok, r.error);
+      assert.strictEqual(ec[0].paused, false);
+      assert.ok(!(await groupMacs()).macs.includes(mac));
+      assert.ok((await act('eero-account', 'pauseClient', { mac, paused: true })).error);
+      assert.ok((await act(sam.id, 'power', false)).ok);
+      assert.strictEqual(ec[0].paused, false, 'the group is blocked without it');
+      ec[0].paused = true; await look();
+      assert.strictEqual(ec[0].paused, false, 'blocked in the eero app: put back');
+      assert.ok((await j('POST', '/api/devices/eero-account/action', { action: 'saveGroup', value: { id: before.id, name: before.name, macs: before.macs } }, tk)).error);
+      assert.strictEqual((await act('eero-account', 'keepOnline', { mac, on: false })).status, 403, 'nor switched off without the PIN');
+      assert.ok((await keep(false, tk)).ok);
+      assert.ok((await j('POST', '/api/devices/eero-account/action', { action: 'saveGroup', value: { id: before.id, name: before.name, macs: before.macs } }, tk)).ok);
+      assert.ok((await act(sam.id, 'power', false)).ok);
+    }
     // With the PIN it works (and schedules still run on their own)
     assert.ok((await j('POST', '/api/devices/' + sam.id + '/action', { action: 'power', value: true }, tn)).ok);
     assert.strictEqual(ec[0].paused, false);
