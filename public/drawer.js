@@ -25,13 +25,22 @@
   };
 
   // In the Home app (android/app) the real websites open in a window on top of the hub, also while the tablet is pinned.
+  var android = /Android/i.test(navigator.userAgent);
   var SITES = {
-    youtube: ['YouTube', 'https://m.youtube.com/'], spotify: ['Spotify', 'https://open.spotify.com/'], google: ['Google', 'https://www.google.com/'],
+    youtube: ['YouTube', android ? 'https://m.youtube.com/' : 'https://www.youtube.com/'], spotify: ['Spotify', 'https://open.spotify.com/'], google: ['Google', 'https://www.google.com/'],
     maps: ['Maps', 'https://www.google.com/maps'], metservice: ['MetService', 'https://www.metservice.com/'], netflix: ['Netflix', 'https://www.netflix.com/'],
   };
   function homeApp() { try { return !!(window.HubApp && window.HubApp.openSite); } catch (e) { return false; } }
   function site(id, url, play) {
-    if (!homeApp() || !SITES[id]) return false;
+    if (!SITES[id]) return false;
+    if (!homeApp()) {
+      if (android) return false;
+      // A computer: the real site in its own window over the hub. Blocked (or not asked for by a click)? The hub's own page.
+      var w = Math.min(1200, screen.availWidth - 80), h = Math.min(800, screen.availHeight - 80);
+      var win = window.open(url || SITES[id][1], 'hub_' + id, 'popup,width=' + w + ',height=' + h + ',left=' + Math.round((screen.availWidth - w) / 2) + ',top=' + Math.round((screen.availHeight - h) / 2));
+      if (win) { close(); win.focus(); }
+      return !!win;
+    }
     close();
     window.HubApp.openSite(id, SITES[id][0], url || SITES[id][1], !!play);
     return true;
@@ -83,7 +92,6 @@
   // from Termux), then an Android link that opens the app or its Play Store page. Only a computer's browser gets the website.
   var PLAY = function (pkg) { return 'https://play.google.com/store/apps/details?id=' + pkg; };
   var LINKS = { maps: 'www.google.com/maps', youtube: 'www.youtube.com', spotify: 'open.spotify.com', netflix: 'www.netflix.com', google: 'www.google.com', metservice: 'www.metservice.com' };
-  var android = /Android/i.test(navigator.userAgent);
   function intentUrl(id) {
     var pkg = PACKAGES[id];
     return 'intent://' + LINKS[id] + '#Intent;scheme=https;package=' + pkg + ';S.browser_fallback_url=' + encodeURIComponent(PLAY(pkg)) + ';end';
