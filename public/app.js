@@ -4742,7 +4742,7 @@
       var ago = function (t) { if (!t) return 'not yet'; var s = Math.round((Date.now() - t) / 1000); return s < 90 ? s + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; };
       var e = $('updLine'); if (!e) return;
       e.innerHTML = 'Wall Tablet Hub ' + esc(state.version) + (u.commit ? ' · version <b>' + esc(u.commit) + '</b>' : '') + ' · running for ' + ago(u.startedAt).replace(' ago', '') +
-        (u.updatedAt ? ' · updated ' + ago(u.updatedAt) : '') + ' · last check ' + ago(u.checkedAt) +
+        (u.updatedAt ? ' · updated ' + ago(u.updatedAt) : '') + ' · last check ' + ago(u.checkedAt) + (u.auto && u.everyMin ? ' · looking every ' + (u.everyMin < 1 ? Math.round(u.everyMin * 60) + ' s' : u.everyMin + ' min') : '') +
         (u.checkOk === false ? '<br><b style="color:#d33">Can\'t get updates: ' + esc(u.error || 'unknown') + '</b>' : '') + (u.auto ? '' : '<br><b>Automatic updates are off.</b>');
     }, function () {});
   }

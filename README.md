@@ -464,7 +464,8 @@ HUB_DISCOVERY_TARGET=127.0.0.1 HUB_LOCAL_IP=127.0.0.1 node server.js
 
 ## How updates stay safe
 
-The hub updates itself from `main`, but never installs a version that doesn't start:
+The hub looks for changes on `main` every 15 minutes, and every 30 seconds for two hours after an update or a tap on *Check for
+updates now* (`core/updatepace.js`). It updates itself, but never installs a version that doesn't start:
 
 1. When `main` changes, it waits until `main` has been quiet for 2 minutes (a burst of merges causes one restart).
 2. It downloads the new version and starts it in a scratch folder on a spare port (`HUB_BOOT_CHECK=1`: empty data, no device or network activity). It must answer `/health`.
