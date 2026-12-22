@@ -110,13 +110,27 @@
     ytShown = cur ? cur.id : null;
     var q = $('ytQ') ? $('ytQ').value : (y.query || '');
     el.innerHTML = '<div class="page-head"><h2>YouTube</h2><button class="btn page-close" data-m-close="youtube">✕ Close</button></div>' +
-      '<div class="card"><div class="row"><input id="ytQ" class="search" placeholder="Search YouTube…" autocomplete="off" value="' + esc(q) + '"><button class="btn primary" data-yt-search>Search</button></div></div>' +
-      (cur ? '<div class="card yt-box" style="margin-top:14px"><div class="yt-frame"><iframe id="ytPlayer" src="https://www.youtube.com/embed/' + esc(cur.id) + '?autoplay=1&playsinline=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>' +
+      '<div class="card"><div class="row sp-find"><input id="ytQ" class="search" placeholder="Search YouTube…" autocomplete="off" value="' + esc(q) + '"><button class="btn primary" data-yt-search>Search</button></div></div>' +
+      (cur ? '<div class="card yt-box" style="margin-top:14px"><div class="yt-frame"><iframe id="ytPlayer" src="https://www.youtube.com/embed/' + esc(cur.id) + '?autoplay=1&playsinline=1&rel=0&enablejsapi=1&origin=' + encodeURIComponent(location.origin) + '" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>' +
         '<div class="yt-meta"><b>' + esc(cur.title) + '</b><span class="muted"> ' + esc(cur.channel) + '</span>' +
         '<span style="margin-left:auto"><button class="btn" data-yt-stop>Stop video</button></span></div></div>' : '') +
       '<div id="ytList"></div>';
     drawYoutubeList();
   }
+  // Some videos may only be watched on YouTube itself: the player says so, and the next one in the list plays instead.
+  var ytBad = {};
+  window.addEventListener('message', function (e) {
+    var f = $('ytPlayer'), cur = M.youtube.current;
+    if (!f || !cur || e.origin !== 'https://www.youtube.com' || e.source !== f.contentWindow) return;
+    var m; try { m = JSON.parse(e.data); } catch (x) { return; }
+    if (m.event !== 'onError' || ytBad[cur.id]) return;
+    ytBad[cur.id] = 1;
+    var next = (M.youtube.results || []).filter(function (v) { return !ytBad[v.id]; })[0];
+    if (Object.keys(ytBad).length > 4 || !next) return U.toast('YouTube won\'t let these play here. Try another search.', true);
+    U.toast('YouTube won\'t let that one play here. Trying the next one…');
+    call('youtube-play', { id: next.id });
+  });
+  setInterval(function () { var f = $('ytPlayer'); if (f && f.contentWindow) f.contentWindow.postMessage('{"event":"listening","id":1,"channel":"widget"}', 'https://www.youtube.com'); }, 1000);
   function drawYoutubeList() {
     var l = $('ytList'); if (!l) return;
     var r = M.youtube.results || [];
@@ -201,8 +215,8 @@
   window.addEventListener('load', function () {
     if (!window.HubApps) return;
     // Ready to play in here: the hub's own Spotify page, at once. Otherwise the Spotify app.
-    HubApps.register('spotify', Object.assign({}, HubApps.tile('spotify'), { open: function () { HubApps.close(); if (M.spotify.here && U.onTablet()) U.go('music'); else HubApps.native('spotify'); } }));
-    HubApps.register('netflix', { title: 'Netflix', icon: 'N', color: '#e50914', open: function () { HubApps.close(); tileOpen('netflix'); } });
+    HubApps.register('spotify', Object.assign({}, HubApps.tile('spotify'), { open: function () { HubApps.close(); if (HubApps.site('spotify')) return; if (M.spotify.here && U.onTablet()) U.go('music'); else HubApps.native('spotify'); } }));
+    HubApps.register('netflix', { title: 'Netflix', icon: 'N', color: '#e50914', open: function () { HubApps.close(); if (!HubApps.site('netflix')) tileOpen('netflix'); } });
     HubApps.register('speakers', { title: 'Speakers', icon: '🔊', color: '#607d8b', open: function () { HubApps.close(); document.getElementById('settingsBtn').click(); U.state.setTab = 'speakers'; U.renderSettings(); } });
   });
 
@@ -225,7 +239,14 @@
     if (s.className === 'sheet' && (U.state.setTab === 'music' || U.state.setTab === 'speakers') && !U.settingsTyping()) U.renderSettings();
   }
   U.on('media', apply);
-  U.on('mediaShow', function (m) { if (m && m.page) U.go(m.page); });
+  U.on('mediaShow', function (m) {
+    if (!m || !m.page) return;
+    var A = window.HubApps, inApp = A && A.homeApp() && U.onTablet();
+    if (m.page === 'close') { if (inApp) window.HubApp.closeSite(); return; }
+    // In the Home app: the real YouTube or Spotify in its window (unless the hub's own Spotify player is the one playing).
+    if (inApp && !(m.page === 'music' && M.spotify.here) && A.site(m.page === 'music' ? 'spotify' : m.page, m.url, m.play)) return;
+    if (document.getElementById('pg-' + m.page)) U.go(m.page);
+  });
   U.on('hello', load);
   function load() { return fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) { if (s.media) apply(s.media); }).catch(function () {}); }
   load();
@@ -247,7 +268,7 @@
     if (t.hasAttribute('data-m-find')) { P.q = $('musicQ').value.trim(); if (!P.q) return; $('musicQ').blur(); return api('POST', '/api/media/find', { query: P.q }).then(function (r) { P.found = r.items || []; drawList(); }, function (e) { U.toast(e.message, true); }); }
     if (t.hasAttribute('data-m-lib')) { P.found = null; P.q = ''; $('musicQ').value = ''; return drawList(); }
     if (t.hasAttribute('data-m-uri')) { t.style.opacity = '.5'; return call('play-uri', { uri: t.getAttribute('data-m-uri') }).then(function () { t.style.opacity = ''; $('pg-music').scrollTop = 0; }); }
-    if (t.hasAttribute('data-yt-search')) { var yq = $('ytQ').value.trim(); if (yq) call('youtube-search', { query: yq }); return; }
+    if (t.hasAttribute('data-yt-search')) { var yq = $('ytQ').value.trim(); if (yq) { ytBad = {}; $('ytQ').blur(); $('ytList').innerHTML = '<div class="empty" style="padding:30px">Searching…</div>'; call('youtube-search', { query: yq }).then(drawYoutubeList); } return; }
     if (t.hasAttribute('data-yt-id')) return call('youtube-play', { id: t.getAttribute('data-yt-id') });
     if (t.hasAttribute('data-yt-stop')) return call('control', { action: 'youtube-stop' });
     if (t.hasAttribute('data-m-close')) { if (t.getAttribute('data-m-close') === 'youtube' && M.youtube.current) call('control', { action: 'youtube-stop' }); return U.go('home'); } // music keeps playing

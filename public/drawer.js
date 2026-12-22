@@ -10,9 +10,9 @@
   var BUILTIN = {
     // Tiles stay inside the hub where they can: YouTube and Music open the hub's own pages, Google and Maps open inside the
     // hub when Google allows it. Netflix (and anything a site won't let be shown in a page) opens the real Android app.
-    youtube: { site: 'youtube', title: 'YouTube', icon: '▶', logo: '/youtube.svg', color: '#e53935', open: function () { close(); if (!hubPage('youtube')) launch('youtube'); } },
+    youtube: { site: 'youtube', title: 'YouTube', icon: '▶', logo: '/youtube.svg', color: '#e53935', open: function () { close(); if (site('youtube')) return; var here = function () { if (!hubPage('youtube')) launch('youtube'); }; if (onTablet()) offerApp('youtube', here); else here(); } },
     spotify: { site: 'spotify', title: 'Spotify', icon: '♫', logo: '/spotify.svg', color: '#1db954', open: function () { close(); nativeLaunch('spotify'); } },
-    google: { site: 'google', title: 'Google', icon: 'G', logo: '/google.svg', color: '#4285f4', open: function () { close(); if (android) frame('Google', 'https://www.google.com/webhp?igu=1'); else nativeLaunch('google'); } },
+    google: { site: 'google', title: 'Google', icon: 'G', logo: '/google.svg', color: '#4285f4', open: function () { close(); if (site('google')) return; if (android) frame('Google', 'https://www.google.com/webhp?igu=1'); else nativeLaunch('google'); } },
     maps: { site: 'maps', title: 'Maps', icon: '⌖', logo: '/maps.svg', color: '#34a853', open: function () { mapsInHub(); } },
     metservice: { site: 'metservice', title: 'MetService', icon: '☁', color: '#0072bc', open: function () { launch('metservice'); } },
     netflix: { site: 'netflix', title: 'Netflix', icon: 'N', color: '#e50914', open: function () { launch('netflix'); } },
@@ -23,6 +23,52 @@
     clock: { title: 'Big clock', icon: '◷', color: '#3949ab', open: function () { app('', clockHtml(), clockInit, 'clock'); } },
     light: { title: 'Screen light', icon: '☀', color: '#9e9e9e', open: function () { app('', '<div class="app-light"></div>', null, 'light'); } },
   };
+
+  // In the Home app (android/app) the real websites open in a window on top of the hub, also while the tablet is pinned.
+  var SITES = {
+    youtube: ['YouTube', 'https://m.youtube.com/'], spotify: ['Spotify', 'https://open.spotify.com/'], google: ['Google', 'https://www.google.com/'],
+    maps: ['Maps', 'https://www.google.com/maps'], metservice: ['MetService', 'https://www.metservice.com/'], netflix: ['Netflix', 'https://www.netflix.com/'],
+  };
+  function homeApp() { try { return !!(window.HubApp && window.HubApp.openSite); } catch (e) { return false; } }
+  function site(id, url, play) {
+    if (!homeApp() || !SITES[id]) return false;
+    close();
+    window.HubApp.openSite(id, SITES[id][0], url || SITES[id][1], !!play);
+    return true;
+  }
+  function onTablet() { return /^(localhost|127\.0\.0\.1)$/.test(location.hostname); }
+  window.addEventListener('load', function () {
+    if (!onTablet()) return;
+    fetch('/api/media/windows', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on: homeApp() }) }).catch(function () {});
+    try {
+      if (!homeApp()) {
+        var mine = {}; for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (/^hub/.test(k) && k !== 'hubFs') mine[k] = localStorage.getItem(k); }
+        fetch('/api/screen-choices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ choices: mine }) }).catch(function () {});
+      } else if (!localStorage.getItem('hubMoved')) {
+        fetch('/api/screen-choices').then(function (r) { return r.json(); }).then(function (j) {
+          var c = j.choices || {}, n = Object.keys(c); n.forEach(function (k) { localStorage.setItem(k, c[k]); });
+          localStorage.setItem('hubMoved', '1'); if (n.length) location.reload();
+        }).catch(function () {});
+      }
+    } catch (e) { /* storage off */ }
+    if (homeApp()) setTimeout(function () { ['youtube', 'spotify'].forEach(function (id) { window.HubApp.preloadSite(id, SITES[id][1]); }); }, 12000); // ready before the first tap
+  });
+  // Still in Chrome on the tablet: a one-off install brings the real thing.
+  function offerApp(id, simple) {
+    app(SITES[id][0], '<div class="app-center offer"><h2>Get the real ' + SITES[id][0] + ' here</h2><p>Install the Home app once. Then YouTube, Spotify, Google, Maps and Netflix open in a window on top of the hub, with a Close button, even while the tablet is pinned.</p>' +
+      '<ol><li>Unpin the hub first, so Android can show its installer.</li><li>Tap <b>Install the Home app</b>, then <b>Install</b>.</li><li>Open the new app called <b>Home</b>, and pin that one instead of Chrome.</li></ol>' +
+      '<p id="offerSay" class="sub"></p><div class="offer-btns"><button class="btn primary big" id="offerGo">Install the Home app</button><button class="btn big" id="offerNo">Not now</button></div></div>', function (body) {
+      var say = body.querySelector('#offerSay'), go = body.querySelector('#offerGo');
+      var ask = function (m) { return fetch('/api/hubapp/install', m === 'POST' ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' } : {}).then(function (r) { return r.json(); }); };
+      go.onclick = function () {
+        go.disabled = true;
+        var left = 60, step = function (r) { say.textContent = r.message || ''; if (r.state === 'working' && --left > 0) setTimeout(function () { ask().then(step, bad); }, 1500); else go.disabled = false; };
+        var bad = function () { say.textContent = 'The hub did not answer. Try again in a minute.'; go.disabled = false; };
+        ask('POST').then(step, bad);
+      };
+      body.querySelector('#offerNo').onclick = function () { closeApp(); simple(); };
+    });
+  }
 
   function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
@@ -48,6 +94,7 @@
   var known = {}; // asked ahead of time, so a tap opens at once
   function launch(id) {
     close();
+    if (site(id)) return;
     if (known[id]) return known[id].frame ? frame(BUILTIN[id].title, known[id].url) : nativeLaunch(id);
     if (!SITE_ID[id] || !android) return nativeLaunch(id);
     fetch('/api/app/frameable?id=' + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (j) {
@@ -70,6 +117,7 @@
   // Google Maps inside the hub: Google's embeddable map with a search box.
   function mapsInHub() {
     close();
+    if (site('maps')) return;
     var q = (function () { try { return localStorage.getItem('hubMapsQ') || ''; } catch (e) { return ''; } })() || 'New Zealand';
     var src = function (x) { return 'https://maps.google.com/maps?output=embed&q=' + encodeURIComponent(x); };
     app('Maps', '<div class="maps-bar"><input id="mapsQ" placeholder="Search a place or address" value="' + esc(q) + '" enterkeyhint="search" autocomplete="off">' +
@@ -84,6 +132,7 @@
     if (bar) bar.querySelector('.app-close').textContent = '✕ Close';
   }
   function nativeLaunch(id) {
+    if (site(id)) return;
     var pkg = PACKAGES[id];
     try { if (window.fully && window.fully.startApplication && pkg) return window.fully.startApplication(pkg); } catch (e) {}
     if (!android) return window.open(HOME_DEFAULT_URL[id], '_blank');
@@ -95,7 +144,7 @@
         .then(function (j) {
           if (j.ok) return;
           // Android won't open another app while the hub is pinned: use the hub's own version, which closes back to the hub.
-          if (j.reason === 'pinned' && id === 'spotify' && hubPage('music')) return;
+          if (j.reason === 'pinned' && id === 'spotify') return offerApp('spotify', function () { hubPage('music'); });
           if (j.reason === 'pinned' && id === 'youtube' && hubPage('youtube')) return;
           if (j.reason === 'pinned' && id === 'google') return frame('Google', 'https://www.google.com/webhp?igu=1');
           if (j.reason === 'pinned') return window.HubUI && window.HubUI.toast('The hub is pinned to the screen. Unpin it first, then other apps can open.', true);
@@ -286,6 +335,6 @@
 
   window.HubApps = {
     register: function (id, tile) { registry[id] = tile; },
-    open: open, close: close, native: nativeLaunch, tile: function (id) { return BUILTIN[id]; },
+    open: open, close: close, site: site, homeApp: homeApp, native: nativeLaunch, tile: function (id) { return BUILTIN[id]; },
   };
 })();
