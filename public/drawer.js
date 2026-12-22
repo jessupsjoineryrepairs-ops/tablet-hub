@@ -11,7 +11,7 @@
     // Tiles stay inside the hub where they can: YouTube and Music open the hub's own pages, Google and Maps open inside the
     // hub when Google allows it. Netflix (and anything a site won't let be shown in a page) opens the real Android app.
     youtube: { site: 'youtube', title: 'YouTube', icon: '▶', color: '#e53935', open: function () { close(); if (!hubPage('youtube')) launch('youtube'); } },
-    spotify: { site: 'spotify', title: 'Spotify', icon: '♫', color: '#1db954', open: function () { close(); nativeLaunch('spotify'); } },
+    spotify: { site: 'spotify', title: 'Spotify', icon: '♫', logo: '/spotify.svg', color: '#1db954', open: function () { close(); nativeLaunch('spotify'); } },
     google: { site: 'google', title: 'Google', icon: 'G', color: '#4285f4', open: function () { launch('google'); } },
     maps: { site: 'maps', title: 'Maps', icon: '⌖', color: '#34a853', open: function () { mapsInHub(); } },
     metservice: { site: 'metservice', title: 'MetService', icon: '☁', color: '#0072bc', open: function () { launch('metservice'); } },
@@ -114,7 +114,7 @@
   }
   function open() {
     $grid().innerHTML = tiles().map(function (x) {
-      return '<button class="drawer-tile" data-app="' + esc(x.id) + '"><span class="ico" style="background:' + esc(x.t.color || '#2b86cf') + '">' + esc(x.t.icon || '•') + '</span><span>' + esc(x.t.title) + '</span></button>';
+      return '<button class="drawer-tile" data-app="' + esc(x.id) + '"><span class="ico" style="background:' + esc(x.t.color || '#2b86cf') + '">' + esc(x.t.icon || '•') + (x.t.logo ? '<img src="' + esc(x.t.logo) + '" alt="">' : '') + '</span><span>' + esc(x.t.title) + '</span></button>';
     }).join('');
     drawer.className = 'drawer';
   }
