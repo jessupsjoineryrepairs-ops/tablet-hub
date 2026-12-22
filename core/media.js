@@ -59,6 +59,7 @@ function match(text) {
     return { kind: 'play', query: q, service, device };
   }
   if ((m = /^(?:open|launch|start|put on|turn on|go to)\s+(netflix|disney ?plus|disney\+|prime video|amazon prime(?: video)?)(?:\s+on\s+(?:the\s+|my\s+)?(.+?))?(?:\s+please)?$/.exec(s))) return { kind: 'app', app: m[1], device: m[2] || null };
+  if (/^(?:close|exit|shut)\s+(?:the\s+|down\s+)?(?:spotify|you ?tube|netflix|google|(?:google )?maps|met ?service|app|window)$/.test(s)) return { kind: 'close' };
   if ((m = /^(?:open|show|go to|switch to)\s+(?:the\s+)?(spotify|you ?tube|music)$/.exec(s))) return { kind: 'open', service: m[1] === 'music' ? 'spotify' : m[1].replace(' ', '') };
   if ((m = /^(?:turn off|stop|close)\s+(?:the\s+)?you ?tube$/.exec(s))) return { kind: 'control', action: 'youtube-stop' };
   // Bare controls only count when music is on (the caller checks); "pause the speaker" etc. stay with the devices.
@@ -81,6 +82,7 @@ class Media extends EventEmitter {
     this.error = null;
     this.devices = [];
     this.player = null; // Spotify's id for the player inside the hub's own page on the tablet (public/media.js)
+    this.windows = false; // the tablet shows the hub in the Home app, which can open the real sites in a window on top
     this.youtube = { current: null, results: [], query: '', error: null };
     this.pollTimer = null;
     this.lastAsk = 0;
@@ -378,7 +380,8 @@ class Media extends EventEmitter {
     query = String(query || '').trim().slice(0, 120);
     if (!query) throw plain('What should I search YouTube for?');
     const r = await net.request('GET', YT_SEARCH() + '?' + form({ search_query: query, hl: 'en' }), {
-      timeout: 10000, headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36', 'Accept-Language': 'en' },
+      // As a computer: a phone or tablet is sent on to m.youtube.com, whose page is written differently.
+      timeout: 12000, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36', 'Accept-Language': 'en', 'Accept-Encoding': 'gzip', Cookie: 'SOCS=CAI' },
     });
     if (r.status !== 200) throw plain('YouTube didn\'t answer (' + r.status + ').');
     const m = /var ytInitialData = (\{.+?\});<\/script>/s.exec(r.body);
@@ -424,7 +427,7 @@ class Media extends EventEmitter {
     const m = typeof text === 'string' ? match(text) : text;
     if (!m) return null;
     const r = await this._handle(m, opts);
-    if (r && r.show) this.emit('show', r.show);
+    if (r && r.show) this.emit('show', r.show, r.url ? { url: r.url, play: !!r.play } : undefined);
     return r;
   }
 
@@ -435,6 +438,8 @@ class Media extends EventEmitter {
       if (m.action !== 'youtube-stop' && m.action !== 'whats-playing' && !this.signedIn()) return null;
       return { reply: await this.control(m.action) };
     }
+    if (m.kind === 'close') return this.windows ? { reply: 'Closed.', show: 'close' } : null;
+    if (m.kind === 'app' && !m.device && this.windows && /^(netflix|spotify|youtube)$/.test(m.app)) return { reply: 'Opening ' + require('./apps').APPS[m.app].name + '.', show: m.app };
     if (m.kind === 'app') {
       const id = require('./apps').appId(m.app);
       if (!id) return null;
@@ -460,7 +465,7 @@ class Media extends EventEmitter {
       const how = await require('./apps').launch(id);
       return { reply: how === 'store' ? a.name + ' isn\'t on this tablet yet, so I\'ve opened its page in the Play Store. Tap Install.' : 'Opening ' + a.name + '.' };
     }
-    if (m.kind === 'open' && m.service === 'spotify' && !this.player) {
+    if (m.kind === 'open' && m.service === 'spotify' && !this.player && !this.windows) {
       try { await require('./apps').launch('spotify', true); return { reply: 'Opening Spotify.' }; } catch (e) { /* pinned or not there: the hub's own music page */ }
     }
     if (m.kind === 'open') return { reply: m.service === 'youtube' ? 'Here\'s YouTube.' : 'Here\'s Spotify.', show: m.service === 'youtube' ? 'youtube' : 'music' };
@@ -470,6 +475,11 @@ class Media extends EventEmitter {
       if (r) return r;
     }
     if (m.device) throw plain('I can\'t send YouTube to ' + m.device + ' from here. Use the cast button in the YouTube app.');
+    if (this.windows) { // YouTube itself, on that video
+      const l = await this.searchYoutube(m.query);
+      if (!l.length) throw plain('I couldn\'t find "' + m.query + '" on YouTube.');
+      return { reply: 'Playing ' + l[0].title + ' on YouTube.', show: 'youtube', url: 'https://m.youtube.com/watch?v=' + l[0].id };
+    }
     const v = await this.playYoutube(m.query);
     return { reply: 'Playing ' + v.title + ' on YouTube.', show: 'youtube' };
   }
@@ -488,6 +498,7 @@ class Media extends EventEmitter {
         return { reply: 'Playing ' + r.said + ' on Spotify.', show: open ? undefined : 'music' };
       } catch (e) { err = e; if (m.device) throw e; }
     }
+    if (this.windows) return { reply: 'Opening Spotify for ' + m.query + '.', show: 'spotify', url: 'https://open.spotify.com/search/' + encodeURIComponent(m.query), play: true };
     try { await apps.playSearch(m.query); if (err) console.warn('[media] asked the Spotify app instead: ' + err.message); return { reply: 'Opening Spotify for ' + m.query + '.' }; } catch (e) {
       if (e.pinned) throw plain(e.message);
       if (err) throw err;
@@ -540,12 +551,13 @@ class Media extends EventEmitter {
       try { res.setHeader('Cache-Control', 'no-store'); send(res, 200, { ok: true, token: await this._bearer() }); } catch (e) { send(res, 400, { ok: false, error: e.message }); }
       return true;
     }
-    const m = /^\/api\/media\/(player|library|find|play-uri|settings|signin|signout|control|play|youtube-search|youtube-play|refresh|device)$/.exec(p);
+    const m = /^\/api\/media\/(windows|player|library|find|play-uri|settings|signin|signout|control|play|youtube-search|youtube-play|refresh|device)$/.exec(p);
     if (!m || req.method !== 'POST') return false;
     const body = await readBody(req);
     try {
       let out = {};
       switch (m[1]) {
+        case 'windows': this.windows = !!body.on; break;
         case 'player': this.setPlayer(body.id); break;
         case 'library': out.items = await this.library(); break;
         case 'find': out.items = await this.find(body.query); break;

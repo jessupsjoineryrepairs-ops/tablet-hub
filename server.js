@@ -211,7 +211,7 @@ phone.on('notice', (n) => broadcast('phoneNotice', n));
 phone.on('change', (v) => broadcast('phone', v));
 voice.on('said', (v) => broadcast('voice', v));
 media.on('change', (v) => broadcast('media', v));
-media.on('show', (page) => broadcast('mediaShow', { page }));
+media.on('show', (page, extra) => broadcast('mediaShow', Object.assign({ page }, extra)));
 timers.on('change', (l) => broadcast('timers', l));
 const hubSound = require('./core/hubsound');
 hubSound.prepare();
@@ -410,6 +410,31 @@ const server = http.createServer(async (req, res) => {
         } catch (e) { Object.assign(KEEPER, { state: 'failed', message: 'Could not open the installer: ' + String(e.message).slice(0, 100) + ' (needs the Termux:API app and package)' }); }
       })();
       return send(res, 200, KEEPER);
+    }
+    // This screen's own choices (microphone setting, notes…) live in the browser. Kept here too, so the Home app starts with what Chrome had.
+    if (p === '/api/screen-choices' && /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '')) {
+      const db = store.load();
+      if (req.method === 'GET') return send(res, 200, { ok: true, choices: db.screenChoices || {} });
+      if (req.method === 'POST') {
+        const c = (await readBody(req)).choices || {}, out = {};
+        Object.keys(c).slice(0, 40).forEach((k) => { if (/^hub\w{1,30}$/.test(k) && String(c[k]).length < 20000) out[k] = String(c[k]); });
+        if (JSON.stringify(out) !== JSON.stringify(db.screenChoices)) { db.screenChoices = out; store.save(); }
+        return send(res, 200, { ok: true });
+      }
+    }
+    if (p === '/api/hubapp/install' && (req.method === 'GET' || req.method === 'POST')) {
+      // The Home app for this tablet (android/app): the hub full screen, with the real YouTube, Spotify… in a window on top.
+      if (req.method === 'GET' || HUBAPP.state === 'working') return send(res, 200, HUBAPP);
+      Object.assign(HUBAPP, { state: 'working', message: 'Downloading the Home app…' });
+      const apk = path.join(require('os').homedir(), 'hub.apk');
+      (async () => {
+        try { await run('curl', ['-L', '-f', '-s', '-o', apk, 'https://github.com/jessupsjoineryrepairs-ops/tablet-hub/releases/download/phone-app/hub.apk'], { timeout: 180000 }); } catch (e) { return Object.assign(HUBAPP, { state: 'failed', message: 'The download failed. Check the Wi-Fi and try again.' }); }
+        try {
+          await run('termux-open', ['--view', '--content-type', 'application/vnd.android.package-archive', apk], { timeout: 30000 });
+          Object.assign(HUBAPP, { state: 'done', message: 'Tap Install on the Android screen that opened. If nothing opened, unpin the hub and try again.' });
+        } catch (e) { Object.assign(HUBAPP, { state: 'failed', message: 'Could not open the installer. Unpin the hub and try again.' }); }
+      })();
+      return send(res, 200, HUBAPP);
     }
     // Settings backups. Listing and making a copy are open; downloading or restoring one needs the Settings PIN (if set),
     // because a copy holds the hub's keys and sign-ins.
@@ -978,6 +1003,7 @@ function updateStatus() {
 // 3. Only then switch the real copy over and restart. The old copy keeps serving the whole time, so a broken version
 //    never takes the wall screen down. A version that fails is remembered (.bad-sha) and skipped until the next one.
 const STAGE_DIR = path.join(__dirname, '..', '.tablet-hub-stage');
+const HUBAPP = { state: 'idle', message: '' };
 const KEEPER = { state: 'idle', message: '' };
 function run(cmd, args, opts) {
   return new Promise((ok, no) => execFile(cmd, args, Object.assign({ timeout: 60000, maxBuffer: 8 * 1024 * 1024 }, opts || {}), (err, out, se) => err ? no(new Error(String(se || err.message).trim() || err.message)) : ok(String(out))));

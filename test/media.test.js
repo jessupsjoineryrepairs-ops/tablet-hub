@@ -175,3 +175,33 @@ test('Spotify inside the hub: plays on the page\'s own player, no app and no dev
     assert.strictEqual(m.view().spotify.here, false);
   } finally { store.load().spotify = was; }
 });
+
+test('YouTube search reads the page a computer gets', async () => {
+  const http = require('http'), { Media } = require('../core/media'), old = process.env.HUB_YOUTUBE_SEARCH;
+  const srv = http.createServer((q, r) => {
+    if (/Android|Mobile/.test(q.headers['user-agent'])) { r.writeHead(302, { Location: 'https://m.youtube.com/' }); return r.end(); }
+    r.end('<script>var ytInitialData = {"a":[{"videoRenderer":{"videoId":"abcdefghijk","title":{"runs":[{"text":"Carols"}]},"ownerText":{"runs":[{"text":"Choir"}]},"lengthText":{"simpleText":"3:00"}}}]};</script>');
+  });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  process.env.HUB_YOUTUBE_SEARCH = 'http://127.0.0.1:' + srv.address().port + '/results';
+  try {
+    const l = await new Media(8099).searchYoutube('carols');
+    assert.strictEqual(l.length, 1); assert.strictEqual(l[0].title, 'Carols'); assert.strictEqual(l[0].id, 'abcdefghijk');
+  } finally { srv.close(); if (old === undefined) delete process.env.HUB_YOUTUBE_SEARCH; else process.env.HUB_YOUTUBE_SEARCH = old; }
+});
+
+test('in the Home app, the real sites open in a window', async () => {
+  const { Media, match } = require('../core/media'), store = require('../core/store'), was = store.load().spotify;
+  try {
+    store.load().spotify = { clientId: '', refreshToken: null };
+    const m = new Media(8099), shown = []; m.on('show', (p, x) => shown.push([p, x && x.url]));
+    assert.strictEqual(await m.handle('close youtube'), null, 'nothing to close in a browser');
+    m.windows = true;
+    m.searchYoutube = async () => [{ id: 'abcdefghijk', title: 'Carols' }];
+    assert.strictEqual((await m.handle('open spotify')).reply, 'Here\'s Spotify.');
+    await m.handle('open netflix'); await m.handle('play christmas carols on spotify'); await m.handle('play carols on youtube'); await m.handle('close youtube');
+    assert.deepStrictEqual(shown, [['music', undefined], ['netflix', undefined], ['spotify', 'https://open.spotify.com/search/christmas%20carols'], ['youtube', 'https://m.youtube.com/watch?v=abcdefghijk'], ['close', undefined]]);
+    assert.strictEqual(m.youtube.current, null, 'not also in the hub\'s own player');
+    assert.strictEqual(match('close the blinds'), null);
+  } finally { store.load().spotify = was; }
+});

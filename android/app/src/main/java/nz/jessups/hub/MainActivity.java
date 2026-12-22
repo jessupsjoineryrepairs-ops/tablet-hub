@@ -34,6 +34,7 @@ public class MainActivity extends Activity {
     private boolean triedAway;
     private LinearLayout overlay;
     private TextView msg;
+    private SiteWindow sites;
     private final Handler handler = new Handler();
     private final Runnable timeout = new Runnable() { public void run() { failOver("Still trying to reach the hub at " + url() + "..."); } };
 
@@ -61,6 +62,7 @@ public class MainActivity extends Activity {
         change.setOnClickListener(v -> askAddress());
         overlay.addView(retry); overlay.addView(change);
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
+        sites = new SiteWindow(this, root);
         setContentView(root);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -74,11 +76,24 @@ public class MainActivity extends Activity {
                 String on = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
                 return on != null && on.contains(getPackageName() + "/");
             }
+            // The real YouTube, Spotify… in a window on top of the hub (public/drawer.js).
+            @android.webkit.JavascriptInterface public void openSite(String id, String name, String url, boolean play) { runOnUiThread(() -> sites.show(id, name, url, play)); }
+            @android.webkit.JavascriptInterface public void preloadSite(String id, String url) { runOnUiThread(() -> sites.preload(id, url)); }
+            @android.webkit.JavascriptInterface public void closeSite() { runOnUiThread(() -> sites.close()); }
             @android.webkit.JavascriptInterface public void openNoticeAccess() {
                 try { startActivity(new android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } catch (Exception ignored) { }
             }
         }, "HubApp");
         web.setWebViewClient(new WebViewClient() {
+            // The hub's own page stays put: a link to another site opens in the window on top of it.
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                android.net.Uri u = r.getUrl();
+                if (!r.isForMainFrame() || isHub(u)) return false;
+                if ("https".equals(u.getScheme())) sites.show("page", u.getHost(), u.toString(), false);
+                else try { startActivity(android.content.Intent.parseUri(u.toString(), android.content.Intent.URI_INTENT_SCHEME)); } catch (Exception ignored) { }
+                return true;
+            }
+            @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) { recreate(); return true; }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                 if (r.isForMainFrame()) failOver("Can't reach the hub at " + cur + "\n\nCheck the phone is on your home Wi-Fi, or set the away address.");
             }
@@ -99,12 +114,35 @@ public class MainActivity extends Activity {
                 return true;
             }
             @Override public void onPermissionRequest(final PermissionRequest r) {
+                // Spotify's player inside the hub needs copy protection; the microphone is only for the hub's own page.
+                for (String x : r.getResources()) if (PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID.equals(x)) { r.grant(new String[]{x}); return; }
+                if (!isHub(r.getOrigin())) { r.deny(); return; }
                 if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     pendingMic = r; requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
                 } else r.grant(r.getResources());
             }
         });
-        load();
+        findLocalHub();
+    }
+
+    private boolean isHub(android.net.Uri u) {
+        String h = u == null ? null : u.getHost();
+        return h != null && (h.equals("localhost") || h.equals("127.0.0.1") || h.equals(android.net.Uri.parse(cur).getHost()));
+    }
+
+    // On the tablet the hub runs on, use it directly (the microphone only works that way); elsewhere the saved address.
+    private void findLocalHub() {
+        if (prefs.contains("url")) { load(); return; }
+        new Thread(() -> {
+            boolean here = false;
+            try {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:8080/health").openConnection();
+                c.setConnectTimeout(1500); c.setReadTimeout(4000);
+                here = c.getResponseCode() == 200; c.disconnect();
+            } catch (Exception ignored) { }
+            final boolean found = here;
+            runOnUiThread(() -> { if (found) prefs.edit().putString("url", "http://localhost:8080").apply(); load(); });
+        }).start();
     }
 
     private String cur = DEFAULT_URL;
@@ -170,7 +208,7 @@ public class MainActivity extends Activity {
             | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
 
-    @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
+    @Override public void onBackPressed() { if (sites.back()) return; if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
     @Override protected void onPause() { super.onPause(); web.onPause(); }
     @Override protected void onResume() { super.onResume(); web.onResume(); SceneWidget.refresh(this, null); } // picks up scene changes
 }
