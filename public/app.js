@@ -2406,7 +2406,7 @@
     marks.forEach(function (m) {
       var d = m.d, on = isOn(d), c = d.state && d.state.color && d.state.color !== '#ffffff' ? rgb(d.state.color) : [255, 196, 120];
       var br = d.state && d.state.brightness != null ? Math.max(0.35, d.state.brightness / 100) : 1;
-      h += '<button class="rv-spot' + (on ? ' on' : '') + (m.w ? ' area' : '') + (m.up ? ' up' : '') + (m.glow ? ' real' : '') + (placing && state.rvPlace.id === d.id ? ' sel' : '') + '" data-rv-spot="' + esc(d.id) + '" style="left:' + m.x + '%;top:' + m.y + '%;' + (m.w ? 'width:' + m.w + '%;height:' + m.h + '%;' : '') + '--glow:rgba(' + c.join(',') + ',' + ((m.w ? 0.3 : 0.85) * br).toFixed(2) + ')" aria-label="' + esc(d.name) + '"><i></i>' + (placing || m.w ? '<span>' + esc(d.name) + (m.glow && !placing ? playingHtml(d) : '') + '</span>' : '') + '</button>';
+      h += '<button class="rv-spot' + (on ? ' on' : '') + (m.w ? ' area' : '') + (m.up && m.y - m.h / 2 > 26 ? ' up' : '') + (m.glow ? ' real' : '') + (placing && state.rvPlace.id === d.id ? ' sel' : '') + '" data-rv-spot="' + esc(d.id) + '" style="left:' + m.x + '%;top:' + m.y + '%;' + (m.w ? 'width:' + m.w + '%;height:' + m.h + '%;' : '') + '--glow:rgba(' + c.join(',') + ',' + ((m.w ? 0.3 : 0.85) * br).toFixed(2) + ')" aria-label="' + esc(d.name) + '"><i></i>' + (placing || m.w ? '<span>' + esc(d.name) + (m.glow && !placing ? playingHtml(d) : '') + '</span>' : '') + '</button>';
     });
     h += '</div>' + (placing ? '' : over || '') + '</div>';
     if (placing) {
