@@ -1148,7 +1148,7 @@
       if (window.fully && window.fully.textToSpeech) return window.fully.textToSpeech(text);
       if (window.speechSynthesis) {
         window.speechSynthesis.cancel();
-        var u = new SpeechSynthesisUtterance(text);
+        var u = new SpeechSynthesisUtterance(text); u.rate = 0.95;
         if (state.voice && state.voice.volume != null) u.volume = state.voice.volume;
         window.speechSynthesis.speak(u);
       }
@@ -1166,9 +1166,8 @@
         .then(function (b) {
           var a = new Audio(URL.createObjectURL(b));
           a.volume = state.voice.volume != null ? Math.min(1, state.voice.volume) : 1;
-          a.playbackRate = 1.15; // a touch quicker: the cloud voice speaks slowly (pitch is kept)
           speakAudio = a;
-          a.onloadedmetadata = function () { if (window.HubVoice && isFinite(a.duration)) HubVoice.muteFor(a.duration * 1000 / 1.15 + 600); };
+          a.onloadedmetadata = function () { if (window.HubVoice && isFinite(a.duration)) HubVoice.muteFor(a.duration * 1000 + 600); };
           a.onended = function () { URL.revokeObjectURL(a.src); };
           return a.play();
         })
@@ -1329,8 +1328,8 @@
       var yn = /^(yes|yeah|yep|yup|sure|ok|okay|do it|go ahead|please do|confirm|correct)\b/i.test(text) ? 1 : /^(no|nope|nah|don'?t|cancel|stop|never ?mind|leave it)\b/i.test(text) ? 0 : -1;
       if (voiceClaudeAsk && yn >= 0) return api('POST', '/api/assistant/confirm', { conv: 'wall-' + convId, yes: yn === 1 }).then(claudeVoiceReply, function (e) { voiceClaudeAsk = false; pill('bad', e.message, 6000); });
       voiceClaudeAsk = false;
-      return api('POST', '/api/assistant/chat', { conv: 'wall-' + convId, text: text, fast: true }).then(claudeVoiceReply, function () {
-        return api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId, noGuess: true }).then(voiceReply, function (e) { if (window.HubVoice && HubVoice.note) HubVoice.note('error: ' + e.message); pill('bad', e.message, 6000); });
+      return api('POST', '/api/assistant/chat', { conv: 'wall-' + convId, text: text, fast: true }).then(claudeVoiceReply, function (why) {
+        return api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId, noGuess: true, why: String((why && why.message) || '') }).then(voiceReply, function (e) { if (window.HubVoice && HubVoice.note) HubVoice.note('error: ' + e.message); pill('bad', e.message, 6000); });
       });
     };
     // Everything the hub's own matcher understands ("lights on", "make it warmer", timers…) runs at once, with no
@@ -1381,7 +1380,7 @@
           onHeard: function (t) { pill('listen', t, 8000); },
           onDone: function (t) { toast(t); },
           onEnd: function () { pill(null); },
-          onFail: function () { if (window.HubVoice && HubVoice.listenNow) HubVoice.listenNow(); },
+          onFail: function (why, words) { if (words) return voiceCommand(words); if (window.HubVoice && HubVoice.listenNow) HubVoice.listenNow(); }, // no need to repeat what was already said
         });
         if (!started && HubVoice.note) HubVoice.note('live not started');
       },
@@ -3483,8 +3482,61 @@
   }
   function renderWidgets() {
     var el = $('homeWidgets'); if (!el || wDrag || wPress) return; // not while a finger is down on one: a redraw would pull it from under the finger
-    el.innerHTML = (state.settings.widgets || []).map(function (w) { return widgetHtml(w); }).join('');
+    var list = state.settings.widgets || [], box = $('placedWidgets'), placed = wFree() ? list.filter(function (w) { return w.pos; }) : [];
+    if (!placed.length) { box.innerHTML = ''; el.innerHTML = list.map(function (w) { return widgetHtml(w); }).join(''); $('homeNotes').style.marginTop = ''; return; }
+    el.innerHTML = '';
+    var put = function (n, p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; n.style.transform = 'translate(' + -p.x + '%,' + -p.y + '%)'; };
+    box.innerHTML = list.map(function (w) { return widgetHtml(w); }).join('');
+    var nodes = Array.prototype.slice.call(box.children), done = [];
+    list.forEach(function (w, i) { if (w.pos) { put(nodes[i], w.pos); done.push(nodes[i]); } });
+    // One added since the others were placed: the first gap under the clock, until it is moved.
+    list.forEach(function (w, i) {
+      if (w.pos) return;
+      var a = box.getBoundingClientRect(), r = nodes[i].getBoundingClientRect(), taken = done.map(function (n) { return n.getBoundingClientRect(); });
+      put(nodes[i], a.width ? wShare(wClear(a.left + 20, a.top + a.height * 0.45, r.width, r.height, taken, a), r, a) : { x: 0, y: 50 });
+      done.push(nodes[i]);
+    });
+    wNotesClear(nodes);
   }
+  // Big screens let widgets sit anywhere; phones keep them in rows.
+  function wFree() { return window.innerWidth > 900 && window.innerWidth > window.innerHeight; }
+  // A place on the screen as a share of the free space.
+  function wShare(p, r, a) {
+    var f = function (v, free) { return free > 0 ? Math.round(Math.max(0, Math.min(1, v / free)) * 10000) / 100 : 0; };
+    return { x: f(p.x - a.left, a.width - r.width), y: f(p.y - a.top, a.height - r.height) };
+  }
+  // The nearest place to x, y where a w by h widget doesn't cover another one.
+  function wClear(x, y, w, h, taken, a) {
+    var fit = function (px, py) { return { x: Math.max(a.left, Math.min(a.right - w, px)), y: Math.max(a.top, Math.min(a.bottom - h, py)) }; };
+    var hit = function (p) { return taken.some(function (t) { return p.x < t.right + 6 && p.x + w > t.left - 6 && p.y < t.bottom + 6 && p.y + h > t.top - 6; }); };
+    var first = fit(x, y), p = first;
+    if (!hit(p)) return p;
+    for (var d = 8; d < 1600; d += 8) for (var k = 0; k < 32; k++) { p = fit(x + d * Math.cos(k * Math.PI / 16), y + d * Math.sin(k * Math.PI / 16)); if (!hit(p)) return p; }
+    return first; // no room anywhere: leave it where it was dropped
+  }
+  // Line up with a neighbour when it's nearly there anyway.
+  function wSnap(x, y, w, h, taken) {
+    var near = function (v, opts) { var best = v, bd = 13; opts.forEach(function (o) { if (Math.abs(o - v) < bd) { bd = Math.abs(o - v); best = o; } }); return best; }, xs = [], ys = [];
+    taken.forEach(function (t) { xs.push(t.left, t.right - w, t.right + 12, t.left - w - 12); ys.push(t.top, t.bottom - h, t.bottom + 12, t.top - h - 12); });
+    return { x: near(x, xs), y: near(y, ys) };
+  }
+  // The family notes move down out of the way of placed widgets.
+  function wNotesClear(nodes) {
+    var nb = $('homeNotes'), gap = 16, i = 0, moved = true; nb.style.marginTop = '';
+    while (moved && i++ < 12) {
+      moved = false;
+      Array.prototype.forEach.call(nb.children, function (c) {
+        var r = c.getBoundingClientRect();
+        nodes.forEach(function (n) {
+          var t = n.getBoundingClientRect();
+          if (!moved && r.width && r.left < t.right && r.right > t.left && r.top < t.bottom + 8 && r.bottom > t.top) { gap += t.bottom + 10 - r.top; nb.style.marginTop = gap + 'px'; moved = true; }
+        });
+      });
+    }
+    var g = $('placedWidgets').getBoundingClientRect(), last = nb.lastElementChild;
+    if (last && last.getBoundingClientRect().bottom > g.bottom + 10) nb.style.marginTop = ''; // no room lower down
+  }
+  window.addEventListener('resize', function () { renderWidgets(); });
   setInterval(function () { if ((state.settings.widgets || []).some(function (w) { return w.tap === 'clock'; }) && state.page === 'home') renderWidgets(); }, 20000);
   function runWidget(w, node) {
     if (w.tap === 'scene') {
@@ -3500,16 +3552,17 @@
     var want = w.mode === 'on' ? true : w.mode === 'off' ? false : !devs.some(isOn);
     devs.forEach(function (d) { act(d.id, 'power', want).catch(function () {}); });
   }
-  $('homeWidgets').addEventListener('click', function (e) {
+  ['homeWidgets', 'placedWidgets'].forEach(function (bx) { $(bx).addEventListener('click', function (e) {
     if (Date.now() < wNoClick) return;
     var row = e.target.closest('[data-wdev]');
     if (row) { e.stopPropagation(); return act(row.getAttribute('data-wdev'), 'toggle').catch(function () {}); }
     var n = e.target.closest('[data-wid]'); if (!n) return;
     var w = (state.settings.widgets || []).filter(function (x) { return x.id === n.getAttribute('data-wid'); })[0];
     if (w) runWidget(w, n);
-  });
+  }); });
 
-  // Press and hold a widget (about half a second), then drag it onto another to move it. The order is saved.
+  // Press and hold a widget (about half a second), then drag it. On a big screen it stays where it's dropped; on a phone it takes the
+  // nearest widget's place in the rows. Both are saved.
   var wNoClick = 0, wHold = null;
   function wNearest(node, x, y) {
     var best = null, bd = 1e12, all = $('homeWidgets').querySelectorAll('.wdg');
@@ -3520,8 +3573,8 @@
     }
     return best;
   }
-  (function () {
-    var box = $('homeWidgets');
+  ['homeWidgets', 'placedWidgets'].forEach(function (bx) {
+    var box = $(bx);
     box.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     box.addEventListener('touchmove', function (e) { if (wDrag) e.preventDefault(); }, { passive: false });
     box.addEventListener('pointerdown', function (e) {
@@ -3531,7 +3584,7 @@
       var wid = n.getAttribute('data-wid');
       wHold = setTimeout(function () {
         n = box.querySelector('[data-wid="' + wid + '"]') || n;
-        wDrag = { node: n, id: id, x0: x0, y0: y0, over: null };
+        wDrag = { node: n, id: id, x0: x0, y0: y0, over: null, base: n.style.transform || '', free: wFree() };
         n.classList.add('drag');
         try { n.setPointerCapture(id); } catch (er) {}
       }, 380);
@@ -3539,8 +3592,9 @@
       var mv = function (ev) {
         if (!wDrag) { if (Math.abs(ev.clientX - x0) > 24 || Math.abs(ev.clientY - y0) > 24) cancel(); return; }
         ev.preventDefault();
-        wDrag.node.style.transform = 'translate(' + (ev.clientX - wDrag.x0) + 'px,' + (ev.clientY - wDrag.y0) + 'px)';
+        wDrag.node.style.transform = 'translate(' + (ev.clientX - wDrag.x0) + 'px,' + (ev.clientY - wDrag.y0) + 'px) ' + wDrag.base;
         wDrag.x = ev.clientX; wDrag.y = ev.clientY;
+        if (wDrag.free) return;
         var o = wNearest(wDrag.node, ev.clientX, ev.clientY);
         if (wDrag.over && wDrag.over !== o) wDrag.over.classList.remove('drop');
         wDrag.over = o;
@@ -3551,6 +3605,7 @@
         document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
         if (!wDrag) return;
         var d = wDrag; wDrag = null; wPress = false; wNoClick = Date.now() + 400;
+        if (d.free) return d.x == null ? renderWidgets() : wDropFree(d.node);
         if (d.x != null) d.over = wNearest(d.node, d.x, d.y); // dropping anywhere works: it goes to the nearest widget's place
         var list = (state.settings.widgets || []).slice(), from = -1, to = -1;
         list.forEach(function (w, i) { if (w.id === d.node.getAttribute('data-wid')) from = i; if (d.over && w.id === d.over.getAttribute('data-wid')) to = i; });
@@ -3559,7 +3614,19 @@
       };
       document.addEventListener('pointermove', mv, { passive: false }); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
     });
-  })();
+  });
+  function wDropFree(node) {
+    var a = $('placedWidgets').getBoundingClientRect(), r = node.getBoundingClientRect(), rects = {}, taken = [];
+    ['homeWidgets', 'placedWidgets'].forEach(function (bx) { Array.prototype.forEach.call($(bx).children, function (n) { var q = n.getBoundingClientRect(); rects[n.getAttribute('data-wid')] = q; if (n !== node) taken.push(q); }); });
+    var s = wSnap(r.left, r.top, r.width, r.height, taken), p = wClear(s.x, s.y, r.width, r.height, taken, a), id = node.getAttribute('data-wid');
+    // The others stay exactly where they are now, instead of closing up the gap.
+    var list = (state.settings.widgets || []).map(function (w) {
+      var q = rects[w.id], o = Object.assign({}, w);
+      if (w.id === id) o.pos = wShare(p, r, a); else if (!w.pos && q) o.pos = wShare({ x: q.left, y: q.top }, q, a);
+      return o;
+    });
+    state.settings.widgets = list; renderWidgets(); saveWidgets(list);
+  }
   function saveWidgets(list, msg) {
     return api('POST', '/api/settings', { widgets: list }).then(function () { state.settings.widgets = list; renderWidgets(); if (msg) toast(msg); }, fail);
   }
@@ -3572,7 +3639,8 @@
         return '<div class="set-row"><div><b>' + esc(w.icon) + ' ' + esc(w.name) + '</b><div class="muted small">' + (w.size === 's' ? 'Small' : w.size === 'w' ? 'Wide' : 'Large') + ' · ' + esc(widgetSummary(w)) + '</div></div>' +
           '<div class="row"><button class="btn" data-w-edit="' + esc(w.id) + '">Edit</button><button class="btn danger" data-w-del="' + esc(w.id) + '">Delete</button></div></div>';
       }).join('');
-      return h + '<div class="row"><button class="btn primary" data-w-new>+ Create widget</button></div>';
+      return h + '<div class="row"><button class="btn primary" data-w-new>+ Create widget</button>' + (list.some(function (w) { return w.pos; }) ? ' <button class="btn" data-w-tidy>Put them back in rows</button>' : '') + '</div>' +
+        (list.length ? '<div class="sub">To move one: on the home screen, hold your finger on it for half a second, then drag it anywhere and let go.</div>' : '');
     }
     var devs = visibleDevices().sort(function (a, b) { return a.name.localeCompare(b.name); });
     h += '<h3>' + (e._new ? 'New widget' : 'Edit widget') + '</h3>';
@@ -3625,6 +3693,7 @@
   $('setBody').addEventListener('click', function (ev) {
     var b = ev.target.closest('button'); if (!b || state.setTab !== 'widgets') return;
     var v, e = state.wEdit, list = (state.settings.widgets || []).slice();
+    if (b.hasAttribute('data-w-tidy')) return saveWidgets(list.map(function (x) { var o = Object.assign({}, x); delete o.pos; return o; }), 'Widgets are back in rows').then(renderSettings);
     if (b.hasAttribute('data-w-new')) { state.wEdit = newWidget(); return renderSettings(); }
     if ((v = b.getAttribute('data-w-edit'))) { var w = list.filter(function (x) { return x.id === v; })[0]; if (w) { state.wEdit = JSON.parse(JSON.stringify(w)); renderSettings(); } return; }
     if ((v = b.getAttribute('data-w-del'))) { if (!confirm('Delete this widget?')) return; return saveWidgets(list.filter(function (x) { return x.id !== v; }), 'Widget deleted').then(renderSettings); }
@@ -3853,7 +3922,7 @@
           (!AI.geminiKey ? '<span class="warn">Not set up yet. Built-in commands (lights, timers, shopping) still work.</span>'
             : st && st.ok ? '✓ Working with <b>' + esc(st.model) + '</b>'
             : st && st.error ? '<span class="warn">' + esc(st.error) + '</span>'
-            : 'Key saved. Press Save and test to check it.') + '</div></div></div>' +
+            : 'Key saved. Press Save and test to check it.') + (AI.liveProblem ? '<div class="warn">Live conversation didn\'t start at ' + hm(new Date(AI.liveProblem.at)) + ': ' + esc(AI.liveProblem.error) + ' She used the slower way instead.</div>' : '') + '</div></div></div>' +
         '<label>Gemini key ' + (AI.geminiKey ? '<span class="muted">(saved)</span>' : '') + '<input id="aiKey" type="password" placeholder="' + (AI.geminiKey ? 'leave empty to keep it' : 'paste the key from Google AI Studio') + '" autocomplete="off"></label>' +
         '<label style="margin-top:10px">Model<select id="aiModel">' + opt('', 'Automatic: newest fast model' + (AI.autoModel ? ' (' + AI.autoModel + ')' : ''), AI.model || '') +
           (AI.models || []).map(function (m) { return opt(m, m, AI.model || ''); }).join('') + '</select></label>' +

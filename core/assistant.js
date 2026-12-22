@@ -239,7 +239,7 @@ class Assistant {
     return {
       configured: this.isConfigured(), provider: p, geminiKey: !!s.geminiKey, claudeKey: !!s.apiKey,
       model: p === 'gemini' ? (s.geminiModel || null) : (s.model || DEFAULT_MODEL), autoModel: this._auto ? this._auto.name : null,
-      models: this._models || [], status: this.status || null, speak: s.speak !== false, liveVoice: s.liveVoice !== false,
+      models: this._models || [], status: this.status || null, speak: s.speak !== false, liveVoice: s.liveVoice !== false, liveProblem: require('./novalive').problem(),
     };
   }
 

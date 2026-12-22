@@ -1638,3 +1638,9 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .maps-bar { display: flex; gap: 8px; padding: 8px 12px; align-items: center; }
 .maps-bar input { flex: 1; font-size: 17px; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.95); color: #111; }
 .maps-frame { flex: 1; min-height: 0; }
+
+/* Widgets dropped anywhere on the home screen (big screens; phones show them in rows). Positions are a share of the free space, so they
+   fit any screen: 0% is hard left/top, 100% hard right/bottom. */
+.placed { position: absolute; left: 14px; right: 14px; top: 66px; bottom: 16px; z-index: 6; pointer-events: none; }
+.placed .wdg { position: absolute; pointer-events: auto; }
+.placed .wdg.drag, .widgets .wdg.drag { z-index: 30; }
