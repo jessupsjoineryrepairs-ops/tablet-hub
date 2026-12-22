@@ -239,7 +239,8 @@
   }
 
   // ---------- Clock, night theme and dimming ----------
-  var wakeUntil = 0;
+  var wakeUntil = 0, touchedAt = 0, dimTryUntil = 0, AWAKE_MS = 2 * 60000; // at night the screen stays bright until this long after the last touch
+  ['pointerdown', 'touchstart', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { touchedAt = Date.now(); }, { passive: true, capture: true }); });
   function minutes(hhmm) { var p = String(hhmm || '0:0').split(':'); return (+p[0]) * 60 + (+p[1] || 0); }
   function isNightTime() {
     var s = state.settings, now = new Date();
@@ -258,10 +259,18 @@
     var ta = s.boxOpacity != null ? Number(s.boxOpacity) : 70; ta = Math.max(20, Math.min(100, isNaN(ta) ? 70 : ta)) / 100;
     if (state.ta !== ta) { state.ta = ta; document.documentElement.style.setProperty('--ta', String(ta)); }
     var dim = $('dim');
-    if (level > 0 && night && isWall() && Date.now() > wakeUntil && !doorbellOpen()) { dim.className = 'dim'; dim.style.opacity = level; }
+    var trying = Date.now() < dimTryUntil, asleep = night && isWall() && Date.now() > wakeUntil && Date.now() - touchedAt > AWAKE_MS;
+    if (level > 0 && (trying || asleep) && !doorbellOpen()) { dim.className = 'dim'; dim.style.opacity = level; }
     else { dim.className = 'dim hidden'; }
   }
-  $('dim').addEventListener('click', function () { wakeUntil = Date.now() + 2 * 60000; tick(); });
+  $('dim').addEventListener('click', function () { dimTryUntil = 0; wakeUntil = Date.now() + AWAKE_MS; tick(); });
+  function clockText(hhmm) { var m = minutes(hhmm), h = Math.floor(m / 60); return (h % 12 || 12) + ':' + ('0' + m % 60).slice(-2) + (h < 12 ? ' am' : ' pm'); }
+  function nightText() {
+    var s = state.settings;
+    if (!Number(s.dimLevel)) return 'Night mode is <b>off</b>: the screen stays bright all night.';
+    return 'Night mode is <b>on</b>. The screen dims at <b>' + clockText(s.dimStart || '22:00') + '</b> and is bright again at <b>' + clockText(s.dimEnd || '07:00') + '</b>. Touch it to wake it; it dims again 2 minutes after the last touch.' +
+      (isWall() ? isNightTime() ? ' It\'s night now.' : '' : ' Only the wall tablet dims, not this screen.');
+  }
 
   // ---------- Device text ----------
   function statusText(d) {
@@ -1347,10 +1356,11 @@
     }
     pill(null);
   });
+  var wakeBefore = 0;
   function wakeUp() {
     if (state.voice && state.voice.wakeScreen !== false) {
       try { if (window.fully) { fully.turnScreenOn(); } } catch (e) {}
-      lastTouch = Date.now();
+      lastTouch = Date.now(); wakeBefore = wakeUntil;
       wakeUntil = Date.now() + 2 * 60000; tick();
     }
   }
@@ -1360,7 +1370,7 @@
     if (!(state.voice.model && state.voice.model.ready)) { voiceStatus = { state: 'error', error: 'The speech model hasn\'t been downloaded yet.' }; renderWakeBtn(); return; }
     if (HubVoice.setLiveCheck) HubVoice.setLiveCheck(liveOn);
     HubVoice.start({
-      onFalseWake: function () { if (window.NovaLive) NovaLive.falseWake(); },
+      onFalseWake: function () { if (window.NovaLive && NovaLive.falseWake()) { wakeUntil = wakeBefore; tick(); } }, // and let the screen go dark again
       onWake: function (w) {
         wakeUp(); chirp(); pill('listen', '', 9000); if (HubVoice.note) HubVoice.note('wake');
         if (!liveOn() || NovaLive.active()) return;
@@ -3758,10 +3768,11 @@
       h += '<div class="sub"><b>Live console:</b> ' + esc(W.consoleStatus || 'starting…') + '</div>';
       h += how('wxlive', 'Faster updates straight from the console' + (w.data && w.data.live ? ' (on)' : ''),
         '<div class="sub">Instead of waiting for Weather Underground (about once a minute), the console can send its readings to the hub every few seconds. In the <b>WS View Plus</b> app: pick the station → <b>Weather Services</b> → <b>Customized</b>. Protocol <b>Ecowitt</b>, Server/IP <b>' + esc(location.hostname) + '</b>, Path <b>/data/report/</b>, Port <b>' + esc(location.port || '80') + '</b>, upload interval as short as it allows (16 seconds or less). Enable it and save.</div>', false);
-      h += '<h3>Night</h3><div class="field-grid">' +
+      h += '<h3>Night mode</h3><div class="sub" id="nightLine">' + nightText() + '</div><div class="field-grid">' +
+        '<label>Dim the screen at night<select id="dimLevel">' + opt(0, 'Off (stay bright)', s.dimLevel) + opt(0.5, 'A little', s.dimLevel) + opt(0.75, 'Quite dark', s.dimLevel) + opt(0.9, 'Very dark', s.dimLevel) + '</select></label>' +
         '<label>Night starts<input id="dimStart" type="time" value="' + esc(s.dimStart || '22:00') + '"></label><label>and ends<input id="dimEnd" type="time" value="' + esc(s.dimEnd || '07:00') + '"></label>' +
         '<label>Colours<select id="theme">' + opt('dark', 'Dark with blue glow (like Jessups HQ)', s.theme || 'dark') + opt('auto', 'Light by day, dark at night', s.theme) + opt('light', 'Always light', s.theme) + '</select></label>' +
-        '<label>Dim the screen at night<select id="dimLevel">' + opt(0, 'Don\'t dim', s.dimLevel) + opt(0.5, 'A little', s.dimLevel) + opt(0.75, 'Quite dark', s.dimLevel) + opt(0.9, 'Very dark', s.dimLevel) + '</select></label></div>' +
+        '</div><div class="row"><button class="btn" data-try-night>See how it looks</button></div>' +
         '<label class="block">Box transparency (boxes and cards over the photo)<input id="boxOpacity" type="range" min="20" max="100" step="5" value="' + esc(s.boxOpacity != null ? s.boxOpacity : 70) + '"><span class="muted small">Left = see-through, right = solid</span></label>' +
         '<div class="row"><button class="btn primary autosave" data-save-general>Save</button></div>';
     } else if (tab === 'widgets') {
@@ -3975,7 +3986,7 @@
     var body = {};
     if ($('dimStart')) { body.dimStart = $('dimStart').value; body.dimEnd = $('dimEnd').value; body.dimLevel = Number($('dimLevel').value); body.theme = $('theme').value; if ($('boxOpacity')) body.boxOpacity = Number($('boxOpacity').value); }
     if ($('roomsText')) { body.rooms = $('roomsText').value.split('\n'); body.scanEveryMinutes = Number($('scanEvery').value); }
-    return api('POST', '/api/settings', body).then(function () { toast('Saved'); }, fail);
+    return api('POST', '/api/settings', body).then(function () { ['dimStart', 'dimEnd', 'dimLevel'].forEach(function (k) { if (k in body) state.settings[k] = body[k]; }); if ($('nightLine')) $('nightLine').innerHTML = nightText(); tick(); toast('Saved'); }, fail);
   }
   $('setBody').addEventListener('input', function (e) {
     if (e.target.id !== 'clientQ') return;
@@ -3986,6 +3997,12 @@
     var b = e.target.closest('button');
     if (!b) return;
     var v;
+    if (b.hasAttribute('data-try-night')) { // ten seconds of night, whatever the time
+      if (!Number(state.settings.dimLevel)) return toast('Night mode is off. Choose how dark first.', true);
+      $('settings').className = 'sheet hidden';
+      dimTryUntil = Date.now() + 10000; tick(); setTimeout(tick, 10100);
+      return;
+    }
     if (b.hasAttribute('data-inet-unlock')) return askPin('Kids\' internet needs the PIN.').then(function () { renderSettings(); }, function () {});
     if (b.hasAttribute('data-inet-set')) {
       var on = b.getAttribute('data-on') === '1';

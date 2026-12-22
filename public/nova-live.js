@@ -125,6 +125,6 @@
 
   window.NovaLive = { begin: begin, end: function () { end('stopped'); }, active: function () { return active; },
     // The wake word turned out to be something else (the TV, say): stop before she joins in.
-    falseWake: function () { if (active && !playing() && Date.now() - wakeAt < 5000) end('stopped: not the wake word'); },
+    falseWake: function () { if (!active || playing() || Date.now() - wakeAt >= 5000) return false; end('stopped: not the wake word'); return true; },
     ok: ok, playing: playing };
 })();
