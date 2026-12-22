@@ -56,7 +56,7 @@
   function frame(title, url) {
     app(title, '<iframe class="app-frame" src="' + esc(url) + '" allow="geolocation; fullscreen; autoplay" referrerpolicy="no-referrer"></iframe>', null, 'web');
     var bar = view.querySelector('.app-bar');
-    if (bar) bar.querySelector('.app-close').textContent = '← Back to Home';
+    if (bar) bar.querySelector('.app-close').textContent = '✕ Close';
   }
   // Google Maps inside the hub: Google's embeddable map with a search box. Falls back to the Maps app if Google won't allow it.
   function mapsInHub() {
@@ -74,7 +74,7 @@
         view.querySelector('[data-maps-app]').onclick = function () { nativeLaunch('maps'); };
       }, 'web');
       var bar = view.querySelector('.app-bar');
-      if (bar) bar.querySelector('.app-close').textContent = '← Back to Home';
+      if (bar) bar.querySelector('.app-close').textContent = '✕ Close';
     }).catch(function () { nativeLaunch('maps'); });
   }
   function nativeLaunch(id) {
@@ -88,6 +88,10 @@
         .then(function (r) { return r.json(); })
         .then(function (j) {
           if (j.ok) return;
+          // Android won't open another app while the hub is pinned: use the hub's own version, which closes back to the hub.
+          if (j.reason === 'pinned' && id === 'spotify' && hubPage('music')) return;
+          if (j.reason === 'pinned' && id === 'youtube' && hubPage('youtube')) return;
+          if (j.reason === 'pinned' && id === 'google') return frame('Google', 'https://www.google.com/webhp?igu=1');
           if (j.reason === 'pinned') return window.HubUI && window.HubUI.toast('The hub is pinned to the screen. Unpin it first, then other apps can open.', true);
           if (j.reason === 'notinstalled') return window.open(PLAY(pkg), '_blank'); // not installed: its Play Store page
           if (j.reason === 'failed' && tries > 0) return setTimeout(function () { ask(tries - 1); }, 500);
