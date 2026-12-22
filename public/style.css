@@ -245,6 +245,12 @@ body.night .k-tv, body.night .k-speaker { --tint: #3a1a2e; } body.night .k-secur
 .arlo-web .arlo-logo { font-size: 64px; font-weight: 900; letter-spacing: -2px; line-height: 1; }
 .arlo-web .arlo-text { font-size: 22px; font-weight: 800; }
 .arlo-web .arlo-sub { font-size: 14px; opacity: .85; }
+/* Live cameras on the Outside page. */
+.room-cams { display: grid; grid-gap: 10px; margin: 14px 0 16px; grid-template-columns: 1fr 1fr; }
+.room-cams.n1 { grid-template-columns: 1fr; }
+.room-cams.n3 { grid-template-columns: repeat(3, 1fr); }
+.room-cams .cam-tile { aspect-ratio: 16 / 9; cursor: pointer; }
+@media (max-width: 600px) { .room-cams, .room-cams.n3 { grid-template-columns: 1fr 1fr; } }
 /* Another camera beside the Arlo ones: a small window above the first camera's name. */
 .cam-small { position: absolute; --w: clamp(150px, 21vw, 300px); left: calc(20px + var(--i) * (var(--w) + 10px)); bottom: 58px; width: var(--w); aspect-ratio: 16 / 9; z-index: 3; box-shadow: 0 0 0 2px rgba(255,255,255,.75), 0 8px 24px rgba(0,0,0,.5); }
 .cam-small .cam-name { padding: 16px 10px 6px; font-size: 13px; }
