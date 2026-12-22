@@ -155,7 +155,6 @@
         '<label class="block">Client ID<input id="spId" placeholder="32 letters and numbers" autocomplete="off" autocapitalize="off"></label>' +
         '<div class="row"><button class="btn primary" data-sp-save>Save</button></div>';
     }
-    h += '<h3>YouTube</h3><div class="sub">Nothing to set up. Say “Hey Nova, play … on YouTube”, or use the YouTube tab.</div>';
     return h;
   }
 
@@ -168,11 +167,11 @@
       U.how('btsteps', 'How to pair', '<ol><li>Put the speaker in pairing mode (usually hold its Bluetooth button until it flashes).</li><li>Tap <b>Pair or connect a speaker</b>, then tap the speaker\'s name in the list.</li><li>Come back to the hub. Play something: it comes out of the speaker. To go back to the tablet\'s own speaker, switch Bluetooth off or tap the speaker\'s name again to disconnect.</li></ol>' +
         '<p class="muted small">If the button does nothing: in Android Settings → Apps → Termux → Display over other apps → allow, or open Settings → Bluetooth yourself.</p>', false);
     h += '<h3>Spotify speakers and TVs</h3>';
-    if (!sp.signedIn) h += '<div class="sub">Connect Spotify in the Music tab of Settings first.</div>';
+    if (!sp.signedIn) h += '<div class="sub">Connect Spotify first (above).</div>';
     else h += '<div class="sub">Speakers and TVs with Spotify built in or Chromecast built in show up here once you have opened Spotify on them. Say <b>"play Abba on the living room TV"</b>, or pick one under Play on in the Music tab.</div>' +
       (sp.devices && sp.devices.length ? sp.devices.map(function (d) { return '<div class="set-row"><div><b>' + esc(d.name) + '</b><div class="muted small">' + esc(d.type) + (d.active ? ' · playing' : '') + '</div></div><button class="btn" data-m-dev="' + esc(d.id) + '">Play here</button></div>'; }).join('') : '<div class="help">None found yet. Open Spotify on the speaker or TV, or on this tablet.</div>');
     var t = tvs();
-    h += '<h3>TV apps</h3><div class="sub">The hub can open Netflix and other apps on a TV it controls, then you use the remote buttons in the TV\'s tile. <b>Netflix no longer lets phones and tablets cast to most TVs</b>, so it can\'t play from the tablet to the TV; opening it on the TV is the way. (YouTube still casts: use the cast icon inside the YouTube app.)</div>' +
+    h += '<h3 class="adv">TV apps</h3><div class="sub">The hub can open Netflix and other apps on a TV it controls, then you use the remote buttons in the TV\'s tile. <b>Netflix no longer lets phones and tablets cast to most TVs</b>, so it can\'t play from the tablet to the TV; opening it on the TV is the way. (YouTube still casts: use the cast icon inside the YouTube app.)</div>' +
       (t.length ? t.map(function (d) { return '<div class="set-row"><div><b>' + esc(d.name) + '</b></div><div class="row">' + (d.info.apps || []).map(function (k) { return '<button class="btn" data-tv-app="' + esc(d.id) + '|' + esc(k) + '">' + esc(APP_NAMES[k] || k) + '</button>'; }).join('') + '</div></div>'; }).join('')
         : '<div class="help">No Samsung or Roku TV found on your Wi-Fi yet.</div>');
     return h;
@@ -217,14 +216,13 @@
     // Ready to play in here: the hub's own Spotify page, at once. Otherwise the Spotify app.
     HubApps.register('spotify', Object.assign({}, HubApps.tile('spotify'), { open: function () { HubApps.close(); if (HubApps.site('spotify')) return; if (M.spotify.here && U.onTablet()) U.go('music'); else HubApps.native('spotify'); } }));
     HubApps.register('netflix', { title: 'Netflix', icon: 'N', color: '#e50914', open: function () { HubApps.close(); if (!HubApps.site('netflix')) tileOpen('netflix'); } });
-    HubApps.register('speakers', { title: 'Speakers', icon: '🔊', color: '#607d8b', open: function () { HubApps.close(); document.getElementById('settingsBtn').click(); U.state.setTab = 'speakers'; U.renderSettings(); } });
+    HubApps.register('speakers', { title: 'Speakers', icon: '🔊', color: '#607d8b', open: function () { HubApps.close(); document.getElementById('settingsBtn').click(); U.state.setTab = 'music'; U.renderSettings(); } });
   });
 
   // ---------- Wiring ----------
   U.addPage('music', 'Music', drawMusic);
   U.addPage('youtube', 'YouTube', drawYoutube);
-  U.addSettingsTab('music', 'Music', settingsHtml);
-  U.addSettingsTab('speakers', 'Speakers', speakersHtml);
+  U.addSettingsTab('music', 'Music and speakers', function () { return settingsHtml() + speakersHtml(); });
 
   function apply(v) {
     var prevId = M.youtube.current && M.youtube.current.id;
@@ -236,7 +234,7 @@
     if (page === 'youtube' && !(document.activeElement && document.activeElement.id === 'ytQ')) drawYoutube();
     if (page === 'youtube' && prevId !== (M.youtube.current && M.youtube.current.id)) drawYoutube();
     var s = $('settings');
-    if (s.className === 'sheet' && (U.state.setTab === 'music' || U.state.setTab === 'speakers') && !U.settingsTyping()) U.renderSettings();
+    if (s.className === 'sheet' && U.state.setTab === 'music' && !U.settingsTyping()) U.renderSettings();
   }
   U.on('media', apply);
   U.on('mediaShow', function (m) {

@@ -80,6 +80,18 @@ public class MainActivity extends Activity {
             @android.webkit.JavascriptInterface public void openSite(String id, String name, String url, boolean play) { runOnUiThread(() -> sites.show(id, name, url, play)); }
             @android.webkit.JavascriptInterface public void preloadSite(String id, String url) { runOnUiThread(() -> sites.preload(id, url)); }
             @android.webkit.JavascriptInterface public void closeSite() { runOnUiThread(() -> sites.close()); }
+            // The speaker button at the top of the hub: this tablet's volume, 0-100.
+            @android.webkit.JavascriptInterface public int volume() {
+                android.media.AudioManager a = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+                int m = android.media.AudioManager.STREAM_MUSIC;
+                return Math.round(100f * a.getStreamVolume(m) / a.getStreamMaxVolume(m));
+            }
+            @android.webkit.JavascriptInterface public void setVolume(int pct) {
+                android.media.AudioManager a = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+                int m = android.media.AudioManager.STREAM_MUSIC, max = a.getStreamMaxVolume(m);
+                int v = pct <= 0 ? 0 : Math.max(1, Math.min(max, Math.round(pct * max / 100f)));
+                try { a.setStreamVolume(m, v, 0); } catch (SecurityException e) { /* do not disturb */ }
+            }
             @android.webkit.JavascriptInterface public void openNoticeAccess() {
                 try { startActivity(new android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } catch (Exception ignored) { }
             }
