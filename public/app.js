@@ -373,6 +373,7 @@
   }
   // The right-hand column of glass cards for a room: climate dial, outside charts, security and lights.
   function roomSideHtml(r) {
+    var hero = !!(roomView(r) || {}).photo;
     var h = '', w = state.weather && state.weather.data, u = (w && w.units) || {};
     var clim = r.devs.filter(function (d) { return d.kind === 'climate' && d.state && d.state.targetTemperature != null; })[0];
     if (clim) {
@@ -380,6 +381,7 @@
       h += '<div class="gcard"><div class="gt">Climate control<small>' + esc(clim.name) + '</small></div>' + dialHtml(clim.state.targetTemperature, cm.temps, '°' + (clim.state.temperatureUnit || 'C'), clim.state.roomTemperature).replace(/data-act="clmTemp"/g, 'data-clm="' + esc(clim.id) + '" data-act="clmTemp"') +
         '<div class="gfoot"><span class="schip">' + (clim.state.on ? 'On' : 'Off') + ' · ' + esc(((clim.info && clim.info.modes) || {})[clim.state.mode] ? clim.info.modes[clim.state.mode].name || clim.state.mode : (clim.state.mode || '')) + '</span></div></div>';
     }
+    if (hero) return h; // the photo has the lights on it already; the space goes to the tiles
     if (w) {
       var P = wxHist.points;
       h += '<div class="gcard"><div class="gt">Outside<small>Today</small></div><div class="gmini"><div><div class="gbig">' + (w.temp != null ? r1(w.temp) : '–') + '<small>' + esc(u.temp || '°') + '</small></div><div class="gsub">Temperature' + (w.humidity != null ? ' · ' + Math.round(w.humidity) + '%' : '') + '</div></div>' + spark(P, 'temp', '#a79bff') + '</div>' +
@@ -1417,13 +1419,21 @@
     return line + (st.heard ? '<div class="muted small">Last heard: "' + esc(st.heard) + '"</div>' : '') + (st.wakeInfo ? '<div class="muted small">Wake check: ' + esc(st.wakeInfo) + '</div>' : '') + voiceLogHtml();
   }
   // The last few things that happened with Nova, so a photo of this page shows where a request went wrong.
+  function micHtml() {
+    if (!isWall() || !(window.HubVoice && HubVoice.micTest)) return '';
+    var d = HubVoice.diag();
+    return '<div class="small" style="margin-top:10px"><b>Microphone</b><div class="muted">Tap Test, talk for five seconds, and it plays back what Nova hears.</div><div class="row"><button class="btn primary" data-mic-test>Test the microphone</button> <button class="btn" data-mic-next>Try another setting (' + d.micNo + ' of ' + HubVoice.mics + ')</button></div></div>';
+  }
   function voiceLogHtml() {
     var log = isWall() && window.HubVoice && HubVoice.diag ? HubVoice.diag().log : [], from = -1, i;
     log = log.filter(function (l) { return !/cloud heard "[^"]*".*ignored$/.test(l); });
     for (i = log.length - 1; i >= 0 && from < 0; i--) if (/ wake( via|$)/.test(log[i])) from = i;
     if (from > 0 && / wake via/.test(log[from - 1])) from--;
+    // Woken again within half a minute because the first go failed: show that one too.
+    var secs = function (l) { var p = l.slice(0, 8).split(':'); return p[0] * 3600 + p[1] * 60 + Number(p[2]); };
+    for (i = from - 1; from > 0 && i >= 0; i--) if (/ wake( via|$)/.test(log[i]) && secs(log[from]) - secs(log[i]) >= 0 && secs(log[from]) - secs(log[i]) < 30) from = i;
     log = from < 0 ? log.slice(-6) : log.slice(from).slice(0, 18);
-    return log.length ? '<div class="small" style="margin-top:8px"><b>What happened last time</b>' + log.map(function (l) { return '<div class="muted">' + esc(l) + '</div>'; }).join('') + '<div class="row"><button class="btn" data-voice-hear>Hear what Nova heard</button></div></div>' : '';
+    return (log.length ? '<div class="small" style="margin-top:8px"><b>What happened last time</b>' + log.map(function (l) { return '<div class="muted">' + esc(l) + '</div>'; }).join('') + '<div class="row"><button class="btn" data-voice-hear>Hear what Nova heard</button></div></div>' : '') + micHtml();
   }
   // ======================================================================
   // Pages, tabs and swiping
@@ -2309,19 +2319,31 @@
   function realRoom(r) { return r && r.id !== '*' && r.id !== '-' && r.id !== 'net'; }
   function roomView(r) { var rv = (state.settings && state.settings.roomViews) || {}; return realRoom(r) ? rv[r.name] || null : null; }
   function placeable(d) { return has(d, 'onoff') && d.kind !== 'camera' && d.kind !== 'internet'; }
-  function roomViewHtml(r) {
+  // Lights marked by name on a photo that was sent with an update: [{ match, not, x, y, w, h }], each the first device its name fits.
+  function roomMarks(r, v) {
+    var used = {}, spots = v.spots || {}, out = [], all = r.devs.concat(visibleDevices().filter(function (d) { return r.devs.indexOf(d) < 0; }));
+    all.forEach(function (d) { if (spots[d.id]) { used[d.id] = 1; out.push({ d: d, x: spots[d.id][0], y: spots[d.id][1], w: 0 }); } });
+    (v.marks || []).forEach(function (m) {
+      var re = new RegExp(m.match, 'i'), no = m.not && new RegExp(m.not, 'i');
+      var hit = all.filter(function (d) { return !used[d.id] && placeable(d) && re.test(d.name + ' ' + d.adapter) && !(no && no.test(d.name)); })
+        .sort(function (a, b) { return (a.needs ? 1 : 0) - (b.needs ? 1 : 0) || (a.kind === 'light' ? 0 : 1) - (b.kind === 'light' ? 0 : 1); })[0];
+      if (hit) { used[hit.id] = 1; out.push({ d: hit, x: m.x, y: m.y, w: m.w, h: m.h, up: m.up }); }
+    });
+    return out;
+  }
+  // The photo fills the top of the room page, with the room's name on it.
+  function roomViewHtml(r, over) {
     var v = roomView(r);
     if (!v || !v.photo) return '';
-    var placing = state.rvPlace && state.rvPlace.room === r.name, spots = v.spots || {};
-    var lit = r.devs.filter(function (d) { return spots[d.id] && isOn(d); }).length;
-    var h = '<div class="rv' + (placing ? ' placing' : '') + (lit ? ' lit' : '') + '"><div class="rv-pic" data-rv-pic><img src="' + esc(v.photo) + '" alt="">';
-    r.devs.forEach(function (d) {
-      var sp = spots[d.id]; if (!sp) return;
-      var on = isOn(d), c = d.state && d.state.color && d.state.color !== '#ffffff' ? rgb(d.state.color) : [255, 196, 120];
+    var placing = state.rvPlace && state.rvPlace.room === r.name, spots = v.spots || {}, marks = roomMarks(r, v);
+    var lit = marks.filter(function (m) { return isOn(m.d); }).length;
+    var h = '<div class="rv' + (placing ? ' placing' : '') + (lit || !marks.length ? ' lit' : '') + '"><div class="rv-pic" style="--ar:' + (Number(v.ratio) || 1.78) + '"><div class="rv-in" data-rv-pic><img src="' + esc(v.photo) + '" alt="">';
+    marks.forEach(function (m) {
+      var d = m.d, on = isOn(d), c = d.state && d.state.color && d.state.color !== '#ffffff' ? rgb(d.state.color) : [255, 196, 120];
       var br = d.state && d.state.brightness != null ? Math.max(0.35, d.state.brightness / 100) : 1;
-      h += '<button class="rv-spot' + (on ? ' on' : '') + (placing && state.rvPlace.id === d.id ? ' sel' : '') + '" data-rv-spot="' + esc(d.id) + '" style="left:' + sp[0] + '%;top:' + sp[1] + '%;--glow:rgba(' + c.join(',') + ',' + (0.85 * br).toFixed(2) + ')" aria-label="' + esc(d.name) + '"><i></i>' + (placing ? '<span>' + esc(d.name) + '</span>' : '') + '</button>';
+      h += '<button class="rv-spot' + (on ? ' on' : '') + (m.w ? ' area' : '') + (m.up ? ' up' : '') + (placing && state.rvPlace.id === d.id ? ' sel' : '') + '" data-rv-spot="' + esc(d.id) + '" style="left:' + m.x + '%;top:' + m.y + '%;' + (m.w ? 'width:' + m.w + '%;height:' + m.h + '%;' : '') + '--glow:rgba(' + c.join(',') + ',' + ((m.w ? 0.3 : 0.85) * br).toFixed(2) + ')" aria-label="' + esc(d.name) + '"><i></i>' + (placing || m.w ? '<span>' + esc(d.name) + '</span>' : '') + '</button>';
     });
-    h += '</div>';
+    h += '</div>' + (placing ? '' : over || '') + '</div>';
     if (placing) {
       h += '<div class="rv-help">Pick a light, then tap where it is on the photo. Tap <b>Done</b> when they\'re all placed.</div><div class="rv-picks">' +
         r.devs.filter(placeable).map(function (d) { return '<button class="btn' + (state.rvPlace.id === d.id ? ' primary' : '') + '" data-rv-pick="' + esc(d.id) + '">' + (spots[d.id] ? '✓ ' : '') + esc(d.name) + '</button>'; }).join('') +
@@ -2329,53 +2351,32 @@
     }
     return h + '</div>';
   }
+  // A photo has arrived with an update and needs its code (once).
+  function dropHtml() {
+    if (!state.dropWaiting) return '';
+    return '<div class="gcard drop"><b>Your new room photo is here.</b> Type the 12-number code Claude gave you. You only do this once.' +
+      '<div class="row"><input id="dropCode" inputmode="numeric" autocomplete="off" maxlength="16" placeholder="0000 0000 0000" value="' + esc(state.dropCode || '') + '"><button class="btn primary" data-drop-open>Show it</button></div></div>';
+  }
   function roomNow() { return roomList().filter(function (x) { return x.id === state.room; })[0]; }
-  // Shrinks the photo on the device (big phone photos are 5–10 MB) and sends it to the hub as a JPEG.
-  function uploadRoomPhoto(r, file) {
-    toast('Uploading the photo…');
-    var img = new Image(), url = URL.createObjectURL(file);
-    img.onload = function () {
-      var max = 1920, k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
-      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(url);
-      c.toBlob(function (blob) {
-        fetch('/api/rooms/photo?room=' + encodeURIComponent(r.name), { method: 'POST', body: blob }).then(function (x) { return x.json(); }).then(function (j) {
-          if (!j.ok) return toast(j.error || 'That didn\'t work', true);
-          state.settings.roomViews = state.settings.roomViews || {}; state.settings.roomViews[r.name] = j.view;
-          state.rvPlace = { room: r.name, id: (r.devs.filter(placeable)[0] || {}).id || null };
-          renderRooms(); toast('Now show me where each light is.');
-        }, function () { toast('Couldn\'t reach the hub', true); });
-      }, 'image/jpeg', 0.85);
-    };
-    img.onerror = function () { URL.revokeObjectURL(url); toast('That file isn\'t a photo the browser can open', true); };
-    img.src = url;
-  }
-  function roomPhotoMenu(r) {
-    var v = roomView(r), old = document.getElementById('rvMenu'); if (old) old.remove();
-    var d = document.createElement('div'); d.id = 'rvMenu'; d.className = 'rv-menu';
-    d.innerHTML = '<div class="card"><h3>Photo of ' + esc(r.name) + '</h3><div class="sub">Take it from where you can see the lights, in landscape.</div>' +
-      '<label class="btn primary">' + (v ? 'Use a new photo' : 'Take or choose a photo') + '<input type="file" accept="image/*" id="rvFile" hidden></label>' +
-      (v ? '<button class="btn" data-rv-place>Place the lights</button><button class="btn danger" data-rv-remove>Remove the photo</button>' : '') +
-      '<button class="btn" data-rv-close>Cancel</button></div>';
-    document.body.appendChild(d);
-    d.addEventListener('change', function (e) { if (e.target.id === 'rvFile' && e.target.files[0]) { d.remove(); uploadRoomPhoto(r, e.target.files[0]); } });
-    d.addEventListener('click', function (e) {
-      if (e.target === d || e.target.closest('[data-rv-close]')) return d.remove();
-      if (e.target.closest('[data-rv-place]')) { d.remove(); state.rvPlace = { room: r.name, id: (r.devs.filter(placeable)[0] || {}).id || null }; return renderRooms(); }
-      if (e.target.closest('[data-rv-remove]')) {
-        d.remove();
-        api('POST', '/api/rooms/photo/remove', { room: r.name }).then(function () { delete state.settings.roomViews[r.name]; state.rvPlace = null; renderRooms(); }, fail);
-      }
-    });
-  }
   function saveSpot(r, id, x, y) {
     return api('POST', '/api/rooms/spot', { room: r.name, deviceId: id, x: x, y: y }).then(function (j) { state.settings.roomViews[r.name] = j.view; renderRooms(); }, fail);
   }
+  $('roomsBody').addEventListener('input', function (e) { if (e.target.id === 'dropCode') state.dropCode = e.target.value; });
+  // Hold a finger on the empty part of a room photo to move the lights marked on it.
+  var rvHold = null;
+  $('roomsBody').addEventListener('pointerdown', function (e) {
+    clearTimeout(rvHold);
+    if (!e.target.closest('[data-rv-pic]') || e.target.closest('[data-rv-spot]') || state.rvPlace) return;
+    rvHold = setTimeout(function () { var r = roomNow(); if (r) { state.rvPlace = { room: r.name, id: (r.devs.filter(placeable)[0] || {}).id || null }; renderRooms(); } }, 1500);
+  });
+  ['pointerup', 'pointercancel', 'pointermove'].forEach(function (n) { $('roomsBody').addEventListener(n, function (e) { if (n !== 'pointermove' || Math.abs(e.movementX) + Math.abs(e.movementY) > 6) clearTimeout(rvHold); }); });
   $('roomsBody').addEventListener('click', function (e) {
     var r = roomNow(), b;
+    if (e.target.closest('[data-drop-open]')) {
+      toast('Opening the photo…');
+      return api('POST', '/api/rooms/drop', { code: $('dropCode').value }).then(function (j) { state.dropWaiting = 0; state.dropCode = ''; if (j.rooms && j.rooms[0]) { state.room = j.rooms[0]; toast('Photo added to ' + j.rooms[0]); } return load().then(renderRooms); }, fail);
+    }
     if (!r) return;
-    if (e.target.closest('[data-rv-photo]')) return roomPhotoMenu(r);
     if ((b = e.target.closest('[data-rv-pick]'))) { state.rvPlace.id = b.getAttribute('data-rv-pick'); return renderRooms(); }
     if (e.target.closest('[data-rv-done]')) { state.rvPlace = null; return renderRooms(); }
     if (e.target.closest('[data-rv-unplace]')) return saveSpot(r, state.rvPlace.id, null, null);
@@ -2403,7 +2404,7 @@
     if (!r) {
       state.room = null; setBg(homeBg());
       $('pageTitle').textContent = 'Rooms';
-      h = '<div class="room-cards">' + rooms.map(function (x) {
+      h = dropHtml() + '<div class="room-cards">' + rooms.map(function (x) {
         var st = roomStatus(x);
         return '<button class="card room-card' + (st.on ? ' lit' : '') + '" data-room="' + esc(x.id) + '">' + roomIcon(x.id === '*' || x.id === 'net' ? x.id : x.name) +
           '<div class="rn">' + esc(x.name) + '</div><div class="rs">' + esc(st.text) + '</div></button>';
@@ -2428,12 +2429,13 @@
     if (clim && clim.state.humidity != null) chips += '<span class="schip">' + CHIP_ICON.drop + Math.round(clim.state.humidity) + '%</span>';
     else if (wd && wd.humidity != null) chips += '<span class="schip">' + CHIP_ICON.drop + Math.round(wd.humidity) + '%</span>';
     var bg = roomPhoto(r); setBg(bg);
-    h = '<div class="room-stage' + (r.id === 'net' ? ' net-room' : '') + '"' + (bg ? ' style="--rimg:url(\'' + bg.replace(/'/g, '%27') + '\')"' : '') + '><div class="rs-bg"></div><div class="rs-grid"><div class="rs-main">' +
-      '<div class="rh-top"><button class="back-btn" data-room-back>‹ Home</button><span class="spacer"></span>' +
+    var top = '<div class="rh-top"><button class="back-btn" data-room-back>‹ Home</button><span class="spacer"></span>' +
       (anyOn ? '<button class="btn" data-room-off style="margin-left:10px">Lights and plugs off</button>' : '') +
-      (realRoom(r) ? '<button class="btn" data-rv-photo style="margin-left:10px">' + (roomView(r) ? 'Room photo' : 'Add room photo') + '</button>' : '') +
-      (r.id !== '*' && r.id !== '-' && r.id !== 'net' ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>' +
-      '<h2 class="rh-title">' + esc(r.name) + '</h2><div class="stat-chips">' + chips + '</div>';
+      (realRoom(r) && !r.devs.length ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>';
+    var name = '<h2 class="rh-title">' + esc(r.name) + '</h2><div class="stat-chips">' + chips + '</div>';
+    var hero = roomViewHtml(r, top + '<div class="rv-name">' + name + '</div>');
+    h = '<div class="room-stage' + (r.id === 'net' ? ' net-room' : '') + (hero ? ' has-hero' : '') + '"' + (bg ? ' style="--rimg:url(\'' + bg.replace(/'/g, '%27') + '\')"' : '') + '><div class="rs-bg"></div>' + hero + '<div class="rs-grid"><div class="rs-main">' +
+      (hero ? '' : top + name) + (r.id === 'net' ? '' : dropHtml());
     var taken = {}, groups = [];
     KIND_GROUPS.forEach(function (g) {
       var items = r.devs.filter(function (d) { return !taken[d.id] && g[1](d); });
@@ -2579,6 +2581,7 @@
   function fireStickHtml(r) {
     var all = Object.keys(state.devices).map(function (k) { return state.devices[k]; });
     var fs = all.filter(function (d) { return d.adapter === 'firetv' && !d.hidden; });
+    if (!fs.length && (roomView(r) || {}).photo) return ''; // no set-up box under a room photo: the tiles need the space
     var hasTv = r.id === '*' || r.devs.some(function (d) { return d.kind === 'tv'; }) || /lounge|living|tv|family|front room/i.test(r.name);
     if (!hasTv) return '';
     var mine = fs.filter(function (d) { return d.room === r.name || r.id === '*' || (!d.room && r.devs.some(function (x) { return x.kind === 'tv'; })); })[0] || (fs.length === 1 && !fs[0].room ? fs[0] : null);
@@ -3790,6 +3793,12 @@
     if (b) { state.setTab = b.getAttribute('data-settab'); renderSettings(); }
   });
   $('setBody').addEventListener('click', function (e) {
+    var mt = e.target.closest('[data-mic-test]');
+    if (mt) {
+      toast('Talk now, for five seconds…');
+      return HubVoice.micTest(5).then(function (r) { toast(r.share < 0.9 ? 'Only ' + Math.round(r.share * 100) + '% of the sound arrived. Playing it back…' : 'Playing back what Nova heard…'); }, function (er) { toast(er.message, true); });
+    }
+    if (e.target.closest('[data-mic-next]')) { toast('Microphone setting ' + HubVoice.nextMic() + ' of ' + HubVoice.mics + '. Give it five seconds, then tap Test.'); $('vStatus').innerHTML = voiceStatusHtml(); return; }
     if (e.target.closest('[data-voice-hear]') && !(window.HubVoice && HubVoice.playLast && HubVoice.playLast())) toast('Nothing recorded yet. Say "Hey ' + wakeName() + '" and a request first.');
   });
   // Collapsible "how to" help: stays out of the way (and remembers whether you opened it).
@@ -4433,7 +4442,7 @@
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
       state.phone = s.phone || null;
       state.rules = s.rules || []; state.notes = s.notes || []; renderNotes();
-      state.timers = s.timers || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.scanSeenAt = Date.now(); state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
+      state.dropWaiting = s.dropWaiting || 0; state.timers = s.timers || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.scanSeenAt = Date.now(); state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {}; state.twinklyOthers = s.twinklyOthers || []; state.treeStatus = s.treeStatus || null;
       state.security = s.security || { pin: false };
       var firstVoice = !state.voice;
@@ -4489,6 +4498,7 @@
       if (state.sheetMode === 'automation' && $('sheet').className === 'sheet' && !state.autoEdit) renderAutomation();
     });
     on(es, 'assistant', function (a) { state.assistant = a; });
+    on(es, 'drop', function (x) { state.dropWaiting = x.waiting; queueRender(); });
     on(es, 'security', function (sec) { state.security = sec; if ($('settings').className === 'sheet' && state.setTab === 'more' && !settingsTyping()) renderSettings(); });
     on(es, 'voiceSettings', function (v) {
       var hadModel = state.voice && state.voice.model && state.voice.model.ready;

@@ -9,6 +9,8 @@ const store = require('./store');
 const G = require('./gemini');
 const net = require('./net');
 const { SYSTEM } = require('./assistant');
+const lag = require('perf_hooks').monitorEventLoopDelay({ resolution: 50 }); // how far behind the hub itself is running: a swamped tablet looks just like a slow Gemini
+lag.enable();
 
 const HOST = () => process.env.HUB_GEMINI_WS || 'wss://generativelanguage.googleapis.com';
 const PATH = '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
@@ -156,6 +158,7 @@ async function handle(client, assistant, voice) {
 
   const tools = assistant._tools().concat([{ name: 'ask_web', description: 'Look something up on the web (news, facts, opening hours, sports scores, anything that may have changed). Returns a short answer.', input_schema: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] } }], EXTRA_TOOLS);
   const decl = G.declarations(tools);
+  lag.reset();
   const system = SYSTEM + LIVE_RULES + '\n- The household calls you ' + name + '. Never say you are Gemini or Google; you are ' + name + '.\n\n<home>\n' + assistant.snapshot() + '\n</home>' + recentText();
 
   const url = HOST() + PATH + '?key=' + encodeURIComponent(key);
@@ -215,7 +218,7 @@ async function handle(client, assistant, voice) {
     if (ready || closed || gaveUp) return;
     gaveUp = true;
     clearTimeout(nextTimer); clearTimeout(lastTimer); clearInterval(watch);
-    log('live voice gave up: ' + msg);
+    log('live voice gave up: ' + msg + ' (hub delay up to ' + Math.round(lag.max / 1e6) + ' ms)');
     note(msg);
     console.warn('[nova] live voice failed: ' + msg);
     dropOthers(null);
