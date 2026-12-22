@@ -46,3 +46,87 @@ test('live voice relays audio and runs tools', async () => {
   assert.strictEqual(seen[2].functionResponses[0].response.snapshot, 'SNAP');
   c.close(); g.close(); srv.close();
 });
+
+test('the newest live model comes first', () => {
+  const { rankModels } = require('../core/novalive');
+  assert.deepStrictEqual(rankModels(['gemini-2.5-flash-native-audio-preview-12-2025', 'gemini-3.1-flash-live-preview', 'gemini-4-live', 'gemini-3.8-live-extended-thinking', 'gemini-3.5-live-translate', 'lyria-live']),
+    ['gemini-4-live', 'gemini-3.1-flash-live-preview', 'gemini-2.5-flash-native-audio-preview-12-2025']);
+});
+
+test('a live model that will not start gives way to the next, early speech is kept, and the chat is remembered', async () => {
+  const store = require('../core/store');
+  store.load().assistant = { geminiKey: 'K', liveModels: ['gemini-9-live', 'gemini-8-live'] };
+  const g = new WebSocket.Server({ port: 0 });
+  const setups = [], audio = [];
+  g.on('connection', (s) => s.on('message', (d) => {
+    const m = JSON.parse(String(d));
+    if (m.setup) { setups.push(m.setup); if (m.setup.model === 'models/gemini-9-live') return s.close(1008, 'not for this key'); return s.send(JSON.stringify({ setupComplete: {} })); }
+    if (m.realtimeInput) {
+      audio.push(Buffer.from(m.realtimeInput.audio.data, 'base64')[0]);
+      if (audio.length % 3 === 0) {
+        s.send(JSON.stringify({ serverContent: { inputTranscription: { text: 'who won ' } } }));
+        s.send(JSON.stringify({ serverContent: { inputTranscription: { text: 'the cup' }, outputTranscription: { text: 'New Zealand did.' } } }));
+        s.send(JSON.stringify({ serverContent: { turnComplete: true } }));
+      }
+    }
+  }));
+  process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port;
+  process.env.HUB_GEMINI_URL = 'http://127.0.0.1:9';
+  const srv = http.createServer();
+  require('../core/novalive').attach(srv, { _tools: () => [], snapshot: () => 'SNAP', _needsConfirm: () => null, _runTool: async () => ({}) }, null);
+  await new Promise((r) => srv.listen(0, r));
+  const talk = () => new Promise((resolve, reject) => {
+    const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live'), got = [];
+    c.on('open', () => [1, 2, 3].forEach((n) => c.send(Buffer.alloc(64, n))));
+    c.on('message', (d) => { const m = JSON.parse(String(d)); got.push(m); if (m.type === 'turn') { c.close(); resolve(got); } });
+    setTimeout(() => reject(new Error('timeout ' + JSON.stringify(got))), 4000).unref();
+  });
+  const got = await talk();
+  assert.deepStrictEqual(setups.map((x) => x.model), ['models/gemini-9-live', 'models/gemini-8-live']);
+  assert.ok(!got.some((m) => m.type === 'error'), 'the person never notices');
+  assert.deepStrictEqual(audio, [1, 2, 3]);
+  assert.strictEqual(got.filter((m) => m.type === 'heard').pop().text, 'who won the cup');
+  await talk();
+  assert.strictEqual(setups[2].model, 'models/gemini-8-live', 'the one that failed is left alone for a while');
+  assert.match(setups[2].systemInstruction.parts[0].text, /They said: who won the cup\nYou said: New Zealand did\./);
+  g.close(); srv.close();
+});
+
+// The wall's side of the conversation, run with pretend browser parts.
+function wall(peak) {
+  const vm = require('vm'), fs = require('fs'), path = require('path');
+  const h = { sent: [], t: 0, now: 1e6, tap: null, before: 0 };
+  class WS { constructor() { this.readyState = 0; h.ws = this; } send(b) { h.sent.push(new Int16Array(b)); } close() { this.readyState = 3; } }
+  class AC { get currentTime() { return h.t; } resume() {} close() {} createBuffer(c, n, r) { return { duration: n / r, copyToChannel() {} }; } createBufferSource() { return { connect() {}, start() {}, stop() {} }; } }
+  const win = { WebSocket: WS, AudioContext: AC, HubVoice: { diag: () => ({ micPeak: peak }), note() {}, tapStart: (fn, before) => { h.tap = fn; h.before = before; fn(new Float32Array(2048).fill(0.3), 16000, true); }, tapStop() {} } };
+  const D = { now: () => h.now };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-live.js'), 'utf8'), { window: win, WebSocket: WS, HubVoice: win.HubVoice, location: { protocol: 'http:', host: 'x' }, Date: D, setInterval: () => 1, clearInterval() {}, setTimeout() {}, Int16Array, Float32Array, ArrayBuffer, Math, JSON });
+  h.live = win.NovaLive;
+  h.block = (level) => { h.now += 128; h.t += 0.128; h.tap(new Float32Array(2048).fill(level), 16000); };
+  h.loud = () => h.sent.filter((b) => b[0] !== 0).length;
+  return h;
+}
+
+test('words said before the connection opens are sent, not lost', () => {
+  const h = wall(0.02);
+  assert.ok(h.live.begin({ before: 4 }));
+  assert.strictEqual(h.before, 4);
+  h.block(0.02);
+  assert.strictEqual(h.sent.length, 0);
+  h.ws.readyState = 1; h.ws.onopen();
+  assert.strictEqual(h.sent.length, 2);
+  assert.ok(Math.abs(h.sent[0][0] / 32767 - 0.3) < 0.01, 'the first words go up as they were');
+  assert.ok(h.sent[1][0] / 32767 > 0.12, 'a quiet microphone is lifted from the first block');
+});
+
+test('Nova does not interrupt herself with her own echo, but you can', () => {
+  const h = wall(0.05);
+  h.live.begin({}); h.ws.readyState = 1; h.ws.onopen();
+  h.ws.onmessage({ data: JSON.stringify({ type: 'ready', model: 'm' }) });
+  h.ws.onmessage({ data: new ArrayBuffer(24000 * 2 * 10) }); // ten seconds of her talking
+  const before = h.loud();
+  for (let i = 0; i < 20; i++) h.block(0.012);
+  assert.strictEqual(h.loud(), before, 'only silence goes up while she talks');
+  h.block(0.1); h.block(0.1); h.block(0.1);
+  assert.ok(h.loud() >= before + 3, 'talking over her gets through, from the first word');
+});

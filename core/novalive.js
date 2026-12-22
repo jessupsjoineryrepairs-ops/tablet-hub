@@ -24,32 +24,63 @@ const LIVE_RULES = `
 
 You are in a live voice conversation, speaking out loud. These rules replace the typed-chat rules above where they differ:
 - The home snapshot is below, taken when this conversation began. Call home_snapshot if you need fresh device states.
-- Keep every reply to one or two short spoken sentences. Never read out ids, lists, markdown or symbols.
+- Talk like a real person having a chat: relaxed, warm, natural. For home control, a few words ("Done, lounge lights are off"). For questions, recipes, stories or advice, answer properly in as much detail as is useful spoken aloud, then stop. Follow-ups carry on the same conversation.
+- Most of what people say has nothing to do with the home. Just answer it. Never guess at a device or scene, and never offer one ("did you mean...?"), unless they clearly asked to control something. If you didn't catch it, simply say "Sorry, say that again?"
+- Never read out ids, lists, markdown or symbols. Use New Zealand English, and don't tack on "anything else?" at the end.
+- The audio starts with your name being called. If that is all you hear, say only "Yes?" and wait.
+- If it's clearly the TV, music or people talking to each other and not to you, say nothing and call end_conversation.
 - Do the action first, then say what you did in a few words. Don't ask permission for ordinary things.
 - Some actions need the person's yes first. If a tool result says it needs confirmation, ask that question out loud, and only when they say yes call the same tool again with the same arguments.
 - When they say thanks, goodbye or that's all, say a very short goodbye and call end_conversation.
 - If you only hear noise or an unfinished word, stay quiet.`;
 
+const DEFAULT_MODELS = ['gemini-4-live', 'gemini-2.5-flash-native-audio-preview-12-2025'];
 let modelCache = null;
+const badUntil = new Map(); // model -> don't try it again before this time (this key can't use it, or its free allowance is spent)
 
-// The Live-capable model this key can use. A model chosen in settings wins; otherwise the newest native-audio one.
-async function pickModel(key) {
+// Newest first. Translation and "extended thinking" models aren't for quick chat, so they're left out.
+function rankModels(ids) {
+  const version = (id) => parseFloat((/gemini-(\d+(?:\.\d+)?)/.exec(id) || [0, 0])[1]) || 0;
+  const score = (id) => version(id) * 100 + (/native-audio/.test(id) ? 10 : 0) - (/lite/.test(id) ? 20 : 0) + (/preview|exp/.test(id) ? 0 : 1);
+  return ids.filter((id) => /^gemini-/.test(id) && !/translat|thinking|image|music/.test(id)).sort((a, b) => score(b) - score(a) || (a < b ? 1 : -1));
+}
+
+// The Live-capable models this key can use, best first. A model chosen in settings wins.
+async function liveModels(key) {
   const s = (store.load().assistant || {});
-  if (s.liveModel) return s.liveModel;
-  if (modelCache && Date.now() - modelCache.at < 6 * 3600e3) return modelCache.name;
-  if (!modelCache && s.liveModelAuto) { modelCache = { name: s.liveModelAuto, at: Date.now() - 5 * 3600e3 }; return s.liveModelAuto; } // remembered from last time: no slow lookup after a restart
-  let name = 'gemini-2.5-flash-native-audio-preview-12-2025';
+  if (s.liveModel) return [s.liveModel];
+  if (!modelCache && Array.isArray(s.liveModels) && s.liveModels.length) modelCache = { list: s.liveModels, at: 0 }; // remembered from last time: no slow lookup at the first "Hey Nova"
+  if (modelCache && Date.now() - modelCache.at > 6 * 3600e3) {
+    const look = lookUp(key);
+    modelCache.at = Date.now(); look.catch(() => {}); // in the background: nobody waits for it
+  } else if (!modelCache) await lookUp(key);
+  const now = Date.now(), good = modelCache.list.filter((m) => !(badUntil.get(m) > now));
+  return good.length ? good : modelCache.list.slice(0, 1);
+}
+async function lookUp(key) {
+  let list = modelCache ? modelCache.list : DEFAULT_MODELS, at = Date.now();
   try {
-    const r = await net.request('GET', (process.env.HUB_GEMINI_URL || 'https://generativelanguage.googleapis.com') + '/v1beta/models?pageSize=200', { timeout: 12000, headers: { 'x-goog-api-key': key } });
-    const j = JSON.parse(r.body);
-    const live = (j.models || []).filter((m) => (m.supportedGenerationMethods || []).includes('bidiGenerateContent')).map((m) => String(m.name).replace(/^models\//, ''));
-    const score = (id) => (/native-audio/.test(id) ? 100 : 0) + (/flash/.test(id) ? 10 : 0) - (/lite/.test(id) ? 5 : 0) + (/preview/.test(id) ? 0 : 1) + (parseFloat((/(\d+\.\d+)/.exec(id) || [0, 0])[1]) || 0);
-    live.sort((a, b) => score(b) - score(a) || (a < b ? 1 : -1));
-    if (live.length) name = live[0];
-  } catch (e) { /* use the default */ }
-  modelCache = { name, at: Date.now() };
-  try { const as = store.load().assistant; if (as) { as.liveModelAuto = name; store.save(); } } catch (e) { /* not fatal */ }
-  return name;
+    const r = await net.request('GET', (process.env.HUB_GEMINI_URL || 'https://generativelanguage.googleapis.com') + '/v1beta/models?pageSize=1000', { timeout: 12000, headers: { 'x-goog-api-key': key } });
+    const found = rankModels((JSON.parse(r.body).models || []).filter((m) => (m.supportedGenerationMethods || []).includes('bidiGenerateContent')).map((m) => String(m.name).replace(/^models\//, '')));
+    if (found.length) {
+      list = found.slice(0, 4);
+      const as = store.load().assistant; if (as) { as.liveModels = list; delete as.liveModelAuto; store.save(); }
+    }
+  } catch (e) { at = Date.now() - 5.5 * 3600e3; /* use what we have, look again in half an hour */ }
+  modelCache = { list, at };
+}
+
+// What was said in the last half hour (memory only), so "and tomorrow?" makes sense in the next conversation.
+let recent = [];
+function remember(who, text) {
+  text = String(text || '').replace(/\s+/g, ' ').trim();
+  if (!text) return;
+  recent.push({ who, text: text.slice(0, 400), at: Date.now() });
+  recent = recent.slice(-14);
+}
+function recentText() {
+  recent = recent.filter((r) => Date.now() - r.at < 30 * 60000);
+  return recent.length ? '\n\n<earlier_conversation>\n' + recent.map((r) => r.who + ': ' + r.text).join('\n') + '\n</earlier_conversation>\nThat was said in the last half hour. Use it only to understand follow-ups; don\'t repeat it or redo anything in it.' : '';
 }
 
 function voiceName() {
@@ -66,9 +97,14 @@ async function handle(client, assistant, voice) {
   if (!key) { send({ type: 'error', error: 'Nova needs the free Gemini key (Settings → Assistant).', fatal: true }); return client.close(); }
 
   const name = ((store.load().voice || {}).name) || 'Nova';
-  const model = await pickModel(key);
-  let up = null, ready = false, closed = false, endAfterTurn = false;
+  // Keep what the tablet sends while things are being set up: it includes the words said in the same breath as the wake word.
   const queue = [];
+  const hold = (data, isBinary) => { if (isBinary && queue.length < 160) queue.push(data); };
+  client.on('message', hold);
+  const models = await liveModels(key);
+  let model = models.shift();
+  if (client.readyState !== 1) return;
+  let up = null, ready = false, closed = false, endAfterTurn = false, heard = '', said = '';
   const approved = new Map(); // tool + args -> time the person was asked
   let pendingAsk = new Map();
 
@@ -82,29 +118,18 @@ async function handle(client, assistant, voice) {
 
   const tools = assistant._tools().concat([{ name: 'ask_web', description: 'Look something up on the web (news, facts, opening hours, sports scores, anything that may have changed). Returns a short answer.', input_schema: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] } }], EXTRA_TOOLS);
   const decl = G.declarations(tools);
-  const system = SYSTEM + LIVE_RULES + '\n- The household calls you ' + name + '. Never say you are Gemini or Google; you are ' + name + '.\n\n<home>\n' + assistant.snapshot() + '\n</home>';
+  const system = SYSTEM + LIVE_RULES + '\n- The household calls you ' + name + '. Never say you are Gemini or Google; you are ' + name + '.\n\n<home>\n' + assistant.snapshot() + '\n</home>' + recentText();
 
   const url = HOST() + PATH + '?key=' + encodeURIComponent(key);
-  up = new WebSocket(url, { handshakeTimeout: 12000, perMessageDeflate: false });
   const sessionTimer = setTimeout(() => { send({ type: 'end', reason: 'time' }); finish(); }, MAX_SESSION_MS);
 
-  up.on('open', () => {
-    up.send(JSON.stringify({ setup: {
-      model: 'models/' + model,
-      generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceName() } } } },
-      systemInstruction: { parts: [{ text: system }] },
-      tools: [{ functionDeclarations: decl }],
-      inputAudioTranscription: {},
-      outputAudioTranscription: {},
-    } }));
-  });
+  const toUp = (o) => { if (up && up.readyState === 1) up.send(JSON.stringify(o)); };
 
-  const toUp = (o) => { if (up.readyState === 1) up.send(JSON.stringify(o)); };
-
+  client.off('message', hold);
   client.on('message', (data, isBinary) => {
     if (closed) return;
     if (isBinary) {
-      if (!ready) { if (queue.length < 60) queue.push(data); return; }
+      if (!ready) return hold(data, true);
       toUp({ realtimeInput: { audio: { data: Buffer.from(data).toString('base64'), mimeType: 'audio/pcm;rate=16000' } } });
       return;
     }
@@ -120,7 +145,7 @@ async function handle(client, assistant, voice) {
     const input = G.coerceInput(fc.args || {});
     const respond = (response) => ({ id: fc.id, name: fc.name, response });
     try {
-      if (fc.name === 'end_conversation') { endAfterTurn = true; return respond({ ok: true }); }
+      if (fc.name === 'end_conversation') { endAfterTurn = true; setTimeout(() => { send({ type: 'end', reason: 'bye' }); finish(); }, 8000).unref(); return respond({ ok: true }); }
       if (fc.name === 'home_snapshot') return respond({ snapshot: assistant.snapshot() });
       const reason = assistant._needsConfirm(fc.name, input);
       if (reason) {
@@ -142,63 +167,89 @@ async function handle(client, assistant, voice) {
     }
   }
 
-  up.on('message', async (raw) => {
-    let m = null;
-    try { m = JSON.parse(String(raw)); } catch (e) { return; }
-    if (m.setupComplete) {
-      ready = true;
-      send({ type: 'ready', model });
-      for (const q of queue.splice(0)) toUp({ realtimeInput: { audio: { data: Buffer.from(q).toString('base64'), mimeType: 'audio/pcm;rate=16000' } } });
-      return;
-    }
-    if (m.toolCall) {
-      const calls = m.toolCall.functionCalls || [];
-      const responses = await Promise.all(calls.map(runCall));
-      toUp({ toolResponse: { functionResponses: responses } });
-      return;
-    }
-    if (m.toolCallCancellation) return;
-    if (m.goAway) { send({ type: 'end', reason: 'goaway' }); return finish(); }
-    const sc = m.serverContent;
-    if (!sc) return;
-    if (sc.interrupted) send({ type: 'interrupted' });
-    const parts = (sc.modelTurn && sc.modelTurn.parts) || [];
-    for (const p of parts) {
-      if (p.inlineData && p.inlineData.data && client.readyState === 1) client.send(Buffer.from(p.inlineData.data, 'base64'), { binary: true });
-    }
-    if (sc.inputTranscription && sc.inputTranscription.text) send({ type: 'heard', text: sc.inputTranscription.text });
-    if (sc.outputTranscription && sc.outputTranscription.text) send({ type: 'said', text: sc.outputTranscription.text });
-    if (sc.turnComplete || sc.generationComplete) {
-      send({ type: 'turn' });
-      if (endAfterTurn) setTimeout(() => { send({ type: 'end', reason: 'bye' }); finish(); }, 400);
-    }
-  });
-
-  up.on('unexpected-response', (req, res) => {
-    let b = '';
-    res.on('data', (c) => { b += c; });
-    res.on('end', () => {
-      let msg = 'Google refused the live connection (' + res.statusCode + ').';
-      try { const j = JSON.parse(b); if (j.error && j.error.message) msg += ' ' + j.error.message.slice(0, 120); } catch (e) { /* not JSON */ }
-      send({ type: 'error', error: res.statusCode === 429 ? 'The free Gemini allowance for live voice is used up for now.' : msg, fatal: true });
-      finish();
+  function connect() {
+    const sock = up = new WebSocket(url, { handshakeTimeout: 12000, perMessageDeflate: false });
+    sock.on('open', () => {
+      sock.send(JSON.stringify({ setup: {
+        model: 'models/' + model,
+        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceName() } } } },
+        systemInstruction: { parts: [{ text: system }] },
+        tools: [{ functionDeclarations: decl }],
+        // Hear the start of a sentence quickly, but let people pause for breath without being cut off.
+        realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', prefixPaddingMs: 200, silenceDurationMs: 600 } },
+        contextWindowCompression: { slidingWindow: {} },
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
+      } }));
     });
-  });
-  up.on('error', (e) => { send({ type: 'error', error: 'Can\'t reach Gemini live: ' + (e && e.message), fatal: true }); finish(); });
-  up.on('close', (code, reason) => {
-    if (!closed) {
-      const why = String(reason || '');
-      if (!ready) send({ type: 'error', error: 'Gemini live closed: ' + (why.slice(0, 140) || code), fatal: true });
-      else send({ type: 'end', reason: 'closed' });
+
+    sock.on('message', async (raw) => {
+      if (sock !== up) return;
+      let m = null;
+      try { m = JSON.parse(String(raw)); } catch (e) { return; }
+      if (m.setupComplete) {
+        ready = true;
+        send({ type: 'ready', model });
+        for (const q of queue.splice(0)) toUp({ realtimeInput: { audio: { data: Buffer.from(q).toString('base64'), mimeType: 'audio/pcm;rate=16000' } } });
+        return;
+      }
+      if (m.toolCall) {
+        const calls = m.toolCall.functionCalls || [];
+        const responses = await Promise.all(calls.map(runCall));
+        toUp({ toolResponse: { functionResponses: responses } });
+        return;
+      }
+      if (m.toolCallCancellation) return;
+      if (m.goAway) { send({ type: 'end', reason: 'goaway' }); return finish(); }
+      const sc = m.serverContent;
+      if (!sc) return;
+      if (sc.interrupted) send({ type: 'interrupted' });
+      const parts = (sc.modelTurn && sc.modelTurn.parts) || [];
+      for (const p of parts) {
+        if (p.inlineData && p.inlineData.data && client.readyState === 1) client.send(Buffer.from(p.inlineData.data, 'base64'), { binary: true });
+      }
+      if (sc.inputTranscription && sc.inputTranscription.text) { heard += sc.inputTranscription.text; send({ type: 'heard', text: heard.trim() }); }
+      if (sc.outputTranscription && sc.outputTranscription.text) { said += sc.outputTranscription.text; send({ type: 'said', text: sc.outputTranscription.text }); }
+      if (sc.turnComplete) { remember('They said', heard); remember('You said', said); heard = said = ''; }
+      if (sc.turnComplete || sc.generationComplete) {
+        send({ type: 'turn' });
+        if (endAfterTurn) setTimeout(() => { send({ type: 'end', reason: 'bye' }); finish(); }, 400);
+      }
+    });
+
+    // This model won't start: use the next one if there is one, and don't try this one again for an hour.
+    const failed = (msg, tryNext) => {
+      if (sock !== up || closed) return;
+      if (!ready && tryNext && models.length) {
+        badUntil.set(model, Date.now() + 3600e3);
+        console.warn('[nova] ' + model + ' would not start (' + msg + '), trying ' + models[0]);
+        model = models.shift();
+        up = null;
+        try { sock.terminate(); } catch (e) { /* closing */ }
+        return connect();
+      }
+      send(ready ? { type: 'end', reason: 'closed' } : { type: 'error', error: msg, fatal: true });
       finish();
-    }
-  });
+    };
+    sock.on('unexpected-response', (req, res) => {
+      let b = '';
+      res.on('data', (c) => { b += c; });
+      res.on('end', () => {
+        let msg = 'Google refused the live connection (' + res.statusCode + ').';
+        try { const j = JSON.parse(b); if (j.error && j.error.message) msg += ' ' + j.error.message.slice(0, 120); } catch (e) { /* not JSON */ }
+        failed(res.statusCode === 429 ? 'The free Gemini allowance for live voice is used up for now.' : msg, true);
+      });
+    });
+    sock.on('error', (e) => failed('Can\'t reach Gemini live: ' + (e && e.message), false));
+    sock.on('close', (code, reason) => failed('Gemini live closed: ' + (String(reason || '').slice(0, 140) || code), true));
+  }
+  connect();
 }
 
 // Hooks the hub's HTTP server so /api/nova/live becomes a WebSocket.
 function attach(server, assistant, voice) {
   const wss = new WebSocket.Server({ noServer: true, maxPayload: 1 << 20 });
-  setTimeout(() => { const k = (store.load().assistant || {}).geminiKey; if (k) pickModel(k).catch(() => {}); }, 15000); // look the model up once at start, not at the first "Hey Nova"
+  setTimeout(() => { const k = (store.load().assistant || {}).geminiKey; if (k) liveModels(k).catch(() => {}); }, 15000); // look the model up once at start, not at the first "Hey Nova"
   server.on('upgrade', (req, socket, head) => {
     let p = '';
     try { p = new URL(req.url, 'http://x').pathname; } catch (e) { /* bad url */ }
@@ -207,4 +258,4 @@ function attach(server, assistant, voice) {
   });
 }
 
-module.exports = { attach, pickModel };
+module.exports = { attach, liveModels, rankModels };

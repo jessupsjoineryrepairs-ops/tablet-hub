@@ -1321,7 +1321,7 @@
       if (voiceClaudeAsk && yn >= 0) return api('POST', '/api/assistant/confirm', { conv: 'wall-' + convId, yes: yn === 1 }).then(claudeVoiceReply, function (e) { voiceClaudeAsk = false; pill('bad', e.message, 6000); });
       voiceClaudeAsk = false;
       return api('POST', '/api/assistant/chat', { conv: 'wall-' + convId, text: text, fast: true }).then(claudeVoiceReply, function () {
-        return api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId }).then(voiceReply, function (e) { if (window.HubVoice && HubVoice.note) HubVoice.note('error: ' + e.message); pill('bad', e.message, 6000); });
+        return api('POST', '/api/voice/command', { text: text, source: 'wall-' + convId, noGuess: true }).then(voiceReply, function (e) { if (window.HubVoice && HubVoice.note) HubVoice.note('error: ' + e.message); pill('bad', e.message, 6000); });
       });
     };
     // Everything the hub's own matcher understands ("lights on", "make it warmer", timers…) runs at once, with no
@@ -1360,11 +1360,13 @@
     if (!(state.voice.model && state.voice.model.ready)) { voiceStatus = { state: 'error', error: 'The speech model hasn\'t been downloaded yet.' }; renderWakeBtn(); return; }
     if (HubVoice.setLiveCheck) HubVoice.setLiveCheck(liveOn);
     HubVoice.start({
-      onWake: function () {
+      onFalseWake: function () { if (window.NovaLive) NovaLive.falseWake(); },
+      onWake: function (w) {
         wakeUp(); chirp(); pill('listen', '', 9000); if (HubVoice.note) HubVoice.note('wake');
         if (!liveOn() || NovaLive.active()) return;
         // Natural live conversation with Gemini; if it can't start, the older listen-then-answer path carries on.
         var started = NovaLive.begin({
+          before: w && w.before,
           onReady: function () { pill('listen', 'Listening…', 12000); },
           onHeard: function (t) { pill('listen', t, 8000); },
           onDone: function (t) { toast(t); },
@@ -1742,17 +1744,27 @@
     f.zoom = Math.round(100 * Math.max(1.25, Math.min(0.85 * sc / a, 1.8))); // tall photo: zoom in rather than show it small with blurred sides
     return f;
   }
-  // Every photo is shown once before any is shown again. The photos already shown in this round are remembered
-  // (also across restarts and reloads) so new photos arriving or the page reloading never restarts the round.
+  // The albums take turns at random with an even share each, so a big album can't crowd out a small one. Within an album every
+  // photo is shown once before any is shown again. The photos already shown are remembered (also across restarts and reloads)
+  // so new photos arriving or the page reloading never starts an album over.
+  function albumOf(u) { return u.split('/')[2]; }
   function pickPhoto(list) {
-    var seen = {};
-    try { (JSON.parse(localStorage.getItem('photoSeen') || '[]') || []).forEach(function (u) { seen[u] = 1; }); } catch (e) {}
-    var left = list.filter(function (u) { return !seen[u]; });
-    if (!left.length) { // everyone has had a turn: start a new round, but not with the photo just shown
-      var last = (function () { try { return localStorage.getItem('photoLast'); } catch (e) { return null; } })();
-      seen = {};
-      left = list.filter(function (u) { return u !== last; });
-      if (!left.length) left = list.slice();
+    var seen = {}, last = null, turns = [], albums = {};
+    try {
+      (JSON.parse(localStorage.getItem('photoSeen') || '[]') || []).forEach(function (u) { seen[u] = 1; });
+      last = localStorage.getItem('photoLast');
+      turns = JSON.parse(localStorage.getItem('photoTurns') || '[]') || [];
+    } catch (e) {}
+    list.forEach(function (u) { (albums[albumOf(u)] = albums[albumOf(u)] || []).push(u); });
+    var ids = Object.keys(albums);
+    // Never the same album three times running.
+    if (ids.length > 1 && turns.length > 1 && turns[0] === turns[1]) ids = ids.filter(function (a) { return a !== turns[0]; });
+    var id = ids[Math.floor(Math.random() * ids.length)], mine = albums[id];
+    var left = mine.filter(function (u) { return !seen[u]; });
+    if (!left.length) { // this album has been all the way round: start it again, but not with the photo just shown
+      mine.forEach(function (u) { delete seen[u]; });
+      left = mine.filter(function (u) { return u !== last; });
+      if (!left.length) left = mine.slice();
     }
     var url = left[Math.floor(Math.random() * left.length)];
     seen[url] = 1;
@@ -1760,6 +1772,7 @@
       // Keep only entries that still exist, so a removed album doesn't fill the memory.
       var keep = list.filter(function (u) { return seen[u]; });
       localStorage.setItem('photoSeen', JSON.stringify(keep)); localStorage.setItem('photoLast', url);
+      localStorage.setItem('photoTurns', JSON.stringify([id].concat(turns).slice(0, 2)));
     } catch (e) {}
     return url;
   }
@@ -1771,7 +1784,7 @@
     document.body.classList.add('has-bgp');
   }
   function homeBg() { return state.homeBgUrl || 'rooms/scenic-' + (new Date().getDate() % SCENIC + 1) + '.jpg'; }
-  function nextPhoto() {
+  function nextPhoto(tries) {
     var list = state.photos.photos || [];
     if (!list.length) { $('photoA').className = 'photo'; $('photoB').className = 'photo'; return; }
     var url = pickPhoto(list);
@@ -1824,6 +1837,7 @@
       } catch (e) {}
       start();
     };
+    img.onerror = function () { if ((tries || 0) < 5) nextPhoto((tries || 0) + 1); }; // that one won't load: try another
     img.src = url;
   }
   // Shrink each chosen photo to about 1600px and send it to the hub, a few at a time.

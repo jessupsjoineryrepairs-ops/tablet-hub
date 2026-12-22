@@ -169,7 +169,7 @@
       }, 4000);
     }).catch(function (e) {
       started = false;
-      var msg = (e && e.name === 'NotAllowedError') ? 'The microphone isn\'t allowed. In Fully Kiosk turn on Web Content Settings → Enable Microphone Access, and allow the microphone for Fully Kiosk in Android settings.'
+      var msg = (e && e.name === 'NotAllowedError') ? (window.fully ? 'The microphone isn\'t allowed. In Fully Kiosk turn on Web Content Settings → Enable Microphone Access, and allow the microphone for Fully Kiosk in Android settings.' : 'The microphone isn\'t allowed. Close the hub and open it again from its icon. Still not working? In Chrome: ⋮ → Settings → Site settings → Microphone, and allow ' + location.host + '.')
         : (e && e.name === 'NotFoundError') ? 'No microphone found.'
         : (e && e.message) || 'The speech model hasn\'t been downloaded yet (Settings → Assistant).';
       setState('error', { error: msg });
@@ -230,19 +230,26 @@
       // makes the final call, which is both more reliable and far fewer false wakes. Without it, fall back to confidence.
       var liveFast = function () { try { return !!(liveCheck && liveCheck()); } catch (e) { return false; } }; // live conversation does the real listening: wake straight away, no cloud double-check
       var viaCloud = function () { return lvl <= 2 && cfg.cloud && cloudOk && !liveFast(); };
-      var confirming = false;
+      var confirming = false, run = 0;
+      // Half-finished phrases can wake her too, for speed: at once when very sensitive, only when heard twice in a row when balanced, never when careful.
+      var partialsNeeded = lvl >= 3 ? 1 : lvl === 2 ? 2 : Infinity;
       var minConf = lvl === 1 ? 0.8 : lvl === 2 ? 0.55 : 0;
       var fire = function (txt, list, final) {
         var now = Date.now();
         if (paused || now < muteUntil || pending || mode === 'collect' || now - lastWakeAt < 1500) return;
-        if (afterWake(txt) === null) return;
+        if (afterWake(txt) === null) { run = 0; return; }
+        run++;
+        if (!final && liveFast() && run < partialsNeeded) return;
         if (!final && !(lvl >= 3 || liveFast() || viaCloud())) return;
         if (!viaCloud() && minConf && list && list.length) {
           var worst = 1;
           list.forEach(function (w) { if (w.word && w.word !== '[unk]' && nameLike(w.word, words(cfg.name), true) && w.conf != null) worst = Math.min(worst, w.conf); });
           if (worst < minConf) return;
         }
+        run = 0;
         var go = function () {
+          // Live conversation starts at once; meanwhile the cloud listens to the same moment and calls it off if it was plainly something else.
+          if (liveFast() && lvl <= 2 && cfg.cloud && cloudOk) confirmWake(function () {}, function (ct) { if (plainlyNot(ct) && cb.onFalseWake) { note('false wake, heard "' + ct + '"'); cb.onFalseWake(); } });
           lastWakeAt = Date.now();
           mode = 'wake'; modeUntil = lastWakeAt + FOLLOW_MS;
           if (cb.onWake) cb.onWake();
@@ -397,7 +404,7 @@
       if (++probeCount > 400) return; // keeps a noisy room from running up the speech bill
       lastProbe = now; st.probes = (st.probes || 0) + 1;
     }
-    var clip = clipPcm(secs);
+    var clip = clipPcm(secs), askedAt = now;
     fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: clip.pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j.ok || mode !== 'idle' || pending) return;
       var ct = words(j.text), rest = afterWake(ct);
@@ -417,11 +424,15 @@
       }
       st.wakeInfo = 'Cloud heard "' + ct + '" → woke'; note('wake via cloud, heard "' + ct + '"' + info);
       lastWakeAt = Date.now(); wakeExtends = 0;
-      if (cb.onWake) cb.onWake();
+      if (cb.onWake) cb.onWake({ before: Math.min(BUFFER_SECONDS, secs + (Date.now() - askedAt) / 1000 + 0.3) }); // the request may already have been said: send it all
+      if (tapFn) return; // live conversation has it
       if (rest) return collect(rest, [], false, cfg.name);
       mode = 'wake'; modeUntil = lastWakeAt + FOLLOW_MS; setState('heard', {});
     }, function () {});
   }
+
+  // Only sure when there are several clear words with no greeting and nothing like the name in them.
+  function plainlyNot(t) { return t.split(' ').length >= 3 && !/\b(hey|hay|hi|hello|ok|okay|a?nov\w*|nor?v?a|noah|know|over|hangover)\b/.test(t) && !(cfg.aliases || []).some(function (a) { return a && t.indexOf(words(a)) >= 0; }) && t.indexOf(words(cfg.name)) < 0; }
 
   // The last second or two of audio goes to the cloud speech service: it only wakes if that hears the name too.
   function confirmWake(go, stop) {
@@ -435,10 +446,10 @@
     var nm = Math.min(80, 0.85 / pk2); // quiet speech makes the cloud return nothing, so bring the clip up to a good level
     parts.forEach(function (p) { for (var i = 0; i < p.length && off < n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i] * nm)); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
     var done = false;
-    var finish = function (ok) { if (done) return; done = true; if (ok) go(); else if (stop) stop(); };
+    var finish = function (ok) { if (done) return; done = true; if (ok) go(); else if (stop) stop(ct0); }, ct0 = '';
     fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j.ok) return finish(true); // the cloud isn't answering: trust the offline hearing
-      var ct = words(j.text);
+      var ct = ct0 = words(j.text);
       // The offline ear already heard greeting + name; the cloud only has to agree it sounded like it. Speech-to-text
       // often writes "Hey Nova" as things like "hangover", "hey nover" or "a nova", so accept those sound-alikes.
       var ok = afterWake(ct) !== null || /\bno\s*v(a|ah|o|er)\b|\bnuv(a|ah)\b|\bnofa\b|\bhang\s*over\b|\bhey\s*no\s*v/.test(ct);
@@ -595,7 +606,7 @@
     var want = Math.round((preSeconds || 0) * sampleRate), have = 0, i, pre = [];
     for (i = chunks.length - 1; i >= 0 && have < want; i--) { pre.unshift(chunks[i].data); have += chunks[i].data.length; }
     tapFn = fn;
-    pre.forEach(function (b) { try { fn(b, sampleRate); } catch (e) {} });
+    pre.forEach(function (b) { try { fn(b, sampleRate, true); } catch (e) {} });
     note('live: mic handed to Nova');
     setState('thinking');
   }

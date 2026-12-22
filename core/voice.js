@@ -389,7 +389,7 @@ class Voice extends EventEmitter {
 
   // ---- Commands ----
   // text: what was heard after the wake word. source: which screen (so "yes" answers its own question).
-  async command(text, source, onlyKnown) {
+  async command(text, source, onlyKnown, noGuess) {
     source = String(source || 'tablet').slice(0, 64);
     text = String(text || '').trim().slice(0, 300);
     this._expire();
@@ -404,10 +404,11 @@ class Voice extends EventEmitter {
     if (mediaOut) return mediaOut;
     const intent = intents.parse(text, this.context());
     // The caller has something smarter for requests the built-in matcher doesn't know (Claude): hand those back untouched.
-    if (onlyKnown && intent.intent === 'unknown' && !intent.reason && !intent.missing && !intent.suggestion) return { ok: false, unhandled: true, heard: text, speak: false };
+    if (onlyKnown && intent.intent === 'unknown') return { ok: false, unhandled: true, heard: text, speak: false };
     let out;
     try {
-      out = await this._do(intent, source);
+      // Gemini couldn't be reached: say so, rather than guessing at a device that has nothing to do with the question.
+      out = noGuess && intent.intent === 'unknown' && !intent.reason ? { ok: false, reply: 'Sorry, I couldn\'t think just then. Say that again?' } : await this._do(intent, source);
     } catch (e) {
       out = { ok: false, reply: e.plain ? e.message : 'Sorry, that didn\'t work: ' + e.message };
     }
