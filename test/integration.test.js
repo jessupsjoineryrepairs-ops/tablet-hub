@@ -723,6 +723,9 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
 
     // Settings in general are open to everyone; only the kids' internet and the PIN itself are locked
     assert.ok((await j('POST', '/api/settings', { dimLevel: 0.5 })).ok);
+    assert.ok((await j('POST', '/api/settings', { widgets: [{ id: 'a', name: 'A', pos: { x: 40.5, y: 300 } }, { id: 'b', name: 'B', pos: { x: 'left' } }] })).ok);
+    assert.deepStrictEqual((await j('GET', '/api/state')).settings.widgets.map((w) => w.pos), [{ x: 40.5, y: 100 }, undefined], 'where a widget was dropped is kept');
+    await j('POST', '/api/settings', { widgets: [] });
     assert.ok((await act(plug, 'rename', 'Kettle plug')).ok);
     assert.ok((await j('POST', '/api/voice/settings', { name: 'Zed' })).status !== 403);
     assert.strictEqual((await j('POST', '/api/pin/set', { pin: '' })).status, 403, 'removing the PIN needs it');

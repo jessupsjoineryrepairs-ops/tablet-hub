@@ -821,7 +821,7 @@ const server = http.createServer(async (req, res) => {
     if (m && req.method === 'POST') {
       const body = await readBody(req);
       try {
-        if (m[1] === 'command') return send(res, 200, Object.assign({ ok: true }, await voice.command(body.text, body.source, !!body.onlyKnown, !!body.noGuess)));
+        if (m[1] === 'command') return send(res, 200, Object.assign({ ok: true }, await voice.command(body.text, body.source, !!body.onlyKnown, !!body.noGuess, body.why)));
         if (m[1] === 'confirm') return send(res, 200, await voice.confirm(String(body.id || ''), !!body.yes));
         if (m[1] === 'model') return send(res, 200, { ok: true, download: voice.downloadModel() });
         return send(res, 200, Object.assign({ ok: true }, voice.configure(body)));
@@ -899,6 +899,7 @@ const server = http.createServer(async (req, res) => {
           mode: ['toggle', 'on', 'off'].includes(w.mode) ? w.mode : 'toggle',
           devices: (Array.isArray(w.devices) ? w.devices : []).slice(0, 40).map((x) => cl(x, 80)),
           scene: cl(w.scene, 40), app: cl(w.app, 20), page: cl(w.page, 20),
+          pos: w.pos && Number.isFinite(w.pos.x) && Number.isFinite(w.pos.y) ? { x: Math.max(0, Math.min(100, w.pos.x)), y: Math.max(0, Math.min(100, w.pos.y)) } : undefined, // where it was dropped on the home screen
         } : null).filter(Boolean);
       }
       if (Array.isArray(body.rooms)) db.rooms = body.rooms.map((r) => String(r).trim().slice(0, 40)).filter(Boolean).slice(0, 30);
@@ -1212,7 +1213,7 @@ if (!BOOT_CHECK) {
   setInterval(() => { const late = Date.now() - due; due = Date.now() + 1000; if (late > 2000) console.warn('[lag] the hub was stuck for ' + Math.round(late / 1000) + ' s (tablet free memory ' + freeMemMB() + ' MB)'); }, 1000).unref();
 }
 server.on('error', (e) => { console.error('[fatal] cannot listen on ' + HOST + ':' + PORT + ': ' + e.message); process.exit(1); }); // let the start script retry rather than sit there deaf
-try { require('./core/novalive').attach(server, assistant, voice); } catch (e) { console.error('Live voice not available:', e.message); }
+try { require('./core/novalive').attach(server, assistant, voice, () => broadcast('assistant', assistant.publicSettings())); } catch (e) { console.error('Live voice not available:', e.message); }
 
 server.listen(PORT, HOST, async () => {
   const ip = await net.localIp().catch(() => null);

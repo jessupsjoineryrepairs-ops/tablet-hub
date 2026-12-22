@@ -13,6 +13,7 @@ const { SYSTEM } = require('./assistant');
 const HOST = () => process.env.HUB_GEMINI_WS || 'wss://generativelanguage.googleapis.com';
 const PATH = '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 const CONFIRM_MS = 90000;
+const START_MS = () => Number(process.env.HUB_LIVE_START_MS) || 4000; // a model that hasn't started by then gets swapped for the next one
 const MAX_SESSION_MS = 9 * 60000; // Google ends audio sessions at about 15 minutes; end well before that
 
 const EXTRA_TOOLS = [
@@ -24,6 +25,7 @@ const LIVE_RULES = `
 
 You are in a live voice conversation, speaking out loud. These rules replace the typed-chat rules above where they differ:
 - The home snapshot is below, taken when this conversation began. Call home_snapshot if you need fresh device states.
+- Speak at a relaxed, unhurried pace, never rushed.
 - Talk like a real person having a chat: relaxed, warm, natural. For home control, a few words ("Done, lounge lights are off"). For questions, recipes, stories or advice, answer properly in as much detail as is useful spoken aloud, then stop. Follow-ups carry on the same conversation.
 - Most of what people say has nothing to do with the home. Just answer it. Never guess at a device or scene, and never offer one ("did you mean...?"), unless they clearly asked to control something. If you didn't catch it, simply say "Sorry, say that again?"
 - Never read out ids, lists, markdown or symbols. Use New Zealand English, and don't tack on "anything else?" at the end.
@@ -55,7 +57,9 @@ async function liveModels(key) {
     modelCache.at = Date.now(); look.catch(() => {}); // in the background: nobody waits for it
   } else if (!modelCache) await lookUp(key);
   const now = Date.now(), good = modelCache.list.filter((m) => !(badUntil.get(m) > now));
-  return good.length ? good : modelCache.list.slice(0, 1);
+  const list = good.length ? good : modelCache.list.slice(); // all resting: try them all again rather than give up
+  if (s.liveGood && list.includes(s.liveGood)) list.sort((a, b) => (b === s.liveGood) - (a === s.liveGood)); // the one that last worked goes first
+  return list;
 }
 async function lookUp(key) {
   let list = modelCache ? modelCache.list : DEFAULT_MODELS, at = Date.now();
@@ -87,6 +91,24 @@ function voiceName() {
   const v = ((store.load().voice || {}).ttsVoice) || '';
   const m = /^gemini:([A-Za-z]+)$/.exec(v);
   return m ? m[1] : 'Aoede';
+}
+
+// Why the live voice last failed (null: it works), shown in Settings → Assistant.
+let lastProblem = null, tellScreens = null;
+function note(error) {
+  const was = lastProblem;
+  lastProblem = error ? { error, at: Date.now() } : null;
+  if (tellScreens && (was || lastProblem)) tellScreens();
+}
+
+// The request said while the live voice was failing to start, as text; '' if there's none, or the person is still talking.
+async function missed(queue, voice) {
+  try {
+    const pcm = Buffer.concat(queue.map((d) => Buffer.from(d))), n = pcm.length >> 1, peak = (from, to) => { let p = 0; for (let i = Math.max(0, from); i < to; i++) p = Math.max(p, Math.abs(pcm.readInt16LE(i * 2))); return p; };
+    if (n < 16000 || !voice || !voice.transcribe || peak(n - 11200, n) > peak(0, n) * 0.3) return '';
+    const name = ((store.load().voice || {}).name) || 'Nova';
+    return String(await voice.transcribe(pcm, 16000)).replace(new RegExp('^.*?\\b' + name.replace(/[^a-z0-9 ]/gi, '') + '\\b[ ,.!?]*', 'i'), '').trim();
+  } catch (e) { return ''; }
 }
 
 // One browser connection <-> one Google session.
@@ -138,7 +160,7 @@ async function handle(client, assistant, voice) {
     if (m.type === 'end') finish();
     if (m.type === 'text' && m.text && ready) toUp({ realtimeInput: { text: String(m.text).slice(0, 500) } });
   });
-  client.on('close', () => { clearTimeout(sessionTimer); finish(); });
+  client.on('close', () => { clearTimeout(sessionTimer); clearTimeout(startTimer); finish(); });
   client.on('error', () => finish());
 
   async function runCall(fc) {
@@ -167,8 +189,10 @@ async function handle(client, assistant, voice) {
     }
   }
 
+  let startTimer = null;
   function connect() {
     const sock = up = new WebSocket(url, { handshakeTimeout: 12000, perMessageDeflate: false });
+    startTimer = setTimeout(() => { if (!ready) failed('Gemini live didn\'t answer in time', true); }, START_MS());
     sock.on('open', () => {
       sock.send(JSON.stringify({ setup: {
         model: 'models/' + model,
@@ -188,7 +212,9 @@ async function handle(client, assistant, voice) {
       let m = null;
       try { m = JSON.parse(String(raw)); } catch (e) { return; }
       if (m.setupComplete) {
-        ready = true;
+        ready = true; clearTimeout(startTimer);
+        note(null);
+        const as = store.load().assistant; if (as && as.liveGood !== model) { as.liveGood = model; store.save(); }
         send({ type: 'ready', model });
         for (const q of queue.splice(0)) toUp({ realtimeInput: { audio: { data: Buffer.from(q).toString('base64'), mimeType: 'audio/pcm;rate=16000' } } });
         return;
@@ -220,6 +246,7 @@ async function handle(client, assistant, voice) {
     // This model won't start: use the next one if there is one, and don't try this one again for an hour.
     const failed = (msg, tryNext) => {
       if (sock !== up || closed) return;
+      clearTimeout(startTimer);
       if (!ready && tryNext && models.length) {
         badUntil.set(model, Date.now() + 3600e3);
         console.warn('[nova] ' + model + ' would not start (' + msg + '), trying ' + models[0]);
@@ -228,8 +255,14 @@ async function handle(client, assistant, voice) {
         try { sock.terminate(); } catch (e) { /* closing */ }
         return connect();
       }
-      send(ready ? { type: 'end', reason: 'closed' } : { type: 'error', error: msg, fatal: true });
-      finish();
+      if (ready) { send({ type: 'end', reason: 'closed' }); return finish(); }
+      badUntil.set(model, Date.now() + 5 * 60000);
+      note(msg);
+      console.warn('[nova] live voice failed: ' + msg);
+      up = null;
+      try { sock.terminate(); } catch (e) { /* closing */ }
+      // What was already said isn't thrown away: when it sounds finished, it's turned into words for the older path.
+      missed(queue, voice).then((text) => { send({ type: 'error', error: msg, fatal: true, text }); finish(); });
     };
     sock.on('unexpected-response', (req, res) => {
       let b = '';
@@ -247,7 +280,8 @@ async function handle(client, assistant, voice) {
 }
 
 // Hooks the hub's HTTP server so /api/nova/live becomes a WebSocket.
-function attach(server, assistant, voice) {
+function attach(server, assistant, voice, changed) {
+  tellScreens = changed || null;
   const wss = new WebSocket.Server({ noServer: true, maxPayload: 1 << 20 });
   setTimeout(() => { const k = (store.load().assistant || {}).geminiKey; if (k) liveModels(k).catch(() => {}); }, 15000); // look the model up once at start, not at the first "Hey Nova"
   server.on('upgrade', (req, socket, head) => {
@@ -258,4 +292,4 @@ function attach(server, assistant, voice) {
   });
 }
 
-module.exports = { attach, liveModels, rankModels };
+module.exports = { problem: () => lastProblem, attach, liveModels, rankModels };

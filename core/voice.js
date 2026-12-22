@@ -132,6 +132,16 @@ function sayNumber(n) { return Number.isInteger(n) ? String(n) : String(Math.rou
 let _dg = null;
 function dgAgent() { return _dg || (_dg = new (require('https').Agent)({ keepAlive: true, maxSockets: 2, keepAliveMsecs: 30000 })); } // reuse the connection: no new handshake for every wake check
 
+// Gemini couldn't answer: say what's wrong in plain words, so it can be fixed.
+function whySpoken(why) {
+  why = String(why || '');
+  if (/free allowance|quota|refusing/i.test(why)) return 'Sorry, my free Gemini allowance is used up for the moment. Try me again in a few minutes.';
+  if (/key/i.test(why)) return 'Sorry, Google isn\'t accepting my Gemini key. Have a look in Settings, Assistant.';
+  if (/internet|reach Gemini/i.test(why)) return 'Sorry, I can\'t reach the internet right now.';
+  if (/in time|having a problem/i.test(why)) return 'Sorry, Gemini isn\'t answering right now. Try me again in a minute.';
+  return 'Sorry, I couldn\'t think just then. Say that again?';
+}
+
 class Voice extends EventEmitter {
   constructor(registry, automation, google, weather, timers) {
     super();
@@ -251,7 +261,7 @@ class Voice extends EventEmitter {
       const G = require('./gemini');
       for (const model of Array.from(new Set([this._ttsModel, 'gemini-2.5-flash-preview-tts', 'gemini-2.5-flash-tts'].filter(Boolean)))) {
         try {
-          const buf = await G.tts(gkey, model, 'Say this briskly and warmly, like a friendly person, never slow: ' + text, voiceName);
+          const buf = await G.tts(gkey, model, 'Say this warmly, at a relaxed, unhurried pace, like a friendly person chatting: ' + text, voiceName);
           this._ttsModel = model;
           this._ttsCache.set(cacheKey, buf);
           if (this._ttsCache.size > 40) this._ttsCache.delete(this._ttsCache.keys().next().value);
@@ -389,7 +399,7 @@ class Voice extends EventEmitter {
 
   // ---- Commands ----
   // text: what was heard after the wake word. source: which screen (so "yes" answers its own question).
-  async command(text, source, onlyKnown, noGuess) {
+  async command(text, source, onlyKnown, noGuess, why) {
     source = String(source || 'tablet').slice(0, 64);
     text = String(text || '').trim().slice(0, 300);
     this._expire();
@@ -408,7 +418,7 @@ class Voice extends EventEmitter {
     let out;
     try {
       // Gemini couldn't be reached: say so, rather than guessing at a device that has nothing to do with the question.
-      out = noGuess && intent.intent === 'unknown' && !intent.reason ? { ok: false, reply: 'Sorry, I couldn\'t think just then. Say that again?' } : await this._do(intent, source);
+      out = noGuess && intent.intent === 'unknown' && !intent.reason ? { ok: false, reply: whySpoken(why) } : await this._do(intent, source);
     } catch (e) {
       out = { ok: false, reply: e.plain ? e.message : 'Sorry, that didn\'t work: ' + e.message };
     }

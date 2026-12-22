@@ -69,7 +69,7 @@
     up(new ArrayBuffer(pcm.byteLength)); // silence, so Google's sense of time stays right
   }
 
-  function end(why) {
+  function end(why, words) {
     if (!active) return;
     active = false; ready = false;
     clearInterval(watch);
@@ -81,7 +81,7 @@
     if (window.HubVoice && HubVoice.note) HubVoice.note('live ended: ' + why + (gotAny ? '' : ' (nothing happened)'));
     if (cb.onEnd) cb.onEnd(why);
     // Ended without Nova hearing or saying anything, and not just because nobody spoke: hand over to the older path so the request isn't lost.
-    if (!gotAny && !/^quiet|^stopped|^bye/.test(why) && !failHandled) { failHandled = true; failed(30000); if (cb.onFail) cb.onFail(why); }
+    if (!gotAny && !/^quiet|^stopped|^bye/.test(why) && !failHandled) { failHandled = true; if (Date.now() - failedAt > coolMs) failed(30000); if (cb.onFail) cb.onFail(why, words); }
   }
 
   function begin(options) {
@@ -108,7 +108,7 @@
       else if (m.type === 'said') { lastAct = Date.now(); if (cb.onSaid) cb.onSaid(m.text); }
       else if (m.type === 'done') { if (cb.onDone) cb.onDone(m.text); }
       else if (m.type === 'turn') { lastAct = Date.now(); }
-      else if (m.type === 'error') { var early = !ready; if (m.fatal) failed(/allowance|key/i.test(m.error) ? 5 * 60000 : 30000); end('error: ' + m.error); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail(m.error); } }
+      else if (m.type === 'error') { var early = !ready; if (m.fatal) failed(/allowance|key/i.test(m.error) ? 5 * 60000 : 30000); end('error: ' + m.error, m.text); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail(m.error, m.text); } }
       else if (m.type === 'end') end(m.reason || 'ended');
     };
     ws.onclose = function () { var early = !ready; if (early) failed(30000); end('closed'); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail('connection closed'); } };
@@ -117,7 +117,7 @@
     HubVoice.tapStart(tap, cb.before || 1.8);
     watch = setInterval(function () {
       var quiet = Date.now() - lastAct;
-      if (!ready && Date.now() - openedAt > 12000) { failed(60000); end('no answer from Gemini'); if (cb.onFail && !failHandled) { failHandled = true; cb.onFail('no answer'); } return; }
+      if (!ready && Date.now() - openedAt > 20000) { failed(60000); end('no answer from Gemini'); if (cb.onFail && !failHandled) { failHandled = true; cb.onFail('no answer'); } return; }
       if (ready && !playing() && quiet > (heardAny ? IDLE_MS : FIRST_MS)) end('quiet');
     }, 500);
     return true;

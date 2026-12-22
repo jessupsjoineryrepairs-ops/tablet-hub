@@ -92,6 +92,36 @@ test('a live model that will not start gives way to the next, early speech is ke
   g.close(); srv.close();
 });
 
+test('a live model that never starts is swapped quickly, and a failed start keeps the request', async () => {
+  const store = require('../core/store');
+  process.env.HUB_LIVE_START_MS = '150';
+  const setups = []; let dead = ['models/gemini-7-live'];
+  const g = new WebSocket.Server({ port: 0 });
+  g.on('connection', (s) => s.on('message', (d) => { const m = JSON.parse(String(d)); if (!m.setup) return; setups.push(m.setup.model); if (!dead.includes(m.setup.model)) s.send(JSON.stringify({ setupComplete: {} })); }));
+  process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port;
+  const nl = require('../core/novalive');
+  const srv = http.createServer();
+  nl.attach(srv, { _tools: () => [], snapshot: () => 'SNAP' }, { transcribe: async () => 'hey nova play christmas carols on spotify' });
+  await new Promise((r) => srv.listen(0, r));
+  const until = (type, tail) => new Promise((resolve, reject) => {
+    const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live');
+    c.on('open', () => { const a = Buffer.alloc(32000); for (let i = 0; i < 16000; i++) a.writeInt16LE(9000, i * 2); c.send(a); c.send(Buffer.alloc(32000, tail)); });
+    c.on('message', (d) => { const m = JSON.parse(String(d)); if (m.type === type) { c.close(); resolve(m); } });
+    setTimeout(() => reject(new Error('no ' + type)), 3000).unref();
+  });
+  store.load().assistant = { geminiKey: 'K', liveModel: 'gemini-7-live' };
+  const e = await until('error', 0);
+  assert.strictEqual(e.text, 'play christmas carols on spotify', 'no need to say it again');
+  assert.match(nl.problem().error, /in time/);
+  assert.strictEqual((await until('error', 0x30)).text, '', 'still talking: listen again instead of running half a sentence');
+  dead = [];
+  await until('ready', 0);
+  assert.strictEqual(nl.problem(), null);
+  assert.strictEqual(store.load().assistant.liveGood, 'gemini-7-live');
+  delete process.env.HUB_LIVE_START_MS;
+  g.close(); srv.close();
+});
+
 // The wall's side of the conversation, run with pretend browser parts.
 function wall(peak) {
   const vm = require('vm'), fs = require('fs'), path = require('path');

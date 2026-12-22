@@ -37,7 +37,7 @@ function settings() {
 //   { kind: 'play', query, service: 'spotify'|'youtube'|null } or { kind: 'control', action, value? }
 function match(text) {
   const s = String(text || '').toLowerCase().replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim()
-    .replace(/^(hey |ok |okay )?(nova )?(please |can you |could you |would you )/, '');
+    .replace(/^(hey |ok |okay )?(nova )?((please|can you|could you|would you|will you|i want you to|i'd like you to|just) )*/, '');
   let m;
   if ((m = /^(?:play|put on|listen to|start playing|queue up)\s+(.+)$/.exec(s))) {
     let q = m[1], service = null, device = null;
