@@ -291,6 +291,7 @@ class Registry extends EventEmitter {
         this.emit('change', dev);
         throw new Error(dev.error);
       }
+      if (action === 'power') (this.switchedAt = this.switchedAt || {})[id] = Date.now(); // (a schedule trying again gives way to whoever came after it)
       // Pairing can add child devices (e.g. Hue lights).
       if (result && Array.isArray(result.children)) for (const c of result.children) this.upsert(c);
       if (result && result.removeChild) this.remove(result.removeChild);

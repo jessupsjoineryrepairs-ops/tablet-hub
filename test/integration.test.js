@@ -275,6 +275,30 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     s = await j('GET', '/api/state');
     assert.deepStrictEqual([s.devices.find((d) => d.id === tile.id).name, s.devices.find((d) => d.id === tile.id).state.on], ['Samuel', true]);
     assert.ok((await eeroState()).clients.some((c) => c.name === 'New phone'));
+    // Blocked or unblocked on either side, one device or a group: both sides agree.
+    const inHub = async (n) => { const c = (await eeroState()).clients.find((x) => x.mac === mac(n)); return !!(c.paused || c.blockedOther); };
+    const groupOn = async () => (await j('GET', '/api/state')).devices.find((d) => d.id === tile.id).state.on;
+    for (const on of [true, false]) {
+      assert.ok((await act('eero-account', 'pauseClient', { mac: mac(3), paused: on })).ok);
+      assert.deepStrictEqual([cloud.clients[2].paused, await inHub(3)], [on, on], 'hub to eero');
+    }
+    for (const on of [true, false]) {
+      cloud.clients[2].paused = on; await act('eero-account', 'sync');
+      assert.strictEqual(await inHub(3), on, 'eero to hub');
+    }
+    assert.ok((await act('eero-account', 'moveClient', { mac: mac(1), groupId: tile.id.replace('eerogroup-', '') })).ok);
+    for (const on of [false, true]) {
+      assert.ok((await act(tile.id, 'power', on)).ok);
+      assert.deepStrictEqual([cloud.profiles[1].paused, await groupOn(), await inHub(1)], [!on, on, !on], 'group, hub to eero');
+    }
+    for (const on of [false, true]) {
+      cloud.profiles[1].paused = !on; await act('eero-account', 'sync');
+      assert.deepStrictEqual([await groupOn(), await inHub(1)], [on, !on], 'group, eero to hub');
+    }
+    cloud.ignorePause = true;
+    assert.match((await act('eero-account', 'pauseClient', { mac: mac(3), paused: true })).error, /did not block/);
+    cloud.ignorePause = false;
+    assert.ok((await act('eero-account', 'moveClient', { mac: mac(1) })).ok);
     // eero says yes but doesn't do it: the hub says so.
     cloud.ignoreMoves = true;
     assert.strictEqual((await act('eero-account', 'moveClient', { mac: mac(2), groupId: tile.id.replace('eerogroup-', '') })).ok, false);

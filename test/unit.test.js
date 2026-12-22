@@ -182,6 +182,43 @@ test('Tapo strip effects: every effect builds a complete request', () => {
   }
 });
 
+test('internet schedules: tried again when eero fails, caught up on after the tablet was off, and a person\'s own switch wins', async () => {
+  process.env.HUB_DATA_DIR = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'hub-unit-'));
+  const { Automation } = require('../core/automation');
+  let calls = [], fail = false;
+  const devs = { kids: { id: 'kids', name: 'Kids', kind: 'internet', state: {} }, lamp: { id: 'lamp', name: 'Lamp', kind: 'light', state: {} } };
+  const registry = { get: (id) => devs[id], switchedAt: {}, action: async (id, a, v) => { calls.push([id, v]); if (fail) throw new Error('eero is not answering'); } };
+  const auto = new Automation(registry);
+  const all = [0, 1, 2, 3, 4, 5, 6], at = (d, h, m) => new Date(2026, 11, d, h, m, 5), flush = () => new Promise((r) => setTimeout(r, 5));
+  const add = (name, time, id, value) => { const s = auto.saveSchedule({ name, time, days: all, step: { deviceId: id, action: 'power', value } }); s.armedAt = 0; return s; };
+  const off = add('Off', '20:00', 'kids', false), on = add('On', '07:00', 'kids', true), lamp = add('Lamp', '20:00', 'lamp', true);
+  const tick = async (t) => { calls = []; auto.tick(t); await flush(); return calls; };
+  assert.deepStrictEqual(await tick(at(14, 20, 0)), [['kids', false], ['lamp', true]]);
+  assert.deepStrictEqual(await tick(at(14, 20, 30)), []);
+  // Off for the night: at 6 there is nothing to do, at 7:20 only the morning one is, and the lamp never comes on late.
+  assert.deepStrictEqual(await tick(at(15, 7, 20)), [['kids', true]]);
+  assert.deepStrictEqual(await tick(at(15, 7, 21)), []);
+  assert.deepStrictEqual(await tick(at(15, 22, 40)), [['kids', false]], 'bedtime missed: done as soon as the tablet is back');
+  assert.deepStrictEqual(await tick(at(16, 3, 0)), []);
+  // Both missed: only the newest counts.
+  assert.deepStrictEqual(await tick(at(17, 7, 30)), [['kids', true]]);
+  // eero fails: again until it works.
+  fail = true;
+  await tick(at(17, 20, 0));
+  assert.match(off.lastResult, /not answering/);
+  off.retry.until = at(17, 20, 30).getTime();
+  assert.deepStrictEqual(await tick(at(17, 20, 5)), [['kids', false]]);
+  fail = false;
+  assert.deepStrictEqual(await tick(at(17, 20, 6)), [['kids', false]]);
+  assert.strictEqual(off.lastResult, 'ok');
+  assert.deepStrictEqual(await tick(at(17, 20, 7)), []);
+  // eero fails, then someone switches it by hand: left as they want it.
+  fail = true; await tick(at(18, 7, 0)); fail = false;
+  on.retry.until = at(18, 7, 30).getTime(); registry.switchedAt.kids = Date.now() + 1000;
+  assert.deepStrictEqual(await tick(at(18, 7, 5)), []);
+  assert.ok(!on.retry && !lamp.retry);
+});
+
 test('sign-in code in an email: not a colour, a style or a link', () => {
   const { findCode } = require('../core/emailcode');
   assert.strictEqual(findCode('<style>p{color:#333333;width:600000px}</style><td bgcolor="#000000">Hi 2026</td><p style="color:#111111">Your code is</p><h1>482913</h1> Ref 998877'), '482913');

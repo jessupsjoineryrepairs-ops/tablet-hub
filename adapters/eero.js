@@ -296,7 +296,8 @@ module.exports = {
     // Blocked in the eero app in some other way than "pause" (e.g. a blocked device, or its profile paused): any true flag with block/paus/black in its name.
     const flagged = (o) => Object.keys(o || {}).filter((k) => BLOCK_KEY.test(k) && o[k] === true);
     const profPaused = {};
-    for (const p of data.profiles) if (flagged(p).length || p.paused === true) profPaused[p.name] = true;
+    const inPaused = {}; // eero lists who is in a Profile on the Profile, not always on the device
+    for (const p of data.profiles) if (flagged(p).length || p.paused === true) { profPaused[p.name] = true; for (const m of profileMacs(p, data.clients)) inPaused[m] = p.name; }
     if (eeroData().sync && data.profilesOk) followProfiles(data);
     // A name or type that eero has taken over is eero's from now on, so a later change in the eero app shows here.
     const own = eeroData();
@@ -326,7 +327,7 @@ module.exports = {
           mac, name, renamed: !!custom, room: (eeroData().rooms || {})[mac] || '', ip: c.ip, connected: !!c.connected, paused: !!c.paused, private: priv,
           maker: c.manufacturer || '', model: c.model_name || '', type: clientType(c, (eeroData().types || {})[mac], hubKinds), profile: c.profile ? c.profile.name : null,
           lastSeen: c.last_active || null, nickname: c.nickname || '',
-          always: always(mac), isNew: !!guard.held[mac], blockKeys: flagged(c), blockedOther: !c.paused && (flagged(c).length ? 'eero' : (c.profile && profPaused[c.profile.name] ? c.profile.name : '')),
+          always: always(mac), isNew: !!guard.held[mac], blockKeys: flagged(c), blockedOther: !c.paused && (flagged(c).length ? 'eero' : (c.profile && profPaused[c.profile.name] ? c.profile.name : inPaused[mac] || '')),
         };
       })).sort((a, b) => (b.connected - a.connected) || a.name.localeCompare(b.name)),
       groups: eeroData().groups,
@@ -357,28 +358,43 @@ module.exports = {
     if (!bridge) throw new Error('Connect eero in Settings first');
     const netPath = '/2.3/networks/' + bridge.config.networkId;
     const pause = (mac, paused) => call('PUT', netPath + '/devices/' + mac, { paused });
+    // Asks eero whether these really are blocked (or not) now: "OK" from eero alone is not enough. Gives back the ones that aren't (none if eero won't say).
+    const notYet = async (macs, paused) => {
+      let left = macs;
+      for (let i = 0; i < 3 && left.length; i++) {
+        if (i) for (const m of left) await pause(m, paused).catch(() => null);
+        await new Promise((r) => setTimeout(r, i ? 1200 : 300));
+        const now = await call('GET', bridge.config.networkUrl + '/devices').catch(() => null);
+        if (!Array.isArray(now)) return [];
+        left = left.filter((m) => now.some((c) => macKey(c.mac) === m && !!c.paused !== paused));
+      }
+      return left;
+    };
 
     if (action === 'power' && dev.config.groupId) {
       const g = eeroData().groups.find((x) => x.id === dev.config.groupId);
       if (!g) throw new Error('Group not found');
       if (eeroData().sync && g.profileUrl) {
         await call('PUT', g.profileUrl, { paused: !value });
-        if (value) for (const c of (bridge.state && bridge.state.clients) || []) if (c.paused && g.macs.includes(c.mac)) await pause(c.mac, false); // blocked one by one before
+        const single = value ? ((bridge.state && bridge.state.clients) || []).filter((c) => c.paused && g.macs.includes(c.mac)).map((c) => c.mac) : []; // blocked one by one before
+        for (const m of single) await pause(m, false);
+        if ((await notYet(single, false)).length) throw new Error('eero did not unblock everyone in ' + g.name + '. Try again.');
         const p = (await readProfiles(bridge)).profiles.find((x) => x.url === g.profileUrl);
         if (!p || !!p.paused === !!value) throw new Error('eero did not switch ' + g.name + '. Try again.');
         g.paused = !!p.paused;
         return;
       }
       // One old device eero has forgotten must not stop the rest of the group: do them all, then say which failed.
-      const failed = [], names = {};
+      const failed = [], names = {}, sent = [];
       for (const c of (bridge.state && bridge.state.clients) || []) names[c.mac] = c.name;
       for (const mac of g.macs) {
         if (!value && always(mac)) continue;
-        try { await pause(mac, !value); } catch (e) {
+        try { await pause(mac, !value); sent.push(mac); } catch (e) {
           if (e.loggedOut) throw e;
           if (!/404|not.?found/i.test(e.message) || g.macs.length === 1) failed.push((names[mac] || mac) + ': ' + e.message);
         }
       }
+      for (const mac of await notYet(sent, !value)) failed.push((names[mac] || mac) + ': eero did not ' + (value ? 'unblock' : 'block') + ' it');
       if (failed.length) throw new Error('Not switched: ' + failed.join(', '));
       return;
     }
@@ -388,9 +404,10 @@ module.exports = {
     }
     if (action === 'pauseClient') {
       if (value.paused && always(value.mac)) throw new Error(KEPT);
+      const sent = [];
       for (const m of [value.mac].concat(value.others || [])) {
         const mac = macKey(m);
-        if (value.paused) { if (!always(mac)) await pause(mac, true); continue; } // an old address can share its name with one that stays online
+        if (value.paused) { if (!always(mac)) { await pause(mac, true); sent.push(mac); } continue; } // an old address can share its name with one that stays online
         const allow = () => { const g = eeroData().guard; if (g) { delete g.held[mac]; g.known[mac] = 1; store.save(); } };
         const whole = eeroData().sync && eeroData().groups.find((x) => x.paused && x.macs.includes(mac));
         if (whole) throw new Error('The whole group ' + whole.name + ' is blocked. Unblock the group, or move this device out of it.');
@@ -417,6 +434,7 @@ module.exports = {
         if (left.length) throw new Error('eero still has this device blocked: ' + left.join(', ') + (failed.length ? '. Could not clear: ' + failed.join('; ') : '') + (after && after.profile ? '. Profile: ' + after.profile.name : ''));
         allow();
       }
+      if ((await notYet(sent, true)).length) throw new Error('eero did not block this device. Try again.');
       return;
     }
     if (action === 'renameClient') {

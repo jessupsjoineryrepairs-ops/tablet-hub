@@ -439,7 +439,7 @@ function eeroCloud(ip) {
     if (req.url === '/2.2/networks/777/devices') return reply(200, ok(st.clients));
     if (req.url === '/2.2/networks/777/profiles') return reply(200, ok(st.profiles));
     let m = /^\/2\.3\/networks\/777\/devices\/(.+)$/.exec(req.url);
-    if (m && req.method === 'PUT') { const c = st.clients.find((x) => x.mac === decodeURIComponent(m[1])); if (!c) return reply(404, { meta: { code: 404 } }); for (const k of ['paused', 'nickname', 'device_type']) if (k in json) c[k] = json[k]; return reply(200, ok(c)); }
+    if (m && req.method === 'PUT') { const c = st.clients.find((x) => x.mac === decodeURIComponent(m[1])); if (!c) return reply(404, { meta: { code: 404 } }); for (const k of ['paused', 'nickname', 'device_type']) if (k in json && !(k === 'paused' && st.ignorePause)) c[k] = json[k]; return reply(200, ok(c)); }
     m = /^\/2\.2\/networks\/777\/profiles\/(\d+)$/.exec(req.url);
     const pr = m && st.profiles.find((x) => x.url === req.url);
     if (pr && req.method === 'PUT') { if (st.ignoreMoves && json.devices) return reply(200, ok(pr)); if ('paused' in json) pr.paused = json.paused; if (json.name) pr.name = json.name; if (json.devices) setDevs(pr, json.devices); return reply(200, ok(pr)); }
