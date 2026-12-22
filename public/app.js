@@ -1491,20 +1491,22 @@
   });
   $('menuGrip').addEventListener('click', openMenu);
   $('menuBtn').addEventListener('click', openMenu);
-  // Phones: hide Chrome's bars. The Fullscreen API works over plain http; the first tap turns it on.
-  var canFs = !!(document.documentElement.requestFullscreen) && !onTablet() && !window.fully;
+  // Hide Chrome's and Android's bars. The Fullscreen API works over plain http; the first tap turns it on. The wall tablet does it
+  // from its home-screen icon too, and again on the next tap whenever something ended it (a reload, another app).
+  var canFs = !!(document.documentElement.requestFullscreen) && !window.fully;
   var standalone = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
   function toggleFullscreen() {
     if (document.fullscreenElement) { document.exitFullscreen(); try { localStorage.setItem('hubFs', '0'); } catch (e) {} }
     else { document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(function () {}); try { localStorage.setItem('hubFs', '1'); } catch (e) {} }
   }
-  if (canFs && !standalone) {
+  if (canFs && (!standalone || onTablet())) {
     document.querySelector('.fs-item').classList.remove('hidden');
     var fsTried = false;
-    document.addEventListener('click', function () {
+    document.addEventListener('click', function (e) {
+      if (e.target.closest && e.target.closest('[data-menu="fullscreen"]')) return; // that button switches it itself
       var off = false; try { off = localStorage.getItem('hubFs') === '0'; } catch (e) {}
       if (fsTried || off || document.fullscreenElement) return;
-      fsTried = true;
+      fsTried = !onTablet();
       document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(function () {});
     }, true);
   }
