@@ -218,6 +218,13 @@ async function guardNew(bridge, data, pause) {
   store.save();
 }
 
+// Whose is it? A phone that changes its address drops off as the "new" one turns up: known phones, tablets and computers that went offline
+// within a few minutes of it are the likely ones. More than three is no clue at all. Worked out while it is fresh, and then kept.
+function whoseIsIt(list, at) {
+  const near = list.filter((c) => !c.isNew && !c.connected && /^(phone|tablet|computer)$/.test(c.type) && c.lastSeen && new Date(c.lastSeen) - at > -12 * 60000 && new Date(c.lastSeen) - at < 5 * 60000);
+  return near.length && near.length <= 3 ? near.sort((a, b) => Math.abs(new Date(a.lastSeen) - at) - Math.abs(new Date(b.lastSeen) - at)).map((c) => c.name) : null;
+}
+
 function groupDevice(bridge, g, clientsByMac) {
   const members = g.macs.map((m) => clientsByMac[m]).filter(Boolean);
   const paused = members.filter((c) => c.paused).length;
@@ -320,6 +327,10 @@ module.exports = {
       held: Object.assign({}, guard.held), guard: !!guard.on, blind: !!guard.blind,
       showProfiles: !!eeroData().showProfiles, sync: !!eeroData().sync, syncedAt: Date.now(),
     };
+    guard.maybe = guard.maybe || {};
+    for (const m of Object.keys(guard.maybe)) if (!guard.held[m]) delete guard.maybe[m];
+    for (const m of Object.keys(guard.held)) if (Date.now() - guard.held[m] < 15 * 60000) { const who = whoseIsIt(dev.state.clients, guard.held[m]); if (who) guard.maybe[m] = who; }
+    for (const c of dev.state.clients) if (c.isNew && guard.maybe[c.mac]) c.maybe = guard.maybe[c.mac];
     eeroData().cache = { network: dev.state.network, net: dev.state.net, clients: dev.state.clients, profiles: dev.state.profiles, showProfiles: dev.state.showProfiles };
     store.save();
     const children = eeroData().groups.map((g) => groupDevice(dev, g, byMac));
@@ -491,4 +502,4 @@ module.exports = {
     throw new Error('Unknown action ' + action);
   },
 };
-module.exports._test = { clientType };
+module.exports._test = { clientType, whoseIsIt };

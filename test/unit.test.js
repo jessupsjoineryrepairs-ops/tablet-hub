@@ -248,6 +248,15 @@ test('Dyson fan: account sign-in fetches the local key, then controls the fan ov
   cloud.close(); mq.close(); broker.close();
 });
 
+test('a new phone is matched to the one that dropped off at the same time', () => {
+  const who = require('../adapters/eero')._test.whoseIsIt, at = Date.now(), min = (n) => new Date(at + n * 60000).toISOString();
+  const c = (name, seen, o) => Object.assign({ name, type: 'phone', connected: false, lastSeen: min(seen) }, o);
+  assert.deepStrictEqual(who([c('Sam', -1), c('Mia', -300), c('Dad', 0, { connected: true }), c('TV', -1, { type: 'tv' }), c('New', 0, { isNew: true })], at), ['Sam']);
+  assert.deepStrictEqual(who([c('Mia', -8), c('Sam', -1)], at), ['Sam', 'Mia'], 'closest first');
+  assert.strictEqual(who([c('Mia', -300)], at), null);
+  assert.strictEqual(who([1, 2, 3, 4].map((n) => c('P' + n, -1)), at), null, 'too many to say');
+});
+
 test('Wi-Fi devices go under the right heading', () => {
   const t = require('../adapters/eero')._test.clientType, k = (o, own, hub) => t(o, own, hub || {});
   const names = { "Sam's iPhone": 'phone', 'Galaxy-S23': 'phone', iPad: 'tablet', 'Galaxy Tab A8': 'tablet', 'MacBook Pro': 'computer', 'Chromebook-4412': 'computer', 'DESKTOP-9AB': 'computer',
