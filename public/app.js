@@ -1673,6 +1673,7 @@
     var bs = $('menu').querySelectorAll('[data-menu]');
     for (var i = 0; i < bs.length; i++) bs[i].classList.toggle('cur', bs[i].getAttribute('data-menu') === cur);
     // Every room, straight under "Rooms".
+    var many = roomList().length, box = $('menuRooms').style; box.flexGrow = many; box.minHeight = many * 32 + 'px'; // each room as tall as the other buttons
     $('menuRooms').innerHTML = roomList().map(function (r) {
       return '<button data-menu-room="' + esc(r.id) + '" class="' + (cur === 'rooms' && state.room === r.id ? 'cur' : '') + '">' + esc(r.name) + '</button>';
     }).join('');
