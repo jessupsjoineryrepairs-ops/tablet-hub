@@ -27,7 +27,7 @@ import android.widget.TextView;
 
 /** Full-screen window onto the Home hub. No browser bars, works over plain http. */
 public class MainActivity extends Activity {
-    static final String DEFAULT_URL = "http://192.168.4.79:8080";
+    static final String DEFAULT_URL = "http://192.168.4.92:8080", OLD_URL = "http://192.168.4.79:8080";
     private WebView web;
     private SharedPreferences prefs;
     private PermissionRequest pendingMic;
@@ -41,7 +41,12 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         prefs = getSharedPreferences("hub", MODE_PRIVATE);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // The hub moved to the OPPO tablet: a phone still pointed at the old one follows it, once.
+        if (!prefs.getBoolean("moved", false)) {
+            SharedPreferences.Editor ed = prefs.edit().putBoolean("moved", true);
+            if (prefs.getString("url", "").startsWith(OLD_URL)) ed.putString("url", DEFAULT_URL);
+            ed.apply();
+        }
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#0f1115"));
         FrameLayout root = new FrameLayout(this);
@@ -122,7 +127,18 @@ public class MainActivity extends Activity {
             @Override public boolean onShowFileChooser(WebView v, android.webkit.ValueCallback<android.net.Uri[]> cb, FileChooserParams p) {
                 if (filePick != null) filePick.onReceiveValue(null);
                 filePick = cb;
-                try { startActivityForResult(p.createIntent(), 7); } catch (Exception e) { filePick = null; return false; }
+                boolean many = p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE, image = false;
+                for (String t : p.getAcceptTypes()) if (t != null && t.startsWith("image/")) image = true;
+                android.content.Intent i;
+                if (image && Build.VERSION.SDK_INT >= 33) { // straight to the phone's own photos
+                    i = new android.content.Intent(android.provider.MediaStore.ACTION_PICK_IMAGES).setType("image/*");
+                    if (many) i.putExtra(android.provider.MediaStore.EXTRA_PICK_IMAGES_MAX, Math.min(100, android.provider.MediaStore.getPickImagesMaxLimit()));
+                } else if (image) i = new android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("image/*").putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, many);
+                else i = p.createIntent();
+                try { startActivityForResult(i, 7); }
+                catch (Exception e) {
+                    try { startActivityForResult(p.createIntent(), 7); } catch (Exception e2) { filePick = null; return false; }
+                }
                 return true;
             }
             @Override public void onPermissionRequest(final PermissionRequest r) {
@@ -167,6 +183,9 @@ public class MainActivity extends Activity {
         overlay.setVisibility(View.VISIBLE);
         handler.removeCallbacks(timeout);
         handler.postDelayed(timeout, triedAway || away().isEmpty() ? 12000 : 5000);
+        // Only a wall tablet keeps its screen on; a phone switches off as usual.
+        boolean wall = u.startsWith("http://localhost") || u.startsWith("http://127.0.0.1") || getResources().getConfiguration().smallestScreenWidthDp >= 720;
+        if (wall) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         web.loadUrl(u);
     }
 
@@ -207,7 +226,14 @@ public class MainActivity extends Activity {
     private android.webkit.ValueCallback<android.net.Uri[]> filePick;
     @Override protected void onActivityResult(int code, int result, android.content.Intent data) {
         super.onActivityResult(code, result, data);
-        if (code == 7 && filePick != null) { filePick.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data)); filePick = null; }
+        if (code == 7 && filePick != null) {
+            // Several photos come back as a list, which parseResult() drops.
+            android.net.Uri[] got = null;
+            android.content.ClipData c = result == RESULT_OK && data != null ? data.getClipData() : null;
+            if (c != null && c.getItemCount() > 0) { got = new android.net.Uri[c.getItemCount()]; for (int i = 0; i < got.length; i++) got[i] = c.getItemAt(i).getUri(); }
+            else got = WebChromeClient.FileChooserParams.parseResult(result, data);
+            filePick.onReceiveValue(got); filePick = null;
+        }
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] g) {

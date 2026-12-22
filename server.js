@@ -5,6 +5,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { execFile } = require('child_process');
 
 const adapters = require('./adapters');
@@ -311,14 +312,29 @@ function readBody(req) {
   });
 }
 
+// Pages go out compressed (about a quarter of the size), and not at all when the phone or tablet already has this version.
+const packed = new Map();
 function serveStatic(req, res, pathname) {
   const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
   const file = path.join(PUBLIC, rel);
   if (!file.startsWith(PUBLIC + path.sep)) { res.writeHead(403); res.end(); return; }
-  fs.readFile(file, (err, data) => {
-    if (err) { res.writeHead(404); res.end('Not found'); return; }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
-    res.end(data);
+  fs.stat(file, (er, st) => {
+    if (er || !st.isFile()) { res.writeHead(404); res.end('Not found'); return; }
+    const tag = 'W/"' + st.size.toString(36) + '-' + Math.round(st.mtimeMs).toString(36) + '"';
+    const head = { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', ETag: tag, Vary: 'Accept-Encoding' };
+    if (req.headers['if-none-match'] === tag) { res.writeHead(304, head); res.end(); return; }
+    const zip = st.size > 1000 && /\.(html|js|css|svg|json|webmanifest)$/.test(file) && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+    const was = zip && packed.get(file);
+    if (was && was.tag === tag) { res.writeHead(200, Object.assign(head, { 'Content-Encoding': 'gzip' })); res.end(was.data); return; }
+    fs.readFile(file, (err, data) => {
+      if (err) { res.writeHead(404); res.end('Not found'); return; }
+      if (!zip) { res.writeHead(200, head); res.end(data); return; }
+      zlib.gzip(data, (e2, gz) => {
+        if (e2) { res.writeHead(200, head); res.end(data); return; }
+        packed.set(file, { tag, data: gz });
+        res.writeHead(200, Object.assign(head, { 'Content-Encoding': 'gzip' })); res.end(gz);
+      });
+    });
   });
 }
 
