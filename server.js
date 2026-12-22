@@ -25,6 +25,7 @@ const { frameable } = require('./core/frameable');
 const { Live } = require('./core/live');
 const { Voice, modelPath } = require('./core/voice');
 const { Timers } = require('./core/timers');
+const { UpdatePace } = require('./core/updatepace');
 const security = require('./core/security');
 const { Tree } = require('./core/tree');
 const { Fx } = require('./core/fx');
@@ -1021,6 +1022,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (p === '/api/update' && req.method === 'POST') {
+      pace.saw(); // someone is working on the hub: look often for a while
       return selfUpdate((r) => send(res, r.ok ? 200 : r.status || 500, r));
     }
 
@@ -1040,7 +1042,7 @@ const server = http.createServer(async (req, res) => {
 const UPD = { checkedAt: null, checkOk: null, pulledAt: null, error: null, behindSince: null, startedAt: Date.now() };
 function updateStatus() {
   const l = localCommit();
-  return { commit: l.sha ? l.sha.slice(0, 7) : null, branch: l.branch, startedAt: UPD.startedAt, checkedAt: UPD.checkedAt, checkOk: UPD.checkOk, updatedAt: UPD.pulledAt, error: UPD.error, rejected: UPD.rejected || null, auto: store.load().settings.autoUpdate !== false };
+  return { commit: l.sha ? l.sha.slice(0, 7) : null, branch: l.branch, startedAt: UPD.startedAt, checkedAt: UPD.checkedAt, checkOk: UPD.checkOk, updatedAt: UPD.pulledAt, error: UPD.error, rejected: UPD.rejected || null, everyMin: pace.wait() / 60000, auto: store.load().settings.autoUpdate !== false };
 }
 // ---- Safe updates -------------------------------------------------------------------------------------------------
 // 1. Download the new version (git fetch) without touching the running copy.
@@ -1166,12 +1168,14 @@ function selfUpdate(done) {
     done({ ok: false, error: e.message });
   });
 }
-const AUTO_UPDATE_MS = Number(process.env.HUB_AUTO_UPDATE_MS || 30000); // a quick look for new changes; it only downloads when something new was merged
+const AUTO_UPDATE_MS = Number(process.env.HUB_AUTO_UPDATE_MS || 30000); // how often it considers looking; core/updatepace.js decides whether it does
 
 // Checking for updates must not start programs: on Android, many short-lived processes get Termux (and the hub)
 // killed. So this reads the local commit from the .git folder and asks GitHub for the branch's latest commit
 // with one web request (a 304 "unchanged" answer costs nothing). Only when they differ does it run `git pull`.
 const GIT_DIR = path.join(__dirname, '.git');
+// Every update leaves .git/ORIG_HEAD behind, so its date is when the last one was: a restart carries on at the same pace.
+const pace = new UpdatePace((() => { try { return fs.statSync(path.join(GIT_DIR, 'ORIG_HEAD')).mtimeMs; } catch (e) { return 0; } })());
 function localCommit() {
   try {
     const head = fs.readFileSync(path.join(GIT_DIR, 'HEAD'), 'utf8').trim();
@@ -1230,13 +1234,15 @@ function busyForUpdate() {
 if (AUTO_UPDATE_MS > 0 && !BOOT_CHECK) {
   setInterval(async () => {
     // Not while someone is watching a camera or the doorbell is showing.
-    if (!fs.existsSync(GIT_DIR) || Date.now() < updNextAt) return;
+    if (Date.now() < updNextAt || !fs.existsSync(GIT_DIR)) return;
     if (busyForUpdate()) { if (UPD.behindSince == null) UPD.behindSince = Date.now(); return; }
     try {
       const yes = await updateAvailable();
-      updFailures = 0; updNextAt = 0; UPD.checkedAt = Date.now(); UPD.checkOk = true; UPD.error = null;
+      updFailures = 0; UPD.checkedAt = Date.now(); UPD.checkOk = true; UPD.error = null;
       if (!yes) UPD.behindSince = null;
+      if (yes) pace.saw();
       if (yes && UPD.behindSince == null) UPD.behindSince = Date.now();
+      updNextAt = Date.now() + pace.wait() - 1000; // a second early, so a 30-second wait lands on the next tick
       // A burst of merges should cause one restart: wait until main has stayed the same for two minutes.
       if (yes && quietEnough()) selfUpdate((r) => { if (!r.ok) console.warn('[update] ' + r.error); });
     } catch (e) { updFailures++; UPD.checkedAt = Date.now(); UPD.checkOk = false; UPD.error = e.message; updNextAt = Date.now() + Math.min(600000, 30000 * Math.pow(2, updFailures)); } // back off: 1 min, 2, 4 … up to 10
