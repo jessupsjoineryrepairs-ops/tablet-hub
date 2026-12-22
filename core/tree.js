@@ -49,6 +49,24 @@ function buildSteps(buf, leds, delay) {
   return null;
 }
 
+// The colours in the whole movie, most used first (a tree often shows several at once): up to 5.
+function moviePalette(buf, leds) {
+  const bpl = [3, 4].find((b) => leds && buf.length && buf.length % (leds * b) === 0);
+  if (!bpl) return null;
+  const bins = new Map(), px = buf.length / bpl, step = Math.max(1, Math.floor(px / 20000)) | 1;
+  let all = 0;
+  for (let i = 0; i < px; i += step) {
+    const p = i * bpl, { h, s, v } = rgbToHsv(buf[p], buf[p + 1], buf[p + 2]);
+    if (v < 0.2) continue;
+    const k = s < 0.25 ? -1 : Math.round(h / 30) % 12, x = bins.get(k) || { w: 0, r: 0, g: 0, b: 0 };
+    x.w += v; x.r += buf[p]; x.g += buf[p + 1]; x.b += buf[p + 2]; all += v; bins.set(k, x);
+  }
+  const out = Array.from(bins.values()).sort((a, b) => b.w - a.w).filter((x) => x.w > all * 0.05).slice(0, 5).map((x) => {
+    const m = 255 / Math.max(x.r, x.g, x.b); return rgbToHex(Math.round(x.r * m), Math.round(x.g * m), Math.round(x.b * m));
+  });
+  return out.length ? out : null;
+}
+
 class Tree {
   constructor(registry, adapters) {
     this.registry = registry;
@@ -81,10 +99,10 @@ class Tree {
     try {
       const mode = (await this.tw.read(lead, '/led/mode')).mode;
       let key = mode;
-      if (mode === 'movie') { const cur = await this.tw.read(lead, '/movies/current').catch(() => ({})); key = 'movie:' + cur.id + ':' + (cur.unique_id || ''); }
+      if (mode === 'movie' || mode === 'playlist') { const cur = await this.tw.read(lead, '/movies/current').catch(() => ({})); key = mode + ':' + cur.id + ':' + (cur.unique_id || ''); }
       this.mode = mode;
       if (key === this.key) return;
-      this.key = key; this.steps = null; this.solid = null;
+      this.key = key; this.steps = null; this.palette = null; this.solid = null;
       if (mode === 'off') { this.solid = null; this.off = true; this.status = { source: 'off', text: 'The tree is off, so the lights stay as they are.' }; return; }
       this.off = false;
       if (mode === 'color') { const c = await this.tw.read(lead, '/led/color'); this.solid = rgbToHex(c.red, c.green, c.blue); this.status = { source: 'solid', text: 'The tree is one solid colour; the lights copy it.' }; return; }
@@ -95,6 +113,7 @@ class Tree {
         const raw = await this.tw.readRaw(lead, '/led/movie/full');
         const steps = buildSteps(raw, leds, delay);
         if (steps && steps.length) {
+          this.palette = moviePalette(raw, leds);
           this.steps = steps; this.total = steps.reduce((a, s) => a + s.ms, 0); this.t0 = Date.now();
           this.status = { source: 'movie', text: 'Copying the tree\'s effect: ' + steps.length + ' colour changes over ' + Math.round(this.total / 1000) + ' seconds, read from the tree itself.' };
           return;
@@ -122,4 +141,4 @@ class Tree {
   }
 }
 
-module.exports = { Tree, buildSteps, frameColor };
+module.exports = { Tree, buildSteps, moviePalette, frameColor };

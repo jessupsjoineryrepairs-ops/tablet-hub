@@ -363,3 +363,16 @@ test('night mode: switched on once for hubs that had it forced off, then left as
   assert.strictEqual(level({ dimLevel: 0.5, dimV: 1 }), 0.5);
   assert.strictEqual(level({ dimLevel: 0, dimV: 2 }), 0, 'off stays off');
 });
+
+test('a TV with cast built in is shown once', () => {
+  const { Registry } = require('../core/registry');
+  const reg = new Registry({}), put = (id, o) => reg.devices.set(id, Object.assign({ id, name: id, room: '', caps: [], state: {}, config: {}, info: {} }, o));
+  put('lg', { adapter: 'lgtv', kind: 'tv', ip: '1.1.1.1', name: 'Living room TV', room: 'Living room' });
+  put('c1', { adapter: 'chromecast', kind: 'speaker', ip: '1.1.1.1', name: 'OLED' });
+  put('c2', { adapter: 'chromecast', kind: 'speaker', ip: '1.1.1.2', name: 'Living Room TV', room: 'Living room' });
+  put('c3', { adapter: 'chromecast', kind: 'speaker', ip: '1.1.1.3', name: 'Kitchen speaker', room: 'Living room' });
+  const hid = (id) => reg.publicView(reg.get(id)).hidden;
+  assert.deepStrictEqual(['lg', 'c1', 'c2', 'c3'].map((x) => !!hid(x)), [false, true, true, false]);
+  reg.get('lg').needs = 'pair';
+  assert.ok(!hid('c1'), 'the TV itself is not set up: keep the one that works');
+});

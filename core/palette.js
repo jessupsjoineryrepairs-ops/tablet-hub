@@ -26,6 +26,7 @@ const ofNanoleaf = (p) => (Array.isArray(p) ? tidy(p.filter((c) => c && c.bright
 function ofTree(tree) {
   if (!tree || tree.off) return null;
   if (tree.solid) return [tree.solid];
+  if (tree.palette) return tree.palette;
   if (!tree.steps) return null;
   const by = new Map(); let all = 0;
   for (const s of tree.steps) {
@@ -38,7 +39,7 @@ function ofTree(tree) {
 
 function of(dev, state, tree) {
   const e = String((state && state.effect) || '');
-  if (!e) return null;
+  if (!e) return dev.adapter === 'twinkly' && state && !state.color ? ofTree(tree) : null; // a playlist has no effect name
   const hub = /^fx:([a-z]+)$/.exec(e);
   if (hub) return hub[1] === 'tree' ? ofTree(tree) || HUB.christmas : HUB[hub[1]] || null;
   if (/^tapo:/.test(e) && tapo.EFFECTS[e.slice(5)]) return ofTapo(tapo.EFFECTS[e.slice(5)]);

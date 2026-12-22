@@ -418,7 +418,7 @@
     var m = moreLabel(d);
     var stat = d.needs ? 'Needs attention' : !d.online ? 'Offline' : has(d, 'onoff') ? (on ? 'On' : 'Off') : '';
     return '<div class="' + cls + '"' + style + '><button class="main" data-tap="' + esc(d.id) + '"><span class="ic">' + icon(d.kind) + '</span>' +
-      '<span class="nm"><b>' + esc(d.name) + '</b><small>' + esc(statusText(d)) + '</small></span></button>' +
+      '<span class="nm"><b>' + esc(d.name) + '</b><small>' + (d.kind === 'speaker' ? esc((d.info && d.info.model) || d.brand) + ' · ' : '') + esc(statusText(d)) + '</small></span></button>' + // a speaker says what it is: its name alone often doesn't
       '<span class="dstat">' + (stat ? '<i></i>' + stat : '') + '</span>' +
       (has(d, 'onoff') && !d.needs ? '<button class="tog" data-tap="' + esc(d.id) + '" aria-label="Switch ' + esc(d.name) + '"><span></span></button>' : '<span class="tog-gap"></span>') +
       '<button class="more" data-more="' + esc(d.id) + '">' + icon(m[0]) + '<span>' + m[1] + '</span></button></div>';
@@ -2353,16 +2353,26 @@
     var more = roomMarks(r, v).filter(function (m) { return m.tile && r.devs.indexOf(m.d) < 0; }).map(function (m) { return m.d; });
     return more.length ? Object.assign({}, r, { devs: r.devs.concat(more) }) : r;
   }
+  // Coloured fairy lights: a small tile of 4 px squares, colours scattered (the same every time, so nothing flickers on a redraw).
+  function bulbTile(cs) {
+    var paths = cs.map(function () { return ''; }), seed = 7;
+    for (var i = 0; i < 169; i++) { seed = (seed * 1103 + 12345) % 65536; paths[Math.floor(seed / 7) % cs.length] += 'M' + i % 13 * 4 + ' ' + Math.floor(i / 13) * 4 + 'h4v4h-4z'; }
+    return 'url(data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="52" height="52">' + cs.map(function (c, k) { return '<path fill="' + c + '" d="' + paths[k] + '"/>'; }).join('') + '</svg>') + ')';
+  }
+  function mixed(cs) { // several small lights light the wall in one blended colour
+    var t = [0, 1, 2].map(function (i) { return cs.reduce(function (a, c) { return a + rgb(c)[i]; }, 0); }), m = 255 / Math.max(1, t[0], t[1], t[2]);
+    return 'rgb(' + t.map(function (v) { return Math.round(v * m); }).join(',') + ')';
+  }
   // One light's glow over the photo: a grey picture of just its light, coloured with whatever it's playing now.
   function glowHtml(m) {
-    var d = m.d, s = d.state || {}, list = s.effect && s.palette ? s.palette : s.color ? [s.color] : s.effect ? m.own || [] : ['#ffd2a0'];
+    var d = m.d, s = d.state || {}, list = s.effect && s.palette ? s.palette : s.color ? [s.color] : s.effect || d.adapter === 'twinkly' ? m.own || [] : ['#ffd2a0'];
     if (!list.length) list = ['#ffd2a0'];
     var cs = list.length > 1 ? list : [list[0], list[0]], x0 = m.x - m.w / 2, s0 = ' style="opacity:' + (isOn(d) ? (s.brightness != null ? 0.6 + 0.4 * s.brightness / 100 : 1).toFixed(2) : 0) + ';background-image:url(';
     // On the walls the colours run into each other; on the panels and bulbs themselves each is its own colour.
-    var h = '<i class="rv-glow"' + s0 + esc(m.glow) + '),linear-gradient(90deg,' + cs.map(function (c, i) { return esc(c) + ' ' + (x0 + m.w * i / (cs.length - 1)).toFixed(1) + '%'; }).join(',') + ')"></i>';
+    var tree = m.glow2 && m.w <= 7, wall = tree ? [mixed(cs), mixed(cs)] : cs;
+    var h = '<i class="rv-glow"' + s0 + esc(m.glow) + '),linear-gradient(90deg,' + wall.map(function (c, i) { return esc(c) + ' ' + (x0 + m.w * i / (cs.length - 1)).toFixed(1) + '%'; }).join(',') + ')"></i>';
     if (m.glow2) {
-      var px = m.w > 7 ? 21 : 5;
-      h += '<i class="rv-glow"' + s0 + esc(m.glow2) + '),repeating-linear-gradient(58deg,' + cs.map(function (c, i) { return esc(c) + ' ' + i * px + 'px,' + esc(c) + ' ' + (i + 1) * px + 'px'; }).join(',') + ')"></i>';
+      h += '<i class="rv-glow' + (tree ? ' bulbs' : '') + '"' + s0 + esc(m.glow2) + '),' + (tree ? bulbTile(cs) : 'repeating-linear-gradient(58deg,' + cs.map(function (c, i) { return esc(c) + ' ' + i * 21 + 'px,' + esc(c) + ' ' + (i + 1) * 21 + 'px'; }).join(',') + ')') + '"></i>';
     }
     return h;
   }
@@ -2455,7 +2465,6 @@
     r = withPhotoLights(r);
     $('pageTitle').textContent = r.name;
     var st = roomStatus(r);
-    var anyOn = r.devs.some(function (d) { return has(d, 'onoff') && (d.kind === 'light' || d.kind === 'plug') && isOn(d); });
     var onCount = r.devs.filter(function (d) { return isOn(d); }).length;
     var clim = r.devs.filter(function (d) { return d.kind === 'climate' && d.state && d.state.roomTemperature != null; })[0];
     var wd = (state.weather && state.weather.data) || null;
@@ -2467,7 +2476,6 @@
     else if (wd && wd.humidity != null) chips += '<span class="schip">' + CHIP_ICON.drop + Math.round(wd.humidity) + '%</span>';
     var bg = roomPhoto(r); setBg(bg);
     var top = '<div class="rh-top"><button class="back-btn" data-room-back>‹ Home</button><span class="spacer"></span>' +
-      (anyOn ? '<button class="btn" data-room-off style="margin-left:10px">Lights and plugs off</button>' : '') +
       (realRoom(r) && !r.devs.length ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>';
     var name = '<h2 class="rh-title">' + esc(r.name) + '</h2><div class="stat-chips">' + chips + '</div>';
     var hero = roomViewHtml(r, top + '<div class="rv-name">' + name + '</div>');
@@ -2603,7 +2611,7 @@
       pic.style.maxHeight = '';
       var over = Math.max(m.scrollHeight, sd.scrollHeight) - st.querySelector('.rs-grid').clientHeight;
       if (over > 0) pic.style.maxHeight = Math.max(avail * 0.34, pic.offsetHeight - over - 2) + 'px';
-      extra = hero.offsetHeight + 12 - 34;
+      extra = hero.offsetHeight + 12;
       if (Math.max(m.scrollHeight, sd.scrollHeight) <= st.querySelector('.rs-grid').clientHeight + 1) { pg.style.overflowY = 'hidden'; pg.scrollTop = 0; return; }
     }
     var need = Math.max(m.scrollHeight, sd.scrollHeight) + 34 + extra;
@@ -2611,7 +2619,7 @@
       var z = Math.max(0.78, avail / need);
       st.style.zoom = z.toFixed(3);
       st.style.height = (avail / z) + 'px';
-      if (need * z > avail * 1.03 + 2 && z <= 0.781) {
+      if (need * z > avail * (hero ? 1 : 1.03) + 2 && z <= 0.781) {
         // Too long to fit even when shrunk: stop forcing one screen and let it scroll
         st.style.zoom = ''; st.style.height = ''; st.classList.remove('fit');
         pg.style.overflowY = 'auto';
@@ -2704,11 +2712,6 @@
       var r3 = roomList().filter(function (x) { return x.id === state.room; })[0], ls = r3.devs.filter(function (d) { return d.kind === 'light' && has(d, 'onoff'); });
       var anyOn2 = ls.some(isOn);
       ls.forEach(function (d) { act(d.id, 'power', !anyOn2).catch(function () {}); });
-      return;
-    }
-    if (e.target.closest('[data-room-off]')) {
-      var r = roomList().filter(function (x) { return x.id === state.room; })[0];
-      r.devs.forEach(function (d) { if (has(d, 'onoff') && (d.kind === 'light' || d.kind === 'plug') && isOn(d)) act(d.id, 'power', false).catch(function () {}); });
       return;
     }
     if ((b = e.target.closest('[data-cam-open]'))) return openCamFull(b.getAttribute('data-cam-open'));
@@ -3977,7 +3980,7 @@
         (shownBrands.length ? shownBrands.map(function (b) {
           return '<label class="check-inline"><input type="checkbox" data-brand="' + esc(b.name) + '"' + (offB.indexOf(b.name) < 0 ? ' checked' : '') + '> ' + esc(b.label) + '</label>';
         }).join('') + '<div class="row"><button class="btn primary autosave" data-save-brands>Save brands</button></div>' : '<div class="muted">No devices found yet.</div>');
-      var hidden = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.hidden; });
+      var hidden = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.hidden && !d.twin; });
       h += '<h3>Hidden devices</h3>' + (hidden.length ? hidden.map(function (d) { return '<div class="set-row"><div>' + esc(d.name) + '</div><button class="btn" data-unhide="' + esc(d.id) + '">Show again</button></div>'; }).join('') : '<div class="muted">None</div>');
     } else if (tab === 'google') {
       h += googleSettingsHtml();
