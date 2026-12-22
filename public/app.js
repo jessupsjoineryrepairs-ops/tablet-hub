@@ -2242,8 +2242,8 @@
     var pick = state.wx.pick, mark = null;
     g += '<path d="' + pts.map(function (p, k) { return (k ? 'L' : 'M') + X(p.t).toFixed(1) + ' ' + Y(p[m.key]).toFixed(1); }).join('') + '" class="wx-line"/>';
     var want = t0 + pick * (t1 - t0), mp = pick == null ? peak : pts.reduce(function (a, p) { return Math.abs(p.t - want) < Math.abs(a.t - want) ? p : a; }, pts[0]);
-    if (mp) { mark = { x: X(mp.t), y: Y(mp[m.key]), p: mp }; g += '<line x1="' + mark.x + '" x2="' + mark.x + '" y1="' + mark.y + '" y2="' + (H - B) + '" class="wx-peakline"/><circle cx="' + mark.x + '" cy="' + mark.y + '" r="5" class="wx-peakdot"/>'; }
-    if (mark) g += '<text x="' + Math.max(L, Math.min(W - R, mark.x)) + '" y="' + (mark.y - 11) + '" text-anchor="' + (mark.x > W - 110 ? 'end' : mark.x < L + 80 ? 'start' : 'middle') + '" class="wx-peaktxt">' + r1(mark.p[m.key]) + ' ' + esc(unit) + ' at ' + hm(new Date(mark.p.t)) + '</text>';
+    if (mp) { mark = { x: X(mp.t), y: Y(mp[m.key]), p: mp }; g += '<line x1="' + mark.x + '" x2="' + mark.x + '" y1="' + (T - 8) + '" y2="' + (H - B) + '" class="wx-peakline"/><circle cx="' + mark.x + '" cy="' + mark.y + '" r="5" class="wx-peakdot"/>'; }
+    if (mark) g += '<text x="' + Math.max(L, Math.min(W - R, mark.x)) + '" y="' + (T - 14) + '" text-anchor="' + (mark.x > W - 110 ? 'end' : mark.x < L + 80 ? 'start' : 'middle') + '" class="wx-peaktxt">' + r1(mark.p[m.key]) + ' ' + esc(unit) + ' at ' + hm(new Date(mark.p.t)) + '</text>';
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" class="wx-chart" data-l="' + L + '" data-r="' + R + '">' + g + '</svg>';
   }
   // What a gust that strong is like, in plain words.
