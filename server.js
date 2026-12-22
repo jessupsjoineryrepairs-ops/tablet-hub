@@ -855,7 +855,10 @@ const server = http.createServer(async (req, res) => {
         if (m[1] === 'test') { const r = await assistant.test(); broadcast('assistant', r); return send(res, 200, Object.assign({ ok: true }, r)); }
         if (m[1] === 'reset') { assistant.reset(String(body.conv || 'tablet')); return send(res, 200, { ok: true }); }
         const conv = String(body.conv || 'tablet').slice(0, 64);
-        const out = m[1] === 'chat' ? await assistant.chat(conv, body.text, !!body.fast) : await assistant.confirm(conv, body.yes);
+        const was = assistant.status;
+        let out;
+        try { out = m[1] === 'chat' ? await assistant.chat(conv, body.text, !!body.fast) : await assistant.confirm(conv, body.yes); }
+        finally { const now = assistant.status; if (now && (!was || was.ok !== now.ok || was.error !== now.error || was.model !== now.model)) broadcast('assistant', assistant.publicSettings()); } // Settings shows how it really went
         return send(res, 200, Object.assign({ ok: true }, out));
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }

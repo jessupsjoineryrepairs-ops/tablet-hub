@@ -1412,7 +1412,16 @@
       : st.state === 'listening' || st.state === 'heard' || st.state === 'thinking' ? '✓ Listening for "Hey ' + esc(wakeName()) + '"'
       : st.state === 'loading' ? 'Starting the speech recogniser…'
       : st.state === 'error' ? '<span class="warn">' + esc(st.error) + '</span>' : 'Not listening';
-    return line + (st.heard ? '<div class="muted small">Last heard: "' + esc(st.heard) + '"</div>' : '') + (st.wakeInfo ? '<div class="muted small">Wake check: ' + esc(st.wakeInfo) + '</div>' : '');
+    return line + (st.heard ? '<div class="muted small">Last heard: "' + esc(st.heard) + '"</div>' : '') + (st.wakeInfo ? '<div class="muted small">Wake check: ' + esc(st.wakeInfo) + '</div>' : '') + voiceLogHtml();
+  }
+  // The last few things that happened with Nova, so a photo of this page shows where a request went wrong.
+  function voiceLogHtml() {
+    var log = isWall() && window.HubVoice && HubVoice.diag ? HubVoice.diag().log : [], from = -1, i;
+    log = log.filter(function (l) { return !/cloud heard "[^"]*".*ignored$/.test(l); });
+    for (i = log.length - 1; i >= 0 && from < 0; i--) if (/ wake( via|$)/.test(log[i])) from = i;
+    if (from > 0 && / wake via/.test(log[from - 1])) from--;
+    log = from < 0 ? log.slice(-6) : log.slice(from).slice(0, 18);
+    return log.length ? '<div class="small" style="margin-top:8px"><b>What happened last time</b>' + log.map(function (l) { return '<div class="muted">' + esc(l) + '</div>'; }).join('') + '</div>' : '';
   }
   // ======================================================================
   // Pages, tabs and swiping

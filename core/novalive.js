@@ -101,6 +101,12 @@ function note(error) {
   if (tellScreens && (was || lastProblem)) tellScreens();
 }
 
+// What was said after her name ("Hey Nova, play carols" -> "play carols").
+function afterName(words) {
+  const name = ((store.load().voice || {}).name) || 'Nova';
+  return String(words || '').replace(new RegExp('^.*?\\b' + name.replace(/[^a-z0-9 ]/gi, '') + '\\b[ ,.!?]*', 'i'), '').trim();
+}
+
 // The request said while the live voice was failing to start, as text; '' if there's none, or the person is still talking.
 async function missed(queue, voice, assistant) {
   try {
@@ -113,7 +119,7 @@ async function missed(queue, voice, assistant) {
       const { j } = await assistant._postGemini(store.load().assistant.geminiKey, { contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'audio/wav', data: G.wav(pcm, 16000).toString('base64') } }, { text: 'Write down exactly what is said to ' + name + ', a home assistant, in this recording. Only the words. If nobody speaks, write nothing.' }] }], generationConfig: { maxOutputTokens: 200, thinkingConfig: { thinkingBudget: 0 } } }, 6000, 8000);
       words = G.parseResponse(j).content.map((b) => b.text || '').join(' ');
     }
-    return String(words).replace(new RegExp('^.*?\\b' + name.replace(/[^a-z0-9 ]/gi, '') + '\\b[ ,.!?]*', 'i'), '').trim();
+    return afterName(words);
   } catch (e) { return ''; }
 }
 
@@ -133,6 +139,8 @@ async function handle(client, assistant, voice) {
   if (client.readyState !== 1) return;
   const starting = new Map(), tried = []; // connections being opened -> model
   let nextTimer = null, lastTimer = null, gaveUp = false;
+  let kept = [], answered = false, heardAt = 0, checked = false, watch = null; // kept: the audio so far, until she reacts to it
+  const log = (text) => send({ type: 'log', text: String(text).slice(0, 150) }); // shown in Settings → Assistant, "What happened last time"
   let up = null, ready = false, closed = false, endAfterTurn = false, heard = '', said = '';
   const approved = new Map(); // tool + args -> time the person was asked
   let pendingAsk = new Map();
@@ -140,7 +148,7 @@ async function handle(client, assistant, voice) {
   const finish = (why) => {
     if (closed) return;
     closed = true;
-    clearTimeout(nextTimer); clearTimeout(lastTimer);
+    clearTimeout(nextTimer); clearTimeout(lastTimer); clearInterval(watch);
     try { up && up.close(); } catch (e) { /* closing */ }
     dropOthers(null);
     try { client.close(); } catch (e) { /* closing */ }
@@ -161,6 +169,7 @@ async function handle(client, assistant, voice) {
     if (closed) return;
     if (isBinary) {
       if (!ready) return hold(data, true);
+      if (!answered && kept.length < 160) kept.push(data);
       toUp({ realtimeInput: { audio: { data: Buffer.from(data).toString('base64'), mimeType: 'audio/pcm;rate=16000' } } });
       return;
     }
@@ -206,11 +215,50 @@ async function handle(client, assistant, voice) {
   function giveUp(msg, text) {
     if (ready || closed || gaveUp) return;
     gaveUp = true;
-    clearTimeout(nextTimer); clearTimeout(lastTimer);
+    clearTimeout(nextTimer); clearTimeout(lastTimer); clearInterval(watch);
+    log('live voice gave up: ' + msg);
     note(msg);
     console.warn('[nova] live voice failed: ' + msg);
     dropOthers(null);
     (text ? Promise.resolve(text) : missed(queue, voice, assistant)).then((t) => { send({ type: 'error', error: msg, fatal: true, text: t }); finish(); });
+  }
+  // Connected, but never reacted to what was said (or hung up first): that model isn't working, whatever it says. Everything said so far
+  // goes to the next one, or to the older path as words.
+  function deaf(model, msg, text) {
+    if (!ready || answered || closed || gaveUp) return;
+    clearInterval(watch);
+    badUntil.set(model, Date.now() + 30 * 60000);
+    const as = store.load().assistant; if (as && as.liveGood === model) { delete as.liveGood; store.save(); }
+    log(model + ' ' + msg);
+    const old = up;
+    up = null; ready = false; checked = false; heard = said = '';
+    try { old && old.terminate(); } catch (e) { /* closing */ }
+    queue.splice(0, queue.length, ...kept.splice(0));
+    if (text || !models.length) return giveUp(model + ' ' + msg, text);
+    note(model + ' ' + msg);
+    clearTimeout(lastTimer);
+    lastTimer = setTimeout(() => giveUp('Gemini live didn\'t answer in time (tried ' + tried.join(', ') + ')'), START_MS() * 2);
+    startNext();
+  }
+  function watchFor(model) {
+    clearInterval(watch);
+    const quiet = START_MS() * 1.25;
+    watch = setInterval(() => {
+      if (answered || closed || gaveUp) return clearInterval(watch);
+      if (heard) { // she wrote it down but hasn't said or done anything about it
+        const t = afterName(heard);
+        if (Date.now() - heardAt > quiet && t && voice && voice.knows && voice.knows(t)) deaf(model, 'heard "' + t + '" but did nothing', t);
+        return;
+      }
+      if (checked) return;
+      // Someone has spoken and finished a while ago, and she hasn't noticed.
+      const pcm = Buffer.concat(kept.map((d) => Buffer.from(d))), n = pcm.length >> 1, tail = Math.round(quiet * 8);
+      let all = 0, end = 0;
+      for (let i = 0; i < n; i += 2) { const v = Math.abs(pcm.readInt16LE(i * 2)); if (v > all) all = v; if (i > n - tail && v > end) end = v; }
+      if (n < tail + 8000 || all < 1500 || end > all * 0.3) return;
+      checked = true;
+      missed(kept.slice(), voice, assistant).then((t) => { log('words in the recording: "' + t + '"'); if (t && !heard) deaf(model, 'connected but didn\'t react to "' + t + '"', t); });
+    }, Math.min(500, quiet / 4));
   }
   function startNext() {
     clearTimeout(nextTimer);
@@ -227,6 +275,7 @@ async function handle(client, assistant, voice) {
 
   function connect(model, bare) {
     if (!tried.includes(model)) tried.push(model);
+    log('starting ' + model + (bare ? ' again, basics only' : ''));
     const sock = new WebSocket(url, { handshakeTimeout: 12000, perMessageDeflate: false });
     starting.set(sock, model);
     sock.on('open', () => {
@@ -257,12 +306,15 @@ async function handle(client, assistant, voice) {
         note(null);
         const as = store.load().assistant; if (as && as.liveGood !== model) { as.liveGood = model; store.save(); }
         send({ type: 'ready', model });
+        kept = queue.slice(); watchFor(model);
         for (const q of queue.splice(0)) toUp({ realtimeInput: { audio: { data: Buffer.from(q).toString('base64'), mimeType: 'audio/pcm;rate=16000' } } });
         return;
       }
       if (m.toolCall) {
+        answered = true; kept = [];
         const calls = m.toolCall.functionCalls || [];
         const responses = await Promise.all(calls.map(runCall));
+        responses.forEach((r, i) => log(r.name + ' ' + JSON.stringify(calls[i].args || {}).slice(0, 60) + ': ' + (r.response.error ? 'FAILED ' + r.response.error : r.response.done || 'done')));
         toUp({ toolResponse: { functionResponses: responses } });
         return;
       }
@@ -272,10 +324,11 @@ async function handle(client, assistant, voice) {
       if (!sc) return;
       if (sc.interrupted) send({ type: 'interrupted' });
       const parts = (sc.modelTurn && sc.modelTurn.parts) || [];
+      if (parts.some((p) => p.inlineData) || sc.outputTranscription) { answered = true; kept = []; }
       for (const p of parts) {
         if (p.inlineData && p.inlineData.data && client.readyState === 1) client.send(Buffer.from(p.inlineData.data, 'base64'), { binary: true });
       }
-      if (sc.inputTranscription && sc.inputTranscription.text) { heard += sc.inputTranscription.text; send({ type: 'heard', text: heard.trim() }); }
+      if (sc.inputTranscription && sc.inputTranscription.text) { heard += sc.inputTranscription.text; heardAt = Date.now(); send({ type: 'heard', text: heard.trim() }); }
       if (sc.outputTranscription && sc.outputTranscription.text) { said += sc.outputTranscription.text; send({ type: 'said', text: sc.outputTranscription.text }); }
       if (sc.turnComplete) { remember('They said', heard); remember('You said', said); heard = said = ''; }
       if (sc.turnComplete || sc.generationComplete) {
@@ -287,11 +340,13 @@ async function handle(client, assistant, voice) {
     // This model won't start: use the next one if there is one, and don't try this one again for an hour.
     const failed = (msg, tryNext) => {
       if (closed) return;
-      if (sock === up) { send({ type: 'end', reason: 'closed' }); return finish(); }
+      if (sock === up && !answered) { note(model + ': ' + msg); return deaf(model, msg); }
+      if (sock === up) { log(msg); send({ type: 'end', reason: 'closed' }); return finish(); }
       if (!starting.has(sock)) return;
       starting.delete(sock);
       try { sock.terminate(); } catch (e) { /* closing */ }
       console.warn('[nova] ' + model + ' would not start (' + msg + ')');
+      log(model + ' would not start: ' + msg);
       if (!tryNext) return giveUp(msg);
       // It didn't like how it was asked: once more with nothing but the basics.
       if (!bare && /1007|invalid|unsupported|not supported/i.test(msg) && !/API key/i.test(msg)) return connect(model, true);

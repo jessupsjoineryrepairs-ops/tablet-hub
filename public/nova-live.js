@@ -69,8 +69,16 @@
     up(new ArrayBuffer(pcm.byteLength)); // silence, so Google's sense of time stays right
   }
 
+  // For "What happened last time" in Settings → Assistant.
+  var heardNow = '', saidNow = '';
+  function tell() {
+    if (window.HubVoice && HubVoice.note) { if (heardNow) HubVoice.note('Nova heard: "' + heardNow + '"'); if (saidNow) HubVoice.note('Nova said: "' + saidNow.trim() + '"'); }
+    heardNow = saidNow = '';
+  }
+
   function end(why, words) {
     if (!active) return;
+    tell();
     active = false; ready = false;
     clearInterval(watch);
     try { if (window.HubVoice) HubVoice.tapStop(); } catch (e) {}
@@ -102,13 +110,14 @@
     ws.onmessage = function (ev) {
       if (typeof ev.data !== 'string') { gotAny = true; play(ev.data); return; }
       var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-      if (m.type === 'ready') { ready = true; if (window.HubVoice && HubVoice.note) HubVoice.note('live ready in ' + (Date.now() - wakeAt) + 'ms (' + m.model + ')'); lastAct = Date.now(); if (cb.onReady) cb.onReady(m); }
+      if (m.type === 'log') { if (window.HubVoice && HubVoice.note) HubVoice.note(m.text); }
+      else if (m.type === 'ready') { ready = true; if (window.HubVoice && HubVoice.note) HubVoice.note('live ready in ' + (Date.now() - wakeAt) + 'ms (' + m.model + ')'); lastAct = Date.now(); if (cb.onReady) cb.onReady(m); }
       else if (m.type === 'interrupted') { stopPlayback(); }
-      else if (m.type === 'heard') { heardAny = true; gotAny = true; lastAct = Date.now(); if (cb.onHeard) cb.onHeard(m.text); }
-      else if (m.type === 'said') { lastAct = Date.now(); if (cb.onSaid) cb.onSaid(m.text); }
+      else if (m.type === 'heard') { heardAny = true; gotAny = true; heardNow = m.text; lastAct = Date.now(); if (cb.onHeard) cb.onHeard(m.text); }
+      else if (m.type === 'said') { lastAct = Date.now(); saidNow += m.text; if (cb.onSaid) cb.onSaid(m.text); }
       else if (m.type === 'done') { if (cb.onDone) cb.onDone(m.text); }
-      else if (m.type === 'turn') { lastAct = Date.now(); }
-      else if (m.type === 'error') { var early = !ready; if (m.fatal) failed(/allowance|key/i.test(m.error) ? 5 * 60000 : 30000); end('error: ' + m.error, m.text); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail(m.error, m.text); } }
+      else if (m.type === 'turn') { lastAct = Date.now(); tell(); }
+      else if (m.type === 'error') { var early = !ready || !!m.text; if (m.fatal) failed(/allowance|key/i.test(m.error) ? 5 * 60000 : 30000); end('error: ' + m.error, m.text); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail(m.error, m.text); } }
       else if (m.type === 'end') end(m.reason || 'ended');
     };
     ws.onclose = function () { var early = !ready; if (early) failed(30000); end('closed'); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail('connection closed'); } };
