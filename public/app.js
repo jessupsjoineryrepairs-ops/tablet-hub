@@ -2224,9 +2224,9 @@
       wxRetry = setTimeout(loadWx, 4000);
     });
   }
-  // The chart is drawn at the exact size of its space, so lines and text are never stretched. Wind is a bar an hour (the strongest in
-  // that hour); everything else is a thin line. Touch it anywhere to read off that time.
-  function wxChart(pts, m, unit, day0, W, H, bars, peak) {
+  // The chart is drawn at the exact size of its space, so lines and text are never stretched. Touch it
+  // anywhere, or slide along it, to read off that time.
+  function wxChart(pts, m, unit, day0, W, H, peak) {
     var L = 46, R = 14, T = 34, B = 28, t0 = day0.getTime(), t1 = new Date(day0.getFullYear(), day0.getMonth(), day0.getDate() + 1).getTime();
     var vals = pts.map(function (p) { return p[m.key]; }), min = m.zero ? 0 : Math.min.apply(null, vals), max = Math.max.apply(null, vals);
     if (max === min) max = min + 1;
@@ -2240,27 +2240,11 @@
     }
     for (i = 0; i <= 24; i += window.innerWidth <= 700 ? 6 : 3) g += '<text x="' + X(t0 + (t1 - t0) * i / 24).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (i === 24 ? 'end' : 'middle') + '" class="wx-ax">' + (i % 24 === 0 ? 'Midnight' : i === 12 ? 'Midday' : (i % 12) + (i < 12 ? ' am' : ' pm')) + '</text>';
     var pick = state.wx.pick, mark = null;
-    if (bars) {
-      var bw = (W - L - R) / 24;
-      wxHours(pts, m.key).forEach(function (p, hr) {
-        if (!p) return;
-        var on = pick != null ? Math.floor(pick * 24) === hr : p === peak, yy = Y(p[m.key]);
-        g += '<rect x="' + (L + hr * bw + bw * 0.2).toFixed(1) + '" y="' + yy.toFixed(1) + '" width="' + (bw * 0.6).toFixed(1) + '" height="' + Math.max(2, Y(0) - yy).toFixed(1) + '" rx="4" class="wx-bar' + (on ? ' on' : '') + '"/>';
-        if (on) mark = { x: L + (hr + 0.5) * bw, y: yy, p: p };
-      });
-    } else {
-      g += '<path d="' + pts.map(function (p, k) { return (k ? 'L' : 'M') + X(p.t).toFixed(1) + ' ' + Y(p[m.key]).toFixed(1); }).join('') + '" class="wx-line"/>';
-      var want = t0 + pick * (t1 - t0), mp = pick == null ? peak : pts.reduce(function (a, p) { return Math.abs(p.t - want) < Math.abs(a.t - want) ? p : a; }, pts[0]);
-      if (mp) { mark = { x: X(mp.t), y: Y(mp[m.key]), p: mp }; g += '<line x1="' + mark.x + '" x2="' + mark.x + '" y1="' + mark.y + '" y2="' + (H - B) + '" class="wx-peakline"/><circle cx="' + mark.x + '" cy="' + mark.y + '" r="5" class="wx-peakdot"/>'; }
-    }
+    g += '<path d="' + pts.map(function (p, k) { return (k ? 'L' : 'M') + X(p.t).toFixed(1) + ' ' + Y(p[m.key]).toFixed(1); }).join('') + '" class="wx-line"/>';
+    var want = t0 + pick * (t1 - t0), mp = pick == null ? peak : pts.reduce(function (a, p) { return Math.abs(p.t - want) < Math.abs(a.t - want) ? p : a; }, pts[0]);
+    if (mp) { mark = { x: X(mp.t), y: Y(mp[m.key]), p: mp }; g += '<line x1="' + mark.x + '" x2="' + mark.x + '" y1="' + mark.y + '" y2="' + (H - B) + '" class="wx-peakline"/><circle cx="' + mark.x + '" cy="' + mark.y + '" r="5" class="wx-peakdot"/>'; }
     if (mark) g += '<text x="' + Math.max(L, Math.min(W - R, mark.x)) + '" y="' + (mark.y - 11) + '" text-anchor="' + (mark.x > W - 110 ? 'end' : mark.x < L + 80 ? 'start' : 'middle') + '" class="wx-peaktxt">' + r1(mark.p[m.key]) + ' ' + esc(unit) + ' at ' + hm(new Date(mark.p.t)) + '</text>';
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" class="wx-chart" data-l="' + L + '" data-r="' + R + '">' + g + '</svg>';
-  }
-  // The highest reading in each hour of the day (null: none).
-  function wxHours(pts, key) {
-    var out = []; for (var i = 0; i < 24; i++) out.push(null);
-    pts.forEach(function (p) { var hr = new Date(p.t).getHours(); if (!out[hr] || p[key] > out[hr][key]) out[hr] = p; });
-    return out;
   }
   // What a gust that strong is like, in plain words.
   function gustWords(v, unit) {
@@ -2420,10 +2404,10 @@
     if (!back && m.mode !== 'last') says += ' Now: ' + val(cur) + '.';
     var fh = back ? [] : (w.hourly || []).filter(function (p) { return p[m.key] != null && p.t > Date.now(); });
     if (fh.length && (m.key === 'temp' || wind)) { var fp = best(fh, true); says += ' Still to come: up to ' + val(fp) + ' around <b>' + hm(new Date(fp.t)) + '</b>.'; }
-    show('<div class="wx-says">' + says + '</div><div id="wxPlot" class="wx-plot"></div><div class="wx-tip">' + (wind ? 'Each bar is the strongest ' + (m.key === 'gust' ? 'gust' : 'wind') + ' in that hour. ' : '') + 'Touch the chart to see any time.</div>');
+    show('<div class="wx-says">' + says + '</div><div id="wxPlot" class="wx-plot"></div><div class="wx-tip">Slide your finger along the chart to see any time.</div>');
     var el = $('wxPlot');
-    if (pts.length < 2 && !wind) el.innerHTML = '<div class="empty-hint">The chart fills in as the station reports through the day.</div>';
-    else el.innerHTML = wxChart(pts, m, unit, day0, Math.max(300, el.clientWidth), Math.max(180, el.clientHeight), wind, m.mode === 'last' ? null : peak);
+    if (pts.length < 2) el.innerHTML = '<div class="empty-hint">The chart fills in as the station reports through the day.</div>';
+    else el.innerHTML = wxChart(pts, m, unit, day0, Math.max(300, el.clientWidth), Math.max(180, el.clientHeight), m.mode === 'last' ? null : peak);
   }
   function wxGo(back) { // look at another day
     var w = state.wx; w.back = back; w.pick = null;

@@ -1765,7 +1765,6 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .wx-tip { margin-top: 6px; text-align: center; font-size: 14px; color: #e3eaff; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
 .sheet.wx-full .wx-chart { width: 100%; height: 100%; max-height: none; margin: 0; display: block; touch-action: pan-y; }
 .sheet.wx-full .wx-line { stroke: #2de2c8; stroke-width: 2; }
-.wx-bar { fill: #59b7ff; opacity: .75; } .wx-bar.on { fill: #ffb020; opacity: 1; }
 .sheet.wx-full .wx-ax { fill: #dbe4ff; font-size: 13px; }
 .sheet.wx-full .wx-peakline { stroke: #ffb020; } .sheet.wx-full .wx-peakdot { fill: #ffb020; }
 .sheet.wx-full .wx-peaktxt { fill: #ffd07a; font-size: 16px; }
