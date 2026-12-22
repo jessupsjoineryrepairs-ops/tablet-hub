@@ -71,6 +71,7 @@ const ROOM_SYNONYMS = [
 
 // Things vosk commonly mishears in home commands.
 const FIXES = [
+  [/\b(?:play ?station|p ?s) ?(?:4|four)\b/g, 'ps4'], [/\b(?:play ?station|p ?s) ?(?:5|five)\b/g, 'ps5'], [/\bplay ?stations?\b/g, 'ps5'],
   [/\bnano leaf\b/g, 'nanoleaf'], [/\btwinkle(y)?\b/g, 'twinkly'], [/\bheat pumps?\b/g, 'heatpump'], [/\bair con\b/g, 'aircon'],
   [/\bwi fi\b/g, 'wifi'], [/\bp m\b/g, 'pm'], [/\ba m\b/g, 'am'], [/\bper cent\b/g, 'percent'], [/\btv's\b/g, 'tv'],
   [/\bturn of\b/g, 'turn off'], [/\bswitch of\b/g, 'switch off'], [/\bt v\b/g, 'tv'], [/\bo'clock\b/g, ''], [/\bo clock\b/g, ''],
@@ -289,6 +290,13 @@ function parseDuration(s) {
 const STOP_WORDS_CLIENT = new Set(['the','my','our','a','an','please','block','unblock','pause','unpause','resume','cut','kill','kick','ban','disconnect','turn','switch','shut','off','on','in','at','for','internet','wifi','from','to','and','allow','restore','reconnect','minutes','minute','hour','hours','hr','mins','min','half','pm','am','tonight','noon','midnight','of']);
 function parseDelay(s, now) {
   let m;
+  // "until 7am": from now until then.
+  if ((m = /\b(until|till|til) (.+)$/.exec(s))) {
+    const u = parseDelay('at ' + m[2].replace(/^at /, ''), now);
+    return u && u.atTime ? { minutes: u.minutes, seconds: u.seconds, used: m[1] + ' ' + (s.includes(u.used) ? u.used : u.used.replace(/^at /, '')), forDuration: true } : null;
+  }
+  if ((m = /\b(in|for) (\d+) ?(seconds?|secs?|sec)\b/.exec(s))) return { minutes: Math.max(1, Math.round(+m[2] / 60)), seconds: +m[2], used: m[0], forDuration: m[1] === 'for' };
+  s = s.replace(/\bat (about )?\d+(\.\d+)? ?(%|percent|degrees)/g, ' '); // "red at 10%" is not ten o'clock
   // "at 8pm", "at 7:30 tonight": wait until then (today, or tomorrow if it has passed). Not for repeating phrases.
   if (now && !/\b(every|each|daily|weekdays?|weekends?|mondays?|tuesdays?|wednesdays?|thursdays?|fridays?|saturdays?|sundays?|tomorrow)\b/.test(s) && /\b(at |\d{1,2}(:\d{2})? ?(am|pm)\b|noon|midday|midnight)/.test(s)) {
     const s2 = s.replace(/(\d)(am|pm)\b/g, '$1 $2');
@@ -455,6 +463,21 @@ function labelFor(devices, room, kinds) {
   return 'all the ' + noun;
 }
 
+// Wi-Fi devices named in what was said. The whole name first ("Sam's phone"); with a clear "block" or "unblock", part of it is enough
+// when only one fits ("the chromebook"), and "all of Sam's devices" is all of them.
+const ALL_OF = /\b(all|every|everything|devices|stuff|things|gadgets)\b/;
+function findClients(s, ctx, partial) {
+  const list = (ctx.clients || []).map((c) => ({ c, w: normalise(c.name).split(' ').filter((w) => w && !STOP_WORDS_CLIENT.has(w)) })).filter((x) => x.w.length);
+  const said = s.split(' ').filter((w) => w && !STOP_WORDS_CLIENT.has(w) && !ALL_OF.test(w));
+  if (!said.length) return { hits: [], options: [] };
+  const whole = list.filter((x) => x.w.every((w) => said.some((y) => sameWord(y, w)))).sort((a, b) => b.c.name.length - a.c.name.length);
+  if (whole.length && !(partial && ALL_OF.test(s))) return { hits: [whole[0].c], options: [] };
+  if (!partial) return { hits: [], options: [] };
+  const some = list.filter((x) => said.every((y) => x.w.some((w) => sameWord(y, w)))).map((x) => x.c);
+  if (some.length === 1 || (some.length && ALL_OF.test(s))) return { hits: some, options: [] };
+  return { hits: [], options: some };
+}
+
 function findScene(s, ctx) {
   const toks = s.split(' ').filter(Boolean);
   const content = toks.filter((t) => !FILLER.has(t));
@@ -511,10 +534,147 @@ function numberIn(s) {
 
 // ---------- The parser ----------
 
+// ---------- What was asked ----------
+// A request that is more than one simple thing is taken apart first: "all the lights except the lamp", "every night at 8", "the lamp off and
+// the heat pump on". A part that isn't understood makes the whole request unknown, so half of it is never done as if it were all.
+const ACTS = /^(power|colour|brightness|volume|climate|device|scene|client|internet|later|later_do|timer_set|shop_add|remind)$/;
+const DO_WORD = /\b(turn|switch|set|make|dim|brighten|block|unblock|pause|start|stop|play|add|put|run|remind|change|on|off|to \d+|up|down)\b/;
+const NOTE = /^(?:leave|write|put up|make|add|post) (?:a |another )?(?:note|message)(?: on the (?:hub|board|tablet|screen))?(?: for (?:the )?(\w+))?(?: (?:that says|saying|that|to say|to)| ?:)? (.+)$/i;
+
 function parse(text, ctx) {
+  ctx = Object.assign({ devices: [], rooms: [], scenes: [], aliases: [], events: [], now: new Date() }, ctx || {});
+  const s = normalise(text).replace(/^((and|but|so|ok|okay|hey|please|um|uh|oh|then|can you|could you) )+/, '').replace(/ please$/, '');
+  let m;
+  if ((m = NOTE.exec(String(text || '').trim().replace(/^(please|can you|could you) /i, '')))) return { intent: 'tool', name: 'add_note', input: { text: cap((m[1] && !/^(family|everyone|everybody|house)$/i.test(m[1]) ? cap(m[1]) + ': ' : '') + m[2]) } };
+  if (/^(?:how (?:long|much)(?: time)?(?: is|s)?(?: left| to go)|how long to go)$/.test(s)) return { intent: 'timer_query' };
+  if (/^(whats|what|which|show|list|tell me)\b.*\b(schedules?|scheduled|automations?)\b/.test(s)) return { intent: 'status_schedules' };
+  if ((m = /^save (?:this|these|it|the (.+?)|how it is now)(?: lights?)?(?: now)? as (?:a scene (?:called|named) |the scene |scene )?(.+)$/.exec(s))) {
+    const room = m[1] && findRoom(m[1], ctx), lights = ctx.devices.filter((d) => d.kind === 'light' && !d.hidden && !d.needs && (!room || d.room === room.room));
+    if (lights.length) return { intent: 'tool', name: 'save_scene', input: { name: cap(m[2].replace(/ scene$/, '')), device_ids: ids(lights) } };
+  }
+  const ev = eventAsked(s, ctx);
+  if (ev) return ev;
+  if (/\b(remind|note|calendar|diary)\b/.test(s)) return parseOne(text, ctx);
+  const rep = repeats(s, ctx);
+  if (rep) return rep;
+
+  // "All the lights except the lounge lamp"
+  if ((m = /^(.+?) (?:except|apart from|other than|besides|but not)(?: for)? (.+)$/.exec(s)) && DO_WORD.test(m[1])) {
+    const tail = /^(.*?) (on|off)$/.exec(m[2]), all = parseOne(m[1] + (tail ? ' ' + tail[2] : ''), ctx), buts = (tail ? tail[1] : m[2]).split(/ (?:and|or) /).map((x) => named(x, ctx));
+    if (!all.targets || buts.some((b) => !b)) return { intent: 'unknown', heard: s };
+    const out = new Set([].concat(...buts.map((b) => ids(b.devices))));
+    all.targets = all.targets.filter((id) => !out.has(id));
+    if (!all.targets.length) return { intent: 'unknown', heard: s };
+    all.label = (all.label || 'everything') + ' except ' + buts.map((b) => b.label).join(' and ');
+    delete all.room;
+    return all;
+  }
+
+  // "The lamp off and the heat pump on", "block the PS5 and dim the lights"
+  const both = shared(s, ctx);
+  if (both) return both;
+  const bits = s.split(/ (?:and then|and also|and|then) /);
+  if (bits.length > 1 && bits.length < 6) {
+    // "...the lamp and the heat pump off": a piece with nothing to do belongs to its neighbour.
+    const parts = [];
+    for (const b of bits) { if (parts.length && (!doing(b) || !doing(parts[parts.length - 1]) || /\b(them|it|they)\b/.test(b))) parts[parts.length - 1] += ' and ' + b; else parts.push(b); }
+    if (parts.length > 1) {
+      const got = parts.map((p) => parseOne(p, ctx));
+      const good = (x) => ACTS.test(x.intent) && x.on !== 'toggle';
+      if (got.every(good)) return { intent: 'several', parts: got };
+      // Two clear orders of which one isn't understood: not half of it.
+      if (got.some(good) && parts.every((p) => /^(turn|switch|set|make|dim|block|unblock|open|play|add|tell|send|lock|start|stop)\b/.test(p))) return { intent: 'unknown', heard: s };
+    }
+  }
+  const one = parseOne(text, ctx);
+  // "...and sing a song": a piece that means nothing here.
+  if (bits.length > 1 && /^(power|colour|brightness|volume|climate|client|internet|later|later_do)$/.test(one.intent) &&
+    bits.some((b) => !doing(b) && !/\b(them|it|they|half|quarter)\b/.test(b) && !colourIn(b) && !named(b, ctx) && !findClients(b, ctx, true).hits.length)) return { intent: 'unknown', heard: s };
+  return one;
+}
+
+function doing(p) {
+  const c = colourIn(p);
+  return DO_WORD.test(p) || (/\d ?(%|percent|degrees)/.test(p) && /[a-z]{3}/.test(p.replace(/percent|degrees/g, ''))) || (!!c && p.replace(c, ' ').replace(/\b(a|an|the|bit|of)\b/g, ' ').trim().length > 0);
+}
+// Devices called by name, room or kind; null when nothing was really named.
+function named(x, ctx) {
+  const t = resolveTargets(x, ctx, {});
+  return t.devices.length && (t.named || t.room || (t.kinds && (t.kinds.size || t.kinds.length))) ? t : null;
+}
+// One order for several things: "turn off the lamp and the heat pump", "set the lamp and the shelf light to 30".
+function shared(s, ctx) {
+  const m = /^((?:turn|switch|shut) (?:on|off)|turn|switch|set|make|dim|brighten|block|unblock|pause)? ?(.+? and .+?)( (?:on|off|to .+|at .+|in \d.*|for \d.*|until .+))?$/.exec(s);
+  if (!m || !(m[1] || m[3])) return null;
+  const items = m[2].split(/,? and |, /).filter(Boolean), kind = /\b(lights?|lamps?|tvs?|plugs?)$/.exec(items[items.length - 1]);
+  if (items.length < 2 || items.some(doing)) return null;
+  const net = /block|pause/.test(m[1] || '');
+  const parts = [];
+  for (let x of items) {
+    if (!net) {
+      let t = named(x, ctx);
+      if (t && t.room && !t.named && kind && !kindsNamed(x)) { x += ' ' + kind[1]; t = named(x, ctx); } // "the kitchen and living room lights"
+      if (!t) return null;
+    }
+    const p = parseOne(((m[1] || '') + ' ' + x + (m[3] || '')).trim(), ctx);
+    if (!ACTS.test(p.intent) || p.on === 'toggle') return null;
+    parts.push(p);
+  }
+  // The same thing for each: say it as one.
+  const a = parts[0];
+  if (parts.every((p) => p.intent === a.intent && p.targets && p.on === a.on && p.value === a.value && p.delta === a.delta && p.color === a.color)) {
+    const out = Object.assign({}, a, { targets: Array.from(new Set([].concat(...parts.map((p) => p.targets)))), label: parts.map((p) => p.label).join(' and ') });
+    delete out.room;
+    return out;
+  }
+  if (parts.every((p) => p.intent === 'client' && p.block === a.block)) return Object.assign({}, a, { macs: [].concat(...parts.map((p) => p.macs)), names: [].concat(...parts.map((p) => p.names)) });
+  return { intent: 'several', parts };
+}
+function kindsNamed(x) { return /\b(lights?|lamps?|tvs?|plugs?|speakers?)\b/.test(x); }
+
+// An event that is already in the calendar: "when is the dentist", "move the dentist to Monday at 2", "cancel the dentist".
+function eventAsked(s, ctx) {
+  if (!(ctx.events || []).length) return null;
+  const find = (q) => {
+    const w = q.replace(/\b(the|my|our|a|an|appointment|event|from|off|on|in|calendar|diary|next)\b/g, ' ').split(' ').filter(Boolean);
+    if (!w.length) return null;
+    return ctx.events.find((e) => { const t = normalise(e.title).split(' '); return w.every((x) => t.some((y) => sameWord(x, y))); }) || null;
+  };
+  let m;
+  if ((m = /^(?:when is|when's|whens|when are|what time is|what day is) (.+)$/.exec(s))) { const e = find(m[1]); return e ? { intent: 'event_when', event: e.id } : null; }
+  if ((m = /^(?:cancel|delete|remove|take) (.+)$/.exec(s))) { const e = find(m[1]); return e && !/\b(list|timer|timers)\b/.test(s) ? { intent: 'tool', name: 'delete_calendar_event', input: { event_id: e.id, calendar_id: e.calendarId } } : null; }
+  if ((m = /^(?:move|change|reschedule|shift|push|bring) (.+?) (?:to|for|back to|forward to) (.+)$/.exec(s))) {
+    const e = find(m[1]), to = m[2].replace(/(\d)(am|pm)\b/g, '$1 $2');
+    if (!e) return null;
+    const day = parseDay(to, ctx.now), left = day ? to.replace(day.used, ' ') : to, t = parseTime(/^\s*\d/.test(left) ? 'at ' + left.trim() : left, day ? day.used : '');
+    if (!day && !t) return { intent: 'unknown', heard: s, reason: 'calendar_when' };
+    const input = { event_id: e.id, calendar_id: e.calendarId };
+    if (day) input.date = ymd(day.date);
+    if (t) input.start = t.time;
+    return { intent: 'tool', name: 'update_calendar_event', input };
+  }
+  return null;
+}
+
+// "Every night at 8pm", "on weekdays at 7": a schedule, not something to do now.
+function repeats(s, ctx) {
+  const DAY = '(?:' + DAYS.join('|') + ')s?', LISTED = DAY + '(?:(?: and|,)? ' + DAY + ')*';
+  const m = new RegExp('\\b(?:(?:on )?(?:every|each) (single )?(day|night|morning|evening|afternoon|weekday|weekend|school night|' + LISTED + ')|(daily|nightly)|(?:on )?(weekdays|weekends|school nights))\\b').exec(s);
+  if (!m || /^(whats|what|is|are|when|who|how|show)\b/.test(s)) return null;
+  const w = m[2] || m[3] || m[4];
+  const days = /weekday/.test(w) ? [1, 2, 3, 4, 5] : /weekend/.test(w) ? [0, 6] : /school/.test(w) ? [0, 1, 2, 3, 4] : DAYS.some((d) => w.includes(d)) ? DAYS.map((d, i) => (w.includes(d) ? i : -1)).filter((i) => i >= 0) : [0, 1, 2, 3, 4, 5, 6];
+  const rest = s.replace(m[0], ' ').replace(/(\d)(am|pm)\b/g, '$1 $2').replace(/\s+/g, ' ').trim();
+  const t = parseTime(rest.replace(/\bat \d+(\.\d+)? ?(%|percent|degrees)/g, ' '), w);
+  if (!t) return { intent: 'unknown', heard: s, reason: 'repeat_when' };
+  const inner = parse(rest.replace(t.used, ' ').replace(/\s+/g, ' ').trim(), ctx);
+  if (!/^(power|colour|brightness|volume|climate|device|client|internet|scene)$/.test(inner.intent) || inner.on === 'toggle') return { intent: 'unknown', heard: s, reason: 'repeat_what' };
+  return { intent: 'schedule', inner, time: t.time, days };
+}
+
+function parseOne(text, ctx) {
   ctx = Object.assign({ devices: [], rooms: [], scenes: [], aliases: [], now: new Date() }, ctx || {});
   // "30 second timer" would otherwise be read as the ordinal "32nd".
-  if (/\b(timers?|countdown)\b/i.test(String(text || ''))) text = String(text).replace(/\b(\d+|[a-z]+) (seconds?|secs?)\b/gi, '$1 sec');
+  if (/\b(timers?|countdown)\b|\b(in|for) \S+( \S+)? sec/i.test(String(text || ''))) text = String(text).replace(/\b(\d+|[a-z]+) (seconds?|secs?)\b/gi, '$1 sec');
   const s = normalise(text).replace(/^((and|but|so|ok|okay|hey|please|um|uh|oh|then) )+/, '');
   if (!s) return { intent: 'unknown', heard: '' };
   let m;
@@ -534,6 +694,7 @@ function parse(text, ctx) {
     }
     if (/\b(how (long|much)|time left|left on|remaining|whats left|what is left)\b/.test(s)) return { intent: 'timer_query' };
     const secs = parseDuration(s);
+    if (secs && /^(add|put|give) .*\b(to|on|onto) (the|my|our) /.test(s)) return { intent: 'timer_more', seconds: secs };
     if (secs) {
       const lm = /\b(?:a|an|the|my) ([a-z' ]+?) (?:timer|countdown)\b/.exec(s) || /\b(?:timer|countdown) (?:called|named) ([a-z' ]+?)(?: for| in|$)/.exec(s);
       let label = lm ? lm[1].replace(/\b(set|start|new|a|an|the|please|minute|minutes|second|seconds|hour|hours|\d+)\b/g, ' ').replace(/\s+/g, ' ').trim() : '';
@@ -544,9 +705,14 @@ function parse(text, ctx) {
   }
 
   // ---- Shopping list ----
-  const LIST = '(the |my |our |a )?(shopping|grocery|groceries|grocer|shop)( list)?';
+  const LIST = '(the |my |our |a )?(shopping|grocery|groceries|grocer|shop)( list)?', ANY_LIST = '(?:' + LIST + '|the list|my list|our list)';
+  // "Remind me to call Mum at 5"
+  if ((m = /^remind (?:me|us) (?:to |that |about )?(.+)$/.exec(s))) {
+    const d = parseDelay(m[1], ctx.now), what = d && m[1].replace(/(\d)(am|pm)\b/g, '$1 $2').replace(d.used, ' ').replace(/\b(at|to|that|about) *$/, '').replace(/^ *(to|that|about) /, '').replace(/\s+/g, ' ').trim();
+    if (d && what) return { intent: 'remind', what, seconds: d.seconds || d.minutes * 60, at: d.atTime || null };
+  }
   if (new RegExp('^(whats|read|tell me|read out|what do we need|what is) ?(on |in )?' + LIST + '\\b|^what do (we|i) need\\b|^(read|show) ' + LIST).test(s)) {
-    return { intent: 'shop_list' };
+    return { intent: 'shop_list', page: /^show\b/.test(s) ? 'shopping' : undefined };
   }
   if ((m = new RegExp('^(add|put|pop|chuck|stick|write) (.+?) (on|onto|to|in|into) ' + LIST + '$').exec(s)) ||
       (m = new RegExp('^(?:shopping|grocery) list (add)? ?(.+)$').exec(s)) ||
@@ -561,10 +727,18 @@ function parse(text, ctx) {
       (m = /^(i|we) (got|bought|have) (the )?(.+?)( now)?$/.exec(s)) && (m = [m[0], '', '', m[4]])) {
     return { intent: 'shop_tick', items: splitItems(m[3]) };
   }
-  if ((m = new RegExp('^(remove|delete|take|cross out|scrub) (.+?) (from|off|out of) ' + LIST + '$').exec(s))) {
+  if ((m = new RegExp('^(remove|delete|take|cross out|scrub) (.+?) (from|off|out of) ' + ANY_LIST + '$').exec(s))) {
     return { intent: 'shop_remove', items: splitItems(m[2]) };
   }
   if (new RegExp('^(clear|empty) (the )?(ticked|done|bought)( items)?( from| on)? ?(' + LIST + ')?$').test(s)) return { intent: 'shop_clear' };
+
+  if (new RegExp('^(clear|empty|wipe) (all of )?' + ANY_LIST + '$').test(s)) return { intent: 'shop_empty' };
+  if ((m = new RegExp('^(?:do (?:we|i) need(?: any| more)?|(?:is|are) there(?: any)?|is|are) (.+?)(?: on ' + ANY_LIST + ')?$').exec(s)) && (/^do (we|i) need/.test(s) || new RegExp(' on ' + ANY_LIST + '$').test(s))) return { intent: 'shop_has', item: splitItems(m[1])[0] || m[1] };
+
+  // ---- "Open the cameras" ----
+  if ((m = /^(?:open|show|show me|go to|bring up|take me to)(?: me)? (?:the |my |our )?(home|rooms|cameras?|calendar|email|emails|mail|shopping|music|youtube)(?: (?:page|screen|tab|list))?$/.exec(s)) && !/^show.*(calendar|shopping)/.test(s)) {
+    return { intent: 'page', page: { camera: 'cameras', email: 'mail', emails: 'mail' }[m[1]] || m[1] };
+  }
 
   // ---- Calendar ----
   const day = parseDay(s, ctx.now);
@@ -573,14 +747,14 @@ function parse(text, ctx) {
       !/\b(shopping|grocery|temperature|weather|tv|heat ?pump|heatpump|playing)\b/.test(s)) {
     const d = day || { date: new Date(ctx.now.getFullYear(), ctx.now.getMonth(), ctx.now.getDate(), 12), label: 'today' };
     const range = d.range || [d.date, d.date];
-    return { intent: 'calendar_list', from: ymd(range[0]), to: ymd(range[1]), label: d.label };
+    return { intent: 'calendar_list', from: ymd(range[0]), to: ymd(range[1]), label: d.label, page: /^show\b/.test(s) ? 'calendar' : undefined };
   }
   if ((m = /^(add|put|book|schedule|make|create|pencil|note|remind (me|us) about)( in)? (an? )?(appointment|event|booking)? ?(for )?(.+)$/.exec(s)) &&
       (day || /\b(calendar|diary)\b/.test(s)) && !new RegExp(LIST).test(s)) {
-    let rest = m[7];
+    let rest = m[7].replace(/(\d)(am|pm)\b/g, '$1 $2');
     const time = parseTime(rest, day && day.used);
     if (day) rest = rest.replace(day.used, ' ');
-    if (time) rest = rest.replace(time.used, ' ');
+    if (time) { const i = rest.indexOf(time.used); if (i >= 0) rest = rest.slice(0, i).replace(/\b(at|from|by) ?$/, ' ') + ' ' + rest.slice(i + time.used.length); }
     rest = rest.replace(/\b(to|on|in|into) (the |my |our )?(family )?(calendar|diary)\b/g, ' ')
       .replace(/\b(in the )?(morning|afternoon|evening|tonight)\b/g, ' ')
       .replace(/\b(on|at|for|the|an?|appointment)\s*$/g, ' ').replace(/^\s*(an?|the)\s+/, ' ').replace(/\s+/g, ' ').trim();
@@ -589,6 +763,7 @@ function parse(text, ctx) {
       return { intent: 'calendar_add', title: cap(rest), date: ymd(day.date), start: time ? time.time : null, label: day.label };
     }
   }
+  if (/^(add|put|book) .*\b(calendar|diary)\b/.test(s)) return { intent: 'unknown', heard: s, reason: 'calendar_when' };
   if ((m = /^(add|put) (.+)$/.exec(s)) && !day && !/\b(scene|light|lights)\b/.test(s)) {
     // "add milk" on its own means the shopping list.
     const items = m[2].replace(/\s+(to|on) (the )?list$/, '').replace(/\s+((to|on|in) )?(the )?(shopping|grocery)( list)?$/, '');
@@ -609,19 +784,45 @@ function parse(text, ctx) {
     if (t.devices.length) return { intent: 'status_device', targets: ids(t.devices), label: t.label };
   }
 
-  // ---- Internet (eero groups) ----
-  if (/\b(internet|wifi|online)\b/.test(s)) {
+  // ---- What is blocked? ----
+  if (/^(whats|what is|what|who is|whos|which|anything|is anything|is anyone|list|show)\b.*\bblocked\b/.test(s)) return { intent: 'status_blocked' };
+  if ((m = /^(?:is|are) (.+?) (?:still |currently )?(blocked|unblocked|paused|online|offline|allowed)(?: .*)?$/.exec(s))) {
+    const gr = resolveTargets(m[1], ctx, { filter: (d) => d.kind === 'internet' });
+    if (gr.named && gr.devices.length) return { intent: 'status_blocked', targets: ids(gr.devices) };
+    const f = findClients(m[1], ctx, true);
+    if (f.hits.length) return { intent: 'status_blocked', macs: f.hits.map((c) => c.mac) };
+  }
+
+  // ---- Internet: a group ("block the kids at 8pm"), or one device on the Wi-Fi ("unblock the PS5") ----
+  const netWord = /\b(internet|wifi|online)\b/.test(s), blockWord = /\b(block|unblock|ban|unban)\b/.test(s);
+  if (netWord || blockWord) {
+    const wait = parseDelay(s, ctx.now);
+    const rest = (wait ? s.replace(/(\d)(am|pm)\b/g, '$1 $2').replace(wait.used, ' ') : s).replace(/\b(internet|wifi|online)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    const resumeWord = /\b(resume|unpause|unblock|unban|restore|allow|give|back on|turn on|switch on|enable|reconnect|let)\b/.test(s);
     const pauseWord = /\b(pause|block|stop|cut|kill|turn off|switch off|disable|disconnect|ban|off)\b/.test(s);
-    const resumeWord = /\b(resume|unpause|unblock|restore|allow|give|back on|turn on|switch on|enable|reconnect|let)\b/.test(s);
+    // "Is the internet on for the kids?" asks; it doesn't switch.
+    if (/^(is|are|whats|which|who|did|does|do|was)\b/.test(s)) {
+      const g = resolveTargets(rest, ctx, { filter: (d) => d.kind === 'internet' });
+      return { intent: 'status_blocked', targets: g.named && g.devices.length ? ids(g.devices) : undefined };
+    }
     if (pauseWord || resumeWord) {
-      const t = resolveTargets(s.replace(/\b(internet|wifi|online)\b/g, ' ').replace(/\s+/g, ' '), ctx, { filter: (d) => d.kind === 'internet' });
-      let devs = t.devices;
-      if (!t.named) {
+      const on = resumeWord && !pauseWord;
+      const when = { at: (wait && wait.atTime) || null, minutes: wait && !wait.forDuration ? wait.minutes : 0, seconds: wait && !wait.forDuration ? wait.seconds || wait.minutes * 60 : 0, forSeconds: wait && wait.forDuration ? wait.seconds || wait.minutes * 60 : 0 };
+      const groups = resolveTargets(rest, ctx, { filter: (d) => d.kind === 'internet' });
+      const f = findClients(rest, ctx, true);
+      // A group's own name wins, unless a device was named in full ("Kids TV" while there is a group "Kids").
+      const own = groups.named && groups.devices.length && !(f.hits.length === 1 && normalise(f.hits[0].name).split(' ').length > normalise(groups.devices[0].name).split(' ').length && findClients(rest, ctx, false).hits.length);
+      if (!own && f.hits.length) return Object.assign({ intent: 'client', macs: f.hits.map((c) => c.mac), names: f.hits.map((c) => c.name), block: !on }, when);
+      let devs = own ? groups.devices : [];
+      if (!own) {
+        if (f.options.length) return { intent: 'unknown', heard: s, reason: 'which_client', options: f.options.map((c) => c.name) };
         const all = ctx.devices.filter((d) => d.kind === 'internet' && !d.hidden);
+        const said = rest.split(' ').filter((w) => w && !STOP_WORDS_CLIENT.has(w) && !/^(back|give|let|enable|disable|stop|again|everyone|everybody|house|whole|now|have)$/.test(w));
+        if (said.length || !netWord) return { intent: 'unknown', heard: s, reason: 'no_client', what: said.join(' ') };
         devs = all.length === 1 ? all : [];
         if (!devs.length) return { intent: 'unknown', heard: s, reason: 'which_group', options: all.map((d) => d.name) };
       }
-      return { intent: 'internet', targets: ids(devs), on: resumeWord && !pauseWord, label: devs.map((d) => d.name).join(' and ') };
+      return Object.assign({ intent: 'internet', targets: ids(devs), on, label: devs.map((d) => d.name).join(' and ') }, when);
     }
   }
 
@@ -651,22 +852,11 @@ function parse(text, ctx) {
   // ---- Devices ----
   const t = resolveTargets(body, ctx);
 
-  // ---- Devices on the Wi-Fi router (eero) that aren't hub devices: "block the PlayStation", "unblock Mia's iPad" ----
+  // ---- "Turn off the PS5": on the Wi-Fi, but not something the hub can switch. Its internet is what can be stopped. ----
   if (!t.devices.length && (ctx.clients || []).length) {
-    const blockW = /\b(block|pause|cut|kill|kick|ban|disconnect|turn off|switch off|shut off|off)\b/.test(body);
-    const allowW = /\b(unblock|unpause|resume|restore|allow|reconnect|turn on|switch on|on)\b/.test(body);
-    if (blockW || allowW) {
-      const bw = body.split(' ').filter((w) => w && !STOP_WORDS_CLIENT.has(w));
-      const hits = (ctx.clients || []).filter((c) => {
-        const cw = normalise(c.name).split(' ').filter((w) => w.length > 1 && !STOP_WORDS_CLIENT.has(w));
-        return cw.length && cw.every((w) => bw.some((x) => sameWord(x, w)));
-      }).sort((a, b) => b.name.length - a.name.length);
-      if (hits.length) {
-        const top = hits.filter((c) => c.name.length === hits[0].name.length).slice(0, 1);
-        const unblock = /\b(unblock|unpause|resume|restore|allow|reconnect)\b/.test(body) || (!/\b(block|pause|cut|kill|kick|ban|disconnect)\b/.test(body) && /\bon\b/.test(body));
-        return { intent: 'client', macs: top.map((c) => c.mac), names: top.map((c) => c.name), block: !unblock, at: delay && delay.atTime || null, minutes: delay && !delay.forDuration ? delay.minutes : 0, seconds: delay && !delay.forDuration ? (delay.seconds || delay.minutes * 60) : 0 };
-      }
-    }
+    const off = /\b(pause|cut|kill|kick|disconnect|turn off|switch off|shut off|shut down|off)\b/.test(body), on = /\b(unpause|resume|restore|allow|reconnect|turn on|switch on|on)\b/.test(body);
+    const f = off || on ? findClients(body, ctx, false) : { hits: [] };
+    if (f.hits.length) return { intent: 'client', macs: f.hits.map((c) => c.mac), names: f.hits.map((c) => c.name), block: off, power: /\b(turn|switch|shut|off|on)\b/.test(body), at: delay && delay.atTime || null, minutes: delay && !delay.forDuration ? delay.minutes : 0, seconds: delay && !delay.forDuration ? (delay.seconds || delay.minutes * 60) : 0, forSeconds: delay && delay.forDuration ? delay.seconds || delay.minutes * 60 : 0 };
   }
   const toks = body.split(' ').filter(Boolean);
   const offWord = /\b(off|stop|kill|shut|disable|deactivate)\b/.test(body) && !/\bturn (it )?off the (music|tv)\b/.test('');
@@ -695,10 +885,30 @@ function parse(text, ctx) {
   const lights = devs.filter((d) => has(d, 'brightness') || has(d, 'color') || has(d, 'effects'));
   const media = devs.filter((d) => has(d, 'volume') || has(d, 'playpause'));
 
-  // Timer
+  // Timer. "Make the lamp red in 5 minutes" is more than on or off: work out what is meant now, and do that then.
+  if (delay && !delay.forDuration && !offWord && !ctx._later) {
+    const inner = parseOne(body, Object.assign({}, ctx, { _later: true }));
+    if (/^(colour|brightness|device|volume)$/.test(inner.intent) || (inner.intent === 'climate' && Object.keys(inner.change).some((k) => k !== 'on'))) return { intent: 'later_do', inner, seconds: delay.seconds || delay.minutes * 60, minutes: delay.minutes, at: delay.atTime || null, label: inner.label };
+  }
   if (delay && !delay.forDuration) {
     const on = offWord ? false : onWord ? true : false;
     return withRoom(t, { intent: 'later', minutes: delay.minutes, seconds: delay.seconds || delay.minutes * 60, at: delay.atTime || null, targets: ids(devs), on, label: t.label });
+  }
+
+  // A fan: speed, auto, swing, night mode
+  const fans = devs.filter((d) => has(d, 'fan'));
+  if (fans.length && fans.length === devs.length) {
+    const v = {}, num = numberIn(body), no = offWord || /\b(no|without|dont|stop)\b/.test(body), dev = fans[0], cur = Number((dev.state || {}).speed) || 5;
+    if (/\b(swing|swinging|oscillate|oscillating|oscillation|rotate|rotating)\b/.test(body)) v.oscillate = !no;
+    else if (/\b(night|quiet|sleep) ?(mode)?\b/.test(body)) v.night = !no;
+    else if (/\b(auto|automatic)\b/.test(body)) v.auto = !no;
+    else if (/\b(max|maximum|full|flat out|highest)\b/.test(body)) v.speed = 10;
+    else if (/\b(lowest|minimum|min)\b/.test(body)) v.speed = 1;
+    else if (num && num.n >= 1 && num.n <= 10) v.speed = Math.round(num.n);
+    else if (/\b(faster|stronger|higher|up|harder)\b/.test(body)) v.speed = Math.min(10, cur + 2);
+    else if (/\b(slower|softer|lower|down|weaker|gentler)\b/.test(body)) v.speed = Math.max(1, cur - 2);
+    const say = v.speed ? ' speed ' + v.speed : v.auto != null ? (v.auto ? ' on auto' : ' auto off') : v.oscillate != null ? (v.oscillate ? ' swinging' : ' not swinging') : v.night != null ? ' night mode ' + (v.night ? 'on' : 'off') : '';
+    if (say) return withRoom(t, { intent: 'device', steps: fans.map((d) => ({ id: d.id, action: 'fan', value: v })), say: t.label + say, label: t.label });
   }
 
   // Heat pump
@@ -758,23 +968,6 @@ function parse(text, ctx) {
 
   // Lights: effect, colour, brightness ("turn off the tree" is just off, whatever else was said)
   if (lights.length && !(offWord && !onWord)) {
-    // Effect by name ("rainbow"), on the devices that have it.
-    for (const d of lights.filter((x) => has(x, 'effects'))) {
-      const e = effectMatch(d, toks, t.used);
-      if (e) return { intent: 'device', steps: [{ id: d.id, action: 'effect', value: e.id }], say: d.name + ': ' + e.name, label: d.name };
-    }
-    if ((m = /\beffect (number )?(\d+)\b/.exec(body))) {
-      const d = lights.find((x) => has(x, 'effects'));
-      const list = (d && d.state && d.state.effects) || [];
-      const e = list[+m[2] - 1];
-      if (d && e) return { intent: 'device', steps: [{ id: d.id, action: 'effect', value: e.id }], say: d.name + ': ' + e.name, label: d.name };
-    }
-    const colour = colourIn(body);
-    if (colour) {
-      const targets = lights.filter((x) => has(x, 'color'));
-      if (targets.length) return withRoom(t, { intent: 'colour', targets: ids(targets), color: COLOURS[colour], colourName: colour, label: t.label });
-      return { intent: 'unknown', heard: s, reason: 'no_colour', label: lights.length === 1 ? lights[0].name : t.label, plural: lights.length > 1 };
-    }
     const num = numberIn(body);
     let br = null;
     if (/\b(full|max|maximum|all the way up)\b/.test(body) || /\b100%/.test(body)) br = { value: 100 };
@@ -783,6 +976,24 @@ function parse(text, ctx) {
     else if (/\b(brighter|brighten|up|more)\b/.test(body) && !onWord) br = { delta: 20 };
     else if (/\b(darker|dimmer|down|lower|less)\b/.test(body) && !offWord) br = { delta: -20 };
     else if (/\bdim\b/.test(body)) br = { value: 30 };
+    const level = br && br.value && /\b(percent|brightness|half|full|max|maximum|dim)\b|%/.test(body) ? br.value : null; // said along with a colour or an effect
+    // Effect by name ("rainbow"), on the devices that have it.
+    for (const d of lights.filter((x) => has(x, 'effects'))) {
+      const e = effectMatch(d, toks, t.used);
+      if (e) return { intent: 'device', steps: [{ id: d.id, action: 'effect', value: e.id }].concat(level && has(d, 'brightness') ? [{ id: d.id, action: 'brightness', value: level }] : []), say: d.name + ': ' + e.name + (level ? ' at ' + level + ' percent' : ''), label: d.name };
+    }
+    if ((m = /\beffect (number )?(\d+)\b/.exec(body))) {
+      const d = lights.find((x) => has(x, 'effects'));
+      const list = (d && d.state && d.state.effects) || [];
+      const e = list[+m[2] - 1];
+      if (d && e) return { intent: 'device', steps: [{ id: d.id, action: 'effect', value: e.id }], say: d.name + ': ' + e.name, label: d.name };
+    }
+    const colour = colourIn(body) || (/\bwarmer\b/.test(body) ? 'warm white' : /\b(cooler|colder|whiter)\b/.test(body) ? 'cool white' : null);
+    if (colour) {
+      const targets = lights.filter((x) => has(x, 'color'));
+      if (targets.length) return withRoom(t, { intent: 'colour', targets: ids(targets), color: COLOURS[colour], colourName: colour, value: level || (br && br.value) || undefined, label: t.label });
+      return { intent: 'unknown', heard: s, reason: 'no_colour', label: lights.length === 1 ? lights[0].name : t.label, plural: lights.length > 1 };
+    }
     if (br) {
       const targets = lights.filter((x) => has(x, 'brightness'));
       if (targets.length) return withRoom(t, { intent: 'brightness', targets: ids(targets), value: br.value, delta: br.delta, label: t.label });
@@ -800,7 +1011,9 @@ function parse(text, ctx) {
     if (!t.named && left.length) return unknown(s, ctx, left.join(' '));
     // Just a name ("the porch light") — only if nothing else was asked.
     if (!offWord && !onWord && !toggleWord && left.length > 1) return unknown(s, ctx);
-    return withRoom(t, { intent: 'power', targets: ids(targets), on, label: t.label });
+    // Someone's internet is never just flipped: on, off, or tell how it is.
+    if (targets.every((d) => d.kind === 'internet')) return on === 'toggle' ? { intent: 'status_blocked', targets: ids(targets) } : { intent: 'internet', targets: ids(targets), on, at: null, minutes: 0, seconds: 0, forSeconds: 0, label: t.label };
+    return withRoom(t, Object.assign({ intent: 'power', targets: ids(targets), on, label: t.label }, delay && delay.forDuration && on !== 'toggle' ? { forSeconds: delay.seconds || delay.minutes * 60 } : {}));
   }
   return unknown(s, ctx);
 }
@@ -839,7 +1052,7 @@ function splitItems(s) {
 }
 
 // Words the speech recogniser should listen for, so it can't hear things that aren't commands.
-const COMMAND_WORDS = ('hey turn switch on off the a an my all every everything lights light lamp lamps please set to at in up down ' +
+const COMMAND_WORDS = ('hey blocked playstation device devices swing speed faster slower remind reminder open calendar cameras bright red blue turn switch on off the a an my all every everything lights light lamp lamps please set to at in up down ' +
   'run start play pause stop next skip volume louder quieter mute unmute brighter dimmer darker dim brightness percent degrees ' +
   'heat pump heatpump aircon air con conditioner heater heating cool cooling dry fan auto mode warmer cooler hotter colder ' +
   'internet wifi for pause resume block unblock kids add put to shopping list grocery groceries tick off remove from clear ' +
@@ -871,4 +1084,4 @@ function vocabulary(ctx) {
   return Array.from(words).filter(Boolean).sort();
 }
 
-module.exports = { parseDuration, parse, normalise, vocabulary, parseDay, parseTime, splitItems, COLOURS, _test: { sameWord, findRoom, resolveTargets } };
+module.exports = { findClients, parseDuration, parse, normalise, vocabulary, parseDay, parseTime, splitItems, COLOURS, _test: { sameWord, findRoom, resolveTargets } };

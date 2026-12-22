@@ -874,9 +874,21 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.strictEqual((await act('eero-account', 'pauseClient', { mac: ec[0].mac, paused: false })).status, 403);
     assert.deepStrictEqual(ec.map((c) => c.paused), before, 'nothing changed');
     r = await j('POST', '/api/voice/command', { text: 'resume the internet for sam', source: 'wall' });
-    assert.strictEqual(r.ok, false);
-    assert.match(r.reply, /needs the PIN/);
+    // By voice: the PIN pad comes up. Nothing happens without the PIN, with a made-up one, or twice.
+    assert.match(r.reply, /Put in your PIN/);
+    assert.match(r.pin.what, /internet back on for Sam/);
     assert.deepStrictEqual(ec.map((c) => c.paused), before, 'voice did not turn it on');
+    assert.strictEqual((await j('POST', '/api/voice/pin', { id: r.pin.id })).status, 403);
+    assert.strictEqual((await j('POST', '/api/voice/pin', { id: r.pin.id }, 'made-up')).status, 403);
+    assert.deepStrictEqual(ec.map((c) => c.paused), before, 'still blocked');
+    const vt = (await j('POST', '/api/pin/unlock', { pin: '2468' })).token;
+    let done = await j('POST', '/api/voice/pin', { id: r.pin.id }, vt);
+    assert.match(done.reply, /back on for Sam/);
+    assert.strictEqual(ec[0].paused, false, 'on once the PIN was right');
+    done = await j('POST', '/api/voice/pin', { id: r.pin.id }, vt);
+    assert.strictEqual(done.ok, false, 'works once');
+    await act(sam.id, 'power', false);
+    assert.deepStrictEqual(ec.map((c) => c.paused), before);
     // Nor through an automation, directly or by way of a test run; one about a light stays open to everyone
     const sneaky = { name: 'x', when: { type: 'doorbell' }, do: [{ type: 'on', id: sam.id }] };
     assert.strictEqual((await j('POST', '/api/rules', sneaky)).status, 403);

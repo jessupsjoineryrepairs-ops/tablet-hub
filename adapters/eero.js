@@ -405,7 +405,9 @@ module.exports = {
     if (action === 'pauseClient') {
       if (value.paused && always(value.mac)) throw new Error(KEPT);
       const sent = [];
-      for (const m of [value.mac].concat(value.others || [])) {
+      // Asked for by voice: the old addresses shown as one with it go along, as they do from the screen.
+      const row = value.others ? null : ((bridge.state && bridge.state.clients) || []).find((c) => c.mac === macKey(value.mac));
+      for (const m of [value.mac].concat(value.others || (row && row.others) || [])) {
         const mac = macKey(m);
         if (value.paused) { if (!always(mac)) { await pause(mac, true); sent.push(mac); } continue; } // an old address can share its name with one that stays online
         const allow = () => { const g = eeroData().guard; if (g) { delete g.held[mac]; g.known[mac] = 1; store.save(); } };

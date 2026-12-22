@@ -235,6 +235,8 @@ class Google extends EventEmitter {
     const cal = this.calendarList.find((c) => c.id === ev.calendarId) || this.calendarList.find((c) => c.primary) || this.calendarList[0];
     if (!cal || !cal.writable) throw new Error('Can\'t add to that calendar');
     const body = { summary: title };
+    const rule = { daily: 'DAILY', weekly: 'WEEKLY', fortnightly: 'WEEKLY;INTERVAL=2', monthly: 'MONTHLY', yearly: 'YEARLY' }[ev.repeat];
+    if (rule) body.recurrence = ['RRULE:FREQ=' + rule];
     if (ev.location) body.location = String(ev.location).slice(0, 200);
     if (ev.start) {
       if (!/^\d{2}:\d{2}$/.test(ev.start)) throw new Error('Start time must look like 14:30');
@@ -254,6 +256,37 @@ class Google extends EventEmitter {
     await this.loadEvents().catch(() => null);
     this._changed();
     return { id: created.id, calendar: cal.name, title };
+  }
+
+  // Moves or changes one event, keeping what isn't mentioned (how long it is, too). c: { title?, date?, start?, end?, location? }
+  async updateEvent(calendarId, eventId, c) {
+    const ev = this.events.find((e) => e.id === eventId && (!calendarId || e.calendarId === calendarId));
+    if (!ev) throw new Error('I can\'t find that event any more');
+    if (!ev.writable) throw new Error('That calendar can only be read');
+    const body = {}, hm = (d) => pad(d.getHours()) + ':' + pad(d.getMinutes()), was = ev.allDay ? null : new Date(ev.start);
+    for (const t of [c.start, c.end]) if (t && !/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) throw new Error('Times must look like 14:30');
+    if (c.date && !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) throw new Error('Choose a date');
+    const date = c.date || (was ? ymd(was) : ev.start), start = c.start || (was ? hm(was) : null);
+    if (c.title) body.summary = String(c.title).trim().slice(0, 200);
+    if (c.location) body.location = String(c.location).slice(0, 200);
+    if (c.date || c.start || c.end) {
+      if (start) {
+        const from = new Date(date + 'T' + start + ':00'), to = c.end ? new Date(date + 'T' + c.end + ':00') : new Date(from.getTime() + (was ? new Date(ev.end) - was : 3600000));
+        if (!(to > from)) throw new Error('It would end before it starts');
+        const zone = localZone();
+        body.start = { dateTime: ymd(from) + 'T' + hm(from) + ':00', timeZone: zone, date: null };
+        body.end = { dateTime: ymd(to) + 'T' + hm(to) + ':00', timeZone: zone, date: null };
+      } else {
+        const days = Math.max(1, Math.round((new Date(ev.end + 'T12:00:00') - new Date(ev.start + 'T12:00:00')) / 86400000)), to = new Date(date + 'T12:00:00');
+        to.setDate(to.getDate() + days);
+        body.start = { date }; body.end = { date: ymd(to) };
+      }
+    }
+    if (!Object.keys(body).length) throw new Error('What should change?');
+    await this.call('PATCH', '/calendar/v3/calendars/' + encodeURIComponent(ev.calendarId) + '/events/' + encodeURIComponent(ev.id), body);
+    await this.loadEvents().catch(() => null);
+    this._changed();
+    return { title: body.summary || ev.title, when: new Date(date + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + (start ? ' at ' + start : '') };
   }
 
   // A repeating event is deleted as a whole series (its master), so it disappears from every day.

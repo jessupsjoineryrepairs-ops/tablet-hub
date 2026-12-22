@@ -187,7 +187,9 @@ const assistant = new Assistant(registry, automation, google, weather, timers);
 const voice = new Voice(registry, automation, google, weather, timers);
 const media = new Media(PUBLIC_PORT);
 assistant.media = media;
+assistant.notes = notes;
 voice.media = media;
+voice.assistant = assistant;
 media.registry = registry;
 const clients = new Set(); // open Server-Sent Events connections
 const liteClients = new Set(); // the same for light bedroom screens (core/lite.js)
@@ -242,7 +244,7 @@ timers.on('action', async (t) => {
   for (const st of (t.action.steps || [])) {
     try { await registry.action(st.deviceId, st.action, st.value === undefined ? null : st.value); } catch (e) { failed++; console.error('[timer] ' + t.label + ': ' + e.message); }
   }
-  broadcast('actionDone', { label: t.label, said: failed ? 'I couldn\'t finish: ' + t.label + '.' : (t.action.said || t.label + ' done.'), bad: !!failed });
+  broadcast('actionDone', { label: t.label, said: failed ? 'I couldn\'t finish: ' + t.label + '.' : (t.action.said || t.label + ' done.'), bad: !!failed, remind: t.action.remind });
 });
 voice.on('settings', (v) => broadcast('voiceSettings', v));
 
@@ -986,6 +988,12 @@ const server = http.createServer(async (req, res) => {
         if (m[1] === 'model') return send(res, 200, { ok: true, download: voice.downloadModel() });
         return send(res, 200, Object.assign({ ok: true }, voice.configure(body)));
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    // Asked for out loud, and the PIN pad has been answered (core/security.js, hold).
+    if (p === '/api/voice/pin' && req.method === 'POST') {
+      const body = await readBody(req);
+      if (!security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true });
+      try { const r = (await security.runHeld(body.id)) || {}; return send(res, 200, { ok: r.ok !== false, reply: r.reply || (r.done ? r.done + '.' : 'Done.') }); } catch (e) { return send(res, 200, { ok: false, reply: 'Sorry, that didn\'t work: ' + e.message }); }
     }
     if (p === '/api/voice/diag' && req.method === 'POST') { try { const d = await readBody(req); global.__voiceDiag = Object.assign({ receivedAt: Date.now() }, d); } catch (e) {} return send(res, 200, { ok: true }); }
     if (p === '/api/voice/diag' && req.method === 'GET') return send(res, 200, global.__voiceDiag ? Object.assign({ ageSeconds: Math.round((Date.now() - global.__voiceDiag.receivedAt) / 1000) }, global.__voiceDiag) : { none: true, note: 'No wall screen has reported yet.' });

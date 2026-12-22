@@ -82,6 +82,17 @@ class Timers extends EventEmitter {
     return n;
   }
 
+  // "Add two minutes to the timer": the soonest one that isn't a plan.
+  more(seconds) {
+    const t = this._db().filter((x) => !x.action).sort((a, b) => a.endsAt - b.endsAt)[0];
+    if (!t) return null;
+    const add = Math.min(Math.round(seconds), MAX_SECONDS - t.seconds);
+    t.seconds += add; t.endsAt += add * 1000;
+    store.save();
+    this.emit('change', this.list());
+    return t;
+  }
+
   // The soonest to finish, for "how long is left".
   soonest() {
     return this._db().slice().sort((a, b) => a.endsAt - b.endsAt)[0] || null;
