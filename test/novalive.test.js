@@ -36,7 +36,7 @@ test('live voice relays audio and runs tools', async () => {
   const got = [];
   await new Promise((resolve, reject) => {
     c.on('open', () => c.send(Buffer.alloc(640)));
-    c.on('message', (d, bin) => { got.push(bin ? 'audio' : JSON.parse(String(d)).type); if (got.includes('turn')) resolve(); });
+    c.on('message', (d, bin) => { const type = bin ? 'audio' : JSON.parse(String(d)).type; if (type !== 'log') got.push(type); if (got.includes('turn')) resolve(); });
     setTimeout(() => reject(new Error('timeout ' + got)), 4000);
   });
   assert.deepStrictEqual(got.slice(0, 3), ['ready', 'audio', 'turn']);
@@ -169,9 +169,48 @@ test('two live models: the first to answer wins and the slow start is not thrown
   const srv = http.createServer();
   require('../core/novalive').attach(srv, { _tools: () => [], snapshot: () => 'SNAP' }, null);
   await new Promise((r) => srv.listen(0, r));
-  const m = await new Promise((resolve) => { const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live'); c.on('message', (d) => { c.close(); resolve(JSON.parse(String(d))); }); });
+  const m = await new Promise((resolve) => { const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live'); c.on('message', (d) => { const x = JSON.parse(String(d)); if (x.type === 'log') return; c.close(); resolve(x); }); });
   assert.deepStrictEqual([m.type, m.model], ['ready', 'gemini-slow-live']);
   assert.deepStrictEqual(seen, ['models/gemini-slow-live', 'models/gemini-dead-live']);
+  delete process.env.HUB_LIVE_START_MS;
+  g.close(); srv.close();
+});
+
+test('a live model that connects but hangs up, never reacts or only listens does not lose the request', async () => {
+  delete require.cache[require.resolve('../core/novalive')];
+  process.env.HUB_LIVE_START_MS = '200';
+  const store = require('../core/store'); let got = {};
+  const g = new WebSocket.Server({ port: 0 });
+  g.on('connection', (s) => { let id = ''; s.on('message', (d) => {
+    const m = JSON.parse(String(d));
+    if (m.setup) { id = m.setup.model.slice(7); return s.send(JSON.stringify({ setupComplete: {} })); }
+    got[id] = (got[id] || 0) + 1;
+    if (/hangup/.test(id)) return s.close(1011, 'Internal error');
+    if (/listens/.test(id) && got[id] === 1) return s.send(JSON.stringify({ serverContent: { inputTranscription: { text: 'Hey Nova, play carols on Spotify' } } }));
+    if (/works/.test(id) && got[id] === 2) s.send(JSON.stringify({ serverContent: { outputTranscription: { text: 'Playing.' } } }));
+  }); });
+  process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port;
+  const nl = require('../core/novalive');
+  const srv = http.createServer();
+  nl.attach(srv, { _tools: () => [], snapshot: () => 'SNAP' }, { transcribe: async () => 'hey nova play carols on spotify', knows: (t) => /^play/i.test(t) });
+  await new Promise((r) => srv.listen(0, r));
+  const ask = (liveModels) => new Promise((resolve, reject) => {
+    const as = store.load().assistant = { geminiKey: 'K', liveModels }; if (liveModels.length === 1) as.liveModel = liveModels[0];
+    const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live'), logs = [];
+    let quiet = null;
+    c.on('open', () => { const a = Buffer.alloc(32000); for (let i = 0; i < 16000; i++) a.writeInt16LE(9000, i * 2); c.send(a); c.send(Buffer.alloc(32000)); });
+    c.on('message', (d) => { const m = JSON.parse(String(d)); if (m.type === 'log') logs.push(m.text); if (m.type === 'said' || m.type === 'error') { clearInterval(quiet); c.close(); resolve(Object.assign(m, { logs })); } });
+    setTimeout(() => reject(new Error('nothing: ' + logs)), 4000).unref();
+  });
+  const swapped = await ask(['gemini-hangup-live', 'gemini-works-live']);
+  assert.strictEqual(swapped.type, 'said');
+  assert.strictEqual(got['gemini-works-live'], 2, 'the next one gets everything said so far');
+  assert.match(swapped.logs.join('|'), /gemini-hangup-live Gemini live closed: 1011 Internal error/);
+  const silent = await ask(['gemini-silent-live']);
+  assert.strictEqual(silent.text, 'play carols on spotify');
+  assert.match(nl.problem().error, /connected but didn't react/);
+  const listens = await ask(['gemini-listens-live']);
+  assert.strictEqual(listens.text, 'play carols on Spotify');
   delete process.env.HUB_LIVE_START_MS;
   g.close(); srv.close();
 });
