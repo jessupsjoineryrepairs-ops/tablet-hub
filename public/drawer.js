@@ -295,12 +295,25 @@
     });
   }
 
-  // Notes (kept on this screen)
-  function notesHtml() { return '<textarea class="notes" id="notesBox" placeholder="Type a note… it is saved on this screen automatically"></textarea>'; }
+  // Notes: one page, the same on the phone and the tablet (kept on the hub)
+  function notesHtml() { return '<textarea class="notes" id="notesBox" placeholder="Type a note… it saves by itself and shows on your phone and tablet"></textarea>'; }
+  var noteBox = null;
+  window.addEventListener('load', function () {
+    if (window.HubUI) window.HubUI.on('settings', function (s) { // written on the other screen
+      if (noteBox && document.body.contains(noteBox.el) && !noteBox.busy() && noteBox.el.value !== (s.settings.padNote || '')) noteBox.el.value = s.settings.padNote || '';
+    });
+  });
   function notesInit(body) {
     var box = body.querySelector('#notesBox');
-    try { box.value = localStorage.getItem('hubNotes') || ''; } catch (e) {}
-    box.addEventListener('input', function () { try { localStorage.setItem('hubNotes', box.value); } catch (e) {} });
+    var saveT = null, H = window.HubUI, old = '';
+    function save() { clearTimeout(saveT); saveT = null; return H.api('POST', '/api/settings', { padNote: box.value }); }
+    box.value = H.state.settings.padNote || '';
+    // What was written here before notes were shared is added to the page, once.
+    try { old = localStorage.getItem('hubNotes') || ''; } catch (e) {}
+    if (old.trim() && box.value.indexOf(old) < 0) box.value += (box.value ? '\n\n' : '') + old;
+    if (old) save().then(function () { try { localStorage.removeItem('hubNotes'); } catch (e) {} }, function () {});
+    box.addEventListener('input', function () { clearTimeout(saveT); saveT = setTimeout(function () { save().catch(function (e) { H.toast(e.message, true); }); }, 500); });
+    noteBox = { el: box, busy: function () { return !!saveT; } };
   }
 
   // Unit converter

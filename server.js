@@ -970,6 +970,7 @@ const server = http.createServer(async (req, res) => {
       const db = store.load();
       const allowed = ['dimStart', 'dimEnd', 'dimLevel', 'subnet', 'scanEveryMinutes'];
       for (const k of allowed) if (k in body) db.settings[k] = body[k];
+      if (typeof body.padNote === 'string') db.settings.padNote = body.padNote.slice(0, 20000); // the Notes page in the app drawer
       if (['auto', 'light', 'dark'].indexOf(body.theme) >= 0) db.settings.theme = body.theme;
       if (body.boxOpacity != null && !isNaN(body.boxOpacity)) db.settings.boxOpacity = Math.max(20, Math.min(100, Math.round(Number(body.boxOpacity))));
       if (body.chimeVolume != null && !isNaN(body.chimeVolume)) db.settings.chimeVolume = Math.max(0, Math.min(1, Number(body.chimeVolume)));
