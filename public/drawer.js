@@ -10,10 +10,10 @@
   var BUILTIN = {
     // Tiles stay inside the hub where they can: YouTube and Music open the hub's own pages, Google and Maps open inside the
     // hub when Google allows it. Netflix (and anything a site won't let be shown in a page) opens the real Android app.
-    youtube: { site: 'youtube', title: 'YouTube', icon: '▶', color: '#e53935', open: function () { close(); if (!hubPage('youtube')) launch('youtube'); } },
+    youtube: { site: 'youtube', title: 'YouTube', icon: '▶', logo: '/youtube.svg', color: '#e53935', open: function () { close(); if (!hubPage('youtube')) launch('youtube'); } },
     spotify: { site: 'spotify', title: 'Spotify', icon: '♫', logo: '/spotify.svg', color: '#1db954', open: function () { close(); nativeLaunch('spotify'); } },
-    google: { site: 'google', title: 'Google', icon: 'G', color: '#4285f4', open: function () { launch('google'); } },
-    maps: { site: 'maps', title: 'Maps', icon: '⌖', color: '#34a853', open: function () { mapsInHub(); } },
+    google: { site: 'google', title: 'Google', icon: 'G', logo: '/google.svg', color: '#4285f4', open: function () { launch('google'); } },
+    maps: { site: 'maps', title: 'Maps', icon: '⌖', logo: '/maps.svg', color: '#34a853', open: function () { mapsInHub(); } },
     metservice: { site: 'metservice', title: 'MetService', icon: '☁', color: '#0072bc', open: function () { launch('metservice'); } },
     netflix: { site: 'netflix', title: 'Netflix', icon: 'N', color: '#e50914', open: function () { launch('netflix'); } },
     calc: { title: 'Calculator', icon: '＝', color: '#546e7a', open: function () { app('Calculator', calcHtml(), calcInit); } },
