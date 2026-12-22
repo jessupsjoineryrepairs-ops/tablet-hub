@@ -397,7 +397,12 @@
     }
     if (w) {
       var P = wxHist.points;
-      h += '<div class="gcard"><div class="gt">Outside<small>Today</small></div><div class="gmini"><div><div class="gbig">' + (w.temp != null ? r1(w.temp) : '–') + '<small>' + esc(u.temp || '°') + '</small></div><div class="gsub">Temperature' + (w.humidity != null ? ' · ' + Math.round(w.humidity) + '%' : '') + '</div></div>' + spark(P, 'temp', '#a79bff') + '</div>' +
+      // Indoors: this room's own reading, or the nearest thing to it (another room's, named).
+      var warm = function (d) { return d.online && d.state && d.state.roomTemperature != null; };
+      var own = r.devs.filter(warm)[0], ind = own || visibleDevices().filter(warm)[0];
+      var deg = function (name, t, unit, hum) { return '<div><div class="gio">' + esc(name) + '</div><div class="gbig">' + (t != null ? r1(t) : '–') + '<small>' + esc(unit) + '</small></div><div class="gsub">' + (hum != null ? Math.round(hum) + '% humidity' : '') + '</div></div>'; };
+      h += '<div class="gcard"><div class="gt">Temperature</div><div class="gmini gtemps">' +
+        (ind ? deg(own || !ind.room ? 'Indoor' : 'Indoor · ' + ind.room, ind.state.roomTemperature, '°' + (ind.state.temperatureUnit || 'C'), ind.state.humidity) : '') + deg('Outdoor', w.temp, u.temp || '°', w.humidity) + '</div>' +
         '<div class="gmini"><div><div class="gbig">' + (w.rainToday != null ? r1(w.rainToday) : '–') + '<small>' + esc(u.rain || '') + '</small></div><div class="gsub">Rain today</div></div>' + spark(P, 'rain', '#5eead4') + '</div></div>';
     }
     var cams = r.devs.filter(function (d) { return d.kind === 'camera'; }), allDevs = r.devs.filter(function (d) { return d.kind !== 'bridge'; });
@@ -2690,7 +2695,7 @@
     }).join('') : r.devs.length ? deviceTable(groups.reduce(function (a, g) { return a.concat(g.items); }, [])) : '';
     if (!body && !live.length) body = '<div class="empty">Nothing in ' + esc(r.name) + ' yet.<br>Open a device (its right-hand button) and choose this room under "Name and room".</div>';
     h += body;
-    h += fireStickHtml(r);
+    if (r.id === '*') h += fireStickHtml(r); // in a room, the TV's own tile opens its remote
     if (r.id === 'net') h += netClientsHtml();
     else if (r.id !== '*') h += roomWifiHtml(r);
     if (r.id === '*') h += othersHtml();

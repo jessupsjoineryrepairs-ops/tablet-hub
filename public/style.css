@@ -1912,3 +1912,4 @@ body:not(.night) .sheet:not(.wx-full) > .sheet-card { background: #f4f5fb; }
 .sheet.dev.c2 .dv-main section:has([data-sec="colour"]) { break-before: column; }
 /* Dozens of effects: small one-line buttons, so they still all show. */
 .sheet.tiny .dv-fx { flex: 1.5; } .sheet.tiny .dv .fx-grid { gap: 4px; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); } .sheet.tiny .dv .fx-grid button { padding: 7px 6px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sheet.tiny .dv .fx-grid button.sel::after { content: none; }
+.gtemps { align-items: flex-start; gap: 14px; } .gtemps > div { flex: 1; min-width: 0; } .gio { font-size: 15px; font-weight: 700; color: #a79bff; margin-bottom: 6px; }

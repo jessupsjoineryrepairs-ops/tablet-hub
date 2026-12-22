@@ -10,7 +10,7 @@ const store = require('../core/store');
 const { hexToRgb, rgbToHsv, hsvToRgb, rgbToHex, clamp } = require('../core/color');
 
 const ACCOUNT_ID = 'tuya-account';
-const DEFAULT_ROOM = 'Bedroom';
+const DEFAULT_ROOM = 'Master bedroom';
 // Tuya data centres. We try each until one accepts the project, so nobody has to know which they picked.
 const HOSTS = (process.env.HUB_TUYA_HOSTS ? process.env.HUB_TUYA_HOSTS.split(',') : [
   'https://openapi.tuyaus.com', 'https://openapi.tuyaeu.com', 'https://openapi-sg.iotbing.com',

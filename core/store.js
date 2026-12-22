@@ -34,6 +34,17 @@ const DEFAULTS = {
 let data = null;
 let saveTimer = null;
 
+// A room is known by its name, so a new name has to go everywhere the old one is kept.
+function renameRoom(db, from, to) {
+  if (db.rooms.includes(to)) return;
+  db.rooms = db.rooms.map((r) => (r === from ? to : r));
+  Object.values(db.devices).forEach((d) => { if (d && d.room === from) d.room = to; });
+  for (const map of [db.settings.roomViews, db.settings.roomPhotos]) if (map && map[from] !== undefined) { map[to] = map[from]; delete map[from]; }
+  const wifi = (db.eero && db.eero.rooms) || {};
+  Object.keys(wifi).forEach((mac) => { if (wifi[mac] === from) wifi[mac] = to; });
+  ((db.voice && db.voice.aliases) || []).forEach((a) => { if (a.target === 'room:' + from) a.target = 'room:' + to; });
+}
+
 function load() {
   if (data) return data;
   try {
@@ -50,6 +61,7 @@ function load() {
   // Once: night mode is on. (It had been switched off for everyone, so "Night starts" did nothing.) "Off" chosen after this is kept.
   if (!(had.dimV >= 2)) { if (!Number(data.settings.dimLevel)) data.settings.dimLevel = 0.75; data.settings.dimV = 2; }
   data.rooms = Array.isArray(data.rooms) ? data.rooms : DEFAULTS.rooms.slice();
+  if (!had.bedV) { renameRoom(data, 'Bedroom', 'Master bedroom'); data.settings.bedV = 1; } // once: asked for by name
   return data;
 }
 
@@ -78,4 +90,4 @@ function reload() {
   data = null;
 }
 
-module.exports = { load, save, flush, reload, FILE };
+module.exports = { renameRoom, load, save, flush, reload, FILE };
