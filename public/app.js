@@ -674,7 +674,12 @@
       var cred = {};
       var inputs = $('sheetBody').querySelectorAll('[data-field]');
       for (var k = 0; k < inputs.length; k++) { if (inputs[k].value.trim()) cred[inputs[k].getAttribute('data-field')] = inputs[k].value.trim(); }
-      return act(id, 'credentials', cred).then(function () { toast('Connected'); }, function () {}).then(function () { renderSheet(true); });
+      return act(id, 'credentials', cred).then(function () {
+        toast('Connected');
+        // A camera wall picked by hand wouldn't show the new camera: add it at the end.
+        var pick = state.settings.wallCameras, dv = state.devices[id];
+        if (dv && dv.kind === 'camera' && pick && pick.length && pick.indexOf(id) < 0) return api('POST', '/api/settings', { wallCameras: pick.concat([id]) }).then(function () { state.settings.wallCameras = pick.concat([id]); state.camEdit = null; if (state.page === 'cameras') renderWall(); });
+      }, function () {}).then(function () { renderSheet(true); });
     }
     if (a === 'pair') {
       b.disabled = true; b.textContent = 'Pairing…';
@@ -2962,36 +2967,43 @@
     var cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
     return { cols: cols, rows: Math.max(1, Math.ceil(n / cols)) };
   }
+  function newCameras() { return visibleDevices().filter(function (d) { return d.kind === 'camera' && d.adapter !== 'arlo' && d.needs === 'credentials'; }); }
   function renderWall() {
-    var cams = wallCameras();
+    var cams = wallCameras(), fresh = newCameras();
     var arloTile = arloShown();
     var offer = arloTile;
-    var key = cams.map(function (d) { return d.id + (wall.arloLive[d.id] ? '+' : ''); }).join(',') + (arloTile ? ',arlo-web' : '') + (offer ? '-offer' : '');
+    var key = cams.map(function (d) { return d.id + (wall.arloLive[d.id] ? '+' : ''); }).join(',') + (arloTile ? ',arlo-web' : '') + (offer ? '-offer' : '') + fresh.map(function (d) { return ',new-' + d.id; }).join('');
     if (key === wall.key) { updateWallLabels(cams); return; }
     stopWall();
     wall.key = key;
     // A doorbell gets the whole left half; every other camera is stacked on the right half.
     var bell = cams.filter(function (d) { return has(d, 'doorbell'); })[0];
     if (bell) cams = [bell].concat(cams.filter(function (d) { return d !== bell; }));
+    // Next to Arlo cameras, any other camera is a small window in the corner, so the Arlo pictures keep their size. A tap makes it big.
+    var small = cams.some(function (d) { return d.adapter === 'arlo'; }) ? cams.filter(function (d) { return d.adapter !== 'arlo'; }) : [];
+    cams = cams.filter(function (d) { return small.indexOf(d) < 0; });
     var n = cams.length + (arloTile ? 1 : 0);
     var g = gridFor(n), el = $('camWall');
     if (bell && n > 1) g = { cols: 2, rows: n - 1 };
     el.style.gridTemplateColumns = 'repeat(' + g.cols + ', 1fr)';
     el.style.gridTemplateRows = 'repeat(' + g.rows + ', 1fr)';
+    var setUp = fresh.map(function (d, i) { return '<button class="cam-tile cam-small cam-new" style="--i:' + (small.length + i) + '" data-cam-setup="' + esc(d.id) + '"><b>+ Set up</b><span>' + esc(d.name) + '</span></button>'; }).join('');
     if (!n) {
-      el.innerHTML = '<div class="cam-empty">No cameras yet.<br>Tapo and other cameras appear after a scan (then tap them to enter the camera account).</div>';
+      el.innerHTML = setUp + '<div class="cam-empty">No cameras yet.<br>Tapo and other cameras appear after a scan (then tap them to enter the camera account).</div>';
       return;
     }
+    cams = cams.concat(small);
     el.innerHTML = cams.map(function (d) {
-      var pos = bell && d === bell && n > 1 ? ' style="grid-column:1;grid-row:1 / span ' + g.rows + '"' : (bell && n > 1 ? ' style="grid-column:2"' : '');
-      return '<div class="cam-tile" data-wall="' + esc(d.id) + '"' + pos + '><img data-snap="' + esc(d.id) + '" alt="">' +
+      var mini = small.indexOf(d);
+      var pos = mini >= 0 ? ' style="--i:' + mini + '"' : bell && d === bell && n > 1 ? ' style="grid-column:1;grid-row:1 / span ' + g.rows + '"' : (bell && n > 1 ? ' style="grid-column:2"' : '');
+      return '<div class="cam-tile' + (mini >= 0 ? ' cam-small' : '') + '" data-wall="' + esc(d.id) + '"' + pos + '><img data-snap="' + esc(d.id) + '" alt="">' +
         '<div class="cam-name"></div><div class="cam-msg hidden"></div>' +
         (isBattery(d) && canLive(d) && !wall.arloLive[d.id] && state.settings.autoLive === false ? '<button class="go-live" data-golive="' + esc(d.id) + '">▶ Tap for live view</button>' : '') + '</div>';
     }).join('') + (offer ? '<div class="cam-tile arlo-web arlo-offer"' + (bell && n > 1 ? ' style="grid-column:2"' : '') + '><span class="arlo-logo">arlo</span>' +
       '<span class="arlo-text">See all your Arlo cameras right here</span><span class="arlo-sub">Log in to Arlo once with the email and password from the Arlo app.</span>' +
       '<span class="arlo-btns"><button class="btn primary big" data-arlo-link>Link Arlo cameras</button><button class="btn" data-arlo-web>Open Arlo\'s website instead</button></span></div>'
       : arloTile ? '<button class="cam-tile arlo-web" data-arlo-web><span class="arlo-logo">arlo</span>' +
-      '<span class="arlo-text">Tap to see your Arlo cameras</span><span class="arlo-sub">Opens Arlo\'s page · ◁ Back returns here</span></button>' : '');
+      '<span class="arlo-text">Tap to see your Arlo cameras</span><span class="arlo-sub">Opens Arlo\'s page · ◁ Back returns here</span></button>' : '') + setUp;
     cams.forEach(function (d) {
       var tile = el.querySelector('[data-wall="' + d.id + '"]');
       var img = tile.querySelector('img');
@@ -3051,6 +3063,8 @@
     if (e.target.closest('[data-arlo-link]')) { arloSignIn(); return; }
     if (e.target.closest('[data-arlo-login]')) return openAccount('arlo');
     if (e.target.closest('[data-arlo-web]')) return openArloWeb();
+    var nw = e.target.closest('[data-cam-setup]');
+    if (nw) return openSheet(nw.getAttribute('data-cam-setup'));
     var b = e.target.closest('[data-golive]');
     if (b) { e.stopPropagation(); return arloGoLive(b.getAttribute('data-golive')); }
     var t = e.target.closest('[data-wall]');

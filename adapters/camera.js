@@ -88,7 +88,7 @@ module.exports = {
     { key: 'password', label: 'Camera password', type: 'password' },
     { key: 'url', label: 'Or the full stream address, if you know it (optional)', placeholder: 'rtsp://user:pass@192.168.4.50:554/stream1' },
   ],
-  help: 'Enter the camera account username and password. Tapo: create a "Camera Account" in the Tapo app (Camera settings → Advanced). Eufy: turn on RTSP in the Eufy app. Ring, Nest, Arlo and Blink cannot be shown here.',
+  help: 'Enter the camera account username and password. Tapo: make one in the Tapo app (the camera → ⚙ → Advanced Settings → Camera Account). It is not your Tapo login. If it won\'t connect, turn on Third-Party Compatibility in the Tapo app (Me → Tapo Lab). Eufy: turn on RTSP in the Eufy app. Ring, Nest, Arlo and Blink cannot be shown here.',
 
   // Found by the RTSP port sweep or ONVIF discovery (see discovery/).
   probePorts: [554],
