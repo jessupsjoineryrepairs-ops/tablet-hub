@@ -20,6 +20,19 @@ function ofTapo(e) {
   if (Array.isArray(e.hue_range)) { const [a, b] = e.hue_range, s = e.saturation_range || [100, 100]; return tidy([0, 0.5, 1].map((t) => hsv(a + (b - a) * t, (s[0] + s[1]) / 2))); }
   return null;
 }
+// Panels each set to their own colour: "panels; id frames R G B W T …".
+function ofAnim(data) {
+  const n = String(data || '').trim().split(/\s+/).map(Number), out = [];
+  let i = 1;
+  for (let p = 0; p < n[0] && i < n.length; p++) { i++; const frames = n[i++]; for (let f = 0; f < frames && i + 4 < n.length + 1; f++, i += 5) if (n[i] + n[i + 1] + n[i + 2] > 20) out.push(rgbToHex(n[i], n[i + 1], n[i + 2])); }
+  return tidy(out);
+}
+// The colour of a white light at so many kelvin (warm 2500 … cool 6500), as it looks on a wall.
+function white(k) {
+  if (!k) return null;
+  const t = Math.max(0, Math.min(1, (k - 2200) / 4300)), mix = (a, b) => Math.round(a + (b - a) * t);
+  return rgbToHex(255, mix(178, 246), mix(102, 255));
+}
 const ofNanoleaf = (p) => (Array.isArray(p) ? tidy(p.filter((c) => c && c.brightness !== 0).map((c) => hsv(c.hue, c.saturation, c.brightness))) : null);
 
 // The main colours of the tree's movie (core/tree.js), the ones shown longest first.
@@ -42,8 +55,9 @@ function of(dev, state, tree) {
   if (!e) return dev.adapter === 'twinkly' && state && !state.color ? ofTree(tree) : null; // a playlist has no effect name
   const hub = /^fx:([a-z]+)$/.exec(e);
   if (hub) return hub[1] === 'tree' ? ofTree(tree) || HUB.christmas : HUB[hub[1]] || null;
+  if (state.palette) return state.palette; // the light said so itself
   if (/^tapo:/.test(e) && tapo.EFFECTS[e.slice(5)]) return ofTapo(tapo.EFFECTS[e.slice(5)]);
   if (dev.adapter === 'twinkly') return ofTree(tree);
-  return state.palette || null;
+  return null;
 }
-module.exports = { of, ofTapo, ofNanoleaf, ofTree };
+module.exports = { of, ofAnim, white, ofTapo, ofNanoleaf, ofTree };

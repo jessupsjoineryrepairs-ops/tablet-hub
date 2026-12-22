@@ -19,7 +19,7 @@ const store = require('./store');
 const ACCOUNTS = () => process.env.HUB_SPOTIFY_ACCOUNTS || 'https://accounts.spotify.com';
 const API = () => process.env.HUB_SPOTIFY_API || 'https://api.spotify.com/v1';
 const YT_SEARCH = () => process.env.HUB_YOUTUBE_SEARCH || 'https://www.youtube.com/results';
-const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing';
+const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing streaming user-read-email user-read-private playlist-read-private';
 const POLL_PLAYING = 4000, POLL_IDLE = 20000;
 
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -80,6 +80,7 @@ class Media extends EventEmitter {
     this.now = null; // Spotify now-playing
     this.error = null;
     this.devices = [];
+    this.player = null; // Spotify's id for the player inside the hub's own page on the tablet (public/media.js)
     this.youtube = { current: null, results: [], query: '', error: null };
     this.pollTimer = null;
     this.lastAsk = 0;
@@ -88,12 +89,14 @@ class Media extends EventEmitter {
   start() { this._schedule(2000); }
   stop() { clearTimeout(this.pollTimer); }
   redirectUri() { return 'http://127.0.0.1:' + this.port + '/oauth/spotify'; }
+  // Signed in with permission to play inside the hub (sign-ins from before that need doing once more).
+  canPlay() { const s = settings(); return !!s.refreshToken && /streaming/.test(s.scope || ''); }
   signedIn() { return !!settings().refreshToken; }
 
   view() {
     const s = settings();
     return {
-      spotify: { configured: !!s.clientId, signedIn: !!s.refreshToken, account: s.account || '', error: this.error, now: this.now, devices: this.devices, redirect: this.redirectUri() },
+      spotify: { configured: !!s.clientId, signedIn: !!s.refreshToken, account: s.account || '', error: this.error, now: this.now, devices: this.devices, canPlay: this.canPlay(), here: !!this.player, redirect: this.redirectUri() },
       youtube: this.youtube,
     };
   }
@@ -126,7 +129,7 @@ class Media extends EventEmitter {
     if (!p || Date.now() - p.at > 15 * 60000) throw plain('That sign-in link has expired. Start again from Settings.');
     const t = await this._token({ grant_type: 'authorization_code', code, redirect_uri: this.redirectUri(), code_verifier: p.verifier });
     const s = settings();
-    s.refreshToken = t.refresh_token;
+    s.refreshToken = t.refresh_token; s.scope = t.scope || SCOPES;
     this.access = { token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 };
     try { const me = await this._api('GET', '/me'); s.account = me.display_name || me.id || ''; } catch (e) {}
     store.save();
@@ -137,8 +140,8 @@ class Media extends EventEmitter {
 
   signOut() {
     const s = settings();
-    s.refreshToken = null; s.account = ''; s.deviceId = '';
-    this.access = null; this.now = null; this.devices = [];
+    s.refreshToken = null; s.account = ''; s.deviceId = ''; s.chosen = '';
+    this.player = null; this.access = null; this.now = null; this.devices = [];
     store.save();
     this._changed();
   }
@@ -236,6 +239,9 @@ class Media extends EventEmitter {
   }
 
   async _pickDevice(want) {
+    // The hub's own player: ready at once and works while the tablet is pinned. A speaker picked under "Play on" comes first while it's there.
+    const own = this.player && { id: this.player, name: 'this tablet' }, pick = settings().chosen;
+    if (own && (want ? /^(this tablet|the tablet|tablet|here|this device)$/.test(norm(want)) : !pick)) return own;
     let list = await this._devices();
     if (want) {
       const w = norm(want);
@@ -245,6 +251,7 @@ class Media extends EventEmitter {
       const seen = list.map((d) => d.name).join(', ');
       throw plain('I can\'t see a Spotify speaker called ' + want + (seen ? '. I can see ' + seen + '.' : '. Open Spotify on it once so it shows up.'));
     }
+    if (own) return list.find((d) => d.id === pick) || own;
     if (!list.length) list = await this._wakeApp();
     if (!list.length) throw plain('I can\'t find Spotify on this tablet. Open the Spotify app once and make sure it\'s signed in.');
     const s = settings();
@@ -282,7 +289,10 @@ class Media extends EventEmitter {
   async playSpotify(query, deviceName) {
     const hit = await this._find(query);
     if (!hit) throw plain('I couldn\'t find "' + query + '" on Spotify.');
-    const body = hit.uris ? { uris: hit.uris } : { context_uri: hit.context };
+    return this._start(hit.uris ? { uris: hit.uris } : { context_uri: hit.context }, hit.said, deviceName);
+  }
+
+  async _start(body, said, deviceName) {
     const dev = await this._pickDevice(deviceName);
     const send = () => this._api('PUT', '/me/player/play?device_id=' + encodeURIComponent(dev.id), body);
     try { await send(); } catch (e) {
@@ -296,7 +306,7 @@ class Media extends EventEmitter {
     this.youtube.current = null;
     this.lastAsk = Date.now();
     this._schedule(1200);
-    return { said: hit.said, device: dev.name };
+    return { said, device: dev.name };
   }
 
   _friendly(e) {
@@ -335,9 +345,32 @@ class Media extends EventEmitter {
     const d = list.find((x) => x.id === id);
     if (!d) throw plain('That speaker isn\'t available any more.');
     try { await this._api('PUT', '/me/player', { device_ids: [id], play: !!(this.now && this.now.playing) }); } catch (e) { throw this._friendly(e); }
-    settings().deviceId = id; store.save();
+    settings().deviceId = id; settings().chosen = id === this.player ? '' : id; store.save();
     this._schedule(1000);
     return d.name;
+  }
+
+  // The page on the tablet says its player is ready (or gone: no id).
+  setPlayer(id) {
+    this.player = /^[\w-]{10,80}$/.test(String(id || '')) ? String(id) : null;
+    this._changed();
+  }
+  async library() {
+    const j = await this._api('GET', '/me/playlists?limit=30');
+    return ((j.items || []).filter(Boolean)).map((p) => ({ uri: p.uri, title: p.name, sub: 'Playlist', art: ((p.images || [])[0] || {}).url || '' }));
+  }
+  async find(query) {
+    const q = String(query || '').trim().slice(0, 120);
+    if (!q) throw plain('What should I look for?');
+    const j = await this._api('GET', '/search?' + form({ q, type: 'track,artist,playlist', limit: 8 }));
+    const of = (k) => ((j[k] && j[k].items) || []).filter(Boolean), art = (i) => ((i || [])[0] || {}).url || '';
+    return of('artists').slice(0, 2).map((a) => ({ uri: a.uri, title: a.name, sub: 'Artist', art: art(a.images) }))
+      .concat(of('playlists').slice(0, 4).map((p) => ({ uri: p.uri, title: p.name, sub: 'Playlist', art: art(p.images) })))
+      .concat(of('tracks').map((t) => ({ uri: t.uri, title: t.name, sub: (t.artists || []).map((a) => a.name).join(', '), art: art(t.album && t.album.images) })));
+  }
+  playUri(uri) {
+    if (!/^spotify:(track|playlist|artist|album):\w+$/.test(String(uri))) throw plain('That can\'t be played.');
+    return this._start(/^spotify:track:/.test(uri) ? { uris: [uri] } : { context_uri: uri }, '');
   }
 
   // ---- YouTube ----
@@ -427,10 +460,10 @@ class Media extends EventEmitter {
       const how = await require('./apps').launch(id);
       return { reply: how === 'store' ? a.name + ' isn\'t on this tablet yet, so I\'ve opened its page in the Play Store. Tap Install.' : 'Opening ' + a.name + '.' };
     }
-    if (m.kind === 'open' && m.service === 'spotify') {
-      try { await require('./apps').launch('spotify', true); return { reply: 'Opening Spotify.' }; } catch (e) { if (e.pinned) throw plain(e.message); }
+    if (m.kind === 'open' && m.service === 'spotify' && !this.player) {
+      try { await require('./apps').launch('spotify', true); return { reply: 'Opening Spotify.' }; } catch (e) { /* pinned or not there: the hub's own music page */ }
     }
-    if (m.kind === 'open') return { reply: m.service === 'youtube' ? 'Here\'s YouTube.' : 'Here\'s your music.', show: m.service === 'youtube' ? 'youtube' : 'music' };
+    if (m.kind === 'open') return { reply: m.service === 'youtube' ? 'Here\'s YouTube.' : 'Here\'s Spotify.', show: m.service === 'youtube' ? 'youtube' : 'music' };
     // "play X": YouTube when asked for, otherwise Spotify (or YouTube if Spotify isn't set up and the caller allows a fallback)
     if (m.service !== 'youtube') {
       const r = await this._onSpotify(m, opts);
@@ -450,6 +483,7 @@ class Media extends EventEmitter {
       try {
         const r = await this.playSpotify(m.query, m.device);
         if (m.device) return { reply: 'Playing ' + r.said + ' on ' + r.device + '.', show: 'music' };
+        if (this.player) return { reply: 'Playing ' + r.said + ' on Spotify.', show: 'music' };
         const open = await apps.launch('spotify', true).then((how) => how === 'app', () => false);
         return { reply: 'Playing ' + r.said + ' on Spotify.', show: open ? undefined : 'music' };
       } catch (e) { err = e; if (m.device) throw e; }
@@ -500,12 +534,22 @@ class Media extends EventEmitter {
       res.end('<!doctype html><meta name=viewport content="width=device-width"><body style="font:18px sans-serif;padding:30px;color:#18212b">' + msg + '</body>');
       return true;
     }
-    const m = /^\/api\/media\/(settings|signin|signout|control|play|youtube-search|youtube-play|refresh|device)$/.exec(p);
+    // Spotify's player in the hub's page needs a short-lived key. Only for the page on the tablet itself (localhost).
+    if (p === '/api/media/token' && req.method === 'GET') {
+      if (!/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '') || /cross-site|same-site/.test(req.headers['sec-fetch-site'] || '')) { send(res, 403, { ok: false, error: 'Only on the tablet' }); return true; }
+      try { res.setHeader('Cache-Control', 'no-store'); send(res, 200, { ok: true, token: await this._bearer() }); } catch (e) { send(res, 400, { ok: false, error: e.message }); }
+      return true;
+    }
+    const m = /^\/api\/media\/(player|library|find|play-uri|settings|signin|signout|control|play|youtube-search|youtube-play|refresh|device)$/.exec(p);
     if (!m || req.method !== 'POST') return false;
     const body = await readBody(req);
     try {
       let out = {};
       switch (m[1]) {
+        case 'player': this.setPlayer(body.id); break;
+        case 'library': out.items = await this.library(); break;
+        case 'find': out.items = await this.find(body.query); break;
+        case 'play-uri': await this.playUri(String(body.uri || '')); break;
         case 'settings': this.configure(body); break;
         case 'signin': out.url = this.authUrl(); break;
         case 'signout': this.signOut(); break;

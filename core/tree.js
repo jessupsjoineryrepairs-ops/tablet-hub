@@ -96,6 +96,7 @@ class Tree {
     const lead = this.strings()[0];
     if (!lead || !this.tw || !this.tw.read) return;
     this.busy = true;
+    const was = JSON.stringify([this.off, this.solid, this.palette]);
     try {
       const mode = (await this.tw.read(lead, '/led/mode')).mode;
       let key = mode;
@@ -124,7 +125,12 @@ class Tree {
       this.status = mode === 'rt'
         ? { source: 'live', text: 'Another app is driving the tree live (real-time mode), so its colours can\'t be read. Playing a plain Christmas cycle instead.' }
         : { source: 'fallback', text: 'The tree is on a built-in effect (' + mode + ') whose colours can\'t be read. Choose a saved effect in the Twinkly app (they are movies) and the hub can copy it. Playing a plain Christmas cycle meanwhile.' };
-    } catch (e) { this.status = { source: 'error', text: 'Could not read the tree: ' + String(e.message).slice(0, 80) + '. Keeping the last colours.' }; } finally { this.busy = false; }
+    } catch (e) { this.status = { source: 'error', text: 'Could not read the tree: ' + String(e.message).slice(0, 80) + '. Keeping the last colours.' }; } finally {
+      this.busy = false;
+      // Screens showing the tree on a room photo need to hear about its new colours.
+      const d = this.registry.get('twinkly-tree');
+      if (d && this.registry.emit && JSON.stringify([this.off, this.solid, this.palette]) !== was) this.registry.emit('change', d);
+    }
   }
 
   // What the room lights should show right now (null = leave them alone).

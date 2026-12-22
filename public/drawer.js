@@ -12,7 +12,7 @@
     // hub when Google allows it. Netflix (and anything a site won't let be shown in a page) opens the real Android app.
     youtube: { site: 'youtube', title: 'YouTube', icon: '▶', logo: '/youtube.svg', color: '#e53935', open: function () { close(); if (!hubPage('youtube')) launch('youtube'); } },
     spotify: { site: 'spotify', title: 'Spotify', icon: '♫', logo: '/spotify.svg', color: '#1db954', open: function () { close(); nativeLaunch('spotify'); } },
-    google: { site: 'google', title: 'Google', icon: 'G', logo: '/google.svg', color: '#4285f4', open: function () { launch('google'); } },
+    google: { site: 'google', title: 'Google', icon: 'G', logo: '/google.svg', color: '#4285f4', open: function () { close(); if (android) frame('Google', 'https://www.google.com/webhp?igu=1'); else nativeLaunch('google'); } },
     maps: { site: 'maps', title: 'Maps', icon: '⌖', logo: '/maps.svg', color: '#34a853', open: function () { mapsInHub(); } },
     metservice: { site: 'metservice', title: 'MetService', icon: '☁', color: '#0072bc', open: function () { launch('metservice'); } },
     netflix: { site: 'netflix', title: 'Netflix', icon: 'N', color: '#e50914', open: function () { launch('netflix'); } },
@@ -45,37 +45,43 @@
   // Tiles whose website allows it open inside the hub, with a Back button to Home; the rest start the real app.
   // (YouTube, Netflix and Spotify forbid being framed, so they can only be the real apps.)
   var SITE_ID = { youtube: 1, spotify: 1, google: 1, maps: 1, metservice: 1, netflix: 1 };
+  var known = {}; // asked ahead of time, so a tap opens at once
   function launch(id) {
     close();
+    if (known[id]) return known[id].frame ? frame(BUILTIN[id].title, known[id].url) : nativeLaunch(id);
     if (!SITE_ID[id] || !android) return nativeLaunch(id);
     fetch('/api/app/frameable?id=' + encodeURIComponent(id)).then(function (r) { return r.json(); }).then(function (j) {
       if (j && j.frame) return frame(BUILTIN[id].title, j.url);
       nativeLaunch(id);
     }).catch(function () { nativeLaunch(id); });
   }
+  function ahead() {
+    if (!android) return;
+    ['metservice'].forEach(function (id) { fetch('/api/app/frameable?id=' + id).then(function (r) { return r.json(); }).then(function (j) { if (j && j.ok) known[id] = j; }).catch(function () {}); });
+    if (document.querySelector('link[rel=preconnect]')) return;
+    ['https://www.google.com', 'https://maps.google.com', 'https://www.youtube.com', 'https://i.ytimg.com'].forEach(function (u) { var l = el('link'); l.rel = 'preconnect'; l.href = u; document.head.appendChild(l); });
+  }
+  window.addEventListener('load', function () { setTimeout(ahead, 4000); setInterval(ahead, 3600000); });
   function frame(title, url) {
     app(title, '<iframe class="app-frame" src="' + esc(url) + '" allow="geolocation; fullscreen; autoplay" referrerpolicy="no-referrer"></iframe>', null, 'web');
     var bar = view.querySelector('.app-bar');
     if (bar) bar.querySelector('.app-close').textContent = '✕ Close';
   }
-  // Google Maps inside the hub: Google's embeddable map with a search box. Falls back to the Maps app if Google won't allow it.
+  // Google Maps inside the hub: Google's embeddable map with a search box.
   function mapsInHub() {
     close();
-    fetch('/api/app/frameable?id=maps').then(function (r) { return r.json(); }).then(function (j) {
-      if (!j || !j.frame) return nativeLaunch('maps');
-      var q = (function () { try { return localStorage.getItem('hubMapsQ') || ''; } catch (e) { return ''; } })() || 'New Zealand';
-      var src = function (x) { return 'https://maps.google.com/maps?output=embed&q=' + encodeURIComponent(x); };
-      app('Maps', '<div class="maps-bar"><input id="mapsQ" placeholder="Search a place or address" value="' + esc(q) + '" enterkeyhint="search" autocomplete="off">' +
-        '<button class="btn" data-maps-go>Show</button><button class="btn" data-maps-app>Directions in the Maps app</button></div>' +
-        '<iframe class="app-frame maps-frame" id="mapsFrame" src="' + esc(src(q)) + '" allow="geolocation; fullscreen" referrerpolicy="no-referrer-when-downgrade"></iframe>', function () {
-        var go = function () { var v = document.getElementById('mapsQ').value.trim(); if (!v) return; try { localStorage.setItem('hubMapsQ', v); } catch (e) {} document.getElementById('mapsFrame').src = src(v); };
-        view.querySelector('[data-maps-go]').onclick = go;
-        document.getElementById('mapsQ').onkeydown = function (e) { if (e.key === 'Enter') go(); };
-        view.querySelector('[data-maps-app]').onclick = function () { nativeLaunch('maps'); };
-      }, 'web');
-      var bar = view.querySelector('.app-bar');
-      if (bar) bar.querySelector('.app-close').textContent = '✕ Close';
-    }).catch(function () { nativeLaunch('maps'); });
+    var q = (function () { try { return localStorage.getItem('hubMapsQ') || ''; } catch (e) { return ''; } })() || 'New Zealand';
+    var src = function (x) { return 'https://maps.google.com/maps?output=embed&q=' + encodeURIComponent(x); };
+    app('Maps', '<div class="maps-bar"><input id="mapsQ" placeholder="Search a place or address" value="' + esc(q) + '" enterkeyhint="search" autocomplete="off">' +
+      '<button class="btn" data-maps-go>Show</button><button class="btn" data-maps-app>Directions in the Maps app</button></div>' +
+      '<iframe class="app-frame maps-frame" id="mapsFrame" src="' + esc(src(q)) + '" allow="geolocation; fullscreen" referrerpolicy="no-referrer-when-downgrade"></iframe>', function () {
+      var go = function () { var v = document.getElementById('mapsQ').value.trim(); if (!v) return; try { localStorage.setItem('hubMapsQ', v); } catch (e) {} document.getElementById('mapsFrame').src = src(v); };
+      view.querySelector('[data-maps-go]').onclick = go;
+      document.getElementById('mapsQ').onkeydown = function (e) { if (e.key === 'Enter') go(); };
+      view.querySelector('[data-maps-app]').onclick = function () { nativeLaunch('maps'); };
+    }, 'web');
+    var bar = view.querySelector('.app-bar');
+    if (bar) bar.querySelector('.app-close').textContent = '✕ Close';
   }
   function nativeLaunch(id) {
     var pkg = PACKAGES[id];
@@ -280,6 +286,6 @@
 
   window.HubApps = {
     register: function (id, tile) { registry[id] = tile; },
-    open: open, close: close,
+    open: open, close: close, native: nativeLaunch, tile: function (id) { return BUILTIN[id]; },
   };
 })();

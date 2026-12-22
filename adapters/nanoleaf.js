@@ -19,6 +19,7 @@ function fromInfo(dev, info) {
     const c = hsvToRgb(s.hue.value, (s.sat ? s.sat.value : 100) / 100, 1);
     st.color = rgbToHex(c.r, c.g, c.b);
   }
+  if (s.colorMode === 'ct' && s.ct) st.white = require('../core/palette').white(s.ct.value);
   if (info.effects) {
     st.effect = info.effects.select && info.effects.select !== '*Solid*' && info.effects.select !== '*Static*' ? info.effects.select : null;
     st.effects = (info.effects.effectsList || []).map((n) => ({ id: n, name: n }));
@@ -82,12 +83,13 @@ module.exports = {
       dev.info = Object.assign({}, dev.info, { model: info.model, firmware: info.firmwareVersion, serial: info.serialNo });
       dev.state = Object.assign({}, dev.state, fromInfo(dev, info));
       // Which colours that effect uses (asked once per effect).
-      const fx = dev.state.effect;
+      const sel = info.effects && info.effects.select, fx = dev.state.effect || (sel === '*Static*' && !dev.state.color ? sel : null);
       if (!fx) { dev._palFor = null; dev.state.palette = null; } else if (dev._palFor !== fx) {
         dev._palFor = fx; dev.state.palette = null;
         try {
           const r = await net.request('PUT', base(dev) + '/' + dev.config.token + '/effects', { body: { write: { command: 'request', animName: fx } } });
-          if (r.status === 200) dev.state.palette = require('../core/palette').ofNanoleaf(JSON.parse(r.body).palette);
+          const j = r.status === 200 ? JSON.parse(r.body) : {}, P = require('../core/palette');
+          dev.state.palette = P.ofNanoleaf(j.palette) || P.ofAnim(j.animData);
         } catch (e) { /* the photo uses its own colours */ }
       }
       // Remember the last real effect so switching on from the hub brings it back.

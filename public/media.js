@@ -13,6 +13,35 @@
   function call(path, body) { return api('POST', '/api/media/' + path, body || {}).catch(function (e) { U.toast(e.message, true); }); }
   function ctl(a) { return call('control', { action: a }).then(function (r) { if (r && r.reply === undefined && r.ok === false) return; }); }
 
+  // ---------- Spotify's own player, inside this page ----------
+  // Android won't open the Spotify app while the hub is pinned, so on the tablet the hub is a Spotify player itself (Spotify's
+  // Web Playback SDK; needs Premium and a sign-in that allows it). It loads with the hub, so opening it is instant.
+  var P = { player: null, loading: false, problem: '', lib: null, found: null, q: '' };
+  function startPlayer() {
+    if (P.player || P.loading || !M.spotify.canPlay || !U.onTablet() || !window.isSecureContext) return;
+    P.loading = true;
+    window.onSpotifyWebPlaybackSDKReady = function () {
+      var p = P.player = new Spotify.Player({ name: 'Home hub', volume: 0.6, getOAuthToken: function (cb) { fetch('/api/media/token').then(function (r) { return r.json(); }).then(function (j) { if (j.token) cb(j.token); }).catch(function () {}); } });
+      var bad = function (say) { return function (e) { P.problem = say; console.warn('[spotify player]', e && e.message); call('player', { id: '' }); if (U.state.page === 'music') drawMusic(); }; };
+      p.addListener('ready', function (d) { P.problem = ''; call('player', { id: d.device_id }); });
+      p.addListener('not_ready', function () { call('player', { id: '' }); });
+      p.addListener('initialization_error', bad('This browser can\'t play Spotify inside the hub, so it uses the Spotify app.'));
+      p.addListener('authentication_error', bad('Spotify wants you to sign in again.'));
+      p.addListener('account_error', bad('Playing inside the hub needs Spotify Premium.'));
+      p.addListener('autoplay_failed', function () { U.toast('Tap play once to let the hub play music.', true); });
+      p.addListener('player_state_changed', function (s) {
+        var t = s && s.track_window && s.track_window.current_track; if (!t) return;
+        var im = (t.album && t.album.images) || [];
+        M.spotify.now = { title: t.name, artist: (t.artists || []).map(function (a) { return a.name; }).join(', '), album: t.album ? t.album.name : '', art: (im[0] || {}).url || '', uri: t.uri, playing: !s.paused, progress: s.position, duration: s.duration, at: Date.now(), device: 'Home hub' };
+        renderNowCard(); if (U.state.page === 'music') drawNow();
+      });
+      p.connect();
+    };
+    var sc = document.createElement('script'); sc.src = 'https://sdk.scdn.co/spotify-player.js'; sc.onerror = function () { P.loading = false; setTimeout(startPlayer, 60000); }; document.head.appendChild(sc);
+  }
+  // Browsers only let a page make sound after a touch; the first tap anywhere counts.
+  document.addEventListener('pointerdown', function () { if (P.player && P.player.activateElement && !P.woken) { P.woken = true; try { P.player.activateElement(); } catch (e) {} } }, true);
+
   // ---------- Home: now-playing card ----------
   function renderNowCard() {
     var el = $('nowCard'), n = M.spotify.now, yt = M.youtube.current;
@@ -39,6 +68,20 @@
     var h = '<div class="page-head"><h2>Music</h2><span class="chip ok" style="margin-left:12px">' + esc(sp.account || 'Spotify') + '</span>' +
       '<span style="margin-left:auto"><button class="btn" data-m-settings>Settings</button></span><button class="btn page-close next" data-m-close="music">✕ Close</button></div>' +
       (sp.error ? '<div class="error">' + esc(sp.error) + '</div>' : '');
+    if (!sp.canPlay && U.onTablet()) h += '<div class="card" style="margin-bottom:14px"><div class="row"><div style="flex:1"><b>Play music right here in the hub</b><div class="muted">Sign in once more to allow it. Then Spotify opens instantly, even while the hub is pinned.</div></div><button class="btn primary big" data-sp-in>Allow</button></div></div>';
+    if (P.problem) h += '<div class="error">' + esc(P.problem) + '</div>';
+    h += '<div id="musicNow">' + nowHtml() + '</div>' +
+      '<div class="card" style="margin-top:14px"><div class="row sp-find"><input id="musicQ" class="search" placeholder="Song, artist or playlist…" autocomplete="off" enterkeyhint="search" value="' + esc(P.q) + '"><button class="btn primary" data-m-find>Search</button></div></div><div id="musicList">' + listHtml() + '</div>';
+    if (sp.devices && sp.devices.length > 1) {
+      h += '<div class="card" style="margin-top:14px"><div class="sub" style="margin:0 0 8px">Play on</div><div class="row">' + sp.devices.map(function (d) {
+        return '<button class="btn' + (d.active ? ' primary' : '') + '" data-m-dev="' + esc(d.id) + '">' + esc(d.name) + '</button>';
+      }).join('') + '</div></div>';
+    }
+    el.innerHTML = h;
+    if (!P.lib) { P.lib = []; api('POST', '/api/media/library', {}).then(function (r) { P.lib = r.items || []; drawList(); }, function () { setTimeout(function () { P.lib = null; }, 30000); }); }
+  }
+  function nowHtml() {
+    var n = M.spotify.now, h = '';
     if (n) {
       h += '<div class="card now-big">' + (n.art ? '<img class="now-art-big" src="' + esc(n.art) + '" alt="">' : '') + '<div class="now-big-text">' +
         '<div class="now-title big">' + esc(n.title) + '</div><div class="now-sub big">' + esc(n.artist) + '</div><div class="now-sub">' + esc(n.album) + '</div>' +
@@ -47,15 +90,18 @@
         '<div class="now-ctl"><button class="btn big" data-m-ctl="previous" aria-label="Previous">⏮</button><button class="btn primary big" data-m-ctl="' + (n.playing ? 'pause' : 'resume') + '" aria-label="Play or pause">' + (n.playing ? '⏸' : '▶') + '</button>' +
         '<button class="btn big" data-m-ctl="next" aria-label="Next">⏭</button><button class="btn big" data-m-ctl="quieter" aria-label="Quieter">🔉</button><button class="btn big" data-m-ctl="louder" aria-label="Louder">🔊</button></div>' +
         '</div></div>';
-    } else h += '<div class="card"><div class="empty" style="padding:30px">Nothing is playing. Say “Hey Nova, play …” or search below.</div></div>';
-    if (sp.devices && sp.devices.length > 1) {
-      h += '<div class="card" style="margin-top:14px"><div class="sub" style="margin:0 0 8px">Play on</div><div class="row">' + sp.devices.map(function (d) {
-        return '<button class="btn' + (d.active ? ' primary' : '') + '" data-m-dev="' + esc(d.id) + '">' + esc(d.name) + '</button>';
-      }).join('') + '</div></div>';
-    }
-    h += '<div class="card" style="margin-top:14px"><div class="row"><input id="musicQ" class="search" placeholder="Song, artist or playlist…" autocomplete="off"><button class="btn primary" data-m-play>Play on Spotify</button></div></div>';
-    el.innerHTML = h;
+    } else h += '<div class="card"><div class="empty" style="padding:30px">Nothing is playing. Say “Hey Nova, play …” or pick something below.</div></div>';
+    return h;
   }
+  function drawNow() { var e = $('musicNow'); if (e) e.innerHTML = nowHtml(); }
+  function listHtml() {
+    var l = P.found || P.lib || [];
+    if (!l.length) return P.found ? '<div class="empty" style="padding:30px">Nothing found.</div>' : '';
+    return '<div class="sub" style="margin:16px 0 0">' + (P.found ? 'Tap to play' : 'Your playlists') + (P.found ? ' <button class="btn" data-m-lib>Back to your playlists</button>' : '') + '</div><div class="yt-grid sp-grid">' + l.map(function (x) {
+      return '<button class="yt-card" data-m-uri="' + esc(x.uri) + '">' + (x.art ? '<img loading="lazy" src="' + esc(x.art) + '" alt="">' : '<div class="noart"></div>') + '<div class="yt-t">' + esc(x.title) + '</div><div class="yt-c">' + esc(x.sub) + '</div></button>';
+    }).join('') + '</div>';
+  }
+  function drawList() { var e = $('musicList'); if (e) e.innerHTML = listHtml(); }
 
   // ---------- YouTube tab ----------
   function drawYoutube() {
@@ -86,10 +132,10 @@
     if (sp.signedIn) {
       h += '<div class="set-row"><div><b>Connected' + (sp.account ? ' as ' + esc(sp.account) : '') + '</b><div class="muted small">' + (sp.devices && sp.devices.length ? 'Plays on: ' + esc(sp.devices.map(function (d) { return d.name; }).join(', ')) : 'Open the Spotify app on this tablet once so it can be found.') + '</div></div><button class="btn danger" data-sp-out>Disconnect</button></div>';
     } else {
-      h += '<div class="sub">Say “Hey Nova, play …” and the hub plays it in the Spotify app on this tablet. Needs <b>Spotify Premium</b>, the <b>Spotify app</b> installed and signed in on the tablet, and a free Spotify developer app (a one-off, about 5 minutes on a computer).</div>' +
+      h += '<div class="sub">Say “Hey Nova, play …” and it plays right here in the hub, even while the tablet is pinned. Needs <b>Spotify Premium</b>, the <b>Spotify app</b> installed and signed in on the tablet, and a free Spotify developer app (a one-off, about 5 minutes on a computer).</div>' +
         (sp.configured ? '<div class="set-row"><div><b>Client ID saved</b><div class="muted small">' + (U.onTablet() ? 'Now sign in to finish.' : 'Now open Settings → Music on the tablet and sign in there.') + '</div></div>' + (U.onTablet() ? '<button class="btn primary" data-sp-in>Sign in with Spotify</button>' : '') + '</div>' : '') +
         U.how('spsetup', 'Setup steps', '<ol><li>On a computer go to <b>developer.spotify.com/dashboard</b> and log in with your Spotify account. Create app: name "Home hub", any description.</li>' +
-          '<li>Redirect URI: <b>' + esc(red) + '</b> (exactly this). Tick <b>Web API</b>, save.</li>' +
+          '<li>Redirect URI: <b>' + esc(red) + '</b> (exactly this). Tick <b>Web API</b> and <b>Web Playback SDK</b>, save.</li>' +
           '<li>Open the app\'s Settings and copy the <b>Client ID</b> (you don\'t need the secret). Paste it below.</li>' +
           '<li>On the tablet tap <b>Sign in with Spotify</b> and agree. Open the Spotify app once and sign in there too.</li></ol>', !sp.configured) +
         '<label class="block">Client ID<input id="spId" placeholder="32 letters and numbers" autocomplete="off" autocapitalize="off"></label>' +
@@ -154,6 +200,8 @@
   }
   window.addEventListener('load', function () {
     if (!window.HubApps) return;
+    // Ready to play in here: the hub's own Spotify page, at once. Otherwise the Spotify app.
+    HubApps.register('spotify', Object.assign({}, HubApps.tile('spotify'), { open: function () { HubApps.close(); if (M.spotify.here && U.onTablet()) U.go('music'); else HubApps.native('spotify'); } }));
     HubApps.register('netflix', { title: 'Netflix', icon: 'N', color: '#e50914', open: function () { HubApps.close(); tileOpen('netflix'); } });
     HubApps.register('speakers', { title: 'Speakers', icon: '🔊', color: '#607d8b', open: function () { HubApps.close(); document.getElementById('settingsBtn').click(); U.state.setTab = 'speakers'; U.renderSettings(); } });
   });
@@ -167,6 +215,7 @@
   function apply(v) {
     var prevId = M.youtube.current && M.youtube.current.id;
     M = v;
+    startPlayer();
     renderNowCard();
     var page = U.state.page;
     if (page === 'music' && !document.activeElement.matches('#musicQ')) drawMusic();
@@ -189,13 +238,15 @@
   }, 1000);
 
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-m-ctl],[data-m-play],[data-yt-search],[data-yt-id],[data-yt-stop],[data-m-close],[data-m-settings],[data-go-music-settings],[data-sp-in],[data-sp-out],[data-sp-save],[data-m-dev],[data-an-settings],[data-tv-app]');
+    var t = e.target.closest('[data-m-ctl],[data-m-find],[data-m-uri],[data-m-lib],[data-yt-search],[data-yt-id],[data-yt-stop],[data-m-close],[data-m-settings],[data-go-music-settings],[data-sp-in],[data-sp-out],[data-sp-save],[data-m-dev],[data-an-settings],[data-tv-app]');
     if (!t) return;
     if (t.hasAttribute('data-m-dev')) return call('device', { id: t.getAttribute('data-m-dev') }).then(function (r) { if (r && r.name) U.toast('Playing on ' + r.name); });
     if (t.hasAttribute('data-an-settings')) return openAndroid('/api/android/settings', { panel: t.getAttribute('data-an-settings') }, function () { if (window.fully && fully.startIntent) return fully.startIntent('intent:#Intent;action=android.settings.BLUETOOTH_SETTINGS;end'); throw new Error('x'); });
     if (t.hasAttribute('data-tv-app')) { var tp = t.getAttribute('data-tv-app').split('|'); return api('POST', '/api/devices/' + encodeURIComponent(tp[0]) + '/action', { action: 'app', value: tp[1] }).then(function () { U.toast('Opening ' + (APP_NAMES[tp[1]] || tp[1]) + ' on the TV…'); }, function (er) { U.toast(er.message, true); }); }
     if (t.hasAttribute('data-m-ctl')) return ctl(t.getAttribute('data-m-ctl'));
-    if (t.hasAttribute('data-m-play')) { var q = $('musicQ').value.trim(); if (q) call('play', { query: q, service: 'spotify' }).then(function () { U.toast('Starting…'); }); return; }
+    if (t.hasAttribute('data-m-find')) { P.q = $('musicQ').value.trim(); if (!P.q) return; $('musicQ').blur(); return api('POST', '/api/media/find', { query: P.q }).then(function (r) { P.found = r.items || []; drawList(); }, function (e) { U.toast(e.message, true); }); }
+    if (t.hasAttribute('data-m-lib')) { P.found = null; P.q = ''; $('musicQ').value = ''; return drawList(); }
+    if (t.hasAttribute('data-m-uri')) { t.style.opacity = '.5'; return call('play-uri', { uri: t.getAttribute('data-m-uri') }).then(function () { t.style.opacity = ''; $('pg-music').scrollTop = 0; }); }
     if (t.hasAttribute('data-yt-search')) { var yq = $('ytQ').value.trim(); if (yq) call('youtube-search', { query: yq }); return; }
     if (t.hasAttribute('data-yt-id')) return call('youtube-play', { id: t.getAttribute('data-yt-id') });
     if (t.hasAttribute('data-yt-stop')) return call('control', { action: 'youtube-stop' });
@@ -213,6 +264,6 @@
   document.addEventListener('keydown', function (e) {
     if (e.keyCode !== 13) return;
     if (e.target.id === 'ytQ') { var b = document.querySelector('[data-yt-search]'); if (b) b.click(); }
-    if (e.target.id === 'musicQ') { var p = document.querySelector('[data-m-play]'); if (p) p.click(); }
+    if (e.target.id === 'musicQ') { var p = document.querySelector('[data-m-find]'); if (p) p.click(); }
   });
 })();
