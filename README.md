@@ -36,7 +36,7 @@ The phone never dims at night and doesn't listen for "Hey Nova"; only the wall t
 ### Scene widget on your phone
 
 The Home app has a home-screen widget with up to four scenes, one tap each: long-press the phone's home screen →
-Widgets → **Home scenes**. Choose its scenes in Settings ⚙ → **Phone** → *Phone widget* (until you do, it shows the first
+Widgets → **Home scenes**. Choose its scenes in Settings ⚙ → More → **Your phone** → *Scenes widget for your phone* (until you do, it shows the first
 four). Tap the widget's title to reload it. A scene that switches someone's internet still needs the PIN, so run that one
 on the hub.
 
@@ -60,7 +60,7 @@ until then, and talking needs the Home app on the phone. Nothing is recorded. It
 
 When a text, WhatsApp, Messenger message or call comes in on your phone, a big card at the top of the hub shows who it's from
 for 10 seconds. Tap it to read the message, or swipe it away. Until it's tapped it shows only the sender ("Message from Mum · WhatsApp"),
-because everyone in the house can see the wall. Settings ⚙ → **Phone** lets you show the message too, or nothing, and *Quiet at night* hides them during
+because everyone in the house can see the wall. Settings ⚙ → More → **Your phone** lets you show the message too, or nothing, and *Quiet at night* hides them during
 the night dimming hours. Nothing is saved: the hub forgets them after two hours.
 
 **The Home app on the tablet:** the same app shows the hub full screen on the tablet itself, and opens the real YouTube, Spotify, Google,
@@ -79,7 +79,7 @@ and away from home when the app has the Tailscale address. Code: `core/phone.js`
 | Lights | **Twinkly** (only the Christmas tree strings, ticked in Settings ⚙ → Devices → Christmas tree), **Nanoleaf** (incl. effects), **Tapo bulbs and light strips**, Philips Hue, WiZ, LIFX, Govee*, Yeelight*, WLED, Shelly, Tasmota, TP-Link Kasa |
 | Plugs and switches | **Tapo plugs** (P100/P105/P110 with power use), TP-Link Kasa old and new (incl. power strips), Shelly, Tasmota, WiZ |
 | Heat pumps / air con | **Sensibo** (on/off, mode, temperature, fan, swing, "off in…" timer, room temperature and humidity; uses Sensibo's official online API with an API key) |
-| Fans / purifiers | **Dyson** Pure Cool, Hot+Cool, Humidify+Cool (on/off, speed 1–10, auto, swing, night mode). Sign in once with your MyDyson account (Settings → Dyson; Dyson emails a code), or type the Wi-Fi name and password from the sticker on the fan (most fans from before 2021; no account needed), then it is controlled locally. It lands in Valour's Room by itself |
+| Fans / purifiers | **Dyson** Pure Cool, Hot+Cool, Humidify+Cool (on/off, speed 1–10, auto, swing, night mode). Sign in once with your MyDyson account (Settings → Devices → Add a device → Connect an account → Dyson; Dyson emails a code), or type the Wi-Fi name and password from the sticker on the fan (most fans from before 2021; no account needed), then it is controlled locally. It lands in Valour's Room by itself |
 | Speakers | Sonos, Google/Nest speakers, Chromecast |
 | TVs | Samsung (2016+), LG webOS, Fire TV / Fire Stick, Roku and Roku TVs, Chromecast / Google TV |
 | Cameras | **Arlo** cameras and doorbell through Arlo's own page (Cameras tab), live video from any camera with RTSP: **Tapo**, Reolink, Eufy (RTSP on), Hikvision, Dahua/Amcrest, most ONVIF cameras |
@@ -242,14 +242,14 @@ main tablet does all the work, so it must be on. The exact address is in the hub
   the slideshow keeps going if the internet drops. (Google has no official way to read albums any more, so this reads the
   album's shared page: if Google changes that page, it may need an update.)
 - **Weather:** your Holman station sends its readings to Weather Underground, and the hub reads them from there.
-  Settings ⚙ → Home screen → Weather station: enter your **station ID** (wunderground.com → My Profile → My Devices,
+  Settings ⚙ → More → Connections → Weather station: enter your **station ID** (wunderground.com → My Profile → My Devices,
   e.g. `IWELLI123`) and your **API key** (wunderground.com → My Profile → API Keys; free for station owners, and the
   same key your TV uses works). It updates every 5 minutes and shows today's forecast too.
 - **Rooms:** the buttons follow your room list (Settings ⚙ → Devices → Rooms). Put a device in a room with its
   right-hand button → *Name and room*. Devices without a room are under **No room yet**.
 - **Moving widgets:** hold a widget on the home screen for half a second, drag it anywhere and let go: it stays there, and the
-  others don't move. Settings ⚙ → Widgets → **Put them back in rows** undoes it. (On a phone they stay in rows.)
-- **Night mode:** Settings ⚙ → Home screen → Night mode: when night starts and ends, and how dark the screen goes (on by
+  others don't move. Settings ⚙ → Home screen → Widgets → **Put them back in rows** undoes it. (On a phone they stay in rows.)
+- **Night mode:** Settings ⚙ → Home screen → Night mode and look: when night starts and ends, and how dark the screen goes (on by
   default, 10 pm to 7 am). Touch the screen to wake it; it dims again 2 minutes after the last touch. **See how it looks** shows
   it for ten seconds.
 
@@ -293,7 +293,7 @@ Google Tasks app (or in Gmail / Google Calendar → Tasks), and changes on eithe
 
 The **Email** page shows your Gmail inbox (read only: the hub can't send, delete or change anything). New mail pops up as a
 banner on the hub within a minute; tap it to read the message. For this, turn on the **Gmail API** in the same Google Cloud
-project, then Settings → Google → **Allow Gmail** (one extra sign-in) on the tablet.
+project, then Settings → More → Connections → Google → **Allow Gmail** (one extra sign-in) on the tablet.
 
 It needs your own free Google "app" so the hub can sign in. One-time setup, about 10 minutes, easiest on a computer:
 
@@ -306,7 +306,7 @@ It needs your own free Google "app" so the hub can sign in. One-time setup, abou
    **Publish app** → Confirm (it should say *In production*). Without that, Google logs the hub out every 7 days.
 5. Google Auth Platform → **Clients** → **Create client** (older screens: *Credentials → Create credentials → OAuth
    client ID*), type **Desktop app**, name "Home hub tablet" → Create. Copy the **Client ID** and **Client secret**.
-6. Paste both codes into the hub: easiest from the Mac itself. Open `http://<tablet-address>:8080` in its browser (the address is in Settings ⚙ → More → Use it from your phone), go to Settings ⚙ → Google, paste both and tap **Save codes**. Then, **on the tablet**, Settings ⚙ → Google → **Sign in with Google**. It opens a Chrome
+6. Paste both codes into the hub: easiest from the Mac itself. Open `http://<tablet-address>:8080` in its browser (the address is in Settings ⚙ → More → Use it from your phone), go to Settings ⚙ → Google, paste both and tap **Save codes**. Then, **on the tablet**, Settings ⚙ → More → Connections → Google → **Sign in with Google**. It opens a Chrome
    window (do this before pinning the tablet, or unpin it first: a pinned tablet can't open another window). Choose your account. Google warns *"Google hasn't verified
    this app"*: that's expected, because it's your own app. Tap **Advanced → Go to Home hub** and allow access. Chrome then
    shows *Signed in ✓*; switch back to the hub.
@@ -340,8 +340,8 @@ Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on
 - **Nanoleaf:** tap the tile, hold the power button on the Nanoleaf controller for 5–7 seconds until the lights flash, then tap **Pair**.
 - **Arlo:** nothing to set up in the hub. Tap **Cameras** and log in on Arlo's page once (see *Cameras and the doorbell*).
 - **Sensibo:** log in at home.sensibo.com, open the menu → **Account** → **API**, create a key and copy it.
-  Then Settings ⚙ → Devices → **Connect Sensibo** and paste it. Each Sensibo gets a tile under *Heating and cooling*.
-- **eero, Wi-Fi groups and internet blocking:** Settings ⚙ → Devices → **Connect eero**. Enter the email or phone number of your eero account, then the code eero sends you. Then go to **Wi-Fi groups** → **New group**, name it (e.g. "Sam"), tick their phone and Mac, and save. The group gets a tile under **Internet** in Rooms: tap it to switch their internet **off** or **on**. "Off" uses eero's pause: the devices stay on your Wi-Fi but can't reach the internet. This also goes through eero's cloud (no official API).
+  Then Settings ⚙ → Devices → Add a device → **Connect Sensibo** and paste it. Each Sensibo gets a tile under *Heating and cooling*.
+- **eero, Wi-Fi groups and internet blocking:** Settings ⚙ → Devices → Add a device → **Connect eero**. Enter the email or phone number of your eero account, then the code eero sends you. Then go to **Wi-Fi groups** → **New group**, name it (e.g. "Sam"), tick their phone and Mac, and save. The group gets a tile under **Internet** in Rooms: tap it to switch their internet **off** or **on**. "Off" uses eero's pause: the devices stay on your Wi-Fi but can't reach the internet. This also goes through eero's cloud (no official API).
   - **Schedules:** open a group's window (its right-hand button) → **Add a schedule**, e.g. internet off at 8pm Sunday to Thursday, and a second one to switch it back on at 7am.
   - **Keep the kids out:** set a Settings PIN (step 7). Then switching a group's internet on or off, and adding or changing its schedules, need the PIN. By voice, "pause the internet for Sam" still works (after a yes), and "unblock the PS5" or "turn Sam's internet back on" puts the PIN pad on the screen: it happens once the PIN is right, and not otherwise. Schedules still run by themselves.
   - The Profiles you made in the eero app are **not** shown, so you start from scratch. To show them as tiles too: Wi-Fi groups → **Show eero profiles too**. Hiding them changes nothing in the eero app.
@@ -364,7 +364,7 @@ Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on
 
 ## Automations: "when this happens, do that"
 
-Settings ⚙ → **Automations**. Give it a name, choose what starts it (*the doorbell rings*, *a camera sees motion*, *a device
+Settings ⚙ → Devices → **Automations**. Give it a name, choose what starts it (*the doorbell rings*, *a camera sees motion*, *a device
 turns on*, *a device turns off*) and what it does (*turn on*, *turn off*, *pause* a TV or speaker, or *run a scene*; add more
 steps with **+ Another step**). Tick *Only at night* to limit it to the night dimming hours. **Try it** runs the steps
 straight away. Each automation runs at most once a minute. Example: when the doorbell rings, turn on the porch light and
@@ -390,7 +390,7 @@ It also does several things at once ("living room lights to red at 10%"), later 
 - **Internet:** "block the PS5", "block the kids at 8pm", "what's blocked?", "unblock the Chromebook" (PIN pad). A console or phone can't be switched off from the hub; "turn off the PS5" stops its internet, and Nova says so.
 - **Several, all but one, for a while, every day:** "lamp off and heat pump on", "all the lights except the lamp", "heater on for 20 minutes", "turn off the lights every night at 10" (saved as a schedule).
 - **Calendar and shopping:** "add dentist on Friday at 3pm", "what's on tomorrow?", "do we need milk?", "take eggs off the list", "clear the shopping list" (asks first). With Gemini also "move the dentist to Monday" and "add a birthday every year".
-- **No false alarms:** when a speech key (Deepgram) is saved, "Hey Nova" makes no sound and lights nothing until a second listener has heard the name too. Settings → Assistant → **False alarms** lists each time she woke and what was said next.
+- **No false alarms:** when a speech key (Deepgram) is saved, "Hey Nova" makes no sound and lights nothing until a second listener has heard the name too. Settings → Nova → **False alarms** lists each time she woke and what was said next.
 - **Reminders and alarms:** "remind me to ring the bank tomorrow at 9", "put the bins out every Tuesday at 7pm" (start with "remind me to"), "wake me at 6:30 on weekdays". An alarm rings until you say "stop" or "snooze". They're listed under Schedules & scenes.
 - **Your day:** "good morning" (weather, calendar, reminders, emails), "good night" (runs a scene called Good night or Bedtime, or offers to turn off what's on), "is anything still on?"
 - **Email, messages, family:** "any new emails?", "read my messages", "tell everyone dinner is ready" (spoken on every open screen), "leave a note that dinner is in the oven".
@@ -410,7 +410,7 @@ A bubble at the bottom of the screen shows what it heard and what it did, and it
 - **It's free, private and works without the internet.** The speech recogniser (Vosk, by Alpha Cephei) runs inside
   the dashboard on the tablet. Your voice is never sent anywhere, and there's no account or API key.
   It only understands commands like the ones above, so it isn't a chatbot.
-- **Choose its name** in Settings ⚙ → Assistant. A name of two or three syllables that isn't an everyday word works
+- **Choose its name** in Settings ⚙ → Nova → Keys and set-up. A name of two or three syllables that isn't an everyday word works
   best: Nova, Jarvis, Bruno, Luna. If the recogniser doesn't know your name, it tells you so you can choose another.
 - **The speech model** (about 40 MB) is downloaded when you install. If that didn't work, press **Download** in
   Settings ⚙ → Assistant. It stays on the tablet.
