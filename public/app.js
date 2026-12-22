@@ -296,6 +296,10 @@
       if (!s.on) return 'Off';
       return 'On · ' + (s.auto ? 'Auto' : s.speed != null ? 'Speed ' + s.speed : '') + (s.oscillating ? ' · Swinging' : '') + (s.nightMode ? ' · Night' : '');
     }
+    if (d.kind === 'tv' && has(d, 'remote')) { // what's on comes first
+      if (!s.on) return 'Off';
+      return (s.nowPlaying || 'On') + (s.volume != null ? ' · Vol ' + s.volume : '');
+    }
     if (d.kind === 'speaker' || (d.kind === 'tv' && has(d, 'volume'))) {
       var parts = [s.playing ? 'Playing' : 'Paused'];
       if (s.nowPlaying) parts = [s.nowPlaying];
@@ -2342,7 +2346,7 @@
           .sort(function (a, b) { return (a.needs ? 1 : 0) - (b.needs ? 1 : 0) || (a.kind === 'light' ? 0 : 1) - (b.kind === 'light' ? 0 : 1); })[0];
       };
       var hit = find(re) || (m.or && find(new RegExp(m.or, 'i')));
-      if (hit) { used[hit.id] = 1; out.push({ d: hit, x: m.x, y: m.y, w: m.w, h: m.h, up: m.up, tile: m.tile, glow: m.glow, glow2: m.glow2, own: m.own }); }
+      if (hit) { used[hit.id] = 1; out.push({ d: hit, x: m.x, y: m.y, w: m.w, h: m.h, up: m.up, tile: m.tile, glow: m.glow, glow2: m.glow2, bulbs: m.bulbs, own: m.own }); }
     });
     return out;
   }
@@ -2369,7 +2373,7 @@
     if (!list.length) list = ['#ffd2a0'];
     var cs = list.length > 1 ? list : [list[0], list[0]], x0 = m.x - m.w / 2, s0 = ' style="opacity:' + (isOn(d) ? (s.brightness != null ? 0.6 + 0.4 * s.brightness / 100 : 1).toFixed(2) : 0) + ';background-image:url(';
     // On the walls the colours run into each other; on the panels and bulbs themselves each is its own colour.
-    var tree = m.glow2 && m.w <= 7, wall = tree ? [mixed(cs), mixed(cs)] : cs;
+    var tree = m.bulbs, wall = tree ? [mixed(cs), mixed(cs)] : cs;
     var h = '<i class="rv-glow"' + s0 + esc(m.glow) + '),linear-gradient(90deg,' + wall.map(function (c, i) { return esc(c) + ' ' + (x0 + m.w * i / (cs.length - 1)).toFixed(1) + '%'; }).join(',') + ')"></i>';
     if (m.glow2) {
       h += '<i class="rv-glow' + (tree ? ' bulbs' : '') + '"' + s0 + esc(m.glow2) + '),' + (tree ? bulbTile(cs) : 'repeating-linear-gradient(58deg,' + cs.map(function (c, i) { return esc(c) + ' ' + i * 21 + 'px,' + esc(c) + ' ' + (i + 1) * 21 + 'px'; }).join(',') + ')') + '"></i>';

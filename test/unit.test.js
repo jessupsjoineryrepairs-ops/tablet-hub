@@ -373,6 +373,22 @@ test('a TV with cast built in is shown once', () => {
   put('c3', { adapter: 'chromecast', kind: 'speaker', ip: '1.1.1.3', name: 'Kitchen speaker', room: 'Living room' });
   const hid = (id) => reg.publicView(reg.get(id)).hidden;
   assert.deepStrictEqual(['lg', 'c1', 'c2', 'c3'].map((x) => !!hid(x)), [false, true, true, false]);
+  reg.get('lg').state = { on: true, nowPlaying: 'Netflix' };
+  assert.strictEqual(reg.publicView(reg.get('lg')).state.nowPlaying, 'Netflix');
+  reg.get('c2').state = { playing: true, nowPlaying: 'YouTube – Carols' };
+  assert.strictEqual(reg.publicView(reg.get('lg')).state.nowPlaying, 'YouTube – Carols', 'the title comes from the cast copy');
   reg.get('lg').needs = 'pair';
   assert.ok(!hid('c1'), 'the TV itself is not set up: keep the one that works');
+});
+
+test('what a TV is showing', () => {
+  const lg = require('../adapters/lgtv').showing, fire = require('../adapters/firetv').showing;
+  assert.strictEqual(lg('netflix'), 'Netflix');
+  assert.strictEqual(lg('com.webos.app.hdmi1', [{ id: 'HDMI_1', label: 'PlayStation' }]), 'PlayStation');
+  assert.strictEqual(lg('com.webos.app.livetv'), 'Live TV');
+  assert.strictEqual(lg('com.webos.app.home'), null);
+  const out = 'mWakefulness=Awake\n  mCurrentFocus=Window{1a u0 com.netflix.ninja/com.netflix.ninja.MainActivity}\n';
+  assert.strictEqual(fire(out), 'Netflix');
+  assert.strictEqual(fire(out + '  package=com.netflix.ninja\n  state=PlaybackState {state=3, position=1}\n  metadata: size=5, description=The Crown, null, null'), 'Netflix – The Crown');
+  assert.strictEqual(fire(out + '  package=com.netflix.ninja\n  state=PlaybackState {state=2, position=1}\n  metadata: size=5, description=The Crown, null, null'), 'Netflix', 'paused: the app only');
 });
