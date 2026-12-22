@@ -852,6 +852,23 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     }
     assert.ok((await j('POST', '/api/schedules/' + bed.id + '/delete', null, tn)).ok);
     assert.ok((await j('POST', '/api/scenes/' + night.id + '/delete', null, tn)).ok);
+    // A device never seen before (or a phone with a new private address) is blocked until it's allowed with the PIN; the hub's own tablet never is
+    const wasThere = ec.length, look = () => act('eero-account', 'sync');
+    await look();
+    const newOne = (n, ip) => Object.assign({}, ec[0], { url: '/2.2/networks/1/devices/n' + n, mac: 'da:00:00:00:00:0' + n, nickname: null, hostname: 'New-' + n, paused: false, connected: true, ip });
+    ec.push(newOne(1, '10.9.9.1'), newOne(2, '127.0.0.1'));
+    await look();
+    assert.deepStrictEqual(ec.slice(wasThere).map((c) => c.paused), [true, false]);
+    const held = () => j('GET', '/api/state').then((x) => x.devices.find((d) => d.id === 'eero-account').state.clients.filter((c) => c.isNew).map((c) => c.name));
+    assert.deepStrictEqual(await held(), ['New-1']);
+    assert.strictEqual((await act('eero-account', 'pauseClient', { mac: 'da:00:00:00:00:01', paused: false })).status, 403);
+    assert.strictEqual((await act('eero-account', 'guardNew', false)).status, 403, 'switching it off needs the PIN');
+    const tk = (await j('POST', '/api/pin/unlock', { pin: '2468' })).token;
+    r = await j('POST', '/api/devices/eero-account/action', { action: 'pauseClient', value: { mac: 'da:00:00:00:00:01', paused: false } }, tk);
+    assert.ok(r.ok, r.error);
+    await look();
+    assert.deepStrictEqual([ec[wasThere].paused, await held()], [false, []], 'allowed, and it stays allowed');
+    ec.splice(wasThere);
     // With the PIN it works (and schedules still run on their own)
     assert.ok((await j('POST', '/api/devices/' + sam.id + '/action', { action: 'power', value: true }, tn)).ok);
     assert.strictEqual(ec[0].paused, false);
