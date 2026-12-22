@@ -27,6 +27,10 @@ const { Timers } = require('./core/timers');
 const security = require('./core/security');
 const { Tree } = require('./core/tree');
 const { Fx } = require('./core/fx');
+const { Phone } = require('./core/phone');
+const { Rules } = require('./core/rules');
+const { Notes } = require('./core/notes');
+const { Backup } = require('./core/backup');
 
 // Never let one stray error take the hub down (this is a wall display). Registered first, so it also covers startup.
 process.on('uncaughtException', (e) => console.error('[error]', e));
@@ -46,7 +50,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'app.js', 'style.css', 'voice.js', 'nova-live.js', 'bedroom.html', 'bedroom.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'app.js', 'style.css', 'voice.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -89,6 +93,10 @@ safely('twinkly cleanup', () => { for (const d of registry.list()) if (d.adapter
 registry.tree = new Tree(registry, adapters);
 registry.fx = new Fx(registry, registry.tree);
 const automation = new Automation(registry);
+const rules = new Rules(store, registry, automation); // "when this happens, do that" (core/rules.js)
+const notes = new Notes(store); // the family message board
+const backup = new Backup(store); // a copy of the settings every night, the newest 7 kept (core/backup.js)
+if (!BOOT_CHECK) backup.start();
 const weather = new Weather();
 const live = new Live(registry);
 live.on('change', (v) => broadcast('live', v));
@@ -103,8 +111,8 @@ function ring(id, test) {
 for (const name of Object.keys(adapters)) {
   const ev = adapters[name].events;
   if (!ev) continue;
-  ev.on('doorbell', (id) => ring(id));
-  ev.on('motion', (id) => broadcast('motion', { id, at: Date.now() }));
+  ev.on('doorbell', (id) => { ring(id); rules.trigger('doorbell', id); });
+  ev.on('motion', (id) => { broadcast('motion', { id, at: Date.now() }); rules.trigger('motion', id); });
 }
 const photos = new Photos();
 const google = new Google(PUBLIC_PORT);
@@ -137,6 +145,7 @@ adapters.arlo.fetchCode = async (sinceMs) => {
   return null;
 };
 const timers = new Timers();
+const phone = new Phone(store); // messages and calls from the phone app
 const assistant = new Assistant(registry, automation, google, weather, timers);
 const voice = new Voice(registry, automation, google, weather, timers);
 const media = new Media(PUBLIC_PORT);
@@ -166,13 +175,18 @@ function broadcast(event, data) {
     res.write(small);
   }
 }
-registry.on('change', (dev) => broadcast('device', registry.publicView(dev)));
+registry.on('change', (dev) => { broadcast('device', registry.publicView(dev)); rules.deviceChanged(dev); });
+rules.on('change', (l) => broadcast('rules', l));
+rules.on('ran', (r) => broadcast('ruleRan', r));
+notes.on('change', (l) => broadcast('notes', l));
 registry.on('remove', (id) => broadcast('remove', { id }));
 automation.on('change', (a) => broadcast('automation', a));
 weather.on('change', (w) => broadcast('weather', w));
 photos.on('change', (p) => broadcast('photos', p));
 google.on('change', (g) => broadcast('google', g));
 google.on('mail-new', (m) => broadcast('mail', m));
+phone.on('notice', (n) => broadcast('phoneNotice', n));
+phone.on('change', (v) => broadcast('phone', v));
 voice.on('said', (v) => broadcast('voice', v));
 media.on('change', (v) => broadcast('media', v));
 media.on('show', (page) => broadcast('mediaShow', { page }));
@@ -281,7 +295,7 @@ function snapshotState() {
   return {
     version: VERSION, build: BUILD, devices: registry.list().map((d) => registry.publicView(d)),
     rooms: db.rooms, settings: db.settings, scan: scanState,
-    timers: timers.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
+    timers: timers.list(), phone: phone.view(), rules: rules.list(), notes: notes.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
     live: live.view(), security: { pin: security.hasPin() },
     weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(), media: media.view(),
     treeStatus: registry.tree ? registry.tree.status : null,
@@ -300,7 +314,7 @@ const APP_PACKAGES = {
 };
 
 // The websites of those apps: shown inside the hub when the site allows it.
-const APP_SITES = { maps: 'https://www.google.com/maps', metservice: 'https://www.metservice.com', google: 'https://www.google.com/webhp?igu=1', youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', netflix: 'https://www.netflix.com' };
+const APP_SITES = { maps: 'https://maps.google.com/maps?output=embed&q=New%20Zealand', metservice: 'https://www.metservice.com', google: 'https://www.google.com/webhp?igu=1', youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', netflix: 'https://www.netflix.com' };
 
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
@@ -368,6 +382,49 @@ const server = http.createServer(async (req, res) => {
       })();
       return send(res, 200, KEEPER);
     }
+    // Settings backups. Listing and making a copy are open; downloading or restoring one needs the Settings PIN (if set),
+    // because a copy holds the hub's keys and sign-ins.
+    if (p === '/api/backups' && req.method === 'GET') return send(res, 200, { ok: true, backups: backup.list() });
+    if (p === '/api/backups/now' && req.method === 'POST') { try { backup.make(); return send(res, 200, { ok: true, backups: backup.list() }); } catch (e) { return send(res, 500, { ok: false, error: e.message }); } }
+    if ((p === '/api/backups/download' || p === '/api/backups/restore') && req.method === 'POST') {
+      const body = await readBody(req);
+      if (!security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true });
+      try {
+        // Without a PIN anyone on the Wi-Fi could fetch every key and sign-in, so a download needs one to be set.
+        if (p === '/api/backups/download' && !security.hasPin()) return send(res, 400, { ok: false, error: 'Set a PIN first (Settings → Kids\' internet): the copy holds your keys and sign-ins.' });
+        if (p === '/api/backups/download') return send(res, 200, { ok: true, name: String(body.name), content: backup.read(String(body.name || '')) });
+        backup.restore(String(body.name || ''));
+        store.reload();
+        console.log('[backup] restored ' + body.name + ', restarting');
+        send(res, 200, { ok: true });
+        setTimeout(() => process.exit(0), 300); // the start script brings it straight back with the restored settings
+        return;
+      } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    // Automations ("when this happens, do that") and the family message board.
+    // One that switches someone's internet needs the PIN, like the internet tile itself.
+    const ruleLocked = (r) => !security.allowed(req) && (Array.isArray(r && r.do) ? r.do : []).some((st) => {
+      if (!st) return false;
+      const steps = st.type === 'scene' ? ((automation.scene(st.id) || {}).actions || []) : [{ deviceId: st.id, action: 'power', value: st.type === 'on' }];
+      return steps.some((x) => { const d = registry.get(x.deviceId); return !!d && (d.kind === 'internet' || (d.adapter === 'eero' && x.action === 'pauseClient')); });
+    });
+    const lockedAnswer = { ok: false, error: 'locked', locked: true, why: 'internet' };
+    if (p === '/api/rules' && req.method === 'POST') { const body = await readBody(req); if (ruleLocked(body) || ruleLocked(rules.list().find((x) => x.id === body.id))) return send(res, 403, lockedAnswer); try { return send(res, 200, { ok: true, rule: rules.save(body), rules: rules.list() }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
+    if (p === '/api/rules/remove' && req.method === 'POST') { const body = await readBody(req); if (ruleLocked(rules.list().find((x) => x.id === String(body.id || '')))) return send(res, 403, lockedAnswer); rules.remove(String(body.id || '')); return send(res, 200, { ok: true, rules: rules.list() }); }
+    if (p === '/api/rules/test' && req.method === 'POST') {
+      const body = await readBody(req); const r = rules.list().find((x) => x.id === String(body.id || ''));
+      if (!r) return send(res, 404, { ok: false, error: 'No such automation' });
+      if (ruleLocked(r)) return send(res, 403, lockedAnswer);
+      return send(res, 200, { ok: true, failed: await rules.run(r) });
+    }
+    if (p === '/api/notes' && req.method === 'POST') { const body = await readBody(req); try { notes.add(body); return send(res, 200, { ok: true, notes: notes.list() }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
+    if (p === '/api/notes/remove' && req.method === 'POST') { const body = await readBody(req); notes.remove(String(body.id || '')); return send(res, 200, { ok: true, notes: notes.list() }); }
+    // Messages and calls from the phone app (see core/phone.js). The wall shows the sender, or nothing, unless chosen otherwise.
+    if (p === '/api/phone/notice' && req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: true, result: phone.accept(body) }); }
+    if (p === '/api/phone' && req.method === 'GET') return send(res, 200, phone.view());
+    if (p === '/api/phone/settings' && req.method === 'POST') { const body = await readBody(req); return send(res, 200, phone.setSettings(body)); }
+    if (p === '/api/phone/widget' && req.method === 'GET') return send(res, 200, { scenes: phone.widgetScenes(automation.list().scenes) }); // the phone's home-screen widget
+    if (p === '/api/phone/clear' && req.method === 'POST') { phone.clear(); return send(res, 200, phone.view()); }
     if (p === '/api/timers/cancel' && req.method === 'POST') {
       const body = await readBody(req);
       timers.cancel(String(body.id || 'all'));
@@ -634,6 +691,51 @@ const server = http.createServer(async (req, res) => {
         await new Promise((ok, bad) => { req.on('data', (c) => { size += c.length; if (size > 6e6) { bad(new Error('That photo is too big')); req.destroy(); } else chunks.push(c); }); req.on('end', ok); req.on('error', bad); });
         return send(res, 200, { ok: true, count: photos.addLocal(Buffer.concat(chunks)) });
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    // Room photos: your own photo of a room, with the lights marked on it; each light glows on the photo when it's on.
+    // Kept in settings.roomViews[room] = { photo, spots: { deviceId: [x%, y%] } }; the photo file goes in data/roomphotos.
+    if (p === '/api/rooms/photo' && req.method === 'POST') {
+      try {
+        const room = String(u.searchParams.get('room') || '').slice(0, 40);
+        if (!room) throw new Error('Which room?');
+        const chunks = []; let size = 0;
+        await new Promise((ok, bad) => { req.on('data', (c) => { size += c.length; if (size > 6e6) { bad(new Error('That photo is too big')); req.destroy(); } else chunks.push(c); }); req.on('end', ok); req.on('error', bad); });
+        const buf = Buffer.concat(chunks);
+        if (!(buf[0] === 0xff && buf[1] === 0xd8)) throw new Error('That isn\'t a JPEG photo');
+        const key = require('crypto').createHash('sha1').update(room).digest('hex').slice(0, 16);
+        const dir = path.join(path.dirname(store.FILE), 'roomphotos');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, key + '.jpg'), buf);
+        const db = store.load(), rv = db.settings.roomViews = db.settings.roomViews || {};
+        rv[room] = Object.assign({ spots: {} }, rv[room], { photo: '/roomphoto/' + key + '.jpg?v=' + Date.now() });
+        backup.mirror(); // a copy for Syncthing, if the HomeHub folder is set up
+        store.save(); broadcast('settings', { settings: db.settings, rooms: db.rooms });
+        return send(res, 200, { ok: true, view: rv[room] });
+      } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    if ((p === '/api/rooms/spot' || p === '/api/rooms/photo/remove') && req.method === 'POST') {
+      const body = await readBody(req);
+      const room = String(body.room || '').slice(0, 40), db = store.load(), rv = db.settings.roomViews = db.settings.roomViews || {};
+      if (!rv[room]) return send(res, 400, { ok: false, error: 'Add a photo of this room first' });
+      if (p === '/api/rooms/photo/remove') {
+        try { fs.unlinkSync(path.join(path.dirname(store.FILE), 'roomphotos', require('crypto').createHash('sha1').update(room).digest('hex').slice(0, 16) + '.jpg')); } catch (e) { /* already gone */ }
+        delete rv[room];
+      } else {
+        const id = String(body.deviceId || '').slice(0, 120), x = Number(body.x), y = Number(body.y);
+        rv[room].spots = rv[room].spots || {};
+        if (body.x == null || isNaN(x) || isNaN(y)) delete rv[room].spots[id];
+        else rv[room].spots[id] = [Math.max(0, Math.min(100, Math.round(x * 10) / 10)), Math.max(0, Math.min(100, Math.round(y * 10) / 10))];
+      }
+      store.save(); broadcast('settings', { settings: db.settings, rooms: db.rooms });
+      return send(res, 200, { ok: true, view: rv[room] || null });
+    }
+    m = /^\/roomphoto\/([a-f0-9]{16})\.jpg$/.exec(p);
+    if (m && req.method === 'GET') {
+      return fs.readFile(path.join(path.dirname(store.FILE), 'roomphotos', m[1] + '.jpg'), (err, data) => {
+        if (err) { res.writeHead(404); return res.end(); }
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'max-age=31536000' });
+        res.end(data);
+      });
     }
     if (p === '/api/weather/history') return send(res, 200, weather.historyView());
     m = /^\/api\/photos\/(add|remove|settings|sync)$/.exec(p);

@@ -8,11 +8,12 @@
   var registry = {};
   var order = ['youtube', 'spotify', 'google', 'maps', 'metservice', 'netflix', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
   var BUILTIN = {
-    // Every tile opens the real Android app (the hub's own YouTube/Music pages are still in the main menu).
-    youtube: { site: 'youtube', title: 'YouTube', icon: '▶', color: '#e53935', open: function () { launch('youtube'); } },
-    spotify: { site: 'spotify', title: 'Music', icon: '♫', color: '#1db954', open: function () { launch('spotify'); } },
+    // Tiles stay inside the hub where they can: YouTube and Music open the hub's own pages, Google and Maps open inside the
+    // hub when Google allows it. Netflix (and anything a site won't let be shown in a page) opens the real Android app.
+    youtube: { site: 'youtube', title: 'YouTube', icon: '▶', color: '#e53935', open: function () { close(); if (!hubPage('youtube')) launch('youtube'); } },
+    spotify: { site: 'spotify', title: 'Music', icon: '♫', color: '#1db954', open: function () { close(); if (!hubPage('music')) launch('spotify'); } },
     google: { site: 'google', title: 'Google', icon: 'G', color: '#4285f4', open: function () { launch('google'); } },
-    maps: { site: 'maps', title: 'Maps', icon: '⌖', color: '#34a853', open: function () { launch('maps'); } },
+    maps: { site: 'maps', title: 'Maps', icon: '⌖', color: '#34a853', open: function () { mapsInHub(); } },
     metservice: { site: 'metservice', title: 'MetService', icon: '☁', color: '#0072bc', open: function () { launch('metservice'); } },
     netflix: { site: 'netflix', title: 'Netflix', icon: 'N', color: '#e50914', open: function () { launch('netflix'); } },
     calc: { title: 'Calculator', icon: '＝', color: '#546e7a', open: function () { app('Calculator', calcHtml(), calcInit); } },
@@ -56,6 +57,25 @@
     app(title, '<iframe class="app-frame" src="' + esc(url) + '" allow="geolocation; fullscreen; autoplay" referrerpolicy="no-referrer"></iframe>', null, 'web');
     var bar = view.querySelector('.app-bar');
     if (bar) bar.querySelector('.app-close').textContent = '← Back to Home';
+  }
+  // Google Maps inside the hub: Google's embeddable map with a search box. Falls back to the Maps app if Google won't allow it.
+  function mapsInHub() {
+    close();
+    fetch('/api/app/frameable?id=maps').then(function (r) { return r.json(); }).then(function (j) {
+      if (!j || !j.frame) return nativeLaunch('maps');
+      var q = (function () { try { return localStorage.getItem('hubMapsQ') || ''; } catch (e) { return ''; } })() || 'New Zealand';
+      var src = function (x) { return 'https://maps.google.com/maps?output=embed&q=' + encodeURIComponent(x); };
+      app('Maps', '<div class="maps-bar"><input id="mapsQ" placeholder="Search a place or address" value="' + esc(q) + '" enterkeyhint="search" autocomplete="off">' +
+        '<button class="btn" data-maps-go>Show</button><button class="btn" data-maps-app>Directions in the Maps app</button></div>' +
+        '<iframe class="app-frame maps-frame" id="mapsFrame" src="' + esc(src(q)) + '" allow="geolocation; fullscreen" referrerpolicy="no-referrer-when-downgrade"></iframe>', function () {
+        var go = function () { var v = document.getElementById('mapsQ').value.trim(); if (!v) return; try { localStorage.setItem('hubMapsQ', v); } catch (e) {} document.getElementById('mapsFrame').src = src(v); };
+        view.querySelector('[data-maps-go]').onclick = go;
+        document.getElementById('mapsQ').onkeydown = function (e) { if (e.key === 'Enter') go(); };
+        view.querySelector('[data-maps-app]').onclick = function () { nativeLaunch('maps'); };
+      }, 'web');
+      var bar = view.querySelector('.app-bar');
+      if (bar) bar.querySelector('.app-close').textContent = '← Back to Home';
+    }).catch(function () { nativeLaunch('maps'); });
   }
   function nativeLaunch(id) {
     var pkg = PACKAGES[id];

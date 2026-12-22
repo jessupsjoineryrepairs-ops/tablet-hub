@@ -27,7 +27,7 @@ import android.widget.TextView;
 
 /** Full-screen window onto the Home hub. No browser bars, works over plain http. */
 public class MainActivity extends Activity {
-    private static final String DEFAULT_URL = "http://192.168.4.79:8080";
+    static final String DEFAULT_URL = "http://192.168.4.79:8080";
     private WebView web;
     private SharedPreferences prefs;
     private PermissionRequest pendingMic;
@@ -68,6 +68,16 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         if (Build.VERSION.SDK_INT >= 29) s.setForceDark(WebSettings.FORCE_DARK_OFF);
+        // Lets the hub's Settings → Phone show whether this phone sends its messages, and open Android's switch for it.
+        web.addJavascriptInterface(new Object() {
+            @android.webkit.JavascriptInterface public boolean noticeAccess() {
+                String on = android.provider.Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+                return on != null && on.contains(getPackageName() + "/");
+            }
+            @android.webkit.JavascriptInterface public void openNoticeAccess() {
+                try { startActivity(new android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } catch (Exception ignored) { }
+            }
+        }, "HubApp");
         web.setWebViewClient(new WebViewClient() {
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                 if (r.isForMainFrame()) failOver("Can't reach the hub at " + cur + "\n\nCheck the phone is on your home Wi-Fi, or set the away address.");
@@ -81,6 +91,13 @@ public class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            // Lets a page pick or take a photo (Rooms → Room photo).
+            @Override public boolean onShowFileChooser(WebView v, android.webkit.ValueCallback<android.net.Uri[]> cb, FileChooserParams p) {
+                if (filePick != null) filePick.onReceiveValue(null);
+                filePick = cb;
+                try { startActivityForResult(p.createIntent(), 7); } catch (Exception e) { filePick = null; return false; }
+                return true;
+            }
             @Override public void onPermissionRequest(final PermissionRequest r) {
                 if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     pendingMic = r; requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 1);
@@ -130,11 +147,18 @@ public class MainActivity extends Activity {
             .setPositiveButton("Save", (d, w) -> {
                 prefs.edit().putString("url", fix(home.getText().toString())).putString("away", fix(awayIn.getText().toString())).apply();
                 load();
+                SceneWidget.refresh(this, null); // the widget uses the same addresses
             })
             .setNegativeButton("Cancel", null).show();
     }
 
     private String fix(String u) { u = u.trim(); if (u.isEmpty()) return u; return u.startsWith("http") ? u : "http://" + u; }
+
+    private android.webkit.ValueCallback<android.net.Uri[]> filePick;
+    @Override protected void onActivityResult(int code, int result, android.content.Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code == 7 && filePick != null) { filePick.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data)); filePick = null; }
+    }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] g) {
         if (pendingMic != null) { if (g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED) pendingMic.grant(pendingMic.getResources()); else pendingMic.deny(); pendingMic = null; }
@@ -148,5 +172,5 @@ public class MainActivity extends Activity {
 
     @Override public void onBackPressed() { if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
     @Override protected void onPause() { super.onPause(); web.onPause(); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); SceneWidget.refresh(this, null); } // picks up scene changes
 }

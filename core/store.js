@@ -71,4 +71,10 @@ function flush() {
   if (data) saveNow();
 }
 
-module.exports = { load, save, flush, FILE };
+// Forget what's in memory and read the file again on next use (after a backup is restored), without saving first.
+function reload() {
+  clearTimeout(saveTimer);
+  data = null;
+}
+
+module.exports = { load, save, flush, reload, FILE };
