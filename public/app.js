@@ -1653,9 +1653,11 @@
     closeMenu();
     if (w === 'fullscreen') toggleFullscreen();
     else if (w === 'settings') openSettings();
+    else if (w === 'photos') $('photoPick').click(); // the phone's (or tablet's) own photos
     else if (w === 'schedules') openAutomation();
     else { state.room = null; go(w); }
   });
+  $('photoPick').addEventListener('change', function () { var l = Array.prototype.slice.call(this.files || []); this.value = ''; uploadPhotos(l); });
   $('menuGrip').addEventListener('click', openMenu);
   $('menuBtn').addEventListener('click', openMenu);
   // Hide Chrome's and Android's bars. The Fullscreen API works over plain http; the first tap turns it on. The wall tablet does it
@@ -2011,6 +2013,7 @@
   function uploadPhotos(files) {
     files = files.filter(function (f) { return /^image\//.test(f.type) || /\.(jpe?g|png|heic|webp)$/i.test(f.name); });
     if (!files.length) return;
+    toast('Sending ' + files.length + (files.length === 1 ? ' photo' : ' photos') + ' to the hub…');
     var done = 0, failed = 0, i = 0, say = function () { state.photoUpMsg = ' Sending ' + (done + failed) + ' of ' + files.length + (failed ? ' (' + failed + ' skipped)' : '') + '…'; var el = $('photoUpStatus'); if (el) el.textContent = state.photoUpMsg; };
     say();
     function one(f) {
@@ -2027,7 +2030,8 @@
     function worker() { if (i >= files.length) return Promise.resolve(); return one(files[i++]).then(worker); }
     Promise.all([worker(), worker(), worker()]).then(function () {
       state.photoUpMsg = '';
-      toast(done + ' photos added' + (failed ? ', ' + failed + ' couldn\'t be read' : '') + '.', !done);
+      if ($('photoUpStatus')) $('photoUpStatus').textContent = '';
+      toast(done + (done === 1 ? ' photo added' : ' photos added') + (failed ? ', ' + failed + ' couldn\'t be read' : '') + '.', !done);
     });
   }
   function startPhotos() {
@@ -4168,10 +4172,10 @@
             '<button class="btn danger" data-photo-rm="' + esc(a.id) + '">Remove</button></div>';
         }).join('') +
         '<div class="shop-add" style="margin-top:12px"><input id="albumLink" placeholder="https://photos.app.goo.gl/…" autocomplete="off" autocapitalize="off"><button class="btn primary" data-photo-add>Add album</button></div>' +
-        '<div class="row"><button class="btn" data-photo-upload>Add photos from this device</button><span id="photoUpStatus" class="muted small">' + esc(state.photoUpMsg || '') + '</span><input id="photoFiles" type="file" accept="image/*" multiple class="hidden"></div>' +
+        '<div class="row"><button class="btn" data-photo-upload>' + (onTablet() ? 'Add photos from this tablet' : 'Add photos from this phone or computer') + '</button><span id="photoUpStatus" class="muted small">' + esc(state.photoUpMsg || '') + '</span><input id="photoFiles" type="file" accept="image/*" multiple class="hidden"></div>' +
         '<label class="block">Change photo every<select id="photoSecs">' + [[10, '10 seconds'], [20, '20 seconds'], [30, '30 seconds'], [60, 'minute'], [300, '5 minutes']].map(function (x) { return opt(x[0], x[1], P.seconds); }).join('') + '</select></label>';
       var wxOk = !!(w.data && !w.error);
-      h += '<h3>Weather station</h3>' +
+      h += '<h3' + adv(W.hasKey && W.stationId) + '>Weather station</h3>' + // set up once, then out of the way
         (wxOk ? '<div class="set-row"><div><b>' + esc(w.data.station) + '</b><div class="muted small">' + esc(Math.round(w.data.temp)) + esc(w.data.units.temp) + ' now, shown on the home screen</div></div><span class="chip ok">connected</span></div>' : '') +
         (w.error ? '<div class="error">✗ ' + esc(w.error) + '</div>' : W.hasKey && W.stationId && !wxOk ? '<div class="sub">Saved. Waiting for the first reading…</div>' : '') +
         how('wxfields', wxOk ? 'Change station or units' : 'Connect your station',
@@ -4758,9 +4762,16 @@
   }
   setInterval(checkBuild, 10000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) checkBuild(); });
+  // A phone that was asleep often holds a dead connection: start a fresh one straight away, so what's on screen is right.
+  var liveEs = null, hidAt = 0;
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { hidAt = Date.now(); return; }
+    if (hidAt && Date.now() - hidAt > 10000 && liveEs && !isWall()) { liveEs.close(); connect(); }
+    hidAt = 0;
+  });
   function connect() {
     var es = new EventSource('/api/events');
-    window.__hubEs = es; (window.__hubOn || []).forEach(function (x) { on(es, x[0], x[1]); }); window.__hubOn = [];
+    window.__hubEs = es; (window.__hubOn || []).forEach(function (x) { on(es, x[0], x[1]); }); // kept, so a new connection gets them too
     // After an update the hub restarts with new screens: reload to show them (and fetch everything again).
     on(es, 'hello', function (h) { if (state.build && h.build && h.build !== state.build) safeReload(); else if (state.build) load(); });
     on(es, 'timers', function (l) { state.timers = l; renderTimers(); });
@@ -4815,6 +4826,7 @@
       if (state.page === 'cameras' && d && isBattery(d) && canLive(d)) arloGoLive(m.id, 2 * 60000);
     });
     es.onopen = function () { load(); }; // catch up after the server restarts
+    liveEs = es;
   }
 
   // Bridge for media.js (Spotify and YouTube)
@@ -4823,7 +4835,7 @@
     act: act, slideSend: slideSend, COLORS: COLORS,
     addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },
     addSettingsTab: function (name, label, draw) { SET_TABS.splice(SET_TABS.length - 1, 0, [name, label]); EXTRA_SET[name] = draw; },
-    on: function (name, fn) { if (window.__hubEs) on(window.__hubEs, name, fn); else (window.__hubOn = window.__hubOn || []).push([name, fn]); },
+    on: function (name, fn) { (window.__hubOn = window.__hubOn || []).push([name, fn]); if (window.__hubEs) on(window.__hubEs, name, fn); },
   };
   // Phone: installable app (needs HTTPS or localhost for the service worker) and shortcut links like /?go=cameras.
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(function () {});

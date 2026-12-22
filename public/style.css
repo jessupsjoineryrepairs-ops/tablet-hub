@@ -1807,3 +1807,6 @@ body:has(.sheet:not(.hidden)) .drawer-grip, body:has(#settings:not(.hidden)) .me
   #setTabs { flex-direction: row; overflow-x: auto; padding: 0 0 10px; margin: 0 -16px; padding-left: 16px; } #setTabs button { font-size: 15px; padding: 10px 14px; }
   #setBody { grid-column: 1; grid-row: 3; padding: 0 0 50px; }
 }
+.menu-card { background: linear-gradient(180deg, #17174a, #0c1036); }
+body.night .menu-card { background: linear-gradient(180deg, #17174a, #0c1036); }
+body:not(.night) .menu-card { background: #f4f5fb; }
