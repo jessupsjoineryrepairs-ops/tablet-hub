@@ -383,8 +383,8 @@
     if (!cl.length) return '';
     var d = cl.filter(function (x) { return x.id === state.climPick; })[0] || cl.filter(isOn)[0] || cl[0], s = d.state, cm = ((d.info && d.info.modes) || {})[s.mode] || {}, unit = '°' + (s.temperatureUnit || 'C');
     return '<div class="gcard hdial">' + (cl.length > 1 ? '<div class="hpick">' + cl.map(function (x) { return '<button class="' + (x.id === d.id ? 'sel' : '') + '" data-clm-pick="' + esc(x.id) + '">' + esc(x.name) + '</button>'; }).join('') + '</div>' : '<div class="gt">' + esc(d.name) + '</div>') +
-      dialHtml(s.targetTemperature, cm.temps, unit, s.roomTemperature).replace(/data-act="clmTemp"/g, 'data-clm="' + esc(d.id) + '" data-act="clmTemp"') +
-      '<div class="hmode">' + (isOn(d) ? esc(cm.name || s.modeName || s.mode || 'On') : 'Off') + '</div></div>';
+      '<div class="dial-fit' + (isOn(d) ? ' on' : '') + '">' + dialHtml(s.targetTemperature, cm.temps, unit, s.roomTemperature, isOn(d) ? cm.name || s.modeName || s.mode || 'On' : 'Off').replace(/data-act="clmTemp"/g, 'data-clm="' + esc(d.id) + '" data-act="clmTemp"') +
+      '</div></div>';
   }
   function roomSideHtml(r) {
     if ((roomView(r) || {}).photo) return heroDialHtml(r); // the photo has the lights on it already
@@ -891,7 +891,7 @@
 
   // ---------- Heat pump (Sensibo) ----------
   // Dial gauge: a 270-degree arc with tick marks, the target in the middle and − / + underneath.
-  function dialHtml(val, temps, unit, room) {
+  function dialHtml(val, temps, unit, room, mode) { // mode: an extra line in the middle ("Off", "Cool")
     var nums = (temps || []).map(Number).filter(function (x) { return !isNaN(x); });
     var lo = nums.length ? Math.min.apply(null, nums) : 16, hi = nums.length ? Math.max.apply(null, nums) : 30;
     var f = val == null || hi === lo ? 0 : Math.max(0, Math.min(1, (val - lo) / (hi - lo)));
@@ -904,7 +904,7 @@
     return '<div class="dial"><svg viewBox="0 0 240 230"><defs><linearGradient id="dg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#34d399"/><stop offset=".5" stop-color="#6d5ef0"/><stop offset="1" stop-color="#b86cf5"/></linearGradient></defs>' +
       ticks + '<path d="' + arc(135, 405, R) + '" class="dial-track"/>' + (f > 0.01 ? '<path d="' + arc(135, end, R) + '" class="dial-val"/>' : '') +
       '<circle cx="' + kp[0].toFixed(1) + '" cy="' + kp[1].toFixed(1) + '" r="7" class="dial-knob"/></svg>' +
-      '<div class="dial-mid"><b>' + (val != null ? val : '–') + '<small>' + esc(unit) + '</small></b>' + (room != null ? '<span>Room ' + esc(room) + esc(unit) + '</span>' : '') + '</div>' +
+      '<div class="dial-mid"><b>' + (val != null ? val : '–') + '<small>' + esc(unit) + '</small></b>' + (room != null ? '<span>Room ' + esc(room) + esc(unit) + '</span>' : '') + (mode ? '<span class="dial-mode">' + esc(mode) + '</span>' : '') + '</div>' +
       '<div class="dial-btns"><button class="btn" data-act="clmTemp" data-val="-1">−</button><button class="btn" data-act="clmTemp" data-val="1">+</button></div></div>';
   }
   function climateHtml(d) {
@@ -1784,36 +1784,56 @@
   }
   var RING_C = 2 * Math.PI * 44;
   function ringOffset(left, total) { return (RING_C * (1 - Math.max(0, Math.min(1, left / Math.max(1, total * 1000))))).toFixed(1); }
+  // A new timer fills the wall tablet's screen; "Hide" shrinks it to a ring in the corner, and tapping a ring makes it big again.
+  // Phones only show the ring until it's tapped. "Turn the TV off in 10 minutes" stays a ring: it's a plan, not a countdown to watch.
+  var tfPick = null, tfHidden = [];
+  try { tfHidden = JSON.parse(sessionStorage.getItem('hubTimerHide') || '[]'); } catch (e) {}
+  function hideTimers(ids) { tfHidden = ids; try { sessionStorage.setItem('hubTimerHide', JSON.stringify(ids)); } catch (e) {} }
+  function bigTimer() {
+    var list = state.timers || [], picked = list.filter(function (t) { return t.id === tfPick; })[0];
+    if (picked) return picked;
+    if (!isWall()) return null;
+    return list.filter(function (t) { return !t.action && tfHidden.indexOf(t.id) < 0; }).sort(function (a, b) { return a.endsAt - b.endsAt; })[0] || null;
+  }
+  function timerRingHtml(t, big) {
+    var left = t.endsAt - Date.now(), total = t.seconds || 60, dash = 'cx="50" cy="50" r="44" transform="rotate(-90 50 50)" stroke-dasharray="' + RING_C.toFixed(1) + '" stroke-dashoffset="' + ringOffset(left, total) + '"';
+    return '<' + (big ? 'div' : 'button') + ' class="t-ring' + (big ? ' big' : '') + (left < 10000 ? ' soon' : '') + '"' + (big ? '' : ' data-timer-open="' + esc(t.id) + '" aria-label="Show this timer"') + ' data-t-end="' + t.endsAt + '" data-t-total="' + total + '">' +
+      '<svg viewBox="0 0 100 100"><defs><linearGradient id="tg' + (big ? 'b' : '') + esc(t.id) + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5cc8ff"/><stop offset=".5" stop-color="#8b7cff"/><stop offset="1" stop-color="#c77dff"/></linearGradient></defs>' +
+      '<circle class="tr-bg" cx="50" cy="50" r="44"></circle>' + (big ? '<circle class="tr-halo wide" ' + dash + '></circle><circle class="tr-halo" ' + dash + '></circle>' : '') +
+      '<circle class="tr-fg" style="stroke:url(#tg' + (big ? 'b' : '') + esc(t.id) + ')" ' + dash + '></circle></svg>' +
+      '<span class="tr-mid"><b' + (left >= 3600000 ? ' class="long"' : '') + '>' + fmtLeft(left) + '</b>' + (t.label ? '<span>' + esc(t.label) + '</span>' : '') + '</span></' + (big ? 'div' : 'button') + '>';
+  }
   function renderTimers() {
-    var el = $('timerDock'), list = state.timers || [];
-    if (!list.length) { el.className = 'timer-dock hidden'; el.innerHTML = ''; return; }
-    el.className = 'timer-dock';
-    el.innerHTML = list.map(function (t) {
-      var left = t.endsAt - Date.now();
-      return '<div class="t-ring' + (left < 10000 ? ' soon' : '') + '" data-timer-x="' + esc(t.id) + '" data-t-end="' + t.endsAt + '" data-t-total="' + (t.seconds || 60) + '">' +
-        '<svg viewBox="0 0 100 100"><circle class="tr-bg" cx="50" cy="50" r="44"></circle><circle class="tr-fg" cx="50" cy="50" r="44" transform="rotate(-90 50 50)" stroke-dasharray="' + RING_C.toFixed(1) + '" stroke-dashoffset="' + ringOffset(left, t.seconds || 60) + '"></circle></svg>' +
-        '<div class="tr-mid"><b>' + fmtLeft(left) + '</b>' + (t.label ? '<span>' + esc(t.label) + '</span>' : '') + '</div>' +
-        '</div>';
-    }).join('');
+    var el = $('timerDock'), full = $('timerFull'), list = state.timers || [], big = bigTimer(), rest = list.filter(function (t) { return t !== big; });
+    el.className = 'timer-dock' + (rest.length && !big ? '' : ' hidden');
+    el.innerHTML = big ? '' : rest.map(function (t) { return timerRingHtml(t); }).join('');
+    full.className = 'timer-full' + (big ? '' : ' hidden');
+    full.innerHTML = !big ? '' : '<div class="tf-glow"></div><div class="tf-said">' + (big.action ? 'Coming up' : 'Timer set') + '</div>' + timerRingHtml(big, true) +
+      (rest.length ? '<div class="tf-rest">' + rest.map(function (t) { return timerRingHtml(t); }).join('') + '</div>' : '') +
+      '<div class="tf-btns"><button class="btn big" data-timer-hide>Hide</button><button class="btn big" data-timer-x="' + esc(big.id) + '">Cancel timer</button></div>';
   }
   setInterval(function () {
-    var bs = $('timerDock').querySelectorAll('[data-t-end]');
+    var bs = document.querySelectorAll('#timerDock [data-t-end], #timerFull [data-t-end]');
     for (var i = 0; i < bs.length; i++) {
-      var left = Number(bs[i].getAttribute('data-t-end')) - Date.now();
-      bs[i].querySelector('b').textContent = fmtLeft(left);
-      bs[i].querySelector('.tr-fg').setAttribute('stroke-dashoffset', ringOffset(left, Number(bs[i].getAttribute('data-t-total'))));
+      var left = Number(bs[i].getAttribute('data-t-end')) - Date.now(), off = ringOffset(left, Number(bs[i].getAttribute('data-t-total'))), b = bs[i].querySelector('b');
+      b.textContent = fmtLeft(left); b.className = left >= 3600000 ? 'long' : '';
+      bs[i].querySelectorAll('.tr-fg, .tr-halo').forEach(function (c) { c.setAttribute('stroke-dashoffset', off); });
       bs[i].classList.toggle('soon', left < 10000);
     }
   }, 1000);
-  $('timerDock').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-timer-x]');
-    if (b) api('POST', '/api/timers/cancel', { id: b.getAttribute('data-timer-x') }).catch(function () {});
-  });
+  function timerTap(e) {
+    var x = e.target.closest('[data-timer-x]'), o = e.target.closest('[data-timer-open]');
+    if (x) return api('POST', '/api/timers/cancel', { id: x.getAttribute('data-timer-x') }).catch(function () {});
+    if (o) { tfPick = o.getAttribute('data-timer-open'); hideTimers(tfHidden.filter(function (id) { return id !== tfPick; })); return renderTimers(); }
+    if (e.target.closest('[data-timer-hide]')) { tfPick = null; hideTimers((state.timers || []).map(function (t) { return t.id; })); renderTimers(); }
+  }
+  $('timerDock').addEventListener('click', timerTap);
+  $('timerFull').addEventListener('click', timerTap);
   function timerRang(t) {
     timerAlert = t;
     wakeUp();
     $('timerDone').className = 'timer-done';
-    $('timerDone').innerHTML = '<h2>' + (t.label ? esc(t.label) + ' timer' : 'Timer') + ' done</h2><div>' + esc(t.said) + '</div><button class="btn primary big" data-timer-ok>Stop</button>';
+    $('timerDone').innerHTML = '<div class="tf-glow"></div><h2>' + (t.label ? esc(t.label) + ' timer' : 'Timer') + ' done</h2><div class="td-said">' + esc(t.said) + '</div><button class="btn primary big" data-timer-ok>Stop</button>';
     clearInterval(timerRing);
     var pick = nextChime();
     if (t.chime) pick = Object.assign({}, pick, { url: '/api/chime/' + t.chime + '.wav' });
@@ -1827,8 +1847,6 @@
     var ok = ring(); timerRing = setInterval(ring, 5200);
     if (!t.hubSound) api('POST', '/api/timers/ring', {}).catch(function () {}); // the hub missed it: ask it to play now
     ringBlocked = !ok ? pick : null;
-    
-    speak('Your ' + (t.label ? t.label + ' ' : '') + 'timer is done.');
     setTimeout(function () { if (timerAlert === t) stopTimerRing(); }, 30000); // gone by itself after 30 seconds
   }
   // The sound a finished timer makes: a gentle two-note chime, and in December a festive little tune with
@@ -3498,41 +3516,75 @@
     }, function (er) { toast(er.message, true); });
   }
   document.addEventListener('click', function (e) { if (e.target.closest('[data-g-signin]')) googleSignIn(); });
-  var mailBannerTimer;
+  // Cards that drop in at the top for new emails, messages and calls: swipe one away, tap it to read it, or it goes by itself.
+  var CARD_MS = 10000, READ_MS = 60000;
+  function noticeCard(o) { // { key, icon, title, sub, text, hint, tap(card) }
+    var box = $('noticeCards'), c = document.createElement('div'), timer = 0, drag = null, moved = false;
+    Array.prototype.slice.call(box.children).forEach(function (x) { if (x.getAttribute('data-key') === o.key) x.remove(); }); // the newest from the same person replaces the last
+    c.className = 'ncard-top'; c.setAttribute('data-key', o.key);
+    c.innerHTML = '<span class="nt-ic"><svg viewBox="0 0 24 24">' + o.icon + '</svg></span><span class="nt-txt"><b>' + esc(o.title) + '</b>' + (o.sub ? '<span class="nt-sub">' + esc(o.sub) + '</span>' : '') +
+      '<span class="nt-body">' + esc(o.text || '') + '</span>' + (o.hint ? '<span class="nt-hint">' + esc(o.hint) + '</span>' : '') + '</span><i class="nt-bar"></i>';
+    c.gone = function (dx, dy) {
+      clearTimeout(timer); if (c.leaving) return; c.leaving = true;
+      c.style.transition = 'transform .25s ease-in, opacity .25s'; c.style.transform = 'translate(' + (dx || 0) + 'px,' + (dx ? 0 : dy || -160) + 'px)'; c.style.opacity = '0';
+      setTimeout(function () { c.remove(); }, 260);
+    };
+    c.stay = function (ms) {
+      clearTimeout(timer); timer = setTimeout(c.gone, ms);
+      var bar = c.querySelector('.nt-bar'); bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = 'ntbar ' + ms + 'ms linear forwards';
+    };
+    c.read = function (text) { c.classList.add('open'); c.querySelector('.nt-body').textContent = text; var h = c.querySelector('.nt-hint'); if (h) h.textContent = 'Tap or swipe to close'; c.stay(READ_MS); };
+    c.addEventListener('pointerdown', function (e) { if (c.leaving) return; drag = { x: e.clientX, y: e.clientY }; moved = false; try { c.setPointerCapture(e.pointerId); } catch (er) {} });
+    c.addEventListener('pointermove', function (e) {
+      if (!drag || c.leaving) return;
+      var dx = e.clientX - drag.x, dy = Math.min(0, e.clientY - drag.y);
+      if (!moved && Math.abs(dx) < 10 && dy > -10) return;
+      moved = true; c.style.transition = 'none';
+      if (Math.abs(dx) > -dy) { c.style.transform = 'translateX(' + dx + 'px)'; c.style.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / 500)); }
+      else { c.style.transform = 'translateY(' + dy + 'px)'; c.style.opacity = '1'; }
+    });
+    var up = function (e) {
+      if (!drag || c.leaving) return;
+      var dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = null;
+      if (!moved) { if (e.type === 'pointerup') { if (c.classList.contains('open')) c.gone(); else o.tap(c); } return; }
+      if (e.type === 'pointerup' && Math.abs(dx) > 90 && Math.abs(dx) > -dy) return c.gone(dx > 0 ? window.innerWidth : -window.innerWidth);
+      if (e.type === 'pointerup' && dy < -40) return c.gone();
+      c.style.transition = 'transform .2s, opacity .2s'; c.style.transform = ''; c.style.opacity = '';
+    };
+    c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+    ['touchstart', 'touchmove', 'touchend'].forEach(function (n) { c.addEventListener(n, function (e) { e.stopPropagation(); }, { passive: true }); }); // the page underneath must not swipe too
+    box.insertBefore(c, box.firstChild);
+    while (box.children.length > 3) box.lastChild.remove();
+    c.stay(CARD_MS);
+    try { chirp(); } catch (e) {}
+  }
   function mailBanner(list) {
     if (!list || !list.length) return;
-    var f = list[0], b = $('mailBanner');
-    b.innerHTML = '<span class="mb-ic"><svg viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"/></svg></span>' +
-      '<span class="mb-txt"><b>' + (f.count > 1 ? f.count + ' new emails' : 'New email') + '</b><span class="mb-from">' + esc(f.from) + '</span><span class="mb-subj">' + esc(f.subject) + '</span></span><button class="mb-x" data-mb-x aria-label="Dismiss">×</button>';
-    b.className = 'mail-banner';
-    b.onclick = function (e) { b.className = 'mail-banner hidden'; if (!e.target.closest('[data-mb-x]')) openMail(f.id); };
-    try { chirp(); } catch (e) {}
-    clearTimeout(mailBannerTimer);
-    mailBannerTimer = setTimeout(function () { b.className = 'mail-banner hidden'; }, 30000);
+    var f = list[0];
+    noticeCard({ key: 'mail', icon: '<path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"/>',
+      title: f.from || 'New email', sub: f.count > 1 ? f.count + ' new emails' : 'New email', text: f.subject, hint: 'Tap to read',
+      tap: function (c) { c.gone(); tfPick = null; hideTimers((state.timers || []).map(function (t) { return t.id; })); renderTimers(); openMail(f.id); } }); // a full-screen timer would cover the email
   }
 
   // A message or call on Daniel's phone, sent by the hub phone app (core/phone.js). Shows the sender only, unless Settings → Phone
-  // says to show the text. Not shown on the phone itself (it already has the notification).
-  var phoneBannerTimer;
+  // says to show the text; a tap asks the hub for the words. Not shown on the phone itself (it already has the notification).
   function phoneBanner(n) {
-    if (!n || window.HubApp) return;
-    var b = $('mailBanner'), call = n.kind === 'call';
-    var icon = call ? '<path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/>'
-      : '<path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/>';
-    b.innerHTML = '<span class="mb-ic"><svg viewBox="0 0 24 24">' + icon + '</svg></span>' +
-      '<span class="mb-txt"><b>' + (call ? 'Call from ' : 'Message from ') + esc(n.from) + '</b>' + (n.app ? '<span class="mb-from">' + esc(n.app) + '</span>' : '') +
-      (n.text ? '<span class="mb-subj">' + esc(n.text) + '</span>' : '') + '</span><button class="mb-x" data-mb-x aria-label="Dismiss">×</button>';
-    b.className = 'mail-banner';
-    b.onclick = function () { b.className = 'mail-banner hidden'; };
-    try { chirp(); } catch (e) {}
-    clearTimeout(phoneBannerTimer); clearTimeout(mailBannerTimer);
-    phoneBannerTimer = setTimeout(function () { b.className = 'mail-banner hidden'; }, call ? 45000 : 30000);
+    if (!n || (window.HubApp && !isWall())) return;
+    var call = n.kind === 'call';
+    noticeCard({ key: (call ? 'call ' : 'msg ') + n.from + ' ' + (n.app || ''),
+      icon: call ? '<path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/>'
+        : '<path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/>',
+      title: n.from, sub: (call ? 'Calling' : 'New message') + (n.app ? ' · ' + n.app : ''), text: n.text, hint: n.canRead ? 'Tap to read' : '',
+      tap: function (c) {
+        if (!n.canRead) return c.gone();
+        api('POST', '/api/phone/read', { id: n.id }).then(function (m) { if (!c.leaving) c.read(m.text); }, function () { c.gone(); toast('That message has gone. It\'s still on your phone.'); });
+      } });
   }
   EXTRA_SET.phone = function () {
     var P = state.phone || { show: 'sender', nightOff: true, recent: [] };
-    var h = '<h3>Messages from your phone</h3><div class="sub">When a text, WhatsApp, Messenger message or call comes in on your phone, the hub shows who it\'s from for 30 seconds. ' +
+    var h = '<h3>Messages from your phone</h3><div class="sub">When a text, WhatsApp, Messenger message or call comes in on your phone, a card at the top of the hub shows who it\'s from for 10 seconds. Tap it to read the message, or swipe it away. ' +
       'Nothing is saved: the hub forgets them after two hours.</div>' +
-      '<label>On the wall show<select id="phoneShow">' + [['sender', 'Who it\'s from only'], ['text', 'Who it\'s from and the message'], ['off', 'Nothing (off)']].map(function (o) { return '<option value="' + o[0] + '"' + (P.show === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+      '<label>On the wall show<select id="phoneShow">' + [['sender', 'Who it\'s from (tap to read)'], ['text', 'Who it\'s from and the message'], ['off', 'Nothing (off)']].map(function (o) { return '<option value="' + o[0] + '"' + (P.show === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
       '<label class="check-inline"><input id="phoneNight" type="checkbox"' + (P.nightOff !== false ? ' checked' : '') + '> Quiet at night (during the night dimming hours)</label>';
     if (window.HubApp && HubApp.noticeAccess) {
       var on = false; try { on = !!HubApp.noticeAccess(); } catch (e) {}

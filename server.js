@@ -519,6 +519,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/phone' && req.method === 'GET') return send(res, 200, phone.view());
     if (p === '/api/phone/settings' && req.method === 'POST') { const body = await readBody(req); return send(res, 200, phone.setSettings(body)); }
     if (p === '/api/phone/widget' && req.method === 'GET') return send(res, 200, { scenes: phone.widgetScenes(automation.list().scenes) }); // the phone's home-screen widget
+    if (p === '/api/phone/read' && req.method === 'POST') { const body = await readBody(req), m = phone.read(body.id); return send(res, m ? 200 : 404, m || { error: 'That message has gone.' }); }
     if (p === '/api/phone/clear' && req.method === 'POST') { phone.clear(); return send(res, 200, phone.view()); }
     if (p === '/api/timers/cancel' && req.method === 'POST') {
       const body = await readBody(req);

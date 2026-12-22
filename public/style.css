@@ -724,18 +724,19 @@ input.search { width: 100%; box-sizing: border-box; margin: 8px 0; }
   .mail-list { flex-basis: 100%; }
   .mail-view .back { display: inline-block; }
 }
-.mail-banner { position: fixed; top: 84px; right: 18px; z-index: 95; width: min(420px, 92vw); display: flex; gap: 14px; align-items: center; background: rgba(255,255,255,.97); color: #18212b; padding: 16px 18px; border-radius: 22px; box-shadow: 0 14px 40px rgba(0,0,0,.45); border-left: 8px solid var(--brand); cursor: pointer; animation: mailIn .35s ease-out; }
-.mail-banner .mb-ic { flex: 0 0 44px; height: 44px; border-radius: 50%; background: var(--brand); display: flex; align-items: center; justify-content: center; }
-.mail-banner .mb-ic svg { width: 26px; height: 26px; fill: #fff; }
-.mail-banner .mb-txt { flex: 1; min-width: 0; }
-.mail-banner b { display: block; font-size: 18px; }
-.mail-banner .mb-from { font-size: 16px; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mail-banner .mb-subj { font-size: 15px; color: #4a5866; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mail-banner .mb-x { flex: 0 0 40px; height: 40px; border: 0; border-radius: 50%; background: rgba(0,0,0,.08); font-size: 24px; color: #18212b; }
-body.night .mail-banner { background: rgba(16,20,52,.96); color: #fff; border: 1px solid var(--fx-border); border-left: 8px solid #5bb4ec; }
-body.night .mail-banner .mb-subj { color: #b9c6d6; }
-body.night .mail-banner .mb-x { background: rgba(255,255,255,.15); color: #fff; }
-.mail-banner.hidden { display: none; }
+.notice-cards { position: fixed; top: calc(16px + var(--sat, 0px)); left: 50%; width: min(760px, calc(100vw - 24px)); transform: translateX(-50%); z-index: 95; display: flex; flex-direction: column; gap: 12px; pointer-events: none; }
+.ncard-top { position: relative; overflow: hidden; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; display: flex; gap: 22px; align-items: center; min-height: 132px; box-sizing: border-box; padding: 22px 28px 26px 24px; border-radius: 30px; color: #fff;
+  background: radial-gradient(120% 160% at 0% 0%, rgba(124,104,255,.5), transparent 60%), linear-gradient(160deg, #1d2258, #0b0f30); border: 1px solid rgba(160,150,255,.5); box-shadow: 0 18px 50px rgba(0,0,0,.55), 0 0 44px rgba(109,94,240,.5); animation: ntin .4s cubic-bezier(.2,1.2,.4,1); }
+@keyframes ntin { from { transform: translateY(-180px); opacity: 0; } }
+.nt-ic { flex: none; width: 76px; height: 76px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #8f7fff, #5b8cff); box-shadow: 0 0 26px rgba(139,124,255,.7); } .nt-ic svg { width: 40px; height: 40px; fill: #fff; }
+.nt-txt { flex: 1; min-width: 0; } .nt-txt > * { display: block; } .nt-txt b { font-size: 30px; line-height: 1.2; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.nt-sub { font-size: 17px; font-weight: 600; color: #b9b2ff; margin-top: 2px; }
+.nt-body { font-size: 21px; line-height: 1.35; margin-top: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .nt-body:empty { display: none; }
+.nt-hint { font-size: 15px; color: #c3c8ea; margin-top: 6px; }
+.ncard-top.open { align-items: flex-start; } .ncard-top.open .nt-body { white-space: normal; overflow-wrap: anywhere; font-size: 26px; max-height: 55vh; overflow-y: auto; }
+.nt-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: linear-gradient(90deg, #5cc8ff, #8b7cff, #c77dff); transform-origin: left; }
+@keyframes ntbar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (max-width: 600px) { .ncard-top { min-height: 0; gap: 14px; padding: 16px 16px 20px; border-radius: 24px; } .nt-ic { width: 52px; height: 52px; } .nt-ic svg { width: 28px; height: 28px; } .nt-txt b { font-size: 21px; } .nt-body { font-size: 17px; } .ncard-top.open .nt-body { font-size: 20px; } }
 
 /* ---- Weather detail ---- */
 .weather-card [data-wx] { cursor: pointer; }
@@ -1467,20 +1468,40 @@ body #pg-home #weatherCard.card.glass.weather-card, body.night #pg-home #weather
 .st-rain i { will-change: transform; }
 .sheet.wx-full .wx-chart { max-height: 40vh; }
 
-/* Timers: a round countdown ring, bottom left (no blur or glow: light on the tablet). */
+/* Timers: a round countdown ring, bottom left, or filling the screen (.timer-full). */
 .timer-dock { flex-direction: row; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
 body.on-home .timer-dock { top: auto; bottom: 72px; left: 24px; }
 .t-ring { position: relative; width: 150px; height: 150px; color: #fff; background: rgba(16,20,52,.85); border-radius: 50%; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
 body.on-home .t-ring { width: 210px; height: 210px; }
 .t-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .t-ring .tr-bg { fill: none; stroke: rgba(255,255,255,.16); stroke-width: 7; }
-.t-ring .tr-fg { fill: none; stroke: #8ab4f8; stroke-width: 7; stroke-linecap: round; }
-.t-ring.soon .tr-fg { stroke: #ffcf66; }
+.t-ring .tr-fg { fill: none; stroke: #8b7cff; stroke-width: 7; stroke-linecap: round; }
 .t-ring .tr-mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .t-ring .tr-mid b { font-size: 34px; font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: -1px; }
 body.on-home .t-ring .tr-mid b { font-size: 48px; }
 .t-ring .tr-mid span { font-size: 14px; font-weight: 700; opacity: .8; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.t-ring { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.t-ring { cursor: pointer; -webkit-tap-highlight-color: transparent; border: 0; padding: 0; font: inherit; }
+/* Full screen. The glow is plain gradients and see-through strokes, and only its opacity moves: blur filters are too slow on the tablet. */
+.timer-full { position: fixed; inset: 0; z-index: 54; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; color: #fff; overflow: hidden; background: radial-gradient(120% 90% at 50% 110%, #2a1f7a, transparent 60%), radial-gradient(90% 70% at 50% -10%, #17307c, transparent 60%), #080b24; animation: tfin .35s ease-out; }
+.timer-full.hidden { display: none; }
+@keyframes tfin { from { opacity: 0; } to { opacity: 1; } }
+.tf-glow { position: absolute; left: 50%; top: 50%; width: 150vmin; height: 150vmin; margin: -75vmin 0 0 -75vmin; border-radius: 50%; pointer-events: none; background: radial-gradient(circle closest-side, rgba(124,104,255,.6), rgba(92,140,255,.26) 48%, transparent); animation: tfglow 4s ease-in-out infinite alternate; will-change: opacity; }
+@keyframes tfglow { from { opacity: .55; } to { opacity: 1; } }
+.timer-full > *:not(.tf-glow) { position: relative; }
+.tf-said { font-size: clamp(22px, 4vmin, 38px); font-weight: 600; letter-spacing: .02em; text-shadow: 0 0 24px rgba(139,124,255,.9); }
+.timer-full .t-ring.big { width: min(64vh, 82vw); height: min(64vh, 82vw); flex: none; cursor: default; background: radial-gradient(circle, rgba(10,13,44,.92) 55%, rgba(30,28,96,.75)); box-shadow: 0 0 60px rgba(109,94,240,.55), inset 0 0 50px rgba(109,94,240,.35); }
+.t-ring.big .tr-bg { stroke: rgba(160,150,255,.16); stroke-width: 4; } .t-ring.big .tr-fg { stroke-width: 4; }
+.t-ring .tr-halo { fill: none; stroke: #8b7cff; stroke-width: 7; stroke-linecap: round; opacity: .32; } .t-ring .tr-halo.wide { stroke-width: 11; opacity: .16; }
+.timer-full .t-ring.big .tr-mid b { font-size: min(19vh, 24vw); line-height: 1; font-weight: 200; letter-spacing: -.03em; text-shadow: 0 0 34px rgba(139,124,255,.85); } .timer-full .t-ring.big .tr-mid b.long { font-size: min(14vh, 18vw); }
+.timer-full .t-ring.big .tr-mid > span { font-size: min(4vh, 6vw); margin-top: 1vh; text-transform: capitalize; }
+.t-ring.big.soon .tr-mid b { animation: pulse 1s infinite; } .t-ring.big.soon .tr-halo { opacity: .6; }
+.tf-btns { display: flex; gap: 16px; } .tf-btns .btn { min-width: 150px; color: #fff; background: rgba(139,124,255,.18); border: 1px solid rgba(160,150,255,.45); }
+.timer-full .tf-rest { position: absolute; right: 24px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 12px; } .timer-full .tf-rest .t-ring { width: 120px; height: 120px; } .timer-full .tf-rest .t-ring .tr-mid b { font-size: 28px; } .timer-full .tf-rest .t-ring .tr-mid b.long { font-size: 22px; }
+body .timer-dock .t-ring .tr-mid b.long { font-size: 28px; } body.on-home .timer-dock .t-ring .tr-mid b.long { font-size: 40px; }
+@media (orientation: portrait) { .timer-full .tf-rest { position: relative; right: auto; top: auto; transform: none; flex-direction: row; flex-wrap: wrap; justify-content: center; } }
+.timer-done { background: radial-gradient(120% 90% at 50% 110%, #2a1f7a, transparent 60%), #080b24; } .timer-done > *:not(.tf-glow) { position: relative; } .timer-done .tf-glow { animation-duration: 1s; margin-bottom: 0; }
+.timer-done h2::first-letter { text-transform: uppercase; }
+.timer-done h2 { font-size: clamp(48px, 13vmin, 120px); font-weight: 200; text-shadow: 0 0 40px rgba(139,124,255,.9); }
 
 /* Sun and moon: the bottom-right tile split in half */
 .st-sunmoon { grid-column: 3 / 5; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; min-height: 0; }
@@ -1689,15 +1710,24 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 /* The heat pump dial beside the tiles */
 .hpick { display: flex; gap: 6px; margin-bottom: 4px; } .hpick button { flex: 1; min-width: 0; min-height: 44px; border: 0; border-radius: 14px; padding: 4px 8px; font-size: 15px; line-height: 1.15; color: inherit; background: rgba(255,255,255,.08); }
 .hpick button.sel { background: linear-gradient(135deg, #8f7fff, #6d5ef0); color: #fff; }
-.hmode { text-align: center; font-size: 16px; margin-top: 4px; color: var(--muted); }
+.dial-mid .dial-mode { font-weight: 700; } .dial-fit.on .dial-mode { color: #34d399; }
 @media (min-width: 901px) {
   .has-hero .rs-grid { gap: 12px; }
   .has-hero .rs-main .dtable:not(.x) { grid-template-columns: repeat(3, 1fr); }
-  .has-hero .has-dial .dtable:not(.x) { grid-template-columns: 1fr 1fr; }
+  .has-hero .has-dial .dtable:not(.x) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .has-hero .rs-main .drow { border-right: 1px solid var(--line); }
   .has-hero .hdial { padding: 12px 14px; }
   .has-hero .hdial .dial { width: 200px; margin-top: 2px; } .has-hero .hdial .dial-mid { top: 44px; } .has-hero .hdial .dial-mid b { font-size: 48px; }
   .room-stage.has-hero.fit .rs-side .gcard { flex-shrink: 0; }
+  @media (min-width: 1400px) { .has-hero .rs-side { width: 340px; } }
+  /* The dial grows to fill its card, whichever of width and height runs out first. 1em is a 24th of its width, so everything on it keeps its proportions. */
+  .has-hero .hdial { padding: 12px 10px 10px; } .has-hero .hdial .gt { padding: 0 6px; margin-bottom: 4px; }
+  .has-hero .dial-fit { flex: 1 1 auto; min-height: 210px; container-type: size; display: flex; align-items: center; justify-content: center; }
+  .has-hero .hdial .dial-fit .dial { flex: none; margin: 0; width: 24em; height: 22em; font-size: min(calc(100cqw / 24), calc(100cqh / 22)); }
+  .has-hero .hdial .dial-fit .dial-mid { top: 4.6em; } .has-hero .hdial .dial-fit .dial-mid b { display: block; font-size: 6em; line-height: 1; } .has-hero .hdial .dial-fit .dial-mid b small { font-size: .42em; }
+  .has-hero .hdial .dial-fit .dial-mid span { font-size: max(14px, 1.5em); line-height: 1.25; margin-top: 2px; }
+  .has-hero .hdial .dial-fit .dial-btns { position: absolute; left: 0; right: 0; bottom: 0; margin: 0; display: flex; justify-content: center; gap: 1em; }
+  .has-hero .hdial .dial-fit .dial-btns .btn { width: 6em; height: 4.8em; margin: 0; font-size: 1em; border-radius: 2.4em; } .has-hero .hdial .dial-fit .dial-btns .btn::first-letter { font-size: 2.8em; }
 }
 
 /* Family message board: sticky notes under the scenes on the home screen. */
@@ -1773,6 +1803,19 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .drow.has-dim:not(.on) .dimr input, .dim-all input:disabled { opacity: .5; }
 .dim-all { display: flex; align-items: center; height: 44px; margin-left: 10px; padding: 0 8px 0 14px; border-radius: 14px; background: rgba(16,18,46,.82); border: 1px solid var(--line); color: #fff; }
 .dim-all svg { width: 20px; height: 20px; margin-right: 6px; color: #ffd27a; fill: currentColor; } .dim-all b { font-size: 15px; margin-right: 12px; white-space: nowrap; } .dim-all .dimr { width: 210px; } .dim-all .dimr em { color: #fff; }
+
+/* Longer sliders: the percentage sits beside the light's name, so the bar has the whole width underneath. */
+.dimw .nm { position: relative; contain: inline-size; } /* a long name is cut short, never pushes the row wider */ .dimw .nmb { box-sizing: border-box; padding-right: 50px; } .dimw .dimr em { position: absolute; top: 3px; right: 12px; width: auto; margin: 0; }
+.drow.has-dim:not(.on):not(.offline) .dimr em { display: none; } .drow.has-dim:not(.on):not(.offline) .nmb { padding-right: 0; } /* the switch beside it already says off */
+@media (max-width: 1100px) { .dimw .dimr em { display: none; } .dimw .nmb { padding-right: 0; } .dimw .nm { padding-right: 8px; } } /* narrow: the name matters more than the number */
+@media (max-width: 480px) { .drow.has-dim .nm b { font-size: 16px; } }
+.dimr input[type=range]::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; } .dimr input[type=range]::-webkit-slider-thumb { margin-top: -7px; }
+@media (min-width: 901px) {
+  .has-hero .rs-main .drow.has-dim { padding: 0 6px 0 14px; } .has-hero .rs-main .drow.has-dim .ic { width: 44px; height: 44px; margin-right: 10px; }
+  .has-hero .rs-main .drow.has-dim .tog { width: 58px; height: 34px; } .has-hero .rs-main .drow.has-dim .tog span { width: 28px; height: 28px; } .has-hero .rs-main .drow.has-dim.on .tog span { transform: translateX(24px); }
+  .has-hero .rs-main .drow.has-dim .more { width: 52px; margin-left: 2px; }
+  .dim-all { flex: 0 1 480px; } .dim-all .dimr { flex: 1; width: auto; }
+}
 
 /* ---- Checked over: small fixes ---- */
 #settings .sheet-card { background: linear-gradient(165deg, #251f5e, #0f1334); }

@@ -7,10 +7,11 @@ function fakeStore(settings) {
   const db = { settings: Object.assign({ dimStart: '22:00', dimEnd: '07:00' }, settings || {}) };
   return { load: () => db, save: () => {} };
 }
-const noon = new Date(2026, 11, 22, 12, 0);
-const night = new Date(2026, 11, 22, 23, 30);
+// Far in the future, so the two-hour limit (which uses the real clock) never empties the list part-way through a test.
+const noon = new Date(2099, 11, 22, 12, 0);
+const night = new Date(2099, 11, 22, 23, 30);
 
-test('by default the wall gets the sender only, and the message text is not even kept', () => {
+test('by default the wall gets the sender only, and the text only when someone taps to read it', () => {
   const p = new Phone(fakeStore());
   const seen = [];
   p.on('notice', (n) => seen.push(n));
@@ -19,6 +20,13 @@ test('by default the wall gets the sender only, and the message text is not even
   assert.strictEqual(seen[0].from, 'Mum');
   assert.strictEqual(seen[0].text, '');
   assert.ok(!JSON.stringify(p.view()).includes('Dinner'));
+  assert.ok(!JSON.stringify(seen).includes('Dinner'));
+  assert.strictEqual(p.read(seen[0].id).text, 'Dinner at 6?');
+  assert.strictEqual(p.accept({ from: 'Mum', app: 'WhatsApp', text: 'Or 7?' }, noon), 'shown');
+  assert.strictEqual(seen.length, 2, 'a second, different message shows too');
+  p.clear();
+  assert.strictEqual(p.read(seen[0].id), null);
+  assert.deepStrictEqual(p.texts, {});
 });
 
 test('showing the text is a choice, and choosing sender-only again forgets texts already held', () => {
