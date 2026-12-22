@@ -83,7 +83,7 @@
               openSettings('internet'); toast('To switch the internet back on, use Kids\' internet here (it needs the PIN).');
               throw new Error('locked');
             }
-            return askPin(j.why === 'internet' ? 'Switching the internet back on needs the PIN.' : null).then(function () { return api(method, url, body, true); });
+            return askPin(j.why === 'internet' ? 'Switching the internet back on needs the PIN.' : j.why === 'camera' ? 'Enter the PIN to see through the tablet\'s camera.' : null).then(function () { return api(method, url, body, true); });
           }
           if (!r.ok || (j.ok === false && j.reply == null)) throw new Error(j.error || 'Something went wrong');
           return j;
@@ -3240,6 +3240,171 @@
   }
   function closeCamFull() { if (full) full.stop(); full = null; $('camFull').className = 'cam-full hidden'; $('camFullBox').innerHTML = ''; }
   $('camFullClose').addEventListener('click', closeCamFull);
+
+  // ---------- The wall tablet's own front camera (core/tabletcam.js) ----------
+  // On a phone: ask for the PIN, then show the pictures as they come.
+  if (!onTablet()) $('tabletCamBtn').classList.remove('hidden');
+  $('tabletCamBtn').addEventListener('click', function () {
+    var btn = this;
+    if (!(state.security && state.security.pin)) return toast('Set a PIN first (Settings → Kids\' internet), so only you can look through the camera.', true);
+    btn.disabled = true;
+    askPin('Enter the PIN to see through the tablet\'s camera.').then(function () {
+      closeCamFull();
+      $('camFullName').textContent = 'Hub tablet'; $('camFullApp').className = 'hidden'; $('camFullNote').textContent = 'Switching the camera on…';
+      $('camFull').className = 'cam-full';
+      var on = true, id = null, img = null, url = null;
+      var leave = function () { if (id) { fetch('/api/tabletcam/leave', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) }).catch(function () {}); id = null; } };
+      var talk = null, talkOff = function () { if (!talk) return; talk.stop(); talk = null; $('tcamTalk').textContent = '🎤 Talk'; $('tcamTalk').classList.remove('talking'); };
+      var tell = function (yes) { return api('POST', '/api/tabletcam/talk', { id: id, on: yes }); };
+      full = { talk: function () {
+        if (!id) return;
+        if (talk) { talkOff(); return tell(false).catch(function () {}); }
+        $('tcamTalk').disabled = true;
+        tell(true).then(function () {
+          if (!on) return;
+          talk = talkLink(id); $('tcamTalk').textContent = '● Talking (tap to stop)'; $('tcamTalk').classList.add('talking');
+          return talk.ready;
+        }).catch(function (e) { talkOff(); if (id) tell(false).catch(function () {}); toast(e.message, true); }).then(function () { $('tcamTalk').disabled = false; });
+      }, stop: function () { on = false; talkOff(); $('tcamTalk').classList.add('hidden'); leave(); document.removeEventListener('visibilitychange', hid); if (url) URL.revokeObjectURL(url); } };
+      var hid = function () { if (document.hidden && on) closeCamFull(); }; // phone put away: camera off
+      document.addEventListener('visibilitychange', hid);
+      var over = function (why) { if (!on) return; on = false; id = null; talkOff(); $('tcamTalk').classList.add('hidden'); $('camFullNote').textContent = why; if (img) img.style.opacity = '.35'; };
+      var next = function (after, tries) {
+        if (!on) return;
+        fetch('/api/tabletcam/next', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id, after: after }) }).then(function (r) {
+          if (r.status !== 200) return r.json().then(function (j) { over(j.error || 'The camera has stopped.'); });
+          var seq = Number(r.headers.get('X-Seq'));
+          return r.blob().then(function (b) {
+            if (!on) return;
+            var old = url; url = URL.createObjectURL(b);
+            if (!img) { img = document.createElement('img'); img.alt = 'What the tablet sees'; $('camFullBox').innerHTML = ''; $('camFullBox').appendChild(img); }
+            img.onload = img.onerror = function () { if (old) URL.revokeObjectURL(old); next(seq, 0); };
+            img.src = url; $('camFullNote').textContent = 'Live'; $('tcamTalk').classList.remove('hidden');
+          });
+        }).catch(function () { if (tries > 5) return over('Lost the connection to the hub.'); setTimeout(function () { next(after, tries + 1); }, 1000); });
+      };
+      return api('POST', '/api/tabletcam/start', {}).then(function (j) { id = j.id; if (!on) return leave(); next(0, 0); }, function (e) { over(e.message); });
+    }).catch(function () {}).then(function () { btn.disabled = false; lockAgain(); });
+  });
+  $('tcamTalk').addEventListener('click', function () { if (full && full.talk) full.talk(); });
+
+  // Talking through the tablet: this end's microphone out, the other end's sound in. Returns { stop }.
+  // A phone on the hub's plain http address has no microphone in the page, so there the Home app listens instead (HubApp.micStart).
+  var RATE = 16000;
+  function openMic(onPcm) {
+    if (window.HubApp && HubApp.micStart && !onTablet()) return new Promise(function (ok, no) {
+      window.hubMic = function (b64, err) {
+        if (err) return no(new Error(err));
+        ok(function () { window.hubMic = null; HubApp.micStop(); });
+        if (!b64) return;
+        var s = atob(b64), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+        onPcm(new Int16Array(u.buffer));
+      };
+      HubApp.micStart();
+    });
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new Error(window.HubApp ? 'Talking needs the newest Home app on this phone.' : 'Talking works from the Home app on your phone, not from the browser.'));
+    return navigator.mediaDevices.getUserMedia({ video: false, audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(function (st) {
+      var AC = window.AudioContext || window.webkitAudioContext, c = new AC(), src = c.createMediaStreamSource(st), n = c.createScriptProcessor(4096, 1, 1), step = c.sampleRate / RATE, at = 0, sum = 0, cnt = 0;
+      n.onaudioprocess = function (e) {
+        var d = e.inputBuffer.getChannelData(0), out = [];
+        for (var i = 0; i < d.length; i++) { sum += d[i]; cnt++; at++; if (at >= step) { at -= step; out.push(Math.max(-1, Math.min(1, sum / cnt)) * 32767); sum = cnt = 0; } }
+        onPcm(Int16Array.from(out));
+      };
+      src.connect(n); n.connect(c.destination);
+      if (c.resume) c.resume();
+      return function () { n.onaudioprocess = null; st.getTracks().forEach(function (t) { t.stop(); }); c.close(); };
+    }, function () { throw new Error('The microphone isn\'t allowed.'); });
+  }
+  function talkLink(who, onHeard) {
+    var AC = window.AudioContext || window.webkitAudioContext, out = new AC(), on = true, stopMic = null, queue = [], sending = false, playAt = 0, loudAt = 0;
+    if (out.resume) out.resume();
+    var send = function () {
+      if (!on || sending || !queue.length) return;
+      var n = queue.reduce(function (a, b) { return a + b.length; }, 0), all = new Int16Array(n), at = 0;
+      queue.forEach(function (q) { all.set(q, at); at += q.length; }); queue = []; sending = true;
+      if (n > RATE) all = all.slice(n - RATE); // fell behind: only the last second matters
+      fetch('/api/tabletcam/sound', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Cam-Key': who }, body: all.buffer }).catch(function () {}).then(function () { sending = false; send(); });
+    };
+    var play = function (pcm) {
+      var b = out.createBuffer(1, pcm.length, RATE), d = b.getChannelData(0), top = 0;
+      for (var i = 0; i < pcm.length; i++) { d[i] = pcm[i] / 32768; if (Math.abs(d[i]) > top) top = Math.abs(d[i]); }
+      if (playAt - out.currentTime > 0.8) return; // too far behind: skip a piece to catch up
+      if (playAt < out.currentTime + 0.02) playAt = out.currentTime + 0.12;
+      var s = out.createBufferSource(); s.buffer = b; s.connect(out.destination); s.start(playAt); playAt += b.duration;
+      if (top > 0.04) loudAt = Date.now() + (playAt - out.currentTime) * 1000 + 250;
+      if (onHeard) onHeard(top > 0.04 ? (playAt - out.currentTime) * 1000 + 600 : 0);
+    };
+    var hear = function (after, tries) {
+      if (!on) return;
+      fetch('/api/tabletcam/hear', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ who: who, after: after }) }).then(function (r) {
+        if (r.status !== 200) return;
+        return r.arrayBuffer().then(function (b) { if (!on) return; if (b.byteLength) play(new Int16Array(b)); hear(Number(r.headers.get('X-Seq')), 0); });
+      }).catch(function () { if (tries < 5) setTimeout(function () { hear(after, tries + 1); }, 500); });
+    };
+    hear(0, 0);
+    var link = { stop: function () { if (!on) return; on = false; if (stopMic) stopMic(); out.close(); } };
+    link.ready = openMic(function (pcm) {
+      if (!on) return;
+      // The tablet's speaker is right beside its microphone: turn it down while the phone's voice is playing, so you don't hear yourself.
+      if (onTablet() && Date.now() < loudAt) for (var i = 0; i < pcm.length; i++) pcm[i] = pcm[i] * 0.12;
+      queue.push(pcm); send();
+    }).then(function (f) { if (on) stopMic = f; else f(); }, function (e) { link.stop(); throw e; });
+    return link;
+  }
+
+  // On the tablet: camera on, a message across the top for as long as it is, and a picture about five times a second.
+  var tcam = null;
+  function openFrontCam() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new Error('This tablet\'s browser can\'t use the camera.'));
+    return navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 10, max: 15 } } })
+      .catch(function (e) { throw new Error(/NotAllowed|Permission|Security/i.test(e.name) ? 'The camera isn\'t allowed yet. On the tablet: Settings → Cameras → Allow the front camera.' : /NotFound|Overconstrained/i.test(e.name) ? 'No front camera was found on the tablet.' : 'The tablet\'s camera wouldn\'t start. Another app may be using it.'); });
+  }
+  function tcamEnd(why) {
+    var c = tcam; if (!c) return; tcam = null;
+    tcamTalk(c, false);
+    if (c.stream) c.stream.getTracks().forEach(function (t) { t.stop(); });
+    $('tcamOn').className = 'tcam-on hidden';
+    if (why) fetch('/api/tabletcam/refuse', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: c.key, why: why }) }).catch(function () {});
+  }
+  function tcamTalk(c, on) {
+    $('tcamSaid').textContent = on ? 'Someone is watching and talking. They can hear you' : 'Someone is looking through this tablet';
+    if (!on) { if (c.talk) c.talk.stop(); c.talk = null; if (c.vol != null) { HubApp.setVolume(c.vol); c.vol = null; } return; }
+    if (c.talk) return;
+    var a = appVolume(); if (a && a.volume() < 50) { c.vol = a.volume(); a.setVolume(50); } // loud enough to hear, then back to how it was
+    c.talk = talkLink(c.key, function (ms) { if (ms && window.HubVoice) HubVoice.muteFor(ms); }); // Nova doesn't answer the phone's voice
+    c.talk.ready.catch(function () { $('tcamSaid').textContent = 'Someone is watching and talking. They can\'t hear you: the microphone isn\'t allowed'; });
+  }
+  function tabletCamMsg(m) {
+    if (!onTablet() || document.hidden) return;
+    if (m.on && tcam && tcam.key === m.key) return tcamTalk(tcam, m.talk);
+    tcamEnd();
+    if (!m.on) return;
+    var c = tcam = { key: m.key, stream: null }, bad = 0;
+    try { if (window.HubApp && HubApp.closeSite) HubApp.closeSite(); } catch (e) {} // YouTube's window would hide the message
+    $('tcamOn').className = 'tcam-on'; tcamTalk(c, false);
+    try { chirp(); } catch (e) {}
+    openFrontCam().then(function (st) {
+      if (tcam !== c) return st.getTracks().forEach(function (t) { t.stop(); });
+      c.stream = st;
+      var v = document.createElement('video'), cv = document.createElement('canvas');
+      v.muted = true; v.playsInline = true; v.srcObject = st;
+      var shoot = function () {
+        if (tcam !== c) return;
+        var t0 = Date.now(), again = function () { setTimeout(shoot, Math.max(20, 200 - (Date.now() - t0))); };
+        if (!v.videoWidth) return again();
+        var k = Math.min(1, 800 / Math.max(v.videoWidth, v.videoHeight));
+        cv.width = Math.round(v.videoWidth * k); cv.height = Math.round(v.videoHeight * k);
+        cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
+        cv.toBlob(function (b) {
+          if (tcam !== c || !b) return;
+          fetch('/api/tabletcam/frame', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Cam-Key': c.key }, body: b })
+            .then(function (r) { if (r.status === 410) return tcam === c && tcamEnd(); bad = 0; again(); }, function () { if (++bad > 5) return tcam === c && tcamEnd(); again(); });
+        }, 'image/jpeg', 0.6);
+      };
+      return v.play().then(shoot);
+    }).catch(function (e) { if (tcam === c) tcamEnd(e.message || 'The tablet\'s camera wouldn\'t start.'); });
+  }
+  $('tcamStop').addEventListener('click', function () { tcamEnd('Someone at the tablet stopped the camera.'); });
   $('camFullApp').addEventListener('click', function () { launchApp('com.arlo.app'); });
 
   // ======================================================================
@@ -4315,6 +4480,7 @@
     } else if (tab === 'google') {
       h += googleSettingsHtml();
     } else if (tab === 'cameras') {
+      if (onTablet()) h += '<h3>This tablet\'s camera</h3><div class="sub">See through it from your phone: Cameras → Hub tablet camera, with the PIN' + (state.security && state.security.pin ? '' : ' (<b>set one first</b>, under Kids\' internet)') + '. The tablet always shows when it\'s on.</div><div class="row"><button class="btn" data-tcam-allow>Allow the front camera</button></div><div id="tcamSay" class="sub"></div>';
       var cams = visibleDevices().filter(function (d) { return d.kind === 'camera' && !d.needs; });
       var order = s.wallCameras && s.wallCameras.length ? s.wallCameras.slice() : cams.map(function (d) { return d.id; });
       cams.forEach(function (d) { if (order.indexOf(d.id) < 0 && !(s.wallCameras && s.wallCameras.length)) order.push(d.id); });
@@ -4406,7 +4572,7 @@
       var sc = state.scan || {};
       h += '<h3 class="adv">Hub health</h3>' +
         '<label class="check-inline' + (s.nightRestart ? '' : ' adv') + '"><input id="nightRestart" type="checkbox"' + (s.nightRestart ? ' checked' : '') + '> Fresh start every night at 3:30 am (keeps a low-memory tablet quick)</label>' +
-        (onTablet() && !appVolume() ? '<h3>Home app</h3><div class="sub">' + (window.HubApp ? 'A newer Home app is ready. It adds the volume button.' : 'Shows the real YouTube, Spotify and more in a window on top of the hub, and lets the volume button work.') +
+        (onTablet() && (!appVolume() || !HubApp.hasCamera) ? '<h3>Home app</h3><div class="sub">' + (window.HubApp ? 'A newer Home app is ready. It adds the volume button and the tablet\'s camera.' : 'Shows the real YouTube, Spotify and more in a window on top of the hub, and lets the volume button work.') +
           ' Unpin the hub first, then tap Install, and Install again on the Android screen.</div><div class="row"><button class="btn primary" data-homeapp>' + (window.HubApp ? 'Update' : 'Install') + ' the Home app</button></div><div id="homeAppSay" class="sub"></div>' : '') +
         '<h3>Updates</h3><label class="check-inline' + (s.autoUpdate !== false ? ' adv' : '') + '"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
         '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
@@ -4687,6 +4853,10 @@
         renderSettings(); toast('Removed');
       }, fail);
     }
+    if (b.hasAttribute('data-tcam-allow')) {
+      return openFrontCam().then(function (st) { st.getTracks().forEach(function (t) { t.stop(); }); $('tcamSay').textContent = '✓ Allowed. It works, and it\'s off again now.'; }, function (e) {
+        $('tcamSay').textContent = window.HubApp && !HubApp.hasCamera ? 'The Home app needs updating first: Settings → More → Update the Home app.' : e.message; });
+    }
     if (b.hasAttribute('data-scan-now')) { toast('Looking for devices…'); return api('POST', '/api/scan').catch(fail); }
     if (b.hasAttribute('data-homeapp')) {
       b.disabled = true;
@@ -4861,6 +5031,7 @@
     on(es, 'hello', function (h) { if (state.build && h.build && h.build !== state.build) safeReload(); else if (state.build) load(); });
     on(es, 'timers', function (l) { state.timers = l; renderTimers(); });
     on(es, 'timerDone', timerRang);
+    on(es, 'tabletCam', tabletCamMsg);
     on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said); });
     on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); });
     on(es, 'remove', function (d) { delete state.devices[d.id]; queueRender(); });

@@ -63,6 +63,7 @@
 </div>
 <div id="timerDock" class="timer-dock hidden"></div>
 <div id="timerFull" class="timer-full hidden"></div>
+<div id="tcamOn" class="tcam-on hidden" role="alert"><i></i><b>Camera on</b><span id="tcamSaid"></span><button class="btn" id="tcamStop">Stop</button></div>
 <div id="timerDone" class="timer-done hidden"></div>
 <div id="scanBar" class="scan-bar hidden"><div id="scanFill"></div><span id="scanText"></span></div>
 
@@ -99,6 +100,7 @@
   <!-- Cameras: live wall -->
   <section id="pg-cameras" class="page page-cameras hidden">
     <div id="camWall" class="cam-wall"></div>
+    <button id="tabletCamBtn" class="btn primary tcam-btn hidden">Hub tablet camera</button>
   </section>
 
   <!-- Rooms: pick a room, then its devices -->
@@ -142,6 +144,7 @@
 <div id="camFull" class="cam-full hidden">
   <div class="cam-full-bar"><b id="camFullName"></b><span id="camFullNote"></span><button class="btn light" id="camFullApp">Open Arlo app</button><button class="btn light" id="camFullClose">Close</button></div>
   <div class="cam-full-video" id="camFullBox"></div>
+  <button class="btn primary hidden" id="tcamTalk">🎤 Talk</button>
 </div>
 
 <!-- Doorbell -->

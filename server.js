@@ -25,6 +25,7 @@ const { frameable } = require('./core/frameable');
 const { Live } = require('./core/live');
 const { Voice, modelPath } = require('./core/voice');
 const { Timers } = require('./core/timers');
+const { TabletCam, MAX_BYTES: CAM_BYTES } = require('./core/tabletcam');
 const { UpdatePace } = require('./core/updatepace');
 const security = require('./core/security');
 const { Tree } = require('./core/tree');
@@ -179,6 +180,7 @@ adapters.arlo.fetchCode = async (sinceMs) => {
   return null;
 };
 const timers = new Timers();
+const tabletCam = new TabletCam((m) => { for (const res of clients) if (res.wall) res.write('event: tabletCam\ndata: ' + JSON.stringify(m) + '\n\n'); }); // only to the tablet the hub runs on
 const phone = new Phone(store); // messages and calls from the phone app
 const assistant = new Assistant(registry, automation, google, weather, timers);
 const voice = new Voice(registry, automation, google, weather, timers);
@@ -550,6 +552,33 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/restart' && req.method === 'POST') { send(res, 200, { ok: true }); store.flush(); setTimeout(() => process.exit(0), 600); return; } // the start script brings it straight back
 
     // ---- Settings PIN ----
+    // The wall tablet's own camera (core/tabletcam.js): never without a PIN.
+    if (p === '/api/tabletcam/start' && req.method === 'POST') {
+      if (!security.hasPin()) return send(res, 400, { ok: false, error: 'Set a PIN first (Settings → Kids\' internet), so only you can look through the camera.' });
+      if (!security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true, why: 'camera' });
+      try { return send(res, 200, { ok: true, id: await tabletCam.start() }); } catch (e) { return send(res, 409, { ok: false, error: e.message }); }
+    }
+    if (p === '/api/tabletcam/next' && req.method === 'POST') {
+      const body = await readBody(req), f = await tabletCam.next(String(body.id || ''), Number(body.after) || 0);
+      if (!f) return send(res, 410, { ok: false, error: tabletCam.why });
+      res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Seq': String(f.seq) });
+      return res.end(f.jpg);
+    }
+    if (p === '/api/tabletcam/talk' && req.method === 'POST') { const body = await readBody(req), no = tabletCam.talk(String(body.id || ''), body.on); return send(res, no ? 409 : 200, { ok: !no, error: no || undefined }); }
+    if (p === '/api/tabletcam/hear' && req.method === 'POST') {
+      const body = await readBody(req), s = await tabletCam.hear(String(body.who || ''), Number(body.after) || 0);
+      if (!s) return send(res, 410, { ok: false });
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Seq': String(s.seq) });
+      return res.end(s.pcm);
+    }
+    if (p === '/api/tabletcam/leave' && req.method === 'POST') { const body = await readBody(req); tabletCam.leave(String(body.id || '')); return send(res, 200, { ok: true }); }
+    if (p === '/api/tabletcam/refuse' && req.method === 'POST') { const body = await readBody(req); tabletCam.refuse(String(body.key || ''), body.why); return send(res, 200, { ok: true }); }
+    if ((p === '/api/tabletcam/frame' || p === '/api/tabletcam/sound') && req.method === 'POST') {
+      const chunks = []; let size = 0;
+      for await (const c of req) { size += c.length; if (size > CAM_BYTES) return send(res, 413, { ok: false }); chunks.push(c); }
+      const who = String(req.headers['x-cam-key'] || ''), data = Buffer.concat(chunks);
+      return send(res, (p === '/api/tabletcam/frame' ? tabletCam.push(who, data) : tabletCam.sound(who, data)) ? 200 : 410, { ok: true });
+    }
     if (p === '/api/pin/unlock' && req.method === 'POST') {
       const body = await readBody(req);
       const r = security.unlock(typeof body.pin === 'string' ? body.pin : '');
@@ -574,6 +603,7 @@ const server = http.createServer(async (req, res) => {
       res.write('event: hello\ndata: ' + JSON.stringify({ build: BUILD }) + '\n\n');
       const set = u.searchParams.get('lite') ? liteClients : clients;
       res.liteSent = new Map();
+      res.wall = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '') && /^(::ffff:)?127\.|^::1$/.test(req.socket.remoteAddress || '');
       set.add(res);
       const ping = setInterval(() => res.write(': ping\n\n'), 25000);
       req.on('close', () => { clearInterval(ping); set.delete(res); });

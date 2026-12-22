@@ -1913,3 +1913,10 @@ body:not(.night) .sheet:not(.wx-full) > .sheet-card { background: #f4f5fb; }
 /* Dozens of effects: small one-line buttons, so they still all show. */
 .sheet.tiny .dv-fx { flex: 1.5; } .sheet.tiny .dv .fx-grid { gap: 4px; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); } .sheet.tiny .dv .fx-grid button { padding: 7px 6px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sheet.tiny .dv .fx-grid button.sel::after { content: none; }
 .gtemps { align-items: flex-start; gap: 14px; } .gtemps > div { flex: 1; min-width: 0; } .gio { font-size: 15px; font-weight: 700; color: #a79bff; margin-bottom: 6px; }
+.tcam-btn { position: absolute; right: 18px; bottom: 58px; z-index: 5; }
+.tcam-on { position: fixed; left: 50%; top: calc(12px + var(--sat, 0px)); transform: translateX(-50%); z-index: 9600; display: flex; align-items: center; gap: 12px; white-space: nowrap; padding: 10px 12px 10px 20px; border-radius: 999px; color: #fff; font-size: 17px; background: #b3202c; box-shadow: 0 8px 30px rgba(0,0,0,.5), 0 0 30px rgba(255,60,80,.6); }
+.tcam-on.hidden { display: none; } .tcam-on i { width: 14px; height: 14px; border-radius: 50%; background: #fff; animation: pulse 1.2s infinite; } .tcam-on .btn { margin: 0; background: #fff; color: #7a1420; border: 0; }
+body:has(#tcamOn:not(.hidden)) .notice-cards { top: 84px; }
+.talking { background: #b3202c !important; }
+#tcamTalk { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 3; margin: 0; font-size: 20px; padding: 16px 32px; white-space: nowrap; }
+#tcamTalk.hidden { display: none; }
