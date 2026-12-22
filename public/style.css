@@ -696,7 +696,7 @@ body.night .swatches button.sel { box-shadow: 0 0 0 3px #c4bbff, 0 0 20px var(--
 
 /* Connected devices list (Settings → Kids' internet) */
 .client-cat { margin: 8px 0; border: 1px solid rgba(255,255,255,.12); border-radius: 12px; padding: 4px 12px; }
-.client-cat > summary { cursor: pointer; padding: 10px 0; font-size: 1.05em; }
+.client-cat > h4 { margin: 0; font-weight: 400; padding: 10px 0; font-size: 1.05em; }
 input.search { width: 100%; box-sizing: border-box; margin: 8px 0; }
 
 /* Email */
@@ -1550,7 +1550,7 @@ body .timer-dock .t-ring .tr-mid b.long { font-size: 28px; } body.on-home .timer
 .rs-main .drow { border-top-color: rgba(255,255,255,.14); }
 .rs-main .muted, .rs-main small, .rs-main .dcols { color: rgba(255,255,255,.82); }
 .netwrap h3 { margin: 14px 0 6px; font-size: 20px; } .netwrap h3 em { font-style: normal; font-size: 15px; color: #cfc7ff; margin-left: 8px; }
-.netcat { border-top: 1px solid rgba(255,255,255,.14); } .netcat > summary { padding: 8px 0; cursor: pointer; font-size: 16px; } .netcat > summary span { opacity: .8; margin-left: 6px; font-size: 14px; }
+.netcat { border-top: 1px solid rgba(255,255,255,.14); } .netcat > h4 { margin: 0; font-weight: 400; padding: 8px 0; font-size: 16px; } .netcat > h4 span { opacity: .8; margin-left: 6px; font-size: 14px; }
 .netclients { max-height: none; overflow: visible; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px 16px; padding-bottom: 8px; }
 .netc { display: flex; align-items: center; gap: 10px; padding: 4px 0; } .netc > div { flex: 1; min-width: 0; } .netc b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .netc small { display: block; font-size: 12px; }
 .netc.blk b { color: #fca5a5; } .netc .btn { padding: 6px 12px; font-size: 13px; }
@@ -1575,7 +1575,7 @@ body.night .tabs, .tabs { background: var(--tabbar); }
 
 /* Internet page: bigger groups and devices, easy to tap */
 .net-room .netwrap h3 { font-size: 28px; margin-top: 22px; }
-.net-room .netcat > summary { padding: 16px 4px; font-size: 24px; } .net-room .netcat > summary span { font-size: 18px; }
+.net-room .netcat > h4 { padding: 16px 4px; font-size: 24px; } .net-room .netcat > h4 span { font-size: 18px; }
 .net-room .netclients { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 8px 22px; }
 .net-room .netc { padding: 12px 0; gap: 14px; } .net-room .netc b { font-size: 21px; } .net-room .netc small { font-size: 15px; }
 .net-room .netc .btn { padding: 14px 22px; font-size: 18px; min-width: 110px; border-radius: 14px; }
@@ -1621,7 +1621,7 @@ body.has-bgp .rs-bg { display: none; } /* the whole page already has the room ph
 /* Internet page: every box follows the Box transparency slider (--ta) */
 body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, body .net-room .netcat { background: linear-gradient(160deg, rgba(30,34,86,var(--ta)), rgba(12,14,42,var(--ta))); border: 1px solid rgba(150,140,255,.16); border-radius: 22px; }
 .net-room .netcat { margin: 10px 0; padding: 4px 18px; border-top: 1px solid rgba(150,140,255,.16); }
-.net-room .netcat > summary { padding: 14px 0; }
+.net-room .netcat > h4 { padding: 14px 0; }
 .net-room .netc { border-top: 1px solid rgba(255,255,255,.08); }
 
 /* Scrolling: every page and the home screen can always be dragged up and down */
@@ -1919,3 +1919,5 @@ body:has(#tcamOn:not(.hidden)) .notice-cards { top: 84px; }
 .talking { background: #b3202c !important; }
 #tcamTalk { position: absolute; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 3; margin: 0; font-size: 20px; padding: 16px 32px; white-space: nowrap; }
 #tcamTalk.hidden { display: none; }
+.netc b.gtag { display: inline; font-size: inherit !important; color: #a79bff; }
+#pg-rooms { overflow-x: hidden; }

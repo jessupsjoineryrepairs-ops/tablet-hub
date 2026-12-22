@@ -67,13 +67,16 @@ class Timers extends EventEmitter {
   }
 
   // Cancel one by id or by label, or all of them. Returns how many were stopped.
-  cancel(which) {
-    const db = this._db();
+  // Planned internet blocks stay unless the PIN was given (this.locked, set in server.js, says which those are).
+  cancel(which, pinOk) {
+    const all = this._db(), held = pinOk || !this.locked ? [] : all.filter((t) => this.locked(t));
+    const db = all.filter((t) => !held.includes(t));
     const w = String(which || '').toLowerCase().trim();
     const keep = db.filter((t) => w && w !== 'all' && !(t.id === which || (t.label && t.label.toLowerCase() === w)));
     // With no name and only one timer running, "cancel the timer" means that one.
     const stopped = !w && db.length === 1 ? db.splice(0) : (w === 'all' || !w ? db.splice(0) : db.splice(0, db.length, ...keep));
     const n = (!w || w === 'all') ? stopped.length : stopped.length - db.length;
+    all.splice(0, all.length, ...held.concat(db).sort((a, b) => a.endsAt - b.endsAt));
     store.save();
     this.emit('change', this.list());
     return n;

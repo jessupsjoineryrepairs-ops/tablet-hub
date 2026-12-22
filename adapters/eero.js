@@ -68,6 +68,31 @@ function dedupe(list) {
   }
   return out;
 }
+// The heading a device goes under. eero often says only "generic", or uses a word of its own: then its name, maker and model, or what
+// the hub itself controls at that address, say what it is. Whatever was picked by hand (own) always counts.
+const KINDS = [
+  ['tablet', /\bi ?pads?\b|\btablet|galaxy tab|\bkindle|oppo pad|\bsm-[tx]\d/i],
+  ['wearable', /apple ?watch|galaxy watch|fitbit|garmin|\bwatch\b|wearable/i],
+  ['phone', /i ?phone|\bpixel \d|galaxy[ -]?[asz]\d|galaxy note|\bsm-[agnsf]\d|\bcph\d{4}|redmi|huawei p\d|\bphone\b|smartphone/i],
+  ['game_console', /play ?station|\bps[345]\b|x ?box|nintendo|\bswitch\b(?! ?\d*[ -]?(?:port|gang|plug))|steam ?deck|game_?console|gaming/i],
+  ['camera', /camera|\bcam\b|\barlo|doorbell|\bring\b|\bnvr\b|hikvision|reolink|tapo[ _-]?c\d/i],
+  ['streaming_device', /chromecast|fire ?(?:tv|stick)|\broku\b|apple ?tv|google ?tv streamer|media_?(?:stream|play)|stream(?:er|ing)|\baft[a-z]/i],
+  ['tv', /\btvs?\b|television|bravia|\bwebos|\bvidaa|\btizen/i],
+  ['speaker', /sonos|home ?pod|\becho\b|alexa|google[ -]?home|nest[ -]?(?:mini|hub|audio)|soundbar|speaker|voice_assistant|digital_assistant/i],
+  ['printer', /printer|epson|brother|\bcanon\b|(?:office|laser|desk) ?jet|\benvy \d/i],
+  ['computer', /mac ?book|\bimac|mac ?(?:mini|studio|pro)|laptop|desktop|chrome ?book|\bthink ?pad|\bsurface\b|\bpc\b|computer|windows/i],
+  ['network', /\beero\b|router|\bnas\b|synology|access ?point|\bnetwork\b|extender/i],
+  ['smart_home', /smart_?home|\biot\b|light|\blamp|\bbulb|\bplug\b|thermostat|home_automation|\bhub\b|\bbridge\b|philips|\bhue\b|nanoleaf|twinkly|\bwiz\b|\bkasa\b|\btapo\b|tuya|espressif|\besp[-_ ]|shelly|sensibo|dyson|vacuum|roomba|roborock|washer|dryer|fridge|oven|dishwasher|heat ?pump|air ?con|holman|weather/i],
+];
+const OWN_KIND = { camera: 'camera', tv: 'tv', speaker: 'speaker', light: 'smart_home', plug: 'smart_home', climate: 'smart_home', fan: 'smart_home', bridge: 'smart_home' };
+const kindOf = (text) => { const k = KINDS.find((x) => x[1].test(text)); return k ? k[0] : ''; };
+function clientType(c, own, hubKinds) {
+  if (own) return own;
+  const said = String(c.device_type || ''), known = KINDS.some((k) => k[0] === said);
+  if (known) return said;
+  return kindOf(said.replace(/_/g, ' ')) || kindOf(said) || kindOf([c.nickname, c.hostname, c.display_name, c.model_name].filter(Boolean).join(' ').replace(/_/g, ' '))
+    || OWN_KIND[hubKinds[c.ip]] || kindOf(c.manufacturer || '') || 'generic';
+}
 function macKey(mac) { return String(mac || '').toLowerCase(); }
 
 // ---- Groups that ARE the eero app's Profiles (switched on with "syncGroups"). A device can be in one Profile only. ----
@@ -238,8 +263,10 @@ module.exports = {
     for (const c of data.clients) {
       const m = macKey(c.mac);
       if (own.names && own.names[m] && own.names[m] === c.nickname) delete own.names[m];
-      if (own.types && own.types[m] && own.types[m] === c.device_type) delete own.types[m];
+      if (own.types && own.types[m] && own.types[m] === c.device_type && c.device_type !== 'generic') delete own.types[m]; // "Other" picked by hand is kept: it would be guessed at again
     }
+    const hubKinds = {};
+    for (const d of Object.values(store.load().devices || {})) if (d && d.ip && d.kind) hubKinds[d.ip] = d.kind;
     const byMac = {};
     for (const c of data.clients) byMac[macKey(c.mac)] = c;
     dev.state = {
@@ -252,7 +279,7 @@ module.exports = {
         if (generic && (priv || name === mac)) name = (c.manufacturer && c.manufacturer !== 'Apple' ? c.manufacturer + ' ' : '') + (typeLabel(c.device_type) || 'Device') + ' (' + mac.slice(-5) + ')';
         return {
           mac, name, renamed: !!custom, room: (eeroData().rooms || {})[mac] || '', ip: c.ip, connected: !!c.connected, paused: !!c.paused, private: priv,
-          maker: c.manufacturer || '', model: c.model_name || '', type: (eeroData().types || {})[mac] || c.device_type || '', profile: c.profile ? c.profile.name : null,
+          maker: c.manufacturer || '', model: c.model_name || '', type: clientType(c, (eeroData().types || {})[mac], hubKinds), profile: c.profile ? c.profile.name : null,
           lastSeen: c.last_active || null, nickname: c.nickname || '',
           blockKeys: flagged(c), blockedOther: !c.paused && (flagged(c).length ? 'eero' : (c.profile && profPaused[c.profile.name] ? c.profile.name : '')),
         };
@@ -424,3 +451,4 @@ module.exports = {
     throw new Error('Unknown action ' + action);
   },
 };
+module.exports._test = { clientType };

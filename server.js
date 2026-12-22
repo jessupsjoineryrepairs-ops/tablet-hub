@@ -180,6 +180,7 @@ adapters.arlo.fetchCode = async (sinceMs) => {
   return null;
 };
 const timers = new Timers();
+timers.locked = (t) => security.touchesInternet(registry, t.action && t.action.steps);
 const tabletCam = new TabletCam((m) => { for (const res of clients) if (res.wall) res.write('event: tabletCam\ndata: ' + JSON.stringify(m) + '\n\n'); }); // only to the tablet the hub runs on
 const phone = new Phone(store); // messages and calls from the phone app
 const assistant = new Assistant(registry, automation, google, weather, timers);
@@ -526,7 +527,9 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/phone/clear' && req.method === 'POST') { phone.clear(); return send(res, 200, phone.view()); }
     if (p === '/api/timers/cancel' && req.method === 'POST') {
       const body = await readBody(req);
-      timers.cancel(String(body.id || 'all'));
+      const which = String(body.id || 'all'), pinOk = security.allowed(req);
+      if (!pinOk && (store.load().timers || []).some((t) => t.id === which && timers.locked(t))) return send(res, 403, lockedAnswer);
+      timers.cancel(which, pinOk);
       return send(res, 200, { ok: true });
     }
     if (p === '/health' && req.method === 'GET') return send(res, 200, { ok: true, version: VERSION, build: BUILD, uptime: Math.round(process.uptime()), boot: BOOT_CHECK });
@@ -729,6 +732,9 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       try {
         const actions = Array.isArray(body.deviceIds) ? automation.capture(body.deviceIds) : body.actions;
+        // One that is there already may be the one a bedtime schedule runs, found by its id or by its name.
+        const olds = automation.list().scenes.filter((x) => x.id === body.id || x.name.toLowerCase() === String(body.name || '').trim().toLowerCase());
+        if (!security.allowed(req) && security.touchesInternet(registry, [].concat(actions || [], ...olds.map((x) => x.actions)))) return send(res, 403, lockedAnswer);
         const scene = automation.saveScene({ id: body.id, name: body.name, actions });
         return send(res, 200, { ok: true, scene });
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
@@ -736,6 +742,7 @@ const server = http.createServer(async (req, res) => {
     m = /^\/api\/scenes\/([^/]+)\/(run|delete)$/.exec(p);
     if (m && req.method === 'POST') {
       try {
+        if (m[2] === 'delete' && !security.allowed(req) && security.touchesInternet(registry, security.sceneSteps(automation, decodeURIComponent(m[1])))) return send(res, 403, lockedAnswer);
         if (m[2] === 'delete') { automation.deleteScene(decodeURIComponent(m[1])); return send(res, 200, { ok: true }); }
         // A scene that switches someone's internet needs the PIN, like the internet tile itself.
         const sc = automation.list().scenes.find((x) => x.id === decodeURIComponent(m[1]));
@@ -746,13 +753,10 @@ const server = http.createServer(async (req, res) => {
     }
     // A schedule that switches someone's internet is part of the kids' internet setup: it needs the PIN to add,
     // change, switch off or delete.
-    const touchesInternet = (st, sceneId) => {
-      const steps = st ? [st] : ((automation.list().scenes.find((x) => x.id === sceneId) || {}).actions || []);
-      return steps.some((x) => { const d = registry.get(x.deviceId); return d && (d.kind === 'internet' || (d.adapter === 'eero' && x.action === 'pauseClient')); });
-    };
     if (p === '/api/schedules' && req.method === 'POST') {
       const body = await readBody(req);
-      if (security.hasPin() && touchesInternet(body.step, body.sceneId || body.scene_id) && !security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true, why: 'internet' });
+      const was = automation.list().schedules.find((x) => x.id === body.id); // an internet one can't be swapped for a harmless one either
+      if (!security.allowed(req) && security.touchesInternet(registry, security.scheduleSteps(automation, body).concat(security.scheduleSteps(automation, was)))) return send(res, 403, { ok: false, error: 'locked', locked: true, why: 'internet' });
       try { return send(res, 200, { ok: true, schedule: automation.saveSchedule(body) }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
     m = /^\/api\/schedules\/([^/]+)\/(delete|enabled)$/.exec(p);
@@ -761,7 +765,7 @@ const server = http.createServer(async (req, res) => {
       try {
         const id = decodeURIComponent(m[1]);
         const old = automation.list().schedules.find((x) => x.id === id);
-        if (old && security.hasPin() && touchesInternet(old.step, old.sceneId) && !security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true, why: 'internet' });
+        if (!security.allowed(req) && security.touchesInternet(registry, security.scheduleSteps(automation, old))) return send(res, 403, { ok: false, error: 'locked', locked: true, why: 'internet' });
         if (m[2] === 'delete') automation.deleteSchedule(id); else automation.setScheduleEnabled(id, body.enabled);
         return send(res, 200, { ok: true });
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
@@ -1008,6 +1012,7 @@ const server = http.createServer(async (req, res) => {
       if (body.chimeVolume != null && !isNaN(body.chimeVolume)) db.settings.chimeVolume = Math.max(0, Math.min(1, Number(body.chimeVolume)));
       if (Array.isArray(body.offBrands)) {
         const names = new Set(Object.values(adapters).map((a) => a.name));
+        if (body.offBrands.includes('eero') && !security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true, why: 'internet' }); // no eero, no blocking
         db.settings.offBrands = body.offBrands.map(String).filter((n) => names.has(n));
         registry.setOff(db.settings.offBrands);
       }

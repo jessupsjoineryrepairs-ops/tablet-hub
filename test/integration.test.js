@@ -820,8 +820,39 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.ok(r.ok, r.error);
     assert.ok((await j('POST', '/api/rules/remove', { id: r.rule.id })).ok);
     assert.strictEqual((await j('POST', '/api/backups/download', { name: 'store-2026-01-01.json' })).status, 403, 'a settings copy needs the PIN');
-    // With the PIN it works (and schedules still run on their own)
+    // Other ways round it: odd ways of saying "on", removing eero, and a scene or schedule that is swapped, changed or deleted
+    for (const v of ['on', 'false', 2, {}]) assert.strictEqual((await act(sam.id, 'power', v)).status, 403, 'power ' + JSON.stringify(v));
+    for (const x of [sam.id, 'eero-account']) assert.strictEqual((await act(x, 'forget')).status, 403);
+    assert.strictEqual((await j('POST', '/api/settings', { offBrands: ['eero'] })).status, 403);
     const tn = (await j('POST', '/api/pin/unlock', { pin: '2468' })).token;
+    const lightStep = { deviceId: plug, action: 'power', value: false };
+    const night = (await j('POST', '/api/scenes', { name: 'Kids night', actions: [{ deviceId: sam.id, action: 'power', value: false }] }, tn)).scene;
+    const bed = (await j('POST', '/api/schedules', { name: 'Bedtime', time: '20:00', days: [1], step: { deviceId: sam.id, action: 'power', value: false } }, tn)).schedule;
+    assert.ok(night && bed);
+    assert.strictEqual((await j('POST', '/api/scenes', { name: 'New', actions: [{ deviceId: sam.id, action: 'power', value: true }] })).status, 403);
+    assert.strictEqual((await j('POST', '/api/scenes', { id: night.id, name: 'Kids night', actions: [lightStep] })).status, 403);
+    assert.strictEqual((await j('POST', '/api/scenes', { name: 'kids NIGHT', actions: [lightStep] })).status, 403);
+    assert.strictEqual((await j('POST', '/api/scenes/' + night.id + '/delete')).status, 403);
+    assert.strictEqual((await j('POST', '/api/schedules', { id: bed.id, name: 'Bedtime', time: '20:00', days: [1], step: lightStep })).status, 403);
+    assert.strictEqual((await j('POST', '/api/schedules/' + bed.id + '/enabled', { enabled: false })).status, 403);
+    assert.strictEqual((await j('POST', '/api/schedules', { name: 'Sneaky', time: '20:01', steps: [{ deviceId: sam.id, action: 'power', value: true }] })).status, 403, 'a list of steps is checked too');
+    assert.strictEqual((await j('POST', '/api/schedules/' + bed.id + '/delete')).status, 403);
+    const plain = await j('POST', '/api/scenes', { name: 'Plain', actions: [lightStep] });
+    assert.ok(plain.ok && (await j('POST', '/api/scenes/' + plain.scene.id + '/delete')).ok, 'other scenes stay open to everyone');
+    // A block planned with "in an hour" can't be cancelled, by tap or by voice, and other timers still can
+    const ask = await j('POST', '/api/voice/command', { text: 'turn off sam in 60 minutes', source: 'wall' }); assert.ok(ask.ok, JSON.stringify(ask));
+    await j('POST', '/api/voice/command', { text: 'set a timer for 50 minutes', source: 'wall' });
+    const planned = (await j('GET', '/api/state')).timers.find((x) => x.action);
+    assert.ok(planned, 'the block is planned');
+    {
+      assert.strictEqual((await j('POST', '/api/timers/cancel', { id: planned.id })).status, 403);
+      await j('POST', '/api/voice/command', { text: 'cancel all timers', source: 'wall' });
+      assert.deepStrictEqual((await j('GET', '/api/state')).timers.map((x) => x.id), [planned.id]);
+      assert.ok((await j('POST', '/api/timers/cancel', { id: planned.id }, tn)).ok);
+    }
+    assert.ok((await j('POST', '/api/schedules/' + bed.id + '/delete', null, tn)).ok);
+    assert.ok((await j('POST', '/api/scenes/' + night.id + '/delete', null, tn)).ok);
+    // With the PIN it works (and schedules still run on their own)
     assert.ok((await j('POST', '/api/devices/' + sam.id + '/action', { action: 'power', value: true }, tn)).ok);
     assert.strictEqual(ec[0].paused, false);
     await j('POST', '/api/pin/lock', null, tn);

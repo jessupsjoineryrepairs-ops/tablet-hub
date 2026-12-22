@@ -160,7 +160,7 @@
     // (Not for a locked internet group: it waits for the PIN.)
     var flipped = d && action === 'toggle' && !(d.kind === 'internet' && state.security && state.security.pin);
     if (flipped) { d.state = Object.assign({}, d.state, { on: !d.state.on }); render(); }
-    var net = d && d.kind === 'internet';
+    var net = d && (d.kind === 'internet' || (id === 'eero-account' && !settingsOpen()));
     return api('POST', '/api/devices/' + encodeURIComponent(id) + '/action', { action: action, value: value })
       .then(function (r) {
         // Internet switched from a tile, with no window open: lock again straight away so the PIN is asked next time too.
@@ -2719,32 +2719,32 @@
   }
   // The Internet page also lists every device on the Wi-Fi that is online (or blocked), each with a Block / Unblock button.
   function isBlocked(c) { return !!(c.paused || c.blockedOther); }
-  // The page is redrawn when eero is read again: a list opened or closed by hand stays that way.
-  var catHand = {};
-  function catOpen(n, dflt) { return catHand[n] != null ? catHand[n] : !!dflt; }
-  document.addEventListener('click', function (e) {
-    var s = e.target.closest && e.target.closest('details[data-cat] > summary');
-    if (s) catHand[s.parentNode.getAttribute('data-cat')] = !s.parentNode.open;
-  }, true);
+  // Devices under fixed headings, everything showing: Phones, Computers, Tablets… and Other last. Blocked ones first, then online ones.
+  function byKind(list) {
+    var names = TYPE_KEYS.map(function (k) { return TYPE_NAMES[k]; }), cats = {};
+    list.forEach(function (c) { var n = typeName(c.type); if (names.indexOf(n) < 0) n = 'Other'; (cats[n] = cats[n] || []).push(c); });
+    return names.filter(function (n) { return cats[n]; }).map(function (n) {
+      var items = cats[n].sort(function (x, y) { return (isBlocked(y) - isBlocked(x)) || (y.connected - x.connected) || x.name.localeCompare(y.name); });
+      return { name: n, items: items, blocked: items.filter(isBlocked).length };
+    });
+  }
+  function kindHead(k) { return '<b>' + esc(k.name) + '</b> <span>' + k.items.length + (k.blocked ? ' · ' + k.blocked + ' blocked' : '') + (k.name === 'Other' ? ' · tap a name to choose its heading' : '') + '</span>'; }
   function netClientsHtml() {
     var b = state.devices['eero-account'], list = (b && b.state && b.state.clients) || [];
     if (!list.length) return b ? '<div class="netwrap"><h3>Devices on your Wi-Fi</h3><div class="help">Loading your eero devices…</div></div>' : '';
     var q = (state.netQ || '').toLowerCase();
     var shown = list.filter(function (c) { return !q || (c.name + ' ' + c.maker + ' ' + c.model + ' ' + c.type + ' ' + typeName(c.type) + ' ' + (c.ip || '')).toLowerCase().indexOf(q) >= 0; });
-    var cats = {}, order = [];
-    shown.forEach(function (c) { var n = typeName(c.type); if (!cats[n]) { cats[n] = []; order.push(n); } cats[n].push(c); });
-    order.sort(function (a, b2) { var ba = cats[a].some(isBlocked), bb = cats[b2].some(isBlocked); return a === 'Other' ? 1 : b2 === 'Other' ? -1 : (bb - ba) || a.localeCompare(b2); });
     var online = list.filter(function (c) { return c.connected; }).length;
     return '<div class="netwrap"><h3>All devices <em>' + list.length + ' · ' + online + ' online</em></h3>' +
       '<input id="netQ" class="search" placeholder="Search all devices (PS5, Chromebook…)" value="' + esc(state.netQ || '') + '" autocomplete="off">' +
-      (shown.length ? '' : '<div class="help">No device matches.</div>') + order.map(function (n) {
-      var items = cats[n].slice().sort(function (x, y) { return (isBlocked(y) - isBlocked(x)) || (y.connected - x.connected) || x.name.localeCompare(y.name); }), nb = items.filter(isBlocked).length;
-      return '<details class="netcat" data-cat="' + esc(n) + '"' + (catOpen(n, nb || q) ? ' open' : '') + '><summary><b>' + esc(n) + '</b> <span>' + items.length + (nb ? ' · ' + nb + ' blocked' : '') + '</span></summary><div class="netclients">' + items.map(function (c) {
+      (state.security && state.security.pin ? '' : '<div class="help">⚠ No PIN is set, so anyone can unblock. Set one in Settings ⚙ → Kids\' internet.</div>') +
+      (shown.length ? '' : '<div class="help">No device matches.</div>') + byKind(shown).map(function (k) {
+      return '<section class="netcat"><h4>' + kindHead(k) + '</h4><div class="netclients">' + k.items.map(function (c) {
         var bl = isBlocked(c);
         var sub = c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? 'Blocked' : c.connected ? ([c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : (c.lastSeen ? 'Offline · last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline');
         return '<div class="netc' + (bl ? ' blk' : '') + (c.connected ? '' : ' off') + '"><div data-netinfo="' + esc(c.mac) + '" style="cursor:pointer"><b>' + esc(c.name) + '</b><small>' + esc(sub) + (c.room ? ' · ' + esc(c.room) : '') + groupTag(c.mac) + '</small></div>' +
           '<button class="btn ' + (bl ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (bl ? '0' : '1') + '">' + (bl ? 'Unblock' : 'Block') + '</button></div>';
-      }).join('') + '</div></details>';
+      }).join('') + '</div></section>';
     }).join('') + '</div>';
   }
   // Wi-Fi devices (from eero) that were moved into this room.
@@ -4348,22 +4348,18 @@
     if (!list.length) return h + '<div class="help">Loading your eero devices… (this can take a minute)</div>';
     var q = (state.clientQ || '').toLowerCase();
     var shown = list.filter(function (c) { return !q || (c.name + ' ' + c.maker + ' ' + c.model + ' ' + c.type + ' ' + (c.ip || '')).toLowerCase().indexOf(q) >= 0; });
-    var cats = {}, order = [];
-    shown.forEach(function (c) { var n = typeName(c.type); if (!cats[n]) { cats[n] = []; order.push(n); } cats[n].push(c); });
-    order.sort(function (a, b) { return a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b); });
-    var blocked = list.filter(function (c) { return c.paused; }).length;
+    var blocked = list.filter(isBlocked).length;
     h += '<div class="sub">' + list.filter(function (c) { return c.connected; }).length + ' online' + (blocked ? ' · ' + blocked + ' blocked' : '') + '</div>' +
       '<input id="clientQ" class="search" placeholder="Search devices…" value="' + esc(state.clientQ || '') + '" autocomplete="off">';
-    order.forEach(function (n) {
-      var items = cats[n], nb = items.filter(function (c) { return c.paused; }).length;
-      h += '<details class="client-cat" data-cat="' + esc(n) + '"' + (catOpen(n, q || nb) ? ' open' : '') + '><summary><b>' + esc(n) + '</b> <span class="muted">' + items.length + (nb ? ' · ' + nb + ' blocked' : '') + '</span></summary>' +
-        items.map(function (c) {
+    byKind(shown).forEach(function (k) {
+      h += '<section class="client-cat"><h4>' + kindHead(k) + '</h4>' +
+        k.items.map(function (c) {
           var seen = c.connected ? 'Online' : c.lastSeen ? 'Last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline';
           var info = [c.maker, c.model, c.paused ? 'Blocked' : c.blockedOther ? 'Blocked in eero' : seen, c.ip && c.connected ? c.ip : '', c.profile, c.private ? 'Private address' : '', c.copies > 1 ? c.copies + ' old addresses' : ''].filter(Boolean);
           return '<div class="set-row"><div><b>' + esc(c.name) + '</b><div class="muted small">' + esc(info.join(' · ')) + groupTag(c.mac) + '</div></div>' +
             '<button class="btn" data-client-edit="' + esc(c.mac) + '">Group and name</button>' +
             '<button class="btn ' + (isBlocked(c) ? 'primary' : 'danger') + '" data-client-mac="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (isBlocked(c) ? '0' : '1') + '">' + (isBlocked(c) ? 'Unblock' : 'Block') + '</button></div>';
-        }).join('') + '</details>';
+        }).join('') + '</section>';
     });
     return h;
   }
