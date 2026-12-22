@@ -1172,7 +1172,8 @@ input[type=range].cs::-webkit-slider-thumb { margin-top: -8px; }
 .widgets { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 14px; max-width: 520px; }
 .widgets:empty { display: none; }
 .wdg { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; box-sizing: border-box; padding: 12px 14px; border-radius: 22px; border: 1px solid rgba(255,255,255,.35); background: rgba(16,20,52,.55); color: #fff; text-align: left; font: inherit; backdrop-filter: blur(8px); }
-.wdg.s { width: 108px; height: 108px; }
+.wdg.m { width: 108px; height: 108px; }
+.wdg.s { width: 76px; height: 76px; padding: 8px 7px; }
 .wdg.w { width: 228px; height: 108px; }
 .wdg.l { width: 228px; min-height: 228px; }
 .wdg .wi { font-size: 34px; line-height: 1; }
@@ -1617,11 +1618,15 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .wdg .wbig { font-size: 2.4em; font-weight: 300; line-height: 1.05; } .wdg .wbig small { font-size: .45em; opacity: .8; }
 .wdg .wlist { font-size: .95em; line-height: 1.35; max-height: 8.5em; overflow: hidden; } .wdg .wlist.ev b { opacity: .8; }
 .wdg .wn { font-size: 1.03em; } .wdg .ws { font-size: .85em; }
+.wdg.s .wi { font-size: 24px; } .wdg.s .wn { font-size: .72em; line-height: 1.1; max-height: 2.2em; overflow: hidden; overflow-wrap: break-word; } .wdg.s .ws { font-size: .68em; line-height: 1.15; max-height: 2.3em; overflow: hidden; }
+.wdg.s .wn + .ws, .wdg.s .wtop { display: none; } .wdg.s .wbig { font-size: 1.7em; } .wdg.s .wlist { font-size: .72em; line-height: 1.2; max-height: 4.8em; }
 .wdg .wtop .wn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
-.netinfo-bg { position: fixed; inset: 0; z-index: 9000; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; }
+.gtag { color: #a99bff; }
+.netinfo-bg { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; }
 .netinfo { background: #161a3a; color: #fff; border-radius: 22px; padding: 22px 26px; width: min(520px, 92vw); max-height: 90vh; overflow-y: auto; border: 1px solid rgba(150,140,255,.25); }
 .netinfo h3 { margin: 0 0 10px; font-size: 24px; } .netinfo .nrow { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 16px; } .netinfo .nrow b { text-align: right; word-break: break-all; }
+.netinfo #netInfoNew.hidden { display: none !important; }
 .netinfo select { width: 100%; margin-top: 6px; padding: 12px; font-size: 18px; } .netinfo .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
 
 /* Your own room photo with the lights on it (Rooms → a room → Room photo). A light glows on the photo while it's on. */
