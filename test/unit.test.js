@@ -392,3 +392,40 @@ test('what a TV is showing', () => {
   assert.strictEqual(fire(out + '  package=com.netflix.ninja\n  state=PlaybackState {state=3, position=1}\n  metadata: size=5, description=The Crown, null, null'), 'Netflix – The Crown');
   assert.strictEqual(fire(out + '  package=com.netflix.ninja\n  state=PlaybackState {state=2, position=1}\n  metadata: size=5, description=The Crown, null, null'), 'Netflix', 'paused: the app only');
 });
+
+test('Smart Life: a light that reports back late keeps showing what was sent', () => {
+  const { remember, withSent, stateFrom, commandsFor } = require('../adapters/tuya')._test;
+  const real = Date.now; let now = real(); Date.now = () => now;
+  try {
+    const off = [{ code: 'switch_led', value: false }, { code: 'work_mode', value: 'white' }, { code: 'bright_value_v2', value: 500 }, { code: 'colour_data_v2', value: '{"h":0,"s":0,"v":1000}' }];
+    const on = (st) => stateFrom({ status: withSent('bar1', st) }).on;
+    remember('bar1', off, commandsFor(off, 'power', true));
+    now += 60000;
+    assert.strictEqual(on(off), true, 'the cloud still says off, but it was switched on');
+    remember('bar1', off, commandsFor(off, 'color', '#ff0000'));
+    now += 60000;
+    assert.strictEqual(commandsFor(withSent('bar1', off), 'brightness', 50)[0].code, 'colour_data_v2', 'dimming keeps the colour');
+    remember('bar1', off, commandsFor(off, 'power', false));
+    assert.strictEqual(on(off), false, 'and off again');
+    remember('bar1', off, commandsFor(off, 'power', true));
+    now += 60000;
+    assert.strictEqual(on(off.map((x) => (x.code === 'switch_led' ? { code: x.code, value: true } : x))), true, 'the report arrives');
+    assert.strictEqual(on(off), false, 'then switched off in the app');
+  } finally { Date.now = real; }
+});
+
+test('Smart Life: a strip gets its colour on its own scale', async () => {
+  const { stateFrom, commandsFor, specs, loadSpec } = require('../adapters/tuya')._test, store = require('../core/store'), net = require('../core/net');
+  const status = [{ code: 'switch_led', value: true }, { code: 'work_mode', value: 'white' }, { code: 'bright_value', value: 1000 }, { code: 'colour_data', value: '' }];
+  const red = (sp) => JSON.parse(commandsFor(status, 'color', '#ff0000', sp)[1].value);
+  assert.deepStrictEqual(red({ category: 'dd' }), { h: 0, s: 1000, v: 1000 });
+  assert.strictEqual(red({ category: 'dj' }).s, 255, 'an older bulb');
+  assert.strictEqual(commandsFor(status, 'brightness', 100, { category: 'dd' })[0].value, 1000);
+  const orig = net.request, was = store.load().tuya;
+  store.load().tuya = { id: 'a', secret: 'b', host: 'http://tuya.test' };
+  net.request = async (m, u) => ({ status: 200, body: JSON.stringify(/token/.test(u) ? { success: true, result: { access_token: 't', expire_time: 7200 } }
+    : { success: true, result: { category: 'dj', functions: [{ code: 'colour_data', values: '{"h":{"min":0,"max":360},"s":{"min":0,"max":500},"v":{"min":0,"max":500}}' }] } }) });
+  try { await loadSpec({ id: 'bar9', category: 'dj' }); } finally { net.request = orig; store.load().tuya = was; }
+  assert.strictEqual(red(specs.get('bar9')).s, 500, 'the light\'s own range wins');
+  assert.strictEqual(stateFrom({ id: 'bar9', status: status.map((x) => (x.code === 'work_mode' ? { code: x.code, value: 'colour' } : x.code === 'colour_data' ? { code: x.code, value: '{"h":0,"s":500,"v":500}' } : x)) }).color, '#ff0000');
+});
