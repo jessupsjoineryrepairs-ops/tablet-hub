@@ -13,7 +13,7 @@ const { SYSTEM } = require('./assistant');
 const HOST = () => process.env.HUB_GEMINI_WS || 'wss://generativelanguage.googleapis.com';
 const PATH = '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 const CONFIRM_MS = 90000;
-const START_MS = () => Number(process.env.HUB_LIVE_START_MS) || 4000; // a model that hasn't started by then gets swapped for the next one
+const START_MS = () => Number(process.env.HUB_LIVE_START_MS) || 4000; // a model that hasn't started by then gets the next one started beside it; the first to answer wins
 const MAX_SESSION_MS = 9 * 60000; // Google ends audio sessions at about 15 minutes; end well before that
 
 const EXTRA_TOOLS = [
@@ -36,7 +36,7 @@ You are in a live voice conversation, speaking out loud. These rules replace the
 - When they say thanks, goodbye or that's all, say a very short goodbye and call end_conversation.
 - If you only hear noise or an unfinished word, stay quiet.`;
 
-const DEFAULT_MODELS = ['gemini-4-live', 'gemini-2.5-flash-native-audio-preview-12-2025'];
+const DEFAULT_MODELS = ['gemini-4-live', 'gemini-3.8-live'];
 let modelCache = null;
 const badUntil = new Map(); // model -> don't try it again before this time (this key can't use it, or its free allowance is spent)
 
@@ -102,12 +102,18 @@ function note(error) {
 }
 
 // The request said while the live voice was failing to start, as text; '' if there's none, or the person is still talking.
-async function missed(queue, voice) {
+async function missed(queue, voice, assistant) {
   try {
     const pcm = Buffer.concat(queue.map((d) => Buffer.from(d))), n = pcm.length >> 1, peak = (from, to) => { let p = 0; for (let i = Math.max(0, from); i < to; i++) p = Math.max(p, Math.abs(pcm.readInt16LE(i * 2))); return p; };
     if (n < 16000 || !voice || !voice.transcribe || peak(n - 11200, n) > peak(0, n) * 0.3) return '';
     const name = ((store.load().voice || {}).name) || 'Nova';
-    return String(await voice.transcribe(pcm, 16000)).replace(new RegExp('^.*?\\b' + name.replace(/[^a-z0-9 ]/gi, '') + '\\b[ ,.!?]*', 'i'), '').trim();
+    let words;
+    try { words = await voice.transcribe(pcm, 16000); }
+    catch (e) { // no Deepgram key, or it isn't answering: Gemini can write it down too
+      const { j } = await assistant._postGemini(store.load().assistant.geminiKey, { contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'audio/wav', data: G.wav(pcm, 16000).toString('base64') } }, { text: 'Write down exactly what is said to ' + name + ', a home assistant, in this recording. Only the words. If nobody speaks, write nothing.' }] }], generationConfig: { maxOutputTokens: 200, thinkingConfig: { thinkingBudget: 0 } } }, 6000, 8000);
+      words = G.parseResponse(j).content.map((b) => b.text || '').join(' ');
+    }
+    return String(words).replace(new RegExp('^.*?\\b' + name.replace(/[^a-z0-9 ]/gi, '') + '\\b[ ,.!?]*', 'i'), '').trim();
   } catch (e) { return ''; }
 }
 
@@ -124,8 +130,9 @@ async function handle(client, assistant, voice) {
   const hold = (data, isBinary) => { if (isBinary && queue.length < 160) queue.push(data); };
   client.on('message', hold);
   const models = await liveModels(key);
-  let model = models.shift();
   if (client.readyState !== 1) return;
+  const starting = new Map(), tried = []; // connections being opened -> model
+  let nextTimer = null, lastTimer = null, gaveUp = false;
   let up = null, ready = false, closed = false, endAfterTurn = false, heard = '', said = '';
   const approved = new Map(); // tool + args -> time the person was asked
   let pendingAsk = new Map();
@@ -133,7 +140,9 @@ async function handle(client, assistant, voice) {
   const finish = (why) => {
     if (closed) return;
     closed = true;
+    clearTimeout(nextTimer); clearTimeout(lastTimer);
     try { up && up.close(); } catch (e) { /* closing */ }
+    dropOthers(null);
     try { client.close(); } catch (e) { /* closing */ }
     if (why) voice && voice.emit && voice.emit('note', why);
   };
@@ -160,7 +169,7 @@ async function handle(client, assistant, voice) {
     if (m.type === 'end') finish();
     if (m.type === 'text' && m.text && ready) toUp({ realtimeInput: { text: String(m.text).slice(0, 500) } });
   });
-  client.on('close', () => { clearTimeout(sessionTimer); clearTimeout(startTimer); finish(); });
+  client.on('close', () => { clearTimeout(sessionTimer); finish(); });
   client.on('error', () => finish());
 
   async function runCall(fc) {
@@ -189,30 +198,62 @@ async function handle(client, assistant, voice) {
     }
   }
 
-  let startTimer = null;
-  function connect() {
-    const sock = up = new WebSocket(url, { handshakeTimeout: 12000, perMessageDeflate: false });
-    startTimer = setTimeout(() => { if (!ready) failed('Gemini live didn\'t answer in time', true); }, START_MS());
+  // Starting up. One model at a time, but a slow one isn't waited for: the next is started beside it and the first to answer wins.
+  function dropOthers(keep) {
+    for (const [k] of Array.from(starting)) if (k !== keep) { starting.delete(k); try { k.terminate(); } catch (e) { /* closing */ } }
+  }
+  // None of them started. What was already said isn't thrown away: when it sounds finished, it's turned into words for the older path.
+  function giveUp(msg, text) {
+    if (ready || closed || gaveUp) return;
+    gaveUp = true;
+    clearTimeout(nextTimer); clearTimeout(lastTimer);
+    note(msg);
+    console.warn('[nova] live voice failed: ' + msg);
+    dropOthers(null);
+    (text ? Promise.resolve(text) : missed(queue, voice, assistant)).then((t) => { send({ type: 'error', error: msg, fatal: true, text: t }); finish(); });
+  }
+  function startNext() {
+    clearTimeout(nextTimer);
+    if (ready || closed || gaveUp || !models.length) return;
+    connect(models.shift());
+    nextTimer = setTimeout(startNext, START_MS());
+  }
+  lastTimer = setTimeout(() => giveUp('Gemini live didn\'t answer in time (tried ' + tried.join(', ') + ')'), START_MS() * 2.5);
+  // Still waiting after the first few seconds: if what was said is something the hub can do by itself (music, lights, timers), just do it.
+  setTimeout(() => {
+    if (ready || closed || gaveUp || !voice || !voice.knows) return;
+    missed(queue, voice, assistant).then((t) => { if (t && voice.knows(t)) giveUp('Gemini live was slow to start (tried ' + tried.join(', ') + ')', t); });
+  }, START_MS()).unref();
+
+  function connect(model, bare) {
+    if (!tried.includes(model)) tried.push(model);
+    const sock = new WebSocket(url, { handshakeTimeout: 12000, perMessageDeflate: false });
+    starting.set(sock, model);
     sock.on('open', () => {
-      sock.send(JSON.stringify({ setup: {
+      sock.send(JSON.stringify({ setup: Object.assign({
         model: 'models/' + model,
         generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceName() } } } },
         systemInstruction: { parts: [{ text: system }] },
         tools: [{ functionDeclarations: decl }],
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
+      }, bare ? {} : {
         // Hear the start of a sentence quickly, but let people pause for breath without being cut off.
         realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', prefixPaddingMs: 200, silenceDurationMs: 600 } },
         contextWindowCompression: { slidingWindow: {} },
-        inputAudioTranscription: {},
-        outputAudioTranscription: {},
-      } }));
+      }) }));
     });
 
     sock.on('message', async (raw) => {
-      if (sock !== up) return;
+      if (sock !== up && !starting.has(sock)) return;
       let m = null;
       try { m = JSON.parse(String(raw)); } catch (e) { return; }
       if (m.setupComplete) {
-        ready = true; clearTimeout(startTimer);
+        if (ready || gaveUp || closed) return;
+        ready = true; up = sock;
+        clearTimeout(nextTimer); clearTimeout(lastTimer);
+        for (const [k, slow] of starting) if (k !== sock) badUntil.set(slow, Date.now() + 10 * 60000);
+        starting.delete(sock); dropOthers(sock);
         note(null);
         const as = store.load().assistant; if (as && as.liveGood !== model) { as.liveGood = model; store.save(); }
         send({ type: 'ready', model });
@@ -245,24 +286,18 @@ async function handle(client, assistant, voice) {
 
     // This model won't start: use the next one if there is one, and don't try this one again for an hour.
     const failed = (msg, tryNext) => {
-      if (sock !== up || closed) return;
-      clearTimeout(startTimer);
-      if (!ready && tryNext && models.length) {
-        badUntil.set(model, Date.now() + 3600e3);
-        console.warn('[nova] ' + model + ' would not start (' + msg + '), trying ' + models[0]);
-        model = models.shift();
-        up = null;
-        try { sock.terminate(); } catch (e) { /* closing */ }
-        return connect();
-      }
-      if (ready) { send({ type: 'end', reason: 'closed' }); return finish(); }
-      badUntil.set(model, Date.now() + 5 * 60000);
-      note(msg);
-      console.warn('[nova] live voice failed: ' + msg);
-      up = null;
+      if (closed) return;
+      if (sock === up) { send({ type: 'end', reason: 'closed' }); return finish(); }
+      if (!starting.has(sock)) return;
+      starting.delete(sock);
       try { sock.terminate(); } catch (e) { /* closing */ }
-      // What was already said isn't thrown away: when it sounds finished, it's turned into words for the older path.
-      missed(queue, voice).then((text) => { send({ type: 'error', error: msg, fatal: true, text }); finish(); });
+      console.warn('[nova] ' + model + ' would not start (' + msg + ')');
+      if (!tryNext) return giveUp(msg);
+      // It didn't like how it was asked: once more with nothing but the basics.
+      if (!bare && /1007|invalid|unsupported|not supported/i.test(msg) && !/API key/i.test(msg)) return connect(model, true);
+      badUntil.set(model, Date.now() + (models.length || starting.size ? 3600e3 : 5 * 60000));
+      if (models.length) return startNext();
+      if (!starting.size) giveUp(model + ': ' + msg);
     };
     sock.on('unexpected-response', (req, res) => {
       let b = '';
@@ -274,9 +309,9 @@ async function handle(client, assistant, voice) {
       });
     });
     sock.on('error', (e) => failed('Can\'t reach Gemini live: ' + (e && e.message), false));
-    sock.on('close', (code, reason) => failed('Gemini live closed: ' + (String(reason || '').slice(0, 140) || code), true));
+    sock.on('close', (code, reason) => failed('Gemini live closed: ' + (code + ' ' + String(reason || '')).slice(0, 160), true));
   }
-  connect();
+  startNext();
 }
 
 // Hooks the hub's HTTP server so /api/nova/live becomes a WebSocket.

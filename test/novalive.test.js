@@ -122,6 +122,92 @@ test('a live model that never starts is swapped quickly, and a failed start keep
   g.close(); srv.close();
 });
 
+test('a slow live model is raced by the next, a fussy one is asked again plainly, and simple requests do not wait', async () => {
+  const store = require('../core/store');
+  process.env.HUB_LIVE_START_MS = '200';
+  const setups = [];
+  const g = new WebSocket.Server({ port: 0 });
+  g.on('connection', (s) => s.on('message', (d) => {
+    const m = JSON.parse(String(d)); if (!m.setup) return;
+    setups.push(m.setup); const id = m.setup.model.slice(7);
+    if (id === 'gemini-slow-live') return setTimeout(() => s.send(JSON.stringify({ setupComplete: {} })), 300);
+    if (id === 'gemini-dead-live') return;
+    if (m.setup.contextWindowCompression) return s.close(1007, 'Request contains an invalid argument.');
+    s.send(JSON.stringify({ setupComplete: {} }));
+  }));
+  process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port;
+  const srv = http.createServer();
+  require('../core/novalive').attach(srv, { _tools: () => [], snapshot: () => 'SNAP' }, { transcribe: async () => 'hey nova play carols on spotify', knows: (t) => /^play/.test(t) });
+  await new Promise((r) => srv.listen(0, r));
+  const first = (liveModels) => new Promise((resolve, reject) => {
+    store.load().assistant = { geminiKey: 'K', liveModels }; // the list is remembered in memory, so pick it by hand
+    if (liveModels.length === 1) store.load().assistant.liveModel = liveModels[0];
+    const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live'), at = Date.now();
+    c.on('open', () => { const a = Buffer.alloc(32000); for (let i = 0; i < 16000; i++) a.writeInt16LE(9000, i * 2); c.send(a); c.send(Buffer.alloc(32000)); });
+    c.on('message', (d) => { const m = JSON.parse(String(d)); if (m.type === 'ready' || m.type === 'error') { c.close(); resolve(Object.assign(m, { ms: Date.now() - at })); } });
+    setTimeout(() => reject(new Error('nothing')), 3000).unref();
+  });
+  const fussy = await first(['gemini-fussy-live']);
+  assert.strictEqual(fussy.model, 'gemini-fussy-live');
+  assert.deepStrictEqual(setups.map((x) => !!x.contextWindowCompression), [true, false]);
+  const dead = await first(['gemini-dead-live']);
+  assert.strictEqual(dead.text, 'play carols on spotify');
+  assert.ok(dead.ms < 400, 'done as soon as the words are known, not after the whole wait: ' + dead.ms);
+  delete process.env.HUB_LIVE_START_MS;
+  g.close(); srv.close();
+});
+
+test('two live models: the first to answer wins and the slow start is not thrown away', async () => {
+  // A fresh copy, so its remembered model list is this test's own.
+  delete require.cache[require.resolve('../core/novalive')];
+  process.env.HUB_LIVE_START_MS = '200';
+  const store = require('../core/store'), seen = [];
+  const g = new WebSocket.Server({ port: 0 });
+  g.on('connection', (s) => s.on('message', (d) => { const m = JSON.parse(String(d)); if (!m.setup) return; seen.push(m.setup.model); if (/slow/.test(m.setup.model)) setTimeout(() => s.send(JSON.stringify({ setupComplete: {} })), 320); }));
+  process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port;
+  store.load().assistant = { geminiKey: 'K', liveModels: ['gemini-slow-live', 'gemini-dead-live'] };
+  const srv = http.createServer();
+  require('../core/novalive').attach(srv, { _tools: () => [], snapshot: () => 'SNAP' }, null);
+  await new Promise((r) => srv.listen(0, r));
+  const m = await new Promise((resolve) => { const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live'); c.on('message', (d) => { c.close(); resolve(JSON.parse(String(d))); }); });
+  assert.deepStrictEqual([m.type, m.model], ['ready', 'gemini-slow-live']);
+  assert.deepStrictEqual(seen, ['models/gemini-slow-live', 'models/gemini-dead-live']);
+  delete process.env.HUB_LIVE_START_MS;
+  g.close(); srv.close();
+});
+
+test('typed and spoken questions get past retired, fussy and overloaded Gemini models', async () => {
+  const store = require('../core/store'), { Assistant } = require('../core/assistant');
+  const asked = [];
+  const srv = http.createServer((req, res) => {
+    let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => {
+      const json = (st, o) => { res.writeHead(st, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+      if (req.method === 'GET') return json(200, { models: ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-9-flash'].map((n) => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) });
+      const model = /models\/([^:]+):/.exec(req.url)[1], t = (JSON.parse(b).generationConfig || {}).thinkingConfig;
+      asked.push([model, t || null]);
+      if (model === 'gemini-2.5-flash') return json(404, { error: { message: 'no longer available' } });
+      if (model === 'gemini-3.5-flash-lite') return json(503, { error: { message: 'overloaded' } });
+      if (t) return json(400, { error: { message: 'Request contains an invalid argument.' } });
+      json(200, { candidates: [{ content: { parts: [{ text: 'Hello' }] }, finishReason: 'STOP' }] });
+    });
+  });
+  await new Promise((r) => srv.listen(0, r));
+  process.env.HUB_GEMINI_URL = 'http://127.0.0.1:' + srv.address().port;
+  store.load().assistant = { geminiKey: 'K', geminiModel: 'gemini-2.5-flash' }; // picked in settings long ago, now retired
+  const a = Object.create(Assistant.prototype);
+  a._bad = new Map(); a._plain = new Set();
+  const body = { contents: [], generationConfig: { thinkingConfig: { thinkingBudget: 0 } } };
+  assert.strictEqual((await a._postGemini('K', body, 2000, 5000)).model, 'gemini-3.8-flash');
+  assert.deepStrictEqual(asked, [['gemini-2.5-flash', { thinkingBudget: 0 }], ['gemini-3.5-flash-lite', { thinkingLevel: 'MINIMAL' }], ['gemini-3.8-flash', { thinkingLevel: 'MINIMAL' }], ['gemini-3.8-flash', null]]);
+  asked.length = 0;
+  await a._postGemini('K', body, 2000, 5000);
+  assert.deepStrictEqual(asked, [['gemini-3.8-flash', null]], 'next time it goes straight to the one that works');
+  a._refreshModels('K');
+  await new Promise((r) => setTimeout(r, 100));
+  assert.deepStrictEqual(store.load().assistant.geminiModels, ['gemini-9-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite']);
+  srv.close();
+});
+
 // The wall's side of the conversation, run with pretend browser parts.
 function wall(peak) {
   const vm = require('vm'), fs = require('fs'), path = require('path');

@@ -225,6 +225,8 @@ class Assistant {
     this.automation = automation;
     this.google = google || null;
     this.convs = new Map();
+    this._bad = new Map(); // Gemini model -> leave it alone until then
+    this._plain = new Set(); // models that refuse the thinking setting
     this.client = null;
     this.clientKey = null;
   }
@@ -246,7 +248,7 @@ class Assistant {
   configure(body) {
     const s = settings();
     if (typeof body.apiKey === 'string') s.apiKey = body.apiKey.trim() || null;
-    if (typeof body.geminiKey === 'string') { s.geminiKey = body.geminiKey.trim() || null; this._auto = null; this._models = null; this._good = null; this.status = null; this.noThinking = false; }
+    if (typeof body.geminiKey === 'string') { s.geminiKey = body.geminiKey.trim() || null; this._auto = null; this._models = null; this._good = null; this._looked = 0; this._bad.clear(); this.status = null; delete s.geminiModels; delete s.geminiGood; }
     if (typeof body.geminiModel === 'string') { s.geminiModel = /^gemini-[a-z0-9.\-]+$/.test(body.geminiModel) ? body.geminiModel : null; }
     if (typeof body.model === 'string' && /^claude-[a-z0-9-]+$/.test(body.model)) s.model = body.model;
     if (typeof body.speak === 'boolean') s.speak = body.speak;
@@ -255,48 +257,63 @@ class Assistant {
     store.save();
   }
 
-  // The models to try, best first. The one that last worked goes first, so a model whose free allowance is zero for this key (or that
-  // isn't offered to it) costs one failed try, once, instead of breaking Nova.
+  // The models to try, best first: the one picked in settings, then the one that last worked, then quick ones this key can really use.
+  // A picked or remembered model that has been retired costs one failed try instead of breaking Nova.
   _candidates() {
-    const s = settings();
-    if (s.geminiModel) return [s.geminiModel];
-    const list = [];
-    if (this._good) list.push(this._good);
-    // The long-established model first: the newest one can be slow, not enabled yet for this key, or have no free quota.
-    list.push('gemini-2.5-flash');
+    const s = settings(), known = this._models || s.geminiModels || [], has = (m) => !known.length || known.includes(m) || /-latest$/.test(m);
+    const list = [s.geminiModel, this._good || s.geminiGood].filter(Boolean).concat(G.USUAL_MODELS.filter(has));
     if (this._auto && this._auto.name) list.push(this._auto.name);
-    list.push('gemini-2.5-flash-lite', 'gemini-2.0-flash', 'gemini-flash-latest');
-    for (const m of this._models || []) if (/flash/.test(m)) list.push(m);
-    return Array.from(new Set(list)).slice(0, 7);
+    for (const m of known) if (/flash/.test(m)) list.push(m);
+    const now = Date.now(), all = Array.from(new Set(list)), rested = all.filter((m) => !(this._bad.get(m) > now));
+    return (rested.length ? rested : all).slice(0, 6);
+  }
+
+  // Which models this key can use, looked up in the background at most every 12 hours and remembered.
+  _refreshModels(key) {
+    if (this._looked && Date.now() - this._looked < 12 * 3600000) return;
+    this._looked = Date.now();
+    G.listModels(key).then((list) => {
+      if (!list.length || settings().geminiKey !== key) return;
+      this._models = list; this._auto = { name: G.bestModel(list), at: Date.now() };
+      settings().geminiModels = list; store.save();
+    }).catch(() => { this._looked = Date.now() - 11.5 * 3600000; }); // again in half an hour
   }
 
   // Send one request, trying other models when this one is refused for a reason that is about the model (not the key).
-  async _postGemini(key, body, timeout) {
-    const tried = [];
+  // within: give up after this long altogether (someone is standing there waiting).
+  async _postGemini(key, body, timeout, within) {
+    const tried = [], until = within ? Date.now() + within : Infinity;
     let last;
     for (const model of this._candidates()) {
+      if (last && Date.now() > until - 1500) break;
       tried.push(model);
-      const b = Object.assign({}, body);
-      if (b.generationConfig && b.generationConfig.thinkingConfig && this.noThinking) b.generationConfig = Object.assign({}, b.generationConfig, { thinkingConfig: undefined });
+      const wait = Math.min(timeout || 30000, until - Date.now());
+      const think = body.generationConfig && body.generationConfig.thinkingConfig;
+      const build = (plain) => (think ? Object.assign({}, body, { generationConfig: Object.assign({}, body.generationConfig, { thinkingConfig: plain ? undefined : G.thinking(model, !think.thinkingBudget) }) }) : body);
       try {
         let j;
-        try { j = await G.post(key, model, b, timeout); }
+        try { j = await G.post(key, model, build(this._plain.has(model)), wait); }
         catch (e) {
-          if (e.status === 400 && /thinking/i.test(e.message) && b.generationConfig && b.generationConfig.thinkingConfig) {
-            this.noThinking = true; b.generationConfig = Object.assign({}, b.generationConfig, { thinkingConfig: undefined }); j = await G.post(key, model, b, timeout);
-          } else throw e;
+          if (e.status !== 400 || !think || this._plain.has(model) || /API key|API_KEY/i.test(e.message)) throw e;
+          j = await G.post(key, model, build(true), wait); // refused as asked: once more without the thinking setting
+          this._plain.add(model);
         }
         this._good = model;
+        if (settings().geminiGood !== model) { settings().geminiGood = model; store.save(); }
         return { j, model };
       } catch (e) {
         last = e;
         const badKey = e.status === 401 || e.status === 403 || (e.status === 400 && /API key|API_KEY/i.test(e.message));
         const offline = !e.status && /ENOTFOUND|ECONNREFUSED|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH/i.test(String(e.message));
         const slow = !e.status && /timeout|timed out|ECONNRESET|socket hang up/i.test(String(e.message)); // this model didn't answer: another one may
+        console.warn('[nova] ' + model + ' failed: ' + (e.status || '') + ' ' + String(e.message).slice(0, 160));
         if (slow) { e.slow = true; timeout = Math.min(timeout || 30000, 15000); }
         if (badKey || offline || !(slow || e.status === 404 || e.status === 429 || e.status === 400 || e.status >= 500)) break;
+        this._bad.set(model, Date.now() + (e.status === 404 ? 12 * 3600000 : e.status === 400 ? 3600000 : 60000)); // others go first for a while
+        if (this._good === model) this._good = null;
       }
     }
+    this._refreshModels(key); // something has changed at Google's end, perhaps: have the right list ready for next time
     if (last && tried.length > 0 && last.status !== 401) last.message += ' (tried ' + tried.join(', ') + ')';
     throw last;
   }
@@ -305,9 +322,9 @@ class Assistant {
   async test() {
     const key = settings().geminiKey;
     if (!key) throw new Error('Paste your Gemini key first (free from aistudio.google.com/apikey).');
-    this._good = null;
+    this._good = null; this._bad.clear();
     try {
-      try { this._models = await G.listModels(key); this._auto = { name: G.bestModel(this._models), at: Date.now() }; }
+      try { this._models = settings().geminiModels = await G.listModels(key); this._looked = Date.now(); store.save(); this._auto = { name: G.bestModel(this._models), at: Date.now() }; }
       catch (e) { if (e.status === 400 || e.status === 401 || e.status === 403) throw e; /* listing failed: try the usual models anyway */ }
       const { model } = await this._postGemini(key, { contents: [{ role: 'user', parts: [{ text: 'Say OK' }] }], generationConfig: { maxOutputTokens: 20 } }, 12000);
       this.status = { ok: true, at: Date.now(), model };
@@ -315,17 +332,6 @@ class Assistant {
       this.status = { ok: false, at: Date.now(), error: G.errorText(e) };
     }
     return this.publicSettings();
-  }
-
-  async _geminiModel() {
-    const s = settings();
-    if (s.geminiModel) return s.geminiModel;
-    if (this._good) return this._good;
-    if (!this._auto || Date.now() - this._auto.at > 24 * 3600000) {
-      try { this._models = await G.listModels(s.geminiKey); this._auto = { name: G.bestModel(this._models), at: Date.now() }; }
-      catch (e) { if (!this._auto) this._auto = { name: G.FALLBACK_MODEL, at: Date.now() - 23 * 3600000 }; } // try again in an hour
-    }
-    return this._auto.name;
   }
 
   _client() {
@@ -357,10 +363,11 @@ class Assistant {
       tools: [{ functionDeclarations: G.declarations(this._tools().concat([WEB_TOOL])) }],
       generationConfig: { maxOutputTokens: conv.fast ? 1200 : 4000, temperature: 0.6 },
     };
-    if (!this.noThinking) body.generationConfig.thinkingConfig = { thinkingBudget: conv.fast ? 0 : 512 };
+    body.generationConfig.thinkingConfig = { thinkingBudget: conv.fast ? 0 : 512 }; // put in each model's own terms when it's sent
+    this._refreshModels(key);
     let j, model;
     try {
-      ({ j, model } = await this._postGemini(key, body));
+      ({ j, model } = await this._postGemini(key, body, conv.fast ? 8000 : 30000, conv.fast ? 20000 : 0));
       this.status = { ok: true, at: Date.now(), model };
     } catch (e) {
       this.status = { ok: false, at: Date.now(), error: G.errorText(e) };
