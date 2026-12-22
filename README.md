@@ -389,8 +389,14 @@ It also does several things at once ("living room lights to red at 10%"), later 
 - **Internet:** "block the PS5", "block the kids at 8pm", "what's blocked?", "unblock the Chromebook" (PIN pad). A console or phone can't be switched off from the hub; "turn off the PS5" stops its internet, and Nova says so.
 - **Several, all but one, for a while, every day:** "lamp off and heat pump on", "all the lights except the lamp", "heater on for 20 minutes", "turn off the lights every night at 10" (saved as a schedule).
 - **Calendar and shopping:** "add dentist on Friday at 3pm", "what's on tomorrow?", "do we need milk?", "take eggs off the list", "clear the shopping list" (asks first). With Gemini also "move the dentist to Monday" and "add a birthday every year".
-- **Reminders and notes:** "remind me to call Mum at 5"; with Gemini "leave a note that dinner is in the oven".
-- **Fans and pages:** "Dyson speed 7", "make the fan swing", "open the cameras".
+- **Reminders and alarms:** "remind me to ring the bank tomorrow at 9", "put the bins out every Tuesday at 7pm" (start with "remind me to"), "wake me at 6:30 on weekdays". An alarm rings until you say "stop" or "snooze". They're listed under Schedules & scenes.
+- **Your day:** "good morning" (weather, calendar, reminders, emails), "good night" (runs a scene called Good night or Bedtime, or offers to turn off what's on), "is anything still on?"
+- **Email, messages, family:** "any new emails?", "read my messages", "tell everyone dinner is ready" (spoken on every open screen), "leave a note that dinner is in the oven".
+- **Extra time:** "give the kids another half hour" (PIN pad; blocked again by itself afterwards).
+- **Again and back:** "turn it off", "undo that", "say that again". Sums, conversions, a coin toss and "how many sleeps until Christmas" work without the internet; anything else needs Gemini.
+
+A question never switches anything.
+- **Fans, cameras, pages:** "Dyson speed 7", "make the fan swing", "who's at the door?", "open the calendar".
 
 If a light or plug doesn't switch, Nova tries once more and then tells you.
 

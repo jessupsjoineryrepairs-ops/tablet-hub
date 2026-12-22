@@ -121,7 +121,7 @@
       else if (m.type === 'heard') { heardAny = true; gotAny = true; heardNow = m.text; lastAct = Date.now(); if (cb.onHeard) cb.onHeard(m.text); }
       else if (m.type === 'said') { lastAct = Date.now(); saidNow += m.text; if (cb.onSaid) cb.onSaid(m.text); }
       else if (m.type === 'pin') { lastAct = Date.now(); if (cb.onPin) cb.onPin(m.pin); }
-      else if (m.type === 'page') { if (cb.onPage) cb.onPage(m.page); }
+      else if (m.type === 'page') { if (cb.onPage) cb.onPage(m.page, m.camera); }
       else if (m.type === 'done') { if (cb.onDone) cb.onDone(m.text); }
       else if (m.type === 'turn') { lastAct = Date.now(); tell(); }
       else if (m.type === 'error') { var early = !ready || !!m.text; if (m.fatal) failed(/allowance|key/i.test(m.error) ? 5 * 60000 : 30000); end('error: ' + m.error, m.text); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail(m.error, m.text); } }

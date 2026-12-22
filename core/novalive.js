@@ -203,7 +203,7 @@ async function handle(client, assistant, voice) {
       assistant._current = conv;
       const out = await assistant._runTool(fc.name, input);
       if (out && out.done) send({ type: 'done', text: out.done });
-      if (out && out.page) send({ type: 'page', page: out.page });
+      if (out && out.page) send({ type: 'page', page: out.page, camera: out.camera });
       return respond(out && typeof out === 'object' && !Array.isArray(out) ? out : { result: out });
     } catch (e) {
       if (e.pin) { send({ type: 'pin', pin: e.pin }); return respond({ needs_pin: e.message }); }

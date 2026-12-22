@@ -101,8 +101,6 @@ test('consoles: honest about what was stopped; what is blocked; part of a name; 
   assert.match((await h.voice.command('what\'s blocked', 'x')).reply, /PS5 is blocked/);
   assert.match((await h.voice.command('block the macbook', 'x')).reply, /Sam's MacBook is blocked/);
   assert.match((await h.voice.command('block sam\'s', 'x')).reply, /Which one\? Sam's phone and Sam's MacBook/);
-  await h.voice.command('remind me to call mum in 20 minutes', 'x');
-  assert.strictEqual(h.timers.pop().spec.remind, 'call mum');
   await h.voice.command('dyson speed 7', 'x');
   assert.deepStrictEqual(h.calls.pop(), ['dy', 'fan', { speed: 7 }]);
   assert.strictEqual((await h.voice.command('open the cameras', 'x')).page, 'cameras');
@@ -177,4 +175,71 @@ test('calendar events by name, and notes, without Gemini', async () => {
   assert.strictEqual(ran[1][0], 'delete_calendar_event');
   await h.voice.command('leave a note that dinner is in the oven', 'x');
   assert.deepStrictEqual(ran[2], ['add_note', { text: 'Dinner is in the oven' }]);
+});
+
+const { Reminders } = require('../core/reminders'), { answer } = require('../core/answers'), { parse } = require('../core/intents');
+
+test('a question never switches anything', () => {
+  const ctx = home().voice.context();
+  for (const q of ['am i free on friday', 'when is my next appointment', 'what day is the lounge lamp on', 'is the lounge lamp on', 'how do i turn off the lounge lamp', 'why is the shelf light red', 'did you turn off the lounge lamp', 'what is on tomorrow', 'are the kids online', 'should i turn the lights off']) {
+    assert.ok(!/^(power|colour|brightness|device|scene|client|internet|later|several|schedule|volume|climate)$/.test(parse(q, ctx).intent), q + ' -> ' + parse(q, ctx).intent);
+  }
+  for (const q of ['can you turn off the lounge lamp', 'could you turn the lounge lamp off please']) assert.strictEqual(parse(q, ctx).intent, 'power', q);
+});
+
+test('reminders and alarms: set, list, repeat, late ones, cancel', () => {
+  let saved = 0; const db = {}, R = new Reminders({ load: () => db, save: () => { saved++; } }), due = [], at = (d, h, m) => new Date(2026, 11, d, h, m || 0); // the 22nd is a Tuesday
+  R.on('due', (r) => due.push(r));
+  R.add({ text: 'ring the bank', time: '09:00', date: '2026-12-23' }, at(22, 20));
+  R.add({ text: 'bins', time: '19:00', days: [2] }, at(22, 20));
+  const a = R.add({ alarm: true, time: '06:30' }, at(22, 20));
+  assert.strictEqual(a.when, 'tomorrow at 6:30 am');
+  assert.strictEqual(new Date(db.reminders[1].at).getDate(), 29, 'next Tuesday, as 7 has gone');
+  R.tick(at(23, 6, 30)); assert.deepStrictEqual(due.map((x) => x.alarm), [true]); assert.strictEqual(db.reminders.length, 2);
+  R.tick(at(23, 11)); assert.ok(due[1].late, 'the hub was off: said late, not lost');
+  R.tick(at(29, 19)); assert.strictEqual(due[2].text, 'bins'); assert.strictEqual(new Date(db.reminders[0].at).getDate(), 5);
+  R.tick(new Date(2027, 0, 5, 21)); assert.strictEqual(due.length, 3, 'a repeating one two hours late is let go');
+  assert.throws(() => R.add({ text: 'x', time: '09:00', date: '2026-12-01' }, at(22, 20)), /already gone/);
+  R.add({ text: 'a', seconds: 60 }); assert.throws(() => R.remove({}), /Which one/);
+  assert.strictEqual(R.remove({ text: 'bins' }).length, 1); assert.ok(saved > 5);
+});
+
+test('Nova: alarms, undo, "it", repeat, good night, extra time, briefing, cameras, announcements', async () => {
+  const h = home(), v = h.voice, db = {};
+  h.devs.cam = { id: 'cam', name: 'Front door', kind: 'camera', adapter: 'x', caps: [], state: {}, online: true };
+  v.assistant = h.assistant; v.reminders = h.assistant.reminders = new Reminders({ load: () => db, save: () => {} });
+  v.automation.capture = (ids) => ids.map((id) => ({ deviceId: id, action: 'power', value: h.devs[id].state.on }));
+  const told = []; h.assistant.hub = { announce: (t) => told.push(t), volume: async (o) => 40 + (o.change || 0) };
+  const say = async (t) => v.command(t, 'x');
+  assert.match((await say('wake me up at 6:30')).reply, /Alarm set .*6:30 am/);
+  assert.match((await say('remind me to put the bins out every tuesday at 7pm')).reply, /every Tuesday at 7 pm: put the bins out/);
+  assert.match((await say('what are my reminders')).reply, /Put the bins out every Tuesday/);
+  for (const [q, t] of [['set an alarm for 6:30 on weekdays', '06:30'], ['wake me up at 6 every weekday', '06:00'], ['set an alarm for 5 tomorrow', '05:00'], ['wake me at 5 pm', '17:00'], ['set an alarm for 7 tonight', '19:00']]) assert.strictEqual(parse(q, {}).input.time, t, q);
+  assert.match((await say('cancel my alarm')).reply, /Alarm cancelled/); assert.strictEqual(db.reminders.length, 1);
+  assert.match((await say('remind me to call mum')).reply, /When should I/);
+  await say('turn on the lounge lamp'); await say('turn it off'); assert.strictEqual(h.devs.a.state.on, false);
+  await say('undo that'); assert.strictEqual(h.devs.a.state.on, true);
+  let r = await say('good night'); assert.match(r.reply, /Good night! Shall I turn off/); r = await v.confirm(r.confirm.id, true); assert.strictEqual(h.devs.a.state.on, false);
+  await say('what is 12 times 9'); assert.strictEqual((await say('say that again')).reply, 'It\'s 108.');
+  assert.strictEqual((await say('who\'s at the door')).camera, 'cam'); assert.strictEqual((await say('show me the front door')).page, 'cameras');
+  await say('tell everyone dinner is ready'); assert.deepStrictEqual(told, ['Dinner is ready']);
+  assert.match((await say('turn your volume up')).reply, /60 percent/);
+  assert.match((await say('good morning')).reply, /^Good (morning|afternoon|evening)!/);
+  h.devs.a.state.on = true; assert.strictEqual((await say('is anything still on')).reply, 'Lounge lamp and Dyson are on.');
+  // Extra time: on now, off again by itself
+  h.devs.kids.state.on = false;
+  await say('give the kids another 30 minutes'); const t = h.timers.pop();
+  assert.strictEqual(h.devs.kids.state.on, true); assert.deepStrictEqual([t.seconds, t.spec.steps[0].value], [1800, false]);
+  // Undo never lets anyone back online
+  await say('block ps5'); await say('undo that'); assert.strictEqual(h.paused(0), true);
+  // An alarm is ringing: "stop" is for that
+  let hushed = 0; v.on('silence', () => hushed++); v.ringing = true; await say('stop'); assert.strictEqual(hushed, 1);
+});
+
+test('small answers without the internet', () => {
+  const w = { data: { temp: 12, feelsLike: 9, humidity: 70, wind: 30, gust: 45, rainRate: 0, forecast: { high: 17, low: 8, text: 'Cloudy', rainChance: 70, days: [{ name: 'Tue', high: 17, low: 8 }, { name: 'Wed', high: 22, low: 11, icon: 'rain' }] } } }, o = { weather: w, now: new Date(2026, 11, 22, 10) };
+  for (const [q, a] of [['what\'s 15% of 80', 'It\'s 12.'], ['twelve times nine', 'It\'s 108.'], ['2 plus 3 times 4', 'It\'s 14.'], ['10 divided by 0', 'You can\'t divide by zero.'], ['convert 5 miles to km', '8.05 kilometres.'], ['how many grams in a pound', '453.6 grams.'], ['180 celsius to fahrenheit', '356 degrees Fahrenheit.'], ['how many sleeps until christmas', '3 days.'], ['thanks nova', 'You\'re welcome!']]) assert.strictEqual(answer(q, o), a, q);
+  assert.match(answer('will it rain today', o), /70 percent/); assert.match(answer('do i need a jacket', o), /Yes/); assert.match(answer('is it windy', o), /30 kilometres.*45/);
+  assert.match(answer('how hot will it get tomorrow', o), /22/); assert.match(answer('will it rain tomorrow', o), /rain tomorrow/);
+  for (const q of ['turn on the lights', 'who won the rugby', 'what\'s the weather in auckland', 'heat pump to 22', 'remind me about the rain jacket at 5', 'how do i cook rice', 'add a raincoat to the list']) assert.strictEqual(answer(q, o), null, q);
 });

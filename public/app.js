@@ -130,10 +130,16 @@
       return api('POST', '/api/voice/pin', { id: p.id }, true).then(say, function (e) { say({ ok: false, reply: e.message }); }).then(lockAgain);
     }, function () { toast('Not done: it needs the PIN.'); });
   }
+  function openPage(page, cam) {
+    closeSheets();
+    if (page === 'settings') return openSettings();
+    go(page);
+    if (cam && state.devices[cam]) openCamFull(cam);
+  }
   // What came back with an answer besides words: the PIN pad, or a page to open.
   function replyExtras(r) {
     if (r.pin) voicePin(r.pin);
-    if (r.page) { closeSheets(); go(r.page); }
+    if (r.page) openPage(r.page, r.camera);
   }
   function lockAgain() {
     if (!unlockToken) return;
@@ -1145,7 +1151,10 @@
             '<div><button class="btn ' + (x.enabled ? 'on' : '') + '" data-act="schToggle" data-val="' + esc(x.id) + '">' + (x.enabled ? 'On' : 'Off') + '</button>' +
             '<button class="btn" data-act="schEdit" data-val="' + esc(x.id) + '">Edit</button></div></div>';
         }).join('') : '<div class="help">No schedules yet.</div>') +
-        '<div class="row"><button class="btn primary" data-act="schNew">New schedule</button></div>';
+        '<div class="row"><button class="btn primary" data-act="schNew">New schedule</button></div>' +
+        '<h3>Reminders and alarms</h3>' + ((state.reminders || []).length ? state.reminders.map(function (x) {
+          return '<div class="auto-item"><div><b>' + esc(x.text || 'Alarm') + '</b><div class="muted small">' + esc((x.alarm && x.text ? 'Alarm ' : '') + x.when) + '</div></div><div><button class="btn" data-act="remX" data-val="' + esc(x.id) + '">Cancel</button></div></div>';
+        }).join('') : '<div class="help">None yet. Say "' + esc(wakeName()) + ', remind me to call Mum at 5" or "wake me up at 6:30".</div>');
     }
     $('sheetBody').innerHTML = h;
   }
@@ -1226,6 +1235,7 @@
       b.classList.toggle('sel');
       return;
     }
+    if (a === 'remX') return api('POST', '/api/reminders/remove', { id: b.getAttribute('data-val') }).then(function () { state.reminders = (state.reminders || []).filter(function (x) { return x.id !== b.getAttribute('data-val'); }); renderAutomation(); }, fail);
     if (a === 'schToggle') {
       var s2 = A.schedules.filter(function (y) { return y.id === v; })[0];
       return api('POST', '/api/schedules/' + encodeURIComponent(v) + '/enabled', { enabled: !s2.enabled }).catch(fail);
@@ -1559,7 +1569,7 @@
           onHeard: function (t) { pill('listen', t, 8000); },
           onDone: function (t) { toast(t); },
           onPin: voicePin,
-          onPage: function (p) { closeSheets(); go(p); },
+          onPage: openPage,
           onEnd: function () { pill(null); },
           onFail: function (why, words) { if (words) return voiceCommand(words); if (window.HubVoice && HubVoice.listenNow) HubVoice.listenNow(); }, // no need to repeat what was already said
         });
@@ -1893,7 +1903,7 @@
     timerAlert = t;
     wakeUp();
     $('timerDone').className = 'timer-done';
-    $('timerDone').innerHTML = '<div class="tf-glow"></div><h2>' + (t.label ? esc(t.label) + ' timer' : 'Timer') + ' done</h2><div class="td-said">' + esc(t.said) + '</div><button class="btn primary big" data-timer-ok>Stop</button>';
+    $('timerDone').innerHTML = '<div class="tf-glow"></div><h2>' + (t.alarm ? esc(t.label || (new Date().getHours() >= 4 && new Date().getHours() < 12 ? 'Good morning!' : 'Alarm')) : (t.label ? esc(t.label) + ' timer' : 'Timer') + ' done') + '</h2><div class="td-said">' + esc(t.said) + '</div><button class="btn primary big" data-timer-ok>Stop</button>';
     clearInterval(timerRing);
     var pick = nextChime();
     if (t.chime) pick = Object.assign({}, pick, { url: '/api/chime/' + t.chime + '.wav' });
@@ -1907,7 +1917,7 @@
     var ok = ring(); timerRing = setInterval(ring, 5200);
     if (!t.hubSound) api('POST', '/api/timers/ring', {}).catch(function () {}); // the hub missed it: ask it to play now
     ringBlocked = !ok ? pick : null;
-    setTimeout(function () { if (timerAlert === t) stopTimerRing(); }, 30000); // gone by itself after 30 seconds
+    setTimeout(function () { if (timerAlert === t) stopTimerRing(); }, t.alarm ? 300000 : 30000); // gone by itself after 30 seconds, an alarm after five minutes
   }
   // The sound a finished timer makes: a gentle two-note chime, and in December a festive little tune with
   // sleigh bells. Both are made from scratch here (no recordings).
@@ -5038,7 +5048,7 @@
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
       state.phone = s.phone || null;
       state.rules = s.rules || []; state.notes = s.notes || []; renderNotes();
-      state.dropWaiting = s.dropWaiting || 0; state.timers = s.timers || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.scanSeenAt = Date.now(); state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
+      state.dropWaiting = s.dropWaiting || 0; state.timers = s.timers || []; state.reminders = s.reminders || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.scanSeenAt = Date.now(); state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {}; state.twinklyOthers = s.twinklyOthers || []; state.treeStatus = s.treeStatus || null;
       state.security = s.security || { pin: false };
       heldCards(); s.devices.forEach(musicCard);
@@ -5089,6 +5099,9 @@
     on(es, 'hello', function (h) { if (state.build && h.build && h.build !== state.build) safeReload(); else if (state.build) load(); });
     on(es, 'timers', function (l) { state.timers = l; renderTimers(); });
     on(es, 'timerDone', timerRang);
+    on(es, 'timerStop', function () { if (timerAlert) { clearInterval(timerRing); timerRing = null; timerAlert = null; ringBlocked = null; $('timerDone').className = 'timer-done hidden'; } });
+    on(es, 'reminders', function (l) { state.reminders = l; });
+    on(es, 'announce', function (a) { wakeUp(); chirp(); noticeCard({ key: 'announce', quiet: true, icon: '<path d="M3 10v4h4l5 5V5L7 10zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>', title: 'Announcement', text: a.text, tap: function (card) { card.gone(); } }); speak(a.text); });
     on(es, 'tabletCam', tabletCamMsg);
     on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said);
       if (a.remind) noticeCard({ key: 'remind ' + a.remind, icon: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 11h-6v-2h4V6h2z"/>', title: 'Reminder', text: a.remind.charAt(0).toUpperCase() + a.remind.slice(1), tap: function (card) { card.gone(); } });

@@ -190,6 +190,26 @@ assistant.media = media;
 assistant.notes = notes;
 voice.media = media;
 voice.assistant = assistant;
+const reminders = new (require('./core/reminders').Reminders)(store);
+voice.reminders = assistant.reminders = reminders;
+voice.phone = assistant.phone = phone;
+assistant.hub = {
+  announce: (text) => { broadcast('announce', { text }); return clients.size; },
+  volume: async (o) => { const level = await tabletVolume(o.level, o.change); if (level == null) throw new Error('I can\'t change my own volume until the newest Home app is on the tablet'); return level; },
+};
+// The tablet's own loudness, 0 to 100: read it, set it, or change it. null when the hub can't.
+async function tabletVolume(want, change) {
+  try {
+    const run = (cmd, args) => new Promise((ok, no) => require('child_process').execFile(cmd, args, { timeout: 6000 }, (e, out) => (e ? no(e) : ok(String(out)))));
+    const music = JSON.parse(await run('termux-volume', [])).find((x) => x.stream === 'music');
+    let level = Math.round(music.volume / music.max_volume * 100);
+    if (Number.isFinite(want) || Number.isFinite(change)) {
+      level = Math.max(0, Math.min(100, Math.round(Number.isFinite(want) ? want : level + change)));
+      await run('termux-volume', ['music', String(level ? Math.max(1, Math.round(level / 100 * music.max_volume)) : 0)]);
+    }
+    return level;
+  } catch (e) { return null; }
+}
 media.registry = registry;
 const clients = new Set(); // open Server-Sent Events connections
 const liteClients = new Set(); // the same for light bedroom screens (core/lite.js)
@@ -245,6 +265,22 @@ timers.on('action', async (t) => {
     try { await registry.action(st.deviceId, st.action, st.value === undefined ? null : st.value); } catch (e) { failed++; console.error('[timer] ' + t.label + ': ' + e.message); }
   }
   broadcast('actionDone', { label: t.label, said: failed ? 'I couldn\'t finish: ' + t.label + '.' : (t.action.said || t.label + ' done.'), bad: !!failed, remind: t.action.remind });
+});
+// Alarms ring until someone stops them, for up to five minutes; reminders are said once.
+let alarmTimer = null, ringEnd = null;
+const hush = () => { clearInterval(alarmTimer); clearTimeout(ringEnd); alarmTimer = null; voice.ringing = false; hubSound.stop(); };
+const rings = (ms) => { voice.ringing = true; clearTimeout(ringEnd); ringEnd = setTimeout(hush, ms); if (ringEnd.unref) ringEnd.unref(); };
+timers.on('done', () => rings(35000));
+voice.on('silence', () => { hush(); broadcast('timerStop', {}); });
+reminders.on('change', (l) => broadcast('reminders', l));
+reminders.on('due', async (r) => {
+  console.log('[reminders] ' + (r.alarm ? 'alarm' : 'reminder') + ' ' + r.when);
+  if (!r.alarm) return broadcast('actionDone', { label: 'Reminder', said: (r.late ? 'You missed a reminder: ' : 'Here\'s your reminder: ') + r.text + '.', remind: r.text });
+  hush(); rings(5 * 60000);
+  const c = hubSound.pick(), play = () => hubSound.ring(c.kind, c.i).catch(() => false);
+  alarmTimer = setInterval(play, 33000);
+  const hub = await play(), now = new Date();
+  broadcast('timerDone', { id: r.id, alarm: true, label: r.text || '', said: 'It\'s ' + require('./core/reminders').clock(String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0')) + (r.text ? ': ' + r.text : '') + '.', hubSound: hub, chime: c.kind + c.i });
 });
 voice.on('settings', (v) => broadcast('voiceSettings', v));
 
@@ -362,7 +398,7 @@ function snapshotState() {
   return {
     version: VERSION, build: BUILD, devices: registry.list().map((d) => registry.publicView(d)),
     rooms: db.rooms, settings: db.settings, scan: scanState, dropWaiting: drops.waiting().length,
-    timers: timers.list(), phone: phone.view(), rules: rules.list(), notes: notes.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
+    timers: timers.list(), reminders: reminders.list(), phone: phone.view(), rules: rules.list(), notes: notes.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
     live: live.view(), security: { pin: security.hasPin() },
     weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(), media: media.view(),
     treeStatus: registry.tree ? registry.tree.status : null,
@@ -471,14 +507,10 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/tablet/volume' && (req.method === 'GET' || req.method === 'POST')) {
       const no = { ok: false, error: 'The hub can\'t change the volume from here yet. Install the newest Home app on the tablet: Settings → More.' };
       try {
-        const music = JSON.parse(await run('termux-volume', [], { timeout: 6000 })).find((x) => x.stream === 'music');
-        let level = Math.round(music.volume / music.max_volume * 100);
-        if (req.method === 'POST') {
-          const want = Number((await readBody(req)).level);
-          if (!Number.isFinite(want)) return send(res, 400, { ok: false, error: 'Pick a volume from 0 to 100.' });
-          level = Math.max(0, Math.min(100, Math.round(want)));
-          await run('termux-volume', ['music', String(level ? Math.max(1, Math.round(level / 100 * music.max_volume)) : 0)], { timeout: 6000 });
-        }
+        const want = req.method === 'POST' ? Number((await readBody(req)).level) : undefined;
+        if (req.method === 'POST' && !Number.isFinite(want)) return send(res, 400, { ok: false, error: 'Pick a volume from 0 to 100.' });
+        const level = await tabletVolume(want);
+        if (level == null) return send(res, 501, no);
         return send(res, 200, { ok: true, level });
       } catch (e) { return send(res, 501, no); }
     }
@@ -558,7 +590,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/timers/sound-status' && req.method === 'GET') return send(res, 200, hubSound.status());
     if (p === '/api/timers/test-chime' && req.method === 'POST') { const c = hubSound.pick(); const ok = await hubSound.ring(c.kind, c.i); setTimeout(() => hubSound.stop(), 7000); return send(res, 200, Object.assign({ ok }, hubSound.status())); }
     if (p === '/api/timers/ring' && req.method === 'POST') { const c = hubSound.pick(); const ok = await hubSound.ring(c.kind, c.i); return send(res, 200, { ok }); }
-    if (p === '/api/timers/silence' && req.method === 'POST') { hubSound.stop(); return send(res, 200, { ok: true }); }
+    if (p === '/api/timers/silence' && req.method === 'POST') { hush(); broadcast('timerStop', {}); return send(res, 200, { ok: true }); }
+    if (p === '/api/reminders/remove' && req.method === 'POST') { const b = await readBody(req); return send(res, 200, { ok: true, removed: reminders.remove({ id: String(b.id || 'none') }).length }); }
     if (p === '/api/build' && req.method === 'GET') return send(res, 200, { build: BUILD });
     if (p === '/api/update/status' && req.method === 'GET') return send(res, 200, updateStatus());
     if (p === '/api/state' && req.method === 'GET') return send(res, 200, snapshotState());
@@ -1409,6 +1442,7 @@ server.listen(PORT, HOST, async () => {
   try { if (!voice.modelInfo().ready) setTimeout(() => voice.downloadModel(), 5000); } catch (e) { /* not fatal */ }
   scheduleScans();
   automation.start();
+  reminders.start();
   timers.start(); // checks every second for finished timers (this line was lost once, so no timer ever rang)
   setTimeout(() => registry.fx.restore(), 8000);
   weather.start();
