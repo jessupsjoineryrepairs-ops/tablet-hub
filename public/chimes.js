@@ -21,6 +21,8 @@ var PLAIN = [
     { n: [[84,.25],[88,.25],[91,.25],[96,1.5]] }, { n: [[55,3]], gong: 1 }
   ];
 
-  var api = { XMAS: XMAS, PLAIN: PLAIN, list: function (xmas) { return xmas ? XMAS : PLAIN; } };
+var BELL = [{ n: [[76,2.2],[72,4],[76,2.2],[72,4]], handbell: 1 }]; // the doorbell
+
+  var api = { BELL: BELL, XMAS: XMAS, PLAIN: PLAIN, list: function (xmas) { return xmas ? XMAS : PLAIN; } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.HubChimes = api;
 })(this);

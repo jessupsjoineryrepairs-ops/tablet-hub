@@ -62,12 +62,12 @@ async function mediaPlayerPlaying() {
   return /playing/i.test(r.out) && !/not playing|no track/i.test(r.out);
 }
 
-async function playOnce(kind, i) {
+async function playOnce(kind, i, words) {
   const tried = [];
   report.at = Date.now(); report.tried = tried; report.played = null;
-  try { return await playOnce2(kind, i, tried); } finally { saveReport(); }
+  try { return await playOnce2(kind, i, tried, words || 'Your timer is done'); } finally { saveReport(); }
 }
-async function playOnce2(kind, i, tried) {
+async function playOnce2(kind, i, tried, words) {
   const file = wavFile(kind, i);
   const log = (what, ok, extra) => tried.push({ what, ok, extra: extra || undefined });
   if (await have('play-audio')) {
@@ -82,7 +82,7 @@ async function playOnce2(kind, i, tried) {
   } else log('termux-media-player', false, 'not installed (pkg install termux-api)');
   // Last resort: say it out loud through Termux:API so a finished timer is never silent.
   if (await have('termux-tts-speak')) {
-    const r = await sh('termux-tts-speak "Your timer is done"', 6000);
+    const r = await sh('termux-tts-speak "' + words + '"', 6000);
     log('termux-tts-speak', r.ok);
     if (r.ok) { report.played = 'termux-tts-speak'; return true; }
   }
@@ -108,6 +108,9 @@ async function ring(kind, i) {
   return true;
 }
 
+// Someone pressed the doorbell: ding dong, ding dong, once.
+function doorbell() { return playOnce('d', 0, 'Someone is at the door'); }
+
 function pick() {
   const xmas = new Date().getMonth() === 11 && new Date().getDate() <= 26;
   idx = (idx + 1 + Math.floor(Math.random() * 9)) % 10; // always a different one from last time
@@ -117,9 +120,10 @@ function pick() {
 // Get the player ready in the background shortly after start, so the first timer isn't the one that finds it missing.
 function prepare() {
   if (!IS_TERMUX) return;
+  setTimeout(() => { try { wavFile('d', 0); } catch (e) { /* made when it rings */ } }, 20000).unref();
   setTimeout(async () => { if (!(await have('play-audio'))) installPlayer(); }, 5 * 60000).unref();
 }
 
 function status() { return Object.assign({ termux: IS_TERMUX, freeMB: Math.round(freeMB()), hubUpSince: new Date(BOOT).toISOString() }, report); }
 
-module.exports = { ring, stop, pick, prepare, status };
+module.exports = { ring, doorbell, stop, pick, prepare, status };

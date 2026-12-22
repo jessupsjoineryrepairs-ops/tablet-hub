@@ -266,6 +266,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     const all = events.join('');
     assert.strictEqual((all.match(/event: doorbell/g) || []).length, 1, all.slice(-500));
     assert.match(all, /"id":"arlo-db1","name":"Front doorbell"/);
+    assert.ok(arlo.pings.includes('DB1 subscriptions/U1_web') && arlo.pings.includes('BASE1 subscriptions/U1_web') && !arlo.pings.some((x) => /CAM1/.test(x)), 'keeps listening, without waking the cameras');
     assert.match(all, /event: motion\ndata: \{"id":"arlo-cam1"/);
 
     // The ring started the doorbell's stream straight away.

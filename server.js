@@ -125,10 +125,20 @@ live.on('change', (v) => broadcast('live', v));
 
 // Doorbell presses and motion from camera clouds (Arlo). The doorbell's stream is started straight
 // away so the live view is ready by the time the screen has woken up.
+// The screen chimes at once and says so; if it couldn't (a browser stays silent until it has been touched), the hub plays it.
+const BELL = { chimedAt: 0, by: null, at: 0 };
 function ring(id, test) {
-  const dev = registry.get(id);
-  broadcast('doorbell', { id, name: dev ? dev.name : 'Doorbell', at: Date.now(), test: !!test });
-  if (dev && live.canPlay(dev)) live.ensure(id, 'main').catch(() => null);
+  const dev = registry.get(id), at = Date.now(), vol = store.load().settings.chimeVolume;
+  const quality = dev && live.canPlay(dev) ? live.bell(id) : 'main';
+  Object.assign(BELL, { at, by: null });
+  broadcast('doorbell', { id, name: dev ? dev.name : 'Doorbell', at, quality, test: !!test });
+  if (vol === 0) { BELL.by = 'off'; return; }
+  setTimeout(async () => {
+    if (BELL.chimedAt >= at || BELL.at !== at) return;
+    const ok = await hubSound.doorbell().catch(() => false);
+    if (BELL.at === at && !BELL.by) BELL.by = ok ? 'hub' : 'none';
+    if (!ok) console.warn('[doorbell] no chime: the screen has not been touched since it loaded, and the hub has no sound player');
+  }, 500);
 }
 for (const name of Object.keys(adapters)) {
   const ev = adapters[name].events;
@@ -714,6 +724,8 @@ const server = http.createServer(async (req, res) => {
       live.stop(body.id ? String(body.id) : null);
       return send(res, 200, { ok: true });
     }
+    if (p === '/api/doorbell/chimed' && req.method === 'POST') { BELL.chimedAt = Date.now(); BELL.by = 'screen'; return send(res, 200, { ok: true }); }
+    if (p === '/api/doorbell/status' && req.method === 'GET') return send(res, 200, { at: BELL.at || null, chime: BELL.by });
     if (p === '/api/doorbell/test' && req.method === 'POST') {
       const body = await readBody(req);
       const bell = registry.list().find((d) => d.id === body.id) || registry.list().find((d) => (d.caps || []).indexOf('doorbell') >= 0);
