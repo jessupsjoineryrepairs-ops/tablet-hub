@@ -821,7 +821,7 @@ const server = http.createServer(async (req, res) => {
     if (m && req.method === 'POST') {
       const body = await readBody(req);
       try {
-        if (m[1] === 'command') return send(res, 200, Object.assign({ ok: true }, await voice.command(body.text, body.source, !!body.onlyKnown)));
+        if (m[1] === 'command') return send(res, 200, Object.assign({ ok: true }, await voice.command(body.text, body.source, !!body.onlyKnown, !!body.noGuess)));
         if (m[1] === 'confirm') return send(res, 200, await voice.confirm(String(body.id || ''), !!body.yes));
         if (m[1] === 'model') return send(res, 200, { ok: true, download: voice.downloadModel() });
         return send(res, 200, Object.assign({ ok: true }, voice.configure(body)));

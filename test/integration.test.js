@@ -440,6 +440,16 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.ok(!JSON.stringify(s).includes('wu-key'), 'API key not sent to the dashboard');
   });
 
+  await t.test('a question that is not about the home goes to Gemini, never "did you mean" some device', async () => {
+    const names = (await j('GET', '/api/state')).automation.scenes.concat((await j('GET', '/api/state')).devices).map((x) => x.name).slice(0, 8);
+    for (const q of ['who sings that song about the star', 'tell me something about kitchens'].concat(names.map((n) => 'what do you think of ' + n + 'ish things'))) {
+      const r = await j('POST', '/api/voice/command', { text: q, source: 'wall', onlyKnown: true });
+      assert.ok(r.unhandled || !/did you mean/i.test(r.reply), q + ' -> ' + r.reply);
+      const f = await j('POST', '/api/voice/command', { text: q, source: 'wall', noGuess: true });
+      assert.ok(!/did you mean/i.test(f.reply), q + ' -> ' + f.reply);
+    }
+  });
+
   await t.test('photos from a shared album', async () => {
     let r = await j('POST', '/api/photos/add', { url: 'http://127.0.0.46:8081/album/holiday' });
     assert.ok(r.ok, r.error);

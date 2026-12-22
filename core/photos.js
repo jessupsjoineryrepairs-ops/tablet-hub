@@ -58,7 +58,22 @@ class Photos extends EventEmitter {
   constructor() {
     super();
     this.timer = null;
-    this.syncing = false;
+    this.busy = new Set(); // ids of the albums being checked or downloaded right now
+  }
+
+  get syncing() { return this.busy.size > 0; }
+
+  // Only list photos that are really on this tablet. Moving to a new tablet copies the settings but not the pictures: shared
+  // albums download again by themselves, photos sent from a phone or computer have to be sent again (their names are kept in `lost`).
+  dropMissing() {
+    for (const a of settings().albums) {
+      let have; try { have = new Set(fs.readdirSync(path.join(DIR, a.id))); } catch (e) { have = new Set(); }
+      const files = a.files || [], gone = files.filter((f) => !have.has(f));
+      if (!gone.length) continue;
+      a.files = files.filter((f) => have.has(f));
+      if (a.local) { a.lost = (a.lost || []).concat(gone); a.total = a.files.length; }
+      store.save();
+    }
   }
 
   list() {
@@ -73,7 +88,7 @@ class Photos extends EventEmitter {
     const s = settings();
     return {
       seconds: s.seconds,
-      albums: s.albums.map((a) => ({ id: a.id, url: a.url, title: a.title || 'Album', count: (a.files || []).length, total: a.total || 0, error: a.error || null, checkedAt: a.checkedAt || 0 })),
+      albums: s.albums.map((a) => ({ id: a.id, url: a.url, title: a.title || 'Album', count: (a.files || []).length, total: a.total || 0, error: a.error || ((a.lost || []).length ? a.lost.length + ' photos are missing: they were saved on another tablet. Send them again below.' + (a.files.length ? ' ' + a.files.length + ' are here.' : '') : null), checkedAt: a.checkedAt || 0 })),
       photos: this.list(), syncing: this.syncing,
     };
   }
@@ -89,7 +104,7 @@ class Photos extends EventEmitter {
     const album = { id: hash(u.toString()), url: u.toString(), title: '', files: [] };
     s.albums.push(album);
     store.save();
-    this.sync();
+    this.syncOne(album);
     return album;
   }
 
@@ -105,6 +120,7 @@ class Photos extends EventEmitter {
     if (!a.files.includes(file)) {
       fs.writeFileSync(path.join(dir, file), buf);
       a.files.push(file);
+      if (a.lost) a.lost = a.lost.filter((f) => f !== file);
       a.total = a.files.length;
       a.checkedAt = Date.now();
       this._saveSoon();
@@ -160,7 +176,7 @@ class Photos extends EventEmitter {
         } catch (e) { /* try again next time */ }
       }
     };
-    await Promise.all([worker(), worker(), worker()]);
+    await Promise.all([worker(), worker()]);
     // Remove photos taken out of the album.
     const keep = new Set(want.map((w) => w.file));
     for (const f of fs.readdirSync(dir)) if (!keep.has(f)) fs.rmSync(path.join(dir, f), { force: true });
@@ -168,16 +184,18 @@ class Photos extends EventEmitter {
   }
 
   async sync() {
-    if (this.syncing) return;
-    this.syncing = true;
+    // Side by side, so a big album doesn't hold up the others.
+    await Promise.all(settings().albums.slice().map((a) => this.syncOne(a)));
+  }
+
+  async syncOne(a) {
+    if (a.local || this.busy.has(a.id)) return;
+    this.busy.add(a.id);
     this.emit('change', this.view());
-    for (const a of settings().albums.slice()) {
-      if (a.local) continue;
-      try { await this._syncAlbum(a); a.error = null; } catch (e) { a.error = e.message; }
-      a.checkedAt = Date.now();
-      store.save();
-    }
-    this.syncing = false;
+    try { await this._syncAlbum(a); a.error = null; } catch (e) { a.error = e.message; }
+    a.checkedAt = Date.now();
+    store.save();
+    this.busy.delete(a.id);
     this.emit('change', this.view());
   }
 
@@ -189,6 +207,7 @@ class Photos extends EventEmitter {
 
   start() {
     clearInterval(this.timer);
+    this.dropMissing();
     setTimeout(() => this.sync(), 5000);
     this.timer = setInterval(() => this.sync(), 3 * 3600 * 1000);
   }

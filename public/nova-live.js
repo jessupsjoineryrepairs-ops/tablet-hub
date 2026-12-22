@@ -5,11 +5,11 @@
   'use strict';
   var IDLE_MS = 12000;      // quiet this long after she finishes and the chat ends
   var FIRST_MS = 7000;      // nobody said anything after the wake word
-  var BARGE_PEAK = 0.12;    // while she talks, only mic blocks louder than this go up (stops her hearing herself)
+  var BARGE_MIN = 0.015, BARGE_OVER = 2.2; // while she talks, the microphone must be this loud, and this many times louder than her own echo, to count as you
   var wakeAt = 0, gotAny = false, ws = null, out = null, nextAt = 0, sources = [], active = false, ready = false, lastAct = 0, watch = null, heardAny = false, cb = {};
-  var failHandled = false, failedAt = 0, gain = 4, peak = 0.02;
+  var failHandled = false, failedAt = 0, coolMs = 0, waiting = [], echo = 0.01, over = 0, bargeUntil = 0, held = [], gain = 4, peak = 0.02;
 
-  function ok() { return !!(window.WebSocket && (window.AudioContext || window.webkitAudioContext)) && Date.now() - failedAt > 5 * 60000; }
+  function ok() { return !!(window.WebSocket && (window.AudioContext || window.webkitAudioContext)) && Date.now() - failedAt > coolMs; }
   function playing() { return out && nextAt > out.currentTime + 0.05; }
 
   function stopPlayback() {
@@ -31,22 +31,42 @@
     lastAct = Date.now();
   }
 
-  function tap(f32, rate) {
-    if (!ws || ws.readyState !== 1) return;
+  function failed(ms) { failedAt = Date.now(); coolMs = ms; } // use the older path for this long, then try live again
+
+  // Audio from before the connection opened (your request, if it was said in one breath) waits and goes first.
+  function up(buf) {
+    if (!ws) return;
+    if (ws.readyState === 0) { waiting.push(buf); if (waiting.length > 120) waiting.shift(); return; }
+    if (ws.readyState !== 1) return;
+    try { while (waiting.length) ws.send(waiting.shift()); ws.send(buf); } catch (e) {}
+  }
+
+  // early: already levelled audio from just before the wake word was noticed
+  function tap(f32, rate, early) {
+    if (!ws) return;
     var pk = 0, i;
     for (i = 0; i < f32.length; i++) { var a = f32[i] < 0 ? -f32[i] : f32[i]; if (a > pk) pk = a; }
-    peak = Math.max(pk, peak * 0.97);
-    var target = Math.min(8, Math.max(1, 0.3 / Math.max(peak, 0.01)));
-    gain += (target - gain) * (target < gain ? 0.6 : 0.1);
-    var step = rate > 16500 ? rate / 16000 : 1, n = Math.floor(f32.length / step), pcm = new Int16Array(n), loud = false;
+    var hers = playing();
+    if (!early && !hers) { // her own voice must not change how much yours is lifted
+      peak = Math.max(pk, peak * 0.97);
+      var target = Math.min(8, Math.max(1, 0.3 / Math.max(peak, 0.01)));
+      gain += (target - gain) * (target < gain ? 0.6 : 0.1);
+    }
+    var lift = early ? 1 : gain;
+    var step = rate > 16500 ? rate / 16000 : 1, n = Math.floor(f32.length / step), pcm = new Int16Array(n);
     for (i = 0; i < n; i++) {
-      var v = f32[Math.floor(i * step)] * gain;
+      var v = f32[Math.floor(i * step)] * lift;
       v = v > 1 ? 1 : v < -1 ? -1 : v;
-      if (v > BARGE_PEAK || v < -BARGE_PEAK) loud = true;
       pcm[i] = v < 0 ? v * 32768 : v * 32767;
     }
-    if (playing() && !loud) return; // her own voice, not yours
-    try { ws.send(pcm.buffer); } catch (e) {}
+    if (early || !hers) { held = []; over = 0; return up(pcm.buffer); }
+    // She's talking. Two loud blocks in a row is you talking over her: send those and what follows. Anything else is her own echo.
+    var now = Date.now();
+    if (pk > Math.max(BARGE_MIN, echo * BARGE_OVER)) over++; else { over = 0; echo += (pk - echo) * 0.2; }
+    if (over >= 2) bargeUntil = now + 1200;
+    if (now < bargeUntil) { while (held.length) up(held.shift()); return up(pcm.buffer); }
+    held.push(pcm.buffer); if (held.length > 3) held.shift();
+    up(new ArrayBuffer(pcm.byteLength)); // silence, so Google's sense of time stays right
   }
 
   function end(why) {
@@ -55,24 +75,29 @@
     clearInterval(watch);
     try { if (window.HubVoice) HubVoice.tapStop(); } catch (e) {}
     try { if (ws) { ws.onmessage = ws.onclose = ws.onerror = null; ws.close(); } } catch (e) {}
-    ws = null;
-    setTimeout(function () { stopPlayback(); try { if (out) out.close(); } catch (e) {} out = null; }, playing() ? Math.max(300, (nextAt - (out ? out.currentTime : 0)) * 1000 + 300) : 0);
+    ws = null; waiting = []; held = [];
+    var mine = out; // a new conversation may start before this one's last words have finished
+    setTimeout(function () { if (out === mine) { stopPlayback(); out = null; } try { if (mine) mine.close(); } catch (e) {} }, playing() ? Math.max(300, (nextAt - (out ? out.currentTime : 0)) * 1000 + 300) : 0);
     if (window.HubVoice && HubVoice.note) HubVoice.note('live ended: ' + why + (gotAny ? '' : ' (nothing happened)'));
     if (cb.onEnd) cb.onEnd(why);
     // Ended without Nova hearing or saying anything, and not just because nobody spoke: hand over to the older path so the request isn't lost.
-    if (!gotAny && !/^quiet|^stopped|^bye/.test(why) && !failHandled) { failHandled = true; failedAt = Date.now(); if (cb.onFail) cb.onFail(why); }
+    if (!gotAny && !/^quiet|^stopped|^bye/.test(why) && !failHandled) { failHandled = true; failed(30000); if (cb.onFail) cb.onFail(why); }
   }
 
   function begin(options) {
     cb = options || {};
     if (active) return true;
+    if (out) { stopPlayback(); try { out.close(); } catch (e) {} out = null; }
     if (!ok() || !window.HubVoice || !HubVoice.tapStart) return false;
     var AC = window.AudioContext || window.webkitAudioContext;
     try { out = new AC({ sampleRate: 24000 }); } catch (e) { try { out = new AC(); } catch (e2) { return false; } }
     try { out.resume(); } catch (e) {}
     failHandled = false; active = true; ready = false; heardAny = false; gotAny = false; wakeAt = Date.now(); lastAct = Date.now(); nextAt = 0;
+    waiting = []; held = []; over = 0; bargeUntil = 0; echo = 0.01;
+    if (HubVoice.diag) { peak = HubVoice.diag().micPeak || 0.02; gain = Math.min(8, Math.max(1, 0.3 / Math.max(peak, 0.01))); }
     try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/nova/live'); } catch (e) { active = false; return false; }
     ws.binaryType = 'arraybuffer';
+    ws.onopen = function () { try { while (waiting.length) ws.send(waiting.shift()); } catch (e) {} };
     var openedAt = Date.now();
     ws.onmessage = function (ev) {
       if (typeof ev.data !== 'string') { gotAny = true; play(ev.data); return; }
@@ -83,20 +108,23 @@
       else if (m.type === 'said') { lastAct = Date.now(); if (cb.onSaid) cb.onSaid(m.text); }
       else if (m.type === 'done') { if (cb.onDone) cb.onDone(m.text); }
       else if (m.type === 'turn') { lastAct = Date.now(); }
-      else if (m.type === 'error') { var early = !ready; if (m.fatal) failedAt = Date.now(); end('error: ' + m.error); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail(m.error); } }
+      else if (m.type === 'error') { var early = !ready; if (m.fatal) failed(/allowance|key/i.test(m.error) ? 5 * 60000 : 30000); end('error: ' + m.error); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail(m.error); } }
       else if (m.type === 'end') end(m.reason || 'ended');
     };
-    ws.onclose = function () { var early = !ready; if (early) failedAt = Date.now(); end('closed'); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail('connection closed'); } };
+    ws.onclose = function () { var early = !ready; if (early) failed(30000); end('closed'); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail('connection closed'); } };
     ws.onerror = function () {};
     // Include the last couple of seconds already heard, so "Hey Nova, turn on the light" said in one breath isn't cut off.
-    HubVoice.tapStart(tap, 2.5);
+    HubVoice.tapStart(tap, cb.before || 1.8);
     watch = setInterval(function () {
       var quiet = Date.now() - lastAct;
-      if (!ready && Date.now() - openedAt > 12000) { failedAt = Date.now(); end('no answer from Gemini'); if (cb.onFail && !failHandled) { failHandled = true; cb.onFail('no answer'); } return; }
+      if (!ready && Date.now() - openedAt > 12000) { failed(60000); end('no answer from Gemini'); if (cb.onFail && !failHandled) { failHandled = true; cb.onFail('no answer'); } return; }
       if (ready && !playing() && quiet > (heardAny ? IDLE_MS : FIRST_MS)) end('quiet');
     }, 500);
     return true;
   }
 
-  window.NovaLive = { begin: begin, end: function () { end('stopped'); }, active: function () { return active; }, ok: ok, playing: playing };
+  window.NovaLive = { begin: begin, end: function () { end('stopped'); }, active: function () { return active; },
+    // The wake word turned out to be something else (the TV, say): stop before she joins in.
+    falseWake: function () { if (active && !playing() && Date.now() - wakeAt < 5000) end('stopped: not the wake word'); },
+    ok: ok, playing: playing };
 })();
