@@ -1602,7 +1602,7 @@
   var sw = null;
   $('pages').addEventListener('touchstart', function (e) {
     var t = e.touches[0];
-    if (e.touches.length !== 1 || e.target.closest('input, textarea, select, .scene-chips, .cal-days')) { sw = null; return; }
+    if (e.touches.length !== 1 || e.target.closest('input, textarea, select, .scene-chips, .notes-board, .cal-days')) { sw = null; return; }
     if (t.clientX < 28 || t.clientY > window.innerHeight - 32) { sw = null; return; } // edge swipes open the menu instead
     sw = { x: t.clientX, y: t.clientY, at: Date.now() };
   }, { passive: true });
@@ -2116,6 +2116,11 @@
       (d.feelsLike != null ? 'Feels ' + Math.round(d.feelsLike) + '°' : '') + '</div>' +
       '<div data-wx="today" class="w-today"><span class="w-ic">' + (WICON[ic] || WICON.cloud) + '</span><b>' + esc(f.text || 'Today') + '</b>' + (f.rainChance != null ? f.rainChance + '% rain' : 'Forecast') + '</div></div>' +
       '<div class="w-dialwrap">' + windDial(d, u) + '</div>';
+    // Phones: the whole card is one slim row (style.css); a tap opens the full weather.
+    var wd = d.wind != null ? d.wind : d.windSpeed, gu = d.gust != null ? d.gust : d.windGust;
+    h += '<div class="w-mini" data-wx="temp"><span class="w-ic">' + (WICON[ic] || WICON.cloud) + '</span><span class="wm-t">' + (d.temp != null ? Math.round(d.temp) : '–') + '°</span>' +
+      '<span class="wm-x"><b>' + esc(f.text || 'Today') + '</b>' + (f.high != null ? Math.round(f.high) + '° / ' : '') + (f.low != null ? Math.round(f.low) + '°' : '') + (f.rainChance != null ? ' · ' + f.rainChance + '% rain' : '') + '</span>' +
+      (wd != null ? '<span class="wm-w"><b>' + Math.round(wd) + ' ' + esc(u.wind || '') + '</b>' + (gu != null ? 'gusts ' + Math.round(gu) : 'wind') + '</span>' : '') + '</div>';
     h += '<div class="w-grid">' +
       '<div data-wx="rain"><b>' + r1(d.rainToday) + ' ' + esc(u.rain || '') + '</b>Rain today</div>' +
       '<div data-wx="hum"><b>' + (d.humidity != null ? Math.round(d.humidity) + '%' : '–') + '</b>Humidity</div>' +
@@ -2186,7 +2191,7 @@
       var v = min + (max - min) * i / 4, y = Y(v).toFixed(1);
       g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" class="wx-grid"/><text x="' + (L - 8) + '" y="' + (+y + 4) + '" text-anchor="end" class="wx-ax">' + (max - min < 6 ? Math.round(v * 10) / 10 : Math.round(v)) + '</text>';
     }
-    for (i = 0; i <= 24; i += 3) g += '<text x="' + X(t0 + (t1 - t0) * i / 24).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (i === 24 ? 'end' : 'middle') + '" class="wx-ax">' + (i % 24 === 0 ? 'Midnight' : i === 12 ? 'Midday' : (i % 12) + (i < 12 ? ' am' : ' pm')) + '</text>';
+    for (i = 0; i <= 24; i += window.innerWidth <= 700 ? 6 : 3) g += '<text x="' + X(t0 + (t1 - t0) * i / 24).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (i === 24 ? 'end' : 'middle') + '" class="wx-ax">' + (i % 24 === 0 ? 'Midnight' : i === 12 ? 'Midday' : (i % 12) + (i < 12 ? ' am' : ' pm')) + '</text>';
     var pick = state.wx.pick, mark = null;
     if (bars) {
       var bw = (W - L - R) / 24;
@@ -3779,7 +3784,7 @@
     var sub = w.tap === 'devices' ? (devs.length ? (on ? (devs.length > 1 ? n + ' of ' + devs.length + ' on' : 'On') : 'Off') : 'No devices') : '';
     if (w.tap === 'internet') { var bl = wBlocked(w); sub = bl == null ? 'Pick a group' : bl ? 'Blocked' : 'Internet on'; if (bl) c = { bg: '#a01d2e', fg: '#fff', edge: '#ff9aa5', glow: 'rgba(255,80,100,.6)' }; }
     var sty = 'background:' + c.bg + ';color:' + c.fg + ';border-color:' + (on ? '#fff' : c.edge) + ';box-shadow:' + (st.glow ? '0 0 ' + (on ? '18px 4px ' : '14px 2px ') + c.glow : 'none') + ';font-size:' + (st.text === 's' ? 12 : st.text === 'l' ? 17 : 14.5) + 'px;border-radius:' + (st.round === 'sq' ? '6px' : st.round === 'full' ? '34px' : '22px');
-    var h = '<div class="wdg ' + w.size + (on ? ' on' : '') + '"' + (preview ? '' : ' data-wid="' + esc(w.id) + '" role="button" tabindex="0"') + ' style="' + sty + '">';
+    var h = '<div class="wdg ' + (w.size === 'm' && !preview && window.innerWidth <= 900 ? 's' : w.size) + (on ? ' on' : '') + '"' + (preview ? '' : ' data-wid="' + esc(w.id) + '" role="button" tabindex="0"') + ' style="' + sty + '">';
     h += INFO[w.tap] ? '<div class="wtop">' + (st.icon ? '<span class="wi">' + esc(w.icon) + '</span>' : '') + (st.label ? '<span class="wn">' + esc(w.name) + '</span>' : '') + '</div><div class="wbody">' + wInfoBody(w, st) + '</div>'
       : (st.icon ? '<div class="wi">' + esc(w.icon) + '</div>' : '<div></div>') + '<div>' + (st.label ? '<div class="wn">' + esc(w.name) + '</div>' : '') + (sub ? '<div class="ws">' + esc(sub) + '</div>' : '') + '</div>';
     if (w.size === 'l' && w.tap === 'devices' && devs.length) h += '<div class="wrows">' + devs.slice(0, 6).map(function (d) { return '<button class="wrow' + (isOn(d) ? ' on' : '') + '"' + (preview ? '' : ' data-wdev="' + esc(d.id) + '"') + '><span>' + esc(d.name) + '</span><i>' + (isOn(d) ? 'On' : 'Off') + '</i></button>'; }).join('') + '</div>';
