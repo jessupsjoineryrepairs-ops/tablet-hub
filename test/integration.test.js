@@ -237,6 +237,12 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.ok(!saved.includes('arlo-pass'), 'Arlo password not stored');
   });
 
+  await t.test('tablet volume: reads and sets it, or says what to do', async () => {
+    const r = await fetch(base + '/api/tablet/volume');
+    assert.strictEqual(r.status, 501);
+    assert.match((await r.json()).error, /Home app/);
+  });
+
   await t.test('Arlo doorbell: ring event, live view, stream stops when nobody watches', async () => {
     const arlo = sim.devices['127.0.0.42'];
     await arlo.ready;

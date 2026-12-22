@@ -432,6 +432,21 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true });
       }
     }
+    // The wall tablet's own volume, 0-100, through Termux:API (the Home app does it itself, faster).
+    if (p === '/api/tablet/volume' && (req.method === 'GET' || req.method === 'POST')) {
+      const no = { ok: false, error: 'The hub can\'t change the volume from here yet. Install the newest Home app on the tablet: Settings → More.' };
+      try {
+        const music = JSON.parse(await run('termux-volume', [], { timeout: 6000 })).find((x) => x.stream === 'music');
+        let level = Math.round(music.volume / music.max_volume * 100);
+        if (req.method === 'POST') {
+          const want = Number((await readBody(req)).level);
+          if (!Number.isFinite(want)) return send(res, 400, { ok: false, error: 'Pick a volume from 0 to 100.' });
+          level = Math.max(0, Math.min(100, Math.round(want)));
+          await run('termux-volume', ['music', String(level ? Math.max(1, Math.round(level / 100 * music.max_volume)) : 0)], { timeout: 6000 });
+        }
+        return send(res, 200, { ok: true, level });
+      } catch (e) { return send(res, 501, no); }
+    }
     if (p === '/api/hubapp/install' && (req.method === 'GET' || req.method === 'POST')) {
       // The Home app for this tablet (android/app): the hub full screen, with the real YouTube, Spotify… in a window on top.
       if (req.method === 'GET' || HUBAPP.state === 'working') return send(res, 200, HUBAPP);

@@ -1076,6 +1076,44 @@
     if (ev.target && ev.target.id === 'schWhat' && $('schLightsBox')) $('schLightsBox').className = ev.target.value === 'lights' ? '' : 'hidden';
   });
   $('schedBtn').addEventListener('click', function () { openAutomation(); });
+
+  // The speaker button at the top: the wall tablet's own volume. The Home app changes it at once; anywhere else the hub does it.
+  var volTimer = 0, volHide = 0, volBusy = false, volNext = null, volBefore = 40;
+  function appVolume() { try { return onTablet() && window.HubApp && HubApp.setVolume ? HubApp : null; } catch (e) { return null; } }
+  function volShow(v) {
+    $('volRange').value = v; $('volNum').textContent = v + '%'; $('volRange').disabled = false;
+    $('volMute').textContent = v ? 'Mute' : 'Unmute'; $('volSay').textContent = '';
+  }
+  function volFail(e) { $('volSay').textContent = e.message; }
+  function volSend(v) {
+    if (volBusy) { volNext = v; return; }
+    volBusy = true;
+    api('POST', '/api/tablet/volume', { level: v }).catch(volFail).then(function () { volBusy = false; if (volNext != null) { var n = volNext; volNext = null; volSend(n); } });
+  }
+  function volSet(v) {
+    v = Math.max(0, Math.min(100, Math.round(v))); volShow(v); volStay();
+    var a = appVolume(); if (a) return a.setVolume(v);
+    clearTimeout(volTimer); volTimer = setTimeout(function () { volSend(v); }, 150);
+  }
+  function volClose() { clearTimeout(volHide); if ($('volPop')) $('volPop').remove(); }
+  function volStay() { clearTimeout(volHide); volHide = setTimeout(volClose, 8000); }
+  $('volBtn').addEventListener('click', function () {
+    if ($('volPop')) return volClose();
+    var d = document.createElement('div'); d.id = 'volPop'; d.className = 'vol-pop';
+    d.innerHTML = '<div class="vol-head"><b>Tablet volume</b><span id="volNum"></span></div><div class="vol-row"><button class="btn" data-vol="-10" aria-label="Quieter">−</button>' +
+      '<input id="volRange" type="range" min="0" max="100" step="1" disabled aria-label="Tablet volume"><button class="btn" data-vol="10" aria-label="Louder">+</button></div>' +
+      '<button class="btn" id="volMute">Mute</button><div id="volSay" class="sub"></div>';
+    document.body.appendChild(d); volStay();
+    $('volRange').addEventListener('input', function () { volSet(Number(this.value)); });
+    d.addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b || $('volRange').disabled) return;
+      var now = Number($('volRange').value);
+      if (b.id === 'volMute') { if (now) { volBefore = now; volSet(0); } else volSet(volBefore); } else volSet(now + Number(b.getAttribute('data-vol')));
+    });
+    var a = appVolume(); if (a) return volShow(a.volume());
+    api('GET', '/api/tablet/volume').then(function (r) { if ($('volPop')) volShow(r.level); }, function (e) { if ($('volPop')) volFail(e); });
+  });
+  document.addEventListener('click', function (e) { if ($('volPop') && !e.target.closest('#volPop,#volBtn')) volClose(); });
   function automationClick(a, v, b) {
     var A = state.automation, e = state.autoEdit;
     // Opened from a group's window: go back there afterwards.
@@ -3991,7 +4029,16 @@
         '<div class="row"><button class="btn primary" data-pin-set>' + (state.security && state.security.pin ? 'Change PIN' : 'Set PIN') + '</button>' +
         (state.security && state.security.pin ? '<button class="btn danger" data-pin-remove>Remove PIN</button>' : '') + '</div>';
   }
+  // Settings that hardly anyone touches carry the class "adv" and stay out of sight until More → Rarely needed settings is ticked.
+  function setAll() { try { return localStorage.getItem('hubSetAll') === '1'; } catch (e) { return false; } }
+  function adv(hide) { return hide ? ' class="adv"' : ''; }
+  $('setBody').addEventListener('change', function (e) {
+    if (e.target.id !== 'setAll') return;
+    try { localStorage.setItem('hubSetAll', e.target.checked ? '1' : '0'); } catch (er) {}
+    renderSettings();
+  });
   function renderSettings() {
+    $('setBody').classList.toggle('no-adv', !setAll());
     $('setTabs').innerHTML = SET_TABS.map(function (t) { return '<button data-settab="' + t[0] + '" class="' + (state.setTab === t[0] ? 'sel' : '') + '">' + t[1] + '</button>'; }).join('');
     var s = state.settings, h = '';
     var tab = state.setTab;
@@ -4015,9 +4062,10 @@
         '<label>API key ' + (W.hasKey ? '<span class="muted">(saved)</span>' : '') + '<input id="wuKey" type="password" placeholder="' + (W.hasKey ? 'leave empty to keep it' : '') + '" autocomplete="off"></label>' +
         '<label>Console address <span class="muted">(live readings)</span><input id="wuConsole" value="' + esc(W.consoleIp || '') + '" placeholder="192.168.7.97" autocapitalize="off"></label>' + '<label>Units<select id="wuUnits">' + opt('m', 'Metric (°C, km/h, mm)', W.units || 'm') + opt('h', 'UK (°C, mph, mm)', W.units) + opt('e', 'Imperial (°F, mph, in)', W.units) + '</select></label></div>' +
         '<div id="wuResult"></div><div class="row"><button class="btn primary" data-save-weather>Save weather</button></div>', !wxOk);
-      h += '<div class="sub"><b>Live console:</b> ' + esc(W.consoleStatus || 'starting…') + '</div>';
+      h += '<div class="adv"><div class="sub"><b>Live console:</b> ' + esc(W.consoleStatus || 'starting…') + '</div>';
       h += how('wxlive', 'Faster updates straight from the console' + (w.data && w.data.live ? ' (on)' : ''),
         '<div class="sub">Instead of waiting for Weather Underground (about once a minute), the console can send its readings to the hub every few seconds. In the <b>WS View Plus</b> app: pick the station → <b>Weather Services</b> → <b>Customized</b>. Protocol <b>Ecowitt</b>, Server/IP <b>' + esc(location.hostname) + '</b>, Path <b>/data/report/</b>, Port <b>' + esc(location.port || '80') + '</b>, upload interval as short as it allows (16 seconds or less). Enable it and save.</div>', false);
+      h += '</div>';
       h += '<h3>Night mode</h3><div class="sub" id="nightLine">' + nightText() + '</div><div class="field-grid">' +
         '<label>Dim the screen at night<select id="dimLevel">' + opt(0, 'Off (stay bright)', s.dimLevel) + opt(0.5, 'A little', s.dimLevel) + opt(0.75, 'Quite dark', s.dimLevel) + opt(0.9, 'Very dark', s.dimLevel) + '</select></label>' +
         '<label>Night starts<input id="dimStart" type="time" value="' + esc(s.dimStart || '22:00') + '"></label><label>and ends<input id="dimEnd" type="time" value="' + esc(s.dimEnd || '07:00') + '"></label>' +
@@ -4031,30 +4079,30 @@
       h += '<h3>Accounts</h3><div id="accountsList">' + accountsHtml() + '</div>';
       h += '<h3>Scenes and schedules</h3><div class="row"><button class="btn primary" data-open-auto>Scenes and schedules</button></div>';
       var tt = state.devices['twinkly-tree'], oth = state.twinklyOthers || [];
-      h += '<h3>Christmas tree</h3>' +
+      h += '<h3' + adv(!tt && !oth.length) + '>Christmas tree</h3>' +
         (tt && tt.info && tt.info.strings ? '<div class="sub">Strings: ' + tt.info.strings.map(function (x) { return esc(x.name); }).join(', ') + '</div>' : '<div class="muted">No tree found yet. Make sure it is on, then tap the scan button at the top.</div>') +
         (oth.length ? '<div class="sub" style="margin-top:8px">Other Twinkly lights seen (not on the hub). Is one of these part of the tree?</div>' + oth.map(function (o) {
           return '<div class="set-row"><div>' + esc(o.name) + '</div><button class="btn" data-tree-add="' + esc(o.id) + '">Add to the tree</button></div>';
         }).join('') : '');
       if (state.treeStatus) h += '<div class="sub" style="margin-top:8px"><b>Mirroring:</b> ' + esc(state.treeStatus.text) + '</div>';
       h += '<h3>Rooms</h3><label class="block">One per line (the order they show on the home page)<textarea id="roomsText" rows="6">' + esc(state.rooms.join('\n')) + '</textarea></label>' +
-        '<div class="field-grid"><label>Look for new devices<select id="scanEvery">' + opt(0, 'Only when I tap the scan button', s.scanEveryMinutes) + opt(5, 'every 5 minutes', s.scanEveryMinutes) + opt(15, 'every 15 minutes', s.scanEveryMinutes) + opt(60, 'every hour', s.scanEveryMinutes) + opt(360, 'every 6 hours', s.scanEveryMinutes) + '</select></label></div>' +
+        '<div class="field-grid adv"><label>Look for new devices<select id="scanEvery">' + opt(0, 'Only when I tap the scan button', s.scanEveryMinutes) + opt(5, 'every 5 minutes', s.scanEveryMinutes) + opt(15, 'every 15 minutes', s.scanEveryMinutes) + opt(60, 'every hour', s.scanEveryMinutes) + opt(360, 'every 6 hours', s.scanEveryMinutes) + '</select></label></div>' +
         '<div class="row"><button class="btn primary" data-save-general>Save</button></div>';
       var seen = {};
       Object.keys(state.devices).forEach(function (k) { seen[state.devices[k].adapter] = 1; });
       var offB = s.offBrands || [];
       var shownBrands = (state.brands || []).filter(function (b) { return seen[b.name] || offB.indexOf(b.name) >= 0; });
       var offK = s.offKinds || [];
-      h += '<h3>What to show</h3>' +
+      h += '<h3' + adv(!offK.length) + '>What to show</h3>' +
         [['plug', 'Smart plugs'], ['tv', 'TVs'], ['speaker', 'Speakers']].map(function (k) {
           return '<label class="check-inline"><input type="checkbox" data-kind-on="' + k[0] + '"' + (offK.indexOf(k[0]) < 0 ? ' checked' : '') + '> ' + k[1] + '</label>';
         }).join('') + '<div class="row"><button class="btn primary autosave" data-save-kinds>Save</button></div>';
-      h += '<h3>Brands</h3>' +
+      h += '<h3 class="adv">Brands</h3>' +
         (shownBrands.length ? shownBrands.map(function (b) {
           return '<label class="check-inline"><input type="checkbox" data-brand="' + esc(b.name) + '"' + (offB.indexOf(b.name) < 0 ? ' checked' : '') + '> ' + esc(b.label) + '</label>';
         }).join('') + '<div class="row"><button class="btn primary autosave" data-save-brands>Save brands</button></div>' : '<div class="muted">No devices found yet.</div>');
       var hidden = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.hidden && !d.twin; });
-      h += '<h3>Hidden devices</h3>' + (hidden.length ? hidden.map(function (d) { return '<div class="set-row"><div>' + esc(d.name) + '</div><button class="btn" data-unhide="' + esc(d.id) + '">Show again</button></div>'; }).join('') : '<div class="muted">None</div>');
+      h += '<h3' + adv(!hidden.length) + '>Hidden devices</h3>' + (hidden.length ? hidden.map(function (d) { return '<div class="set-row"><div>' + esc(d.name) + '</div><button class="btn" data-unhide="' + esc(d.id) + '">Show again</button></div>'; }).join('') : '<div class="muted">None</div>');
     } else if (tab === 'google') {
       h += googleSettingsHtml();
     } else if (tab === 'cameras') {
@@ -4073,7 +4121,7 @@
             '<button class="btn" data-wall-up="' + i + '"' + (i ? '' : ' disabled') + '>▲</button><button class="btn" data-wall-down="' + i + '"' + (i < ce.order.length - 1 ? '' : ' disabled') + '>▼</button></div>';
         }).join('') + '<div class="row"><button class="btn primary" data-save-wall>Save camera wall</button></div>' : '<div class="muted">No cameras found yet.</div>');
       h += '<h3>Arlo cameras</h3><div class="field-grid"><label>Live view when Cameras opens (uses Arlo battery)<select id="autoLive">' + opt('1', 'Always live', s.autoLive === false ? '0' : '1') + opt('0', 'Only when I tap', s.autoLive === false ? '0' : '1') + '</select></label>' +
-        '<label>Unused Arlo cameras (no picture or battery)<select id="showEmpty">' + opt('0', 'Hidden', s.showEmptyCameras ? '1' : '0') + opt('1', 'Shown', s.showEmptyCameras ? '1' : '0') + '</select></label></div>' +
+        '<label class="adv">Unused Arlo cameras (no picture or battery)<select id="showEmpty">' + opt('0', 'Hidden', s.showEmptyCameras ? '1' : '0') + opt('1', 'Shown', s.showEmptyCameras ? '1' : '0') + '</select></label></div>' +
         '<div class="row"><button class="btn primary autosave" data-save-arlocams>Save</button><button class="btn" data-arlo-link>Sign in to Arlo again</button></div>';
       if (arloViaWeb()) {
         var ad = s.arloDirect == null ? 'auto' : s.arloDirect ? 'yes' : 'no';
@@ -4105,7 +4153,7 @@
             : st && st.error ? '<span class="warn">' + esc(st.error) + '</span>'
             : 'Key saved. Press Save and test to check it.') + (AI.liveProblem ? '<div class="warn">Live conversation didn\'t start at ' + hm(new Date(AI.liveProblem.at)) + ': ' + esc(AI.liveProblem.error) + ' She used the slower way instead.</div>' : '') + '</div></div></div>' +
         '<label>Gemini key ' + (AI.geminiKey ? '<span class="muted">(saved)</span>' : '') + '<input id="aiKey" type="password" placeholder="' + (AI.geminiKey ? 'leave empty to keep it' : 'paste the key from Google AI Studio') + '" autocomplete="off"></label>' +
-        '<label style="margin-top:10px">Model<select id="aiModel">' + opt('', 'Automatic: newest fast model' + (AI.autoModel ? ' (' + AI.autoModel + ')' : ''), AI.model || '') +
+        '<label' + adv(!AI.model) + ' style="margin-top:10px">Model<select id="aiModel">' + opt('', 'Automatic: newest fast model' + (AI.autoModel ? ' (' + AI.autoModel + ')' : ''), AI.model || '') +
           (AI.models || []).map(function (m) { return opt(m, m, AI.model || ''); }).join('') + '</select></label>' +
         '<div class="row"><button class="btn primary" data-ai-save>Save and test</button></div>' +
         how('aihow', AI.geminiKey ? 'Get a new key' : 'How to get the free key (1 minute)',
@@ -4119,16 +4167,16 @@
         '<h3 style="margin-top:14px">How easily it wakes</h3><div class="sens-row">' + [[1, 'Careful', 'fewest false wakes'], [2, 'Balanced', ''], [3, 'Very sensitive', 'hears you from further away']].map(function (o) { return '<button class="sens-btn' + ((V.wakeSensitivity || 2) === o[0] ? ' sel' : '') + '" data-sens="' + o[0] + '"><b>' + o[1] + '</b><small>' + o[2] + '</small></button>'; }).join('') + '</div><div class="muted small">If it wakes when nobody said "Hey ' + esc(V.name || 'Nova') + '", choose Careful. If it misses you, choose Very sensitive.</div>' +
         '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Wake the screen when spoken to</label>' +
         '<label style="margin-top:14px">Nova\'s voice (free Gemini voices need the Gemini key above)<select id="vVoice">' + [['Gemini voices (free)', [['gemini:Aoede', 'Aoede: breezy, bright woman'], ['gemini:Sulafat', 'Sulafat: warm woman'], ['gemini:Leda', 'Leda: youthful woman'], ['gemini:Zephyr', 'Zephyr: bright, lively'], ['gemini:Puck', 'Puck: upbeat man'], ['gemini:Charon', 'Charon: calm, informative man'], ['gemini:Kore', 'Kore: firm woman']]], ['Deepgram voices (needs the cloud speech key)', [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']]]].map(function (g) { return '<optgroup label="' + g[0] + '">' + g[1].map(function (o) { return '<option value="' + o[0] + '"' + ((V.ttsVoice || 'gemini:Aoede') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label>' +
-        '<h3 style="margin-top:14px">Best wake word ("Hey ' + esc(V.name || 'Nova') + '")</h3>' +
+        '<div' + adv(!V.pico && !V.anyWords) + '><h3 style="margin-top:14px">Best wake word ("Hey ' + esc(V.name || 'Nova') + '")</h3>' +
         '<div class="muted small">' + (V.pico ? 'A Picovoice key is saved. Picovoice\'s free keys stopped working after June 30, 2026: unless you pay for Picovoice, tap Remove so the built-in ear does the listening.' : 'Optional, and now paid only: Picovoice\'s free keys ended on June 30, 2026. The built-in ear listens without it. With a paid AccessKey from console.picovoice.ai, create the wake word "Hey ' + esc(V.name || 'Nova') + '" under Porcupine (English, platform Web WASM), download the .ppn file and put both here.') + '</div>' +
         '<label>Picovoice AccessKey<input id="vPicoKey" type="password" placeholder="' + (V.pico ? 'leave empty to keep it' : 'paste AccessKey') + '" autocomplete="off"></label>' +
         '<label>Wake word file (.ppn)<input id="vPpn" type="file" accept=".ppn"></label>' +
         '<div class="row"><button class="btn" data-save-pico>Save wake word</button>' + (V.pico ? ' <button class="btn" data-clear-pico>Remove</button>' : '') + '</div>' +
         '<label style="margin-top:14px">Cloud speech key (Deepgram) ' + (V.cloudKey ? '<span class="muted">(saved: commands are understood in the cloud)</span>' : '<span class="muted">(optional, makes commands much more accurate)</span>') + '<input id="vKey" type="password" placeholder="' + (V.cloudKey ? 'leave empty to keep it' : 'paste key from deepgram.com') + '" autocomplete="off"></label>' +
-        '<label class="check-inline"><input id="vAny" type="checkbox"' + (V.anyWords ? ' checked' : '') + '> Listen for any words <span class="muted small">(slower, more mistakes)</span></label>' +
+        '<label class="check-inline"><input id="vAny" type="checkbox"' + (V.anyWords ? ' checked' : '') + '> Listen for any words <span class="muted small">(slower, more mistakes)</span></label></div>' +
         '<div class="row"><button class="btn primary" data-save-voice>Save name and key</button></div>' +
         '<div class="set-row"><div><b>Status</b><div id="vStatus" class="small">' + voiceStatusHtml() + '</div></div></div>' +
-        '<div class="set-row"><div><b>Speech model</b><div class="muted small">' + (M.ready ? '✓ Downloaded (' + Math.round(M.size / 1048576) + ' MB, stays on the tablet)' : D.running ? 'Downloading… ' + (D.pct || 0) + '%' : 'Not downloaded yet (about 40 MB, once)') +
+        '<div class="set-row' + (M.ready && !D.error ? ' adv' : '') + '"><div><b>Speech model</b><div class="muted small">' + (M.ready ? '✓ Downloaded (' + Math.round(M.size / 1048576) + ' MB, stays on the tablet)' : D.running ? 'Downloading… ' + (D.pct || 0) + '%' : 'Not downloaded yet (about 40 MB, once)') +
         (D.error ? ' <span class="warn">' + esc(D.error) + '</span>' : '') + '</div></div>' + (M.ready || D.running ? '' : '<button class="btn primary" data-voice-model>Download</button>') + '</div>';
       h += '<h3>Try it</h3><div class="shop-add"><input id="vTry" placeholder="Type what you\'d say, e.g. turn on the lounge lights" autocomplete="off"><button class="btn primary" data-voice-try>Try</button></div><div id="vTryOut" class="sub"></div>';
       var aliases = V.aliases || [];
@@ -4149,15 +4197,18 @@
       var sc = state.scan || {};
       h += '<h3>Hub health</h3><div id="sysLine" class="muted small">Checking…</div>' +
         '<div class="row"><button class="btn" data-restart-hub>Restart hub</button></div>' +
-        '<h3>Hub Keeper</h3><p id="keeperLine" class="muted small">Checking…</p><div class="row"><button class="btn" data-keeper-open>Open Hub Keeper</button><button class="btn hidden" id="keeperBtn" data-keeper-install>Install Hub Keeper</button></div>' +
-        '<label class="check-inline"><input id="nightRestart" type="checkbox"' + (s.nightRestart ? ' checked' : '') + '> Fresh start every night at 3:30 am (keeps a low-memory tablet quick)</label>' +
+        '<label class="check-inline' + (s.nightRestart ? '' : ' adv') + '"><input id="nightRestart" type="checkbox"' + (s.nightRestart ? ' checked' : '') + '> Fresh start every night at 3:30 am (keeps a low-memory tablet quick)</label>' +
+        (onTablet() && !appVolume() ? '<h3>Home app</h3><div class="sub">' + (window.HubApp ? 'A newer Home app is ready. It adds the volume button.' : 'Shows the real YouTube, Spotify and more in a window on top of the hub, and lets the volume button work.') +
+          ' Unpin the hub first, then tap Install, and Install again on the Android screen.</div><div class="row"><button class="btn primary" data-homeapp>' + (window.HubApp ? 'Update' : 'Install') + ' the Home app</button></div><div id="homeAppSay" class="sub"></div>' : '') +
+        '<h3 class="adv">Hub Keeper</h3><p id="keeperLine" class="muted small">Checking…</p><div class="row"><button class="btn" data-keeper-open>Open Hub Keeper</button><button class="btn hidden" id="keeperBtn" data-keeper-install>Install Hub Keeper</button></div>' +
         '<h3>Settings backups</h3><div class="sub">A copy of your devices, rooms, scenes, automations and sign-ins is kept every night (the last 7). Room photos aren\'t included.</div><div id="backupList" class="muted small">Checking…</div>' +
         '<div class="row"><button class="btn" data-backup-now>Make a copy now</button></div>' +
-        '<h3>Updates</h3><label class="check-inline"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
+        '<h3>Updates</h3><label class="check-inline' + (s.autoUpdate !== false ? ' adv' : '') + '"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
         '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
         '<p id="updLine" class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>' +
         (sc.localIp ? '<h3>Phone address</h3><div><b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</b></div>' +
-          '<h3>Bedroom tablet</h3><div><b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '/bedroom</b></div><p class="muted small">A light version for an older tablet: clock, one room, scenes and weather, and it dims at night.</p>' : '');
+          '<h3>Bedroom tablet</h3><div><b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '/bedroom</b></div><p class="muted small">A light version for an older tablet: clock, one room, scenes and weather, and it dims at night.</p>' : '') +
+        '<h3>Rarely needed settings</h3><label class="check-inline"><input type="checkbox" id="setAll"' + (setAll() ? ' checked' : '') + '> Show them on this screen</label>';
       api('GET', '/api/system').then(function (y) {
         var el = $('sysLine'); if (!el) return;
         var up = y.uptime < 5400 ? Math.round(y.uptime / 60) + ' min' : Math.round(y.uptime / 3600) + ' h';
@@ -4185,7 +4236,7 @@
   function groupSections(el) {
     var kids = [].slice.call(el.childNodes), sec = null;
     kids.forEach(function (n) {
-      if (n.nodeType === 1 && n.tagName === 'H3') { sec = document.createElement('section'); sec.className = 'set-sec'; el.insertBefore(sec, n); }
+      if (n.nodeType === 1 && n.tagName === 'H3') { sec = document.createElement('section'); sec.className = 'set-sec' + (n.className === 'adv' ? ' adv' : ''); el.insertBefore(sec, n); }
       if (sec) sec.appendChild(n);
     });
   }
@@ -4438,6 +4489,14 @@
         toast(r && r.ok ? 'Opening Hub Keeper. Tap Allow on any question it asks.' : 'Hub Keeper is not installed (Android may have removed it). Tap Install Hub Keeper, and on the Play Protect screen choose More details, then Install anyway.', !(r && r.ok));
       }, function () { toast('The hub did not answer. Try again in a minute.', true); });
       return;
+    }
+    if (b.hasAttribute('data-homeapp')) {
+      b.disabled = true;
+      var tries = 60, ha = function (r) {
+        if ($('homeAppSay')) $('homeAppSay').textContent = r.message || '';
+        if (r.state === 'working' && --tries > 0) setTimeout(function () { api('GET', '/api/hubapp/install').then(ha, hx); }, 1500); else b.disabled = false;
+      }, hx = function (er) { b.disabled = false; if ($('homeAppSay')) $('homeAppSay').textContent = er.message; };
+      return api('POST', '/api/hubapp/install', {}).then(ha, hx);
     }
     if (b.hasAttribute('data-keeper-install')) {
       b.disabled = true; b.textContent = 'Working…';
