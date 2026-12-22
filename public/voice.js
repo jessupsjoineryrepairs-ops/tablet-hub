@@ -247,16 +247,19 @@
           if (worst < minConf) return;
         }
         run = 0;
+        // Heard in the middle of a sentence ("...there's no night mode..."): people pause before calling her, so this is probably
+        // just talk. The cloud has to agree before anything happens.
+        var mid = lvl <= 2 && cfg.cloud && cloudOk && vad.run * BLK / sampleRate > 2, from = now;
         var go = function () {
           // Live conversation starts at once; meanwhile the cloud listens to the same moment and calls it off if it was plainly something else.
-          if (liveFast() && lvl <= 2 && cfg.cloud && cloudOk) confirmWake(function () {}, function (ct) { if (plainlyNot(ct) && cb.onFalseWake) { note('false wake, heard "' + ct + '"'); cb.onFalseWake(); } });
+          if (!mid && liveFast() && lvl <= 2 && cfg.cloud && cloudOk) confirmWake(function () {}, function (ct) { if (plainlyNot(ct) && cb.onFalseWake) { note('false wake, heard "' + ct + '"'); cb.onFalseWake(); } });
           lastWakeAt = Date.now();
           mode = 'wake'; modeUntil = lastWakeAt + FOLLOW_MS;
-          if (cb.onWake) cb.onWake();
+          if (cb.onWake) cb.onWake(mid ? { before: 1.8 + (lastWakeAt - from) / 1000 } : undefined);
           setState('heard', {});
         };
         // Careful: have the cloud listen to the last two seconds and agree it really was the name.
-        if (viaCloud()) {
+        if (viaCloud() || mid) {
           if (confirming) return;
           confirming = true;
           // Let the rest of the phrase arrive before sending the last couple of seconds to the cloud.

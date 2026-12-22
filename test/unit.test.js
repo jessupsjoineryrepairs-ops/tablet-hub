@@ -350,3 +350,16 @@ test('photos left behind on another tablet are not in the slideshow, and are cou
     assert.match(p.view().albums[0].error, /^2 photos are missing/);
   } finally { store.save = save; db.photos = was; }
 });
+
+test('night mode: switched on once for hubs that had it forced off, then left as chosen', () => {
+  const { execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
+  const level = (settings) => {
+    const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'nm-'));
+    fs.writeFileSync(path.join(dir, 'store.json'), JSON.stringify({ settings }));
+    return Number(execFileSync(process.execPath, ['-e', 'process.stdout.write(String(require("./core/store").load().settings.dimLevel))'], { cwd: path.join(__dirname, '..'), env: Object.assign({}, process.env, { HUB_DATA_DIR: dir }) }));
+  };
+  assert.strictEqual(level({}), 0.75);
+  assert.strictEqual(level({ dimLevel: 0, dimV: 1 }), 0.75);
+  assert.strictEqual(level({ dimLevel: 0.5, dimV: 1 }), 0.5);
+  assert.strictEqual(level({ dimLevel: 0, dimV: 2 }), 0, 'off stays off');
+});

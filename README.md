@@ -227,8 +227,9 @@ main tablet does all the work, so it must be on. The exact address is in the hub
   same key your TV uses works). It updates every 5 minutes and shows today's forecast too.
 - **Rooms:** the buttons follow your room list (Settings ⚙ → Devices → Rooms). Put a device in a room with its
   right-hand button → *Name and room*. Devices without a room are under **No room yet**.
-- **Night:** Settings ⚙ → Home screen → Night: the hours of the night, whether the colours go dark then, and how much to
-  dim the screen. Touch the screen to wake it for 2 minutes.
+- **Night mode:** Settings ⚙ → Home screen → Night mode: when night starts and ends, and how dark the screen goes (on by
+  default, 10 pm to 7 am). Touch the screen to wake it; it dims again 2 minutes after the last touch. **See how it looks** shows
+  it for ten seconds.
 
 ### Your own room photos, with the lights glowing
 

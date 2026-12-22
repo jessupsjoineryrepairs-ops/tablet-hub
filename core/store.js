@@ -13,7 +13,7 @@ const DEFAULTS = {
   settings: {
     dimStart: '22:00',
     dimEnd: '07:00',
-    dimLevel: 0, // photos stay at full brightness; dimming is opt-in under Settings
+    dimLevel: 0.75, // night mode: how much the wall dims between dimStart and dimEnd (0 = off); full brightness by day
     subnet: '', // e.g. "192.168.1" to override auto-detect
     scanEveryMinutes: 0, // 0 = never look for devices by itself (the scan button still works); it was hammering a 2 GB tablet
     theme: 'dark', // 'dark' (the Jessups HQ glow look), 'light', or 'auto' = light by day, dark at night
@@ -47,7 +47,8 @@ function load() {
   // Once: hubs saved before dark became the default (theme 'auto') switch to the dark glow look.
   if (!had.themeV) { if (data.settings.theme === 'auto') data.settings.theme = 'dark'; data.settings.themeV = 2; }
   if (!had.scanV) { data.settings.scanEveryMinutes = 0; data.settings.scanV = 1; } // once: stop the repeating device scans
-  if (!had.dimV) { data.settings.dimLevel = 0; data.settings.dimV = 1; } // the old 75% night dim made the photos look dim
+  // Once: night mode is on. (It had been switched off for everyone, so "Night starts" did nothing.) "Off" chosen after this is kept.
+  if (!(had.dimV >= 2)) { if (!Number(data.settings.dimLevel)) data.settings.dimLevel = 0.75; data.settings.dimV = 2; }
   data.rooms = Array.isArray(data.rooms) ? data.rooms : DEFAULTS.rooms.slice();
   return data;
 }

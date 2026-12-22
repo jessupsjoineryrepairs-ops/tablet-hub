@@ -63,3 +63,14 @@ test('wake: when only the cloud catches the name, the whole request goes with it
   assert.strictEqual(h.wakes.length, 1);
   assert.ok(h.wakes[0].before > 2.3, 'sent ' + h.wakes[0].before + 's');
 });
+
+test('wake: in the middle of talking the cloud must agree first, so "no night" stays quiet', async () => {
+  for (const [said, wakes] of [["there's night mode and no night starts", 0], ['', 0], ['the kids are home hey nova', 1]]) {
+    const h = await listener(2, said);
+    for (let i = 0; i < 24; i++) h.block(0.2); // three seconds of talk, still going
+    h.partial('hey nova'); h.partial('hey nova');
+    assert.strictEqual(h.wakes.length, 0, 'nothing happens yet');
+    await new Promise((r) => setTimeout(r, 600));
+    assert.strictEqual(h.wakes.length, wakes, JSON.stringify(said));
+  }
+});
