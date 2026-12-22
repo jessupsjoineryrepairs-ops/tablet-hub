@@ -1645,11 +1645,11 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
   .has-hero .rs-main .dtable { grid-template-columns: repeat(3, 1fr); }
   .room-stage.has-hero .rs-main > .dtable { flex-shrink: 0; grid-template-rows: none; }
   .has-hero .rs-main .dhead { display: none; }
-  .has-hero .rs-main .drow, .has-hero.fit .rs-main .drow { min-height: 46px; }
-  .has-hero.fit .rs-main > .dtable { grid-auto-rows: minmax(46px, 1fr); }
-  .has-hero .rs-main .drow .ic { width: 34px; height: 34px; margin-right: 10px; } .has-hero .rs-main .drow .ic svg { width: 20px; height: 20px; }
-  .has-hero .rs-main .drow .nm b { font-size: 17px; } .has-hero .rs-main .drow .nm small { font-size: 13px; margin-top: 1px; }
-  .has-hero .rs-main .drow .more { width: 50px; font-size: 11px; } .has-hero .rs-main .drow .more svg { width: 22px; height: 22px; }
+  .has-hero .rs-main .drow, .has-hero.fit .rs-main .drow { min-height: 60px; }
+  .has-hero.fit .rs-main > .dtable { grid-auto-rows: minmax(60px, 1fr); }
+  .has-hero .rs-main .drow .ic { width: 50px; height: 50px; margin-right: 12px; } .has-hero .rs-main .drow .ic svg { width: 30px; height: 30px; }
+  .has-hero .rs-main .drow .nm b { font-size: 19px; } .has-hero .rs-main .drow .nm small { font-size: 14px; margin-top: 1px; }
+  .has-hero .rs-main .drow .more { width: 56px; font-size: 12px; } .has-hero .rs-main .drow .more svg { width: 28px; height: 28px; }
   .has-hero .rs-side { width: 280px; flex: none; }
 }
 
