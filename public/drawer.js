@@ -64,8 +64,8 @@
   });
   // Still in Chrome on the tablet: a one-off install brings the real thing.
   function offerApp(id, simple) {
-    app(SITES[id][0], '<div class="app-center offer"><h2>Get the real ' + SITES[id][0] + ' here</h2><p>Install the Home app once. Then YouTube, Spotify, Google, Maps and Netflix open in a window on top of the hub, with a Close button, even while the tablet is pinned.</p>' +
-      '<ol><li>Unpin the hub first, so Android can show its installer.</li><li>Tap <b>Install the Home app</b>, then <b>Install</b>.</li><li>Open the new app called <b>Home</b>, and pin that one instead of Chrome.</li></ol>' +
+    app(SITES[id][0], '<div class="app-center offer"><h2>Get the real ' + SITES[id][0] + ' here</h2><p>While the tablet is pinned to the hub, Android won\'t open other apps. The hub\'s own Home app gets round that: YouTube, Spotify, Google and Maps open in a window on top of the hub. You only install it once.</p>' +
+      '<ol><li>Unpin the hub first, so Android can show its installer.</li><li>Tap <b>Install the Home app</b>, then <b>Install</b>. It comes from your hub\'s own download page, not the Play Store, so Android may ask you to allow it first.</li><li>Open the new app called <b>Home</b>, and pin that one instead of Chrome.</li></ol>' +
       '<p id="offerSay" class="sub"></p><div class="offer-btns"><button class="btn primary big" id="offerGo">Install the Home app</button><button class="btn big" id="offerNo">Not now</button></div></div>', function (body) {
       var say = body.querySelector('#offerSay'), go = body.querySelector('#offerGo');
       var ask = function (m) { return fetch('/api/hubapp/install', m === 'POST' ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' } : {}).then(function (r) { return r.json(); }); };
