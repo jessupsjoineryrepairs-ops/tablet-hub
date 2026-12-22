@@ -79,6 +79,19 @@ function session(dev, fn, opts = {}) {
   })();
 }
 
+// What the TV is showing, in words: the app, the HDMI input or live TV. Null on the home screen.
+function showing(appId, inputs) {
+  const id = String(appId || '').toLowerCase();
+  if (!id || /\.(home|launcher)$|screensaver|homelauncher/.test(id)) return null;
+  const app = Object.keys(APPS).find((k) => APPS[k].lg && APPS[k].lg.toLowerCase() === id);
+  if (app) return APPS[app].name;
+  if (/livetv/.test(id)) return 'Live TV';
+  const hdmi = /hdmi_?(\d)/.exec(id);
+  if (hdmi) { const i = (inputs || []).find((x) => String(x.id).toUpperCase() === 'HDMI_' + hdmi[1]); return (i && i.label) || 'HDMI ' + hdmi[1]; }
+  const known = [[/youtube/, 'YouTube'], [/netflix/, 'Netflix'], [/amazon|prime/, 'Prime Video'], [/disney/, 'Disney+'], [/spotify/, 'Spotify'], [/browser/, 'Web browser'], [/airplay/, 'AirPlay'], [/miracast|screenshare/, 'Screen share']].find((k) => k[0].test(id));
+  return known ? known[1] : null;
+}
+
 // LG's remote buttons (arrows, OK, back, home) go through a second little socket.
 async function button(call, name) {
   const r = await call('ssap://com.webos.service.networkinput/getPointerInputSocket');
@@ -90,6 +103,7 @@ async function button(call, name) {
 }
 
 module.exports = {
+  showing,
   name: 'lgtv',
   label: 'LG TV',
   probePorts: [3001, 3000],
@@ -127,6 +141,8 @@ module.exports = {
         if (vol) { out.volume = vol.volumeStatus ? vol.volumeStatus.volume : vol.volume; out.muted = vol.volumeStatus ? vol.volumeStatus.muteStatus : vol.muted; }
         const inputs = await call('ssap://tv/getExternalInputList').catch(() => null);
         if (inputs && Array.isArray(inputs.devices)) out.inputs = inputs.devices.map((d) => ({ id: d.id, label: d.label || d.id, connected: !!d.connected }));
+        const fg = await call('ssap://com.webos.applicationManager/getForegroundAppInfo').catch(() => null);
+        out.nowPlaying = fg ? showing(fg.appId, out.inputs || (dev.state && dev.state.inputs)) : null;
         if (!dev.config.mac) {
           const ci = await call('ssap://com.webos.service.connectionmanager/getinfo').catch(() => null);
           const mac = ci && ((ci.wiredInfo && ci.wiredInfo.macAddress) || (ci.wifiInfo && ci.wifiInfo.macAddress));
@@ -136,7 +152,7 @@ module.exports = {
       });
       dev.state = Object.assign({}, dev.state, st, { on: true });
     } catch (e) {
-      dev.state = Object.assign({}, dev.state, { on: false }); // a TV in standby stops answering
+      dev.state = Object.assign({}, dev.state, { on: false, nowPlaying: null }); // a TV in standby stops answering
     }
   },
 

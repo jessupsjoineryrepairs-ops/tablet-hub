@@ -197,7 +197,7 @@ function broadcast(event, data) {
     res.write(small);
   }
 }
-registry.on('change', (dev) => { broadcast('device', registry.publicView(dev)); rules.deviceChanged(dev); });
+registry.on('change', (dev) => { broadcast('device', registry.publicView(dev)); const tv = registry.get(registry.twinOf(dev)); if (tv) broadcast('device', registry.publicView(tv)); rules.deviceChanged(dev); });
 rules.on('change', (l) => broadcast('rules', l));
 rules.on('ran', (r) => broadcast('ruleRan', r));
 notes.on('change', (l) => broadcast('notes', l));

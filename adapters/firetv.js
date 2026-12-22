@@ -52,7 +52,23 @@ async function shell(dev, cmd) {
 
 const slug = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
+// What's on, from Android's own lists: the title if the app gives one, with the app's name; else just the app. Null on the home screen.
+function showing(out) {
+  const focus = (/mCurrentFocus=.*?\s([\w.]+)\//.exec(out) || [])[1] || '';
+  const key = Object.keys(APPS).find((k) => APPS[k].firetv && APPS[k].firetv === focus);
+  const app = key ? APPS[key].name : null;
+  let title = null, pkg = '', playing = false;
+  for (const line of out.split('\n')) {
+    const p = /package=([\w.]+)/.exec(line), s = /state=PlaybackState\s*\{state=(?:\w+\()?(\d+)/.exec(line), d = /metadata:.*description=(.*)$/.exec(line);
+    if (p) { pkg = p[1]; playing = false; }
+    if (s) playing = s[1] === '3';
+    if (d && playing && !title && (!focus || pkg === focus)) title = d[1].split(', ').filter((x) => x && x.trim() !== 'null')[0] || null;
+  }
+  return [app, title && title.trim()].filter(Boolean).join(' – ') || null;
+}
+
 module.exports = {
+  showing,
   name: 'firetv',
   label: 'Fire TV',
   mdnsServices: ['_amzn-wplay._tcp.local'],
@@ -83,11 +99,12 @@ module.exports = {
 
   async refresh(dev) {
     try {
-      const out = await shell(dev, 'dumpsys power | grep -m1 mWakefulness');
-      dev.state = Object.assign({}, dev.state, { on: /Awake/i.test(out) });
+      const out = await shell(dev, 'dumpsys power | grep -m1 mWakefulness; dumpsys window | grep mCurrentFocus; dumpsys media_session | grep -E "package=|state=PlaybackState|metadata:"');
+      const on = /Awake/i.test(out);
+      dev.state = Object.assign({}, dev.state, { on, nowPlaying: on ? showing(out) : null });
     } catch (e) {
       if (e.plain && /Always allow|Setting up/.test(e.message)) throw e; // needs the person: show it
-      dev.state = Object.assign({}, dev.state, { on: false });
+      dev.state = Object.assign({}, dev.state, { on: false, nowPlaying: null });
     }
   },
 
