@@ -1491,20 +1491,22 @@
   });
   $('menuGrip').addEventListener('click', openMenu);
   $('menuBtn').addEventListener('click', openMenu);
-  // Phones: hide Chrome's bars. The Fullscreen API works over plain http; the first tap turns it on.
-  var canFs = !!(document.documentElement.requestFullscreen) && !onTablet() && !window.fully;
+  // Hide Chrome's and Android's bars. The Fullscreen API works over plain http; the first tap turns it on. The wall tablet does it
+  // from its home-screen icon too, and again on the next tap whenever something ended it (a reload, another app).
+  var canFs = !!(document.documentElement.requestFullscreen) && !window.fully;
   var standalone = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
   function toggleFullscreen() {
     if (document.fullscreenElement) { document.exitFullscreen(); try { localStorage.setItem('hubFs', '0'); } catch (e) {} }
     else { document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(function () {}); try { localStorage.setItem('hubFs', '1'); } catch (e) {} }
   }
-  if (canFs && !standalone) {
+  if (canFs && (!standalone || onTablet())) {
     document.querySelector('.fs-item').classList.remove('hidden');
     var fsTried = false;
-    document.addEventListener('click', function () {
+    document.addEventListener('click', function (e) {
+      if (e.target.closest && e.target.closest('[data-menu="fullscreen"]')) return; // that button switches it itself
       var off = false; try { off = localStorage.getItem('hubFs') === '0'; } catch (e) {}
       if (fsTried || off || document.fullscreenElement) return;
-      fsTried = true;
+      fsTried = !onTablet();
       document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(function () {});
     }, true);
   }
@@ -3589,7 +3591,8 @@
         '<h3>Updates</h3><label class="check-inline"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
         '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
         '<p id="updLine" class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>' +
-        (sc.localIp ? '<h3>Phone address</h3><div><b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</b></div>' : '');
+        (sc.localIp ? '<h3>Phone address</h3><div><b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</b></div>' +
+          '<h3>Bedroom tablet</h3><div><b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '/bedroom</b></div><p class="muted small">A light version for an older tablet: clock, one room, scenes and weather, and it dims at night.</p>' : '');
       api('GET', '/api/system').then(function (y) {
         var el = $('sysLine'); if (!el) return;
         var up = y.uptime < 5400 ? Math.round(y.uptime / 60) + ' min' : Math.round(y.uptime / 3600) + ' h';
