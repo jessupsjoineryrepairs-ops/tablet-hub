@@ -50,7 +50,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'app.js', 'style.css', 'voice.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -347,6 +347,12 @@ const server = http.createServer(async (req, res) => {
       if (!r) { res.writeHead(404); return res.end(); }
       res.writeHead(200, { 'Content-Type': r.type, 'Cache-Control': 'max-age=604800' });
       return res.end(r.buf);
+    }
+    if (p === '/api/lights/look' && req.method === 'POST') { // a room photo is on screen: read its lights now, not at the next round
+      const ids = ([].concat((await readBody(req)).ids || [])).slice(0, 12).map(String);
+      ids.forEach((id) => { const d = registry.get(id); if (d && d.kind === 'light') registry.refresh(d.parentId ? registry.get(d.parentId) || d : d).catch(() => {}); });
+      if (ids.includes('twinkly-tree') && registry.tree && registry.tree.users) registry.tree.update().catch(() => {});
+      return send(res, 200, { ok: true });
     }
     if (p === '/api/app/frameable' && req.method === 'GET') {
       const url = APP_SITES[String(u.searchParams.get('id') || '')];

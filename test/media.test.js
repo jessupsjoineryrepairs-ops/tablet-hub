@@ -153,3 +153,25 @@ test('carols open Spotify: picked by the hub when signed in, otherwise by the Sp
     await assert.rejects(m.handle('play christmas carols'), /pinned/);
   } finally { process.env.PATH = old; store.load().spotify = was; }
 });
+
+test('Spotify inside the hub: plays on the page\'s own player, no app and no device hunt', async () => {
+  const { Media } = require('../core/media'), store = require('../core/store'), was = store.load().spotify;
+  try {
+    const m = new Media(8099), calls = [];
+    store.load().spotify = { clientId: 'x', refreshToken: 'r' };
+    assert.ok(!m.view().spotify.canPlay, 'a sign-in from before needs doing again');
+    store.load().spotify = { clientId: 'x', refreshToken: 'r', scope: 'streaming user-read-private', deviceId: 'old' };
+    assert.ok(m.view().spotify.canPlay);
+    m._api = async (how, path, body) => { calls.push(how + ' ' + path + ' ' + JSON.stringify(body || null)); return /search/.test(path) ? { tracks: { items: [{ uri: 'spotify:track:1', name: 'Joy', artists: [{ name: 'Choir' }], album: { images: [{ url: 'a' }] } }] } } : /devices/.test(path) ? { devices: [{ id: 'tv', name: 'TV' }] } : {}; };
+    m._schedule = () => {};
+    m.setPlayer('abcdef1234567890');
+    assert.deepStrictEqual(await m.handle('play joy on spotify'), { reply: 'Playing Joy by Choir on Spotify.', show: 'music' });
+    assert.ok(calls.some((c) => c.startsWith('PUT /me/player/play?device_id=abcdef1234567890')) && !calls.some((c) => /devices/.test(c)));
+    assert.deepStrictEqual(await m.handle('open spotify'), { reply: 'Here\'s Spotify.', show: 'music' });
+    await m.setDevice('tv'); await m.playUri('spotify:playlist:9');
+    assert.match(calls[calls.length - 1], /device_id=tv .*spotify:playlist:9/, 'a speaker picked by hand comes first');
+    assert.throws(() => m.playUri('http://x'), /played/);
+    m.setPlayer('');
+    assert.strictEqual(m.view().spotify.here, false);
+  } finally { store.load().spotify = was; }
+});

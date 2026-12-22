@@ -2357,6 +2357,21 @@
     var more = roomMarks(r, v).filter(function (m) { return m.tile && r.devs.indexOf(m.d) < 0; }).map(function (m) { return m.d; });
     return more.length ? Object.assign({}, r, { devs: r.devs.concat(more) }) : r;
   }
+  // Under a light's name on the photo: what it's on, with dots in its colours.
+  function playingHtml(d) {
+    var s = d.state || {}, ef = s.effect && (s.effects || []).filter(function (x) { return String(x.id) === String(s.effect); })[0];
+    if (!d.online) return '<small>Not responding</small>';
+    if (!isOn(d)) return '<small>Off</small>';
+    var cs = s.palette || (s.color ? [s.color] : s.effect ? [] : [s.white || '#ffd2a0']), name = (ef && ef.name) || s.effectName || (s.effect ? 'Effect' : s.color ? '' : d.adapter === 'twinkly' ? '' : 'White');
+    return '<small>' + cs.slice(0, 5).map(function (c) { return '<b style="background:' + esc(c) + '"></b>'; }).join('') + esc(name) + '</small>';
+  }
+  // While a room photo is on screen its lights are read every few seconds, so a change made elsewhere shows quickly.
+  function lookAtLights() {
+    if (document.hidden) return;
+    var ids = Array.prototype.map.call(document.querySelectorAll('#pg-rooms .rv [data-rv-spot]'), function (b) { return b.offsetWidth ? b.getAttribute('data-rv-spot') : ''; }).filter(Boolean);
+    if (ids.length) api('POST', '/api/lights/look', { ids: ids }).catch(function () {});
+  }
+  setInterval(lookAtLights, 5000);
   // Coloured fairy lights: a small tile of 4 px squares, colours scattered (the same every time, so nothing flickers on a redraw).
   function bulbTile(cs) {
     var paths = cs.map(function () { return ''; }), seed = 7;
@@ -2369,7 +2384,7 @@
   }
   // One light's glow over the photo: a grey picture of just its light, coloured with whatever it's playing now.
   function glowHtml(m) {
-    var d = m.d, s = d.state || {}, list = s.effect && s.palette ? s.palette : s.color ? [s.color] : s.effect || d.adapter === 'twinkly' ? m.own || [] : ['#ffd2a0'];
+    var d = m.d, s = d.state || {}, list = s.effect && s.palette ? s.palette : s.color ? [s.color] : s.effect || d.adapter === 'twinkly' ? m.own || [] : s.palette || [s.white || '#ffd2a0'];
     if (!list.length) list = ['#ffd2a0'];
     var cs = list.length > 1 ? list : [list[0], list[0]], x0 = m.x - m.w / 2, s0 = ' style="opacity:' + (isOn(d) ? (s.brightness != null ? 0.6 + 0.4 * s.brightness / 100 : 1).toFixed(2) : 0) + ';background-image:url(';
     // On the walls the colours run into each other; on the panels and bulbs themselves each is its own colour.
@@ -2391,7 +2406,7 @@
     marks.forEach(function (m) {
       var d = m.d, on = isOn(d), c = d.state && d.state.color && d.state.color !== '#ffffff' ? rgb(d.state.color) : [255, 196, 120];
       var br = d.state && d.state.brightness != null ? Math.max(0.35, d.state.brightness / 100) : 1;
-      h += '<button class="rv-spot' + (on ? ' on' : '') + (m.w ? ' area' : '') + (m.up ? ' up' : '') + (m.glow ? ' real' : '') + (placing && state.rvPlace.id === d.id ? ' sel' : '') + '" data-rv-spot="' + esc(d.id) + '" style="left:' + m.x + '%;top:' + m.y + '%;' + (m.w ? 'width:' + m.w + '%;height:' + m.h + '%;' : '') + '--glow:rgba(' + c.join(',') + ',' + ((m.w ? 0.3 : 0.85) * br).toFixed(2) + ')" aria-label="' + esc(d.name) + '"><i></i>' + (placing || m.w ? '<span>' + esc(d.name) + '</span>' : '') + '</button>';
+      h += '<button class="rv-spot' + (on ? ' on' : '') + (m.w ? ' area' : '') + (m.up && m.y - m.h / 2 > 26 ? ' up' : '') + (m.glow ? ' real' : '') + (placing && state.rvPlace.id === d.id ? ' sel' : '') + '" data-rv-spot="' + esc(d.id) + '" style="left:' + m.x + '%;top:' + m.y + '%;' + (m.w ? 'width:' + m.w + '%;height:' + m.h + '%;' : '') + '--glow:rgba(' + c.join(',') + ',' + ((m.w ? 0.3 : 0.85) * br).toFixed(2) + ')" aria-label="' + esc(d.name) + '"><i></i>' + (placing || m.w ? '<span>' + esc(d.name) + (m.glow && !placing ? playingHtml(d) : '') + '</span>' : '') + '</button>';
     });
     h += '</div>' + (placing ? '' : over || '') + '</div>';
     if (placing) {

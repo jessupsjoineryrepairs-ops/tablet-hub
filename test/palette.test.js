@@ -18,3 +18,21 @@ test('room photo colours: from the effect a light is playing', () => {
   assert.deepStrictEqual(moviePalette(Buffer.from([200, 0, 0, 0, 200, 0, 200, 0, 0, 0, 0, 0]), 4), ['#ff0000', '#00ff00'], 'every colour on the tree, not just the main one');
   assert.strictEqual(P.of({ adapter: 'twinkly' }, { effect: 'effect:1' }, { steps: null }), null);
 });
+
+test('room photo colours: what the light itself reports wins', () => {
+  assert.deepStrictEqual(P.of({ adapter: 'tapo' }, { effect: 'tapo:candycane', palette: ['#0000ff'] }), ['#0000ff']);
+  assert.deepStrictEqual(P.ofAnim('2 7 1 255 0 0 0 20 9 1 0 255 0 0 20'), ['#ff0000', '#00ff00']);
+  assert.strictEqual(P.white(0), null);
+  assert.notStrictEqual(P.white(2500), P.white(6500));
+});
+
+test('the screen hears when the tree\'s colours arrive', async () => {
+  const { Tree } = require('../core/tree'), said = [];
+  const d = { id: 'twinkly-tree', info: { strings: [{ id: 's', ip: '1', leds: 4 }] } };
+  const t = new Tree({ get: () => d, emit: (n, x) => said.push(n + ' ' + x.id) }, { twinkly: {
+    read: async (x, p) => (p === '/led/mode' ? { mode: 'movie' } : p === '/led/movie/config' ? { leds_number: 4, frame_delay: 1000 } : { id: 1 }),
+    readRaw: async () => Buffer.from([200, 0, 0, 0, 200, 0, 200, 0, 0, 0, 0, 0]) } });
+  await t.update(); await t.update();
+  assert.deepStrictEqual(said, ['change twinkly-tree']);
+  assert.deepStrictEqual(t.palette, ['#ff0000', '#00ff00']);
+});

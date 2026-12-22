@@ -810,6 +810,8 @@ body.night .wx-line { stroke: #8b7cff; } body.night .wx-area { fill: #8b7cff; }
 .yt-box { padding: 12px; }
 .yt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-top: 14px; }
 .yt-card { border: 0; background: var(--card, rgba(255,255,255,.08)); border-radius: 12px; padding: 8px; text-align: left; color: inherit; }
+.row.sp-find { flex-wrap: nowrap; } .row.sp-find input { flex: 1; min-width: 0; width: auto; margin: 0; }
+.sp-grid .yt-card img, .sp-grid .yt-card .noart { aspect-ratio: 1; width: 100%; border-radius: 8px; object-fit: cover; background: rgba(255,255,255,.1); } .sp-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .yt-card img { width: 100%; border-radius: 8px; aspect-ratio: 16 / 9; object-fit: cover; }
 .yt-t { font-weight: 700; font-size: 14px; margin-top: 6px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .yt-c { color: var(--muted); font-size: 12px; margin-top: 2px; }
@@ -1659,6 +1661,7 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .rv-glow.bulbs { background-size: 100% 100%, 52px 52px; }
 .rv-in { isolation: isolate; }
 .rv-spot.area.real::before { display: none; }
+.rv-spot span small { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 11px; opacity: .85; margin-top: 2px; min-height: 12px; } .rv-spot span small b { width: 9px; height: 9px; border-radius: 50%; }
 /* The heat pump dial beside the tiles */
 .hpick { display: flex; gap: 6px; margin-bottom: 4px; } .hpick button { flex: 1; min-width: 0; min-height: 44px; border: 0; border-radius: 14px; padding: 4px 8px; font-size: 15px; line-height: 1.15; color: inherit; background: rgba(255,255,255,.08); }
 .hpick button.sel { background: linear-gradient(135deg, #8f7fff, #6d5ef0); color: #fff; }

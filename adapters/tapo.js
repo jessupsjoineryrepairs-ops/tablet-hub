@@ -117,6 +117,7 @@ function applyInfo(dev, i) {
     const c = hsvToRgb(i.hue, i.saturation / 100, 1);
     st.color = rgbToHex(c.r, c.g, c.b);
   } else st.color = null;
+  st.white = st.color ? null : require('../core/palette').white(i.color_temp);
   dev.state = Object.assign({}, dev.state, st);
   const caps = ['onoff'];
   if (i.brightness !== undefined) caps.push('brightness');
@@ -129,11 +130,13 @@ function applyInfo(dev, i) {
     dev.state.effects = stripFx.LIST;
     // Match by name or by the id we gave it; if the strip words it differently, keep the one the hub chose so the tick stays.
     let k = le.enable ? (stripFx.keyForName(le.name) || (/^hub-/.test(le.id || '') && stripFx.EFFECTS[le.id.slice(4)] ? le.id.slice(4) : null)) : null;
-    if (le.enable && !k && dev._fxKey) k = dev._fxKey;
+    const seen = le.enable ? require('../core/palette').ofTapo(le) : null; // the strip lists its colours: true even for an effect picked in the Tapo app
+    if (le.enable && !k && dev._fxKey && (!seen || Date.now() - (dev._fxAt || 0) < 10000)) k = dev._fxKey;
     if (!le.enable && dev._fxKey && Date.now() - (dev._fxAt || 0) < 10000) k = dev._fxKey; // just set; strip may not report it yet
     else if (!le.enable) dev._fxKey = null;
     dev.state.effect = k ? 'tapo:' + k : (le.enable ? 'tapo:other' : null);
-    dev.state.palette = le.enable && !k ? require('../core/palette').ofTapo(le) : null; // an effect picked in the Tapo app
+    dev.state.palette = Date.now() - (dev._fxAt || 0) < 10000 ? null : seen;
+    dev.state.effectName = le.enable && !k && le.name ? String(le.name).slice(0, 30) : null;
     dev.info = Object.assign({}, dev.info, { strip: true });
   }
   dev.caps = caps;
