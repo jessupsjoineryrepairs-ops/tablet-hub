@@ -2329,11 +2329,21 @@
     all.forEach(function (d) { if (spots[d.id]) { used[d.id] = 1; out.push({ d: d, x: spots[d.id][0], y: spots[d.id][1], w: 0 }); } });
     (v.marks || []).forEach(function (m) {
       var re = new RegExp(m.match, 'i'), no = m.not && new RegExp(m.not, 'i');
-      var hit = all.filter(function (d) { return !used[d.id] && placeable(d) && re.test(d.name + ' ' + d.adapter) && !(no && no.test(d.name)); })
-        .sort(function (a, b) { return (a.needs ? 1 : 0) - (b.needs ? 1 : 0) || (a.kind === 'light' ? 0 : 1) - (b.kind === 'light' ? 0 : 1); })[0];
-      if (hit) { used[hit.id] = 1; out.push({ d: hit, x: m.x, y: m.y, w: m.w, h: m.h, up: m.up }); }
+      var find = function (re) {
+        return all.filter(function (d) { return !used[d.id] && placeable(d) && re.test(d.name + ' ' + d.adapter) && !(no && no.test(d.name)); })
+          .sort(function (a, b) { return (a.needs ? 1 : 0) - (b.needs ? 1 : 0) || (a.kind === 'light' ? 0 : 1) - (b.kind === 'light' ? 0 : 1); })[0];
+      };
+      var hit = find(re) || (m.or && find(new RegExp(m.or, 'i')));
+      if (hit) { used[hit.id] = 1; out.push({ d: hit, x: m.x, y: m.y, w: m.w, h: m.h, up: m.up, tile: m.tile }); }
     });
     return out;
+  }
+  // Lights that are in the photo belong to the room, even if they were never put in it (or are filed under another name for it).
+  function withPhotoLights(r) {
+    var v = r && roomView(r);
+    if (!v || !v.photo) return r;
+    var more = roomMarks(r, v).filter(function (m) { return m.tile && r.devs.indexOf(m.d) < 0; }).map(function (m) { return m.d; });
+    return more.length ? Object.assign({}, r, { devs: r.devs.concat(more) }) : r;
   }
   // The photo fills the top of the room page, with the room's name on it.
   function roomViewHtml(r, over) {
@@ -2361,7 +2371,7 @@
     return '<div class="gcard drop"><b>Your new room photo is here.</b> Type the 12-number code Claude gave you. You only do this once.' +
       '<div class="row"><input id="dropCode" inputmode="numeric" autocomplete="off" maxlength="16" placeholder="0000 0000 0000" value="' + esc(state.dropCode || '') + '"><button class="btn primary" data-drop-open>Show it</button></div></div>';
   }
-  function roomNow() { return roomList().filter(function (x) { return x.id === state.room; })[0]; }
+  function roomNow() { return withPhotoLights(roomList().filter(function (x) { return x.id === state.room; })[0]); }
   function saveSpot(r, id, x, y) {
     return api('POST', '/api/rooms/spot', { room: r.name, deviceId: id, x: x, y: y }).then(function (j) { state.settings.roomViews[r.name] = j.view; renderRooms(); }, fail);
   }
@@ -2420,6 +2430,7 @@
       $('roomsBody').innerHTML = h;
       return;
     }
+    r = withPhotoLights(r);
     $('pageTitle').textContent = r.name;
     var st = roomStatus(r);
     var anyOn = r.devs.some(function (d) { return has(d, 'onoff') && (d.kind === 'light' || d.kind === 'plug') && isOn(d); });
