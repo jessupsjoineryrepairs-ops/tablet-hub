@@ -32,7 +32,7 @@ class Fx {
   constructor(registry, tree) {
     this.registry = registry;
     this.tree = tree;
-    this.running = new Map(); // device id -> { key, fn, t0, last, busy }
+    this.running = new Map(); // device id -> { key, fn, t0, last, sent }
     this.timer = null;
   }
 
@@ -51,17 +51,29 @@ class Fx {
   start(id, value, noSave) {
     const key = String(value).slice(3), def = EFFECTS[key];
     if (!def) throw new Error('Unknown effect');
-    this.running.set(id, { key, fn: def.tree ? null : def.make(r() * 6.28), t0: Date.now(), last: null, busy: false });
-    if (def.tree && this.tree) this.tree.need(true);
+    const x = { key, fn: def.tree ? null : def.make(r() * 6.28), t0: Date.now(), last: null, sent: null, fails: 0 };
+    this.running.set(id, x);
+    this._mirror();
     this._kick();
     if (!noSave) this._save();
+    return x.sent; // the first colour: fails when the light refuses it
   }
 
-  stop(id) {
-    if (!this.running.delete(id)) return;
-    if (this.tree && ![...this.running.values()].some((x) => x.key === 'tree')) this.tree.need(false);
+  // The tree is only watched while a light copies it.
+  _mirror() {
+    const on = [...this.running.values()].some((x) => x.key === 'tree');
+    if (this.tree && on !== !!this.mirroring) { this.mirroring = on; this.tree.need(on); }
+  }
+
+  // Resolves once a colour that was already on its way has landed, so it can't come in over whatever is set next.
+  async stop(id) {
+    const x = this.running.get(id);
+    if (!x) return;
+    this.running.delete(id);
+    this._mirror();
     if (!this.running.size) { clearInterval(this.timer); this.timer = null; }
     this._save();
+    if (x.sent) await x.sent.catch(() => {});
   }
 
   // After a restart (the hub updates itself often) carry on with the effects that were playing.
@@ -70,19 +82,21 @@ class Fx {
     for (const id of Object.keys(m)) if (this.registry.get(id) && EFFECTS[m[id]]) this.start(id, 'fx:' + m[id], true);
   }
 
-  _kick() { if (!this.timer && this.running.size) { this.timer = setInterval(() => this._tick(), 1500); this._tick(); } }
+  _kick() { if (!this.timer && this.running.size) { this.timer = setInterval(() => this._tick(), 1500); } this._tick(); }
 
   _tick() {
     const now = Date.now();
     for (const [id, x] of this.running) {
-      if (x.busy) continue;
+      if (x.sent) continue;
       const dev = this.registry.get(id);
       if (!dev) { this.running.delete(id); continue; }
       let hex;
       try { hex = x.fn ? x.fn((now - x.t0) / 1000) : (this.tree ? this.tree.colorNow() : null); } catch (e) { hex = null; }
       if (!hex || hex === x.last) continue;
-      x.busy = true; x.last = hex;
-      this.registry.send(id, 'color', hex).catch(() => { x.last = null; }).then(() => { x.busy = false; });
+      x.last = hex;
+      x.sent = this.registry.send(id, 'color', hex).then(() => { x.fails = 0; }, (e) => { x.last = null; if (++x.fails === 3) console.warn('[fx] ' + (dev.name || id) + ' is not taking colours: ' + e.message); throw e; });
+      const done = () => { x.sent = null; };
+      x.sent.then(done, done);
     }
   }
 }

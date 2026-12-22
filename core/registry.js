@@ -268,19 +268,25 @@ class Registry extends EventEmitter {
       if (this.fx) {
         if (action === 'effect' && this.fx.isFx(value)) {
           // The hub's own effects: switch the light on, then the hub drives its colours.
-          try { await adapter.action(dev, 'power', true, this.ctx(dev)); } catch (e) { dev.error = friendlyError(e); this.emit('change', dev); throw new Error(dev.error); }
-          dev.state = Object.assign({}, dev.state, { on: true });
-          this.fx.start(dev.id, value);
+          try {
+            await this.fx.stop(dev.id);
+            await adapter.action(dev, 'power', true, this.ctx(dev));
+            dev.state = Object.assign({}, dev.state, { on: true });
+            await this.fx.start(dev.id, value);
+          } catch (e) { this.fx.stop(dev.id); dev.error = friendlyError(e); this.emit('change', dev); throw new Error(dev.error); }
+          dev.error = null;
           this._persist(dev); this.emit('change', dev);
-          return { ok: true };
+          return { ok: true, note: value === 'fx:tree' && this.tree && this.tree.off ? 'The Christmas tree is off. This light will copy it once it\'s on.' : undefined };
         }
-        if (action === 'color' || action === 'effect' || (action === 'power' && !value)) this.fx.stop(dev.id);
+        if (action === 'color' || action === 'effect' || (action === 'power' && !value)) await this.fx.stop(dev.id);
       }
       try {
         result = await adapter.action(dev, action, value, this.ctx(dev));
         dev.online = true;
         dev.error = null;
       } catch (e) {
+        const near = action === 'effect' && e.refused && this.fx && adapter.hubEffect && adapter.hubEffect(value);
+        if (near) { console.warn('[fx] ' + dev.name + ' refused ' + value + ' (' + e.message + '), playing ' + near); return Object.assign(await this.action(id, 'effect', near), { note: 'This strip can\'t run that one itself, so the hub is playing a similar one.' }); }
         dev.error = friendlyError(e);
         this.emit('change', dev);
         throw new Error(dev.error);

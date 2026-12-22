@@ -310,12 +310,19 @@ function tapo(ip, model, type, info) {
         if (!sha256(Buffer.concat([sig, seqBuf, body.slice(32)])).equals(body.slice(0, 32))) { res.writeHead(400); return res.end(); }
         const dc = crypto.createDecipheriv('aes-128-cbc', key, iv);
         const reqJson = JSON.parse(Buffer.concat([dc.update(body.slice(32)), dc.final()]).toString());
-        let result = {};
+        let result = {}, code = 0;
+        // Like a real strip: requests in order only, effects only when complete, and a running effect hides a plain colour.
+        const n = Number(u.searchParams.get('seq')); if (st.info.lighting_effect && s.seq != null && n <= s.seq) { res.writeHead(400); return res.end(); } s.seq = n;
+        if (reqJson.method === 'set_lighting_effect') {
+          const q = reqJson.params, need = ['id', 'name', 'type', 'segments', 'expansion_strategy', 'display_colors', 'duration', 'transition'].concat(q.type === 'random' ? ['hue_range', 'init_states', 'backgrounds'] : ['sequence', 'spread', 'direction', 'repeat_times']);
+          if (q.bAdjusted) st.info.lighting_effect.brightness = q.brightness;
+          else if (st.refuse && q.enable || need.some((k) => q[k] === undefined)) code = -1008; else st.info.lighting_effect = q;
+        }
         if (reqJson.method === 'get_device_info') result = st.info;
         if (reqJson.method === 'set_device_info') Object.assign(st.info, reqJson.params);
         if (reqJson.method === 'get_current_power') result = { current_power: st.info.device_on ? 12 : 0 };
         const ec = crypto.createCipheriv('aes-128-cbc', key, iv);
-        const ct = Buffer.concat([ec.update(JSON.stringify({ error_code: 0, result })), ec.final()]);
+        const ct = Buffer.concat([ec.update(JSON.stringify({ error_code: code, result })), ec.final()]);
         res.writeHead(200);
         return res.end(Buffer.concat([sha256(Buffer.concat([sig, seqBuf, ct])), ct]));
       }
@@ -355,6 +362,7 @@ function nanoleaf(ip) {
       return reply(204, '');
     }
     if (m[2] === 'effects' && json.write && json.write.command === 'request') return reply(200, { animName: json.write.animName, palette: [{ hue: 120, saturation: 100, brightness: 100 }, { hue: 280, saturation: 100, brightness: 100 }] });
+    if (m[2] === 'effects' && !['Northern Lights', 'Forest', 'Snowfall'].includes(json.select)) return reply(404, '');
     if (m[2] === 'effects') { st.effect = json.select; st.mode = 'effect'; return reply(204, ''); }
     reply(404, '');
   });
@@ -385,6 +393,7 @@ function start() {
   camera('127.0.0.25');
   tapo('127.0.0.26', 'P110(UK)', 'SMART.TAPOPLUG', { name: 'Christmas tree', mac: 'AA-BB-CC-00-00-26' });
   tapo('127.0.0.27', 'L530E(EU)', 'SMART.TAPOBULB', { name: 'Bedside lamp', mac: 'AA-BB-CC-00-00-27', extra: { brightness: 50, hue: 0, saturation: 100, color_temp: 2700 } });
+  tapo('127.0.0.58', 'L900-10(UK)', 'SMART.TAPOBULB', { name: 'Shelf strip', mac: 'AA-BB-CC-00-00-41', extra: { brightness: 60, hue: 0, saturation: 100, color_temp: 0, lighting_effect: { enable: 0, id: '', name: '' } } });
   tapoCamera('127.0.0.28');
   nanoleaf('127.0.0.29');
   eeroCloud('127.0.0.40');

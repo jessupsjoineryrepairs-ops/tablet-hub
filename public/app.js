@@ -165,6 +165,7 @@
       .then(function (r) {
         // Internet switched from a tile, with no window open: lock again straight away so the PIN is asked next time too.
         if (net && !state.openId) lockAgain();
+        if (r && r.note) toast(r.note);
         return r;
       }, function (e) {
         if (flipped) { d.state = Object.assign({}, d.state, { on: !d.state.on }); render(); } // it didn't happen: show it as it was

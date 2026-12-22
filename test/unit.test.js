@@ -175,7 +175,8 @@ test('Tapo strip effects: every effect builds a complete request', () => {
   for (const e of fx.LIST) {
     const p = fx.payload(e.id.replace('tapo:', ''));
     assert.ok(p.name && p.id && p.enable === 1 && ['sequence', 'random', 'pulse'].includes(p.type), e.id);
-    if (p.type === 'random') assert.ok(p.hue_range && p.brightness_range, e.id);
+    assert.ok(p.display_colors.length && require('../core/fx').EFFECTS[fx.hubEffect(e.id).slice(3)], e.id);
+    if (p.type === 'random') assert.ok(p.hue_range && p.brightness_range && p.init_states && p.backgrounds, e.id);
     else assert.ok(p.sequence.every((c) => c.length === 3 && c[0] <= 360 && c[1] <= 100 && c[2] <= 100), e.id);
     assert.strictEqual(fx.keyForName(p.name), e.id.replace('tapo:', ''));
   }
