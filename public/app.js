@@ -1418,6 +1418,7 @@
     }
     var old = state.page;
     state.page = page;
+    try { sessionStorage.setItem('hubPage', page); } catch (e) {}
     PAGES.forEach(function (p) { $('pg-' + p).classList.toggle('hidden', p !== page); });
     var el = $('pg-' + page);
     el.classList.remove('slide-in-l', 'slide-in-r');
@@ -2186,7 +2187,11 @@
   function eventDay(e) { return e.allDay ? e.start : ymd(new Date(e.start)); }
   function renderToday() {
     var g = state.google, el = $('todayCard');
-    if (!g.signedIn) { el.innerHTML = '<h3>Today</h3><div class="empty-hint">Connect Google Calendar in Settings → Google.</div>'; return; }
+    if (!g.signedIn) {
+      // Never set up: keep the photo clean. Set up but signed out (a new tablet, or Google ended it): say so, or the cards just vanish.
+      el.innerHTML = g.configured ? '<h3>Calendar, email and shopping</h3><div class="shop-peek">Google is signed out. Tap to sign in again.</div>' : '<h3>Today</h3><div class="empty-hint">Connect Google Calendar in Settings → Google.</div>';
+      return;
+    }
     var today = ymd(new Date()), now = Date.now();
     var todays = g.events.filter(function (e) { return eventDay(e) === today && (e.allDay || new Date(e.end).getTime() > now); });
     var title = 'Today', list = todays;
@@ -2197,7 +2202,7 @@
     }
     el.innerHTML = '<h3>' + esc(title) + '</h3>' + (list.length ? list.slice(0, 4).map(function (e) {
       return '<div class="mini-ev"><span class="t">' + (e.allDay ? 'All day' : esc(hm(new Date(e.start)))) + '</span><span class="bar" style="background:' + esc(e.color) + '"></span><span class="n">' + esc(e.title) + '</span></div>';
-    }).join('') + (list.length > 4 ? '<div class="empty-hint">and ' + (list.length - 4) + ' more</div>' : '') : '<div class="empty-hint">Nothing on today.</div>');
+    }).join('') + (list.length > 4 ? '<div class="empty-hint">and ' + (list.length - 4) + ' more</div>' : '') : '<div class="shop-peek">Nothing on today.</div>');
   }
   function toBuy() { return (state.google.shopping.items || []).filter(function (x) { return !x.done; }); }
   var mailAsked = 0;
@@ -2704,6 +2709,7 @@
   }
   // Arlo: go live for a few minutes (battery cameras), then back to pictures.
   function arloGoLive(id, ms) {
+    if (state.settings.autoLive !== false) return; // already live all the time: redrawing the wall would restart every camera
     clearTimeout(wall.arloLive[id]);
     wall.arloLive[id] = setTimeout(function () { delete wall.arloLive[id]; if (state.page === 'cameras') renderWall(); }, ms || 3 * 60000);
     if (state.page === 'cameras') renderWall();
@@ -3506,7 +3512,7 @@
           var d = state.devices[id];
           if (!d) return '';
           return '<div class="set-row"><div><label class="check-inline" style="margin:0"><input type="checkbox" data-wall-on="' + esc(id) + '"' + (ce.on.indexOf(id) >= 0 ? ' checked' : '') + '> ' + esc(d.name) + '</label>' +
-            '<div class="muted small">' + (canLive(d) ? (isBattery(d) ? 'Live on tap, motion or ring' : 'Live all the time') : 'Pictures only — set it up with its camera account for live video') + '</div></div>' +
+            '<div class="muted small">' + (canLive(d) ? (isBattery(d) && s.autoLive === false ? 'Live on tap, motion or ring' : 'Live all the time') : 'Pictures only — set it up with its camera account for live video') + '</div></div>' +
             '<button class="btn" data-wall-up="' + i + '"' + (i ? '' : ' disabled') + '>▲</button><button class="btn" data-wall-down="' + i + '"' + (i < ce.order.length - 1 ? '' : ' disabled') + '>▼</button></div>';
         }).join('') + '<div class="row"><button class="btn primary" data-save-wall>Save camera wall</button></div>' : '<div class="muted">No cameras found yet.</div>');
       h += '<h3>Arlo cameras</h3><div class="field-grid"><label>Live view when Cameras opens (uses Arlo battery)<select id="autoLive">' + opt('1', 'Always live', s.autoLive === false ? '0' : '1') + opt('0', 'Only when I tap', s.autoLive === false ? '0' : '1') + '</select></label>' +
@@ -4092,7 +4098,9 @@
   };
   // Phone: installable app (needs HTTPS or localhost for the service worker) and shortcut links like /?go=cameras.
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(function () {});
+  // The page refreshes itself now and then: if the cameras were showing, go back to them.
   var goParam = new URLSearchParams(location.search).get('go');
+  try { if (!goParam && sessionStorage.getItem('hubPage') === 'cameras') goParam = 'cameras'; } catch (e) {}
   load().then(function () { if (goParam) go(goParam); }, function () { setTimeout(load, 3000); });
   connect();
   $('top').classList.add('over');

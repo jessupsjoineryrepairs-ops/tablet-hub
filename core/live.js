@@ -17,7 +17,9 @@ const store = require('./store');
 
 const DIR = path.join(path.dirname(store.FILE), 'live');
 const IDLE_MS = Number(process.env.HUB_LIVE_IDLE_MS) || 25000; // stop a camera shortly after nobody is watching: each one is a video encoder on a small tablet
-const MAX_STREAMS = Number(process.env.HUB_LIVE_MAX) || 3; // each camera is an ffmpeg process: more than a few at once gets the whole tablet's apps killed
+// Each camera is an ffmpeg process: more than a few at once gets the whole tablet's apps killed on a 2 GB tablet. One with over 3.5 GB can show more.
+const maxStreams = (totalMB) => (totalMB > 3500 ? 8 : 3);
+const MAX_STREAMS = Number(process.env.HUB_LIVE_MAX) || maxStreams(require('os').totalmem() / 1048576);
 const LOW_MEM_MB = Number(process.env.HUB_LIVE_LOW_MEM_MB) || 320;
 function freeMemMB() { try { const m = /MemAvailable:\s+(\d+) kB/.exec(require('fs').readFileSync('/proc/meminfo', 'utf8')); return m ? Math.round(Number(m[1]) / 1024) : null; } catch (e) { return null; } }
 const READY_WAIT_MS = 20000;
@@ -276,4 +278,4 @@ class Live extends EventEmitter {
   }
 }
 
-module.exports = { Live };
+module.exports = { Live, maxStreams };

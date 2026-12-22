@@ -315,3 +315,9 @@ test('Sensibo "sync" corrects the state without a signal', async () => {
   assert.ok(/acStates\/on$/.test(calls[0][1]));
   assert.deepStrictEqual(calls[0][2], { newValue: true, reason: 'StateCorrectionByUser' });
 });
+
+test('more live cameras on a tablet with more memory', () => {
+  const { maxStreams } = require('../core/live');
+  assert.strictEqual(maxStreams(1900), 3);
+  assert.strictEqual(maxStreams(5600), 8);
+});
