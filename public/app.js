@@ -192,7 +192,7 @@
   function knobPos(h, s) { var a = h * Math.PI / 180 - Math.PI / 2; return [50 + s * 50 * Math.cos(a), 50 + s * 50 * Math.sin(a)]; }
   function colourHtml(s) {
     var hs = hexHS(s.color || '#ffb347'), kp = knobPos(hs.h, hs.s);
-    return '<h3>Colour</h3><div class="cwheel" data-wheel><div class="cknob" style="left:' + kp[0] + '%;top:' + kp[1] + '%;background:' + hsHex(hs.h, hs.s) + '"></div></div>' +
+    return '<h3 data-sec="colour">Colour</h3><div class="cwheel" data-wheel><div class="cknob" style="left:' + kp[0] + '%;top:' + kp[1] + '%;background:' + hsHex(hs.h, hs.s) + '"></div></div>' +
       '<div class="cslide-l">Hue</div><input type="range" class="cs hue" min="0" max="360" value="' + Math.round(hs.h) + '" data-hs="h">' +
       '<div class="cslide-l">Saturation</div><input type="range" class="cs sat" min="0" max="100" value="' + Math.round(hs.s * 100) + '" data-hs="s" style="--c:' + hsHex(hs.h, 1) + '">' +
       '<div class="swatches quick">' + COLORS.map(function (c) {
@@ -478,7 +478,7 @@
   }
 
   // ---------- Detail sheet ----------
-  function openSheet(id) { state.sheetMode = 'device'; state.openId = id; renderSheet(true); $('sheet').className = 'sheet'; }
+  function openSheet(id) { state.sheetMode = 'device'; state.openId = id; $('sheet').className = 'sheet'; renderSheet(true); } // shown first, so fitSheet() can measure it
   function openAccount(name) {
     $('settings').className = 'sheet hidden';
     state.sheetMode = 'account'; state.account = { name: name, step: 'fields', message: '' }; state.openId = '_';
@@ -533,7 +533,6 @@
     if (!first && wheelBusy) return;
     var s = d.state || {};
     var h = '<h2>' + esc(d.name) + '</h2><div class="sub">' + esc(d.brand) + (d.info && d.info.model ? ' · ' + esc(d.info.model) : '') + ' · ' + esc(statusText(d)) + '</div>';
-    if (d.info && d.info.codes) h += '<details class="muted small"><summary>Light details</summary>' + esc(d.info.codes) + '</details>'; // what a Smart Life light says it can do
 
     if (d.needs === 'account') {
       h += '<div class="help">The ' + esc(d.brand) + ' login has expired. Log in again to keep using it.</div>' +
@@ -561,7 +560,6 @@
         var mem = (d.info && d.info.members) || [];
         h += '<h3>In this group</h3><div class="sub">' + (mem.length ? mem.map(esc).join(', ') : 'No devices yet') + '</div>' +
           (d.info && d.info.missing ? '<div class="sub">' + d.info.missing + ' device(s) are no longer on your Wi-Fi.</div>' : '') +
-          '<div class="help">Internet off: the devices stay connected to your Wi-Fi but can\'t reach the internet. This uses eero\'s pause.</div>' +
           (state.security && state.security.pin ? '<div class="sub">🔒 Blocking is open to everyone. Switching this group back on needs the PIN, in Settings → Kids\' internet.</div>'
             : '<div class="sub warn">Anyone can switch this. To stop the kids: Settings ⚙ → Kids\' internet → set a PIN.</div>') +
           groupSchedulesHtml(d) +
@@ -581,7 +579,7 @@
         h += colourHtml(s);
       }
       if (has(d, 'effects') && s.effects && s.effects.length) {
-        h += '<h3>Effects</h3><div class="fx-grid">' + s.effects.map(function (e) {
+        h += '<h3 data-sec="fx">Effects</h3><div class="fx-grid">' + s.effects.map(function (e) {
           return '<button data-act="effect" data-val="' + esc(e.id) + '" class="' + (s.effect === e.id ? 'sel' : '') + '">' + esc(e.name) + '</button>';
         }).join('') + '</div>';
       }
@@ -613,24 +611,24 @@
             '<div class="row"><button class="btn big" data-act="openApp" data-val="com.arlo.app">Open Arlo app</button></div>';
         }
       }
-      if (d.help && d.kind !== 'camera') h += '<div class="help">' + esc(d.help) + '</div>';
     }
     if (d.error) h += '<div class="error">' + esc(d.error) + '</div>';
 
     // Settings for every device
-    h += '<h3>Name and room</h3><input id="renameInput" value="' + esc(d.name) + '">' +
+    h += '<h3 data-sec="name">Name and room</h3><input id="renameInput" value="' + esc(d.name) + '">' +
       '<select id="roomSelect"><option value="">No room</option>' + state.rooms.map(function (r) {
         return '<option ' + (d.room === r ? 'selected' : '') + '>' + esc(r) + '</option>';
       }).join('') + '<option value="__new">+ New room…</option></select>' +
-      '<div class="row"><button class="btn" data-act="saveName">Save name and room</button>' +
-      '<button class="btn" data-act="hide">Hide from dashboard</button>' +
+      '<div class="row"><button class="btn" data-act="saveName">Save</button>' +
+      '<button class="btn" data-act="hide">Hide</button>' +
       '<button class="btn danger" data-act="forget">Forget</button></div>';
     var i = d.info || {};
-    h += '<div class="info-table">' + [['Address', d.ip], ['Model', i.model], ['Firmware', i.firmware], ['MAC', i.mac], ['LEDs', i.leds], ['Stream', i.stream]]
+    if (d.kind !== 'light') h += '<div class="info-table">' + [['Address', d.ip], ['Model', i.model], ['Firmware', i.firmware], ['MAC', i.mac], ['LEDs', i.leds], ['Stream', i.stream]]
       .filter(function (r) { return r[1] != null && r[1] !== ''; })
       .map(function (r) { return r[0] + ': <b>' + esc(r[1]) + '</b>'; }).join('<br>') + '</div>';
 
     $('sheetBody').innerHTML = h;
+    fitSheet();
     if (d.kind === 'camera' && !d.needs) {
       var refreshCam = function () { var img = $('camBig'); if (img) img.src = '/api/devices/' + encodeURIComponent(d.id) + '/snapshot?t=' + Date.now(); };
       refreshCam();
@@ -638,6 +636,32 @@
       liveTimer = setInterval(refreshCam, has(d, 'app') ? 30000 : 2500);
     }
   }
+
+  // On the tablet a device's whole menu shows at once, with nothing to scroll: each heading and what's under it is one block, set out in
+  // as many columns as it takes, with the effects in a column of their own. Phones keep one long list.
+  function fitSheet() {
+    var sh = $('sheet'), body = $('sheetBody'), card = sh.querySelector('.sheet-card');
+    sh.className = sh.className.replace(/ ?\b(dev|c[123]|tight|tiny)\b/g, '');
+    if (window.innerWidth <= 900 || window.innerHeight >= window.innerWidth || state.sheetMode !== 'device') return;
+    if (!body.querySelector('.dv')) {
+      var wrap = document.createElement('div'), main = document.createElement('div'), sec = null, fx = null, kids = Array.prototype.slice.call(body.childNodes);
+      wrap.className = 'dv'; main.className = 'dv-main'; wrap.appendChild(main);
+      kids.forEach(function (n, i) {
+        if (i < 2) return; // the name and the line under it stay across the top
+        if (!sec || n.tagName === 'H3') { sec = document.createElement('section'); if (n.getAttribute && n.getAttribute('data-sec') === 'fx') { fx = sec; sec.className = 'dv-fx'; } else main.appendChild(sec); }
+        sec.appendChild(n);
+      });
+      var col = main.querySelector('[data-sec="colour"]'), nm = main.querySelector('[data-sec="name"]');
+      if (col && nm) main.insertBefore(nm.parentNode, col.parentNode); // the colour wheel gets a column to itself
+      if (fx) wrap.appendChild(fx);
+      body.appendChild(wrap);
+    }
+    var fits = function () { return card.scrollHeight <= card.clientHeight + 1 && card.scrollWidth <= card.clientWidth + 1; };
+    var hasFx = !!body.querySelector('.dv-fx'), tries = hasFx ? ['c2', 'c2 tight', 'c2 tight tiny'] : ['c1', 'c2', 'c3', 'c2 tight', 'c3 tight'], base = sh.className;
+    for (var i = 0; i < tries.length; i++) { sh.className = base + ' dev ' + tries[i]; if (fits()) return; }
+  }
+  window.addEventListener('resize', function () { if (state.openId && state.sheetMode === 'device' && !/hidden/.test($('sheet').className)) fitSheet(); });
+  $('sheetBody').addEventListener('load', function (e) { if (e.target.id === 'camBig' && state.sheetMode === 'device') fitSheet(); }, true);
 
   $('sheetBody').addEventListener('click', function (e) {
     var b = e.target.closest('[data-act]');
@@ -912,7 +936,7 @@
     var unit = '°' + (s.temperatureUnit || 'C');
     var h = '<div class="sub">' + [s.roomTemperature != null ? 'Room ' + s.roomTemperature + unit : '', s.humidity != null ? 'Humidity ' + Math.round(s.humidity) + '%' : '']
       .filter(Boolean).join(' · ') + '</div>';
-    h += '<div class="sub">Used the remote? Sensibo can\'t see it. <button class="btn" data-act="clmSync" data-val="' + (s.on ? 0 : 1) + '">It\'s actually ' + (s.on ? 'off' : 'on') + '</button></div>';
+    h += '<div class="sub"><button class="btn" data-act="clmSync" data-val="' + (s.on ? 0 : 1) + '">It\'s actually ' + (s.on ? 'off' : 'on') + '</button></div>';
     h += '<h3>Mode</h3><div class="chips">' + Object.keys(modes).map(function (m) {
       return '<button data-act="clmMode" data-val="' + esc(m) + '" class="' + (s.on && s.mode === m ? 'sel' : '') + '">' + esc(modes[m].name || m) + '</button>';
     }).join('') + '</div>';
@@ -4667,7 +4691,6 @@
       }, hx = function (er) { b.disabled = false; if ($('homeAppSay')) $('homeAppSay').textContent = er.message; };
       return api('POST', '/api/hubapp/install', {}).then(ha, hx);
     }
-    if (b.hasAttribute('data-restart-hub')) { if (!confirm('Restart the hub? It is back in about 20 seconds.')) return; api('POST', '/api/restart').catch(function () {}); closeSheets(); return waitForHub(); }
     if (b.hasAttribute('data-update')) {
       b.disabled = true; b.textContent = 'Checking…';
       return api('POST', '/api/update').then(function (r) {
