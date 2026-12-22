@@ -235,8 +235,9 @@ main tablet does all the work, so it must be on. The exact address is in the hub
 
 ### Your own room photos, with the lights glowing
 
-A room can have your own photo across the top half of its page, with the room's tiles smaller underneath. Each light marked
-on it is lit while it's on and dark while it's off; tap a light on the photo to switch it. Hold a finger on an empty part of
+A room can have your own photo across the top half of its page, with the room's tiles smaller underneath. The photo is
+kept with every light off, and each light's own glow is laid over it in the colour (or the effect's colours) it's playing now; tap
+a light on the photo to switch it. Hold a finger on an empty part of
 the photo to move the lights.
 
 Photos are sent with an update. This project is public, so a photo of your home is never put here as it is: it comes locked,

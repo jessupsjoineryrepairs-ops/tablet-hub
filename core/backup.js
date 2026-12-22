@@ -57,7 +57,7 @@ class Backup {
     };
     try {
       sync(this.dir, path.join(shared, 'backups'), (n) => NAME.test(n));
-      sync(path.join(path.dirname(this.store.FILE), 'roomphotos'), path.join(shared, 'room-photos'), (n) => /^[a-f0-9]{16}\.jpg$/.test(n));
+      sync(path.join(path.dirname(this.store.FILE), 'roomphotos'), path.join(shared, 'room-photos'), (n) => /^[a-f0-9]{16}(-\d+)?\.jpg$/.test(n));
       return true;
     } catch (e) { console.warn('[backup] could not copy to HomeHub: ' + e.message); return false; }
   }

@@ -373,7 +373,7 @@
   }
   // The right-hand column of glass cards for a room: climate dial, outside charts, security and lights.
   function roomSideHtml(r) {
-    var hero = !!(roomView(r) || {}).photo;
+    if ((roomView(r) || {}).photo) return ''; // the photo has the lights on it, heat pumps have − and + on their own tile: the space goes to the tiles
     var h = '', w = state.weather && state.weather.data, u = (w && w.units) || {};
     var clim = r.devs.filter(function (d) { return d.kind === 'climate' && d.state && d.state.targetTemperature != null; })[0];
     if (clim) {
@@ -381,7 +381,6 @@
       h += '<div class="gcard"><div class="gt">Climate control<small>' + esc(clim.name) + '</small></div>' + dialHtml(clim.state.targetTemperature, cm.temps, '°' + (clim.state.temperatureUnit || 'C'), clim.state.roomTemperature).replace(/data-act="clmTemp"/g, 'data-clm="' + esc(clim.id) + '" data-act="clmTemp"') +
         '<div class="gfoot"><span class="schip">' + (clim.state.on ? 'On' : 'Off') + ' · ' + esc(((clim.info && clim.info.modes) || {})[clim.state.mode] ? clim.info.modes[clim.state.mode].name || clim.state.mode : (clim.state.mode || '')) + '</span></div></div>';
     }
-    if (hero) return h; // the photo has the lights on it already; the space goes to the tiles
     if (w) {
       var P = wxHist.points;
       h += '<div class="gcard"><div class="gt">Outside<small>Today</small></div><div class="gmini"><div><div class="gbig">' + (w.temp != null ? r1(w.temp) : '–') + '<small>' + esc(u.temp || '°') + '</small></div><div class="gsub">Temperature' + (w.humidity != null ? ' · ' + Math.round(w.humidity) + '%' : '') + '</div></div>' + spark(P, 'temp', '#a79bff') + '</div>' +
@@ -402,24 +401,28 @@
     }
     return h;
   }
-  function deviceRowHtml(d) {
+  function deviceRowHtml(d, hero) {
     if (d.kind === 'camera' && !d.needs) return tileHtml(d);
     var on = isOn(d), cls = 'drow k-' + d.kind + (on ? ' on' : '') + (!d.online ? ' offline' : '') + (d.needs ? ' attention' : '');
     var style = '';
     if (on && d.state.color && d.state.color !== '#ffffff') { var c = rgb(d.state.color); style = ' style="--accent:rgb(' + c.join(',') + ')"'; }
-    var m = moreLabel(d);
+    var m = moreLabel(d), s = d.state || {}, temp = '';
+    if (hero && d.kind === 'climate' && !d.needs && s.targetTemperature != null) {
+      cls += ' wide';
+      temp = '<span class="dtemp"><button class="btn" data-clm="' + esc(d.id) + '" data-act="clmTemp" data-val="-1" aria-label="Cooler">−</button><b>' + s.targetTemperature + '°</b><button class="btn" data-clm="' + esc(d.id) + '" data-act="clmTemp" data-val="1" aria-label="Warmer">+</button></span>';
+    }
     var stat = d.needs ? 'Needs attention' : !d.online ? 'Offline' : has(d, 'onoff') ? (on ? 'On' : 'Off') : '';
     return '<div class="' + cls + '"' + style + '><button class="main" data-tap="' + esc(d.id) + '"><span class="ic">' + icon(d.kind) + '</span>' +
       '<span class="nm"><b>' + esc(d.name) + '</b><small>' + esc(statusText(d)) + '</small></span></button>' +
-      '<span class="dstat">' + (stat ? '<i></i>' + stat : '') + '</span>' +
+      temp + '<span class="dstat">' + (stat ? '<i></i>' + stat : '') + '</span>' +
       (has(d, 'onoff') && !d.needs ? '<button class="tog" data-tap="' + esc(d.id) + '" aria-label="Switch ' + esc(d.name) + '"><span></span></button>' : '<span class="tog-gap"></span>') +
       '<button class="more" data-more="' + esc(d.id) + '">' + icon(m[0]) + '<span>' + m[1] + '</span></button></div>';
   }
-  function deviceTable(items) {
+  function deviceTable(items, hero) {
     var cams = items.filter(function (d) { return d.kind === 'camera' && !d.needs; }), rest = items.filter(function (d) { return !(d.kind === 'camera' && !d.needs); });
     var active = rest.filter(function (d) { return isOn(d); }).length;
     return (rest.length ? '<div class="dtable"><div class="dhead"><span>Devices overview <em>' + active + ' active</em></span></div>' +
-      '<div class="dcols"><span>Device</span><span>Status</span><span>Control</span></div>' + rest.map(deviceRowHtml).join('') + '</div>' : '') +
+      '<div class="dcols"><span>Device</span><span>Status</span><span>Control</span></div>' + rest.map(function (d) { return deviceRowHtml(d, hero); }).join('') + '</div>' : '') +
       (cams.length ? '<div class="grid" style="margin-top:16px">' + cams.map(tileHtml).join('') + '</div>' : '');
   }
   function tileHtml(d) {
@@ -2334,7 +2337,7 @@
           .sort(function (a, b) { return (a.needs ? 1 : 0) - (b.needs ? 1 : 0) || (a.kind === 'light' ? 0 : 1) - (b.kind === 'light' ? 0 : 1); })[0];
       };
       var hit = find(re) || (m.or && find(new RegExp(m.or, 'i')));
-      if (hit) { used[hit.id] = 1; out.push({ d: hit, x: m.x, y: m.y, w: m.w, h: m.h, up: m.up, tile: m.tile }); }
+      if (hit) { used[hit.id] = 1; out.push({ d: hit, x: m.x, y: m.y, w: m.w, h: m.h, up: m.up, tile: m.tile, glow: m.glow, glow2: m.glow2, own: m.own }); }
     });
     return out;
   }
@@ -2345,17 +2348,31 @@
     var more = roomMarks(r, v).filter(function (m) { return m.tile && r.devs.indexOf(m.d) < 0; }).map(function (m) { return m.d; });
     return more.length ? Object.assign({}, r, { devs: r.devs.concat(more) }) : r;
   }
+  // One light's glow over the photo: a grey picture of just its light, coloured with whatever it's playing now.
+  function glowHtml(m) {
+    var d = m.d, s = d.state || {}, list = s.effect && s.palette ? s.palette : s.color ? [s.color] : s.effect ? m.own || [] : ['#ffd2a0'];
+    if (!list.length) list = ['#ffd2a0'];
+    var cs = list.length > 1 ? list : [list[0], list[0]], x0 = m.x - m.w / 2, s0 = ' style="opacity:' + (isOn(d) ? (s.brightness != null ? 0.6 + 0.4 * s.brightness / 100 : 1).toFixed(2) : 0) + ';background-image:url(';
+    // On the walls the colours run into each other; on the panels and bulbs themselves each is its own colour.
+    var h = '<i class="rv-glow"' + s0 + esc(m.glow) + '),linear-gradient(90deg,' + cs.map(function (c, i) { return esc(c) + ' ' + (x0 + m.w * i / (cs.length - 1)).toFixed(1) + '%'; }).join(',') + ')"></i>';
+    if (m.glow2) {
+      var px = m.w > 7 ? 21 : 5;
+      h += '<i class="rv-glow"' + s0 + esc(m.glow2) + '),repeating-linear-gradient(58deg,' + cs.map(function (c, i) { return esc(c) + ' ' + i * px + 'px,' + esc(c) + ' ' + (i + 1) * px + 'px'; }).join(',') + ')"></i>';
+    }
+    return h;
+  }
   // The photo fills the top of the room page, with the room's name on it.
   function roomViewHtml(r, over) {
     var v = roomView(r);
     if (!v || !v.photo) return '';
     var placing = state.rvPlace && state.rvPlace.room === r.name, spots = v.spots || {}, marks = roomMarks(r, v);
     var lit = marks.filter(function (m) { return isOn(m.d); }).length;
-    var h = '<div class="rv' + (placing ? ' placing' : '') + (lit || !marks.length ? ' lit' : '') + '"><div class="rv-pic" style="--ar:' + (Number(v.ratio) || 1.78) + '"><div class="rv-in" data-rv-pic><img src="' + esc(v.photo) + '" alt="">';
+    var glows = marks.some(function (m) { return m.glow; });
+    var h = '<div class="rv' + (placing ? ' placing' : '') + (lit || !marks.length || glows ? ' lit' : '') + '"><div class="rv-pic" style="--ar:' + (Number(v.ratio) || 1.78) + '"><div class="rv-in" data-rv-pic><img src="' + esc(v.photo) + '" alt="">' + marks.map(function (m) { return m.glow ? glowHtml(m) : ''; }).join('');
     marks.forEach(function (m) {
       var d = m.d, on = isOn(d), c = d.state && d.state.color && d.state.color !== '#ffffff' ? rgb(d.state.color) : [255, 196, 120];
       var br = d.state && d.state.brightness != null ? Math.max(0.35, d.state.brightness / 100) : 1;
-      h += '<button class="rv-spot' + (on ? ' on' : '') + (m.w ? ' area' : '') + (m.up ? ' up' : '') + (placing && state.rvPlace.id === d.id ? ' sel' : '') + '" data-rv-spot="' + esc(d.id) + '" style="left:' + m.x + '%;top:' + m.y + '%;' + (m.w ? 'width:' + m.w + '%;height:' + m.h + '%;' : '') + '--glow:rgba(' + c.join(',') + ',' + ((m.w ? 0.3 : 0.85) * br).toFixed(2) + ')" aria-label="' + esc(d.name) + '"><i></i>' + (placing || m.w ? '<span>' + esc(d.name) + '</span>' : '') + '</button>';
+      h += '<button class="rv-spot' + (on ? ' on' : '') + (m.w ? ' area' : '') + (m.up ? ' up' : '') + (m.glow ? ' real' : '') + (placing && state.rvPlace.id === d.id ? ' sel' : '') + '" data-rv-spot="' + esc(d.id) + '" style="left:' + m.x + '%;top:' + m.y + '%;' + (m.w ? 'width:' + m.w + '%;height:' + m.h + '%;' : '') + '--glow:rgba(' + c.join(',') + ',' + ((m.w ? 0.3 : 0.85) * br).toFixed(2) + ')" aria-label="' + esc(d.name) + '"><i></i>' + (placing || m.w ? '<span>' + esc(d.name) + '</span>' : '') + '</button>';
     });
     h += '</div>' + (placing ? '' : over || '') + '</div>';
     if (placing) {
@@ -2461,7 +2478,7 @@
     // A room is one grid (ordered by type); "Everything" is split into sections by type.
     var body = r.id === '*' ? groups.filter(function (g) { return g.items.length; }).map(function (g) {
       return '<div class="section"><h3>' + esc(g.title) + '</h3>' + deviceTable(g.items) + '</div>';
-    }).join('') : r.devs.length ? deviceTable(groups.reduce(function (a, g) { return a.concat(g.items); }, [])) : '';
+    }).join('') : r.devs.length ? deviceTable(groups.reduce(function (a, g) { return a.concat(g.items); }, []), !!hero) : '';
     if (!body) body = '<div class="empty">Nothing in ' + esc(r.name) + ' yet.<br>Open a device (its right-hand button) and choose this room under "Name and room".</div>';
     h += body;
     h += fireStickHtml(r);
@@ -2575,7 +2592,16 @@
     st.classList.add('fit');
     st.style.height = avail + 'px';
     var m = st.querySelector('.rs-main'), sd = st.querySelector('.rs-side');
-    var need = Math.max(m.scrollHeight, sd.scrollHeight) + 34;
+    var pic = st.querySelector('.rv-pic'), hero = st.querySelector('.rv'), extra = 0;
+    if (hero) {
+      // Too many tiles for the space under the photo: trim the photo first, down to about a third of the screen.
+      pic.style.maxHeight = '';
+      var over = Math.max(m.scrollHeight, sd.scrollHeight) - st.querySelector('.rs-grid').clientHeight;
+      if (over > 0) pic.style.maxHeight = Math.max(avail * 0.34, pic.offsetHeight - over - 2) + 'px';
+      extra = hero.offsetHeight + 12 - 34;
+      if (Math.max(m.scrollHeight, sd.scrollHeight) <= st.querySelector('.rs-grid').clientHeight + 1) { pg.style.overflowY = 'hidden'; pg.scrollTop = 0; return; }
+    }
+    var need = Math.max(m.scrollHeight, sd.scrollHeight) + 34 + extra;
     if (need > avail + 2) {
       var z = Math.max(0.78, avail / need);
       st.style.zoom = z.toFixed(3);

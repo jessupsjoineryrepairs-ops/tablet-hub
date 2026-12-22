@@ -1653,6 +1653,19 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
   .has-hero .rs-side { width: 280px; flex: none; }
 }
 
+/* The light itself, over a photo taken with every light "off" */
+.rv-glow { position: absolute; inset: 0; background-size: 100% 100%; background-blend-mode: multiply; mix-blend-mode: screen; pointer-events: none; transition: opacity .6s; }
+.rv-in { isolation: isolate; }
+.rv-spot.area.real::before { display: none; }
+.dtemp { display: flex; align-items: center; gap: 8px; margin-right: 14px; } .dtemp b { font-size: 26px; font-weight: 500; min-width: 52px; text-align: center; }
+.dtemp .btn { width: 52px; height: 46px; padding: 0; font-size: 26px; border-radius: 23px; }
+@media (max-width: 900px) { .drow.wide .dstat, .drow.wide .dtemp b { display: none; } .dtemp { gap: 4px; margin-right: 6px; } .dtemp .btn { width: 40px; height: 40px; } }
+@media (min-width: 901px) {
+  .has-hero .rs-main .dtable { grid-auto-flow: dense; }
+  .has-hero .rs-main .drow.wide { grid-column: span 2; }
+  .has-hero .rs-main .drow { border-right: 1px solid var(--line); }
+}
+
 /* Family message board: sticky notes under the scenes on the home screen. */
 .notes-board { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; align-items: flex-start; max-width: 760px; }
 .note { position: relative; width: 170px; min-height: 110px; padding: 14px 14px 10px; border-radius: 6px 6px 18px 6px; color: #2a2410; box-shadow: 0 8px 22px rgba(0,0,0,.35); transform: rotate(-1deg); display: flex; flex-direction: column; }

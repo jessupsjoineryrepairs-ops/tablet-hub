@@ -4,6 +4,7 @@
 
 const EventEmitter = require('events');
 const store = require('./store');
+const palette = require('./palette');
 
 const KIND_ORDER = ['light', 'plug', 'climate', 'fan', 'tv', 'speaker', 'camera', 'security', 'internet', 'bridge', 'unknown'];
 
@@ -154,6 +155,7 @@ class Registry extends EventEmitter {
       const cur = this.fx.current(dev.id);
       if (cur) state.effect = cur;
     }
+    if (dev.kind === 'light' && state && (state.effect || state.palette)) state = Object.assign({}, state, { palette: palette.of(dev, state, this.tree) });
     return {
       id: dev.id, adapter: dev.adapter, brand: adapter.label || dev.adapter, kind: dev.kind, ip: dev.ip,
       name: dev.name, defaultName: dev.defaultName, room: dev.room, hidden: dev.hidden,

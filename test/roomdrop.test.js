@@ -26,3 +26,11 @@ test('room photo: opens once with the right code only, and the next one opens by
   assert.deepStrictEqual(await d.open(''), ['Front Lounge'], 'same code: no typing');
   assert.ok(!JSON.stringify(db.settings).includes('123456789012'), 'the code is not in the settings every screen gets');
 });
+
+test('room photo: the photo and one glow picture per light come apart again', async () => {
+  const dir = process.env.HUB_DROPS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'drops-'));
+  fs.writeFileSync(path.join(dir, 'c.bin'), await lock({ rooms: ['lounge'], marks: [{ layer: 1, layer2: 2 }], parts: [4, 3, 5] }, Buffer.from('baseonetwo22'), '1'));
+  const db = { rooms: ['Lounge'], settings: {} }; let got;
+  await new RoomDrops({ load: () => db, save() {} }, (room, pic, extra, glows) => { got = [pic].concat(glows).map(String); }, () => {}).open('1');
+  assert.deepStrictEqual(got, ['base', 'one', 'two22']);
+});
