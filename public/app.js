@@ -402,7 +402,7 @@
     }
     var cams = r.devs.filter(function (d) { return d.kind === 'camera'; }), allDevs = r.devs.filter(function (d) { return d.kind !== 'bridge'; });
     var need = allDevs.filter(function (d) { return d.needs || !d.online; }).length;
-    h += '<div class="gcard"><div class="gt">Security<small class="' + (need ? 'warn' : 'ok') + '">' + (need ? need + ' need attention' : 'All systems normal') + '</small></div><div class="gsec">' +
+    h += '<div class="gcard"><div class="gt">Security<small class="' + (need ? 'warn' : 'ok') + '">' + (need ? need + (need === 1 ? ' needs attention' : ' need attention') : 'All systems normal') + '</small></div><div class="gsec">' +
       '<div class="' + (need ? 'warn' : 'ok') + '"><span>' + CHIP_ICON.bolt + '</span><b>Devices</b><small>' + (allDevs.length - need) + ' of ' + allDevs.length + ' online</small></div>' +
       '<div><span><svg viewBox="0 0 24 24"><path d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/></svg></span><b>Cameras</b><small>' + (cams.length ? cams.filter(function (c) { return c.online; }).length + ' active' : 'None here') + '</small></div></div></div>';
     var lights = r.devs.filter(function (d) { return d.kind === 'light' && has(d, 'onoff'); });
@@ -878,13 +878,11 @@
   });
 
   // ---------- Scan ----------
-  $('scanBtn').addEventListener('click', function () { api('POST', '/api/scan').catch(function (e) { toast(e.message, true); }); });
   setInterval(function () { if (state.scan && state.scan.running) renderScan(); }, 20000);
   function renderScan() {
     var s = state.scan || {};
     // If the hub went quiet mid-scan (it restarted, or the last message was lost), don't spin for ever.
     if (s.running && state.scanSeenAt && Date.now() - state.scanSeenAt > 300000) s = Object.assign({}, s, { running: false });
-    $('scanBtn').className = 'icon-btn' + (s.running ? ' spinning' : '');
     $('scanBar').className = 'scan-bar' + (s.running || (s.message && Date.now() - (s.lastScan || 0) < 8000) ? '' : ' hidden');
     $('scanFill').style.width = (s.running ? (s.progress || 3) : 100) + '%';
     $('scanText').textContent = s.message || '';
@@ -2071,7 +2069,7 @@
       if (w.wind != null) h += '<span class="schip">' + CHIP_ICON.wind + Math.round(w.wind) + ' ' + esc(u.wind || '') + '</span>';
     }
     if (devs.length) h += '<span class="schip">' + CHIP_ICON.bolt + on + ' on</span>';
-    if (devs.length) h += '<span class="schip ' + (need ? 'warn' : 'ok') + '"><i></i>' + (need ? need + ' need attention' : 'All devices OK') + '</span>';
+    if (devs.length) h += '<span class="schip ' + (need ? 'warn' : 'ok') + '"><i></i>' + (need ? need + (need === 1 ? ' needs attention' : ' need attention') : 'All devices OK') + '</span>';
     el.innerHTML = h;
   }
   // Compass dial like the Holman console: glowing ring, 36 ticks, N/E/S/W plus the in-between points, a lit arc and arrow where the wind is coming from, speed in the middle, gust underneath.
@@ -2601,7 +2599,7 @@
       }).join('') + '<button class="card room-card room-new" data-room-new><div class="rn">+ Add a room</div><div class="rs">Type its name</div></button></div>';
       if (!visibleDevices().length) {
         h += state.scan.running ? '<div class="empty">Looking for devices on your Wi-Fi…<br>This takes about 20 seconds.</div>'
-          : '<div class="empty">No devices found yet.<br>Make sure they are switched on and on the same Wi-Fi as this tablet, then tap the scan button at the top.</div>';
+          : '<div class="empty">No devices found yet.<br>Make sure they are switched on and on the same Wi-Fi as this tablet, then tap Settings → Devices → Look for new devices.</div>';
       }
       $('roomsBody').innerHTML = h;
       return;
@@ -3630,37 +3628,6 @@
     }
   });
 
-  // ---------- Settings backups (core/backup.js): Settings → More ----------
-  function renderBackups() {
-    api('GET', '/api/backups').then(function (j) {
-      var el = $('backupList'); if (!el) return;
-      var l = j.backups || [];
-      el.innerHTML = l.length ? l.map(function (b) {
-        var d = new Date(b.day + 'T12:00:00');
-        return '<div class="set-row"><div><b>' + esc(d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })) + '</b> <span class="muted">' + Math.max(1, Math.round(b.size / 1024)) + ' KB</span></div>' +
-          '<span><button class="btn" data-backup-get="' + esc(b.name) + '">Download</button> <button class="btn" data-backup-restore="' + esc(b.name) + '">Restore</button></span></div>';
-      }).join('') : 'No copies yet. The first one is made a few minutes after the hub starts.';
-    }, function () {});
-  }
-  $('setBody').addEventListener('click', function (e) {
-    var b;
-    if (e.target.closest('[data-backup-now]')) return api('POST', '/api/backups/now').then(function () { toast('Copy made'); renderBackups(); }, fail);
-    if ((b = e.target.closest('[data-backup-get]'))) {
-      return api('POST', '/api/backups/download', { name: b.getAttribute('data-backup-get') }).then(function (j) {
-        var a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([j.content], { type: 'application/json' }));
-        a.download = 'home-hub-' + j.name; document.body.appendChild(a); a.click();
-        setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
-        toast('Downloaded. It holds your keys and sign-ins, so keep it somewhere private.');
-      }, fail);
-    }
-    if ((b = e.target.closest('[data-backup-restore]'))) {
-      var nm = b.getAttribute('data-backup-restore');
-      if (!confirm('Put the settings back to how they were in this copy? Anything changed since then is undone, and the hub restarts.')) return;
-      return api('POST', '/api/backups/restore', { name: nm }).then(function () { toast('Restoring. The hub restarts in a few seconds.'); }, fail);
-    }
-  });
-
   // ---------- Family message board (core/notes.js): sticky notes on the home screen ----------
   function renderNotes() {
     var el = $('homeNotes'); if (!el) return;
@@ -4095,7 +4062,7 @@
   // ======================================================================
   // Settings (tabbed)
   // ======================================================================
-  var SET_TABS = [['home', 'Home screen'], ['devices', 'Devices'], ['google', 'Google'], ['cameras', 'Cameras'], ['internet', 'Kids\' internet'], ['assistant', 'Assistant'], ['widgets', 'Widgets'], ['automations', 'Automations'], ['phone', 'Phone'], ['more', 'More']];
+  var SET_TABS = [['home', 'Home screen'], ['widgets', 'Widgets'], ['devices', 'Devices'], ['cameras', 'Cameras'], ['internet', 'Kids\' internet'], ['assistant', 'Assistant'], ['automations', 'Automations'], ['google', 'Google'], ['phone', 'Phone'], ['more', 'More']];
   function openSettings(tab) {
     closeSheets();
     openSettings2(tab); // Settings are open to everyone; only the Kids' internet tab asks for the PIN
@@ -4108,7 +4075,7 @@
   $('settingsBtn').addEventListener('click', function () { openSettings(); });
   $('setTabs').addEventListener('click', function (e) {
     var b = e.target.closest('[data-settab]');
-    if (b) { state.setTab = b.getAttribute('data-settab'); renderSettings(); }
+    if (b) { state.setTab = b.getAttribute('data-settab'); renderSettings(); $('setBody').scrollTop = 0; }
   });
   $('setBody').addEventListener('click', function (e) {
     var mt = e.target.closest('[data-mic-test]');
@@ -4186,16 +4153,10 @@
         '<div class="row"><button class="btn primary" data-pin-set>' + (state.security && state.security.pin ? 'Change PIN' : 'Set PIN') + '</button>' +
         (state.security && state.security.pin ? '<button class="btn danger" data-pin-remove>Remove PIN</button>' : '') + '</div>';
   }
-  // Settings that hardly anyone touches carry the class "adv" and stay out of sight until More → Rarely needed settings is ticked.
-  function setAll() { try { return localStorage.getItem('hubSetAll') === '1'; } catch (e) { return false; } }
+  // Settings nobody needs here carry the class "adv" and are never shown (their saved values keep working).
   function adv(hide) { return hide ? ' class="adv"' : ''; }
-  $('setBody').addEventListener('change', function (e) {
-    if (e.target.id !== 'setAll') return;
-    try { localStorage.setItem('hubSetAll', e.target.checked ? '1' : '0'); } catch (er) {}
-    renderSettings();
-  });
   function renderSettings() {
-    $('setBody').classList.toggle('no-adv', !setAll());
+    $('setBody').classList.add('no-adv');
     $('setTabs').innerHTML = SET_TABS.map(function (t) { return '<button data-settab="' + t[0] + '" class="' + (state.setTab === t[0] ? 'sel' : '') + '">' + t[1] + '</button>'; }).join('');
     var s = state.settings, h = '';
     var tab = state.setTab;
@@ -4234,16 +4195,17 @@
       h += widgetsTab();
     } else if (tab === 'devices') {
       h += '<h3>Accounts</h3><div id="accountsList">' + accountsHtml() + '</div>';
+      h += '<h3>New devices</h3><div class="sub">Plugged in something new? Tap this and it shows up in about 10 seconds.</div><div class="row"><button class="btn" data-scan-now>Look for new devices</button></div>';
       h += '<h3>Scenes and schedules</h3><div class="row"><button class="btn primary" data-open-auto>Scenes and schedules</button></div>';
       var tt = state.devices['twinkly-tree'], oth = state.twinklyOthers || [];
       h += '<h3' + adv(!tt && !oth.length) + '>Christmas tree</h3>' +
-        (tt && tt.info && tt.info.strings ? '<div class="sub">Strings: ' + tt.info.strings.map(function (x) { return esc(x.name); }).join(', ') + '</div>' : '<div class="muted">No tree found yet. Make sure it is on, then tap the scan button at the top.</div>') +
+        (tt && tt.info && tt.info.strings ? '<div class="sub">Strings: ' + tt.info.strings.map(function (x) { return esc(x.name); }).join(', ') + '</div>' : '<div class="muted">No tree found yet. Make sure it is on, then tap Settings → Devices → Look for new devices.</div>') +
         (oth.length ? '<div class="sub" style="margin-top:8px">Other Twinkly lights seen (not on the hub). Is one of these part of the tree?</div>' + oth.map(function (o) {
           return '<div class="set-row"><div>' + esc(o.name) + '</div><button class="btn" data-tree-add="' + esc(o.id) + '">Add to the tree</button></div>';
         }).join('') : '');
       if (state.treeStatus) h += '<div class="sub" style="margin-top:8px"><b>Mirroring:</b> ' + esc(state.treeStatus.text) + '</div>';
       h += '<h3>Rooms</h3><label class="block">One per line (the order they show on the home page)<textarea id="roomsText" rows="6">' + esc(state.rooms.join('\n')) + '</textarea></label>' +
-        '<div class="field-grid adv"><label>Look for new devices<select id="scanEvery">' + opt(0, 'Only when I tap the scan button', s.scanEveryMinutes) + opt(5, 'every 5 minutes', s.scanEveryMinutes) + opt(15, 'every 15 minutes', s.scanEveryMinutes) + opt(60, 'every hour', s.scanEveryMinutes) + opt(360, 'every 6 hours', s.scanEveryMinutes) + '</select></label></div>' +
+        '<div class="field-grid adv"><label>Look for new devices<select id="scanEvery">' + opt(0, 'Only when I tap Look for new devices', s.scanEveryMinutes) + opt(5, 'every 5 minutes', s.scanEveryMinutes) + opt(15, 'every 15 minutes', s.scanEveryMinutes) + opt(60, 'every hour', s.scanEveryMinutes) + opt(360, 'every 6 hours', s.scanEveryMinutes) + '</select></label></div>' +
         '<div class="row"><button class="btn primary" data-save-general>Save</button></div>';
       var seen = {};
       Object.keys(state.devices).forEach(function (k) { seen[state.devices[k].adapter] = 1; });
@@ -4335,7 +4297,7 @@
         '<div class="set-row"><div><b>Status</b><div id="vStatus" class="small">' + voiceStatusHtml() + '</div></div></div>' +
         '<div class="set-row' + (M.ready && !D.error ? ' adv' : '') + '"><div><b>Speech model</b><div class="muted small">' + (M.ready ? '✓ Downloaded (' + Math.round(M.size / 1048576) + ' MB, stays on the tablet)' : D.running ? 'Downloading… ' + (D.pct || 0) + '%' : 'Not downloaded yet (about 40 MB, once)') +
         (D.error ? ' <span class="warn">' + esc(D.error) + '</span>' : '') + '</div></div>' + (M.ready || D.running ? '' : '<button class="btn primary" data-voice-model>Download</button>') + '</div>';
-      h += '<h3>Try it</h3><div class="shop-add"><input id="vTry" placeholder="Type what you\'d say, e.g. turn on the lounge lights" autocomplete="off"><button class="btn primary" data-voice-try>Try</button></div><div id="vTryOut" class="sub"></div>';
+      h += '<h3 class="adv">Try it</h3><div class="shop-add"><input id="vTry" placeholder="Type what you\'d say, e.g. turn on the lounge lights" autocomplete="off"><button class="btn primary" data-voice-try>Try</button></div><div id="vTryOut" class="sub"></div>';
       var aliases = V.aliases || [];
       var targets = visibleDevices().filter(function (d) { return d.kind !== 'camera' && d.kind !== 'bridge'; }).map(function (d) { return ['device:' + d.id, d.name]; })
         .concat(state.rooms.map(function (r) { return ['room:' + r, 'Room: ' + r]; }), state.automation.scenes.map(function (x) { return ['scene:' + x.id, 'Scene: ' + x.name]; }));
@@ -4352,36 +4314,16 @@
       h += EXTRA_SET[tab]();
     } else {
       var sc = state.scan || {};
-      h += '<h3>Hub health</h3><div id="sysLine" class="muted small">Checking…</div>' +
-        '<div class="row"><button class="btn" data-restart-hub>Restart hub</button></div>' +
+      h += '<h3 class="adv">Hub health</h3>' +
         '<label class="check-inline' + (s.nightRestart ? '' : ' adv') + '"><input id="nightRestart" type="checkbox"' + (s.nightRestart ? ' checked' : '') + '> Fresh start every night at 3:30 am (keeps a low-memory tablet quick)</label>' +
         (onTablet() && !appVolume() ? '<h3>Home app</h3><div class="sub">' + (window.HubApp ? 'A newer Home app is ready. It adds the volume button.' : 'Shows the real YouTube, Spotify and more in a window on top of the hub, and lets the volume button work.') +
           ' Unpin the hub first, then tap Install, and Install again on the Android screen.</div><div class="row"><button class="btn primary" data-homeapp>' + (window.HubApp ? 'Update' : 'Install') + ' the Home app</button></div><div id="homeAppSay" class="sub"></div>' : '') +
-        '<h3 class="adv">Hub Keeper</h3><p id="keeperLine" class="muted small">Checking…</p><div class="row"><button class="btn" data-keeper-open>Open Hub Keeper</button><button class="btn hidden" id="keeperBtn" data-keeper-install>Install Hub Keeper</button></div>' +
-        '<h3>Settings backups</h3><div class="sub">A copy of your devices, rooms, scenes, automations and sign-ins is kept every night (the last 7). Room photos aren\'t included.</div><div id="backupList" class="muted small">Checking…</div>' +
-        '<div class="row"><button class="btn" data-backup-now>Make a copy now</button></div>' +
         '<h3>Updates</h3><label class="check-inline' + (s.autoUpdate !== false ? ' adv' : '') + '"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
         '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
         '<p id="updLine" class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>' +
         (sc.localIp ? '<h3>Phone address</h3><div><b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</b></div>' +
-          '<h3>Bedroom tablet</h3><div><b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '/bedroom</b></div><p class="muted small">A light version for an older tablet: clock, one room, scenes and weather, and it dims at night.</p>' : '') +
-        '<h3>Rarely needed settings</h3><label class="check-inline"><input type="checkbox" id="setAll"' + (setAll() ? ' checked' : '') + '> Show them on this screen</label>';
-      api('GET', '/api/system').then(function (y) {
-        var el = $('sysLine'); if (!el) return;
-        var up = y.uptime < 5400 ? Math.round(y.uptime / 60) + ' min' : Math.round(y.uptime / 3600) + ' h';
-        el.textContent = 'Running ' + up + ' · hub memory ' + y.rss + ' MB' + (y.freeMB != null ? ' · tablet free memory ' + y.freeMB + ' MB' + (y.freeMB < 300 ? ' (low)' : '') : '');
-      }, function () {});
+          '<h3>Bedroom tablet</h3><div><b>http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '/bedroom</b></div><p class="muted small">A light version for an older tablet: clock, one room, scenes and weather, and it dims at night.</p>' : '');
       setTimeout(updLine, 0);
-      setTimeout(renderBackups, 0);
-      // Hub Keeper (a small app on the tablet) restarts the hub within a minute if Android stops it. It answers on port 8090.
-      fetch('http://' + location.hostname + ':8090/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (k) {
-        if ($('keeperLine')) $('keeperLine').textContent = 'Running: ' + (k.message || 'ok') + '. It restarts the hub by itself if Android stops it.' + (k.v >= 2 ? '' : ' A newer version is available: tap Install Hub Keeper (it installs over this one).');
-        if (!(k.v >= 2) && $('keeperBtn')) $('keeperBtn').classList.remove('hidden');
-      }, function () {
-        if (!$('keeperLine')) return;
-        $('keeperLine').textContent = 'Not installed (or not running). It brings the hub back within a minute when Android stops it. On the tablet: tap Install, then Install again on the Android screen, then open Hub Keeper once and tap Allow.';
-        $('keeperBtn').classList.remove('hidden');
-      });
     }
     var keep = [], el = $('setBody');
     for (var n = el; n && n !== document.body; n = n.parentElement) keep.push([n, n.scrollTop]);
@@ -4389,13 +4331,30 @@
     groupSections(el);
     keep.forEach(function (k) { k[0].scrollTop = k[1]; });
   }
-  // Wrap each heading and what follows it in its own rounded card.
+  // Each heading and what follows it becomes one row that opens with a tap. The first one starts open, and so does one with a problem.
+  var secHand = {};
+  $('setBody').addEventListener('click', function (e) {
+    var h = e.target.closest('.set-sec > h3'); if (!h || h.parentNode.classList.contains('only')) return;
+    var shut = h.parentNode.classList.toggle('shut'); h.setAttribute('aria-expanded', String(!shut));
+    secHand[state.setTab + '|' + h.textContent] = !shut;
+  });
+  $('setBody').addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.set-sec > h3')) { e.preventDefault(); e.target.click(); } });
+  function foldSections(el) {
+    var all = [].filter.call(el.children, function (x) { return x.classList.contains('set-sec') && !x.classList.contains('adv'); });
+    all.forEach(function (x, i) {
+      var h = x.querySelector('h3'), hand = secHand[state.setTab + '|' + h.textContent];
+      if (all.length < 2) return x.classList.add('only');
+      var open = hand != null ? hand : i === 0 || !!x.querySelector('.error');
+      x.classList.toggle('shut', !open); h.setAttribute('role', 'button'); h.setAttribute('tabindex', '0'); h.setAttribute('aria-expanded', String(open));
+    });
+  }
   function groupSections(el) {
     var kids = [].slice.call(el.childNodes), sec = null;
     kids.forEach(function (n) {
       if (n.nodeType === 1 && n.tagName === 'H3') { sec = document.createElement('section'); sec.className = 'set-sec' + (n.className === 'adv' ? ' adv' : ''); el.insertBefore(sec, n); }
       if (sec) sec.appendChild(n);
     });
+    foldSections(el);
   }
   function accountsHtml() {
     // Arlo refuses the hub's own login, so it isn't offered: the Cameras tab opens Arlo's website instead.
@@ -4638,12 +4597,7 @@
         renderSettings(); toast('Removed');
       }, fail);
     }
-    if (b.hasAttribute('data-keeper-open')) {
-      api('POST', '/api/keeper/open', {}).then(function (r) {
-        toast(r && r.ok ? 'Opening Hub Keeper. Tap Allow on any question it asks.' : 'Hub Keeper is not installed (Android may have removed it). Tap Install Hub Keeper, and on the Play Protect screen choose More details, then Install anyway.', !(r && r.ok));
-      }, function () { toast('The hub did not answer. Try again in a minute.', true); });
-      return;
-    }
+    if (b.hasAttribute('data-scan-now')) { toast('Looking for devices…'); return api('POST', '/api/scan').catch(fail); }
     if (b.hasAttribute('data-homeapp')) {
       b.disabled = true;
       var tries = 60, ha = function (r) {
@@ -4651,17 +4605,6 @@
         if (r.state === 'working' && --tries > 0) setTimeout(function () { api('GET', '/api/hubapp/install').then(ha, hx); }, 1500); else b.disabled = false;
       }, hx = function (er) { b.disabled = false; if ($('homeAppSay')) $('homeAppSay').textContent = er.message; };
       return api('POST', '/api/hubapp/install', {}).then(ha, hx);
-    }
-    if (b.hasAttribute('data-keeper-install')) {
-      b.disabled = true; b.textContent = 'Working…';
-      var left = 60, poll = function (r) {
-        if (r && r.message && $('keeperLine')) $('keeperLine').textContent = r.message;
-        if (r && (r.state === 'done' || r.state === 'failed') || --left <= 0) { b.disabled = false; b.textContent = 'Install Hub Keeper'; if (r && r.message) toast(r.message, r.state === 'failed'); return; }
-        setTimeout(function () { kp('GET').then(poll, function () { poll(null); }); }, 3000);
-      };
-      var kp = function (m) { return api(m, '/front/keeper-install', m === 'POST' ? {} : undefined).then(function (r) { if (!r || !r.state) throw new Error('old'); return r; }, function () { return api(m, '/api/keeper/install', m === 'POST' ? {} : undefined); }); };
-      kp('POST').then(poll, function (e) { b.disabled = false; b.textContent = 'Install Hub Keeper'; toast('The hub did not answer (' + ((e && e.message) || 'no reply') + '). Wait a minute and try again.', true); });
-      return;
     }
     if (b.hasAttribute('data-restart-hub')) { if (!confirm('Restart the hub? It is back in about 20 seconds.')) return; api('POST', '/api/restart').catch(function () {}); closeSheets(); return waitForHub(); }
     if (b.hasAttribute('data-update')) {

@@ -84,7 +84,7 @@ function sysinfoToDevices(ip, s) {
 module.exports = {
   name: 'kasa',
   label: 'TP-Link Kasa',
-  help: 'Newer Kasa models and all Tapo devices can only be controlled through TP-Link\'s cloud, so they may not appear here.',
+  help: 'Newer Kasa and Tapo devices need your TP-Link sign-in the first time: tap Set up on them.',
 
   async discover(ctx) {
     const replies = await net.udpCollect({

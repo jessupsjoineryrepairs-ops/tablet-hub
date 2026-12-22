@@ -370,7 +370,7 @@ const adapter = module.exports = {
     { key: 'email', label: 'Arlo account email', type: 'email' },
     { key: 'password', label: 'Arlo password', type: 'password' },
   ],
-  help: 'Shows the latest picture from each camera (taken when it last saw motion), its battery, and lets you arm or disarm. For live video, tap "Open Arlo app".',
+  help: 'Arm or disarm your Arlo cameras here. Live video is on the Cameras page.',
 
   isConnected() { return !!arloData().token; },
 

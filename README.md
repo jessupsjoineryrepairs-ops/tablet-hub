@@ -186,7 +186,7 @@ changes the `-` in it, use the `-` key on the row above Termux's keyboard.
    `adb shell settings put global settings_enable_monitor_phantom_procs false`. Wireless debugging can go off again after.
 7. **Show it full-screen:** Chrome → `localhost:8080` → allow the microphone → ⋮ → **Add to Home screen**, as in step 5A
    above. Tap the screen once after it opens.
-8. **Hub Keeper:** in the hub, Settings ⚙ → More → **Install Hub Keeper**, open it once and tap Allow. Give it the same
+8. **Hub Keeper:** optional; install `keeper.apk` from this repo's `phone-app` release, open it once and tap Allow. Give it the same
    battery settings as Termux (step 5).
 9. **Redo what lives on the tablet itself:** pair the **Bluetooth speaker** again (Settings ⚙ → Speakers), and allow
    Termux to *Display over other apps*. If the LG TV asks *Allow Wall Tablet Hub?* or the Fire Stick asks *Allow USB
@@ -263,7 +263,7 @@ Swipe left on the home page (or tap **Cameras** at the bottom).
   return to the hub. If Arlo is your only camera, tapping Cameras goes straight there; otherwise the camera wall has a
   green **Arlo** tile. Change this in Settings ⚙ → Cameras → Arlo.
 - **Volume:** the speaker button at the top changes the wall tablet's own volume (through the Home app, or Termux:API without it).
-- **Settings** hides what is rarely needed; Settings ⚙ → More → **Rarely needed settings** shows it all.
+- **Settings** shows only what is used. Hub Keeper, brands and other technical settings are not shown (their saved values keep working).
 - **Arlo doorbell rings:** once Arlo is linked, a press chimes straight away, shows the last picture, then the live view. If the browser won't
   make a sound yet, the hub plays the chime itself. Settings ⚙ → Cameras → **Test the doorbell**.
 - Choose which cameras are on the wall, and their order: Settings ⚙ → Cameras.
@@ -333,7 +333,7 @@ Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on
 - **Cameras:** tap the camera tile and enter the camera's username and password. On Tapo, first create a *Camera Account* in the Tapo app (camera settings → Advanced settings). If it still can't connect, paste the camera's RTSP address.
 - **Samsung TV:** the first time you press a button, the TV asks whether to allow *Wall Tablet Hub*. Choose Allow. To switch the TV *on* from the hub, turn on *Power On with Mobile* in the TV's network settings.
 - **Rooms:** tap a device's right-hand button → *Name and room*. Edit the room list in Settings ⚙ → Devices.
-- **Something's missing?** Tap the scan button ⟳. Check that the device is on the same Wi-Fi as the tablet (not a guest network). Look under *Other things on your Wi-Fi* at the bottom of Rooms → Everything.
+- **Something's missing?** Settings ⚙ → Devices → **Look for new devices**. Check that the device is on the same Wi-Fi as the tablet (not a guest network). Look under *Other things on your Wi-Fi* at the bottom of Rooms → Everything.
 
 ## Scenes and schedules
 
