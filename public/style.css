@@ -556,6 +556,11 @@ body.night .vol-pop { background: #161a3a; }
 .vol-row .btn { font-size: 24px; line-height: 1; width: 52px; height: 48px; padding: 0; }
 .vol-row input { flex: 1; min-width: 0; height: 40px; margin: 0; }
 .vol-pop .sub:empty { display: none; }
+.vol-pop { max-height: calc(100vh - 84px); overflow-y: auto; }
+.vol-kinds { margin-top: 14px; }
+.vol-pop .vol-kinds { border-top: 1px solid var(--line); }
+.vol-kind { display: flex; flex-wrap: wrap; justify-content: space-between; margin: 14px 0 0; font-size: 15px; }
+.vol-kind input { flex: 0 0 100%; width: 100%; height: 34px; margin: 2px 0 0; }
 body.on-home .tabs { display: none; }
 body.on-home .pages { bottom: 0; }
 body.on-home .scan-bar { display: none; }

@@ -129,16 +129,19 @@ live.on('change', (v) => broadcast('live', v));
 // Doorbell presses and motion from camera clouds (Arlo). The doorbell's stream is started straight
 // away so the live view is ready by the time the screen has woken up.
 // The screen chimes at once and says so; if it couldn't (a browser stays silent until it has been touched), the hub plays it.
+// How loud each kind of sound is, 0 to 1, on top of the tablet's own volume (the speaker button at the top).
+const loud = (k) => { const v = (store.load().settings.volumes || {})[k]; return v == null ? 1 : v; };
 const BELL = { chimedAt: 0, by: null, at: 0 };
 function ring(id, test) {
   const dev = registry.get(id), at = Date.now(), vol = store.load().settings.chimeVolume;
   const quality = dev && live.canPlay(dev) ? live.bell(id) : 'main';
   Object.assign(BELL, { at, by: null });
+  if (!test) { store.load().lastRing = { at, name: dev ? dev.name : 'Doorbell' }; store.save(); }
   broadcast('doorbell', { id, name: dev ? dev.name : 'Doorbell', at, quality, test: !!test });
   if (vol === 0) { BELL.by = 'off'; return; }
   setTimeout(async () => {
     if (BELL.chimedAt >= at || BELL.at !== at) return;
-    const ok = await hubSound.doorbell().catch(() => false);
+    const ok = await hubSound.doorbell(vol).catch(() => false);
     if (BELL.at === at && !BELL.by) BELL.by = ok ? 'hub' : 'none';
     if (!ok) console.warn('[doorbell] no chime: the screen has not been touched since it loaded, and the hub has no sound player');
   }, 500);
@@ -256,7 +259,7 @@ timers.on('done', async (t) => {
   // The hub plays the chime itself (no touch needed); the screen only plays its own if the hub couldn't.
   const c = hubSound.pick();
   let hub = false;
-  try { hub = await hubSound.ring(c.kind, c.i); } catch (e) { console.error('[timer sound] ' + e.message); }
+  try { hub = await hubSound.ring(c.kind, c.i, loud('timer')); } catch (e) { console.error('[timer sound] ' + e.message); }
   broadcast('timerDone', Object.assign({}, t, { hubSound: hub, chime: c.kind + c.i }));
 });
 timers.on('action', async (t) => {
@@ -277,7 +280,7 @@ reminders.on('due', async (r) => {
   console.log('[reminders] ' + (r.alarm ? 'alarm' : 'reminder') + ' ' + r.when);
   if (!r.alarm) return broadcast('actionDone', { label: 'Reminder', said: (r.late ? 'You missed a reminder: ' : 'Here\'s your reminder: ') + r.text + '.', remind: r.text });
   hush(); rings(5 * 60000);
-  const c = hubSound.pick(), play = () => hubSound.ring(c.kind, c.i).catch(() => false);
+  const c = hubSound.pick(), play = () => hubSound.ring(c.kind, c.i, loud('timer')).catch(() => false);
   alarmTimer = setInterval(play, 33000);
   const hub = await play(), now = new Date();
   broadcast('timerDone', { id: r.id, alarm: true, label: r.text || '', said: 'It\'s ' + require('./core/reminders').clock(String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0')) + (r.text ? ': ' + r.text : '') + '.', hubSound: hub, chime: c.kind + c.i });
@@ -582,14 +585,15 @@ const server = http.createServer(async (req, res) => {
     if (p === '/health' && req.method === 'GET') return send(res, 200, { ok: true, version: VERSION, build: BUILD, uptime: Math.round(process.uptime()), boot: BOOT_CHECK });
     const cm = req.method === 'GET' ? /^\/api\/chime\/([xp])(\d)\.wav$/.exec(p) : null;
     if (cm) {
-      const w = require('./core/chimes').wav(cm[1], Number(cm[2]));
+      let w = require('./core/chimes').wav(cm[1], Number(cm[2]));
+      if (w && u.searchParams.get('v')) w = require('./core/chimes').softer(w, Math.max(0, Math.min(1, Number(u.searchParams.get('v')) || 0)));
       if (!w) return send(res, 404, { error: 'No such chime' });
       res.writeHead(200, { 'Content-Type': 'audio/wav', 'Content-Length': w.length, 'Cache-Control': 'max-age=86400' });
       return res.end(w);
     }
     if (p === '/api/timers/sound-status' && req.method === 'GET') return send(res, 200, hubSound.status());
     if (p === '/api/timers/test-chime' && req.method === 'POST') { const c = hubSound.pick(); const ok = await hubSound.ring(c.kind, c.i); setTimeout(() => hubSound.stop(), 7000); return send(res, 200, Object.assign({ ok }, hubSound.status())); }
-    if (p === '/api/timers/ring' && req.method === 'POST') { const c = hubSound.pick(); const ok = await hubSound.ring(c.kind, c.i); return send(res, 200, { ok }); }
+    if (p === '/api/timers/ring' && req.method === 'POST') { const c = hubSound.pick(); const ok = await hubSound.ring(c.kind, c.i, loud('timer')); return send(res, 200, { ok }); }
     if (p === '/api/timers/silence' && req.method === 'POST') { hush(); broadcast('timerStop', {}); return send(res, 200, { ok: true }); }
     if (p === '/api/reminders/remove' && req.method === 'POST') { const b = await readBody(req); return send(res, 200, { ok: true, removed: reminders.remove({ id: String(b.id || 'none') }).length }); }
     if (p === '/api/build' && req.method === 'GET') return send(res, 200, { build: BUILD });
@@ -846,7 +850,18 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     }
     if (p === '/api/doorbell/chimed' && req.method === 'POST') { BELL.chimedAt = Date.now(); BELL.by = 'screen'; return send(res, 200, { ok: true }); }
-    if (p === '/api/doorbell/status' && req.method === 'GET') return send(res, 200, { at: BELL.at || null, chime: BELL.by });
+    if (p === '/api/doorbell/stop' && req.method === 'POST') { hubSound.stop(); return send(res, 200, { ok: true }); }
+    // The volume panel. No PIN: it only makes sounds louder or softer.
+    if (p === '/api/volumes' && req.method === 'POST') {
+      const body = await readBody(req), db = store.load(), v = (k) => (typeof body[k] === 'number' && isFinite(body[k]) ? Math.max(0, Math.min(1, body[k])) : null);
+      if (v('bell') != null) db.settings.chimeVolume = v('bell');
+      for (const k of ['timer', 'message']) if (v(k) != null) (db.settings.volumes = db.settings.volumes || {})[k] = v(k);
+      if (v('nova') != null) await voice.configure({ volume: v('nova') });
+      store.save();
+      broadcast('settings', { settings: db.settings, rooms: db.rooms });
+      return send(res, 200, { ok: true });
+    }
+    if (p === '/api/doorbell/status' && req.method === 'GET') return send(res, 200, { at: BELL.at || null, chime: BELL.by, last: store.load().lastRing || null });
     if (p === '/api/doorbell/test' && req.method === 'POST') {
       const body = await readBody(req);
       const bell = registry.list().find((d) => d.id === body.id) || registry.list().find((d) => (d.caps || []).indexOf('doorbell') >= 0);

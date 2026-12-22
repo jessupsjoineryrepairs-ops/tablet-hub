@@ -7,7 +7,7 @@ const cache = new Map();
 
 function render(ch) {
   const total = ch.n.reduce((a, x) => a + x[1], 0);
-  const beat = Math.min(ch.slow ? 0.42 : 0.3, 3.4 / total);
+  const beat = ch.beat || Math.min(ch.slow ? 0.42 : 0.3, 3.4 / total);
   const seconds = total * beat + (ch.handbell || ch.gong ? 3.2 : 2.4);
   const buf = new Float32Array(Math.ceil(seconds * RATE));
   const bell = (freq, at, len, vol) => {
@@ -49,6 +49,14 @@ function render(ch) {
   return pcm;
 }
 
+// The same sound, quieter: vol 0 to 1.
+function softer(pcm, vol) {
+  if (!(vol < 1)) return pcm;
+  const out = Buffer.from(pcm);
+  for (let i = 44; i + 1 < out.length; i += 2) out.writeInt16LE(Math.round(out.readInt16LE(i) * vol), i);
+  return out;
+}
+
 // kind 'x' (Christmas) or 'p' (plain), index 0-9; 'd' 0 is the doorbell
 function wav(kind, i) {
   const list = kind === 'd' ? SHARED.BELL : SHARED.list(kind === 'x'), ch = list[i];
@@ -58,4 +66,4 @@ function wav(kind, i) {
   return cache.get(k);
 }
 
-module.exports = { wav };
+module.exports = { softer, wav };

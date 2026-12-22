@@ -1167,7 +1167,7 @@
   var volTimer = 0, volHide = 0, volBusy = false, volNext = null, volBefore = 40;
   function appVolume() { try { return onTablet() && window.HubApp && HubApp.setVolume ? HubApp : null; } catch (e) { return null; } }
   function volShow(v) {
-    $('volRange').value = v; $('volNum').textContent = v + '%'; $('volRange').disabled = false;
+    $('volRange').value = v; $('volRange').style.setProperty('--p', v + '%'); $('volNum').textContent = v + '%'; $('volRange').disabled = false;
     $('volMute').textContent = v ? 'Mute' : 'Unmute'; $('volSay').textContent = '';
   }
   function volFail(e) { $('volSay').textContent = e.message; }
@@ -1182,16 +1182,46 @@
     clearTimeout(volTimer); volTimer = setTimeout(function () { volSend(v); }, 150);
   }
   function volClose() { clearTimeout(volHide); if ($('volPop')) $('volPop').remove(); }
-  function volStay() { clearTimeout(volHide); volHide = setTimeout(volClose, 8000); }
+  function volStay() { clearTimeout(volHide); volHide = setTimeout(volClose, 20000); }
+  // Each kind of sound has its own loudness, on top of the tablet's. Letting go of a slider plays that sound, so you hear what you chose.
+  var SOUNDS = [['bell', 'Doorbell'], ['timer', 'Timers and alarms'], ['message', 'Messages and pop-ups'], ['nova', 'Nova\'s voice']];
+  function loud(k) {
+    var s = state.settings || {}, v = k === 'bell' ? (s.chimeVolume != null ? s.chimeVolume : 0.8) : k === 'nova' ? (state.voice || {}).volume : (s.volumes || {})[k];
+    return v == null || isNaN(v) ? 1 : Number(v);
+  }
+  function soundRows() {
+    return SOUNDS.map(function (x) {
+      var v = Math.round(loud(x[0]) * 100);
+      return '<label class="vol-kind"><span>' + esc(x[0] === 'nova' ? wakeName() + '\'s voice' : x[1]) + '</span><b>' + (v ? v + '%' : 'Off') + '</b><input type="range" min="0" max="100" step="5" style="--p:' + v + '%" value="' + v + '" data-loud="' + x[0] + '"></label>';
+    }).join('');
+  }
+  function loudSample(k) {
+    if (k === 'bell') { var c = audio(); if (c && loud('bell')) dingDong(c, loud('bell'), 1); }
+    else if (k === 'timer') { if (loud('timer')) timerChime(PLAIN[1]); }
+    else if (k === 'message') chirp('message');
+    else speak('This is how loud I am.');
+  }
+  document.addEventListener('input', function (e) {
+    var k = e.target.getAttribute && e.target.getAttribute('data-loud'); if (!k) return;
+    e.target.parentNode.querySelector('b').textContent = Number(e.target.value) ? e.target.value + '%' : 'Off'; e.target.style.setProperty('--p', e.target.value + '%'); volStay();
+  });
+  document.addEventListener('change', function (e) {
+    var k = e.target.getAttribute && e.target.getAttribute('data-loud'); if (!k) return;
+    var v = Number(e.target.value) / 100, b = {}; b[k] = v;
+    if (k === 'bell') state.settings.chimeVolume = v; else if (k === 'nova') { if (state.voice) state.voice.volume = v; if (window.NovaLive) NovaLive.volume(v); }
+    else (state.settings.volumes = state.settings.volumes || {})[k] = v;
+    api('POST', '/api/volumes', b).then(function () { loudSample(k); }, fail);
+  });
   $('volBtn').addEventListener('click', function () {
     if ($('volPop')) return volClose();
     var d = document.createElement('div'); d.id = 'volPop'; d.className = 'vol-pop';
-    d.innerHTML = '<div class="vol-head"><b>Tablet volume</b><span id="volNum"></span></div><div class="vol-row"><button class="btn" data-vol="-10" aria-label="Quieter">−</button>' +
+    d.innerHTML = '<div class="vol-head"><b>Everything</b><span id="volNum"></span></div><div class="vol-row"><button class="btn" data-vol="-10" aria-label="Quieter">−</button>' +
       '<input id="volRange" type="range" min="0" max="100" step="1" disabled aria-label="Tablet volume"><button class="btn" data-vol="10" aria-label="Louder">+</button></div>' +
-      '<button class="btn" id="volMute">Mute</button><div id="volSay" class="sub"></div>';
+      '<button class="btn" id="volMute">Mute</button><div id="volSay" class="sub"></div><div class="vol-kinds">' + soundRows() + '</div>';
     document.body.appendChild(d); volStay();
     $('volRange').addEventListener('input', function () { volSet(Number(this.value)); });
     d.addEventListener('click', function (e) {
+      volStay();
       var b = e.target.closest('button'); if (!b || $('volRange').disabled) return;
       var now = Number($('volRange').value);
       if (b.id === 'volMute') { if (now) { volBefore = now; volSet(0); } else volSet(volBefore); } else volSet(now + Number(b.getAttribute('data-vol')));
@@ -1479,12 +1509,14 @@
     $('vpActions').innerHTML = kind === 'ask' ? '<button class="btn primary" data-vp-yes="1">Yes</button><button class="btn" data-vp-yes="0">No</button>' : '';
     if (ms) pillTimer = setTimeout(function () { pill(null); }, ms);
   }
-  function chirp() {
+  function chirp(kind) {
+    var vol = kind ? loud(kind) : loud('nova');
+    if (!vol) return;
     try {
       var AC = window.AudioContext || window.webkitAudioContext, c = chirp.ctx || (chirp.ctx = new AC());
       var o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
       o.type = 'sine'; o.frequency.setValueAtTime(880, t); o.frequency.setValueAtTime(1320, t + 0.09);
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25 * vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
       o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + 0.25);
     } catch (e) {}
   }
@@ -1543,11 +1575,10 @@
     }
     pill(null);
   });
-  var wakeBefore = 0;
   function wakeUp() {
     if (state.voice && state.voice.wakeScreen !== false) {
       try { if (window.fully) { fully.turnScreenOn(); } } catch (e) {}
-      lastTouch = Date.now(); wakeBefore = wakeUntil;
+      lastTouch = Date.now();
       wakeUntil = Date.now() + 2 * 60000; tick();
     }
   }
@@ -1555,10 +1586,9 @@
   function startListening() {
     if (!window.HubVoice || !isWall() || voiceMuted || !(state.voice && state.voice.enabled !== false)) return;
     if (!(state.voice.model && state.voice.model.ready)) { voiceStatus = { state: 'error', error: 'The speech model hasn\'t been downloaded yet.' }; renderWakeBtn(); return; }
-    if (HubVoice.setLiveCheck) HubVoice.setLiveCheck(liveOn);
     HubVoice.start({
-      onFalseWake: function () { if (window.NovaLive && NovaLive.falseWake()) { wakeUntil = wakeBefore; tick(); } }, // and let the screen go dark again
       onWake: function (w) {
+        if (!(w && w.button)) wokeNow();
         wakeUp(); chirp(); pill('listen', '', 9000); if (HubVoice.note) HubVoice.note('wake');
         if (!liveOn() && HubVoice.note) HubVoice.note('live voice not used: ' + (!(state.assistant && state.assistant.geminiKey) ? 'no Gemini key' : state.assistant.liveVoice === false ? 'switched off in Settings, Assistant' : (window.NovaLive && NovaLive.why()) || 'not available'));
         if (!liveOn() || NovaLive.active()) return;
@@ -1566,7 +1596,7 @@
         var started = NovaLive.begin({
           before: w && w.before,
           onReady: function () { pill('listen', 'Listening…', 12000); },
-          onHeard: function (t) { pill('listen', t, 8000); },
+          onHeard: function (t) { wokeHeard(t); pill('listen', t, 8000); },
           onDone: function (t) { toast(t); },
           onPin: voicePin,
           onPage: openPage,
@@ -1575,7 +1605,7 @@
         });
         if (!started && HubVoice.note) HubVoice.note('live not started');
       },
-      onCommand: voiceCommand,
+      onCommand: function (t) { wokeHeard(t); return voiceCommand(t); },
       onNothing: function () { pill(null); speak('Sorry, I couldn\'t make that out. Say hey ' + wakeName() + ' and try again.'); },
       onState: function (st) { voiceStatus = st; renderWakeBtn(); if ($('settings').className === 'sheet' && state.setTab === 'assistant' && $('vStatus')) $('vStatus').innerHTML = voiceStatusHtml(); },
     }).catch(function () {});
@@ -1612,6 +1642,23 @@
     var d = HubVoice.diag();
     return '<div class="small" style="margin-top:10px"><b>Microphone</b><div class="muted">Tap Test, talk for five seconds, and it plays back what Nova hears.</div><div class="row"><button class="btn primary" data-mic-test>Test the microphone</button> <button class="btn" data-mic-next>Try another setting (' + d.micNo + ' of ' + HubVoice.mics + ')</button></div></div>';
   }
+  // Every time she wakes, and what was said next. Nothing said is a false alarm; so is something that plainly wasn't meant for her.
+  // Kept on this tablet only, for two weeks.
+  var wokeList = [];
+  try { wokeList = JSON.parse(localStorage.getItem('hubWoke') || '[]') || []; } catch (e) {}
+  function wokeSave() { try { localStorage.setItem('hubWoke', JSON.stringify(wokeList)); } catch (e) {} }
+  function wokeNow() {
+    var from = Date.now() - 14 * 86400000;
+    wokeList = wokeList.filter(function (w) { return w.at > from; }).slice(-79);
+    wokeList.push({ at: Date.now(), said: '' }); wokeSave();
+  }
+  function wokeHeard(t) { var w = wokeList[wokeList.length - 1]; if (w && !w.said && Date.now() - w.at < 60000 && String(t || '').trim()) { w.said = String(t).trim().slice(0, 120); wokeSave(); } }
+  function wokeHtml() {
+    if (!isWall()) return '';
+    var none = wokeList.filter(function (w) { return !w.said && Date.now() - w.at > 60000; }).length;
+    return '<div class="small" id="wokeLog" style="margin-top:10px"><b>False alarms</b><div class="muted">' + (!wokeList.length ? 'She hasn\'t woken since this list began.' : 'Woke ' + wokeList.length + (wokeList.length === 1 ? ' time' : ' times') + ' in the last two weeks, ' + (none || 'none') + ' with nothing said to her. If something below wasn\'t meant for her, that was a false alarm too.') + '</div>' +
+      wokeList.slice(-12).reverse().map(function (w) { var d = new Date(w.at); return '<div class="muted">' + d.toDateString().slice(0, 10) + ' ' + esc(hm(d)) + ' · ' + (w.said ? '"' + esc(w.said) + '"' : '<span class="warn">nothing said</span>') + '</div>'; }).join('') + '</div>';
+  }
   function voiceLogHtml() {
     var log = isWall() && window.HubVoice && HubVoice.diag ? HubVoice.diag().log : [], from = -1, i;
     log = log.filter(function (l) { return !/cloud heard "[^"]*".*ignored$/.test(l); });
@@ -1621,7 +1668,7 @@
     var secs = function (l) { var p = l.slice(0, 8).split(':'); return p[0] * 3600 + p[1] * 60 + Number(p[2]); };
     for (i = from - 1; from > 0 && i >= 0; i--) if (/ wake( via|$)/.test(log[i]) && secs(log[from]) - secs(log[i]) >= 0 && secs(log[from]) - secs(log[i]) < 30) from = i;
     log = from < 0 ? log.slice(-6) : log.slice(from).slice(0, 18);
-    return (log.length ? '<div class="small" style="margin-top:8px"><b>What happened last time</b>' + log.map(function (l) { return '<div class="muted">' + esc(l) + '</div>'; }).join('') + '<div class="row"><button class="btn" data-voice-hear>Hear what Nova heard</button></div></div>' : '') + micHtml();
+    return (log.length ? '<div class="small" style="margin-top:8px"><b>What happened last time</b>' + log.map(function (l) { return '<div class="muted">' + esc(l) + '</div>'; }).join('') + '<div class="row"><button class="btn" data-voice-hear>Hear what Nova heard</button></div></div>' : '') + wokeHtml() + micHtml();
   }
   // ======================================================================
   // Pages, tabs and swiping
@@ -1906,9 +1953,9 @@
     $('timerDone').innerHTML = '<div class="tf-glow"></div><h2>' + (t.alarm ? esc(t.label || (new Date().getHours() >= 4 && new Date().getHours() < 12 ? 'Good morning!' : 'Alarm')) : (t.label ? esc(t.label) + ' timer' : 'Timer') + ' done') + '</h2><div class="td-said">' + esc(t.said) + '</div><button class="btn primary big" data-timer-ok>Stop</button>';
     clearInterval(timerRing);
     var pick = nextChime();
-    if (t.chime) pick = Object.assign({}, pick, { url: '/api/chime/' + t.chime + '.wav' });
+    if (t.chime) pick = Object.assign({}, pick, { url: '/api/chime/' + t.chime + '.wav?v=' + loud('timer') });
     var ring = function () {
-      if (t.hubSound) return true; // the hub is playing it
+      if (t.hubSound || !loud('timer')) return true; // the hub is playing it, or it's turned right down
 
       // The kiosk app can play a sound file with no touch needed; a plain browser can't, so it uses the page's own synth.
       try { if (window.fully && typeof fully.playSound === 'function') { fully.playSound(location.origin + pick.url); return true; } } catch (e) {}
@@ -1949,7 +1996,8 @@
       if (!c) return false;
       if (c.state === 'suspended') c.resume();
       ch = ch || nextChime();
-      var t0 = c.currentTime + 0.05, vol = 0.5;
+      var t0 = c.currentTime + 0.05, vol = 0.5 * loud('timer');
+      if (!vol) return true;
       var total = ch.n.reduce(function (a, x) { return a + x[1]; }, 0);
       var beat = Math.min(ch.slow ? 0.42 : 0.3, 3.4 / total);
       var bell = function (freq, at, len, v) { // a soft bell: a sine plus quieter bright overtones, quick attack, long decay
@@ -3470,13 +3518,17 @@
     var ctx = audio(), vol = state.settings.chimeVolume != null ? Number(state.settings.chimeVolume) : 0.8;
     if (!vol) return Promise.resolve(true);
     if (!ctx) return Promise.resolve(false);
-    if (ctx.state === 'running') { dingDong(ctx, vol); return Promise.resolve(true); }
+    if (ctx.state === 'running') { dingDong(ctx, vol, 4); return Promise.resolve(true); }
     return Promise.race([ctx.resume(), new Promise(function (r) { setTimeout(r, 300); })]).then(function () {
       if (ctx.state !== 'running') return false; // not queued up, or it would chime at the next touch
-      dingDong(ctx, vol); return true;
+      dingDong(ctx, vol, 4); return true;
     }, function () { return false; });
   }
-  function dingDong(ctx, vol) {
+  // times: how many ding-dongs, 2.4 seconds apart. Four are ten seconds.
+  var bellOut = null;
+  function dingDong(ctx, vol, times) {
+    stopChime();
+    var all = bellOut = ctx.createGain(); all.connect(ctx.destination);
     var strike = function (freq, at) {
       [1, 2.76, 5.4].forEach(function (mult, i) {
         var o = ctx.createOscillator(), g = ctx.createGain();
@@ -3485,14 +3537,14 @@
         g.gain.setValueAtTime(0.0001, at);
         g.gain.exponentialRampToValueAtTime(peak, at + 0.01);
         g.gain.exponentialRampToValueAtTime(0.0001, at + [2.2, 1.2, 0.6][i]);
-        o.connect(g); g.connect(ctx.destination);
+        o.connect(g); g.connect(all);
         o.start(at); o.stop(at + 2.4);
       });
     };
     var t = ctx.currentTime + 0.05;
-    strike(659.25, t); strike(523.25, t + 0.65); // ding … dong
-    strike(659.25, t + 2.4); strike(523.25, t + 3.05);
+    for (var i = 0; i < (times || 1); i++) { strike(659.25, t + i * 2.4); strike(523.25, t + i * 2.4 + 0.65); } // ding … dong
   }
+  function stopChime() { if (bellOut) { try { bellOut.disconnect(); } catch (e) {} bellOut = null; } }
   function doorbellOpen() { return $('doorbell').className === 'doorbell'; }
   function ring(ev) {
     wakeUntil = Date.now() + 5 * 60000;
@@ -3510,18 +3562,32 @@
     box.innerHTML = d ? '<img alt="" onerror="this.style.display=\'none\'" src="/api/devices/' + encodeURIComponent(d.id) + '/snapshot?t=' + Date.now() + '"><div class="bell-msg"></div>' : '';
     $('doorbell').className = 'doorbell';
     tick();
-    bell = { timer: setTimeout(closeDoorbell, 3 * 60000), player: d && canLive(d) ? play(box, d.id, ev.quality || 'main', function (s, msg) {
+    // The chime rings for ten seconds. The live picture stays for twenty from when it starts (a battery doorbell needs a few to wake),
+    // then it all goes away by itself; if it never starts, the last picture goes after 40. "Keep watching" gives it three minutes.
+    var b = bell = { timer: setTimeout(closeDoorbell, d && canLive(d) ? BELL_WAIT : BELL_LIVE), at: Date.now() };
+    $('doorbellKeep').className = 'btn big light';
+    b.player = d && canLive(d) ? play(box, d.id, ev.quality || 'main', function (s, msg) {
       var m = box.querySelector('.bell-msg');
       if (m) m.textContent = s === 'live' ? '' : s === 'error' ? msg : 'Last picture · starting the live view…';
-    }, 1500) : null };
+      if (s === 'live' && !b.live && bell === b) { b.live = true; if (!b.keep) { clearTimeout(b.timer); b.timer = setTimeout(closeDoorbell, BELL_LIVE); } }
+    }, 1500) : null;
   }
+  var BELL_LIVE = 20000, BELL_WAIT = 40000;
   function closeDoorbell() {
-    if (bell) { clearTimeout(bell.timer); if (bell.player) bell.player.stop(); }
+    if (bell) {
+      clearTimeout(bell.timer); if (bell.player) bell.player.stop();
+      if (Date.now() - bell.at < 11000) { stopChime(); if (isWall()) api('POST', '/api/doorbell/stop', {}).catch(function () {}); }
+      wakeUntil = Math.min(wakeUntil, Date.now() + 15000); // and the screen can go dark again at night
+    }
     bell = null;
     if (window.HubVoice) HubVoice.pause(false);
     $('doorbell').className = 'doorbell hidden';
     $('doorbellBox').innerHTML = '';
   }
+  $('doorbellKeep').addEventListener('click', function () {
+    if (!bell) return;
+    bell.keep = true; clearTimeout(bell.timer); bell.timer = setTimeout(closeDoorbell, 3 * 60000); this.className = 'hidden';
+  });
   $('doorbellClose').addEventListener('click', closeDoorbell);
   $('doorbellApp').addEventListener('click', function () { launchApp('com.arlo.app'); });
 
@@ -3795,7 +3861,7 @@
     box.insertBefore(c, box.firstChild);
     while (box.children.length > 3) box.lastChild.remove();
     c.stay(CARD_MS);
-    if (!o.quiet) try { chirp(); } catch (e) {}
+    if (!o.quiet) try { chirp('message'); } catch (e) {}
     return c;
   }
   // Music starting on a speaker: what it is, with pause, play and stop. It follows along while it shows, then the speaker's own tile has the same buttons.
@@ -4476,6 +4542,13 @@
   }
   // Settings nobody needs here carry the class "adv" and are never shown (their saved values keep working).
   function adv(hide) { return hide ? ' class="adv"' : ''; }
+  function lastRingLine() {
+    if (!$('lastRing')) return;
+    api('GET', '/api/doorbell/status').then(function (r) {
+      if (!$('lastRing')) return;
+      $('lastRing').textContent = r.last ? 'Last ring: ' + r.last.name + ', ' + new Date(r.last.at).toDateString().slice(0, 10) + ' at ' + hm(new Date(r.last.at)) + '.' : 'No ring has reached the hub since this update.';
+    }, function () {});
+  }
   function renderSettings() {
     $('setBody').classList.add('no-adv');
     $('setTabs').innerHTML = SET_TABS.map(function (t) { return '<button data-settab="' + t[0] + '" class="' + (state.setTab === t[0] ? 'sel' : '') + '">' + t[1] + '</button>'; }).join('');
@@ -4580,8 +4653,9 @@
       var sig = arloBridge && arloBridge.state ? arloBridge.state : null;
       h += '<h3>Doorbell</h3>' +
         (sig ? '<div class="sub">Arlo doorbell signal: <b>' + esc(sig.events === 'connected' ? 'connected' : (sig.events || 'off')) + '</b> · ' + (sig.eventCount || 0) + ' messages received' + (sig.eventError ? ' · ' + esc(sig.eventError) : '') + '</div>' : '') +
-        '<label class="block">Chime volume<input id="chimeVol" type="range" min="0" max="1" step="0.1" value="' + esc(s.chimeVolume != null ? s.chimeVolume : 0.8) + '"></label>' +
-        '<div class="row"><button class="btn primary autosave" data-save-chime>Save volume</button><button class="btn" data-test-ring>Test the doorbell</button></div>';
+        '<div class="sub" id="lastRing"></div><div class="sub">The chime rings for 10 seconds; the live picture closes 20 seconds after it starts.</div>' +
+        '<div class="vol-kinds">' + soundRows() + '</div>' +
+        '<div class="row"><button class="btn" data-test-ring>Test the doorbell</button></div>';
     } else if (tab === 'internet') {
       h += internetTabHtml();
     } else if (tab === 'assistant') {
@@ -4650,6 +4724,7 @@
     var keep = [], el = $('setBody');
     for (var n = el; n && n !== document.body; n = n.parentElement) keep.push([n, n.scrollTop]);
     el.innerHTML = h;
+    lastRingLine();
     groupSections(el);
     keep.forEach(function (k) { k[0].scrollTop = k[1]; });
   }
@@ -4845,7 +4920,6 @@
     }
     if (b.hasAttribute('data-arlo-link')) { arloSignIn(); return; }
     if (b.hasAttribute('data-arlo-web')) return openArloWeb();
-    if (b.hasAttribute('data-save-chime')) return api('POST', '/api/settings', { chimeVolume: Number($('chimeVol').value) }).then(function () { toast('Saved'); }, fail);
     if (b.hasAttribute('data-test-ring')) { closeSheets(); return api('POST', '/api/doorbell/test', {}).catch(fail); }
     if (b.hasAttribute('data-clear-pico')) {
       return api('POST', '/api/voice/settings', { picoClear: true }).then(function (r) { state.voice = r; renderSettings(); toast('Removed'); if (window.HubVoice && HubVoice.status().state !== 'off') HubVoice.refresh(); }, fail);
@@ -5012,7 +5086,7 @@
     }, function () {});
   }
   var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vWake,#vAny,#aiLive', 'data-save-voice'],
-    ['[data-gcal]', 'data-g-save'], ['#arloOff,#arloDirect,#arloOpen', 'data-save-arlo'], ['#showEmpty,#autoLive', 'data-save-arlocams'], ['#chimeVol', 'data-save-chime'], ['#dimStart,#dimEnd,#theme,#dimLevel,#boxOpacity', 'data-save-general']];
+    ['[data-gcal]', 'data-g-save'], ['#arloOff,#arloDirect,#arloOpen', 'data-save-arlo'], ['#showEmpty,#autoLive', 'data-save-arlocams'], ['#dimStart,#dimEnd,#theme,#dimLevel,#boxOpacity', 'data-save-general']];
   $('setBody').addEventListener('toggle', function (e) {
     var k = e.target.getAttribute && e.target.getAttribute('data-how');
     if (k) { state.openHow = state.openHow || {}; state.openHow[k] = e.target.open; }
@@ -5101,7 +5175,7 @@
     on(es, 'timerDone', timerRang);
     on(es, 'timerStop', function () { if (timerAlert) { clearInterval(timerRing); timerRing = null; timerAlert = null; ringBlocked = null; $('timerDone').className = 'timer-done hidden'; } });
     on(es, 'reminders', function (l) { state.reminders = l; });
-    on(es, 'announce', function (a) { wakeUp(); chirp(); noticeCard({ key: 'announce', quiet: true, icon: '<path d="M3 10v4h4l5 5V5L7 10zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>', title: 'Announcement', text: a.text, tap: function (card) { card.gone(); } }); speak(a.text); });
+    on(es, 'announce', function (a) { wakeUp(); chirp('message'); noticeCard({ key: 'announce', quiet: true, icon: '<path d="M3 10v4h4l5 5V5L7 10zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>', title: 'Announcement', text: a.text, tap: function (card) { card.gone(); } }); speak(a.text); });
     on(es, 'tabletCam', tabletCamMsg);
     on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said);
       if (a.remind) noticeCard({ key: 'remind ' + a.remind, icon: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 11h-6v-2h4V6h2z"/>', title: 'Reminder', text: a.remind.charAt(0).toUpperCase() + a.remind.slice(1), tap: function (card) { card.gone(); } });

@@ -45,9 +45,11 @@ function tryPlay(cmd, args) {
   });
 }
 
-function wavFile(kind, i) {
-  const file = path.join(os.tmpdir(), 'hub-chime-' + kind + i + '.wav');
-  if (!fs.existsSync(file)) fs.writeFileSync(file, chimes.wav(kind, i));
+// vol 0 to 1, in steps of a twentieth so only a few files are ever made.
+function wavFile(kind, i, vol) {
+  const v = vol == null ? 20 : Math.max(1, Math.min(20, Math.round(vol * 20)));
+  const file = path.join(os.tmpdir(), 'hub-chime2-' + kind + i + (v < 20 ? '-' + v : '') + '.wav');
+  if (!fs.existsSync(file)) fs.writeFileSync(file, chimes.softer(chimes.wav(kind, i), v / 20));
   return file;
 }
 
@@ -62,13 +64,13 @@ async function mediaPlayerPlaying() {
   return /playing/i.test(r.out) && !/not playing|no track/i.test(r.out);
 }
 
-async function playOnce(kind, i, words) {
+async function playOnce(kind, i, words, vol) {
   const tried = [];
   report.at = Date.now(); report.tried = tried; report.played = null;
-  try { return await playOnce2(kind, i, tried, words || 'Your timer is done'); } finally { saveReport(); }
+  try { return await playOnce2(kind, i, tried, words || 'Your timer is done', vol); } finally { saveReport(); }
 }
-async function playOnce2(kind, i, tried, words) {
-  const file = wavFile(kind, i);
+async function playOnce2(kind, i, tried, words, vol) {
+  const file = wavFile(kind, i, vol);
   const log = (what, ok, extra) => tried.push({ what, ok, extra: extra || undefined });
   if (await have('play-audio')) {
     const ok = await tryPlay('play-audio', [file]); log('play-audio', ok);
@@ -97,19 +99,20 @@ function stop() {
 }
 
 // A timer finished: play the chime now and repeat it until stopped (or two minutes). Resolves true if the hub is making the sound.
-async function ring(kind, i) {
+async function ring(kind, i, vol) {
   stop();
-  if (!(await playOnce(kind, i))) return false;
+  if (vol === 0) return true; // turned right down: silent on purpose
+  if (!(await playOnce(kind, i, null, vol))) return false;
   count = 1;
   ringTimer = setInterval(() => {
     if (++count > 5) return stop(); // about 30 seconds, then it stops on its own
-    playOnce(kind, i).catch(() => {});
+    playOnce(kind, i, null, vol).catch(() => {});
   }, 6500);
   return true;
 }
 
-// Someone pressed the doorbell: ding dong, ding dong, once.
-function doorbell() { return playOnce('d', 0, 'Someone is at the door'); }
+// Someone pressed the doorbell: ding dong for ten seconds (stop() ends it sooner).
+function doorbell(vol) { return playOnce('d', 0, 'Someone is at the door', vol); }
 
 function pick() {
   const xmas = new Date().getMonth() === 11 && new Date().getDate() <= 26;

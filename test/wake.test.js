@@ -7,7 +7,7 @@ const vm = require('vm');
 
 // The wall's listener (public/voice.js) with a pretend microphone, recogniser and cloud.
 async function listener(sens, cloudText, cloud = true, live = true, store = {}) {
-  const h = { urls: [], sizes: [], commands: [], nothing: 0, mics: [], store, wakes: [], falses: 0, recs: [], calls: 0 };
+  const h = { urls: [], sizes: [], commands: [], nothing: 0, mics: [], store, wakes: [], recs: [], calls: 0 };
   class Rec { constructor(rate, list) { this.list = list; this.on_ = {}; h.recs.push(this); } setWords() {} on(k, f) { this.on_[k] = f; } remove() {} acceptWaveformFloat() {} retrieveFinalResult() {} }
   const win = {
     Vosk: { createModel: async () => ({ KaldiRecognizer: Rec, terminate() {} }) },
@@ -15,10 +15,9 @@ async function listener(sens, cloudText, cloud = true, live = true, store = {}) 
   };
   const ctx = { window: win, location: { origin: 'http://x', host: 'x' }, console, setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {}, Date, Math, JSON, Float32Array, Int16Array, Promise,
     navigator: { userAgent: 'test', mediaDevices: { getUserMedia: async (c) => { h.mics.push(c.audio.noiseSuppression); return { getTracks: () => [] }; } } }, document: { addEventListener() {} }, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } },
-    fetch: async (u, o) => ({ json: async () => { if (u.includes('cmd=1')) { h.sizes.push(o.body.byteLength / 32000); return { ok: true, text: h.said || '', tried: ['Deepgram heard nothing'] }; } if (u.includes('vocab')) return { name: 'Nova', words: ['lights'], sens, cloud, aliases: [] }; h.calls++; return { ok: true, text: cloudText }; } }) };
+    fetch: async (u, o) => ({ json: async () => { if (u.includes('cmd=1')) { h.sizes.push(o.body.byteLength / 32000); return { ok: true, text: h.said || '', tried: ['Deepgram heard nothing'] }; } if (u.includes('vocab')) return { name: 'Nova', words: ['lights'], sens, cloud, aliases: [] }; h.calls++; return cloudText === null ? { ok: false } : { ok: true, text: cloudText }; } }) };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'voice.js'), 'utf8'), ctx);
-  win.HubVoice.setLiveCheck(() => live);
-  await win.HubVoice.start({ onWake: (w) => { h.wakes.push(w); if (live) win.HubVoice.tapStart(() => {}, 1); }, onFalseWake: () => h.falses++, onCommand: (t) => h.commands.push(t), onNothing: () => h.nothing++ });
+  await win.HubVoice.start({ onWake: (w) => { h.wakes.push(w); if (live) win.HubVoice.tapStart(() => {}, 1); }, onCommand: (t) => h.commands.push(t), onNothing: () => h.nothing++ });
   h.voice = win.HubVoice;
   h.block = (level) => h.sp.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(2048).fill(level) } });
   for (let i = 0; i < 20; i++) h.block(0.001);
@@ -29,30 +28,34 @@ async function listener(sens, cloudText, cloud = true, live = true, store = {}) 
 }
 const settle = () => new Promise((r) => setTimeout(r, 30));
 
-test('wake: balanced needs to hear it twice running, then starts at once', async () => {
-  const h = await listener(2, 'hey nova');
-  h.partial('hey nova'); assert.strictEqual(h.wakes.length, 0);
-  h.partial('[unk]'); h.partial('hey nova'); assert.strictEqual(h.wakes.length, 0, 'a flicker does not count');
-  h.partial('hey nova'); assert.strictEqual(h.wakes.length, 1);
-  await settle(); assert.strictEqual(h.falses, 0);
+test('wake: nothing happens until the cloud heard her name too, at every setting', async () => {
+  for (const sens of [1, 2, 3]) {
+    for (const [said, wakes] of [['hey nova', 1], ['hangover', 1], ['a nova turn on the lights', 1], ['', 0], ['hey mother', 0], ['over there', 0], ['and now the sports results', 0], ['a trip to casa nova', 0], ['that super nova', 0]]) {
+      const h = await listener(sens, said);
+      if (sens < 3) { h.partial('hey nova'); h.partial('[unk]'); assert.strictEqual(h.calls, 0); }
+      h.final('hey nova', 0.99); assert.strictEqual(h.wakes.length, 0, 'silent while it checks');
+      await settle(); assert.strictEqual(h.wakes.length, wakes, sens + ' ' + JSON.stringify(said));
+      if (wakes) assert.ok(h.wakes[0].before >= 1.8, 'what was said meanwhile goes too');
+    }
+  }
 });
 
-test('wake: careful waits for a sure, finished phrase; very sensitive goes straight away', async () => {
-  const c = await listener(1, 'hey nova');
-  c.partial('hey nova'); c.partial('hey nova'); c.partial('hey nova'); c.final('hey nova', 0.6);
-  assert.strictEqual(c.wakes.length, 0);
-  c.final('hey nova', 0.95); assert.strictEqual(c.wakes.length, 1);
-  const v = await listener(3, 'hey nova');
-  v.partial('hey nova'); assert.strictEqual(v.wakes.length, 1);
+test('wake: with no cloud, or one that fails, only a finished phrase the tablet is sure of counts', async () => {
+  for (const [cloud, said] of [[false, ''], [true, null]]) {
+    const h = await listener(2, said, cloud);
+    h.partial('hey nova'); h.partial('hey nova'); await new Promise((r) => setTimeout(r, 450));
+    assert.strictEqual(h.wakes.length, 0);
+    h.final('hey nova', 0.6); await settle(); assert.strictEqual(h.wakes.length, 0);
+    h.final('hey nova', 0.95); await settle(); assert.strictEqual(h.wakes.length, 1);
+  }
 });
 
-test('wake: called off when the cloud plainly heard something else, but not when it is unsure', async () => {
-  for (const [said, falses] of [['and now the sports results', 1], ['hey mother', 0], ['', 0], ['over there', 0], ['turn that hangover song down', 0]]) {
+test('wake: words that only sound like her name in ordinary talk stay quiet', async () => {
+  for (const said of ['hangover cures', 'hey no very funny', 'hey that nova scotia trip', 'the nova car']) {
     const h = await listener(2, said);
-    h.partial('hey nova'); h.partial('hey nova');
-    await settle();
-    assert.strictEqual(h.wakes.length, 1);
-    assert.strictEqual(h.falses, falses, JSON.stringify(said));
+    for (let i = 0; i < 16; i++) h.block(0.2);
+    for (let i = 0; i < 5; i++) h.block(0.0005);
+    await settle(); assert.ok(h.calls > 0); assert.strictEqual(h.wakes.length, 0, said);
   }
 });
 
@@ -110,4 +113,12 @@ test('microphone: 48 kHz comes down to 16 kHz with speech intact and no whistles
     assert.ok(loud(a) > 0.65 && loud(tone(2000, rate)) > 0.5);
     assert.ok(loud(tone(15000, rate)) < 0.12, 'folded back: ' + loud(tone(15000, rate)));
   }
+});
+
+test('chime: the doorbell rings for about ten seconds, and turning it down makes it softer', () => {
+  const c = require('../core/chimes'), w = c.wav('d', 0), secs = (w.length - 44) / w.readUInt32LE(28);
+  assert.ok(secs > 9 && secs < 13, secs + 's');
+  const top = (b) => { let m = 0; for (let i = 44; i + 1 < b.length; i += 2) m = Math.max(m, Math.abs(b.readInt16LE(i))); return m; };
+  const soft = c.softer(w, 0.25);
+  assert.ok(Math.abs(top(soft) / top(w) - 0.25) < 0.01); assert.strictEqual(soft.length, w.length); assert.ok(top(w) > 8000, 'the original is untouched');
 });

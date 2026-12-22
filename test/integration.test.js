@@ -417,6 +417,13 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     await sleep(300);
     ctl.abort();
     assert.match(events.join(''), /"test":true/);
+    const st = await j('GET', '/api/doorbell/status');
+    assert.strictEqual(st.last.name, 'Front doorbell', 'the last real ring is remembered, not the test one');
+    // Each kind of sound has its own volume.
+    await j('POST', '/api/volumes', { bell: 0.3, timer: 0, message: 7, nova: 0.5, other: 1 });
+    s = await j('GET', '/api/state');
+    assert.deepStrictEqual([s.settings.chimeVolume, s.settings.volumes, s.voice.volume], [0.3, { timer: 0, message: 1 }, 0.5]);
+    await j('POST', '/api/volumes', { bell: 0.8, timer: 1, nova: 1 });
   });
 
   await t.test('Sensibo heat pump: API key, on/off, mode, temperature, fan, timer', async () => {
