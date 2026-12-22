@@ -48,7 +48,7 @@ const KIND_WORDS = {
   plug: ['plug', 'plugs', 'socket', 'sockets', 'switch', 'outlet', 'power'],
   climate: ['heat', 'heatpump', 'heater', 'heating', 'aircon', 'air', 'conditioner', 'conditioning', 'ac', 'climate', 'pump', 'hvac'],
   fan: ['fan', 'fans', 'dyson', 'purifier'],
-  tv: ['tv', 'telly', 'television', 'roku'],
+  tv: ['monitor', 'monitors', 'tv', 'telly', 'television', 'roku'],
   speaker: ['speaker', 'speakers', 'music', 'sonos', 'stereo'],
   internet: ['internet', 'wifi', 'wi', 'fi', 'net', 'online'],
   security: ['alarm', 'security', 'cameras', 'arlo'],
@@ -71,7 +71,7 @@ const ROOM_SYNONYMS = [
 
 // Things vosk commonly mishears in home commands.
 const FIXES = [
-  [/\b(?:play ?station|p ?s) ?(?:4|four)\b/g, 'ps4'], [/\b(?:play ?station|p ?s) ?(?:5|five)\b/g, 'ps5'], [/\bplay ?stations?\b/g, 'ps5'],
+  [/\b(?:gaming|computer|pc) (?:screen|monitor|tv)\b/g, 'monitor'], [/\b(?:play ?station|p ?s) ?(?:4|four)\b/g, 'ps4'], [/\b(?:play ?station|p ?s) ?(?:5|five)\b/g, 'ps5'], [/\bplay ?stations?\b/g, 'ps5'],
   [/\bnano leaf\b/g, 'nanoleaf'], [/\btwinkle(y)?\b/g, 'twinkly'], [/\bheat pumps?\b/g, 'heatpump'], [/\bair con\b/g, 'aircon'],
   [/\bwi fi\b/g, 'wifi'], [/\bp m\b/g, 'pm'], [/\ba m\b/g, 'am'], [/\bper cent\b/g, 'percent'], [/\btv's\b/g, 'tv'],
   [/\bturn of\b/g, 'turn off'], [/\bswitch of\b/g, 'switch off'], [/\bt v\b/g, 'tv'], [/\bo'clock\b/g, ''], [/\bo clock\b/g, ''],
@@ -332,6 +332,13 @@ function roomGroups(ctx) {
     const syn = ROOM_SYNONYMS.find((g) => g.indexOf(low) >= 0 || g.some((x) => x === low));
     out.push({ room, words: Array.from(new Set([low].concat(syn || []))) });
   }
+  // "Front lounge" is "the lounge" too, when no other room could be.
+  const claims = new Map();
+  for (const x of out) {
+    const low = normalise(x.room), g = x.words.length > 1 ? null : ROOM_SYNONYMS.find((l) => l.some((w) => low.endsWith(' ' + w)));
+    if (g) claims.set(g, (claims.get(g) || []).concat(x));
+  }
+  for (const [g, l] of claims) if (l.length === 1 && !out.some((x) => x !== l[0] && x.words.some((w) => g.includes(w)))) l[0].words.push(...g);
   for (const a of ctx.aliases || []) {
     if (/^room:/.test(a.target)) {
       const r = out.find((x) => x.room === a.target.slice(5));
@@ -348,7 +355,7 @@ function findRoom(s, ctx) {
     for (const w of g.words) {
       const re = new RegExp('\\b' + w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?\\b');
       const m = re.exec(s);
-      if (m && (!best || w.length > best.word.length)) best = { room: g.room, word: w, used: m[0] };
+      if (m && (!best || w.length > best.word.length)) best = { room: g.room, word: w, used: m[0], words: g.words };
     }
   }
   return best;
@@ -365,6 +372,16 @@ function kindsIn(toks) {
   // "heat pump" / "air con": the pump and air words alone are not enough for other kinds
   return kinds;
 }
+
+// Nicknames every home uses without anyone setting them up: what a thing is, from its name, make and model. [what is said, what it matches]
+const TYPES = [
+  [/\b(led ?strips?|strips?|light ?strips?|leds?)\b/, /strip|\bleds?\b|\bl9\d\d|neon/i, /light|plug/],
+  [/\bbulbs?\b/, /bulb|\bl[56]\d\d/i, /light/],
+  [/\b(panels?|shapes|hexagons?|triangles?)\b/, /nanoleaf|panel|shapes|canvas/i, /light/],
+  [/\bmonitors?\b/, /odyssey|monitor|\bg[5-9]\b/i, /tv/],
+];
+const looks = (d, t) => t[2].test(d.kind) && t[1].test([d.name, d.brand, (d.info || {}).model].join(' '));
+const isMonitor = (d) => looks(d, TYPES[3]);
 
 // Score every device against the words. Distinctive name words count most, then the brand.
 function scoreDevices(toks, ctx, devices, fullOnly) {
@@ -389,7 +406,9 @@ function scoreDevices(toks, ctx, devices, fullOnly) {
       const bw = distinctive(d.brand);
       const f = bw.length ? findWords(bw, toks) : { hits: 0, idx: new Set() };
       if (f.hits === bw.length && f.hits) {
-        if (best.score === 0) best = { score: 1, idx: f.idx, full: false };
+        // For lights the make is as good as a name: "the lounge Nanoleaf" is the Nanoleaf there, whatever the app called it.
+        if (best.score < 2 && d.kind === 'light') best = { score: 2, idx: f.idx, full: false };
+        else if (best.score === 0) best = { score: 1, idx: f.idx, full: false };
         else for (const i of f.idx) best.idx.add(i);
       }
     }
@@ -422,6 +441,14 @@ function resolveTargets(s, ctx, opts) {
   if (opts.filter) pool = pool.filter(opts.filter);
   const inRoom = (d) => room && (d.room === room.room || normalise(d.name).indexOf(room.word) >= 0);
 
+  // "The lounge" can be the room called Living room, and also the Front lounge when the thing is only there.
+  const near = (d) => room && d.room && room.words.some((w) => (' ' + normalise(d.room) + ' ').includes(' ' + w + ' '));
+  const here = (list) => { const a = list.filter(inRoom); return a.length ? a : list.filter(near); };
+  const type = TYPES.find((t) => t[0].test(rest.join(' ')));
+  const useType = () => rest.forEach((t, i) => { if (t && (type[0].test(t) || KIND_OF_WORD[t])) used.add(i); });
+  // The TV is not the gaming monitor, unless that is all there is.
+  const noMonitor = (list) => { const a = list.filter((d) => !isMonitor(d)); return a.length && !wantAll && !/\btvs\b/.test(s) ? a : list; };
+
   // 1. Devices named (or nicknamed) in the phrase.
   let scored = scoreDevices(rest, ctx, pool);
   if (room) {
@@ -429,8 +456,16 @@ function resolveTargets(s, ctx, opts) {
     const both = scoreDevices(toks, ctx, pool.filter(inRoom), true);
     if (both.length && (!scored.length || both[0].score >= scored[0].score)) scored = both;
   }
+  if (scored.length && room) {
+    // The room that was said decides, before how well the name fits: "the lounge Nanoleaf" is never the one in the bedroom.
+    const ok = new Set(here(scored.map((x) => x.dev)));
+    const inside = scored.filter((x) => ok.has(x.dev));
+    if (inside.length) scored = inside;
+    else if (scored.length > 1 && !(scored[0].full && distinctive(scored[0].dev.name).some((w) => !tokens(scored[0].dev.brand || '').includes(w)))) return { devices: [], used, room: room.room, all: wantAll, named: false, kinds, label: '' };
+  }
   if (scored.length) {
     let top = scored.filter((x) => x.score === scored[0].score).map((x) => x);
+    if (type && top.length > 1) { const k = top.filter((x) => looks(x.dev, type)); if (k.length) { top = k; useType(); } }
     if (room) {
       const r = top.filter((x) => inRoom(x.dev));
       if (r.length) top = r;
@@ -445,10 +480,17 @@ function resolveTargets(s, ctx, opts) {
     return { devices, used, room: room && room.room, all: wantAll, named: true, label: labelFor(devices, room, kinds) };
   }
 
+  // By what it is: "the bedroom strip", "the panels", "the monitor".
+  if (type) {
+    const all = pool.filter((d) => looks(d, type)), l = room ? here(all) : all;
+    if (l.length) { useType(); return { devices: l, used, room: room && room.room, all: false, named: true, label: labelFor(l, room, kinds) }; }
+    if (type === TYPES[3]) return { devices: [], used, room: room && room.room, all: false, named: false, kinds, label: '' };
+  }
+
   // 2. A room and/or a kind of device: "lounge lights", "all lights", "the heat pump".
   let devices = pool;
-  if (room) devices = devices.filter(inRoom);
-  if (kinds.size) devices = devices.filter((d) => isKind(d, kinds));
+  if (room) { const k = kinds.size ? devices.filter((d) => isKind(d, kinds)) : devices; devices = here(k); }
+  if (kinds.size) { devices = devices.filter((d) => isKind(d, kinds)); if (kinds.has('tv') && !kinds.has('light')) devices = noMonitor(devices); }
   else if (room || wantAll) devices = devices.filter((d) => ['light', 'plug', 'tv', 'speaker'].indexOf(d.kind) >= 0);
   else devices = [];
   rest.forEach((t, i) => { if (t && KIND_OF_WORD[t]) used.add(i); });
@@ -544,7 +586,23 @@ const NOTE = /^(?:leave|write|put up|make|add|post) (?:a |another )?(?:note|mess
 // A question never switches anything, whatever else it seems to say ("am I free on Friday" has "on" in it).
 const QUESTION = /^(whats?|when|whens|when's|whos?|who's|where|wheres|why|which|how|hows|is|are|am|was|were|do|does|did|has|have|should|will it|any)\b/;
 const SWITCHES = /^(power|colour|brightness|volume|climate|device|scene|client|internet|later|later_do|timer_set|timer_cancel|shop_add|shop_tick|shop_remove|remind|several|schedule|mode|tool|security)$/;
+// The heat pump in the words people use: "set the temperature to 20", "make it 21 in here", "heat at 21", "cool the lounge to 19".
+function heatWords(text, ctx) {
+  if (!((ctx && ctx.devices) || []).some((d) => d.kind === 'climate' && !d.hidden)) return text;
+  const s = normalise(text).replace(/^((and|but|so|ok|okay|hey|please|um|uh|oh|then|can you|could you) )+/, '').replace(/ please$/, '');
+  const HP = /\b(heat ?pump|air ?con|air conditioner|ac|heater|heating|heat|sensibo|temperature|thermostat)\b/, ok = (n) => +n >= 10 && +n <= 32;
+  let m;
+  if ((m = /^(?:set |turn |put |change |make )?(?:the )?(?:room |inside |house )?(?:temperature|temp|thermostat)(?: up| down)?(?: to| at)? (\d{2})\b(.*)$/.exec(s)) && ok(m[1])) return 'heatpump to ' + m[1] + ' degrees' + m[2].replace(/^ degrees/, '');
+  if ((m = /^(?:make|set|get|keep) (?:it|the (?:house|room|place))(?: to| at)? (\d{2})(?: degrees)?(?: (?:in here|inside|please))?$/.exec(s)) && ok(m[1])) return 'heatpump to ' + m[1] + ' degrees';
+  if ((m = /^(cool|warm|heat)(?: up| down)? (?:the |my |our )?(.+?)(?: up| down)?(?: to (\d{2})(?: degrees)?)?$/.exec(s)) && (/^(house|room|place|it|us)$/.test(m[2]) || (findRoom(m[2], ctx) && findRoom(m[2], ctx).used === m[2]))) return 'heatpump ' + (m[1] === 'cool' ? 'cool' : 'heat') + (m[3] ? ' to ' + m[3] + ' degrees' : ' mode on');
+  if (/^(what|whats|how|which)\b/.test(s) && /\b(heatpump|aircon|heater|heat pump)\b/.test(s) && !/\b(work|clean|use|cost)\b/.test(s)) return 'is the heatpump on';
+  // "...at 21" is a temperature; "...at 9" or "off at 21:30" is a time.
+  if (HP.test(s) && !/\b(off|every|each)\b/.test(s) && (m = /\b(?:on )?at (1[6-9]|2\d|30)(?: degrees)?(?! ?(?:am|pm|\d|:|percent|%))/.exec(s))) return s.replace(m[0], (/^on/.test(m[0]) ? 'on ' : '') + 'to ' + m[1] + ' degrees');
+  return text;
+}
+
 function parse(text, ctx) {
+  text = heatWords(text, ctx);
   const it = understand(text, ctx), s = normalise(text).replace(/^((and|but|so|ok|okay|hey|please|um|uh|oh|then) )+/, '');
   if (QUESTION.test(s) && SWITCHES.test(it.intent) && !it.asked) return { intent: 'unknown', heard: s };
   return it;
@@ -1032,9 +1090,10 @@ function parseOne(text, ctx) {
     const change = {};
     const num = numberIn(body);
     if (offWord && !/\bfan\b/.test(body)) return { intent: 'device', steps: [{ id: dev.id, action: 'power', value: false }], say: dev.name + ' off', label: dev.name };
-    if (/\b(warmer|hotter|up|higher|increase|raise)\b/.test(body)) change.delta = num && num.n < 6 ? num.n : 1;
+    const exact = num && num.n >= 10 && num.n <= 32 ? num.n : null; // "down to 19"
+    if (exact) change.targetTemperature = exact;
+    else if (/\b(warmer|hotter|up|higher|increase|raise)\b/.test(body)) change.delta = num && num.n < 6 ? num.n : 1;
     else if (/\b(cooler|colder|down|lower|decrease|reduce)\b/.test(body) && !/\bcool(ing)? mode\b/.test(body)) change.delta = -(num && num.n < 6 ? num.n : 1);
-    else if (num && num.n >= 10 && num.n <= 32) change.targetTemperature = num.n;
     const modeM = /\b(heat|heating|cool|cooling|dry|dehumidify|dehumidifier|fan only|fan mode|auto|automatic)\b/.exec(body.replace(/\bheat ?pump\b|\bheatpump\b/g, ' '));
     if (modeM) change.mode = { heating: 'heat', cooling: 'cool', dehumidify: 'dry', dehumidifier: 'dry', 'fan only': 'fan', 'fan mode': 'fan', automatic: 'auto' }[modeM[1]] || modeM[1];
     const fanM = /\bfan (speed |level )?(to |on )?(quiet|low|medium|med|high|strong|auto|max)\b/.exec(body);

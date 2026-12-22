@@ -861,6 +861,7 @@ class Voice extends EventEmitter {
           const d = this._dev(id);
           const s = d.state || {};
           if (!d.online) return d.name + ' isn\'t responding';
+          if (d.kind === 'climate' && s.on) return d.name + ' is on' + (s.modeName || s.mode ? ', ' + String(s.modeName || s.mode).toLowerCase() : '') + (s.targetTemperature != null ? ', set to ' + sayNumber(s.targetTemperature) + ' degrees' : '') + (s.roomTemperature != null ? '. It\'s ' + sayNumber(s.roomTemperature) + ' in the room' : '');
           if (s.playing != null && s.on == null) return d.name + (s.playing ? ' is playing' : ' isn\'t playing');
           return d.name + ' is ' + (s.on ? 'on' + (s.brightness != null ? ' at ' + s.brightness + ' percent' : '') : 'off');
         });

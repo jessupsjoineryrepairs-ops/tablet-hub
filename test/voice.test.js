@@ -243,3 +243,21 @@ test('small answers without the internet', () => {
   assert.match(answer('how hot will it get tomorrow', o), /22/); assert.match(answer('will it rain tomorrow', o), /rain tomorrow/);
   for (const q of ['turn on the lights', 'who won the rugby', 'what\'s the weather in auckland', 'heat pump to 22', 'remind me about the rain jacket at 5', 'how do i cook rice', 'add a raincoat to the list']) assert.strictEqual(answer(q, o), null, q);
 });
+
+test('nicknames nobody had to set up: by room, make and kind; and the heat pump in ordinary words', () => {
+  const L = (id, name, room, brand) => ({ id, name, room, brand, kind: 'light', caps: ['onoff', 'brightness', 'color'], state: { on: true }, info: {} });
+  const mk = (n1, n2, r1, r2) => ({ now: new Date(2026, 11, 22, 10), rooms: [r1, r2, 'Study'], devices: [
+    L('ln', n1, r1, 'Nanoleaf'), L('bn', n2, r2, 'Nanoleaf'), L('ls', 'Tapo L930 strip', r1, 'TP-Link Tapo'), L('bs', 'Smart Light Strip', r2, 'TP-Link Tapo'),
+    { id: 'hp', name: 'Sensibo', room: r1, brand: 'Sensibo', kind: 'climate', caps: ['onoff', 'climate'], state: { on: false, targetTemperature: 20 }, info: {} },
+    { id: 'tv', name: 'Samsung QN85', room: r1, brand: 'Samsung TV', kind: 'tv', caps: ['onoff'], state: {}, info: {} }, { id: 'mon', name: 'Odyssey OLED G8', room: 'Study', brand: 'Samsung TV', kind: 'tv', caps: ['onoff'], state: {}, info: {} }] });
+  const who = (r) => r.targets ? r.targets.join() : (r.steps || []).map((x) => x.id).join() || r.id;
+  for (const ctx of [mk('Shapes', 'Nanoleaf Lines', 'Lounge', 'Master bedroom'), mk('Nanoleaf Shapes 3A2F', 'Light Panels 52', 'Living room', 'Bedroom'), mk('Shapes', 'Nanoleaf', 'Front lounge', 'Bedroom')]) {
+    for (const [q, id] of [['turn off the lounge nanoleaf', 'ln'], ['nanoleaf lounge off', 'ln'], ['turn on the bedroom nanoleaf', 'bn'], ['nanoleaf in the bedroom off', 'bn'], ['bedroom strip on', 'bs'], ['lounge led strip off', 'ls'], ['turn off the tv', 'tv'], ['turn off the monitor', 'mon'], ['lounge nanoleaf red at 10%', 'ln']]) assert.strictEqual(who(parse(q, ctx)), id, q + ' in ' + ctx.rooms[0]);
+    assert.notStrictEqual(who(parse('turn off the study nanoleaf', ctx)), 'bn', 'never the one in another room');
+    for (const [q, t] of [['set the heat pump to 22 degrees', 22], ['heat pump 23', 23], ['turn the heat pump on at 22', 22], ['turn the heat pump down to 19', 19], ['set the temperature to 20', 20], ['make it 21 degrees in here', 21], ['cool the lounge to 18', 18], ['air con to 24', 24]]) { const r = parse(q, ctx); assert.deepStrictEqual([r.intent, r.id, r.change.targetTemperature], ['climate', 'hp', t], q); }
+    assert.strictEqual(parse('turn on the heat pump', ctx).change.on, true);
+    assert.deepStrictEqual(parse('turn off the heat pump', ctx).steps, [{ id: 'hp', action: 'power', value: false }]);
+    assert.strictEqual(parse('turn on the heat pump at 6am', ctx).at, '06:00');
+    assert.strictEqual(parse('what is the heat pump set to', ctx).intent, 'status_device');
+  }
+});

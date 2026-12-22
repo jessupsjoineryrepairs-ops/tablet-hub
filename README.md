@@ -395,6 +395,8 @@ It also does several things at once ("living room lights to red at 10%"), later 
 - **Extra time:** "give the kids another half hour" (PIN pad; blocked again by itself afterwards).
 - **Again and back:** "turn it off", "undo that", "say that again". Sums, conversions, a coin toss and "how many sleeps until Christmas" work without the internet; anything else needs Gemini.
 
+You don't need the exact names, or to set up nicknames: "the lounge nanoleaf", "nanoleaf lounge", "the bedroom strip", "the monitor" and "make it 21 in here" all work from the room, the make and what the thing is.
+
 A question never switches anything.
 - **Fans, cameras, pages:** "Dyson speed 7", "make the fan swing", "who's at the door?", "open the calendar".
 
