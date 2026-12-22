@@ -84,6 +84,7 @@ body.night .talk-btn { background: #e9e7ff; color: #3b2fa8; }
 .page-head h2 { margin: 0; font-size: 28px; letter-spacing: -.3px; }
 .page-head .sub { margin: 0 0 0 14px; }
 .page-head .spacer { flex: 1; }
+.page-close { margin-left: auto; min-height: 48px; padding: 0 22px; font-size: 18px; } .page-close.next { margin-left: 10px; }
 
 /* ---------- Cards, chips, buttons ---------- */
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); padding: 16px 18px; }

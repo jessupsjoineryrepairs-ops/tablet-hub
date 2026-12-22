@@ -32,12 +32,12 @@
   function drawMusic() {
     var el = $('musicBody'), sp = M.spotify, n = sp.now;
     if (!sp.signedIn) {
-      el.innerHTML = '<div class="page-head"><h2>Music</h2></div><div class="card connect-card"><h2>Spotify</h2><p>Connect Spotify to say “Hey Nova, play …” and see what\'s playing here. It needs Spotify Premium.</p>' +
+      el.innerHTML = '<div class="page-head"><h2>Music</h2><button class="btn page-close" data-m-close="music">✕ Close</button></div><div class="card connect-card"><h2>Spotify</h2><p>Connect Spotify to say “Hey Nova, play …” and see what\'s playing here. It needs Spotify Premium.</p><p class="muted">While the hub is pinned, Android won\'t open the Spotify app itself. Connected, you can pick and play music right here instead.</p>' +
         '<button class="btn primary big" data-go-music-settings>Set up Spotify</button></div>';
       return;
     }
     var h = '<div class="page-head"><h2>Music</h2><span class="chip ok" style="margin-left:12px">' + esc(sp.account || 'Spotify') + '</span>' +
-      '<span style="margin-left:auto"><button class="btn" data-m-settings>Settings</button></span></div>' +
+      '<span style="margin-left:auto"><button class="btn" data-m-settings>Settings</button></span><button class="btn page-close next" data-m-close="music">✕ Close</button></div>' +
       (sp.error ? '<div class="error">' + esc(sp.error) + '</div>' : '');
     if (n) {
       h += '<div class="card now-big">' + (n.art ? '<img class="now-art-big" src="' + esc(n.art) + '" alt="">' : '') + '<div class="now-big-text">' +
@@ -63,11 +63,11 @@
     if (cur && ytShown === cur.id && $('ytPlayer')) { drawYoutubeList(); return; }
     ytShown = cur ? cur.id : null;
     var q = $('ytQ') ? $('ytQ').value : (y.query || '');
-    el.innerHTML = '<div class="page-head"><h2>YouTube</h2></div>' +
+    el.innerHTML = '<div class="page-head"><h2>YouTube</h2><button class="btn page-close" data-m-close="youtube">✕ Close</button></div>' +
       '<div class="card"><div class="row"><input id="ytQ" class="search" placeholder="Search YouTube…" autocomplete="off" value="' + esc(q) + '"><button class="btn primary" data-yt-search>Search</button></div></div>' +
       (cur ? '<div class="card yt-box" style="margin-top:14px"><div class="yt-frame"><iframe id="ytPlayer" src="https://www.youtube.com/embed/' + esc(cur.id) + '?autoplay=1&playsinline=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>' +
         '<div class="yt-meta"><b>' + esc(cur.title) + '</b><span class="muted"> ' + esc(cur.channel) + '</span>' +
-        '<span style="margin-left:auto"><button class="btn" data-yt-app="' + esc(cur.id) + '">Open in YouTube app</button> <button class="btn" data-yt-stop>Close</button></span></div></div>' : '') +
+        '<span style="margin-left:auto"><button class="btn" data-yt-stop>Stop video</button></span></div></div>' : '') +
       '<div id="ytList"></div>';
     drawYoutubeList();
   }
@@ -189,7 +189,7 @@
   }, 1000);
 
   document.addEventListener('click', function (e) {
-    var t = e.target.closest('[data-m-ctl],[data-m-play],[data-yt-search],[data-yt-id],[data-yt-stop],[data-yt-app],[data-m-settings],[data-go-music-settings],[data-sp-in],[data-sp-out],[data-sp-save],[data-m-dev],[data-an-settings],[data-tv-app]');
+    var t = e.target.closest('[data-m-ctl],[data-m-play],[data-yt-search],[data-yt-id],[data-yt-stop],[data-m-close],[data-m-settings],[data-go-music-settings],[data-sp-in],[data-sp-out],[data-sp-save],[data-m-dev],[data-an-settings],[data-tv-app]');
     if (!t) return;
     if (t.hasAttribute('data-m-dev')) return call('device', { id: t.getAttribute('data-m-dev') }).then(function (r) { if (r && r.name) U.toast('Playing on ' + r.name); });
     if (t.hasAttribute('data-an-settings')) return openAndroid('/api/android/settings', { panel: t.getAttribute('data-an-settings') }, function () { if (window.fully && fully.startIntent) return fully.startIntent('intent:#Intent;action=android.settings.BLUETOOTH_SETTINGS;end'); throw new Error('x'); });
@@ -199,7 +199,7 @@
     if (t.hasAttribute('data-yt-search')) { var yq = $('ytQ').value.trim(); if (yq) call('youtube-search', { query: yq }); return; }
     if (t.hasAttribute('data-yt-id')) return call('youtube-play', { id: t.getAttribute('data-yt-id') });
     if (t.hasAttribute('data-yt-stop')) return call('control', { action: 'youtube-stop' });
-    if (t.hasAttribute('data-yt-app')) { window.open('https://www.youtube.com/watch?v=' + encodeURIComponent(t.getAttribute('data-yt-app')), '_blank'); return; }
+    if (t.hasAttribute('data-m-close')) { if (t.getAttribute('data-m-close') === 'youtube' && M.youtube.current) call('control', { action: 'youtube-stop' }); return U.go('home'); } // music keeps playing
     if (t.hasAttribute('data-m-settings') || t.hasAttribute('data-go-music-settings')) { document.getElementById('settingsBtn').click(); U.state.setTab = 'music'; U.renderSettings(); return; }
     if (t.hasAttribute('data-sp-save')) return call('settings', { clientId: $('spId').value }).then(function () { U.toast('Saved.'); });
     if (t.hasAttribute('data-sp-out')) return call('signout');
