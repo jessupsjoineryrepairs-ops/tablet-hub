@@ -1644,3 +1644,43 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .placed { position: absolute; left: 14px; right: 14px; top: 66px; bottom: 16px; z-index: 6; pointer-events: none; }
 .placed .wdg { position: absolute; pointer-events: auto; }
 .placed .wdg.drag, .widgets .wdg.drag { z-index: 30; }
+
+/* Weather on a tablet lying down: everything fits the screen, whatever its shape. Sizes follow the height, so nothing needs scrolling. */
+.wx-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin: 10px 0 0; }
+.wx-days button { padding: 9px 6px; border-radius: 16px; border: 1px solid rgba(190,200,255,.28); background: rgba(14,22,56,var(--ta)); color: #fff; font: inherit; text-align: center; min-width: 0; }
+.wx-days button.sel { background: linear-gradient(135deg, #5b4de0, #2a7fff); border-color: #fff; }
+.wx-days span { display: block; font-size: 14px; font-weight: 700; color: #dbe4ff; }
+.wx-days b { display: block; font-size: 22px; margin: 2px 0; white-space: nowrap; } .wx-days b i { font-style: normal; font-size: 13px; font-weight: 500; color: #cfd8ff; }
+.wx-days small { display: block; font-size: 13px; color: #cfd8ff; min-height: 1.2em; }
+.wx-says { margin: 12px 0 0; padding: 12px 18px; border-radius: 16px; background: rgba(14,22,56,var(--ta)); color: #fff; font-size: 19px; line-height: 1.4; }
+.wx-plot { height: 46vh; margin-top: 10px; border-radius: 16px; background: rgba(14,22,56,var(--ta)); overflow: hidden; }
+.wx-tip { margin-top: 6px; text-align: center; font-size: 14px; color: #e3eaff; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
+.sheet.wx-full .wx-chart { width: 100%; height: 100%; max-height: none; margin: 0; display: block; touch-action: pan-y; }
+.sheet.wx-full .wx-line { stroke: #2de2c8; stroke-width: 2; }
+.wx-bar { fill: #59b7ff; opacity: .75; } .wx-bar.on { fill: #ffb020; opacity: 1; }
+.sheet.wx-full .wx-ax { fill: #dbe4ff; font-size: 13px; }
+.sheet.wx-full .wx-peakline { stroke: #ffb020; } .sheet.wx-full .wx-peakdot { fill: #ffb020; }
+.sheet.wx-full .wx-peaktxt { fill: #ffd07a; font-size: 16px; }
+@media (max-width: 700px) { .wx-days { display: flex; overflow-x: auto; } .wx-days button { flex: 0 0 104px; } }
+@media (min-width: 850px) and (orientation: landscape) {
+  .sheet.wx-full .sheet-card { display: flex; flex-direction: column; overflow: hidden; padding-top: calc(12px + var(--sat, 0px)); padding-bottom: calc(12px + var(--sab, 0px)); }
+  .sheet.wx-full #sheetBody { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .sheet.wx-full #sheetBody > * { flex: 0 0 auto; }
+  .sheet.wx-full .sheet-card h2 { font-size: min(34px, 4vh); margin: 0; }
+  .sheet.wx-full .wx-tabs { margin: 1.2vh 0 0; } .sheet.wx-full .wx-tabs button { padding: min(9px, 1.1vh) 15px; }
+  .sheet.wx-full #sheetBody > .wx-plot { flex: 1 1 0; height: auto; min-height: 0; }
+  .sheet.wx-full #sheetBody > .st-grid { flex: 1 1 0; min-height: 0; height: auto; margin-top: 1.4vh; gap: 1.4vh 12px; grid-template-columns: 1.3fr 1.2fr 1fr 1fr; grid-template-rows: repeat(3, minmax(0, 1fr)) auto; }
+  .sheet.wx-full .st-grid > * { min-height: 0; min-width: 0; }
+  .sheet.wx-full .st-hero { grid-row: 1 / 4; grid-column: 1; } .sheet.wx-full .st-wind { grid-row: 1 / 4; grid-column: 2; }
+  .sheet.wx-full .st-sunmoon { grid-column: 3 / 5; } .sheet.wx-full .st-sunmoon > * { min-height: 0; }
+  .sheet.wx-full .st-box { padding: 28px 10px 8px; } .sheet.wx-full .st-full { padding: 0; }
+  .sheet.wx-full .st-big.xl { font-size: min(130px, 15vh, 10vw); } .sheet.wx-full .st-big.xl small { font-size: min(40px, 5vh); }
+  .sheet.wx-full .st-hero .st-ficon { width: min(96px, 11vh); height: min(96px, 11vh); }
+  .sheet.wx-full .st-big.sm { font-size: min(54px, 6vh); }
+  .sheet.wx-full .st-sub { font-size: min(15px, 2vh); margin-top: 2px; } .sheet.wx-full .st-bar { margin: .8vh 0 .3vh; }
+  .sheet.wx-full .st-hl span { font-size: min(26px, 2.1vw); }
+  .sheet.wx-full .st-moonbox .st-moonwrap { bottom: 50px; } .sheet.wx-full .st-moonbox .st-moon { zoom: .8; }
+  .sheet.wx-full .st-strip { grid-template-columns: 1.6fr 1fr; gap: 12px; } .st-days, .st-today { padding: .8vh 10px; }
+  .st-day i { width: min(40px, 4.4vh); height: min(40px, 4.4vh); } .st-day span { font-size: min(20px, 1.7vw); white-space: nowrap; } .st-today b { font-size: min(30px, 2.3vw); }
+  .st-today em { letter-spacing: .06em; }
+}

@@ -610,6 +610,16 @@ function weatherCloud(ip) {
       return reply(200, { observations: [{ stationID: st.station, neighborhood: 'Home', obsTimeUtc: new Date().toISOString(), lat: -41.29, lon: 174.78,
         humidity: 62, winddir: 225, uv: 3, solarRadiation: 410.2, metric }] });
     }
+    if (u.pathname === '/v2/pws/history/all') { // a reading every 5 minutes; the strongest gust is at 3:40 pm, and stronger on later dates
+      const q = u.searchParams.get('date'), y = +q.slice(0, 4), mo = +q.slice(4, 6) - 1, dd = +q.slice(6), obs = [];
+      for (let k = 0; k < 288; k++) {
+        const at = new Date(y, mo, dd, 0, k * 5); if (at > new Date()) break;
+        const day = Math.max(0, Math.sin((k - 72) / 144 * Math.PI)), g = k === 188 ? 40 + dd : Math.round((6 + 22 * day + (k * 37 % 11)) * 10) / 10;
+        obs.push({ obsTimeUtc: at.toISOString(), humidityAvg: Math.round(80 - 30 * day), uvHigh: Math.round(8 * day), solarRadiationHigh: Math.round(900 * day),
+          metric: { tempAvg: Math.round((12 + 9 * day) * 10) / 10, windspeedAvg: Math.round(g * 5) / 10, windgustHigh: g, precipTotal: k > 200 ? 1.2 : 0, precipRate: 0, pressureMax: 1012 + k / 100, dewptAvg: 11 } });
+      }
+      return reply(200, { observations: obs });
+    }
     if (u.pathname === '/v3/wx/forecast/daily/5day') {
       const names = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
       return reply(200, { dayOfWeek: names, temperatureMax: [23, 24, 19, 18, 22, 25], temperatureMin: [13, 14, 12, 10, 11, 15],

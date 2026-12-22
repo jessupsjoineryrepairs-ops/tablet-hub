@@ -1991,6 +1991,8 @@
     $('sheet').className = 'sheet wx-full';
     renderWx();
     loadWx();
+    var mine = state.wx;
+    fetch('/api/weather/days').then(function (r) { return r.json(); }).then(function (j) { mine.days = j.days || []; if (state.wx === mine && state.sheetMode === 'wx' && mine.metric !== 'station') renderWx(); }, function () { mine.days = []; });
     liveTimer = setInterval(loadWx, 60000);
   }
   var wxRetry = null, wxCache = { points: null, hourly: null };
@@ -2008,31 +2010,48 @@
       wxRetry = setTimeout(loadWx, 4000);
     });
   }
-  function wxChart(pts, m, unit, peak) {
-    var W = 640, H = 220, L = 44, R = 12, T = 14, B = 26;
-    var d0 = new Date(); d0.setHours(0, 0, 0, 0); var t0 = d0.getTime(), t1 = t0 + 86400000;
-    var vals = pts.map(function (p) { return p[m.key]; });
-    var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
-    if (m.zero) min = 0;
+  // The chart is drawn at the exact size of its space, so lines and text are never stretched. Wind is a bar an hour (the strongest in
+  // that hour); everything else is a thin line. Touch it anywhere to read off that time.
+  function wxChart(pts, m, unit, day0, W, H, bars, peak) {
+    var L = 46, R = 14, T = 34, B = 28, t0 = day0.getTime(), t1 = new Date(day0.getFullYear(), day0.getMonth(), day0.getDate() + 1).getTime();
+    var vals = pts.map(function (p) { return p[m.key]; }), min = m.zero ? 0 : Math.min.apply(null, vals), max = Math.max.apply(null, vals);
     if (max === min) max = min + 1;
-    var pad = m.zero ? 0 : (max - min) * 0.1; if (!m.zero) { min -= pad; max += pad; } else max *= 1.1;
+    if (m.zero) max *= 1.08; else { var pad = (max - min) * 0.1; min -= pad; max += pad; }
     function X(t) { return L + (t - t0) / (t1 - t0) * (W - L - R); }
     function Y(v) { return T + (1 - (v - min) / (max - min)) * (H - T - B); }
-    var g = '';
-    for (var i = 0; i <= 4; i++) {
-      var v = min + (max - min) * i / 4, y = Y(v);
-      g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" class="wx-grid"/><text x="' + (L - 6) + '" y="' + (y + 4) + '" text-anchor="end" class="wx-ax">' + (Math.abs(max - min) < 6 ? Math.round(v * 10) / 10 : Math.round(v)) + '</text>';
+    var g = '', i;
+    for (i = 0; i <= 4; i++) {
+      var v = min + (max - min) * i / 4, y = Y(v).toFixed(1);
+      g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" class="wx-grid"/><text x="' + (L - 8) + '" y="' + (+y + 4) + '" text-anchor="end" class="wx-ax">' + (max - min < 6 ? Math.round(v * 10) / 10 : Math.round(v)) + '</text>';
     }
-    for (var hr = 0; hr <= 24; hr += 6) g += '<text x="' + X(t0 + hr * 3600000) + '" y="' + (H - 6) + '" text-anchor="middle" class="wx-ax">' + (hr % 24 === 0 ? (hr ? '24:00' : '0:00') : hr + ':00') + '</text>';
-    var path = pts.map(function (p, k) { return (k ? 'L' : 'M') + X(p.t).toFixed(1) + ' ' + Y(p[m.key]).toFixed(1); }).join('');
-    var area = path + 'L' + X(pts[pts.length - 1].t).toFixed(1) + ' ' + Y(min) + 'L' + X(pts[0].t).toFixed(1) + ' ' + Y(min) + 'Z';
-    var pk = '';
-    if (peak) {
-      var px = X(peak.t), py = Y(peak[m.key]), anchor = px > W - 90 ? 'end' : px < L + 90 ? 'start' : 'middle';
-      pk = '<line x1="' + px + '" x2="' + px + '" y1="' + py + '" y2="' + Y(min) + '" class="wx-peakline"/><circle cx="' + px + '" cy="' + py + '" r="6" class="wx-peakdot"/>' +
-        '<text x="' + px + '" y="' + (py - 12) + '" text-anchor="' + anchor + '" class="wx-peaktxt">' + r1(peak[m.key]) + ' ' + esc(unit) + ' · ' + hm(new Date(peak.t)) + '</text>';
+    for (i = 0; i <= 24; i += 3) g += '<text x="' + X(t0 + (t1 - t0) * i / 24).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + (i === 24 ? 'end' : 'middle') + '" class="wx-ax">' + (i % 24 === 0 ? 'Midnight' : i === 12 ? 'Midday' : (i % 12) + (i < 12 ? ' am' : ' pm')) + '</text>';
+    var pick = state.wx.pick, mark = null;
+    if (bars) {
+      var bw = (W - L - R) / 24;
+      wxHours(pts, m.key).forEach(function (p, hr) {
+        if (!p) return;
+        var on = pick != null ? Math.floor(pick * 24) === hr : p === peak, yy = Y(p[m.key]);
+        g += '<rect x="' + (L + hr * bw + bw * 0.2).toFixed(1) + '" y="' + yy.toFixed(1) + '" width="' + (bw * 0.6).toFixed(1) + '" height="' + Math.max(2, Y(0) - yy).toFixed(1) + '" rx="4" class="wx-bar' + (on ? ' on' : '') + '"/>';
+        if (on) mark = { x: L + (hr + 0.5) * bw, y: yy, p: p };
+      });
+    } else {
+      g += '<path d="' + pts.map(function (p, k) { return (k ? 'L' : 'M') + X(p.t).toFixed(1) + ' ' + Y(p[m.key]).toFixed(1); }).join('') + '" class="wx-line"/>';
+      var want = t0 + pick * (t1 - t0), mp = pick == null ? peak : pts.reduce(function (a, p) { return Math.abs(p.t - want) < Math.abs(a.t - want) ? p : a; }, pts[0]);
+      if (mp) { mark = { x: X(mp.t), y: Y(mp[m.key]), p: mp }; g += '<line x1="' + mark.x + '" x2="' + mark.x + '" y1="' + mark.y + '" y2="' + (H - B) + '" class="wx-peakline"/><circle cx="' + mark.x + '" cy="' + mark.y + '" r="5" class="wx-peakdot"/>'; }
     }
-    return '<svg viewBox="0 0 ' + W + ' ' + H + '" class="wx-chart">' + g + '<path d="' + area + '" class="wx-area"/><path d="' + path + '" class="wx-line"/>' + pk + '</svg>';
+    if (mark) g += '<text x="' + Math.max(L, Math.min(W - R, mark.x)) + '" y="' + (mark.y - 11) + '" text-anchor="' + (mark.x > W - 110 ? 'end' : mark.x < L + 80 ? 'start' : 'middle') + '" class="wx-peaktxt">' + r1(mark.p[m.key]) + ' ' + esc(unit) + ' at ' + hm(new Date(mark.p.t)) + '</text>';
+    return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" class="wx-chart" data-l="' + L + '" data-r="' + R + '">' + g + '</svg>';
+  }
+  // The highest reading in each hour of the day (null: none).
+  function wxHours(pts, key) {
+    var out = []; for (var i = 0; i < 24; i++) out.push(null);
+    pts.forEach(function (p) { var hr = new Date(p.t).getHours(); if (!out[hr] || p[key] > out[hr][key]) out[hr] = p; });
+    return out;
+  }
+  // What a gust that strong is like, in plain words.
+  function gustWords(v, unit) {
+    var k = /mph/i.test(unit) ? v * 1.609 : /m\/s/i.test(unit) ? v * 3.6 : v;
+    return k < 12 ? 'Hardly any wind.' : k < 20 ? 'A light breeze: leaves rustle.' : k < 39 ? 'Breezy: small branches move.' : k < 50 ? 'Fresh wind: small trees sway.' : k < 62 ? 'Strong wind: hard to use an umbrella.' : k < 75 ? 'Very strong: hard to walk into. Tie things down.' : k < 89 ? 'Gale: twigs break off trees.' : 'Severe gale: can cause damage.';
   }
   function sunTimes(lat, lon) {
     if (lat == null || lon == null) return null;
@@ -2151,7 +2170,7 @@
     var m = WX[w.metric] || WX.temp, unit = m.unit(u, units);
     var skyc = 'sheet wx-full sky-' + skyKind(wd); if ($('sheet').className !== skyc) $('sheet').className = skyc;
     var tabs = ['station', 'temp', 'gust', 'wind', 'rain', 'hum', 'press', 'uv', 'solar'];
-    var h = '<h2>Weather today</h2><div class="sub">' + esc(wd.station || 'Your station') + ' · ' + new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) + '</div>' +
+    var h = '<h2>Weather</h2><div class="sub">' + esc(wd.station || 'Your station') + ' · ' + new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) + '</div>' +
       '<div class="wx-tabs">' + tabs.map(function (k) { var kk = k === w.metric || (w.metric === 'rate' && k === 'rain'); return '<button data-wxm="' + k + '" class="' + (kk ? 'sel' : '') + '">' + esc(WX[k].label) + '</button>'; }).join('') + '</div>';
     if (w.metric === 'station') {
       if (w.stAt && Date.now() - w.stAt < 25000) return; // live readings arrive every few seconds: don't rebuild (and flash) the page each time
@@ -2159,43 +2178,57 @@
       if (html !== w.lastHtml) { w.lastHtml = html; $('sheetBody').innerHTML = html; }
       return;
     }
-    var pts = (w.points || []).filter(function (p) { return p[m.key] != null; });
-    if (!w.points) return void ($('sheetBody').innerHTML = h + '<div class="empty-hint">' + (w.failed ? 'Couldn\'t reach the hub just now. Trying again…' : 'Loading…') + '</div>');
-    if (!pts.length) {
-      // No history for this reading (yet): at least show what the station says right now.
+    var now = new Date(), day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (w.back || 0)), back = w.back || 0;
+    var dayName = function (i) { return i === 0 ? 'Today' : i === 1 ? 'Yesterday' : new Date(now.getFullYear(), now.getMonth(), now.getDate() - i).toLocaleDateString([], { weekday: 'long' }); };
+    var wind = m.key === 'gust' || m.key === 'wind', has = function (p) { return p[m.key] != null; };
+    var todays = (w.points || []).filter(has);
+    if (!todays.length && w.points) { // no history for this reading (yet): at least show what the station says right now
       var WK = { temp: 'temp', gust: 'gust', wind: 'wind', rain: 'rainToday', rate: 'rainRate', hum: 'humidity', press: 'pressure', uv: 'uv', solar: 'solar' }, nowV = wd[WK[m.key]];
-      if (nowV == null) return void ($('sheetBody').innerHTML = h + '<div class="empty-hint">No readings for today yet. They fill in as the station reports' + (w.status && w.status !== 200 ? ' (Weather Underground history said ' + w.status + ')' : '') + '.</div>');
-      pts = [{ t: Date.now() }]; pts[0][m.key] = nowV;
+      if (nowV != null) { todays = [{ t: Date.now() }]; todays[0][m.key] = nowV; }
     }
-    var peak = pts[0];
-    pts.forEach(function (p) { if (p[m.key] > peak[m.key]) peak = p; });
-    var low = pts[0]; pts.forEach(function (p) { if (p[m.key] < low[m.key]) low = p; });
-    var cur = pts[pts.length - 1];
-    var stats = [['Now', r1(cur[m.key]) + ' ' + unit, hm(new Date(cur.t))]];
-    if (m.mode === 'last') stats = [['Total today', r1(cur[m.key]) + ' ' + unit, 'so far']];
-    else stats.push([m.key === 'temp' ? 'High' : 'Peak', r1(peak[m.key]) + ' ' + unit, 'at ' + hm(new Date(peak.t))]);
-    var fh = (w.hourly || []).filter(function (p) { return p[m.key] != null; });
-    if (fh.length && (m.key === 'temp' || m.key === 'wind' || m.key === 'gust')) {
-      var fp = fh[0]; fh.forEach(function (p) { if (p[m.key] > fp[m.key]) fp = p; });
-      stats.push(['Forecast ' + (m.key === 'temp' ? 'high' : 'peak'), r1(fp[m.key]) + ' ' + unit, 'around ' + hm(new Date(fp.t))]);
-    }
-    if (m.lo) stats.push(['Low', r1(low[m.key]) + ' ' + unit, 'at ' + hm(new Date(low.t))]);
-    if (m.mode === 'last') {
-      var rp = pts[0]; pts.forEach(function (p) { if ((p.rate || 0) > (rp.rate || 0)) rp = p; });
-      stats.push(['Heaviest rate', r1(rp.rate || 0) + ' ' + esc(u.rain || '') + '/h', 'at ' + hm(new Date(rp.t))]);
-    }
-    h += '<div class="wx-stats">' + stats.map(function (x) { return '<div><span>' + x[0] + '</span><b>' + x[1] + '</b><small>' + x[2] + '</small></div>'; }).join('') + '</div>';
-    if (pts.length > 1) h += wxChart(pts, m, unit, m.mode === 'last' ? null : peak);
-    else h += '<div class="empty-hint">The chart fills in as the station reports through the day.</div>';
-    var rows = pts.slice().reverse();
-    h += '<div class="wx-table"><div class="wx-tr wx-th"><span>Time</span><span>' + esc(m.label) + ' (' + esc(unit) + ')</span>' + (m.extra ? '<span>Rate</span>' : '') + '</div>' +
-      rows.map(function (p) {
-        return '<div class="wx-tr' + (p === peak && m.mode !== 'last' ? ' peak' : '') + '"><span>' + hm(new Date(p.t)) + '</span><span>' + r1(p[m.key]) + (p === peak && m.mode !== 'last' ? ' ★' : '') + '</span>' + (m.extra ? '<span>' + r1(p[m.extra] || 0) + '</span>' : '') + '</div>';
-      }).join('') + '</div>';
-    var sc = $('sheetBody').scrollTop;
-    $('sheetBody').innerHTML = h;
-    $('sheetBody').scrollTop = sc;
+    var best = function (list, hi) { return list.reduce(function (a, p) { return !a || (hi ? p[m.key] > a[m.key] : p[m.key] < a[m.key]) ? p : a; }, null); };
+    // A button for each of the last seven days, with that day's highest reading and when it was.
+    h += '<div class="wx-days">' + [0, 1, 2, 3, 4, 5, 6].map(function (i) {
+      var d = (w.days || [])[i - 1], hi = null, lo = null;
+      if (!i) { var a = best(todays, true), z = best(todays, false); if (a) { hi = { v: a[m.key], t: a.t }; lo = { v: z[m.key], t: z.t }; } } else if (d) { hi = d.top[m.key]; lo = d.low[m.key]; }
+      var big = hi ? (m.lo ? r1(hi.v) + ' <i>/ ' + r1(lo.v) + '</i>' : r1(hi.v) + (unit ? ' <i>' + esc(unit) + '</i>' : '')) : i && !w.days ? '…' : '–';
+      return '<button data-wxback="' + i + '" class="' + (i === back ? 'sel' : '') + '"><span>' + dayName(i) + '</span><b>' + big + '</b><small>' + (!hi ? '' : m.mode === 'last' ? 'total' : m.lo ? 'high / low' : 'at ' + hm(new Date(hi.t))) + '</small></button>';
+    }).join('') + '</div>';
+    var pts = back ? w.past && w.past.back === back && w.past.points && w.past.points.filter(has) : w.points && todays;
+    var show = function (body) { var all = h + body; if (all !== w.lastHtml || !$('wxPlot')) { w.lastHtml = all; $('sheetBody').innerHTML = all; } };
+    if (!pts) return show('<div class="empty-hint">' + (w.failed || (back && w.past && w.past.failed) ? 'Couldn\'t get those readings just now. Tap the day to try again.' : 'Loading…') + '</div>');
+    if (!pts.length) return show('<div class="empty-hint">' + (back ? 'The station has no readings for ' + dayName(back) + '.' : 'No readings for today yet. They fill in as the station reports' + (w.status && w.status !== 200 ? ' (Weather Underground history said ' + w.status + ')' : '') + '.') + '</div>');
+    var peak = best(pts, true), low = best(pts, false), cur = pts[pts.length - 1], on = back === 0 ? 'today' : back === 1 ? 'yesterday' : 'on ' + dayName(back), says;
+    var val = function (p) { return '<b>' + r1(p[m.key]) + ' ' + esc(unit) + '</b>'; }, when = function (p) { return ' at <b>' + hm(new Date(p.t)) + '</b>'; };
+    if (m.key === 'gust') says = 'Strongest gust ' + on + ': ' + val(peak) + when(peak) + '. ' + gustWords(peak[m.key], unit);
+    else if (m.mode === 'last') { var rp = pts.reduce(function (a, p) { return (p.rate || 0) > (a.rate || 0) ? p : a; }, pts[0]); says = (peak[m.key] ? 'Rain ' + on + ': ' + val(peak) + (rp.rate ? ', heaviest' + when(rp) + ' (' + r1(rp.rate) + ' ' + esc(unit) + ' an hour)' : '') : 'No rain ' + on) + '.'; }
+    else says = 'Highest ' + on + ': ' + val(peak) + when(peak) + (m.lo ? '. Lowest: ' + val(low) + when(low) : '') + '.';
+    if (!back && m.mode !== 'last') says += ' Now: ' + val(cur) + '.';
+    var fh = back ? [] : (w.hourly || []).filter(function (p) { return p[m.key] != null && p.t > Date.now(); });
+    if (fh.length && (m.key === 'temp' || wind)) { var fp = best(fh, true); says += ' Still to come: up to ' + val(fp) + ' around <b>' + hm(new Date(fp.t)) + '</b>.'; }
+    show('<div class="wx-says">' + says + '</div><div id="wxPlot" class="wx-plot"></div><div class="wx-tip">' + (wind ? 'Each bar is the strongest ' + (m.key === 'gust' ? 'gust' : 'wind') + ' in that hour. ' : '') + 'Touch the chart to see any time.</div>');
+    var el = $('wxPlot');
+    if (pts.length < 2 && !wind) el.innerHTML = '<div class="empty-hint">The chart fills in as the station reports through the day.</div>';
+    else el.innerHTML = wxChart(pts, m, unit, day0, Math.max(300, el.clientWidth), Math.max(180, el.clientHeight), wind, m.mode === 'last' ? null : peak);
   }
+  function wxGo(back) { // look at another day
+    var w = state.wx; w.back = back; w.pick = null;
+    if (back && !(w.past && w.past.back === back && w.past.points)) {
+      var d = new Date(); d = new Date(d.getFullYear(), d.getMonth(), d.getDate() - back);
+      var ask = w.past = { back: back };
+      fetch('/api/weather/history/' + ymd(d).replace(/-/g, '')).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(function (j) { ask.points = j.points || []; }, function () { ask.failed = true; }).then(function () { if (state.sheetMode === 'wx' && state.wx === w && w.past === ask) renderWx(); });
+    }
+    renderWx();
+  }
+  function wxTouch(e) {
+    var c = e.target.closest && e.target.closest('.wx-chart'); if (!c || state.sheetMode !== 'wx') return;
+    var r = c.getBoundingClientRect(), L = +c.getAttribute('data-l'), R = +c.getAttribute('data-r');
+    state.wx.pick = Math.max(0, Math.min(0.9999, (e.clientX - r.left - L) / (r.width - L - R))); renderWx();
+  }
+  $('sheetBody').addEventListener('pointerdown', wxTouch);
+  $('sheetBody').addEventListener('pointermove', function (e) { if (e.buttons || e.pointerType === 'touch') wxTouch(e); });
+  window.addEventListener('resize', function () { if (state.sheetMode === 'wx' && state.wx.metric !== 'station') renderWx(); });
   $('weatherCard').addEventListener('click', function (e) {
     var t = e.target.closest('[data-wx]');
     if (t) openWeatherDetail(t.getAttribute('data-wx'));
@@ -2203,7 +2236,8 @@
   });
   $('sheetBody').addEventListener('click', function (e) {
     var b = e.target.closest('[data-wxm]');
-    if (b && state.sheetMode === 'wx') { state.wx.metric = b.getAttribute('data-wxm'); state.wx.stAt = 0; state.wx.lastHtml = null; renderWx(); }
+    if (b && state.sheetMode === 'wx') { state.wx.metric = b.getAttribute('data-wxm'); state.wx.stAt = 0; state.wx.lastHtml = null; state.wx.pick = null; renderWx(); }
+    if ((b = e.target.closest('[data-wxback]')) && state.sheetMode === 'wx') wxGo(+b.getAttribute('data-wxback'));
   });
 
   // Next events and the shopping count on the home page
