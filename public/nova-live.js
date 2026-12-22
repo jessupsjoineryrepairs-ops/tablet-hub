@@ -31,6 +31,8 @@
     lastAct = Date.now();
   }
 
+  var lastWhy = '';
+  function why() { return !window.WebSocket ? 'this browser can\'t do it' : Date.now() - failedAt <= coolMs ? 'resting for ' + Math.ceil((coolMs - (Date.now() - failedAt)) / 1000) + 's after: ' + (lastWhy || 'it didn\'t start') : ''; }
   function failed(ms) { failedAt = Date.now(); coolMs = ms; } // use the older path for this long, then try live again
 
   // Audio from before the connection opened (your request, if it was said in one breath) waits and goes first.
@@ -63,14 +65,14 @@
     // She's talking. Two loud blocks in a row is you talking over her: send those and what follows. Anything else is her own echo.
     var now = Date.now();
     if (pk > Math.max(BARGE_MIN, echo * BARGE_OVER)) over++; else { over = 0; echo += (pk - echo) * 0.2; }
-    if (over >= 2) bargeUntil = now + 1200;
+    if (over >= (plainMic ? 4 : 2)) bargeUntil = now + 1200;
     if (now < bargeUntil) { while (held.length) up(held.shift()); return up(pcm.buffer); }
     held.push(pcm.buffer); if (held.length > 3) held.shift();
     up(new ArrayBuffer(pcm.byteLength)); // silence, so Google's sense of time stays right
   }
 
   // For "What happened last time" in Settings → Assistant.
-  var heardNow = '', saidNow = '';
+  var plainMic = false, heardNow = '', saidNow = '';
   function tell() {
     if (window.HubVoice && HubVoice.note) { if (heardNow) HubVoice.note('Nova heard: "' + heardNow + '"'); if (saidNow) HubVoice.note('Nova said: "' + saidNow.trim() + '"'); }
     heardNow = saidNow = '';
@@ -87,6 +89,7 @@
     var mine = out; // a new conversation may start before this one's last words have finished
     setTimeout(function () { if (out === mine) { stopPlayback(); out = null; } try { if (mine) mine.close(); } catch (e) {} }, playing() ? Math.max(300, (nextAt - (out ? out.currentTime : 0)) * 1000 + 300) : 0);
     if (window.HubVoice && HubVoice.note) HubVoice.note('live ended: ' + why + (gotAny ? '' : ' (nothing happened)'));
+    if (!gotAny || /^error/.test(why)) lastWhy = why;
     if (cb.onEnd) cb.onEnd(why);
     // Ended without Nova hearing or saying anything, and not just because nobody spoke: hand over to the older path so the request isn't lost.
     if (!gotAny && !/^quiet|^stopped|^bye/.test(why) && !failHandled) { failHandled = true; if (Date.now() - failedAt > coolMs) failed(30000); if (cb.onFail) cb.onFail(why, words); }
@@ -102,6 +105,7 @@
     try { out.resume(); } catch (e) {}
     failHandled = false; active = true; ready = false; heardAny = false; gotAny = false; wakeAt = Date.now(); lastAct = Date.now(); nextAt = 0;
     waiting = []; held = []; over = 0; bargeUntil = 0; echo = 0.01;
+    plainMic = !!(HubVoice.diag && HubVoice.diag().micMode === 'plain'); if (plainMic) echo = 0.15; // no echo filter: her own voice comes back louder
     if (HubVoice.diag) { peak = HubVoice.diag().micPeak || 0.02; gain = Math.min(8, Math.max(1, 0.3 / Math.max(peak, 0.01))); }
     try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/nova/live'); } catch (e) { active = false; return false; }
     ws.binaryType = 'arraybuffer';
@@ -135,5 +139,5 @@
   window.NovaLive = { begin: begin, end: function () { end('stopped'); }, active: function () { return active; },
     // The wake word turned out to be something else (the TV, say): stop before she joins in.
     falseWake: function () { if (!active || playing() || Date.now() - wakeAt >= 5000) return false; end('stopped: not the wake word'); return true; },
-    ok: ok, playing: playing };
+    ok: ok, why: why, playing: playing };
 })();

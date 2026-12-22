@@ -241,6 +241,7 @@ test('typed and spoken questions get past retired, fussy and overloaded Gemini m
   asked.length = 0;
   await a._postGemini('K', body, 2000, 5000);
   assert.deepStrictEqual(asked, [['gemini-3.8-flash', null]], 'next time it goes straight to the one that works');
+  assert.strictEqual(await a.writeDown(Buffer.alloc(3200), 16000), 'Hello');
   a._refreshModels('K');
   await new Promise((r) => setTimeout(r, 100));
   assert.deepStrictEqual(store.load().assistant.geminiModels, ['gemini-9-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite']);

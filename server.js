@@ -808,8 +808,13 @@ const server = http.createServer(async (req, res) => {
       try {
         const chunks = []; let size = 0;
         await new Promise((ok, bad) => { req.on('data', (c) => { size += c.length; if (size > 2e6) { bad(new Error('Too big')); req.destroy(); } else chunks.push(c); }); req.on('end', ok); req.on('error', bad); });
-        const text = await voice.transcribe(Buffer.concat(chunks), new URL(req.url, 'http://x').searchParams.get('rate'));
-        return send(res, 200, { ok: true, text });
+        const q = new URL(req.url, 'http://x').searchParams, pcm = Buffer.concat(chunks), tried = [];
+        let text = '', err = null;
+        try { text = await voice.transcribe(pcm, q.get('rate')); tried.push('Deepgram ' + (text ? 'ok' : 'heard nothing')); } catch (e) { err = e; tried.push(e.message); }
+        // A request someone is waiting on: if Deepgram has nothing, Gemini listens to the same recording.
+        if (!text && q.get('cmd')) { try { text = await assistant.writeDown(pcm, Math.round(Number(q.get('rate'))) || 16000); err = null; tried.push('Gemini ' + (text ? 'ok' : 'heard nothing')); } catch (e) { tried.push('Gemini: ' + e.message.slice(0, 80)); } }
+        if (err) return send(res, 502, { ok: false, error: err.message, tried });
+        return send(res, 200, { ok: true, text, tried });
       } catch (e) { return send(res, 502, { ok: false, error: e.message }); }
     }
     if (p === '/api/voice/speak' && req.method === 'POST') {

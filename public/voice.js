@@ -27,6 +27,37 @@
   var watch = null, tapFn = null, liveCheck = null;
   var QUIET_MS = 650; // this much quiet ends a command
 
+  // Some tablets' own noise filter wipes out speech from across the room. When request after request comes back with no words,
+  // the microphone is switched to its unfiltered setting (and back again if that is no better). Remembered on this tablet.
+  function saved(k, v) { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) {} return null; }
+  function micMode() { return saved('hubMicMode') === 'plain' ? 'plain' : 'filtered'; }
+  var misses = 0, empties = 0, lastClip = null, tapped = []; // tapped: what the live conversation got
+  function requestMissed() {
+    empties = 0; mode = 'idle'; setState('listening');
+    if (++misses >= 2) {
+      misses = 0;
+      saved('hubMicMode', micMode() === 'plain' ? 'filtered' : 'plain');
+      note('microphone switched to its ' + micMode() + ' setting');
+      var o = cb; setTimeout(function () { if (!started || tapFn) return; stop(); start(o).catch(function () {}); }, 4000);
+    }
+    if (cb.onNothing) cb.onNothing();
+  }
+  // What the last request sounded like to Nova, for the "Hear it" button. False if there's nothing yet.
+  function playLast() {
+    if (tapped.length) {
+      var all = new Int16Array(tapped.length * BLK), top = 0.003, k = 0;
+      tapped.forEach(function (t) { for (var i = 0; i < t.length; i++) top = Math.max(top, Math.abs(t[i])); });
+      tapped.forEach(function (t) { for (var i = 0; i < t.length && k < all.length; i++) all[k++] = t[i] / top * 27000; });
+      lastClip = { pcm: all, rate: sampleRate }; tapped = [];
+    }
+    if (!lastClip) return false;
+    var AC = window.AudioContext || window.webkitAudioContext, c = new AC(), n = lastClip.pcm.length, b = c.createBuffer(1, n, lastClip.rate), d = b.getChannelData(0), s = c.createBufferSource();
+    for (var i = 0; i < n; i++) d[i] = lastClip.pcm[i] / 32768;
+    muteFor(n / lastClip.rate * 1000 + 500);
+    s.buffer = b; s.connect(c.destination); s.onended = function () { try { c.close(); } catch (e) {} }; s.start();
+    return true;
+  }
+
   function setState(s, extra) {
     st.state = s;
     if (extra) for (var k in extra) st[k] = extra[k];
@@ -38,7 +69,7 @@
     return { log: evlog.slice(), at: Date.now(), state: st.state, error: st.error || null, heard: st.heard || null, wakeInfo: st.wakeInfo || null, mode: mode,
       probes: st.probes || 0, vadFloor: Math.round(vad.floor * 1000) / 1000, rate: sampleRate, ctx: ctx && ctx.state, blocks: blocks, lastBlockAgoMs: lastBlockAt ? Date.now() - lastBlockAt : null,
       micPeak: Math.round(agc.peak * 1000) / 1000, gain: Math.round(agc.gain * 10) / 10, sens: sens(), cloud: !!(cfg && cfg.cloud), cloudOk: cloudOk,
-      pico: !!pico, wakeRec: !!wakeRec, mic: micKind, paused: !!paused, ua: navigator.userAgent.slice(0, 120) };
+      pico: !!pico, wakeRec: !!wakeRec, mic: micKind, micMode: micMode(), paused: !!paused, ua: navigator.userAgent.slice(0, 120) };
   }
   function status() { return { state: st.state, error: st.error, heard: st.heard, mode: mode, wakeInfo: st.wakeInfo }; }
 
@@ -112,7 +143,7 @@
     }).then(function (m) {
       model = m;
       if (model.setLogLevel) model.setLogLevel(-1);
-      return navigator.mediaDevices.getUserMedia({ video: false, audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+      return navigator.mediaDevices.getUserMedia({ video: false, audio: micMode() === 'plain' ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } : { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
     }).then(function (s) {
       stream = s;
       var AC = window.AudioContext || window.webkitAudioContext;
@@ -123,6 +154,7 @@
       // Each block of microphone audio (its own copy, which this function may change).
       var onBlock = function (copy) {
         lastBlockAt = Date.now(); blocks++;
+        if (tapFn && tapped.length * BLK < BUFFER_SECONDS * sampleRate) tapped.push(new Float32Array(copy));
         if (tapFn) { try { tapFn(new Float32Array(copy), sampleRate); } catch (e) {} return; } // live conversation: the microphone goes to Nova instead
         if (paused || Date.now() < muteUntil || !grammarRec) return;
         // Make it very sensitive: lift quiet speech to a good level (the louder the room, the less lift). Fast to turn down, slow to turn up.
@@ -254,7 +286,7 @@
           // Live conversation starts at once; meanwhile the cloud listens to the same moment and calls it off if it was plainly something else.
           if (!mid && liveFast() && lvl <= 2 && cfg.cloud && cloudOk) confirmWake(function () {}, function (ct) { if (plainlyNot(ct) && cb.onFalseWake) { note('false wake, heard "' + ct + '"'); cb.onFalseWake(); } });
           lastWakeAt = Date.now();
-          mode = 'wake'; modeUntil = lastWakeAt + FOLLOW_MS;
+          mode = 'wake'; modeUntil = lastWakeAt + FOLLOW_MS; empties = 0;
           if (cb.onWake) cb.onWake(mid ? { before: 1.8 + (lastWakeAt - from) / 1000 } : undefined);
           setState('heard', {});
         };
@@ -355,6 +387,8 @@
   function commandAudio(secs) {
     if (cmdBusy || pending || !cfg || !cfg.cloud || !cloudOk || paused || Date.now() < muteUntil) return;
     cmdBusy = true;
+    // Everything since she woke, not just the loudest bit: short scraps often come back with no words at all.
+    secs = Math.min(BUFFER_SECONDS, Math.max(secs, mode === 'wake' ? (Date.now() - lastWakeAt) / 1000 + 1.5 : secs));
     var n = Math.min(totalSamples, Math.floor(sampleRate * secs)), from = totalSamples - n, parts = [];
     for (var c = 0; c < chunks.length; c++) {
       var ch = chunks[c], a = Math.max(from, ch.at), b = Math.min(totalSamples, ch.at + ch.data.length);
@@ -364,17 +398,22 @@
     var pk2 = 0.003; parts.forEach(function (p) { for (var i = 0; i < p.length; i++) { var a2 = p[i] < 0 ? -p[i] : p[i]; if (a2 > pk2) pk2 = a2; } });
     var nm = Math.min(80, 0.85 / pk2); // quiet speech makes the cloud return nothing, so bring the clip up to a good level
     parts.forEach(function (p) { for (var i = 0; i < p.length && off < n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i] * nm)); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
+    lastClip = { pcm: pcm, rate: sampleRate }; tapped = [];
+    var about = ' (' + (n / sampleRate).toFixed(1) + 's, level ' + pk2.toFixed(3) + ', ' + micMode() + ' mic';
     var wasMode = mode;
     setState('thinking');
     var fin = function () { cmdBusy = false; };
-    fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
+    fetch('/api/voice/transcribe?cmd=1&rate=' + sampleRate, { method: 'POST', body: pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
       fin();
+      about += (j.tried ? '; ' + j.tried.join(', ') : '') + ')';
       if (pending || mode !== wasMode) return; // the offline recogniser already handled it
-      if (!j.ok) { setState('listening'); return; }
+      if (!j.ok) { note('could not write it down: ' + j.error + about); setState('listening'); return; }
       var t = words(j.text);
-      st.wakeInfo = 'Command heard: "' + t + '"'; note('command heard: "' + t + '"');
-      if (!t) { mode = 'wake'; setState('heard'); return; }
+      st.wakeInfo = 'Command heard: "' + t + '"'; note('command heard: "' + t + '"' + about);
+      if (!t) { empties++; if (empties >= 3 || (empties === 2 && Date.now() - lastWakeAt > 5000)) return requestMissed(); mode = 'wake'; setState('heard'); return; }
+      empties = 0; misses = 0;
       var rest = afterWake(t);
+      if (wasMode === 'wake' && rest === '') { mode = 'wake'; modeUntil = Date.now() + FOLLOW_MS; setState('heard'); return; } // only her name so far: the request is still coming
       mode = 'idle';
       deliver(rest !== null ? rest : t.replace(/^(?:hey|hay|hi|hello|okay|ok)\s+(?:nova|novo|nover)\s*/, ''));
     }, function () { fin(); setState('listening'); });
@@ -608,7 +647,7 @@
     mode = 'idle'; pending = null; clearTimeout(pendingTimer);
     var want = Math.round((preSeconds || 0) * sampleRate), have = 0, i, pre = [];
     for (i = chunks.length - 1; i >= 0 && have < want; i--) { pre.unshift(chunks[i].data); have += chunks[i].data.length; }
-    tapFn = fn;
+    tapFn = fn; tapped = [];
     pre.forEach(function (b) { try { fn(b, sampleRate, true); } catch (e) {} });
     note('live: mic handed to Nova');
     setState('thinking');
@@ -630,7 +669,7 @@
   }
 
   window.HubVoice = {
-    diag: diag, note: note, setLiveCheck: function (f) { liveCheck = f; }, tapStart: tapStart, tapStop: tapStop, listenNow: listenNow, start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
+    diag: diag, playLast: playLast, note: note, setLiveCheck: function (f) { liveCheck = f; }, tapStart: tapStart, tapStop: tapStop, listenNow: listenNow, start: start, stop: stop, refresh: refresh, status: status, expectAnswer: expectAnswer, muteFor: muteFor,
     pause: function (p) { paused = !!p; clearTimeout(pauseT); if (paused) pauseT = setTimeout(function () { paused = false; }, 4 * 60000); }, // never stay deaf if something forgets to un-pause
     // For testing without a microphone: feed text as if it had been heard.
     _feed: function (text, final) { if (!cfg) cfg = { name: 'Nova', words: [] }; onText(text, final !== false, null); },

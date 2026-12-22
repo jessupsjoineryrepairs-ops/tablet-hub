@@ -6,19 +6,20 @@ const path = require('path');
 const vm = require('vm');
 
 // The wall's listener (public/voice.js) with a pretend microphone, recogniser and cloud.
-async function listener(sens, cloudText, cloud = true) {
-  const h = { wakes: [], falses: 0, recs: [], calls: 0 };
+async function listener(sens, cloudText, cloud = true, live = true, store = {}) {
+  const h = { urls: [], sizes: [], commands: [], nothing: 0, mics: [], store, wakes: [], falses: 0, recs: [], calls: 0 };
   class Rec { constructor(rate, list) { this.list = list; this.on_ = {}; h.recs.push(this); } setWords() {} on(k, f) { this.on_[k] = f; } remove() {} acceptWaveformFloat() {} retrieveFinalResult() {} }
   const win = {
     Vosk: { createModel: async () => ({ KaldiRecognizer: Rec, terminate() {} }) },
     AudioContext: class { constructor() { this.sampleRate = 16000; this.state = 'running'; } createMediaStreamSource() { return { connect() {} }; } createScriptProcessor() { h.sp = { connect() {}, disconnect() {} }; return h.sp; } },
   };
   const ctx = { window: win, location: { origin: 'http://x', host: 'x' }, console, setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {}, Date, Math, JSON, Float32Array, Int16Array, Promise,
-    navigator: { userAgent: 'test', mediaDevices: { getUserMedia: async () => ({ getTracks: () => [] }) } }, document: { addEventListener() {} },
-    fetch: async (u) => ({ json: async () => { if (u.includes('vocab')) return { name: 'Nova', words: ['lights'], sens, cloud, aliases: [] }; h.calls++; return { ok: true, text: cloudText }; } }) };
+    navigator: { userAgent: 'test', mediaDevices: { getUserMedia: async (c) => { h.mics.push(c.audio.noiseSuppression); return { getTracks: () => [] }; } } }, document: { addEventListener() {} }, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } },
+    fetch: async (u, o) => ({ json: async () => { if (u.includes('cmd=1')) { h.sizes.push(o.body.byteLength / 32000); return { ok: true, text: h.said || '', tried: ['Deepgram heard nothing'] }; } if (u.includes('vocab')) return { name: 'Nova', words: ['lights'], sens, cloud, aliases: [] }; h.calls++; return { ok: true, text: cloudText }; } }) };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'voice.js'), 'utf8'), ctx);
-  win.HubVoice.setLiveCheck(() => true);
-  await win.HubVoice.start({ onWake: (w) => { h.wakes.push(w); win.HubVoice.tapStart(() => {}, 1); }, onFalseWake: () => h.falses++, onCommand() {} });
+  win.HubVoice.setLiveCheck(() => live);
+  await win.HubVoice.start({ onWake: (w) => { h.wakes.push(w); if (live) win.HubVoice.tapStart(() => {}, 1); }, onFalseWake: () => h.falses++, onCommand: (t) => h.commands.push(t), onNothing: () => h.nothing++ });
+  h.voice = win.HubVoice;
   h.block = (level) => h.sp.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(2048).fill(level) } });
   for (let i = 0; i < 20; i++) h.block(0.001);
   h.ear = h.recs[1].on_; // the one that only listens for the wake phrase
@@ -73,4 +74,26 @@ test('wake: in the middle of talking the cloud must agree first, so "no night" s
     await new Promise((r) => setTimeout(r, 600));
     assert.strictEqual(h.wakes.length, wakes, JSON.stringify(said));
   }
+});
+
+test('request: the whole thing since the wake word is sent, and silence is owned up to and fixed', async () => {
+  const store = {};
+  const h = await listener(2, 'hey nova', true, false, store);
+  const say = async (words) => { h.said = words; for (let i = 0; i < 6; i++) h.block(0.2); for (let i = 0; i < 4; i++) h.block(0.0005); await settle(); };
+  const wake = async () => { h.partial('hey nova'); h.partial('hey nova'); await new Promise((r) => setTimeout(r, 600)); };
+  await wake(); assert.strictEqual(h.wakes.length, 1);
+  await say('hey nova'); assert.deepStrictEqual(h.commands, [], 'only her name: keep listening');
+  await new Promise((r) => setTimeout(r, 1200));
+  await say('hey nova play christmas carols on spotify');
+  assert.deepStrictEqual(h.commands, ['play christmas carols on spotify']);
+  assert.ok(h.sizes[1] > 2.6, 'everything since she woke, not just the last bit: ' + h.sizes[1]);
+  for (let n = 1; n <= 2; n++) {
+    await new Promise((r) => setTimeout(r, 1600));
+    await wake(); await say(''); await say(''); await say('');
+    assert.strictEqual(h.nothing, n, 'she says so');
+  }
+  assert.strictEqual(store.hubMicMode, 'plain', 'twice in a row: try the microphone without its noise filter');
+  assert.match(h.voice.diag().log.join('|'), /command heard: "" \(\d.*filtered mic; Deepgram heard nothing\)/);
+  const again = await listener(2, 'hey nova', true, false, store);
+  assert.deepStrictEqual([h.mics[0], again.mics[0]], [true, false]);
 });
