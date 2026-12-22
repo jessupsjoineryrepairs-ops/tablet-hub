@@ -724,18 +724,19 @@ input.search { width: 100%; box-sizing: border-box; margin: 8px 0; }
   .mail-list { flex-basis: 100%; }
   .mail-view .back { display: inline-block; }
 }
-.mail-banner { position: fixed; top: 84px; right: 18px; z-index: 95; width: min(420px, 92vw); display: flex; gap: 14px; align-items: center; background: rgba(255,255,255,.97); color: #18212b; padding: 16px 18px; border-radius: 22px; box-shadow: 0 14px 40px rgba(0,0,0,.45); border-left: 8px solid var(--brand); cursor: pointer; animation: mailIn .35s ease-out; }
-.mail-banner .mb-ic { flex: 0 0 44px; height: 44px; border-radius: 50%; background: var(--brand); display: flex; align-items: center; justify-content: center; }
-.mail-banner .mb-ic svg { width: 26px; height: 26px; fill: #fff; }
-.mail-banner .mb-txt { flex: 1; min-width: 0; }
-.mail-banner b { display: block; font-size: 18px; }
-.mail-banner .mb-from { font-size: 16px; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mail-banner .mb-subj { font-size: 15px; color: #4a5866; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mail-banner .mb-x { flex: 0 0 40px; height: 40px; border: 0; border-radius: 50%; background: rgba(0,0,0,.08); font-size: 24px; color: #18212b; }
-body.night .mail-banner { background: rgba(16,20,52,.96); color: #fff; border: 1px solid var(--fx-border); border-left: 8px solid #5bb4ec; }
-body.night .mail-banner .mb-subj { color: #b9c6d6; }
-body.night .mail-banner .mb-x { background: rgba(255,255,255,.15); color: #fff; }
-.mail-banner.hidden { display: none; }
+.notice-cards { position: fixed; top: calc(16px + var(--sat, 0px)); left: 50%; width: min(760px, calc(100vw - 24px)); transform: translateX(-50%); z-index: 95; display: flex; flex-direction: column; gap: 12px; pointer-events: none; }
+.ncard-top { position: relative; overflow: hidden; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; display: flex; gap: 22px; align-items: center; min-height: 132px; box-sizing: border-box; padding: 22px 28px 26px 24px; border-radius: 30px; color: #fff;
+  background: radial-gradient(120% 160% at 0% 0%, rgba(124,104,255,.5), transparent 60%), linear-gradient(160deg, #1d2258, #0b0f30); border: 1px solid rgba(160,150,255,.5); box-shadow: 0 18px 50px rgba(0,0,0,.55), 0 0 44px rgba(109,94,240,.5); animation: ntin .4s cubic-bezier(.2,1.2,.4,1); }
+@keyframes ntin { from { transform: translateY(-180px); opacity: 0; } }
+.nt-ic { flex: none; width: 76px; height: 76px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #8f7fff, #5b8cff); box-shadow: 0 0 26px rgba(139,124,255,.7); } .nt-ic svg { width: 40px; height: 40px; fill: #fff; }
+.nt-txt { flex: 1; min-width: 0; } .nt-txt > * { display: block; } .nt-txt b { font-size: 30px; line-height: 1.2; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.nt-sub { font-size: 17px; font-weight: 600; color: #b9b2ff; margin-top: 2px; }
+.nt-body { font-size: 21px; line-height: 1.35; margin-top: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .nt-body:empty { display: none; }
+.nt-hint { font-size: 15px; color: #c3c8ea; margin-top: 6px; }
+.ncard-top.open { align-items: flex-start; } .ncard-top.open .nt-body { white-space: normal; overflow-wrap: anywhere; font-size: 26px; max-height: 55vh; overflow-y: auto; }
+.nt-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 5px; background: linear-gradient(90deg, #5cc8ff, #8b7cff, #c77dff); transform-origin: left; }
+@keyframes ntbar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+@media (max-width: 600px) { .ncard-top { min-height: 0; gap: 14px; padding: 16px 16px 20px; border-radius: 24px; } .nt-ic { width: 52px; height: 52px; } .nt-ic svg { width: 28px; height: 28px; } .nt-txt b { font-size: 21px; } .nt-body { font-size: 17px; } .ncard-top.open .nt-body { font-size: 20px; } }
 
 /* ---- Weather detail ---- */
 .weather-card [data-wx] { cursor: pointer; }

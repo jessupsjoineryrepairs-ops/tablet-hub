@@ -42,9 +42,9 @@ on the hub.
 
 ### Messages from your phone on the hub
 
-When a text, WhatsApp, Messenger message or call comes in on your phone, the hub shows who it's from for 30 seconds.
-By default it shows only the sender ("Message from Mum · WhatsApp"), never the message, because everyone in the house
-can see the wall. Settings ⚙ → **Phone** lets you show the message too, or nothing, and *Quiet at night* hides them during
+When a text, WhatsApp, Messenger message or call comes in on your phone, a big card at the top of the hub shows who it's from
+for 10 seconds. Tap it to read the message, or swipe it away. Until it's tapped it shows only the sender ("Message from Mum · WhatsApp"),
+because everyone in the house can see the wall. Settings ⚙ → **Phone** lets you show the message too, or nothing, and *Quiet at night* hides them during
 the night dimming hours. Nothing is saved: the hub forgets them after two hours.
 
 **The Home app on the tablet:** the same app shows the hub full screen on the tablet itself, and opens the real YouTube, Spotify, Google,

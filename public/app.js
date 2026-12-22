@@ -3516,41 +3516,75 @@
     }, function (er) { toast(er.message, true); });
   }
   document.addEventListener('click', function (e) { if (e.target.closest('[data-g-signin]')) googleSignIn(); });
-  var mailBannerTimer;
+  // Cards that drop in at the top for new emails, messages and calls: swipe one away, tap it to read it, or it goes by itself.
+  var CARD_MS = 10000, READ_MS = 60000;
+  function noticeCard(o) { // { key, icon, title, sub, text, hint, tap(card) }
+    var box = $('noticeCards'), c = document.createElement('div'), timer = 0, drag = null, moved = false;
+    Array.prototype.slice.call(box.children).forEach(function (x) { if (x.getAttribute('data-key') === o.key) x.remove(); }); // the newest from the same person replaces the last
+    c.className = 'ncard-top'; c.setAttribute('data-key', o.key);
+    c.innerHTML = '<span class="nt-ic"><svg viewBox="0 0 24 24">' + o.icon + '</svg></span><span class="nt-txt"><b>' + esc(o.title) + '</b>' + (o.sub ? '<span class="nt-sub">' + esc(o.sub) + '</span>' : '') +
+      '<span class="nt-body">' + esc(o.text || '') + '</span>' + (o.hint ? '<span class="nt-hint">' + esc(o.hint) + '</span>' : '') + '</span><i class="nt-bar"></i>';
+    c.gone = function (dx, dy) {
+      clearTimeout(timer); if (c.leaving) return; c.leaving = true;
+      c.style.transition = 'transform .25s ease-in, opacity .25s'; c.style.transform = 'translate(' + (dx || 0) + 'px,' + (dx ? 0 : dy || -160) + 'px)'; c.style.opacity = '0';
+      setTimeout(function () { c.remove(); }, 260);
+    };
+    c.stay = function (ms) {
+      clearTimeout(timer); timer = setTimeout(c.gone, ms);
+      var bar = c.querySelector('.nt-bar'); bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = 'ntbar ' + ms + 'ms linear forwards';
+    };
+    c.read = function (text) { c.classList.add('open'); c.querySelector('.nt-body').textContent = text; var h = c.querySelector('.nt-hint'); if (h) h.textContent = 'Tap or swipe to close'; c.stay(READ_MS); };
+    c.addEventListener('pointerdown', function (e) { if (c.leaving) return; drag = { x: e.clientX, y: e.clientY }; moved = false; try { c.setPointerCapture(e.pointerId); } catch (er) {} });
+    c.addEventListener('pointermove', function (e) {
+      if (!drag || c.leaving) return;
+      var dx = e.clientX - drag.x, dy = Math.min(0, e.clientY - drag.y);
+      if (!moved && Math.abs(dx) < 10 && dy > -10) return;
+      moved = true; c.style.transition = 'none';
+      if (Math.abs(dx) > -dy) { c.style.transform = 'translateX(' + dx + 'px)'; c.style.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / 500)); }
+      else { c.style.transform = 'translateY(' + dy + 'px)'; c.style.opacity = '1'; }
+    });
+    var up = function (e) {
+      if (!drag || c.leaving) return;
+      var dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = null;
+      if (!moved) { if (e.type === 'pointerup') { if (c.classList.contains('open')) c.gone(); else o.tap(c); } return; }
+      if (e.type === 'pointerup' && Math.abs(dx) > 90 && Math.abs(dx) > -dy) return c.gone(dx > 0 ? window.innerWidth : -window.innerWidth);
+      if (e.type === 'pointerup' && dy < -40) return c.gone();
+      c.style.transition = 'transform .2s, opacity .2s'; c.style.transform = ''; c.style.opacity = '';
+    };
+    c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
+    ['touchstart', 'touchmove', 'touchend'].forEach(function (n) { c.addEventListener(n, function (e) { e.stopPropagation(); }, { passive: true }); }); // the page underneath must not swipe too
+    box.insertBefore(c, box.firstChild);
+    while (box.children.length > 3) box.lastChild.remove();
+    c.stay(CARD_MS);
+    try { chirp(); } catch (e) {}
+  }
   function mailBanner(list) {
     if (!list || !list.length) return;
-    var f = list[0], b = $('mailBanner');
-    b.innerHTML = '<span class="mb-ic"><svg viewBox="0 0 24 24"><path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"/></svg></span>' +
-      '<span class="mb-txt"><b>' + (f.count > 1 ? f.count + ' new emails' : 'New email') + '</b><span class="mb-from">' + esc(f.from) + '</span><span class="mb-subj">' + esc(f.subject) + '</span></span><button class="mb-x" data-mb-x aria-label="Dismiss">×</button>';
-    b.className = 'mail-banner';
-    b.onclick = function (e) { b.className = 'mail-banner hidden'; if (!e.target.closest('[data-mb-x]')) openMail(f.id); };
-    try { chirp(); } catch (e) {}
-    clearTimeout(mailBannerTimer);
-    mailBannerTimer = setTimeout(function () { b.className = 'mail-banner hidden'; }, 30000);
+    var f = list[0];
+    noticeCard({ key: 'mail', icon: '<path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"/>',
+      title: f.from || 'New email', sub: f.count > 1 ? f.count + ' new emails' : 'New email', text: f.subject, hint: 'Tap to read',
+      tap: function (c) { c.gone(); tfPick = null; hideTimers((state.timers || []).map(function (t) { return t.id; })); renderTimers(); openMail(f.id); } }); // a full-screen timer would cover the email
   }
 
   // A message or call on Daniel's phone, sent by the hub phone app (core/phone.js). Shows the sender only, unless Settings → Phone
-  // says to show the text. Not shown on the phone itself (it already has the notification).
-  var phoneBannerTimer;
+  // says to show the text; a tap asks the hub for the words. Not shown on the phone itself (it already has the notification).
   function phoneBanner(n) {
-    if (!n || window.HubApp) return;
-    var b = $('mailBanner'), call = n.kind === 'call';
-    var icon = call ? '<path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/>'
-      : '<path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/>';
-    b.innerHTML = '<span class="mb-ic"><svg viewBox="0 0 24 24">' + icon + '</svg></span>' +
-      '<span class="mb-txt"><b>' + (call ? 'Call from ' : 'Message from ') + esc(n.from) + '</b>' + (n.app ? '<span class="mb-from">' + esc(n.app) + '</span>' : '') +
-      (n.text ? '<span class="mb-subj">' + esc(n.text) + '</span>' : '') + '</span><button class="mb-x" data-mb-x aria-label="Dismiss">×</button>';
-    b.className = 'mail-banner';
-    b.onclick = function () { b.className = 'mail-banner hidden'; };
-    try { chirp(); } catch (e) {}
-    clearTimeout(phoneBannerTimer); clearTimeout(mailBannerTimer);
-    phoneBannerTimer = setTimeout(function () { b.className = 'mail-banner hidden'; }, call ? 45000 : 30000);
+    if (!n || (window.HubApp && !isWall())) return;
+    var call = n.kind === 'call';
+    noticeCard({ key: (call ? 'call ' : 'msg ') + n.from + ' ' + (n.app || ''),
+      icon: call ? '<path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/>'
+        : '<path d="M20 2H4a2 2 0 0 0-2 2v18l4-4h14a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2z"/>',
+      title: n.from, sub: (call ? 'Calling' : 'New message') + (n.app ? ' · ' + n.app : ''), text: n.text, hint: n.canRead ? 'Tap to read' : '',
+      tap: function (c) {
+        if (!n.canRead) return c.gone();
+        api('POST', '/api/phone/read', { id: n.id }).then(function (m) { if (!c.leaving) c.read(m.text); }, function () { c.gone(); toast('That message has gone. It\'s still on your phone.'); });
+      } });
   }
   EXTRA_SET.phone = function () {
     var P = state.phone || { show: 'sender', nightOff: true, recent: [] };
-    var h = '<h3>Messages from your phone</h3><div class="sub">When a text, WhatsApp, Messenger message or call comes in on your phone, the hub shows who it\'s from for 30 seconds. ' +
+    var h = '<h3>Messages from your phone</h3><div class="sub">When a text, WhatsApp, Messenger message or call comes in on your phone, a card at the top of the hub shows who it\'s from for 10 seconds. Tap it to read the message, or swipe it away. ' +
       'Nothing is saved: the hub forgets them after two hours.</div>' +
-      '<label>On the wall show<select id="phoneShow">' + [['sender', 'Who it\'s from only'], ['text', 'Who it\'s from and the message'], ['off', 'Nothing (off)']].map(function (o) { return '<option value="' + o[0] + '"' + (P.show === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+      '<label>On the wall show<select id="phoneShow">' + [['sender', 'Who it\'s from (tap to read)'], ['text', 'Who it\'s from and the message'], ['off', 'Nothing (off)']].map(function (o) { return '<option value="' + o[0] + '"' + (P.show === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
       '<label class="check-inline"><input id="phoneNight" type="checkbox"' + (P.nightOff !== false ? ' checked' : '') + '> Quiet at night (during the night dimming hours)</label>';
     if (window.HubApp && HubApp.noticeAccess) {
       var on = false; try { on = !!HubApp.noticeAccess(); } catch (e) {}
