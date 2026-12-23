@@ -220,3 +220,14 @@ test('Christmas carols are music, however "play" and "Spotify" were heard', asyn
   await tool('Christmas Fi', 'spotify'); await tool('Lo Fi', 'spotify'); await tool('Christmas Carols Spoti Fi'); await tool('Fix You', 'spotify'); await tool('how to fi', 'youtube');
   assert.deepStrictEqual(seen, ['Christmas songs', 'Lo Fi', 'Christmas Carols', 'Fix You', 'how to fi']);
 });
+
+test('no word of a song\'s name goes missing', () => {
+  const { match, fullQuery } = require('../core/media');
+  for (const t of ['play jingle bells on spotify', 'play bells on spotify', 'play single bells on spotify', 'play jungle bells', 'hey nova play the bells on spotify']) assert.strictEqual(match(t).query, 'jingle bells', t);
+  for (const [t, q] of [['play silver bells on spotify', 'silver bells'], ['play jingle bell rock on spotify', 'jingle bell rock'], ['play hells bells on spotify', 'hells bells']]) assert.strictEqual(match(t).query, q);
+  assert.strictEqual(fullQuery('Bells', 'play jingle bells on spotify'), 'jingle bells');
+  assert.strictEqual(fullQuery('Shake It', 'can you play shake it off by taylor swift on spotify'), 'shake it off by taylor swift');
+  assert.strictEqual(fullQuery('Taylor Swift', 'who sings shake it off'), 'Taylor Swift', 'not a request in so many words: hers');
+  assert.strictEqual(fullQuery('Mariah Carey', 'play that christmas song everyone hates'), 'Mariah Carey', 'she worked it out: hers');
+  assert.strictEqual(fullQuery('carols', 'play carols and then turn on the tree'), 'carols');
+});

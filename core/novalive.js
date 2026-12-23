@@ -33,6 +33,7 @@ You are in a live voice conversation, speaking out loud. These rules replace the
 - Never read out ids, lists, markdown or symbols. Use New Zealand English, and don't tack on "anything else?" at the end.
 - The audio starts with your name being called. That only wakes you up: it is not a greeting or a question. If it is all you hear, say nothing and wait for the request. Never introduce yourself, make small talk or ask to get to know anyone unless they start that kind of chat.
 - If it's clearly the TV, music or people talking to each other and not to you, say nothing and call end_conversation.
+- Answer straight away from what you know. Use ask_web only for things that change (news, scores, opening hours, prices), and say a few words first, such as "Let me look", so nobody waits in silence.
 - Do the action first, then say what you did in a few words. Don't ask permission for ordinary things.
 - Some actions need the person's yes first. If a tool result says it needs confirmation, ask that question out loud, and only when they say yes call the same tool again with the same arguments.
 - When they say thanks, goodbye or that's all, say a very short goodbye and call end_conversation.
@@ -156,10 +157,11 @@ async function handle(client, assistant, voice) {
   const release = () => { clearTimeout(holdTimer); const h = held; held = null; if (h) h.forEach((f) => f()); };
   const drop = () => { clearTimeout(holdTimer); held = null; };
   const speakUp = (f) => {
-    if (heard && !onlyName(heard)) { release(); return f(); }
+    if (asked || (heard && !onlyName(heard))) { release(); return f(); } // (the written words can come long after the answer is ready: the tablet knows sooner that more than her name was said)
     if (!held) { if (!heard && spoke) return f(); held = []; if (!heard) holdTimer = setTimeout(() => { if (!heard) { spoke = true; release(); } }, 600); }
     held.push(f);
   };
+  let asked = false; // the tablet heard someone talking after her name
   let spoke = false; // this turn is already being heard
   let up = null, ready = false, closed = false, endAfterTurn = false, heard = '', said = '';
   const approved = new Map(); // tool + args -> time the person was asked
@@ -197,6 +199,7 @@ async function handle(client, assistant, voice) {
     let m = null;
     try { m = JSON.parse(String(data)); } catch (e) { return; }
     if (m.type === 'end') finish();
+    if (m.type === 'spoke') { asked = true; if (ready) release(); }
     if (m.type === 'text' && m.text && ready) toUp({ realtimeInput: { text: String(m.text).slice(0, 500) } });
   });
   client.on('close', () => { clearTimeout(sessionTimer); finish(); });
@@ -214,6 +217,12 @@ async function handle(client, assistant, voice) {
         for (let i = 0; i < 8 && half(); i++) await new Promise((r) => setTimeout(r, 50)); // the written words can be a moment behind
         const music = require('./media').match(afterName(heard) || heard);
         if (music && music.kind === 'play' && /\b(?:play|spotify|music|songs?|carols?)\b/i.test(heard) && !/ (?:and|then) /.test(music.query)) { log('music was asked for, not ' + fc.name); return respond({ error: 'They asked for music, not a device. Nothing was switched. Call play_media with query "' + music.query + '"' + (music.service ? ' and service ' + music.service : '') + '.' }); }
+      }
+      if (fc.name === 'play_media' && input.query) {
+        const M = require('./media'), whole = () => { const m = M.match(afterName(heard) || heard); return m && m.kind === 'play'; };
+        for (let i = 0; i < 8 && !whole(); i++) await new Promise((r) => setTimeout(r, 50)); // the written words can be a moment behind
+        const q = M.fullQuery(input.query, afterName(heard) || heard);
+        if (q !== input.query) { log('"' + input.query + '" was short for "' + q + '"'); input.query = q; }
       }
       const reason = assistant._needsConfirm(fc.name, input);
       if (reason) {
@@ -304,22 +313,26 @@ async function handle(client, assistant, voice) {
     missed(queue, voice, assistant).then((t) => { if (t && voice.knows(t)) giveUp('Gemini live was slow to start (tried ' + tried.join(', ') + ')', t); });
   }, START_MS()).unref();
 
-  function connect(model, bare) {
+  // plain: how much is left out for a model that won't have it. 0 nothing, 1 the thinking setting, 2 everything but the basics. Remembered.
+  function connect(model, plain) {
+    const manners = store.load().assistant.liveManners || {}, again = plain != null;
+    if (!again) plain = manners[model] || 0;
+    const bare = plain > 1;
     if (!tried.includes(model)) tried.push(model);
-    log('starting ' + model + (bare ? ' again, basics only' : ''));
+    log('starting ' + model + (again ? ' again, ' + (bare ? 'basics only' : 'without the thinking setting') : ''));
     const sock = new WebSocket(url, { handshakeTimeout: 12000, perMessageDeflate: false });
     starting.set(sock, model);
     sock.on('open', () => {
       sock.send(JSON.stringify({ setup: Object.assign({
         model: 'models/' + model,
-        generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceName() } } } },
+        generationConfig: Object.assign({ responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceName() } } } }, plain ? {} : { thinkingConfig: G.thinking(model, true) }), // no pondering before she speaks: someone is standing there
         systemInstruction: { parts: [{ text: system }] },
         tools: [{ functionDeclarations: decl }],
         inputAudioTranscription: {},
         outputAudioTranscription: {},
       }, bare ? {} : {
-        // Hear the start of a sentence quickly, but let people pause for breath without being cut off.
-        realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_LOW', prefixPaddingMs: 200, silenceDurationMs: 600 } },
+        // Hear the start and the end of a sentence quickly. A pause for breath (0.6 s) doesn't cut anyone off.
+        realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH', prefixPaddingMs: 200, silenceDurationMs: 600 } },
         contextWindowCompression: { slidingWindow: {} },
       }) }));
     });
@@ -336,6 +349,7 @@ async function handle(client, assistant, voice) {
         starting.delete(sock); dropOthers(sock);
         note(null);
         const as = store.load().assistant; if (as && as.liveGood !== model) { as.liveGood = model; store.save(); }
+        if (as && plain && (as.liveManners || {})[model] !== plain) { as.liveManners = Object.assign({}, as.liveManners, { [model]: plain }); store.save(); }
         send({ type: 'ready', model });
         kept = queue.slice(); watchFor(model);
         for (const q of queue.splice(0)) toUp({ realtimeInput: { audio: { data: Buffer.from(q).toString('base64'), mimeType: 'audio/pcm;rate=16000' } } });
@@ -361,7 +375,7 @@ async function handle(client, assistant, voice) {
       }
       if (sc.inputTranscription && sc.inputTranscription.text) { heard += sc.inputTranscription.text; heardAt = Date.now(); send({ type: 'heard', text: heard.trim() }); if (held && !onlyName(heard)) release(); }
       if (sc.outputTranscription && sc.outputTranscription.text) { said += sc.outputTranscription.text; speakUp(() => send({ type: 'said', text: sc.outputTranscription.text })); }
-      if (sc.turnComplete && held && onlyName(heard)) { log('heard only her name, so she kept quiet and is still listening'); drop(); heard = said = ''; }
+      if (sc.turnComplete && held && !asked && onlyName(heard)) { log('heard only her name, so she kept quiet and is still listening'); drop(); heard = said = ''; }
       if (sc.turnComplete) { release(); spoke = false; remember('They said', heard); remember('You said', said); heard = said = ''; }
       if (sc.turnComplete || sc.generationComplete) {
         send({ type: 'turn' });
@@ -380,8 +394,8 @@ async function handle(client, assistant, voice) {
       console.warn('[nova] ' + model + ' would not start (' + msg + ')');
       log(model + ' would not start: ' + msg);
       if (!tryNext) return giveUp(msg);
-      // It didn't like how it was asked: once more with nothing but the basics.
-      if (!bare && /1007|invalid|unsupported|not supported/i.test(msg) && !/API key/i.test(msg)) return connect(model, true);
+      // It didn't like how it was asked: again without the thinking setting, then with nothing but the basics.
+      if (!bare && /1007|invalid|unsupported|not supported/i.test(msg) && !/API key/i.test(msg)) return connect(model, plain + 1);
       badUntil.set(model, Date.now() + (models.length || starting.size ? 3600e3 : 5 * 60000));
       if (models.length) return startNext();
       if (!starting.size) giveUp(model + ': ' + msg);

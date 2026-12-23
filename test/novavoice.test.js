@@ -53,3 +53,15 @@ test('the live voice must have said the words it was given', () => {
   assert.ok(sameWords('Done.', 'Done.'));
   assert.ok(!sameWords('Is the light on?', 'I am not able to check that.'));
 });
+
+test('a reply that takes Gemini long to record is said by the quick voice instead', async () => {
+  const { Voice } = require('../core/voice'), store = require('../core/store'); process.env.HUB_VOICE_PATIENCE_MS = '80';
+  store.load().assistant = { geminiKey: 'K' }; store.load().voice = { deepgramKey: 'D' };
+  const make = (own, spare) => Object.assign(Object.create(Voice.prototype), { _geminiSpeak: own, _aura: spare || (async () => Buffer.from('mp3')) }), wait = (ms, v) => new Promise((ok) => setTimeout(() => ok(v), ms)), G = { buf: Buffer.from('wav'), by: 'Gemini' };
+  assert.strictEqual((await make(() => wait(10, G)).speak('Hello there')).by, 'Gemini');
+  assert.strictEqual((await make(() => wait(400, G)).speak('Hello there')).by, 'Deepgram');
+  assert.strictEqual((await make(() => Promise.reject(new Error('spent'))).speak('Hello there')).by, 'Deepgram');
+  assert.strictEqual((await make(() => wait(200, G), async () => { throw new Error('no credit'); }).speak('Hello there')).by, 'Gemini', 'the quick one can\'t: hers after all');
+  assert.strictEqual((await make(() => wait(200, G)).speak('Hello there', 'gemini:Kore')).by, 'Gemini', 'trying a voice in Settings: that voice, however long');
+  delete process.env.HUB_VOICE_PATIENCE_MS;
+});
