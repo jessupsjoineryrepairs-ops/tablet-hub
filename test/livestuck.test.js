@@ -2,7 +2,7 @@
 // A camera that gives an address but sends nothing (still busy with an earlier viewing) is told to let go, and then shows its picture.
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), os = require('os'), path = require('path');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ls-'));
-process.env.HUB_DATA_DIR = dir; process.env.HUB_LIVE_NOTHING_MS = '400'; process.env.HUB_FFMPEG = path.join(dir, 'ffmpeg');
+process.env.HUB_DATA_DIR = dir; process.env.HUB_LIVE_NOTHING_MS = '400'; process.env.HUB_LIVE_ASK_MS = '300'; process.env.HUB_LIVE_MAX = '2'; process.env.HUB_FFMPEG = path.join(dir, 'ffmpeg');
 // Stands in for ffmpeg: writes a playlist only for an address that ends in "ok".
 fs.writeFileSync(process.env.HUB_FFMPEG, '#!/bin/sh\nfor a; do last="$a"; case "$a" in *://*ok) good=1;; esac; done\n[ "$good" = 1 ] && printf "#EXTM3U\\n" > "$last"\nexec sleep 20\n', { mode: 0o755 });
 
@@ -16,5 +16,30 @@ test('a stuck camera is let go of and tried again; one that is fine is left alon
     assert.deepStrictEqual(calls, ['ask', 'reset', 'ask']);
     assert.deepStrictEqual(seen, ['starting/asking/', 'starting/waiting/', 'error//why', 'starting/asking/why', 'starting/waiting/why', 'live//']);
     l.stop(); calls.length = 0; await l.ensure('c', 'sub'); assert.deepStrictEqual(calls, ['ask']);
-  } finally { l.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { l.close(); }
+});
+test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+test('a service that never answers is given up on, and cameras that are being waited for don\'t push each other out', { timeout: 15000 }, async () => {
+  const { Live } = require('../core/live'); let hang = true;
+  const devs = {}; for (const id of ['a', 'b', 'c']) devs[id] = { id, name: id, adapter: 'x', caps: ['live'], info: { cloud: true } };
+  const l = new Live({ get: (id) => devs[id], adapters: { x: { liveWhy: () => 'Signing in', liveSource: () => (hang ? new Promise(() => {}) : Promise.resolve({ url: 'rtsps://10.0.0.1/ok' })) } } });
+  try {
+    const a = l.ensure('a', 'sub'), b = l.ensure('b', 'sub');
+    assert.deepStrictEqual([l.status('a', 'sub').step, l.status('zz', 'sub').state], ['asking', 'none']);
+    await new Promise((r) => setTimeout(r, 450));
+    assert.strictEqual(l.status('a', 'sub').last, 'Signing in');
+    for (const s of l.streams.values()) s.seen -= 9000; // waited for, longer than an idle one is kept
+    await assert.rejects(l.ensure('c', 'sub'), /Too many cameras/);
+    hang = false; await Promise.all([a, b]);
+    assert.strictEqual(l.status('a', 'sub').state, 'live');
+  } finally { l.close(); }
+});
+
+test('an answer cut off halfway is an error, not a wait for ever', { timeout: 8000 }, async () => {
+  const net = require('../core/net'), http = require('http');
+  const srv = http.createServer((q, r) => { r.writeHead(200, { 'Content-Length': 100 }); r.write('half'); if (q.url === '/cut') setTimeout(() => q.socket.destroy(), 50); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r)); const u = 'http://127.0.0.1:' + srv.address().port;
+  await assert.rejects(net.request('GET', u + '/cut')); await assert.rejects(net.request('GET', u + '/slow', { timeout: 300 }));
+  srv.closeAllConnections(); srv.close();
 });

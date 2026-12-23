@@ -78,6 +78,9 @@ function request(method, url, opts = {}) {
       }
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
+      // Cut off halfway through the answer (also by the time-out below): say so, or whoever asked would wait for ever.
+      res.on('error', reject);
+      res.on('close', () => { if (!res.complete) reject(new Error('timeout')); });
       res.on('end', () => {
         let buf = Buffer.concat(chunks);
         // Compressed replies (only sent when we asked with Accept-Encoding).

@@ -93,7 +93,9 @@ module.exports = {
         } catch (e) { /* the photo uses its own colours */ }
       }
       // Remember the last real effect so switching on from the hub brings it back.
-      if (dev.state.effect && dev.config.lastEffect !== dev.state.effect) { dev.config.lastEffect = dev.state.effect; }
+      // A plain colour or white was chosen since: then that is its last state, and no effect is started over it.
+      if (dev.state.effect) dev.config.lastEffect = dev.state.effect;
+      else if (dev.state.on && (dev.state.color || dev.state.white)) dev.config.lastEffect = null;
     } catch (e) {
       if (e.status === 401) { dev.config.token = null; dev.needs = 'pair'; throw new Error('Nanoleaf needs pairing again'); }
       throw e;

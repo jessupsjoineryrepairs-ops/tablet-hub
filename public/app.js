@@ -216,7 +216,7 @@
     var t = [[c, x, 0], [x, c, 0], [0, c, x], [0, x, c], [x, 0, c], [c, 0, x]][i];
     return '#' + t.map(function (v) { return ('0' + Math.round((v + m) * 255).toString(16)).slice(-2); }).join('');
   }
-  var wheelBusy = false;
+  var wheelBusy = false, sheetHeld = 0; // sheetHeld: a finger is on a slider in the open card (a finger, unlike a mouse, doesn't focus it)
   function knobPos(h, s) { var a = h * Math.PI / 180 - Math.PI / 2; return [50 + s * 50 * Math.cos(a), 50 + s * 50 * Math.sin(a)]; }
   function colourHtml(s) {
     var hs = hexHS(s.color || '#ffb347'), kp = knobPos(hs.h, hs.s);
@@ -250,6 +250,11 @@
     sb.addEventListener('pointermove', function (e) { if (!cur) return; var p = wheelPoint(e, cur); wheelSet(sb, p.h, p.s, true); });
     var end = function () { if (cur) { cur = null; setTimeout(function () { wheelBusy = false; }, 600); } };
     sb.addEventListener('pointerup', end); sb.addEventListener('pointercancel', end);
+    // The card isn't rebuilt under a finger on a slider: that would let go of it.
+    var held = 0;
+    sb.addEventListener('pointerdown', function (e) { if (e.target.type === 'range') { sheetHeld = ++held; } }, true);
+    ['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, function () { var was = sheetHeld; if (was) setTimeout(function () { if (sheetHeld === was) { sheetHeld = 0; queueRender(); } }, 600); }, true); });
+    sb.addEventListener('change', function (e) { if (e.target.getAttribute('data-hs')) e.target.blur(); });
     sb.addEventListener('input', function (e) {
       var t = e.target; if (!(t.getAttribute && t.getAttribute('data-hs'))) return;
       wheelSet(sb, Number(sb.querySelector('[data-hs="h"]').value), Number(sb.querySelector('[data-hs="s"]').value) / 100, true);
@@ -451,13 +456,15 @@
   function dimHtml(attrs, value, label, off) {
     return '<span class="dimr"><input type="range" min="1" max="100" value="' + value + '" style="--p:' + value + '%" ' + attrs + (off ? ' disabled' : '') + '><em>' + label + '</em></span>';
   }
+  // Lights at clearly different levels have no one percentage: an average would be true of none of them.
+  function unlike(devs) { var b = devs.map(function (d) { return d.state.brightness || 0; }); return Math.max.apply(null, b) - Math.min.apply(null, b) > 5; }
   function dimmables(devs) { return devs.filter(function (d) { return d.kind === 'light' && has(d, 'brightness') && d.online && !d.needs; }); }
   // One slider for every light that is on in the room.
   function dimAllHtml(r) {
     var all = dimmables(r.devs), on = all.filter(isOn);
     if (all.length < 2) return '';
     var v = on.length ? Math.max(1, Math.round(on.reduce(function (a, d) { return a + (d.state.brightness || 1); }, 0) / on.length)) : 50;
-    return '<div class="dim-all">' + icon('light') + '<b>All lights</b>' + dimHtml('data-dim-all aria-label="Brightness of all the lights that are on"', v, on.length ? v + '%' : 'Off', !on.length) + '</div>';
+    return '<div class="dim-all">' + icon('light') + '<b>All lights</b>' + dimHtml('data-dim-all aria-label="Brightness of all the lights that are on"', v, on.length ? (unlike(on) ? 'Mixed' : v + '%') : 'Off', !on.length) + '</div>';
   }
   function deviceRowHtml(d) {
     if (d.kind === 'camera' && !d.needs) return tileHtml(d);
@@ -567,7 +574,7 @@
     // Don't rebuild while someone is typing or dragging a slider.
     var active = document.activeElement;
     if (!first && active && $('sheetBody').contains(active) && /INPUT|TEXTAREA|SELECT/.test(active.tagName)) return;
-    if (!first && wheelBusy) return;
+    if (!first && (wheelBusy || sheetHeld)) return;
     var s = d.state || {};
     var h = '<h2>' + esc(d.name) + '</h2><div class="sub">' + esc(d.brand) + (d.info && d.info.model ? ' · ' + esc(d.info.model) : '') + ' · ' + esc(statusText(d)) + '</div>';
 
@@ -1819,12 +1826,20 @@
   // Both are made of the same parts: On, Off and a dimmer for some lights. What a part is for: a light's id, '*' = every light, '@w' = the widget's.
   var lq = { w: null, held: false, timer: 0 };
   function allLights() { return visibleDevices().filter(function (d) { return d.kind === 'light' && !d.needs; }); }
-  function lqDevs(key) { return key === '*' ? allLights() : key === '@w' ? (lq.w ? widgetDevs(lq.w) : []) : [state.devices[key]].filter(Boolean); }
+  function lqDevs(key) { return key === '*' ? allLights() : key === '@w' ? (lq.w ? widgetDevs(lq.w) : []) : key.indexOf('@w:') === 0 ? (lq.w ? widgetDevs(lq.w).filter(function (d) { return makeOf(d) === key.slice(3); }) : []) : [state.devices[key]].filter(Boolean); }
   function lqDim(key, devs) {
     var can = dimmables(devs), on = can.filter(isOn), from = on.length ? on : can;
     if (!can.length) return '';
     var v = Math.max(1, Math.round(from.reduce(function (a, d) { return a + (d.state.brightness || 50); }, 0) / from.length));
-    return dimHtml('data-lq-dim="' + esc(key) + '" aria-label="Brightness"', v, on.length ? v + '%' : devs.some(isOn) ? '' : 'Off');
+    return dimHtml('data-lq-dim="' + esc(key) + '" aria-label="Brightness"', v, on.length ? (unlike(on) ? 'Mixed' : v + '%') : devs.some(isOn) ? '' : 'Off');
+  }
+  // A widget with lights of several makes: a slider for each make, as they are often at different levels.
+  var MAKES = { tapo: 'Tapo lights', nanoleaf: 'Nanoleaf', tuya: 'Wi-Fi light bars', twinkly: 'Christmas tree' };
+  function makeOf(d) { return d.adapter === 'kasa' ? 'tapo' : d.adapter; } // both are TP-Link
+  function lqDims(devs) {
+    var by = {}, can = dimmables(devs); can.forEach(function (d) { var m = makeOf(d); (by[m] = by[m] || []).push(d); });
+    var ks = Object.keys(by); if (ks.length < 2) return lqDim('@w', devs);
+    return ks.map(function (k) { var l = by[k]; return '<div class="lq-make"><small>' + esc(l.length > 1 ? MAKES[k] || (l[0].brand || k) + ' lights' : l[0].name) + '</small>' + lqDim('@w:' + k, l) + '</div>'; }).join('');
   }
   function lqOnOff(key, devs) {
     var n = devs.filter(isOn).length;
@@ -1834,7 +1849,7 @@
     if (lq.held) return; // never redrawn under a finger
     if (lq.w) {
       var devs = widgetDevs(lq.w), n = devs.filter(isOn).length;
-      $('wPop').innerHTML = '<div class="lq-top"><b>' + esc(lq.w.name) + '</b><span>' + (devs.length > 1 ? n + ' of ' + devs.length + ' on' : n ? 'On' : 'Off') + '</span></div>' + lqDim('@w', devs) + lqOnOff('@w', devs);
+      $('wPop').innerHTML = '<div class="lq-top"><b>' + esc(lq.w.name) + '</b><span>' + (devs.length > 1 ? n + ' of ' + devs.length + ' on' : n ? 'On' : 'Off') + '</span></div>' + lqDims(devs) + lqOnOff('@w', devs);
     }
     if (!$('lights').classList.contains('hidden')) {
       var all = allLights(), rooms = roomList().filter(function (r) { return r.id !== '*' && r.id !== 'net'; }).map(function (r) { return [r.name, r.devs.filter(function (d) { return all.indexOf(d) >= 0; })]; });
@@ -3324,6 +3339,13 @@
   function isBattery(d) { return !!(d.info && d.info.battery); }
   // A battery camera that only plays when you tap it: all of them (Settings → Cameras → Live view), or just this one.
   function tapOnly(d) { return isBattery(d) && (state.settings.autoLive === false || (state.settings.tapLive || []).indexOf(d.id) >= 0); }
+  // In plain words, how far a camera that isn't playing yet has got.
+  function liveWhy(r, d) {
+    var arlo = d && d.adapter === 'arlo', n = r.tries > 1 ? ' (try ' + r.tries + ')' : '';
+    var now = r.state === 'none' ? 'The hub hasn\'t started this camera' : r.state === 'live' ? 'The hub has the picture, but this screen isn\'t showing it yet'
+      : r.state === 'error' ? 'Trying again in a moment' + n : r.step === 'waiting' ? 'Waiting for the camera to send its picture, ' + r.seconds + ' s' + n : (arlo ? 'Waiting for Arlo to answer, ' : 'Asking the camera, ') + r.seconds + ' s' + n;
+    return now + '.' + (r.last ? ' Last time: ' + r.last : '') + (r.state !== 'error' && r.memory != null && r.memory < 400 ? ' (Tablet memory left: ' + r.memory + ' MB.)' : '');
+  }
   // Plays a camera into a box; returns { stop() }. Shows the hub's reason if the stream can't start.
   // A see-through picture until the video starts. Without one, the Home app draws Android's big grey play button over the camera's last picture.
   var NO_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -3380,13 +3402,17 @@
       if (g > 15) return rejoin();
       var r = g < cushion - 0.2 ? 0.92 : g > cushion + 2 ? 1.08 : 1; if (video.playbackRate !== r) video.playbackRate = r;
     }, 500);
-    video.addEventListener('playing', function () { bad = 0; say('live'); clearInterval(watch); });
-    // Don't sit on "Starting…" for ever: show the hub's own error as soon as it has one, and give up waiting after 45 seconds.
-    var began = Date.now(), watch = setInterval(function () {
+    video.addEventListener('playing', function () { bad = 0; say('live'); clearInterval(watch); watch = null; });
+    // Don't sit on "Starting…" for ever: show the hub's own error as soon as it has one, and after a while exactly where it has got to (asked for, so it's true
+    // also when the live updates to this screen are behind).
+    var began = Date.now(), asked = began, watch = setInterval(function () {
       if (stopped) return clearInterval(watch);
       var l = state.live && state.live[id] && state.live[id][q];
       if (l && l.state === 'error' && l.error) say('error', l.error);
-      else if (Date.now() - began > 45000 && video.paused) say('error', 'No video yet. ' + (l && (l.error || l.last) || (l && l.step === 'waiting' ? 'The camera hasn\'t sent a picture. The hub keeps trying.' : 'Arlo or the camera is not answering. The hub keeps trying.')));
+      else if (Date.now() - began > 14000 && Date.now() - asked > 5000) {
+        asked = Date.now();
+        api('GET', '/api/live/status?id=' + encodeURIComponent(id) + '&q=' + q).then(function (r) { if (!stopped && watch) say('error', liveWhy(r, d0)); }, function () { if (!stopped && watch) say('error', 'The hub isn\'t answering this screen.'); });
+      }
     }, 2000);
     start();
     // Step aside for a full-size picture: let go of the tablet's video decoder, keep the last picture showing, and keep the hub's stream warm.

@@ -2104,3 +2104,9 @@ body.cam-open > .pages *, body.cam-open > .bg-photo * { animation-play-state: pa
 
 /* Heard something like her name, not sure yet: the same orb, small and dim. */
 .voice-pill.listen .vp-dot { transition: opacity .15s; } .voice-pill.maybe .vp-dot { width: 52px; height: 52px; opacity: .7; } .voice-pill.maybe { bottom: 100px; }
+
+/* The wheel can be held a little outside its edge too: half of the knob is there when a colour is at its strongest. */
+.cwheel::before { content: ''; position: absolute; inset: -18px; border-radius: 34%; } .cwheel { margin-top: 18px; margin-bottom: 22px; }
+input[type=range].cs { touch-action: none; } #sheetBody input[type=range]:not(.cs) { touch-action: pan-y; }
+/* A widget's pop-up with a slider for each make of light. */
+.lq-make { margin-top: 10px; } .lq-make small { font-size: 14px; font-weight: 700; color: #dfe3ff; } .wpop .lq-make .dimr { margin: 0 0 6px; }
