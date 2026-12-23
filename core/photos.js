@@ -2,7 +2,7 @@
 // Photos for the home screen, from Google Photos albums you choose.
 // In Google Photos: open an album → Share → Create link, and paste that link in Settings.
 // The hub keeps a copy of each photo on the tablet (sized for the screen), so the slideshow
-// works without the internet. Albums are checked again every 3 hours, so photos you add
+// works without the internet. Albums are checked again every half hour, so photos you add
 // to them show up by themselves.
 // Google has no official way for apps to read albums any more, so this reads the album's
 // share page the way a browser does. If Google changes that page, this may need updating.
@@ -15,7 +15,7 @@ const net = require('./net');
 const store = require('./store');
 
 const DIR = path.join(path.dirname(store.FILE), 'photos');
-const MAX_PER_ALBUM = 5000;
+const MAX_PER_ALBUM = 12000;
 const SIZE = '=w1920-h1200-no';
 const SIZE_BIG = '=w1600-h1000-no'; // big albums: slightly smaller copies, so thousands of photos fit on the tablet
 const LOCAL_ID = crypto.createHash('sha1').update('local-uploads').digest('hex').slice(0, 16);
@@ -46,19 +46,23 @@ async function allParts(pageUrl, html) {
   const pick = (x) => (/\/share\/([\w-]+)/.exec(x.pathname) || [])[1], id = pick(u) || pick(from), key = u.searchParams.get('key') || from.searchParams.get('key');
   if (!id || !key) throw new Error('no album id');
   const out = new Map(), used = new Set();
+  let videos = 0;
   let token = null;
-  for (let i = 0; i < 100 && out.size < MAX_PER_ALBUM; i++) {
+  for (let i = 0; i < 400 && out.size < MAX_PER_ALBUM; i++) {
     const body = 'f.req=' + encodeURIComponent(JSON.stringify([[['snAcKc', JSON.stringify([id, token, null, key])]]]));
     const r = await net.request('POST', from.origin + '/_/PhotosUi/data/batchexecute', { body, timeout: 20000, headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'User-Agent': 'Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36' } });
     if (r.status !== 200) throw new Error('answer ' + r.status);
     const row = JSON.parse(r.body.replace(/^\)\]\}'/, '')).find((x) => x && x[1] === 'snAcKc'), part = row && row[2] && JSON.parse(row[2]);
     if (!part || !Array.isArray(part[1])) throw new Error('no photos in part ' + (i + 1));
-    for (const it of part[1]) if (it && it[1] && /^https?:\/\/[^"]+\/pw\//.test(it[1][0] || '')) out.set(it[0], { id: it[0], url: it[1][0], w: it[1][1], h: it[1][2] });
+    const isVideo = (it) => { const x = it[it.length - 1]; return !!(x && typeof x === 'object' && x['76647426']); }; // Google's own mark for a video (it has a length)
+    for (const it of part[1]) if (Array.isArray(it) && isVideo(it)) videos++; else if (it && it[1] && /^https?:\/\/[^"]+\/pw\//.test(it[1][0] || '')) out.set(it[0], { id: it[0], url: it[1][0], w: it[1][1], h: it[1][2] });
     token = part[2];
-    if (!token || used.has(token)) return [...out.values()];
+    if (!token) return Object.assign([...out.values()].slice(0, MAX_PER_ALBUM), { videos });
+    if (used.has(token)) throw new Error('the same part came twice');
     used.add(token);
   }
-  return [...out.values()].slice(0, MAX_PER_ALBUM);
+  if (out.size < MAX_PER_ALBUM) throw new Error('too many parts');
+  return Object.assign([...out.values()].slice(0, MAX_PER_ALBUM), { videos });
 }
 
 function parseAlbum(html) {
@@ -83,6 +87,7 @@ class Photos extends EventEmitter {
   constructor() {
     super();
     this.timer = null;
+    this.tries = new Map(); this.again = new Map(); // album id -> failed checks in a row, and the timer for the next try
     this.busy = new Set(); // ids of the albums being checked or downloaded right now
   }
 
@@ -142,7 +147,9 @@ class Photos extends EventEmitter {
     const dir = path.join(DIR, LOCAL_ID);
     fs.mkdirSync(dir, { recursive: true });
     const file = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16) + '.jpg';
-    if (!a.files.includes(file)) {
+    const already = a.files.includes(file); // the very same photo again
+    if (!already) {
+      if (roomLeft() < 1500) throw new Error('The tablet is nearly full');
       fs.writeFileSync(path.join(dir, file), buf);
       a.files.push(file);
       if (a.lost) a.lost = a.lost.filter((f) => f !== file);
@@ -150,12 +157,12 @@ class Photos extends EventEmitter {
       a.checkedAt = Date.now();
       this._saveSoon();
     }
-    return a.files.length;
+    return { count: a.files.length, already };
   }
 
   _saveSoon() {
     if (this._saveTimer) return;
-    this._saveTimer = setTimeout(() => { this._saveTimer = null; store.save(); this.emit('change', this.view()); }, 2500);
+    this._saveTimer = setTimeout(() => { this._saveTimer = null; store.save(); this.emit('change', this.view()); }, this.list().length > 1000 ? 10000 : 2500); // (a long list is a lot to send to every screen)
   }
 
   removeAlbum(id) {
@@ -175,9 +182,9 @@ class Photos extends EventEmitter {
   async _syncAlbum(a) {
     const page = await fetchPage(a.url), first = parseAlbum(page.body), title = first.title;
     let photos = first.photos, whole = true;
-    if (photos.length >= Number(process.env.HUB_PHOTOS_PART || 100)) { // a small album is all in the page
-      try { const all = await allParts(page.url, page.body); if (all.length >= photos.length) photos = all; }
-      catch (e) { whole = false; console.log('[photos] only the first ' + photos.length + ' photos of an album could be listed: ' + e.message); }
+    if (photos.length) {
+      try { const all = await allParts(page.url, page.body); if (all.length + all.videos >= photos.length) photos = all; }
+      catch (e) { if (photos.length >= Number(process.env.HUB_PHOTOS_PART || 100)) whole = false; /* a small album is all in the page */ if (!whole) console.log('[photos] only the first ' + photos.length + ' photos of an album could be listed: ' + e.message); }
     }
     if (!photos.length) throw new Error('No photos found. Check the album is shared with a link.');
     a.title = title || a.title;
@@ -194,6 +201,7 @@ class Photos extends EventEmitter {
     // Show what's already here straight away, then more as they arrive (a big album takes a while).
     const publish = () => { a.files = want.map((w) => w.file).filter((f) => have.has(f)); this.emit('change', this.view()); };
     a.total = want.length;
+    a.partial = !whole;
     publish();
     // Download a few at a time.
     let i = 0, sinceShown = 0;
@@ -218,6 +226,7 @@ class Photos extends EventEmitter {
     const keep = new Set(want.map((w) => w.file).concat('ids.json'));
     for (const f of fs.readdirSync(dir)) if (!keep.has(f)) fs.rmSync(path.join(dir, f), { force: true });
     a.files = want.map((w) => w.file).filter((f) => have.has(f));
+    return whole && (a.full || a.files.length >= want.length); // false: some are still to come
   }
 
   async sync() {
@@ -229,11 +238,17 @@ class Photos extends EventEmitter {
     if (a.local || this.busy.has(a.id)) return;
     this.busy.add(a.id);
     this.emit('change', this.view());
-    try { await this._syncAlbum(a); a.error = null; } catch (e) { a.error = e.message; }
+    let all = false;
+    try { all = await this._syncAlbum(a); a.error = null; } catch (e) { a.error = e.message; }
     a.checkedAt = Date.now();
     store.save();
     this.busy.delete(a.id);
     this.emit('change', this.view());
+    // Something didn't come: try again soon (2, 4, 8 minutes), then leave it to the next ordinary check.
+    const n = all ? 0 : (this.tries.get(a.id) || 0) + 1;
+    this.tries.set(a.id, n);
+    clearTimeout(this.again.get(a.id));
+    if (n && n <= 3) { const t = setTimeout(() => { if (settings().albums.includes(a)) this.syncOne(a); }, 60000 * Math.pow(2, n)); if (t.unref) t.unref(); this.again.set(a.id, t); }
   }
 
   // Serve /photos/<album>/<file> from disk.
@@ -246,7 +261,7 @@ class Photos extends EventEmitter {
     clearInterval(this.timer);
     this.dropMissing();
     setTimeout(() => this.sync(), 5000);
-    this.timer = setInterval(() => this.sync(), 3 * 3600 * 1000);
+    this.timer = setInterval(() => this.sync(), 30 * 60 * 1000);
   }
 }
 

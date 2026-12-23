@@ -963,7 +963,7 @@ const server = http.createServer(async (req, res) => {
       try {
         const chunks = []; let size = 0;
         await new Promise((ok, bad) => { req.on('data', (c) => { size += c.length; if (size > 6e6) { bad(new Error('That photo is too big')); req.destroy(); } else chunks.push(c); }); req.on('end', ok); req.on('error', bad); });
-        return send(res, 200, { ok: true, count: photos.addLocal(Buffer.concat(chunks)) });
+        return send(res, 200, Object.assign({ ok: true }, photos.addLocal(Buffer.concat(chunks))));
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
     // Room photos: your own photo of a room, with the lights marked on it; each light glows on the photo when it's on.

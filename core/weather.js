@@ -9,6 +9,7 @@ const store = require('./store');
 
 const API = process.env.HUB_WU_API || 'https://api.weather.com';
 const WU_UPLOAD = process.env.HUB_WU_UPLOAD || 'https://rtupdate.wunderground.com';
+const BACKUP = process.env.HUB_WX_BACKUP || (process.env.HUB_WU_API ? '' : 'https://api.open-meteo.com'); // free, no key
 const UNIT_KEY = { m: 'metric', e: 'imperial', h: 'uk_hybrid' };
 
 function settings() {
@@ -31,6 +32,13 @@ function iconKind(code) {
   return 'cloud';
 }
 
+// The same for the backup's codes (the World Meteorological Organization's list).
+function wmoKind(c) {
+  if (c == null) return null;
+  return c === 0 ? 'clear' : c <= 2 ? 'partly' : c === 3 ? 'cloud' : c <= 48 ? 'fog' : (c >= 71 && c <= 77) || c === 85 || c === 86 ? 'snow' : c >= 95 ? 'storm' : 'rain';
+}
+const WMO_TEXT = { clear: 'Clear', partly: 'Partly cloudy', cloud: 'Cloudy', fog: 'Fog', snow: 'Snow', storm: 'Thunderstorms', rain: 'Rain' };
+
 class Weather extends EventEmitter {
   constructor() {
     super();
@@ -42,6 +50,11 @@ class Weather extends EventEmitter {
     this.hourly = null; this.lastHourly = 0; this.past = new Map();
     this.console = new (require('./console').Console)(this, settings);
     this.local = null; this.localAt = 0; this.localEmit = 0; this.win = null; this.lastLocalPt = 0;
+    // The last weather is kept through a restart, so the home page has it at once and nothing is asked for twice.
+    const last = store.load().weatherLast;
+    if (last && last.data && last.station === settings().stationId && last.units === settings().units && Date.now() - last.at < 12 * 3600000) {
+      this.data = last.data; this.forecast = last.forecast || null; this.lastForecast = last.forecast ? last.forecastAt || 0 : 0;
+    }
     // Readings taken so far today survive a hub restart (each update restarts it), so "peak" isn't just "now".
     const sv = store.load().weatherLive;
     if (sv && sv.day === this.dayKey() && Array.isArray(sv.points)) { this.live = sv.points; this.histDay = sv.day; }
@@ -129,6 +142,10 @@ class Weather extends EventEmitter {
     } catch (e) { /* nice-to-have */ }
   }
 
+  fromLocal(s) {
+    return { station: s.stationId, at: new Date().toISOString(), units: { temp: s.units === 'e' ? '°F' : '°C', wind: s.units === 'm' ? 'km/h' : 'mph', rain: s.units === 'e' ? 'in' : 'mm' }, forecast: this.forecast ? Object.assign({}, this.forecast) : null };
+  }
+
   // Live readings pushed by the console itself (Ecowitt / Wunderground custom-server upload), as often as it sends them.
   localFresh() { return this.local && Date.now() - this.localAt < 3 * 60000; }
 
@@ -159,6 +176,7 @@ class Weather extends EventEmitter {
       this.live.push(pt); if (this.live.length > 1500) this.live.shift();
       this.win = null;
     }
+    if (!this.data && s.stationId && s.apiKey) this.data = this.fromLocal(s); // Weather Underground hasn't answered yet: the console's own readings will do
     if (this.data) {
       this.applyLocal(this.data);
       if (Date.now() - this.localEmit >= 900) { this.localEmit = Date.now(); this.emit('change', this.view()); }
@@ -229,15 +247,48 @@ class Weather extends EventEmitter {
     return this.refresh();
   }
 
+  // The station can't be read (its key stopped working, it's offline): the weather for its area from Open-Meteo, a free service without a
+  // key, so the home page always has some. The console's own readings still come first. Goes away by itself once the station answers.
+  async backup(s) {
+    const pl = store.load().weatherPlace, d0 = this.data;
+    if (!BACKUP || !pl || pl.station !== s.stationId) return;
+    if (d0 && !d0.backup && Date.now() - Date.parse(d0.at) < 20 * 60000) return; // a short hiccup
+    if (Date.now() - (this.backupAt || 0) < 10 * 60000) return;
+    this.backupAt = Date.now();
+    try {
+      const us = s.units === 'e';
+      const r = await net.request('GET', BACKUP + '/v1/forecast?latitude=' + Number(pl.lat).toFixed(2) + '&longitude=' + Number(pl.lon).toFixed(2) +
+        '&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,is_day&hourly=precipitation' +
+        '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=5&timezone=auto' +
+        (us ? '&temperature_unit=fahrenheit&precipitation_unit=inch' : '') + (s.units === 'm' ? '' : '&wind_speed_unit=mph'), { timeout: 15000 });
+      if (r.status !== 200) throw new Error('it said ' + r.status);
+      const j = JSON.parse(r.body), c = j.current, y = j.daily, h = j.hourly || {}, kind = wmoKind(c.weather_code);
+      if (typeof c.temperature_2m !== 'number') throw new Error('no temperature');
+      const rain = (h.time || []).reduce((t, x, i) => (x.slice(0, 10) === c.time.slice(0, 10) && x <= c.time ? t + (h.precipitation[i] || 0) : t), 0);
+      this.forecast = {
+        high: y.temperature_2m_max[0], low: y.temperature_2m_min[0], text: WMO_TEXT[kind] || '', icon: kind, rainChance: y.precipitation_probability_max[0], night: !c.is_day,
+        days: y.time.map((t, i) => ({ name: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(t + 'T12:00:00Z').getUTCDay()], high: y.temperature_2m_max[i], low: y.temperature_2m_min[i], icon: wmoKind(y.weather_code[i]) })),
+      };
+      this.lastForecast = 0; // the station's own forecast again as soon as it answers
+      this.data = this.applyLocal(Object.assign(this.fromLocal(s), {
+        backup: true, lat: pl.lat, lon: pl.lon, temp: c.temperature_2m, feelsLike: c.apparent_temperature, humidity: c.relative_humidity_2m,
+        wind: c.wind_speed_10m, gust: c.wind_gusts_10m, windDir: c.wind_direction_10m, rainToday: Math.round(rain * 100) / 100,
+      }));
+    } catch (e) { console.warn('[weather] the backup did not answer either: ' + e.message); }
+  }
+
   view() { return { data: this.data, error: this.error, configured: !!(settings().stationId && settings().apiKey) }; }
 
   async refresh() {
     const s = settings();
     if (!s.stationId || !s.apiKey) { this.data = null; this.error = null; this.emit('change', this.view()); return; }
+    this.askedAt = Date.now();
     try {
       const q = '&format=json&units=' + s.units + '&apiKey=' + encodeURIComponent(s.apiKey);
       const r = await net.request('GET', API + '/v2/pws/observations/current?numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + q, { timeout: 15000 });
-      if (r.status === 401 || r.status === 403) throw new Error('Weather Underground didn\'t accept the API key. Copy it again from wunderground.com → My Profile → API Keys');
+      this.refused = r.status === 401 || r.status === 403;
+      if (this.refused) throw new Error('Weather Underground didn\'t accept the API key. Make a new one at wunderground.com/member/api-keys and paste it here');
+      if (r.status === 429) throw new Error('Weather Underground has had its 1,500 questions for today. It starts again by itself');
       if (r.status === 204) throw new Error('No readings for station ' + s.stationId + '. Check the station ID (it looks like IWELLI123) and that the station is online on wunderground.com');
       if (r.status !== 200) throw new Error('Weather Underground said ' + r.status);
       const o = JSON.parse(r.body).observations[0];
@@ -295,8 +346,11 @@ class Weather extends EventEmitter {
       this.applyLocal(d);
       this.data = d;
       this.error = null;
+      if (o.lat != null) store.load().weatherPlace = { station: s.stationId, lat: o.lat, lon: o.lon }; // for the backup, should the key stop working
+      store.load().weatherLast = { at: Date.now(), station: s.stationId, units: s.units, data: d, forecast: this.forecast || null, forecastAt: this.lastForecast }; store.save();
     } catch (e) {
       this.error = e.message;
+      await this.backup(s);
     }
     this.emit('change', this.view());
   }
@@ -306,7 +360,9 @@ class Weather extends EventEmitter {
     this.refresh();
     this.console.start();
     this.startRadio();
-    this.timer = setInterval(() => this.refresh(), 70000); // Weather Underground allows 1,500 calls a day per key and the station only uploads about once a minute, so faster polling gains nothing the forecast is fetched separately, every 30 minutes;
+    // Weather Underground allows 1,500 calls a day per key, history and forecasts included, and a second hub may share the key: ask every
+    // 3 minutes (15 after a key was refused), or every 10 while the console sends its own readings straight here.
+    this.timer = setInterval(() => { if (Date.now() - (this.askedAt || 0) >= (this.refused ? 890000 : this.localFresh() ? 590000 : 170000)) this.refresh(); }, 30000);
   }
 }
 
