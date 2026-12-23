@@ -548,14 +548,14 @@ class Media extends EventEmitter {
   }
 
   // A show on Netflix or Disney+. A Chromecast without a remote only starts one when Google asks it to, and Google only does that when it is
-  // asked out loud. So with a Google Home speaker or display in the house, the wall tablet asks it. Otherwise the TV opens the app itself.
+  // asked out loud. So if there is a Google Home speaker within earshot (Settings → Nova says so), the wall tablet asks it. Otherwise the TV opens the app itself.
   async _show(m) {
     const list = this.registry ? this.registry.list() : [], all = list.filter((d) => d.online !== false), words = norm(m.device).split(' ').filter((x) => x && !/^(tv|telly|television|chromecast|chrome|cast)$/.test(x));
     const named = (d) => { const n = ' ' + norm(d.name + ' ' + (d.room || '')) + ' '; return words.every((x) => n.includes(' ' + x + ' ')); };
     const title = nice(m.title), a = require('./apps').APPS[m.app];
     const cast = all.filter((d) => d.adapter === 'chromecast' && d.kind === 'tv' && named(d));
     const ears = list.some((d) => d.adapter === 'chromecast' && /^google (?:home|nest)|^nest\b/i.test((d.info || {}).model || ''));
-    if (/^(netflix|disney)$/.test(m.app) && ears && cast.length && this.askAloud) {
+    if (/^(netflix|disney)$/.test(m.app) && ears && cast.length && this.askAloud && (store.load().voice || {}).askGoogle === true) {
       const tv = cast.find((d) => /living|lounge/i.test(d.name + ' ' + (d.room || ''))) || cast[0], where = tvName(tv);
       const known = tvName({ name: tv.defaultName || tv.name }); // as Google knows it, whatever it's called here
       if (this.askAloud('Hey Google, play ' + title + ' on ' + a.name + ' on ' + known + '.')) {
