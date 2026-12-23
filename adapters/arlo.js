@@ -310,7 +310,7 @@ async function finishLogin() {
   // Trust this tablet so the next login doesn't need a code (best effort).
   if (a.browserAuthCode) {
     await auth('POST', '/api/startPairingFactor', { factorAuthCode: a.browserAuthCode, factorData: '', factorType: 'BROWSER' })
-      .then(() => { a.trusted = true; a.browserAuthCode = null; log('[arlo] Arlo now knows this tablet: no code next time'); }, (e) => { a.trusted = false; log('[arlo] Arlo would not remember this tablet: ' + e.message); });
+      .then(() => { a.trusted = true; a.trustDud = false; a.browserAuthCode = null; log('[arlo] Arlo now knows this tablet: no code next time'); }, (e) => { a.trusted = false; log('[arlo] Arlo would not remember this tablet: ' + e.message); });
     store.save();
   }
   const sess = await api('GET', '/hmsweb/users/session/v3').catch(() => null);
@@ -346,7 +346,7 @@ let nextRenew = 0; // when a routine renewal may next be tried
 // The hub reads the emailed code itself, so it may ask for one whenever it's signed out, however often it restarts: again after half an
 // hour. Only when that doesn't get it in (no code found in Gmail, or refused) does it wait longer each time, so the inbox doesn't fill up.
 const CODE_GAPS = [0.5, 2, 12, 24]; // hours
-function mayAsk() { const a = arloData(); if (a.codeFix !== 1) { a.codeFix = 1; a.codeAt = 0; a.codeBad = 0; store.save(); } return Date.now() - (a.codeAt || 0) > CODE_GAPS[Math.min(3, a.codeBad || 0)] * 3600e3; }
+function mayAsk() { const a = arloData(); if (a.codeFix !== 2) { a.codeFix = 2; a.codeAt = 0; a.codeBad = 0; store.save(); } return Date.now() - (a.codeAt || 0) > CODE_GAPS[Math.min(3, a.codeBad || 0)] * 3600e3; }
 let nextTry = 0, tries = 0, relogging = null, starting = false, byHandAt = 0, lastBack = 0, lastFail = null, testedAt = 0, againAt = 0;
 // Everyone who notices the sign-in is gone (the regular check, a live picture) shares one try. force: asked for in Settings.
 // ask: a person tapped for it, so a code email is fine.
@@ -379,10 +379,21 @@ async function signBackIn(why, early, ask) {
     else {
       log('[arlo] sign-in again needs a code; reading it from Gmail');
       let stage = null;
-      for (let i = 0; i < 14 && adapter.fetchCode && !ok && !byHand(); i++) {
-        await sleep(i ? CODE_MS * 2 : CODE_MS);
-        const code = await adapter.fetchCode(began - 20000).catch((e) => { log('[arlo] reading the code from Gmail failed: ' + e.message); stage = 'Reading the code from Gmail failed: ' + e.message; return null; });
-        if (code && !byHand()) { await adapter.verify(code).catch((e) => { throw new Error('The hub typed in the code, but Arlo said: ' + e.message); }); log('[arlo] signed in again with the emailed code'); ok = true; }
+      const tried = new Set(); // a code Arlo refuses (an older email) isn't the end: the next one may be right
+      const read = async (rounds) => {
+        for (let i = 0; i < rounds && adapter.fetchCode && !ok && !byHand(); i++) {
+          await sleep(i ? CODE_MS * 2 : CODE_MS);
+          const code = await adapter.fetchCode(began - 20000, tried).catch((e) => { log('[arlo] reading the code from Gmail failed: ' + e.message); stage = 'Reading the code from Gmail failed: ' + e.message; return null; });
+          if (!code || tried.has(code) || byHand()) continue;
+          tried.add(code);
+          try { await adapter.verify(code); log('[arlo] signed in again with the emailed code'); ok = true; }
+          catch (e) { stage = 'The hub typed in the code, but Arlo said: ' + e.message; log('[arlo] code refused: ' + e.message); if (e.blocked || tried.size >= 4) break; }
+        }
+      };
+      await read(r.known ? 6 : 14);
+      if (!ok && r.known && !byHand()) { // the short way didn't work: the ordinary one, with a fresh code
+        const again = await adapter.login({ email: a.cred.email, password: pw }, { keep: true, byEmail: true });
+        if (again && again.step === 'done') ok = true; else await read(14);
       }
       if (!ok && !byHand()) { a.codeBad = (a.codeBad || 0) + 1; lastFail = stage || adapter.codeNote || 'Arlo wants a code from an email, and the hub couldn\'t find one in Gmail.'; log('[arlo] no code found in Gmail; leaving it'); }
     }
@@ -451,27 +462,28 @@ const adapter = module.exports = {
     if (t.authCompleted || data.authCompleted || mfaOff) { saveToken(data); return Object.assign({ step: 'done' }, { device: await finishLogin() }); }
 
     a.pendingToken = t.token; a.userId = t.userId; store.save();
-    // Is this tablet already trusted? Then no code is needed.
-    let factorId = null;
-    let trusted = false;
-    try {
-      const r = await auth('POST', '/api/getFactorId', { factorType: 'BROWSER', factorData: '', userId: a.userId });
-      if (r && r.factorId) { factorId = r.factorId; trusted = true; }
-    } catch (e) { /* not trusted yet */ }
-    if (!factorId && opts && opts.noCode) { a.trusted = false; return { step: 'untrusted' }; }
-    if (!factorId) {
-      const factors = await auth('GET', '/api/getFactors?data=' + Math.floor(Date.now() / 1000));
-      const items = (factors && factors.items) || [];
-      const pick = items.find((x) => /EMAIL/i.test(x.factorType)) || items.find((x) => /SMS/i.test(x.factorType)) || items[0];
-      if (!pick) throw new Error('Arlo asked for a security code but offered no way to send one');
-      factorId = pick.factorId;
-      a.factorLabel = (pick.factorType || '').toLowerCase() === 'sms' ? 'your phone' : 'your email';
+    const begin = (factorId, factorType) => auth('POST', '/api/startAuth', { factorId, factorType, userId: a.userId });
+    // Is this tablet already trusted? Then no code is needed. If that turned out not to be so last time, it's not tried again until
+    // Arlo has been asked to remember the tablet anew: each such try sends a code email.
+    if (!(opts && opts.byEmail) && !a.trustDud && (a.trustDuds || 0) < 3) {
+      const f = await auth('POST', '/api/getFactorId', { factorType: 'BROWSER', factorData: '', userId: a.userId }).catch(() => null); // refused: not trusted yet
+      if (f && f.factorId) {
+        const st = await begin(f.factorId, 'BROWSER').catch((e) => { log('[arlo] known browser, but: ' + e.message); return null; });
+        if (st && (st.accessToken || st.token)) { a.trusted = true; a.trustDuds = 0; saveToken(st); return { step: 'done', device: await finishLogin() }; }
+        a.trustDud = true; a.trustDuds = (a.trustDuds || 0) + 1; a.trusted = false; store.save();
+        log('[arlo] Arlo knows this tablet but still wants a code (' + Object.keys(st || {}).join(',') + ')');
+        // It has sent a code for this very sign-in: use that one. Asking again would send a second, and only one of them works.
+        if (st && st.factorAuthCode && !(opts && opts.noCode)) { a.codeAt = Date.now(); a.factorAuthCode = st.factorAuthCode; store.save(); return { step: 'code', known: true, message: 'Arlo has sent a security code to your email. Enter it here.' }; }
+      }
     }
-    if (!trusted) a.codeAt = Date.now();
-    const begin = (factorType) => auth('POST', '/api/startAuth', { factorId, factorType, userId: a.userId });
-    let start = await begin('BROWSER').catch((e) => { if (trusted) return null; throw e; });
-    if (trusted && !(start && start.accessToken)) start = await begin(''); // the other way of saying "this is the browser you know"
-    if (trusted && start && start.accessToken) { a.trusted = true; saveToken(start); return { step: 'done', device: await finishLogin() }; }
+    if (opts && opts.noCode) { a.trusted = false; return { step: 'untrusted' }; }
+    const factors = await auth('GET', '/api/getFactors?data=' + Math.floor(Date.now() / 1000));
+    const items = (factors && factors.items) || [];
+    const pick = items.find((x) => /EMAIL/i.test(x.factorType)) || items.find((x) => /SMS/i.test(x.factorType)) || items[0];
+    if (!pick) throw new Error('Arlo asked for a security code but offered no way to send one');
+    a.factorLabel = (pick.factorType || '').toLowerCase() === 'sms' ? 'your phone' : 'your email';
+    a.codeAt = Date.now();
+    const start = await begin(pick.factorId, 'BROWSER');
     a.factorAuthCode = start.factorAuthCode;
     store.save();
     return { step: 'code', message: 'Arlo has sent a security code to ' + (a.factorLabel || 'you') + '. Enter it here.' };

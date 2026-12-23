@@ -72,13 +72,30 @@ function withStart(text, isKey, behind) {
 
 const safe = (s) => String(s).replace(/[^a-z0-9_-]/gi, '_');
 
+// Stop ffmpegs an earlier run of this hub left behind: only those writing into this hub's own live folder.
+function sweep(root) {
+  let n = 0;
+  try {
+    for (const pid of fs.readdirSync(root || '/proc')) {
+      if (!/^\d+$/.test(pid) || Number(pid) === process.pid) continue;
+      let args; try { args = fs.readFileSync(path.join(root || '/proc', pid, 'cmdline'), 'latin1').split('\0'); } catch (e) { continue; } // not ours to see
+      if (args.some((a) => /(^|\/)ffmpeg$/.test(a)) && args.some((a) => a.startsWith(DIR + path.sep))) { try { process.kill(Number(pid), 'SIGKILL'); n++; } catch (e) { /* gone */ } }
+    }
+  } catch (e) { /* no /proc here */ }
+  if (n) console.log('[live] stopped ' + n + ' left-over video process' + (n > 1 ? 'es' : ''));
+  return n;
+}
+
 class Live extends EventEmitter {
   constructor(registry) {
     super();
     this.registry = registry;
     this.streams = new Map(); // key -> stream
     this.direct = new Direct(); // full screen, with next to no delay
-    fs.rmSync(DIR, { recursive: true, force: true }); // left over from last run
+    sweep(); // left over from last run
+    fs.rmSync(DIR, { recursive: true, force: true });
+    // However the hub stops (an update, a restart), its ffmpegs go with it. Left behind, they keep the camera busy and write over the next run's files.
+    process.on('exit', () => { for (const s of this.streams.values()) { try { if (s.proc) s.proc.kill('SIGKILL'); } catch (e) { /* gone */ } } this.direct.close(); });
     this.timer = setInterval(() => this._reap(), 5000);
     this.timer.unref();
   }
@@ -352,4 +369,4 @@ class Live extends EventEmitter {
   }
 }
 
-module.exports = { hasKey, withStart, refused, Live, maxStreams };
+module.exports = { hasKey, withStart, refused, Live, maxStreams, sweep };
