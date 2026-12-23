@@ -294,7 +294,7 @@ public class MainActivity extends Activity {
     private void load() { triedAway = false; start(url()); }
 
     private void start(String u) {
-        cur = u; failed = false;
+        cur = u; failed = false; watchWifi(); pickNetwork();
         msg.setText("Connecting to the hub...");
         overlay.setVisibility(View.VISIBLE);
         handler.removeCallbacks(timeout); handler.removeCallbacks(again);
@@ -313,7 +313,54 @@ public class MainActivity extends Activity {
 
     private String away() { return prefs.getString("away", ""); }
 
+    // A phone whose Wi-Fi has no internet (its internet is blocked, or eero is down) sends everything over mobile data, and the hub, which is
+    // only on the home Wi-Fi, can't be reached that way. So while the app is open, the hub's home address goes over the Wi-Fi.
+    private android.net.Network wifi, viaWifi;
+    private boolean shown, onData; // the phone is using mobile data (and no VPN such as Tailscale)
+    private android.net.ConnectivityManager.NetworkCallback wifiWatch, dataWatch;
+    static boolean homeAddress(String host) { return host != null && host.matches("(192\\.168|10\\.\\d{1,3}|172\\.(1[6-9]|2\\d|3[01]))\\.\\d{1,3}\\.\\d{1,3}"); }
+    private void watchWifi() {
+        if (!shown || wifiWatch != null || !homeAddress(android.net.Uri.parse(url()).getHost())) return;
+        android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        wifiWatch = new android.net.ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(android.net.Network n) { runOnUiThread(() -> { if (wifiWatch != this) return; wifi = n; if (!pickNetwork() && failed && overlay.getVisibility() == View.VISIBLE) load(); }); }
+            @Override public void onLost(android.net.Network n) { runOnUiThread(() -> { if (wifiWatch == this && n.equals(wifi)) { wifi = null; pickNetwork(); } }); }
+        };
+        dataWatch = new android.net.ConnectivityManager.NetworkCallback() {
+            @Override public void onCapabilitiesChanged(android.net.Network n, android.net.NetworkCapabilities c) {
+                boolean data = c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) && !c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN);
+                runOnUiThread(() -> { if (dataWatch == this && data != onData) { onData = data; pickNetwork(); } });
+            }
+        };
+        try {
+            // Asking for the Wi-Fi (not just watching it) keeps the phone from dropping it while the app is open.
+            cm.requestNetwork(new android.net.NetworkRequest.Builder().addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).build(), wifiWatch);
+            cm.registerDefaultNetworkCallback(dataWatch);
+        } catch (RuntimeException e) { android.util.Log.w("hub", "network watch", e); unwatchWifi(); }
+    }
+    /** Puts the app on the Wi-Fi, or back on whatever the phone uses. True if that changed and the hub is being tried again. */
+    private boolean pickNetwork() {
+        android.net.Network want = wifi != null && onData && homeAddress(android.net.Uri.parse(cur).getHost()) ? wifi : null;
+        if (want == null ? viaWifi == null : want.equals(viaWifi)) return false;
+        android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        if (!cm.bindProcessToNetwork(want)) return false;
+        viaWifi = want;
+        if (want == null || overlay.getVisibility() != View.VISIBLE) return false; // an open page connects again by itself
+        handler.removeCallbacks(again); handler.postDelayed(again, 100);
+        return true;
+    }
+    private void unwatchWifi() {
+        android.net.ConnectivityManager cm = (android.net.ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+        for (android.net.ConnectivityManager.NetworkCallback c : new android.net.ConnectivityManager.NetworkCallback[]{wifiWatch, dataWatch})
+            if (c != null) try { cm.unregisterNetworkCallback(c); } catch (RuntimeException ignored) { /* never got registered */ }
+        wifiWatch = dataWatch = null; wifi = null; onData = false;
+        if (viaWifi != null) { cm.bindProcessToNetwork(null); viaWifi = null; }
+    }
+    @Override protected void onStart() { super.onStart(); shown = true; watchWifi(); }
+    @Override protected void onStop() { super.onStop(); shown = false; unwatchWifi(); }
+
     private void showProblem(String text) {
+        if (wifiWatch != null && wifi == null && away().isEmpty()) text = "This phone isn't on Wi-Fi.\n\nThe hub is on your home Wi-Fi. Turn Wi-Fi on and it will open by itself.";
         handler.removeCallbacks(timeout);
         msg.setText(text);
         overlay.setVisibility(View.VISIBLE);
@@ -366,5 +413,5 @@ public class MainActivity extends Activity {
 
     @Override public void onBackPressed() { if (sites.back()) return; if (web.canGoBack()) web.goBack(); else if (!isHome1()) super.onBackPressed(); }
     @Override protected void onPause() { super.onPause(); micStop1(); handler.removeCallbacks(again); web.onPause(); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); if (failed) handler.postDelayed(again, 500); SceneWidget.refresh(this, null); } // picks up scene changes
+    @Override protected void onResume() { super.onResume(); web.onResume(); if (overlay.getVisibility() == View.VISIBLE) { handler.removeCallbacks(again); handler.postDelayed(again, failed ? 500 : 8000); } SceneWidget.refresh(this, null); } // picks up scene changes
 }
