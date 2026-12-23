@@ -5,8 +5,12 @@
 const net = require('../core/net');
 const { hexToRgb, rgbToHsv, hsvToRgb, rgbToHex, clamp } = require('../core/color');
 
+const wreaths = require('../core/wreaths');
+
 const PORT = 16021;
 function base(dev) { return 'http://' + dev.ip + ':' + (dev.port || PORT) + '/api/v1'; }
+
+const panels = (info) => (((info.panelLayout || {}).layout || {}).positionData || []).filter((p) => p.panelId > 0);
 
 function fromInfo(dev, info) {
   const s = info.state || {};
@@ -23,6 +27,8 @@ function fromInfo(dev, info) {
   if (info.effects) {
     st.effect = info.effects.select && info.effects.select !== '*Solid*' && info.effects.select !== '*Static*' ? info.effects.select : null;
     st.effects = (info.effects.effectsList || []).map((n) => ({ id: n, name: n }));
+    // The hub's own Christmas design, put on the Nanoleaf when it's picked (only panels know where they hang).
+    if (panels(info).length > 1) st.effects = st.effects.filter((e) => e.id !== wreaths.NAME).concat({ id: wreaths.NAME, name: 'Christmas wreaths' });
   }
   return st;
 }
@@ -102,6 +108,7 @@ module.exports = {
     }
   },
   refreshWhileUnpaired: false,
+  hubEffect: (v) => (v === wreaths.NAME ? 'fx:noel' : null), // if it won't take the design, the hub plays the colours
 
   async action(dev, action, value) {
     if (action === 'pair') {
@@ -133,6 +140,15 @@ module.exports = {
     if (action === 'effect') {
       const name = String(value);
       const playing = async () => { const i = await net.getJson(base(dev) + '/' + dev.config.token + '/'); return i.effects && i.effects.select === name && !!(i.state && i.state.on && i.state.on.value); };
+      if (name === wreaths.NAME) {
+        // Painted afresh each time, so it still fits after the panels are moved, and comes back if it was deleted in the Nanoleaf app.
+        const anim = wreaths.animation(panels(await net.getJson(base(dev) + '/' + dev.config.token + '/')));
+        const no = (e) => { throw e.status || !anim ? Object.assign(new Error('The Nanoleaf didn\'t take the Christmas design'), { refused: true }) : e; };
+        if (!anim) no({});
+        await put('/effects', { write: Object.assign({ command: 'add', version: '1.0' }, anim) })
+          .catch((e) => { if (!e.status) throw e; return put('/effects', { write: Object.assign({ command: 'add', version: '2.0', colorType: 'HSB' }, anim) }); }).catch(no);
+        dev._palFor = null;
+      }
       if (!(dev.state && dev.state.on)) await put('/state', { on: { value: true } }); // picking an effect doesn't wake every model
       const pick = () => put('/effects', { select: name }).catch((e) => { throw e.status === 404 || e.status === 422 ? new Error('"' + name + '" isn\'t on the Nanoleaf any more. Save it again in the Nanoleaf app.') : e; });
       await pick();

@@ -14,6 +14,8 @@ const EFFECTS = {
   neon: seq('Neon Rave', [[320, 100, 100], [180, 100, 100], [55, 100, 100], [280, 100, 100]], { transition: 450, spread: 4 }),
   candycane: seq('Candy Cane', [[0, 100, 100], [0, 0, 100], [0, 100, 100], [0, 0, 100]], { transition: 900, spread: 3, direction: 1 }),
   christmas: seq('Christmas Chase', [[0, 100, 100], [120, 100, 85], [42, 100, 100], [0, 0, 100], [120, 100, 85]], { transition: 1200, spread: 5 }),
+  // Slow and soft: long stretches of colour drifting into each other, red to green by way of gold.
+  noel: seq('Christmas Glow', [[0, 100, 100], [30, 100, 100], [125, 100, 85], [36, 75, 100]], { transition: 7000, spread: 20 }),
   fire: rnd('Fire', { hue_range: [0, 32], saturation_range: [85, 100], brightness_range: [45, 100], transition: 350, fadeoff: 400 }),
   lightning: rnd('Lightning Storm', { hue_range: [200, 240], saturation_range: [0, 35], brightness_range: [8, 100], transition: 70, fadeoff: 350 }),
   sparkle: rnd('Starry Sparkle', { hue_range: [30, 60], saturation_range: [0, 40], brightness_range: [10, 100], transition: 900, fadeoff: 900 }),
@@ -38,7 +40,7 @@ function payload(key, brightness) {
 const offPayload = (key) => Object.assign(payload(EFFECTS[key] ? key : 'aurora'), { enable: 0 });
 
 // The nearest of the hub's own effects (core/fx.js), for a strip that refuses to run this one itself.
-const NEAR = { rainbow: 'rainbow', aurora: 'aurora', ocean: 'ocean', sunset: 'sunset', neon: 'party', candycane: 'christmas', christmas: 'christmas', fire: 'fireplace',
+const NEAR = { rainbow: 'rainbow', aurora: 'aurora', ocean: 'ocean', sunset: 'sunset', neon: 'party', candycane: 'christmas', christmas: 'christmas', noel: 'noel', fire: 'fireplace',
   lightning: 'twinkle', sparkle: 'twinkle', northern: 'aurora', comet: 'fireplace', heartbeat: 'candle' };
 const hubEffect = (value) => { const k = NEAR[String(value).replace(/^tapo:/, '')]; return k ? 'fx:' + k : null; };
 

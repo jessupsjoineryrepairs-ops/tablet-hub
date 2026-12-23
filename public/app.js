@@ -1234,7 +1234,6 @@
   document.addEventListener('change', function (ev) {
     if (ev.target && ev.target.id === 'schWhat' && $('schLightsBox')) $('schLightsBox').className = ev.target.value === 'lights' ? '' : 'hidden';
   });
-  $('schedBtn').addEventListener('click', function () { openAutomation(); });
 
   // The speaker button at the top: the wall tablet's own volume. The Home app changes it at once; anywhere else the hub does it.
   var volTimer = 0, volHide = 0, volBusy = false, volNext = null, volBefore = 40;
@@ -4501,7 +4500,7 @@
     }
     var sc = (state.automation && state.automation.scenes) || [], picked = P.widget || sc.slice(0, 4).map(function (x) { return x.id; });
     h += how('phonewidget', 'Scenes widget for your phone', '<div class="sub">Long-press your phone\'s home screen → Widgets → <b>Home scenes</b>. Tick up to four scenes for it' + (P.widget ? '' : ' (until you choose, it shows the first four)') + '.</div>' +
-      (sc.length ? sc.map(function (x) { return '<label class="check-inline"><input type="checkbox" data-phone-widget="' + esc(x.id) + '"' + (picked.indexOf(x.id) >= 0 ? ' checked' : '') + '> ' + esc(x.name) + '</label>'; }).join('') : '<div class="muted small">No scenes yet: make one with the clock button at the top.</div>'));
+      (sc.length ? sc.map(function (x) { return '<label class="check-inline"><input type="checkbox" data-phone-widget="' + esc(x.id) + '"' + (picked.indexOf(x.id) >= 0 ? ' checked' : '') + '> ' + esc(x.name) + '</label>'; }).join('') : '<div class="muted small">No scenes yet: make one in Settings → Scenes and schedules.</div>'));
     return h;
   }
   $('setBody').addEventListener('change', function (e) {
@@ -4939,7 +4938,7 @@
         return '<div class="sub" style="margin-top:10px">' + (t === 'scene' ? 'Scenes' : 'Internet groups (block / unblock)') + '</div>' + (left.length ? '<div class="row">' + left.map(function (x) { return '<button class="btn" data-w-quick="' + t + '" data-id="' + esc(x.id) + '" data-name="' + esc(x.name) + '">+ ' + esc(x.name) + '</button>'; }).join('') + '</div>' : '<div class="muted">' + (items.length ? 'All of them are on the home screen.' : none) + '</div>');
       };
       var more = quick('internet', inetGroups(), 'No internet groups yet: make one in Kids\' internet.') + (inetGroups().length && !(state.security && state.security.pin) ? '<div class="sub warn">No PIN is set, so anyone can unblock. Set one in Kids\' internet.</div>' : '') +
-        quick('scene', (state.automation && state.automation.scenes) || [], 'No scenes yet: make one with the clock button at the top.');
+        quick('scene', (state.automation && state.automation.scenes) || [], 'No scenes yet: make one in Settings → Scenes and schedules.');
       return h + '<div class="row"><button class="btn primary" data-w-new>+ Create widget</button>' + (list.some(function (w) { return w.pos; }) ? ' <button class="btn" data-w-tidy>Put them back in rows</button>' : '') + '</div>' +
         (list.length ? '<div class="sub">To move one: on the home screen, hold your finger on it for half a second, then drag it anywhere and let go.</div>' : '') + how('wquick', 'One-tap widgets for scenes and internet groups', more);
     }

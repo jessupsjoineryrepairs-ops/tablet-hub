@@ -882,7 +882,6 @@ body.night .wx-line { stroke: #8b7cff; } body.night .wx-area { fill: #8b7cff; }
 /* Cover screen: narrow and tall. */
 @media (max-width: 480px) {
   .brand span#pageTitle { max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #schedBtn { display: none; } /* it is in Settings → Devices */
   .tabs button span { font-size: 9.5px; }
   .tabs { overflow-x: auto; scrollbar-width: none; }
   .tabs button { flex: 1 0 44px; }
