@@ -353,3 +353,34 @@ test('live voice: the PIN pad and a page to open are passed on to the screen', a
   assert.strictEqual(told[0].functionResponses[0].response.needs_pin, 'Put in the PIN');
   c.close(); g.close(); srv.close();
 });
+
+// Seen on the real tablet: "Hey Nova", a beep, and then "I'd love to get to know you".
+test('hearing only her name, Nova waits instead of making small talk, and then answers the request', async () => {
+  delete require.cache[require.resolve('../core/novalive')];
+  const store = require('../core/store'); store.load().assistant = { geminiKey: 'K', liveModel: 'gemini-chatty-live' };
+  const g = new WebSocket.Server({ port: 0 }), talk = (s, t, n) => { s.send(JSON.stringify({ serverContent: { modelTurn: { parts: [{ inlineData: { data: Buffer.alloc(4, n).toString('base64') } }] }, outputTranscription: { text: t } } })); };
+  const hears = (s, t) => s.send(JSON.stringify({ serverContent: { inputTranscription: { text: t } } })), over = (s) => s.send(JSON.stringify({ serverContent: { turnComplete: true } }));
+  g.on('connection', (s) => s.on('message', (d) => {
+    const m = JSON.parse(String(d)); if (m.setup) return s.send(JSON.stringify({ setupComplete: {} }));
+    const n = Buffer.from(m.realtimeInput.audio.data, 'base64')[0];
+    if (n === 1) { hears(s, 'Hey, Nova.'); talk(s, 'I\'d love to get to know you.', 1); over(s); }
+    if (n === 2) { talk(s, 'Too early', 2); setTimeout(() => { hears(s, 'Hey Nova'); over(s); }, 60); } // her words overtook what was heard
+    if (n === 3) { hears(s, 'Hey Nova'); talk(s, 'It is ', 3); hears(s, ' what time is it'); talk(s, 'half past six.', 3); over(s); }
+    if (n === 4) { talk(s, 'Nobody wrote down what I heard.', 4); setTimeout(() => over(s), 900); }
+  }));
+  process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port;
+  const nl = require('../core/novalive'), srv = http.createServer();
+  nl.attach(srv, { _tools: () => [], snapshot: () => 'SNAP' }, null);
+  await new Promise((r) => srv.listen(0, r));
+  const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live'); let got = [], turn = null;
+  c.on('message', (d, bin) => { if (bin) return got.push('audio' + d[0]); const m = JSON.parse(String(d)); if (m.type === 'said') got.push(m.text); if (m.type === 'turn') turn(); });
+  await new Promise((r) => c.on('open', r));
+  const say = async (n) => { got = []; const p = new Promise((r) => { turn = r; }); c.send(Buffer.alloc(8, n)); await p; return got; };
+  assert.deepStrictEqual(await say(1), []);
+  assert.deepStrictEqual(await say(2), []);
+  assert.deepStrictEqual(await say(3), ['audio3', 'It is ', 'audio3', 'half past six.']);
+  assert.deepStrictEqual(await say(4), ['audio4', 'Nobody wrote down what I heard.']);
+  c.close(); g.close(); srv.close();
+  for (const t of ['Hey Nova', 'hey nova, nova!', 'Hey, know her', 'Hey']) assert.ok(nl.onlyName(t), t);
+  for (const t of ['', 'Hey Nova lights off', 'hello there', 'I know her', 'stop']) assert.ok(!nl.onlyName(t), t);
+});
