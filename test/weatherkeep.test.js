@@ -6,23 +6,31 @@ test('weather survives a restart and a refusal', async () => {
   let refuse = false; const asked = [];
   const srv = http.createServer((q, r) => {
     asked.push(q.url.split('?')[0]);
-    if (refuse) { r.statusCode = 429; return r.end(); }
+    if (refuse && !/v1\/forecast\?lat/.test(q.url)) { r.statusCode = refuse; return r.end(); }
     if (/observations\/current/.test(q.url)) return r.end(JSON.stringify({ observations: [{ stationID: 'ITEST1', obsTimeUtc: new Date().toISOString(), lat: -41, lon: 174, humidity: 60, winddir: 10, metric: { temp: 18.4, windSpeed: 9, windGust: 15, precipTotal: 0 } }] }));
     if (/forecast\/daily/.test(q.url)) return r.end(JSON.stringify({ temperatureMax: [21], temperatureMin: [12], dayOfWeek: ['Monday'], daypart: [{ iconCode: [32, 31], wxPhraseLong: ['Sunny', 'Clear'], precipChance: [5, 5] }] }));
+    if (/v1\/forecast\?latitude/.test(q.url)) return r.end(JSON.stringify({ current: { time: '2026-12-24T07:15', temperature_2m: 16.2, relative_humidity_2m: 71, apparent_temperature: 15, weather_code: 61, wind_speed_10m: 22, wind_direction_10m: 200, wind_gusts_10m: 40, is_day: 1 }, hourly: { time: ['2026-12-24T06:00', '2026-12-24T07:00', '2026-12-24T08:00'], precipitation: [0.4, 0.2, 9] }, daily: { time: ['2026-12-24', '2026-12-25'], weather_code: [61, 0], temperature_2m_max: [19, 23], temperature_2m_min: [11, 12], precipitation_probability_max: [80, 5] } }));
     r.statusCode = 204; r.end();
   });
   await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
-  process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-wx-')); process.env.HUB_WU_API = 'http://127.0.0.1:' + srv.address().port;
+  process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-wx-')); process.env.HUB_WU_API = 'http://127.0.0.1:' + srv.address().port; process.env.HUB_WX_BACKUP = process.env.HUB_WU_API;
   const store = require('../core/store'), { Weather } = require('../core/weather');
   const a = new Weather(); await a.configure({ stationId: 'ITEST1', apiKey: 'k', units: 'm' });
   assert.strictEqual(a.view().data.temp, 18.4);
-  refuse = true; asked.length = 0;
+  refuse = 429; asked.length = 0;
   const b = new Weather(); // the hub restarted
   assert.strictEqual(b.view().data.temp, 18.4, 'there at once'); assert.strictEqual(b.view().data.forecast.high, 21);
   await b.refresh();
   assert.strictEqual(b.view().data.temp, 18.4, 'and kept when refused'); assert.match(b.view().error, /1,500/);
   assert.deepStrictEqual(asked, ['/v2/pws/observations/current'], 'one question, not four');
-  delete store.load().weatherLast;
+  // The key stops working: the area's weather from the backup, until a new key is in.
+  refuse = 401; delete store.load().weatherLast;
+  const k = new Weather(); await k.refresh(); let v = k.view();
+  assert.match(v.error, /didn't accept/); assert.ok(v.data.backup); assert.strictEqual(v.data.temp, 16.2); assert.strictEqual(v.data.rainToday, 0.6); assert.strictEqual(v.data.gust, 40);
+  assert.strictEqual(v.data.forecast.high, 19); assert.strictEqual(v.data.forecast.icon, 'rain'); assert.deepStrictEqual(v.data.forecast.days.map((x) => x.name), ['Thu', 'Fri']);
+  k.ingestLocal(new URLSearchParams({ tempf: '68' })); assert.strictEqual(k.view().data.temp, 20, 'the console comes first');
+  refuse = false; const n = new Weather(); await n.configure({ apiKey: 'new' }); v = n.view(); assert.strictEqual(v.error, null); assert.ok(!v.data.backup); assert.strictEqual(v.data.temp, 18.4); assert.strictEqual(v.data.forecast.high, 21);
+  refuse = 429; delete store.load().weatherLast; delete store.load().weatherPlace;
   const c = new Weather(); await c.refresh(); assert.strictEqual(c.view().data, null);
   c.ingestLocal(new URLSearchParams({ tempf: '68', windspeedmph: '5', humidity: '50' })); // the console's own reading fills in
   assert.strictEqual(c.view().data.temp, 20); assert.strictEqual(c.view().data.units.temp, '°C');
