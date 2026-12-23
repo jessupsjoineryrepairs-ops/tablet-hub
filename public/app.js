@@ -3256,6 +3256,7 @@
     var imgs = document.querySelectorAll('img[data-cam]');
     for (var i = 0; i < imgs.length; i++) {
       var id = imgs[i].getAttribute('data-cam');
+      var vid = imgs[i].parentNode.querySelector('video'); if (vid && !vid.paused && vid.readyState > 2) continue; // it's playing: no still needed
       if (!camStamp[id] || Date.now() - camStamp[id] > 10000) camStamp[id] = Date.now();
       imgs[i].src = '/api/devices/' + encodeURIComponent(id) + '/snapshot?t=' + camStamp[id];
     }
@@ -3274,15 +3275,17 @@
     video.muted = true; video.autoplay = true; video.playsInline = true;
     video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
     box.appendChild(video);
-    var hls = null, stopped = false, retry = null, recovered = false;
+    var hls = null, stopped = false, retry = null, recovered = false, bad = 0, pace = null;
+    var d0 = state.devices[id], cushion = d0 && isBattery(d0) ? 2 : 3.5; // seconds of video in hand, so a Wi-Fi hiccup doesn't show
     var say = function (s, msg) { if (onState) onState(s, msg); };
     function start() {
       if (stopped) return;
       say('starting');
       if (window.Hls && window.Hls.isSupported()) {
-        hls = new window.Hls({ liveSyncDurationCount: 2, liveMaxLatencyDurationCount: 6, maxBufferLength: 8, manifestLoadingTimeOut: 25000, manifestLoadingMaxRetry: 1, levelLoadingTimeOut: 10000, enableWorker: true, lowLatencyMode: false });
+        hls = new window.Hls({ liveSyncDuration: cushion, liveMaxLatencyDuration: Infinity, maxBufferLength: 12, manifestLoadingTimeOut: 25000, manifestLoadingMaxRetry: 1, levelLoadingTimeOut: 10000, enableWorker: true, lowLatencyMode: false });
         hls.on(window.Hls.Events.ERROR, function (ev, data) {
-          if (!data.fatal || stopped) return;
+          if (stopped) return;
+          if (!data.fatal) { if (data.details === 'fragParsingError' && ++bad > 6) rejoin(); return; }
           if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && !recovered) { recovered = true; hls.recoverMediaError(); return; }
           var why = data.details || data.type || 'error';
           hls.destroy(); hls = null;
@@ -3299,7 +3302,15 @@
       var p = video.play();
       if (p && p.catch) p.catch(function () {});
     }
-    video.addEventListener('playing', function () { say('live'); clearInterval(watch); });
+    // Begin again at a full picture near live (the playlist says where).
+    function rejoin() { bad = 0; if (hls) { hls.destroy(); hls = null; } clearTimeout(retry); retry = setTimeout(start, 50); }
+    // Start straight away, then play a touch slow until there's a cushion, or a touch fast when behind. Far behind: rejoin.
+    pace = setInterval(function () {
+      var g = hls && !video.paused ? hls.latency : 0; if (!(g > 0)) return;
+      if (g > 10) return rejoin();
+      var r = g < cushion - 0.2 ? 0.92 : g > cushion + 2 ? 1.08 : 1; if (video.playbackRate !== r) video.playbackRate = r;
+    }, 500);
+    video.addEventListener('playing', function () { bad = 0; say('live'); clearInterval(watch); });
     // Don't sit on "Starting…" for ever: show the hub's own error as soon as it has one, and give up waiting after 45 seconds.
     var began = Date.now(), watch = setInterval(function () {
       if (stopped) return clearInterval(watch);
@@ -3308,7 +3319,7 @@
       else if (Date.now() - began > 45000 && video.paused) say('error', 'No video yet. ' + (l && l.error ? l.error : 'The camera or Arlo is not answering. It will keep trying.'));
     }, 2000);
     start();
-    return { video: video, stop: function () { stopped = true; clearTimeout(retry); clearInterval(watch); if (hls) hls.destroy(); video.removeAttribute('src'); video.load(); if (video.parentNode) video.parentNode.removeChild(video); } };
+    return { video: video, stop: function () { stopped = true; clearTimeout(retry); clearInterval(watch); clearInterval(pace); if (hls) hls.destroy(); video.removeAttribute('src'); video.load(); if (video.parentNode) video.parentNode.removeChild(video); } };
   }
 
   // Arlo through Arlo's own website: Arlo blocks the hub's own login, but a real browser is let in.
@@ -3518,6 +3529,7 @@
     var box = $('camFullBox');
     box.innerHTML = '<img alt="" onerror="this.style.display=\'none\'" src="/api/devices/' + encodeURIComponent(id) + '/snapshot?t=' + Date.now() + '">';
     $('camFull').className = 'cam-full';
+    wallRest(true);
     if (canLive(d)) {
       $('camFullNote').textContent = isBattery(d) ? 'Starting live view… (Arlo takes a few seconds)' : 'Starting live view…';
       full = play(box, id, 'main', function (s, msg) {
@@ -3528,7 +3540,9 @@
       full = { stop: function () { clearInterval(full.timer); }, timer: setInterval(function () { var i = box.querySelector('img'); if (i) i.src = '/api/devices/' + encodeURIComponent(id) + '/snapshot?t=' + Date.now(); }, 2500) };
     }
   }
-  function closeCamFull() { if (full) full.stop(); full = null; $('camFull').className = 'cam-full hidden'; $('camFullBox').innerHTML = ''; }
+  // The small pictures behind a full-screen one don't need playing: more of the tablet for the one you're looking at.
+  function wallRest(on) { Object.keys(wall.players).forEach(function (k) { var v = wall.players[k].video; if (on) v.pause(); else { var p = v.play(); if (p && p.catch) p.catch(function () {}); } }); }
+  function closeCamFull() { if (full) { full.stop(); wallRest(false); } full = null; $('camFull').className = 'cam-full hidden'; $('camFullBox').innerHTML = ''; }
   $('camFullClose').addEventListener('click', closeCamFull);
 
   // ---------- The wall tablet's own front camera (core/tabletcam.js) ----------

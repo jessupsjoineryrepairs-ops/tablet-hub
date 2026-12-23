@@ -737,7 +737,7 @@ const server = http.createServer(async (req, res) => {
       const a = dev && adapters[dev.adapter];
       if (!a || !a.snapshot) return send(res, 404, { error: 'No camera' });
       try {
-        const jpeg = await a.snapshot(dev);
+        const jpeg = await a.snapshot(dev, live.still(dev.id));
         res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
         return res.end(jpeg);
       } catch (e) {
@@ -868,13 +868,17 @@ const server = http.createServer(async (req, res) => {
     if (m && req.method === 'GET') {
       const id = decodeURIComponent(m[1]);
       if (m[3] === 'index.m3u8') {
-        try { await live.ensure(id, m[2]); } catch (e) { return send(res, 503, { error: e.message }); }
+        let list;
+        try { await live.ensure(id, m[2]); list = live.playlist(id, m[2]); } catch (e) { return send(res, 503, { error: e.code === 'ENOENT' ? 'Starting…' : e.message }); }
+        if (!list) return send(res, 404, { error: 'Not playing' });
+        res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' });
+        return res.end(list);
       }
       const file = live.file(id, m[2], m[3]);
       if (!file) return send(res, 404, { error: 'Not playing' });
       return fs.readFile(file, (err, data) => {
         if (err) { res.writeHead(404); return res.end(); }
-        res.writeHead(200, { 'Content-Type': m[3].endsWith('.ts') ? 'video/mp2t' : 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' });
+        res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Cache-Control': 'no-store' });
         res.end(data);
       });
     }

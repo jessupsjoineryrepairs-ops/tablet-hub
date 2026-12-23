@@ -26,8 +26,8 @@ function ffmpegFrame(url, timeout = 8000) {
   return new Promise((resolve, reject) => {
     let proc;
     try {
-      proc = spawn(process.env.HUB_FFMPEG || 'ffmpeg', ['-loglevel', 'error', '-rtsp_transport', 'tcp', '-i', url,
-        '-frames:v', '1', '-vf', 'scale=960:-2', '-q:v', '6', '-f', 'image2', '-vcodec', 'mjpeg', 'pipe:1']);
+      proc = spawn(process.env.HUB_FFMPEG || 'ffmpeg', ['-loglevel', 'error'].concat(/^rtsps?:/.test(url) ? ['-rtsp_transport', 'tcp'] : [], ['-i', url,
+        '-frames:v', '1', '-vf', 'scale=960:-2', '-q:v', '6', '-f', 'image2', '-vcodec', 'mjpeg', 'pipe:1']));
     } catch (e) { reject(e); return; }
     const out = [];
     let err = '';
@@ -186,11 +186,12 @@ module.exports = {
   },
 
   // Returns a JPEG Buffer. Cached for a few seconds so several screens don't hammer the camera.
-  async snapshot(dev) {
+  // playing: a piece of the live video already coming in. Tapo cameras allow only two streams at once, so a still never takes one from the video.
+  async snapshot(dev, playing) {
     if (!dev.config.url) throw new Error('Camera not set up');
     const c = cache.get(dev.id);
     if (c && Date.now() - c.at < 4000) return c.jpeg;
-    const jpeg = await grab(dev.config.url);
+    const jpeg = await (playing ? ffmpegFrame(playing).catch(() => (c ? c.jpeg : grab(dev.config.url))) : grab(dev.config.url));
     cache.set(dev.id, { at: Date.now(), jpeg });
     return jpeg;
   },
