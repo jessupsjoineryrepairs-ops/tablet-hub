@@ -133,6 +133,7 @@
   function openPage(page, cam) {
     closeSheets();
     if (page === 'settings') return openSettings();
+    if (/^lists/.test(page) && window.HubLists) return HubLists.open(page.slice(6)); // 'lists' or 'lists:<id>'
     go(page);
     if (cam && state.devices[cam]) openCamFull(cam);
   }
@@ -4113,12 +4114,13 @@
     el.innerHTML = list.slice(0, 6).map(function (n) {
       return '<div class="note n-' + esc(n.colour || 'yellow') + '"><button class="note-x" data-note-x="' + esc(n.id) + '" aria-label="Done">×</button><div class="note-t">' + esc(n.text) + '</div>' +
         '<div class="note-by">' + (n.from ? esc(n.from) + ' · ' : '') + esc(ago(n.at)) + '</div></div>';
-    }).join('') + '<button class="note-add" data-note-add>+ Note</button>';
+    }).join('') + '<button class="note-add" data-note-add>+ Note</button><button class="note-add" data-lists>Lists' + ((state.lists || []).length ? ' · ' + state.lists.length : '') + '</button>';
+    el.classList.toggle('many', list.length > 2);
   }
   function noteDialog() {
     var old = document.getElementById('noteDlg'); if (old) old.remove();
     var d = document.createElement('div'); d.id = 'noteDlg'; d.className = 'rv-menu';
-    d.innerHTML = '<div class="card"><h3>Leave a note</h3><textarea id="noteText" rows="3" maxlength="200" placeholder="Gone to netball, back at 5"></textarea>' +
+    d.innerHTML = '<div class="card"><h3>Leave a note</h3><textarea id="noteText" rows="4" maxlength="200" placeholder="Gone to netball, back at 5"></textarea>' +
       '<input id="noteFrom" maxlength="30" placeholder="From (optional)" autocomplete="off">' +
       '<div class="row"><button class="btn primary" data-note-save>Put it up</button> <button class="btn" data-note-cancel>Cancel</button></div></div>';
     document.body.appendChild(d);
@@ -4133,6 +4135,7 @@
   document.addEventListener('click', function (e) {
     var b;
     if (e.target.closest('[data-note-add]')) return noteDialog();
+    if (e.target.closest('[data-lists]')) return HubLists.open();
     if ((b = e.target.closest('[data-note-x]'))) api('POST', '/api/notes/remove', { id: b.getAttribute('data-note-x') }).then(function (j) { state.notes = j.notes; renderNotes(); }, fail);
   });
   setInterval(renderNotes, 60000); // keeps "5 min ago" current
@@ -4211,7 +4214,7 @@
   // ---------- Widgets: tiles on the home screen that Daniel makes in Settings → Widgets ----------
   var W_ICONS = ['💡','🛋️','🛏️','🍳','🚿','🌳','🚗','🏠','🔦','🕯️','✨','🌙','☀️','🌅','🎬','📺','🎵','🔊','🎮','🔌','🌀','❄️','🔥','🌡️','🔒','🔓','🚪','📷','🔔','🎄','🎉','🎃','🍿','☕','🍽️','🧺','🛁','👶','🐶','🐱','🌿','💧','⚡','⭐','❤️','🔆','🌈','📚','💻','🖥️','📱','🎧','🧹','🗑️','🛒','⏰','🏃','😴','👋','🏡'];
   var W_APPS = [['family', 'Family map'], ['netflix', 'Netflix'], ['youtube', 'YouTube'], ['spotify', 'Spotify'], ['maps', 'Maps'], ['metservice', 'MetService'], ['google', 'Google']];
-  var W_PAGES = [['rooms', 'Rooms'], ['cameras', 'Cameras'], ['calendar', 'Calendar'], ['mail', 'Email'], ['shopping', 'Shopping list'], ['music', 'Music'], ['youtube', 'YouTube']];
+  var W_PAGES = [['rooms', 'Rooms'], ['cameras', 'Cameras'], ['calendar', 'Calendar'], ['mail', 'Email'], ['shopping', 'Shopping list'], ['lists', 'Lists'], ['music', 'Music'], ['youtube', 'YouTube']];
   var W_SIZES = [['s', 'Small', 'little square'], ['m', 'Medium', 'square'], ['w', 'Wide', '2 across'], ['t', 'Tall', '2 high'], ['l', 'Large', 'big, lists its devices']];
   function widgetDevs(w) { return (w.devices || []).map(function (id) { return state.devices[id]; }).filter(Boolean); }
   // An internet group's widget: blocked or not (null = the group is gone).
@@ -5247,7 +5250,7 @@
       state.devices = {};
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
       state.phone = s.phone || null;
-      state.rules = s.rules || []; state.notes = s.notes || []; renderNotes();
+      state.rules = s.rules || []; state.notes = s.notes || []; state.lists = s.lists || []; renderNotes();
       state.dropWaiting = s.dropWaiting || 0; state.timers = s.timers || []; state.reminders = s.reminders || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.scanSeenAt = Date.now(); state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {}; state.twinklyOthers = s.twinklyOthers || []; state.treeStatus = s.treeStatus || null;
       state.security = s.security || { pin: false };
@@ -5346,6 +5349,7 @@
     on(es, 'phoneNotice', phoneBanner);
     on(es, 'rules', function (l) { state.rules = l; if (settingsShow('devices') && !state.ruleDraft) renderSettings(); });
     on(es, 'notes', function (l) { state.notes = l; renderNotes(); });
+    on(es, 'lists', function (l) { state.lists = l; renderNotes(); if (state.page === 'lists') queueRender(); });
     on(es, 'phone', function (v) { state.phone = v; if (settingsShow('more')) renderSettings(); });
     on(es, 'live', function (l) { state.live = l; });
     on(es, 'doorbell', ring);
@@ -5361,7 +5365,7 @@
   // Bridge for media.js (Spotify and YouTube)
   window.HubUI = {
     $: $, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
-    act: act, slideSend: slideSend, COLORS: COLORS,
+    act: act, slideSend: slideSend, homeLists: renderNotes, COLORS: COLORS,
     addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },
     mediaSettings: function (o) { MEDIA_SET = o; }, openSettings: openSettings,
     on: function (name, fn) { (window.__hubOn = window.__hubOn || []).push([name, fn]); if (window.__hubEs) on(window.__hubEs, name, fn); },

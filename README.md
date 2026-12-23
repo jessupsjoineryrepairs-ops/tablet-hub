@@ -386,6 +386,13 @@ pause the lounge TV. The doorbell and motion come from Arlo; Tapo cameras don't 
 The home screen has **+ Note** under the scenes: write a note ("Gone to netball, back at 5"), add who it's from if you
 like, and it stays on the wall as a sticky note until someone taps its ×. Up to 12 notes are kept; the newest six show.
 
+## Lists
+
+For anything you add to over days or weeks. Say "Hey Nova, create a list called camping" and it opens on the screen; then "add the tent to the
+camping list", "tick off the tent on the camping list", "show the camping list", "delete the camping list". Or tap **Lists** beside
+**+ Note** on the home screen. A list can be renamed, and a deleted one brought back with **Undo** or "bring back the camping list". Lists
+are kept on the hub itself, so they need no Google account, and every screen and phone using the hub shows the same ones.
+
 ## Talking to it: "Hey Nova"
 
 The wall tablet listens for its name. Say **"Hey Nova"** and then what you want, in one go or after a short pause:

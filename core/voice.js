@@ -219,6 +219,7 @@ class Voice extends EventEmitter {
       devices, rooms: db.rooms || [], scenes: this.automation.list().scenes.map((s) => ({ id: s.id, name: s.name })),
       aliases: settings().aliases, now: new Date(),
       clients: this.clients(),
+      lists: this.lists ? this.lists.list().map((l) => l.name) : undefined,
       events: this.google && this.google.events ? this.google.events.filter((e) => new Date(e.end || e.start) >= new Date()).map((e) => ({ id: e.id, calendarId: e.calendarId, title: e.title })) : [],
     };
   }
@@ -230,6 +231,7 @@ class Voice extends EventEmitter {
     ctx.extraWords = [settings().name];
     if (g && g.signedIn) for (const it of g.shopping.items) ctx.extraWords.push(it.title);
     for (const c of ctx.clients || []) ctx.extraWords.push(c.name);
+    if (this.lists) for (const l of this.lists.list()) ctx.extraWords.push(l.name);
     let words = intents.vocabulary(ctx);
     const known = this.knownWords();
     if (known) words = words.filter((w) => known.has(w));
@@ -620,7 +622,7 @@ class Voice extends EventEmitter {
   async _tool(name, input, source) {
     if (/calendar/.test(name)) this._google();
     const go = async () => {
-      try { return { ok: true, reply: cap(String((await this.assistant._runTool(name, input)).done)).replace(/\.?$/, '.') }; } catch (e) {
+      try { const out = await this.assistant._runTool(name, input); return Object.assign({ ok: true, reply: cap(String(out.done)).replace(/\.?$/, '.') }, /_list$/.test(name) && out.page ? { page: out.page } : {}); } catch (e) {
         if (e.pin) return { ok: true, reply: 'Put in your PIN and I\'ll ' + e.pin.what + '.', pin: e.pin };
         throw e;
       }
@@ -933,6 +935,9 @@ class Voice extends EventEmitter {
         return this._ask(source, 'Take all ' + n + ' things off the shopping list?', async () => { for (const x of g.shopping.items.slice()) await g.removeItem(x.id); return { ok: true, reply: 'The shopping list is empty.' }; });
       }
 
+      // A list nobody has made yet: offer to make it.
+      case 'list_missing': return this._ask(source, 'There\'s no ' + it.name.toLowerCase() + ' list yet. Shall I make one' + (it.items ? ' with ' + sayList(it.items.map((x) => x.toLowerCase())) + ' on it' : '') + '?', () => this._tool('create_list', { name: it.name, items: it.items }, source));
+
       case 'tool': return this._tool(it.name, it.input, source);
       case 'several': {
         const outs = [];
@@ -1070,6 +1075,7 @@ class Voice extends EventEmitter {
       case 'unknown':
       default: {
         if (it.reason === 'timer_how_long') return { ok: false, reply: 'How long should the timer be? For example, "set a 5 minute timer".' };
+        if (it.reason === 'list_name') return { ok: false, reply: 'What should I call it? Say, for example, "create a list called camping".' };
         if (it.reason === 'alarm_when') return { ok: false, reply: 'What time should I wake you?' };
         if (it.reason === 'reminder_when') return { ok: false, reply: 'When should I remind you? Say it again with the time.' };
         if (it.reason === 'reminder_what') return { ok: false, reply: 'What should I remind you about?' };
