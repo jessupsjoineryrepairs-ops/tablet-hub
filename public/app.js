@@ -1867,8 +1867,7 @@
     if (!b) return;
     var w = b.getAttribute('data-menu');
     closeMenu();
-    if (w === 'fullscreen') toggleFullscreen();
-    else if (w === 'settings') openSettings();
+    if (w === 'settings') openSettings();
     else if (w === 'photos') $('photoPick').click(); // the phone's (or tablet's) own photos
     else if (w === 'schedules') openAutomation();
     else { state.room = null; go(w); }
@@ -1880,17 +1879,10 @@
   // from its home-screen icon too, and again on the next tap whenever something ended it (a reload, another app).
   var canFs = !!(document.documentElement.requestFullscreen) && !window.fully;
   var standalone = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
-  function toggleFullscreen() {
-    if (document.fullscreenElement) { document.exitFullscreen(); try { localStorage.setItem('hubFs', '0'); } catch (e) {} }
-    else { document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(function () {}); try { localStorage.setItem('hubFs', '1'); } catch (e) {} }
-  }
   if (canFs && (!standalone || onTablet())) {
-    document.querySelector('.fs-item').classList.remove('hidden');
     var fsTried = false;
-    document.addEventListener('click', function (e) {
-      if (e.target.closest && e.target.closest('[data-menu="fullscreen"]')) return; // that button switches it itself
-      var off = false; try { off = localStorage.getItem('hubFs') === '0'; } catch (e) {}
-      if (fsTried || off || document.fullscreenElement) return;
+    document.addEventListener('click', function () {
+      if (fsTried || document.fullscreenElement) return;
       fsTried = !onTablet();
       document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(function () {});
     }, true);
@@ -3321,8 +3313,8 @@
   function renderWall() {
     var cams = wallCameras(), fresh = newCameras();
     var arloTile = arloShown();
-    var offer = arloTile;
-    var key = cams.map(function (d) { return d.id + (wall.arloLive[d.id] ? '+' : ''); }).join(',') + (arloTile ? ',arlo-web' : '') + (offer ? '-offer' : '') + fresh.map(function (d) { return ',new-' + d.id; }).join('');
+    var offer = arloTile, back = arloTile && (accountInfo('arlo') || {}).signingIn;
+    var key = cams.map(function (d) { return d.id + (wall.arloLive[d.id] ? '+' : ''); }).join(',') + (arloTile ? ',arlo-web' : '') + (offer ? '-offer' : '') + (back ? '-back' : '') + fresh.map(function (d) { return ',new-' + d.id; }).join('');
     if (key === wall.key) { updateWallLabels(cams); return; }
     stopWall();
     wall.key = key;
@@ -3350,8 +3342,8 @@
         '<div class="cam-name"></div><div class="cam-msg hidden"></div>' +
         (isBattery(d) && canLive(d) && !wall.arloLive[d.id] && state.settings.autoLive === false ? '<button class="go-live" data-golive="' + esc(d.id) + '">▶ Tap for live view</button>' : '') + '</div>';
     }).join('') + (offer ? '<div class="cam-tile arlo-web arlo-offer"' + (bell && n > 1 ? ' style="grid-column:2"' : '') + '><span class="arlo-logo">arlo</span>' +
-      '<span class="arlo-text">See all your Arlo cameras right here</span><span class="arlo-sub">Log in to Arlo once with the email and password from the Arlo app.</span>' +
-      '<span class="arlo-btns"><button class="btn primary big" data-arlo-link>Link Arlo cameras</button><button class="btn" data-arlo-web>Open Arlo\'s website instead</button></span></div>'
+      (back ? '<span class="arlo-text">Arlo signed the hub out</span><span class="arlo-sub">It\'s signing itself back in, which can take a while. You can also do it now.</span>' : '<span class="arlo-text">See all your Arlo cameras right here</span><span class="arlo-sub">Log in to Arlo once with the email and password from the Arlo app.</span>') +
+      '<span class="arlo-btns"><button class="btn primary big" data-arlo-link>' + (back ? 'Sign in now' : 'Link Arlo cameras') + '</button><button class="btn" data-arlo-web>Open Arlo\'s website instead</button></span></div>'
       : arloTile ? '<button class="cam-tile arlo-web" data-arlo-web><span class="arlo-logo">arlo</span>' +
       '<span class="arlo-text">Tap to see your Arlo cameras</span><span class="arlo-sub">Opens Arlo\'s page · ◁ Back returns here</span></button>' : '') + setUp;
     cams.forEach(function (d) {

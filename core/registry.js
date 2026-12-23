@@ -200,7 +200,9 @@ class Registry extends EventEmitter {
     if (dev.needs === 'pair' || dev.needs === 'credentials' || dev.needs === 'account') {
       // A saved "log in again" is re-checked when a login is still stored (it may only have been a hiccup).
       const stillLoggedIn = dev.needs === 'account' && adapter.isConnected && adapter.isConnected();
-      if (!adapter.refreshWhileUnpaired && !stillLoggedIn) return;
+      // An account with a saved email and password can sign itself back in: it must keep getting its turn.
+      const canSignIn = dev.needs === 'account' && adapter.canSignIn && adapter.canSignIn();
+      if (!adapter.refreshWhileUnpaired && !stillLoggedIn && !canSignIn) return;
     }
     this.busy.add(dev.id);
     const before = JSON.stringify([dev.state, dev.online, dev.needs, dev.error, dev.name]);

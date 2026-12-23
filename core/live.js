@@ -45,6 +45,9 @@ function caFile() {
   return list.find((f) => { try { return fs.statSync(f).isFile(); } catch (e) { return false; } }) || null;
 }
 
+// Did the camera itself say 401? (Not just any 401: the hub's own video pieces are numbered, and seg401.ts is one of them.)
+const refused = (log) => /401 Unauthorized|(failed|returned):? 401\b/i.test(log);
+
 const safe = (s) => String(s).replace(/[^a-z0-9_-]/gi, '_');
 
 class Live extends EventEmitter {
@@ -205,7 +208,9 @@ class Live extends EventEmitter {
       const where = (/^(\w+):\/\/(?:[^/@]*@)?([^/?]+)/.exec(src.url) || []).slice(1).join('://');
       clean += ' [' + (where || 'no address') + '; ' + tlsNote() + ']';
       if (/certificate verify failed|unable to get local issuer/i.test(err) && !s.insecure) { s.insecure = true; console.log('[live] ' + s.devId + ' certificate check failed, retrying without it'); }
-      const why = /401|Unauthorized/i.test(err) ? 'Wrong camera username or password'
+      const cloud = !!(dev && dev.info && dev.info.cloud);
+      const why = s.wasLive && s.tries < 2 ? 'Reconnecting…' // Arlo ends each stream after a few minutes: that's normal
+        : refused(err) ? (cloud ? 'Arlo didn\'t let the picture through. Trying again…' : 'Wrong camera username or password')
         : /Connection refused|timed out|No route/i.test(err) ? 'Can\'t reach the camera' : 'The camera stopped sending video' + (clean ? ' (' + clean + ')' : '');
       this._failed(s, why);
     });
@@ -223,6 +228,7 @@ class Live extends EventEmitter {
       if (fs.existsSync(path.join(s.dir, 'index.m3u8'))) {
         clearInterval(poll);
         s.state = 'live';
+        s.wasLive = true;
         s.tries = 0;
         this._changed();
       }
@@ -292,4 +298,4 @@ class Live extends EventEmitter {
   }
 }
 
-module.exports = { Live, maxStreams };
+module.exports = { refused, Live, maxStreams };

@@ -42,7 +42,7 @@ function ffmpegFrame(url, timeout = 8000) {
       clearTimeout(t);
       const buf = Buffer.concat(out);
       if (code === 0 && buf.length > 1000) resolve(buf);
-      else reject(new Error(/401|Unauthorized/i.test(err) ? 'Wrong camera username or password' : 'No picture from this address'));
+      else reject(new Error(require('../core/live').refused(err) ? 'Wrong camera username or password' : 'No picture from this address'));
     });
   });
 }

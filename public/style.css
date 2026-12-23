@@ -2013,3 +2013,6 @@ body.night .ls-open small { color: #b9b0ff; }
 .fit2 #weatherCard .w-dialwrap { max-width: 160px; } .fit2 #shopCard .shop-peek { display: none; } .fit2 #todayCard, .fit2 #weatherCard { padding-top: 8px; padding-bottom: 8px; }
 @media (max-width: 800px) { .mail-list { flex-basis: 100%; min-width: 0; } }
 @media (min-width: 901px) { .home-low { align-items: flex-start !important; } }
+
+/* The Today box is as wide as the boxes under it (Email + Shopping list). */
+@media (min-width: 901px) { .page-home .home-right #todayCard { width: 310px; align-self: center; box-sizing: border-box; } }

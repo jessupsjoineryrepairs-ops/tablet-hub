@@ -412,7 +412,7 @@ function snapshotState() {
     twinklyOthers: adapters.twinkly.others ? adapters.twinkly.others() : [],
     brands: Object.values(adapters).filter((a) => a.name && a.label && !a.account).map((a) => ({ name: a.name, label: a.label })),
     accounts: Object.values(adapters).filter((a) => a.account).map((a) => ({
-      name: a.name, label: a.label, connected: a.isConnected(), fields: a.loginFields, help: a.help || null,
+      name: a.name, label: a.label, connected: a.isConnected(), signingIn: !a.isConnected() && !!(a.canSignIn && a.canSignIn()), fields: a.loginFields, help: a.help || null,
     })),
   };
 }

@@ -147,13 +147,20 @@ const b64 = (s) => Buffer.from(String(s)).toString('base64');
 function safeJson(t) { try { return JSON.parse(t); } catch (e) { return null; } }
 
 // Cookies the Arlo servers hand out (Cloudflare etc.), kept for this login.
-const jar = {};
-function cookieHeader() { return Object.keys(jar).map((k) => k + '=' + jar[k]).join('; '); }
+// Kept across restarts, as a browser does: they are part of how Arlo knows this tablet, so it doesn't ask for a code again.
+function jar() { const a = arloData(); if (!a.cookies) a.cookies = {}; return a.cookies; }
+function cookieHeader() { const j = jar(); return Object.keys(j).filter((k) => !j[k].until || j[k].until > Date.now()).map((k) => k + '=' + j[k].v).join('; '); }
 function keepCookies(headers) {
   for (const c of [].concat(headers['set-cookie'] || [])) {
-    const [kv] = c.split(';');
+    const [kv, ...more] = c.split(';');
     const i = kv.indexOf('=');
-    if (i > 0) jar[kv.slice(0, i).trim()] = kv.slice(i + 1).trim();
+    if (i <= 0) continue;
+    const at = (k) => { const m = more.map((x) => x.trim()).find((x) => x.toLowerCase().startsWith(k + '=')); return m ? m.slice(k.length + 1) : null; };
+    const age = at('max-age'), exp = at('expires'), until = age != null && !isNaN(age) ? Date.now() + Number(age) * 1000 : exp && Date.parse(exp) ? Date.parse(exp) : 0;
+    const name = kv.slice(0, i).trim(), j = jar();
+    if (until && until <= Date.now()) { if (j[name]) { delete j[name]; store.save(); } continue; }
+    const was = j[name]; j[name] = { v: kv.slice(i + 1).trim(), until };
+    if (!was || was.v !== j[name].v) store.save();
   }
 }
 
@@ -166,7 +173,8 @@ function authHeaders() {
     'X-User-Device-Automation-Name': 'QlJPV1NFUg==', 'X-User-Device-Id': a.deviceId, 'X-User-Device-Type': 'BROWSER',
     'Sec-Fetch-Site': 'same-site', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'empty',
   });
-  if (a.pendingToken || a.token) h.Authorization = b64(a.pendingToken || a.token);
+  const tok = a.pendingToken || (starting ? null : a.token); // a new sign-in doesn't show the old, run-out one
+  if (tok) h.Authorization = b64(tok);
   const c = cookieHeader();
   if (c) h.Cookie = c;
   return h;
@@ -272,7 +280,7 @@ function saveToken(data) {
   a.userId = t.userId;
   a.pendingToken = null;
   a.tokenAt = Date.now();
-  coolUntil = 0; coolStep = 0;
+  coolUntil = 0; coolStep = 0; authFails = 0;
   if (a.pendingCred) { a.cred = a.pendingCred; a.pendingCred = null; }
   if (t.browserAuthCode) a.browserAuthCode = t.browserAuthCode;
   store.save();
@@ -331,25 +339,26 @@ function ymd(d) { return d.toISOString().slice(0, 10).replace(/-/g, ''); }
 // The hub signs itself back in with the saved email and password (this tablet is trusted by Arlo, so no code is asked).
 // Done before the sign-in runs out, and straight away if it was lost. A code request or a block just leaves things as they were.
 const RENEW_MS = 5 * 3600 * 1000;
-let reloginAt = 0, relogging = false;
+let nextTry = 0, tries = 0, relogging = false, starting = false, byHandAt = 0;
 async function relogin(why) {
   const a = arloData();
-  if (relogging || !a.cred || !tlsfetch.available() || Date.now() - reloginAt < 10 * 60 * 1000) return false;
-  relogging = true; reloginAt = Date.now();
+  if (relogging || !a.cred || !tlsfetch.available() || Date.now() < nextTry) return false;
+  if (a.factorAuthCode && Date.now() - byHandAt < 5 * 60000) return false; // someone is typing the code in right now
+  relogging = true; nextTry = Date.now() + Math.min(60, 10 * Math.pow(2, tries++)) * 60000; // 10, 20, 40, then every 60 minutes
   const keep = { token: a.token, tokenAt: a.tokenAt, userId: a.userId };
   try {
     const pw = Buffer.from(a.cred.pw, 'base64').toString('utf8');
     const r = await adapter.login({ email: a.cred.email, password: pw }, { keep: true });
-    if (r && r.step === 'done') { log('[arlo] signed in again by itself (' + why + ')'); return true; }
+    if (r && r.step === 'done') { tries = 0; log('[arlo] signed in again by itself (' + why + ')'); return true; }
     log('[arlo] sign-in again needs a code; reading it from Gmail');
     const since = Date.now() - 20000;
     for (let i = 0; i < 8 && adapter.fetchCode; i++) {
       await sleep(i ? 8000 : 4000);
       const code = await adapter.fetchCode(since).catch((e) => { log('[arlo] reading the code from Gmail failed: ' + e.message); return null; });
-      if (code) { await adapter.verify(code); log('[arlo] signed in again with the emailed code'); return true; }
+      if (code) { await adapter.verify(code); tries = 0; log('[arlo] signed in again with the emailed code'); return true; }
     }
     log('[arlo] no code found in Gmail; leaving it');
-  } catch (e) { log('[arlo] sign-in again failed: ' + e.message); }
+  } catch (e) { log('[arlo] sign-in again failed: ' + e.message); if (e.message === WRONG_PASSWORD) nextTry = Date.now() + 6 * 3600e3; }
   finally {
     relogging = false;
     const b = arloData();
@@ -373,23 +382,25 @@ const adapter = module.exports = {
   help: 'Arm or disarm your Arlo cameras here. Live video is on the Cameras page.',
 
   isConnected() { return !!arloData().token; },
+  canSignIn() { return !!arloData().cred && tlsfetch.available(); },
 
   async login(fields, opts) {
     const f = fields || {};
     if (!f.email || !f.password) throw new Error('Enter your Arlo email and password');
     const a = arloData();
-    if (!(opts && opts.keep)) a.token = null;
+    if (!(opts && opts.keep)) { a.token = null; byHandAt = Date.now(); a.factorAuthCode = null; }
     a.pendingToken = null;
     a.pendingCred = { email: String(f.email).trim(), pw: b64(f.password) };
     await warmUp();
     let data;
+    starting = true;
     try {
       data = await auth('POST', '/api/auth', { email: String(f.email).trim(), password: b64(f.password), language: 'en', EnvSource: 'prod' });
     } catch (e) {
       // Arlo itself answered and said no: the email or password is wrong.
       if (!e.blocked && (e.code === 400 || e.code === 401 || /password|credential|email|incorrect|invalid/i.test(e.message))) throw new Error(WRONG_PASSWORD);
       throw e;
-    }
+    } finally { starting = false; }
     const t = data.accessToken || data;
     const mfaOff = /DISABLED|NONE/i.test(String(t.MFA_State || data.MFA_State || '')) || t.mfa === false;
     if (t.authCompleted || data.authCompleted || mfaOff) { saveToken(data); return Object.assign({ step: 'done' }, { device: await finishLogin() }); }
@@ -448,7 +459,7 @@ const adapter = module.exports = {
   disconnect() {
     const a = arloData();
     a.token = null; a.pendingToken = null; a.factorAuthCode = null;
-    for (const k of Object.keys(jar)) delete jar[k];
+    a.cookies = {}; a.cred = null; // asked for: don't sign itself back in
     stopEvents();
     store.save();
   },
@@ -460,7 +471,7 @@ const adapter = module.exports = {
   },
   events,
   eventStatus() { return { status: mq.status, error: mq.error }; },
-  _test: { handleMessage },
+  _test: { handleMessage, reset() { nextTry = 0; tries = 0; } },
 
   async refresh(dev) {
     if (dev.parentId) return;
@@ -471,7 +482,11 @@ const adapter = module.exports = {
     let devices;
     try {
       devices = await api('GET', '/hmsweb/v2/users/devices?t=' + Date.now());
-    } catch (e) { if (e.loggedOut && !arloData().token) dev.needs = 'account'; throw e; }
+    } catch (e) {
+      // Signed out: sign back in now, and carry on as if nothing happened.
+      if (e.loggedOut && await relogin('refused')) devices = await api('GET', '/hmsweb/v2/users/devices?t=' + Date.now());
+      else { if (e.loggedOut && !arloData().token) dev.needs = 'account'; throw e; }
+    }
     dev.needs = null;
     const children = [];
     // When each camera last recorded (motion), from the last two days of the library.
