@@ -72,6 +72,11 @@ safely('tree migration', () => {
   const db = store.load();
   if (!db.settings.treeV1) { db.settings.offBrands = (db.settings.offBrands || []).filter((b) => b !== 'twinkly'); db.settings.treeV1 = true; store.save(); registry.setOff(db.settings.offBrands); }
 });
+// Once: the front lawn camera ran flat watching the Christmas lights, so it only plays when tapped. (Settings → Cameras can change it.)
+safely('front lawn', () => {
+  const db = store.load(), cam = db.settings.lawnV1 ? null : registry.list().find((d) => d.adapter === 'arlo' && d.kind === 'camera' && /front\s*(lawn|yard)/i.test(d.name) && !(d.caps || []).includes('doorbell'));
+  if (cam) { db.settings.tapLive = [...new Set((db.settings.tapLive || []).concat(cam.id))]; db.settings.lawnV1 = true; store.save(); }
+});
 // Twinkly lights other than the Christmas tree are no longer part of the hub at all: remove any added before.
 safely('twinkly cleanup', () => { for (const d of registry.list()) if (d.adapter === 'twinkly' && d.id !== 'twinkly-tree') registry._drop(d.id); });
 // Scenes and schedules must not mention any other Twinkly either (they would be refused, but they shouldn't be there).
@@ -1151,6 +1156,7 @@ const server = http.createServer(async (req, res) => {
       if (typeof body.arloOff === 'boolean') db.settings.arloOff = body.arloOff;
       if (typeof body.autoLive === 'boolean') db.settings.autoLive = body.autoLive;
       if (typeof body.showEmptyCameras === 'boolean') db.settings.showEmptyCameras = body.showEmptyCameras;
+      if (Array.isArray(body.tapLive)) db.settings.tapLive = body.tapLive.map(String).slice(0, 30);
       if (Array.isArray(body.wallOff)) db.settings.wallOff = body.wallOff.map(String).slice(0, 30);
       if (body.wallCameras === null || Array.isArray(body.wallCameras)) db.settings.wallCameras = body.wallCameras ? body.wallCameras.map(String).slice(0, 30) : null;
       if (body.roomPhotos && typeof body.roomPhotos === 'object' && !Array.isArray(body.roomPhotos)) {

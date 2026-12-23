@@ -1796,7 +1796,7 @@
   function warmCams() {
     if (Date.now() - warmedAt < 5000 || state.settings.autoLive === false) return;
     warmedAt = Date.now();
-    wallCameras().filter(canLive).forEach(function (d) { fetch(liveUrl(d.id, 'sub')).catch(function () {}); });
+    wallCameras().filter(function (d) { return canLive(d) && !tapOnly(d); }).forEach(function (d) { fetch(liveUrl(d.id, 'sub')).catch(function () {}); });
   }
 
   // ---------- Lights close to the finger: the pop-up on a widget, and the panel that swipes in from the right ----------
@@ -2982,7 +2982,7 @@
         var t = document.createElement('div'); t.className = 'cam-tile'; t.setAttribute('data-cam-open', d.id);
         t.innerHTML = '<img data-cam="' + esc(d.id) + '" alt="" onerror="this.style.visibility=\'hidden\'"><div class="cam-name">' + esc(d.name) + '</div><div class="cam-msg hidden"></div>';
         el.appendChild(t);
-        if (!canLive(d) || (isBattery(d) && state.settings.autoLive === false)) return;
+        if (!canLive(d) || tapOnly(d)) return;
         roomCams.players.push(play(t, d.id, 'sub', function (s, msg) {
           var m = t.querySelector('.cam-msg');
           m.className = 'cam-msg' + (s === 'live' ? ' hidden' : ''); m.textContent = s === 'error' ? msg : 'Starting live view…';
@@ -3297,6 +3297,8 @@
   function liveUrl(id, q) { return '/live/' + encodeURIComponent(id) + '/' + q + '/index.m3u8'; }
   function canLive(d) { return has(d, 'live'); }
   function isBattery(d) { return !!(d.info && d.info.battery); }
+  // A battery camera that only plays when you tap it: all of them (Settings → Cameras → Live view), or just this one.
+  function tapOnly(d) { return isBattery(d) && (state.settings.autoLive === false || (state.settings.tapLive || []).indexOf(d.id) >= 0); }
   // Plays a camera into a box; returns { stop() }. Shows the hub's reason if the stream can't start.
   function play(box, id, q, onState, again) {
     var video = document.createElement('video');
@@ -3430,7 +3432,7 @@
     var cams = wallCameras(), fresh = newCameras();
     var arloTile = arloShown();
     var offer = arloTile, back = arloTile && (accountInfo('arlo') || {}).signingIn;
-    var key = cams.map(function (d) { return d.id + (wall.arloLive[d.id] ? '+' : ''); }).join(',') + (arloTile ? ',arlo-web' : '') + (offer ? '-offer' : '') + (back ? '-back' : '') + fresh.map(function (d) { return ',new-' + d.id; }).join('');
+    var key = cams.map(function (d) { return d.id + (wall.arloLive[d.id] ? '+' : tapOnly(d) ? '-tap' : ''); }).join(',') + (arloTile ? ',arlo-web' : '') + (offer ? '-offer' : '') + (back ? '-back' : '') + fresh.map(function (d) { return ',new-' + d.id; }).join('');
     if (key === wall.key) { updateWallLabels(cams); return; }
     stopWall();
     wall.key = key;
@@ -3457,7 +3459,7 @@
       var pos = mini >= 0 ? ' style="--i:' + mini + '"' : bell && d === bell && n > 1 ? ' style="grid-column:1;grid-row:1 / span ' + g.rows + '"' : (bell && n > 1 ? ' style="grid-column:2"' : '');
       return '<div class="cam-tile' + (mini >= 0 ? ' cam-small' : '') + '" data-wall="' + esc(d.id) + '"' + pos + '><img data-snap="' + esc(d.id) + '" alt="">' +
         '<div class="cam-name"></div><div class="cam-msg hidden"></div>' +
-        (isBattery(d) && canLive(d) && !wall.arloLive[d.id] && state.settings.autoLive === false ? '<button class="go-live" data-golive="' + esc(d.id) + '">▶ Tap for live view</button>' : '') + '</div>';
+        (canLive(d) && !wall.arloLive[d.id] && tapOnly(d) ? '<button class="go-live" data-golive="' + esc(d.id) + '">▶ Tap for live view</button>' : '') + '</div>';
     }).join('') + (offer ? '<div class="cam-tile arlo-web arlo-offer"' + (bell && n > 1 ? ' style="grid-column:2"' : '') + '><span class="arlo-logo">arlo</span>' +
       (back ? '<span class="arlo-text">Arlo signed the hub out</span><span class="arlo-sub">It\'s signing itself back in, which can take a while. You can also do it now.</span>' : '<span class="arlo-text">See all your Arlo cameras right here</span><span class="arlo-sub">Log in to Arlo once with the email and password from the Arlo app.</span>') +
       '<span class="arlo-btns"><button class="btn primary big" data-arlo-link>' + (back ? 'Sign in now' : 'Link Arlo cameras') + '</button><button class="btn" data-arlo-web>Open Arlo\'s website instead</button></span></div>'
@@ -3469,7 +3471,7 @@
       img.src = '/api/devices/' + encodeURIComponent(d.id) + '/snapshot?t=' + Date.now();
       img.onerror = function () { img.style.visibility = 'hidden'; };
       // Mains-powered cameras play all the time; battery ones (Arlo) when asked, on motion or on a ring.
-      if (canLive(d) && (!isBattery(d) || wall.arloLive[d.id] || state.settings.autoLive !== false)) { // battery cameras too, unless switched off in Settings
+      if (canLive(d) && (!tapOnly(d) || wall.arloLive[d.id])) { // battery cameras too, unless switched off in Settings
         wall.players[d.id] = play(tile, d.id, 'sub', function (s, msg) {
           var m = tile.querySelector('.cam-msg');
           tile.setAttribute('data-state', s);
@@ -3510,7 +3512,7 @@
   }
   // Arlo: go live for a few minutes (battery cameras), then back to pictures.
   function arloGoLive(id, ms) {
-    if (state.settings.autoLive !== false) return; // already live all the time: redrawing the wall would restart every camera
+    if (!state.devices[id] || !tapOnly(state.devices[id])) return; // already live all the time: redrawing the wall would restart every camera
     clearTimeout(wall.arloLive[id]);
     wall.arloLive[id] = setTimeout(function () { delete wall.arloLive[id]; if (state.page === 'cameras') renderWall(); }, ms || 3 * 60000);
     if (state.page === 'cameras') renderWall();
@@ -3531,6 +3533,11 @@
     if (t) openCamFull(t.getAttribute('data-wall'));
   });
 
+  $('setBody').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-tap-live]'); if (!b) return;
+    var id = b.getAttribute('data-tap-live'), was = state.settings.tapLive || [], now = was.indexOf(id) >= 0 ? was.filter(function (x) { return x !== id; }) : was.concat([id]);
+    api('POST', '/api/settings', { tapLive: now }).then(function () { state.settings.tapLive = now; wall.key = ''; renderSettings(); toast('Saved'); if (state.page === 'cameras') renderWall(); }, fail);
+  });
   // Where is the Tapo camera? Says what the hub knows about it, looks for it, or takes its address.
   function openCamFind() { closeSheets(); state.sheetMode = 'camfind'; state.openId = '_'; $('sheet').className = 'sheet'; camFindHtml(); api('POST', '/api/scan').catch(function () {}); }
   function camFindHtml() {
@@ -5063,7 +5070,8 @@
           var d = state.devices[id];
           if (!d) return '';
           return '<div class="set-row"><div><label class="check-inline" style="margin:0"><input type="checkbox" data-wall-on="' + esc(id) + '"' + (ce.on.indexOf(id) >= 0 ? ' checked' : '') + '> ' + esc(d.name) + '</label>' +
-            '<div class="muted small">' + (canLive(d) ? (isBattery(d) && s.autoLive === false ? 'Live on tap, motion or ring' : 'Live all the time') : 'Pictures only — set it up with its camera account for live video') + '</div></div>' +
+            '<div class="muted small">' + (canLive(d) ? (tapOnly(d) ? 'Live on tap, motion or ring' : 'Live all the time') : 'Pictures only — set it up with its camera account for live video') + '</div></div>' +
+            (canLive(d) && isBattery(d) && s.autoLive !== false ? '<button class="btn" data-tap-live="' + esc(id) + '">' + (tapOnly(d) ? 'Play all the time' : 'Only when I tap') + '</button>' : '') +
             '<button class="btn" data-wall-up="' + i + '"' + (i ? '' : ' disabled') + '>▲</button><button class="btn" data-wall-down="' + i + '"' + (i < ce.order.length - 1 ? '' : ' disabled') + '>▼</button></div>';
         }).join('') + '<div class="row"><button class="btn primary autosave" data-save-wall>Save camera wall</button></div>' : '<div class="muted">No cameras found yet.</div>');
       h += '<h3>Live view</h3><label class="block">When Cameras opens (live uses Arlo battery)<select id="autoLive">' + opt('1', 'Always live', s.autoLive === false ? '0' : '1') + opt('0', 'Only when I tap', s.autoLive === false ? '0' : '1') + '</select></label>' +
