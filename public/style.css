@@ -689,7 +689,7 @@ input[type=range]::-webkit-slider-thumb { width: 34px; height: 34px; margin-top:
 .swatches button[data-val="#ffffff"].sel::after, .swatches button[data-val="#ffcc00"].sel::after { color: #222; text-shadow: none; }
 .swatches input[type=color] { width: 56px; height: 56px; margin: 0; border-radius: 28px; border: 3px dashed var(--line); padding: 2px; background: transparent; }
 /* Effects as a grid of chips */
-.fx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; max-height: 320px; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 2px; }
+.fx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; padding: 2px; }
 .fx-grid button { position: relative; padding: 14px 36px 14px 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); font-size: 16px; font-weight: 600; text-align: left; transition: transform .12s, background .15s; }
 .fx-grid button:active { transform: scale(.97); }
 .fx-grid button.sel { background: linear-gradient(135deg, #7d6cf5, var(--brand)); border-color: transparent; color: #fff; font-weight: 800; box-shadow: 0 6px 18px rgba(91,77,224,.45); }
@@ -1906,16 +1906,20 @@ body:not(.night) .sheet:not(.wx-full) > .sheet-card { background: #f4f5fb; }
 .dv section { break-inside: avoid; padding-bottom: 14px; } .sheet.dev .dv h3 { margin: 0 0 8px; } .dv .seg-power { margin-top: 0; }
 .dv .row { margin-top: 8px; } .dv .row > * { margin-bottom: 4px; }
 .dv .cwheel { width: min(250px, 34vh, 80%); margin: 0 auto 8px; } .dv .cslide-l { margin-top: 2px; } .dv .swatches.quick { margin-top: 8px; gap: 9px; }
-.dv .fx-grid { max-height: none; overflow: visible; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); } .dv .fx-grid button { padding: 11px 24px 11px 12px; font-size: 15px; border-radius: 13px; line-height: 1.15; } .dv .fx-grid button.sel::after { right: 8px; }
+/* The effects have a tall column of their own beside the rest, and scroll in it. */
+.dv-fx { position: relative; min-height: min(600px, 74vh); } .sheet.dev .dv section.dv-fx { padding-bottom: 0; } .dv .fx-all { position: absolute; left: 0; right: -8px; top: 34px; bottom: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-right: 8px; }
+.sheet.dev.c2:has(.dv-fx) .dv-main { flex: 1; } .sheet.dev.c2 .dv-fx { flex: 1.05; }
+.fx-group + .fx-group { margin-top: 26px; } .fx-group h4 { margin: 0; font-size: 19px; } .fx-group h4 em { font-style: normal; font-size: 14px; font-weight: 600; opacity: .6; margin-left: 4px; } .fx-group p { margin: 2px 0 10px; font-size: 14px; opacity: .7; }
+.fx-group.mine h4 { color: #ffd36b; }
+.fx-grid button b, .fx-grid button small, .fx-grid button i, .fx-grid button img { display: block; } .fx-grid button b { font-size: 17px; line-height: 1.2; } .fx-grid button small { margin-top: 3px; font-size: 13px; font-weight: 500; line-height: 1.25; opacity: .72; }
+.fx-grid button { min-height: 74px; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; } .fx-grid button i { height: 14px; border-radius: 7px; margin: 0 -20px 9px 0; } .fx-grid button img { width: calc(100% + 20px); aspect-ratio: 1.28; margin: 0 -20px 8px 0; } .fx-group.mine .fx-grid button { border-color: rgba(255,211,107,.4); }
+.fx-grid button.sel::after { top: auto; bottom: 14px; margin: 0; } .fx-grid button.sel { border-color: transparent !important; }
 .dv .list-buttons { max-height: none; } .dv .cam-big { max-height: 48vh; object-fit: contain; }
 .dv #renameInput, .dv #roomSelect { width: 100%; box-sizing: border-box; margin-top: 0; margin-bottom: 8px; }
 .sheet.tight .sheet-card { padding: 14px 20px; } .sheet.tight .dv { gap: 18px; margin-top: 4px; } .sheet.tight .dv-main { column-gap: 18px; } .sheet.tight .dv section { padding-bottom: 8px; }
 .sheet.tight .dv .seg-power .btn { padding: 10px; } .sheet.tight .dv .cwheel { width: min(190px, 28vh); } .sheet.tight .dv input[type=range] { height: 34px; } .sheet.tight .dv .swatches.quick button { width: 34px; height: 34px; }
-.sheet.tight .dv .fx-grid { gap: 5px; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); } .sheet.tight .dv .fx-grid button { padding: 7px 18px 7px 9px; font-size: 13.5px; border-radius: 10px; }
 .sheet.tight .dv .remote { grid-gap: 6px; } .sheet.tight .dv .remote button { padding: 10px 2px; font-size: 14px; } .sheet.tight .dv .dial { width: 180px; } .sheet.tight .dv .dial-mid { top: 40px; } .sheet.tight .dv .dial-mid b { font-size: 44px; }
 .sheet.dev.c2 .dv-main section:has([data-sec="colour"]) { break-before: column; }
-/* Dozens of effects: small one-line buttons, so they still all show. */
-.sheet.tiny .dv-fx { flex: 1.5; } .sheet.tiny .dv .fx-grid { gap: 4px; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); } .sheet.tiny .dv .fx-grid button { padding: 7px 6px; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .sheet.tiny .dv .fx-grid button.sel::after { content: none; }
 .gtemps { align-items: flex-start; gap: 14px; } .gtemps > div { flex: 1; min-width: 0; } .gio { font-size: 15px; font-weight: 700; color: #a79bff; margin-bottom: 6px; }
 .tcam-btn { position: absolute; right: 18px; bottom: 58px; z-index: 5; }
 .tcam-on { position: fixed; left: 50%; top: calc(12px + var(--sat, 0px)); transform: translateX(-50%); z-index: 9600; display: flex; align-items: center; gap: 12px; white-space: nowrap; padding: 10px 12px 10px 20px; border-radius: 999px; color: #fff; font-size: 17px; background: #b3202c; box-shadow: 0 8px 30px rgba(0,0,0,.5), 0 0 30px rgba(255,60,80,.6); }

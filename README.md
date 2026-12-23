@@ -372,7 +372,8 @@ Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on
   Settings ⚙ → **Scenes and schedules** → **New scene**. Set the devices the way you
   want them first, tick them, then **Save how they are now**. Effects, colours, brightness and heat pump settings
   are all remembered. Scenes appear as buttons under the clock on the home page.
-  Nanoleaf panels also have **Christmas wreaths** (`core/wreaths.js`): a slow design painted onto the panels as they really hang.
+  Nanoleaf panels also have designs **made by Claude** (`core/designs.js`): painted onto the panels as they really hang, or Nanoleaf's own
+  movements in the hub's colours. In the light's menu they have their own heading, apart from Nanoleaf's standard effects.
 - **Schedules** run a scene, or switch one device on or off, at a time on chosen days. With no days ticked it runs
   once. Schedules run on the tablet, so it has to be on (it's on the wall, so it is).
 - Schedules for the heat pump can set its mode, temperature and fan as well (Settings ⚙ → Scenes and schedules → New schedule).
