@@ -10,7 +10,7 @@
   var BUILTIN = {
     // Tiles stay inside the hub where they can: YouTube and Music open the hub's own pages, Google and Maps open inside the
     // hub when Google allows it. Netflix (and anything a site won't let be shown in a page) opens the real Android app.
-    youtube: { site: 'youtube', title: 'YouTube', icon: '▶', logo: '/youtube.svg', color: '#e53935', open: function () { close(); if (site('youtube')) return; var here = function () { if (!hubPage('youtube')) launch('youtube'); }; if (onTablet()) offerApp('youtube', here); else here(); } },
+    youtube: { site: 'youtube', title: 'YouTube', icon: '▶', logo: '/youtube.svg', color: '#e53935', open: function () { close(); if (site('youtube')) return; var here = function () { if (!hubPage('youtube')) launch('youtube'); }; if (onTablet()) nativeLaunch('youtube'); else here(); } },
     spotify: { site: 'spotify', title: 'Spotify', icon: '♫', logo: '/spotify.svg', color: '#1db954', open: function () { close(); nativeLaunch('spotify'); } },
     google: { site: 'google', title: 'Google', icon: 'G', logo: '/google.svg', color: '#4285f4', open: function () { close(); if (site('google')) return; if (android) frame('Google', 'https://www.google.com/webhp?igu=1'); else nativeLaunch('google'); } },
     maps: { site: 'maps', title: 'Maps', icon: '⌖', logo: '/maps.svg', color: '#34a853', open: function () { mapsInHub(); } },
@@ -26,7 +26,8 @@
   };
 
   // In the Home app (android/app) the real websites open in a window on top of the hub, also while the tablet is pinned.
-  var android = /Android/i.test(navigator.userAgent);
+  // Chrome on a big tablet calls itself a Linux computer: the hub's own address with a touch screen is the tablet all the same.
+  var android = /Android/i.test(navigator.userAgent) || (onTablet() && navigator.maxTouchPoints > 0 && /Linux/i.test(navigator.userAgent));
   var SITES = {
     youtube: ['YouTube', android ? 'https://m.youtube.com/' : 'https://www.youtube.com/'], spotify: ['Spotify', 'https://open.spotify.com/'], google: ['Google', 'https://www.google.com/'],
     maps: ['Maps', 'https://www.google.com/maps'], metservice: ['MetService', 'https://www.metservice.com/'], netflix: ['Netflix', 'https://www.netflix.com/'],
@@ -160,9 +161,21 @@
   }
   // Not installed: its Play Store page, opened by the hub itself. (A page opened from here, after asking the hub, counts as a pop-up and Chrome blocks it.)
   function toStore(id, pkg) {
-    var name = BUILTIN[id] ? BUILTIN[id].title : 'That app', say = function () { if (window.HubUI) window.HubUI.toast(name + ' isn\'t on this tablet yet. Tap Install in the Play Store.'); };
+    var name = BUILTIN[id] ? BUILTIN[id].title : 'That app', link = 'intent://details?id=' + pkg + '#Intent;scheme=market;package=com.android.vending;end', say = function () { if (window.HubUI) window.HubUI.toast(name + ' isn\'t on this tablet yet. Tap Install in the Play Store.'); };
     fetch('/api/app/launch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id, store: true }) }).then(function (r) { return r.json(); })
-      .then(function (j) { if (!j.ok) throw new Error('no'); say(); }).catch(function () { window.top.location.href = 'intent://details?id=' + pkg + '#Intent;scheme=market;package=com.android.vending;end'; });
+      .then(function (j) { if (!j.ok) throw new Error('no'); say(); sureItOpened(id, link); }).catch(function () { window.top.location.href = link; });
+  }
+  // Android can refuse without a word to let the hub open an app. Still looking at the hub a moment later? Then one tap that opens it from here.
+  function sureItOpened(id, link) {
+    setTimeout(function () {
+      if (document.hidden || !window.top.document.hasFocus() || view.className !== 'app-view hidden') return;
+      var name = BUILTIN[id] ? BUILTIN[id].title : 'the app';
+      app(name, '<div class="app-center offer"><h2>Open ' + esc(name) + '</h2><p>Android didn\'t let the hub open it by itself.</p><div class="offer-btns"><button class="btn primary big" id="openIt">Open ' + esc(name) + '</button></div></div>', function (body) {
+        body.querySelector('#openIt').onclick = function () { closeApp(); window.top.location.href = link; };
+      });
+      var gone = function () { if (!document.hidden) return; document.removeEventListener('visibilitychange', gone); if (document.getElementById('openIt')) closeApp(); }; // it was only slow
+      document.addEventListener('visibilitychange', gone);
+    }, 3000);
   }
   function nativeLaunch(id) {
     if (site(id)) return;
@@ -175,7 +188,7 @@
       fetch('/api/app/launch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) })
         .then(function (r) { return r.json(); })
         .then(function (j) {
-          if (j.ok) return;
+          if (j.ok) return sureItOpened(id, intentUrl(id));
           // Android won't open another app while the hub is pinned: use the hub's own version, which closes back to the hub.
           if (j.reason === 'pinned' && id === 'spotify') return offerApp('spotify', function () { hubPage('music'); });
           if (j.reason === 'pinned' && id === 'family') return offerApp('family', function () {});
