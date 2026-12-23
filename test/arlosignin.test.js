@@ -2,10 +2,11 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const http = require('http');
+process.env.HUB_DATA_DIR = require('fs').mkdtempSync(require('os').tmpdir() + '/as-'); // before anything loads the store
 const { refused } = require('../core/live');
 
+process.env.HUB_ARLO_CODE_MS = '20';
 test('Arlo: signed out, the hub signs itself back in, and keeps trying', { timeout: 20000 }, async (t) => {
-  process.env.HUB_DATA_DIR = require('fs').mkdtempSync(require('os').tmpdir() + '/as-');
   let good = 'token-1', logins = 0, down = false, trusted = false; const auths = [];
   const srv = http.createServer((q, r) => {
     let b = ''; q.on('data', (d) => { b += d; }); q.on('end', () => {
@@ -21,6 +22,7 @@ test('Arlo: signed out, the hub signs itself back in, and keeps trying', { timeo
       if (p === '/api/finishAuth') return ok({ token: good, userId: 'U1', browserAuthCode: 'B' }, { 'Set-Cookie': ['trust=yes; Max-Age=99999; Path=/', 'old=1; Max-Age=0'] });
       if (p === '/hmsweb/v2/users/devices') return q.headers.authorization === good ? ok([{ deviceId: 'C1', deviceType: 'camera', deviceName: 'Garage' }]) : out(401, { success: false });
       if (p === '/hmsweb/users/library') return ok([]);
+      if (p === '/hmsweb/users/devices/startStream') return q.headers.authorization === good ? ok({ url: 'rtsp://10.0.0.1/x' }) : out(401, { success: false });
       return ok({});
     });
   });
@@ -58,6 +60,42 @@ test('Arlo: signed out, the hub signs itself back in, and keeps trying', { timeo
   await reg.refresh(dev, true);
   assert.strictEqual(dev.needs, null);
   assert.strictEqual(dev.online, true);
+
+  // Signed out in the middle of a live picture: the picture itself gets the hub back in. Two at once share one sign-in.
+  arlo._test.reset(); good = 'token-3'; let before = logins, told = 0; arlo.events.on('account', () => { told++; });
+  const cam = reg.get('arlo-c1');
+  const two = await Promise.all([arlo.liveSource(cam), arlo.liveSource(cam)]);
+  assert.deepStrictEqual(two.map((x) => x.url), ['rtsps://10.0.0.1/x', 'rtsps://10.0.0.1/x']);
+  assert.strictEqual(logins, before + 1); assert.strictEqual(told, 1, 'the screens are told');
+
+  // Arlo has forgotten this tablet and wants a code: read from the email.
+  arlo._test.reset(); good = 'token-4'; store.load().arlo.cookies = {}; let reads = 0;
+  arlo.fetchCode = async () => (++reads < 2 ? null : '123456');
+  await reg.refresh(dev, true);
+  assert.strictEqual(store.load().arlo.token, 'token-4'); assert.strictEqual(reads, 2);
+  assert.ok(store.load().arlo.cookies.trust, 'and is remembered again');
+
+  // While it waits for that email, someone signs in by hand: theirs is left alone.
+  arlo._test.reset(); good = 'token-5'; store.load().arlo.cookies = {}; arlo.fetchCode = async () => null;
+  const auto = reg.refresh(dev, true); await new Promise((r) => setTimeout(r, 60));
+  assert.strictEqual((await arlo.login({ email: 'me@example.com', password: 'pw' })).step, 'code');
+  await auto; assert.ok(store.load().arlo.factorAuthCode, 'the code box still works');
+  await arlo.verify('123456'); assert.strictEqual(store.load().arlo.token, 'token-5');
+
+  // The test button: really signs in again; a failure keeps what works; not over and over.
+  arlo._test.reset(); before = logins; await arlo.testSignIn(); assert.strictEqual(logins, before + 1);
+  await assert.rejects(arlo.testSignIn(), /Wait a minute/);
+  arlo._test.reset(); down = true; await assert.rejects(arlo.testSignIn()); down = false;
+  assert.strictEqual(store.load().arlo.token, 'token-5');
+
+  // The tablet restarts, and Arlo signed it out meanwhile: a fresh start gets back in with no code.
+  good = 'token-6'; store.flush();
+  const kid = await new Promise((ok) => require('child_process').execFile(process.execPath, ['-e', `
+    const tls = require('./core/tlsfetch'), net = require('./core/net'); tls.available = () => true; tls.request = (m, u, o) => net.request(m, u, o);
+    const arlo = require('./adapters/arlo'), { Registry } = require('./core/registry'), store = require('./core/store');
+    (async () => { const reg = new Registry({ arlo }), d = reg.get('arlo-account') || reg.list().find((x) => x.kind === 'bridge'); await reg.refresh(d, true); console.log('NOW ' + store.load().arlo.token + ' ' + d.online); process.exit(0); })();`],
+  { cwd: require('path').join(__dirname, '..'), env: process.env, timeout: 10000 }, (e, so, se) => ok(so + se)));
+  assert.match(kid, /NOW token-6 true/);
 
   arlo.disconnect();
   assert.strictEqual(arlo.canSignIn(), false, 'disconnected on purpose stays disconnected');

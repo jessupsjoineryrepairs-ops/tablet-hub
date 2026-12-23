@@ -4737,7 +4737,9 @@
     state.accounts.filter(function (a) { return a.connected || a.name === 'arlo'; }).forEach(function (a) {
       var br = state.devices[a.name + '-account'];
       l.push({ key: a.name, name: a.label, on: a.connected, bad: a.connected && br && br.needs === 'account' ? 'Needs signing in again' : '', body: function () {
-        return '<div class="row">' + (a.name === 'eero' ? '<button class="btn" data-groups>Wi-Fi groups</button>' : '') + (a.name === 'arlo' ? '<button class="btn" data-arlo-link>Sign in to Arlo again</button>' : '') +
+        var si = a.signIn, when = function (t) { return new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }); };
+        return (si ? '<div class="sub">' + (!si.auto ? 'The hub has no saved Arlo password, so it can\'t sign itself back in. Tap "Sign in to Arlo again" once.' : si.fail ? '<span class="warn">Last try to sign back in didn\'t work: ' + esc(si.fail) + '</span> It keeps trying.' : '✓ If Arlo signs the hub out, it signs itself back in.' + (si.back ? ' Last time: ' + esc(when(si.back)) + '.' : '')) + '</div>' : '') +
+          '<div class="row">' + (a.name === 'eero' ? '<button class="btn" data-groups>Wi-Fi groups</button>' : '') + (a.name === 'arlo' ? '<button class="btn" data-arlo-link>Sign in to Arlo again</button>' + (a.signIn && a.signIn.auto ? '<button class="btn" data-arlo-test>Test signing back in</button>' : '') : '') +
           (a.connected ? '<button class="btn" data-acct-off="' + a.name + '">Disconnect</button>' : '') + '</div>'; } });
     });
     return l;
@@ -5090,6 +5092,7 @@
       return api('POST', '/api/settings', { showEmptyCameras: $('showEmpty').value === '1', autoLive: $('autoLive').value === '1' }).then(function () { toast('Saved'); }, fail);
     }
     if (b.hasAttribute('data-arlo-link')) { arloSignIn(); return; }
+    if (b.hasAttribute('data-arlo-test')) { b.disabled = true; b.textContent = 'Testing… (up to a minute)'; return api('POST', '/api/accounts/arlo/test').then(function () { toast('It works: the hub signed itself back in to Arlo.'); renderSettings(); }, function (e) { fail(e); renderSettings(); }); }
     if (b.hasAttribute('data-arlo-web')) return openArloWeb();
     if (b.hasAttribute('data-test-ring')) { closeSheets(); return api('POST', '/api/doorbell/test', {}).catch(fail); }
     if (b.hasAttribute('data-clear-pico')) {
@@ -5357,7 +5360,7 @@
     // The tablet is short of memory: refresh this page when nobody is using it, which gives the browser's memory back.
     on(es, 'relief', function () { if (Date.now() - lastTouch > 60000 && !doorbellOpen()) location.reload(); });
     on(es, 'scan', function (s) { state.scan = s; state.scanSeenAt = Date.now(); renderScan(); if (!s.running) queueRender(); });
-    on(es, 'accounts', function (a) { state.accounts = a; if (settingsShow('devices') || settingsShow('more')) renderSettings(); });
+    on(es, 'accounts', function (a) { state.accounts = a; if (state.page === 'cameras') renderWall(); if (settingsShow('devices') || settingsShow('more')) renderSettings(); });
     on(es, 'settings', function (s) { state.settings = s.settings; state.rooms = s.rooms; queueRender(); tick(); });
     on(es, 'automation', function (a) {
       state.automation = a; if (state.page === 'home') renderScenes();

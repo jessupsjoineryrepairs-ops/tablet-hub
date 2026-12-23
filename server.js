@@ -241,6 +241,7 @@ function broadcast(event, data) {
   }
 }
 registry.on('change', (dev) => { broadcast('device', registry.publicView(dev)); const tv = registry.get(registry.twinOf(dev)); if (tv) broadcast('device', registry.publicView(tv)); rules.deviceChanged(dev); });
+adapters.arlo.events.on('account', () => broadcast('accounts', snapshotState().accounts));
 rules.on('change', (l) => broadcast('rules', l));
 rules.on('ran', (r) => broadcast('ruleRan', r));
 notes.on('change', (l) => broadcast('notes', l));
@@ -412,7 +413,7 @@ function snapshotState() {
     twinklyOthers: adapters.twinkly.others ? adapters.twinkly.others() : [],
     brands: Object.values(adapters).filter((a) => a.name && a.label && !a.account).map((a) => ({ name: a.name, label: a.label })),
     accounts: Object.values(adapters).filter((a) => a.account).map((a) => ({
-      name: a.name, label: a.label, connected: a.isConnected(), signingIn: !a.isConnected() && !!(a.canSignIn && a.canSignIn()), fields: a.loginFields, help: a.help || null,
+      name: a.name, label: a.label, connected: a.isConnected(), signIn: a.signInNote ? a.signInNote() : undefined, signingIn: !a.isConnected() && !!(a.canSignIn && a.canSignIn()), fields: a.loginFields, help: a.help || null,
     })),
   };
 }
@@ -752,14 +753,17 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    m = /^\/api\/accounts\/([a-z]+)\/(login|verify|disconnect)$/.exec(p);
+    m = /^\/api\/accounts\/([a-z]+)\/(login|verify|disconnect|test)$/.exec(p);
     if (m && req.method === 'POST') {
       const a = adapters[m[1]];
       if (!a || !a.account) return send(res, 404, { ok: false, error: 'Unknown account' });
       const body = await readBody(req);
       try {
         let device = null, out = { ok: true, step: 'done' };
-        if (m[2] === 'login') {
+        if (m[2] === 'test') {
+          if (!a.testSignIn) throw new Error('Nothing to test');
+          await a.testSignIn();
+        } else if (m[2] === 'login') {
           const asked = Date.now();
           const r = await a.login(body.fields || {});
           if (r.step === 'done') device = r.device; else out = { ok: true, step: r.step, message: r.message };
