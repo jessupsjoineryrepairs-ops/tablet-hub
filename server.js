@@ -72,10 +72,12 @@ safely('tree migration', () => {
   const db = store.load();
   if (!db.settings.treeV1) { db.settings.offBrands = (db.settings.offBrands || []).filter((b) => b !== 'twinkly'); db.settings.treeV1 = true; store.save(); registry.setOff(db.settings.offBrands); }
 });
-// Once: the front lawn camera ran flat watching the Christmas lights, so it only plays when tapped. (Settings → Cameras can change it.)
+// Once: the front lawn camera was set to play only when tapped (its battery ran flat). Its alerts are off in the Arlo app now, so it's live again.
 safely('front lawn', () => {
-  const db = store.load(), cam = db.settings.lawnV1 ? null : registry.list().find((d) => d.adapter === 'arlo' && d.kind === 'camera' && /front\s*(lawn|yard)/i.test(d.name) && !(d.caps || []).includes('doorbell'));
-  if (cam) { db.settings.tapLive = [...new Set((db.settings.tapLive || []).concat(cam.id))]; db.settings.lawnV1 = true; store.save(); }
+  const db = store.load();
+  if (db.settings.lawnV2) return;
+  const lawn = registry.list().filter((d) => d.adapter === 'arlo' && d.kind === 'camera' && /front\s*(lawn|yard)/i.test(d.name)).map((d) => d.id);
+  db.settings.tapLive = (db.settings.tapLive || []).filter((id) => !lawn.includes(id)); delete db.settings.lawnV1; db.settings.lawnV2 = true; store.save();
 });
 // Twinkly lights other than the Christmas tree are no longer part of the hub at all: remove any added before.
 safely('twinkly cleanup', () => { for (const d of registry.list()) if (d.adapter === 'twinkly' && d.id !== 'twinkly-tree') registry._drop(d.id); });

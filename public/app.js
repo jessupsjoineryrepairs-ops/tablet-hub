@@ -3590,12 +3590,12 @@
     }
   }
   // Video straight through from the camera, played as it arrives (core/direct.js). It keeps only as much in hand as the camera's Wi-Fi
-  // needs, and next to nothing while the camera is being turned.
+  // needs, and next to nothing for a moment while the camera is being turned.
   var turnAt = 0;
   function playDirect(box, id, q, onState) {
     var video = document.createElement('video'), ms = new MediaSource(), url = URL.createObjectURL(ms), stopped = false, isLive = false, sb = null, queue = [], ctl = window.AbortController ? new AbortController() : null;
-    var gapKey = 'camGap-' + id, known = 0; try { known = Math.min(2, Number(localStorage.getItem(gapKey)) || 0); } catch (e) { /* private mode */ }
-    var gaps = known ? [{ t: Date.now(), v: known }] : [], begun = false, last = 0, froze = [], still = 0, frames = 0, timer = null;
+    var gapKey = 'camGap-' + id, known = 0; try { known = Math.min(4, Number(localStorage.getItem(gapKey)) || 0); } catch (e) { /* private mode */ }
+    var drop0 = 0, f0 = 0, gaps = known ? [{ t: Date.now(), v: known }] : [], begun = false, last = 0, froze = [], still = 0, frames = 0, timer = null;
     video.muted = true; video.autoplay = true; video.playsInline = true; video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
     video.src = url; box.appendChild(video);
     var end = function () { var b = video.buffered; return b.length ? b.end(b.length - 1) : 0; };
@@ -3620,25 +3620,41 @@
         return (function next() { return rd.read().then(function (x) {
           if (stopped) return;
           if (x.done) throw new Error('Reconnecting…');
-          var n = Date.now(); if (last && isLive) { gaps.push({ t: n, v: (n - last) / 1000 }); while (n - gaps[0].t > 120000) gaps.shift(); } last = n;
+          var n = Date.now(); if (last && isLive) { gaps.push({ t: n, v: (n - last) / 1000 }); while (n - gaps[0].t > 300000) gaps.shift(); } last = n;
           queue.push(x.value); feed(); return next();
         }); })();
       }).catch(function (e) { fail1(e.message); });
     });
+    // The pace. Video comes in bursts, so what's in hand goes up and down by itself: look at the most and the least of the last few seconds, and
+    // change speed gently and seldom. An arrow press jumps close to live once; after that it catches up by playing faster, never by skipping again.
+    var hand = [], pace = 1, wasTurning = false;
     timer = setInterval(function () {
-      var e = end(); if (!e || stopped) return;
-      var lag = e - video.currentTime, turning = Date.now() - turnAt < 6000, want = turning ? 0.25 : Math.min(2.8, Math.max(1.2, gap() + 0.4));
-      if (!begun) { if (e - video.buffered.start(0) < want) return; begun = true; video.currentTime = e - want; } // a cushion first: the small picture is showing meanwhile
-      if (lag < 0 || lag > want + (turning ? 0.35 : 2)) { try { video.currentTime = Math.max(video.buffered.start(video.buffered.length - 1), e - want); } catch (er) { /* not ready */ } }
-      else { var r = lag > want + 0.3 ? 1.12 : lag < want - 0.2 && !turning ? 0.9 : 1; if (video.playbackRate !== r) video.playbackRate = r; }
+      var e = end(), n = Date.now(), at = video.currentTime, b = video.buffered; if (!e || stopped) return;
+      for (var i = 0; begun && i + 1 < b.length; i++) if (at >= b.end(i) - 0.15 && at < b.start(i + 1)) { try { video.currentTime = b.start(i + 1) + 0.01; } catch (er) { /* not ready */ } return; } // a hole in the camera's clock
+      var lag = e - at, turning = n - turnAt < 3000, want = Math.min(5, Math.max(1.5, gap() + 0.6)), near = Math.min(0.8, Math.max(0.35, gap() * 0.4)), to = null; // near: how close to live while turning; not quite so close on bad Wi-Fi
+      if (!begun) { if (e - b.start(0) < want) return; begun = true; to = want; } // a cushion first: the small picture is showing meanwhile
+      else if (lag < 0 || lag > want + 6) to = want;
+      else if (turning && !wasTurning && lag > near + 0.4) to = near;
+      if (to != null) { try { video.currentTime = Math.max(b.start(b.length - 1), e - to); } catch (er) { /* not ready */ } hand = []; pace = 1; }
+      else if (turning) { hand = []; pace = lag > near + 0.3 ? 1.4 : lag < near + 0.1 ? 1 : pace; }
+      else {
+        hand.push({ t: n, v: lag }); while (n - hand[0].t > 4000) hand.shift();
+        var most = 0, least = 99; hand.forEach(function (x) { most = Math.max(most, x.v); least = Math.min(least, x.v); });
+        if (wasTurning || most < want - 0.4) pace = most < want - 1 ? 0.88 : 0.94;
+        else if (pace < 1 && most >= want) pace = 1;
+        else if (n - hand[0].t > 3500 && least > want + 0.6) pace = 1.06;
+        else if (pace > 1 && least < want) pace = 1;
+      }
+      wasTurning = turning;
+      if (video.playbackRate !== pace) video.playbackRate = pace;
       if (video.paused) { var p = video.play(); if (p && p.catch) p.catch(function () {}); }
-      var f = video.getVideoPlaybackQuality().totalVideoFrames;
-      if (!isLive) { if (f > 1) { isLive = true; onState('live'); } }
-      else if (f === frames) { if (++still === 5) froze.push({ t: Date.now(), turning: turning }); } else still = 0;
+      var vq = video.getVideoPlaybackQuality(), f = vq.totalVideoFrames;
+      if (!isLive) { if (f > 1) { isLive = true; drop0 = vq.droppedVideoFrames; f0 = f; onState('live'); } }
+      else if (f === frames) { if (++still === 5) froze.push({ t: n, turning: n - turnAt < 15000 }); } else still = 0;
       frames = f;
     }, 120);
     var stop = function () { if (stopped) return; stopped = true; try { if (isLive) localStorage.setItem(gapKey, gap().toFixed(1)); } catch (e) { /* private mode */ } clearInterval(timer); if (ctl) ctl.abort(); video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url); if (video.parentNode) video.parentNode.removeChild(video); };
-    return { video: video, stop: stop, stats: function () { var n = Date.now(); return { freezes: froze.length, lately: froze.filter(function (x) { return !x.turning && n - x.t < 60000; }).length, gap: gap(), behind: Math.max(0, end() - video.currentTime + (last ? (n - last) / 1000 : 0)), w: video.videoWidth, h: video.videoHeight }; } };
+    return { video: video, stop: stop, stats: function () { var n = Date.now(); return { freezes: froze.length, lately: froze.filter(function (x) { return !x.turning && n - x.t < 60000; }).length, gap: gap(), skipped: function (q) { return isLive && q.totalVideoFrames - f0 > 100 ? Math.round(100 * (q.droppedVideoFrames - drop0) / (q.totalVideoFrames - f0)) : 0; }(video.getVideoPlaybackQuality()), behind: Math.max(0, end() - video.currentTime + (last ? (n - last) / 1000 : 0)), w: video.videoWidth, h: video.videoHeight }; } };
   }
   // A camera on your own Wi-Fi: the small picture shows at once, the sharp one takes over when it runs. If that keeps freezing, the small
   // one straight through does for half an hour.
@@ -3665,8 +3681,8 @@
     run();
     var timer = setInterval(function () {
       var l = state.live && state.live[id] && state.live[id].main, now = top && isLive ? top : soft, s = now.stats(), low = camLow[id] > Date.now();
-      if (top && !low && ((!direct && l && l.heavy) || (isLive && (direct ? s.lately >= 5 : s.freezes >= 3)))) { camLow[id] = Date.now() + 1800000; back(); clearTimeout(again); again = setTimeout(run, 300); return; }
-      if (s.w && now.video.readyState > 1) note.textContent = 'Live · ' + s.w + '×' + s.h + (low ? ' (smoother picture)' : '') + ' · ' + s.behind.toFixed(1) + ' s behind · longest wait for video ' + s.gap.toFixed(1) + ' s · froze ' + s.freezes + '×';
+      if (top && !low && ((!direct && l && l.heavy) || (isLive && (direct ? s.lately >= 3 : s.freezes >= 3)))) { camLow[id] = Date.now() + 1800000; back(); clearTimeout(again); again = setTimeout(run, 300); return; }
+      if (s.w && now.video.readyState > 1) note.textContent = 'Live · ' + s.w + '×' + s.h + (low ? ' (smoother picture)' : '') + ' · ' + s.behind.toFixed(1) + ' s behind · longest wait for video ' + s.gap.toFixed(1) + ' s · froze ' + s.freezes + '×' + (s.skipped > 2 ? ' · tablet skipped ' + s.skipped + '%' : '');
     }, 1000);
     full = { stop: function () { on = false; clearInterval(timer); clearTimeout(again); if (top) top.stop(); soft.stop(); } };
   }
