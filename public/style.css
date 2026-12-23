@@ -710,7 +710,6 @@ input.search { width: 100%; box-sizing: border-box; margin: 8px 0; }
 .mail-wrap { display: flex; gap: 16px; height: calc(100vh - 190px); min-height: 360px; }
 .mail-list { flex: 0 0 40%; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 0; }
 .mail-row { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); background: transparent; padding: 12px 16px; color: inherit; font: inherit; }
-.mail-row .top { display: flex; justify-content: space-between; gap: 8px; }
 .mail-row .from { font-size: 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mail-row .when { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .mail-row .subj { font-size: 15px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -1995,3 +1994,22 @@ body:has(#tcamOn:not(.hidden)) .notice-cards { top: 84px; }
 .ls-undo { position: fixed; left: 50%; bottom: calc(64px + var(--sab, 0px)); transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 18px; padding: 10px 12px 10px 22px; border-radius: 28px; background: #1b1748; color: #fff; font-size: 17px; white-space: nowrap; box-shadow: 0 10px 34px rgba(0,0,0,.5); }
 @media (max-width: 900px) { .notes-board .note-add { order: -1; flex: none; } } /* first, so they are never off the side */
 body.night .ls-open small { color: #b9b0ff; }
+/* The shopping list with the named lists straight under it */
+.low-lists { display: flex; flex-direction: column; gap: 10px; min-width: 0; } .home-low .low-lists .card { flex: 0 0 auto !important; }
+@media (max-width: 900px) { .low-lists { flex: 1 1 0; gap: 8px; } .page-home .home-low .low-lists .card { width: 100% !important; max-width: none; } }
+/* Email: a roomier list. (Rows must never use the class "top": that is the bar across the top of the screen.) */
+.mail-wrap { height: calc(100vh - 180px); height: calc(100dvh - 180px); }
+.mail-list { flex-basis: 42%; border-radius: 22px; } .mail-list h4 { margin: 0; padding: 14px 18px 6px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.mail-row, .mail-row.unread { display: flex; align-items: flex-start; gap: 14px; padding: 14px 16px; border-left: 0; } .mail-row.cur { background: rgba(139,124,255,.24); }
+.mail-face { flex: none; width: 46px; height: 46px; border-radius: 23px; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 20px; font-weight: 700; }
+.mr-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; } .mr-line { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.mail-row .from { font-size: 18px; } .mail-row .when { font-size: 14px; flex: none; } .mail-row .subj { font-size: 16px; } .mail-row .snip { font-size: 15px; }
+.mail-row.unread .when { color: #ffcf66; font-weight: 700; } body:not(.night) .mail-row.unread .when { color: var(--brand); } .mail-row.unread .mail-face { box-shadow: 0 0 0 3px var(--sheet, #17174a), 0 0 0 5px #ffcf66; }
+.mail-view { border-radius: 22px; padding: 24px 28px; } .mail-view h2 { font-size: 26px; line-height: 1.25; overflow-wrap: anywhere; }
+.mail-who { display: flex; gap: 14px; align-items: center; margin: 12px 0 18px; padding-bottom: 16px; border-bottom: 1px solid var(--line); } .mail-view .mail-who .meta { margin: 0; min-width: 0; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; } .mail-who .meta b { color: var(--ink); font-size: 18px; }
+.mail-view .mail-text { font-size: 19px; line-height: 1.6; } .mail-link { padding: 1px 9px; border-radius: 10px; background: rgba(139,124,255,.22); font-size: .85em; }
+@media (max-width: 760px) { .mail-wrap { height: calc(100dvh - 150px); } .mail-view { padding: 16px; } .mail-view h2 { font-size: 22px; } .mail-view .mail-text { font-size: 17px; } }
+.fit1 #weatherCard .w-dialwrap { max-width: 185px; } .fit1 .shop-card .shop-count { font-size: 18px; }
+.fit2 #weatherCard .w-dialwrap { max-width: 160px; } .fit2 #shopCard .shop-peek { display: none; } .fit2 #todayCard, .fit2 #weatherCard { padding-top: 8px; padding-bottom: 8px; }
+@media (max-width: 800px) { .mail-list { flex-basis: 100%; min-width: 0; } }
+@media (min-width: 901px) { .home-low { align-items: flex-start !important; } }

@@ -1953,6 +1953,13 @@
     return { on: on, text: on ? on + ' on' : r.devs.length ? r.devs.length + (r.devs.length === 1 ? ' device' : ' devices') : 'Nothing here yet' };
   }
 
+  // On a busy day the right-hand column makes itself smaller, a step at a time, so the lists at the bottom are never off the screen.
+  function homeFit() {
+    var c = document.querySelector('.home-right'), low = c && c.querySelector('.home-low'); if (!low) return;
+    c.classList.remove('fit1', 'fit2');
+    if (window.innerWidth <= 900) return; // a phone scrolls
+    ['fit1', 'fit2'].forEach(function (k) { if (low.getBoundingClientRect().bottom > window.innerHeight - 8) c.classList.add(k); });
+  }
   function renderHome() {
     renderScenes();
     renderWidgets();
@@ -1960,6 +1967,7 @@
     renderToday();
     renderShopCard();
     renderMailCard();
+    homeFit();
     if (!photoTimer) startPhotos();
   }
   // Scenes on the home page
@@ -3860,6 +3868,19 @@
     var d = new Date(t), n = new Date();
     return d.toDateString() === n.toDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
   }
+  // A coloured circle with the sender's first letter, always the same colour for the same sender.
+  function mailFace(name) {
+    var n = String(name || '?').replace(/^[^a-z0-9]+/i, '') || '?', h = 0; for (var i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) % 360;
+    return '<span class="mail-face" style="background:hsl(' + h + ',48%,42%)" aria-hidden="true">' + esc(n.charAt(0).toUpperCase()) + '</span>';
+  }
+  function mailDay(at) {
+    var d = new Date(at), n = new Date(), days = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+    return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days < 7 ? 'This past week' : 'Older';
+  }
+  // Web addresses run on for lines in a plain-text email: show only which site it is.
+  function mailText(t) {
+    return esc(String(t || '(No text)').replace(/[ \t\u00a0\u200b-\u200f\u034f\ufeff]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim()).replace(/(?:&lt;|\(|\[)?https?:\/\/(?:www\.)?([^\s\/&<>)\]]+)(?:(?!&lt;|&gt;)[^\s<>)\]])*(?:&gt;|\)|\])?/g, '<span class="mail-link">$1</span>');
+  }
   function renderMail() {
     var g = state.google;
     if (!g.signedIn) { $('mailBody').innerHTML = connectCard('Email'); return; }
@@ -3868,17 +3889,18 @@
         '<button class="btn primary big" data-g-signin>Allow Gmail</button>' + (onTablet() ? '' : '<p class="muted">Do this on the tablet itself, not on another device.</p>') + '</div>';
       return;
     }
-    var m = g.mail, keep = $('mailList') ? $('mailList').scrollTop : 0;
-    var h = '<div class="page-head"><h2>Email</h2><span class="chip warn" style="margin-left:12px">' + m.unread + ' unread</span>' +
+    var m = g.mail, keep = $('mailList') ? $('mailList').scrollTop : 0, lastDay = '';
+    var h = '<div class="page-head"><h2>Inbox</h2>' + (m.unread ? '<span class="chip warn" style="margin-left:12px">' + m.unread + ' unread</span>' : '') +
       '<span style="margin-left:auto"><button class="btn" data-mail-refresh>Refresh</button></span></div>' +
       (m.error ? '<div class="error">' + esc(m.error) + '</div>' : '') +
       '<div class="mail-wrap' + (mailSel ? ' open' : '') + '"><div id="mailList" class="card mail-list">' + (m.items.length ? m.items.map(function (x) {
-        return '<button class="mail-row' + (x.unread ? ' unread' : '') + (x.id === mailSel ? ' cur' : '') + '" data-mail-open="' + esc(x.id) + '"><div class="top"><span class="from">' + esc(x.from) + '</span><span class="when">' + esc(mailWhen(x.at)) + '</span></div>' +
-          '<div class="subj">' + esc(x.subject) + '</div><div class="snip">' + esc(x.snippet) + '</div></button>';
+        var day = mailDay(x.at), head = day !== lastDay ? '<h4>' + day + '</h4>' : ''; lastDay = day;
+        return head + '<button class="mail-row' + (x.unread ? ' unread' : '') + (x.id === mailSel ? ' cur' : '') + '" data-mail-open="' + esc(x.id) + '">' + mailFace(x.from) + '<span class="mr-txt"><span class="mr-line"><span class="from">' + esc(x.from) + '</span><span class="when">' + esc(mailWhen(x.at)) + '</span></span>' +
+          '<span class="subj">' + esc(x.subject || '(No subject)') + '</span><span class="snip">' + esc(x.snippet) + '</span></span></button>';
       }).join('') : '<div class="empty" style="padding:40px">Inbox is empty.</div>') + '</div>' +
       '<div class="card mail-view">' + (mailMsg && mailMsg.id === mailSel ?
-        '<button class="btn back" data-mail-back>← Inbox</button><h2>' + esc(mailMsg.subject) + '</h2><div class="meta">' + esc(mailMsg.from) + (mailMsg.fromAddr && mailMsg.fromAddr !== mailMsg.from ? ' &lt;' + esc(mailMsg.fromAddr) + '&gt;' : '') + ' · ' + esc(mailMsg.date) +
-        (mailMsg.attachments.length ? '<br>Attachments (open in Gmail on your phone): ' + esc(mailMsg.attachments.join(', ')) : '') + '</div><div class="mail-text">' + esc(mailMsg.body || '(No text)') + '</div>' :
+        '<button class="btn back" data-mail-back>← Inbox</button><h2>' + esc(mailMsg.subject || '(No subject)') + '</h2><div class="mail-who">' + mailFace(mailMsg.from) + '<div class="meta"><b>' + esc(mailMsg.from) + '</b>' + (mailMsg.fromAddr && mailMsg.fromAddr !== mailMsg.from ? ' &lt;' + esc(mailMsg.fromAddr) + '&gt;' : '') + '<br>' + esc(mailMsg.date) +
+        (mailMsg.attachments.length ? '<br>Attachments (open in Gmail on your phone): ' + esc(mailMsg.attachments.join(', ')) : '') + '</div></div><div class="mail-text">' + mailText(mailMsg.body) + '</div>' :
         mailSel ? '<button class="btn back" data-mail-back>← Inbox</button><div class="empty">' + (mailLoading ? 'Opening…' : 'Couldn\'t open that email.') + '</div>' : '<div class="empty" style="padding:40px">Tap an email to read it.</div>') + '</div></div>';
     $('mailBody').innerHTML = h;
     if ($('mailList')) $('mailList').scrollTop = keep;
@@ -4114,7 +4136,9 @@
     el.innerHTML = list.slice(0, 6).map(function (n) {
       return '<div class="note n-' + esc(n.colour || 'yellow') + '"><button class="note-x" data-note-x="' + esc(n.id) + '" aria-label="Done">×</button><div class="note-t">' + esc(n.text) + '</div>' +
         '<div class="note-by">' + (n.from ? esc(n.from) + ' · ' : '') + esc(ago(n.at)) + '</div></div>';
-    }).join('') + '<button class="note-add" data-note-add>+ Note</button><button class="note-add" data-lists>Lists' + ((state.lists || []).length ? ' · ' + state.lists.length : '') + '</button>';
+    }).join('') + '<button class="note-add" data-note-add>+ Note</button>';
+    var ll = state.lists || []; setTimeout(homeFit, 0);
+    $('listsCard').innerHTML = '<h3>Lists</h3>' + (ll.length ? '<div class="shop-peek">' + esc(ll.slice(0, 5).map(function (l) { return l.name; }).join(', ')) + '</div>' : '<div class="shop-peek">+ New list</div>');
     el.classList.toggle('many', list.length > 2);
   }
   function noteDialog() {
@@ -4327,7 +4351,7 @@
     var g = $('placedWidgets').getBoundingClientRect(), last = nb.lastElementChild;
     if (last && last.getBoundingClientRect().bottom > g.bottom + 10) nb.style.marginTop = ''; // no room lower down
   }
-  window.addEventListener('resize', function () { renderWidgets(); });
+  window.addEventListener('resize', function () { renderWidgets(); homeFit(); });
   setInterval(function () { if ((state.settings.widgets || []).some(function (w) { return w.tap === 'clock'; }) && state.page === 'home') renderWidgets(); }, 20000);
   // Block or unblock a group from the home screen. The PIN is asked every time, and forgotten straight after.
   function runInternet(w, node) {
@@ -5380,7 +5404,7 @@
   $('top').classList.add('over');
   document.body.classList.add('on-home');
   setInterval(tick, 10000);
-  setInterval(function () { if (mailOn() && (state.page === 'home' || state.page === 'mail')) refreshMailSoon(); if (state.page === 'home') { renderToday(); renderShopCard(); renderMailCard(); } }, 60000);
+  setInterval(function () { if (mailOn() && (state.page === 'home' || state.page === 'mail')) refreshMailSoon(); if (state.page === 'home') { renderToday(); renderShopCard(); renderMailCard(); homeFit(); } }, 60000);
   // Reload once a day so the page never gets stale on the wall.
   setTimeout(safeReload, 4 * 3600 * 1000);
 })();
