@@ -363,9 +363,10 @@
           var been = Date.now() - q.at;
           if (q.only && q.said === '') q.end(true, 'the tablet was sure, the cloud heard nothing');
           else if (q.clear && q.failed) q.end(true, 'the tablet was sure, the cloud didn\'t answer');
-          else if (q.only && been >= CLOUD_MS) q.end(true, 'the tablet was sure, the cloud was slow');
+          else if (q.only && (q.late || been >= CLOUD_MS)) q.end(true, 'the tablet was sure, the cloud was slow');
         };
-        q.t1 = setTimeout(q.look, CLOUD_MS); q.t2 = setTimeout(function () { q.end(false, q.said === '' ? 'cloud heard nothing' : 'no answer from the cloud'); }, 3000);
+        q.t1 = setTimeout(function () { q.late = true; q.look(); }, CLOUD_MS); // (it can fire a moment early by the clock)
+        q.t2 = setTimeout(function () { q.end(false, q.said === '' ? 'cloud heard nothing' : 'no answer from the cloud'); }, 3000);
         // (Very sensitive asks at the first hint of it: let the rest of the phrase arrive first.)
         setTimeout(function () {
           confirmWake(function (ok, ct) {
