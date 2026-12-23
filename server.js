@@ -876,9 +876,10 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true, scene });
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
-    m = /^\/api\/scenes\/([^/]+)\/(run|delete)$/.exec(p);
+    m = /^\/api\/scenes\/([^/]+)\/(run|delete|home)$/.exec(p);
     if (m && req.method === 'POST') {
       try {
+        if (m[2] === 'home') { automation.sceneOnHome(decodeURIComponent(m[1]), (await readBody(req)).show); return send(res, 200, { ok: true }); }
         if (m[2] === 'delete' && !security.allowed(req) && security.touchesInternet(registry, security.sceneSteps(automation, decodeURIComponent(m[1])))) return send(res, 403, lockedAnswer);
         if (m[2] === 'delete') { automation.deleteScene(decodeURIComponent(m[1])); return send(res, 200, { ok: true }); }
         // A scene that switches someone's internet needs the PIN, like the internet tile itself.

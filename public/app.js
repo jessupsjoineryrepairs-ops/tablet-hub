@@ -1198,7 +1198,7 @@
   function autoListHtml() {
     var A = state.automation;
     return '<h3>Scenes</h3>' + (A.scenes.length ? A.scenes.map(function (s) {
-          return '<div class="auto-item"><div><b>' + esc(s.name) + '</b><div class="muted small">' + esc(s.actions.map(stepText).join(', ')) + '</div></div>' +
+          return '<div class="auto-item"><div><b>' + esc(s.name) + '</b><div class="muted small">' + esc(s.actions.map(stepText).join(', ')) + '</div><label class="check-inline"><input type="checkbox" data-sc-home="' + esc(s.id) + '"' + (s.home === false ? '' : ' checked') + '> Button on the home page</label></div>' +
             '<div><button class="btn" data-act="scRun" data-val="' + esc(s.id) + '">Run</button><button class="btn" data-act="scEdit" data-val="' + esc(s.id) + '">Edit</button></div></div>';
         }).join('') : '<div class="help">No scenes yet.</div>') +
         '<div class="row"><button class="btn primary" data-act="scNew">New scene</button></div>' +
@@ -1213,6 +1213,10 @@
           return '<div class="auto-item"><div><b>' + esc(x.text || 'Alarm') + '</b><div class="muted small">' + esc((x.alarm && x.text ? 'Alarm ' : '') + x.when) + '</div></div><div><button class="btn" data-act="remX" data-val="' + esc(x.id) + '">Cancel</button></div></div>';
         }).join('') : '<div class="help">None yet. Say "' + esc(wakeName()) + ', remind me to call Mum at 5" or "wake me up at 6:30".</div>');
   }
+  $('setBody').addEventListener('change', function (e) {
+    var id = e.target.getAttribute('data-sc-home'), on = e.target.checked; if (!id) return;
+    api('POST', '/api/scenes/' + encodeURIComponent(id) + '/home', { show: on }).then(function () { toast(on ? 'It has a button on the home page.' : 'No button on the home page. It still runs.'); }, function (er) { e.target.checked = !on; fail(er); });
+  });
   function renderAutomation() {
     if (settingsShow('schedules')) renderSettings();
     var A = state.automation, e = state.autoEdit, h;
@@ -2150,7 +2154,7 @@
   // Scenes on the home page
   function renderScenes() {
     var sc = state.automation.scenes || [];
-    $('homeScenes').innerHTML = sc.map(function (x) {
+    $('homeScenes').innerHTML = sc.filter(function (x) { return x.home !== false; }).map(function (x) {
       return '<button data-scene="' + esc(x.id) + '">' + esc(x.name) + '</button>';
     }).join('');
   }

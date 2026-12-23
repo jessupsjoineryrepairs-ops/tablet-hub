@@ -68,6 +68,10 @@ test('the scene: three strips at 100%, the Shapes at 50%, 18:00 to 23:00, made o
   assert.deepStrictEqual(of('sm'), [true, 100, 'fx:noel'], 'a light without effects of its own: the hub plays it');
   assert.deepStrictEqual(schedules.map((x) => [x.time, x.days.length, x.enabled]), [['18:00', 7, true], ['23:00', 7, true]]);
   assert.ok(scenes[1].actions.every((a) => a.action === 'power' && a.value === false) && scenes[1].actions.length === 4);
+  assert.deepStrictEqual(scenes.map((s) => s.home), [false, false], 'no buttons on the home page');
+  automation.sceneOnHome(scenes[1].id, true); delete scenes[0].home; X.setUp(store, registry, automation);
+  assert.deepStrictEqual(scenes.map((s) => s.home), [false, true], 'the ones made before lose theirs; a ticked one keeps it');
+  automation.saveScene({ id: scenes[0].id, name: 'Christmas glow', actions: scenes[0].actions }); assert.strictEqual(scenes[0].home, false, 'changing it leaves that alone');
   automation.deleteScene(scenes[0].id);
   assert.strictEqual(X.setUp(store, registry, automation), null, 'deleted stays deleted');
 });
