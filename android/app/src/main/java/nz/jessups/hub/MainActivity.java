@@ -191,7 +191,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onDestroy() { handler.removeCallbacksAndMessages(null); if (tts != null) tts.shutdown(); super.onDestroy(); }
 
-    private static final java.util.List<String> APPS = java.util.Arrays.asList("com.spotify.music", "com.netflix.mediaclient", "com.google.android.youtube");
+    private static final java.util.List<String> APPS = java.util.Arrays.asList("com.spotify.music", "com.netflix.mediaclient", "com.google.android.youtube", "com.google.android.apps.bard");
 
     /** Opens one of the apps the hub has a tile for, or its Play Store page; play: what Spotify should look for and play by itself. */
     private String openApp1(String pkg, String play) {

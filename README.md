@@ -72,7 +72,7 @@ a page on a tablet). Without pinning, anyone can leave the hub: lock Android's S
 One-time setup on the phone: install the latest **Home** app (`hub.apk` from the *Phone app* release), open the hub in it,
 go to Settings ⚙ → **Phone** → **Turn on for this phone**, find **Home** in Android's list and allow it. On OPPO phones
 also give the Home app *Allow background activity* (App management → Home → Battery usage). It works on the home Wi-Fi,
-and away from home when the app has the Tailscale address. Code: `core/phone.js`, `android/app/.../NoticeListener.java`.
+and away from home when the app has the Tailscale address. Code: `core/phone.js`, `android/app/src/phone/.../NoticeListener.java`.
 
 ## What it can control
 
