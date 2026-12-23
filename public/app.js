@@ -3927,11 +3927,13 @@
     } else {
       h += how('phoneset', 'Set up a phone', 'Install the latest Home app on the phone, open the hub in it, then Settings ⚙ → More → Your phone → <b>Turn on for this phone</b>.');
     }
+    h += how('family', 'Family map: where everyone is', 'Google Maps\' own location sharing, on the hub. Swipe up on the home screen and tap <b>Family</b>, or make it a widget.<div class="row"><button class="btn" data-family-help>How to set it up</button></div>');
     var sc = (state.automation && state.automation.scenes) || [], picked = P.widget || sc.slice(0, 4).map(function (x) { return x.id; });
     h += how('phonewidget', 'Scenes widget for your phone', '<div class="sub">Long-press your phone\'s home screen → Widgets → <b>Home scenes</b>. Tick up to four scenes for it' + (P.widget ? '' : ' (until you choose, it shows the first four)') + '.</div>' +
       (sc.length ? sc.map(function (x) { return '<label class="check-inline"><input type="checkbox" data-phone-widget="' + esc(x.id) + '"' + (picked.indexOf(x.id) >= 0 ? ' checked' : '') + '> ' + esc(x.name) + '</label>'; }).join('') : '<div class="muted small">No scenes yet: make one with the clock button at the top.</div>'));
     return h;
   }
+  $('setBody').addEventListener('click', function (e) { if (e.target.closest('[data-family-help]')) { closeSheets(); window.HubApps.familyMap(true); } });
   $('setBody').addEventListener('change', function (e) {
     var t = e.target;
     if (t.hasAttribute && t.hasAttribute('data-phone-widget')) {
@@ -4126,7 +4128,7 @@
 
   // ---------- Widgets: tiles on the home screen that Daniel makes in Settings → Widgets ----------
   var W_ICONS = ['💡','🛋️','🛏️','🍳','🚿','🌳','🚗','🏠','🔦','🕯️','✨','🌙','☀️','🌅','🎬','📺','🎵','🔊','🎮','🔌','🌀','❄️','🔥','🌡️','🔒','🔓','🚪','📷','🔔','🎄','🎉','🎃','🍿','☕','🍽️','🧺','🛁','👶','🐶','🐱','🌿','💧','⚡','⭐','❤️','🔆','🌈','📚','💻','🖥️','📱','🎧','🧹','🗑️','🛒','⏰','🏃','😴','👋','🏡'];
-  var W_APPS = [['netflix', 'Netflix'], ['youtube', 'YouTube'], ['spotify', 'Spotify'], ['maps', 'Maps'], ['metservice', 'MetService'], ['google', 'Google']];
+  var W_APPS = [['family', 'Family map'], ['netflix', 'Netflix'], ['youtube', 'YouTube'], ['spotify', 'Spotify'], ['maps', 'Maps'], ['metservice', 'MetService'], ['google', 'Google']];
   var W_PAGES = [['rooms', 'Rooms'], ['cameras', 'Cameras'], ['calendar', 'Calendar'], ['mail', 'Email'], ['shopping', 'Shopping list'], ['music', 'Music'], ['youtube', 'YouTube']];
   var W_SIZES = [['s', 'Small', 'little square'], ['m', 'Medium', 'square'], ['w', 'Wide', '2 across'], ['t', 'Tall', '2 high'], ['l', 'Large', 'big, lists its devices']];
   function widgetDevs(w) { return (w.devices || []).map(function (id) { return state.devices[id]; }).filter(Boolean); }
@@ -4260,9 +4262,7 @@
     }
     if (w.tap === 'page') return go(w.page);
     if (INFO[w.tap]) { var pg = { calendar: 'calendar', shopping: 'shopping', mail: 'mail' }[w.tap]; if (pg) go(pg); return; }
-    if (w.tap === 'app') {
-      return api('POST', '/api/app/launch', { id: w.app }).then(function (r) { if (r && r.ok === false) toast(r.reason === 'notinstalled' ? 'That app isn\'t installed on the tablet.' : 'Couldn\'t open the app.', true); }, function (er) { toast(er.message, true); });
-    }
+    if (w.tap === 'app') return void window.HubApps.run(w.app); // the same as its tile in the apps you swipe up for
     if (w.tap === 'internet') return runInternet(w, node);
     var devs = widgetDevs(w); if (!devs.length) return;
     var want = w.mode === 'on' ? true : w.mode === 'off' ? false : !devs.some(isOn);

@@ -313,6 +313,12 @@ It needs your own free Google "app" so the hub can sign in. One-time setup, abou
 7. Choose which calendars to show and the name of the shopping list (default "Shopping"; the hub makes it if it doesn't
    exist).
 
+## Family map
+
+Swipe up → **Family** (or a widget) opens Google Maps with everyone who shares their location with the account signed in there. Google does the
+tracking: each phone turns on *Location sharing* in Google Maps, nothing else is installed. A phone without mobile data or Wi-Fi shows its last
+known place. Steps: Settings ⚙ → More → Your phone → *Family map*. Anyone at the tablet can see it.
+
 ## Music (Spotify) and YouTube
 
 Say "Hey Nova, play Shake It Off", "play some Taylor Swift" or "play my chill playlist" and it plays in the Spotify app on the tablet, with a now-playing card on the Home page and a Music tab (pause, skip, volume). "Pause", "skip", "louder" and "what's playing" work too. "Play baby shark on YouTube" opens it in the YouTube tab, which also has its own search.

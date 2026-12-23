@@ -415,6 +415,7 @@ function snapshotState() {
 
 // Apps the drawer may open on the tablet (by the name the drawer sends).
 const APP_PACKAGES = {
+  family: 'com.google.android.apps.maps', // the full Maps app: Maps Go has no location sharing
   maps: ['com.google.android.apps.mapslite', 'com.google.android.apps.maps'], metservice: 'com.metservice.kryten', netflix: 'com.netflix.mediaclient',
   google: 'com.google.android.googlequicksearchbox', youtube: 'com.google.android.youtube', spotify: 'com.spotify.music',
 };
