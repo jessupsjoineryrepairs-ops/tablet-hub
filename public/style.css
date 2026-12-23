@@ -248,7 +248,7 @@ body.night .k-tv, body.night .k-speaker { --tint: #3a1a2e; } body.night .k-secur
 /* Live cameras on the Outside page. */
 .room-cams { display: grid; grid-gap: 10px; margin: 14px 0 16px; grid-template-columns: 1fr 1fr; }
 .room-cams.n1 { grid-template-columns: 1fr; }
-.room-cams.n3 { grid-template-columns: repeat(3, 1fr); }
+.room-cams.n3, .room-cams.n5, .room-cams.n6 { grid-template-columns: repeat(3, 1fr); }
 .room-cams .cam-tile { aspect-ratio: 16 / 9; cursor: pointer; }
 @media (max-width: 600px) { .room-cams, .room-cams.n3 { grid-template-columns: 1fr 1fr; } }
 /* Another camera beside the Arlo ones: a small window above the first camera's name. */
@@ -2016,3 +2016,5 @@ body.night .ls-open small { color: #b9b0ff; }
 
 /* The Today box is as wide as the boxes under it (Email + Shopping list). */
 @media (min-width: 901px) { .page-home .home-right #todayCard { width: 310px; align-self: center; box-sizing: border-box; } }
+/* Four cameras on the Outside page fit without scrolling. */
+@media (min-width: 901px) { .room-cams.n4 .cam-tile { aspect-ratio: auto; height: 24vh; } }

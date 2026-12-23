@@ -1944,9 +1944,9 @@
     var names = state.rooms.slice();
     devs.forEach(function (d) { if (d.room && names.indexOf(d.room) < 0) names.push(d.room); });
     names.forEach(function (r) { out.push({ id: r, name: r, devs: devs.filter(function (d) { return d.room === r; }) }); });
-    // Arlo cameras nobody has given a room show on the Outside page.
+    // The Outside page has every camera on the camera page, whatever room it's in.
     var out1 = out.filter(isOutside)[0];
-    if (out1) out1.devs = out1.devs.concat(wallCameras().filter(function (d) { return !d.room && d.adapter === 'arlo'; }));
+    if (out1) out1.devs = out1.devs.concat(wallCameras().filter(function (d) { return out1.devs.indexOf(d) < 0; }));
     // Internet groups without a room get their own card instead of "No room yet".
     var net = devs.filter(function (d) { return !d.room && d.kind === 'internet'; });
     if (net.length || state.devices['eero-account']) out.push({ id: 'net', name: 'Internet', devs: net });
@@ -2891,7 +2891,7 @@
     if (key !== roomCams.key) {
       stopRoomCams();
       if (!cams.length) return;
-      var el = document.createElement('div'); el.className = 'room-cams n' + Math.min(3, cams.length);
+      var el = document.createElement('div'); el.className = 'room-cams n' + cams.length;
       roomCams.key = key; roomCams.el = el;
       cams.forEach(function (d) {
         var t = document.createElement('div'); t.className = 'cam-tile'; t.setAttribute('data-cam-open', d.id);
@@ -3297,12 +3297,14 @@
     location.href = ARLO_WEB;
   }
   var wall = { key: '', players: {}, arloLive: {}, timer: null };
+  function addedLater(d) { return d.adapter !== 'arlo' && (state.settings.wallOff || []).indexOf(d.id) < 0; }
   function wallCameras() {
     var cams = visibleDevices().filter(function (d) { return d.kind === 'camera' && !d.needs; });
     // An Arlo camera that has never sent a picture, motion or battery level is an unused one left on the account: hidden unless asked for.
     if (!state.settings.showEmptyCameras) cams = cams.filter(function (d) { var st = d.state || {}; return d.adapter !== 'arlo' || st.hasPicture || st.lastMotion || st.battery != null; });
     var order = state.settings.wallCameras;
-    if (order && order.length) cams = order.map(function (id) { return cams.filter(function (d) { return d.id === id; })[0]; }).filter(Boolean);
+    // The order picked by hand. A camera on your own Wi-Fi that isn't in it was added later: it comes last, unless it was switched off by hand.
+    if (order && order.length) cams = order.map(function (id) { return cams.filter(function (d) { return d.id === id; })[0]; }).filter(Boolean).concat(cams.filter(function (d) { return order.indexOf(d.id) < 0 && addedLater(d); }));
     return cams;
   }
   function gridFor(n) {
@@ -4798,7 +4800,7 @@
     } else if (tab === 'cameras') {
       var cams = visibleDevices().filter(function (d) { return d.kind === 'camera' && !d.needs; });
       var order = s.wallCameras && s.wallCameras.length ? s.wallCameras.slice() : cams.map(function (d) { return d.id; });
-      cams.forEach(function (d) { if (order.indexOf(d.id) < 0 && !(s.wallCameras && s.wallCameras.length)) order.push(d.id); });
+      cams.forEach(function (d) { if (order.indexOf(d.id) < 0 && (!(s.wallCameras && s.wallCameras.length) || addedLater(d))) order.push(d.id); });
       var listed = order.map(function (id) { return state.devices[id]; }).filter(Boolean).concat(cams.filter(function (d) { return order.indexOf(d.id) < 0; }));
       state.camEdit = state.camEdit || { order: listed.map(function (d) { return d.id; }), on: order.slice() };
       var ce = state.camEdit;
@@ -5069,7 +5071,8 @@
     }
     if (b.hasAttribute('data-save-wall')) {
       var list = ce.order.filter(function (id) { return ce.on.indexOf(id) >= 0; });
-      return api('POST', '/api/settings', { wallCameras: list }).then(function () { state.settings.wallCameras = list; state.camEdit = null; renderSettings(); toast('Saved'); }, fail);
+      var offL = ce.order.filter(function (id) { return ce.on.indexOf(id) < 0; });
+      return api('POST', '/api/settings', { wallCameras: list, wallOff: offL }).then(function () { state.settings.wallCameras = list; state.settings.wallOff = offL; state.camEdit = null; renderSettings(); toast('Saved'); }, fail);
     }
     if (b.hasAttribute('data-save-kinds')) {
       var offk = [].slice.call(document.querySelectorAll('[data-kind-on]')).filter(function (x) { return !x.checked; }).map(function (x) { return x.getAttribute('data-kind-on'); });

@@ -79,8 +79,45 @@ function setCaps(dev) { dev.caps = canLive(dev) ? ['snapshot', 'live'] : ['snaps
 
 function hide(url) { return url.replace(/\/\/[^@/]*@/, '//***@').replace(/password=[^&]*/, 'password=***'); }
 
+const macOf = (d) => String((d.info && d.info.mac) || '').toLowerCase().replace(/[^0-9a-f]/g, '');
+// The router gave the camera a new address: keep its name, room and login, and go to the new one.
+function moveTo(dev, ip) {
+  if (!ip || dev.ip === ip) return;
+  const old = dev.ip; dev.ip = ip;
+  if (dev.config.url && old) dev.config.url = dev.config.url.replace(/^(\w+:\/\/(?:[^/]*@)?)([^/:?]+)/, (all, head, host) => (host === old ? head + ip : all));
+  if (dev.config.url) dev.info = Object.assign({}, dev.info, { stream: hide(dev.config.url) });
+  cache.delete(dev.id);
+  console.log('[camera] ' + dev.id + ' has moved to ' + ip);
+}
+// Not answering: ask the Wi-Fi where the camera with this one's own ID is now (Tapo cameras answer that). At most every 2 minutes.
+async function lookFor(dev) {
+  const mac = macOf(dev);
+  if (!mac || Date.now() - (dev._looked || 0) < 120000) return false;
+  dev._looked = Date.now();
+  const list = await require('./tapo').discover({ localIp: await net.localIp() }).catch(() => []);
+  const me = list.find((d) => d.adapter === 'camera' && macOf(d) === mac);
+  if (!me || me.ip === dev.ip) return false;
+  moveTo(dev, me.ip);
+  return true;
+}
+const answers = (dev) => { let u; try { u = new URL(dev.config.url); } catch (e) { return true; } return net.tcpOpen(u.hostname, Number(u.port) || (/^rtsp/.test(u.protocol) ? 554 : 80), 2500); };
+
 module.exports = {
-  _test: { streamUrls },
+  _test: { streamUrls, moveTo },
+  // A scan found a camera: is it one we have, at a new address? Returns what to save it as, and a leftover copy to drop.
+  recognise(found, mine) {
+    const mac = macOf(found), copies = mac ? mine.filter((d) => macOf(d) === mac) : mine.filter((d) => d.ip === found.ip);
+    const own = copies.find((d) => d.config.url) || copies.find((d) => d.id === found.id) || copies[0];
+    if (own) {
+      moveTo(own, found.ip);
+      const extra = mine.find((d) => d !== own && !d.config.url && (d.id === found.id || (mac && macOf(d) === mac)) && (!mac || !macOf(d) || macOf(d) === mac));
+      return { found: Object.assign({}, found, { id: own.id, caps: own.config.url ? own.caps : found.caps }), drop: extra && extra.id };
+    }
+    // A different camera now has the address another one's id was made from.
+    const taken = mine.find((d) => d.id === found.id);
+    if (taken && mac && macOf(taken) && macOf(taken) !== mac) return { found: Object.assign({}, found, { id: 'camera-' + mac }) };
+    return { found };
+  },
   name: 'camera',
   label: 'Camera',
   fields: [
@@ -106,6 +143,11 @@ module.exports = {
     dev.needs = null;
     setCaps(dev);
     dev.state = { hasPicture: true };
+    if (await answers(dev)) { dev._missed = 0; return; }
+    dev._missed = (dev._missed || 0) + 1;
+    if (dev._missed < 2) return; // one miss is just Wi-Fi
+    if (await lookFor(dev) && await answers(dev)) { dev._missed = 0; return; }
+    throw new Error('The camera isn\'t answering. The hub keeps looking for it.');
   },
   refreshWhileUnpaired: true,
 

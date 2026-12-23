@@ -89,6 +89,13 @@ class Registry extends EventEmitter {
       if (d && old.icon) d.icon = old.icon;
       return d;
     }
+    // An adapter whose ids come from the address (cameras) can recognise a device that has moved to a new one.
+    const ad = this.adapters[found.adapter];
+    if (ad && ad.recognise) {
+      const same = ad.recognise(found, this.list().filter((d) => d.adapter === found.adapter));
+      if (same.drop) this._drop(same.drop);
+      found = same.found;
+    }
     let dev = this.devices.get(found.id);
     const isNew = !dev;
     if (isNew) {
