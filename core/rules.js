@@ -1,5 +1,5 @@
 'use strict';
-// "When this happens, do that": simple automations set up in Settings → Devices → Automations.
+// "When this happens, do that": simple automations set up in Settings → Automations.
 //   when:  { type: 'doorbell' | 'motion' | 'on' | 'off', id: deviceId or '' (any doorbell / any camera) }
 //   do:    [{ type: 'on' | 'off' | 'pause', id: deviceId } or { type: 'scene', id: sceneId }] (one or more)
 //   night: true = only during the hub's night hours (the dimming times, Settings → Home screen)
