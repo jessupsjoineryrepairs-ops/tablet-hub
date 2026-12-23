@@ -136,7 +136,9 @@ async function handle(client, assistant, voice) {
   const queue = [];
   const hold = (data, isBinary) => { if (isBinary && queue.length < 160) queue.push(data); };
   client.on('message', hold);
-  const models = await liveModels(key);
+  send({ type: 'log', text: 'hub: getting Gemini ready' });
+  // Looking up the models can be slow; nobody should be left talking to nothing while it happens.
+  const models = await Promise.race([liveModels(key), new Promise((ok) => setTimeout(() => ok(null), 1500).unref())]) || DEFAULT_MODELS.slice();
   if (client.readyState !== 1) return;
   const starting = new Map(), tried = []; // connections being opened -> model
   let nextTimer = null, lastTimer = null, gaveUp = false;

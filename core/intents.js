@@ -883,7 +883,7 @@ function repeats(s, ctx) {
 function parseOne(text, ctx) {
   ctx = Object.assign({ devices: [], rooms: [], scenes: [], aliases: [], now: new Date() }, ctx || {});
   // "30 second timer" would otherwise be read as the ordinal "32nd".
-  if (/\b(timers?|countdown)\b|\b(in|for) \S+( \S+)? sec/i.test(String(text || ''))) text = String(text).replace(/\b(\d+|[a-z]+) (seconds?|secs?)\b/gi, '$1 sec');
+  if (/\b(timers?|countdown)\b|\b(in|for) \S+([ -]\S+)?[ -]sec/i.test(String(text || ''))) text = String(text).replace(/\b(\d+|[a-z]+)[ -](seconds?|secs?)\b/gi, '$1 sec');
   const s = normalise(text).replace(/^((and|but|so|ok|okay|hey|please|um|uh|oh|then) )+/, '');
   if (!s) return { intent: 'unknown', heard: '' };
   let m;
