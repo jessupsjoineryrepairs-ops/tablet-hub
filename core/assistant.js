@@ -13,6 +13,7 @@ const { sensitiveReason, DAY_NAMES } = require('./automation');
 const security = require('./security');
 const { sure } = require('./sure');
 const G = require('./gemini');
+const { wrongRoom } = require('./intents');
 
 const DEFAULT_MODEL = 'claude-sonnet-5-5'; // only used if a Claude key is saved instead of a Gemini key // quick enough to answer out loud; Settings can pick another
 const MAX_ROUNDS = 12; // tool rounds per request, so a confused reply can't loop forever
@@ -30,6 +31,7 @@ How to work:
 - People rarely say a device's exact name. Work out which one they mean from its room, make, model and kind: "the lounge nanoleaf" or "nanoleaf lounge" is the Nanoleaf in the lounge, whatever it is called; "the bedroom strip" is the light strip there; "the monitor" is a gaming monitor, and "the TV" is not. The room they say always decides: never act on one in another room instead. "Lounge", "living room" and "front room" can be the same room.
 - Heat pump: "set it to 22", "make it 21 in here", "turn the temperature down to 19" all mean its target temperature (and switch it on). "At 21" for a heat pump is degrees, not a time.
 - "Scene" means several device settings saved under one name. "Schedule" means something that runs at a time of day: a scene or one device action. A schedule with no days runs once at the next matching time, which is how to do "in 20 minutes" or "at 11 tonight" (work the time out from the snapshot's clock).
+- "The living room lights" means the lights whose room is Living room and no others: never touch a light in a room they didn't say, and never use a scene for it. Two names for one room in a row ("lounge living room lights") are one room. If you didn't catch which room, ask; only switch off every light in the house when they clearly said all of them.
 - Several things about one light in one go ("living room lights red at 10%") need every call: color and then brightness, for each of the lights. "At 10%" is a brightness, never a time.
 - Unblocking internet (a group, or one Wi-Fi device) is allowed, with the PIN: call the tool as usual. The hub then shows the PIN pad by itself; say only "Put in your PIN" and stop. Never say you can't unblock, and never send people to Settings for it.
 - Things in the "Wi-Fi devices" list that are not also in "Devices" (consoles, phones, computers) can't be switched on or off, only blocked and unblocked. If asked to turn one off, block it, and say honestly that it is the internet you stopped, not the power.
@@ -813,9 +815,28 @@ class Assistant {
     return this.google;
   }
 
+  // A room was said, so nothing in another room may change, whatever the AI makes of it. Throws when it tries.
+  _keepToRoom(name, input, said) {
+    if (!said || !this.home || !/^(control_device|do_later|save_schedule|run_scene)$/.test(name)) return;
+    const ctx = this.home();
+    let ids = [input.device_id, (input.step || {}).device_id];
+    if (input.scene_id) {
+      const sc = this.automation.list().scenes.find((x) => x.id === input.scene_id), words = (t) => String(t).toLowerCase().match(/[a-z0-9]+/g) || [];
+      const w = sc && words(sc.name), had = words(said);
+      if (sc && !(w.length && w.every((x) => had.includes(x)))) ids = ids.concat(sc.actions.map((x) => x.deviceId)); // a scene called by its name is what was asked for
+    }
+    for (const id of ids) {
+      const rooms = id && wrongRoom(said, ctx, id);
+      if (!rooms) continue;
+      const d = this.registry.get(id) || {};
+      throw new Error((name === 'run_scene' ? 'That scene changes ' : 'Not done: ') + (d.name || id) + ' is in ' + (d.room || 'no room') + ', and they only said ' + rooms.join(' and ') + '. Nothing there was changed. Only control what is in ' + rooms.join(' and ') + '.');
+    }
+  }
+
   async _execute(block, conv) {
     const input = block.input && typeof block.input === 'object' ? block.input : {};
     try {
+      this._keepToRoom(block.name, input, conv.said);
       const out = await this._runTool(block.name, input);
       if (out.done) conv.done.push(out.done);
       if (out.page) { conv.page = out.page; conv.camera = out.camera; }
@@ -852,6 +873,7 @@ class Assistant {
     conv.done = [];
     conv.pin = conv.page = conv.camera = undefined;
     conv.touched = [];
+    conv.said = text;
     conv.fast = !!fast; // spoken requests: short answers, less thinking
     conv.messages.push({ role: 'user', content: [{ type: 'text', text: '<home>\n' + this.snapshot() + '\n</home>' }, { type: 'text', text }] });
     return this._loop(conv);

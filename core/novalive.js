@@ -209,8 +209,9 @@ async function handle(client, assistant, voice) {
       if (fc.name === 'end_conversation') { endAfterTurn = true; setTimeout(() => { send({ type: 'end', reason: 'bye' }); finish(); }, 8000).unref(); return respond({ ok: true }); }
       if (fc.name === 'home_snapshot') return respond({ snapshot: assistant.snapshot() });
       // "Play Christmas carols" must never switch the Christmas tree on, whatever she makes of it.
-      if (/^(?:control_device|run_scene|activate_scene)$/.test(fc.name)) {
-        for (let i = 0; i < 8 && (!heard || onlyName(heard)); i++) await new Promise((r) => setTimeout(r, 50)); // the written words can be a moment behind
+      if (/^(?:control_device|run_scene|activate_scene|do_later|save_schedule)$/.test(fc.name)) {
+        const half = () => !heard || onlyName(heard) || !!(voice && voice.knows && !voice.knows(afterName(heard) || heard));
+        for (let i = 0; i < 8 && half(); i++) await new Promise((r) => setTimeout(r, 50)); // the written words can be a moment behind
         const music = require('./media').match(afterName(heard) || heard);
         if (music && music.kind === 'play' && /\b(?:play|spotify|music|songs?|carols?)\b/i.test(heard) && !/ (?:and|then) /.test(music.query)) { log('music was asked for, not ' + fc.name); return respond({ error: 'They asked for music, not a device. Nothing was switched. Call play_media with query "' + music.query + '"' + (music.service ? ' and service ' + music.service : '') + '.' }); }
       }
@@ -224,6 +225,7 @@ async function handle(client, assistant, voice) {
         }
         pendingAsk.delete(k);
       }
+      if (assistant._keepToRoom) { try { assistant._keepToRoom(fc.name, input, afterName(heard) || heard); } catch (e) { log('kept to the room: ' + e.message); throw e; } }
       const conv = { done: [], touched: [] };
       assistant._current = conv;
       const out = await assistant._runTool(fc.name, input);
