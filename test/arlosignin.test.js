@@ -158,3 +158,44 @@ test('a light switched off right after dimming stays off, and a slide reads the 
   await new Promise((r) => setTimeout(r, 3200));
   assert.strictEqual(lamp.on, false, got.join()); assert.ok(reads <= 2, 'reads ' + reads);
 });
+
+// Seen on the real account: Arlo signs out every two hours and emailed a code each time, while it "knew" the tablet by an older cookie.
+test('Arlo: renewed before the two hours are up, with the newest trust cookie only, and no code emails', { timeout: 20000 }, async (t) => {
+  let n = 0, codes = 0, valid = null, stuck = false; const sent = [], tokens = new Set();
+  const names = (q) => (q.headers.cookie || '').split('; ').filter((c) => /^browser_trust/.test(c));
+  const srv = http.createServer((q, r) => {
+    let b = ''; q.on('data', (d) => { b += d; }); q.on('end', () => {
+      const p = q.url.split('?')[0], out = (c, j, h) => { r.writeHead(c, Object.assign({ 'Content-Type': 'application/json' }, h)); r.end(JSON.stringify(j)); }, ok = (data, h) => out(200, { meta: { code: 200 }, success: true, data }, h);
+      const tok = () => { const x = 'T' + (++n); tokens.add(x); return { token: x, userId: 'U1', expiresIn: Math.floor(Date.now() / 1000) + 7200 }; };
+      if (p === '/api/auth') return ok({ token: 'pending', userId: 'U1', authCompleted: false });
+      if (p === '/api/getFactorId') { sent.push(names(q)); return names(q).length ? ok({ factorId: names(q)[0] }) : out(200, { meta: { code: 400 } }); } // it takes the first it sees
+      if (p === '/api/getFactors') return ok({ items: [{ factorId: 'F1', factorType: 'EMAIL' }] });
+      if (p === '/api/startAuth') { if (!stuck && JSON.parse(b).factorId === valid) return ok({ accessToken: tok() }); codes++; return ok({ factorAuthCode: 'FAC' }); }
+      if (p === '/api/finishAuth') return ok(Object.assign(tok(), { browserAuthCode: 'B' }));
+      if (p === '/api/startPairingFactor') { valid = 'browser_trust_' + n + '=v' + n; return ok({}, { 'Set-Cookie': valid + '; Max-Age=99999; Path=/' }); }
+      if (p === '/hmsweb/v2/users/devices') return tokens.has(q.headers.authorization) ? ok([{ deviceId: 'C1', deviceType: 'camera', deviceName: 'Garage' }]) : out(401, { success: false });
+      return ok(p === '/hmsweb/users/library' ? [] : {});
+    });
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  process.env.HUB_ARLO_API = process.env.HUB_ARLO_AUTH = process.env.HUB_ARLO_WEB = 'http://127.0.0.1:' + srv.address().port;
+  delete require.cache[require.resolve('../adapters/arlo')];
+  const store = require('../core/store'), arlo = require('../adapters/arlo'), { Registry } = require('../core/registry');
+  t.after(() => { srv.close(); srv.closeAllConnections(); arlo.disconnect(); });
+  store.load().arlo = { cookies: { browser_trust_old: { v: 'x', until: 0 }, other: { v: 'y', until: 0 } } };
+  arlo.fetchCode = async () => '123456';
+  assert.strictEqual((await arlo.login({ email: 'me@example.com', password: 'pw' })).step, 'code'); assert.strictEqual(codes, 1);
+  const dev0 = await arlo.verify('123456'), a = store.load().arlo, reg = new Registry({ arlo }); reg.upsert(dev0); const dev = reg.get(dev0.id);
+  assert.deepStrictEqual(Object.keys(a.cookies).sort(), ['browser_trust_1', 'other']); a.trustDuds = 0;
+  const later = async (min) => { arlo._test.reset(); a.tokenAt -= min * 60e3; a.tokenEnd -= min * 60e3; await reg.refresh(dev, true); };
+  await later(60); assert.strictEqual(a.token, 'T1', 'still fresh');
+  for (let i = 2; i < 6; i++) { await later(85); assert.strictEqual(a.token, 'T' + i, 'renewed'); }
+  assert.strictEqual(codes, 1, 'not one more email'); assert.strictEqual(sent.pop().length, 1);
+  // An older cookie got in front: one email, its code is used, and from then on none.
+  a.cookies = Object.assign({ browser_trust_0: { v: 'x', until: 0 } }, a.cookies);
+  await later(85); assert.strictEqual(codes, 2); assert.strictEqual(a.token, 'T6'); assert.strictEqual(Object.keys(a.cookies).filter((k) => /trust/.test(k)).length, 1);
+  tokens.clear(); await later(125); assert.strictEqual(a.token, 'T7'); assert.strictEqual(codes, 2); assert.strictEqual(arlo.signInNote().duds, 0); assert.strictEqual(arlo.signInNote().how, 'free');
+  // Should Arlo want a code every time after all, there is never more than one email for each two hours, and none for a mere renewal.
+  stuck = true; tokens.clear(); await later(125); assert.strictEqual(codes, 3); await later(85); assert.strictEqual(codes, 3);
+  for (let i = 4; i < 8; i++) { tokens.clear(); await later(40); assert.strictEqual(codes, i); assert.ok(tokens.has(a.token)); }
+});

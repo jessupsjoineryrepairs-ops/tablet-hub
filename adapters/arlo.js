@@ -149,6 +149,11 @@ function safeJson(t) { try { return JSON.parse(t); } catch (e) { return null; } 
 // Cookies the Arlo servers hand out (Cloudflare etc.), kept for this login.
 // Kept across restarts, as a browser does: they are part of how Arlo knows this tablet, so it doesn't ask for a code again.
 function jar() { const a = arloData(); if (!a.cookies) a.cookies = {}; return a.cookies; }
+// The cookie by which Arlo knows this tablet. Each time it is remembered anew there may be another one; an older, run-out one sent along
+// makes Arlo "know" the tablet and email a code all the same. So only the newest is kept.
+const TRUST = /^browser_trust/i;
+const trustCookies = () => Object.keys(jar()).filter((k) => TRUST.test(k));
+function dropTrust(keep) { const j = jar(); let n = 0; for (const k of trustCookies()) if (k !== keep) { delete j[k]; n++; } if (n) store.save(); return n; }
 function cookieHeader() { const j = jar(); return Object.keys(j).filter((k) => !j[k].until || j[k].until > Date.now()).map((k) => k + '=' + j[k].v).join('; '); }
 function keepCookies(headers) {
   for (const c of [].concat(headers['set-cookie'] || [])) {
@@ -280,6 +285,8 @@ function saveToken(data) {
   a.userId = t.userId;
   a.pendingToken = null;
   a.tokenAt = Date.now();
+  const end = Number(t.expiresIn || data.expiresIn) || 0; // a moment (seconds since 1970); a plain number of seconds would do too
+  a.tokenEnd = end > 1e9 ? end * 1000 : end > 0 ? Date.now() + end * 1000 : tokenExpiry(t.token) || 0;
   coolUntil = 0; coolStep = 0; authFails = 0; a.codeBad = 0;
   if (a.pendingCred) { a.cred = a.pendingCred; a.pendingCred = null; }
   if (t.browserAuthCode || data.browserAuthCode) a.browserAuthCode = t.browserAuthCode || data.browserAuthCode;
@@ -309,8 +316,9 @@ async function finishLogin() {
   await auth('GET', '/api/validateAccessToken?data=' + Math.floor(Date.now() / 1000)).catch(() => null); // first, as Arlo's own website does
   // Trust this tablet so the next login doesn't need a code (best effort).
   if (a.browserAuthCode) {
+    const had = {}; for (const k of trustCookies()) had[k] = jar()[k].v;
     await auth('POST', '/api/startPairingFactor', { factorAuthCode: a.browserAuthCode, factorData: '', factorType: 'BROWSER' })
-      .then(() => { a.trusted = true; a.trustDud = false; a.browserAuthCode = null; log('[arlo] Arlo now knows this tablet: no code next time'); }, (e) => { a.trusted = false; log('[arlo] Arlo would not remember this tablet: ' + e.message); });
+      .then(() => { a.trusted = true; a.trustDud = false; a.browserAuthCode = null; const fresh = trustCookies().filter((k) => jar()[k].v !== had[k]); if (fresh.length) dropTrust(fresh[fresh.length - 1]); log('[arlo] Arlo now knows this tablet: no code next time (' + fresh.length + ' new, ' + Object.keys(had).length + ' before)'); }, (e) => { a.trusted = false; log('[arlo] Arlo would not remember this tablet: ' + e.message); });
     store.save();
   }
   const sess = await api('GET', '/hmsweb/users/session/v3').catch(() => null);
@@ -340,14 +348,18 @@ function ymd(d) { return d.toISOString().slice(0, 10).replace(/-/g, ''); }
 
 // The hub signs itself back in with the saved email and password (this tablet is trusted by Arlo, so no code is asked).
 // Done before the sign-in runs out, and straight away if it was lost. A code request or a block just leaves things as they were.
-const RENEW_MS = 5 * 3600 * 1000;
+// Arlo's sign-ins last two hours. After two thirds of that a new one is fetched, but only while Arlo lets this tablet in without a code.
+function renewDue() {
+  const a = arloData(), life = a.tokenEnd > (a.tokenAt || 0) ? a.tokenEnd - a.tokenAt : 2 * 3600e3;
+  return !!a.cred && !a.trustDuds && Date.now() - (a.tokenAt || 0) > life * 2 / 3;
+}
 const CODE_MS = Number(process.env.HUB_ARLO_CODE_MS || 4000);
 let nextRenew = 0; // when a routine renewal may next be tried
 // The hub reads the emailed code itself, so it may ask for one whenever it's signed out, however often it restarts: again after half an
 // hour. Only when that doesn't get it in (no code found in Gmail, or refused) does it wait longer each time, so the inbox doesn't fill up.
 const CODE_GAPS = [0.5, 2, 12, 24]; // hours
 function mayAsk() { const a = arloData(); if (a.codeFix !== 2) { a.codeFix = 2; a.codeAt = 0; a.codeBad = 0; store.save(); } return Date.now() - (a.codeAt || 0) > CODE_GAPS[Math.min(3, a.codeBad || 0)] * 3600e3; }
-let nextTry = 0, tries = 0, relogging = null, starting = false, byHandAt = 0, lastBack = 0, lastFail = null, testedAt = 0, againAt = 0;
+let nextTry = 0, tries = 0, relogging = null, starting = false, byHandAt = 0, lastBack = 0, lastFail = null, lastHow = null, testedAt = 0, againAt = 0;
 // Everyone who notices the sign-in is gone (the regular check, a live picture) shares one try. force: asked for in Settings.
 // ask: a person tapped for it, so a code email is fine.
 function relogin(why, force, ask) {
@@ -374,7 +386,7 @@ async function signBackIn(why, early, ask) {
   try {
     const pw = Buffer.from(a.cred.pw, 'base64').toString('utf8');
     const r = await adapter.login({ email: a.cred.email, password: pw }, { keep: true, noCode: early || !(ask || mayAsk()) });
-    if (r && r.step === 'done') { log('[arlo] signed in again by itself (' + why + ')'); ok = true; }
+    if (r && r.step === 'done') { log('[arlo] signed in again by itself (' + why + ')'); ok = true; lastHow = 'free'; }
     else if (r && r.step === 'untrusted') { if (!early) lastFail = 'Arlo wants a code from an email, and the hub won\'t fill your inbox with them. It tries again later by itself.'; log('[arlo] not signed in again (' + why + '): Arlo wants a code, and none was asked for'); }
     else {
       log('[arlo] sign-in again needs a code; reading it from Gmail');
@@ -386,16 +398,16 @@ async function signBackIn(why, early, ask) {
           const code = await adapter.fetchCode(began - 20000, tried).catch((e) => { log('[arlo] reading the code from Gmail failed: ' + e.message); stage = 'Reading the code from Gmail failed: ' + e.message; return null; });
           if (!code || tried.has(code) || byHand()) continue;
           tried.add(code);
-          try { await adapter.verify(code); log('[arlo] signed in again with the emailed code'); ok = true; }
+          try { await adapter.verify(code); log('[arlo] signed in again with the emailed code'); ok = true; lastHow = 'code'; }
           catch (e) { stage = 'The hub typed in the code, but Arlo said: ' + e.message; log('[arlo] code refused: ' + e.message); if (e.blocked || tried.size >= 4) break; }
         }
       };
       await read(r.known ? 6 : 14);
-      if (!ok && r.known && !byHand()) { // the short way didn't work: the ordinary one, with a fresh code
+      if (!ok && r.known && !early && !byHand()) { // the short way didn't work: the ordinary one, with a fresh code
         const again = await adapter.login({ email: a.cred.email, password: pw }, { keep: true, byEmail: true });
         if (again && again.step === 'done') ok = true; else await read(14);
       }
-      if (!ok && !byHand()) { a.codeBad = (a.codeBad || 0) + 1; lastFail = stage || adapter.codeNote || 'Arlo wants a code from an email, and the hub couldn\'t find one in Gmail.'; log('[arlo] no code found in Gmail; leaving it'); }
+      if (!ok && !early && !byHand()) { a.codeBad = (a.codeBad || 0) + 1; lastFail = stage || adapter.codeNote || 'Arlo wants a code from an email, and the hub couldn\'t find one in Gmail.'; log('[arlo] no code found in Gmail; leaving it'); }
     }
   } catch (e) { if ((a.codeAt || 0) >= began) a.codeBad = (a.codeBad || 0) + 1; lastFail = e.message; log('[arlo] sign-in again failed: ' + e.message); if (e.message === WRONG_PASSWORD) nextTry = Date.now() + 6 * 3600e3; }
   if (byHand()) return !!arloData().token; // someone signed in by hand meanwhile: theirs counts, leave it alone
@@ -422,7 +434,7 @@ const adapter = module.exports = {
   isConnected() { return !!arloData().token; },
   canSignIn() { return !!arloData().cred; },
   codeGoesTo() { const c = arloData().cred; return c ? String(c.email).toLowerCase() : ''; },
-  signInNote() { const a = arloData(); return { auto: !!a.cred, trying: !!relogging, back: lastBack || null, fail: lastFail, trusted: a.trusted == null ? null : a.trusted }; },
+  signInNote() { const a = arloData(); return { auto: !!a.cred, trying: !!relogging, back: lastBack || null, how: lastHow, fail: lastFail, trusted: a.trusted == null ? null : a.trusted, duds: a.trustDuds || 0 }; },
   // Settings → "Test signing back in": really does it, with the saved email and password. The present sign-in is kept if it fails.
   async testSignIn() {
     if (!arloData().cred) throw new Error('The hub has no saved Arlo password yet. Tap "Sign in to Arlo again" once.');
@@ -464,16 +476,18 @@ const adapter = module.exports = {
     a.pendingToken = t.token; a.userId = t.userId; store.save();
     const begin = (factorId, factorType) => auth('POST', '/api/startAuth', { factorId, factorType, userId: a.userId });
     // Is this tablet already trusted? Then no code is needed. If that turned out not to be so last time, it's not tried again until
-    // Arlo has been asked to remember the tablet anew: each such try sends a code email.
-    if (!(opts && opts.byEmail) && !a.trustDud && (a.trustDuds || 0) < 3) {
+    // Arlo has been asked to remember the tablet anew: each such try sends a code email. After three in a row that didn't help: once a day.
+    if (a.trustFix !== 1) { a.trustFix = 1; a.trustDud = false; a.trustDuds = 0; const all = trustCookies(); if (all.length > 1) dropTrust(all[all.length - 1]); }
+    if (!(opts && opts.byEmail) && !a.trustDud && ((a.trustDuds || 0) < 3 || Date.now() - (a.trustDudAt || 0) > 24 * 3600e3)) {
       const f = await auth('POST', '/api/getFactorId', { factorType: 'BROWSER', factorData: '', userId: a.userId }).catch(() => null); // refused: not trusted yet
       if (f && f.factorId) {
         const st = await begin(f.factorId, 'BROWSER').catch((e) => { log('[arlo] known browser, but: ' + e.message); return null; });
         if (st && (st.accessToken || st.token)) { a.trusted = true; a.trustDuds = 0; saveToken(st); return { step: 'done', device: await finishLogin() }; }
-        a.trustDud = true; a.trustDuds = (a.trustDuds || 0) + 1; a.trusted = false; store.save();
+        a.trustDud = true; a.trustDuds = (a.trustDuds || 0) + 1; a.trustDudAt = Date.now(); a.trusted = false;
+        log('[arlo] ' + dropTrust() + ' cookie(s) that no longer count put away'); store.save();
         log('[arlo] Arlo knows this tablet but still wants a code (' + Object.keys(st || {}).join(',') + ')');
-        // It has sent a code for this very sign-in: use that one. Asking again would send a second, and only one of them works.
-        if (st && st.factorAuthCode && !(opts && opts.noCode)) { a.codeAt = Date.now(); a.factorAuthCode = st.factorAuthCode; store.save(); return { step: 'code', known: true, message: 'Arlo has sent a security code to your email. Enter it here.' }; }
+        // It has sent a code for this very sign-in: use that one, even if none was wanted. Asking again would send a second, and only one of them works.
+        if (st && st.factorAuthCode) { a.codeAt = Date.now(); a.factorAuthCode = st.factorAuthCode; store.save(); return { step: 'code', known: true, message: 'Arlo has sent a security code to your email. Enter it here.' }; }
       }
     }
     if (opts && opts.noCode) { a.trusted = false; return { step: 'untrusted' }; }
@@ -504,7 +518,7 @@ const adapter = module.exports = {
     token = String(token || '').trim();
     if (token.length < 20 || /\s/.test(token)) throw new Error('That is not an Arlo session');
     const a = arloData();
-    a.token = token; a.pendingToken = null; a.factorAuthCode = null; a.tokenAt = Date.now();
+    a.token = token; a.pendingToken = null; a.factorAuthCode = null; a.tokenAt = Date.now(); a.tokenEnd = tokenExpiry(token);
     a.userId = userId ? String(userId) : a.userId;
     store.save();
     try {
@@ -538,7 +552,7 @@ const adapter = module.exports = {
     if (dev.parentId) return;
     if (!arloData().token) await relogin('lost');
     else if (authFails) await relogin('refused'); // a live picture found out first
-    else if (arloData().cred && Date.now() - (arloData().tokenAt || 0) > RENEW_MS) await relogin('renewing');
+    else if (renewDue()) await relogin('renewing');
     if (!arloData().token) { dev.needs = 'account'; return; }
     const a = arloData();
     let devices;
