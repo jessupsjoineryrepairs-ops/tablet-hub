@@ -632,7 +632,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/state' && req.method === 'GET') return send(res, 200, snapshotState());
     if (p === '/api/lite' && req.method === 'GET') {
       const db = store.load();
-      return send(res, 200, { build: BUILD, rooms: db.rooms, settings: lite.settings(db.settings), devices: registry.list().map((d) => lite.device(registry.publicView(d))).filter(Boolean), scenes: lite.scenes(automation.list()), weather: lite.weather(weather.view()) });
+      return send(res, 200, { build: BUILD, rooms: db.rooms, settings: lite.settings(db.settings), devices: registry.list().map((d) => lite.device(registry.publicView(d))).filter(Boolean), scenes: lite.scenes(automation.list()) });
     }
     if (p === '/api/lite/photo' && req.method === 'GET') return send(res, 200, { photo: lite.photo(photos.list()), seconds: Math.max(30, photos.view().seconds || 30) });
     if (p === '/api/system' && req.method === 'GET') return send(res, 200, { rss: Math.round(process.memoryUsage().rss / 1048576), freeMB: freeMemMB(), uptime: Math.round(process.uptime()) });

@@ -821,7 +821,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     const l = await j('GET', '/api/lite'), full = await j('GET', '/api/state');
     assert.ok(l.devices.length && l.devices.every((d) => ['light', 'climate', 'fan'].includes(d.kind)), 'only lights, heat pumps and fans');
     assert.ok(l.devices.every((d) => !d.state.effects && !d.ip && !d.info));
-    assert.ok(!l.google && !l.photos && !l.accounts);
+    assert.ok(!l.google && !l.photos && !l.accounts && !l.weather);
     assert.ok(JSON.stringify(l).length < JSON.stringify(full).length / 3, 'much smaller than the full state');
     const ac = new AbortController();
     const es = await fetch(base + '/api/events?lite=1', { signal: ac.signal });
@@ -833,7 +833,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     ac.abort(); await reading;
     assert.match(got, /event: hello/);
     assert.match(got, /event: device\ndata: .*wiz-a8bb50aa0011.*"brightness":44/);
-    assert.ok(!/event: (doorbell|live|photos|google|scan)/.test(got));
+    assert.ok(!/event: (doorbell|live|photos|google|scan|weather)/.test(got));
   });
 
   await t.test('rename and room survive a restart (saved to disk)', async () => {

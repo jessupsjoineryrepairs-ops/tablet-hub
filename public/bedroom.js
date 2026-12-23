@@ -1,10 +1,10 @@
-// The light bedroom screen (/bedroom): a clock, photos, one room's lights, heat pump and fan, scenes and the weather, black at night.
+// The light bedroom screen (/bedroom): a clock, photos, one room's lights, heat pump and fan, and scenes, black at night.
 // It is a page of its own rather than the main screen with parts hidden, so an old tablet never loads the rest.
 // Plain old-style JavaScript, for old versions of Chrome. This screen's own choices are kept in the browser (localStorage).
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
-  var S = { devices: {}, scenes: [], rooms: [], settings: {}, weather: null, build: null };
+  var S = { devices: {}, scenes: [], rooms: [], settings: {}, build: null };
   var DIM = { black: 0, faint: 0.28, soft: 0.5 }; // how bright the night clock is
   function get(k, d) { try { var v = localStorage.getItem('bed.' + k); return v == null ? d : v; } catch (e) { return d; } }
   function set(k, v) { try { localStorage.setItem('bed.' + k, v); } catch (e) { /* private mode: just not remembered */ } }
@@ -76,7 +76,7 @@
   function draw() { if (!drawT) drawT = setTimeout(function () { drawT = null; drawNow(); }, 150); }
   function drawNow() {
     if (Date.now() < sliding) { drawT = setTimeout(function () { drawT = null; drawNow(); }, 500); return; }
-    var r = room(), devs = shown(r), w = S.weather;
+    var r = room(), devs = shown(r);
     put('roomBtn', esc(r || 'Choose a room') + '<span>Change room</span>');
     put('devs', devs.map(devHtml).join('') || '<div class="empty">No lights, heat pump or fan in this room yet. On the main tablet, open a device\'s settings and set its room to ' + esc(r || 'the bedroom') + '.</div>');
     // Scenes that touch this room come first.
@@ -84,11 +84,6 @@
     var mine = function (s) { return s.devices.some(function (x) { return ids.indexOf(x) >= 0; }) ? 0 : 1; };
     put('scenes', S.scenes.slice().sort(function (a, b) { return mine(a) - mine(b); }).map(function (s) { return '<button data-scene="' + esc(s.id) + '">' + esc(s.name) + '</button>'; }).join(''));
     show('allOff', devs.some(function (d) { return d.kind === 'light'; }));
-    var hl = [];
-    if (w && w.high != null) hl.push('High ' + Math.round(w.high) + '°');
-    if (w && w.low != null) hl.push('Low ' + Math.round(w.low) + '°');
-    if (w && w.rainChance != null) hl.push(w.rainChance + '% rain');
-    put('wx', w ? '<b>' + (w.temp != null ? Math.round(w.temp) + '°' : '–') + '</b><div>' + esc(w.text || '') + '</div><div>' + hl.join(' · ') + '</div>' : '');
   }
 
   // ---------- Photos ----------
@@ -237,7 +232,7 @@
   function load() {
     return api('GET', '/api/lite').then(function (j) {
       if (S.build && j.build !== S.build) return reload();
-      S.build = j.build; S.rooms = j.rooms || []; S.settings = j.settings || {}; S.scenes = j.scenes || []; S.weather = j.weather;
+      S.build = j.build; S.rooms = j.rooms || []; S.settings = j.settings || {}; S.scenes = j.scenes || [];
       S.devices = {}; j.devices.forEach(function (d) { S.devices[d.id] = d; });
       isLost(false); draw(); tick();
       if (es && es.readyState === 2) connect(); // the browser gives up for good if the hub answered with an error while restarting
@@ -252,7 +247,6 @@
     on('device', function (d) { S.devices[d.id] = d; draw(); });
     on('remove', function (d) { delete S.devices[d.id]; draw(); });
     on('scenes', function (l) { S.scenes = l; draw(); });
-    on('weather', function (w) { S.weather = w; draw(); });
     on('settings', function (s) { S.settings = s.settings; S.rooms = s.rooms; draw(); tick(); });
   }
   connect(); keepAwake(); tick();
