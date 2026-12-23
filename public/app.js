@@ -481,11 +481,11 @@
   }
   // Two or more TVs in a room share one tile: a line each, with its own switch and remote.
   function tvTile(tvs) { return '<div class="tvs"><div class="tvs-t">TVs</div>' + tvs.map(deviceRowHtml).join('') + '</div>'; }
-  function deviceTable(items, inRoom) {
+  function deviceTable(items, inRoom, wifi) {
     var cams = items.filter(function (d) { return d.kind === 'camera' && !d.needs; }), rest = items.filter(function (d) { return !(d.kind === 'camera' && !d.needs); });
     var active = rest.filter(function (d) { return isOn(d); }).length;
-    var tvs = inRoom ? rest.filter(function (d) { return d.kind === 'tv'; }) : [], html = rest.map(function (d) { return tvs.length < 2 || d.kind !== 'tv' ? deviceRowHtml(d) : d === tvs[0] ? tvTile(tvs) : ''; }).join('');
-    return (rest.length ? '<div class="dtable"><div class="dhead"><span>Devices overview <em>' + active + ' active</em></span></div>' +
+    var tvs = inRoom ? rest.filter(function (d) { return d.kind === 'tv'; }) : [], html = rest.map(function (d) { return tvs.length < 2 || d.kind !== 'tv' ? deviceRowHtml(d) : d === tvs[0] ? tvTile(tvs) : ''; }).join('') + (wifi || []).map(wifiRowHtml).join('');
+    return (html ? '<div class="dtable"><div class="dhead"><span>' + (state.room === 'net' ? 'Groups' : 'Devices overview') + ' <em>' + active + (state.room === 'net' ? ' of ' + rest.length + ' on' : ' active') + '</em></span></div>' +
       '<div class="dcols"><span>Device</span><span>Status</span><span>Control</span></div>' + html + '</div>' : '') +
       (cams.length ? '<div class="grid" style="margin-top:16px">' + cams.map(tileHtml).join('') + '</div>' : '');
   }
@@ -2956,7 +2956,7 @@
     var bg = roomPhoto(r); setBg(bg);
     var top = '<div class="rh-top"><button class="back-btn" data-room-back>‹ Home</button>' + (r.id === 'net' ? '' : dimAllHtml(r)) + '<span class="spacer"></span>' +
       (realRoom(r) && !r.devs.length ? '<button class="btn danger" data-room-rm style="margin-left:10px">Remove room</button>' : '') + '</div>';
-    var name = '<h2 class="rh-title">' + esc(r.name) + '</h2><div class="stat-chips">' + chips + '</div>';
+    var name = '<h2 class="rh-title">' + esc(r.name) + '</h2><div class="stat-chips">' + (r.id === 'net' ? netChipsHtml() : chips) + '</div>';
     var hero = roomViewHtml(r, top + '<div class="rv-name">' + name + '</div>');
     h = '<div class="room-stage' + (r.id === 'net' ? ' net-room' : '') + (hero ? ' has-hero' : '') + '"' + (bg ? ' style="--rimg:url(\'' + bg.replace(/'/g, '%27') + '\')"' : '') + '><div class="rs-bg"></div>' + hero + '<div class="rs-grid"><div class="rs-main' + (hero && heroDialHtml(r) ? ' has-dial' : '') + '">' +
       (hero ? '' : top + name) + (r.id === 'net' ? '' : dropHtml());
@@ -2973,14 +2973,13 @@
     // A room is one grid (ordered by type); "Everything" is split into sections by type.
     var body = r.id === '*' ? groups.filter(function (g) { return g.items.length; }).map(function (g) {
       return '<div class="section"><h3>' + esc(g.title) + '</h3>' + deviceTable(g.items) + '</div>';
-    }).join('') : r.devs.length ? deviceTable(groups.reduce(function (a, g) { return a.concat(g.items); }, []), true) : '';
+    }).join('') : r.devs.length || roomWifi(r).length ? deviceTable(groups.reduce(function (a, g) { return a.concat(g.items); }, []), true, roomWifi(r)) : '';
     if (!body && !live.length) body = '<div class="empty">Nothing in ' + esc(r.name) + ' yet.<br>Open a device (its right-hand button) and choose this room under "Name and room".</div>';
     h += body;
     if (r.id === '*') h += fireStickHtml(r); // in a room, the TV's own tile opens its remote
     if (r.id === 'net') h += netClientsHtml();
-    else if (r.id !== '*') h += roomWifiHtml(r);
     if (r.id === '*') h += othersHtml();
-    h += '</div><div class="rs-side">' + (r.id === 'net' ? netSideHtml() : roomSideHtml(r)) + '</div></div></div>';
+    h += '</div>' + (r.id === 'net' ? '' : '<div class="rs-side">' + roomSideHtml(r) + '</div>') + '</div></div>';
     $('roomsBody').innerHTML = h;
     mountRoomCams(live);
     loadWxHist();
@@ -3049,30 +3048,45 @@
     return '<div class="netwrap"><h3>All devices <em>' + list.length + ' · ' + online + ' online</em></h3>' +
       '<input id="netQ" class="search" placeholder="Search all devices (PS5, Chromebook…)" value="' + esc(state.netQ || '') + '" autocomplete="off">' +
       (state.security && state.security.pin ? '' : '<div class="help">⚠ No PIN is set, so anyone can unblock. Set one in Settings ⚙ → Kids\' internet.</div>') +
-      (shown.length ? '' : '<div class="help">No device matches.</div>') + twoCols(byKind(shown).map(function (k, i) {
-      return { n: k.items.length + 1.4, h: '<section class="netcat" style="order:' + i + '"><h4>' + kindHead(k) + '</h4><div class="netclients">' + k.items.map(function (c) {
-        var bl = isBlocked(c);
-        var sub = c.isNew ? 'New: blocked until you allow it' + maybeWho(c) : c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? 'Blocked' : c.connected ? ([c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : (c.lastSeen ? 'Offline · last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline');
-        if (c.always && !bl) sub = 'Always online · ' + sub;
-        return '<div class="netc' + (bl ? ' blk' : '') + (c.connected ? '' : ' off') + '"><div data-netinfo="' + esc(c.mac) + '" style="cursor:pointer"><b>' + esc(c.name) + '</b><small>' + esc(sub) + (c.room ? ' · ' + esc(c.room) : '') + groupTag(c.mac) + '</small></div>' +
-          (c.always && !bl ? '' : '<button class="btn ' + (bl ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (bl ? '0' : '1') + '">' + (c.isNew ? 'Allow' : bl ? 'Unblock' : 'Block') + '</button>') + '</div>';
-      }).join('') + '</div></section>' };
-    })) + '</div>';
+      (shown.length ? '' : '<div class="help">No device matches.</div>') + netCatsHtml(byKind(shown), !!q) + '</div>';
   }
-  // Headings side by side in two columns, each going under the shorter one, so there's half as much to scroll.
-  function twoCols(list) {
-    var c = [{ n: 0, h: '' }, { n: 0, h: '' }];
-    list.forEach(function (x) { var t = c[1].n < c[0].n ? c[1] : c[0]; t.n += x.n; t.h += x.h; });
-    return '<div class="netcols"><div>' + c[0].h + '</div><div>' + c[1].h + '</div></div>';
+  // A long heading shows its first few (new and blocked ones always), with a button for the rest. Opened, it goes right across the page.
+  var NET_FEW = 5;
+  function netCatsHtml(kinds, all) {
+    var open = state.netOpen || {}, wide = '';
+    var cols = kinds.map(function (k, i) {
+      var must = k.items.filter(function (c) { return c.isNew || isBlocked(c); }).length, few = Math.max(NET_FEW, must), long = k.items.length > few + 1;
+      var full = long && (all || open[k.name]), items = long && !full ? k.items.slice(0, few) : k.items;
+      var h = '<section class="netcat' + (full ? ' wide' : '') + '" style="order:' + i + '" data-netcat="' + esc(k.name) + '"><h4>' + kindHead(k) + (full && !all ? '<button class="btn" data-net-all="' + esc(k.name) + '">Show less</button>' : '') + '</h4><div class="netclients">' + items.map(netClientHtml).join('') + '</div>' +
+        (long && !full ? '<button class="btn net-all" data-net-all="' + esc(k.name) + '">Show all ' + k.items.length + '</button>' : '') + '</section>';
+      if (full) { wide += h; return null; }
+      return { n: items.length + 1.4 + (long ? 0.9 : 0), h: h };
+    }).filter(Boolean);
+    return wide + inCols(cols);
+  }
+  function netClientHtml(c) {
+    var bl = isBlocked(c);
+    var sub = c.isNew ? 'New: blocked until you allow it' + maybeWho(c) : c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? 'Blocked' : c.connected ? ([c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : (c.lastSeen ? 'Offline · last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline');
+    if (c.always && !bl) sub = 'Always online · ' + sub;
+    return '<div class="netc' + (bl ? ' blk' : '') + (c.connected ? '' : ' off') + '"><div data-netinfo="' + esc(c.mac) + '" style="cursor:pointer"><b>' + esc(c.name) + '</b><small>' + esc(sub) + (c.room ? ' · ' + esc(c.room) : '') + groupTag(c.mac) + '</small></div>' +
+      (c.always && !bl ? '' : '<button class="btn ' + (bl ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (bl ? '0' : '1') + '">' + (c.isNew ? 'Allow' : bl ? 'Unblock' : 'Block') + '</button>') + '</div>';
+  }
+  // Headings side by side, each going under the shortest column, so there's far less to scroll.
+  function inCols(list) {
+    var w = window.innerWidth, c = []; for (var i = 0; i < (w >= 1100 ? 3 : w >= 900 ? 2 : 1); i++) c.push({ n: 0, h: '' });
+    list.forEach(function (x) { var t = c.reduce(function (a, b) { return b.n < a.n ? b : a; }); t.n += x.n; t.h += x.h; });
+    return '<div class="netcols">' + c.map(function (x) { return '<div>' + x.h + '</div>'; }).join('') + '</div>';
   }
   // Wi-Fi devices (from eero) that were moved into this room.
   function netClients() { var b = state.devices['eero-account']; return (b && b.state && b.state.clients) || []; }
-  function roomWifiHtml(r) {
-    var mine = netClients().filter(function (c) { return c.room === r.name; });
-    if (!mine.length) return '';
-    return '<div class="netwrap"><h3>Wi-Fi devices <em>' + mine.length + '</em></h3><div class="netclients">' + mine.map(function (c) {
-      return '<div class="netc' + (c.connected ? '' : ' off') + '"><div data-netinfo="' + esc(c.mac) + '" style="cursor:pointer"><b>' + esc(c.name) + '</b><small>' + esc(c.connected ? ([c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : 'Offline') + '</small></div></div>';
-    }).join('') + '</div></div>';
+  function roomWifi(r) { return realRoom(r) ? netClients().filter(function (c) { return c.room === r.name; }) : []; }
+  var WIFI_ART = { 'Game consoles': 'pad', TVs: 'tv', Streaming: 'tv', Speakers: 'speaker', Cameras: 'camera' };
+  // The same tile as any other device in the room. The hub can't switch it, so it opens its internet card instead.
+  function wifiRowHtml(c) {
+    var bl = isBlocked(c), k = WIFI_ART[typeName(c.type)], tap = ' data-netinfo="' + esc(c.mac) + '"';
+    return '<div class="drow k-wifi' + (bl ? ' attention' : c.connected ? '' : ' offline') + '"><button class="main"' + tap + '><span class="ic">' + (ART.draw(k, true) || icon(k && k !== 'pad' ? k : 'internet')) + '</span>' +
+      '<span class="nm"><b>' + esc(c.name) + '</b><small>' + (bl ? 'Internet blocked' : c.connected ? 'On the Wi-Fi' : 'Off or asleep') + '</small></span></button><span class="dstat">' + (bl ? '<i></i>Blocked' : c.connected ? '<i></i>Online' : 'Offline') + '</span><span class="tog-gap"></span>' +
+      '<button class="more"' + tap + '>' + icon('internet') + '<span>Internet</span></button></div>';
   }
   function groupTag(mac) {
     var g = ((state.devices['eero-account'].state || {}).groups || []).filter(function (x) { return (x.macs || []).indexOf(mac) >= 0; });
@@ -3138,31 +3152,14 @@
     });
     document.body.appendChild(el);
   }
-  // A round gauge: a ring filled to frac (0..1) with a big value and a label.
-  function ringHtml(frac, big, label, color) {
-    var R = 42, C = 2 * Math.PI * R, f = Math.max(0, Math.min(1, frac || 0));
-    return '<div class="ring"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="' + R + '" fill="none" stroke="rgba(255,255,255,.16)" stroke-width="9"/>' +
-      '<circle cx="50" cy="50" r="' + R + '" fill="none" stroke="' + color + '" stroke-width="9" stroke-linecap="round" stroke-dasharray="' + (C * f).toFixed(1) + ' ' + C.toFixed(1) + '" transform="rotate(-90 50 50)"/></svg>' +
-      '<div class="rbig">' + esc(big) + '</div><div class="rlab">' + esc(label) + '</div></div>';
-  }
-  function netSideHtml() {
+  // How the internet is doing, in one line under the title.
+  function netChipsHtml() {
     var b = state.devices['eero-account'], st = (b && b.state) || {}, n = st.net || {}, list = st.clients || [];
-    var on = list.filter(function (c) { return c.connected; }).length, bl = list.filter(isBlocked).length;
-    var groups = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.kind === 'internet'; });
-    var gb = groups.filter(function (d) { return d.state && d.state.on === false; }).length;
-    var ok = b && b.online && !b.needs;
-    function mbps(t) { var m = /([\d.]+)\s*(\w+)/.exec(t || ''); if (!m) return null; var v = parseFloat(m[1]); return /g/i.test(m[2]) ? v * 1000 : /k/i.test(m[2]) ? v / 1000 : v; }
-    var dn = mbps(n.down), up = mbps(n.up), top = Math.max(100, dn || 0, up || 0);
-    var h = '<div class="gcard"><div class="gt">Internet<small class="' + (ok ? 'ok' : 'warn') + '">' + (!b ? 'eero not connected' : b.needs ? 'Log in to eero again' : !b.online ? 'eero not responding' : (n.status ? (/connect|online|ok/i.test(n.status) ? 'Connected' : n.status) : 'Online')) + '</small></div>' +
-      '<div class="rings">' + ringHtml(list.length ? on / list.length : 0, on, 'of ' + list.length + ' online', '#34d399') +
-      ringHtml(on ? bl / Math.max(1, list.length) : 0, bl, 'blocked', bl ? '#fbbf6a' : '#6d5ef0') +
-      (dn != null ? ringHtml(dn / top, n.down.split(' ')[0], 'Mbps down', '#5eead4') : ringHtml(groups.length ? gb / groups.length : 0, gb + '/' + groups.length, 'groups blocked', gb ? '#fbbf6a' : '#8f7fff')) +
-      (up != null ? ringHtml(up / top, n.up.split(' ')[0], 'Mbps up', '#a79bff') : ringHtml(ok ? 1 : 0, ok ? 'OK' : '–', 'eero', ok ? '#34d399' : '#fbbf6a')) + '</div>' +
-      (st.syncedAt ? '<div class="nrow"><span>Read from eero</span><b>' + esc(ago(st.syncedAt)) + '</b></div>' : '') +
-      '<div class="nrow"><span>Network</span><b>' + esc(st.network || '–') + '</b></div>' +
-      (n.isp ? '<div class="nrow"><span>Provider</span><b>' + esc(n.isp) + '</b></div>' : '') +
-      '<div class="nrow"><span>Groups blocked</span><b class="' + (gb ? 'warn' : '') + '">' + gb + ' of ' + groups.length + '</b></div></div>';
-    return h;
+    var ok = b && b.online && !b.needs, on = list.filter(function (c) { return c.connected; }).length, bl = list.filter(isBlocked).length;
+    var chip = function (t, cls) { return '<span class="schip' + (cls ? ' ' + cls : '') + '">' + t + '</span>'; };
+    return chip(esc(!b ? 'eero not connected' : b.needs ? 'Log in to eero again' : !b.online ? 'eero not responding' : !n.status || /connect|online|ok/i.test(n.status) ? 'Connected' : n.status), ok ? 'ok' : 'warn') +
+      (list.length ? chip('<b>' + on + '</b>&nbsp;of ' + list.length + ' online') + chip('<b>' + bl + '</b>&nbsp;blocked', bl ? 'warn' : '') : '') +
+      (n.down ? chip('↓ ' + esc(n.down)) : '') + (n.up ? chip('↑ ' + esc(n.up)) : '') + (st.syncedAt ? chip('Checked ' + esc(ago(st.syncedAt)), 'dimc') : '');
   }
   // Shrink a room page so all of it shows on one screen (tablet only; phones scroll).
   function fitRoom() {
@@ -3243,6 +3240,12 @@
     var b;
     if ((b = e.target.closest('[data-room]'))) { state.room = b.getAttribute('data-room'); if (state.room === 'net' && state.devices['eero-account']) act('eero-account', 'sync').then(function () { if (state.room === 'net') renderRooms(); }, function () {}); $('pg-rooms').scrollTop = 0; return renderRooms(); }
     if ((b = e.target.closest('[data-netinfo]'))) return netInfoOpen(b.getAttribute('data-netinfo'));
+    var na = e.target.closest('[data-net-all]');
+    if (na) {
+      var nk = na.getAttribute('data-net-all'), no = state.netOpen = state.netOpen || {}; no[nk] = !no[nk]; renderRooms();
+      var ns = $('roomsBody').querySelector('[data-netcat="' + nk + '"]'); if (ns) ns.scrollIntoView({ block: no[nk] ? 'start' : 'center' });
+      return;
+    }
     var nc = e.target.closest('[data-netclient]');
     if (nc) {
       var npz = nc.getAttribute('data-paused') === '1'; nc.disabled = true;
