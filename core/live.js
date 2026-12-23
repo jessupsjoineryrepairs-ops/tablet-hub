@@ -48,6 +48,27 @@ function caFile() {
 // Did the camera itself say 401? (Not just any 401: the hub's own video pieces are numbered, and seg401.ts is one of them.)
 const refused = (log) => /401 Unauthorized|(failed|returned):? 401\b/i.test(log);
 
+// Does this piece hold a full picture (a keyframe)? A player can only begin at one of those. MPEG-TS marks it as "random access".
+function hasKey(buf) {
+  for (let i = 0; i + 188 <= buf.length; i += 188) {
+    if (buf[i] !== 0x47) return false;
+    if ((buf[i + 3] & 0x20) && buf[i + 4] > 0 && (buf[i + 5] & 0x40)) return true;
+  }
+  return false;
+}
+// Tell a player that joins where to begin: the newest piece with a full picture that is at least `behind` seconds old (else the
+// oldest one there is). Beginning anywhere else, it chokes on half pictures for many seconds.
+function withStart(text, isKey, behind) {
+  const segs = [];
+  text.replace(/#EXTINF:([\d.]+)[^\n]*\n(?:#[^\n]*\n)*([^#\s]+)/g, (all, d, name) => { segs.push({ d: Number(d), name }); return all; });
+  let back = 0, pick = null;
+  for (let i = segs.length - 1; i >= 0; i--) {
+    back += segs[i].d;
+    if (isKey(segs[i].name)) { pick = back; if (back >= behind) break; }
+  }
+  return pick == null ? text : text.replace(/^#EXTM3U\r?\n/, (h) => h + '#EXT-X-START:TIME-OFFSET=-' + Math.max(0.01, pick - 0.02).toFixed(3) + '\n');
+}
+
 const safe = (s) => String(s).replace(/[^a-z0-9_-]/gi, '_');
 
 class Live extends EventEmitter {
@@ -124,6 +145,26 @@ class Live extends EventEmitter {
     return s ? path.join(s.dir, name) : null;
   }
 
+  // The playlist, saying where to begin. Each piece is looked into once.
+  playlist(devId, quality) {
+    const f = this.file(devId, quality, 'index.m3u8'), s = f && this.touch(devId, quality);
+    if (!f) return null;
+    const text = fs.readFileSync(f, 'utf8'), old = s.keys || {}, keys = {};
+    const out = withStart(text, (n) => { if (old[n] == null) { try { old[n] = hasKey(fs.readFileSync(path.join(s.dir, path.basename(n)))); } catch (e) { return false; } } return old[n]; }, 2.5);
+    for (const n of Object.keys(old)) if (text.includes(n)) keys[n] = old[n]; // forget pieces that are gone
+    s.keys = keys;
+    return out;
+  }
+  // The newest piece with a full picture, if this camera is playing: a still can come from that instead of asking the camera for one more stream.
+  still(devId) {
+    for (const s of this.streams.values()) {
+      if (s.devId !== devId || s.state !== 'live') continue;
+      const n = Object.keys(s.keys || {}).filter((k) => s.keys[k]).sort((a, b) => parseInt(b.slice(3), 10) - parseInt(a.slice(3), 10))[0];
+      if (n) return path.join(s.dir, n);
+    }
+    return null;
+  }
+
   stop(devId) {
     for (const s of [...this.streams.values()]) if (!devId || s.devId === devId) this._stop(s);
     this._changed();
@@ -146,6 +187,7 @@ class Live extends EventEmitter {
     if (!this.streams.has(s.key) || s.stopped) return;
     fs.rmSync(s.dir, { recursive: true, force: true });
     fs.mkdirSync(s.dir, { recursive: true });
+    s.keys = {};
     const isRtsp = /^rtsps?:/i.test(src.url);
     const args = ['-hide_banner', '-loglevel', 'verbose', '-nostdin'];
     if (/^rtsps:/i.test(src.url)) {
@@ -162,7 +204,7 @@ class Live extends EventEmitter {
     else args.push('-c:v', 'copy');
     args.push('-an',
       // Half-second pieces, cut without waiting for the camera's next full picture (often 4 seconds away), so the first one is ready at once.
-      '-f', 'hls', '-hls_time', '0.5', '-hls_list_size', '16', '-hls_flags', 'delete_segments+omit_endlist+split_by_time',
+      '-f', 'hls', '-hls_time', '0.5', '-hls_list_size', '24', '-hls_flags', 'delete_segments+omit_endlist+split_by_time',
       '-hls_segment_filename', path.join(s.dir, 'seg%d.ts'), path.join(s.dir, 'index.m3u8'));
     let proc;
     try {
@@ -298,4 +340,4 @@ class Live extends EventEmitter {
   }
 }
 
-module.exports = { refused, Live, maxStreams };
+module.exports = { hasKey, withStart, refused, Live, maxStreams };
