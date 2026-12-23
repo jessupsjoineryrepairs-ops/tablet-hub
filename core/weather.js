@@ -42,6 +42,11 @@ class Weather extends EventEmitter {
     this.hourly = null; this.lastHourly = 0; this.past = new Map();
     this.console = new (require('./console').Console)(this, settings);
     this.local = null; this.localAt = 0; this.localEmit = 0; this.win = null; this.lastLocalPt = 0;
+    // The last weather is kept through a restart, so the home page has it at once and nothing is asked for twice.
+    const last = store.load().weatherLast;
+    if (last && last.data && last.station === settings().stationId && last.units === settings().units && Date.now() - last.at < 12 * 3600000) {
+      this.data = last.data; this.forecast = last.forecast || null; this.lastForecast = last.forecast ? last.forecastAt || 0 : 0;
+    }
     // Readings taken so far today survive a hub restart (each update restarts it), so "peak" isn't just "now".
     const sv = store.load().weatherLive;
     if (sv && sv.day === this.dayKey() && Array.isArray(sv.points)) { this.live = sv.points; this.histDay = sv.day; }
@@ -129,6 +134,10 @@ class Weather extends EventEmitter {
     } catch (e) { /* nice-to-have */ }
   }
 
+  fromLocal(s) {
+    return { station: s.stationId, at: new Date().toISOString(), units: { temp: s.units === 'e' ? '°F' : '°C', wind: s.units === 'm' ? 'km/h' : 'mph', rain: s.units === 'e' ? 'in' : 'mm' }, forecast: this.forecast ? Object.assign({}, this.forecast) : null };
+  }
+
   // Live readings pushed by the console itself (Ecowitt / Wunderground custom-server upload), as often as it sends them.
   localFresh() { return this.local && Date.now() - this.localAt < 3 * 60000; }
 
@@ -159,6 +168,7 @@ class Weather extends EventEmitter {
       this.live.push(pt); if (this.live.length > 1500) this.live.shift();
       this.win = null;
     }
+    if (!this.data && s.stationId && s.apiKey) this.data = this.fromLocal(s); // Weather Underground hasn't answered yet: the console's own readings will do
     if (this.data) {
       this.applyLocal(this.data);
       if (Date.now() - this.localEmit >= 900) { this.localEmit = Date.now(); this.emit('change', this.view()); }
@@ -234,10 +244,12 @@ class Weather extends EventEmitter {
   async refresh() {
     const s = settings();
     if (!s.stationId || !s.apiKey) { this.data = null; this.error = null; this.emit('change', this.view()); return; }
+    this.askedAt = Date.now();
     try {
       const q = '&format=json&units=' + s.units + '&apiKey=' + encodeURIComponent(s.apiKey);
       const r = await net.request('GET', API + '/v2/pws/observations/current?numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + q, { timeout: 15000 });
       if (r.status === 401 || r.status === 403) throw new Error('Weather Underground didn\'t accept the API key. Copy it again from wunderground.com → My Profile → API Keys');
+      if (r.status === 429) throw new Error('Weather Underground has had its 1,500 questions for today. It starts again by itself');
       if (r.status === 204) throw new Error('No readings for station ' + s.stationId + '. Check the station ID (it looks like IWELLI123) and that the station is online on wunderground.com');
       if (r.status !== 200) throw new Error('Weather Underground said ' + r.status);
       const o = JSON.parse(r.body).observations[0];
@@ -295,6 +307,7 @@ class Weather extends EventEmitter {
       this.applyLocal(d);
       this.data = d;
       this.error = null;
+      store.load().weatherLast = { at: Date.now(), station: s.stationId, units: s.units, data: d, forecast: this.forecast || null, forecastAt: this.lastForecast }; store.save();
     } catch (e) {
       this.error = e.message;
     }
@@ -306,7 +319,9 @@ class Weather extends EventEmitter {
     this.refresh();
     this.console.start();
     this.startRadio();
-    this.timer = setInterval(() => this.refresh(), 70000); // Weather Underground allows 1,500 calls a day per key and the station only uploads about once a minute, so faster polling gains nothing the forecast is fetched separately, every 30 minutes;
+    // Weather Underground allows 1,500 calls a day per key, history and forecasts included, and a second hub may share the key: ask every
+    // 3 minutes, or every 10 while the console sends its own readings straight here.
+    this.timer = setInterval(() => { if (Date.now() - (this.askedAt || 0) >= (this.localFresh() ? 590000 : 170000)) this.refresh(); }, 30000);
   }
 }
 

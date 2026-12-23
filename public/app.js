@@ -2489,7 +2489,8 @@
       el.innerHTML = '<h3>Weather</h3><div class="empty-hint">Add your weather station in Settings → Home screen.</div>';
       return;
     }
-    if (!d) { el.innerHTML = '<h3>Weather</h3><div class="empty-hint">' + esc(w.error || 'Loading…') + '</div>'; return; }
+    if (!d) { el.innerHTML = '<h3>Weather</h3><div class="w-wait">' + esc(w.error || 'Loading…') + '</div>'; return; } // never hidden: it says what's wrong
+    var old = d.at ? Date.now() - Date.parse(d.at) : 0;
     var f = d.forecast || {}, u = d.units || {};
     var ic = f.icon === 'clear' && f.night ? 'night' : f.icon || 'partly';
     var h = '<div class="w-now"><div class="w-temp" data-wx="temp">' + (d.temp != null ? Math.round(d.temp) : '–') + '<small>' + esc(u.temp || '°') + '</small></div>' +
@@ -2505,7 +2506,7 @@
     h += '<div class="w-grid">' +
       '<div data-wx="rain"><b>' + r1(d.rainToday) + ' ' + esc(u.rain || '') + '</b>Rain today</div>' +
       '<div data-wx="hum"><b>' + (d.humidity != null ? Math.round(d.humidity) + '%' : '–') + '</b>Humidity</div>' +
-      '</div>';
+      '</div>' + (w.error && old > 45 * 60000 ? '<div class="w-old">Last reading ' + esc(ago(Date.parse(d.at))) + '</div>' : '');
     el.innerHTML = h;
   }
 
