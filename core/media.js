@@ -50,9 +50,17 @@ function musicWithoutPlay(s) {
   const m = /^(.{2,60}) on (spotify|you ?tube)$/.exec(t) || /^((?:some )?(?:christmas|xmas) (?:carols?|songs?|music))$/.exec(t);
   return m ? 'play ' + m[1] + (m[2] ? ' on ' + m[2] : '') : null;
 }
+// "Jingle Bells" with the first word misheard or lost.
+const BELLS = /^(?:(?:the|some|single|jingles?|jingo|jungle|gingle|ginger|jiggle|dingle|jangle|jing) )?bells?$/i;
+// She named a song but left out words that were clearly said ("bells" for "play Jingle Bells on Spotify"): what was said wins.
+function fullQuery(query, said) {
+  const q = norm(query), m = match(said), w = m && m.kind === 'play' && !/ (?:and|then) /.test(m.query) ? norm(m.query) : '';
+  return q && w.length > q.length && w.split(' ').length <= 8 && q.split(' ').every((x) => w.split(' ').includes(x)) ? m.query : query;
+}
 // Tidies what a voice wants to search for: "Christmas Fi" is "Christmas" with a bit of "Spotify" stuck to it.
 function tidyQuery(q) {
   const s = String(q || '').trim(), t = spotTail('play ' + s.toLowerCase()), out = / on spotify$/.test(t) ? s.slice(0, t.length - 'play '.length - ' on spotify'.length).trim() : s;
+  if (BELLS.test(out)) return 'Jingle Bells';
   return /^(?:christmas|xmas)$/i.test(out) ? 'Christmas songs' : out;
 }
 
@@ -77,6 +85,7 @@ function match(text) {
       if (q === 'spotify' || q === 'youtube') return { kind: 'open', service: q };
       return /^(it|that|music|the music)$/.test(q) ? { kind: 'control', action: 'resume' } : null;
     }
+    if (BELLS.test(q)) q = 'jingle bells';
     if (service) q = q.replace(/^(?:christmas|xmas)$/, 'christmas songs'); // on its own it may be a scene's name
     if (!service && require('./apps').appId(q) && q !== 'spotify' && q !== 'youtube') return { kind: 'app', app: q, device };
     return { kind: 'play', query: q, service, device };
@@ -539,7 +548,7 @@ class Media extends EventEmitter {
         type: 'object',
         properties: {
           service: { type: 'string', enum: ['spotify', 'youtube'] },
-          query: { type: 'string', description: 'Song, artist, album, playlist or video to find, without the name of the app ("Spotify" may sound like "spoti fi"). Leave out for the controls.' },
+          query: { type: 'string', description: 'Song, artist, album, playlist or video to find: every word of the name as it was said ("Jingle Bells", never just "bells"), without the name of the app ("Spotify" may sound like "spoti fi"). Leave out for the controls.' },
           device: { type: 'string', description: 'Speaker or TV name when asked to play somewhere else, e.g. "living room TV". Leave out for the tablet.' },
           control: { type: 'string', enum: ['pause', 'resume', 'next', 'previous', 'louder', 'quieter', 'whats-playing', 'youtube-stop'] },
         },
@@ -601,4 +610,4 @@ class Media extends EventEmitter {
   }
 }
 
-module.exports = { Media, match };
+module.exports = { Media, match, fullQuery };

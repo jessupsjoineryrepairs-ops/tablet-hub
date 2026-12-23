@@ -1470,10 +1470,11 @@
     // A natural cloud voice when a Deepgram key is saved; the tablet's built-in voice if that fails.
     if (state.voice && (state.voice.cloudVoice || state.voice.cloudKey) && speak.cloudOk !== false) {
       if (speakAudio) { try { speakAudio.pause(); } catch (e) {} }
+      var t0 = Date.now();
       fetch('/api/voice/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text, voice: voice }) })
         .then(function (r) {
           if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || 'voice ' + r.status); });
-          saidBy(r.headers.get('X-Voice') || 'cloud voice'); return r.blob();
+          saidBy((r.headers.get('X-Voice') || 'cloud voice') + ', ready in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's'); return r.blob();
         })
         .then(function (b) {
           var a = new Audio(URL.createObjectURL(b));

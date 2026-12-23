@@ -248,7 +248,7 @@ class Voice extends EventEmitter {
   }
   _listenTerms() {
     if (this._terms && Date.now() - this._terms.at < 60000) return this._terms.q;
-    const q = [settings().name + ':2', 'percent:2', 'ten:1.5', 'twenty:1.5', 'thirty:1.5', 'fifty:1.5', 'lights:1.5'].concat(this.vocabulary().words.slice(0, 60).map((w) => w + ':1.5')).map((w) => 'keywords=' + encodeURIComponent(w)).join('&');
+    const q = [settings().name + ':2', 'percent:2', 'ten:1.5', 'twenty:1.5', 'thirty:1.5', 'fifty:1.5', 'lights:1.5', 'play:1.5', 'spotify:1.5', 'jingle:1.5', 'carols:1.5'].concat(this.vocabulary().words.slice(0, 60).map((w) => w + ':1.5')).map((w) => 'keywords=' + encodeURIComponent(w)).join('&');
     this._terms = { at: Date.now(), q };
     return q;
   }
@@ -280,39 +280,52 @@ class Voice extends EventEmitter {
     if (s.ttsVoice === 'aura-2-thalia-en' && !s.ttsPicked) s.ttsVoice = undefined; // the old default: move to the free Gemini voice
     const want = String((/^(aura(-2)?-[a-z]+-en|gemini:[A-Za-z]+)$/.test(tryVoice || '') && tryVoice) || s.ttsVoice || 'gemini:Aoede');
     const gv = /^gemini:([A-Za-z]+)$/.exec(want), voiceName = gv ? gv[1] : 'Aoede';
+    const model = /^aura(-2)?-[a-z]+-en$/.test(want) ? want : 'aura-2-thalia-en';
+    const spare = async () => ({ buf: await this._aura(s.deepgramKey, model, text), type: 'audio/mpeg', by: 'Deepgram' });
+    if (!gkey || (!gv && s.deepgramKey)) { if (!s.deepgramKey) throw new Error('No voice key saved'); return spare(); }
+    const own = this._geminiSpeak(gkey, voiceName, text);
+    if (!s.deepgramKey || tryVoice) return own.catch((e) => { if (!s.deepgramKey) throw e; return spare(); });
+    // Gemini makes the whole recording before any of it can be played. When that takes long, Deepgram's quick voice says it instead: better
+    // a different voice than standing there in silence.
+    const ms = (Number(process.env.HUB_VOICE_PATIENCE_MS) || 2500) * (this._slowTill > Date.now() ? 0.3 : 1); let t = null; // (slow a moment ago: less patience for the next few minutes)
+    const first = await Promise.race([own.catch(() => null), new Promise((ok) => { t = setTimeout(() => ok('slow'), ms); })]);
+    clearTimeout(t);
+    if (first && first !== 'slow') return first;
+    if (first === 'slow') this._slowTill = Date.now() + 3 * 60000;
+    return spare().catch(() => own);
+  }
+
+  // In one of Gemini's voices, whichever way still has allowance.
+  async _geminiSpeak(gkey, voiceName, text) {
     let lastErr = null;
-    if (gkey && (gv || !s.deepgramKey)) {
-      const kept = this._heardBefore(voiceName, text);
-      if (kept) return { buf: kept, type: 'audio/wav', by: 'Gemini' };
-      const G = require('./gemini'), rest = this._ttsRest || (this._ttsRest = new Map()), at = Date.now(), long = Math.min(15000, 8000 + text.length * 20);
-      // Each reading model has its own small free allowance: when one is spent, the next is used, and the spent one rests.
-      for (const model of Array.from(new Set([this._ttsModel, 'gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'].filter(Boolean)))) {
-        if (rest.get(model) > Date.now()) continue;
-        if (Date.now() - at > long) break;
-        try {
-          const buf = await G.tts(gkey, model, text, voiceName); // only the words themselves: some voices read any instructions out loud
-          this._ttsModel = model;
-          this._keepSaid(voiceName, text, buf);
-          return { buf, type: 'audio/wav', by: 'Gemini' };
-        } catch (e) {
-          lastErr = e;
-          if (e.status === 429) rest.set(model, Date.now() + (/per ?day/i.test(e.message) ? 2 * 3600e3 : 90000));
-          else if (e.status === 404 || e.status === 400) rest.set(model, Date.now() + 6 * 3600e3);
-          if (e.status === 401 || e.status === 403) break;
-        }
-      }
-      // The voice she chats in has a separate allowance.
-      if (!lastErr || (lastErr.status !== 401 && lastErr.status !== 403)) {
-        try {
-          const buf = G.wav(G.soften(await require('./novalive').sayAloud(gkey, text, voiceName), 24000), 24000);
-          this._keepSaid(voiceName, text, buf);
-          return { buf, type: 'audio/wav', by: 'Gemini live' };
-        } catch (e) { lastErr = new Error((lastErr ? String(lastErr.message).slice(0, 120) + '; ' : '') + e.message); }
+    const kept = this._heardBefore(voiceName, text);
+    if (kept) return { buf: kept, type: 'audio/wav', by: 'Gemini' };
+    const G = require('./gemini'), rest = this._ttsRest || (this._ttsRest = new Map()), at = Date.now(), long = Math.min(15000, 8000 + text.length * 20);
+    // Each reading model has its own small free allowance: when one is spent, the next is used, and the spent one rests.
+    for (const model of Array.from(new Set([this._ttsModel, 'gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'].filter(Boolean)))) {
+      if (rest.get(model) > Date.now()) continue;
+      if (Date.now() - at > long) break;
+      try {
+        const buf = await G.tts(gkey, model, text, voiceName); // only the words themselves: some voices read any instructions out loud
+        this._ttsModel = model;
+        this._keepSaid(voiceName, text, buf);
+        return { buf, type: 'audio/wav', by: 'Gemini' };
+      } catch (e) {
+        lastErr = e;
+        if (e.status === 429) rest.set(model, Date.now() + (/per ?day/i.test(e.message) ? 2 * 3600e3 : 90000));
+        else if (e.status === 404 || e.status === 400) rest.set(model, Date.now() + 6 * 3600e3);
+        if (e.status === 401 || e.status === 403) break;
       }
     }
-    if (!s.deepgramKey) throw lastErr || new Error('No voice key saved');
-    const model = /^aura(-2)?-[a-z]+-en$/.test(want) ? want : 'aura-2-thalia-en';
-    return { buf: await this._aura(s.deepgramKey, model, text), type: 'audio/mpeg', by: 'Deepgram' };
+    // The voice she chats in has a separate allowance.
+    if (!lastErr || (lastErr.status !== 401 && lastErr.status !== 403)) {
+      try {
+        const buf = G.wav(G.soften(await require('./novalive').sayAloud(gkey, text, voiceName), 24000), 24000);
+        this._keepSaid(voiceName, text, buf);
+        return { buf, type: 'audio/wav', by: 'Gemini live' };
+      } catch (e) { lastErr = new Error((lastErr ? String(lastErr.message).slice(0, 120) + '; ' : '') + e.message); }
+    }
+    throw lastErr || new Error('No Gemini voice could say it');
   }
 
   // Short things she says again and again ("Done", "Dinner's ready") are kept as sound files, so they come at once and use no allowance.

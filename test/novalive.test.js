@@ -149,7 +149,11 @@ test('a slow live model is raced by the next, a fussy one is asked again plainly
   });
   const fussy = await first(['gemini-fussy-live']);
   assert.strictEqual(fussy.model, 'gemini-fussy-live');
-  assert.deepStrictEqual(setups.map((x) => !!x.contextWindowCompression), [true, false]);
+  const asked = () => setups.map((x) => [!!x.generationConfig.thinkingConfig, !!x.contextWindowCompression]);
+  assert.deepStrictEqual(asked(), [[true, true], [false, true], [false, false]], 'one thing less each time');
+  setups.length = 0; // what it won't have is remembered: asked the right way at once
+  await new Promise((resolve) => { const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live'); c.on('message', (d) => { if (JSON.parse(String(d)).type === 'ready') { c.close(); resolve(); } }); });
+  assert.deepStrictEqual(asked(), [[false, false]]);
   const dead = await first(['gemini-dead-live']);
   assert.strictEqual(dead.text, 'play carols on spotify');
   assert.ok(dead.ms < 400, 'done as soon as the words are known, not after the whole wait: ' + dead.ms);
@@ -291,6 +295,17 @@ test('the hub starts getting ready at the first sound of her name, and that head
   const k = wall(0.05); k.live.warm(); const gone = k.ws; gone.readyState = 3; gone.onclose(); k.live.begin({}); assert.notStrictEqual(k.ws, gone);
 });
 
+test('the tablet tells the hub that something was asked, once, and how long the answer took', () => {
+  const h = wall(0.05), told = () => h.sent.filter((x) => x.length === 0 || x.spoke).length;
+  h.live.begin({}); h.ws.send = (b) => h.sent.push(typeof b === 'string' ? { spoke: JSON.parse(b).type === 'spoke', length: 1 } : new Int16Array(b));
+  h.ws.readyState = 1; h.ws.onopen();
+  for (let i = 0; i < 8; i++) h.block(0.001); assert.strictEqual(told(), 0, 'a quiet room is nothing');
+  for (let i = 0; i < 10; i++) h.block(0.2); assert.strictEqual(told(), 1);
+  for (let i = 0; i < 8; i++) h.block(0.001);
+  h.ws.onmessage({ data: new ArrayBuffer(960) });
+  assert.ok(h.notes.some((n) => n === 'she answered 1.0s after you finished'), h.notes.join('|'));
+});
+
 // Seen on the real tablet: "Hey Nova, set a 10-second timer", then 20 seconds of nothing, and she woke again having forgotten it.
 test('live voice that never starts: what was said is done within seconds, once, without asking again', async () => {
   const settle = () => new Promise((r) => setImmediate(r));
@@ -381,6 +396,7 @@ test('hearing only her name, Nova waits instead of making small talk, and then a
     if (n === 1) { hears(s, 'Hey, Nova.'); talk(s, 'I\'d love to get to know you.', 1); over(s); }
     if (n === 2) { talk(s, 'Too early', 2); setTimeout(() => { hears(s, 'Hey Nova'); over(s); }, 60); } // her words overtook what was heard
     if (n === 3) { hears(s, 'Hey Nova'); talk(s, 'It is ', 3); hears(s, ' what time is it'); talk(s, 'half past six.', 3); over(s); }
+    if (n === 5) { hears(s, 'Hey Nova'); talk(s, 'It is Tuesday.', 5); setTimeout(() => { hears(s, ' what day is it'); over(s); }, 700); } // the written words come long after the answer
     if (n === 4) { talk(s, 'Nobody wrote down what I heard.', 4); setTimeout(() => over(s), 900); }
   }));
   process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port;
@@ -395,6 +411,9 @@ test('hearing only her name, Nova waits instead of making small talk, and then a
   assert.deepStrictEqual(await say(2), []);
   assert.deepStrictEqual(await say(3), ['audio3', 'It is ', 'audio3', 'half past six.']);
   assert.deepStrictEqual(await say(4), ['audio4', 'Nobody wrote down what I heard.']);
+  c.send('{"type":"spoke"}'); // the tablet heard someone talking after her name
+  const turned = say(5); await new Promise((r) => setTimeout(r, 200));
+  assert.deepStrictEqual(got, ['audio5', 'It is Tuesday.'], 'she answers at once'); await turned;
   c.close(); g.close(); srv.close();
   for (const t of ['Hey Nova', 'hey nova, nova!', 'Hey, know her', 'Hey']) assert.ok(nl.onlyName(t), t);
   for (const t of ['', 'Hey Nova lights off', 'hello there', 'I know her', 'stop']) assert.ok(!nl.onlyName(t), t);

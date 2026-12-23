@@ -436,8 +436,8 @@ class Assistant {
     const key = settings().geminiKey;
     const { j } = await this._postGemini(key, {
       contents: [{ role: 'user', parts: [{ text: String(question || '').slice(0, 500) + '\n(Today is ' + new Date().toDateString() + '. The household is in New Zealand. Answer in two or three short plain sentences for reading aloud: no lists, links or markdown.)' }] }],
-      tools: [{ googleSearch: {} }], generationConfig: { maxOutputTokens: 500 },
-    }, 25000);
+      tools: [{ googleSearch: {} }], generationConfig: { maxOutputTokens: 500, thinkingConfig: { thinkingBudget: 0 } },
+    }, 12000, 20000);
     const r = G.parseResponse(j);
     return r.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim() || 'I couldn\'t find anything.';
   }

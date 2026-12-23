@@ -29,6 +29,7 @@
   var toneIn = null;
   function play(buf) {
     if (!out) return;
+    if (voiceAt) { if (window.HubVoice && HubVoice.note) HubVoice.note('she answered ' + ((Date.now() - voiceAt) / 1000).toFixed(1) + 's after you finished'); voiceAt = 0; }
     var n = buf.byteLength >> 1, i16 = new Int16Array(buf, 0, n), f = new Float32Array(n);
     for (var i = 0; i < n; i++) f[i] = i16[i] / 32768;
     var ab = out.createBuffer(1, n, 24000);
@@ -59,6 +60,15 @@
   // The tablet's own copy of what was said since she woke, until she reacts: whatever goes wrong on the way to Google, the request isn't lost.
   var OWN_MS = 3000, OPEN_MS = 2500, GIVE_UP_MS = 8000;
   var mine = [], loudest = 0, loudAt = 0, asking = false;
+  // Someone talking after her name (not her own echo): tell the hub, which then lets her answer without waiting for the words in writing.
+  var talked = 0, toldHub = false, voiceAt = 0, voiceTop = 0;
+  function voiceIn(pk) {
+    if (pk > voiceTop) voiceTop = pk;
+    if (pk < 0.03 || pk < voiceTop * 0.25) return;
+    voiceAt = Date.now();
+    if (++talked >= 4) tellHub();
+  }
+  function tellHub() { if (toldHub || talked < 4 || !ws || ws.readyState !== 1) return; toldHub = true; try { ws.send('{"type":"spoke"}'); } catch (e) {} }
   function keep(buf, pk) {
     if (gotAny || ready) { mine = []; return; }
     mine.push(buf); if (mine.length > 400) mine.shift();
@@ -102,6 +112,7 @@
       pcm[i] = v < 0 ? v * 32768 : v * 32767;
     }
     if (!hers) keep(pcm.buffer, early ? 0 : pk * lift);
+    if (!hers && !early) voiceIn(pk * lift);
     if (early || !hers) { held = []; over = 0; return up(pcm.buffer); }
     // She's talking. Two loud blocks in a row is you talking over her: send those and what follows. Anything else is her own echo.
     var now = Date.now();
@@ -166,7 +177,7 @@
     try { out.resume(); } catch (e) {}
     try { toneIn = tone(out); } catch (e) { toneIn = null; }
     failHandled = false; active = true; ready = false; heardAny = false; gotAny = false; wakeAt = Date.now(); lastAct = Date.now(); nextAt = 0;
-    waiting = []; held = []; over = 0; bargeUntil = 0; echo = 0.01; mine = []; loudest = 0; loudAt = Date.now(); asking = false;
+    waiting = []; held = []; over = 0; bargeUntil = 0; echo = 0.01; mine = []; loudest = 0; loudAt = Date.now(); asking = false; talked = voiceAt = voiceTop = 0; toldHub = false;
     plainMic = !!(HubVoice.diag && HubVoice.diag().micMode === 'plain'); if (plainMic) echo = 0.15; // no echo filter: her own voice comes back louder
     if (HubVoice.diag) { peak = HubVoice.diag().micPeak || 0.02; gain = Math.min(8, Math.max(1, 0.3 / Math.max(peak, 0.01))); }
     var had = spare; spare = null;
@@ -174,7 +185,7 @@
     else try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/nova/live'); } catch (e) { active = false; return false; }
     ws.binaryType = 'arraybuffer';
     var hubAt = had ? had.openAt : 0;
-    ws.onopen = function () { hubAt = Date.now(); if (window.HubVoice && HubVoice.note) HubVoice.note('hub connected in ' + (hubAt - openedAt) + 'ms'); try { while (waiting.length) ws.send(waiting.shift()); } catch (e) {} };
+    ws.onopen = function () { hubAt = Date.now(); if (window.HubVoice && HubVoice.note) HubVoice.note('hub connected in ' + (hubAt - openedAt) + 'ms'); try { while (waiting.length) ws.send(waiting.shift()); } catch (e) {} tellHub(); };
     var openedAt = Date.now();
     ws.onmessage = function (ev) {
       if (typeof ev.data !== 'string') { gotAny = true; play(ev.data); return; }
