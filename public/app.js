@@ -3318,8 +3318,11 @@
   // A battery camera that only plays when you tap it: all of them (Settings → Cameras → Live view), or just this one.
   function tapOnly(d) { return isBattery(d) && (state.settings.autoLive === false || (state.settings.tapLive || []).indexOf(d.id) >= 0); }
   // Plays a camera into a box; returns { stop() }. Shows the hub's reason if the stream can't start.
+  // A see-through picture until the video starts. Without one, the Home app draws Android's big grey play button over the camera's last picture.
+  var NO_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
   function play(box, id, q, onState, again) {
     var video = document.createElement('video');
+    video.poster = NO_POSTER;
     video.muted = true; video.autoplay = true; video.playsInline = true;
     video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
     box.appendChild(video);
@@ -3633,6 +3636,7 @@
   var turnAt = 0;
   function playDirect(box, id, q, onState) {
     var video = document.createElement('video'), ms = new MediaSource(), url = URL.createObjectURL(ms), stopped = false, isLive = false, sb = null, queue = [], ctl = window.AbortController ? new AbortController() : null;
+    video.poster = NO_POSTER;
     var gapKey = 'camGap-' + id, known = 0; try { known = Math.min(4, Number(localStorage.getItem(gapKey)) || 0); } catch (e) { /* private mode */ }
     var skipped = 0, look = [], rate = [0, 0, 0], drawn = 0, turns = 0, gaps = known ? [{ t: Date.now(), v: known }] : [], begun = false, last = 0, froze = [], still = 0, frames = 0, timer = null;
     video.muted = true; video.autoplay = true; video.playsInline = true; video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
