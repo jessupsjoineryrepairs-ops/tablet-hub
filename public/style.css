@@ -261,6 +261,11 @@ body.night .k-tv, body.night .k-speaker { --tint: #3a1a2e; } body.night .k-secur
 .cam-full-bar { position: absolute; left: 0; right: 0; top: 0; z-index: 2; display: flex; align-items: center; padding: 12px 16px; background: linear-gradient(rgba(0,0,0,.7), transparent); color: #fff; font-size: 20px; }
 .cam-full-bar span { margin-left: 12px; font-size: 14px; opacity: .8; flex: 1; }
 .cam-full-bar .btn { margin-left: 10px; }
+.cam-turn { position: absolute; right: 22px; bottom: 22px; z-index: 3; display: grid; grid-template: repeat(3, 72px) / repeat(3, 72px); touch-action: none; -webkit-user-select: none; user-select: none; }
+.cam-turn.hidden { display: none; }
+.cam-turn button { border: 0; border-radius: 50%; margin: 3px; background: rgba(10, 20, 40, .55); color: #fff; font-size: 26px; touch-action: none; }
+.cam-turn button.on { background: #2f7bff; }
+.cam-turn-note { position: absolute; left: 16px; right: 16px; bottom: 12px; z-index: 3; color: #fff; font-size: 15px; text-shadow: 0 1px 3px #000; pointer-events: none; }
 .cam-full-video, .doorbell-video { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }
 .cam-full-video video, .cam-full-video img, .doorbell-video video, .doorbell-video img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; }
 

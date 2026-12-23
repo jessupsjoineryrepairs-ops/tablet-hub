@@ -3275,14 +3275,14 @@
     video.muted = true; video.autoplay = true; video.playsInline = true;
     video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
     box.appendChild(video);
-    var hls = null, stopped = false, retry = null, recovered = false, bad = 0, pace = null;
-    var d0 = state.devices[id], cushion = d0 && isBattery(d0) ? 2 : 3.5; // seconds of video in hand, so a Wi-Fi hiccup doesn't show
+    var hls = null, stopped = false, retry = null, recovered = false, bad = 0, pace = null, late = [], edge0 = null, freezes = 0, still = 0, frames = 0;
+    var d0 = state.devices[id], least = d0 && isBattery(d0) ? 2 : 3.5, cushion = least; // seconds of video in hand, so a Wi-Fi hiccup doesn't show
     var say = function (s, msg) { if (onState) onState(s, msg); };
     function start() {
       if (stopped) return;
       say('starting');
       if (window.Hls && window.Hls.isSupported()) {
-        hls = new window.Hls({ liveSyncDuration: cushion, liveMaxLatencyDuration: Infinity, maxBufferLength: 12, manifestLoadingTimeOut: 25000, manifestLoadingMaxRetry: 1, levelLoadingTimeOut: 10000, enableWorker: true, lowLatencyMode: false });
+        hls = new window.Hls({ liveSyncDuration: cushion, liveMaxLatencyDuration: Infinity, maxBufferLength: 20, manifestLoadingTimeOut: 25000, manifestLoadingMaxRetry: 1, levelLoadingTimeOut: 10000, enableWorker: true, lowLatencyMode: false });
         hls.on(window.Hls.Events.ERROR, function (ev, data) {
           if (stopped) return;
           if (!data.fatal) { if (data.details === 'fragParsingError' && ++bad > 6) rejoin(); return; }
@@ -3294,6 +3294,15 @@
             retry = setTimeout(start, again || 5000);
           });
         });
+        // How unevenly the video arrives (the camera's Wi-Fi): the cushion grows to cover the longest gap of the last minute.
+        edge0 = null; late = [];
+        hls.on(window.Hls.Events.LEVEL_UPDATED, function (ev, data) {
+          var n = Date.now(), e = data.details && data.details.edge; if (!(e > 0)) return;
+          if (!edge0) edge0 = { t: n, e: e };
+          late.push({ t: n, v: (n - edge0.t) / 1000 - (e - edge0.e) });
+          while (n - late[0].t > 60000) late.shift();
+          cushion = Math.min(8, Math.max(least, gap() + 1.5));
+        });
         hls.loadSource(liveUrl(id, q));
         hls.attachMedia(video);
       } else {
@@ -3302,12 +3311,15 @@
       var p = video.play();
       if (p && p.catch) p.catch(function () {});
     }
+    function gap() { var v = late.map(function (x) { return x.v; }); return v.length ? Math.max.apply(null, v) - Math.min.apply(null, v) : 0; }
     // Begin again at a full picture near live (the playlist says where).
     function rejoin() { bad = 0; if (hls) { hls.destroy(); hls = null; } clearTimeout(retry); retry = setTimeout(start, 50); }
     // Start straight away, then play a touch slow until there's a cushion, or a touch fast when behind. Far behind: rejoin.
     pace = setInterval(function () {
       var g = hls && !video.paused ? hls.latency : 0; if (!(g > 0)) return;
-      if (g > 10) return rejoin();
+      var f = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality().totalVideoFrames : 0;
+      if (f && f === frames) { if (++still === 2) freezes++; } else still = 0; frames = f;
+      if (g > 15) return rejoin();
       var r = g < cushion - 0.2 ? 0.92 : g > cushion + 2 ? 1.08 : 1; if (video.playbackRate !== r) video.playbackRate = r;
     }, 500);
     video.addEventListener('playing', function () { bad = 0; say('live'); clearInterval(watch); });
@@ -3319,7 +3331,7 @@
       else if (Date.now() - began > 45000 && video.paused) say('error', 'No video yet. ' + (l && l.error ? l.error : 'The camera or Arlo is not answering. It will keep trying.'));
     }, 2000);
     start();
-    return { video: video, stop: function () { stopped = true; clearTimeout(retry); clearInterval(watch); clearInterval(pace); if (hls) hls.destroy(); video.removeAttribute('src'); video.load(); if (video.parentNode) video.parentNode.removeChild(video); } };
+    return { video: video, stats: function () { return { freezes: freezes, gap: gap(), behind: hls && hls.latency > 0 ? hls.latency : 0, w: video.videoWidth, h: video.videoHeight }; }, stop: function () { stopped = true; clearTimeout(retry); clearInterval(watch); clearInterval(pace); if (hls) hls.destroy(); video.removeAttribute('src'); video.load(); if (video.parentNode) video.parentNode.removeChild(video); } };
   }
 
   // Arlo through Arlo's own website: Arlo blocks the hub's own login, but a real browser is let in.
@@ -3519,7 +3531,7 @@
   });
 
   // Full screen: the camera's main (sharper) stream.
-  var full = null;
+  var full = null, camLow = {}; // camLow: cameras whose sharp picture stuttered, and until when to leave it
   function openCamFull(id) {
     var d = state.devices[id];
     if (!d) return;
@@ -3530,7 +3542,9 @@
     box.innerHTML = '<img alt="" onerror="this.style.display=\'none\'" src="/api/devices/' + encodeURIComponent(id) + '/snapshot?t=' + Date.now() + '">';
     $('camFull').className = 'cam-full';
     wallRest(true);
-    if (canLive(d)) {
+    turnPad(d);
+    if (canLive(d) && !isBattery(d)) fullHome(box, id);
+    else if (canLive(d)) {
       $('camFullNote').textContent = isBattery(d) ? 'Starting live view… (Arlo takes a few seconds)' : 'Starting live view…';
       full = play(box, id, 'main', function (s, msg) {
         $('camFullNote').textContent = s === 'live' ? 'Live' : s === 'error' ? msg : 'Starting live view…';
@@ -3540,9 +3554,44 @@
       full = { stop: function () { clearInterval(full.timer); }, timer: setInterval(function () { var i = box.querySelector('img'); if (i) i.src = '/api/devices/' + encodeURIComponent(id) + '/snapshot?t=' + Date.now(); }, 2500) };
     }
   }
+  // A camera on your own Wi-Fi: the small picture shows at once, the sharp one takes over when it runs, and gives way again if it stutters.
+  function fullHome(box, id) {
+    var note = $('camFullNote'), sharp = null, isLive = false, on = true;
+    note.textContent = 'Starting live view…';
+    var soft = play(box, id, 'sub', function (s, msg) { if (!isLive) note.textContent = s === 'live' ? 'Live' : s === 'error' ? msg : 'Starting live view…'; });
+    var drop = function (why) { if (!sharp) return; console.warn('[camera] sharp picture left: ' + why); camLow[id] = Date.now() + 1800000; sharp.stop(); sharp = null; isLive = false; var p = soft.video.play(); if (p && p.catch) p.catch(function () {}); };
+    if (!(camLow[id] > Date.now())) {
+      sharp = play(box, id, 'main', function (s, msg) {
+        if (s === 'error') return setTimeout(function () { if (on) drop(msg); }, 0);
+        if (s !== 'live' || !sharp) return;
+        isLive = true; sharp.video.style.opacity = 1; soft.video.pause();
+      });
+      sharp.video.style.opacity = 0;
+    }
+    var timer = setInterval(function () {
+      var l = state.live && state.live[id] && state.live[id].main, now = sharp && isLive ? sharp : soft, s = now.stats();
+      if (sharp && l && l.heavy) return drop('the tablet would have to convert it');
+      if (sharp && isLive && s.freezes >= 3) return drop('it froze ' + s.freezes + ' times');
+      if (s.w && now.video.readyState > 1) note.textContent = 'Live · ' + s.w + '×' + s.h + (sharp || !camLow[id] ? '' : ' (smoother picture)') + ' · ' + s.behind.toFixed(1) + ' s behind · longest wait for video ' + s.gap.toFixed(1) + ' s · froze ' + s.freezes + '×';
+    }, 1000);
+    full = { stop: function () { on = false; clearInterval(timer); if (sharp) sharp.stop(); soft.stop(); } };
+  }
+  // Arrows to turn a camera that can: tap for a step, hold to keep going.
+  function turnPad(d) {
+    var pad = $('camTurn'), can = has(d, 'turn'); pad.className = can ? 'cam-turn' : 'cam-turn hidden';
+    $('camTurnNote').textContent = !can && d.adapter === 'camera' && d.info && d.info.turnNote || '';
+    if (!can) return;
+    var held = null, look = function (x, y) { return api('POST', '/api/cameras/look', { id: d.id, x: x, y: y }); };
+    pad.onpointerdown = function (e) {
+      var b = e.target.closest('[data-turn]'); if (!b) return; e.preventDefault();
+      try { pad.setPointerCapture(e.pointerId); } catch (er) { /* fine without */ }
+      var v = b.getAttribute('data-turn').split(','); held = b; b.classList.add('on'); look(Number(v[0]), Number(v[1])).catch(fail);
+    };
+    pad.onpointerup = pad.onpointercancel = function () { if (!held) return; held.classList.remove('on'); held = null; look(0, 0).catch(function () {}); };
+  }
   // The small pictures behind a full-screen one don't need playing: more of the tablet for the one you're looking at.
   function wallRest(on) { Object.keys(wall.players).forEach(function (k) { var v = wall.players[k].video; if (on) v.pause(); else { var p = v.play(); if (p && p.catch) p.catch(function () {}); } }); }
-  function closeCamFull() { if (full) { full.stop(); wallRest(false); } full = null; $('camFull').className = 'cam-full hidden'; $('camFullBox').innerHTML = ''; }
+  function closeCamFull() { if ($('camTurn').onpointerup) $('camTurn').onpointerup(); $('camTurn').className = 'cam-turn hidden'; $('camTurnNote').textContent = ''; if (full) { full.stop(); wallRest(false); } full = null; $('camFull').className = 'cam-full hidden'; $('camFullBox').innerHTML = ''; }
   $('camFullClose').addEventListener('click', closeCamFull);
 
   // ---------- The wall tablet's own front camera (core/tabletcam.js) ----------

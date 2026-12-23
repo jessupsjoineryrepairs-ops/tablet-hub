@@ -240,7 +240,7 @@ function broadcast(event, data) {
     res.write(small);
   }
 }
-registry.on('change', (dev) => { broadcast('device', registry.publicView(dev)); const tv = registry.get(registry.twinOf(dev)); if (tv) broadcast('device', registry.publicView(tv)); rules.deviceChanged(dev); });
+registry.on('change', (dev) => { broadcast('device', registry.publicView(dev)); const tv = registry.get(registry.twinOf(dev)); if (tv) broadcast('device', registry.publicView(tv)); if (dev.adapter === 'chromecast') for (const d of registry.list()) if (d !== dev && d !== tv && d.adapter === 'chromecast') broadcast('device', registry.publicView(d)); rules.deviceChanged(dev); });
 adapters.arlo.events.on('account', () => broadcast('accounts', snapshotState().accounts));
 rules.on('change', (l) => broadcast('rules', l));
 rules.on('ran', (r) => broadcast('ruleRan', r));
@@ -731,6 +731,11 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
+    if (p === '/api/cameras/look' && req.method === 'POST') { // turn a camera
+      const b = await readBody(req), dev = registry.get(String(b.id || '')), a = dev && adapters[dev.adapter];
+      if (!a || !a.look) return send(res, 404, { error: 'This camera can\'t be turned from here' });
+      try { await a.look(dev, b.x, b.y); return send(res, 200, { ok: true }); } catch (e) { return send(res, 502, { error: 'The camera didn\'t turn: ' + e.message }); }
+    }
     m = /^\/api\/devices\/([^/]+)\/snapshot$/.exec(p);
     if (m && req.method === 'GET') {
       const dev = registry.get(decodeURIComponent(m[1]));

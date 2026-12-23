@@ -5,6 +5,7 @@
 
 const { spawn } = require('child_process');
 const net = require('../core/net');
+const ptz = require('../core/ptz');
 
 const cache = new Map(); // id -> { at, jpeg }
 
@@ -75,7 +76,24 @@ function streamUrls(url) {
   return { sub: url, main: url };
 }
 const canLive = (dev) => /^rtsps?:/i.test((dev.config && dev.config.url) || '');
-function setCaps(dev) { dev.caps = canLive(dev) ? ['snapshot', 'live'] : ['snapshot']; }
+function setCaps(dev) { dev.caps = (canLive(dev) ? ['snapshot', 'live'] : ['snapshot']).concat(dev.config.turn ? ['turn'] : []); }
+const account = (dev) => { try { const u = new URL(dev.config.url); return { user: decodeURIComponent(u.username), pass: decodeURIComponent(u.password) }; } catch (e) { return {}; } };
+// Does this camera turn? Asked until it answers, at most every 10 minutes, and again once a day.
+async function askTurn(dev) {
+  const a = account(dev);
+  if (!a.user || Date.now() - (dev._turnAsked || 0) < (dev._turnKnown ? 86400000 : 600000)) return;
+  dev._turnAsked = Date.now();
+  try {
+    const t = await ptz.find(dev.ip, a.user, a.pass, dev.config.onvifPort);
+    dev._turnKnown = true;
+    if (t) dev.config.turn = t; else delete dev.config.turn;
+    dev.info = Object.assign({}, dev.info, { turnNote: t ? '' : 'This camera says it can\'t turn.' });
+  } catch (e) {
+    if (!dev.config.turn) dev.info = Object.assign({}, dev.info, { turnNote: 'Can\'t turn it yet: ' + (e.refused ? 'the camera refused the camera account' : 'the camera doesn\'t answer to turning') + '. In the Tapo app: Me → Tapo Lab → Third-Party Compatibility on.' });
+    console.log('[camera] ' + dev.id + ' turning: ' + e.message);
+  }
+  setCaps(dev);
+}
 
 function hide(url) { return url.replace(/\/\/[^@/]*@/, '//***@').replace(/password=[^&]*/, 'password=***'); }
 
@@ -85,6 +103,7 @@ function moveTo(dev, ip) {
   if (!ip || dev.ip === ip) return;
   const old = dev.ip; dev.ip = ip;
   if (dev.config.url && old) dev.config.url = dev.config.url.replace(/^(\w+:\/\/(?:[^/]*@)?)([^/:?]+)/, (all, head, host) => (host === old ? head + ip : all));
+  if (dev.config.turn) dev.config.turn.url = dev.config.turn.url.replace('//' + old + ':', '//' + ip + ':');
   if (dev.config.url) dev.info = Object.assign({}, dev.info, { stream: hide(dev.config.url) });
   cache.delete(dev.id);
   console.log('[camera] ' + dev.id + ' has moved to ' + ip);
@@ -143,7 +162,7 @@ module.exports = {
     dev.needs = null;
     setCaps(dev);
     dev.state = { hasPicture: true };
-    if (await answers(dev)) { dev._missed = 0; return; }
+    if (await answers(dev)) { dev._missed = 0; await askTurn(dev); return; }
     dev._missed = (dev._missed || 0) + 1;
     if (dev._missed < 2) return; // one miss is just Wi-Fi
     if (await lookFor(dev) && await answers(dev)) { dev._missed = 0; return; }
@@ -164,6 +183,7 @@ module.exports = {
           const jpeg = await grab(url);
           dev.config.url = url;
           dev.needs = null;
+          dev._turnAsked = 0; // a new account: ask again whether it turns
           dev.info = Object.assign({}, dev.info, { stream: hide(url) });
           setCaps(dev);
           cache.set(dev.id, { at: Date.now(), jpeg });
@@ -177,6 +197,19 @@ module.exports = {
       throw noFfmpeg || lastErr || new Error('Could not get a picture from this camera');
     }
     throw new Error('Unknown action ' + action);
+  },
+
+  // Turn the camera while a finger is on an arrow. x and y are -1, 0 or 1; both 0 stops. It always stops by itself after 8 seconds.
+  async look(dev, x, y) {
+    if (!dev.config.turn) throw new Error('This camera can\'t be turned from here');
+    const a = account(dev), one = (v) => Math.max(-1, Math.min(1, Math.round(Number(v) || 0)));
+    const go = (px, py) => { const p = (dev._look || Promise.resolve()).catch(() => {}).then(() => ptz.move(dev.config.turn, a.user, a.pass, px, py)); dev._look = p; return p; };
+    x = one(x); y = one(y);
+    clearTimeout(dev._lookT);
+    if (x || y) { dev._lookAt = Date.now(); dev._lookT = setTimeout(() => go(0, 0).catch(() => {}), 8000); return go(x, y); }
+    await (dev._look || Promise.resolve()).catch(() => {}); // a quick tap still moves it a step
+    await new Promise((ok) => setTimeout(ok, Math.max(0, 450 - (Date.now() - (dev._lookAt || 0)))));
+    return go(0, 0);
   },
 
   // Live video (see core/live.js): the small stream for the camera wall, the full one full screen.

@@ -85,7 +85,7 @@ class Live extends EventEmitter {
     const out = {};
     for (const s of this.streams.values()) {
       out[s.devId] = out[s.devId] || {};
-      out[s.devId][s.quality] = { state: s.state, error: s.error, codec: s.codec || null };
+      out[s.devId][s.quality] = { state: s.state, error: s.error, codec: s.codec || null, heavy: !!s.transcode };
     }
     return out;
   }
@@ -204,7 +204,7 @@ class Live extends EventEmitter {
     else args.push('-c:v', 'copy');
     args.push('-an',
       // Half-second pieces, cut without waiting for the camera's next full picture (often 4 seconds away), so the first one is ready at once.
-      '-f', 'hls', '-hls_time', '0.5', '-hls_list_size', '24', '-hls_flags', 'delete_segments+omit_endlist+split_by_time',
+      '-f', 'hls', '-hls_time', '0.5', '-hls_list_size', '40', '-hls_flags', 'delete_segments+omit_endlist+split_by_time',
       '-hls_segment_filename', path.join(s.dir, 'seg%d.ts'), path.join(s.dir, 'index.m3u8'));
     let proc;
     try {
