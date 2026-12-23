@@ -277,7 +277,16 @@ class Weather extends EventEmitter {
     } catch (e) { console.warn('[weather] the backup did not answer either: ' + e.message); }
   }
 
-  view() { return { data: this.data, error: this.error, configured: !!(settings().stationId && settings().apiKey) }; }
+  // The strongest gust since midnight: the station's own history, the readings since, and the one just in.
+  topGust() {
+    const from = new Date().setHours(0, 0, 0, 0), all = this.historyView().points.filter((p) => p.t >= from).map((p) => p.gust);
+    if (this.win) all.push(this.win.gust);
+    if (this.data) all.push(this.data.gust);
+    const g = all.filter((v) => typeof v === 'number');
+    return g.length ? Math.max(...g) : null;
+  }
+
+  view() { return { data: this.data && Object.assign({}, this.data, { gustTop: this.topGust() }), error: this.error, configured: !!(settings().stationId && settings().apiKey) }; }
 
   async refresh() {
     const s = settings();

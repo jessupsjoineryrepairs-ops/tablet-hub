@@ -2126,3 +2126,12 @@ input[type=range].cs { touch-action: none; } #sheetBody input[type=range]:not(.c
 .nd-nav { display: flex; align-items: center; gap: 4px; flex: none; } .nd-nav i { font-style: normal; font-size: 14px; white-space: nowrap; } .nd-nav button { width: 40px; height: 44px; border: 0; border-radius: 12px; background: rgba(255,255,255,.1); color: #fff; font-size: 24px; line-height: 1; }
 .nd-btns { display: flex; gap: 10px; margin-top: 14px; } .nd-btns .btn { flex: 1; margin: 0; padding: 12px 6px; white-space: nowrap; } body .newdev .btn:not(.primary) { background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.22); }
 @media (max-width: 900px) { .newdev { top: auto; bottom: calc(74px + var(--sab, 0px)); } }
+
+/* Three small boxes under the wind dial: rain, top gust, humidity */
+#weatherCard .w-grid > div { flex: 1 1 0 !important; width: auto !important; min-width: 0; padding: 8px 6px !important; } #weatherCard .w-grid { width: 100%; max-width: 330px; margin-left: auto; margin-right: auto; }
+#weatherCard .w-grid b { white-space: nowrap; } #weatherCard .w-grid b small { font-size: 12px; font-weight: 600; margin-left: 3px; }
+
+/* Settings: the colour themes */
+.looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; margin: 10px 0 16px; }
+.looks button { border: 2px solid transparent; border-radius: 16px; background: var(--chip); padding: 8px; font-size: 14px; font-weight: 600; color: var(--ink); }
+.looks button.sel { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); } .looks i { display: block; height: 52px; border-radius: 10px; margin-bottom: 6px; }

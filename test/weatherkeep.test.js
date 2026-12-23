@@ -36,3 +36,11 @@ test('weather survives a restart and a refusal', async () => {
   assert.strictEqual(c.view().data.temp, 20); assert.strictEqual(c.view().data.units.temp, '°C');
   srv.close(); srv.closeAllConnections();
 });
+
+test('top gust: the strongest since midnight, from the station, the readings since and the one just in', () => {
+  const { Weather } = require('../core/weather'), w = new Weather(), now = Date.now(), midnight = new Date().setHours(0, 0, 0, 0);
+  w.hist = [{ t: midnight - 60000, gust: 90 }, { t: midnight + 1, gust: 41 }]; w.live = [{ t: now + 1, gust: 38 }, { t: now + 2, gust: null }]; w.data = { gust: 20, temp: 18 }; w.win = null;
+  assert.strictEqual(w.view().data.gustTop, 41, 'yesterday\'s doesn\'t count'); w.data.gust = 55; assert.strictEqual(w.view().data.gustTop, 55); assert.strictEqual(w.view().data.temp, 18);
+  w.hist = []; w.live = []; w.data = { gust: null }; assert.strictEqual(w.view().data.gustTop, null);
+  w.data = null; assert.strictEqual(w.view().data, null);
+});

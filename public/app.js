@@ -288,6 +288,25 @@
     var m = now.getHours() * 60 + now.getMinutes(), a = minutes(s.dimStart || '22:00'), b = minutes(s.dimEnd || '07:00');
     return a <= b ? (m >= a && m < b) : (m >= a || m < b);
   }
+  // The colour theme (looks.js). The hub hands out the style sheets already in the theme's colours; when it's changed, on this screen or
+  // another, they are fetched again and the old ones go once the new ones are in, so nothing flashes.
+  function tint(c) { return HubLooks.tint(c, state.settings.look); }
+  var lookOn = null, lookNo = 0;
+  function applyLook(saved) {
+    var want = state.settings.look || 'purple';
+    if (lookOn === null) lookOn = getComputedStyle(document.documentElement).getPropertyValue('--look').trim() || 'purple';
+    var meta = document.querySelector('meta[name="theme-color"]'); if (meta) meta.content = tint('#060919');
+    if (want === lookOn || saved === undefined) return;
+    lookOn = want; var no = ++lookNo;
+    Array.prototype.slice.call(document.querySelectorAll('link[rel="stylesheet"]')).forEach(function (old) {
+      var file = /(?:^|\/)(style|phone)\.css/.exec(old.getAttribute('href') || ''); if (!file || old.going) return;
+      var l = document.createElement('link'); l.rel = 'stylesheet'; l.href = file[1] + '.css?look=' + want + '-' + no; old.going = true;
+      l.onload = function () { if (old.parentNode) old.parentNode.removeChild(old); };
+      l.onerror = function () { old.going = false; if (l.parentNode) l.parentNode.removeChild(l); lookOn = null; };
+      old.parentNode.insertBefore(l, old.nextSibling);
+    });
+    queueRender();
+  }
   function tick() {
     var now = new Date();
     $('time').innerHTML = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s?([ap])\.?m\.?$/i, function (m, x) { return '<small>' + x.toUpperCase() + 'M</small>'; });
@@ -1011,7 +1030,7 @@
     var ticks = '';
     for (var i = 0; i <= 54; i++) { var a = 135 + i * 5, p0 = pt(a, 108), p1 = pt(a, i % 6 === 0 ? 120 : 115); ticks += '<line x1="' + p0[0].toFixed(1) + '" y1="' + p0[1].toFixed(1) + '" x2="' + p1[0].toFixed(1) + '" y2="' + p1[1].toFixed(1) + '" class="dial-tick' + (i / 54 <= f ? ' on' : '') + '"/>'; }
     var end = 135 + 270 * f, kp = pt(end, R);
-    return '<div class="dial"><svg viewBox="0 0 240 230"><defs><linearGradient id="dg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#34d399"/><stop offset=".5" stop-color="#6d5ef0"/><stop offset="1" stop-color="#b86cf5"/></linearGradient></defs>' +
+    return '<div class="dial"><svg viewBox="0 0 240 230"><defs><linearGradient id="dg" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#34d399"/><stop offset=".5" stop-color="' + tint('#6d5ef0') + '"/><stop offset="1" stop-color="' + tint('#b86cf5') + '"/></linearGradient></defs>' +
       ticks + '<path d="' + arc(135, 405, R) + '" class="dial-track"/>' + (f > 0.01 ? '<path d="' + arc(135, end, R) + '" class="dial-val"/>' : '') +
       '<circle cx="' + kp[0].toFixed(1) + '" cy="' + kp[1].toFixed(1) + '" r="7" class="dial-knob"/></svg>' +
       '<div class="dial-mid"><b>' + (val != null ? val : '–') + '<small>' + esc(unit) + '</small></b>' + (room != null ? '<span>Room ' + esc(room) + esc(unit) + '</span>' : '') + (mode ? '<span class="dial-mode">' + esc(mode) + '</span>' : '') + '</div>' +
@@ -1666,13 +1685,16 @@
     }
   }
   function liveOn() { return !!(window.NovaLive && NovaLive.ok() && state.assistant && state.assistant.geminiKey && state.assistant.liveVoice !== false); }
+  var beepAt = 0;
   function startListening() {
     if (!window.HubVoice || !isWall() || voiceMuted || !(state.voice && state.voice.enabled !== false)) return;
     if (!(state.voice.model && state.voice.model.ready)) { voiceStatus = { state: 'error', error: 'The speech model hasn\'t been downloaded yet.' }; renderWakeBtn(); return; }
     HubVoice.start({
       onWake: function (w) {
-        if (!(w && w.button)) wokeNow();
-        wakeUp(); chirp(); pill('listen', '', 9000); if (HubVoice.note) HubVoice.note('wake');
+        if (!(w && (w.button || w.again))) wokeNow();
+        var talkingNow = !!(window.NovaLive && NovaLive.active());
+        wakeUp(); if (!(w && w.again) && !talkingNow && Date.now() - beepAt > 2500) { beepAt = Date.now(); chirp(); } // one beep for one "Hey Nova"
+        pill('listen', '', 9000); if (HubVoice.note) HubVoice.note('wake');
         if (!liveOn() && HubVoice.note) HubVoice.note('live voice not used: ' + (!(state.assistant && state.assistant.geminiKey) ? 'no Gemini key' : state.assistant.liveVoice === false ? 'switched off in Settings' : (window.NovaLive && NovaLive.why()) || 'not available'));
         if (!liveOn() || NovaLive.active()) return;
         // Natural live conversation with Gemini; if it can't start, the older listen-then-answer path carries on.
@@ -1684,12 +1706,12 @@
           onPin: voicePin,
           onPage: openPage,
           onEnd: function () { pill(null); },
-          onFail: function (why, words) { if (words) { wokeHeard(words); return voiceCommand(words); } if (window.HubVoice && HubVoice.listenNow) HubVoice.listenNow(); }, // no need to repeat what was already said
+          onFail: function (why, words) { if (words) { wokeHeard(words); return voiceCommand(words); } if (window.HubVoice && HubVoice.listenNow) HubVoice.listenNow(true); }, // no need to repeat what was already said
         });
         if (!started && HubVoice.note) HubVoice.note('live not started');
       },
       // It sounds like her name: the orb at once, no beep yet. It goes again if it was only talk.
-      onMaybe: function (on) { var c = $('voicePill').className; if (on) { if (/hidden/.test(c)) pill('maybe', '', 4000); if (liveOn() && NovaLive.warm) NovaLive.warm(); } else if (/maybe/.test(c)) pill(null); },
+      onMaybe: function (on) { var c = $('voicePill').className; if (on) { if (/hidden/.test(c)) pill('maybe', '', 4000); if (liveOn()) NovaLive.warm(); } else { if (window.NovaLive) NovaLive.cool(); if (/maybe/.test(c)) pill(null); } },
       onCommand: function (t) { wokeHeard(t); return voiceCommand(t); },
       onNothing: function () { pill(null); speak('Sorry, I couldn\'t make that out. Say hey ' + wakeName() + ' and try again.'); },
       onState: function (st) { voiceStatus = st; renderWakeBtn(); if ($('settings').className === 'sheet' && state.setTab === 'assistant' && $('vStatus')) $('vStatus').innerHTML = voiceStatusHtml(); },
@@ -2120,7 +2142,7 @@
   function timerRingHtml(t, big) {
     var left = t.endsAt - Date.now(), total = t.seconds || 60, dash = 'cx="50" cy="50" r="44" transform="rotate(-90 50 50)" stroke-dasharray="' + RING_C.toFixed(1) + '" stroke-dashoffset="' + ringOffset(left, total) + '"';
     return '<' + (big ? 'div' : 'button') + ' class="t-ring' + (big ? ' big' : '') + (left < 10000 ? ' soon' : '') + '"' + (big ? '' : ' data-timer-open="' + esc(t.id) + '" aria-label="Show this timer"') + ' data-t-end="' + t.endsAt + '" data-t-total="' + total + '">' +
-      '<svg viewBox="0 0 100 100"><defs><linearGradient id="tg' + (big ? 'b' : '') + esc(t.id) + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5cc8ff"/><stop offset=".5" stop-color="#8b7cff"/><stop offset="1" stop-color="#c77dff"/></linearGradient></defs>' +
+      '<svg viewBox="0 0 100 100"><defs><linearGradient id="tg' + (big ? 'b' : '') + esc(t.id) + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5cc8ff"/><stop offset=".5" stop-color="' + tint('#8b7cff') + '"/><stop offset="1" stop-color="' + tint('#c77dff') + '"/></linearGradient></defs>' +
       '<circle class="tr-bg" cx="50" cy="50" r="44"></circle>' + (big ? '<circle class="tr-halo wide" ' + dash + '></circle><circle class="tr-halo" ' + dash + '></circle>' : '') +
       '<circle class="tr-fg" style="stroke:url(#tg' + (big ? 'b' : '') + esc(t.id) + ')" ' + dash + '></circle></svg>' +
       '<span class="tr-mid"><b' + (left >= 3600000 ? ' class="long"' : '') + '>' + fmtLeft(left) + '</b>' + (t.label ? '<span>' + esc(t.label) + '</span>' : '') + '</span></' + (big ? 'div' : 'button') + '>';
@@ -2484,7 +2506,7 @@
     }).join('');
     var ticks = '';
     for (i = 0; i < 36; i++) { var big = i % 9 === 0, o = P(i * 10, R), n = P(i * 10, R - (big ? 6 : i % 3 === 0 ? 4.5 : 2.5)); ticks += '<line x1="' + n[0].toFixed(1) + '" y1="' + n[1].toFixed(1) + '" x2="' + o[0].toFixed(1) + '" y2="' + o[1].toFixed(1) + '" class="wd-tick' + (big ? ' big' : '') + '"/>'; }
-    return '<div class="w-dial" data-wx="gust"><svg viewBox="-3 -3 126 126"><defs><radialGradient id="wdg" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#1b2a5e" stop-opacity=".9"/><stop offset=".75" stop-color="#241a5a" stop-opacity=".55"/><stop offset="1" stop-color="#5b4de0" stop-opacity=".35"/></radialGradient></defs>' +
+    return '<div class="w-dial" data-wx="gust"><svg viewBox="-3 -3 126 126"><defs><radialGradient id="wdg" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="' + tint('#1b2a5e') + '" stop-opacity=".9"/><stop offset=".75" stop-color="' + tint('#241a5a') + '" stop-opacity=".55"/><stop offset="1" stop-color="' + tint('#5b4de0') + '" stop-opacity=".35"/></radialGradient></defs>' +
       '<circle cx="60" cy="60" r="' + (R + 5) + '" class="wd-halo"/><circle cx="60" cy="60" r="' + R + '" class="wd-ring"/>' +
       '<circle cx="60" cy="60" r="27" class="wd-core"/>' + ticks + lab + mk +
       '<text x="60" y="64" text-anchor="middle" class="wd-spd">' + (d.wind != null ? r1(d.wind) : '–') + '</text>' +
@@ -2514,7 +2536,8 @@
       '<span class="wm-x"><b>' + esc(f.text || 'Today') + '</b>' + (f.high != null ? Math.round(f.high) + '° / ' : '') + (f.low != null ? Math.round(f.low) + '°' : '') + (f.rainChance != null ? ' · ' + f.rainChance + '% rain' : '') + '</span>' +
       (wd != null ? '<span class="wm-w"><b>' + Math.round(wd) + ' ' + esc(u.wind || '') + '</b>' + (gu != null ? 'gusts ' + Math.round(gu) : 'wind') + '</span>' : '') + '</div>';
     h += '<div class="w-grid">' +
-      '<div data-wx="rain"><b>' + r1(d.rainToday) + ' ' + esc(u.rain || '') + '</b>Rain today</div>' +
+      '<div data-wx="rain"><b>' + r1(d.rainToday) + '<small>' + esc(u.rain || '') + '</small></b>Rain today</div>' +
+      '<div data-wx="gust"><b>' + (d.gustTop != null ? Math.round(d.gustTop) + '<small>' + esc(u.wind || '') + '</small>' : '–') + '</b>Top gust</div>' +
       '<div data-wx="hum"><b>' + (d.humidity != null ? Math.round(d.humidity) + '%' : '–') + '</b>Humidity</div>' +
       '</div>' + (w.error && d.backup ? '<div class="w-old">' + (d.live ? 'Forecast' : 'Weather') + ' for your area. Your station needs a look in Settings.</div>' : w.error && old > 45 * 60000 ? '<div class="w-old">Last reading ' + esc(ago(Date.parse(d.at))) + '</div>' : '');
     el.innerHTML = h;
@@ -4455,13 +4478,11 @@
     } else {
       h += how('phoneset', 'Set up a phone', 'Install the latest Home app on the phone, open the hub in it, then Settings ⚙ → More → Your phone → <b>Turn on for this phone</b>.');
     }
-    h += how('family', 'Family map: where everyone is', 'Google Maps\' own location sharing, on the hub. Swipe up on the home screen and tap <b>Family</b>, or make it a widget.<div class="row"><button class="btn" data-family-help>How to set it up</button></div>');
     var sc = (state.automation && state.automation.scenes) || [], picked = P.widget || sc.slice(0, 4).map(function (x) { return x.id; });
     h += how('phonewidget', 'Scenes widget for your phone', '<div class="sub">Long-press your phone\'s home screen → Widgets → <b>Home scenes</b>. Tick up to four scenes for it' + (P.widget ? '' : ' (until you choose, it shows the first four)') + '.</div>' +
       (sc.length ? sc.map(function (x) { return '<label class="check-inline"><input type="checkbox" data-phone-widget="' + esc(x.id) + '"' + (picked.indexOf(x.id) >= 0 ? ' checked' : '') + '> ' + esc(x.name) + '</label>'; }).join('') : '<div class="muted small">No scenes yet: make one with the clock button at the top.</div>'));
     return h;
   }
-  $('setBody').addEventListener('click', function (e) { if (e.target.closest('[data-family-help]')) { closeSheets(); window.HubApps.familyMap(true); } });
   $('setBody').addEventListener('change', function (e) {
     var t = e.target;
     if (t.hasAttribute && t.hasAttribute('data-phone-widget')) {
@@ -4675,6 +4696,7 @@
   var INFO = { calendar: 1, weather: 1, clock: 1, shopping: 1, mail: 1 };
   function wStyle(w) { var st = w.style || {}; return { bg: st.bg || '#2a1450', opacity: st.opacity == null ? 1 : st.opacity, text: st.text || 'm', label: st.label !== false, icon: st.icon !== false, glow: st.glow !== false, round: st.round || 'md' }; }
   function wColors(st, on) {
+    if (st.bg === '#2a1450') st = Object.assign({}, st, { bg: tint(st.bg) }); // the standard one goes with the theme
     var n = parseInt(st.bg.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255, lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
     var lift = function (c) { return Math.min(255, Math.round(c + (255 - c) * 0.45)); };
     var br = on ? function (c) { return Math.min(255, Math.round(c + (255 - c) * 0.22)); } : function (c) { return c; };
@@ -5187,16 +5209,18 @@
         var P = state.photos, n = P.albums.reduce(function (t, a) { return t + (a.count || 0); }, 0);
         h += '<h3>Photos</h3><div class="sub">' + (n ? n + ' photos' + (P.syncing ? ', and more on the way…' : '') : 'No photos yet.') + '</div>' +
           '<label class="block">Change photo every<select id="photoSecs">' + [[10, '10 seconds'], [20, '20 seconds'], [30, '30 seconds'], [60, 'minute'], [300, '5 minutes']].map(function (x) { return opt(x[0], x[1], P.seconds); }).join('') + '</select></label>' +
-          '<label class="block">Add a Google Photos album</label><div class="shop-add"><input id="albumLink" placeholder="Paste the album\'s link here" inputmode="url" autocomplete="off" autocapitalize="off"><button class="btn primary" data-photo-add>Add album</button></div>' +
-          '<div class="sub">The whole album comes in, and new photos you put in it follow. In Google Photos: open the album → Share → Create link → Copy link.</div>' +
-          P.albums.map(function (a) { return '<div class="sub"><b>' + esc(a.title) + '</b>: ' + (a.error ? '<span class="warn">' + esc(a.error) + '</span>' : a.count + (a.total > a.count ? ' of ' + a.total : '') + ' photos' + shownOf(a.id)) + '</div>'; }).join('') +
+          P.albums.filter(function (a) { return a.error; }).map(function (a) { return '<div class="sub warn">' + esc(a.title) + ': ' + esc(a.error) + '</div>'; }).join('') +
           (P.albums.some(function (a) { return !/^local:/.test(a.url); }) ? '<div class="row"><button class="btn" data-photo-check' + (P.syncing ? ' disabled' : '') + '>' + (P.syncing ? 'Checking…' : 'Check for new photos now') + '</button></div>' : '') +
           // the wall tablet has no photos of its own worth picking one by one; a phone does
           (onTablet() ? '' : '<div class="row"><button class="btn" data-photo-upload>Add photos from this device</button><span id="photoUpStatus" class="muted small">' + esc(state.photoUpMsg || '') + '</span><input id="photoFiles" type="file" accept="image/*" multiple class="hidden"></div>');
+        h += '<h3>Colour theme</h3><div class="sub">For every screen that shows the hub.</div><div class="looks">' + HubLooks.list.map(function (k) {
+          var c = function (x) { return HubLooks.tint(x, k.id); };
+          return '<button data-look="' + k.id + '" class="' + ((s.look || 'purple') === k.id ? 'sel' : '') + '"><i style="background:linear-gradient(135deg,' + c('#8b7cff') + ',' + c('#5b4de0') + ' 45%,' + c('#1d2258') + ' 46%,' + c('#0b0f30') + ')"></i>' + esc(k.name) + '</button>';
+        }).join('') + '</div>';
         h += '<h3>Night mode and look</h3><div class="sub" id="nightLine">' + nightText() + '</div><div class="field-grid">' +
           '<label>Dim the screen at night<select id="dimLevel">' + opt(0, 'Off (stay bright)', s.dimLevel) + opt(0.5, 'A little', s.dimLevel) + opt(0.75, 'Quite dark', s.dimLevel) + opt(0.9, 'Very dark', s.dimLevel) + '</select></label>' +
           '<label>Night starts<input id="dimStart" type="time" value="' + esc(s.dimStart || '22:00') + '"></label><label>and ends<input id="dimEnd" type="time" value="' + esc(s.dimEnd || '07:00') + '"></label>' +
-          '<label>Colours<select id="theme">' + opt('dark', 'Dark with blue glow (like Jessups HQ)', s.theme || 'dark') + opt('auto', 'Light by day, dark at night', s.theme) + opt('light', 'Always light', s.theme) + '</select></label>' +
+          '<label>Light or dark<select id="theme">' + opt('dark', 'Always dark', s.theme || 'dark') + opt('auto', 'Light by day, dark at night', s.theme) + opt('light', 'Always light', s.theme) + '</select></label>' +
           '</div><div class="row"><button class="btn" data-try-night>See how it looks</button></div>' +
           '<label class="block">Box transparency (boxes and cards over the photo)<input id="boxOpacity" type="range" min="20" max="100" step="5" value="' + esc(s.boxOpacity != null ? s.boxOpacity : 70) + '"><span class="muted small">Left = see-through, right = solid</span></label>' +
           '<div class="row"><button class="btn primary autosave" data-save-general>Save</button></div>';
@@ -5392,6 +5416,11 @@
   }
 
   function fail(er) { toast(er.message, true); }
+  $('setBody').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-look]'); if (!b) return;
+    var was = state.settings.look; state.settings.look = b.getAttribute('data-look'); applyLook(); renderSettings();
+    api('POST', '/api/settings', { look: state.settings.look }).then(function () { applyLook(true); }, function (er) { state.settings.look = was; applyLook(true); renderSettings(); fail(er); });
+  });
   function saveGeneral() {
     var body = {};
     if ($('dimStart')) { body.dimStart = $('dimStart').value; body.dimEnd = $('dimEnd').value; body.dimLevel = Number($('dimLevel').value); body.theme = $('theme').value; if ($('boxOpacity')) body.boxOpacity = Number($('boxOpacity').value); }
@@ -5444,10 +5473,6 @@
     }
     if (b.hasAttribute('data-photo-upload')) return $('photoFiles').click();
     if (b.hasAttribute('data-photo-check')) { b.disabled = true; b.textContent = 'Checking…'; return api('POST', '/api/photos/sync', {}).then(null, fail); }
-    if (b.hasAttribute('data-photo-add')) {
-      b.disabled = true;
-      return api('POST', '/api/photos/add', { url: $('albumLink').value }).then(function (r) { state.photos = r; renderSettings(); toast('Album added. Its photos are loading.'); }, function (er) { b.disabled = false; fail(er); });
-    }
     if ((v = b.getAttribute('data-photo-rm'))) {
       if (!confirm('Stop showing this album?')) return;
       return api('POST', '/api/photos/remove', { id: v }).then(function (r) { state.photos = r; renderSettings(); }, fail);
@@ -5702,7 +5727,6 @@
     }
   });
   $('setBody').addEventListener('keydown', function (e) {
-    if (e.target.id === 'albumLink' && e.keyCode === 13) $('setBody').querySelector('[data-photo-add]').click();
     if (e.target.id === 'aiKey' && e.keyCode === 13) $('setBody').querySelector('[data-ai-save]').click();
     if (e.target.id === 'vTry' && e.keyCode === 13) $('setBody').querySelector('[data-voice-try]').click();
   });
@@ -5716,7 +5740,7 @@
       s.devices.forEach(function (d) { state.devices[d.id] = d; });
       state.phone = s.phone || null;
       state.rules = s.rules || []; state.notes = s.notes || []; state.lists = s.lists || []; renderNotes();
-      state.dropWaiting = s.dropWaiting || 0; state.timers = s.timers || []; state.reminders = s.reminders || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.scanSeenAt = Date.now(); state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
+      setTimeout(function () { applyLook(true); }, 0); state.dropWaiting = s.dropWaiting || 0; state.timers = s.timers || []; state.reminders = s.reminders || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.scanSeenAt = Date.now(); state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {}; state.twinklyOthers = s.twinklyOthers || []; state.treeStatus = s.treeStatus || null;
       state.security = s.security || { pin: false };
       heldCards(); s.devices.forEach(musicCard);
@@ -5781,7 +5805,7 @@
     on(es, 'relief', function () { if (Date.now() - lastTouch > 60000 && !doorbellOpen() && !state.sending) location.reload(); });
     on(es, 'scan', function (s) { state.scan = s; if (state.sheetMode === 'camfind') camFindHtml(); state.scanSeenAt = Date.now(); renderScan(); if (!s.running) queueRender(); });
     on(es, 'accounts', function (a) { state.accounts = a; if (state.page === 'cameras') renderWall(); if (settingsShow('devices') || settingsShow('more')) renderSettings(); });
-    on(es, 'settings', function (s) { state.settings = s.settings; state.rooms = s.rooms; queueRender(); tick(); });
+    on(es, 'settings', function (s) { state.settings = s.settings; state.rooms = s.rooms; applyLook(true); queueRender(); tick(); });
     on(es, 'automation', function (a) {
       state.automation = a; if (state.page === 'home') renderScenes();
       if (state.sheetMode === 'automation' && $('sheet').className === 'sheet' && !state.autoEdit) renderAutomation();

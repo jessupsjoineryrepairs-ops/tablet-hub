@@ -201,3 +201,18 @@ test('wake: while idle only the small listener works, and the line to the cloud 
   h.final('hey nova', 0.95); await settle(); h.block(0.2); assert.strictEqual(big.got, had + 1, 'and both once she is awake');
   const alone = await listener(2, '', false); assert.ok(alone.recs[0].got >= 20, 'no cloud: it does all the work');
 });
+
+test('wake: one beep: the slower way of noticing coming back after she is awake doesn\'t wake her again', async () => {
+  const h = await listener(2, 'hey nova'); h.slow = 900; // live voice has the microphone from the first wake on
+  for (let i = 0; i < 6; i++) h.block(0.2);
+  h.partial('hey nova'); h.partial('hey nova'); for (let i = 0; i < 4; i++) h.block(0.0005);
+  h.final('hey nova', 0.95);
+  await new Promise((r) => setTimeout(r, 750)); assert.strictEqual(h.wakes.length, 1, 'the tablet was sure');
+  await new Promise((r) => setTimeout(r, 400)); assert.ok(h.calls >= 2); assert.strictEqual(h.wakes.length, 1);
+});
+
+test('wake: the rest of one long sentence isn\'t a second call', async () => {
+  const h = await listener(2, 'hey nova', true, false), now = Date.now;
+  h.final('hey nova', 0.95); await settle(); assert.strictEqual(h.wakes.length, 1);
+  try { Date.now = () => now() + 2500; h.partial('hey nova [unk]'); h.partial('hey nova [unk]'); await settle(); assert.strictEqual(h.wakes.length, 1); } finally { Date.now = now; }
+});
