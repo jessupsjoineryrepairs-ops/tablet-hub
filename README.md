@@ -121,7 +121,7 @@ Do these in order. Steps 1–8 take about half an hour, most of it waiting for d
    1. Open **Chrome**, go to `localhost:8080`. When it asks to use the **microphone**, tap **Allow** (if it doesn't ask:
       tap the icon left of the address → Permissions → Microphone → Allow).
    2. Chrome ⋮ menu → **Add to Home screen** (or **Install app**) → Add. Open the hub from that icon from now on: it runs
-      full-screen, without the address bar.
+      full-screen, without the address bar or Android's buttons. (An icon made before the end of 2026: remove it and add it again.)
    3. Tap the screen once after it opens: Chrome only plays the doorbell chime and spoken replies after a touch.
    4. **Keep the screen on:** the hub keeps the screen awake by itself while it's showing in Chrome. As a backup (and
       for when Chrome isn't open), Samsung's screen timeout has no "Never", so: Settings → About tablet → Software information → tap **Build number** 7 times
