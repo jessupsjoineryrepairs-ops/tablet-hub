@@ -1344,7 +1344,7 @@ async function remoteCommit(branch) {
   return m[1];
 }
 let seenRemote = null, seenRemoteSince = 0;
-const UPDATE_QUIET_MS = Number(process.env.HUB_UPDATE_QUIET_MS != null ? process.env.HUB_UPDATE_QUIET_MS : 120000);
+const UPDATE_QUIET_MS = Number(process.env.HUB_UPDATE_QUIET_MS != null ? process.env.HUB_UPDATE_QUIET_MS : 30000);
 function quietEnough() { return Date.now() - seenRemoteSince >= UPDATE_QUIET_MS; }
 async function updateAvailable() {
   const local = localCommit();
@@ -1372,7 +1372,7 @@ if (AUTO_UPDATE_MS > 0 && !BOOT_CHECK) {
       if (yes) pace.saw();
       if (yes && UPD.behindSince == null) UPD.behindSince = Date.now();
       updNextAt = Date.now() + pace.wait() - 1000; // a second early, so a 30-second wait lands on the next tick
-      // A burst of merges should cause one restart: wait until main has stayed the same for two minutes.
+      // A burst of merges should cause one restart: wait until main has stayed the same for half a minute.
       if (yes && quietEnough()) selfUpdate((r) => { if (!r.ok) console.warn('[update] ' + r.error); });
     } catch (e) { updFailures++; UPD.checkedAt = Date.now(); UPD.checkOk = false; UPD.error = e.message; updNextAt = Date.now() + Math.min(600000, 30000 * Math.pow(2, updFailures)); } // back off: 1 min, 2, 4 … up to 10
   }, AUTO_UPDATE_MS);

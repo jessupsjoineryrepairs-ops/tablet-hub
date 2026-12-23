@@ -457,7 +457,7 @@ Without a key, everything above stays free.
 
 The hub checks GitHub every 10 seconds (one small web request, no extra programs). Changes to the screens (anything
 under `public/`) go live straight away with no restart: open screens refresh themselves. Changes to the hub's own code
-restart it in about a second. You can also use Settings ⚙ → **More** → Check for updates now.
+restart it in about a second. You can also use Settings ⚙ → **Update now** (at the top).
 
 ## Keeping it running (one-time Android settings)
 

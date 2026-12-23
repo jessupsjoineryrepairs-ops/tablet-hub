@@ -2031,3 +2031,6 @@ body.night .ls-open small { color: #b9b0ff; }
 .tvs .drow + .drow { border-top: 1px solid var(--line); }
 #lightsBody .lq-row { padding: 4px 0; } .lights-top { padding-bottom: 4px; }
 @media (min-width: 901px) { .rs-main .dtable .tvs { grid-row: span 2; display: flex; flex-direction: column; justify-content: center; } .tvs .drow { flex: 1; } .has-hero .rs-main .tvs-t { display: none; } .has-hero .rs-main .tvs { border-right: 1px solid var(--line); } }
+
+/* Update now: at the top of Settings, beside the close button. */
+#settings #updNow { position: absolute; top: calc(12px + var(--sat, 0px)); right: 78px; margin: 0; min-height: 46px; padding: 0 18px; font-size: 15px; }

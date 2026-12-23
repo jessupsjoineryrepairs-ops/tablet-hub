@@ -4614,6 +4614,14 @@
     renderSettings();
   }
   $('settingsBtn').addEventListener('click', function () { openSettings(); });
+  // At the top of Settings, whichever page of it is open.
+  $('updNow').addEventListener('click', function () {
+    var b = this; b.disabled = true; b.textContent = 'Updating…';
+    api('POST', '/api/update').then(function (r) {
+      if (r.changed && !r.screensOnly) { closeSheets(); return waitForHub(); }
+      toast(r.changed ? 'Updated.' : 'Already up to date');
+    }, function (e) { toast(e.message, true); }).then(function () { b.disabled = false; b.textContent = 'Update now'; updLine(); });
+  });
   $('setTabs').addEventListener('click', function (e) {
     var b = e.target.closest('[data-settab]');
     if (b) { state.setTab = b.getAttribute('data-settab'); renderSettings(); $('setBody').scrollTop = 0; }
@@ -4889,7 +4897,6 @@
         (onTablet() && (!appVolume() || !HubApp.hasCamera) ? '<h3>Home app</h3><div class="sub">' + (window.HubApp ? 'A newer Home app is ready. It adds the volume button and the tablet\'s camera.' : 'Shows the real YouTube, Spotify and more in a window on top of the hub, and lets the volume button work.') +
           ' Unpin the hub first, then tap Install, and Install again on the Android screen.</div><div class="row"><button class="btn primary" data-homeapp>' + (window.HubApp ? 'Update' : 'Install') + ' the Home app</button></div><div id="homeAppSay" class="sub"></div>' : '') +
         '<h3>This hub</h3><label class="check-inline' + (s.autoUpdate !== false ? ' adv' : '') + '"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
-        '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
         '<p id="updLine" class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>' +
         (sc.localIp ? '<div class="set-row"><div><b>On your phone at home</b><div class="muted">http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</div></div></div>' +
           '<div class="set-row"><div><b>Bedroom tablet</b><div class="muted">http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '/bedroom</div></div></div>' : '');
@@ -5183,13 +5190,6 @@
         if (r.state === 'working' && --tries > 0) setTimeout(function () { api('GET', '/api/hubapp/install').then(ha, hx); }, 1500); else b.disabled = false;
       }, hx = function (er) { b.disabled = false; if ($('homeAppSay')) $('homeAppSay').textContent = er.message; };
       return api('POST', '/api/hubapp/install', {}).then(ha, hx);
-    }
-    if (b.hasAttribute('data-update')) {
-      b.disabled = true; b.textContent = 'Checking…';
-      return api('POST', '/api/update').then(function (r) {
-        if (r.changed && !r.screensOnly) { closeSheets(); return waitForHub(); }
-        toast(r.changed ? 'Updated.' : 'Already up to date');
-      }, fail).then(function () { b.disabled = false; b.textContent = 'Check for updates'; updLine(); });
     }
   });
   // After an update the hub restarts for a few seconds: show a calm message and reload by itself once it answers again,
