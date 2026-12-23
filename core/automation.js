@@ -94,6 +94,15 @@ class Automation extends EventEmitter {
     return scene;
   }
 
+  // Whether a scene has a button on the home page. It stays a scene either way: schedules, widgets and Nova still run it.
+  sceneOnHome(id, show) {
+    const scene = this.scene(id);
+    if (!scene) throw new Error('No such scene');
+    scene.home = !!show;
+    this._changed();
+    return scene;
+  }
+
   // Turn how devices are right now into scene steps.
   capture(deviceIds) {
     const steps = [];

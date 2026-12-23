@@ -33,6 +33,9 @@ function steps(d) {
 
 function setUp(store, registry, automation) {
   const db = store.load();
+  // They run by themselves, so no buttons on the home page, unless someone ticks them in Settings.
+  const quiet = () => [NAME, NAME + ' off'].forEach((n) => { const s = automation.scene(n); if (s && s.home === undefined) automation.sceneOnHome(s.id, false); });
+  quiet();
   if (db.settings.christmasV1) return null;
   const found = lights(db, registry.list());
   if (!found.length) return null; // looked for again at the next start
@@ -41,6 +44,7 @@ function setUp(store, registry, automation) {
   const off = automation.saveScene({ name: NAME + ' off', actions: found.map((d) => ({ deviceId: d.id, action: 'power', value: false })) });
   automation.saveSchedule({ name: NAME + ' on', time: '18:00', days, sceneId: scene.id });
   automation.saveSchedule({ name: NAME + ' off', time: '23:00', days, sceneId: off.id });
+  quiet();
   db.settings.christmasV1 = true;
   store.save();
   console.log('[christmas] scene made for ' + found.map((d) => d.name).join(', '));
