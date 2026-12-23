@@ -7,7 +7,7 @@ const { refused } = require('../core/live');
 
 process.env.HUB_ARLO_CODE_MS = '20';
 test('Arlo: signed out, the hub signs itself back in, and keeps trying', { timeout: 20000 }, async (t) => {
-  let good = 'token-1', logins = 0, down = false, trusted = false; const auths = [];
+  let good = 'token-1', logins = 0, codes = 0, down = false, trusted = false; const auths = [];
   const srv = http.createServer((q, r) => {
     let b = ''; q.on('data', (d) => { b += d; }); q.on('end', () => {
       const p = q.url.split('?')[0], out = (c, j, h) => { r.writeHead(c, Object.assign({ 'Content-Type': 'application/json' }, h)); r.end(JSON.stringify(j)); }, ok = (data, h) => out(200, { meta: { code: 200 }, success: true, data }, h);
@@ -18,7 +18,7 @@ test('Arlo: signed out, the hub signs itself back in, and keeps trying', { timeo
       }
       if (p === '/api/getFactorId') { trusted = /trust=yes/.test(q.headers.cookie || ''); return trusted ? ok({ factorId: 'F9' }) : out(200, { meta: { code: 400, message: 'not trusted' } }); }
       if (p === '/api/getFactors') return ok({ items: [{ factorId: 'F1', factorType: 'EMAIL' }] });
-      if (p === '/api/startAuth') return trusted ? ok({ accessToken: { token: good, userId: 'U1' } }) : ok({ factorAuthCode: 'FAC' });
+      if (p === '/api/startAuth') return trusted ? ok({ accessToken: { token: good, userId: 'U1' } }) : (codes++, ok({ factorAuthCode: 'FAC' }));
       if (p === '/api/finishAuth') return ok({ token: good, userId: 'U1', browserAuthCode: 'B' }, { 'Set-Cookie': ['trust=yes; Max-Age=99999; Path=/', 'old=1; Max-Age=0'] });
       if (p === '/hmsweb/v2/users/devices') return q.headers.authorization === good ? ok([{ deviceId: 'C1', deviceType: 'camera', deviceName: 'Garage' }]) : out(401, { success: false });
       if (p === '/hmsweb/users/library') return ok([]);
@@ -88,6 +88,21 @@ test('Arlo: signed out, the hub signs itself back in, and keeps trying', { timeo
   arlo._test.reset(); down = true; await assert.rejects(arlo.testSignIn()); down = false;
   assert.strictEqual(store.load().arlo.token, 'token-5');
 
+  // Routine renewal of a sign-in that still works: if Arlo doesn't know the tablet, no code is asked for and the sign-in is kept.
+  arlo._test.reset(); store.load().arlo.cookies = {}; const asked = codes;
+  store.load().arlo.tokenAt = Date.now() - 6 * 3600e3; good = 'token-5';
+  await reg.refresh(dev, true);
+  assert.strictEqual(codes, asked, 'no email'); assert.strictEqual(store.load().arlo.token, 'token-5'); assert.strictEqual(dev.online, true);
+  // Really signed out: one code. If that can't be read, no more emails that day, not even after a restart.
+  arlo._test.reset(); store.load().arlo.token = null; arlo.fetchCode = async () => null;
+  await reg.refresh(dev, true); assert.strictEqual(codes, asked + 1);
+  const when = store.load().arlo.codeAt; arlo._test.reset(); store.load().arlo.codeAt = when;
+  await reg.refresh(dev, true); await reg.refresh(dev, true); assert.strictEqual(codes, asked + 1, 'still one');
+  assert.match(arlo.signInNote().fail, /type the code once/);
+  // Typing it once by hand: Arlo knows the tablet again, and the old code isn't used twice.
+  await arlo.login({ email: 'me@example.com', password: 'pw' }); await arlo.verify('123456');
+  assert.strictEqual(arlo.signInNote().trusted, true); assert.strictEqual(store.load().arlo.browserAuthCode, null);
+
   // The tablet restarts, and Arlo signed it out meanwhile: a fresh start gets back in with no code.
   good = 'token-6'; store.flush();
   const kid = await new Promise((ok) => require('child_process').execFile(process.execPath, ['-e', `
@@ -105,4 +120,26 @@ test('a numbered video piece is not a wrong password', () => {
   assert.ok(!refused("[hls @ 0x1] Opening '/data/live/arlo-db1/sub/seg401.ts' for writing"));
   assert.ok(refused('[rtsp @ 0x1] method DESCRIBE failed: 401 Unauthorized'));
   assert.ok(refused('Server returned 401 Unauthorized (authorization failed)'));
+});
+
+test('light bars without a white setting can still be dimmed', () => {
+  const { toDevice, commandsFor, stateFrom } = require('../adapters/tuya')._test;
+  const bar = { id: 'b1', name: 'Light bar', category: 'dd', status: [{ code: 'switch_led', value: true }, { code: 'work_mode', value: 'scene' }, { code: 'colour_data', value: '{"h":120,"s":1000,"v":400}' }] };
+  const d = toDevice({ id: 'tuya-account' }, bar);
+  assert.deepStrictEqual(d.caps, ['onoff', 'brightness', 'color']); assert.strictEqual(d.state.brightness, 40);
+  const c = commandsFor(bar.status, 'brightness', 80, bar);
+  assert.deepStrictEqual(c.map((x) => x.code), ['work_mode', 'colour_data']); assert.deepStrictEqual(JSON.parse(c[1].value), { h: 120, s: 1000, v: 800 });
+  assert.strictEqual(stateFrom(Object.assign({}, bar, { status: [{ code: 'switch_led', value: false }] })).on, false);
+});
+
+test('a light switched off right after dimming stays off, and a slide reads the light back once', { timeout: 9000 }, async () => {
+  const { Registry } = require('../core/registry');
+  const lamp = { on: true, brightness: 10 }, got = []; let reads = 0;
+  const ad = { name: 'x', async refresh(d) { reads++; d.state = Object.assign({}, lamp); }, async action(d, a, v) { got.push(a + v); if (a === 'power') lamp.on = v; else lamp.on = true; } }; // it never takes the brightness
+  const reg = new Registry({ x: ad }); reg.upsert({ id: 'l', adapter: 'x', kind: 'light', name: 'L', caps: ['onoff', 'brightness'] });
+  for (const v of [20, 40, 60, 80]) await reg.action('l', 'brightness', v);
+  assert.strictEqual(reads, 0);
+  await reg.action('l', 'power', false);
+  await new Promise((r) => setTimeout(r, 3200));
+  assert.strictEqual(lamp.on, false, got.join()); assert.ok(reads <= 2, 'reads ' + reads);
 });

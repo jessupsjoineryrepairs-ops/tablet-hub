@@ -54,7 +54,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -710,6 +710,23 @@ const server = http.createServer(async (req, res) => {
         const r = await registry.action(decodeURIComponent(m[1]), String(body.action || ''), body.value);
         return send(res, 200, r);
       } catch (e) {
+        return send(res, 400, { ok: false, error: e.message });
+      }
+    }
+
+    // A camera the search didn't find: added by the address the Tapo app shows.
+    if (p === '/api/cameras/add' && req.method === 'POST') {
+      if (security.ADMIN_ACTIONS.indexOf('credentials') >= 0 && !security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true });
+      const body = await readBody(req), ip = String(body.ip || '').trim();
+      if (!/^(192\.168|10\.\d{1,3}|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}$/.test(ip) && !(process.env.HUB_DISCOVERY_TARGET && ip === '127.0.0.1')) return send(res, 400, { ok: false, error: 'That isn\'t an address on your Wi-Fi. It looks like 192.168.4.50.' });
+      const had = registry.list().find((d) => d.adapter === 'camera' && d.ip === ip);
+      const dev = had || registry.upsert({ id: 'camera-' + ip.replace(/\./g, '-'), adapter: 'camera', kind: 'camera', ip, name: 'Tapo camera', caps: ['snapshot'], info: { model: 'Tapo camera' } });
+      try {
+        await registry.action(dev.id, 'credentials', { username: body.username, password: body.password });
+        await registry.action(dev.id, 'hide', false);
+        return send(res, 200, { ok: true, id: dev.id });
+      } catch (e) {
+        if (!had) await registry.action(dev.id, 'forget').catch(() => {});
         return send(res, 400, { ok: false, error: e.message });
       }
     }

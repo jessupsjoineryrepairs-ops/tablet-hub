@@ -302,6 +302,8 @@ class Registry extends EventEmitter {
         this.emit('change', dev);
         throw new Error(dev.error);
       }
+      if (action === 'power') { clearTimeout(dev._wantT); dev._want = null; } // switched off just after dimming: checking the dimming must not bring it back on
+      if (action === 'color' && dev.state) dev.state = Object.assign({}, dev.state, { on: true, color: String(value) });
       if (action === 'power') (this.switchedAt = this.switchedAt || {})[id] = Date.now(); // (a schedule trying again gives way to whoever came after it)
       // Pairing can add child devices (e.g. Hue lights).
       if (result && Array.isArray(result.children)) for (const c of result.children) this.upsert(c);
@@ -314,7 +316,10 @@ class Registry extends EventEmitter {
       if (!(result && result.skipRefresh)) {
         const target = dev.parentId ? this.devices.get(dev.parentId) || dev : dev;
         // A child (e.g. a Hue light) gets its new state through its parent's refresh.
-        if (action === 'brightness' || (result && result.refreshLater)) setTimeout(() => { this.refresh(target, true).then(() => this.emit('change', dev), () => {}); }, 400);
+        // Once, after the last of them: a finger on a slider mustn't wait for the light to be read back in between.
+        if (action === 'power') clearTimeout(dev._readT);
+        const first = action === 'color' && !dev._seen; if (action === 'color') dev._seen = true; // a light just set up still has to tell its name
+        if (action === 'brightness' || (action === 'color' && !first) || (result && result.refreshLater)) { clearTimeout(dev._readT); dev._readT = setTimeout(() => { this.refresh(target, true).then(() => this.emit('change', dev), () => {}); }, 400); }
         else await this.refresh(target, true);
       }
       this._persist(dev);

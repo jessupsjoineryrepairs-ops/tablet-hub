@@ -154,6 +154,7 @@ module.exports = {
   async action(dev, action, value) {
     if (action === 'credentials') {
       const v = value || {};
+      if (!v.url && !await net.tcpOpen(dev.ip, 554, 2500) && !await net.tcpOpen(dev.ip, 80, 1500)) throw new Error('The camera at ' + dev.ip + ' isn\'t letting the hub in. In the Tapo app, make a Camera Account (camera → ⚙ → Advanced Settings) and turn on Third-Party Compatibility (Me → Tapo Lab). A battery Tapo camera can\'t do this.');
       const list = v.url ? [v.url] : candidates(dev.ip, v.username, v.password);
       let lastErr = null;
       let noFfmpeg = null;

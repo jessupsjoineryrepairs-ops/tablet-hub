@@ -86,7 +86,7 @@ const specs = new Map(); // light id -> { category, values: { code: range }, at 
 const specOf = (sp, code) => (sp && sp.values && sp.values[code]) || null;
 const big = (sp) => !!(sp && sp.category === 'dd');
 function brightSpec(m, sp) {
-  const code = ['bright_value_v2', 'bright_value'].find((k) => has(m, k));
+  const code = ['bright_value_v2', 'bright_value'].find((k) => has(m, k) || specOf(sp, k));
   if (!code) return null;
   const v = specOf(sp, code);
   if (v && v.max > 0) return { code, min: v.min || 0, max: v.max };
@@ -151,7 +151,7 @@ function stateFrom(dev) {
   const b = brightSpec(m, sp);
   if (b && m[b.code] != null) st.brightness = clamp(Math.round(((m[b.code] - b.min) / (b.max - b.min)) * 99) + 1, 1, 100);
   const c = colourSpec(m, sp);
-  if (c && m.work_mode === 'colour' && m[c.code]) {
+  if (c && (m.work_mode === 'colour' || !b) && m[c.code]) { // light bars with no white: their brightness is always the colour's
     const v = typeof m[c.code] === 'string' ? safeJson(m[c.code]) : m[c.code];
     if (v && v.h != null) { const rgb = hsvToRgb(v.h, v.s / c.sMax, 1); st.color = rgbToHex(rgb.r, rgb.g, rgb.b); }
     if (v && v.v != null) st.brightness = clamp(Math.round((v.v / c.vMax) * 100), 1, 100); // a colour has its own brightness
@@ -163,7 +163,7 @@ function toDevice(bridge, dev) {
   const sp = specs.get(dev.id) || dev;
   const m = statusMap(dev.status);
   const caps = ['onoff'];
-  if (brightSpec(m, sp)) caps.push('brightness');
+  if (brightSpec(m, sp) || colourSpec(m, sp)) caps.push('brightness');
   if (colourSpec(m, sp)) caps.push('color');
   return {
     id: 'tuya-' + dev.id, adapter: 'tuya', kind: 'light', parentId: bridge.id, room: DEFAULT_ROOM,
@@ -182,13 +182,13 @@ function commandsFor(status, action, value, sp) {
   }
   if (action === 'brightness') {
     const b = brightSpec(m, sp);
-    if (!b) throw new Error('This light has no dimmer');
+    if (!b && !colourSpec(m, sp)) throw new Error('This light has no dimmer');
     const pct = clamp(Math.round(Number(value)), 1, 100);
     const out = [];
-    if (m.work_mode === 'colour' && colourSpec(m, sp)) { // in colour mode brightness is the colour's "value"
+    if ((m.work_mode === 'colour' || !b) && colourSpec(m, sp)) { // in colour mode brightness is the colour's "value"
       const c = colourSpec(m, sp);
       const cur = (typeof m[c.code] === 'string' ? safeJson(m[c.code]) : m[c.code]) || { h: 0, s: c.sMax };
-      return [{ code: c.code, value: JSON.stringify({ h: cur.h, s: cur.s, v: Math.max(Math.round(c.vMax * 0.01), Math.round((pct / 100) * c.vMax)) }) }];
+      return (m.work_mode && m.work_mode !== 'colour' ? [{ code: 'work_mode', value: 'colour' }] : []).concat([{ code: c.code, value: JSON.stringify({ h: cur.h, s: cur.s, v: Math.max(Math.round(c.vMax * 0.01), Math.round((pct / 100) * c.vMax)) }) }]);
     }
     out.push({ code: b.code, value: Math.round(b.min + ((pct - 1) / 99) * (b.max - b.min)) });
     return out;

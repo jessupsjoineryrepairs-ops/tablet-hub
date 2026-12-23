@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- The wall tablet in Chrome: the hub runs inside this page, so when the hub reloads itself after an update, full screen stays on
+     (Android's bars come back whenever the page that is full screen goes away). index.html sends the tablet here. -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#060919">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<title>Home</title>
+<style>html, body { margin: 0; height: 100%; background: #060919; overflow: hidden; } iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }</style>
+</head>
+<body>
+<script>
+  var f = document.createElement('iframe');
+  f.allow = 'microphone; camera; autoplay; fullscreen; geolocation; screen-wake-lock; clipboard-write; encrypted-media';
+  f.src = '/' + (location.search || '');
+  document.body.appendChild(f);
+  // If the hub was down just when it reloaded, the frame is left on an error page: bring it back.
+  setInterval(function () {
+    var ok = false; try { ok = !!f.contentWindow.document.getElementById('time'); } catch (e) { /* an error page */ }
+    if (!ok) fetch('/api/build', { cache: 'no-store' }).then(function (r) { if (r.ok) f.src = '/?back=' + Date.now(); }, function () {});
+  }, 10000);
+</script>
+</body>
+</html>
