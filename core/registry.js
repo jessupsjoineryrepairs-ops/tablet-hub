@@ -156,7 +156,19 @@ class Registry extends EventEmitter {
 
   // A TV with Google Cast built in answers twice: as itself (with a remote) and as a cast player (volume only). Resolves the TV's id
   // when this is that second copy, so it's only shown once. Matched by address, or by the same name in the same room (Wi-Fi and cable).
+  // A Google speaker or display found two ways (by its own id and by its address) gets two ids: same address and port, or same name and
+  // room. One is shown: the one that answers. A speaker group lives on another port, and stays.
+  castTwin(dev) {
+    const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''), group = (d) => /group/i.test((d.info && d.info.model) || '') || (d.port && d.port !== 8009);
+    if (dev.adapter !== 'chromecast' || group(dev)) return null;
+    const same = Array.from(this.devices.values()).filter((d) => d === dev || (d.adapter === 'chromecast' && !d.hidden && !group(d) &&
+      ((d.ip && d.ip === dev.ip) || (norm(d.name) && norm(d.name) === norm(dev.name) && (!d.room || !dev.room || d.room === dev.room)))));
+    const best = same.sort((a, b) => (b.online !== false) - (a.online !== false) || !!b.room - !!a.room || b.id.length - a.id.length || (a.id < b.id ? -1 : 1))[0];
+    return best === dev ? null : best.id;
+  }
+
   twinOf(dev) {
+    const cast = this.castTwin(dev); if (cast) return cast;
     if (dev.adapter !== 'chromecast' || /google (home|nest)|home mini|nest (mini|audio|hub)/i.test((dev.info && dev.info.model) || '')) return null; // a Google speaker is never a TV's second copy, whatever it's called
     const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     const tv = Array.from(this.devices.values()).find((d) => d.kind === 'tv' && d.adapter !== 'chromecast' && !d.hidden && !d.needs &&

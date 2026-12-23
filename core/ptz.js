@@ -1,0 +1,63 @@
+'use strict';
+// Turning a camera (left, right, up, down) the standard way, ONVIF, with the camera's own account. Tapo cameras that turn answer on port 2020.
+
+const crypto = require('crypto');
+const net = require('./net');
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// The password is never sent, only a one-time hash of it, stamped with the camera's own time (it refuses other times).
+function header(who) {
+  const nonce = crypto.randomBytes(16), created = new Date(Date.now() + (who.skew || 0)).toISOString().replace(/\.\d+Z/, 'Z');
+  const digest = crypto.createHash('sha1').update(Buffer.concat([nonce, Buffer.from(created + who.pass)])).digest('base64');
+  const ns = 'http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-';
+  return '<s:Header><Security s:mustUnderstand="1" xmlns="' + ns + 'wssecurity-secext-1.0.xsd"><UsernameToken><Username>' + esc(who.user) + '</Username>' +
+    '<Password Type="' + ns + 'username-token-profile-1.0#PasswordDigest">' + digest + '</Password>' +
+    '<Nonce EncodingType="' + ns + 'soap-message-security-1.0#Base64Binary">' + nonce.toString('base64') + '</Nonce>' +
+    '<Created xmlns="' + ns + 'wssecurity-utility-1.0.xsd">' + created + '</Created></UsernameToken></Security></s:Header>';
+}
+async function ask(url, body, who) {
+  const xml = '<?xml version="1.0" encoding="UTF-8"?><s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">' + (who ? header(who) : '') + '<s:Body>' + body + '</s:Body></s:Envelope>';
+  const r = await net.request('POST', url, { body: xml, headers: { 'Content-Type': 'application/soap+xml; charset=utf-8' }, timeout: 4000 });
+  if (r.status === 200 && !/<[\w-]*:?Fault[\s>]/.test(r.body)) return r.body;
+  const why = (/<[\w-]*:?Text[^>]*>([^<]+)</.exec(r.body) || [])[1] || 'answer ' + r.status;
+  throw Object.assign(new Error(why.trim().slice(0, 120)), { refused: /NotAuthorized|not authorized|auth/i.test(r.body) || r.status === 401 });
+}
+const DEV = 'xmlns="http://www.onvif.org/ver10/device/wsdl"', MEDIA = 'xmlns="http://www.onvif.org/ver10/media/wsdl"', PTZ = 'xmlns="http://www.onvif.org/ver20/ptz/wsdl"';
+
+async function login(base, user, pass) {
+  const xml = await ask(base, '<GetSystemDateAndTime ' + DEV + '/>').catch(() => '');
+  const utc = (/<[\w-]*:?UTCDateTime>([\s\S]*?)<\/[\w-]*:?UTCDateTime>/.exec(xml) || [])[1] || '';
+  const n = (k) => Number((new RegExp('<[\\w-]*:?' + k + '>(\\d+)<').exec(utc) || [])[1]);
+  const at = Date.UTC(n('Year'), n('Month') - 1, n('Day'), n('Hour'), n('Minute'), n('Second'));
+  return { user, pass, skew: at > 0 ? at - Date.now() : 0 };
+}
+
+// Can this camera turn? Returns { url, token } to steer it with, or null if it says it can't. Throws if it doesn't answer.
+async function find(ip, user, pass, port) {
+  const base = 'http://' + ip + ':' + (port || 2020) + '/onvif/device_service', who = await login(base, user, pass);
+  const caps = await ask(base, '<GetCapabilities ' + DEV + '><Category>All</Category></GetCapabilities>', who);
+  const addr = (k) => {
+    const part = (new RegExp('<([\\w-]*:?)' + k + '>([\\s\\S]*?)</\\1' + k + '>').exec(caps) || [])[2] || '', m = /<[\w-]*:?XAddr>\s*https?:\/\/[^/<]+([^<\s]*)/.exec(part);
+    return m ? 'http://' + ip + ':' + (port || 2020) + m[1].replace(/&amp;/g, '&') : null; // its own idea of its address can be out of date
+  };
+  const url = addr('PTZ');
+  if (!url) return null;
+  const list = await ask(addr('Media') || base, '<GetProfiles ' + MEDIA + '/>', who);
+  for (const p of list.split(/<[\w-]*:?Profiles\s/).slice(1)) {
+    const token = (/^[^>]*\btoken="([^"]+)"/.exec(p) || [])[1];
+    if (token && /<[\w-]*:?PTZConfiguration[\s>]/.test(p)) return { url, token };
+  }
+  return null;
+}
+
+// x: -1 left … 1 right, y: -1 down … 1 up. Both 0: stop.
+async function move(turn, user, pass, x, y) {
+  const who = await login(turn.url, user, pass), tok = '<ProfileToken>' + esc(turn.token) + '</ProfileToken>';
+  const v = (k) => '<PanTilt x="' + (x * k).toFixed(2) + '" y="' + (y * k).toFixed(2) + '" xmlns="http://www.onvif.org/ver10/schema"/>';
+  if (!x && !y) return ask(turn.url, '<Stop ' + PTZ + '>' + tok + '<PanTilt>true</PanTilt><Zoom>false</Zoom></Stop>', who);
+  try { return await ask(turn.url, '<ContinuousMove ' + PTZ + '>' + tok + '<Velocity>' + v(0.6) + '</Velocity></ContinuousMove>', who); }
+  catch (e) { if (e.refused) throw e; return ask(turn.url, '<RelativeMove ' + PTZ + '>' + tok + '<Translation>' + v(0.12) + '</Translation></RelativeMove>', who); } // some only know steps
+}
+
+module.exports = { find, move };
