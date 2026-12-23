@@ -241,6 +241,7 @@ function broadcast(event, data) {
   }
 }
 registry.on('change', (dev) => { broadcast('device', registry.publicView(dev)); const tv = registry.get(registry.twinOf(dev)); if (tv) broadcast('device', registry.publicView(tv)); rules.deviceChanged(dev); });
+adapters.arlo.events.on('account', () => broadcast('accounts', snapshotState().accounts));
 rules.on('change', (l) => broadcast('rules', l));
 rules.on('ran', (r) => broadcast('ruleRan', r));
 notes.on('change', (l) => broadcast('notes', l));
@@ -412,7 +413,7 @@ function snapshotState() {
     twinklyOthers: adapters.twinkly.others ? adapters.twinkly.others() : [],
     brands: Object.values(adapters).filter((a) => a.name && a.label && !a.account).map((a) => ({ name: a.name, label: a.label })),
     accounts: Object.values(adapters).filter((a) => a.account).map((a) => ({
-      name: a.name, label: a.label, connected: a.isConnected(), fields: a.loginFields, help: a.help || null,
+      name: a.name, label: a.label, connected: a.isConnected(), signIn: a.signInNote ? a.signInNote() : undefined, signingIn: !a.isConnected() && !!(a.canSignIn && a.canSignIn()), fields: a.loginFields, help: a.help || null,
     })),
   };
 }
@@ -752,14 +753,17 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    m = /^\/api\/accounts\/([a-z]+)\/(login|verify|disconnect)$/.exec(p);
+    m = /^\/api\/accounts\/([a-z]+)\/(login|verify|disconnect|test)$/.exec(p);
     if (m && req.method === 'POST') {
       const a = adapters[m[1]];
       if (!a || !a.account) return send(res, 404, { ok: false, error: 'Unknown account' });
       const body = await readBody(req);
       try {
         let device = null, out = { ok: true, step: 'done' };
-        if (m[2] === 'login') {
+        if (m[2] === 'test') {
+          if (!a.testSignIn) throw new Error('Nothing to test');
+          await a.testSignIn();
+        } else if (m[2] === 'login') {
           const asked = Date.now();
           const r = await a.login(body.fields || {});
           if (r.step === 'done') device = r.device; else out = { ok: true, step: r.step, message: r.message };
@@ -1117,6 +1121,7 @@ const server = http.createServer(async (req, res) => {
       if (typeof body.arloOff === 'boolean') db.settings.arloOff = body.arloOff;
       if (typeof body.autoLive === 'boolean') db.settings.autoLive = body.autoLive;
       if (typeof body.showEmptyCameras === 'boolean') db.settings.showEmptyCameras = body.showEmptyCameras;
+      if (Array.isArray(body.wallOff)) db.settings.wallOff = body.wallOff.map(String).slice(0, 30);
       if (body.wallCameras === null || Array.isArray(body.wallCameras)) db.settings.wallCameras = body.wallCameras ? body.wallCameras.map(String).slice(0, 30) : null;
       if (body.roomPhotos && typeof body.roomPhotos === 'object' && !Array.isArray(body.roomPhotos)) {
         const rp = {};
@@ -1339,7 +1344,7 @@ async function remoteCommit(branch) {
   return m[1];
 }
 let seenRemote = null, seenRemoteSince = 0;
-const UPDATE_QUIET_MS = Number(process.env.HUB_UPDATE_QUIET_MS != null ? process.env.HUB_UPDATE_QUIET_MS : 120000);
+const UPDATE_QUIET_MS = Number(process.env.HUB_UPDATE_QUIET_MS != null ? process.env.HUB_UPDATE_QUIET_MS : 30000);
 function quietEnough() { return Date.now() - seenRemoteSince >= UPDATE_QUIET_MS; }
 async function updateAvailable() {
   const local = localCommit();
@@ -1367,7 +1372,7 @@ if (AUTO_UPDATE_MS > 0 && !BOOT_CHECK) {
       if (yes) pace.saw();
       if (yes && UPD.behindSince == null) UPD.behindSince = Date.now();
       updNextAt = Date.now() + pace.wait() - 1000; // a second early, so a 30-second wait lands on the next tick
-      // A burst of merges should cause one restart: wait until main has stayed the same for two minutes.
+      // A burst of merges should cause one restart: wait until main has stayed the same for half a minute.
       if (yes && quietEnough()) selfUpdate((r) => { if (!r.ok) console.warn('[update] ' + r.error); });
     } catch (e) { updFailures++; UPD.checkedAt = Date.now(); UPD.checkOk = false; UPD.error = e.message; updNextAt = Date.now() + Math.min(600000, 30000 * Math.pow(2, updFailures)); } // back off: 1 min, 2, 4 … up to 10
   }, AUTO_UPDATE_MS);

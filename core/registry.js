@@ -89,6 +89,13 @@ class Registry extends EventEmitter {
       if (d && old.icon) d.icon = old.icon;
       return d;
     }
+    // An adapter whose ids come from the address (cameras) can recognise a device that has moved to a new one.
+    const ad = this.adapters[found.adapter];
+    if (ad && ad.recognise) {
+      const same = ad.recognise(found, this.list().filter((d) => d.adapter === found.adapter));
+      if (same.drop) this._drop(same.drop);
+      found = same.found;
+    }
     let dev = this.devices.get(found.id);
     const isNew = !dev;
     if (isNew) {
@@ -200,7 +207,9 @@ class Registry extends EventEmitter {
     if (dev.needs === 'pair' || dev.needs === 'credentials' || dev.needs === 'account') {
       // A saved "log in again" is re-checked when a login is still stored (it may only have been a hiccup).
       const stillLoggedIn = dev.needs === 'account' && adapter.isConnected && adapter.isConnected();
-      if (!adapter.refreshWhileUnpaired && !stillLoggedIn) return;
+      // An account with a saved email and password can sign itself back in: it must keep getting its turn.
+      const canSignIn = dev.needs === 'account' && adapter.canSignIn && adapter.canSignIn();
+      if (!adapter.refreshWhileUnpaired && !stillLoggedIn && !canSignIn) return;
     }
     this.busy.add(dev.id);
     const before = JSON.stringify([dev.state, dev.online, dev.needs, dev.error, dev.name]);

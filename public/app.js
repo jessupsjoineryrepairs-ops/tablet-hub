@@ -478,11 +478,14 @@
       (has(d, 'onoff') && !d.needs ? '<button class="tog" data-tap="' + esc(d.id) + '" aria-label="Switch ' + esc(d.name) + '"><span></span></button>' : '<span class="tog-gap"></span>') +
       '<button class="more" data-more="' + esc(d.id) + '">' + icon(m[0]) + '<span>' + m[1] + '</span></button></div>';
   }
-  function deviceTable(items) {
+  // Two or more TVs in a room share one tile: a line each, with its own switch and remote.
+  function tvTile(tvs) { return '<div class="tvs"><div class="tvs-t">TVs</div>' + tvs.map(deviceRowHtml).join('') + '</div>'; }
+  function deviceTable(items, inRoom) {
     var cams = items.filter(function (d) { return d.kind === 'camera' && !d.needs; }), rest = items.filter(function (d) { return !(d.kind === 'camera' && !d.needs); });
     var active = rest.filter(function (d) { return isOn(d); }).length;
+    var tvs = inRoom ? rest.filter(function (d) { return d.kind === 'tv'; }) : [], html = rest.map(function (d) { return tvs.length < 2 || d.kind !== 'tv' ? deviceRowHtml(d) : d === tvs[0] ? tvTile(tvs) : ''; }).join('');
     return (rest.length ? '<div class="dtable"><div class="dhead"><span>Devices overview <em>' + active + ' active</em></span></div>' +
-      '<div class="dcols"><span>Device</span><span>Status</span><span>Control</span></div>' + rest.map(deviceRowHtml).join('') + '</div>' : '') +
+      '<div class="dcols"><span>Device</span><span>Status</span><span>Control</span></div>' + html + '</div>' : '') +
       (cams.length ? '<div class="grid" style="margin-top:16px">' + cams.map(tileHtml).join('') + '</div>' : '');
   }
   function tileHtml(d) {
@@ -1792,7 +1795,7 @@
     if (!$('lights').classList.contains('hidden')) {
       var all = allLights(), rooms = roomList().filter(function (r) { return r.id !== '*' && r.id !== 'net'; }).map(function (r) { return [r.name, r.devs.filter(function (d) { return all.indexOf(d) >= 0; })]; });
       rooms.push(['No room yet', all.filter(function (d) { return !d.room; })]);
-      $('lightsBody').innerHTML = !all.length ? '<div class="muted">No lights found yet.</div>' : '<div class="lq-all"><div class="lq-top"><b>All lights</b><span>' + all.filter(isOn).length + ' of ' + all.length + ' on</span></div>' + lqDim('*', all) + lqOnOff('*', all) + '</div>' +
+      $('lightsBody').innerHTML = !all.length ? '<div class="muted">No lights found yet.</div>' : '<div class="lq-all"><div class="lq-line"><div><b>All lights</b><small>' + all.filter(isOn).length + ' of ' + all.length + ' on</small></div>' + lqOnOff('*', all) + '</div>' + lqDim('*', all) + '</div>' +
         rooms.filter(function (r) { return r[1].length; }).map(function (r) {
           return '<h4>' + esc(r[0]) + '</h4>' + r[1].map(function (d) {
             var on = isOn(d);
@@ -1867,8 +1870,7 @@
     if (!b) return;
     var w = b.getAttribute('data-menu');
     closeMenu();
-    if (w === 'fullscreen') toggleFullscreen();
-    else if (w === 'settings') openSettings();
+    if (w === 'settings') openSettings();
     else if (w === 'photos') $('photoPick').click(); // the phone's (or tablet's) own photos
     else if (w === 'schedules') openAutomation();
     else { state.room = null; go(w); }
@@ -1880,17 +1882,10 @@
   // from its home-screen icon too, and again on the next tap whenever something ended it (a reload, another app).
   var canFs = !!(document.documentElement.requestFullscreen) && !window.fully;
   var standalone = window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
-  function toggleFullscreen() {
-    if (document.fullscreenElement) { document.exitFullscreen(); try { localStorage.setItem('hubFs', '0'); } catch (e) {} }
-    else { document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(function () {}); try { localStorage.setItem('hubFs', '1'); } catch (e) {} }
-  }
   if (canFs && (!standalone || onTablet())) {
-    document.querySelector('.fs-item').classList.remove('hidden');
     var fsTried = false;
-    document.addEventListener('click', function (e) {
-      if (e.target.closest && e.target.closest('[data-menu="fullscreen"]')) return; // that button switches it itself
-      var off = false; try { off = localStorage.getItem('hubFs') === '0'; } catch (e) {}
-      if (fsTried || off || document.fullscreenElement) return;
+    document.addEventListener('click', function () {
+      if (fsTried || document.fullscreenElement) return;
       fsTried = !onTablet();
       document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(function () {});
     }, true);
@@ -1952,9 +1947,9 @@
     var names = state.rooms.slice();
     devs.forEach(function (d) { if (d.room && names.indexOf(d.room) < 0) names.push(d.room); });
     names.forEach(function (r) { out.push({ id: r, name: r, devs: devs.filter(function (d) { return d.room === r; }) }); });
-    // Arlo cameras nobody has given a room show on the Outside page.
+    // The Outside page has every camera on the camera page, whatever room it's in.
     var out1 = out.filter(isOutside)[0];
-    if (out1) out1.devs = out1.devs.concat(wallCameras().filter(function (d) { return !d.room && d.adapter === 'arlo'; }));
+    if (out1) out1.devs = out1.devs.concat(wallCameras().filter(function (d) { return out1.devs.indexOf(d) < 0; }));
     // Internet groups without a room get their own card instead of "No room yet".
     var net = devs.filter(function (d) { return !d.room && d.kind === 'internet'; });
     if (net.length || state.devices['eero-account']) out.push({ id: 'net', name: 'Internet', devs: net });
@@ -2876,7 +2871,7 @@
     // A room is one grid (ordered by type); "Everything" is split into sections by type.
     var body = r.id === '*' ? groups.filter(function (g) { return g.items.length; }).map(function (g) {
       return '<div class="section"><h3>' + esc(g.title) + '</h3>' + deviceTable(g.items) + '</div>';
-    }).join('') : r.devs.length ? deviceTable(groups.reduce(function (a, g) { return a.concat(g.items); }, [])) : '';
+    }).join('') : r.devs.length ? deviceTable(groups.reduce(function (a, g) { return a.concat(g.items); }, []), true) : '';
     if (!body && !live.length) body = '<div class="empty">Nothing in ' + esc(r.name) + ' yet.<br>Open a device (its right-hand button) and choose this room under "Name and room".</div>';
     h += body;
     if (r.id === '*') h += fireStickHtml(r); // in a room, the TV's own tile opens its remote
@@ -2899,7 +2894,7 @@
     if (key !== roomCams.key) {
       stopRoomCams();
       if (!cams.length) return;
-      var el = document.createElement('div'); el.className = 'room-cams n' + Math.min(3, cams.length);
+      var el = document.createElement('div'); el.className = 'room-cams n' + cams.length;
       roomCams.key = key; roomCams.el = el;
       cams.forEach(function (d) {
         var t = document.createElement('div'); t.className = 'cam-tile'; t.setAttribute('data-cam-open', d.id);
@@ -3305,12 +3300,14 @@
     location.href = ARLO_WEB;
   }
   var wall = { key: '', players: {}, arloLive: {}, timer: null };
+  function addedLater(d) { return d.adapter !== 'arlo' && (state.settings.wallOff || []).indexOf(d.id) < 0; }
   function wallCameras() {
     var cams = visibleDevices().filter(function (d) { return d.kind === 'camera' && !d.needs; });
     // An Arlo camera that has never sent a picture, motion or battery level is an unused one left on the account: hidden unless asked for.
     if (!state.settings.showEmptyCameras) cams = cams.filter(function (d) { var st = d.state || {}; return d.adapter !== 'arlo' || st.hasPicture || st.lastMotion || st.battery != null; });
     var order = state.settings.wallCameras;
-    if (order && order.length) cams = order.map(function (id) { return cams.filter(function (d) { return d.id === id; })[0]; }).filter(Boolean);
+    // The order picked by hand. A camera on your own Wi-Fi that isn't in it was added later: it comes last, unless it was switched off by hand.
+    if (order && order.length) cams = order.map(function (id) { return cams.filter(function (d) { return d.id === id; })[0]; }).filter(Boolean).concat(cams.filter(function (d) { return order.indexOf(d.id) < 0 && addedLater(d); }));
     return cams;
   }
   function gridFor(n) {
@@ -3321,8 +3318,8 @@
   function renderWall() {
     var cams = wallCameras(), fresh = newCameras();
     var arloTile = arloShown();
-    var offer = arloTile;
-    var key = cams.map(function (d) { return d.id + (wall.arloLive[d.id] ? '+' : ''); }).join(',') + (arloTile ? ',arlo-web' : '') + (offer ? '-offer' : '') + fresh.map(function (d) { return ',new-' + d.id; }).join('');
+    var offer = arloTile, back = arloTile && (accountInfo('arlo') || {}).signingIn;
+    var key = cams.map(function (d) { return d.id + (wall.arloLive[d.id] ? '+' : ''); }).join(',') + (arloTile ? ',arlo-web' : '') + (offer ? '-offer' : '') + (back ? '-back' : '') + fresh.map(function (d) { return ',new-' + d.id; }).join('');
     if (key === wall.key) { updateWallLabels(cams); return; }
     stopWall();
     wall.key = key;
@@ -3350,8 +3347,8 @@
         '<div class="cam-name"></div><div class="cam-msg hidden"></div>' +
         (isBattery(d) && canLive(d) && !wall.arloLive[d.id] && state.settings.autoLive === false ? '<button class="go-live" data-golive="' + esc(d.id) + '">▶ Tap for live view</button>' : '') + '</div>';
     }).join('') + (offer ? '<div class="cam-tile arlo-web arlo-offer"' + (bell && n > 1 ? ' style="grid-column:2"' : '') + '><span class="arlo-logo">arlo</span>' +
-      '<span class="arlo-text">See all your Arlo cameras right here</span><span class="arlo-sub">Log in to Arlo once with the email and password from the Arlo app.</span>' +
-      '<span class="arlo-btns"><button class="btn primary big" data-arlo-link>Link Arlo cameras</button><button class="btn" data-arlo-web>Open Arlo\'s website instead</button></span></div>'
+      (back ? '<span class="arlo-text">Arlo signed the hub out</span><span class="arlo-sub">It\'s signing itself back in, which can take a while. You can also do it now.</span>' : '<span class="arlo-text">See all your Arlo cameras right here</span><span class="arlo-sub">Log in to Arlo once with the email and password from the Arlo app.</span>') +
+      '<span class="arlo-btns"><button class="btn primary big" data-arlo-link>' + (back ? 'Sign in now' : 'Link Arlo cameras') + '</button><button class="btn" data-arlo-web>Open Arlo\'s website instead</button></span></div>'
       : arloTile ? '<button class="cam-tile arlo-web" data-arlo-web><span class="arlo-logo">arlo</span>' +
       '<span class="arlo-text">Tap to see your Arlo cameras</span><span class="arlo-sub">Opens Arlo\'s page · ◁ Back returns here</span></button>' : '') + setUp;
     cams.forEach(function (d) {
@@ -4617,6 +4614,14 @@
     renderSettings();
   }
   $('settingsBtn').addEventListener('click', function () { openSettings(); });
+  // At the top of Settings, whichever page of it is open.
+  $('updNow').addEventListener('click', function () {
+    var b = this; b.disabled = true; b.textContent = 'Updating…';
+    api('POST', '/api/update').then(function (r) {
+      if (r.changed && !r.screensOnly) { closeSheets(); return waitForHub(); }
+      toast(r.changed ? 'Updated.' : 'Already up to date');
+    }, function (e) { toast(e.message, true); }).then(function () { b.disabled = false; b.textContent = 'Update now'; updLine(); });
+  });
   $('setTabs').addEventListener('click', function (e) {
     var b = e.target.closest('[data-settab]');
     if (b) { state.setTab = b.getAttribute('data-settab'); renderSettings(); $('setBody').scrollTop = 0; }
@@ -4743,7 +4748,9 @@
     state.accounts.filter(function (a) { return a.connected || a.name === 'arlo'; }).forEach(function (a) {
       var br = state.devices[a.name + '-account'];
       l.push({ key: a.name, name: a.label, on: a.connected, bad: a.connected && br && br.needs === 'account' ? 'Needs signing in again' : '', body: function () {
-        return '<div class="row">' + (a.name === 'eero' ? '<button class="btn" data-groups>Wi-Fi groups</button>' : '') + (a.name === 'arlo' ? '<button class="btn" data-arlo-link>Sign in to Arlo again</button>' : '') +
+        var si = a.signIn, when = function (t) { return new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }); };
+        return (si ? '<div class="sub">' + (!si.auto ? 'The hub has no saved Arlo password, so it can\'t sign itself back in. Tap "Sign in to Arlo again" once.' : si.fail ? '<span class="warn">Last try to sign back in didn\'t work: ' + esc(si.fail) + '</span> It keeps trying.' : '✓ If Arlo signs the hub out, it signs itself back in.' + (si.back ? ' Last time: ' + esc(when(si.back)) + '.' : '')) + '</div>' : '') +
+          '<div class="row">' + (a.name === 'eero' ? '<button class="btn" data-groups>Wi-Fi groups</button>' : '') + (a.name === 'arlo' ? '<button class="btn" data-arlo-link>Sign in to Arlo again</button>' + (a.signIn && a.signIn.auto ? '<button class="btn" data-arlo-test>Test signing back in</button>' : '') : '') +
           (a.connected ? '<button class="btn" data-acct-off="' + a.name + '">Disconnect</button>' : '') + '</div>'; } });
     });
     return l;
@@ -4806,7 +4813,7 @@
     } else if (tab === 'cameras') {
       var cams = visibleDevices().filter(function (d) { return d.kind === 'camera' && !d.needs; });
       var order = s.wallCameras && s.wallCameras.length ? s.wallCameras.slice() : cams.map(function (d) { return d.id; });
-      cams.forEach(function (d) { if (order.indexOf(d.id) < 0 && !(s.wallCameras && s.wallCameras.length)) order.push(d.id); });
+      cams.forEach(function (d) { if (order.indexOf(d.id) < 0 && (!(s.wallCameras && s.wallCameras.length) || addedLater(d))) order.push(d.id); });
       var listed = order.map(function (id) { return state.devices[id]; }).filter(Boolean).concat(cams.filter(function (d) { return order.indexOf(d.id) < 0; }));
       state.camEdit = state.camEdit || { order: listed.map(function (d) { return d.id; }), on: order.slice() };
       var ce = state.camEdit;
@@ -4890,7 +4897,6 @@
         (onTablet() && (!appVolume() || !HubApp.hasCamera) ? '<h3>Home app</h3><div class="sub">' + (window.HubApp ? 'A newer Home app is ready. It adds the volume button and the tablet\'s camera.' : 'Shows the real YouTube, Spotify and more in a window on top of the hub, and lets the volume button work.') +
           ' Unpin the hub first, then tap Install, and Install again on the Android screen.</div><div class="row"><button class="btn primary" data-homeapp>' + (window.HubApp ? 'Update' : 'Install') + ' the Home app</button></div><div id="homeAppSay" class="sub"></div>' : '') +
         '<h3>This hub</h3><label class="check-inline' + (s.autoUpdate !== false ? ' adv' : '') + '"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
-        '<div class="row"><button class="btn" data-update>Check for updates now</button></div>' +
         '<p id="updLine" class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>' +
         (sc.localIp ? '<div class="set-row"><div><b>On your phone at home</b><div class="muted">http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</div></div></div>' +
           '<div class="set-row"><div><b>Bedroom tablet</b><div class="muted">http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '/bedroom</div></div></div>' : '');
@@ -5077,7 +5083,8 @@
     }
     if (b.hasAttribute('data-save-wall')) {
       var list = ce.order.filter(function (id) { return ce.on.indexOf(id) >= 0; });
-      return api('POST', '/api/settings', { wallCameras: list }).then(function () { state.settings.wallCameras = list; state.camEdit = null; renderSettings(); toast('Saved'); }, fail);
+      var offL = ce.order.filter(function (id) { return ce.on.indexOf(id) < 0; });
+      return api('POST', '/api/settings', { wallCameras: list, wallOff: offL }).then(function () { state.settings.wallCameras = list; state.settings.wallOff = offL; state.camEdit = null; renderSettings(); toast('Saved'); }, fail);
     }
     if (b.hasAttribute('data-save-kinds')) {
       var offk = [].slice.call(document.querySelectorAll('[data-kind-on]')).filter(function (x) { return !x.checked; }).map(function (x) { return x.getAttribute('data-kind-on'); });
@@ -5095,6 +5102,7 @@
       return api('POST', '/api/settings', { showEmptyCameras: $('showEmpty').value === '1', autoLive: $('autoLive').value === '1' }).then(function () { toast('Saved'); }, fail);
     }
     if (b.hasAttribute('data-arlo-link')) { arloSignIn(); return; }
+    if (b.hasAttribute('data-arlo-test')) { b.disabled = true; b.textContent = 'Testing… (up to a minute)'; return api('POST', '/api/accounts/arlo/test').then(function () { toast('It works: the hub signed itself back in to Arlo.'); renderSettings(); }, function (e) { fail(e); renderSettings(); }); }
     if (b.hasAttribute('data-arlo-web')) return openArloWeb();
     if (b.hasAttribute('data-test-ring')) { closeSheets(); return api('POST', '/api/doorbell/test', {}).catch(fail); }
     if (b.hasAttribute('data-clear-pico')) {
@@ -5182,13 +5190,6 @@
         if (r.state === 'working' && --tries > 0) setTimeout(function () { api('GET', '/api/hubapp/install').then(ha, hx); }, 1500); else b.disabled = false;
       }, hx = function (er) { b.disabled = false; if ($('homeAppSay')) $('homeAppSay').textContent = er.message; };
       return api('POST', '/api/hubapp/install', {}).then(ha, hx);
-    }
-    if (b.hasAttribute('data-update')) {
-      b.disabled = true; b.textContent = 'Checking…';
-      return api('POST', '/api/update').then(function (r) {
-        if (r.changed && !r.screensOnly) { closeSheets(); return waitForHub(); }
-        toast(r.changed ? 'Updated.' : 'Already up to date');
-      }, fail).then(function () { b.disabled = false; b.textContent = 'Check for updates'; updLine(); });
     }
   });
   // After an update the hub restarts for a few seconds: show a calm message and reload by itself once it answers again,
@@ -5362,7 +5363,7 @@
     // The tablet is short of memory: refresh this page when nobody is using it, which gives the browser's memory back.
     on(es, 'relief', function () { if (Date.now() - lastTouch > 60000 && !doorbellOpen()) location.reload(); });
     on(es, 'scan', function (s) { state.scan = s; state.scanSeenAt = Date.now(); renderScan(); if (!s.running) queueRender(); });
-    on(es, 'accounts', function (a) { state.accounts = a; if (settingsShow('devices') || settingsShow('more')) renderSettings(); });
+    on(es, 'accounts', function (a) { state.accounts = a; if (state.page === 'cameras') renderWall(); if (settingsShow('devices') || settingsShow('more')) renderSettings(); });
     on(es, 'settings', function (s) { state.settings = s.settings; state.rooms = s.rooms; queueRender(); tick(); });
     on(es, 'automation', function (a) {
       state.automation = a; if (state.page === 'home') renderScenes();
