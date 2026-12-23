@@ -34,9 +34,31 @@ async function fetchPage(url) {
     const r = await net.request('GET', url, { timeout: 20000, headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36', 'Accept-Language': 'en' } });
     if (r.status >= 300 && r.status < 400 && r.headers.location) { url = new URL(r.headers.location, url).toString(); continue; }
     if (r.status !== 200) throw new Error('Google Photos said ' + r.status + '. Is the album link still shared?');
-    return r.body;
+    return { body: r.body, url };
   }
   throw new Error('Too many redirects');
+}
+
+// Google puts only the first part of a big album in its page (a few hundred photos) and hands out the rest a part at a time, as you
+// scroll. Ask for those the same way. Returns every photo, or throws if a part didn't come (so nothing is taken for removed).
+async function allParts(pageUrl, html) {
+  const u = new URL(((/<link\s+rel="canonical"\s+href="([^"]+)"/.exec(html) || [])[1] || pageUrl).replace(/&amp;/g, '&'), pageUrl), from = new URL(pageUrl);
+  const pick = (x) => (/\/share\/([\w-]+)/.exec(x.pathname) || [])[1], id = pick(u) || pick(from), key = u.searchParams.get('key') || from.searchParams.get('key');
+  if (!id || !key) throw new Error('no album id');
+  const out = new Map(), used = new Set();
+  let token = null;
+  for (let i = 0; i < 100 && out.size < MAX_PER_ALBUM; i++) {
+    const body = 'f.req=' + encodeURIComponent(JSON.stringify([[['snAcKc', JSON.stringify([id, token, null, key])]]]));
+    const r = await net.request('POST', from.origin + '/_/PhotosUi/data/batchexecute', { body, timeout: 20000, headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'User-Agent': 'Mozilla/5.0 (Linux; Android 11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36' } });
+    if (r.status !== 200) throw new Error('answer ' + r.status);
+    const row = JSON.parse(r.body.replace(/^\)\]\}'/, '')).find((x) => x && x[1] === 'snAcKc'), part = row && row[2] && JSON.parse(row[2]);
+    if (!part || !Array.isArray(part[1])) throw new Error('no photos in part ' + (i + 1));
+    for (const it of part[1]) if (it && it[1] && /^https?:\/\/[^"]+\/pw\//.test(it[1][0] || '')) out.set(it[0], { id: it[0], url: it[1][0], w: it[1][1], h: it[1][2] });
+    token = part[2];
+    if (!token || used.has(token)) return [...out.values()];
+    used.add(token);
+  }
+  return [...out.values()].slice(0, MAX_PER_ALBUM);
 }
 
 function parseAlbum(html) {
@@ -53,6 +75,9 @@ function parseAlbum(html) {
   const title = t ? t[1].replace(/\s*[-–]\s*Google Photos\s*$/i, '').replace(/&amp;/g, '&').replace(/&#39;/g, "'").trim() : '';
   return { title, photos };
 }
+
+// Free space on the tablet, in MB.
+function roomLeft() { try { const s = fs.statfsSync(path.dirname(store.FILE)); return s.bavail * s.bsize / 1048576; } catch (e) { return Infinity; } }
 
 class Photos extends EventEmitter {
   constructor() {
@@ -88,7 +113,7 @@ class Photos extends EventEmitter {
     const s = settings();
     return {
       seconds: s.seconds,
-      albums: s.albums.map((a) => ({ id: a.id, url: a.url, title: a.title || 'Album', count: (a.files || []).length, total: a.total || 0, error: a.error || ((a.lost || []).length ? a.lost.length + ' photos are missing: they were saved on another tablet. Send them again below.' + (a.files.length ? ' ' + a.files.length + ' are here.' : '') : null), checkedAt: a.checkedAt || 0 })),
+      albums: s.albums.map((a) => ({ id: a.id, url: a.url, title: a.title || 'Album', count: (a.files || []).length, total: a.total || 0, error: a.error || ((a.lost || []).length ? a.lost.length + ' photos are missing: they were saved on another tablet. Send them again below.' + (a.files.length ? ' ' + a.files.length + ' are here.' : '') : a.full ? 'The tablet is nearly full, so not every photo was fetched.' : null), checkedAt: a.checkedAt || 0 })),
       photos: this.list(), syncing: this.syncing,
     };
   }
@@ -148,7 +173,12 @@ class Photos extends EventEmitter {
   }
 
   async _syncAlbum(a) {
-    const { title, photos } = parseAlbum(await fetchPage(a.url));
+    const page = await fetchPage(a.url), first = parseAlbum(page.body), title = first.title;
+    let photos = first.photos, whole = true;
+    if (photos.length >= Number(process.env.HUB_PHOTOS_PART || 100)) { // a small album is all in the page
+      try { const all = await allParts(page.url, page.body); if (all.length >= photos.length) photos = all; }
+      catch (e) { whole = false; console.log('[photos] only the first ' + photos.length + ' photos of an album could be listed: ' + e.message); }
+    }
     if (!photos.length) throw new Error('No photos found. Check the album is shared with a link.');
     a.title = title || a.title;
     const dir = path.join(DIR, a.id);
@@ -158,6 +188,7 @@ class Photos extends EventEmitter {
     const idFile = path.join(dir, 'ids.json');
     let ids = {}; try { ids = JSON.parse(fs.readFileSync(idFile, 'utf8')) || {}; } catch (e) { /* first time */ }
     const want = photos.map((p) => { const was = p.id && ids[p.id]; return { id: p.id, url: p.url, file: was && have.has(was) ? was : hash(p.url) + '.jpg' }; });
+    if (!whole) for (const f of a.files || []) if (have.has(f) && !want.some((w) => w.file === f)) want.push({ id: Object.keys(ids).find((k) => ids[k] === f) || null, url: null, file: f }); // the rest of the album is kept as it was
     fs.writeFileSync(idFile, JSON.stringify(Object.fromEntries(want.filter((w) => w.id).map((w) => [w.id, w.file]))));
     const todo = want.filter((w) => !have.has(w.file));
     // Show what's already here straight away, then more as they arrive (a big album takes a while).
@@ -166,9 +197,11 @@ class Photos extends EventEmitter {
     publish();
     // Download a few at a time.
     let i = 0, sinceShown = 0;
+    a.full = false;
     const worker = async () => {
       while (i < todo.length) {
         const w = todo[i++];
+        if (roomLeft() < 1500) { a.full = true; return; } // never fill the tablet up
         try {
           const r = await net.request('GET', w.url + (want.length > 600 ? SIZE_BIG : SIZE), { raw: true, timeout: 30000, followRedirect: true });
           if (r.status === 200 && r.body.length > 1000) {
@@ -217,4 +250,4 @@ class Photos extends EventEmitter {
   }
 }
 
-module.exports = { Photos, parseAlbum };
+module.exports = { Photos, parseAlbum, allParts };
