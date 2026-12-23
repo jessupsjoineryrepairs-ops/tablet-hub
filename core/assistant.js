@@ -37,6 +37,7 @@ How to work:
 - The heat pump (kind climate) uses the "climate" action with any of on, mode, targetTemperature, fanLevel, swing, and the "timer" action for "turn off in an hour" ({"minutes": 60, "on": false}). Only use modes, fan levels and temperatures listed in its options.
 - Fans (kind fan, e.g. the Dyson) use power for on/off and the "fan" action with any of speed (1 to 10), auto (true/false), oscillate (true/false) and night (true/false for the quiet night mode).
 - The snapshot also has the family's Google Calendar for the next two weeks and the shopping list (shared with their phones). "Add milk", "we're out of eggs" → add_shopping_items. "What's on tomorrow?" → answer from the snapshot. "Put the dentist in for Friday at 3" → add_calendar_event (3 means 15:00 unless it's clearly morning).
+- The family also keeps named lists (camping, jobs, presents): "create a list called camping" → create_list, "add the tent to the camping list" → change_list. "The list" on its own means the shopping list, unless you were just talking about a named one.
 - Some actions (turning off a group's internet, disarming, removing a device, deleting a calendar event) are paused for the person to confirm on the screen. That's expected: if the tool result says they declined, accept it.
 - If a tool returns an error, say plainly what didn't work. Never claim something happened unless the tool result says it did.
 - The snapshot also has the weather station's current readings and today's forecast. Use it for "is it going to rain", "how cold is it", "what should I wear". Say temperatures as plain numbers of degrees.
@@ -223,9 +224,22 @@ const TOOLS = [
   },
   { name: 'remove_note', description: 'Take down a note from the hub\'s home screen, by its id from the snapshot.', input_schema: { type: 'object', properties: { note_id: { type: 'string' } }, required: ['note_id'] } },
   {
+    name: 'create_list',
+    description: 'Make a new named list ("create a list called camping", "start a Christmas presents list") and open it on the screen. If they didn\'t say a name, ask what to call it first. Not for shopping: that is add_shopping_items.',
+    input_schema: { type: 'object', properties: { name: { type: 'string', description: 'Without the word "list", e.g. "Camping"' }, items: { type: 'array', items: { type: 'string' }, description: 'Things to put on it straight away, if they said any' } }, required: ['name'] },
+  },
+  {
+    name: 'change_list',
+    description: 'Add to, tick off, un-tick, take off, rename or tidy one of the family\'s named lists. Give the list by its name from the snapshot, and only what changes.',
+    input_schema: { type: 'object', properties: { list: { type: 'string' }, add: { type: 'array', items: { type: 'string' } }, tick: { type: 'array', items: { type: 'string' } }, untick: { type: 'array', items: { type: 'string' } }, remove: { type: 'array', items: { type: 'string' } }, clear_ticked: { type: 'boolean' }, new_name: { type: 'string' } }, required: ['list'] },
+  },
+  { name: 'show_list', description: 'Open one of the named lists on the screen, or all of them if no list is given.', input_schema: { type: 'object', properties: { list: { type: 'string' } } } },
+  { name: 'delete_list', description: 'Delete a whole named list. Only when they ask to delete that list. It can be brought back with restore_list.', input_schema: { type: 'object', properties: { list: { type: 'string' } }, required: ['list'] } },
+  { name: 'restore_list', description: 'Bring back a list that was deleted (the last one, if they don\'t say which).', input_schema: { type: 'object', properties: { list: { type: 'string' } } } },
+  {
     name: 'show_page',
     description: 'Open a page on the hub\'s screen, when they ask to see or open it.',
-    input_schema: { type: 'object', properties: { page: { type: 'string', enum: ['home', 'rooms', 'cameras', 'calendar', 'mail', 'shopping', 'music', 'youtube'] } }, required: ['page'] },
+    input_schema: { type: 'object', properties: { page: { type: 'string', enum: ['home', 'rooms', 'cameras', 'calendar', 'mail', 'shopping', 'lists', 'music', 'youtube'] } }, required: ['page'] },
   },
   {
     name: 'delete_calendar_event',
@@ -503,6 +517,8 @@ class Assistant {
     if (rl.length) { lines.push('', 'Reminders and alarms:'); for (const x of rl.slice(0, 30)) lines.push(JSON.stringify({ id: x.id, alarm: x.alarm || undefined, text: x.text || undefined, when: x.when })); }
     const nl = this.notes ? this.notes.list() : [];
     if (nl.length) { lines.push('', 'Notes on the home screen:'); for (const n of nl) lines.push(JSON.stringify({ id: n.id, note: n.text, from: n.from || undefined })); }
+    const ll = this.lists ? this.lists.list() : [];
+    if (ll.length) { lines.push('', 'Named lists:'); for (const l of ll) lines.push(JSON.stringify({ list: l.name, items: l.items.filter((x) => !x.done).slice(0, 60).map((x) => x.text), ticked: l.items.some((x) => x.done) ? l.items.filter((x) => x.done).slice(0, 20).map((x) => x.text) : undefined })); }
     lines.push('', 'Weather:');
     if (!w || !w.data) lines.push('(weather station not set up yet)');
     else {
@@ -530,6 +546,8 @@ class Assistant {
 
   // ---- Tool calls ----
   // Returns the reason it needs a "yes", or null.
+  _lists() { if (!this.lists) throw new Error('Lists aren\'t available'); return this.lists; }
+
   _needsConfirm(name, input) {
     const reg = this.registry;
     if (name === 'control_device') return sensitiveReason(reg.get(input.device_id), input.action, input.value);
@@ -749,6 +767,30 @@ class Assistant {
         this.notes.remove(String(input.note_id));
         return { done: 'Note taken down' };
       }
+      case 'create_list': {
+        const r = this._lists().create(input.name, input.items), l = r.list;
+        return { done: r.had ? 'You already had a ' + l.name + ' list, so I\'ve opened that' + ((input.items || []).length ? ' and added to it' : '') : 'Made the ' + l.name + ' list' + (l.items.length ? ' with ' + l.items.map((x) => x.text).join(', ') : ''), page: 'lists:' + l.id };
+      }
+      case 'change_list': {
+        const ls = this._lists(), l = ls.need(input.list), did = [], missing = [], arr = (v) => (Array.isArray(v) ? v : v ? [v] : []).slice(0, 50);
+        const each = (names, fn, word) => { const ok = []; for (const n of arr(names)) { const x = fn(n); if (x) ok.push(x.text); else missing.push(String(n)); } if (ok.length) did.push(word + ' ' + ok.join(', ')); };
+        if (arr(input.add).length) { const a = ls.add(l.id, arr(input.add)); did.push(a.length ? 'added ' + a.join(', ') : 'that was already on it'); }
+        each(input.tick, (n) => ls.tick(l.id, n, true), 'ticked off');
+        each(input.untick, (n) => ls.tick(l.id, n, false), 'put back');
+        each(input.remove, (n) => ls.take(l.id, n), 'removed');
+        if (input.clear_ticked) { const n = ls.clearTicked(l.id); did.push(n ? 'cleared ' + n + ' ticked' : 'nothing was ticked'); }
+        const old = l.name;
+        if (input.new_name) did.push('renamed it to ' + ls.rename(l.id, input.new_name).name);
+        if (missing.length) did.push('couldn\'t find ' + missing.join(', '));
+        return { done: old + ' list: ' + (did.join('; ') || 'nothing to change') };
+      }
+      case 'show_list': {
+        if (!input.list) return { done: 'Opened your lists', page: 'lists' };
+        const l = this._lists().need(input.list), open = l.items.filter((x) => !x.done).map((x) => x.text);
+        return { done: open.length ? 'On the ' + l.name + ' list: ' + open.slice(0, 12).join(', ') + (open.length > 12 ? ' and ' + (open.length - 12) + ' more' : '') : 'Nothing left on the ' + l.name + ' list', page: 'lists:' + l.id };
+      }
+      case 'delete_list': return { done: 'Deleted the ' + this._lists().remove(input.list).name + ' list. Say "bring back the list" if you didn\'t mean to', page: 'lists' };
+      case 'restore_list': { const l = this._lists().restore(input.list); return { done: 'The ' + l.name + ' list is back', page: 'lists:' + l.id }; }
       case 'show_page': return { done: 'Opened ' + input.page, page: input.page };
       case 'delete_calendar_event': {
         const g = this._google();

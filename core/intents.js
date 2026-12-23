@@ -628,6 +628,36 @@ function whenIn(s, ctx, morning) {
   return out.time || out.seconds ? out : Object.assign(out, { none: true });
 }
 
+// The family's own lists ("create a list called camping", "add the tent to the camping list"). The shopping list has its own part further
+// down: "the list" means that one. null = not about a named list. ctx.lists = the names there are now.
+function namedList(s, ctx) {
+  if (!ctx.lists || !/\blists?\b/.test(s)) return null;
+  const tool = (name, input) => ({ intent: 'tool', name, input });
+  const shop = (n) => /^((the|my|our|a) )?(shopping|grocery|groceries|grocer|shop|the|my|our|a|this|that)?$/.test(n || '');
+  const base = (n) => String(n || '').replace(/^(the|my|our|a|an) /, '').replace(/ list$/, '').trim();
+  const known = (n) => { const k = base(n).replace(/s$/, ''); return !shop(n) && ctx.lists.find((x) => base(normalise(x)).replace(/s$/, '') === k); };
+  let m, k;
+  if (/^(?:show|open|bring up|read|what|which)?(?: me)?(?: are)? ?(?:all )?(?:the |my |our )?lists(?: (?:do|have) (?:we|i)(?: have| got)?)?$/.test(s)) return Object.assign(tool('show_list', {}), { asked: true });
+  if ((m = /^(?:create|make|start|begin|set up) (?:me |us )?(?:a |an |another |the )?(?:brand )?(?:new )?(?:(.+?) )?list(?: (?:and )?(?:called|named|titled|call it|name it|for|of) (.+?))?(?: (?:with|and add|and put) (.+?)(?: (?:on|to|in) it)?)?$/.exec(s))) {
+    const n = base(m[2] || (m[1] === 'new' ? '' : m[1]));
+    if (m[1] && shop(m[1]) || /\b(add|calendar|reminder|scene)\b/.test(m[1] || '')) return null;
+    if (!n) return { intent: 'unknown', heard: s, reason: 'list_name' };
+    return shop(n) ? null : tool('create_list', { name: cap(n), items: m[3] ? splitItems(m[3]) : undefined });
+  }
+  if ((m = /^(?:add|put|pop|chuck|stick|write) (.+) (?:on|onto|to|in|into) (?:the |my |our |a )?(.+?) list$/.exec(s)) && !shop(m[2])) {
+    return (k = known(m[2])) ? tool('change_list', { list: k, add: splitItems(m[1]) }) : { intent: 'list_missing', name: cap(base(m[2])), items: splitItems(m[1]) };
+  }
+  if ((m = /^(tick|check|cross|mark|remove|delete|take|untick|un tick)(?: off)? (.+?)(?: off| out)? (?:on|from|off|in|out of) (?:the |my |our )?(.+?) list$/.exec(s)) && (k = known(m[3]))) {
+    return tool('change_list', { list: k, [/^un/.test(m[1]) ? 'untick' : /^(remove|delete|take)/.test(m[1]) ? 'remove' : 'tick']: splitItems(m[2]) });
+  }
+  if ((m = /^(?:clear|remove|delete) (?:the |all the )?(?:ticked|done|finished)(?: off)?(?: (?:items|things|ones))? (?:from|on|off|in) (.+?) list$/.exec(s)) && (k = known(m[1]))) return tool('change_list', { list: k, clear_ticked: true });
+  if ((m = /^(?:rename|change the name of) (.+?) list to (.+)$/.exec(s)) && (k = known(m[1]))) return tool('change_list', { list: k, new_name: cap(base(m[2])) });
+  if ((m = /^(?:bring back|undelete|restore|put back) (?:the |my |our )?(?:(.+?) )?list$/.exec(s))) return tool('restore_list', { list: m[1] || undefined });
+  if ((m = /^(?:delete|remove|get rid of|bin|scrap|throw (?:away|out)) (.+?) list$/.exec(s)) && (k = known(m[1]))) return tool('delete_list', { list: k });
+  if ((m = /^(?:show|open|bring up|pull up|go to|read out|read|tell me|whats|what is)(?: me)?(?: whats| what is)?(?: left)?(?: on| in)? (.+?) list$/.exec(s)) && (k = known(m[1]))) return Object.assign(tool('show_list', { list: k }), { asked: true }); // a question, but only opens a page
+  return null;
+}
+
 // The everyday things an assistant is asked besides switching devices. null = not one of those.
 function everyday(s, ctx) {
   let m;
@@ -729,6 +759,8 @@ function understand(text, ctx) {
     const room = m[1] && findRoom(m[1], ctx), lights = ctx.devices.filter((d) => d.kind === 'light' && !d.hidden && !d.needs && (!room || d.room === room.room));
     if (lights.length) return { intent: 'tool', name: 'save_scene', input: { name: cap(m[2].replace(/ scene$/, '')), device_ids: ids(lights) } };
   }
+  const onList = namedList(s, ctx);
+  if (onList) return onList;
   const day = everyday(s, ctx);
   if (day) return day;
   const ev = eventAsked(s, ctx);
@@ -938,7 +970,7 @@ function parseOne(text, ctx) {
   if (/^(add|put|book) .*\b(calendar|diary)\b/.test(s)) return { intent: 'unknown', heard: s, reason: 'calendar_when' };
   if ((m = /^(add|put) (.+)$/.exec(s)) && !day && !/\b(scene|light|lights)\b/.test(s)) {
     // "add milk" on its own means the shopping list.
-    const items = m[2].replace(/\s+(to|on) (the )?list$/, '').replace(/\s+((to|on|in) )?(the )?(shopping|grocery)( list)?$/, '');
+    const items = m[2].replace(/\s+(to|on) ((the|my|our) )?list$/, '').replace(/\s+((to|on|in) )?(the )?(shopping|grocery)( list)?$/, '');
     return { intent: 'shop_add', items: splitItems(items) };
   }
 
@@ -1231,7 +1263,7 @@ const BASICS = new Set('milk bread eggs butter cheese bananas apples carrots pot
 const COMMAND_WORDS = ('hey alarm alarms wake reminders announce emails messages undo again snooze briefing front door driveway another extra online blocked playstation device devices swing speed faster slower remind reminder open calendar cameras bright red blue turn switch on off the a an my all every everything lights light lamp lamps please set to at in up down ' +
   'run start play pause stop next skip volume louder quieter mute unmute brighter dimmer darker dim brightness percent degrees ' +
   'heat pump heatpump aircon air con conditioner heater heating cool cooling dry fan auto mode warmer cooler hotter colder ' +
-  'internet wifi for pause resume block unblock kids add put to shopping list grocery groceries tick off remove from clear ' +
+  'internet wifi for pause resume block unblock kids add put to create make called named lists delete shopping list grocery groceries tick off remove from clear ' +
   'what whats is on today tomorrow tonight morning afternoon evening this next week weekend calendar got have we need ' +
   'and of out yes no yeah yep nope cancel never mind help time date temperature weather outside inside how hot cold warm ' +
   'timer timers countdown second seconds colour color effect scene arm disarm cameras toggle full half max hour hours minute minutes an one in noon midday past quarter am pm ' +

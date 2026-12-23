@@ -33,6 +33,7 @@ const { Fx } = require('./core/fx');
 const { Phone } = require('./core/phone');
 const { Rules } = require('./core/rules');
 const { Notes } = require('./core/notes');
+const { Lists } = require('./core/lists');
 const { Backup } = require('./core/backup');
 
 // Never let one stray error take the hub down (this is a wall display). Registered first, so it also covers startup.
@@ -53,7 +54,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -98,6 +99,7 @@ registry.fx = new Fx(registry, registry.tree);
 const automation = new Automation(registry);
 const rules = new Rules(store, registry, automation); // "when this happens, do that" (core/rules.js)
 const notes = new Notes(store); // the family message board
+const lists = new Lists(store); // named lists ("Camping")
 const backup = new Backup(store); // a copy of the settings every night, the newest 7 kept (core/backup.js)
 // Your own photo of a room: the file goes in data/roomphotos, what's marked on it in settings.roomViews.
 function saveRoomPhoto(room, jpg, extra, glows) {
@@ -191,6 +193,7 @@ const voice = new Voice(registry, automation, google, weather, timers);
 const media = new Media(PUBLIC_PORT);
 assistant.media = media;
 assistant.notes = notes;
+assistant.lists = voice.lists = lists;
 voice.media = media;
 voice.assistant = assistant;
 const reminders = new (require('./core/reminders').Reminders)(store);
@@ -241,6 +244,7 @@ registry.on('change', (dev) => { broadcast('device', registry.publicView(dev)); 
 rules.on('change', (l) => broadcast('rules', l));
 rules.on('ran', (r) => broadcast('ruleRan', r));
 notes.on('change', (l) => broadcast('notes', l));
+lists.on('change', (l) => broadcast('lists', l));
 registry.on('remove', (id) => broadcast('remove', { id }));
 automation.on('change', (a) => broadcast('automation', a));
 weather.on('change', (w) => broadcast('weather', w));
@@ -401,7 +405,7 @@ function snapshotState() {
   return {
     version: VERSION, build: BUILD, devices: registry.list().map((d) => registry.publicView(d)),
     rooms: db.rooms, settings: db.settings, scan: scanState, dropWaiting: drops.waiting().length,
-    timers: timers.list(), reminders: reminders.list(), phone: phone.view(), rules: rules.list(), notes: notes.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
+    timers: timers.list(), reminders: reminders.list(), phone: phone.view(), rules: rules.list(), notes: notes.list(), lists: lists.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
     live: live.view(), security: { pin: security.hasPin() },
     weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(), media: media.view(),
     treeStatus: registry.tree ? registry.tree.status : null,
@@ -568,6 +572,14 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, failed: await rules.run(r) });
     }
     if (p === '/api/notes' && req.method === 'POST') { const body = await readBody(req); try { notes.add(body); return send(res, 200, { ok: true, notes: notes.list() }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
+    if (p === '/api/lists' && req.method === 'POST') {
+      const b = await readBody(req), ref = String(b.list || ''), item = String(b.item || '');
+      const ops = {
+        create: () => lists.create(b.name, b.items).list, add: () => { lists.add(ref, b.items); }, tick: () => { lists.tick(ref, item, b.done !== false); }, take: () => { lists.take(ref, item); },
+        clear: () => { lists.clearTicked(ref); }, rename: () => lists.rename(ref, b.name), delete: () => lists.remove(ref), restore: () => lists.restore(ref),
+      };
+      try { if (!Object.prototype.hasOwnProperty.call(ops, b.op)) throw new Error('Unknown list action'); const l = ops[b.op](); return send(res, 200, { ok: true, id: l && l.id, lists: lists.list() }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
     if (p === '/api/notes/remove' && req.method === 'POST') { const body = await readBody(req); notes.remove(String(body.id || '')); return send(res, 200, { ok: true, notes: notes.list() }); }
     // Messages and calls from the phone app (see core/phone.js). The wall shows the sender, or nothing, unless chosen otherwise.
     if (p === '/api/phone/notice' && req.method === 'POST') { const body = await readBody(req); return send(res, 200, { ok: true, result: phone.accept(body) }); }

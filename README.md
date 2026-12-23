@@ -313,6 +313,11 @@ It needs your own free Google "app" so the hub can sign in. One-time setup, abou
 7. Choose which calendars to show and the name of the shopping list (default "Shopping"; the hub makes it if it doesn't
    exist).
 
+## Lights from the home screen
+
+Tap a widget with lights: a small pop-up beside it has a dimmer, On and Off (plugs and scenes switch straight away). Swipe in from the right
+edge for every light in the house, by room, each with a dimmer and a switch, and All lights at the top.
+
 ## Family map
 
 Swipe up → **Family** (or a widget) opens Google Maps with everyone who shares their location with the account signed in there. Google does the
@@ -380,6 +385,13 @@ pause the lounge TV. The doorbell and motion come from Arlo; Tapo cameras don't 
 
 The home screen has **+ Note** under the scenes: write a note ("Gone to netball, back at 5"), add who it's from if you
 like, and it stays on the wall as a sticky note until someone taps its ×. Up to 12 notes are kept; the newest six show.
+
+## Lists
+
+For anything you add to over days or weeks. Say "Hey Nova, create a list called camping" and it opens on the screen; then "add the tent to the
+camping list", "tick off the tent on the camping list", "show the camping list", "delete the camping list". Or tap **Lists** beside
+**+ Note** on the home screen. A list can be renamed, and a deleted one brought back with **Undo** or "bring back the camping list". Lists
+are kept on the hub itself, so they need no Google account, and every screen and phone using the hub shows the same ones.
 
 ## Talking to it: "Hey Nova"
 
