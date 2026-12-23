@@ -1,0 +1,79 @@
+/* The hub on a phone. Every rule is under body.phone, which phone.js never puts on the wall tablet. */
+body:not(.phone) .phone-bar, body:not(.phone) .ph-only { display: none !important; }
+body.phone .phone-bar {
+  position: fixed; left: 0; right: 0; bottom: 0; height: calc(60px + var(--sab)); box-sizing: border-box; padding: 0 calc(4px + var(--sar)) var(--sab) calc(4px + var(--sal)); z-index: 12; display: flex;
+  background: #0d0f2c; border-top: 1px solid rgba(150,140,255,.22);
+}
+body.phone:not(.night) .phone-bar { background: #fff; border-top-color: var(--line); }
+.phone-bar button { flex: 1; min-width: 0; border: 0; background: transparent; color: #9aa3cc; font: inherit; font-size: 11.5px; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+.phone-bar svg { width: 25px; height: 25px; fill: currentColor; }
+.phone-bar button.cur { color: #c4bbff; } body.phone:not(.night) .phone-bar button { color: var(--muted); } body.phone:not(.night) .phone-bar button.cur { color: var(--brand); }
+body.phone .pages { bottom: calc(60px + var(--sab)); }
+/* Replaced by the row of buttons. The screen's edges belong to Android's Back gesture. */
+body.phone .menu-btn, body.phone .menu-grip, body.phone .drawer-grip { display: none; }
+body.phone .toast, body.phone .scan-bar, body.phone .ls-undo { bottom: calc(74px + var(--sab)); }
+body.phone .timer-dock, body.phone.on-home .timer-dock { top: auto; left: 14px; bottom: calc(72px + var(--sab)); }
+body.phone .tcam-btn { bottom: 16px; }
+
+/* Home: the clock sits beside the buttons, so there is more room below */
+body.phone .page-home .home-grid { padding-top: calc(4px + var(--sat)); padding-bottom: 12px; }
+body.phone #time { font-size: min(60px, 14.5vw); line-height: 1.08; white-space: nowrap; }
+/* The family's notes are for the wall, not for a phone */
+body.phone .notes-board, body.phone .drawer-tile[data-app="notes"] { display: none; }
+.ph-mail { display: none; } body.phone .ph-mail { display: block; margin-top: 6px; } .ph-mail div { font-size: 13px; line-height: 1.55; color: #c8d2ee; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ph-mail b { color: #fff; font-weight: 600; }
+body.phone:not(.night) .ph-mail div { color: var(--muted); } body.phone:not(.night) .ph-mail b { color: var(--ink); }
+
+/* Held sideways, the camera is at the side */
+body.phone .page-inner { padding-left: calc(14px + var(--sal)); padding-right: calc(14px + var(--sar)); } body.phone #calBody { padding-left: calc(14px + var(--sal)); padding-right: calc(14px + var(--sar)); } body.phone .cam-wall { left: var(--sal); right: var(--sar); }
+body.phone.night .top:not(.over) { background: #0d0f2c; } /* nothing shines through it */
+
+/* Rooms, two across */
+body.phone .room-cards { grid-template-columns: 1fr 1fr; grid-gap: 10px; }
+body.phone .room-card { min-height: 116px; padding: 14px; border-radius: 20px; } body.phone .room-card svg { width: 26px; height: 26px; padding: 8px; border-radius: 13px; }
+body.phone .room-card .rn { font-size: 17px; margin-top: 8px; } body.phone .room-card .rs { font-size: 13px; margin-top: 2px; }
+body.phone .rs-main { width: 100%; box-sizing: border-box; }
+/* A room: straight to what you can switch. Its name is at the top already, and so are its lights. */
+body.phone .rh-top .back-btn, body.phone .rh-title { display: none; }
+body.phone .room-stage .dcols, body.phone .rs-side > .gcard:has(.gsec), body.phone .rs-side > .gcard:has(.glights) { display: none; }
+body.phone .rs-main .stat-chips { margin: 10px 0 12px; gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+body.phone .rs-main .schip { flex: none; font-size: 14px; padding: 7px 11px; border-radius: 12px; } body.phone .schip svg { width: 15px; height: 15px; margin-right: 5px; }
+body.phone .dim-all { flex: 1; max-width: none; margin-left: 0; margin-top: 0; } body.phone .dim-all .dimr { flex: 1; max-width: none; } body.phone .dim-all .dimr input { flex: 1; min-width: 0; width: auto; max-width: none; }
+body.phone .room-stage .page-inner, body.phone #roomsBody { padding-top: 12px; }
+
+/* A room with its own photo: the picture on its own, and under it what was piled on top of it. The list says which light is which. */
+body.phone .rv:not(.placing) .rv-pic { aspect-ratio: auto; max-height: none; background: rgba(14,16,46,.72); border-radius: 20px; } body.phone .rv:not(.placing) .rv-in { position: relative; top: 0; transform: none; }
+body.phone .rv:not(.placing) .rv-spot span { display: none; }
+body.phone .rv .rh-top, body.phone .rv-name { position: static; } body.phone .rv .rh-top { padding: 10px 10px 0; } body.phone .rv .rh-top .spacer { display: none; } body.phone .rv-name { padding: 8px 10px 10px; display: block; }
+body.phone .rv-name .stat-chips { gap: 6px; } body.phone .rv-name .schip { font-size: 14px; padding: 7px 11px; border-radius: 12px; }
+
+/* Windows come up from the bottom, where the thumb is, and stay clear of the camera at the top */
+body.phone .sheet:not(.wx-full):not(#settings) { align-items: flex-end; }
+body.phone .sheet:not(.wx-full):not(#settings) > .sheet-card { width: 100%; max-width: 640px; max-height: calc(100% - var(--sat) - 22px); border-radius: 26px 26px 0 0; border-bottom: 0; padding-bottom: calc(18px + var(--sab)); animation: phUp .22s ease-out; }
+@keyframes phUp { from { transform: translateY(60px); opacity: .4; } to { transform: none; opacity: 1; } }
+body.phone .sheet:not(.wx-full):not(#settings) > .sheet-card::before { content: ''; position: absolute; left: 50%; top: 7px; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: rgba(150,150,190,.55); }
+body.phone .sheet.wx-full .close, body.phone #settings .close { top: calc(10px + var(--sat)); }
+body.phone .sheet:not(.wx-full):not(#settings) .close { left: 14px; } body.phone .sheet.wx-full .sheet-card { padding-left: calc(14px + var(--sal)); padding-right: calc(14px + var(--sar)); }
+body.phone #settings #updNow { top: calc(10px + var(--sat)); }
+
+/* Settings: names in full, the buttons under them */
+body.phone #settings .set-row:has([data-wall-on]) { flex-wrap: wrap; row-gap: 8px; } body.phone #settings .set-row:has([data-wall-on]) > div:first-child { flex: 1 0 100%; }
+body.phone #settings .set-row:has([data-wall-on]) .check-inline { border-top: 0; padding-top: 0; } body.phone #settings .set-row:has([data-wall-on]) > div:first-child + .btn { margin-left: 0; }
+
+body.phone .lq-row b { white-space: normal; line-height: 1.2; }
+
+/* Lists and email */
+body.phone .shop-foot { display: block; } body.phone .shop-foot > span:last-child { display: flex; gap: 10px; margin-top: 12px; } body.phone .shop-foot .btn { flex: 1; margin: 0; }
+body.phone .mail-wrap { height: calc(100dvh - 206px - var(--sat) - var(--sab)); }
+/* Calendar */
+body.phone .mcal-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 8px; } body.phone .mcal-head .btn { margin: 0; } body.phone .mcal-head h2 { min-width: 0; margin: 0; font-size: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; align-self: center; } body.phone .mcal-head .spacer { display: none; }
+body.phone .mcal-head .seg { grid-column: 1 / 3; display: flex; flex-wrap: nowrap; align-items: center; margin: 0; } body.phone .mcal-head .seg button { flex: 1; min-width: 0; padding-left: 2px; padding-right: 2px; font-size: 14px; } body.phone .mcal-head [data-add-event] { grid-column: 3 / 5; }
+
+@media (min-width: 560px) { /* unfolded: more fits across */
+  body.phone .room-cards { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-height: 460px) { /* on its side: a slim row */
+  body.phone .phone-bar { height: calc(46px + var(--sab)); } .phone-bar span { display: none; } body.phone .pages { bottom: calc(46px + var(--sab)); }
+}
+@media (max-width: 559px) { /* a day is too narrow for words: a stripe for each event, and the day's list underneath says what they are */
+  body.phone .mcal-ev { font-size: 0; height: 5px; padding: 0; margin: 0 0 3px; border-left-width: 60px; }
+}

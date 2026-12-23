@@ -151,6 +151,7 @@ public class MainActivity extends Activity {
             @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, android.webkit.WebResourceResponse e) {
                 if (r.isForMainFrame()) { failed = true; showProblem("The hub at " + url() + " answered with an error (" + e.getStatusCode() + ")."); }
             }
+            @Override public void onPageCommitVisible(WebView v, String u) { tellCut(); }
             @Override public void onPageFinished(WebView v, String u) {
                 handler.removeCallbacks(timeout); tellCut();
                 if (!failed && u != null && u.startsWith("http")) { handler.removeCallbacks(again); overlay.setVisibility(View.GONE); }
