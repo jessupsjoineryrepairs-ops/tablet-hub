@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<script>/* the wall tablet in Chrome runs inside shell.html, which keeps full screen on through updates */ if (window.top === window && !window.HubApp && !window.fully && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /Android/.test(navigator.userAgent)) location.replace('/shell.html' + location.search);</script>
+<script>/* the wall tablet in Chrome runs inside shell.html, which keeps full screen on through updates. Chrome on a big tablet calls itself a computer, so a touch screen counts too */ if (window.top === window && !window.HubApp && !window.fully && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && (/Android/.test(navigator.userAgent) || navigator.maxTouchPoints > 0)) location.replace('/shell.html' + location.search);</script>
 <meta name="theme-color" content="#060919">
 <meta name="mobile-web-app-capable" content="yes">
 <link rel="manifest" href="manifest.webmanifest">
