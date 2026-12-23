@@ -210,7 +210,7 @@ assistant.media = media;
 assistant.notes = notes;
 assistant.lists = voice.lists = lists;
 voice.media = media;
-voice.assistant = assistant;
+voice.assistant = assistant; assistant.home = () => voice.context(); // so the AI can be kept to the room that was said
 const reminders = new (require('./core/reminders').Reminders)(store);
 voice.reminders = assistant.reminders = reminders;
 voice.phone = assistant.phone = phone;

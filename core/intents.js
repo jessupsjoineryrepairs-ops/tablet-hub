@@ -383,6 +383,42 @@ const TYPES = [
 const looks = (d, t) => t[2].test(d.kind) && t[1].test([d.name, d.brand, (d.info || {}).model].join(' '));
 const isMonitor = (d) => looks(d, TYPES[3]);
 
+// Every room mentioned, longest name first, so "front lounge" isn't also "the lounge". "Lounge living room" is one room said twice.
+function roomsSaid(s, ctx) {
+  const all = [];
+  for (const g of roomGroups(ctx)) for (const w of g.words) all.push({ room: g.room, word: w, own: normalise(g.room) === w });
+  all.sort((a, b) => b.word.length - a.word.length || b.own - a.own);
+  const said = new Map();
+  let left = ' ' + s + ' ';
+  for (const x of all) {
+    const re = new RegExp(' ' + x.word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 's?(?= )', 'g');
+    if (re.test(left)) { left = left.replace(re, ' |'); if (!said.has(x.room)) said.set(x.room, x.word); }
+  }
+  return said;
+}
+
+// The AI picks devices by itself. When a room was said, this is the check that it kept to it: "the living room lights off" must never
+// darken a bedroom. Returns the rooms that were said when this device is somewhere else, or null when it's fine.
+function wrongRoom(text, ctx, id) {
+  const s = normalise(text), d = ctx.devices.find((x) => x.id === id);
+  if (!d || !/^(light|plug|tv|speaker|fan|climate)$/.test(d.kind)) return null;
+  if (/\b(except|but|apart|other|others|rest|not|dont|leave|keep|whole|house|everywhere)\b/.test(s)) return null; // a room they may have named to leave alone
+  if (/\b(all|every)( of)?( the| my| our)? lights?\b(?!( off| on)? (in|at)\b)/.test(s) || (/\beverything\b/.test(s) && / and /.test(s))) return null;
+  const said = roomsSaid(s, ctx);
+  if (!said.size) return null;
+  const words = Array.from(said.values()), toks = s.split(' ');
+  const near = (x) => !!x.room && (said.has(x.room) || (said.size === 1 && words.some((w) => (' ' + normalise(x.room) + ' ').includes(' ' + w + ' '))));
+  if (near(d)) return null;
+  const pool = ctx.devices.filter(CONTROLLABLE), here = pool.filter(near);
+  // Named outright ("the lounge lights and the hexagons"), and nothing in that room answers to the name as well.
+  const bare = d.room ? normalise(d.name).replace(normalise(d.room), ' ').trim() : d.name;
+  const full = distinctive(bare).length && scoreDevices(toks, ctx, [Object.assign({}, d, { name: bare })], true)[0];
+  const rw = new Set(words.join(' ').split(' '));
+  if (full && !scoreDevices(toks, ctx, here, true).some((x) => x.score >= full.score && Array.from(x.idx).some((i) => !rw.has(toks[i])))) return null;
+  if (!d.room && !here.some((x) => x.kind === d.kind)) return null;
+  return Array.from(said.keys());
+}
+
 // Score every device against the words. Distinctive name words count most, then the brand.
 function scoreDevices(toks, ctx, devices, fullOnly) {
   const out = [];
@@ -439,7 +475,8 @@ function resolveTargets(s, ctx, opts) {
   const wantAll = /\b(all|every|everything|whole house|everywhere)\b/.test(s);
   let pool = ctx.devices.filter(CONTROLLABLE);
   if (opts.filter) pool = pool.filter(opts.filter);
-  const inRoom = (d) => room && (d.room === room.room || normalise(d.name).indexOf(room.word) >= 0);
+  // By its name too ("Lounge lamp"), but "Front lounge strip" in the Front lounge is named after that room, not this one.
+  const inRoom = (d) => room && (d.room === room.room || normalise(d.name).replace(d.room ? normalise(d.room) : '', ' ').indexOf(room.word) >= 0);
 
   // "The lounge" can be the room called Living room, and also the Front lounge when the thing is only there.
   const near = (d) => room && d.room && room.words.some((w) => (' ' + normalise(d.room) + ' ').includes(' ' + w + ' '));
@@ -449,13 +486,18 @@ function resolveTargets(s, ctx, opts) {
   // The TV is not the gaming monitor, unless that is all there is.
   const noMonitor = (list) => { const a = list.filter((d) => !isMonitor(d)); return a.length && !wantAll && !/\btvs\b/.test(s) ? a : list; };
 
+  // "The living room lights" are all of them, also when one light happens to be called "Living" or "Lounge big".
+  const rw = new Set(room ? [].concat(...room.words.map((w) => w.split(' '))) : []), roomWord = (i) => rw.has(toks[i]) || rw.has(toks[i].replace(/s$/, ''));
+  const many = room && /\b(lights|lamps|plugs|tvs|speakers)\b/.test(s), proper = (l) => (many ? l.filter((x) => Array.from(x.idx).some((i) => !roomWord(i))) : l);
+
   // 1. Devices named (or nicknamed) in the phrase.
-  let scored = scoreDevices(rest, ctx, pool);
+  let scored = proper(scoreDevices(rest, ctx, pool));
   if (room) {
     // A name that includes the room ("Lounge lamp") also counts as naming the device.
-    const both = scoreDevices(toks, ctx, pool.filter(inRoom), true);
+    const both = proper(scoreDevices(toks, ctx, pool.filter(inRoom), true));
     if (both.length && (!scored.length || both[0].score >= scored[0].score)) scored = both;
   }
+  if (many) toks.forEach((t, i) => { if (roomWord(i)) used.add(i); }); // "lounge living room lights": one room, said twice
   if (scored.length && room) {
     // The room that was said decides, before how well the name fits: "the lounge Nanoleaf" is never the one in the bedroom.
     const ok = new Set(here(scored.map((x) => x.dev)));
@@ -524,6 +566,7 @@ function findScene(s, ctx) {
   const toks = s.split(' ').filter(Boolean);
   const content = toks.filter((t) => !FILLER.has(t));
   let best = null;
+  const rooms = roomsSaid(s, ctx);
   const scenes = (ctx.scenes || []).map((sc) => ({ sc, names: [sc.name].concat((ctx.aliases || []).filter((a) => a.target === 'scene:' + sc.id).map((a) => a.name)) }));
   for (const { sc, names } of scenes) {
     for (const n of names) {
@@ -531,6 +574,12 @@ function findScene(s, ctx) {
       if (!words.length) continue;
       const f = findWords(words, toks);
       if (f.hits !== words.length) continue;
+      const its = rooms.size ? Array.from(roomsSaid(normalise(n), ctx).keys()) : []; // "Lounge lights off" isn't the front lounge's
+      if (its.length && !its.some((r) => rooms.has(r))) continue;
+      // "Lounge lights off" is not for "lounge lights on" or "dim the lounge lights", and "All lights off" not for one room's lights.
+      const whole = tokens(n), turn = ['off', 'on'].find((w) => whole.includes(w));
+      if (turn && !toks.includes(turn)) continue;
+      if (turn && rooms.size && !its.length && words.every((w) => KIND_OF_WORD[w])) continue;
       // How much of what was said is the scene name.
       const cover = words.length / Math.max(1, content.length);
       if (!best || cover > best.cover) best = { scene: sc, cover, words };
@@ -834,7 +883,7 @@ function shared(s, ctx) {
   // The same thing for each: say it as one.
   const a = parts[0];
   if (parts.every((p) => p.intent === a.intent && p.targets && p.on === a.on && p.value === a.value && p.delta === a.delta && p.color === a.color)) {
-    const out = Object.assign({}, a, { targets: Array.from(new Set([].concat(...parts.map((p) => p.targets)))), label: parts.map((p) => p.label).join(' and ') });
+    const out = Object.assign({}, a, { targets: Array.from(new Set([].concat(...parts.map((p) => p.targets)))), label: Array.from(new Set(parts.map((p) => p.label))).join(' and ') });
     delete out.room;
     return out;
   }
@@ -1292,4 +1341,4 @@ function vocabulary(ctx) {
   return Array.from(words).filter(Boolean).sort();
 }
 
-module.exports = { wordsToNumbers, findClients, parseDuration, parse, normalise, vocabulary, parseDay, parseTime, splitItems, COLOURS, _test: { sameWord, findRoom, resolveTargets } };
+module.exports = { wrongRoom, wordsToNumbers, findClients, parseDuration, parse, normalise, vocabulary, parseDay, parseTime, splitItems, COLOURS, _test: { sameWord, findRoom, resolveTargets } };
