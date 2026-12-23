@@ -55,7 +55,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -1544,6 +1544,19 @@ server.listen(PORT, HOST, async () => {
   setTimeout(() => { for (const id of Object.keys(icons.SITES)) icons.icon(id).catch(() => {}); }, 20000); // fetch the drawer icons once, ready for when they're needed
   google.start();
   setInterval(() => { if (!scanState.running) registry.refreshAll(); }, POLL_MS);
+  // Music starting or being paused at the speaker itself shows on the home page within seconds, while a screen is looking.
+  let looking = false;
+  setInterval(async () => {
+    if (looking || scanState.running || !clients.size) return;
+    looking = true;
+    try {
+      for (const d of registry.list()) {
+        const s = d.state || {};
+        if (!/^(chromecast|sonos|lgtv)$/.test(d.adapter) || d.online === false || d.needs || (d.kind === 'tv' && !s.on && !s.playing && !s.paused)) continue;
+        await registry.refresh(d).catch(() => {});
+      }
+    } finally { looking = false; }
+  }, 8000).unref();
 });
 
 for (const sig of ['SIGINT', 'SIGTERM']) {

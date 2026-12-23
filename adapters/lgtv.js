@@ -5,7 +5,7 @@
 
 const WebSocket = require('ws');
 const net = require('../core/net');
-const { APPS } = require('../core/apps');
+const { APPS, appName } = require('../core/apps');
 const PAIRING = require('./lgtv-pairing.json');
 
 const KEYS = ['Power', 'VolumeUp', 'VolumeDown', 'Mute', 'Home', 'Back', 'Up', 'Down', 'Left', 'Right', 'Select', 'Play', 'Pause'];
@@ -89,7 +89,7 @@ function showing(appId, inputs) {
   const hdmi = /hdmi_?(\d)/.exec(id);
   if (hdmi) { const i = (inputs || []).find((x) => String(x.id).toUpperCase() === 'HDMI_' + hdmi[1]); return (i && i.label) || 'HDMI ' + hdmi[1]; }
   const known = [[/youtube/, 'YouTube'], [/netflix/, 'Netflix'], [/amazon|prime/, 'Prime Video'], [/disney/, 'Disney+'], [/spotify/, 'Spotify'], [/browser/, 'Web browser'], [/airplay/, 'AirPlay'], [/miracast|screenshare/, 'Screen share']].find((k) => k[0].test(id));
-  return known ? known[1] : null;
+  return known ? known[1] : appName(id);
 }
 
 // LG's remote buttons (arrows, OK, back, home) go through a second little socket.
@@ -143,6 +143,10 @@ module.exports = {
         if (inputs && Array.isArray(inputs.devices)) out.inputs = inputs.devices.map((d) => ({ id: d.id, label: d.label || d.id, connected: !!d.connected }));
         const fg = await call('ssap://com.webos.applicationManager/getForegroundAppInfo').catch(() => null);
         out.nowPlaying = fg ? showing(fg.appId, out.inputs || (dev.state && dev.state.inputs)) : null;
+        out.input = /hdmi/i.test((fg && fg.appId) || ''); // something plugged in is on the screen
+        const md = await call('ssap://com.webos.media/getForegroundAppInfo').catch(() => null); // newer TVs only
+        const ps = ((md && md.foregroundAppInfo) || []).map((x) => String(x.playState || '')).filter(Boolean)[0] || '';
+        out.playing = /play|loading|buffer/i.test(ps); out.paused = /pause/i.test(ps);
         if (!dev.config.mac) {
           const ci = await call('ssap://com.webos.service.connectionmanager/getinfo').catch(() => null);
           const mac = ci && ((ci.wiredInfo && ci.wiredInfo.macAddress) || (ci.wifiInfo && ci.wifiInfo.macAddress));
@@ -152,7 +156,7 @@ module.exports = {
       });
       dev.state = Object.assign({}, dev.state, st, { on: true });
     } catch (e) {
-      dev.state = Object.assign({}, dev.state, { on: false, nowPlaying: null }); // a TV in standby stops answering
+      dev.state = Object.assign({}, dev.state, { on: false, nowPlaying: null, playing: false, paused: false }); // a TV in standby stops answering
     }
   },
 

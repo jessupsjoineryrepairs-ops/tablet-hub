@@ -2041,7 +2041,7 @@
   }, 15000);
 
   function render() {
-    heldCards();
+    heldCards(); if (window.HubPlaying) HubPlaying.draw();
     if (state.page === 'home') renderHome();
     else if (state.page === 'rooms') renderRooms();
     else if (state.page === 'cameras') renderWall();
@@ -3110,7 +3110,8 @@
     newKey = key;
     el.className = 'newdev' + (key ? '' : ' hidden');
     if (!key) { el.innerHTML = ''; return; }
-    el.innerHTML = '<div class="nd-top"><span class="nt-ic"><svg viewBox="0 0 24 24"><path d="' + ICONS.internet + '"/></svg></span><div class="nd-txt"><small>' + (n > 1 ? n + ' new devices blocked' : 'New device blocked') + '</small><b>' + esc(c.name) + '</b>' +
+    el.setAttribute('data-fx', 'newdev');
+    el.innerHTML = cardFx('newdev') + '<div class="nd-top"><span class="nt-ic"><svg viewBox="0 0 24 24"><path d="' + ICONS.internet + '"/></svg></span><div class="nd-txt"><small>' + (n > 1 ? n + ' new devices blocked' : 'New device blocked') + '</small><b>' + esc(c.name) + '</b>' +
       '<span>' + esc(maybeWho(c).slice(2) || c.maker || 'Wants to use your Wi-Fi') + '</span></div>' +
       (n > 1 ? '<div class="nd-nav"><button data-nd="prev" aria-label="Previous">‹</button><i>' + (newAt + 1) + ' of ' + n + '</i><button data-nd="next" aria-label="Next">›</button></div>' : '') + '</div>' +
       '<div class="nd-btns">' + (n > 1 ? '<button class="btn" data-nd="all">Dismiss all</button>' : '') + '<button class="btn" data-nd="no">Dismiss</button><button class="btn primary" data-nd="yes">Allow</button></div>';
@@ -4377,11 +4378,26 @@
   document.addEventListener('click', function (e) { if (e.target.closest('[data-g-signin]')) googleSignIn(); });
   // Cards that drop in at the top for new emails, messages and calls: swipe one away, tap it to read it, or it goes by itself.
   var CARD_MS = 10000, READ_MS = 60000;
+  // The moving picture behind each kind of card. Only things sliding and fading (style.css .cfx), so it costs the tablet next to nothing.
+  var FX = {
+    mail: ['mail', 5, '<svg viewBox="0 0 48 34"><path class="p" d="M2 2h44v30H2z"/><path class="l" d="M2 3l22 17L46 3"/></svg>'],
+    msg: ['msg', 5, '<svg viewBox="0 0 48 40"><path class="p" d="M8 2h32a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6H20l-10 9v-9H8a6 6 0 0 1-6-6V8a6 6 0 0 1 6-6z"/><circle cx="15" cy="16" r="3"/><circle cx="24" cy="16" r="3"/><circle cx="33" cy="16" r="3"/></svg>'],
+    call: ['call', 4, ''], newdev: ['net', 4, '<svg viewBox="0 0 100 50"><path class="l" d="M4 48a46 46 0 0 1 92 0"/></svg>'],
+    music: ['music', 5, '<svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>'],
+    tv: ['tv', 4, ''], announce: ['say', 4, ''], remind: ['clock', 6, '<svg viewBox="0 0 24 24"><path d="M12 1l2.6 8.4L23 12l-8.400 2.600L12 23l-2.600-8.400L1 12l8.400-2.600z"/></svg>']
+  };
+  function cardFx(kind) {
+    var f = FX[kind]; if (!f) return '';
+    var h = ''; for (var i = 0; i < f[1]; i++) h += '<i class="f' + i + '">' + f[2] + '</i>';
+    if (kind === 'music') { h += '<b>'; for (i = 0; i < 22; i++) h += '<s style="animation-delay:-' + (i * 37 % 17) / 10 + 's;animation-duration:' + (9 + i * 23 % 8) / 10 + 's"></s>'; h += '</b>'; }
+    if (kind === 'tv') h += '<b></b>';
+    return '<div class="cfx fx-' + f[0] + '" aria-hidden="true">' + h + '</div>';
+  }
   function noticeCard(o) { // { key, icon, title, sub, text, hint, tap(card) }
     var box = $('noticeCards'), c = document.createElement('div'), timer = 0, drag = null, moved = false;
     Array.prototype.slice.call(box.children).forEach(function (x) { if (x.getAttribute('data-key') === o.key) x.remove(); }); // the newest from the same person replaces the last
-    c.className = 'ncard-top'; c.setAttribute('data-key', o.key);
-    c.innerHTML = '<span class="nt-ic"><svg viewBox="0 0 24 24">' + o.icon + '</svg></span><span class="nt-txt"><b>' + esc(o.title) + '</b>' + (o.sub ? '<span class="nt-sub">' + esc(o.sub) + '</span>' : '') +
+    c.className = 'ncard-top'; c.setAttribute('data-key', o.key); c.setAttribute('data-fx', o.key.split(' ')[0]);
+    c.innerHTML = cardFx(o.key.split(' ')[0]) + '<span class="nt-ic"><svg viewBox="0 0 24 24">' + o.icon + '</svg></span><span class="nt-txt"><b>' + esc(o.title) + '</b>' + (o.sub ? '<span class="nt-sub">' + esc(o.sub) + '</span>' : '') +
       '<span class="nt-body">' + esc(o.text || '') + '</span>' + (o.hint ? '<span class="nt-hint">' + esc(o.hint) + '</span>' : '') + '</span>' + (o.more || '') + '<i class="nt-bar"></i>';
     c.gone = function (dx, dy) {
       clearTimeout(timer); if (c.leaving) return; c.leaving = true;
@@ -4432,7 +4448,7 @@
       var ic = c.querySelector('.nt-ic'); ic.style.backgroundImage = s.art ? 'url("' + encodeURI(s.art) + '")' : ''; ic.classList.toggle('art', !!s.art);
     };
     if (m.card && !m.card.leaving && m.card.isConnected) { if (live) fill(m.card); else m.card.gone(); return; }
-    if (first || was || !on) return;
+    if (first || was || !on || state.page === 'home') return; // the home page has its own card (playing.js)
     m.card = noticeCard({ key: 'music ' + d.id, quiet: true, icon: '<path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/>', title: 'Music', sub: ' ', text: ' ', tap: function (c) { c.gone(); openSheet(d.id); },
       more: '<span class="nt-btns"><button class="btn primary" data-mu="pp">Pause</button>' + (has(d, 'stop') ? '<button class="btn" data-mu="stop" data-do="stop">Stop</button>' : '') + '</span>' });
     m.card.classList.add('music'); fill(m.card);
@@ -5856,7 +5872,7 @@
   // Bridge for media.js (Spotify and YouTube)
   window.HubUI = {
     $: $, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
-    act: act, slideSend: slideSend, homeLists: renderNotes, COLORS: COLORS,
+    act: act, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, noticeCard: noticeCard, homeLists: renderNotes, COLORS: COLORS,
     addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },
     mediaSettings: function (o) { MEDIA_SET = o; }, openSettings: openSettings,
     on: function (name, fn) { (window.__hubOn = window.__hubOn || []).push([name, fn]); if (window.__hubEs) on(window.__hubEs, name, fn); },
