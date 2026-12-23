@@ -315,11 +315,15 @@ class Registry extends EventEmitter {
             await adapter.action(dev, 'power', true, this.ctx(dev));
             dev.state = Object.assign({}, dev.state, { on: true });
             await this.fx.start(dev.id, value);
+            dev.config.lastFx = null;
           } catch (e) { this.fx.stop(dev.id); dev.error = friendlyError(e); this.emit('change', dev); throw new Error(dev.error); }
           dev.error = null;
           this._persist(dev); this.emit('change', dev);
           return { ok: true, note: value === 'fx:tree' && this.tree && this.tree.off ? 'The Christmas tree is off. This light will copy it once it\'s on.' : undefined };
         }
+        // Switched off while the hub plays an effect on it: that one starts again when it's switched on. Anything else picked since counts instead.
+        if (action === 'power' && !value) dev.config.lastFx = this.fx.current(dev.id) || (wasOn ? null : dev.config.lastFx) || null;
+        else if (action === 'color' || action === 'effect') dev.config.lastFx = null;
         if (action === 'color' || action === 'effect' || (action === 'power' && !value)) await this.fx.stop(dev.id);
       }
       try {
@@ -342,6 +346,10 @@ class Registry extends EventEmitter {
         dev.state = Object.assign({}, dev.state, { brightness: dev.config.lastBright });
       }
       if (action === 'color' && dev.state) dev.state = Object.assign({}, dev.state, { on: true, color: String(value) });
+      if (this.fx && action === 'power' && value && !wasOn && this.fx.isFx(dev.config.lastFx) && !this.fx.current(dev.id)) {
+        const again = this.fx.start(dev.id, dev.config.lastFx);
+        if (again) again.catch(() => {}); // the light is on either way; the next colour tries again
+      }
       if (action === 'power') (this.switchedAt = this.switchedAt || {})[id] = Date.now(); // (a schedule trying again gives way to whoever came after it)
       // Pairing can add child devices (e.g. Hue lights).
       if (result && Array.isArray(result.children)) for (const c of result.children) this.upsert(c);
