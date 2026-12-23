@@ -757,6 +757,15 @@ const server = http.createServer(async (req, res) => {
       if (!a || !a.look) return send(res, 404, { error: 'This camera can\'t be turned from here' });
       try { await a.look(dev, b.x, b.y); return send(res, 200, { ok: true }); } catch (e) { return send(res, 502, { error: 'The camera didn\'t turn: ' + e.message }); }
     }
+    // What an effect made by the hub looks like on that light's own panels.
+    m = /^\/api\/devices\/([^/]+)\/effect\.svg$/.exec(p);
+    if (m) {
+      const dev = registry.get(decodeURIComponent(m[1])), a = dev && registry.adapters[dev.adapter];
+      const svg = a && a.effectPicture && a.effectPicture(dev, u.searchParams.get('id') || '');
+      if (!svg) return send(res, 404, { error: 'No picture' });
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'max-age=3600' });
+      return res.end(svg);
+    }
     m = /^\/api\/devices\/([^/]+)\/snapshot$/.exec(p);
     if (m && req.method === 'GET') {
       const dev = registry.get(decodeURIComponent(m[1]));

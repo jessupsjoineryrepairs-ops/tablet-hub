@@ -28,7 +28,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
   const sim = require('../simulator/run').start();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-test-'));
   const hub = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], {
-    env: Object.assign({}, process.env, { HUB_PORT: PORT, HUB_DATA_DIR: dataDir, HUB_DISCOVERY_TARGET: '127.0.0.1', HUB_LOCAL_IP: '127.0.0.1', HUB_POLL_MS: 60000, HUB_OFF_BRANDS: '', HUB_OFF_KINDS: '', HUB_AUTO_UPDATE_MS: 0, HUB_EERO_API: 'http://127.0.0.40:8081', HUB_ARLO_AUTH: 'http://127.0.0.41:8081', HUB_ARLO_WEB: 'http://127.0.0.41:8081', HUB_ARLO_RETRY_MS: 200, HUB_ARLO_API: 'http://127.0.0.42:8081',
+    env: Object.assign({}, process.env, { HUB_PORT: PORT, HUB_DATA_DIR: dataDir, HUB_DISCOVERY_TARGET: '127.0.0.1', HUB_NANO_SETTLE_MS: '20', HUB_LOCAL_IP: '127.0.0.1', HUB_POLL_MS: 60000, HUB_OFF_BRANDS: '', HUB_OFF_KINDS: '', HUB_AUTO_UPDATE_MS: 0, HUB_EERO_API: 'http://127.0.0.40:8081', HUB_ARLO_AUTH: 'http://127.0.0.41:8081', HUB_ARLO_WEB: 'http://127.0.0.41:8081', HUB_ARLO_RETRY_MS: 200, HUB_ARLO_API: 'http://127.0.0.42:8081',
       HUB_SENSIBO_API: 'http://127.0.0.43:8081', HUB_ANTHROPIC_URL: 'http://127.0.0.44:8081', HUB_WU_API: 'http://127.0.0.45:8081', HUB_ARLO_MQTT: 'ws://127.0.0.42:8082/mqtt', HUB_LIVE_IDLE_MS: 3000, HUB_PHOTOS_ANY_HOST: '1',
       HUB_GOOGLE_ACCOUNTS: 'http://127.0.0.47:8081', HUB_GOOGLE_OAUTH: 'http://127.0.0.47:8081', HUB_GOOGLE_API: 'http://127.0.0.47:8081', HUB_SHOPPING_POLL_MS: 1000, HUB_MAIL_POLL_MS: 1000, HUB_PIN_TOKEN_MS: 4000, HUB_PIN_WAIT_MS: 1500 }),
     stdio: 'ignore',
@@ -153,7 +153,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.strictEqual(sim.devices['127.0.0.29'].hue, 240);
     const d = (await j('GET', '/api/state')).devices.find((x) => x.id === id);
     assert.strictEqual(d.needs, null);
-    assert.strictEqual(d.state.effects.length, 3 + 1 + 11, 'its own 3, the wreaths and the hub\'s 11 effects');
+    assert.strictEqual(d.state.effects.length, 3 + 19 + 11, 'its own 3, the 19 designs and the hub\'s 11 effects');
     await act(id, 'effect', 'fx:christmas');
     assert.strictEqual((await j('GET', '/api/state')).devices.find((x) => x.id === id).state.effect, 'fx:christmas');
     await act(id, 'color', '#00ff00');
@@ -195,11 +195,19 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
       await act(id, 'effect', 'fx:party'); // a hub effect must not come back over it
       nl.on = false;
       assert.ok((await act(id, 'effect', e)).ok);
-      await new Promise((ok) => setTimeout(ok, 1700));
+      if (!/^Hub (?!Lava)/.test(e)) await new Promise((ok) => setTimeout(ok, 1700));
       assert.deepStrictEqual([nl.on, nl.mode, nl.effect], [true, 'effect', e]);
     }
     const W = require('../core/wreaths').NAME;
-    assert.deepStrictEqual([nl.effect, nl.added.animName, nl.added.loop], [W, W, true], 'the wreaths are put on it and play');
+    assert.ok((await act(id, 'effect', W)).ok);
+    assert.deepStrictEqual([nl.effect, nl.added.animName, nl.added.animType], [W, W, 'custom'], 'the wreaths are put on it and play');
+    nl.refuseCustom = true;
+    assert.ok((await act(id, 'effect', 'Hub Lava Lamp')).ok);
+    assert.deepStrictEqual([nl.effect, nl.added.animType], ['Hub Lava Lamp', 'plugin'], 'its own movement when it won\'t be painted');
+    nl.refuseCustom = false;
+    const fx = (await view(id)).state.effects, nor = fx.find((e) => e.id === 'Northern Lights');
+    assert.deepStrictEqual([nor.move, nor.by, nor.colors.length, fx[0].by], ['Wheel', undefined, 2, 'hub'], 'told apart, with colours');
+    assert.match(await (await fetch('http://127.0.0.1:' + PORT + '/api/devices/' + id + '/effect.svg?id=' + encodeURIComponent('Hub Lava Lamp'))).text(), /^<svg/);
     nl.refuse = true;
     assert.ok((await act(id, 'effect', W)).ok);
     assert.strictEqual((await view(id)).state.effect, 'fx:noel', 'the hub plays the colours when it won\'t take the design');

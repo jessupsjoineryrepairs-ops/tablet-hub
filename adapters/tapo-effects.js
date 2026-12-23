@@ -24,7 +24,7 @@ const EFFECTS = {
   heartbeat: seq('Heartbeat', [[350, 100, 100], [350, 100, 10]], { spread: 16, transition: 500 }),
 };
 
-const LIST = Object.keys(EFFECTS).map((k) => ({ id: 'tapo:' + k, name: EFFECTS[k].name }));
+const LIST = Object.keys(EFFECTS).map((k) => ({ id: 'tapo:' + k, name: EFFECTS[k].name, by: 'hub' }));
 
 // The request body the strip expects. Every field the strip's own effects have is there: it refuses one that is incomplete.
 function payload(key, brightness) {

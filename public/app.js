@@ -650,9 +650,7 @@
         h += colourHtml(s);
       }
       if (has(d, 'effects') && s.effects && s.effects.length) {
-        h += '<h3 data-sec="fx">Effects</h3><div class="fx-grid">' + s.effects.map(function (e) {
-          return '<button data-act="effect" data-val="' + esc(e.id) + '" class="' + (s.effect === e.id ? 'sel' : '') + '">' + esc(e.name) + '</button>';
-        }).join('') + '</div>';
+        h += effectsHtml(d, s);
       }
       if (has(d, 'playpause')) {
         h += '<h3>Playing</h3>' + (s.nowPlaying ? '<div class="sub">' + esc(s.nowPlaying) + '</div>' : '') +
@@ -701,8 +699,11 @@
       .filter(function (r) { return r[1] != null && r[1] !== ''; })
       .map(function (r) { return r[0] + ': <b>' + esc(r[1]) + '</b>'; }).join('<br>') + '</div>';
 
+    // The effects stay where they were scrolled to.
+    var fxBox = $('sheetBody').querySelector('.fx-all'), fxAt = fxBox && fxFor === d.id ? fxBox.scrollTop : 0; fxFor = d.id;
     $('sheetBody').innerHTML = h;
     fitSheet();
+    if (fxAt && (fxBox = $('sheetBody').querySelector('.fx-all'))) fxBox.scrollTop = fxAt;
     if (d.kind === 'camera' && !d.needs) {
       var refreshCam = function () { var img = $('camBig'); if (img) img.src = '/api/devices/' + encodeURIComponent(d.id) + '/snapshot?t=' + Date.now(); };
       refreshCam();
@@ -711,8 +712,27 @@
     }
   }
 
+  // Every effect as a big tile with its colours, in groups: the ones made for these lights by Claude, the light's own, and the ones the hub plays.
+  var fxFor = '';
+  function effectsHtml(d, s) {
+    var nano = d.adapter === 'nanoleaf', mine = [], own = [], hub = [];
+    s.effects.forEach(function (e) { (/^fx:/.test(e.id) ? hub : e.by === 'hub' ? mine : own).push(e); });
+    var tile = function (e) {
+      var cs = e.colors || [], sub = [e.about, e.move && e.move !== 'Painted' ? e.move : ''].filter(Boolean).join(' · ');
+      return '<button data-act="effect" data-val="' + esc(e.id) + '" class="' + (e.pic ? 'pic ' : '') + (s.effect === e.id ? 'sel' : '') + '">' +
+        (e.pic ? '<img loading="lazy" alt="" src="/api/devices/' + encodeURIComponent(d.id) + '/effect.svg?v=1&id=' + encodeURIComponent(e.id) + '">'
+          : cs.length ? '<i style="background:' + (cs.length > 1 ? 'linear-gradient(90deg,' + cs.map(esc).join(',') + ')' : esc(cs[0])) + '"></i>' : '') +
+        '<b>' + esc(e.name) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</button>';
+    };
+    var group = function (cls, title, sub, list) { return list.length ? '<div class="fx-group ' + cls + '"><h4>' + title + ' <em>' + list.length + '</em></h4><p>' + sub + '</p><div class="fx-grid">' + list.map(tile).join('') + '</div></div>' : ''; };
+    return '<h3 data-sec="fx">Effects</h3><div class="fx-all">' +
+      group('mine', '★ Made by Claude', nano ? 'Designed for how your panels hang' : 'Made for your light strips', mine) +
+      group('', nano ? 'Nanoleaf\'s own' : 'The light\'s own', nano ? 'The standard ones, and any you saved in the Nanoleaf app' : 'The standard ones that came with it', own) +
+      group('', 'Simple colours', 'Played by the hub, the same on every light', hub) + '</div>';
+  }
+
   // On the tablet a device's whole menu shows at once, with nothing to scroll: each heading and what's under it is one block, set out in
-  // as many columns as it takes, with the effects in a column of their own. Phones keep one long list.
+  // as many columns as it takes, with the effects in a column of their own that scrolls. Phones keep one long list.
   function fitSheet() {
     var sh = $('sheet'), body = $('sheetBody'), card = sh.querySelector('.sheet-card');
     sh.className = sh.className.replace(/ ?\b(dev|c[123]|tight|tiny)\b/g, '');
@@ -731,7 +751,7 @@
       body.appendChild(wrap);
     }
     var fits = function () { return card.scrollHeight <= card.clientHeight + 1 && card.scrollWidth <= card.clientWidth + 1; };
-    var hasFx = !!body.querySelector('.dv-fx'), tries = hasFx ? ['c2', 'c2 tight', 'c2 tight tiny'] : ['c1', 'c2', 'c3', 'c2 tight', 'c3 tight'], base = sh.className;
+    var hasFx = !!body.querySelector('.dv-fx'), tries = hasFx ? ['c2', 'c2 tight'] : ['c1', 'c2', 'c3', 'c2 tight', 'c3 tight'], base = sh.className;
     for (var i = 0; i < tries.length; i++) { sh.className = base + ' dev ' + tries[i]; if (fits()) return; }
   }
   window.addEventListener('resize', function () { if (state.openId && state.sheetMode === 'device' && !/hidden/.test($('sheet').className)) fitSheet(); });
