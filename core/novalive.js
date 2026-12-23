@@ -31,7 +31,7 @@ You are in a live voice conversation, speaking out loud. These rules replace the
 - Talk like a real person having a chat: relaxed, warm, natural. For home control, a few words ("Done, lounge lights are off"). For questions, recipes, stories or advice, answer properly in as much detail as is useful spoken aloud, then stop. Follow-ups carry on the same conversation.
 - Most of what people say has nothing to do with the home. Just answer it. Never guess at a device or scene, and never offer one ("did you mean...?"), unless they clearly asked to control something. If you didn't catch it, simply say "Sorry, say that again?"
 - Never read out ids, lists, markdown or symbols. Use New Zealand English, and don't tack on "anything else?" at the end.
-- The audio starts with your name being called. If that is all you hear, say only "Yes?" and wait.
+- The audio starts with your name being called. That only wakes you up: it is not a greeting or a question. If it is all you hear, say nothing and wait for the request. Never introduce yourself, make small talk or ask to get to know anyone unless they start that kind of chat.
 - If it's clearly the TV, music or people talking to each other and not to you, say nothing and call end_conversation.
 - Do the action first, then say what you did in a few words. Don't ask permission for ordinary things.
 - Some actions need the person's yes first. If a tool result says it needs confirmation, ask that question out loud, and only when they say yes call the same tool again with the same arguments.
@@ -109,6 +109,13 @@ function afterName(words) {
   return String(words || '').replace(new RegExp('^.*?\\b' + name.replace(/[^a-z0-9 ]/gi, '') + '\\b[ ,.!?]*', 'i'), '').trim();
 }
 
+// Nothing but her name so far ("Hey Nova", or what speech-to-text makes of it: "Hey, know her")? That isn't something to answer.
+function onlyName(words) {
+  const t = String(words || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim(), name = String((store.load().voice || {}).name || 'Nova').toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
+  const like = name === 'nova' ? '|no ?v(?:a|ah|o|er)|nuv(?:a|ah)|nofa|noah|know(?: ?(?:a|ah|her|va))?|hang ?over' : '';
+  return !!t && new RegExp('^(?:(?:hey|hay|hi|hello|ok|okay|' + name + like + ')(?: |$))+$').test(t);
+}
+
 // The request said while the live voice was failing to start, as text; '' if there's none, or the person is still talking.
 async function missed(queue, voice, assistant) {
   try {
@@ -144,6 +151,16 @@ async function handle(client, assistant, voice) {
   let nextTimer = null, lastTimer = null, gaveUp = false;
   let kept = [], answered = false, heardAt = 0, checked = false, watch = null; // kept: the audio so far, until she reacts to it
   const log = (text) => send({ type: 'log', text: String(text).slice(0, 150) }); // shown in Settings → Assistant, "What happened last time"
+  // What she says is held back while all she has heard is her name: with nothing asked, she'd make small talk. More words let it through.
+  let held = null, holdTimer = null;
+  const release = () => { clearTimeout(holdTimer); const h = held; held = null; if (h) h.forEach((f) => f()); };
+  const drop = () => { clearTimeout(holdTimer); held = null; };
+  const speakUp = (f) => {
+    if (heard && !onlyName(heard)) { release(); return f(); }
+    if (!held) { if (!heard && spoke) return f(); held = []; if (!heard) holdTimer = setTimeout(() => { if (!heard) { spoke = true; release(); } }, 600); }
+    held.push(f);
+  };
+  let spoke = false; // this turn is already being heard
   let up = null, ready = false, closed = false, endAfterTurn = false, heard = '', said = '';
   const approved = new Map(); // tool + args -> time the person was asked
   let pendingAsk = new Map();
@@ -317,7 +334,7 @@ async function handle(client, assistant, voice) {
         return;
       }
       if (m.toolCall) {
-        answered = true; kept = [];
+        answered = true; kept = []; spoke = true; release(); // she understood something: let her say so
         const calls = m.toolCall.functionCalls || [];
         const responses = await Promise.all(calls.map(runCall));
         responses.forEach((r, i) => log(r.name + ' ' + JSON.stringify(calls[i].args || {}).slice(0, 60) + ': ' + (r.response.error ? 'FAILED ' + r.response.error : r.response.done || 'done')));
@@ -328,15 +345,16 @@ async function handle(client, assistant, voice) {
       if (m.goAway) { send({ type: 'end', reason: 'goaway' }); return finish(); }
       const sc = m.serverContent;
       if (!sc) return;
-      if (sc.interrupted) send({ type: 'interrupted' });
+      if (sc.interrupted) { drop(); spoke = false; send({ type: 'interrupted' }); }
       const parts = (sc.modelTurn && sc.modelTurn.parts) || [];
       if (parts.some((p) => p.inlineData) || sc.outputTranscription) { answered = true; kept = []; }
       for (const p of parts) {
-        if (p.inlineData && p.inlineData.data && client.readyState === 1) client.send(Buffer.from(p.inlineData.data, 'base64'), { binary: true });
+        if (p.inlineData && p.inlineData.data) speakUp(() => { if (client.readyState === 1) client.send(Buffer.from(p.inlineData.data, 'base64'), { binary: true }); });
       }
-      if (sc.inputTranscription && sc.inputTranscription.text) { heard += sc.inputTranscription.text; heardAt = Date.now(); send({ type: 'heard', text: heard.trim() }); }
-      if (sc.outputTranscription && sc.outputTranscription.text) { said += sc.outputTranscription.text; send({ type: 'said', text: sc.outputTranscription.text }); }
-      if (sc.turnComplete) { remember('They said', heard); remember('You said', said); heard = said = ''; }
+      if (sc.inputTranscription && sc.inputTranscription.text) { heard += sc.inputTranscription.text; heardAt = Date.now(); send({ type: 'heard', text: heard.trim() }); if (held && !onlyName(heard)) release(); }
+      if (sc.outputTranscription && sc.outputTranscription.text) { said += sc.outputTranscription.text; speakUp(() => send({ type: 'said', text: sc.outputTranscription.text })); }
+      if (sc.turnComplete && held && onlyName(heard)) { log('heard only her name, so she kept quiet and is still listening'); drop(); heard = said = ''; }
+      if (sc.turnComplete) { release(); spoke = false; remember('They said', heard); remember('You said', said); heard = said = ''; }
       if (sc.turnComplete || sc.generationComplete) {
         send({ type: 'turn' });
         if (endAfterTurn) setTimeout(() => { send({ type: 'end', reason: 'bye' }); finish(); }, 400);
@@ -433,4 +451,4 @@ async function sayAloud(key, text, voiceNamed, ms) {
   });
 }
 
-module.exports = { sayAloud, sameWords, problem: () => lastProblem, attach, liveModels, rankModels };
+module.exports = { onlyName, sayAloud, sameWords, problem: () => lastProblem, attach, liveModels, rankModels };

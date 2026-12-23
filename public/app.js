@@ -1567,6 +1567,8 @@
   function pill(kind, text, ms) {
     var p = $('voicePill');
     clearTimeout(pillTimer);
+    // The orb stays for as long as she's listening or talking, not just the first few seconds.
+    if (kind !== 'listen' && kind !== 'ask' && kind !== 'bad' && window.NovaLive && NovaLive.active()) { kind = 'listen'; text = ''; ms = 1000; }
     if (!kind) { p.className = 'voice-pill hidden'; return; }
     if (kind === 'think' || kind === 'ok') { p.className = 'voice-pill hidden'; return; } // Nova just speaks: no text bubbles
     p.className = 'voice-pill ' + kind;

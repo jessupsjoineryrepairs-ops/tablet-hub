@@ -438,7 +438,7 @@ input:focus, select:focus, textarea:focus { outline: 0; border-color: var(--bran
 .wake-btn.on::after { content: ''; position: absolute; right: 9px; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: #4cd38a; box-shadow: 0 0 0 2px rgba(0,0,0,.15); }
 .wake-btn.bad::after { content: ''; position: absolute; right: 9px; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: #ff8a5b; }
 .voice-pill {
-  position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); z-index: 55; display: flex; align-items: center; gap: 14px;
+  position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); z-index: 9700; display: flex; align-items: center; gap: 14px; /* above every window: it shows she's listening */
   max-width: min(760px, 92vw); min-height: 64px; padding: 14px 24px 14px 20px; border-radius: 32px; background: var(--card); color: var(--ink);
   box-shadow: 0 10px 30px rgba(0,0,0,.25); border: 1px solid var(--line); font-size: 21px; font-weight: 600; line-height: 1.3;
   animation: vpIn .2s ease-out;

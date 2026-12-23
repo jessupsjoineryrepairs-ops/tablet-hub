@@ -129,7 +129,7 @@
     try { if (ws) { ws.onmessage = ws.onclose = ws.onerror = null; ws.close(); } } catch (e) {}
     ws = null; waiting = []; held = [];
     var mine = out; // a new conversation may start before this one's last words have finished
-    setTimeout(function () { if (out === mine) { stopPlayback(); out = null; } try { if (mine) mine.close(); } catch (e) {} }, playing() ? Math.max(300, (nextAt - (out ? out.currentTime : 0)) * 1000 + 300) : 0);
+    setTimeout(function () { if (out === mine) { stopPlayback(); out = null; } try { if (mine && mine.state !== 'closed') mine.close(); } catch (e) {} }, playing() ? Math.max(300, (nextAt - (out ? out.currentTime : 0)) * 1000 + 300) : 0);
     if (window.HubVoice && HubVoice.note) HubVoice.note('live ended: ' + why + (gotAny ? '' : ' (nothing happened)'));
     if (!gotAny || /^error/.test(why)) lastWhy = why;
     if (cb.onEnd) cb.onEnd(why);
