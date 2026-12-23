@@ -18,7 +18,7 @@
   var ctx = null, stream = null, node = null, source = null;
   var st = { state: 'off', error: null, heard: '', loading: false };
   var mode = 'idle', modeUntil = 0, paused = false, muteUntil = 0;
-  var pico = null, picoBuf = new Int16Array(512), picoFill = 0, picoLoading = false, wakeRec = null, lastWakeAt = 0, lastBlockAt = 0, blocks = 0;
+  var pico = null, picoBuf = new Int16Array(512), picoFill = 0, picoLoading = false, wakeRec = null, lastWakeAt = 0, lastBlockAt = 0, blocks = 0, lastSoundAt = 0, silentFixAt = 0;
   var chunks = [], totalSamples = 0, sampleRate = 16000; // ring buffer of recent audio
   var started = false, freeWaiting = null, pending = null, pendingTimer = null;
   var cloudOk = true; // set false for a few minutes if the cloud service fails, so the offline recogniser takes over
@@ -102,7 +102,7 @@
   function diag() {
     return { log: evlog.slice(), at: Date.now(), state: st.state, error: st.error || null, heard: st.heard || null, wakeInfo: st.wakeInfo || null, mode: mode,
       probes: st.probes || 0, vadFloor: Math.round(vad.floor * 1000) / 1000, rate: sampleRate, ctx: ctx && ctx.state, blocks: blocks, lastBlockAgoMs: lastBlockAt ? Date.now() - lastBlockAt : null,
-      micPeak: Math.round(agc.peak * 1000) / 1000, gain: Math.round(agc.gain * 10) / 10, sens: sens(), cloud: !!(cfg && cfg.cloud), cloudOk: cloudOk,
+      silentMs: lastSoundAt ? Date.now() - lastSoundAt : null, micPeak: Math.round(agc.peak * 1000) / 1000, gain: Math.round(agc.gain * 10) / 10, sens: sens(), cloud: !!(cfg && cfg.cloud), cloudOk: cloudOk,
       pico: !!pico, wakeRec: !!wakeRec, mic: micKind, micMode: micMode(), micNo: micNo() + 1, tabletRate: ctx && ctx.sampleRate, paused: !!paused, ua: navigator.userAgent.slice(0, 120) };
   }
   function status() { return { state: st.state, error: st.error, heard: st.heard, mode: mode, wakeInfo: st.wakeInfo }; }
@@ -196,6 +196,7 @@
       var onBlock = function (copy) {
         if (my !== run) return;
         lastBlockAt = Date.now(); blocks++;
+        if (testing || tapFn || paused || lastBlockAt < muteUntil) lastSoundAt = lastBlockAt;
         if (testing) { testing.push(copy); return; }
         if (tapFn && tapped.length * BLK < BUFFER_SECONDS * sampleRate) tapped.push(new Float32Array(copy));
         if (tapFn) { try { tapFn(new Float32Array(copy), sampleRate); } catch (e) {} return; } // live conversation: the microphone goes to Nova instead
@@ -203,10 +204,11 @@
         // Make it very sensitive: lift quiet speech to a good level (the louder the room, the less lift). Fast to turn down, slow to turn up.
         var pk = 0, i;
         for (i = 0; i < copy.length; i++) { var a = copy[i] < 0 ? -copy[i] : copy[i]; if (a > pk) pk = a; }
-        agc.peak = Math.max(pk, agc.peak * 0.97);
+        agc.peak = Math.max(pk, agc.peak * 0.95); // (after a loud noise, a low voice is lifted again within seconds)
+        if (pk > 0.00002) lastSoundAt = lastBlockAt;
         if (!pico) vadBlock(pk);
         var target = Math.min(AGC_MAX, Math.max(1, 0.35 / Math.max(agc.peak, 0.007)));
-        agc.gain += (target - agc.gain) * (target < agc.gain ? 0.6 : 0.1);
+        agc.gain += (target - agc.gain) * (target < agc.gain ? 0.6 : 0.15);
         if (agc.gain > 1.05) for (i = 0; i < copy.length; i++) { var v = copy[i] * agc.gain; copy[i] = v > 1 ? 1 : v < -1 ? -1 : v; }
         chunks.push({ at: totalSamples, data: copy });
         totalSamples += copy.length;
@@ -233,13 +235,15 @@
         ctx.resume().catch(function () {});
       }
       setState('listening', { error: null });
-      lastBlockAt = Date.now();
+      lastBlockAt = lastSoundAt = Date.now();
       clearInterval(watch);
       // Android can suspend the microphone or the audio engine (screen off, another app). Notice and wake them, or start over.
       watch = setInterval(function () {
         if (!started || paused) return;
         if (ctx && ctx.state !== 'running') { try { ctx.resume(); } catch (e) {} }
         var dead = !stream || stream.getTracks().every(function (t) { return t.readyState === 'ended'; });
+        // Blocks of pure nothing: Android has cut the microphone off (another app was in front) without saying so. A real one always hisses a little.
+        if (!dead && !MICS[micNo()].filter && Date.now() - lastSoundAt > 9000 && Date.now() - silentFixAt > 60000) { dead = true; silentFixAt = Date.now(); note('microphone gave only silence, starting it again'); }
         if (dead || (Date.now() - lastBlockAt > 8000 && Date.now() - lastBlockAt < 3600000 && ctx && ctx.state === 'running')) {
           console.warn('[voice] microphone went quiet, restarting it');
           var o = cb; stop(); lastBlockAt = Date.now(); setTimeout(function () { start(o).catch(function () {}); }, 800);
@@ -406,8 +410,11 @@
   // Doesn't depend on the offline recogniser at all: our own loudness check notices someone finished speaking.
   var vad = { floor: 0.008, run: 0, quiet: 0, speaking: false };
   function vadBlock(pk) {
-    var thr = Math.max(0.004, vad.floor * 4); // the tablet's mic is quiet (speech often peaks at 1-5%), so judge against the room's own noise floor
-    if (pk > thr) { vad.run++; vad.quiet = 0; if (vad.run >= 1) vad.speaking = true; }
+    var thr = Math.max(0.002, vad.floor * 2.5); // the tablet's mic is quiet (speech often peaks at 1-5%, a low voice at night under 1%), so judge against the room's own noise floor
+    if (pk > thr) {
+      vad.run++; vad.quiet = 0; vad.speaking = true;
+      if (vad.run > 32) vad.floor += (pk - vad.floor) * 0.04; // over 4 seconds without a break: a fan or the heat pump, not talk. Get used to it, or nobody is heard over it
+    }
     else {
       vad.floor += (pk - vad.floor) * 0.05;
       if (vad.speaking && ++vad.quiet >= 3) {
@@ -519,15 +526,7 @@
   // The last second or two of audio goes to the cloud speech service: it only wakes if that hears the name too.
   // sure(): the tablet's own ear was certain, for when the cloud can't say.
   function confirmWake(go, stop, sure) {
-    var n = Math.min(totalSamples, Math.floor(sampleRate * 2.2)), from = totalSamples - n, parts = [];
-    for (var c = 0; c < chunks.length; c++) {
-      var ch = chunks[c], a = Math.max(from, ch.at), b = Math.min(totalSamples, ch.at + ch.data.length);
-      if (b > a) parts.push(ch.data.subarray(a - ch.at, b - ch.at));
-    }
-    var pcm = new Int16Array(n), off = 0;
-    var pk2 = 0.003; parts.forEach(function (p) { for (var i = 0; i < p.length; i++) { var a2 = p[i] < 0 ? -p[i] : p[i]; if (a2 > pk2) pk2 = a2; } });
-    var nm = Math.min(80, 0.85 / pk2); // quiet speech makes the cloud return nothing, so bring the clip up to a good level
-    parts.forEach(function (p) { for (var i = 0; i < p.length && off < n; i++, off++) { var v = Math.max(-1, Math.min(1, p[i] * nm)); pcm[off] = v < 0 ? v * 32768 : v * 32767; } });
+    var pcm = clipPcm(2.4).pcm;
     var done = false;
     var finish = function (ok) { if (done) return; done = true; if (ok) go(); else if (stop) stop(ct0); }, ct0 = '';
     fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {

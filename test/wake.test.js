@@ -13,8 +13,8 @@ async function listener(sens, cloudText, cloud = true, live = true, store = {}) 
     Vosk: { createModel: async () => ({ KaldiRecognizer: Rec, terminate() {} }) },
     AudioContext: class { constructor() { this.sampleRate = 16000; this.state = 'running'; } createMediaStreamSource() { return { connect() {} }; } createScriptProcessor() { h.sp = { connect() {}, disconnect() {} }; return h.sp; } },
   };
-  const ctx = { window: win, location: { origin: 'http://x', host: 'x' }, console, setTimeout, clearTimeout, setInterval: () => 1, clearInterval() {}, Date, Math, JSON, Float32Array, Int16Array, Promise,
-    navigator: { userAgent: 'test', mediaDevices: { getUserMedia: async (c) => { h.mics.push(c.audio.noiseSuppression); return { getTracks: () => [] }; } } }, document: { addEventListener() {} }, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } },
+  const ctx = { window: win, location: { origin: 'http://x', host: 'x' }, console, setTimeout, clearTimeout, setInterval: (f) => { h.watch = f; return 1; }, clearInterval() {}, Date, Math, JSON, Float32Array, Int16Array, Promise,
+    navigator: { userAgent: 'test', mediaDevices: { getUserMedia: async (c) => { h.mics.push(c.audio.noiseSuppression); return { getTracks: () => [{ readyState: 'live', stop() {} }] }; } } }, document: { addEventListener() {} }, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } },
     fetch: async (u, o) => ({ json: async () => { if (u.includes('cmd=1')) { h.sizes.push(o.body.byteLength / 32000); return { ok: true, text: h.said || '', tried: ['Deepgram heard nothing'] }; } if (u.includes('vocab')) return { name: 'Nova', words: ['lights'], sens, cloud, aliases: [] }; h.calls++; return cloudText === null ? { ok: false } : { ok: true, text: cloudText }; } }) };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'voice.js'), 'utf8'), ctx);
   await win.HubVoice.start({ onWake: (w) => { h.wakes.push(w); if (live) win.HubVoice.tapStart(() => {}, 1); }, onCommand: (t) => h.commands.push(t), onNothing: () => h.nothing++, onMaybe: (on) => h.maybe.push(on) });
@@ -133,4 +133,30 @@ test('wake: the screen may show it at once, silently, and takes it back if it wa
   }
   const h = await listener(2, 'hey nova'); for (let i = 0; i < 24; i++) h.block(0.2);
   h.partial('hey nova'); assert.deepStrictEqual(h.maybe, [], 'not in the middle of talk');
+});
+
+test('wake: a low voice in a quiet room is heard', async () => {
+  const h = await listener(2, 'hey nova');
+  for (let i = 0; i < 60; i++) h.block(0.0007);
+  for (let i = 0; i < 6; i++) h.block(0.0032);
+  for (let i = 0; i < 4; i++) h.block(0.0007);
+  await settle(); assert.strictEqual(h.wakes.length, 1);
+});
+
+test('wake: a fan that starts doesn\'t make her deaf, and isn\'t sent to the cloud over and over', async () => {
+  const h = await listener(2, 'hey nova');
+  for (let i = 0; i < 100; i++) h.block(0.001); // a quiet room first
+  for (let i = 0; i < 150; i++) h.block(0.012 * (0.9 + 0.2 * (i % 3) / 2)); // about 19 seconds
+  assert.strictEqual(h.wakes.length, 0); assert.ok(h.calls <= 1, 'calls ' + h.calls); const was = h.calls;
+  for (let i = 0; i < 7; i++) h.block(0.05);
+  for (let i = 0; i < 4; i++) h.block(0.012);
+  await settle(); assert.strictEqual(h.calls, was + 1); assert.strictEqual(h.wakes.length, 1);
+});
+
+test('wake: a microphone that gives pure nothing is started again', async () => {
+  const h = await listener(2, ''), now = Date.now; const n = h.mics.length;
+  try {
+    h.block(0); Date.now = () => now() + 5000; h.block(0); h.watch(); await new Promise((r) => setTimeout(r, 1000)); assert.strictEqual(h.mics.length, n, 'not at once');
+    Date.now = () => now() + 10000; h.block(0); h.watch(); await new Promise((r) => setTimeout(r, 1000)); assert.strictEqual(h.mics.length, n + 1);
+  } finally { Date.now = now; }
 });
