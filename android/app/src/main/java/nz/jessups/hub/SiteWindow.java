@@ -85,6 +85,9 @@ class SiteWindow {
 
     boolean showing() { return open != null; }
 
+    /** Not under the camera hole (top, right, bottom, left). */
+    void keepClear(int[] c) { scrim.setPadding(c[3], c[0], c[1], c[2]); }
+
     void show(String id, String name, String url, boolean play) {
         if (!url.startsWith("https://")) return;
         if (open != null && !open.equals(id)) rest(open);
