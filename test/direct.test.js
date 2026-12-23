@@ -44,3 +44,16 @@ test('left-over ffmpegs of an earlier run are stopped, others are left alone', a
   const gone = new Promise((r) => ours.on('exit', () => r(true)));
   assert.strictEqual(sweep(), 1); assert.strictEqual(await gone, true); assert.strictEqual(other.exitCode, null); other.kill('SIGKILL');
 });
+
+test('time stamps that come in bunches are evened out, at the same speed, with no holes', () => {
+  const { Even } = require('../core/direct');
+  for (const [name, at] of [['pairs', (n) => Math.floor(n / 2) * 12000 + (n % 2) * 600], ['wobble', (n) => n * 6000 + ((n * 7919) % 100) * 50], ['even', (n) => n * 6000], ['clock jumps', (n) => n * 6000 + (n > 200 ? 9e6 : 0) - (n > 300 ? 2e7 : 0)]]) {
+    const e = new Even(90000); let end = null, worst = 0; const T0 = 5000;
+    for (let n = 0; n < 600; n++) {
+      const x = e.next(T0 + at(n));
+      if (end != null) assert.strictEqual(x.t, end, name + ': no holes'); end = x.t + x.dur;
+      if (n > 60) worst = Math.max(worst, Math.abs(x.dur - 6000));
+    }
+    assert.ok(worst < 1300, name + ' evenly spaced: ' + worst); assert.ok(Math.abs(end - T0 - 600 * 6000) < 14000, name + ' keeps the camera\'s speed: ' + (end - T0 - 600 * 6000));
+  }
+});

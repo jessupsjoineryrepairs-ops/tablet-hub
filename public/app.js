@@ -3616,7 +3616,7 @@
   function playDirect(box, id, q, onState) {
     var video = document.createElement('video'), ms = new MediaSource(), url = URL.createObjectURL(ms), stopped = false, isLive = false, sb = null, queue = [], ctl = window.AbortController ? new AbortController() : null;
     var gapKey = 'camGap-' + id, known = 0; try { known = Math.min(4, Number(localStorage.getItem(gapKey)) || 0); } catch (e) { /* private mode */ }
-    var skipped = 0, look = [], gaps = known ? [{ t: Date.now(), v: known }] : [], begun = false, last = 0, froze = [], still = 0, frames = 0, timer = null;
+    var skipped = 0, look = [], rate = [0, 0, 0], drawn = 0, turns = 0, gaps = known ? [{ t: Date.now(), v: known }] : [], begun = false, last = 0, froze = [], still = 0, frames = 0, timer = null;
     video.muted = true; video.autoplay = true; video.playsInline = true; video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
     video.src = url; box.appendChild(video);
     var end = function () { var b = video.buffered; return b.length ? b.end(b.length - 1) : 0; };
@@ -3675,15 +3675,18 @@
       frames = f;
       // Pictures the tablet couldn't draw in time, over the last 10 seconds (a jump or a change of speed doesn't count).
       if (!isLive || to != null || turning) look = [];
-      else { look.push({ t: n, f: f, d: vq.droppedVideoFrames }); while (n - look[0].t > 10000) look.shift(); if (n - look[0].t > 9000 && f - look[0].f > 60) skipped = Math.round(100 * (vq.droppedVideoFrames - look[0].d) / (f - look[0].f)); }
+      else { look.push({ t: n, f: f, d: vq.droppedVideoFrames, w: drawn, r: turns }); while (n - look[0].t > 10000) look.shift(); if (n - look[0].t > 9000 && f - look[0].f > 60) { var o = look[0], sec = (n - o.t) / 1000; skipped = Math.round(100 * (vq.droppedVideoFrames - o.d) / (f - o.f)); rate = [(f - o.f) / sec, (drawn - o.w) / sec, (turns - o.r) / sec].map(Math.round); } }
     }, 120);
+    // For the line at the top: how many pictures really got shown, and how often the screen itself is redrawn.
+    var turn = function () { if (stopped) return; turns++; requestAnimationFrame(turn); }; requestAnimationFrame(turn);
+    if (video.requestVideoFrameCallback) { var saw = function () { if (stopped) return; drawn++; video.requestVideoFrameCallback(saw); }; video.requestVideoFrameCallback(saw); }
     var stop = function () { if (stopped) return; stopped = true; try { if (isLive) localStorage.setItem(gapKey, gap().toFixed(1)); } catch (e) { /* private mode */ } clearInterval(timer); if (ctl) ctl.abort(); video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url); if (video.parentNode) video.parentNode.removeChild(video); };
-    return { video: video, stop: stop, stats: function () { var n = Date.now(); return { freezes: froze.length, lately: froze.filter(function (x) { return !x.turning && n - x.t < 60000; }).length, gap: gap(), skipped: skipped, behind: Math.max(0, end() - video.currentTime + (last ? (n - last) / 1000 : 0)), w: video.videoWidth, h: video.videoHeight }; } };
+    return { video: video, stop: stop, stats: function () { var n = Date.now(); return { freezes: froze.length, lately: froze.filter(function (x) { return !x.turning && n - x.t < 60000; }).length, gap: gap(), skipped: skipped, fps: rate[0], shown: rate[1], screen: rate[2], behind: Math.max(0, end() - video.currentTime + (last ? (n - last) / 1000 : 0)), w: video.videoWidth, h: video.videoHeight }; } };
   }
   // A camera on your own Wi-Fi: the small picture shows at once, the sharp one takes over when it runs. If that keeps freezing, the small
   // one straight through does for half an hour.
   function fullHome(box, id) {
-    var note = $('camFullNote'), top = null, isLive = false, on = true, tries = 0, slow = 0, again = null, direct = !!window.MediaSource;
+    var note = $('camFullNote'), top = null, isLive = false, on = true, tries = 0, again = null, direct = !!window.MediaSource;
     note.textContent = 'Starting live view…';
     var soft = play(box, id, 'sub', function (s, msg) { if (!isLive) note.textContent = s === 'live' ? 'Live' : s === 'error' ? msg : 'Starting live view…'; });
     var back = function () { if (top) top.stop(); top = null; isLive = false; soft.wake(); };
@@ -3705,8 +3708,8 @@
     run();
     var timer = setInterval(function () {
       var l = state.live && state.live[id] && state.live[id].main, now = top && isLive ? top : soft, s = now.stats(), low = camLow[id] > Date.now();
-      if (top && !low && ((!direct && l && l.heavy) || (isLive && (direct ? s.lately >= 3 || (s.skipped > 15 && ++slow >= 8) : s.freezes >= 3)))) { camLow[id] = Date.now() + 1800000; back(); clearTimeout(again); slow = 0; again = setTimeout(run, 300); return; }
-      if (s.w && now.video.readyState > 1) note.textContent = 'Live · ' + s.w + '×' + s.h + (low ? ' (smoother picture)' : '') + ' · ' + s.behind.toFixed(1) + ' s behind · longest wait for video ' + s.gap.toFixed(1) + ' s · froze ' + s.freezes + '×' + (s.skipped > 2 ? ' · tablet skipped ' + s.skipped + '%' : '');
+      if (top && !low && ((!direct && l && l.heavy) || (isLive && (direct ? s.lately >= 3 : s.freezes >= 3)))) { camLow[id] = Date.now() + 1800000; back(); clearTimeout(again); again = setTimeout(run, 300); return; }
+      if (s.w && now.video.readyState > 1) note.textContent = 'Live · ' + s.w + '×' + s.h + (low ? ' (smoother picture)' : '') + ' · ' + s.behind.toFixed(1) + ' s behind · longest wait for video ' + s.gap.toFixed(1) + ' s · froze ' + s.freezes + '×' + (s.skipped > 2 ? ' · tablet skipped ' + s.skipped + '% (camera ' + s.fps + ', shown ' + s.shown + ', screen ' + s.screen + ' a second)' : '');
     }, 1000);
     full = { stop: function () { on = false; clearInterval(timer); clearTimeout(again); if (top) top.stop(); soft.stop(); } };
   }
