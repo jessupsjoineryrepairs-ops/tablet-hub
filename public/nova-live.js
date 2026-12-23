@@ -142,8 +142,8 @@
   var spare = null, warms = [];
   function warm() {
     var now = Date.now();
-    warms = warms.filter(function (t) { return now - t < 3600000; });
-    if (active || spare || !ok() || warms.length > 60 || (warms.length && now - warms[warms.length - 1] < 4000)) return;
+    warms = warms.filter(function (t) { return now - t < 3600000; }); // the ones that weren't needed: a few an hour at most, Google counts them
+    if (active || spare || !ok() || warms.length >= 6 || (warms.length && now - warms[warms.length - 1] < 4000)) return;
     warms.push(now);
     var w = { got: [], openAt: 0 };
     try { w.ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/nova/live'); } catch (e) { return; }
@@ -151,9 +151,10 @@
     w.ws.onopen = function () { w.openAt = Date.now(); };
     w.ws.onmessage = function (ev) { w.got.push(ev); };
     w.ws.onclose = w.ws.onerror = function () { if (spare === w) { clearTimeout(w.t); spare = null; } };
-    w.t = setTimeout(function () { if (spare === w) { spare = null; w.ws.onclose = null; try { w.ws.close(); } catch (e) {} } }, 5000);
+    w.t = setTimeout(function () { if (spare === w) cool(); }, 5000);
     spare = w;
   }
+  function cool() { var w = spare; spare = null; if (!w) return; clearTimeout(w.t); w.ws.onclose = null; try { w.ws.close(); } catch (e) {} }
 
   function begin(options) {
     cb = options || {};
@@ -169,7 +170,7 @@
     plainMic = !!(HubVoice.diag && HubVoice.diag().micMode === 'plain'); if (plainMic) echo = 0.15; // no echo filter: her own voice comes back louder
     if (HubVoice.diag) { peak = HubVoice.diag().micPeak || 0.02; gain = Math.min(8, Math.max(1, 0.3 / Math.max(peak, 0.01))); }
     var had = spare; spare = null;
-    if (had) { clearTimeout(had.t); ws = had.ws; if (HubVoice.note) HubVoice.note('already getting ready'); }
+    if (had) { warms.pop(); clearTimeout(had.t); ws = had.ws; if (HubVoice.note) HubVoice.note('already getting ready'); }
     else try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/nova/live'); } catch (e) { active = false; return false; }
     ws.binaryType = 'arraybuffer';
     var hubAt = had ? had.openAt : 0;
@@ -210,6 +211,6 @@
     return true;
   }
 
-  window.NovaLive = { begin: begin, warm: warm, tone: tone, volume: function (v) { loud = Math.max(0, Math.min(1, Number(v))); }, end: function () { end('stopped'); }, active: function () { return active; },
+  window.NovaLive = { begin: begin, warm: warm, cool: cool, tone: tone, volume: function (v) { loud = Math.max(0, Math.min(1, Number(v))); }, end: function () { end('stopped'); }, active: function () { return active; },
     ok: ok, why: why, playing: playing };
 })();

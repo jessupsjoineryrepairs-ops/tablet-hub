@@ -55,7 +55,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -390,13 +390,15 @@ function readBody(req) {
 
 // Pages go out compressed (about a quarter of the size), and not at all when the phone or tablet already has this version.
 const packed = new Map();
+const looks = require('./public/looks'), THEMED = new Set(['style.css', 'phone.css', 'bedroom.html']); // handed out in the chosen colour theme
 function serveStatic(req, res, pathname) {
   const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
   const file = path.join(PUBLIC, rel);
   if (!file.startsWith(PUBLIC + path.sep)) { res.writeHead(403); res.end(); return; }
   fs.stat(file, (er, st) => {
     if (er || !st.isFile()) { res.writeHead(404); res.end('Not found'); return; }
-    const tag = 'W/"' + st.size.toString(36) + '-' + Math.round(st.mtimeMs).toString(36) + '"';
+    const look = THEMED.has(rel) ? store.load().settings.look || 'purple' : '';
+    const tag = 'W/"' + st.size.toString(36) + '-' + Math.round(st.mtimeMs).toString(36) + (look ? '-' + look : '') + '"';
     const head = { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', ETag: tag, Vary: 'Accept-Encoding' };
     if (req.headers['if-none-match'] === tag) { res.writeHead(304, head); res.end(); return; }
     const zip = st.size > 1000 && /\.(html|js|css|svg|json|webmanifest)$/.test(file) && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
@@ -404,6 +406,7 @@ function serveStatic(req, res, pathname) {
     if (was && was.tag === tag) { res.writeHead(200, Object.assign(head, { 'Content-Encoding': 'gzip' })); res.end(was.data); return; }
     fs.readFile(file, (err, data) => {
       if (err) { res.writeHead(404); res.end('Not found'); return; }
+      if (look) data = Buffer.from(/css$/.test(rel) ? looks.sheet(data.toString(), look) : looks.tint(data.toString(), look));
       if (!zip) { res.writeHead(200, head); res.end(data); return; }
       zlib.gzip(data, (e2, gz) => {
         if (e2) { res.writeHead(200, head); res.end(data); return; }
@@ -1155,6 +1158,7 @@ const server = http.createServer(async (req, res) => {
       const allowed = ['dimStart', 'dimEnd', 'dimLevel', 'subnet', 'scanEveryMinutes'];
       for (const k of allowed) if (k in body) db.settings[k] = body[k];
       if (typeof body.padNote === 'string') db.settings.padNote = body.padNote.slice(0, 20000); // the Notes page in the app drawer
+      if (looks.has(body.look)) db.settings.look = body.look; // the colour theme
       if (['auto', 'light', 'dark'].indexOf(body.theme) >= 0) db.settings.theme = body.theme;
       if (body.boxOpacity != null && !isNaN(body.boxOpacity)) db.settings.boxOpacity = Math.max(20, Math.min(100, Math.round(Number(body.boxOpacity))));
       if (body.chimeVolume != null && !isNaN(body.chimeVolume)) db.settings.chimeVolume = Math.max(0, Math.min(1, Number(body.chimeVolume)));

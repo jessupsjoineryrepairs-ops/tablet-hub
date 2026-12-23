@@ -365,7 +365,7 @@ class Assistant {
         console.warn('[nova] ' + model + ' failed: ' + (e.status || '') + ' ' + String(e.message).slice(0, 160));
         if (slow) { e.slow = true; timeout = Math.min(timeout || 30000, 15000); }
         if (badKey || offline || !(slow || e.status === 404 || e.status === 429 || e.status === 400 || e.status >= 500)) break;
-        this._bad.set(model, Date.now() + (e.status === 404 ? 12 * 3600000 : e.status === 400 ? 3600000 : 60000)); // others go first for a while
+        this._bad.set(model, Date.now() + (e.status === 404 ? 12 * 3600000 : e.status === 400 ? 3600000 : e.status === 429 && /per ?day/i.test(e.message) ? 2 * 3600000 : 60000)); // others go first for a while
         if (this._good === model) this._good = null;
       }
     }

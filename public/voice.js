@@ -336,7 +336,7 @@
       };
       var fire = function (txt, list, final) {
         var now = Date.now();
-        if (paused || now < muteUntil || pending || mode === 'collect' || now - lastWakeAt < 1500) return;
+        if (paused || now < muteUntil || pending || tapFn || mode === 'collect' || (mode === 'wake' && now < modeUntil) || now - lastWakeAt < 1500) return; // (awake already: the rest of the same sentence isn't a new call)
         if (afterWake(txt) === null) { run = 0; return; }
         var talking = vad.run * BLK / sampleRate > 2; // the name turning up in the middle of a sentence is probably just talk
         if (viaCloud() && !talking && /^(?:hey|hay|hi|ok|okay|hello|oi) \S/.test(words(txt))) hint(true, asking ? 3200 : 1000);
@@ -528,7 +528,7 @@
     }
     var clip = clipPcm(secs), askedAt = now;
     fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: clip.pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
-      if (!j.ok || mode !== 'idle' || pending) return;
+      if (!j.ok || mode !== 'idle' || pending || tapFn || lastWakeAt > askedAt) return; // (she woke by the other way while this was being checked)
       var ct = words(j.text), rest = afterWake(ct);
       // "Hangover" is how the cloud often writes "Hey Nova", but it's also a word: only when the tablet's own ear heard her name too.
       var earToo = st.heardAt && Date.now() - st.heardAt < 6000 && /^(?:hey|hi|ok|okay) (?:nova|novo|nover)$/.test(st.heard || '');
@@ -707,12 +707,12 @@
 
   // The hub asked a yes/no question: listen for the answer without the wake word.
   // The talk button: start listening for a command right now, no "Hey Nova" needed.
-  function listenNow() {
+  function listenNow(again) {
     if (!model || paused || !grammarRec) return false;
     var now = Date.now();
     pending = null; mode = 'wake'; modeUntil = now + 10000; lastWakeAt = now;
-    note('talk button');
-    if (cb.onWake) cb.onWake({ button: true });
+    note(again ? 'listening again' : 'talk button');
+    if (cb.onWake) cb.onWake(again ? { again: true } : { button: true });
     setState('heard');
     return true;
   }

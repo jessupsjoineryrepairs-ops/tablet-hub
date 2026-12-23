@@ -283,6 +283,10 @@ test('the hub starts getting ready at the first sound of her name, and that head
   assert.strictEqual(h.sent.length, 0, 'no sound leaves before it is certain'); assert.strictEqual(h.live.active(), false);
   h.live.begin({ onReady: () => got.push('ready') });
   assert.strictEqual(h.ws, first); assert.deepStrictEqual(got, ['ready']); assert.strictEqual(h.sent.length, 1);
+  // Not wanted after all: closed at once, and only a few an hour.
+  const n = wall(0.05); let opened = 0, last = null;
+  for (let i = 0; i < 20; i++) { n.now += 10000; n.live.warm(); if (n.ws !== last) { opened++; last = n.ws; } n.live.cool(); assert.strictEqual(n.ws.readyState, 3); }
+  assert.strictEqual(opened, 6);
   // It fell over before it was needed: a new one, as always.
   const k = wall(0.05); k.live.warm(); const gone = k.ws; gone.readyState = 3; gone.onclose(); k.live.begin({}); assert.notStrictEqual(k.ws, gone);
 });

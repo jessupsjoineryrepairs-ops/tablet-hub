@@ -140,7 +140,7 @@ function dgAgent() { return _dg || (_dg = new (require('https').Agent)({ keepAli
 // Gemini couldn't answer: say what's wrong in plain words, so it can be fixed.
 function whySpoken(why) {
   why = String(why || '');
-  if (/free allowance|quota|refusing/i.test(why)) return 'Sorry, my free Gemini allowance is used up for the moment. Try me again in a few minutes.';
+  if (/free allowance|quota|refusing/i.test(why)) return 'Sorry, my free Gemini allowance is used up for the moment. Lights, timers and music still work.';
   if (/key/i.test(why)) return 'Sorry, Google isn\'t accepting my Gemini key. Have a look in Settings, Assistant.';
   if (/internet|reach Gemini/i.test(why)) return 'Sorry, I can\'t reach the internet right now.';
   if (/in time|having a problem/i.test(why)) return 'Sorry, Gemini isn\'t answering right now. Try me again in a minute.';

@@ -861,6 +861,14 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
 
     // Settings in general are open to everyone; only the kids' internet and the PIN itself are locked
     assert.ok((await j('POST', '/api/settings', { dimLevel: 0.5 })).ok);
+    {
+    // the colour theme: kept, and the style sheets come in it
+    const sheet = () => fetch(base + '/style.css').then(async (r) => [r.headers.get('etag'), await r.text()]), plain = await sheet();
+    assert.ok(plain[1].includes('#6d5ef0') && plain[1].includes('--look: purple'));
+    await j('POST', '/api/settings', { look: 'forest' }); await j('POST', '/api/settings', { look: 'nonsense' });
+    const green = await sheet(); assert.ok(!green[1].includes('#6d5ef0') && green[1].includes('--look: forest')); assert.notStrictEqual(green[0], plain[0]);
+    await j('POST', '/api/settings', { look: 'purple' }); assert.deepStrictEqual(await sheet(), plain);
+    }
     assert.ok((await j('POST', '/api/settings', { widgets: [{ id: 'a', name: 'A', pos: { x: 40.5, y: 300 } }, { id: 'b', name: 'B', pos: { x: 'left' } }] })).ok);
     assert.deepStrictEqual((await j('GET', '/api/state')).settings.widgets.map((w) => w.pos), [{ x: 40.5, y: 100 }, undefined], 'where a widget was dropped is kept');
     // A drawn icon and shape are kept; anything unknown falls back.
