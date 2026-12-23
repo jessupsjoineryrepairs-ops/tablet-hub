@@ -546,7 +546,7 @@
     return ['sheet', 'settings', 'chat', 'pinPad'].some(function (id) { var el = $(id); return el && !/\bhidden\b/.test(el.className); });
   }
   function safeReload() {
-    if (!busyTyping()) return location.reload();
+    if (!busyTyping() && !state.sending) return location.reload();
     if (!reloadWaiting) toast('The hub has been updated. It will refresh when you close this window.');
     reloadWaiting = true;
     setTimeout(safeReload, 3000);
@@ -2275,11 +2275,12 @@
       return v.map(function (g) { return Math.round(15 * (g - lo) / (hi - lo)).toString(16); }).join('');
     } catch (e) { return null; }
   }
-  function printsApart(a, b) { var d = 0; for (var i = 0; i < a.length; i++) d += Math.abs(parseInt(a[i], 16) - parseInt(b[i], 16)); return d; }
+  // 0 = the same picture. Copies in another size or quality come to 40 or less, different photos to well over 100. Stops counting past 50.
+  function printsApart(a, b) { var d = 0; for (var i = 0; i < a.length && d <= 50; i++) d += Math.abs(parseInt(a[i], 16) - parseInt(b[i], 16)); return d; }
   function shownBefore(img) {
     var me = printOf(img); if (!me) return false;
     if (!photoPrints) { try { photoPrints = JSON.parse(localStorage.getItem('photoPrints') || '[]') || []; } catch (e) { photoPrints = []; } }
-    var same = photoPrints.some(function (o) { return o.length === me.length && printsApart(o, me) <= 40; });
+    var same = photoPrints.some(function (o) { return o.length === me.length && printsApart(o, me) <= 50; });
     if (!same) { photoPrints.push(me); try { localStorage.setItem('photoPrints', JSON.stringify(photoPrints)); } catch (e) { /* full: this session still knows */ } }
     return same;
   }
@@ -2300,6 +2301,14 @@
     try { localStorage.setItem('photoSeen', JSON.stringify(Object.keys(seen))); localStorage.setItem('photoLast', url); localStorage.removeItem('photoTurns'); } catch (e) {}
     return url;
   }
+  // It wouldn't load (the hub restarting, say): it hasn't been shown, so it stays in this round. A file that never loads is given up on.
+  var photoBad = {};
+  function notShown(url) {
+    photoBad[url] = (photoBad[url] || 0) + 1;
+    if (photoBad[url] > 3) return;
+    delete seenPhotos()[url];
+    try { localStorage.setItem('photoSeen', JSON.stringify(Object.keys(photoSeen))); } catch (e) {}
+  }
   // A still photo behind every page except Home (which shows the slideshow): the room's own photo inside a room, else the current home photo.
   function setBg(url) {
     var b = $('bgPhoto'); if (!b || !url) return;
@@ -2319,7 +2328,8 @@
     var url = pickPhoto(list);
     var img = new Image();
     img.onload = function () {
-      if (shownBefore(img) && (twins || 0) < 25) return nextPhoto(0, (twins || 0) + 1);
+      // A double of one already shown this round: on to the next. A long row of them is gone through with a breather, never shown.
+      if (shownBefore(img)) { twins = (twins || 0) + 1; if (twins % 20) nextPhoto(0, twins); else setTimeout(function () { nextPhoto(0, twins); }, 1500); return; }
       var focus = photoFocus(img, { pos: '50% 30%', fit: false });
       var go = function () {
         var back = photoFront === 'photoA' ? 'photoB' : 'photoA';
@@ -2367,16 +2377,18 @@
       } catch (e) {}
       start();
     };
-    img.onerror = function () { if ((tries || 0) < 5) nextPhoto((tries || 0) + 1, twins); }; // that one won't load: try another
+    img.onerror = function () { notShown(url); if ((tries || 0) < 5) nextPhoto((tries || 0) + 1, twins); }; // that one won't load: try another
     img.src = url;
   }
   // Shrink each chosen photo to about 1600px and send it to the hub, a few at a time.
   function uploadPhotos(files) {
-    files = files.filter(function (f) { return /^image\//.test(f.type) || /\.(jpe?g|png|heic|webp)$/i.test(f.name); });
-    if (!files.length) return;
+    var all = files.length, isVid = function (f) { return /^video\//.test(f.type) || /\.(mov|mp4|m4v|avi|mkv|webm|3gp)$/i.test(f.name); }, vids = files.filter(isVid).length;
+    files = files.filter(function (f) { return !isVid(f) && (/^image\//.test(f.type) || /\.(jpe?g|png|hei[cf]|webp)$/i.test(f.name)); });
+    if (!files.length) { if (all) toast(vids ? 'Only videos there, and the photo frame takes photos only.' : 'No photos there.', true); return; }
     toast('Sending ' + files.length + (files.length === 1 ? ' photo' : ' photos') + ' to the hub…');
-    var done = 0, failed = 0, i = 0, say = function () { state.photoUpMsg = ' Sending ' + (done + failed) + ' of ' + files.length + (failed ? ' (' + failed + ' skipped)' : '') + '…'; var el = $('photoUpStatus'); if (el) el.textContent = state.photoUpMsg; };
+    var done = 0, failed = 0, twice = 0, heic = 0, full = false, i = 0, say = function () { state.photoUpMsg = ' Sending ' + (done + failed) + ' of ' + files.length + (failed ? ' (' + failed + ' skipped)' : '') + '…'; var el = $('photoUpStatus'); if (el) el.textContent = state.photoUpMsg; };
     say();
+    state.sending = (state.sending || 0) + 1; // photos on their way: no reloading of this page until they're in
     function one(f) {
       return createImageBitmap(f).then(function (bm) {
         var sc = Math.min(1, 1600 / Math.max(bm.width, bm.height)), c = document.createElement('canvas');
@@ -2385,16 +2397,24 @@
         if (bm.close) bm.close();
         return new Promise(function (ok, bad) { c.toBlob(function (b) { b ? ok(b) : bad(new Error('resize')); }, 'image/jpeg', 0.85); });
       }).then(function (blob) {
-        return fetch('/api/photos/upload', { method: 'POST', body: blob }).then(function (r) { if (!r.ok) throw new Error('upload'); });
-      }).then(function () { done++; }, function () { failed++; }).then(say);
+        var send = function () { return fetch('/api/photos/upload', { method: 'POST', body: blob }).then(function (r) { return r.json(); }); }, wait = function (ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); };
+        // The Wi-Fi dropping or the hub restarting half-way: try again for about a minute before giving a photo up.
+        return send().catch(function () { return wait(3000).then(send); }).catch(function () { return wait(15000).then(send); }).catch(function () { return wait(40000).then(send); });
+      }).then(function (r) { if (!r.ok) { if (/full/.test(r.error || '')) full = true; throw new Error('upload'); } done++; if (r.already) twice++; })
+        .catch(function () { failed++; if (/\.hei[cf]$/i.test(f.name) || /hei[cf]/.test(f.type)) heic++; }).then(say);
     }
     function worker() { if (i >= files.length) return Promise.resolve(); return one(files[i++]).then(worker); }
     Promise.all([worker(), worker(), worker()]).then(function () {
+      state.sending--;
       state.photoUpMsg = '';
       if ($('photoUpStatus')) $('photoUpStatus').textContent = '';
-      toast(done + (done === 1 ? ' photo added' : ' photos added') + (failed ? ', ' + failed + ' couldn\'t be read' : '') + '.', !done);
+      var n = done - twice;
+      state.photoUpMsg = ' ' + n + (n === 1 ? ' photo added' : ' photos added') + (twice ? ', ' + twice + ' already here' : '') + (vids ? ', ' + vids + (vids === 1 ? ' video' : ' videos') + ' left out' : '') + (failed ? ', ' + failed + ' didn\'t go in' + (full ? ': the tablet is full' : heic ? ' (' + heic + (heic === 1 ? ' is an iPhone HEIC photo' : ' are iPhone HEIC photos') + ' this browser can\'t open: use Safari on a Mac)' : '') : '') + '.';
+      if ($('photoUpStatus')) $('photoUpStatus').textContent = state.photoUpMsg;
+      toast(state.photoUpMsg.trim(), !done);
     });
   }
+  window.addEventListener('beforeunload', function (e) { if (state.sending) { e.preventDefault(); e.returnValue = ''; } }); // closing the page half-way: the browser asks first
   function startPhotos() {
     setBg(homeBg());
     clearInterval(photoTimer);
@@ -5086,7 +5106,7 @@
     l.push({ key: 'google', name: 'Google calendar, email and shopping', on: g.signedIn, bad: g.error || (g.signedIn && g.mail && (g.mail.granted ? g.mail.error : 'Gmail needs your OK')) || '', body: function () { return bare(googleSettingsHtml()); } });
     l.push({ key: 'photos', name: 'Photo albums', on: P.albums.length > 0, bad: badAlbum ? badAlbum.error : '', body: function () {
       return (P.albums.map(function (a) {
-        return '<div class="set-row"><div><b>' + esc(a.title) + '</b><div class="muted small">' + (a.error ? '<span class="warn">' + esc(a.error) + '</span>' : a.count + ' photos' + shownOf(a.id) + (a.total > a.count && P.syncing ? ' · downloading ' + a.count + ' of ' + a.total + '…' : a.checkedAt ? ' · checked ' + esc(ago(a.checkedAt)) : ' · loading…')) + '</div></div>' +
+        return '<div class="set-row"><div><b>' + esc(a.title) + '</b><div class="muted small">' + (a.error ? '<span class="warn">' + esc(a.error) + '</span>' : a.count + ' photos' + shownOf(a.id) + (a.total > a.count ? (P.syncing ? ' · downloading ' : ' · ') + a.count + ' of ' + a.total + (P.syncing ? ' so far…' : a.full ? ': the tablet is full' : ' here, the rest will be tried again') : a.partial ? ' · Google only listed part of this album, trying again' : a.checkedAt ? ' · checked ' + esc(ago(a.checkedAt)) : ' · loading…')) + '</div></div>' +
           '<button class="btn danger" data-photo-rm="' + esc(a.id) + '">Remove</button></div>';
       }).join('') || '<div class="muted">None yet: add one under Home screen → Photos.</div>'); } });
     l.push({ key: 'weather', name: 'Weather station', on: !!(W.hasKey && W.stationId), bad: w.error || '', body: weatherSetHtml });
@@ -5126,6 +5146,8 @@
           '<label class="block">Change photo every<select id="photoSecs">' + [[10, '10 seconds'], [20, '20 seconds'], [30, '30 seconds'], [60, 'minute'], [300, '5 minutes']].map(function (x) { return opt(x[0], x[1], P.seconds); }).join('') + '</select></label>' +
           '<label class="block">Add a Google Photos album</label><div class="shop-add"><input id="albumLink" placeholder="Paste the album\'s link here" inputmode="url" autocomplete="off" autocapitalize="off"><button class="btn primary" data-photo-add>Add album</button></div>' +
           '<div class="sub">The whole album comes in, and new photos you put in it follow. In Google Photos: open the album → Share → Create link → Copy link.</div>' +
+          P.albums.map(function (a) { return '<div class="sub"><b>' + esc(a.title) + '</b>: ' + (a.error ? '<span class="warn">' + esc(a.error) + '</span>' : a.count + (a.total > a.count ? ' of ' + a.total : '') + ' photos' + shownOf(a.id)) + '</div>'; }).join('') +
+          (P.albums.some(function (a) { return !/^local:/.test(a.url); }) ? '<div class="row"><button class="btn" data-photo-check' + (P.syncing ? ' disabled' : '') + '>' + (P.syncing ? 'Checking…' : 'Check for new photos now') + '</button></div>' : '') +
           // the wall tablet has no photos of its own worth picking one by one; a phone does
           (onTablet() ? '' : '<div class="row"><button class="btn" data-photo-upload>Add photos from this device</button><span id="photoUpStatus" class="muted small">' + esc(state.photoUpMsg || '') + '</span><input id="photoFiles" type="file" accept="image/*" multiple class="hidden"></div>');
         h += '<h3>Night mode and look</h3><div class="sub" id="nightLine">' + nightText() + '</div><div class="field-grid">' +
@@ -5378,6 +5400,7 @@
       }, fail);
     }
     if (b.hasAttribute('data-photo-upload')) return $('photoFiles').click();
+    if (b.hasAttribute('data-photo-check')) { b.disabled = true; b.textContent = 'Checking…'; return api('POST', '/api/photos/sync', {}).then(null, fail); }
     if (b.hasAttribute('data-photo-add')) {
       b.disabled = true;
       return api('POST', '/api/photos/add', { url: $('albumLink').value }).then(function (r) { state.photos = r; renderSettings(); toast('Album added. Its photos are loading.'); }, function (er) { b.disabled = false; fail(er); });
@@ -5586,7 +5609,7 @@
     setInterval(function () {
       fetch('/health', { cache: 'no-store' }).then(function (r) {
         if (!r.ok) throw new Error('x');
-        if (fails >= 3) return location.reload(); // it was down and is back: load the fresh page
+        if (fails >= 3 && !state.sending) return location.reload(); // it was down and is back: load the fresh page
         fails = 0; if (box) { box.remove(); box = null; } if (soft) { soft.remove(); soft = null; }
       }).catch(function () {
         fails++;
@@ -5682,7 +5705,7 @@
     fetch('/api/build', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j.build || j.build === state.build) { staleSince = 0; return; }
       if (!staleSince) staleSince = Date.now();
-      if (!busyTyping() || Date.now() - staleSince > 60000) location.reload(); // don't wait forever on an open window
+      if (!state.sending && (!busyTyping() || Date.now() - staleSince > 60000)) location.reload(); // don't wait forever on an open window
     }, function () {});
   }
   setInterval(checkBuild, 10000);
@@ -5712,7 +5735,7 @@
     on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); if (d.id === 'eero-account') heldCards(); musicCard(d); });
     on(es, 'remove', function (d) { delete state.devices[d.id]; queueRender(); });
     // The tablet is short of memory: refresh this page when nobody is using it, which gives the browser's memory back.
-    on(es, 'relief', function () { if (Date.now() - lastTouch > 60000 && !doorbellOpen()) location.reload(); });
+    on(es, 'relief', function () { if (Date.now() - lastTouch > 60000 && !doorbellOpen() && !state.sending) location.reload(); });
     on(es, 'scan', function (s) { state.scan = s; if (state.sheetMode === 'camfind') camFindHtml(); state.scanSeenAt = Date.now(); renderScan(); if (!s.running) queueRender(); });
     on(es, 'accounts', function (a) { state.accounts = a; if (state.page === 'cameras') renderWall(); if (settingsShow('devices') || settingsShow('more')) renderSettings(); });
     on(es, 'settings', function (s) { state.settings = s.settings; state.rooms = s.rooms; queueRender(); tick(); });

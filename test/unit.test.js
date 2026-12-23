@@ -455,7 +455,7 @@ test('slideshow: all albums mixed, every photo once before any repeats, also aft
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'app.js'), 'utf8');
   const code = src.slice(src.indexOf('  function albumOf(u)'), src.indexOf('  // A still photo behind every page except Home'));
   const mem = {}, localStorage = { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = v; }, removeItem: (k) => { delete mem[k]; } };
-  const boot = () => new Function('localStorage', code + 'return pickPhoto;')(localStorage);
+  const boot = () => new Function('localStorage', code + 'pickPhoto.failed = notShown; return pickPhoto;')(localStorage);
   const big = Array.from({ length: 300 }, (_, i) => '/photos/big/' + i + '.jpg'), small = Array.from({ length: 60 }, (_, i) => '/photos/small/' + i + '.jpg'), all = big.concat(small);
   let pick = boot();
   const shown = [];
@@ -471,6 +471,11 @@ test('slideshow: all albums mixed, every photo once before any repeats, also aft
   assert.strictEqual(new Set(next).size, 360, 'and the next round the same');
   assert.ok(Array.from({ length: 100 }, () => pick(small)).every((u) => small.includes(u)), 'one album still works');
   assert.ok(!mem.photoSeen.includes('/big/'), 'a removed album is forgotten');
+  // The hub restarts: pictures that didn't load still get their turn; one that never loads doesn't hold up the round.
+  delete mem.photoSeen; pick = boot(); const ok = new Set();
+  for (let i = 0; i < 10; i++) pick.failed(pick(small));
+  for (let i = 0; i < 63; i++) { const u = pick(small); if (u === small[7]) pick.failed(u); else ok.add(u); }
+  assert.strictEqual(ok.size, 59, 'all the good ones');
 });
 
 test('album photos keep their file when Google gives them a new address', () => {
