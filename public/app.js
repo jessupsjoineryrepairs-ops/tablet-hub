@@ -183,6 +183,7 @@
     // Show the change straight away; the server confirms a moment later.
     // (Not for a locked internet group: it waits for the PIN.)
     var flipped = d && action === 'toggle' && !(d.kind === 'internet' && state.security && state.security.pin);
+    if (d && action === 'power' && d.kind !== 'internet' && d.kind !== 'bridge' && d.state && !!d.state.on !== !!value) flipped = true;
     if (flipped) { d.state = Object.assign({}, d.state, { on: !d.state.on }); render(); }
     var net = d && (d.kind === 'internet' || (id === 'eero-account' && !settingsOpen()));
     return api('POST', '/api/devices/' + encodeURIComponent(id) + '/action', { action: action, value: value })
@@ -1721,7 +1722,7 @@
   $('pages').addEventListener('touchstart', function (e) {
     var t = e.touches[0];
     if (e.touches.length !== 1 || e.target.closest('input, textarea, select, .scene-chips, .notes-board, .cal-days')) { sw = null; return; }
-    if (t.clientX < 28 || t.clientY > window.innerHeight - 32) { sw = null; return; } // edge swipes open the menu instead
+    if (t.clientX < 28 || t.clientX > window.innerWidth - 28 || t.clientY > window.innerHeight - 32) { sw = null; return; } // edge swipes open the menu or the lights instead
     sw = { x: t.clientX, y: t.clientY, at: Date.now() };
   }, { passive: true });
   $('pages').addEventListener('touchend', function (e) {
@@ -1747,6 +1748,83 @@
     warmedAt = Date.now();
     wallCameras().filter(canLive).forEach(function (d) { fetch(liveUrl(d.id, 'sub')).catch(function () {}); });
   }
+
+  // ---------- Lights close to the finger: the pop-up on a widget, and the panel that swipes in from the right ----------
+  // Both are made of the same parts: On, Off and a dimmer for some lights. What a part is for: a light's id, '*' = every light, '@w' = the widget's.
+  var lq = { w: null, held: false, timer: 0 };
+  function allLights() { return visibleDevices().filter(function (d) { return d.kind === 'light' && !d.needs; }); }
+  function lqDevs(key) { return key === '*' ? allLights() : key === '@w' ? (lq.w ? widgetDevs(lq.w) : []) : [state.devices[key]].filter(Boolean); }
+  function lqDim(key, devs) {
+    var can = dimmables(devs), on = can.filter(isOn), from = on.length ? on : can;
+    if (!can.length) return '';
+    var v = Math.max(1, Math.round(from.reduce(function (a, d) { return a + (d.state.brightness || 50); }, 0) / from.length));
+    return dimHtml('data-lq-dim="' + esc(key) + '" aria-label="Brightness"', v, on.length ? v + '%' : devs.some(isOn) ? '' : 'Off');
+  }
+  function lqOnOff(key, devs) {
+    var n = devs.filter(isOn).length;
+    return '<div class="lq-btns"><button data-lq-on="' + esc(key) + '" class="' + (n && n === devs.length ? 'sel' : '') + '">On</button><button data-lq-off="' + esc(key) + '" class="' + (n ? '' : 'sel') + '">Off</button></div>';
+  }
+  function lqRender() {
+    if (lq.held) return; // never redrawn under a finger
+    if (lq.w) {
+      var devs = widgetDevs(lq.w), n = devs.filter(isOn).length;
+      $('wPop').innerHTML = '<div class="lq-top"><b>' + esc(lq.w.name) + '</b><span>' + (devs.length > 1 ? n + ' of ' + devs.length + ' on' : n ? 'On' : 'Off') + '</span></div>' + lqDim('@w', devs) + lqOnOff('@w', devs);
+    }
+    if (!$('lights').classList.contains('hidden')) {
+      var all = allLights(), rooms = roomList().filter(function (r) { return r.id !== '*' && r.id !== 'net'; }).map(function (r) { return [r.name, r.devs.filter(function (d) { return all.indexOf(d) >= 0; })]; });
+      rooms.push(['No room yet', all.filter(function (d) { return !d.room; })]);
+      $('lightsBody').innerHTML = !all.length ? '<div class="muted">No lights found yet.</div>' : '<div class="lq-all"><div class="lq-top"><b>All lights</b><span>' + all.filter(isOn).length + ' of ' + all.length + ' on</span></div>' + lqDim('*', all) + lqOnOff('*', all) + '</div>' +
+        rooms.filter(function (r) { return r[1].length; }).map(function (r) {
+          return '<h4>' + esc(r[0]) + '</h4>' + r[1].map(function (d) {
+            var on = isOn(d);
+            return '<div class="lq-row' + (on ? ' on' : '') + (d.online ? '' : ' off') + '"><span class="ic">' + devIcon(d) + '</span><div><b>' + esc(d.name) + '</b>' + (d.online ? lqDim(d.id, [d]) : '<small>Offline</small>') + '</div>' +
+              (d.online ? '<button class="lq-tog" data-lq-' + (on ? 'off' : 'on') + '="' + esc(d.id) + '" aria-label="Switch ' + esc(d.name) + ' ' + (on ? 'off' : 'on') + '"><i></i></button>' : '') + '</div>';
+          }).join('');
+        }).join('');
+    }
+  }
+  function lqSoon() { clearTimeout(lq.timer); lq.timer = setTimeout(function () { if (lq.held) return lqSoon(); popClose(); closeLights(); }, $('lights').classList.contains('hidden') ? 8000 : 60000); } // left alone, they close
+  function popClose() { lq.w = null; $('wPop').className = 'wpop hidden'; }
+  // Right beside the widget: above it, or below when there's no room.
+  function popOpen(w, node) {
+    var p = $('wPop'), r = node.getBoundingClientRect();
+    lq.w = w; lq.held = false; p.className = 'wpop'; lqRender();
+    var W = p.offsetWidth, H = p.offsetHeight, top = r.top - H - 10;
+    if (top < 8) top = r.bottom + 10;
+    if (top + H > window.innerHeight - 8) { top = Math.max(8, window.innerHeight - H - 8); if (r.right + W + 18 < window.innerWidth) r = { left: r.right + 10 + W / 2, width: 0 }; else if (r.left - W - 18 > 0) r = { left: r.left - 10 - W / 2, width: 0 }; }
+    p.style.top = Math.round(top) + 'px'; p.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - W - 8, r.left + r.width / 2 - W / 2))) + 'px';
+    lqSoon();
+  }
+  function openLights() { popClose(); $('lights').className = 'menu lights'; $('lightsBody').scrollTop = 0; lq.held = false; lqRender(); lqSoon(); }
+  function closeLights() { $('lights').className = 'menu lights hidden'; }
+  document.addEventListener('pointerdown', function (e) { // a tap anywhere else closes the pop-up; on its own widget it only closes
+    if (!lq.w || e.target.closest('#wPop')) return;
+    var n = e.target.closest('[data-wid]'); if (n && n.getAttribute('data-wid') === lq.w.id) wNoClick = Date.now() + 500;
+    popClose();
+  }, true);
+  ['wPop', 'lights'].forEach(function (id) {
+    var box = $(id), free = function () { if (lq.held) { lq.held = false; setTimeout(lqRender, 400); } };
+    box.addEventListener('pointerdown', function () { lq.held = true; lqSoon(); });
+    document.addEventListener('pointerup', function () { setTimeout(free, 0); }); document.addEventListener('pointercancel', free);
+    box.addEventListener('input', function (e) {
+      var k = e.target.getAttribute('data-lq-dim'), v = Number(e.target.value); if (!k) return;
+      lqSoon();
+      var can = dimmables(lqDevs(k)), on = can.filter(isOn), paint = function (x) { x.value = v; x.style.setProperty('--p', v + '%'); x.nextElementSibling.textContent = v + '%'; };
+      paint(e.target);
+      if (!lq.lit || lq.lit.k !== k) lq.lit = { k: k, ids: (on.length ? on : can).map(function (d) { return d.id; }) }; // the ones that are on; with all of them off, it brings them on
+      lq.lit.ids.forEach(function (i) { slideSend(i, 'brightness', v); if (k === '*') { var x = box.querySelector('[data-lq-dim="' + i + '"]'); if (x) paint(x); } });
+    });
+    box.addEventListener('change', function (e) { if (e.target.hasAttribute('data-lq-dim')) { lq.lit = null; lq.held = false; setTimeout(render, 400); } });
+    box.addEventListener('click', function (e) {
+      if (e.target.closest('[data-lights-close]')) return closeLights();
+      var b = e.target.closest('[data-lq-on],[data-lq-off]'); if (!b) return;
+      var on = b.hasAttribute('data-lq-on'), key = b.getAttribute(on ? 'data-lq-on' : 'data-lq-off');
+      lq.held = false; lqSoon();
+      lqDevs(key).filter(function (d) { return d.online && has(d, 'onoff'); }).forEach(function (d) { act(d.id, 'power', on).catch(function () {}); });
+      if (key === '@w' && !on) popClose(); else lqRender();
+    });
+  });
+  $('lightsGrip').addEventListener('click', openLights);
 
   // ---------- Hidden menu ----------
   // Swipe in from the left edge to open it. The faint handle on the left also opens it. (The bottom edge is left to Android, and the app drawer has its own handle.)
@@ -1800,15 +1878,19 @@
   }
   var edge = null;
   document.addEventListener('touchstart', function (e) {
-    if (e.touches.length !== 1 || !$('menu').classList.contains('hidden')) { edge = null; return; }
+    if (e.touches.length !== 1 || !$('menu').classList.contains('hidden') || !$('lights').classList.contains('hidden')) { edge = null; return; }
     var t = e.touches[0];
-    edge = t.clientX < 28 ? { kind: 'left', x: t.clientX, y: t.clientY } : null;
+    edge = t.clientX < 28 ? { kind: 'left', x: t.clientX, y: t.clientY } : t.clientX > window.innerWidth - 28 && !(e.target.closest && e.target.closest('.sheet, input')) ? { kind: 'right', x: t.clientX, y: t.clientY } : null;
   }, { passive: true });
   document.addEventListener('touchmove', function (e) {
     if (!edge) return;
     var t = e.touches[0], dx = t.clientX - edge.x, dy = t.clientY - edge.y;
     if (edge.kind === 'left' && dx > 50 && Math.abs(dy) < dx) { edge = null; openMenu(); }
+    else if (edge.kind === 'right' && dx < -50 && Math.abs(dy) < -dx) { edge = null; openLights(); }
   }, { passive: true });
+  var lightSw = null; // swipe it back out to the right (not while on a dimmer)
+  $('lights').addEventListener('touchstart', function (e) { lightSw = e.target.closest('input') ? null : e.touches[0].clientX; }, { passive: true });
+  $('lights').addEventListener('touchend', function (e) { if (lightSw != null && e.changedTouches[0].clientX - lightSw > 70) closeLights(); lightSw = null; }, { passive: true });
   var menuSw = null;
   $('menu').addEventListener('touchstart', function (e) { menuSw = e.touches[0].clientX; }, { passive: true });
   $('menu').addEventListener('touchend', function (e) { if (menuSw != null && menuSw - e.changedTouches[0].clientX > 70) closeMenu(); menuSw = null; }, { passive: true });
@@ -1831,7 +1913,7 @@
     else if (state.page === 'mail') renderMail();
     else if (state.page === 'shopping') renderShopping();
     else if (EXTRA_PAGE[state.page]) EXTRA_PAGE[state.page]();
-    renderBadge(); renderChips();
+    renderBadge(); renderChips(); lqRender();
     if (state.openId && state.sheetMode === 'device') renderSheet();
   }
 
@@ -4265,6 +4347,7 @@
     if (w.tap === 'app') return void window.HubApps.run(w.app); // the same as its tile in the apps you swipe up for
     if (w.tap === 'internet') return runInternet(w, node);
     var devs = widgetDevs(w); if (!devs.length) return;
+    if ((w.mode || 'toggle') === 'toggle' && dimmables(devs).length) return popOpen(w, node); // lights: dim, on and off, right beside it
     var want = w.mode === 'on' ? true : w.mode === 'off' ? false : !devs.some(isOn);
     devs.forEach(function (d) { act(d.id, 'power', want).catch(function () {}); });
   }
@@ -4383,7 +4466,7 @@
     h += '<label class="block">Type<select id="wTap">' + W_TYPES.map(function (t) { return opt(t[0], t[1], e.tap); }).join('') + '</select></label>';
     if (INFO[e.tap]) h += '<div class="sub">Shows live information on the home screen. Tapping it opens the matching page.</div>';
     else if (e.tap === 'devices') {
-      h += '<label class="block">Tap does<select id="wMode">' + opt('toggle', 'Toggle (all on, or all off if any is on)', e.mode) + opt('on', 'Always turn on', e.mode) + opt('off', 'Always turn off', e.mode) + '</select></label>';
+      h += '<label class="block">Tap does<select id="wMode">' + opt('toggle', 'Switch on or off (lights open a small dimmer)', e.mode) + opt('on', 'Always turn on', e.mode) + opt('off', 'Always turn off', e.mode) + '</select></label>';
       h += '<div class="sub">Devices in this widget</div><div class="dev-pick">' + (devs.length ? devs.map(function (d) {
         return '<label class="check-inline"><input type="checkbox" data-w-dev="' + esc(d.id) + '"' + (e.devices.indexOf(d.id) >= 0 ? ' checked' : '') + '> ' + esc(d.name) + '</label>';
       }).join('') : '<div class="muted">No devices found yet.</div>') + '</div>';

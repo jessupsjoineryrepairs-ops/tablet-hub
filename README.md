@@ -313,6 +313,11 @@ It needs your own free Google "app" so the hub can sign in. One-time setup, abou
 7. Choose which calendars to show and the name of the shopping list (default "Shopping"; the hub makes it if it doesn't
    exist).
 
+## Lights from the home screen
+
+Tap a widget with lights: a small pop-up beside it has a dimmer, On and Off (plugs and scenes switch straight away). Swipe in from the right
+edge for every light in the house, by room, each with a dimmer and a switch, and All lights at the top.
+
 ## Family map
 
 Swipe up → **Family** (or a widget) opens Google Maps with everyone who shares their location with the account signed in there. Google does the
