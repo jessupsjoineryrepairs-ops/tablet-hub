@@ -78,7 +78,7 @@ and away from home when the app has the Tailscale address. Code: `core/phone.js`
 
 | Type | Brands that work locally |
 |---|---|
-| Lights | **Twinkly** (only the Christmas tree strings, ticked in Settings ⚙ → Devices → Christmas tree), **Nanoleaf** (incl. effects), **Tapo bulbs and light strips**, Philips Hue, WiZ, LIFX, Govee*, Yeelight*, WLED, Shelly, Tasmota, TP-Link Kasa |
+| Lights | **Twinkly** (switched off since December 2026: the hub leaves the Christmas tree alone), **Nanoleaf** (incl. effects), **Tapo bulbs and light strips**, Philips Hue, WiZ, LIFX, Govee*, Yeelight*, WLED, Shelly, Tasmota, TP-Link Kasa |
 | Plugs and switches | **Tapo plugs** (P100/P105/P110 with power use), TP-Link Kasa old and new (incl. power strips), Shelly, Tasmota, WiZ |
 | Heat pumps / air con | **Sensibo** (on/off, mode, temperature, fan, swing, "off in…" timer, room temperature and humidity; uses Sensibo's official online API with an API key) |
 | Fans / purifiers | **Dyson** Pure Cool, Hot+Cool, Humidify+Cool (on/off, speed 1–10, auto, swing, night mode). Sign in once with your MyDyson account (Settings → Devices → Add a device → Connect an account → Dyson; Dyson emails a code), or type the Wi-Fi name and password from the sticker on the fan (most fans from before 2021; no account needed), then it is controlled locally. It lands in Valour's Room by itself |

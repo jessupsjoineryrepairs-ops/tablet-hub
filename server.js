@@ -29,6 +29,7 @@ const { TabletCam, MAX_BYTES: CAM_BYTES } = require('./core/tabletcam');
 const { UpdatePace } = require('./core/updatepace');
 const security = require('./core/security');
 const { Tree } = require('./core/tree');
+const { forgetDevices, forgetTree } = require('./core/forget');
 const { Fx } = require('./core/fx');
 const { Phone } = require('./core/phone');
 const { Rules } = require('./core/rules');
@@ -82,25 +83,20 @@ safely('front lawn', () => {
 // Twinkly lights other than the Christmas tree are no longer part of the hub at all: remove any added before.
 safely('twinkly cleanup', () => { for (const d of registry.list()) if (d.adapter === 'twinkly' && d.id !== 'twinkly-tree') registry._drop(d.id); });
 // Scenes and schedules must not mention any other Twinkly either (they would be refused, but they shouldn't be there).
-{
-  try {
-    const a = store.load().automation;
-    const bad = (id) => /^twinkly-/.test(String(id)) && id !== 'twinkly-tree';
-    if (a) {
-      a.scenes = (Array.isArray(a.scenes) ? a.scenes : []).filter((sc) => sc && Array.isArray(sc.actions))
-        .map((sc) => Object.assign(sc, { actions: sc.actions.filter((x) => x && !bad(x.deviceId)) })).filter((sc) => sc.actions.length);
-      const ids = new Set(a.scenes.map((sc) => sc.id));
-      a.schedules = (Array.isArray(a.schedules) ? a.schedules : []).filter((sh) => {
-        if (!sh) return false;
-        if (Array.isArray(sh.steps)) sh.steps = sh.steps.filter((x) => x && !bad(x.deviceId));
-        if (sh.step && bad(sh.step.deviceId)) return false;
-        if (sh.sceneId) return ids.has(sh.sceneId);
-        return !!sh.step || (Array.isArray(sh.steps) && sh.steps.length > 0);
-      });
-      store.save();
-    }
-  } catch (e) { console.warn('[startup] automation cleanup skipped:', e.message); }
-}
+safely('automation cleanup', () => { forgetDevices(store.load(), (id) => /^twinkly-/.test(String(id)) && id !== 'twinkly-tree'); store.save(); });
+// Once: the Christmas tree is off the hub, asked for by its owner. The hub leaves it alone from here on (no scans, no signing in).
+// To have it back: take 'twinkly' out of settings.offBrands and look for new devices.
+safely('tree off', () => {
+  const db = store.load();
+  if (db.settings.treeOffV1) return;
+  db.settings.treeOffV1 = true;
+  if (process.env.HUB_OFF_BRANDS == null) {
+    forgetTree(db);
+    db.settings.offBrands = Array.from(new Set((db.settings.offBrands || []).concat('twinkly')));
+    registry.setOff(db.settings.offBrands);
+  }
+  store.save();
+});
 registry.tree = new Tree(registry, adapters);
 registry.fx = new Fx(registry, registry.tree);
 const automation = new Automation(registry);

@@ -1141,7 +1141,7 @@
       '<optgroup label="Hub effects (work on every colour light)">' + ((lights.filter(function (d) { return d.state && d.state.effects; })[0] || { state: { effects: [] } }).state.effects.filter(function (f) { return /^fx:/.test(f.id); }).map(function (f) { return opt('effect:' + f.id, f.name, L.look); }).join('')) + '</optgroup>' +
       '<optgroup label="The light\'s own effects (by name)">' + Object.keys(names).filter(function (n) { return !/^fx:/.test(names[n]); }).sort().map(function (n) { return opt('effectname:' + n, n, L.look); }).join('') + '</optgroup>' +
       '<optgroup label="Colour">' + COLORS.map(function (c) { return opt('color:' + c, c, L.look); }).join('') + '</optgroup>' +
-      '</select></label></div><div class="sub">Pick several lights to treat them together. Lights with their own effect of that name play it; "Mirror Christmas tree" makes them copy the tree.</div></div>';
+      '</select></label></div><div class="sub">Pick several lights to treat them together. Lights with their own effect of that name play it.</div></div>';
     return h;
   }
   function controllable() {

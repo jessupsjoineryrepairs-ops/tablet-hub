@@ -36,7 +36,8 @@ class Fx {
     this.timer = null;
   }
 
-  list() { return LIST; }
+  // Copying the tree is only offered while there is a tree.
+  list() { return this.registry.get('twinkly-tree') ? LIST : LIST.filter((x) => x.id !== 'fx:tree'); }
   isFx(v) { return /^fx:/.test(String(v)) && !!EFFECTS[String(v).slice(3)]; }
   current(id) { const x = this.running.get(id); return x ? 'fx:' + x.key : null; }
 
