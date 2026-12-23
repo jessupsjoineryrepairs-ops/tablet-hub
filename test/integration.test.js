@@ -819,7 +819,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.strictEqual(page.status, 200);
     assert.match(await page.text(), /bedroom\.js/);
     const l = await j('GET', '/api/lite'), full = await j('GET', '/api/state');
-    assert.ok(l.devices.length && l.devices.every((d) => ['light', 'plug', 'climate', 'fan', 'tv', 'speaker'].includes(d.kind)), 'no cameras or internet');
+    assert.ok(l.devices.length && l.devices.every((d) => ['light', 'climate', 'fan'].includes(d.kind)), 'only lights, heat pumps and fans');
     assert.ok(l.devices.every((d) => !d.state.effects && !d.ip && !d.info));
     assert.ok(!l.google && !l.photos && !l.accounts);
     assert.ok(JSON.stringify(l).length < JSON.stringify(full).length / 3, 'much smaller than the full state');

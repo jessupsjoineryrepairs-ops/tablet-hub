@@ -226,8 +226,9 @@ changes the `-` in it, use the `-` key on the row above Termux's keyboard.
 
 ## The light bedroom screen (for an older tablet)
 
-`http://<main tablet's address>:8080/bedroom` is a small page of its own for a 2 GB tablet: clock, weather, scenes and one
-room's lights, heat pump, fan, TV and speakers. It loads no cameras, photos or voice, and shows no doorbell pop-ups. The
+`http://<main tablet's address>:8080/bedroom` is a small page of its own for a 2 GB tablet: clock, weather, photos, scenes and one
+room's lights, heat pump and Dyson. If the room has no heat pump or Dyson and the house has only one, that one shows, with its room's name.
+The photos are the main hub's albums, one at a time and never at night; **Settings** on the page switches them off. It has no cameras, plugs, TVs, speakers or voice, and shows no doorbell pop-ups. The
 main tablet does all the work, so it must be on. The exact address is in the hub under Settings ⚙ → More → Bedroom tablet.
 
 1. In Chrome on the old tablet open that address, then ⋮ → **Add to Home screen**. Open it from the icon and tap once for full screen.

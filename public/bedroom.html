@@ -8,7 +8,7 @@
 <link rel="manifest" href="/bedroom.webmanifest">
 <link rel="icon" href="/icon-192.png">
 <style>
-/* Kept plain on purpose: no photos, blur, shadows or animation, so an old 2 GB tablet has little to draw. */
+/* Kept plain on purpose: one photo at a time and no blur, shadows or animation, so an old 2 GB tablet has little to draw. */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; }
 body { background: #0a0d1c; color: #eaf0fb; font-family: Roboto, "Noto Sans", Arial, sans-serif; font-size: 18px; overflow: hidden; -webkit-user-select: none; user-select: none; }
@@ -25,6 +25,15 @@ button { cursor: pointer; border: 0; }
 #wx div { color: #b8c3dc; margin-top: 4px; }
 #foot { margin-top: auto; display: flex; flex-wrap: wrap; }
 #foot button { min-height: 52px; padding: 0 20px; border-radius: 12px; background: #20274a; margin: 10px 10px 0 0; }
+/* With photos: the photo on top, always whole (nobody cut off), and the clock and weather in a row under it. */
+#photo { display: none; }
+.pics #side { width: 60%; padding: 0 24px 20px; background: #05070f; }
+.pics #photo { display: block; flex: 1; min-height: 0; margin: 0 -24px 14px; }
+#photo img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.pics #now { display: flex; align-items: flex-end; justify-content: space-between; }
+.pics #time { font-size: 72px; font-size: clamp(48px, 6.5vw, 96px); }
+.pics #wx { margin: 0 0 0 20px; text-align: right; }
+.pics #wx b { font-size: 34px; }
 #main { flex: 1; overflow-y: auto; padding: 24px 20px 24px 24px; }
 h2 { font-size: 18px; font-weight: 500; color: #9aa7c4; margin: 0 0 10px; }
 #roomBtn { background: none; padding: 0; min-height: 44px; font-size: 28px; font-weight: 500; margin-bottom: 8px; text-align: left; }
@@ -65,6 +74,8 @@ h2 { font-size: 18px; font-weight: 500; color: #9aa7c4; margin: 0 0 10px; }
   #app { flex-direction: column; }
   #side { width: 100%; padding: 20px 24px; }
   #time { font-size: 84px; font-size: clamp(56px, 16vw, 128px); }
+  .pics #side { width: 100%; height: 58%; }
+  .pics #time { font-size: 64px; font-size: clamp(48px, 10vw, 96px); }
   #wx { margin-top: 14px; }
   #foot { margin-top: 8px; }
 }
@@ -73,8 +84,8 @@ h2 { font-size: 18px; font-weight: 500; color: #9aa7c4; margin: 0 0 10px; }
 <body>
 <div id="app">
   <div id="side">
-    <div id="time"></div><div id="date"></div>
-    <div id="wx"></div>
+    <div id="photo"></div>
+    <div id="now"><div><div id="time"></div><div id="date"></div></div><div id="wx"></div></div>
     <div id="foot"><button id="allOff">Room lights off</button><button id="dimNow">Dim now</button><button id="setBtn">Settings</button></div>
   </div>
   <div id="main">

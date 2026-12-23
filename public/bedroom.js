@@ -1,4 +1,4 @@
-// The light bedroom screen (/bedroom): a clock, one room's devices, scenes and the weather, black at night.
+// The light bedroom screen (/bedroom): a clock, photos, one room's lights, heat pump and fan, scenes and the weather, black at night.
 // It is a page of its own rather than the main screen with parts hidden, so an old tablet never loads the rest.
 // Plain old-style JavaScript, for old versions of Chrome. This screen's own choices are kept in the browser (localStorage).
 (function () {
@@ -37,18 +37,28 @@
     return beds.filter(function (x) { return inRoom(x).length; })[0] || beds[0] || list[0] || '';
   }
   function inRoom(r) {
-    var order = ['light', 'plug', 'climate', 'fan', 'tv', 'speaker'];
+    var order = ['light', 'climate', 'fan'];
     return Object.keys(S.devices).map(function (k) { return S.devices[k]; }).filter(function (d) { return d.room === r; })
       .sort(function (a, b) { return order.indexOf(a.kind) - order.indexOf(b.kind) || a.name.localeCompare(b.name); });
   }
 
+  // What this screen shows: the room's own things and, if the room has no heat pump or fan, the only one in the house
+  // (the Dyson lives in another room but is wanted here too).
+  function shown(r) {
+    var own = inRoom(r), all = Object.keys(S.devices).map(function (k) { return S.devices[k]; });
+    ['climate', 'fan'].forEach(function (kind) {
+      var same = all.filter(function (d) { return d.kind === kind; });
+      if (same.length === 1 && same[0].room !== r) own.push(same[0]);
+    });
+    return own;
+  }
+
   // ---------- Drawing ----------
-  function isOn(d) { return d.online && !!(d.kind === 'speaker' ? d.state.playing : d.state.on); }
+  function isOn(d) { return d.online && !!d.state.on; }
   function status(d) {
     var s = d.state;
     if (d.needs) return 'Set this up on the main tablet';
     if (!d.online) return 'Not responding';
-    if (d.kind === 'speaker') return s.playing ? 'Playing' : 'Paused';
     if (d.kind === 'climate') return (s.on ? s.modeName || 'On' : 'Off') + (s.roomTemperature != null ? ' · Room ' + Math.round(s.roomTemperature * 10) / 10 + '°' : '');
     if (!s.on) return 'Off';
     if (has(d, 'brightness') && s.brightness != null) return 'On · ' + s.brightness + '%';
@@ -56,8 +66,8 @@
     return 'On';
   }
   function devHtml(d) {
-    var on = isOn(d), s = d.state, can = !d.needs && (has(d, 'onoff') || has(d, 'playpause')), id = esc(d.id);
-    var h = '<div class="dev' + (on ? ' on' : '') + (d.online && !d.needs ? '' : ' off-line') + '"><button class="tap"' + (can ? ' data-tap="' + id + '" aria-pressed="' + on + '"' : ' disabled') + '><span class="nm"><b>' + esc(d.name) + '</b><small>' + esc(status(d)) + '</small></span>' + (can ? '<span class="sw"><i></i></span>' : '') + '</button>';
+    var on = isOn(d), s = d.state, can = !d.needs && has(d, 'onoff'), away = d.room && d.room !== room() ? ' · ' + d.room : '', id = esc(d.id);
+    var h = '<div class="dev' + (on ? ' on' : '') + (d.online && !d.needs ? '' : ' off-line') + '"><button class="tap"' + (can ? ' data-tap="' + id + '" aria-pressed="' + on + '"' : ' disabled') + '><span class="nm"><b>' + esc(d.name) + '</b><small>' + esc(status(d) + away) + '</small></span>' + (can ? '<span class="sw"><i></i></span>' : '') + '</button>';
     if (on && has(d, 'brightness')) h += '<input type="range" min="1" max="100" value="' + (s.brightness || 1) + '" data-bri="' + id + '" aria-label="Brightness of ' + esc(d.name) + '">';
     if (on && d.kind === 'climate' && s.targetTemperature != null) h += '<div class="temp"><button data-temp="-1" data-id="' + id + '" aria-label="Cooler">−</button><b>' + s.targetTemperature + '°</b><button data-temp="1" data-id="' + id + '" aria-label="Warmer">+</button></div>';
     return h + '</div>';
@@ -66,9 +76,9 @@
   function draw() { if (!drawT) drawT = setTimeout(function () { drawT = null; drawNow(); }, 150); }
   function drawNow() {
     if (Date.now() < sliding) { drawT = setTimeout(function () { drawT = null; drawNow(); }, 500); return; }
-    var r = room(), devs = inRoom(r), w = S.weather;
+    var r = room(), devs = shown(r), w = S.weather;
     put('roomBtn', esc(r || 'Choose a room') + '<span>Change room</span>');
-    put('devs', devs.map(devHtml).join('') || '<div class="empty">Nothing in this room yet. On the main tablet, open a device\'s settings and set its room to ' + esc(r || 'the bedroom') + '.</div>');
+    put('devs', devs.map(devHtml).join('') || '<div class="empty">No lights, heat pump or fan in this room yet. On the main tablet, open a device\'s settings and set its room to ' + esc(r || 'the bedroom') + '.</div>');
     // Scenes that touch this room come first.
     var ids = devs.map(function (d) { return d.id; });
     var mine = function (s) { return s.devices.some(function (x) { return ids.indexOf(x) >= 0; }) ? 0 : 1; };
@@ -79,6 +89,36 @@
     if (w && w.low != null) hl.push('Low ' + Math.round(w.low) + '°');
     if (w && w.rainChance != null) hl.push(w.rainChance + '% rain');
     put('wx', w ? '<b>' + (w.temp != null ? Math.round(w.temp) + '°' : '–') + '</b><div>' + esc(w.text || '') + '</div><div>' + hl.join(' · ') + '</div>' : '');
+  }
+
+  // ---------- Photos ----------
+  // The hub hands over one photo at a time. The next is fetched and unpacked before it takes the old one's place, and at night
+  // there is none at all, so the tablet never holds more than two.
+  var photoAt = 0, photoBusy = false;
+  function photosOn() { return get('photos', 'on') !== 'off'; }
+  function noPhoto() { photoAt = 0; if ($('photo').firstChild) $('photo').innerHTML = ''; }
+  function photoTick(rest) {
+    if (!photosOn()) document.body.classList.remove('pics');
+    if (rest || !photosOn()) return noPhoto();
+    if (photoBusy || document.hidden || Date.now() < photoAt) return;
+    photoBusy = true; photoAt = Date.now() + 30000;
+    var done = function () { photoBusy = false; };
+    api('GET', '/api/lite/photo').then(function (j) {
+      photoAt = Date.now() + j.seconds * 1000;
+      if (!j.photo) { document.body.classList.remove('pics'); return noPhoto(); }
+      return new Promise(function (ok) {
+        var img = new Image();
+        img.onerror = ok; // that one won't load: the photo showing stays until the next
+        img.onload = function () {
+          var go = function () {
+            ok(); if (!photoAt || !photosOn()) return; // it went dark, or photos were switched off, while this one was on its way
+            var box = $('photo'); box.innerHTML = ''; box.appendChild(img); document.body.classList.add('pics');
+          };
+          if (img.decode) img.decode().then(go, go); else go();
+        };
+        img.alt = ''; img.src = j.photo;
+      });
+    }).then(done, done);
   }
 
   // ---------- Clock and night dimming ----------
@@ -103,6 +143,7 @@
     if (dark && $('night').classList.contains('hidden')) show('panel', false);
     show('night', dark);
     show('shade', night && !dark);
+    photoTick(night || dark);
   }
   // Swallow the tap that wakes the screen, so it can't switch a light on by accident.
   $('night').addEventListener('click', function (e) { e.stopPropagation(); forced = 0; awakeUntil = Date.now() + 30000; tick(); fullScreen(); });
@@ -129,9 +170,8 @@
     var b = e.target.closest('[data-tap]'), d;
     if (b) {
       d = S.devices[b.getAttribute('data-tap')]; if (!d) return;
-      if (has(d, 'onoff')) { var on = !d.state.on; d.state.on = on; drawNow(); return void act(d.id, 'power', on).catch(fail); }
-      var play = !d.state.playing; d.state.playing = play; drawNow();
-      return void act(d.id, play ? 'play' : 'pause').catch(fail);
+      var on = !d.state.on; d.state.on = on; drawNow();
+      return void act(d.id, 'power', on).catch(fail);
     }
     if ((b = e.target.closest('[data-temp]'))) {
       d = S.devices[b.getAttribute('data-id')]; if (!d) return;
@@ -173,6 +213,7 @@
   function panel() {
     var r = room(), dim = get('dim', 'faint');
     $('panel').innerHTML = '<h1>This screen</h1><h2>Room</h2>' + allRooms().map(function (x) { return pick('room', x, x, r); }).join('') +
+      '<h2>Photos</h2>' + pick('photos', 'on', 'On', photosOn() ? 'on' : 'off') + pick('photos', 'off', 'Off', photosOn() ? 'on' : 'off') +
       '<h2>Clock at night</h2>' + pick('dim', 'black', 'Hidden, all black', dim) + pick('dim', 'faint', 'Faint', dim) + pick('dim', 'soft', 'Brighter', dim) + pick('dim', 'off', 'Don\'t dim', dim) +
       '<h2>Dim from and until</h2>' + times('from', from()) + times('to', to()) + '<div style="margin-top:28px"><button data-close class="sel">Done</button></div>';
     show('panel', true);
