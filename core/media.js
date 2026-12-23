@@ -35,10 +35,32 @@ function settings() {
 
 // What was said -> what to do. Returns null when it's not about music or video.
 //   { kind: 'play', query, service: 'spotify'|'youtube'|null } or { kind: 'control', action, value? }
+// "Spotify" at the end, in the many ways speech-to-text writes it ("spoti fi", "sporty fi", "sun spotify", or just "fi"). Lo-fi and hi-fi are music.
+const SPOT = "(?:spot(?:ter|ted|a|if|i|ty)?|sport(?:y|if|i)?)(?: (?:a|if|of|i))?(?: ?(?:fi|fy|fie|phi|fire|fly|eye|i))";
+const SPOT_END = new RegExp(' (?:(on|in|using|with|from|sun|son|an|and|one|to) )?(?:(?:the )?' + SPOT + '|(?<!\\b(?:lo|low|hi|high|sci|wi|semper) )(?:fi|fy|fie|phi))(?: app)?$');
+function spotTail(s) {
+  const bare = s.replace(/ (?:for me|please|now|thanks|thank you)$/, '').replace(/ (?:for me|please|now|thanks|thank you)$/, ''), m = SPOT_END.exec(bare);
+  return m && !/^(?:open|show|close|exit|shut|stop|pause|resume|go to|switch to|launch|start)\b/.test(bare) && bare.slice(0, m.index).indexOf(' ') > 0 ? bare.slice(0, m.index) + ' on spotify' : s;
+}
+// Something to play is named but the word "play" went missing or was misheard ("lay Christmas carols on Spotify"). Not a light with "Christmas" in its name.
+const NOT_PLAY = /\b(?:don'?t|not|never|stop|how|why|what|when|who|where|is|are|can i|remind|turn|switch|set|open|close|show|search|add|pause|skip|resume|volume|louder|quieter|lights?|playlist called|list)\b/;
+function musicWithoutPlay(s) {
+  const t = s.replace(/^(?:place|lay|pay|plays|played|playing|clay|plate|late|hey|a|to)\s+/, '');
+  if (NOT_PLAY.test(t) || /\b(?:play|put on|listen to|queue up)\b/.test(t)) return null;
+  const m = /^(.{2,60}) on (spotify|you ?tube)$/.exec(t) || /^((?:some )?(?:christmas|xmas) (?:carols?|songs?|music))$/.exec(t);
+  return m ? 'play ' + m[1] + (m[2] ? ' on ' + m[2] : '') : null;
+}
+// Tidies what a voice wants to search for: "Christmas Fi" is "Christmas" with a bit of "Spotify" stuck to it.
+function tidyQuery(q) {
+  const s = String(q || '').trim(), t = spotTail('play ' + s.toLowerCase()), out = / on spotify$/.test(t) ? s.slice(0, t.length - 'play '.length - ' on spotify'.length).trim() : s;
+  return /^(?:christmas|xmas)$/i.test(out) ? 'Christmas songs' : out;
+}
+
 function match(text) {
-  const s = String(text || '').toLowerCase().replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim()
+  const raw = String(text || '').toLowerCase().replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim()
     .replace(/^(hey |ok |okay )?(nova )?((please|can you|could you|would you|will you|i want you to|i'd like you to|just) )*/, '')
-    .replace(/ (on|in|using|with|from) spot(?:ter|ted|a|if|i)?(?: (?:a|if|of|i))?(?: ?(?:fi|fy|fie|fire|fly|eye|i))( please)?$/, ' $1 spotify$2'); // how "Spotify" is often misheard
+    .replace(/^(?:um|uh|er|so) /, '');
+  const s = musicWithoutPlay(spotTail(raw)) || spotTail(raw);
   let m;
   // Words left over in front ("... no over play carols on Spotify"): naming Spotify or YouTube at the end makes it clear enough.
   if ((m = /^.{1,40}? ((?:play|put on) .+ on (?:spotify|you ?tube)(?: please)?)$/.exec(s)) && !/^(?:play|put on|listen to|start playing|queue up|don'?t|stop|open|show|search)\b/.test(s) && !/\b(?:don'?t|not|never|stop|how|why|what|when|who|can i|remind)\b/.test(s.slice(0, s.length - m[1].length))) return match(m[1]);
@@ -55,6 +77,7 @@ function match(text) {
       if (q === 'spotify' || q === 'youtube') return { kind: 'open', service: q };
       return /^(it|that|music|the music)$/.test(q) ? { kind: 'control', action: 'resume' } : null;
     }
+    if (service) q = q.replace(/^(?:christmas|xmas)$/, 'christmas songs'); // on its own it may be a scene's name
     if (!service && require('./apps').appId(q) && q !== 'spotify' && q !== 'youtube') return { kind: 'app', app: q, device };
     return { kind: 'play', query: q, service, device };
   }
@@ -516,7 +539,7 @@ class Media extends EventEmitter {
         type: 'object',
         properties: {
           service: { type: 'string', enum: ['spotify', 'youtube'] },
-          query: { type: 'string', description: 'Song, artist, album, playlist or video to find. Leave out for the controls.' },
+          query: { type: 'string', description: 'Song, artist, album, playlist or video to find, without the name of the app ("Spotify" may sound like "spoti fi"). Leave out for the controls.' },
           device: { type: 'string', description: 'Speaker or TV name when asked to play somewhere else, e.g. "living room TV". Leave out for the tablet.' },
           control: { type: 'string', enum: ['pause', 'resume', 'next', 'previous', 'louder', 'quieter', 'whats-playing', 'youtube-stop'] },
         },
@@ -526,7 +549,7 @@ class Media extends EventEmitter {
 
   async runTool(name, input) {
     if (name !== 'play_media') throw new Error('Unknown tool ' + name);
-    const m = input.control ? { kind: 'control', action: input.control } : { kind: 'play', query: String(input.query || '').trim(), service: input.service || null, device: input.device || null };
+    const m = input.control ? { kind: 'control', action: input.control } : { kind: 'play', query: input.service === 'youtube' ? String(input.query || '').trim() : tidyQuery(input.query), service: input.service || null, device: input.device || null };
     if (m.kind === 'play' && !m.query) throw new Error('Say what to play');
     const r = await this.handle(m, { fallback: false });
     return { done: r.reply, show: r.show };

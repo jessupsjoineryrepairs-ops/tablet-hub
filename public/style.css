@@ -2101,3 +2101,6 @@ body.cam-open > .pages *, body.cam-open > .bg-photo * { animation-play-state: pa
   .net-room .netcat.wide .netclients { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 24px; }
 }
 @media (max-width: 700px) { .room-stage { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; } } /* was a little wider than the phone */
+
+/* Heard something like her name, not sure yet: the same orb, small and dim. */
+.voice-pill.listen .vp-dot { transition: opacity .15s; } .voice-pill.maybe .vp-dot { width: 52px; height: 52px; opacity: .7; } .voice-pill.maybe { bottom: 100px; }

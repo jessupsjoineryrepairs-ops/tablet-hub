@@ -384,3 +384,27 @@ test('hearing only her name, Nova waits instead of making small talk, and then a
   for (const t of ['Hey Nova', 'hey nova, nova!', 'Hey, know her', 'Hey']) assert.ok(nl.onlyName(t), t);
   for (const t of ['', 'Hey Nova lights off', 'hello there', 'I know her', 'stop']) assert.ok(!nl.onlyName(t), t);
 });
+
+test('asked for carols, the live voice may not switch the Christmas tree on', async () => {
+  delete require.cache[require.resolve('../core/novalive')];
+  const store = require('../core/store'); store.load().assistant = { geminiKey: 'K', liveModel: 'gemini-tree-live' };
+  const g = new WebSocket.Server({ port: 0 }), ran = [], answers = []; let words = '';
+  g.on('connection', (s) => s.on('message', (d) => {
+    const m = JSON.parse(String(d)); if (m.setup) return s.send(JSON.stringify({ setupComplete: {} }));
+    if (m.toolResponse) { answers.push(m.toolResponse.functionResponses[0].response); return s.send(JSON.stringify({ serverContent: { turnComplete: true } })); }
+    s.send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'a', name: 'control_device', args: { device_id: 'tree', action: 'power', value: true } }] } }));
+    setTimeout(() => s.send(JSON.stringify({ serverContent: { inputTranscription: { text: words } } })), 60); // written down a moment later
+  }));
+  process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port;
+  const srv = http.createServer();
+  require('../core/novalive').attach(srv, { _tools: () => [], snapshot: () => 'SNAP', _needsConfirm: () => null, _runTool: async (n) => { ran.push(words); return {}; } }, null);
+  await new Promise((r) => srv.listen(0, r));
+  for (const [t, runs] of [['Hey Nova, play some Christmas carols on Spotify', 0], ['Hey Nova, turn on the Christmas tree', 1], ['Hey Nova, put on the lamp', 1], ['Hey Nova, play carols and turn on the tree', 1]]) {
+    words = t; ran.length = 0;
+    const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live');
+    await new Promise((ok) => { c.on('open', () => c.send(Buffer.alloc(8, 1))); c.on('message', (d, bin) => { if (!bin && JSON.parse(String(d)).type === 'turn') ok(); }); });
+    c.close(); assert.strictEqual(ran.length, runs, t);
+  }
+  assert.match(answers[0].error, /play_media with query "christmas carols" and service spotify/);
+  g.close(); srv.close();
+});

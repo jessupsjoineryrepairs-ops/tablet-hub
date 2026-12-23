@@ -312,11 +312,14 @@
       // How many half-finished hearings in a row are worth asking the cloud about: one when very sensitive, two when balanced, never when careful.
       var partialsNeeded = lvl >= 3 ? 1 : lvl === 2 ? 2 : Infinity;
       var minConf = lvl === 1 ? 0.9 : lvl === 2 ? 0.8 : 0.6;
+      // The moment it sounds like her name, the screen may show it (silently); the cloud's answer then wakes her or takes it away again.
+      var hintT = null, hint = function (on, ms) { clearTimeout(hintT); if (on && cb.onMaybe) cb.onMaybe(true); hintT = setTimeout(function () { if (cb.onMaybe) cb.onMaybe(false); }, ms); };
       var fire = function (txt, list, final) {
         var now = Date.now();
         if (paused || now < muteUntil || pending || mode === 'collect' || now - lastWakeAt < 1500) return;
         if (afterWake(txt) === null) { run = 0; return; }
         var talking = vad.run * BLK / sampleRate > 2; // the name turning up in the middle of a sentence is probably just talk
+        if (viaCloud() && !talking && /^(?:hey|hay|hi|ok|okay|hello|oi) \S/.test(words(txt))) hint(true, confirming ? 3200 : 1000);
         if (final) {
           var worst = list && list.length ? 1 : 0;
           (list || []).forEach(function (w) { if (w.word && w.word !== '[unk]' && nameLike(w.word, words(cfg.name), true) && w.conf != null) worst = Math.min(worst, w.conf); });
@@ -331,11 +334,11 @@
         };
         if (!viaCloud()) { if (final && sureAt === now) go(); return; }
         if (confirming) return;
-        confirming = true;
+        confirming = true; if (!talking) hint(false, 3200);
         // Let the rest of the phrase arrive before sending the last couple of seconds to the cloud. If it doesn't answer, only a sure hearing counts.
         setTimeout(function () {
-          confirmWake(function () { confirming = false; go(); }, function (ct) { confirming = false; note('not woken, cloud heard "' + ct + '"'); }, function () { return sureAt >= now; });
-        }, final ? 0 : 400);
+          confirmWake(function () { confirming = false; clearTimeout(hintT); go(); }, function (ct) { confirming = false; hint(false, 400); note('not woken, cloud heard "' + ct + '"'); }, function () { return sureAt >= now; });
+        }, final ? 0 : 150);
       };
       wakeRec.on('partialresult', function (m) { fire(m.result.partial, null, false); });
       wakeRec.on('result', function (m) { fire(m.result.text, m.result.result, true); });

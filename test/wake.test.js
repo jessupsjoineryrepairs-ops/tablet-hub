@@ -7,7 +7,7 @@ const vm = require('vm');
 
 // The wall's listener (public/voice.js) with a pretend microphone, recogniser and cloud.
 async function listener(sens, cloudText, cloud = true, live = true, store = {}) {
-  const h = { urls: [], sizes: [], commands: [], nothing: 0, mics: [], store, wakes: [], recs: [], calls: 0 };
+  const h = { urls: [], sizes: [], commands: [], nothing: 0, mics: [], store, wakes: [], recs: [], calls: 0, maybe: [] };
   class Rec { constructor(rate, list) { this.list = list; this.on_ = {}; h.recs.push(this); } setWords() {} on(k, f) { this.on_[k] = f; } remove() {} acceptWaveformFloat() {} retrieveFinalResult() {} }
   const win = {
     Vosk: { createModel: async () => ({ KaldiRecognizer: Rec, terminate() {} }) },
@@ -17,7 +17,7 @@ async function listener(sens, cloudText, cloud = true, live = true, store = {}) 
     navigator: { userAgent: 'test', mediaDevices: { getUserMedia: async (c) => { h.mics.push(c.audio.noiseSuppression); return { getTracks: () => [] }; } } }, document: { addEventListener() {} }, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } },
     fetch: async (u, o) => ({ json: async () => { if (u.includes('cmd=1')) { h.sizes.push(o.body.byteLength / 32000); return { ok: true, text: h.said || '', tried: ['Deepgram heard nothing'] }; } if (u.includes('vocab')) return { name: 'Nova', words: ['lights'], sens, cloud, aliases: [] }; h.calls++; return cloudText === null ? { ok: false } : { ok: true, text: cloudText }; } }) };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'voice.js'), 'utf8'), ctx);
-  await win.HubVoice.start({ onWake: (w) => { h.wakes.push(w); if (live) win.HubVoice.tapStart(() => {}, 1); }, onCommand: (t) => h.commands.push(t), onNothing: () => h.nothing++ });
+  await win.HubVoice.start({ onWake: (w) => { h.wakes.push(w); if (live) win.HubVoice.tapStart(() => {}, 1); }, onCommand: (t) => h.commands.push(t), onNothing: () => h.nothing++, onMaybe: (on) => h.maybe.push(on) });
   h.voice = win.HubVoice;
   h.block = (level) => h.sp.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(2048).fill(level) } });
   for (let i = 0; i < 20; i++) h.block(0.001);
@@ -121,4 +121,16 @@ test('chime: the doorbell rings for about ten seconds, and turning it down makes
   const top = (b) => { let m = 0; for (let i = 44; i + 1 < b.length; i += 2) m = Math.max(m, Math.abs(b.readInt16LE(i))); return m; };
   const soft = c.softer(w, 0.25);
   assert.ok(Math.abs(top(soft) / top(w) - 0.25) < 0.01); assert.strictEqual(soft.length, w.length); assert.ok(top(w) > 8000, 'the original is untouched');
+});
+
+test('wake: the screen may show it at once, silently, and takes it back if it was only talk', async () => {
+  for (const [said, wakes] of [['hey nova', 1], ['over there', 0]]) {
+    const h = await listener(2, said);
+    h.partial('[unk]'); assert.deepStrictEqual(h.maybe, []);
+    h.partial('hey nova'); assert.deepStrictEqual(h.maybe, [true], 'at the first sound of it'); assert.strictEqual(h.wakes.length, 0);
+    h.partial('hey nova'); await new Promise((r) => setTimeout(r, 230)); assert.strictEqual(h.wakes.length, wakes, 'the cloud is asked quickly');
+    await new Promise((r) => setTimeout(r, 450)); assert.strictEqual(h.maybe.includes(false), !wakes);
+  }
+  const h = await listener(2, 'hey nova'); for (let i = 0; i < 24; i++) h.block(0.2);
+  h.partial('hey nova'); assert.deepStrictEqual(h.maybe, [], 'not in the middle of talk');
 });
