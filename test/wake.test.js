@@ -8,14 +8,14 @@ const vm = require('vm');
 // The wall's listener (public/voice.js) with a pretend microphone, recogniser and cloud.
 async function listener(sens, cloudText, cloud = true, live = true, store = {}) {
   const h = { urls: [], sizes: [], commands: [], nothing: 0, mics: [], store, wakes: [], recs: [], calls: 0, maybe: [] };
-  class Rec { constructor(rate, list) { this.list = list; this.on_ = {}; h.recs.push(this); } setWords() {} on(k, f) { this.on_[k] = f; } remove() {} acceptWaveformFloat() {} retrieveFinalResult() {} }
+  class Rec { constructor(rate, list) { this.list = list; this.on_ = {}; h.recs.push(this); } setWords() {} on(k, f) { this.on_[k] = f; } remove() {} acceptWaveformFloat() { this.got = (this.got || 0) + 1; } retrieveFinalResult() {} }
   const win = {
     Vosk: { createModel: async () => ({ KaldiRecognizer: Rec, terminate() {} }) },
     AudioContext: class { constructor() { this.sampleRate = 16000; this.state = 'running'; } createMediaStreamSource() { return { connect() {} }; } createScriptProcessor() { h.sp = { connect() {}, disconnect() {} }; return h.sp; } },
   };
   const ctx = { window: win, location: { origin: 'http://x', host: 'x' }, console, setTimeout, clearTimeout, setInterval: (f) => { h.watch = f; return 1; }, clearInterval() {}, Date, Math, JSON, Float32Array, Int16Array, Promise,
     navigator: { userAgent: 'test', mediaDevices: { getUserMedia: async (c) => { h.mics.push(c.audio.noiseSuppression); return { getTracks: () => [{ readyState: 'live', stop() {} }] }; } } }, document: { addEventListener() {} }, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } },
-    fetch: async (u, o) => ({ json: async () => { if (u.includes('cmd=1')) { h.sizes.push(o.body.byteLength / 32000); return { ok: true, text: h.said || '', tried: ['Deepgram heard nothing'] }; } if (u.includes('vocab')) return { name: 'Nova', words: ['lights'], sens, cloud, aliases: [] }; h.calls++; return cloudText === null ? { ok: false } : { ok: true, text: cloudText }; } }) };
+    fetch: async (u, o) => (u.includes('/warm') && (h.warm = (h.warm || 0) + 1), { json: async () => { if (u.includes('cmd=1')) { h.sizes.push(o.body.byteLength / 32000); return { ok: true, text: h.said || '', tried: ['Deepgram heard nothing'] }; } if (u.includes('vocab')) return { name: 'Nova', words: ['lights'], sens, cloud, aliases: [] }; h.calls++; if (h.slow) await new Promise((r) => setTimeout(r, h.slow)); return cloudText === null ? { ok: false } : { ok: true, text: cloudText }; } }) };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'voice.js'), 'utf8'), ctx);
   await win.HubVoice.start({ onWake: (w) => { h.wakes.push(w); if (live) win.HubVoice.tapStart(() => {}, 1); }, onCommand: (t) => h.commands.push(t), onNothing: () => h.nothing++, onMaybe: (on) => h.maybe.push(on) });
   h.voice = win.HubVoice;
@@ -28,9 +28,9 @@ async function listener(sens, cloudText, cloud = true, live = true, store = {}) 
 }
 const settle = () => new Promise((r) => setTimeout(r, 30));
 
-test('wake: nothing happens until the cloud heard her name too, at every setting', async () => {
+test('wake: she only answers once the cloud heard her name too, or heard nothing while the tablet is sure, at every setting', async () => {
   for (const sens of [1, 2, 3]) {
-    for (const [said, wakes] of [['hey nova', 1], ['hangover', 1], ['a nova turn on the lights', 1], ['', 0], ['hey mother', 0], ['over there', 0], ['and now the sports results', 0], ['a trip to casa nova', 0], ['that super nova', 0]]) {
+    for (const [said, wakes] of [['hey nova', 1], ['hangover', 1], ['a nova turn on the lights', 1], ['', 1], ['hey never', 1], ['hey nora', 0], ['hey nana', 0], ['hey mother', 0], ['over there', 0], ['and now the sports results', 0], ['a trip to casa nova', 0], ['that super nova', 0]]) {
       const h = await listener(sens, said);
       if (sens < 3) { h.partial('hey nova'); h.partial('[unk]'); assert.strictEqual(h.calls, 0); }
       h.final('hey nova', 0.99); assert.strictEqual(h.wakes.length, 0, 'silent while it checks');
@@ -159,4 +159,45 @@ test('wake: a microphone that gives pure nothing is started again', async () => 
     h.block(0); Date.now = () => now() + 5000; h.block(0); h.watch(); await new Promise((r) => setTimeout(r, 1000)); assert.strictEqual(h.mics.length, n, 'not at once');
     Date.now = () => now() + 10000; h.block(0); h.watch(); await new Promise((r) => setTimeout(r, 1000)); assert.strictEqual(h.mics.length, n + 1);
   } finally { Date.now = now; }
+});
+
+test('wake: a slow cloud isn\'t waited for when the tablet heard exactly her name, and is when it isn\'t sure', async () => {
+  for (const [txt, conf, early] of [['hey nova', 0.95, 1], ['hey nova', 0.6, 0], ['hey nova [unk]', 0.95, 0]]) {
+    const h = await listener(2, 'hey nova'); h.slow = 1500;
+    h.partial('hey nova'); h.partial('hey nova'); assert.ok(h.maybe.length && !h.maybe.includes(false), 'on the screen at once');
+    h.final(txt, conf); assert.strictEqual(h.wakes.length, 0);
+    await new Promise((r) => setTimeout(r, 1000)); assert.strictEqual(h.wakes.length, early, txt + conf);
+    await new Promise((r) => setTimeout(r, 650)); assert.strictEqual(h.wakes.length, 1, 'once');
+    assert.ok(!h.maybe.includes(false), 'the orb stayed');
+  }
+});
+
+test('wake: noticed in two ways at once, she still wakes only once', async () => {
+  const h = await listener(2, 'hey nova', true, false); h.slow = 60;
+  for (let i = 0; i < 6; i++) h.block(0.2); h.partial('hey nova'); h.partial('hey nova'); for (let i = 0; i < 4; i++) h.block(0.0005);
+  await new Promise((r) => setTimeout(r, 200)); assert.ok(h.calls >= 2); assert.strictEqual(h.wakes.length, 1);
+});
+
+test('wake: the tablet finishing after the cloud heard nothing still counts', async () => {
+  const h = await listener(2, '');
+  h.partial('hey nova'); h.partial('hey nova'); await settle(); assert.strictEqual(h.wakes.length, 0);
+  h.final('hey nova', 0.9); assert.strictEqual(h.wakes.length, 1);
+});
+
+test('wake: all in one breath without live voice, finished before the cloud answered: still done', async () => {
+  const h = await listener(2, 'hey nova', true, false); h.slow = 300; h.said = 'hey nova turn off the lights';
+  for (let i = 0; i < 6; i++) h.block(0.2);
+  h.partial('hey nova'); h.partial('hey nova [unk]');
+  await new Promise((r) => setTimeout(r, 20));
+  for (let i = 0; i < 6; i++) h.block(0.2); for (let i = 0; i < 4; i++) h.block(0.0005);
+  await new Promise((r) => setTimeout(r, 500));
+  assert.deepStrictEqual(h.commands, ['turn off the lights']);
+});
+
+test('wake: while idle only the small listener works, and the line to the cloud is opened when someone starts talking', async () => {
+  const h = await listener(2, 'hey nova', true, false), big = h.recs[0], had = big.got || 0;
+  for (let i = 0; i < 3; i++) h.block(0.2);
+  assert.strictEqual(big.got || 0, had); assert.ok(h.recs[1].got >= 23); assert.strictEqual(h.warm, 1);
+  h.final('hey nova', 0.95); await settle(); h.block(0.2); assert.strictEqual(big.got, had + 1, 'and both once she is awake');
+  const alone = await listener(2, '', false); assert.ok(alone.recs[0].got >= 20, 'no cloud: it does all the work');
 });

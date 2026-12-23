@@ -1091,6 +1091,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true, text, tried });
       } catch (e) { return send(res, 502, { ok: false, error: e.message }); }
     }
+    if (p === '/api/voice/warm' && req.method === 'POST') { voice.warm().catch(() => {}); return send(res, 200, { ok: true }); }
     if (p === '/api/voice/speak' && req.method === 'POST') {
       try {
         const body = await readBody(req);

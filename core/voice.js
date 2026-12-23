@@ -134,7 +134,8 @@ function sayDate(ymd) {
 function sayNumber(n) { return Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10); }
 
 let _dg = null;
-function dgAgent() { return _dg || (_dg = new (require('https').Agent)({ keepAlive: true, maxSockets: 2, keepAliveMsecs: 30000 })); } // reuse the connection: no new handshake for every wake check
+const DEEPGRAM = () => process.env.HUB_DEEPGRAM_URL || 'https://api.deepgram.com';
+function dgAgent() { return _dg || (_dg = new (require('https').Agent)({ keepAlive: true, maxSockets: 4, keepAliveMsecs: 30000 })); } // reuse the connection: no new handshake for every wake check
 
 // Gemini couldn't answer: say what's wrong in plain words, so it can be fixed.
 function whySpoken(why) {
@@ -238,14 +239,30 @@ class Voice extends EventEmitter {
     return { name: settings().name, aliases: settings().aliases || [], sens: settings().wakeSensitivity || 2, anyWords: settings().anyWords, cloud: !!settings().deepgramKey, pico: (settings().picoKey && settings().picoPpn) ? { key: settings().picoKey, ppn: settings().picoPpn } : null, words };
   }
 
+  // Someone has started talking near a screen: open the line to Deepgram, so checking for her name doesn't wait for it.
+  async warm() {
+    if (!settings().deepgramKey || Date.now() - (this._warmAt || 0) < 20000) return;
+    this._warmAt = Date.now();
+    this._terms = null; this._listenTerms();
+    try { await require('./net').request('GET', DEEPGRAM() + '/', { timeout: 5000, agent: dgAgent() }); } catch (e) { /* it's only a head start */ }
+  }
+  _listenTerms() {
+    if (this._terms && Date.now() - this._terms.at < 60000) return this._terms.q;
+    const q = [settings().name + ':2', 'percent:2', 'ten:1.5', 'twenty:1.5', 'thirty:1.5', 'fifty:1.5', 'lights:1.5'].concat(this.vocabulary().words.slice(0, 60).map((w) => w + ':1.5')).map((w) => 'keywords=' + encodeURIComponent(w)).join('&');
+    this._terms = { at: Date.now(), q };
+    return q;
+  }
+
   // Cloud speech (Deepgram): turns a short recording of a command (16-bit mono PCM) into text.
   async transcribe(pcm, rate) {
     const key = settings().deepgramKey;
     if (!key) throw new Error('No Deepgram key saved');
     rate = Math.round(Number(rate)) || 16000;
-    const terms = [settings().name + ':2', 'percent:2', 'ten:1.5', 'twenty:1.5', 'thirty:1.5', 'fifty:1.5', 'lights:1.5'].concat(this.vocabulary().words.slice(0, 60).map((w) => w + ':1.5')).map((w) => 'keywords=' + encodeURIComponent(w)).join('&');
-    const url = 'https://api.deepgram.com/v1/listen?model=nova-2&language=en&punctuate=false&smart_format=false&encoding=linear16&channels=1&sample_rate=' + rate + '&' + terms;
-    const r = await require('./net').request('POST', url, { body: pcm, timeout: 8000, agent: dgAgent(), headers: { Authorization: 'Token ' + key, 'Content-Type': 'application/octet-stream' } });
+    const terms = this._listenTerms();
+    const url = DEEPGRAM() + '/v1/listen?model=nova-2&language=en&punctuate=false&smart_format=false&encoding=linear16&channels=1&sample_rate=' + rate + '&' + terms;
+    const ask = () => require('./net').request('POST', url, { body: pcm, timeout: 8000, agent: dgAgent(), headers: { Authorization: 'Token ' + key, 'Content-Type': 'application/octet-stream' } });
+    this._warmAt = Date.now();
+    const r = await ask().catch((e) => { if (/ECONNRESET|EPIPE|hang up/i.test((e.code || '') + e.message)) return ask(); throw e; }); // the open line had just been closed at the other end
     if (r.status !== 200) throw new Error('Deepgram said ' + r.status);
     const j = JSON.parse(r.body);
     const alt = (((j.results || {}).channels || [])[0] || {}).alternatives;
