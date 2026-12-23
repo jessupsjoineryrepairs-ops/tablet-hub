@@ -72,9 +72,21 @@ public class MainActivity extends Activity {
         overlay.addView(retry); overlay.addView(change);
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
         sites = new SiteWindow(this, root);
+        // The whole screen, also beside the camera: without this Android leaves a black strip along the top of a phone.
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30 ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
+        }
         setContentView(root);
-        // Full screen, Android doesn't make room for the keyboard by itself.
-        if (Build.VERSION.SDK_INT >= 30) root.setOnApplyWindowInsetsListener((v, in) -> { v.setPadding(0, 0, 0, in.getInsets(android.view.WindowInsets.Type.ime()).bottom); return in; });
+        if (Build.VERSION.SDK_INT >= 28) root.setOnApplyWindowInsetsListener((v, in) -> {
+            android.view.DisplayCutout c = in.getDisplayCutout();
+            cut = c == null ? new int[4] : new int[]{c.getSafeInsetTop(), c.getSafeInsetRight(), c.getSafeInsetBottom(), c.getSafeInsetLeft()};
+            sites.keepClear(cut); tellCut();
+            // Full screen, Android doesn't make room for the keyboard by itself.
+            if (Build.VERSION.SDK_INT >= 30) v.setPadding(0, 0, 0, in.getInsets(android.view.WindowInsets.Type.ime()).bottom);
+            return in;
+        });
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -140,7 +152,7 @@ public class MainActivity extends Activity {
                 if (r.isForMainFrame()) { failed = true; showProblem("The hub at " + url() + " answered with an error (" + e.getStatusCode() + ")."); }
             }
             @Override public void onPageFinished(WebView v, String u) {
-                handler.removeCallbacks(timeout);
+                handler.removeCallbacks(timeout); tellCut();
                 if (!failed && u != null && u.startsWith("http")) { handler.removeCallbacks(again); overlay.setVisibility(View.GONE); }
             }
         });
@@ -179,6 +191,17 @@ public class MainActivity extends Activity {
             }
         });
         findLocalHub();
+    }
+
+    private int[] cut = new int[4]; // how far the camera hole reaches in from the top, right, bottom and left
+    /** The hub's page keeps its buttons clear of the camera hole (--sat and friends in public/style.css). */
+    private void tellCut() {
+        if (Build.VERSION.SDK_INT < 28) return;
+        String[] names = {"--sat", "--sar", "--sab", "--sal"};
+        float d = getResources().getDisplayMetrics().density;
+        StringBuilder js = new StringBuilder("(function(s){");
+        for (int i = 0; i < 4; i++) js.append("s.setProperty('").append(names[i]).append("','").append((int) Math.ceil(cut[i] / d)).append("px');");
+        web.evaluateJavascript(js.append("})(document.documentElement.style)").toString(), null);
     }
 
     private void say1(String text, float volume) {
