@@ -1364,36 +1364,54 @@
       if (window.speechSynthesis) {
         window.speechSynthesis.cancel();
         var u = new SpeechSynthesisUtterance(text); u.rate = 0.95;
+        // The nicest voice the tablet has: from this part of the world, and an online one if there is one.
+        var vs = window.speechSynthesis.getVoices().filter(function (v) { return /^en/i.test(v.lang); }), mark = function (v) { return (/NZ/i.test(v.lang) ? 4 : /AU/i.test(v.lang) ? 3 : /GB/i.test(v.lang) ? 2 : 0) + (v.localService === false || /network|natural|online/i.test(v.name) ? 5 : 0); };
+        vs.sort(function (a, b) { return mark(b) - mark(a); }); if (vs[0]) { u.voice = vs[0]; u.lang = vs[0].lang; }
         if (state.voice && state.voice.volume != null) u.volume = state.voice.volume;
         window.speechSynthesis.speak(u);
       }
     } catch (e) {}
   }
-  var SPEAK_RATE = 0.93; // a touch slower than the voice comes, so it's unhurried
-  function speak(text) {
+  var lastVoice = ''; // which voice spoke last, for Settings → Nova
+  function saidBy(who) { lastVoice = who; if (window.HubVoice && HubVoice.note) HubVoice.note('spoken by: ' + who); var el = $('vLast'); if (el) el.textContent = 'Last spoken by: ' + who; }
+  // Through the clearer tone if the browser lets sound start; otherwise the plain player, so she is never silent.
+  function clearer(a) {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext, c = new AC();
+      var shut = function () { if (c.state !== 'closed') c.close().catch(function () {}); };
+      return Promise.race([c.resume(), new Promise(function (ok) { setTimeout(ok, 250); })]).then(function () {
+        if (c.state !== 'running' || !window.NovaLive || !NovaLive.tone) return shut();
+        c.createMediaElementSource(a).connect(NovaLive.tone(c));
+        a.addEventListener('ended', function () { setTimeout(shut, 300); }); a.addEventListener('pause', function () { setTimeout(shut, 300); });
+      }).catch(shut);
+    } catch (e) { return Promise.resolve(); }
+  }
+  function speak(text, voice) { // voice: only to hear what one sounds like
     if (!text || !speakOn()) return;
     // Don't let the wall tablet hear its own voice.
     if (window.HubVoice) HubVoice.muteFor(900 + text.length * 75);
     // A natural cloud voice when a Deepgram key is saved; the tablet's built-in voice if that fails.
     if (state.voice && (state.voice.cloudVoice || state.voice.cloudKey) && speak.cloudOk !== false) {
       if (speakAudio) { try { speakAudio.pause(); } catch (e) {} }
-      fetch('/api/voice/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text }) })
-        .then(function (r) { if (!r.ok) throw new Error('voice ' + r.status); return r.blob(); })
+      fetch('/api/voice/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text, voice: voice }) })
+        .then(function (r) {
+          if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || 'voice ' + r.status); });
+          saidBy(r.headers.get('X-Voice') || 'cloud voice'); return r.blob();
+        })
         .then(function (b) {
           var a = new Audio(URL.createObjectURL(b));
           a.volume = state.voice.volume != null ? Math.min(1, state.voice.volume) : 1;
           speakAudio = a;
-          a.defaultPlaybackRate = a.playbackRate = SPEAK_RATE;
           // Deaf until she has really finished, plus a moment for the room to go quiet: she says her own name, and must not wake herself.
-          var hush = function () { if (window.HubVoice && isFinite(a.duration)) HubVoice.muteFor((a.duration - a.currentTime) / SPEAK_RATE * 1000 + 1200); };
+          var hush = function () { if (window.HubVoice && isFinite(a.duration)) HubVoice.muteFor((a.duration - a.currentTime) * 1000 + 1200); };
           a.onloadedmetadata = a.onplaying = a.ontimeupdate = hush;
           a.onended = function () { if (window.HubVoice) HubVoice.muteFor(1200); URL.revokeObjectURL(a.src); };
-          return a.play();
+          return clearer(a).then(function () { return speakAudio === a ? a.play() : null; });
         })
-        .catch(function () { speak.cloudOk = false; setTimeout(function () { speak.cloudOk = true; }, 120000); browserSpeak(text); });
+        .catch(function (e) { speak.cloudOk = false; setTimeout(function () { speak.cloudOk = true; }, 30000); saidBy('the tablet\'s own voice (' + ((e && e.message) || 'no answer') + ')'); browserSpeak(text); });
       return;
     }
-    browserSpeak(text);
+    saidBy('the tablet\'s own voice' + (state.voice && state.voice.cloudVoice ? ' (resting after a problem)' : ' (no Gemini key saved)')); browserSpeak(text);
   }
   function handleReply(r) {
     chatBusy = false;
@@ -4604,6 +4622,7 @@
     if (b) { state.setTab = b.getAttribute('data-settab'); renderSettings(); $('setBody').scrollTop = 0; }
   });
   $('setBody').addEventListener('click', function (e) {
+    if (e.target.closest('[data-hear-voice]')) { speak.cloudOk = true; $('vLast').textContent = 'One moment…'; return speak('Hi, I\'m ' + wakeName() + '. The living room lights are off, and it\'s nineteen degrees outside.', $('vVoice').value); }
     var mt = e.target.closest('[data-mic-test]');
     if (mt) {
       toast('Talk now, for five seconds…');
@@ -4830,7 +4849,7 @@
         '<label class="check-inline"><input id="vSpeak" type="checkbox"' + (V.speak !== false ? ' checked' : '') + '> Read replies out loud</label>' +
         '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Light the screen up when spoken to</label>' +
         '<label class="check-inline"><input id="aiLive" type="checkbox"' + (AI.liveVoice !== false ? ' checked' : '') + '> Natural conversation (you can interrupt)</label>' +
-        '<label style="margin-top:14px">Voice<select id="vVoice">' + [['Gemini voices (free)', [['gemini:Aoede', 'Aoede: breezy, bright woman'], ['gemini:Sulafat', 'Sulafat: warm woman'], ['gemini:Leda', 'Leda: youthful woman'], ['gemini:Zephyr', 'Zephyr: bright, lively'], ['gemini:Puck', 'Puck: upbeat man'], ['gemini:Charon', 'Charon: calm, informative man'], ['gemini:Kore', 'Kore: firm woman']]], ['Deepgram voices (needs the cloud speech key)', [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']]]].map(function (g) { return '<optgroup label="' + g[0] + '">' + g[1].map(function (o) { return '<option value="' + o[0] + '"' + ((V.ttsVoice || 'gemini:Aoede') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label>';
+        '<label style="margin-top:14px">Voice<select id="vVoice">' + [['Gemini voices (free)', [['gemini:Aoede', 'Aoede: breezy, bright woman'], ['gemini:Sulafat', 'Sulafat: warm woman'], ['gemini:Leda', 'Leda: youthful woman'], ['gemini:Zephyr', 'Zephyr: bright, lively'], ['gemini:Puck', 'Puck: upbeat man'], ['gemini:Charon', 'Charon: calm, informative man'], ['gemini:Kore', 'Kore: firm woman']]], ['Deepgram voices (needs the cloud speech key)', [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']]]].map(function (g) { return '<optgroup label="' + g[0] + '">' + g[1].map(function (o) { return '<option value="' + o[0] + '"' + ((V.ttsVoice || 'gemini:Aoede') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label><div class="row"><button class="btn" data-hear-voice>Hear this voice</button> <span id="vLast" class="muted small">' + (lastVoice ? 'Last spoken by: ' + esc(lastVoice) : '') + '</span></div>';
       h += '<h3>How easily it wakes</h3>' + '<div class="sens-row">' + [[1, 'Careful', 'fewest false wakes'], [2, 'Balanced', ''], [3, 'Very sensitive', 'hears you from further away']].map(function (o) { return '<button class="sens-btn' + ((V.wakeSensitivity || 2) === o[0] ? ' sel' : '') + '" data-sens="' + o[0] + '"><b>' + o[1] + '</b><small>' + o[2] + '</small></button>'; }).join('') + '</div><div class="muted small">Wakes when nobody called? Choose Careful. Misses you? Choose Very sensitive.</div>';
       h += '<h3>False alarms and microphone</h3><div id="vStatus" class="small">' + voiceStatusHtml() + '</div>';
       var aliases = V.aliases || [];

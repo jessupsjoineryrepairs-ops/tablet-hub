@@ -254,38 +254,64 @@ class Voice extends EventEmitter {
 
   // Natural speech. Gemini's own voices first (free with the Gemini key), then Deepgram Aura if there is a key for it.
   // Resolves to { buf, type }; throws if neither works, and the screen then uses the tablet's built-in voice.
-  async speak(text) {
+  async speak(text, tryVoice) {
     const s = settings();
     text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 1200);
     text = text.replace(/(\d)\s*%/g, '$1 percent').replace(/(\d)\s*°\s*C\b/g, '$1 degrees').replace(/(\d)\s*°/g, '$1 degrees').replace(/\s*—\s*/g, ', ');
     if (!text) throw new Error('Nothing to say');
     const gkey = (store.load().assistant || {}).geminiKey;
     if (s.ttsVoice === 'aura-2-thalia-en' && !s.ttsPicked) s.ttsVoice = undefined; // the old default: move to the free Gemini voice
-    const want = String(s.ttsVoice || 'gemini:Aoede');
+    const want = String((/^(aura(-2)?-[a-z]+-en|gemini:[A-Za-z]+)$/.test(tryVoice || '') && tryVoice) || s.ttsVoice || 'gemini:Aoede');
     const gv = /^gemini:([A-Za-z]+)$/.exec(want), voiceName = gv ? gv[1] : 'Aoede';
     let lastErr = null;
-    if (gkey && (gv || !s.deepgramKey) && Date.now() > (this._gttsPause || 0)) {
-      const cacheKey = voiceName + '|' + text;
-      this._ttsCache = this._ttsCache || new Map();
-      if (this._ttsCache.has(cacheKey)) return { buf: this._ttsCache.get(cacheKey), type: 'audio/wav' };
-      const G = require('./gemini');
+    if (gkey && (gv || !s.deepgramKey)) {
+      const kept = this._heardBefore(voiceName, text);
+      if (kept) return { buf: kept, type: 'audio/wav', by: 'Gemini' };
+      const G = require('./gemini'), rest = this._ttsRest || (this._ttsRest = new Map()), at = Date.now(), long = Math.min(15000, 8000 + text.length * 20);
+      // Each reading model has its own small free allowance: when one is spent, the next is used, and the spent one rests.
       for (const model of Array.from(new Set([this._ttsModel, 'gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts'].filter(Boolean)))) {
+        if (rest.get(model) > Date.now()) continue;
+        if (Date.now() - at > long) break;
         try {
-          const buf = await G.tts(gkey, model, text, voiceName); // only the words themselves: some voices read any instructions out loud (the screen plays it a touch slower instead)
+          const buf = await G.tts(gkey, model, text, voiceName); // only the words themselves: some voices read any instructions out loud
           this._ttsModel = model;
-          this._ttsCache.set(cacheKey, buf);
-          if (this._ttsCache.size > 40) this._ttsCache.delete(this._ttsCache.keys().next().value);
-          return { buf, type: 'audio/wav' };
+          this._keepSaid(voiceName, text, buf);
+          return { buf, type: 'audio/wav', by: 'Gemini' };
         } catch (e) {
           lastErr = e;
-          if (e.status === 429) { this._gttsPause = Date.now() + 90000; break; } // free allowance used up for a moment
+          if (e.status === 429) rest.set(model, Date.now() + (/per ?day/i.test(e.message) ? 2 * 3600e3 : 90000));
+          else if (e.status === 404 || e.status === 400) rest.set(model, Date.now() + 6 * 3600e3);
           if (e.status === 401 || e.status === 403) break;
         }
+      }
+      // The voice she chats in has a separate allowance.
+      if (!lastErr || (lastErr.status !== 401 && lastErr.status !== 403)) {
+        try {
+          const buf = G.wav(G.soften(await require('./novalive').sayAloud(gkey, text, voiceName), 24000), 24000);
+          this._keepSaid(voiceName, text, buf);
+          return { buf, type: 'audio/wav', by: 'Gemini live' };
+        } catch (e) { lastErr = new Error((lastErr ? String(lastErr.message).slice(0, 120) + '; ' : '') + e.message); }
       }
     }
     if (!s.deepgramKey) throw lastErr || new Error('No voice key saved');
     const model = /^aura(-2)?-[a-z]+-en$/.test(want) ? want : 'aura-2-thalia-en';
-    return { buf: await this._aura(s.deepgramKey, model, text), type: 'audio/mpeg' };
+    return { buf: await this._aura(s.deepgramKey, model, text), type: 'audio/mpeg', by: 'Deepgram' };
+  }
+
+  // Short things she says again and again ("Done", "Dinner's ready") are kept as sound files, so they come at once and use no allowance.
+  _saidFile(voiceName, text) { return path.join(path.dirname(store.FILE), 'said', crypto.createHash('sha1').update(voiceName + '|' + text).digest('hex') + '.wav'); }
+  _heardBefore(voiceName, text) {
+    const f = this._saidFile(voiceName, text);
+    try { const b = fs.readFileSync(f); fs.utimesSync(f, new Date(), new Date()); return b; } catch (e) { return null; }
+  }
+  _keepSaid(voiceName, text, buf) {
+    if (text.length > 120) return;
+    try {
+      const f = this._saidFile(voiceName, text), dir = path.dirname(f);
+      fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(f, buf);
+      const all = fs.readdirSync(dir).filter((x) => /\.wav$/.test(x)).map((x) => ({ x, t: fs.statSync(path.join(dir, x)).mtimeMs })).sort((p, q) => q.t - p.t);
+      for (const o of all.slice(100)) fs.unlinkSync(path.join(dir, o.x));
+    } catch (e) { /* only a shortcut */ }
   }
 
   _aura(key, model, text) {
