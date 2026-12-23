@@ -205,11 +205,12 @@ module.exports = {
     const a = account(dev), one = (v) => Math.max(-1, Math.min(1, Math.round(Number(v) || 0)));
     const go = (px, py) => { const p = (dev._look || Promise.resolve()).catch(() => {}).then(() => ptz.move(dev.config.turn, a.user, a.pass, px, py)); dev._look = p; return p; };
     x = one(x); y = one(y);
+    const mine = dev._lookN = (dev._lookN || 0) + 1;
     clearTimeout(dev._lookT);
     if (x || y) { dev._lookAt = Date.now(); dev._lookT = setTimeout(() => go(0, 0).catch(() => {}), 8000); return go(x, y); }
     await (dev._look || Promise.resolve()).catch(() => {}); // a quick tap still moves it a step
-    await new Promise((ok) => setTimeout(ok, Math.max(0, 450 - (Date.now() - (dev._lookAt || 0)))));
-    return go(0, 0);
+    await new Promise((ok) => setTimeout(ok, Math.max(0, 300 - (Date.now() - (dev._lookAt || 0)))));
+    if (dev._lookN === mine) return go(0, 0); // not if another arrow has been pressed since
   },
 
   // Live video (see core/live.js): the small stream for the camera wall, the full one full screen.

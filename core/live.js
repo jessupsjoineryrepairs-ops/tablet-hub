@@ -14,6 +14,7 @@ const EventEmitter = require('events');
 const fs = require('fs');
 const path = require('path');
 const store = require('./store');
+const { Direct } = require('./direct');
 
 const DIR = path.join(path.dirname(store.FILE), 'live');
 const BIG = require('os').totalmem() / 1048576 > 3500;
@@ -76,6 +77,7 @@ class Live extends EventEmitter {
     super();
     this.registry = registry;
     this.streams = new Map(); // key -> stream
+    this.direct = new Direct(); // full screen, with next to no delay
     fs.rmSync(DIR, { recursive: true, force: true }); // left over from last run
     this.timer = setInterval(() => this._reap(), 5000);
     this.timer.unref();
@@ -120,6 +122,15 @@ class Live extends EventEmitter {
     s.seen = Date.now();
     await this._waitReady(s);
     return s;
+  }
+
+  // Straight through to one screen (core/direct.js), for a camera on the home Wi-Fi.
+  serveDirect(devId, quality, req, res) {
+    const dev = this.registry.get(devId);
+    if (!this.canPlay(dev) || (dev.info && dev.info.cloud)) return Promise.reject(new Error('This camera can\'t show live video here'));
+    const key = safe(devId) + '/' + quality, mem = freeMemMB();
+    if (!this.direct.feeds.has(key) && (this.direct.feeds.size >= 2 || (mem != null && mem < LOW_MEM_MB))) return Promise.reject(new Error('Too many cameras at once for this tablet.'));
+    return this.direct.serve(key, () => this.registry.adapters[dev.adapter].liveSource(dev, quality), req, res);
   }
 
   // The doorbell rang: its picture comes first. Uses a stream it already has, else makes room for one. Returns the quality to play.
@@ -336,6 +347,7 @@ class Live extends EventEmitter {
 
   close() {
     clearInterval(this.timer);
+    this.direct.close();
     for (const s of [...this.streams.values()]) this._stop(s);
   }
 }

@@ -30,7 +30,7 @@ test('a camera that turns gets arrows, moves while held and stops', async () => 
   const t = Date.now();
   await Promise.all([camera.look(d, -1, 0), camera.look(d, 0, 0)]);
   assert.deepStrictEqual(c.got, ['-0.60,0.00', 'stop']);
-  assert.ok(Date.now() - t >= 440, 'a quick tap still moves it a step');
+  assert.ok(Date.now() - t >= 290, 'a quick tap still moves it a step');
   c.srv.close();
 });
 test('one that can\'t turn, or refuses the login, says so', async () => {

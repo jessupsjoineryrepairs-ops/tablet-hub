@@ -1930,11 +1930,9 @@
     var w = b.getAttribute('data-menu');
     closeMenu();
     if (w === 'settings') openSettings();
-    else if (w === 'photos') $('photoPick').click(); // the phone's (or tablet's) own photos
     else if (w === 'schedules') openAutomation();
     else { state.room = null; go(w); }
   });
-  $('photoPick').addEventListener('change', function () { var l = Array.prototype.slice.call(this.files || []); this.value = ''; uploadPhotos(l); });
   $('menuGrip').addEventListener('click', openMenu);
   $('menuBtn').addEventListener('click', openMenu);
   // Hide Chrome's and Android's bars. The Fullscreen API works over plain http; the first tap turns it on. The wall tablet does it
@@ -3007,15 +3005,21 @@
     return '<div class="netwrap"><h3>All devices <em>' + list.length + ' · ' + online + ' online</em></h3>' +
       '<input id="netQ" class="search" placeholder="Search all devices (PS5, Chromebook…)" value="' + esc(state.netQ || '') + '" autocomplete="off">' +
       (state.security && state.security.pin ? '' : '<div class="help">⚠ No PIN is set, so anyone can unblock. Set one in Settings ⚙ → Kids\' internet.</div>') +
-      (shown.length ? '' : '<div class="help">No device matches.</div>') + byKind(shown).map(function (k) {
-      return '<section class="netcat"><h4>' + kindHead(k) + '</h4><div class="netclients">' + k.items.map(function (c) {
+      (shown.length ? '' : '<div class="help">No device matches.</div>') + twoCols(byKind(shown).map(function (k, i) {
+      return { n: k.items.length + 1.4, h: '<section class="netcat" style="order:' + i + '"><h4>' + kindHead(k) + '</h4><div class="netclients">' + k.items.map(function (c) {
         var bl = isBlocked(c);
         var sub = c.isNew ? 'New: blocked until you allow it' + maybeWho(c) : c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? 'Blocked' : c.connected ? ([c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : (c.lastSeen ? 'Offline · last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline');
         if (c.always && !bl) sub = 'Always online · ' + sub;
         return '<div class="netc' + (bl ? ' blk' : '') + (c.connected ? '' : ' off') + '"><div data-netinfo="' + esc(c.mac) + '" style="cursor:pointer"><b>' + esc(c.name) + '</b><small>' + esc(sub) + (c.room ? ' · ' + esc(c.room) : '') + groupTag(c.mac) + '</small></div>' +
           (c.always && !bl ? '' : '<button class="btn ' + (bl ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (bl ? '0' : '1') + '">' + (c.isNew ? 'Allow' : bl ? 'Unblock' : 'Block') + '</button>') + '</div>';
-      }).join('') + '</div></section>';
-    }).join('') + '</div>';
+      }).join('') + '</div></section>' };
+    })) + '</div>';
+  }
+  // Headings side by side in two columns, each going under the shorter one, so there's half as much to scroll.
+  function twoCols(list) {
+    var c = [{ n: 0, h: '' }, { n: 0, h: '' }];
+    list.forEach(function (x) { var t = c[1].n < c[0].n ? c[1] : c[0]; t.n += x.n; t.h += x.h; });
+    return '<div class="netcols"><div>' + c[0].h + '</div><div>' + c[1].h + '</div></div>';
   }
   // Wi-Fi devices (from eero) that were moved into this room.
   function netClients() { var b = state.devices['eero-account']; return (b && b.state && b.state.clients) || []; }
@@ -3554,34 +3558,93 @@
       full = { stop: function () { clearInterval(full.timer); }, timer: setInterval(function () { var i = box.querySelector('img'); if (i) i.src = '/api/devices/' + encodeURIComponent(id) + '/snapshot?t=' + Date.now(); }, 2500) };
     }
   }
-  // A camera on your own Wi-Fi: the small picture shows at once, the sharp one takes over when it runs, and gives way again if it stutters.
+  // Video straight through from the camera, played as it arrives (core/direct.js). It keeps only as much in hand as the camera's Wi-Fi
+  // needs, and next to nothing while the camera is being turned.
+  var turnAt = 0;
+  function playDirect(box, id, q, onState) {
+    var video = document.createElement('video'), ms = new MediaSource(), url = URL.createObjectURL(ms), stopped = false, isLive = false, sb = null, queue = [], ctl = window.AbortController ? new AbortController() : null;
+    var gapKey = 'camGap-' + id, known = 0; try { known = Math.min(2, Number(localStorage.getItem(gapKey)) || 0); } catch (e) { /* private mode */ }
+    var gaps = known ? [{ t: Date.now(), v: known }] : [], begun = false, last = 0, froze = [], still = 0, frames = 0, timer = null;
+    video.muted = true; video.autoplay = true; video.playsInline = true; video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
+    video.src = url; box.appendChild(video);
+    var end = function () { var b = video.buffered; return b.length ? b.end(b.length - 1) : 0; };
+    var gap = function () { return gaps.reduce(function (m, x) { return Math.max(m, x.v); }, 0); };
+    var fail1 = function (msg) { if (stopped) return; stop(); onState('error', msg); };
+    var feed = function () {
+      if (!sb || sb.updating || stopped) return;
+      try {
+        if (queue.length) {
+          var n = 0, all, o = 0; queue.forEach(function (x) { n += x.length; }); all = new Uint8Array(n); queue.forEach(function (x) { all.set(x, o); o += x.length; }); queue = [];
+          return sb.appendBuffer(all);
+        }
+        if (video.buffered.length && video.currentTime - video.buffered.start(0) > 20) sb.remove(0, video.currentTime - 5);
+      } catch (e) { fail1('Reconnecting…'); }
+    };
+    ms.addEventListener('sourceopen', function () {
+      if (sb || stopped) return;
+      fetch('/live/' + encodeURIComponent(id) + '/' + q + '/direct', ctl ? { signal: ctl.signal } : {}).then(function (r) {
+        if (!r.ok) return r.json().then(function (j) { throw new Error(j.error); });
+        sb = ms.addSourceBuffer('video/mp4; codecs="' + r.headers.get('X-Codec') + '"'); sb.addEventListener('updateend', feed);
+        var rd = r.body.getReader();
+        return (function next() { return rd.read().then(function (x) {
+          if (stopped) return;
+          if (x.done) throw new Error('Reconnecting…');
+          var n = Date.now(); if (last && isLive) { gaps.push({ t: n, v: (n - last) / 1000 }); while (n - gaps[0].t > 120000) gaps.shift(); } last = n;
+          queue.push(x.value); feed(); return next();
+        }); })();
+      }).catch(function (e) { fail1(e.message); });
+    });
+    timer = setInterval(function () {
+      var e = end(); if (!e || stopped) return;
+      var lag = e - video.currentTime, turning = Date.now() - turnAt < 6000, want = turning ? 0.25 : Math.min(2.8, Math.max(1.2, gap() + 0.4));
+      if (!begun) { if (e - video.buffered.start(0) < want) return; begun = true; video.currentTime = e - want; } // a cushion first: the small picture is showing meanwhile
+      if (lag < 0 || lag > want + (turning ? 0.35 : 2)) { try { video.currentTime = Math.max(video.buffered.start(video.buffered.length - 1), e - want); } catch (er) { /* not ready */ } }
+      else { var r = lag > want + 0.3 ? 1.12 : lag < want - 0.2 && !turning ? 0.9 : 1; if (video.playbackRate !== r) video.playbackRate = r; }
+      if (video.paused) { var p = video.play(); if (p && p.catch) p.catch(function () {}); }
+      var f = video.getVideoPlaybackQuality().totalVideoFrames;
+      if (!isLive) { if (f > 1) { isLive = true; onState('live'); } }
+      else if (f === frames) { if (++still === 5) froze.push({ t: Date.now(), turning: turning }); } else still = 0;
+      frames = f;
+    }, 120);
+    var stop = function () { if (stopped) return; stopped = true; try { if (isLive) localStorage.setItem(gapKey, gap().toFixed(1)); } catch (e) { /* private mode */ } clearInterval(timer); if (ctl) ctl.abort(); video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url); if (video.parentNode) video.parentNode.removeChild(video); };
+    return { video: video, stop: stop, stats: function () { var n = Date.now(); return { freezes: froze.length, lately: froze.filter(function (x) { return !x.turning && n - x.t < 60000; }).length, gap: gap(), behind: Math.max(0, end() - video.currentTime + (last ? (n - last) / 1000 : 0)), w: video.videoWidth, h: video.videoHeight }; } };
+  }
+  // A camera on your own Wi-Fi: the small picture shows at once, the sharp one takes over when it runs. If that keeps freezing, the small
+  // one straight through does for half an hour.
   function fullHome(box, id) {
-    var note = $('camFullNote'), sharp = null, isLive = false, on = true;
+    var note = $('camFullNote'), top = null, isLive = false, on = true, tries = 0, again = null, direct = !!window.MediaSource;
     note.textContent = 'Starting live view…';
     var soft = play(box, id, 'sub', function (s, msg) { if (!isLive) note.textContent = s === 'live' ? 'Live' : s === 'error' ? msg : 'Starting live view…'; });
-    var drop = function (why) { if (!sharp) return; console.warn('[camera] sharp picture left: ' + why); camLow[id] = Date.now() + 1800000; sharp.stop(); sharp = null; isLive = false; var p = soft.video.play(); if (p && p.catch) p.catch(function () {}); };
-    if (!(camLow[id] > Date.now())) {
-      sharp = play(box, id, 'main', function (s, msg) {
-        if (s === 'error') return setTimeout(function () { if (on) drop(msg); }, 0);
-        if (s !== 'live' || !sharp) return;
-        isLive = true; sharp.video.style.opacity = 1; soft.video.pause();
+    var back = function () { if (top) top.stop(); top = null; isLive = false; var p = soft.video.play(); if (p && p.catch) p.catch(function () {}); };
+    var run = function () {
+      if (!on) return;
+      var q = camLow[id] > Date.now() ? 'sub' : 'main', was = false; if (!direct && q === 'sub') return;
+      top = (direct ? playDirect : play)(box, id, q, function (s, msg) {
+        if (s === 'live') { was = isLive = true; top.video.style.opacity = 1; soft.video.pause(); }
+        if (s !== 'error' || !on) return;
+        setTimeout(function () {
+          if (!on) return; back(); console.warn('[camera] ' + q + ' picture ended: ' + msg);
+          if (was) tries = 0;
+          if (++tries >= 2 && q === 'main') { camLow[id] = Date.now() + 1800000; tries = 0; } // it won't run: use the small one
+          again = setTimeout(run, tries > 3 ? 15000 : 800);
+        }, 0);
       });
-      sharp.video.style.opacity = 0;
-    }
+      top.video.style.opacity = 0;
+    };
+    run();
     var timer = setInterval(function () {
-      var l = state.live && state.live[id] && state.live[id].main, now = sharp && isLive ? sharp : soft, s = now.stats();
-      if (sharp && l && l.heavy) return drop('the tablet would have to convert it');
-      if (sharp && isLive && s.freezes >= 3) return drop('it froze ' + s.freezes + ' times');
-      if (s.w && now.video.readyState > 1) note.textContent = 'Live · ' + s.w + '×' + s.h + (sharp || !camLow[id] ? '' : ' (smoother picture)') + ' · ' + s.behind.toFixed(1) + ' s behind · longest wait for video ' + s.gap.toFixed(1) + ' s · froze ' + s.freezes + '×';
+      var l = state.live && state.live[id] && state.live[id].main, now = top && isLive ? top : soft, s = now.stats(), low = camLow[id] > Date.now();
+      if (top && !low && ((!direct && l && l.heavy) || (isLive && (direct ? s.lately >= 5 : s.freezes >= 3)))) { camLow[id] = Date.now() + 1800000; back(); clearTimeout(again); again = setTimeout(run, 300); return; }
+      if (s.w && now.video.readyState > 1) note.textContent = 'Live · ' + s.w + '×' + s.h + (low ? ' (smoother picture)' : '') + ' · ' + s.behind.toFixed(1) + ' s behind · longest wait for video ' + s.gap.toFixed(1) + ' s · froze ' + s.freezes + '×';
     }, 1000);
-    full = { stop: function () { on = false; clearInterval(timer); if (sharp) sharp.stop(); soft.stop(); } };
+    full = { stop: function () { on = false; clearInterval(timer); clearTimeout(again); if (top) top.stop(); soft.stop(); } };
   }
   // Arrows to turn a camera that can: tap for a step, hold to keep going.
   function turnPad(d) {
     var pad = $('camTurn'), can = has(d, 'turn'); pad.className = can ? 'cam-turn' : 'cam-turn hidden';
     $('camTurnNote').textContent = !can && d.adapter === 'camera' && d.info && d.info.turnNote || '';
     if (!can) return;
-    var held = null, look = function (x, y) { return api('POST', '/api/cameras/look', { id: d.id, x: x, y: y }); };
+    var held = null, look = function (x, y) { turnAt = Date.now(); return api('POST', '/api/cameras/look', { id: d.id, x: x, y: y }); };
     pad.onpointerdown = function (e) {
       var b = e.target.closest('[data-turn]'); if (!b) return; e.preventDefault();
       try { pad.setPointerCapture(e.pointerId); } catch (er) { /* fine without */ }
