@@ -231,3 +231,32 @@ test('no word of a song\'s name goes missing', () => {
   assert.strictEqual(fullQuery('Mariah Carey', 'play that christmas song everyone hates'), 'Mariah Carey', 'she worked it out: hers');
   assert.strictEqual(fullQuery('carols', 'play carols and then turn on the tree'), 'carols');
 });
+
+test('a show on Netflix is for the TV, never for Spotify', async () => {
+  const { Media, match } = require('../core/media');
+  const st = { kind: 'app', app: 'netflix', title: 'stranger things', device: null };
+  for (const s of ['play stranger things on netflix', 'Hey Nova, can you play Stranger Things on Netflix please', 'watch stranger things on net flix', 'let\'s watch stranger things on netflix']) assert.deepStrictEqual(match(s), st, s);
+  for (const s of ['play stranger things on netflix on the living room tv', 'play stranger things on the living room tv on netflix']) assert.deepStrictEqual(match(s), Object.assign({}, st, { device: 'living room tv' }), s);
+  assert.strictEqual(match('play the lion king on disney plus').app, 'disney');
+  assert.strictEqual(match('play the lion king on disney plus').title, 'the lion king');
+  assert.deepStrictEqual(match('play something on netflix'), { kind: 'app', app: 'netflix', title: null, device: 'tv' });
+  for (const s of ['remind me to watch stranger things on netflix', 'what should i watch on netflix', 'is stranger things on netflix']) assert.strictEqual(match(s), null, s);
+  assert.strictEqual(match('play abba on spotify').kind, 'play');
+
+  const tv = { id: 'tv', adapter: 'samsungtv', kind: 'tv', name: '[TV] Living Room', caps: ['onoff', 'apps'], state: { on: false } }, cc = { id: 'cc', adapter: 'chromecast', kind: 'tv', name: 'Living Room TV', caps: [], info: { model: 'Chromecast' }, state: {} };
+  const hub = { id: 'h', adapter: 'chromecast', kind: 'speaker', name: 'Kitchen display', caps: [], info: { model: 'Google Home Hub' } }, mon = { id: 'm', adapter: 'samsungtv', kind: 'tv', name: 'Odyssey OLED G8', caps: ['apps'], state: { on: true } };
+  const m = new Media(8099), did = [], loud = [], said = []; let list = [tv, cc, hub, mon], fail = null;
+  m.registry = { list: () => list, refresh: async () => {}, action: async (id, a, v) => { did.push([id, a, v]); if (fail) throw new Error(fail); } };
+  m.askAloud = (t) => loud.push(t) > 0; m.say = (t) => said.push(t);
+  process.env.HUB_ASK_CHECK_MS = '5';
+  assert.strictEqual((await m.handle(match('play stranger things on netflix'))).aloud, true);
+  assert.deepStrictEqual(loud, ['Hey Google, play Stranger Things on Netflix on Living Room TV.']); assert.deepStrictEqual(did, []);
+  await new Promise((r) => setTimeout(r, 150)); assert.match(said.pop(), /doesn't look like Google started it/);
+  cc.state = { app: 'Netflix' }; await m.runTool('play_media', { service: 'netflix', query: 'Stranger Things' }); await new Promise((r) => setTimeout(r, 100)); assert.deepStrictEqual(said, [], 'it is playing: nothing more to say');
+  // No Google speaker, or no tablet to ask it: the TV itself.
+  list = [tv, cc, mon];
+  assert.strictEqual((await m.handle(match('play stranger things on netflix'))).reply, 'Turning on the Living Room TV and opening Netflix. Then pick Stranger Things with your remote.');
+  assert.deepStrictEqual(did.pop(), ['tv', 'app', 'netflix']);
+  fail = 'It didn\'t switch on.'; await m.handle(match('open netflix on the living room tv')); await new Promise((r) => setTimeout(r, 10)); assert.match(said.pop(), /couldn't open Netflix.*didn't switch on/); fail = null;
+  tv.state.on = true; assert.strictEqual((await m.handle(match('open netflix on the living room tv'))).reply, 'Opening Netflix on the Living Room TV.');
+});

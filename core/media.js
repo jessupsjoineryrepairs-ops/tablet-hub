@@ -25,6 +25,9 @@ const POLL_PLAYING = 4000, POLL_IDLE = 20000;
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const form = (o) => Object.keys(o).map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(o[k])).join('&');
 const norm = (s) => String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+// What a TV is called out loud: "[TV] Living Room" is "living room TV".
+const tvName = (d) => { const n = String(d.name || 'TV').replace(/^\s*\[tv\]\s*/i, '').trim(); return /\b(?:tv|telly|television|stick|chromecast)\b/i.test(n) ? n : n + ' TV'; };
+const nice = (t) => String(t).replace(/(^|\s)([a-z])(?=[a-z]{3}|[a-z]*$)/g, (x, a, b) => a + b.toUpperCase());
 const plain = (msg) => { const e = new Error(msg); e.plain = true; return e; };
 
 function settings() {
@@ -64,12 +67,27 @@ function tidyQuery(q) {
   return /^(?:christmas|xmas)$/i.test(out) ? 'Christmas songs' : out;
 }
 
+// "play Stranger Things on Netflix (on the living room TV)", in either order. Null when no streaming app is named after the show.
+const STREAM = 'net ?flix|disney ?plus|disney ?\\+|disney|(?:amazon )?prime video|amazon prime';
+const ON_TV = '(?:on|to)\\s+(?:the\\s+|my\\s+|our\\s+)?((?:[a-z0-9\']+ ){0,3}(?:tv|telly|television|chrome ?cast))';
+const SHOW = new RegExp('^(?:(?:i|we) (?:want to|wanna) |let\'s )?(?:play|put on|watch|start|start playing)\\s+(.+?)(?:\\s+' + ON_TV + ')?\\s+(?:on|from|in|using)\\s+(' + STREAM + ')(?:\\s+' + ON_TV + ')?(?:\\s+please)?$');
+function onStreaming(s) {
+  const m = SHOW.exec(s);
+  if (!m) return null;
+  const title = m[1].replace(/^(?:me |us |the (?:show|movie|film|series) |(?:a|an) (?:show|movie|film|series) called )/, '').trim(), app = require('./apps').appId(m[3].replace(/net flix/, 'netflix').replace(/^disney.*/, 'disney'));
+  if (!app || /^(?:net ?flix)$/.test(title)) return null;
+  const any = /^(?:it|that|this|something|anything|a (?:show|movie|film)|some ?thing (?:good|nice))$/.test(title);
+  return { kind: 'app', app, title: any ? null : title, device: m[2] || m[4] || (any ? 'tv' : null) };
+}
+
 function match(text) {
   const raw = String(text || '').toLowerCase().replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim()
     .replace(/^(hey |ok |okay )?(nova )?((please|can you|could you|would you|will you|i want you to|i'd like you to|just) )*/, '')
     .replace(/^(?:um|uh|er|so) /, '');
   const s = musicWithoutPlay(spotTail(raw)) || spotTail(raw);
   let m;
+  const show = onStreaming(s); // "play Stranger Things on Netflix": a show for the TV, never a song
+  if (show) return show;
   // Words left over in front ("... no over play carols on Spotify"): naming Spotify or YouTube at the end makes it clear enough.
   if ((m = /^.{1,40}? ((?:play|put on) .+ on (?:spotify|you ?tube)(?: please)?)$/.exec(s)) && !/^(?:play|put on|listen to|start playing|queue up|don'?t|stop|open|show|search)\b/.test(s) && !/\b(?:don'?t|not|never|stop|how|why|what|when|who|can i|remind)\b/.test(s.slice(0, s.length - m[1].length))) return match(m[1]);
   if ((m = /^(?:play|put on|listen to|start playing|queue up)\s+(.+)$/.exec(s))) {
@@ -471,6 +489,7 @@ class Media extends EventEmitter {
       return { reply: await this.control(m.action) };
     }
     if (m.kind === 'close') return this.windows ? { reply: 'Closed.', show: 'close' } : null;
+    if (m.kind === 'app' && m.title) return this._show(m);
     if (m.kind === 'app' && !m.device && this.windows && /^(netflix|spotify|youtube)$/.test(m.app)) return { reply: 'Opening ' + require('./apps').APPS[m.app].name + '.', show: m.app };
     if (m.kind === 'app') {
       const id = require('./apps').appId(m.app);
@@ -478,8 +497,7 @@ class Media extends EventEmitter {
       const a = require('./apps').APPS[id];
       if (m.device) {
         const w = norm(m.device);
-        const tvs = (this.registry ? this.registry.list() : []).filter((d) => d.kind === 'tv' && !d.hidden && (d.caps || []).indexOf('apps') >= 0);
-        const names = (d) => [norm(d.name), d.room ? norm(d.room + ' tv') : ''].filter(Boolean);
+        const tvs = this._appTvs(), names = (d) => [norm(d.name), norm(tvName(d)), d.room ? norm(d.room + ' tv') : ''].filter(Boolean);
         const sticks = /fire ?(tv|stick)|firestick|amazon/.test(w);
         let tv = tvs.find((d) => names(d).indexOf(w) >= 0) || tvs.find((d) => names(d).some((n) => n.indexOf(w) >= 0 || w.indexOf(n) >= 0));
         if (!tv && sticks) tv = tvs.find((d) => d.adapter === 'firetv');
@@ -491,8 +509,7 @@ class Media extends EventEmitter {
           else if (pool.length > 1) throw plain('Which TV? ' + pool.map((d) => d.name).join(' or ') + '.');
         }
         if (!tv) throw plain('I can\'t find a TV called ' + m.device + ' that I can open apps on.');
-        await this.registry.action(tv.id, 'app', id);
-        return { reply: 'Opening ' + a.name + ' on the ' + tv.name + '.' };
+        return { reply: await this._openOn(tv, id) };
       }
       const how = await require('./apps').launch(id);
       return { reply: how === 'store' ? a.name + ' isn\'t on this tablet yet, so I\'ve opened its page in the Play Store. Tap Install.' : 'Opening ' + a.name + '.' };
@@ -514,6 +531,57 @@ class Media extends EventEmitter {
     }
     const v = await this.playYoutube(m.query);
     return { reply: 'Playing ' + v.title + ' on YouTube.', show: 'youtube' };
+  }
+
+  _appTvs() { return (this.registry ? this.registry.list() : []).filter((d) => d.kind === 'tv' && !d.hidden && (d.caps || []).indexOf('apps') >= 0); }
+
+  // Opens an app on a TV. One that is off takes a while to start, so that carries on by itself and is only heard of again if it fails.
+  async _openOn(tv, id, title) {
+    const a = require('./apps').APPS[id], where = tvName(tv), pick = title ? ' Then pick ' + title + ' with your remote.' : '';
+    const go = this.registry.action(tv.id, 'app', id);
+    if (tv.state && tv.state.on === false) {
+      go.catch((e) => { console.warn('[media] ' + tv.name + ': ' + e.message); if (this.say) this.say('I couldn\'t open ' + a.name + ' on the ' + where + '. ' + e.message); });
+      return 'Turning on the ' + where + ' and opening ' + a.name + '.' + pick;
+    }
+    await go;
+    return 'Opening ' + a.name + ' on the ' + where + '.' + pick;
+  }
+
+  // A show on Netflix or Disney+. A Chromecast without a remote only starts one when Google asks it to, and Google only does that when it is
+  // asked out loud. So with a Google Home speaker or display in the house, the wall tablet asks it. Otherwise the TV opens the app itself.
+  async _show(m) {
+    const list = this.registry ? this.registry.list() : [], all = list.filter((d) => d.online !== false), words = norm(m.device).split(' ').filter((x) => x && !/^(tv|telly|television|chromecast|chrome|cast)$/.test(x));
+    const named = (d) => { const n = ' ' + norm(d.name + ' ' + (d.room || '')) + ' '; return words.every((x) => n.includes(' ' + x + ' ')); };
+    const title = nice(m.title), a = require('./apps').APPS[m.app];
+    const cast = all.filter((d) => d.adapter === 'chromecast' && d.kind === 'tv' && named(d));
+    const ears = list.some((d) => d.adapter === 'chromecast' && /^google (?:home|nest)|^nest\b/i.test((d.info || {}).model || ''));
+    if (/^(netflix|disney)$/.test(m.app) && ears && cast.length && this.askAloud) {
+      const tv = cast.find((d) => /living|lounge/i.test(d.name + ' ' + (d.room || ''))) || cast[0], where = tvName(tv);
+      const known = tvName({ name: tv.defaultName || tv.name }); // as Google knows it, whatever it's called here
+      if (this.askAloud('Hey Google, play ' + title + ' on ' + a.name + ' on ' + known + '.')) {
+        this._watchFor(tv, a, where);
+        return { reply: 'I\'ll ask Google.', aloud: true };
+      }
+    }
+    const real = this._appTvs().filter(named), tvs = real.filter((d) => d.adapter !== 'firetv' && !/odyssey|monitor/i.test(d.name + ' ' + ((d.info || {}).model || '')));
+    const pool = tvs.length ? tvs : real, tv = pool.length > 1 ? pool.find((d) => /living|lounge/i.test(d.name + ' ' + (d.room || ''))) : pool[0];
+    if (pool.length > 1 && !tv) throw plain('Which TV? ' + pool.map(tvName).join(' or ') + '.');
+    if (!tv) throw plain('I can\'t find a TV that I can open ' + a.name + ' on.');
+    return { reply: await this._openOn(tv, m.app, title) };
+  }
+
+  // Did Google do it? Looked at for a while; if the app never comes up, she says what to try.
+  _watchFor(tv, app, where) {
+    const every = Number(process.env.HUB_ASK_CHECK_MS || 6000), re = new RegExp(app.name.replace(/\W/g, '.'), 'i');
+    clearTimeout(this._watchT);
+    let left = 8;
+    const look = async () => {
+      try { await this.registry.refresh(tv, true); } catch (e) { /* asleep, or busy starting */ }
+      if (re.test((tv.state || {}).app || (tv.state || {}).nowPlaying || '')) return console.log('[media] ' + app.name + ' is on the ' + where);
+      if (--left > 0) { this._watchT = setTimeout(look, every); if (this._watchT.unref) this._watchT.unref(); return; }
+      if (this.say) this.say('It doesn\'t look like Google started it. Is the Google Home close enough to hear me? You can also say, open ' + app.name + ' on the ' + where + '.');
+    };
+    this._watchT = setTimeout(look, every); if (this._watchT.unref) this._watchT.unref();
   }
 
   // Plays it and brings the Spotify app up on the tablet. Signed in on the hub, the hub picks the music itself; otherwise, or if that
@@ -543,11 +611,11 @@ class Media extends EventEmitter {
   tools() {
     return [{
       name: 'play_media',
-      description: 'Play music on Spotify, or a video on YouTube, on this tablet. "Play Shake It Off" / "play some Taylor Swift" / "play my chill playlist" → service spotify. "Show me a video of…" or when YouTube is named → service youtube. Also pause, resume, next, previous, louder, quieter, and "what\'s playing".',
+      description: 'Play music on Spotify, or a video on YouTube, on this tablet. "Play Shake It Off" / "play some Taylor Swift" / "play my chill playlist" → service spotify. "Show me a video of…" or when YouTube is named → service youtube. A show or film on Netflix, Disney+ or Prime Video ("play Stranger Things on Netflix") → that service, with the show as query: it starts on the TV. Also pause, resume, next, previous, louder, quieter, and "what\'s playing".',
       input_schema: {
         type: 'object',
         properties: {
-          service: { type: 'string', enum: ['spotify', 'youtube'] },
+          service: { type: 'string', enum: ['spotify', 'youtube', 'netflix', 'disney', 'prime'] },
           query: { type: 'string', description: 'Song, artist, album, playlist or video to find: every word of the name as it was said ("Jingle Bells", never just "bells"), without the name of the app ("Spotify" may sound like "spoti fi"). Leave out for the controls.' },
           device: { type: 'string', description: 'Speaker or TV name when asked to play somewhere else, e.g. "living room TV". Leave out for the tablet.' },
           control: { type: 'string', enum: ['pause', 'resume', 'next', 'previous', 'louder', 'quieter', 'whats-playing', 'youtube-stop'] },
@@ -558,6 +626,10 @@ class Media extends EventEmitter {
 
   async runTool(name, input) {
     if (name !== 'play_media') throw new Error('Unknown tool ' + name);
+    if (!input.control && /^(netflix|disney|prime)$/.test(input.service || '')) {
+      const r = await this.handle({ kind: 'app', app: input.service, title: String(input.query || '').trim().slice(0, 120) || null, device: input.device || (input.query ? null : 'TV') }, { fallback: false });
+      return { done: r.reply, show: r.show, aloud: r.aloud, say_only: r.reply };
+    }
     const m = input.control ? { kind: 'control', action: input.control } : { kind: 'play', query: input.service === 'youtube' ? String(input.query || '').trim() : tidyQuery(input.query), service: input.service || null, device: input.device || null };
     if (m.kind === 'play' && !m.query) throw new Error('Say what to play');
     const r = await this.handle(m, { fallback: false });
