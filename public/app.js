@@ -1571,7 +1571,7 @@
     if (kind !== 'listen' && kind !== 'ask' && kind !== 'bad' && window.NovaLive && NovaLive.active()) { kind = 'listen'; text = ''; ms = 1000; }
     if (!kind) { p.className = 'voice-pill hidden'; return; }
     if (kind === 'think' || kind === 'ok') { p.className = 'voice-pill hidden'; return; } // Nova just speaks: no text bubbles
-    p.className = 'voice-pill ' + kind;
+    p.className = 'voice-pill ' + (kind === 'maybe' ? 'listen maybe' : kind);
     $('vpText').textContent = text;
     $('vpActions').innerHTML = kind === 'ask' ? '<button class="btn primary" data-vp-yes="1">Yes</button><button class="btn" data-vp-yes="0">No</button>' : '';
     if (ms) pillTimer = setTimeout(function () { pill(null); }, ms);
@@ -1672,6 +1672,8 @@
         });
         if (!started && HubVoice.note) HubVoice.note('live not started');
       },
+      // It sounds like her name but isn't certain yet: a small orb at once, no beep. It grows when she's sure and fades if it was only talk.
+      onMaybe: function (on) { var c = $('voicePill').className; if (on) { if (/hidden/.test(c)) pill('maybe', '', 4000); } else if (/maybe/.test(c)) pill(null); },
       onCommand: function (t) { wokeHeard(t); return voiceCommand(t); },
       onNothing: function () { pill(null); speak('Sorry, I couldn\'t make that out. Say hey ' + wakeName() + ' and try again.'); },
       onState: function (st) { voiceStatus = st; renderWakeBtn(); if ($('settings').className === 'sheet' && state.setTab === 'assistant' && $('vStatus')) $('vStatus').innerHTML = voiceStatusHtml(); },

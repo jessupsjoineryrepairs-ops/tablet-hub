@@ -205,3 +205,18 @@ test('in the Home app, the real sites open in a window', async () => {
     assert.strictEqual(match('close the blinds'), null);
   } finally { store.load().spotify = was; }
 });
+
+// Seen on the real tablet: carols turned the Christmas tree on, and then Spotify was searched for "Christmas Fi".
+test('Christmas carols are music, however "play" and "Spotify" were heard', async () => {
+  const { match, Media } = require('../core/media');
+  for (const t of ['christmas carols on spotify', 'lay some christmas carols on spotify', 'play christmas carols spoti fi', 'Play Christmas carols on Spotify for me.', 'some christmas carols', 'play christmas carols sun sporty fi', 'play christmas carols fi']) {
+    const m = match(t); assert.ok(m && m.kind === 'play', t); assert.strictEqual(m.query, 'christmas carols', t);
+  }
+  assert.strictEqual(match('play christmas on spotify').query, 'christmas songs');
+  for (const [t, q] of [['play lo fi', 'lo fi'], ['play hi fi', 'hi fi'], ['play christmas', 'christmas'], ['play the best of abba', 'best of abba']]) assert.strictEqual(match(t).query, q);
+  for (const t of ['turn on the christmas tree', 'christmas tree on', 'christmas tree', 'turn on the christmas lights', 'christmas lights off', 'set the christmas tree to carols', 'what is on spotify', 'add christmas carols to the list', 'remind me to put christmas songs on spotify']) assert.strictEqual(match(t), null, t);
+  assert.strictEqual(match('open spotify').kind, 'open'); assert.strictEqual(match('close spotify').kind, 'close');
+  const seen = [], tool = (q, service) => Media.prototype.runTool.call({ handle: async (m) => { seen.push(m.query); return { reply: '' }; } }, 'play_media', { query: q, service });
+  await tool('Christmas Fi', 'spotify'); await tool('Lo Fi', 'spotify'); await tool('Christmas Carols Spoti Fi'); await tool('Fix You', 'spotify'); await tool('how to fi', 'youtube');
+  assert.deepStrictEqual(seen, ['Christmas songs', 'Lo Fi', 'Christmas Carols', 'Fix You', 'how to fi']);
+});
