@@ -280,7 +280,7 @@ function saveToken(data) {
   a.userId = t.userId;
   a.pendingToken = null;
   a.tokenAt = Date.now();
-  coolUntil = 0; coolStep = 0; authFails = 0;
+  coolUntil = 0; coolStep = 0; authFails = 0; a.codeBad = 0;
   if (a.pendingCred) { a.cred = a.pendingCred; a.pendingCred = null; }
   if (t.browserAuthCode || data.browserAuthCode) a.browserAuthCode = t.browserAuthCode || data.browserAuthCode;
   store.save();
@@ -306,13 +306,13 @@ async function keepalive() {
 
 async function finishLogin() {
   const a = arloData();
+  await auth('GET', '/api/validateAccessToken?data=' + Math.floor(Date.now() / 1000)).catch(() => null); // first, as Arlo's own website does
   // Trust this tablet so the next login doesn't need a code (best effort).
   if (a.browserAuthCode) {
     await auth('POST', '/api/startPairingFactor', { factorAuthCode: a.browserAuthCode, factorData: '', factorType: 'BROWSER' })
       .then(() => { a.trusted = true; a.browserAuthCode = null; log('[arlo] Arlo now knows this tablet: no code next time'); }, (e) => { a.trusted = false; log('[arlo] Arlo would not remember this tablet: ' + e.message); });
     store.save();
   }
-  await auth('GET', '/api/validateAccessToken?data=' + Math.floor(Date.now() / 1000)).catch(() => null);
   const sess = await api('GET', '/hmsweb/users/session/v3').catch(() => null);
   if (sess && sess.mqttUrl) { arloData().mqttUrl = normMqtt(sess.mqttUrl); store.save(); }
   return { id: ACCOUNT_ID, adapter: 'arlo', kind: 'bridge', name: 'Arlo', caps: [], info: { model: 'Arlo account' }, needs: null };
@@ -343,18 +343,21 @@ function ymd(d) { return d.toISOString().slice(0, 10).replace(/-/g, ''); }
 const RENEW_MS = 5 * 3600 * 1000;
 const CODE_MS = Number(process.env.HUB_ARLO_CODE_MS || 4000);
 let nextRenew = 0; // when a routine renewal may next be tried
-const CODE_GAP_MS = 24 * 3600e3; // the hub asks Arlo for a code by itself at most once a day, however often it restarts
-function mayAsk() { const a = arloData(); if (!a.codeAt) { a.codeAt = Date.now(); store.save(); } return Date.now() - a.codeAt > CODE_GAP_MS; }
-let nextTry = 0, tries = 0, relogging = null, starting = false, byHandAt = 0, lastBack = 0, lastFail = null, testedAt = 0;
+// The hub reads the emailed code itself, so it may ask for one whenever it's signed out, however often it restarts: again after half an
+// hour. Only when that doesn't get it in (no code found in Gmail, or refused) does it wait longer each time, so the inbox doesn't fill up.
+const CODE_GAPS = [0.5, 2, 12, 24]; // hours
+function mayAsk() { const a = arloData(); return Date.now() - (a.codeAt || 0) > CODE_GAPS[Math.min(3, a.codeBad || 0)] * 3600e3; }
+let nextTry = 0, tries = 0, relogging = null, starting = false, byHandAt = 0, lastBack = 0, lastFail = null, testedAt = 0, againAt = 0;
 // Everyone who notices the sign-in is gone (the regular check, a live picture) shares one try. force: asked for in Settings.
-function relogin(why, force) {
+// ask: a person tapped for it, so a code email is fine.
+function relogin(why, force, ask) {
   const a = arloData();
   if (relogging) return relogging;
   const early = why === 'renewing'; // the present sign-in still works: never bother anyone with a code for this
   if (!a.cred || (!force && Date.now() < (early ? nextRenew : nextTry))) return Promise.resolve(false);
   if (a.factorAuthCode && Date.now() - byHandAt < 5 * 60000) return Promise.resolve(false); // someone is typing the code in right now
   if (early) nextRenew = Date.now() + 3600e3; else nextTry = Date.now() + (GAPS[tries++] || 60) * 60000;
-  relogging = signBackIn(why, early).then((ok) => {
+  relogging = signBackIn(why, early, ask).then((ok) => {
     relogging = null;
     if (ok) { tries = 0; lastBack = Date.now(); lastFail = null; }
     events.emit('account'); // the screens show whether Arlo is signed in
@@ -363,15 +366,15 @@ function relogin(why, force) {
   return relogging;
 }
 const GAPS = [3, 10, 20, 40]; // minutes between tries, then every hour
-async function signBackIn(why, early) {
+async function signBackIn(why, early, ask) {
   const a = arloData(), began = Date.now(), byHand = () => byHandAt >= began;
   const keep = { token: a.token, tokenAt: a.tokenAt, userId: a.userId };
   let ok = false;
   try {
     const pw = Buffer.from(a.cred.pw, 'base64').toString('utf8');
-    const r = await adapter.login({ email: a.cred.email, password: pw }, { keep: true, noCode: early || !mayAsk() });
+    const r = await adapter.login({ email: a.cred.email, password: pw }, { keep: true, noCode: early || !(ask || mayAsk()) });
     if (r && r.step === 'done') { log('[arlo] signed in again by itself (' + why + ')'); ok = true; }
-    else if (r && r.step === 'untrusted') { if (!early) lastFail = 'Arlo wants a code from an email, and the hub won\'t fill your inbox with them. Tap "Sign in to Arlo again" and type the code once.'; log('[arlo] not signed in again (' + why + '): Arlo wants a code, and none was asked for'); }
+    else if (r && r.step === 'untrusted') { if (!early) lastFail = 'Arlo wants a code from an email, and the hub won\'t fill your inbox with them. It tries again later by itself.'; log('[arlo] not signed in again (' + why + '): Arlo wants a code, and none was asked for'); }
     else {
       log('[arlo] sign-in again needs a code; reading it from Gmail');
       for (let i = 0; i < 8 && adapter.fetchCode && !ok && !byHand(); i++) {
@@ -379,9 +382,9 @@ async function signBackIn(why, early) {
         const code = await adapter.fetchCode(began - 20000).catch((e) => { log('[arlo] reading the code from Gmail failed: ' + e.message); return null; });
         if (code && !byHand()) { await adapter.verify(code); log('[arlo] signed in again with the emailed code'); ok = true; }
       }
-      if (!ok) { lastFail = 'Arlo wants a code from an email, and the hub couldn\'t find one in Gmail.'; log('[arlo] no code found in Gmail; leaving it'); }
+      if (!ok && !byHand()) { a.codeBad = (a.codeBad || 0) + 1; lastFail = 'Arlo wants a code from an email, and the hub couldn\'t find one in Gmail.'; log('[arlo] no code found in Gmail; leaving it'); }
     }
-  } catch (e) { lastFail = e.message; log('[arlo] sign-in again failed: ' + e.message); if (e.message === WRONG_PASSWORD) nextTry = Date.now() + 6 * 3600e3; }
+  } catch (e) { if ((a.codeAt || 0) >= began) a.codeBad = (a.codeBad || 0) + 1; lastFail = e.message; log('[arlo] sign-in again failed: ' + e.message); if (e.message === WRONG_PASSWORD) nextTry = Date.now() + 6 * 3600e3; }
   if (byHand()) return !!arloData().token; // someone signed in by hand meanwhile: theirs counts, leave it alone
   const b = arloData();
   if (!b.token && keep.token) { b.token = keep.token; b.tokenAt = keep.tokenAt; b.userId = keep.userId; }
@@ -394,6 +397,7 @@ const adapter = module.exports = {
   normMqtt,
   label: 'Arlo',
   account: true,
+  autoCode: true, // the hub reads the emailed code from Gmail itself (see server.js)
   minRefreshMs: 60000,
   appPackage: 'com.arlo.app',
   loginFields: [
@@ -411,6 +415,15 @@ const adapter = module.exports = {
     if (Date.now() - testedAt < 60000) throw new Error('Wait a minute between tests, so Arlo doesn\'t block the hub.');
     testedAt = Date.now();
     if (!await relogin('test', true)) throw new Error(lastFail || 'Arlo didn\'t let the hub in.');
+  },
+
+  // "Sign back in" on the Cameras page: one tap, with the saved password; a code email is read by the hub itself.
+  async signInAgain() {
+    if (!arloData().cred) throw new Error('The hub has no saved Arlo password yet.');
+    if (relogging) await relogging;
+    if (againAt && Date.now() - againAt < 60000) throw new Error('Just tried that. Wait a minute, so Arlo doesn\'t block the hub.');
+    againAt = Date.now();
+    if (!await relogin('asked for', true, true)) throw new Error(lastFail || 'Arlo didn\'t let the hub in.');
   },
 
   async login(fields, opts) {
@@ -453,8 +466,8 @@ const adapter = module.exports = {
     }
     if (!trusted) a.codeAt = Date.now();
     const begin = (factorType) => auth('POST', '/api/startAuth', { factorId, factorType, userId: a.userId });
-    let start = await begin(trusted ? '' : 'BROWSER').catch((e) => { if (trusted) return null; throw e; });
-    if (trusted && !(start && start.accessToken)) start = await begin('BROWSER'); // the other way of saying "this is the browser you know"
+    let start = await begin('BROWSER').catch((e) => { if (trusted) return null; throw e; });
+    if (trusted && !(start && start.accessToken)) start = await begin(''); // the other way of saying "this is the browser you know"
     if (trusted && start && start.accessToken) { a.trusted = true; saveToken(start); return { step: 'done', device: await finishLogin() }; }
     a.factorAuthCode = start.factorAuthCode;
     store.save();
@@ -504,7 +517,7 @@ const adapter = module.exports = {
   },
   events,
   eventStatus() { return { status: mq.status, error: mq.error }; },
-  _test: { handleMessage, reset() { nextTry = 0; tries = 0; nextRenew = 0; arloData().codeAt = 1; testedAt = 0; coolUntil = 0; } },
+  _test: { handleMessage, reset() { nextTry = 0; tries = 0; nextRenew = 0; arloData().codeAt = 1; arloData().codeBad = 0; testedAt = 0; againAt = 0; coolUntil = 0; } },
 
   async refresh(dev) {
     if (dev.parentId) return;

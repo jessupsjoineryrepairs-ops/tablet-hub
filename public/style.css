@@ -2076,3 +2076,7 @@ body.night .ls-open small { color: #b9b0ff; }
   .net-room .drow .tog { width: 66px; height: 38px; border-radius: 19px; } .net-room .drow .tog span { width: 32px; height: 32px; border-radius: 16px; } .net-room .drow.on .tog span { transform: translateX(28px); }
   .net-room .drow .more { width: 50px; margin-left: 4px; }
 }
+
+/* A camera at full size: nothing behind it is drawn, so the tablet can keep up with the video. */
+body.cam-open > .pages, body.cam-open > .bg-photo { visibility: hidden; }
+body.cam-open > .pages *, body.cam-open > .bg-photo * { animation-play-state: paused !important; visibility: hidden !important; }
