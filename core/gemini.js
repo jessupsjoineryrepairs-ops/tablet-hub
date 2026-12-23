@@ -214,4 +214,4 @@ async function tts(key, model, text, voice) {
   return wav(soften(pcm, rate), rate);
 }
 
-module.exports = { tts, wav, GeminiError, declarations, coerceInput, contents, parseResponse, errorText, post, listModels, bestModel, thinking, FALLBACK_MODEL, USUAL_MODELS };
+module.exports = { tts, wav, soften, GeminiError, declarations, coerceInput, contents, parseResponse, errorText, post, listModels, bestModel, thinking, FALLBACK_MODEL, USUAL_MODELS };

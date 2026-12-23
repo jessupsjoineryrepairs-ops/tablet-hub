@@ -17,6 +17,16 @@
     sources.forEach(function (s) { try { s.onended = null; s.stop(); } catch (e) {} });
     sources = []; nextAt = 0;
   }
+  // A tablet's small speakers make a voice boomy and dull: take out the rumble and boxiness, lift the part that carries the words, and even
+  // out loud and soft. Everything she says goes through this.
+  function tone(ctx) {
+    var f = function (type, hz, db, q) { var b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = hz; if (db) b.gain.value = db; if (q) b.Q.value = q; return b; };
+    var a = [f('highpass', 90, 0, 0.7), f('peaking', 320, -2, 0.9), f('peaking', 3000, 3, 0.8), f('highshelf', 7000, 2.5)], c = ctx.createDynamicsCompressor(), g = ctx.createGain();
+    c.threshold.value = -20; c.knee.value = 18; c.ratio.value = 2.5; c.attack.value = 0.005; c.release.value = 0.2; g.gain.value = 0.85;
+    a.concat([c, g]).reduce(function (p, n) { p.connect(n); return n; }).connect(ctx.destination);
+    return a[0];
+  }
+  var toneIn = null;
   function play(buf) {
     if (!out) return;
     var n = buf.byteLength >> 1, i16 = new Int16Array(buf, 0, n), f = new Float32Array(n);
@@ -25,7 +35,7 @@
     ab.copyToChannel(f, 0);
     var s = out.createBufferSource();
     s.buffer = ab;
-    var g = out.createGain(); g.gain.value = loud; s.connect(g); g.connect(out.destination);
+    var g = out.createGain(); g.gain.value = loud; s.connect(g); g.connect(toneIn || out.destination);
     var t = nextAt > out.currentTime + 0.01 ? nextAt : out.currentTime + 0.15; // a small head start, so a slow moment doesn't crackle
     s.start(t); nextAt = t + ab.duration;
     sources.push(s);
@@ -106,6 +116,7 @@
     var AC = window.AudioContext || window.webkitAudioContext;
     try { out = new AC({ sampleRate: 24000 }); } catch (e) { try { out = new AC(); } catch (e2) { return false; } }
     try { out.resume(); } catch (e) {}
+    try { toneIn = tone(out); } catch (e) { toneIn = null; }
     failHandled = false; active = true; ready = false; heardAny = false; gotAny = false; wakeAt = Date.now(); lastAct = Date.now(); nextAt = 0;
     waiting = []; held = []; over = 0; bargeUntil = 0; echo = 0.01;
     plainMic = !!(HubVoice.diag && HubVoice.diag().micMode === 'plain'); if (plainMic) echo = 0.15; // no echo filter: her own voice comes back louder
@@ -141,6 +152,6 @@
     return true;
   }
 
-  window.NovaLive = { begin: begin, volume: function (v) { loud = Math.max(0, Math.min(1, Number(v))); }, end: function () { end('stopped'); }, active: function () { return active; },
+  window.NovaLive = { begin: begin, tone: tone, volume: function (v) { loud = Math.max(0, Math.min(1, Number(v))); }, end: function () { end('stopped'); }, active: function () { return active; },
     ok: ok, why: why, playing: playing };
 })();

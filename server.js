@@ -890,6 +890,7 @@ const server = http.createServer(async (req, res) => {
         qs = new URLSearchParams(raw);
       }
       const ok = weather.ingestLocal(qs);
+      if (ok && req.method === 'GET' && p.indexOf('/weatherstation/') === 0) weather.pushed(req.url, qs);
       res.writeHead(200, { 'Content-Type': 'text/plain' });
       return res.end(ok ? 'success' : 'ignored');
     }
@@ -1035,8 +1036,8 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/voice/speak' && req.method === 'POST') {
       try {
         const body = await readBody(req);
-        const out = await voice.speak(body.text);
-        res.writeHead(200, { 'Content-Type': out.type, 'Content-Length': out.buf.length, 'Cache-Control': 'no-store' });
+        const out = await voice.speak(body.text, body.voice);
+        res.writeHead(200, { 'Content-Type': out.type, 'X-Voice': out.by || '', 'Content-Length': out.buf.length, 'Cache-Control': 'no-store' });
         return res.end(out.buf);
       } catch (e) { return send(res, 502, { ok: false, error: e.message }); }
     }

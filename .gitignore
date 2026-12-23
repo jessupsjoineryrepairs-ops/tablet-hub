@@ -5,6 +5,7 @@ data/snapshots/
 *.log
 /start.sh
 data/photos/
+data/said/
 data/live/
 data/models/
 .hub.pid

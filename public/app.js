@@ -1364,36 +1364,54 @@
       if (window.speechSynthesis) {
         window.speechSynthesis.cancel();
         var u = new SpeechSynthesisUtterance(text); u.rate = 0.95;
+        // The nicest voice the tablet has: from this part of the world, and an online one if there is one.
+        var vs = window.speechSynthesis.getVoices().filter(function (v) { return /^en/i.test(v.lang); }), mark = function (v) { return (/NZ/i.test(v.lang) ? 4 : /AU/i.test(v.lang) ? 3 : /GB/i.test(v.lang) ? 2 : 0) + (v.localService === false || /network|natural|online/i.test(v.name) ? 5 : 0); };
+        vs.sort(function (a, b) { return mark(b) - mark(a); }); if (vs[0]) { u.voice = vs[0]; u.lang = vs[0].lang; }
         if (state.voice && state.voice.volume != null) u.volume = state.voice.volume;
         window.speechSynthesis.speak(u);
       }
     } catch (e) {}
   }
-  var SPEAK_RATE = 0.93; // a touch slower than the voice comes, so it's unhurried
-  function speak(text) {
+  var lastVoice = ''; // which voice spoke last, for Settings → Nova
+  function saidBy(who) { lastVoice = who; if (window.HubVoice && HubVoice.note) HubVoice.note('spoken by: ' + who); var el = $('vLast'); if (el) el.textContent = 'Last spoken by: ' + who; }
+  // Through the clearer tone if the browser lets sound start; otherwise the plain player, so she is never silent.
+  function clearer(a) {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext, c = new AC();
+      var shut = function () { if (c.state !== 'closed') c.close().catch(function () {}); };
+      return Promise.race([c.resume(), new Promise(function (ok) { setTimeout(ok, 250); })]).then(function () {
+        if (c.state !== 'running' || !window.NovaLive || !NovaLive.tone) return shut();
+        c.createMediaElementSource(a).connect(NovaLive.tone(c));
+        a.addEventListener('ended', function () { setTimeout(shut, 300); }); a.addEventListener('pause', function () { setTimeout(shut, 300); });
+      }).catch(shut);
+    } catch (e) { return Promise.resolve(); }
+  }
+  function speak(text, voice) { // voice: only to hear what one sounds like
     if (!text || !speakOn()) return;
     // Don't let the wall tablet hear its own voice.
     if (window.HubVoice) HubVoice.muteFor(900 + text.length * 75);
     // A natural cloud voice when a Deepgram key is saved; the tablet's built-in voice if that fails.
     if (state.voice && (state.voice.cloudVoice || state.voice.cloudKey) && speak.cloudOk !== false) {
       if (speakAudio) { try { speakAudio.pause(); } catch (e) {} }
-      fetch('/api/voice/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text }) })
-        .then(function (r) { if (!r.ok) throw new Error('voice ' + r.status); return r.blob(); })
+      fetch('/api/voice/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text, voice: voice }) })
+        .then(function (r) {
+          if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || 'voice ' + r.status); });
+          saidBy(r.headers.get('X-Voice') || 'cloud voice'); return r.blob();
+        })
         .then(function (b) {
           var a = new Audio(URL.createObjectURL(b));
           a.volume = state.voice.volume != null ? Math.min(1, state.voice.volume) : 1;
           speakAudio = a;
-          a.defaultPlaybackRate = a.playbackRate = SPEAK_RATE;
           // Deaf until she has really finished, plus a moment for the room to go quiet: she says her own name, and must not wake herself.
-          var hush = function () { if (window.HubVoice && isFinite(a.duration)) HubVoice.muteFor((a.duration - a.currentTime) / SPEAK_RATE * 1000 + 1200); };
+          var hush = function () { if (window.HubVoice && isFinite(a.duration)) HubVoice.muteFor((a.duration - a.currentTime) * 1000 + 1200); };
           a.onloadedmetadata = a.onplaying = a.ontimeupdate = hush;
           a.onended = function () { if (window.HubVoice) HubVoice.muteFor(1200); URL.revokeObjectURL(a.src); };
-          return a.play();
+          return clearer(a).then(function () { return speakAudio === a ? a.play() : null; });
         })
-        .catch(function () { speak.cloudOk = false; setTimeout(function () { speak.cloudOk = true; }, 120000); browserSpeak(text); });
+        .catch(function (e) { speak.cloudOk = false; setTimeout(function () { speak.cloudOk = true; }, 30000); saidBy('the tablet\'s own voice (' + ((e && e.message) || 'no answer') + ')'); browserSpeak(text); });
       return;
     }
-    browserSpeak(text);
+    saidBy('the tablet\'s own voice' + (state.voice && state.voice.cloudVoice ? ' (resting after a problem)' : ' (no Gemini key saved)')); browserSpeak(text);
   }
   function handleReply(r) {
     chatBusy = false;
@@ -1953,6 +1971,13 @@
     return { on: on, text: on ? on + ' on' : r.devs.length ? r.devs.length + (r.devs.length === 1 ? ' device' : ' devices') : 'Nothing here yet' };
   }
 
+  // On a busy day the right-hand column makes itself smaller, a step at a time, so the lists at the bottom are never off the screen.
+  function homeFit() {
+    var c = document.querySelector('.home-right'), low = c && c.querySelector('.home-low'); if (!low) return;
+    c.classList.remove('fit1', 'fit2');
+    if (window.innerWidth <= 900) return; // a phone scrolls
+    ['fit1', 'fit2'].forEach(function (k) { if (low.getBoundingClientRect().bottom > window.innerHeight - 8) c.classList.add(k); });
+  }
   function renderHome() {
     renderScenes();
     renderWidgets();
@@ -1960,6 +1985,7 @@
     renderToday();
     renderShopCard();
     renderMailCard();
+    homeFit();
     if (!photoTimer) startPhotos();
   }
   // Scenes on the home page
@@ -3860,6 +3886,19 @@
     var d = new Date(t), n = new Date();
     return d.toDateString() === n.toDateString() ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
   }
+  // A coloured circle with the sender's first letter, always the same colour for the same sender.
+  function mailFace(name) {
+    var n = String(name || '?').replace(/^[^a-z0-9]+/i, '') || '?', h = 0; for (var i = 0; i < n.length; i++) h = (h * 31 + n.charCodeAt(i)) % 360;
+    return '<span class="mail-face" style="background:hsl(' + h + ',48%,42%)" aria-hidden="true">' + esc(n.charAt(0).toUpperCase()) + '</span>';
+  }
+  function mailDay(at) {
+    var d = new Date(at), n = new Date(), days = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 86400000);
+    return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days < 7 ? 'This past week' : 'Older';
+  }
+  // Web addresses run on for lines in a plain-text email: show only which site it is.
+  function mailText(t) {
+    return esc(String(t || '(No text)').replace(/[ \t\u00a0\u200b-\u200f\u034f\ufeff]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim()).replace(/(?:&lt;|\(|\[)?https?:\/\/(?:www\.)?([^\s\/&<>)\]]+)(?:(?!&lt;|&gt;)[^\s<>)\]])*(?:&gt;|\)|\])?/g, '<span class="mail-link">$1</span>');
+  }
   function renderMail() {
     var g = state.google;
     if (!g.signedIn) { $('mailBody').innerHTML = connectCard('Email'); return; }
@@ -3868,17 +3907,18 @@
         '<button class="btn primary big" data-g-signin>Allow Gmail</button>' + (onTablet() ? '' : '<p class="muted">Do this on the tablet itself, not on another device.</p>') + '</div>';
       return;
     }
-    var m = g.mail, keep = $('mailList') ? $('mailList').scrollTop : 0;
-    var h = '<div class="page-head"><h2>Email</h2><span class="chip warn" style="margin-left:12px">' + m.unread + ' unread</span>' +
+    var m = g.mail, keep = $('mailList') ? $('mailList').scrollTop : 0, lastDay = '';
+    var h = '<div class="page-head"><h2>Inbox</h2>' + (m.unread ? '<span class="chip warn" style="margin-left:12px">' + m.unread + ' unread</span>' : '') +
       '<span style="margin-left:auto"><button class="btn" data-mail-refresh>Refresh</button></span></div>' +
       (m.error ? '<div class="error">' + esc(m.error) + '</div>' : '') +
       '<div class="mail-wrap' + (mailSel ? ' open' : '') + '"><div id="mailList" class="card mail-list">' + (m.items.length ? m.items.map(function (x) {
-        return '<button class="mail-row' + (x.unread ? ' unread' : '') + (x.id === mailSel ? ' cur' : '') + '" data-mail-open="' + esc(x.id) + '"><div class="top"><span class="from">' + esc(x.from) + '</span><span class="when">' + esc(mailWhen(x.at)) + '</span></div>' +
-          '<div class="subj">' + esc(x.subject) + '</div><div class="snip">' + esc(x.snippet) + '</div></button>';
+        var day = mailDay(x.at), head = day !== lastDay ? '<h4>' + day + '</h4>' : ''; lastDay = day;
+        return head + '<button class="mail-row' + (x.unread ? ' unread' : '') + (x.id === mailSel ? ' cur' : '') + '" data-mail-open="' + esc(x.id) + '">' + mailFace(x.from) + '<span class="mr-txt"><span class="mr-line"><span class="from">' + esc(x.from) + '</span><span class="when">' + esc(mailWhen(x.at)) + '</span></span>' +
+          '<span class="subj">' + esc(x.subject || '(No subject)') + '</span><span class="snip">' + esc(x.snippet) + '</span></span></button>';
       }).join('') : '<div class="empty" style="padding:40px">Inbox is empty.</div>') + '</div>' +
       '<div class="card mail-view">' + (mailMsg && mailMsg.id === mailSel ?
-        '<button class="btn back" data-mail-back>← Inbox</button><h2>' + esc(mailMsg.subject) + '</h2><div class="meta">' + esc(mailMsg.from) + (mailMsg.fromAddr && mailMsg.fromAddr !== mailMsg.from ? ' &lt;' + esc(mailMsg.fromAddr) + '&gt;' : '') + ' · ' + esc(mailMsg.date) +
-        (mailMsg.attachments.length ? '<br>Attachments (open in Gmail on your phone): ' + esc(mailMsg.attachments.join(', ')) : '') + '</div><div class="mail-text">' + esc(mailMsg.body || '(No text)') + '</div>' :
+        '<button class="btn back" data-mail-back>← Inbox</button><h2>' + esc(mailMsg.subject || '(No subject)') + '</h2><div class="mail-who">' + mailFace(mailMsg.from) + '<div class="meta"><b>' + esc(mailMsg.from) + '</b>' + (mailMsg.fromAddr && mailMsg.fromAddr !== mailMsg.from ? ' &lt;' + esc(mailMsg.fromAddr) + '&gt;' : '') + '<br>' + esc(mailMsg.date) +
+        (mailMsg.attachments.length ? '<br>Attachments (open in Gmail on your phone): ' + esc(mailMsg.attachments.join(', ')) : '') + '</div></div><div class="mail-text">' + mailText(mailMsg.body) + '</div>' :
         mailSel ? '<button class="btn back" data-mail-back>← Inbox</button><div class="empty">' + (mailLoading ? 'Opening…' : 'Couldn\'t open that email.') + '</div>' : '<div class="empty" style="padding:40px">Tap an email to read it.</div>') + '</div></div>';
     $('mailBody').innerHTML = h;
     if ($('mailList')) $('mailList').scrollTop = keep;
@@ -4114,7 +4154,9 @@
     el.innerHTML = list.slice(0, 6).map(function (n) {
       return '<div class="note n-' + esc(n.colour || 'yellow') + '"><button class="note-x" data-note-x="' + esc(n.id) + '" aria-label="Done">×</button><div class="note-t">' + esc(n.text) + '</div>' +
         '<div class="note-by">' + (n.from ? esc(n.from) + ' · ' : '') + esc(ago(n.at)) + '</div></div>';
-    }).join('') + '<button class="note-add" data-note-add>+ Note</button><button class="note-add" data-lists>Lists' + ((state.lists || []).length ? ' · ' + state.lists.length : '') + '</button>';
+    }).join('') + '<button class="note-add" data-note-add>+ Note</button>';
+    var ll = state.lists || []; setTimeout(homeFit, 0);
+    $('listsCard').innerHTML = '<h3>Lists</h3>' + (ll.length ? '<div class="shop-peek">' + esc(ll.slice(0, 5).map(function (l) { return l.name; }).join(', ')) + '</div>' : '<div class="shop-peek">+ New list</div>');
     el.classList.toggle('many', list.length > 2);
   }
   function noteDialog() {
@@ -4327,7 +4369,7 @@
     var g = $('placedWidgets').getBoundingClientRect(), last = nb.lastElementChild;
     if (last && last.getBoundingClientRect().bottom > g.bottom + 10) nb.style.marginTop = ''; // no room lower down
   }
-  window.addEventListener('resize', function () { renderWidgets(); });
+  window.addEventListener('resize', function () { renderWidgets(); homeFit(); });
   setInterval(function () { if ((state.settings.widgets || []).some(function (w) { return w.tap === 'clock'; }) && state.page === 'home') renderWidgets(); }, 20000);
   // Block or unblock a group from the home screen. The PIN is asked every time, and forgotten straight after.
   function runInternet(w, node) {
@@ -4580,6 +4622,7 @@
     if (b) { state.setTab = b.getAttribute('data-settab'); renderSettings(); $('setBody').scrollTop = 0; }
   });
   $('setBody').addEventListener('click', function (e) {
+    if (e.target.closest('[data-hear-voice]')) { speak.cloudOk = true; $('vLast').textContent = 'One moment…'; return speak('Hi, I\'m ' + wakeName() + '. The living room lights are off, and it\'s nineteen degrees outside.', $('vVoice').value); }
     var mt = e.target.closest('[data-mic-test]');
     if (mt) {
       toast('Talk now, for five seconds…');
@@ -4675,9 +4718,14 @@
       '<label>API key ' + (W.hasKey ? '<span class="muted">(saved)</span>' : '') + '<input id="wuKey" type="password" placeholder="' + (W.hasKey ? 'leave empty to keep it' : '') + '" autocomplete="off"></label>' +
       '<label>Console address <span class="muted">(live readings)</span><input id="wuConsole" value="' + esc(W.consoleIp || '') + '" placeholder="192.168.7.97" autocapitalize="off"></label>' + '<label>Units<select id="wuUnits">' + opt('m', 'Metric (°C, km/h, mm)', W.units || 'm') + opt('h', 'UK (°C, mph, mm)', W.units) + opt('e', 'Imperial (°F, mph, in)', W.units) + '</select></label></div>' +
       '<div id="wuResult"></div><div class="row"><button class="btn primary" data-save-weather>Save weather</button></div>', !wxOk);
-    h += '<div class="adv"><div class="sub"><b>Live console:</b> ' + esc(W.consoleStatus || 'starting…') + '</div>';
+    h += '<div>' + (W.push && W.push.ago < 600 ? '' : '<div class="sub"><b>Live console:</b> ' + esc(W.consoleStatus || 'starting…') + '</div>');
+    var pu = W.push, addr = (state.scan && state.scan.localIp) || location.hostname, port = location.port || '80';
+    if (pu) h += '<div class="sub"><b>Sent by the console itself:</b> ' + (pu.ago < 600 ? 'working, last one ' + pu.ago + ' seconds ago' + (pu.every ? ', about every ' + pu.every + ' seconds' : '') : 'nothing for ' + Math.round(pu.ago / 60) + ' minutes') + '. ' +
+      (pu.error ? '<span class="warn">Could not pass it on to Weather Underground: ' + esc(pu.error) + '</span>' : pu.passedOn ? 'Passed on to Weather Underground too.' : 'Not passed on to Weather Underground: check the Station ID above is the same as in the console.') + '</div>';
     h += how('wxlive', 'Faster updates straight from the console' + (w.data && w.data.live ? ' (on)' : ''),
-      '<div class="sub">Instead of waiting for Weather Underground (about once a minute), the console can send its readings to the hub every few seconds. In the <b>WS View Plus</b> app: pick the station → <b>Weather Services</b> → <b>Customized</b>. Protocol <b>Ecowitt</b>, Server/IP <b>' + esc(location.hostname) + '</b>, Path <b>/data/report/</b>, Port <b>' + esc(location.port || '80') + '</b>, upload interval as short as it allows (16 seconds or less). Enable it and save.</div>', false);
+      '<div class="sub">Instead of waiting for Weather Underground (about once a minute), the console can send its readings straight to the hub.</div>' +
+      '<div class="sub"><b>Holman Aspect Wi-Fi</b> (worth a try: not every one accepts it). Write down or photograph every box first. Hold the console\'s <b>SENSOR / Wi-Fi</b> key for 6 seconds, join the Wi-Fi called <b>PWS-…</b> on your phone and open <b>192.168.1.1</b>. Change only <b>Web server URL</b>, from rtupdate.wunderground.com to <b>' + esc(addr + ':' + port) + '</b>, and save. The hub passes every reading on to Weather Underground. If nothing arrives here within 10 minutes, put rtupdate.wunderground.com back.</div>' +
+      '<div class="sub"><b>Ecowitt type</b>, in the <b>WS View Plus</b> app: pick the station → <b>Weather Services</b> → <b>Customized</b>. Protocol <b>Ecowitt</b>, Server/IP <b>' + esc(addr) + '</b>, Path <b>/data/report/</b>, Port <b>' + esc(port) + '</b>, upload interval as short as it allows (16 seconds or less). Enable it and save.</div>', false);
     h += '</div>';
     return h;
   }
@@ -4801,7 +4849,7 @@
         '<label class="check-inline"><input id="vSpeak" type="checkbox"' + (V.speak !== false ? ' checked' : '') + '> Read replies out loud</label>' +
         '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Light the screen up when spoken to</label>' +
         '<label class="check-inline"><input id="aiLive" type="checkbox"' + (AI.liveVoice !== false ? ' checked' : '') + '> Natural conversation (you can interrupt)</label>' +
-        '<label style="margin-top:14px">Voice<select id="vVoice">' + [['Gemini voices (free)', [['gemini:Aoede', 'Aoede: breezy, bright woman'], ['gemini:Sulafat', 'Sulafat: warm woman'], ['gemini:Leda', 'Leda: youthful woman'], ['gemini:Zephyr', 'Zephyr: bright, lively'], ['gemini:Puck', 'Puck: upbeat man'], ['gemini:Charon', 'Charon: calm, informative man'], ['gemini:Kore', 'Kore: firm woman']]], ['Deepgram voices (needs the cloud speech key)', [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']]]].map(function (g) { return '<optgroup label="' + g[0] + '">' + g[1].map(function (o) { return '<option value="' + o[0] + '"' + ((V.ttsVoice || 'gemini:Aoede') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label>';
+        '<label style="margin-top:14px">Voice<select id="vVoice">' + [['Gemini voices (free)', [['gemini:Aoede', 'Aoede: breezy, bright woman'], ['gemini:Sulafat', 'Sulafat: warm woman'], ['gemini:Leda', 'Leda: youthful woman'], ['gemini:Zephyr', 'Zephyr: bright, lively'], ['gemini:Puck', 'Puck: upbeat man'], ['gemini:Charon', 'Charon: calm, informative man'], ['gemini:Kore', 'Kore: firm woman']]], ['Deepgram voices (needs the cloud speech key)', [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']]]].map(function (g) { return '<optgroup label="' + g[0] + '">' + g[1].map(function (o) { return '<option value="' + o[0] + '"' + ((V.ttsVoice || 'gemini:Aoede') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label><div class="row"><button class="btn" data-hear-voice>Hear this voice</button> <span id="vLast" class="muted small">' + (lastVoice ? 'Last spoken by: ' + esc(lastVoice) : '') + '</span></div>';
       h += '<h3>How easily it wakes</h3>' + '<div class="sens-row">' + [[1, 'Careful', 'fewest false wakes'], [2, 'Balanced', ''], [3, 'Very sensitive', 'hears you from further away']].map(function (o) { return '<button class="sens-btn' + ((V.wakeSensitivity || 2) === o[0] ? ' sel' : '') + '" data-sens="' + o[0] + '"><b>' + o[1] + '</b><small>' + o[2] + '</small></button>'; }).join('') + '</div><div class="muted small">Wakes when nobody called? Choose Careful. Misses you? Choose Very sensitive.</div>';
       h += '<h3>False alarms and microphone</h3><div id="vStatus" class="small">' + voiceStatusHtml() + '</div>';
       var aliases = V.aliases || [];
@@ -5380,7 +5428,7 @@
   $('top').classList.add('over');
   document.body.classList.add('on-home');
   setInterval(tick, 10000);
-  setInterval(function () { if (mailOn() && (state.page === 'home' || state.page === 'mail')) refreshMailSoon(); if (state.page === 'home') { renderToday(); renderShopCard(); renderMailCard(); } }, 60000);
+  setInterval(function () { if (mailOn() && (state.page === 'home' || state.page === 'mail')) refreshMailSoon(); if (state.page === 'home') { renderToday(); renderShopCard(); renderMailCard(); homeFit(); } }, 60000);
   // Reload once a day so the page never gets stale on the wall.
   setTimeout(safeReload, 4 * 3600 * 1000);
 })();
