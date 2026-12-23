@@ -26,6 +26,7 @@ const MAX_STREAMS = Number(process.env.HUB_LIVE_MAX) || maxStreams(require('os')
 const LOW_MEM_MB = Number(process.env.HUB_LIVE_LOW_MEM_MB) || 320;
 function freeMemMB() { try { const m = /MemAvailable:\s+(\d+) kB/.exec(require('fs').readFileSync('/proc/meminfo', 'utf8')); return m ? Math.round(Number(m[1]) / 1024) : null; } catch (e) { return null; } }
 const READY_WAIT_MS = 20000;
+const NOTHING_MS = Number(process.env.HUB_LIVE_NOTHING_MS) || 0; // for the tests
 
 let tlsCache = null;
 // Does this ffmpeg have TLS (needed for rtsps:// streams)? Asked once.
@@ -104,7 +105,7 @@ class Live extends EventEmitter {
     const out = {};
     for (const s of this.streams.values()) {
       out[s.devId] = out[s.devId] || {};
-      out[s.devId][s.quality] = { state: s.state, error: s.error, codec: s.codec || null, heavy: !!s.transcode };
+      out[s.devId][s.quality] = { state: s.state, error: s.error, last: s.state === 'live' ? null : s.last || null, step: s.state === 'starting' ? s.step || null : null, codec: s.codec || null, heavy: !!s.transcode };
     }
     return out;
   }
@@ -203,9 +204,12 @@ class Live extends EventEmitter {
     const adapter = dev && this.registry.adapters[dev.adapter];
     s.state = 'starting';
     s.error = null;
+    s.step = 'asking';
     this._changed();
     let src;
     try {
+      // Nothing came last time: the camera may be stuck in an earlier viewing (the hub restarted, a phone went away). Let it go first, now and then.
+      if (s.nothing && s.nothing % 3 === 1 && adapter.liveReset) { console.log('[live] ' + s.devId + ' sent nothing: asking it to let go of the last viewing'); await adapter.liveReset(dev); }
       src = await adapter.liveSource(dev, s.quality);
     } catch (e) {
       console.log('[live] ' + s.devId + ' could not get a stream: ' + e.message);
@@ -213,6 +217,8 @@ class Live extends EventEmitter {
     }
     console.log('[live] ' + s.devId + ' starting ffmpeg for ' + String(src.url).replace(/^(\w+:\/\/)[^/]*@/, '$1').replace(/[?].*$/, '?…'));
     if (!this.streams.has(s.key) || s.stopped) return;
+    s.step = 'waiting';
+    this._changed();
     fs.rmSync(s.dir, { recursive: true, force: true });
     fs.mkdirSync(s.dir, { recursive: true });
     s.keys = {};
@@ -281,16 +287,16 @@ class Live extends EventEmitter {
       const cloud = !!(dev && dev.info && dev.info.cloud);
       const why = s.wasLive && s.tries < 2 ? 'Reconnecting…' // Arlo ends each stream after a few minutes: that's normal
         : refused(err) ? (cloud ? 'Arlo didn\'t let the picture through. Trying again…' : 'Wrong camera username or password')
-        : /Connection refused|timed out|No route/i.test(err) ? 'Can\'t reach the camera' : 'The camera stopped sending video' + (clean ? ' (' + clean + ')' : '');
+        : /Connection refused|timed out|No route/i.test(err) ? (cloud ? 'Can\'t reach Arlo\'s video' : 'Can\'t reach the camera') : cloud && !s.wasLive ? 'Arlo answered, but the camera sent no picture' + (clean ? ' (' + clean + ')' : '') : 'The camera stopped sending video' + (clean ? ' (' + clean + ')' : '');
       this._failed(s, why);
     });
-    // If ffmpeg hasn't written a first picture in 25 seconds, stop it and say so (it is retried while someone watches).
+    // If ffmpeg hasn't written a first picture in 25 seconds (18 for Arlo, where a fresh start helps more than waiting), stop it and say so (it is retried while someone watches).
     const t0 = Date.now();
     const giveUp = setTimeout(() => {
       if (s.stopped || s.proc !== proc || s.state === 'live') return;
-      console.log('[live] ' + s.devId + ' no video after 25s: ' + (err.split('\n').pop() || '').replace(/\S*:\/\/\S+/g, '<address>').slice(0, 160));
+      console.log('[live] ' + s.devId + ' no video in time: ' + (err.split('\n').pop() || '').replace(/\S*:\/\/\S+/g, '<address>').slice(0, 160));
       try { proc.kill('SIGKILL'); } catch (e) {}
-    }, 25000);
+    }, NOTHING_MS || (dev.info && dev.info.cloud ? 18000 : 25000));
     proc.on('exit', () => clearTimeout(giveUp));
     // Mark ready once the first playlist is written.
     const poll = setInterval(() => {
@@ -299,7 +305,7 @@ class Live extends EventEmitter {
         clearInterval(poll);
         s.state = 'live';
         s.wasLive = true;
-        s.tries = 0;
+        s.tries = 0; s.nothing = 0; s.last = null;
         this._changed();
       }
     }, 100);
@@ -307,8 +313,10 @@ class Live extends EventEmitter {
 
   _failed(s, message) {
     if (s.stopped) return;
+    if (s.state !== 'live') s.nothing = (s.nothing || 0) + 1;
     s.state = 'error';
     s.error = message;
+    if (message !== 'Reconnecting…') s.last = message;
     this._changed();
     if (/not installed|can't show/.test(message)) return; // retrying won't help
     // Try again with growing gaps while someone is still watching.
