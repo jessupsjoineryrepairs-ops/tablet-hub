@@ -346,7 +346,7 @@ let nextRenew = 0; // when a routine renewal may next be tried
 // The hub reads the emailed code itself, so it may ask for one whenever it's signed out, however often it restarts: again after half an
 // hour. Only when that doesn't get it in (no code found in Gmail, or refused) does it wait longer each time, so the inbox doesn't fill up.
 const CODE_GAPS = [0.5, 2, 12, 24]; // hours
-function mayAsk() { const a = arloData(); return Date.now() - (a.codeAt || 0) > CODE_GAPS[Math.min(3, a.codeBad || 0)] * 3600e3; }
+function mayAsk() { const a = arloData(); if (a.codeFix !== 1) { a.codeFix = 1; a.codeAt = 0; a.codeBad = 0; store.save(); } return Date.now() - (a.codeAt || 0) > CODE_GAPS[Math.min(3, a.codeBad || 0)] * 3600e3; }
 let nextTry = 0, tries = 0, relogging = null, starting = false, byHandAt = 0, lastBack = 0, lastFail = null, testedAt = 0, againAt = 0;
 // Everyone who notices the sign-in is gone (the regular check, a live picture) shares one try. force: asked for in Settings.
 // ask: a person tapped for it, so a code email is fine.
@@ -363,6 +363,7 @@ function relogin(why, force, ask) {
     events.emit('account'); // the screens show whether Arlo is signed in
     return ok;
   });
+  setTimeout(() => { if (relogging) events.emit('account'); }, 1500).unref(); // taking a moment: the screens say so
   return relogging;
 }
 const GAPS = [3, 10, 20, 40]; // minutes between tries, then every hour
@@ -377,12 +378,13 @@ async function signBackIn(why, early, ask) {
     else if (r && r.step === 'untrusted') { if (!early) lastFail = 'Arlo wants a code from an email, and the hub won\'t fill your inbox with them. It tries again later by itself.'; log('[arlo] not signed in again (' + why + '): Arlo wants a code, and none was asked for'); }
     else {
       log('[arlo] sign-in again needs a code; reading it from Gmail');
-      for (let i = 0; i < 8 && adapter.fetchCode && !ok && !byHand(); i++) {
+      let stage = null;
+      for (let i = 0; i < 14 && adapter.fetchCode && !ok && !byHand(); i++) {
         await sleep(i ? CODE_MS * 2 : CODE_MS);
-        const code = await adapter.fetchCode(began - 20000).catch((e) => { log('[arlo] reading the code from Gmail failed: ' + e.message); return null; });
-        if (code && !byHand()) { await adapter.verify(code); log('[arlo] signed in again with the emailed code'); ok = true; }
+        const code = await adapter.fetchCode(began - 20000).catch((e) => { log('[arlo] reading the code from Gmail failed: ' + e.message); stage = 'Reading the code from Gmail failed: ' + e.message; return null; });
+        if (code && !byHand()) { await adapter.verify(code).catch((e) => { throw new Error('The hub typed in the code, but Arlo said: ' + e.message); }); log('[arlo] signed in again with the emailed code'); ok = true; }
       }
-      if (!ok && !byHand()) { a.codeBad = (a.codeBad || 0) + 1; lastFail = 'Arlo wants a code from an email, and the hub couldn\'t find one in Gmail.'; log('[arlo] no code found in Gmail; leaving it'); }
+      if (!ok && !byHand()) { a.codeBad = (a.codeBad || 0) + 1; lastFail = stage || adapter.codeNote || 'Arlo wants a code from an email, and the hub couldn\'t find one in Gmail.'; log('[arlo] no code found in Gmail; leaving it'); }
     }
   } catch (e) { if ((a.codeAt || 0) >= began) a.codeBad = (a.codeBad || 0) + 1; lastFail = e.message; log('[arlo] sign-in again failed: ' + e.message); if (e.message === WRONG_PASSWORD) nextTry = Date.now() + 6 * 3600e3; }
   if (byHand()) return !!arloData().token; // someone signed in by hand meanwhile: theirs counts, leave it alone
@@ -408,7 +410,8 @@ const adapter = module.exports = {
 
   isConnected() { return !!arloData().token; },
   canSignIn() { return !!arloData().cred; },
-  signInNote() { const a = arloData(); return { auto: !!a.cred, back: lastBack || null, fail: lastFail, trusted: a.trusted == null ? null : a.trusted }; },
+  codeGoesTo() { const c = arloData().cred; return c ? String(c.email).toLowerCase() : ''; },
+  signInNote() { const a = arloData(); return { auto: !!a.cred, trying: !!relogging, back: lastBack || null, fail: lastFail, trusted: a.trusted == null ? null : a.trusted }; },
   // Settings → "Test signing back in": really does it, with the saved email and password. The present sign-in is kept if it fails.
   async testSignIn() {
     if (!arloData().cred) throw new Error('The hub has no saved Arlo password yet. Tap "Sign in to Arlo again" once.');

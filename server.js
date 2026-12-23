@@ -179,17 +179,25 @@ adapters.dyson.fetchCode = async (sinceMs) => {
   return null;
 };
 adapters.arlo.fetchCode = async (sinceMs) => {
-  if (!google.view().mail.granted) return null;
-  const list = await google.call('GET', '/gmail/v1/users/me/messages?q=' + encodeURIComponent('from:arlo newer_than:1d') + '&maxResults=5');
-  for (const it of (list && list.messages) || []) {
-    const m = await google.call('GET', '/gmail/v1/users/me/messages/' + encodeURIComponent(it.id) + '?format=full');
-    if (Number(m.internalDate) < sinceMs - 60000) continue;
+  const g = google.view(), said = (t) => { adapters.arlo.codeNote = t; return null; };
+  if (!g.signedIn || !g.mail.granted) return said('The hub can\'t read your Gmail, so it can\'t pick up Arlo\'s code. Allow Gmail in Settings → More → Connections → Google.');
+  // The search, and the inbox itself: a new email can be in one before the other.
+  const list = async (q) => ((await google.call('GET', '/gmail/v1/users/me/messages?' + q)) || {}).messages || [];
+  const ids = (await list('q=' + encodeURIComponent('from:arlo newer_than:1d') + '&maxResults=5')).concat(await list('labelIds=INBOX&maxResults=8').catch(() => []));
+  let old = 0;
+  for (const id of new Set(ids.map((x) => x.id))) {
+    const m = await google.call('GET', '/gmail/v1/users/me/messages/' + encodeURIComponent(id) + '?format=full');
+    const from = (((m.payload || {}).headers || []).find((h) => /^from$/i.test(h.name)) || {}).value || '';
+    if (!/arlo/i.test(from)) continue;
+    if (Number(m.internalDate) < sinceMs - 60000) { old++; continue; }
     let text = String(m.snippet || '');
     (function walk(x) { if (!x) return; if (x.body && x.body.data) text += ' ' + Buffer.from(x.body.data, 'base64url').toString('utf8'); (x.parts || []).forEach(walk); })(m.payload);
     const c = require('./core/emailcode').findCode(text);
-    if (c) return c;
+    if (c) { adapters.arlo.codeNote = null; return c; }
   }
-  return null;
+  const to = adapters.arlo.codeGoesTo(), here = String(g.account || '').toLowerCase();
+  return said(!old && to && here && to !== here ? 'Arlo emails its code to ' + to + ', but the hub reads ' + here + '. Connect ' + to + ' in Settings → More → Connections → Google.'
+    : 'The code email hasn\'t shown up in ' + (here || 'the hub\'s Gmail') + '.');
 };
 const timers = new Timers();
 timers.locked = (t) => security.touchesInternet(registry, t.action && t.action.steps);
