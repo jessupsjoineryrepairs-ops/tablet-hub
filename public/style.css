@@ -2110,3 +2110,6 @@ body.cam-open > .pages *, body.cam-open > .bg-photo * { animation-play-state: pa
 input[type=range].cs { touch-action: none; } #sheetBody input[type=range]:not(.cs) { touch-action: pan-y; }
 /* A widget's pop-up with a slider for each make of light. */
 .lq-make { margin-top: 10px; } .lq-make small { font-size: 14px; font-weight: 700; color: #dfe3ff; } .wpop .lq-make .dimr { margin: 0 0 6px; }
+
+/* On a phone the whole name shows, over two lines when it has to: "Bedroo…" doesn't say which light it is. And the page's big title no longer shines through the bar. */
+@media (max-width: 480px) { .dimw .nmb b { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; } body.night .top:not(.over) { background: #0d0f2c; } }
