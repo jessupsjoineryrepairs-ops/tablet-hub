@@ -3778,7 +3778,6 @@
     if (!d) return;
     closeCamFull();
     $('camFullName').textContent = d.name;
-    $('camFullApp').className = has(d, 'app') ? 'btn light' : 'hidden';
     var box = $('camFullBox');
     box.innerHTML = '<img alt="" onerror="this.style.display=\'none\'" src="/api/devices/' + encodeURIComponent(id) + '/snapshot?t=' + Date.now() + '">';
     $('camFull').className = 'cam-full';
@@ -3926,7 +3925,7 @@
     btn.disabled = true;
     askPin('Enter the PIN to see through the tablet\'s camera.').then(function () {
       closeCamFull();
-      $('camFullName').textContent = 'Hub tablet'; $('camFullApp').className = 'hidden'; $('camFullNote').textContent = 'Switching the camera on…';
+      $('camFullName').textContent = 'Hub tablet'; $('camFullNote').textContent = 'Switching the camera on…';
       $('camFull').className = 'cam-full';
       var on = true, id = null, img = null, url = null;
       var leave = function () { if (id) { fetch('/api/tabletcam/leave', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) }).catch(function () {}); id = null; } };
@@ -4081,7 +4080,6 @@
     }).catch(function (e) { if (tcam === c) tcamEnd(e.message || 'The tablet\'s camera wouldn\'t start.'); });
   }
   $('tcamStop').addEventListener('click', function () { tcamEnd('Someone at the tablet stopped the camera.'); });
-  $('camFullApp').addEventListener('click', function () { launchApp('com.arlo.app'); });
 
   // ======================================================================
   // Doorbell: chime, wake the screen, live view
