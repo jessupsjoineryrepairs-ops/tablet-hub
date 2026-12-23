@@ -37,6 +37,34 @@ test('weather survives a restart and a refusal', async () => {
   srv.close(); srv.closeAllConnections();
 });
 
+test('the key: one refusal is a hiccup, three need a new key, and an old one gets a warning in time', async () => {
+  let refuse = false;
+  const srv = http.createServer((q, r) => {
+    if (/v1\/forecast\?latitude/.test(q.url)) return r.end(JSON.stringify({ current: { time: '2026-12-24T07:15', temperature_2m: 16, weather_code: 0, is_day: 1 }, hourly: { time: [], precipitation: [] }, daily: { time: ['2026-12-24'], weather_code: [61], temperature_2m_max: [19], temperature_2m_min: [11], precipitation_probability_max: [80] } }));
+    if (refuse) { r.statusCode = 401; return r.end(); }
+    if (/observations\/current/.test(q.url)) return r.end(JSON.stringify({ observations: [{ stationID: 'ITEST2', obsTimeUtc: new Date().toISOString(), lat: -41, lon: 174, metric: { temp: 18 } }] }));
+    r.statusCode = 204; r.end();
+  });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-wx-')); process.env.HUB_WU_API = process.env.HUB_WX_BACKUP = 'http://127.0.0.1:' + srv.address().port;
+  delete require.cache[require.resolve('../core/weather')]; delete require.cache[require.resolve('../core/store')];
+  const store = require('../core/store'), { Weather } = require('../core/weather'), w = new Weather();
+  await w.configure({ stationId: 'ITEST2', apiKey: 'one', units: 'm' }); assert.strictEqual(w.view().key, '');
+  const s = store.load().weather, made = s.keyAt; assert.ok(made > Date.now() - 5000);
+  s.keyAt = made - 170 * 86400000; assert.strictEqual(w.view().key, 'soon');
+  await w.configure({ apiKey: 'one' }); assert.strictEqual(w.view().key, 'soon', 'the same key again is no new key');
+  s.keyAt = made - 200 * 86400000; assert.strictEqual(w.view().key, '', 'still working: it stops asking');
+  s.keyAt = made; refuse = true;
+  await w.refresh(); await w.refresh(); assert.strictEqual(w.view().key, '');
+  await w.refresh(); assert.strictEqual(w.view().key, 'bad');
+  // The console keeps sending: its readings stay, and the forecast comes from the backup rather than going stale.
+  w.ingestLocal(new URLSearchParams({ tempf: '68' })); await w.refresh(); assert.ok(!w.view().data.backup, 'Weather Underground answered a moment ago');
+  store.load().weatherLast.at = Date.now() - 30 * 60000; await w.refresh();
+  let v = w.view(); assert.ok(v.data.backup); assert.strictEqual(v.data.temp, 20); assert.strictEqual(v.data.forecast.high, 19);
+  refuse = false; await w.configure({ apiKey: 'two' }); v = w.view(); assert.strictEqual(v.key, ''); assert.ok(!v.data.backup); assert.strictEqual(v.error, null);
+  srv.close(); srv.closeAllConnections();
+});
+
 test('top gust: the strongest since midnight, from the station, the readings since and the one just in', () => {
   const { Weather } = require('../core/weather'), w = new Weather(), now = Date.now(), midnight = new Date().setHours(0, 0, 0, 0);
   w.hist = [{ t: midnight - 60000, gust: 90 }, { t: midnight + 1, gust: 41 }]; w.live = [{ t: now + 1, gust: 38 }, { t: now + 2, gust: null }]; w.data = { gust: 20, temp: 18 }; w.win = null;

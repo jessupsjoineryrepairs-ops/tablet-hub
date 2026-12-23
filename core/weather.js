@@ -10,6 +10,7 @@ const store = require('./store');
 const API = process.env.HUB_WU_API || 'https://api.weather.com';
 const WU_UPLOAD = process.env.HUB_WU_UPLOAD || 'https://rtupdate.wunderground.com';
 const BACKUP = process.env.HUB_WX_BACKUP || (process.env.HUB_WU_API ? '' : 'https://api.open-meteo.com'); // free, no key
+const DAY = 86400000, KEY_DAYS = 180; // owners say a Weather Underground key lasts about six months; it sends no warning itself
 const UNIT_KEY = { m: 'metric', e: 'imperial', h: 'uk_hybrid' };
 
 function settings() {
@@ -239,7 +240,8 @@ class Weather extends EventEmitter {
   configure(body) {
     const s = settings();
     if (typeof body.stationId === 'string') s.stationId = body.stationId.trim().toUpperCase();
-    if (typeof body.apiKey === 'string' && body.apiKey.trim()) s.apiKey = body.apiKey.trim();
+    const key = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+    if (key && key !== s.apiKey) { s.apiKey = key; s.keyAt = Date.now(); }
     if (UNIT_KEY[body.units]) s.units = body.units;
     if (typeof body.consoleIp === 'string') { s.consoleIp = body.consoleIp.trim(); this.console.mode = null; this.console.fails = 0; }
     store.save();
@@ -250,9 +252,10 @@ class Weather extends EventEmitter {
   // The station can't be read (its key stopped working, it's offline): the weather for its area from Open-Meteo, a free service without a
   // key, so the home page always has some. The console's own readings still come first. Goes away by itself once the station answers.
   async backup(s) {
-    const pl = store.load().weatherPlace, d0 = this.data;
+    const pl = store.load().weatherPlace, d0 = this.data, last = store.load().weatherLast;
     if (!BACKUP || !pl || pl.station !== s.stationId) return;
-    if (d0 && !d0.backup && Date.now() - Date.parse(d0.at) < 20 * 60000) return; // a short hiccup
+    // A short hiccup. The console's own readings keep `at` fresh, so what counts is when Weather Underground last answered.
+    if (d0 && !d0.backup && Date.now() - (d0.live ? (last && last.station === s.stationId && last.at) || 0 : Date.parse(d0.at)) < 20 * 60000) return;
     if (Date.now() - (this.backupAt || 0) < 10 * 60000) return;
     this.backupAt = Date.now();
     try {
@@ -286,16 +289,25 @@ class Weather extends EventEmitter {
     return g.length ? Math.max(...g) : null;
   }
 
-  view() { return { data: this.data && Object.assign({}, this.data, { gustTop: this.topGust() }), error: this.error, configured: !!(settings().stationId && settings().apiKey) }; }
+  // The key: 'bad' once it has been refused three times running (one refusal can be a hiccup), 'soon' for the three weeks around the day it
+  // is likely to run out, so a new one can be made before the station goes quiet.
+  keyState() {
+    const s = settings(), age = s.keyAt ? (Date.now() - s.keyAt) / DAY : 0;
+    return !s.apiKey ? '' : this.refusals >= 3 ? 'bad' : age > KEY_DAYS - 14 && age < KEY_DAYS + 7 ? 'soon' : '';
+  }
+
+  view() { return { key: this.keyState(), data: this.data && Object.assign({}, this.data, { gustTop: this.topGust() }), error: this.error, configured: !!(settings().stationId && settings().apiKey) }; }
 
   async refresh() {
     const s = settings();
     if (!s.stationId || !s.apiKey) { this.data = null; this.error = null; this.emit('change', this.view()); return; }
     this.askedAt = Date.now();
+    if (!s.keyAt) { s.keyAt = Date.now(); store.save(); } // saved before the hub kept count
     try {
       const q = '&format=json&units=' + s.units + '&apiKey=' + encodeURIComponent(s.apiKey);
       const r = await net.request('GET', API + '/v2/pws/observations/current?numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + q, { timeout: 15000 });
       this.refused = r.status === 401 || r.status === 403;
+      this.refusals = this.refused ? (this.refusals || 0) + 1 : 0;
       if (this.refused) throw new Error('Weather Underground didn\'t accept the API key. Make a new one at wunderground.com/member/api-keys and paste it here');
       if (r.status === 429) throw new Error('Weather Underground has had its 1,500 questions for today. It starts again by itself');
       if (r.status === 204) throw new Error('No readings for station ' + s.stationId + '. Check the station ID (it looks like IWELLI123) and that the station is online on wunderground.com');
@@ -370,8 +382,8 @@ class Weather extends EventEmitter {
     this.console.start();
     this.startRadio();
     // Weather Underground allows 1,500 calls a day per key, history and forecasts included, and a second hub may share the key: ask every
-    // 3 minutes (15 after a key was refused), or every 10 while the console sends its own readings straight here.
-    this.timer = setInterval(() => { if (Date.now() - (this.askedAt || 0) >= (this.refused ? 890000 : this.localFresh() ? 590000 : 170000)) this.refresh(); }, 30000);
+    // 3 minutes (15 once a key has been refused three times), or every 10 while the console sends its own readings straight here.
+    this.timer = setInterval(() => { if (Date.now() - (this.askedAt || 0) >= (this.refusals >= 3 ? 890000 : this.localFresh() ? 590000 : 170000)) this.refresh(); }, 30000);
   }
 }
 

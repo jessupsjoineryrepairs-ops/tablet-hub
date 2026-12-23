@@ -2120,6 +2120,7 @@ input[type=range].cs { touch-action: none; } #sheetBody input[type=range]:not(.c
 /* Weather without a fresh reading: say so, rather than the card going away. */
 #weatherCard .w-wait { color: rgba(255,255,255,.92); font-size: 15px; line-height: 1.4; text-shadow: 0 1px 8px rgba(0,0,0,.6); }
 #weatherCard .w-old { color: rgba(255,255,255,.85); font-size: 13px; text-align: center; margin-top: 4px; text-shadow: 0 1px 8px rgba(0,0,0,.6); }
+#weatherCard .w-fix { display: block; width: 100%; border: 0; background: none; font: inherit; font-size: 14px; padding: 8px 4px; text-decoration: underline; }
 @media (max-width: 900px) { #weatherCard > .w-wait { display: block; } }
 /* What's playing: a slim card in the gap at the top, under a new-device card */
 .playcard { position: fixed; z-index: 10; top: calc(74px + var(--sat, 0px)); left: calc(50% - 190px); width: 380px; box-sizing: border-box; padding: 12px 14px; border-radius: 22px; color: #fff; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; border: 1px solid rgba(160,150,255,.35); box-shadow: 0 12px 34px rgba(0,0,0,.4); }

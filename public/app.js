@@ -2582,7 +2582,7 @@
       '<div data-wx="rain"><b>' + r1(d.rainToday) + '<small>' + esc(u.rain || '') + '</small></b>Rain today</div>' +
       '<div data-wx="gust"><b>' + (d.gustTop != null ? Math.round(d.gustTop) + '<small>' + esc(u.wind || '') + '</small>' : '–') + '</b>Top gust</div>' +
       '<div data-wx="hum"><b>' + (d.humidity != null ? Math.round(d.humidity) + '%' : '–') + '</b>Humidity</div>' +
-      '</div>' + (w.error && d.backup ? '<div class="w-old">' + (d.live ? 'Forecast' : 'Weather') + ' for your area. Your station needs a look in Settings.</div>' : w.error && old > 45 * 60000 ? '<div class="w-old">Last reading ' + esc(ago(Date.parse(d.at))) + '</div>' : '');
+      '</div>' + (w.key ? '<button class="w-old w-fix" data-wxkey>' + (w.key === 'bad' ? 'Your weather station\'s key has stopped working. Tap to fix' : 'Your weather station\'s key may run out soon. Tap to renew') + '</button>' : w.error && d.backup ? '<div class="w-old">' + (d.live ? 'Forecast' : 'Weather') + ' for your area. Your station isn\'t answering.</div>' : w.error && old > 45 * 60000 ? '<div class="w-old">Last reading ' + esc(ago(Date.parse(d.at))) + '</div>' : '');
     el.innerHTML = h;
   }
 
@@ -2839,6 +2839,7 @@
   $('sheetBody').addEventListener('pointermove', function (e) { if (e.buttons || e.pointerType === 'touch') wxTouch(e); });
   window.addEventListener('resize', function () { if (state.sheetMode === 'wx' && state.wx.metric !== 'station') renderWx(); });
   $('weatherCard').addEventListener('click', function (e) {
+    if (e.target.closest('[data-wxkey]')) return openSettings('weather');
     var t = e.target.closest('[data-wx]');
     if (t) openWeatherDetail(t.getAttribute('data-wx'));
     else if (state.weather && state.weather.data) openWeatherDetail('station');
@@ -5091,7 +5092,7 @@
   // ======================================================================
   var SET_TABS = [['home', 'Home screen'], ['widgets', 'Widgets'], ['schedules', 'Scenes and schedules'], ['automations', 'Automations'], ['internet', 'Kids\' internet'], ['assistant', 'Nova'], ['cameras', 'Cameras'], ['devices', 'Devices'], ['more', 'More']];
   // Where the tabs that used to exist went: [tab, section, what to open in it]. Buttons elsewhere still ask for them by name.
-  var SET_ALIAS = { google: ['more', 'Connections', 'c-google'], photos: ['more', 'Connections', 'c-photos'], music: ['more', 'Connections', 'c-spotify'], speakers: ['more', 'Speakers'], phone: ['more', 'Your phone'] };
+  var SET_ALIAS = { weather: ['more', 'Connections', 'c-weather'], google: ['more', 'Connections', 'c-google'], photos: ['more', 'Connections', 'c-photos'], music: ['more', 'Connections', 'c-spotify'], speakers: ['more', 'Speakers'], phone: ['more', 'Your phone'] };
   function openSettings(tab) {
     closeSheets();
     openSettings2(tab); // Settings are open to everyone; only the Kids' internet tab asks for the PIN
@@ -5205,12 +5206,13 @@
     h +=
       (wxOk ? '<div class="set-row"><div><b>' + esc(w.data.station) + '</b><div class="muted small">' + esc(Math.round(w.data.temp)) + esc(w.data.units.temp) + ' now, shown on the home screen</div></div><span class="chip ok">connected</span></div>' : '') +
       (w.error ? '<div class="error">✗ ' + esc(w.error) + '</div>' : W.hasKey && W.stationId && !wxOk ? '<div class="sub">Saved. Waiting for the first reading…</div>' : '') +
+      (w.key ? '<div class="sub"><b>' + (w.key === 'bad' ? 'To get your station back' : 'This key may run out soon. To renew it') + ':</b><br>1. On your computer or phone, sign in at <b>wunderground.com/member/api-keys</b>.<br>2. Tap <b>Regenerate</b> (or <b>Generate</b>) and copy the new key.<br>3. Paste it into <b>API key</b> below and save. Leave everything else as it is.</div>' : '') +
       how('wxfields', wxOk ? 'Change station or units' : 'Connect your station',
       (wxOk ? '' : '<div class="sub">Station ID and API key are on wunderground.com → My Profile.</div>') +
       '<div class="field-grid"><label>Station ID<input id="wuStation" value="' + esc(W.stationId || '') + '" autocapitalize="characters"></label>' +
       '<label>API key ' + (W.hasKey ? '<span class="muted">(saved)</span>' : '') + '<input id="wuKey" type="password" placeholder="' + (W.hasKey ? 'leave empty to keep it' : '') + '" autocomplete="off"></label>' +
       '<label>Console address <span class="muted">(live readings)</span><input id="wuConsole" value="' + esc(W.consoleIp || '') + '" placeholder="192.168.7.97" autocapitalize="off"></label>' + '<label>Units<select id="wuUnits">' + opt('m', 'Metric (°C, km/h, mm)', W.units || 'm') + opt('h', 'UK (°C, mph, mm)', W.units) + opt('e', 'Imperial (°F, mph, in)', W.units) + '</select></label></div>' +
-      '<div id="wuResult"></div><div class="row"><button class="btn primary" data-save-weather>Save weather</button></div>', !wxOk);
+      '<div id="wuResult"></div><div class="row"><button class="btn primary" data-save-weather>Save weather</button></div>', !wxOk || !!w.key);
     h += '<div>' + (W.push && W.push.ago < 600 ? '' : '<div class="sub"><b>Live console:</b> ' + esc(W.consoleStatus || 'starting…') + '</div>');
     var pu = W.push, addr = (state.scan && state.scan.localIp) || location.hostname, port = location.port || '80';
     if (pu) h += '<div class="sub"><b>Sent by the console itself:</b> ' + (pu.ago < 600 ? 'working, last one ' + pu.ago + ' seconds ago' + (pu.every ? ', about every ' + pu.every + ' seconds' : '') : 'nothing for ' + Math.round(pu.ago / 60) + ' minutes') + '. ' +
@@ -5542,7 +5544,7 @@
       if ($('wuKey').value.trim()) body.apiKey = $('wuKey').value.trim();
       if ($('wuConsole')) body.consoleIp = $('wuConsole').value;
       return api('POST', '/api/weather/settings', body).then(function (r) {
-        state.weatherSettings = r.settings; state.weather = { data: r.data, error: r.error, configured: r.configured };
+        state.weatherSettings = r.settings; state.weather = { data: r.data, error: r.error, configured: r.configured, key: r.key };
         renderSettings(); renderWeather();
         if ($('wuResult')) $('wuResult').scrollIntoView({ block: 'center' });
         toast(r.error ? 'Weather not working: ' + r.error : 'Weather connected', !!r.error);
