@@ -249,6 +249,7 @@ test('a show on Netflix is for the TV, never for Spotify', async () => {
   m.registry = { list: () => list, refresh: async () => {}, action: async (id, a, v) => { did.push([id, a, v]); if (fail) throw new Error(fail); } };
   m.askAloud = (t) => loud.push(t) > 0; m.say = (t) => said.push(t);
   process.env.HUB_ASK_CHECK_MS = '5';
+  require('../core/store').load().voice = {}; // whatever was saved here before
   assert.match((await m.handle(match('play stranger things on netflix'))).reply, /^Turning on/, 'the Google speaker is only asked when it can hear'); did.length = 0;
   require('../core/store').load().voice = { askGoogle: true };
   assert.strictEqual((await m.handle(match('play stranger things on netflix'))).aloud, true);
