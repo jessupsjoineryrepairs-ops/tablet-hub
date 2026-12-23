@@ -37,6 +37,22 @@ test('a TV on its own, with a stick in it, and cast to', () => {
   assert.strictEqual(o.length, 1); assert.deepStrictEqual([o[0].title, o[0].pp.id, o[0].vol.id], ['Jingle Bells', 'copy', 'tv']);
 });
 
+test('a Chromecast in the back of the TV', () => {
+  const cc = (state, o) => dev('cc', 'chromecast', 'tv', 'Living room', Object.assign({ volume: 40 }, state), Object.assign({ caps: ['playpause', 'stop', 'volume'] }, o));
+  const film = { on: true, playing: true, paused: false, app: 'Netflix', title: 'The Crown', nowPlaying: 'Netflix – The Crown' };
+  const say = (l) => l.map((o) => [o.title, o.sub, o.playing, o.pp && o.pp.id, o.vol && o.vol.id]);
+  assert.deepStrictEqual(say(now([cc(film)])), [['The Crown', 'Netflix', true, 'cc', 'cc']], 'the hub only knows the Chromecast');
+  assert.deepStrictEqual(say(now([cc(Object.assign({}, film, { on: false, playing: false, paused: true }))])), [['The Crown', 'Netflix', false, 'cc', 'cc']], 'still there when paused');
+  assert.deepStrictEqual(say(now([cc({ on: false, playing: false, paused: false, app: 'Netflix', nowPlaying: 'Netflix' })])), [['Netflix', '', null, null, 'cc']], 'an app that does not say what it plays');
+  assert.deepStrictEqual(now([cc({ on: false, playing: false, paused: false, app: null, nowPlaying: null })]), [], 'nothing on');
+  assert.deepStrictEqual(say(now([lg({ nowPlaying: 'HDMI 2', input: true }), cc(film)])), [['The Crown', 'Netflix', true, 'cc', 'tv']], 'one card, with the volume of the TV');
+  assert.deepStrictEqual(say(now([lg({ on: false }), cc(film)])), [['The Crown', 'Netflix', true, 'cc', 'cc']], 'the TV itself does not answer');
+  assert.strictEqual(now([lg({ on: false }), cc(film, { hidden: true, twin: 'tv' })]).length, 1);
+  const { isTv } = require('../adapters/chromecast')._test;
+  for (const m of ['Chromecast', 'Chromecast Ultra', 'Chromecast HD', 'Google TV Streamer', 'BRAVIA 4K']) assert.ok(isTv(m), m);
+  for (const m of ['Chromecast Audio', 'Google Home Mini', 'Google Nest Hub', '']) assert.ok(!isTv(m), m);
+});
+
 test('what a Fire Stick says it is doing', () => {
   const { showing, playback } = require('../adapters/firetv');
   const out = (n, pkg) => '  mCurrentFocus=Window{1 u0 com.netflix.ninja/com.netflix.Main}\n package=' + (pkg || 'com.netflix.ninja') + '\n state=PlaybackState {state=' + n + ', position=1}\n metadata: size=5, description=The Crown, null, null';

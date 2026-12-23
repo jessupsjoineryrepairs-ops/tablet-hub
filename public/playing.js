@@ -6,6 +6,7 @@
   function split(t) { var i = String(t || '').indexOf(' – '); return i > 0 ? [t.slice(0, i), t.slice(i + 3)] : [t || '', '']; }
   function works(d) { return d && d.online !== false && !d.needs && !!d.state; }
   function active(s) { return !!(s.playing || s.paused); }
+  function busy(d) { return active(d.state) || (d.kind === 'tv' && !!d.state.nowPlaying); } // a Chromecast in a TV with an app open
   function plays(s) { return s.playing ? true : s.paused ? false : null; } // null: this one can't say
   function volume(d) {
     var k = (d.info && d.info.keys) || [], pick = function (a, b) { return k.indexOf(a) >= 0 ? a : k.indexOf(b) >= 0 ? b : null; };
@@ -15,28 +16,30 @@
   }
   function buttons(d) { // how to pause this one
     var k = (d.info && d.info.keys) || [];
+    if (d.adapter === 'chromecast' && !active(d.state)) return null; // it can only pause what it knows is playing
     if (d.adapter === 'samsungtv') return k.indexOf('KEY_PAUSE') >= 0 ? { id: d.id, keys: true } : null;
     return has(d, 'playpause') || d.adapter === 'lgtv' || d.adapter === 'firetv' ? { id: d.id } : null;
   }
   // devices: everything the hub knows. Gives [{ key, tv, where, title, sub, art, playing: true/false/null, pp, vol }]
   function now(devices) {
     var out = [], all = devices.filter(works), isTv = function (d) { return d.adapter === 'lgtv' || d.adapter === 'samsungtv'; };
-    var copyOf = function (d) { return all.filter(function (x) { return x.twin === d.id && x.adapter === 'chromecast' && active(x.state); })[0]; }; // the same TV as a cast player: it knows the title
+    var copyOf = function (d) { return all.filter(function (x) { return x.twin === d.id && x.adapter === 'chromecast' && busy(x); })[0]; }; // the same TV as a cast player: it knows the title
     var showing = function (d) {
       var c = copyOf(d), s = c ? c.state : d.state, p = split(s.nowPlaying), app = s.app || p[0], title = s.title || p[1];
       return { title: title || app, sub: [s.artist, title && title !== app ? app : ''].filter(Boolean).join(' · '), art: s.art || null, playing: plays(s), pp: buttons(c || d) };
     };
     var add = function (d, o, vol) { o.key = d.id; o.tv = d.kind === 'tv'; o.where = d.name; o.vol = vol; out.push(o); };
     var seen = function (d) { return !d.hidden; };
-    var sticks = all.filter(function (d) { return seen(d) && d.kind === 'tv' && !isTv(d) && d.state.on !== false && (d.adapter === 'chromecast' ? active(d.state) : d.state.nowPlaying || copyOf(d)); }), used = {};
-    all.filter(function (d) { return seen(d) && isTv(d) && d.state.on; }).forEach(function (d) {
+    var sticks = all.filter(function (d) { return seen(d) && d.kind === 'tv' && !isTv(d) && (d.adapter === 'chromecast' ? busy(d) : d.state.on !== false && (d.state.nowPlaying || copyOf(d))); }), used = {};
+    all.filter(function (d) { return seen(d) && isTv(d) && (d.state.on || (copyOf(d) || { state: {} }).state.playing); }).forEach(function (d) {
       var stick = d.state.input || !d.state.nowPlaying ? sticks.filter(function (x) { return d.room && x.room === d.room && !used[x.id]; })[0] : null, o;
       if (stick && !copyOf(d)) { used[stick.id] = 1; o = showing(stick); return add(d, o, volume(d) || volume(stick)); }
       o = showing(d); if (!o.title) { o.title = 'On'; o.pp = null; } // on, but it doesn't say with what
       add(d, o, volume(d));
     });
-    sticks.forEach(function (d) { // a stick stays awake when its TV is off: then nobody is watching
-      if (used[d.id] || devices.some(function (t) { return isTv(t) && !t.hidden && !t.needs && d.room && t.room === d.room; })) return;
+    sticks.forEach(function (d) { // a stick stays awake when its TV is off: then nobody is watching (a Chromecast that is playing is being watched, whatever the TV says)
+      if (used[d.id]) return;
+      if (!(d.adapter === 'chromecast' && d.state.playing) && devices.some(function (t) { return isTv(t) && !t.hidden && !t.needs && d.room && t.room === d.room; })) return;
       add(d, showing(d), volume(d));
     });
     var speakers = all.filter(function (d) { return seen(d) && d.kind === 'speaker' && has(d, 'playpause') && (active(d.state) || (d.adapter === 'sonos' && d.state.nowPlaying)); });
