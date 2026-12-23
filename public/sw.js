@@ -2,7 +2,7 @@
 // instantly. Always tries the network first, so updates show up straight away. Live data
 // (/api, event streams, camera video, photos) is never cached.
 const CACHE = 'hub-shell-v1';
-const SHELL = ['/', '/style.css', '/app.js', '/chimes.js', '/voice.js', '/manifest.webmanifest', '/icon.svg', '/icon-192.png'];
+const SHELL = ['/', '/style.css', '/art.js', '/app.js', '/chimes.js', '/voice.js', '/manifest.webmanifest', '/icon.svg', '/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).catch(() => {})); self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));

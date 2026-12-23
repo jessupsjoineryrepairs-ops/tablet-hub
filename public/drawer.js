@@ -4,9 +4,9 @@
 (function () {
   'use strict';
   var HOME_DEFAULT_URL = { youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', google: 'https://www.google.com', metservice: 'https://www.metservice.com', netflix: 'https://www.netflix.com', maps: 'https://www.google.com/maps' };
-  var PACKAGES = { youtube: 'com.google.android.youtube', spotify: 'com.spotify.music', google: 'com.google.android.googlequicksearchbox', netflix: 'com.netflix.mediaclient', maps: 'com.google.android.apps.mapslite', metservice: 'com.metservice.kryten' }; // Maps Go (light) first; the hub tries full Maps if that's what is installed
+  var PACKAGES = { youtube: 'com.google.android.youtube', spotify: 'com.spotify.music', google: 'com.google.android.googlequicksearchbox', netflix: 'com.netflix.mediaclient', maps: 'com.google.android.apps.mapslite', metservice: 'com.metservice.kryten', family: 'com.google.android.apps.maps' }; // Maps Go (light) first; the hub tries full Maps if that's what is installed
   var registry = {};
-  var order = ['youtube', 'spotify', 'google', 'maps', 'metservice', 'netflix', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
+  var order = ['family', 'youtube', 'spotify', 'google', 'maps', 'metservice', 'netflix', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
   var BUILTIN = {
     // Tiles stay inside the hub where they can: YouTube and Music open the hub's own pages, Google and Maps open inside the
     // hub when Google allows it. Netflix (and anything a site won't let be shown in a page) opens the real Android app.
@@ -16,6 +16,7 @@
     maps: { site: 'maps', title: 'Maps', icon: '⌖', logo: '/maps.svg', color: '#34a853', open: function () { mapsInHub(); } },
     metservice: { site: 'metservice', title: 'MetService', icon: '☁', color: '#0072bc', open: function () { launch('metservice'); } },
     netflix: { site: 'netflix', title: 'Netflix', icon: 'N', color: '#e50914', open: function () { launch('netflix'); } },
+    family: { title: 'Family', icon: '📍', color: '#1a9e6b', open: function () { familyMap(); } },
     calc: { title: 'Calculator', icon: '＝', color: '#546e7a', open: function () { app('Calculator', calcHtml(), calcInit); } },
     timer: { title: 'Timer', icon: '⏱', color: '#6d5ef0', open: function () { app('Timer', timerHtml(), timerInit); } },
     notes: { title: 'Notes', icon: '✎', color: '#fbc02d', open: function () { app('Notes', notesHtml(), notesInit); } },
@@ -29,6 +30,7 @@
   var SITES = {
     youtube: ['YouTube', android ? 'https://m.youtube.com/' : 'https://www.youtube.com/'], spotify: ['Spotify', 'https://open.spotify.com/'], google: ['Google', 'https://www.google.com/'],
     maps: ['Maps', 'https://www.google.com/maps'], metservice: ['MetService', 'https://www.metservice.com/'], netflix: ['Netflix', 'https://www.netflix.com/'],
+    family: ['Family map', 'https://www.google.com/maps'],
   };
   function homeApp() { try { return !!(window.HubApp && window.HubApp.openSite); } catch (e) { return false; } }
   function site(id, url, play) {
@@ -44,6 +46,23 @@
     close();
     window.HubApp.openSite(id, SITES[id][0], url || SITES[id][1], !!play);
     return true;
+  }
+  // Where everyone is: Google Maps' own location sharing, so the phones need nothing from us. On the tablet it opens in the window over
+  // the hub; a phone has the Maps app. The first time it says what to set up.
+  function familyMap(help) {
+    close();
+    var go = function () {
+      if (android && !onTablet()) { window.location.href = 'intent://' + LINKS.family + '#Intent;scheme=https;package=' + PACKAGES.family + ';end'; return; }
+      if (!site('family')) nativeLaunch('family');
+    };
+    var seen = false; try { seen = localStorage.getItem('hubFamily') === '1'; } catch (e) {}
+    if (seen && !help) return go();
+    app('Family map', '<div class="app-center offer"><h2>See where everyone is</h2><p>Google Maps does the tracking, so it is the same live map you get on your phone.</p>' +
+      '<ol><li>On each phone: open <b>Google Maps</b>, tap the picture at the top right, then <b>Location sharing</b> → <b>Share location</b>. Choose <b>Until you turn this off</b>, and share with the family Google account.</li>' +
+      '<li>If the phone asks, allow location <b>Always</b> (iPhone) or <b>All the time</b> (Android).</li><li>Here: tap <b>Open the map</b> and sign in with the family Google account. Then tap the menu <b>☰</b> → <b>Location sharing</b>.</li></ol>' +
+      '<p class="sub">Anyone using this screen can then see the map.</p><div class="offer-btns"><button class="btn primary big" id="famGo">Open the map</button></div></div>', function (body) {
+      body.querySelector('#famGo').onclick = function () { try { localStorage.setItem('hubFamily', '1'); } catch (e) {} closeApp(); go(); };
+    });
   }
   function onTablet() { return /^(localhost|127\.0\.0\.1)$/.test(location.hostname); }
   window.addEventListener('load', function () {
@@ -64,8 +83,8 @@
   });
   // Still in Chrome on the tablet: a one-off install brings the real thing.
   function offerApp(id, simple) {
-    app(SITES[id][0], '<div class="app-center offer"><h2>Get the real ' + SITES[id][0] + ' here</h2><p>Install the Home app once. Then YouTube, Spotify, Google, Maps and Netflix open in a window on top of the hub, with a Close button, even while the tablet is pinned.</p>' +
-      '<ol><li>Unpin the hub first, so Android can show its installer.</li><li>Tap <b>Install the Home app</b>, then <b>Install</b>.</li><li>Open the new app called <b>Home</b>, and pin that one instead of Chrome.</li></ol>' +
+    app(SITES[id][0], '<div class="app-center offer"><h2>Get the real ' + SITES[id][0] + ' here</h2><p>While the tablet is pinned to the hub, Android won\'t open other apps. The hub\'s own Home app gets round that: YouTube, Spotify, Google and Maps open in a window on top of the hub. You only install it once.</p>' +
+      '<ol><li>Unpin the hub first, so Android can show its installer.</li><li>Tap <b>Install the Home app</b>, then <b>Install</b>. It comes from your hub\'s own download page, not the Play Store, so Android may ask you to allow it first.</li><li>Open the new app called <b>Home</b>, and pin that one instead of Chrome.</li></ol>' +
       '<p id="offerSay" class="sub"></p><div class="offer-btns"><button class="btn primary big" id="offerGo">Install the Home app</button><button class="btn big" id="offerNo">Not now</button></div></div>', function (body) {
       var say = body.querySelector('#offerSay'), go = body.querySelector('#offerGo');
       var ask = function (m) { return fetch('/api/hubapp/install', m === 'POST' ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' } : {}).then(function (r) { return r.json(); }); };
@@ -91,7 +110,7 @@
   // Open the real Android app, not a web page. Order: the kiosk browser's own launcher, then the hub (which starts the app
   // from Termux), then an Android link that opens the app or its Play Store page. Only a computer's browser gets the website.
   var PLAY = function (pkg) { return 'https://play.google.com/store/apps/details?id=' + pkg; };
-  var LINKS = { maps: 'www.google.com/maps', youtube: 'www.youtube.com', spotify: 'open.spotify.com', netflix: 'www.netflix.com', google: 'www.google.com', metservice: 'www.metservice.com' };
+  var LINKS = { maps: 'www.google.com/maps', youtube: 'www.youtube.com', spotify: 'open.spotify.com', netflix: 'www.netflix.com', google: 'www.google.com', metservice: 'www.metservice.com', family: 'www.google.com/maps' };
   function intentUrl(id) {
     var pkg = PACKAGES[id];
     return 'intent://' + LINKS[id] + '#Intent;scheme=https;package=' + pkg + ';S.browser_fallback_url=' + encodeURIComponent(PLAY(pkg)) + ';end';
@@ -153,6 +172,7 @@
           if (j.ok) return;
           // Android won't open another app while the hub is pinned: use the hub's own version, which closes back to the hub.
           if (j.reason === 'pinned' && id === 'spotify') return offerApp('spotify', function () { hubPage('music'); });
+          if (j.reason === 'pinned' && id === 'family') return offerApp('family', function () {});
           if (j.reason === 'pinned' && id === 'youtube' && hubPage('youtube')) return;
           if (j.reason === 'pinned' && id === 'google') return frame('Google', 'https://www.google.com/webhp?igu=1');
           if (j.reason === 'pinned') return window.HubUI && window.HubUI.toast('The hub is pinned to the screen. Unpin it first, then other apps can open.', true);
@@ -200,10 +220,9 @@
     if (e.target.closest('[data-drawer-close]')) return close();
     var b = e.target.closest('[data-app]');
     if (!b) return;
-    var id = b.getAttribute('data-app'), t = registry[id] || BUILTIN[id];
-    close();
-    if (t && t.open) t.open();
+    run(b.getAttribute('data-app'));
   });
+  function run(id) { var t = registry[id] || BUILTIN[id]; close(); if (t && t.open) t.open(); return !!t; }
 
   // Swipe up opens it: from the handle on any page, or on a big screen from anywhere on a Home screen that has nothing to scroll (but not from the bottom 60px,
   // which is left to Android's own swipe for leaving or unpinning the hub).
@@ -358,6 +377,6 @@
 
   window.HubApps = {
     register: function (id, tile) { registry[id] = tile; },
-    open: open, close: close, site: site, homeApp: homeApp, native: nativeLaunch, tile: function (id) { return BUILTIN[id]; },
+    open: open, run: run, familyMap: familyMap, close: close, site: site, homeApp: homeApp, native: nativeLaunch, tile: function (id) { return BUILTIN[id]; },
   };
 })();

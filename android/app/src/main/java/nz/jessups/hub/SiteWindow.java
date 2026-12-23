@@ -157,7 +157,7 @@ class SiteWindow {
         WebSettings s = w.getSettings();
         s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setMediaPlaybackRequiresUserGesture(false);
         s.setBuiltInZoomControls(true); s.setDisplayZoomControls(false); s.setUseWideViewPort(true); s.setLoadWithOverviewMode(true);
-        s.setUserAgentString(agent(WebSettings.getDefaultUserAgent(act), "spotify".equals(id) || "netflix".equals(id)));
+        s.setUserAgentString(agent(WebSettings.getDefaultUserAgent(act), "spotify".equals(id) || "netflix".equals(id) || "family".equals(id))); // (the phone version of Maps has no location sharing)
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true); // signing in often goes through another site
         w.setBackgroundColor(Color.parseColor("#14161d"));
         w.setWebViewClient(new WebViewClient() {

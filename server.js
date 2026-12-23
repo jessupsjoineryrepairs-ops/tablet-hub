@@ -415,6 +415,7 @@ function snapshotState() {
 
 // Apps the drawer may open on the tablet (by the name the drawer sends).
 const APP_PACKAGES = {
+  family: 'com.google.android.apps.maps', // the full Maps app: Maps Go has no location sharing
   maps: ['com.google.android.apps.mapslite', 'com.google.android.apps.maps'], metservice: 'com.metservice.kryten', netflix: 'com.netflix.mediaclient',
   google: 'com.google.android.googlequicksearchbox', youtube: 'com.google.android.youtube', spotify: 'com.spotify.music',
 };
@@ -1112,11 +1113,11 @@ const server = http.createServer(async (req, res) => {
       if (Array.isArray(body.widgets)) {
         const cl = (v, n) => String(v == null ? '' : v).slice(0, n);
         db.settings.widgets = body.widgets.slice(0, 40).map((w) => w && typeof w === 'object' ? {
-          id: cl(w.id, 20) || Math.random().toString(36).slice(2, 10), name: cl(w.name, 30).trim() || 'Widget', icon: cl(w.icon, 8) || '💡',
-          size: ['s', 'm', 'w', 'l'].includes(w.size) ? w.size : 'm',
+          id: cl(w.id, 20) || Math.random().toString(36).slice(2, 10), name: cl(w.name, 30).trim() || 'Widget', icon: cl(w.icon, 14) || '💡',
+          size: ['s', 'm', 'w', 't', 'l'].includes(w.size) ? w.size : 'm',
           tap: ['devices', 'internet', 'scene', 'app', 'page', 'calendar', 'weather', 'clock', 'shopping', 'mail'].includes(w.tap) ? w.tap : 'devices',
           style: (() => { const st = w.style && typeof w.style === 'object' ? w.style : {}; const num = (v, lo, hi, d) => isNaN(v) || v === '' || v == null ? d : Math.max(lo, Math.min(hi, Number(v)));
-            return { bg: /^#[0-9a-f]{6}$/i.test(st.bg) ? st.bg : '#2a1450', opacity: num(st.opacity, 0.1, 1, 1), text: ['s', 'm', 'l'].includes(st.text) ? st.text : 'm', label: st.label !== false, icon: st.icon !== false, glow: st.glow !== false, round: ['sq', 'md', 'full'].includes(st.round) ? st.round : 'md' }; })(),
+            return { bg: /^#[0-9a-f]{6}$/i.test(st.bg) ? st.bg : '#2a1450', opacity: num(st.opacity, 0.1, 1, 1), text: ['s', 'm', 'l'].includes(st.text) ? st.text : 'm', label: st.label !== false, icon: st.icon !== false, glow: st.glow !== false, round: ['sq', 'md', 'full', 'leaf', 'circle', 'hex', 'tri', 'trid', 'dia', 'heart'].includes(st.round) ? st.round : 'md' }; })(),
           mode: ['toggle', 'on', 'off'].includes(w.mode) ? w.mode : 'toggle',
           devices: (Array.isArray(w.devices) ? w.devices : []).slice(0, 40).map((x) => cl(x, 80)),
           pinBlock: w.pinBlock !== false, // an internet group's widget: the PIN for blocking too, not only for unblocking

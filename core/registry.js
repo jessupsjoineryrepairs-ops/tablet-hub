@@ -27,7 +27,7 @@ class Registry extends EventEmitter {
     return {
       id, adapter: s.adapter, kind: s.kind || 'unknown', ip: s.ip, port: s.port,
       name: s.name || s.defaultName || id, defaultName: s.defaultName || s.name,
-      room: s.room || '', hidden: !!s.hidden, parentId: s.parentId || null,
+      room: s.room || '', hidden: !!s.hidden, icon: s.icon || '', parentId: s.parentId || null,
       config: s.config || {}, info: s.info || {}, caps: s.caps || [],
       state: (this.adapters[s.adapter].restoreState && !s.parentId && this.adapters[s.adapter].restoreState()) || {},
       online: false, needs: s.needs || null, lastSeen: s.lastSeen || 0, error: null,
@@ -40,7 +40,7 @@ class Registry extends EventEmitter {
     if (dev.adapter === 'unknown') return;
     db.devices[dev.id] = {
       adapter: dev.adapter, kind: dev.kind, ip: dev.ip, port: dev.port, name: dev.name,
-      defaultName: dev.defaultName, room: dev.room, hidden: dev.hidden, parentId: dev.parentId,
+      defaultName: dev.defaultName, room: dev.room, hidden: dev.hidden, icon: dev.icon || undefined, parentId: dev.parentId,
       config: dev.config, info: dev.info, caps: dev.caps, needs: dev.needs, lastSeen: dev.lastSeen,
     };
     store.save();
@@ -86,6 +86,7 @@ class Registry extends EventEmitter {
       const d = this.devices.get(found.id);
       if (d && old.name && old.name !== old.defaultName) d.name = old.name;
       if (d && old.room) d.room = old.room;
+      if (d && old.icon) d.icon = old.icon;
       return d;
     }
     let dev = this.devices.get(found.id);
@@ -175,7 +176,7 @@ class Registry extends EventEmitter {
     if (dev.kind === 'light' && state && (state.effect || state.palette || dev.adapter === 'twinkly')) state = Object.assign({}, state, { palette: palette.of(dev, state, this.tree) });
     return {
       id: dev.id, adapter: dev.adapter, brand: adapter.label || dev.adapter, kind: dev.kind, ip: dev.ip,
-      name: dev.name, defaultName: dev.defaultName, room: dev.room, hidden: dev.hidden || !!twin, twin: twin || undefined,
+      name: dev.name, defaultName: dev.defaultName, room: dev.room, icon: dev.icon || '', hidden: dev.hidden || !!twin, twin: twin || undefined,
       parentId: dev.parentId, caps, state, online: dev.online, needs: dev.needs,
       error: dev.error, info: dev.info, lastSeen: dev.lastSeen, help: adapter.help || null, fields: adapter.fields || null,
     };
@@ -252,6 +253,7 @@ class Registry extends EventEmitter {
     // Settings handled here for every device.
     if (action === 'rename') { dev.name = String(value || '').trim().slice(0, 40) || dev.defaultName; }
     else if (action === 'room') { dev.room = String(value || '').slice(0, 40); }
+    else if (action === 'icon') { dev.icon = /^[a-z]{1,10}$/.test(String(value || '')) ? String(value) : ''; } // a name from public/art.js; empty = chosen by the hub
     else if (action === 'hide') { dev.hidden = !!value; }
     else if (action === 'forget') {
       this.devices.delete(id);
