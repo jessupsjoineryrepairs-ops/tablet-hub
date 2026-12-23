@@ -5,7 +5,7 @@ const { hsvToRgb, rgbToHex } = require('./color');
 const tapo = require('../adapters/tapo-effects');
 
 const HUB = { // core/fx.js
-  christmas: ['#ff0000', '#00c800', '#ffb000', '#ffffff'], fireplace: ['#ff3a08', '#ff7a18', '#ffa030'], candle: ['#ff9a3c', '#ffb45a'],
+  christmas: ['#ff0000', '#00c800', '#ffb000', '#ffffff'], noel: ['#ff0000', '#ff8000', '#00b428', '#ffaf55'], fireplace: ['#ff3a08', '#ff7a18', '#ffa030'], candle: ['#ff9a3c', '#ffb45a'],
   aurora: ['#22ff9a', '#22c8ff', '#6a5cff'], ocean: ['#1488ff', '#18c8ff', '#2050ff'], sunset: ['#ff5a1e', '#ffa01e', '#ff2a6a'],
   rainbow: ['#ff0000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff'], party: ['#ff0080', '#00ff80', '#8000ff', '#ffff00'], twinkle: ['#ffc070', '#ffe0b0'],
 };

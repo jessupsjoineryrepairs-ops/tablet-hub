@@ -100,6 +100,7 @@ safely('tree off', () => {
 registry.tree = new Tree(registry, adapters);
 registry.fx = new Fx(registry, registry.tree);
 const automation = new Automation(registry);
+if (!BOOT_CHECK) safely('christmas scene', () => require('./core/christmas').setUp(store, registry, automation)); // once (core/christmas.js)
 const rules = new Rules(store, registry, automation); // "when this happens, do that" (core/rules.js)
 const notes = new Notes(store); // the family message board
 const lists = new Lists(store); // named lists ("Camping")

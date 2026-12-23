@@ -1,0 +1,49 @@
+'use strict';
+// Once, asked for on Christmas Eve 2026: the scene "Christmas glow" for the living room (its three strips and the Nanoleaf Shapes), on at 18:00 and
+// off at 23:00. After that they are an ordinary scene and schedules: changed, switched off or deleted in Settings → Scenes and schedules.
+const wreaths = require('./wreaths');
+const NAME = 'Christmas glow';
+
+// The lights marked on the living room's photo (the tree isn't on the hub), found by name the way the photo does it (roomMarks in public/app.js).
+function lights(db, devices) {
+  const room = Object.keys((db.settings || {}).roomViews || {}).find((r) => (db.settings.roomViews[r].marks || []).length);
+  const all = devices.filter((d) => d.kind === 'light' && !d.hidden).sort((a, b) => (a.room === room ? 0 : 1) - (b.room === room ? 0 : 1) || (a.needs ? 1 : 0) - (b.needs ? 1 : 0));
+  if (!room) return [];
+  const used = [];
+  for (const m of db.settings.roomViews[room].marks) {
+    const no = m.not && new RegExp(m.not, 'i');
+    const find = (s) => { const re = new RegExp(s, 'i'); return all.find((d) => !used.includes(d) && re.test(d.name + ' ' + d.adapter) && !(no && no.test(d.name))); };
+    if (m.bulbs) continue;
+    const d = find(m.match) || (m.or && find(m.or));
+    if (d) used.push(d);
+  }
+  // A strip whose name fits none of the marks: the room's other Tapo lights, up to three strips.
+  for (const d of all) if (d.room === room && d.adapter === 'tapo' && !used.includes(d) && used.filter((x) => x.adapter === 'tapo').length < 3) used.push(d);
+  return used;
+}
+
+function steps(d) {
+  const out = [['power', true]], caps = d.caps || [];
+  if (caps.includes('brightness')) out.push(['brightness', d.adapter === 'nanoleaf' ? 50 : 100]);
+  if (d.adapter === 'nanoleaf') out.push(['effect', wreaths.NAME]);
+  else if (d.adapter === 'tapo' && d.info && d.info.strip) out.push(['effect', 'tapo:noel']);
+  else if (caps.includes('color')) out.push(['effect', 'fx:noel']);
+  return out.map(([action, value]) => ({ deviceId: d.id, action, value }));
+}
+
+function setUp(store, registry, automation) {
+  const db = store.load();
+  if (db.settings.christmasV1) return null;
+  const found = lights(db, registry.list());
+  if (!found.length) return null; // looked for again at the next start
+  const days = [0, 1, 2, 3, 4, 5, 6];
+  const scene = automation.saveScene({ name: NAME, actions: [].concat(...found.map(steps)) });
+  const off = automation.saveScene({ name: NAME + ' off', actions: found.map((d) => ({ deviceId: d.id, action: 'power', value: false })) });
+  automation.saveSchedule({ name: NAME + ' on', time: '18:00', days, sceneId: scene.id });
+  automation.saveSchedule({ name: NAME + ' off', time: '23:00', days, sceneId: off.id });
+  db.settings.christmasV1 = true;
+  store.save();
+  console.log('[christmas] scene made for ' + found.map((d) => d.name).join(', '));
+  return found;
+}
+module.exports = { setUp, lights, NAME };

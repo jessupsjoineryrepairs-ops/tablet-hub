@@ -153,7 +153,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.strictEqual(sim.devices['127.0.0.29'].hue, 240);
     const d = (await j('GET', '/api/state')).devices.find((x) => x.id === id);
     assert.strictEqual(d.needs, null);
-    assert.strictEqual(d.state.effects.length, 3 + 10, 'its own 3 plus the hub\'s 10 effects');
+    assert.strictEqual(d.state.effects.length, 3 + 1 + 11, 'its own 3, the wreaths and the hub\'s 11 effects');
     await act(id, 'effect', 'fx:christmas');
     assert.strictEqual((await j('GET', '/api/state')).devices.find((x) => x.id === id).state.effect, 'fx:christmas');
     await act(id, 'color', '#00ff00');
@@ -166,7 +166,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     const fxOf = async (id, own) => (await view(id)).state.effects.map((e) => e.id).filter((e) => /^fx:/.test(e) !== own);
     await act(strip, 'power', true); // read once after logging in
     const own = await fxOf(strip, true), hub = await fxOf(strip, false);
-    assert.ok(own.length >= 12 && hub.length === 10);
+    assert.ok(own.length >= 12 && hub.length === 11);
     for (const e of own) {
       const [r] = await Promise.all([act(strip, 'effect', e), act(strip, 'effect', e)]); // tapped twice in a hurry
       assert.ok(r.ok, e + ': ' + r.error);
@@ -198,6 +198,12 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
       await new Promise((ok) => setTimeout(ok, 1700));
       assert.deepStrictEqual([nl.on, nl.mode, nl.effect], [true, 'effect', e]);
     }
+    const W = require('../core/wreaths').NAME;
+    assert.deepStrictEqual([nl.effect, nl.added.animName, nl.added.loop], [W, W, true], 'the wreaths are put on it and play');
+    nl.refuse = true;
+    assert.ok((await act(id, 'effect', W)).ok);
+    assert.strictEqual((await view(id)).state.effect, 'fx:noel', 'the hub plays the colours when it won\'t take the design');
+    nl.refuse = false;
     assert.match((await act(id, 'effect', 'Deleted one')).error, /isn't on the Nanoleaf/);
   });
 

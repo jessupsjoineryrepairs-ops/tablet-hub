@@ -339,6 +339,7 @@ function tapo(ip, model, type, info) {
 }
 
 // ---------- Nanoleaf ----------
+const panels = require('./panels');
 function nanoleaf(ip) {
   const st = devices[ip] = { type: 'nanoleaf', pairing: false, token: null, on: true, bri: 70, hue: 30, sat: 80, mode: 'effect', effect: 'Northern Lights' };
   httpDevice(ip, 16021, (req, reply, json) => {
@@ -353,7 +354,8 @@ function nanoleaf(ip) {
     if (req.method === 'GET') {
       return reply(200, { name: 'Shapes 4A2C', serialNo: 'S19124C8036', model: 'NL42', firmwareVersion: '9.2.4',
         state: { on: { value: st.on }, brightness: { value: st.bri }, hue: { value: st.hue }, sat: { value: st.sat }, colorMode: st.mode },
-        effects: { select: st.mode === 'effect' ? st.effect : '*Solid*', effectsList: ['Northern Lights', 'Forest', 'Snowfall'] } });
+        effects: { select: st.mode === 'effect' ? st.effect : '*Solid*', effectsList: ['Northern Lights', 'Forest', 'Snowfall'].concat(st.added ? [st.added.animName] : []) },
+        panelLayout: { layout: { numPanels: panels.length, sideLength: 0, positionData: panels }, globalOrientation: { value: 0 } } });
     }
     if (m[2] === 'state') {
       if (json.on) st.on = json.on.value;
@@ -362,7 +364,8 @@ function nanoleaf(ip) {
       return reply(204, '');
     }
     if (m[2] === 'effects' && json.write && json.write.command === 'request') return reply(200, { animName: json.write.animName, palette: [{ hue: 120, saturation: 100, brightness: 100 }, { hue: 280, saturation: 100, brightness: 100 }] });
-    if (m[2] === 'effects' && !['Northern Lights', 'Forest', 'Snowfall'].includes(json.select)) return reply(404, '');
+    if (m[2] === 'effects' && json.write && json.write.command === 'add') { if (st.refuse) return reply(422, ''); st.added = json.write; return reply(204, ''); }
+    if (m[2] === 'effects' && !['Northern Lights', 'Forest', 'Snowfall', st.added && st.added.animName].includes(json.select)) return reply(404, '');
     if (m[2] === 'effects') { st.effect = json.select; st.mode = 'effect'; return reply(204, ''); }
     reply(404, '');
   });
