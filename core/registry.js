@@ -183,7 +183,7 @@ class Registry extends EventEmitter {
     // Something cast to the TV: its second copy knows the title, so the TV's own tile shows it.
     if (dev.kind === 'tv' && state && state.on !== false) {
       const cast = Array.from(this.devices.values()).find((d) => d.online !== false && d.state && d.state.playing && d.state.nowPlaying && this.twinOf(d) === dev.id);
-      if (cast) state = Object.assign({}, state, { playing: true, nowPlaying: cast.state.nowPlaying });
+      if (cast) state = Object.assign({}, state, { playing: true, paused: false, nowPlaying: cast.state.nowPlaying });
     }
     // Every colour light also gets the hub's own effects (core/fx.js).
     if (this.fx && dev.kind === 'light' && (dev.caps || []).includes('color')) {

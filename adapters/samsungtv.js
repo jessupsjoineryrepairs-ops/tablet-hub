@@ -62,6 +62,21 @@ async function readPower(dev, ctx) {
   return on;
 }
 
+// Which streaming app is on the screen: asked one by one, as the TV has no list. Ids it doesn't have aren't asked again. Null for anything else.
+async function appOn(dev) {
+  const none = dev._noApp || (dev._noApp = new Set()), was = dev.state && dev.state.nowPlaying;
+  const keys = Object.keys(APPS).filter((k) => APPS[k].samsung).sort((a, b) => (APPS[b].name === was) - (APPS[a].name === was)); // still the same one, most likely
+  for (const k of keys) for (const id of APPS[k].samsung) {
+    if (none.has(id)) continue;
+    try {
+      const r = await net.request('GET', 'http://' + dev.ip + ':8001/api/v2/applications/' + id, { timeout: 1500 });
+      if (r.status === 404) { none.add(id); continue; }
+      const j = JSON.parse(r.body); if (j && j.visible === true) return APPS[k].name;
+    } catch (e) { return null; } // not answering: older TVs don't say
+  }
+  return null;
+}
+
 module.exports = {
   name: 'samsungtv',
   label: 'Samsung TV',
@@ -84,9 +99,10 @@ module.exports = {
   async refresh(dev, ctx) {
     try {
       const on = await readPower(dev, ctx);
-      dev.state = Object.assign({}, dev.state, { on: on && !(dev._offUntil > Date.now()) }); // just switched off here: it takes a while to say so
+      const really = on && !(dev._offUntil > Date.now()); // just switched off here: it takes a while to say so
+      dev.state = Object.assign({}, dev.state, { on: really, nowPlaying: really ? await appOn(dev) : null });
     } catch (e) {
-      dev.state = Object.assign({}, dev.state, { on: false }); // a TV in standby stops answering
+      dev.state = Object.assign({}, dev.state, { on: false, nowPlaying: null }); // a TV in standby stops answering
     }
   },
 
@@ -131,4 +147,4 @@ module.exports = {
     throw new Error('Unknown action ' + action);
   },
 };
-module.exports._test = { isOn, apart };
+module.exports._test = { isOn, apart, appOn };

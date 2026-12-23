@@ -69,4 +69,8 @@ async function http(req, res, p, readBody, send) {
   return true;
 }
 
-module.exports = { APPS, PINNED, appId, launch, playSearch, openSettings, http };
+// Other apps by what's in their id (TVs and sticks each have their own ids for the same app).
+const OTHER_APPS = [[/tvnz/, 'TVNZ+'], [/threenow|3now|mediaworks/, 'ThreeNow'], [/neon/, 'Neon'], [/skysport/, 'Sky Sport Now'], [/skygo/, 'Sky Go'], [/plex/, 'Plex'], [/twitch/, 'Twitch'], [/apple\.?tv|apple\.atve/, 'Apple TV'], [/youtube|smarttube/, 'YouTube'], [/netflix/, 'Netflix'], [/disney/, 'Disney+'], [/spotify/, 'Spotify'], [/kodi|xbmc/, 'Kodi'], [/\bvlc\b|videolan/, 'VLC']];
+function appName(id) { const s = String(id || '').toLowerCase(), k = OTHER_APPS.find((x) => x[0].test(s)); return k ? k[1] : null; }
+
+module.exports = { appName, APPS, PINNED, appId, launch, playSearch, openSettings, http };
