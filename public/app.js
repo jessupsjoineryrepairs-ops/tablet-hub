@@ -2223,13 +2223,36 @@
     try { (JSON.parse(localStorage.getItem('photoSeen') || '[]') || []).forEach(function (u) { photoSeen[u] = 1; }); } catch (e) {}
     return photoSeen;
   }
+  // The same picture can be in two albums (or twice in one) under different names, sizes and quality. Each picture shown leaves a tiny
+  // print, 12 × 12 shades of grey (0-f, darkest to brightest); one that matches a print from this round is passed over.
+  var photoPrints = null;
+  function printOf(img) {
+    try {
+      var c = document.createElement('canvas'), N = 12, K = 8; c.width = c.height = N * K;
+      var x = c.getContext('2d', { willReadFrequently: true }); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, N * K, N * K);
+      var p = x.getImageData(0, 0, N * K, N * K).data, v = [], i, lo = 1e9, hi = -1;
+      for (i = 0; i < N * N; i++) v.push(0);
+      for (i = 0; i < p.length; i += 4) { var n = i / 4; v[Math.floor(Math.floor(n / (N * K)) / K) * N + Math.floor((n % (N * K)) / K)] += p[i] * 3 + p[i + 1] * 6 + p[i + 2]; }
+      v.forEach(function (g) { lo = Math.min(lo, g); hi = Math.max(hi, g); });
+      if (hi - lo < 2550 * K * K * 0.06) return null; // all one shade: can't tell it from another
+      return v.map(function (g) { return Math.round(15 * (g - lo) / (hi - lo)).toString(16); }).join('');
+    } catch (e) { return null; }
+  }
+  function printsApart(a, b) { var d = 0; for (var i = 0; i < a.length; i++) d += Math.abs(parseInt(a[i], 16) - parseInt(b[i], 16)); return d; }
+  function shownBefore(img) {
+    var me = printOf(img); if (!me) return false;
+    if (!photoPrints) { try { photoPrints = JSON.parse(localStorage.getItem('photoPrints') || '[]') || []; } catch (e) { photoPrints = []; } }
+    var same = photoPrints.some(function (o) { return o.length === me.length && printsApart(o, me) <= 40; });
+    if (!same) { photoPrints.push(me); try { localStorage.setItem('photoPrints', JSON.stringify(photoPrints)); } catch (e) { /* full: this session still knows */ } }
+    return same;
+  }
   function pickPhoto(list) {
     var seen = seenPhotos(), last = null, albums = {};
     try { last = localStorage.getItem('photoLast'); } catch (e) {}
     list.forEach(function (u) { albums[albumOf(u)] = 1; });
     var left = list.filter(function (u) { return !seen[u]; });
     if (!left.length) { // all shown: a new round, but not starting with the photo just shown
-      seen = photoSeen = {};
+      seen = photoSeen = {}; photoPrints = [];
       left = list.filter(function (u) { return u !== last; });
       if (!left.length) left = list.slice();
     }
@@ -2253,12 +2276,13 @@
     return mine.length ? ' · ' + mine.filter(function (u) { return seen[u]; }).length + ' shown so far this round' : '';
   }
   function homeBg() { return state.homeBgUrl || 'rooms/scenic-' + (new Date().getDate() % SCENIC + 1) + '.jpg'; }
-  function nextPhoto(tries) {
+  function nextPhoto(tries, twins) {
     var list = state.photos.photos || [];
     if (!list.length) { $('photoA').className = 'photo'; $('photoB').className = 'photo'; return; }
     var url = pickPhoto(list);
     var img = new Image();
     img.onload = function () {
+      if (shownBefore(img) && (twins || 0) < 25) return nextPhoto(0, (twins || 0) + 1);
       var focus = photoFocus(img, { pos: '50% 30%', fit: false });
       var go = function () {
         var back = photoFront === 'photoA' ? 'photoB' : 'photoA';
@@ -2306,7 +2330,7 @@
       } catch (e) {}
       start();
     };
-    img.onerror = function () { if ((tries || 0) < 5) nextPhoto((tries || 0) + 1); }; // that one won't load: try another
+    img.onerror = function () { if ((tries || 0) < 5) nextPhoto((tries || 0) + 1, twins); }; // that one won't load: try another
     img.src = url;
   }
   // Shrink each chosen photo to about 1600px and send it to the hub, a few at a time.
