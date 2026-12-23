@@ -4341,7 +4341,7 @@
     var r = P.recent || [];
     if (r.length) h += how('phonerecent', 'Recent messages (' + r.length + ')', r.map(function (n) { return '<div class="set-row"><div><b>' + esc(n.from) + '</b> <span class="muted">' + esc(n.app || '') + ' · ' + esc(ago(n.at)) + '</span>' + (n.text ? '<div class="muted small">' + esc(n.text) + '</div>' : '') + '</div></div>'; }).join('') +
       '<div class="row"><button class="btn" data-phone-clear>Clear</button></div>');
-    if (window.HubApp && HubApp.noticeAccess) {
+    if (window.HubApp && HubApp.noticeAccess && !onTablet()) {
       var on = false; try { on = !!HubApp.noticeAccess(); } catch (e) {}
       h += '<div class="sub" style="margin-top:12px">' + (on ? '✓ This phone sends its messages and calls to the hub.' : 'Not on yet. Tap the button, find <b>Home</b> in the list and allow it.') + '</div>' +
         '<div class="row"><button class="btn' + (on ? '' : ' primary') + '" data-phone-access>' + (on ? 'Notification access settings' : 'Turn on for this phone') + '</button></div>';
@@ -4554,7 +4554,7 @@
 
   // ---------- Widgets: tiles on the home screen that Daniel makes in Settings → Widgets ----------
   var W_ICONS = ['💡','🛋️','🛏️','🍳','🚿','🌳','🚗','🏠','🔦','🕯️','✨','🌙','☀️','🌅','🎬','📺','🎵','🔊','🎮','🔌','🌀','❄️','🔥','🌡️','🔒','🔓','🚪','📷','🔔','🎄','🎉','🎃','🍿','☕','🍽️','🧺','🛁','👶','🐶','🐱','🌿','💧','⚡','⭐','❤️','🔆','🌈','📚','💻','🖥️','📱','🎧','🧹','🗑️','🛒','⏰','🏃','😴','👋','🏡'];
-  var W_APPS = [['family', 'Family map'], ['netflix', 'Netflix'], ['youtube', 'YouTube'], ['spotify', 'Spotify'], ['maps', 'Maps'], ['metservice', 'MetService'], ['google', 'Google']];
+  var W_APPS = [['family', 'Family map'], ['netflix', 'Netflix'], ['youtube', 'YouTube'], ['spotify', 'Spotify'], ['gemini', 'Gemini'], ['maps', 'Maps'], ['metservice', 'MetService'], ['google', 'Google']];
   var W_PAGES = [['rooms', 'Rooms'], ['cameras', 'Cameras'], ['calendar', 'Calendar'], ['mail', 'Email'], ['shopping', 'Shopping list'], ['lists', 'Lists'], ['music', 'Music'], ['youtube', 'YouTube']];
   var W_SIZES = [['s', 'Small', 'little square'], ['m', 'Medium', 'square'], ['w', 'Wide', '2 across'], ['t', 'Tall', '2 high'], ['l', 'Large', 'big, lists its devices']];
   function widgetDevs(w) { return (w.devices || []).map(function (id) { return state.devices[id]; }).filter(Boolean); }

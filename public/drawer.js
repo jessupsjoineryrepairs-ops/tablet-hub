@@ -3,15 +3,16 @@
 // Other parts of the hub can add or replace tiles with window.HubApps.register(id, { title, icon, open }).
 (function () {
   'use strict';
-  var HOME_DEFAULT_URL = { youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', google: 'https://www.google.com', metservice: 'https://www.metservice.com', netflix: 'https://www.netflix.com', maps: 'https://www.google.com/maps' };
-  var PACKAGES = { youtube: 'com.google.android.youtube', spotify: 'com.spotify.music', google: 'com.google.android.googlequicksearchbox', netflix: 'com.netflix.mediaclient', maps: 'com.google.android.apps.mapslite', metservice: 'com.metservice.kryten', family: 'com.google.android.apps.maps' }; // Maps Go (light) first; the hub tries full Maps if that's what is installed
+  var HOME_DEFAULT_URL = { youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', gemini: 'https://gemini.google.com', google: 'https://www.google.com', metservice: 'https://www.metservice.com', netflix: 'https://www.netflix.com', maps: 'https://www.google.com/maps' };
+  var PACKAGES = { youtube: 'com.google.android.youtube', spotify: 'com.spotify.music', gemini: 'com.google.android.apps.bard', google: 'com.google.android.googlequicksearchbox', netflix: 'com.netflix.mediaclient', maps: 'com.google.android.apps.mapslite', metservice: 'com.metservice.kryten', family: 'com.google.android.apps.maps' }; // Maps Go (light) first; the hub tries full Maps if that's what is installed
   var registry = {};
-  var order = ['family', 'youtube', 'spotify', 'google', 'maps', 'metservice', 'netflix', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
+  var order = ['family', 'youtube', 'spotify', 'gemini', 'google', 'maps', 'metservice', 'netflix', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
   var BUILTIN = {
     // Tiles stay inside the hub where they can: YouTube and Music open the hub's own pages, Google and Maps open inside the
     // hub when Google allows it. Netflix (and anything a site won't let be shown in a page) opens the real Android app.
     youtube: { site: 'youtube', title: 'YouTube', icon: '▶', logo: '/youtube.svg', color: '#e53935', open: function () { close(); if (site('youtube')) return; var here = function () { if (!hubPage('youtube')) launch('youtube'); }; if (onTablet()) nativeLaunch('youtube'); else here(); } },
     spotify: { site: 'spotify', title: 'Spotify', icon: '♫', logo: '/spotify.svg', color: '#1db954', open: function () { close(); nativeLaunch('spotify'); } },
+    gemini: { site: 'gemini', title: 'Gemini', icon: '✦', color: '#3b6df0', open: function () { close(); nativeLaunch('gemini'); } },
     google: { site: 'google', title: 'Google', icon: 'G', logo: '/google.svg', color: '#4285f4', open: function () { close(); if (site('google')) return; if (android) frame('Google', 'https://www.google.com/webhp?igu=1'); else nativeLaunch('google'); } },
     maps: { site: 'maps', title: 'Maps', icon: '⌖', logo: '/maps.svg', color: '#34a853', open: function () { mapsInHub(); } },
     metservice: { site: 'metservice', title: 'MetService', icon: '☁', color: '#0072bc', open: function () { launch('metservice'); } },
@@ -29,14 +30,14 @@
   // Chrome on a big tablet calls itself a Linux computer: the hub's own address with a touch screen is the tablet all the same.
   var android = /Android/i.test(navigator.userAgent) || (onTablet() && navigator.maxTouchPoints > 0 && /Linux/i.test(navigator.userAgent));
   var SITES = {
-    youtube: ['YouTube', android ? 'https://m.youtube.com/' : 'https://www.youtube.com/'], spotify: ['Spotify', 'https://open.spotify.com/'], google: ['Google', 'https://www.google.com/'],
+    youtube: ['YouTube', android ? 'https://m.youtube.com/' : 'https://www.youtube.com/'], spotify: ['Spotify', 'https://open.spotify.com/'], gemini: ['Gemini', 'https://gemini.google.com/'], google: ['Google', 'https://www.google.com/'],
     maps: ['Maps', 'https://www.google.com/maps'], metservice: ['MetService', 'https://www.metservice.com/'], netflix: ['Netflix', 'https://www.netflix.com/'],
     family: ['Family map', 'https://www.google.com/maps'],
   };
   // The installed app itself, opened by the Home app (or its Play Store page). False: this isn't the Home app, or an older one.
-  // Spotify's and Netflix's websites won't play in a page on a tablet, so for those it is always the app.
+  // Spotify's and Netflix's websites won't play in a page on a tablet and Gemini needs the microphone, so for those it is always the app.
   function realApp(id, play) {
-    var pkg = PACKAGES[id], how; if (!/^(spotify|netflix)$/.test(id)) return false;
+    var pkg = PACKAGES[id], how; if (!/^(spotify|netflix|gemini)$/.test(id)) return false;
     try { if (!window.HubApp || !window.HubApp.openApp) return false; how = window.HubApp.openApp(pkg, play || ''); } catch (e) { return false; }
     close();
     var name = SITES[id][0];
@@ -94,7 +95,7 @@
     if (homeApp()) setTimeout(function () { (window.HubApp.openApp ? ['youtube'] : ['youtube', 'spotify']).forEach(function (id) { window.HubApp.preloadSite(id, SITES[id][1]); }); }, 12000); // ready before the first tap
   });
   // Android may not let the hub open its installer: the same file through Chrome.
-  var APK = 'Nothing opened? <a href="https://github.com/jessupsjoineryrepairs-ops/tablet-hub/releases/download/phone-app/hub.apk" target="_blank" rel="noopener" style="color:inherit;font-weight:700">Download it in Chrome instead</a>, then open the download.';
+  var APK = 'Nothing opened? <a href="https://github.com/jessupsjoineryrepairs-ops/tablet-hub/releases/download/phone-app/hub-tablet.apk" target="_blank" rel="noopener" style="color:inherit;font-weight:700">Download it in Chrome instead</a>, then open the download.';
   // Still in Chrome on the tablet: a one-off install brings the real thing.
   function offerApp(id, simple) {
     app(SITES[id][0], '<div class="app-center offer"><h2>Get the real ' + SITES[id][0] + ' here</h2><p>While the tablet is pinned to the hub, Android won\'t open other apps. The hub\'s own Home app gets round that: it becomes the tablet\'s home screen, so you don\'t need to pin it. Apps open with one tap, and the Home button always comes back to the hub. You only install it once.</p>' +
@@ -124,7 +125,7 @@
   // Open the real Android app, not a web page. Order: the kiosk browser's own launcher, then the hub (which starts the app
   // from Termux), then an Android link that opens the app or its Play Store page. Only a computer's browser gets the website.
   var PLAY = function (pkg) { return 'https://play.google.com/store/apps/details?id=' + pkg; };
-  var LINKS = { maps: 'www.google.com/maps', youtube: 'www.youtube.com', spotify: 'open.spotify.com', netflix: 'www.netflix.com', google: 'www.google.com', metservice: 'www.metservice.com', family: 'www.google.com/maps' };
+  var LINKS = { maps: 'www.google.com/maps', youtube: 'www.youtube.com', spotify: 'open.spotify.com', gemini: 'gemini.google.com', netflix: 'www.netflix.com', google: 'www.google.com', metservice: 'www.metservice.com', family: 'www.google.com/maps' };
   function intentUrl(id) {
     var pkg = PACKAGES[id];
     return 'intent://' + LINKS[id] + '#Intent;scheme=https;package=' + pkg + ';S.browser_fallback_url=' + encodeURIComponent(PLAY(pkg)) + ';end';

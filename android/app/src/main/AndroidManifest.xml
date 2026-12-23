@@ -10,6 +10,7 @@
         <package android:name="com.spotify.music" />
         <package android:name="com.netflix.mediaclient" />
         <package android:name="com.google.android.youtube" />
+        <package android:name="com.google.android.apps.bard" />
         <package android:name="com.android.vending" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -46,16 +47,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity-alias>
-        <!-- Sends message and call notifications to the hub (only once allowed in Settings → Notification access). -->
-        <service
-            android:name=".NoticeListener"
-            android:label="Home hub messages"
-            android:exported="true"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
         <!-- Home-screen widget with favourite scenes (picked in the hub: Settings → Phone). -->
         <receiver android:name=".SceneWidget" android:exported="true" android:label="Home scenes">
             <intent-filter>

@@ -437,7 +437,7 @@ function snapshotState() {
 const APP_PACKAGES = {
   family: 'com.google.android.apps.maps', // the full Maps app: Maps Go has no location sharing
   maps: ['com.google.android.apps.mapslite', 'com.google.android.apps.maps'], metservice: 'com.metservice.kryten', netflix: 'com.netflix.mediaclient',
-  google: 'com.google.android.googlequicksearchbox', youtube: 'com.google.android.youtube', spotify: 'com.spotify.music',
+  google: 'com.google.android.googlequicksearchbox', youtube: 'com.google.android.youtube', spotify: 'com.spotify.music', gemini: 'com.google.android.apps.bard',
 };
 
 // The websites of those apps: shown inside the hub when the site allows it.
@@ -546,9 +546,9 @@ const server = http.createServer(async (req, res) => {
       // The Home app for this tablet (android/app): the hub full screen, with the real YouTube, Spotify… in a window on top.
       if (req.method === 'GET' || HUBAPP.state === 'working') return send(res, 200, HUBAPP);
       Object.assign(HUBAPP, { state: 'working', message: 'Downloading the Home app…' });
-      const apk = path.join(require('os').homedir(), 'hub.apk');
+      const apk = path.join(require('os').homedir(), 'hub-tablet.apk');
       (async () => {
-        try { await run('curl', ['-L', '-f', '-s', '-o', apk, 'https://github.com/jessupsjoineryrepairs-ops/tablet-hub/releases/download/phone-app/hub.apk'], { timeout: 180000 }); } catch (e) { return Object.assign(HUBAPP, { state: 'failed', message: 'The download failed. Check the Wi-Fi and try again.' }); }
+        try { await run('curl', ['-L', '-f', '-s', '-o', apk, 'https://github.com/jessupsjoineryrepairs-ops/tablet-hub/releases/download/phone-app/hub-tablet.apk'], { timeout: 180000 }); } catch (e) { return Object.assign(HUBAPP, { state: 'failed', message: 'The download failed. Check the Wi-Fi and try again.' }); }
         try {
           await run('termux-open', ['--view', '--content-type', 'application/vnd.android.package-archive', apk], { timeout: 30000 });
           Object.assign(HUBAPP, { state: 'done', message: 'Tap Install on the Android screen that opened. If nothing opened, unpin the hub and try again.' });

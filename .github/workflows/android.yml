@@ -19,11 +19,12 @@ jobs:
             echo "Build attempt $i failed, waiting before retry"; sleep $((i*45))
           done
           exit 1
-      - name: Publish hub.apk
+      - name: Publish the apps
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk hub.apk
+          cp android/app/build/outputs/apk/phone/debug/app-phone-debug.apk hub.apk
+          cp android/app/build/outputs/apk/wall/debug/app-wall-debug.apk hub-tablet.apk
           cp android/keeper/build/outputs/apk/debug/keeper-debug.apk keeper.apk
-          gh release view phone-app >/dev/null 2>&1 || gh release create phone-app --title "Phone app" --notes "Home hub app for Android. Open hub.apk on the phone to install."
-          gh release upload phone-app hub.apk keeper.apk --clobber
+          gh release view phone-app >/dev/null 2>&1 || gh release create phone-app --title "Phone app" --notes "Home hub app for Android. Open hub.apk on the phone to install; hub-tablet.apk is for the wall tablet."
+          gh release upload phone-app hub.apk hub-tablet.apk keeper.apk --clobber

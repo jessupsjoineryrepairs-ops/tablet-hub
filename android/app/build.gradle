@@ -6,8 +6,14 @@ android {
         applicationId 'nz.jessups.hub'
         minSdk 24
         targetSdk 34
-        versionCode 9
-        versionName '1.8'
+        versionCode 10
+        versionName '1.9'
+    }
+    // Two versions of the same app: hub.apk for phones (can pass their messages to the hub) and hub-tablet.apk for the wall (can't, and doesn't ask to).
+    flavorDimensions 'where'
+    productFlavors {
+        phone { dimension 'where' }
+        wall { dimension 'where' }
     }
     signingConfigs {
         // A fixed key (not a secret) so every new build installs over the old one.
