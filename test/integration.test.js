@@ -961,6 +961,10 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.deepStrictEqual(await held(), ['New-1']);
     assert.strictEqual((await act('eero-account', 'pauseClient', { mac: 'da:00:00:00:00:01', paused: false })).status, 403);
     assert.strictEqual((await act('eero-account', 'guardNew', false)).status, 403, 'switching it off needs the PIN');
+    // "Dismiss" needs no PIN: it stays blocked, and isn't asked about again
+    assert.ok((await act('eero-account', 'dismissNew', { macs: ['da:00:00:00:00:01'] })).ok);
+    const quiet = () => j('GET', '/api/state').then((x) => x.devices.find((d) => d.id === 'eero-account').state.clients.filter((c) => c.quiet).map((c) => c.name + c.isNew));
+    assert.deepStrictEqual(await quiet(), ['New-1true']); await look(); assert.deepStrictEqual(await quiet(), ['New-1true']); assert.strictEqual(ec[wasThere].paused, true);
     const tk = (await j('POST', '/api/pin/unlock', { pin: '2468' })).token;
     r = await j('POST', '/api/devices/eero-account/action', { action: 'pauseClient', value: { mac: 'da:00:00:00:00:01', paused: false } }, tk);
     assert.ok(r.ok, r.error);

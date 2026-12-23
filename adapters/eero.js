@@ -201,6 +201,7 @@ async function guardNew(bridge, data, pause) {
   const fresh = data.clients.filter((c) => macKey(c.mac) && !g.known[macKey(c.mac)] && !g.held[macKey(c.mac)]);
   // Let through in the eero app: that counts as allowed.
   for (const c of data.clients) { const m = macKey(c.mac); if (g.held[m] && !c.paused && Date.now() - g.held[m] > 3 * 60000) { delete g.held[m]; g.known[m] = 1; } }
+  for (const m of Object.keys(g.quiet || {})) if (!g.held[m]) delete g.quiet[m];
   for (const m of Object.keys(g.held)) if (!macs.includes(m)) delete g.held[m]; // eero has forgotten it: new again if it comes back
   if (!watching) { for (const c of fresh) g.known[macKey(c.mac)] = 1; g.net = bridge.config.networkId; store.save(); return; }
   // Never the tablet the hub runs on: it would cut itself off from eero. If none of these is known to be it (it may have a Tailscale
@@ -329,7 +330,7 @@ module.exports = {
           mac, name, renamed: !!custom, room: (eeroData().rooms || {})[mac] || '', ip: c.ip, connected: !!c.connected, paused: !!c.paused, private: priv,
           maker: c.manufacturer || '', model: c.model_name || '', type: clientType(c, (eeroData().types || {})[mac], hubKinds), profile: c.profile ? c.profile.name : null,
           lastSeen: c.last_active || null, nickname: c.nickname || '',
-          always: always(mac), isNew: !!guard.held[mac], blockKeys: flagged(c), blockedOther: !c.paused && (flagged(c).length ? 'eero' : (c.profile && profPaused[c.profile.name] ? c.profile.name : inPaused[mac] || '')),
+          always: always(mac), isNew: !!guard.held[mac], quiet: !!(guard.quiet || {})[mac], blockKeys: flagged(c), blockedOther: !c.paused && (flagged(c).length ? 'eero' : (c.profile && profPaused[c.profile.name] ? c.profile.name : inPaused[mac] || '')),
         };
       })).sort((a, b) => (b.connected - a.connected) || a.name.localeCompare(b.name)),
       groups: eeroData().groups,
@@ -403,6 +404,14 @@ module.exports = {
     if (action === 'power' && dev.config.profileUrl) {
       await call('PUT', dev.config.profileUrl, { paused: !value });
       return;
+    }
+    // "Dismiss" on the new-device card: it stays blocked, and no screen asks about it again. Needs no PIN, as nothing is let through.
+    if (action === 'dismissNew') {
+      const g = eeroData().guard || {}; g.quiet = g.quiet || {};
+      for (const m of ((value && value.macs) || []).map(macKey)) if ((g.held || {})[m]) g.quiet[m] = 1;
+      dev.state = Object.assign({}, dev.state, { clients: (dev.state.clients || []).map((c) => (g.quiet[c.mac] ? Object.assign({}, c, { quiet: true }) : c)) });
+      store.save();
+      return { skipRefresh: true };
     }
     if (action === 'pauseClient') {
       if (value.paused && always(value.mac)) throw new Error(KEPT);

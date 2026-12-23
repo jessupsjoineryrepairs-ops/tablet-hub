@@ -98,7 +98,7 @@
   function pinNeeded() { return !!(state.security && state.security.pin) && !unlockToken; }
   function renderPinDots() {
     var d = $('pinDots');
-    d.className = 'pin-dots' + (pinEntry.length ? '' : ' empty');
+    d.className = 'pin-dots' + (pinEntry.length ? '' : ' zero'); // (not "empty": that is the style of an empty page, and its height made the keys jump at the first digit)
     d.innerHTML = new Array(pinEntry.length + 1).join('<span></span>');
   }
   function askPin(why) {
@@ -107,6 +107,7 @@
     pinWait = {};
     pinWait.promise = new Promise(function (resolve, reject) { pinWait.resolve = resolve; pinWait.reject = reject; });
     pinEntry = ''; renderPinDots();
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // no phone keyboard pushing the keys about
     $('pinMsg').textContent = why || 'Settings are locked.'; $('pinMsg').className = 'sub';
     $('pinPad').className = 'sheet pin-sheet';
     return pinWait.promise;
@@ -147,6 +148,13 @@
     var t = unlockToken; unlockToken = null;
     fetch('/api/pin/lock', { method: 'POST', headers: { 'X-Hub-Unlock': t } }).catch(function () {});
   }
+  // On a computer the PIN can be typed too.
+  document.addEventListener('keydown', function (e) {
+    if (!pinWait || $('pinPad').classList.contains('hidden') || e.ctrlKey || e.metaKey || e.altKey) return;
+    var k = /^[0-9]$/.test(e.key) ? e.key : e.key === 'Backspace' ? 'back' : e.key === 'Enter' ? 'ok' : null;
+    if (e.key === 'Escape') endPin(false); else if (k) $('pinPad').querySelector('[data-pin-key="' + k + '"]').click(); else return;
+    e.preventDefault(); e.stopPropagation();
+  }, true);
   $('pinPad').addEventListener('click', function (e) {
     e.stopPropagation(); // don't let the backdrop close other windows
     if (e.target.hasAttribute('data-pin-cancel') || e.target === $('pinPad')) return endPin(false);
@@ -2009,6 +2017,7 @@
   }, 15000);
 
   function render() {
+    heldCards();
     if (state.page === 'home') renderHome();
     else if (state.page === 'rooms') renderRooms();
     else if (state.page === 'cameras') renderWall();
@@ -3052,20 +3061,52 @@
       roomCams.players.forEach(function (p) { var q = p.video.play(); if (q && q.catch) q.catch(function () {}); }); // moving a video pauses it
     }
   }
-  // A card for each new device the hub has just blocked. Ones that were there before this page opened only show in the list.
   function maybeWho(c) { return (c.maybe || []).length ? '. ' + (c.maybe.length === 1 ? 'Probably ' : 'Maybe ') + c.maybe.join(' or ') + ' with a new address' : ''; }
-  var heldSeen = null;
-  function heldCards() {
-    var st = (state.devices['eero-account'] || {}).state; if (!st || !st.held) return;
-    var first = !heldSeen; heldSeen = heldSeen || {};
-    Object.keys(st.held).forEach(function (m) {
-      if (heldSeen[m] === st.held[m]) return;
-      heldSeen[m] = st.held[m];
-      var c = netClients().filter(function (x) { return x.mac === m; })[0];
-      if (!c || (first && Date.now() - st.held[m] > 120000)) return;
-      noticeCard({ key: 'new ' + m, icon: '<path d="' + ICONS.internet + '"/>', title: 'New device blocked', sub: 'Your Wi-Fi', text: c.name + maybeWho(c), hint: 'Tap to allow it (needs the PIN) or swipe away', tap: function (card) { card.gone(); netInfoOpen(m); } });
-    });
+  // New devices the hub has blocked: one card on the home page, however many there are, and it stays until each has been allowed (with the
+  // PIN) or dismissed (it stays blocked). Answered on one screen, it goes from all of them.
+  var newAt = 0, newBusy = {}, newKey = '', heldSeen = null;
+  function newOnes() {
+    var held = ((state.devices['eero-account'] || {}).state || {}).held || {};
+    return netClients().filter(function (c) { return c.isNew && !c.quiet && !newBusy[c.mac]; }).sort(function (a, b) { return (held[b.mac] || 0) - (held[a.mac] || 0) || (a.mac < b.mac ? -1 : 1); });
   }
+  function heldCards() {
+    var list = newOnes(), el = $('newDev'), n = list.length;
+    // Turned up while another page is showing: a short notice there, and the card is waiting on the home page.
+    var first = !heldSeen; heldSeen = heldSeen || {};
+    list.forEach(function (c) {
+      if (heldSeen[c.mac]) return; heldSeen[c.mac] = 1;
+      if (first) return;
+      if (state.page === 'home') { try { chirp('message'); } catch (e) {} newAt = 0; }
+      else noticeCard({ key: 'newdev', icon: '<path d="' + ICONS.internet + '"/>', title: 'New device blocked', sub: 'Your Wi-Fi', text: c.name + maybeWho(c), hint: 'Tap to allow or dismiss it', tap: function (card) { card.gone(); go('home'); } });
+    });
+    if (newAt >= n) newAt = 0;
+    var c = list[newAt], key = n && state.page === 'home' ? [n, newAt, c.mac, c.name, c.maker, maybeWho(c)].join('|') : '';
+    if (key === newKey) return;
+    newKey = key;
+    el.className = 'newdev' + (key ? '' : ' hidden');
+    if (!key) { el.innerHTML = ''; return; }
+    el.innerHTML = '<div class="nd-top"><span class="nt-ic"><svg viewBox="0 0 24 24"><path d="' + ICONS.internet + '"/></svg></span><div class="nd-txt"><small>' + (n > 1 ? n + ' new devices blocked' : 'New device blocked') + '</small><b>' + esc(c.name) + '</b>' +
+      '<span>' + esc(maybeWho(c).slice(2) || c.maker || 'Wants to use your Wi-Fi') + '</span></div>' +
+      (n > 1 ? '<div class="nd-nav"><button data-nd="prev" aria-label="Previous">‹</button><i>' + (newAt + 1) + ' of ' + n + '</i><button data-nd="next" aria-label="Next">›</button></div>' : '') + '</div>' +
+      '<div class="nd-btns">' + (n > 1 ? '<button class="btn" data-nd="all">Dismiss all</button>' : '') + '<button class="btn" data-nd="no">Dismiss</button><button class="btn primary" data-nd="yes">Allow</button></div>';
+    el.setAttribute('data-mac', c.mac);
+  }
+  $('newDev').addEventListener('click', function (e) {
+    e.stopPropagation();
+    var b = e.target.closest('[data-nd]'); if (!b) return;
+    var k = b.getAttribute('data-nd'), list = newOnes(), n = list.length, mac = $('newDev').getAttribute('data-mac');
+    if (k === 'next' || k === 'prev') { newAt = (newAt + (k === 'next' ? 1 : n - 1)) % Math.max(1, n); return heldCards(); }
+    var c = list.filter(function (x) { return x.mac === mac; })[0]; if (!c) return heldCards();
+    if (k === 'yes') {
+      // It stays up while the PIN is typed, and if the PIN isn't given.
+      b.disabled = true; b.textContent = 'Allowing…';
+      return act('eero-account', 'pauseClient', { mac: mac, others: c.others || [], paused: false }).then(function () { newBusy[mac] = 1; toast(c.name + ' is allowed.'); heldCards(); setTimeout(function () { delete newBusy[mac]; heldCards(); }, 90000); }, function () { newKey = ''; heldCards(); });
+    }
+    var macs = k === 'all' ? list.map(function (x) { return x.mac; }) : [mac];
+    macs.forEach(function (m) { newBusy[m] = 1; }); heldCards(); // gone at once
+    act('eero-account', 'dismissNew', { macs: macs }).then(function () { toast((macs.length > 1 ? 'They stay' : c.name + ' stays') + ' blocked. To allow later: Internet.'); }, function () {})
+      .then(function () { macs.forEach(function (m) { delete newBusy[m]; }); heldCards(); });
+  });
   // The Internet page also lists every device on the Wi-Fi that is online (or blocked), each with a Block / Unblock button.
   function isBlocked(c) { return !!(c.paused || c.blockedOther); }
   // Devices under fixed headings, everything showing: Phones, Computers, Tablets… and Other last. Blocked ones first, then online ones.
