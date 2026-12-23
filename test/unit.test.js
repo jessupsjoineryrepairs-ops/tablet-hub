@@ -609,3 +609,11 @@ test('the doorbell gets a video slot even when the tablet is full, and reuses on
   } finally { l.close(); }
   assert.ok(require('../core/chimes').wav('d', 0).length > 50000, 'the chime the hub plays itself');
 });
+
+test('a timer ends on its second, not at the next look', async () => {
+  const { Timers } = require('../core/timers'), t = new Timers();
+  t.start(); await new Promise((r) => setTimeout(r, 550));
+  const x = t.add(1, ''), late = await new Promise((r) => t.once('done', () => r(Date.now() - x.endsAt)));
+  clearInterval(t.tick); clearTimeout(t.next);
+  assert.ok(late >= 0 && late < 250, 'late by ' + late + ' ms');
+});

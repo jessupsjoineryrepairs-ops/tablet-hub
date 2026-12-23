@@ -64,12 +64,12 @@ async function mediaPlayerPlaying() {
   return /playing/i.test(r.out) && !/not playing|no track/i.test(r.out);
 }
 
-async function playOnce(kind, i, words, vol) {
+async function playOnce(kind, i, words, vol, quiet) { // quiet: a screen is making the sound already, so don't talk over it
   const tried = [];
   report.at = Date.now(); report.tried = tried; report.played = null;
-  try { return await playOnce2(kind, i, tried, words || 'Your timer is done', vol); } finally { saveReport(); }
+  try { return await playOnce2(kind, i, tried, words || 'Your timer is done', vol, quiet); } finally { saveReport(); }
 }
-async function playOnce2(kind, i, tried, words, vol) {
+async function playOnce2(kind, i, tried, words, vol, quiet) {
   const file = wavFile(kind, i, vol);
   const log = (what, ok, extra) => tried.push({ what, ok, extra: extra || undefined });
   if (await have('play-audio')) {
@@ -83,7 +83,7 @@ async function playOnce2(kind, i, tried, words, vol) {
     if (ok) { report.played = 'termux-media-player'; return true; }
   } else log('termux-media-player', false, 'not installed (pkg install termux-api)');
   // Last resort: say it out loud through Termux:API so a finished timer is never silent.
-  if (await have('termux-tts-speak')) {
+  if (!quiet && await have('termux-tts-speak')) {
     const r = await sh('termux-tts-speak "' + words + '"', 6000);
     log('termux-tts-speak', r.ok);
     if (r.ok) { report.played = 'termux-tts-speak'; return true; }
@@ -92,17 +92,23 @@ async function playOnce2(kind, i, tried, words, vol) {
   return false;
 }
 
+let turn = 0;
 function stop() {
-  clearInterval(ringTimer); ringTimer = null; count = 0;
+  turn++; clearInterval(ringTimer); ringTimer = null; count = 0;
+  kill();
+}
+function kill() {
   if (child) { try { child.kill(); } catch (e) {} child = null; }
   execFile('sh', ['-c', 'command -v termux-media-player >/dev/null && termux-media-player stop'], { timeout: 3000 }, () => {});
 }
 
 // A timer finished: play the chime now and repeat it until stopped (or two minutes). Resolves true if the hub is making the sound.
-async function ring(kind, i, vol) {
+async function ring(kind, i, vol, quiet) {
   stop();
   if (vol === 0) return true; // turned right down: silent on purpose
-  if (!(await playOnce(kind, i, null, vol))) return false;
+  const mine = ++turn, ok = await playOnce(kind, i, null, vol, quiet);
+  if (mine !== turn) { if (ok) kill(); return ok; } // stopped while it was still starting
+  if (!ok) return false;
   count = 1;
   ringTimer = setInterval(() => {
     if (++count > 5) return stop(); // about 30 seconds, then it stops on its own
@@ -110,6 +116,11 @@ async function ring(kind, i, vol) {
   }, 6500);
   return true;
 }
+
+// Does the hub's own sound work on this tablet? Known from the last time, or because its player is there. Finding out takes up to ten
+// seconds when Android doesn't let Termux play in the background, and a finished timer can't wait for that.
+let player = false;
+function works() { return player || /^(play-audio|termux-media-player)$/.test(report.played || ''); }
 
 // Someone pressed the doorbell: ding dong for ten seconds (stop() ends it sooner).
 function doorbell(vol) { return playOnce('d', 0, 'Someone is at the door', vol); }
@@ -124,9 +135,11 @@ function pick() {
 function prepare() {
   if (!IS_TERMUX) return;
   setTimeout(() => { try { wavFile('d', 0); } catch (e) { /* made when it rings */ } }, 20000).unref();
-  setTimeout(async () => { if (!(await have('play-audio'))) installPlayer(); }, 5 * 60000).unref();
+  const look = async () => { player = await have('play-audio'); return player; };
+  look().catch(() => {});
+  setTimeout(async () => { if (!(await look())) installPlayer(); }, 5 * 60000).unref();
 }
 
 function status() { return Object.assign({ termux: IS_TERMUX, freeMB: Math.round(freeMB()), hubUpSince: new Date(BOOT).toISOString() }, report); }
 
-module.exports = { ring, doorbell, stop, pick, prepare, status };
+module.exports = { works, ring, doorbell, stop, pick, prepare, status };

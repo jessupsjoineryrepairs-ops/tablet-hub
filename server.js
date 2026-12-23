@@ -275,13 +275,15 @@ media.on('show', (page, extra) => broadcast('mediaShow', Object.assign({ page },
 timers.on('change', (l) => broadcast('timers', l));
 const hubSound = require('./core/hubsound');
 hubSound.prepare();
-timers.on('done', async (t) => {
-  // The hub plays the chime itself (no touch needed); the screen only plays its own if the hub couldn't.
-  const c = hubSound.pick();
-  let hub = false;
-  try { hub = await hubSound.ring(c.kind, c.i, loud('timer')); } catch (e) { console.error('[timer sound] ' + e.message); }
-  broadcast('timerDone', Object.assign({}, t, { hubSound: hub, chime: c.kind + c.i }));
-});
+// Something finished: the screens hear it at once. When the hub's own sound is known to work it makes the sound; otherwise the screens
+// start theirs straight away and the hub tries too, taking over if it turns out it can.
+async function ringOut(t, c, play) {
+  const sure = hubSound.works();
+  broadcast('timerDone', Object.assign({}, t, { hubSound: sure, chime: c.kind + c.i }));
+  const ok = await play(!sure && clients.size > 0);
+  if (ok !== sure) broadcast('timerSound', { id: t.id, hub: ok });
+}
+timers.on('done', (t) => { const c = hubSound.pick(); ringOut(t, c, (quiet) => hubSound.ring(c.kind, c.i, loud('timer'), quiet).catch((e) => { console.error('[timer sound] ' + e.message); return false; })); });
 timers.on('action', async (t) => {
   let failed = 0;
   for (const st of (t.action.steps || [])) {
@@ -300,10 +302,10 @@ reminders.on('due', async (r) => {
   console.log('[reminders] ' + (r.alarm ? 'alarm' : 'reminder') + ' ' + r.when);
   if (!r.alarm) return broadcast('actionDone', { label: 'Reminder', said: (r.late ? 'You missed a reminder: ' : 'Here\'s your reminder: ') + r.text + '.', remind: r.text });
   hush(); rings(5 * 60000);
-  const c = hubSound.pick(), play = () => hubSound.ring(c.kind, c.i, loud('timer')).catch(() => false);
-  alarmTimer = setInterval(play, 33000);
-  const hub = await play(), now = new Date();
-  broadcast('timerDone', { id: r.id, alarm: true, label: r.text || '', said: 'It\'s ' + require('./core/reminders').clock(String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0')) + (r.text ? ': ' + r.text : '') + '.', hubSound: hub, chime: c.kind + c.i });
+  const c = hubSound.pick(), play = (quiet) => hubSound.ring(c.kind, c.i, loud('timer'), quiet).catch(() => false);
+  alarmTimer = setInterval(() => play(!hubSound.works() && clients.size > 0), 33000);
+  const now = new Date();
+  ringOut({ id: r.id, alarm: true, label: r.text || '', said: 'It\'s ' + require('./core/reminders').clock(String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0')) + (r.text ? ': ' + r.text : '') + '.' }, c, play);
 });
 voice.on('settings', (v) => broadcast('voiceSettings', v));
 

@@ -2122,6 +2122,9 @@
   }
   $('timerDock').addEventListener('click', timerTap);
   $('timerFull').addEventListener('click', timerTap);
+  function timerChimed() { try { return !!window.fully || chimeCtx().state === 'running'; } catch (e) { return false; } }
+  // Who makes the sound turned out differently: the hub has it after all, or it couldn't.
+  function timerSound(m) { if (!timerAlert || timerAlert.id !== m.id || timerAlert.hubSound === m.hub) return; timerAlert.hubSound = m.hub; if (!m.hub && timerAlert.ring) timerAlert.ring(); }
   function timerRang(t) {
     timerAlert = t;
     wakeUp();
@@ -2137,8 +2140,11 @@
       try { if (window.fully && typeof fully.playSound === 'function') { fully.playSound(location.origin + pick.url); return true; } } catch (e) {}
       return timerChime(pick);
     };
+    t.ring = ring;
     var ok = ring(); timerRing = setInterval(ring, 5200);
-    if (!t.hubSound) api('POST', '/api/timers/ring', {}).catch(function () {}); // the hub missed it: ask it to play now
+    if (!t.hubSound) setTimeout(function () { // this screen isn't allowed to make a sound yet: the hub says it out loud if it can
+      if (timerAlert === t && !t.hubSound && !timerChimed()) api('POST', '/api/timers/ring', {}).catch(function () {});
+    }, 6000);
     ringBlocked = !ok ? pick : null;
     setTimeout(function () { if (timerAlert === t) stopTimerRing(); }, t.alarm ? 300000 : 30000); // gone by itself after 30 seconds, an alarm after five minutes
   }
@@ -2154,7 +2160,7 @@
     var c = Object.assign({}, list[i]); c.url = '/api/chime/' + (xmas ? 'x' : 'p') + i + '.wav';
     return c;
   }
-  function audioCtx() {
+  function chimeCtx() {
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     if (!chirp.ctx) chirp.ctx = new AC();
@@ -2163,12 +2169,12 @@
   // Browsers only let a page make sound after a touch: the first touch unlocks it for everything after.
   ['touchstart', 'mousedown', 'keydown'].forEach(function (ev) {
     document.addEventListener(ev, function unlock() {
-      try { var c = audioCtx(); if (c && c.state === 'suspended') c.resume(); } catch (e) {}
+      try { var c = chimeCtx(); if (c && c.state === 'suspended') c.resume(); } catch (e) {}
     }, { passive: true });
   });
   function timerChime(ch) {
     try {
-      var c = audioCtx();
+      var c = chimeCtx();
       if (!c) return false;
       if (c.state === 'suspended') c.resume();
       ch = ch || nextChime();
@@ -5656,6 +5662,7 @@
     on(es, 'hello', function (h) { if (state.build && h.build && h.build !== state.build) safeReload(); else if (state.build) load(); });
     on(es, 'timers', function (l) { state.timers = l; renderTimers(); });
     on(es, 'timerDone', timerRang);
+    on(es, 'timerSound', timerSound);
     on(es, 'timerStop', function () { if (timerAlert) { clearInterval(timerRing); timerRing = null; timerAlert = null; ringBlocked = null; $('timerDone').className = 'timer-done hidden'; } });
     on(es, 'reminders', function (l) { state.reminders = l; });
     on(es, 'announce', function (a) { wakeUp(); chirp('message'); noticeCard({ key: 'announce', quiet: true, icon: '<path d="M3 10v4h4l5 5V5L7 10zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>', title: 'Announcement', text: a.text, tap: function (card) { card.gone(); } }); speak(a.text); });
