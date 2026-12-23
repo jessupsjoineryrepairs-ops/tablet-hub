@@ -654,6 +654,20 @@ const adapter = module.exports = {
     return { url: url.replace(/^rtsp:\/\//i, 'rtsps://') };
   },
 
+  // Tell a camera that sends nothing to stop whatever it is doing, then give it a moment. A camera still busy with an earlier viewing
+  // gives an address but no picture. Never throws.
+  async liveReset(dev) {
+    const a = arloData(), c = dev.config || {}, to = c.parentId || c.deviceId;
+    if (!to || !a.token) return;
+    try {
+      await api('POST', '/hmsweb/users/devices/notify/' + to, {
+        action: 'set', resource: 'cameras/' + c.deviceId, publishResponse: true, properties: { activityState: 'idle' },
+        to, from: a.userId + '_web', transId: 'web!' + crypto.randomBytes(4).toString('hex') + '!' + Date.now(),
+      }, { xcloudId: c.xCloudId || '' });
+      await sleep(Number(process.env.HUB_ARLO_REST_MS || 2000));
+    } catch (e) { log('[arlo] ' + (dev.name || c.deviceId) + ' would not let go: ' + e.message); }
+  },
+
   // Latest picture from Arlo's cloud (cached until Arlo gives a new link).
   async snapshot(dev) {
     const img = images.get(dev.id);

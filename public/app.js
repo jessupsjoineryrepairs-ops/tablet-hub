@@ -3386,7 +3386,7 @@
       if (stopped) return clearInterval(watch);
       var l = state.live && state.live[id] && state.live[id][q];
       if (l && l.state === 'error' && l.error) say('error', l.error);
-      else if (Date.now() - began > 45000 && video.paused) say('error', 'No video yet. ' + (l && l.error ? l.error : 'The camera or Arlo is not answering. It will keep trying.'));
+      else if (Date.now() - began > 45000 && video.paused) say('error', 'No video yet. ' + (l && (l.error || l.last) || (l && l.step === 'waiting' ? 'The camera hasn\'t sent a picture. The hub keeps trying.' : 'Arlo or the camera is not answering. The hub keeps trying.')));
     }, 2000);
     start();
     // Step aside for a full-size picture: let go of the tablet's video decoder, keep the last picture showing, and keep the hub's stream warm.
