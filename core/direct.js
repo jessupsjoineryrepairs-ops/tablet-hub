@@ -1,0 +1,100 @@
+'use strict';
+// Live video with next to no delay, for one camera at full size: ffmpeg passes each picture on as it arrives (fragmented MP4 on its
+// output, nothing written to disk) and the browser plays it as it comes. Several screens share one connection to the camera.
+
+const { spawn } = require('child_process');
+
+// The top-level MP4 boxes that are complete so far, and what's left over.
+function boxes(buf) {
+  const out = [];
+  let i = 0;
+  while (i + 8 <= buf.length) {
+    const n = buf.readUInt32BE(i);
+    if (n < 8) throw new Error('Not a video stream');
+    if (i + n > buf.length) break;
+    out.push({ type: buf.toString('latin1', i + 4, i + 8), data: buf.subarray(i, i + n) });
+    i += n;
+  }
+  return { out, rest: buf.subarray(i) };
+}
+// A full picture (H.264 type 5) in this mdat? A screen that joins must begin at one.
+function isKey(mdat) {
+  let i = 8;
+  while (i + 5 <= mdat.length) { if ((mdat[i + 4] & 31) === 5) return true; i += 4 + mdat.readUInt32BE(i); }
+  return false;
+}
+// "avc1.4d0028", from the header; null if it isn't H.264.
+function codecOf(moov) {
+  const i = moov.indexOf('avcC');
+  return i < 0 ? null : 'avc1.' + moov.toString('hex', i + 5, i + 8);
+}
+
+class Direct {
+  constructor(opts) { this.idleMs = opts && opts.idleMs != null ? opts.idleMs : 4000; this.feeds = new Map(); }
+
+  // Send a camera to a browser. Rejects (nothing sent yet) if it doesn't start.
+  async serve(key, source, req, res) {
+    let f = this.feeds.get(key);
+    if (!f) { f = { key, init: [], gop: [], codec: null, viewers: new Set(), waiting: [], rest: Buffer.alloc(0), moof: null }; this.feeds.set(key, f); this._start(f, source); }
+    clearTimeout(f.idle);
+    f.pending = (f.pending || 0) + 1;
+    try { if (!f.codec) await new Promise((ok, no) => f.waiting.push({ ok, no })); }
+    finally { f.pending--; if (!f.viewers.size && !f.pending) this._idle(f); }
+    if (res.destroyed) return;
+    clearTimeout(f.idle);
+    res.writeHead(200, { 'Content-Type': 'video/mp4', 'X-Codec': f.codec, 'Cache-Control': 'no-store' });
+    if (res.socket) res.socket.setNoDelay(true);
+    for (const b of f.init.concat(f.gop)) res.write(b);
+    f.viewers.add(res);
+    res.on('close', () => { f.viewers.delete(res); if (!f.viewers.size && !f.pending) this._idle(f); });
+  }
+  _idle(f) { clearTimeout(f.idle); f.idle = setTimeout(() => this._end(f, new Error('Nobody is watching')), this.idleMs); }
+
+  async _start(f, source) {
+    let src;
+    try { src = await source(); } catch (e) { return this._end(f, e); }
+    if (f.ended) return;
+    const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-fflags', 'nobuffer', '-flags', 'low_delay', '-rtsp_transport', 'tcp', '-timeout', '10000000', '-analyzeduration', '500000', '-probesize', '500000',
+      '-i', src.url, '-map', '0:v:0', '-c:v', 'copy', '-an', '-f', 'mp4', '-movflags', 'empty_moov+default_base_moof+frag_every_frame', '-flush_packets', '1', 'pipe:1'];
+    let err = '';
+    const proc = f.proc = spawn(process.env.HUB_FFMPEG || 'ffmpeg', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    proc.stderr.on('data', (d) => { err = (err + d).slice(-600); });
+    proc.on('error', (e) => this._end(f, e.code === 'ENOENT' ? new Error('ffmpeg is not installed. In Termux run: pkg install ffmpeg') : e));
+    proc.on('close', () => this._end(f, new Error(require('./live').refused(err) ? 'Wrong camera username or password' : 'The camera stopped sending video')));
+    f.late = setTimeout(() => this._end(f, new Error('The camera is slow to start')), 12000);
+    proc.stdout.on('data', (d) => { try { this._take(f, d); } catch (e) { this._end(f, e); } });
+  }
+  _take(f, d) {
+    const r = boxes(f.rest.length ? Buffer.concat([f.rest, d]) : d);
+    f.rest = r.rest;
+    for (const b of r.out) {
+      if (b.type === 'ftyp') f.init.push(b.data);
+      else if (b.type === 'moov') {
+        const codec = codecOf(b.data);
+        if (!codec) return this._end(f, new Error('This picture is H.265, which the tablet can\'t play straight through'));
+        f.init.push(b.data); f.found = codec;
+      } else if (b.type === 'moof') f.moof = b.data;
+      else if (b.type === 'mdat' && f.moof) {
+        const piece = Buffer.concat([f.moof, b.data]); f.moof = null;
+        if (isKey(b.data)) f.gop = [];
+        else if (!f.gop.length) continue; // nothing to show before the first full picture
+        f.gop.push(piece);
+        if (f.gop.length > 600) f.gop = f.gop.slice(0, 1); // a camera that hardly ever sends one: don't collect for ever
+        if (!f.codec) { f.codec = f.found; clearTimeout(f.late); for (const w of f.waiting.splice(0)) w.ok(); }
+        for (const v of f.viewers) { if (v.writableLength > 6e6) v.destroy(); else v.write(piece); } // a screen that can't keep up starts afresh
+      }
+    }
+  }
+  _end(f, e) {
+    if (f.ended) return;
+    f.ended = true;
+    clearTimeout(f.idle); clearTimeout(f.late);
+    if (this.feeds.get(f.key) === f) this.feeds.delete(f.key);
+    if (f.proc) { try { f.proc.kill('SIGKILL'); } catch (er) { /* gone */ } }
+    for (const w of f.waiting.splice(0)) w.no(e);
+    for (const v of f.viewers) v.end();
+  }
+  close() { for (const f of [...this.feeds.values()]) this._end(f, new Error('Stopping')); }
+}
+
+module.exports = { Direct, boxes, isKey, codecOf };

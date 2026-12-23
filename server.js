@@ -868,7 +868,11 @@ const server = http.createServer(async (req, res) => {
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
 
-    // ---- Live video (HLS made by core/live.js) ----
+    // ---- Live video (HLS made by core/live.js), or straight through ----
+    m = /^\/live\/([^/]+)\/(sub|main)\/direct$/.exec(p);
+    if (m && req.method === 'GET') {
+      try { return await live.serveDirect(decodeURIComponent(m[1]), m[2], req, res); } catch (e) { return res.headersSent ? res.end() : send(res, 503, { error: e.message }); }
+    }
     m = /^\/live\/([^/]+)\/(sub|main)\/(index\.m3u8|seg\d+\.ts)$/.exec(p);
     if (m && req.method === 'GET') {
       const id = decodeURIComponent(m[1]);

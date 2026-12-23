@@ -25,12 +25,17 @@ async function ask(url, body, who) {
 }
 const DEV = 'xmlns="http://www.onvif.org/ver10/device/wsdl"', MEDIA = 'xmlns="http://www.onvif.org/ver10/media/wsdl"', PTZ = 'xmlns="http://www.onvif.org/ver20/ptz/wsdl"';
 
+const clocks = new Map(); // camera -> how far off its clock is: asked once an hour, so an arrow doesn't wait for it
 async function login(base, user, pass) {
+  const host = new URL(base).host, known = clocks.get(host);
+  if (known && Date.now() - known.at < 3600000) return { user, pass, skew: known.skew };
   const xml = await ask(base, '<GetSystemDateAndTime ' + DEV + '/>').catch(() => '');
   const utc = (/<[\w-]*:?UTCDateTime>([\s\S]*?)<\/[\w-]*:?UTCDateTime>/.exec(xml) || [])[1] || '';
   const n = (k) => Number((new RegExp('<[\\w-]*:?' + k + '>(\\d+)<').exec(utc) || [])[1]);
   const at = Date.UTC(n('Year'), n('Month') - 1, n('Day'), n('Hour'), n('Minute'), n('Second'));
-  return { user, pass, skew: at > 0 ? at - Date.now() : 0 };
+  const skew = at > 0 ? at - Date.now() : 0;
+  if (at > 0) clocks.set(host, { skew, at: Date.now() });
+  return { user, pass, skew };
 }
 
 // Can this camera turn? Returns { url, token } to steer it with, or null if it says it can't. Throws if it doesn't answer.
@@ -53,6 +58,10 @@ async function find(ip, user, pass, port) {
 
 // x: -1 left … 1 right, y: -1 down … 1 up. Both 0: stop.
 async function move(turn, user, pass, x, y) {
+  try { return await moveOnce(turn, user, pass, x, y); }
+  catch (e) { if (!e.refused || !clocks.delete(new URL(turn.url).host)) throw e; return moveOnce(turn, user, pass, x, y); } // its clock was changed: ask again
+}
+async function moveOnce(turn, user, pass, x, y) {
   const who = await login(turn.url, user, pass), tok = '<ProfileToken>' + esc(turn.token) + '</ProfileToken>';
   const v = (k) => '<PanTilt x="' + (x * k).toFixed(2) + '" y="' + (y * k).toFixed(2) + '" xmlns="http://www.onvif.org/ver10/schema"/>';
   if (!x && !y) return ask(turn.url, '<Stop ' + PTZ + '>' + tok + '<PanTilt>true</PanTilt><Zoom>false</Zoom></Stop>', who);
