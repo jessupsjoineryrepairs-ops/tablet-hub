@@ -251,7 +251,7 @@ main tablet does all the work, so it must be on. The exact address is in the hub
 - **Rooms:** the buttons follow your room list (Settings ⚙ → Devices → Rooms). Put a device in a room with its
   right-hand button → *Name and room*. Devices without a room are under **No room yet**.
 - **Moving widgets:** hold a widget on the home screen for half a second, drag it anywhere and let go: it stays there, and the
-  others don't move. Settings ⚙ → Home screen → Widgets → **Put them back in rows** undoes it. (On a phone they stay in rows.)
+  others don't move. Settings ⚙ → Widgets → **Put them back in rows** undoes it. (On a phone they stay in rows.)
 - **Night mode:** Settings ⚙ → Home screen → Night mode and look: when night starts and ends, and how dark the screen goes (on by
   default, 10 pm to 7 am). Touch the screen to wake it; it dims again 2 minutes after the last touch. **See how it looks** shows
   it for ten seconds.
@@ -369,16 +369,16 @@ Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on
 ## Scenes and schedules
 
 - **Scenes** set several devices at once ("Movie night": Twinkly on a snowfall effect, lamp at 30%, heat pump on heat 21°).
-  Settings ⚙ → Devices → **Scenes and schedules** → **New scene**. Set the devices the way you
+  Settings ⚙ → **Scenes and schedules** → **New scene**. Set the devices the way you
   want them first, tick them, then **Save how they are now**. Effects, colours, brightness and heat pump settings
   are all remembered. Scenes appear as buttons under the clock on the home page.
 - **Schedules** run a scene, or switch one device on or off, at a time on chosen days. With no days ticked it runs
   once. Schedules run on the tablet, so it has to be on (it's on the wall, so it is).
-- Schedules for the heat pump can set its mode, temperature and fan as well (Settings ⚙ → Devices → Scenes and schedules → New schedule).
+- Schedules for the heat pump can set its mode, temperature and fan as well (Settings ⚙ → Scenes and schedules → New schedule).
 
 ## Automations: "when this happens, do that"
 
-Settings ⚙ → Devices → **Automations**. Give it a name, choose what starts it (*the doorbell rings*, *a camera sees motion*, *a device
+Settings ⚙ → **Automations**. Give it a name, choose what starts it (*the doorbell rings*, *a camera sees motion*, *a device
 turns on*, *a device turns off*) and what it does (*turn on*, *turn off*, *pause* a TV or speaker, or *run a scene*; add more
 steps with **+ Another step**). Tick *Only at night* to limit it to the night dimming hours. **Try it** runs the steps
 straight away. Each automation runs at most once a minute. Example: when the doorbell rings, turn on the porch light and

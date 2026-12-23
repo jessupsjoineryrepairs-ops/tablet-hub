@@ -1946,7 +1946,7 @@ body:has(#tcamOn:not(.hidden)) .notice-cards { top: 84px; }
 .conn details.how > summary > small.warn { color: #ff9f43; }
 .conn details.how > .how-body { padding: 0 0 18px 22px; }
 .tab-dot { display: inline-block; width: 9px; height: 9px; border-radius: 5px; background: #ff9f43; margin-left: 6px; }
-@media (max-width: 700px) { #settings #setTabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; overflow: visible; margin: 0; padding: 0 0 10px; } #settings #setTabs button { text-align: center; padding: 12px 4px; } }
+@media (max-width: 700px) { #settings #setTabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; overflow: visible; margin: 0; padding: 0 0 10px; } #settings #setTabs button { text-align: center; padding: 8px 4px; min-height: 46px; white-space: normal; line-height: 1.2; } }
 
 /* Drawn icons (public/art.js) and widget shapes. A drawn shape is a picture behind the text, so its glow and edge follow the outline. */
 .wdg .wi .art { display: block; width: 1.25em; height: 1.25em; } .wdg.m:not(.shp) .wi .art { width: 1.05em; height: 1.05em; } .wl .art { width: 1.6em; height: 1.6em; vertical-align: -.45em; margin-right: 4px; }
@@ -1976,7 +1976,7 @@ body:has(#tcamOn:not(.hidden)) .notice-cards { top: 84px; }
 .wpop .dimr, .lq-all .dimr { margin: 12px 0 14px; } .wpop .dimr em, .lights .dimr em { color: #dfe3ff; }
 .wpop .dimr input[type=range], .lq-all .dimr input[type=range] { height: 44px; } .wpop .dimr input[type=range]::-webkit-slider-runnable-track, .lq-all .dimr input[type=range]::-webkit-slider-runnable-track { height: 16px; border-radius: 8px; } .wpop .dimr input[type=range]::-webkit-slider-thumb, .lq-all .dimr input[type=range]::-webkit-slider-thumb { width: 32px; height: 32px; border-radius: 16px; margin-top: -8px; }
 .lq-btns { display: flex; gap: 10px; margin-top: 10px; } .lq-btns button { flex: 1; height: 54px; border: 0; border-radius: 16px; background: rgba(255,255,255,.12); color: #fff; font: inherit; font-size: 18px; font-weight: 700; } .lq-btns button.sel { background: linear-gradient(135deg, #8f7fff, #6d5ef0); }
-.lights-card { position: absolute; right: 0; top: 0; bottom: 0; width: 400px; max-width: 92vw; box-sizing: border-box; display: flex; flex-direction: column; padding: calc(14px + var(--sat, 0px)) 0 0; background: linear-gradient(180deg, #17174a, #0c1036); color: #fff; box-shadow: var(--shadow-lg); animation: lightsIn .2s ease-out; }
+.lights-card { position: absolute; right: 0; top: 0; bottom: 0; width: max(400px, min(780px, 64vw)); max-width: 92vw; box-sizing: border-box; display: flex; flex-direction: column; padding: calc(14px + var(--sat, 0px)) 0 0; background: linear-gradient(180deg, #17174a, #0c1036); color: #fff; box-shadow: var(--shadow-lg); animation: lightsIn .2s ease-out; }
 @keyframes lightsIn { from { transform: translateX(100%); } to { transform: none; } }
 .lights-top { display: flex; justify-content: space-between; align-items: center; padding: 0 18px 8px 20px; } .lights-top b { font-size: 24px; } .lights-top button { width: 46px; height: 46px; border: 0; border-radius: 23px; background: rgba(255,255,255,.12); color: #fff; font-size: 18px; }
 #lightsBody { flex: 1; min-height: 0; overflow-y: auto; padding: 0 18px calc(20px + var(--sab, 0px)); }
