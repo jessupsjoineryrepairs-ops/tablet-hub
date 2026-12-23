@@ -184,7 +184,7 @@
       // Not running in Termux (or Android refused): ask the browser to open the app, or the Play Store if it's missing.
       try {
         if (window.fully && fully.startApplication) return fully.startApplication(PK[id]);
-        location.href = 'intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=' + PK[id] + ';end';
+        window.top.location.href = 'intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=' + PK[id] + ';end';
       } catch (x) { U.toast(e.message, true); }
     });
   }

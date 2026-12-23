@@ -181,6 +181,7 @@
   });
   function act(id, action, value) {
     var d = state.devices[id];
+    if (action === 'power' || action === 'toggle') slideDrop(id);
     // Show the change straight away; the server confirms a moment later.
     // (Not for a locked internet group: it waits for the PIN.)
     var flipped = d && action === 'toggle' && !(d.kind === 'internet' && state.security && state.security.pin);
@@ -226,13 +227,13 @@
         return '<button style="background:' + c + ';--c:' + c + '" data-act="color" data-val="' + c + '" aria-label="' + c + '"></button>';
       }).join('') + '</div>';
   }
-  function wheelSet(root, h, sat, send) {
+  function wheelSet(root, h, sat, send, id) {
     var hex = hsHex(h, sat), kp = knobPos(h, sat), k = root.querySelector('.cknob');
     if (k) { k.style.left = kp[0] + '%'; k.style.top = kp[1] + '%'; k.style.background = hex; }
     var hi = root.querySelector('[data-hs="h"]'), si = root.querySelector('[data-hs="s"]');
     if (hi && document.activeElement !== hi) hi.value = Math.round(h);
     if (si) { if (document.activeElement !== si) si.value = Math.round(sat * 100); si.style.setProperty('--c', hsHex(h, 1)); }
-    if (send) slideSend(state.openId, 'color', hex);
+    if (send) slideSend(id || state.openId, 'color', hex);
   }
   function wheelPoint(e, w) {
     var r = w.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
@@ -527,7 +528,7 @@
   function launchApp(pkg) {
     // Fully Kiosk Browser can start apps directly; otherwise ask Android to open it.
     if (window.fully && window.fully.startApplication) { window.fully.startApplication(pkg); return; }
-    location.href = 'intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=' + pkg + ';end';
+    window.top.location.href = 'intent://#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=' + pkg + ';end';
   }
   // Reload for a new version, but never while a window is open or someone is typing: what they
   // typed would be lost. It waits, then reloads once the window is closed.
@@ -560,6 +561,7 @@
     if (state.sheetMode === 'groups') { if (first || (!typing && !state.groupEdit)) renderGroups(); return; }
     if (state.sheetMode === 'automation') { if (first || (!typing && !state.autoEdit)) renderAutomation(); return; }
     if (state.sheetMode === 'event' || state.sheetMode === 'wx') return;
+    if (state.sheetMode === 'camfind') return camFindHtml();
     var d = state.devices[state.openId];
     if (!d) { closeSheets(); return; }
     // Don't rebuild while someone is typing or dragging a slider.
@@ -759,11 +761,18 @@
   // Sliders send while they are dragged, so lights follow your finger. At most one request per device is in
   // flight; while it runs only the newest slider value is kept and sent next, so commands never pile up or arrive out of order.
   var slideBusy = {}, slidePending = {};
-  var slideWait = {};
+  var slideWait = {}, slideAt = {};
+  function slideDrop(id) { ['brightness', 'color'].forEach(function (a) { delete slidePending[id + '|' + a]; clearTimeout(slideWait[id + '|' + a]); }); } // switched on or off: a value still waiting must not follow it
   function slideSend(id, action, value, now) {
     var k = id + '|' + action, d = state.devices[id];
-    // Smart Life lights go through the internet, with a monthly limit: send once the finger rests, not all the way along.
-    if (d && d.adapter === 'tuya' && !now) { clearTimeout(slideWait[k]); slideWait[k] = setTimeout(function () { slideSend(id, action, value, true); }, 300); return; }
+    // Smart Life lights go through the internet, with a monthly limit.
+    if (d && d.adapter === 'tuya' && !now) { // twice a second at most, always ending on the last value
+      var gap = 500 - (Date.now() - (slideAt[k] || 0));
+      clearTimeout(slideWait[k]);
+      if (gap > 0) { slideWait[k] = setTimeout(function () { slideSend(id, action, value, true); }, gap); return; }
+    }
+    slideAt[k] = Date.now();
+    if (d && action === 'color') d.state = Object.assign({}, d.state, { on: true, color: value });
     if (d && action === 'brightness') d.state = Object.assign({}, d.state, { on: true, brightness: value });
     if (slideBusy[k]) { slidePending[k] = value; return; }
     slideBusy[k] = true;
@@ -773,6 +782,25 @@
     };
     act(id, action, value).then(done, done);
   }
+  // A finger that lands on a dimmer while scrolling or swiping past must not switch the light on: nothing is sent until it slides along it.
+  (function () {
+    var g = null, mine = function (t) { return t && t.tagName === 'INPUT' && t.type === 'range' && ['data-dim', 'data-dim-all', 'data-lq-dim'].some(function (a) { return t.hasAttribute(a); }); };
+    var put = function (t, v) { t.value = v; t.style.setProperty('--p', v + '%'); };
+    document.addEventListener('pointerdown', function (e) { g = e.pointerType === 'touch' && mine(e.target) ? { t: e.target, x: e.clientX, y: e.clientY, was: e.target.value, want: null, ok: false } : null; }, true);
+    document.addEventListener('pointermove', function (e) {
+      if (!g || g.ok) return;
+      var dx = Math.abs(e.clientX - g.x), dy = Math.abs(e.clientY - g.y);
+      if (dx < 6 || dx < dy) return;
+      g.ok = true; if (g.want != null) { put(g.t, g.want); g.t.dispatchEvent(new Event('input', { bubbles: true })); }
+    }, true);
+    var drop = function () { if (g && !g.ok) { put(g.t, g.was); var t = g.t, was = g.was; setTimeout(function () { put(t, was); }, 0); } var o = g; setTimeout(function () { if (g === o) g = null; }, 60); };
+    document.addEventListener('pointerup', drop, true); document.addEventListener('pointercancel', drop, true);
+    ['input', 'change'].forEach(function (n) { document.addEventListener(n, function (e) {
+      if (!g || g.ok || e.target !== g.t) return;
+      if (n === 'input') g.want = e.target.value;
+      e.stopPropagation(); put(e.target, g.was);
+    }, true); });
+  })();
   // The dimmers on the tiles. The page isn't redrawn while a finger is on one.
   var dimTimer = 0;
   $('roomsBody').addEventListener('input', function (e) {
@@ -1799,14 +1827,43 @@
         rooms.filter(function (r) { return r[1].length; }).map(function (r) {
           return '<h4>' + esc(r[0]) + '</h4>' + r[1].map(function (d) {
             var on = isOn(d);
-            return '<div class="lq-row' + (on ? ' on' : '') + (d.online ? '' : ' off') + '"><span class="ic">' + devIcon(d) + '</span><div><b>' + esc(d.name) + '</b>' + (d.online ? lqDim(d.id, [d]) : '<small>Offline</small>') + '</div>' +
+            return '<div class="lq-row' + (on ? ' on' : '') + (d.online ? '' : ' off') + '">' + (d.online && has(d, 'color') ? '<button class="ic" data-lq-colour="' + esc(d.id) + '" style="--lc:' + esc(on && d.state.color || '') + '" aria-label="Colour of ' + esc(d.name) + '">' + devIcon(d) + '</button>' : '<span class="ic">' + devIcon(d) + '</span>') + '<div><b>' + esc(d.name) + '</b>' + (d.online ? lqDim(d.id, [d]) : '<small>Offline</small>') + '</div>' +
               (d.online ? '<button class="lq-tog" data-lq-' + (on ? 'off' : 'on') + '="' + esc(d.id) + '" aria-label="Switch ' + esc(d.name) + ' ' + (on ? 'off' : 'on') + '"><i></i></button>' : '') + '</div>';
           }).join('');
         }).join('');
+      lqFit();
     }
   }
+  // However many lights there are, they fill the panel from top to bottom.
+  function lqFit() {
+    var b = $('lightsBody'), rows = b.querySelectorAll('.lq-row'); b.style.setProperty('--k', 1);
+    if (!rows.length) return;
+    var lo = 0, hi = 70, set = function (each) { b.style.setProperty('--gap', each + 'px'); b.style.setProperty('--k', Math.min(1.45, 1 + each / 60).toFixed(2)); };
+    // the biggest that still fits without scrolling
+    while (hi - lo > 1) { var mid = (lo + hi) / 2; set(mid); if (b.scrollHeight > b.clientHeight + 1) hi = mid; else lo = mid; }
+    set(lo);
+  }
   function lqSoon() { clearTimeout(lq.timer); lq.timer = setTimeout(function () { if (lq.held) return lqSoon(); popClose(); closeLights(); }, $('lights').classList.contains('hidden') ? 8000 : 60000); } // left alone, they close
-  function popClose() { lq.w = null; $('wPop').className = 'wpop hidden'; }
+  // The light's icon: just the colour wheel, beside the panel.
+  var cw = { id: null, on: false };
+  function colourOpen(id) {
+    var d = state.devices[id], p = $('cPop'), r = document.querySelector('.lights-card').getBoundingClientRect(); if (!d) return;
+    var hs = hexHS((d.state || {}).color || '#ffb347'), k = knobPos(hs.h, hs.s);
+    cw.id = id; p.className = 'wpop cpop';
+    p.innerHTML = '<div class="lq-top"><b>' + esc(d.name) + '</b></div><div class="cwheel" data-wheel><div class="cknob" style="left:' + k[0] + '%;top:' + k[1] + '%;background:' + hsHex(hs.h, hs.s) + '"></div></div>';
+    var room = r.left - 24, left = room > p.offsetWidth ? r.left - p.offsetWidth - 16 : (window.innerWidth - p.offsetWidth) / 2;
+    p.style.left = Math.round(left) + 'px'; p.style.top = Math.round((window.innerHeight - p.offsetHeight) / 2) + 'px';
+    lqSoon();
+  }
+  function colourClose() { cw.id = null; cw.on = false; $('cPop').className = 'wpop cpop hidden'; }
+  (function () {
+    var p = $('cPop'), go = function (e) { var w = p.querySelector('[data-wheel]'), q = wheelPoint(e, w); wheelSet(p, q.h, q.s, true, cw.id); lqSoon(); };
+    p.addEventListener('pointerdown', function (e) { if (!e.target.closest('[data-wheel]')) return; cw.on = true; try { p.setPointerCapture(e.pointerId); } catch (x) {} go(e); e.preventDefault(); });
+    p.addEventListener('pointermove', function (e) { if (cw.on) go(e); });
+    ['pointerup', 'pointercancel'].forEach(function (n) { p.addEventListener(n, function () { cw.on = false; }); });
+    document.addEventListener('pointerdown', function (e) { if (cw.id && !e.target.closest('#cPop')) { cw.away = Date.now(); colourClose(); } }, true); // a tap anywhere else closes only the wheel
+  })();
+  function popClose() { colourClose(); lq.w = null; $('wPop').className = 'wpop hidden'; }
   // Right beside the widget: above it, or below when there's no room.
   function popOpen(w, node) {
     var p = $('wPop'), r = node.getBoundingClientRect();
@@ -1818,7 +1875,7 @@
     lqSoon();
   }
   function openLights() { popClose(); $('lights').className = 'menu lights'; $('lightsBody').scrollTop = 0; lq.held = false; lqRender(); lqSoon(); }
-  function closeLights() { $('lights').className = 'menu lights hidden'; }
+  function closeLights() { colourClose(); $('lights').className = 'menu lights hidden'; }
   document.addEventListener('pointerdown', function (e) { // a tap anywhere else closes the pop-up; on its own widget it only closes
     if (!lq.w || e.target.closest('#wPop')) return;
     var n = e.target.closest('[data-wid]'); if (n && n.getAttribute('data-wid') === lq.w.id) wNoClick = Date.now() + 500;
@@ -1838,7 +1895,9 @@
     });
     box.addEventListener('change', function (e) { if (e.target.hasAttribute('data-lq-dim')) { lq.lit = null; lq.held = false; setTimeout(render, 400); } });
     box.addEventListener('click', function (e) {
+      if (cw.away && Date.now() - cw.away < 500 && !e.target.closest('[data-lq-colour],[data-lq-on],[data-lq-off]')) { cw.away = 0; return; }
       if (e.target.closest('[data-lights-close]')) return closeLights();
+      var ci = e.target.closest('[data-lq-colour]'); if (ci) return colourOpen(ci.getAttribute('data-lq-colour'));
       var b = e.target.closest('[data-lq-on],[data-lq-off]'); if (!b) return;
       var on = b.hasAttribute('data-lq-on'), key = b.getAttribute(on ? 'data-lq-on' : 'data-lq-off');
       lq.held = false; lqSoon();
@@ -1885,9 +1944,10 @@
   if (canFs && (!standalone || onTablet())) {
     var fsTried = false;
     document.addEventListener('click', function () {
-      if (fsTried || document.fullscreenElement) return;
+      var doc = window.top.document; // the page around the hub on the wall tablet (shell.html), else this one
+      if (fsTried || doc.fullscreenElement) return;
       fsTried = !onTablet();
-      document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(function () {});
+      doc.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(function () {});
     }, true);
   }
   var edge = null;
@@ -3290,14 +3350,14 @@
   // The Arlo app itself, for tablets where Arlo's website won't load. If the app isn't installed, Chrome opens the website.
   var ARLO_APP = 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=com.arlo.app;S.browser_fallback_url=' + encodeURIComponent(ARLO_WEB) + ';end';
   function openArloWeb() {
-    if (state.settings.arloOpen === 'app') { location.href = ARLO_APP; return; }
+    if (state.settings.arloOpen === 'app') { window.top.location.href = ARLO_APP; return; }
     if (!localStorage.getItem('arloWebSeen')) {
       localStorage.setItem('arloWebSeen', '1');
       toast('Log in on Arlo\'s page once. Press ◁ Back to come back to the hub.');
-      setTimeout(function () { location.href = ARLO_WEB; }, 2500);
+      setTimeout(function () { window.top.location.href = ARLO_WEB; }, 2500);
       return;
     }
-    location.href = ARLO_WEB;
+    window.top.location.href = ARLO_WEB;
   }
   var wall = { key: '', players: {}, arloLive: {}, timer: null };
   function addedLater(d) { return d.adapter !== 'arlo' && (state.settings.wallOff || []).indexOf(d.id) < 0; }
@@ -3334,7 +3394,8 @@
     if (bell && n > 1) g = { cols: 2, rows: n - 1 };
     el.style.gridTemplateColumns = 'repeat(' + g.cols + ', 1fr)';
     el.style.gridTemplateRows = 'repeat(' + g.rows + ', 1fr)';
-    var setUp = fresh.map(function (d, i) { return '<button class="cam-tile cam-small cam-new" style="--i:' + (small.length + i) + '" data-cam-setup="' + esc(d.id) + '"><b>+ Set up</b><span>' + esc(d.name) + '</span></button>'; }).join('');
+    var home = small.length || fresh.length || cams.some(function (d) { return d.adapter !== 'arlo'; });
+    var setUp = (home ? '' : '<button class="cam-tile cam-small cam-new" style="--i:0" data-cam-find><b>+ Tapo camera</b><span>Find it</span></button>') + fresh.map(function (d, i) { return '<button class="cam-tile cam-small cam-new" style="--i:' + (small.length + i) + '" data-cam-setup="' + esc(d.id) + '"><b>+ Set up</b><span>' + esc(d.name) + '</span></button>'; }).join('');
     if (!n) {
       el.innerHTML = setUp + '<div class="cam-empty">No cameras yet.<br>Tapo and other cameras appear after a scan (then tap them to enter the camera account).</div>';
       return;
@@ -3410,12 +3471,40 @@
     if (e.target.closest('[data-arlo-link]')) { arloSignIn(); return; }
     if (e.target.closest('[data-arlo-login]')) return openAccount('arlo');
     if (e.target.closest('[data-arlo-web]')) return openArloWeb();
+    if (e.target.closest('[data-cam-find]')) return openCamFind();
     var nw = e.target.closest('[data-cam-setup]');
     if (nw) return openSheet(nw.getAttribute('data-cam-setup'));
     var b = e.target.closest('[data-golive]');
     if (b) { e.stopPropagation(); return arloGoLive(b.getAttribute('data-golive')); }
     var t = e.target.closest('[data-wall]');
     if (t) openCamFull(t.getAttribute('data-wall'));
+  });
+
+  // Where is the Tapo camera? Says what the hub knows about it, looks for it, or takes its address.
+  function openCamFind() { closeSheets(); state.sheetMode = 'camfind'; state.openId = '_'; $('sheet').className = 'sheet'; camFindHtml(); api('POST', '/api/scan').catch(function () {}); }
+  function camFindHtml() {
+    var sb = $('sheetBody'), a = document.activeElement, typed = sb.querySelector('#cfForm');
+    var all = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.kind === 'camera' && d.adapter !== 'arlo'; }), sc = state.scan || {}, off = state.settings.wallOff || [];
+    var list = all.map(function (d) {
+      var b = d.hidden ? ['show', 'Hidden', 'Show it'] : d.needs ? ['setup', 'Found. It needs its camera account.', 'Set up'] : off.indexOf(d.id) >= 0 ? ['wall', 'Switched off for the Cameras page', 'Show it'] : ['', d.online ? 'On the Cameras page' : 'Set up, but not answering. Is it plugged in?', ''];
+      return '<div class="set-row"><div><b>' + esc(d.name) + '</b><div class="muted">' + b[1] + '</div></div>' + (b[0] ? '<button class="btn primary" data-cf="' + b[0] + '" data-id="' + esc(d.id) + '">' + b[2] + '</button>' : '') + '</div>';
+    }).join('');
+    var top = '<div id="cfTop">' + (list || '<div class="help">' + (sc.running ? 'Looking on your Wi-Fi… ' + (sc.progress ? sc.progress + '%' : '') : 'The hub looked and couldn\'t find one. Type its address below.') + '</div>') + '</div>';
+    if (typed && sb.querySelector('#cfTop')) { sb.querySelector('#cfTop').outerHTML = top; return; } // what's being typed stays
+    sb.innerHTML = '<h2>Your Tapo camera</h2><div class="sub">For a Tapo camera that plugs in and is on this Wi-Fi.</div>' + top +
+      '<div id="cfForm"><h3>Add it by hand</h3><div class="help"><b>Address:</b> Tapo app → the camera → ⚙ → tap its name → IP Address.<br><b>Username and password:</b> Tapo app → the camera → ⚙ → Advanced Settings → Camera Account. Make one there; it isn\'t your Tapo login.</div>' +
+      '<label class="block">Address<input id="cfIp" inputmode="decimal" placeholder="192.168.4.50" autocomplete="off"></label><label class="block">Camera username<input id="cfUser" autocomplete="off" autocapitalize="off"></label><label class="block">Camera password<input id="cfPw" type="password" autocomplete="off"></label>' +
+      '<div class="row"><button class="btn primary big" data-cf="add">Connect</button></div></div>';
+  }
+  $('sheetBody').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-cf]'), k = b && b.getAttribute('data-cf'), id = b && b.getAttribute('data-id'); if (!b) return;
+    var done = function () { toast('It\'s on the Cameras page'); closeSheets(); wall.key = ''; load(); };
+    var on = function (i) { var off = (state.settings.wallOff || []).filter(function (x) { return x !== i; }); return api('POST', '/api/settings', { wallOff: off }).then(function () { state.settings.wallOff = off; }); };
+    if (k === 'setup') return openSheet(id);
+    if (k === 'show') return act(id, 'hide', false).then(function () { return on(id); }).then(function () { return state.devices[id].needs ? openSheet(id) : done(); }, function () {});
+    if (k === 'wall') return on(id).then(done, fail);
+    b.disabled = true; b.textContent = 'Connecting…';
+    api('POST', '/api/cameras/add', { ip: $('cfIp').value.trim(), username: $('cfUser').value.trim(), password: $('cfPw').value }).then(function (r) { return on(r.id).then(done); }, function (er) { b.disabled = false; b.textContent = 'Connect'; toast(er.message, true); });
   });
 
   // Full screen: the camera's main (sharper) stream.
@@ -4749,7 +4838,7 @@
       var br = state.devices[a.name + '-account'];
       l.push({ key: a.name, name: a.label, on: a.connected, bad: a.connected && br && br.needs === 'account' ? 'Needs signing in again' : '', body: function () {
         var si = a.signIn, when = function (t) { return new Date(t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }); };
-        return (si ? '<div class="sub">' + (!si.auto ? 'The hub has no saved Arlo password, so it can\'t sign itself back in. Tap "Sign in to Arlo again" once.' : si.fail ? '<span class="warn">Last try to sign back in didn\'t work: ' + esc(si.fail) + '</span> It keeps trying.' : '✓ If Arlo signs the hub out, it signs itself back in.' + (si.back ? ' Last time: ' + esc(when(si.back)) + '.' : '')) + '</div>' : '') +
+        return (si ? '<div class="sub">' + (!si.auto ? 'The hub has no saved Arlo password, so it can\'t sign itself back in. Tap "Sign in to Arlo again" once.' : si.fail ? '<span class="warn">Last try to sign back in didn\'t work: ' + esc(si.fail) + '</span>' : '✓ If Arlo signs the hub out, it signs itself back in.' + (si.back ? ' Last time: ' + esc(when(si.back)) + '.' : '') + (si.trusted ? ' Arlo knows this tablet, so no code is needed.' : '')) + '</div>' : '') +
           '<div class="row">' + (a.name === 'eero' ? '<button class="btn" data-groups>Wi-Fi groups</button>' : '') + (a.name === 'arlo' ? '<button class="btn" data-arlo-link>Sign in to Arlo again</button>' + (a.signIn && a.signIn.auto ? '<button class="btn" data-arlo-test>Test signing back in</button>' : '') : '') +
           (a.connected ? '<button class="btn" data-acct-off="' + a.name + '">Disconnect</button>' : '') + '</div>'; } });
     });
@@ -4778,8 +4867,10 @@
         var P = state.photos, n = P.albums.reduce(function (t, a) { return t + (a.count || 0); }, 0);
         h += '<h3>Photos</h3><div class="sub">' + (n ? n + ' photos' + (P.syncing ? ', and more on the way…' : '') : 'No photos yet.') + '</div>' +
           '<label class="block">Change photo every<select id="photoSecs">' + [[10, '10 seconds'], [20, '20 seconds'], [30, '30 seconds'], [60, 'minute'], [300, '5 minutes']].map(function (x) { return opt(x[0], x[1], P.seconds); }).join('') + '</select></label>' +
-          '<div class="row"><button class="btn primary" data-photo-upload>' + (onTablet() ? 'Add photos from this tablet' : 'Add photos from this device') + '</button><span id="photoUpStatus" class="muted small">' + esc(state.photoUpMsg || '') + '</span><input id="photoFiles" type="file" accept="image/*" multiple class="hidden"></div>' +
-          how('addalbum', 'Add a Google Photos album', '<div class="shop-add"><input id="albumLink" placeholder="https://photos.app.goo.gl/…" autocomplete="off" autocapitalize="off"><button class="btn primary" data-photo-add>Add album</button></div>', !P.albums.length);
+          '<label class="block">Add a Google Photos album</label><div class="shop-add"><input id="albumLink" placeholder="Paste the album\'s link here" inputmode="url" autocomplete="off" autocapitalize="off"><button class="btn primary" data-photo-add>Add album</button></div>' +
+          '<div class="sub">The whole album comes in, and new photos you put in it follow. In Google Photos: open the album → Share → Create link → Copy link.</div>' +
+          // the wall tablet has no photos of its own worth picking one by one; a phone does
+          (onTablet() ? '' : '<div class="row"><button class="btn" data-photo-upload>Add photos from this device</button><span id="photoUpStatus" class="muted small">' + esc(state.photoUpMsg || '') + '</span><input id="photoFiles" type="file" accept="image/*" multiple class="hidden"></div>');
         h += '<h3>Night mode and look</h3><div class="sub" id="nightLine">' + nightText() + '</div><div class="field-grid">' +
           '<label>Dim the screen at night<select id="dimLevel">' + opt(0, 'Off (stay bright)', s.dimLevel) + opt(0.5, 'A little', s.dimLevel) + opt(0.75, 'Quite dark', s.dimLevel) + opt(0.9, 'Very dark', s.dimLevel) + '</select></label>' +
           '<label>Night starts<input id="dimStart" type="time" value="' + esc(s.dimStart || '22:00') + '"></label><label>and ends<input id="dimEnd" type="time" value="' + esc(s.dimEnd || '07:00') + '"></label>' +
@@ -5362,7 +5453,7 @@
     on(es, 'remove', function (d) { delete state.devices[d.id]; queueRender(); });
     // The tablet is short of memory: refresh this page when nobody is using it, which gives the browser's memory back.
     on(es, 'relief', function () { if (Date.now() - lastTouch > 60000 && !doorbellOpen()) location.reload(); });
-    on(es, 'scan', function (s) { state.scan = s; state.scanSeenAt = Date.now(); renderScan(); if (!s.running) queueRender(); });
+    on(es, 'scan', function (s) { state.scan = s; if (state.sheetMode === 'camfind') camFindHtml(); state.scanSeenAt = Date.now(); renderScan(); if (!s.running) queueRender(); });
     on(es, 'accounts', function (a) { state.accounts = a; if (state.page === 'cameras') renderWall(); if (settingsShow('devices') || settingsShow('more')) renderSettings(); });
     on(es, 'settings', function (s) { state.settings = s.settings; state.rooms = s.rooms; queueRender(); tick(); });
     on(es, 'automation', function (a) {

@@ -52,7 +52,7 @@
   function familyMap(help) {
     close();
     var go = function () {
-      if (android && !onTablet()) { window.location.href = 'intent://' + LINKS.family + '#Intent;scheme=https;package=' + PACKAGES.family + ';end'; return; }
+      if (android && !onTablet()) { window.top.location.href = 'intent://' + LINKS.family + '#Intent;scheme=https;package=' + PACKAGES.family + ';end'; return; }
       if (!site('family')) nativeLaunch('family');
     };
     var seen = false; try { seen = localStorage.getItem('hubFamily') === '1'; } catch (e) {}
@@ -178,9 +178,9 @@
           if (j.reason === 'pinned') return window.HubUI && window.HubUI.toast('The hub is pinned to the screen. Unpin it first, then other apps can open.', true);
           if (j.reason === 'notinstalled') return window.open(PLAY(pkg), '_blank'); // not installed: its Play Store page
           if (j.reason === 'failed' && tries > 0) return setTimeout(function () { ask(tries - 1); }, 500);
-          window.location.href = intentUrl(id);
+          window.top.location.href = intentUrl(id);
         })
-        .catch(function () { if (tries > 0) setTimeout(function () { ask(tries - 1); }, 500); else window.location.href = intentUrl(id); });
+        .catch(function () { if (tries > 0) setTimeout(function () { ask(tries - 1); }, 500); else window.top.location.href = intentUrl(id); });
     }
     ask(1);
   }
