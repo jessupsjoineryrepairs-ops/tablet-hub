@@ -456,7 +456,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(r.buf);
     }
     if (p === '/api/lights/look' && req.method === 'POST') { // a room photo is on screen: read its lights now, not at the next round
-      const ids = ([].concat((await readBody(req)).ids || [])).slice(0, 12).map(String);
+      const ids = ([].concat((await readBody(req)).ids || [])).slice(0, 30).map(String);
       ids.forEach((id) => { const d = registry.get(id); if (d && d.kind === 'light') registry.refresh(d.parentId ? registry.get(d.parentId) || d : d).catch(() => {}); });
       if (ids.includes('twinkly-tree') && registry.tree && registry.tree.users) registry.tree.update().catch(() => {});
       return send(res, 200, { ok: true });

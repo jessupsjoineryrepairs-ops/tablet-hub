@@ -2176,3 +2176,4 @@ body .playcard .btn { flex: none; margin: 0; width: 44px; height: 44px; min-widt
 .looks { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; margin: 10px 0 16px; }
 .looks button { border: 2px solid transparent; border-radius: 16px; background: var(--chip); padding: 8px; font-size: 14px; font-weight: 600; color: var(--ink); }
 .looks button.sel { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); } .looks i { display: block; height: 52px; border-radius: 10px; margin-bottom: 6px; }
+.wpop .dimr em, .lq-all .dimr em, .dim-all .dimr em { width: auto; min-width: 48px; white-space: nowrap; } /* room for "40–100%" */

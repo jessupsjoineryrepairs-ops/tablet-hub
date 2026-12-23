@@ -483,7 +483,8 @@
   function dimHtml(attrs, value, label, off) {
     return '<span class="dimr"><input type="range" min="1" max="100" value="' + value + '" style="--p:' + value + '%" ' + attrs + (off ? ' disabled' : '') + '><em>' + label + '</em></span>';
   }
-  // Lights at clearly different levels have no one percentage: an average would be true of none of them.
+  // Lights at clearly different levels have no one percentage: an average would be true of none of them, so it says from where to where.
+  function span(devs) { var b = devs.map(function (d) { return Math.round(d.state.brightness || 0); }); return Math.min.apply(null, b) + '–' + Math.max.apply(null, b) + '%'; }
   function unlike(devs) { var b = devs.map(function (d) { return d.state.brightness || 0; }); return Math.max.apply(null, b) - Math.min.apply(null, b) > 5; }
   function dimmables(devs) { return devs.filter(function (d) { return d.kind === 'light' && has(d, 'brightness') && d.online && !d.needs; }); }
   // One slider for every light that is on in the room.
@@ -491,7 +492,7 @@
     var all = dimmables(r.devs), on = all.filter(isOn);
     if (all.length < 2) return '';
     var v = on.length ? Math.max(1, Math.round(on.reduce(function (a, d) { return a + (d.state.brightness || 1); }, 0) / on.length)) : 50;
-    return '<div class="dim-all">' + icon('light') + '<b>All lights</b>' + dimHtml('data-dim-all aria-label="Brightness of all the lights that are on"', v, on.length ? (unlike(on) ? 'Mixed' : v + '%') : 'Off', !on.length) + '</div>';
+    return '<div class="dim-all">' + icon('light') + '<b>All lights</b>' + dimHtml('data-dim-all aria-label="Brightness of all the lights that are on"', v, on.length ? (unlike(on) ? span(on) : v + '%') : 'Off', !on.length) + '</div>';
   }
   function deviceRowHtml(d) {
     if (d.kind === 'camera' && !d.needs) return tileHtml(d);
@@ -1886,7 +1887,7 @@
     var can = dimmables(devs), on = can.filter(isOn), from = on.length ? on : can;
     if (!can.length) return '';
     var v = Math.max(1, Math.round(from.reduce(function (a, d) { return a + (d.state.brightness || 50); }, 0) / from.length));
-    return dimHtml('data-lq-dim="' + esc(key) + '" aria-label="Brightness"', v, on.length ? (unlike(on) ? 'Mixed' : v + '%') : devs.some(isOn) ? '' : 'Off');
+    return dimHtml('data-lq-dim="' + esc(key) + '" aria-label="Brightness"', v, on.length ? (unlike(on) ? span(on) : v + '%') : devs.some(isOn) ? '' : 'Off');
   }
   // A widget with lights of several makes: a slider for each make, as they are often at different levels.
   var MAKES = { tapo: 'Tapo lights', nanoleaf: 'Nanoleaf', tuya: 'Wi-Fi light bars', twinkly: 'Christmas tree' };
@@ -1929,6 +1930,12 @@
     while (hi - lo > 1) { var mid = (lo + hi) / 2; set(mid); if (b.scrollHeight > b.clientHeight + 1) hi = mid; else lo = mid; }
     set(lo);
   }
+  // While they're open the lights are read there and then, and every few seconds: a scene or the light's own app may have changed them.
+  function lqLook() {
+    var ids = (lq.w ? widgetDevs(lq.w) : $('lights').classList.contains('hidden') ? [] : allLights()).filter(function (d) { return d.kind === 'light' && d.adapter !== 'tuya'; }).map(function (d) { return d.id; }); // (Smart Life is counted by the month)
+    if (ids.length && !document.hidden && !lq.held) api('POST', '/api/lights/look', { ids: ids }).catch(function () {});
+  }
+  setInterval(lqLook, 4000);
   function lqSoon() { clearTimeout(lq.timer); lq.timer = setTimeout(function () { if (lq.held) return lqSoon(); popClose(); closeLights(); }, $('lights').classList.contains('hidden') ? 8000 : 60000); } // left alone, they close
   // The light's icon: just the colour wheel, beside the panel.
   var cw = { id: null, on: false };
@@ -1953,14 +1960,14 @@
   // Right beside the widget: above it, or below when there's no room.
   function popOpen(w, node) {
     var p = $('wPop'), r = node.getBoundingClientRect();
-    lq.w = w; lq.held = false; p.className = 'wpop'; lqRender();
+    lq.w = w; lq.held = false; p.className = 'wpop'; lqRender(); lqLook();
     var W = p.offsetWidth, H = p.offsetHeight, top = r.top - H - 10;
     if (top < 8) top = r.bottom + 10;
     if (top + H > window.innerHeight - 8) { top = Math.max(8, window.innerHeight - H - 8); if (r.right + W + 18 < window.innerWidth) r = { left: r.right + 10 + W / 2, width: 0 }; else if (r.left - W - 18 > 0) r = { left: r.left - 10 - W / 2, width: 0 }; }
     p.style.top = Math.round(top) + 'px'; p.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - W - 8, r.left + r.width / 2 - W / 2))) + 'px';
     lqSoon();
   }
-  function openLights() { popClose(); $('lights').className = 'menu lights'; $('lightsBody').scrollTop = 0; lq.held = false; lqRender(); lqSoon(); }
+  function openLights() { popClose(); $('lights').className = 'menu lights'; $('lightsBody').scrollTop = 0; lq.held = false; lqRender(); lqLook(); lqSoon(); }
   function closeLights() { colourClose(); $('lights').className = 'menu lights hidden'; }
   document.addEventListener('pointerdown', function (e) { // a tap anywhere else closes the pop-up; on its own widget it only closes
     if (!lq.w || e.target.closest('#wPop')) return;
