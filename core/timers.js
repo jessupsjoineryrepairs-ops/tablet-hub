@@ -21,7 +21,8 @@ function sayDuration(sec) {
 class Timers extends EventEmitter {
   constructor() {
     super();
-    this.tick = null;
+    this.tick = null; this.next = null;
+    this.on('change', () => this._soon());
   }
 
   _db() {
@@ -96,6 +97,12 @@ class Timers extends EventEmitter {
   // The soonest to finish, for "how long is left".
   soonest() {
     return this._db().slice().sort((a, b) => a.endsAt - b.endsAt)[0] || null;
+  }
+
+  // On the second itself, not at the next look.
+  _soon() {
+    clearTimeout(this.next); const t = this.soonest(); if (!t || !this.tick) return;
+    const ms = t.endsAt - Date.now(); if (ms < 60000) this.next = setTimeout(() => this._check(), Math.max(1, ms));
   }
 
   _check() {
