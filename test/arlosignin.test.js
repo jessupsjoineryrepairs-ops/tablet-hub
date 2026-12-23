@@ -93,12 +93,19 @@ test('Arlo: signed out, the hub signs itself back in, and keeps trying', { timeo
   store.load().arlo.tokenAt = Date.now() - 6 * 3600e3; good = 'token-5';
   await reg.refresh(dev, true);
   assert.strictEqual(codes, asked, 'no email'); assert.strictEqual(store.load().arlo.token, 'token-5'); assert.strictEqual(dev.online, true);
-  // Really signed out: one code. If that can't be read, no more emails that day, not even after a restart.
+  // Really signed out: one code. If that can't be read, the next one waits, not even a restart asks sooner.
   arlo._test.reset(); store.load().arlo.token = null; arlo.fetchCode = async () => null;
   await reg.refresh(dev, true); assert.strictEqual(codes, asked + 1);
-  const when = store.load().arlo.codeAt; arlo._test.reset(); store.load().arlo.codeAt = when;
+  const when = store.load().arlo.codeAt; assert.strictEqual(store.load().arlo.codeBad, 1); arlo._test.reset(); Object.assign(store.load().arlo, { codeAt: when, codeBad: 1 });
   await reg.refresh(dev, true); await reg.refresh(dev, true); assert.strictEqual(codes, asked + 1, 'still one');
-  assert.match(arlo.signInNote().fail, /type the code once/);
+  assert.match(arlo.signInNote().fail, /tries again later/);
+  // Signed out again an hour after a code that worked: straight back in, nobody has to do anything.
+  arlo._test.reset(); Object.assign(store.load().arlo, { codeAt: Date.now() - 3600e3, cookies: {} }); arlo.fetchCode = async () => '123456';
+  await reg.refresh(dev, true); assert.strictEqual(codes, asked + 2); assert.strictEqual(store.load().arlo.token, good); assert.strictEqual(store.load().arlo.codeBad, 0);
+  // A tap on "Sign back in" may ask for another code, and reads it from the email; not twice in a minute.
+  store.load().arlo.cookies = {};
+  await arlo.signInAgain(); assert.strictEqual(codes, asked + 3); assert.strictEqual(store.load().arlo.token, good);
+  await assert.rejects(arlo.signInAgain(), /Wait a minute/); store.load().arlo.cookies = {}; arlo.fetchCode = async () => null;
   // Typing it once by hand: Arlo knows the tablet again, and the old code isn't used twice.
   await arlo.login({ email: 'me@example.com', password: 'pw' }); await arlo.verify('123456');
   assert.strictEqual(arlo.signInNote().trusted, true); assert.strictEqual(store.load().arlo.browserAuthCode, null);

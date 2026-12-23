@@ -3307,9 +3307,9 @@
     box.appendChild(video);
     var hls = null, stopped = false, retry = null, recovered = false, bad = 0, pace = null, late = [], edge0 = null, freezes = 0, still = 0, frames = 0;
     var d0 = state.devices[id], least = d0 && isBattery(d0) ? 2 : 3.5, cushion = least; // seconds of video in hand, so a Wi-Fi hiccup doesn't show
-    var say = function (s, msg) { if (onState) onState(s, msg); };
+    var say = function (s, msg) { if (onState) onState(s, msg); }, resting = null;
     function start() {
-      if (stopped) return;
+      if (stopped || resting) return;
       say('starting');
       if (window.Hls && window.Hls.isSupported()) {
         hls = new window.Hls({ liveSyncDuration: cushion, liveMaxLatencyDuration: Infinity, maxBufferLength: 20, manifestLoadingTimeOut: 25000, manifestLoadingMaxRetry: 1, levelLoadingTimeOut: 10000, enableWorker: true, lowLatencyMode: false });
@@ -3361,13 +3361,30 @@
       else if (Date.now() - began > 45000 && video.paused) say('error', 'No video yet. ' + (l && l.error ? l.error : 'The camera or Arlo is not answering. It will keep trying.'));
     }, 2000);
     start();
-    return { video: video, stats: function () { return { freezes: freezes, gap: gap(), behind: hls && hls.latency > 0 ? hls.latency : 0, w: video.videoWidth, h: video.videoHeight }; }, stop: function () { stopped = true; clearTimeout(retry); clearInterval(watch); clearInterval(pace); if (hls) hls.destroy(); video.removeAttribute('src'); video.load(); if (video.parentNode) video.parentNode.removeChild(video); } };
+    // Step aside for a full-size picture: let go of the tablet's video decoder, keep the last picture showing, and keep the hub's stream warm.
+    function rest() {
+      if (stopped || resting) return;
+      try { if (video.videoWidth) { var c = document.createElement('canvas'); c.width = Math.min(640, video.videoWidth); c.height = Math.round(c.width * video.videoHeight / video.videoWidth); c.getContext('2d').drawImage(video, 0, 0, c.width, c.height); video.poster = c.toDataURL('image/jpeg', 0.7); } } catch (e) { /* no last picture */ }
+      clearTimeout(retry); if (hls) { hls.destroy(); hls = null; } video.pause(); video.removeAttribute('src'); video.load();
+      resting = setInterval(function () { fetch(liveUrl(id, q)).catch(function () {}); }, 5000);
+    }
+    function wake() { if (!resting) return; clearInterval(resting); resting = null; start(); }
+    return { rest: rest, wake: wake, video: video, stats: function () { return { freezes: freezes, gap: gap(), behind: hls && hls.latency > 0 ? hls.latency : 0, w: video.videoWidth, h: video.videoHeight }; }, stop: function () { stopped = true; clearInterval(resting); clearTimeout(retry); clearInterval(watch); clearInterval(pace); if (hls) hls.destroy(); video.removeAttribute('src'); video.load(); if (video.parentNode) video.parentNode.removeChild(video); } };
   }
 
   // Arlo through Arlo's own website: Arlo blocks the hub's own login, but a real browser is let in.
   // The page opens in this same window (so it stays inside the pinned app); Back returns here.
   var ARLO_WEB = 'https://my.arlo.com/#/devices'; // straight to the cameras page, not the account pages
   function arloViaWeb() { var a = accountInfo('arlo'); return !a || !a.connected; }
+  // "Try now": the hub signs back in with the saved password and reads Arlo's code email itself.
+  $('camWall').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-arlo-again]'); if (!b) return;
+    e.stopPropagation(); e.preventDefault();
+    var all = [].slice.call(document.querySelectorAll('[data-arlo-again]')); all.forEach(function (x) { x.disabled = true; x.textContent = 'Signing in… up to a minute'; });
+    api('POST', '/api/accounts/arlo/again', {}).then(function () { toast('Arlo is signed in again. The pictures start in a few seconds.'); stopWall(); renderWall(); }, function (er) {
+      all.forEach(function (x) { x.disabled = false; x.textContent = 'Try now'; }); toast(er.message, true);
+    });
+  }, true);
   // Sign in to Arlo right here (no page change): the hub signs itself in and renews it. Needs the email code once.
   function arloSignIn() {
     var old = document.getElementById('arloSignIn'); if (old) old.remove();
@@ -3376,6 +3393,7 @@
     var f = 'font:inherit;font-size:18px;padding:12px;border-radius:10px;border:0;width:100%;box-sizing:border-box;margin:5px 0;background:#fff;color:#000';
     d.innerHTML = '<div style="background:#10233a;color:#fff;border-radius:16px;padding:20px;width:min(460px,100%)"><h2 style="margin:0 0 8px">Sign in to Arlo</h2>' +
       '<p style="margin:0 0 8px;opacity:.8">Your Arlo email and password. The hub then keeps itself signed in.</p>' +
+      '<p style="margin:0 0 8px;opacity:.8"><b>Best with its own Arlo login:</b> Arlo allows one place at a time per login, so the app on your phone and the hub push each other out if they share one.</p>' +
       '<input id="asEm" type="email" placeholder="Arlo email" style="' + f + '"><input id="asPw" type="password" placeholder="Arlo password" style="' + f + '">' +
       '<input id="asCd" inputmode="numeric" placeholder="Code from your email" style="' + f + ';display:none">' +
       '<div id="asMsg" style="margin:8px 0;font-weight:600"></div>' +
@@ -3384,7 +3402,7 @@
     var step = 'login', msg = d.querySelector('#asMsg');
     d.querySelector('#asX').onclick = function () { d.remove(); };
     d.querySelector('#asGo').onclick = function () {
-      msg.textContent = 'Working…';
+      msg.textContent = 'Working… if Arlo emails a code, the hub looks for it by itself (up to a minute).';
       var req = step === 'login' ? api('POST', '/api/accounts/arlo/login', { fields: { email: d.querySelector('#asEm').value, password: d.querySelector('#asPw').value } })
                                  : api('POST', '/api/accounts/arlo/verify', { code: d.querySelector('#asCd').value });
       req.then(function (r) {
@@ -3462,7 +3480,7 @@
         (canLive(d) && !wall.arloLive[d.id] && tapOnly(d) ? '<button class="go-live" data-golive="' + esc(d.id) + '">▶ Tap for live view</button>' : '') + '</div>';
     }).join('') + (offer ? '<div class="cam-tile arlo-web arlo-offer"' + (bell && n > 1 ? ' style="grid-column:2"' : '') + '><span class="arlo-logo">arlo</span>' +
       (back ? '<span class="arlo-text">Arlo signed the hub out</span><span class="arlo-sub">It\'s signing itself back in, which can take a while. You can also do it now.</span>' : '<span class="arlo-text">See all your Arlo cameras right here</span><span class="arlo-sub">Log in to Arlo once with the email and password from the Arlo app.</span>') +
-      '<span class="arlo-btns"><button class="btn primary big" data-arlo-link>' + (back ? 'Sign in now' : 'Link Arlo cameras') + '</button><button class="btn" data-arlo-web>Open Arlo\'s website instead</button></span></div>'
+      '<span class="arlo-btns"><button class="btn primary big" ' + (back ? 'data-arlo-again>Try now' : 'data-arlo-link>Link Arlo cameras') + '</button><button class="btn" data-arlo-web>Open Arlo\'s website instead</button></span></div>'
       : arloTile ? '<button class="cam-tile arlo-web" data-arlo-web><span class="arlo-logo">arlo</span>' +
       '<span class="arlo-text">Tap to see your Arlo cameras</span><span class="arlo-sub">Opens Arlo\'s page · ◁ Back returns here</span></button>' : '') + setUp;
     cams.forEach(function (d) {
@@ -3476,7 +3494,8 @@
           var m = tile.querySelector('.cam-msg');
           tile.setAttribute('data-state', s);
           if (s === 'starting' && !m.textContent.length) { m.className = 'cam-msg'; m.textContent = 'Starting live view…'; }
-          else if (s === 'live') { m.className = 'cam-msg hidden'; m.textContent = ''; img.style.visibility = 'hidden'; }
+          else if (s === 'live') { m.className = 'cam-msg hidden'; m.textContent = ''; m.removeAttribute('data-arlo'); img.style.visibility = 'hidden'; }
+          else if (s === 'error' && d.adapter === 'arlo' && /login has expired|refused the sign-in|Connect Arlo/i.test(msg)) { if (m.getAttribute('data-arlo') !== '1') { m.setAttribute('data-arlo', '1'); m.className = 'cam-msg'; m.innerHTML = 'Arlo signed the hub out. It\'s signing itself back in, up to a minute.'; clearTimeout(tile.slow); tile.slow = setTimeout(function () { if (tile.getAttribute('data-state') !== 'live') m.innerHTML = 'Arlo signed the hub out. It keeps trying by itself.<br><button class="btn" data-arlo-again>Try now</button>'; }, 90000); } }
           else if (s === 'error') { m.className = 'cam-msg'; m.textContent = msg; }
           updateWallLabels(wallCameras());
         }, 1500);
@@ -3595,7 +3614,7 @@
   function playDirect(box, id, q, onState) {
     var video = document.createElement('video'), ms = new MediaSource(), url = URL.createObjectURL(ms), stopped = false, isLive = false, sb = null, queue = [], ctl = window.AbortController ? new AbortController() : null;
     var gapKey = 'camGap-' + id, known = 0; try { known = Math.min(4, Number(localStorage.getItem(gapKey)) || 0); } catch (e) { /* private mode */ }
-    var drop0 = 0, f0 = 0, gaps = known ? [{ t: Date.now(), v: known }] : [], begun = false, last = 0, froze = [], still = 0, frames = 0, timer = null;
+    var skipped = 0, look = [], gaps = known ? [{ t: Date.now(), v: known }] : [], begun = false, last = 0, froze = [], still = 0, frames = 0, timer = null;
     video.muted = true; video.autoplay = true; video.playsInline = true; video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
     video.src = url; box.appendChild(video);
     var end = function () { var b = video.buffered; return b.length ? b.end(b.length - 1) : 0; };
@@ -3649,25 +3668,28 @@
       if (video.playbackRate !== pace) video.playbackRate = pace;
       if (video.paused) { var p = video.play(); if (p && p.catch) p.catch(function () {}); }
       var vq = video.getVideoPlaybackQuality(), f = vq.totalVideoFrames;
-      if (!isLive) { if (f > 1) { isLive = true; drop0 = vq.droppedVideoFrames; f0 = f; onState('live'); } }
+      if (!isLive) { if (f > 1) { isLive = true; onState('live'); } }
       else if (f === frames) { if (++still === 5) froze.push({ t: n, turning: n - turnAt < 15000 }); } else still = 0;
       frames = f;
+      // Pictures the tablet couldn't draw in time, over the last 10 seconds (a jump or a change of speed doesn't count).
+      if (!isLive || to != null || turning) look = [];
+      else { look.push({ t: n, f: f, d: vq.droppedVideoFrames }); while (n - look[0].t > 10000) look.shift(); if (n - look[0].t > 9000 && f - look[0].f > 60) skipped = Math.round(100 * (vq.droppedVideoFrames - look[0].d) / (f - look[0].f)); }
     }, 120);
     var stop = function () { if (stopped) return; stopped = true; try { if (isLive) localStorage.setItem(gapKey, gap().toFixed(1)); } catch (e) { /* private mode */ } clearInterval(timer); if (ctl) ctl.abort(); video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url); if (video.parentNode) video.parentNode.removeChild(video); };
-    return { video: video, stop: stop, stats: function () { var n = Date.now(); return { freezes: froze.length, lately: froze.filter(function (x) { return !x.turning && n - x.t < 60000; }).length, gap: gap(), skipped: function (q) { return isLive && q.totalVideoFrames - f0 > 100 ? Math.round(100 * (q.droppedVideoFrames - drop0) / (q.totalVideoFrames - f0)) : 0; }(video.getVideoPlaybackQuality()), behind: Math.max(0, end() - video.currentTime + (last ? (n - last) / 1000 : 0)), w: video.videoWidth, h: video.videoHeight }; } };
+    return { video: video, stop: stop, stats: function () { var n = Date.now(); return { freezes: froze.length, lately: froze.filter(function (x) { return !x.turning && n - x.t < 60000; }).length, gap: gap(), skipped: skipped, behind: Math.max(0, end() - video.currentTime + (last ? (n - last) / 1000 : 0)), w: video.videoWidth, h: video.videoHeight }; } };
   }
   // A camera on your own Wi-Fi: the small picture shows at once, the sharp one takes over when it runs. If that keeps freezing, the small
   // one straight through does for half an hour.
   function fullHome(box, id) {
-    var note = $('camFullNote'), top = null, isLive = false, on = true, tries = 0, again = null, direct = !!window.MediaSource;
+    var note = $('camFullNote'), top = null, isLive = false, on = true, tries = 0, slow = 0, again = null, direct = !!window.MediaSource;
     note.textContent = 'Starting live view…';
     var soft = play(box, id, 'sub', function (s, msg) { if (!isLive) note.textContent = s === 'live' ? 'Live' : s === 'error' ? msg : 'Starting live view…'; });
-    var back = function () { if (top) top.stop(); top = null; isLive = false; var p = soft.video.play(); if (p && p.catch) p.catch(function () {}); };
+    var back = function () { if (top) top.stop(); top = null; isLive = false; soft.wake(); };
     var run = function () {
       if (!on) return;
       var q = camLow[id] > Date.now() ? 'sub' : 'main', was = false; if (!direct && q === 'sub') return;
       top = (direct ? playDirect : play)(box, id, q, function (s, msg) {
-        if (s === 'live') { was = isLive = true; top.video.style.opacity = 1; soft.video.pause(); }
+        if (s === 'live') { was = isLive = true; top.video.style.opacity = 1; soft.rest(); }
         if (s !== 'error' || !on) return;
         setTimeout(function () {
           if (!on) return; back(); console.warn('[camera] ' + q + ' picture ended: ' + msg);
@@ -3681,7 +3703,7 @@
     run();
     var timer = setInterval(function () {
       var l = state.live && state.live[id] && state.live[id].main, now = top && isLive ? top : soft, s = now.stats(), low = camLow[id] > Date.now();
-      if (top && !low && ((!direct && l && l.heavy) || (isLive && (direct ? s.lately >= 3 : s.freezes >= 3)))) { camLow[id] = Date.now() + 1800000; back(); clearTimeout(again); again = setTimeout(run, 300); return; }
+      if (top && !low && ((!direct && l && l.heavy) || (isLive && (direct ? s.lately >= 3 || (s.skipped > 15 && ++slow >= 8) : s.freezes >= 3)))) { camLow[id] = Date.now() + 1800000; back(); clearTimeout(again); slow = 0; again = setTimeout(run, 300); return; }
       if (s.w && now.video.readyState > 1) note.textContent = 'Live · ' + s.w + '×' + s.h + (low ? ' (smoother picture)' : '') + ' · ' + s.behind.toFixed(1) + ' s behind · longest wait for video ' + s.gap.toFixed(1) + ' s · froze ' + s.freezes + '×' + (s.skipped > 2 ? ' · tablet skipped ' + s.skipped + '%' : '');
     }, 1000);
     full = { stop: function () { on = false; clearInterval(timer); clearTimeout(again); if (top) top.stop(); soft.stop(); } };
@@ -3699,8 +3721,8 @@
     };
     pad.onpointerup = pad.onpointercancel = function () { if (!held) return; held.classList.remove('on'); held = null; look(0, 0).catch(function () {}); };
   }
-  // The small pictures behind a full-screen one don't need playing: more of the tablet for the one you're looking at.
-  function wallRest(on) { Object.keys(wall.players).forEach(function (k) { var v = wall.players[k].video; if (on) v.pause(); else { var p = v.play(); if (p && p.catch) p.catch(function () {}); } }); }
+  // Nothing behind a full-screen picture plays or is drawn (body.cam-open): the whole tablet for the one you're looking at.
+  function wallRest(on) { document.body.classList.toggle('cam-open', on); Object.keys(wall.players).forEach(function (k) { if (on) wall.players[k].rest(); else wall.players[k].wake(); }); }
   function closeCamFull() { if ($('camTurn').onpointerup) $('camTurn').onpointerup(); $('camTurn').className = 'cam-turn hidden'; $('camTurnNote').textContent = ''; if (full) { full.stop(); wallRest(false); } full = null; $('camFull').className = 'cam-full hidden'; $('camFullBox').innerHTML = ''; }
   $('camFullClose').addEventListener('click', closeCamFull);
 

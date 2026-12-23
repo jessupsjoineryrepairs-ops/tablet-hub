@@ -782,7 +782,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    m = /^\/api\/accounts\/([a-z]+)\/(login|verify|disconnect|test)$/.exec(p);
+    m = /^\/api\/accounts\/([a-z]+)\/(login|verify|disconnect|test|again)$/.exec(p);
     if (m && req.method === 'POST') {
       const a = adapters[m[1]];
       if (!a || !a.account) return send(res, 404, { ok: false, error: 'Unknown account' });
@@ -792,11 +792,15 @@ const server = http.createServer(async (req, res) => {
         if (m[2] === 'test') {
           if (!a.testSignIn) throw new Error('Nothing to test');
           await a.testSignIn();
+        } else if (m[2] === 'again') {
+          if (!a.signInAgain) throw new Error('Not for this account');
+          await a.signInAgain();
+          for (const d of registry.list()) if (d.adapter === a.name && d.kind === 'bridge') await registry.refresh(d, true);
         } else if (m[2] === 'login') {
           const asked = Date.now();
           const r = await a.login(body.fields || {});
           if (r.step === 'done') device = r.device; else out = { ok: true, step: r.step, message: r.message };
-          // Dyson: the code arrives by email within seconds. If Gmail is connected on the hub, fetch it so nobody has to type it.
+          // Dyson and Arlo: the code arrives by email within seconds. If Gmail is connected on the hub, fetch it so nobody has to type it.
           if (r.step === 'code' && a.autoCode && a.fetchCode) {
             const since = asked + 50000; // only this try's email (the reader allows a minute): the code from a try just before no longer works
             for (let i = 0; i < 12 && !device; i++) {
@@ -804,8 +808,8 @@ const server = http.createServer(async (req, res) => {
               const code = await a.fetchCode(since).catch(() => null);
               if (code) {
                 try { device = await a.verify(code); out = { ok: true, step: 'done' }; } catch (e) {
-                  if (!e.badCode) throw e;
-                  out.message = 'The hub read a code from your email, but Dyson didn\'t take it. Type the code from the newest Dyson email here.'; break;
+                  if (!e.badCode && a.name !== 'arlo') throw e;
+                  out.message = 'The hub read a code from your email, but ' + a.label + ' didn\'t take it. Type the code from the newest ' + a.label + ' email here.'; break;
                 }
               }
               else if (i === 0 && !google.view().mail.granted) break; // Gmail isn't connected: the person types it
