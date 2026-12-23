@@ -468,10 +468,14 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const pkgs = [].concat(APP_PACKAGES[String(body.id || '')] || []);
       if (!pkgs.length) return send(res, 400, { ok: false, error: 'Unknown app' });
+      if (body.store) return require('child_process').execFile('am', ['start', '-a', 'android.intent.action.VIEW', '-f', '0x10000000', '-d', 'market://details?id=' + pkgs[0]], { timeout: 8000 }, (err, out, errout) => {
+        send(res, 200, { ok: !err && !/Error|Exception|unable to resolve|not started/i.test(String(out || '') + String(errout || '')) });
+      });
       // Open the installed Android app (from Termux, one short "am start" on the tap). Lighter apps are listed first.
+      // It comes back as it was left, never afresh: someone fetching a sign-in code from their email would be back at the login page.
       // A first start can fail while Android is still waking the app or the "show over other apps" permission settles, so a
       // failure is tried once more after a moment before the tap is reported as failed.
-      const tryOne = (i, again) => require('child_process').execFile('am', ['start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10808000', '-p', pkgs[i]], { timeout: 8000 }, (err, out, errout) => {
+      const tryOne = (i, again) => require('child_process').execFile('am', ['start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10000000', '-p', pkgs[i]], { timeout: 8000 }, (err, out, errout) => {
         const text = String(out || '') + String(errout || '');
         if (err && err.code === 'ENOENT') return send(res, 200, { ok: false, reason: 'unavailable' });
         // "Activity not started ... brought to the front / delivered to the running instance" means the app is already open: success.

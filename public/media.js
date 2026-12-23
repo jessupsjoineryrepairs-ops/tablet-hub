@@ -268,10 +268,11 @@
     if (t.hasAttribute('data-sp-save')) return call('settings', { clientId: $('spId').value }).then(function () { U.toast('Saved.'); });
     if (t.hasAttribute('data-sp-out')) return call('signout');
     if (t.hasAttribute('data-sp-in')) {
+      var tab = window.fully && fully.startUrlInBrowser ? null : window.open('', '_blank'); // opened on the tap itself: later, Chrome blocks it as a pop-up
       return api('POST', '/api/media/signin').then(function (r) {
-        if (window.fully && fully.startUrlInBrowser) fully.startUrlInBrowser(r.url); else window.open(r.url, '_blank');
+        if (window.fully && fully.startUrlInBrowser) fully.startUrlInBrowser(r.url); else if (tab) tab.location.href = r.url; else window.top.location.href = r.url;
         U.toast('Finish signing in in the browser, then come back here.');
-      }, function (er) { U.toast(er.message, true); });
+      }, function (er) { if (tab) tab.close(); U.toast(er.message, true); });
     }
   });
   document.addEventListener('keydown', function (e) {
