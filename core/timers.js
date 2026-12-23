@@ -102,7 +102,7 @@ class Timers extends EventEmitter {
   // On the second itself, not at the next look.
   _soon() {
     clearTimeout(this.next); const t = this.soonest(); if (!t || !this.tick) return;
-    const ms = t.endsAt - Date.now(); if (ms < 60000) this.next = setTimeout(() => this._check(), Math.max(1, ms));
+    const ms = t.endsAt - Date.now(); if (ms < 60000) this.next = setTimeout(() => { this._check(); this._soon(); }, Math.max(1, ms)); // (it can fire a moment early: then once more)
   }
 
   _check() {

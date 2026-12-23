@@ -13,7 +13,8 @@ async function listener(sens, cloudText, cloud = true, live = true, store = {}) 
     Vosk: { createModel: async () => ({ KaldiRecognizer: Rec, terminate() {} }) },
     AudioContext: class { constructor() { this.sampleRate = 16000; this.state = 'running'; } createMediaStreamSource() { return { connect() {} }; } createScriptProcessor() { h.sp = { connect() {}, disconnect() {} }; return h.sp; } },
   };
-  const ctx = { window: win, location: { origin: 'http://x', host: 'x' }, console, setTimeout, clearTimeout, setInterval: (f) => { h.watch = f; return 1; }, clearInterval() {}, Date, Math, JSON, Float32Array, Int16Array, Promise,
+  const ctx = { window: win, location: { origin: 'http://x', host: 'x' }, console, setTimeout: (f, ms) => setTimeout(f, ms > 20 ? ms - 3 : ms), clearTimeout, // (timers may fire a moment early)
+    setInterval: (f) => { h.watch = f; return 1; }, clearInterval() {}, Date, Math, JSON, Float32Array, Int16Array, Promise,
     navigator: { userAgent: 'test', mediaDevices: { getUserMedia: async (c) => { h.mics.push(c.audio.noiseSuppression); return { getTracks: () => [{ readyState: 'live', stop() {} }] }; } } }, document: { addEventListener() {} }, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } },
     fetch: async (u, o) => (u.includes('/warm') && (h.warm = (h.warm || 0) + 1), { json: async () => { if (u.includes('cmd=1')) { h.sizes.push(o.body.byteLength / 32000); return { ok: true, text: h.said || '', tried: ['Deepgram heard nothing'] }; } if (u.includes('vocab')) return { name: 'Nova', words: ['lights'], sens, cloud, aliases: [] }; h.calls++; if (h.slow) await new Promise((r) => setTimeout(r, h.slow)); return cloudText === null ? { ok: false } : { ok: true, text: cloudText }; } }) };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'voice.js'), 'utf8'), ctx);
