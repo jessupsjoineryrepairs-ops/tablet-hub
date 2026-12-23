@@ -244,7 +244,8 @@ main tablet does all the work, so it must be on. The exact address is in the hub
 - **Weather:** your Holman station sends its readings to Weather Underground, and the hub reads them from there.
   Settings ⚙ → More → Connections → Weather station: enter your **station ID** (wunderground.com → My Profile → My Devices,
   e.g. `IWELLI123`) and your **API key** (wunderground.com → My Profile → API Keys; free for station owners, and the
-  same key your TV uses works). It updates every 5 minutes and shows today's forecast too.
+  same key your TV uses works). It updates about once a minute and shows today's forecast too. The same page has **Faster updates straight
+  from the console**: a console whose upload address can be changed sends to the hub, which passes every reading on to Weather Underground.
 - **Rooms:** the buttons follow your room list (Settings ⚙ → Devices → Rooms). Put a device in a room with its
   right-hand button → *Name and room*. Devices without a room are under **No room yet**.
 - **Moving widgets:** hold a widget on the home screen for half a second, drag it anywhere and let go: it stays there, and the

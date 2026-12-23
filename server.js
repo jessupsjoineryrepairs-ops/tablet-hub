@@ -890,6 +890,7 @@ const server = http.createServer(async (req, res) => {
         qs = new URLSearchParams(raw);
       }
       const ok = weather.ingestLocal(qs);
+      if (ok && req.method === 'GET' && p.indexOf('/weatherstation/') === 0) weather.pushed(req.url, qs);
       res.writeHead(200, { 'Content-Type': 'text/plain' });
       return res.end(ok ? 'success' : 'ignored');
     }

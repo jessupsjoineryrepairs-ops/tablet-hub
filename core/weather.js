@@ -8,6 +8,7 @@ const net = require('./net');
 const store = require('./store');
 
 const API = process.env.HUB_WU_API || 'https://api.weather.com';
+const WU_UPLOAD = process.env.HUB_WU_UPLOAD || 'https://rtupdate.wunderground.com';
 const UNIT_KEY = { m: 'metric', e: 'imperial', h: 'uk_hybrid' };
 
 function settings() {
@@ -165,6 +166,21 @@ class Weather extends EventEmitter {
     return true;
   }
 
+  // The console sent this reading itself (its "Web server URL" is the hub). Weather Underground would hear nothing any more, so it is
+  // passed on word for word, one at a time, and only for the station that is set up here. `path` is what the console asked for.
+  pushed(path, q) {
+    const now = Date.now(), p = this.push || (this.push = { at: 0, every: null, sentAt: 0, error: '' });
+    if (p.at && now - p.at < 10 * 60000) p.every = Math.round((now - p.at) / 1000);
+    p.at = now;
+    const id = String(settings().stationId || '').trim().toUpperCase();
+    if (!id || String(q.get('ID') || '').toUpperCase() !== id || !q.get('PASSWORD') || this.passing) return;
+    this.passing = true;
+    net.request('GET', WU_UPLOAD + '/weatherstation/updateweatherstation.php' + (path.indexOf('?') >= 0 ? path.slice(path.indexOf('?')) : ''), { timeout: 10000 })
+      .then((r) => { if (r.status !== 200) throw new Error('it said ' + r.status); p.sentAt = Date.now(); p.error = ''; })
+      .catch((e) => { p.error = String(e.message || e).replace(/PASSWORD=[^&\s]*/gi, 'PASSWORD=…'); })
+      .then(() => { this.passing = false; });
+  }
+
   applyLocal(d) {
     if (!this.localFresh()) return d;
     const L = this.local;
@@ -199,7 +215,7 @@ class Weather extends EventEmitter {
 
   publicSettings() {
     const s = settings();
-    return { stationId: s.stationId, units: s.units, hasKey: !!s.apiKey, consoleIp: s.consoleIp === undefined ? '192.168.7.97' : s.consoleIp, consoleStatus: this.console.status };
+    return { stationId: s.stationId, units: s.units, hasKey: !!s.apiKey, consoleIp: s.consoleIp === undefined ? '192.168.7.97' : s.consoleIp, consoleStatus: this.console.status, push: this.push ? { ago: Math.round((Date.now() - this.push.at) / 1000), every: this.push.every, passedOn: !!this.push.sentAt && !this.push.error, error: this.push.error } : null };
   }
 
   configure(body) {

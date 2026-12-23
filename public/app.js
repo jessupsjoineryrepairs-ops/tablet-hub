@@ -4699,9 +4699,14 @@
       '<label>API key ' + (W.hasKey ? '<span class="muted">(saved)</span>' : '') + '<input id="wuKey" type="password" placeholder="' + (W.hasKey ? 'leave empty to keep it' : '') + '" autocomplete="off"></label>' +
       '<label>Console address <span class="muted">(live readings)</span><input id="wuConsole" value="' + esc(W.consoleIp || '') + '" placeholder="192.168.7.97" autocapitalize="off"></label>' + '<label>Units<select id="wuUnits">' + opt('m', 'Metric (°C, km/h, mm)', W.units || 'm') + opt('h', 'UK (°C, mph, mm)', W.units) + opt('e', 'Imperial (°F, mph, in)', W.units) + '</select></label></div>' +
       '<div id="wuResult"></div><div class="row"><button class="btn primary" data-save-weather>Save weather</button></div>', !wxOk);
-    h += '<div class="adv"><div class="sub"><b>Live console:</b> ' + esc(W.consoleStatus || 'starting…') + '</div>';
+    h += '<div>' + (W.push && W.push.ago < 600 ? '' : '<div class="sub"><b>Live console:</b> ' + esc(W.consoleStatus || 'starting…') + '</div>');
+    var pu = W.push, addr = (state.scan && state.scan.localIp) || location.hostname, port = location.port || '80';
+    if (pu) h += '<div class="sub"><b>Sent by the console itself:</b> ' + (pu.ago < 600 ? 'working, last one ' + pu.ago + ' seconds ago' + (pu.every ? ', about every ' + pu.every + ' seconds' : '') : 'nothing for ' + Math.round(pu.ago / 60) + ' minutes') + '. ' +
+      (pu.error ? '<span class="warn">Could not pass it on to Weather Underground: ' + esc(pu.error) + '</span>' : pu.passedOn ? 'Passed on to Weather Underground too.' : 'Not passed on to Weather Underground: check the Station ID above is the same as in the console.') + '</div>';
     h += how('wxlive', 'Faster updates straight from the console' + (w.data && w.data.live ? ' (on)' : ''),
-      '<div class="sub">Instead of waiting for Weather Underground (about once a minute), the console can send its readings to the hub every few seconds. In the <b>WS View Plus</b> app: pick the station → <b>Weather Services</b> → <b>Customized</b>. Protocol <b>Ecowitt</b>, Server/IP <b>' + esc(location.hostname) + '</b>, Path <b>/data/report/</b>, Port <b>' + esc(location.port || '80') + '</b>, upload interval as short as it allows (16 seconds or less). Enable it and save.</div>', false);
+      '<div class="sub">Instead of waiting for Weather Underground (about once a minute), the console can send its readings straight to the hub.</div>' +
+      '<div class="sub"><b>Holman Aspect Wi-Fi</b> (worth a try: not every one accepts it). Write down or photograph every box first. Hold the console\'s <b>SENSOR / Wi-Fi</b> key for 6 seconds, join the Wi-Fi called <b>PWS-…</b> on your phone and open <b>192.168.1.1</b>. Change only <b>Web server URL</b>, from rtupdate.wunderground.com to <b>' + esc(addr + ':' + port) + '</b>, and save. The hub passes every reading on to Weather Underground. If nothing arrives here within 10 minutes, put rtupdate.wunderground.com back.</div>' +
+      '<div class="sub"><b>Ecowitt type</b>, in the <b>WS View Plus</b> app: pick the station → <b>Weather Services</b> → <b>Customized</b>. Protocol <b>Ecowitt</b>, Server/IP <b>' + esc(addr) + '</b>, Path <b>/data/report/</b>, Port <b>' + esc(port) + '</b>, upload interval as short as it allows (16 seconds or less). Enable it and save.</div>', false);
     h += '</div>';
     return h;
   }
