@@ -62,12 +62,6 @@ function load() {
   if (!(had.dimV >= 2)) { if (!Number(data.settings.dimLevel)) data.settings.dimLevel = 0.75; data.settings.dimV = 2; }
   data.rooms = Array.isArray(data.rooms) ? data.rooms : DEFAULTS.rooms.slice();
   if (!had.bedV) { renameRoom(data, 'Bedroom', 'Master bedroom'); data.settings.bedV = 1; } // once: asked for by name
-  // Once: the Smart Life light bars are the master bedroom's. Filed under another room (or none) they were missing from its page, and
-  // went off with that other room's lights.
-  if (!had.barV) {
-    if (data.rooms.includes('Master bedroom')) Object.values(data.devices).forEach((d) => { if (d && d.adapter === 'tuya' && d.parentId) { d.room = 'Master bedroom'; d.hidden = false; } });
-    data.settings.barV = 1;
-  }
   return data;
 }
 

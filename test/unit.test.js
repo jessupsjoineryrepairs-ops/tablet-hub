@@ -377,16 +377,6 @@ test('renaming a room moves everything kept under its name', () => {
   assert.strictEqual(db.settings.roomViews['Master bedroom'].photo, 'x');
 });
 
-test('light bars filed under another room go back to the master bedroom, once', () => {
-  const fs = require('fs'), dir = fs.mkdtempSync(require('os').tmpdir() + '/bars-');
-  const bar = (room) => ({ adapter: 'tuya', parentId: 'tuya-account', kind: 'light', room });
-  fs.writeFileSync(dir + '/store.json', JSON.stringify({ rooms: ['Living room', 'Master bedroom'], settings: { bedV: 1 }, devices: { a: bar('Living room'), b: bar(''), c: { adapter: 'tapo', room: 'Living room' }, 'tuya-account': { adapter: 'tuya', kind: 'bridge', room: '' } } }));
-  const run = (js) => JSON.parse(require('child_process').execFileSync(process.execPath, ['-e', 'const s=require("./core/store"),d=s.load();' + js + 's.flush();console.log(JSON.stringify(Object.keys(d.devices).map((k)=>d.devices[k].room)))'], { cwd: require('path').join(__dirname, '..'), env: Object.assign({}, process.env, { HUB_DATA_DIR: dir }) }));
-  assert.deepStrictEqual(run(''), ['Master bedroom', 'Master bedroom', 'Living room', '']);
-  assert.deepStrictEqual(run('d.devices.a.room="Kitchen";'), ['Kitchen', 'Master bedroom', 'Living room', '']);
-  assert.deepStrictEqual(run(''), ['Kitchen', 'Master bedroom', 'Living room', ''], 'moved by hand afterwards: left there');
-});
-
 test('Smart Life (Tuya) lights: state, commands and signing', () => {
   const tuya = require('../adapters/tuya')._test;
   const status = [{ code: 'switch_led', value: true }, { code: 'work_mode', value: 'white' }, { code: 'bright_value_v2', value: 505 }, { code: 'colour_data_v2', value: '{"h":0,"s":1000,"v":1000}' }];

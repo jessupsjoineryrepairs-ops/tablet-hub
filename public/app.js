@@ -5245,6 +5245,7 @@
         homeAppHtml() +
         '<h3>This hub</h3><label class="check-inline' + (s.autoUpdate !== false ? ' adv' : '') + '"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
         '<p id="updLine" class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>' +
+        '<div class="set-row"><div><b>This screen is showing the hub at</b><div class="muted">' + esc(isWall() || /^(localhost|127\.)/.test(location.hostname) ? 'this tablet' : location.host) + '</div></div></div>' + // two hubs on one Wi-Fi (an old tablet left running) look the same otherwise
         (sc.localIp ? '<div class="set-row"><div><b>On your phone at home</b><div class="muted">http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</div></div></div>' +
           '<div class="set-row"><div><b>Bedroom tablet</b><div class="muted">http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '/bedroom</div></div></div>' : '');
       if (!broken) h += conn; // all well: last, and closed
