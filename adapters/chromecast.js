@@ -30,7 +30,7 @@ const p = (fn) => new Promise((res, rej) => fn((err, v) => (err ? rej(err) : res
 async function mediaSession(client) {
   const sessions = await p((cb) => client.getSessions(cb));
   const s = (sessions || []).find((x) => !x.isIdleScreen && (x.namespaces || []).some((n) => n.name === 'urn:x-cast:com.google.cast.media'));
-  if (!s) return { session: null };
+  if (!s) return { session: null, other: (sessions || []).find((x) => !x.isIdleScreen && x.displayName && !/^(backdrop|ambient)/i.test(x.displayName)) || null };
   const app = await p((cb) => client.join(s, DefaultMediaReceiver, cb));
   const status = await p((cb) => app.getStatus(cb)).catch(() => null);
   return { session: s, app, status };
@@ -45,10 +45,13 @@ function track(ms) {
 }
 const CAPS = ['playpause', 'stop', 'volume'];
 
+// Plugged into a TV, or a TV itself. "Chromecast Audio" is the one Chromecast that is a speaker.
+const isTv = (model) => /tv|^chromecast(?! audio)|bravia|shield/i.test(model || '');
+
 function fromTxt(ip, port, txt) {
   return {
     id: 'cast-' + String(txt.id || ip).toLowerCase(), adapter: 'chromecast',
-    kind: /tv|^chromecast( ultra)?$|bravia|shield/i.test(txt.md || '') ? 'tv' : 'speaker',
+    kind: isTv(txt.md) ? 'tv' : 'speaker',
     ip, port: port || 8009, name: txt.fn || 'Chromecast', caps: CAPS.slice(), info: { model: txt.md },
   };
 }
@@ -72,10 +75,11 @@ module.exports = {
       const vol = await p((cb) => client.getVolume(cb));
       const m = await mediaSession(client);
       const t = track(m.status);
+      const on = m.session || (dev.kind === 'tv' && m.other) || null; // an app is open on the TV, even if it doesn't say what it plays
       return Object.assign(t, {
-        app: m.session ? m.session.displayName || '' : null,
+        app: on ? on.displayName || '' : null,
         volume: Math.round((vol.level || 0) * 100), muted: !!vol.muted,
-        nowPlaying: m.session ? [m.session.displayName, t.title].filter(Boolean).join(' – ') : null,
+        nowPlaying: on ? [on.displayName, t.title].filter(Boolean).join(' – ') : null,
       });
     });
     st.on = st.playing;
@@ -101,4 +105,4 @@ module.exports = {
     });
   },
 };
-module.exports._test = { track };
+module.exports._test = { track, isTv };
