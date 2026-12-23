@@ -622,3 +622,24 @@ test('a timer ends on its second, not at the next look', async () => {
   clearInterval(t.tick); clearTimeout(t.next);
   assert.ok(late >= 0 && late < 250, 'late by ' + late + ' ms');
 });
+
+test('an effect the hub plays starts again when the light is switched back on, unless something else was picked', async () => {
+  const { Registry } = require('../core/registry'), { Fx } = require('../core/fx');
+  const sent = [];
+  const reg = new Registry({ lamp: { name: 'lamp', label: 'Lamp', refresh: async () => {}, action: async (d, a, v) => { sent.push([a, v]); if (a === 'power') d.state = { ...d.state, on: v }; if (a === 'effect') d.state = { ...d.state, effect: v }; } } });
+  reg.fx = new Fx(reg, null);
+  reg.upsert({ id: 'lamp-fx', adapter: 'lamp', kind: 'light', ip: '10.0.0.77', name: 'Lamp', caps: ['onoff', 'color', 'effects'] });
+  const go = (a, v) => reg.action('lamp-fx', a, v), playing = () => reg.fx.current('lamp-fx');
+  try {
+    await go('effect', 'fx:ocean');
+    assert.strictEqual(playing(), 'fx:ocean');
+    await go('power', false); assert.strictEqual(playing(), null);
+    await go('power', false); // off twice is still off
+    await go('power', true); assert.strictEqual(playing(), 'fx:ocean', 'back on: the same effect');
+    await go('toggle'); await go('toggle'); assert.strictEqual(playing(), 'fx:ocean', 'the switch does the same');
+    await go('color', '#ff0000'); await go('power', false); await go('power', true);
+    assert.strictEqual(playing(), null, 'a plain colour picked since stays');
+    await go('effect', 'fx:party'); await go('effect', 'own'); await go('power', false); await go('power', true);
+    assert.strictEqual(playing(), null, 'so does one of its own effects');
+  } finally { await reg.fx.stop('lamp-fx'); reg._drop('lamp-fx'); }
+});
