@@ -34,3 +34,13 @@ test('two screens share one camera connection, begin at a full picture, and it e
   const no = await fetch('http://127.0.0.1:' + srv.address().port); assert.strictEqual(no.status, 503); assert.match(await no.text(), /H\.265/);
   d.close(); srv.close(); srv.closeAllConnections();
 });
+
+test('left-over ffmpegs of an earlier run are stopped, others are left alone', async () => {
+  const { sweep } = require('../core/live'), cp = require('child_process'), path = require('path'), dir = path.join(path.dirname(require('../core/store').FILE), 'live');
+  // stand-ins: a program called ffmpeg that just waits, with the arguments a camera would have
+  const sh = (file) => cp.spawn(process.execPath, ['-e', 'setTimeout(()=>{},30000)', file], { argv0: '/usr/bin/ffmpeg', stdio: 'ignore' });
+  const ours = sh(path.join(dir, 'cam', 'sub', 'index.m3u8')), other = sh('/somewhere/else.mp4');
+  await new Promise((r) => setTimeout(r, 300));
+  const gone = new Promise((r) => ours.on('exit', () => r(true)));
+  assert.strictEqual(sweep(), 1); assert.strictEqual(await gone, true); assert.strictEqual(other.exitCode, null); other.kill('SIGKILL');
+});

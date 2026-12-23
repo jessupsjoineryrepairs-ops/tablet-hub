@@ -3450,8 +3450,10 @@
     var cams = wallCameras(), fresh = newCameras();
     var arloTile = arloShown();
     var offer = arloTile, back = arloTile && (accountInfo('arlo') || {}).signingIn, si = (accountInfo('arlo') || {}).signIn || {};
-    var key = cams.map(function (d) { return d.id + (wall.arloLive[d.id] ? '+' : tapOnly(d) ? '-tap' : ''); }).join(',') + (arloTile ? ',arlo-web' : '') + (offer ? '-offer' : '') + (back ? '-back' + si.trying + (si.fail || '') : '') + fresh.map(function (d) { return ',new-' + d.id; }).join('');
-    if (key === wall.key) { updateWallLabels(cams); return; }
+    var key = cams.map(function (d) { return d.id + (wall.arloLive[d.id] ? '+' : tapOnly(d) ? '-tap' : ''); }).join(',') + (arloTile ? ',arlo-web' : '') + (offer ? '-offer' : '') + (back ? '-back' : '') + fresh.map(function (d) { return ',new-' + d.id; }).join('');
+    // Only Arlo's words changed: change just those. Redrawing the wall would restart every camera.
+    var sub = si.trying ? 'Signing itself back in now. This takes up to three minutes.' : si.fail ? esc(si.fail) + '<br>It keeps trying by itself.' : 'It\'s signing itself back in.', box = $('camWall').querySelector('[data-arlo-sub]');
+    if (key === wall.key) { if (box && box.innerHTML !== sub) box.innerHTML = sub; updateWallLabels(cams); return; }
     stopWall();
     wall.key = key;
     // A doorbell gets the whole left half; every other camera is stacked on the right half.
@@ -3479,7 +3481,7 @@
         '<div class="cam-name"></div><div class="cam-msg hidden"></div>' +
         (canLive(d) && !wall.arloLive[d.id] && tapOnly(d) ? '<button class="go-live" data-golive="' + esc(d.id) + '">▶ Tap for live view</button>' : '') + '</div>';
     }).join('') + (offer ? '<div class="cam-tile arlo-web arlo-offer"' + (bell && n > 1 ? ' style="grid-column:2"' : '') + '><span class="arlo-logo">arlo</span>' +
-      (back ? '<span class="arlo-text">Arlo signed the hub out</span><span class="arlo-sub">' + (si.trying ? 'Signing itself back in now. This takes up to two minutes.' : si.fail ? esc(si.fail) + '<br>It keeps trying by itself.' : 'It\'s signing itself back in.') + '</span>' : '<span class="arlo-text">See all your Arlo cameras right here</span><span class="arlo-sub">Log in to Arlo once with the email and password from the Arlo app.</span>') +
+      (back ? '<span class="arlo-text">Arlo signed the hub out</span><span class="arlo-sub" data-arlo-sub>' + sub + '</span>' : '<span class="arlo-text">See all your Arlo cameras right here</span><span class="arlo-sub">Log in to Arlo once with the email and password from the Arlo app.</span>') +
       '<span class="arlo-btns"><button class="btn primary big" ' + (back ? 'data-arlo-again>Try now' : 'data-arlo-link>Link Arlo cameras') + '</button><button class="btn" data-arlo-web>Open Arlo\'s website instead</button></span></div>'
       : arloTile ? '<button class="cam-tile arlo-web" data-arlo-web><span class="arlo-logo">arlo</span>' +
       '<span class="arlo-text">Tap to see your Arlo cameras</span><span class="arlo-sub">Opens Arlo\'s page · ◁ Back returns here</span></button>' : '') + setUp;

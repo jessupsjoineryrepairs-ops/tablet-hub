@@ -178,7 +178,7 @@ adapters.dyson.fetchCode = async (sinceMs) => {
   }
   return null;
 };
-adapters.arlo.fetchCode = async (sinceMs) => {
+adapters.arlo.fetchCode = async (sinceMs, tried) => { // tried: codes Arlo has already refused
   const g = google.view(), said = (t) => { adapters.arlo.codeNote = t; return null; };
   if (!g.signedIn || !g.mail.granted) return said('The hub can\'t read your Gmail, so it can\'t pick up Arlo\'s code. Allow Gmail in Settings → More → Connections → Google.');
   // The search, and the inbox itself: a new email can be in one before the other.
@@ -193,7 +193,7 @@ adapters.arlo.fetchCode = async (sinceMs) => {
     let text = String(m.snippet || '');
     (function walk(x) { if (!x) return; if (x.body && x.body.data) text += ' ' + Buffer.from(x.body.data, 'base64url').toString('utf8'); (x.parts || []).forEach(walk); })(m.payload);
     const c = require('./core/emailcode').findCode(text);
-    if (c) { adapters.arlo.codeNote = null; return c; }
+    if (c && !(tried && tried.has(c))) { adapters.arlo.codeNote = null; return c; }
   }
   const to = adapters.arlo.codeGoesTo(), here = String(g.account || '').toLowerCase();
   return said(!old && to && here && to !== here ? 'Arlo emails its code to ' + to + ', but the hub reads ' + here + '. Connect ' + to + ' in Settings → More → Connections → Google.'
@@ -811,12 +811,14 @@ const server = http.createServer(async (req, res) => {
           // Dyson and Arlo: the code arrives by email within seconds. If Gmail is connected on the hub, fetch it so nobody has to type it.
           if (r.step === 'code' && a.autoCode && a.fetchCode) {
             const since = asked + 50000; // only this try's email (the reader allows a minute): the code from a try just before no longer works
+            const tried = new Set();
             for (let i = 0; i < 12 && !device; i++) {
               await new Promise((ok) => setTimeout(ok, 3500));
-              const code = await a.fetchCode(since).catch(() => null);
+              const code = await a.fetchCode(since, tried).catch(() => null);
               if (code) {
                 try { device = await a.verify(code); out = { ok: true, step: 'done' }; } catch (e) {
                   if (!e.badCode && a.name !== 'arlo') throw e;
+                  tried.add(code); if (a.name === 'arlo' && !e.blocked && tried.size < 4) continue; // an older email: the right one may still come
                   out.message = 'The hub read a code from your email, but ' + a.label + ' didn\'t take it. Type the code from the newest ' + a.label + ' email here.'; break;
                 }
               }

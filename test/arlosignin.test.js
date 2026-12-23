@@ -7,7 +7,7 @@ const { refused } = require('../core/live');
 
 process.env.HUB_ARLO_CODE_MS = '20';
 test('Arlo: signed out, the hub signs itself back in, and keeps trying', { timeout: 20000 }, async (t) => {
-  let good = 'token-1', logins = 0, codes = 0, down = false, trusted = false; const auths = [];
+  let good = 'token-1', logins = 0, codes = 0, down = false, trusted = false, odd = false, otpOk = null; const auths = [];
   const srv = http.createServer((q, r) => {
     let b = ''; q.on('data', (d) => { b += d; }); q.on('end', () => {
       const p = q.url.split('?')[0], out = (c, j, h) => { r.writeHead(c, Object.assign({ 'Content-Type': 'application/json' }, h)); r.end(JSON.stringify(j)); }, ok = (data, h) => out(200, { meta: { code: 200 }, success: true, data }, h);
@@ -18,8 +18,8 @@ test('Arlo: signed out, the hub signs itself back in, and keeps trying', { timeo
       }
       if (p === '/api/getFactorId') { trusted = /trust=yes/.test(q.headers.cookie || ''); return trusted ? ok({ factorId: 'F9' }) : out(200, { meta: { code: 400, message: 'not trusted' } }); }
       if (p === '/api/getFactors') return ok({ items: [{ factorId: 'F1', factorType: 'EMAIL' }] });
-      if (p === '/api/startAuth') return trusted ? ok({ accessToken: { token: good, userId: 'U1' } }) : (codes++, ok({ factorAuthCode: 'FAC' }));
-      if (p === '/api/finishAuth') return ok({ token: good, userId: 'U1', browserAuthCode: 'B' }, { 'Set-Cookie': ['trust=yes; Max-Age=99999; Path=/', 'old=1; Max-Age=0'] });
+      if (p === '/api/startAuth') return trusted && !odd ? ok({ accessToken: { token: good, userId: 'U1' } }) : (codes++, ok({ factorAuthCode: 'FAC' }));
+      if (p === '/api/finishAuth') return otpOk && JSON.parse(b).otp !== otpOk ? out(200, { meta: { code: 400, message: 'Invalid OTP' } }) : ok({ token: good, userId: 'U1', browserAuthCode: 'B' }, { 'Set-Cookie': ['trust=yes; Max-Age=99999; Path=/', 'old=1; Max-Age=0'] });
       if (p === '/hmsweb/v2/users/devices') return q.headers.authorization === good ? ok([{ deviceId: 'C1', deviceType: 'camera', deviceName: 'Garage' }]) : out(401, { success: false });
       if (p === '/hmsweb/users/library') return ok([]);
       if (p === '/hmsweb/users/devices/startStream') return q.headers.authorization === good ? ok({ url: 'rtsp://10.0.0.1/x' }) : out(401, { success: false });
@@ -109,6 +109,14 @@ test('Arlo: signed out, the hub signs itself back in, and keeps trying', { timeo
   // Typing it once by hand: Arlo knows the tablet again, and the old code isn't used twice.
   await arlo.login({ email: 'me@example.com', password: 'pw' }); await arlo.verify('123456');
   assert.strictEqual(arlo.signInNote().trusted, true); assert.strictEqual(store.load().arlo.browserAuthCode, null);
+
+  // What Arlo really did: it "knows" the tablet, yet emails a code that doesn't fit, and an older code is lying in the inbox. No double requests; it tries on and gets in.
+  arlo._test.reset(); store.load().arlo.token = null; good = 'token-5b'; odd = true; const c0 = codes, tries = []; otpOk = '222222';
+  arlo.fetchCode = async (since, tried) => ['111111', codes > c0 + 1 ? '222222' : null].find((c) => c && !tried.has(c)) || null;
+  const v0 = arlo.verify; arlo.verify = (c) => { tries.push(c); return v0.call(arlo, c); };
+  await reg.refresh(dev, true); arlo.verify = v0;
+  assert.deepStrictEqual(tries, ['111111', '222222']); assert.strictEqual(codes, c0 + 2, 'one email for each way, never two at once'); assert.strictEqual(store.load().arlo.token, 'token-5b');
+  odd = false; otpOk = null;
 
   // The tablet restarts, and Arlo signed it out meanwhile: a fresh start gets back in with no code.
   good = 'token-6'; store.flush();
