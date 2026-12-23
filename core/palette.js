@@ -60,4 +60,4 @@ function of(dev, state, tree) {
   if (dev.adapter === 'twinkly') return ofTree(tree);
   return null;
 }
-module.exports = { of, ofAnim, white, ofTapo, ofNanoleaf, ofTree };
+module.exports = { HUB, of, ofAnim, white, ofTapo, ofNanoleaf, ofTree };

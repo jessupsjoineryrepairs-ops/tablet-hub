@@ -643,3 +643,17 @@ test('an effect the hub plays starts again when the light is switched back on, u
     assert.strictEqual(playing(), null, 'so does one of its own effects');
   } finally { await reg.fx.stop('lamp-fx'); reg._drop('lamp-fx'); }
 });
+
+test('Tapo strip effects: the slow ones are slow, some run to the middle and some from it, and each has a picture', () => {
+  const fx = require('../adapters/tapo-effects'), keys = Object.keys(fx.EFFECTS), slow = keys.slice(0, 16);
+  assert.strictEqual(new Set(fx.LIST.map((e) => e.name)).size, fx.LIST.length);
+  for (const k of slow) assert.ok(fx.EFFECTS[k].transition >= 2000, k);
+  for (const e of fx.LIST) {
+    assert.ok(e.about && e.move && e.colors.length && e.colors.every((c) => /^#[0-9a-f]{6}$/.test(c)), e.id);
+    assert.match(fx.picture(e.id), /^<svg.*<\/svg>$/, e.id);
+    const p = fx.payload(e.id.slice(5), 100);
+    assert.strictEqual(p.about, undefined, 'only what a strip knows is sent');
+    if (p.sequence) assert.ok(p.sequence.length <= 16, 'a strip takes 16 colours');
+  }
+  assert.ok(fx.LIST.filter((e) => e.move === 'Ends to middle').length >= 4 && fx.LIST.filter((e) => e.move === 'Middle to ends').length >= 3);
+});
