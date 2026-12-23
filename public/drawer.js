@@ -33,6 +33,17 @@
     maps: ['Maps', 'https://www.google.com/maps'], metservice: ['MetService', 'https://www.metservice.com/'], netflix: ['Netflix', 'https://www.netflix.com/'],
     family: ['Family map', 'https://www.google.com/maps'],
   };
+  // The installed app itself, opened by the Home app (or its Play Store page). False: this isn't the Home app, or an older one.
+  // Spotify's and Netflix's websites won't play in a page on a tablet, so for those it is always the app.
+  function realApp(id, play) {
+    var pkg = PACKAGES[id], how; if (!/^(spotify|netflix)$/.test(id)) return false;
+    try { if (!window.HubApp || !window.HubApp.openApp) return false; how = window.HubApp.openApp(pkg, play || ''); } catch (e) { return false; }
+    close();
+    var name = SITES[id][0];
+    if (how === 'missing' && window.HubUI) window.HubUI.toast(name + ' isn\'t on this tablet yet. Tap Install in the Play Store.');
+    if (how === 'pinned') app(name, '<div class="app-center offer"><h2>The tablet is pinned</h2><p>Android opens no other app while it is. Unpin it, then open ' + esc(name) + ' again.</p><p class="sub">With the hub as this tablet\'s home screen you don\'t need to pin it: the Home button always comes back here. Settings → More → Home app.</p></div>');
+    return true;
+  }
   function homeApp() { try { return !!(window.HubApp && window.HubApp.openSite); } catch (e) { return false; } }
   function site(id, url, play) {
     if (!SITES[id]) return false;
@@ -80,18 +91,20 @@
         }).catch(function () {});
       }
     } catch (e) { /* storage off */ }
-    if (homeApp()) setTimeout(function () { ['youtube', 'spotify'].forEach(function (id) { window.HubApp.preloadSite(id, SITES[id][1]); }); }, 12000); // ready before the first tap
+    if (homeApp()) setTimeout(function () { (window.HubApp.openApp ? ['youtube'] : ['youtube', 'spotify']).forEach(function (id) { window.HubApp.preloadSite(id, SITES[id][1]); }); }, 12000); // ready before the first tap
   });
+  // Android may not let the hub open its installer: the same file through Chrome.
+  var APK = 'Nothing opened? <a href="https://github.com/jessupsjoineryrepairs-ops/tablet-hub/releases/download/phone-app/hub.apk" target="_blank" rel="noopener" style="color:inherit;font-weight:700">Download it in Chrome instead</a>, then open the download.';
   // Still in Chrome on the tablet: a one-off install brings the real thing.
   function offerApp(id, simple) {
-    app(SITES[id][0], '<div class="app-center offer"><h2>Get the real ' + SITES[id][0] + ' here</h2><p>While the tablet is pinned to the hub, Android won\'t open other apps. The hub\'s own Home app gets round that: YouTube, Spotify, Google and Maps open in a window on top of the hub. You only install it once.</p>' +
-      '<ol><li>Unpin the hub first, so Android can show its installer.</li><li>Tap <b>Install the Home app</b>, then <b>Install</b>. It comes from your hub\'s own download page, not the Play Store, so Android may ask you to allow it first.</li><li>Open the new app called <b>Home</b>, and pin that one instead of Chrome.</li></ol>' +
+    app(SITES[id][0], '<div class="app-center offer"><h2>Get the real ' + SITES[id][0] + ' here</h2><p>While the tablet is pinned to the hub, Android won\'t open other apps. The hub\'s own Home app gets round that: it becomes the tablet\'s home screen, so you don\'t need to pin it. Apps open with one tap, and the Home button always comes back to the hub. You only install it once.</p>' +
+      '<ol><li>Unpin the hub first, so Android can show its installer.</li><li>Tap <b>Install the Home app</b>, then <b>Install</b>. It comes from your hub\'s own download page, not the Play Store, so Android may ask you to allow it first.</li><li>Open the new app called <b>Home</b>, go to <b>Settings → More → Home app</b> and tap <b>Make it the home screen</b>.</li></ol>' +
       '<p id="offerSay" class="sub"></p><div class="offer-btns"><button class="btn primary big" id="offerGo">Install the Home app</button><button class="btn big" id="offerNo">Not now</button></div></div>', function (body) {
       var say = body.querySelector('#offerSay'), go = body.querySelector('#offerGo');
       var ask = function (m) { return fetch('/api/hubapp/install', m === 'POST' ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' } : {}).then(function (r) { return r.json(); }); };
       go.onclick = function () {
         go.disabled = true;
-        var left = 60, step = function (r) { say.textContent = r.message || ''; if (r.state === 'working' && --left > 0) setTimeout(function () { ask().then(step, bad); }, 1500); else go.disabled = false; };
+        var left = 60, step = function (r) { say.innerHTML = esc(r.message || '') + (r.state === 'working' ? '' : ' ' + APK); if (r.state === 'working' && --left > 0) setTimeout(function () { ask().then(step, bad); }, 1500); else go.disabled = false; };
         var bad = function () { say.textContent = 'The hub did not answer. Try again in a minute.'; go.disabled = false; };
         ask('POST').then(step, bad);
       };
@@ -178,7 +191,7 @@
     }, 3000);
   }
   function nativeLaunch(id) {
-    if (site(id)) return;
+    if (realApp(id) || site(id)) return;
     var pkg = PACKAGES[id];
     try { if (window.fully && window.fully.startApplication && pkg) return window.fully.startApplication(pkg); } catch (e) {}
     if (!android) return window.open(HOME_DEFAULT_URL[id], '_blank');
@@ -396,6 +409,6 @@
 
   window.HubApps = {
     register: function (id, tile) { registry[id] = tile; },
-    open: open, run: run, familyMap: familyMap, close: close, site: site, homeApp: homeApp, native: nativeLaunch, tile: function (id) { return BUILTIN[id]; },
+    open: open, run: run, familyMap: familyMap, close: close, site: site, real: realApp, apkLink: APK, homeApp: homeApp, native: nativeLaunch, tile: function (id) { return BUILTIN[id]; },
   };
 })();

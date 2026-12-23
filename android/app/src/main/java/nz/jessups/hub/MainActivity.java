@@ -36,6 +36,10 @@ public class MainActivity extends Activity {
     private TextView msg;
     private SiteWindow sites;
     private final Handler handler = new Handler();
+    private boolean failed; // the page that is loading didn't come: what the web view shows then is its own error page
+    /** The hub is away for a moment when it updates or the tablet starts: keep asking, so nobody has to tap Try again. */
+    private final Runnable again = new Runnable() { public void run() { if (overlay.getVisibility() == View.VISIBLE) load(); } };
+    private android.speech.tts.TextToSpeech tts; private boolean ttsReady;
     private final Runnable timeout = new Runnable() { public void run() { failOver("Still trying to reach the hub at " + url() + "..."); } };
 
     @Override protected void onCreate(Bundle b) {
@@ -69,6 +73,8 @@ public class MainActivity extends Activity {
         root.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
         sites = new SiteWindow(this, root);
         setContentView(root);
+        // Full screen, Android doesn't make room for the keyboard by itself.
+        if (Build.VERSION.SDK_INT >= 30) root.setOnApplyWindowInsetsListener((v, in) -> { v.setPadding(0, 0, 0, in.getInsets(android.view.WindowInsets.Type.ime()).bottom); return in; });
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -86,6 +92,16 @@ public class MainActivity extends Activity {
             @android.webkit.JavascriptInterface public void openSite(String id, String name, String url, boolean play) { runOnUiThread(() -> sites.show(id, name, url, play)); }
             @android.webkit.JavascriptInterface public void preloadSite(String id, String url) { runOnUiThread(() -> sites.preload(id, url)); }
             @android.webkit.JavascriptInterface public void closeSite() { runOnUiThread(() -> sites.close()); }
+            // The installed apps themselves (public/drawer.js): "ok", "pinned" (Android won't open another app then) or "missing".
+            @android.webkit.JavascriptInterface public String openApp(String pkg, String play) { return openApp1(pkg, play); }
+            @android.webkit.JavascriptInterface public boolean isHome() { return isHome1(); }
+            @android.webkit.JavascriptInterface public void makeHome() {
+                getPackageManager().setComponentEnabledSetting(new android.content.ComponentName(MainActivity.this, getPackageName() + ".HomeScreen"), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
+                try { startActivity(new android.content.Intent(android.provider.Settings.ACTION_HOME_SETTINGS)); }
+                catch (Exception e) { try { startActivity(new android.content.Intent(android.provider.Settings.ACTION_SETTINGS)); } catch (Exception ignored) { } }
+            }
+            // Nova's spare voice: a page inside an app has no voice of its own.
+            @android.webkit.JavascriptInterface public void say(String text, float volume) { runOnUiThread(() -> say1(text, volume)); }
             // This app can use the camera (the hub's Settings offers an update when this is missing).
             @android.webkit.JavascriptInterface public boolean hasCamera() { return true; }
             // Talking through the tablet: the phone's microphone, handed to the hub's page as it comes (window.hubMic).
@@ -118,14 +134,14 @@ public class MainActivity extends Activity {
             }
             @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) { recreate(); return true; }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-                if (r.isForMainFrame()) failOver("Can't reach the hub at " + cur + "\n\nCheck the phone is on your home Wi-Fi, or set the away address.");
+                if (r.isForMainFrame()) { failed = true; failOver("Can't reach the hub at " + cur + "\n\nCheck the phone is on your home Wi-Fi, or set the away address."); }
             }
             @Override public void onReceivedHttpError(WebView v, WebResourceRequest r, android.webkit.WebResourceResponse e) {
-                if (r.isForMainFrame()) showProblem("The hub at " + url() + " answered with an error (" + e.getStatusCode() + ").");
+                if (r.isForMainFrame()) { failed = true; showProblem("The hub at " + url() + " answered with an error (" + e.getStatusCode() + ")."); }
             }
             @Override public void onPageFinished(WebView v, String u) {
                 handler.removeCallbacks(timeout);
-                if (u != null && u.startsWith("http")) overlay.setVisibility(View.GONE);
+                if (!failed && u != null && u.startsWith("http")) { handler.removeCallbacks(again); overlay.setVisibility(View.GONE); }
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -163,6 +179,44 @@ public class MainActivity extends Activity {
             }
         });
         findLocalHub();
+    }
+
+    private void say1(String text, float volume) {
+        Runnable speak = () -> {
+            Bundle b = new Bundle(); b.putFloat(android.speech.tts.TextToSpeech.Engine.KEY_PARAM_VOLUME, Math.max(0f, Math.min(1f, volume)));
+            tts.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, b, "nova");
+        };
+        if (tts != null) { if (ttsReady) speak.run(); return; }
+        tts = new android.speech.tts.TextToSpeech(this, ok -> runOnUiThread(() -> { ttsReady = ok == android.speech.tts.TextToSpeech.SUCCESS; if (ttsReady) speak.run(); else tts = null; }));
+    }
+    @Override protected void onDestroy() { handler.removeCallbacksAndMessages(null); if (tts != null) tts.shutdown(); super.onDestroy(); }
+
+    private static final java.util.List<String> APPS = java.util.Arrays.asList("com.spotify.music", "com.netflix.mediaclient", "com.google.android.youtube");
+
+    /** Opens one of the apps the hub has a tile for, or its Play Store page; play: what Spotify should look for and play by itself. */
+    private String openApp1(String pkg, String play) {
+        if (!APPS.contains(pkg)) return "missing";
+        android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+        if (am.getLockTaskModeState() != android.app.ActivityManager.LOCK_TASK_MODE_NONE) return "pinned";
+        android.content.Intent open = getPackageManager().getLaunchIntentForPackage(pkg);
+        try {
+            if (open == null) {
+                startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=" + pkg)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+                return "missing";
+            }
+            if (play != null && !play.isEmpty()) try {
+                startActivity(new android.content.Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).setPackage(pkg).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*").putExtra(android.app.SearchManager.QUERY, play));
+                return "ok";
+            } catch (android.content.ActivityNotFoundException e) { /* just open it */ }
+            startActivity(open);
+            return "ok";
+        } catch (Exception e) { return "missing"; }
+    }
+
+    private boolean isHome1() {
+        android.content.pm.ResolveInfo r = getPackageManager().resolveActivity(new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY);
+        return r != null && r.activityInfo != null && getPackageName().equals(r.activityInfo.packageName);
     }
 
     private volatile Thread mic;
@@ -216,10 +270,10 @@ public class MainActivity extends Activity {
     private void load() { triedAway = false; start(url()); }
 
     private void start(String u) {
-        cur = u;
+        cur = u; failed = false;
         msg.setText("Connecting to the hub...");
         overlay.setVisibility(View.VISIBLE);
-        handler.removeCallbacks(timeout);
+        handler.removeCallbacks(timeout); handler.removeCallbacks(again);
         handler.postDelayed(timeout, triedAway || away().isEmpty() ? 12000 : 5000);
         // Only a wall tablet keeps its screen on; a phone switches off as usual.
         boolean wall = u.startsWith("http://localhost") || u.startsWith("http://127.0.0.1") || getResources().getConfiguration().smallestScreenWidthDp >= 720;
@@ -239,6 +293,7 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(timeout);
         msg.setText(text);
         overlay.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(again); handler.postDelayed(again, 8000);
     }
 
     private String url() { return prefs.getString("url", DEFAULT_URL); }
@@ -285,7 +340,7 @@ public class MainActivity extends Activity {
             | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
 
-    @Override public void onBackPressed() { if (sites.back()) return; if (web.canGoBack()) web.goBack(); else super.onBackPressed(); }
-    @Override protected void onPause() { super.onPause(); micStop1(); web.onPause(); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); SceneWidget.refresh(this, null); } // picks up scene changes
+    @Override public void onBackPressed() { if (sites.back()) return; if (web.canGoBack()) web.goBack(); else if (!isHome1()) super.onBackPressed(); }
+    @Override protected void onPause() { super.onPause(); micStop1(); handler.removeCallbacks(again); web.onPause(); }
+    @Override protected void onResume() { super.onResume(); web.onResume(); if (failed) handler.postDelayed(again, 500); SceneWidget.refresh(this, null); } // picks up scene changes
 }

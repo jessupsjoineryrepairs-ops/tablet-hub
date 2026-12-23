@@ -65,7 +65,9 @@ the night dimming hours. Nothing is saved: the hub forgets them after two hours.
 
 **The Home app on the tablet:** the same app shows the hub full screen on the tablet itself, and opens the real YouTube, Spotify, Google,
 Maps, MetService and Netflix websites in a window on top of it, with a Close button. It is all one app, so it also works while the
-tablet is pinned (pin **Home**, not Chrome). To install: swipe up on the hub, tap **YouTube** → **Install the Home app**.
+tablet is pinned (pin **Home**, not Chrome). To install: Settings ⚙ → More → **Install the Home app**. Then tap **Make it the home screen** there:
+the Home button always comes back to the hub, so it needs no pinning, and Spotify and Netflix open as the real apps (their websites don't play in
+a page on a tablet). Without pinning, anyone can leave the hub: lock Android's Settings, the Play Store and Termux with the tablet's own app lock.
 
 One-time setup on the phone: install the latest **Home** app (`hub.apk` from the *Phone app* release), open the hub in it,
 go to Settings ⚙ → **Phone** → **Turn on for this phone**, find **Home** in Android's list and allow it. On OPPO phones
