@@ -85,6 +85,8 @@ function isTree(g) {
 // Every string of the tree is addressed through a small stand-in device that carries its own id and address.
 function strings(dev) { allow((dev.info && dev.info.strings) || []); return ((dev.info && dev.info.strings) || []).map((x) => ({ id: x.id, ip: x.ip, port: x.port, config: {}, state: {} })); }
 
+let powerTurn = 0;
+const AGAIN_MS = Number(process.env.HUB_TREE_AGAIN_MS || 5000);
 async function fanOut(dev, fn) {
   const list = strings(dev);
   if (!list.length) throw new Error('No tree strings found yet');
@@ -158,10 +160,13 @@ module.exports = {
   minRefreshMs: 30000,
 
   async refresh(dev) {
-    // State comes from the first string; the others are kept the same by the actions.
-    const lead = strings(dev).find(Boolean);
-    if (!lead) throw new Error('No tree strings found yet');
-    const mode = await api(lead, 'GET', '/led/mode');
+    // State comes from the first string that answers; the others are kept the same by the actions.
+    const all = strings(dev);
+    if (!all.length) throw new Error('No tree strings found yet');
+    let lead, mode;
+    for (const x of all) {
+      try { mode = await api(x, 'GET', '/led/mode'); lead = x; break; } catch (e) { if (e.status || x === all[all.length - 1]) throw e; }
+    }
     const bri = await api(lead, 'GET', '/led/out/brightness').catch(() => null);
     const st = { on: mode.mode !== 'off', mode: mode.mode };
     if (bri) st.brightness = bri.mode === 'disabled' ? 100 : bri.value;
@@ -200,15 +205,31 @@ module.exports = {
     if (action === 'power' || action === 'toggle') {
       const on = action === 'toggle' ? !dev.state.on : !!value;
       if (!on) await notifyApp(false); // stop the show first, or it would switch the tree straight back on
-      const res = await fanOut(dev, async (d) => {
+      const mine = ++powerTurn, missed = [];
+      const one = async (d) => {
         if (!on) { await api(d, 'POST', '/led/mode', { mode: 'off' }); return; }
         const preferred = dev.config.lastMode && dev.config.lastMode !== 'off' ? dev.config.lastMode : 'movie';
         for (const mode of [preferred, 'movie', 'playlist', 'effect']) {
-          const r = await api(d, 'POST', '/led/mode', { mode }).catch(() => null);
+          const r = await api(d, 'POST', '/led/mode', { mode }).catch((e) => { if (!e.status) throw e; return null; }); // no answer at all: another mode won't help
           if (ok(r)) return;
         }
         throw new Error('The tree would not switch on');
-      });
+      };
+      // A string that doesn't answer (busy, or its Wi-Fi is waking up) is asked again every few seconds for a minute, unless someone switches the tree again.
+      const later = async () => {
+        for (let i = 0; i < 12 && missed.length; i++) {
+          await new Promise((r) => { const t = setTimeout(r, AGAIN_MS); if (t.unref) t.unref(); });
+          if (mine !== powerTurn) return;
+          for (const d of missed.slice()) await one(d).then(() => missed.splice(missed.indexOf(d), 1), () => null);
+        }
+      };
+      let res;
+      try { res = await fanOut(dev, (d) => one(d).catch((e) => { if (!e.status) missed.push(d); throw e; })); } catch (e) {
+        if (!missed.length) throw e;
+        later().then(() => { if (on && mine === powerTurn && missed.length < strings(dev).length) return notifyApp(true); }).catch(() => null);
+        throw new Error('The tree isn\'t answering yet. The hub keeps trying for a minute.');
+      }
+      if (missed.length) later().catch(() => null);
       if (on) await notifyApp(true);
       return res;
     }

@@ -918,6 +918,7 @@ const server = http.createServer(async (req, res) => {
         res.end(data);
       });
     }
+    if (p === '/api/live/status' && req.method === 'GET') return send(res, 200, live.status(u.searchParams.get('id') || '', u.searchParams.get('q')));
     if (p === '/api/live/stop' && req.method === 'POST') {
       const body = await readBody(req);
       live.stop(body.id ? String(body.id) : null);

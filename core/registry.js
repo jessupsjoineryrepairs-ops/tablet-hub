@@ -234,6 +234,7 @@ class Registry extends EventEmitter {
       if (this.offKinds && this.offKinds.has(dev.kind)) { this.busy.delete(dev.id); this._drop(dev.id); return; }
       dev.online = true;
       dev.error = null;
+      dev._noReply = 0;
       dev.lastSeen = Date.now();
       if (Array.isArray(children)) {
         for (const c of children) this.upsert(c);
@@ -243,8 +244,13 @@ class Registry extends EventEmitter {
         }
       }
     } catch (e) {
-      dev.online = false;
-      dev.error = friendlyError(e);
+      const error = friendlyError(e);
+      dev._refreshedAt = 0; // asked again at the next round, also when it's normally asked less often
+      // One missed answer doesn't make a light "not responding": it's asked once more first.
+      if (dev.kind === 'light' && dev.online && error === NO_ANSWER && !dev._noReply) {
+        dev._noReply = 1;
+        dev._noReplyT = setTimeout(() => this.refresh(dev, true).catch(() => null), 2500); if (dev._noReplyT.unref) dev._noReplyT.unref();
+      } else { dev.online = false; dev.error = error; }
     } finally {
       this.busy.delete(dev.id);
     }
@@ -255,10 +261,22 @@ class Registry extends EventEmitter {
       dev._raw = dev.state.brightness;
       if (Date.now() < w.until && Math.abs(dev.state.brightness - w.value) > 3) dev.state = Object.assign({}, dev.state, { brightness: w.value });
     }
+    if (dev.online && !dev._noReply) this._remember(dev);
+    for (const d of this.devices.values()) if (d.parentId === dev.id) this._remember(d);
     if (JSON.stringify([dev.state, dev.online, dev.needs, dev.error, dev.name]) !== before) {
       this._persist(dev);
       this.emit('change', dev);
     }
+  }
+
+  // How bright a light is while it's on, so that switching it on brings that back. Only a value seen twice in a row counts: not one read
+  // halfway through a fade, and not the hub's own effects.
+  _remember(dev) {
+    const s = dev.state || {}, b = s.brightness;
+    if (dev.kind !== 'light' || s.on !== true || !(b > 0) || (this.fx && this.fx.current(dev.id))) { dev._seenBright = null; return; }
+    if (dev._want && Date.now() < dev._want.until) return;
+    if (dev._seenBright === b && dev.config.lastBright !== b) { dev.config.lastBright = b; this._persist(dev); }
+    dev._seenBright = b;
   }
 
   async refreshAll() {
@@ -288,6 +306,7 @@ class Registry extends EventEmitter {
       // Adapters only need to understand "power"; turn a toggle into on/off here.
       if (action === 'toggle') { action = 'power'; value = !dev.state.on; }
       let result;
+      const wasOn = !!(dev.state && dev.state.on);
       if (this.fx) {
         if (action === 'effect' && this.fx.isFx(value)) {
           // The hub's own effects: switch the light on, then the hub drives its colours.
@@ -311,10 +330,17 @@ class Registry extends EventEmitter {
         const near = action === 'effect' && e.refused && this.fx && adapter.hubEffect && adapter.hubEffect(value);
         if (near) { console.warn('[fx] ' + dev.name + ' refused ' + value + ' (' + e.message + '), playing ' + near); return Object.assign(await this.action(id, 'effect', near), { note: 'This strip can\'t run that one itself, so the hub is playing a similar one.' }); }
         dev.error = friendlyError(e);
+        dev._refreshedAt = 0; // looked at again at the next round
         this.emit('change', dev);
         throw new Error(dev.error);
       }
       if (action === 'power') { clearTimeout(dev._wantT); dev._want = null; } // switched off just after dimming: checking the dimming must not bring it back on
+      if (action === 'brightness' && Number(value) > 0) dev.config.lastBright = Math.round(Number(value));
+      // Switched on: as bright as it was. Lamps that come on at another level are put right a moment later.
+      if (action === 'power' && value && !wasOn && dev.kind === 'light' && (dev.caps || []).includes('brightness') && dev.config.lastBright > 0) {
+        this._holdBrightness(dev, dev.config.lastBright, adapter);
+        dev.state = Object.assign({}, dev.state, { brightness: dev.config.lastBright });
+      }
       if (action === 'color' && dev.state) dev.state = Object.assign({}, dev.state, { on: true, color: String(value) });
       if (action === 'power') (this.switchedAt = this.switchedAt || {})[id] = Date.now(); // (a schedule trying again gives way to whoever came after it)
       // Pairing can add child devices (e.g. Hue lights).
@@ -353,7 +379,7 @@ class Registry extends EventEmitter {
         const target = dev.parentId ? this.devices.get(dev.parentId) || dev : dev;
         await this.refresh(target, true);
         const w = dev._want;
-        if (w && w.value === value && dev._raw != null && Math.abs(dev._raw - value) > 3) {
+        if (w && w.value === value && dev._raw != null && (dev.state || {}).on !== false && Math.abs(dev._raw - value) > 3) {
           await adapter.action(dev, 'brightness', value, this.ctx(dev));
           w.until = Date.now() + 5000;
         }
@@ -381,10 +407,11 @@ class Registry extends EventEmitter {
   }
 }
 
+const NO_ANSWER = 'Not responding. Is it switched on?';
 function friendlyError(e) {
   const m = (e && e.message) || String(e);
   if (/ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|timeout|no reply|ETIMEDOUT|socket hang up/i.test(m)) {
-    return 'Not responding. Is it switched on?';
+    return NO_ANSWER;
   }
   return m.slice(0, 160);
 }

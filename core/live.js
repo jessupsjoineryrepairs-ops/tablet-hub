@@ -26,6 +26,7 @@ const MAX_STREAMS = Number(process.env.HUB_LIVE_MAX) || maxStreams(require('os')
 const LOW_MEM_MB = Number(process.env.HUB_LIVE_LOW_MEM_MB) || 320;
 function freeMemMB() { try { const m = /MemAvailable:\s+(\d+) kB/.exec(require('fs').readFileSync('/proc/meminfo', 'utf8')); return m ? Math.round(Number(m[1]) / 1024) : null; } catch (e) { return null; } }
 const READY_WAIT_MS = 20000;
+const ASK_MS = Number(process.env.HUB_LIVE_ASK_MS) || 25000; // the longest a camera's own service gets to hand over an address
 const NOTHING_MS = Number(process.env.HUB_LIVE_NOTHING_MS) || 0; // for the tests
 
 let tlsCache = null;
@@ -111,6 +112,12 @@ class Live extends EventEmitter {
   }
   _changed() { this.emit('change', this.view()); }
 
+  // What is going on with one camera, asked for by a screen that has been waiting a while.
+  status(devId, quality) {
+    const s = this.streams.get(safe(devId) + '/' + (quality === 'main' ? 'main' : 'sub'));
+    return Object.assign({ playing: this.streams.size, memory: freeMemMB() }, s ? { state: s.state, step: s.step || null, tries: (s.nothing || 0) + 1, seconds: Math.round((Date.now() - (s.at || Date.now())) / 1000), last: s.error || s.last || null } : { state: 'none' });
+  }
+
   // Can this device play live? (Used by the dashboard to choose video or pictures.)
   canPlay(dev) {
     const a = dev && this.registry.adapters[dev.adapter];
@@ -138,7 +145,9 @@ class Live extends EventEmitter {
       this._start(s);
     }
     s.seen = Date.now();
-    await this._waitReady(s);
+    // Someone is waiting for this one: another camera that wants to start must not push it out meanwhile.
+    s.waiting = (s.waiting || 0) + 1;
+    try { await this._waitReady(s); } finally { s.waiting--; s.seen = Date.now(); }
     return s;
   }
 
@@ -205,12 +214,16 @@ class Live extends EventEmitter {
     s.state = 'starting';
     s.error = null;
     s.step = 'asking';
+    s.at = Date.now();
     this._changed();
     let src;
     try {
       // Nothing came last time: the camera may be stuck in an earlier viewing (the hub restarted, a phone went away). Let it go first, now and then.
       if (s.nothing && s.nothing % 3 === 1 && adapter.liveReset) { console.log('[live] ' + s.devId + ' sent nothing: asking it to let go of the last viewing'); await adapter.liveReset(dev); }
-      src = await adapter.liveSource(dev, s.quality);
+      let late;
+      src = await Promise.race([adapter.liveSource(dev, s.quality), new Promise((ok, no) => {
+        late = setTimeout(() => no(new Error((adapter.liveWhy && adapter.liveWhy()) || (dev.info && dev.info.cloud ? 'Arlo' : 'The camera') + ' took too long to answer')), ASK_MS);
+      })]).finally(() => clearTimeout(late));
     } catch (e) {
       console.log('[live] ' + s.devId + ' could not get a stream: ' + e.message);
       return this._failed(s, e.message);
@@ -219,8 +232,7 @@ class Live extends EventEmitter {
     if (!this.streams.has(s.key) || s.stopped) return;
     s.step = 'waiting';
     this._changed();
-    fs.rmSync(s.dir, { recursive: true, force: true });
-    fs.mkdirSync(s.dir, { recursive: true });
+    try { fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true }); } catch (e) { return this._failed(s, 'The tablet could not save the video: ' + e.message); }
     s.keys = {};
     const isRtsp = /^rtsps?:/i.test(src.url);
     const args = ['-hide_banner', '-loglevel', 'verbose', '-nostdin'];
@@ -358,7 +370,7 @@ class Live extends EventEmitter {
   // Make room by stopping the stream nobody has fetched for longest, but never one still being watched (idle under idleMs):
   // stopping those made cameras on the same page evict each other, so none ever started.
   _stopOldest(idleMs) {
-    const oldest = [...this.streams.values()].sort((a, b) => a.seen - b.seen)[0];
+    const oldest = [...this.streams.values()].filter((s) => !s.waiting || !idleMs).sort((a, b) => a.seen - b.seen)[0];
     if (oldest && Date.now() - oldest.seen >= (idleMs || 0)) this._stop(oldest);
   }
 

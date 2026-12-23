@@ -654,6 +654,9 @@ const adapter = module.exports = {
     return { url: url.replace(/^rtsp:\/\//i, 'rtsps://') };
   },
 
+  // Why an address is taking so long.
+  liveWhy: () => (relogging ? 'Arlo is signing the hub back in' : null),
+
   // Tell a camera that sends nothing to stop whatever it is doing, then give it a moment. A camera still busy with an earlier viewing
   // gives an address but no picture. Never throws.
   async liveReset(dev) {
