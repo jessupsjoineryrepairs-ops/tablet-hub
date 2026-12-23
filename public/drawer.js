@@ -60,22 +60,34 @@
     window.HubApp.openSite(id, SITES[id][0], url || SITES[id][1], !!play);
     return true;
   }
-  // Where everyone is: Google Maps' own location sharing, so the phones need nothing from us. On the tablet it opens in the window over
-  // the hub; a phone has the Maps app. The first time it says what to set up.
+  // Where everyone is: Google Maps' own location sharing, so the phones need nothing from us. It opens in the Maps app:
+  // Google refuses to sign anyone in on a page inside another app. A computer gets the website. The first time it says what to set up.
   function familyMap(help) {
     close();
     var go = function () {
-      if (android && !onTablet()) { window.top.location.href = 'intent://' + LINKS.family + '#Intent;scheme=https;package=' + PACKAGES.family + ';end'; return; }
-      if (!site('family')) nativeLaunch('family');
+      if (!android) { if (!site('family')) nativeLaunch('family'); return; }
+      if (onTablet() && !homeApp()) return nativeLaunch('family');
+      window.top.location.href = 'intent://' + LINKS.family + '#Intent;scheme=https;package=' + PACKAGES.family + ';end';
+      if (onTablet()) mapsMissing();
     };
     var seen = false; try { seen = localStorage.getItem('hubFamily') === '1'; } catch (e) {}
     if (seen && !help) return go();
     app('Family map', '<div class="app-center offer"><h2>See where everyone is</h2><p>Google Maps does the tracking, so it is the same live map you get on your phone.</p>' +
-      '<ol><li>On each phone: open <b>Google Maps</b>, tap the picture at the top right, then <b>Location sharing</b> → <b>Share location</b>. Choose <b>Until you turn this off</b>, and share with the family Google account.</li>' +
-      '<li>If the phone asks, allow location <b>Always</b> (iPhone) or <b>All the time</b> (Android).</li><li>Here: tap <b>Open the map</b> and sign in with the family Google account. Then tap the menu <b>☰</b> → <b>Location sharing</b>.</li></ol>' +
-      '<p class="sub">Anyone using this screen can then see the map.</p><div class="offer-btns"><button class="btn primary big" id="famGo">Open the map</button></div></div>', function (body) {
+      '<ol><li>On each phone: open <b>Google Maps</b>, tap the picture at the top right, then <b>Location sharing</b> → <b>Share location</b>. Choose <b>Until you turn this off</b>, and share with the Google account that is on this tablet.</li>' +
+      '<li>If the phone asks, allow location <b>Always</b> (iPhone) or <b>All the time</b> (Android).</li><li>Here: tap <b>Open the map</b>. In Google Maps, tap the picture at the top right (sign in there if it asks), then <b>Location sharing</b>.</li></ol>' +
+      '<p class="sub">A phone that uses the same Google account as this tablet doesn\'t show up here: that would be sharing with itself. Anyone using this screen can see the map.</p><div class="offer-btns"><button class="btn primary big" id="famGo">Open the map</button></div></div>', function (body) {
       body.querySelector('#famGo').onclick = function () { try { localStorage.setItem('hubFamily', '1'); } catch (e) {} closeApp(); go(); };
     });
+  }
+  // Still looking at the hub a moment later: the full Maps app isn't there, or Android is holding on to this screen.
+  function mapsMissing() {
+    setTimeout(function () {
+      if (document.hidden || !document.hasFocus() || view.className !== 'app-view hidden') return;
+      app('Family map', '<div class="app-center offer"><h2>Google Maps didn\'t open</h2><p>The family map needs the full <b>Google Maps</b> app on this tablet (Maps Go can\'t show people). If the tablet is pinned, unpin it first.</p>' +
+        '<div class="offer-btns"><button class="btn primary big" id="famGet">Get Google Maps</button></div></div>', function (body) {
+        body.querySelector('#famGet').onclick = function () { closeApp(); window.top.location.href = 'intent://details?id=' + PACKAGES.family + '#Intent;scheme=market;package=com.android.vending;end'; };
+      });
+    }, 2500);
   }
   function onTablet() { return /^(localhost|127\.0\.0\.1)$/.test(location.hostname); }
   window.addEventListener('load', function () {
