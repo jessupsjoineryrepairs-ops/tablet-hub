@@ -166,7 +166,7 @@ class Voice extends EventEmitter {
   publicSettings() {
     const s = settings();
     return {
-      name: s.name, enabled: s.enabled, speak: s.speak, volume: s.volume, wakeScreen: s.wakeScreen, anyWords: s.anyWords, wakeSensitivity: s.wakeSensitivity || 2,
+      name: s.name, enabled: s.enabled, speak: s.speak, askGoogle: s.askGoogle === true, volume: s.volume, wakeScreen: s.wakeScreen, anyWords: s.anyWords, wakeSensitivity: s.wakeSensitivity || 2,
       aliases: s.aliases, pico: !!(s.picoKey && s.picoPpn), cloudKey: !!s.deepgramKey, cloudVoice: !!(s.deepgramKey || (store.load().assistant || {}).geminiKey), ttsVoice: (s.ttsVoice === 'aura-2-thalia-en' && !s.ttsPicked) ? 'gemini:Aoede' : (s.ttsVoice || 'gemini:Aoede'), model: this.modelInfo(), download: this.download, unheard: this.unheardNames(),
     };
   }
@@ -181,7 +181,7 @@ class Voice extends EventEmitter {
       s.name = n;
     }
     if ([1, 2, 3].includes(Number(body.wakeSensitivity))) s.wakeSensitivity = Number(body.wakeSensitivity);
-    for (const k of ['enabled', 'speak', 'wakeScreen', 'anyWords']) if (typeof body[k] === 'boolean') s[k] = body[k];
+    for (const k of ['enabled', 'speak', 'askGoogle', 'wakeScreen', 'anyWords']) if (typeof body[k] === 'boolean') s[k] = body[k];
     if (typeof body.ttsVoice === 'string' && /^(aura(-2)?-[a-z]+-en|gemini:[A-Za-z]+)$/.test(body.ttsVoice)) { s.ttsVoice = body.ttsVoice; s.ttsPicked = body.ttsVoice !== 'aura-2-thalia-en' || !!s.ttsPicked; }
     if (typeof body.picoKey === 'string') s.picoKey = body.picoKey.trim().slice(0, 200) || null;
     if (typeof body.picoPpn === 'string') {

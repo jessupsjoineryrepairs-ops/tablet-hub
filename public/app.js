@@ -5352,6 +5352,7 @@
       h += '<h3>' + name + '</h3>' + (brainBad ? '<div class="error">' + esc(brainBad) + '</div>' : '') +
         '<label class="check-inline"><input id="vEnabled" type="checkbox"' + (V.enabled !== false ? ' checked' : '') + '> Listen for "Hey ' + name + '"</label>' +
         '<label class="check-inline"><input id="vSpeak" type="checkbox"' + (V.speak !== false ? ' checked' : '') + '> Read replies out loud</label>' +
+        '<label class="check-inline"><input id="vGoogle" type="checkbox"' + (V.askGoogle ? ' checked' : '') + '> Ask the Google Home out loud to play Netflix shows (it must be close enough to hear)</label>' +
         '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Light the screen up when spoken to</label>' +
         '<label class="check-inline"><input id="aiLive" type="checkbox"' + (AI.liveVoice !== false ? ' checked' : '') + '> Natural conversation (you can interrupt)</label>' +
         '<label style="margin-top:14px">Voice<select id="vVoice">' + [['Gemini voices (free)', [['gemini:Aoede', 'Aoede: breezy, bright woman'], ['gemini:Sulafat', 'Sulafat: warm woman'], ['gemini:Leda', 'Leda: youthful woman'], ['gemini:Zephyr', 'Zephyr: bright, lively'], ['gemini:Puck', 'Puck: upbeat man'], ['gemini:Charon', 'Charon: calm, informative man'], ['gemini:Kore', 'Kore: firm woman']]], ['Deepgram voices (needs the cloud speech key)', [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']]]].map(function (g) { return '<optgroup label="' + g[0] + '">' + g[1].map(function (o) { return '<option value="' + o[0] + '"' + ((V.ttsVoice || 'gemini:Aoede') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label><div class="row"><button class="btn" data-hear-voice>Hear this voice</button> <span id="vLast" class="muted small">' + (lastVoice ? 'Last spoken by: ' + esc(lastVoice) : '') + '</span></div>';
@@ -5635,7 +5636,7 @@
       var wasWall = isWall();
       setWall($('vWall').checked);
       if ($('aiLive')) api('POST', '/api/assistant/settings', { liveVoice: $('aiLive').checked }).then(function (r) { state.assistant = r; }, function () {});
-      return api('POST', '/api/voice/settings', { name: $('vName').value, enabled: $('vEnabled').checked, speak: $('vSpeak').checked, wakeScreen: $('vWake').checked, anyWords: $('vAny').checked, deepgramKey: $('vKey').value.trim() || undefined, ttsVoice: $('vVoice') ? $('vVoice').value : undefined }).then(function (r) {
+      return api('POST', '/api/voice/settings', { name: $('vName').value, enabled: $('vEnabled').checked, speak: $('vSpeak').checked, askGoogle: $('vGoogle').checked, wakeScreen: $('vWake').checked, anyWords: $('vAny').checked, deepgramKey: $('vKey').value.trim() || undefined, ttsVoice: $('vVoice') ? $('vVoice').value : undefined }).then(function (r) {
         state.voice = r; toast('Saved. Say "Hey ' + r.name + '"');
         if (window.HubVoice) {
           if (!isWall() || r.enabled === false) HubVoice.stop();
@@ -5767,7 +5768,7 @@
         (u.checkOk === false ? '<br><b style="color:#d33">Can\'t get updates: ' + esc(u.error || 'unknown') + '</b>' : '') + (u.auto ? '' : '<br><b>Automatic updates are off.</b>');
     }, function () {});
   }
-  var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vWake,#vAny,#aiLive,#vVoice', 'data-save-voice'],
+  var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vGoogle,#vWake,#vAny,#aiLive,#vVoice', 'data-save-voice'],
     ['[data-gcal]', 'data-g-save'], ['#arloOff,#arloDirect,#arloOpen', 'data-save-arlo'], ['#showEmpty,#autoLive', 'data-save-arlocams'], ['#dimStart,#dimEnd,#theme,#dimLevel,#boxOpacity', 'data-save-general']];
   $('setBody').addEventListener('toggle', function (e) {
     var k = e.target.getAttribute && e.target.getAttribute('data-how');
