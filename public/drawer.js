@@ -158,6 +158,12 @@
     var bar = view.querySelector('.app-bar');
     if (bar) bar.querySelector('.app-close').textContent = '✕ Close';
   }
+  // Not installed: its Play Store page, opened by the hub itself. (A page opened from here, after asking the hub, counts as a pop-up and Chrome blocks it.)
+  function toStore(id, pkg) {
+    var name = BUILTIN[id] ? BUILTIN[id].title : 'That app', say = function () { if (window.HubUI) window.HubUI.toast(name + ' isn\'t on this tablet yet. Tap Install in the Play Store.'); };
+    fetch('/api/app/launch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id, store: true }) }).then(function (r) { return r.json(); })
+      .then(function (j) { if (!j.ok) throw new Error('no'); say(); }).catch(function () { window.top.location.href = 'intent://details?id=' + pkg + '#Intent;scheme=market;package=com.android.vending;end'; });
+  }
   function nativeLaunch(id) {
     if (site(id)) return;
     var pkg = PACKAGES[id];
@@ -176,7 +182,7 @@
           if (j.reason === 'pinned' && id === 'youtube' && hubPage('youtube')) return;
           if (j.reason === 'pinned' && id === 'google') return frame('Google', 'https://www.google.com/webhp?igu=1');
           if (j.reason === 'pinned') return window.HubUI && window.HubUI.toast('The hub is pinned to the screen. Unpin it first, then other apps can open.', true);
-          if (j.reason === 'notinstalled') return window.open(PLAY(pkg), '_blank'); // not installed: its Play Store page
+          if (j.reason === 'notinstalled') return toStore(id, pkg);
           if (j.reason === 'failed' && tries > 0) return setTimeout(function () { ask(tries - 1); }, 500);
           window.top.location.href = intentUrl(id);
         })

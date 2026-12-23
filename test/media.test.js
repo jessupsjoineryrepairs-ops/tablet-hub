@@ -122,7 +122,7 @@ test('Netflix opens the tablet app, or its Play Store page when missing', async 
     const apps = require('../core/apps');
     assert.strictEqual(await apps.launch('netflix'), 'store');
     const lines = fs.readFileSync(log, 'utf8').trim().split('\n');
-    assert.match(lines[0], /-p com\.netflix\.mediaclient/);
+    assert.match(lines[0], /-f 0x10000000 -p com\.netflix\.mediaclient/, 'comes back as it was left');
     assert.match(lines[1], /market:\/\/details\?id=com\.netflix\.mediaclient/);
   } finally { process.env.PATH = old; }
 });

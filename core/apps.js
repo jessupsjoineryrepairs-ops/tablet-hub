@@ -39,11 +39,11 @@ function am(args) {
 }
 
 // Opens the app on the tablet; if it isn't installed, opens its Play Store page instead. Resolves 'app' or 'store'.
-const launch = async (id, keep) => { // keep: come back to the app as it is (music may be playing), don't start it afresh
+const launch = async (id) => { // comes back to the app as it was left (music playing, half-way through signing in), never afresh
   const a = APPS[appId(id)];
   if (!a) throw new Error('Unknown app');
   try {
-    const start = () => am(['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', keep ? '0x10000000' : '0x10808000', '-p', a.pkg]);
+    const start = () => am(['-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10000000', '-p', a.pkg]);
     // The first start can fail while Android wakes the app; try once more before giving up.
     try { await start(); } catch (e) { if (e.pinned || /isn't installed|only do this when/.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 600)); await start(); }
     return 'app';

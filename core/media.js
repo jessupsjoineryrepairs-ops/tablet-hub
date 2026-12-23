@@ -466,7 +466,7 @@ class Media extends EventEmitter {
       return { reply: how === 'store' ? a.name + ' isn\'t on this tablet yet, so I\'ve opened its page in the Play Store. Tap Install.' : 'Opening ' + a.name + '.' };
     }
     if (m.kind === 'open' && m.service === 'spotify' && !this.player && !this.windows) {
-      try { await require('./apps').launch('spotify', true); return { reply: 'Opening Spotify.' }; } catch (e) { /* pinned or not there: the hub's own music page */ }
+      try { await require('./apps').launch('spotify'); return { reply: 'Opening Spotify.' }; } catch (e) { /* pinned or not there: the hub's own music page */ }
     }
     if (m.kind === 'open') return { reply: m.service === 'youtube' ? 'Here\'s YouTube.' : 'Here\'s Spotify.', show: m.service === 'youtube' ? 'youtube' : 'music' };
     // "play X": YouTube when asked for, otherwise Spotify (or YouTube if Spotify isn't set up and the caller allows a fallback)
@@ -494,7 +494,7 @@ class Media extends EventEmitter {
         const r = await this.playSpotify(m.query, m.device);
         if (m.device) return { reply: 'Playing ' + r.said + ' on ' + r.device + '.', show: 'music' };
         if (this.player) return { reply: 'Playing ' + r.said + ' on Spotify.', show: 'music' };
-        const open = await apps.launch('spotify', true).then((how) => how === 'app', () => false);
+        const open = await apps.launch('spotify').then((how) => how === 'app', () => false);
         return { reply: 'Playing ' + r.said + ' on Spotify.', show: open ? undefined : 'music' };
       } catch (e) { err = e; if (m.device) throw e; }
     }
