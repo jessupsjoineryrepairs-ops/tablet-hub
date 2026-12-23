@@ -1200,6 +1200,17 @@
 
   // The speaker button at the top: the wall tablet's own volume. The Home app changes it at once; anywhere else the hub does it.
   var volTimer = 0, volHide = 0, volBusy = false, volNext = null, volBefore = 40;
+  // Settings → More → Home app: install or update it, then make it the tablet's home screen, so the hub needs no pinning.
+  function homeAppHtml() {
+    if (!onTablet()) return '';
+    var A = window.HubApp, home = false;
+    if (!A || !A.openApp) return '<h3>Home app</h3><div class="sub">' + (A ? 'A newer Home app is ready. ' : '') + 'It makes the hub the tablet\'s home screen, so you don\'t need to pin it: Spotify and Netflix open with one tap, and the Home button always comes back here.' +
+      ' Unpin the hub first, then tap ' + (A ? 'Update' : 'Install') + ', and again on the Android screen.</div><div class="row"><button class="btn primary" data-homeapp>' + (A ? 'Update' : 'Install') + ' the Home app</button></div><div id="homeAppSay" class="sub"></div>';
+    try { home = A.isHome(); } catch (e) { /* asked again next time */ }
+    if (home) return '';
+    return '<h3>Home app</h3><div class="sub">Make the hub this tablet\'s home screen, and you don\'t need to pin it: the Home button always comes back here. Tap the button, then choose <b>Home</b> in Android\'s list. If it asks for a different screen first, look for <b>Default apps</b> → <b>Home app</b>.</div>' +
+      '<div class="row"><button class="btn primary" data-make-home>Make it the home screen</button></div>';
+  }
   function appVolume() { try { return onTablet() && window.HubApp && HubApp.setVolume ? HubApp : null; } catch (e) { return null; } }
   function volShow(v) {
     $('volRange').value = v; $('volRange').style.setProperty('--p', v + '%'); $('volNum').textContent = v + '%'; $('volRange').disabled = false;
@@ -1392,6 +1403,7 @@
   function browserSpeak(text) {
     try {
       if (window.fully && window.fully.textToSpeech) return window.fully.textToSpeech(text);
+      if (window.HubApp && HubApp.say) return HubApp.say(text, state.voice && state.voice.volume != null ? state.voice.volume : 1);
       if (window.speechSynthesis) {
         window.speechSynthesis.cancel();
         var u = new SpeechSynthesisUtterance(text); u.rate = 0.95;
@@ -4490,6 +4502,7 @@
     if (active) $('shopInput').focus();
   }
   function printShopping() {
+    if (window.HubApp) return toast('Printing works from the hub on a computer or phone.', true); // an app's page can't print
     var open = toBuy(), w = window.open('', '_blank');
     var html = '<!doctype html><title>Shopping list</title><style>body{font:22px/1.6 system-ui,sans-serif;margin:32px}h1{margin:0 0 4px}small{color:#666}ul{list-style:none;padding:0}li{border-bottom:1px solid #ddd;padding:8px 0}li:before{content:"\\2610  ";}</style><h1>Shopping list</h1><small>' + esc(new Date().toLocaleDateString()) + '</small><ul>' + open.map(function (x) { return '<li>' + esc(x.title) + '</li>'; }).join('') + '</ul>';
     if (!w) { // popup blocked: print through a hidden frame
@@ -5186,8 +5199,7 @@
       h += (broken ? conn : '') + phoneHtml() + (MEDIA_SET.speakers ? MEDIA_SET.speakers() : '');
       h += '<h3 class="adv">Hub health</h3>' +
         '<label class="check-inline' + (s.nightRestart ? '' : ' adv') + '"><input id="nightRestart" type="checkbox"' + (s.nightRestart ? ' checked' : '') + '> Fresh start every night at 3:30 am (keeps a low-memory tablet quick)</label>' +
-        (onTablet() && (!appVolume() || !HubApp.hasCamera) ? '<h3>Home app</h3><div class="sub">' + (window.HubApp ? 'A newer Home app is ready. It adds the volume button and the tablet\'s camera.' : 'Shows the real YouTube, Spotify and more in a window on top of the hub, and lets the volume button work.') +
-          ' Unpin the hub first, then tap Install, and Install again on the Android screen.</div><div class="row"><button class="btn primary" data-homeapp>' + (window.HubApp ? 'Update' : 'Install') + ' the Home app</button></div><div id="homeAppSay" class="sub"></div>' : '') +
+        homeAppHtml() +
         '<h3>This hub</h3><label class="check-inline' + (s.autoUpdate !== false ? ' adv' : '') + '"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
         '<p id="updLine" class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>' +
         (sc.localIp ? '<div class="set-row"><div><b>On your phone at home</b><div class="muted">http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</div></div></div>' +
@@ -5475,10 +5487,11 @@
         $('tcamSay').textContent = window.HubApp && !HubApp.hasCamera ? 'The Home app needs updating first: Settings → More → Update the Home app.' : e.message; });
     }
     if (b.hasAttribute('data-scan-now')) { toast('Looking for devices…'); return api('POST', '/api/scan').catch(fail); }
+    if (b.hasAttribute('data-make-home')) { try { HubApp.makeHome(); } catch (er) { toast('Update the Home app first.', true); } return; }
     if (b.hasAttribute('data-homeapp')) {
       b.disabled = true;
       var tries = 60, ha = function (r) {
-        if ($('homeAppSay')) $('homeAppSay').textContent = r.message || '';
+        if ($('homeAppSay')) $('homeAppSay').innerHTML = esc(r.message || '') + (r.state === 'working' ? '' : ' ' + HubApps.apkLink);
         if (r.state === 'working' && --tries > 0) setTimeout(function () { api('GET', '/api/hubapp/install').then(ha, hx); }, 1500); else b.disabled = false;
       }, hx = function (er) { b.disabled = false; if ($('homeAppSay')) $('homeAppSay').textContent = er.message; };
       return api('POST', '/api/hubapp/install', {}).then(ha, hx);

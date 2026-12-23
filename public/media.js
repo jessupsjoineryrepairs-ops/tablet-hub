@@ -208,8 +208,8 @@
   window.addEventListener('load', function () {
     if (!window.HubApps) return;
     // Ready to play in here: the hub's own Spotify page, at once. Otherwise the Spotify app.
-    HubApps.register('spotify', Object.assign({}, HubApps.tile('spotify'), { open: function () { HubApps.close(); if (HubApps.site('spotify')) return; if (M.spotify.here && U.onTablet()) U.go('music'); else HubApps.native('spotify'); } }));
-    HubApps.register('netflix', { title: 'Netflix', icon: 'N', color: '#e50914', open: function () { HubApps.close(); if (!HubApps.site('netflix')) tileOpen('netflix'); } });
+    HubApps.register('spotify', Object.assign({}, HubApps.tile('spotify'), { open: function () { HubApps.close(); if (HubApps.real('spotify') || HubApps.site('spotify')) return; if (M.spotify.here && U.onTablet()) U.go('music'); else HubApps.native('spotify'); } }));
+    HubApps.register('netflix', { title: 'Netflix', icon: 'N', color: '#e50914', open: function () { HubApps.close(); if (!HubApps.real('netflix') && !HubApps.site('netflix')) tileOpen('netflix'); } });
     HubApps.register('speakers', { title: 'Speakers', icon: '🔊', color: '#607d8b', open: function () { HubApps.close(); U.openSettings('speakers'); } });
   });
 
@@ -236,6 +236,8 @@
     var A = window.HubApps, inApp = A && A.homeApp() && U.onTablet();
     if (m.page === 'close') { if (inApp) window.HubApp.closeSite(); return; }
     // In the Home app: the real YouTube or Spotify in its window (unless the hub's own Spotify player is the one playing).
+    var find = /\/search\/([^?#]+)/.exec(m.url || '');
+    if (inApp && !(m.page === 'music' && M.spotify.here) && A.real(m.page === 'music' ? 'spotify' : m.page, m.play && find ? decodeURIComponent(find[1]) : '')) return;
     if (inApp && !(m.page === 'music' && M.spotify.here) && A.site(m.page === 'music' ? 'spotify' : m.page, m.url, m.play)) return;
     if (document.getElementById('pg-' + m.page)) U.go(m.page);
   });
@@ -268,7 +270,7 @@
     if (t.hasAttribute('data-sp-save')) return call('settings', { clientId: $('spId').value }).then(function () { U.toast('Saved.'); });
     if (t.hasAttribute('data-sp-out')) return call('signout');
     if (t.hasAttribute('data-sp-in')) {
-      var tab = window.fully && fully.startUrlInBrowser ? null : window.open('', '_blank'); // opened on the tap itself: later, Chrome blocks it as a pop-up
+      var tab = window.HubApp || (window.fully && fully.startUrlInBrowser) ? null : window.open('', '_blank'); // opened on the tap itself: later, Chrome blocks it as a pop-up
       return api('POST', '/api/media/signin').then(function (r) {
         if (window.fully && fully.startUrlInBrowser) fully.startUrlInBrowser(r.url); else if (tab) tab.location.href = r.url; else window.top.location.href = r.url;
         U.toast('Finish signing in in the browser, then come back here.');
