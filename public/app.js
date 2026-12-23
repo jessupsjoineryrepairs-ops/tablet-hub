@@ -1596,6 +1596,7 @@
     if (!vol) return;
     try {
       var AC = window.AudioContext || window.webkitAudioContext, c = chirp.ctx || (chirp.ctx = new AC());
+      if (c.state === 'suspended') c.resume();
       var o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
       o.type = 'sine'; o.frequency.setValueAtTime(880, t); o.frequency.setValueAtTime(1320, t + 0.09);
       g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25 * vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
@@ -1687,8 +1688,8 @@
         });
         if (!started && HubVoice.note) HubVoice.note('live not started');
       },
-      // It sounds like her name but isn't certain yet: a small orb at once, no beep. It grows when she's sure and fades if it was only talk.
-      onMaybe: function (on) { var c = $('voicePill').className; if (on) { if (/hidden/.test(c)) pill('maybe', '', 4000); } else if (/maybe/.test(c)) pill(null); },
+      // It sounds like her name: the orb at once, no beep yet. It goes again if it was only talk.
+      onMaybe: function (on) { var c = $('voicePill').className; if (on) { if (/hidden/.test(c)) pill('maybe', '', 4000); if (liveOn() && NovaLive.warm) NovaLive.warm(); } else if (/maybe/.test(c)) pill(null); },
       onCommand: function (t) { wokeHeard(t); return voiceCommand(t); },
       onNothing: function () { pill(null); speak('Sorry, I couldn\'t make that out. Say hey ' + wakeName() + ' and try again.'); },
       onState: function (st) { voiceStatus = st; renderWakeBtn(); if ($('settings').className === 'sheet' && state.setTab === 'assistant' && $('vStatus')) $('vStatus').innerHTML = voiceStatusHtml(); },

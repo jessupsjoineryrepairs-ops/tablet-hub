@@ -276,6 +276,17 @@ test('words said before the connection opens are sent, not lost', () => {
   assert.ok(h.sent[1][0] / 32767 > 0.12, 'a quiet microphone is lifted from the first block');
 });
 
+test('the hub starts getting ready at the first sound of her name, and that head start is used', () => {
+  const h = wall(0.05), got = [];
+  h.live.warm(); const first = h.ws; h.live.warm(); assert.strictEqual(h.ws, first, 'one at a time');
+  first.readyState = 1; first.onopen(); first.onmessage({ data: JSON.stringify({ type: 'ready', model: 'm' }) });
+  assert.strictEqual(h.sent.length, 0, 'no sound leaves before it is certain'); assert.strictEqual(h.live.active(), false);
+  h.live.begin({ onReady: () => got.push('ready') });
+  assert.strictEqual(h.ws, first); assert.deepStrictEqual(got, ['ready']); assert.strictEqual(h.sent.length, 1);
+  // It fell over before it was needed: a new one, as always.
+  const k = wall(0.05); k.live.warm(); const gone = k.ws; gone.readyState = 3; gone.onclose(); k.live.begin({}); assert.notStrictEqual(k.ws, gone);
+});
+
 // Seen on the real tablet: "Hey Nova, set a 10-second timer", then 20 seconds of nothing, and she woke again having forgotten it.
 test('live voice that never starts: what was said is done within seconds, once, without asking again', async () => {
   const settle = () => new Promise((r) => setImmediate(r));

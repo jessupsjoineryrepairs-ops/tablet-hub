@@ -137,6 +137,24 @@
     if (!gotAny && !/^quiet|^stopped|^bye/.test(why) && !failHandled) { failHandled = true; if (Date.now() - failedAt > coolMs) failed(30000); if (cb.onFail) cb.onFail(why, words); }
   }
 
+  // Her name may just have been said: have the hub start getting Gemini ready, so she can listen the moment it's certain. No sound is
+  // sent before that. Not wanted after all: closed again.
+  var spare = null, warms = [];
+  function warm() {
+    var now = Date.now();
+    warms = warms.filter(function (t) { return now - t < 3600000; });
+    if (active || spare || !ok() || warms.length > 60 || (warms.length && now - warms[warms.length - 1] < 4000)) return;
+    warms.push(now);
+    var w = { got: [], openAt: 0 };
+    try { w.ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/nova/live'); } catch (e) { return; }
+    w.ws.binaryType = 'arraybuffer';
+    w.ws.onopen = function () { w.openAt = Date.now(); };
+    w.ws.onmessage = function (ev) { w.got.push(ev); };
+    w.ws.onclose = w.ws.onerror = function () { if (spare === w) { clearTimeout(w.t); spare = null; } };
+    w.t = setTimeout(function () { if (spare === w) { spare = null; w.ws.onclose = null; try { w.ws.close(); } catch (e) {} } }, 5000);
+    spare = w;
+  }
+
   function begin(options) {
     cb = options || {};
     if (active) return true;
@@ -150,9 +168,11 @@
     waiting = []; held = []; over = 0; bargeUntil = 0; echo = 0.01; mine = []; loudest = 0; loudAt = Date.now(); asking = false;
     plainMic = !!(HubVoice.diag && HubVoice.diag().micMode === 'plain'); if (plainMic) echo = 0.15; // no echo filter: her own voice comes back louder
     if (HubVoice.diag) { peak = HubVoice.diag().micPeak || 0.02; gain = Math.min(8, Math.max(1, 0.3 / Math.max(peak, 0.01))); }
-    try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/nova/live'); } catch (e) { active = false; return false; }
+    var had = spare; spare = null;
+    if (had) { clearTimeout(had.t); ws = had.ws; if (HubVoice.note) HubVoice.note('already getting ready'); }
+    else try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/nova/live'); } catch (e) { active = false; return false; }
     ws.binaryType = 'arraybuffer';
-    var hubAt = 0;
+    var hubAt = had ? had.openAt : 0;
     ws.onopen = function () { hubAt = Date.now(); if (window.HubVoice && HubVoice.note) HubVoice.note('hub connected in ' + (hubAt - openedAt) + 'ms'); try { while (waiting.length) ws.send(waiting.shift()); } catch (e) {} };
     var openedAt = Date.now();
     ws.onmessage = function (ev) {
@@ -174,6 +194,8 @@
     ws.onerror = function () {};
     // Include the last couple of seconds already heard, so "Hey Nova, turn on the light" said in one breath isn't cut off.
     HubVoice.tapStart(tap, cb.before || 1.8);
+    if (had) had.got.forEach(function (ev) { if (ws && ws.onmessage) ws.onmessage(ev); }); // what the hub said meanwhile
+    if (!active) return true;
     watch = setInterval(function () {
       var quiet = Date.now() - lastAct;
       var been = Date.now() - openedAt;
@@ -188,6 +210,6 @@
     return true;
   }
 
-  window.NovaLive = { begin: begin, tone: tone, volume: function (v) { loud = Math.max(0, Math.min(1, Number(v))); }, end: function () { end('stopped'); }, active: function () { return active; },
+  window.NovaLive = { begin: begin, warm: warm, tone: tone, volume: function (v) { loud = Math.max(0, Math.min(1, Number(v))); }, end: function () { end('stopped'); }, active: function () { return active; },
     ok: ok, why: why, playing: playing };
 })();
