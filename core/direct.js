@@ -29,6 +29,38 @@ function codecOf(moov) {
   return i < 0 ? null : 'avc1.' + moov.toString('hex', i + 5, i + 8);
 }
 
+// Where a one-picture piece says when it is shown and for how long (offsets into the moof; -1: not there).
+function stampOf(m) {
+  const at = (t) => { const i = m.indexOf(t, 0, 'latin1'); return i < 0 ? -1 : i - 4; };
+  const d = at('tfdt'), h = at('tfhd'), r = at('trun');
+  if (d < 0 || h < 0 || r < 0 || m.readUInt32BE(r + 12) !== 1) return null;
+  const hf = m.readUIntBE(h + 9, 3), rf = m.readUIntBE(r + 9, 3), long = m[d + 8] === 1;
+  const hd = hf & 8 ? h + 16 + (hf & 1 ? 8 : 0) + (hf & 2 ? 4 : 0) : -1, rd = rf & 0x100 ? r + 16 + (rf & 1 ? 4 : 0) + (rf & 4 ? 4 : 0) : -1;
+  if (hd < 0 && rd < 0) return null;
+  return { d: d + 12, long, dur: rd >= 0 ? rd : hd, t: long ? Number(m.readBigUInt64BE(d + 12)) : m.readUInt32BE(d + 12) };
+}
+// Even out the camera's time stamps. Some cameras stamp pictures in bunches (two or three at nearly the same moment, then a wait); a browser
+// throws away all but one of each bunch, which looks jerky however good the Wi-Fi is. Same pictures, same speed, evenly spaced. A jump in
+// the camera's clock leaves no hole either.
+class Even {
+  constructor(scale) { this.scale = scale || 90000; this.last = null; this.out = null; this.steps = []; this.off = 0; this.bunched = 0; this.n = 0; }
+  // The piece's own time in, { t, dur } out; t is always where the one before ended.
+  next(t) {
+    if (this.last != null) {
+      const step = t - this.last;
+      if (step < 0 || step > this.scale) this.off += step - this.period(); // a jump, or a gap: carry on as if it weren't there
+      else { this.steps.push(step); if (this.steps.length > 60) this.steps.shift(); this.n++; if (step < this.period() / 3) this.bunched++; }
+    } else { this.out = t; }
+    this.last = t;
+    const p = this.period(), late = (t - this.off) - this.out;
+    const at = this.out, dur = Math.max(1, Math.round(p * (1 + Math.max(-0.15, Math.min(0.25, late / (p * 15))))));
+    this.out += dur;
+    return { t: at, dur };
+  }
+  period() { const s = this.steps; return s.length < 5 ? this.scale / 15 : Math.max(this.scale / 120, s.reduce((a, b) => a + b, 0) / s.length); }
+}
+const scaleOf = (moov) => { const i = moov.indexOf('mdhd'); return i < 0 ? 0 : moov.readUInt32BE(i + (moov[i + 4] === 1 ? 24 : 16)); };
+
 class Direct {
   constructor(opts) { this.idleMs = opts && opts.idleMs != null ? opts.idleMs : 4000; this.feeds = new Map(); }
 
@@ -72,8 +104,17 @@ class Direct {
       else if (b.type === 'moov') {
         const codec = codecOf(b.data);
         if (!codec) return this._end(f, new Error('This picture is H.265, which the tablet can\'t play straight through'));
-        f.init.push(b.data); f.found = codec;
-      } else if (b.type === 'moof') f.moof = b.data;
+        f.init.push(b.data); f.found = codec; f.even = new Even(scaleOf(b.data));
+      } else if (b.type === 'moof') {
+        f.moof = Buffer.from(b.data);
+        const s = f.even && stampOf(f.moof);
+        if (s) {
+          const e = f.even.next(s.t);
+          if (s.long) f.moof.writeBigUInt64BE(BigInt(e.t), s.d); else f.moof.writeUInt32BE(e.t >>> 0, s.d);
+          f.moof.writeUInt32BE(e.dur, s.dur);
+          if (f.even.n === 150) console.log('[live] ' + f.key + ' straight through: ' + (f.even.scale / f.even.period()).toFixed(1) + ' pictures a second, ' + Math.round(f.even.bunched / 1.5) + '% bunched up (evened out)');
+        }
+      }
       else if (b.type === 'mdat' && f.moof) {
         const piece = Buffer.concat([f.moof, b.data]); f.moof = null;
         if (isKey(b.data)) f.gop = [];
@@ -97,4 +138,4 @@ class Direct {
   close() { for (const f of [...this.feeds.values()]) this._end(f, new Error('Stopping')); }
 }
 
-module.exports = { Direct, boxes, isKey, codecOf };
+module.exports = { Direct, boxes, isKey, codecOf, Even, stampOf, scaleOf };
