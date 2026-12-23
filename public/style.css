@@ -2018,3 +2018,16 @@ body.night .ls-open small { color: #b9b0ff; }
 @media (min-width: 901px) { .page-home .home-right #todayCard { width: 310px; align-self: center; box-sizing: border-box; } }
 /* Four cameras on the Outside page fit without scrolling. */
 @media (min-width: 901px) { .room-cams.n4 .cam-tile { aspect-ratio: auto; height: 24vh; } }
+
+/* Lights from the right edge: "All lights" is one slim box, so the lights themselves start near the top. */
+.lq-all { padding: 8px 12px; border-radius: 16px; } .lq-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.lq-line b { font-size: 16px; } .lq-line small { display: block; font-size: 12px; opacity: .75; }
+.lq-all .lq-btns { display: flex; gap: 6px; margin: 0; } .lq-all .lq-btns button { flex: none; width: 64px; height: 36px; min-height: 0; padding: 0; font-size: 14px; border-radius: 12px; }
+.lq-all .dimr { margin: 4px 0 0; } #lightsBody h4 { margin: 10px 4px 2px; }
+/* Several TVs in one room: one tile, a line each. */
+.tvs { border-top: 1px solid var(--line); min-width: 0; } .rs-main .tvs { border-color: rgba(255,255,255,.14); }
+.tvs-t { padding: 8px 22px 0; font-size: 12px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+.tvs .drow, .has-hero .rs-main .tvs .drow { border-top: 0; border-right: 0 !important; min-height: 54px; }
+.tvs .drow + .drow { border-top: 1px solid var(--line); }
+#lightsBody .lq-row { padding: 4px 0; } .lights-top { padding-bottom: 4px; }
+@media (min-width: 901px) { .rs-main .dtable .tvs { grid-row: span 2; display: flex; flex-direction: column; justify-content: center; } .tvs .drow { flex: 1; } .has-hero .rs-main .tvs-t { display: none; } .has-hero .rs-main .tvs { border-right: 1px solid var(--line); } }

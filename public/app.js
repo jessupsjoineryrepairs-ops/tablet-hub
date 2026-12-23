@@ -478,11 +478,14 @@
       (has(d, 'onoff') && !d.needs ? '<button class="tog" data-tap="' + esc(d.id) + '" aria-label="Switch ' + esc(d.name) + '"><span></span></button>' : '<span class="tog-gap"></span>') +
       '<button class="more" data-more="' + esc(d.id) + '">' + icon(m[0]) + '<span>' + m[1] + '</span></button></div>';
   }
-  function deviceTable(items) {
+  // Two or more TVs in a room share one tile: a line each, with its own switch and remote.
+  function tvTile(tvs) { return '<div class="tvs"><div class="tvs-t">TVs</div>' + tvs.map(deviceRowHtml).join('') + '</div>'; }
+  function deviceTable(items, inRoom) {
     var cams = items.filter(function (d) { return d.kind === 'camera' && !d.needs; }), rest = items.filter(function (d) { return !(d.kind === 'camera' && !d.needs); });
     var active = rest.filter(function (d) { return isOn(d); }).length;
+    var tvs = inRoom ? rest.filter(function (d) { return d.kind === 'tv'; }) : [], html = rest.map(function (d) { return tvs.length < 2 || d.kind !== 'tv' ? deviceRowHtml(d) : d === tvs[0] ? tvTile(tvs) : ''; }).join('');
     return (rest.length ? '<div class="dtable"><div class="dhead"><span>Devices overview <em>' + active + ' active</em></span></div>' +
-      '<div class="dcols"><span>Device</span><span>Status</span><span>Control</span></div>' + rest.map(deviceRowHtml).join('') + '</div>' : '') +
+      '<div class="dcols"><span>Device</span><span>Status</span><span>Control</span></div>' + html + '</div>' : '') +
       (cams.length ? '<div class="grid" style="margin-top:16px">' + cams.map(tileHtml).join('') + '</div>' : '');
   }
   function tileHtml(d) {
@@ -1792,7 +1795,7 @@
     if (!$('lights').classList.contains('hidden')) {
       var all = allLights(), rooms = roomList().filter(function (r) { return r.id !== '*' && r.id !== 'net'; }).map(function (r) { return [r.name, r.devs.filter(function (d) { return all.indexOf(d) >= 0; })]; });
       rooms.push(['No room yet', all.filter(function (d) { return !d.room; })]);
-      $('lightsBody').innerHTML = !all.length ? '<div class="muted">No lights found yet.</div>' : '<div class="lq-all"><div class="lq-top"><b>All lights</b><span>' + all.filter(isOn).length + ' of ' + all.length + ' on</span></div>' + lqDim('*', all) + lqOnOff('*', all) + '</div>' +
+      $('lightsBody').innerHTML = !all.length ? '<div class="muted">No lights found yet.</div>' : '<div class="lq-all"><div class="lq-line"><div><b>All lights</b><small>' + all.filter(isOn).length + ' of ' + all.length + ' on</small></div>' + lqOnOff('*', all) + '</div>' + lqDim('*', all) + '</div>' +
         rooms.filter(function (r) { return r[1].length; }).map(function (r) {
           return '<h4>' + esc(r[0]) + '</h4>' + r[1].map(function (d) {
             var on = isOn(d);
@@ -2868,7 +2871,7 @@
     // A room is one grid (ordered by type); "Everything" is split into sections by type.
     var body = r.id === '*' ? groups.filter(function (g) { return g.items.length; }).map(function (g) {
       return '<div class="section"><h3>' + esc(g.title) + '</h3>' + deviceTable(g.items) + '</div>';
-    }).join('') : r.devs.length ? deviceTable(groups.reduce(function (a, g) { return a.concat(g.items); }, [])) : '';
+    }).join('') : r.devs.length ? deviceTable(groups.reduce(function (a, g) { return a.concat(g.items); }, []), true) : '';
     if (!body && !live.length) body = '<div class="empty">Nothing in ' + esc(r.name) + ' yet.<br>Open a device (its right-hand button) and choose this room under "Name and room".</div>';
     h += body;
     if (r.id === '*') h += fireStickHtml(r); // in a room, the TV's own tile opens its remote
