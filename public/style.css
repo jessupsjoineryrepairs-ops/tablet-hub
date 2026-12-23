@@ -2034,3 +2034,14 @@ body.night .ls-open small { color: #b9b0ff; }
 
 /* Update now: at the top of Settings, beside the close button. */
 #settings #updNow { position: absolute; top: calc(12px + var(--sat, 0px)); right: 78px; margin: 0; min-height: 46px; padding: 0 18px; font-size: 15px; }
+
+/* Every Close is on the left. */
+.close { right: auto; left: calc(14px + var(--sal, 0px)); }
+.sheet-card > h2, #sheetBody > h2:first-child, #sheetBody > h2:first-child + .sub { margin-left: 52px; } #sheetBody > h2:first-child { min-height: 34px; }
+#settings .close { left: calc(20px + var(--sal, 0px)); } #settings h2 { margin-left: 56px; } #settings #updNow { right: calc(24px + var(--sar, 0px)); }
+.lights-top { justify-content: flex-start; gap: 14px; } .lights-top button { order: -1; } .lights-top { padding-left: 14px; }
+.cam-full-bar #camFullClose { order: -1; margin: 0 14px 0 0; }
+.page-close, .page-close.next { order: -1; margin: 0 14px 0 0; } .app-bar .app-close { order: -1; margin: 0 14px 0 0; } .app-bar { justify-content: flex-start; }
+.app-view.clock .app-close, .app-view.light .app-close { right: auto; left: calc(18px + var(--sal, 0px)); }
+@media (max-width: 700px) { #settings .close { left: 14px; } #settings h2 { margin-left: 52px; } #settings #updNow { right: 16px; } }
+.pin-card > h2 { margin: 0 52px 4px; }

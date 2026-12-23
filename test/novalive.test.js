@@ -251,12 +251,13 @@ test('typed and spoken questions get past retired, fussy and overloaded Gemini m
 // The wall's side of the conversation, run with pretend browser parts.
 function wall(peak) {
   const vm = require('vm'), fs = require('fs'), path = require('path');
-  const h = { sent: [], t: 0, now: 1e6, tap: null, before: 0 };
+  const h = { sent: [], asked: [], notes: [], text: '', t: 0, now: 1e6, tap: null, before: 0 };
   class WS { constructor() { this.readyState = 0; h.ws = this; } send(b) { h.sent.push(new Int16Array(b)); } close() { this.readyState = 3; } }
   class AC { get currentTime() { return h.t; } resume() {} close() {} createBuffer(c, n, r) { return { duration: n / r, copyToChannel() {} }; } createGain() { return { gain: {}, connect() {} }; } createBufferSource() { return { connect() {}, start() {}, stop() {} }; } }
-  const win = { WebSocket: WS, AudioContext: AC, HubVoice: { diag: () => ({ micPeak: peak }), note() {}, tapStart: (fn, before) => { h.tap = fn; h.before = before; fn(new Float32Array(2048).fill(0.3), 16000, true); }, tapStop() {} } };
+  const win = { WebSocket: WS, AudioContext: AC, HubVoice: { diag: () => ({ micPeak: peak }), note: (t) => h.notes.push(t), _afterWake: (t) => { const m = /hey nova ?(.*)/.exec(t); return m ? m[1] : null; }, tapStart: (fn, before) => { h.tap = fn; h.before = before; fn(new Float32Array(2048).fill(0.3), 16000, true); }, tapStop() {} } };
   const D = { now: () => h.now };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-live.js'), 'utf8'), { window: win, WebSocket: WS, HubVoice: win.HubVoice, location: { protocol: 'http:', host: 'x' }, Date: D, setInterval: () => 1, clearInterval() {}, setTimeout() {}, Int16Array, Float32Array, ArrayBuffer, Math, JSON });
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-live.js'), 'utf8'), { window: win, WebSocket: WS, HubVoice: win.HubVoice, location: { protocol: 'http:', host: 'x' }, Date: D, setInterval: (fn) => { h.tick = fn; return 1; }, clearInterval() {}, setTimeout() { return 1; }, clearTimeout() {}, Int16Array, Float32Array, Uint8Array, ArrayBuffer, Math, JSON, String,
+    fetch: (url, o) => { h.asked.push([url, o.body.byteLength]); return Promise.resolve({ json: () => Promise.resolve({ ok: true, text: h.text }) }); } });
   h.live = win.NovaLive;
   h.block = (level) => { h.now += 128; h.t += 0.128; h.tap(new Float32Array(2048).fill(level), 16000); };
   h.loud = () => h.sent.filter((b) => b[0] !== 0).length;
@@ -273,6 +274,46 @@ test('words said before the connection opens are sent, not lost', () => {
   assert.strictEqual(h.sent.length, 2);
   assert.ok(Math.abs(h.sent[0][0] / 32767 - 0.3) < 0.01, 'the first words go up as they were');
   assert.ok(h.sent[1][0] / 32767 > 0.12, 'a quiet microphone is lifted from the first block');
+});
+
+// Seen on the real tablet: "Hey Nova, set a 10-second timer", then 20 seconds of nothing, and she woke again having forgotten it.
+test('live voice that never starts: what was said is done within seconds, once, without asking again', async () => {
+  const settle = () => new Promise((r) => setImmediate(r));
+  for (const connected of [false, true]) {
+    const h = wall(0.05), fails = [];
+    h.text = 'Hey Nova. Set a 10-second timer.';
+    h.live.begin({ onFail: (why, words) => fails.push([why, words]) });
+    if (connected) { h.ws.readyState = 1; h.ws.onopen(); }
+    const began = h.now;
+    for (let i = 0; i < 14; i++) { h.block(0.2); h.tick(); }
+    assert.strictEqual(h.asked.length, 0, 'not while you are still talking');
+    while (!h.asked.length && h.now - began < 20000) { h.block(0.001); h.tick(); }
+    assert.ok(h.now - began < 4500, 'took ' + (h.now - began));
+    h.tick(); await settle(); await settle(); h.tick();
+    assert.strictEqual(h.asked.length, 1);
+    assert.deepStrictEqual(fails, [[connected ? 'Gemini was slow to start' : 'the hub didn\'t answer', 'set a 10 second timer']]);
+    assert.strictEqual(h.live.active(), false);
+  }
+  // She starts while it is being written down: she has it, and it isn't done twice.
+  const h = wall(0.05), fails = [];
+  h.text = 'Hey Nova, set a timer'; h.live.begin({ onFail: () => fails.push(1) }); h.ws.readyState = 1; h.ws.onopen();
+  for (let i = 0; i < 40 && !h.asked.length; i++) { h.block(i < 5 ? 0.2 : 0.001); h.tick(); }
+  assert.strictEqual(h.asked.length, 1);
+  h.ws.onmessage({ data: JSON.stringify({ type: 'ready', model: 'm' }) });
+  await settle(); await settle();
+  assert.strictEqual(fails.length, 0); assert.ok(h.live.active());
+  // A noisy room never goes quiet: it doesn't wait for ever.
+  const n = wall(0.05); n.live.begin({}); const t0 = n.now;
+  while (!n.asked.length && n.now - t0 < 20000) { n.block(0.2); n.tick(); }
+  assert.ok(n.now - t0 < 9000);
+});
+
+test('a timer is understood with a dash in it', () => {
+  const { parse } = require('../core/intents');
+  for (const [t, s] of [['set a 10-second timer', 10], ['Set a 30-second timer.', 30], ['set a ten-second timer', 10], ['set a 5-minute timer', 300], ['set a 10 second timer', 10]]) {
+    const r = parse(t, { devices: [], rooms: [], scenes: [] });
+    assert.strictEqual(r.intent, 'timer_set', t); assert.strictEqual(r.seconds, s, t);
+  }
 });
 
 test('Nova does not interrupt herself with her own echo, but you can', () => {

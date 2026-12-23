@@ -1626,7 +1626,7 @@
           onPin: voicePin,
           onPage: openPage,
           onEnd: function () { pill(null); },
-          onFail: function (why, words) { if (words) return voiceCommand(words); if (window.HubVoice && HubVoice.listenNow) HubVoice.listenNow(); }, // no need to repeat what was already said
+          onFail: function (why, words) { if (words) { wokeHeard(words); return voiceCommand(words); } if (window.HubVoice && HubVoice.listenNow) HubVoice.listenNow(); }, // no need to repeat what was already said
         });
         if (!started && HubVoice.note) HubVoice.note('live not started');
       },

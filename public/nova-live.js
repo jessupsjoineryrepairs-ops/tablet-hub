@@ -56,6 +56,34 @@
   }
 
   // early: already levelled audio from just before the wake word was noticed
+  // The tablet's own copy of what was said since she woke, until she reacts: whatever goes wrong on the way to Google, the request isn't lost.
+  var OWN_MS = 3000, OPEN_MS = 2500, GIVE_UP_MS = 8000;
+  var mine = [], loudest = 0, loudAt = 0, asking = false;
+  function keep(buf, pk) {
+    if (gotAny || ready) { mine = []; return; }
+    mine.push(buf); if (mine.length > 400) mine.shift();
+    if (pk > loudest) loudest = pk;
+    if (pk > 0.02 && pk > loudest * 0.3) loudAt = Date.now();
+  }
+  // Still not started: write it down through the hub's ordinary way of listening and just do it.
+  function doItOurselves(why) {
+    if (asking || !active || ready) return;
+    asking = true;
+    var n = mine.reduce(function (a, b) { return a + b.byteLength; }, 0), all = new Uint8Array(n), at = 0;
+    mine.forEach(function (b) { all.set(new Uint8Array(b), at); at += b.byteLength; });
+    var gone = function (words) {
+      asking = false;
+      if (!active || ready) return; // she started after all: she has it
+      failed(60000); end(why, words);
+    };
+    var late = setTimeout(function () { late = null; gone(''); }, 6000), once = function (w) { if (late === null) return; clearTimeout(late); late = null; gone(w); };
+    fetch('/api/voice/transcribe?cmd=1&rate=16000', { method: 'POST', body: all.buffer }).then(function (r) { return r.json(); }).then(function (j) {
+      var t = String((j && j.text) || '').toLowerCase().replace(/[^a-z0-9'%:. ]+/g, ' ').replace(/[.:](?!\d)/g, ' ').replace(/\s+/g, ' ').trim(), rest = HubVoice._afterWake ? HubVoice._afterWake(t) : null;
+      if (HubVoice.note) HubVoice.note('written down without live voice: "' + t + '"');
+      once(rest !== null ? rest : t);
+    }).catch(function () { once(''); });
+  }
+
   function tap(f32, rate, early) {
     if (!ws) return;
     var pk = 0, i;
@@ -73,6 +101,7 @@
       v = v > 1 ? 1 : v < -1 ? -1 : v;
       pcm[i] = v < 0 ? v * 32768 : v * 32767;
     }
+    if (!hers) keep(pcm.buffer, early ? 0 : pk * lift);
     if (early || !hers) { held = []; over = 0; return up(pcm.buffer); }
     // She's talking. Two loud blocks in a row is you talking over her: send those and what follows. Anything else is her own echo.
     var now = Date.now();
@@ -118,12 +147,13 @@
     try { out.resume(); } catch (e) {}
     try { toneIn = tone(out); } catch (e) { toneIn = null; }
     failHandled = false; active = true; ready = false; heardAny = false; gotAny = false; wakeAt = Date.now(); lastAct = Date.now(); nextAt = 0;
-    waiting = []; held = []; over = 0; bargeUntil = 0; echo = 0.01;
+    waiting = []; held = []; over = 0; bargeUntil = 0; echo = 0.01; mine = []; loudest = 0; loudAt = Date.now(); asking = false;
     plainMic = !!(HubVoice.diag && HubVoice.diag().micMode === 'plain'); if (plainMic) echo = 0.15; // no echo filter: her own voice comes back louder
     if (HubVoice.diag) { peak = HubVoice.diag().micPeak || 0.02; gain = Math.min(8, Math.max(1, 0.3 / Math.max(peak, 0.01))); }
     try { ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/nova/live'); } catch (e) { active = false; return false; }
     ws.binaryType = 'arraybuffer';
-    ws.onopen = function () { try { while (waiting.length) ws.send(waiting.shift()); } catch (e) {} };
+    var hubAt = 0;
+    ws.onopen = function () { hubAt = Date.now(); if (window.HubVoice && HubVoice.note) HubVoice.note('hub connected in ' + (hubAt - openedAt) + 'ms'); try { while (waiting.length) ws.send(waiting.shift()); } catch (e) {} };
     var openedAt = Date.now();
     ws.onmessage = function (ev) {
       if (typeof ev.data !== 'string') { gotAny = true; play(ev.data); return; }
@@ -146,9 +176,15 @@
     HubVoice.tapStart(tap, cb.before || 1.8);
     watch = setInterval(function () {
       var quiet = Date.now() - lastAct;
-      if (!ready && Date.now() - openedAt > 20000) { failed(60000); end('no answer from Gemini'); if (cb.onFail && !failHandled) { failHandled = true; cb.onFail('no answer'); } return; }
+      var been = Date.now() - openedAt;
+      if (!ready && !asking) {
+        var why = hubAt ? 'Gemini was slow to start' : 'the hub didn\'t answer';
+        // Slow, and you've finished talking (or it's been long enough): the hub does it the ordinary way, without asking you again.
+        if ((been > (hubAt ? OWN_MS : OPEN_MS) && Date.now() - loudAt > 900) || been > GIVE_UP_MS) return doItOurselves(why);
+      }
+      if (!ready) return;
       if (ready && !playing() && quiet > (heardAny ? IDLE_MS : FIRST_MS)) end('quiet');
-    }, 500);
+    }, 250);
     return true;
   }
 
