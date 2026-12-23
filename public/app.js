@@ -1487,8 +1487,20 @@
       }).catch(shut);
     } catch (e) { return Promise.resolve(); }
   }
-  function speak(text, voice) { // voice: only to hear what one sounds like
-    if (!text || !speakOn()) return;
+  // Said once she has finished talking and the room is quiet: "Hey Google, play …" for the Google speaker, which mustn't be talked over.
+  function wallSay(m) {
+    var t0 = Date.now(), quietAt = 0, asked = false;
+    var iv = setInterval(function () {
+      var live = !!(window.NovaLive && NovaLive.active()), busy = live || !!(window.NovaLive && NovaLive.playing()) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking), now = Date.now();
+      if (live && !asked && now - t0 > 7000) { asked = true; NovaLive.end(); }
+      if (busy || now - t0 < 1800) { quietAt = 0; if (now - t0 < 15000) return; }
+      if (!quietAt) { quietAt = now; if (busy) quietAt -= 700; }
+      if (now - quietAt < 600) return;
+      clearInterval(iv); wakeUp(); pill('ok', m.text, 6000); speak(m.text, undefined, m.must);
+    }, 150);
+  }
+  function speak(text, voice, must) { // voice: only to hear what one sounds like; must: even when her voice is switched off
+    if (!text || !(must || speakOn())) return;
     // Don't let the wall tablet hear its own voice.
     if (window.HubVoice) HubVoice.muteFor(900 + text.length * 75);
     // A natural cloud voice when a Deepgram key is saved; the tablet's built-in voice if that fails.
@@ -5847,6 +5859,7 @@
     on(es, 'timerStop', function () { if (timerAlert) { clearInterval(timerRing); timerRing = null; timerAlert = null; ringBlocked = null; $('timerDone').className = 'timer-done hidden'; } });
     on(es, 'reminders', function (l) { state.reminders = l; if (settingsShow('schedules')) renderSettings(); });
     on(es, 'announce', function (a) { wakeUp(); chirp('message'); noticeCard({ key: 'announce', quiet: true, icon: '<path d="M3 10v4h4l5 5V5L7 10zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>', title: 'Announcement', text: a.text, tap: function (card) { card.gone(); } }); speak(a.text); });
+    on(es, 'wallSay', wallSay);
     on(es, 'tabletCam', tabletCamMsg);
     on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said);
       if (a.remind) noticeCard({ key: 'remind ' + a.remind, icon: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 11h-6v-2h4V6h2z"/>', title: 'Reminder', text: a.remind.charAt(0).toUpperCase() + a.remind.slice(1), tap: function (card) { card.gone(); } });

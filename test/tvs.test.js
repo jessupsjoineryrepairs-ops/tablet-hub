@@ -66,3 +66,22 @@ test('Fire TV: wakes, launches Netflix, presses keys through adb', async () => {
     assert.ok(svc.caps.includes('apps'));
   } finally { process.env.PATH = old; }
 }, { timeout: 15000 });
+
+test('Samsung TV: an app asked for while it is off switches it on first, and is asked for again if it does not come up', async () => {
+  process.env.HUB_TV_STEP_MS = '10'; delete require.cache[require.resolve('../adapters/samsungtv')];
+  const net = require('../core/net'), sam = require('../adapters/samsungtv'), was = { g: net.getJson, r: net.request, w: net.sendWakeOnLan, t: net.tcpOpen };
+  const { WebSocketServer } = require('ws'), wss = new WebSocketServer({ port: 8001, host: '127.0.0.77' }), sent = [];
+  wss.on('connection', (ws) => { ws.send(JSON.stringify({ event: 'ms.channel.connect', data: {} })); ws.on('message', (m) => sent.push(JSON.parse(String(m)).params.data.appId)); });
+  let on = false, woken = 0, asks = 0; const posted = [];
+  net.tcpOpen = async () => false;
+  net.sendWakeOnLan = async () => { woken++; };
+  net.getJson = async () => { if (woken && ++asks > 2) on = true; if (!on) throw new Error('timeout'); return { device: { PowerState: 'on' } }; };
+  net.request = async (m, u) => { const id = u.split('/').pop(); if (m === 'POST') { posted.push(id); return { status: 200, body: '{}' }; } return id === '11101200001' ? { status: 404, body: '' } : { status: 200, body: '{"visible":false}' }; };
+  try {
+    const dev = { ip: '127.0.0.77', config: { mac: 'aabbccddeeff' }, state: { on: false } };
+    await sam.action(dev, 'app', 'netflix', {}); await dev._making;
+    assert.strictEqual(woken, 1); assert.deepStrictEqual(sent, ['11101200001', '3201907018807']); assert.deepStrictEqual(posted, ['3201907018807']); assert.strictEqual(dev.state.on, true);
+    on = false; net.getJson = async () => { throw new Error('timeout'); };
+    await assert.rejects(sam.action(dev, 'app', 'netflix', {}), /Power On with Mobile/);
+  } finally { net.getJson = was.g; net.request = was.r; net.sendWakeOnLan = was.w; net.tcpOpen = was.t; wss.close(); for (const c of wss.clients) c.terminate(); }
+});

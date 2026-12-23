@@ -216,12 +216,15 @@ async function handle(client, assistant, voice) {
         const half = () => !heard || onlyName(heard) || !!(voice && voice.knows && !voice.knows(afterName(heard) || heard));
         for (let i = 0; i < 8 && half(); i++) await new Promise((r) => setTimeout(r, 50)); // the written words can be a moment behind
         const music = require('./media').match(afterName(heard) || heard);
+        if (music && music.kind === 'app' && music.title) { log('a show was asked for, not ' + fc.name); return respond({ error: 'They asked for a show. Nothing was switched. Call play_media with service ' + music.app + ' and query "' + music.title + '".' }); }
         if (music && music.kind === 'play' && /\b(?:play|spotify|music|songs?|carols?)\b/i.test(heard) && !/ (?:and|then) /.test(music.query)) { log('music was asked for, not ' + fc.name); return respond({ error: 'They asked for music, not a device. Nothing was switched. Call play_media with query "' + music.query + '"' + (music.service ? ' and service ' + music.service : '') + '.' }); }
       }
       if (fc.name === 'play_media' && input.query) {
-        const M = require('./media'), whole = () => { const m = M.match(afterName(heard) || heard); return m && m.kind === 'play'; };
+        const M = require('./media'), whole = () => { const m = M.match(afterName(heard) || heard); return m && (m.kind === 'play' || m.kind === 'app'); };
         for (let i = 0; i < 8 && !whole(); i++) await new Promise((r) => setTimeout(r, 50)); // the written words can be a moment behind
-        const q = M.fullQuery(input.query, afterName(heard) || heard);
+        const film = M.match(afterName(heard) || heard);
+        if (film && film.kind === 'app' && film.title) { input.service = film.app; if (film.device && !input.device) input.device = film.device; }
+        const q = film && film.kind === 'app' ? input.query : M.fullQuery(input.query, afterName(heard) || heard);
         if (q !== input.query) { log('"' + input.query + '" was short for "' + q + '"'); input.query = q; }
       }
       const reason = assistant._needsConfirm(fc.name, input);
@@ -238,6 +241,7 @@ async function handle(client, assistant, voice) {
       const conv = { done: [], touched: [] };
       assistant._current = conv;
       const out = await assistant._runTool(fc.name, input);
+      if (out && out.aloud) endAfterTurn = true; // she is about to talk to the Google speaker: this conversation is over
       if (out && out.done) send({ type: 'done', text: out.done });
       if (out && out.page) send({ type: 'page', page: out.page, camera: out.camera });
       return respond(out && typeof out === 'object' && !Array.isArray(out) ? out : { result: out });

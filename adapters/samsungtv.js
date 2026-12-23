@@ -77,6 +77,31 @@ async function appOn(dev) {
   return null;
 }
 
+// An app was asked for and the TV may be off: switch it on and wait for it to answer. Needs "Power On with Mobile" on the TV.
+const STEP = Number(process.env.HUB_TV_STEP_MS || 2000);
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+async function wake(dev, ctx) {
+  const on = () => readPower(dev, ctx).catch(() => false);
+  if (!(dev._offUntil > Date.now()) && await on()) return;
+  dev._offUntil = 0;
+  for (let i = 0; i < 15; i++) {
+    if (i % 3 === 0) await net.sendWakeOnLan(dev.config.mac);
+    await pause(STEP);
+    if (await on()) { await pause(STEP * 2); return; } // it answers a little before it can start anything
+  }
+  throw new Error('The TV didn\'t switch on. On the TV, turn on Settings → General → Network → Expert Settings → Power On with Mobile.');
+}
+// Some models take no notice of the remote's way of starting an app but do of being asked directly. Only when it plainly isn't on the screen.
+async function make(dev, ids) {
+  const ask = (m, id) => net.request(m, 'http://' + dev.ip + ':8001/api/v2/applications/' + id, { timeout: 2000 });
+  await pause(STEP * 1.5);
+  const has = [];
+  for (const id of ids) {
+    try { const r = await ask('GET', id); if (r.status === 404) continue; const j = JSON.parse(r.body); if (j.visible === true) return; if (j.visible === false) has.push(id); } catch (e) { return; }
+  }
+  for (const id of has) await ask('POST', id).catch(() => {});
+}
+
 module.exports = {
   name: 'samsungtv',
   label: 'Samsung TV',
@@ -136,7 +161,10 @@ module.exports = {
       // Samsung's newer and older ids for the same app: ask for both, the TV ignores the one it doesn't have.
       const a = APPS[value];
       if (!a || !a.samsung) throw new Error('That app isn\'t available on this TV');
+      await wake(dev, ctx);
       await sendKeys(dev, a.samsung.map((id) => ({ method: 'ms.channel.emit', params: { event: 'ed.apps.launch', to: 'host', data: { action_type: 'DEEP_LINK', appId: id } } })));
+      dev._making = make(dev, a.samsung).catch(() => {}); // nobody has to wait for this
+      dev.state = Object.assign({}, dev.state, { on: true });
       return { skipRefresh: true };
     }
     if (action === 'key') {

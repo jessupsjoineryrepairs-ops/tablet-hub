@@ -229,6 +229,10 @@ async function tabletVolume(want, change) {
   } catch (e) { return null; }
 }
 media.registry = registry;
+// Said out loud by the wall tablet only: a request for the Google speaker in the room, or how that went. False when its screen isn't open.
+const wallSay = (text, must) => { let n = 0; for (const res of clients) if (res.wall) { n++; res.write('event: wallSay\ndata: ' + JSON.stringify({ text, must: !!must }) + '\n\n'); } return n > 0; };
+media.askAloud = (text) => wallSay(text, true);
+media.say = (text) => wallSay(text);
 const clients = new Set(); // open Server-Sent Events connections
 const liteClients = new Set(); // the same for light bedroom screens (core/lite.js)
 const lite = require('./core/lite');
