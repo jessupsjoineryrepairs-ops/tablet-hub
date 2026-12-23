@@ -226,6 +226,7 @@ module.exports = {
     }
   },
   refreshWhileUnpaired: true,
+  effectPicture: (dev, id) => stripFx.picture(id),
   hubEffect: stripFx.hubEffect, // the hub's own effect to play when a strip refuses one of these
 
   async action(dev, action, value) {
@@ -256,6 +257,17 @@ module.exports = {
       if (!dev.state.on) await smart(dev, 'set_device_info', { device_on: true });
       await smart(dev, 'set_lighting_effect', stripFx.payload(key, dev.state.brightness));
       dev._fxKey = key; dev._fxAt = Date.now();
+      // A strip can say yes and carry on as it was: look a moment later, and send it once more if so.
+      clearTimeout(dev._fxCheck);
+      dev._fxCheck = setTimeout(async () => {
+        try {
+          const i = await smart(dev, 'get_device_info'), le = i.lighting_effect || {};
+          if (dev._fxKey !== key || !i.device_on || (le.enable && (le.id === 'hub-' + key || le.name === stripFx.EFFECTS[key].name))) return;
+          console.warn('[tapo] ' + dev.name + ' is not playing ' + key + ' (it says: ' + (le.enable ? le.name || le.id : 'no effect') + '), sending it again');
+          await smart(dev, 'set_lighting_effect', stripFx.payload(key, dev.state.brightness));
+        } catch (e) { /* the next look at the strip says what it plays */ }
+      }, 2500);
+      if (dev._fxCheck.unref) dev._fxCheck.unref();
       dev.state = Object.assign({}, dev.state, { on: true, effect: 'tapo:' + key });
       return { refreshLater: true };
     }

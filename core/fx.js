@@ -4,6 +4,7 @@
 // colours the Twinkly tree is playing (see core/tree.js).
 
 const store = require('./store');
+const { HUB } = require('./palette');
 const { hsvToRgb, rgbToHex, hexToRgb } = require('./color');
 
 const hsv = (h, s, v) => { const c = hsvToRgb(((h % 360) + 360) % 360, Math.max(0, Math.min(1, s)), v == null ? 1 : v); return rgbToHex(c.r, c.g, c.b); };
@@ -27,7 +28,7 @@ const EFFECTS = {
   twinkle: { name: 'Twinkle', make: () => () => (r() < 0.3 ? hsv(r() * 360, 0.35) : hsv(40, 0.45 + r() * 0.2)) },
   tree: { name: 'Mirror Christmas tree', tree: true },
 };
-const LIST = Object.keys(EFFECTS).map((k) => ({ id: 'fx:' + k, name: EFFECTS[k].name }));
+const LIST = Object.keys(EFFECTS).map((k) => ({ id: 'fx:' + k, name: EFFECTS[k].name, colors: HUB[k] }));
 
 class Fx {
   constructor(registry, tree) {
