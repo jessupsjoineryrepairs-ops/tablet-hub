@@ -7,7 +7,7 @@ const { hexToRgb, rgbToHsv, hsvToRgb, rgbToHex, clamp } = require('../core/color
 
 const designs = require('../core/designs');
 
-const PORT = 16021, SETTLE = Number(process.env.HUB_NANO_SETTLE_MS) || 300; // how long a Nanoleaf gets before it's asked what it plays
+const PORT = 16021, SETTLE = Number(process.env.HUB_NANO_SETTLE_MS) || 600; // how long a Nanoleaf gets between being asked what it plays
 function base(dev) { return 'http://' + dev.ip + ':' + (dev.port || PORT) + '/api/v1'; }
 
 const { HEXES, MAP: SPOTS } = require('../core/panels');
@@ -144,7 +144,7 @@ module.exports = {
       throw new Error('Hold the power button on the Nanoleaf for 5–7 seconds until the lights flash, then tap Pair again.');
     }
     if (!dev.config.token) throw new Error('Pair the Nanoleaf first');
-    const put = (path, body) => net.request('PUT', base(dev) + '/' + dev.config.token + path, { body }).then((r) => {
+    const put = (path, body, timeout) => net.request('PUT', base(dev) + '/' + dev.config.token + path, { body, timeout }).then((r) => {
       if (r.status >= 300) throw Object.assign(new Error('Nanoleaf said ' + r.status), { status: r.status });
     });
     if (action === 'power') {
@@ -168,22 +168,27 @@ module.exports = {
         // Painted afresh each time, so it still fits after the panels are moved, and comes back if it was deleted in the Nanoleaf app.
         // If the panels won't have it, Nanoleaf's own movement in the same colours.
         const info = await net.getJson(base(dev) + '/' + dev.config.token + '/');
-        let ok = false;
+        const said = [];
+        let ok = false, how;
         dev._palFor = null;
         await put('/state', { on: { value: true } });
         for (const w of designs.writes(name, panels(info), turned(info))) {
           try {
-            await put('/effects', { write: Object.assign({ command: 'add' }, w) });
-            await put('/effects', { select: name });
-            await new Promise((r) => setTimeout(r, SETTLE));
-            ok = await playing();
-          } catch (e) { console.warn('[nanoleaf] ' + dev.name + ' would not take ' + name + ' (' + w.animType + '): ' + e.message); }
-          if (ok) break;
+            // A painted design is a lot to store: it gets time for that. An answer that's late isn't a no: what counts is whether it plays.
+            await put('/effects', { write: Object.assign({ command: 'add' }, w) }, 10000).catch((e) => { if (e.status) throw e; });
+            for (let n = 0; n < 6 && !ok; n++) {
+              if (n % 2 === 0) await put('/effects', { select: name }).catch((e) => { if (n > 3) throw e; });
+              await new Promise((r) => setTimeout(r, SETTLE));
+              ok = await playing().catch(() => false);
+            }
+            if (!ok) throw new Error('it did not start');
+          } catch (e) { said.push((w.animType === 'custom' ? 'design' : 'movement') + ': ' + e.message); console.warn('[nanoleaf] ' + dev.name + ' would not take ' + name + ' (' + w.animType + '): ' + e.message); }
+          if (ok) { how = w.animType; break; }
         }
-        if (!ok) throw Object.assign(new Error('The Nanoleaf didn\'t take "' + designs.byId(name).name + '". Try again in a moment.'), { refused: true });
+        if (!ok) throw Object.assign(new Error('The Nanoleaf didn\'t take "' + designs.byId(name).name + '" (' + said.join(', ') + '). Try again in a moment.'), { refused: true });
         dev.config.lastEffect = name;
         dev.state = Object.assign({}, dev.state, { on: true, effect: name });
-        return { refreshLater: true };
+        return { refreshLater: true, note: said.length && how === 'plugin' ? 'Playing a simpler version (' + said.join(', ') + ')' : undefined };
       }
       const pick = () => put('/effects', { select: name }).catch((e) => { throw e.status === 404 || e.status === 422 ? new Error('"' + name + '" isn\'t on the Nanoleaf any more. Save it again in the Nanoleaf app.') : e; });
       await pick();

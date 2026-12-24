@@ -36,6 +36,9 @@ function setUp(store, registry, automation) {
   // They run by themselves, so no buttons on the home page, unless someone ticks them in Settings.
   const quiet = () => [NAME, NAME + ' off'].forEach((n) => { const s = automation.scene(n); if (s && s.home === undefined) automation.sceneOnHome(s.id, false); });
   quiet();
+  // A strip that hadn't said yet that it is one when the scene was made: it plays the glow itself, along its length, now that it has.
+  const glow = automation.scene(NAME);
+  if (glow) for (const st of glow.actions) { const d = registry.get(st.deviceId); if (st.value === 'fx:noel' && d && d.adapter === 'tapo' && d.info && d.info.strip) { st.value = 'tapo:noel'; store.save(); } }
   if (db.settings.christmasV1) return null;
   const found = lights(db, registry.list());
   if (!found.length) return null; // looked for again at the next start

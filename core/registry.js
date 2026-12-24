@@ -332,7 +332,7 @@ class Registry extends EventEmitter {
         dev.error = null;
       } catch (e) {
         const near = action === 'effect' && e.refused && this.fx && adapter.hubEffect && adapter.hubEffect(value);
-        if (near) { console.warn('[fx] ' + dev.name + ' refused ' + value + ' (' + e.message + '), playing ' + near); return Object.assign(await this.action(id, 'effect', near), { note: 'This light can\'t run that one itself, so the hub is playing a similar one.' }); }
+        if (near) { console.warn('[fx] ' + dev.name + ' refused ' + value + ' (' + e.message + '), playing ' + near); return Object.assign(await this.action(id, 'effect', near), { note: 'This light can\'t run that one itself, so the hub is playing a similar one.', why: e.message }); }
         dev.error = friendlyError(e);
         dev._refreshedAt = 0; // looked at again at the next round
         this.emit('change', dev);

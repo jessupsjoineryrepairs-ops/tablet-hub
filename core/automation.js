@@ -16,7 +16,7 @@ function data() {
   db.automation.schedules = db.automation.schedules || [];
   return db.automation;
 }
-const RETRY_MS = 30 * 60000, CATCH_UP_MS = 12 * 3600000;
+const RETRY_MS = 30 * 60000, CATCH_UP_MS = 12 * 3600000, AGAIN_MS = Number(process.env.HUB_SCENE_AGAIN_MS) || 2500;
 const newId = () => crypto.randomBytes(4).toString('hex');
 const pad = (n) => String(n).padStart(2, '0');
 const hhmm = (d) => pad(d.getHours()) + ':' + pad(d.getMinutes());
@@ -138,18 +138,23 @@ class Automation extends EventEmitter {
       if (!byDevice.has(st.deviceId)) byDevice.set(st.deviceId, []);
       byDevice.get(st.deviceId).push(st);
     }
-    const failed = [];
+    const failed = [], notes = [];
     await Promise.all(Array.from(byDevice.entries()).map(async ([devId, list]) => {
+      const d = this.registry.get(devId), name = d ? d.name : devId;
       for (const st of list) {
-        try { await this.registry.action(devId, st.action, st.value); } catch (e) {
-          const d = this.registry.get(devId);
-          failed.push({ device: d ? d.name : devId, error: e.message });
-          break;
-        }
+        const go = () => this.registry.action(devId, st.action, st.value);
+        try {
+          // A light that doesn't answer for a moment gets a second go.
+          const r = await go().catch((e) => { if (!d || d.kind !== 'light') throw e; return new Promise((ok) => setTimeout(ok, AGAIN_MS)).then(go); });
+          if (r && r.note) notes.push({ device: name, note: r.note + (r.why ? ' ' + r.why : '') });
+        } catch (e) { failed.push({ device: name, error: e.message }); break; }
       }
     }));
+    // What the lights said, for Settings → Scenes and schedules.
+    const said = failed.map((x) => x.device + ': ' + x.error).concat(notes.map((x) => x.device + ': ' + x.note)).join(' · ').slice(0, 400);
+    if ((scene.said || '') !== said) { if (said) scene.said = said; else delete scene.said; this._changed(); }
     console.log('[scene] ' + scene.name + (source ? ' (' + source + ')' : '') + (failed.length ? ' — ' + failed.length + ' failed' : ''));
-    return { ok: failed.length === 0, scene: scene.name, failed };
+    return { ok: failed.length === 0, scene: scene.name, failed, notes };
   }
 
   // A schedule runs a scene, or one device action, at a time on chosen days.

@@ -146,7 +146,7 @@ const MOVING = {
   candy: { name: 'Candy Swirl', about: 'Pink, peach and mint going round', move: 'wheel', trans: 30, wait: 0, colours: ['#ff4696', '#ff8c5a', '#ffd25a', '#5ae6aa', '#5ab4ff', '#b478ff'] },
 };
 
-const LIST = [{ key: 'wreaths', id: wreaths.NAME, name: 'Christmas wreaths', about: 'Four wreaths, slowly changing', kind: 'Painted', colours: ['#ff0000', '#00aa23', '#ff7800', '#ffaf55'] }]
+const LIST = [{ key: 'wreaths', id: wreaths.NAME, name: 'Christmas wreaths', about: 'Four wreaths, slowly changing', kind: 'Painted', colours: ['#ff0000', '#00aa23', '#ff7800', '#00aa23'] }]
   .concat(Object.keys(PAINTED).map((k) => ({ key: k, id: 'Hub ' + PAINTED[k].name, name: PAINTED[k].name, about: PAINTED[k].about, kind: 'Painted', colours: PAINTED[k].colours })))
   .concat(Object.keys(MOVING).map((k) => ({ key: k, id: 'Hub ' + MOVING[k].name, name: MOVING[k].name, about: MOVING[k].about, kind: MOVES[MOVING[k].move].name, colours: MOVING[k].colours })));
 const byId = (id) => LIST.find((d) => d.id === String(id)) || null;
@@ -171,7 +171,7 @@ function writes(id, positions, orientation) {
   const d = byId(id), all = roles(positions, orientation), out = [];
   if (!d || !all.length) return [];
   const f = framesOf(d, all);
-  if (f) out.push({ version: '1.0', animName: d.id, animType: 'custom', loop: true, palette: [], animData: [all.length].concat(...all.map((p, i) => [p.id, f[i].length].concat(...f[i].map(([c, t]) => [c[0], c[1], c[2], 0, t])))).join(' ') });
+  if (f) out.push({ version: '1.0', animName: d.id, animType: 'custom', colorType: 'HSB', loop: true, palette: [], animData: [all.length].concat(...all.map((p, i) => [p.id, f[i].length].concat(...f[i].map(([c, t]) => [c[0], c[1], c[2], 0, t])))).join(' ') });
   out.push(moving(d, MOVING[d.key] || { move: (PAINTED[d.key] || { move: 'highlight' }).move }));
   return out;
 }

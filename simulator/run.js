@@ -367,7 +367,7 @@ function nanoleaf(ip) {
     if (m[2] === 'effects' && json.write && json.write.command === 'requestAll') return reply(200, { animations: [{ animName: 'Northern Lights', pluginUuid: '6970681a-20b5-4c5e-8813-bdaebc4ee4fa', pluginType: 'color', palette: [{ hue: 120, saturation: 100, brightness: 100 }, { hue: 280, saturation: 100, brightness: 100 }] }, { animName: 'Forest', pluginType: 'rhythm', palette: [{ hue: 100, saturation: 80, brightness: 90 }] }] });
     if (m[2] === 'effects' && json.write && json.write.command === 'add') { if (st.refuse || (st.refuseCustom && json.write.animType === 'custom')) return reply(422, ''); st.added = json.write; return reply(204, ''); }
     if (m[2] === 'effects' && !['Northern Lights', 'Forest', 'Snowfall', st.added && st.added.animName].includes(json.select)) return reply(404, '');
-    if (m[2] === 'effects') { st.effect = json.select; st.mode = 'effect'; return reply(204, ''); }
+    if (m[2] === 'effects') { const go = () => { st.effect = json.select; st.mode = 'effect'; }; if (st.slowMs) setTimeout(go, st.slowMs); else go(); return reply(204, ''); } // slowMs: it says yes at once and changes a moment later
     reply(404, '');
   });
 }
