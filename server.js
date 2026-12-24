@@ -80,6 +80,14 @@ safely('front lawn', () => {
   const lawn = registry.list().filter((d) => d.adapter === 'arlo' && d.kind === 'camera' && /front\s*(lawn|yard)/i.test(d.name)).map((d) => d.id);
   db.settings.tapLive = (db.settings.tapLive || []).filter((id) => !lawn.includes(id)); delete db.settings.lawnV1; db.settings.lawnV2 = true; store.save();
 });
+// Once: the heat pump gets its small widget on the home screen, asked for by its owner. Deleted there, it stays away.
+safely('heat pump widget', () => {
+  const db = store.load(), pumps = registry.list().filter((d) => d.kind === 'climate' && !d.hidden).map((d) => d.id);
+  if (db.settings.heatWidgetV1 || !pumps.length) return;
+  const list = db.settings.widgets = db.settings.widgets || [];
+  if (!list.some((w) => w.tap === 'heat')) list.push({ id: 'heatpump', name: 'Heat pump', icon: 'i:heatpump', size: 's', tap: 'heat', mode: 'toggle', devices: pumps, scene: '', app: '', page: '', style: { bg: '#2a1450', opacity: 1, text: 'm', label: true, icon: true, glow: true, round: 'md' } });
+  db.settings.heatWidgetV1 = true; store.save();
+});
 // Twinkly lights other than the Christmas tree are no longer part of the hub at all: remove any added before.
 safely('twinkly cleanup', () => { for (const d of registry.list()) if (d.adapter === 'twinkly' && d.id !== 'twinkly-tree') registry._drop(d.id); });
 // Scenes and schedules must not mention any other Twinkly either (they would be refused, but they shouldn't be there).
@@ -1216,7 +1224,7 @@ const server = http.createServer(async (req, res) => {
         db.settings.widgets = body.widgets.slice(0, 40).map((w) => w && typeof w === 'object' ? {
           id: cl(w.id, 20) || Math.random().toString(36).slice(2, 10), name: cl(w.name, 30).trim() || 'Widget', icon: cl(w.icon, 14) || '💡',
           size: ['s', 'm', 'w', 't', 'l'].includes(w.size) ? w.size : 'm',
-          tap: ['devices', 'internet', 'scene', 'app', 'page', 'calendar', 'weather', 'clock', 'shopping', 'mail'].includes(w.tap) ? w.tap : 'devices',
+          tap: ['devices', 'heat', 'internet', 'scene', 'app', 'page', 'calendar', 'weather', 'clock', 'shopping', 'mail'].includes(w.tap) ? w.tap : 'devices',
           style: (() => { const st = w.style && typeof w.style === 'object' ? w.style : {}; const num = (v, lo, hi, d) => isNaN(v) || v === '' || v == null ? d : Math.max(lo, Math.min(hi, Number(v)));
             return { bg: /^#[0-9a-f]{6}$/i.test(st.bg) ? st.bg : '#2a1450', opacity: num(st.opacity, 0.1, 1, 1), text: ['s', 'm', 'l'].includes(st.text) ? st.text : 'm', label: st.label !== false, icon: st.icon !== false, glow: st.glow !== false, round: ['sq', 'md', 'full', 'leaf', 'circle', 'hex', 'tri', 'trid', 'dia', 'heart'].includes(st.round) ? st.round : 'md' }; })(),
           mode: ['toggle', 'on', 'off'].includes(w.mode) ? w.mode : 'toggle',

@@ -951,9 +951,9 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.ok((await j('POST', '/api/settings', { widgets: [{ id: 'a', name: 'A', pos: { x: 40.5, y: 300 } }, { id: 'b', name: 'B', pos: { x: 'left' } }] })).ok);
     assert.deepStrictEqual((await j('GET', '/api/state')).settings.widgets.map((w) => w.pos), [{ x: 40.5, y: 100 }, undefined], 'where a widget was dropped is kept');
     // A drawn icon and shape are kept; anything unknown falls back.
-    await j('POST', '/api/settings', { widgets: [{ id: 'a', name: 'A', icon: 'i:heatpump', size: 't', style: { round: 'hex' } }, { id: 'b', name: 'B', size: 'zz', style: { round: 'zz' } }] });
+    await j('POST', '/api/settings', { widgets: [{ id: 'a', name: 'A', icon: 'i:heatpump', size: 't', style: { round: 'hex' } }, { id: 'b', name: 'B', size: 'zz', style: { round: 'zz' } }, { id: 'c', name: 'Heat pump', size: 's', tap: 'heat', devices: ['x'] }] });
     const ws = (await j('GET', '/api/state')).settings.widgets;
-    assert.deepStrictEqual(ws.map((w) => [w.icon, w.size, w.style.round]), [['i:heatpump', 't', 'hex'], ['💡', 'm', 'md']]);
+    assert.deepStrictEqual(ws.map((w) => [w.icon, w.size, w.style.round]), [['i:heatpump', 't', 'hex'], ['💡', 'm', 'md'], ['💡', 's', 'md']]); assert.strictEqual(ws[2].tap, 'heat');
     const lamp = (await j('GET', '/api/state')).devices.find((d) => d.kind === 'light').id, iconOf = async () => (await j('GET', '/api/state')).devices.find((d) => d.id === lamp).icon;
     await act(lamp, 'icon', 'strip'); assert.strictEqual(await iconOf(), 'strip');
     await act(lamp, 'icon', '<b>'); assert.strictEqual(await iconOf(), '');

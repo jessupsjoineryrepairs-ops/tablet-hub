@@ -444,6 +444,28 @@ test('asked for carols, the live voice may not switch the Christmas tree on', as
   g.close(); srv.close();
 });
 
+test('told to switch the heat pump on, the live voice brings its dial up on the screen; not for anything else, and not for off', async () => {
+  delete require.cache[require.resolve('../core/novalive')];
+  const store = require('../core/store'); store.load().assistant = { geminiKey: 'K', liveModel: 'gemini-warm-live' };
+  const g = new WebSocket.Server({ port: 0 }), devs = { pump: { id: 'pump', kind: 'climate', state: {} }, lamp: { id: 'lamp', kind: 'light', state: {} } }; let call;
+  g.on('connection', (s) => s.on('message', (d) => {
+    const m = JSON.parse(String(d)); if (m.setup) return s.send(JSON.stringify({ setupComplete: {} }));
+    if (m.toolResponse) return s.send(JSON.stringify({ serverContent: { turnComplete: true } }));
+    s.send(JSON.stringify({ serverContent: { inputTranscription: { text: 'Hey Nova, turn it on' } } })); s.send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'a', name: 'control_device', args: call }] } }));
+  }));
+  process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port;
+  const srv = http.createServer(), a = { registry: { get: (id) => devs[id] }, _tools: () => [], snapshot: () => 'SNAP', _needsConfirm: () => null, _runTool: async function (n, i) { devs[i.device_id].state.on = i.value; this._current.touched.push(i.device_id); return {}; } };
+  require('../core/novalive').attach(srv, a, null);
+  await new Promise((r) => srv.listen(0, r));
+  for (const [id, value, shows] of [['pump', true, ['pump']], ['pump', false, undefined], ['lamp', true, undefined]]) {
+    call = { device_id: id, action: 'power', value }; let ids;
+    const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live');
+    await new Promise((ok) => { c.on('open', () => c.send(Buffer.alloc(8, 1))); c.on('message', (d, bin) => { if (bin) return; const m = JSON.parse(String(d)); if (m.type === 'devices') ids = m.ids; if (m.type === 'turn') ok(); }); });
+    c.close(); assert.deepStrictEqual(ids, shows, id + ' ' + value);
+  }
+  g.close(); srv.close();
+});
+
 test('two stray words are not a song: Spotify only opens when someone asked for something to be played', async () => {
   const M = require('../core/media');
   for (const t of ['white hour', 'a white hour then', 'hey november', 'three o clock']) assert.ok(!M.askedToPlay(t), t);

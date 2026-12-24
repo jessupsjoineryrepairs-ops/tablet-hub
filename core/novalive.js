@@ -262,6 +262,8 @@ async function handle(client, assistant, voice) {
       const out = await assistant._runTool(fc.name, input);
       if (out && out.aloud) endAfterTurn = true; // she is about to talk to the Google speaker: this conversation is over
       if (out && out.done) send({ type: 'done', text: out.done });
+      const warm = conv.touched.filter((id) => { const d = assistant.registry && assistant.registry.get(id); return d && d.kind === 'climate' && (d.state || {}).on; });
+      if (warm.length) send({ type: 'devices', ids: warm }); // the heat pump's dial comes up on the screen she was asked from
       if (out && out.page) send({ type: 'page', page: out.page, camera: out.camera });
       return respond(out && typeof out === 'object' && !Array.isArray(out) ? out : { result: out });
     } catch (e) {

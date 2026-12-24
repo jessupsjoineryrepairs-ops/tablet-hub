@@ -1,26 +1,29 @@
 // The control card that pops up when Nova changes a device: a dial for the heat pump's temperature, brightness for lights,
 // volume for TVs and speakers, plus the other things you're likely to want (modes, colours, effects). It closes by itself
-// after 10 seconds without a touch. Colours come from the hub's shared styles, so it follows the theme.
+// after 10 seconds without a touch (the heat pump's after 20). Its widget on the home screen opens it too. Colours come from the hub's shared styles, so it follows the theme.
 (function () {
   'use strict';
   var U = window.HubUI;
   if (!U) return;
   var esc = U.esc, state = U.state, act = U.act, slideSend = U.slideSend;
-  var IDLE_MS = 10000;
+  function idle() { return (state.devices[cur] || {}).kind === 'climate' ? 20000 : 10000; }
 
   var card = document.createElement('div');
   card.className = 'ncard hidden';
   document.body.appendChild(card);
-  var ids = [], cur = null, timer = null, dragging = false, openedAt = 0;
+  var ids = [], cur = null, timer = null, dragging = false, pressed = false, from = null;
 
   function has(d, c) { return d.caps && d.caps.indexOf(c) >= 0; }
-  function poke() { // any touch keeps the card up for another 10 seconds
+  function poke() { // any touch keeps the card up for as long again
     clearTimeout(timer);
-    timer = setTimeout(hide, IDLE_MS);
+    timer = setTimeout(hide, idle()); card.style.setProperty('--idle', idle() + 'ms');
     var bar = card.querySelector('.ncard-bar i');
     if (bar) { bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = ''; }
   }
-  function hide() { clearTimeout(timer); card.className = 'ncard hidden'; card.innerHTML = ''; cur = null; }
+  function hide() { clearTimeout(timer); card.className = 'ncard hidden'; card.innerHTML = ''; cur = null; from = null; }
+  document.addEventListener('pointerdown', function (e) { // opened from its widget: a tap anywhere else closes it again
+    if (from && !e.target.closest('.ncard') && !e.target.closest('[data-wid="' + from + '"]')) hide();
+  }, true);
 
   // ---------- Dial ----------
   var START = 135, SWEEP = 270;
@@ -50,18 +53,20 @@
   function render() {
     var d = state.devices[cur];
     if (!d) return hide();
+    card.classList.toggle('warm', d.kind === 'climate');
     var s = d.state || {}, h = '';
     if (ids.length > 1) h += '<div class="ncard-tabs">' + ids.map(function (i) { var x = state.devices[i]; return x ? '<button data-ncard-tab="' + esc(i) + '" class="' + (i === cur ? 'sel' : '') + '">' + esc(x.name) + '</button>' : ''; }).join('') + '</div>';
-    h += '<div class="ncard-head"><b>' + esc(d.name) + '</b>' + (has(d, 'onoff') ? '<button class="ncard-pw ' + (s.on ? 'on' : '') + '" data-ncard-power="' + (s.on ? '0' : '1') + '">' + (s.on ? 'On' : 'Off') + '</button>' : '') + '<button class="ncard-x" data-ncard-x aria-label="Close">✕</button></div>';
+    var heat = d.kind === 'climate';
+    h += '<div class="ncard-head"><b>' + esc(d.name) + '</b>' + (heat ? (s.roomTemperature != null ? '<span>' + Math.round(s.roomTemperature * 10) / 10 + '° inside</span>' : '') : has(d, 'onoff') ? '<button class="ncard-pw ' + (s.on ? 'on' : '') + '" data-ncard-power="' + (s.on ? '0' : '1') + '">' + (s.on ? 'On' : 'Off') + '</button>' : '') + '<button class="ncard-x" data-ncard-x aria-label="Close">✕</button></div>';
     if (d.kind === 'climate') {
-      var modes = (d.info && d.info.modes) || {}, m = modes[s.mode] || {}, temps = m.temps || [];
-      var unit = '°' + (s.temperatureUnit || 'C');
-      var min = temps.length ? temps[0] : 16, max = temps.length ? temps[temps.length - 1] : 30;
-      var t = s.targetTemperature != null ? s.targetTemperature : min;
-      h += '<div class="ndial-wrap" data-dial="temp" data-temps="' + esc(JSON.stringify(temps)) + '">' + dialHtml({ min: min, max: max, value: t, big: s.on === false ? 'Off' : t + unit, small: s.on === false ? '' : (m.name || s.modeName || s.mode || '') }) + '</div>' +
-        '<div class="ncard-row"><button data-ncard-step="-1">−</button><button data-ncard-step="1">+</button></div>' +
-        '<div class="ncard-chips">' + Object.keys(modes).map(function (k) { return '<button data-ncard-mode="' + esc(k) + '" class="' + (s.on && s.mode === k ? 'sel' : '') + '">' + esc(modes[k].name || k) + '</button>'; }).join('') + '</div>';
-      if (m.fanLevels && m.fanLevels.length) h += '<div class="ncard-chips">' + m.fanLevels.map(function (f) { return '<button data-ncard-fan="' + esc(f) + '" class="' + (s.fanLevel === f ? 'sel' : '') + '">Fan ' + esc(f) + '</button>'; }).join('') + '</div>';
+      s = asked(d);
+      var modes = (d.info && d.info.modes) || {}, m = modes[s.mode] || {}, temps = m.temps || [], unit = '°' + (s.temperatureUnit || 'C'), off = s.on === false;
+      var min = temps.length ? temps[0] : 16, max = temps.length ? temps[temps.length - 1] : 30, t = s.targetTemperature != null ? s.targetTemperature : min;
+      if (m.temps && !temps.length) h += '<div class="ncard-note">There is no temperature to set for ' + esc(m.name || 'this mode') + '.</div>';
+      else h += '<div class="ncard-turn"><button data-ncard-step="-1" aria-label="Cooler">−</button><div class="ndial-wrap ' + (off ? 'off' : s.mode === 'heat' || s.mode === 'cool' ? s.mode : '') + '" data-dial="temp" data-temps="' + esc(JSON.stringify(temps)) + '">' + dialHtml({ min: min, max: max, value: t, big: off ? 'Off' : t + unit, small: off ? 'Set to ' + t + unit : (m.name || s.modeName || s.mode || '') }) + '</div><button data-ncard-step="1" aria-label="Warmer">+</button></div>';
+      h += '<div class="lq-btns"><button data-ncard-on="1" class="' + (off ? '' : 'sel') + '">On</button><button data-ncard-on="0" class="' + (off ? 'sel' : '') + '">Off</button></div>' +
+        '<div class="ncard-chips">' + Object.keys(modes).map(function (k) { return '<button data-ncard-mode="' + esc(k) + '" class="' + (!off && s.mode === k ? 'sel' : '') + '">' + esc(modes[k].name || k) + '</button>'; }).join('') + '</div>';
+      if (m.fanLevels && m.fanLevels.length) h += '<div class="ncard-chips fan"><span>Fan</span>' + m.fanLevels.map(function (f) { return '<button data-ncard-fan="' + esc(f) + '" class="' + (s.fanLevel === f ? 'sel' : '') + '">' + esc(f.replace(/_/g, ' ')) + '</button>'; }).join('') + '</div>';
     } else if (has(d, 'brightness')) {
       var b = s.on === false ? 0 : (s.brightness || 50);
       if (held && held.id === cur && held.kind === 'brightness' && Date.now() < held.until) b = held.value; // what you just set, not the lamp's in-between readings
@@ -78,17 +83,38 @@
     card.innerHTML = h;
   }
 
-  function show(list) {
+  // The heat pump answers through the internet: what was just asked for shows at once, and a few quick taps go as one.
+  var want = null, chg = null;
+  function asked(d) { return Object.assign({}, d.state, want && want.id === d.id && Date.now() < want.until ? want.set : null); }
+  function ask(set) {
+    var id = cur, now = Date.now();
+    want = { id: id, until: now + 15000, set: Object.assign({}, want && want.id === id && now < want.until ? want.set : null, set) };
+    if (chg && chg.id !== id) send();
+    clearTimeout(chg && chg.t); chg = { id: id, set: Object.assign({}, chg && chg.set, set), t: setTimeout(send, 450) };
+    render();
+  }
+  function send() {
+    var c = chg, w = want; if (!c) return;
+    clearTimeout(c.t); chg = null;
+    act(c.id, 'climate', c.set).then(function () { if (w === want && w) w.until = Math.min(w.until, Date.now() + 2000); }, function () { if (w === want) want = null; if (cur) render(); });
+  }
+
+  function show(list, node) { // node: the widget it was opened from; tapped again, it closes
+    var wid = node ? node.getAttribute('data-wid') : null;
+    if (wid && from === wid && cur) return hide();
     ids = (list || []).filter(function (i) { return state.devices[i]; });
     if (!ids.length) return;
-    cur = ids[0]; openedAt = Date.now();
+    cur = ids[0]; from = wid; lastPoke = Date.now();
     card.className = 'ncard';
     render(); poke();
   }
   // Follow the device while the card is up (it changes as the hub confirms), but never while a finger is on the dial.
-  setInterval(function () { if (cur && !dragging && !card.classList.contains('hidden')) { var y = card.scrollTop; render(); card.scrollTop = y; var bar = card.querySelector('.ncard-bar i'); if (bar) bar.style.animationDelay = '-' + Math.min(IDLE_MS, Date.now() - lastPoke) + 'ms'; } }, 900);
+  setInterval(function () { if (cur && !dragging && !pressed && !card.classList.contains('hidden')) { var y = card.scrollTop; render(); card.scrollTop = y; var bar = card.querySelector('.ncard-bar i'); if (bar) bar.style.animationDelay = '-' + Math.min(idle(), Date.now() - lastPoke) + 'ms'; } }, 900);
   var lastPoke = Date.now();
   ['pointerdown', 'pointermove', 'touchstart', 'input', 'click'].forEach(function (ev) { card.addEventListener(ev, function () { lastPoke = Date.now(); poke(); }, { passive: true }); });
+
+  card.addEventListener('pointerdown', function () { pressed = true; }); // never redrawn under a finger: the tap would be lost
+  ['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, function () { setTimeout(function () { pressed = false; }, 60); }); });
 
   // Dial dragging
   var drag = null, lastSend = 0, held = null;
@@ -120,7 +146,7 @@
     if (!drag) return;
     var d = drag; drag = null; dragging = false;
     if (d.value == null) return;
-    if (d.kind === 'temp') act(cur, 'climate', { targetTemperature: d.value });
+    if (d.kind === 'temp') ask({ on: true, targetTemperature: d.value }); // turning the dial also switches it on
     else {
       slideSend(cur, d.kind, d.value);
       // Lamps report in-between values while they fade, and can drop an overlapping command. Remember what was asked
@@ -146,12 +172,13 @@
     if ((v = b.getAttribute('data-ncard-tab'))) { cur = v; return render(); }
     if (b.hasAttribute('data-ncard-power')) return act(cur, 'toggle').catch(function () {});
     if (b.hasAttribute('data-ncard-step')) {
+      s = asked(d);
       var modes = (d.info && d.info.modes) || {}, list = (modes[s.mode] || {}).temps || [], i = list.indexOf(s.targetTemperature), dir = Number(b.getAttribute('data-ncard-step'));
-      var next = list.length ? list[Math.max(0, Math.min(list.length - 1, (i < 0 ? 0 : i) + dir))] : (s.targetTemperature || 21) + dir;
-      return act(cur, 'climate', { targetTemperature: next });
+      return ask({ on: true, targetTemperature: list.length ? list[Math.max(0, Math.min(list.length - 1, (i < 0 ? 0 : i) + dir))] : (s.targetTemperature || 21) + dir });
     }
-    if ((v = b.getAttribute('data-ncard-mode'))) return act(cur, 'climate', { on: true, mode: v });
-    if ((v = b.getAttribute('data-ncard-fan'))) return act(cur, 'climate', { fanLevel: v });
+    if ((v = b.getAttribute('data-ncard-on'))) return ask({ on: v === '1' });
+    if ((v = b.getAttribute('data-ncard-mode'))) return ask({ on: true, mode: v });
+    if ((v = b.getAttribute('data-ncard-fan'))) return ask({ on: true, fanLevel: v });
     if ((v = b.getAttribute('data-ncard-color'))) return act(cur, 'color', v);
     if ((v = b.getAttribute('data-ncard-fx'))) return act(cur, 'effect', v);
     if ((v = b.getAttribute('data-ncard-play'))) return act(cur, v);
