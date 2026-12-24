@@ -289,6 +289,12 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
 
     // One set of groups, here and in the eero app.
     const cloud = sim.devices['127.0.0.40'], mac = (n) => 'aa:00:00:00:00:0' + n;
+    // A monitor eero only knows as "Samsung": the hub's own name for it is there too, on or off.
+    const tv = (await j('GET', '/api/state')).devices.find((d) => d.adapter === 'samsungtv');
+    cloud.clients.push({ url: '/2.2/networks/777/devices/g8', mac: tv.info.mac.toUpperCase(), hostname: 'Samsung', manufacturer: 'Samsung', connected: false, paused: false });
+    await act('eero-account', 'sync');
+    const g8 = (await eeroState()).clients.find((c) => c.name === 'Samsung');
+    assert.strictEqual(g8.also, tv.name); cloud.clients.pop();
     const inEero = () => cloud.profiles.map((p) => [p.name, p.devices.map((d) => d.mac.slice(-1)).join('')]);
     cloud.profiles[0].paused = false;
     assert.ok((await act('eero-account', 'syncGroups', true)).ok);

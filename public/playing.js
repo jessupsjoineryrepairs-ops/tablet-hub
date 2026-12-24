@@ -56,16 +56,17 @@
   }
   if (typeof module !== 'undefined' && module.exports) { module.exports = { now: now }; return; }
 
-  var U = root.HubUI, el = U.$('playCard'), esc = U.esc, PAUSED_MS = 10 * 60000, AWAY_MS = 2 * 60000;
-  var started = {}, playedAt = {}, said = {}, at = null, drawn = '', holding = 0, shut = {};
+  var U = root.HubUI, el = U.$('playCard'), esc = U.esc, PAUSED_MS = 2 * 60000, AWAY_MS = 2 * 60000;
+  var started = {}, held = {}, said = {}, at = null, drawn = '', holding = 0, shut = {};
   try { shut = JSON.parse(localStorage.getItem('hubPlayShut') || '{}'); } catch (e) {}
   function keepShut() { try { localStorage.setItem('hubPlayShut', JSON.stringify(shut)); } catch (e) {} }
   function list() {
     var t = Date.now(), l = now(Object.keys(U.state.devices).map(function (k) { return U.state.devices[k]; })), here = {}, dirty = false;
     l = l.filter(function (o) {
       if (said[o.key] && said[o.key].till > t && o.playing !== null) o.playing = said[o.key].playing; // just tapped: the speaker takes a moment to say so
-      if (o.playing) playedAt[o.key] = t;
-      if (!o.tv && !o.playing && !(t - playedAt[o.key] < PAUSED_MS)) return false; // music left paused: gone after ten minutes
+      if (o.playing) delete held[o.key];
+      // Music that stopped is gone at once, also when the speaker only says "paused" (as after "Hey Google, stop"). Paused with the button here: Play stays for two minutes.
+      if (!o.tv && !o.playing && !(t - held[o.key] < PAUSED_MS)) return false;
       here[o.key] = 1; return true;
     });
     l.forEach(function (o) { if (!started[o.key]) { started[o.key] = t; if (!shut[o.key]) at = o.key; } if (shut[o.key] && t - shut[o.key] > 30000) { shut[o.key] = t; dirty = true; } });
@@ -121,7 +122,7 @@
     }
     var id = o.pp.id; b.disabled = true;
     (o.pp.keys ? U.act(id, 'key', k === 'play' ? 'KEY_PLAY' : 'KEY_PAUSE') : U.act(id, k)).then(function () {
-      said[o.key] = { playing: k === 'play', till: Date.now() + 9000 };
+      said[o.key] = { playing: k === 'play', till: Date.now() + 9000 }; if (k === 'pause') held[o.key] = Date.now();
     }, function () {}).then(function () { b.disabled = false; draw(true); setTimeout(draw, 9100); });
   });
   el.addEventListener('input', function (e) { if (e.target.type === 'range' && cur) level(Number(e.target.value)); });
