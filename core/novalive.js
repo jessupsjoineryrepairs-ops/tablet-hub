@@ -163,7 +163,7 @@ async function handle(client, assistant, voice) {
   };
   let asked = false; // the tablet heard someone talking after her name
   let spoke = false; // this turn is already being heard
-  let up = null, ready = false, closed = false, endAfterTurn = false, heard = '', said = '';
+  let up = null, ready = false, closed = false, endAfterTurn = false, heard = '', said = '', talk = ''; // talk: what has been said earlier in this conversation
   const approved = new Map(); // tool + args -> time the person was asked
   let pendingAsk = new Map();
 
@@ -222,6 +222,9 @@ async function handle(client, assistant, voice) {
       if (fc.name === 'play_media' && input.query) {
         const M = require('./media'), whole = () => { const m = M.match(afterName(heard) || heard); return m && (m.kind === 'play' || m.kind === 'app'); };
         for (let i = 0; i < 8 && !whole(); i++) await new Promise((r) => setTimeout(r, 50)); // the written words can be a moment behind
+        for (let i = 0; i < 12 && !heard; i++) await new Promise((r) => setTimeout(r, 50));
+        const words = afterName(heard) || heard;
+        if (!M.askedToPlay(words, talk + ' ' + said)) { log('heard "' + words.trim() + '": nobody asked for music, so nothing was played'); return respond({ error: M.notAsked(words, input.query) }); }
         const film = M.match(afterName(heard) || heard);
         if (film && film.kind === 'app' && film.title) { input.service = film.app; if (film.device && !input.device) input.device = film.device; }
         const q = film && film.kind === 'app' ? input.query : M.fullQuery(input.query, afterName(heard) || heard);
@@ -380,7 +383,7 @@ async function handle(client, assistant, voice) {
       if (sc.inputTranscription && sc.inputTranscription.text) { heard += sc.inputTranscription.text; heardAt = Date.now(); send({ type: 'heard', text: heard.trim() }); if (held && !onlyName(heard)) release(); }
       if (sc.outputTranscription && sc.outputTranscription.text) { said += sc.outputTranscription.text; speakUp(() => send({ type: 'said', text: sc.outputTranscription.text })); }
       if (sc.turnComplete && held && !asked && onlyName(heard)) { log('heard only her name, so she kept quiet and is still listening'); drop(); heard = said = ''; }
-      if (sc.turnComplete) { release(); spoke = false; remember('They said', heard); remember('You said', said); heard = said = ''; }
+      if (sc.turnComplete) { release(); spoke = false; remember('They said', heard); remember('You said', said); talk = (talk + ' ' + heard + ' ' + said).slice(-600); heard = said = ''; }
       if (sc.turnComplete || sc.generationComplete) {
         send({ type: 'turn' });
         if (endAfterTurn) setTimeout(() => { send({ type: 'end', reason: 'bye' }); finish(); }, 400);

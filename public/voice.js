@@ -355,7 +355,7 @@
         if (!talking) hint(false, 3200);
         q.end = function (ok, why) {
           if (asking !== q) return;
-          asking = null; clearTimeout(q.t1); clearTimeout(q.t2);
+          asking = null; clearTimeout(q.t1); clearTimeout(q.t2); q.woke = ok;
           if (ok) { clearTimeout(hintT); note('woke in ' + (Date.now() - q.at) + 'ms: ' + why); go(q.at, q.only); } else { hint(false, 250); note('not woken, ' + why); }
         };
         // Can the tablet decide by itself yet?
@@ -370,6 +370,13 @@
         // (Very sensitive asks at the first hint of it: let the rest of the phrase arrive first.)
         setTimeout(function () {
           confirmWake(function (ok, ct) {
+            // She woke without waiting for a slow cloud, and now it says that wasn't her name: back to sleep before anything comes of it.
+            if (q.woke && !ok && ct && Date.now() - lastWakeAt < 4000) {
+              note('that wasn\'t her name after all: cloud heard "' + ct + '"');
+              if (cb.onFalseWake && cb.onFalseWake() === false) return;
+              if (!tapFn && !pending) { mode = 'idle'; setState('listening', {}); }
+              return;
+            }
             if (ok) return q.end(true, 'cloud heard "' + ct + '"');
             if (ct) return q.end(false, 'cloud heard "' + ct + '"');
             q.said = ct; q.failed = ct === null; q.look();

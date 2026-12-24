@@ -837,6 +837,10 @@ class Assistant {
     const input = block.input && typeof block.input === 'object' ? block.input : {};
     try {
       this._keepToRoom(block.name, input, conv.said);
+      if (block.name === 'play_media' && input.query && conv.fast) { // spoken: it may have been overheard
+        const M = require('./media'), before = conv.messages.slice(0, -1).filter((m) => m.role === 'assistant').map((m) => [].concat(m.content || []).map((c) => c.text || '').join(' ')).join(' ');
+        if (!M.askedToPlay(conv.said, before)) throw new Error(M.notAsked(conv.said, input.query).replace('say nothing and call end_conversation', 'just say "Sorry, I thought you were talking to me."'));
+      }
       const out = await this._runTool(block.name, input);
       if (out.done) conv.done.push(out.done);
       if (out.page) { conv.page = out.page; conv.camera = out.camera; }

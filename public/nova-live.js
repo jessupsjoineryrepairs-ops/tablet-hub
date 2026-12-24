@@ -124,6 +124,7 @@
   }
 
   // For "What happened last time" in Settings → Assistant.
+  var named = false; // Gemini heard her name too
   var plainMic = false, heardNow = '', saidNow = '';
   function tell() {
     if (window.HubVoice && HubVoice.note) { if (heardNow) HubVoice.note('Nova heard: "' + heardNow + '"'); if (saidNow) HubVoice.note('Nova said: "' + saidNow.trim() + '"'); }
@@ -176,7 +177,7 @@
     try { out = new AC({ sampleRate: 24000 }); } catch (e) { try { out = new AC(); } catch (e2) { return false; } }
     try { out.resume(); } catch (e) {}
     try { toneIn = tone(out); } catch (e) { toneIn = null; }
-    failHandled = false; active = true; ready = false; heardAny = false; gotAny = false; wakeAt = Date.now(); lastAct = Date.now(); nextAt = 0;
+    failHandled = false; active = true; ready = false; heardAny = false; gotAny = false; named = false; wakeAt = Date.now(); lastAct = Date.now(); nextAt = 0;
     waiting = []; held = []; over = 0; bargeUntil = 0; echo = 0.01; mine = []; loudest = 0; loudAt = Date.now(); asking = false; talked = voiceAt = voiceTop = 0; toldHub = false;
     plainMic = !!(HubVoice.diag && HubVoice.diag().micMode === 'plain'); if (plainMic) echo = 0.15; // no echo filter: her own voice comes back louder
     if (HubVoice.diag) { peak = HubVoice.diag().micPeak || 0.02; gain = Math.min(8, Math.max(1, 0.3 / Math.max(peak, 0.01))); }
@@ -193,7 +194,7 @@
       if (m.type === 'log') { if (window.HubVoice && HubVoice.note) HubVoice.note(m.text); }
       else if (m.type === 'ready') { ready = true; if (window.HubVoice && HubVoice.note) HubVoice.note('live ready in ' + (Date.now() - wakeAt) + 'ms (' + m.model + ')'); lastAct = Date.now(); if (cb.onReady) cb.onReady(m); }
       else if (m.type === 'interrupted') { stopPlayback(); }
-      else if (m.type === 'heard') { heardAny = true; gotAny = true; heardNow = m.text; lastAct = Date.now(); if (cb.onHeard) cb.onHeard(m.text); }
+      else if (m.type === 'heard') { heardAny = true; gotAny = true; heardNow = m.text; if (HubVoice._afterWake && HubVoice._afterWake(String(m.text).toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim()) !== null) named = true; lastAct = Date.now(); if (cb.onHeard) cb.onHeard(m.text); }
       else if (m.type === 'said') { lastAct = Date.now(); saidNow += m.text; if (cb.onSaid) cb.onSaid(m.text); }
       else if (m.type === 'pin') { lastAct = Date.now(); if (cb.onPin) cb.onPin(m.pin); }
       else if (m.type === 'page') { if (cb.onPage) cb.onPage(m.page, m.camera); }
@@ -222,6 +223,6 @@
     return true;
   }
 
-  window.NovaLive = { begin: begin, warm: warm, cool: cool, tone: tone, volume: function (v) { loud = Math.max(0, Math.min(1, Number(v))); }, end: function () { end('stopped'); }, active: function () { return active; },
+  window.NovaLive = { begin: begin, warm: warm, cool: cool, tone: tone, volume: function (v) { loud = Math.max(0, Math.min(1, Number(v))); }, end: function () { end('stopped'); }, active: function () { return active; }, named: function () { return named; },
     ok: ok, why: why, playing: playing };
 })();

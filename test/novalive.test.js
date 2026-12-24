@@ -442,3 +442,31 @@ test('asked for carols, the live voice may not switch the Christmas tree on', as
   assert.match(answers[0].error, /play_media with query "christmas carols" and service spotify/);
   g.close(); srv.close();
 });
+
+test('two stray words are not a song: Spotify only opens when someone asked for something to be played', async () => {
+  const M = require('../core/media');
+  for (const t of ['white hour', 'a white hour then', 'hey november', 'three o clock']) assert.ok(!M.askedToPlay(t), t);
+  for (const t of ['', 'play white hour', 'put on some adele', 'can i hear some jazz', 'lay adele', 'christmas carols', 'adele on spotify', 'i want to listen to adele']) assert.ok(M.askedToPlay(t), t);
+  assert.ok(M.askedToPlay('white hour', 'What would you like me to play?')); assert.ok(!M.askedToPlay('white hour', 'Sorry, I didn\'t hear that.'));
+  delete require.cache[require.resolve('../core/novalive')];
+  require('../core/store').load().assistant = { geminiKey: 'K', liveModel: 'gemini-stray-live' };
+  const g = new WebSocket.Server({ port: 0 }), ran = [], answers = []; let turns = [];
+  g.on('connection', (s) => { let i = 0; s.on('message', (d) => {
+    const m = JSON.parse(String(d)); if (m.setup) return s.send(JSON.stringify({ setupComplete: {} }));
+    if (m.toolResponse) { answers.push(m.toolResponse.functionResponses[0].response); return s.send(JSON.stringify({ serverContent: { outputTranscription: { text: 'Do you want me to play White Hour?' }, turnComplete: true } })); }
+    s.send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'a', name: 'play_media', args: { query: 'White Hour' } }] } }));
+    const t = turns[i++]; setTimeout(() => s.send(JSON.stringify({ serverContent: { inputTranscription: { text: t } } })), 60);
+  }); });
+  process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port;
+  const srv = http.createServer();
+  require('../core/novalive').attach(srv, { _tools: () => [], snapshot: () => 'SNAP', _needsConfirm: () => null, _runTool: async (n, i) => { ran.push(i.query); return {}; } }, null);
+  await new Promise((r) => srv.listen(0, r));
+  for (const [said, runs] of [[['white hour'], 0], [['Hey Nova, white hour'], 0], [['Hey Nova, play white hour'], 1], [['white hour', 'yes please'], 1]]) {
+    turns = said; ran.length = 0;
+    const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live'); let n = 0;
+    await new Promise((ok) => { c.on('open', () => c.send(Buffer.alloc(8, 1))); c.on('message', (d, bin) => { if (bin || JSON.parse(String(d)).type !== 'turn') return; if (++n < said.length) c.send(Buffer.alloc(8, 1)); else ok(); }); });
+    c.close(); assert.strictEqual(ran.length, runs, said.join(' / '));
+  }
+  assert.match(answers[0].error, /nobody asked for music/);
+  g.close(); srv.close();
+});
