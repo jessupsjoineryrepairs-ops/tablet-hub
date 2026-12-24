@@ -104,6 +104,13 @@ test('the scene: three strips at 100%, the Shapes at 50%, 18:00 to 23:00, made o
   automation.sceneOnHome(scenes[1].id, true); delete scenes[0].home; X.setUp(store, registry, automation);
   assert.deepStrictEqual(scenes.map((s) => s.home), [false, true], 'the ones made before lose theirs; a ticked one keeps it');
   automation.saveScene({ id: scenes[0].id, name: 'Christmas glow', actions: scenes[0].actions }); assert.strictEqual(scenes[0].home, false, 'changing it leaves that alone');
+  // Christmas morning: once at six, that day only.
+  assert.strictEqual(X.morning(store, automation, new Date(2026, 11, 23, 12)), null, 'not yet');
+  const early = X.morning(store, automation, new Date(2026, 11, 25, 2)); assert.deepStrictEqual([early.time, early.days, early.sceneId, early.enabled], ['06:00', [], scenes[0].id, true]);
+  assert.strictEqual(X.morning(store, automation, new Date(2026, 11, 25, 3)), null, 'once');
+  early.armedAt = +new Date(2026, 11, 25, 2); const ran = [], run = automation.runScene; automation.runScene = async (id) => { ran.push(id); return { ok: true, failed: [] }; };
+  for (const x of [new Date(2026, 11, 25, 5, 59), new Date(2026, 11, 25, 6, 0, 10), new Date(2026, 11, 25, 6, 0, 30), new Date(2026, 11, 26, 6, 0, 10)]) automation.tick(x);
+  assert.deepStrictEqual([ran, early.enabled], [[scenes[0].id], false]); automation.runScene = run; automation.deleteSchedule(early.id);
   automation.deleteScene(scenes[0].id);
   assert.strictEqual(X.setUp(store, registry, automation), null, 'deleted stays deleted');
   // A light that misses one step gets a second go; what the others said is kept with the scene.

@@ -76,4 +76,14 @@ function setUp(store, registry, automation) {
   console.log('[christmas] scene made for ' + found.map((d) => d.name).join(', '));
   return found;
 }
-module.exports = { setUp, lights, NAME };
+// Christmas Day 2026: the glow starts at six in the morning instead of the evening, asked for by its owner. Just that day; it goes off at the usual time.
+function morning(store, automation, now) {
+  const s = store.load().settings, scene = automation.scene(NAME), six = new Date(2026, 11, 25, 6), t = now || new Date();
+  if (s.christmasMorning || !scene || t < six - 24 * 3600000) return null;
+  s.christmasMorning = true; store.save();
+  if (t < six) return automation.saveSchedule({ name: 'Christmas morning', time: '06:00', days: [], sceneId: scene.id });
+  if (t - six < 4 * 3600000) automation.runScene(scene.id, 'Christmas morning').catch(() => {}); // the update came in a little later
+  return null;
+}
+
+module.exports = { setUp, morning, lights, NAME };
