@@ -608,7 +608,7 @@
     if (state.sheetMode === 'account') { if (first) renderAccount(); return; } // never wipe what's being typed
     if (state.sheetMode === 'groups') { if (first || (!typing && !state.groupEdit)) renderGroups(); return; }
     if (state.sheetMode === 'automation') { if (first || (!typing && !state.autoEdit)) renderAutomation(); return; }
-    if (state.sheetMode === 'event' || state.sheetMode === 'wx' || state.sheetMode === 'maker' || state.sheetMode === 'plan') return;
+    if (state.sheetMode === 'event' || state.sheetMode === 'wx' || state.sheetMode === 'maker' || state.sheetMode === 'plan' || state.sheetMode === 'lab') return;
     if (state.sheetMode === 'camfind') return camFindHtml();
     var d = state.devices[state.openId];
     if (!d) { closeSheets(); return; }
@@ -776,7 +776,7 @@
 
   $('sheetBody').addEventListener('click', function (e) {
     var b = e.target.closest('[data-act]');
-    if (!b || state.sheetMode === 'plan') return;
+    if (!b || state.sheetMode === 'plan' || state.sheetMode === 'lab') return;
     var id = state.openId, a = b.getAttribute('data-act'), v = b.getAttribute('data-val');
     if (state.sheetMode === 'account') return accountClick(a, b);
     if (state.sheetMode === 'groups') return groupsClick(a, v, b);
@@ -2200,6 +2200,7 @@
     closeMenu();
     if (w === 'settings') openSettings();
     else if (w === 'schedules') openAutomation();
+    else if (w === 'lab') HubLights.lab();
     else { state.room = null; go(w); }
   });
   $('menuGrip').addEventListener('click', openMenu);
@@ -5441,7 +5442,7 @@
   // ======================================================================
   // Settings (tabbed)
   // ======================================================================
-  var SET_TABS = [['home', 'Home screen'], ['widgets', 'Widgets'], ['schedules', 'Schedules'], ['lab', 'Effect Lab'], ['automations', 'Automations'], ['internet', 'Kids\' internet'], ['assistant', 'Nova'], ['cameras', 'Cameras'], ['devices', 'Devices'], ['more', 'More']];
+  var SET_TABS = [['home', 'Home screen'], ['widgets', 'Widgets'], ['schedules', 'Schedules'], ['automations', 'Automations'], ['internet', 'Kids\' internet'], ['assistant', 'Nova'], ['cameras', 'Cameras'], ['devices', 'Devices'], ['more', 'More']];
   // Where the tabs that used to exist went: [tab, section, what to open in it]. Buttons elsewhere still ask for them by name.
   var SET_ALIAS = { weather: ['more', 'Connections', 'c-weather'], google: ['more', 'Connections', 'c-google'], photos: ['more', 'Connections', 'c-photos'], music: ['more', 'Connections', 'c-spotify'], speakers: ['more', 'Speakers'], phone: ['more', 'Your phone'] };
   function openSettings(tab) {
@@ -5649,8 +5650,6 @@
       h += widgetsTab();
     } else if (tab === 'schedules') {
       h += autoListHtml();
-    } else if (tab === 'lab') {
-      h += HubLights.labHtml();
     } else if (tab === 'automations') {
       h += rulesHtml();
     } else if (tab === 'devices') {

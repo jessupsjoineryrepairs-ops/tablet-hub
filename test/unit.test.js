@@ -330,6 +330,11 @@ test('Samsung screens: on or off, for ones that say so, ones that don\'t, and on
   assert.strictEqual(isOn(c, sig('')), true, 'nothing to go on yet');
   assert.strictEqual(isOn(c, sig('', 9197)), true);
   assert.strictEqual(isOn(c, sig('')), false, 'the media port has closed');
+  // A computer screen can say "on" with a dark picture, and a TV that never says "standby" isn't believed either.
+  const o = {}; assert.strictEqual(isOn(o, sig('on', 9197, 8002), true), true); assert.strictEqual(isOn(o, sig('on', 8002), true), false);
+  assert.strictEqual(isOn({ media: true, standby: true }, sig('on')), true, 'one that does say standby is'); assert.strictEqual(isOn({ media: true }, sig('on')), false);
+  // The same answers on and off: what was said counts, until it answers differently.
+  const h = { held: Object.assign({ on: false }, sig('on', 8002)) }; assert.strictEqual(isOn(h, sig('on', 8002), true), false); assert.strictEqual(isOn(h, sig('standby', 8002), true), false); assert.strictEqual(isOn(h, sig('on', 8002), true), true);
   const taught = { offSig: sig('on', 8002) };
   assert.strictEqual(isOn(taught, sig('on', 8002)), false, 'says on, but this is how it answers when off');
   assert.strictEqual(isOn(taught, sig('on', 8002, 9110)), true);

@@ -47,3 +47,9 @@ test('a strip painted part by part', () => {
   assert.throws(() => M.save({ for: 'strip', name: 'Empty', move: 'paint', colors: ['#ff0000'], panels: {} }), /Tap the strip/);
   const l = M.LIST({}, strip('b')).find((x) => x.id === e.id); assert.deepStrictEqual([l.colors, l.along], [['#ff0000', '#00ff00', '#0000ff'], true]);
 });
+
+test('an effect for strips is made once, and is in the list of every strip', () => {
+  const e = M.save({ for: 'strip', name: 'Everywhere', move: 'run', colors: ['#ff0000', '#00ff00'] });
+  for (const d of [strip('b'), strip('none'), strip(null), Object.assign(strip('a'), { id: 'other', room: 'Kitchen' })]) assert.ok(M.LIST({}, d).some((x) => x.id === e.id && x.by === 'me'));
+  assert.ok(!M.LIST({ panels: () => true }, nano()).some((x) => x.id === e.id), 'a Nanoleaf has its own');
+});

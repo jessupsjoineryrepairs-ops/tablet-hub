@@ -123,7 +123,7 @@ module.exports = {
     return {
       id: 'lgtv-' + ip.replace(/\./g, '-'), adapter: 'lgtv', kind: 'tv', ip, name: name || 'LG TV',
       caps: ['onoff', 'volume', 'remote', 'apps'], info: { model: h.model || null, keys: KEYS, apps: Object.keys(APPS).filter((k) => APPS[k].lg), lg: /LG|webos/i.test(text) },
-      config: {}, state: { on: true },
+      config: {}, state: { on: true }, guess: true,
     };
   },
 

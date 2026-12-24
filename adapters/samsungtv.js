@@ -39,26 +39,34 @@ function sendKeys(dev, keys) {
 }
 
 // Is the picture on? Many Samsung screens keep answering while they are off. Newer ones say so (PowerState "standby"). Others say nothing,
-// or always "on": then the media port (9197), which closes in standby on most of them, tells, once it has been seen open. If that isn't
-// enough either, "It's actually off" in the screen's menu remembers how it answers right then (reportPower), and that is compared from then on.
+// or always "on", and a computer screen (Odyssey) can say "on" with a dark picture, for one when the Wi-Fi comes back. For those the media port
+// (9197), which closes in standby on most of them, tells, once it has been seen open. If that isn't enough either, "It's actually off" in the
+// screen's menu remembers how it answers right then (reportPower), and that is compared from then on. When it answers the same on and off, what
+// was said counts until it answers differently (held).
 const PORTS = [9197, 9110, 9119, 7678, 8002, 8080];
 async function signals(ip, d) {
   const open = await Promise.all(PORTS.map((p) => net.tcpOpen(ip, p, 700)));
   return { ps: String(d.PowerState || ''), ports: PORTS.filter((p, i) => open[i]) };
 }
 const apart = (a, b) => (a.ps === b.ps ? 0 : 3) + PORTS.filter((p) => a.ports.includes(p) !== b.ports.includes(p)).length;
-function isOn(config, sig) {
-  if (sig.ps && sig.ps !== 'on') return false;
+const trusted = (config, screen) => !!config.standby && !screen; // it has said "standby" before, so its "on" means something
+function isOn(config, sig, screen) {
+  if (sig.ps && sig.ps !== 'on') { config.standby = true; delete config.held; return false; }
+  if (config.held) { if (!apart(sig, config.held)) return !!config.held.on; delete config.held; }
   if (config.offSig) return config.onSig ? apart(sig, config.onSig) <= apart(sig, config.offSig) : apart(sig, config.offSig) > 0;
-  if (sig.ps) return true;
+  if (sig.ps && trusted(config, screen)) return true;
   if (sig.ports.includes(9197)) { config.media = true; return true; }
   return !config.media;
 }
-async function readPower(dev, ctx) {
-  const r = await net.getJson('http://' + dev.ip + ':8001/api/v2/', { timeout: 2000 }), d = r.device || {}, had = dev.config.media;
-  const simple = d.PowerState && !dev.config.offSig; // it says so itself: no need to try the ports
-  const on = isOn(dev.config, simple ? { ps: d.PowerState, ports: [] } : await signals(dev.ip, d));
-  if (!had && dev.config.media && ctx && ctx.save) ctx.save();
+const isScreen = (dev) => /odyssey|monitor|smart ?screen/i.test([dev.name, dev.defaultName, (dev.info || {}).model].join(' '));
+async function readPower(dev, ctx, now) {
+  const r = await net.getJson('http://' + dev.ip + ':8001/api/v2/', { timeout: 2000 }), d = r.device || {}, c = dev.config, known = () => [c.media, c.standby, !!c.held].join(), had = known(), screen = isScreen(dev);
+  const simple = d.PowerState && (d.PowerState !== 'on' || (trusted(c, screen) && !c.offSig && !c.held)); // it says so itself: no need to try the ports
+  const on = isOn(c, simple ? { ps: d.PowerState, ports: [] } : await signals(dev.ip, d), screen), was = dev.state && dev.state.on;
+  if (known() !== had && ctx && ctx.save) ctx.save();
+  // A port that didn't answer in time says nothing yet: it has to say so twice in a row.
+  if (!now && !simple && typeof was === 'boolean' && on !== was && dev._turned !== on) { dev._turned = on; return was; }
+  dev._turned = null;
   return on;
 }
 
@@ -81,7 +89,7 @@ async function appOn(dev) {
 const STEP = Number(process.env.HUB_TV_STEP_MS || 2000);
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 async function wake(dev, ctx) {
-  const on = () => readPower(dev, ctx).catch(() => false);
+  const on = () => readPower(dev, ctx, true).catch(() => false);
   if (!(dev._offUntil > Date.now()) && await on()) return;
   dev._offUntil = 0;
   for (let i = 0; i < 15; i++) {
@@ -117,7 +125,7 @@ module.exports = {
       adapter: 'samsungtv', kind: 'tv', ip, name: d.name || r.name || 'Samsung TV',
       caps: ['onoff', 'remote', 'apps'], info: { model: d.modelName, mac: d.wifiMac, keys: KEYS, apps: Object.keys(APPS).filter((k) => APPS[k].samsung) },
       config: { tokenAuth: d.TokenAuthSupport === 'true', mac: d.wifiMac },
-      state: { on: d.PowerState ? d.PowerState === 'on' : true },
+      state: { on: d.PowerState ? d.PowerState === 'on' : true }, guess: true, // refresh() knows better
     };
   },
 
@@ -136,16 +144,15 @@ module.exports = {
       let sig;
       try { const r = await net.getJson('http://' + dev.ip + ':8001/api/v2/', { timeout: 2000 }); sig = await signals(dev.ip, r.device || {}); } catch (e) { throw new Error('The screen isn\'t answering right now. Try again in a minute.'); }
       const other = value ? dev.config.offSig : dev.config.onSig;
-      if (other && !apart(sig, other)) {
-        delete dev.config.offSig; delete dev.config.onSig;
-        throw new Error('This screen answers exactly the same when it\'s on and off, so the hub can\'t tell the difference.');
-      }
-      dev.config[value ? 'onSig' : 'offSig'] = sig;
+      delete dev.config.held;
+      if (other && !apart(sig, other)) { delete dev.config.offSig; delete dev.config.onSig; dev.config.held = Object.assign({ on: !!value }, sig); }
+      else dev.config[value ? 'onSig' : 'offSig'] = sig;
       dev._offUntil = 0;
+      dev.state = Object.assign({}, dev.state, { on: !!value }, value ? {} : { nowPlaying: null });
       return;
     }
     if (action === 'power') {
-      dev._offUntil = 0;
+      dev._offUntil = 0; delete dev.config.held;
       if (!value && dev.state && dev.state.on === false) return { skipRefresh: true }; // the power key is a toggle: it would switch it on
       if (value) {
         await net.sendWakeOnLan(dev.config.mac);

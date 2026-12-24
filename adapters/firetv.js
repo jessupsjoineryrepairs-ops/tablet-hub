@@ -32,17 +32,24 @@ function installAdb() {
   return plain('Setting up the Fire TV helper now (about a minute). Try again shortly.');
 }
 
+const linked = new Map(); // address -> when it last answered: then there is no need to connect again before every button
 async function shell(dev, cmd) {
   const target = dev.ip + ':' + (dev.port || 5555);
   try {
-    const c = await run(['connect', target], 6000);
-    if (/unauthorized/i.test(c.out)) throw plain('Look at the Fire TV: choose "Always allow" on the USB debugging message, then try again.');
-    if (/refused|failed|unable|timed out|no route/i.test(c.out) && !/connected to|already connected/i.test(c.out)) {
-      throw plain('Can\'t reach the Fire TV. Check it is on, and that Settings → My Fire TV → Developer options → ADB debugging is ON.');
+    let r = null;
+    if (Date.now() - (linked.get(target) || 0) < 60000) { r = await run(['-s', target, 'shell', cmd], 10000); if (/unauthorized|device offline|not found|no devices/i.test(r.out)) r = null; }
+    linked.delete(target);
+    if (!r) {
+      const c = await run(['connect', target], 6000);
+      if (/unauthorized/i.test(c.out)) throw plain('Look at the Fire TV: choose "Always allow" on the USB debugging message, then try again.');
+      if (/refused|failed|unable|timed out|no route/i.test(c.out) && !/connected to|already connected/i.test(c.out)) {
+        throw plain('Can\'t reach the Fire TV. Check it is on, and that Settings → My Fire TV → Developer options → ADB debugging is ON.');
+      }
+      r = await run(['-s', target, 'shell', cmd], 10000);
     }
-    const r = await run(['-s', target, 'shell', cmd], 10000);
     if (/unauthorized/i.test(r.out)) throw plain('Look at the Fire TV: choose "Always allow" on the USB debugging message, then try again.');
     if (/device offline|not found|no devices/i.test(r.out)) throw plain('The Fire TV isn\'t answering. Turn it on and try again.');
+    if (!r.code) linked.set(target, Date.now());
     return r.out;
   } catch (e) {
     if (e.noAdb) throw installAdb();
@@ -96,7 +103,7 @@ module.exports = {
   fromIp(ip, name) {
     return {
       id: 'firetv-' + ip.replace(/\./g, '-'), adapter: 'firetv', kind: 'tv', ip, port: 5555, name: name || 'Fire Stick',
-      caps: ['onoff', 'remote', 'apps'], info: { keys: KEYS, apps: Object.keys(APPS).filter((k) => APPS[k].firetv) }, state: { on: true },
+      caps: ['onoff', 'remote', 'apps'], info: { keys: KEYS, apps: Object.keys(APPS).filter((k) => APPS[k].firetv) }, state: { on: true }, guess: true,
     };
   },
 
@@ -105,7 +112,7 @@ module.exports = {
     const name = t.n || t.fn || svc.name || 'Fire TV';
     return {
       id: 'firetv-' + (slug(name) || svc.ip.replace(/\./g, '-')), adapter: 'firetv', kind: 'tv', ip: svc.ip, port: 5555, name: String(name).replace(/\._amzn-wplay.*$/, ''),
-      caps: ['onoff', 'remote', 'apps'], info: { keys: KEYS, apps: Object.keys(APPS).filter((k) => APPS[k].firetv) }, state: { on: true },
+      caps: ['onoff', 'remote', 'apps'], info: { keys: KEYS, apps: Object.keys(APPS).filter((k) => APPS[k].firetv) }, state: { on: true }, guess: true,
     };
   },
 
@@ -137,13 +144,20 @@ module.exports = {
       if (/No activities found|monkey aborted/i.test(out)) throw plain(a.name + ' isn\'t installed on that Fire TV.');
       return;
     }
+    if (action === 'key' && value === 'Pause') action = 'pause'; // (its remote has one button for both)
     if (action === 'key') {
       if (KEYS.indexOf(value) < 0) throw plain('Unknown button');
       if (value === 'Power') return module.exports.action(dev, 'power', dev.state.on === false);
       await shell(dev, 'input keyevent ' + KEYCODE[value]);
       return { skipRefresh: true };
     }
-    if (action === 'play' || action === 'pause') { await shell(dev, 'input keyevent KEYCODE_MEDIA_PLAY_PAUSE'); return; }
+    if (action === 'play' || action === 'pause') {
+      // The remote's button is play and pause in one: pressed for "pause" on something that's paused already, it would start it again. So that one only
+      // when the Fire TV says it's the other way round; otherwise the key that can do just the one thing.
+      const at = playback(await shell(dev, 'dumpsys window | grep mCurrentFocus; dumpsys media_session | grep -E "package=|state=PlaybackState"').catch((e) => { if (e.plain) throw e; return ''; }));
+      await shell(dev, 'input keyevent ' + ((action === 'pause' ? at.playing : at.paused) ? 'KEYCODE_MEDIA_PLAY_PAUSE' : action === 'pause' ? 'KEYCODE_MEDIA_PAUSE' : 'KEYCODE_MEDIA_PLAY'));
+      return;
+    }
     throw new Error('Unknown action ' + action);
   },
 };

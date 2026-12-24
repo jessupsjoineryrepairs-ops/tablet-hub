@@ -124,7 +124,7 @@ class Registry extends EventEmitter {
     if (found.needs !== undefined) dev.needs = found.needs;
     if (found.info) dev.info = Object.assign({}, dev.info, found.info);
     if (found.config) dev.config = Object.assign({}, found.config, dev.config);
-    if (found.state) dev.state = Object.assign({}, dev.state, found.state);
+    if (found.state && (isNew || !found.guess)) dev.state = Object.assign({}, dev.state, found.state); // (guess: found again, but it can't tell how it is)
     dev.online = true;
     dev.lastSeen = Date.now();
     this._persist(dev);
@@ -290,10 +290,22 @@ class Registry extends EventEmitter {
     await Promise.all(Array.from({ length: Math.min(4, devs.length) }, async () => { while (i < devs.length) await this.refresh(devs[i++]).catch(() => {}); }));
   }
 
+  // The TV a Fire Stick is plugged into: the one in its room. Without a room, the only TV that is showing something plugged in.
+  tvOf(stick) {
+    const tvs = Array.from(this.devices.values()).filter((d) => (d.adapter === 'lgtv' || d.adapter === 'samsungtv') && !d.hidden && !d.needs && d.online !== false && d.state && d.state.on);
+    const same = tvs.filter((d) => stick.room && d.room === stick.room), near = same.length ? same : tvs.filter((d) => (!stick.room || !d.room) && d.state.input);
+    return near.length > 1 ? near.find((d) => d.state.input) || null : near[0] || null;
+  }
+
   // o.hub: played by the hub, also when the light could do it itself.
   async action(id, action, value, o) {
     const dev = this.devices.get(id);
     if (!dev) throw new Error('No such device');
+    // A stick's sound comes out of its TV, and most sticks can't turn that up or down themselves: the TV does it.
+    if (dev.adapter === 'firetv' && action === 'key' && /^(VolumeUp|VolumeDown|Mute)$/.test(value)) {
+      const tv = this.tvOf(dev), key = tv && (tv.adapter === 'lgtv' ? value : { VolumeUp: 'KEY_VOLUP', VolumeDown: 'KEY_VOLDOWN', Mute: 'KEY_MUTE' }[value]);
+      if (tv) return this.action(tv.id, 'key', key, o);
+    }
     // Settings handled here for every device.
     if (action === 'rename') { dev.name = String(value || '').trim().slice(0, 40) || dev.defaultName; }
     else if (action === 'room') { dev.room = String(value || '').slice(0, 40); }

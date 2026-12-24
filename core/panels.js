@@ -5,18 +5,23 @@
 const MAP = [[382, 608], [480, 548], [477, 432], [378, 378], [279, 436], [280, 552], [746, 658], [844, 598], [843, 483], [741, 429], [644, 488], [645, 603], [608, 316], [706, 258], [705, 142], [604, 88], [506, 147], [508, 261], [970, 254], [1068, 195], [1066, 80], [966, 24], [867, 82], [870, 198],
   [382, 530], [776, 524], [608, 164], [938, 160], [444, 339], [446, 302], [678, 392], [676, 352], [776, 222], [806, 237]];
 const HEXES = 24;
+// The bedroom's nine Light Panels, a zigzag of triangles, from a photo: left to right.
+const ZIGZAG = [[75, 217], [150, 173], [225, 217], [300, 173], [300, 87], [375, 43], [450, 87], [525, 43], [600, 87]];
+const TRI = (p) => p.shapeType === 0 || p.shapeType === 8;
+const KNOWN = [{ map: MAP, fits: (all) => all.filter((p) => p.shapeType === 7).length === HEXES }, { map: ZIGZAG, fits: (all) => all.every(TRI) }];
 const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const middle = (list) => ({ x: list.reduce((n, p) => n + p.x, 0) / list.length, y: list.reduce((n, p) => n + p.y, 0) / list.length });
 const turn = (list, deg) => { const r = deg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), m = middle(list); return list.map((p) => ({ ...p, x: (p.x - m.x) * c - (p.y - m.y) * s, y: (p.x - m.x) * s + (p.y - m.y) * c })); };
 
 // The panels don't say which way up they were hung. These ones are known, so turn them until they fit the map; others follow the direction
-// set in the Nanoleaf app.
+// set in the Nanoleaf app. That one is counted anticlockwise, so they are turned back by it.
 function upright(positions, orientation) {
   const all = (positions || []).filter((p) => p && p.panelId > 0 && p.shapeType !== 1 && Number.isFinite(p.x) && Number.isFinite(p.y)) // 0 = the controller, 1 = the Rhythm module
     .map((p) => (p.shapeType == null ? { ...p, shapeType: 0 } : p)); // the first ones, all triangles, don't say
   if (!all.length) return [];
-  if (all.length === MAP.length && all.filter((p) => p.shapeType === 7).length === HEXES) {
-    const map = MAP.map((p) => ({ x: p[0], y: p[1] })), m = middle(map);
+  for (const known of KNOWN) {
+    if (all.length !== known.map.length || !known.fits(all)) continue;
+    const map = known.map.map((p) => ({ x: p[0], y: p[1] })), m = middle(map);
     map.forEach((p) => { p.x -= m.x; p.y -= m.y; });
     let best = null;
     for (let deg = 0; deg < 360; deg += 2) {
@@ -25,7 +30,7 @@ function upright(positions, orientation) {
     }
     if (best.miss < 25) return best.t;
   }
-  return turn(all, Number(orientation) || 0);
+  return turn(all, -(Number(orientation) || 0));
 }
 
 // Each panel: { id, type, x, y (-1 to 1, up is +), ring, k (place round the ring, clockwise from the top), role: 'leaf' | 'candle' | 'link', spin, near }
@@ -65,4 +70,4 @@ function roles(positions, orientation) {
   return list;
 }
 
-module.exports = { MAP, HEXES, roles, upright };
+module.exports = { MAP, ZIGZAG, HEXES, roles, upright };

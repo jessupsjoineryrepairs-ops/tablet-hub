@@ -103,3 +103,28 @@ test('all the effects made for the strips run along one that can show it', () =>
     for (const way of ['a', 'b']) { const p = A.payload(way, run, 50); assert.ok(p.sequence.length <= 16 && p.display_colors.length && p.transition >= 150 && p.sequence.every((c) => c.every((n) => Number.isInteger(n))), k); }
   }
 });
+
+test('the bedroom triangles come out as they hang, whichever way the Nanoleaf thinks it was put up', () => {
+  const P = require('../core/panels'), rot = (list, deg) => { const r = deg * Math.PI / 180, c = Math.cos(r), n = Math.sin(r); return list.map((p) => ({ ...p, x: Math.round(p.x * c - p.y * n), y: Math.round(p.x * n + p.y * c) })); };
+  const right = ROW.map((p) => p.panelId);
+  for (const [turned, says] of [[0, 0], [60, 60], [60, 0], [240, 240], [120, 0], [180, 90], [300, 300], [33, 0]]) {
+    const all = D.places(rot(ROW, turned), says);
+    assert.deepStrictEqual(all.slice().sort((a, b) => a.at[0] - b.at[0]).map((p) => p.id), right, turned + '/' + says + ': the way along the zigzag');
+    const by = (id) => all.find((p) => p.id === id); assert.ok(by(right[0]).x < -0.9 && by(right[8]).x > 0.9 && by(right[2]).py > by(right[6]).py + 100, turned + '/' + says);
+  }
+  // Another shape follows what was set in the Nanoleaf app, which counts anticlockwise: turned back by it.
+  const few = ROW.slice(0, 5), back = P.upright(rot(few, 60), 60), at = P.upright(few, 0);
+  back.forEach((p, i) => assert.ok(Math.hypot(p.x - at[i].x, p.y - at[i].y) < 2, i + ': ' + JSON.stringify(p)));
+});
+
+test('painted live: every step of a quick effect is met, and a change does not start it over', async () => {
+  const dgram = require('dgram'), S = require('../core/nanostream'), sock = dgram.createSocket('udp4'), got = [];
+  await new Promise((r) => sock.bind(S.PORT, '127.0.0.88', r)); sock.on('message', (b) => got.push([Date.now(), b.readUInt16BE(0), b[4], b.readUInt16BE(8)]));
+  const film = (v) => [{ id: 1, frames: [[[v, 0, 0], 2], [[0, 0, 0], 3], [[0, 0, 0], 3]] }], dev = { id: 'x', ip: '127.0.0.88' };
+  try {
+    S.start(dev, 'my:try', film(250)); await new Promise((r) => setTimeout(r, 1700));
+    assert.ok(got.length >= 12 && got.slice(1).every((g) => g[1] === 1 && g[3] === 2), 'about ten a second, the fade longer than the wait');
+    assert.ok(got.filter((g) => g[2] === 250).length >= 1, 'at its brightest');
+    const t0 = S._t0(dev); S.start(dev, 'my:try', film(200)); assert.strictEqual(S._t0(dev), t0); S.start(dev, 'my:other', film(200)); assert.ok(S._t0(dev) > t0);
+  } finally { S.stop(dev); sock.close(); }
+});

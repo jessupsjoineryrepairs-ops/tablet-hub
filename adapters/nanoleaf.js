@@ -124,7 +124,7 @@ module.exports = {
       if (shown && shown.as !== sel0) { dev.config.shown = null; stream.stop(dev); } // something else was picked, here or in the Nanoleaf app
       else if (shown && shown.live) { // carry on after a restart; nothing to paint while it's off
         if (!dev.state.on) stream.stop(dev);
-        else if (stream.playing(dev) !== shown.name) { const film = designs.live(shown.name, panels(info), turned(info)); if (film) stream.start(dev, shown.name, film); }
+        else if (stream.playing(dev) !== shown.name) { const film = designs.live(shown.name, panels(info), turned(info)); if (film) stream.start(dev, shown.name, film, shown.first); }
       }
       // Which colours that effect uses (asked once per effect).
       const sel = info.effects && info.effects.select, fx = dev.state.effect || (sel === '*Static*' && !dev.state.color ? sel : null);
@@ -168,7 +168,7 @@ module.exports = {
     // The one that is being painted already, changed a little while it is built: just other colours from now on.
     if (action === 'effect' && /^my:/.test(value) && dev.state && dev.state.on && stream.playing(dev) === value && dev._panels) {
       const film = designs.live(value, dev._panels.list, dev._panels.turn);
-      if (film) { stream.start(dev, value, film); return { skipRefresh: true }; }
+      if (film) { stream.start(dev, value, film, (dev.config.shown || {}).first); return { skipRefresh: true }; }
     }
     if (action === 'color' || action === 'effect' || (action === 'power' && !value)) stream.stop(dev);
     if (action === 'power') {
@@ -198,13 +198,15 @@ module.exports = {
         // The way it took last time first (for a painted design never its simpler movement: that stays the last resort).
         const painted = ways.some((w) => w[0] === 'live'), best = ways.findIndex((w) => w[0] === (painted ? dev.config.takes : dev.config.takesMove));
         if (best > 0) ways.unshift(ways.splice(best, 1)[0]);
+        const live = ways.findIndex((w) => w[0] === 'live');
+        if (live >= 0 && /^NL22/i.test(info.model || (dev.info || {}).model || '')) { ways[live].push(true); ways.splice(live + 1, 0, ['live 1', { command: 'display', animType: 'extControl' }]); } // the first ones, with old software
+        // One that is still being built changes all the time. Painted live it just carries on; as an effect it would start over with every change.
+        if (name === 'my:try' && live >= 0 && !dev._notLive) ways.unshift(['live', ways[live][1], true]);
         let how = null;
         dev._palFor = null; dev.config.shown = null;
         await put('/state', { on: { value: true } });
-        const first = /^NL22/i.test(info.model || (dev.info || {}).model || '');
-        for (const [way, w0] of ways) {
-          const w = way === 'live' && first ? { command: 'display', animType: 'extControl' } : w0;
-          const kept = w.command === 'add';
+        for (const [way, w, sure] of ways) { // sure: only when it says so itself
+          const kept = w.command === 'add', painting = /^live/.test(way);
           try {
             // A painted design is a lot to store: it gets time for that. An answer that's late isn't a no: what counts is whether it plays.
             await put('/effects', { write: w }, 10000).catch((e) => { if (e.status) throw e; });
@@ -213,15 +215,15 @@ module.exports = {
               await new Promise((r) => setTimeout(r, SETTLE));
               if (kept) { if (await playing().catch(() => false)) how = way; continue; }
               const as = await net.getJson(base(dev) + '/' + dev.config.token + '/').then((i) => i.effects && i.effects.select, () => null);
-              if (as && (way === 'live' || (as !== '*Solid*' && (as !== before || /^\*/.test(as))))) { how = way; dev.config.shown = { name, as, live: way === 'live' }; }
+              if (as && (painting ? !sure || /ExtControl/i.test(as) : as !== '*Solid*' && (as !== before || /^\*/.test(as)))) { how = way; dev.config.shown = { name, as, live: painting, first: way === 'live 1' }; }
             }
             if (!how) throw new Error('nothing happened');
-          } catch (e) { said.push(way + ' ' + (e.status || e.message)); console.warn('[nanoleaf] ' + dev.name + ' would not take ' + name + ' (' + way + '): ' + e.message); }
+          } catch (e) { if (sure) dev._notLive = true; said.push(way + ' ' + (e.status || e.message)); console.warn('[nanoleaf] ' + dev.name + ' would not take ' + name + ' (' + way + '): ' + e.message); }
           if (how) break;
         }
         const about = said.join(', ') + '; firmware ' + (info.firmwareVersion || '?') + ', ' + ((info.effects || {}).effectsList || []).length + ' effects saved';
         if (!how) throw Object.assign(new Error('The Nanoleaf didn\'t take "' + designs.byId(name).name + '" (' + about + ')'), { refused: true });
-        if (how === 'live') stream.start(dev, name, designs.live(name, panels(info), turned(info)));
+        if (/^live/.test(how)) stream.start(dev, name, designs.live(name, panels(info), turned(info)), how === 'live 1');
         if (/^my:/.test(name)) { /* one built here is never saved on it: says nothing about the others */ } else if (!painted) dev.config.takesMove = how; else if (!/movement/.test(how)) dev.config.takes = how;
         console.log('[nanoleaf] ' + dev.name + ' plays ' + name + ' (' + how + (said.length ? '; not: ' + about : '') + ')');
         dev.config.lastEffect = name;
