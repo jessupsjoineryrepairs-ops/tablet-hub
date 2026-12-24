@@ -6,6 +6,7 @@
 const crypto = require('crypto');
 const EventEmitter = require('events');
 const store = require('./store');
+const { Show } = require('./show');
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -48,6 +49,7 @@ class Automation extends EventEmitter {
     this.registry = registry;
     this.timer = null;
     this.busy = new Set();
+    this.show = new Show(registry, () => data().scenes, () => this._changed()); // scenes whose lights take turns (core/show.js)
   }
 
   list() {
@@ -78,6 +80,9 @@ class Automation extends EventEmitter {
     const actions = this._checkActions(s.actions);
     let scene = (s.id && a.scenes.find((x) => x.id === s.id)) || a.scenes.find((x) => x.name.toLowerCase() === name.toLowerCase());
     if (!scene) { scene = { id: newId() }; a.scenes.push(scene); }
+    // Saved with another look: that's what it should show, so no taking turns until it's switched on again.
+    const looks = (list) => JSON.stringify((list || []).filter((x) => x.action === 'effect').map((x) => [x.deviceId, x.value]).sort());
+    if (scene.show && looks(scene.actions) !== looks(actions)) { scene.show.off = true; scene.show.parts[0].name = 'Your saved look'; delete scene.showing; }
     scene.name = name;
     scene.actions = actions;
     this._changed();
@@ -122,6 +127,7 @@ class Automation extends EventEmitter {
     if (off) return this.runScene(off.id, source);
     const steps = this.offSteps(scene), failed = [];
     if (!steps.length) throw new Error('There is nothing in this scene to switch off');
+    await this.show.stop(steps.map((x) => x.deviceId));
     await Promise.all(steps.map((st) => this.registry.action(st.deviceId, st.action, st.value).catch((e) => failed.push({ device: (this.registry.get(st.deviceId) || {}).name || st.deviceId, error: e.message }))));
     this._mark(scene, false);
     return { ok: !failed.length, scene: scene.name + ' off', failed, notes: [] };
@@ -132,7 +138,7 @@ class Automation extends EventEmitter {
     let changed = false;
     for (const s of data().scenes) {
       const now = s === scene ? on && !!(this.offScene(s) || this.offSteps(s).length) : !!s.on && !s.actions.some((x) => uses.has(x.deviceId));
-      if (!!s.on !== now) { changed = true; if (now) s.on = true; else delete s.on; }
+      if (!!s.on !== now) { changed = true; if (now) s.on = true; else { delete s.on; delete s.showing; } }
     }
     if (changed) this._changed();
   }
@@ -157,6 +163,7 @@ class Automation extends EventEmitter {
       if (time) this.saveSchedule(Object.assign({ id: old && old.id, name: (name + ' ' + what).slice(0, 40), time, days: dd }, what === 'on' ? { sceneId: scene.id } : pair ? { sceneId: pair.id } : { steps, offOf: scene.id }));
       else if (old && old.enabled) this.setScheduleEnabled(old.id, false);
     };
+    if (scene.show && typeof t.show === 'boolean') { if (t.show) delete scene.show.off; else { scene.show.off = true; delete scene.showing; } }
     put(was.on, on, days, 'on');
     put(was.off, off, offDays, 'off');
     this._changed();
@@ -199,6 +206,7 @@ class Automation extends EventEmitter {
       byDevice.get(st.deviceId).push(st);
     }
     const failed = [], notes = [];
+    await this.show.stop(Array.from(byDevice.keys()));
     await Promise.all(Array.from(byDevice.entries()).map(async ([devId, list]) => {
       const d = this.registry.get(devId), name = d ? d.name : devId;
       for (const st of list) {
@@ -214,6 +222,7 @@ class Automation extends EventEmitter {
     const said = failed.map((x) => x.device + ': ' + x.error).concat(notes.map((x) => x.device + ': ' + x.note)).join(' · ').slice(0, 400);
     if ((scene.said || '') !== said) { if (said) scene.said = said; else delete scene.said; this._changed(); }
     this._mark(scene, true);
+    this.show.begin(scene);
     const main = data().scenes.find((x) => this.offScene(x) === scene);
     if (main) this._mark(main, false);
     console.log('[scene] ' + scene.name + (source ? ' (' + source + ')' : '') + (failed.length ? ' — ' + failed.length + ' failed' : ''));
@@ -369,6 +378,7 @@ class Automation extends EventEmitter {
       if (s.retry) this._retry(s, now.getTime());
     }
     this._catchUp(now);
+    this.show.tick(now.getTime());
   }
 
   start() {

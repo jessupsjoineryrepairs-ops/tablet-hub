@@ -1244,7 +1244,7 @@
     var others = A.schedules.filter(function (x) { return !shown[x.id]; });
     return '<h3>Scenes</h3>' + (mains.length ? mains.map(function (s) {
           var on = sceneOn(s), t = sceneTimes(s), bad = [s.said].concat([t.on, t.off].map(function (x) { return x && x.enabled && x.lastResult && x.lastResult !== 'ok' ? 'last time: ' + x.lastResult : ''; })).filter(Boolean)[0];
-          return '<div class="auto-item sc-item"><div><b>' + esc(s.name) + '</b><div class="muted small">' + esc(sceneWhen(s)) + '</div>' + (bad ? '<div class="warn small">' + esc(bad) + '</div>' : '') + '</div>' +
+          return '<div class="auto-item sc-item"><div><b>' + esc(s.name) + '</b><div class="muted small">' + esc(sceneWhen(s)) + (on && s.showing && s.show ? '<br>Now: ' + esc(s.show.parts[s.showing.part].name) + ', until ' + esc(hm(new Date(s.showing.until))) : '') + '</div>' + (bad ? '<div class="warn small">' + esc(bad) + '</div>' : '') + '</div>' +
             '<div>' + (sceneCanOff(s) ? '<span class="sc-pw"><button class="' + (on ? 'sel' : '') + '" data-act="scRun" data-val="' + esc(s.id) + '">On</button><button class="' + (on ? '' : 'sel') + '" data-act="scOff" data-val="' + esc(s.id) + '">Off</button></span>'
               : '<button class="btn" data-act="scRun" data-val="' + esc(s.id) + '">Run</button>') +
             '<button class="btn" data-act="scEdit" data-val="' + esc(s.id) + '">Edit</button></div></div>';
@@ -1271,6 +1271,8 @@
         '<label>Goes on at<input id="scOnAt" type="time" value="' + esc(e.on) + '"><button class="btn" data-act="scClear" data-val="scOnAt">No time</button></label>' +
         (e.canOff ? '<label>Goes off at<input id="scOffAt" type="time" value="' + esc(e.off) + '"><button class="btn" data-act="scClear" data-val="scOffAt">No time</button></label>' : '') + '</div>' +
         '<h3>Days</h3>' + daysHtml(e.days) + '<div class="sub">No days picked = just once.</div>' +
+        (e.show ? '<h3>Takes turns</h3><label class="check-inline"><input type="checkbox" id="scTurns"' + (e.show.off ? '' : ' checked') + '> Change through the evening</label><div class="sub">' +
+          e.show.parts.map(function (p) { return esc(p.name) + ' ' + p.mins + ' min'; }).join(' → ') + ', then round again. The strips change to match.</div>' : '') +
         '<div class="row"><button class="btn primary big" data-act="scTimes">Save</button><button class="btn" data-act="autoBack">Cancel</button></div>' +
         '<h3>What it does</h3><div class="sub">' + e.steps.map(stepText).map(esc).join(', ') + '</div>' + sceneSays(e.steps) +
         '<div class="row"><button class="btn" data-act="scLook">Change what it does</button><button class="btn danger" data-act="scDelete">Delete scene</button></div>';
@@ -1400,12 +1402,12 @@
     if (a === 'scNew') { state.autoEdit = { type: 'scene', devs: [], steps: [] }; return renderAutomation(); }
     if (a === 'scEdit') {
       var sc = A.scenes.filter(function (x) { return x.id === v; })[0], tm = sceneTimes(sc), live = function (x) { return x && x.enabled ? x.time : ''; };
-      state.autoEdit = { type: 'times', id: sc.id, name: sc.name, steps: sc.actions, canOff: sceneCanOff(sc), on: live(tm.on), off: live(tm.off), days: ((live(tm.on) && tm.on) || (live(tm.off) && tm.off) || { days: [0, 1, 2, 3, 4, 5, 6] }).days.slice() };
+      state.autoEdit = { type: 'times', id: sc.id, name: sc.name, steps: sc.actions, show: sc.show, canOff: sceneCanOff(sc), on: live(tm.on), off: live(tm.off), days: ((live(tm.on) && tm.on) || (live(tm.off) && tm.off) || { days: [0, 1, 2, 3, 4, 5, 6] }).days.slice() };
       return renderAutomation();
     }
     if (a === 'scClear') { $(v).value = ''; return; }
     if (a === 'scTimes') {
-      return api('POST', '/api/scenes/' + encodeURIComponent(e.id) + '/times', { name: $('scName').value, on: $('scOnAt').value, off: $('scOffAt') ? $('scOffAt').value : '', days: e.days }).then(done('Saved'), fail);
+      return api('POST', '/api/scenes/' + encodeURIComponent(e.id) + '/times', { name: $('scName').value, on: $('scOnAt').value, off: $('scOffAt') ? $('scOffAt').value : '', days: e.days, show: $('scTurns') ? $('scTurns').checked : undefined }).then(done('Saved'), fail);
     }
     if (a === 'scLook') {
       var devs = []; e.steps.forEach(function (st) { if (devs.indexOf(st.deviceId) < 0) devs.push(st.deviceId); });

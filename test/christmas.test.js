@@ -114,3 +114,31 @@ test('the scene: three strips at 100%, the Shapes at 50%, 18:00 to 23:00, made o
   assert.deepStrictEqual([(await automation.runScene(sc.id)).ok, n, sc.said], [true, 2, 'Shapes: Simpler. said 400']);
   registry.action = real; await automation.runScene(sc.id); assert.strictEqual(sc.said, undefined);
 });
+
+test('the glow takes turns: wreaths, bulbs, snow; what was changed by hand is left alone; off is off', async () => {
+  const store = require('../core/store'), { Automation } = require('../core/automation'), X = require('../core/christmas'), S = store.load().settings, MIN = 60000;
+  delete S.christmasV1; delete S.christmasV3; store.load().automation = { scenes: [], schedules: [] }; S.fxRunning = {};
+  const L = (id, name, adapter) => ({ id, name, room: 'Living room', adapter, kind: 'light', caps: ['onoff', 'brightness', 'color', 'effects'], online: true, state: { on: false } });
+  const devs = [L('k', 'Kitchen strip', 'tapo'), L('nl', 'Shapes', 'nanoleaf'), L('big', 'Lounge big', 'tapo')], log = [];
+  const registry = { list: () => devs, get: (id) => devs.find((d) => d.id === id), action: async (id, a, v) => { log.push(id + ' ' + a + ' ' + v); const s = registry.get(id).state; if (a === 'power') s.on = v; if (a === 'effect') { s.on = true; s.effect = v; } return {}; } };
+  const automation = new Automation(registry), fx = () => devs.map((d) => d.state.effect), go = async (ms) => { await automation.show.tick(at += ms); };
+  X.setUp(store, registry, automation);
+  const glow = automation.scene('Christmas glow'); let at = Date.now();
+  await automation.runScene(glow.id);
+  assert.deepStrictEqual(fx(), ['fx:noel', W.NAME, 'fx:noel']);
+  await go(7 * MIN); assert.deepStrictEqual(fx(), ['fx:noel', W.NAME, 'fx:noel']);
+  await go(1.1 * MIN); assert.deepStrictEqual(fx(), ['fx:bulbs', 'Hub Christmas Bulbs', 'fx:bulbs']);
+  await go(4.1 * MIN); assert.deepStrictEqual(fx(), ['fx:snow', 'Hub Snowfall', 'fx:snow']);
+  for (const p of glow.show.parts.slice(1)) assert.ok(D.byId(p.effects.nl) && require('../core/fx').EFFECTS[p.effects.k.slice(3)], p.name);
+  devs[0].state.on = false; devs[2].state.effect = 'fx:ocean'; // one switched off, one given something else
+  await go(8.1 * MIN); assert.deepStrictEqual([fx(), devs[0].state.on], [['fx:snow', W.NAME, 'fx:ocean'], false], 'neither is touched');
+  devs[0].state.on = true; await go(20000); assert.strictEqual(devs[0].state.effect, 'fx:noel', 'switched on again: joins in');
+  const act = registry.action; registry.action = async () => { throw new Error('no answer'); }; const warn = console.warn; console.warn = () => {};
+  await go(8 * MIN); registry.action = act; console.warn = warn; await go(20000); assert.deepStrictEqual(fx(), ['fx:bulbs', 'Hub Christmas Bulbs', 'fx:ocean'], 'one that didn\'t answer is tried again');
+  automation.saveSceneTimes(glow.id, { on: '18:00', off: '23:00', days: [4], show: true }); assert.ok(glow.showing, 'saving the times doesn\'t stop it');
+  await automation.sceneOff(glow.id); assert.strictEqual(glow.showing, undefined);
+  log.length = 0; await go(60 * MIN); assert.deepStrictEqual(log, [], 'off: nothing comes on again');
+  automation.saveSceneTimes(glow.id, { show: false }); await automation.runScene(glow.id); assert.strictEqual(glow.showing, undefined, 'taking turns can be switched off');
+  automation.saveSceneTimes(glow.id, { show: true }); await automation.runScene(glow.id); assert.ok(glow.showing);
+  automation.saveScene({ id: glow.id, name: glow.name, actions: [{ deviceId: 'k', action: 'effect', value: 'fx:ocean' }] }); assert.deepStrictEqual([glow.show.off, glow.showing], [true, undefined], 'saved with another look: that one stays');
+});
