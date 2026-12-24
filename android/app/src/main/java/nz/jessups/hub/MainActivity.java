@@ -141,6 +141,8 @@ public class MainActivity extends Activity {
                 a.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, c));
                 a.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, c));
             }
+            // Nova is listening or answering: Android turns the music of other apps down, and up again afterwards.
+            @android.webkit.JavascriptInterface public void dimMusic(boolean on) { runOnUiThread(() -> dim1(on)); }
             @android.webkit.JavascriptInterface public void openNoticeAccess() {
                 try { startActivity(new android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } catch (Exception ignored) { }
             }
@@ -227,6 +229,21 @@ public class MainActivity extends Activity {
         f.addAction("com.spotify.music.metadatachanged");
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(spotify, f, RECEIVER_EXPORTED); else registerReceiver(spotify, f);
     }
+    private android.media.AudioFocusRequest dim;
+    private final Runnable undim = () -> dim1(false); // should the page ever forget
+    private void dim1(boolean on) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        android.media.AudioManager a = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+        handler.removeCallbacks(undim);
+        if (on) {
+            handler.postDelayed(undim, 20000);
+            if (dim != null) return; // asked for once: asking again would turn her own voice down
+            android.media.AudioFocusRequest r = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANT).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setOnAudioFocusChangeListener(c -> { }).build();
+            if (a.requestAudioFocus(r) == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED) dim = r;
+        } else if (dim != null) { a.abandonAudioFocusRequest(dim); dim = null; }
+    }
     private boolean sound() { return ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).isMusicActive(); }
     private String music1() {
         try {
@@ -254,7 +271,7 @@ public class MainActivity extends Activity {
         if (tts != null) { if (ttsReady) speak.run(); return; }
         tts = new android.speech.tts.TextToSpeech(this, ok -> runOnUiThread(() -> { ttsReady = ok == android.speech.tts.TextToSpeech.SUCCESS; if (ttsReady) speak.run(); else tts = null; }));
     }
-    @Override protected void onDestroy() { handler.removeCallbacksAndMessages(null); if (tts != null) tts.shutdown(); if (spotify != null) unregisterReceiver(spotify); super.onDestroy(); }
+    @Override protected void onDestroy() { dim1(false); handler.removeCallbacksAndMessages(null); if (tts != null) tts.shutdown(); if (spotify != null) unregisterReceiver(spotify); super.onDestroy(); }
 
     private static final java.util.List<String> APPS = java.util.Arrays.asList("com.spotify.music", "com.netflix.mediaclient", "com.google.android.youtube", "com.google.android.apps.bard");
 

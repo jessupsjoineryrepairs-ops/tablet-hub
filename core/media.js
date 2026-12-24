@@ -376,7 +376,16 @@ class Media extends EventEmitter {
     return e;
   }
 
+  // Music in the Spotify app on the tablet itself, which the page there told about: { playing, title, artist, at }. Works without signing in to Spotify.
+  _onTablet() { const t = this.tablet; return t && Date.now() - t.at < (t.playing ? 3 : 30) * 60000 && !(this.now && this.now.playing) ? t : null; }
+
   async control(action) {
+    const here = this._onTablet();
+    if (here && action === 'whats-playing') return !here.playing ? 'The music is paused.' : here.artist ? 'This is ' + here.title + ' by ' + here.artist + '.' : 'Music is playing on the tablet, but it doesn\'t say which song.';
+    if (here && /^(pause|resume|next|previous|louder|quieter)$/.test(action)) {
+      this.emit('key', action); if (action === 'pause' || action === 'resume') Object.assign(here, { playing: action === 'resume', at: Date.now() });
+      return { pause: 'Paused.', resume: 'Playing.', next: 'Skipping.', previous: 'Going back.', louder: 'Turned up.', quieter: 'Turned down.' }[action];
+    }
     if (action === 'youtube-stop') { this.youtube.current = null; this._changed(); return 'YouTube stopped.'; }
     if (action === 'whats-playing') {
       await this.refresh();
@@ -492,8 +501,9 @@ class Media extends EventEmitter {
   async _handle(m, opts) {
     if (m.kind === 'control') {
       // "pause" / "next" alone belong to the speakers unless music from the hub is on.
-      if (m.bare && !(this.now && (this.now.playing || Date.now() - this.lastAsk < 30 * 60000))) return null;
-      if (m.action !== 'youtube-stop' && m.action !== 'whats-playing' && !this.signedIn()) return null;
+      const here = this._onTablet();
+      if (m.bare && !here && !(this.now && (this.now.playing || Date.now() - this.lastAsk < 30 * 60000))) return null;
+      if (m.action !== 'youtube-stop' && m.action !== 'whats-playing' && !here && !this.signedIn()) return null;
       return { reply: await this.control(m.action) };
     }
     if (m.kind === 'close') return this.windows ? { reply: 'Closed.', show: 'close' } : null;
@@ -641,6 +651,7 @@ class Media extends EventEmitter {
     const m = input.control ? { kind: 'control', action: input.control } : { kind: 'play', query: input.service === 'youtube' ? String(input.query || '').trim() : tidyQuery(input.query), service: input.service || null, device: input.device || null };
     if (m.kind === 'play' && !m.query) throw new Error('Say what to play');
     const r = await this.handle(m, { fallback: false });
+    if (!r) throw new Error('No music is playing on this tablet. If it plays on a speaker or TV, use control_device for that one.');
     return { done: r.reply, show: r.show };
   }
 
@@ -663,7 +674,7 @@ class Media extends EventEmitter {
       try { res.setHeader('Cache-Control', 'no-store'); send(res, 200, { ok: true, token: await this._bearer() }); } catch (e) { send(res, 400, { ok: false, error: e.message }); }
       return true;
     }
-    const m = /^\/api\/media\/(windows|player|library|find|play-uri|settings|signin|signout|control|play|youtube-search|youtube-play|refresh|device)$/.exec(p);
+    const m = /^\/api\/media\/(windows|player|library|find|play-uri|settings|signin|signout|control|tablet|play|youtube-search|youtube-play|refresh|device)$/.exec(p);
     if (!m || req.method !== 'POST') return false;
     const body = await readBody(req);
     try {
@@ -678,6 +689,7 @@ class Media extends EventEmitter {
         case 'signin': out.url = this.authUrl(); break;
         case 'signout': this.signOut(); break;
         case 'refresh': await this.refresh(); break;
+        case 'tablet': this.tablet = body.on ? { playing: !!body.playing, title: String(body.title || '').slice(0, 120), artist: String(body.artist || '').slice(0, 120), at: Date.now() } : null; break;
         case 'control': out.reply = await this.control(String(body.action || '')); break;
         case 'play': { const r = await this.handle({ kind: 'play', query: String(body.query || '').trim().slice(0, 200), service: body.service === 'youtube' ? 'youtube' : 'spotify' }, { fallback: false }); out.reply = r.reply; break; }
         case 'youtube-search': this.youtube.results = await this.searchYoutube(body.query); this.youtube.query = String(body.query).slice(0, 120); this._changed(); break;

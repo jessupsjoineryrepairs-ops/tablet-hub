@@ -1325,6 +1325,8 @@
     try { home = A.isHome(); } catch (e) { /* asked again next time */ }
     if (!A.music) return '<h3>Home app</h3><div class="sub">A newer Home app is ready. With it, music you play in Spotify on this tablet shows at the top of the home page, with buttons. Tap Update, and again on the Android screen.</div>' +
       '<div class="row"><button class="btn primary" data-homeapp>Update the Home app</button></div><div id="homeAppSay" class="sub"></div>';
+    if (!A.dimMusic) return '<h3>Home app</h3><div class="sub">A newer Home app is ready. With it, music on this tablet turns itself down while Nova listens and answers. Tap Update, and again on the Android screen.</div>' +
+      '<div class="row"><button class="btn primary" data-homeapp>Update the Home app</button></div><div id="homeAppSay" class="sub"></div>';
     if (home) return '';
     return '<h3>Home app</h3><div class="sub">Make the hub this tablet\'s home screen, and you don\'t need to pin it: the Home button always comes back here. Tap the button, then choose <b>Home</b> in Android\'s list. If it asks for a different screen first, look for <b>Default apps</b> → <b>Home app</b>.</div>' +
       '<div class="row"><button class="btn primary" data-make-home>Make it the home screen</button></div>';
@@ -1593,6 +1595,23 @@
       clearInterval(iv); wakeUp(); pill('ok', m.text, 6000); speak(m.text, undefined, m.must);
     }, 150);
   }
+  // Music from another app on this tablet goes down while Nova listens and answers, and comes back by itself (Home app 1.13: HubApp.dimMusic).
+  // Only listening starts it: started while she is already talking, Android would turn her down as well.
+  var dimOn = false, dimAsk = 0, dimEnd = 0, dimSaid = 0, dimIv = 0;
+  function dimmer() {
+    var now = Date.now(), listens = now < dimAsk || voiceStatus.state === 'heard' || voiceStatus.state === 'thinking' || !!(window.NovaLive && NovaLive.active());
+    var talks = !!(window.NovaLive && NovaLive.playing()) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking);
+    if (listens || (dimOn && talks)) dimEnd = now + 1500;
+    var on = now < dimEnd;
+    if (on !== dimOn || (on && now - dimSaid > 5000)) { dimSaid = now; try { window.HubApp.dimMusic(on); } catch (e) {} }
+    dimOn = on;
+    if (!on) { clearInterval(dimIv); dimIv = 0; }
+  }
+  function dimMusic(ms) { // ms: how long at least; 0: nothing more is expected
+    try { if (!onTablet() || !window.HubApp || !HubApp.dimMusic) return; } catch (e) { return; }
+    dimAsk = ms ? Date.now() + ms : 0;
+    if (ms && !dimIv) { dimIv = setInterval(dimmer, 250); dimmer(); }
+  }
   function speak(text, voice, must) { // voice: only to hear what one sounds like; must: even when her voice is switched off
     if (!text || !(must || speakOn())) return;
     // Don't let the wall tablet hear its own voice.
@@ -1731,7 +1750,7 @@
   try { voiceMuted = localStorage.getItem('hubVoiceMuted') === '1'; } catch (e) {}
   function pill(kind, text, ms) {
     var p = $('voicePill');
-    clearTimeout(pillTimer);
+    clearTimeout(pillTimer); dimMusic(kind === 'listen' || kind === 'ask' ? ms || 9000 : kind === 'think' ? 12000 : 0);
     // The orb stays for as long as she's listening or talking, not just the first few seconds.
     if (kind !== 'listen' && kind !== 'ask' && kind !== 'bad' && window.NovaLive && NovaLive.active()) { kind = 'listen'; text = ''; ms = 1000; }
     if (!kind) { p.className = 'voice-pill hidden'; return; }
@@ -6099,7 +6118,7 @@
   // Bridge for media.js (Spotify and YouTube)
   window.HubUI = {
     $: $, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
-    act: act, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, noticeCard: noticeCard, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
+    act: act, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, noticeCard: noticeCard, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
     addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },
     mediaSettings: function (o) { MEDIA_SET = o; }, openSettings: openSettings,
     on: function (name, fn) { (window.__hubOn = window.__hubOn || []).push([name, fn]); if (window.__hubEs) on(window.__hubEs, name, fn); },
