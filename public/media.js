@@ -63,7 +63,7 @@
         if (Date.now() < till) return look();
         if (U.talking && U.talking()) return hushed(n); // that sound may be Nova
         if (n < 3) { try { if (n && HubApp.hushMusic) HubApp.hushMusic(); else HubApp.musicKey('pause'); } catch (e) {} mem.sound = Date.now(); return hushed(n + 1); }
-        mem.paused = false; mem.other = true; mem.sound = Date.now(); HubMedia.look(); U.toast('The music didn\'t stop. Try again, or pause it in Spotify.', true);
+        mem.paused = false; mem.other = true; mem.old = 0; mem.sound = Date.now(); HubMedia.look(); U.toast('The music didn\'t stop. Try again, or pause it in Spotify.', true);
       }, 400);
     })();
   }
@@ -79,7 +79,7 @@
     clearTimeout(backs); backs = setTimeout(function () {
       forget(); var r = {}; try { r = JSON.parse(HubApp.music()); } catch (e) {}
       if (document.hidden || r.active || M.youtube.current || Date.now() - at > 5 * 60000) return;
-      try { HubApp.musicKey('resume'); mem.sound = Date.now(); mem.paused = false; mem.other = true; } catch (e) {}
+      try { HubApp.musicKey('resume'); mem.sound = Date.now(); mem.paused = false; mem.other = true; mem.old = 0; } catch (e) {}
     }, 3000);
   }
   function hears() { try { return U.onTablet() && !!window.HubApp && !!HubApp.music; } catch (e) { return false; } }
@@ -94,7 +94,7 @@
     control: function (a) {
       if (own) {
         try { HubApp.musicKey(a); } catch (e) { return Promise.reject(e); }
-        clearTimeout(tries); mem.paused = a === 'pause'; if (mem.paused) { forget(); mem.hush = Date.now(); hushed(0); }
+        clearTimeout(tries); mem.paused = a === 'pause'; mem.old = 0; if (mem.paused) { forget(); mem.hush = mem.old = Date.now(); hushed(0); } // (what Spotify said up to now counts no more)
         mem.sound = Date.now(); // a moment to start
         return Promise.resolve();
       }
@@ -105,6 +105,7 @@
   // pause it, skip it and say what it is, on any page.
   var told = '', toldAt = 0;
   if (hears()) { try { if (HubApp.dimMusic) HubApp.dimMusic(false); } catch (e) {} dimmed(false); } // this page was reloaded while the music was down
+  if (hears()) document.addEventListener('visibilitychange', function () { if (!document.hidden) { HubMedia.look(); setTimeout(HubMedia.look, 1200); } }); // back from Spotify; by the second look it's clear what plays
   if (hears()) setInterval(function () {
     if (document.hidden) return;
     var l = here(), k = JSON.stringify(l), t = JSON.stringify(l ? { on: true, playing: !!l.playing, title: l.title, artist: l.artist } : { on: false });

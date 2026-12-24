@@ -88,6 +88,14 @@ safely('heat pump widget', () => {
   if (!list.some((w) => w.tap === 'heat')) list.push({ id: 'heatpump', name: 'Heat pump', icon: 'i:heatpump', size: 's', tap: 'heat', mode: 'toggle', devices: pumps, scene: '', app: '', page: '', style: { bg: '#2a1450', opacity: 1, text: 'm', label: true, icon: true, glow: true, round: 'md' } });
   db.settings.heatWidgetV1 = true; store.save();
 });
+// Once: the on/off button for the heat pump that was there before goes, asked for by its owner; the one with the dial takes its place.
+safely('one heat pump widget', () => {
+  const s = store.load().settings, list = s.widgets || [], heat = list.find((w) => w.tap === 'heat');
+  if (s.heatWidgetV2 || !heat) return;
+  const old = list.filter((w) => w.tap === 'devices' && (w.devices || []).length && w.devices.every((id) => (registry.get(id) || {}).kind === 'climate'));
+  if (old.length && old[0].pos) heat.pos = old[0].pos;
+  s.widgets = list.filter((w) => !old.includes(w)); s.heatWidgetV2 = true; store.save();
+});
 // Twinkly lights other than the Christmas tree are no longer part of the hub at all: remove any added before.
 safely('twinkly cleanup', () => { for (const d of registry.list()) if (d.adapter === 'twinkly' && d.id !== 'twinkly-tree') registry._drop(d.id); });
 // Scenes and schedules must not mention any other Twinkly either (they would be refused, but they shouldn't be there).

@@ -65,15 +65,22 @@
   }
   // Music another app plays on this tablet, from what the Home app knows (HubApp.music). r: { active: the tablet makes sound, back/backAt: it already did
   // when the hub came back on screen, so it's another app's; title, artist, playing, at, pos, length: the last Spotify said, if it does }. mem: kept between looks.
+  // It has to sound as well: opening Spotify makes it tell the last song again, and it doesn't always add that nothing plays.
   function tablet(r, t, mem) {
+    var give = function (o) { mem.last = o; return o; }, song = function (on) { return { title: r.title, artist: r.artist || '', playing: on, local: true }; };
+    if (r.backAt !== mem.backAt) {
+      mem.backAt = r.backAt; mem.other = !!r.back; mem.paused = false; mem.sound = 0; mem.from = t;
+      if (!r.back && r.at < r.backAt - 5000) mem.old = r.at; // "playing", but it was silent when the hub came back: that is no longer so
+    }
+    // Just back: a sound can still be dying away. Until that's clear the card stays as it was, unless Spotify says it's paused.
+    if (t - r.backAt < 1000) return r.title && !r.playing ? give(song(false)) : mem.last || null;
     if (r.active) mem.sound = t;
-    if (r.backAt !== mem.backAt) { mem.backAt = r.backAt; mem.other = !!r.back; mem.paused = false; }
     var quiet = t - (mem.sound || 0) > 5000, over = !r.at || r.at - (r.pos || 0) + (r.length || 600000) + 15000 < t; // over: that song has ended, and nothing was said since
-    if (r.title && r.playing && !over && (!quiet || !(mem.sound > r.at))) return { title: r.title, artist: r.artist || '', playing: true, local: true };
-    if (r.title && !r.playing && (r.at >= r.backAt || !r.active)) { mem.other = false; return { title: r.title, artist: r.artist || '', playing: false, local: true }; }
-    if (!mem.other) return null;
-    if (quiet && !mem.paused) { mem.other = false; return null; }
-    return { title: 'Music on this tablet', artist: '', where: 'Tablet', playing: !mem.paused, local: true };
+    if (r.playing && t - Math.max(mem.sound || 0, mem.from, r.at) > 12000) mem.old = r.at; // no sound for that long: whatever sounds next (Nova, a bell) is not that song
+    if (r.title && r.playing && !over && !quiet && !(r.at <= mem.old)) { mem.other = true; mem.paused = false; return give(song(true)); }
+    if (r.title && (r.playing ? mem.paused : r.at >= r.backAt || !r.active)) { mem.other = false; return give(song(false)); }
+    if (!mem.other || (quiet && !mem.paused)) { mem.other = false; return give(null); }
+    return give({ title: 'Music on this tablet', artist: '', where: 'Tablet', playing: !mem.paused, local: true });
   }
   // The tablet's loudness in decibels for a slider's 0 to 100 (Android's own curve for music), to play the hub's sounds as loud as "Everything" says while the music is louder.
   function db(v) { var c = [[1, -58], [20, -40], [60, -17], [100, 0]]; if (v <= 1) return -58; for (var i = 1; i < 4; i++) if (v <= c[i][0]) return c[i - 1][1] + (v - c[i - 1][0]) / (c[i][0] - c[i - 1][0]) * (c[i][1] - c[i - 1][1]); return 0; }
