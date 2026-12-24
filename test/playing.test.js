@@ -87,3 +87,21 @@ test('Spotify: a card of its own with back, stop and next, or the speaker\'s car
   assert.strictEqual(now([sk({ playing: true, title: 'Radio', skip: false })])[0].next, undefined, 'nothing to skip on the radio');
   assert.deepStrictEqual(now([], null), []);
 });
+
+test('music from another app on the tablet itself, without a Spotify sign-in', () => {
+  const { tablet } = require('../public/playing'), T = 1e9, at = (o) => Object.assign({ active: true, back: true, backAt: T, title: '', artist: '', playing: false, at: 0, pos: 0, length: 0 }, o);
+  const song = { title: 'Silent Night', artist: 'Enya', playing: true, at: T - 60000, pos: 0, length: 200000 };
+  let mem = {}; const s = tablet(at(song), T, mem);
+  assert.deepStrictEqual(s, { title: 'Silent Night', artist: 'Enya', playing: true, local: true });
+  assert.strictEqual(now([], s)[0].where, 'Spotify');
+  assert.strictEqual(tablet(at(Object.assign({}, song, { active: false })), T + 2000, mem).playing, true, 'a short gap');
+  assert.strictEqual((tablet(at(Object.assign({}, song, { active: false })), T + 9000, mem) || { playing: false }).playing, false, 'Spotify was closed');
+  assert.strictEqual(tablet(at(Object.assign({}, song, { playing: false, at: T + 5000 })), T + 6000, {}).playing, false, 'paused in Spotify');
+  // Spotify doesn't share the song: a plain card, only for sound that was there before the hub came back on screen.
+  mem = {}; assert.deepStrictEqual(now([], tablet(at({}), T, mem)).map((o) => [o.where, o.title, o.playing]), [['Tablet', 'Music on this tablet', true]]);
+  mem.paused = true; assert.strictEqual(tablet(at({ active: false }), T + 60000, mem).playing, false, 'paused with the button here: play stays');
+  mem.paused = false; assert.strictEqual(tablet(at({ active: false }), T + 70000, mem), null, 'the music stopped');
+  assert.strictEqual(tablet(at({}), T + 80000, mem), null, 'the hub\'s own voice is not music');
+  assert.strictEqual(tablet(at({ back: false }), T, {}), null);
+  assert.strictEqual(tablet(at(Object.assign({}, song, { back: false, at: T - 9e6 })), T, {}), null, 'an old song, long finished');
+});

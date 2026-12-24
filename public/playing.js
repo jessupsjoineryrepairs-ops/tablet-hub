@@ -56,11 +56,23 @@
     if (sp && sp.title) {
       var same = function (t) { return String(t || '').trim().toLowerCase(); }, on = out.filter(function (o) { return same(o.where) === same(sp.device) || (o.playing !== null && same(o.title) === same(sp.title)); })[0];
       if (on) { on.next = { spotify: true }; if (!on.tv) on.stop = true; } // the same music on a speaker that has a card already
-      else out.push({ key: 'spotify', tv: false, where: !sp.device || sp.device === 'Home hub' ? 'Spotify' : 'Spotify · ' + sp.device, title: sp.title, sub: sp.artist || '', art: sp.art || null, playing: !!sp.playing, pp: { spotify: true }, next: { spotify: true }, stop: true, vol: null });
+      else out.push({ key: 'spotify', tv: false, where: sp.where ? sp.where : !sp.device || sp.device === 'Home hub' ? 'Spotify' : 'Spotify · ' + sp.device, title: sp.title, sub: sp.artist || '', art: sp.art || null, playing: !!sp.playing, pp: { spotify: true }, next: { spotify: true }, stop: true, vol: null });
     }
     return out;
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { now: now }; return; }
+  // Music another app plays on this tablet, from what the Home app knows (HubApp.music). r: { active: the tablet makes sound, back/backAt: it already did
+  // when the hub came back on screen, so it's another app's; title, artist, playing, at, pos, length: the last Spotify said, if it does }. mem: kept between looks.
+  function tablet(r, t, mem) {
+    if (r.active) mem.sound = t;
+    if (r.backAt !== mem.backAt) { mem.backAt = r.backAt; mem.other = !!r.back; mem.paused = false; }
+    var quiet = t - (mem.sound || 0) > 5000, over = !r.at || r.at - (r.pos || 0) + (r.length || 600000) + 15000 < t; // over: that song has ended, and nothing was said since
+    if (r.title && r.playing && !over && (!quiet || !(mem.sound > r.at))) return { title: r.title, artist: r.artist || '', playing: true, local: true };
+    if (r.title && !r.playing && (r.at >= r.backAt || !r.active)) { mem.other = false; return { title: r.title, artist: r.artist || '', playing: false, local: true }; }
+    if (!mem.other) return null;
+    if (quiet && !mem.paused) { mem.other = false; return null; }
+    return { title: 'Music on this tablet', artist: '', where: 'Tablet', playing: !mem.paused, local: true };
+  }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { now: now, tablet: tablet }; return; }
 
   var U = root.HubUI, el = U.$('playCard'), esc = U.esc, PAUSED_MS = 2 * 60000, AWAY_MS = 2 * 60000;
   var started = {}, held = {}, said = {}, at = null, drawn = '', holding = 0, shut = {};
@@ -122,7 +134,7 @@
   el.addEventListener('click', function (e) {
     e.stopPropagation(); if (swiped) return;
     var b = e.target.closest('[data-pl]'), k = b && b.getAttribute('data-pl'), o = cur; if (!b || !o) return;
-    if (k === 'open') return o.key === 'spotify' ? U.go('music') : U.openSheet(o.key);
+    if (k === 'open') return o.key === 'spotify' ? HubMedia.open() : U.openSheet(o.key);
     if (k === 'next' || k === 'prev') {
       b.disabled = true;
       return void (o.next.spotify ? HubMedia.control(k === 'next' ? 'next' : 'previous') : U.act(o.next.id, k === 'next' ? 'next' : 'previous')).catch(function () {}).then(function () { b.disabled = false; });
@@ -167,5 +179,5 @@
   window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   window.addEventListener('resize', function () { if (cur) place(); });
   setInterval(draw, 15000);
-  root.HubPlaying = { draw: draw }; draw();
+  root.HubPlaying = { draw: draw, tablet: tablet }; draw();
 })(typeof window !== 'undefined' ? window : this);

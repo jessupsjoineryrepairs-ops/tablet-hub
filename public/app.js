@@ -1323,6 +1323,8 @@
     if (!A || !A.openApp) return '<h3>Home app</h3><div class="sub">' + (A ? 'A newer Home app is ready. ' : '') + 'It makes the hub the tablet\'s home screen, so you don\'t need to pin it: Spotify and Netflix open with one tap, and the Home button always comes back here.' +
       ' Unpin the hub first, then tap ' + (A ? 'Update' : 'Install') + ', and again on the Android screen.</div><div class="row"><button class="btn primary" data-homeapp>' + (A ? 'Update' : 'Install') + ' the Home app</button></div><div id="homeAppSay" class="sub"></div>';
     try { home = A.isHome(); } catch (e) { /* asked again next time */ }
+    if (!A.music) return '<h3>Home app</h3><div class="sub">A newer Home app is ready. With it, music you play in Spotify on this tablet shows at the top of the home page, with buttons. Tap Update, and again on the Android screen.</div>' +
+      '<div class="row"><button class="btn primary" data-homeapp>Update the Home app</button></div><div id="homeAppSay" class="sub"></div>';
     if (home) return '';
     return '<h3>Home app</h3><div class="sub">Make the hub this tablet\'s home screen, and you don\'t need to pin it: the Home button always comes back here. Tap the button, then choose <b>Home</b> in Android\'s list. If it asks for a different screen first, look for <b>Default apps</b> → <b>Home app</b>.</div>' +
       '<div class="row"><button class="btn primary" data-make-home>Make it the home screen</button></div>';

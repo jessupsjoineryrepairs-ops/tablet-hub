@@ -51,10 +51,26 @@
     el.setAttribute('data-go', 'youtube');
     el.innerHTML = '<div class="now-row"><div class="now-art yt"></div><div><h3>YouTube</h3><div class="now-title">' + esc(yt.title) + '</div><div class="now-sub">' + esc(yt.channel) + '</div></div></div>';
   }
+  var mem = {}, own = false, heard = '';
+  function hears() { try { return U.onTablet() && !!window.HubApp && !!HubApp.music; } catch (e) { return false; } }
+  function here() { if (!hears() || !window.HubPlaying || !HubPlaying.tablet) return null; try { return HubPlaying.tablet(JSON.parse(HubApp.music()), Date.now(), mem); } catch (e) { return null; } }
   window.HubMedia = {
-    now: function () { return M.spotify.now; },
-    control: function (a) { return api('POST', '/api/media/control', { action: a }).catch(function (e) { U.toast(e.message, true); throw e; }); }
+    // Signed in to Spotify: what that says. Otherwise what this tablet itself is playing.
+    now: function () { var w = M.spotify.now, l = w && w.playing ? null : here(); own = !!l; return l || w; },
+    look: function () { if (window.HubPlaying) HubPlaying.draw(); },
+    open: function () { if (!own || !window.HubApps || !HubApps.real('spotify')) U.go('music'); },
+    control: function (a) {
+      if (own) {
+        try { HubApp.musicKey(a); } catch (e) { return Promise.reject(e); }
+        if (a === 'pause') mem.paused = true; else mem.paused = false;
+        mem.sound = Date.now(); // a moment to start
+        return Promise.resolve();
+      }
+      return api('POST', '/api/media/control', { action: a }).catch(function (e) { U.toast(e.message, true); throw e; });
+    }
   };
+  // Every two seconds a quick question to the Home app on this tablet; the card is only touched when the answer changed.
+  if (hears()) setInterval(function () { if (document.hidden || U.state.page !== 'home') return; var k = JSON.stringify(here()); if (k !== heard) { heard = k; HubMedia.look(); } }, 2000);
   // Back from the Spotify app: what's playing shows at once, not at the next look.
   var lookedAt = 0;
   function lookNow() { if (document.hidden || !M.spotify.signedIn || Date.now() - lookedAt < 3000) return; lookedAt = Date.now(); api('POST', '/api/media/refresh', {}).catch(function () {}); }
