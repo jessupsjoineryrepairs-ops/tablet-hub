@@ -131,8 +131,8 @@
     if (!o) { el.innerHTML = ''; el.removeAttribute('data-fx'); return; }
     at = o.key; place();
     var v = o.vol, word = o.playing === false ? 'Paused' : o.tv ? 'On now' : 'Playing', kind = o.tv ? 'tv' : 'music';
-    var html = '<div class="pl-top"><span class="nt-ic' + (o.art ? ' art' : '') + '"' + (o.art ? ' style="background-image:url(&quot;' + esc(encodeURI(o.art)) + '&quot;)"' : '') + '>' + svg(kind) + '</span>' +
-      '<div class="nd-txt" data-pl="open"><small>' + esc(o.where) + ' · ' + word + '</small><b>' + esc(o.title) + '</b>' + (o.sub ? '<span>' + esc(o.sub) + '</span>' : '') + '</div>' +
+    var html = '<div class="pl-top" data-pl="open"><span class="nt-ic' + (o.art ? ' art' : '') + '"' + (o.art ? ' style="background-image:url(&quot;' + esc(encodeURI(o.art)) + '&quot;)"' : '') + '>' + svg(kind) + '</span>' +
+      '<div class="nd-txt"><small>' + esc(o.where) + ' · ' + word + '</small><b>' + esc(o.title) + '</b>' + (o.sub ? '<span>' + esc(o.sub) + '</span>' : '') + '</div>' +
       (l.length > 1 ? '<button class="pl-more" data-pl="other" aria-label="Next one playing">' + (i + 1) + '/' + l.length + ' ›</button>' : '') +
       (!o.pp || o.next || o.stop ? '' : o.playing === null ? btn('pause', 'pause', 'Pause') + btn('play', 'play', 'Play') : btn(o.playing ? 'pause' : 'play', o.playing ? 'pause' : 'play', o.playing ? 'Pause' : 'Play', 'primary')) + '</div>' +
       (o.pp && (o.next || o.stop) ? '<div class="pl-row pl-keys">' + (o.next ? btn('prev', 'prev', 'Back a track') : '') + btn(o.playing ? 'pause' : 'play', o.playing ? 'pause' : 'play', o.playing ? 'Pause' : 'Play', 'primary') +

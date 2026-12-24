@@ -6,13 +6,14 @@ const fs = require('fs'), os = require('os'), path = require('path');
 process.env.HUB_EERO_GONE_MS = '1'; process.env.HUB_EERO_SLOW_MS = '20'; process.env.HUB_EERO_OPEN_UNTIL = String(Date.now() + 3600000);
 process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-eero-'));
 const net = require('../core/net'), store = require('../core/store');
-const N = '/2.2/networks/7', mac = (n) => 'aa:00:00:00:00:0' + n, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const N = '/2.2/networks/7', mac = (n) => (n > 3 ? '00' : 'aa') + ':00:00:00:00:0' + n, wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // A small eero in memory. hold: a promise the answers to reads wait for, after the answer was made up (so it is old by then).
 const cloud = { black: [], paused: {}, profile: { url: N + '/profiles/1', name: 'Kids', paused: false, devices: [1, 2].map((n) => ({ url: N + '/devices/' + n, mac: mac(n) })) }, hold: null, reads: 0 };
 net.request = async (method, url, opts) => {
   const p = url.replace(/^https?:\/\/[^/]+/, ''), out = (data) => ({ status: 200, body: JSON.stringify({ meta: {}, data }) });
-  const devs = [1, 2, 3].filter((n) => !cloud.black.includes(mac(n)) && !(cloud.away && n < 3)).map((n) => ({ url: N + '/devices/' + n, mac: mac(n), hostname: 'Kid-' + n, nickname: (cloud.nick || {})[n], connected: true, ip: '10.9.9.' + n, paused: !!cloud.paused[n], blacklisted: !!(cloud.mark || {})[n] }));
+  const devs = [1, 2, 3].filter((n) => !cloud.black.includes(mac(n)) && !(cloud.away && n < 3) && !(cloud.left || []).includes(n)).map((n) => ({ url: N + '/devices/' + n, mac: mac(n), hostname: 'Kid-' + n, nickname: (cloud.nick || {})[n], connected: true, ip: '10.9.9.' + n, paused: !!cloud.paused[n], blacklisted: !!(cloud.mark || {})[n] }));
+  if (cloud.ps5) devs.push(...[4, 5].filter((n) => !cloud.black.includes(mac(n))).map((n) => ({ url: N + '/devices/' + n, mac: mac(n), hostname: 'PS5-84C8A2', manufacturer: n === 4 ? 'Sony' : 'Hon Hai', connected: n === 4, paused: !!cloud.paused[n] })));
   const url1 = /^\/2\.2\/networks\/7\/blacklist\/odd-(.+)$/.exec(p);
   let r = out({});
   if (p === '/2.2/account') r = out({ networks: { data: [{ url: N }] } });
@@ -140,4 +141,37 @@ test('names: the same here and in the eero app, whichever one changes it, also f
   // eero was busy when it was renamed here: the name is offered again.
   cloud.busy = true; await reg.action('eero-account', 'renameClient', { mac: mac(3), name: 'Second try' }); await look(); assert.deepStrictEqual([cloud.nick[3], name(3)], ['Hub, while blocked', 'Second try']);
   cloud.busy = false; const now = Date.now; Date.now = () => now() + 11 * 60000; try { await look(); } finally { Date.now = now; } assert.strictEqual(cloud.nick[3], 'Second try');
+});
+
+for (const sync of [false, true]) test('one PS5 with a cable and a Wi-Fi address is one row, and blocked on both' + (sync ? ' (groups as in the eero app)' : ''), async () => {
+  e.sync = sync; const g = e.groups[0]; if (sync) g.profileUrl = cloud.profile.url; else delete g.profileUrl;
+  cloud.ps5 = true; const rows = () => bridge().state.clients.filter((c) => /^PS5/.test(c.name)); await look();
+  if (e.guard) { e.guard.held = {}; await look(); }
+  assert.deepStrictEqual(rows().map((c) => [c.mac, c.connected, c.others]), [[mac(4), true, [mac(5)]]]);
+  // In the group with its Wi-Fi address only, from before: then with its cable too.
+  if (!sync) { g.macs.push(mac(5)); await look(); await look(); assert.deepStrictEqual([rows().length, g.macs.includes(mac(4))], [1, true]); }
+  await reg.action('eero-account', 'moveClient', { mac: mac(4), groupId: 'p1' }); await look(); assert.ok(g.macs.includes(mac(4)) && g.macs.includes(mac(5))); assert.strictEqual(rows().length, 1);
+  await reg.action('eero-account', 'moveClient', { mac: mac(4), groupId: null }); await look(); assert.ok(!g.macs.includes(mac(4)) && !g.macs.includes(mac(5)));
+  await reg.action('eero-account', 'pauseClient', { mac: mac(4), paused: true }); await look(); assert.deepStrictEqual([cloud.black.slice().sort(), rows().length, rows()[0].listed], [[mac(4), mac(5)], 1, true]);
+  await reg.action('eero-account', 'letIn', { items: [{ mac: rows()[0].mac, groupId: null }] }); await look(); assert.deepStrictEqual([cloud.black, rows().length], [[], 1]);
+  cloud.ps5 = false; await look();
+});
+
+test('a Samsung screen that eero only calls "samsung" says itself what it is; also shown when it is off', async () => {
+  const real = net.request, json = net.getJson, asks = [];
+  net.request = async (method, url, opts) => { const r = await real(method, url, opts); if (!/\/devices$/.test(url)) return r; const b = JSON.parse(r.body); b.data.push({ url: N + '/devices/6', mac: '64:1c:b0:00:00:06', hostname: cloud.off ? 'localhost' : 'samsung', manufacturer: 'Samsung', connected: !cloud.off, ip: '192.168.4.137' }); return Object.assign({}, r, { body: JSON.stringify(b) }); };
+  net.getJson = async (url) => { asks.push(url); return { device: { name: '[Monitor] Odyssey OLED G8', modelName: 'G80SD' } }; };
+  const row = () => bridge().state.clients.find((c) => c.mac === '64:1c:b0:00:00:06');
+  try {
+    await look(); await wait(20); await look(); assert.deepStrictEqual([row().name, row().inEero, row().model, asks], ['Odyssey OLED G8', 'samsung', 'G80SD', ['http://192.168.4.137:8001/api/v2/']]);
+    cloud.off = true; await look(); assert.deepStrictEqual([row().name, row().inEero], ['Odyssey OLED G8', 'localhost']);
+  } finally { net.request = real; net.getJson = json; delete cloud.off; }
+});
+
+test('blocked in the eero app and unblocked here while it is out: shows as offline, not gone, and has internet when it is back', async () => {
+  e.bl = {}; cloud.nick = { 3: 'Sams phone' }; await look(); const row = () => bridge().state.clients.find((c) => c.mac === mac(3));
+  cloud.black = [mac(3)]; cloud.left = [3]; cloud.paused[3] = true; await look(); assert.strictEqual(row().listed, true); const name = row().name;
+  await reg.action('eero-account', 'pauseClient', { mac: mac(3), paused: false }).catch(() => {}); await look();
+  assert.deepStrictEqual([cloud.black, row() && row().name, row() && row().away, row() && row().listed], [[], name, true, false]);
+  cloud.left = []; await look(); await look(); assert.deepStrictEqual([row().away, row().connected, cloud.paused[3]], [false, true, false]);
 });

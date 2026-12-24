@@ -981,7 +981,7 @@
       (g.id ? '<button class="btn danger" data-act="grpDelete">Delete group</button>' : '') + '</div>';
     $('sheetBody').innerHTML = h;
   }
-  function clientWords(c) { return [c.name, c.also, c.nickname, c.maker, c.model, c.type, typeName(c.type), c.ip, c.mac].filter(Boolean).join(' ').toLowerCase(); }
+  function clientWords(c) { return [c.name, c.also, c.inEero, c.nickname, c.maker, c.model, c.type, typeName(c.type), c.ip, c.mac].filter(Boolean).join(' ').toLowerCase(); }
   // Hides rows instead of drawing the list again: the ticks stay.
   document.addEventListener('input', function (e) {
     if (e.target.id !== 'grpQ') return;
@@ -3320,7 +3320,7 @@
   }
   function netClientHtml(c) {
     var bl = isBlocked(c);
-    var sub = c.isNew ? 'New: blocked until you allow it' + maybeWho(c) : c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? (c.listed ? 'Blocked' : 'Paused') : c.connected ? ([c.also, c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : (c.lastSeen ? 'Offline · last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline');
+    var sub = c.isNew ? 'New: blocked until you allow it' + maybeWho(c) : c.listed && c.blockedOther ? 'Not allowed on the Wi-Fi (eero\'s block list)' : c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? (c.listed ? 'Blocked' : 'Paused') : c.connected ? ([c.also, c.inEero ? '“' + c.inEero + '” in eero' : c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : c.away ? 'Offline · unblocked, not back on the Wi-Fi yet' : (c.lastSeen ? 'Offline · last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline');
     if (c.always && !bl) sub = 'Always online · ' + sub;
     return '<div class="netc' + (bl ? ' blk' : '') + (c.connected ? '' : ' off') + '"><div data-netinfo="' + esc(c.mac) + '" style="cursor:pointer"><b>' + esc(c.name) + '</b><small>' + esc(sub) + (c.room ? ' · ' + esc(c.room) : '') + groupTag(c.mac) + '</small></div>' +
       (c.always && !bl ? '' : '<button class="btn ' + (bl ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (bl ? '0' : '1') + '">' + (c.isNew ? 'Allow' : bl ? 'Unblock' : 'Block') + '</button>') + '</div>';
@@ -3352,7 +3352,7 @@
     var old = document.getElementById('netInfo'); if (old) old.remove();
     var seen = c.connected ? 'Online now' : (c.lastSeen ? new Date(c.lastSeen).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'Unknown');
     var grp = ((state.devices['eero-account'].state || {}).groups || []).filter(function (g) { return (g.macs || []).indexOf(mac) >= 0; }).map(function (g) { return g.name; }).join(', ');
-    var rows = [['Name', c.name]].concat(c.also ? [['In the hub', c.also]] : [], [['Type', typeName(c.type) + (c.model ? ' · ' + c.model : '')], ['Maker', c.maker || '–'], ['IP address', c.ip || '–'], ['MAC address', c.mac], ['Connection', c.connected ? 'Online' : 'Offline'], ['Last seen', seen], ['Internet', c.isNew ? 'New: blocked until you allow it' : isBlocked(c) ? 'Blocked' : c.always ? 'Always online' : 'Allowed']]);
+    var rows = [['Name', c.name]].concat(c.also ? [['In the hub', c.also]] : [], c.inEero ? [['In the eero app', c.inEero + ' (tap Save under Rename to use this name there too)']] : [], [['Type', typeName(c.type) + (c.model ? ' · ' + c.model : '')], ['Maker', c.maker || '–'], ['IP address', c.ip || '–'], ['MAC address', c.mac], ['Connection', c.connected ? 'Online' : 'Offline'], ['Last seen', seen], ['Internet', c.isNew ? 'New: blocked until you allow it' : isBlocked(c) ? 'Blocked' : c.always ? 'Always online' : 'Allowed']]);
     if (maybeWho(c)) rows.push(['Whose', maybeWho(c).slice(2)]);
     if ((c.blockKeys || []).length) rows.push(['Blocked by', c.blockKeys.join(', ')]);
     var groups = (state.devices['eero-account'].state || {}).groups || [], many = groups.filter(function (g) { return g.macs.indexOf(mac) >= 0; });
@@ -3414,7 +3414,7 @@
     var grpOf = function (c) { var g = groups.filter(function (x) { return x.macs.indexOf(c.mac) >= 0; })[0]; return g ? g.id : ''; };
     list.forEach(function (c) { pick[c.mac] = grpOf(c); });
     var draw = function () {
-      el.innerHTML = '<div class="netinfo blk"><h3>Blocked devices</h3><div class="sub">eero takes blocked devices off its normal list, so you won\'t find them there in the eero app; paused ones do stay on it. The same phone can be here twice: it had another Wi-Fi address before.</div>' +
+      el.innerHTML = '<div class="netinfo blk"><h3>Blocked devices</h3><div class="sub">These are on eero\'s block list and can\'t join the Wi-Fi. The eero app stops showing them after a while, but they stay blocked. The same phone can be here twice: it had another Wi-Fi address before.</div>' +
         (list.length ? '<div class="blk-list">' + list.map(function (c) {
           var info = [c.isNew ? 'New' : '', c.listed ? '' : 'Paused', c.maker, c.lastSeen ? 'last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : '', 'address …' + c.mac.slice(-5)].filter(Boolean).join(' · ');
           return '<div class="blk-row"><div><b>' + esc(c.name) + '</b><small>' + esc(info) + '</small></div>' + (groups.length ? '<select data-blk-grp="' + esc(c.mac) + '" aria-label="Group"><option value="">No group</option>' +
@@ -5293,8 +5293,8 @@
     likeEero(shown).forEach(function (k) {
       h += '<section class="client-cat"><h4>' + kindHead(k) + '</h4>' +
         k.items.map(function (c) {
-          var seen = c.connected ? 'Online' : c.lastSeen ? 'Last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline';
-          var info = [c.also, c.maker, c.model, c.isNew ? 'New: blocked until you allow it' + maybeWho(c) : c.paused ? (c.listed ? 'Blocked' : 'Paused') : c.blockedOther ? 'Blocked in eero' : c.always ? 'Always online' : seen, c.ip && c.connected ? c.ip : '', c.profile, c.private ? 'Private address' : '', c.copies > 1 ? c.copies + ' old addresses' : ''].filter(Boolean);
+          var seen = c.connected ? 'Online' : c.away ? 'Offline · not back on the Wi-Fi yet' : c.lastSeen ? 'Last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline';
+          var info = [c.also, c.inEero ? '“' + c.inEero + '” in eero' : '', c.maker, c.model, c.isNew ? 'New: blocked until you allow it' + maybeWho(c) : c.paused ? (c.listed ? 'Blocked' : 'Paused') : c.blockedOther ? 'Blocked in eero' : c.always ? 'Always online' : seen, c.ip && c.connected ? c.ip : '', c.profile, c.private ? 'Private address' : '', c.copies > 1 ? c.copies + ' old addresses' : ''].filter(Boolean);
           return '<div class="set-row"><div><b>' + esc(c.name) + '</b><div class="muted small">' + esc(info.join(' · ')) + groupTag(c.mac) + '</div></div>' +
             '<button class="btn" data-client-edit="' + esc(c.mac) + '">Group and name</button>' +
             (c.always && !isBlocked(c) ? '' : '<button class="btn ' + (isBlocked(c) ? 'primary' : 'danger') + '" data-client-mac="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (isBlocked(c) ? '0' : '1') + '">' + (c.isNew ? 'Allow' : isBlocked(c) ? 'Unblock' : 'Block') + '</button>') + '</div>';

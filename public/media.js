@@ -67,7 +67,8 @@
     // Signed in to Spotify: what that says. Otherwise what this tablet itself is playing.
     now: function () { var w = M.spotify.now, l = w && w.playing ? null : here(); own = !!l; return l || w; },
     look: function () { if (window.HubPlaying) HubPlaying.draw(); },
-    open: function () { if (!own || !window.HubApps || !HubApps.real('spotify')) U.go('music'); },
+    // On the tablet always the Spotify app itself: it comes up with the song that is playing.
+    open: function () { if (!(own || U.onTablet()) || !window.HubApps || !HubApps.real('spotify')) U.go('music'); },
     control: function (a) {
       if (own) {
         try { HubApp.musicKey(a); } catch (e) { return Promise.reject(e); }
