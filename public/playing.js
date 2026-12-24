@@ -112,12 +112,23 @@
     var clock = document.querySelector('.home-left .clock'), slim = window.innerWidth <= 900;
     if (slim && el.previousElementSibling !== clock) clock.parentNode.insertBefore(el, clock.nextSibling);
     if (!slim && el.parentNode !== document.body) document.body.appendChild(el);
+    fit(slim);
+  }
+  // On the tablet: at the very top, between the time and the temperature, and never over either.
+  function fit(slim) {
+    if (slim) { el.style.left = el.style.width = ''; return; }
+    var t = document.getElementById('time'), r = document.createRange(), stop = window.innerWidth - 16, from = 16, w;
+    if (t) { r.selectNodeContents(t); from = Math.max(from, r.getBoundingClientRect().right + 16); }
+    ['#weatherCard .w-temp', '.top-actions'].forEach(function (s) { var n = document.querySelector(s), q = n && n.getBoundingClientRect(); if (q && q.width) stop = Math.min(stop, q.left - 16); });
+    w = Math.max(268, Math.min(380, stop - from));
+    el.style.width = w + 'px'; el.style.left = Math.round(Math.min(stop - w, Math.max(from, (window.innerWidth - w) / 2))) + 'px';
   }
   var cur = null;
   function draw(force) {
     var l = U.state.page === 'home' ? list() : [], i = Math.max(0, l.map(function (o) { return o.key; }).indexOf(at)), o = l[i];
     cur = o || null;
     if (holding > Date.now() && !force) return;
+    if (o && drawn) place();
     var key = o ? JSON.stringify([o, i, l.length]) : '';
     if (key === drawn) return;
     drawn = key; el.className = 'playcard' + (o ? '' : ' hidden');
