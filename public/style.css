@@ -2280,3 +2280,13 @@ label.blk-row { cursor: pointer; } label.blk-row b { color: #fff; font-size: 17p
 @media (max-width: 900px) { .lsch-sheet .sheet-card { height: auto; display: block; overflow-y: auto; padding: 16px 16px 0; } .lsch-sheet #sheetBody, .lsch, .lsch-l, .lsch-r, #plRows, #plEd { display: block; overflow: visible; } .lsch-r > h3 { display: none; } .lsch-r .lsch-empty { margin-top: 10px; } #plRows #plEd { margin: 4px 0 14px; padding: 14px; border-radius: 16px; border: 1px solid var(--line); background: rgba(0,0,0,.18); } .lsch-top { flex-wrap: wrap; } .lsch-top > b { flex-basis: 100%; }
   .lsch-look { display: block; } .lsch-col { display: flex; gap: 14px; align-items: center; margin-bottom: 12px; } .lsch-col .cwheel { width: 42%; margin: 0; } .lsch-col .swatches.quick { flex: 1; grid-template-columns: repeat(5, minmax(0, 1fr)); } .lsch-fx .fx-all { max-height: 46vh; } .lsch-fx .fx-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .lsch-bri { flex-wrap: wrap; } .lsch-times .chips { flex-wrap: wrap; } .lsch-times input { min-width: 0; }
   .lsch-save { position: sticky; bottom: 0; margin: 12px -16px 0; flex-wrap: wrap; } .lsch-save input { flex: 1 0 100%; } .lsch-save .btn { flex: 1; } }
+
+/* The lights panel: every tile plays what its light is playing (live.js). */
+#lightsBody .lq-row { position: relative; overflow: hidden; margin: 4px 0 0; padding: calc(3px + var(--gap, 0px) / 2) 12px calc(3px + var(--gap, 0px) / 2) 10px; border: 0; border-radius: 18px; background: rgba(255,255,255,.06); }
+.lq-row > * { position: relative; z-index: 1; } .lq-row > .lq-play { position: absolute; z-index: 0; inset: 0; width: 100%; height: 100%; opacity: 0; } .lq-row.live > .lq-play { opacity: 1; }
+.lq-pic { display: none; } .lq-row.shapes .lq-pic { display: block; width: 92%; height: 92%; object-fit: contain; } .lq-row.shapes .ic svg { display: none; }
+#lightsBody .lq-row > div { padding: 1px 12px; border-radius: 14px; } #lightsBody .lq-row.live > div { background: rgba(9,8,34,.5); } .lq-row.live small { opacity: 1; }
+#lightsBody .lq-row.live .ic { background: rgba(9,8,34,.62); } #lightsBody .lq-row.live .lq-look { background: rgba(9,8,34,.5); border-color: rgba(255,255,255,.5); }
+#lightsBody .lq-row.shapes .ic { width: calc(58px * var(--k, 1)); height: calc(42px * var(--k, 1)); border-radius: 12px; }
+#lightsBody .lq-row.live .lq-tog { box-shadow: 0 0 0 2px rgba(255,255,255,.7); }
+.mk-tv.tap { touch-action: none; cursor: pointer; box-shadow: 0 0 0 3px #7d6cf5; } .mk-tv.tap i { outline: 1.5px solid rgba(255,255,255,.55); outline-offset: 1px; } #mkPaint { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; } #mkPaint:empty { display: none; } #mkPaint span { flex: 1 0 100%; }

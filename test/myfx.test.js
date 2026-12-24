@@ -79,7 +79,7 @@ test('a zigzag is followed from end to end, and gets designs of its own', () => 
 test('along a strip: different colours next to each other, moving the way that was asked', () => {
   const A = require('../adapters/tapo-along');
   for (const m of E.MOVES.strip) {
-    const run = E.along({ for: 'strip', move: m.id, colors: RGB, speed: 5 });
+    const run = E.along({ for: 'strip', move: m.id, colors: RGB, speed: 5, panels: { 0: RGB[0], 7: RGB[1], 12: RGB[2] } });
     assert.strictEqual(!!run, !!m.along, m.id); if (!run) continue;
     const at = (t, r) => E.strand(r || run, 30, t).map(E.hex).join(); assert.ok(new Set(at(0).split(',')).size > 2, m.id);
     assert.strictEqual(at(0) === at(run.step * 1.02 / 1000), !!m.still, m.id);

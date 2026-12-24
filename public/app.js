@@ -2073,11 +2073,11 @@
         rooms.filter(function (r) { return r[1].length; }).map(function (r) {
           return '<h4>' + esc(r[0]) + '</h4>' + r[1].map(function (d) {
             var on = isOn(d);
-            return '<div class="lq-row' + (on ? ' on' : '') + (d.online ? '' : ' off') + '">' + (d.online && has(d, 'color') ? '<button class="ic" data-lq-colour="' + esc(d.id) + '" style="--lc:' + esc(on && d.state.color || '') + '" aria-label="Colour of ' + esc(d.name) + '">' + devIcon(d) + '</button>' : '<span class="ic">' + devIcon(d) + '</span>') + '<div><div class="lq-nm"><b>' + esc(d.name) + '</b>' + (d.online && has(d, 'color') ? '<button class="lq-look" data-lq-colour="' + esc(d.id) + '">' + esc(on && lookName(d) || 'Colour, effects') + '</button>' : '') + '</div>' + (d.online ? lqDim(d.id, [d]) : '<small>Offline</small>') + '</div>' +
+            return '<div class="lq-row' + (on ? ' on' : '') + (d.online ? '' : ' off') + '" data-live="' + esc(d.id) + '"><canvas class="lq-play"></canvas>' + (d.online && has(d, 'color') ? '<button class="ic" data-lq-colour="' + esc(d.id) + '" style="--lc:' + esc(on && d.state.color || '') + '" aria-label="Colour of ' + esc(d.name) + '">' + devIcon(d) + '<canvas class="lq-pic"></canvas></button>' : '<span class="ic">' + devIcon(d) + '</span>') + '<div><div class="lq-nm"><b>' + esc(d.name) + '</b>' + (d.online && has(d, 'color') ? '<button class="lq-look" data-lq-colour="' + esc(d.id) + '">' + esc(on && lookName(d) || 'Colour, effects') + '</button>' : '') + '</div>' + (d.online ? lqDim(d.id, [d]) : '<small>Offline</small>') + '</div>' +
               (d.online ? '<button class="lq-tog" data-lq-' + (on ? 'off' : 'on') + '="' + esc(d.id) + '" aria-label="Switch ' + esc(d.name) + ' ' + (on ? 'off' : 'on') + '"><i></i></button>' : '') + '</div>';
           }).join('');
         }).join('');
-      lqFit();
+      lqFit(); if (window.HubLive) HubLive.mount($('lightsBody'));
     }
   }
   // However many lights there are, they fill the panel from top to bottom.
@@ -2143,7 +2143,7 @@
     p.style.top = Math.round(top) + 'px'; p.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - W - 8, r.left + r.width / 2 - W / 2))) + 'px';
     lqSoon();
   }
-  function openLights() { popClose(); $('lights').className = 'menu lights'; $('lightsBody').scrollTop = 0; lq.held = false; lqRender(); lqLook(); lqSoon(); }
+  function openLights() { popClose(); $('lights').className = 'menu lights'; $('lightsBody').scrollTop = 0; lq.held = false; if (window.HubLive) HubLive.fresh(); lqRender(); lqLook(); lqSoon(); }
   function closeLights() { colourClose(); $('lights').className = 'menu lights hidden'; }
   document.addEventListener('pointerdown', function (e) { // a tap anywhere else closes the pop-up; on its own widget it only closes
     if (!lq.w || e.target.closest('#wPop')) return;
@@ -6284,7 +6284,7 @@
   window.HubUI = {
     $: $, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
     act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, noticeCard: noticeCard, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
-    effectsHtml: effectsHtml, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,
+    openLights: function () { openLights(); }, effectsHtml: effectsHtml, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,
     addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },
     mediaSettings: function (o) { MEDIA_SET = o; }, openSettings: openSettings,
     on: function (name, fn) { (window.__hubOn = window.__hubOn || []).push([name, fn]); if (window.__hubEs) on(window.__hubEs, name, fn); },

@@ -133,6 +133,7 @@ module.exports = {
         try {
           const r = await net.request('PUT', base(dev) + '/' + dev.config.token + '/effects', { body: { write: { command: 'request', animName: fx } } });
           const j = r.status === 200 ? JSON.parse(r.body) : {}, P = require('../core/palette');
+          dev._anim = { of: fx, data: j.animData || null, plugin: j.pluginUuid || null }; // for its tile (core/film.js)
           dev.state.palette = P.ofNanoleaf(j.palette) || P.ofAnim(j.animData) || (designs.byId(fx) || {}).colours || null;
         } catch (e) { /* the photo uses its own colours */ }
       }

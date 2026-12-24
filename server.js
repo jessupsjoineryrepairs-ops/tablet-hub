@@ -56,7 +56,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'lights.js', 'plan.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'lights.js', 'live.js', 'plan.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -480,7 +480,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/lights/look' && req.method === 'POST') { // a room photo is on screen: read its lights now, not at the next round
       const ids = ([].concat((await readBody(req)).ids || [])).slice(0, 30).map(String);
       ids.forEach((id) => { const d = registry.get(id); if (d && d.kind === 'light') registry.refresh(d.parentId ? registry.get(d.parentId) || d : d).catch(() => {}); });
-      if (ids.includes('twinkly-tree') && registry.tree && registry.tree.users) registry.tree.update().catch(() => {});
+      if (ids.includes('twinkly-tree') && registry.tree) registry.tree.update().catch(() => {});
       return send(res, 200, { ok: true });
     }
     if (p === '/api/app/frameable' && req.method === 'GET') {
@@ -779,6 +779,9 @@ const server = http.createServer(async (req, res) => {
       if (!a || !a.look) return send(res, 404, { error: 'This camera can\'t be turned from here' });
       try { await a.look(dev, b.x, b.y); return send(res, 200, { ok: true }); } catch (e) { return send(res, 502, { error: 'The camera didn\'t turn: ' + e.message }); }
     }
+    // What a light is playing, for its tile in the lights panel.
+    m = /^\/api\/devices\/([^/]+)\/film$/.exec(p);
+    if (m) { const dev = registry.get(decodeURIComponent(m[1])); return dev ? send(res, 200, { film: require('./core/film').of(dev, registry.publicView(dev).state, registry.tree) }) : send(res, 404, { error: 'Not found' }); }
     // What an effect made by the hub looks like on that light's own panels.
     m = /^\/api\/devices\/([^/]+)\/effect\.svg$/.exec(p);
     if (m) {

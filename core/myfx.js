@@ -23,8 +23,8 @@ function clean(b, needName) {
   if (b.back) e.back = true;
   if (b.move === 'paint') {
     e.panels = {};
-    for (const k of Object.keys(b.panels || {}).slice(0, 200)) if (/^\d{1,6}$/.test(k) && hex(b.panels[k])) e.panels[k] = hex(b.panels[k]);
-    if (!Object.keys(e.panels).length) throw new Error('Tap the panels to colour them first');
+    for (const k of Object.keys(b.panels || {}).slice(0, 200)) if (/^\d{1,6}$/.test(k) && (kind === 'panels' || Number(k) < E.PARTS) && hex(b.panels[k])) e.panels[k] = hex(b.panels[k]);
+    if (!Object.keys(e.panels).length) throw new Error(kind === 'panels' ? 'Tap the panels to colour them first' : 'Tap the strip in the picture to colour it first');
   }
   return e;
 }
