@@ -34,7 +34,10 @@
     all.filter(function (d) { return seen(d) && isTv(d) && (d.state.on || (copyOf(d) || { state: {} }).state.playing); }).forEach(function (d) {
       var stick = d.state.input || !d.state.nowPlaying ? sticks.filter(function (x) { return d.room && x.room === d.room && !used[x.id]; })[0] : null, o;
       if (stick && !copyOf(d)) { used[stick.id] = 1; o = showing(stick); return add(d, o, volume(d) || volume(stick)); }
-      o = showing(d); if (!o.title) { o.title = 'On'; o.pp = null; } // on, but it doesn't say with what
+      o = showing(d);
+      // A computer screen that is only "on" plays nothing, and it may say so with a dark picture: the Odyssey does when the Wi-Fi comes back.
+      if (!o.title && /odyssey|monitor|smart ?screen/i.test(d.name + ' ' + (d.defaultName || '') + ' ' + ((d.info || {}).model || ''))) return;
+      if (!o.title) { o.title = 'On'; o.pp = null; } // on, but it doesn't say with what
       add(d, o, volume(d));
     });
     sticks.forEach(function (d) { // a stick stays awake when its TV is off: then nobody is watching (a Chromecast that is playing is being watched, whatever the TV says)
