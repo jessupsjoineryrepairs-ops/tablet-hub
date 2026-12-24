@@ -3256,6 +3256,10 @@
     var held = ((state.devices['eero-account'] || {}).state || {}).held || {};
     return netClients().filter(function (c) { return c.isNew && !c.quiet && !newBusy[c.mac]; }).sort(function (a, b) { return (held[b.mac] || 0) - (held[a.mac] || 0) || (a.mac < b.mac ? -1 : 1); });
   }
+  function wifiLogLive() { // open while somebody comes or goes: shows at once, but never under a name being typed
+    var el = document.getElementById('netInfo');
+    if (el && el.wifiLog && !el.querySelector('input')) wifiLog(el.wifiLog.all);
+  }
   var whoseAt = null;
   function whoseCard() { // a phone got its name by leaving or joining, as was asked for
     var a = (state.devices['eero-account'] || {}).state; if (!a) return;
@@ -3477,9 +3481,9 @@
   // Who came on the Wi-Fi and who left. Phones, tablets and computers first; lamps and the like only when asked for.
   function wifiLog(all) {
     var st = (state.devices['eero-account'] || {}).state || {}, people = function (x) { return x.priv || x.first || /^(Phones|Tablets|Computers)$/.test(typeName(x.type)); };
-    var list = (st.log || []).filter(function (x) { return all || people(x); }), old = document.getElementById('netInfo'); if (old) old.remove();
-    var el = document.createElement('div'); el.id = 'netInfo'; el.className = 'netinfo-bg';
-    el.innerHTML = '<div class="netinfo blk"><h3>Who came and went</h3><div class="sub">Looked at about once a minute. A device that is blocked can\'t get on the Wi-Fi, so it never shows here. Tap Name to say whose it is, or tell ' + esc(wakeName()) + ', like "Mission\'s phone just left".</div>' +
+    var list = (st.log || []).filter(function (x) { return all || people(x); }), old = document.getElementById('netInfo'), top = old && old.wifiLog && old.firstChild ? old.firstChild.scrollTop : 0; if (old) old.remove();
+    var el = document.createElement('div'); el.id = 'netInfo'; el.className = 'netinfo-bg'; el.wifiLog = { all: all };
+    el.innerHTML = '<div class="netinfo blk"><h3>Who came and went</h3>' + (st.syncedAt ? '<div class="sub"><b>Last looked ' + esc(new Date(st.syncedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) + '.</b> New ones show here by themselves.</div>' : '') + '<div class="sub">Looked at about once a minute. A device that is blocked can\'t get on the Wi-Fi, so it never shows here. Tap Name to say whose it is, or tell ' + esc(wakeName()) + ', like "Mission\'s phone just left".</div>' +
       (st.whose && st.whose.until > Date.now() ? '<div class="sub"><b>Watching:</b> the next phone without a name that ' + (st.whose.on ? 'joins' : 'leaves') + ' is called ' + esc(st.whose.name) + '.</div>' : '') +
       (list.length ? '<div class="blk-list">' + list.map(function (x) {
         var d = new Date(x.at), day = d.toDateString() === new Date().toDateString() ? '' : d.toLocaleDateString([], { weekday: 'short', day: 'numeric' }) + ' ';
@@ -3501,7 +3505,7 @@
         toast('It is ' + nn + ' now.'); queueRender(); wifiLog(all);
       }, function () { b.disabled = false; });
     });
-    document.body.appendChild(el);
+    document.body.appendChild(el); el.firstChild.scrollTop = top;
   }
   document.addEventListener('click', function (e) {
     if (!e.target.closest) return;
@@ -6082,7 +6086,7 @@
     on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said);
       if (a.remind) noticeCard({ key: 'remind ' + a.remind, icon: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 11h-6v-2h4V6h2z"/>', title: 'Reminder', text: a.remind.charAt(0).toUpperCase() + a.remind.slice(1), tap: function (card) { card.gone(); } });
     });
-    on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); if (d.id === 'eero-account') heldCards(); musicCard(d); });
+    on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); if (d.id === 'eero-account') { heldCards(); wifiLogLive(); } musicCard(d); });
     on(es, 'remove', function (d) { delete state.devices[d.id]; queueRender(); });
     // The tablet is short of memory: refresh this page when nobody is using it, which gives the browser's memory back.
     on(es, 'relief', function () { if (Date.now() - lastTouch > 60000 && !doorbellOpen() && !state.sending) location.reload(); });
