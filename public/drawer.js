@@ -248,6 +248,8 @@
     $grid().innerHTML = tiles().map(function (x) {
       return '<button class="drawer-tile" data-app="' + esc(x.id) + '"><span class="ico" style="background:' + esc(x.t.color || '#2b86cf') + '">' + esc(x.t.icon || '•') + (x.t.logo ? '<img src="' + esc(x.t.logo) + '" alt="">' : '') + '</span><span>' + esc(x.t.title) + '</span></button>';
     }).join('');
+    var g = $grid(), n = Array.prototype.filter.call(g.children, function (x) { return getComputedStyle(x).display !== 'none'; }).length;
+    g.style.setProperty('--cols', Math.max(5, Math.ceil(n / 2))); // always two rows on a tablet, however many apps there are (style.css)
     drawer.className = 'drawer';
   }
   function close() { drawer.className = 'drawer hidden'; }
