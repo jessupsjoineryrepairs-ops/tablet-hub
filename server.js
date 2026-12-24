@@ -876,17 +876,24 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true, scene });
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
-    m = /^\/api\/scenes\/([^/]+)\/(run|delete|home)$/.exec(p);
+    m = /^\/api\/scenes\/([^/]+)\/(run|off|times|delete)$/.exec(p);
     if (m && req.method === 'POST') {
       try {
-        if (m[2] === 'home') { automation.sceneOnHome(decodeURIComponent(m[1]), (await readBody(req)).show); return send(res, 200, { ok: true }); }
+        if (m[2] === 'times') { // not one that switches someone's internet, without the PIN: that's a bedtime
+          const body = await readBody(req), one = automation.scene(decodeURIComponent(m[1])), pair = one && automation.offScene(one);
+          if (!security.allowed(req) && security.touchesInternet(registry, [].concat(one ? one.actions : [], pair ? pair.actions : []))) return send(res, 403, lockedAnswer);
+          automation.saveSceneTimes(decodeURIComponent(m[1]), body);
+          return send(res, 200, { ok: true });
+        }
         if (m[2] === 'delete' && !security.allowed(req) && security.touchesInternet(registry, security.sceneSteps(automation, decodeURIComponent(m[1])))) return send(res, 403, lockedAnswer);
         if (m[2] === 'delete') { automation.deleteScene(decodeURIComponent(m[1])); return send(res, 200, { ok: true }); }
         // A scene that switches someone's internet needs the PIN, like the internet tile itself.
-        const sc = automation.list().scenes.find((x) => x.id === decodeURIComponent(m[1]));
+        let sc = automation.list().scenes.find((x) => x.id === decodeURIComponent(m[1]));
+        const off = m[2] === 'off' && sc ? automation.offScene(sc) : null;
+        if (off) sc = off;
         const netStep = sc && sc.actions.some((st) => security.internetLocked(registry.get(st.deviceId), st.action, st.value));
         if (netStep && !security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true, why: 'internet' });
-        return send(res, 200, Object.assign(await automation.runScene(decodeURIComponent(m[1]), 'dashboard'), { ok: true }));
+        return send(res, 200, Object.assign(await (m[2] === 'off' ? automation.sceneOff(decodeURIComponent(m[1]), 'dashboard') : automation.runScene(decodeURIComponent(m[1]), 'dashboard')), { ok: true }));
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
     // A schedule that switches someone's internet is part of the kids' internet setup: it needs the PIN to add,

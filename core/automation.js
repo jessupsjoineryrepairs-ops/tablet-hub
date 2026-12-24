@@ -16,7 +16,7 @@ function data() {
   db.automation.schedules = db.automation.schedules || [];
   return db.automation;
 }
-const RETRY_MS = 30 * 60000, CATCH_UP_MS = 12 * 3600000, AGAIN_MS = Number(process.env.HUB_SCENE_AGAIN_MS) || 2500;
+const RETRY_MS = 30 * 60000, CATCH_UP_MS = 12 * 3600000, OFF_KINDS = ['light', 'plug', 'fan', 'climate'], AGAIN_MS = Number(process.env.HUB_SCENE_AGAIN_MS) || 2500;
 const newId = () => crypto.randomBytes(4).toString('hex');
 const pad = (n) => String(n).padStart(2, '0');
 const hhmm = (d) => pad(d.getHours()) + ':' + pad(d.getMinutes());
@@ -89,7 +89,7 @@ class Automation extends EventEmitter {
     const scene = this.scene(id);
     if (!scene) throw new Error('No such scene');
     a.scenes = a.scenes.filter((x) => x.id !== scene.id);
-    a.schedules = a.schedules.filter((x) => x.sceneId !== scene.id);
+    a.schedules = a.schedules.filter((x) => x.sceneId !== scene.id && x.offOf !== scene.id);
     this._changed();
     return scene;
   }
@@ -99,6 +99,66 @@ class Automation extends EventEmitter {
     const scene = this.scene(id);
     if (!scene) throw new Error('No such scene');
     scene.home = !!show;
+    this._changed();
+    return scene;
+  }
+
+  // Switching a scene off: the scene called "… off" when there is one, else its lights, plugs, fans and heat pumps that it switches on.
+  // Never the internet, alarms, TVs or speakers.
+  offScene(scene) { const n = scene.name.toLowerCase() + ' off'; return data().scenes.find((x) => x.name.toLowerCase() === n) || null; }
+  offSteps(scene) {
+    const ids = [];
+    for (const st of scene.actions) {
+      const d = this.registry.get(st.deviceId);
+      if (!d || OFF_KINDS.indexOf(d.kind) < 0 || (st.action === 'power' && !st.value) || (st.action === 'climate' && st.value && st.value.on === false)) continue;
+      if (ids.indexOf(d.id) < 0) ids.push(d.id);
+    }
+    return ids.map((deviceId) => ({ deviceId, action: 'power', value: false }));
+  }
+  async sceneOff(id, source) {
+    const scene = this.scene(id);
+    if (!scene) throw new Error('No such scene');
+    const off = this.offScene(scene);
+    if (off) return this.runScene(off.id, source);
+    const steps = this.offSteps(scene), failed = [];
+    if (!steps.length) throw new Error('There is nothing in this scene to switch off');
+    await Promise.all(steps.map((st) => this.registry.action(st.deviceId, st.action, st.value).catch((e) => failed.push({ device: (this.registry.get(st.deviceId) || {}).name || st.deviceId, error: e.message }))));
+    this._mark(scene, false);
+    return { ok: !failed.length, scene: scene.name + ' off', failed, notes: [] };
+  }
+  // Which scenes are on, for the On and Off buttons: until it's switched off, or another scene sets the same devices.
+  _mark(scene, on) {
+    const uses = new Set(scene.actions.map((x) => x.deviceId));
+    let changed = false;
+    for (const s of data().scenes) {
+      const now = s === scene ? on && !!(this.offScene(s) || this.offSteps(s).length) : !!s.on && !s.actions.some((x) => uses.has(x.deviceId));
+      if (!!s.on !== now) { changed = true; if (now) s.on = true; else delete s.on; }
+    }
+    if (changed) this._changed();
+  }
+
+  // The times a scene goes on and off by itself: { name, on: '18:00' or '', off, days }. They are ordinary schedules underneath.
+  sceneSchedules(scene) {
+    const all = data().schedules, off = this.offScene(scene);
+    return { on: all.find((x) => x.sceneId === scene.id) || null, off: all.find((x) => (off && x.sceneId === off.id) || x.offOf === scene.id) || null };
+  }
+  saveSceneTimes(id, t) {
+    const scene = this.scene(id);
+    if (!scene) throw new Error('No such scene');
+    const on = t.on ? cleanTime(t.on) : '', off = t.off ? cleanTime(t.off) : '', name = t.name === undefined ? scene.name : cleanName(t.name, 'scene');
+    const pair = this.offScene(scene), was = this.sceneSchedules(scene), steps = pair ? null : this.offSteps(scene);
+    if (data().scenes.some((x) => x !== scene && x.name.toLowerCase() === name.toLowerCase())) throw new Error('There is already a scene called ' + name);
+    if (off && !pair && !steps.length) throw new Error('There is nothing in this scene to switch off');
+    const days = Array.isArray(t.days) ? t.days.map(Number) : [];
+    // Off after midnight belongs to the evening before: on at 6 pm on Friday, off at 1 am on Saturday.
+    const offDays = on && off && off <= on ? days.map((d) => (d + 1) % 7) : days;
+    if (name !== scene.name) { if (pair) pair.name = (name + ' off').slice(0, 40); scene.name = name; }
+    const put = (old, time, dd, what) => {
+      if (time) this.saveSchedule(Object.assign({ id: old && old.id, name: (name + ' ' + what).slice(0, 40), time, days: dd }, what === 'on' ? { sceneId: scene.id } : pair ? { sceneId: pair.id } : { steps, offOf: scene.id }));
+      else if (old && old.enabled) this.setScheduleEnabled(old.id, false);
+    };
+    put(was.on, on, days, 'on');
+    put(was.off, off, offDays, 'off');
     this._changed();
     return scene;
   }
@@ -153,6 +213,9 @@ class Automation extends EventEmitter {
     // What the lights said, for Settings → Scenes and schedules.
     const said = failed.map((x) => x.device + ': ' + x.error).concat(notes.map((x) => x.device + ': ' + x.note)).join(' · ').slice(0, 400);
     if ((scene.said || '') !== said) { if (said) scene.said = said; else delete scene.said; this._changed(); }
+    this._mark(scene, true);
+    const main = data().scenes.find((x) => this.offScene(x) === scene);
+    if (main) this._mark(main, false);
     console.log('[scene] ' + scene.name + (source ? ' (' + source + ')' : '') + (failed.length ? ' — ' + failed.length + ' failed' : ''));
     return { ok: failed.length === 0, scene: scene.name, failed, notes };
   }
@@ -178,6 +241,7 @@ class Automation extends EventEmitter {
     if (!sch) { sch = { id: newId(), created: Date.now() }; a.schedules.push(sch); }
     // armedAt: don't run for a time that had already passed when it was saved.
     Object.assign(sch, { name, time, days, sceneId, step, steps, enabled: s.enabled !== false, armedAt: Date.now() });
+    if (s.offOf && steps && this.scene(s.offOf)) sch.offOf = this.scene(s.offOf).id; else delete sch.offOf;
     delete sch.retry;
     this._changed();
     return sch;
@@ -273,7 +337,8 @@ class Automation extends EventEmitter {
     if (!s.days.length) s.enabled = false;
     let result;
     try {
-      if (s.steps && s.steps.length) {
+      if (s.offOf && this.scene(s.offOf)) result = await this.sceneOff(s.offOf, 'schedule ' + s.name); // as the scene is now, not as it was when the time was set
+      else if (s.steps && s.steps.length) {
         const failed = [];
         for (const st of s.steps) { try { await this.registry.action(st.deviceId, st.action, st.value); } catch (e) { failed.push({ error: e.message }); } }
         result = { ok: !failed.length, failed };
