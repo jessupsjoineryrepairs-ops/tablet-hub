@@ -14,6 +14,7 @@ class Registry extends EventEmitter {
     this.adapters = adapters; // name -> adapter module
     this.devices = new Map(); // id -> device
     this.busy = new Set();
+    this.running = new Map(); // id -> promise: that read has finished
     // Restore devices we've seen before so the dashboard is filled straight away.
     const saved = store.load().devices;
     for (const id of Object.keys(saved)) {
@@ -212,7 +213,8 @@ class Registry extends EventEmitter {
 
   async refresh(dev, force) {
     const adapter = this.adapters[dev.adapter];
-    if (!adapter || !adapter.refresh || this.busy.has(dev.id)) return;
+    if (!adapter || !adapter.refresh) return;
+    if (this.busy.has(dev.id)) return force && adapter.waits ? this.running.get(dev.id) : undefined;
     // Cloud accounts (eero, Arlo) are checked less often.
     if (adapter.minRefreshMs && !force && Date.now() - (dev._refreshedAt || 0) < adapter.minRefreshMs) return;
     dev._refreshedAt = Date.now();
@@ -224,6 +226,7 @@ class Registry extends EventEmitter {
       if (!adapter.refreshWhileUnpaired && !stillLoggedIn && !canSignIn) return;
     }
     this.busy.add(dev.id);
+    let done; this.running.set(dev.id, new Promise((r) => { done = r; }));
     const before = JSON.stringify([dev.state, dev.online, dev.needs, dev.error, dev.name]);
     const oldDefault = dev.defaultName;
     try {
@@ -252,7 +255,7 @@ class Registry extends EventEmitter {
         dev._noReplyT = setTimeout(() => this.refresh(dev, true).catch(() => null), 2500); if (dev._noReplyT.unref) dev._noReplyT.unref();
       } else { dev.online = false; dev.error = error; }
     } finally {
-      this.busy.delete(dev.id);
+      this.busy.delete(dev.id); this.running.delete(dev.id); done();
     }
     // A lamp reads back in-between values while it fades (or its old value just after a command). For a few seconds after a
     // brightness was set, keep showing what was asked for, and remember what the lamp really said.

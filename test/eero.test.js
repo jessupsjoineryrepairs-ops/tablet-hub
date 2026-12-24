@@ -1,0 +1,65 @@
+'use strict';
+// eero is read again every so often, and one read takes seconds. What is switched meanwhile, here or in the eero app, must win from what that read still says.
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs'), os = require('os'), path = require('path');
+process.env.HUB_EERO_GONE_MS = '1';
+process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-eero-'));
+const net = require('../core/net'), store = require('../core/store');
+const N = '/2.2/networks/7', mac = (n) => 'aa:00:00:00:00:0' + n, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// A small eero in memory. hold: a promise the answers to reads wait for, after the answer was made up (so it is old by then).
+const cloud = { black: [], paused: {}, profile: { url: N + '/profiles/1', name: 'Kids', paused: false, devices: [1, 2].map((n) => ({ url: N + '/devices/' + n, mac: mac(n) })) }, hold: null, reads: 0 };
+net.request = async (method, url, opts) => {
+  const p = url.replace(/^https?:\/\/[^/]+/, ''), out = (data) => ({ status: 200, body: JSON.stringify({ meta: {}, data }) });
+  const devs = [1, 2, 3].filter((n) => !cloud.black.includes(mac(n)) && !(cloud.away && n < 3)).map((n) => ({ url: N + '/devices/' + n, mac: mac(n), hostname: 'Kid-' + n, connected: true, ip: '10.9.9.' + n, paused: !!cloud.paused[n] }));
+  let r = out({});
+  if (p === '/2.2/account') r = out({ networks: { data: [{ url: N }] } });
+  else if (p === N) r = out({ name: 'Home' });
+  else if (p === N + '/devices') { cloud.reads++; r = out(devs); }
+  else if (p === N + '/profiles') r = out([cloud.profile]);
+  else if (p === N + '/blacklist' && method === 'GET') r = out(cloud.black.map((m) => ({ mac: m })));
+  else if (p === N + '/blacklist') cloud.black.push(new URLSearchParams(opts.body).get('mac'));
+  else if (method === 'DELETE' && p.startsWith(N + '/blacklist/')) cloud.black = cloud.black.filter((m) => m !== p.split('/').pop());
+  else if (method === 'PUT' && p === cloud.profile.url) { if ('paused' in opts.body) cloud.profile.paused = opts.body.paused; }
+  else if (method === 'PUT') { const n = p.slice(-1); if ('paused' in opts.body) cloud.paused[n] = opts.body.paused; }
+  if (method === 'GET' && p === N + '/blacklist' && cloud.hold) await cloud.hold; // the last thing it reads
+  return r;
+};
+const eero = require('../adapters/eero'), { Registry } = require('../core/registry');
+const e = store.load().eero = { token: 't', groups: [{ id: 'p1', name: 'Kids', macs: [mac(1), mac(2)], profileUrl: cloud.profile.url }], sync: true };
+const reg = new Registry({ eero });
+reg.upsert({ id: 'eero-account', adapter: 'eero', kind: 'bridge', name: 'eero', caps: [], config: {}, state: {} });
+const bridge = () => reg.get('eero-account'), kids = () => reg.get('eerogroup-p1');
+const look = () => reg.refresh(bridge(), true);
+const shown = () => [kids().state.on, bridge().state.clients.filter((c) => c.paused || c.blockedOther).length, cloud.black.length, cloud.profile.paused];
+// Starts a read whose answers are held up until let go.
+function slowRead() { let go; const h = new Promise((r) => { go = r; }); cloud.hold = h; const done = look(); return { free: () => { cloud.hold = null; }, go: () => { go(); return done; } }; }
+
+for (const sync of [true, false]) test('switched while eero is being read: the switch counts' + (sync ? '' : ' (groups of the hub alone)'), async () => {
+  e.sync = sync; const g = e.groups[0]; if (sync) g.profileUrl = cloud.profile.url; else { delete g.profileUrl; delete g.paused; }
+  await look(); assert.deepStrictEqual(shown(), [true, 0, 0, false]);
+  // Blocking during a read that still says "not blocked".
+  let r = slowRead(); await wait(30); r.free();
+  let act = reg.action(kids().id, 'power', false); await wait(400); await r.go(); await act; await look();
+  assert.deepStrictEqual(shown(), [false, 2, 2, sync]);
+  // Unblocking during a read that still says "blocked": eero lets them go, and so does the hub.
+  r = slowRead(); await wait(30); r.free();
+  act = reg.action(kids().id, 'power', true); await wait(400); await r.go(); await act;
+  assert.deepStrictEqual(shown(), [true, 0, 0, false], 'at once, not at the next look');
+});
+
+for (const sync of [true, false]) test('let in by hand in the eero app: the hub follows and doesn\'t block again' + (sync ? '' : ' (groups of the hub alone)'), async () => {
+  e.sync = sync; const g = e.groups[0]; if (sync) g.profileUrl = cloud.profile.url; else { delete g.profileUrl; delete g.paused; }
+  await look(); await reg.action(kids().id, 'power', false); assert.deepStrictEqual(shown(), [false, 2, 2, sync]);
+  // eero saying nothing is blocked, without having the devices back either, is no sign of that.
+  const was = cloud.black; cloud.black = []; cloud.away = true; for (let i = 0; i < 3; i++) { await look(); await wait(5); } cloud.away = false;
+  assert.strictEqual(kids().state.on, false, 'still blocked');
+  cloud.black = was; await look();
+  cloud.black = [mac(2)]; await look(); await wait(5); await look(); await look();
+  assert.deepStrictEqual([kids().state.on, cloud.black], [!sync, [mac(2)]], 'one let in: it isn\'t blocked again (a Profile stays paused until everyone is)');
+  cloud.black = []; await look(); await wait(5); await look(); await look();
+  assert.deepStrictEqual([shown(), Object.values(cloud.paused).some(Boolean)], [[true, 0, 0, false], false], 'everyone let in: the group is unblocked');
+  await reg.action(kids().id, 'power', false); assert.deepStrictEqual(shown(), [false, 2, 2, sync], 'and can be blocked again'); await reg.action(kids().id, 'power', true);
+  assert.deepStrictEqual(shown(), [true, 0, 0, false]);
+});
