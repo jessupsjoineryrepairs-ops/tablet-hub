@@ -1588,7 +1588,7 @@ body.night .tabs, .tabs { background: var(--tabbar); }
 /* Internet page: bigger groups and devices, easy to tap */
 .net-room .netwrap h3 { font-size: 28px; margin-top: 22px; }
 .net-room .netcat > h4 { padding: 16px 4px; font-size: 24px; } .net-room .netcat > h4 span { font-size: 18px; }
-.net-room .netclients { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 8px 22px; }
+.net-room .netclients { grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 8px 22px; }
 .net-room .netc { padding: 12px 0; gap: 14px; } .net-room .netc b { font-size: 21px; } .net-room .netc small { font-size: 15px; }
 .net-room .netc .btn { padding: 14px 22px; font-size: 18px; min-width: 110px; border-radius: 14px; }
 .net-room .drow { min-height: 104px; } .net-room .drow .nm b { font-size: 25px; } .net-room .drow .nm small { font-size: 16px; }
@@ -2098,7 +2098,12 @@ body.cam-open > .pages *, body.cam-open > .bg-photo * { animation-play-state: pa
 .net-room .netcat > h4 { display: flex; align-items: center; } .net-room .netcat > h4 .btn { margin-left: auto; padding: 8px 14px; min-width: 0; font-size: 14px; }
 .net-all { width: 100%; margin: 4px 0 10px; }
 .netcat { scroll-margin-top: 76px; }
+/* The headings (Phones, TVs, Cameras…) stand out from the devices under them: a violet band across the top of each card. */
+.net-room .netcat { --np: 18px; padding: 0 var(--np) 4px; }
+.net-room .netcat > h4 { margin: 0 calc(-1 * var(--np)) 4px; padding: 11px var(--np); font-size: 24px; border-radius: 21px 21px 0 0; background: linear-gradient(90deg, rgba(124,108,255,.72), rgba(91,180,236,.26)); border-bottom: 1px solid rgba(185,176,255,.5); }
+.net-room .netcat:not(.wide) .netc:first-child { border-top: 0; } .net-room .netcat > h4 b { font-weight: 800; color: #fff; letter-spacing: .2px; } .net-room .netcat > h4 span { opacity: 1; color: #e3deff; }
 @media (min-width: 900px) {
+  .net-room .netcat { --np: 14px; } .net-room .netcat > h4 { padding: 8px var(--np); font-size: 21px; border-radius: 15px 15px 0 0; } .net-room .netcat > h4 span { font-size: 14px; }
   .net-room .rh-title { float: left; font-size: 40px; margin: 0 20px 0 0; letter-spacing: -1px; line-height: 1.1; } .net-room .stat-chips { margin: 4px 0 12px; } .net-room .rs-main .dtable { clear: both; }
   .net-room .rh-top { float: left; margin: 0 18px 0 0; }
 }
@@ -2108,6 +2113,7 @@ body.cam-open > .pages *, body.cam-open > .bg-photo * { animation-play-state: pa
   .net-room .netcat.wide .netclients { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 24px; }
 }
 @media (max-width: 700px) { .room-stage { margin-left: -14px; margin-right: -14px; padding-left: 14px; padding-right: 14px; } } /* was a little wider than the phone */
+@media (max-width: 1000px) { .net-room .rs-main { width: 100%; min-width: 0; } } /* a long line made the cards run up to the right edge */
 
 /* The orb is there the moment her name is heard: no slow slide in. */
 .voice-pill.listen { animation-duration: .08s; }
