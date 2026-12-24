@@ -26,6 +26,8 @@ test('a TV on its own, with a stick in it, and cast to', () => {
   assert.strictEqual(now([lg({ nowPlaying: 'Netflix', paused: true })])[0].playing, false);
   assert.strictEqual(now([lg({ nowPlaying: null })])[0].title, 'On');
   assert.deepStrictEqual(now([lg({ on: false })]), []);
+  const g8 = (nowPlaying) => now([dev('g8', 'samsungtv', 'tv', 'Study', { on: true, nowPlaying }, { name: 'Odyssey OLED G8' })]);
+  assert.deepStrictEqual(g8(null), [], 'a computer screen that only says it is on'); assert.strictEqual(g8('Netflix')[0].title, 'Netflix');
   let l = now([lg({ nowPlaying: 'HDMI 1', input: true }), stick({ nowPlaying: 'Netflix – The Crown', playing: true })]);
   assert.strictEqual(l.length, 1, 'one TV, one card'); o = l[0];
   assert.deepStrictEqual([o.title, o.sub, o.playing, o.pp.id, o.vol.id, o.where], ['The Crown', 'Netflix', true, 'stick', 'tv', 'tv']);
