@@ -92,6 +92,8 @@ while true; do
   # a restart never shows "can't be reached". An older version without it (after a roll back) listens on the public port itself.
   if [ -f "$DIR/tools/front.js" ] && grep -q PUBLIC_PORT "$DIR/server.js" 2>/dev/null; then
     MODE=front; PORT="$INNER"
+    # The front door itself came with an update: start the new one (the loop below does that).
+    if [ -n "$FRONT" ] && [ "$(cksum < "$DIR/tools/front.js" 2>/dev/null)" != "$FRONT_SUM" ]; then stop_front; FRONT=""; fi
   else
     MODE=plain; PORT="$PUBLIC"; stop_front; FRONT=""
   fi
@@ -115,6 +117,7 @@ while true; do
     sleep 1
     # Keep the front door up: start it, and start it again if it ever stops.
     if [ "$MODE" = "front" ] && { [ -z "$FRONT" ] || ! kill -0 "$FRONT" 2>/dev/null; }; then
+      FRONT_SUM="$(cksum < "$DIR/tools/front.js" 2>/dev/null)"
       HUB_FRONT_PORT="$PUBLIC" HUB_PORT="$INNER" node "$DIR/tools/front.js" >> "$LOG" 2>&1 &
       FRONT=$!
     fi

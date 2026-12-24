@@ -7,7 +7,8 @@
 // restarts by itself if the camera drops it.
 //
 // Where the video comes from is up to each adapter: adapter.liveSource(dev, quality) returns
-// { url } (rtsp://, rtsps:// or http://). quality is 'sub' (small, for the camera wall) or 'main'.
+// { url } (rtsp://, rtsps:// or http://). quality is 'sub' (small, for the camera wall) or 'main'. A cloud camera (Arlo) has one picture only: asking
+// it for a second one while it plays makes both stutter, so everything that shows it shares one stream.
 
 const { spawn } = require('child_process');
 const EventEmitter = require('events');
@@ -25,7 +26,7 @@ const maxStreams = (totalMB) => (totalMB > 3500 ? 8 : 3);
 const MAX_STREAMS = Number(process.env.HUB_LIVE_MAX) || maxStreams(require('os').totalmem() / 1048576);
 const LOW_MEM_MB = Number(process.env.HUB_LIVE_LOW_MEM_MB) || 320;
 function freeMemMB() { try { const m = /MemAvailable:\s+(\d+) kB/.exec(require('fs').readFileSync('/proc/meminfo', 'utf8')); return m ? Math.round(Number(m[1]) / 1024) : null; } catch (e) { return null; } }
-const READY_WAIT_MS = 20000;
+const READY_WAIT_MS = 20000, RECENT_MS = 25000;
 const ASK_MS = Number(process.env.HUB_LIVE_ASK_MS) || 25000; // the longest a camera's own service gets to hand over an address
 const NOTHING_MS = Number(process.env.HUB_LIVE_NOTHING_MS) || 0; // for the tests
 
@@ -106,15 +107,19 @@ class Live extends EventEmitter {
     const out = {};
     for (const s of this.streams.values()) {
       out[s.devId] = out[s.devId] || {};
+      const cloud = ((this.registry.get(s.devId) || {}).info || {}).cloud;
       out[s.devId][s.quality] = { state: s.state, error: s.error, last: s.state === 'live' ? null : s.last || null, step: s.state === 'starting' ? s.step || null : null, codec: s.codec || null, heavy: !!s.transcode };
+      if (cloud) out[s.devId].main = out[s.devId].sub;
     }
     return out;
   }
   _changed() { this.emit('change', this.view()); }
+  _q(devId, quality) { const d = this.registry.get(devId); return quality === 'main' && !(d && d.info && d.info.cloud) ? 'main' : 'sub'; }
+  _get(devId, quality) { return this.streams.get(safe(devId) + '/' + this._q(devId, quality)); }
 
   // What is going on with one camera, asked for by a screen that has been waiting a while.
   status(devId, quality) {
-    const s = this.streams.get(safe(devId) + '/' + (quality === 'main' ? 'main' : 'sub'));
+    const s = this._get(devId, quality);
     return Object.assign({ playing: this.streams.size, memory: freeMemMB() }, s ? { state: s.state, step: s.step || null, tries: (s.nothing || 0) + 1, seconds: Math.round((Date.now() - (s.at || Date.now())) / 1000), last: s.error || s.last || null } : { state: 'none' });
   }
 
@@ -126,7 +131,7 @@ class Live extends EventEmitter {
 
   // Start (or keep alive) a stream; resolves when its playlist exists.
   async ensure(devId, quality) {
-    quality = quality === 'main' ? 'main' : 'sub';
+    quality = this._q(devId, quality);
     const dev = this.registry.get(devId);
     if (!this.canPlay(dev)) throw new Error('This camera can\'t show live video here');
     const key = safe(devId) + '/' + quality;
@@ -172,7 +177,7 @@ class Live extends EventEmitter {
 
   // Keep a stream alive while its pieces are being fetched.
   touch(devId, quality) {
-    const s = this.streams.get(safe(devId) + '/' + (quality === 'main' ? 'main' : 'sub'));
+    const s = this._get(devId, quality);
     if (s) s.seen = Date.now();
     return s;
   }
@@ -232,8 +237,12 @@ class Live extends EventEmitter {
     if (!this.streams.has(s.key) || s.stopped) return;
     s.step = 'waiting';
     this._changed();
-    try { fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true }); } catch (e) { return this._failed(s, 'The tablet could not save the video: ' + e.message); }
-    s.keys = {};
+    // It was playing a moment ago (Arlo ends each stream after a few minutes): go on in the same playlist, so the screens carry on where they were.
+    const list = path.join(s.dir, 'index.m3u8'), goOn = this._recent(s), had = goOn ? fs.statSync(list).mtimeMs : 0;
+    if (!goOn) {
+      try { fs.rmSync(s.dir, { recursive: true, force: true }); fs.mkdirSync(s.dir, { recursive: true }); } catch (e) { return this._failed(s, 'The tablet could not save the video: ' + e.message); }
+      s.keys = {};
+    }
     const isRtsp = /^rtsps?:/i.test(src.url);
     const args = ['-hide_banner', '-loglevel', 'verbose', '-nostdin'];
     if (/^rtsps:/i.test(src.url)) {
@@ -244,14 +253,14 @@ class Live extends EventEmitter {
     }
     if (isRtsp) args.push('-rtsp_transport', 'tcp', '-timeout', '10000000', '-user_agent', 'LibVLC/3.0.18 (LIVE555 Streaming Media v2016.11.28)'); // some cloud cameras (Arlo) are fussy about who is asking
     else args.push('-re'); // a recording served over http: play it at real speed
-    if (isRtsp && !s.tries) args.push('-analyzeduration', '1500000', '-probesize', '1000000'); // start sooner; a retry looks longer
+    if (!s.tries || goOn) args.push('-analyzeduration', '1500000', '-probesize', '1000000'); // start sooner; a retry of one that never played looks longer
     args.push('-fflags', '+genpts', '-i', src.url, '-map', '0:v:0');
-    if (s.transcode) args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '1', '-vf', 'scale=-2:' + (s.quality === 'main' ? '720' : '480'), '-pix_fmt', 'yuv420p', '-g', '30');
+    if (s.transcode) args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '1', '-vf', 'scale=-2:' + (s.quality === 'main' || (dev.info && dev.info.cloud) ? '720' : '480'), '-pix_fmt', 'yuv420p', '-g', '30');
     else args.push('-c:v', 'copy');
     args.push('-an',
       // Half-second pieces, cut without waiting for the camera's next full picture (often 4 seconds away), so the first one is ready at once.
-      '-f', 'hls', '-hls_time', '0.5', '-hls_list_size', '40', '-hls_flags', 'delete_segments+omit_endlist+split_by_time',
-      '-hls_segment_filename', path.join(s.dir, 'seg%d.ts'), path.join(s.dir, 'index.m3u8'));
+      '-f', 'hls', '-hls_time', '0.5', '-hls_list_size', '40', '-hls_flags', 'delete_segments+omit_endlist+split_by_time' + (goOn ? '+append_list' : ''),
+      '-hls_segment_filename', path.join(s.dir, 'seg%d.ts'), list);
     let proc;
     try {
       proc = spawn(process.env.HUB_FFMPEG || 'ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -313,7 +322,8 @@ class Live extends EventEmitter {
     // Mark ready once the first playlist is written.
     const poll = setInterval(() => {
       if (s.stopped || s.proc !== proc) return clearInterval(poll);
-      if (fs.existsSync(path.join(s.dir, 'index.m3u8'))) {
+      let at = 0; try { at = fs.statSync(list).mtimeMs; } catch (e) { /* not there yet */ }
+      if (at && at !== had) {
         clearInterval(poll);
         s.state = 'live';
         s.wasLive = true;
@@ -333,18 +343,21 @@ class Live extends EventEmitter {
     if (/not installed|can't show/.test(message)) return; // retrying won't help
     // Try again with growing gaps while someone is still watching.
     s.tries++;
-    const wait = Math.min(30000, 1000 * Math.pow(2, Math.min(s.tries, 5)));
+    const wait = s.tries === 1 && this._recent(s) ? 200 : Math.min(30000, 1000 * Math.pow(2, Math.min(s.tries, 5)));
     clearTimeout(s.retry);
     s.retry = setTimeout(() => {
       if (!s.stopped && Date.now() - s.seen < IDLE_MS) this._start(s);
     }, wait);
   }
 
+  // Did it play until a moment ago? Then its playlist still stands while the camera is asked again.
+  _recent(s) { try { return !!s.wasLive && Date.now() - fs.statSync(path.join(s.dir, 'index.m3u8')).mtimeMs < RECENT_MS; } catch (e) { return false; } }
+
   _waitReady(s) {
     return new Promise((resolve, reject) => {
       const t0 = Date.now();
       const check = () => {
-        if (s.state === 'live') return resolve(s);
+        if (s.state === 'live' || this._recent(s)) return resolve(s);
         if (s.stopped) return reject(new Error('Stream stopped'));
         if (Date.now() - t0 > READY_WAIT_MS) return reject(new Error(s.error || 'The camera is slow to start. Trying again…'));
         if (s.state === 'error' && /not installed|can't show/.test(s.error || '')) return reject(new Error(s.error));

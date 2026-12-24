@@ -135,10 +135,10 @@ class Automation extends EventEmitter {
     if (!scene) throw new Error('No such scene');
     const off = this.offScene(scene);
     if (off) return this.runScene(off.id, source);
-    const steps = this.offSteps(scene), failed = [];
+    const steps = this.offSteps(scene);
     if (!steps.length) throw new Error('There is nothing in this scene to switch off');
     await this.show.stop(steps.map((x) => x.deviceId));
-    await Promise.all(steps.map((st) => this.registry.action(st.deviceId, st.action, st.value).catch((e) => failed.push({ device: (this.registry.get(st.deviceId) || {}).name || st.deviceId, error: e.message }))));
+    const { failed } = await this._do(steps);
     this._mark(scene, false);
     return { ok: !failed.length, scene: scene.name + ' off', failed, notes: [] };
   }
@@ -209,16 +209,12 @@ class Automation extends EventEmitter {
   }
 
   // Runs each device's steps in order; different devices at the same time.
-  async runScene(id, source) {
-    const scene = this.scene(id);
-    if (!scene) throw new Error('No such scene');
-    const byDevice = new Map();
-    for (const st of scene.actions) {
+  async _do(steps) {
+    const byDevice = new Map(), failed = [], notes = [];
+    for (const st of steps) {
       if (!byDevice.has(st.deviceId)) byDevice.set(st.deviceId, []);
       byDevice.get(st.deviceId).push(st);
     }
-    const failed = [], notes = [];
-    await this.show.stop(Array.from(byDevice.keys()));
     await Promise.all(Array.from(byDevice.entries()).map(async ([devId, list]) => {
       const d = this.registry.get(devId), name = d ? d.name : devId;
       for (const st of list) {
@@ -230,6 +226,14 @@ class Automation extends EventEmitter {
         } catch (e) { failed.push({ device: name, error: e.message }); break; }
       }
     }));
+    return { failed, notes };
+  }
+
+  async runScene(id, source) {
+    const scene = this.scene(id);
+    if (!scene) throw new Error('No such scene');
+    await this.show.stop(Array.from(new Set(scene.actions.map((x) => x.deviceId))));
+    const { failed, notes } = await this._do(scene.actions);
     // What the lights said, for Settings → Schedules.
     const said = failed.map((x) => x.device + ': ' + x.error).concat(notes.map((x) => x.device + ': ' + x.note)).join(' · ').slice(0, 400);
     if ((scene.said || '') !== said) { if (said) scene.said = said; else delete scene.said; this._changed(); }
@@ -360,8 +364,7 @@ class Automation extends EventEmitter {
     try {
       if (s.offOf && this.scene(s.offOf)) result = await this.sceneOff(s.offOf, 'schedule ' + s.name); // as the scene is now, not as it was when the time was set
       else if (s.steps && s.steps.length) {
-        const failed = [];
-        for (const st of s.steps) { try { await this.registry.action(st.deviceId, st.action, st.value); } catch (e) { failed.push({ error: e.message }); } }
+        const { failed } = await this._do(s.steps);
         result = { ok: !failed.length, failed };
       } else if (s.sceneId) result = await this.runScene(s.sceneId, 'schedule ' + s.name);
       else { await this.registry.action(s.step.deviceId, s.step.action, s.step.value); result = { ok: true, failed: [] }; }

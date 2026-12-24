@@ -25,7 +25,8 @@
   var BLK = 2048; // audio block size: small blocks notice the end of a phrase sooner
   var AGC_MAX = 40, agc = { gain: 4, peak: 0.02 }; // microphone lift: up to 40 times: the tablet microphone is very quiet
   var rested = 0, fed = 0, answered = 0, lateAt = 0; // sound the big recogniser never got; blocks given to and answered by the little one
-  var watch = null, tapFn = null;
+  var watch = null, tapFn = null, deafAt = 0;
+  function kept() { return chunks.length ? totalSamples - chunks[0].at : 0; } // how much recent sound there is, in samples
   var CLOUD_MS = 1400; // the cloud gets this long to agree that it was her name, if the tablet is sure
   var QUIET_MS = 650; // this much quiet ends a command
 
@@ -202,7 +203,9 @@
         if (testing) { testing.push(copy); return; }
         if (tapFn && tapped.length * BLK < BUFFER_SECONDS * sampleRate) tapped.push(new Float32Array(copy));
         if (tapFn) { try { tapFn(new Float32Array(copy), sampleRate); } catch (e) {} return; } // live conversation: the microphone goes to Nova instead
-        if (paused || Date.now() < muteUntil || !grammarRec) return;
+        if (paused || Date.now() < muteUntil || !grammarRec) { if (!deafAt) deafAt = lastBlockAt; return; }
+        // She has just been talking (or a chime rang): what was said before that is dealt with, and mustn't be heard again as part of what comes now.
+        if (deafAt) { if (lastBlockAt - deafAt > 1500) chunks = []; deafAt = 0; }
         // Make it very sensitive: lift quiet speech to a good level (the louder the room, the less lift). Fast to turn down, slow to turn up.
         var pk = 0, i;
         for (i = 0; i < copy.length; i++) { var a = copy[i] < 0 ? -copy[i] : copy[i]; if (a > pk) pk = a; }
@@ -479,7 +482,7 @@
     cmdBusy = true; cmdMore = 0;
     // Everything since she woke, not just the loudest bit: short scraps often come back with no words at all.
     secs = Math.min(BUFFER_SECONDS, Math.max(secs, mode === 'wake' ? (Date.now() - lastWakeAt) / 1000 + 1.5 : secs));
-    var n = Math.min(totalSamples, Math.floor(sampleRate * secs)), from = totalSamples - n, parts = [];
+    var n = Math.min(kept(), Math.floor(sampleRate * secs)), from = totalSamples - n, parts = [];
     for (var c = 0; c < chunks.length; c++) {
       var ch = chunks[c], a = Math.max(from, ch.at), b = Math.min(totalSamples, ch.at + ch.data.length);
       if (b > a) parts.push(ch.data.subarray(a - ch.at, b - ch.at));
@@ -511,7 +514,7 @@
   // Last `secs` seconds of audio as 16-bit PCM for the cloud: levelled with the loudest 0.5% of samples ignored (so one bump
   // can't leave speech too quiet), with a little silence either side (the cloud often drops a word that starts the clip).
   function clipPcm(secs) {
-    var n = Math.min(totalSamples, Math.floor(sampleRate * secs)), from = totalSamples - n, parts = [];
+    var n = Math.min(kept(), Math.floor(sampleRate * secs)), from = totalSamples - n, parts = [];
     for (var c = 0; c < chunks.length; c++) {
       var ch = chunks[c], a = Math.max(from, ch.at), b = Math.min(totalSamples, ch.at + ch.data.length);
       if (b > a) parts.push(ch.data.subarray(a - ch.at, b - ch.at));
@@ -745,7 +748,7 @@
     note('live: mic handed to Nova');
     setState('thinking');
   }
-  function tapStop() { tapFn = null; try { if (grammarRec && grammarRec.retrieveFinalResult) grammarRec.retrieveFinalResult(); if (wakeRec && wakeRec.retrieveFinalResult) wakeRec.retrieveFinalResult(); } catch (e) {} lastWakeAt = Date.now() - 800; pending = null; clearTimeout(pendingTimer); chunks = []; totalSamples = 0; mode = 'idle'; muteUntil = Date.now() + 500; setState('listening'); note('live: mic back to wake word'); }
+  function tapStop() { tapFn = null; try { if (grammarRec && grammarRec.retrieveFinalResult) grammarRec.retrieveFinalResult(); if (wakeRec && wakeRec.retrieveFinalResult) wakeRec.retrieveFinalResult(); } catch (e) {} lastWakeAt = Date.now() - 800; pending = null; clearTimeout(pendingTimer); chunks = []; deafAt = 0; mode = 'idle'; muteUntil = Date.now() + 500; setState('listening'); note('live: mic back to wake word'); }
   function expectAnswer() { mode = 'answer'; modeUntil = Date.now() + ANSWER_MS; setState('heard'); }
   // Don't listen while the tablet is talking, so it doesn't hear itself.
   function muteFor(ms) { muteUntil = Date.now() + ms; }

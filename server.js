@@ -255,9 +255,11 @@ const liteClients = new Set(); // the same for light bedroom screens (core/lite.
 const lite = require('./core/lite');
 const scanState = { running: false, progress: 0, lastScan: 0, message: '', localIp: null, subnet: null };
 
+// A phone that went to sleep or out of range stops reading: what it's owed would pile up in the hub's memory. It's let go; it connects again when it's back.
+function stuck(res) { if (res.writableLength < 2e6) return false; clients.delete(res); liteClients.delete(res); res.destroy(); return true; }
 function broadcast(event, data) {
   const msg = 'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
-  for (const res of clients) res.write(msg);
+  for (const res of clients) { if (stuck(res)) continue; res.write(msg); }
   if (!liteClients.size) return;
   const cut = lite.event(event, data);
   if (!cut) return;
@@ -265,6 +267,7 @@ function broadcast(event, data) {
   const small = 'event: ' + cut[0] + '\ndata: ' + json + '\n\n';
   const key = cut[0] + ':' + ((cut[1] && cut[1].id) || '');
   for (const res of liteClients) {
+    if (stuck(res)) continue;
     // The hub re-reads every device all the time; the old tablet only hears about it when something it shows has changed.
     if (cut[0] !== 'hello' && res.liteSent.get(key) === json) continue;
     if (cut[0] === 'device') res.liteSent.delete('remove:' + cut[1].id);
@@ -274,7 +277,7 @@ function broadcast(event, data) {
   }
 }
 registry.on('change', (dev) => { broadcast('device', registry.publicView(dev)); const tv = registry.get(registry.twinOf(dev)); if (tv) broadcast('device', registry.publicView(tv)); if (dev.adapter === 'chromecast') for (const d of registry.list()) if (d !== dev && d !== tv && d.adapter === 'chromecast') broadcast('device', registry.publicView(d)); rules.deviceChanged(dev); });
-adapters.arlo.events.on('account', () => broadcast('accounts', snapshotState().accounts));
+adapters.arlo.events.on('account', () => broadcast('accounts', accountsView()));
 rules.on('change', (l) => broadcast('rules', l));
 rules.on('ran', (r) => broadcast('ruleRan', r));
 notes.on('change', (l) => broadcast('notes', l));
@@ -440,6 +443,11 @@ function serveStatic(req, res, pathname) {
   });
 }
 
+function accountsView() {
+  return Object.values(adapters).filter((a) => a.account).map((a) => ({
+    name: a.name, label: a.label, connected: a.isConnected(), signIn: a.signInNote ? a.signInNote() : undefined, signingIn: !a.isConnected() && !!(a.canSignIn && a.canSignIn()), fields: a.loginFields, help: a.help || null,
+  }));
+}
 function snapshotState() {
   const db = store.load();
   return {
@@ -451,9 +459,7 @@ function snapshotState() {
     treeStatus: registry.tree ? registry.tree.status : null,
     twinklyOthers: adapters.twinkly.others ? adapters.twinkly.others() : [],
     brands: Object.values(adapters).filter((a) => a.name && a.label && !a.account).map((a) => ({ name: a.name, label: a.label })),
-    accounts: Object.values(adapters).filter((a) => a.account).map((a) => ({
-      name: a.name, label: a.label, connected: a.isConnected(), signIn: a.signInNote ? a.signInNote() : undefined, signingIn: !a.isConnected() && !!(a.canSignIn && a.canSignIn()), fields: a.loginFields, help: a.help || null,
-    })),
+    accounts: accountsView(),
   };
 }
 

@@ -1643,14 +1643,15 @@
     if (window.HubVoice) HubVoice.muteFor(900 + text.length * 75);
     // A natural cloud voice when a Deepgram key is saved; the tablet's built-in voice if that fails.
     if (state.voice && (state.voice.cloudVoice || state.voice.cloudKey) && speak.cloudOk !== false) {
-      if (speakAudio) { try { speakAudio.pause(); } catch (e) {} }
-      var t0 = Date.now();
+      if (speakAudio) { try { speakAudio.pause(); URL.revokeObjectURL(speakAudio.src); } catch (e) {} }
+      var t0 = Date.now(), my = speak.no = (speak.no || 0) + 1;
       fetch('/api/voice/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text, voice: voice }) })
         .then(function (r) {
           if (!r.ok) return r.json().then(function (j) { throw new Error(j.error || 'voice ' + r.status); });
           saidBy((r.headers.get('X-Voice') || 'cloud voice') + ', ready in ' + ((Date.now() - t0) / 1000).toFixed(1) + 's'); return r.blob();
         })
         .then(function (b) {
+          if (my !== speak.no) return null; // something newer is being said
           var a = new Audio(URL.createObjectURL(b));
           a.volume = Math.min(1, loud('nova'));
           speakAudio = a;
@@ -3819,8 +3820,9 @@
     video.muted = true; video.autoplay = true; video.playsInline = true;
     video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
     box.appendChild(video);
-    var hls = null, stopped = false, retry = null, recovered = false, bad = 0, pace = null, late = [], edge0 = null, freezes = 0, still = 0, frames = 0;
-    var d0 = state.devices[id], least = d0 && isBattery(d0) ? 2 : 3.5, cushion = least; // seconds of video in hand, so a Wi-Fi hiccup doesn't show
+    var hls = null, stopped = false, retry = null, recovered = 0, bad = 0, pace = null, late = [], edge0 = null, freezes = 0, still = 0, frames = 0;
+    var d0 = state.devices[id], least = d0 && isBattery(d0) ? 2 : 3.5, known = 0, began0 = Date.now(); try { known = Number(localStorage.getItem('camLate-' + id)) || 0; } catch (e) { /* private mode */ }
+    var cushion = Math.min(8, Math.max(least, known + 1.5)); // seconds of video in hand, so a Wi-Fi hiccup doesn't show; as many as this camera needed last time
     var say = function (s, msg) { if (onState) onState(s, msg); }, resting = null;
     function start() {
       if (stopped || resting) return;
@@ -3830,9 +3832,9 @@
         hls.on(window.Hls.Events.ERROR, function (ev, data) {
           if (stopped) return;
           if (!data.fatal) { if (data.details === 'fragParsingError' && ++bad > 6) rejoin(); return; }
-          if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && !recovered) { recovered = true; hls.recoverMediaError(); return; }
+          if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && Date.now() - recovered > 30000) { recovered = Date.now(); hls.recoverMediaError(); return; }
           var why = data.details || data.type || 'error';
-          hls.destroy(); hls = null;
+          lastPicture(); hls.destroy(); hls = null;
           fetch(liveUrl(id, q)).then(function (r) { return r.ok ? null : r.json(); }).catch(function () { return null; }).then(function (j) {
             say('error', (j && j.error) || ('Reconnecting… (' + why + ')'));
             retry = setTimeout(start, again || 5000);
@@ -3842,10 +3844,11 @@
         edge0 = null; late = [];
         hls.on(window.Hls.Events.LEVEL_UPDATED, function (ev, data) {
           var n = Date.now(), e = data.details && data.details.edge; if (!(e > 0)) return;
-          if (!edge0) edge0 = { t: n, e: e };
+          if (edge0 && edge0.cc !== data.details.endCC) { edge0 = null; late = []; } // the camera was asked again: that wait says nothing about its Wi-Fi
+          if (!edge0) edge0 = { t: n, e: e, cc: data.details.endCC };
           late.push({ t: n, v: (n - edge0.t) / 1000 - (e - edge0.e) });
           while (n - late[0].t > 60000) late.shift();
-          cushion = Math.min(8, Math.max(least, gap() + 1.5));
+          cushion = Math.min(8, Math.max(least, Math.max(gap(), n - began0 < 60000 ? known : 0) + 1.5));
         });
         hls.loadSource(liveUrl(id, q));
         hls.attachMedia(video);
@@ -3857,14 +3860,14 @@
     }
     function gap() { var v = late.map(function (x) { return x.v; }); return v.length ? Math.max.apply(null, v) - Math.min.apply(null, v) : 0; }
     // Begin again at a full picture near live (the playlist says where).
-    function rejoin() { bad = 0; if (hls) { hls.destroy(); hls = null; } clearTimeout(retry); retry = setTimeout(start, 50); }
+    function rejoin() { bad = 0; lastPicture(); if (hls) { hls.destroy(); hls = null; } clearTimeout(retry); retry = setTimeout(start, 50); }
     // Start straight away, then play a touch slow until there's a cushion, or a touch fast when behind. Far behind: rejoin.
     pace = setInterval(function () {
       var g = hls && !video.paused ? hls.latency : 0; if (!(g > 0)) return;
       var f = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality().totalVideoFrames : 0;
       if (f && f === frames) { if (++still === 2) freezes++; } else still = 0; frames = f;
       if (g > 15) return rejoin();
-      var r = g < cushion - 0.2 ? 0.92 : g > cushion + 2 ? 1.08 : 1; if (video.playbackRate !== r) video.playbackRate = r;
+      var r = g < cushion - 1.5 ? 0.86 : g < cushion - 0.2 ? 0.92 : g > cushion + 2 ? 1.08 : 1; if (video.playbackRate !== r) video.playbackRate = r;
     }, 500);
     video.addEventListener('playing', function () { bad = 0; say('live'); clearInterval(watch); watch = null; });
     // Don't sit on "Starting…" for ever: show the hub's own error as soon as it has one, and after a while exactly where it has got to (asked for, so it's true
@@ -3880,14 +3883,17 @@
     }, 2000);
     start();
     // Step aside for a full-size picture: let go of the tablet's video decoder, keep the last picture showing, and keep the hub's stream warm.
+    function lastPicture() {
+      try { if (video.videoWidth && !stopped) { var c = document.createElement('canvas'); c.width = Math.min(640, video.videoWidth); c.height = Math.round(c.width * video.videoHeight / video.videoWidth); c.getContext('2d').drawImage(video, 0, 0, c.width, c.height); video.poster = c.toDataURL('image/jpeg', 0.7); } } catch (e) { /* no last picture */ }
+    }
     function rest() {
       if (stopped || resting) return;
-      try { if (video.videoWidth) { var c = document.createElement('canvas'); c.width = Math.min(640, video.videoWidth); c.height = Math.round(c.width * video.videoHeight / video.videoWidth); c.getContext('2d').drawImage(video, 0, 0, c.width, c.height); video.poster = c.toDataURL('image/jpeg', 0.7); } } catch (e) { /* no last picture */ }
+      lastPicture();
       clearTimeout(retry); if (hls) { hls.destroy(); hls = null; } video.pause(); video.removeAttribute('src'); video.load();
       resting = setInterval(function () { fetch(liveUrl(id, q)).catch(function () {}); }, 5000);
     }
     function wake() { if (!resting) return; clearInterval(resting); resting = null; start(); }
-    return { rest: rest, wake: wake, video: video, stats: function () { return { freezes: freezes, gap: gap(), behind: hls && hls.latency > 0 ? hls.latency : 0, w: video.videoWidth, h: video.videoHeight }; }, stop: function () { stopped = true; clearInterval(resting); clearTimeout(retry); clearInterval(watch); clearInterval(pace); if (hls) hls.destroy(); video.removeAttribute('src'); video.load(); if (video.parentNode) video.parentNode.removeChild(video); } };
+    return { rest: rest, wake: wake, video: video, stats: function () { return { freezes: freezes, gap: gap(), behind: hls && hls.latency > 0 ? hls.latency : 0, w: video.videoWidth, h: video.videoHeight }; }, stop: function () { if (!stopped && late.length && Date.now() - began0 > 20000) try { localStorage.setItem('camLate-' + id, Math.min(6, gap()).toFixed(1)); } catch (e) { /* private mode */ } stopped = true; clearInterval(resting); clearTimeout(retry); clearInterval(watch); clearInterval(pace); if (hls) hls.destroy(); video.removeAttribute('src'); video.load(); if (video.parentNode) video.parentNode.removeChild(video); } };
   }
 
   // Arlo through Arlo's own website: Arlo blocks the hub's own login, but a real browser is let in.
@@ -6210,10 +6216,10 @@
     hidAt = 0;
   });
   function connect() {
-    var es = new EventSource('/api/events');
+    var es = new EventSource('/api/events'), openAt = 0;
     window.__hubEs = es; (window.__hubOn || []).forEach(function (x) { on(es, x[0], x[1]); }); // kept, so a new connection gets them too
     // After an update the hub restarts with new screens: reload to show them (and fetch everything again).
-    on(es, 'hello', function (h) { if (state.build && h.build && h.build !== state.build) safeReload(); else if (state.build) load(); });
+    on(es, 'hello', function (h) { if (state.build && h.build && h.build !== state.build) safeReload(); else if (state.build && Date.now() - openAt > 5000) load(); }); // (just opened: onopen has asked already)
     on(es, 'timers', function (l) { state.timers = l; renderTimers(); });
     on(es, 'timerDone', timerRang);
     on(es, 'timerSound', timerSound);
@@ -6275,7 +6281,9 @@
       if (d) { d.state = Object.assign({}, d.state, { lastMotion: m.at }); }
       if (state.page === 'cameras' && d && isBattery(d) && canLive(d)) arloGoLive(m.id, 2 * 60000);
     });
-    es.onopen = function () { load(); }; // catch up after the server restarts
+    es.onopen = function () { openAt = Date.now(); load().catch(function () {}); }; // catch up after the server restarts
+    // The browser gives up for good when the hub answers with an error (while it restarts): nothing on this screen would change any more. Connect again.
+    es.onerror = function () { if (es.readyState === 2 && es === liveEs) setTimeout(function () { if (es === liveEs) connect(); }, 3000); };
     liveEs = es;
   }
 

@@ -16,7 +16,7 @@ async function listener(sens, cloudText, cloud = true, live = true, store = {}) 
   const ctx = { window: win, location: { origin: 'http://x', host: 'x' }, console, setTimeout: (f, ms) => setTimeout(f, ms > 20 ? ms - 3 : ms), clearTimeout, // (timers may fire a moment early)
     setInterval: (f) => { h.watch = f; return 1; }, clearInterval() {}, Date, Math, JSON, Float32Array, Int16Array, Promise,
     navigator: { userAgent: 'test', mediaDevices: { getUserMedia: async (c) => { h.mics.push(c.audio.noiseSuppression); return { getTracks: () => [{ readyState: 'live', stop() {} }] }; } } }, document: { addEventListener() {} }, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } },
-    fetch: async (u, o) => (u.includes('/warm') && (h.warm = (h.warm || 0) + 1), { json: async () => { if (u.includes('cmd=1')) { h.sizes.push(o.body.byteLength / 32000); return { ok: true, text: h.said || '', tried: ['Deepgram heard nothing'] }; } if (u.includes('vocab')) return { name: 'Nova', words: ['lights'], sens, cloud, aliases: [] }; h.calls++; if (h.slow) await new Promise((r) => setTimeout(r, h.slow)); return cloudText === null ? { ok: false } : { ok: true, text: cloudText }; } }) };
+    fetch: async (u, o) => (u.includes('/warm') && (h.warm = (h.warm || 0) + 1), { json: async () => { if (u.includes('cmd=1')) { h.sizes.push(o.body.byteLength / 32000); return { ok: true, text: h.said || '', tried: ['Deepgram heard nothing'] }; } if (u.includes('vocab')) return { name: 'Nova', words: ['lights'], sens, cloud, aliases: [] }; h.calls++; if (o && o.body && o.body.byteLength) h.sent = o.body.byteLength / 32000; if (h.slow) await new Promise((r) => setTimeout(r, h.slow)); return cloudText === null ? { ok: false } : { ok: true, text: cloudText }; } }) };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'voice.js'), 'utf8'), ctx);
   await win.HubVoice.start({ onWake: (w) => { h.wakes.push(w); if (live) win.HubVoice.tapStart(() => {}, 1); }, onCommand: (t) => h.commands.push(t), onNothing: () => h.nothing++, onFalseWake: () => { h.taken = (h.taken || 0) + 1; }, onMaybe: (on) => h.maybe.push(on) });
   h.voice = win.HubVoice;
@@ -225,4 +225,18 @@ test('wake: the rest of one long sentence isn\'t a second call', async () => {
   const h = await listener(2, 'hey nova', true, false), now = Date.now;
   h.final('hey nova', 0.95); await settle(); assert.strictEqual(h.wakes.length, 1);
   try { Date.now = () => now() + 2500; h.partial('hey nova [unk]'); h.partial('hey nova [unk]'); await settle(); assert.strictEqual(h.wakes.length, 1); } finally { Date.now = now; }
+});
+
+test('wake: what was said before she spoke is not heard a second time afterwards', async () => {
+  const h = await listener(2, 'hey nova');
+  for (let i = 0; i < 16; i++) h.block(0.2);
+  h.voice.muteFor(1600); h.block(0.2); await new Promise((r) => setTimeout(r, 1700)); // she talks
+  for (let i = 0; i < 5; i++) h.block(0.2);
+  h.sent = 0; h.final('hey nova', 0.99); await settle();
+  assert.ok(h.sent > 0.6 && h.sent < 1.6, 'only the new sound goes: ' + h.sent);
+  const g = await listener(2, 'hey nova'); // a chime of a moment changes nothing
+  for (let i = 0; i < 16; i++) g.block(0.2);
+  g.voice.muteFor(300); g.block(0.2); await new Promise((r) => setTimeout(r, 400));
+  for (let i = 0; i < 5; i++) g.block(0.2);
+  g.sent = 0; g.final('hey nova', 0.99); await settle(); assert.ok(g.sent > 2.3, 'all of it: ' + g.sent);
 });

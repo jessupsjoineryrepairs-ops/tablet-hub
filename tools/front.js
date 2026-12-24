@@ -13,6 +13,7 @@ const HUB_PORT = Number(process.env.HUB_PORT || 8081);
 const HUB_HOST = '127.0.0.1';
 const HOLD_API_MS = Number(process.env.HUB_FRONT_HOLD_MS || 25000);
 const HOLD_PAGE_MS = Number(process.env.HUB_FRONT_PAGE_HOLD_MS || 5000);
+const HOLD_WS_MS = 8000;
 const MAX_BUFFER = 1024 * 1024; // bodies bigger than this are streamed straight through (no retry)
 
 const WAIT_PAGE = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
@@ -98,6 +99,33 @@ const server = http.createServer(async (req, res) => {
   if (wantsPage) { res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8', 'Retry-After': '3', 'Cache-Control': 'no-store' }); return res.end(WAIT_PAGE); }
   res.writeHead(503, { 'Content-Type': 'application/json', 'Retry-After': '3', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify({ error: 'The hub is restarting, back in a few seconds.' }));
+});
+// Nova's live voice is one open connection (a WebSocket), carried through both ways as it is. While the hub restarts it is tried again for a moment.
+server.on('upgrade', (req, socket, head) => {
+  const until = Date.now() + HOLD_WS_MS;
+  let up = null, over = false;
+  const stop = () => { over = true; if (up) up.destroy(); socket.destroy(); };
+  socket.on('error', stop); socket.on('close', stop);
+  socket.setNoDelay(true);
+  const again = () => { up = null; if (over) return; if (Date.now() >= until) return stop(); setTimeout(attempt, 400); };
+  const attempt = () => {
+    if (over) return;
+    const r = up = http.request({ host: HUB_HOST, port: HUB_PORT, method: req.method, path: req.url, headers: req.headers });
+    r.on('upgrade', (ur, us, first) => {
+      if (over) return us.destroy();
+      up = us; us.setNoDelay(true); us.on('error', stop); us.on('close', stop);
+      let text = 'HTTP/1.1 101 Switching Protocols\r\n';
+      for (let i = 0; i < ur.rawHeaders.length; i += 2) text += ur.rawHeaders[i] + ': ' + ur.rawHeaders[i + 1] + '\r\n';
+      socket.write(text + '\r\n');
+      if (first.length) socket.write(first);
+      if (head.length) us.write(head);
+      us.pipe(socket); socket.pipe(us);
+    });
+    r.on('response', (ur) => { ur.resume(); if (!over) socket.end('HTTP/1.1 ' + ur.statusCode + ' ' + ur.statusMessage + '\r\nConnection: close\r\n\r\n'); });
+    r.on('error', () => { if (up === r) again(); });
+    r.end();
+  };
+  attempt();
 });
 server.keepAliveTimeout = 65000;
 server.on('error', (e) => { console.error('[front] cannot listen on ' + FRONT_PORT + ': ' + e.message); process.exit(1); });
