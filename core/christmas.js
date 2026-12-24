@@ -30,15 +30,14 @@ function steps(d) {
   return out.map(([action, value]) => ({ deviceId: d.id, action, value }));
 }
 
-// The wall and the strips take turns: the wreaths, a light going round every circle, and falling snow, 20 minutes in all.
-function takeTurns(scene, registry) {
-  const parts = [{ name: 'Wreaths', mins: 8, effects: {} }, { name: 'Christmas Planets', mins: 4, effects: {} }, { name: 'Snowfall', mins: 8, effects: {} }];
-  for (const st of scene.actions) if (st.action === 'effect') {
-    const wall = (registry.get(st.deviceId) || {}).adapter === 'nanoleaf';
-    parts[1].effects[st.deviceId] = wall ? 'Hub Christmas Planets' : 'fx:bulbs'; parts[2].effects[st.deviceId] = wall ? 'Hub Snowfall' : 'fx:snow';
-  }
-  scene.show = { parts };
+// The wall and the strips take turns: the wreaths, a colour wrapping round every circle, falling snow, and candy canes, 26 minutes in all.
+const PARTS = [['Wreaths', 8], ['Christmas Planets', 4, 'Hub Christmas Planets', 'fx:planets'], ['Snowfall', 8, 'Hub Snowfall', 'fx:snow'], ['Candy Canes', 6, 'Hub Candy Canes', 'fx:candy']];
+function part([name, mins, wall, strip], scene, registry) {
+  const effects = {};
+  if (wall) for (const st of scene.actions) if (st.action === 'effect') effects[st.deviceId] = (registry.get(st.deviceId) || {}).adapter === 'nanoleaf' ? wall : strip;
+  return { name, mins, effects };
 }
+function takeTurns(scene, registry) { scene.show = { parts: PARTS.map((p) => part(p, scene, registry)) }; }
 
 function setUp(store, registry, automation) {
   const db = store.load();
@@ -55,12 +54,19 @@ function setUp(store, registry, automation) {
     for (const p of (glow.show || {}).parts || []) for (const id of Object.keys(p.effects || {})) if (p.effects[id] === 'Hub Christmas Bulbs') { p.effects[id] = 'Hub Christmas Planets'; p.name = 'Christmas Planets'; }
     db.settings.christmasV4 = true; store.save();
   }
+  // Candy canes as well, and strips that go with the planets. Once, too.
+  if (glow && !db.settings.christmasV5) {
+    const parts = (glow.show || {}).parts || [], has = (v) => parts.find((p) => Object.values(p.effects || {}).includes(v)), pl = has('Hub Christmas Planets');
+    if (pl) for (const id of Object.keys(pl.effects)) if (pl.effects[id] === 'fx:bulbs') pl.effects[id] = 'fx:planets';
+    if (parts.length && !has('Hub Candy Canes')) parts.push(part(PARTS[3], glow, registry));
+    db.settings.christmasV5 = true; store.save();
+  }
   if (db.settings.christmasV1) return null;
   const found = lights(db, registry.list());
   if (!found.length) return null; // looked for again at the next start
   const days = [0, 1, 2, 3, 4, 5, 6];
   const scene = automation.saveScene({ name: NAME, actions: [].concat(...found.map(steps)) });
-  takeTurns(scene, registry); db.settings.christmasV3 = db.settings.christmasV4 = true;
+  takeTurns(scene, registry); db.settings.christmasV3 = db.settings.christmasV4 = db.settings.christmasV5 = true;
   const off = automation.saveScene({ name: NAME + ' off', actions: found.map((d) => ({ deviceId: d.id, action: 'power', value: false })) });
   automation.saveSchedule({ name: NAME + ' on', time: '18:00', days, sceneId: scene.id });
   automation.saveSchedule({ name: NAME + ' off', time: '23:00', days, sceneId: off.id });

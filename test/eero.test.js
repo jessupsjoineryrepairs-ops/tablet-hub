@@ -12,14 +12,17 @@ const N = '/2.2/networks/7', mac = (n) => 'aa:00:00:00:00:0' + n, wait = (ms) =>
 const cloud = { black: [], paused: {}, profile: { url: N + '/profiles/1', name: 'Kids', paused: false, devices: [1, 2].map((n) => ({ url: N + '/devices/' + n, mac: mac(n) })) }, hold: null, reads: 0 };
 net.request = async (method, url, opts) => {
   const p = url.replace(/^https?:\/\/[^/]+/, ''), out = (data) => ({ status: 200, body: JSON.stringify({ meta: {}, data }) });
-  const devs = [1, 2, 3].filter((n) => !cloud.black.includes(mac(n)) && !(cloud.away && n < 3)).map((n) => ({ url: N + '/devices/' + n, mac: mac(n), hostname: 'Kid-' + n, connected: true, ip: '10.9.9.' + n, paused: !!cloud.paused[n] }));
+  const devs = [1, 2, 3].filter((n) => !cloud.black.includes(mac(n)) && !(cloud.away && n < 3)).map((n) => ({ url: N + '/devices/' + n, mac: mac(n), hostname: 'Kid-' + n, connected: true, ip: '10.9.9.' + n, paused: !!cloud.paused[n], blacklisted: !!(cloud.mark || {})[n] }));
+  const url1 = /^\/2\.2\/networks\/7\/blacklist\/odd-(.+)$/.exec(p);
   let r = out({});
   if (p === '/2.2/account') r = out({ networks: { data: [{ url: N }] } });
   else if (p === N) r = out({ name: 'Home' });
   else if (p === N + '/devices') { cloud.reads++; r = out(devs); }
   else if (p === N + '/profiles') r = out([cloud.profile]);
-  else if (p === N + '/blacklist' && method === 'GET') r = out(cloud.black.map((m) => ({ mac: m })));
+  else if (p === N + '/blacklist' && method === 'GET') r = out(cloud.black.map((m) => ({ mac: m, url: cloud.odd ? N + '/blacklist/odd-' + m : undefined })));
   else if (p === N + '/blacklist') cloud.black.push(new URLSearchParams(opts.body).get('mac'));
+  else if (method === 'DELETE' && url1) cloud.black = cloud.black.filter((m) => m !== url1[1]);
+  else if (method === 'DELETE' && cloud.odd) r = out({});
   else if (method === 'DELETE' && p.startsWith(N + '/blacklist/')) cloud.black = cloud.black.filter((m) => m !== p.split('/').pop());
   else if (method === 'PUT' && p === cloud.profile.url) { if ('paused' in opts.body) cloud.profile.paused = opts.body.paused; }
   else if (method === 'PUT') { const n = p.slice(-1); if ('paused' in opts.body) cloud.paused[n] = opts.body.paused; }
@@ -75,7 +78,7 @@ for (const sync of [true, false]) test('unblocking a group lets everyone in it b
 for (const sync of [true, false]) test('once after this update every group starts unblocked; not again later' + (sync ? '' : ' (groups of the hub alone)'), async () => {
   e.sync = sync; const g = e.groups[0]; if (sync) g.profileUrl = cloud.profile.url; else { delete g.profileUrl; delete g.paused; }
   await look(); await reg.action(kids().id, 'power', false); cloud.black.push(mac(3)); await look(); assert.strictEqual(cloud.black.length, 3);
-  delete e.openUp; await look();
+  delete e.openUp2; await look();
   assert.deepStrictEqual([kids().state.on, cloud.black, cloud.profile.paused, Object.values(cloud.paused).some(Boolean)], [true, [mac(3)], false, false], 'only those in a group');
   cloud.black = []; await reg.action(kids().id, 'power', false); await look(); await look(); assert.deepStrictEqual(shown(), [false, 2, 2, sync], 'blocked afterwards: that stays');
   await reg.action(kids().id, 'power', true);
@@ -88,4 +91,25 @@ test('a pause of its own that the hub doesn\'t know of is lifted with the group;
   await reg.action(kids().id, 'power', true); assert.deepStrictEqual([cloud.paused[1], cloud.paused[2]], [false, false]);
   cloud.paused[1] = true; g.each = [mac(1)]; cloud.away = true; await look(); cloud.away = false; await look();
   assert.strictEqual(cloud.paused[1], false);
+});
+
+for (const sync of [true, false]) test('eero\'s own device list still says "blocked" after an unblock: its block list counts, and the pause is lifted' + (sync ? '' : ' (groups of the hub alone)'), async () => {
+  e.sync = sync; const g = e.groups[0]; if (sync) g.profileUrl = cloud.profile.url; else { delete g.profileUrl; delete g.paused; }
+  await look(); await reg.action(kids().id, 'power', false); cloud.mark = { 1: true, 2: true }; cloud.paused[1] = cloud.paused[2] = true;
+  cloud.odd = true; // and it wants its own address for letting someone back
+  await reg.action(kids().id, 'power', true); await look();
+  assert.deepStrictEqual([shown(), Object.values(cloud.paused).some(Boolean)], [[true, 0, 0, false], false]);
+  // One phone by itself, too.
+  await reg.action('eero-account', 'pauseClient', { mac: mac(3), paused: true }); cloud.mark[3] = true; cloud.paused[3] = true;
+  await reg.action('eero-account', 'pauseClient', { mac: mac(3), paused: false }); assert.deepStrictEqual([cloud.black, cloud.paused[3], shown()[1]], [[], false, 0]);
+  cloud.mark = null; cloud.odd = false;
+});
+
+test('a step that eero refuses doesn\'t stop the rest: names changed in the eero app still arrive, and it says what went wrong', async () => {
+  e.sync = true; e.groups[0].profileUrl = cloud.profile.url; await look();
+  const real = net.request, quiet = console.error; console.error = () => {};
+  net.request = async (method, url, opts) => { if (method !== 'GET') throw new Error('eero is down'); const r = await real(method, url, opts); return /\/devices$/.test(url) ? Object.assign({}, r, { body: r.body.replace('Kid-1', 'New name') }) : r; };
+  cloud.profile.paused = true; await look(); // paused in the eero app: every device in it should be paused too, and that fails
+  assert.ok(bridge().state.clients.some((c) => c.name === 'New name')); assert.strictEqual(bridge().online, true);
+  net.request = real; console.error = quiet; cloud.profile.paused = false; await look(); await look(); assert.deepStrictEqual(shown(), [true, 0, 0, false]); assert.strictEqual(bridge().state.trouble, null);
 });

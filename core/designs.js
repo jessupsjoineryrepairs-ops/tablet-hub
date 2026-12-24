@@ -61,7 +61,7 @@ function route(all) {
 const PLANET = [[20, 90, 255], [255, 80, 10], [0, 220, 150], [170, 40, 255]], PETAL = [[255, 40, 130], [40, 120, 255], [255, 170, 0], [255, 60, 40]];
 // A petal: they open one after the other, stay a while and all close together.
 const open = (u, k) => (u < 0.85 ? Math.max(0, Math.min(1, (u - k * 0.07) / 0.08)) : (1 - u) / 0.15);
-const XMAS = [[255, 0, 0], [0, 190, 40], [255, 140, 0], [255, 210, 160]];
+const XMAS = [[255, 0, 0], [0, 190, 40], [255, 140, 0]], SNOW = [255, 255, 255], FAINT = [34, 34, 36];
 const NIGHT = [4, 8, 34], WHITE = [255, 225, 190];
 
 // One colour for each ring, with the sun going round it.
@@ -145,9 +145,16 @@ const PAINTED = {
   // These move in other ways than fading: they fall, burst, bounce, topple, chase, fill up and jump.
   bulbs: { name: 'Christmas Bulbs', about: 'Red, green and gold hopping round, no fading', how: 'Jumps', at: 0.1, move: 'random', colours: ['#ff0000', '#00be28', '#ff8c00'],
     paint: (p) => { const set = [[255, 0, 0], [0, 190, 40], [255, 140, 0]], out = []; for (let i = 0; i < 3; i++) { const c = p.role === 'candle' ? (i % 3 ? [255, 175, 85] : [255, 235, 200]) : set[(p.k + (p.role === 'link' ? p.i : p.ring) + 3 * 6 - p.spin * i) % 3]; out.push([c, 1], [c, 9]); } return out; } },
-  xplanets: { name: 'Christmas Planets', about: 'Spinning Planets in red, green, gold and white', how: 'Spins', at: 0.1, move: 'wheel', colours: ['#ff0000', '#00be28', '#ff8c00', '#ffd2a0'], paint: planets(XMAS) },
+  xplanets: { name: 'Christmas Planets', about: 'Red, green, gold and white going round, over a faint white', how: 'Spins', at: 0.1, move: 'wheel', colours: ['#ff0000', '#ffffff', '#00be28', '#ff8c00'],
+    paint: film(12, 7, (p, u) => {
+      if (p.role === 'candle') return SNOW;
+      if (p.role === 'link') return mix(FAINT, SNOW, 0.7 * Math.pow(wave(u + p.i * 0.37), 4));
+      return mix(FAINT, XMAS[p.ring % 4] || SNOW, Math.pow(wave(p.k / 6 - p.spin * u * (p.ring % 2 ? 2 : 1) + 0.25), 1.6)); // a faint white where it isn't
+    }) },
+  candy: { name: 'Candy Canes', about: 'Red and white stripes drifting slowly across', how: 'Drifts', at: 0.05, move: 'flow', colours: ['#ff0000', '#ffffff', '#ff0000', '#ffffff'],
+    paint: film(16, 16, (p, u) => (p.role === 'candle' ? XMAS[1] : mix(XMAS[0], SNOW, 0.5 + 1.3 * Math.sin(TAU * (p.x * 1.05 + p.y * 0.6 - u))))) },
   snowfall: { name: 'Snowfall', about: 'Snowflakes falling past warm windows', how: 'Falls', at: 0.42, move: 'highlight', colours: ['#02082c', '#ffffff', '#8cbeff', '#ff9628'],
-    paint: film(40, 5, (p, u, i) => {
+    paint: film(40, 8, (p, u, i) => {
       if (p.role === 'candle') return [255, 150, 40];
       const r = dice(Math.round((p.x + 1) * 4) + 5), base = p.y < -0.7 ? [70, 95, 160] : [2, 8, 44], first = Math.floor(r() * 20), fall = Math.round((1 - p.y) * 7);
       return [[255, 255, 255], [190, 215, 255], [90, 130, 220], [30, 55, 130]][Math.min(...[first, first + 17 + Math.floor(r() * 7)].map((s) => (i - s - fall + 120) % 40))] || base;

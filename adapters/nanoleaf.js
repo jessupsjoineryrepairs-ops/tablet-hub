@@ -139,7 +139,7 @@ module.exports = {
     }
   },
   refreshWhileUnpaired: false,
-  hubEffect: (v) => ({ wreaths: 'fx:noel', bulbs: 'fx:bulbs', xplanets: 'fx:bulbs', snowfall: 'fx:snow' }[(designs.byId(v) || {}).key] || null), // if it won't take the design at all, the hub plays the colours
+  hubEffect: (v) => ({ wreaths: 'fx:noel', bulbs: 'fx:bulbs', xplanets: 'fx:planets', candy: 'fx:candy', snowfall: 'fx:snow' }[(designs.byId(v) || {}).key] || null), // if it won't take the design at all, the hub plays the colours
   effectPicture: (dev, id) => { const p = dev._panels || {}; return designs.picture(id, p.list, p.turn) || designs.picture(id, MAP, 0); },
 
   async action(dev, action, value) {

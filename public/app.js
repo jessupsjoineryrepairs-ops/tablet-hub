@@ -5263,8 +5263,16 @@
     });
     return h;
   }
+  // When eero was last read, and what's wrong if it wasn't: what is shown here is only as new as that.
+  function eeroReadHtml() {
+    var b = state.devices['eero-account'], st = (b && b.state) || {}; if (!b) return '';
+    var when = st.syncedAt ? ago(st.syncedAt) : '', old = st.syncedAt && Date.now() - st.syncedAt > 5 * 60000;
+    if (b.needs) return '<div class="error">The hub has to log in to eero again: Settings → Devices.</div>';
+    if (b.error || old) return '<div class="error">The hub can\'t read eero right now' + (b.error ? ' (' + esc(b.error) + ')' : '') + '. What you see here is ' + (when ? 'from ' + esc(when) : 'old') + '.</div>';
+    return (st.trouble ? '<div class="error">eero: ' + esc(st.trouble) + '</div>' : '') + (when ? '<div class="sub">Read from eero ' + esc(when) + '</div>' : '<div class="sub">Reading eero…</div>');
+  }
   function internetTabHtml() {
-    var h = '<h3>Kids\' internet</h3>';
+    var h = '<h3>Kids\' internet</h3>' + eeroReadHtml();
     var groups = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.kind === 'internet'; });
     if (pinNeeded()) {
       h += 
