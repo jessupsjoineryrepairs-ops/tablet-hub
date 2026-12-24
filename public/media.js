@@ -58,7 +58,7 @@
       var r = {}; try { r = JSON.parse(HubApp.music()); } catch (e) {}
       if (!r.active || (r.title && !r.playing)) return;
       if (U.talking && U.talking()) return hushed(n); // that sound may be Nova
-      if (n < 2) { try { HubApp.musicKey('pause'); } catch (e) {} mem.sound = Date.now(); return hushed(n + 1); }
+      if (n < 2) { try { if (HubApp.hushMusic) HubApp.hushMusic(); else HubApp.musicKey('pause'); } catch (e) {} mem.sound = Date.now(); return hushed(n + 1); }
       mem.paused = false; mem.other = true; mem.sound = Date.now(); HubMedia.look(); U.toast('The music didn\'t stop. Try again, or pause it in Spotify.', true);
     }, 2500);
   }

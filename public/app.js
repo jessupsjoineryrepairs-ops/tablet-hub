@@ -1325,7 +1325,7 @@
     try { home = A.isHome(); } catch (e) { /* asked again next time */ }
     if (!A.music) return '<h3>Home app</h3><div class="sub">A newer Home app is ready. With it, music you play in Spotify on this tablet shows at the top of the home page, with buttons. Tap Update, and again on the Android screen.</div>' +
       '<div class="row"><button class="btn primary" data-homeapp>Update the Home app</button></div><div id="homeAppSay" class="sub"></div>';
-    if (!A.dimMusic) return '<h3>Home app</h3><div class="sub">A newer Home app is ready. With it, music on this tablet turns itself down while Nova listens and answers. Tap Update, and again on the Android screen.</div>' +
+    if (!A.dimMusic || !A.hushMusic) return '<h3>Home app</h3><div class="sub">A newer Home app is ready. With it, music on this tablet turns itself down while Nova listens and answers, and Stop always stops it. Tap Update, and again on the Android screen.</div>' +
       '<div class="row"><button class="btn primary" data-homeapp>Update the Home app</button></div><div id="homeAppSay" class="sub"></div>';
     if (home) return '';
     return '<h3>Home app</h3><div class="sub">Make the hub this tablet\'s home screen, and you don\'t need to pin it: the Home button always comes back here. Tap the button, then choose <b>Home</b> in Android\'s list. If it asks for a different screen first, look for <b>Default apps</b> → <b>Home app</b>.</div>' +
