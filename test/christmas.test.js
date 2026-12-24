@@ -28,11 +28,12 @@ test('every design is written the way the Nanoleaf reads it, for these panels an
   const ids = new Set(panels.filter((p) => p.panelId).map((p) => p.panelId));
   assert.strictEqual(new Set(D.LIST.map((d) => d.name.toLowerCase())).size, D.LIST.length);
   for (const d of D.LIST) {
-    const list = D.writes(d.id, panels, 0), last = list[list.length - 1];
+    const list = D.writes(d.id, panels, 0), last = list[list.length - 1][1];
     assert.ok(last.animType === 'plugin' && last.pluginUuid && last.palette.every((c) => c.hue >= 0 && c.hue < 360 && c.saturation <= 100 && c.brightness <= 100), d.name);
     assert.match(D.picture(d.id, panels, 0), /^<svg.*<\/svg>$/);
-    if (list.length === 2) {
-      const n = list[0].animData.split(' ').map(Number), seen = new Set(), totals = new Set();
+    list.forEach(([way, w], i) => { assert.strictEqual(w.command, /^saved/.test(way) ? 'add' : 'display'); assert.ok(way === 'live' || Array.isArray(w.palette), way); if (/(design|movement)$/.test(way)) assert.deepStrictEqual([w.version, w.hasOverlay], ['2.0', false], way); });
+    if (list.length === 9) {
+      const n = list[0][1].animData.split(' ').map(Number), seen = new Set(), totals = new Set();
       let i = 1;
       for (let p = 0; p < n[0]; p++) {
         seen.add(n[i++]); let sum = 0; const f = n[i++];
@@ -57,9 +58,16 @@ test('red and green on the wall at every moment, never one colour all over', () 
   }
 });
 
+test('painted live: what goes over the air, and it follows the design', async () => {
+  const S = require('../core/nanostream'), b = S.packet([[1001, [255, 0, 7]], [2, [0, 170, 35]]], 10);
+  assert.strictEqual(b.toString('hex'), '0002' + '03e9ff000700000a' + '000200aa2300000a');
+  assert.strictEqual(D.live('Hub Silk', panels, 0), null, 'one of Nanoleaf\'s own movements has no frames');
+  assert.strictEqual(D.live(W.NAME, panels, 0).length, 34);
+});
+
 test('the strips drift, and nothing in the glow is pale enough to look white', () => {
   const e = require('../adapters/tapo-effects').EFFECTS.noel, fx = require('../core/fx').EFFECTS.noel.make();
-  assert.ok(e.transition <= 2000 && e.spread <= 16, 'no slower than the slowest of TP-Link\'s own: slower looks stuck');
+  assert.ok(e.transition * e.spread <= 3000, 'a step of 1.5 s, 7 wide, was too slow to see on the real strips');
   assert.ok(e.sequence.every((c) => c[1] === 100));
   for (let t = 0; t < 32; t++) assert.ok(parseInt(fx(t).slice(5), 16) < 60, fx(t));
 });

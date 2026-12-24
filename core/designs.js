@@ -162,18 +162,33 @@ function moving(d, o) {
   if (m === 'flow' || m === 'wheel') opts.push(['linDirection', 'right']);
   if (m === 'highlight') opts.push(['mainColorProb', o.main || 80]);
   return { version: '2.0', animName: d.id, animType: 'plugin', colorType: 'HSB', pluginType: 'color', pluginUuid: MOVES[m].id,
-    pluginOptions: opts.map(([name, value]) => ({ name, value })), palette: d.colours.map(toHsb) };
+    pluginOptions: opts.map(([name, value]) => ({ name, value })), palette: d.colours.map((c) => Object.assign(toHsb(c), { probability: 0 })), hasOverlay: false };
 }
 
 const framesOf = (d, all) => (d.key === 'wreaths' ? all.map((p) => wreaths.frames(p)) : PAINTED[d.key] ? all.map((p) => PAINTED[d.key].paint(p, all)) : null);
-// What to send for a design, best first.
+// The ways to put a design on a Nanoleaf, best first: [name, what to send]. Models and firmwares differ in what they take, and one with 50 saved
+// effects answers a bare "400" to every new one, so: saved, then only shown (nothing is stored), and the hub painting it live ('live', core/nanostream.js).
+// Last, Nanoleaf's own movement in the same colours.
 function writes(id, positions, orientation) {
   const d = byId(id), all = roles(positions, orientation), out = [];
   if (!d || !all.length) return [];
   const f = framesOf(d, all);
-  if (f) out.push({ version: '1.0', animName: d.id, animType: 'custom', colorType: 'HSB', loop: true, palette: [], animData: [all.length].concat(...all.map((p, i) => [p.id, f[i].length].concat(...f[i].map(([c, t]) => [c[0], c[1], c[2], 0, t])))).join(' ') });
-  out.push(moving(d, MOVING[d.key] || { move: (PAINTED[d.key] || { move: 'highlight' }).move }));
+  const both = (what, w) => {
+    const plain = Object.assign({}, w, { version: '1.0' }); delete plain.hasOverlay;
+    out.push(['saved ' + what, Object.assign({ command: 'add' }, w)], ['saved ' + what + ' 1', Object.assign({ command: 'add' }, plain)]);
+    out.push(['shown ' + what, Object.assign({ command: 'display' }, w)], ['shown ' + what + ' 1', Object.assign({ command: 'display' }, plain)]);
+  };
+  if (f) {
+    both('design', { version: '2.0', animName: d.id, animType: 'custom', colorType: 'HSB', animData: [all.length].concat(...all.map((p, i) => [p.id, f[i].length].concat(...f[i].map(([c, t]) => [c[0], c[1], c[2], 0, t])))).join(' '), loop: true, palette: [], hasOverlay: false });
+    out.push(['live', { command: 'display', animType: 'extControl', extControlVersion: 'v2' }]);
+  }
+  both('movement', moving(d, MOVING[d.key] || { move: (PAINTED[d.key] || { move: 'highlight' }).move }));
   return out;
+}
+// The same design for painting live: every panel's frames.
+function live(id, positions, orientation) {
+  const d = byId(id), all = roles(positions, orientation), f = d && all.length ? framesOf(d, all) : null;
+  return f ? all.map((p, i) => ({ id: p.id, frames: f[i] })) : null;
 }
 
 const colourAt = (frames, t) => { let was = frames[frames.length - 1][0]; for (const [c, n] of frames) { if (t < n) return mix(was, c, t / n); t -= n; was = c; } return was; };
@@ -201,4 +216,4 @@ function picture(id, positions, orientation) {
   return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w.toFixed(0) + ' ' + h.toFixed(0) + '">' + all.map((p, i) => { const c = col(p, i); return '<polygon points="' + shape(p) + '" fill="' + rgbToHex(c[0], c[1], c[2]) + '" stroke="#0b0b14" stroke-width="5"/>'; }).join('') + '</svg>';
 }
 
-module.exports = { LIST, MOVES, byId, moveName, writes, picture, framesOf, colourAt, route };
+module.exports = { LIST, MOVES, byId, moveName, writes, live, picture, framesOf, colourAt, route };

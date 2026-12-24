@@ -342,6 +342,7 @@ function tapo(ip, model, type, info) {
 const panels = require('./panels');
 function nanoleaf(ip) {
   const st = devices[ip] = { type: 'nanoleaf', pairing: false, token: null, on: true, bri: 70, hue: 30, sat: 80, mode: 'effect', effect: 'Northern Lights' };
+  udpSocket(ip, 60222, (b) => { st.painted = Array.from({ length: b.readUInt16BE(0) }, (_, i) => Array.from(b.subarray(4 + i * 8, 7 + i * 8))); });
   httpDevice(ip, 16021, (req, reply, json) => {
     const p = req.url;
     if (p === '/api/v1/new' && req.method === 'POST') {
@@ -365,7 +366,12 @@ function nanoleaf(ip) {
     }
     if (m[2] === 'effects' && json.write && json.write.command === 'request') return reply(200, { animName: json.write.animName, palette: [{ hue: 120, saturation: 100, brightness: 100 }, { hue: 280, saturation: 100, brightness: 100 }] });
     if (m[2] === 'effects' && json.write && json.write.command === 'requestAll') return reply(200, { animations: [{ animName: 'Northern Lights', pluginUuid: '6970681a-20b5-4c5e-8813-bdaebc4ee4fa', pluginType: 'color', palette: [{ hue: 120, saturation: 100, brightness: 100 }, { hue: 280, saturation: 100, brightness: 100 }] }, { animName: 'Forest', pluginType: 'rhythm', palette: [{ hue: 100, saturation: 80, brightness: 90 }] }] });
-    if (m[2] === 'effects' && json.write && json.write.command === 'add') { if (st.refuse || (st.refuseCustom && json.write.animType === 'custom')) return reply(422, ''); st.added = json.write; return reply(204, ''); }
+    if (m[2] === 'effects' && json.write && json.write.command === 'add') { if (st.refuse || st.full || (st.refuseCustom && json.write.animType === 'custom')) return reply(400, ''); st.added = json.write; return reply(204, ''); }
+    // full: 50 effects are saved, so it can only show new ones. Shown ones have no name.
+    if (m[2] === 'effects' && json.write && json.write.command === 'display') {
+      if (st.refuse || (st.refuseCustom && json.write.animType === 'custom') || (st.refuseLive && json.write.animType === 'extControl')) return reply(400, '');
+      st.shown = json.write; st.mode = 'effect'; st.effect = json.write.animType === 'extControl' ? '*ExtControl*' : '*Dynamic*'; return reply(204, '');
+    }
     if (m[2] === 'effects' && !['Northern Lights', 'Forest', 'Snowfall', st.added && st.added.animName].includes(json.select)) return reply(404, '');
     if (m[2] === 'effects') { const go = () => { st.effect = json.select; st.mode = 'effect'; }; if (st.slowMs) setTimeout(go, st.slowMs); else go(); return reply(204, ''); } // slowMs: it says yes at once and changes a moment later
     reply(404, '');

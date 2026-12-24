@@ -5,7 +5,7 @@
 const net = require('../core/net');
 const { hexToRgb, rgbToHsv, hsvToRgb, rgbToHex, clamp } = require('../core/color');
 
-const designs = require('../core/designs');
+const designs = require('../core/designs'), stream = require('../core/nanostream');
 
 const PORT = 16021, SETTLE = Number(process.env.HUB_NANO_SETTLE_MS) || 600; // how long a Nanoleaf gets between being asked what it plays
 function base(dev) { return 'http://' + dev.ip + ':' + (dev.port || PORT) + '/api/v1'; }
@@ -28,7 +28,10 @@ function fromInfo(dev, info) {
   }
   if (s.colorMode === 'ct' && s.ct) st.white = require('../core/palette').white(s.ct.value);
   if (info.effects) {
-    st.effect = info.effects.select && info.effects.select !== '*Solid*' && info.effects.select !== '*Static*' ? info.effects.select : null;
+    // A design that is shown without being saved on it has no name there, only "*Dynamic*" or "*ExtControl*".
+    const shown = dev.config.shown && dev.config.shown.as === info.effects.select ? dev.config.shown.name : null;
+    if (shown) { st.color = null; delete st.white; }
+    st.effect = shown || (info.effects.select && !/^\*.*\*$/.test(info.effects.select) ? info.effects.select : null);
     st.effects = (info.effects.effectsList || []).map((n) => ({ id: n, name: n }));
     // The hub's own designs, put on the Nanoleaf when they're picked (only panels know where they hang). Marked, so they're told apart from Nanoleaf's.
     if (dev._looks) for (const e of st.effects) Object.assign(e, dev._looks[e.id]);
@@ -110,6 +113,12 @@ module.exports = {
       if (panels(info).length) dev._panels = { list: panels(info), turn: turned(info) };
       await looks(dev, info);
       dev.state = Object.assign({}, dev.state, fromInfo(dev, info));
+      const sel0 = info.effects && info.effects.select, shown = dev.config.shown;
+      if (shown && shown.as !== sel0) { dev.config.shown = null; stream.stop(dev); } // something else was picked, here or in the Nanoleaf app
+      else if (shown && shown.live) { // carry on after a restart; nothing to paint while it's off
+        if (!dev.state.on) stream.stop(dev);
+        else if (stream.playing(dev) !== shown.name) { const film = designs.live(shown.name, panels(info), turned(info)); if (film) stream.start(dev, shown.name, film); }
+      }
       // Which colours that effect uses (asked once per effect).
       const sel = info.effects && info.effects.select, fx = dev.state.effect || (sel === '*Static*' && !dev.state.color ? sel : null);
       if (!fx) { dev._palFor = null; dev.state.palette = null; } else if (dev._palFor !== fx) {
@@ -117,7 +126,7 @@ module.exports = {
         try {
           const r = await net.request('PUT', base(dev) + '/' + dev.config.token + '/effects', { body: { write: { command: 'request', animName: fx } } });
           const j = r.status === 200 ? JSON.parse(r.body) : {}, P = require('../core/palette');
-          dev.state.palette = P.ofNanoleaf(j.palette) || P.ofAnim(j.animData);
+          dev.state.palette = P.ofNanoleaf(j.palette) || P.ofAnim(j.animData) || (designs.byId(fx) || {}).colours || null;
         } catch (e) { /* the photo uses its own colours */ }
       }
       // Remember the last real effect so switching on from the hub brings it back.
@@ -147,10 +156,14 @@ module.exports = {
     const put = (path, body, timeout) => net.request('PUT', base(dev) + '/' + dev.config.token + path, { body, timeout }).then((r) => {
       if (r.status >= 300) throw Object.assign(new Error('Nanoleaf said ' + r.status), { status: r.status });
     });
+    if (action === 'color' || action === 'effect' || (action === 'power' && !value)) stream.stop(dev);
     if (action === 'power') {
       await put('/state', { on: { value: !!value } });
       const last = dev.config.lastEffect;
-      if (value && last && !(dev.state && dev.state.effect)) {
+      if (value && dev.config.shown) { // it has no name for that one: put on again
+        const name = dev.config.shown.name;
+        if (!(dev.config.shown.live && stream.playing(dev) === name)) try { await this.action(dev, 'effect', name); } catch (e) { /* it's on, at least */ }
+      } else if (value && last && !(dev.state && dev.state.effect)) {
         try { await put('/effects', { select: last }); dev.state = Object.assign({}, dev.state, { effect: last }); } catch (e) { /* effect may have been deleted */ }
       }
       return { skipRefresh: false };
@@ -166,30 +179,40 @@ module.exports = {
       if (!(dev.state && dev.state.on)) await put('/state', { on: { value: true } }); // picking an effect doesn't wake every model
       if (designs.byId(name)) {
         // Painted afresh each time, so it still fits after the panels are moved, and comes back if it was deleted in the Nanoleaf app.
-        // If the panels won't have it, Nanoleaf's own movement in the same colours.
         const info = await net.getJson(base(dev) + '/' + dev.config.token + '/');
-        const said = [];
-        let ok = false, how;
-        dev._palFor = null;
+        const said = [], before = info.effects && info.effects.select, ways = designs.writes(name, panels(info), turned(info));
+        // The way it took last time first (for a painted design never its simpler movement: that stays the last resort).
+        const painted = ways.some((w) => w[0] === 'live'), best = ways.findIndex((w) => w[0] === (painted ? dev.config.takes : dev.config.takesMove));
+        if (best > 0) ways.unshift(ways.splice(best, 1)[0]);
+        let how = null;
+        dev._palFor = null; dev.config.shown = null;
         await put('/state', { on: { value: true } });
-        for (const w of designs.writes(name, panels(info), turned(info))) {
+        for (const [way, w] of ways) {
+          const kept = w.command === 'add';
           try {
             // A painted design is a lot to store: it gets time for that. An answer that's late isn't a no: what counts is whether it plays.
-            await put('/effects', { write: Object.assign({ command: 'add' }, w) }, 10000).catch((e) => { if (e.status) throw e; });
-            for (let n = 0; n < 6 && !ok; n++) {
-              if (n % 2 === 0) await put('/effects', { select: name }).catch((e) => { if (n > 3) throw e; });
+            await put('/effects', { write: w }, 10000).catch((e) => { if (e.status) throw e; });
+            for (let n = 0; n < 6 && !how; n++) {
+              if (kept && n % 2 === 0) await put('/effects', { select: name }).catch((e) => { if (n > 3) throw e; });
               await new Promise((r) => setTimeout(r, SETTLE));
-              ok = await playing().catch(() => false);
+              if (kept) { if (await playing().catch(() => false)) how = way; continue; }
+              const as = await net.getJson(base(dev) + '/' + dev.config.token + '/').then((i) => i.effects && i.effects.select, () => null);
+              if (as && (way === 'live' || (as !== '*Solid*' && (as !== before || /^\*/.test(as))))) { how = way; dev.config.shown = { name, as, live: way === 'live' }; }
             }
-            if (!ok) throw new Error('it did not start');
-          } catch (e) { said.push((w.animType === 'custom' ? 'design' : 'movement') + ': ' + e.message); console.warn('[nanoleaf] ' + dev.name + ' would not take ' + name + ' (' + w.animType + '): ' + e.message); }
-          if (ok) { how = w.animType; break; }
+            if (!how) throw new Error('nothing happened');
+          } catch (e) { said.push(way + ' ' + (e.status || e.message)); console.warn('[nanoleaf] ' + dev.name + ' would not take ' + name + ' (' + way + '): ' + e.message); }
+          if (how) break;
         }
-        if (!ok) throw Object.assign(new Error('The Nanoleaf didn\'t take "' + designs.byId(name).name + '" (' + said.join(', ') + '). Try again in a moment.'), { refused: true });
+        const about = said.join(', ') + '; firmware ' + (info.firmwareVersion || '?') + ', ' + ((info.effects || {}).effectsList || []).length + ' effects saved';
+        if (!how) throw Object.assign(new Error('The Nanoleaf didn\'t take "' + designs.byId(name).name + '" (' + about + ')'), { refused: true });
+        if (how === 'live') stream.start(dev, name, designs.live(name, panels(info), turned(info)));
+        if (!painted) dev.config.takesMove = how; else if (!/movement/.test(how)) dev.config.takes = how;
+        console.log('[nanoleaf] ' + dev.name + ' plays ' + name + ' (' + how + (said.length ? '; not: ' + about : '') + ')');
         dev.config.lastEffect = name;
         dev.state = Object.assign({}, dev.state, { on: true, effect: name });
-        return { refreshLater: true, note: said.length && how === 'plugin' ? 'Playing a simpler version (' + said.join(', ') + ')' : undefined };
+        return { refreshLater: true, note: painted && /movement/.test(how) ? 'Playing a simpler version (' + about + ')' : undefined };
       }
+      dev.config.shown = null;
       const pick = () => put('/effects', { select: name }).catch((e) => { throw e.status === 404 || e.status === 422 ? new Error('"' + name + '" isn\'t on the Nanoleaf any more. Save it again in the Nanoleaf app.') : e; });
       await pick();
       // Only call it done when the Nanoleaf itself says that effect is playing.

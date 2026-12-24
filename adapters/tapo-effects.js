@@ -38,9 +38,9 @@ const EFFECTS = {
   neon: seq('Neon Rave', [[320, 100, 100], [180, 100, 100], [55, 100, 100], [280, 100, 100]], { transition: 450, spread: 4 }),
   candycane: seq('Candy Cane', [[0, 100, 100], [0, 0, 100], [0, 100, 100], [0, 0, 100]], { transition: 900, spread: 3, direction: 1 }),
   christmas: seq('Christmas Chase', [[0, 100, 100], [120, 100, 85], [42, 100, 100], [0, 0, 100], [120, 100, 85]], { transition: 1200, spread: 5 }),
-  // Slow and soft: red to green by way of gold. No slower or wider than TP-Link's own Aurora: at 7 seconds a step and 20 wide, a strip sat on
-  // one colour for minutes (seen on the real ones), and a pale gold looked white.
-  noel: seq('Christmas Glow', [[0, 100, 100], [28, 100, 100], [125, 100, 100], [28, 100, 100]], { transition: 1500, spread: 7 }),
+  // Soft, but plain to see: red to green by way of gold. On the real strips 1.5 seconds a step and 7 wide couldn't be seen moving at all, and at
+  // 7 seconds and 20 wide they sat on one colour (a pale gold that looked white).
+  noel: seq('Christmas Glow', [[0, 100, 100], [28, 100, 100], [125, 100, 100], [28, 100, 100]], { transition: 500, spread: 5 }),
   fire: rnd('Fire', { hue_range: [0, 32], saturation_range: [85, 100], brightness_range: [45, 100], transition: 350, fadeoff: 400 }),
   lightning: rnd('Lightning Storm', { hue_range: [200, 240], saturation_range: [0, 35], brightness_range: [8, 100], transition: 70, fadeoff: 350 }),
   sparkle: rnd('Starry Sparkle', { hue_range: [30, 60], saturation_range: [0, 40], brightness_range: [10, 100], transition: 900, fadeoff: 900 }),
@@ -51,7 +51,7 @@ const EFFECTS = {
 
 // For the screen: what it looks like in words, which way it runs, its colours, and a picture (below).
 const ABOUT = { rainbow: 'Every colour, flowing along', aurora: 'Green and violet northern lights', ocean: 'Deep blues, rolling slowly', sunset: 'Orange, pink and purple, very slow', neon: 'Quick pinks, blues and yellows',
-  candycane: 'Red and white stripes', christmas: 'Red, green, gold and white', noel: 'Red to green by way of gold, slowly', fire: 'A lively flame', lightning: 'Dark clouds and quick flashes', sparkle: 'Warm white stars',
+  candycane: 'Red and white stripes', christmas: 'Red, green, gold and white', noel: 'Red to green by way of gold, gently', fire: 'A lively flame', lightning: 'Dark clouds and quick flashes', sparkle: 'Warm white stars',
   northern: 'Soft greens and violets coming and going', comet: 'One bright tail racing along', heartbeat: 'A red pulse' };
 const moves = (e) => (e.type === 'random' ? 'Here and there' : e.direction === IN ? 'Ends to middle' : e.direction === OUT ? 'Middle to ends' : 'Flows along');
 const hexOf = (h, s, v) => { const c = hsvToRgb(((h % 360) + 360) % 360, s / 100, v / 100); return rgbToHex(c.r, c.g, c.b); };
