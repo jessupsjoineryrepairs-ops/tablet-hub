@@ -171,7 +171,7 @@ function newButKnown(dev, held, clients, ctx) {
   const e = eeroData(), calls = {}; for (const c of clients) calls[macKey(c.mac)] = c.hostname || c.display_name || '';
   const rows = Object.keys(held).length ? dev.state.clients.map((c) => Object.assign({}, c, { host: calls[c.mac] })) : [];
   for (const m of Object.keys(held)) {
-    const me = rows.find((c) => c.mac === m); if (!me || Date.now() - held[m] > 15 * 60000 || movingBack.has(m)) continue;
+    const me = rows.find((c) => c.mac === m); if (!me || Date.now() - held[m] > 15 * 60000 || movingBack.has(m) || ((e.guard || {}).again || {})[m]) continue; // again: an address from before, so nobody's new one
     const it = surelyIs(rows, me, held[m], e.groups); if (!it) continue;
     const g = e.groups.find((x) => x.macs.includes(it.mac)); movingBack.add(m);
     setTimeout(() => module.exports.action(dev, 'samePhone', { mac: m, was: it.mac }, ctx).then(() => {
@@ -553,7 +553,10 @@ function netInfo(n) {
 // otherwise walk straight past its block. Works only while a PIN is set (without one anybody could allow them); until then everything that
 // turns up is simply remembered. guard = { on, net, known: { mac: 1 }, held: { mac: when } }.
 async function guardNew(bridge, data, pause) {
-  const e = eeroData(), g = e.guard = e.guard || { on: true, known: {}, held: {} };
+  const e = eeroData(), g = e.guard = e.guard || { on: true, known: {}, held: {} }, gone = e.cleared || {};
+  // Cleared off the list (clearClients) and here again, or on eero's block list since: back in the list, and new.
+  for (const c of data.clients) { const m = macKey(c.mac); if (gone[m] && (c.connected || c.blacklisted)) { delete gone[m]; delete g.known[m]; (g.again = g.again || {})[m] = 1; } }
+  for (const m of Object.keys(g.again || {})) if (g.known[m]) delete g.again[m];
   // On eero's block list: somebody has decided about it already, so it's never "new" and never asked about.
   for (const c of data.clients) {
     const m = macKey(c.mac); if (!c.blacklisted) continue;
@@ -563,7 +566,7 @@ async function guardNew(bridge, data, pause) {
   if (!data.clients.length) return;
   const first = g.net !== bridge.config.networkId, watching = g.on && security.hasPin() && !first; // another network (or the first look): all of it is remembered
   const macs = data.clients.map((c) => macKey(c.mac));
-  const fresh = data.clients.filter((c) => macKey(c.mac) && !g.known[macKey(c.mac)] && !g.held[macKey(c.mac)]);
+  const fresh = data.clients.filter((c) => macKey(c.mac) && !g.known[macKey(c.mac)] && !g.held[macKey(c.mac)] && !gone[macKey(c.mac)]);
   // Let through in the eero app: that counts as allowed.
   for (const c of data.clients) { const m = macKey(c.mac); if (g.held[m] && !c.paused && Date.now() - g.held[m] > 3 * 60000) { delete g.held[m]; g.known[m] = 1; } }
   for (const m of Object.keys(g.quiet || {})) if (!g.held[m]) delete g.quiet[m];
@@ -756,7 +759,7 @@ module.exports = {
     dev.state = {
       moved: Object.keys(own.moved || {}), network: data.network.name,
       net: netInfo(data.network),
-      clients: dedupe(data.clients.concat(away).filter((c) => c.connected || !(own.moved || {})[macKey(c.mac)]).map((c) => {
+      clients: dedupe(data.clients.concat(away).filter((c) => c.connected || !((own.moved || {})[macKey(c.mac)] || (own.cleared || {})[macKey(c.mac)])).map((c) => {
         const mac = macKey(c.mac), custom = (eeroData().names || {})[mac], priv = isPrivate(mac);
         let name = custom || clientName(c);
         const generic = !custom && !c.nickname && !c.hostname && !c.display_name;
@@ -899,6 +902,24 @@ module.exports = {
       const g = eeroData().guard || {}; g.quiet = g.quiet || {};
       for (const m of ((value && value.macs) || []).map(macKey)) if ((g.held || {})[m]) g.quiet[m] = 1;
       dev.state = Object.assign({}, dev.state, { clients: (dev.state.clients || []).map((c) => (g.quiet[c.mac] ? Object.assign({}, c, { quiet: true }) : c)) });
+      store.save();
+      return { skipRefresh: true };
+    }
+    // { macs }: off the list, to start afresh. Only what isn't here, isn't blocked and is in no group. When one comes back it is new: blocked until it's
+    // allowed, as any new device. What it was called by hand stays with it. Needs no PIN: nothing is let through.
+    if (action === 'clearClients') {
+      const e = eeroData(), g = e.guard = e.guard || { on: true, known: {}, held: {} }, rows = (bridge.state && bridge.state.clients) || [], out = e.cleared = e.cleared || {}, off = new Set();
+      for (const m of ((value && value.macs) || []).map(macKey)) {
+        const c = rows.find((x) => x.mac === m), all = c ? [m].concat(c.others || []) : [];
+        if (!c || c.connected || c.listed || c.blockedOther || all.some((x) => always(x) || e.groups.some((y) => y.macs.includes(x)) || ((e.bl || {})[x] && !e.bl[x].back))) continue;
+        for (const x of all.concat(Object.keys(e.moved || {}).filter((y) => all.includes(e.moved[y])))) off.add(x);
+      }
+      if (!off.size) throw new Error('Nothing was cleared: they are on the Wi-Fi again, blocked, or in a group.');
+      for (const m of off) { out[m] = Date.now(); for (const k of [g.known, g.held, g.quiet, g.maybe, e.bl, e.lastAs, e.onWifi, e.moved]) if (k) delete k[m]; }
+      const stays = (x) => !off.has(x.mac);
+      e.log = (e.log || []).filter(stays);
+      dev.state = Object.assign({}, dev.state, { clients: rows.filter(stays), log: ((dev.state || {}).log || []).filter(stays), held: Object.assign({}, g.held) });
+      if (e.cache) Object.assign(e.cache, { clients: dev.state.clients, log: dev.state.log });
       store.save();
       return { skipRefresh: true };
     }

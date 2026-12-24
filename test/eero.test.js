@@ -245,3 +245,20 @@ test('one phone, one tile: doubles of the same name go, the group stays right, a
   await reg.action('eero-account', 'pauseClient', { mac: mac(3), paused: true }); await look(); assert.deepStrictEqual([cloud.black.slice().sort(), tiles().length], [[mac(1), mac(2), mac(3)], 1]);
   await reg.action('eero-account', 'pauseClient', { mac: mac(3), paused: false }); await look(); assert.deepStrictEqual([cloud.black, tiles()], [[], [mac(3)]]);
 });
+
+test('cleared phones are off the list for good, and one that comes back is new: blocked, and asked about', async () => {
+  const sec = require('../core/security'), os0 = os.networkInterfaces, had = sec.hasPin; sec.hasPin = () => true; os.networkInterfaces = () => ({ wlan0: [{ address: '10.9.9.1' }] }); // the hub is number 1
+  const rows = () => bridge().state.clients.map((c) => [c.mac, c.name, !!c.isNew]), clear = (...n) => reg.action('eero-account', 'clearClients', { macs: n.map(mac) });
+  try {
+    Object.assign(e, { sync: false, names: {}, namesWas: {}, moved: {}, bl: {}, log: [], cleared: {}, types: { [mac(1)]: 'phone', [mac(2)]: 'phone', [mac(3)]: 'phone' }, groups: [{ id: 'p1', name: 'Kids', macs: [mac(1)] }] });
+    e.guard.on = true; e.guard.held = {}; for (const n of [1, 2, 3]) e.guard.known[mac(n)] = 1;
+    cloud.black = []; cloud.paused = {}; cloud.let = null; cloud.kid = null; cloud.seen = {}; cloud.nick = {}; cloud.gone = [2, 3]; await look(); assert.strictEqual(rows().length, 3);
+    cloud.gone = [1, 2, 3]; await look(); await assert.rejects(clear(1), /Nothing was cleared/, 'in a group: stays'); cloud.gone = [2]; await look(); await assert.rejects(clear(3), /Nothing was cleared/, 'here: stays');
+    cloud.gone = [2, 3]; await look(); await clear(1, 2, 3); assert.deepStrictEqual(rows(), [[mac(1), 'Kid-1', false]], 'at once'); await look(); await look(); assert.deepStrictEqual([rows().length, cloud.paused], [1, {}], 'and it stays that way, with nothing asked');
+    // Number 3 is back.
+    cloud.gone = [2]; await look(); assert.deepStrictEqual([rows().find((r) => r[0] === mac(3)), cloud.paused[3], e.cleared[mac(3)], !!e.cleared[mac(2)]], [[mac(3), 'Kid-3', true], true, undefined, true]);
+    await reg.action('eero-account', 'pauseClient', { mac: mac(3), paused: false }); await reg.action('eero-account', 'renameClient', { mac: mac(3), name: 'Mums iPhone' }); await look();
+    assert.deepStrictEqual([rows().find((r) => r[0] === mac(3)), cloud.paused[3]], [[mac(3), 'Mums iPhone', false], false]);
+    cloud.gone = [2, 3]; await look(); cloud.gone = [2]; await look(); assert.deepStrictEqual(rows().find((r) => r[0] === mac(3)), [mac(3), 'Mums iPhone', false], 'the next visit: named and let in');
+  } finally { sec.hasPin = had; os.networkInterfaces = os0; cloud.gone = []; }
+});

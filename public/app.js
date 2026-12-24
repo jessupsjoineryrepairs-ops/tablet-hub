@@ -3322,7 +3322,7 @@
     if (k === 'yes') {
       // It stays up while the PIN is typed, and if the PIN isn't given.
       b.disabled = true; b.textContent = 'Allowing…';
-      return act('eero-account', 'pauseClient', { mac: mac, others: c.others || [], paused: false }).then(function () { newBusy[mac] = 1; toast(c.name + ' is allowed.'); heldCards(); setTimeout(function () { delete newBusy[mac]; heldCards(); }, 90000); }, function () { newKey = ''; heldCards(); });
+      return act('eero-account', 'pauseClient', { mac: mac, others: c.others || [], paused: false }).then(function () { newBusy[mac] = 1; toast(c.name + ' is allowed.'); askWhose(c); heldCards(); setTimeout(function () { delete newBusy[mac]; heldCards(); }, 90000); }, function () { newKey = ''; heldCards(); });
     }
     var macs = k === 'all' ? list.map(function (x) { return x.mac; }) : [mac];
     macs.forEach(function (m) { newBusy[m] = 1; }); heldCards(); // gone at once
@@ -3364,7 +3364,7 @@
     var cols = kinds.map(function (k, i) {
       var must = k.items.filter(function (c) { return c.isNew || isBlocked(c); }).length, few = Math.max(NET_FEW, must), long = k.items.length > few + 1;
       var full = long && (all || open[k.name]), items = long && !full ? k.items.slice(0, few) : k.items;
-      var h = '<section class="netcat' + (full ? ' wide' : '') + '" style="order:' + i + '" data-netcat="' + esc(k.name) + '"><h4>' + kindHead(k) + (full && !all ? '<button class="btn" data-net-all="' + esc(k.name) + '">Show less</button>' : '') + '</h4><div class="netclients">' + items.map(netClientHtml).join('') + '</div>' +
+      var h = '<section class="netcat' + (full ? ' wide' : '') + '" style="order:' + i + '" data-netcat="' + esc(k.name) + '"><h4>' + kindHead(k) + (!all && /^(Phones|Tablets)$/.test(k.name) && k.items.some(canClear) ? '<button class="btn" data-net-clear="' + esc(k.name) + '">Clear old ones</button>' : '') + (full && !all ? '<button class="btn" data-net-all="' + esc(k.name) + '">Show less</button>' : '') + '</h4><div class="netclients">' + items.map(netClientHtml).join('') + '</div>' +
         (long && !full ? '<button class="btn net-all" data-net-all="' + esc(k.name) + '">Show all ' + k.items.length + '</button>' : '') + '</section>';
       if (full) { wide += h; return null; }
       return { n: items.length + 1.4 + (long ? 0.9 : 0), h: h };
@@ -3453,7 +3453,7 @@
       }
       if (e.target.closest('[data-ni-block]')) {
         var bl = isBlocked(c);
-        return act('eero-account', 'pauseClient', { mac: c.mac, others: c.others || [], paused: !bl }).then(function () { toast(bl ? 'Back on.' : 'Blocked.'); redraw(); }, function () {});
+        return act('eero-account', 'pauseClient', { mac: c.mac, others: c.others || [], paused: !bl }).then(function () { toast(bl ? 'Back on.' : 'Blocked.'); redraw(); if (bl && c.isNew) askWhose(c); }, function () {});
       }
     });
     el.addEventListener('change', function (e) {
@@ -3474,6 +3474,42 @@
       (hd ? act(hd.id, 'room', room).then(function () { hd.room = room; }) : Promise.resolve()).then(function () { return act('eero-account', 'setClientRoom', { mac: c.mac, room: room }); }).then(function () { c.room = room; toast(room ? 'Moved to ' + room : 'Removed from room'); redraw(); }, function () {});
     });
     document.body.appendChild(el);
+  }
+  // Phones that came by once: off the list, to start afresh. Those without a name of their own are ticked already.
+  function canClear(c) { return !c.connected && !c.listed && !c.always && !c.blockedOther && !groupTag(c.mac); }
+  function noName(c) { return !c.renamed && !c.nickname && /^(the |my |apple )?(i ?phone|i ?pad|android|galaxy|samsung|phone|tablet|device|unknown|apple)?[ _-]*(phone|tablet|device|pro|air|max|plus|mini|ultra|\d+)*$/i.test(c.name.replace(/\s*\([0-9a-f:]{5}\)$/i, '').trim()); }
+  function clearOld(kind) {
+    var old = document.getElementById('netInfo'); if (old) old.remove();
+    var st = (state.devices['eero-account'] || {}).state || {}, el = document.createElement('div'); el.id = 'netInfo'; el.className = 'netinfo-bg';
+    var list = netClients().filter(function (c) { return typeName(c.type) === kind && canClear(c); }).sort(function (a, b) { return noName(b) - noName(a) || a.name.localeCompare(b.name); });
+    var picked = function () { return Array.prototype.map.call(el.querySelectorAll('input:checked'), function (i) { return i.value; }); };
+    var count = function () { var n = picked().length, b = el.querySelector('[data-clear-go]'); b.disabled = !n; b.textContent = n ? 'Clear ' + n : 'Clear'; };
+    el.innerHTML = '<div class="netinfo blk"><h3>Clear old ' + kind.toLowerCase() + '</h3><div class="sub">None of these is on your Wi-Fi now. Cleared, they\'re off this page. When one comes back it\'s new again' + (st.guard && state.security && state.security.pin ? ': blocked until you allow it, and then you can give it a name.' : ', and you can give it a name.') + '</div><div class="blk-list">' +
+      list.map(function (c) {
+        return '<label class="blk-row"><input type="checkbox" value="' + esc(c.mac) + '"' + (noName(c) ? ' checked' : '') + '><div><b>' + esc(c.name) + '</b><small>' + esc([c.isNew ? 'New' : '', c.lastSeen ? 'Last seen ' + new Date(c.lastSeen).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '', 'address …' + c.mac.slice(-5)].filter(Boolean).join(' · ')) + '</small></div></label>';
+      }).join('') + '</div><div class="row"><button class="btn" data-ni-close>Cancel</button><button class="btn primary" data-clear-go>Clear</button></div></div>';
+    el.addEventListener('change', count);
+    el.addEventListener('click', function (e) {
+      if (e.target === el || e.target.closest('[data-ni-close]')) return el.remove();
+      var b = e.target.closest('[data-clear-go]'), macs = picked(); if (!b || !macs.length) return;
+      b.disabled = true; b.textContent = 'Clearing…';
+      act('eero-account', 'clearClients', { macs: macs }).then(function () { el.remove(); toast(macs.length > 1 ? macs.length + ' are cleared.' : 'It is cleared.'); if (state.page === 'rooms') renderRooms(); }, count);
+    });
+    document.body.appendChild(el); count();
+  }
+  // Just allowed, and only called "iPhone": whose is it? It keeps that name from then on.
+  function askWhose(c) {
+    if (!noName(c) || !/^(phone|tablet|generic)$/.test(c.type || 'generic')) return;
+    var el = document.createElement('div'); el.className = 'netinfo-bg ask-whose';
+    el.innerHTML = '<div class="netinfo"><h3>Whose is it?</h3><div class="sub">' + esc(c.name) + ' is allowed. Give it a name, and it keeps that name from now on.</div>' +
+      '<input placeholder="Like Mums iPhone" autocomplete="off" style="width:100%;box-sizing:border-box;margin-top:12px;padding:12px;font-size:20px"><div class="row"><button class="btn" data-aw-no>Not now</button><button class="btn primary" data-aw-yes>Save</button></div></div>';
+    var inp = el.querySelector('input'), save = function () {
+      var nn = inp.value.trim(); if (!nn) return toast('Type a name first', true);
+      act('eero-account', 'renameClient', { mac: c.mac, name: nn }).then(function () { el.remove(); netClients().forEach(function (x) { if (x.mac === c.mac) x.name = nn; }); toast('It is ' + nn + ' now.'); queueRender(); }, function () {});
+    };
+    el.addEventListener('click', function (e) { if (e.target.closest('[data-aw-no]')) return el.remove(); if (e.target.closest('[data-aw-yes]')) save(); });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') save(); });
+    document.body.appendChild(el); inp.focus();
   }
   // Everything that is blocked, in one place: let back one by one or all together, and into which group.
   function blockedList() {
@@ -3632,6 +3668,7 @@
     var b;
     if ((b = e.target.closest('[data-room]'))) { state.room = b.getAttribute('data-room'); if (state.room === 'net' && state.devices['eero-account']) act('eero-account', 'sync').then(function () { if (state.room === 'net') renderRooms(); }, function () {}); $('pg-rooms').scrollTop = 0; return renderRooms(); }
     if ((b = e.target.closest('[data-netinfo]'))) return netInfoOpen(b.getAttribute('data-netinfo'));
+    var old1 = e.target.closest('[data-net-clear]'); if (old1) return clearOld(old1.getAttribute('data-net-clear'));
     var na = e.target.closest('[data-net-all]');
     if (na) {
       var nk = na.getAttribute('data-net-all'), no = state.netOpen = state.netOpen || {}; no[nk] = !no[nk]; renderRooms();
@@ -3641,7 +3678,8 @@
     var nc = e.target.closest('[data-netclient]');
     if (nc) {
       var npz = nc.getAttribute('data-paused') === '1'; nc.disabled = true;
-      act('eero-account', 'pauseClient', { mac: nc.getAttribute('data-netclient'), others: (nc.getAttribute('data-others') || '').split(',').filter(Boolean), paused: npz }).then(function () { toast(npz ? 'Blocked.' : 'Back on.'); renderRooms(); }, function () { nc.disabled = false; });
+      var isNew1 = netClients().filter(function (x) { return x.mac === nc.getAttribute('data-netclient') && x.isNew; })[0];
+      act('eero-account', 'pauseClient', { mac: nc.getAttribute('data-netclient'), others: (nc.getAttribute('data-others') || '').split(',').filter(Boolean), paused: npz }).then(function () { toast(npz ? 'Blocked.' : 'Back on.'); renderRooms(); if (isNew1 && !npz) askWhose(isNew1); }, function () { nc.disabled = false; });
       return;
     }
     if (e.target.closest('[data-room-back]')) { state.room = null; return go('home'); }

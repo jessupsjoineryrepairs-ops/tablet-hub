@@ -2204,7 +2204,7 @@ body:has(.drawer:not(.hidden)) .drawer-grip { visibility: hidden; } /* it showed
 button.schip { font-family: inherit; cursor: pointer; }
 .netinfo.blk { width: min(720px, 94vw); max-height: 88vh; display: flex; flex-direction: column; } .blk-list { overflow-y: auto; -webkit-overflow-scrolling: touch; margin: 10px 0; min-height: 0; }
 .blk-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid rgba(140,140,200,.22); } .blk-row > div { flex: 1; min-width: 0; } .blk-row b, .blk-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.blk-row small { opacity: .75; } .blk-row select { width: auto; max-width: 170px; margin: 0; } .blk-row .btn { margin: 0; flex: none; }
+label.blk-row { cursor: pointer; } label.blk-row b { color: #fff; font-size: 17px; } .blk-row input[type=checkbox] { width: 26px; height: 26px; flex: none; margin: 0 6px 0 2px; } .ask-whose { z-index: 32; } .blk-row small { opacity: .75; } .blk-row select { width: auto; max-width: 170px; margin: 0; } .blk-row .btn { margin: 0; flex: none; }
 @media (max-width: 600px) { .blk-row { flex-wrap: wrap; } .blk-row > div { flex-basis: 100%; } .blk-row select { flex: 1; max-width: none; } }
 .log-up .newdev { z-index: 31; } /* a new phone asking to be let in, over who came and went */
 .blk-row .wl { flex: none; font-size: 15px; opacity: .8; } .blk-row .wl.on { color: #34d399; opacity: 1; }
