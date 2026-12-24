@@ -110,9 +110,10 @@ function lock(token) {
 // when one is set, and is done from Settings → Kids' internet.
 function internetLocked(dev, action, value) {
   if (!dev || !hasPin()) return false;
-  const isGroup = dev.kind === 'internet', isClient = dev.adapter === 'eero' && (action === 'pauseClient' || action === 'letIn' || action === 'samePhone' || action === 'forget');
+  const isGroup = dev.kind === 'internet', isClient = dev.adapter === 'eero' && (action === 'pauseClient' || action === 'letIn' || action === 'samePhone' || action === 'forget' || action === 'clearClients');
   if (!isGroup && !isClient) return false;
   if (action === 'letIn' || action === 'samePhone') return true;
+  if (action === 'clearClients') return !!(value && value.blocked); // takes them off eero's block list
   if (action === 'forget') return true; // or the schedules that block it would have nothing left to switch
   if (action === 'power') return !!value; // anything but "off", however it is written: eero reads it the same way
   if (action === 'toggle') return !!(dev.state && dev.state.on === false); // it is blocked now, so toggling would unblock it

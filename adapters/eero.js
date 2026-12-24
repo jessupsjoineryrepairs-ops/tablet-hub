@@ -167,15 +167,80 @@ function surelyIs(rows, me, at, groups) {
   const c = near[0]; if (near.length !== 1 || !me.connected || !me.private || !c.private) return null;
   return Math.abs(gap(c)) < 3 * 60000 && (c.renamed || c.nickname) && kind(me) && kind(me) === kind(c) && groups.some((g) => g.macs.includes(c.mac)) ? c : null;
 }
+// What a phone calls itself, without the words that are on any phone: "Zeals-iPhone" and "Zeals Phone" are both "zeal", and "iPhone-4" says nothing ('').
+function ownName(s) { const k = loose(String(s || '').replace(/['’]s\b/gi, 's')).replace(/(i?phone|i?pad|mobile|pro|max|plus|mini|air|\d+)/g, '').replace(/s$/, ''); return k.length > 2 ? k : ''; }
+const brand = (c) => { const t = [c.host, c.maker, c.name, c.model].join(' '); return /\bi ?(phone|pad)|apple/i.test(t) ? 'apple' : /oppo|galaxy|samsung|pixel|google|xiaomi|redmi|huawei|oneplus|nokia|motorola|android/i.test(t) ? 'android' : ''; };
+// A new phone: really new, or one of the house at another address? me and rows with host: what each calls itself. at: when it turned up. again: when it was here
+// before (it was cleared off the list). near: who dropped off just as it came. apart: known phones that were here at the same time as it, so it can't be those.
+// { text, could: addresses it could still be, same: the one that calls itself the same }.
+function clueFor(rows, me, at, again, near, apart) {
+  const and = (l, w) => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' ' + w + ' ' + l[l.length - 1], names = (l, w) => and([...new Set(l.map((c) => c.name))], w);
+  const day = (t) => { const d = new Date(t), h = d.toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit' }); return (d.toDateString() === new Date().toDateString() ? 'today' : d.toLocaleDateString('en-NZ', { day: 'numeric', month: 'long' })) + ' at ' + h; };
+  const mine = rows.filter((c) => c.mac !== me.mac && !c.isNew && (c.renamed || c.nickname) && c.type === 'phone' && !(brand(c) && brand(me) && brand(c) !== brand(me)));
+  if (!/^(phone|generic)$/.test(me.type || 'generic') || !mine.length) return again > 1 ? { text: 'It was here before, last ' + day(again), could: [] } : null;
+  const could = mine.filter((c) => !apart[c.mac] && !c.connected), wait = mine.filter((c) => !apart[c.mac] && c.connected), mac = (l) => l.map((c) => c.mac);
+  const call = ownName(me.host), same = call ? mine.filter((c) => !apart[c.mac] && (ownName(c.host) === call || ownName(c.name) === call)) : [];
+  if (same.length === 1) return { text: 'Probably ' + same[0].name + ' with a new address: it calls itself "' + me.host + '"', could: mac(same), same: same[0].mac };
+  const before = again ? 'It was here before' + (again > 1 ? ', last ' + day(again) : '') + '. ' : '';
+  const gone = could.filter((c) => (near || []).includes(c.name));
+  if (gone.length && !again) return { text: (gone.length === 1 ? 'Probably ' : 'Maybe ') + names(gone, 'or') + ' with a new address: ' + (gone.length === 1 ? 'it' : 'they') + ' dropped off just as this one came', could: mac(gone) };
+  if (could.length) return { text: before + (again ? 'A visitor, or ' : 'Someone new, or ') + names(could, 'or') + ' with a new address, as ' + (could.length === 1 ? 'that one isn\'t' : 'those aren\'t') + ' here now', could: mac(could) };
+  if (wait.length) return { text: before + 'Checking if it\'s one of yours. A few minutes…', could: [] };
+  return { text: before + (again ? 'A visitor: ' : 'Someone new: ') + names(mine, 'and') + (mine.length === 1 ? ' is' : mine.length === 2 ? ' are both' : ' are all') + ' here as well', could: [] };
+}
+// Which phone of the house a new one is, sure enough to do it without asking: it calls itself exactly the same ("iPhone-4") as one single phone that is away.
+// One in a group goes first, so a child's phone never gets out of its group; the others only by a name that isn't just "iPhone". Should it be wrong
+// (a visitor's), both turn up together one day, and then it is put right (twoAfterAll).
+function itIs(rows, me, apart, again, near, groups) {
+  const h = loose(me.host), own = ownName(me.host); if (!h || again || !me.connected) return null;
+  const same = rows.filter((c) => c.mac !== me.mac && !c.isNew && (c.renamed || c.nickname) && c.type === 'phone' && !apart[c.mac] && (loose(c.host) === h || (own && (ownName(c.host) === own || ownName(c.name) === own))));
+  const kids = same.filter((c) => groups.some((g) => g.macs.includes(c.mac))), l = kids.length ? kids : own || /\d/.test(h) ? same : [];
+  return l.length === 1 && !l[0].connected && !l[0].always && !((near || []).length && !near.includes(l[0].name)) ? l[0] : null; // another one dropped off just now: then it's asked
+}
+// A phone the hub took for one of the house, and that one is here too, for minutes on end: two phones after all.
+function twoAfterAll(dev, clients, ctx) {
+  const auto = eeroData().auto || {}, on = (m) => clients.find((c) => macKey(c.mac) === m && c.connected), t = Date.now();
+  for (const [m, x] of Object.entries(auto)) {
+    const a = on(m), b = on(x.was); if (!a || !b) { delete x.both; continue; }
+    x.both = x.both || t;
+    const fresh = [a, b].every((c) => new Date(c.last_active || 0) - x.both > 2 * 60000);
+    if (movingBack.has(m) || t - x.both < (fresh ? 4 : 12) * 60000) continue;
+    movingBack.add(m); setTimeout(() => module.exports.action(dev, 'notSame', { mac: m }, ctx).catch((err) => console.error('[eero] could not take two phones apart: ' + err.message)).then(() => movingBack.delete(m)), 0);
+  }
+}
+// Asked for on Christmas Eve 2026, once: everything that was blocked and isn't here, off the list too, so the Internet page starts afresh.
+function startAfresh(dev, guard, ctx) {
+  const e = eeroData(); if (e.afresh === true || (e.afresh || 0) >= 5 || !guard.on || guard.blind || !security.hasPin()) return;
+  const macs = dev.state.clients.filter((c) => !c.connected && !c.always && (c.listed || ((c.paused || c.isNew) && !c.renamed && !c.nickname)) && !e.groups.some((g) => [c.mac].concat(c.others || []).some((m) => g.macs.includes(m)))).map((c) => c.mac);
+  if (!macs.length) { e.afresh = true; return; } // also what eero hadn't let go of the first time
+  e.afresh = (e.afresh || 0) + 1;
+  setTimeout(() => module.exports.action(dev, 'clearClients', { macs, blocked: true }, ctx).then(() => { console.log('[eero] started afresh: ' + macs.length + ' cleared'); }, (err) => console.error('[eero] could not start afresh: ' + err.message)), 0);
+}
+// Looked at again each time while it waits to be allowed. Two at once for a while are two phones; just after a change eero still shows the old one for some minutes.
+function clues(dev, guard, clients) {
+  const held = guard.held, apart = guard.apart = guard.apart || {}, calls = {}, t = Date.now();
+  for (const m of Object.keys(apart)) if (!held[m]) delete apart[m];
+  if (!dev.state.clients.some((c) => c.isNew)) return;
+  for (const c of clients) calls[macKey(c.mac)] = c.hostname || c.display_name || '';
+  const rows = dev.state.clients.map((c) => Object.assign({}, c, { host: calls[c.mac] }));
+  for (const c of dev.state.clients) if (c.isNew && held[c.mac]) {
+    const a = apart[c.mac] = apart[c.mac] || {}, here = t - held[c.mac];
+    if (c.connected) for (const o of rows) if (o.connected && !o.isNew && (here > 10 * 60000 || (here > 3 * 60000 && new Date(o.lastSeen || 0) - held[c.mac] > 2 * 60000))) a[o.mac] = 1;
+    c.soon = !!itIs(rows, rows.find((x) => x.mac === c.mac), a, (guard.again || {})[c.mac], c.maybe, eeroData().groups); // no card for it: done in a moment
+    c.clue = clueFor(rows, rows.find((x) => x.mac === c.mac), held[c.mac], (guard.again || {})[c.mac], c.maybe, a);
+  }
+}
 function newButKnown(dev, held, clients, ctx) {
   const e = eeroData(), calls = {}; for (const c of clients) calls[macKey(c.mac)] = c.hostname || c.display_name || '';
   const rows = Object.keys(held).length ? dev.state.clients.map((c) => Object.assign({}, c, { host: calls[c.mac] })) : [];
   for (const m of Object.keys(held)) {
-    const me = rows.find((c) => c.mac === m); if (!me || Date.now() - held[m] > 15 * 60000 || movingBack.has(m) || ((e.guard || {}).again || {})[m]) continue; // again: an address from before, so nobody's new one
-    const it = surelyIs(rows, me, held[m], e.groups); if (!it) continue;
-    const g = e.groups.find((x) => x.macs.includes(it.mac)); movingBack.add(m);
+    const me = rows.find((c) => c.mac === m); if (!me || movingBack.has(m)) continue;
+    // By what it calls itself, whenever it comes home. Otherwise only by when it turned up, and never at an address from before (again).
+    const g0 = e.guard || {}, it = itIs(rows, me, (g0.apart || {})[m] || {}, (g0.again || {})[m], me.maybe, e.groups) || (Date.now() - held[m] > 15 * 60000 || ((e.guard || {}).again || {})[m] ? null : surelyIs(rows, me, held[m], e.groups)); if (!it) continue;
+    const g = e.groups.find((x) => x.macs.includes(it.mac)), now = { was: it.mac, name: it.name, host: me.host, at: Date.now() }; movingBack.add(m);
     setTimeout(() => module.exports.action(dev, 'samePhone', { mac: m, was: it.mac }, ctx).then(() => {
-      e.whoseSaid = { at: Date.now(), title: it.name, text: 'It changed its Wi-Fi address. The hub knew it: same name, still in ' + g.name + '.' }; store.save();
+      (e.auto = e.auto || {})[m] = now;
+      e.whoseSaid = { at: Date.now(), title: it.name, text: 'It changed its Wi-Fi address. The hub knew it: same name' + (g ? ', still in ' + g.name : '') + '.', mac: m }; store.save();
     }).catch((err) => console.error('[eero] could not follow a phone to its new address: ' + err.message)).then(() => movingBack.delete(m)), 0);
   }
 }
@@ -555,11 +620,15 @@ function netInfo(n) {
 async function guardNew(bridge, data, pause) {
   const e = eeroData(), g = e.guard = e.guard || { on: true, known: {}, held: {} }, gone = e.cleared || {};
   // Cleared off the list (clearClients) and here again, or on eero's block list since: back in the list, and new.
-  for (const c of data.clients) { const m = macKey(c.mac); if (gone[m] && (c.connected || c.blacklisted)) { delete gone[m]; delete g.known[m]; (g.again = g.again || {})[m] = 1; } }
+  for (const c of data.clients) {
+    const m = macKey(c.mac), x = typeof gone[m] === 'number' ? { at: gone[m] } : gone[m]; if (!x) continue;
+    if (c.connected || (c.blacklisted && Date.now() - x.at > 10 * 60000)) { delete g.known[m]; (g.again = g.again || {})[m] = x.seen || 1; delete gone[m]; } // (eero can take a while to drop it from its block list)
+    else gone[m] = { at: x.at, seen: +new Date(c.last_active || 0) || x.seen || 0 }; // when it was last here, for its card
+  }
   for (const m of Object.keys(g.again || {})) if (g.known[m]) delete g.again[m];
   // On eero's block list: somebody has decided about it already, so it's never "new" and never asked about.
   for (const c of data.clients) {
-    const m = macKey(c.mac); if (!c.blacklisted) continue;
+    const m = macKey(c.mac); if (!c.blacklisted || gone[m]) continue;
     g.known[m] = 1;
     if (g.held[m]) { delete g.held[m]; await pause(m, false).catch((err) => { if (err.loggedOut) throw err; }); } // only the block counts, or it would come back without internet one day
   }
@@ -772,7 +841,7 @@ module.exports = {
         return {
           mac, name, also: also && !sameName(also, name) ? also : '', inEero: bland && name !== bland ? bland : '', renamed: !!custom, room: (eeroData().rooms || {})[mac] || '', ip: c.ip, connected: !!c.connected, paused: !!c.paused, private: priv,
           maker: c.manufacturer || '', model: c.model_name || found.model || '', type: clientType(c, (eeroData().types || {})[mac], hubKinds), profile: c.profile ? c.profile.name : null,
-          host: c.hostname || c.display_name || '', lastSeen: c.last_active || null, nickname: c.nickname || '',
+          host: c.hostname || c.display_name || '', lastSeen: c.last_active || null, nickname: c.nickname && loose(c.nickname) === loose(c.hostname) && PLAIN.test(c.nickname) ? '' : c.nickname || '', auto: !!(own.auto || {})[mac],
           always: always(mac), listed: !!c.blacklisted, away: !!c.away, isNew: !!guard.held[mac], quiet: !!(guard.quiet || {})[mac], blockKeys: flagged(c), blockedOther: !c.paused && (flagged(c).length ? 'eero' : (c.profile && profPaused[c.profile.name] ? c.profile.name : inPaused[mac] || '')),
         };
       })).sort((a, b) => (b.connected - a.connected) || a.name.localeCompare(b.name)),
@@ -785,7 +854,8 @@ module.exports = {
     for (const m of Object.keys(guard.maybe)) if (!guard.held[m]) delete guard.maybe[m];
     for (const m of Object.keys(guard.held)) if (Date.now() - guard.held[m] < 15 * 60000) { const who = whoseIsIt(dev.state.clients, guard.held[m]); if (who) guard.maybe[m] = who; }
     for (const c of dev.state.clients) if (c.isNew && guard.maybe[c.mac]) c.maybe = guard.maybe[c.mac];
-    comings(data.clients, dev.state.clients); oneTile(dev, ctx); backAgain(dev, data.clients, ctx); newButKnown(dev, guard.held, data.clients, ctx);
+    clues(dev, guard, data.clients);
+    comings(data.clients, dev.state.clients); oneTile(dev, ctx); backAgain(dev, data.clients, ctx); twoAfterAll(dev, data.clients, ctx); startAfresh(dev, guard, ctx); newButKnown(dev, guard.held, data.clients, ctx);
     await step('names', () => whoseNow(dev, (mac, name) => nameClient(dev, mac, name)));
     dev.state.log = eeroData().log.slice(0, 120); dev.state.whose = eeroData().whose || null; dev.state.whoseSaid = eeroData().whoseSaid || null;
     eeroData().cache = { log: dev.state.log, network: dev.state.network, net: dev.state.net, clients: dev.state.clients, profiles: dev.state.profiles, showProfiles: dev.state.showProfiles, syncedAt: dev.state.syncedAt };
@@ -905,20 +975,27 @@ module.exports = {
       store.save();
       return { skipRefresh: true };
     }
-    // { macs }: off the list, to start afresh. Only what isn't here, isn't blocked and is in no group. When one comes back it is new: blocked until it's
-    // allowed, as any new device. What it was called by hand stays with it. Needs no PIN: nothing is let through.
+    // { macs, blocked }: off the list, to start afresh. Only what isn't here and is in no group. When one comes back it is new: blocked until it's allowed, as any
+    // new device. What it was called by hand stays with it. Needs no PIN: nothing is let through. blocked: also those on eero's block list (with the PIN). They
+    // come off it, or they could never ask to be let in, and stay paused, so there is no moment with internet either.
     if (action === 'clearClients') {
-      const e = eeroData(), g = e.guard = e.guard || { on: true, known: {}, held: {} }, rows = (bridge.state && bridge.state.clients) || [], out = e.cleared = e.cleared || {}, off = new Set();
+      const e = eeroData(), g = e.guard = e.guard || { on: true, known: {}, held: {} }, rows = (bridge.state && bridge.state.clients) || [], out = e.cleared = e.cleared || {}, off = new Set(), black = new Set();
+      if (value && value.blocked && !(g.on && security.hasPin())) throw new Error('Switch on "Block new devices until I allow them" first (Settings → Kids\' internet), or these could just come back on the Wi-Fi.');
       for (const m of ((value && value.macs) || []).map(macKey)) {
-        const c = rows.find((x) => x.mac === m), all = c ? [m].concat(c.others || []) : [];
-        if (!c || c.connected || c.listed || c.blockedOther || all.some((x) => always(x) || e.groups.some((y) => y.macs.includes(x)) || ((e.bl || {})[x] && !e.bl[x].back))) continue;
-        for (const x of all.concat(Object.keys(e.moved || {}).filter((y) => all.includes(e.moved[y])))) off.add(x);
+        const c = rows.find((x) => x.mac === m), all = c ? [m].concat(c.others || []) : [], shut1 = !!c && (c.listed || !!c.blockedOther || all.some((x) => (e.bl || {})[x] && !e.bl[x].back));
+        if (!c || c.connected || (shut1 && !value.blocked) || all.some((x) => always(x) || e.groups.some((y) => y.macs.includes(x)))) continue;
+        for (const x of all.concat(Object.keys(e.moved || {}).filter((y) => all.includes(e.moved[y])))) { off.add(x); if (shut1) black.add(x); }
+      }
+      if (black.size) {
+        await few([...black], (m) => pause(m, true).catch((err) => { if (err.loggedOut) throw err; })); // before it comes off the list, and once more after: eero may not know it until then
+        for (const m of await letBack(bridge, [...black])) { off.delete(m); black.delete(m); }
+        await few([...black], (m) => pause(m, true).catch((err) => { if (err.loggedOut) throw err; }));
       }
       if (!off.size) throw new Error('Nothing was cleared: they are on the Wi-Fi again, blocked, or in a group.');
-      for (const m of off) { out[m] = Date.now(); for (const k of [g.known, g.held, g.quiet, g.maybe, e.bl, e.lastAs, e.onWifi, e.moved]) if (k) delete k[m]; }
+      for (const m of off) { out[m] = { at: Date.now(), seen: +new Date((rows.find((c) => c.mac === m) || {}).lastSeen || 0) || 0 }; for (const k of [g.known, g.held, g.quiet, g.maybe, e.bl, e.lastAs, e.onWifi, e.moved]) if (k) delete k[m]; }
       const stays = (x) => !off.has(x.mac);
       e.log = (e.log || []).filter(stays);
-      dev.state = Object.assign({}, dev.state, { clients: rows.filter(stays), log: ((dev.state || {}).log || []).filter(stays), held: Object.assign({}, g.held) });
+      dev.state = Object.assign({}, dev.state, { clients: ((dev.state || {}).clients || []).filter(stays), log: ((dev.state || {}).log || []).filter(stays), held: Object.assign({}, g.held) });
       if (e.cache) Object.assign(e.cache, { clients: dev.state.clients, log: dev.state.log });
       store.save();
       return { skipRefresh: true };
@@ -1030,6 +1107,22 @@ module.exports = {
       store.save();
       return;
     }
+    // { mac }: the hub took this phone for one of the house, and it isn't. That one gets its name back at the address it had; this one is new again, and blocked.
+    if (action === 'notSame') {
+      const e = eeroData(), mac = macKey(value.mac), x = (e.auto || {})[mac], g = e.guard = e.guard || { on: true, known: {}, held: {} }, moved = e.moved = e.moved || {};
+      if (!x) throw new Error('This phone was not matched by the hub');
+      const at = moved[mac] || x.was, name = (e.names || {})[moved[mac] ? at : mac] || x.name; // already back at another address, or not yet
+      delete e.auto[mac]; delete moved[mac]; delete moved[at];
+      for (const k of ['names', 'namesWas', 'rooms', 'lastAs']) if (e[k]) delete e[k][mac];
+      delete g.known[mac]; g.held[mac] = Date.now(); (g.apart = g.apart || {})[mac] = { [at]: 1 };
+      if (e.groups.some((y) => y.macs.includes(mac))) await module.exports._action(dev, 'moveClient', { mac, groupId: null }, ctx);
+      await pause(mac, true);
+      await call('PUT', netPath + '/devices/' + mac, { nickname: x.host || 'iPhone' }).catch((err) => { if (err.loggedOut) throw err; });
+      await nameClient(dev, at, name);
+      e.whoseSaid = { at: Date.now(), title: name, text: 'There are two phones after all. ' + name + ' has its name back, and the other one is new: blocked until you allow it.' };
+      store.save();
+      return;
+    }
     if (action === 'keepOnline') { // { mac, on }: out of every group first, as a blocked group would take it along
       const mac = macKey(value.mac), e = eeroData(), kept = e.always = e.always || {};
       if (!mac) throw new Error('Which device?');
@@ -1132,5 +1225,5 @@ module.exports = {
     throw new Error('Unknown action ' + action);
   },
 };
-module.exports._test = { clientType, whoseIsIt, surelyIs };
+module.exports._test = { clientType, whoseIsIt, surelyIs, clueFor, ownName, itIs };
 module.exports.whosePhone = whosePhone;
