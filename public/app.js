@@ -5043,7 +5043,7 @@
     var l = widgetDevs(w).filter(function (d) { return d.kind === 'climate'; }), d = l.filter(isOn)[0] || l[0], s = (d && d.state) || {}, m = (((d && d.info && d.info.modes) || {})[s.mode] || {}).name || s.modeName || '';
     if (!d) return { big: '–', small: 'Pick a heat pump' };
     var room = s.roomTemperature != null ? Math.round(s.roomTemperature) + '° inside' : '';
-    if (d.online === false) return { big: '–', small: 'Not answering' };
+    if (d.online === false) return s.on == null ? { big: '…', small: 'One moment' } : { big: '–', small: 'Not answering' }; // (the hub has just started and hasn't heard from it yet)
     return isOn(d) ? { big: s.targetTemperature != null ? s.targetTemperature + '°' : 'On', small: m || room, mode: s.mode } : { big: 'Off', small: room };
   }
   var wDrag = null, wPress = false;

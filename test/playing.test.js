@@ -93,19 +93,37 @@ test('Spotify: a card of its own with back, stop and next, or the speaker\'s car
 test('music from another app on the tablet itself, without a Spotify sign-in', () => {
   const { tablet } = require('../public/playing'), T = 1e9, at = (o) => Object.assign({ active: true, back: true, backAt: T, title: '', artist: '', playing: false, at: 0, pos: 0, length: 0 }, o);
   const song = { title: 'Silent Night', artist: 'Enya', playing: true, at: T - 60000, pos: 0, length: 200000 };
-  let mem = {}; const s = tablet(at(song), T, mem);
+  const G = T + 1500, quiet = (o) => at(Object.assign({}, song, { active: false }, o));
+  let mem = {}; const s = tablet(at(song), G, mem);
   assert.deepStrictEqual(s, { title: 'Silent Night', artist: 'Enya', playing: true, local: true });
   assert.strictEqual(now([], s)[0].where, 'Spotify');
-  assert.strictEqual(tablet(at(Object.assign({}, song, { active: false })), T + 2000, mem).playing, true, 'a short gap');
-  assert.strictEqual((tablet(at(Object.assign({}, song, { active: false })), T + 9000, mem) || { playing: false }).playing, false, 'Spotify was closed');
+  assert.strictEqual(tablet(quiet(), G + 2000, mem).playing, true, 'a short gap');
+  assert.ok(!(tablet(quiet(), G + 9000, mem) || {}).playing, 'Spotify was closed');
   assert.strictEqual(tablet(at(Object.assign({}, song, { playing: false, at: T + 5000 })), T + 6000, {}).playing, false, 'paused in Spotify');
   // Spotify doesn't share the song: a plain card, only for sound that was there before the hub came back on screen.
-  mem = {}; assert.deepStrictEqual(now([], tablet(at({}), T, mem)).map((o) => [o.where, o.title, o.playing]), [['Tablet', 'Music on this tablet', true]]);
+  mem = {}; assert.deepStrictEqual(now([], tablet(at({}), G, mem)).map((o) => [o.where, o.title, o.playing]), [['Tablet', 'Music on this tablet', true]]);
   mem.paused = true; assert.strictEqual(tablet(at({ active: false }), T + 60000, mem).playing, false, 'paused with the button here: play stays');
   mem.paused = false; assert.strictEqual(tablet(at({ active: false }), T + 70000, mem), null, 'the music stopped');
   assert.strictEqual(tablet(at({}), T + 80000, mem), null, 'the hub\'s own voice is not music');
-  assert.strictEqual(tablet(at({ back: false }), T, {}), null);
-  assert.strictEqual(tablet(at(Object.assign({}, song, { back: false, at: T - 9e6 })), T, {}), null, 'an old song, long finished');
+  assert.strictEqual(tablet(at({ back: false }), G, {}), null);
+  assert.strictEqual(tablet(at(Object.assign({}, song, { back: false, at: T - 9e6 })), G, {}), null, 'an old song, long finished');
+});
+
+test('Spotify opened but nothing played: no card, not even when Nova talks a little later', () => {
+  const { tablet } = require('../public/playing'), T = 1e9, r = (o) => Object.assign({ active: false, back: false, backAt: T, title: 'Silent Night', artist: 'Enya', playing: true, at: T - 20000, pos: 0, length: 200000 }, o);
+  let mem = {}; for (const [ms, active] of [[100, false], [1500, false], [4000, true], [9000, true], [30000, true]]) assert.strictEqual(tablet(r({ active }), T + ms, mem), null, 'looked around, went back, ' + ms);
+  mem = {}; for (const [ms, active] of [[100, false], [1500, false], [9000, false], [16000, false], [20000, true]]) assert.strictEqual(tablet(r({ at: T - 2000, active }), T + ms, mem), null, 'only a moment in Spotify, ' + ms);
+  mem = {}; assert.strictEqual(tablet(r({ active: true, back: true }), T + 100, mem), null, 'a sound dying away'); assert.strictEqual(tablet(r({ back: true }), T + 1500, mem), null);
+  // Tapped a song and straight back: it takes a moment to sound.
+  mem = {}; const j = r({ at: T - 1000 }); assert.strictEqual(tablet(j, T + 1500, mem), null); assert.strictEqual(tablet(Object.assign({}, j, { active: true }), T + 4000, mem).playing, true);
+  // It plays, and is stopped in Spotify: gone at once if Spotify says so, else within a second or so. The card doesn't blink while it plays on.
+  mem = {}; const on = r({ active: true, back: true }); tablet(on, T + 1500, mem);
+  assert.strictEqual(tablet(Object.assign({}, on, { backAt: T + 60000 }), T + 60100, mem).playing, true, 'back, still playing');
+  assert.strictEqual(tablet(Object.assign({}, on, { backAt: T + 90000, playing: false, at: T + 88000 }), T + 90100, mem).playing, false);
+  mem = {}; tablet(on, T + 1500, mem); assert.strictEqual(tablet(r({ backAt: T + 60000 }), T + 61200, mem), null, 'stopped there without a word');
+  // Stopped or paused with the buttons here (media.js sets these two): the name stays for the Play button, and what Spotify said before counts no more.
+  mem = {}; tablet(on, T + 1500, mem); mem.paused = true; mem.old = T + 5000; assert.deepStrictEqual(tablet(on, T + 5100, mem), { title: 'Silent Night', artist: 'Enya', playing: false, local: true });
+  assert.strictEqual(tablet(Object.assign({}, on, { at: T + 8000 }), T + 8500, mem).playing, true, 'played again in Spotify');
 });
 
 test('a volume for music next to the one for everything', () => {
