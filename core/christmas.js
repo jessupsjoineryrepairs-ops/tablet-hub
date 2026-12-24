@@ -26,8 +26,7 @@ function steps(d) {
   const out = [['power', true]], caps = d.caps || [];
   if (caps.includes('brightness')) out.push(['brightness', d.adapter === 'nanoleaf' ? 50 : 100]);
   if (d.adapter === 'nanoleaf') out.push(['effect', wreaths.NAME]);
-  else if (d.adapter === 'tapo' && d.info && d.info.strip) out.push(['effect', 'tapo:noel']);
-  else if (caps.includes('color')) out.push(['effect', 'fx:noel']);
+  else if (caps.includes('color')) out.push(['effect', 'fx:noel']); // the strips too: their own "Christmas Glow" stood still on a creamy colour in the real room
   return out.map(([action, value]) => ({ deviceId: d.id, action, value }));
 }
 
@@ -36,9 +35,10 @@ function setUp(store, registry, automation) {
   // They run by themselves, so no buttons on the home page, unless someone ticks them in Settings.
   const quiet = () => [NAME, NAME + ' off'].forEach((n) => { const s = automation.scene(n); if (s && s.home === undefined) automation.sceneOnHome(s.id, false); });
   quiet();
-  // A strip that hadn't said yet that it is one when the scene was made: it plays the glow itself, along its length, now that it has.
+  // Made when the strips still played it themselves: now the hub does. Once, so a later choice by hand stays.
   const glow = automation.scene(NAME);
-  if (glow) for (const st of glow.actions) { const d = registry.get(st.deviceId); if (st.value === 'fx:noel' && d && d.adapter === 'tapo' && d.info && d.info.strip) { st.value = 'tapo:noel'; store.save(); } }
+  if (glow && !db.settings.christmasV2) { for (const st of glow.actions) if (st.value === 'tapo:noel') st.value = 'fx:noel'; store.save(); }
+  db.settings.christmasV2 = true;
   if (db.settings.christmasV1) return null;
   const found = lights(db, registry.list());
   if (!found.length) return null; // looked for again at the next start

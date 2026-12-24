@@ -299,6 +299,21 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.deepStrictEqual(inEero(), [['Kids', '2'], ['Sam', '1']]);
     assert.ok((await act(tile.id, 'power', false)).ok);
     assert.strictEqual(cloud.profiles[1].paused, true, 'blocking uses eero\'s own switch for the group');
+    assert.deepStrictEqual(cloud.clients.map((c) => c.paused), [true, false, false], 'and each device in it, nobody else');
+    cloud.clients[0].paused = false; await act('eero-account', 'sync');
+    assert.strictEqual(cloud.clients[0].paused, true, 'one that slips through is caught at the next look');
+    // The phone turns up under a new private address, and the old one goes quiet.
+    cloud.clients[0].connected = false;
+    const phone = (n, name) => ({ url: '/2.2/networks/777/devices/aa:00:00:00:00:' + n, mac: 'aa:00:00:00:00:' + n, nickname: name, manufacturer: 'Apple', ip: '192.168.4.5' + n[1], connected: true, paused: false });
+    cloud.clients.push(phone('07', "Sam's iPhone"), phone('08', 'iPhone')); await act('eero-account', 'sync');
+    assert.deepStrictEqual(cloud.clients.slice(3).map((c) => c.paused), [true, false], 'the same name is the same phone; a plain "iPhone" could be anyone\'s');
+    cloud.clients[3].connected = false; await act('eero-account', 'sync'); assert.strictEqual(cloud.clients[3].paused, true, 'also while it is away');
+    assert.ok((await act(tile.id, 'power', true)).ok);
+    assert.deepStrictEqual(cloud.clients.map((c) => c.paused), [false, false, false, false, false], 'unblocked: everyone is let go');
+    cloud.clients.splice(3); cloud.clients[0].connected = true;
+    cloud.ignorePause = true; const slow = await act(tile.id, 'power', false); cloud.ignorePause = false;
+    assert.ok(slow.ok && /hasn't confirmed it for Sam's iPhone/.test(slow.note), JSON.stringify(slow));
+    await act('eero-account', 'sync'); assert.strictEqual(cloud.clients[0].paused, true, 'the hub kept trying');
     const one = await act('eero-account', 'pauseClient', { mac: mac(1), paused: false });
     assert.match(one.error, /whole group Sam is blocked/);
     // Changed in the eero app: name, blocking and members all show here.
@@ -307,6 +322,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     s = await j('GET', '/api/state');
     assert.deepStrictEqual([s.devices.find((d) => d.id === tile.id).name, s.devices.find((d) => d.id === tile.id).state.on], ['Samuel', true]);
     assert.ok((await eeroState()).clients.some((c) => c.name === 'New phone'));
+    assert.strictEqual(cloud.clients[0].paused, false, 'unblocked in the eero app: let go here too');
     // Blocked or unblocked on either side, one device or a group: both sides agree.
     const inHub = async (n) => { const c = (await eeroState()).clients.find((x) => x.mac === mac(n)); return !!(c.paused || c.blockedOther); };
     const groupOn = async () => (await j('GET', '/api/state')).devices.find((d) => d.id === tile.id).state.on;

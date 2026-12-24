@@ -109,6 +109,7 @@ function profileMacs(p, clients) {
 // eero is right: names, members, blocked or not, new and deleted ones.
 function followProfiles(data) {
   const e = eeroData();
+  for (const g of e.groups) if (!data.profiles.some((p) => p.url === g.profileUrl)) e.loose = (e.loose || []).concat(g.each || []); // deleted while blocked: its devices are let go
   e.groups = data.profiles.map((p) => {
     const g = e.groups.find((x) => x.profileUrl === p.url) || { id: 'p' + String(p.url).split('/').pop(), profileUrl: p.url };
     return Object.assign(g, { name: p.name, macs: profileMacs(p, data.clients), paused: !!p.paused });
@@ -226,6 +227,44 @@ function whoseIsIt(list, at) {
   return near.length && near.length <= 3 ? near.sort((a, b) => Math.abs(new Date(a.lastSeen) - at) - Math.abs(new Date(b.lastSeen) - at)).map((c) => c.name) : null;
 }
 
+// A phone that switched to a new private address is still in its group under the old one, and would stay online when the group is blocked:
+// the device that is online now under the very same name, in no group itself. Only for names that say whose it is ("Sam's iPhone", not "iPhone").
+const PLAIN = /^(?:sm-|cph)|^(the |my )?(i ?phone|i ?pad|android|galaxy|samsung|phone|tablet|device|mac ?book|laptop|pc|computer|unknown|apple|google|generic)?[ _-]*(pro|air|max|plus|mini|ultra|\d+|[a-z]\d+)*([ _-][0-9a-f:]+)?$/i;
+function newAddresses(g, clients) {
+  const grouped = new Set([].concat(...eeroData().groups.map((x) => x.macs))), held = (eeroData().guard || {}).held || {}, names = eeroData().names || {};
+  const list = clients.map((c) => { const mac = macKey(c.mac); return { mac, name: names[mac] || c.name || clientName(c), connected: !!c.connected }; });
+  const out = [];
+  for (const m of list.filter((c) => g.macs.includes(c.mac) && !c.connected && isPrivate(c.mac) && c.name !== c.mac && !PLAIN.test(c.name.trim()))) {
+    for (const c of list) if (c.connected && isPrivate(c.mac) && sameName(c.name, m.name) && !grouped.has(c.mac) && !held[c.mac] && !always(c.mac) && !out.includes(c.mac)) out.push(c.mac);
+  }
+  return out;
+}
+// A group that is an eero Profile: pausing the Profile didn't take every device offline in this house. So each one is blocked by itself as well, now
+// and at every look for as long as the group is blocked, and let go as soon as it isn't, or when it leaves the group. g.each: the ones blocked here.
+async function holdBlocked(data, pause) {
+  const e = eeroData();
+  if (!e.sync) return;
+  const byMac = new Map(data.clients.map((c) => [macKey(c.mac), c])), want = new Map(), todo = [];
+  const grouped = new Set([].concat(...e.groups.map((x) => x.macs)));
+  for (const g of e.groups) {
+    if (!g.profileUrl || !g.paused) { delete g.extra; continue; }
+    // Once found, a new address stays blocked with the group, also while the phone is out of the house.
+    g.extra = [...new Set((g.extra || []).filter((m) => !grouped.has(m)).concat(newAddresses(g, data.clients)))];
+    for (const m of g.macs.concat(g.extra)) if (byMac.has(m) && !always(m)) { want.set(m, g); if (!byMac.get(m).paused) todo.push([m, true, g]); }
+  }
+  for (const g of e.groups.concat({ each: e.loose })) for (const m of g.each || []) if (!want.has(m)) todo.push([m, false, g]);
+  // A few at a time: every request is a program of its own on the tablet.
+  for (let i = 0; i < todo.length; i += 3) {
+    await Promise.all(todo.slice(i, i + 3).map(async ([m, on, g]) => {
+      const c = byMac.get(m);
+      try { if (c) { await pause(m, on); c.paused = on; } } catch (err) { if (err.loggedOut) throw err; if (!/404|not.?found/i.test(err.message)) { console.error('[eero] could not ' + (on ? 'block ' : 'unblock ') + (c ? clientName(c) : m) + ': ' + err.message); return; } }
+      g.each = (g.each || []).filter((x) => x !== m).concat(on ? [m] : []);
+      if (!on) e.loose = (e.loose || []).filter((x) => x !== m);
+    }));
+  }
+  if (todo.length) store.save();
+}
+
 // Phones that must never lose the internet, picked by hand with the PIN: no block here touches them, and one put on from elsewhere is lifted.
 const always = (mac) => !!(eeroData().always || {})[macKey(mac)];
 const KEPT = 'This device is set to always stay online. Tap its name to change that.';
@@ -299,7 +338,10 @@ module.exports = {
     const profPaused = {};
     const inPaused = {}; // eero lists who is in a Profile on the Profile, not always on the device
     for (const p of data.profiles) if (flagged(p).length || p.paused === true) { profPaused[p.name] = true; for (const m of profileMacs(p, data.clients)) inPaused[m] = p.name; }
-    if (eeroData().sync && data.profilesOk) followProfiles(data);
+    if (eeroData().sync && data.profilesOk) {
+      followProfiles(data);
+      await holdBlocked(data, (mac, paused) => call('PUT', '/2.3/networks/' + dev.config.networkId + '/devices/' + mac, { paused }));
+    }
     // A name or type that eero has taken over is eero's from now on, so a later change in the eero app shows here.
     const own = eeroData();
     for (const c of data.clients) {
@@ -385,12 +427,20 @@ module.exports = {
         const p = (await readProfiles(bridge)).profiles.find((x) => x.url === g.profileUrl);
         if (!p || !!p.paused === !!value) throw new Error('eero did not switch ' + g.name + '. Try again.');
         g.paused = !!p.paused;
+        const now = await readProfiles(bridge);
+        await holdBlocked(now, pause);
+        if (value) return;
+        const still = now.clients.filter((c) => c.connected && !always(c.mac) && g.macs.includes(macKey(c.mac))).map((c) => macKey(c.mac));
+        const slow = await notYet(still, true);
+        if (slow.length) return { note: g.name + ' is blocked, but eero hasn\'t confirmed it for ' + slow.map((m) => clientName(now.clients.find((c) => macKey(c.mac) === m))).join(', ') + '. The hub keeps trying.' };
         return;
       }
       // One old device eero has forgotten must not stop the rest of the group: do them all, then say which failed.
       const failed = [], names = {}, sent = [];
       for (const c of (bridge.state && bridge.state.clients) || []) names[c.mac] = c.name;
-      for (const mac of g.macs) {
+      const extra = value ? (g.each || []) : newAddresses(g, (bridge.state && bridge.state.clients) || []);
+      g.each = value ? [] : extra;
+      for (const mac of g.macs.concat(extra.filter((m) => !g.macs.includes(m)))) {
         if (!value && always(mac)) continue;
         try { await pause(mac, !value); sent.push(mac); } catch (e) {
           if (e.loggedOut) throw e;
@@ -552,7 +602,7 @@ module.exports = {
     }
     if (action === 'deleteGroup') {
       const e = eeroData(), gone = e.groups.find((x) => x.id === value);
-      if (e.sync && gone && gone.profileUrl) await call('DELETE', gone.profileUrl);
+      if (e.sync && gone && gone.profileUrl) { await call('DELETE', gone.profileUrl); e.loose = (e.loose || []).concat(gone.each || []); } // let go at the next look, right after this
       e.groups = e.groups.filter((x) => x.id !== value);
       store.save();
       return { removeChild: 'eerogroup-' + value };

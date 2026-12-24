@@ -14,10 +14,18 @@ function palette(list, secs) { // slow crossfade through a list of colours
   return (t) => { const p = (t / secs) % list.length, i = Math.floor(p), f = p - i; return mix(list[i], list[(i + 1) % list.length], f < 0.7 ? f / 0.7 : 1); };
 }
 
+// Christmas glow: the hue at so many seconds, round and round. Always moving a little; quickly over the yellow in between, which looks cream on a strip.
+const NOEL = [[0, -8], [5, 14], [7, 105], [11, 128], [14, 105], [16, 14], [19, -8]];
+function along(list, t) {
+  t %= list[list.length - 1][0];
+  const i = list.findIndex((p) => t < p[0]), a = list[i - 1], b = list[i];
+  return a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]);
+}
+
 // Each effect: (seconds since start, per-light random offset) -> colour
 const EFFECTS = {
   christmas: { name: 'Christmas', make: () => palette(['#ff0000', '#00c800', '#ffb000', '#ffffff', '#00c800', '#ff0000'], 4) },
-  noel: { name: 'Christmas glow (slow)', make: () => palette(['#ff0000', '#ff7800', '#00b428', '#ff7800'], 8) },
+  noel: { name: 'Christmas glow (slow)', make: (o) => (t) => hsv(along(NOEL, t + o * 3), 1) },
   fireplace: { name: 'Fireplace', make: () => () => hsv(8 + r() * 28, 0.85 + r() * 0.15) },
   candle: { name: 'Candle', make: () => () => hsv(32 + r() * 8, 0.75 + r() * 0.2) },
   aurora: { name: 'Aurora', make: (o) => (t) => hsv(150 + 90 * Math.sin(t / 14 + o) + 40 * Math.sin(t / 5 + o * 2), 0.8) },
