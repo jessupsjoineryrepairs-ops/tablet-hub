@@ -1753,6 +1753,11 @@
       },
       // It sounds like her name: the orb at once, no beep yet. It goes again if it was only talk.
       onMaybe: function (on) { var c = $('voicePill').className; if (on) { if (/hidden/.test(c)) pill('maybe', '', 4000); if (liveOn()) NovaLive.warm(); } else { if (window.NovaLive) NovaLive.cool(); if (/maybe/.test(c)) pill(null); } },
+      // It wasn't her name after all: she goes back to sleep, unless the live voice heard it too (then false: she stays).
+      onFalseWake: function () {
+        if (window.NovaLive && NovaLive.active()) { if (NovaLive.named()) return false; NovaLive.end(); }
+        pill(null);
+      },
       onCommand: function (t) { wokeHeard(t); return voiceCommand(t); },
       onNothing: function () { pill(null); speak('Sorry, I couldn\'t make that out. Say hey ' + wakeName() + ' and try again.'); },
       onState: function (st) { voiceStatus = st; renderWakeBtn(); if ($('settings').className === 'sheet' && state.setTab === 'assistant' && $('vStatus')) $('vStatus').innerHTML = voiceStatusHtml(); },

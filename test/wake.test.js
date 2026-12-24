@@ -18,7 +18,7 @@ async function listener(sens, cloudText, cloud = true, live = true, store = {}) 
     navigator: { userAgent: 'test', mediaDevices: { getUserMedia: async (c) => { h.mics.push(c.audio.noiseSuppression); return { getTracks: () => [{ readyState: 'live', stop() {} }] }; } } }, document: { addEventListener() {} }, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } },
     fetch: async (u, o) => (u.includes('/warm') && (h.warm = (h.warm || 0) + 1), { json: async () => { if (u.includes('cmd=1')) { h.sizes.push(o.body.byteLength / 32000); return { ok: true, text: h.said || '', tried: ['Deepgram heard nothing'] }; } if (u.includes('vocab')) return { name: 'Nova', words: ['lights'], sens, cloud, aliases: [] }; h.calls++; if (h.slow) await new Promise((r) => setTimeout(r, h.slow)); return cloudText === null ? { ok: false } : { ok: true, text: cloudText }; } }) };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'voice.js'), 'utf8'), ctx);
-  await win.HubVoice.start({ onWake: (w) => { h.wakes.push(w); if (live) win.HubVoice.tapStart(() => {}, 1); }, onCommand: (t) => h.commands.push(t), onNothing: () => h.nothing++, onMaybe: (on) => h.maybe.push(on) });
+  await win.HubVoice.start({ onWake: (w) => { h.wakes.push(w); if (live) win.HubVoice.tapStart(() => {}, 1); }, onCommand: (t) => h.commands.push(t), onNothing: () => h.nothing++, onFalseWake: () => { h.taken = (h.taken || 0) + 1; }, onMaybe: (on) => h.maybe.push(on) });
   h.voice = win.HubVoice;
   h.block = (level) => h.sp.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(2048).fill(level) } });
   for (let i = 0; i < 20; i++) h.block(0.001);
@@ -171,6 +171,15 @@ test('wake: a slow cloud isn\'t waited for when the tablet heard exactly her nam
     await new Promise((r) => setTimeout(r, 650)); assert.strictEqual(h.wakes.length, 1, 'once');
     assert.ok(!h.maybe.includes(false), 'the orb stayed');
   }
+});
+
+test('wake: she wakes without a slow cloud, but goes back to sleep when it says that was not her name', async () => {
+  for (const [said, taken] of [['hey mother', 1], ['hey nova', 0], ['', 0]]) {
+    const h = await listener(2, said); h.slow = 1000; h.final('hey nova', 0.95);
+    await new Promise((r) => setTimeout(r, 850)); assert.strictEqual(h.wakes.length, 1); assert.ok(!h.taken);
+    await new Promise((r) => setTimeout(r, 350)); assert.strictEqual(h.taken || 0, taken, said);
+  }
+  const f = await listener(2, 'hey mother'); f.final('hey nova', 0.95); await settle(); assert.deepStrictEqual([f.wakes.length, f.taken], [0, undefined], 'a quick cloud: never awake at all');
 });
 
 test('wake: noticed in two ways at once, she still wakes only once', async () => {

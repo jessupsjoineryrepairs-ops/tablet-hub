@@ -60,6 +60,14 @@ function fullQuery(query, said) {
   const q = norm(query), m = match(said), w = m && m.kind === 'play' && !/ (?:and|then) /.test(m.query) ? norm(m.query) : '';
   return q && w.length > q.length && w.split(' ').length <= 8 && q.split(' ').every((x) => w.split(' ').includes(x)) ? m.query : query;
 }
+// Did anyone ask for something to be played? Two stray words from a chat in the room ("white hour") sound like a title to a voice, so
+// without a word that asks for it, or talk of music just before (what she said: "what shall I play?"), nothing is searched for or opened.
+const ASKED = /\b(?:play(?:s|ed|ing)?|lay|clay|plate|put|chuck|pop|stick|whack|throw|start|listen(?:ing)?|hear|watch|sing|queue|crank|music|songs?|tracks?|tunes?|albums?|playlists?|radio|podcasts?|videos?|movies?|spotify|you ?tube|netflix|disney|prime|carols?|christmas|xmas|bells?)\b/i;
+const MUSIC_TALK = /\b(?:play(?:s|ed|ing)?|listen to|music|songs?|tracks?|albums?|playlists?|spotify|you ?tube|netflix)\b/i;
+function askedToPlay(said, before) { return !String(said || '').trim() || ASKED.test(said) || !!match(said) || MUSIC_TALK.test(before || ''); }
+function notAsked(said, query) {
+  return 'Nothing was played: all that was heard was "' + String(said).trim().slice(0, 80) + '", and nobody asked for music. It was probably people talking to each other or the TV: then say nothing and call end_conversation. Only if it was clearly said to you, ask "Do you want me to play ' + query + '?"';
+}
 // Tidies what a voice wants to search for: "Christmas Fi" is "Christmas" with a bit of "Spotify" stuck to it.
 function tidyQuery(q) {
   const s = String(q || '').trim(), t = spotTail('play ' + s.toLowerCase()), out = / on spotify$/.test(t) ? s.slice(0, t.length - 'play '.length - ' on spotify'.length).trim() : s;
@@ -682,4 +690,4 @@ class Media extends EventEmitter {
   }
 }
 
-module.exports = { Media, match, fullQuery };
+module.exports = { Media, match, fullQuery, askedToPlay, notAsked };
