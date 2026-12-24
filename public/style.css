@@ -2179,3 +2179,12 @@ body .playcard .btn { flex: none; margin: 0; width: 44px; height: 44px; min-widt
 .looks button.sel { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); } .looks i { display: block; height: 52px; border-radius: 10px; margin-bottom: 6px; }
 .wpop .dimr em, .lq-all .dimr em, .dim-all .dimr em { width: auto; min-width: 48px; white-space: nowrap; } /* room for "40–100%" */
 .auto-item .check-inline { border-top: 0; padding: 8px 0 2px; }
+/* The app drawer on a tablet: two rows, with smaller icons, so it stays low. */
+@media (min-width: 640px) {
+  .drawer-card { padding: 6px 18px 44px; } .drawer-pull { margin: 4px auto 10px; }
+  .drawer-grid { grid-template-columns: repeat(var(--cols, 7), minmax(0, 1fr)); gap: 6px 4px; }
+  .drawer-tile { gap: 7px; padding: 9px 2px; font-size: 14px; min-width: 0; } .drawer-tile > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .drawer-tile .ico { width: 54px; height: 54px; border-radius: 15px; font-size: 25px; } .drawer-tile .ico img { border-radius: 15px; }
+}
+@media (min-width: 640px) and (max-width: 840px) { .drawer-card { padding-left: 10px; padding-right: 10px; } .drawer-tile { font-size: 12.5px; } }
+body:has(.drawer:not(.hidden)) .drawer-grip { visibility: hidden; } /* it showed through the open drawer */
