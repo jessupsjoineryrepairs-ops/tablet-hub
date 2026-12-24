@@ -127,14 +127,18 @@ test('the glow takes turns: wreaths, bulbs, snow; what was changed by hand is le
   await automation.runScene(glow.id);
   assert.deepStrictEqual(fx(), ['fx:noel', W.NAME, 'fx:noel']);
   await go(7 * MIN); assert.deepStrictEqual(fx(), ['fx:noel', W.NAME, 'fx:noel']);
-  await go(1.1 * MIN); assert.deepStrictEqual(fx(), ['fx:bulbs', 'Hub Christmas Bulbs', 'fx:bulbs']);
+  await go(1.1 * MIN); assert.deepStrictEqual(fx(), ['fx:bulbs', 'Hub Christmas Planets', 'fx:bulbs']);
+  // A scene from before, with the bulbs that hop: changed once, and a later choice by hand stays.
+  const mid = glow.show.parts[1]; mid.effects.nl = 'Hub Christmas Bulbs'; mid.name = 'Christmas Bulbs'; delete S.christmasV4; X.setUp(store, registry, automation);
+  assert.deepStrictEqual([mid.effects.nl, mid.effects.k, mid.name], ['Hub Christmas Planets', 'fx:bulbs', 'Christmas Planets']);
+  mid.effects.nl = 'Hub Christmas Bulbs'; X.setUp(store, registry, automation); assert.strictEqual(mid.effects.nl, 'Hub Christmas Bulbs'); mid.effects.nl = 'Hub Christmas Planets';
   await go(4.1 * MIN); assert.deepStrictEqual(fx(), ['fx:snow', 'Hub Snowfall', 'fx:snow']);
   for (const p of glow.show.parts.slice(1)) assert.ok(D.byId(p.effects.nl) && require('../core/fx').EFFECTS[p.effects.k.slice(3)], p.name);
   devs[0].state.on = false; devs[2].state.effect = 'fx:ocean'; // one switched off, one given something else
   await go(8.1 * MIN); assert.deepStrictEqual([fx(), devs[0].state.on], [['fx:snow', W.NAME, 'fx:ocean'], false], 'neither is touched');
   devs[0].state.on = true; await go(20000); assert.strictEqual(devs[0].state.effect, 'fx:noel', 'switched on again: joins in');
   const act = registry.action; registry.action = async () => { throw new Error('no answer'); }; const warn = console.warn; console.warn = () => {};
-  await go(8 * MIN); registry.action = act; console.warn = warn; await go(20000); assert.deepStrictEqual(fx(), ['fx:bulbs', 'Hub Christmas Bulbs', 'fx:ocean'], 'one that didn\'t answer is tried again');
+  await go(8 * MIN); registry.action = act; console.warn = warn; await go(20000); assert.deepStrictEqual(fx(), ['fx:bulbs', 'Hub Christmas Planets', 'fx:ocean'], 'one that didn\'t answer is tried again');
   automation.saveSceneTimes(glow.id, { on: '18:00', off: '23:00', days: [4], show: true }); assert.ok(glow.showing, 'saving the times doesn\'t stop it');
   await automation.sceneOff(glow.id); assert.strictEqual(glow.showing, undefined);
   log.length = 0; await go(60 * MIN); assert.deepStrictEqual(log, [], 'off: nothing comes on again');
