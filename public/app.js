@@ -3256,7 +3256,14 @@
     var held = ((state.devices['eero-account'] || {}).state || {}).held || {};
     return netClients().filter(function (c) { return c.isNew && !c.quiet && !newBusy[c.mac]; }).sort(function (a, b) { return (held[b.mac] || 0) - (held[a.mac] || 0) || (a.mac < b.mac ? -1 : 1); });
   }
+  var whoseAt = null;
+  function whoseCard() { // a phone got its name by leaving or joining, as was asked for
+    var a = (state.devices['eero-account'] || {}).state; if (!a) return;
+    var w = a.whoseSaid || { at: 0 }, first = whoseAt === null; if (w.at === whoseAt) return; whoseAt = w.at;
+    if (!first && w.at) noticeCard({ key: 'newdev whose', icon: '<path d="' + ICONS.internet + '"/>', title: w.title, sub: 'Your Wi-Fi', text: w.text, hint: 'Tap to see who came and went', tap: function (card) { card.gone(); wifiLog(false); } });
+  }
   function heldCards() {
+    whoseCard();
     var list = newOnes(), el = $('newDev'), n = list.length;
     // Turned up while another page is showing: a short notice there, and the card is waiting on the home page.
     var first = !heldSeen; heldSeen = heldSeen || {};
@@ -3472,14 +3479,28 @@
     var st = (state.devices['eero-account'] || {}).state || {}, people = function (x) { return x.priv || x.first || /^(Phones|Tablets|Computers)$/.test(typeName(x.type)); };
     var list = (st.log || []).filter(function (x) { return all || people(x); }), old = document.getElementById('netInfo'); if (old) old.remove();
     var el = document.createElement('div'); el.id = 'netInfo'; el.className = 'netinfo-bg';
-    el.innerHTML = '<div class="netinfo blk"><h3>Who came and went</h3><div class="sub">Looked at about once a minute. A device that is blocked can\'t get on the Wi-Fi, so it never shows here.</div>' +
+    el.innerHTML = '<div class="netinfo blk"><h3>Who came and went</h3><div class="sub">Looked at about once a minute. A device that is blocked can\'t get on the Wi-Fi, so it never shows here. Tap Name to say whose it is, or tell ' + esc(wakeName()) + ', like "Mission\'s phone just left".</div>' +
+      (st.whose && st.whose.until > Date.now() ? '<div class="sub"><b>Watching:</b> the next phone without a name that ' + (st.whose.on ? 'joins' : 'leaves') + ' is called ' + esc(st.whose.name) + '.</div>' : '') +
       (list.length ? '<div class="blk-list">' + list.map(function (x) {
         var d = new Date(x.at), day = d.toDateString() === new Date().toDateString() ? '' : d.toLocaleDateString([], { weekday: 'short', day: 'numeric' }) + ' ';
         return '<div class="blk-row"><div><b>' + esc(x.name) + '</b><small>' + esc([x.first ? 'Never seen before' : '', typeName(x.type), 'address …' + x.mac.slice(-5)].filter(Boolean).join(' · ')) + '</small></div>' +
-          '<span class="wl' + (x.on ? ' on' : '') + '">' + (x.on ? 'Joined' : 'Left') + ' ' + esc(day + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) + '</span></div>';
+          '<span class="wl' + (x.on ? ' on' : '') + '">' + (x.on ? 'Joined' : 'Left') + ' ' + esc(day + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) + '</span><button class="btn" data-wl-name="' + esc(x.mac) + '" data-was="' + esc(x.name) + '">Name</button></div>';
       }).join('') + '</div>' : '<div class="help">Nobody came or left since the hub started keeping this list.</div>') +
       '<div class="row"><button class="btn" data-ni-close>Close</button><button class="btn" data-wl-all>' + (all ? 'Only phones and computers' : 'Show everything') + '</button></div></div>';
-    el.addEventListener('click', function (e) { if (e.target === el || e.target.closest('[data-ni-close]')) return el.remove(); if (e.target.closest('[data-wl-all]')) wifiLog(!all); });
+    el.addEventListener('click', function (e) { if (e.target === el || e.target.closest('[data-ni-close]')) return el.remove(); if (e.target.closest('[data-wl-all]')) return wifiLog(!all);
+      var b = e.target.closest('[data-wl-name]'), inp;
+      if (b) {
+        b.closest('.blk-row').innerHTML = '<input value="' + esc(b.getAttribute('data-was')) + '" autocomplete="off" style="flex:1;min-width:0;padding:10px;font-size:18px"><button class="btn primary" data-wl-save="' + esc(b.getAttribute('data-wl-name')) + '">Save</button>';
+        inp = el.querySelector('input'); inp.focus(); inp.select(); return;
+      }
+      b = e.target.closest('[data-wl-save]'); if (!b) return;
+      var mac = b.getAttribute('data-wl-save'), nn = b.parentNode.querySelector('input').value.trim(); if (!nn) return toast('Type a name first', true);
+      b.disabled = true;
+      act('eero-account', 'renameClient', { mac: mac, name: nn }).then(function () {
+        var s = (state.devices['eero-account'] || {}).state || {}; (s.log || []).concat(s.clients || []).forEach(function (x) { if (x.mac === mac) x.name = nn; });
+        toast('It is ' + nn + ' now.'); queueRender(); wifiLog(all);
+      }, function () { b.disabled = false; });
+    });
     document.body.appendChild(el);
   }
   document.addEventListener('click', function (e) {

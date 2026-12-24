@@ -182,3 +182,17 @@ test('who came and went: a phone that leaves and comes back is in the list, a sh
   cloud.left = [3]; await look(); await look(); assert.deepStrictEqual(log(), [[mac(3), false, false]]);
   cloud.left = []; await look(); assert.deepStrictEqual(log(), [[mac(3), true, false], [mac(3), false, false]]); assert.strictEqual(bridge().state.log[0].name, 'Sams phone');
 });
+
+test('"Mission\'s phone just left": the phone that did gets the name, also when it is said before; two at once are asked about', async () => {
+  const { Assistant } = require('../core/assistant'), a = Object.create(Assistant.prototype); a.registry = reg; a.automation = { list: () => ({ scenes: [], schedules: [] }) };
+  const say = (name, happened, wifi_mac) => a._runTool('whose_phone', { name, happened, wifi_mac }), row = (n) => bridge().state.clients.find((c) => c.mac === mac(n));
+  cloud.nick = {}; cloud.left = []; e.names = {}; e.namesWas = {}; e.types = { [mac(1)]: 'phone', [mac(2)]: 'phone', [mac(3)]: 'phone' }; await look(); await look(); e.log = [];
+  cloud.left = [3]; await look(); await look();
+  assert.match((await say('Missions Phone', 'left')).done, /was called "Kid-3" and is Missions Phone now/); assert.strictEqual(cloud.nick[3], 'Missions Phone'); assert.strictEqual(e.log[0].name, 'Missions Phone');
+  assert.match((await say('Missions Phone', 'left')).done, /already/);
+  assert.match((await say('Mums iPhone', 'leaving_soon')).done, /watching/); cloud.left = [2, 3]; await look(); assert.ok(e.whose); await look();
+  assert.deepStrictEqual([cloud.nick[2], e.whose, bridge().state.whoseSaid.title], ['Mums iPhone', undefined, 'Mums iPhone']);
+  cloud.nick = {}; e.names = {}; cloud.left = []; await look(); e.names = {}; await look();
+  const r = await say('Zeals Phone', 'arrived'); assert.strictEqual(r.phones.length, 2); assert.strictEqual(cloud.nick[2], undefined);
+  await say('Zeals Phone', 'arrived', mac(2)); assert.strictEqual(cloud.nick[2], 'Zeals Phone'); await look(); assert.strictEqual(row(2).name, 'Zeals Phone');
+});

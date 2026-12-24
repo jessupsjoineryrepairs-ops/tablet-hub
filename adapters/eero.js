@@ -105,10 +105,12 @@ function comings(clients, rows) {
   const e = eeroData(), t = Date.now(), start = !e.onWifi, on = e.onWifi = e.onWifi || {}, log = e.log = e.log || [];
   const now = new Set(clients.filter((c) => c.connected).map((c) => macKey(c.mac)));
   const say = (mac, here, at, first) => {
-    const r = rows.find((c) => c.mac === mac) || rows.find((c) => (c.others || []).includes(mac)) || {};
+    const r = rows.find((c) => c.mac === mac) || rows.find((c) => (c.others || []).includes(mac)) || as[mac] || {};
     log.unshift(Object.assign({ at, mac, name: r.name || mac, on: here, type: r.type || '', priv: isPrivate(mac) }, first ? { first: true } : {}));
   };
-  const known = e.everOn = e.everOn || {};
+  const known = e.everOn = e.everOn || {}, as = e.lastAs = e.lastAs || {}; // what each was called while it was here: eero may not list it any more once it left
+  for (const r of rows) if (r.connected) as[r.mac] = { name: r.name, type: r.type, own: !!(r.renamed || r.nickname) };
+  for (const m of Object.keys(as)) if (!on[m] && !now.has(m) && !log.some((x) => x.mac === m)) delete as[m];
   for (const m of now) { if (!on[m] && !start) say(m, true, t, !known[m] && !log.some((x) => x.mac === m)); on[m] = 1; known[m] = 1; }
   for (const c of clients) known[macKey(c.mac)] = 1;
   for (const m of Object.keys(on)) if (!now.has(m)) {
@@ -116,6 +118,60 @@ function comings(clients, rows) {
   }
   if (log.length > 400) log.length = 400;
   return log;
+}
+async function nameClient(dev, mac, name) {
+  mac = macKey(mac); name = String(name || '').trim().slice(0, 40);
+  const e = eeroData(); e.names = e.names || {};
+  // What eero called it at the time, to notice a later rename in the eero app even if eero refuses this one.
+  const before = ((dev.state && dev.state.clients) || []).find((c) => c.mac === mac);
+  e.namesWas = e.namesWas || {};
+  if (name) { e.names[mac] = name; e.namesWas[mac] = (before && before.nickname) || ''; } else { delete e.names[mac]; delete e.namesWas[mac]; }
+  store.save();
+  askedName.delete(mac); nameSent.set(mac, Date.now());
+  if (name) { try { await call('PUT', '/2.3/networks/' + dev.config.networkId + '/devices/' + mac, { nickname: name }); } catch (er) { /* eero may refuse: the hub name still shows here */ } }
+  if (name) { // shows at once, also in what came and went
+    for (const x of (e.log || []).concat(((dev.state && dev.state.log) || []))) if (x.mac === mac) x.name = name;
+    const row = ((dev.state && dev.state.clients) || []).find((c) => c.mac === mac); if (row) Object.assign(row, { name, renamed: true });
+  }
+}
+// "Mission's phone just left": which one was that? Named by hand, or a name that says whose it is (a brand and model), can't be it.
+const CLEAR = /\b(oppo|galaxy|pixel|xiaomi|redmi|huawei|oneplus|nokia|motorola)\b/i, WHOSE_MS = 10 * 60000, WATCH_MS = 30 * 60000;
+function movedPhones(dev, on, since) {
+  const e = eeroData(), seen = {}, rows = (dev.state && dev.state.clients) || [];
+  return (e.log || []).filter((x) => { if (seen[x.mac]) return false; seen[x.mac] = 1; return x.on === on && x.at >= since; }).map((x) => { // the last thing each one did
+    const c = rows.find((r) => r.mac === x.mac) || rows.find((r) => (r.others || []).includes(x.mac)) || {}, type = c.type || x.type, own = c.mac === x.mac ? c.renamed || c.nickname : ((e.lastAs || {})[x.mac] || {}).own;
+    return { mac: x.mac, name: c.mac === x.mac ? c.name : x.name, at: x.at, phone: type === 'phone' || (x.priv && (!type || type === 'generic')), clear: !!(own || (e.names || {})[x.mac] || CLEAR.test(c.name || x.name)) };
+  }).filter((x) => x.phone);
+}
+function whosePhone(dev, input) { // -> { mac, was, at } to name it now, { choose: [...] }, or { waiting, earlier: [...] }: the next one is named by itself
+  const e = eeroData(), name = String(input.name || '').trim().slice(0, 40), on = /^arriv/.test(input.happened || ''), now = Date.now();
+  if (!name) throw new Error('What should the phone be called?');
+  if (input.wifi_mac) {
+    const mac = macKey(input.wifi_mac), c = ((dev.state && dev.state.clients) || []).concat(e.log || []).find((x) => x.mac === mac);
+    if (!c) throw new Error('No such device on the Wi-Fi');
+    delete e.whose; return { mac, was: c.name };
+  }
+  const soon = /soon$/.test(input.happened || ''), all = movedPhones(dev, on, now - 3 * 3600000), same = (x) => sameName(x.name, name);
+  const near = all.filter((x) => now - x.at < WHOSE_MS), open = near.filter((x) => !x.clear);
+  if (!soon) {
+    if (near.some(same)) return { already: true };
+    if (open.length === 1) { delete e.whose; return { mac: open[0].mac, was: open[0].name, at: open[0].at }; }
+    if (open.length) return { choose: open };
+  }
+  e.whose = { name, on, until: now + WATCH_MS }; store.save();
+  return { waiting: true, earlier: soon ? [] : all.filter((x) => !x.clear) };
+}
+// Someone said whose phone would come or go: the one phone without a name that then does gets it. Two at once: not guessed.
+async function whoseNow(dev, nameIt) {
+  const e = eeroData(), w = e.whose; if (!w) return;
+  if (Date.now() > w.until) { delete e.whose; return; }
+  const did = w.on ? 'joined' : 'left', moved = movedPhones(dev, w.on, w.until - WATCH_MS - 90000);
+  if (moved.some((x) => sameName(x.name, w.name))) { delete e.whose; return; } // it has that name already
+  const list = moved.filter((x) => !x.clear); if (!list.length) return;
+  delete e.whose;
+  if (list.length > 1) { e.whoseSaid = { at: Date.now(), title: 'Which one is ' + w.name + '?', text: list.length + ' phones ' + did + ' together. Open Came and went and tap Name.' }; return; }
+  await nameIt(list[0].mac, w.name);
+  e.whoseSaid = { at: Date.now(), title: w.name, text: 'The phone that just ' + did + ' was called "' + list[0].name + '". It is ' + w.name + ' now.' };
 }
 function dedupe(list) {
   const out = [], seen = {};
@@ -671,7 +727,9 @@ module.exports = {
     for (const m of Object.keys(guard.maybe)) if (!guard.held[m]) delete guard.maybe[m];
     for (const m of Object.keys(guard.held)) if (Date.now() - guard.held[m] < 15 * 60000) { const who = whoseIsIt(dev.state.clients, guard.held[m]); if (who) guard.maybe[m] = who; }
     for (const c of dev.state.clients) if (c.isNew && guard.maybe[c.mac]) c.maybe = guard.maybe[c.mac];
-    dev.state.log = comings(data.clients, dev.state.clients).slice(0, 120);
+    comings(data.clients, dev.state.clients);
+    await step('names', () => whoseNow(dev, (mac, name) => nameClient(dev, mac, name)));
+    dev.state.log = eeroData().log.slice(0, 120); dev.state.whose = eeroData().whose || null; dev.state.whoseSaid = eeroData().whoseSaid || null;
     eeroData().cache = { log: dev.state.log, network: dev.state.network, net: dev.state.net, clients: dev.state.clients, profiles: dev.state.profiles, showProfiles: dev.state.showProfiles, syncedAt: dev.state.syncedAt };
     store.save();
     const children = eeroData().groups.map((g) => groupDevice(dev, g, byMac));
@@ -859,18 +917,7 @@ module.exports = {
       if (left.length) throw new Error('eero did not let these back: ' + [...new Set(left.map((m) => (known.find((c) => c.mac === m || (c.others || []).includes(m)) || { name: m.slice(-5) }).name))].join(', ') + '. Try again.');
       return;
     }
-    if (action === 'renameClient') {
-      const mac = macKey(value.mac), name = String(value.name || '').trim().slice(0, 40);
-      const e = eeroData(); e.names = e.names || {};
-      // What eero called it at the time, to notice a later rename in the eero app even if eero refuses this one.
-      const before = ((dev.state && dev.state.clients) || []).find((c) => c.mac === mac);
-      e.namesWas = e.namesWas || {};
-      if (name) { e.names[mac] = name; e.namesWas[mac] = (before && before.nickname) || ''; } else { delete e.names[mac]; delete e.namesWas[mac]; }
-      store.save();
-      askedName.delete(mac); nameSent.set(mac, Date.now());
-      if (name) { try { await call('PUT', netPath + '/devices/' + mac, { nickname: name }); } catch (er) { /* eero may refuse: the hub name still shows here */ } }
-      return;
-    }
+    if (action === 'renameClient') return nameClient(dev, value.mac, value.name);
     if (action === 'keepOnline') { // { mac, on }: out of every group first, as a blocked group would take it along
       const mac = macKey(value.mac), e = eeroData(), kept = e.always = e.always || {};
       if (!mac) throw new Error('Which device?');
@@ -974,3 +1021,4 @@ module.exports = {
   },
 };
 module.exports._test = { clientType, whoseIsIt };
+module.exports.whosePhone = whosePhone;
