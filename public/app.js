@@ -3260,6 +3260,12 @@
     var el = document.getElementById('netInfo');
     if (el && el.wifiLog && !el.querySelector('input')) wifiLog(el.wifiLog.all);
   }
+  var logBack = false;
+  function wifiLogBack() { // it was up when the page loaded again
+    if (logBack) return wifiLogLive(); logBack = true;
+    var up = null; try { up = localStorage.getItem('hubLogUp'); } catch (e) {}
+    if (up && ((state.devices['eero-account'] || {}).state || {}).log && !document.getElementById('netInfo')) wifiLog(up === 'all');
+  }
   var whoseAt = null;
   function whoseCard() { // a phone got its name by leaving or joining, as was asked for
     var a = (state.devices['eero-account'] || {}).state; if (!a) return;
@@ -3481,9 +3487,10 @@
   // Who came on the Wi-Fi and who left. Phones, tablets and computers first; lamps and the like only when asked for.
   function wifiLog(all) {
     var st = (state.devices['eero-account'] || {}).state || {}, people = function (x) { return x.priv || x.first || /^(Phones|Tablets|Computers)$/.test(typeName(x.type)); };
-    var list = (st.log || []).filter(function (x) { return all || people(x); }), old = document.getElementById('netInfo'), top = old && old.wifiLog && old.firstChild ? old.firstChild.scrollTop : 0; if (old) old.remove();
+    var list = (st.log || []).filter(function (x) { return all || people(x); }), old = document.getElementById('netInfo'), was = old && old.wifiLog && old.querySelector('.blk-list'), top = was ? was.scrollTop : 0; if (old) old.remove();
+    try { localStorage.setItem('hubLogUp', all ? 'all' : 'people'); } catch (e) {} // it stays up, also through an update, until Close is tapped
     var el = document.createElement('div'); el.id = 'netInfo'; el.className = 'netinfo-bg'; el.wifiLog = { all: all };
-    el.innerHTML = '<div class="netinfo blk"><h3>Who came and went</h3>' + (st.syncedAt ? '<div class="sub"><b>Last looked ' + esc(new Date(st.syncedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) + '.</b> New ones show here by themselves.</div>' : '') + '<div class="sub">Looked at about once a minute. A device that is blocked can\'t get on the Wi-Fi, so it never shows here. Tap Name to say whose it is, or tell ' + esc(wakeName()) + ', like "Mission\'s phone just left".</div>' +
+    el.innerHTML = '<div class="netinfo blk"><h3>Who came and went</h3>' + (st.syncedAt ? '<div class="sub"><b>Last looked ' + esc(new Date(st.syncedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) + '.</b> New ones show here by themselves. It stays up until you tap Close.</div>' : '') + '<div class="sub">Looked at about once a minute. A device that is blocked can\'t get on the Wi-Fi, so it never shows here. Tap Name to say whose it is, or tell ' + esc(wakeName()) + ', like "Mission\'s phone just left".</div>' +
       (st.whose && st.whose.until > Date.now() ? '<div class="sub"><b>Watching:</b> the next phone without a name that ' + (st.whose.on ? 'joins' : 'leaves') + ' is called ' + esc(st.whose.name) + '.</div>' : '') +
       (list.length ? '<div class="blk-list">' + list.map(function (x) {
         var d = new Date(x.at), day = d.toDateString() === new Date().toDateString() ? '' : d.toLocaleDateString([], { weekday: 'short', day: 'numeric' }) + ' ';
@@ -3491,7 +3498,8 @@
           '<span class="wl' + (x.on ? ' on' : '') + '">' + (x.on ? 'Joined' : 'Left') + ' ' + esc(day + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) + '</span><button class="btn" data-wl-name="' + esc(x.mac) + '" data-was="' + esc(x.name) + '">Name</button></div>';
       }).join('') + '</div>' : '<div class="help">Nobody came or left since the hub started keeping this list.</div>') +
       '<div class="row"><button class="btn" data-ni-close>Close</button><button class="btn" data-wl-all>' + (all ? 'Only phones and computers' : 'Show everything') + '</button></div></div>';
-    el.addEventListener('click', function (e) { if (e.target === el || e.target.closest('[data-ni-close]')) return el.remove(); if (e.target.closest('[data-wl-all]')) return wifiLog(!all);
+    el.addEventListener('click', function (e) { if (e.target.closest('[data-ni-close]')) { try { localStorage.removeItem('hubLogUp'); } catch (er) {} document.body.classList.remove('log-up'); return el.remove(); }
+      if (e.target.closest('[data-wl-all]')) return wifiLog(!all);
       var b = e.target.closest('[data-wl-name]'), inp;
       if (b) {
         b.closest('.blk-row').innerHTML = '<input value="' + esc(b.getAttribute('data-was')) + '" autocomplete="off" style="flex:1;min-width:0;padding:10px;font-size:18px"><button class="btn primary" data-wl-save="' + esc(b.getAttribute('data-wl-name')) + '">Save</button>';
@@ -3505,7 +3513,7 @@
         toast('It is ' + nn + ' now.'); queueRender(); wifiLog(all);
       }, function () { b.disabled = false; });
     });
-    document.body.appendChild(el); el.firstChild.scrollTop = top;
+    document.body.appendChild(el); document.body.classList.add('log-up'); if (top && el.querySelector('.blk-list')) el.querySelector('.blk-list').scrollTop = top;
   }
   document.addEventListener('click', function (e) {
     if (!e.target.closest) return;
@@ -6029,7 +6037,7 @@
       setTimeout(function () { applyLook(true); }, 0); state.dropWaiting = s.dropWaiting || 0; state.timers = s.timers || []; state.reminders = s.reminders || []; renderTimers(); state.rooms = s.rooms; state.settings = s.settings; state.scan = s.scan; state.scanSeenAt = Date.now(); state.version = s.version; state.build = state.build || s.build; state.accounts = s.accounts || []; state.brands = s.brands || [];
       state.automation = s.automation || { scenes: [], schedules: [] }; state.assistant = s.assistant || {}; state.twinklyOthers = s.twinklyOthers || []; state.treeStatus = s.treeStatus || null;
       state.security = s.security || { pin: false };
-      heldCards(); s.devices.forEach(musicCard);
+      heldCards(); s.devices.forEach(musicCard); wifiLogBack();
       var firstVoice = !state.voice;
       state.voice = s.voice || {};
       if (firstVoice) startListening();
