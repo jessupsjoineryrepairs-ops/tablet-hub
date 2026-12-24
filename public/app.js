@@ -3322,7 +3322,7 @@
     var bl = isBlocked(c);
     var sub = c.isNew ? 'New: blocked until you allow it' + maybeWho(c) : c.listed && c.blockedOther ? 'Not allowed on the Wi-Fi (eero\'s block list)' : c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? (c.listed ? 'Blocked' : 'Paused') : c.connected ? ([c.also, c.inEero ? '“' + c.inEero + '” in eero' : c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : c.away ? 'Offline · unblocked, not back on the Wi-Fi yet' : (c.lastSeen ? 'Offline · last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline');
     if (c.always && !bl) sub = 'Always online · ' + sub;
-    return '<div class="netc' + (bl ? ' blk' : '') + (c.connected ? '' : ' off') + '"><div data-netinfo="' + esc(c.mac) + '" style="cursor:pointer"><b>' + esc(c.name) + '</b><small>' + esc(sub) + (c.room ? ' · ' + esc(c.room) : '') + groupTag(c.mac) + '</small></div>' +
+    return '<div class="netc' + (bl ? ' blk' : '') + (c.connected ? '' : ' off') + '"><div data-netinfo="' + esc(c.mac) + '" style="cursor:pointer"><b>' + esc(c.name) + '</b><small>' + esc(sub) + (clientRoom(c) ? ' · ' + esc(clientRoom(c)) : '') + groupTag(c.mac) + '</small></div>' +
       (c.always && !bl ? '' : '<button class="btn ' + (bl ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (bl ? '0' : '1') + '">' + (c.isNew ? 'Allow' : bl ? 'Unblock' : 'Block') + '</button>') + '</div>';
   }
   // Headings side by side, each going under the shortest column, so there's far less to scroll.
@@ -3333,7 +3333,15 @@
   }
   // Wi-Fi devices (from eero) that were moved into this room.
   function netClients() { var b = state.devices['eero-account']; return (b && b.state && b.state.clients) || []; }
-  function roomWifi(r) { return realRoom(r) ? netClients().filter(function (c) { return c.room === r.name; }) : []; }
+  // The device the hub itself controls behind a row of the eero list (a fan, a TV): by its address, or by its IP address while both are there. They share one room.
+  function hubDevice(c) {
+    var ds = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.adapter !== 'eero' && d.kind !== 'bridge' && !d.parentId && !d.hidden; });
+    var mac = function (d) { return String((d.info && d.info.mac) || '').toLowerCase().replace(/[^0-9a-f]/g, ''); }, m = c.mac.replace(/:/g, '');
+    return ds.filter(function (d) { return mac(d) === m; })[0] || (c.connected && c.ip ? ds.filter(function (d) { return d.ip === c.ip && d.online !== false && !mac(d); })[0] : null) || null;
+  }
+  function clientRoom(c) { var d = hubDevice(c); return (d && d.room) || c.room || ''; }
+  // One the hub controls is on its room's page already.
+  function roomWifi(r) { return realRoom(r) ? netClients().filter(function (c) { var d = c.room === r.name && hubDevice(c); return c.room === r.name && !(d && d.room); }) : []; }
   var WIFI_ART = { 'Game consoles': 'pad', TVs: 'tv', Streaming: 'tv', Speakers: 'speaker', Cameras: 'camera' };
   // The same tile as any other device in the room. The hub can't switch it, so it opens its internet card instead.
   function wifiRowHtml(c) {
@@ -3363,7 +3371,7 @@
         groups.map(function (g) { return '<option value="' + esc(g.id) + '"' + (many.length === 1 && many[0] === g ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') + '<option value="+">+ New group…</option></select></label>' +
       '<div id="netInfoNew" class="hidden" style="display:flex;gap:8px;margin-top:8px"><input id="netInfoNewName" placeholder="Name of the new group" autocomplete="off" style="flex:1;min-width:0;padding:10px;font-size:18px"><button class="btn primary" data-ni-newgroup>Add</button></div>' +
       '<label class="block">List it under<select id="netInfoType">' + TYPE_KEYS.map(function (k) { return '<option value="' + k + '"' + (typeName(c.type) === TYPE_NAMES[k] ? ' selected' : '') + '>' + TYPE_NAMES[k] + '</option>'; }).join('') + '</select></label>' +
-      '<label class="block">Move to room<select id="netInfoRoom"><option value="">No room</option>' + state.rooms.map(function (n) { return '<option' + (c.room === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="block">Move to room<select id="netInfoRoom"><option value="">No room</option>' + state.rooms.map(function (n) { return '<option' + (clientRoom(c) === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></label>' +
       '<div class="row"><button class="btn" data-ni-close>Close</button><button class="btn" data-ni-always>' + (c.always ? 'Stop keeping online' : 'Always keep online') + '</button>' +
       (c.always && !isBlocked(c) ? '' : '<button class="btn ' + (isBlocked(c) ? 'primary' : 'danger') + '" data-ni-block>' + (c.isNew ? 'Allow' : isBlocked(c) ? 'Unblock' : 'Block') + '</button>') + '</div></div>';
     var redraw = function () { el.remove(); if (state.page === 'rooms') renderRooms(); if ($('settings').className === 'sheet') renderSettings(); };
@@ -3402,7 +3410,8 @@
       }
       if (e.target.id !== 'netInfoRoom') return;
       var room = e.target.value;
-      act('eero-account', 'setClientRoom', { mac: c.mac, room: room }).then(function () { c.room = room; toast(room ? 'Moved to ' + room : 'Removed from room'); redraw(); }, function () {});
+      var hd = hubDevice(c); // the device itself moves too
+      (hd ? act(hd.id, 'room', room).then(function () { hd.room = room; }) : Promise.resolve()).then(function () { return act('eero-account', 'setClientRoom', { mac: c.mac, room: room }); }).then(function () { c.room = room; toast(room ? 'Moved to ' + room : 'Removed from room'); redraw(); }, function () {});
     });
     document.body.appendChild(el);
   }
