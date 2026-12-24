@@ -99,6 +99,24 @@ function whoIs(clients) {
     if (JSON.stringify(e.found[m]) !== JSON.stringify(f)) { e.found[m] = f; store.save(); }
   }));
 }
+// Who came on the Wi-Fi and who left, newest first: { at, mac, name, on, type, priv, first: never seen before }. Kept through a restart. Someone has "left" when
+// they are gone at two looks in a row, as phones drop off for a moment all the time.
+function comings(clients, rows) {
+  const e = eeroData(), t = Date.now(), start = !e.onWifi, on = e.onWifi = e.onWifi || {}, log = e.log = e.log || [];
+  const now = new Set(clients.filter((c) => c.connected).map((c) => macKey(c.mac)));
+  const say = (mac, here, at, first) => {
+    const r = rows.find((c) => c.mac === mac) || rows.find((c) => (c.others || []).includes(mac)) || {};
+    log.unshift(Object.assign({ at, mac, name: r.name || mac, on: here, type: r.type || '', priv: isPrivate(mac) }, first ? { first: true } : {}));
+  };
+  const known = e.everOn = e.everOn || {};
+  for (const m of now) { if (!on[m] && !start) say(m, true, t, !known[m] && !log.some((x) => x.mac === m)); on[m] = 1; known[m] = 1; }
+  for (const c of clients) known[macKey(c.mac)] = 1;
+  for (const m of Object.keys(on)) if (!now.has(m)) {
+    if (on[m] === 1) on[m] = t; else { say(m, false, on[m]); delete on[m]; }
+  }
+  if (log.length > 400) log.length = 400;
+  return log;
+}
 function dedupe(list) {
   const out = [], seen = {};
   list = twins(list);
@@ -653,7 +671,8 @@ module.exports = {
     for (const m of Object.keys(guard.maybe)) if (!guard.held[m]) delete guard.maybe[m];
     for (const m of Object.keys(guard.held)) if (Date.now() - guard.held[m] < 15 * 60000) { const who = whoseIsIt(dev.state.clients, guard.held[m]); if (who) guard.maybe[m] = who; }
     for (const c of dev.state.clients) if (c.isNew && guard.maybe[c.mac]) c.maybe = guard.maybe[c.mac];
-    eeroData().cache = { network: dev.state.network, net: dev.state.net, clients: dev.state.clients, profiles: dev.state.profiles, showProfiles: dev.state.showProfiles, syncedAt: dev.state.syncedAt };
+    dev.state.log = comings(data.clients, dev.state.clients).slice(0, 120);
+    eeroData().cache = { log: dev.state.log, network: dev.state.network, net: dev.state.net, clients: dev.state.clients, profiles: dev.state.profiles, showProfiles: dev.state.showProfiles, syncedAt: dev.state.syncedAt };
     store.save();
     const children = eeroData().groups.map((g) => groupDevice(dev, g, byMac));
     // The Profiles made in the eero app are left out unless asked for: the hub's own groups replace them.
