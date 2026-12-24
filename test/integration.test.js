@@ -153,7 +153,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.strictEqual(sim.devices['127.0.0.29'].hue, 240);
     const d = (await j('GET', '/api/state')).devices.find((x) => x.id === id);
     assert.strictEqual(d.needs, null);
-    assert.strictEqual(d.state.effects.length, 3 + 28 + 11, 'its own 3, the 28 designs and the hub\'s 11 effects');
+    assert.strictEqual(d.state.effects.length, 3 + 28 + 13, 'its own 3, the 28 designs and the hub\'s 13 effects');
     await act(id, 'effect', 'fx:christmas');
     assert.strictEqual((await j('GET', '/api/state')).devices.find((x) => x.id === id).state.effect, 'fx:christmas');
     await act(id, 'color', '#00ff00');
@@ -166,7 +166,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     const fxOf = async (id, own) => (await view(id)).state.effects.map((e) => e.id).filter((e) => /^fx:/.test(e) !== own);
     await act(strip, 'power', true); // read once after logging in
     const own = await fxOf(strip, true), hub = await fxOf(strip, false);
-    assert.ok(own.length >= 12 && hub.length === 11);
+    assert.ok(own.length >= 12 && hub.length === 13);
     for (const e of own) {
       const [r] = await Promise.all([act(strip, 'effect', e), act(strip, 'effect', e)]); // tapped twice in a hurry
       assert.ok(r.ok, e + ': ' + r.error);

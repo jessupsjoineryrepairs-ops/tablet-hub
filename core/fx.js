@@ -26,6 +26,9 @@ function along(list, t) {
 const EFFECTS = {
   christmas: { name: 'Christmas', make: () => palette(['#ff0000', '#00c800', '#ffb000', '#ffffff', '#00c800', '#ff0000'], 4) },
   noel: { name: 'Christmas glow (slow)', make: (o) => (t) => hsv(along(NOEL, t + o * 3), 1) },
+  // For the strips beside the Nanoleaf's "Christmas Bulbs" and "Snowfall".
+  bulbs: { name: 'Christmas bulbs (hops)', make: (o) => (t) => HUB.bulbs[Math.floor(t / 3 + o) % 3] },
+  snow: { name: 'Snow and ice', make: (o) => (t) => hsv(214 + 8 * Math.sin(t / 5 + o), 0.62 + 0.38 * Math.sin(t / 2.2 + o * 2)) },
   fireplace: { name: 'Fireplace', make: () => () => hsv(8 + r() * 28, 0.85 + r() * 0.15) },
   candle: { name: 'Candle', make: () => () => hsv(32 + r() * 8, 0.75 + r() * 0.2) },
   aurora: { name: 'Aurora', make: (o) => (t) => hsv(150 + 90 * Math.sin(t / 7 + o) + 40 * Math.sin(t / 3 + o * 2), 0.8) },

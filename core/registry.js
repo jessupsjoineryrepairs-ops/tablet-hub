@@ -317,7 +317,7 @@ class Registry extends EventEmitter {
             await this.fx.start(dev.id, value);
             dev.config.lastFx = null;
           } catch (e) { this.fx.stop(dev.id); dev.error = friendlyError(e); this.emit('change', dev); throw new Error(dev.error); }
-          dev.error = null;
+          dev.online = true; dev.error = null;
           this._persist(dev); this.emit('change', dev);
           return { ok: true, note: value === 'fx:tree' && this.tree && this.tree.off ? 'The Christmas tree is off. This light will copy it once it\'s on.' : undefined };
         }
