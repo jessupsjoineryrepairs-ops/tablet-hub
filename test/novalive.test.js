@@ -116,6 +116,7 @@ test('a live model that never starts is swapped quickly, and a failed start keep
   assert.strictEqual((await until('error', 0x30)).text, '', 'still talking: listen again instead of running half a sentence');
   dead = [];
   await until('ready', 0);
+  assert.strictEqual(nl.busy(), true, 'no restart for an update while somebody talks with her');
   assert.strictEqual(nl.problem(), null);
   assert.strictEqual(store.load().assistant.liveGood, 'gemini-7-live');
   delete process.env.HUB_LIVE_START_MS;

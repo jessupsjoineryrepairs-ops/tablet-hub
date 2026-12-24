@@ -95,7 +95,12 @@ class Fx {
   // After a restart (the hub updates itself often) carry on with the effects that were playing.
   restore() {
     const m = store.load().settings.fxRunning || {};
-    for (const id of Object.keys(m)) if (this.registry.get(id) && EFFECTS[m[id]]) this.start(id, 'fx:' + m[id], true);
+    for (const id of Object.keys(m)) {
+      const dev = this.registry.get(id);
+      if (!dev || !EFFECTS[m[id]]) continue;
+      if (dev._plain === undefined) dev._plain = true; // it had a colour from the hub until just now: a strip told to stop its own effect first goes dark for a moment
+      this.start(id, 'fx:' + m[id], true);
+    }
   }
 
   _kick() { if (!this.timer && this.running.size) { this.timer = setInterval(() => this._tick(), 1500); } this._tick(); }

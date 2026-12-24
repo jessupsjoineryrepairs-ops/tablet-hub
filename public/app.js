@@ -1603,7 +1603,9 @@
     var talks = !!(window.NovaLive && NovaLive.playing()) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking);
     if (listens || (dimOn && talks)) dimEnd = now + 1500;
     var on = now < dimEnd;
+    if (on && !dimOn && window.HubMedia) HubMedia.dimmed(true);
     if (on !== dimOn || (on && now - dimSaid > 5000)) { dimSaid = now; try { window.HubApp.dimMusic(on); } catch (e) {} }
+    if (!on && dimOn && window.HubMedia) HubMedia.dimmed(false);
     dimOn = on;
     if (!on) { clearInterval(dimIv); dimIv = 0; }
   }
