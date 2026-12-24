@@ -105,3 +105,18 @@ test('music from another app on the tablet itself, without a Spotify sign-in', (
   assert.strictEqual(tablet(at({ back: false }), T, {}), null);
   assert.strictEqual(tablet(at(Object.assign({}, song, { back: false, at: T - 9e6 })), T, {}), null, 'an old song, long finished');
 });
+
+test('a volume for music next to the one for everything', () => {
+  const { levels, everything, share } = require('../public/playing');
+  let l = levels(null, 50); assert.deepStrictEqual([l.all, l.at, share(l)], [50, 50, 1]);
+  l = { all: 50, at: 80 }; // music turned up: the hub's own sounds are played softer by as much
+  assert.strictEqual(share(l), 0.3, 'softer, but never lost'); assert.ok(share({ all: 50, at: 58 }) > 0.5); assert.strictEqual(share({ all: 0, at: 40 }), 0);
+  assert.strictEqual(share({ all: 50, at: 30 }), 1);
+  assert.strictEqual(everything(l, 25), 40, 'everything halved: the music too'); assert.strictEqual(everything(l, 100), 100);
+  assert.strictEqual(everything(l, 0), 0); assert.strictEqual(everything({ all: 0, at: 0, was: 1.6 }, 50), 80, 'back from mute as it was');
+  assert.strictEqual(levels({ all: 50, at: 80 }, 79).all, 50, 'rounded by the tablet');
+  assert.deepStrictEqual(levels({ all: 50, at: 80 }, 40), { all: 25, at: 40 }, 'the buttons on its side');
+  const local = { title: 'Song', playing: true, local: true, volume: 60 };
+  assert.deepStrictEqual(now([], local)[0].vol, { tablet: true, level: 60 });
+  assert.strictEqual(now([], { title: 'Song', playing: true, volume: 40 })[0].vol.up, 'louder');
+});

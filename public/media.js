@@ -53,7 +53,7 @@
   }
   var mem = {}, own = false, heard = '';
   function hears() { try { return U.onTablet() && !!window.HubApp && !!HubApp.music; } catch (e) { return false; } }
-  function here() { if (!hears() || !window.HubPlaying || !HubPlaying.tablet) return null; try { return HubPlaying.tablet(JSON.parse(HubApp.music()), Date.now(), mem); } catch (e) { return null; } }
+  function here() { if (!hears() || !window.HubPlaying || !HubPlaying.tablet) return null; try { var l = HubPlaying.tablet(JSON.parse(HubApp.music()), Date.now(), mem); if (l) l.volume = U.musicVolume(); return l; } catch (e) { return null; } }
   window.HubMedia = {
     // Signed in to Spotify: what that says. Otherwise what this tablet itself is playing.
     now: function () { var w = M.spotify.now, l = w && w.playing ? null : here(); own = !!l; return l || w; },

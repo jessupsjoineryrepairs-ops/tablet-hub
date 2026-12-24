@@ -56,7 +56,7 @@
     if (sp && sp.title) {
       var same = function (t) { return String(t || '').trim().toLowerCase(); }, on = out.filter(function (o) { return same(o.where) === same(sp.device) || (o.playing !== null && same(o.title) === same(sp.title)); })[0];
       if (on) { on.next = { spotify: true }; if (!on.tv) on.stop = true; } // the same music on a speaker that has a card already
-      else out.push({ key: 'spotify', tv: false, where: sp.where ? sp.where : !sp.device || sp.device === 'Home hub' ? 'Spotify' : 'Spotify · ' + sp.device, title: sp.title, sub: sp.artist || '', art: sp.art || null, playing: !!sp.playing, pp: { spotify: true }, next: { spotify: true }, stop: true, vol: null });
+      else out.push({ key: 'spotify', tv: false, where: sp.where ? sp.where : !sp.device || sp.device === 'Home hub' ? 'Spotify' : 'Spotify · ' + sp.device, title: sp.title, sub: sp.artist || '', art: sp.art || null, playing: !!sp.playing, pp: { spotify: true }, next: { spotify: true }, stop: true, vol: sp.local ? (sp.volume != null ? { tablet: true, level: sp.volume } : null) : sp.volume != null ? { spotify: true, up: 'louder', down: 'quieter' } : null });
     }
     return out;
   }
@@ -72,7 +72,19 @@
     if (quiet && !mem.paused) { mem.other = false; return null; }
     return { title: 'Music on this tablet', artist: '', where: 'Tablet', playing: !mem.paused, local: true };
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { now: now, tablet: tablet }; return; }
+  // The tablet's loudness in decibels for a slider's 0 to 100 (Android's own curve for music), to play the hub's sounds as loud as "Everything" says while the music is louder.
+  function db(v) { var c = [[1, -58], [20, -40], [60, -17], [100, 0]]; if (v <= 1) return -58; for (var i = 1; i < 4; i++) if (v <= c[i][0]) return c[i - 1][1] + (v - c[i - 1][0]) / (c[i][0] - c[i - 1][0]) * (c[i][1] - c[i - 1][1]); return 0; }
+  function levels(l, at) { // changed by the tablet's own buttons or by voice since: that is everything, louder or softer
+    if (!l || typeof l.all !== 'number') return { all: at, at: at };
+    return Math.abs(l.at - at) < 2 ? { all: l.all, at: l.at, was: l.was } : { all: l.at ? Math.max(0, Math.min(100, Math.round(l.all * at / l.at))) : at, at: at };
+  }
+  function everything(l, v) { // where the tablet goes when "Everything" moves to v: the music keeps its share, also after a mute
+    if (l.all && l.at) l.was = l.at / l.all;
+    return v ? Math.max(1, Math.min(100, Math.round(v * (l.was || 1)))) : 0;
+  }
+  function share(l) { // never so soft that a doorbell or timer is lost under loud music
+    return l.at > l.all ? (l.all ? Math.max(0.3, Math.pow(10, (db(l.all) - db(l.at)) / 20)) : 0) : 1; }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { now: now, tablet: tablet, levels: levels, everything: everything, share: share }; return; }
 
   var U = root.HubUI, el = U.$('playCard'), esc = U.esc, PAUSED_MS = 2 * 60000, AWAY_MS = 2 * 60000;
   var started = {}, held = {}, said = {}, at = null, drawn = '', holding = 0, shut = {};
@@ -125,11 +137,11 @@
   }
   function level(n) {
     n = Math.max(0, Math.min(100, Math.round(n)));
-    var d = U.state.devices[cur.vol.id], r = el.querySelector('input'), t = el.querySelector('.pl-n');
+    var d = cur.vol.tablet ? null : U.state.devices[cur.vol.id], r = el.querySelector('input'), t = el.querySelector('.pl-n');
     if (r) { r.value = n; r.style.setProperty('--p', n + '%'); } if (t) t.textContent = n;
     if (d) d.state = Object.assign({}, d.state, { volume: n });
     holding = Date.now() + 2500; setTimeout(draw, 2600);
-    U.slideSend(cur.vol.id, 'volume', n);
+    if (cur.vol.tablet) { cur.vol.level = n; U.musicVolume(n); } else U.slideSend(cur.vol.id, 'volume', n);
   }
   el.addEventListener('click', function (e) {
     e.stopPropagation(); if (swiped) return;
@@ -141,7 +153,8 @@
     }
     if (k === 'other') { var l = list(), i = l.map(function (x) { return x.key; }).indexOf(o.key); at = l[(i + 1) % l.length].key; return draw(true); }
     if (k === 'up' || k === 'down') {
-      if (o.vol.level != null) return level(U.state.devices[o.vol.id].state.volume + (k === 'up' ? 5 : -5));
+      if (o.vol.level != null) return level((o.vol.tablet ? o.vol.level : U.state.devices[o.vol.id].state.volume) + (k === 'up' ? 5 : -5));
+      if (o.vol.spotify) return void HubMedia.control(o.vol[k]).catch(function () {});
       return void U.act(o.vol.id, 'key', o.vol[k]).catch(function () {});
     }
     var id = o.pp.id; b.disabled = true;
@@ -179,5 +192,5 @@
   window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   window.addEventListener('resize', function () { if (cur) place(); });
   setInterval(draw, 15000);
-  root.HubPlaying = { draw: draw, tablet: tablet }; draw();
+  root.HubPlaying = { draw: draw, tablet: tablet, levels: levels, everything: everything, share: share }; draw();
 })(typeof window !== 'undefined' ? window : this);
