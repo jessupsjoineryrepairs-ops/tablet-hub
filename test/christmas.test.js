@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path');
+process.env.HUB_SCENE_AGAIN_MS = '20'; process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-xmas-')); // before anything that reads the settings
 const W = require('../core/wreaths'), P = require('../core/panels'), D = require('../core/designs'), panels = require('../simulator/panels');
 
 test('every panel gets its part: four wreaths of six, a candle in each, six links, no controller', () => {
@@ -48,8 +49,22 @@ test('every design is written the way the Nanoleaf reads it, for these panels an
   for (const p of P.roles(panels)) { let was = null; for (const [c, t] of W.frames(p)) { if (was && String(c) !== String(was)) assert.ok(t >= 40, 'Christmas: no quick change'); was = c; } }
 });
 
+test('red and green on the wall at every moment, never one colour all over', () => {
+  const all = P.roles(panels).filter((p) => p.role === 'leaf'), f = all.map((p) => W.frames(p));
+  for (let t = 0; t < 560; t += 10) {
+    const c = f.map((x) => D.colourAt(x, t)), red = c.filter((x) => x[0] > 150 && x[1] < 90).length, green = c.filter((x) => x[1] > x[0] * 1.5).length;
+    assert.ok(red >= 2 && green >= 2 && red + green >= 7, t / 10 + ' s: ' + red + ' red, ' + green + ' green of ' + c.length);
+  }
+});
+
+test('the strips drift, and nothing in the glow is pale enough to look white', () => {
+  const e = require('../adapters/tapo-effects').EFFECTS.noel, fx = require('../core/fx').EFFECTS.noel.make();
+  assert.ok(e.transition <= 2000 && e.spread <= 16, 'no slower than the slowest of TP-Link\'s own: slower looks stuck');
+  assert.ok(e.sequence.every((c) => c[1] === 100));
+  for (let t = 0; t < 32; t++) assert.ok(parseInt(fx(t).slice(5), 16) < 60, fx(t));
+});
+
 test('the scene: three strips at 100%, the Shapes at 50%, 18:00 to 23:00, made once', async () => {
-  process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-xmas-'));
   const store = require('../core/store'), { Automation } = require('../core/automation'), X = require('../core/christmas');
   const L = (id, name, room, adapter, info) => ({ id, name, room, adapter, kind: 'light', caps: ['onoff', 'brightness', 'color', 'effects'], info: info || {}, state: {} });
   const s = { strip: true };
@@ -69,9 +84,17 @@ test('the scene: three strips at 100%, the Shapes at 50%, 18:00 to 23:00, made o
   assert.deepStrictEqual(schedules.map((x) => [x.time, x.days.length, x.enabled]), [['18:00', 7, true], ['23:00', 7, true]]);
   assert.ok(scenes[1].actions.every((a) => a.action === 'power' && a.value === false) && scenes[1].actions.length === 4);
   assert.deepStrictEqual(scenes.map((s) => s.home), [false, false], 'no buttons on the home page');
+  scenes[0].actions.find((a) => a.deviceId === 'sm' && a.action === 'effect').value = 'fx:noel'; devs[5].info.strip = true; X.setUp(store, registry, automation);
+  assert.strictEqual(of('sm')[2], 'tapo:noel', 'it has said since that it is a strip');
   automation.sceneOnHome(scenes[1].id, true); delete scenes[0].home; X.setUp(store, registry, automation);
   assert.deepStrictEqual(scenes.map((s) => s.home), [false, true], 'the ones made before lose theirs; a ticked one keeps it');
   automation.saveScene({ id: scenes[0].id, name: 'Christmas glow', actions: scenes[0].actions }); assert.strictEqual(scenes[0].home, false, 'changing it leaves that alone');
   automation.deleteScene(scenes[0].id);
   assert.strictEqual(X.setUp(store, registry, automation), null, 'deleted stays deleted');
+  // A light that misses one step gets a second go; what the others said is kept with the scene.
+  let n = 0; const real = registry.action;
+  registry.action = async (id, a) => { if (id === 'k' && !n++) throw new Error('no answer'); return id === 'nl' && a === 'effect' ? { note: 'Simpler.', why: 'said 400' } : {}; };
+  const sc = automation.saveScene({ name: 'Two', actions: [{ deviceId: 'k', action: 'power', value: true }, { deviceId: 'nl', action: 'effect', value: 'x' }] });
+  assert.deepStrictEqual([(await automation.runScene(sc.id)).ok, n, sc.said], [true, 2, 'Shapes: Simpler. said 400']);
+  registry.action = real; await automation.runScene(sc.id); assert.strictEqual(sc.said, undefined);
 });

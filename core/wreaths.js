@@ -1,22 +1,23 @@
 'use strict';
 // "Christmas wreaths": a slow Christmas design for Nanoleaf panels, painted onto the panels as they really hang.
 // (core/designs.js sends it.) Rings of six hexagons become wreaths, small panels inside a ring are the candle in its middle, small panels between rings are the
-// fairy lights joining them. Every panel fades slowly through four pictures; the change drifts round each wreath and on to the next one.
+// fairy lights joining them. Every panel fades slowly through four pictures; the change drifts round each wreath.
 
 const NAME = 'Hub Christmas wreaths';
 const GREEN = [0, 170, 35], PINE = [0, 95, 25], RED = [255, 0, 0], RUBY = [190, 0, 8], GOLD = [255, 120, 0], CREAM = [255, 175, 85];
 const FADE = 80, HOLD = 60; // tenths of a second
 
-// The four pictures.
+// The four pictures. There is red and green in every one, and each wreath is at another picture than its neighbours: the wall is never one colour.
 function colours(p) {
-  if (p.role === 'candle') return [CREAM, RED, GOLD, GOLD];
-  if (p.role === 'link') return [GOLD, RUBY, GREEN, CREAM];
-  return [
-    p.k % 3 === 0 ? RED : p.k % 3 === 1 ? GREEN : PINE, // green wreaths with two red berries
-    p.k % 2 ? CREAM : GOLD, // candlelight
-    p.k % 2 ? CREAM : RED, // candy canes
-    p.ring % 2 ? (p.k % 2 ? GREEN : PINE) : (p.k % 2 ? RED : RUBY), // red wreaths and green ones side by side
-  ];
+  if (p.role === 'candle') return [CREAM, GOLD, CREAM, GOLD];
+  if (p.role === 'link') return p.i % 2 ? [GOLD, RED, GOLD, GREEN] : [GREEN, GOLD, RED, GOLD];
+  const pics = [
+    p.k % 3 === 0 ? RED : p.k % 3 === 1 ? GREEN : PINE, // a green wreath with two red berries
+    p.k % 2 ? GREEN : GOLD, // a green one with lights in it
+    p.k % 2 ? GREEN : RED, // red and green in turn
+    p.k % 3 === 0 ? GOLD : p.k % 3 === 1 ? RED : RUBY, // a red one with gold bows
+  ], from = p.ring % 4;
+  return pics.slice(from).concat(pics.slice(0, from));
 }
 const isRed = (c) => c === RED || c === RUBY, isGreen = (c) => c === GREEN || c === PINE;
 

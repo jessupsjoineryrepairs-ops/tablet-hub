@@ -201,6 +201,10 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     const W = require('../core/wreaths').NAME;
     assert.ok((await act(id, 'effect', W)).ok);
     assert.deepStrictEqual([nl.effect, nl.added.animName, nl.added.animType], [W, W, 'custom'], 'the wreaths are put on it and play');
+    await act(id, 'effect', 'Forest'); nl.slowMs = 60;
+    assert.ok((await act(id, 'effect', W)).ok);
+    assert.deepStrictEqual([(await view(id)).state.effect, nl.added.animType], [W, 'custom'], 'one that is slow to change is waited for, not given up on');
+    nl.slowMs = 0;
     nl.refuseCustom = true;
     assert.ok((await act(id, 'effect', 'Hub Lava Lamp')).ok);
     assert.deepStrictEqual([nl.effect, nl.added.animType], ['Hub Lava Lamp', 'plugin'], 'its own movement when it won\'t be painted');

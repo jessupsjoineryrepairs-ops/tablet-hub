@@ -17,7 +17,7 @@ function palette(list, secs) { // slow crossfade through a list of colours
 // Each effect: (seconds since start, per-light random offset) -> colour
 const EFFECTS = {
   christmas: { name: 'Christmas', make: () => palette(['#ff0000', '#00c800', '#ffb000', '#ffffff', '#00c800', '#ff0000'], 4) },
-  noel: { name: 'Christmas glow (slow)', make: () => palette(['#ff0000', '#ff8000', '#00b428', '#ffaf55'], 14) },
+  noel: { name: 'Christmas glow (slow)', make: () => palette(['#ff0000', '#ff7800', '#00b428', '#ff7800'], 8) },
   fireplace: { name: 'Fireplace', make: () => () => hsv(8 + r() * 28, 0.85 + r() * 0.15) },
   candle: { name: 'Candle', make: () => () => hsv(32 + r() * 8, 0.75 + r() * 0.2) },
   aurora: { name: 'Aurora', make: (o) => (t) => hsv(150 + 90 * Math.sin(t / 14 + o) + 40 * Math.sin(t / 5 + o * 2), 0.8) },
