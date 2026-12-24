@@ -145,7 +145,10 @@ function applyInfo(dev, i) {
     dev.state.effect = k ? 'tapo:' + k : (le.enable ? 'tapo:other' : null);
     dev.state.palette = Date.now() - (dev._fxAt || 0) < 10000 ? null : seen;
     dev.state.effectName = le.enable && !k && le.name ? String(le.name).slice(0, 30) : null;
-    dev.info = Object.assign({}, dev.info, { strip: true });
+    if (le.enable) dev._plain = false;
+    // In its own words, for Settings → Scenes → Edit: it can't be looked at from anywhere else when it doesn't do what it should.
+    const says = [i.model, 'firmware ' + String(i.fw_ver || '?').split(' ')[0], le.enable ? 'effect ' + (le.name || le.id || '?') : 'no effect', 'hue ' + i.hue + ', saturation ' + i.saturation + ', white ' + (i.color_temp || 'off')].join(' · ');
+    dev.info = Object.assign({}, dev.info, { strip: true, says });
   }
   dev.caps = caps;
   dev.kind = caps.length > 1 || /BULB|LIGHT/.test(dev.info.type || '') ? 'light' : 'plug';
@@ -256,7 +259,7 @@ module.exports = {
       const key = String(value).replace(/^tapo:/, '');
       if (!dev.state.on) await smart(dev, 'set_device_info', { device_on: true });
       await smart(dev, 'set_lighting_effect', stripFx.payload(key, dev.state.brightness));
-      dev._fxKey = key; dev._fxAt = Date.now();
+      dev._fxKey = key; dev._fxAt = Date.now(); dev._plain = false;
       // A strip can say yes and carry on as it was: look a moment later, and send it once more if so.
       clearTimeout(dev._fxCheck);
       dev._fxCheck = setTimeout(async () => {
@@ -272,10 +275,11 @@ module.exports = {
       return { refreshLater: true };
     }
     // A plain colour on a strip must switch its effect off first, or the effect keeps running over it.
-    if (action === 'color' && dev.info.strip && dev.state.effect) {
+    // Also when the hub doesn't know of one: a colour under a running effect doesn't show.
+    if (action === 'color' && dev.info.strip && (dev.state.effect || !dev._plain)) {
       // It wants the whole effect described, with enable 0: a short "off" is refused.
       await smart(dev, 'set_lighting_effect', stripFx.offPayload(dev._fxKey)).catch((e) => { if (!e.refused) throw e; console.warn('[tapo] ' + dev.name + ' would not stop its effect: ' + e.message); });
-      dev.state.effect = null; dev._fxKey = null;
+      dev.state.effect = null; dev._fxKey = null; dev._plain = true;
     }
     // Dimming while an effect plays: the effect has a brightness of its own.
     if (action === 'brightness' && dev.info.strip && dev.state.effect && dev.state.on) {

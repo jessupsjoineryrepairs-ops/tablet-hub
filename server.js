@@ -1220,7 +1220,6 @@ const server = http.createServer(async (req, res) => {
             return { bg: /^#[0-9a-f]{6}$/i.test(st.bg) ? st.bg : '#2a1450', opacity: num(st.opacity, 0.1, 1, 1), text: ['s', 'm', 'l'].includes(st.text) ? st.text : 'm', label: st.label !== false, icon: st.icon !== false, glow: st.glow !== false, round: ['sq', 'md', 'full', 'leaf', 'circle', 'hex', 'tri', 'trid', 'dia', 'heart'].includes(st.round) ? st.round : 'md' }; })(),
           mode: ['toggle', 'on', 'off'].includes(w.mode) ? w.mode : 'toggle',
           devices: (Array.isArray(w.devices) ? w.devices : []).slice(0, 40).map((x) => cl(x, 80)),
-          pinBlock: w.pinBlock !== false, // an internet group's widget: the PIN for blocking too, not only for unblocking
           scene: cl(w.scene, 40), app: cl(w.app, 20), page: cl(w.page, 20),
           pos: w.pos && Number.isFinite(w.pos.x) && Number.isFinite(w.pos.y) ? { x: Math.max(0, Math.min(100, w.pos.x)), y: Math.max(0, Math.min(100, w.pos.y)) } : undefined, // where it was dropped on the home screen
         } : null).filter(Boolean);

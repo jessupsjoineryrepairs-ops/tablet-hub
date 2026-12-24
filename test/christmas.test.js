@@ -66,10 +66,16 @@ test('painted live: what goes over the air, and it follows the design', async ()
 });
 
 test('the strips drift, and nothing in the glow is pale enough to look white', () => {
-  const e = require('../adapters/tapo-effects').EFFECTS.noel, fx = require('../core/fx').EFFECTS.noel.make();
+  const e = require('../adapters/tapo-effects').EFFECTS.noel, fx = require('../core/fx').EFFECTS.noel.make(1);
   assert.ok(e.transition * e.spread <= 3000, 'a step of 1.5 s, 7 wide, was too slow to see on the real strips');
   assert.ok(e.sequence.every((c) => c[1] === 100));
-  for (let t = 0; t < 32; t++) assert.ok(parseInt(fx(t).slice(5), 16) < 60, fx(t));
+  let kinds = '';
+  for (let t = 0; t < 19; t += 0.5) {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(fx(t).slice(i, i + 2), 16));
+    assert.ok(b < 60, fx(t)); assert.notStrictEqual(fx(t), fx(t + 1.5), 'always moving');
+    kinds += r > 200 && g < 70 ? 'r' : g > 200 && r < 70 ? 'g' : '-';
+  }
+  assert.ok(/rrrr/.test(kinds) && /gggg/.test(kinds) && (kinds.match(/-/g) || []).length <= 8, kinds);
 });
 
 test('the scene: three strips at 100%, the Shapes at 50%, 18:00 to 23:00, made once', async () => {
@@ -87,13 +93,14 @@ test('the scene: three strips at 100%, the Shapes at 50%, 18:00 to 23:00, made o
   assert.deepStrictEqual(X.setUp(store, registry, automation).map((d) => d.id), ['k', 'nl', 'big', 'sm']);
   const { scenes, schedules } = automation.list(), of = (id) => scenes[0].actions.filter((a) => a.deviceId === id).map((a) => a.value);
   assert.deepStrictEqual(of('nl'), [true, 50, W.NAME]);
-  assert.deepStrictEqual(of('k'), [true, 100, 'tapo:noel']);
+  assert.deepStrictEqual(of('k'), [true, 100, 'fx:noel'], 'the hub plays it on the strips');
   assert.deepStrictEqual(of('sm'), [true, 100, 'fx:noel'], 'a light without effects of its own: the hub plays it');
   assert.deepStrictEqual(schedules.map((x) => [x.time, x.days.length, x.enabled]), [['18:00', 7, true], ['23:00', 7, true]]);
   assert.ok(scenes[1].actions.every((a) => a.action === 'power' && a.value === false) && scenes[1].actions.length === 4);
   assert.deepStrictEqual(scenes.map((s) => s.home), [false, false], 'no buttons on the home page');
-  scenes[0].actions.find((a) => a.deviceId === 'sm' && a.action === 'effect').value = 'fx:noel'; devs[5].info.strip = true; X.setUp(store, registry, automation);
-  assert.strictEqual(of('sm')[2], 'tapo:noel', 'it has said since that it is a strip');
+  const step = scenes[0].actions.find((a) => a.deviceId === 'sm' && a.action === 'effect'); step.value = 'tapo:noel'; delete store.load().settings.christmasV2;
+  X.setUp(store, registry, automation); assert.strictEqual(step.value, 'fx:noel', 'one made before is changed');
+  step.value = 'tapo:noel'; X.setUp(store, registry, automation); assert.strictEqual(step.value, 'tapo:noel', 'once: picked by hand later, it stays'); step.value = 'fx:noel';
   automation.sceneOnHome(scenes[1].id, true); delete scenes[0].home; X.setUp(store, registry, automation);
   assert.deepStrictEqual(scenes.map((s) => s.home), [false, true], 'the ones made before lose theirs; a ticked one keeps it');
   automation.saveScene({ id: scenes[0].id, name: 'Christmas glow', actions: scenes[0].actions }); assert.strictEqual(scenes[0].home, false, 'changing it leaves that alone');

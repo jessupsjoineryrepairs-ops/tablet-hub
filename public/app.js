@@ -1173,6 +1173,12 @@
       return !!d && /^(light|plug|fan|climate)$/.test(d.kind) && !(st.action === 'power' && !st.value) && !(st.action === 'climate' && st.value && st.value.on === false);
     });
   }
+  // What the strips in it say they're doing right now.
+  function sceneSays(steps) {
+    var seen = {}, out = [];
+    steps.forEach(function (st) { var d = state.devices[st.deviceId]; if (d && !seen[d.id] && d.info && d.info.says) out.push('<b>' + esc(d.name) + '</b>: ' + esc(d.info.says)); if (d) seen[d.id] = 1; });
+    return out.length ? '<h3>What the strips say right now</h3><div class="muted small">' + out.join('<br>') + '</div>' : '';
+  }
   function sceneOn(s) { return !!s.on && s.actions.some(function (st) { var d = state.devices[st.deviceId]; return !!(d && d.state && d.state.on); }); }
   function sceneTimes(s) {
     var o = sceneOffOf(s), pick = function (f) { return state.automation.schedules.filter(f)[0] || null; };
@@ -1254,7 +1260,7 @@
         (e.canOff ? '<label>Goes off at<input id="scOffAt" type="time" value="' + esc(e.off) + '"><button class="btn" data-act="scClear" data-val="scOffAt">No time</button></label>' : '') + '</div>' +
         '<h3>Days</h3>' + daysHtml(e.days) + '<div class="sub">No days picked = just once.</div>' +
         '<div class="row"><button class="btn primary big" data-act="scTimes">Save</button><button class="btn" data-act="autoBack">Cancel</button></div>' +
-        '<h3>What it does</h3><div class="sub">' + e.steps.map(stepText).map(esc).join(', ') + '</div>' +
+        '<h3>What it does</h3><div class="sub">' + e.steps.map(stepText).map(esc).join(', ') + '</div>' + sceneSays(e.steps) +
         '<div class="row"><button class="btn" data-act="scLook">Change what it does</button><button class="btn danger" data-act="scDelete">Delete scene</button></div>';
     } else if (e && e.type === 'scene') {
       h = '<h2>' + (e.id ? 'Edit scene' : 'New scene') + '</h2>' +
@@ -4916,15 +4922,15 @@
   }
   window.addEventListener('resize', function () { renderWidgets(); homeFit(); });
   setInterval(function () { if ((state.settings.widgets || []).some(function (w) { return w.tap === 'clock'; }) && state.page === 'home') renderWidgets(); }, 20000);
-  // Block or unblock a group from the home screen. The PIN is asked every time, and forgotten straight after.
+  // Block or unblock a group from the home screen. Blocking never asks for the PIN; unblocking asks every time, and it's forgotten straight after.
   function runInternet(w, node) {
     var d = widgetDevs(w)[0], blocked = wBlocked(w);
     if (!d) return toast('That internet group is gone. Pick another in Settings → Widgets.', true);
     if (node.classList.contains('busy')) return;
     lockAgain();
-    (blocked || w.pinBlock !== false ? askPin((blocked ? 'Unblock ' : 'Block ') + d.name + ': enter the PIN.') : Promise.resolve()).then(function () {
+    (blocked ? askPin('Unblock ' + d.name + ': enter the PIN.') : Promise.resolve()).then(function () {
       node.classList.add('busy'); toast((blocked ? 'Unblocking ' : 'Blocking ') + d.name + '…');
-      return act(d.id, 'power', blocked).then(function () { toast(d.name + (blocked ? ': internet is back on.' : ': internet is blocked.')); }, function () {});
+      return act(d.id, 'power', blocked).then(function (r) { if (!(r && r.note)) toast(d.name + (blocked ? ': internet is back on.' : ': internet is blocked.')); }, function () {});
     }, function () {}).then(function () { node.classList.remove('busy'); lockAgain(); renderWidgets(); });
   }
   function runWidget(w, node) {
@@ -5063,7 +5069,7 @@
     } else if (e.tap === 'internet') {
       var ig = inetGroups();
       h += '<label class="block">Group<select id="wInet">' + (ig.length ? ig.map(function (x) { return opt(x.id, x.name, e.devices[0] || ig[0].id); }).join('') : '<option value="">No groups yet (make one in Kids\' internet)</option>') + '</select></label>' +
-        '<label class="check-inline"><input type="checkbox" id="wPinBlock"' + (e.pinBlock !== false ? ' checked' : '') + '> Ask for the PIN to block too (unblocking always asks)</label>';
+        '<div class="sub">One tap blocks. Unblocking asks for the PIN.</div>';
     } else if (e.tap === 'scene') {
       var sc = (state.automation && state.automation.scenes) || [];
       h += '<label class="block">Scene<select id="wScene">' + (sc.length ? sc.map(function (x) { return opt(x.id, x.name, e.scene || sc[0].id); }).join('') : '<option value="">No scenes yet (make one with the clock button at the top)</option>') + '</select></label>';
@@ -5089,7 +5095,7 @@
     if ($('wName')) e.name = $('wName').value;
     if ($('wOpacity')) e.style = { bg: e.style.bg, opacity: Number($('wOpacity').value) / 100, text: $('wText').value, round: e.style.round, label: $('wLabel').checked, icon: $('wShowIcon').checked, glow: $('wGlow').checked };
     if ($('wMode')) e.mode = $('wMode').value;
-    if ($('wInet')) { e.devices = $('wInet').value ? [$('wInet').value] : []; e.pinBlock = $('wPinBlock').checked; }
+    if ($('wInet')) { e.devices = $('wInet').value ? [$('wInet').value] : []; }
     if ($('wScene')) e.scene = $('wScene').value;
     if ($('wApp')) e.app = $('wApp').value;
     if ($('wPage')) e.page = $('wPage').value;
@@ -5102,7 +5108,7 @@
     if (b.hasAttribute('data-w-tidy')) return saveWidgets(list.map(function (x) { var o = Object.assign({}, x); delete o.pos; return o; }), 'Widgets are back in rows').then(renderSettings);
     if ((v = b.getAttribute('data-w-quick'))) {
       var nw = Object.assign(newWidget(), { name: b.getAttribute('data-name').slice(0, 30), icon: v === 'scene' ? '🎬' : '🌐', tap: v }); delete nw._new;
-      if (v === 'scene') nw.scene = b.getAttribute('data-id'); else { nw.devices = [b.getAttribute('data-id')]; nw.pinBlock = true; }
+      if (v === 'scene') nw.scene = b.getAttribute('data-id'); else { nw.devices = [b.getAttribute('data-id')]; }
       return saveWidgets(list.concat([nw]), nw.name + ' is on the home screen.').then(renderSettings);
     }
     if (b.hasAttribute('data-w-new')) { state.wEdit = newWidget(); return renderSettings(); }
