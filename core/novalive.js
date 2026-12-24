@@ -15,6 +15,7 @@ lag.enable();
 const HOST = () => process.env.HUB_GEMINI_WS || 'wss://generativelanguage.googleapis.com';
 const PATH = '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 const CONFIRM_MS = 90000;
+const SLOW_MS = () => Number(process.env.HUB_LIVE_SLOW_MS) || 700; // a device that takes longer than this to answer isn't waited for before she speaks
 const START_MS = () => Number(process.env.HUB_LIVE_START_MS) || 4000; // a model that hasn't started by then gets the next one started beside it; the first to answer wins
 const MAX_SESSION_MS = 9 * 60000; // Google ends audio sessions at about 15 minutes; end well before that
 
@@ -34,7 +35,8 @@ You are in a live voice conversation, speaking out loud. These rules replace the
 - The audio starts with your name being called. That only wakes you up: it is not a greeting or a question. If it is all you hear, say nothing and wait for the request. Never introduce yourself, never say "how can I help", make small talk or ask to get to know anyone unless they start that kind of chat.
 - If it's clearly the TV, music or people talking to each other and not to you, say nothing and call end_conversation.
 - Answer straight away from what you know. Use ask_web only for things that change (news, scores, opening hours, prices), and say a few words first, such as "Let me look", so nobody waits in silence.
-- Do the action first, then say what you did in a few words. Don't ask permission for ordinary things.
+- Anything in the home: call the tool at once, before you say a word, and then say it in two to six words. Don't ask permission for ordinary things.
+- If a tool result says it is still being done, say so as it is ("Turning it on now"). Should the hub tell you afterwards that it failed, tell them.
 - Some actions need the person's yes first. If a tool result says it needs confirmation, ask that question out loud, and only when they say yes call the same tool again with the same arguments.
 - When they say thanks, goodbye or that's all, say a very short goodbye and call end_conversation.
 - If you only hear noise or an unfinished word, stay quiet.`;
@@ -115,6 +117,9 @@ const INTRO = /\b(?:i'?m|i am) (?:nova\b|your\b|the (?:home|house|smart|hub))|\b
 const GREETED = /^(?:hi|hello|hey|kia ora|g'?day|good (?:morning|afternoon|evening|night)|morning)\b|\bhow (?:are|r) (?:you|ya)\b|\bwho are you\b|\bwhat(?:'s| is) your name\b|\bwhat (?:can|do) you\b|\bhelp\b|\b(?:can you hear|are you (?:there|awake|on|working))\b|\babout (?:you|yourself)\b/i;
 function introducing(says, heard) { const t = String(says || '').replace(/\u2019/g, "'"); return t.length < 160 && INTRO.test(t) && !GREETED.test(afterName(heard) || (onlyName(heard) ? '' : heard)); }
 
+// Can what she started to say still turn into such an introduction? If not ("It's half past six"), nobody has to wait for the rest of it.
+function mayIntroduce(says) { return !/^\W*[a-z']{2,}\W/i.test(says) || /^\W*(?:h(?:i|ey|ello|m+)|kia|g'?day|good|morning|i|i'?m|how|what|nice|welcome|nova|this|yes|yeah|yep|sure|ok(?:ay)?|of|thanks?|well|oh|ah|so|alright|right|great|no|you|your|always|just|ready)\b/i.test(String(says).replace(/\u2019/g, "'")); }
+
 // Nothing but her name so far ("Hey Nova", or what speech-to-text makes of it: "Hey, know her")? That isn't something to answer.
 function onlyName(words) {
   const t = String(words || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim(), name = String((store.load().voice || {}).name || 'Nova').toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
@@ -175,7 +180,7 @@ async function handle(client, assistant, voice) {
   const speakFirst = (f) => { if (mute) return; if (opened) return speakUp(f); first.push(f); if (!firstTimer) firstTimer = setTimeout(open, 450); };
   const checkIntro = () => {
     if (mute || talk.trim()) return open();
-    if (introducing(said, heard)) { mute = true; first = []; drop(); clearTimeout(firstTimer); if (opened) send({ type: 'interrupted' }); log('kept quiet: nobody asked who she is'); } else if (said.length > 24) open();
+    if (introducing(said, heard)) { mute = true; first = []; drop(); clearTimeout(firstTimer); if (opened) send({ type: 'interrupted' }); log('kept quiet: nobody asked who she is'); } else if (said.length > 24 || !mayIntroduce(said)) open();
   };
   let asked = false; // the tablet heard someone talking after her name
   let spoke = false; // this turn is already being heard
@@ -221,6 +226,13 @@ async function handle(client, assistant, voice) {
   client.on('close', () => { clearTimeout(sessionTimer); finish(); });
   client.on('error', () => finish());
 
+  // The heat pump switched on or set: what its dial should show. Not when it goes off.
+  function heatPump(tool, i) {
+    const d = tool === 'control_device' && assistant.registry && assistant.registry.get(i.device_id); if (!d || d.kind !== 'climate') return null;
+    const v = i.value, w = i.action === 'power' ? { on: !!v } : i.action === 'mode' ? { on: true, mode: v } : i.action === 'climate' && v && typeof v === 'object' ? Object.assign({ on: true }, v) : null;
+    return w && w.on ? w : null;
+  }
+
   async function runCall(fc) {
     const input = G.coerceInput(fc.args || {});
     const respond = (response) => ({ id: fc.id, name: fc.name, response });
@@ -229,8 +241,11 @@ async function handle(client, assistant, voice) {
       if (fc.name === 'home_snapshot') return respond({ snapshot: assistant.snapshot() });
       // "Play Christmas carols" must never switch the Christmas tree on, whatever she makes of it.
       if (/^(?:control_device|run_scene|activate_scene|do_later|save_schedule)$/.test(fc.name)) {
-        const half = () => !heard || onlyName(heard) || !!(voice && voice.knows && !voice.knows(afterName(heard) || heard));
-        for (let i = 0; i < 8 && half(); i++) await new Promise((r) => setTimeout(r, 50)); // the written words can be a moment behind
+        // The written words can be a moment behind. The heat pump, a fan or a plug can't be mistaken for a song: those don't wait. For the others it's enough once the device or its room was named.
+        const dev = fc.name === 'control_device' && assistant.registry ? assistant.registry.get(input.device_id) : null, own = dev ? (dev.name + ' ' + (dev.room || '')).toLowerCase().match(/[a-z]{4,}/g) || [] : [];
+        const plain = dev && ['climate', 'fan', 'plug'].includes(dev.kind) && !/christ|xmas|tree|carol|party/i.test(dev.name), named = () => { const w = heard.toLowerCase(); return own.some((x) => w.includes(x)); };
+        const half = () => !plain && (!heard || onlyName(heard) || !!(voice && voice.knows && !voice.knows(afterName(heard) || heard) && !named()));
+        for (let i = 0; i < 8 && half(); i++) await new Promise((r) => setTimeout(r, 50));
         const music = require('./media').match(afterName(heard) || heard);
         if (music && music.kind === 'app' && music.title) { log('a show was asked for, not ' + fc.name); return respond({ error: 'They asked for a show. Nothing was switched. Call play_media with service ' + music.app + ' and query "' + music.title + '".' }); }
         if (music && music.kind === 'play' && /\b(?:play|spotify|music|songs?|carols?)\b/i.test(heard) && !/ (?:and|then) /.test(music.query)) { log('music was asked for, not ' + fc.name); return respond({ error: 'They asked for music, not a device. Nothing was switched. Call play_media with query "' + music.query + '"' + (music.service ? ' and service ' + music.service : '') + '.' }); }
@@ -259,11 +274,21 @@ async function handle(client, assistant, voice) {
       if (assistant._keepToRoom) { try { assistant._keepToRoom(fc.name, input, afterName(heard) || heard); } catch (e) { log('kept to the room: ' + e.message); throw e; } }
       const conv = { done: [], touched: [] };
       assistant._current = conv;
-      const out = await assistant._runTool(fc.name, input);
+      const pump = heatPump(fc.name, input);
+      if (pump) send({ type: 'devices', ids: [input.device_id], want: pump }); // its dial comes up at once on the screen she was asked from, set as asked
+      const work = assistant._runTool(fc.name, input), sorry = (e) => { if (pump) send({ type: 'devices', ids: [input.device_id], want: {} }); throw e; };
+      // Some devices take seconds to say it's done. Nobody has to stand there in silence: she says it's on its way, and hears it if it fails after all.
+      const late = {}, out = await (fc.name !== 'control_device' ? work : Promise.race([work.catch(sorry), new Promise((r) => setTimeout(() => r(late), SLOW_MS()).unref())]));
+      if (out === late) {
+        work.then((o) => { if (o && o.done) send({ type: 'done', text: o.done }); }, (e) => {
+          const what = ((assistant.registry && assistant.registry.get(input.device_id)) || {}).name || 'That', why = e.message || String(e);
+          log(fc.name + ' failed after all: ' + why); send({ type: 'done', text: what + ' didn\'t do it: ' + why });
+          toUp({ realtimeInput: { text: '[The hub, not a person:] ' + what + ' did not do it after all: ' + why + '. Tell them in a few words.' } });
+        });
+        return respond({ ok: true, still_being_done: true });
+      }
       if (out && out.aloud) endAfterTurn = true; // she is about to talk to the Google speaker: this conversation is over
       if (out && out.done) send({ type: 'done', text: out.done });
-      const warm = conv.touched.filter((id) => { const d = assistant.registry && assistant.registry.get(id); return d && d.kind === 'climate' && (d.state || {}).on; });
-      if (warm.length) send({ type: 'devices', ids: warm }); // the heat pump's dial comes up on the screen she was asked from
       if (out && out.page) send({ type: 'page', page: out.page, camera: out.camera });
       return respond(out && typeof out === 'object' && !Array.isArray(out) ? out : { result: out });
     } catch (e) {
@@ -356,8 +381,8 @@ async function handle(client, assistant, voice) {
         inputAudioTranscription: {},
         outputAudioTranscription: {},
       }, bare ? {} : {
-        // Hear the start and the end of a sentence quickly. A pause for breath (0.6 s) doesn't cut anyone off.
-        realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH', prefixPaddingMs: 200, silenceDurationMs: 600 } },
+        // Hear the start and the end of a sentence quickly. A pause for breath (0.45 s) doesn't cut anyone off.
+        realtimeInputConfig: { automaticActivityDetection: { startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH', prefixPaddingMs: 200, silenceDurationMs: 450 } },
         contextWindowCompression: { slidingWindow: {} },
       }) }));
     });
@@ -383,8 +408,9 @@ async function handle(client, assistant, voice) {
       if (m.toolCall) {
         answered = true; kept = []; spoke = true; open(); release(); // she understood something: let her say so
         const calls = m.toolCall.functionCalls || [];
-        const responses = await Promise.all(calls.map(runCall));
-        responses.forEach((r, i) => log(r.name + ' ' + JSON.stringify(calls[i].args || {}).slice(0, 60) + ': ' + (r.response.error ? 'FAILED ' + r.response.error : r.response.done || 'done')));
+        const began = Date.now(), took = [];
+        const responses = await Promise.all(calls.map((c, i) => runCall(c).then((r) => { took[i] = Date.now() - began; return r; })));
+        responses.forEach((r, i) => log(took[i] + ' ms: ' + r.name + ' ' + JSON.stringify(calls[i].args || {}).slice(0, 60) + ': ' + (r.response.error ? 'FAILED ' + r.response.error : r.response.done || 'done')));
         toUp({ toolResponse: { functionResponses: responses } });
         return;
       }
@@ -500,4 +526,4 @@ async function sayAloud(key, text, voiceNamed, ms) {
   });
 }
 
-module.exports = { busy, onlyName, sayAloud, sameWords, problem: () => lastProblem, attach, liveModels, rankModels };
+module.exports = { busy, onlyName, mayIntroduce, sayAloud, sameWords, problem: () => lastProblem, attach, liveModels, rankModels };

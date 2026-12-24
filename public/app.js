@@ -1858,7 +1858,7 @@
           onDone: function (t) { toast(t); },
           onPin: voicePin,
           onPage: openPage,
-          onDevices: function (ids) { if (window.HubCard) HubCard.show(ids); },
+          onDevices: function (ids, want) { if (window.HubCard) HubCard.show(ids, null, want); },
           onEnd: function () { pill(null); },
           onFail: function (why, words) { if (words) { wokeHeard(words); return voiceCommand(words); } if (window.HubVoice && HubVoice.listenNow) HubVoice.listenNow(true); }, // no need to repeat what was already said
         });
