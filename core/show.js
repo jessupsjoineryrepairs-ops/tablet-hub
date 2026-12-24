@@ -4,6 +4,7 @@
 // else by hand meanwhile is left alone, and one that is off stays off (and joins in again when it's switched on).
 // While it runs: scene.showing = { part, until, from, set: { device id: { v: what we asked for, was: what it then said } }, todo: { device id: tries } }.
 const store = require('./store');
+const { full } = require('./fx');
 const LONGEST = 12 * 3600000, TRIES = 3;
 
 class Show {
@@ -17,7 +18,7 @@ class Show {
   // What a light plays: undefined when that isn't known at the moment, null for a plain colour.
   _playing(d) {
     const fx = this.registry.fx, saved = (store.load().settings.fxRunning || {})[d.id], s = d.state || {}; // saved: just after a restart they aren't playing again yet
-    return (fx && fx.current(d.id)) || (saved ? 'fx:' + saved : s.effect || (s.color ? null : undefined));
+    return (fx && fx.current(d.id)) || (saved ? full(saved) : s.effect || (s.color ? null : undefined));
   }
 
   begin(scene) {

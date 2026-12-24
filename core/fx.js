@@ -6,6 +6,7 @@
 const store = require('./store');
 const { HUB } = require('./palette');
 const { hsvToRgb, rgbToHex, hexToRgb } = require('./color');
+const strip = require('../adapters/tapo-effects');
 
 const hsv = (h, s, v) => { const c = hsvToRgb(((h % 360) + 360) % 360, Math.max(0, Math.min(1, s)), v == null ? 1 : v); return rgbToHex(c.r, c.g, c.b); };
 const mix = (a, b, t) => { const x = hexToRgb(a), y = hexToRgb(b); return rgbToHex(x.r + (y.r - x.r) * t, x.g + (y.g - x.g) * t, x.b + (y.b - x.b) * t); };
@@ -22,7 +23,7 @@ function along(list, t) {
   return a[1] + (b[1] - a[1]) * (t - a[0]) / (b[0] - a[0]);
 }
 
-// Each effect: (seconds since start, per-light random offset) -> colour
+// Each effect: (seconds since start, how many colours before) -> colour, with a random offset per light
 const EFFECTS = {
   christmas: { name: 'Christmas', make: () => palette(['#ff0000', '#00c800', '#ffb000', '#ffffff', '#00c800', '#ff0000'], 4) },
   noel: { name: 'Christmas glow (slow)', make: (o) => (t) => hsv(along(NOEL, t + o * 3), 1) },
@@ -41,20 +42,30 @@ const EFFECTS = {
   twinkle: { name: 'Twinkle', make: () => () => (r() < 0.3 ? hsv(r() * 360, 0.35) : hsv(40, 0.45 + r() * 0.2)) },
   tree: { name: 'Mirror Christmas tree', tree: true },
 };
+// Any effect the hub plays, by its full name: 'fx:ocean' above, or 'tapo:racers' made for the strips (adapters/tapo-effects.js), which has a
+// brightness of its own at every moment. { every: ms from one colour to the next, make: (offset) -> how it goes }
+function find(value) {
+  const m = /^(fx|tapo):([a-z]+)$/.exec(String(value));
+  if (!m) return null;
+  if (m[1] === 'fx') return Object.prototype.hasOwnProperty.call(EFFECTS, m[2]) ? Object.assign({ every: 1500 }, EFFECTS[m[2]]) : null;
+  const p = Object.prototype.hasOwnProperty.call(strip.EFFECTS, m[2]) ? strip.player(m[2]) : null;
+  return p && { every: p.every, make: () => (t, n) => { const c = p.at(t, n); return { color: hsv(c[0], c[1] / 100), level: Math.round(c[2]) }; } };
+}
+const full = (key) => (String(key).indexOf(':') < 0 ? 'fx:' + key : String(key)); // as saved: the hub's own simple ones without "fx:"
 const LIST = Object.keys(EFFECTS).map((k) => ({ id: 'fx:' + k, name: EFFECTS[k].name, colors: HUB[k] }));
 
 class Fx {
   constructor(registry, tree) {
     this.registry = registry;
     this.tree = tree;
-    this.running = new Map(); // device id -> { key, fn, t0, last, sent }
+    this.running = new Map(); // device id -> { key, fn, every, t0, n, next, last, sent }
     this.timer = null;
   }
 
   // Copying the tree is only offered while there is a tree.
   list() { return this.registry.get('twinkly-tree') ? LIST : LIST.filter((x) => x.id !== 'fx:tree'); }
-  isFx(v) { return /^fx:/.test(String(v)) && !!EFFECTS[String(v).slice(3)]; }
-  current(id) { const x = this.running.get(id); return x ? 'fx:' + x.key : null; }
+  isFx(v) { return !!find(v); }
+  current(id) { const x = this.running.get(id); return x ? full(x.key) : null; }
 
   _save() {
     const db = store.load();
@@ -65,9 +76,9 @@ class Fx {
   }
 
   start(id, value, noSave) {
-    const key = String(value).slice(3), def = EFFECTS[key];
+    const key = String(value).replace(/^fx:/, ''), def = find(value);
     if (!def) throw new Error('Unknown effect');
-    const x = { key, fn: def.tree ? null : def.make(r() * 6.28), t0: Date.now(), last: null, sent: null, fails: 0 };
+    const x = { key, fn: def.tree ? null : def.make(r() * 6.28), every: def.every, t0: Date.now(), n: 0, next: 0, last: null, sent: null, fails: 0 };
     this.running.set(id, x);
     this._mirror();
     this._kick();
@@ -97,29 +108,33 @@ class Fx {
     const m = store.load().settings.fxRunning || {};
     for (const id of Object.keys(m)) {
       const dev = this.registry.get(id);
-      if (!dev || !EFFECTS[m[id]]) continue;
+      if (!dev || !find(full(m[id]))) continue;
       if (dev._plain === undefined) dev._plain = true; // it had a colour from the hub until just now: a strip told to stop its own effect first goes dark for a moment
-      this.start(id, 'fx:' + m[id], true);
+      this.start(id, full(m[id]), true);
     }
   }
 
-  _kick() { if (!this.timer && this.running.size) { this.timer = setInterval(() => this._tick(), 1500); } this._tick(); }
+  _kick() { if (!this.timer && this.running.size) { this.timer = setInterval(() => this._tick(), 100); } this._tick(); }
 
   _tick() {
     const now = Date.now();
     for (const [id, x] of this.running) {
-      if (x.sent) continue;
+      if (x.sent || now < x.next) continue;
       const dev = this.registry.get(id);
       if (!dev) { this.running.delete(id); continue; }
-      let hex;
-      try { hex = x.fn ? x.fn((now - x.t0) / 1000) : (this.tree ? this.tree.colorNow() : null); } catch (e) { hex = null; }
-      if (!hex || hex === x.last) continue;
-      x.last = hex;
-      x.sent = this.registry.send(id, 'color', hex).then(() => { x.fails = 0; }, (e) => { x.last = null; if (++x.fails === 3) console.warn('[fx] ' + (dev.name || id) + ' is not taking colours: ' + e.message); throw e; });
+      if (dev.state && dev.state.on === false) { x.last = null; continue; } // switched off somewhere else: it waits until the light is on again
+      x.next = now + x.every;
+      let c;
+      try { c = x.fn ? x.fn((now - x.t0) / 1000, x.n++) : (this.tree ? this.tree.colorNow() : null); } catch (e) { c = null; }
+      if (!c) continue;
+      const key = typeof c === 'string' ? c : c.color + c.level;
+      if (key === x.last) continue;
+      x.last = key;
+      x.sent = this.registry.send(id, typeof c === 'string' ? 'color' : 'paint', c).then(() => { x.fails = 0; }, (e) => { x.last = null; if (++x.fails === 3) console.warn('[fx] ' + (dev.name || id) + ' is not taking colours: ' + e.message); throw e; });
       const done = () => { x.sent = null; };
       x.sent.then(done, done);
     }
   }
 }
 
-module.exports = { Fx, EFFECTS, LIST };
+module.exports = { Fx, EFFECTS, LIST, find, full };

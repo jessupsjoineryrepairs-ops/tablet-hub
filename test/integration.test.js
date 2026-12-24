@@ -165,16 +165,17 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     const strip = 'tapo-aabbcc000041', st = sim.devices['127.0.0.58'], view = async (id) => (await j('GET', '/api/state')).devices.find((d) => d.id === id);
     const fxOf = async (id, own) => (await view(id)).state.effects.map((e) => e.id).filter((e) => /^fx:/.test(e) !== own);
     await act(strip, 'power', true); // read once after logging in
-    const own = await fxOf(strip, true), hub = await fxOf(strip, false);
-    assert.ok(own.length >= 12 && hub.length === 15);
+    const all = await fxOf(strip, true), own = all.filter((e) => /^strip:/.test(e)), mine = all.filter((e) => /^tapo:/.test(e)), hub = await fxOf(strip, false);
+    assert.ok(own.length === 15 && mine.length === 36 && hub.length === 15);
     for (const e of own) {
       const [r] = await Promise.all([act(strip, 'effect', e), act(strip, 'effect', e)]); // tapped twice in a hurry
       assert.ok(r.ok, e + ': ' + r.error);
-      assert.deepStrictEqual([st.info.device_on, st.info.lighting_effect.enable, st.info.lighting_effect.id], [true, 1, 'hub-' + e.slice(5)]);
+      assert.deepStrictEqual([st.info.device_on, st.info.lighting_effect.enable, st.info.lighting_effect.id], [true, 1, require('../adapters/tapo-official').OFFICIAL[e.slice(6)].id]);
+      assert.strictEqual((await view(strip)).state.effect, e);
     }
     await act(strip, 'brightness', 35);
     assert.deepStrictEqual([st.info.lighting_effect.brightness, st.info.lighting_effect.enable], [35, 1], 'dimmed, and the effect plays on');
-    for (const e of hub) {
+    for (const e of hub.concat(mine)) {
       await act(strip, 'effect', own[0]);
       st.info.hue = -1;
       const r = await act(strip, 'effect', e);
@@ -183,8 +184,18 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
       if (e !== 'fx:tree') assert.notStrictEqual(st.info.hue, -1, e + ' sent a colour');
       assert.strictEqual((await view(strip)).state.effect, e);
     }
+    // One that goes up and down: a part of how bright the strip is set, which the slider keeps showing, and gets back afterwards.
+    await act(strip, 'color', '#ff0000'); await act(strip, 'brightness', 50); await act(strip, 'effect', 'tapo:heartbeat');
+    const levels = new Set(); for (let i = 0; i < 16; i++) { levels.add(st.info.brightness); await new Promise((r) => setTimeout(r, 100)); }
+    assert.deepStrictEqual(Array.from(levels).sort((a, b) => a - b), [5, 50]);
+    assert.strictEqual((await view(strip)).state.brightness, 50);
+    await act(strip, 'brightness', 80); await new Promise((r) => setTimeout(r, 1500));
+    assert.ok([8, 80].includes(st.info.brightness), 'dimmed while it plays: ' + st.info.brightness); assert.strictEqual((await view(strip)).state.brightness, 80);
+    await act(strip, 'power', false); assert.strictEqual(st.info.device_on, false);
+    await act(strip, 'power', true); assert.strictEqual((await view(strip)).state.effect, 'tapo:heartbeat');
+    await act(strip, 'color', '#00ff00'); assert.deepStrictEqual([st.info.hue, st.info.brightness], [120, 80], 'a plain colour is as bright as the strip was set');
     st.refuse = true;
-    const r = await act(strip, 'effect', 'tapo:rainbow');
+    const r = await act(strip, 'effect', 'strip:rainbow');
     assert.ok(r.ok && r.note, JSON.stringify(r));
     assert.strictEqual((await view(strip)).state.effect, 'fx:rainbow', 'the hub plays it when the strip won\'t');
     st.refuse = false;

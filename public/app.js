@@ -727,9 +727,9 @@
     };
     var group = function (cls, title, sub, list) { return list.length ? '<div class="fx-group ' + cls + '"><h4>' + title + ' <em>' + list.length + '</em></h4><p>' + sub + '</p><div class="fx-grid">' + list.map(tile).join('') + '</div></div>' : ''; };
     return '<h3 data-sec="fx">Effects</h3><div class="fx-all">' +
-      group('mine', '★ Made by Claude', nano ? 'Designed for how your panels hang' : /^L90/.test((d.info || {}).model || '') ? 'This strip shows one colour at a time, so these fade instead of running along it' : 'Made for your light strips', mine) +
-      group('', nano ? 'Nanoleaf\'s own' : 'The light\'s own', nano ? 'The standard ones, and any you saved in the Nanoleaf app' : 'The standard ones that came with it', own) +
-      group('', 'Simple colours', 'Played by the hub, the same on every light', hub) + '</div>';
+      group('mine', '★ Made by Claude', nano ? 'Designed for how your panels hang' : 'The hub plays these, and the whole strip changes colour together', mine) +
+      group('', nano ? 'Nanoleaf\'s own' : 'The light\'s own', nano ? 'The standard ones, and any you saved in the Nanoleaf app' : (d.info || {}).strip && !/^L90/.test(d.info.model || '') ? 'Built into the strip by Tapo, these can run along it' : 'The standard ones that came with it', own) +
+      group('', 'Simple colours', 'Played by the hub, the same on every light', hub) + ((d.info || {}).says ? '<p class="muted small">The strip says: ' + esc(d.info.says) + '</p>' : '') + '</div>';
   }
 
   // On the tablet a device's whole menu shows at once, with nothing to scroll: each heading and what's under it is one block, set out in

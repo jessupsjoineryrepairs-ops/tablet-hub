@@ -188,7 +188,9 @@ class Automation extends EventEmitter {
         if (s.on === false) { add('power', false); continue; }
         add('power', true);
         if (has('brightness') && s.brightness != null) add('brightness', s.brightness);
-        if (has('effects') && s.effect != null && !s.color) add('effect', s.effect);
+        // An effect the hub plays, or a strip's own, has a colour at every moment too; for other lights a colour means that is what they show.
+        const plays = (this.registry.fx && this.registry.fx.current && this.registry.fx.current(d.id)) || /^strip:/.test(s.effect || '');
+        if (has('effects') && s.effect != null && (!s.color || plays)) add('effect', s.effect);
         else if (has('color') && s.color) add('color', s.color);
       }
       if (has('volume') && s.volume != null) add('volume', s.volume);
