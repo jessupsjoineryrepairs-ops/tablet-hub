@@ -12,7 +12,7 @@ const song = { playing: true, paused: false, title: 'Jingle Bells', artist: 'Sin
 
 test('a speaker playing music', () => {
   const mini = dev('mini', 'chromecast', 'speaker', 'Lounge', song);
-  assert.deepStrictEqual(now([mini]), [{ title: 'Jingle Bells', sub: 'Sinatra · Spotify', art: null, playing: true, pp: { id: 'mini' }, key: 'mini', tv: false, where: 'mini', vol: { id: 'mini', level: 35 } }]);
+  assert.deepStrictEqual(now([mini]), [{ title: 'Jingle Bells', sub: 'Sinatra · Spotify', art: null, playing: true, pp: { id: 'mini' }, stop: true, key: 'mini', tv: false, where: 'mini', vol: { id: 'mini', level: 35 } }]);
   assert.strictEqual(now([dev('mini', 'chromecast', 'speaker', 'Lounge', Object.assign({}, song, { playing: false, paused: true }))])[0].playing, false);
   for (const o of [{ state: { playing: false, paused: false, volume: 3 } }, { online: false }, { hidden: true }, { needs: 'pair' }]) assert.deepStrictEqual(now([Object.assign({}, mini, o)]), []);
   const group = dev('all', 'chromecast', 'speaker', '', song, { info: { model: 'Google Cast Group' } });
@@ -74,4 +74,16 @@ test('a Samsung TV is asked which app is on the screen', async () => {
     d.state.nowPlaying = 'Netflix'; assert.strictEqual(await appOn(d), 'Netflix'); assert.deepStrictEqual(asked, ['3201907018807'], 'one question the next time');
     net.request = async () => { throw new Error('timeout'); }; assert.strictEqual(await appOn(d), null);
   } finally { net.request = was; }
+});
+
+test('Spotify: a card of its own with back, stop and next, or the speaker\'s card when it plays there', () => {
+  const sp = { title: 'Silent Night', artist: 'Enya', device: 'OPPO Pad Neo', playing: true }, sk = (s) => dev('Lounge hub', 'chromecast', 'speaker', 'Lounge', s);
+  const [own] = now([], sp);
+  assert.deepStrictEqual([own.key, own.where, own.title, own.sub, own.playing, own.stop, own.next, own.pp], ['spotify', 'Spotify · OPPO Pad Neo', 'Silent Night', 'Enya', true, true, { spotify: true }, { spotify: true }]);
+  const one = now([sk({ playing: true, title: 'Silent Night', app: 'Spotify' })], Object.assign({}, sp, { device: 'Lounge hub' }));
+  assert.deepStrictEqual([one.length, one[0].where, one[0].next, one[0].stop], [1, 'Lounge hub', { spotify: true }, true], 'one tile, not two');
+  assert.strictEqual(now([sk({ playing: true, title: 'Carols', app: 'YouTube Music' })], sp).length, 2, 'two different things');
+  assert.deepStrictEqual(now([sk({ playing: true, title: 'Carols', skip: true })])[0].next, { id: 'Lounge hub' });
+  assert.strictEqual(now([sk({ playing: true, title: 'Radio', skip: false })])[0].next, undefined, 'nothing to skip on the radio');
+  assert.deepStrictEqual(now([], null), []);
 });

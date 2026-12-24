@@ -432,8 +432,9 @@ function eeroCloud(ip) {
     { url: '/2.2/networks/777/devices/aa:00:00:00:00:02', mac: 'aa:00:00:00:00:02', hostname: 'Sams-MacBook-Air', manufacturer: 'Apple', ip: '192.168.4.21', connected: true, paused: false },
     { url: '/2.2/networks/777/devices/aa:00:00:00:00:03', mac: 'aa:00:00:00:00:03', hostname: 'Tapo_Plug', manufacturer: 'TP-Link', ip: '192.168.4.30', connected: true, paused: false },
   ], profiles: [{ url: '/2.2/networks/777/profiles/55', name: 'Kids', paused: false, devices: [] }] };
+  st.black = []; st.noBlock = true; // noBlock: an eero that has no block list (tests switch it on)
   const ok = (data) => ({ meta: { code: 200 }, data });
-  httpDevice(ip, 8081, (req, reply, json) => {
+  httpDevice(ip, 8081, (req, reply, json, body) => {
     const cookie = (req.headers.cookie || '').replace('s=', '');
     if (req.url === '/2.2/login') { st.pending = 'tok-' + Date.now(); return reply(200, ok({ user_token: st.pending })); }
     if (req.url === '/2.2/login/verify') {
@@ -448,6 +449,19 @@ function eeroCloud(ip) {
     if (req.url === '/2.2/networks/777/profiles' && req.method === 'POST') { const p = { url: '/2.2/networks/777/profiles/' + (100 + st.profiles.length), name: json.name, paused: false, devices: [] }; st.profiles.push(p); return reply(200, ok(p)); }
     if (req.url === '/2.2/networks/777/devices') return reply(200, ok(st.clients));
     if (req.url === '/2.2/networks/777/profiles') return reply(200, ok(st.profiles));
+    // Blocked: thrown off, and gone from the devices and from its profile until it's let back.
+    const bl = /^\/2\.2\/networks\/777\/blacklist(?:\/(.+))?$/.exec(req.url);
+    if (bl && !st.noBlock) {
+      if (req.method === 'POST') {
+        const mac = new URLSearchParams(body).get('mac'), c = st.clients.find((x) => x.mac === mac);
+        if (!/x-www-form-urlencoded/.test(req.headers['content-type']) || !c) return reply(400, { meta: { code: 400 } });
+        if (mac === st.cantBlock) return reply(200, ok({}));
+        st.black.push(c); st.clients = st.clients.filter((x) => x !== c); for (const p of st.profiles) p.devices = p.devices.filter((d) => d.url !== c.url);
+        return reply(200, ok({}));
+      }
+      if (req.method === 'DELETE') { const c = st.black.find((x) => x.mac.replace(/:/g, '') === bl[1].replace(/:/g, '')); if (c && !st.keepOut) { st.black = st.black.filter((x) => x !== c); st.clients.push(c); } return reply(200, ok({})); }
+      return reply(200, ok(st.black.map((c) => ({ mac: c.mac, device_id: c.mac.replace(/:/g, '') }))));
+    }
     let m = /^\/2\.3\/networks\/777\/devices\/(.+)$/.exec(req.url);
     if (m && req.method === 'PUT') { const c = st.clients.find((x) => x.mac === decodeURIComponent(m[1])); if (!c) return reply(404, { meta: { code: 404 } }); for (const k of ['paused', !st.ignoreNames && 'nickname', 'device_type']) if (k in json && !(k === 'paused' && st.ignorePause)) c[k] = json[k]; return reply(200, ok(c)); }
     m = /^\/2\.2\/networks\/777\/profiles\/(\d+)$/.exec(req.url);

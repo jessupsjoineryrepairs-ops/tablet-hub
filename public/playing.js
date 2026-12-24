@@ -21,7 +21,7 @@
     return has(d, 'playpause') || d.adapter === 'lgtv' || d.adapter === 'firetv' ? { id: d.id } : null;
   }
   // devices: everything the hub knows. Gives [{ key, tv, where, title, sub, art, playing: true/false/null, pp, vol }]
-  function now(devices) {
+  function now(devices, sp) { // sp: what Spotify says it's playing (core/media.js), on this tablet or anywhere else
     var out = [], all = devices.filter(works), isTv = function (d) { return d.adapter === 'lgtv' || d.adapter === 'samsungtv'; };
     var copyOf = function (d) { return all.filter(function (x) { return x.twin === d.id && x.adapter === 'chromecast' && busy(x); })[0]; }; // the same TV as a cast player: it knows the title
     var showing = function (d) {
@@ -50,8 +50,14 @@
       same[id] = group(d) ? 'one' : 'group';
       if (o.playing === null) o.playing = false; // Sonos: something is lined up, not playing
       if (!o.title) o.title = 'Music';
+      o.stop = has(d, 'stop'); if (d.state.skip) o.next = { id: d.id };
       add(d, o, volume(d));
     });
+    if (sp && sp.title) {
+      var same = function (t) { return String(t || '').trim().toLowerCase(); }, on = out.filter(function (o) { return same(o.where) === same(sp.device) || (o.playing !== null && same(o.title) === same(sp.title)); })[0];
+      if (on) { on.next = { spotify: true }; if (!on.tv) on.stop = true; } // the same music on a speaker that has a card already
+      else out.push({ key: 'spotify', tv: false, where: !sp.device || sp.device === 'Home hub' ? 'Spotify' : 'Spotify · ' + sp.device, title: sp.title, sub: sp.artist || '', art: sp.art || null, playing: !!sp.playing, pp: { spotify: true }, next: { spotify: true }, stop: true, vol: null });
+    }
     return out;
   }
   if (typeof module !== 'undefined' && module.exports) { module.exports = { now: now }; return; }
@@ -61,7 +67,7 @@
   try { shut = JSON.parse(localStorage.getItem('hubPlayShut') || '{}'); } catch (e) {}
   function keepShut() { try { localStorage.setItem('hubPlayShut', JSON.stringify(shut)); } catch (e) {} }
   function list() {
-    var t = Date.now(), l = now(Object.keys(U.state.devices).map(function (k) { return U.state.devices[k]; })), here = {}, dirty = false;
+    var t = Date.now(), l = now(Object.keys(U.state.devices).map(function (k) { return U.state.devices[k]; }), root.HubMedia ? HubMedia.now() : null), here = {}, dirty = false;
     l = l.filter(function (o) {
       if (said[o.key] && said[o.key].till > t && o.playing !== null) o.playing = said[o.key].playing; // just tapped: the speaker takes a moment to say so
       if (o.playing) delete held[o.key];
@@ -75,7 +81,7 @@
     if (dirty) keepShut();
     return l.filter(function (o) { return !shut[o.key]; }).sort(function (a, b) { return started[b.key] - started[a.key] || (a.key < b.key ? -1 : 1); });
   }
-  var ICON = { tv: 'M21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 14H3V5h18z', music: 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z', play: 'M8 5v14l11-7z', pause: 'M6 5h4v14H6zm8 0h4v14h-4z', less: 'M5 11h14v2H5z', more: 'M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z' };
+  var ICON = { tv: 'M21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5v2h8v-2h5a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm0 14H3V5h18z', music: 'M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z', play: 'M8 5v14l11-7z', pause: 'M6 5h4v14H6zm8 0h4v14h-4z', stop: 'M6 6h12v12H6z', next: 'M6 18l8.5-6L6 6zM16 6h2v12h-2z', prev: 'M18 6l-8.500 6 8.500 6zM6 6h2v12H6z', less: 'M5 11h14v2H5z', more: 'M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z' };
   function svg(k) { return '<svg viewBox="0 0 24 24"><path d="' + ICON[k] + '"/></svg>'; }
   function btn(k, icon, label, cls) { return '<button class="btn ' + (cls || '') + '" data-pl="' + k + '" aria-label="' + label + '">' + svg(icon) + '</button>'; }
   function place() { // on a phone it is part of the page, under the clock; on the tablet it sits in the gap at the top
@@ -96,8 +102,10 @@
     var v = o.vol, word = o.playing === false ? 'Paused' : o.tv ? 'On now' : 'Playing', kind = o.tv ? 'tv' : 'music';
     var html = '<div class="pl-top"><span class="nt-ic' + (o.art ? ' art' : '') + '"' + (o.art ? ' style="background-image:url(&quot;' + esc(encodeURI(o.art)) + '&quot;)"' : '') + '>' + svg(kind) + '</span>' +
       '<div class="nd-txt" data-pl="open"><small>' + esc(o.where) + ' · ' + word + '</small><b>' + esc(o.title) + '</b>' + (o.sub ? '<span>' + esc(o.sub) + '</span>' : '') + '</div>' +
-      (l.length > 1 ? '<button class="pl-more" data-pl="next" aria-label="Next one playing">' + (i + 1) + '/' + l.length + ' ›</button>' : '') +
-      (!o.pp ? '' : o.playing === null ? btn('pause', 'pause', 'Pause') + btn('play', 'play', 'Play') : btn(o.playing ? 'pause' : 'play', o.playing ? 'pause' : 'play', o.playing ? 'Pause' : 'Play', 'primary')) + '</div>' +
+      (l.length > 1 ? '<button class="pl-more" data-pl="other" aria-label="Next one playing">' + (i + 1) + '/' + l.length + ' ›</button>' : '') +
+      (!o.pp || o.next || o.stop ? '' : o.playing === null ? btn('pause', 'pause', 'Pause') + btn('play', 'play', 'Play') : btn(o.playing ? 'pause' : 'play', o.playing ? 'pause' : 'play', o.playing ? 'Pause' : 'Play', 'primary')) + '</div>' +
+      (o.pp && (o.next || o.stop) ? '<div class="pl-row pl-keys">' + (o.next ? btn('prev', 'prev', 'Back a track') : '') + btn(o.playing ? 'pause' : 'play', o.playing ? 'pause' : 'play', o.playing ? 'Pause' : 'Play', 'primary') +
+        (o.stop ? btn('stop', 'stop', 'Stop') : '') + (o.next ? btn('next', 'next', 'Next track') : '') + '</div>' : '') +
       (v ? '<div class="pl-row">' + btn('down', 'less', 'Quieter') + (v.level != null ? '<input type="range" min="0" max="100" value="' + v.level + '" style="--p:' + v.level + '%" aria-label="Volume"><i class="pl-n">' + v.level + '</i>' : '<i class="pl-w">Volume</i>') + btn('up', 'more', 'Louder') + '</div>' : '');
     if (el.getAttribute('data-fx') !== kind) { el.setAttribute('data-fx', kind); el.innerHTML = U.cardFx(kind) + '<div class="pl-in"></div>'; } // the moving part carries on while the words change
     el.classList.toggle('still', o.playing === false);
@@ -114,14 +122,22 @@
   el.addEventListener('click', function (e) {
     e.stopPropagation(); if (swiped) return;
     var b = e.target.closest('[data-pl]'), k = b && b.getAttribute('data-pl'), o = cur; if (!b || !o) return;
-    if (k === 'open') return U.openSheet(o.key);
-    if (k === 'next') { var l = list(), i = l.map(function (x) { return x.key; }).indexOf(o.key); at = l[(i + 1) % l.length].key; return draw(true); }
+    if (k === 'open') return o.key === 'spotify' ? U.go('music') : U.openSheet(o.key);
+    if (k === 'next' || k === 'prev') {
+      b.disabled = true;
+      return void (o.next.spotify ? HubMedia.control(k === 'next' ? 'next' : 'previous') : U.act(o.next.id, k === 'next' ? 'next' : 'previous')).catch(function () {}).then(function () { b.disabled = false; });
+    }
+    if (k === 'other') { var l = list(), i = l.map(function (x) { return x.key; }).indexOf(o.key); at = l[(i + 1) % l.length].key; return draw(true); }
     if (k === 'up' || k === 'down') {
       if (o.vol.level != null) return level(U.state.devices[o.vol.id].state.volume + (k === 'up' ? 5 : -5));
       return void U.act(o.vol.id, 'key', o.vol[k]).catch(function () {});
     }
     var id = o.pp.id; b.disabled = true;
-    (o.pp.keys ? U.act(id, 'key', k === 'play' ? 'KEY_PLAY' : 'KEY_PAUSE') : U.act(id, k)).then(function () {
+    if (k === 'stop') {
+      (o.pp.spotify ? HubMedia.control('pause') : U.act(id, 'stop')).then(function () { said[o.key] = { playing: false, till: Date.now() + 9000 }; delete held[o.key]; }, function () {}).then(function () { b.disabled = false; draw(true); setTimeout(draw, 9100); });
+      return;
+    }
+    (o.pp.spotify ? HubMedia.control(k === 'play' ? 'resume' : 'pause') : o.pp.keys ? U.act(id, 'key', k === 'play' ? 'KEY_PLAY' : 'KEY_PAUSE') : U.act(id, k)).then(function () {
       said[o.key] = { playing: k === 'play', till: Date.now() + 9000 }; if (k === 'pause') held[o.key] = Date.now();
     }, function () {}).then(function () { b.disabled = false; draw(true); setTimeout(draw, 9100); });
   });

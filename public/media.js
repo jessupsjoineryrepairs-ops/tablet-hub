@@ -44,18 +44,21 @@
 
   // ---------- Home: now-playing card ----------
   function renderNowCard() {
-    var el = $('nowCard'), n = M.spotify.now, yt = M.youtube.current;
-    if (!n && !yt) { el.className = 'card glass now-card hidden'; return; }
+    var el = $('nowCard'), yt = M.youtube.current;
+    if (window.HubPlaying) HubPlaying.draw(); // Spotify is on the card at the top (playing.js)
+    if (!yt) { el.className = 'card glass now-card hidden'; return; }
     el.className = 'card glass now-card';
-    el.setAttribute('data-go', yt && !(n && n.playing) ? 'youtube' : 'music');
-    if (yt && !(n && n.playing)) {
-      el.innerHTML = '<div class="now-row"><div class="now-art yt"></div><div><h3>YouTube</h3><div class="now-title">' + esc(yt.title) + '</div><div class="now-sub">' + esc(yt.channel) + '</div></div></div>';
-      return;
-    }
-    el.innerHTML = '<div class="now-row">' + (n.art ? '<img class="now-art" src="' + esc(n.art) + '" alt="">' : '<div class="now-art"></div>') +
-      '<div class="now-text"><h3>' + (n.playing ? 'Now playing' : 'Paused') + '</h3><div class="now-title">' + esc(n.title) + '</div><div class="now-sub">' + esc(n.artist) + '</div></div></div>' +
-      '<div class="now-bar"><i id="nowBarFill" style="width:' + (n.duration ? Math.round(nowProgress(n) / n.duration * 100) : 0) + '%"></i></div>';
+    el.setAttribute('data-go', 'youtube');
+    el.innerHTML = '<div class="now-row"><div class="now-art yt"></div><div><h3>YouTube</h3><div class="now-title">' + esc(yt.title) + '</div><div class="now-sub">' + esc(yt.channel) + '</div></div></div>';
   }
+  window.HubMedia = {
+    now: function () { return M.spotify.now; },
+    control: function (a) { return api('POST', '/api/media/control', { action: a }).catch(function (e) { U.toast(e.message, true); throw e; }); }
+  };
+  // Back from the Spotify app: what's playing shows at once, not at the next look.
+  var lookedAt = 0;
+  function lookNow() { if (document.hidden || !M.spotify.signedIn || Date.now() - lookedAt < 3000) return; lookedAt = Date.now(); api('POST', '/api/media/refresh', {}).catch(function () {}); }
+  document.addEventListener('visibilitychange', lookNow); window.addEventListener('focus', lookNow);
 
   // ---------- Music tab ----------
   function drawMusic() {
@@ -247,8 +250,8 @@
   // Progress bars move on their own between updates.
   setInterval(function () {
     var n = M.spotify.now; if (!n || !n.playing || !n.duration) return;
-    var pct = Math.round(nowProgress(n) / n.duration * 100) + '%', a = $('nowBarFill'), b = $('nowBigFill'), p = $('nowPos');
-    if (a) a.style.width = pct; if (b) b.style.width = pct; if (p) p.textContent = fmt(nowProgress(n));
+    var pct = Math.round(nowProgress(n) / n.duration * 100) + '%', b = $('nowBigFill'), p = $('nowPos');
+    if (b) b.style.width = pct; if (p) p.textContent = fmt(nowProgress(n));
     if (nowProgress(n) >= n.duration) call('refresh');
   }, 1000);
 

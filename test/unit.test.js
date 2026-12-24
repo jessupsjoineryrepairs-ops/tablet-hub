@@ -336,9 +336,9 @@ test('Samsung screens: on or off, for ones that say so, ones that don\'t, and on
 test('Google speakers: what is playing', () => {
   const { track } = require('../adapters/chromecast')._test;
   const media = { metadata: { title: 'Song', artist: 'Band', images: [{ url: 'https://x/y.jpg' }] } };
-  assert.deepStrictEqual(track({ playerState: 'PLAYING', media }), { playing: true, paused: false, title: 'Song', artist: 'Band', art: 'https://x/y.jpg' });
+  assert.deepStrictEqual(track({ playerState: 'PLAYING', media }), { playing: true, paused: false, skip: false, title: 'Song', artist: 'Band', art: 'https://x/y.jpg' });
   assert.strictEqual(track({ playerState: 'PAUSED', media }).paused, true);
-  assert.deepStrictEqual(track({ playerState: 'IDLE', media }), { playing: false, paused: false, title: null, artist: null, art: null });
+  assert.deepStrictEqual(track({ playerState: 'IDLE', media }), { playing: false, paused: false, skip: false, title: null, artist: null, art: null });
   assert.strictEqual(track(null).playing, false);
 });
 

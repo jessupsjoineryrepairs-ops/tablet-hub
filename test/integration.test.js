@@ -365,6 +365,31 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     await act('eero-account', 'renameClient', { mac: mac(1), name: 'Hub again' });
     assert.deepStrictEqual([await named(), cloud.clients[0].nickname], ['Hub again', 'Hub again']);
     cloud.clients[0].nickname = 'Eero again'; assert.strictEqual(await named(), 'Eero again');
+    // eero's real block: thrown off the Wi-Fi, and gone from eero's own lists. The hub still knows them and lets every one back into its group.
+    cloud.noBlock = false; const gid = tile.id.replace('eerogroup-', ''), last = (list) => list.map((c) => c.mac.slice(-1)).sort().join('');
+    for (const n of [1, 2]) assert.ok((await act('eero-account', 'moveClient', { mac: mac(n), groupId: gid })).ok);
+    const off = await act(tile.id, 'power', false);
+    assert.deepStrictEqual([off.ok, off.note, last(cloud.black), last(cloud.clients)], [true, undefined, '12', '3']);
+    await act('eero-account', 'sync');
+    let g1 = (await eeroState()).groups.find((x) => x.id === gid);
+    assert.deepStrictEqual([g1.macs.slice().sort(), await groupOn(), await inHub(1), await inHub(2), await inHub(3)], [[mac(1), mac(2)], false, true, true, false], 'still in the group, and shown as blocked');
+    assert.ok((await eeroState()).clients.some((c) => c.name === 'Sams-MacBook-Air'), 'with its name');
+    cloud.keepOut = true; assert.match((await act(tile.id, 'power', true)).error, /did not let everyone/); cloud.keepOut = false;
+    assert.ok((await act(tile.id, 'power', true)).ok); await act('eero-account', 'sync');
+    assert.deepStrictEqual([cloud.black.length, last(cloud.clients), cloud.clients.some((c) => c.paused), last(cloud.profiles.find((p) => p.name === 'Samuel').devices)], [0, '123', false, '12'], 'all back, online, in the same group');
+    // One eero won't block is paused instead, and that is said.
+    cloud.cantBlock = mac(1); const half = await act(tile.id, 'power', false);
+    assert.match(half.note, /wouldn't take .* off the Wi-Fi/); assert.deepStrictEqual([last(cloud.black), cloud.clients.find((c) => c.mac === mac(1)).paused], ['2', true]);
+    cloud.cantBlock = null; cloud.profiles.find((p) => p.name === 'Samuel').paused = false; await act('eero-account', 'sync'); await act('eero-account', 'sync');
+    assert.deepStrictEqual([cloud.black.length, cloud.clients.some((c) => c.paused)], [0, false], 'unblocked in the eero app: everyone is let back');
+    // One device; one that was blocked in the eero app can be let back from here too.
+    assert.ok((await act('eero-account', 'pauseClient', { mac: mac(3), paused: true })).ok);
+    assert.deepStrictEqual([last(cloud.black), await inHub(3)], ['3', true]);
+    assert.ok((await act('eero-account', 'pauseClient', { mac: mac(3), paused: false })).ok); assert.strictEqual(cloud.black.length, 0);
+    cloud.black = cloud.clients.splice(cloud.clients.findIndex((c) => c.mac === mac(3)), 1); await act('eero-account', 'sync'); assert.strictEqual(await inHub(3), true);
+    assert.ok((await act('eero-account', 'pauseClient', { mac: mac(3), paused: false })).ok); assert.strictEqual(cloud.black.length, 0);
+    cloud.noBlock = true; cloud.clients.sort((a, b) => (a.mac < b.mac ? -1 : 1)); await act('eero-account', 'sync');
+    for (const n of [1, 2]) assert.ok((await act('eero-account', 'moveClient', { mac: mac(n) })).ok);
     // Back to how the tests after this one expect it.
     await act('eero-account', 'deleteGroup', kids.id);
     assert.deepStrictEqual(inEero(), [['Samuel', '']], 'deleted in eero too');
