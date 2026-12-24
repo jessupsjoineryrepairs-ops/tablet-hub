@@ -31,7 +31,7 @@ You are in a live voice conversation, speaking out loud. These rules replace the
 - Talk like a real person having a chat: relaxed, warm, natural. For home control, a few words ("Done, lounge lights are off"). For questions, recipes, stories or advice, answer properly in as much detail as is useful spoken aloud, then stop. Follow-ups carry on the same conversation.
 - Most of what people say has nothing to do with the home. Just answer it. Never guess at a device or scene, and never offer one ("did you mean...?"), unless they clearly asked to control something. If you didn't catch it, simply say "Sorry, say that again?"
 - Never read out ids, lists, markdown or symbols. Use New Zealand English, and don't tack on "anything else?" at the end.
-- The audio starts with your name being called. That only wakes you up: it is not a greeting or a question. If it is all you hear, say nothing and wait for the request. Never introduce yourself, make small talk or ask to get to know anyone unless they start that kind of chat.
+- The audio starts with your name being called. That only wakes you up: it is not a greeting or a question. If it is all you hear, say nothing and wait for the request. Never introduce yourself, never say "how can I help", make small talk or ask to get to know anyone unless they start that kind of chat.
 - If it's clearly the TV, music or people talking to each other and not to you, say nothing and call end_conversation.
 - Answer straight away from what you know. Use ask_web only for things that change (news, scores, opening hours, prices), and say a few words first, such as "Let me look", so nobody waits in silence.
 - Do the action first, then say what you did in a few words. Don't ask permission for ordinary things.
@@ -110,6 +110,11 @@ function afterName(words) {
   return String(words || '').replace(new RegExp('^.*?\\b' + name.replace(/[^a-z0-9 ]/gi, '') + '\\b[ ,.!?]*', 'i'), '').trim();
 }
 
+// She introduces herself ("I'm your smart hub, how can I help you today?") although nobody greeted her or asked about her: woken by mistake.
+const INTRO = /\b(?:i'?m|i am) (?:nova\b|your\b|the (?:home|house|smart|hub))|\b(?:how|what) (?:can|may|could) i (?:help|do for|assist)|\bhow (?:are|is|can) (?:you|your day) (?:doing|going|today)|\bnice to (?:meet|hear)/i;
+const GREETED = /^(?:hi|hello|hey|kia ora|g'?day|good (?:morning|afternoon|evening|night)|morning)\b|\bhow (?:are|r) (?:you|ya)\b|\bwho are you\b|\bwhat(?:'s| is) your name\b|\bwhat (?:can|do) you\b|\bhelp\b|\b(?:can you hear|are you (?:there|awake|on|working))\b|\babout (?:you|yourself)\b/i;
+function introducing(says, heard) { const t = String(says || '').replace(/\u2019/g, "'"); return t.length < 160 && INTRO.test(t) && !GREETED.test(afterName(heard) || (onlyName(heard) ? '' : heard)); }
+
 // Nothing but her name so far ("Hey Nova", or what speech-to-text makes of it: "Hey, know her")? That isn't something to answer.
 function onlyName(words) {
   const t = String(words || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim(), name = String((store.load().voice || {}).name || 'Nova').toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
@@ -160,6 +165,14 @@ async function handle(client, assistant, voice) {
     if (asked || (heard && !onlyName(heard))) { release(); return f(); } // (the written words can come long after the answer is ready: the tablet knows sooner that more than her name was said)
     if (!held) { if (!heard && spoke) return f(); held = []; if (!heard) holdTimer = setTimeout(() => { if (!heard) { spoke = true; release(); } }, 600); }
     held.push(f);
+  };
+  // The first thing she says waits a moment for its written words. An introduction nobody asked for is never heard, or is cut off.
+  let first = [], opened = false, mute = false, firstTimer = null;
+  const open = () => { clearTimeout(firstTimer); opened = true; const f = first; first = []; if (!mute) f.forEach(speakUp); };
+  const speakFirst = (f) => { if (mute) return; if (opened) return speakUp(f); first.push(f); if (!firstTimer) firstTimer = setTimeout(open, 450); };
+  const checkIntro = () => {
+    if (mute || talk.trim()) return open();
+    if (introducing(said, heard)) { mute = true; first = []; drop(); clearTimeout(firstTimer); if (opened) send({ type: 'interrupted' }); log('kept quiet: nobody asked who she is'); } else if (said.length > 24) open();
   };
   let asked = false; // the tablet heard someone talking after her name
   let spoke = false; // this turn is already being heard
@@ -363,7 +376,7 @@ async function handle(client, assistant, voice) {
         return;
       }
       if (m.toolCall) {
-        answered = true; kept = []; spoke = true; release(); // she understood something: let her say so
+        answered = true; kept = []; spoke = true; open(); release(); // she understood something: let her say so
         const calls = m.toolCall.functionCalls || [];
         const responses = await Promise.all(calls.map(runCall));
         responses.forEach((r, i) => log(r.name + ' ' + JSON.stringify(calls[i].args || {}).slice(0, 60) + ': ' + (r.response.error ? 'FAILED ' + r.response.error : r.response.done || 'done')));
@@ -378,10 +391,12 @@ async function handle(client, assistant, voice) {
       const parts = (sc.modelTurn && sc.modelTurn.parts) || [];
       if (parts.some((p) => p.inlineData) || sc.outputTranscription) { answered = true; kept = []; }
       for (const p of parts) {
-        if (p.inlineData && p.inlineData.data) speakUp(() => { if (client.readyState === 1) client.send(Buffer.from(p.inlineData.data, 'base64'), { binary: true }); });
+        if (p.inlineData && p.inlineData.data) speakFirst(() => { if (client.readyState === 1) client.send(Buffer.from(p.inlineData.data, 'base64'), { binary: true }); });
       }
       if (sc.inputTranscription && sc.inputTranscription.text) { heard += sc.inputTranscription.text; heardAt = Date.now(); send({ type: 'heard', text: heard.trim() }); if (held && !onlyName(heard)) release(); }
-      if (sc.outputTranscription && sc.outputTranscription.text) { said += sc.outputTranscription.text; speakUp(() => send({ type: 'said', text: sc.outputTranscription.text })); }
+      if (sc.outputTranscription && sc.outputTranscription.text) { said += sc.outputTranscription.text; checkIntro(); speakFirst(() => send({ type: 'said', text: sc.outputTranscription.text })); }
+      if (sc.turnComplete && mute) { mute = false; opened = false; firstTimer = null; first = []; drop(); heard = said = ''; }
+      else if (sc.turnComplete && !opened) open();
       if (sc.turnComplete && held && !asked && onlyName(heard)) { log('heard only her name, so she kept quiet and is still listening'); drop(); heard = said = ''; }
       if (sc.turnComplete) { release(); spoke = false; remember('They said', heard); remember('You said', said); talk = (talk + ' ' + heard + ' ' + said).slice(-600); heard = said = ''; }
       if (sc.turnComplete || sc.generationComplete) {

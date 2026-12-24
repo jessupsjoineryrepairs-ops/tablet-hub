@@ -470,3 +470,29 @@ test('two stray words are not a song: Spotify only opens when someone asked for 
   assert.match(answers[0].error, /nobody asked for music/);
   g.close(); srv.close();
 });
+
+test('woken by mistake, she does not introduce herself; asked who she is, she does', async () => {
+  delete require.cache[require.resolve('../core/novalive')];
+  require('../core/store').load().assistant = { geminiKey: 'K', liveModel: 'gemini-intro-live' };
+  const g = new WebSocket.Server({ port: 0 }); let turn = null;
+  g.on('connection', (s) => s.on('message', async (d) => {
+    const m = JSON.parse(String(d)); if (m.setup) return s.send(JSON.stringify({ setupComplete: {} }));
+    const out = (o) => s.send(JSON.stringify({ serverContent: o })), sound = { modelTurn: { parts: [{ inlineData: { data: Buffer.alloc(8, 2).toString('base64') } }] } };
+    if (turn.heard) out({ inputTranscription: { text: turn.heard } });
+    out(sound); await new Promise((r) => setTimeout(r, turn.late || 20));
+    out({ outputTranscription: { text: turn.says } }); out(sound); out({ turnComplete: true });
+  }));
+  process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port;
+  const srv = http.createServer();
+  require('../core/novalive').attach(srv, { _tools: () => [], snapshot: () => 'SNAP', _needsConfirm: () => null, _runTool: async () => ({}) }, null);
+  await new Promise((r) => srv.listen(0, r));
+  const intro = 'I\u2019m your smart hub, how can I help you today?';
+  for (const [t, sounds, cut] of [[{ heard: 'and then we went to town', says: intro }, 0, false], [{ heard: '', says: intro }, 0, false], [{ heard: 'Hey Nova', says: intro }, 0, false], [{ heard: 'over there', says: intro, late: 700 }, 1, true],
+    [{ heard: 'Hey Nova, who are you?', says: intro }, 2, false], [{ heard: 'Hey Nova, good morning', says: intro }, 2, false], [{ heard: 'Hey Nova, how warm is it?', says: 'It is 21 degrees.' }, 2, false]]) {
+    turn = t; let n = 0, stopped = false;
+    const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live');
+    await new Promise((ok) => { c.on('open', () => c.send(Buffer.alloc(8, 1))); c.on('message', (d, bin) => { if (bin) return n++; const x = JSON.parse(String(d)); if (x.type === 'interrupted') stopped = true; if (x.type === 'turn') setTimeout(ok, 50); }); });
+    c.close(); assert.deepStrictEqual([n, stopped], [sounds, cut], JSON.stringify(t));
+  }
+  g.close(); srv.close();
+});
