@@ -14,6 +14,9 @@ net.request = async (method, url, opts) => {
   const p = url.replace(/^https?:\/\/[^/]+/, ''), out = (data) => ({ status: 200, body: JSON.stringify({ meta: {}, data }) });
   const devs = [1, 2, 3].filter((n) => !cloud.black.includes(mac(n)) && !(cloud.away && n < 3) && !(cloud.left || []).includes(n)).map((n) => ({ url: N + '/devices/' + n, mac: mac(n), hostname: cloud.kid || 'Kid-' + n, last_active: (cloud.seen || {})[n], nickname: (cloud.nick || {})[n], connected: !(cloud.gone || []).includes(n), ip: '10.9.9.' + n, paused: !!cloud.paused[n], blacklisted: !!(cloud.mark || {})[n] }));
   if (cloud.ps5) devs.push(...[4, 5].filter((n) => !cloud.black.includes(mac(n))).map((n) => ({ url: N + '/devices/' + n, mac: mac(n), hostname: 'PS5-84C8A2', manufacturer: n === 4 ? 'Sony' : 'Hon Hai', connected: n === 4, paused: !!cloud.paused[n] })));
+  for (const x of cloud.extra || []) devs.push(Object.assign({ url: N + '/devices/' + x.n, mac: mac(x.n), connected: true, paused: !!cloud.paused[x.n] }, x));
+  if (method === 'PUT' && cloud.refuse && 'paused' in opts.body) return cloud.refuse === 'says ok' ? out({}) : { status: 500, body: '{"meta":{}}' };
+  if (method === 'GET' && cloud.extra && /\/devices\/00:/.test(p)) return out({ paused: !!cloud.paused[p.slice(-1)] });
   const url1 = /^\/2\.2\/networks\/7\/blacklist\/odd-(.+)$/.exec(p);
   let r = out({});
   if (p === '/2.2/account') r = out({ networks: { data: [{ url: N }] } });
@@ -306,4 +309,30 @@ test('started afresh once: what was blocked and is not here goes off the list an
     assert.deepStrictEqual([cloud.black, bridge().state.clients.map((c) => c.mac), cloud.paused[2], cloud.let, e.afresh], [[], [mac(1), mac(3)], true, [], true]);
     cloud.gone = []; await look(); const c = bridge().state.clients.find((x) => x.mac === mac(2)); assert.deepStrictEqual([c.isNew, c.paused, cloud.paused[2], cloud.let], [true, true, true, []]);
   } finally { store.load().security = had; os.networkInterfaces = os0; cloud.gone = []; cloud.let = null; }
+});
+
+test('a new device always gets its card, also when eero doesn\'t block it (yet), and stays new until it\'s allowed', async () => {
+  const security = require('../core/security'), has = security.hasPin, ip = process.env.HUB_LOCAL_IP, now = Date.now; let t = 0;
+  security.hasPin = () => true; process.env.HUB_LOCAL_IP = '192.168.4.9'; Date.now = () => now() + t;
+  const row = () => bridge().state.clients.find((c) => c.mac === mac(8)) || {}, says = () => [!!row().isNew, !!row().paused], later = async () => { t += 4 * 60000; await look(); return says(); };
+  const start = async (tablet, mb) => { // the tablet, and then a MacBook
+    cloud.refuse = null; cloud.paused[8] = false; cloud.extra = [Object.assign({ n: 7, hostname: 'Tablet', ip: '192.168.4.9' }, tablet)];
+    e.guard = { on: true, net: '7', known: {}, held: {} }; e.cleared = {}; for (const n of [1, 2, 3, 7]) e.guard.known[mac(n)] = 1; await look();
+    cloud.extra.push(Object.assign({ n: 8, hostname: 'MacBook-Air', ip: '192.168.4.31' }, mb));
+  };
+  try {
+    e.sync = false; e.auto = {};
+    await start(); await look(); assert.deepStrictEqual(says(), [true, true], 'as always: blocked, with a card');
+    cloud.paused[8] = false; await look(); assert.deepStrictEqual(await later(), [false, false], 'let through in the eero app: allowed');
+    await start({ ip: null }); await look(); assert.deepStrictEqual(says(), [true, true], 'eero doesn\'t say which one is the tablet: this one has another address, so it isn\'t');
+    await start({}, { ip: null }); await look(); assert.deepStrictEqual([says(), await later()], [[true, false], [true, false]], 'no address yet: it could be the tablet, so only the card');
+    cloud.extra[1].ip = '192.168.4.31'; await look(); assert.deepStrictEqual(says(), [true, true]);
+    await start({}, { ip: null }); await look(); cloud.extra[1].ip = '192.168.4.9'; await look(); assert.deepStrictEqual([says(), !!cloud.paused[8]], [[false, false], false], 'it was the tablet');
+    process.env.HUB_LOCAL_IP = '100.64.0.1'; await start(); await look(); assert.deepStrictEqual([says(), bridge().state.blind], [[true, false], true], 'the tablet can\'t be told apart: never blocked'); process.env.HUB_LOCAL_IP = '192.168.4.9';
+    for (const how of ['error', 'says ok']) {
+      await start(); cloud.refuse = how; await look(); await later(); assert.deepStrictEqual(await later(), [true, false], how + ': it keeps its card');
+      cloud.refuse = null; await look(); await look(); assert.deepStrictEqual(says(), [true, true], how + ': tried again');
+    }
+    await start(); e.guard.cards = undefined; e.everOn[mac(8)] = 1; await look(); assert.deepStrictEqual(says(), [false, false], 'here since before the update: left alone');
+  } finally { security.hasPin = has; Date.now = now; cloud.extra = null; cloud.refuse = null; if (ip === undefined) delete process.env.HUB_LOCAL_IP; else process.env.HUB_LOCAL_IP = ip; }
 });
