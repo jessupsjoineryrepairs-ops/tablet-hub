@@ -1436,10 +1436,10 @@ async function updateAvailable() {
   try { if (remote === fs.readFileSync(path.join(__dirname, '.bad-sha'), 'utf8').trim()) return false; } catch (e) { /* none */ } // a version that crashed on this tablet: wait for the next one
   return remote !== local.sha;
 }
-// Not while a camera is on screen, so the picture doesn't drop. But never for more than half an hour behind.
+// Not while a camera is on screen, so the picture doesn't drop, or while somebody talks with Nova. But never for more than half an hour behind.
 function busyForUpdate() {
   if (store.load().settings.autoUpdate === false) return true;
-  if (!Object.keys(live.view() || {}).length) return false;
+  if (!Object.keys(live.view() || {}).length && !require('./core/novalive').busy()) return false;
   return !(UPD.behindSince && Date.now() - UPD.behindSince > 30 * 60000);
 }
 if (AUTO_UPDATE_MS > 0 && !BOOT_CHECK) {

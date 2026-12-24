@@ -654,6 +654,15 @@ test('an effect the hub plays starts again when the light is switched back on, u
   } finally { await reg.fx.stop('lamp-fx'); reg._drop('lamp-fx'); }
 });
 
+// Seen in the living room: after an update the strips went off and on. Told to stop an effect they weren't playing, they go dark for a moment.
+test('after a restart a strip carries on with its colours without being told to stop an effect first, unless it says it plays one', async () => {
+  const { Fx } = require('../core/fx'), store = require('../core/store'), had = store.load().settings.fxRunning, seen = {};
+  const devs = { a: { id: 'a' }, b: { id: 'b', _plain: false } };
+  const fx = new Fx({ get: (id) => devs[id], send: async (id) => { seen[id] = devs[id]._plain; } }, null);
+  store.load().settings.fxRunning = { a: 'ocean', b: 'ocean', gone: 'ocean' };
+  try { fx.restore(); await new Promise((r) => setTimeout(r, 20)); assert.deepStrictEqual(seen, { a: true, b: false }); } finally { await fx.stop('a'); await fx.stop('b'); store.load().settings.fxRunning = had; }
+});
+
 test('Tapo strip effects: soft but never too slow to see, some run to the middle and some from it, and each has a picture', () => {
   const fx = require('../adapters/tapo-effects'), keys = Object.keys(fx.EFFECTS), slow = keys.slice(0, 16);
   assert.strictEqual(new Set(fx.LIST.map((e) => e.name)).size, fx.LIST.length);

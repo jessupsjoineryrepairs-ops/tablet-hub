@@ -52,19 +52,40 @@
     el.innerHTML = '<div class="now-row"><div class="now-art yt"></div><div><h3>YouTube</h3><div class="now-title">' + esc(yt.title) + '</div><div class="now-sub">' + esc(yt.channel) + '</div></div></div>';
   }
   var mem = {}, own = false, heard = '', tries = null;
-  // Paused or stopped here: still sound after a moment? Once more, twice. Then say so, and the card is back.
+  // Paused or stopped here: still sound after a moment? Once more, twice. Then say so, and the card is back. Once it has been quiet, or somebody went to
+  // Spotify or pressed Play there, it did stop: what sounds after that is meant to, and is left alone.
   function hushed(n) {
-    clearTimeout(tries); tries = setTimeout(function () {
-      var r = {}; try { r = JSON.parse(HubApp.music()); } catch (e) {}
-      if (!r.active || (r.title && !r.playing)) return;
-      if (U.talking && U.talking()) return hushed(n); // that sound may be Nova
-      if (n < 2) { try { if (HubApp.hushMusic) HubApp.hushMusic(); else HubApp.musicKey('pause'); } catch (e) {} mem.sound = Date.now(); return hushed(n + 1); }
-      mem.paused = false; mem.other = true; mem.sound = Date.now(); HubMedia.look(); U.toast('The music didn\'t stop. Try again, or pause it in Spotify.', true);
-    }, 2500);
+    var till = Date.now() + 1600; clearTimeout(tries);
+    (function look() {
+      tries = setTimeout(function () {
+        var r = {}; try { r = JSON.parse(HubApp.music()); } catch (e) {}
+        if (document.hidden || !r.active || (r.title && (!r.playing || r.at > mem.hush))) return;
+        if (Date.now() < till) return look();
+        if (U.talking && U.talking()) return hushed(n); // that sound may be Nova
+        if (n < 3) { try { if (n && HubApp.hushMusic) HubApp.hushMusic(); else HubApp.musicKey('pause'); } catch (e) {} mem.sound = Date.now(); return hushed(n + 1); }
+        mem.paused = false; mem.other = true; mem.sound = Date.now(); HubMedia.look(); U.toast('The music didn\'t stop. Try again, or pause it in Spotify.', true);
+      }, 400);
+    })();
+  }
+  // Nova listened, and the music went down for it. Some tablets stop it instead, and it doesn't always start again: then the hub presses Play. Not when
+  // it was stopped on purpose meanwhile, or something else plays. Kept over a reload of this page (an update halfway through).
+  var backs = null;
+  function forget() { clearTimeout(backs); try { sessionStorage.removeItem('hubDimmed'); } catch (e) {} }
+  function dimmed(on) {
+    if (!hears()) return;
+    if (on) { clearTimeout(backs); var l = here(); if (l && l.playing) try { sessionStorage.setItem('hubDimmed', String(Date.now())); } catch (e) {} return; }
+    var at = 0; try { at = Number(sessionStorage.getItem('hubDimmed')); } catch (e) {}
+    if (!at) return;
+    clearTimeout(backs); backs = setTimeout(function () {
+      forget(); var r = {}; try { r = JSON.parse(HubApp.music()); } catch (e) {}
+      if (document.hidden || r.active || M.youtube.current || Date.now() - at > 5 * 60000) return;
+      try { HubApp.musicKey('resume'); mem.sound = Date.now(); mem.paused = false; mem.other = true; } catch (e) {}
+    }, 3000);
   }
   function hears() { try { return U.onTablet() && !!window.HubApp && !!HubApp.music; } catch (e) { return false; } }
   function here() { if (!hears() || !window.HubPlaying || !HubPlaying.tablet) return null; try { var l = HubPlaying.tablet(JSON.parse(HubApp.music()), Date.now(), mem); if (l) l.volume = U.musicVolume(); return l; } catch (e) { return null; } }
   window.HubMedia = {
+    dimmed: dimmed,
     // Signed in to Spotify: what that says. Otherwise what this tablet itself is playing.
     now: function () { var w = M.spotify.now, l = w && w.playing ? null : here(); own = !!l; return l || w; },
     look: function () { if (window.HubPlaying) HubPlaying.draw(); },
@@ -73,7 +94,7 @@
     control: function (a) {
       if (own) {
         try { HubApp.musicKey(a); } catch (e) { return Promise.reject(e); }
-        clearTimeout(tries); mem.paused = a === 'pause'; if (mem.paused) hushed(0);
+        clearTimeout(tries); mem.paused = a === 'pause'; if (mem.paused) { forget(); mem.hush = Date.now(); hushed(0); }
         mem.sound = Date.now(); // a moment to start
         return Promise.resolve();
       }
@@ -83,6 +104,7 @@
   // Every two seconds a quick question to the Home app on this tablet; the card is only touched when the answer changed. The hub is told too, so Nova can
   // pause it, skip it and say what it is, on any page.
   var told = '', toldAt = 0;
+  if (hears()) { try { if (HubApp.dimMusic) HubApp.dimMusic(false); } catch (e) {} dimmed(false); } // this page was reloaded while the music was down
   if (hears()) setInterval(function () {
     if (document.hidden) return;
     var l = here(), k = JSON.stringify(l), t = JSON.stringify(l ? { on: true, playing: !!l.playing, title: l.title, artist: l.artist } : { on: false });

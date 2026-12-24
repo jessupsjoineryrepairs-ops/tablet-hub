@@ -138,7 +138,10 @@ async function missed(queue, voice, assistant) {
 }
 
 // One browser connection <-> one Google session.
+let chats = 0, talkedAt = 0;
+const busy = () => chats > 0 || Date.now() - talkedAt < 60000; // somebody is talking with her, or just was: the hub doesn't restart for an update now
 async function handle(client, assistant, voice) {
+  chats++; client.once('close', () => { chats--; talkedAt = Date.now(); });
   const a = (store.load().assistant || {});
   const key = a.geminiKey;
   const send = (o) => { if (client.readyState === 1) client.send(JSON.stringify(o)); };
@@ -495,4 +498,4 @@ async function sayAloud(key, text, voiceNamed, ms) {
   });
 }
 
-module.exports = { onlyName, sayAloud, sameWords, problem: () => lastProblem, attach, liveModels, rankModels };
+module.exports = { busy, onlyName, sayAloud, sameWords, problem: () => lastProblem, attach, liveModels, rankModels };
