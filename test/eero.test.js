@@ -3,7 +3,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path');
-process.env.HUB_EERO_GONE_MS = '1';
+process.env.HUB_EERO_GONE_MS = '1'; process.env.HUB_EERO_SLOW_MS = '20'; process.env.HUB_EERO_OPEN_UNTIL = String(Date.now() + 3600000);
 process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-eero-'));
 const net = require('../core/net'), store = require('../core/store');
 const N = '/2.2/networks/7', mac = (n) => 'aa:00:00:00:00:0' + n, wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -62,4 +62,30 @@ for (const sync of [true, false]) test('let in by hand in the eero app: the hub 
   assert.deepStrictEqual([shown(), Object.values(cloud.paused).some(Boolean)], [[true, 0, 0, false], false], 'everyone let in: the group is unblocked');
   await reg.action(kids().id, 'power', false); assert.deepStrictEqual(shown(), [false, 2, 2, sync], 'and can be blocked again'); await reg.action(kids().id, 'power', true);
   assert.deepStrictEqual(shown(), [true, 0, 0, false]);
+});
+
+for (const sync of [true, false]) test('unblocking a group lets everyone in it back, whoever blocked them' + (sync ? '' : ' (groups of the hub alone)'), async () => {
+  e.sync = sync; const g = e.groups[0]; if (sync) g.profileUrl = cloud.profile.url; else { delete g.profileUrl; delete g.paused; }
+  // One was on eero's list already (or eero was late to say so, and the hub forgot it): it stayed blocked for good.
+  cloud.black = [mac(1)]; cloud.paused[1] = true; await look(); await reg.action(kids().id, 'power', false); assert.strictEqual(cloud.black.length, 2);
+  await reg.action(kids().id, 'power', true); await look();
+  assert.deepStrictEqual([shown(), Object.values(cloud.paused).some(Boolean)], [[true, 0, 0, false], false], 'on the Wi-Fi and with internet');
+});
+
+for (const sync of [true, false]) test('once after this update every group starts unblocked; not again later' + (sync ? '' : ' (groups of the hub alone)'), async () => {
+  e.sync = sync; const g = e.groups[0]; if (sync) g.profileUrl = cloud.profile.url; else { delete g.profileUrl; delete g.paused; }
+  await look(); await reg.action(kids().id, 'power', false); cloud.black.push(mac(3)); await look(); assert.strictEqual(cloud.black.length, 3);
+  delete e.openUp; await look();
+  assert.deepStrictEqual([kids().state.on, cloud.black, cloud.profile.paused, Object.values(cloud.paused).some(Boolean)], [true, [mac(3)], false, false], 'only those in a group');
+  cloud.black = []; await reg.action(kids().id, 'power', false); await look(); await look(); assert.deepStrictEqual(shown(), [false, 2, 2, sync], 'blocked afterwards: that stays');
+  await reg.action(kids().id, 'power', true);
+});
+
+test('a pause of its own that the hub doesn\'t know of is lifted with the group; one that is away gets it back when it returns', async () => {
+  e.sync = true; const g = e.groups[0]; g.profileUrl = cloud.profile.url;
+  await look(); await reg.action(kids().id, 'power', false);
+  for (const c of bridge().state.clients) c.paused = false; cloud.paused[1] = cloud.paused[2] = true; // the hub's own list is wrong
+  await reg.action(kids().id, 'power', true); assert.deepStrictEqual([cloud.paused[1], cloud.paused[2]], [false, false]);
+  cloud.paused[1] = true; g.each = [mac(1)]; cloud.away = true; await look(); cloud.away = false; await look();
+  assert.strictEqual(cloud.paused[1], false);
 });
