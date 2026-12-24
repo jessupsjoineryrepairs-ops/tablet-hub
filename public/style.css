@@ -61,8 +61,8 @@ h2, h3 { font-weight: 800; }
 .icon-btn.spinning svg { animation: spin 1.2s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .talk-btn {
-  margin-left: 12px; height: 48px; padding: 0 20px 0 14px; border-radius: 24px; border: 0; background: #fff; color: var(--brand);
-  display: inline-flex; align-items: center; font-weight: 800; box-shadow: var(--shadow);
+  margin-left: 10px; height: 48px; min-width: 126px; padding: 0 16px 0 12px; border-radius: 24px; border: 0; background: #fff; color: var(--brand);
+  display: inline-flex; align-items: center; justify-content: center; font-weight: 800; box-shadow: var(--shadow);
 }
 body.night .talk-btn { background: #e9e7ff; color: #3b2fa8; }
 .talk-btn svg { width: 24px; height: 24px; margin-right: 6px; }
@@ -428,13 +428,16 @@ input:focus, select:focus, textarea:focus { outline: 0; border-color: var(--bran
   .cal-days button { display: inline-flex; width: auto; margin-right: 6px; }
   .field-grid { grid-template-columns: 1fr; }
   .top-clock, .talk-btn span { display: none; }
-  .talk-btn { padding: 0 12px; }
+  .talk-btn { padding: 0; min-width: 42px; margin-left: 6px; }
   .talk-btn svg { margin: 0; }
   .grid { grid-template-columns: 1fr; }
 }
 
 /* ---- Voice assistant: "Hey <name>" ---- */
-.wake-btn { position: relative; }
+.wake-btn { position: relative; min-width: 0; width: 48px; padding: 0; } .wake-btn svg { margin: 0; }
+@media (max-width: 900px) { .wake-btn { width: 42px; } }
+/* Music is on: the bar at the top needs the room, so Volume, Settings and Talk are only their pictures. */
+@media (min-width: 901px) and (max-width: 1399px) { body:has(.playcard:not(.hidden)) .talk-btn { min-width: 0; width: 48px; padding: 0; } body:has(.playcard:not(.hidden)) .talk-btn span { display: none; } body:has(.playcard:not(.hidden)) .talk-btn svg { margin: 0; } }
 .wake-btn.on::after { content: ''; position: absolute; right: 9px; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: #4cd38a; box-shadow: 0 0 0 2px rgba(0,0,0,.15); }
 .wake-btn.bad::after { content: ''; position: absolute; right: 9px; top: 9px; width: 9px; height: 9px; border-radius: 50%; background: #ff8a5b; }
 .voice-pill {
