@@ -147,7 +147,7 @@ const PAINTED = {
     paint: (p) => { const set = [[255, 0, 0], [0, 190, 40], [255, 140, 0]], out = []; for (let i = 0; i < 3; i++) { const c = p.role === 'candle' ? (i % 3 ? [255, 175, 85] : [255, 235, 200]) : set[(p.k + (p.role === 'link' ? p.i : p.ring) + 3 * 6 - p.spin * i) % 3]; out.push([c, 1], [c, 9]); } return out; } },
   xplanets: { name: 'Christmas Planets', about: 'Spinning Planets in red, green, gold and white', how: 'Spins', at: 0.1, move: 'wheel', colours: ['#ff0000', '#00be28', '#ff8c00', '#ffd2a0'], paint: planets(XMAS) },
   snowfall: { name: 'Snowfall', about: 'Snowflakes falling past warm windows', how: 'Falls', at: 0.42, move: 'highlight', colours: ['#02082c', '#ffffff', '#8cbeff', '#ff9628'],
-    paint: film(40, 2, (p, u, i) => {
+    paint: film(40, 5, (p, u, i) => {
       if (p.role === 'candle') return [255, 150, 40];
       const r = dice(Math.round((p.x + 1) * 4) + 5), base = p.y < -0.7 ? [70, 95, 160] : [2, 8, 44], first = Math.floor(r() * 20), fall = Math.round((1 - p.y) * 7);
       return [[255, 255, 255], [190, 215, 255], [90, 130, 220], [30, 55, 130]][Math.min(...[first, first + 17 + Math.floor(r() * 7)].map((s) => (i - s - fall + 120) % 40))] || base;
