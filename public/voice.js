@@ -370,8 +370,8 @@
         // (Very sensitive asks at the first hint of it: let the rest of the phrase arrive first.)
         setTimeout(function () {
           confirmWake(function (ok, ct) {
-            // She woke without waiting for a slow cloud, and now it says that wasn't her name: back to sleep before anything comes of it.
-            if (q.woke && !ok && ct && Date.now() - lastWakeAt < 4000) {
+            // She woke without waiting for a slow cloud, and now it plainly heard people talking: back to sleep before anything comes of it.
+            if (q.woke && !ok && justTalk(ct) && Date.now() - lastWakeAt < 4000) {
               note('that wasn\'t her name after all: cloud heard "' + ct + '"');
               if (cb.onFalseWake && cb.onFalseWake() === false) return;
               if (!tapFn && !pending) { mode = 'idle'; setState('listening', {}); }
@@ -562,6 +562,15 @@
       mode = 'wake'; modeUntil = lastWakeAt + FOLLOW_MS; setState('heard', {});
     }, function () {});
   }
+
+  // Ordinary talk with nothing like a call in it. Anything short, or starting like one ("hey nora", "hey now"), may well be her name misheard:
+  // whoever really called must not see her light up and go out again.
+  function justTalk(ct) {
+    var w = String(ct || '').split(' ').filter(Boolean), nm = words(cfg.name);
+    return w.length >= 3 && !/^(?:hey|hay|hi|hello|ok|okay|eh|ay|he|a)$/.test(w[0]) && !w.some(function (x) { return nameLike(x, nm, true) || /^(?:hey|n[aeou]+[vwfr]?[aeor]*h?)$/.test(x); });
+  }
+  // Is this her being called, however it was written down?
+  function called(t) { t = words(t); return afterWake(t) !== null || SOUNDS_LIKE.test(t) || EAR_TOO.test(t); }
 
   // How speech-to-text writes "Hey Nova" when it gets it wrong. At the start, or after a greeting: "a super nova" is not a call.
   var SOUNDS_LIKE = /(?:^|\b(?:hey|hay|hi|hello|ok|okay|eh|ay|a) )(?:nova|no ?v(?:a|ah|o|er)|nuv(?:a|ah)|nofa|hang ?over)\b/;
@@ -758,6 +767,6 @@
     _feed: function (text, final) { if (!cfg) cfg = { name: 'Nova', words: [] }; onText(text, final !== false, null); },
     _debug: function () { return { pending: pending, mode: mode }; },
     _config: function (c) { cfg = c; },
-    _afterWake: function (t) { return afterWake(t); },
+    _afterWake: function (t) { return afterWake(t); }, called: called,
   };
 })();

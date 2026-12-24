@@ -174,11 +174,11 @@ test('wake: a slow cloud isn\'t waited for when the tablet heard exactly her nam
 });
 
 test('wake: she wakes without a slow cloud, but goes back to sleep when it says that was not her name', async () => {
-  for (const [said, taken] of [['hey mother', 1], ['hey nova', 0], ['', 0]]) {
+  await Promise.all([['pass me the salt please', 1], ['hey nova', 0], ['', 0], ['hey nora', 0], ['hey now', 0], ['hey', 0], ['he nova', 0], ['uh hey noah then', 0]].map(async ([said, taken]) => {
     const h = await listener(2, said); h.slow = 1000; h.final('hey nova', 0.95);
     await new Promise((r) => setTimeout(r, 850)); assert.strictEqual(h.wakes.length, 1); assert.ok(!h.taken);
     await new Promise((r) => setTimeout(r, 350)); assert.strictEqual(h.taken || 0, taken, said);
-  }
+  }));
   const f = await listener(2, 'hey mother'); f.final('hey nova', 0.95); await settle(); assert.deepStrictEqual([f.wakes.length, f.taken], [0, undefined], 'a quick cloud: never awake at all');
 });
 

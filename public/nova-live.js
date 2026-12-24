@@ -194,7 +194,7 @@
       if (m.type === 'log') { if (window.HubVoice && HubVoice.note) HubVoice.note(m.text); }
       else if (m.type === 'ready') { ready = true; if (window.HubVoice && HubVoice.note) HubVoice.note('live ready in ' + (Date.now() - wakeAt) + 'ms (' + m.model + ')'); lastAct = Date.now(); if (cb.onReady) cb.onReady(m); }
       else if (m.type === 'interrupted') { stopPlayback(); }
-      else if (m.type === 'heard') { heardAny = true; gotAny = true; heardNow = m.text; if (HubVoice._afterWake && HubVoice._afterWake(String(m.text).toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim()) !== null) named = true; lastAct = Date.now(); if (cb.onHeard) cb.onHeard(m.text); }
+      else if (m.type === 'heard') { heardAny = true; gotAny = true; heardNow = m.text; if (HubVoice.called && HubVoice.called(m.text)) named = true; lastAct = Date.now(); if (cb.onHeard) cb.onHeard(m.text); }
       else if (m.type === 'said') { lastAct = Date.now(); saidNow += m.text; if (cb.onSaid) cb.onSaid(m.text); }
       else if (m.type === 'pin') { lastAct = Date.now(); if (cb.onPin) cb.onPin(m.pin); }
       else if (m.type === 'page') { if (cb.onPage) cb.onPage(m.page, m.camera); }
