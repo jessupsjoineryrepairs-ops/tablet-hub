@@ -616,8 +616,9 @@ function netInfo(n) {
 
 // New devices are blocked until someone allows them with the PIN: a phone that changes its private Wi-Fi address looks brand new, and would
 // otherwise walk straight past its block. Works only while a PIN is set (without one anybody could allow them); until then everything that
-// turns up is simply remembered. guard = { on, net, known: { mac: 1 }, held: { mac: when } }.
-async function guardNew(bridge, data, pause) {
+// turns up is simply remembered. guard = { on, net, known: { mac: 1 }, held: { mac: when }, shut: { mac: 1 } }. held: waits to be allowed, so it has its card,
+// also when it could not be blocked (yet): that is tried again at every look. shut: eero itself has said that it's blocked.
+async function guardNew(bridge, data, pause, read) {
   const e = eeroData(), g = e.guard = e.guard || { on: true, known: {}, held: {} }, gone = e.cleared || {};
   // Cleared off the list (clearClients) and here again, or on eero's block list since: back in the list, and new.
   for (const c of data.clients) {
@@ -634,23 +635,34 @@ async function guardNew(bridge, data, pause) {
   }
   if (!data.clients.length) return;
   const first = g.net !== bridge.config.networkId, watching = g.on && security.hasPin() && !first; // another network (or the first look): all of it is remembered
-  const macs = data.clients.map((c) => macKey(c.mac));
+  const macs = data.clients.map((c) => macKey(c.mac)), shut = g.shut = g.shut || Object.assign({}, g.held);
   const fresh = data.clients.filter((c) => macKey(c.mac) && !g.known[macKey(c.mac)] && !g.held[macKey(c.mac)] && !gone[macKey(c.mac)]);
-  // Let through in the eero app: that counts as allowed.
-  for (const c of data.clients) { const m = macKey(c.mac); if (g.held[m] && !c.paused && Date.now() - g.held[m] > 3 * 60000) { delete g.held[m]; g.known[m] = 1; } }
-  for (const m of Object.keys(g.quiet || {})) if (!g.held[m]) delete g.quiet[m];
+  // Let through in the eero app: that counts as allowed. (Not while eero has never said it was blocked: then it only never took the block.)
+  for (const c of data.clients) { const m = macKey(c.mac); if (g.held[m] && c.paused) shut[m] = 1; if (g.held[m] && !c.paused && shut[m] && Date.now() - g.held[m] > 3 * 60000) { delete g.held[m]; g.known[m] = 1; } }
   for (const m of Object.keys(g.held)) if (!macs.includes(m)) delete g.held[m]; // eero has forgotten it: new again if it comes back
-  if (!watching) { for (const c of fresh) g.known[macKey(c.mac)] = 1; g.net = bridge.config.networkId; store.save(); return; }
-  // Never the tablet the hub runs on: it would cut itself off from eero. If none of these is known to be it (it may have a Tailscale
-  // address too, or Android won't say), nothing is blocked, and Settings says so (blind).
-  const own = await ownIps();
-  g.blind = !data.clients.some((c) => c.ip && own.has(c.ip));
-  if (g.blind || !fresh.length) return;
+  for (const l of [g.quiet || {}, shut]) for (const m of Object.keys(l)) if (!g.held[m]) delete l[m];
+  if (!watching) { for (const c of fresh) g.known[macKey(c.mac)] = 1; g.net = bridge.config.networkId; g.cards = 1; store.save(); return; }
+  // Never the tablet the hub runs on: it would cut itself off from eero. It isn't one that has another address in the same network as the tablet's own. When
+  // the tablet's own address says nothing (it may be a Tailscale one, or Android won't say) and none of these is known to be it, nothing is blocked, and
+  // Settings says so (blind).
+  const own = await ownIps(), part = (ip) => String(ip || '').split('.').slice(0, 2).join('.'), nets = new Set([...own].filter(Boolean).map(part));
+  const here = data.clients.some((c) => c.ip && own.has(c.ip)), other = (c) => (c.ip ? here || nets.has(part(c.ip)) : here && !c.connected); // no address yet: next look
+  g.blind = !here && !data.clients.some((c) => c.ip && nets.has(part(c.ip)));
   for (const c of fresh) {
     const m = macKey(c.mac);
-    if (own.has(c.ip)) { g.known[m] = 1; continue; }
-    if (c.connected && !c.ip) continue; // no address yet, so it can't be told apart from the hub: next look
-    try { await pause(m); g.held[m] = Date.now(); c.paused = true; } catch (err) { if (err.loggedOut) throw err; console.error('[eero] could not block a new device: ' + err.message); }
+    // Once: what got past before every new device had its card has been here for a while, so it stays.
+    if (own.has(c.ip) || (!g.cards && (e.everOn || {})[m] && !(g.again || {})[m])) g.known[m] = 1; else g.held[m] = Date.now();
+  }
+  g.cards = 1;
+  for (const c of data.clients) {
+    const m = macKey(c.mac); if (!g.held[m] || c.paused || shut[m]) continue;
+    if (own.has(c.ip)) { delete g.held[m]; g.known[m] = 1; continue; }
+    if (!other(c)) continue;
+    try {
+      await pause(m); await new Promise((r) => setTimeout(r, 300));
+      const d = await read(m).catch(() => null); // "OK" from eero alone isn't enough
+      c.paused = !d || d.paused !== false; if (d && d.paused) shut[m] = 1;
+    } catch (err) { if (err.loggedOut) throw err; console.error('[eero] could not block a new device: ' + err.message); }
   }
   store.save();
 }
@@ -814,7 +826,7 @@ module.exports = {
     }
     const hubKinds = {};
     for (const d of Object.values(store.load().devices || {})) if (d && d.ip && d.kind) hubKinds[d.ip] = d.kind;
-    await step('new devices', () => guardNew(dev, data, (mac, on) => pauseOne(mac, on !== false)));
+    await step('new devices', () => guardNew(dev, data, (mac, on) => pauseOne(mac, on !== false), (mac) => call('GET', '/2.3/networks/' + dev.config.networkId + '/devices/' + mac)));
     whoIs(data.clients).catch(() => {}); // not waited for: shows at the next look
     const guard = eeroData().guard;
     const byMac = {};
