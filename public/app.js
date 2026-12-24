@@ -79,7 +79,7 @@
           if (r.status === 403 && j.locked && !retried) {
             unlockToken = null;
             // Switching a blocked group back on is done in Settings → Kids' internet, not from a tile.
-            if (j.why === 'internet' && !(settingsOpen() && state.setTab === 'internet') && !(body && body.action === 'pauseClient') && !/^\/api\/scenes\//.test(url) && !state.room) {
+            if (j.why === 'internet' && !(settingsOpen() && state.setTab === 'internet') && !(body && (body.action === 'pauseClient' || body.action === 'letIn')) && !/^\/api\/scenes\//.test(url) && !state.room) {
               openSettings('internet'); toast('To switch the internet back on, use Kids\' internet here (it needs the PIN).');
               throw new Error('locked');
             }
@@ -3287,6 +3287,11 @@
       return { name: n, items: items, blocked: items.filter(isBlocked).length };
     });
   }
+  // The same list as the eero app: what is on its block list isn't among the others there either, but in a list of its own. Paused ones do stay.
+  function likeEero(list) {
+    var bl = byKind(list.filter(function (c) { return c.listed; })).reduce(function (a, k) { return a.concat(k.items); }, []).sort(function (x, y) { return !!y.isNew - !!x.isNew; });
+    return byKind(list.filter(function (c) { return !c.listed; })).concat(bl.length ? [{ name: 'Blocked', items: bl, blocked: 0 }] : []);
+  }
   function kindHead(k) { return '<b>' + esc(k.name) + '</b> <span>' + k.items.length + (k.blocked ? ' · ' + k.blocked + ' blocked' : '') + (k.name === 'Other' ? ' · tap a name to choose its heading' : '') + '</span>'; }
   function netClientsHtml() {
     var b = state.devices['eero-account'], list = (b && b.state && b.state.clients) || [];
@@ -3294,10 +3299,10 @@
     var q = (state.netQ || '').toLowerCase();
     var shown = list.filter(function (c) { return !q || clientWords(c).indexOf(q) >= 0; });
     var online = list.filter(function (c) { return c.connected; }).length;
-    return '<div class="netwrap"><h3>All devices <em>' + list.length + ' · ' + online + ' online</em></h3>' +
+    return '<div class="netwrap"><h3>All devices <em>' + list.filter(function (c) { return !c.listed; }).length + ' · ' + online + ' online</em></h3>' +
       '<input id="netQ" class="search" placeholder="Search all devices (PS5, Chromebook…)" value="' + esc(state.netQ || '') + '" autocomplete="off">' +
       (state.security && state.security.pin ? '' : '<div class="help">⚠ No PIN is set, so anyone can unblock. Set one in Settings ⚙ → Kids\' internet.</div>') +
-      (shown.length ? '' : '<div class="help">No device matches.</div>') + netCatsHtml(byKind(shown), !!q) + '</div>';
+      (shown.length ? '' : '<div class="help">No device matches.</div>') + netCatsHtml(likeEero(shown), !!q) + '</div>';
   }
   // A long heading shows its first few (new and blocked ones always), with a button for the rest. Opened, it goes right across the page.
   var NET_FEW = 5;
@@ -3315,7 +3320,7 @@
   }
   function netClientHtml(c) {
     var bl = isBlocked(c);
-    var sub = c.isNew ? 'New: blocked until you allow it' + maybeWho(c) : c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? 'Blocked' : c.connected ? ([c.also, c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : (c.lastSeen ? 'Offline · last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline');
+    var sub = c.isNew ? 'New: blocked until you allow it' + maybeWho(c) : c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? (c.listed ? 'Blocked' : 'Paused') : c.connected ? ([c.also, c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : (c.lastSeen ? 'Offline · last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline');
     if (c.always && !bl) sub = 'Always online · ' + sub;
     return '<div class="netc' + (bl ? ' blk' : '') + (c.connected ? '' : ' off') + '"><div data-netinfo="' + esc(c.mac) + '" style="cursor:pointer"><b>' + esc(c.name) + '</b><small>' + esc(sub) + (c.room ? ' · ' + esc(c.room) : '') + groupTag(c.mac) + '</small></div>' +
       (c.always && !bl ? '' : '<button class="btn ' + (bl ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (bl ? '0' : '1') + '">' + (c.isNew ? 'Allow' : bl ? 'Unblock' : 'Block') + '</button>') + '</div>';
@@ -3401,13 +3406,47 @@
     });
     document.body.appendChild(el);
   }
+  // Everything that is blocked, in one place: let back one by one or all together, and into which group.
+  function blockedList() {
+    var st = (state.devices['eero-account'] || {}).state || {}, groups = st.groups || [], list = (st.clients || []).filter(isBlocked), pick = {};
+    var old = document.getElementById('netInfo'); if (old) old.remove();
+    var el = document.createElement('div'); el.id = 'netInfo'; el.className = 'netinfo-bg';
+    var grpOf = function (c) { var g = groups.filter(function (x) { return x.macs.indexOf(c.mac) >= 0; })[0]; return g ? g.id : ''; };
+    list.forEach(function (c) { pick[c.mac] = grpOf(c); });
+    var draw = function () {
+      el.innerHTML = '<div class="netinfo blk"><h3>Blocked devices</h3><div class="sub">eero takes blocked devices off its normal list, so you won\'t find them there in the eero app; paused ones do stay on it. The same phone can be here twice: it had another Wi-Fi address before.</div>' +
+        (list.length ? '<div class="blk-list">' + list.map(function (c) {
+          var info = [c.isNew ? 'New' : '', c.listed ? '' : 'Paused', c.maker, c.lastSeen ? 'last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : '', 'address …' + c.mac.slice(-5)].filter(Boolean).join(' · ');
+          return '<div class="blk-row"><div><b>' + esc(c.name) + '</b><small>' + esc(info) + '</small></div>' + (groups.length ? '<select data-blk-grp="' + esc(c.mac) + '" aria-label="Group"><option value="">No group</option>' +
+            groups.map(function (g) { return '<option value="' + esc(g.id) + '"' + (pick[c.mac] === g.id ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') + '</select>' : '') + '<button class="btn primary" data-blk="' + esc(c.mac) + '">Unblock</button></div>';
+        }).join('') + '</div>' : '<div class="help">Nothing is blocked.</div>') +
+        '<div class="row"><button class="btn" data-ni-close>Close</button>' + (list.length > 1 ? '<button class="btn primary" data-blk-all>Unblock all ' + list.length + '</button>' : '') + '</div></div>';
+    };
+    var go = function (cs, b) {
+      b.disabled = true; b.textContent = 'Unblocking…';
+      act('eero-account', 'letIn', { items: cs.map(function (c) { return { mac: c.mac, groupId: pick[c.mac] || null }; }) }).then(function () {
+        toast((cs.length > 1 ? cs.length + ' devices are' : cs[0].name + ' is') + ' unblocked. Turn Wi-Fi off and on there if it doesn\'t come back by itself.');
+        list = list.filter(function (c) { return cs.indexOf(c) < 0; }); if (list.length) draw(); else el.remove();
+        if (state.page === 'rooms') renderRooms(); if ($('settings').className === 'sheet') renderSettings();
+      }, function () { draw(); });
+    };
+    el.addEventListener('change', function (e) { var m = e.target.getAttribute('data-blk-grp'); if (m) pick[m] = e.target.value; });
+    el.addEventListener('click', function (e) {
+      if (e.target === el || e.target.closest('[data-ni-close]')) return el.remove();
+      var b = e.target.closest('[data-blk]'), all = e.target.closest('[data-blk-all]');
+      if (b) return go(list.filter(function (c) { return c.mac === b.getAttribute('data-blk'); }), b);
+      if (all && confirm('Unblock all ' + list.length + ' devices?')) go(list.slice(), all);
+    });
+    draw(); document.body.appendChild(el);
+  }
+  document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-blocked-list]')) { e.preventDefault(); blockedList(); } });
   // How the internet is doing, in one line under the title.
   function netChipsHtml() {
     var b = state.devices['eero-account'], st = (b && b.state) || {}, n = st.net || {}, list = st.clients || [];
     var ok = b && b.online && !b.needs, on = list.filter(function (c) { return c.connected; }).length, bl = list.filter(isBlocked).length;
     var chip = function (t, cls) { return '<span class="schip' + (cls ? ' ' + cls : '') + '">' + t + '</span>'; };
     return chip(esc(!b ? 'eero not connected' : b.needs ? 'Log in to eero again' : !b.online ? 'eero not responding' : !n.status || /connect|online|ok/i.test(n.status) ? 'Connected' : n.status), ok ? 'ok' : 'warn') +
-      (list.length ? chip('<b>' + on + '</b>&nbsp;of ' + list.length + ' online') + chip('<b>' + bl + '</b>&nbsp;blocked', bl ? 'warn' : '') : '') +
+      (list.length ? chip('<b>' + on + '</b>&nbsp;of ' + list.filter(function (c) { return !c.listed; }).length + ' online') + (bl ? '<button class="schip warn" data-blocked-list><b>' + bl + '</b>&nbsp;blocked ›</button>' : chip('<b>0</b>&nbsp;blocked')) : '') +
       (n.down ? chip('↓ ' + esc(n.down)) : '') + (n.up ? chip('↑ ' + esc(n.up)) : '') + (st.syncedAt ? chip('Checked ' + esc(ago(st.syncedAt)), 'dimc') : '');
   }
   // Shrink a room page so all of it shows on one screen (tablet only; phones scroll).
@@ -5251,11 +5290,11 @@
     var blocked = list.filter(isBlocked).length;
     h += '<div class="sub">' + list.filter(function (c) { return c.connected; }).length + ' online' + (blocked ? ' · ' + blocked + ' blocked' : '') + '</div>' +
       '<input id="clientQ" class="search" placeholder="Search devices…" value="' + esc(state.clientQ || '') + '" autocomplete="off">';
-    byKind(shown).forEach(function (k) {
+    likeEero(shown).forEach(function (k) {
       h += '<section class="client-cat"><h4>' + kindHead(k) + '</h4>' +
         k.items.map(function (c) {
           var seen = c.connected ? 'Online' : c.lastSeen ? 'Last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline';
-          var info = [c.also, c.maker, c.model, c.isNew ? 'New: blocked until you allow it' + maybeWho(c) : c.paused ? 'Blocked' : c.blockedOther ? 'Blocked in eero' : c.always ? 'Always online' : seen, c.ip && c.connected ? c.ip : '', c.profile, c.private ? 'Private address' : '', c.copies > 1 ? c.copies + ' old addresses' : ''].filter(Boolean);
+          var info = [c.also, c.maker, c.model, c.isNew ? 'New: blocked until you allow it' + maybeWho(c) : c.paused ? (c.listed ? 'Blocked' : 'Paused') : c.blockedOther ? 'Blocked in eero' : c.always ? 'Always online' : seen, c.ip && c.connected ? c.ip : '', c.profile, c.private ? 'Private address' : '', c.copies > 1 ? c.copies + ' old addresses' : ''].filter(Boolean);
           return '<div class="set-row"><div><b>' + esc(c.name) + '</b><div class="muted small">' + esc(info.join(' · ')) + groupTag(c.mac) + '</div></div>' +
             '<button class="btn" data-client-edit="' + esc(c.mac) + '">Group and name</button>' +
             (c.always && !isBlocked(c) ? '' : '<button class="btn ' + (isBlocked(c) ? 'primary' : 'danger') + '" data-client-mac="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (isBlocked(c) ? '0' : '1') + '">' + (c.isNew ? 'Allow' : isBlocked(c) ? 'Unblock' : 'Block') + '</button>') + '</div>';
@@ -5272,7 +5311,8 @@
     return (st.trouble ? '<div class="error">eero: ' + esc(st.trouble) + '</div>' : '') + (when ? '<div class="sub">Read from eero ' + esc(when) + '</div>' : '<div class="sub">Reading eero…</div>');
   }
   function internetTabHtml() {
-    var h = '<h3>Kids\' internet</h3>' + eeroReadHtml();
+    var h = '<h3>Kids\' internet</h3>' + eeroReadHtml(), nb = (((state.devices['eero-account'] || {}).state || {}).clients || []).filter(isBlocked).length;
+    if (nb) h += '<div class="row"><button class="btn" data-blocked-list>Blocked devices (' + nb + ')</button></div>';
     var groups = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.kind === 'internet'; });
     if (pinNeeded()) {
       h += 
