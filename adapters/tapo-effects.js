@@ -55,6 +55,27 @@ const EFFECTS = {
   heartbeat: seq('Heartbeat', [[350, 100, 100], [350, 100, 10]], { spread: 10, transition: 400 }),
 };
 
+// The ones that flicker, as they run along a strip that can show different colours next to each other: lights and near-dark between them.
+// [colours, ms a step, how many lights each colour takes, the other way]
+const RUN = {
+  embers: [[[8, 100, 85], [0, 100, 28], [16, 100, 100], [0, 100, 12], [4, 100, 55], [22, 95, 95], [0, 100, 18], [10, 100, 45]], 800, 4],
+  firefly: [[[70, 90, 95], [80, 100, 8], [80, 100, 3], [80, 100, 3], [58, 90, 75], [85, 100, 6], [85, 100, 3]], 900, 2],
+  jelly: [[[190, 90, 100], [220, 100, 30], [275, 80, 100], [250, 100, 25], [310, 75, 100], [230, 100, 25]], 1000, 4, true],
+  snow: [[[210, 8, 100], [215, 45, 30], [205, 60, 12], [200, 5, 85], [220, 50, 22], [210, 20, 60], [215, 60, 10]], 700, 2],
+  popcorn: [[[40, 60, 100], [30, 100, 6], [30, 100, 6], [48, 35, 100], [30, 100, 6], [32, 100, 100], [30, 100, 6], [30, 100, 6], [30, 100, 6]], 220, 1],
+  confetti: [[0, 50, 200, 120, 290, 25, 330, 220].reduce((l, h) => l.concat([[h, 100, 100], [h, 100, 8]]), []), 260, 1],
+  fire: [[[18, 100, 100], [4, 100, 65], [28, 95, 100], [0, 100, 35], [12, 100, 90], [34, 90, 100], [2, 100, 45], [20, 100, 85]], 300, 2],
+  lightning: [[[215, 15, 100], [220, 60, 20], [225, 80, 7], [225, 80, 7], [210, 5, 100], [215, 30, 55], [225, 80, 7], [225, 80, 7], [225, 80, 7], [225, 80, 7]], 150, 1],
+  sparkle: [[[42, 25, 100], [38, 60, 10], [38, 60, 10], [50, 8, 100], [38, 60, 10], [35, 40, 65], [38, 60, 10], [38, 60, 10]], 600, 1],
+  northern: [[[140, 90, 100], [170, 90, 60], [200, 85, 95], [265, 85, 100], [295, 85, 65], [160, 100, 40]], 1100, 5, true],
+  heartbeat: [[[350, 100, 100], [350, 100, 30], [350, 100, 90], [350, 100, 10], [350, 100, 6], [350, 100, 6], [350, 100, 6]], 260, 2],
+};
+// How an effect runs along a strip: { colors, step, wide, back }
+function alongOf(key) {
+  const e = EFFECTS[key], r = RUN[key];
+  return r ? { colors: r[0], step: r[1], wide: r[2], back: !!r[3] } : e ? { colors: e.sequence, step: Math.max(150, e.transition), wide: e.spread, back: e.direction === IN } : null;
+}
+
 // For the screen: what it looks like in words, which way it runs, its colours, and a picture (below).
 const ABOUT = { rainbow: 'Every colour, one into the next', aurora: 'Green and violet northern lights', ocean: 'Deep blues, rolling slowly', sunset: 'Orange, pink and purple, softly', neon: 'Quick pinks, blues and yellows',
   candycane: 'Red, white, red, white', christmas: 'Red, green, gold and white', noel: 'Red to green by way of gold, gently', fire: 'A lively flame', lightning: 'Dark clouds and quick flashes', sparkle: 'Warm white stars',
@@ -114,4 +135,4 @@ function glide(a, b, f) {
 // The nearest of the hub's own effects (core/fx.js), for a strip that refuses to run one of its own.
 const hubEffect = (value) => { const k = official.of(value); return k ? 'fx:' + (official.NEAR[k] || k) : null; };
 
-module.exports = { EFFECTS, LIST, picture, player, glide, hexOf, hubEffect };
+module.exports = { EFFECTS, LIST, alongOf, picture, player, glide, hexOf, hubEffect };

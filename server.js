@@ -31,6 +31,7 @@ const security = require('./core/security');
 const { Tree } = require('./core/tree');
 const { forgetDevices, forgetTree } = require('./core/forget');
 const { Fx } = require('./core/fx');
+const myfx = require('./core/myfx'), designs = require('./core/designs');
 const { Phone } = require('./core/phone');
 const { Rules } = require('./core/rules');
 const { Notes } = require('./core/notes');
@@ -55,7 +56,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'lights.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -879,6 +880,33 @@ const server = http.createServer(async (req, res) => {
       } catch (e) {
         return send(res, 400, { ok: false, error: e.message });
       }
+    }
+
+    // ---- Effects built here (core/myfx.js) ----
+    if (p === '/api/effects' && req.method === 'GET') {
+      // The panels to draw them on: the Nanoleaf's own, as they hang.
+      const want = u.searchParams.get('device'), nano = registry.list().filter((d) => d.adapter === 'nanoleaf' && d._panels && d._panels.list.length > 1).find((d) => !want || d.id === want);
+      const places = nano ? designs.places(nano._panels.list, nano._panels.turn) : [];
+      return send(res, 200, { ok: true, effects: myfx.all(), layout: nano ? designs.layout(nano._panels.list, nano._panels.turn) : null, svg: designs.canvas(places), places: places.map((x) => ({ id: x.id, x: x.x, y: x.y, ring: x.ring, k: x.k, spin: x.spin, role: x.role, i: x.i, at: x.at, n: x.n, turn: x.turn, odd: x.odd, rings: x.rings })) });
+    }
+    if (p === '/api/effects' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const e = myfx.save(body);
+        await myfx.tryEnd(registry, e.id);
+        myfx.changed(registry, e.id).catch(() => {});
+        return send(res, 200, { ok: true, effect: e });
+      } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    if (p === '/api/effects/try' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        if (!body.effect) { await myfx.tryEnd(registry); return send(res, 200, { ok: true }); }
+        return send(res, 200, await myfx.tryOn(registry, body.effect, body.deviceIds));
+      } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    if (p === '/api/effects/delete' && req.method === 'POST') {
+      try { await myfx.tryEnd(registry); await myfx.gone(registry, automation, myfx.remove((await readBody(req)).id)); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
 
     // ---- Scenes and schedules ----

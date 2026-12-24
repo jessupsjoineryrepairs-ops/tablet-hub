@@ -99,6 +99,16 @@ class Automation extends EventEmitter {
     return scene;
   }
 
+  // An effect someone built is deleted: what used it shows its first colour instead.
+  dropEffect(id, color) {
+    const a = data(); let n = 0;
+    const plain = (x) => { if (x && x.action === 'effect' && x.value === id) { x.action = 'color'; x.value = color; n++; } };
+    a.scenes.forEach((s) => s.actions.forEach(plain));
+    a.schedules.forEach((s) => { plain(s.step); (s.steps || []).forEach(plain); });
+    for (const s of a.scenes) for (const p of (s.show || {}).parts || []) for (const d of Object.keys(p.effects || {})) if (p.effects[d] === id) { delete p.effects[d]; n++; }
+    if (n) this._changed();
+  }
+
   // Whether a scene has a button on the home page. It stays a scene either way: schedules, widgets and Nova still run it.
   sceneOnHome(id, show) {
     const scene = this.scene(id);

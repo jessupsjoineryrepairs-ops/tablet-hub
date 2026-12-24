@@ -39,7 +39,9 @@
     door: 'M19 19V5a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v14H3v2h18v-2h-2zm-4-6h-2v-2h2v2z',
     house: 'M12 3 2 11h3v9h6v-6h2v6h6v-9h3L12 3z',
   };
-  var COLORS = ['#ffb347', '#ffffff', '#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#00c7be', '#007aff', '#5856d6', '#ff2d92'];
+  // Quick colours: whites from cosy to cool, then round the wheel.
+  var COLORS = ['#ffb347', '#ffd6a0', '#ffffff', '#d6e8ff', '#ff0000', '#ff3b30', '#ff6a00', '#ff9500', '#ffcc00', '#e6ff00', '#7dff00', '#34c759', '#00a040',
+    '#00e08a', '#00c7be', '#00c8ff', '#007aff', '#0028ff', '#5856d6', '#8a2be2', '#c800ff', '#ff00c8', '#ff2d92', '#ff8fb8'];
   var REMOTE_LABELS = {
     KEY_POWER: 'Power', KEY_VOLUP: 'Vol +', KEY_VOLDOWN: 'Vol −', KEY_MUTE: 'Mute', KEY_CHUP: 'Ch +', KEY_CHDOWN: 'Ch −',
     KEY_HOME: 'Home', KEY_RETURN: 'Back', KEY_UP: '▲', KEY_DOWN: '▼', KEY_LEFT: '◀', KEY_RIGHT: '▶', KEY_ENTER: 'OK',
@@ -579,6 +581,17 @@
     reloadWaiting = true;
     setTimeout(safeReload, 3000);
   }
+  // A tap on the page behind a window closes it, the same as its ×. Not while something is being typed: then that tap only puts the keyboard away.
+  ['sheet', 'settings', 'chat'].forEach(function (id) {
+    var el = $(id), down = false;
+    el.addEventListener('pointerdown', function (e) { var a = document.activeElement; down = e.target === el; if (down && a && el.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName) && !/^(range|checkbox|radio|button)$/.test(a.type)) { a.blur(); down = false; } });
+    el.addEventListener('click', function (e) {
+      if (!down || e.target !== el) return;
+      down = false;
+      if (id === 'sheet' && ((state.sheetMode === 'maker' && HubLights.changed()) || (state.sheetMode === 'automation' && state.autoEdit)) && !confirm('Close without saving?')) return;
+      var x = el.querySelector('[data-close]'); if (x) x.click(); else closeSheets();
+    });
+  });
   function closeSheets() {
     lockAgain();
     state.openId = null; state.sheetMode = 'device';
@@ -595,7 +608,7 @@
     if (state.sheetMode === 'account') { if (first) renderAccount(); return; } // never wipe what's being typed
     if (state.sheetMode === 'groups') { if (first || (!typing && !state.groupEdit)) renderGroups(); return; }
     if (state.sheetMode === 'automation') { if (first || (!typing && !state.autoEdit)) renderAutomation(); return; }
-    if (state.sheetMode === 'event' || state.sheetMode === 'wx') return;
+    if (state.sheetMode === 'event' || state.sheetMode === 'wx' || state.sheetMode === 'maker') return;
     if (state.sheetMode === 'camfind') return camFindHtml();
     var d = state.devices[state.openId];
     if (!d) { closeSheets(); return; }
@@ -716,20 +729,23 @@
   // Every effect as a big tile with its colours, in groups: the ones made for these lights by Claude, the light's own, and the ones the hub plays.
   var fxFor = '';
   function effectsHtml(d, s) {
-    var nano = d.adapter === 'nanoleaf', mine = [], own = [], hub = [];
-    s.effects.forEach(function (e) { (/^fx:/.test(e.id) ? hub : e.by === 'hub' ? mine : own).push(e); });
+    var nano = d.adapter === 'nanoleaf', ours = [], mine = [], own = [], hub = [];
+    s.effects.forEach(function (e) { (e.by === 'me' ? ours : /^fx:/.test(e.id) ? hub : e.by === 'hub' ? mine : own).push(e); });
     var tile = function (e) {
       var cs = e.colors || [], sub = [e.about, e.move && e.move !== 'Painted' ? e.move : ''].filter(Boolean).join(' · ');
       return '<button data-act="effect" data-val="' + esc(e.id) + '" class="' + (e.pic ? 'pic ' : '') + (s.effect === e.id ? 'sel' : '') + '">' +
-        (e.pic ? '<img loading="lazy" alt="" src="/api/devices/' + encodeURIComponent(d.id) + '/effect.svg?v=1&id=' + encodeURIComponent(e.id) + '">'
+        (e.pic ? '<img loading="lazy" alt="" src="/api/devices/' + encodeURIComponent(d.id) + '/effect.svg?v=1' + (e.by === 'me' ? encodeURIComponent((e.move + cs.join('')).replace(/#/g, '')) : '') + '&id=' + encodeURIComponent(e.id) + '">'
           : cs.length ? '<i style="background:' + (cs.length > 1 ? 'linear-gradient(90deg,' + cs.map(esc).join(',') + ')' : esc(cs[0])) + '"></i>' : '') +
         '<b>' + esc(e.name) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</button>';
     };
-    var group = function (cls, title, sub, list) { return list.length ? '<div class="fx-group ' + cls + '"><h4>' + title + ' <em>' + list.length + '</em></h4><p>' + sub + '</p><div class="fx-grid">' + list.map(tile).join('') + '</div></div>' : ''; };
-    return '<h3 data-sec="fx">Effects</h3><div class="fx-all">' +
-      group('mine', '★ Made by Claude', nano ? 'Designed for how your panels hang' : 'The hub plays these, and the whole strip changes colour together', mine) +
+    var group = function (cls, title, sub, list, more) { return list.length ? '<div class="fx-group ' + cls + '"><h4>' + title + ' <em>' + list.length + '</em></h4><p>' + sub + '</p>' + (more || '') + '<div class="fx-grid">' + list.map(tile).join('') + '</div></div>' : ''; };
+    // The ones made here come first, each with a button to change it, and the way to make another.
+    var made = '<div class="fx-group ours"><h4>Made by you' + (ours.length ? ' <em>' + ours.length + '</em>' : '') + '</h4><div class="fx-grid">' + ours.map(function (e) { return '<div class="fx-own">' + tile(e) + '<button data-act="fxMake" data-val="' + esc(e.id) + '" aria-label="Change ' + esc(e.name) + '">Change</button></div>'; }).join('') +
+      '<button class="fx-new" data-act="fxMake" data-val=""><b>+ Make your own</b><small>' + (nano ? 'Your colours moving over the panels' : 'Your colours, along it or all at once') + '</small></button></div></div>';
+    return '<h3 data-sec="fx">Effects</h3><div class="fx-all">' + (has(d, 'color') ? made : '') +
+      group('mine', '★ Made by Claude', nano ? 'Designed for how your panels hang' : /^[abc]$/.test(s.along) ? 'Different colours next to each other that run along your strip' : HubLights.asks(d) ? 'They run along the strip. Tap one: the first time, the hub asks what you see' : 'The whole strip changes colour together', mine, HubLights.asks(d) ? '<button class="fx-check" data-act="fxCheck" data-val="">Can yours show different colours along it? Check it</button>' : '') +
       group('', nano ? 'Nanoleaf\'s own' : 'The light\'s own', nano ? 'The standard ones, and any you saved in the Nanoleaf app' : (d.info || {}).strip && !/^L90/.test(d.info.model || '') ? 'Built into the strip by Tapo, these can run along it' : 'The standard ones that came with it', own) +
-      group('', 'Simple colours', 'Played by the hub, the same on every light', hub) + ((d.info || {}).says ? '<p class="muted small">The strip says: ' + esc(d.info.says) + '</p>' : '') + '</div>';
+      (s.fxKind === 'panels' ? '' : group('', 'Simple colours', 'Played by the hub, one colour after the other', hub)) + ((d.info || {}).says ? '<p class="muted small">The strip says: ' + esc(d.info.says) + '</p>' : '') + '</div>';
   }
 
   // On the tablet a device's whole menu shows at once, with nothing to scroll: each heading and what's under it is one block, set out in
@@ -770,6 +786,7 @@
     if (a === 'relogin') return openAccount(v);
     if (a === 'reportPower') { b.disabled = true; return act(id, 'reportPower', v === '1').then(function () { toast('Thanks. The hub will remember how the screen answers when it\'s ' + (v === '1' ? 'on' : 'off') + '.'); renderSheet(true); }, function () { b.disabled = false; }); }
     if (a === 'editGroups') return openGroups();
+    if (a === 'fxMake' || a === 'fxCheck') return HubLights.make({ id: v, device: id, check: a === 'fxCheck', back: function () { openSheet(id); } });
     if (a === 'grpSched') return openAutomation(v ? { type: 'schedule', id: v } : { type: 'schedule', deviceId: id });
     if (a === 'openApp') return launchApp(v);
     if (a === 'power') return act(id, 'power', v === '1');
@@ -807,6 +824,7 @@
       b.disabled = true; b.textContent = 'Pairing…';
       return act(id, 'pair').then(function () { toast('Paired'); closeSheets(); }, function () { renderSheet(true); });
     }
+    if (a === 'effect' && HubLights.asks(state.devices[id], v)) return HubLights.make({ device: id, check: true, play: v, back: function () { openSheet(id); } });
     if (a === 'effect' && state.devices[id]) {
       // Tick it straight away and keep it ticked; the light confirms a moment later.
       var dd = state.devices[id]; dd.state = Object.assign({}, dd.state, { on: true, effect: v }); renderSheet(true);
@@ -1036,7 +1054,7 @@
   }
 
   document.addEventListener('click', function (e) {
-    if (e.target.hasAttribute('data-close') || e.target.classList.contains('sheet')) closeSheets();
+    if (e.target.hasAttribute('data-close') || (e.target.classList.contains('sheet') && !/^(sheet|settings|chat)$/.test(e.target.id))) closeSheets(); // (those three: see closeSheets)
   });
 
   // ---------- Scan ----------
@@ -2031,12 +2049,14 @@
     var ks = Object.keys(by); if (ks.length < 2) return lqDim('@w', devs);
     return ks.map(function (k) { var l = by[k], key = '@w:' + k; return '<div class="lq-make"><div class="lq-line"><small>' + esc(l.length > 1 ? MAKES[k] || (l[0].brand || k) + ' lights' : l[0].name) + '</small>' + lqOnOff(key, l) + '</div>' + lqDim(key, l) + '</div>'; }).join('');
   }
+  function lookName(d) { var s = d.state || {}, e = s.effect && (s.effects || []).filter(function (x) { return x.id === s.effect; })[0]; return e ? e.name : s.effectName || ''; }
   function lqOnOff(key, devs) {
     var n = devs.filter(isOn).length;
     return '<div class="lq-btns"><button data-lq-on="' + esc(key) + '" class="' + (n && n === devs.length ? 'sel' : '') + '">On</button><button data-lq-off="' + esc(key) + '" class="' + (n ? '' : 'sel') + '">Off</button></div>';
   }
   function lqRender() {
     if (lq.held) return; // never redrawn under a finger
+    colourTick();
     if (lq.w) {
       var devs = widgetDevs(lq.w), n = devs.filter(isOn).length;
       $('wPop').innerHTML = '<div class="lq-top"><b>' + esc(lq.w.name) + '</b><span>' + (devs.length > 1 ? n + ' of ' + devs.length + ' on' : n ? 'On' : 'Off') + '</span></div>' + lqDims(devs) + (devs.some(function (d) { return makeOf(d) !== makeOf(devs[0]); }) ? '<div class="lq-every">All together</div>' : '') + lqOnOff('@w', devs);
@@ -2048,7 +2068,7 @@
         rooms.filter(function (r) { return r[1].length; }).map(function (r) {
           return '<h4>' + esc(r[0]) + '</h4>' + r[1].map(function (d) {
             var on = isOn(d);
-            return '<div class="lq-row' + (on ? ' on' : '') + (d.online ? '' : ' off') + '">' + (d.online && has(d, 'color') ? '<button class="ic" data-lq-colour="' + esc(d.id) + '" style="--lc:' + esc(on && d.state.color || '') + '" aria-label="Colour of ' + esc(d.name) + '">' + devIcon(d) + '</button>' : '<span class="ic">' + devIcon(d) + '</span>') + '<div><b>' + esc(d.name) + '</b>' + (d.online ? lqDim(d.id, [d]) : '<small>Offline</small>') + '</div>' +
+            return '<div class="lq-row' + (on ? ' on' : '') + (d.online ? '' : ' off') + '">' + (d.online && has(d, 'color') ? '<button class="ic" data-lq-colour="' + esc(d.id) + '" style="--lc:' + esc(on && d.state.color || '') + '" aria-label="Colour of ' + esc(d.name) + '">' + devIcon(d) + '</button>' : '<span class="ic">' + devIcon(d) + '</span>') + '<div><div class="lq-nm"><b>' + esc(d.name) + '</b>' + (d.online && has(d, 'color') ? '<button class="lq-look" data-lq-colour="' + esc(d.id) + '">' + esc(on && lookName(d) || 'Colour, effects') + '</button>' : '') + '</div>' + (d.online ? lqDim(d.id, [d]) : '<small>Offline</small>') + '</div>' +
               (d.online ? '<button class="lq-tog" data-lq-' + (on ? 'off' : 'on') + '="' + esc(d.id) + '" aria-label="Switch ' + esc(d.name) + ' ' + (on ? 'off' : 'on') + '"><i></i></button>' : '') + '</div>';
           }).join('');
         }).join('');
@@ -2071,16 +2091,22 @@
   }
   setInterval(lqLook, 4000);
   function lqSoon() { clearTimeout(lq.timer); lq.timer = setTimeout(function () { if (lq.held) return lqSoon(); popClose(); closeLights(); }, $('lights').classList.contains('hidden') ? 8000 : 60000); } // left alone, they close
-  // The light's icon: just the colour wheel, beside the panel.
+  // The light's icon: its colour wheel or its effects, beside the panel.
   var cw = { id: null, on: false };
   function colourOpen(id) {
     var d = state.devices[id], p = $('cPop'), r = document.querySelector('.lights-card').getBoundingClientRect(); if (!d) return;
-    var hs = hexHS((d.state || {}).color || '#ffb347'), k = knobPos(hs.h, hs.s);
-    cw.id = id; p.className = 'wpop cpop';
-    p.innerHTML = '<div class="lq-top"><b>' + esc(d.name) + '</b></div><div class="cwheel" data-wheel><div class="cknob" style="left:' + k[0] + '%;top:' + k[1] + '%;background:' + hsHex(hs.h, hs.s) + '"></div></div>';
+    var s = d.state || {}, hs = hexHS(s.color || '#ffb347'), k = knobPos(hs.h, hs.s), can = !!(s.effects && s.effects.length);
+    cw.id = id; p.className = 'wpop cpop' + (can ? ' look' : '');
+    p.innerHTML = '<div class="lq-top"><b>' + esc(d.name) + '</b></div><div class="cp-col"><div class="cwheel" data-wheel><div class="cknob" style="left:' + k[0] + '%;top:' + k[1] + '%;background:' + hsHex(hs.h, hs.s) + '"></div></div>' +
+      (can ? '<div class="swatches quick">' + COLORS.map(function (c) { return '<button data-cquick="' + c + '" style="background:' + c + ';--c:' + c + '" aria-label="' + c + '"></button>'; }).join('') + '</div>' : '') + '</div>' + (can ? effectsHtml(d, s) : '');
     var room = r.left - 24, left = room > p.offsetWidth ? r.left - p.offsetWidth - 16 : (window.innerWidth - p.offsetWidth) / 2;
     p.style.left = Math.round(left) + 'px'; p.style.top = Math.round((window.innerHeight - p.offsetHeight) / 2) + 'px';
+    var on = p.querySelector('.fx-grid .sel'); if (on) p.querySelector('.fx-all').scrollTop = Math.max(0, on.offsetTop - 120);
     lqSoon();
+  }
+  function colourTick() { // the tick follows what the light says
+    var d = cw.id && state.devices[cw.id]; if (!d) return;
+    [].forEach.call($('cPop').querySelectorAll('[data-act="effect"]'), function (b) { b.classList.toggle('sel', b.getAttribute('data-val') === (d.state || {}).effect); });
   }
   function colourClose() { cw.id = null; cw.on = false; $('cPop').className = 'wpop cpop hidden'; }
   (function () {
@@ -2088,6 +2114,17 @@
     p.addEventListener('pointerdown', function (e) { if (!e.target.closest('[data-wheel]')) return; cw.on = true; try { p.setPointerCapture(e.pointerId); } catch (x) {} go(e); e.preventDefault(); });
     p.addEventListener('pointermove', function (e) { if (cw.on) go(e); });
     ['pointerup', 'pointercancel'].forEach(function (n) { p.addEventListener(n, function () { cw.on = false; }); });
+    p.addEventListener('scroll', lqSoon, true);
+    p.addEventListener('click', function (e) {
+      var t = e.target.closest('[data-cquick]'), b = e.target.closest('[data-act]'), id = cw.id, q; if (!id) return;
+      if (t) { q = hexHS(t.getAttribute('data-cquick')); wheelSet(p, q.h, q.s, true, id); return lqSoon(); }
+      if (!b) return;
+      if (/^fx(Make|Check)$/.test(b.getAttribute('data-act'))) { popClose(); closeLights(); return HubLights.make({ id: b.getAttribute('data-val'), device: id, check: b.getAttribute('data-act') === 'fxCheck' }); }
+      if (b.getAttribute('data-act') !== 'effect') return;
+      if (HubLights.asks(state.devices[id], b.getAttribute('data-val'))) { popClose(); closeLights(); return HubLights.make({ device: id, check: true, play: b.getAttribute('data-val') }); }
+      [].forEach.call(p.querySelectorAll('[data-act="effect"]'), function (x) { x.classList.toggle('sel', x === b); });
+      lqSoon(); act(id, 'effect', b.getAttribute('data-val')).then(colourTick, colourTick);
+    });
     document.addEventListener('pointerdown', function (e) { if (cw.id && !e.target.closest('#cPop')) { cw.away = Date.now(); colourClose(); } }, true); // a tap anywhere else closes only the wheel
   })();
   function popClose() { colourClose(); lq.w = null; $('wPop').className = 'wpop hidden'; }
@@ -2122,8 +2159,8 @@
     });
     box.addEventListener('change', function (e) { if (e.target.hasAttribute('data-lq-dim')) { lq.lit = null; lq.held = false; setTimeout(render, 400); } });
     box.addEventListener('click', function (e) {
+      if (e.target.closest('[data-lights-close]')) return closeLights(); // a tap on the page behind closes all of it
       if (cw.away && Date.now() - cw.away < 500 && !e.target.closest('[data-lq-colour],[data-lq-on],[data-lq-off]')) { cw.away = 0; return; }
-      if (e.target.closest('[data-lights-close]')) return closeLights();
       var ci = e.target.closest('[data-lq-colour]'); if (ci) return colourOpen(ci.getAttribute('data-lq-colour'));
       var b = e.target.closest('[data-lq-on],[data-lq-off]'); if (!b) return;
       var on = b.hasAttribute('data-lq-on'), key = b.getAttribute(on ? 'data-lq-on' : 'data-lq-off');
@@ -5399,7 +5436,7 @@
   // ======================================================================
   // Settings (tabbed)
   // ======================================================================
-  var SET_TABS = [['home', 'Home screen'], ['widgets', 'Widgets'], ['schedules', 'Scenes and schedules'], ['automations', 'Automations'], ['internet', 'Kids\' internet'], ['assistant', 'Nova'], ['cameras', 'Cameras'], ['devices', 'Devices'], ['more', 'More']];
+  var SET_TABS = [['home', 'Home screen'], ['widgets', 'Widgets'], ['schedules', 'Scenes and schedules'], ['lab', 'Effect Lab'], ['automations', 'Automations'], ['internet', 'Kids\' internet'], ['assistant', 'Nova'], ['cameras', 'Cameras'], ['devices', 'Devices'], ['more', 'More']];
   // Where the tabs that used to exist went: [tab, section, what to open in it]. Buttons elsewhere still ask for them by name.
   var SET_ALIAS = { weather: ['more', 'Connections', 'c-weather'], google: ['more', 'Connections', 'c-google'], photos: ['more', 'Connections', 'c-photos'], music: ['more', 'Connections', 'c-spotify'], speakers: ['more', 'Speakers'], phone: ['more', 'Your phone'] };
   function openSettings(tab) {
@@ -5606,6 +5643,8 @@
       h += widgetsTab();
     } else if (tab === 'schedules') {
       h += autoListHtml();
+    } else if (tab === 'lab') {
+      h += HubLights.labHtml();
     } else if (tab === 'automations') {
       h += rulesHtml();
     } else if (tab === 'devices') {
@@ -6241,7 +6280,7 @@
   // Bridge for media.js (Spotify and YouTube)
   window.HubUI = {
     $: $, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
-    act: act, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, noticeCard: noticeCard, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
+    act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, noticeCard: noticeCard, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
     addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },
     mediaSettings: function (o) { MEDIA_SET = o; }, openSettings: openSettings,
     on: function (name, fn) { (window.__hubOn = window.__hubOn || []).push([name, fn]); if (window.__hubEs) on(window.__hubEs, name, fn); },
