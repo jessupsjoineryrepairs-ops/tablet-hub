@@ -384,10 +384,10 @@ isn't in step with the light to the second: lights don't tell which colour they 
 
 ## Effect Lab: make your own effects
 
-Settings ⚙ → **Effect Lab**. Nanoleaf and Tapo strips each have their own maker, because they work differently: a Nanoleaf has a
+Menu ☰ → **Effect Lab**. Nanoleaf and Tapo strips each have their own maker, because they work differently: a Nanoleaf has a
 colour for every panel (movements made for how the panels hang, or painted by hand), a strip has colours along it or all of it at once.
 With **Paint it** you colour a Nanoleaf panel by panel, or a strip in sixteen parts along its length.
-What you save is in the effects of those lights from then on. The designs **made by Claude** are in `core/designs.js` (Nanoleaf) and
+What you save is in the effects of those lights from then on: one for strips is made once, and is in the list of every strip. The designs **made by Claude** are in `core/designs.js` (Nanoleaf) and
 `adapters/tapo-effects.js` (strips). The first time a strip is asked to show different colours along it, the hub asks what you see: strips
 don't say which way they take that.
 

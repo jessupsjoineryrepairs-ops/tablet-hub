@@ -67,6 +67,48 @@ test('Fire TV: wakes, launches Netflix, presses keys through adb', async () => {
   } finally { process.env.PATH = old; }
 }, { timeout: 15000 });
 
+test('Fire TV: "pause" never starts something that is paused, and its volume is its TV\'s', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-adb-')), log = path.join(dir, 'log'), at = path.join(dir, 'at');
+  fs.writeFileSync(path.join(dir, 'adb'), '#!/bin/sh\necho "$@" >> ' + log + '\ncase "$*" in\n  connect*) echo "connected to $2";;\n  *media_session*) echo "  mCurrentFocus=Window{1 u0 com.netflix.ninja/com.netflix.Main}"; echo " package=com.netflix.ninja"; echo " state=PlaybackState {state=$(cat ' + at + '), position=1}";;\nesac\n', { mode: 0o755 });
+  const old = process.env.PATH; process.env.PATH = dir + ':' + old;
+  try {
+    const ft = require('../adapters/firetv'), dev = { ip: '10.0.0.19', port: 5555, state: {} }, press = async (n, a) => { fs.writeFileSync(at, String(n)); fs.writeFileSync(log, ''); await ft.action(dev, a); return /keyevent (\S+)/.exec(fs.readFileSync(log, 'utf8'))[1]; };
+    assert.strictEqual(await press(3, 'pause'), 'KEYCODE_MEDIA_PLAY_PAUSE');
+    assert.strictEqual(await press(2, 'pause'), 'KEYCODE_MEDIA_PAUSE', 'paused already: stays paused');
+    assert.strictEqual(await press(0, 'pause'), 'KEYCODE_MEDIA_PAUSE');
+    assert.strictEqual(await press(2, 'play'), 'KEYCODE_MEDIA_PLAY_PAUSE');
+    assert.strictEqual(await press(3, 'play'), 'KEYCODE_MEDIA_PLAY', 'playing already: carries on');
+    assert.ok(!/connect/.test(fs.readFileSync(log, 'utf8')), 'answered a moment ago: no need to connect again');
+  } finally { process.env.PATH = old; }
+  const { Registry } = require('../core/registry'), sent = [], tv = (n) => ({ label: n, action: async (d, a, v) => { sent.push([d.id, a, v]); return { skipRefresh: true }; } });
+  const reg = new Registry({ firetv: tv('Fire TV'), lgtv: tv('LG'), samsungtv: tv('Samsung') }), add = (id, adapter, room, state) => reg.devices.set(id, { id, adapter, kind: 'tv', name: id, room, caps: ['remote'], info: {}, config: {}, online: true, state });
+  add('stick', 'firetv', 'Lounge', { on: true }); add('lg', 'lgtv', 'Lounge', { on: true, input: true }); add('sam', 'samsungtv', 'Bedroom', { on: true });
+  const go = async (v) => { sent.length = 0; await reg.action('stick', 'key', v); return sent[0]; };
+  assert.deepStrictEqual(await go('VolumeUp'), ['lg', 'key', 'VolumeUp']); assert.deepStrictEqual(await go('Home'), ['stick', 'key', 'Home']);
+  reg.devices.get('stick').room = 'Bedroom'; assert.deepStrictEqual(await go('Mute'), ['sam', 'key', 'KEY_MUTE']);
+  reg.devices.get('stick').room = 'Garage'; assert.deepStrictEqual(await go('VolumeDown'), ['stick', 'key', 'VolumeDown'], 'never another room\'s TV');
+  reg.devices.get('stick').room = ''; assert.strictEqual((await go('VolumeDown'))[0], 'lg', 'the one that shows something plugged in');
+}, { timeout: 15000 });
+
+test('A Samsung screen that says "on" when it is off: told once, and neither a scan nor one slow answer changes that', async () => {
+  const net = require('../core/net'), sam = require('../adapters/samsungtv'), { Registry } = require('../core/registry'), was = { g: net.getJson, r: net.request, t: net.tcpOpen };
+  let ports = [8002, 9110], ps = 'on';
+  net.getJson = async () => ({ device: { type: 'Samsung SmartTV', name: 'Odyssey OLED G8', modelName: 'LS34', wifiMac: 'AA:BB:CC:00:00:01', PowerState: ps } });
+  net.request = async () => ({ status: 200, body: '{"visible":false}' }); net.tcpOpen = async (ip, p) => ports.includes(p);
+  try {
+    const reg = new Registry({ samsungtv: sam }), dev = reg.upsert(await sam.probe('10.0.0.5')), look = async () => { await sam.refresh(dev); return dev.state.on; };
+    assert.strictEqual(await look(), true, 'nothing to go on');
+    await reg.action(dev.id, 'reportPower', false); assert.strictEqual(dev.state.on, false); assert.strictEqual(await look(), false);
+    reg.upsert(await sam.probe('10.0.0.5')); assert.strictEqual(dev.state.on, false, 'found again by a scan');
+    ports = [8002]; assert.strictEqual(await look(), false, 'one slow answer'); ports = [8002, 9110]; assert.strictEqual(await look(), false);
+    ports = [8002, 9110, 9197]; await look(); assert.strictEqual(await look(), true, 'switched on');
+    ports = [8002, 9110]; await look(); assert.strictEqual(await look(), false);
+    // The same answers on and off.
+    await reg.action(dev.id, 'reportPower', true); assert.strictEqual(await look(), true); assert.strictEqual(await look(), true, 'the last word counts');
+    ps = 'standby'; await look(); assert.strictEqual(await look(), false);
+  } finally { net.getJson = was.g; net.request = was.r; net.tcpOpen = was.t; }
+});
+
 test('Samsung TV: an app asked for while it is off switches it on first, and is asked for again if it does not come up', async () => {
   process.env.HUB_TV_STEP_MS = '10'; delete require.cache[require.resolve('../adapters/samsungtv')];
   const net = require('../core/net'), sam = require('../adapters/samsungtv'), was = { g: net.getJson, r: net.request, w: net.sendWakeOnLan, t: net.tcpOpen };

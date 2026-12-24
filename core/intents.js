@@ -1199,6 +1199,7 @@ function parseOne(text, ctx) {
     else if (/\bchannel\b/.test(body) && /\b(down|back|previous)\b/.test(body)) { key = tvKey(tv, /^(key_)?ch(annel)?_?down$/i); say = 'previous channel'; }
     else if (/\b(louder|volume up|turn (it )?up|up)\b/.test(body)) { key = tvKey(tv, /vol(ume)?_?up/i); times = 3; say = 'louder'; }
     else if (/\b(quieter|softer|volume down|turn (it )?down|down)\b/.test(body)) { key = tvKey(tv, /vol(ume)?_?down/i); times = 3; say = 'quieter'; }
+    if (/^(paused|playing)$/.test(say || '') && tv.brand === 'Fire TV') return { intent: 'device', steps: [{ id: tv.id, action: say === 'paused' ? 'pause' : 'play' }], say: tv.name + ' ' + say, label: tv.name }; // its button is both in one
     if (key) {
       const steps = [];
       for (let i = 0; i < times; i++) steps.push({ id: tv.id, action: 'key', value: key });

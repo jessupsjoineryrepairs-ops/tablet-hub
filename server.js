@@ -896,7 +896,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       try {
         const e = myfx.save(body);
-        await myfx.tryEnd(registry, e.id);
+        await myfx.tryEnd(registry, body.putBack ? null : e.id);
         myfx.changed(registry, e.id).catch(() => {});
         return send(res, 200, { ok: true, effect: e });
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
