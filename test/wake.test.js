@@ -32,11 +32,11 @@ const settle = () => new Promise((r) => setTimeout(r, 30));
 test('wake: she only answers once the cloud heard her name too, or heard nothing while the tablet is sure, at every setting', async () => {
   for (const sens of [1, 2, 3]) {
     for (const [said, wakes] of [['hey nova', 1], ['hangover', 1], ['a nova turn on the lights', 1], ['', 1], ['hey never', 1], ['hey nora', 0], ['hey nana', 0], ['hey mother', 0], ['over there', 0], ['and now the sports results', 0], ['a trip to casa nova', 0], ['that super nova', 0]]) {
-      const h = await listener(sens, said);
+      const h = await listener(sens, said), n = sens === 1 && !said ? 0 : wakes; // careful: silence from the cloud is not agreement
       if (sens < 3) { h.partial('hey nova'); h.partial('[unk]'); assert.strictEqual(h.calls, 0); }
       h.final('hey nova', 0.99); assert.strictEqual(h.wakes.length, 0, 'silent while it checks');
-      await settle(); assert.strictEqual(h.wakes.length, wakes, sens + ' ' + JSON.stringify(said));
-      if (wakes) assert.ok(h.wakes[0].before >= 1.8, 'what was said meanwhile goes too');
+      await settle(); assert.strictEqual(h.wakes.length, n, sens + ' ' + JSON.stringify(said));
+      if (n) assert.ok(h.wakes[0].before >= 1.8, 'what was said meanwhile goes too');
     }
   }
 });
@@ -163,20 +163,20 @@ test('wake: a microphone that gives pure nothing is started again', async () => 
 });
 
 test('wake: a slow cloud isn\'t waited for when the tablet heard exactly her name, and is when it isn\'t sure', async () => {
-  for (const [txt, conf, early] of [['hey nova', 0.95, 1], ['hey nova', 0.6, 0], ['hey nova [unk]', 0.95, 0]]) {
-    const h = await listener(2, 'hey nova'); h.slow = 1500;
-    h.partial('hey nova'); h.partial('hey nova'); assert.ok(h.maybe.length && !h.maybe.includes(false), 'on the screen at once');
+  await Promise.all([[2, 'hey nova', 0.95, 1], [2, 'hey nova', 0.6, 0], [2, 'hey nova [unk]', 0.95, 0], [1, 'hey nova', 0.95, 0]].map(async ([sens, txt, conf, early]) => {
+    const h = await listener(sens, 'hey nova'); h.slow = 2200;
+    h.partial('hey nova'); h.partial('hey nova'); assert.ok(!h.maybe.includes(false));
     h.final(txt, conf); assert.strictEqual(h.wakes.length, 0);
-    await new Promise((r) => setTimeout(r, 1000)); assert.strictEqual(h.wakes.length, early, txt + conf);
-    await new Promise((r) => setTimeout(r, 650)); assert.strictEqual(h.wakes.length, 1, 'once');
-    assert.ok(!h.maybe.includes(false), 'the orb stayed');
-  }
+    await new Promise((r) => setTimeout(r, 1700)); assert.strictEqual(h.wakes.length, early, txt + conf);
+    await new Promise((r) => setTimeout(r, 750)); assert.strictEqual(h.wakes.length, 1, 'once');
+    assert.ok(!h.maybe.includes(false), 'still getting ready');
+  }));
 });
 
 test('wake: she wakes without a slow cloud, but goes back to sleep when it says that was not her name', async () => {
   await Promise.all([['pass me the salt please', 1], ['hey nova', 0], ['', 0], ['hey nora', 0], ['hey now', 0], ['hey', 0], ['he nova', 0], ['uh hey noah then', 0]].map(async ([said, taken]) => {
-    const h = await listener(2, said); h.slow = 1000; h.final('hey nova', 0.95);
-    await new Promise((r) => setTimeout(r, 850)); assert.strictEqual(h.wakes.length, 1); assert.ok(!h.taken);
+    const h = await listener(2, said); h.slow = 1900; h.final('hey nova', 0.95);
+    await new Promise((r) => setTimeout(r, 1650)); assert.strictEqual(h.wakes.length, 1); assert.ok(!h.taken);
     await new Promise((r) => setTimeout(r, 350)); assert.strictEqual(h.taken || 0, taken, said);
   }));
   const f = await listener(2, 'hey mother'); f.final('hey nova', 0.95); await settle(); assert.deepStrictEqual([f.wakes.length, f.taken], [0, undefined], 'a quick cloud: never awake at all');
@@ -213,11 +213,11 @@ test('wake: while idle only the small listener works, and the line to the cloud 
 });
 
 test('wake: one beep: the slower way of noticing coming back after she is awake doesn\'t wake her again', async () => {
-  const h = await listener(2, 'hey nova'); h.slow = 900; // live voice has the microphone from the first wake on
+  const h = await listener(2, 'hey nova'); h.slow = 1700; // live voice has the microphone from the first wake on
   for (let i = 0; i < 6; i++) h.block(0.2);
   h.partial('hey nova'); h.partial('hey nova'); for (let i = 0; i < 4; i++) h.block(0.0005);
   h.final('hey nova', 0.95);
-  await new Promise((r) => setTimeout(r, 750)); assert.strictEqual(h.wakes.length, 1, 'the tablet was sure');
+  await new Promise((r) => setTimeout(r, 1550)); assert.strictEqual(h.wakes.length, 1, 'the tablet was sure');
   await new Promise((r) => setTimeout(r, 400)); assert.ok(h.calls >= 2); assert.strictEqual(h.wakes.length, 1);
 });
 

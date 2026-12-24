@@ -26,7 +26,7 @@
   var AGC_MAX = 40, agc = { gain: 4, peak: 0.02 }; // microphone lift: up to 40 times: the tablet microphone is very quiet
   var rested = 0, fed = 0, answered = 0, lateAt = 0; // sound the big recogniser never got; blocks given to and answered by the little one
   var watch = null, tapFn = null;
-  var CLOUD_MS = 700; // the cloud gets this long to agree that it was her name, if the tablet is sure
+  var CLOUD_MS = 1400; // the cloud gets this long to agree that it was her name, if the tablet is sure
   var QUIET_MS = 650; // this much quiet ends a command
 
   // Ways to take in the microphone, best first. Some tablets turn speech into squeaks when their own noise filter is on, or when Chrome is asked
@@ -361,6 +361,7 @@
         // Can the tablet decide by itself yet?
         q.look = function () {
           var been = Date.now() - q.at;
+          if (lvl === 1 && !q.failed) return; // careful: the cloud has to agree, unless there is no reaching it
           if (q.only && q.said === '') q.end(true, 'the tablet was sure, the cloud heard nothing');
           else if (q.clear && q.failed) q.end(true, 'the tablet was sure, the cloud didn\'t answer');
           else if (q.only && (q.late || been >= CLOUD_MS)) q.end(true, 'the tablet was sure, the cloud was slow');
@@ -369,7 +370,8 @@
         q.t2 = setTimeout(function () { q.end(false, q.said === '' ? 'cloud heard nothing' : 'no answer from the cloud'); }, 3000);
         // (Very sensitive asks at the first hint of it: let the rest of the phrase arrive first.)
         setTimeout(function () {
-          confirmWake(function (ok, ct) {
+          confirmWake(function answer(ok, ct) {
+            if (ct === '' && !q.again && asking === q) { q.again = true; return confirmWake(answer, 3.4); } // heard nothing: once more, with more sound around it
             // She woke without waiting for a slow cloud, and now it plainly heard people talking: back to sleep before anything comes of it.
             if (q.woke && !ok && justTalk(ct) && Date.now() - lastWakeAt < 4000) {
               note('that wasn\'t her name after all: cloud heard "' + ct + '"');
@@ -579,8 +581,8 @@
   var EAR_TOO = /^(?:hey|hay|hi|hello|ok|okay) (?:nola|novel|november|number|never|know (?:va|of|her|ya)|no (?:of|her|ya))\b/;
 
   // The last second or two of audio goes to the cloud speech service. done(it was her name, what it heard; null if it couldn't say)
-  function confirmWake(done) {
-    fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: clipPcm(2.4).pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
+  function confirmWake(done, secs) {
+    fetch('/api/voice/transcribe?rate=' + sampleRate, { method: 'POST', body: clipPcm(secs || 2.4).pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j.ok) return done(false, null);
       var ct = words(j.text);
       // The offline ear already heard greeting + name; the cloud only has to agree it sounded like it. Speech-to-text

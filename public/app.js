@@ -1646,7 +1646,7 @@
     if (kind !== 'listen' && kind !== 'ask' && kind !== 'bad' && window.NovaLive && NovaLive.active()) { kind = 'listen'; text = ''; ms = 1000; }
     if (!kind) { p.className = 'voice-pill hidden'; return; }
     if (kind === 'think' || kind === 'ok') { p.className = 'voice-pill hidden'; return; } // Nova just speaks: no text bubbles
-    p.className = 'voice-pill ' + (kind === 'maybe' ? 'listen maybe' : kind);
+    p.className = 'voice-pill ' + kind;
     $('vpText').textContent = text;
     $('vpActions').innerHTML = kind === 'ask' ? '<button class="btn primary" data-vp-yes="1">Yes</button><button class="btn" data-vp-yes="0">No</button>' : '';
     if (ms) pillTimer = setTimeout(function () { pill(null); }, ms);
@@ -1751,8 +1751,8 @@
         });
         if (!started && HubVoice.note) HubVoice.note('live not started');
       },
-      // It sounds like her name: the orb at once, no beep yet. It goes again if it was only talk.
-      onMaybe: function (on) { var c = $('voicePill').className; if (on) { if (/hidden/.test(c)) pill('maybe', '', 4000); if (liveOn()) NovaLive.warm(); } else { if (window.NovaLive) NovaLive.cool(); if (/maybe/.test(c)) pill(null); } },
+      // It may be her name: get ready, unseen. The orb only shows once she has woken: coming and going at every near miss looked like a fault.
+      onMaybe: function (on) { if (!on) { if (window.NovaLive) NovaLive.cool(); } else if (liveOn()) NovaLive.warm(); },
       // It wasn't her name after all: she goes back to sleep, unless the live voice heard it too (then false: she stays).
       onFalseWake: function () {
         if (window.NovaLive && NovaLive.active()) { if (NovaLive.named()) return false; NovaLive.end(); }
