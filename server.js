@@ -50,7 +50,7 @@ const PORT = Number(process.env.HUB_PORT || 8080);
 const HOST = process.env.HUB_HOST || '0.0.0.0';
 // When the front door (tools/front.js) is in use, the hub listens on an inside port but is known to the outside by the public one.
 const PUBLIC_PORT = Number(process.env.HUB_PUBLIC_PORT || PORT);
-const POLL_MS = Number(process.env.HUB_POLL_MS || 20000);
+const POLL_MS = Number(process.env.HUB_POLL_MS || 20000), GLANCE_MS = Number(process.env.HUB_GLANCE_MS || 10000);
 const PUBLIC = path.join(__dirname, 'public');
 const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
@@ -1631,6 +1631,13 @@ server.listen(PORT, HOST, async () => {
   setTimeout(() => { for (const id of Object.keys(icons.SITES)) icons.icon(id).catch(() => {}); }, 20000); // fetch the drawer icons once, ready for when they're needed
   google.start();
   setInterval(() => { if (!scanState.running) registry.refreshAll(); }, POLL_MS);
+  // Someone new on the Wi-Fi has a card within seconds, not at the next full look (adapters/eero.js, glance). After an error, a minute's rest.
+  let glanceAt = 0;
+  if (GLANCE_MS) setInterval(async () => {
+    const d = registry.get('eero-account'); if (!d || Date.now() < glanceAt || (registry.offBrands && registry.offBrands.has('eero'))) return;
+    glanceAt = Infinity;
+    try { if (await registry.adapters.eero.glance(d)) await registry.refresh(d, true); glanceAt = 0; } catch (e) { glanceAt = Date.now() + 60000; }
+  }, GLANCE_MS).unref();
   // Music starting or being paused at the speaker itself shows on the home page within seconds, while a screen is looking.
   let looking = false;
   setInterval(async () => {

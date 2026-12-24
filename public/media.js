@@ -233,17 +233,25 @@
   function speakersHtml() {
     var sp = M.spotify, h = '<h3>Speakers</h3><div class="sub">Pair a Bluetooth speaker and everything the tablet plays comes out of it.</div>' +
       '<div class="row"><button class="btn primary big" data-an-settings="bluetooth">Pair or connect a speaker</button><button class="btn" data-an-settings="sound">Sound settings</button></div>' +
-      U.how('btsteps', 'How to pair', '<ol><li>Put the speaker in pairing mode (usually hold its Bluetooth button until it flashes).</li><li>Tap <b>Pair or connect a speaker</b>, then tap the speaker\'s name in the list.</li><li>Come back to the hub. Play something: it comes out of the speaker. To go back to the tablet\'s own speaker, switch Bluetooth off or tap the speaker\'s name again to disconnect.</li></ol>' +
-        '<p class="muted small">If the button does nothing: in Android Settings → Apps → Termux → Display over other apps → allow, or open Settings → Bluetooth yourself.</p>', false);
+      U.how('btsteps', 'How to pair', '<ol><li>Put the speaker in pairing mode (usually hold its Bluetooth button until it flashes).</li><li>Tap <b>Pair or connect a speaker</b>, and Android\'s Bluetooth page opens. Tap the speaker\'s name in its list (new ones are at the bottom).</li><li>Come back to the hub. Play something: it comes out of the speaker. To go back to the tablet\'s own speaker, switch Bluetooth off or tap the speaker\'s name again to disconnect.</li></ol>' +
+        '<p class="muted small">If no list opens: swipe down from the top of the tablet and hold the Bluetooth button. It is the same list.</p>', false);
     if (sp.signedIn) h += U.how('spdev', 'Spotify speakers and TVs', '<div class="sub">They show up once you have opened Spotify on them. Say <b>"play Abba on the living room TV"</b>.</div>' +
       (sp.devices && sp.devices.length ? sp.devices.map(function (d) { return '<div class="set-row"><div><b>' + esc(d.name) + '</b><div class="muted small">' + esc(d.type) + (d.active ? ' · playing' : '') + '</div></div><button class="btn" data-m-dev="' + esc(d.id) + '">Play here</button></div>'; }).join('') : '<div class="help">None found yet.</div>'));
     return h;
   }
-  function openAndroid(path, body, fallback) {
-    return api('POST', path, body).then(function (r) { return r; }, function (e) {
-      if (fallback) { try { fallback(); return; } catch (x) {} }
-      U.toast(e.message, true);
-    });
+  // Android's own Bluetooth or sound page. On the tablet the Home app opens it: asked by the hub's own program, Android says OK and shows nothing while
+  // another app is in front.
+  function openPanel(k) {
+    var name = k === 'sound' ? 'sound' : 'Bluetooth', link = 'intent:#Intent;action=android.settings.' + (k === 'sound' ? 'SOUND' : 'BLUETOOTH') + '_SETTINGS', by = function () { return api('POST', '/api/android/settings', { panel: k }); };
+    if (!U.onTablet()) return by().then(function () { U.toast('The ' + name + ' page opens on the tablet, not here. Nothing there? Tap this button on the tablet itself.'); }, function (e) { U.toast(e.message, true); });
+    if (window.fully && fully.startIntent) return fully.startIntent(link + ';end');
+    var help = function () { U.toast('Android didn\'t open its ' + name + ' page. ' + (k === 'sound' ? 'Open Settings on the tablet, then Sound.' : 'Swipe down from the top of the screen and hold the Bluetooth button: the list is there.'), true); };
+    if (!window.HubApp) return by().catch(help);
+    var left = false, gone = function () { left = true; }, on = function (f) { [window, window.top].forEach(function (w) { w[f]('blur', gone); }); document[f]('visibilitychange', gone); };
+    var go = function (more) { try { window.top.location.href = link + more + ';end'; } catch (e) {} };
+    on('addEventListener'); go(';launchFlags=0x10000000');
+    setTimeout(function () { if (!left) go(''); }, 2500); // inside the hub's own window: also while the tablet is pinned
+    setTimeout(function () { on('removeEventListener'); if (!left) help(); }, 5000);
   }
   function launchOnTablet(id) {
     var PK = { netflix: 'com.netflix.mediaclient', youtube: 'com.google.android.youtube', prime: 'com.amazon.avod.thirdpartyclient', disney: 'com.disney.disneyplus', spotify: 'com.spotify.music' };
@@ -326,7 +334,7 @@
     var t = e.target.closest('[data-m-ctl],[data-m-find],[data-m-uri],[data-m-lib],[data-yt-search],[data-yt-id],[data-yt-stop],[data-m-close],[data-m-settings],[data-go-music-settings],[data-sp-in],[data-sp-out],[data-sp-save],[data-m-dev],[data-an-settings],[data-tv-app]');
     if (!t) return;
     if (t.hasAttribute('data-m-dev')) return call('device', { id: t.getAttribute('data-m-dev') }).then(function (r) { if (r && r.name) U.toast('Playing on ' + r.name); });
-    if (t.hasAttribute('data-an-settings')) return openAndroid('/api/android/settings', { panel: t.getAttribute('data-an-settings') }, function () { if (window.fully && fully.startIntent) return fully.startIntent('intent:#Intent;action=android.settings.BLUETOOTH_SETTINGS;end'); throw new Error('x'); });
+    if (t.hasAttribute('data-an-settings')) return openPanel(t.getAttribute('data-an-settings'));
     if (t.hasAttribute('data-tv-app')) { var tp = t.getAttribute('data-tv-app').split('|'); return api('POST', '/api/devices/' + encodeURIComponent(tp[0]) + '/action', { action: 'app', value: tp[1] }).then(function () { U.toast('Opening ' + (APP_NAMES[tp[1]] || tp[1]) + ' on the TV…'); }, function (er) { U.toast(er.message, true); }); }
     if (t.hasAttribute('data-m-ctl')) return ctl(t.getAttribute('data-m-ctl'));
     if (t.hasAttribute('data-m-find')) { P.q = $('musicQ').value.trim(); if (!P.q) return; $('musicQ').blur(); return api('POST', '/api/media/find', { query: P.q }).then(function (r) { P.found = r.items || []; drawList(); }, function (e) { U.toast(e.message, true); }); }
