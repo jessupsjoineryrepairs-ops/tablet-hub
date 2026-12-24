@@ -123,6 +123,7 @@ function followProfiles(data) {
 // ---- eero's block list ----
 // e.bl = { mac: { by: the group's id or 'one', at, was: what eero knew about it, back: true once let go } }: every device this hub has blocked. eero can drop a
 // blocked device from its lists altogether, so this is what it's found by again. Written down before eero is asked, so it can never be lost.
+const GONE_MS = Number(process.env.HUB_EERO_GONE_MS || 10000);
 const refused = new Map(); // mac -> when eero wouldn't block it: not asked every minute
 let lastClients = new Map();
 const blackPath = (bridge) => '/2.2/networks/' + bridge.config.networkId + '/blacklist';
@@ -176,7 +177,24 @@ async function letBack(bridge, macs) {
 async function holdOut(bridge, data, pause) {
   const e = eeroData(), bl = e.bl = e.bl || {}, black = new Set(data.clients.filter((c) => c.blacklisted).map((c) => macKey(c.mac)));
   if (!data.canBlock) return;
-  for (const g of e.groups) if (g.out && e.sync && !g.paused) delete g.out; // unblocked in the eero app
+  for (const g of e.groups) if (g.out && e.sync && !g.paused) { delete g.out; delete g.but; } // unblocked in the eero app
+  // Taken off the block list by hand in the eero app (gone from it at two looks in a row, and among the ordinary devices again): not blocked again.
+  // Was that everyone in the group, then the group is unblocked.
+  for (const g of e.groups) if (g.out) {
+    let let1 = false;
+    for (const m of g.macs) {
+      const x = bl[m]; if (!x || x.by !== g.id || x.back) continue;
+      if (black.has(m)) { x.on = true; delete x.gone; continue; }
+      if (!x.on || !lastClients.has(m)) continue;
+      if (!x.gone) { x.gone = Date.now(); continue; }
+      if (Date.now() - x.gone < GONE_MS) continue;
+      x.back = true; x.at = Date.now(); delete x.on; delete x.gone; g.but = [...new Set((g.but || []).concat([m]))]; let1 = true;
+    }
+    if (!let1 || g.macs.some((m) => bl[m] && !bl[m].back)) continue;
+    if (e.sync && g.profileUrl) { await call('PUT', g.profileUrl, { paused: false }); g.paused = false; for (const p of data.profiles) if (p.url === g.profileUrl) p.paused = false; }
+    delete g.out; delete g.but;
+    for (const c of data.clients) if (c.paused && g.macs.includes(macKey(c.mac)) && !((e.guard || {}).held || {})[macKey(c.mac)]) { await pause(macKey(c.mac), false); c.paused = false; }
+  }
   const want = new Map();
   for (const g of e.groups) if (g.out) for (const m of g.macs.concat(newAddresses(g, data.clients))) if (!always(m) && !(g.but || []).includes(m)) want.set(m, g.id);
   for (const [m, x] of Object.entries(bl)) {
@@ -186,7 +204,7 @@ async function holdOut(bridge, data, pause) {
   const free = Object.keys(bl).filter((m) => !bl[m].back && bl[m].by !== 'one' && !want.has(m));
   if (free.length) { await letBack(bridge, free); for (const c of data.clients) { const x = bl[macKey(c.mac)]; if (x && x.back) { c.blacklisted = false; c.paused = false; } } }
   for (const by of new Set(want.values())) {
-    const need = [...want.keys()].filter((m) => want.get(m) === by && !black.has(m) && lastClients.has(m) && !(Date.now() - refused.get(m) < 15 * 60000));
+    const need = [...want.keys()].filter((m) => want.get(m) === by && !black.has(m) && !(bl[m] || {}).gone && lastClients.has(m) && !(Date.now() - refused.get(m) < 15 * 60000));
     if (!need.length) continue;
     const not = await shut(bridge, need, by);
     for (const c of data.clients) if (need.includes(macKey(c.mac)) && !not.includes(macKey(c.mac))) c.blacklisted = c.paused = true;
@@ -263,6 +281,22 @@ async function startSync(bridge) {
   }
   e.sync = true;
   store.save();
+}
+
+// A read takes seconds, and what it says is old once something was switched here in the meantime: it would show "Blocked" again after an unblock, or let
+// go of devices that were just blocked. So such a read is thrown away and done again; and nothing is switched while a good one is being worked out.
+let acting = 0, version = 0, settling = null, waiting = [];
+async function freshLoad(bridge) {
+  for (let i = 0; i < 6; i++) {
+    while (acting) await new Promise((r) => waiting.push(r));
+    const v = version, data = await load(bridge);
+    if (v === version && !acting) return data; // (nothing may be awaited between this and settling)
+  }
+  return null;
+}
+async function switching(fn) {
+  acting++; version++;
+  try { if (settling) await settling; return await fn(); } finally { acting--; version++; if (!acting) for (const r of waiting.splice(0)) r(); }
 }
 
 async function load(bridge) {
@@ -389,7 +423,7 @@ function groupDevice(bridge, g, clientsByMac) {
     id: 'eerogroup-' + g.id, adapter: 'eero', kind: 'internet', parentId: bridge.id, name: g.name,
     caps: ['onoff'], config: { groupId: g.id },
     info: { model: 'Wi-Fi group', members: members.map(clientName), missing: g.macs.length - members.length },
-    state: { on: g.profileUrl && g.paused ? false : members.length ? paused < members.length : true, paused, total: members.length },
+    state: { on: g.profileUrl && g.paused ? false : members.length ? paused < members.length : !!g.profileUrl || !g.out, paused, total: members.length },
   };
 }
 
@@ -443,8 +477,15 @@ module.exports = {
   async refresh(dev) {
     if (dev.parentId) return; // groups are refreshed by the account
     if (!eeroData().token) { dev.needs = 'account'; return; }
-    let data;
-    try { data = await load(dev); } catch (e) { if (e.loggedOut) dev.needs = 'account'; throw e; }
+    let data, settled;
+    try { data = await freshLoad(dev); } catch (e) { if (e.loggedOut) dev.needs = 'account'; throw e; }
+    if (!data) return; // somebody keeps switching: next time
+    settling = new Promise((r) => { settled = r; });
+    try { return await this._show(dev, data); } finally { settling = null; settled(); }
+  },
+
+  // What was read: put into force, and shown.
+  async _show(dev, data) {
     dev.needs = null;
     // Blocked in the eero app in some other way than "pause" (e.g. a blocked device, or its profile paused): any true flag with block/paus/black in its name.
     const flagged = (o) => Object.keys(o || {}).filter((k) => BLOCK_KEY.test(k) && o[k] === true);
@@ -520,7 +561,10 @@ module.exports = {
     return children;
   },
 
-  async action(dev, action, value, ctx) {
+  action(dev, action, value, ctx) { return action === 'sync' ? Promise.resolve() : switching(() => this._action(dev, action, value, ctx)); },
+  waits: true, // a read asked for while another is running waits for that one (core/registry.js)
+
+  async _action(dev, action, value, ctx) {
     const bridge = dev.parentId ? ctx.parent : dev;
     if (!bridge) throw new Error('Connect eero in Settings first');
     const netPath = '/2.3/networks/' + bridge.config.networkId;
@@ -555,7 +599,7 @@ module.exports = {
       const g = eeroData().groups.find((x) => x.id === dev.config.groupId);
       if (!g) throw new Error('Group not found');
       if (eeroData().sync && g.profileUrl) {
-        g.out = !value;
+        g.out = !value; delete g.but;
         await call('PUT', g.profileUrl, { paused: !value });
         if (value) await freeGroup(g);
         const single = value ? ((bridge.state && bridge.state.clients) || []).filter((c) => c.paused && g.macs.includes(c.mac)).map((c) => c.mac) : []; // blocked one by one before
@@ -667,13 +711,12 @@ module.exports = {
       if (now.profiles.some((p) => profileMacs(p, now.clients).includes(mac))) await setMembers(bridge, null, [mac]);
       for (const x of e.groups) x.macs = x.macs.filter((m) => m !== mac);
       store.save();
-      await module.exports.action(dev, 'pauseClient', { mac, paused: false }, ctx); // lifts any block it has now, and counts as allowed
+      await module.exports._action(dev, 'pauseClient', { mac, paused: false }, ctx); // lifts any block it has now, and counts as allowed
       kept[mac] = 1;
       if ((e.bl || {})[mac]) e.bl[mac].by = '';
       store.save();
       return;
     }
-    if (action === 'sync') return; // the hub then re-reads eero (block changes made in the eero app show straight away)
     if (action === 'setClientRoom') {
       const mac = macKey(value.mac), room = String(value.room || '').trim().slice(0, 40);
       const e = eeroData(); e.rooms = e.rooms || {};
