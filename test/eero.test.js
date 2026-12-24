@@ -175,3 +175,10 @@ test('blocked in the eero app and unblocked here while it is out: shows as offli
   assert.deepStrictEqual([cloud.black, row() && row().name, row() && row().away, row() && row().listed], [[], name, true, false]);
   cloud.left = []; await look(); await look(); assert.deepStrictEqual([row().away, row().connected, cloud.paused[3]], [false, true, false]);
 });
+
+test('who came and went: a phone that leaves and comes back is in the list, a short drop-out is not', async () => {
+  cloud.left = []; e.bl = {}; cloud.black = []; await look(); await look(); e.log = []; const log = () => bridge().state.log.map((x) => [x.mac, x.on, !!x.first]);
+  cloud.left = [3]; await look(); cloud.left = []; await look(); assert.deepStrictEqual(log(), []);
+  cloud.left = [3]; await look(); await look(); assert.deepStrictEqual(log(), [[mac(3), false, false]]);
+  cloud.left = []; await look(); assert.deepStrictEqual(log(), [[mac(3), true, false], [mac(3), false, false]]); assert.strictEqual(bridge().state.log[0].name, 'Sams phone');
+});

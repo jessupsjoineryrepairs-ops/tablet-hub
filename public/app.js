@@ -3448,14 +3448,33 @@
     });
     draw(); document.body.appendChild(el);
   }
-  document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-blocked-list]')) { e.preventDefault(); blockedList(); } });
+  // Who came on the Wi-Fi and who left. Phones, tablets and computers first; lamps and the like only when asked for.
+  function wifiLog(all) {
+    var st = (state.devices['eero-account'] || {}).state || {}, people = function (x) { return x.priv || x.first || /^(Phones|Tablets|Computers)$/.test(typeName(x.type)); };
+    var list = (st.log || []).filter(function (x) { return all || people(x); }), old = document.getElementById('netInfo'); if (old) old.remove();
+    var el = document.createElement('div'); el.id = 'netInfo'; el.className = 'netinfo-bg';
+    el.innerHTML = '<div class="netinfo blk"><h3>Who came and went</h3><div class="sub">Looked at about once a minute. A device that is blocked can\'t get on the Wi-Fi, so it never shows here.</div>' +
+      (list.length ? '<div class="blk-list">' + list.map(function (x) {
+        var d = new Date(x.at), day = d.toDateString() === new Date().toDateString() ? '' : d.toLocaleDateString([], { weekday: 'short', day: 'numeric' }) + ' ';
+        return '<div class="blk-row"><div><b>' + esc(x.name) + '</b><small>' + esc([x.first ? 'Never seen before' : '', typeName(x.type), 'address …' + x.mac.slice(-5)].filter(Boolean).join(' · ')) + '</small></div>' +
+          '<span class="wl' + (x.on ? ' on' : '') + '">' + (x.on ? 'Joined' : 'Left') + ' ' + esc(day + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })) + '</span></div>';
+      }).join('') + '</div>' : '<div class="help">Nobody came or left since the hub started keeping this list.</div>') +
+      '<div class="row"><button class="btn" data-ni-close>Close</button><button class="btn" data-wl-all>' + (all ? 'Only phones and computers' : 'Show everything') + '</button></div></div>';
+    el.addEventListener('click', function (e) { if (e.target === el || e.target.closest('[data-ni-close]')) return el.remove(); if (e.target.closest('[data-wl-all]')) wifiLog(!all); });
+    document.body.appendChild(el);
+  }
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest) return;
+    if (e.target.closest('[data-blocked-list]')) { e.preventDefault(); blockedList(); }
+    if (e.target.closest('[data-wifi-log]')) { e.preventDefault(); wifiLog(false); }
+  });
   // How the internet is doing, in one line under the title.
   function netChipsHtml() {
     var b = state.devices['eero-account'], st = (b && b.state) || {}, n = st.net || {}, list = st.clients || [];
     var ok = b && b.online && !b.needs, on = list.filter(function (c) { return c.connected; }).length, bl = list.filter(isBlocked).length;
     var chip = function (t, cls) { return '<span class="schip' + (cls ? ' ' + cls : '') + '">' + t + '</span>'; };
     return chip(esc(!b ? 'eero not connected' : b.needs ? 'Log in to eero again' : !b.online ? 'eero not responding' : !n.status || /connect|online|ok/i.test(n.status) ? 'Connected' : n.status), ok ? 'ok' : 'warn') +
-      (list.length ? chip('<b>' + on + '</b>&nbsp;of ' + list.filter(function (c) { return !c.listed; }).length + ' online') + (bl ? '<button class="schip warn" data-blocked-list><b>' + bl + '</b>&nbsp;blocked ›</button>' : chip('<b>0</b>&nbsp;blocked')) : '') +
+      (list.length ? chip('<b>' + on + '</b>&nbsp;of ' + list.filter(function (c) { return !c.listed; }).length + ' online') + (bl ? '<button class="schip warn" data-blocked-list><b>' + bl + '</b>&nbsp;blocked ›</button>' : chip('<b>0</b>&nbsp;blocked')) + (st.log ? '<button class="schip" data-wifi-log>Came and went ›</button>' : '') : '') +
       (n.down ? chip('↓ ' + esc(n.down)) : '') + (n.up ? chip('↑ ' + esc(n.up)) : '') + (st.syncedAt ? chip('Checked ' + esc(ago(st.syncedAt)), 'dimc') : '');
   }
   // Shrink a room page so all of it shows on one screen (tablet only; phones scroll).
@@ -5322,6 +5341,7 @@
   function internetTabHtml() {
     var h = '<h3>Kids\' internet</h3>' + eeroReadHtml(), nb = (((state.devices['eero-account'] || {}).state || {}).clients || []).filter(isBlocked).length;
     if (nb) h += '<div class="row"><button class="btn" data-blocked-list>Blocked devices (' + nb + ')</button></div>';
+    if (((state.devices['eero-account'] || {}).state || {}).log) h += '<div class="row"><button class="btn" data-wifi-log>Who came and went</button></div>';
     var groups = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.kind === 'internet'; });
     if (pinNeeded()) {
       h += 

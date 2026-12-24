@@ -2206,3 +2206,4 @@ button.schip { font-family: inherit; cursor: pointer; }
 .blk-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid rgba(140,140,200,.22); } .blk-row > div { flex: 1; min-width: 0; } .blk-row b, .blk-row small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .blk-row small { opacity: .75; } .blk-row select { width: auto; max-width: 170px; margin: 0; } .blk-row .btn { margin: 0; flex: none; }
 @media (max-width: 600px) { .blk-row { flex-wrap: wrap; } .blk-row > div { flex-basis: 100%; } .blk-row select { flex: 1; max-width: none; } }
+.blk-row .wl { flex: none; font-size: 15px; opacity: .8; } .blk-row .wl.on { color: #34d399; opacity: 1; }
