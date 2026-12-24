@@ -304,6 +304,12 @@ function netInfo(n) {
 // turns up is simply remembered. guard = { on, net, known: { mac: 1 }, held: { mac: when } }.
 async function guardNew(bridge, data, pause) {
   const e = eeroData(), g = e.guard = e.guard || { on: true, known: {}, held: {} };
+  // On eero's block list: somebody has decided about it already, so it's never "new" and never asked about.
+  for (const c of data.clients) {
+    const m = macKey(c.mac); if (!c.blacklisted) continue;
+    g.known[m] = 1;
+    if (g.held[m]) { delete g.held[m]; await pause(m, false).catch((err) => { if (err.loggedOut) throw err; }); } // only the block counts, or it would come back without internet one day
+  }
   if (!data.clients.length) return;
   const first = g.net !== bridge.config.networkId, watching = g.on && security.hasPin() && !first; // another network (or the first look): all of it is remembered
   const macs = data.clients.map((c) => macKey(c.mac));
@@ -469,7 +475,7 @@ module.exports = {
     }
     const hubKinds = {};
     for (const d of Object.values(store.load().devices || {})) if (d && d.ip && d.kind) hubKinds[d.ip] = d.kind;
-    await guardNew(dev, data, (mac) => call('PUT', '/2.3/networks/' + dev.config.networkId + '/devices/' + mac, { paused: true }));
+    await guardNew(dev, data, (mac, on) => pauseOne(mac, on !== false));
     const guard = eeroData().guard;
     const byMac = {};
     for (const c of data.clients) byMac[macKey(c.mac)] = c;

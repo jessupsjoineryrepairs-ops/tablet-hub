@@ -1082,6 +1082,17 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     // With the PIN it works (and schedules still run on their own)
     assert.ok((await j('POST', '/api/devices/' + sam.id + '/action', { action: 'power', value: true }, tn)).ok);
     assert.strictEqual(ec[0].paused, false);
+    // On eero's own block list (blocked in the eero app long ago, or caught by the hub before): decided already, so never asked about as new.
+    {
+      const cl = sim.devices['127.0.0.40'], gone = newOne(4, '10.9.9.4');
+      ec.push(newOne(2, '127.0.0.1'), gone); await look(); assert.deepStrictEqual([await held(), gone.paused], [['New-4'], true]);
+      ec.splice(wasThere + 1); cl.black = [gone, newOne(5, '10.9.9.5')]; cl.noBlock = false; await look();
+      assert.deepStrictEqual(await held(), []);
+      assert.strictEqual(cl.black.filter((c) => /^da:/.test(c.mac)).length, 2, 'and still blocked');
+      const seen = (await j('GET', '/api/state')).devices.find((d) => d.id === 'eero-account').state.clients.filter((c) => /^da:.*[45]$/.test(c.mac));
+      assert.deepStrictEqual(seen.map((c) => c.blockedOther), ['eero', 'eero']);
+      cl.black = []; cl.noBlock = true; ec.splice(wasThere); cl.clients = ec; await look();
+    }
     await j('POST', '/api/pin/lock', null, tn);
 
     // Wrong PIN, then the right one
