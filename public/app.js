@@ -79,7 +79,7 @@
           if (r.status === 403 && j.locked && !retried) {
             unlockToken = null;
             // Switching a blocked group back on is done in Settings → Kids' internet, not from a tile.
-            if (j.why === 'internet' && !(settingsOpen() && state.setTab === 'internet') && !(body && (body.action === 'pauseClient' || body.action === 'letIn')) && !/^\/api\/scenes\//.test(url) && !state.room) {
+            if (j.why === 'internet' && !(settingsOpen() && state.setTab === 'internet') && !(body && (body.action === 'pauseClient' || body.action === 'letIn' || body.action === 'samePhone')) && !/^\/api\/scenes\//.test(url) && !state.room) {
               openSettings('internet'); toast('To switch the internet back on, use Kids\' internet here (it needs the PIN).');
               throw new Error('locked');
             }
@@ -955,7 +955,7 @@
       h += '<div class="sub">Make your own groups (for example "Sam" with Sam\'s phone and laptop), then switch the whole group\'s internet on or off from its tile, or on a schedule. The groups appear under <b>Internet</b> in Rooms.</div>';
       if (!(state.security && state.security.pin)) h += '<div class="help">To stop the kids switching their internet back on, set a PIN: Settings ⚙ → Kids\' internet. Then switching a group, and changing its schedules, need the PIN.</div>';
       h += groups.length ? groups.map(function (x) {
-        return '<div class="row"><button class="btn" data-act="grpEdit" data-val="' + esc(x.id) + '">' + esc(x.name) + ' (' + x.macs.length + ')</button></div>';
+        return '<div class="row"><button class="btn" data-act="grpEdit" data-val="' + esc(x.id) + '">' + esc(x.name) + ' (' + x.macs.filter(function (m) { return (bs.moved || []).indexOf(m) < 0; }).length + ')</button></div>';
       }).join('') : '<div class="help">No groups yet.</div>';
       h += '<div class="row"><button class="btn primary big" data-act="grpNew">New group</button></div>';
       var prof = bs.profiles || [];
@@ -3249,6 +3249,16 @@
     }
   }
   function maybeWho(c) { return (c.maybe || []).length ? '. ' + (c.maybe.length === 1 ? 'Probably ' : 'Maybe ') + c.maybe.join(' or ') + ' with a new address' : ''; }
+  // Phones, tablets and computers somebody gave a name, that c could be: a phone gets a new Wi-Fi address now and then. The ones that are away first.
+  function couldBe(c) {
+    return netClients().filter(function (x) { return x.mac !== c.mac && (x.renamed || x.nickname) && /^(phone|tablet|computer)$/.test(x.type); })
+      .sort(function (a, b) { return a.connected - b.connected || isBlocked(a) - isBlocked(b) || (a.type === 'phone' ? 0 : 1) - (b.type === 'phone' ? 0 : 1) || a.name.localeCompare(b.name); });
+  }
+  function whoFor(c) { // the names to tap on its card: the likely ones, or else the phones with a name that are away
+    var away = couldBe(c).filter(function (x) { return !x.connected; }), likely = away.filter(function (x) { return (c.maybe || []).indexOf(x.name) >= 0; });
+    return (likely.length ? likely : c.type === 'phone' ? away.filter(function (x) { return x.type === 'phone'; }) : []).slice(0, 4);
+  }
+  function isSame(c, was, name) { return act('eero-account', 'samePhone', { mac: c.mac, was: was }).then(function () { toast('It is ' + name + '. Its name, group and room came along' + (isBlocked(netClients().filter(function (x) { return x.mac === was; })[0] || {}) ? ', and it is still blocked.' : '.')); }); }
   // New devices the hub has blocked: one card on the home page, however many there are, and it stays until each has been allowed (with the
   // PIN) or dismissed (it stays blocked). Answered on one screen, it goes from all of them.
   var newAt = 0, newBusy = {}, newKey = '', heldSeen = null;
@@ -3284,7 +3294,7 @@
       else noticeCard({ key: 'newdev', icon: '<path d="' + ICONS.internet + '"/>', title: 'New device blocked', sub: 'Your Wi-Fi', text: c.name + maybeWho(c), hint: 'Tap to allow or dismiss it', tap: function (card) { card.gone(); go('home'); } });
     });
     if (newAt >= n) newAt = 0;
-    var c = list[newAt], key = n && state.page === 'home' ? [n, newAt, c.mac, c.name, c.maker, maybeWho(c)].join('|') : '';
+    var c = list[newAt], key = n && state.page === 'home' ? [n, newAt, c.mac, c.name, c.maker, maybeWho(c)].concat(whoFor(c).map(function (x) { return x.mac + x.name; })).join('|') : '';
     if (key === newKey) return;
     newKey = key;
     el.className = 'newdev' + (key ? '' : ' hidden');
@@ -3293,7 +3303,8 @@
     el.innerHTML = cardFx('newdev') + '<div class="nd-top"><span class="nt-ic"><svg viewBox="0 0 24 24"><path d="' + ICONS.internet + '"/></svg></span><div class="nd-txt"><small>' + (n > 1 ? n + ' new devices blocked' : 'New device blocked') + '</small><b>' + esc(c.name) + '</b>' +
       '<span>' + esc(maybeWho(c).slice(2) || c.maker || 'Wants to use your Wi-Fi') + '</span></div>' +
       (n > 1 ? '<div class="nd-nav"><button data-nd="prev" aria-label="Previous">‹</button><i>' + (newAt + 1) + ' of ' + n + '</i><button data-nd="next" aria-label="Next">›</button></div>' : '') + '</div>' +
-      '<div class="nd-btns">' + (n > 1 ? '<button class="btn" data-nd="all">Dismiss all</button>' : '') + '<button class="btn" data-nd="no">Dismiss</button><button class="btn primary" data-nd="yes">Allow</button></div>';
+      '<div class="nd-btns">' + (n > 1 ? '<button class="btn" data-nd="all">Dismiss all</button>' : '') + '<button class="btn" data-nd="no">Dismiss</button><button class="btn primary" data-nd="yes">Allow</button></div>' +
+      (function (who) { return who.length ? '<div class="nd-btns nd-who">' + who.map(function (x) { return '<button class="btn" data-nd="same" data-was="' + esc(x.mac) + '">It\'s ' + esc(x.name) + '</button>'; }).join('') + '</div>' : ''; })(whoFor(c));
     el.setAttribute('data-mac', c.mac);
   }
   $('newDev').addEventListener('click', function (e) {
@@ -3302,6 +3313,10 @@
     var k = b.getAttribute('data-nd'), list = newOnes(), n = list.length, mac = $('newDev').getAttribute('data-mac');
     if (k === 'next' || k === 'prev') { newAt = (newAt + (k === 'next' ? 1 : n - 1)) % Math.max(1, n); return heldCards(); }
     var c = list.filter(function (x) { return x.mac === mac; })[0]; if (!c) return heldCards();
+    if (k === 'same') {
+      b.disabled = true;
+      return isSame(c, b.getAttribute('data-was'), b.textContent.replace(/^It's /, '')).then(function () { newBusy[mac] = 1; heldCards(); setTimeout(function () { delete newBusy[mac]; heldCards(); }, 90000); }, function () { newKey = ''; heldCards(); });
+    }
     if (k === 'yes') {
       // It stays up while the PIN is typed, and if the PIN isn't given.
       b.disabled = true; b.textContent = 'Allowing…';
@@ -3403,6 +3418,8 @@
     var el = document.createElement('div'); el.id = 'netInfo'; el.className = 'netinfo-bg';
     el.innerHTML = '<div class="netinfo"><h3>' + esc(c.name) + '</h3>' + rows.map(function (x) { return '<div class="nrow"><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b></div>'; }).join('') +
       '<label class="block">Rename<span style="display:flex;gap:8px"><input id="netInfoName" value="' + esc(c.name) + '" style="flex:1;padding:10px;font-size:18px"><button class="btn primary" data-ni-rename>Save</button></span></label>' +
+      ((c.private || c.isNew) && /^(phone|tablet|computer|generic)$/.test(c.type || 'generic') && couldBe(c).length ? '<label class="block">Same phone with a new address?<span style="display:flex;gap:8px"><select id="netInfoSame" style="flex:1;min-width:0"><option value="">Pick which one it is</option>' +
+        couldBe(c).map(function (x) { return '<option value="' + esc(x.mac) + '">' + esc(x.name) + (x.connected ? ' (online now)' : isBlocked(x) ? ' (blocked)' : '') + '</option>'; }).join('') + '</select><button class="btn primary" data-ni-same>Save</button></span></label>' : '') +
       '<label class="block">Group (blocked together)<select id="netInfoGroup">' + (many.length > 1 ? '<option value="?" selected>In ' + esc(grp) + '</option>' : '') + '<option value="">No group</option>' +
         groups.map(function (g) { return '<option value="' + esc(g.id) + '"' + (many.length === 1 && many[0] === g ? ' selected' : '') + '>' + esc(g.name) + '</option>'; }).join('') + '<option value="+">+ New group…</option></select></label>' +
       '<div id="netInfoNew" class="hidden" style="display:flex;gap:8px;margin-top:8px"><input id="netInfoNewName" placeholder="Name of the new group" autocomplete="off" style="flex:1;min-width:0;padding:10px;font-size:18px"><button class="btn primary" data-ni-newgroup>Add</button></div>' +
@@ -3419,6 +3436,11 @@
       if (e.target.closest('[data-ni-newgroup]')) {
         var gn = $('netInfoNewName').value.trim();
         return gn ? moveTo({ newName: gn }, gn) : toast('Type a name for the group', true);
+      }
+      if (e.target.closest('[data-ni-same]')) {
+        var sm = $('netInfoSame'), sb = e.target.closest('button'); if (!sm.value) return toast('Pick which one it is first', true);
+        sb.disabled = true;
+        return isSame(c, sm.value, sm.options[sm.selectedIndex].text.replace(/ \((online now|blocked)\)$/, '')).then(redraw, function () { sb.disabled = false; });
       }
       if (e.target.closest('[data-ni-rename]')) {
         var nn = (document.getElementById('netInfoName').value || '').trim();
