@@ -1330,6 +1330,20 @@
       '<div class="row"><button class="btn primary" data-make-home>Make it the home screen</button></div>';
   }
   function appVolume() { try { return onTablet() && window.HubApp && HubApp.setVolume ? HubApp : null; } catch (e) { return null; } }
+  // Music has its own slider. A tablet has one loudness for everything it plays, so the music slider sets that one, and the hub plays its own sounds
+  // softer when the music is louder than "Everything" (public/playing.js: levels). all: "Everything"; at: what the tablet was at when last looked.
+  var VOL = null;
+  function volKeep() { try { localStorage.setItem('hubVol', JSON.stringify(VOL)); } catch (e) {} if (window.NovaLive) NovaLive.volume(loud('nova')); }
+  function volNow() {
+    var a = appVolume(); if (!a || !window.HubPlaying) return null;
+    if (!VOL) try { VOL = JSON.parse(localStorage.getItem('hubVol') || 'null'); } catch (e) {}
+    var was = JSON.stringify(VOL); VOL = HubPlaying.levels(VOL, a.volume());
+    if (JSON.stringify(VOL) !== was) volKeep();
+    return VOL;
+  }
+  function musicSet(v) { var a = appVolume(); if (!a || !volNow()) return; a.setVolume(v); VOL.at = a.volume(); volKeep(); }
+  function hubShare() { var l = volNow(); return l ? HubPlaying.share(l) : 1; }
+  function musicShow() { var l = volNow(), r = $('volMusic'); if (!l || !r) return; r.value = l.at; r.style.setProperty('--p', l.at + '%'); r.parentNode.querySelector('b').textContent = l.at ? l.at + '%' : 'Off'; }
   function volShow(v) {
     $('volRange').value = v; $('volRange').style.setProperty('--p', v + '%'); $('volNum').textContent = v + '%'; $('volRange').disabled = false;
     $('volMute').textContent = v ? 'Mute' : 'Unmute'; $('volSay').textContent = '';
@@ -1342,20 +1356,23 @@
   }
   function volSet(v) {
     v = Math.max(0, Math.min(100, Math.round(v))); volShow(v); volStay();
-    var a = appVolume(); if (a) return a.setVolume(v);
+    var a = appVolume(), l = volNow();
+    if (l) { a.setVolume(HubPlaying.everything(l, v)); l.all = v; l.at = a.volume(); volKeep(); return musicShow(); }
+    if (a) return a.setVolume(v);
     clearTimeout(volTimer); volTimer = setTimeout(function () { volSend(v); }, 150);
   }
   function volClose() { clearTimeout(volHide); if ($('volPop')) $('volPop').remove(); }
   function volStay() { clearTimeout(volHide); volHide = setTimeout(volClose, 20000); }
   // Each kind of sound has its own loudness, on top of the tablet's. Letting go of a slider plays that sound, so you hear what you chose.
   var SOUNDS = [['bell', 'Doorbell'], ['timer', 'Timers and alarms'], ['message', 'Messages and pop-ups'], ['nova', 'Nova\'s voice']];
-  function loud(k) {
+  function loud(k) { return ownLoud(k) * hubShare(); }
+  function ownLoud(k) {
     var s = state.settings || {}, v = k === 'bell' ? (s.chimeVolume != null ? s.chimeVolume : 0.8) : k === 'nova' ? (state.voice || {}).volume : (s.volumes || {})[k];
     return v == null || isNaN(v) ? 1 : Number(v);
   }
   function soundRows() {
-    return SOUNDS.map(function (x) {
-      var v = Math.round(loud(x[0]) * 100);
+    return (volNow() ? '<label class="vol-kind"><span>Music and videos</span><b></b><input id="volMusic" type="range" min="0" max="100" step="1" aria-label="Music volume"></label>' : '') + SOUNDS.map(function (x) {
+      var v = Math.round(ownLoud(x[0]) * 100);
       return '<label class="vol-kind"><span>' + esc(x[0] === 'nova' ? wakeName() + '\'s voice' : x[1]) + '</span><b>' + (v ? v + '%' : 'Off') + '</b><input type="range" min="0" max="100" step="5" style="--p:' + v + '%" value="' + v + '" data-loud="' + x[0] + '"></label>';
     }).join('');
   }
@@ -1372,7 +1389,7 @@
   document.addEventListener('change', function (e) {
     var k = e.target.getAttribute && e.target.getAttribute('data-loud'); if (!k) return;
     var v = Number(e.target.value) / 100, b = {}; b[k] = v;
-    if (k === 'bell') state.settings.chimeVolume = v; else if (k === 'nova') { if (state.voice) state.voice.volume = v; if (window.NovaLive) NovaLive.volume(v); }
+    if (k === 'bell') state.settings.chimeVolume = v; else if (k === 'nova') { if (state.voice) state.voice.volume = v; if (window.NovaLive) NovaLive.volume(loud('nova')); }
     else (state.settings.volumes = state.settings.volumes || {})[k] = v;
     api('POST', '/api/volumes', b).then(function () { loudSample(k); }, fail);
   });
@@ -1384,13 +1401,14 @@
       '<button class="btn" id="volMute">Mute</button><div id="volSay" class="sub"></div><div class="vol-kinds">' + soundRows() + '</div>';
     document.body.appendChild(d); volStay();
     $('volRange').addEventListener('input', function () { volSet(Number(this.value)); });
+    if ($('volMusic')) { musicShow(); $('volMusic').addEventListener('input', function () { musicSet(Number(this.value)); musicShow(); volStay(); if (window.HubPlaying) HubPlaying.draw(); }); }
     d.addEventListener('click', function (e) {
       volStay();
       var b = e.target.closest('button'); if (!b || $('volRange').disabled) return;
       var now = Number($('volRange').value);
       if (b.id === 'volMute') { if (now) { volBefore = now; volSet(0); } else volSet(volBefore); } else volSet(now + Number(b.getAttribute('data-vol')));
     });
-    var a = appVolume(); if (a) return volShow(a.volume());
+    var a = appVolume(), l = volNow(); if (a) return volShow(l ? l.all : a.volume());
     api('GET', '/api/tablet/volume').then(function (r) { if ($('volPop')) volShow(r.level); }, function (e) { if ($('volPop')) volFail(e); });
   });
   document.addEventListener('click', function (e) { if ($('volPop') && !e.target.closest('#volPop,#volBtn')) volClose(); });
@@ -1537,14 +1555,14 @@
   function browserSpeak(text) {
     try {
       if (window.fully && window.fully.textToSpeech) return window.fully.textToSpeech(text);
-      if (window.HubApp && HubApp.say) return HubApp.say(text, state.voice && state.voice.volume != null ? state.voice.volume : 1);
+      if (window.HubApp && HubApp.say) return HubApp.say(text, loud('nova'));
       if (window.speechSynthesis) {
         window.speechSynthesis.cancel();
         var u = new SpeechSynthesisUtterance(text); u.rate = 0.95;
         // The nicest voice the tablet has: from this part of the world, and an online one if there is one.
         var vs = window.speechSynthesis.getVoices().filter(function (v) { return /^en/i.test(v.lang); }), mark = function (v) { return (/NZ/i.test(v.lang) ? 4 : /AU/i.test(v.lang) ? 3 : /GB/i.test(v.lang) ? 2 : 0) + (v.localService === false || /network|natural|online/i.test(v.name) ? 5 : 0); };
         vs.sort(function (a, b) { return mark(b) - mark(a); }); if (vs[0]) { u.voice = vs[0]; u.lang = vs[0].lang; }
-        if (state.voice && state.voice.volume != null) u.volume = state.voice.volume;
+        u.volume = Math.min(1, loud('nova'));
         window.speechSynthesis.speak(u);
       }
     } catch (e) {}
@@ -1590,7 +1608,7 @@
         })
         .then(function (b) {
           var a = new Audio(URL.createObjectURL(b));
-          a.volume = state.voice.volume != null ? Math.min(1, state.voice.volume) : 1;
+          a.volume = Math.min(1, loud('nova'));
           speakAudio = a;
           // Deaf until she has really finished, plus a moment for the room to go quiet: she says her own name, and must not wake herself.
           var hush = function () { if (window.HubVoice && isFinite(a.duration)) HubVoice.muteFor((a.duration - a.currentTime) * 1000 + 1200); };
@@ -1811,6 +1829,7 @@
         if (!liveOn() && HubVoice.note) HubVoice.note('live voice not used: ' + (!(state.assistant && state.assistant.geminiKey) ? 'no Gemini key' : state.assistant.liveVoice === false ? 'switched off in Settings' : (window.NovaLive && NovaLive.why()) || 'not available'));
         if (!liveOn() || NovaLive.active()) return;
         // Natural live conversation with Gemini; if it can't start, the older listen-then-answer path carries on.
+        NovaLive.volume(loud('nova'));
         var started = NovaLive.begin({
           before: w && w.before,
           onReady: function () { pill('listen', 'Listening…', 12000); },
@@ -4552,7 +4571,7 @@
     ['touchstart', 'touchmove', 'touchend'].forEach(function (n) { c.addEventListener(n, function (e) { e.stopPropagation(); }, { passive: true }); }); // the page underneath must not swipe too
     box.insertBefore(c, box.firstChild);
     while (box.children.length > 3) box.lastChild.remove();
-    c.stay(CARD_MS);
+    c.stay(o.ms || CARD_MS);
     if (!o.quiet) try { chirp('message'); } catch (e) {}
     return c;
   }
@@ -4583,7 +4602,7 @@
   function mailBanner(list) {
     if (!list || !list.length) return;
     var f = list[0];
-    noticeCard({ key: 'mail', icon: '<path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"/>',
+    noticeCard({ key: 'mail', ms: 2 * CARD_MS, icon: '<path d="M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4-8 5-8-5V6l8 5 8-5v2z"/>',
       title: f.from || 'New email', sub: f.count > 1 ? f.count + ' new emails' : 'New email', text: f.subject, hint: 'Tap to read',
       tap: function (c) { c.gone(); tfPick = null; hideTimers((state.timers || []).map(function (t) { return t.id; })); renderTimers(); openMail(f.id); } }); // a full-screen timer would cover the email
   }
@@ -6003,7 +6022,7 @@
   // Bridge for media.js (Spotify and YouTube)
   window.HubUI = {
     $: $, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
-    act: act, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, noticeCard: noticeCard, homeLists: renderNotes, COLORS: COLORS,
+    act: act, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, noticeCard: noticeCard, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
     addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },
     mediaSettings: function (o) { MEDIA_SET = o; }, openSettings: openSettings,
     on: function (name, fn) { (window.__hubOn = window.__hubOn || []).push([name, fn]); if (window.__hubEs) on(window.__hubEs, name, fn); },

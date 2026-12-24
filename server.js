@@ -1571,13 +1571,15 @@ server.listen(PORT, HOST, async () => {
     if (looking || scanState.running || !clients.size) return;
     looking = true;
     try {
-      for (const d of registry.list()) {
-        const s = d.state || {};
-        if (!/^(chromecast|sonos|lgtv)$/.test(d.adapter) || d.online === false || d.needs || (d.kind === 'tv' && !s.on && !s.playing && !s.paused)) continue;
-        await registry.refresh(d).catch(() => {});
-      }
+      const list = registry.list().filter((d) => { const s = d.state || {}; return /^(chromecast|sonos|lgtv)$/.test(d.adapter) && d.online !== false && !d.needs && (d.kind !== 'tv' || s.on || s.playing || s.paused); });
+      await Promise.all([0, 1, 2].map(async () => { while (list.length) await registry.refresh(list.shift()).catch(() => {}); })); // one that doesn't answer mustn't hold up the rest
     } finally { looking = false; }
   }, 8000).unref();
+  // A speaker that plays is asked more often, so its card goes right after the music stops.
+  setInterval(() => {
+    if (scanState.running || !clients.size) return;
+    for (const d of registry.list()) if (/^(chromecast|sonos)$/.test(d.adapter) && d.kind === 'speaker' && d.online !== false && !d.needs && (d.state || {}).playing) registry.refresh(d).catch(() => {});
+  }, 3000).unref();
 });
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
