@@ -143,6 +143,8 @@ public class MainActivity extends Activity {
             }
             // Nova is listening or answering: Android turns the music of other apps down, and up again afterwards.
             @android.webkit.JavascriptInterface public void dimMusic(boolean on) { runOnUiThread(() -> dim1(on)); }
+            // The pause button did nothing: take the sound over for a moment, as a new player would. Whatever was playing stops, and stays stopped.
+            @android.webkit.JavascriptInterface public void hushMusic() { runOnUiThread(() -> hush1()); }
             @android.webkit.JavascriptInterface public void openNoticeAccess() {
                 try { startActivity(new android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } catch (Exception ignored) { }
             }
@@ -243,6 +245,15 @@ public class MainActivity extends Activity {
                 .setOnAudioFocusChangeListener(c -> { }).build();
             if (a.requestAudioFocus(r) == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED) dim = r;
         } else if (dim != null) { a.abandonAudioFocusRequest(dim); dim = null; }
+    }
+    private void hush1() {
+        if (Build.VERSION.SDK_INT < 26) return;
+        android.media.AudioManager a = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+        android.media.AudioFocusRequest r = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(new android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA).setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            .setOnAudioFocusChangeListener(c -> { }).build();
+        a.requestAudioFocus(r);
+        handler.postDelayed(() -> a.abandonAudioFocusRequest(r), 800);
     }
     private boolean sound() { return ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).isMusicActive(); }
     private String music1() {
