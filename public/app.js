@@ -1858,6 +1858,7 @@
           onDone: function (t) { toast(t); },
           onPin: voicePin,
           onPage: openPage,
+          onDevices: function (ids) { if (window.HubCard) HubCard.show(ids); },
           onEnd: function () { pill(null); },
           onFail: function (why, words) { if (words) { wokeHeard(words); return voiceCommand(words); } if (window.HubVoice && HubVoice.listenNow) HubVoice.listenNow(true); }, // no need to repeat what was already said
         });
@@ -2022,13 +2023,13 @@
     var v = Math.max(1, Math.round(from.reduce(function (a, d) { return a + (d.state.brightness || 50); }, 0) / from.length));
     return dimHtml('data-lq-dim="' + esc(key) + '" aria-label="Brightness"', v, on.length ? (unlike(on) ? span(on) : v + '%') : devs.some(isOn) ? '' : 'Off');
   }
-  // A widget with lights of several makes: a slider for each make, as they are often at different levels.
+  // A widget with lights of several makes: a slider with its own On and Off for each make, as they are often at different levels. Anything else in it (a plug, a TV) gets its On and Off too.
   var MAKES = { tapo: 'Tapo lights', nanoleaf: 'Nanoleaf', tuya: 'Wi-Fi light bars', twinkly: 'Christmas tree' };
-  function makeOf(d) { return d.adapter === 'kasa' ? 'tapo' : d.adapter; } // both are TP-Link
+  function makeOf(d) { return d.kind !== 'light' && !has(d, 'brightness') ? 'one-' + d.id : d.adapter === 'kasa' ? 'tapo' : d.adapter; } // (tapo and kasa are both TP-Link)
   function lqDims(devs) {
-    var by = {}, can = dimmables(devs); can.forEach(function (d) { var m = makeOf(d); (by[m] = by[m] || []).push(d); });
+    var by = {}; devs.forEach(function (d) { var m = makeOf(d); (by[m] = by[m] || []).push(d); });
     var ks = Object.keys(by); if (ks.length < 2) return lqDim('@w', devs);
-    return ks.map(function (k) { var l = by[k]; return '<div class="lq-make"><small>' + esc(l.length > 1 ? MAKES[k] || (l[0].brand || k) + ' lights' : l[0].name) + '</small>' + lqDim('@w:' + k, l) + '</div>'; }).join('');
+    return ks.map(function (k) { var l = by[k], key = '@w:' + k; return '<div class="lq-make"><div class="lq-line"><small>' + esc(l.length > 1 ? MAKES[k] || (l[0].brand || k) + ' lights' : l[0].name) + '</small>' + lqOnOff(key, l) + '</div>' + lqDim(key, l) + '</div>'; }).join('');
   }
   function lqOnOff(key, devs) {
     var n = devs.filter(isOn).length;
@@ -2038,7 +2039,7 @@
     if (lq.held) return; // never redrawn under a finger
     if (lq.w) {
       var devs = widgetDevs(lq.w), n = devs.filter(isOn).length;
-      $('wPop').innerHTML = '<div class="lq-top"><b>' + esc(lq.w.name) + '</b><span>' + (devs.length > 1 ? n + ' of ' + devs.length + ' on' : n ? 'On' : 'Off') + '</span></div>' + lqDims(devs) + lqOnOff('@w', devs);
+      $('wPop').innerHTML = '<div class="lq-top"><b>' + esc(lq.w.name) + '</b><span>' + (devs.length > 1 ? n + ' of ' + devs.length + ' on' : n ? 'On' : 'Off') + '</span></div>' + lqDims(devs) + (devs.some(function (d) { return makeOf(d) !== makeOf(devs[0]); }) ? '<div class="lq-every">All together</div>' : '') + lqOnOff('@w', devs);
     }
     if (!$('lights').classList.contains('hidden')) {
       var all = allLights(), rooms = roomList().filter(function (r) { return r.id !== '*' && r.id !== 'net'; }).map(function (r) { return [r.name, r.devs.filter(function (d) { return all.indexOf(d) >= 0; })]; });
@@ -5035,10 +5036,19 @@
   // An internet group's widget: blocked or not (null = the group is gone).
   function wBlocked(w) { var d = widgetDevs(w)[0]; return d ? !!(d.state && d.state.on === false) : null; }
   function inetGroups() { return Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.kind === 'internet' && !d.hidden; }); }
-  function widgetOn(w) { return w.tap === 'devices' && widgetDevs(w).some(isOn); }
+  function widgetOn(w) { return (w.tap === 'devices' || w.tap === 'heat') && widgetDevs(w).some(isOn); }
+  function heatPumps() { return visibleDevices().filter(function (d) { return d.kind === 'climate' && !d.needs; }); }
+  // The one its widget is about: the one that's on (of several), and what to say: the temperature it's set to, or Off and how warm it is inside.
+  function heatNow(w) {
+    var l = widgetDevs(w).filter(function (d) { return d.kind === 'climate'; }), d = l.filter(isOn)[0] || l[0], s = (d && d.state) || {}, m = (((d && d.info && d.info.modes) || {})[s.mode] || {}).name || s.modeName || '';
+    if (!d) return { big: '–', small: 'Pick a heat pump' };
+    var room = s.roomTemperature != null ? Math.round(s.roomTemperature) + '° inside' : '';
+    if (d.online === false) return { big: '–', small: 'Not answering' };
+    return isOn(d) ? { big: s.targetTemperature != null ? s.targetTemperature + '°' : 'On', small: m || room, mode: s.mode } : { big: 'Off', small: room };
+  }
   var wDrag = null, wPress = false;
   var W_COLORS = ['#2a1450', '#0f2a5c', '#0b4a4a', '#14502a', '#5a1620', '#6b3a0a', '#5a1450', '#2b2b30', '#000000', '#ffffff'];
-  var W_TYPES = [['devices', 'Devices on / off'], ['internet', 'Internet group: block / unblock'], ['scene', 'Scene'], ['app', 'Open an app'], ['page', 'Go to a page'], ['calendar', 'Calendar: coming up'], ['weather', 'Weather'], ['clock', 'Clock'], ['shopping', 'Shopping list'], ['mail', 'Email unread']];
+  var W_TYPES = [['devices', 'Devices on / off'], ['heat', 'Heat pump: temperature dial'], ['internet', 'Internet group: block / unblock'], ['scene', 'Scene'], ['app', 'Open an app'], ['page', 'Go to a page'], ['calendar', 'Calendar: coming up'], ['weather', 'Weather'], ['clock', 'Clock'], ['shopping', 'Shopping list'], ['mail', 'Email unread']];
   var INFO = { calendar: 1, weather: 1, clock: 1, shopping: 1, mail: 1 };
   function wStyle(w) { var st = w.style || {}; return { bg: st.bg || '#2a1450', opacity: st.opacity == null ? 1 : st.opacity, text: st.text || 'm', label: st.label !== false, icon: st.icon !== false, glow: st.glow !== false, round: st.round || 'md' }; }
   function wColors(st, on) {
@@ -5079,10 +5089,13 @@
     var st = wStyle(w), on = widgetOn(w), c = wColors(st, on), devs = widgetDevs(w), n = devs.filter(isOn).length;
     var sub = w.tap === 'devices' ? (devs.length ? (on ? (devs.length > 1 ? n + ' of ' + devs.length + ' on' : 'On') : 'Off') : 'No devices') : '';
     if (w.tap === 'internet') { var bl = wBlocked(w); sub = bl == null ? 'Pick a group' : bl ? 'Blocked' : 'Internet on'; if (bl) c = { bg: '#a01d2e', fg: '#fff', edge: '#ff9aa5', glow: 'rgba(255,80,100,.6)' }; }
+    var ht = w.tap === 'heat' ? heatNow(w) : null; // warm when it heats, blue when it cools (unless a colour was picked)
+    if (ht && st.bg === '#2a1450') c = ht.mode === 'heat' ? { bg: 'rgba(196,84,28,' + st.opacity + ')', fg: '#fff', edge: '#ffc19a', glow: 'rgba(255,140,70,.6)' } : ht.mode === 'cool' ? { bg: 'rgba(28,110,190,' + st.opacity + ')', fg: '#fff', edge: '#a8d8ff', glow: 'rgba(90,180,255,.6)' } : c;
     var sty = 'background:' + c.bg + ';color:' + c.fg + ';border-color:' + (on ? '#fff' : c.edge) + ';box-shadow:' + (st.glow ? '0 0 ' + (on ? '18px 4px ' : '14px 2px ') + c.glow : 'none') + ';font-size:' + (st.text === 's' ? 12 : st.text === 'l' ? 17 : 14.5) + 'px;border-radius:' + (st.round === 'sq' ? '6px' : st.round === 'full' ? '34px' : st.round === 'leaf' ? '44px 10px' : '22px');
     if (shp) sty = 'color:' + c.fg + ';font-size:' + (st.text === 's' ? 12 : st.text === 'l' ? 17 : 14.5) + 'px';
-    var h = '<div class="wdg ' + (w.size === 'm' && !preview && window.innerWidth <= 900 ? 's' : w.size) + (on ? ' on' : '') + (shp ? ' shp sh-' + shp : '') + '"' + (preview ? '' : ' data-wid="' + esc(w.id) + '" role="button" tabindex="0"') + ' style="' + sty + '">' + (shp ? ART.outline(shp, c.bg, on ? '#fff' : c.edge, st.glow ? c.glow : '') : '');
-    h += INFO[w.tap] ? '<div class="wtop">' + (st.icon ? '<span class="wi">' + wIcon(w.icon) + '</span>' : '') + (st.label ? '<span class="wn">' + esc(w.name) + '</span>' : '') + '</div><div class="wbody">' + wInfoBody(w, st) + '</div>'
+    var h = '<div class="wdg ' + (w.size === 'm' && !preview && window.innerWidth <= 900 ? 's' : w.size) + (on ? ' on' : '') + (shp ? ' shp sh-' + shp : '') + (w.tap === 'heat' ? ' ht' : '') + '"' + (preview ? '' : ' data-wid="' + esc(w.id) + '" role="button" tabindex="0"') + ' style="' + sty + '">' + (shp ? ART.outline(shp, c.bg, on ? '#fff' : c.edge, st.glow ? c.glow : '') : '');
+    h += ht ? (st.icon ? '<div class="wi">' + wIcon(w.icon) + '</div>' : '') + '<div class="wheat">' + (st.label && w.size !== 's' ? '<div class="wn">' + esc(w.name) + '</div>' : '') + '<b>' + esc(ht.big) + '</b><i>' + esc(ht.small) + '</i></div>'
+      : INFO[w.tap] ? '<div class="wtop">' + (st.icon ? '<span class="wi">' + wIcon(w.icon) + '</span>' : '') + (st.label ? '<span class="wn">' + esc(w.name) + '</span>' : '') + '</div><div class="wbody">' + wInfoBody(w, st) + '</div>'
       : (st.icon ? '<div class="wi">' + wIcon(w.icon) + '</div>' : '<div></div>') + '<div>' + (st.label ? '<div class="wn">' + esc(w.name) + '</div>' : '') + (sub ? '<div class="ws">' + esc(sub) + '</div>' : '') + '</div>';
     if (w.size === 'l' && !shp && w.tap === 'devices' && devs.length) h += '<div class="wrows">' + devs.slice(0, 6).map(function (d) { return '<button class="wrow' + (isOn(d) ? ' on' : '') + '"' + (preview ? '' : ' data-wdev="' + esc(d.id) + '"') + '><span>' + esc(d.name) + '</span><i>' + (isOn(d) ? 'On' : 'Off') + '</i></button>'; }).join('') + '</div>';
     return h + '</div>';
@@ -5165,6 +5178,10 @@
     if (INFO[w.tap]) { var pg = { calendar: 'calendar', shopping: 'shopping', mail: 'mail' }[w.tap]; if (pg) go(pg); return; }
     if (w.tap === 'app') return void window.HubApps.run(w.app); // the same as its tile in the apps you swipe up for
     if (w.tap === 'internet') return runInternet(w, node);
+    if (w.tap === 'heat') { // its dial, with On and Off; the one that's on first
+      var hp = widgetDevs(w).filter(function (d) { return d.kind === 'climate'; }).sort(function (a, b) { return isOn(b) - isOn(a); });
+      return hp.length ? HubCard.show(hp.map(function (d) { return d.id; }), node) : toast('Pick a heat pump for this widget in Settings → Widgets.', true);
+    }
     var devs = widgetDevs(w); if (!devs.length) return;
     if ((w.mode || 'toggle') === 'toggle' && dimmables(devs).length) return popOpen(w, node); // lights: dim, on and off, right beside it
     var want = w.mode === 'on' ? true : w.mode === 'off' ? false : !devs.some(isOn);
@@ -5261,12 +5278,12 @@
       var has = function (t, id) { return list.some(function (w) { return w.tap === t && (t === 'scene' ? w.scene === id : w.devices[0] === id); }); };
       var quick = function (t, items, none) {
         var left = items.filter(function (x) { return !has(t, x.id); });
-        return '<div class="sub" style="margin-top:10px">' + (t === 'scene' ? 'Scenes' : 'Internet groups (block / unblock)') + '</div>' + (left.length ? '<div class="row">' + left.map(function (x) { return '<button class="btn" data-w-quick="' + t + '" data-id="' + esc(x.id) + '" data-name="' + esc(x.name) + '">+ ' + esc(x.name) + '</button>'; }).join('') + '</div>' : '<div class="muted">' + (items.length ? 'All of them are on the home screen.' : none) + '</div>');
+        return '<div class="sub" style="margin-top:10px">' + (t === 'scene' ? 'Scenes' : t === 'heat' ? 'Heat pump (temperature dial)' : 'Internet groups (block / unblock)') + '</div>' + (left.length ? '<div class="row">' + left.map(function (x) { return '<button class="btn" data-w-quick="' + t + '" data-id="' + esc(x.id) + '" data-name="' + esc(x.name) + '">+ ' + esc(x.name) + '</button>'; }).join('') + '</div>' : '<div class="muted">' + (items.length ? 'All of them are on the home screen.' : none) + '</div>');
       };
-      var more = quick('internet', inetGroups(), 'No internet groups yet: make one in Kids\' internet.') + (inetGroups().length && !(state.security && state.security.pin) ? '<div class="sub warn">No PIN is set, so anyone can unblock. Set one in Kids\' internet.</div>' : '') +
+      var more = (heatPumps().length ? quick('heat', heatPumps(), '') : '') + quick('internet', inetGroups(), 'No internet groups yet: make one in Kids\' internet.') + (inetGroups().length && !(state.security && state.security.pin) ? '<div class="sub warn">No PIN is set, so anyone can unblock. Set one in Kids\' internet.</div>' : '') +
         quick('scene', (state.automation && state.automation.scenes) || [], 'No scenes yet: make one in Settings → Scenes and schedules.');
       return h + '<div class="row"><button class="btn primary" data-w-new>+ Create widget</button>' + (list.some(function (w) { return w.pos; }) ? ' <button class="btn" data-w-tidy>Put them back in rows</button>' : '') + '</div>' +
-        (list.length ? '<div class="sub">To move one: on the home screen, hold your finger on it for half a second, then drag it anywhere and let go.</div>' : '') + how('wquick', 'One-tap widgets for scenes and internet groups', more);
+        (list.length ? '<div class="sub">To move one: on the home screen, hold your finger on it for half a second, then drag it anywhere and let go.</div>' : '') + how('wquick', 'One-tap widgets for the heat pump, scenes and internet groups', more);
     }
     var devs = visibleDevices().sort(function (a, b) { return a.name.localeCompare(b.name); });
     h += '<h3>' + (e._new ? 'New widget' : 'Edit widget') + '</h3>';
@@ -5289,6 +5306,8 @@
       h += '<div class="sub">Devices in this widget</div><div class="dev-pick">' + (devs.length ? devs.map(function (d) {
         return '<label class="check-inline"><input type="checkbox" data-w-dev="' + esc(d.id) + '"' + (e.devices.indexOf(d.id) >= 0 ? ' checked' : '') + '> ' + esc(d.name) + '</label>';
       }).join('') : '<div class="muted">No devices found yet.</div>') + '</div>';
+    } else if (e.tap === 'heat') {
+      h += '<div class="sub">Tapping it opens the dial, with On and Off.</div><div class="dev-pick">' + (heatPumps().map(function (d) { return '<label class="check-inline"><input type="checkbox" data-w-dev="' + esc(d.id) + '"' + (e.devices.indexOf(d.id) >= 0 ? ' checked' : '') + '> ' + esc(d.name) + '</label>'; }).join('') || '<div class="muted">No heat pump found yet.</div>') + '</div>';
     } else if (e.tap === 'internet') {
       var ig = inetGroups();
       h += '<label class="block">Group<select id="wInet">' + (ig.length ? ig.map(function (x) { return opt(x.id, x.name, e.devices[0] || ig[0].id); }).join('') : '<option value="">No groups yet (make one in Kids\' internet)</option>') + '</select></label>' +
@@ -5308,6 +5327,7 @@
     if (w.tap === 'scene') { var s = ((state.automation && state.automation.scenes) || []).filter(function (x) { return x.id === w.scene; })[0]; return 'runs ' + (s ? s.name : 'a scene'); }
     if (INFO[w.tap]) return (W_TYPES.filter(function (t) { return t[0] === w.tap; })[0] || [0, w.tap])[1];
     if (w.tap === 'internet') return 'blocks / unblocks ' + ((widgetDevs(w)[0] || {}).name || 'a group that is gone');
+    if (w.tap === 'heat') return 'opens the dial of ' + (widgetDevs(w).map(function (d) { return d.name; }).join(' and ') || 'a heat pump that is gone');
     if (w.tap === 'app') return 'opens ' + w.app;
     if (w.tap === 'page') return 'opens ' + w.page;
     return (w.mode === 'toggle' ? 'toggles ' : w.mode === 'on' ? 'turns on ' : 'turns off ') + w.devices.length + ' device' + (w.devices.length === 1 ? '' : 's');
@@ -5330,7 +5350,7 @@
     var v, e = state.wEdit, list = (state.settings.widgets || []).slice();
     if (b.hasAttribute('data-w-tidy')) return saveWidgets(list.map(function (x) { var o = Object.assign({}, x); delete o.pos; return o; }), 'Widgets are back in rows').then(renderSettings);
     if ((v = b.getAttribute('data-w-quick'))) {
-      var nw = Object.assign(newWidget(), { name: b.getAttribute('data-name').slice(0, 30), icon: v === 'scene' ? '🎬' : '🌐', tap: v }); delete nw._new;
+      var nw = Object.assign(newWidget(), { name: b.getAttribute('data-name').slice(0, 30), icon: v === 'scene' ? '🎬' : v === 'heat' ? 'i:heatpump' : '🌐', tap: v }); delete nw._new; if (v === 'heat') nw.size = 's';
       if (v === 'scene') nw.scene = b.getAttribute('data-id'); else { nw.devices = [b.getAttribute('data-id')]; }
       return saveWidgets(list.concat([nw]), nw.name + ' is on the home screen.').then(renderSettings);
     }
@@ -5347,6 +5367,7 @@
       wSync();
       if (!e.name.trim()) return toast('Give the widget a name', true);
       if (e.tap === 'devices' && !e.devices.length) return toast('Tick at least one device', true);
+      if (e.tap === 'heat' && !e.devices.length) return toast('Tick the heat pump', true);
       if (e.tap === 'internet' && !e.devices.length) return toast('Make an internet group first', true);
       if (e.tap === 'scene' && !e.scene) return toast('Pick a scene', true);
       var out = JSON.parse(JSON.stringify(e)); delete out._new; delete out._own;
@@ -5364,7 +5385,7 @@
     if (/^w(Name|Opacity)$/.test(ev.target.id)) wPreview();
   });
   $('setBody').addEventListener('change', function (ev) {
-    if (ev.target.id === 'wTap' && state.wEdit) { wSync(); state.wEdit.tap = ev.target.value; if (ev.target.value === 'internet' || state.wEdit.devices.some(function (x) { return (state.devices[x] || {}).kind === 'internet'; })) state.wEdit.devices = []; renderSettings(); }
+    if (ev.target.id === 'wTap' && state.wEdit) { wSync(); state.wEdit.tap = ev.target.value; if (ev.target.value === 'internet' || state.wEdit.devices.some(function (x) { return (state.devices[x] || {}).kind === 'internet'; })) state.wEdit.devices = []; if (ev.target.value === 'heat') { state.wEdit.devices = heatPumps().map(function (d) { return d.id; }); if (!state.wEdit._own) state.wEdit.icon = 'i:heatpump'; } renderSettings(); }
     else if (state.wEdit && /^w(Text|Label|ShowIcon|Glow|Mode)$/.test(ev.target.id)) wPreview();
     if (ev.target.id === 'wBgCustom') renderSettings();
     // A new widget takes the picture of the first light ticked, until another one is picked.

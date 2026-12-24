@@ -945,7 +945,7 @@ body.night .wx-line { stroke: #8b7cff; } body.night .wx-area { fill: #8b7cff; }
 .ncard-sw button { width: 38px; height: 38px; border-radius: 50%; border: 3px solid transparent; }
 .ncard-sw button.sel { border-color: #fff; box-shadow: 0 0 0 2px var(--brand); }
 .ncard-bar { height: 3px; border-radius: 2px; background: var(--line); margin-top: 14px; overflow: hidden; }
-.ncard-bar i { display: block; height: 100%; background: var(--brand); transform-origin: left; animation: ncardBar 10s linear forwards; }
+.ncard-bar i { display: block; height: 100%; background: var(--brand); transform-origin: left; animation: ncardBar var(--idle, 10s) linear forwards; }
 @keyframes ncardBar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 /* ======================================================================
    Redesign: deep navy and violet, glass cards, big room titles, stat chips, dial gauge, device table
@@ -2208,3 +2208,18 @@ label.blk-row { cursor: pointer; } label.blk-row b { color: #fff; font-size: 17p
 @media (max-width: 600px) { .blk-row { flex-wrap: wrap; } .blk-row > div { flex-basis: 100%; } .blk-row select { flex: 1; max-width: none; } }
 .log-up .newdev { z-index: 31; } /* a new phone asking to be let in, over who came and went */
 .blk-row .wl { flex: none; font-size: 15px; opacity: .8; } .blk-row .wl.on { color: #34d399; opacity: 1; }
+
+/* ---------- The heat pump: its small widget, and its card ---------- */
+.wheat b { display: block; font-size: 1.75em; font-weight: 700; line-height: 1; } .wheat i { display: block; font-style: normal; font-size: .85em; opacity: .85; margin-top: 3px; white-space: nowrap; }
+.wdg.s .wheat b { font-size: 1.5em; } .wdg.s .wheat i { font-size: .72em; margin-top: 1px; line-height: 1.1; } .wdg.s.ht:not(.shp) .wi { font-size: 18px; }
+.ncard-head span { font-size: 16px; color: var(--muted); } .ncard-note { text-align: center; padding: 34px 0; color: var(--muted); font-size: 17px; }
+.ndial-wrap.heat .val { stroke: #ff8a3d; } .ndial-wrap.heat .knob { stroke: #ff8a3d; } .ndial-wrap.cool .val { stroke: #3ea6ff; } .ndial-wrap.cool .knob { stroke: #3ea6ff; } .ndial-wrap.off .val { opacity: .35; }
+.ncard .lq-btns { margin: 6px 0 12px; } .ncard .lq-btns button { background: var(--hover); color: var(--ink); } .ncard .lq-btns button.sel { background: linear-gradient(135deg, #8f7fff, #6d5ef0); color: #fff; }
+.ncard.warm { bottom: max(96px, 22vh); max-height: 74vh; } /* clear of Nova while she talks */
+.ncard-turn { display: flex; align-items: center; justify-content: space-between; gap: 6px; } .ncard-turn > button { flex: none; width: 74px; height: 74px; border: 0; border-radius: 50%; background: var(--hover); color: var(--ink); font-size: 34px; font-weight: 600; } .ncard-turn .ndial { width: min(216px, 46vw); margin-bottom: -18px; }
+.ncard-chips.fan { align-items: center; gap: 6px; } .ncard-chips.fan span { font-size: 14px; color: var(--muted); } .ncard-chips.fan button { padding: 8px 12px; font-size: 14px; text-transform: capitalize; }
+/* On and Off for each kind of light in a widget's pop-up */
+.lq-make + .lq-make { margin-top: 14px; } .lq-make .lq-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.lq-make .lq-btns { flex: none; gap: 6px; margin: 0; } .lq-make .lq-btns button { flex: none; width: 58px; height: 42px; border-radius: 13px; font-size: 16px; }
+.lq-every { margin-top: 14px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,.14); font-size: 14px; font-weight: 700; color: #dfe3ff; }
+@media (max-width: 600px) { .ncard-turn > button { width: 58px; height: 58px; font-size: 28px; } }
