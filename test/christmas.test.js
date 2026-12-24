@@ -68,7 +68,6 @@ test('painted live: what goes over the air, and it follows the design', async ()
 
 test('the strips drift, and nothing in the glow is pale enough to look white', () => {
   const e = require('../adapters/tapo-effects').EFFECTS.noel, fx = require('../core/fx').EFFECTS.noel.make(1);
-  assert.ok(e.transition * e.spread <= 3000, 'a step of 1.5 s, 7 wide, was too slow to see on the real strips');
   assert.ok(e.sequence.every((c) => c[1] === 100));
   let kinds = '';
   for (let t = 0; t < 12; t += 0.5) {

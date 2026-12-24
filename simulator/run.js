@@ -314,7 +314,7 @@ function tapo(ip, model, type, info) {
         // Like a real strip: requests in order only, effects only when complete, and a running effect hides a plain colour.
         const n = Number(u.searchParams.get('seq')); if (st.info.lighting_effect && s.seq != null && n <= s.seq) { res.writeHead(400); return res.end(); } s.seq = n;
         if (reqJson.method === 'set_lighting_effect') {
-          const q = reqJson.params, need = ['id', 'name', 'type', 'segments', 'expansion_strategy', 'display_colors', 'duration', 'transition'].concat(q.type === 'random' ? ['hue_range', 'init_states', 'backgrounds'] : ['sequence', 'spread', 'direction', 'repeat_times']);
+          const q = reqJson.params, need = ['id', 'name', 'type', 'segments', 'expansion_strategy', 'display_colors', 'duration', 'transition'].concat(q.type === 'random' ? ['hue_range', 'saturation_range', 'brightness_range', 'init_states'].concat(q.custom ? ['backgrounds'] : []) : ['sequence', 'spread', 'direction', 'repeat_times']);
           if (q.bAdjusted) st.info.lighting_effect.brightness = q.brightness;
           else if (st.refuse && q.enable || need.some((k) => q[k] === undefined)) code = -1008; else st.info.lighting_effect = q;
         }

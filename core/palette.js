@@ -2,7 +2,7 @@
 // The colours a light is showing while it plays an effect, for the room photo (public/app.js): a list of hex colours, or null when
 // they can't be known (the photo then uses the colours that light had when the photo was taken).
 const { hsvToRgb, rgbToHex } = require('./color');
-const tapo = require('../adapters/tapo-effects');
+const tapo = require('../adapters/tapo-effects'), official = require('../adapters/tapo-official');
 
 const HUB = { // core/fx.js
   christmas: ['#ff0000', '#00c800', '#ffb000', '#ffffff'], noel: ['#ff0000', '#ff7800', '#00b428'], bulbs: ['#ff0000', '#00c81e', '#ff6400'], planets: ['#ff0000', '#ffffff', '#00c81e', '#ff6400'], candy: ['#ff0000', '#ffffff'], snow: ['#0a5cff', '#7fb0ff', '#c8dcff'], fireplace: ['#ff3a08', '#ff7a18', '#ffa030'], candle: ['#ff9a3c', '#ffb45a'],
@@ -57,6 +57,7 @@ function of(dev, state, tree) {
   if (hub) return hub[1] === 'tree' ? ofTree(tree) || HUB.christmas : HUB[hub[1]] || null;
   if (state.palette) return state.palette; // the light said so itself
   if (/^tapo:/.test(e) && tapo.EFFECTS[e.slice(5)]) return ofTapo(tapo.EFFECTS[e.slice(5)]);
+  if (official.of(e)) return ofTapo(official.OFFICIAL[official.of(e)]);
   if (dev.adapter === 'twinkly') return ofTree(tree);
   return null;
 }

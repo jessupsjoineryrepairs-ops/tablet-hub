@@ -169,17 +169,20 @@ test('tree sync: main colour of each movie frame', () => {
   assert.strictEqual(steps[1].c, '#00ff00');
 });
 
-test('Tapo strip effects: every effect builds a complete request', () => {
-  const fx = require('../adapters/tapo-effects');
-  assert.ok(fx.LIST.length >= 12);
-  for (const e of fx.LIST) {
-    const p = fx.payload(e.id.replace('tapo:', ''));
-    assert.ok(p.name && p.id && p.enable === 1 && ['sequence', 'random', 'pulse'].includes(p.type), e.id);
-    assert.ok(p.display_colors.length && require('../core/fx').EFFECTS[fx.hubEffect(e.id).slice(3)], e.id);
-    if (p.type === 'random') assert.ok(p.hue_range && p.brightness_range && p.init_states && p.backgrounds, e.id);
-    else assert.ok(p.sequence.every((c) => c.length === 3 && c[0] <= 360 && c[1] <= 100 && c[2] <= 100), e.id);
-    assert.strictEqual(fx.keyForName(p.name), e.id.replace('tapo:', ''));
+test('a Tapo strip\'s own effects go to it exactly as TP-Link sends them', () => {
+  const O = require('../adapters/tapo-official'), fx = require('../adapters/tapo-effects'), keys = Object.keys(O.OFFICIAL);
+  assert.strictEqual(keys.length, 15);
+  for (const k of keys) {
+    const p = O.payload(k, 40);
+    assert.ok(/^TapoStrip_\w{22}$/.test(p.id) && p.enable === 1 && p.custom === 0 && p.brightness === 40 && ['sequence', 'random'].includes(p.type), k);
+    assert.ok(p.segments.length && p.display_colors.length && p.duration >= 0 && p.expansion_strategy, k);
+    if (p.type === 'random') assert.ok(p.hue_range && p.saturation_range && p.brightness_range && p.init_states, k);
+    else assert.ok(p.spread && p.direction && p.repeat_times === 0 && p.sequence.every((c) => c.length === 3 && c[0] <= 360 && c[1] <= 100 && c[2] <= 100), k);
+    assert.ok(fx.LIST.find((e) => e.id === 'strip:' + k && e.by !== 'hub' && e.colors.length), k);
+    assert.strictEqual(O.of('strip:' + k), k); assert.strictEqual(O.seen(p), k);
+    assert.ok(require('../core/fx').find(fx.hubEffect('strip:' + k)), k + ': something to play when the strip refuses it');
   }
+  assert.strictEqual(O.of('strip:constructor'), null); assert.strictEqual(O.seen({ id: 'mine', name: 'Aurora', custom: 1 }), null);
 });
 
 test('internet schedules: tried again when eero fails, caught up on after the tablet was off, and a person\'s own switch wins', async () => {
@@ -663,18 +666,39 @@ test('after a restart a strip carries on with its colours without being told to 
   try { fx.restore(); await new Promise((r) => setTimeout(r, 20)); assert.deepStrictEqual(seen, { a: true, b: false }); } finally { await fx.stop('a'); await fx.stop('b'); store.load().settings.fxRunning = had; }
 });
 
-test('Tapo strip effects: soft but never too slow to see, some run to the middle and some from it, and each has a picture', () => {
-  const fx = require('../adapters/tapo-effects'), keys = Object.keys(fx.EFFECTS), slow = keys.slice(0, 16);
-  assert.strictEqual(new Set(fx.LIST.map((e) => e.name)).size, fx.LIST.length);
-  for (const k of keys.filter((x) => fx.EFFECTS[x].spread)) assert.ok(fx.EFFECTS[k].transition * fx.EFFECTS[k].spread <= 7000, k + ': fast enough to see');
-  for (const k of slow) assert.ok(fx.EFFECTS[k].transition >= 500, k + ': still soft');
-  for (const k of keys) assert.match(String(fx.hubEffect('tapo:' + k)), /^fx:/, k + ': something to play when the strip refuses it');
-  for (const e of fx.LIST) {
-    assert.ok(e.about && e.move && e.colors.length && e.colors.every((c) => /^#[0-9a-f]{6}$/.test(c)), e.id);
-    assert.match(fx.picture(e.id), /^<svg.*<\/svg>$/, e.id);
-    const p = fx.payload(e.id.slice(5), 100);
-    assert.strictEqual(p.about, undefined, 'only what a strip knows is sent');
-    if (p.sequence) assert.ok(p.sequence.length <= 16, 'a strip takes 16 colours');
+test('the effects made for the strips: played by the hub, never standing still, never through a pale in-between colour', () => {
+  const fx = require('../adapters/tapo-effects'), F = require('../core/fx'), keys = Object.keys(fx.EFFECTS), mine = fx.LIST.filter((e) => e.by === 'hub');
+  assert.strictEqual(new Set(mine.map((e) => e.name)).size, keys.length);
+  for (const e of mine) {
+    const k = e.id.slice(5), p = fx.player(k), def = F.find(e.id), play = def.make(0), seen = [];
+    assert.ok(e.about && e.colors.length && e.colors.every((c) => /^#[0-9a-f]{6}$/.test(c)), k);
+    assert.match(fx.picture(e.id), /^<svg.*<\/svg>$/, k);
+    assert.ok(p.every >= 500 && p.every <= 1500, k + ': quick enough to see, not too quick for the strip');
+    const pale = fx.EFFECTS[k].type === 'random' ? fx.EFFECTS[k].saturation_range[0] : Math.min(...fx.EFFECTS[k].sequence.filter((c) => c[2]).map((c) => c[1]));
+    for (let n = 0; n < 40; n++) { const [h, s, v] = p.at(n * p.every / 1000, n); assert.ok(h >= 0 && h <= 360 && s >= pale - 0.01 && s <= 100 && v >= 5 && v <= 100, k + ': ' + [h, s, v]); const c = play(n * p.every / 1000, n); assert.match(c.color, /^#[0-9a-f]{6}$/); seen.push(c.color + c.level); }
+    let still = 0, most = 0; seen.forEach((c, i) => { still = i && c === seen[i - 1] ? still + 1 : 0; most = Math.max(most, still); });
+    assert.ok(most * p.every <= 1500, k + ' stands still for ' + most * p.every + ' ms');
   }
-  assert.ok(fx.LIST.filter((e) => e.move === 'Ends to middle').length >= 4 && fx.LIST.filter((e) => e.move === 'Middle to ends').length >= 3);
+  assert.strictEqual(F.find('tapo:toString'), null); assert.strictEqual(F.find('fx:nothing'), null); assert.strictEqual(F.full('ocean'), 'fx:ocean'); assert.strictEqual(F.full('tapo:ocean'), 'tapo:ocean');
+});
+
+test('an effect with a brightness of its own: part of how bright the light is set, waiting while the light is off elsewhere, and on again after a restart', async () => {
+  const { Registry } = require('../core/registry'), { Fx } = require('../core/fx'), store = require('../core/store'), sent = [];
+  const make = (paints) => ({ name: 'lamp', label: 'Lamp', paints, refresh: async () => {}, action: async (d, a, v) => { sent.push([a, v]); if (a === 'power') d.state = { ...d.state, on: v }; } });
+  for (const paints of [true, false]) {
+    const reg = new Registry({ lamp: make(paints) }), id = 'strip-' + paints; reg.fx = new Fx(reg, null); sent.length = 0;
+    reg.upsert({ id, adapter: 'lamp', kind: 'light', ip: '10.0.0.79', name: 'Strip', caps: ['onoff', 'brightness', 'color', 'effects'] });
+    try {
+      await reg.action(id, 'effect', 'tapo:heartbeat');
+      assert.strictEqual(reg.fx.current(id), 'tapo:heartbeat'); assert.strictEqual(reg.publicView(reg.get(id)).state.effect, 'tapo:heartbeat');
+      assert.strictEqual(store.load().settings.fxRunning[id], 'tapo:heartbeat', 'kept for after a restart');
+      await new Promise((r) => setTimeout(r, 1500));
+      const got = sent.filter((x) => x[0] !== 'power');
+      if (paints) assert.deepStrictEqual(got.slice(0, 3).map((x) => [x[0], x[1].level]), [['paint', 100], ['paint', 10], ['paint', 100]]);
+      else assert.ok(got.length && got.every((x) => x[0] === 'color' && /^#/.test(x[1])), 'a light that only takes colours gets those, and nothing for a dark moment');
+      reg.get(id).state = { ...reg.get(id).state, on: false }; const n = sent.length;
+      await new Promise((r) => setTimeout(r, 900)); assert.strictEqual(sent.length, n, 'off in its own app: not switched on again');
+      const again = new Fx(reg, null); reg.get(id).state = { on: true }; again.restore(); assert.strictEqual(again.current(id), 'tapo:heartbeat'); clearInterval(again.timer);
+    } finally { await reg.fx.stop(id); reg._drop(id); }
+  }
 });

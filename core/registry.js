@@ -350,6 +350,7 @@ class Registry extends EventEmitter {
       }
       if (action === 'color' && dev.state) dev.state = Object.assign({}, dev.state, { on: true, color: String(value) });
       if (this.fx && action === 'power' && value && !wasOn && this.fx.isFx(dev.config.lastFx) && !this.fx.current(dev.id)) {
+        dev.state = Object.assign({}, dev.state, { on: true });
         const again = this.fx.start(dev.id, dev.config.lastFx);
         if (again) again.catch(() => {}); // the light is on either way; the next colour tries again
       }
@@ -404,9 +405,13 @@ class Registry extends EventEmitter {
   async send(id, action, value) {
     const dev = this.devices.get(id), adapter = dev && this.adapters[dev.adapter];
     if (!adapter || !adapter.action) throw new Error('No such device');
+    // "paint" is a colour with its own brightness, 0-100 of how bright the light is set. Lights that can't do that get the colour, and nothing for a dark moment.
+    if (action === 'paint' && !adapter.paints) { if (value.level < 12) return; action = 'color'; value = value.color; }
     await adapter.action(dev, action, value, this.ctx(dev));
-    if (action === 'color') { dev.state = Object.assign({}, dev.state, { on: true, color: value }); }
-    this.emit('change', dev);
+    const color = action === 'paint' ? value.color : value, now = Date.now();
+    if (action !== 'color' && action !== 'paint') return void this.emit('change', dev);
+    dev.state = Object.assign({}, dev.state, { on: true, color });
+    if (now - (dev._shownAt || 0) > 1300) { dev._shownAt = now; this.emit('change', dev); } // a quick effect needn't be on every screen colour by colour
   }
 
   ctx(dev) {

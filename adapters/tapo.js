@@ -8,7 +8,7 @@
 const crypto = require('crypto');
 const net = require('../core/net');
 const store = require('../core/store');
-const stripFx = require('./tapo-effects');
+const stripFx = require('./tapo-effects'), official = require('./tapo-official');
 const { hexToRgb, rgbToHsv, hsvToRgb, rgbToHex, clamp } = require('../core/color');
 
 const DISCOVERY_PORT = Number(process.env.HUB_TAPO_DISCOVERY_PORT || 20002);
@@ -117,9 +117,10 @@ async function smart(dev, method, params) {
 // ---------- Device info ----------
 function b64(s) { try { return Buffer.from(String(s || ''), 'base64').toString('utf8'); } catch (e) { return s; } }
 
+const dimmed = (dev) => Math.max(1, Math.round(dev.config.paintBri * dev._level / 100));
 function applyInfo(dev, i) {
   const st = { on: !!i.device_on };
-  if (i.brightness !== undefined) st.brightness = i.brightness;
+  if (i.brightness !== undefined) st.brightness = dev.config && dev.config.paintBri != null ? dev.config.paintBri : i.brightness; // (while an effect plays on it, its own goes up and down)
   if (i.hue !== undefined && !i.color_temp && i.saturation) {
     const c = hsvToRgb(i.hue, i.saturation / 100, 1);
     st.color = rgbToHex(c.r, c.g, c.b);
@@ -136,13 +137,12 @@ function applyInfo(dev, i) {
     const le = i.lighting_effect || {};
     if (le.enable && le.brightness) dev.state.brightness = le.brightness;
     dev.state.effects = stripFx.LIST;
-    // Match by name or by the id we gave it; if the strip words it differently, keep the one the hub chose so the tick stays.
-    let k = le.enable ? (stripFx.keyForName(le.name) || (/^hub-/.test(le.id || '') && stripFx.EFFECTS[le.id.slice(4)] ? le.id.slice(4) : null)) : null;
+    // One of its own the hub knows: the tick goes there. Anything else ("other") was picked in the Tapo app.
+    let k = le.enable ? official.seen(le) : null;
     const seen = le.enable ? require('../core/palette').ofTapo(le) : null; // the strip lists its colours: true even for an effect picked in the Tapo app
-    if (le.enable && !k && dev._fxKey && (!seen || Date.now() - (dev._fxAt || 0) < 10000)) k = dev._fxKey;
-    if (!le.enable && dev._fxKey && Date.now() - (dev._fxAt || 0) < 10000) k = dev._fxKey; // just set; strip may not report it yet
+    if (!k && dev._fxKey && Date.now() - (dev._fxAt || 0) < 10000) k = dev._fxKey; // just set; the strip may not report it yet
     else if (!le.enable) dev._fxKey = null;
-    dev.state.effect = k ? 'tapo:' + k : (le.enable ? 'tapo:other' : null);
+    dev.state.effect = k ? 'strip:' + k : (le.enable ? 'tapo:other' : null);
     dev.state.palette = Date.now() - (dev._fxAt || 0) < 10000 ? null : seen;
     dev.state.effectName = le.enable && !k && le.name ? String(le.name).slice(0, 30) : null;
     if (le.enable) dev._plain = false;
@@ -216,7 +216,10 @@ module.exports = {
         dev.config = Object.assign({}, dev.config, me.config);
         if (s.alias) dev.defaultName = s.alias;
       } else {
-        applyInfo(dev, await smart(dev, 'get_device_info'));
+        const i = await smart(dev, 'get_device_info');
+        applyInfo(dev, i);
+        // Switched on somewhere else after an effect had left it dim: as bright as it was set.
+        if (i.device_on && dev._painting === false && dev.config.paintBri != null) { await smart(dev, 'set_device_info', { brightness: dev.config.paintBri }); dev.config.paintBri = null; }
         if (/P110|P115|P125|KP125M/.test(dev.info.model || '')) {
           const p = await smart(dev, 'get_current_power').catch(() => null);
           if (p && p.current_power !== undefined) dev.state = Object.assign({}, dev.state, { power: p.current_power });
@@ -232,7 +235,8 @@ module.exports = {
   effectPicture: (dev, id) => stripFx.picture(id),
   hubEffect: stripFx.hubEffect, // the hub's own effect to play when a strip refuses one of these
 
-  async action(dev, action, value) {
+  paints: true, // takes a colour with a brightness of its own (core/fx.js)
+  async action(dev, action, value, ctx) {
     if (action === 'credentials') {
       const v = value || {};
       if (!v.username || !v.password) throw new Error('Enter both the email and the password.');
@@ -254,45 +258,63 @@ module.exports = {
       await klapRequest(dev, cmd);
       return;
     }
+    // How bright it was set, put back after an effect that went up and down with it.
+    const own = dev.config.paintBri, tidy = () => { dev._painting = false; if (own != null) { dev.config.paintBri = null; if (ctx) ctx.save(); } };
     if (action === 'effect') {
-      if (!dev.info.strip) throw new Error('This light has no built-in effects');
-      const key = String(value).replace(/^tapo:/, '');
-      if (!dev.state.on) await smart(dev, 'set_device_info', { device_on: true });
-      await smart(dev, 'set_lighting_effect', stripFx.payload(key, dev.state.brightness));
+      const key = official.of(value);
+      if (!dev.info.strip || !key) throw new Error('This light doesn\'t have that effect');
+      const bright = own != null ? own : dev.state.brightness;
+      if (!dev.state.on || own != null) await smart(dev, 'set_device_info', Object.assign({ device_on: true }, own != null ? { brightness: own } : {}));
+      tidy();
+      await smart(dev, 'set_lighting_effect', official.payload(key, bright));
       dev._fxKey = key; dev._fxAt = Date.now(); dev._plain = false;
       // A strip can say yes and carry on as it was: look a moment later, and send it once more if so.
       clearTimeout(dev._fxCheck);
       dev._fxCheck = setTimeout(async () => {
         try {
           const i = await smart(dev, 'get_device_info'), le = i.lighting_effect || {};
-          if (dev._fxKey !== key || !i.device_on || (le.enable && (le.id === 'hub-' + key || le.name === stripFx.EFFECTS[key].name))) return;
+          if (dev._fxKey !== key || !i.device_on || (le.enable && official.seen(le) === key)) return;
           console.warn('[tapo] ' + dev.name + ' is not playing ' + key + ' (it says: ' + (le.enable ? le.name || le.id : 'no effect') + '), sending it again');
-          await smart(dev, 'set_lighting_effect', stripFx.payload(key, dev.state.brightness));
+          await smart(dev, 'set_lighting_effect', official.payload(key, bright));
         } catch (e) { /* the next look at the strip says what it plays */ }
       }, 2500);
       if (dev._fxCheck.unref) dev._fxCheck.unref();
-      dev.state = Object.assign({}, dev.state, { on: true, effect: 'tapo:' + key });
+      dev.state = Object.assign({}, dev.state, { on: true, effect: 'strip:' + key });
       return { refreshLater: true };
     }
     // A plain colour on a strip must switch its effect off first, or the effect keeps running over it.
     // Also when the hub doesn't know of one: a colour under a running effect doesn't show.
-    if (action === 'color' && dev.info.strip && (dev.state.effect || !dev._plain)) {
+    if ((action === 'color' || action === 'paint') && dev.info.strip && (dev.state.effect || !dev._plain)) {
       // It wants the whole effect described, with enable 0: a short "off" is refused.
-      await smart(dev, 'set_lighting_effect', stripFx.offPayload(dev._fxKey)).catch((e) => { if (!e.refused) throw e; console.warn('[tapo] ' + dev.name + ' would not stop its effect: ' + e.message); });
+      await smart(dev, 'set_lighting_effect', Object.assign(official.payload(dev._fxKey || 'aurora', 100), { enable: 0 })).catch((e) => { if (!e.refused) throw e; console.warn('[tapo] ' + dev.name + ' would not stop its effect: ' + e.message); });
       dev.state.effect = null; dev._fxKey = null; dev._plain = true;
+    }
+    // A colour of an effect the hub plays, with a brightness that is part of how bright the light is set.
+    if (action === 'paint') {
+      const c = hexToRgb(value.color), hsv = rgbToHsv(c.r, c.g, c.b);
+      if (own == null) { dev.config.paintBri = dev.state.brightness || 100; if (ctx) ctx.save(); }
+      dev._painting = true; dev._level = clamp(value.level, 1, 100);
+      return smart(dev, 'set_device_info', { hue: Math.round(hsv.h) % 360, saturation: Math.max(1, Math.round(hsv.s * 100)), color_temp: 0, brightness: dimmed(dev) });
+    }
+    if (action === 'brightness' && dev._painting) {
+      dev.config.paintBri = clamp(value, 1, 100) | 0;
+      await smart(dev, 'set_device_info', { device_on: true, brightness: dimmed(dev) });
+      return;
     }
     // Dimming while an effect plays: the effect has a brightness of its own.
     if (action === 'brightness' && dev.info.strip && dev.state.effect && dev.state.on) {
       try { await smart(dev, 'set_lighting_effect', { brightness: clamp(value, 1, 100) | 0, bAdjusted: true }); return; } catch (e) { if (!e.refused) throw e; }
     }
     let params;
-    if (action === 'power') params = { device_on: !!value };
+    if (action === 'power') params = Object.assign({ device_on: !!value }, value && own != null ? { brightness: own } : {});
     else if (action === 'brightness') params = { device_on: true, brightness: clamp(value, 1, 100) | 0 };
     else if (action === 'color') {
       const c = hexToRgb(value), hsv = rgbToHsv(c.r, c.g, c.b);
       params = { device_on: true, hue: Math.round(hsv.h), saturation: Math.max(1, Math.round(hsv.s * 100)), color_temp: 0 };
+      if (own != null) params.brightness = own;
     } else throw new Error('Unknown action ' + action);
     await smart(dev, 'set_device_info', params);
+    if (action !== 'power' || value) tidy(); else dev._painting = false; // off: put right when it's switched on again
   },
 
   // Tapo hubs and any device that answered discovery but we couldn't use.
