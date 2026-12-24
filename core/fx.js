@@ -15,7 +15,7 @@ function palette(list, secs) { // slow crossfade through a list of colours
 }
 
 // Christmas glow: the hue at so many seconds, round and round. Always moving a little; quickly over the yellow in between, which looks cream on a strip.
-const NOEL = [[0, -8], [5, 14], [7, 105], [11, 128], [14, 105], [16, 14], [19, -8]];
+const NOEL = [[0, -8], [3, 14], [4.5, 105], [7, 128], [9, 105], [10.5, 14], [12, -8]];
 function along(list, t) {
   t %= list[list.length - 1][0];
   const i = list.findIndex((p) => t < p[0]), a = list[i - 1], b = list[i];
