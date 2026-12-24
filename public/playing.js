@@ -114,14 +114,10 @@
     if (!slim && el.parentNode !== document.body) document.body.appendChild(el);
     fit(slim);
   }
-  // On the tablet: at the very top, between the time and the temperature, and never over either.
+  // On the tablet: one wide bar along the very top, up to the round buttons, so the time and the temperature stay free under it.
   function fit(slim) {
-    if (slim) { el.style.left = el.style.width = ''; return; }
-    var t = document.getElementById('time'), r = document.createRange(), stop = window.innerWidth - 16, from = 16, w;
-    if (t) { r.selectNodeContents(t); from = Math.max(from, r.getBoundingClientRect().right + 16); }
-    ['#weatherCard .w-temp', '.top-actions'].forEach(function (s) { var n = document.querySelector(s), q = n && n.getBoundingClientRect(); if (q && q.width) stop = Math.min(stop, q.left - 16); });
-    w = Math.max(268, Math.min(380, stop - from));
-    el.style.width = w + 'px'; el.style.left = Math.round(Math.min(stop - w, Math.max(from, (window.innerWidth - w) / 2))) + 'px';
+    var n = document.querySelector('.top-actions'), q = n && n.getBoundingClientRect();
+    el.style.width = slim ? '' : Math.round((q && q.width ? q.left : window.innerWidth - 10) - 16 - 26) + 'px';
   }
   var cur = null;
   function draw(force) {
@@ -192,7 +188,7 @@
   });
   var up = function (e) {
     if (!drag) return;
-    var dx = e.clientX - drag.x, dy = window.innerWidth > 900 ? e.clientY - drag.y : 0, key = drag.key, away = swiped && e.type === 'pointerup' && (Math.abs(dx) > 90 || dy < -45); drag = null;
+    var dx = e.clientX - drag.x, dy = window.innerWidth > 900 ? e.clientY - drag.y : 0, key = drag.key, away = swiped && e.type === 'pointerup' && (Math.abs(dx) > 90 || dy < -24); drag = null;
     if (!swiped) return;
     setTimeout(function () { swiped = false; }, 50);
     el.style.transition = 'translate .22s, opacity .22s';
