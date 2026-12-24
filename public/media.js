@@ -51,7 +51,16 @@
     el.setAttribute('data-go', 'youtube');
     el.innerHTML = '<div class="now-row"><div class="now-art yt"></div><div><h3>YouTube</h3><div class="now-title">' + esc(yt.title) + '</div><div class="now-sub">' + esc(yt.channel) + '</div></div></div>';
   }
-  var mem = {}, own = false, heard = '';
+  var mem = {}, own = false, heard = '', tries = null;
+  // Paused or stopped here: still sound after a moment? Once more, twice. Then say so, and the card is back.
+  function hushed(n) {
+    clearTimeout(tries); tries = setTimeout(function () {
+      var r = {}; try { r = JSON.parse(HubApp.music()); } catch (e) {}
+      if (!r.active) return;
+      if (n < 2) { try { HubApp.musicKey('pause'); } catch (e) {} mem.sound = Date.now(); return hushed(n + 1); }
+      mem.paused = false; mem.other = true; mem.sound = Date.now(); HubMedia.look(); U.toast('The music didn\'t stop. Try again, or pause it in Spotify.', true);
+    }, 2500);
+  }
   function hears() { try { return U.onTablet() && !!window.HubApp && !!HubApp.music; } catch (e) { return false; } }
   function here() { if (!hears() || !window.HubPlaying || !HubPlaying.tablet) return null; try { var l = HubPlaying.tablet(JSON.parse(HubApp.music()), Date.now(), mem); if (l) l.volume = U.musicVolume(); return l; } catch (e) { return null; } }
   window.HubMedia = {
@@ -62,7 +71,7 @@
     control: function (a) {
       if (own) {
         try { HubApp.musicKey(a); } catch (e) { return Promise.reject(e); }
-        if (a === 'pause') mem.paused = true; else mem.paused = false;
+        clearTimeout(tries); mem.paused = a === 'pause'; if (mem.paused) hushed(0);
         mem.sound = Date.now(); // a moment to start
         return Promise.resolve();
       }

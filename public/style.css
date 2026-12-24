@@ -2123,7 +2123,7 @@ input[type=range].cs { touch-action: none; } #sheetBody input[type=range]:not(.c
 #weatherCard .w-fix { display: block; width: 100%; border: 0; background: none; font: inherit; font-size: 14px; padding: 8px 4px; text-decoration: underline; }
 @media (max-width: 900px) { #weatherCard > .w-wait { display: block; } }
 /* What's playing: a slim card in the gap at the top, under a new-device card */
-.playcard { position: fixed; z-index: 10; top: calc(10px + var(--sat, 0px)); left: calc(50% - 190px); width: 380px; box-sizing: border-box; padding: 12px 14px; border-radius: 22px; color: #fff; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; border: 1px solid rgba(160,150,255,.35); box-shadow: 0 12px 34px rgba(0,0,0,.4); }
+.playcard { position: fixed; z-index: 10; top: calc(5px + var(--sat, 0px)); left: 26px; width: 600px; box-sizing: border-box; padding: 12px 14px; border-radius: 22px; color: #fff; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; border: 1px solid rgba(160,150,255,.35); box-shadow: 0 12px 34px rgba(0,0,0,.4); }
 .playcard.hidden { display: none; } .pl-keys { justify-content: center; gap: 18px !important; margin-top: 10px !important; } body .playcard .pl-keys .btn { width: 46px; height: 46px; } .pl-in { position: relative; }
 .pl-top { display: flex; align-items: center; gap: 12px; } .playcard .nt-ic { width: 50px; height: 50px; box-shadow: none; } .playcard .nt-ic.art { border-radius: 12px; background-size: cover; background-position: center; }
 .playcard .nd-txt { cursor: pointer; } .playcard .nd-txt > * { white-space: nowrap; } .playcard .nd-txt small { font-size: 13px; color: #d6d2ff; } .playcard .nd-txt b { font-size: 19px; } .playcard .nd-txt span { color: #dfe2fa; }
@@ -2131,7 +2131,13 @@ input[type=range].cs { touch-action: none; } #sheetBody input[type=range]:not(.c
 body .playcard .btn { flex: none; margin: 0; width: 44px; height: 44px; min-width: 0; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; } body .playcard .btn:not(.primary) { background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.18); }
 .pl-more { flex: none; height: 44px; padding: 0 8px; border: 0; border-radius: 14px; background: rgba(255,255,255,.12); color: #fff; font-size: 14px; white-space: nowrap; }
 .pl-row { display: flex; align-items: center; gap: 10px; margin-top: 8px; } body .playcard .pl-row .btn { width: 38px; height: 38px; } .pl-row input[type=range] { flex: 1; min-width: 0; width: 0; margin: 0; } .pl-n { font-style: normal; font-size: 15px; min-width: 24px; text-align: center; } .pl-w { flex: 1; text-align: center; font-style: normal; font-size: 15px; color: #dfe2fa; }
-@media (min-width: 901px) { body:has(#newDev:not(.hidden)) .playcard { visibility: hidden; } }
+@media (min-width: 901px) { /* one row: what's on, the buttons, the volume */
+  .playcard { height: 56px; padding: 0 10px 0 8px; border-radius: 28px; } .pl-in { height: 100%; display: flex; align-items: center; gap: 14px; }
+  .pl-top { flex: 1; min-width: 0; } .playcard .nt-ic { width: 42px; height: 42px; } .playcard .nd-txt { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; align-items: baseline; }
+  .playcard .nd-txt b { grid-column: 1 / 3; grid-row: 1; font-size: 18px; line-height: 22px; } .playcard .nd-txt small, .playcard .nd-txt span { grid-row: 2; font-size: 13px; line-height: 17px; overflow: hidden; text-overflow: ellipsis; }
+  .playcard .pl-row { flex: none; margin: 0 !important; } .pl-keys { gap: 8px !important; } body .playcard .btn, body .playcard .pl-keys .btn, body .playcard .pl-row .btn { width: 44px; height: 44px; }
+  .playcard .pl-row:not(.pl-keys) { width: clamp(190px, 21vw, 290px); }
+}
 @media (max-width: 900px) { .playcard { position: relative; z-index: 1; top: auto; left: auto; width: auto; margin: 12px 0; touch-action: pan-y; } }
 
 /* Something moving behind every card at the top, its own for each kind (app.js cardFx) */
