@@ -359,7 +359,8 @@ function followProfiles(data) {
 const SLOW_MS = Number(process.env.HUB_EERO_SLOW_MS || 1500);
 const GONE_MS = Number(process.env.HUB_EERO_GONE_MS || 10000);
 const refused = new Map(); // mac -> when eero wouldn't block it: not asked every minute
-let lastClients = new Map();
+let lastClients = new Map(), devicesUrl = ''; // (devicesUrl: where eero lists them, from the last full look)
+const spotted = new Map(); // glance: what it has asked a full look for, and when
 const blackPath = (bridge) => '/2.2/networks/' + bridge.config.networkId + '/blacklist';
 const blackMac = (x) => macKey(x.mac) || (/([0-9a-f]{12})$/i.exec(String(x.device_id || x.url || '')) || ['', ''])[1].toLowerCase().replace(/(..)(?=.)/g, '$1:');
 // eero can take a moment before its list says what was just done: asked once more before "it didn't work" is believed.
@@ -577,7 +578,7 @@ async function load(bridge) {
   bridge.config.networkId = netUrl.split('/').pop();
   const network = await call('GET', netUrl);
   const res = network.resources || {};
-  const clients = await call('GET', res.devices || netUrl + '/devices');
+  const clients = await call('GET', devicesUrl = res.devices || netUrl + '/devices');
   bridge.config.profilesUrl = res.profiles || netUrl + '/profiles';
   // null = eero didn't say: never read that as "every profile was deleted".
   const profiles = await call('GET', bridge.config.profilesUrl).catch((e) => { if (e.loggedOut) throw e; return null; });
@@ -779,6 +780,20 @@ module.exports = {
     const e = eeroData();
     e.token = null; e.pendingToken = null;
     store.save();
+  },
+
+  // A quick look between the full ones: one small question instead of five. True when there is something for a full look to do: a device is here that the
+  // hub has never seen, or one that waits for its card's answer has got its address and can be blocked. Asked for each at most once a minute.
+  async glance(dev) {
+    const e = eeroData(), g = e.guard;
+    if (!e.token || !g || !g.on || dev.needs || !devicesUrl || g.net !== dev.config.networkId || acting || settling || !security.hasPin()) return false;
+    const list = await call('GET', devicesUrl), t = Date.now(); let found = false;
+    for (const [k, at] of spotted) if (t - at > 60000) spotted.delete(k);
+    for (const c of list || []) {
+      const m = macKey(c.mac), k = m + (c.ip ? ' ip' : ''); if (!m || !c.connected || spotted.has(k)) continue;
+      if ((e.cleared || {})[m] || (g.held[m] ? c.ip && !c.paused && !(g.shut || {})[m] : !g.known[m])) { spotted.set(k, t); found = true; }
+    }
+    return found;
   },
 
   async refresh(dev, ctx) {
