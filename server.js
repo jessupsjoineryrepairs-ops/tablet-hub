@@ -31,7 +31,7 @@ const security = require('./core/security');
 const { Tree } = require('./core/tree');
 const { forgetDevices, forgetTree } = require('./core/forget');
 const { Fx } = require('./core/fx');
-const myfx = require('./core/myfx'), designs = require('./core/designs');
+const lightplan = require('./core/lightplan'), myfx = require('./core/myfx'), designs = require('./core/designs');
 const { Phone } = require('./core/phone');
 const { Rules } = require('./core/rules');
 const { Notes } = require('./core/notes');
@@ -56,7 +56,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'lights.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'lights.js', 'plan.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -919,6 +919,18 @@ const server = http.createServer(async (req, res) => {
         if (!security.allowed(req) && security.touchesInternet(registry, [].concat(actions || [], ...olds.map((x) => x.actions)))) return send(res, 403, lockedAnswer);
         const scene = automation.saveScene({ id: body.id, name: body.name, actions });
         return send(res, 200, { ok: true, scene });
+      } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    // A light schedule: everything about it at once (core/lightplan.js).
+    if (p === '/api/lightplan/try' && req.method === 'POST') {
+      try { const body = await readBody(req); return send(res, 200, Array.isArray(body.lights) ? await lightplan.tryOn(registry, automation, body.lights) : (await lightplan.end(registry), { ok: true })); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    if (p === '/api/lightplan' && req.method === 'POST') {
+      const body = await readBody(req);
+      try {
+        const one = body.id && automation.list().scenes.find((x) => x.id === body.id), pair = one && automation.offScene(one), sch = body.schedule && automation.list().schedules.find((x) => x.id === body.schedule);
+        if (!security.allowed(req) && security.touchesInternet(registry, [].concat(one ? one.actions : [], pair ? pair.actions : [], security.scheduleSteps(automation, sch)))) return send(res, 403, lockedAnswer);
+        return send(res, 200, Object.assign({ ok: true }, await lightplan.save(registry, automation, body)));
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
     m = /^\/api\/scenes\/([^/]+)\/(run|off|times|delete)$/.exec(p);

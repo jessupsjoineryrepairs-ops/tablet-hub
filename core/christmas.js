@@ -1,6 +1,6 @@
 'use strict';
 // Once, asked for on Christmas Eve 2026: the scene "Christmas glow" for the living room (its three strips and the Nanoleaf Shapes), on at 18:00 and
-// off at 23:00. After that they are an ordinary scene and schedules: changed, switched off or deleted in Settings → Scenes and schedules.
+// off at 23:00. After that they are an ordinary scene and schedules: changed, switched off or deleted in Settings → Schedules.
 const wreaths = require('./wreaths');
 const NAME = 'Christmas glow';
 
