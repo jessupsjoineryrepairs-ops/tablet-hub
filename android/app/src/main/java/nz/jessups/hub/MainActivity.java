@@ -131,6 +131,16 @@ public class MainActivity extends Activity {
                 int v = pct <= 0 ? 0 : Math.max(1, Math.min(max, Math.round(pct * max / 100f)));
                 try { a.setStreamVolume(m, v, 0); } catch (SecurityException e) { /* do not disturb */ }
             }
+            // Music from another app on this tablet (Spotify): what is known about it, and its buttons. The page works out what to show (public/playing.js).
+            @android.webkit.JavascriptInterface public String music() { return music1(); }
+            @android.webkit.JavascriptInterface public void musicKey(String k) {
+                int c = "pause".equals(k) ? android.view.KeyEvent.KEYCODE_MEDIA_PAUSE : "resume".equals(k) ? android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+                    : "next".equals(k) ? android.view.KeyEvent.KEYCODE_MEDIA_NEXT : "previous".equals(k) ? android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS : 0;
+                if (c == 0) return;
+                android.media.AudioManager a = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+                a.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, c));
+                a.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, c));
+            }
             @android.webkit.JavascriptInterface public void openNoticeAccess() {
                 try { startActivity(new android.content.Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS")); } catch (Exception ignored) { }
             }
@@ -191,7 +201,38 @@ public class MainActivity extends Activity {
                 } else r.grant(r.getResources());
             }
         });
+        hearSpotify();
         findLocalHub();
+    }
+
+    // Spotify tells other apps on the tablet what it plays, when "Device Broadcast Status" is on in its settings. Only the song is kept, and only here.
+    private volatile String song = "", singer = "";
+    private volatile boolean songOn, soundThen;
+    private volatile long songAt, songPos, songLen, backAt;
+    private android.content.BroadcastReceiver spotify;
+    private void hearSpotify() {
+        spotify = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(android.content.Context c, android.content.Intent i) {
+                try {
+                    if (i.getStringExtra("track") != null) { song = i.getStringExtra("track"); singer = i.getStringExtra("artist") == null ? "" : i.getStringExtra("artist"); }
+                    if (i.hasExtra("length")) songLen = i.getIntExtra("length", 0);
+                    if (i.hasExtra("playing")) songOn = i.getBooleanExtra("playing", false);
+                    songPos = Math.max(0, i.getIntExtra("playbackPosition", 0));
+                    songAt = i.getLongExtra("timeSent", System.currentTimeMillis());
+                } catch (RuntimeException e) { return; } // not what was expected: the plain card still works
+                web.evaluateJavascript("window.HubMedia&&HubMedia.look&&HubMedia.look()", null);
+            }
+        };
+        android.content.IntentFilter f = new android.content.IntentFilter("com.spotify.music.playbackstatechanged");
+        f.addAction("com.spotify.music.metadatachanged");
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(spotify, f, RECEIVER_EXPORTED); else registerReceiver(spotify, f);
+    }
+    private boolean sound() { return ((android.media.AudioManager) getSystemService(AUDIO_SERVICE)).isMusicActive(); }
+    private String music1() {
+        try {
+            return new org.json.JSONObject().put("active", sound()).put("back", soundThen).put("backAt", backAt)
+                .put("title", song).put("artist", singer).put("playing", songOn).put("at", songAt).put("pos", songPos).put("length", songLen).toString();
+        } catch (org.json.JSONException e) { return "{}"; }
     }
 
     private int[] cut = new int[4]; // how far the camera hole reaches in from the top, right, bottom and left
@@ -213,7 +254,7 @@ public class MainActivity extends Activity {
         if (tts != null) { if (ttsReady) speak.run(); return; }
         tts = new android.speech.tts.TextToSpeech(this, ok -> runOnUiThread(() -> { ttsReady = ok == android.speech.tts.TextToSpeech.SUCCESS; if (ttsReady) speak.run(); else tts = null; }));
     }
-    @Override protected void onDestroy() { handler.removeCallbacksAndMessages(null); if (tts != null) tts.shutdown(); super.onDestroy(); }
+    @Override protected void onDestroy() { handler.removeCallbacksAndMessages(null); if (tts != null) tts.shutdown(); if (spotify != null) unregisterReceiver(spotify); super.onDestroy(); }
 
     private static final java.util.List<String> APPS = java.util.Arrays.asList("com.spotify.music", "com.netflix.mediaclient", "com.google.android.youtube", "com.google.android.apps.bard");
 
@@ -413,5 +454,5 @@ public class MainActivity extends Activity {
 
     @Override public void onBackPressed() { if (sites.back()) return; if (web.canGoBack()) web.goBack(); else if (!isHome1()) super.onBackPressed(); }
     @Override protected void onPause() { super.onPause(); micStop1(); handler.removeCallbacks(again); web.onPause(); }
-    @Override protected void onResume() { super.onResume(); web.onResume(); if (overlay.getVisibility() == View.VISIBLE) { handler.removeCallbacks(again); handler.postDelayed(again, failed ? 500 : 8000); } SceneWidget.refresh(this, null); } // picks up scene changes
+    @Override protected void onResume() { super.onResume(); soundThen = sound(); backAt = System.currentTimeMillis(); web.onResume(); if (overlay.getVisibility() == View.VISIBLE) { handler.removeCallbacks(again); handler.postDelayed(again, failed ? 500 : 8000); } SceneWidget.refresh(this, null); } // picks up scene changes
 }
