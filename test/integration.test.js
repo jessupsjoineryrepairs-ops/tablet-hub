@@ -293,8 +293,8 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     const tv = (await j('GET', '/api/state')).devices.find((d) => d.adapter === 'samsungtv');
     cloud.clients.push({ url: '/2.2/networks/777/devices/g8', mac: tv.info.mac.toUpperCase(), hostname: 'Samsung', manufacturer: 'Samsung', connected: false, paused: false });
     await act('eero-account', 'sync');
-    const g8 = (await eeroState()).clients.find((c) => c.name === 'Samsung');
-    assert.strictEqual(g8.also, tv.name); cloud.clients.pop();
+    const g8 = (await eeroState()).clients.find((c) => c.mac === tv.info.mac.toLowerCase());
+    assert.deepStrictEqual([g8.name, g8.inEero], [tv.name.replace('[TV] ', ''), 'Samsung']); cloud.clients.pop();
     const inEero = () => cloud.profiles.map((p) => [p.name, p.devices.map((d) => d.mac.slice(-1)).join('')]);
     cloud.profiles[0].paused = false;
     assert.ok((await act('eero-account', 'syncGroups', true)).ok);

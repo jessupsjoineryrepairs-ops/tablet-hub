@@ -61,8 +61,47 @@ const nameSent = new Map(); // mac -> when the hub's own name for it was last of
 function clientName(c) { return c.nickname || c.hostname || c.display_name || c.model_name || c.manufacturer || c.mac; }
 function typeLabel(t) { t = String(t || '').replace(/_/g, ' '); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ''; }
 // Offline private-address copies of the same name are old addresses of one device: show them as one row, blocking all of them together.
+// A PlayStation, say, has one address for its cable and one for its Wi-Fi, and eero lists both. With a name only one device can have (it ends in its serial
+// number, like PS5-84C8A2) that is one row too: the one in use, with the other as its twin. Whatever is done to the row is done to both.
+function twins(list) {
+  const by = {};
+  for (const c of list) {
+    const host = /[-_ ](?=[0-9a-f]*\d)[0-9a-f]{6,}$/i.test(c.host || '') ? c.host.toLowerCase() : ''; delete c.host;
+    if (!host || c.private || c.isNew) continue;
+    const k = [host, c.listed, c.paused || !!c.blockedOther, c.always].join('|'), a = by[k], e = eeroData();
+    if (!a) { by[k] = c; continue; }
+    if (a.connected && c.connected) continue;
+    // Only one of its addresses is in a group: the other goes in too, or the group would block the plug that isn't used.
+    const ga = e.groups.filter((x) => x.macs.includes(a.mac)), gc = e.groups.filter((x) => x.macs.includes(c.mac));
+    if (ga.map((x) => x.id).join() !== gc.map((x) => x.id).join()) {
+      if (e.sync || (ga.length && gc.length)) continue;
+      for (const g of ga.concat(gc)) g.macs = [...new Set(g.macs.concat(a.mac, c.mac))];
+      store.save();
+    }
+    const [one, two] = c.connected ? [c, a] : [a, c];
+    one.others = (one.others || []).concat(two.mac, two.twins || []); one.twins = one.others.slice(); two.gone = true; by[k] = one;
+    if (!one.nickname && two.nickname) one.name = two.name;
+  }
+  return list.filter((c) => !c.gone);
+}
+const withTwins = (bridge, macs) => { const l = (bridge.state && bridge.state.clients) || []; return [...new Set([].concat(...macs.map((m) => [m].concat((l.find((c) => c.mac === m) || {}).twins || []))))]; };
+// eero knows a Samsung screen only as "samsung" or "localhost". The screen itself says what it is (its name and model) to who asks over the Wi-Fi, so the hub
+// does, while the screen is on, and keeps the answer by its address. e.found = { mac: { name, model } }
+const BLAND = /^(samsung|localhost|android|tizen|unknown|generic|device)$/i, asked = new Map();
+function whoIs(clients) {
+  const e = eeroData();
+  return Promise.all(clients.filter((c) => c.connected && !c.nickname && /samsung/i.test((c.manufacturer || '') + ' ' + (c.hostname || '')) && /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))\.[\d.]+$/.test(c.ip || '')).map(async (c) => {
+    const m = macKey(c.mac); if (Date.now() - (asked.get(m) || 0) < 10 * 60000) return;
+    asked.set(m, Date.now());
+    const d = ((await net.getJson('http://' + c.ip + ':8001/api/v2/', { timeout: 2500 }).catch(() => null)) || {}).device;
+    if (!d || !(d.name || d.modelName)) return;
+    const f = { name: String(d.name || d.modelName).replace(/^\[[^\]]*\]\s*/, '').slice(0, 40), model: String(d.modelName || '').slice(0, 40) }; e.found = e.found || {};
+    if (JSON.stringify(e.found[m]) !== JSON.stringify(f)) { e.found[m] = f; store.save(); }
+  }));
+}
 function dedupe(list) {
   const out = [], seen = {};
+  list = twins(list);
   for (const c of list) {
     if (c.private && !c.connected && !c.renamed && !c.always) {
       const k = [c.name, c.maker, c.listed, c.paused || !!c.blockedOther].join('|'); // a blocked one never hides behind one that isn't
@@ -576,25 +615,33 @@ module.exports = {
     const hubKinds = {};
     for (const d of Object.values(store.load().devices || {})) if (d && d.ip && d.kind) hubKinds[d.ip] = d.kind;
     await step('new devices', () => guardNew(dev, data, (mac, on) => pauseOne(mac, on !== false)));
+    whoIs(data.clients).catch(() => {}); // not waited for: shows at the next look
     const guard = eeroData().guard;
     const byMac = {};
     for (const c of data.clients) byMac[macKey(c.mac)] = c;
+    // Unblocked, but not back on the Wi-Fi yet: eero lists those nowhere, and here they would seem to be gone.
+    const away = Object.entries(eeroData().bl || {}).filter(([m, x]) => { // only with a name of its own, and for three days: not every old address that was ever let go
+      const n = x.was && (x.was.nickname || x.was.hostname || x.was.display_name);
+      return x.back && !byMac[m] && n && n !== x.was.manufacturer && !/\([0-9a-f]{2}:[0-9a-f]{2}\)$/i.test(n) && Date.now() - x.at < 3 * 86400000;
+    }).map(([m, x]) => Object.assign({}, x.was, { mac: m, away: true, connected: false, paused: false, blacklisted: false, ip: '' }));
     dev.state = {
       network: data.network.name,
       net: netInfo(data.network),
-      clients: dedupe(data.clients.map((c) => {
+      clients: dedupe(data.clients.concat(away).map((c) => {
         const mac = macKey(c.mac), custom = (eeroData().names || {})[mac], priv = isPrivate(mac);
         let name = custom || clientName(c);
         const generic = !custom && !c.nickname && !c.hostname && !c.display_name;
         // By its own address for sure; by IP address only while it's connected and eero has no name for it, as those get handed on to other devices.
-        const also = seenAs[mac] || (c.connected && c.ip && !priv && !custom && !c.nickname && hubNames[c.ip]) || '';
-        if (generic && also) name = also;
+        const found = (eeroData().found || {})[mac] || {};
+        const also = (seenAs[mac] || (c.connected && c.ip && !priv && !custom && !c.nickname && hubNames[c.ip]) || found.name || '').replace(/^\[TV\]\s*/i, '');
+        const bland = !custom && !c.nickname && BLAND.test(name) ? name : ''; // a name that says nothing: what the hub knows it as is better
+        if ((generic || bland) && also) name = also;
         else if (generic && (priv || name === mac)) name = (c.manufacturer && c.manufacturer !== 'Apple' ? c.manufacturer + ' ' : '') + (typeLabel(c.device_type) || 'Device') + ' (' + mac.slice(-5) + ')';
         return {
-          mac, name, also: also && !sameName(also, name) ? also : '', renamed: !!custom, room: (eeroData().rooms || {})[mac] || '', ip: c.ip, connected: !!c.connected, paused: !!c.paused, private: priv,
-          maker: c.manufacturer || '', model: c.model_name || '', type: clientType(c, (eeroData().types || {})[mac], hubKinds), profile: c.profile ? c.profile.name : null,
-          lastSeen: c.last_active || null, nickname: c.nickname || '',
-          always: always(mac), listed: !!c.blacklisted, isNew: !!guard.held[mac], quiet: !!(guard.quiet || {})[mac], blockKeys: flagged(c), blockedOther: !c.paused && (flagged(c).length ? 'eero' : (c.profile && profPaused[c.profile.name] ? c.profile.name : inPaused[mac] || '')),
+          mac, name, also: also && !sameName(also, name) ? also : '', inEero: bland && name !== bland ? bland : '', renamed: !!custom, room: (eeroData().rooms || {})[mac] || '', ip: c.ip, connected: !!c.connected, paused: !!c.paused, private: priv,
+          maker: c.manufacturer || '', model: c.model_name || found.model || '', type: clientType(c, (eeroData().types || {})[mac], hubKinds), profile: c.profile ? c.profile.name : null,
+          host: c.hostname || c.display_name || '', lastSeen: c.last_active || null, nickname: c.nickname || '',
+          always: always(mac), listed: !!c.blacklisted, away: !!c.away, isNew: !!guard.held[mac], quiet: !!(guard.quiet || {})[mac], blockKeys: flagged(c), blockedOther: !c.paused && (flagged(c).length ? 'eero' : (c.profile && profPaused[c.profile.name] ? c.profile.name : inPaused[mac] || '')),
         };
       })).sort((a, b) => (b.connected - a.connected) || a.name.localeCompare(b.name)),
       groups: eeroData().groups,
@@ -736,6 +783,9 @@ module.exports = {
         const whole = eeroData().sync && eeroData().groups.find((x) => x.paused && x.macs.includes(mac));
         if (whole) throw new Error('The whole group ' + whole.name + ' is blocked. Unblock the group, or move this device out of it.');
         const out = !!(eeroData().bl || {})[mac] || (row0(mac) || {}).blockKeys, freed = out && !!(await blackList(bridge));
+        // Blocked in the eero app, not here: written down too, so it still shows (as offline) until it's back on the Wi-Fi, and any pause is lifted then.
+        const bl = eeroData().bl = eeroData().bl || {}, seen = ((bridge.state && bridge.state.clients) || []).find((c) => c.mac === mac || (c.others || []).includes(mac));
+        if (out && seen && !bl[mac]) bl[mac] = { by: '', at: Date.now(), was: { hostname: seen.name, manufacturer: seen.maker, device_type: seen.type } };
         if (out && (await letBack(bridge, [mac])).length) throw new Error('eero did not let this device back on the Wi-Fi. Try again.');
         for (const g of eeroData().sync ? [] : eeroData().groups) if (g.out && g.macs.includes(mac)) g.but = (g.but || []).concat([mac]); // this one is let out of its blocked group
         // Unblock: lift the hub's pause and any other block flag eero has set on this device, then read eero back
@@ -776,7 +826,7 @@ module.exports = {
         if (g && (g.out || g.paused)) throw new Error(g.name + ' is blocked right now. Unblock the group first.');
         for (const m of [row.mac].concat(row.others || [])) {
           macs.push(m); refused.delete(m);
-          bl[m] = { by: g ? g.id : '', at: Date.now(), was: Object.assign({ hostname: row.name }, (bl[m] || {}).was) };
+          bl[m] = { by: g ? g.id : '', at: Date.now(), was: Object.assign({ hostname: row.name, manufacturer: row.maker }, (bl[m] || {}).was) };
           if (g && !e.sync && !g.macs.includes(m)) g.macs.push(m);
           if (e.guard) { delete (e.guard.held || {})[m]; (e.guard.known = e.guard.known || {})[m] = 1; }
         }
@@ -836,27 +886,28 @@ module.exports = {
     if (action === 'moveClient') { // out of every group and into this one (groupId, or newName for a new group; neither = no group)
       const mac = macKey(value.mac), groups = eeroData().groups, newName = String(value.newName || '').trim().slice(0, 40);
       if (!mac) throw new Error('Which device?');
+      const both = withTwins(bridge, [mac]);
       let g = value.groupId ? groups.find((x) => x.id === value.groupId) : null;
       if (value.groupId && !g) throw new Error('Group not found');
       if ((g || newName) && always(mac)) throw new Error(KEPT);
       if (eeroData().sync) {
         const url = newName ? await createProfile(bridge, newName) : g ? g.profileUrl : null;
-        await setMembers(bridge, url, (g ? g.macs.filter((m) => m !== mac) : []).concat([mac]));
-        nowIn([mac], url);
+        await setMembers(bridge, url, (g ? g.macs.filter((m) => !both.includes(m)) : []).concat(both));
+        nowIn(both, url);
         return; // the hub reads eero again right after
       }
       if (newName) { g = { id: crypto.randomBytes(4).toString('hex'), name: newName, macs: [] }; groups.push(g); }
       const paused = {};
       for (const c of (bridge.state && bridge.state.clients) || []) paused[c.mac] = c.paused;
-      const blocked = !!g && g.macs.some((m) => m !== mac) && g.macs.every((m) => m === mac || paused[m] !== false);
-      for (const x of groups) x.macs = x.macs.filter((m) => m !== mac);
-      if (g) g.macs.push(mac);
+      const blocked = !!g && g.macs.some((m) => !both.includes(m)) && g.macs.every((m) => both.includes(m) || paused[m] !== false);
+      for (const x of groups) x.macs = x.macs.filter((m) => !both.includes(m));
+      if (g) g.macs.push(...both);
       store.save();
-      if (blocked) await pause(mac, true); // joining a group that is blocked right now
+      if (blocked) for (const m of both) await pause(m, true); // joining a group that is blocked right now
       return;
     }
     if (action === 'saveGroup') {
-      const v = value || {};
+      const v = Object.assign({}, value, { macs: withTwins(bridge, ((value && value.macs) || []).map(macKey)) });
       const name = String(v.name || '').trim().slice(0, 40);
       if (!name) throw new Error('Give the group a name');
       if ((v.macs || []).some(always)) throw new Error('One of these devices is set to always stay online, so it can\'t be in a group that gets blocked.');
