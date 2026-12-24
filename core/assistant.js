@@ -148,6 +148,11 @@ const TOOLS = [
     input_schema: { type: 'object', properties: { wifi_mac: { type: 'string' }, blocked: { type: 'boolean' } }, required: ['wifi_mac', 'blocked'] },
   },
   {
+    name: 'whose_phone',
+    description: 'Give a phone on the Wi-Fi its proper name by when it comes or goes. Use it whenever someone says whose phone or iPhone just left, just came home, or is about to ("Mission\'s phone just left", "Mum\'s iPhone is leaving soon", "name the phone that just came in Mission\'s phone"). The hub knows which phone joined or left the Wi-Fi and names it, or waits for the next one that does. Say in one short sentence what it answers.',
+    input_schema: { type: 'object', properties: { name: { type: 'string', description: 'What to call it, e.g. "Missions Phone", "Mums iPhone". Use the name it already has in the Wi-Fi devices list when there is one.' }, happened: { type: 'string', enum: ['left', 'arrived', 'leaving_soon', 'arriving_soon'] }, wifi_mac: { type: 'string', description: 'Only after they chose from the phones this tool listed' } }, required: ['name', 'happened'] },
+  },
+  {
     name: 'remember',
     description: 'Save something about the household so you remember it next time: a family member (name, who they are, age, likes), a preference ("Daniel likes the lounge warm at night"), or any fact the family tells you to remember. Keep it short. Use person for facts about one person.',
     input_schema: { type: 'object', properties: { fact: { type: 'string' }, person: { type: 'string' } }, required: ['fact'] },
@@ -634,6 +639,16 @@ class Assistant {
         if (!input.blocked && security.voiceBlocked(br, 'pauseClient', { paused: false })) locked('unblock ' + wifiName(input.wifi_mac));
         await reg.action(br.id, 'pauseClient', { mac: input.wifi_mac, paused: !!input.blocked });
         return { done: wifiName(input.wifi_mac) + (input.blocked ? ' is blocked' : ' is unblocked') };
+      }
+      case 'whose_phone': {
+        const br = reg.get('eero-account');
+        if (!br) throw new Error('The router isn\'t connected');
+        const r = require('../adapters/eero').whosePhone(br, input), name = String(input.name).trim(), did = /^arriv/.test(input.happened || '') ? 'joined' : 'left';
+        const when = (x) => ({ wifi_mac: x.mac, name: x.name, [did]: new Date(x.at).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit' }) });
+        if (r.mac) { await reg.action(br.id, 'renameClient', { mac: r.mac, name }); return { done: 'Found it. It was called "' + r.was + '" and is ' + name + ' now.' }; }
+        if (r.already) return { done: 'That phone is already called ' + name + '. Nothing to change.' };
+        if (r.choose) return { not_done: 'More than one phone ' + did + ' just now. Ask which one it is (by its time), then call this again with its wifi_mac.', phones: r.choose.map(when) };
+        return Object.assign({ done: 'No phone without a name ' + did + ' in the last minutes. The hub is watching: the next one that ' + (did === 'left' ? 'leaves' : 'joins') + ' in the next half hour is called ' + name + ' by itself.' }, r.earlier.length ? { or_was_it_one_of_these_earlier: r.earlier.slice(0, 5).map(when) } : {});
       }
       case 'remember': {
         const h = household();
