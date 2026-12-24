@@ -444,26 +444,43 @@ test('asked for carols, the live voice may not switch the Christmas tree on', as
   g.close(); srv.close();
 });
 
-test('told to switch the heat pump on, the live voice brings its dial up on the screen; not for anything else, and not for off', async () => {
-  delete require.cache[require.resolve('../core/novalive')];
+test('the heat pump: its dial comes up at once, nobody waits for its answer in silence, and a failure is still told', async () => {
+  delete require.cache[require.resolve('../core/novalive')]; process.env.HUB_LIVE_SLOW_MS = '80';
   const store = require('../core/store'); store.load().assistant = { geminiKey: 'K', liveModel: 'gemini-warm-live' };
-  const g = new WebSocket.Server({ port: 0 }), devs = { pump: { id: 'pump', kind: 'climate', state: {} }, lamp: { id: 'lamp', kind: 'light', state: {} } }; let call;
+  const g = new WebSocket.Server({ port: 0 }), devs = { pump: { id: 'pump', name: 'Heat pump', kind: 'climate', state: {} }, lamp: { id: 'lamp', name: 'Lamp', kind: 'light', state: {} } }; let call, words, answer, told, takes, fails;
   g.on('connection', (s) => s.on('message', (d) => {
     const m = JSON.parse(String(d)); if (m.setup) return s.send(JSON.stringify({ setupComplete: {} }));
-    if (m.toolResponse) return s.send(JSON.stringify({ serverContent: { turnComplete: true } }));
-    s.send(JSON.stringify({ serverContent: { inputTranscription: { text: 'Hey Nova, turn it on' } } })); s.send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'a', name: 'control_device', args: call }] } }));
+    if (m.realtimeInput && m.realtimeInput.text) { told = m.realtimeInput.text; return; }
+    if (m.toolResponse) { answer = { r: m.toolResponse.functionResponses[0].response, at: Date.now() }; return s.send(JSON.stringify({ serverContent: { turnComplete: true } })); }
+    if (words) s.send(JSON.stringify({ serverContent: { inputTranscription: { text: words } } })); s.send(JSON.stringify({ toolCall: { functionCalls: [{ id: 'a', name: 'control_device', args: call }] } })); call.at = Date.now();
   }));
   process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port;
-  const srv = http.createServer(), a = { registry: { get: (id) => devs[id] }, _tools: () => [], snapshot: () => 'SNAP', _needsConfirm: () => null, _runTool: async function (n, i) { devs[i.device_id].state.on = i.value; this._current.touched.push(i.device_id); return {}; } };
+  const srv = http.createServer(), a = { registry: { get: (id) => devs[id] }, _tools: () => [], snapshot: () => 'SNAP', _needsConfirm: () => null, _runTool: async (n, i) => { await new Promise((r) => setTimeout(r, takes)); if (fails) throw new Error('it is not answering'); return { done: 'ok' }; } };
   require('../core/novalive').attach(srv, a, null);
   await new Promise((r) => srv.listen(0, r));
-  for (const [id, value, shows] of [['pump', true, ['pump']], ['pump', false, undefined], ['lamp', true, undefined]]) {
-    call = { device_id: id, action: 'power', value }; let ids;
+  const run = async (o, stay) => {
+    call = { device_id: o.id, action: o.action || 'power', value: o.value }; words = o.words; takes = o.takes || 0; fails = o.fails; told = undefined; const dials = [], done = [];
     const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live');
-    await new Promise((ok) => { c.on('open', () => c.send(Buffer.alloc(8, 1))); c.on('message', (d, bin) => { if (bin) return; const m = JSON.parse(String(d)); if (m.type === 'devices') ids = m.ids; if (m.type === 'turn') ok(); }); });
-    c.close(); assert.deepStrictEqual(ids, shows, id + ' ' + value);
-  }
-  g.close(); srv.close();
+    await new Promise((ok) => { c.on('open', () => c.send(Buffer.alloc(8, 1))); c.on('message', (d, bin) => { if (bin) return; const m = JSON.parse(String(d)); if (m.type === 'devices') dials.push(m.want); if (m.type === 'done') done.push(m.text); if (m.type === 'turn') ok(); }); });
+    if (stay) await new Promise((r) => setTimeout(r, stay));
+    c.close(); return { dials, done, r: answer.r, ms: answer.at - call.at };
+  };
+  // No waiting for the words in writing: the heat pump can't be mistaken for a song. (A lamp does wait for them, 0.4 s at most.)
+  let x = await run({ id: 'pump', value: true }); assert.deepStrictEqual([x.dials, x.r], [[{ on: true }], { done: 'ok' }]); assert.ok(x.ms < 200, 'took ' + x.ms);
+  x = await run({ id: 'lamp', value: true }); assert.deepStrictEqual(x.dials, []); assert.ok(x.ms > 350, 'took ' + x.ms);
+  x = await run({ id: 'lamp', value: true, words: 'Hey Nova, turn on the lamp' }); assert.ok(x.ms < 200, 'took ' + x.ms);
+  assert.deepStrictEqual((await run({ id: 'pump', value: false })).dials, [], 'not when it goes off');
+  assert.deepStrictEqual((await run({ id: 'pump', action: 'climate', value: { targetTemperature: 23 } })).dials, [{ on: true, targetTemperature: 23 }]);
+  x = await run({ id: 'pump', value: true, takes: 400 }, 500); assert.deepStrictEqual([x.r, x.done, told], [{ ok: true, still_being_done: true }, ['ok'], undefined]); assert.ok(x.ms < 300, 'took ' + x.ms);
+  x = await run({ id: 'pump', value: true, takes: 300, fails: true }, 400); assert.deepStrictEqual(x.dials, [{ on: true }, {}]); assert.match(x.done[0], /Heat pump didn't do it: it is not answering/); assert.match(told, /did not do it after all/);
+  x = await run({ id: 'pump', value: true, fails: true }); assert.deepStrictEqual(x.r, { error: 'it is not answering' });
+  g.close(); srv.close(); delete process.env.HUB_LIVE_SLOW_MS;
+});
+
+test('what cannot be an introduction is not held back', () => {
+  const m = require('../core/novalive').mayIntroduce;
+  for (const t of ['', 'I', 'I\u2019m your', 'Hi there', 'Hello', 'How can', 'What can', 'Sure, how', 'Okay, I', 'It']) assert.ok(m(t), t);
+  for (const t of ['It is', 'Done, the', 'Turning it', 'Half past', 'The heat pump', 'Tomorrow will']) assert.ok(!m(t), t);
 });
 
 test('two stray words are not a song: Spotify only opens when someone asked for something to be played', async () => {

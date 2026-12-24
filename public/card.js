@@ -99,12 +99,13 @@
     act(c.id, 'climate', c.set).then(function () { if (w === want && w) w.until = Math.min(w.until, Date.now() + 2000); }, function () { if (w === want) want = null; if (cur) render(); });
   }
 
-  function show(list, node) { // node: the widget it was opened from; tapped again, it closes
+  function show(list, node, set) { // node: the widget it was opened from; tapped again, it closes. set: what Nova was just asked for, shown before the heat pump has answered ({}: it didn't work)
     var wid = node ? node.getAttribute('data-wid') : null;
     if (wid && from === wid && cur) return hide();
     ids = (list || []).filter(function (i) { return state.devices[i]; });
     if (!ids.length) return;
     cur = ids[0]; from = wid; lastPoke = Date.now();
+    if (set) want = { id: cur, set: set, until: Date.now() + 8000 };
     card.className = 'ncard';
     render(); poke();
   }
