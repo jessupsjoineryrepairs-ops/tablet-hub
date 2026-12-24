@@ -56,6 +56,8 @@ function safeJson(t) { try { return JSON.parse(t); } catch (e) { return null; } 
 
 // Phones use a random "private" address per network, so the same iPhone can show up many times. Those addresses have bit 2 of the first byte set.
 function isPrivate(mac) { const h = parseInt(String(mac || '').slice(1, 2), 16); return !isNaN(h) && (h & 2) === 2; }
+const askedName = new Map(); // mac -> { at, name }: the name eero has for a blocked device, asked by itself (its lists may not have it, or an old one)
+const nameSent = new Map(); // mac -> when the hub's own name for it was last offered to eero
 function clientName(c) { return c.nickname || c.hostname || c.display_name || c.model_name || c.manufacturer || c.mac; }
 function typeLabel(t) { t = String(t || '').replace(/_/g, ' '); return t ? t.charAt(0).toUpperCase() + t.slice(1) : ''; }
 // Offline private-address copies of the same name are old addresses of one device: show them as one row, blocking all of them together.
@@ -63,7 +65,7 @@ function dedupe(list) {
   const out = [], seen = {};
   for (const c of list) {
     if (c.private && !c.connected && !c.renamed && !c.always) {
-      const k = c.name + '|' + c.maker;
+      const k = [c.name, c.maker, c.listed, c.paused || !!c.blockedOther].join('|'); // a blocked one never hides behind one that isn't
       if (seen[k]) { seen[k].others.push(c.mac); seen[k].copies++; continue; }
       c.others = []; c.copies = 1; seen[k] = c;
     }
@@ -162,7 +164,9 @@ async function shut(bridge, macs, by) {
   await few(fresh, (m) => call('POST', blackPath(bridge), null, null, { mac: m }).catch((err) => { if (err.loggedOut) throw err; console.error('[eero] could not block ' + m.slice(-5) + ': ' + err.message); }));
   const after = fresh.length ? await listAfter(bridge, (l) => { const s = new Set(l.map(blackMac)); return fresh.every((m) => s.has(m)); }) : had, now = after && new Set(after.map(blackMac));
   const not = now ? ask.filter((m) => !now.has(m)) : [];
-  for (const m of not) { delete bl[m]; refused.set(m, Date.now()); }
+  // Not on the list (yet): eero may still put it there later, and then drops it from its group. So what was blocked with a group stays written down, or
+  // nothing would let it back when the group is unblocked.
+  for (const m of not) { if (by === 'one') delete bl[m]; refused.set(m, Date.now()); }
   store.save();
   return not.concat(macs.filter((m) => !always(m) && !ask.includes(m)));
 }
@@ -360,6 +364,15 @@ async function load(bridge) {
     if (!c) list.push(c = Object.assign({}, (bl[m] || {}).was, x, { mac: m }));
     c.blacklisted = true; c.connected = false; if (bl[m] && !bl[m].back) c.paused = true;
   }
+  const ask = list.filter((c) => c.blacklisted && c.mac && Date.now() - (askedName.get(macKey(c.mac)) || { at: 0 }).at > 10 * 60000).slice(0, 4);
+  await Promise.all(ask.map(async (c) => {
+    const d = await call('GET', '/2.3/networks/' + bridge.config.networkId + '/devices/' + macKey(c.mac)).catch((e) => { if (e.loggedOut) throw e; return null; });
+    askedName.set(macKey(c.mac), { at: Date.now(), name: (d && d.nickname) || '' });
+  }));
+  for (const c of list) {
+    if (!c.blacklisted) { askedName.delete(macKey(c.mac)); continue; }
+    const n = askedName.get(macKey(c.mac)); if (n && n.name) c.nickname = n.name;
+  }
   return { network, clients: list, canBlock: !!black, profiles: profiles || [], profilesOk: Array.isArray(profiles) };
 }
 
@@ -544,6 +557,11 @@ module.exports = {
       // Renamed in the eero app since it was named here (or eero took the hub's name): eero's name counts from now on.
       const was = (own.namesWas || {})[m];
       if (own.names && own.names[m] && c.nickname && (own.names[m] === c.nickname || c.nickname !== was)) { delete own.names[m]; if (own.namesWas) delete own.namesWas[m]; }
+      // eero didn't take the name given here (it was busy, or the device was away): offer it again now and then, so both keep the same names.
+      if (own.names && own.names[m] && Date.now() - (nameSent.get(m) || 0) > 10 * 60000) {
+        nameSent.set(m, Date.now());
+        await step('names', () => call('PUT', '/2.3/networks/' + dev.config.networkId + '/devices/' + m, { nickname: own.names[m] }).catch((e) => { if (e.loggedOut) throw e; }));
+      }
       if (own.types && own.types[m] && own.types[m] === c.device_type && c.device_type !== 'generic') delete own.types[m]; // "Other" picked by hand is kept: it would be guessed at again
     }
     for (const c of data.clients) if (always(c.mac) && c.paused) {
@@ -576,7 +594,7 @@ module.exports = {
           mac, name, also: also && !sameName(also, name) ? also : '', renamed: !!custom, room: (eeroData().rooms || {})[mac] || '', ip: c.ip, connected: !!c.connected, paused: !!c.paused, private: priv,
           maker: c.manufacturer || '', model: c.model_name || '', type: clientType(c, (eeroData().types || {})[mac], hubKinds), profile: c.profile ? c.profile.name : null,
           lastSeen: c.last_active || null, nickname: c.nickname || '',
-          always: always(mac), isNew: !!guard.held[mac], quiet: !!(guard.quiet || {})[mac], blockKeys: flagged(c), blockedOther: !c.paused && (flagged(c).length ? 'eero' : (c.profile && profPaused[c.profile.name] ? c.profile.name : inPaused[mac] || '')),
+          always: always(mac), listed: !!c.blacklisted, isNew: !!guard.held[mac], quiet: !!(guard.quiet || {})[mac], blockKeys: flagged(c), blockedOther: !c.paused && (flagged(c).length ? 'eero' : (c.profile && profPaused[c.profile.name] ? c.profile.name : inPaused[mac] || '')),
         };
       })).sort((a, b) => (b.connected - a.connected) || a.name.localeCompare(b.name)),
       groups: eeroData().groups,
@@ -747,6 +765,31 @@ module.exports = {
       if ((await notYet(sent, true)).length) throw new Error('eero did not block this device. Try again.');
       return;
     }
+    // From the list of blocked devices: { items: [{ mac, groupId }] }. Off eero's block list, with internet, and into that group (also when it only comes back on
+    // the Wi-Fi later: holdOut does the rest then).
+    if (action === 'letIn') {
+      const e = eeroData(), bl = e.bl = e.bl || {}, known = (bridge.state && bridge.state.clients) || [], macs = [];
+      for (const it of (value && value.items) || []) {
+        const row = known.find((c) => c.mac === macKey(it.mac)), g = it.groupId ? e.groups.find((x) => x.id === it.groupId) : null;
+        if (!row) continue;
+        if (it.groupId && !g) throw new Error('Group not found');
+        if (g && (g.out || g.paused)) throw new Error(g.name + ' is blocked right now. Unblock the group first.');
+        for (const m of [row.mac].concat(row.others || [])) {
+          macs.push(m); refused.delete(m);
+          bl[m] = { by: g ? g.id : '', at: Date.now(), was: Object.assign({ hostname: row.name }, (bl[m] || {}).was) };
+          if (g && !e.sync && !g.macs.includes(m)) g.macs.push(m);
+          if (e.guard) { delete (e.guard.held || {})[m]; (e.guard.known = e.guard.known || {})[m] = 1; }
+        }
+      }
+      if (!macs.length) throw new Error('Pick a device first');
+      const left = await letBack(bridge, macs);
+      await few(macs.filter((m) => !left.includes(m) && lastClients.has(m)), async (m) => { // not every one is back on eero's list yet
+        await pause(m, false).catch((err) => { if (err.loggedOut) throw err; });
+        await call('PUT', netPath + '/devices/' + m, { blacklisted: false }).catch((err) => { if (err.loggedOut) throw err; });
+      });
+      if (left.length) throw new Error('eero did not let these back: ' + [...new Set(left.map((m) => (known.find((c) => c.mac === m || (c.others || []).includes(m)) || { name: m.slice(-5) }).name))].join(', ') + '. Try again.');
+      return;
+    }
     if (action === 'renameClient') {
       const mac = macKey(value.mac), name = String(value.name || '').trim().slice(0, 40);
       const e = eeroData(); e.names = e.names || {};
@@ -755,6 +798,7 @@ module.exports = {
       e.namesWas = e.namesWas || {};
       if (name) { e.names[mac] = name; e.namesWas[mac] = (before && before.nickname) || ''; } else { delete e.names[mac]; delete e.namesWas[mac]; }
       store.save();
+      askedName.delete(mac); nameSent.set(mac, Date.now());
       if (name) { try { await call('PUT', netPath + '/devices/' + mac, { nickname: name }); } catch (er) { /* eero may refuse: the hub name still shows here */ } }
       return;
     }
