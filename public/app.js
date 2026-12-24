@@ -3523,7 +3523,11 @@
       }
       if (e.target.closest('[data-ni-rename]')) {
         var nn = (document.getElementById('netInfoName').value || '').trim();
-        return act('eero-account', 'renameClient', { mac: c.mac, name: nn }).then(function () { c.name = nn || c.name; toast('Renamed.'); redraw(); }, function () {});
+        return act('eero-account', 'renameClient', { mac: c.mac, name: nn }).then(function () {
+          c.name = nn || c.name; redraw(); if (!nn || !c.isNew) return toast('Renamed.');
+          // Given a name while it waits to be allowed: whoever does that knows it, so it's allowed as well, with the PIN.
+          return act('eero-account', 'pauseClient', { mac: c.mac, others: c.others || [], paused: false }).then(function () { newBusy[c.mac] = 1; toast(nn + ' is allowed.'); heldCards(); setTimeout(function () { delete newBusy[c.mac]; heldCards(); }, 90000); }, function () { toast('It is called ' + nn + ' now, and still waits for you to allow it.', true); });
+        }, function () {});
       }
       if (e.target.closest('[data-ni-always]')) {
         return act('eero-account', 'keepOnline', { mac: c.mac, on: !c.always }).then(function () { toast(c.always ? c.name + ' can be blocked again.' : c.name + ' will always stay online.'); redraw(); }, function () {});

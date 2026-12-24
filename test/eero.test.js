@@ -334,5 +334,11 @@ test('a new device always gets its card, also when eero doesn\'t block it (yet),
       cloud.refuse = null; await look(); await look(); assert.deepStrictEqual(says(), [true, true], how + ': tried again');
     }
     await start(); e.guard.cards = undefined; e.everOn[mac(8)] = 1; await look(); assert.deepStrictEqual(says(), [false, false], 'here since before the update: left alone');
+    // Blocked at last, long after it came and got its name: once, that name counts as an OK. One that was blocked as it came keeps its card.
+    for (const [late, says2, inEero, asked] of [[true, [false, false]], [true, [false, false], 'Our Mac'], [false, [true, true]], [true, [true, true], false, 'again'], [true, [true, true], 'iPhone'], [true, [true, true], 'MacBook-Air']]) {
+      await start({}, inEero ? { nickname: inEero } : {}); await look(); e.names = inEero ? {} : { [mac(8)]: 'Our Mac' }; e.guard.cards = 1; if (asked) e.guard[asked] = { [mac(8)]: 1 }; const h = e.guard.held[mac(8)]; e.log = [{ at: late ? h - 600000 : h, mac: mac(8), on: true, name: 'x' }];
+      await look(); assert.deepStrictEqual([says(), !!cloud.paused[8]], [says2, says2[1]], 'late: ' + late + ' ' + (asked || inEero || '')); await look(); assert.deepStrictEqual(says(), says2);
+    }
+    e.names = {}; e.log = [];
   } finally { security.hasPin = has; Date.now = now; cloud.extra = null; cloud.refuse = null; if (ip === undefined) delete process.env.HUB_LOCAL_IP; else process.env.HUB_LOCAL_IP = ip; }
 });

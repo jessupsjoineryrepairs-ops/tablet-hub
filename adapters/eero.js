@@ -641,7 +641,7 @@ async function guardNew(bridge, data, pause, read) {
   for (const c of data.clients) { const m = macKey(c.mac); if (g.held[m] && c.paused) shut[m] = 1; if (g.held[m] && !c.paused && shut[m] && Date.now() - g.held[m] > 3 * 60000) { delete g.held[m]; g.known[m] = 1; } }
   for (const m of Object.keys(g.held)) if (!macs.includes(m)) delete g.held[m]; // eero has forgotten it: new again if it comes back
   for (const l of [g.quiet || {}, shut]) for (const m of Object.keys(l)) if (!g.held[m]) delete l[m];
-  if (!watching) { for (const c of fresh) g.known[macKey(c.mac)] = 1; g.net = bridge.config.networkId; g.cards = 1; store.save(); return; }
+  if (!watching) { for (const c of fresh) g.known[macKey(c.mac)] = 1; g.net = bridge.config.networkId; g.cards = 2; store.save(); return; }
   // Never the tablet the hub runs on: it would cut itself off from eero. It isn't one that has another address in the same network as the tablet's own. When
   // the tablet's own address says nothing (it may be a Tailscale one, or Android won't say) and none of these is known to be it, nothing is blocked, and
   // Settings says so (blind).
@@ -653,7 +653,12 @@ async function guardNew(bridge, data, pause, read) {
     // Once: what got past before every new device had its card has been here for a while, so it stays.
     if (own.has(c.ip) || (!g.cards && (e.everOn || {})[m] && !(g.again || {})[m])) g.known[m] = 1; else g.held[m] = Date.now();
   }
-  g.cards = 1;
+  // Once: blocked late, after it had been on the Wi-Fi for a while and was given its name here. Whoever did that knows it, so it isn't asked about after all.
+  if (g.cards !== 2) for (const c of data.clients) {
+    const m = macKey(c.mac); if (!g.held[m] || !((e.names || {})[m] || (c.nickname && c.nickname !== c.hostname && !PLAIN.test(c.nickname))) || (g.quiet || {})[m] || (g.again || {})[m] || !(e.log || []).some((x) => x.mac === m && x.on && x.at < g.held[m] - 10000)) continue; // (nickname: eero has taken the name over. Its own name, or just "iPhone", is what notSame leaves)
+    try { await pause(m, false); c.paused = false; delete g.held[m]; delete shut[m]; g.known[m] = 1; } catch (err) { if (err.loggedOut) throw err; console.error('[eero] could not let ' + clientName(c) + ' go: ' + err.message); }
+  }
+  g.cards = 2;
   for (const c of data.clients) {
     const m = macKey(c.mac); if (!g.held[m] || c.paused || shut[m]) continue;
     if (own.has(c.ip)) { delete g.held[m]; g.known[m] = 1; continue; }
