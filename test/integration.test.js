@@ -957,6 +957,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.strictEqual((await j('POST', '/api/scenes', { id: night.id, name: 'Kids night', actions: [lightStep] })).status, 403);
     assert.strictEqual((await j('POST', '/api/scenes', { name: 'kids NIGHT', actions: [lightStep] })).status, 403);
     assert.strictEqual((await j('POST', '/api/scenes/' + night.id + '/delete')).status, 403);
+    assert.strictEqual((await j('POST', '/api/scenes/' + night.id + '/times', { on: '23:59', days: [1] })).status, 403, 'nor its time');
     assert.strictEqual((await j('POST', '/api/schedules', { id: bed.id, name: 'Bedtime', time: '20:00', days: [1], step: lightStep })).status, 403);
     assert.strictEqual((await j('POST', '/api/schedules/' + bed.id + '/enabled', { enabled: false })).status, 403);
     assert.strictEqual((await j('POST', '/api/schedules', { name: 'Sneaky', time: '20:01', steps: [{ deviceId: sam.id, action: 'power', value: true }] })).status, 403, 'a list of steps is checked too');

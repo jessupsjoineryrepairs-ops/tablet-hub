@@ -1163,12 +1163,36 @@
     }
     return devName(st.deviceId) + ' ' + a + (v != null && typeof v !== 'object' ? ' ' + v + (a === 'brightness' || a === 'volume' ? '%' : '') : '');
   }
-  function schedWhen(x) {
-    var d = x.days || [];
-    var days = !d.length ? 'Once' : d.length === 7 ? 'Every day' : d.join() === '1,2,3,4,5' ? 'Weekdays' : d.join() === '0,6' ? 'Weekends'
-      : DAYS.filter(function (k) { return d.indexOf(k[0]) >= 0; }).map(function (k) { return k[1]; }).join(' ');
-    return days + ' at ' + x.time;
+  // A scene and the one called "… off" are shown as one, with the times it goes on and off by itself.
+  function sceneNamed(n) { n = n.toLowerCase(); return state.automation.scenes.filter(function (x) { return x.name.toLowerCase() === n; })[0] || null; }
+  function sceneOffOf(s) { return sceneNamed(s.name + ' off'); }
+  function sceneMain(s) { return / off$/i.test(s.name) ? sceneNamed(s.name.slice(0, -4)) : null; }
+  function sceneCanOff(s) {
+    return !!sceneOffOf(s) || s.actions.some(function (st) {
+      var d = state.devices[st.deviceId];
+      return !!d && /^(light|plug|fan|climate)$/.test(d.kind) && !(st.action === 'power' && !st.value) && !(st.action === 'climate' && st.value && st.value.on === false);
+    });
   }
+  function sceneOn(s) { return !!s.on && s.actions.some(function (st) { var d = state.devices[st.deviceId]; return !!(d && d.state && d.state.on); }); }
+  function sceneTimes(s) {
+    var o = sceneOffOf(s), pick = function (f) { return state.automation.schedules.filter(f)[0] || null; };
+    return { on: pick(function (x) { return x.sceneId === s.id; }), off: pick(function (x) { return (o && x.sceneId === o.id) || x.offOf === s.id; }) };
+  }
+  function clock12(t) { var p = String(t).split(':'), h = Number(p[0]); return (h % 12 || 12) + ':' + p[1] + (h < 12 ? ' am' : ' pm'); }
+  function sceneWhen(s) {
+    var t = sceneTimes(s), on = t.on && t.on.enabled ? t.on : null, off = t.off && t.off.enabled ? t.off : null;
+    if (!on && !off) return 'Only when you tap it';
+    return [on ? 'On at ' + clock12(on.time) : '', off ? (on ? 'off' : 'Off') + ' at ' + clock12(off.time) : ''].filter(Boolean).join(', ') + ' · ' + daysText(on || off);
+  }
+  function daysText(x) {
+    var d = x.days || [];
+    return !d.length ? 'Once' : d.length === 7 ? 'Every day' : d.join() === '1,2,3,4,5' ? 'Weekdays' : d.join() === '0,6' ? 'Weekends'
+      : DAYS.filter(function (k) { return d.indexOf(k[0]) >= 0; }).map(function (k) { return k[1]; }).join(' ');
+  }
+  function daysHtml(days) {
+    return '<div class="chips" id="schDays">' + DAYS.map(function (k) { return '<button data-act="schDay" data-val="' + k[0] + '" class="' + (days.indexOf(k[0]) >= 0 ? 'sel' : '') + '">' + k[1] + '</button>'; }).join('') + '</div>';
+  }
+  function schedWhen(x) { return daysText(x) + ' at ' + clock12(x.time); }
   function schedWhat(x) {
     if (x.sceneId) { var sc = state.automation.scenes.filter(function (s) { return s.id === x.sceneId; })[0]; return sc ? 'Scene: ' + sc.name : 'A deleted scene'; }
     if (x.steps && x.steps.length) return x.steps.map(stepText).join(', ');
@@ -1197,30 +1221,42 @@
   }
   function autoListHtml() {
     var A = state.automation;
-    return '<h3>Scenes</h3>' + (A.scenes.length ? A.scenes.map(function (s) {
-          return '<div class="auto-item"><div><b>' + esc(s.name) + '</b><div class="muted small">' + esc(s.actions.map(stepText).join(', ')) + '</div><label class="check-inline"><input type="checkbox" data-sc-home="' + esc(s.id) + '"' + (s.home === false ? '' : ' checked') + '> Button on the home page</label></div>' +
-            '<div><button class="btn" data-act="scRun" data-val="' + esc(s.id) + '">Run</button><button class="btn" data-act="scEdit" data-val="' + esc(s.id) + '">Edit</button></div></div>';
+    var shown = {}, mains = A.scenes.filter(function (s) { return !sceneMain(s); });
+    mains.forEach(function (s) { var t = sceneTimes(s); if (t.on) shown[t.on.id] = 1; if (t.off) shown[t.off.id] = 1; });
+    var others = A.schedules.filter(function (x) { return !shown[x.id]; });
+    return '<h3>Scenes</h3>' + (mains.length ? mains.map(function (s) {
+          var on = sceneOn(s), t = sceneTimes(s), bad = [s.said].concat([t.on, t.off].map(function (x) { return x && x.enabled && x.lastResult && x.lastResult !== 'ok' ? 'last time: ' + x.lastResult : ''; })).filter(Boolean)[0];
+          return '<div class="auto-item sc-item"><div><b>' + esc(s.name) + '</b><div class="muted small">' + esc(sceneWhen(s)) + '</div>' + (bad ? '<div class="warn small">' + esc(bad) + '</div>' : '') + '</div>' +
+            '<div>' + (sceneCanOff(s) ? '<span class="sc-pw"><button class="' + (on ? 'sel' : '') + '" data-act="scRun" data-val="' + esc(s.id) + '">On</button><button class="' + (on ? '' : 'sel') + '" data-act="scOff" data-val="' + esc(s.id) + '">Off</button></span>'
+              : '<button class="btn" data-act="scRun" data-val="' + esc(s.id) + '">Run</button>') +
+            '<button class="btn" data-act="scEdit" data-val="' + esc(s.id) + '">Edit</button></div></div>';
         }).join('') : '<div class="help">No scenes yet.</div>') +
         '<div class="row"><button class="btn primary" data-act="scNew">New scene</button></div>' +
-        '<h3>Schedules</h3>' + (A.schedules.length ? A.schedules.map(function (x) {
+        '<h3>' + (others.length < A.schedules.length ? 'Other schedules' : 'Schedules') + '</h3>' + (others.length ? others.map(function (x) {
           return '<div class="auto-item' + (x.enabled ? '' : ' off') + '"><div><b>' + esc(x.name) + '</b><div class="muted small">' + esc(schedWhen(x) + ' · ' + schedWhat(x)) +
             (x.lastResult && x.lastResult !== 'ok' ? ' · <span class="warn">last time: ' + esc(x.lastResult) + '</span>' : '') + '</div></div>' +
             '<div><button class="btn ' + (x.enabled ? 'on' : '') + '" data-act="schToggle" data-val="' + esc(x.id) + '">' + (x.enabled ? 'On' : 'Off') + '</button>' +
             '<button class="btn" data-act="schEdit" data-val="' + esc(x.id) + '">Edit</button></div></div>';
-        }).join('') : '<div class="help">No schedules yet.</div>') +
+        }).join('') : '<div class="help">' + (A.schedules.length ? 'No others.' : 'No schedules yet.') + '</div>') +
         '<div class="row"><button class="btn primary" data-act="schNew">New schedule</button></div>' +
         '<h3>Reminders and alarms</h3>' + ((state.reminders || []).length ? state.reminders.map(function (x) {
           return '<div class="auto-item"><div><b>' + esc(x.text || 'Alarm') + '</b><div class="muted small">' + esc((x.alarm && x.text ? 'Alarm ' : '') + x.when) + '</div></div><div><button class="btn" data-act="remX" data-val="' + esc(x.id) + '">Cancel</button></div></div>';
         }).join('') : '<div class="help">None yet. Say "' + esc(wakeName()) + ', remind me to call Mum at 5" or "wake me up at 6:30".</div>');
   }
-  $('setBody').addEventListener('change', function (e) {
-    var id = e.target.getAttribute('data-sc-home'), on = e.target.checked; if (!id) return;
-    api('POST', '/api/scenes/' + encodeURIComponent(id) + '/home', { show: on }).then(function () { toast(on ? 'It has a button on the home page.' : 'No button on the home page. It still runs.'); }, function (er) { e.target.checked = !on; fail(er); });
-  });
   function renderAutomation() {
     if (settingsShow('schedules')) renderSettings();
     var A = state.automation, e = state.autoEdit, h;
-    if (e && e.type === 'scene') {
+    if (e && e.type === 'times') {
+      h = '<h2>' + esc(e.name) + '</h2>' +
+        '<label class="block">Name<input id="scName" value="' + esc(e.name) + '"></label>' +
+        '<h3>When</h3><div class="field-grid sc-times">' +
+        '<label>Goes on at<input id="scOnAt" type="time" value="' + esc(e.on) + '"><button class="btn" data-act="scClear" data-val="scOnAt">No time</button></label>' +
+        (e.canOff ? '<label>Goes off at<input id="scOffAt" type="time" value="' + esc(e.off) + '"><button class="btn" data-act="scClear" data-val="scOffAt">No time</button></label>' : '') + '</div>' +
+        '<h3>Days</h3>' + daysHtml(e.days) + '<div class="sub">No days picked = just once.</div>' +
+        '<div class="row"><button class="btn primary big" data-act="scTimes">Save</button><button class="btn" data-act="autoBack">Cancel</button></div>' +
+        '<h3>What it does</h3><div class="sub">' + e.steps.map(stepText).map(esc).join(', ') + '</div>' +
+        '<div class="row"><button class="btn" data-act="scLook">Change what it does</button><button class="btn danger" data-act="scDelete">Delete scene</button></div>';
+    } else if (e && e.type === 'scene') {
       h = '<h2>' + (e.id ? 'Edit scene' : 'New scene') + '</h2>' +
         '<div class="help">Set your devices the way you want them (lights, colours, effects, heat pump…), then tick them here and save. The scene remembers exactly how they are now.</div>' +
         '<label class="block">Scene name<input id="scName" value="' + esc(e.name || '') + '" placeholder="e.g. Movie night"></label>';
@@ -1243,9 +1279,7 @@
         '<div class="field-grid"><label>Time<input id="schTime" type="time" value="' + esc(e.time || '07:00') + '"></label>' +
         '<label>What to do<select id="schWhat">' + opts + '</select></label></div>' +
         '<div id="schLightsBox"' + (e.what === 'lights' ? '' : ' class="hidden"') + '>' + lightsFormHtml(e.lights) + '</div>' +
-        '<h3>Days</h3><div class="chips" id="schDays">' + DAYS.map(function (k) {
-          return '<button data-act="schDay" data-val="' + k[0] + '" class="' + (e.days.indexOf(k[0]) >= 0 ? 'sel' : '') + '">' + k[1] + '</button>';
-        }).join('') + '</div><div class="sub">No days ticked = just once, at the next ' + esc(e.time || 'time') + '.</div>' +
+        '<h3>Days</h3>' + daysHtml(e.days) + '<div class="sub">No days ticked = just once, at the next ' + esc(e.time || 'time') + '.</div>' +
         '<div class="row"><button class="btn primary big" data-act="schSave">Save schedule</button><button class="btn" data-act="autoBack">Cancel</button>' +
         (e.id ? '<button class="btn danger" data-act="schDelete">Delete schedule</button>' : '') + '</div>';
       $('sheetBody').innerHTML = h;
@@ -1347,20 +1381,36 @@
     if (a === 'autoBack') { if (back()) return; state.autoEdit = null; return renderAutomation(); }
     if (a === 'scNew') { state.autoEdit = { type: 'scene', devs: [], steps: [] }; return renderAutomation(); }
     if (a === 'scEdit') {
-      var sc = A.scenes.filter(function (x) { return x.id === v; })[0];
-      var devs = []; sc.actions.forEach(function (st) { if (devs.indexOf(st.deviceId) < 0) devs.push(st.deviceId); });
-      state.autoEdit = { type: 'scene', id: sc.id, name: sc.name, devs: devs, steps: sc.actions };
+      var sc = A.scenes.filter(function (x) { return x.id === v; })[0], tm = sceneTimes(sc), live = function (x) { return x && x.enabled ? x.time : ''; };
+      state.autoEdit = { type: 'times', id: sc.id, name: sc.name, steps: sc.actions, canOff: sceneCanOff(sc), on: live(tm.on), off: live(tm.off), days: ((live(tm.on) && tm.on) || (live(tm.off) && tm.off) || { days: [0, 1, 2, 3, 4, 5, 6] }).days.slice() };
       return renderAutomation();
     }
-    if (a === 'scRun') return api('POST', '/api/scenes/' + encodeURIComponent(v) + '/run').then(function (r) { toast(r.scene, r.failed && r.failed.length); }, fail);
+    if (a === 'scClear') { $(v).value = ''; return; }
+    if (a === 'scTimes') {
+      return api('POST', '/api/scenes/' + encodeURIComponent(e.id) + '/times', { name: $('scName').value, on: $('scOnAt').value, off: $('scOffAt') ? $('scOffAt').value : '', days: e.days }).then(done('Saved'), fail);
+    }
+    if (a === 'scLook') {
+      var devs = []; e.steps.forEach(function (st) { if (devs.indexOf(st.deviceId) < 0) devs.push(st.deviceId); });
+      state.autoEdit = { type: 'scene', id: e.id, name: e.name, devs: devs, steps: e.steps };
+      return renderAutomation();
+    }
+    if (a === 'scRun' || a === 'scOff') {
+      var many = b.parentNode.className === 'sc-pw' ? b.parentNode.children : [];
+      for (var z = 0; z < many.length; z++) many[z].className = many[z] === b ? 'sel' : ''; // at once; the lights take a moment
+      return api('POST', '/api/scenes/' + encodeURIComponent(v) + (a === 'scOff' ? '/off' : '/run')).then(function (r) {
+        var bad = r.failed && r.failed.length;
+        toast(bad ? r.scene + ': ' + r.failed.map(function (f) { return f.device + ' didn\'t respond'; }).join(', ') : a === 'scOff' ? r.scene.replace(/ off$/i, '') + ' is off' : r.scene + ' is on', bad);
+      }, function (er) { renderAutomation(); fail(er); });
+    }
     if (a === 'scSave') {
       var ids = [], boxes = $('sheetBody').querySelectorAll('[data-dev]');
       for (var k = 0; k < boxes.length; k++) if (boxes[k].checked) ids.push(boxes[k].getAttribute('data-dev'));
       return api('POST', '/api/scenes', { id: e.id, name: $('scName').value, deviceIds: ids }).then(done('Scene saved'), fail);
     }
     if (a === 'scDelete') {
-      if (!confirm('Delete this scene? Schedules that run it are deleted too.')) return;
-      return api('POST', '/api/scenes/' + encodeURIComponent(e.id) + '/delete').then(done('Scene deleted'), fail);
+      if (!confirm('Delete this scene? Its times are deleted too.')) return;
+      var me = A.scenes.filter(function (x) { return x.id === e.id; })[0], its = me && sceneOffOf(me); // the "… off" one goes with it
+      return (its ? api('POST', '/api/scenes/' + encodeURIComponent(its.id) + '/delete') : Promise.resolve()).then(function () { return api('POST', '/api/scenes/' + encodeURIComponent(e.id) + '/delete'); }).then(done('Scene deleted'), fail);
     }
     if (a === 'schNew') { state.autoEdit = { type: 'schedule', days: [1, 2, 3, 4, 5], time: '07:00' }; return renderAutomation(); }
     if (a === 'schEdit') {
@@ -2180,7 +2230,7 @@
   }
   var RING_C = 2 * Math.PI * 44;
   function ringOffset(left, total) { return (RING_C * (1 - Math.max(0, Math.min(1, left / Math.max(1, total * 1000))))).toFixed(1); }
-  // A new timer fills the wall tablet's screen; "Hide" shrinks it to a ring in the corner, and tapping a ring makes it big again.
+  // A new timer fills the wall tablet's screen; "Small" shrinks it to a ring at the bottom left, and tapping a ring makes it big again.
   // Phones only show the ring until it's tapped. "Turn the TV off in 10 minutes" stays a ring: it's a plan, not a countdown to watch.
   var tfPick = null, tfHidden = [];
   try { tfHidden = JSON.parse(sessionStorage.getItem('hubTimerHide') || '[]'); } catch (e) {}
@@ -2206,7 +2256,7 @@
     full.className = 'timer-full' + (big ? '' : ' hidden');
     full.innerHTML = !big ? '' : '<div class="tf-glow"></div><div class="tf-said">' + (big.action ? 'Coming up' : 'Timer set') + '</div>' + timerRingHtml(big, true) +
       (rest.length ? '<div class="tf-rest">' + rest.map(function (t) { return timerRingHtml(t); }).join('') + '</div>' : '') +
-      '<div class="tf-btns"><button class="btn big" data-timer-hide>Hide</button><button class="btn big" data-timer-x="' + esc(big.id) + '">Cancel timer</button></div>';
+      '<div class="tf-btns"><button class="btn big" data-timer-hide>Small</button><button class="btn big" data-timer-x="' + esc(big.id) + '">Cancel timer</button></div>';
   }
   setInterval(function () {
     var bs = document.querySelectorAll('#timerDock [data-t-end], #timerFull [data-t-end]');

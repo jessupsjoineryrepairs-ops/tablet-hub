@@ -2178,7 +2178,11 @@ body .playcard .btn { flex: none; margin: 0; width: 44px; height: 44px; min-widt
 .looks button { border: 2px solid transparent; border-radius: 16px; background: var(--chip); padding: 8px; font-size: 14px; font-weight: 600; color: var(--ink); }
 .looks button.sel { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand); } .looks i { display: block; height: 52px; border-radius: 10px; margin-bottom: 6px; }
 .wpop .dimr em, .lq-all .dimr em, .dim-all .dimr em { width: auto; min-width: 48px; white-space: nowrap; } /* room for "40–100%" */
-.auto-item .check-inline { border-top: 0; padding: 8px 0 2px; }
+.auto-item > div:last-child { display: flex; align-items: center; flex: none; }
+.sc-pw { display: inline-flex; padding: 4px; border-radius: 999px; background: var(--hover); border: 1px solid var(--line); }
+.sc-pw button { min-width: 62px; padding: 10px 14px; border: 0; border-radius: 999px; background: transparent; color: var(--muted); font: inherit; font-weight: 700; }
+.sc-pw button.sel { background: var(--brand); color: #fff; } .sc-pw button.sel:last-child { background: var(--muted); color: var(--card); }
+.sc-times .btn { margin-top: 8px; padding: 9px 14px; font-size: 14px; }
 /* The app drawer on a tablet: two rows, with smaller icons, so it stays low. */
 @media (min-width: 640px) {
   .drawer-card { padding: 6px 18px 44px; } .drawer-pull { margin: 4px auto 10px; }
