@@ -123,11 +123,19 @@ function followProfiles(data) {
 // ---- eero's block list ----
 // e.bl = { mac: { by: the group's id or 'one', at, was: what eero knew about it, back: true once let go } }: every device this hub has blocked. eero can drop a
 // blocked device from its lists altogether, so this is what it's found by again. Written down before eero is asked, so it can never be lost.
+const SLOW_MS = Number(process.env.HUB_EERO_SLOW_MS || 1500);
 const GONE_MS = Number(process.env.HUB_EERO_GONE_MS || 10000);
 const refused = new Map(); // mac -> when eero wouldn't block it: not asked every minute
 let lastClients = new Map();
 const blackPath = (bridge) => '/2.2/networks/' + bridge.config.networkId + '/blacklist';
 const blackMac = (x) => macKey(x.mac) || (/([0-9a-f]{12})$/i.exec(String(x.device_id || x.url || '')) || ['', ''])[1].toLowerCase().replace(/(..)(?=.)/g, '$1:');
+// eero can take a moment before its list says what was just done: asked once more before "it didn't work" is believed.
+async function listAfter(bridge, fine) {
+  const l = await blackList(bridge);
+  if (!l || fine(l)) return l;
+  await new Promise((r) => setTimeout(r, SLOW_MS));
+  return (await blackList(bridge)) || l;
+}
 async function blackList(bridge) { // the entries, or null when eero won't say
   const l = await call('GET', blackPath(bridge)).catch((e) => { if (e.loggedOut) throw e; return null; });
   return Array.isArray(l) ? l : null;
@@ -152,7 +160,7 @@ async function shut(bridge, macs, by) {
   }
   store.save();
   await few(fresh, (m) => call('POST', blackPath(bridge), null, null, { mac: m }).catch((err) => { if (err.loggedOut) throw err; console.error('[eero] could not block ' + m.slice(-5) + ': ' + err.message); }));
-  const after = fresh.length ? await blackList(bridge) : had, now = after && new Set(after.map(blackMac));
+  const after = fresh.length ? await listAfter(bridge, (l) => { const s = new Set(l.map(blackMac)); return fresh.every((m) => s.has(m)); }) : had, now = after && new Set(after.map(blackMac));
   const not = now ? ask.filter((m) => !now.has(m)) : [];
   for (const m of not) { delete bl[m]; refused.set(m, Date.now()); }
   store.save();
@@ -168,7 +176,7 @@ async function letBack(bridge, macs) {
       await call('DELETE', blackPath(bridge) + '/' + m.replace(/:/g, '')).catch((e2) => { if (e2.loggedOut) throw e2; });
     }
   });
-  const after = await blackList(bridge), left = after ? macs.filter((m) => after.some((x) => blackMac(x) === m)) : macs.slice();
+  const after = await listAfter(bridge, (l) => !l.some((x) => macs.includes(blackMac(x)))), left = after ? macs.filter((m) => after.some((x) => blackMac(x) === m)) : macs.slice();
   for (const m of macs) if (bl[m] && !left.includes(m)) { bl[m].back = true; bl[m].at = Date.now(); }
   store.save();
   return left;
@@ -299,6 +307,21 @@ async function switching(fn) {
   try { if (settling) await settling; return await fn(); } finally { acting--; version++; if (!acting) for (const r of waiting.splice(0)) r(); }
 }
 
+// Once, asked for on Christmas Eve 2026: phones had stayed blocked after their group was unblocked, so every group starts unblocked. A group that is
+// switched by hand first is left alone, and so is everything after 8 pm that day (a bedtime block must hold).
+const OPEN_UNTIL = Number(process.env.HUB_EERO_OPEN_UNTIL || Date.UTC(2026, 11, 24, 7));
+async function openOnce(bridge, open) {
+  const e = eeroData(); let did = false;
+  if (!e.openUp) e.openUp = e.groups.map((g) => g.id);
+  if (Date.now() > OPEN_UNTIL) e.openUp = [];
+  for (const id of e.openUp.slice()) {
+    if (!e.groups.some((g) => g.id === id)) { e.openUp = e.openUp.filter((x) => x !== id); continue; }
+    try { await switching(() => open(id)); did = true; console.log('[eero] unblocked a group, once'); } catch (err) { if (err.loggedOut) throw err; console.error('[eero] could not unblock a group yet: ' + err.message); }
+  }
+  store.save();
+  return did;
+}
+
 async function load(bridge) {
   const account = await call('GET', '/2.2/account');
   const nets = (account.networks && account.networks.data) || [];
@@ -403,7 +426,8 @@ async function holdBlocked(data, pause) {
   // A few at a time: every request is a program of its own on the tablet.
   for (let i = 0; i < todo.length; i += 3) {
     await Promise.all(todo.slice(i, i + 3).map(async ([m, on, g]) => {
-      const c = byMac.get(m);
+      const c = byMac.get(m), bl = e.bl = e.bl || {};
+      if (!on && !c && !bl[m]) bl[m] = { by: g.macs && g.macs.includes(m) ? g.id : '', at: Date.now(), was: {}, back: true }; // away now: its pause is lifted when it's back (holdOut)
       try { if (c) { await pause(m, on); c.paused = on; } } catch (err) { if (err.loggedOut) throw err; if (!/404|not.?found/i.test(err.message)) { console.error('[eero] could not ' + (on ? 'block ' : 'unblock ') + (c ? clientName(c) : m) + ': ' + err.message); return; } }
       g.each = (g.each || []).filter((x) => x !== m).concat(on ? [m] : []);
       if (!on) e.loose = (e.loose || []).filter((x) => x !== m);
@@ -479,6 +503,7 @@ module.exports = {
     if (!eeroData().token) { dev.needs = 'account'; return; }
     let data, settled;
     try { data = await freshLoad(dev); } catch (e) { if (e.loggedOut) dev.needs = 'account'; throw e; }
+    if (data && await openOnce(dev, (id) => this._action({ parentId: dev.id, config: { groupId: id } }, 'power', true, { parent: dev }))) data = await freshLoad(dev);
     if (!data) return; // somebody keeps switching: next time
     settling = new Promise((r) => { settled = r; });
     try { return await this._show(dev, data); } finally { settling = null; settled(); }
@@ -583,10 +608,14 @@ module.exports = {
     };
 
     const membersOf = (g) => [...new Set(g.macs.concat(g.extra || [], newAddresses(g, (bridge.state && bridge.state.clients) || [])))].filter((m) => !always(m));
+    // Everyone in the group who is on eero's block list, whoever put them there: also one blocked by itself, in the eero app, or that eero confirmed too late.
     const freeGroup = async (g) => {
-      const mine = Object.entries(eeroData().bl || {}).filter(([, x]) => x.by === g.id && !x.back).map(([m]) => m), one = g.macs.filter((m) => ((eeroData().bl || {})[m] || {}).by === 'one' && !eeroData().bl[m].back);
-      const left = await letBack(bridge, mine.concat(one));
-      for (const m of one) if (!left.includes(m)) eeroData().bl[m].by = g.id;
+      const e = eeroData(), bl = e.bl = e.bl || {}, known = (bridge.state && bridge.state.clients) || [], nameOf = (m) => ((known.find((c) => c.mac === m) || {}).name || '').trim();
+      const mine = Object.keys(bl).filter((m) => bl[m].by === g.id && !bl[m].back), names = g.macs.filter(isPrivate).map(nameOf).filter((n) => n && !PLAIN.test(n));
+      const inOne = new Set([].concat(...e.groups.map((x) => x.macs))), list = ((await blackList(bridge)) || []).map(blackMac).filter(Boolean);
+      const stuck = list.filter((m) => !mine.includes(m) && (g.macs.includes(m) || (isPrivate(m) && !inOne.has(m) && names.some((n) => sameName(n, nameOf(m)))))); // the same phone under another private address
+      for (const m of stuck) bl[m] = { by: g.id, at: Date.now(), was: (bl[m] || {}).was || known.filter((c) => c.mac === m).map((c) => ({ hostname: c.name }))[0] || {} };
+      const left = await letBack(bridge, mine.concat(stuck));
       if (left.length) throw new Error('eero did not let everyone in ' + g.name + ' back on the Wi-Fi. Try again.');
     };
     // Some couldn't be thrown off the Wi-Fi: said, so nobody thinks they were.
@@ -598,20 +627,25 @@ module.exports = {
     if (action === 'power' && dev.config.groupId) {
       const g = eeroData().groups.find((x) => x.id === dev.config.groupId);
       if (!g) throw new Error('Group not found');
+      const opened = () => { const e = eeroData(); if (e.openUp) e.openUp = e.openUp.filter((x) => x !== g.id); };
+      if (!value) opened();
       if (eeroData().sync && g.profileUrl) {
         g.out = !value; delete g.but;
         await call('PUT', g.profileUrl, { paused: !value });
         if (value) await freeGroup(g);
-        const single = value ? ((bridge.state && bridge.state.clients) || []).filter((c) => c.paused && g.macs.includes(c.mac)).map((c) => c.mac) : []; // blocked one by one before
-        for (const m of single) if (lastClients.has(m)) await pause(m, false);
-        if ((await notYet(single, false)).length) throw new Error('eero did not unblock everyone in ' + g.name + '. Try again.');
         const p = (await readProfiles(bridge)).profiles.find((x) => x.url === g.profileUrl);
         if (!p || !!p.paused === !!value) throw new Error('eero did not switch ' + g.name + '. Try again.');
         g.paused = !!p.paused;
         const mild = value ? [] : await shut(bridge, membersOf(g), g.id); // the ones eero wouldn't block: paused, just below
         const now = await readProfiles(bridge);
+        if (value) { // each one's own pause is lifted too, also where eero or the hub thinks there is none
+          const here = now.clients.filter((c) => !c.blacklisted && g.macs.includes(macKey(c.mac))).map((c) => macKey(c.mac));
+          await few(here, (m) => pause(m, false).catch((err) => { if (err.loggedOut) throw err; }));
+          if ((await notYet(here, false)).length) throw new Error('eero did not unblock everyone in ' + g.name + '. Try again.');
+          for (const c of now.clients) if (here.includes(macKey(c.mac))) c.paused = false;
+        }
         await holdBlocked(now, pause);
-        if (value) return;
+        if (value) return void opened();
         const still = now.clients.filter((c) => c.connected && !c.blacklisted && !always(c.mac) && g.macs.includes(macKey(c.mac))).map((c) => macKey(c.mac));
         const slow = await notYet(still, true);
         if (slow.length) return { note: g.name + ' is blocked, but eero hasn\'t confirmed it for ' + slow.map((m) => clientName(now.clients.find((c) => macKey(c.mac) === m))).join(', ') + '. The hub keeps trying.' };
@@ -636,6 +670,7 @@ module.exports = {
       for (const mac of await notYet(sent, !value)) failed.push((names[mac] || mac) + ': eero did not ' + (value ? 'unblock' : 'block') + ' it');
       if (failed.length) throw new Error('Not switched: ' + failed.join(', '));
       if (!value) return onlyPaused(g, mild, (bridge.state && bridge.state.clients) || []);
+      opened();
       return;
     }
     if (action === 'power' && dev.config.profileUrl) {
