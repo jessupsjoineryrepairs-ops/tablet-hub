@@ -40,7 +40,7 @@ async function mediaSession(client) {
 function track(ms) {
   const st = ms && ms.playerState, md = (ms && ms.media && ms.media.metadata) || {};
   const live = st === 'PLAYING' || st === 'BUFFERING' || st === 'PAUSED', art = (md.images || []).map((x) => x && x.url).filter((x) => /^https?:/.test(x || ''))[0];
-  return { playing: st === 'PLAYING' || st === 'BUFFERING', paused: st === 'PAUSED', title: (live && (md.title || md.songName)) || null,
+  return { playing: st === 'PLAYING' || st === 'BUFFERING', paused: st === 'PAUSED', skip: live && !!((ms.supportedMediaCommands || 0) & 64), title: (live && (md.title || md.songName)) || null,
     artist: (live && (md.artist || md.albumArtist || md.subtitle)) || null, art: (live && art) || null };
 }
 const CAPS = ['playpause', 'stop', 'volume'];
@@ -95,6 +95,11 @@ module.exports = {
         if (!m.app) throw new Error('Nothing is playing on this device');
         const play = action === 'play' || (action === 'power' && value);
         return p((cb) => (play ? m.app.play(cb) : m.app.pause(cb)));
+      }
+      if (action === 'next' || action === 'previous') { // its own queue
+        const m = await mediaSession(client);
+        if (!m.app) throw new Error('Nothing is playing on this device');
+        return p((cb) => m.app.media.sessionRequest({ type: 'QUEUE_UPDATE', jump: action === 'next' ? 1 : -1 }, cb));
       }
       if (action === 'stop') {
         const m = await mediaSession(client);
