@@ -263,3 +263,15 @@ test('a show on Netflix is for the TV, never for Spotify', async () => {
   fail = 'It didn\'t switch on.'; await m.handle(match('open netflix on the living room tv')); await new Promise((r) => setTimeout(r, 10)); assert.match(said.pop(), /couldn't open Netflix.*didn't switch on/); fail = null;
   tv.state.on = true; assert.strictEqual((await m.handle(match('open netflix on the living room tv'))).reply, 'Opening Netflix on the Living Room TV.');
 });
+
+test('music in the Spotify app on the tablet: stopped, skipped and named by voice, without signing in to Spotify', async () => {
+  const { Media } = require('../core/media');
+  const m = new Media(8099), keys = []; m.signedIn = () => false; m.now = null; m.on('key', (k) => keys.push(k));
+  assert.strictEqual(await m.handle('stop the music'), null); await assert.rejects(m.runTool('play_media', { control: 'pause' }), /control_device/);
+  m.tablet = { playing: true, title: 'Jingle Bells', artist: 'Sinatra', at: Date.now() };
+  assert.deepStrictEqual(await m.handle('stop the music'), { reply: 'Paused.' }); assert.strictEqual(m.tablet.playing, false);
+  assert.deepStrictEqual(await m.runTool('play_media', { control: 'resume' }), { done: 'Playing.', show: undefined });
+  assert.strictEqual((await m.handle('what song is this')).reply, 'This is Jingle Bells by Sinatra.');
+  assert.strictEqual((await m.handle('next')).reply, 'Skipping.'); assert.deepStrictEqual(keys, ['pause', 'resume', 'next']);
+  m.tablet.at = Date.now() - 4 * 60000; assert.strictEqual(await m.handle('stop the music'), null, 'not heard from it for a while');
+});

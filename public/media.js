@@ -56,7 +56,8 @@
   function hushed(n) {
     clearTimeout(tries); tries = setTimeout(function () {
       var r = {}; try { r = JSON.parse(HubApp.music()); } catch (e) {}
-      if (!r.active) return;
+      if (!r.active || (r.title && !r.playing)) return;
+      if (U.talking && U.talking()) return hushed(n); // that sound may be Nova
       if (n < 2) { try { HubApp.musicKey('pause'); } catch (e) {} mem.sound = Date.now(); return hushed(n + 1); }
       mem.paused = false; mem.other = true; mem.sound = Date.now(); HubMedia.look(); U.toast('The music didn\'t stop. Try again, or pause it in Spotify.', true);
     }, 2500);
@@ -79,8 +80,20 @@
       return api('POST', '/api/media/control', { action: a }).catch(function (e) { U.toast(e.message, true); throw e; });
     }
   };
-  // Every two seconds a quick question to the Home app on this tablet; the card is only touched when the answer changed.
-  if (hears()) setInterval(function () { if (document.hidden || U.state.page !== 'home') return; var k = JSON.stringify(here()); if (k !== heard) { heard = k; HubMedia.look(); } }, 2000);
+  // Every two seconds a quick question to the Home app on this tablet; the card is only touched when the answer changed. The hub is told too, so Nova can
+  // pause it, skip it and say what it is, on any page.
+  var told = '', toldAt = 0;
+  if (hears()) setInterval(function () {
+    if (document.hidden) return;
+    var l = here(), k = JSON.stringify(l), t = JSON.stringify(l ? { on: true, playing: !!l.playing, title: l.title, artist: l.artist } : { on: false });
+    if (k !== heard) { heard = k; if (U.state.page === 'home') HubMedia.look(); }
+    if (t !== told || (l && Date.now() - toldAt > 60000)) { told = t; toldAt = Date.now(); api('POST', '/api/media/tablet', JSON.parse(t)).catch(function () { told = ''; }); }
+  }, 2000);
+  U.on('mediaKey', function (m) { // asked for by voice
+    if (!hears()) return;
+    if (m.action === 'louder' || m.action === 'quieter') { var v = U.musicVolume(); if (v != null) U.musicVolume(Math.max(0, Math.min(100, v + (m.action === 'louder' ? 15 : -15)))); return; }
+    own = true; HubMedia.control(m.action).catch(function () {}); setTimeout(HubMedia.look, 300);
+  });
   // Back from the Spotify app: what's playing shows at once, not at the next look.
   var lookedAt = 0;
   function lookNow() { if (document.hidden || !M.spotify.signedIn || Date.now() - lookedAt < 3000) return; lookedAt = Date.now(); api('POST', '/api/media/refresh', {}).catch(function () {}); }

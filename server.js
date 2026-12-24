@@ -272,6 +272,7 @@ phone.on('notice', (n) => broadcast('phoneNotice', n));
 phone.on('change', (v) => broadcast('phone', v));
 voice.on('said', (v) => broadcast('voice', v));
 media.on('change', (v) => broadcast('media', v));
+media.on('key', (action) => broadcast('mediaKey', { action }));
 media.on('show', (page, extra) => broadcast('mediaShow', Object.assign({ page }, extra)));
 timers.on('change', (l) => broadcast('timers', l));
 const hubSound = require('./core/hubsound');
