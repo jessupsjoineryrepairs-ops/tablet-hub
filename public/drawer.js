@@ -107,7 +107,10 @@
     if (homeApp()) setTimeout(function () { (window.HubApp.openApp ? ['youtube'] : ['youtube', 'spotify']).forEach(function (id) { window.HubApp.preloadSite(id, SITES[id][1]); }); }, 12000); // ready before the first tap
   });
   // Android may not let the hub open its installer: the same file through Chrome.
-  var APK = 'Nothing opened? <a href="https://github.com/jessupsjoineryrepairs-ops/tablet-hub/releases/download/phone-app/hub-tablet.apk" target="_blank" rel="noopener" style="color:inherit;font-weight:700">Download it in Chrome instead</a>, then open the download.';
+  // Inside the Home app an ordinary link opens in the hub's own window, which can't download: this one starts Chrome itself.
+  var FILE = 'github.com/jessupsjoineryrepairs-ops/tablet-hub/releases/download/phone-app/hub-tablet.apk';
+  var APK = '<br><b>Nothing opened?</b> <a ' + (homeApp() ? 'href="intent://' + FILE + '#Intent;scheme=https;action=android.intent.action.VIEW;package=com.android.chrome;end"' : 'href="https://' + FILE + '" target="_blank" rel="noopener"') +
+    ' style="color:inherit;font-weight:700">Download it in Chrome instead</a>, then tap Open when it has finished.';
   // Still in Chrome on the tablet: a one-off install brings the real thing.
   function offerApp(id, simple) {
     app(SITES[id][0], '<div class="app-center offer"><h2>Get the real ' + SITES[id][0] + ' here</h2><p>While the tablet is pinned to the hub, Android won\'t open other apps. The hub\'s own Home app gets round that: it becomes the tablet\'s home screen, so you don\'t need to pin it. Apps open with one tap, and the Home button always comes back to the hub. You only install it once.</p>' +

@@ -557,7 +557,7 @@ const server = http.createServer(async (req, res) => {
         try { await run('curl', ['-L', '-f', '-s', '-o', apk, 'https://github.com/jessupsjoineryrepairs-ops/tablet-hub/releases/download/phone-app/hub-tablet.apk'], { timeout: 180000 }); } catch (e) { return Object.assign(HUBAPP, { state: 'failed', message: 'The download failed. Check the Wi-Fi and try again.' }); }
         try {
           await run('termux-open', ['--view', '--content-type', 'application/vnd.android.package-archive', apk], { timeout: 30000 });
-          Object.assign(HUBAPP, { state: 'done', message: 'Tap Install on the Android screen that opened. If nothing opened, unpin the hub and try again.' });
+          Object.assign(HUBAPP, { state: 'done', message: 'Tap Install (or Update) on the Android screen that opened.' });
         } catch (e) { Object.assign(HUBAPP, { state: 'failed', message: 'Could not open the installer. Unpin the hub and try again.' }); }
       })();
       return send(res, 200, HUBAPP);

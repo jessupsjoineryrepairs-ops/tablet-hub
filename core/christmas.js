@@ -30,12 +30,12 @@ function steps(d) {
   return out.map(([action, value]) => ({ deviceId: d.id, action, value }));
 }
 
-// The wall and the strips take turns: the wreaths, the bulbs that hop, and falling snow, 20 minutes in all.
+// The wall and the strips take turns: the wreaths, a light going round every circle, and falling snow, 20 minutes in all.
 function takeTurns(scene, registry) {
-  const parts = [{ name: 'Wreaths', mins: 8, effects: {} }, { name: 'Christmas Bulbs', mins: 4, effects: {} }, { name: 'Snowfall', mins: 8, effects: {} }];
+  const parts = [{ name: 'Wreaths', mins: 8, effects: {} }, { name: 'Christmas Planets', mins: 4, effects: {} }, { name: 'Snowfall', mins: 8, effects: {} }];
   for (const st of scene.actions) if (st.action === 'effect') {
     const wall = (registry.get(st.deviceId) || {}).adapter === 'nanoleaf';
-    parts[1].effects[st.deviceId] = wall ? 'Hub Christmas Bulbs' : 'fx:bulbs'; parts[2].effects[st.deviceId] = wall ? 'Hub Snowfall' : 'fx:snow';
+    parts[1].effects[st.deviceId] = wall ? 'Hub Christmas Planets' : 'fx:bulbs'; parts[2].effects[st.deviceId] = wall ? 'Hub Snowfall' : 'fx:snow';
   }
   scene.show = { parts };
 }
@@ -50,12 +50,17 @@ function setUp(store, registry, automation) {
   if (glow && !db.settings.christmasV2) { for (const st of glow.actions) if (st.value === 'tapo:noel') st.value = 'fx:noel'; store.save(); }
   db.settings.christmasV2 = true;
   if (glow && !db.settings.christmasV3) { takeTurns(glow, registry); db.settings.christmasV3 = true; store.save(); }
+  // The spinning circles in place of the bulbs that hop (asked for on the day). Once, as above.
+  if (glow && !db.settings.christmasV4) {
+    for (const p of (glow.show || {}).parts || []) for (const id of Object.keys(p.effects || {})) if (p.effects[id] === 'Hub Christmas Bulbs') { p.effects[id] = 'Hub Christmas Planets'; p.name = 'Christmas Planets'; }
+    db.settings.christmasV4 = true; store.save();
+  }
   if (db.settings.christmasV1) return null;
   const found = lights(db, registry.list());
   if (!found.length) return null; // looked for again at the next start
   const days = [0, 1, 2, 3, 4, 5, 6];
   const scene = automation.saveScene({ name: NAME, actions: [].concat(...found.map(steps)) });
-  takeTurns(scene, registry); db.settings.christmasV3 = true;
+  takeTurns(scene, registry); db.settings.christmasV3 = db.settings.christmasV4 = true;
   const off = automation.saveScene({ name: NAME + ' off', actions: found.map((d) => ({ deviceId: d.id, action: 'power', value: false })) });
   automation.saveSchedule({ name: NAME + ' on', time: '18:00', days, sceneId: scene.id });
   automation.saveSchedule({ name: NAME + ' off', time: '23:00', days, sceneId: off.id });

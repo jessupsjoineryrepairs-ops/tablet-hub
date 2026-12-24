@@ -61,16 +61,20 @@ function route(all) {
 const PLANET = [[20, 90, 255], [255, 80, 10], [0, 220, 150], [170, 40, 255]], PETAL = [[255, 40, 130], [40, 120, 255], [255, 170, 0], [255, 60, 40]];
 // A petal: they open one after the other, stay a while and all close together.
 const open = (u, k) => (u < 0.85 ? Math.max(0, Math.min(1, (u - k * 0.07) / 0.08)) : (1 - u) / 0.15);
+const XMAS = [[255, 0, 0], [0, 190, 40], [255, 140, 0], [255, 210, 160]];
 const NIGHT = [4, 8, 34], WHITE = [255, 225, 190];
+
+// One colour for each ring, with the sun going round it.
+const planets = (list) => film(12, 7, (p, u) => {
+  if (p.role === 'link') return dim(WHITE, 0.08 + 0.7 * Math.pow(wave(u + p.i * 0.37), 4));
+  const c = list[p.ring % 4];
+  if (p.role === 'candle') return mix(c, WHITE, 0.45);
+  return dim(c, 0.07 + 0.93 * Math.pow(wave(p.k / 6 - p.spin * u * (p.ring % 2 ? 2 : 1) + 0.25), 1.6));
+});
 
 const PAINTED = {
   planets: { name: 'Spinning Planets', about: 'Four planets, sunlight going round each', at: 0.1, move: 'wheel', colours: ['#145aff', '#ff500a', '#00dc96', '#aa28ff'],
-    paint: film(12, 7, (p, u) => {
-      if (p.role === 'link') return dim(WHITE, 0.08 + 0.7 * Math.pow(wave(u + p.i * 0.37), 4));
-      const c = PLANET[p.ring % 4];
-      if (p.role === 'candle') return mix(c, WHITE, 0.45);
-      return dim(c, 0.07 + 0.93 * Math.pow(wave(p.k / 6 - p.spin * u * (p.ring % 2 ? 2 : 1) + 0.25), 1.6));
-    }) },
+    paint: planets(PLANET) },
   clockwork: { name: 'Clockwork', about: 'Brass cogs that tick and turn each other', at: 0.3, move: 'random', colours: ['#ff9614', '#8c3c08', '#00b4a0', '#ffe1be'],
     paint: (p) => tidy([].concat(...Array.from({ length: 6 }, (_, i) => {
       let c;
@@ -141,6 +145,7 @@ const PAINTED = {
   // These move in other ways than fading: they fall, burst, bounce, topple, chase, fill up and jump.
   bulbs: { name: 'Christmas Bulbs', about: 'Red, green and gold hopping round, no fading', how: 'Jumps', at: 0.1, move: 'random', colours: ['#ff0000', '#00be28', '#ff8c00'],
     paint: (p) => { const set = [[255, 0, 0], [0, 190, 40], [255, 140, 0]], out = []; for (let i = 0; i < 3; i++) { const c = p.role === 'candle' ? (i % 3 ? [255, 175, 85] : [255, 235, 200]) : set[(p.k + (p.role === 'link' ? p.i : p.ring) + 3 * 6 - p.spin * i) % 3]; out.push([c, 1], [c, 9]); } return out; } },
+  xplanets: { name: 'Christmas Planets', about: 'Spinning Planets in red, green, gold and white', how: 'Spins', at: 0.1, move: 'wheel', colours: ['#ff0000', '#00be28', '#ff8c00', '#ffd2a0'], paint: planets(XMAS) },
   snowfall: { name: 'Snowfall', about: 'Snowflakes falling past warm windows', how: 'Falls', at: 0.42, move: 'highlight', colours: ['#02082c', '#ffffff', '#8cbeff', '#ff9628'],
     paint: film(40, 2, (p, u, i) => {
       if (p.role === 'candle') return [255, 150, 40];
