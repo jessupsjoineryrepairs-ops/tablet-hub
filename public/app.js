@@ -97,6 +97,24 @@
   // With a PIN set, Settings (and renaming, hiding or forgetting a device) need it. Closing the window locks again.
   var unlockToken = null, pinEntry = '', pinWait = null;
   function settingsOpen() { return $('settings') && $('settings').className === 'sheet'; }
+  // Puts words and tiles in their place on the page, but leaves them alone when they would come out just the same. Every device that reports in
+  // asks for a redraw, and a needless one loses the tap that was under way, scrolls back what was being read and keeps the tablet busy.
+  // key: what to compare, when some of it changes all the time. Gives true when it was drawn.
+  var anew = false, draws = 0;
+  function put(el, html, key) {
+    key = key || html;
+    if (!anew && el.hubKey === key && el.firstChild === el.hubTop) return false;
+    el.innerHTML = html; el.hubKey = key; el.hubTop = el.firstChild; draws++;
+    return true;
+  }
+  function words(el, t) { if (el.textContent !== String(t)) el.textContent = t; }
+  // What was tapped or dragged can look different from how it was drawn ("Connecting…", a slider): that is drawn again next time. Words being typed are left alone.
+  ['click', 'input', 'change', 'pointerup'].forEach(function (n) {
+    document.addEventListener(n, function (e) {
+      var t = e.target; if (t.tagName === 'TEXTAREA' || (t.tagName === 'INPUT' && !/^(range|checkbox|radio|button)$/.test(t.type))) return;
+      for (; t; t = t.parentNode) if (t.hubKey) t.hubKey = null;
+    }, true);
+  });
   function pinNeeded() { return !!(state.security && state.security.pin) && !unlockToken; }
   function renderPinDots() {
     var d = $('pinDots');
@@ -196,7 +214,8 @@
     // (Not for a locked internet group: it waits for the PIN.)
     var flipped = d && action === 'toggle' && !(d.kind === 'internet' && state.security && state.security.pin);
     if (d && action === 'power' && d.kind !== 'internet' && d.kind !== 'bridge' && d.state && !!d.state.on !== !!value) flipped = true;
-    if (flipped) { d.state = Object.assign({}, d.state, { on: !d.state.on }); render(); }
+    var was = flipped && !!d.state.on, now = null;
+    if (flipped) { now = d.state = Object.assign({}, d.state, { on: !was }); render(); }
     var net = d && (d.kind === 'internet' || (id === 'eero-account' && !settingsOpen()));
     return api('POST', '/api/devices/' + encodeURIComponent(id) + '/action', { action: action, value: value })
       .then(function (r) {
@@ -205,7 +224,8 @@
         if (r && r.note) toast(r.note);
         return r;
       }, function (e) {
-        if (flipped) { d.state = Object.assign({}, d.state, { on: !d.state.on }); render(); } // it didn't happen: show it as it was
+        // It didn't happen: show it as it was, unless the hub has said how it is meanwhile.
+        if (flipped && (state.devices[id] || {}).state === now) { d.state = Object.assign({}, now, { on: was }); render(); }
         if (!/locked/.test(e.message)) toast(e.message, true);
         throw e;
       });
@@ -311,9 +331,9 @@
   }
   function tick() {
     var now = new Date();
-    $('time').innerHTML = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s?([ap])\.?m\.?$/i, function (m, x) { return '<small>' + x.toUpperCase() + 'M</small>'; });
-    $('date').textContent = now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
-    $('topClock').textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
+    put($('time'), now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s?([ap])\.?m\.?$/i, function (m, x) { return '<small>' + x.toUpperCase() + 'M</small>'; }));
+    words($('date'), now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }));
+    words($('topClock'), now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }));
     var s = state.settings, level = Number(s.dimLevel || 0), night = isNightTime();
     var theme = s.theme || 'dark';
     var dark = theme === 'dark' || (theme === 'auto' && night);
@@ -715,7 +735,8 @@
 
     // The effects stay where they were scrolled to.
     var fxBox = $('sheetBody').querySelector('.fx-all'), fxAt = fxBox && fxFor === d.id ? fxBox.scrollTop : 0; fxFor = d.id;
-    $('sheetBody').innerHTML = h;
+    if (first) $('sheetBody').hubKey = null;
+    if (!put($('sheetBody'), h)) return;
     fitSheet();
     if (fxAt && (fxBox = $('sheetBody').querySelector('.fx-all'))) fxBox.scrollTop = fxAt;
     if (d.kind === 'camera' && !d.needs) {
@@ -1990,7 +2011,7 @@
     if ((page === 'home' || page === 'mail') && mailOn()) refreshMailSoon();
     if (old === 'cameras') stopWall();
     if (old === 'rooms') stopRoomCams();
-    render();
+    anew = true; try { render(); } finally { anew = false; }
   }
   $('tabs').addEventListener('click', function (e) {
     var b = e.target.closest('[data-tab]');
@@ -2065,20 +2086,20 @@
     colourTick();
     if (lq.w) {
       var devs = widgetDevs(lq.w), n = devs.filter(isOn).length;
-      $('wPop').innerHTML = '<div class="lq-top"><b>' + esc(lq.w.name) + '</b><span>' + (devs.length > 1 ? n + ' of ' + devs.length + ' on' : n ? 'On' : 'Off') + '</span></div>' + lqDims(devs) + (devs.some(function (d) { return makeOf(d) !== makeOf(devs[0]); }) ? '<div class="lq-every">All together</div>' : '') + lqOnOff('@w', devs);
+      put($('wPop'), '<div class="lq-top"><b>' + esc(lq.w.name) + '</b><span>' + (devs.length > 1 ? n + ' of ' + devs.length + ' on' : n ? 'On' : 'Off') + '</span></div>' + lqDims(devs) + (devs.some(function (d) { return makeOf(d) !== makeOf(devs[0]); }) ? '<div class="lq-every">All together</div>' : '') + lqOnOff('@w', devs));
     }
     if (!$('lights').classList.contains('hidden')) {
       var all = allLights(), rooms = roomList().filter(function (r) { return r.id !== '*' && r.id !== 'net'; }).map(function (r) { return [r.name, r.devs.filter(function (d) { return all.indexOf(d) >= 0; })]; });
       rooms.push(['No room yet', all.filter(function (d) { return !d.room; })]);
-      $('lightsBody').innerHTML = !all.length ? '<div class="muted">No lights found yet.</div>' : '<div class="lq-all"><div class="lq-line"><div><b>All lights</b><small>' + all.filter(isOn).length + ' of ' + all.length + ' on</small></div>' + lqOnOff('*', all) + '</div>' + lqDim('*', all) + '</div>' +
+      var drawn = put($('lightsBody'), !all.length ? '<div class="muted">No lights found yet.</div>' : '<div class="lq-all"><div class="lq-line"><div><b>All lights</b><small>' + all.filter(isOn).length + ' of ' + all.length + ' on</small></div>' + lqOnOff('*', all) + '</div>' + lqDim('*', all) + '</div>' +
         rooms.filter(function (r) { return r[1].length; }).map(function (r) {
           return '<h4>' + esc(r[0]) + '</h4>' + r[1].map(function (d) {
             var on = isOn(d);
             return '<div class="lq-row' + (on ? ' on' : '') + (d.online ? '' : ' off') + '" data-live="' + esc(d.id) + '"><canvas class="lq-play"></canvas>' + (d.online && has(d, 'color') ? '<button class="ic" data-lq-colour="' + esc(d.id) + '" style="--lc:' + esc(on && d.state.color || '') + '" aria-label="Colour of ' + esc(d.name) + '">' + devIcon(d) + '<canvas class="lq-pic"></canvas></button>' : '<span class="ic">' + devIcon(d) + '</span>') + '<div><div class="lq-nm"><b>' + esc(d.name) + '</b>' + (d.online && has(d, 'color') ? '<button class="lq-look" data-lq-colour="' + esc(d.id) + '">' + esc(on && lookName(d) || 'Colour, effects') + '</button>' : '') + '</div>' + (d.online ? lqDim(d.id, [d]) : '<small>Offline</small>') + '</div>' +
               (d.online ? '<button class="lq-tog" data-lq-' + (on ? 'off' : 'on') + '="' + esc(d.id) + '" aria-label="Switch ' + esc(d.name) + ' ' + (on ? 'off' : 'on') + '"><i></i></button>' : '') + '</div>';
           }).join('');
-        }).join('');
-      lqFit(); if (window.HubLive) HubLive.mount($('lightsBody'));
+        }).join(''));
+      if (drawn) { lqFit(); if (window.HubLive) HubLive.mount($('lightsBody')); }
     }
   }
   // However many lights there are, they fill the panel from top to bottom.
@@ -2144,7 +2165,7 @@
     p.style.top = Math.round(top) + 'px'; p.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - W - 8, r.left + r.width / 2 - W / 2))) + 'px';
     lqSoon();
   }
-  function openLights() { popClose(); $('lights').className = 'menu lights'; $('lightsBody').scrollTop = 0; lq.held = false; if (window.HubLive) HubLive.fresh(); lqRender(); lqLook(); lqSoon(); }
+  function openLights() { popClose(); $('lights').className = 'menu lights'; $('lightsBody').scrollTop = 0; $('lightsBody').hubKey = null; lq.held = false; if (window.HubLive) HubLive.fresh(); lqRender(); lqLook(); lqSoon(); }
   function closeLights() { colourClose(); $('lights').className = 'menu lights hidden'; }
   document.addEventListener('pointerdown', function (e) { // a tap anywhere else closes the pop-up; on its own widget it only closes
     if (!lq.w || e.target.closest('#wPop')) return;
@@ -2256,7 +2277,7 @@
     else if (state.page === 'calendar') renderCalendar();
     else if (state.page === 'mail') renderMail();
     else if (state.page === 'shopping') renderShopping();
-    else if (EXTRA_PAGE[state.page]) EXTRA_PAGE[state.page]();
+    else if (EXTRA_PAGE[state.page]) EXTRA_PAGE[state.page](anew);
     renderBadge(); renderChips(); lqRender();
     if (state.openId && state.sheetMode === 'device') renderSheet();
   }
@@ -2303,22 +2324,24 @@
     if (window.innerWidth <= 900) return; // a phone scrolls
     ['fit1', 'fit2'].forEach(function (k) { if (low.getBoundingClientRect().bottom > window.innerHeight - 8) c.classList.add(k); });
   }
+  var fitted = false;
   function renderHome() {
+    var n = draws;
     renderScenes();
     renderWidgets();
     renderWeather();
     renderToday();
     renderShopCard();
     renderMailCard();
-    homeFit();
+    if (anew || !fitted || draws !== n) { fitted = true; homeFit(); } // measuring is work too
     if (!photoTimer) startPhotos();
   }
   // Scenes on the home page
   function renderScenes() {
     var sc = state.automation.scenes || [];
-    $('homeScenes').innerHTML = sc.filter(function (x) { return x.home !== false; }).map(function (x) {
+    put($('homeScenes'), sc.filter(function (x) { return x.home !== false; }).map(function (x) {
       return '<button data-scene="' + esc(x.id) + '">' + esc(x.name) + '</button>';
-    }).join('');
+    }).join(''));
   }
   $('homeScenes').addEventListener('click', function (e) {
     var b = e.target.closest('[data-scene]');
@@ -2696,7 +2719,7 @@
     }
     if (devs.length) h += '<span class="schip">' + CHIP_ICON.bolt + on + ' on</span>';
     if (devs.length) h += '<span class="schip ' + (need ? 'warn' : 'ok') + '"><i></i>' + (need ? need + (need === 1 ? ' needs attention' : ' need attention') : 'All devices OK') + '</span>';
-    el.innerHTML = h;
+    put(el, h);
   }
   // Compass dial like the Holman console: glowing ring, 36 ticks, N/E/S/W plus the in-between points, a lit arc and arrow where the wind is coming from, speed in the middle, gust underneath.
   function windDial(d, u) {
@@ -2727,10 +2750,10 @@
     var w = state.weather || {}, d = w.data;
     var el = $('weatherCard');
     if (!w.configured) {
-      el.innerHTML = '<h3>Weather</h3><div class="empty-hint">Add your weather station in Settings → Home screen.</div>';
+      put(el, '<h3>Weather</h3><div class="empty-hint">Add your weather station in Settings → Home screen.</div>');
       return;
     }
-    if (!d) { el.innerHTML = '<h3>Weather</h3><div class="w-wait">' + esc(w.error || 'Loading…') + '</div>'; return; } // never hidden: it says what's wrong
+    if (!d) { put(el, '<h3>Weather</h3><div class="w-wait">' + esc(w.error || 'Loading…') + '</div>'); return; } // never hidden: it says what's wrong
     var old = d.at ? Date.now() - Date.parse(d.at) : 0;
     var f = d.forecast || {}, u = d.units || {};
     var ic = f.icon === 'clear' && f.night ? 'night' : f.icon || 'partly';
@@ -2749,7 +2772,7 @@
       '<div data-wx="gust"><b>' + (d.gustTop != null ? Math.round(d.gustTop) + '<small>' + esc(u.wind || '') + '</small>' : '–') + '</b>Top gust</div>' +
       '<div data-wx="hum"><b>' + (d.humidity != null ? Math.round(d.humidity) + '%' : '–') + '</b>Humidity</div>' +
       '</div>' + (w.key ? '<button class="w-old w-fix" data-wxkey>' + (w.key === 'bad' ? 'Your weather station\'s key has stopped working. Tap to fix' : 'Your weather station\'s key may run out soon. Tap to renew') + '</button>' : w.error && d.backup ? '<div class="w-old">' + (d.live ? 'Forecast' : 'Weather') + ' for your area. Your station isn\'t answering.</div>' : w.error && old > 45 * 60000 ? '<div class="w-old">Last reading ' + esc(ago(Date.parse(d.at))) + '</div>' : '');
-    el.innerHTML = h;
+    put(el, h);
   }
 
   // ---------- Weather detail: today's readings as a chart and a table (like Weather Underground) ----------
@@ -3022,7 +3045,7 @@
     var g = state.google, el = $('todayCard');
     if (!g.signedIn) {
       // Never set up: keep the photo clean. Set up but signed out (a new tablet, or Google ended it): say so, or the cards just vanish.
-      el.innerHTML = g.configured ? '<h3>Calendar, email and shopping</h3><div class="shop-peek">Google is signed out. Tap to sign in again.</div>' : '<h3>Today</h3><div class="empty-hint">Connect Google Calendar in Settings → Google.</div>';
+      put(el, g.configured ? '<h3>Calendar, email and shopping</h3><div class="shop-peek">Google is signed out. Tap to sign in again.</div>' : '<h3>Today</h3><div class="empty-hint">Connect Google Calendar in Settings → Google.</div>');
       return;
     }
     var today = ymd(new Date()), now = Date.now();
@@ -3033,9 +3056,9 @@
       list = g.events.filter(function (e) { return eventDay(e) === tomorrow; });
       title = list.length ? 'Nothing more today · Tomorrow' : 'Today';
     }
-    el.innerHTML = '<h3>' + esc(title) + '</h3>' + (list.length ? list.slice(0, 4).map(function (e) {
+    put(el, '<h3>' + esc(title) + '</h3>' + (list.length ? list.slice(0, 4).map(function (e) {
       return '<div class="mini-ev"><span class="t">' + (e.allDay ? 'All day' : esc(hm(new Date(e.start)))) + '</span><span class="bar" style="background:' + esc(e.color) + '"></span><span class="n">' + esc(e.title) + '</span></div>';
-    }).join('') + (list.length > 4 ? '<div class="empty-hint">and ' + (list.length - 4) + ' more</div>' : '') : '<div class="shop-peek">Nothing on today.</div>');
+    }).join('') + (list.length > 4 ? '<div class="empty-hint">and ' + (list.length - 4) + ' more</div>' : '') : '<div class="shop-peek">Nothing on today.</div>'));
   }
   function toBuy() { return (state.google.shopping.items || []).filter(function (x) { return !x.done; }); }
   var mailAsked = 0;
@@ -3043,24 +3066,24 @@
   function mailOn() { var g = state.google; return !!(g.signedIn && g.mail && g.mail.granted); }
   function renderMailCard() {
     var g = state.google, el = $('mailCard');
-    if (!g.signedIn) { el.innerHTML = '<h3>Email</h3><div class="empty-hint">Connect Google in Settings to see Gmail here.</div>'; return; }
-    if (!mailOn()) { el.innerHTML = '<h3>Email</h3><div class="empty-hint">Tap to add Gmail to the hub.</div>'; return; }
-    el.innerHTML = '<h3>Email</h3><div class="shop-count">' + g.mail.unread + ' <small>unread</small></div>' +
-      (document.body.classList.contains('phone') ? '<div class="ph-mail">' + g.mail.items.filter(function (x) { return x.unread; }).slice(0, 3).map(function (x) { return '<div><b>' + esc(x.from) + '</b> ' + esc(x.subject || '') + '</div>'; }).join('') + '</div>' : ''); // public/phone.css
+    if (!g.signedIn) { put(el, '<h3>Email</h3><div class="empty-hint">Connect Google in Settings to see Gmail here.</div>'); return; }
+    if (!mailOn()) { put(el, '<h3>Email</h3><div class="empty-hint">Tap to add Gmail to the hub.</div>'); return; }
+    put(el, '<h3>Email</h3><div class="shop-count">' + g.mail.unread + ' <small>unread</small></div>' +
+      (document.body.classList.contains('phone') ? '<div class="ph-mail">' + g.mail.items.filter(function (x) { return x.unread; }).slice(0, 3).map(function (x) { return '<div><b>' + esc(x.from) + '</b> ' + esc(x.subject || '') + '</div>'; }).join('') + '</div>' : '')); // public/phone.css
   }
   function renderShopCard() {
     var g = state.google, el = $('shopCard');
-    if (!g.signedIn) { el.innerHTML = '<h3>Shopping list</h3><div class="empty-hint">Connect Google in Settings to share the list with your phone.</div>'; return; }
+    if (!g.signedIn) { put(el, '<h3>Shopping list</h3><div class="empty-hint">Connect Google in Settings to share the list with your phone.</div>'); return; }
     var items = toBuy();
-    el.innerHTML = '<h3>Shopping list</h3><div class="shop-count">' + items.length + ' <small>to buy</small></div>' +
-      '<div class="shop-peek">' + (items.length ? esc(items.slice(0, 5).map(function (x) { return x.title; }).join(', ')) : 'All done') + '</div>';
+    put(el, '<h3>Shopping list</h3><div class="shop-count">' + items.length + ' <small>to buy</small></div>' +
+      '<div class="shop-peek">' + (items.length ? esc(items.slice(0, 5).map(function (x) { return x.title; }).join(', ')) : 'All done') + '</div>');
   }
   function renderBadge() {
     var n = state.google.signedIn ? toBuy().length : 0;
-    $('shopBadge').textContent = n;
+    words($('shopBadge'), n);
     $('shopBadge').className = n ? 'badge' : 'badge hidden';
     var mu = mailOn() ? state.google.mail.unread : 0;
-    $('mailBadge').textContent = mu;
+    words($('mailBadge'), mu);
     $('mailBadge').className = mu ? 'badge' : 'badge hidden';
   }
 
@@ -3209,8 +3232,8 @@
     var r = state.room && rooms.filter(function (x) { return x.id === state.room; })[0];
     if (!r) {
       stopRoomCams();
-      state.room = null; setBg(homeBg());
-      $('pageTitle').textContent = 'Rooms';
+      state.room = null; state.othersOpen = false; setBg(homeBg());
+      words($('pageTitle'), 'Rooms');
       h = dropHtml() + '<div class="room-cards">' + rooms.map(function (x) {
         var st = roomStatus(x);
         return '<button class="card room-card' + (st.on ? ' lit' : '') + '" data-room="' + esc(x.id) + '">' + roomIcon(x.id === '*' || x.id === 'net' ? x.id : x.name) +
@@ -3220,11 +3243,11 @@
         h += state.scan.running ? '<div class="empty">Looking for devices on your Wi-Fi…<br>This takes about 20 seconds.</div>'
           : '<div class="empty">No devices found yet.<br>Make sure they are switched on and on the same Wi-Fi as this tablet, then tap Settings → Devices → Look for new devices.</div>';
       }
-      $('roomsBody').innerHTML = h;
+      put($('roomsBody'), h);
       return;
     }
     r = withPhotoLights(r);
-    $('pageTitle').textContent = r.name;
+    words($('pageTitle'), r.name);
     var st = roomStatus(r);
     var onCount = r.devs.filter(function (d) { return isOn(d); }).length;
     var clim = r.devs.filter(function (d) { return d.kind === 'climate' && d.state && d.state.roomTemperature != null; })[0];
@@ -3262,9 +3285,11 @@
     if (r.id === 'net') h += netClientsHtml();
     if (r.id === '*') h += othersHtml();
     h += '</div>' + (r.id === 'net' ? '' : '<div class="rs-side">' + roomSideHtml(r) + '</div>') + '</div></div>';
-    $('roomsBody').innerHTML = h;
-    mountRoomCams(live);
+    var typing = document.activeElement, typed = typing && typing.id && typing.tagName === 'INPUT' && $('roomsBody').contains(typing) ? { id: typing.id, v: typing.value, at: typing.selectionStart } : null;
     loadWxHist();
+    if (!put($('roomsBody'), h, h + live.map(function (d) { return d.id; }).join())) return;
+    if (typed && $(typed.id)) { typing = $(typed.id); typing.value = typed.v; typing.focus(); try { typing.setSelectionRange(typed.at, typed.at); } catch (e) { /* not that kind of box */ } }
+    mountRoomCams(live);
     loadCameraThumbs();
     fitRoom();
     setTimeout(fitRoom, 400); setTimeout(fitRoom, 1500);
@@ -3705,7 +3730,7 @@
     var others = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.adapter === 'unknown'; });
     if (!others.length) return '';
     others.sort(function (a, b) { return a.ip.split('.').pop() - b.ip.split('.').pop(); });
-    return '<div class="others"><button class="others-toggle" data-others>Other things on your Wi-Fi (' + others.length + ') ▾</button><div id="othersList" class="others-list hidden">' + others.map(function (d) {
+    return '<div class="others"><button class="others-toggle" data-others>Other things on your Wi-Fi (' + others.length + ') ▾</button><div id="othersList" class="others-list' + (state.othersOpen ? '' : ' hidden') + '">' + others.map(function (d) {
       var i = d.info || {};
       return '<div class="item"><b>' + esc(d.name) + '</b> <span class="muted">' + esc(d.ip) + (i.guess && i.guess !== d.name ? ' · ' + esc(i.guess) : '') + '</span>' +
         (i.note ? '<div class="note">' + esc(i.note) + '</div>' : '') + '</div>';
@@ -3754,7 +3779,7 @@
     if ((fb = e.target.closest('[data-fs-key]'))) return act(fb.getAttribute('data-fs-id'), 'key', fb.getAttribute('data-fs-key')).catch(function () {});
     if (e.target.closest('[data-fs-find]')) { toast('Looking for the Fire Stick…'); return api('POST', '/api/scan').catch(fail); }
     if (e.target.closest('[data-fs-add]')) { return api('POST', '/api/firetv/add', { ip: ($('fsIp').value || '').trim() }).then(function () { toast('Added. Tap Connect, then choose Always allow on the TV.'); load().then(renderRooms); }, fail); }
-    if (e.target.closest('[data-others]')) { $('othersList').classList.toggle('hidden'); return; }
+    if (e.target.closest('[data-others]')) { state.othersOpen = !state.othersOpen; $('othersList').classList.toggle('hidden', !state.othersOpen); return; }
     var cpk = e.target.closest('[data-clm-pick]');
     if (cpk) { state.climPick = cpk.getAttribute('data-clm-pick'); return renderRooms(); }
     var clb = e.target.closest('[data-clm]');
@@ -4577,7 +4602,7 @@
   // Full-screen month calendar: every day of the month with its events, and the chosen day's list on the right.
   function renderCalendar() {
     var g = state.google;
-    if (!g.signedIn) { $('calBody').innerHTML = connectCard('Calendar'); return; }
+    if (!g.signedIn) { put($('calBody'), connectCard('Calendar')); return; }
     var now = new Date(), todayStr = ymd(now);
     var m = new Date(now.getFullYear(), now.getMonth() + (state.calMonth || 0), 1);
     var byDay = {};
@@ -4585,7 +4610,8 @@
       // An all-day event over several days shows on each of them.
       if (e.allDay) {
         var s = new Date(e.start + 'T12:00:00'), end = new Date(e.end + 'T12:00:00');
-        for (var d = s; d < end; d = new Date(d.getTime() + 86400000)) (byDay[ymd(d)] = byDay[ymd(d)] || []).push(e);
+        for (var d = s; d < end; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12)) // (not 24 hours on: the clocks change)
+          (byDay[ymd(d)] = byDay[ymd(d)] || []).push(e);
       } else (byDay[eventDay(e)] = byDay[eventDay(e)] || []).push(e);
     });
     if (!state.calDay || ((state.calView || 'month') === 'month' && state.calDay.slice(0, 7) !== ymd(m).slice(0, 7))) state.calDay = (state.calMonth || 0) === 0 ? todayStr : ymd(m);
@@ -4601,9 +4627,11 @@
       '<span class="seg">' + [['day', 'Day'], ['week', 'Week'], ['month', 'Month']].map(function (v) { return '<button data-cal-view="' + v[0] + '" class="' + (view === v[0] ? 'sel' : '') + '">' + v[1] + '</button>'; }).join('') + '</span>' +
       '<button class="btn primary" data-add-event>＋ Add event</button></div>';
     if (view !== 'month') {
-      $('calBody').innerHTML = '<div class="mcal"><div class="mcal-main">' + head + timeGrid(view === 'day' ? [ymd(anchor)] : weekDays(anchor), byDay, todayStr) + '</div></div>' + (g.error ? '<div class="error">' + esc(g.error) + '</div>' : '');
+      var was = $('calBody').querySelector('.tg-scroll'), kept = !anew && was && was.hubDay === view + title && state.calScroll !== null ? was.scrollTop : null;
+      if (!put($('calBody'), '<div class="mcal"><div class="mcal-main">' + head + timeGrid(view === 'day' ? [ymd(anchor)] : weekDays(anchor), byDay, todayStr) + '</div></div>' + (g.error ? '<div class="error">' + esc(g.error) + '</div>' : ''))) return;
       var sc = $('calBody').querySelector('.tg-scroll');
-      if (sc) sc.scrollTop = state.calScroll != null ? state.calScroll : Math.max(6, now.getHours() - 1) * TG_H;
+      if (sc) { sc.scrollTop = kept != null ? kept : state.calScroll != null ? state.calScroll : Math.max(6, now.getHours() - 1) * TG_H; sc.hubDay = view + title; }
+      if (state.calScroll === null) state.calScroll = undefined; // chosen again just now: done
       return;
     }
     var h = '<div class="mcal"><div class="mcal-main">' + head +
@@ -4627,7 +4655,7 @@
       }).join('') : '<div class="slot none">Nothing on</div>') +
       '<div style="padding:12px 16px"><button class="btn" data-add-event>＋ Add to this day</button></div></div></div>' +
       (g.error ? '<div class="error">' + esc(g.error) + '</div>' : '');
-    $('calBody').innerHTML = h;
+    put($('calBody'), h);
   }
   $('calBody').addEventListener('click', function (e) {
     var b;
@@ -4674,7 +4702,7 @@
     $('sheet').className = 'sheet';
     $('evAllDay').addEventListener('change', function () { $('evTimes').className = this.checked ? 'field-grid hidden' : 'field-grid'; });
     $('evStart').addEventListener('change', function () {
-      var p = this.value.split(':'); if (p.length === 2) $('evEnd').value = pad(Math.min(23, +p[0] + 1)) + ':' + p[1];
+      var p = this.value.split(':'); if (p.length === 2) $('evEnd').value = pad((+p[0] + 1) % 24) + ':' + p[1];
     });
     setTimeout(function () { $('evTitle').focus(); }, 50);
   }
@@ -4710,13 +4738,13 @@
   }
   function renderMail() {
     var g = state.google;
-    if (!g.signedIn) { $('mailBody').innerHTML = connectCard('Email'); return; }
+    if (!g.signedIn) { put($('mailBody'), connectCard('Email')); return; }
     if (!mailOn()) {
-      $('mailBody').innerHTML = '<div class="card connect-card"><h2>Email</h2><p>The hub needs your OK to read your Gmail. It can only read, never send or delete. Tap below and tick the Gmail box on the Google page.</p>' +
-        '<button class="btn primary big" data-g-signin>Allow Gmail</button>' + (onTablet() ? '' : '<p class="muted">Do this on the tablet itself, not on another device.</p>') + '</div>';
+      put($('mailBody'), '<div class="card connect-card"><h2>Email</h2><p>The hub needs your OK to read your Gmail. It can only read, never send or delete. Tap below and tick the Gmail box on the Google page.</p>' +
+        '<button class="btn primary big" data-g-signin>Allow Gmail</button>' + (onTablet() ? '' : '<p class="muted">Do this on the tablet itself, not on another device.</p>') + '</div>');
       return;
     }
-    var m = g.mail, keep = $('mailList') ? $('mailList').scrollTop : 0, lastDay = '';
+    var m = g.mail, keep = $('mailList') ? $('mailList').scrollTop : 0, view = $('mailBody').querySelector('.mail-view'), read = view && view.hubMail === mailSel ? view.scrollTop : 0, lastDay = '';
     var h = '<div class="page-head"><h2>Inbox</h2>' + (m.unread ? '<span class="chip warn" style="margin-left:12px">' + m.unread + ' unread</span>' : '') +
       '<span style="margin-left:auto"><button class="btn" data-mail-refresh>Refresh</button></span></div>' +
       (m.error ? '<div class="error">' + esc(m.error) + '</div>' : '') +
@@ -4729,8 +4757,9 @@
         '<button class="btn back" data-mail-back>← Inbox</button><h2>' + esc(mailMsg.subject || '(No subject)') + '</h2><div class="mail-who">' + mailFace(mailMsg.from) + '<div class="meta"><b>' + esc(mailMsg.from) + '</b>' + (mailMsg.fromAddr && mailMsg.fromAddr !== mailMsg.from ? ' &lt;' + esc(mailMsg.fromAddr) + '&gt;' : '') + '<br>' + esc(mailMsg.date) +
         (mailMsg.attachments.length ? '<br>Attachments (open in Gmail on your phone): ' + esc(mailMsg.attachments.join(', ')) : '') + '</div></div><div class="mail-text">' + mailText(mailMsg.body) + '</div>' :
         mailSel ? '<button class="btn back" data-mail-back>← Inbox</button><div class="empty">' + (mailLoading ? 'Opening…' : 'Couldn\'t open that email.') + '</div>' : '<div class="empty" style="padding:40px">Tap an email to read it.</div>') + '</div></div>';
-    $('mailBody').innerHTML = h;
+    if (!put($('mailBody'), h)) return;
     if ($('mailList')) $('mailList').scrollTop = keep;
+    view = $('mailBody').querySelector('.mail-view'); view.hubMail = mailMsg && mailMsg.id === mailSel ? mailSel : null; view.scrollTop = read; // an email being read stays where it was
   }
   function openMail(id) {
     mailSel = id; mailMsg = null; mailLoading = true;
@@ -4973,12 +5002,12 @@
   function renderNotes() {
     var el = $('homeNotes'); if (!el) return;
     var list = state.notes || [];
-    el.innerHTML = list.slice(0, 6).map(function (n) {
+    put(el, list.slice(0, 6).map(function (n) {
       return '<div class="note n-' + esc(n.colour || 'yellow') + '"><button class="note-x" data-note-x="' + esc(n.id) + '" aria-label="Done">×</button><div class="note-t">' + esc(n.text) + '</div>' +
         '<div class="note-by">' + (n.from ? esc(n.from) + ' · ' : '') + esc(ago(n.at)) + '</div></div>';
-    }).join('') + '<button class="note-add" data-note-add>+ Note</button>';
+    }).join('') + '<button class="note-add" data-note-add>+ Note</button>');
     var ll = state.lists || []; setTimeout(homeFit, 0);
-    $('listsCard').innerHTML = '<h3>Lists</h3>' + (ll.length ? '<div class="shop-peek">' + esc(ll.slice(0, 5).map(function (l) { return l.name; }).join(', ')) + '</div>' : '<div class="shop-peek">+ New list</div>');
+    put($('listsCard'), '<h3>Lists</h3>' + (ll.length ? '<div class="shop-peek">' + esc(ll.slice(0, 5).map(function (l) { return l.name; }).join(', ')) + '</div>' : '<div class="shop-peek">+ New list</div>'));
     el.classList.toggle('many', list.length > 2);
   }
   function noteDialog() {
@@ -5009,7 +5038,7 @@
   // ======================================================================
   function renderShopping() {
     var g = state.google;
-    if (!g.signedIn) { $('shopBody').innerHTML = connectCard('Shopping list'); return; }
+    if (!g.signedIn) { put($('shopBody'), connectCard('Shopping list')); return; }
     var active = document.activeElement && document.activeElement.id === 'shopInput';
     var typed = $('shopInput') ? $('shopInput').value : '';
     var items = g.shopping.items || [], open = items.filter(function (x) { return !x.done; }), done = items.filter(function (x) { return x.done; });
@@ -5021,7 +5050,7 @@
       }).join('') : '<div class="empty" style="padding:40px">The list is empty.</div>') + '</div>' +
       '<div class="shop-foot"><span>' + (g.shopping.error ? '<span class="warn">' + esc(g.shopping.error) + '</span>' : 'Same list as "' + esc(g.shopping.listTitle) + '" in Google Tasks on your phone' + (g.shopping.syncedAt ? ' · synced ' + esc(ago(g.shopping.syncedAt)) : '')) + '</span>' +
       '<span>' + (open.length ? '<button class="btn" data-shop-print>Print list</button> ' : '') + (done.length ? '<button class="btn" data-shop-clear>Clear ticked (' + done.length + ')</button>' : '') + '</span></div>';
-    $('shopBody').innerHTML = h;
+    if (!put($('shopBody'), h)) return;
     $('shopInput').value = typed;
     if (active) $('shopInput').focus();
   }
@@ -5152,17 +5181,19 @@
   function renderWidgets() {
     var el = $('homeWidgets'); if (!el || wDrag || wPress) return; // not while a finger is down on one: a redraw would pull it from under the finger
     var list = state.settings.widgets || [], box = $('placedWidgets'), placed = wFree() ? list.filter(function (w) { return w.pos; }) : [];
-    if (!placed.length) { box.innerHTML = ''; el.innerHTML = list.map(function (w) { return widgetHtml(w); }).join(''); $('homeNotes').style.marginTop = ''; return; }
-    el.innerHTML = '';
-    var put = function (n, p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; n.style.transform = 'translate(' + -p.x + '%,' + -p.y + '%)'; };
-    box.innerHTML = list.map(function (w) { return widgetHtml(w); }).join('');
+    var html = list.map(function (w) { return widgetHtml(w); }).join(''), nb = $('homeNotes');
+    if (!placed.length) { if (box.firstChild) box.innerHTML = ''; put(el, html); nb.style.marginTop = ''; return; }
+    if (el.firstChild) el.innerHTML = '';
+    // Where they all go is worked out again when they, the space for them or the notes they keep clear of have changed.
+    if (!put(box, html, [html, JSON.stringify(list.map(function (w) { return w.pos; })), box.clientWidth, box.clientHeight, Math.round(nb.getBoundingClientRect().top - (parseFloat(nb.style.marginTop) || 0)), nb.offsetHeight, nb.children.length].join('|'))) return;
+    var set = function (n, p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; n.style.transform = 'translate(' + -p.x + '%,' + -p.y + '%)'; };
     var nodes = Array.prototype.slice.call(box.children), done = [];
-    list.forEach(function (w, i) { if (w.pos) { put(nodes[i], w.pos); done.push(nodes[i]); } });
+    list.forEach(function (w, i) { if (w.pos) { set(nodes[i], w.pos); done.push(nodes[i]); } });
     // One added since the others were placed: the first gap under the clock, until it is moved.
     list.forEach(function (w, i) {
       if (w.pos) return;
       var a = box.getBoundingClientRect(), r = nodes[i].getBoundingClientRect(), taken = done.map(function (n) { return n.getBoundingClientRect(); });
-      put(nodes[i], a.width ? wShare(wClear(a.left + 20, a.top + a.height * 0.45, r.width, r.height, taken, a), r, a) : { x: 0, y: 50 });
+      set(nodes[i], a.width ? wShare(wClear(a.left + 20, a.top + a.height * 0.45, r.width, r.height, taken, a), r, a) : { x: 0, y: 50 });
       done.push(nodes[i]);
     });
     wNotesClear(nodes);
@@ -5289,6 +5320,7 @@
         document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
         if (!wDrag) return;
         var d = wDrag; wDrag = null; wPress = false; wNoClick = Date.now() + 400;
+        $('homeWidgets').hubKey = $('placedWidgets').hubKey = null; // it was pulled about: drawn again wherever it lands
         if (d.free) return d.x == null ? renderWidgets() : wDropFree(d.node);
         if (d.x != null) d.over = wNearest(d.node, d.x, d.y); // dropping anywhere works: it goes to the nearest widget's place
         var list = (state.settings.widgets || []).slice(), from = -1, to = -1;
@@ -6193,7 +6225,15 @@
     try { fetch('/api/voice/diag', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(HubVoice.diag()) }).catch(function () {}); } catch (e) {}
   }, 5000);
   var renderQueued = false;
-  function queueRender() { if (renderQueued) return; renderQueued = true; setTimeout(function () { renderQueued = false; render(); }, 150); }
+  // Not while a finger is down on something: what it is on would be swapped for a new one, and the tap lost. (Held for long, it goes ahead.)
+  var finger = 0;
+  document.addEventListener('pointerdown', function () { finger = Date.now(); }, true);
+  ['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, function () { var was = finger; setTimeout(function () { if (finger === was) finger = 0; }, 60); }, true); });
+  function queueRender() {
+    if (renderQueued) return; renderQueued = true;
+    var go = function () { if (Date.now() - finger < 2000) return setTimeout(go, 80); renderQueued = false; render(); };
+    setTimeout(go, 150);
+  }
   function on(es, name, fn) { es.addEventListener(name, function (e) { try { fn(JSON.parse(e.data)); } catch (er) { console.error(er); } }); }
   // Safety net for screens whose live connection dropped (a sleeping laptop, a background tab): every 10 seconds,
   // and as soon as the tab is shown again, ask the hub which version it is and reload if it changed.
@@ -6289,7 +6329,7 @@
 
   // Bridge for media.js (Spotify and YouTube)
   window.HubUI = {
-    $: $, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
+    $: $, put: put, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
     act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, noticeCard: noticeCard, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
     openLights: function () { openLights(); }, effectsHtml: effectsHtml, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,
     addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },

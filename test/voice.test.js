@@ -261,3 +261,14 @@ test('nicknames nobody had to set up: by room, make and kind; and the heat pump 
     assert.strictEqual(parse('what is the heat pump set to', ctx).intent, 'status_device');
   }
 });
+
+test('an event late in the evening ends the next day', async () => {
+  const g = new Google(8099), sent = [];
+  g.calendarList = [{ id: 'me', name: 'Me', primary: true, writable: true }];
+  g.call = async (m, p, body) => { sent.push(body); return { id: 'x' }; };
+  g.loadEvents = async () => {};
+  await g.addEvent({ title: 'Fireworks', date: '2026-12-31', start: '23:30' });
+  await g.addEvent({ title: 'Party', date: '2026-12-31', start: '20:00', end: '01:00' });
+  await g.addEvent({ title: 'Lunch', date: '2026-12-31', start: '12:00' });
+  assert.deepStrictEqual(sent.map((b) => b.end.dateTime), ['2027-01-01T00:30:00', '2027-01-01T01:00:00', '2026-12-31T13:00:00']);
+});

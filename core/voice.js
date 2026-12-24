@@ -344,21 +344,10 @@ class Voice extends EventEmitter {
     } catch (e) { /* only a shortcut */ }
   }
 
-  _aura(key, model, text) {
-    return new Promise((resolve, reject) => {
-      const body = JSON.stringify({ text });
-      const rq = require('https').request('https://api.deepgram.com/v1/speak?encoding=mp3&model=' + model, {
-        method: 'POST', timeout: 8000,
-        headers: { Authorization: 'Token ' + key, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body) },
-      }, (r) => {
-        const chunks = [];
-        r.on('data', (c) => chunks.push(c));
-        r.on('end', () => (r.statusCode === 200 ? resolve(Buffer.concat(chunks)) : reject(new Error('Deepgram voice said ' + r.statusCode))));
-      });
-      rq.on('timeout', () => rq.destroy(new Error('Voice timed out')));
-      rq.on('error', reject);
-      rq.end(body);
-    });
+  async _aura(key, model, text) {
+    const r = await require('./net').request('POST', 'https://api.deepgram.com/v1/speak?encoding=mp3&model=' + model, { body: { text }, raw: true, timeout: 8000, agent: dgAgent(), headers: { Authorization: 'Token ' + key } });
+    if (r.status !== 200) throw new Error('Deepgram voice said ' + r.status);
+    return r.body;
   }
 
   // Words the speech model can hear (null until the model has been downloaded and read).

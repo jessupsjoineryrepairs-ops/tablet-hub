@@ -123,11 +123,14 @@
   document.addEventListener('visibilitychange', lookNow); window.addEventListener('focus', lookNow);
 
   // ---------- Music tab ----------
-  function drawMusic() {
+  // fresh === false: only looked over because something in the house changed. Then it isn't drawn anew under someone who is typing.
+  function typing(el) { var a = document.activeElement; return !!a && a.tagName === 'INPUT' && el.contains(a); }
+  function drawMusic(fresh) {
     var el = $('musicBody'), sp = M.spotify, n = sp.now;
+    if (fresh === false && typing(el)) return;
     if (!sp.signedIn) {
-      el.innerHTML = '<div class="page-head"><h2>Music</h2><button class="btn page-close" data-m-close="music">✕ Close</button></div><div class="card connect-card"><h2>Spotify</h2><p>Connect Spotify to say “Hey Nova, play …” and see what\'s playing here. It needs Spotify Premium.</p><p class="muted">While the hub is pinned, Android won\'t open the Spotify app itself. Connected, you can pick and play music right here instead.</p>' +
-        '<button class="btn primary big" data-go-music-settings>Set up Spotify</button></div>';
+      U.put(el, '<div class="page-head"><h2>Music</h2><button class="btn page-close" data-m-close="music">✕ Close</button></div><div class="card connect-card"><h2>Spotify</h2><p>Connect Spotify to say “Hey Nova, play …” and see what\'s playing here. It needs Spotify Premium.</p><p class="muted">While the hub is pinned, Android won\'t open the Spotify app itself. Connected, you can pick and play music right here instead.</p>' +
+        '<button class="btn primary big" data-go-music-settings>Set up Spotify</button></div>');
       return;
     }
     var h = '<div class="page-head"><h2>Music</h2><span class="chip ok" style="margin-left:12px">' + esc(sp.account || 'Spotify') + '</span>' +
@@ -142,7 +145,7 @@
         return '<button class="btn' + (d.active ? ' primary' : '') + '" data-m-dev="' + esc(d.id) + '">' + esc(d.name) + '</button>';
       }).join('') + '</div></div>';
     }
-    el.innerHTML = h;
+    U.put(el, h, h.replace(/style="width:\d+%"|<span id="nowPos">[^<]*/g, '')); // (how far the song is moves by itself)
     if (!P.lib) { P.lib = []; api('POST', '/api/media/library', {}).then(function (r) { P.lib = r.items || []; drawList(); }, function () { setTimeout(function () { P.lib = null; }, 30000); }); }
   }
   function nowHtml() {
@@ -169,8 +172,9 @@
   function drawList() { var e = $('musicList'); if (e) e.innerHTML = listHtml(); }
 
   // ---------- YouTube tab ----------
-  function drawYoutube() {
+  function drawYoutube(fresh) {
     var el = $('youtubeBody'), y = M.youtube, cur = y.current;
+    if (fresh === false && typing(el)) return;
     if (cur && ytShown === cur.id && $('ytPlayer')) { drawYoutubeList(); return; }
     ytShown = cur ? cur.id : null;
     var q = $('ytQ') ? $('ytQ').value : (y.query || '');
@@ -199,9 +203,9 @@
   function drawYoutubeList() {
     var l = $('ytList'); if (!l) return;
     var r = M.youtube.results || [];
-    l.innerHTML = r.length ? '<div class="yt-grid">' + r.map(function (v) {
+    U.put(l, r.length ? '<div class="yt-grid">' + r.map(function (v) {
       return '<button class="yt-card" data-yt-id="' + esc(v.id) + '"><img src="' + esc(v.thumb) + '" alt=""><div class="yt-t">' + esc(v.title) + '</div><div class="yt-c">' + esc(v.channel) + (v.length ? ' · ' + esc(v.length) : '') + '</div></button>';
-    }).join('') + '</div>' : (M.youtube.current ? '' : '<div class="empty" style="padding:30px">Search for a video, or say “Hey Nova, play … on YouTube”.</div>');
+    }).join('') + '</div>' : (M.youtube.current ? '' : '<div class="empty" style="padding:30px">Search for a video, or say “Hey Nova, play … on YouTube”.</div>'));
   }
 
   // ---------- Settings → Music ----------
@@ -310,11 +314,12 @@
   function load() { return fetch('/api/state').then(function (r) { return r.json(); }).then(function (s) { if (s.media) apply(s.media); }).catch(function () {}); }
   load();
   // Progress bars move on their own between updates.
+  var endAt = 0;
   setInterval(function () {
     var n = M.spotify.now; if (!n || !n.playing || !n.duration) return;
     var pct = Math.round(nowProgress(n) / n.duration * 100) + '%', b = $('nowBigFill'), p = $('nowPos');
     if (b) b.style.width = pct; if (p) p.textContent = fmt(nowProgress(n));
-    if (nowProgress(n) >= n.duration) call('refresh');
+    if (nowProgress(n) >= n.duration && Date.now() - endAt > 5000) { endAt = Date.now(); call('refresh'); } // what comes next
   }, 1000);
 
   document.addEventListener('click', function (e) {

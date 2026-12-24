@@ -273,18 +273,17 @@ function parseTime(s, dayUsed) {
   return { time: pad(h) + ':' + pad(min), used: m[0] };
 }
 
-// "5 minutes", "an hour and a half", "1 hour 30 minutes", "90 seconds", "half an hour". Returns seconds or 0.
-function parseDuration(s) {
-  let total = 0, m;
-  if (/\bhalf an hour\b|\ba half hour\b/.test(s)) total += 1800;
-  else if ((m = /\b(\d+)(?: and a half| and half)? (?:hour|hours|hr|hrs)\b/.exec(s))) { total += +m[1] * 3600; if (/and (a )?half/.test(m[0])) total += 1800; }
-  else if (/\b(an|a|one) hour\b/.test(s)) total += 3600;
-  if (/\b(an hour and a half|an hour and half)\b/.test(s)) total = 5400;
-  if ((m = /\b(\d+) (?:minute|minutes|min|mins)\b/.exec(s))) total += +m[1] * 60;
-  else if (/\b(a|one|1) minute\b/.test(s)) total += 60;
-  if ((m = /\b(\d+) (?:second|seconds|sec|secs)\b/.exec(s))) total += +m[1];
-  return total;
+// How long, however it is said: "5 minutes", "an hour and a half", "1 hour 30 minutes", "half an hour", "2.5 hours", "a quarter of an hour".
+const LONG = '(\\d+(?:\\.\\d+)?|an?(?= (?:hour|hr|minute|min)\\b)|another|half an?|a half|half|3 quarters of an|(?:a )?quarter of an|(?:a )?couple of) (hours?|hrs?|minutes?|mins?|seconds?|secs?)\\b' +
+  '(?: and (?:a )?(half|quarter)\\b)?(?: (?:and )?(\\d+) (minutes?|mins?|seconds?|secs?)\\b)?(?: (?:and )?(\\d+) (seconds?|secs?)\\b)?';
+const HOW_LONG = new RegExp('\\b()' + LONG), IN_LONG = new RegExp('\\b(in) ' + LONG), FOR_LONG = new RegExp('\\b(for) ' + LONG);
+function seconds(m) {
+  if (!m) return 0;
+  const unit = (u) => (/^h/.test(u) ? 3600 : /^m/.test(u) ? 60 : 1), w = m[2];
+  const n = /^\d+(\.\d+)?$/.test(w) ? +w : /^3 q/.test(w) ? 0.75 : /quarter/.test(w) ? 0.25 : /half/.test(w) ? 0.5 : /couple/.test(w) ? 2 : 1;
+  return Math.round((n + (m[4] === 'half' ? 0.5 : m[4] ? 0.25 : 0)) * unit(m[3]) + (m[5] ? +m[5] * unit(m[6]) : 0) + (m[7] ? +m[7] : 0));
 }
+function parseDuration(s) { return seconds(HOW_LONG.exec(s)); }
 
 // "in an hour", "in 20 minutes", "in half an hour", "in 2 hours". Returns minutes or null.
 const STOP_WORDS_CLIENT = new Set(['the','my','our','a','an','please','block','unblock','pause','unpause','resume','cut','kill','kick','ban','disconnect','turn','switch','shut','off','on','in','at','for','internet','wifi','from','to','and','allow','restore','reconnect','minutes','minute','hour','hours','hr','mins','min','half','pm','am','tonight','noon','midnight','of']);
@@ -309,15 +308,9 @@ function parseDelay(s, now) {
       return { minutes: Math.max(1, Math.round(secs / 60)), seconds: secs, used: tm.used, atTime: tm.time };
     }
   }
-  if ((m = /\bin (an|1) hour and (a )?half\b/.exec(s))) return { minutes: 90, used: m[0] };
-  if ((m = /\bin (half an|a half) hour\b/.exec(s))) return { minutes: 30, used: m[0] };
-  if ((m = /\bin (an|a|1) hour\b/.exec(s))) return { minutes: 60, used: m[0] };
-  if ((m = /\bin (\d+(\.5)?) (hour|hours|hr|hrs)\b/.exec(s))) return { minutes: Math.round(+m[1] * 60), used: m[0] };
-  if ((m = /\bin (\d+) (minute|minutes|min|mins)\b/.exec(s))) return { minutes: +m[1], used: m[0] };
-  if ((m = /\bfor (an|a|1) hour\b/.exec(s))) return { minutes: 60, used: m[0], forDuration: true };
-  if ((m = /\bfor (\d+) (minute|minutes|min|mins)\b/.exec(s))) return { minutes: +m[1], used: m[0], forDuration: true };
-  if ((m = /\bfor (\d+) (hour|hours)\b/.exec(s))) return { minutes: +m[1] * 60, used: m[0], forDuration: true };
-  return null;
+  if (!(m = IN_LONG.exec(s) || FOR_LONG.exec(s))) return null;
+  const secs = seconds(m);
+  return Object.assign({ minutes: Math.max(1, Math.round(secs / 60)), used: m[0] }, secs % 60 ? { seconds: secs } : {}, m[1] === 'for' ? { forDuration: true } : {});
 }
 
 // ---------- Finding what the person means ----------
@@ -756,9 +749,9 @@ function everyday(s, ctx) {
   if (/^(is|are) (anything|something|any lights?|any of the lights|any devices?|everything)( still| left)? (on|off)$|^(what|which) (lights?|devices?|things?)( are| is)?( still| left)? on$|^(whats|what is) (still|left) on$|^did (i|we|someone|anyone) leave (.+ )?on$|^what did (i|we) leave on$/.test(s)) return { intent: 'status_on', lights: /\blights?\b/.test(s) };
   if (/^(who|whos|what|which|how many|list|show)\b.*\b(online|on the (wifi|internet)|using the (wifi|internet)|connected)\b/.test(s)) return { intent: 'status_online' };
   // "Give the kids another half an hour"
-  if ((m = /^(?:give|let|allow) (.+?) (?:have |use )?(?:(?:another|an extra|extra|a|an|(\d+)|(half) an)(?: more| extra)? )(minutes?|mins?|hours?)\b/.exec(s)) && !/\btimer\b/.test(s)) {
-    const n = (m[2] ? +m[2] : m[3] || /half$/.test(m[1]) ? 0.5 : 1) * (/^h/.test(m[4]) ? 60 : 1);
-    return parseOne('unblock ' + m[1].replace(/ (another|half|the internet|internet|wifi)$/g, '') + ' for ' + Math.round(n) + ' minutes', ctx);
+  if ((m = /^(?:give|let|allow) (.+?) (?:have |use )?(?:(?:another|an extra|extra|a|an|(\d+(?:\.\d+)?)|(half)(?: an)?)(?: more| extra)? )(minutes?|mins?|hours?)\b/.exec(s)) && !/\btimer\b/.test(s)) {
+    const n = parseDuration(s) / 60 || (m[2] ? +m[2] : m[3] ? 0.5 : 1) * (/^h/.test(m[4]) ? 60 : 1);
+    return parseOne('unblock ' + m[1].replace(/( (another|an extra|extra|an|a|half|the internet|internet|wifi))+$/, '') + ' for ' + Math.max(1, Math.round(n)) + ' minutes', ctx);
   }
   // The room, by feel
   if (/^(it is|its) (too|a bit|very|so) dark( in here)?$|^(make it |a bit )?(brighter|lighter)( in here)?$|^i cant see$|^more light$/.test(s)) return { intent: 'mood', what: 'brighter' };
@@ -849,7 +842,7 @@ function understand(text, ctx) {
   const one = parseOne(text, ctx);
   // "...and sing a song": a piece that means nothing here.
   if (bits.length > 1 && /^(power|colour|brightness|volume|climate|client|internet|later|later_do)$/.test(one.intent) &&
-    bits.some((b) => !doing(b) && !/\b(them|it|they|half|quarter)\b/.test(b) && !colourIn(b) && !named(b, ctx) && !findClients(b, ctx, true).hits.length)) return { intent: 'unknown', heard: s };
+    bits.some((b) => !doing(b) && !/\b(them|it|they|half|quarter|minutes?|seconds?)\b/.test(b) && !colourIn(b) && !named(b, ctx) && !findClients(b, ctx, true).hits.length)) return { intent: 'unknown', heard: s };
   return one;
 }
 
@@ -864,7 +857,7 @@ function named(x, ctx) {
 }
 // One order for several things: "turn off the lamp and the heat pump", "set the lamp and the shelf light to 30".
 function shared(s, ctx) {
-  const m = /^((?:turn|switch|shut) (?:on|off)|turn|switch|set|make|dim|brighten|block|unblock|pause)? ?(.+? and .+?)( (?:on|off|to .+|at .+|in \d.*|for \d.*|until .+))?$/.exec(s);
+  const m = /^((?:turn|switch|shut) (?:on|off)|turn|switch|set|make|dim|brighten|block|unblock|pause)? ?(.+? and .+?)( (?:on|off|to .+|at .+|(?:in|for) (?:\d|an? |half ).*|until .+))?$/.exec(s);
   if (!m || !(m[1] || m[3])) return null;
   const items = m[2].split(/,? and |, /).filter(Boolean), kind = /\b(lights?|lamps?|tvs?|plugs?)$/.exec(items[items.length - 1]);
   if (items.length < 2 || items.some(doing)) return null;
