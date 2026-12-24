@@ -59,11 +59,13 @@ function route(all) {
 }
 
 const PLANET = [[20, 90, 255], [255, 80, 10], [0, 220, 150], [170, 40, 255]], PETAL = [[255, 40, 130], [40, 120, 255], [255, 170, 0], [255, 60, 40]];
+// A petal: they open one after the other, stay a while and all close together.
+const open = (u, k) => (u < 0.85 ? Math.max(0, Math.min(1, (u - k * 0.07) / 0.08)) : (1 - u) / 0.15);
 const NIGHT = [4, 8, 34], WHITE = [255, 225, 190];
 
 const PAINTED = {
   planets: { name: 'Spinning Planets', about: 'Four planets, sunlight going round each', at: 0.1, move: 'wheel', colours: ['#145aff', '#ff500a', '#00dc96', '#aa28ff'],
-    paint: film(12, 13, (p, u) => {
+    paint: film(12, 7, (p, u) => {
       if (p.role === 'link') return dim(WHITE, 0.08 + 0.7 * Math.pow(wave(u + p.i * 0.37), 4));
       const c = PLANET[p.ring % 4];
       if (p.role === 'candle') return mix(c, WHITE, 0.45);
@@ -79,12 +81,12 @@ const PAINTED = {
     }))) },
   fireflies: { name: 'Fireflies', about: 'A dark garden, little warm glows here and there', at: 0.42, move: 'highlight', colours: ['#03200c', '#c8ff28', '#ffbe28'],
     paint: (p) => {
-      const r = dice(p.id + 3), base = dim([4, 60, 22], 0.35 + r() * 0.4), glow = r() < 0.5 ? [200, 255, 40] : [255, 180, 30], out = [], first = 1 + Math.floor(r() * 110), second = 1 + Math.floor(r() * 110);
+      const r = dice(p.id + 3), base = dim([4, 60, 22], 0.35 + r() * 0.4), glow = r() < 0.5 ? [200, 255, 40] : [255, 180, 30], out = [], first = 1 + Math.floor(r() * 72), second = 1 + Math.floor(r() * 72);
       for (const wait of [first, second]) out.push([base, wait], [glow, 14], [dim(glow, 0.75), 6], [base, 26]);
-      return out.concat([[base, 320 - first - second - 92]]);
+      return out.concat([[base, 240 - first - second - 92]]);
     } },
   lava: { name: 'Lava Lamp', about: 'Big soft blobs rising and sinking', at: 0.15, move: 'flow', colours: ['#28003c', '#c8005a', '#ff500a', '#ffc828'],
-    paint: film(16, 26, (p, u) => {
+    paint: film(16, 14, (p, u) => {
       let v = 0;
       [[-0.75, 0, 1], [-0.1, 0.4, 1], [0.35, 0.75, 1], [0.8, 0.2, 1], [0.05, 0.9, 1]].forEach(([x, f]) => {
         const bx = x + 0.12 * Math.sin(TAU * (u + f * 2)), by = Math.cos(TAU * (u + f)) * 1.05;
@@ -93,11 +95,11 @@ const PAINTED = {
       return ramp([[36, 0, 60], [110, 0, 80], [210, 0, 70], [255, 80, 5], [255, 200, 40]], v * 0.85);
     }) },
   waves: { name: 'Rolling Waves', about: 'Swells rolling across with white tops', at: 0.05, move: 'flow', colours: ['#00125a', '#0064ff', '#00d2dc', '#e6ffff'],
-    paint: film(14, 13, (p, u) => ramp([[0, 14, 80], [0, 40, 160], [0, 110, 255], [0, 200, 220], [225, 255, 255]], Math.pow(wave(p.x * 0.75 + p.y * 0.22 - u * 2), 1.3))) },
+    paint: film(14, 8, (p, u) => ramp([[0, 14, 80], [0, 40, 160], [0, 110, 255], [0, 200, 220], [225, 255, 255]], Math.pow(wave(p.x * 0.75 + p.y * 0.22 - u * 2), 1.9))) },
   campfire: { name: 'Campfire', about: 'Hot at the bottom, embers at the top', at: 0.5, move: 'random', colours: ['#ffc828', '#ff6400', '#c81400', '#3c0400'],
     paint: (p) => { const r = dice(p.id); return Array.from({ length: 14 }, () => [ramp([[30, 2, 0], [120, 8, 0], [220, 30, 0], [255, 95, 0], [255, 190, 40]], 0.52 - p.y * 0.42 + (r() - 0.5) * 0.5), 3 + Math.floor(r() * 5)]); } },
   arctic: { name: 'Arctic Sky', about: 'Green and violet curtains drifting over', at: 0.2, move: 'flow', colours: ['#00ff78', '#00c8c8', '#6432ff', '#be28dc'],
-    paint: film(14, 32, (p, u) => {
+    paint: film(14, 15, (p, u) => {
       const a = wave(p.x * 0.7 + u), b = wave(p.x * 1.5 - u + 0.3 + p.y * 0.2);
       return hsv(125 + 45 * b + 110 * Math.pow((p.y + 1) / 2, 1.6), 0.95, 0.18 + 0.82 * Math.pow(a * 0.65 + b * 0.35, 1.2));
     }) },
@@ -121,8 +123,8 @@ const PAINTED = {
   wheels: { name: 'Rainbow Wheels', about: 'Four rainbows turning against each other', at: 0, move: 'wheel', colours: ['#ff0000', '#ffc800', '#00ff50', '#00b4ff', '#8c28ff'],
     paint: film(12, 9, (p, u) => (p.role === 'candle' ? WHITE : p.role === 'link' ? hsv(360 * u + p.i * 40, 1, 0.8) : hsv(360 * (p.k / 6 - p.spin * u) + p.ring * 45, 1))) },
   garden: { name: 'Flower Garden', about: 'Four flowers opening petal by petal', at: 0.1, move: 'random', colours: ['#ff2882', '#2878ff', '#ffaa00', '#ff3c28', '#14c83c'],
-    paint: film(12, 18, (p, u) => (p.role === 'candle' ? mix([255, 190, 30], WHITE, wave(u)) : p.role === 'link' ? dim([15, 210, 60], 0.45 + 0.5 * wave(u + p.i * 0.2))
-      : mix(dim(PETAL[p.ring % 4], 0.32), mix(PETAL[p.ring % 4], [255, 255, 255], 0.12), Math.pow(wave(u - p.k / 6 + p.ring * 0.25), 1.1)))) },
+    paint: film(18, 5, (p, u) => (p.role === 'candle' ? mix([255, 190, 30], WHITE, wave(u)) : p.role === 'link' ? dim([15, 210, 60], 0.45 + 0.5 * wave(u + p.i * 0.2))
+      : mix(dim(PETAL[p.ring % 4], 0.32), mix(PETAL[p.ring % 4], [255, 255, 255], 0.12), open((u + p.ring * 0.25) % 1, p.k)))) },
   neon: { name: 'Neon City', about: 'Pink over blue, a bright line sweeping up', at: 0.35, move: 'flow', colours: ['#ff0096', '#9600ff', '#00d2ff'],
     paint: film(14, 8, (p, u) => {
       const c = ramp([[0, 210, 255], [120, 20, 255], [255, 0, 150]], (p.y + 1) / 2), at = -1.4 + 2.8 * u, d = Math.abs(p.y - at);
@@ -133,21 +135,70 @@ const PAINTED = {
       const h = (p.y + 1) / 2, r = dice(p.id), star = r() < 0.22, out = [];
       const pics = p.role === 'candle' ? [[255, 140, 30], [255, 225, 90], [255, 70, 0], [215, 225, 255]]
         : [ramp([[255, 130, 20], [255, 60, 70], [90, 40, 150]], h), ramp([[120, 210, 255], [30, 150, 255], [0, 90, 255]], h), ramp([[255, 110, 0], [255, 25, 10], [110, 0, 120]], h), star ? [150, 170, 255] : ramp([[12, 18, 90], NIGHT], h)];
-      for (const c of pics) out.push([c, 90], [c, 60]);
+      for (const c of pics) out.push([c, 45], [c, 30]);
       return out;
     } },
+  // These move in other ways than fading: they fall, burst, bounce, topple, chase, fill up and jump.
+  bulbs: { name: 'Christmas Bulbs', about: 'Red, green and gold hopping round, no fading', how: 'Jumps', at: 0.1, move: 'random', colours: ['#ff0000', '#00be28', '#ff8c00'],
+    paint: (p) => { const set = [[255, 0, 0], [0, 190, 40], [255, 140, 0]], out = []; for (let i = 0; i < 3; i++) { const c = p.role === 'candle' ? (i % 3 ? [255, 175, 85] : [255, 235, 200]) : set[(p.k + (p.role === 'link' ? p.i : p.ring) + 3 * 6 - p.spin * i) % 3]; out.push([c, 1], [c, 9]); } return out; } },
+  snowfall: { name: 'Snowfall', about: 'Snowflakes falling past warm windows', how: 'Falls', at: 0.42, move: 'highlight', colours: ['#02082c', '#ffffff', '#8cbeff', '#ff9628'],
+    paint: film(40, 2, (p, u, i) => {
+      if (p.role === 'candle') return [255, 150, 40];
+      const r = dice(Math.round((p.x + 1) * 4) + 5), base = p.y < -0.7 ? [70, 95, 160] : [2, 8, 44], first = Math.floor(r() * 20), fall = Math.round((1 - p.y) * 7);
+      return [[255, 255, 255], [190, 215, 255], [90, 130, 220], [30, 55, 130]][Math.min(...[first, first + 17 + Math.floor(r() * 7)].map((s) => (i - s - fall + 120) % 40))] || base;
+    }) },
+  fireworks: { name: 'Fireworks', about: 'A rocket up, then a burst, ring after ring', how: 'Bursts', at: 0.115, move: 'explode', colours: ['#ff1e3c', '#28ff5a', '#ffb41e', '#5a78ff', '#05061c'],
+    paint: film(64, 2, (p, u, i) => {
+      const sky = [5, 6, 28], turn = [0, 2, 1, 3].indexOf(p.ring % 4), t = (i - turn * 16 + 64) % 64, c = [[255, 30, 60], [40, 255, 90], [255, 180, 30], [90, 120, 255]][p.ring % 4], r = dice(p.id);
+      if (p.role === 'link') return t === 2 ? [255, 190, 90] : t === 3 ? [120, 60, 10] : sky;
+      if (p.role === 'candle') return t === 5 ? [255, 255, 255] : t === 6 ? [255, 230, 170] : t === 7 ? dim(c, 0.4) : sky;
+      if (p.k === 3 && (t === 3 || t === 4)) return t === 3 ? [255, 190, 90] : [120, 60, 10]; // the rocket goes in at the bottom
+      if (t < 6 || t > 13) return sky;
+      if (t === 6) return mix(c, [255, 255, 255], 0.5);
+      if (t < 9) return c;
+      return r() * 5 > t - 9 ? (t % 2 === p.k % 2 ? [255, 205, 110] : dim(c, 0.35)) : mix(sky, c, Math.max(0, 0.3 - (t - 9) * 0.08)); // crackling out
+    }) },
+  radar: { name: 'Radar', about: 'A green beam sweeping round the whole wall', how: 'Sweeps round', at: 0.3, move: 'wheel', colours: ['#00ff5a', '#00641e', '#00160a', '#ff7800'],
+    paint: film(24, 2, (p, u) => {
+      const since = (((u - Math.atan2(p.px, p.py) / TAU) % 1) + 1) % 1, blip = [4, 13, 22].includes(p.i);
+      return since < 1 / 24 ? [170, 255, 190] : blip && since < 0.6 ? mix([255, 110, 0], [60, 20, 0], since / 0.6) : mix([0, 255, 90], [0, 22, 10], since * 2.6);
+    }) },
+  pingpong: { name: 'Ping Pong', about: 'A bright bar bouncing side to side, a new colour each time', how: 'Bounces', at: 0.13, move: 'flow', colours: ['#ff0078', '#00c8ff', '#ffb400', '#50ff28'],
+    paint: film(48, 2, (p, u, i) => {
+      const c = [[255, 0, 120], [0, 200, 255], [255, 180, 0], [80, 255, 40]], pass = Math.floor(i / 12);
+      for (const j of [pass, pass + 3]) { const side = Math.min(11, Math.floor((p.x + 1) * 6)), ago = i - pass * 12 + (j === pass ? 0 : 12) - (j % 2 ? 11 - side : side); if (ago >= 0 && ago < 3) return dim(c[j % 4], [1, 0.5, 0.18][ago]); }
+      return [6, 5, 24];
+    }) },
+  dominoes: { name: 'Dominoes', about: 'Panels flip to a new colour one after the other', how: 'Topples', at: 0.09, move: 'random', colours: ['#ff005a', '#ff9600', '#00c878', '#3c3cff'],
+    paint: (p, all) => {
+      const c = [[255, 0, 90], [255, 150, 0], [0, 200, 120], [60, 60, 255]], way = all.way || (all.way = route(all)), n = 1 + all.map((q) => way.indexOf(q.id)).filter((x) => x >= 0 && x < way.indexOf(p.id)).length, long = all.length + 14, out = [[c[3], n]];
+      c.forEach((x, i) => out.push([[255, 255, 255], 1], [x, 2], [x, long - 3 - (i === 3 ? n : 0)]));
+      return out;
+    } },
+  catmouse: { name: 'Cat and Mouse', about: 'An orange cat after a white mouse, round every ring', how: 'Chases', at: 0.2, move: 'wheel', colours: ['#ffffff', '#ff6e00', '#b43200', '#06142a'],
+    paint: (p, all) => {
+      const way = all.way || (all.way = route(all)), n = way.length, base = p.role === 'candle' ? [60, 30, 90] : [4, 14, 34], at = (i, b) => way[(i - b + n) % n] === p.id;
+      return tidy(way.map((_, i) => [at(i, 0) ? [255, 255, 255] : at(i, 4) ? [255, 110, 0] : at(i, 5) ? [180, 50, 0] : base, 2]));
+    } },
+  glass: { name: 'Fill the Glass', about: 'Fills up from the bottom, then drains away', how: 'Fills up', at: 0.33, move: 'flow', colours: ['#ff1e3c', '#ff8200', '#ffdc32', '#0a0616'],
+    paint: film(56, 2, (p, u, i) => {
+      const h = (p.y + 1) / 2, up = 1 + Math.round(h * 30), down = 42 + Math.round((1 - h) * 9);
+      return i < up || i >= down ? [10, 6, 22] : i === up ? [255, 250, 220] : ramp([[255, 20, 60], [255, 120, 0], [255, 215, 45]], h);
+    }) },
+  disco: { name: 'Disco Floor', about: 'Every panel jumps to a new colour on the beat', how: 'Jumps', at: 0.1, move: 'random', colours: ['#ff0078', '#00c8ff', '#ffc800', '#7800ff', '#00e664'],
+    paint: (p) => { const c = [[255, 0, 120], [0, 200, 255], [255, 200, 0], [120, 0, 255], [0, 230, 100]], r = dice(p.id + 9), out = []; let k = Math.floor(r() * 5); for (let i = 0; i < 10; i++) { k = (k + 1 + Math.floor(r() * 4)) % 5; out.push([c[k], 1], [c[k], 6]); } return out; } },
 };
 
 // These are Nanoleaf's own movements, with colours of the hub's.
 const MOVING = {
-  kaleidoscope: { name: 'Kaleidoscope', about: 'Jewel colours bursting out from the middle', move: 'explode', trans: 28, wait: 4, colours: ['#ff0050', '#ff8c00', '#00dc78', '#00aaff', '#7800ff', '#ff00c8'] },
-  silk: { name: 'Silk', about: 'Teal melting into violet, very smooth', move: 'flow', trans: 60, wait: 0, colours: ['#00c8b4', '#0078ff', '#5a1eff', '#be14dc', '#5a1eff', '#0078ff'] },
-  galaxy: { name: 'Galaxy', about: 'Deep blue space, stars coming and going', move: 'highlight', trans: 22, wait: 12, main: 78, colours: ['#0a0a5a', '#aabeff', '#ff50c8', '#6e28ff', '#ffe6b4'] },
-  candy: { name: 'Candy Swirl', about: 'Pink, peach and mint going round', move: 'wheel', trans: 30, wait: 0, colours: ['#ff4696', '#ff8c5a', '#ffd25a', '#5ae6aa', '#5ab4ff', '#b478ff'] },
+  kaleidoscope: { name: 'Kaleidoscope', about: 'Jewel colours bursting out from the middle', move: 'explode', trans: 14, wait: 3, colours: ['#ff0050', '#ff8c00', '#00dc78', '#00aaff', '#7800ff', '#ff00c8'] },
+  silk: { name: 'Silk', about: 'Teal melting into violet, very smooth', move: 'flow', trans: 28, wait: 0, colours: ['#00c8b4', '#0078ff', '#5a1eff', '#be14dc', '#5a1eff', '#0078ff'] },
+  galaxy: { name: 'Galaxy', about: 'Deep blue space, stars coming and going', move: 'highlight', trans: 12, wait: 6, main: 78, colours: ['#0a0a5a', '#aabeff', '#ff50c8', '#6e28ff', '#ffe6b4'] },
+  candy: { name: 'Candy Swirl', about: 'Pink, peach and mint going round', move: 'wheel', trans: 16, wait: 0, colours: ['#ff4696', '#ff8c5a', '#ffd25a', '#5ae6aa', '#5ab4ff', '#b478ff'] },
 };
 
-const LIST = [{ key: 'wreaths', id: wreaths.NAME, name: 'Christmas wreaths', about: 'Four wreaths, slowly changing', kind: 'Painted', colours: ['#ff0000', '#00aa23', '#ff7800', '#00aa23'] }]
-  .concat(Object.keys(PAINTED).map((k) => ({ key: k, id: 'Hub ' + PAINTED[k].name, name: PAINTED[k].name, about: PAINTED[k].about, kind: 'Painted', colours: PAINTED[k].colours })))
+const LIST = [{ key: 'wreaths', id: wreaths.NAME, name: 'Christmas wreaths', about: 'Four wreaths, softly changing', kind: 'Painted', colours: ['#ff0000', '#00aa23', '#ff7800', '#00aa23'] }]
+  .concat(Object.keys(PAINTED).map((k) => ({ key: k, id: 'Hub ' + PAINTED[k].name, name: PAINTED[k].name, about: PAINTED[k].about, kind: PAINTED[k].how || 'Painted', colours: PAINTED[k].colours })))
   .concat(Object.keys(MOVING).map((k) => ({ key: k, id: 'Hub ' + MOVING[k].name, name: MOVING[k].name, about: MOVING[k].about, kind: MOVES[MOVING[k].move].name, colours: MOVING[k].colours })));
 const byId = (id) => LIST.find((d) => d.id === String(id)) || null;
 

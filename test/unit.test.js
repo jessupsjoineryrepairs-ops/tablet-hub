@@ -654,10 +654,12 @@ test('an effect the hub plays starts again when the light is switched back on, u
   } finally { await reg.fx.stop('lamp-fx'); reg._drop('lamp-fx'); }
 });
 
-test('Tapo strip effects: the slow ones are slow, some run to the middle and some from it, and each has a picture', () => {
+test('Tapo strip effects: soft but never too slow to see, some run to the middle and some from it, and each has a picture', () => {
   const fx = require('../adapters/tapo-effects'), keys = Object.keys(fx.EFFECTS), slow = keys.slice(0, 16);
   assert.strictEqual(new Set(fx.LIST.map((e) => e.name)).size, fx.LIST.length);
-  for (const k of slow) assert.ok(fx.EFFECTS[k].transition >= 2000, k);
+  for (const k of keys.filter((x) => fx.EFFECTS[x].spread)) assert.ok(fx.EFFECTS[k].transition * fx.EFFECTS[k].spread <= 7000, k + ': fast enough to see');
+  for (const k of slow) assert.ok(fx.EFFECTS[k].transition >= 500, k + ': still soft');
+  for (const k of keys) assert.match(String(fx.hubEffect('tapo:' + k)), /^fx:/, k + ': something to play when the strip refuses it');
   for (const e of fx.LIST) {
     assert.ok(e.about && e.move && e.colors.length && e.colors.every((c) => /^#[0-9a-f]{6}$/.test(c)), e.id);
     assert.match(fx.picture(e.id), /^<svg.*<\/svg>$/, e.id);
