@@ -604,7 +604,7 @@ const adapter = module.exports = {
         children.push({
           id: 'arlomode-' + String(l.locationId).toLowerCase(), adapter: 'arlo', kind: 'security', parentId: dev.id,
           name: (l.locationName || 'Home') + ' security', caps: ['mode'],
-          config: { locationId: l.locationId, revision: m ? m.revision : 1 },
+          config: Object.assign({ locationId: l.locationId }, m && m.revision ? { revision: m.revision } : {}),
           info: { model: 'Arlo', modes: MODES }, state: { mode, modeName: MODES[mode] || (mode ? 'Custom mode' : 'Unknown'), on: !!mode && mode !== 'standby' },
         });
       }

@@ -45,13 +45,22 @@ function renameRoom(db, from, to) {
   ((db.voice && db.voice.aliases) || []).forEach((a) => { if (a.target === 'room:' + from) a.target = 'room:' + to; });
 }
 
+// The file cut short (the battery died while it was written): the copy from the last start, else the newest nightly one, instead of an empty hub.
+function read() {
+  let text = null;
+  try { text = fs.readFileSync(FILE, 'utf8'); } catch (e) { return {}; } // the very first start
+  try { const d = JSON.parse(text); if (d && typeof d === 'object') { try { fs.writeFileSync(FILE + '.last', text, { mode: 0o600 }); } catch (e) { /* no room: fine */ } return d; } } catch (e) { /* broken */ }
+  let nightly = []; try { nightly = fs.readdirSync(path.join(DIR, 'backups')).filter((n) => /^store-[\d-]+\.json$/.test(n)).sort().reverse().map((n) => path.join(DIR, 'backups', n)); } catch (e) { /* none */ }
+  try { fs.renameSync(FILE, FILE + '.broken'); } catch (e) { /* fine */ }
+  for (const f of [FILE + '.last'].concat(nightly)) {
+    try { const d = JSON.parse(fs.readFileSync(f, 'utf8')); if (d && typeof d === 'object') { console.error('[store] the settings file was broken, using ' + path.basename(f)); return d; } } catch (e) { /* the next one */ }
+  }
+  return {};
+}
+
 function load() {
   if (data) return data;
-  try {
-    data = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-  } catch (e) {
-    data = {};
-  }
+  data = read();
   data.devices = data.devices || {};
   const had = data.settings || {};
   data.settings = Object.assign({}, DEFAULTS.settings, had);
@@ -68,7 +77,7 @@ function load() {
 function saveNow() {
   fs.mkdirSync(DIR, { recursive: true });
   const tmp = FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+  fs.writeFileSync(tmp, JSON.stringify(data));
   fs.renameSync(tmp, FILE);
 }
 

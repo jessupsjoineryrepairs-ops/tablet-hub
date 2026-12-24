@@ -109,6 +109,7 @@ class Registry extends EventEmitter {
       };
       this.devices.set(dev.id, dev);
     }
+    const look = () => JSON.stringify([dev.ip, dev.port, dev.kind, dev.parentId, dev.name, dev.defaultName, dev.caps, dev.needs, dev.info, dev.config, dev.state, dev.online]), before = isNew ? '' : look();
     if (found.ip) dev.ip = found.ip; // devices can change IP; we follow by id (MAC / serial)
     if (found.port) dev.port = found.port;
     if (found.kind) dev.kind = found.kind;
@@ -123,10 +124,14 @@ class Registry extends EventEmitter {
     if (found.caps) dev.caps = found.caps;
     if (found.needs !== undefined) dev.needs = found.needs;
     if (found.info) dev.info = Object.assign({}, dev.info, found.info);
-    if (found.config) dev.config = Object.assign({}, found.config, dev.config);
+    // Something inside an account: what the account says now counts (an Arlo camera moved to another base station is reached another way).
+    if (found.config) dev.config = found.parentId ? Object.assign({}, dev.config, found.config) : Object.assign({}, found.config, dev.config);
     if (found.state && (isNew || !found.guess)) dev.state = Object.assign({}, dev.state, found.state); // (guess: found again, but it can't tell how it is)
     dev.online = true;
     dev.lastSeen = Date.now();
+    // What's inside a bridge or an account is found again at every round. Nothing new: nothing to write down or to redraw on the screens.
+    if (look() === before && Date.now() - (dev._keptAt || 0) < 3600000) return dev;
+    dev._keptAt = Date.now();
     this._persist(dev);
     this.emit('change', dev);
     return dev;
