@@ -275,3 +275,10 @@ test('music in the Spotify app on the tablet: stopped, skipped and named by voic
   assert.strictEqual((await m.handle('next')).reply, 'Skipping.'); assert.deepStrictEqual(keys, ['pause', 'resume', 'next']);
   m.tablet.at = Date.now() - 4 * 60000; assert.strictEqual(await m.handle('stop the music'), null, 'not heard from it for a while');
 });
+
+test('"Christmas Carol Pop" heard as "Christmas Air Pop" is still a carol', async () => {
+  const { Media, match } = require('../core/media'), seen = [], tool = (query) => Media.prototype.runTool.call({ handle: async (m) => { seen.push(m.query); return { reply: '' }; } }, 'play_media', { query });
+  for (const q of ['Christmas Air Pop', 'christmas carol pop', 'Christmas Carols', 'Christmas Karl pop', 'Christmas Chair', 'On Air', 'Hair Christmas']) await tool(q);
+  assert.deepStrictEqual(seen, ['Christmas Carol Pop', 'christmas carol pop', 'Christmas Carols', 'Christmas Carol pop', 'Christmas Chair', 'On Air', 'Hair Christmas']);
+  assert.strictEqual(match('play christmas air pop on spotify').query, 'christmas carol pop'); assert.strictEqual(match('turn off the christmas air purifier'), null);
+});

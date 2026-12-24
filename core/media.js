@@ -68,11 +68,13 @@ function askedToPlay(said, before) { return !String(said || '').trim() || ASKED.
 function notAsked(said, query) {
   return 'Nothing was played: all that was heard was "' + String(said).trim().slice(0, 80) + '", and nobody asked for music. It was probably people talking to each other or the TV: then say nothing and call end_conversation. Only if it was clearly said to you, ask "Do you want me to play ' + query + '?"';
 }
+// "Christmas Carol Pop" was heard as "Christmas Air Pop" on the real tablet: what a carol sounds like, right after Christmas, is a carol.
+function carols(s) { return s.replace(/\b(christmas|xmas)( )(?:air|heir|hair|care|carr?oll?e?|k?carl|karl|karr?oll?|karel|carr?el|coral|caro|kerol)('?s)?\b/gi, (all, x, gap, many) => x + gap + (x[0] === 'C' && /[A-Z]/.test(all.slice(x.length + 1, x.length + 2)) ? 'Carol' : 'carol') + (many ? 's' : '')); }
 // Tidies what a voice wants to search for: "Christmas Fi" is "Christmas" with a bit of "Spotify" stuck to it.
 function tidyQuery(q) {
   const s = String(q || '').trim(), t = spotTail('play ' + s.toLowerCase()), out = / on spotify$/.test(t) ? s.slice(0, t.length - 'play '.length - ' on spotify'.length).trim() : s;
   if (BELLS.test(out)) return 'Jingle Bells';
-  return /^(?:christmas|xmas)$/i.test(out) ? 'Christmas songs' : out;
+  return /^(?:christmas|xmas)$/i.test(out) ? 'Christmas songs' : carols(out);
 }
 
 // "play Stranger Things on Netflix (on the living room TV)", in either order. Null when no streaming app is named after the show.
@@ -89,7 +91,7 @@ function onStreaming(s) {
 }
 
 function match(text) {
-  const raw = String(text || '').toLowerCase().replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim()
+  const raw = carols(String(text || '').toLowerCase().replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim())
     .replace(/^(hey |ok |okay )?(nova )?((please|can you|could you|would you|will you|i want you to|i'd like you to|just) )*/, '')
     .replace(/^(?:um|uh|er|so) /, '');
   const s = musicWithoutPlay(spotTail(raw)) || spotTail(raw);
@@ -634,7 +636,7 @@ class Media extends EventEmitter {
         type: 'object',
         properties: {
           service: { type: 'string', enum: ['spotify', 'youtube', 'netflix', 'disney', 'prime'] },
-          query: { type: 'string', description: 'Song, artist, album, playlist or video to find: every word of the name as it was said ("Jingle Bells", never just "bells"), without the name of the app ("Spotify" may sound like "spoti fi"). Leave out for the controls.' },
+          query: { type: 'string', description: 'Song, artist, album, playlist or video to find: every word of the name as it was said ("Jingle Bells", never just "bells"), without the name of the app ("Spotify" may sound like "spoti fi"). After Christmas, what sounds like "air" or "care" is "carol". Leave out for the controls.' },
           device: { type: 'string', description: 'Speaker or TV name when asked to play somewhere else, e.g. "living room TV". Leave out for the tablet.' },
           control: { type: 'string', enum: ['pause', 'resume', 'next', 'previous', 'louder', 'quieter', 'whats-playing', 'youtube-stop'] },
         },
