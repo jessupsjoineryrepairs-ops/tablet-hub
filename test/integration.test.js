@@ -205,10 +205,24 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.ok((await act(id, 'effect', W)).ok);
     assert.deepStrictEqual([(await view(id)).state.effect, nl.added.animType], [W, 'custom'], 'one that is slow to change is waited for, not given up on');
     nl.slowMs = 0;
+    nl.full = true; // 50 saved: every new one gets a bare 400
+    await act(id, 'effect', 'Forest');
+    assert.ok((await act(id, 'effect', W)).ok);
+    assert.deepStrictEqual([nl.effect, nl.shown.animType, (await view(id)).state.effect], ['*Dynamic*', 'custom', W], 'shown without saving it');
+    await act(id, 'power', false); nl.shown = null; await act(id, 'power', true);
+    assert.deepStrictEqual([nl.shown && nl.shown.animName, (await view(id)).state.effect], [W, W], 'and again when it is switched on');
     nl.refuseCustom = true;
+    const lv = await act(id, 'effect', W);
+    assert.ok(lv.ok && !lv.note, JSON.stringify(lv));
+    await new Promise((ok) => setTimeout(ok, 150));
+    assert.deepStrictEqual([nl.effect, (await view(id)).state.effect, nl.painted.length], ['*ExtControl*', W, 34], 'painted live by the hub');
+    assert.ok(nl.painted.some((c) => c[0] > 200 && c[1] < 60) && nl.painted.some((c) => c[1] > 100 && c[0] < 60), 'red and green panels at once');
+    await act(id, 'color', '#0000ff'); nl.painted = null; await new Promise((ok) => setTimeout(ok, 1200));
+    assert.strictEqual(nl.painted, null, 'not over a plain colour');
+    nl.refuseLive = true; nl.full = false;
     assert.ok((await act(id, 'effect', 'Hub Lava Lamp')).ok);
-    assert.deepStrictEqual([nl.effect, nl.added.animType], ['Hub Lava Lamp', 'plugin'], 'its own movement when it won\'t be painted');
-    nl.refuseCustom = false;
+    assert.deepStrictEqual([nl.effect, nl.added.animType], ['Hub Lava Lamp', 'plugin'], 'its own movement when it won\'t be painted at all');
+    nl.refuseCustom = nl.refuseLive = false;
     const fx = (await view(id)).state.effects, nor = fx.find((e) => e.id === 'Northern Lights');
     assert.deepStrictEqual([nor.move, nor.by, nor.colors.length, fx[0].by], ['Wheel', undefined, 2, 'hub'], 'told apart, with colours');
     assert.match(await (await fetch('http://127.0.0.1:' + PORT + '/api/devices/' + id + '/effect.svg?id=' + encodeURIComponent('Hub Lava Lamp'))).text(), /^<svg/);
