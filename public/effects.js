@@ -3,7 +3,7 @@
 //   for: 'panels' = Nanoleaf, a colour for every panel. { name, move, colors: ['#rrggbb', …], speed: 1-10, back: true = the other way round,
 //        panels: { panel id: '#rrggbb' } for "paint" }
 //   for: 'strip' = a Tapo strip, or any light that is one colour all over. { name, move, colors, bright: [how bright each colour is, 5-100], speed, back }
-//        The movements marked `along` put different colours along it, for strips that can; the others change the whole strip at once.
+//        panels: { part 0-15: '#rrggbb' } for "paint". The movements marked `along` put different colours along it, for strips that can; the others change the whole strip at once.
 // A place: one panel as core/panels.js roles() describes it, with `at` (when a chase comes past it, sometimes more than once a round), `n` (how long that round
 // is), `turn` (0-1, where it is on the way round) and `odd` (every other panel).
 (function (root) {
@@ -55,6 +55,7 @@
       { id: 'paint', name: 'Paint it', about: 'Colour each panel yourself' }
     ],
     strip: [
+      { id: 'paint', name: 'Paint it', about: 'Colour each part of the strip yourself', along: true, still: true },
       { id: 'run', name: 'Run along', about: 'Your colours flow along the strip, one melting into the next', along: true, way: true },
       { id: 'blocks', name: 'Blocks', about: 'Blocks of your colours march along the strip', along: true, way: true },
       { id: 'wave', name: 'Waves', about: 'Bright and dark waves of each colour roll along the strip', along: true, way: true },
@@ -76,7 +77,7 @@
       { id: 'mix', name: 'Surprise', about: 'Any of your colours next, at any brightness' }
     ]
   };
-  var MAX = 8;
+  var MAX = 8, PARTS = 16; // a strip takes sixteen colours along its length (TP-Link's own effects have that many)
   function movesFor(kind, layout) { return MOVES[kind].filter(function (m) { return !m.on || m.on === layout; }); }
   function moveOf(e) { return MOVES[e.for === 'panels' ? 'panels' : 'strip'].filter(function (m) { return m.id === e.move; })[0] || null; }
   function rgb(hex) { var n = parseInt(String(hex).replace('#', ''), 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
@@ -249,6 +250,7 @@
   function along(e) {
     var m = MOVES.strip.filter(function (x) { return x.id === e.move && x.along; })[0]; if (!m) return null;
     var secs = secsAt(e.speed), cs = coloursOf(e).map(function (c, i) { return dim(c, Math.max(5, Math.min(100, (e.bright || [])[i] || 100)) / 100); }), list = [], ms = function (s) { return Math.round(Math.max(100, Math.min(3000, s * 1000))); };
+    if (e.move === 'paint') { var map = e.panels || {}, k; for (k = 0; k < PARTS; k++) list.push(map[k] ? rgb(map[k]) : [0, 0, 0]); return { list: list, step: 0, wide: 1, back: false, still: true }; }
     if (e.move === 'bands') return { list: cs, step: 0, wide: 1, back: false, still: true };
     if (e.move === 'run') { if (cs.length < 2) cs.push(dim(cs[0], 0.12)); while (list.length < 4) list = list.concat(cs); return { list: list, step: ms(secs / 2), wide: 5, back: !!e.back }; }
     if (e.move === 'blocks') { if (cs.length < 2) cs.push([0, 0, 0]); cs.forEach(function (c) { list.push(c, c, c); }); return { list: list, step: ms(secs / 4), wide: 1, back: !!e.back }; }
@@ -304,6 +306,6 @@
       return out(far(a.c, b.c) ? (f < 0.5 ? a : b) : { c: mix(a.c, b.c, f), v: a.v + (b.v - a.v) * f });
     } };
   }
-  root.HubEffects = { MOVES: MOVES, MAX: MAX, moveOf: moveOf, movesFor: movesFor, plan: plan, along: along, strand: strand, colour: colour, frames: frames, single: single, rgb: rgb, hex: hex, mix: mix };
+  root.HubEffects = { MOVES: MOVES, MAX: MAX, PARTS: PARTS, dim: dim, moveOf: moveOf, movesFor: movesFor, plan: plan, along: along, strand: strand, colour: colour, frames: frames, single: single, rgb: rgb, hex: hex, mix: mix };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.HubEffects;
 })(typeof window !== 'undefined' ? window : {});

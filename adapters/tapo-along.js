@@ -25,7 +25,7 @@ function runOf(value) {
 // A still picture along the strip.
 function still(colours, b) {
   const seq = colours.map(hsv);
-  return { custom: 1, id: 'c0a1b2c3d4e5f60718293a4b5c6d7e8f', name: 'Side by side', enable: 1, brightness: bright(b), type: 'static', display_colors: shown(seq), segments: count(seq.length), expansion_strategy: 1, sequence: seq, duration: 0, transition: 400, spread: 1, direction: 1, repeat_times: 0 }; // (it refuses one with a field missing)
+  return { custom: 1, id: 'c0a1b2c3d4e5f60718293a4b5c6d7e8f', name: 'Side by side', enable: 1, brightness: bright(b), type: 'static', display_colors: shown(seq).length ? shown(seq) : seq.slice(0, 1), segments: count(seq.length), expansion_strategy: 1, sequence: seq, duration: 0, transition: 400, spread: 1, direction: 1, repeat_times: 0 }; // (it refuses one with a field missing)
 }
 // The effect for the strip to run by itself.
 function payload(way, run, b) {

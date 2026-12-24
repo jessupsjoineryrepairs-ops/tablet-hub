@@ -349,4 +349,6 @@ function draw(all, col) {
 // The same with every panel dark, in the order of places(): the effect maker colours them itself, over and over.
 const canvas = (all) => (all.length ? draw(all, () => [18, 18, 30]) : null);
 
-module.exports = { LIST, TRIANGLES, offered, layout, MOVES, byId, places, canvas, moveName, writes, live, picture, framesOf, colourAt, route };
+// Which of Nanoleaf's own movements a design is made with, or one of its effects by the number of its movement.
+const moveKey = (d, uuid) => (d ? (MOVING[d.key] || {}).move : Object.keys(MOVES).find((k) => MOVES[k].id === String(uuid || '').toLowerCase())) || null;
+module.exports = { moveKey, LIST, TRIANGLES, offered, layout, MOVES, byId, places, canvas, moveName, writes, live, picture, framesOf, colourAt, route };

@@ -377,10 +377,16 @@ Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on
 - **Other timers** switch the internet, the heat pump or a plug on or off, at a time on chosen days. With no days ticked it happens
   once. All of it runs on the tablet, so it has to be on (it's on the wall, so it is).
 
+## The lights panel
+
+Swipe in from the right edge. Every light's tile plays what that light is playing (`core/film.js` works it out from the effect, `public/live.js` draws it). It
+isn't in step with the light to the second: lights don't tell which colour they have at a moment. Tap a light's icon for its colours and effects.
+
 ## Effect Lab: make your own effects
 
 Settings ⚙ → **Effect Lab**. Nanoleaf and Tapo strips each have their own maker, because they work differently: a Nanoleaf has a
 colour for every panel (movements made for how the panels hang, or painted by hand), a strip has colours along it or all of it at once.
+With **Paint it** you colour a Nanoleaf panel by panel, or a strip in sixteen parts along its length.
 What you save is in the effects of those lights from then on. The designs **made by Claude** are in `core/designs.js` (Nanoleaf) and
 `adapters/tapo-effects.js` (strips). The first time a strip is asked to show different colours along it, the hub asks what you see: strips
 don't say which way they take that.

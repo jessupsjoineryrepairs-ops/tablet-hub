@@ -65,7 +65,7 @@
     var nano = M.kind === 'panels', chip = function (m) { return '<button data-mk="move" data-v="' + m.id + '">' + m.name + '</button>'; }, list = moves();
     $('sheetBody').innerHTML = '<h2>' + (M.asking ? 'One quick check, just this once' : (M.id ? 'Change your ' : 'New ') + kindName(M.kind) + ' effect') + '</h2><div class="mk ' + M.kind + '"><div class="mk-left">' +
       (nano ? '<div class="mk-panels">' + M.svg + '</div>' : '<div class="mk-tv">' + around() + '<b></b></div>') +
-      '<div id="mkFast"><h3><em>3</em>How fast</h3><div class="mk-speed"><span>Slow</span><input type="range" id="mkSpeed" min="1" max="10" step="1" aria-label="Speed"><span>Fast</span><button class="btn" data-mk="back">Other way round</button></div></div>' +
+      '<div id="mkPaint"></div><div id="mkFast"><h3><em>3</em>How fast</h3><div class="mk-speed"><span>Slow</span><input type="range" id="mkSpeed" min="1" max="10" step="1" aria-label="Speed"><span>Fast</span><button class="btn" data-mk="back">Other way round</button></div></div>' +
       '<div class="mk-on"><b>' + (nano ? 'See it on the real panels while you make it' : 'See it on your real strips while you make it') + '</b><div class="chips" id="mkOn"></div><small id="mkSaid"></small></div></div>' +
       '<div class="mk-right"><h3><em>1</em>Colours</h3><div class="mk-cols" id="mkCols"></div><div class="mk-pick"><div class="cwheel" data-mkwheel><div class="cknob"></div></div><div><div class="swatches quick">' +
       U.COLORS.map(function (c) { return '<button data-mk="quick" data-v="' + c + '" style="background:' + c + ';--c:' + c + '" aria-label="' + c + '"></button>'; }).join('') + '</div><div class="mk-sets">' +
@@ -83,13 +83,14 @@
       (e.colors.length < E.MAX ? '<span><button class="add" data-mk="more" aria-label="Add a colour">+</button></span>' : '');
     knob.style.left = k[0] + '%'; knob.style.top = k[1] + '%'; knob.style.background = e.colors[M.sel];
     [].forEach.call(b.querySelectorAll('[data-mk="move"]'), function (x) { x.className = x.getAttribute('data-v') === e.move ? 'sel' : ''; });
-    $('mkAbout').textContent = e.move === 'paint' ? 'Pick a colour, then tap the panels in the picture, or slide over them.' : m.about + '.';
+    $('mkAbout').textContent = m.about + '.';
+    $('mkPaint').innerHTML = e.move !== 'paint' ? '' : '<span>' + (M.kind === 'panels' ? 'Pick a colour, then tap the panels here, or slide over them.' : 'Pick a colour, then tap the lights here, or slide along them. A strip has ' + E.PARTS + ' parts, and each can have its own colour.') + '</span><button class="btn" data-mk="fill">All in this colour</button><button class="btn" data-mk="clear">Clear</button>' + (M.kind === 'strip' ? '<button class="btn" data-mk="flip">Swap the ends</button>' : '');
     if (bri) { bri.value = e.bright[M.sel]; bri.style.setProperty('--p', e.bright[M.sel] + '%'); bri.parentNode.querySelector('b').textContent = e.bright[M.sel] + '%'; }
-    $('mkFast').className = e.move === 'paint' || m.still ? 'mk-off' : '';
+    $('mkFast').className = e.move === 'paint' ? 'hidden' : m.still ? 'mk-off' : '';
     $('mkSpeed').value = e.speed; $('mkSpeed').style.setProperty('--p', (e.speed - 1) / 9 * 100 + '%');
     way.className = 'btn' + (e.back ? ' on' : '') + (m.way ? '' : ' mk-off');
     $('mkOn').innerHTML = lights().map(function (d) { return '<button data-mk="on" data-v="' + esc(d.id) + '" class="' + (M.on.indexOf(d.id) >= 0 ? 'sel' : '') + '">' + esc(d.name) + (allOf(M.kind).some(function (x) { return x !== d && x.name === d.name; }) && d.room ? ' · ' + esc(d.room) : '') + '</button>'; }).join('') || '<span class="muted">None of them are answering right now.</span>';
-    var pic = b.querySelector('.mk-panels'); if (pic) pic.className = 'mk-panels' + (e.move === 'paint' ? ' tap' : '');
+    var pic = b.querySelector('.mk-panels, .mk-tv'); pic.classList.toggle('tap', e.move === 'paint');
     $('mkCheck').innerHTML = checkHtml();
   }
 
@@ -181,6 +182,9 @@
     if (a === 'quick') { e.colors[M.sel] = v; return changed(); }
     if (a === 'set') { e.colors = SETS[v][1].slice(); e.bright = e.colors.map(function () { return 100; }); M.sel = 0; return changed(); }
     if (a === 'move') { e.move = v; if (v === 'paint' && !e.panels) e.panels = {}; return changed(); }
+    if (a === 'fill') { e.panels = {}; (M.kind === 'panels' ? M.places.map(function (p) { return p.id; }) : parts()).forEach(function (k) { e.panels[k] = brush(); }); return changed(); }
+    if (a === 'clear') { e.panels = {}; return changed(); }
+    if (a === 'flip') { var old = e.panels; e.panels = {}; parts().forEach(function (k) { if (old[k]) e.panels[E.PARTS - 1 - k] = old[k]; }); return changed(); }
     if (a === 'back') { e.back = !e.back; return changed(); }
     if (a === 'on') {
       var i = M.on.indexOf(v), go = function () { paint(); if (M.on.length || M.sent) { clearTimeout(M.t); push(); } };
@@ -207,18 +211,24 @@
   });
   // The colour wheel, and painting the panels in the picture with a finger.
   var hold = null;
+  function parts() { var l = []; for (var i = 0; i < E.PARTS; i++) l.push(i); return l; }
+  function brush() { var c = M.e.colors[M.sel]; return M.kind === 'strip' ? E.hex(E.dim(E.rgb(c), M.e.bright[M.sel] / 100)) : c; } // on a strip with how bright that colour is
+  function nearest(ev) { // the part of the strip under the finger: near it is good enough, the lights are small
+    var best = null, d = 44; [].forEach.call(document.querySelectorAll('.mk-tv i'), function (x, i, all) { var r = x.getBoundingClientRect(), far = Math.hypot(r.left + r.width / 2 - ev.clientX, r.top + r.height / 2 - ev.clientY); if (far < d) { d = far; best = { id: Math.floor(i / all.length * E.PARTS) }; } });
+    return best;
+  }
   function touch(ev) {
     if (!M || !hold) return;
     if (hold.wheel) { var p = U.wheelPoint(ev, hold.wheel); M.e.colors[M.sel] = U.hsHex(p.h, p.s); return changed(); }
-    var el = document.elementFromPoint(ev.clientX, ev.clientY), polys = [].slice.call(document.querySelectorAll('.mk-panels polygon')), at = M.places[polys.indexOf(el)];
+    var at = M.kind === 'strip' ? nearest(ev) : M.places[[].slice.call(document.querySelectorAll('.mk-panels polygon')).indexOf(document.elementFromPoint(ev.clientX, ev.clientY))];
     if (!at || hold.last === at.id) return;
-    var c = M.e.colors[M.sel], map = M.e.panels; if (hold.off === undefined) hold.off = map[at.id] === c; // tapped again: dark
+    var c = brush(), map = M.e.panels; if (hold.off === undefined) hold.off = map[at.id] === c; // tapped again: dark
     hold.last = at.id; if (hold.off) delete map[at.id]; else map[at.id] = c;
     show();
   }
   $('sheetBody').addEventListener('pointerdown', function (ev) {
     if (!M) return;
-    var w = ev.target.closest('[data-mkwheel]'), t = !w && M.e.move === 'paint' && ev.target.closest('.mk-panels');
+    var w = ev.target.closest('[data-mkwheel]'), t = !w && M.e.move === 'paint' && ev.target.closest('.mk-panels, .mk-tv');
     if (!w && !t) return;
     hold = { wheel: w }; try { (w || t).setPointerCapture(ev.pointerId); } catch (x) {}
     touch(ev); ev.preventDefault();
