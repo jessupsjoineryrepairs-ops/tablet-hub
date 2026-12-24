@@ -199,7 +199,7 @@ class Automation extends EventEmitter {
         add('power', true);
         if (has('brightness') && s.brightness != null) add('brightness', s.brightness);
         // An effect the hub plays, or a strip's own, has a colour at every moment too; for other lights a colour means that is what they show.
-        const plays = (this.registry.fx && this.registry.fx.current && this.registry.fx.current(d.id)) || /^strip:/.test(s.effect || '');
+        const plays = (this.registry.fx && this.registry.fx.current && this.registry.fx.current(d.id)) || /^(strip|tapo|my):/.test(s.effect || '');
         if (has('effects') && s.effect != null && (!s.color || plays)) add('effect', s.effect);
         else if (has('color') && s.color) add('color', s.color);
       }
@@ -230,7 +230,7 @@ class Automation extends EventEmitter {
         } catch (e) { failed.push({ device: name, error: e.message }); break; }
       }
     }));
-    // What the lights said, for Settings → Scenes and schedules.
+    // What the lights said, for Settings → Schedules.
     const said = failed.map((x) => x.device + ': ' + x.error).concat(notes.map((x) => x.device + ': ' + x.note)).join(' · ').slice(0, 400);
     if ((scene.said || '') !== said) { if (said) scene.said = said; else delete scene.said; this._changed(); }
     this._mark(scene, true);

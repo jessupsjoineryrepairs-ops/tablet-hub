@@ -588,7 +588,7 @@
     el.addEventListener('click', function (e) {
       if (!down || e.target !== el) return;
       down = false;
-      if (id === 'sheet' && ((state.sheetMode === 'maker' && HubLights.changed()) || (state.sheetMode === 'automation' && state.autoEdit)) && !confirm('Close without saving?')) return;
+      if (id === 'sheet' && ((state.sheetMode === 'maker' && HubLights.changed()) || (state.sheetMode === 'plan' && HubPlan.changed()) || (state.sheetMode === 'automation' && state.autoEdit)) && !confirm('Close without saving?')) return;
       var x = el.querySelector('[data-close]'); if (x) x.click(); else closeSheets();
     });
   });
@@ -608,7 +608,7 @@
     if (state.sheetMode === 'account') { if (first) renderAccount(); return; } // never wipe what's being typed
     if (state.sheetMode === 'groups') { if (first || (!typing && !state.groupEdit)) renderGroups(); return; }
     if (state.sheetMode === 'automation') { if (first || (!typing && !state.autoEdit)) renderAutomation(); return; }
-    if (state.sheetMode === 'event' || state.sheetMode === 'wx' || state.sheetMode === 'maker') return;
+    if (state.sheetMode === 'event' || state.sheetMode === 'wx' || state.sheetMode === 'maker' || state.sheetMode === 'plan') return;
     if (state.sheetMode === 'camfind') return camFindHtml();
     var d = state.devices[state.openId];
     if (!d) { closeSheets(); return; }
@@ -776,7 +776,7 @@
 
   $('sheetBody').addEventListener('click', function (e) {
     var b = e.target.closest('[data-act]');
-    if (!b) return;
+    if (!b || state.sheetMode === 'plan') return;
     var id = state.openId, a = b.getAttribute('data-act'), v = b.getAttribute('data-val');
     if (state.sheetMode === 'account') return accountClick(a, b);
     if (state.sheetMode === 'groups') return groupsClick(a, v, b);
@@ -1260,21 +1260,21 @@
     var shown = {}, mains = A.scenes.filter(function (s) { return !sceneMain(s); });
     mains.forEach(function (s) { var t = sceneTimes(s); if (t.on) shown[t.on.id] = 1; if (t.off) shown[t.off.id] = 1; });
     var others = A.schedules.filter(function (x) { return !shown[x.id]; });
-    return '<h3>Scenes</h3>' + (mains.length ? mains.map(function (s) {
+    return '<h3>Lights</h3><div class="sub">Each one is a look for your lights: which ones, what they show, and when they go on and off by themselves.</div><div class="row"><button class="btn primary" data-act="planNew">+ New light schedule</button></div>' + (mains.length ? mains.map(function (s) {
           var on = sceneOn(s), t = sceneTimes(s), bad = [s.said].concat([t.on, t.off].map(function (x) { return x && x.enabled && x.lastResult && x.lastResult !== 'ok' ? 'last time: ' + x.lastResult : ''; })).filter(Boolean)[0];
           return '<div class="auto-item sc-item"><div><b>' + esc(s.name) + '</b><div class="muted small">' + esc(sceneWhen(s)) + (on && s.showing && s.show ? '<br>Now: ' + esc(s.show.parts[s.showing.part].name) + ', until ' + esc(hm(new Date(s.showing.until))) : '') + '</div>' + (bad ? '<div class="warn small">' + esc(bad) + '</div>' : '') + '</div>' +
             '<div>' + (sceneCanOff(s) ? '<span class="sc-pw"><button class="' + (on ? 'sel' : '') + '" data-act="scRun" data-val="' + esc(s.id) + '">On</button><button class="' + (on ? '' : 'sel') + '" data-act="scOff" data-val="' + esc(s.id) + '">Off</button></span>'
               : '<button class="btn" data-act="scRun" data-val="' + esc(s.id) + '">Run</button>') +
             '<button class="btn" data-act="scEdit" data-val="' + esc(s.id) + '">Edit</button></div></div>';
-        }).join('') : '<div class="help">No scenes yet.</div>') +
-        '<div class="row"><button class="btn primary" data-act="scNew">New scene</button></div>' +
-        '<h3>' + (others.length < A.schedules.length ? 'Other schedules' : 'Schedules') + '</h3>' + (others.length ? others.map(function (x) {
+        }).join('') : '<div class="help">None yet.</div>') +
+        '<div class="sub">Heat pump, TV and music too? Set everything how you like it, then <button class="linkbtn" data-act="scNew">save how the house is now</button>.</div>' +
+        '<h3>Other timers</h3>' + (others.length ? others.map(function (x) {
           return '<div class="auto-item' + (x.enabled ? '' : ' off') + '"><div><b>' + esc(x.name) + '</b><div class="muted small">' + esc(schedWhen(x) + ' · ' + schedWhat(x)) +
             (x.lastResult && x.lastResult !== 'ok' ? ' · <span class="warn">last time: ' + esc(x.lastResult) + '</span>' : '') + '</div></div>' +
             '<div><button class="btn ' + (x.enabled ? 'on' : '') + '" data-act="schToggle" data-val="' + esc(x.id) + '">' + (x.enabled ? 'On' : 'Off') + '</button>' +
             '<button class="btn" data-act="schEdit" data-val="' + esc(x.id) + '">Edit</button></div></div>';
-        }).join('') : '<div class="help">' + (A.schedules.length ? 'No others.' : 'No schedules yet.') + '</div>') +
-        '<div class="row"><button class="btn primary" data-act="schNew">New schedule</button></div>' +
+        }).join('') : '<div class="help">None yet.</div>') +
+        '<div class="row"><button class="btn" data-act="schNew">+ New timer for the internet, heat pump or a plug</button></div>' +
         '<h3>Reminders and alarms</h3>' + ((state.reminders || []).length ? state.reminders.map(function (x) {
           return '<div class="auto-item"><div><b>' + esc(x.text || 'Alarm') + '</b><div class="muted small">' + esc((x.alarm && x.text ? 'Alarm ' : '') + x.when) + '</div></div><div><button class="btn" data-act="remX" data-val="' + esc(x.id) + '">Cancel</button></div></div>';
         }).join('') : '<div class="help">None yet. Say "' + esc(wakeName()) + ', remind me to call Mum at 5" or "wake me up at 6:30".</div>');
@@ -1293,38 +1293,38 @@
           e.show.parts.map(function (p) { return esc(p.name) + ' ' + p.mins + ' min'; }).join(' → ') + ', then round again. The strips change to match.</div>' : '') +
         '<div class="row"><button class="btn primary big" data-act="scTimes">Save</button><button class="btn" data-act="autoBack">Cancel</button></div>' +
         '<h3>What it does</h3><div class="sub">' + e.steps.map(stepText).map(esc).join(', ') + '</div>' + sceneSays(e.steps) +
-        '<div class="row"><button class="btn" data-act="scLook">Change what it does</button><button class="btn danger" data-act="scDelete">Delete scene</button></div>';
+        '<div class="row"><button class="btn" data-act="scLook">Change what it does</button><button class="btn danger" data-act="scDelete">Delete</button></div>';
     } else if (e && e.type === 'scene') {
-      h = '<h2>' + (e.id ? 'Edit scene' : 'New scene') + '</h2>' +
-        '<div class="help">Set your devices the way you want them (lights, colours, effects, heat pump…), then tick them here and save. The scene remembers exactly how they are now.</div>' +
-        '<label class="block">Scene name<input id="scName" value="' + esc(e.name || '') + '" placeholder="e.g. Movie night"></label>';
+      h = '<h2>' + (e.id ? 'Change ' + esc(e.name) : 'Save how the house is now') + '</h2>' +
+        '<div class="help">Set your devices the way you want them (lights, colours, effects, heat pump…), then tick them here and save. It remembers exactly how they are now.</div>' +
+        '<label class="block">Name<input id="scName" value="' + esc(e.name || '') + '" placeholder="e.g. Movie night"></label>';
       if (e.steps && e.steps.length) h += '<div class="sub" style="margin-top:10px">Saved now: ' + e.steps.map(stepText).map(esc).join(', ') + '</div>';
-      h += '<h3>Devices in this scene</h3><div class="check-list">' + controllable().map(function (d) {
+      h += '<h3>What goes in it</h3><div class="check-list">' + controllable().map(function (d) {
         return '<label><input type="checkbox" data-dev="' + esc(d.id) + '"' + (e.devs.indexOf(d.id) >= 0 ? ' checked' : '') + '><span><b>' + esc(d.name) + '</b><br><span class="muted">' + esc(statusText(d)) + '</span></span></label>';
       }).join('') + '</div>' +
         '<div class="row"><button class="btn primary big" data-act="scSave">Save how they are now</button><button class="btn" data-act="autoBack">Cancel</button>' +
-        (e.id ? '<button class="btn danger" data-act="scDelete">Delete scene</button>' : '') + '</div>';
+        (e.id ? '<button class="btn danger" data-act="scDelete">Delete</button>' : '') + '</div>';
     } else if (e && e.type === 'schedule') {
-      var opts = '<optgroup label="Scenes">' + A.scenes.map(function (s) { return '<option value="scene:' + esc(s.id) + '">' + esc(s.name) + '</option>'; }).join('') + '</optgroup>';
+      var opts = '<optgroup label="What you saved">' + A.scenes.map(function (s) { return '<option value="scene:' + esc(s.id) + '">' + esc(s.name) + '</option>'; }).join('') + '</optgroup>';
       opts += '<optgroup label="Devices">' + controllable().filter(function (d) { return has(d, 'onoff'); }).map(function (d) {
         var w = d.kind === 'internet' ? ' internet' : '';
         return '<option value="on:' + esc(d.id) + '">' + esc(d.name) + w + ' on</option><option value="off:' + esc(d.id) + '">' + esc(d.name) + w + ' off</option>';
       }).join('') + '</optgroup>';
-      opts = '<option value="lights">Lights: on, dim, play an effect…</option>' + opts;
+      if (e.what === 'lights') opts = '<option value="lights">Lights: on, dim, play an effect…</option>' + opts;
       if (e.keepStep) opts = '<option value="keep">' + esc(stepText(e.keepStep)) + ' (as set by the assistant)</option>' + opts;
-      h = '<h2>' + (e.id ? 'Edit schedule' : 'New schedule') + '</h2>' +
+      h = '<h2>' + (e.id ? 'Change ' + esc(e.name || 'timer') : 'New timer') + '</h2>' +
         '<label class="block">Name<input id="schName" value="' + esc(e.name || '') + '" placeholder="e.g. Warm up before work"></label>' +
         '<div class="field-grid"><label>Time<input id="schTime" type="time" value="' + esc(e.time || '07:00') + '"></label>' +
         '<label>What to do<select id="schWhat">' + opts + '</select></label></div>' +
         '<div id="schLightsBox"' + (e.what === 'lights' ? '' : ' class="hidden"') + '>' + lightsFormHtml(e.lights) + '</div>' +
         '<h3>Days</h3>' + daysHtml(e.days) + '<div class="sub">No days ticked = just once, at the next ' + esc(e.time || 'time') + '.</div>' +
-        '<div class="row"><button class="btn primary big" data-act="schSave">Save schedule</button><button class="btn" data-act="autoBack">Cancel</button>' +
-        (e.id ? '<button class="btn danger" data-act="schDelete">Delete schedule</button>' : '') + '</div>';
+        '<div class="row"><button class="btn primary big" data-act="schSave">Save</button><button class="btn" data-act="autoBack">Cancel</button>' +
+        (e.id ? '<button class="btn danger" data-act="schDelete">Delete</button>' : '') + '</div>';
       $('sheetBody').innerHTML = h;
       $('schWhat').value = e.what || ($('schWhat').options[0] ? $('schWhat').options[0].value : '');
       return;
     } else {
-      h = '<h2>Scenes and schedules</h2><div class="sub">You can also just ask the assistant, e.g. "every weekday at 6:30 put the heat pump on heat 21".</div>' + autoListHtml();
+      h = '<h2>Schedules</h2><div class="sub">You can also just ask the assistant, e.g. "every weekday at 6:30 put the heat pump on heat 21".</div>' + autoListHtml();
     }
     $('sheetBody').innerHTML = h;
   }
@@ -1440,8 +1440,11 @@
     var fail = function (er) { if (!/locked/.test(er.message)) toast(er.message, true); };
     if (a === 'autoBack') { if (back()) return; state.autoEdit = null; return renderAutomation(); }
     if (a === 'scNew') { state.autoEdit = { type: 'scene', devs: [], steps: [] }; return renderAutomation(); }
+    var home = function () { state.autoFrom = false; state.autoEdit = null; openSettings('schedules'); };
+    if (a === 'planNew') return HubPlan.open({ back: home });
     if (a === 'scEdit') {
-      var sc = A.scenes.filter(function (x) { return x.id === v; })[0], tm = sceneTimes(sc), live = function (x) { return x && x.enabled ? x.time : ''; };
+      var sc = A.scenes.filter(function (x) { return x.id === v; })[0]; if (sc && HubPlan.anyLight(sc.actions)) return HubPlan.open({ scene: sc, back: home });
+      var tm = sceneTimes(sc), live = function (x) { return x && x.enabled ? x.time : ''; };
       state.autoEdit = { type: 'times', id: sc.id, name: sc.name, steps: sc.actions, show: sc.show, canOff: sceneCanOff(sc), on: live(tm.on), off: live(tm.off), days: ((live(tm.on) && tm.on) || (live(tm.off) && tm.off) || { days: [0, 1, 2, 3, 4, 5, 6] }).days.slice() };
       return renderAutomation();
     }
@@ -1465,15 +1468,17 @@
     if (a === 'scSave') {
       var ids = [], boxes = $('sheetBody').querySelectorAll('[data-dev]');
       for (var k = 0; k < boxes.length; k++) if (boxes[k].checked) ids.push(boxes[k].getAttribute('data-dev'));
-      return api('POST', '/api/scenes', { id: e.id, name: $('scName').value, deviceIds: ids }).then(done('Scene saved'), fail);
+      return api('POST', '/api/scenes', { id: e.id, name: $('scName').value, deviceIds: ids }).then(done('Saved'), fail);
     }
     if (a === 'scDelete') {
-      if (!confirm('Delete this scene? Its times are deleted too.')) return;
+      if (!confirm('Delete this one? Its times are deleted too.')) return;
       var me = A.scenes.filter(function (x) { return x.id === e.id; })[0], its = me && sceneOffOf(me); // the "… off" one goes with it
-      return (its ? api('POST', '/api/scenes/' + encodeURIComponent(its.id) + '/delete') : Promise.resolve()).then(function () { return api('POST', '/api/scenes/' + encodeURIComponent(e.id) + '/delete'); }).then(done('Scene deleted'), fail);
+      return (its ? api('POST', '/api/scenes/' + encodeURIComponent(its.id) + '/delete') : Promise.resolve()).then(function () { return api('POST', '/api/scenes/' + encodeURIComponent(e.id) + '/delete'); }).then(done('Deleted'), fail);
     }
     if (a === 'schNew') { state.autoEdit = { type: 'schedule', days: [1, 2, 3, 4, 5], time: '07:00' }; return renderAutomation(); }
     if (a === 'schEdit') {
+      var old = A.schedules.filter(function (y) { return y.id === v; })[0]; // lights that go on at a time: from now on made on that page too
+      if (old && !old.offOf && old.steps && old.steps.length && HubPlan.anyLight(old.steps) && old.steps.some(function (st) { return st.action !== 'power' || st.value; })) return HubPlan.open({ schedule: old, back: home });
       state.autoEdit = scheduleEdit(A.schedules.filter(function (y) { return y.id === v; })[0]);
       return renderAutomation();
     }
@@ -1490,7 +1495,7 @@
     }
     if (a === 'schSave') {
       var w = $('schWhat').value, body = { id: e.id, name: $('schName').value, time: $('schTime').value, days: e.days, enabled: true };
-      if (!w) return toast('Make a scene first, or choose a device', true);
+      if (!w) return toast('Choose what to do', true);
       if (w === 'lights') {
         var sel = [], bx = $('sheetBody').querySelectorAll('[data-sl]');
         for (var q = 0; q < bx.length; q++) if (bx[q].checked) sel.push(bx[q].getAttribute('data-sl'));
@@ -1513,11 +1518,11 @@
       } else if (w === 'keep') body.step = e.keepStep;
       else if (w.indexOf('scene:') === 0) body.sceneId = w.slice(6);
       else body.step = { deviceId: w.slice(w.indexOf(':') + 1), action: 'power', value: w.indexOf('on:') === 0 };
-      return api('POST', '/api/schedules', body).then(done('Schedule saved'), fail);
+      return api('POST', '/api/schedules', body).then(done('Saved'), fail);
     }
     if (a === 'schDelete') {
-      if (!confirm('Delete this schedule?')) return;
-      return api('POST', '/api/schedules/' + encodeURIComponent(e.id) + '/delete').then(done('Schedule deleted'), fail);
+      if (!confirm('Delete this timer?')) return;
+      return api('POST', '/api/schedules/' + encodeURIComponent(e.id) + '/delete').then(done('Deleted'), fail);
     }
   }
 
@@ -5318,7 +5323,7 @@
         return '<div class="sub" style="margin-top:10px">' + (t === 'scene' ? 'Scenes' : t === 'heat' ? 'Heat pump (temperature dial)' : 'Internet groups (block / unblock)') + '</div>' + (left.length ? '<div class="row">' + left.map(function (x) { return '<button class="btn" data-w-quick="' + t + '" data-id="' + esc(x.id) + '" data-name="' + esc(x.name) + '">+ ' + esc(x.name) + '</button>'; }).join('') + '</div>' : '<div class="muted">' + (items.length ? 'All of them are on the home screen.' : none) + '</div>');
       };
       var more = (heatPumps().length ? quick('heat', heatPumps(), '') : '') + quick('internet', inetGroups(), 'No internet groups yet: make one in Kids\' internet.') + (inetGroups().length && !(state.security && state.security.pin) ? '<div class="sub warn">No PIN is set, so anyone can unblock. Set one in Kids\' internet.</div>' : '') +
-        quick('scene', (state.automation && state.automation.scenes) || [], 'No scenes yet: make one in Settings → Scenes and schedules.');
+        quick('scene', (state.automation && state.automation.scenes) || [], 'None yet: make one in Settings → Schedules.');
       return h + '<div class="row"><button class="btn primary" data-w-new>+ Create widget</button>' + (list.some(function (w) { return w.pos; }) ? ' <button class="btn" data-w-tidy>Put them back in rows</button>' : '') + '</div>' +
         (list.length ? '<div class="sub">To move one: on the home screen, hold your finger on it for half a second, then drag it anywhere and let go.</div>' : '') + how('wquick', 'One-tap widgets for the heat pump, scenes and internet groups', more);
     }
@@ -5436,7 +5441,7 @@
   // ======================================================================
   // Settings (tabbed)
   // ======================================================================
-  var SET_TABS = [['home', 'Home screen'], ['widgets', 'Widgets'], ['schedules', 'Scenes and schedules'], ['lab', 'Effect Lab'], ['automations', 'Automations'], ['internet', 'Kids\' internet'], ['assistant', 'Nova'], ['cameras', 'Cameras'], ['devices', 'Devices'], ['more', 'More']];
+  var SET_TABS = [['home', 'Home screen'], ['widgets', 'Widgets'], ['schedules', 'Schedules'], ['lab', 'Effect Lab'], ['automations', 'Automations'], ['internet', 'Kids\' internet'], ['assistant', 'Nova'], ['cameras', 'Cameras'], ['devices', 'Devices'], ['more', 'More']];
   // Where the tabs that used to exist went: [tab, section, what to open in it]. Buttons elsewhere still ask for them by name.
   var SET_ALIAS = { weather: ['more', 'Connections', 'c-weather'], google: ['more', 'Connections', 'c-google'], photos: ['more', 'Connections', 'c-photos'], music: ['more', 'Connections', 'c-spotify'], speakers: ['more', 'Speakers'], phone: ['more', 'Your phone'] };
   function openSettings(tab) {
@@ -5583,7 +5588,8 @@
   function connections() {
     var g = state.google || {}, P = state.photos || { albums: [] }, W = state.weatherSettings || {}, w = state.weather || {}, l = [], bare = function (x) { return x.replace(/^<h3[^>]*>[^<]*<\/h3>/, ''); };
     var badAlbum = P.albums.filter(function (a) { return a.error; })[0];
-    l.push({ key: 'google', name: 'Google calendar, email and shopping', on: g.signedIn, bad: g.error || (g.signedIn && g.mail && (g.mail.granted ? g.mail.error : 'Gmail needs your OK')) || '', body: function () { return bare(googleSettingsHtml()); } });
+    l.push({ key: 'google', name: 'Google calendar and shopping', on: g.signedIn, bad: g.error || '', // (email has its own page, which says so when it needs something)
+      body: function () { return bare(googleSettingsHtml()); } });
     l.push({ key: 'photos', name: 'Photo albums', on: P.albums.length > 0, bad: badAlbum ? badAlbum.error : '', body: function () {
       return (P.albums.map(function (a) {
         return '<div class="set-row"><div><b>' + esc(a.title) + '</b><div class="muted small">' + (a.error ? '<span class="warn">' + esc(a.error) + '</span>' : a.count + ' photos' + shownOf(a.id) + (a.total > a.count ? (P.syncing ? ' · downloading ' : ' · ') + a.count + ' of ' + a.total + (P.syncing ? ' so far…' : a.full ? ': the tablet is full' : ' here, the rest will be tried again') : a.partial ? ' · Google only listed part of this album, trying again' : a.checkedAt ? ' · checked ' + esc(ago(a.checkedAt)) : ' · loading…')) + '</div></div>' +
@@ -5806,11 +5812,8 @@
   function googleSettingsHtml() {
     var g = state.google, h = '';
     if (g.signedIn) {
-      h += '<h3>Google account</h3><div class="set-row"><div><b>' + esc(g.account || 'Signed in') + '</b> <span class="chip ok">connected</span></div><button class="btn" data-g-signout>Sign out</button></div>' +
+      h += '<h3>Google account</h3><div class="set-row"><div><b>Signed in</b> <span class="chip ok">connected</span></div><button class="btn" data-g-signout>Sign out</button></div>' +
         (g.error ? '<div class="error">' + esc(g.error) + '</div>' : '') +
-        (g.mail ? '<div class="set-row"><div><b>Gmail</b> ' + (g.mail.granted ? (g.mail.error ? '<span class="chip warn">problem</span>' : '<span class="chip ok">allowed</span>') : '<span class="chip warn">needs your OK</span>') +
-          '<div class="muted small">' + (g.mail.granted ? (g.mail.error ? esc(g.mail.error) : 'Reading your inbox' + (g.mail.syncedAt ? ' · synced ' + esc(ago(g.mail.syncedAt)) : '')) : 'One tap: allow the hub to read your Gmail. Do it on the tablet itself, and tick the Gmail box on Google\'s page.') + '</div></div>' +
-          (g.mail.granted ? '' : '<button class="btn primary" data-g-signin>Allow Gmail</button>') + '</div>' : '') +
         '<h3>Calendars to show</h3><div class="check-list">' + g.calendars.map(function (c) {
           return '<label><input type="checkbox" data-gcal="' + esc(c.id) + '"' + (c.shown ? ' checked' : '') + '><span><b style="color:' + esc(c.color) + '">●</b> ' + esc(c.name) + (c.writable ? '' : ' <span class="muted">(read only)</span>') + '</span></label>';
         }).join('') + '</div>' +
@@ -5910,7 +5913,7 @@
     }
     if (state.setTab === 'schedules' && (v = b.getAttribute('data-act'))) {
       // Making or changing one opens in its own window, and comes back here afterwards.
-      if (/^(scNew|scEdit|schNew|schEdit)$/.test(v)) { openAutomation(); state.autoFrom = true; }
+      if (/^(scNew|scEdit|schNew|schEdit|planNew)$/.test(v)) { openAutomation(); state.autoFrom = true; }
       return automationClick(v, b.getAttribute('data-val'), b);
     }
     if ((v = b.getAttribute('data-acct-on'))) return openAccount(v);
@@ -6281,6 +6284,7 @@
   window.HubUI = {
     $: $, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
     act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, noticeCard: noticeCard, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
+    effectsHtml: effectsHtml, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,
     addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },
     mediaSettings: function (o) { MEDIA_SET = o; }, openSettings: openSettings,
     on: function (name, fn) { (window.__hubOn = window.__hubOn || []).push([name, fn]); if (window.__hubEs) on(window.__hubEs, name, fn); },

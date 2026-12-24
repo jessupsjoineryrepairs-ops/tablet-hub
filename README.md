@@ -367,17 +367,23 @@ Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on
 - **Rooms:** tap a device's right-hand button → *Name and room*. Edit the room list in Settings ⚙ → Devices.
 - **Something's missing?** Settings ⚙ → Devices → **Look for new devices**. Check that the device is on the same Wi-Fi as the tablet (not a guest network). Look under *Other things on your Wi-Fi* at the bottom of Rooms → Everything.
 
-## Scenes and schedules
+## Schedules
 
-- **Scenes** set several devices at once ("Movie night": Twinkly on a snowfall effect, lamp at 30%, heat pump on heat 21°).
-  Settings ⚙ → **Scenes and schedules** → **New scene**. Set the devices the way you
-  want them first, tick them, then **Save how they are now**. Effects, colours, brightness and heat pump settings
-  are all remembered. Scenes appear as buttons under the clock on the home page.
-  Nanoleaf panels also have designs **made by Claude** (`core/designs.js`): painted onto the panels as they really hang, or Nanoleaf's own
-  movements in the hub's colours. In the light's menu they have their own heading, apart from Nanoleaf's standard effects.
-- **Schedules** run a scene, or switch one device on or off, at a time on chosen days. With no days ticked it runs
-  once. Schedules run on the tablet, so it has to be on (it's on the wall, so it is).
-- Schedules for the heat pump can set its mode, temperature and fan as well (Settings ⚙ → Scenes and schedules → New schedule).
+- **Lights:** Settings ⚙ → **Schedules** → **+ New light schedule**. On one page: tick the lights, give each one its own effect or
+  colour and its brightness, set when they go on and off and on which days (or *Only when I tap it*), and name it. **Try it now** shows it on the
+  real lights while you choose, and puts them back afterwards. Each one has On and Off buttons in the list, and Nova can turn it on by name.
+- **Everything else at once** ("Movie night": lamp at 30%, heat pump on heat 21°): set the devices the way you want them first, then
+  tap *save how the house is now*, and tick what belongs in it.
+- **Other timers** switch the internet, the heat pump or a plug on or off, at a time on chosen days. With no days ticked it happens
+  once. All of it runs on the tablet, so it has to be on (it's on the wall, so it is).
+
+## Effect Lab: make your own effects
+
+Settings ⚙ → **Effect Lab**. Nanoleaf and Tapo strips each have their own maker, because they work differently: a Nanoleaf has a
+colour for every panel (movements made for how the panels hang, or painted by hand), a strip has colours along it or all of it at once.
+What you save is in the effects of those lights from then on. The designs **made by Claude** are in `core/designs.js` (Nanoleaf) and
+`adapters/tapo-effects.js` (strips). The first time a strip is asked to show different colours along it, the hub asks what you see: strips
+don't say which way they take that.
 
 ## Automations: "when this happens, do that"
 
