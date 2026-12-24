@@ -225,10 +225,16 @@ class Media extends EventEmitter {
     const s = settings();
     if (!s.refreshToken) throw plain('Spotify isn\'t connected yet. Set it up in Settings, Music.');
     if (!this.access || Date.now() > this.access.until) {
-      const t = await this._token({ grant_type: 'refresh_token', refresh_token: s.refreshToken });
-      if (t.refresh_token) { s.refreshToken = t.refresh_token; store.save(); }
-      this.access = { token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 };
+      // One at a time: Spotify swaps the lasting key at each renewal, so a second one asked for with the old key would sign the hub out.
+      if (!this._renewing) {
+        this._renewing = this._token({ grant_type: 'refresh_token', refresh_token: s.refreshToken }).then((t) => {
+          if (t.refresh_token) { settings().refreshToken = t.refresh_token; store.save(); }
+          this.access = { token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 };
+        }).finally(() => { this._renewing = null; });
+      }
+      await this._renewing;
     }
+    if (!this.access) throw plain('Spotify isn\'t connected yet. Set it up in Settings, Music.');
     return this.access.token;
   }
 
@@ -258,8 +264,16 @@ class Media extends EventEmitter {
 
   async refresh() {
     if (!this.signedIn()) return;
+    if (Date.now() < this.leaveTill) return this._schedule(this.leaveTill - Date.now());
     try {
       const r = await net.request('GET', API() + '/me/player', { timeout: 10000, headers: { Authorization: 'Bearer ' + await this._bearer() } });
+      // Too busy, or a hiccup at Spotify's end: that says nothing about the music, so the card stays as it is and it's asked again a little later.
+      if (r.status === 401) this.access = null;
+      if (r.status >= 400) {
+        const ms = r.status === 429 ? Math.min(120, Math.max(10, Number(r.headers['retry-after']) || 10)) * 1000 : 6000;
+        this.leaveTill = Date.now() + ms; // also for the pages that ask
+        return this._schedule(ms);
+      }
       let next = null;
       if (r.status === 200 && r.body) {
         const j = JSON.parse(r.body), it = j.item;

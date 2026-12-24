@@ -241,12 +241,13 @@ class Google extends EventEmitter {
     if (ev.start) {
       if (!/^\d{2}:\d{2}$/.test(ev.start)) throw new Error('Start time must look like 14:30');
       let end = ev.end;
-      if (!end || !/^\d{2}:\d{2}$/.test(end)) {
+      if (!end || !/^\d{2}:\d{2}$/.test(end) || end === ev.start) {
         const [h, m] = ev.start.split(':').map(Number);
-        end = pad(Math.min(23, h + 1)) + ':' + pad(m); // one hour by default
+        end = pad((h + 1) % 24) + ':' + pad(m); // one hour by default
       }
+      const day = new Date(ev.date + 'T12:00:00'); if (end <= ev.start) day.setDate(day.getDate() + 1); // past midnight
       body.start = { dateTime: ev.date + 'T' + ev.start + ':00', timeZone: localZone() };
-      body.end = { dateTime: ev.date + 'T' + end + ':00', timeZone: localZone() };
+      body.end = { dateTime: ymd(day) + 'T' + end + ':00', timeZone: localZone() };
     } else {
       const next = new Date(ev.date + 'T12:00:00'); next.setDate(next.getDate() + 1);
       body.start = { date: ev.date };
@@ -459,7 +460,11 @@ class Google extends EventEmitter {
     this.timers.forEach(clearInterval);
     this.refreshAll();
     this.timers = [
-      setInterval(() => { if (settings().refreshToken) this.loadMail().then(() => this._changed(), () => this._changed()); }, Number(process.env.HUB_MAIL_POLL_MS) || 30000),
+      setInterval(() => {
+        if (!settings().refreshToken) return;
+        const look = () => JSON.stringify([this.mail.items, this.mail.unread, this.mail.error]), before = look(), told = () => { if (look() !== before) this._changed(); }; // nothing new: nothing to redraw
+        this.loadMail().then(told, told);
+      }, Number(process.env.HUB_MAIL_POLL_MS) || 30000),
       setInterval(() => { if (settings().refreshToken) this.loadEvents().then(() => { this.error = null; this._changed(); }, (e) => { this.error = e.message; this._changed(); }); }, 5 * 60000),
       setInterval(() => {
         if (!settings().refreshToken) return;

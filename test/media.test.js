@@ -282,3 +282,32 @@ test('"Christmas Carol Pop" heard as "Christmas Air Pop" is still a carol', asyn
   assert.deepStrictEqual(seen, ['Christmas Carol Pop', 'christmas carol pop', 'Christmas Carols', 'Christmas Carol pop', 'Christmas Chair', 'On Air', 'Hair Christmas']);
   assert.strictEqual(match('play christmas air pop on spotify').query, 'christmas carol pop'); assert.strictEqual(match('turn off the christmas air purifier'), null);
 });
+
+test('Spotify too busy to say what plays: the card stays, and its key is renewed once, not twice', async () => {
+  let busy = false, renewals = 0;
+  const srv = http.createServer((req, res) => {
+    req.resume();
+    const json = (o, st, h) => { res.writeHead(st || 200, Object.assign({ 'Content-Type': 'application/json' }, h)); res.end(JSON.stringify(o)); };
+    if (req.url === '/api/token') { renewals++; return setTimeout(() => json({ access_token: 'tok', refresh_token: 'ref' + renewals, expires_in: 3600 }), 60); }
+    if (busy) return json({ error: { message: 'API rate limit exceeded' } }, 429, { 'Retry-After': '20' });
+    json({ is_playing: true, progress_ms: 1000, device: { name: 'Tablet', volume_percent: 40 }, item: { name: 'O Holy Night', uri: 'u', duration_ms: 200000, artists: [{ name: 'Choir' }], album: { images: [] } } });
+  });
+  await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+  const was = [process.env.HUB_SPOTIFY_ACCOUNTS, process.env.HUB_SPOTIFY_API];
+  process.env.HUB_SPOTIFY_ACCOUNTS = process.env.HUB_SPOTIFY_API = 'http://127.0.0.1:' + srv.address().port;
+  process.env.HUB_DATA_DIR = process.env.HUB_DATA_DIR || '/tmp/hub-media-test';
+  const store = require('../core/store'); store.load().spotify = { clientId: 'abc', refreshToken: 'ref' };
+  const { Media } = require('../core/media'), m = new Media(8099), waits = [];
+  m._schedule = (ms) => { waits.push(ms); };
+  try {
+    assert.deepStrictEqual(await Promise.all([m._bearer(), m._bearer(), m._bearer()]), ['tok', 'tok', 'tok']);
+    assert.strictEqual(renewals, 1);
+    assert.strictEqual(store.load().spotify.refreshToken, 'ref1');
+    await m.refresh();
+    assert.strictEqual(m.now.title, 'O Holy Night');
+    busy = true;
+    await m.refresh();
+    assert.strictEqual(m.now && m.now.title, 'O Holy Night');
+    assert.strictEqual(waits.pop(), 20000);
+  } finally { [process.env.HUB_SPOTIFY_ACCOUNTS, process.env.HUB_SPOTIFY_API] = was; m.stop(); srv.closeAllConnections(); srv.close(); }
+});

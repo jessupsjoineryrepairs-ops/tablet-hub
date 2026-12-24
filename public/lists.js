@@ -31,7 +31,7 @@
         }).join('') + '</div>' : '<div class="card empty" style="padding:40px">No lists yet. Name one above, or say "Hey ' + esc((S.voice && S.voice.name) || 'Nova') + ', create a list called camping".</div>');
     }
     if (fresh) h += '<div class="ls-undo"><span>Deleted ' + esc(fresh.name) + '</span><button class="btn" data-ls-undo>Undo</button></div>';
-    box.innerHTML = h;
+    if (!U.put(box, h)) return;
     var ni = $('listInput'); ni.value = typed; if (typing) ni.focus();
   }
   function add() {
