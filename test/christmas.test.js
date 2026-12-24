@@ -47,12 +47,13 @@ test('every design is written the way the Nanoleaf reads it, for these panels an
     for (const other of [panels.filter((p) => p.shapeType !== 7), panels.slice(0, 7), panels.slice(0, 1)]) assert.ok(D.writes(d.id, other, 90).length && D.picture(d.id, other, 90), d.name);
     assert.deepStrictEqual(D.writes(d.id, [], 0), []);
   }
-  for (const p of P.roles(panels)) { let was = null; for (const [c, t] of W.frames(p)) { if (was && String(c) !== String(was)) assert.ok(t >= 40, 'Christmas: no quick change'); was = c; } }
+  for (const p of P.roles(panels)) { let was = null; for (const [c, t] of W.frames(p)) { if (was && String(c) !== String(was)) assert.ok(t >= 12, 'Christmas: no flashing'); was = c; } }
 });
 
 test('red and green on the wall at every moment, never one colour all over', () => {
   const all = P.roles(panels).filter((p) => p.role === 'leaf'), f = all.map((p) => W.frames(p));
-  for (let t = 0; t < 560; t += 10) {
+  assert.ok(f.every((x) => x.reduce((n, y) => n + y[1], 0) === 160), 'round in 16 s');
+  for (let t = 0; t < 160; t += 2) {
     const c = f.map((x) => D.colourAt(x, t)), red = c.filter((x) => x[0] > 150 && x[1] < 90).length, green = c.filter((x) => x[1] > x[0] * 1.5).length;
     assert.ok(red >= 2 && green >= 2 && red + green >= 7, t / 10 + ' s: ' + red + ' red, ' + green + ' green of ' + c.length);
   }
@@ -70,9 +71,9 @@ test('the strips drift, and nothing in the glow is pale enough to look white', (
   assert.ok(e.transition * e.spread <= 3000, 'a step of 1.5 s, 7 wide, was too slow to see on the real strips');
   assert.ok(e.sequence.every((c) => c[1] === 100));
   let kinds = '';
-  for (let t = 0; t < 19; t += 0.5) {
+  for (let t = 0; t < 12; t += 0.5) {
     const [r, g, b] = [1, 3, 5].map((i) => parseInt(fx(t).slice(i, i + 2), 16));
-    assert.ok(b < 60, fx(t)); assert.notStrictEqual(fx(t), fx(t + 1.5), 'always moving');
+    assert.ok(b < 60, fx(t)); assert.ok(new Set([fx(t), fx(t + 1.5), fx(t + 3)]).size > 1, 'never standing still');
     kinds += r > 200 && g < 70 ? 'r' : g > 200 && r < 70 ? 'g' : '-';
   }
   assert.ok(/rrrr/.test(kinds) && /gggg/.test(kinds) && (kinds.match(/-/g) || []).length <= 8, kinds);

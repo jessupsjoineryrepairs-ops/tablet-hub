@@ -5,7 +5,7 @@
 
 const NAME = 'Hub Christmas wreaths';
 const GREEN = [0, 170, 35], PINE = [0, 95, 25], RED = [255, 0, 0], RUBY = [190, 0, 8], GOLD = [255, 120, 0], CREAM = [255, 175, 85];
-const FADE = 80, HOLD = 60; // tenths of a second
+const FADE = 24, HOLD = 16; // tenths of a second: a new picture every 4 s (14 s was too slow on the real wall)
 
 // The four pictures. There is red and green in every one, and each wreath is at another picture than its neighbours: the wall is never one colour.
 function colours(p) {
@@ -22,7 +22,7 @@ function colours(p) {
 const isRed = (c) => c === RED || c === RUBY, isGreen = (c) => c === GREEN || c === PINE;
 
 function frames(p) {
-  const pics = colours(p), wait = Math.min(HOLD - 5, 1 + p.k * 5 + (p.ring % 4) * 8), out = [[pics[0], wait]];
+  const pics = colours(p), wait = Math.min(HOLD - 3, 1 + p.k + (p.ring % 4) * 2), out = [[pics[0], wait]];
   for (let i = 1; i <= pics.length; i++) {
     const from = pics[i - 1], to = pics[i % pics.length];
     // Red straight to green goes through a muddy brown: by way of gold instead.
