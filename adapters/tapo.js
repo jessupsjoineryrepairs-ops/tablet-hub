@@ -8,7 +8,7 @@
 const crypto = require('crypto');
 const net = require('../core/net');
 const store = require('../core/store');
-const stripFx = require('./tapo-effects'), official = require('./tapo-official');
+const stripFx = require('./tapo-effects'), official = require('./tapo-official'), along = require('./tapo-along');
 const { hexToRgb, rgbToHsv, hsvToRgb, rgbToHex, clamp } = require('../core/color');
 
 const DISCOVERY_PORT = Number(process.env.HUB_TAPO_DISCOVERY_PORT || 20002);
@@ -138,13 +138,16 @@ function applyInfo(dev, i) {
     if (le.enable && le.brightness) dev.state.brightness = le.brightness;
     dev.state.effects = stripFx.LIST;
     // One of its own the hub knows: the tick goes there. Anything else ("other") was picked in the Tapo app.
-    let k = le.enable ? official.seen(le) : null;
+    // One the hub sent it: known by its colours (it may be dressed as one of TP-Link's).
+    const ran = dev.config && dev.config.ran, ours = le.enable && ran && (JSON.stringify(le.display_colors) === ran.is || Date.now() - (dev._fxAt || 0) < 10000) ? ran.value : null;
+    let k = le.enable && !ours ? official.seen(le) : null;
     const seen = le.enable ? require('../core/palette').ofTapo(le) : null; // the strip lists its colours: true even for an effect picked in the Tapo app
-    if (!k && dev._fxKey && Date.now() - (dev._fxAt || 0) < 10000) k = dev._fxKey; // just set; the strip may not report it yet
+    if (!k && !ours && dev._fxKey && Date.now() - (dev._fxAt || 0) < 10000) k = dev._fxKey; // just set; the strip may not report it yet
     else if (!le.enable) dev._fxKey = null;
-    dev.state.effect = k ? 'strip:' + k : (le.enable ? 'tapo:other' : null);
+    dev.state.effect = ours || (k ? 'strip:' + k : (le.enable ? 'tapo:other' : null));
+    dev.state.along = (dev.config && dev.config.along) || null; // see tapo-along.js
     dev.state.palette = Date.now() - (dev._fxAt || 0) < 10000 ? null : seen;
-    dev.state.effectName = le.enable && !k && le.name ? String(le.name).slice(0, 30) : null;
+    dev.state.effectName = le.enable && !k && !ours && le.name ? String(le.name).slice(0, 30) : null;
     if (le.enable) dev._plain = false;
     // In its own words, for Settings → Scenes → Edit: it can't be looked at from anywhere else when it doesn't do what it should.
     const says = [i.model, 'firmware ' + String(i.fw_ver || '?').split(' ')[0], le.enable ? 'effect ' + (le.name || le.id || '?') : 'no effect', 'hue ' + i.hue + ', saturation ' + i.saturation + ', white ' + (i.color_temp || 'off')].join(' · ');
@@ -235,6 +238,7 @@ module.exports = {
   effectPicture: (dev, id) => stripFx.picture(id),
   hubEffect: stripFx.hubEffect, // the hub's own effect to play when a strip refuses one of these
 
+  runs: along.runs, paintsAlong: along.paints, // different colours along the strip, by itself or painted by the hub
   paints: true, // takes a colour with a brightness of its own (core/fx.js)
   async action(dev, action, value, ctx) {
     if (action === 'credentials') {
@@ -261,16 +265,17 @@ module.exports = {
     // How bright it was set, put back after an effect that went up and down with it.
     const own = dev.config.paintBri, tidy = () => { dev._painting = false; if (own != null) { dev.config.paintBri = null; if (ctx) ctx.save(); } };
     if (action === 'effect') {
-      const key = official.of(value);
-      if (!dev.info.strip || !key) throw new Error('This light doesn\'t have that effect');
+      const key = official.of(value), run = along.runs(dev, value) ? along.runOf(value) : null;
+      if (!dev.info.strip || !(key || run)) throw new Error('This light doesn\'t have that effect');
       const bright = own != null ? own : dev.state.brightness;
       if (!dev.state.on || own != null) await smart(dev, 'set_device_info', Object.assign({ device_on: true }, own != null ? { brightness: own } : {}));
       tidy();
-      await smart(dev, 'set_lighting_effect', official.payload(key, bright));
+      const body = run ? along.payload(dev.config.along, run, bright) : official.payload(key, bright);
+      try { await smart(dev, 'set_lighting_effect', body); } finally { dev.config.ran = run ? { value: String(value), is: JSON.stringify(body.display_colors) } : null; }
       dev._fxKey = key; dev._fxAt = Date.now(); dev._plain = false;
       // A strip can say yes and carry on as it was: look a moment later, and send it once more if so.
       clearTimeout(dev._fxCheck);
-      dev._fxCheck = setTimeout(async () => {
+      if (!run) dev._fxCheck = setTimeout(async () => {
         try {
           const i = await smart(dev, 'get_device_info'), le = i.lighting_effect || {};
           if (dev._fxKey !== key || !i.device_on || (le.enable && official.seen(le) === key)) return;
@@ -278,16 +283,29 @@ module.exports = {
           await smart(dev, 'set_lighting_effect', official.payload(key, bright));
         } catch (e) { /* the next look at the strip says what it plays */ }
       }, 2500);
-      if (dev._fxCheck.unref) dev._fxCheck.unref();
-      dev.state = Object.assign({}, dev.state, { on: true, effect: 'strip:' + key });
+      if (dev._fxCheck && dev._fxCheck.unref) dev._fxCheck.unref();
+      if (ctx) ctx.save();
+      dev.state = Object.assign({}, dev.state, { on: true, effect: String(value) });
       return { refreshLater: true };
+    }
+    // Which way this strip takes colours along it (found out by someone looking at it).
+    if (action === 'along') {
+      dev.config.along = along.WAYS.concat('none').includes(value) ? value : null;
+      dev.state = Object.assign({}, dev.state, { along: dev.config.along });
+      if (ctx) ctx.save();
+      return { skipRefresh: true };
+    }
+    if (action === 'paint' && value.along) { // one still picture after the other; the strip's own brightness stays as it was set
+      await smart(dev, 'set_lighting_effect', along.still(value.along, own != null ? own : dev.state.brightness));
+      dev.config.ran = { value: value.of, is: '' }; dev._fxAt = Date.now(); dev._fxKey = null; dev._plain = false; dev.state.effect = value.of;
+      return;
     }
     // A plain colour on a strip must switch its effect off first, or the effect keeps running over it.
     // Also when the hub doesn't know of one: a colour under a running effect doesn't show.
     if ((action === 'color' || action === 'paint') && dev.info.strip && (dev.state.effect || !dev._plain)) {
       // It wants the whole effect described, with enable 0: a short "off" is refused.
       await smart(dev, 'set_lighting_effect', Object.assign(official.payload(dev._fxKey || 'aurora', 100), { enable: 0 })).catch((e) => { if (!e.refused) throw e; console.warn('[tapo] ' + dev.name + ' would not stop its effect: ' + e.message); });
-      dev.state.effect = null; dev._fxKey = null; dev._plain = true;
+      dev.state.effect = null; dev._fxKey = null; dev._plain = true; dev.config.ran = null;
     }
     // A colour of an effect the hub plays, with a brightness that is part of how bright the light is set.
     if (action === 'paint') {

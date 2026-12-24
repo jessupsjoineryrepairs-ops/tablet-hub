@@ -1,0 +1,104 @@
+'use strict';
+// Effects people build themselves (public/lights.js), kept in settings.myFx. Two kinds that stay apart: for Nanoleaf panels, which get theirs as a design
+// (core/designs.js), and for strips and other lights of one colour, which the hub plays (core/fx.js). public/effects.js says how they look.
+const crypto = require('crypto');
+const store = require('./store');
+const E = require('../public/effects.js');
+
+const TRY = 'my:try'; // the one being built, while it is shown on the lights
+let trying = null;
+const all = () => { const s = store.load().settings; return Array.isArray(s.myFx) ? s.myFx : (s.myFx = []); };
+const is = (id) => /^my:/.test(String(id));
+const get = (id) => (id === TRY ? trying : (is(id) && all().find((x) => x.id === id)) || null);
+
+function clean(b, needName) {
+  const name = String(b.name || '').trim().slice(0, 30), hex = (c) => (/^#[0-9a-f]{6}$/i.test(String(c)) ? String(c).toLowerCase() : null);
+  if (needName && !name) throw new Error('Give your effect a name');
+  const colors = (Array.isArray(b.colors) ? b.colors : []).map(hex).filter(Boolean).slice(0, E.MAX);
+  if (!colors.length) throw new Error('Pick at least one colour');
+  const kind = b.for === 'panels' ? 'panels' : 'strip';
+  if (!E.moveOf({ for: kind, move: b.move })) throw new Error('Pick how it moves');
+  const e = { for: kind, name: name || 'New effect', move: b.move, colors, speed: Math.max(1, Math.min(10, Math.round(Number(b.speed)) || 5)) };
+  if (kind === 'strip') e.bright = colors.map((c, i) => Math.max(5, Math.min(100, Math.round(Number((b.bright || [])[i])) || 100)));
+  if (b.back) e.back = true;
+  if (b.move === 'paint') {
+    e.panels = {};
+    for (const k of Object.keys(b.panels || {}).slice(0, 200)) if (/^\d{1,6}$/.test(k) && hex(b.panels[k])) e.panels[k] = hex(b.panels[k]);
+    if (!Object.keys(e.panels).length) throw new Error('Tap the panels to colour them first');
+  }
+  return e;
+}
+function save(b) {
+  const list = all(), old = b.id && list.find((x) => x.id === b.id), e = clean(old ? Object.assign({}, b, { for: old.for }) : b, true);
+  if (list.some((x) => x !== old && x.for === e.for && x.name.toLowerCase() === e.name.toLowerCase())) throw new Error('You already have one called ' + e.name);
+  if (!old && list.length >= 60) throw new Error('That is a lot of effects. Delete one first.');
+  e.id = old ? old.id : 'my:' + crypto.randomBytes(4).toString('hex');
+  if (old) list[list.indexOf(old)] = e; else list.unshift(e);
+  store.save();
+  return e;
+}
+function remove(id) {
+  const e = is(id) && all().find((x) => x.id === id);
+  if (!e) throw new Error('No such effect');
+  store.load().settings.myFx = all().filter((x) => x !== e);
+  store.save();
+  return e;
+}
+function setTry(b) { trying = b ? Object.assign(clean(b), { id: TRY }) : null; return trying; }
+
+// ---- Shown on the lights while it's being built ----
+const was = new Map(); // device id -> how that light was before
+let line = Promise.resolve(), idle = null;
+const inTurn = (fn) => { const run = line.then(fn); line = run.catch(() => {}); return run; };
+async function putBack(registry, id) {
+  const w = was.get(id), d = registry.get(id);
+  was.delete(id);
+  if (!w || !d) return;
+  if (!w.on) return registry.action(id, 'power', false);
+  if (w.effect && w.effect !== TRY) return registry.action(id, 'effect', w.effect);
+  return registry.action(id, 'color', w.color || '#ffc58f');
+}
+// b: the effect as it is now, ids: the lights to show it on (any others go back to how they were).
+const tryOn = (registry, b, ids) => inTurn(async () => {
+  const e = setTry(b), failed = [], on = (Array.isArray(ids) ? ids : []).map(String).filter((id) => { const d = registry.get(id); return d && d.kind === 'light' && (d.caps || []).includes('color') && fits(e, registry.adapters[d.adapter], d); });
+  clearTimeout(idle); idle = setTimeout(() => tryEnd(registry).catch(() => {}), 10 * 60000); if (idle.unref) idle.unref(); // the screen it was built on may be gone
+  await Promise.all(Array.from(was.keys()).filter((id) => !on.includes(id)).map((id) => putBack(registry, id).catch(() => {})));
+  await Promise.all(on.map(async (id) => {
+    const d = registry.get(id), s = registry.publicView(d).state || {};
+    if (!was.has(id)) was.set(id, { on: !!s.on, effect: s.effect || null, color: s.color || s.white || null });
+    const a = registry.adapters[d.adapter];
+    if (registry.fx && registry.fx.current(id) === TRY && !(a.runs && a.runs(d, TRY))) return; // looks it up at every colour
+    try { await registry.action(id, 'effect', TRY); } catch (err) { failed.push(d.name + ': ' + err.message); }
+  }));
+  return { ok: true, effect: e, failed };
+});
+// Saved: those lights keep playing it. Not saved: they go back to how they were.
+const tryEnd = (registry, saved) => inTurn(async () => {
+  clearTimeout(idle);
+  await Promise.all(Array.from(was.keys()).map((id) => (saved ? (was.delete(id), registry.action(id, 'effect', saved)) : putBack(registry, id)).catch(() => {})));
+  setTry(null);
+});
+// It changed: panels that play it are painted again (other lights look it up at every colour).
+async function changed(registry, id) {
+  for (const d of registry.list()) {
+    const v = d.kind === 'light' && registry.publicView(d).state;
+    if (v && v.on && v.effect === id && !(registry.fx && registry.fx.current(d.id))) await registry.action(d.id, 'effect', id).catch(() => {});
+    if (d.kind === 'light') registry.emit('change', d); // every light's list
+  }
+}
+// It's gone: lights that play it stay on in its first colour, and so do scenes that had it.
+async function gone(registry, automation, e) {
+  const plays = registry.list().filter((d) => d.kind === 'light' && ((registry.fx && registry.fx.current(d.id)) || (d.state || {}).effect) === e.id && (d.state || {}).on);
+  automation.dropEffect(e.id, colours(e)[0]);
+  await Promise.all(plays.map((d) => registry.action(d.id, 'color', colours(e)[0]).catch(() => {})));
+  for (const d of registry.list()) if (d.kind === 'light') registry.emit('change', d);
+}
+
+const move = (e) => E.moveOf(e).name;
+const colours = (e) => { const p = e.panels ? Object.values(e.panels) : []; return p.length ? p.filter((c, i) => p.indexOf(c) === i).slice(0, E.MAX) : e.colors; };
+// Which of the two a light takes, and its list of them.
+const kindOf = (adapter, dev) => (adapter && adapter.panels && adapter.panels(dev) ? 'panels' : 'strip');
+// (one painted panel by panel is for the Nanoleaf with those panels, and one that moves round rings for one that has them)
+const fits = (e, adapter, dev) => e.for === kindOf(adapter, dev) && !((E.moveOf(e) || {}).on && dev._layout && E.moveOf(e).on !== dev._layout) && (e.move !== 'paint' || !dev._panels || dev._panels.list.some((p) => (e.panels || {})[p.panelId]));
+const LIST = (adapter, dev) => all().filter((e) => fits(e, adapter, dev)).map((e) => ({ id: e.id, name: e.name, by: 'me', move: move(e), colors: colours(e), pic: e.for === 'panels', along: !!(E.moveOf(e) || {}).along }));
+module.exports = { TRY, all, is, get, save, remove, setTry, tryOn, tryEnd, changed, gone, colours, move, kindOf, LIST, clean };

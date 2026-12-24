@@ -353,10 +353,10 @@ function nanoleaf(ip) {
     const m = /^\/api\/v1\/([^/]*)\/?(state|effects)?$/.exec(p);
     if (!m || !st.token || m[1] !== st.token) return reply(401, '');
     if (req.method === 'GET') {
-      return reply(200, { name: 'Shapes 4A2C', serialNo: 'S19124C8036', model: 'NL42', firmwareVersion: '9.2.4',
+      return reply(200, { name: 'Shapes 4A2C', serialNo: 'S19124C8036', model: st.model || 'NL42', firmwareVersion: '9.2.4',
         state: { on: { value: st.on }, brightness: { value: st.bri }, hue: { value: st.hue }, sat: { value: st.sat }, colorMode: st.mode },
         effects: { select: st.mode === 'effect' ? st.effect : '*Solid*', effectsList: ['Northern Lights', 'Forest', 'Snowfall'].concat(st.added ? [st.added.animName] : []) },
-        panelLayout: { layout: { numPanels: panels.length, sideLength: 0, positionData: panels }, globalOrientation: { value: 0 } } });
+        panelLayout: { layout: { numPanels: (st.panels || panels).length, sideLength: 0, positionData: st.panels || panels }, globalOrientation: { value: 0 } } });
     }
     if (m[2] === 'state') {
       if (json.on) st.on = json.on.value;

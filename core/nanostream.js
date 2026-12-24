@@ -14,6 +14,10 @@ function packet(list, tenths) {
   list.forEach(([id, c], i) => { const o = 2 + i * 8; b.writeUInt16BE(id, o); b[o + 2] = c[0]; b[o + 3] = c[1]; b[o + 4] = c[2]; b.writeUInt16BE(tenths, o + 6); });
   return b;
 }
+// The first Nanoleafs (Light Panels, NL22) have their own port and count in bytes: panels, then for each: id, frames, red, green, blue, white, fade
+function packet1(list, tenths) {
+  return Buffer.from([list.length].concat(...list.map(([id, c]) => [id & 255, 1, c[0], c[1], c[2], 0, Math.min(255, tenths)])));
+}
 function start(dev, name, film) {
   stop(dev);
   const rounds = film.map((p) => p.frames.reduce((n, f) => n + f[1], 0));
@@ -23,7 +27,8 @@ function start(dev, name, film) {
   if (!sock) { sock = dgram.createSocket('udp4'); sock.on('error', () => { try { sock.close(); } catch (e) { /* closed already */ } sock = null; }); if (sock.unref) sock.unref(); }
   const paint = (fade) => {
     const t = (Date.now() - t0) / 100 + step; // where it should be when this fade is done
-    if (sock) sock.send(packet(film.map((p, i) => [p.id, colourAt(p.frames, t % rounds[i])]), fade), PORT, dev.ip, () => {});
+    const first = /^NL22/i.test((dev.info || {}).model || '');
+    if (sock) sock.send((first ? packet1 : packet)(film.map((p, i) => [p.id, colourAt(p.frames, t % rounds[i])]), fade), first ? 60221 : PORT, dev.ip, () => {});
     else start(dev, name, film);
   };
   const x = { name, timer: setInterval(() => paint(step), step * 100) };
@@ -34,4 +39,4 @@ function start(dev, name, film) {
 function stop(dev) { const x = running.get(dev.id); if (x) { clearInterval(x.timer); running.delete(dev.id); } }
 const playing = (dev) => (running.get(dev.id) || {}).name || null;
 
-module.exports = { PORT, packet, start, stop, playing };
+module.exports = { PORT, packet, packet1, start, stop, playing };

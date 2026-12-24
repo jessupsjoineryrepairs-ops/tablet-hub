@@ -7,6 +7,7 @@ const store = require('./store');
 const { HUB } = require('./palette');
 const { hsvToRgb, rgbToHex, hexToRgb } = require('./color');
 const strip = require('../adapters/tapo-effects');
+const myfx = require('./myfx'), effects = require('../public/effects.js');
 
 const hsv = (h, s, v) => { const c = hsvToRgb(((h % 360) + 360) % 360, Math.max(0, Math.min(1, s)), v == null ? 1 : v); return rgbToHex(c.r, c.g, c.b); };
 const mix = (a, b, t) => { const x = hexToRgb(a), y = hexToRgb(b); return rgbToHex(x.r + (y.r - x.r) * t, x.g + (y.g - x.g) * t, x.b + (y.b - x.b) * t); };
@@ -45,6 +46,12 @@ const EFFECTS = {
 // Any effect the hub plays, by its full name: 'fx:ocean' above, or 'tapo:racers' made for the strips (adapters/tapo-effects.js), which has a
 // brightness of its own at every moment. { every: ms from one colour to the next, make: (offset) -> how it goes }
 function find(value) {
+  if (myfx.is(value)) { // built by someone here; looked up at every colour, so a change to it shows at once
+    if (!myfx.get(value)) return null;
+    let was = null, how = null;
+    const now = () => { const e = myfx.get(value); if (e !== was) { was = e; how = e && effects.single(e); } return how; };
+    return { every: now().every, make: () => { const fn = (t, n) => { const h = now(); return h && h.at(t, n); }; fn.every = () => (now() || { every: 1500 }).every; return fn; } };
+  }
   const m = /^(fx|tapo):([a-z]+)$/.exec(String(value));
   if (!m) return null;
   if (m[1] === 'fx') return Object.prototype.hasOwnProperty.call(EFFECTS, m[2]) ? Object.assign({ every: 1500 }, EFFECTS[m[2]]) : null;
@@ -78,7 +85,9 @@ class Fx {
   start(id, value, noSave) {
     const key = String(value).replace(/^fx:/, ''), def = find(value);
     if (!def) throw new Error('Unknown effect');
-    const x = { key, fn: def.tree ? null : def.make(r() * 6.28), every: def.every, t0: Date.now(), n: 0, next: 0, last: null, sent: null, fails: 0 };
+    // Colours along a strip that the hub paints itself (adapters/tapo-along.js), looked up each time: it may be changed while it plays.
+    const along = () => { const d = this.registry.get(id), a = d && this.registry.adapters && this.registry.adapters[d.adapter]; return a && a.paintsAlong ? a.paintsAlong(d, value) : null; };
+    const x = { key, along, fn: def.tree ? null : def.make(r() * 6.28), every: def.every, t0: Date.now(), n: 0, next: 0, last: null, sent: null, fails: 0 };
     this.running.set(id, x);
     this._mirror();
     this._kick();
@@ -123,11 +132,12 @@ class Fx {
       const dev = this.registry.get(id);
       if (!dev) { this.running.delete(id); continue; }
       if (dev.state && dev.state.on === false) { x.last = null; continue; } // switched off somewhere else: it waits until the light is on again
-      x.next = now + x.every;
+      const row = x.along();
+      x.next = now + (row ? 600 : x.fn && x.fn.every ? x.fn.every() : x.every);
       let c;
-      try { c = x.fn ? x.fn((now - x.t0) / 1000, x.n++) : (this.tree ? this.tree.colorNow() : null); } catch (e) { c = null; }
+      try { c = row ? { along: row((now - x.t0) / 1000), of: full(x.key) } : x.fn ? x.fn((now - x.t0) / 1000, x.n++) : (this.tree ? this.tree.colorNow() : null); } catch (e) { c = null; }
       if (!c) continue;
-      const key = typeof c === 'string' ? c : c.color + c.level;
+      const key = typeof c === 'string' ? c : c.along ? String(c.along) : c.color + c.level;
       if (key === x.last) continue;
       x.last = key;
       x.sent = this.registry.send(id, typeof c === 'string' ? 'color' : 'paint', c).then(() => { x.fails = 0; }, (e) => { x.last = null; if (++x.fails === 3) console.warn('[fx] ' + (dev.name || id) + ' is not taking colours: ' + e.message); throw e; });

@@ -15,6 +15,13 @@ const MAP = SPOTS.map((p, i) => ({ panelId: i + 1, x: p[0], y: p[1], shapeType: 
 const turned = (info) => Number((((info.panelLayout || {}).globalOrientation) || {}).value) || 0;
 const panels = (info) => (((info.panelLayout || {}).layout || {}).positionData || []).filter((p) => p.panelId > 0);
 
+// The designs that suit how its panels hang (worked out again when they were moved).
+function offered(dev, info) {
+  const list = panels(info), key = list.map((p) => [p.panelId, p.x, p.y].join()).join(' ') + turned(info);
+  if (dev._offeredFor !== key) { dev._offeredFor = key; dev._offered = designs.offered(list, turned(info)); dev._layout = designs.layout(list, turned(info)); }
+  return dev._offered;
+}
+
 function fromInfo(dev, info) {
   const s = info.state || {};
   const st = {
@@ -35,7 +42,7 @@ function fromInfo(dev, info) {
     st.effects = (info.effects.effectsList || []).map((n) => ({ id: n, name: n }));
     // The hub's own designs, put on the Nanoleaf when they're picked (only panels know where they hang). Marked, so they're told apart from Nanoleaf's.
     if (dev._looks) for (const e of st.effects) Object.assign(e, dev._looks[e.id]);
-    if (panels(info).length > 1) st.effects = designs.LIST.map((d) => ({ id: d.id, name: d.name, by: 'hub', about: d.about, move: d.kind, colors: d.colours, pic: true })).concat(st.effects.filter((e) => !designs.byId(e.id)));
+    if (panels(info).length > 1) st.effects = offered(dev, info).map((d) => ({ id: d.id, name: d.name, by: 'hub', about: d.about, move: d.kind, colors: d.colours, pic: true })).concat(st.effects.filter((e) => !designs.byId(e.id)));
   }
   return st;
 }
@@ -139,7 +146,8 @@ module.exports = {
     }
   },
   refreshWhileUnpaired: false,
-  hubEffect: (v) => ({ wreaths: 'fx:noel', bulbs: 'fx:bulbs', xplanets: 'fx:planets', candy: 'fx:candy', snowfall: 'fx:snow' }[(designs.byId(v) || {}).key] || null), // if it won't take the design at all, the hub plays the colours
+  panels: (dev) => !!(dev._panels && dev._panels.list.length > 1), // takes a design for each panel
+  hubEffect: (v) => (/^my:/.test(v) ? v : { wreaths: 'fx:noel', bulbs: 'fx:bulbs', xplanets: 'fx:planets', candy: 'fx:candy', snowfall: 'fx:snow' }[(designs.byId(v) || {}).key] || null), // if it won't take the design at all, the hub plays the colours
   effectPicture: (dev, id) => { const p = dev._panels || {}; return designs.picture(id, p.list, p.turn) || designs.picture(id, MAP, 0); },
 
   async action(dev, action, value) {
@@ -156,6 +164,11 @@ module.exports = {
     const put = (path, body, timeout) => net.request('PUT', base(dev) + '/' + dev.config.token + path, { body, timeout }).then((r) => {
       if (r.status >= 300) throw Object.assign(new Error('Nanoleaf said ' + r.status), { status: r.status });
     });
+    // The one that is being painted already, changed a little while it is built: just other colours from now on.
+    if (action === 'effect' && /^my:/.test(value) && dev.state && dev.state.on && stream.playing(dev) === value && dev._panels) {
+      const film = designs.live(value, dev._panels.list, dev._panels.turn);
+      if (film) { stream.start(dev, value, film); return { skipRefresh: true }; }
+    }
     if (action === 'color' || action === 'effect' || (action === 'power' && !value)) stream.stop(dev);
     if (action === 'power') {
       await put('/state', { on: { value: !!value } });
@@ -187,7 +200,9 @@ module.exports = {
         let how = null;
         dev._palFor = null; dev.config.shown = null;
         await put('/state', { on: { value: true } });
-        for (const [way, w] of ways) {
+        const first = /^NL22/i.test(info.model || (dev.info || {}).model || '');
+        for (const [way, w0] of ways) {
+          const w = way === 'live' && first ? { command: 'display', animType: 'extControl' } : w0;
           const kept = w.command === 'add';
           try {
             // A painted design is a lot to store: it gets time for that. An answer that's late isn't a no: what counts is whether it plays.
@@ -206,7 +221,7 @@ module.exports = {
         const about = said.join(', ') + '; firmware ' + (info.firmwareVersion || '?') + ', ' + ((info.effects || {}).effectsList || []).length + ' effects saved';
         if (!how) throw Object.assign(new Error('The Nanoleaf didn\'t take "' + designs.byId(name).name + '" (' + about + ')'), { refused: true });
         if (how === 'live') stream.start(dev, name, designs.live(name, panels(info), turned(info)));
-        if (!painted) dev.config.takesMove = how; else if (!/movement/.test(how)) dev.config.takes = how;
+        if (/^my:/.test(name)) { /* one built here is never saved on it: says nothing about the others */ } else if (!painted) dev.config.takesMove = how; else if (!/movement/.test(how)) dev.config.takes = how;
         console.log('[nanoleaf] ' + dev.name + ' plays ' + name + ' (' + how + (said.length ? '; not: ' + about : '') + ')');
         dev.config.lastEffect = name;
         dev.state = Object.assign({}, dev.state, { on: true, effect: name });

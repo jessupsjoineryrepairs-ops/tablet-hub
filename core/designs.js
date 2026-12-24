@@ -5,6 +5,7 @@
 const { roles } = require('./panels');
 const wreaths = require('./wreaths');
 const { hsvToRgb, rgbToHex, hexToRgb } = require('./color');
+const myfx = require('./myfx'), effects = require('../public/effects.js');
 
 // Nanoleaf's movements. transTime: from one colour to the next, delayTime: how long it stays (tenths of a second).
 const MOVES = {
@@ -34,9 +35,21 @@ function tidy(list) {
 }
 const film = (n, t, colour) => (p, all) => tidy(Array.from({ length: n }, (_, i) => [colour(p, i / n, i, all), t]));
 
+// Without rings: from panel to panel along the longest way through them that visits none twice, starting on the left.
+function chain(all) {
+  const gap = (a, b) => Math.hypot(a.px - b.px, a.py - b.py), D = Math.min(...all.map((a) => Math.min(...all.filter((b) => b !== a).map((b) => gap(a, b)), Infinity)));
+  const next = new Map(all.map((a) => [a, all.filter((b) => b !== a && gap(a, b) < D * 1.3).sort((p, q) => p.px - q.px)])), ends = all.slice().sort((a, b) => next.get(a).length - next.get(b).length || a.px - b.px);
+  let best = [], tries = 0;
+  const walk = (way) => { if (way.length > best.length) best = way.slice(); if (best.length === all.length || ++tries > 20000) return; for (const p of next.get(way[way.length - 1])) if (!way.includes(p)) { way.push(p); walk(way); way.pop(); } };
+  for (const p of ends) { walk([p]); if (best.length === all.length) break; }
+  if (best.length < all.length * 0.5) best = all.slice().sort((a, b) => a.px - b.px || a.py - b.py); // panels far apart
+  if (best[0].px > best[best.length - 1].px) best.reverse();
+  return best.map((p) => p.id);
+}
+
 // The way a comet flies: round each outer ring, over the links, through the middle ring to the next one.
 function route(all) {
-  if (!all.length || all[0].rings < 2) return all.slice().sort((a, b) => a.px - b.px || a.py - b.py).map((p) => p.id);
+  if (!all.length || all[0].rings < 2) return chain(all);
   const gap = (a, b) => Math.hypot(a.px - b.px, a.py - b.py), leaf = (r) => all.filter((p) => p.role === 'leaf' && p.ring === r).sort((a, b) => a.k - b.k);
   const hub = leaf(all[0].hub), outer = Array.from({ length: all[0].rings }, (_, r) => r).filter((r) => r !== all[0].hub);
   const near = (list, p) => list.reduce((m, q) => (gap(q, p) < gap(m, p) ? q : m)), out = [];
@@ -212,7 +225,48 @@ const MOVING = {
 const LIST = [{ key: 'wreaths', id: wreaths.NAME, name: 'Christmas wreaths', about: 'Four wreaths, softly changing', kind: 'Painted', colours: ['#ff0000', '#00aa23', '#ff7800', '#00aa23'] }]
   .concat(Object.keys(PAINTED).map((k) => ({ key: k, id: 'Hub ' + PAINTED[k].name, name: PAINTED[k].name, about: PAINTED[k].about, kind: PAINTED[k].how || 'Painted', colours: PAINTED[k].colours })))
   .concat(Object.keys(MOVING).map((k) => ({ key: k, id: 'Hub ' + MOVING[k].name, name: MOVING[k].name, about: MOVING[k].about, kind: MOVES[MOVING[k].move].name, colours: MOVING[k].colours })));
-const byId = (id) => LIST.find((d) => d.id === String(id)) || null;
+// Built by the people here (core/myfx.js): the same way in as a design of the hub's.
+const MINE = { clock: 'wheel', prop: 'wheel', eyes: 'random', mirror: 'explode', pairs: 'flow', worm: 'flow', slant: 'flow', sides: 'random', tide: 'flow', confetti: 'random', orbit: 'wheel', halves: 'wheel', pass: 'flow', bloom: 'explode', fairy: 'highlight', bounce: 'flow', meet: 'explode', open: 'explode', flip: 'random', rows: 'flow', stack: 'flow', fade: 'fade', flow: 'flow', rise: 'flow', spin: 'wheel', wheel: 'wheel', burst: 'explode', chase: 'wheel', snake: 'wheel', wipe: 'flow', fill: 'flow', scan: 'flow', swap: 'random', breathe: 'fade', heart: 'fade', sparkle: 'highlight', fall: 'highlight', rocket: 'explode', storm: 'highlight', flicker: 'random', jump: 'random', paint: 'fade' };
+const own = (e) => e && e.for === 'panels' && { id: e.id, name: e.name, about: '', kind: myfx.move(e), colours: myfx.colours(e), mine: e };
+// For panels that don't make rings, such as nine triangles in a zigzag: made with the same movements as people build theirs (public/effects.js).
+const zz = (name, about, move, colors, speed, back) => ({ key: 'zz', id: 'Hub ' + name, name, about, kind: effects.moveOf({ for: 'panels', move }).name, colours: colors, mine: { for: 'panels', move, colors, speed, back } });
+const TRIANGLES = [
+  zz('Zigzag', 'A bright snake follows the zigzag', 'snake', ['#ff2878', '#ff8c00', '#ffd200', '#00b4ff'], 6),
+  zz('Savannah Sunset', 'Gold, orange and dusty red drifting by, like under the lion', 'flow', ['#ffb400', '#ff6400', '#c81e00', '#780a3c'], 3),
+  zz('Lion\'s Mane', 'Amber and rust running through the panels', 'spin', ['#ffaa1e', '#ff6e00', '#a02800', '#ff8c14'], 4),
+  zz('Goodnight', 'Dim and warm, slowly breathing', 'breathe', ['#6e2300', '#5a1400'], 1),
+  zz('Shooting Star', 'A white-blue star with a tail, over and over', 'chase', ['#a0d2ff', '#c896ff'], 7),
+  zz('Falling Dominoes', 'Each colour tips over the last one', 'wipe', ['#ff0050', '#ffb400', '#00c88c', '#3c3cff'], 6),
+  zz('Stained Glass', 'Ruby, emerald, sapphire and gold, changing places', 'swap', ['#e6001e', '#00a03c', '#0032ff', '#ffaa00'], 3),
+  zz('Northern Ribbon', 'A green and violet ribbon of light', 'flow', ['#00ff82', '#00b4a0', '#1e3cff', '#a01eff'], 3, true),
+  zz('Night Rider', 'A red beam from side to side', 'scan', ['#ff0000'], 7),
+  zz('Party Rockets', 'Bursts in every colour', 'rocket', ['#ff2850', '#ffc800', '#28dcff', '#b43cff'], 6),
+  zz('Storm at Night', 'Dark blue clouds and sudden flashes', 'storm', ['#0a28b4', '#ffffff', '#a0c8ff'], 6),
+  zz('Christmas Zigzag', 'Red, green and gold, one after the other', 'wipe', ['#ff0000', '#00b41e', '#ffa000'], 4),
+  zz('Candy Stripes', 'Red and white going round', 'spin', ['#ff0000', '#ffffff', '#ff0000', '#ffffff'], 4),
+  zz('Pick up Sticks', 'The panels light up one by one, then go out', 'fill', ['#00d2ff', '#ff50b4', '#ffdc00'], 6),
+  zz('Love Beat', 'Two beats and a rest, red then pink', 'heart', ['#ff0014', '#ff3c8c'], 5),
+  zz('Crash and Flash', 'Two lights race in from both ends and meet', 'meet', ['#00b4ff', '#ff3c00'], 7),
+  zz('Up and Down', 'The triangles pointing up and down take turns', 'flip', ['#ff0078', '#00d2ff', '#ffc800'], 5),
+  zz('Two Lanes', 'The top row runs one way, the bottom row the other', 'rows', ['#ff0050', '#ff9600', '#7800ff'], 4),
+  zz('Brick by Brick', 'Colours slide in and pile up', 'stack', ['#ff2828', '#ffbe00', '#1ec850', '#2878ff'], 7),
+  zz('Curtain Up', 'Each colour opens from the middle', 'open', ['#c80028', '#ffb400', '#5a00c8'], 5),
+  zz('Ball Game', 'A ball of light runs down the zigzag and back', 'bounce', ['#c8ff00', '#ff5000'], 7),
+  zz('Sea Breeze', 'Blues and turquoise rolling through', 'spin', ['#0032c8', '#0096ff', '#00dcc8', '#0064ff'], 3),
+];
+// What doesn't come out without rings.
+const RINGS = ['Christmas wreaths', 'Spinning Planets', 'Christmas Planets', 'Clockwork', 'Rainbow Wheels', 'Candy Swirl', 'Flower Garden', 'Galaxy', 'Radar', 'Kaleidoscope', 'Christmas Bulbs', 'Fill the Glass'];
+const offered = (positions, orientation) => { const p = roles(positions, orientation); return p.length && !p[0].rings ? TRIANGLES.concat(LIST.filter((d) => !RINGS.includes(d.name))) : LIST; };
+const layout = (positions, orientation) => { const p = roles(positions, orientation); return p.length && p[0].rings ? 'rings' : 'row'; };
+const byId = (id) => LIST.find((d) => d.id === String(id)) || TRIANGLES.find((d) => d.id === String(id)) || own(myfx.get(id)) || null;
+// The panels, each knowing when a chase comes past it.
+function places(positions, orientation) {
+  const all = roles(positions, orientation), way = all.length ? route(all) : [], on = all.filter((p) => way.includes(p.id));
+  const near = (p) => on.reduce((m, q) => (Math.hypot(q.px - p.px, q.py - p.py) < Math.hypot(m.px - p.px, m.py - p.py) ? q : m), on[0]);
+  all.forEach((p) => { const id = way.includes(p.id) || !on.length ? p.id : near(p).id; p.at = way.map((x, i) => (x === id ? i : -1)).filter((i) => i >= 0); p.n = way.length || 1; const n = p.at[0] || 0; p.turn = p.rings ? (p.role === 'link' ? 0 : p.role === 'candle' ? 0.5 : p.k / 6) : n / p.n; p.odd = p.rings && p.role === 'leaf' ? p.k % 2 : p.rings ? 0 : n % 2; });
+  return all;
+}
+
 
 const toHsb = (hex) => { const c = hexToRgb(hex), max = Math.max(c.r, c.g, c.b), min = Math.min(c.r, c.g, c.b), d = max - min;
   const h = !d ? 0 : max === c.r ? ((c.g - c.b) / d + 6) % 6 : max === c.g ? (c.b - c.r) / d + 2 : (c.r - c.g) / d + 4;
@@ -228,44 +282,58 @@ function moving(d, o) {
     pluginOptions: opts.map(([name, value]) => ({ name, value })), palette: d.colours.map((c) => Object.assign(toHsb(c), { probability: 0 })), hasOverlay: false };
 }
 
-const framesOf = (d, all) => (d.key === 'wreaths' ? all.map((p) => wreaths.frames(p)) : PAINTED[d.key] ? all.map((p) => PAINTED[d.key].paint(p, all)) : null);
+const framesOf = (d, all) => (d.mine ? effects.frames(d.mine, all) : d.key === 'wreaths' ? all.map((p) => wreaths.frames(p)) : PAINTED[d.key] ? all.map((p) => PAINTED[d.key].paint(p, all)) : null);
 // The ways to put a design on a Nanoleaf, best first: [name, what to send]. Models and firmwares differ in what they take, and one with 50 saved
 // effects answers a bare "400" to every new one, so: saved, then only shown (nothing is stored), and the hub painting it live ('live', core/nanostream.js).
 // Last, Nanoleaf's own movement in the same colours.
 function writes(id, positions, orientation) {
-  const d = byId(id), all = roles(positions, orientation), out = [];
+  const d = byId(id), all = places(positions, orientation), out = [];
   if (!d || !all.length) return [];
   const f = framesOf(d, all);
   const both = (what, w) => {
     const plain = Object.assign({}, w, { version: '1.0' }); delete plain.hasOverlay;
-    out.push(['saved ' + what, Object.assign({ command: 'add' }, w)], ['saved ' + what + ' 1', Object.assign({ command: 'add' }, plain)]);
+    // (someone's own effect stays on the hub: nothing with a made-up name is left behind in the Nanoleaf app)
+    if (!myfx.is(d.id)) out.push(['saved ' + what, Object.assign({ command: 'add' }, w)], ['saved ' + what + ' 1', Object.assign({ command: 'add' }, plain)]);
     out.push(['shown ' + what, Object.assign({ command: 'display' }, w)], ['shown ' + what + ' 1', Object.assign({ command: 'display' }, plain)]);
   };
   if (f) {
     both('design', { version: '2.0', animName: d.id, animType: 'custom', colorType: 'HSB', animData: [all.length].concat(...all.map((p, i) => [p.id, f[i].length].concat(...f[i].map(([c, t]) => [c[0], c[1], c[2], 0, t])))).join(' '), loop: true, palette: [], hasOverlay: false });
     out.push(['live', { command: 'display', animType: 'extControl', extControlVersion: 'v2' }]);
   }
-  both('movement', moving(d, MOVING[d.key] || { move: (PAINTED[d.key] || { move: 'highlight' }).move }));
+  both('movement', moving(d, MOVING[d.key] || (d.mine ? { move: MINE[d.mine.move], trans: Math.max(5, Math.round(66 - d.mine.speed * 6)) } : { move: (PAINTED[d.key] || { move: 'highlight' }).move })));
   return out;
 }
 // The same design for painting live: every panel's frames.
 function live(id, positions, orientation) {
-  const d = byId(id), all = roles(positions, orientation), f = d && all.length ? framesOf(d, all) : null;
+  const d = byId(id), all = places(positions, orientation), f = d && all.length ? framesOf(d, all) : null;
   return f ? all.map((p, i) => ({ id: p.id, frames: f[i] })) : null;
 }
 
 const colourAt = (frames, t) => { let was = frames[frames.length - 1][0]; for (const [c, n] of frames) { if (t < n) return mix(was, c, t / n); t -= n; was = c; } return was; };
 // A still picture of a design on the panels.
+// The moment of a film that shows best what it is: bright, in many colours.
+function best(film) {
+  let at = 0.12, top = 0;
+  for (let i = 0; i < 24; i++) {
+    const cs = film.map((f) => colourAt(f, i / 24 * f.reduce((a, x) => a + x[1], 0))), score = cs.reduce((a, c) => a + Math.max(...c), 0) / cs.length / 255 + new Set(cs.map((c) => c.map((v) => Math.round(v / 64)).join())).size / 6;
+    if (score > top) { top = score; at = i / 24; }
+  }
+  return at;
+}
 function picture(id, positions, orientation) {
-  const d = byId(id), all = roles(positions, orientation);
+  const d = byId(id), all = places(positions, orientation);
   if (!d || !all.length) return null;
   const f = framesOf(d, all), pal = d.colours.map((h) => { const c = hexToRgb(h); return [c.r, c.g, c.b]; }), n = pal.length;
-  const at = (PAINTED[d.key] || { at: 0.01 }).at, m = (MOVING[d.key] || {}).move;
+  const at = d.mine ? best(f) : (PAINTED[d.key] || { at: 0.01 }).at, m = (MOVING[d.key] || {}).move;
   const col = (p, i) => {
     if (f) return colourAt(f[i], at * f[i].reduce((a, x) => a + x[1], 0));
     if (m === 'highlight') { const r = dice(p.id); r(); return r() < 0.62 ? pal[0] : pal[1 + Math.floor(r() * (n - 1))]; }
     return ramp(pal, m === 'explode' ? Math.min(1, Math.hypot(p.x, p.y)) : (p.x + 1) / 2);
   };
+  return draw(all, col);
+}
+// The panels as they hang, each in the colour asked for.
+function draw(all, col) {
   const xs = all.map((p) => p.px), ys = all.map((p) => p.py), pad = 80, x0 = Math.min(...xs) - pad, y1 = Math.max(...ys) + pad, w = Math.max(...xs) + pad - x0, h = y1 - Math.min(...ys) + pad;
   const poly = (p, r, k, a0) => Array.from({ length: k }, (_, j) => { const a = a0 + j * TAU / k; return (p.px - x0 + r * Math.cos(a)).toFixed(0) + ',' + (y1 - p.py - r * Math.sin(a)).toFixed(0); }).join(' ');
   const shape = (p) => {
@@ -278,5 +346,7 @@ function picture(id, positions, orientation) {
   };
   return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + w.toFixed(0) + ' ' + h.toFixed(0) + '">' + all.map((p, i) => { const c = col(p, i); return '<polygon points="' + shape(p) + '" fill="' + rgbToHex(c[0], c[1], c[2]) + '" stroke="#0b0b14" stroke-width="5"/>'; }).join('') + '</svg>';
 }
+// The same with every panel dark, in the order of places(): the effect maker colours them itself, over and over.
+const canvas = (all) => (all.length ? draw(all, () => [18, 18, 30]) : null);
 
-module.exports = { LIST, MOVES, byId, moveName, writes, live, picture, framesOf, colourAt, route };
+module.exports = { LIST, TRIANGLES, offered, layout, MOVES, byId, places, canvas, moveName, writes, live, picture, framesOf, colourAt, route };

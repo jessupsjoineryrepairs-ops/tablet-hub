@@ -12,7 +12,8 @@ const turn = (list, deg) => { const r = deg * Math.PI / 180, c = Math.cos(r), s 
 // The panels don't say which way up they were hung. These ones are known, so turn them until they fit the map; others follow the direction
 // set in the Nanoleaf app.
 function upright(positions, orientation) {
-  const all = (positions || []).filter((p) => p && p.panelId > 0 && Number.isFinite(p.x) && Number.isFinite(p.y)); // 0 = the controller
+  const all = (positions || []).filter((p) => p && p.panelId > 0 && p.shapeType !== 1 && Number.isFinite(p.x) && Number.isFinite(p.y)) // 0 = the controller, 1 = the Rhythm module
+    .map((p) => (p.shapeType == null ? { ...p, shapeType: 0 } : p)); // the first ones, all triangles, don't say
   if (!all.length) return [];
   if (all.length === MAP.length && all.filter((p) => p.shapeType === 7).length === HEXES) {
     const map = MAP.map((p) => ({ x: p[0], y: p[1] })), m = middle(map);

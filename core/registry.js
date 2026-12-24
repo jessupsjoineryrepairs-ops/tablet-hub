@@ -5,6 +5,7 @@
 const EventEmitter = require('events');
 const store = require('./store');
 const palette = require('./palette');
+const myfx = require('./myfx');
 
 const KIND_ORDER = ['light', 'plug', 'climate', 'fan', 'tv', 'speaker', 'camera', 'security', 'internet', 'bridge', 'unknown'];
 
@@ -189,7 +190,7 @@ class Registry extends EventEmitter {
     // Every colour light also gets the hub's own effects (core/fx.js).
     if (this.fx && dev.kind === 'light' && (dev.caps || []).includes('color')) {
       caps = caps.includes('effects') ? caps : caps.concat('effects');
-      state = Object.assign({}, state, { effects: (state.effects || []).concat(this.fx.list()) });
+      state = Object.assign({}, state, { fxKind: myfx.kindOf(adapter, dev), effects: myfx.LIST(adapter, dev).concat(state.effects || [], this.fx.list()) });
       const cur = this.fx.current(dev.id);
       if (cur) state.effect = cur;
     }
@@ -289,7 +290,8 @@ class Registry extends EventEmitter {
     await Promise.all(Array.from({ length: Math.min(4, devs.length) }, async () => { while (i < devs.length) await this.refresh(devs[i++]).catch(() => {}); }));
   }
 
-  async action(id, action, value) {
+  // o.hub: played by the hub, also when the light could do it itself.
+  async action(id, action, value, o) {
     const dev = this.devices.get(id);
     if (!dev) throw new Error('No such device');
     // Settings handled here for every device.
@@ -311,7 +313,8 @@ class Registry extends EventEmitter {
       let result;
       const wasOn = !!(dev.state && dev.state.on);
       if (this.fx) {
-        if (action === 'effect' && this.fx.isFx(value)) {
+        // One built here is painted on by Nanoleaf's own adapter, panel by panel; any other light gets its colours from the hub.
+        if (action === 'effect' && this.fx.isFx(value) && !(myfx.is(value) && (myfx.get(value) || {}).for === 'panels' && myfx.kindOf(adapter, dev) === 'panels' && !(o && o.hub)) && !(adapter.runs && adapter.runs(dev, value) && !(o && o.hub))) {
           // The hub's own effects: switch the light on, then the hub drives its colours.
           try {
             await this.fx.stop(dev.id);
@@ -334,8 +337,8 @@ class Registry extends EventEmitter {
         dev.online = true;
         dev.error = null;
       } catch (e) {
-        const near = action === 'effect' && e.refused && this.fx && adapter.hubEffect && adapter.hubEffect(value);
-        if (near) { console.warn('[fx] ' + dev.name + ' refused ' + value + ' (' + e.message + '), playing ' + near); return Object.assign(await this.action(id, 'effect', near), { note: 'This light can\'t run that one itself, so the hub is playing a similar one.', why: e.message }); }
+        const near = action === 'effect' && e.refused && this.fx && ((adapter.runs && adapter.runs(dev, value) && value) || (adapter.hubEffect && adapter.hubEffect(value)));
+        if (near) { console.warn('[fx] ' + dev.name + ' refused ' + value + ' (' + e.message + '), playing ' + near); return Object.assign(await this.action(id, 'effect', near, { hub: true }), { note: 'This light can\'t run that one itself, so the hub is playing a similar one.', why: e.message }); }
         dev.error = friendlyError(e);
         dev._refreshedAt = 0; // looked at again at the next round
         this.emit('change', dev);
@@ -408,6 +411,7 @@ class Registry extends EventEmitter {
     // "paint" is a colour with its own brightness, 0-100 of how bright the light is set. Lights that can't do that get the colour, and nothing for a dark moment.
     if (action === 'paint' && !adapter.paints) { if (value.level < 12) return; action = 'color'; value = value.color; }
     await adapter.action(dev, action, value, this.ctx(dev));
+    if (value && value.along) return; // different colours along it: no one colour to show
     const color = action === 'paint' ? value.color : value, now = Date.now();
     if (action !== 'color' && action !== 'paint') return void this.emit('change', dev);
     dev.state = Object.assign({}, dev.state, { on: true, color });

@@ -161,6 +161,88 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.strictEqual(d.name, 'Nanoleaf Shapes', 'named from its model (NL42) once paired');
   });
 
+  await t.test('Effects built here: the panels and the strips each have their own', async () => {
+    const strip = 'tapo-aabbcc000041', st = sim.devices['127.0.0.58'], nl = sim.devices['127.0.0.29'], view = async (id) => (await j('GET', '/api/state')).devices.find((d) => d.id === id);
+    const nano = (await j('GET', '/api/state')).devices.find((d) => d.adapter === 'nanoleaf').id, mine = async (id) => (await view(id)).state.effects.filter((e) => e.by === 'me').map((e) => e.name);
+    await act(strip, 'power', true); await act(strip, 'color', '#0000ff'); await act(nano, 'color', '#00ff00');
+    const forStrip = { for: 'strip', name: 'Two reds', move: 'jump', colors: ['#ff0000', '#ff3000'], bright: [100, 40], speed: 10 }, forPanels = { for: 'panels', name: 'Round and round', move: 'spin', colors: ['#ff0000', '#00ff00'], speed: 6 };
+    // While it's being built it shows on the lights it is for, and on no others.
+    let r = await j('POST', '/api/effects/try', { effect: forStrip, deviceIds: [strip, nano] });
+    assert.deepStrictEqual([r.ok, r.failed, (await view(strip)).state.effect, (await view(nano)).state.color], [true, [], 'my:try', '#00ff00']);
+    await sleep(700); assert.ok(st.info.hue < 20, 'red on the strip: ' + st.info.hue);
+    await j('POST', '/api/effects/try', { effect: Object.assign({}, forStrip, { colors: ['#00ff00', '#00ff10'] }), deviceIds: [strip] });
+    await sleep(900); assert.ok(st.info.hue > 100 && st.info.hue < 140, 'changed while it plays: ' + st.info.hue);
+    await j('POST', '/api/effects/try', {}); // closed without saving
+    assert.deepStrictEqual([(await view(strip)).state.color, (await view(strip)).state.effect || null, st.info.hue], ['#0000ff', null, 240], 'back to how it was');
+    // Saved: it plays on, and is in the list of its own kind of light only.
+    await j('POST', '/api/effects/try', { effect: forStrip, deviceIds: [strip] });
+    const a = (await j('POST', '/api/effects', forStrip)).effect;
+    await j('POST', '/api/effects/try', { effect: forPanels, deviceIds: [nano, strip] });
+    const b = (await j('POST', '/api/effects', forPanels)).effect;
+    assert.deepStrictEqual([await mine(strip), await mine(nano)], [['Two reds'], ['Round and round']]);
+    assert.deepStrictEqual([(await view(strip)).state.effect, (await view(nano)).state.effect, nl.on], [a.id, b.id, true]);
+    const pic = await fetch(base + '/api/devices/' + nano + '/effect.svg?id=' + encodeURIComponent(b.id)); assert.match(await pic.text(), /^<svg/);
+    const g = await j('GET', '/api/effects'); assert.ok(g.places.length === (g.svg.match(/<polygon/g) || []).length && g.places.length > 9 && g.effects.length === 2);
+    // Changed, it stays the same one; the same name twice for one kind of light is refused.
+    assert.strictEqual((await j('POST', '/api/effects', Object.assign({ id: a.id }, forStrip, { name: 'Reds', for: 'panels' }))).effect.for, 'strip');
+    assert.strictEqual((await j('POST', '/api/effects', Object.assign({}, forStrip, { name: 'reds' }))).status, 400);
+    // Deleted while it plays: the first colour stays on, and a scene that had it shows that colour.
+    const sc = (await j('POST', '/api/scenes', { name: 'With mine', actions: [{ deviceId: strip, action: 'effect', value: a.id }] }));
+    assert.ok((await j('POST', '/api/effects/delete', { id: a.id })).ok);
+    const s2 = await j('GET', '/api/state'), left = s2.automation.scenes.find((x) => x.name === 'With mine');
+    assert.deepStrictEqual([left.actions[0].action, left.actions[0].value, s2.devices.find((d) => d.id === strip).state.color], ['color', '#ff0000', '#ff0000'], JSON.stringify(sc));
+    await j('POST', '/api/scenes/' + left.id + '/delete'); await j('POST', '/api/effects/delete', { id: b.id });
+    assert.deepStrictEqual([await mine(strip), await mine(nano)], [[], []]);
+  });
+
+  await t.test('Different colours along a Tapo strip, the way it was seen to take them', async () => {
+    const strip = 'tapo-aabbcc000041', st = sim.devices['127.0.0.58'], view = async () => (await j('GET', '/api/state')).devices.find((d) => d.id === strip).state;
+    const e = { for: 'strip', name: 'Along', move: 'blocks', colors: ['#ff0000', '#0000ff'], speed: 6 };
+    await act(strip, 'color', '#00ff00'); await act(strip, 'brightness', 70);
+    // Not looked at yet: one colour after the other, from the hub.
+    await j('POST', '/api/effects/try', { effect: e, deviceIds: [strip] }); await sleep(200);
+    assert.strictEqual(st.info.lighting_effect.enable, 0);
+    for (const [way, custom] of [['a', 0], ['b', 1]]) {
+      await act(strip, 'along', way);
+      assert.deepStrictEqual((await j('POST', '/api/effects/try', { effect: e, deviceIds: [strip] })).failed, []);
+      const le = st.info.lighting_effect;
+      assert.deepStrictEqual([le.enable, le.custom, le.type, le.brightness, le.sequence[0], le.sequence[3]], [1, custom, 'sequence', 70, [0, 100, 100], [240, 100, 100]], way);
+      assert.strictEqual((await view()).effect, 'my:try', way);
+    }
+    await act(strip, 'along', 'c'); await j('POST', '/api/effects/try', { effect: e, deviceIds: [strip] }); await sleep(300);
+    const seen = new Set(); for (let i = 0; i < 8; i++) { seen.add(String(st.info.lighting_effect.sequence)); await sleep(250); }
+    assert.ok(st.info.lighting_effect.type === 'static' && st.info.lighting_effect.sequence.length === 16 && seen.size > 1, 'painted, and it moves: ' + seen.size);
+    assert.deepStrictEqual([(await view()).effect, (await view()).brightness], ['my:try', 70]);
+    // Saved, one of the hub's own along it, and a plain colour over it again.
+    await act(strip, 'along', 'b');
+    const id = (await j('POST', '/api/effects', e)).effect.id;
+    assert.deepStrictEqual([(await view()).effect, st.info.lighting_effect.type, st.info.lighting_effect.enable], [id, 'sequence', 1]);
+    await act(strip, 'effect', 'tapo:mermaid'); assert.deepStrictEqual([(await view()).effect, st.info.lighting_effect.enable, st.info.lighting_effect.sequence.length], ['tapo:mermaid', 1, 5]);
+    await act(strip, 'effect', 'tapo:fire'); assert.deepStrictEqual([(await view()).effect, st.info.lighting_effect.enable, st.info.lighting_effect.sequence.length], ['tapo:fire', 1, 8], 'flames along it too');
+    st.refuse = true; await act(strip, 'effect', id); assert.strictEqual((await view()).effect, id, 'the hub plays it when the strip won\'t'); st.refuse = false;
+    await act(strip, 'color', '#00ff00'); assert.deepStrictEqual([st.info.lighting_effect.enable, st.info.hue, (await view()).effect || null], [0, 120, null]);
+    await act(strip, 'along', 'none'); assert.strictEqual((await view()).along, 'none');
+    await act(strip, 'effect', id); assert.strictEqual(st.info.lighting_effect.enable, 0);
+    await act(strip, 'along', ''); await j('POST', '/api/effects/delete', { id });
+  });
+
+  await t.test('Nine triangles in a zigzag: their own designs and movements', async () => {
+    const nl = sim.devices['127.0.0.29'], id = (await j('GET', '/api/state')).devices.find((d) => d.adapter === 'nanoleaf').id, view = async () => (await j('GET', '/api/state')).devices.find((d) => d.id === id).state;
+    const row = [[75, 217, 1], [150, 173], [225, 217, 1], [300, 173], [300, 87, 1], [375, 43], [450, 87, 1], [525, 43], [600, 87, 1]].map((p, i) => ({ panelId: 10 + i, x: p[0], y: p[1] }));
+    Object.assign(nl, { model: 'NL22', panels: row });
+    await act(id, 'brightness', 55); for (let i = 0; i < 30 && !(await view()).effects.some((e) => e.name === 'Zigzag'); i++) await sleep(200);
+    const names = (await view()).effects.map((e) => e.name);
+    assert.ok(names.includes('Zigzag') && names.includes('Campfire') && !names.includes('Christmas wreaths') && !names.includes('Spinning Planets'));
+    const g = await j('GET', '/api/effects?device=' + id); assert.deepStrictEqual([g.layout, g.places.length], ['row', 9]);
+    assert.ok((await act(id, 'effect', 'Hub Zigzag')).ok); assert.strictEqual((await view()).effect, 'Hub Zigzag');
+    const rings = (await j('POST', '/api/effects', { for: 'panels', name: 'For rings', move: 'orbit', colors: ['#ff0000'] })).effect, zig = (await j('POST', '/api/effects', { for: 'panels', name: 'For the zigzag', move: 'meet', colors: ['#ff0000'] })).effect;
+    assert.deepStrictEqual((await view()).effects.filter((e) => e.by === 'me').map((e) => e.name), ['For the zigzag']);
+    Object.assign(nl, { model: null, panels: null });
+    await act(id, 'brightness', 70); for (let i = 0; i < 30 && !(await view()).effects.some((e) => /wreaths/.test(e.name)); i++) await sleep(200);
+    assert.deepStrictEqual((await view()).effects.filter((e) => e.by === 'me').map((e) => e.name), ['For rings']);
+    for (const e of [rings, zig]) await j('POST', '/api/effects/delete', { id: e.id });
+  });
+
   await t.test('Every effect on a Tapo strip and a Nanoleaf really starts when picked', async () => {
     const strip = 'tapo-aabbcc000041', st = sim.devices['127.0.0.58'], view = async (id) => (await j('GET', '/api/state')).devices.find((d) => d.id === id);
     const fxOf = async (id, own) => (await view(id)).state.effects.map((e) => e.id).filter((e) => /^fx:/.test(e) !== own);
@@ -205,7 +287,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     for (const e of await fxOf(id, true)) {
       await act(id, 'effect', 'fx:party'); // a hub effect must not come back over it
       nl.on = false;
-      assert.ok((await act(id, 'effect', e)).ok);
+      const r = await act(id, 'effect', e); assert.ok(r.ok, e + ': ' + r.error);
       if (!/^Hub (?!Lava)/.test(e)) await new Promise((ok) => setTimeout(ok, 1700));
       assert.deepStrictEqual([nl.on, nl.mode, nl.effect], [true, 'effect', e]);
     }
