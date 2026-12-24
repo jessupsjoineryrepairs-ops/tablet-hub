@@ -354,6 +354,12 @@ module.exports = {
     for (const c of data.clients) if (always(c.mac) && c.paused) {
       try { await call('PUT', '/2.3/networks/' + dev.config.networkId + '/devices/' + macKey(c.mac), { paused: false }); c.paused = false; } catch (e) { if (e.loggedOut) throw e; console.error('[eero] could not put ' + clientName(c) + ' back online: ' + e.message); }
     }
+    // What the hub itself calls the device with that address: eero may only know a monitor as "Samsung". Kept for when it's off.
+    const hubNames = {}, seenAs = eeroData().hubNames = eeroData().hubNames || {};
+    for (const d of Object.values(store.load().devices || {})) if (d && d.name && d.adapter !== 'eero' && !d.parentId) {
+      if (d.ip) hubNames[d.ip] = hubNames[d.ip] || d.name;
+      const m = macKey((d.info && d.info.mac) || (d.config && d.config.mac)); if (m) seenAs[m] = d.name;
+    }
     const hubKinds = {};
     for (const d of Object.values(store.load().devices || {})) if (d && d.ip && d.kind) hubKinds[d.ip] = d.kind;
     await guardNew(dev, data, (mac) => call('PUT', '/2.3/networks/' + dev.config.networkId + '/devices/' + mac, { paused: true }));
@@ -367,9 +373,12 @@ module.exports = {
         const mac = macKey(c.mac), custom = (eeroData().names || {})[mac], priv = isPrivate(mac);
         let name = custom || clientName(c);
         const generic = !custom && !c.nickname && !c.hostname && !c.display_name;
-        if (generic && (priv || name === mac)) name = (c.manufacturer && c.manufacturer !== 'Apple' ? c.manufacturer + ' ' : '') + (typeLabel(c.device_type) || 'Device') + ' (' + mac.slice(-5) + ')';
+        // By its own address for sure; by IP address only while it's connected and eero has no name for it, as those get handed on to other devices.
+        const also = seenAs[mac] || (c.connected && c.ip && !priv && !custom && !c.nickname && hubNames[c.ip]) || '';
+        if (generic && also) name = also;
+        else if (generic && (priv || name === mac)) name = (c.manufacturer && c.manufacturer !== 'Apple' ? c.manufacturer + ' ' : '') + (typeLabel(c.device_type) || 'Device') + ' (' + mac.slice(-5) + ')';
         return {
-          mac, name, renamed: !!custom, room: (eeroData().rooms || {})[mac] || '', ip: c.ip, connected: !!c.connected, paused: !!c.paused, private: priv,
+          mac, name, also: also && !sameName(also, name) ? also : '', renamed: !!custom, room: (eeroData().rooms || {})[mac] || '', ip: c.ip, connected: !!c.connected, paused: !!c.paused, private: priv,
           maker: c.manufacturer || '', model: c.model_name || '', type: clientType(c, (eeroData().types || {})[mac], hubKinds), profile: c.profile ? c.profile.name : null,
           lastSeen: c.last_active || null, nickname: c.nickname || '',
           always: always(mac), isNew: !!guard.held[mac], quiet: !!(guard.quiet || {})[mac], blockKeys: flagged(c), blockedOther: !c.paused && (flagged(c).length ? 'eero' : (c.profile && profPaused[c.profile.name] ? c.profile.name : inPaused[mac] || '')),
