@@ -423,6 +423,7 @@ const OWN_KIND = { camera: 'camera', tv: 'tv', speaker: 'speaker', light: 'smart
 const kindOf = (text) => { const k = KINDS.find((x) => x[1].test(text)); return k ? k[0] : ''; };
 function clientType(c, own, hubKinds) {
   if (own) return own;
+  if (/nintendo/i.test(c.manufacturer || '')) return 'game_console'; // whatever eero takes it for
   const said = String(c.device_type || ''), known = KINDS.some((k) => k[0] === said);
   if (known) return said;
   return kindOf(said.replace(/_/g, ' ')) || kindOf(said) || kindOf([c.nickname, c.hostname, c.display_name, c.model_name].filter(Boolean).join(' ').replace(/_/g, ' '))
@@ -974,6 +975,7 @@ module.exports = {
         const also = (seenAs[mac] || (c.connected && c.ip && !priv && !custom && !c.nickname && hubNames[c.ip]) || found.name || '').replace(/^\[TV\]\s*/i, '');
         const bland = !custom && !c.nickname && BLAND.test(name) ? name : ''; // a name that says nothing: what the hub knows it as is better
         if ((generic || bland) && also) name = also;
+        else if (!custom && !c.nickname && /^nintendo(?!.*(switch|wii|ds\b))/i.test(name)) name = 'Nintendo Switch'; // eero only knows its maker ("Nintendo Co., Ltd.")
         else if (!custom && !c.nickname && PLAIN.test(name) && ownName(said)) name = said.replace(/-/g, ' '); // "iphone" for the router, but the phone itself says "Annas-iPhone"
         else if (generic && (priv || name === mac)) { // it doesn't say what it is either ("generic"): an unknown device
           const by = c.manufacturer && c.manufacturer !== 'Apple' ? c.manufacturer + ' ' : '', what = /^(generic|unknown)?$/i.test(c.device_type || '') ? '' : typeLabel(c.device_type);
