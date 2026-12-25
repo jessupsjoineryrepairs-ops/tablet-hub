@@ -28,7 +28,8 @@ function ofPanels(dev, value, palette) {
 }
 // TP-Link's own effect, as it runs along.
 function ofOfficial(e) {
-  if (e.sequence) return { list: e.sequence.map(hsv), step: Math.max(150, e.transition || 0, e.duration || 0), wide: Math.max(1, e.spread || 1), back: e.direction === 3 };
+  // (a strip shows its list light by light; ours has the first one in front, see public/effects.js strand)
+  if (e.sequence) return { list: e.direction === 3 ? e.sequence.map(hsv) : e.sequence.map(hsv).reverse(), step: Math.max(150, e.transition || 0, e.duration || 0), wide: Math.max(1, e.spread || 1), back: e.direction === 3 };
   const cs = (e.display_colors || []).map(hsv), dark = (e.backgrounds || []).map(hsv), list = [];
   cs.concat(cs).forEach((c, i) => list.push(c, times(dark.length ? dark[i % dark.length] : c, 0.35), times(c, 0.12))); // here and there, over the colour underneath
   return cs.length ? { list, step: 500, wide: 2, back: false } : null;

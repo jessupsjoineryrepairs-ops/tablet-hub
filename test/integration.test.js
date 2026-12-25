@@ -213,7 +213,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
       await act(strip, 'along', way);
       assert.deepStrictEqual((await j('POST', '/api/effects/try', { effect: e, deviceIds: [strip] })).failed, []);
       const le = st.info.lighting_effect;
-      assert.deepStrictEqual([le.enable, le.custom, le.type, le.brightness, le.sequence[0], le.sequence[3]], [1, custom, 'sequence', 70, [0, 100, 100], [240, 100, 100]], way);
+      assert.deepStrictEqual([le.enable, le.custom, le.type, le.brightness, le.sequence[0], le.sequence[3]], [1, custom, 'sequence', 70, [240, 100, 100], [0, 100, 100]], way + ': it moves away from the start, so the first colour comes last');
       assert.strictEqual((await view()).effect, 'my:try', way);
     }
     await act(strip, 'along', 'c'); await j('POST', '/api/effects/try', { effect: e, deviceIds: [strip] }); await sleep(300);

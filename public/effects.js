@@ -1,10 +1,13 @@
-// Effects people build themselves (public/lights.js, core/myfx.js): how each movement looks at any moment. The same file runs in the browser for the
+// Effects people build themselves (public/maker.js, core/myfx.js): how each movement looks at any moment. The same file runs in the browser for the
 // picture that moves on the screen, and in the hub for the lights, so what you see is what they play. There are two kinds, as the lights are nothing alike:
 //   for: 'panels' = Nanoleaf, a colour for every panel. { name, move, colors: ['#rrggbb', …], speed: 1-10, back: true = the other way round,
 //        panels: { panel id: '#rrggbb' } for "paint", and `then`: what the painted ones do }
 //   for: 'strip' = a Tapo strip, or any light that is one colour all over. { name, move, colors, bright: [how bright each colour is, 5-100], speed, back }
 //        panels: { part 0-15: '#rrggbb' } for "paint". The movements marked `along` put different colours along it, for strips that can; the others change the whole strip at once.
 // Both also have size: 1-5 (3 = as it was made; what it stands for is the movement's `dial`) and glow: 0-60, how bright the dark parts stay (for one that is `dark`).
+// Extras: top = something that lies on top of the movement (TOPS), topColor its colour (white), topMuch: 1-5 how often or how strong; shots = more painted
+// pictures after the first one ("paint"), shown one after the other; crisp = colours with hard edges, no melting; and for panels: turns = the rings do it one
+// after the other, mirror = both halves of a zigzag the same.
 // A place: one panel as core/panels.js roles() describes it, with `at` (when a chase comes past it, sometimes more than once a round), `n` (how long that round
 // is), `turn` (0-1, where it is on the way round), `odd` (every other panel), `gx`, `gy` (from the middle, counted in panels) and `ex`, `ey` (how far the outermost are).
 (function (root) {
@@ -120,7 +123,29 @@
       { id: 'mix', name: 'Surprise', about: 'Any of your colours next, at any brightness' }
     ]
   };
-  var MAX = 8, PARTS = 16; // a strip takes sixteen colours along its length (TP-Link's own effects have that many)
+  // feel: what it's like (the Lab's chips, and the ideas it mixes). melts: its colours run into each other, and can have hard edges instead.
+  var FEEL = { panels: { calm: 'kaleido wash beam halves pass bloom pendulum twist wings rows mirror', nature: 'spiral worm', lively: 'orbit atom roulette eq clock prop eyes bounce juggle slide beat piano zip cross meet open flip stack pairs', sparkle: 'fairy' },
+    strip: { calm: 'run wave bands fade breathe candle tide dawn dusk', nature: 'aurora embers comet meteors flicker storm', lively: 'blocks stripes train trail laser pulse marquee morse jump flash heart siren mix', sparkle: 'fairy beads glints sparkle' } };
+  var MELTS = ' flow spin burst rise slant wheel swap pass mirror rows silk wash kaleido fade glitter ';
+  ['panels', 'strip'].forEach(function (k) { MOVES[k].forEach(function (m) {
+    Object.keys(FEEL[k]).forEach(function (f) { if ((' ' + FEEL[k][f] + ' ').indexOf(' ' + m.id + ' ') >= 0) m.feel = f; }); m.feel = m.feel || m.group || 'calm';
+    if (k === 'panels' && MELTS.indexOf(' ' + m.id + ' ') >= 0) m.melts = true;
+  }); });
+  // What can lie on top. on: for panels, for what runs along a strip, for a whole strip or a lamp. plain: it only makes the light brighter and darker.
+  var TOPS = [
+    { id: 'sparkle', name: 'Sparkles', about: 'Little flashes here and there', on: 'panels along whole' },
+    { id: 'star', name: 'Shooting stars', about: 'Now and then one flies past, with a tail', on: 'panels along' },
+    { id: 'wave', name: 'Wave of light', about: 'A bright wave rolls over it', on: 'panels along' },
+    { id: 'snow', name: 'Snowflakes', about: 'Flakes come falling down', on: 'panels' },
+    { id: 'storm', name: 'Lightning', about: 'Sudden flashes, now and then', on: 'panels whole' },
+    { id: 'beat', name: 'Heartbeat', about: 'All of it beats like a heart', on: 'panels', plain: true },
+    { id: 'breathe', name: 'Breathing', about: 'All of it slowly brighter and darker', on: 'panels whole', plain: true }
+  ];
+  var ENDLESS = ' fill chase wipe worm '; // one round of these can take minutes: too long to have all of it beat
+  function topsFor(e) { var m = moveOf(e); if (!m || (e.for !== 'panels' && m.still && (e.then !== 'run' || (e.shots || []).length))) return []; var on = e.for === 'panels' ? 'panels' : m.along ? 'along' : 'whole'; return TOPS.filter(function (t) { return t.on.indexOf(on) >= 0 && !(t.plain && on === 'panels' && ENDLESS.indexOf(' ' + m.id + ' ') >= 0); }); }
+  function topOf(e) { return e.top ? topsFor(e).filter(function (t) { return t.id === e.top; })[0] || null : null; }
+  function muchOf(e) { return Math.max(1, Math.min(5, Math.round(Number(e.topMuch)) || 3)) - 1; }
+  var MAX = 8, SHOTS = 12, PARTS = 16; // a strip takes sixteen colours along its length (TP-Link's own effects have that many)
   function movesFor(kind, layout) { return MOVES[kind].filter(function (m) { return !m.on || m.on === layout; }); }
   function moveOf(e) { return MOVES[e.for === 'panels' ? 'panels' : 'strip'].filter(function (m) { return m.id === e.move; })[0] || null; }
   function rgb(hex) { var n = parseInt(String(hex).replace('#', ''), 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
@@ -156,17 +181,58 @@
 
   // ---- Panels. { n: steps in one round, dt: seconds a step, hard: hops instead of fading, at: function (place, step) -> [r, g, b] } ----
   function plan(e, all) {
-    var P = shape(e, all), g = Math.max(0, Math.min(60, Number(e.glow) || 0)) / 100, at = P.at, base = coloursOf(e)[0];
+    var P = shape(e, all), g = Math.max(0, Math.min(60, Number(e.glow) || 0)) / 100, at = P.at, base = coloursOf(e)[0], m = moveOf({ for: 'panels', move: e.move }) || {};
     P.dt = Math.max(1, Math.round(P.dt * 10)) / 10; // the lights count in tenths of a second: the picture keeps the same time
-    if (g && (moveOf({ for: 'panels', move: e.move }) || {}).dark) P.at = function (p, s) { return lift(at(p, s), g, base); };
-    return P;
+    if (e.crisp && m.melts) P.hard = true;
+    if (g && m.dark) P.at = function (p, s) { return lift(at(p, s), g, base); };
+    if (all && all.length && (e.turns || e.mirror)) arrange(P, e, all);
+    return all && all.length && topOf({ for: 'panels', move: e.move, top: e.top }) ? layered(P, e, all) : P;
+  }
+  // The rings one after the other, each a bit later in the same round; or the second half of a zigzag as the first one, seen in a mirror.
+  function arrange(P, e, all) {
+    var at = P.at, twin = {}, row;
+    if (all[0].rings) { if (e.turns) P.at = function (p, s) { var n = steps(P, p); return at(p, (s + Math.round((p.ring || 0) * n / p.rings)) % n); }; return; }
+    if (!e.mirror) return;
+    row = all.slice().sort(function (a, b) { return (a.at || [0])[0] - (b.at || [0])[0]; }); row.forEach(function (p, i) { twin[p.id] = row[Math.min(i, row.length - 1 - i)]; });
+    P.at = function (p, s) { return at(twin[p.id] || p, s); };
+  }
+  // ---- What lies on top of a movement on panels ----
+  // The movement goes round once or more in the time of one round of the layer, so all of it begins again together. Where something is on top its steps are
+  // cut finer (k bits of q tenths of a second), everywhere else a panel still goes from step to step in one go.
+  var OFTEN = { sparkle: [14, 9, 6, 4, 2.7], star: [11, 7.5, 5, 3.5, 2.5], wave: [11, 8, 5.8, 4.4, 3.4], snow: [16, 11, 7.5, 5, 3.4], storm: [15, 11, 7.5, 5.5, 4], beat: 1.2, breathe: 5 }, LOW = [0.8, 0.65, 0.5, 0.32, 0.16]; // seconds from one to the next, from few to many; how dark it gets
+  function layered(P, e, all) {
+    var id = e.top, plain = id === 'beat' || id === 'breathe', much = muchOf(e), c = rgb(e.topColor || '#ffffff'), n0 = steps(P, all[0]), d = Math.round(P.dt * 10), at = P.at, kept = {}, on = {}, q, k, S, J;
+    q = id === 'breathe' && d % 5 === 0 ? 5 : d % 2 === 0 ? 2 : d % 3 === 0 ? 3 : 1; if (plain && q === 1 && d > 1) { d++; q = 2; } k = d / q;
+    var rounds = Math.max(1, Math.min(Math.ceil((plain ? id === 'beat' ? 12 : 45 : 160) / (n0 * d)), Math.max(1, Math.floor(100 / n0)))), n = n0 * rounds;
+    S = n * d / 10; J = Math.max(1, Math.round(S / (OFTEN[id][much] || OFTEN[id]))); if (!plain) J = Math.min(J, Math.max(4, Math.floor((150 - Math.min(90, n)) * q / 16)));
+    var under = function (p, i) { var l = kept[p.id] || (kept[p.id] = []); return l[i] || (l[i] = at(p, i)); }, when = function (j, a, wide) { return (j + wide * dice(a, 200 + j)) * S / J; };
+    // When something is on a panel: [from which second, for how long, how much of it after so many seconds]
+    var EVENTS = {
+      sparkle: function (p, j) { return [when(j, p.i + 1, 1), 1.4, function (t) { return t < 0.2 ? 0.5 + 2.5 * t : Math.exp(-(t - 0.2) / 0.34); }]; },
+      star: function (p, j) {
+        var x = dice(j, 211) < 0.5 ? 0.86 : -0.86, off = Math.abs(p.gx * (x < 0 ? -0.5 : 0.5) + p.gy * 0.86 - (dice(j, 212) * 1.2 - 0.6) * (p.ex * 0.2 + p.ey)), near = off < 0.75 ? 1 : bell(off - 0.75, 0.4), far = p.ex * 0.86 + p.ey * 0.5, v = (2 * far + 1.2) / 1.4, first = p.gx * x - p.gy * 0.5 + far - 0.1; // its head is a bit before it, and it leaves a tail
+        return near > 0.04 && [when(j, 7, 0.35) + first / v, 6 / v, function (t) { var l = t * v - 0.7; return near * (l < 0 ? 1 + l / 0.7 : l < 0.5 ? 1 : Math.exp((0.5 - l) / 1.7)); }];
+      },
+      wave: function (p, j) { var w = p.ex + p.ey * 0.35 + 1.8, v = w / 1.4; return [when(j, 9, 0) + (p.gx + p.gy * 0.35 + w - 2) / v, 4 / v, function (t) { return bell(t * v - 2, 1); }]; },
+      snow: function (p, j) { return [when(j, Math.round(p.gx * 1.1) + 20, 1) + (p.ey - p.gy) / 1.25, 2.6, function (t) { return bell(t * 1.25 - 1.6, 0.62); }]; },
+      storm: function (p, j) { return dice(p.i, 240 + j) < 0.65 && [when(j, 11, 0.6), 1, function (t) { return [1, 0.2, 0.85, 0.4, 0.15][Math.floor(t / 0.2 + 0.01)] || 0; }]; }
+    };
+    var events = function (p) { var l = on[p.id], j; if (!l) for (l = on[p.id] = [], j = 0; j < J; j++) { var x = EVENTS[id](p, j); if (x) l.push(x); } return l; };
+    var strong = plain ? function (p, t) { if (id === 'breathe') return 0.5 + 0.5 * Math.cos(2 * Math.PI * t * J / S); t = mod(t, S / J); return Math.max(Math.exp(-t * 5), t > 0.29 ? 0.8 * Math.exp(-(t - 0.3) * 5) : 0); }
+      : function (p, t) { for (var l = events(p), v = 0, j = 0; j < l.length; j++) { var age = mod(t - l[j][0], S); if (age < l[j][1]) v = Math.max(v, l[j][2](age)); } return v > 0.09 ? Math.min(1, v * v * (3 - 2 * v)) : 0; }; // (hardly any time in between, where a colour and white make something pale)
+    return { len: function () { return n * k; }, dt: q / 10, k: k, hard: P.hard, at: function (p, s) {
+      var i = Math.floor(s / k), f = P.hard ? 0 : s % k / k, now = under(p, i % n0), v = strong(p, s * q / 10); if (f) now = mix(now, under(p, (i + 1) % n0), f);
+      return plain ? dim(now, LOW[much] + (1 - LOW[much]) * v) : v ? mix(now, c, v) : now;
+    }, quiet: function (p, i) { // nothing on it on the way to this step of the movement
+      if (plain) return false; for (var j = 0; j < k; j++) if (strong(p, mod(i * k - j, n * k) * q / 10)) return false; return true;
+    } };
   }
   function shape(e, all) {
     var cs = coloursOf(e).map(function (c, i) { return dim(c, brightOf(e, i)); }), move = e.move, dir = e.back ? -1 : 1, secs = secsAt(e.speed), big = sizeOf(e);
     var list = cs.length === 1 ? [cs[0], dim(cs[0], 0.15)] : cs, N = list.length, Q = 4, base = cs[0], rest = cs.length > 1 ? cs.slice(1) : [cs[0]], low = cs.length > 1 ? 0.55 : 0.12, wide = Math.min(N, 5);
     // Between the colours: stays a while on each one, then goes over to the next.
-    var pal = function (v) { v = mod(v, N); var i = Math.floor(v), f = v - i; return melt(list[i], list[(i + 1) % N], f < 0.35 ? 0 : (f - 0.35) / 0.65); };
-    var soft = function (v) { v = mod(v, N); var i = Math.floor(v), f = v - i; return melt(list[i], list[(i + 1) % N], f * f * (3 - 2 * f)); }; // never standing still
+    var pal = function (v) { v = mod(v, N); var i = Math.floor(v), f = v - i; if (e.crisp) return list[f < 0.67 ? i : (i + 1) % N]; return melt(list[i], list[(i + 1) % N], f < 0.35 ? 0 : (f - 0.35) / 0.65); };
+    var soft = function (v) { v = mod(v, N); var i = Math.floor(v), f = v - i; if (e.crisp) return list[f < 0.5 ? i : (i + 1) % N]; return melt(list[i], list[(i + 1) % N], f * f * (3 - 2 * f)); }; // never standing still
     // Where a panel is on the way from the first to the last.
     var step = function (p) { var a = Math.min.apply(null, p.at && p.at.length ? p.at : [0]); return dir > 0 ? a : (p.n || 1) - 1 - a; };
     if (move === 'flow') return { n: N * Q, dt: secs / Q, at: function (p, s) { return pal(s / Q - dir * (p.x + 1) / 2 * wide * 0.8 / big); } };
@@ -295,6 +361,8 @@
     if (move === 'flicker') return { n: 16, dt: Math.max(0.1, secs / 6), at: function (p, s) { return dim(cs[Math.min(cs.length - 1, Math.floor(dice(p.i + 11, s) * cs.length))], Math.max(0.12, 1 - 0.35 * (p.y + 1) / 2 - dice(p.i, s) * 0.6)); } };
     if (move === 'paint') {
       var map = e.panels || {}, of = function (id) { return map[id] ? rgb(map[id]) : [6, 6, 12]; };
+      // One picture after the other: each stays for a while, and melts into the next (or hops).
+      if ((e.shots || []).length) { var shots = [map].concat(e.shots); return { n: shots.length * 3, dt: Math.max(0.1, secs / 3), hard: !!e.crisp, at: function (p, s) { var c = shots[Math.floor(s / 3)][p.id]; return c ? rgb(c) : [6, 6, 12]; } }; }
       if (e.then === 'shimmer') return { n: 40, dt: Math.max(0.1, secs / 7), at: function (p, s) { return dim(of(p.id), 0.45 + 0.55 * swing((1 + Math.floor(dice(p.i, 51) * 3)) * s / 40 + dice(p.i, 52))); } };
       if (e.then === 'breathe') return { n: 4, dt: secs / 2, at: function (p, s) { return dim(of(p.id), [0.12, 0.6, 1, 0.6][s]); } };
       if (e.then === 'turn' && all) { // round each ring, or along the zigzag: every panel hands its colour to the next
@@ -451,7 +519,9 @@
         c = c.map(Math.round); var a = out[out.length - 1], b = out[out.length - 2];
         if (a && b && String(a[0]) === String(c) && String(b[0]) === String(c)) a[1] += d; else out.push([c, d]);
       };
-      for (var s = 0; s < n; s++) { var c = P.at(p, s); if (P.hard && t > 1) { add(c, 1); add(c, t - 1); } else add(c, t); }
+      var k = P.k || 1, s, i, j;
+      if (P.hard && t > 1) for (s = 0; s < n; s++) { var c = P.at(p, s); add(c, 1); add(c, t - 1); }
+      else for (i = 0; i < n / k; i++) if (k > 1 && P.quiet(p, i)) add(P.at(p, i * k), t * k); else for (j = k - 1; j >= 0; j--) add(P.at(p, mod(i * k - j, n)), t);
       return out;
     });
   }
@@ -461,11 +531,27 @@
   function along(e) {
     var m = MOVES.strip.filter(function (x) { return x.id === e.move && x.along; })[0]; if (!m) return null;
     var g = m.dark ? Math.max(0, Math.min(60, Number(e.glow) || 0)) / 100 : 0, r = lane(e); if (g) r.list = r.list.map(function (c) { return lift(c, g, coloursOf(e)[0]); });
-    return r;
+    return topOf(e) && !r.still && !r.shots ? glinting(r, e) : r;
+  }
+  // Something on top of what runs along: a strip knows one row of colours only, so it's worked into that, and runs along with it.
+  function glinting(r, e) {
+    var c = rgb(e.topColor || '#ffffff'), much = muchOf(e), N = r.list.length, f = Math.max(1, Math.min(Math.floor(24 / N), Math.floor(r.wide / 2) || 1)), wide = Math.max(1, Math.round(r.wide / f)), l = [], i, j, g;
+    for (i = 0; i < N; i++) for (j = 0; j < f; j++) l.push(mix(r.list[i], r.list[(i + 1) % N], j / f)); // finer, where a colour takes many lights
+    N = l.length;
+    if (e.top === 'wave') l = l.map(function (x, k) { var v = 0.5 + 0.5 * Math.cos(2 * Math.PI * k * (much > 2 ? 2 : 1) / N); return mix(dim(x, 0.3 + 0.7 * v), c, v * v * [0.15, 0.25, 0.4, 0.55, 0.7][much]); });
+    else if (e.top === 'star') for (g = 0; g < (N > 11 && much > 2 ? 2 : 1); g++) [1, 0.6, 0.3, 0.12].forEach(function (v, k) { if (k < N / 2) { i = Math.floor(g * N / 2) + k; l[i] = mix(l[i], c, v); } });
+    else for (g = Math.min(N, [12, 9, 6, 4, 3][much]), i = 0; i < N; i += g) { j = i + (i / g % 2 && i + 1 < N ? 1 : 0); l[j] = mix(l[j], c, 0.92); }
+    return { list: l, step: Math.max(100, Math.round(r.step * wide / r.wide)), wide: wide, back: r.back };
   }
   function lane(e) {
     var secs = secsAt(e.speed), big = sizeOf(e), size = function (n) { return Math.max(1, Math[big < 0.6 ? 'floor' : 'round'](n * big)); }, cs = coloursOf(e).map(function (c, i) { return dim(c, brightOf(e, i)); }), list = [], ms = function (s) { return Math.round(Math.max(100, Math.min(3000, s * 1000))); };
-    if (e.move === 'paint') { var map = e.panels || {}, k; for (k = 0; k < PARTS; k++) list.push(map[k] ? rgb(map[k]) : [0, 0, 0]); return e.then === 'run' ? { list: list, step: ms(secs / 5), wide: 1, back: !!e.back } : { list: list, step: 0, wide: 1, back: false, still: true }; }
+    if (e.move === 'paint') {
+      var map = e.panels || {}, k, whole = function (o) { for (var l = [], i = 0; i < PARTS; i++) l.push(o[i] ? rgb(o[i]) : [0, 0, 0]); return l; };
+      if ((e.shots || []).length) return { list: whole(map), shots: [map].concat(e.shots).map(whole), step: Math.max(600, Math.round(secs * 1000)), wide: 1, back: false, hop: !!e.crisp }; // one picture after the other
+      if (e.then !== 'run') return { list: whole(map), step: 0, wide: 1, back: false, still: true };
+      for (k = 0; k < PARTS; k++) list.push(whole(map)[e.back ? (k + PARTS - 1) % PARTS : (PARTS - k) % PARTS]); // it starts as it was painted, whichever way it goes
+      return { list: list, step: ms(secs / 5), wide: 1, back: !!e.back };
+    }
     if (e.move === 'bands') return { list: cs, step: 0, wide: 1, back: false, still: true };
     if (e.move === 'run') { if (cs.length < 2) cs.push(dim(cs[0], 0.12)); while (list.length < 4) list = list.concat(cs);
       // The strip melts them itself, and halfway between two that are far apart is a pale cream: there it gets a strong colour in between.
@@ -494,12 +580,12 @@
   }
   // The colours of so many lights along it, at so many seconds.
   function strand(run, lights, t) {
-    var out = [], N = run.list.length, on = run.still ? 0 : t * 1000 / run.step;
+    var out = [], on = run.still ? 0 : t * 1000 / run.step, list = run.shots ? run.shots[mod(Math.floor(on), run.shots.length)] : run.list, N = list.length;
     if (run.wide <= 1) on = Math.floor(on);
     for (var i = 0; i < lights; i++) {
-      if (run.still) { out.push(run.list[Math.min(N - 1, Math.floor(i / lights * N))]); continue; }
-      var v = mod((run.back ? lights - 1 - i : i) / run.wide - on, N), n = Math.floor(v); // the first one of the list goes in front
-      out.push(run.wide > 1 ? mix(run.list[n], run.list[(n + 1) % N], v - n) : run.list[n]);
+      if (run.still || run.shots) { out.push(list[Math.min(N - 1, Math.floor(i / lights * N))]); continue; }
+      var v = mod(on - (run.back ? lights - 1 - i : i) / run.wide, N), n = Math.floor(v); // the first one of the list goes in front, the others come after it
+      out.push(run.wide > 1 ? mix(list[n], list[(n + 1) % N], v - n) : list[n]);
     }
     return out;
   }
@@ -513,6 +599,15 @@
     clock: 'jump', prop: 'jump', eyes: 'jump', mirror: 'fade', pairs: 'flash', worm: 'jump', slant: 'fade', sides: 'jump', confetti: 'mix', wave: 'breathe', stripes: 'jump', beads: 'flash', train: 'jump',
     run: 'fade', blocks: 'jump', comet: 'flash', bands: 'fade' }; // one for panels or along a strip, on a light that can't
   function single(e) {
+    var one = alone(e), top = e.top && moveOf(e) && !(moveOf(e).still && e.then !== 'run') ? { star: 'sparkle', wave: 'breathe', beat: 'breathe', snow: 'sparkle' }[e.top] || e.top : '', c = String(e.topColor || '#ffffff'), much = muchOf(e), more = 0;
+    if (top === 'breathe') return { every: one.every, at: function (t, n) { var x = one.at(t, n); return { color: x.color, level: Math.max(1, Math.round(x.level * (LOW[much] + (1 - LOW[much]) * (0.5 + 0.5 * Math.cos(t))))) }; } };
+    if (top === 'sparkle' || top === 'storm') return { every: one.every, at: function (t, n) { // now and then one flash of it, never two in a row; lightning often comes double
+      var x = one.at(t, n); if (more === 0 && n && Math.random() < [0.06, 0.1, 0.16, 0.24, 0.34][much] * (top === 'storm' ? 0.7 : 1)) more = top === 'storm' && Math.random() < 0.5 ? 3 : 1; else if (more > 0) more = more === 1 ? -1 : more - 1; else more = 0;
+      return more === 1 || more === 3 ? { color: c, level: 100 } : x;
+    } };
+    return one;
+  }
+  function alone(e) {
     var move = NEAREST[e.move] || e.move, cs = coloursOf(e), secs = Math.max(secsAt(e.speed), 0.6), ms = function (s) { return Math.max(600, Math.min(6000, Math.round(s * 1000))); }, r = Math.random, N = cs.length;
     var look = function (i, v) { return { c: cs[i], v: v * Math.max(5, Math.min(100, (e.bright || [])[i] || 100)) }; };
     var out = function (x) { var top = Math.max(x.c[0], x.c[1], x.c[2]); return top < 3 ? { color: '#ffffff', level: 1 } : { color: hex(dim(x.c, 255 / top)), level: Math.max(1, Math.min(100, Math.round(x.v * top / 255))) }; };
@@ -543,6 +638,6 @@
       return out(far(a.c, b.c) ? (f < 0.5 ? a : b) : { c: melt(a.c, b.c, f), v: a.v + (b.v - a.v) * f });
     } };
   }
-  root.HubEffects = { MOVES: MOVES, MAX: MAX, PARTS: PARTS, dim: dim, moveOf: moveOf, movesFor: movesFor, plan: plan, along: along, strand: strand, steps: steps, colour: colour, frames: frames, single: single, rgb: rgb, hex: hex, mix: mix };
+  root.HubEffects = { MOVES: MOVES, MAX: MAX, PARTS: PARTS, SHOTS: SHOTS, topsFor: topsFor, topOf: topOf, dim: dim, moveOf: moveOf, movesFor: movesFor, plan: plan, along: along, strand: strand, steps: steps, colour: colour, frames: frames, single: single, rgb: rgb, hex: hex, mix: mix };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.HubEffects;
 })(typeof window !== 'undefined' ? window : {});

@@ -136,7 +136,7 @@ class Fx {
       if (!dev) { this.running.delete(id); continue; }
       if (dev.state && dev.state.on === false) { x.last = null; continue; } // switched off somewhere else: it waits until the light is on again
       const row = x.along();
-      x.next = now + (row ? 600 : x.fn && x.fn.every ? x.fn.every() : x.every);
+      x.next = now + (row ? row.every || 600 : x.fn && x.fn.every ? x.fn.every() : x.every);
       let c;
       try { c = row ? { along: row((now - x.t0) / 1000), of: full(x.key) } : x.fn ? x.fn((now - x.t0) / 1000, x.n++) : (this.tree ? this.tree.colorNow() : null); } catch (e) { c = null; }
       if (!c) continue;
