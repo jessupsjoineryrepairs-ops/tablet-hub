@@ -2,7 +2,7 @@
 // mDNS / Bonjour: asks for services like _googlecast._tcp. We send from a normal port, so
 // devices answer us directly (no need for Android's multicast lock).
 
-const dgram = require('dgram');
+const dgram = require('dgram'), tcp = require('net');
 const packet = require('dns-packet');
 const net = require('../core/net');
 
@@ -66,4 +66,38 @@ function assemble(records, services) {
   return out;
 }
 
-module.exports = { query, _test: { assemble } };
+// What the device at this address calls itself ("Annas-iPhone"); '' when it answers without a name, null when nothing answers. It is asked directly, so an answer
+// also says that it is there right now.
+function whoAt(ip, wait = 1200) {
+  return new Promise((resolve) => {
+    const s = dgram.createSocket({ type: 'udp4', reuseAddr: true }), name = ip.split('.').reverse().join('.') + '.in-addr.arpa', timers = [];
+    const end = (v) => { timers.forEach(clearTimeout); try { s.close(); } catch (e) {} resolve(v); };
+    s.on('message', (msg, from) => {
+      if (from.address !== ip) return;
+      let r = null; try { r = (packet.decode(msg).answers || []).find((x) => x.type === 'PTR' && String(x.name).toLowerCase() === name); } catch (e) { return; }
+      end(r ? String(r.data).replace(/\.local\.?$/i, '').slice(0, 60) : '');
+    });
+    s.on('error', () => end(null));
+    s.bind(0, () => {
+      const q = packet.encode({ type: 'query', id: 0, questions: [{ type: 'PTR', name, class: 'IN' }] }), port = Number(process.env.HUB_MDNS_PORT || 5353), ask = () => { try { s.send(q, port, ip, () => {}); } catch (e) { end(null); } };
+      ask(); timers.push(setTimeout(ask, wait / 3), setTimeout(() => end(null), wait));
+    });
+  });
+}
+
+// Is anybody still at that IP address? true: it answers. false: nobody is there any more, so the tablet can't reach it at all. 'asleep': it says nothing, but somebody has
+// that address (or had it a moment ago: the tablet goes on for up to 45 seconds where it last was, so it's tried twice). null: can't tell. free: an address nobody has,
+// to find out once whether this tablet notices that at all.
+let tells = null;
+function stillAt(ip, free, wait = 9000) {
+  const once = (to, ms) => new Promise((resolve) => {
+    const s = tcp.connect({ host: to, port: 9 }), end = (v) => { clearTimeout(t); s.destroy(); resolve(v); }, t = setTimeout(() => end('silent'), ms);
+    s.on('connect', () => end(true)); s.on('error', (e) => end(/^(ECONNREFUSED|ECONNRESET)$/.test(e.code) ? true : /^(EHOSTUNREACH|EHOSTDOWN)$/.test(e.code) ? false : null));
+  });
+  return once(ip, wait).then((v) => (v === 'silent' ? once(ip, wait * 0.6) : v)).then(async (v) => {
+    if (v === false) tells = true; if (v !== 'silent') return v;
+    if (tells === null && free) tells = (await once(free, wait)) === false;
+    return tells ? 'asleep' : null;
+  });
+}
+module.exports = { query, whoAt, stillAt, _test: { assemble } };

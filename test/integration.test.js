@@ -1173,7 +1173,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
       assert.ok((await act(sam.id, 'power', false)).ok);
     }
     // With the PIN it works (and schedules still run on their own)
-    assert.ok((await j('POST', '/api/devices/' + sam.id + '/action', { action: 'power', value: true }, tn)).ok);
+    assert.ok((await j('POST', '/api/devices/' + sam.id + '/action', { action: 'power', value: true }, (await j('POST', '/api/pin/unlock', { pin: '2468' })).token)).ok);
     assert.strictEqual(ec[0].paused, false);
     // On eero's own block list (blocked in the eero app long ago, or caught by the hub before): decided already, so never asked about as new.
     {

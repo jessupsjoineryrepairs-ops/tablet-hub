@@ -96,7 +96,7 @@ async function fanOut(dev, fn) {
   return ok[0].value;
 }
 
-// Daniel's own Twinkly show app (runs on his Mac) keeps driving the tree, so switching the tree off here also
+// A Twinkly show app of one's own (runs on a Mac) keeps driving the tree, so switching the tree off here also
 // has to stop it there, and switching on starts it again. Best effort: the direct command to the tree is always sent too.
 const APP_URL = 'http://192.168.4.153:8750';
 async function notifyApp(on) {
