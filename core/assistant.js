@@ -149,7 +149,7 @@ const TOOLS = [
   },
   {
     name: 'whose_phone',
-    description: 'Give a phone on the Wi-Fi its proper name by when it comes or goes. Use it whenever someone says whose phone or iPhone just left, just came home, or is about to ("Mission\'s phone just left", "Mum\'s iPhone is leaving soon", "name the phone that just came in Mission\'s phone"). The hub knows which phone joined or left the Wi-Fi and names it, or waits for the next one that does. Say in one short sentence what it answers.',
+    description: 'Give a phone on the Wi-Fi its proper name by when it comes or goes. Use it whenever someone says whose phone or iPhone just left, just came home, or is about to ("Leo\'s phone just left", "Mum\'s iPhone is leaving soon", "name the phone that just came in Leo\'s phone"). The hub knows which phone joined or left the Wi-Fi and names it, or waits for the next one that does. Say in one short sentence what it answers.',
     input_schema: { type: 'object', properties: { name: { type: 'string', description: 'What to call it, e.g. "Toms Phone", "Mums iPhone". Use the name it already has in the Wi-Fi devices list when there is one.' }, happened: { type: 'string', enum: ['left', 'arrived', 'leaving_soon', 'arriving_soon'] }, wifi_mac: { type: 'string', description: 'Only after they chose from the phones this tool listed' } }, required: ['name', 'happened'] },
   },
   {

@@ -1565,7 +1565,7 @@ body .timer-dock .t-ring .tr-mid b.long { font-size: 28px; } body.on-home .timer
 .netcat { border-top: 1px solid rgba(255,255,255,.14); } .netcat > h4 { margin: 0; font-weight: 400; padding: 8px 0; font-size: 16px; } .netcat > h4 span { opacity: .8; margin-left: 6px; font-size: 14px; }
 .netclients { max-height: none; overflow: visible; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 4px 16px; padding-bottom: 8px; }
 .netc { display: flex; align-items: center; gap: 10px; padding: 4px 0; } .netc > div { flex: 1; min-width: 0; } .netc b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .netc small { display: block; font-size: 12px; }
-.netc.blk b { color: #fca5a5; } .netc .btn { padding: 6px 12px; font-size: 13px; }
+.netc.blk b { color: #fca5a5; } .netc.two div > b { white-space: normal; } .netc .btn { padding: 6px 12px; font-size: 13px; }
 .nrow { display: flex; justify-content: space-between; padding: 7px 0; font-size: 15px; border-top: 1px solid rgba(150,140,255,.16); } .nrow:first-of-type { margin-top: 8px; } .nrow b.warn { color: #fbbf6a; }
 
 /* ---------- Semi-transparent boxes: --ta (20-100%) is set from Settings → General → Box transparency ---------- */
@@ -1661,7 +1661,7 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .gtag { color: #a99bff; }
 .netinfo-bg { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; }
 .netinfo { background: #161a3a; color: #fff; border-radius: 22px; padding: 22px 26px; width: min(520px, 92vw); max-height: 90vh; overflow-y: auto; border: 1px solid rgba(150,140,255,.25); }
-.netinfo h3 { margin: 0 0 10px; font-size: 24px; } .netinfo .nrow { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 16px; } .netinfo .nrow b { text-align: right; word-break: break-all; }
+.netinfo h3 { margin: 0 0 10px; font-size: 24px; } .netinfo .nrow { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 16px; } .netinfo .nrow b { text-align: right; overflow-wrap: anywhere; }
 .netinfo #netInfoNew.hidden { display: none !important; }
 .netinfo select { width: 100%; margin-top: 6px; padding: 12px; font-size: 18px; } .netinfo .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
 
