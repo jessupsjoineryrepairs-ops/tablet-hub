@@ -487,5 +487,8 @@ test('a device eero knows nothing about is called an unknown device, not "Generi
   try {
     cloud.extra = [{ n: 7, device_type: 'generic' }, { n: 8, device_type: 'generic', manufacturer: 'Samsung' }, { n: 9, device_type: 'phone' }]; e.called = {}; await look();
     assert.deepStrictEqual([7, 8, 9].map((n) => bridge().state.clients.find((c) => c.mac === mac(n)).name), ['Unknown device (00:07)', 'Samsung', 'Phone (00:09)']);
+    // Of a Nintendo eero only knows the maker: it's a Switch, with the consoles. One that says what it is, or was named, keeps that.
+    cloud.extra = [{ n: 7, manufacturer: 'Nintendo Co., Ltd.', device_type: 'generic' }, { n: 8, manufacturer: 'Nintendo Co., Ltd.', hostname: 'Nintendo 3DS', device_type: 'phone' }, { n: 9, manufacturer: 'Nintendo Co., Ltd.', nickname: 'Mias Switch' }]; await look();
+    assert.deepStrictEqual([7, 8, 9].map((n) => bridge().state.clients.find((c) => c.mac === mac(n))).map((c) => [c.name, c.type]), [['Nintendo Switch', 'game_console'], ['Nintendo 3DS', 'game_console'], ['Mias Switch', 'game_console']]);
   } finally { cloud.extra = null; }
 });
