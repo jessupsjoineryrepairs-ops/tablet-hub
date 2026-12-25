@@ -3327,7 +3327,7 @@
       .sort(function (a, b) { return a.connected - b.connected || isBlocked(a) - isBlocked(b) || (a.type === 'phone' ? 0 : 1) - (b.type === 'phone' ? 0 : 1) || a.name.localeCompare(b.name); });
   }
   function whoFor(c) { // the names to tap on its card: the likely ones, or else the phones with a name that are away
-    if (c.clue) return couldBe(c).filter(function (x) { return c.clue.could.indexOf(x.mac) >= 0; }).slice(0, 2); // the hub worked it out
+    if (c.clue) return couldBe(c).filter(function (x) { return c.clue.could.indexOf(x.mac) >= 0; }).slice(0, 3); // the hub worked it out
     var away = couldBe(c).filter(function (x) { return !x.connected; }), likely = away.filter(function (x) { return (c.maybe || []).indexOf(x.name) >= 0; });
     return (likely.length ? likely : c.type === 'phone' ? away.filter(function (x) { return x.type === 'phone'; }) : []).slice(0, 4);
   }

@@ -110,10 +110,11 @@ function lock(token) {
 // when one is set, and is done from Settings → Kids' internet.
 function internetLocked(dev, action, value) {
   if (!dev || !hasPin()) return false;
-  const isGroup = dev.kind === 'internet', isClient = dev.adapter === 'eero' && (action === 'pauseClient' || action === 'letIn' || action === 'samePhone' || action === 'forget' || action === 'clearClients');
+  const isGroup = dev.kind === 'internet', isClient = dev.adapter === 'eero' && (action === 'pauseClient' || action === 'letIn' || action === 'samePhone' || action === 'forget' || action === 'clearClients' || action === 'setClientType');
   if (!isGroup && !isClient) return false;
   if (action === 'letIn' || action === 'samePhone') return true;
   if (action === 'clearClients') return !!(value && value.blocked); // takes them off eero's block list
+  if (action === 'setClientType') { const m = String((value && value.mac) || '').toLowerCase(), e = store.load().eero || {}; return (e.groups || []).some((g) => (g.macs || []).includes(m)) || !!(e.bl || {})[m]; } // what it is tells the hub which new phone it could be
   if (action === 'forget') return true; // or the schedules that block it would have nothing left to switch
   if (action === 'power') return !!value; // anything but "off", however it is written: eero reads it the same way
   if (action === 'toggle') return !!(dev.state && dev.state.on === false); // it is blocked now, so toggling would unblock it
@@ -121,12 +122,18 @@ function internetLocked(dev, action, value) {
   return false;
 }
 
+// Of the internet, a scene or schedule can only block and let back. Who is in a group, who always stays online and all the rest is set up by hand, with the PIN: as a
+// step of a scene it would go round it. Also in one that was saved before this: it isn't run.
+const STEPS = ['power', 'toggle', 'pauseClient', 'letIn'];
+const stepOk = (dev, action) => !dev || dev.adapter !== 'eero' || STEPS.indexOf(action) >= 0;
+const stepLocked = (dev, action, value) => internetLocked(dev, action, value) || (hasPin() && !!dev && dev.adapter === 'eero' && ADMIN_ACTIONS.indexOf(action) >= 0);
+
 // Do any of these steps switch someone's internet, on or off? Scenes, schedules, automations and timers that do are part of the
 // kids' internet setup: without the PIN they can't be added, changed, switched off or deleted (or a bedtime block could be undone that way).
 function touchesInternet(registry, steps) {
   return hasPin() && (steps || []).some((x) => {
     const d = x && registry.get(x.deviceId);
-    return !!d && (d.kind === 'internet' || (d.adapter === 'eero' && (x.action === 'pauseClient' || x.action === 'letIn')));
+    return !!d && (d.kind === 'internet' || d.adapter === 'eero');
   });
 }
 const sceneSteps = (automation, id) => ((automation.list().scenes.find((x) => x.id === id) || {}).actions || []);
@@ -134,7 +141,7 @@ const scheduleSteps = (automation, s) => (!s ? [] : [].concat(s.steps || [], s.s
 
 // Voice and the assistant can't enter a PIN: they may block the internet (after a "yes"), never unblock it. The screen asks for the PIN instead (hold).
 function voiceBlocked(dev, action, value) {
-  return internetLocked(dev, action, value);
+  return stepLocked(dev, action, value);
 }
 
 // Something asked for out loud that needs the PIN: kept here for two minutes while the screen shows the PIN pad. It only ever runs from
@@ -162,4 +169,4 @@ function isLockedRoute(p, method) {
   return method === 'POST' && LOCKED_ROUTES.some((re) => re.test(p));
 }
 
-module.exports = { RESET_FILE, hasPin, allowed, unlock, setPin, lock, isLockedRoute, ADMIN_ACTIONS, validPin, internetLocked, touchesInternet, sceneSteps, scheduleSteps, voiceBlocked, hold, needPin, runHeld };
+module.exports = { RESET_FILE, hasPin, allowed, unlock, setPin, lock, isLockedRoute, ADMIN_ACTIONS, validPin, internetLocked, stepOk, stepLocked, touchesInternet, sceneSteps, scheduleSteps, voiceBlocked, hold, needPin, runHeld };
