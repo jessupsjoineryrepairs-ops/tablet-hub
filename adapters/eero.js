@@ -216,6 +216,22 @@ function startAfresh(dev, guard, ctx) {
   e.afresh = (e.afresh || 0) + 1;
   setTimeout(() => module.exports.action(dev, 'clearClients', { macs, blocked: true }, ctx).then(() => { console.log('[eero] started afresh: ' + macs.length + ' cleared'); }, (err) => console.error('[eero] could not start afresh: ' + err.message)), 0);
 }
+// Asked for on Christmas Day 2026, once: a phone of the house gave up its real address for a private one, and came up as a new one. It is the same phone, so its name
+// (and group, room, internet) comes along, whatever was tapped on its card meanwhile. Both addresses are only here as a fingerprint: the new one, and the one before.
+const SAME = (process.env.HUB_EERO_SAME || 'a07c80ef-e1e1b4f7').split('-'), print = (m) => crypto.createHash('sha256').update('hub ' + m).digest('hex').slice(0, 8);
+async function sameOnce(dev, ctx) {
+  const e = eeroData(), rows = dev.state.clients, me = rows.find((c) => print(c.mac) === SAME[0]), is = (m) => print(m) === SAME[1]; if (e.sameOnce === true || (e.sameOnce || 0) >= 20 || !me || movingBack.has(me.mac)) return;
+  const was = (rows.find((c) => is(c.mac)) || {}).mac || Object.keys(e.lastAs || {}).find(is); if (!was) return;
+  const name = (e.names || {})[was] || (rows.find((c) => c.mac === was) || e.lastAs[was]).name; e.sameOnce = (e.sameOnce || 0) + 1; movingBack.add(me.mac);
+  try {
+    const moved = e.moved || {}, other = Object.keys(moved).find((m) => moved[m] === me.mac && m !== was); // taken for another one with the button on the card: that one gets its name back
+    const typed = !other && (me.renamed || (me.nickname && !PLAIN.test(me.nickname))) ? me.name : '';
+    if (other) { delete moved[other]; for (const k of ['names', 'namesWas']) if (e[k]) delete e[k][me.mac]; await nameClient(dev, other, me.name); }
+    await module.exports.action(dev, 'samePhone', { mac: me.mac, was }, ctx);
+    if (typed && loose(typed) !== loose(name)) await nameClient(dev, me.mac, typed); // a name typed since then counts
+    e.sameOnce = true; e.whoseSaid = { at: Date.now(), title: typed || name, text: 'That new phone was this one, with a new Wi-Fi address. It has its name back.', mac: me.mac }; store.save();
+  } catch (err) { console.error('[eero] could not give a phone its name back: ' + err.message); } finally { movingBack.delete(me.mac); }
+}
 // Looked at again each time while it waits to be allowed. Two at once for a while are two phones; just after a change eero still shows the old one for some minutes.
 function clues(dev, guard, clients) {
   const held = guard.held, apart = guard.apart = guard.apart || {}, calls = {}, t = Date.now();
@@ -891,7 +907,7 @@ module.exports = {
     for (const m of Object.keys(guard.held)) if (Date.now() - guard.held[m] < 15 * 60000) { const who = whoseIsIt(dev.state.clients, guard.held[m]); if (who) guard.maybe[m] = who; }
     for (const c of dev.state.clients) if (c.isNew && guard.maybe[c.mac]) c.maybe = guard.maybe[c.mac];
     clues(dev, guard, data.clients);
-    comings(data.clients, dev.state.clients); oneTile(dev, ctx); backAgain(dev, data.clients, ctx); twoAfterAll(dev, data.clients, ctx); startAfresh(dev, guard, ctx); newButKnown(dev, guard.held, data.clients, ctx);
+    comings(data.clients, dev.state.clients); oneTile(dev, ctx); backAgain(dev, data.clients, ctx); twoAfterAll(dev, data.clients, ctx); startAfresh(dev, guard, ctx); setTimeout(() => sameOnce(dev, ctx), 0); newButKnown(dev, guard.held, data.clients, ctx);
     await step('names', () => whoseNow(dev, (mac, name) => nameClient(dev, mac, name)));
     dev.state.log = eeroData().log.slice(0, 120); dev.state.whose = eeroData().whose || null; dev.state.whoseSaid = eeroData().whoseSaid || null;
     eeroData().cache = { log: dev.state.log, network: dev.state.network, net: dev.state.net, clients: dev.state.clients, profiles: dev.state.profiles, showProfiles: dev.state.showProfiles, syncedAt: dev.state.syncedAt };
