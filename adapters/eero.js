@@ -280,6 +280,16 @@ async function sameOnce(dev, ctx) {
     e.sameOnce = true; e.whoseSaid = { at: Date.now(), title: typed || name, text: 'That new phone was this one, with a new Wi-Fi address. It has its name back.', mac: me.mac }; store.save();
   } catch (err) { console.error('[eero] could not give a phone its name back: ' + err.message); } finally { movingBack.delete(me.mac); }
 }
+// Asked for on Christmas Day 2026, once: the Nintendo that had just come is one of the kids', and is called after them as their phone is ("Mias Phone": "Mias Nintendo
+// Switch"). The newest one, unless it was given a name in the meantime. Whose it is: a print of the first word of that phone's name, as for SAME.
+const KID = process.env.HUB_EERO_KID || '970af379', NINTENDO = Number(process.env.HUB_EERO_NINTENDO) || Date.parse('2026-12-25T04:30:00Z');
+async function nintendoOnce(dev) {
+  const e = eeroData(), rows = dev.state.clients; if (e.nintendoOnce) return;
+  const word = rows.concat(Object.values(e.lastAs || {})).map((c) => String(c.name || '').trim().split(/\s+/)[0]).find((w) => print(loose(w)) === KID);
+  const it = rows.filter((c) => /nintendo/i.test(c.maker) && firstSeen(c.mac) < NINTENDO).sort((a, b) => firstSeen(b.mac) - firstSeen(a.mac))[0]; if (!word || !it) return;
+  e.nintendoOnce = true; store.save();
+  if (!it.renamed && !it.nickname) await nameClient(dev, it.mac, word + ' Nintendo Switch');
+}
 // Looked at again each time while it waits to be allowed. Two at once are two phones, but just after a change eero still shows the old one for some minutes.
 function clues(dev, guard, clients) {
   const held = guard.held, apart = guard.apart = guard.apart || {}, calls = {}, t = Date.now();
@@ -1000,6 +1010,7 @@ module.exports = {
     clues(dev, guard, data.clients);
     comings(data.clients, dev.state.clients); oneTile(dev, ctx); backAgain(dev, data.clients, ctx); oldPhones(dev, data.clients, ctx); twoAfterAll(dev, data.clients, ctx); startAfresh(dev, guard, ctx); setTimeout(() => sameOnce(dev, ctx), 0); newButKnown(dev, guard.held, data.clients, ctx);
     await step('names', () => whoseNow(dev, (mac, name) => nameClient(dev, mac, name)));
+    await step('names', () => nintendoOnce(dev));
     dev.state.log = eeroData().log.slice(0, 120); dev.state.whose = eeroData().whose || null; dev.state.whoseSaid = eeroData().whoseSaid || null;
     eeroData().cache = { log: dev.state.log, network: dev.state.network, net: dev.state.net, clients: dev.state.clients, profiles: dev.state.profiles, showProfiles: dev.state.showProfiles, syncedAt: dev.state.syncedAt };
     store.save();
