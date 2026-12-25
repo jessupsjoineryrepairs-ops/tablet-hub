@@ -1914,7 +1914,7 @@
       // It wasn't her name after all: she goes back to sleep, unless the live voice heard it too (then false: she stays).
       onFalseWake: function () {
         if (window.NovaLive && NovaLive.active()) { if (NovaLive.named()) return false; NovaLive.end(); }
-        pill(null);
+        wokeBack(); pill(null);
       },
       onCommand: function (t) { wokeHeard(t); return voiceCommand(t); },
       onNothing: function () { pill(null); speak('Sorry, I couldn\'t make that out. Say hey ' + wakeName() + ' and try again.'); },
@@ -1961,14 +1961,53 @@
   function wokeNow() {
     var from = Date.now() - 14 * 86400000;
     wokeList = wokeList.filter(function (w) { return w.at > from; }).slice(-79);
-    wokeList.push({ at: Date.now(), said: '' }); wokeSave();
+    var st = window.HubVoice ? HubVoice.status() : {};
+    wokeList.push({ at: Date.now(), said: '', why: String(st.wakeInfo || '').slice(0, 90) }); wokeSave();
   }
+  function wokeBack() { var w = wokeList[wokeList.length - 1]; if (w && !w.said && Date.now() - w.at < 6000) { w.back = 1; wokeSave(); } }
   function wokeHeard(t) { var w = wokeList[wokeList.length - 1]; if (w && !w.said && Date.now() - w.at < 60000 && String(t || '').trim()) { w.said = String(t).trim().slice(0, 120); wokeSave(); } }
+  // Say her name five times, and see how well her own ear hears this voice, in this spot. Nothing wakes her meanwhile.
+  function earTryOpen() {
+    var N = wakeName(), got = [], missed = 0, over = false, el = document.createElement('div'); el.id = 'earTry'; el.className = 'netinfo-bg';
+    var old = $('earTry'); if (old) old.remove();
+    var end = function () { over = true; HubVoice.earTry(null); clearTimeout(el.t); };
+    var close = function () { end(); el.remove(); };
+    var idle = function () { clearTimeout(el.t); el.t = setTimeout(close, 90000); };
+    var draw = function (said) {
+      var sure = got.filter(function (g) { return g.k === 2; }).length, n = got.length, done = n >= 5 || missed >= 7, times = missed === 1 ? 'once' : missed + ' times', h = '';
+      for (var i = 0; i < 5; i++) h += '<i class="' + (got[i] ? 'k' + got[i].k : i === n && !done ? 'now' : '') + '">' + (got[i] ? '<svg viewBox="0 0 24 24"><path d="M9.6 17.6 4.2 12.2l1.7-1.7 3.7 3.7 8.5-8.5 1.7 1.7z"/></svg>' : i + 1) + '</i>';
+      var line = !done ? said || 'Stand where you usually are. Say it, wait for the tick, then say it again.'
+        : n < 5 ? 'She missed you ' + times + ' (a TV or other talk counts too). Come a little closer and try again, or choose Very sensitive.'
+        : sure === 5 && !missed ? 'She heard you all five times, straight away. She knows your voice.'
+        : sure + ' of 5 straight away' + (n - sure ? ', and ' + (n - sure) + ' where she would check online first (about half a second longer)' : '') + (missed ? '. She missed you ' + times + ' (a TV or other talk counts too)' : '') + '.' + (missed > 1 || sure < 3 ? ' If you\'d like her to be quicker to answer, choose Very sensitive.' : '');
+      el.innerHTML = '<div class="netinfo ear-try"><h3>' + (done ? 'How well she hears you' : 'Say "Hey ' + esc(N) + '" five times') + '</h3><div class="ear-dots">' + h + '</div><div class="ear-says">' + line + '</div>' +
+        (n || missed ? '<div class="muted small">How sure she was: ' + got.map(function (g) { return g.s.toFixed(1); }).concat(missed ? ['missed ' + missed] : []).join(' · ') + '</div>' : '') +
+        '<div class="row"><button class="btn" data-ear-close>Close</button>' + (done ? '<button class="btn primary" data-ear-again>Again</button>' : '') + '</div></div>';
+      if (done) end();
+    };
+    var go = function () {
+      got = []; missed = 0; over = false;
+      if (!HubVoice.earTry(function (k, s) {
+        if (over) return;
+        idle();
+        if (s === null) { missed++; return draw('I heard something, but not "Hey ' + esc(N) + '". Say it once more.'); }
+        if (!k) { missed++; return draw('That was hard to hear. Say it once more, a little clearer.'); }
+        got.push({ k: k, s: s }); draw(k === 2 ? 'Got it!' + (got.length < 5 ? ' Again…' : '') : 'Heard you, but not completely sure. Again…');
+      })) { toast('She isn\'t listening right now. Try again in a few seconds.', true); return false; }
+      idle(); draw(''); return true;
+    };
+    el.addEventListener('click', function (e) { if (e.target === el || e.target.closest('[data-ear-close]')) return close(); if (e.target.closest('[data-ear-again]')) go(); });
+    if (go()) document.body.appendChild(el);
+  }
+  function earTryHtml() {
+    if (!isWall() || !(window.HubVoice && HubVoice.earTry && HubVoice.diag().ear)) return '';
+    return '<h3>Does she know your voice?</h3><div class="sub">Say "Hey ' + esc(wakeName()) + '" five times and see how well she hears each one.</div><div class="row"><button class="btn primary" data-ear-try>Try it</button></div>';
+  }
   function wokeHtml() {
     if (!isWall()) return '';
     var none = wokeList.filter(function (w) { return !w.said && Date.now() - w.at > 60000; }).length;
     return '<div class="small" id="wokeLog" style="margin-top:10px"><b>False alarms</b><div class="muted">' + (!wokeList.length ? 'She hasn\'t woken since this list began.' : 'Woke ' + wokeList.length + (wokeList.length === 1 ? ' time' : ' times') + ' in the last two weeks, ' + (none || 'none') + ' with nothing said to her. If something below wasn\'t meant for her, that was a false alarm too.') + '</div>' +
-      wokeList.slice(-12).reverse().map(function (w) { var d = new Date(w.at); return '<div class="muted">' + d.toDateString().slice(0, 10) + ' ' + esc(hm(d)) + ' · ' + (w.said ? '"' + esc(w.said) + '"' : '<span class="warn">nothing said</span>') + '</div>'; }).join('') + '</div>';
+      wokeList.slice(-12).reverse().map(function (w) { var d = new Date(w.at); return '<div class="muted">' + d.toDateString().slice(0, 10) + ' ' + esc(hm(d)) + ' · ' + (w.said ? '"' + esc(w.said) + '"' : '<span class="warn">' + (w.back ? 'went back to sleep by herself' : 'nothing said') + '</span>') + (w.why ? ' <span class="woke-why">' + esc(w.why) + '</span>' : '') + '</div>'; }).join('') + '</div>';
   }
   function voiceLogHtml() {
     var log = isWall() && window.HubVoice && HubVoice.diag ? HubVoice.diag().log : [], from = -1, i;
@@ -5567,6 +5606,7 @@
       toast('Talk now, for five seconds…');
       return HubVoice.micTest(5).then(function (r) { toast(r.share < 0.9 ? 'Only ' + Math.round(r.share * 100) + '% of the sound arrived. Playing it back…' : 'Playing back what Nova heard…'); }, function (er) { toast(er.message, true); });
     }
+    if (e.target.closest('[data-ear-try]')) return earTryOpen();
     if (e.target.closest('[data-mic-next]')) { toast('Microphone setting ' + HubVoice.nextMic() + ' of ' + HubVoice.mics + '. Give it five seconds, then tap Test.'); $('vStatus').innerHTML = voiceStatusHtml(); return; }
     if (e.target.closest('[data-voice-hear]') && !(window.HubVoice && HubVoice.playLast && HubVoice.playLast())) toast('Nothing recorded yet. Say "Hey ' + wakeName() + '" and a request first.');
   });
@@ -5812,7 +5852,7 @@
         '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Light the screen up when spoken to</label>' +
         '<label class="check-inline"><input id="aiLive" type="checkbox"' + (AI.liveVoice !== false ? ' checked' : '') + '> Natural conversation (you can interrupt)</label>' +
         '<label style="margin-top:14px">Voice<select id="vVoice">' + [['Gemini voices (free)', [['gemini:Aoede', 'Aoede: breezy, bright woman'], ['gemini:Sulafat', 'Sulafat: warm woman'], ['gemini:Leda', 'Leda: youthful woman'], ['gemini:Zephyr', 'Zephyr: bright, lively'], ['gemini:Puck', 'Puck: upbeat man'], ['gemini:Charon', 'Charon: calm, informative man'], ['gemini:Kore', 'Kore: firm woman']]], ['Deepgram voices (needs the cloud speech key)', [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']]]].map(function (g) { return '<optgroup label="' + g[0] + '">' + g[1].map(function (o) { return '<option value="' + o[0] + '"' + ((V.ttsVoice || 'gemini:Aoede') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label><div class="row"><button class="btn" data-hear-voice>Hear this voice</button> <span id="vLast" class="muted small">' + (lastVoice ? 'Last spoken by: ' + esc(lastVoice) : '') + '</span></div>';
-      h += '<h3>How easily it wakes</h3>' + '<div class="sens-row">' + [[1, 'Careful', 'fewest false wakes'], [2, 'Balanced', ''], [3, 'Very sensitive', 'hears you from further away']].map(function (o) { return '<button class="sens-btn' + ((V.wakeSensitivity || 2) === o[0] ? ' sel' : '') + '" data-sens="' + o[0] + '"><b>' + o[1] + '</b><small>' + o[2] + '</small></button>'; }).join('') + '</div><div class="muted small">Wakes when nobody called? Choose Careful. Misses you? Choose Very sensitive.</div>';
+      h += '<h3>How easily it wakes</h3>' + '<div class="sens-row">' + [[1, 'Careful', 'fewest false wakes'], [2, 'Balanced', ''], [3, 'Very sensitive', 'hears you from further away']].map(function (o) { return '<button class="sens-btn' + ((V.wakeSensitivity || 2) === o[0] ? ' sel' : '') + '" data-sens="' + o[0] + '"><b>' + o[1] + '</b><small>' + o[2] + '</small></button>'; }).join('') + '</div><div class="muted small">Wakes when nobody called? Choose Careful. Misses you? Choose Very sensitive.</div>' + earTryHtml();
       h += '<h3>False alarms and microphone</h3><div id="vStatus" class="small">' + voiceStatusHtml() + '</div>';
       var aliases = V.aliases || [];
       var targets = visibleDevices().filter(function (d) { return d.kind !== 'camera' && d.kind !== 'bridge'; }).map(function (d) { return ['device:' + d.id, d.name]; })

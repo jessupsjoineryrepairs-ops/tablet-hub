@@ -254,12 +254,13 @@ class Voice extends EventEmitter {
   }
 
   // Cloud speech (Deepgram): turns a short recording of a command (16-bit mono PCM) into text.
-  async transcribe(pcm, rate) {
+  // plain: just what it hears, without being told which words to listen for (they make it hear "Nova" where nobody said it).
+  async transcribe(pcm, rate, plain) {
     const key = settings().deepgramKey;
     if (!key) throw new Error('No Deepgram key saved');
     rate = Math.round(Number(rate)) || 16000;
-    const terms = this._listenTerms();
-    const url = DEEPGRAM() + '/v1/listen?model=nova-2&language=en&punctuate=false&smart_format=false&encoding=linear16&channels=1&sample_rate=' + rate + '&' + terms;
+    const terms = plain ? '' : '&' + this._listenTerms();
+    const url = DEEPGRAM() + '/v1/listen?model=nova-2&language=en&punctuate=false&smart_format=false&encoding=linear16&channels=1&sample_rate=' + rate + terms;
     const ask = () => require('./net').request('POST', url, { body: pcm, timeout: 8000, agent: dgAgent(), headers: { Authorization: 'Token ' + key, 'Content-Type': 'application/octet-stream' } });
     this._warmAt = Date.now();
     const r = await ask().catch((e) => { if (/ECONNRESET|EPIPE|hang up/i.test((e.code || '') + e.message)) return ask(); throw e; }); // the open line had just been closed at the other end
