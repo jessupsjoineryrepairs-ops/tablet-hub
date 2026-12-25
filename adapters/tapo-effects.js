@@ -56,6 +56,7 @@ const EFFECTS = {
   heartbeat: seq('Heartbeat', [[350, 100, 100], [350, 100, 10]], { spread: 10, transition: 400 }),
 };
 
+const since = (day, all) => { for (const k of Object.keys(all)) all[k].since = day; return all; }; // the Lab shows them as new for a while
 // The newer ones are made with the movements people build theirs with (public/effects.js), so the Lab can open them and change them.
 const lane = (mood, name, about, move, colors, speed, o) => {
   const mine = Object.assign({ for: 'strip', move, colors, speed }, o), r = E.along(mine);
@@ -81,6 +82,38 @@ Object.assign(EFFECTS, {
   neongrid: lane('Party', 'Neon Grid', 'Cyan and magenta sparks through the dark', 'laser', ['#0a28a0', '#00e6ff', '#ff00c8'], 5),
   bricks: lane('Party', 'Rainbow Blocks', 'Blocks of every colour marching by', 'blocks', ['#ff0000', '#ff8200', '#f0f000', '#00c83c', '#0064ff', '#8c00ff'], 5, { size: 2 }),
 });
+// 26 December 2026
+Object.assign(EFFECTS, since('2026-12-26', {
+  newyear: lane('New Year', 'New Year Gold', 'Rich gold in many shades, rippling along', 'shimmer', ['#ff9600', '#ff6400', '#ffb400'], 6),
+  firecracker: lane('New Year', 'Firecrackers', 'Bursts of sparks, then quiet, then more', 'cracker', ['#ff0028', '#ffc800', '#ff6400', '#00c8ff'], 7),
+  sparklers: lane('New Year', 'Sparklers', 'Burning ends shooting past, throwing golden sparks', 'comet', ['#ffaa1e', '#ff7800'], 7, { top: 'sparkle', topMuch: 4, topColor: '#ffc83c' }),
+  skyrocket: lane('New Year', 'Skyrockets', 'Bright heads with long tails in every colour', 'slopes', ['#ff0050', '#ffb400', '#00b4ff', '#8c32ff'], 8, { size: 4 }),
+  midnight: lane('New Year', 'Midnight Express', 'Blue, gold and violet wagons, rolling into the new year', 'train', ['#001ee6', '#ffaa14', '#5a14dc'], 6),
+  fizz: lane('New Year', 'Fizz', 'Gold and rose, bubbling along', 'rapids', ['#ff9600', '#ff3c64', '#ffb400'], 5),
+  lanternfest: lane('Calm', 'Lantern Festival', 'Soft red and orange lights floating past in the dark', 'lanterns', ['#ff4600', '#ffaa00', '#ff1e50'], 4),
+  silkroad: lane('Calm', 'Silk Road', 'Violet and blue in many shades, like silk in the light', 'shimmer', ['#7800ff', '#0050ff'], 3),
+  moonlight: lane('Calm', 'Moonlight on Water', 'Deep blues shimmering slowly', 'shimmer', ['#0032c8', '#0078ff', '#3c50ff'], 2, { size: 4 }),
+  hills: lane('Calm', 'Rolling Hills', 'Greens rising and falling, one behind the other', 'slopes', ['#00a03c', '#78c800', '#00b478'], 3, { size: 4 }),
+  sunsetstrip: lane('Calm', 'Sunset Strip', 'Orange, pink and violet, each sliding down to nothing', 'slopes', ['#ff3c00', '#ff9600', '#ff2878', '#8c28c8'], 3),
+  sandman: lane('Calm', 'Sandman', 'Dim ember colours creeping by. Good for falling asleep', 'slopes', ['#8c2800', '#6e0f00', '#8c3c00', '#5a0a14'], 1, { size: 5 }),
+  rapids: lane('Nature', 'White Water', 'Blue streaks rushing past, bright on top', 'rapids', ['#0028c8', '#0096ff', '#00dcc8'], 6),
+  starlitsea: lane('Nature', 'Starlit Sea', 'Dark blue water with bright stars shooting through', 'run', ['#0014a0', '#0050dc', '#0a28c8'], 3, { top: 'star', topMuch: 1, topColor: '#78c8ff' }),
+  riverbank: lane('Nature', 'Fireflies on the River', 'Green and blue flowing by, with little yellow lights', 'run', ['#00783c', '#00a08c', '#005ac8', '#00963c'], 3, { top: 'sparkle', topMuch: 3, topColor: '#d2ff00' }),
+  reef: lane('Nature', 'Coral Reef', 'Turquoise and coral patches drifting past', 'aurora', ['#00dcc8', '#ff5050', '#0096ff', '#ff8c3c'], 3),
+  beachtowel: lane('Lively', 'Beach Towel', 'Wide summer stripes, slowly moving along', 'blocks', ['#00c8dc', '#ffdc00', '#ff5046', '#0078ff'], 3, { size: 4 }),
+  halftime: lane('Lively', 'Half Time', 'Half red, half blue, turning round and round', 'halves', ['#ff0028', '#0046ff'], 6),
+  rainbowsnake: lane('Lively', 'Rainbow Snake', 'One long snake in every colour', 'snake', ['#ff0000', '#ff8200', '#ffdc00', '#00c83c', '#0064ff', '#8c00ff'], 6, { size: 5 }),
+  barberpole: lane('Lively', 'Barber Pole', 'Red and blue with thin white lines, winding along', 'rope', ['#ff0000', '#0046ff'], 5),
+  warpspeed: lane('Lively', 'Warp Speed', 'Blue and violet comets, very quick', 'comet', ['#00a0ff', '#7800ff', '#00e6ff'], 9),
+  allblacks: lane('Lively', 'All Blacks', 'Black and white, marching by', 'blocks', ['#ffffff', '#050508'], 4, { size: 4 }),
+  dancefloor: lane('Party', 'Dance Floor', 'Narrow stripes in party colours, fast', 'stripes', ['#ff0096', '#00e6ff', '#ffdc00', '#7800ff'], 8),
+  lasershow: lane('Party', 'Laser Show', 'Green and pink sparks shooting through violet', 'laser', ['#5000c8', '#00ff50', '#ff0096'], 8),
+  tinsel: lane('Christmas', 'Tinsel', 'Red and green with silver glittering between them', 'tinsel', ['#ff0000', '#00a01e'], 4),
+  candyrope: lane('Christmas', 'Candy Rope', 'Red and green stripes with a thin white line', 'rope', ['#ff0000', '#00a01e'], 4),
+  wrapping: lane('Christmas', 'Wrapping Paper', 'Red, green and gold, a third of the strip each', 'halves', ['#ff0000', '#00963c', '#ffaa00'], 4),
+  advent: lane('Christmas', 'Advent Candles', 'Warm lights floating slowly past', 'lanterns', ['#ff6e0a', '#ff9614'], 2),
+  elves: lane('Christmas', 'Elves in a Row', 'Red, green and gold, marching past one behind the other', 'snake', ['#ff0000', '#00b428', '#ffaa00'], 6, { size: 4 }),
+}));
 // What each of the older ones is for.
 const MOOD = {
   Calm: ['meeting', 'tide', 'mermaid', 'blossom', 'lavender', 'sunrise', 'breath', 'jelly', 'sunset', 'ripples', 'curtains'], Nature: ['peacock', 'river', 'koi', 'embers', 'firefly', 'aurora', 'ocean', 'fire', 'lightning', 'northern'],

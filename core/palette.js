@@ -54,7 +54,7 @@ function of(dev, state, tree) {
   const e = String((state && state.effect) || '');
   if (!e) return dev.adapter === 'twinkly' && state && !state.color ? ofTree(tree) : null; // a playlist has no effect name
   const hub = /^fx:([a-z]+)$/.exec(e);
-  if (hub) return hub[1] === 'tree' ? ofTree(tree) || HUB.christmas : HUB[hub[1]] || null;
+  if (hub) return hub[1] === 'tree' ? ofTree(tree) || HUB.christmas : HUB[hub[1]] || ((require('./fx').of(e) || {}).mine || {}).colors || null;
   if (myfx.is(e)) return myfx.get(e) ? myfx.colours(myfx.get(e)) : null;
   if (state.palette) return state.palette; // the light said so itself
   if (/^tapo:/.test(e) && tapo.EFFECTS[e.slice(5)]) return ofTapo(tapo.EFFECTS[e.slice(5)]);

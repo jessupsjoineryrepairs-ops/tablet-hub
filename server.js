@@ -56,7 +56,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'glow.js', 'lights.js', 'maker.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'maker.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -903,6 +903,7 @@ const server = http.createServer(async (req, res) => {
       const dev = registry.get(u.searchParams.get('device') || '');
       return dev && dev.kind === 'light' ? send(res, 200, Object.assign({ ok: true }, require('./core/lab').of(dev, registry.publicView(dev).state || {}, registry.tree))) : send(res, 404, { ok: false, error: 'Not found' });
     }
+    if (p === '/api/effects/themes' && req.method === 'GET') return send(res, 200, Object.assign({ ok: true }, require('./core/themes').of(registry)));
     if (p === '/api/effects/film' && req.method === 'GET') {
       const dev = registry.get(u.searchParams.get('device') || ''), f = dev && dev.kind === 'light' && require('./core/film').of(dev, { effect: u.searchParams.get('id') || '' }, registry.tree);
       return f && f.films ? send(res, 200, { ok: true, films: f.films }) : send(res, 404, { ok: false, error: 'Not found' });

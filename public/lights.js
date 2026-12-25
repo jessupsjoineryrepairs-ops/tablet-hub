@@ -3,7 +3,10 @@
 (function () {
   'use strict';
   var U = window.HubUI, E = window.HubEffects, G = window.HubGlow, $ = U.$, esc = U.esc, state = U.state;
-  var MOODS = ['Calm', 'Nature', 'Lively', 'Party', 'Christmas'];
+  var MOODS = ['Calm', 'Nature', 'Lively', 'Party', 'Christmas', 'New Year'];
+  // What time of the year it is: those come first then. (Outside their time, "Surprise me" leaves them out.)
+  function season() { var d = new Date(), m = d.getMonth(), day = d.getDate(); return (m === 11 && day > 25) || (m === 0 && day < 3) ? ['New Year', 'Christmas'] : m === 11 ? ['Christmas', 'New Year'] : []; }
+  function moods() { var s = season(); return s.concat(MOODS.filter(function (x) { return s.indexOf(x) < 0; })); }
   var ICON = {
     rings: '<svg viewBox="0 0 24 24"><path d="M12 2l5 2.9v5.7L12 13.5 7 10.6V4.9z"/><path d="M6.5 12.4l4.7 2.7v5.4L6.5 23.2 1.8 20.5v-5.4z" opacity=".65"/><path d="M17.5 12.4l4.7 2.7v5.4l-4.7 2.7-4.7-2.7v-5.4z" opacity=".4"/></svg>',
     row: '<svg viewBox="0 0 24 24"><path d="M1 19L7 8l6 11z"/><path d="M8.6 7h11.6l-5.8 10.6z" opacity=".55"/></svg>',
@@ -13,13 +16,14 @@
     heart: '<svg viewBox="0 0 24 24"><path d="M12 20.5C5.5 15.7 3 12.6 3 9a4.7 4.7 0 0 1 9-2 4.7 4.7 0 0 1 9 2c0 3.6-2.5 6.7-9 11.5z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>',
     power: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v8"/><path d="M6.8 6.8a7.4 7.4 0 1 0 10.4 0"/></svg>',
     pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 20l1-4.5L16.5 4a2 2 0 0 1 3 0l.5.5a2 2 0 0 1 0 3L8.5 19z"/></svg>',
-    brush: '<svg viewBox="0 0 24 24"><path d="M20.7 3.3a2 2 0 0 0-2.8 0L9 12.200l2.8 2.8 8.9-8.900a2 2 0 0 0 0-2.800z"/><path d="M7.7 13.600c-2.2 0-3.4 1.5-3.6 3.4-.1 1.3-.8 2-1.9 2.500C4 21.6 10.7 21.7 11 16.900z" opacity=".6"/></svg>',
-    undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 4.500L4 9l4.5 4.5"/><path d="M4 9h9.500a5.5 5.5 0 0 1 0 11H9"/></svg>',
-    redo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 4.500L20 9l-4.5 4.5"/><path d="M20 9h-9.500a5.5 5.5 0 0 0 0 11H15"/></svg>',
-    bin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 7V4.500h5V7M6.5 7l.8 12.500h9.400L17.5 7M10 11v5M14 11v5"/></svg>',
-    shuffle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3.500c5 0 5 10 10 10H20l-2.5-2.500M20 17l-2.5 2.5"/><path d="M3 17h3.500c1.6 0 2.7-1 3.6-2.300M12.9 9.300C13.8 8 14.9 7 16.5 7H20l-2.5-2.500M20 7l-2.5 2.5"/></svg>',
+    brush: '<svg viewBox="0 0 24 24"><path d="M20.7 3.3a2 2 0 0 0-2.8 0L9 12.2l2.8 2.8 8.9-8.9a2 2 0 0 0 0-2.8z"/><path d="M7.7 13.6c-2.2 0-3.4 1.5-3.6 3.4-.1 1.3-.8 2-1.9 2.5C4 21.6 10.7 21.7 11 16.9z" opacity=".6"/></svg>',
+    undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 4.5L4 9l4.5 4.5"/><path d="M4 9h9.5a5.5 5.5 0 0 1 0 11H9"/></svg>',
+    redo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 4.5L20 9l-4.5 4.5"/><path d="M20 9h-9.5a5.5 5.5 0 0 0 0 11H15"/></svg>',
+    bin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l.8 12.5h9.4L17.5 7M10 11v5M14 11v5"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    shuffle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3.5c5 0 5 10 10 10H20l-2.5-2.5M20 17l-2.5 2.5"/><path d="M3 17h3.5c1.6 0 2.7-1 3.6-2.3M12.9 9.3C13.8 8 14.9 7 16.5 7H20l-2.5-2.5M20 7l-2.5 2.5"/></svg>',
     photo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="3.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-4.5 3 2.5 4-4 4.5 4.5"/></svg>',
-    play: '<svg viewBox="0 0 24 24"><path d="M8 5.200v13.600a1 1 0 0 0 1.5.9l11-6.800a1 1 0 0 0 0-1.800l-11-6.800a1 1 0 0 0-1.5.9z"/></svg>', stop: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>',
+    play: '<svg viewBox="0 0 24 24"><path d="M8 5.2v13.6a1 1 0 0 0 1.5.9l11-6.8a1 1 0 0 0 0-1.8l-11-6.8a1 1 0 0 0-1.5.9z"/></svg>', stop: '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2.5"/></svg>',
     turn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h13l-3.5-3.5"/><path d="M20 16H7l3.5 3.5"/></svg>'
   };
   var S = { maker: null }; // shared with maker.js; maker: the effect being made
@@ -112,16 +116,16 @@
     L.box.addEventListener('scroll', function (e) { if (L && /lx-(grid|main)/.test(e.target.className)) { L.top = e.target.scrollTop; L.box.classList.toggle('deep', L.top > 330); } }, true); // (on a phone all of it scrolls)
   }
   function groups() {
-    var by = function (f) { return L.list.filter(f); }, kind = L.tab.kind, xmas = new Date().getMonth() === 11, moods = xmas ? ['Christmas'].concat(MOODS.slice(0, 4)) : MOODS;
-    return [['Favourites', by(function (x) { return L.loved.indexOf(x.id) >= 0; })], ['Yours', by(function (x) { return x.by === 'me'; })]].concat(moods.map(function (m) { return [m, by(function (x) { return x.mood === m; })]; }),
-      [[kind === 'panels' ? 'Nanoleaf\'s own' : L.tab.key === 'strips' ? 'Tapo\'s own' : 'Built in', by(function (x) { return x.by === 'own'; })], ['Simple', by(function (x) { return x.by === 'simple'; })]]).filter(function (g) { return g[1].length || g[0] === 'Yours'; });
+    var by = function (f) { return L.list.filter(f); }, kind = L.tab.kind, lamp = L.tab.key === 'others'; // (a lamp has only those that show one colour at a time)
+    return [['New', by(function (x) { return x.fresh; })], ['Favourites', by(function (x) { return L.loved.indexOf(x.id) >= 0; })], ['Yours', by(function (x) { return x.by === 'me'; })]].concat(moods().map(function (m) { return [m, by(function (x) { return x.mood === m && (lamp || x.by !== 'simple'); })]; }),
+      [[kind === 'panels' ? 'Nanoleaf\'s own' : L.tab.key === 'strips' ? 'Tapo\'s own' : 'Built in', by(function (x) { return x.by === 'own'; })], ['All at once', by(function (x) { return x.by === 'simple' && !(lamp && x.mood); })]]).filter(function (g) { return g[1].length || g[0] === 'Yours'; });
   }
   function grid() {
     var gs = groups(), box = L.box.querySelector('.lx-grid'), chips = L.box.querySelector('.lx-chips'); L.cards = [];
     if (L.filter !== 'All' && !gs.some(function (g) { return g[0] === L.filter; })) L.filter = 'All';
     chips.innerHTML = ['All'].concat(gs.map(function (g) { return g[0]; })).map(function (n) { return '<button data-lx="filter" data-v="' + esc(n) + '" class="' + (n === L.filter ? 'sel' : '') + '">' + (n === 'Favourites' ? '♥ ' : '') + esc(n) + '</button>'; }).join('');
     var card = function (x) { return '<button class="lx-card" data-lx="play" data-v="' + esc(x.id) + '"><canvas></canvas><b>' + esc(x.name) + '</b></button>'; }, make = '<button class="lx-card new" data-lx="new"><i>+</i><b>Make your own</b></button>';
-    var show = L.filter === 'All' ? gs.filter(function (g) { return g[0] !== 'Favourites'; }) : gs.filter(function (g) { return g[0] === L.filter; });
+    var show = L.filter === 'All' ? gs.filter(function (g) { return g[0] !== 'Favourites' && g[0] !== 'New'; }) : gs.filter(function (g) { return g[0] === L.filter; });
     box.innerHTML = (L.said ? '<p class="lx-wait">' + esc(L.said) + '</p>' : '') + (L.list.length ? show.map(function (g) { return '<h4>' + esc(g[0]) + '</h4>' + (g[0] === 'Yours' ? make : '') + g[1].map(card).join(''); }).join('') : '');
     [].forEach.call(box.querySelectorAll('.lx-card[data-v]'), function (b) { var x = find(b.getAttribute('data-v')); L.cards.push({ el: b.querySelector('canvas'), x: x, see: false }); });
     watch(L, meet); L.sig = null; box.scrollTop = L.top; L.box.querySelector('.lx-main').scrollTop = L.top; run();
@@ -161,7 +165,7 @@
       '<p>' + esc(x ? x.about || (x.like && (E.moveOf(x.like) || {}).about) || 'Tap another to change it.' : 'Tap one of the pictures to play it.') + '</p>' +
       '<label class="lx-bri"><span>Brightness</span><input type="range" min="1" max="100" value="' + (c.bri || 100) + '" style="--p:' + (c.bri || 100) + '%" data-lx-bri></label>' +
       (many ? '<div class="lx-on"><span>Play on</span>' + L.tab.ids.map(function (k) { return '<button data-lx="on" data-v="' + esc(k) + '" class="' + (L.on.indexOf(k) >= 0 ? 'sel' : '') + '"' + (dev(k).online ? '' : ' disabled') + '>' + esc(dev(k).name) + '</button>'; }).join('') + '</div>' : '') +
-      '<div class="lx-acts">' + (x && x.like ? '<button class="btn" data-lx="edit">' + ICON.pen + (x.by === 'me' ? 'Change it' : 'Make my own version') + '</button>' : '') + '<button class="btn" data-lx="dice">' + ICON.dice + 'Surprise me</button></div>';
+      '<div class="lx-acts">' + (x && x.like ? '<button class="btn" data-lx="edit">' + ICON.pen + 'Change it</button>' : '') + '<button class="btn" data-lx="dice">' + ICON.dice + 'Surprise me</button><button class="btn primary" data-lx="new">' + ICON.plus + 'Make your own</button></div>';
   }
   function play(x) {
     var ids = L.on.filter(function (k) { var l = (dev(k).state || {}).effects; return dev(k).online && (!l || l.some(function (e) { return e.id === x.id; })); }), ask;
@@ -180,7 +184,7 @@
     if (a === 'tab') { if (v !== L.tab.key) { pref('tab', v); close(); L = null; lab(); } return; }
     if (a === 'filter') { L.filter = v; L.top = 0; return grid(); }
     if (a === 'play') return (x = find(v)) && play(x);
-    if (a === 'dice') { var from = L.list.filter(function (y) { return y.id !== current().id && (L.filter === 'All' ? y.by !== 'simple' && (y.mood !== 'Christmas' || new Date().getMonth() === 11) : L.cards.some(function (c) { return c.x === y; })); }); return from.length ? play(from[Math.floor(Math.random() * from.length)]) : undefined; }
+    if (a === 'dice') { var from = L.list.filter(function (y) { return y.id !== current().id && (L.filter === 'All' ? (y.by !== 'simple' || L.tab.key === 'others') && (!/Christ|New Y/.test(y.mood) || season().indexOf(y.mood) >= 0) : L.cards.some(function (c) { return c.x === y; })); }); return from.length ? play(from[Math.floor(Math.random() * from.length)]) : undefined; }
     if (a === 'power') { L.want = null; var on = !(d.state || {}).on; return (L.on.length ? L.on : [first()]).forEach(function (k) { U.act(k, 'power', on).catch(function () {}); }); }
     if (a === 'on') { i = L.on.indexOf(v); var was = first(); if (i < 0) L.on.push(v); else L.on.splice(i, 1); L.want = null; L.sig = null; pref('on', L.on); return L.tab.key === 'others' && first() !== was ? load() : undefined; } // (each brand has its own list)
     if (a === 'love') { x = find(current().id); if (!x) return; var me = L; return U.api('POST', '/api/effects/love', { id: x.id, on: L.loved.indexOf(x.id) < 0 }).then(function (r) { if (L !== me) return; me.loved = r.loved; grid(); }, function (e) { U.toast(e.message, true); }); }

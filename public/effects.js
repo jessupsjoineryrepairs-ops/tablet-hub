@@ -131,6 +131,9 @@
     Object.keys(FEEL[k]).forEach(function (f) { if ((' ' + FEEL[k][f] + ' ').indexOf(' ' + m.id + ' ') >= 0) m.feel = f; }); m.feel = m.feel || m.group || 'calm';
     if (k === 'panels' && MELTS.indexOf(' ' + m.id + ' ') >= 0) m.melts = true;
   }); });
+  // More movements, each in one piece (moves.js). near: what a light of one colour does instead, when it's one for panels or along a strip.
+  var MORE = { panels: {}, strip: {} };
+  function add(kind, m, make) { m.feel = m.feel || m.group || 'calm'; if (m.near) NEAREST[m.id] = NEAREST[m.id] || m.near; MOVES[kind].push(m); MORE[kind][m.id] = make; }
   // What can lie on top. on: for panels, for what runs along a strip, for a whole strip or a lamp. plain: it only makes the light brighter and darker.
   var TOPS = [
     { id: 'sparkle', name: 'Sparkles', about: 'Little flashes here and there', on: 'panels along whole' },
@@ -373,7 +376,7 @@
       }
       return { n: 1, dt: 1, at: function (p) { return of(p.id); } };
     }
-    var more = shape2(move, { cs: cs, list: list, N: N, dir: dir, secs: secs, big: big, base: base, rest: rest, pal: pal, soft: soft, step: step, cog: cog });
+    var o = { cs: cs, list: list, N: N, dir: dir, secs: secs, big: big, base: base, rest: rest, pal: pal, soft: soft, step: step, cog: cog, crisp: !!e.crisp }, more = MORE.panels[move] ? MORE.panels[move](o, all || []) : shape2(move, o);
     if (more) return more;
     return { n: N * Q, dt: secs / Q, at: function (p, s) { return pal(s / Q); } }; // melt
   }
@@ -553,6 +556,7 @@
       return { list: list, step: ms(secs / 5), wide: 1, back: !!e.back };
     }
     if (e.move === 'bands') return { list: cs, step: 0, wide: 1, back: false, still: true };
+    if (MORE.strip[e.move]) { k = MORE.strip[e.move]({ cs: cs, secs: secs, big: big }); return { list: k.list, step: ms(k.step), wide: k.wide || 1, back: !!e.back }; }
     if (e.move === 'run') { if (cs.length < 2) cs.push(dim(cs[0], 0.12)); while (list.length < 4) list = list.concat(cs);
       // The strip melts them itself, and halfway between two that are far apart is a pale cream: there it gets a strong colour in between.
       if (list.length <= 8 && list.some(function (c, i) { var d = list[(i + 1) % list.length]; return hue(c) !== null && hue(d) !== null && far(c, d); })) return { list: list.reduce(function (l, c, i) { return l.concat([c, melt(c, list[(i + 1) % list.length], 0.5)]); }, []), step: ms(secs / 4), wide: Math.max(1, Math.round(size(5) / 2)), back: !!e.back };
@@ -612,6 +616,7 @@
     var look = function (i, v) { return { c: cs[i], v: v * Math.max(5, Math.min(100, (e.bright || [])[i] || 100)) }; };
     var out = function (x) { var top = Math.max(x.c[0], x.c[1], x.c[2]); return top < 3 ? { color: '#ffffff', level: 1 } : { color: hex(dim(x.c, 255 / top)), level: Math.max(1, Math.min(100, Math.round(x.v * top / 255))) }; };
     var beats = function (each, list) { return { every: ms(each), at: function (t, n) { n = n || 0; return out(look(Math.floor(n / list.length) % N, list[n % list.length])); } }; };
+    if (MORE.strip[move]) return (function (x) { return { every: ms(x.every), at: function (t, n) { var c = x.at(n || 0, t); return out(look(c[0], c[1])); } }; })(MORE.strip[move]({ cs: cs, secs: secs }));
     if (move === 'jump') return N < 2 ? beats(secs, [1, 0.15]) : beats(secs, [1]);
     if (move === 'flash') return beats(secs / 3, [1, 0.45, 0.16, 0.05]);
     if (move === 'heart') return beats(secs / 3, [1, 0.3, 1, 0.12, 0.06, 0.06]);
@@ -638,6 +643,6 @@
       return out(far(a.c, b.c) ? (f < 0.5 ? a : b) : { c: melt(a.c, b.c, f), v: a.v + (b.v - a.v) * f });
     } };
   }
-  root.HubEffects = { MOVES: MOVES, MAX: MAX, PARTS: PARTS, SHOTS: SHOTS, topsFor: topsFor, topOf: topOf, dim: dim, moveOf: moveOf, movesFor: movesFor, plan: plan, along: along, strand: strand, steps: steps, colour: colour, frames: frames, single: single, rgb: rgb, hex: hex, mix: mix };
-  if (typeof module !== 'undefined' && module.exports) module.exports = root.HubEffects;
+  root.HubEffects = { add: add, help: { dim: dim, melt: melt, mod: mod, dice: dice, clamp: clamp, swing: swing, bell: bell, ramp: ramp, sum: sum }, MOVES: MOVES, MAX: MAX, PARTS: PARTS, SHOTS: SHOTS, topsFor: topsFor, topOf: topOf, dim: dim, moveOf: moveOf, movesFor: movesFor, plan: plan, along: along, strand: strand, steps: steps, colour: colour, frames: frames, single: single, rgb: rgb, hex: hex, mix: mix };
+  if (typeof module !== 'undefined' && module.exports) { module.exports = root.HubEffects; require('./moves.js')(root.HubEffects); } // (a browser loads moves.js after this one)
 })(typeof window !== 'undefined' ? window : {});
