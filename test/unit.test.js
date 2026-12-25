@@ -459,6 +459,19 @@ test('more live cameras on a tablet with more memory', () => {
   assert.strictEqual(maxStreams(5600), 8);
 });
 
+test('internet page: a phone that has only just left the Wi-Fi is asleep or out, not "offline"', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  const code = src.slice(src.indexOf('  // A phone or tablet nobody is using often drops off'), src.indexOf('  function netClientHtml(c)'));
+  const { netOn, offSays } = new Function('isBlocked', 'ICONS', 'esc', code + 'return { netOn: netOn, offSays: offSays };')((c) => !!c.paused, { internet: 'M0 0' }, String);
+  const ago = (m) => new Date(Date.now() - m * 60000).toISOString(), sign = (c) => /class="non (\w+)"/.exec(netOn(c))[1];
+  for (const type of ['phone', 'tablet']) {
+    const c = { type, connected: false, lastSeen: ago(22) };
+    assert.strictEqual(sign(c), 'zz'); assert.match(offSays(c), /^Asleep or out since \d+:\d\d/); assert.strictEqual(sign({ ...c, connected: true }), 'on'); assert.strictEqual(sign({ ...c, paused: true }), 'no', 'blocked is what counts');
+    const long = { ...c, lastSeen: ago(200) }; assert.strictEqual(sign(long), 'off'); assert.match(offSays(long), /^Offline · last seen /);
+  }
+  for (const c of [{ type: 'tv', lastSeen: ago(5) }, { type: 'computer', lastSeen: ago(5) }, { type: 'phone', lastSeen: ago(5), away: true }, { type: 'phone' }]) { assert.strictEqual(sign(c), 'off'); assert.match(offSays(c), /^Offline/); }
+});
+
 test('slideshow: all albums mixed, every photo once before any repeats, also after a restart', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'public', 'app.js'), 'utf8');
   const code = src.slice(src.indexOf('  function albumOf(u)'), src.indexOf('  // A still photo behind every page except Home'));
