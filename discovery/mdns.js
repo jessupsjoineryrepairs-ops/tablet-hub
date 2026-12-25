@@ -66,23 +66,28 @@ function assemble(records, services) {
   return out;
 }
 
-// What the device at this address calls itself ("Annas-iPhone"); '' when it answers without a name, null when nothing answers. It is asked directly, so an answer
-// also says that it is there right now.
-function whoAt(ip, wait = 1200) {
+// One question, asked directly at that address. read: what its answers say; null when nothing answers.
+function askAt(ip, type, name, read, wait) {
   return new Promise((resolve) => {
-    const s = dgram.createSocket({ type: 'udp4', reuseAddr: true }), name = ip.split('.').reverse().join('.') + '.in-addr.arpa', timers = [];
+    const s = dgram.createSocket({ type: 'udp4', reuseAddr: true }), timers = [];
     const end = (v) => { timers.forEach(clearTimeout); try { s.close(); } catch (e) {} resolve(v); };
-    s.on('message', (msg, from) => {
-      if (from.address !== ip) return;
-      let r = null; try { r = (packet.decode(msg).answers || []).find((x) => x.type === 'PTR' && String(x.name).toLowerCase() === name); } catch (e) { return; }
-      end(r ? String(r.data).replace(/\.local\.?$/i, '').slice(0, 60) : '');
-    });
+    s.on('message', (msg, from) => { if (from.address !== ip) return; let p; try { p = packet.decode(msg); } catch (e) { return; } end(read([].concat(p.answers || [], p.additionals || []))); });
     s.on('error', () => end(null));
     s.bind(0, () => {
-      const q = packet.encode({ type: 'query', id: 0, questions: [{ type: 'PTR', name, class: 'IN' }] }), port = Number(process.env.HUB_MDNS_PORT || 5353), ask = () => { try { s.send(q, port, ip, () => {}); } catch (e) { end(null); } };
+      const q = packet.encode({ type: 'query', id: 0, questions: [{ type, name, class: 'IN' }] }), port = Number(process.env.HUB_MDNS_PORT || 5353), ask = () => { try { s.send(q, port, ip, () => {}); } catch (e) { end(null); } };
       ask(); timers.push(setTimeout(ask, wait / 3), setTimeout(() => end(null), wait));
     });
   });
+}
+// What the device at this address calls itself ("Annas-iPhone"); '' when it answers without a name, null when nothing answers. It is asked directly, so an answer
+// also says that it is there right now.
+function whoAt(ip, wait = 1200) {
+  const name = ip.split('.').reverse().join('.') + '.in-addr.arpa';
+  return askAt(ip, 'PTR', name, (l) => { const r = l.find((x) => x.type === 'PTR' && String(x.name).toLowerCase() === name); return r ? String(r.data).replace(/\.local\.?$/i, '').slice(0, 60) : ''; }, wait);
+}
+// The addresses it made up for itself (IPv6, fe80…), or null when nothing answers. name: what it calls itself. One that is mostly zeros could be anybody's.
+function ownAt(ip, name, wait = 900) {
+  return askAt(ip, 'AAAA', name + '.local', (l) => l.filter((x) => x.type === 'AAAA' && /^fe[89ab]/i.test(x.data) && String(x.data).split(':').filter((y) => /[1-9a-f]/i.test(y)).length > 3).map((x) => String(x.data).toLowerCase()), wait);
 }
 
 // Is anybody still at that IP address? true: it answers. false: nobody is there any more, so the tablet can't reach it at all. 'asleep': it says nothing, but somebody has
@@ -100,4 +105,4 @@ function stillAt(ip, free, wait = 9000) {
     return tells ? 'asleep' : null;
   });
 }
-module.exports = { query, whoAt, stillAt, _test: { assemble } };
+module.exports = { query, whoAt, ownAt, stillAt, _test: { assemble } };

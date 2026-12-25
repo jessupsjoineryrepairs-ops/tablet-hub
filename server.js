@@ -610,7 +610,7 @@ const server = http.createServer(async (req, res) => {
     const ruleLocked = (r) => !security.allowed(req) && (Array.isArray(r && r.do) ? r.do : []).some((st) => {
       if (!st) return false;
       const steps = st.type === 'scene' ? ((automation.scene(st.id) || {}).actions || []) : [{ deviceId: st.id, action: 'power', value: st.type === 'on' }];
-      return steps.some((x) => { const d = registry.get(x.deviceId); return !!d && (d.kind === 'internet' || (d.adapter === 'eero' && x.action === 'pauseClient')); });
+      return steps.some((x) => { const d = registry.get(x.deviceId); return !!d && (d.kind === 'internet' || d.adapter === 'eero'); });
     });
     const lockedAnswer = { ok: false, error: 'locked', locked: true, why: 'internet' };
     if (p === '/api/rules' && req.method === 'POST') { const body = await readBody(req); if (ruleLocked(body) || ruleLocked(rules.list().find((x) => x.id === body.id))) return send(res, 403, lockedAnswer); try { return send(res, 200, { ok: true, rule: rules.save(body), rules: rules.list() }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
@@ -957,7 +957,7 @@ const server = http.createServer(async (req, res) => {
         let sc = automation.list().scenes.find((x) => x.id === decodeURIComponent(m[1]));
         const off = m[2] === 'off' && sc ? automation.offScene(sc) : null;
         if (off) sc = off;
-        const netStep = sc && sc.actions.some((st) => security.internetLocked(registry.get(st.deviceId), st.action, st.value));
+        const netStep = sc && sc.actions.some((st) => security.stepLocked(registry.get(st.deviceId), st.action, st.value));
         if (netStep && !security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true, why: 'internet' });
         return send(res, 200, Object.assign(await (m[2] === 'off' ? automation.sceneOff(decodeURIComponent(m[1]), 'dashboard') : automation.runScene(decodeURIComponent(m[1]), 'dashboard')), { ok: true }));
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
@@ -1251,9 +1251,9 @@ const server = http.createServer(async (req, res) => {
       if (body.boxOpacity != null && !isNaN(body.boxOpacity)) db.settings.boxOpacity = Math.max(20, Math.min(100, Math.round(Number(body.boxOpacity))));
       if (body.chimeVolume != null && !isNaN(body.chimeVolume)) db.settings.chimeVolume = Math.max(0, Math.min(1, Number(body.chimeVolume)));
       if (Array.isArray(body.offBrands)) {
-        const names = new Set(Object.values(adapters).map((a) => a.name));
-        if (body.offBrands.includes('eero') && !security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true, why: 'internet' }); // no eero, no blocking
-        db.settings.offBrands = body.offBrands.map(String).filter((n) => names.has(n));
+        const names = new Set(Object.values(adapters).map((a) => a.name)), off = body.offBrands.map(String).filter((n) => names.has(n));
+        if (off.includes('eero') && !security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true, why: 'internet' }); // no eero, no blocking
+        db.settings.offBrands = off;
         registry.setOff(db.settings.offBrands);
       }
       if (Array.isArray(body.offKinds)) {
@@ -1631,12 +1631,12 @@ server.listen(PORT, HOST, async () => {
   setTimeout(() => { for (const id of Object.keys(icons.SITES)) icons.icon(id).catch(() => {}); }, 20000); // fetch the drawer icons once, ready for when they're needed
   google.start();
   setInterval(() => { if (!scanState.running) registry.refreshAll(); }, POLL_MS);
-  // Someone new on the Wi-Fi has a card within seconds, not at the next full look (adapters/eero.js, glance). After an error, a minute's rest.
-  let glanceAt = 0;
+  // Someone new on the Wi-Fi has a card within seconds, not at the next full look (adapters/eero.js, glance). After an error a short rest, and a longer one when it keeps failing.
+  let glanceAt = 0, glanceBad = 0;
   if (GLANCE_MS) setInterval(async () => {
     const d = registry.get('eero-account'); if (!d || Date.now() < glanceAt || (registry.offBrands && registry.offBrands.has('eero'))) return;
     glanceAt = Infinity;
-    try { if (await registry.adapters.eero.glance(d)) await registry.refresh(d, true); glanceAt = 0; } catch (e) { glanceAt = Date.now() + 60000; }
+    try { if (await registry.adapters.eero.glance(d)) await registry.refresh(d, true); glanceAt = glanceBad = 0; } catch (e) { glanceAt = Date.now() + Math.min(60000, 15000 * ++glanceBad); }
   }, GLANCE_MS).unref();
   // Music starting or being paused at the speaker itself shows on the home page within seconds, while a screen is looking.
   let looking = false;

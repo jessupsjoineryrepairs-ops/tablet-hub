@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const EventEmitter = require('events');
 const store = require('./store');
 const { Show } = require('./show');
+const security = require('./security');
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -70,8 +71,15 @@ class Automation extends EventEmitter {
       if (!dev) throw new Error('No device with id ' + x.deviceId);
       if (!x.action || typeof x.action !== 'string') throw new Error('Each step needs an action');
       if (['rename', 'room', 'hide', 'forget', 'pair', 'credentials'].indexOf(x.action) >= 0) throw new Error(x.action + ' can\'t be part of a scene');
+      if (!security.stepOk(dev, x.action)) throw new Error('Only blocking and unblocking can be part of a scene');
       return { deviceId: dev.id, action: x.action, value: x.value === undefined ? null : x.value };
     });
+  }
+
+  // One step of a scene or schedule.
+  async _step(st) {
+    if (!security.stepOk(this.registry.get(st.deviceId), st.action)) throw new Error('Only blocking and unblocking can be part of a scene');
+    return this.registry.action(st.deviceId, st.action, st.value);
   }
 
   saveScene(s) {
@@ -218,7 +226,7 @@ class Automation extends EventEmitter {
     await Promise.all(Array.from(byDevice.entries()).map(async ([devId, list]) => {
       const d = this.registry.get(devId), name = d ? d.name : devId;
       for (const st of list) {
-        const go = () => this.registry.action(devId, st.action, st.value);
+        const go = () => this._step(st);
         try {
           // A light that doesn't answer for a moment gets a second go.
           const r = await go().catch((e) => { if (!d || d.kind !== 'light') throw e; return new Promise((ok) => setTimeout(ok, AGAIN_MS)).then(go); });
@@ -309,7 +317,7 @@ class Automation extends EventEmitter {
     this.busy.add(s.id);
     try {
       let err = null;
-      for (const st of steps) { try { await this.registry.action(st.deviceId, st.action, st.value); } catch (e) { err = err || e.message; } }
+      for (const st of steps) { try { await this._step(st); } catch (e) { err = err || e.message; } }
       s.lastResult = err || 'ok';
       if (!err) delete s.retry;
       else if (late) s.retry = { from: Date.now(), until: Date.now() + RETRY_MS };
@@ -367,7 +375,7 @@ class Automation extends EventEmitter {
         const { failed } = await this._do(s.steps);
         result = { ok: !failed.length, failed };
       } else if (s.sceneId) result = await this.runScene(s.sceneId, 'schedule ' + s.name);
-      else { await this.registry.action(s.step.deviceId, s.step.action, s.step.value); result = { ok: true, failed: [] }; }
+      else { await this._step(s.step); result = { ok: true, failed: [] }; }
     } catch (e) { result = { ok: false, failed: [{ error: e.message }] }; }
     if (!result.ok && this._internet(s).length) s.retry = { from: Date.now(), until: from + RETRY_MS };
     s.lastResult = result.ok ? 'ok' : (result.failed[0] && result.failed[0].error) || 'failed';

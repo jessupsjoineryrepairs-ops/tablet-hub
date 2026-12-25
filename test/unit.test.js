@@ -709,11 +709,15 @@ test('an effect with a brightness of its own: part of how bright the light is se
 });
 
 test('a phone asked for its name by mDNS: its name, nothing at all, or an answer without one', async () => {
-  const dgram = require('node:dgram'), packet = require('dns-packet'), { whoAt } = require('../discovery/mdns'), had = process.env.HUB_MDNS_PORT, s = dgram.createSocket('udp4'); let says = 'Annas-iPhone.local', asked = [];
-  s.on('message', (msg, from) => { const q = packet.decode(msg).questions[0]; asked.push(q.type + ' ' + q.name); if (says !== null) s.send(packet.encode({ type: 'response', id: 0, questions: [q], answers: says ? [{ type: 'PTR', name: q.name, data: says }] : [] }), from.port, from.address); });
+  const dgram = require('node:dgram'), packet = require('dns-packet'), { whoAt } = require('../discovery/mdns'), had = process.env.HUB_MDNS_PORT, s = dgram.createSocket('udp4'); let says = 'Annas-iPhone.local', asked = [], own = null;
+  s.on('message', (msg, from) => { const q = packet.decode(msg).questions[0]; asked.push(q.type + ' ' + q.name); if (q.type === 'AAAA') { if (own) s.send(packet.encode({ type: 'response', id: 0, questions: [q], answers: own.map((data) => ({ type: 'AAAA', name: q.name, data })) }), from.port, from.address); return; } if (says !== null) s.send(packet.encode({ type: 'response', id: 0, questions: [q], answers: says ? [{ type: 'PTR', name: q.name, data: says }] : [] }), from.port, from.address); });
   await new Promise((r) => s.bind(0, '127.0.0.1', r)); process.env.HUB_MDNS_PORT = String(s.address().port);
   try {
     assert.strictEqual(await whoAt('127.0.0.1', 600), 'Annas-iPhone'); assert.deepStrictEqual(asked, ['PTR 1.0.0.127.in-addr.arpa']);
     says = ''; assert.strictEqual(await whoAt('127.0.0.1', 600), ''); says = null; asked = []; const t = Date.now(); assert.strictEqual(await whoAt('127.0.0.1', 600), null); assert.ok(Date.now() - t < 1500 && asked.length === 2, 'asleep: asked twice, and then no more');
+    // The address it made up for itself: only one that says something, and only its own (fe80).
+    const { ownAt } = require('../discovery/mdns'); own = ['fe80::1c2b:3a4d:5e6f:7a8b', 'fe80::1', '2404:4400:1:2:3:4:5:6']; asked = [];
+    assert.deepStrictEqual(await ownAt('127.0.0.1', 'Annas-iPhone', 600), ['fe80::1c2b:3a4d:5e6f:7a8b']); assert.deepStrictEqual(asked, ['AAAA Annas-iPhone.local']);
+    own = []; assert.deepStrictEqual(await ownAt('127.0.0.1', 'Annas-iPhone', 600), []); own = null; assert.strictEqual(await ownAt('127.0.0.1', 'Annas-iPhone', 300), null, 'nobody answers');
   } finally { s.close(); if (had === undefined) delete process.env.HUB_MDNS_PORT; else process.env.HUB_MDNS_PORT = had; }
 });
