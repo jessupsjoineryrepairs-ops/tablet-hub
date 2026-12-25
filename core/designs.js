@@ -226,10 +226,42 @@ const LIST = [{ key: 'wreaths', id: wreaths.NAME, name: 'Christmas wreaths', abo
   .concat(Object.keys(PAINTED).map((k) => ({ key: k, id: 'Hub ' + PAINTED[k].name, name: PAINTED[k].name, about: PAINTED[k].about, kind: PAINTED[k].how || 'Painted', colours: PAINTED[k].colours })))
   .concat(Object.keys(MOVING).map((k) => ({ key: k, id: 'Hub ' + MOVING[k].name, name: MOVING[k].name, about: MOVING[k].about, kind: MOVES[MOVING[k].move].name, colours: MOVING[k].colours })));
 // Built by the people here (core/myfx.js): the same way in as a design of the hub's.
-const MINE = { clock: 'wheel', prop: 'wheel', eyes: 'random', mirror: 'explode', pairs: 'flow', worm: 'flow', slant: 'flow', sides: 'random', tide: 'flow', confetti: 'random', orbit: 'wheel', halves: 'wheel', pass: 'flow', bloom: 'explode', fairy: 'highlight', bounce: 'flow', meet: 'explode', open: 'explode', flip: 'random', rows: 'flow', stack: 'flow', fade: 'fade', flow: 'flow', rise: 'flow', spin: 'wheel', wheel: 'wheel', burst: 'explode', chase: 'wheel', snake: 'wheel', wipe: 'flow', fill: 'flow', scan: 'flow', swap: 'random', breathe: 'fade', heart: 'fade', sparkle: 'highlight', fall: 'highlight', rocket: 'explode', storm: 'highlight', flicker: 'random', jump: 'random', paint: 'fade' };
+const MINE = { atom: 'wheel', kaleido: 'random', wash: 'wheel', spiral: 'wheel', beam: 'wheel', roulette: 'wheel', eq: 'explode', pendulum: 'flow', juggle: 'flow', slide: 'flow', twist: 'random', wings: 'explode', beat: 'explode', piano: 'highlight', zip: 'random', cross: 'explode',
+  glow: 'fade', silk: 'flow', candle: 'random', aurora: 'flow', sea: 'flow', lava: 'flow', drops: 'highlight', meteor: 'highlight', glowfly: 'highlight', shock: 'explode', marquee: 'random', glitter: 'highlight',
+  clock: 'wheel', prop: 'wheel', eyes: 'random', mirror: 'explode', pairs: 'flow', worm: 'flow', slant: 'flow', sides: 'random', tide: 'flow', confetti: 'random', orbit: 'wheel', halves: 'wheel', pass: 'flow', bloom: 'explode', fairy: 'highlight', bounce: 'flow', meet: 'explode', open: 'explode', flip: 'random', rows: 'flow', stack: 'flow', fade: 'fade', flow: 'flow', rise: 'flow', spin: 'wheel', wheel: 'wheel', burst: 'explode', chase: 'wheel', snake: 'wheel', wipe: 'flow', fill: 'flow', scan: 'flow', swap: 'random', breathe: 'fade', heart: 'fade', sparkle: 'highlight', fall: 'highlight', rocket: 'explode', storm: 'highlight', flicker: 'random', jump: 'random', paint: 'fade' };
 const own = (e) => e && e.for === 'panels' && { id: e.id, name: e.name, about: '', kind: myfx.move(e), colours: myfx.colours(e), mine: e };
 // For panels that don't make rings, such as nine triangles in a zigzag: made with the same movements as people build theirs (public/effects.js).
 const zz = (name, about, move, colors, speed, back) => ({ key: 'zz', id: 'Hub ' + name, name, about, kind: effects.moveOf({ for: 'panels', move }).name, colours: colors, mine: { for: 'panels', move, colors, speed, back } });
+// The newer ones: which mood they are for, and what else is set (size, glow, back).
+const nw = (mood, name, about, move, colors, speed, o) => { const d = zz(name, about, move, colors, speed); Object.assign(d.mine, o); return Object.assign(d, { mood, fresh: true }); };
+const SHAPES = [
+  nw('Lively', 'Cosmic Atoms', 'Two lights race round every ring, and the middle sparks when they pass', 'atom', ['#00d2ff', '#ff2878', '#7800ff', '#ffb400'], 6),
+  nw('Calm', 'Jewel Stars', 'Every ring a star that folds from ruby into gold, emerald and violet', 'kaleido', ['#ff0046', '#ffaa00', '#00c896', '#5028ff'], 3),
+  nw('Lively', 'Spin Cycle', 'The rings turn one way, slow down, and turn back', 'wash', ['#0050ff', '#00c8ff', '#ffffff', '#00e6aa'], 5),
+  nw('Nature', 'Whirlpool', 'Deep blue water spiralling into the middle', 'spiral', ['#001e96', '#0078ff', '#00dcc8', '#c8ffff'], 4),
+  nw('Calm', 'Harbour Light', 'A warm beam sweeping round the bay', 'beam', ['#ffb450', '#1464ff'], 4, { glow: 10, size: 4 }),
+  nw('Party', 'Casino Night', 'A light races round each ring, stops, and the winner blinks', 'roulette', ['#ff0028', '#ffb400', '#00c85a', '#7800ff'], 5),
+  nw('Party', 'Stereo', 'Green, yellow and red bars jumping to a beat', 'eq', ['#00e65a', '#c8ff00', '#ff9600', '#ff0028'], 6),
+  nw('Nature', 'Aurora Borealis', 'Tall green curtains with violet tops, waving', 'aurora', ['#00ff78', '#00dcb4', '#3c50ff', '#b41eff'], 3),
+  nw('Nature', 'Pacific', 'Long swells rolling in, bright on top', 'sea', ['#001e78', '#0064dc', '#00c8d2', '#8cffff'], 4),
+  nw('Nature', 'Molten', 'Glowing lava, rising and sinking', 'lava', ['#8c0000', '#ff2800', '#ff8c00', '#ffdc46'], 3),
+  nw('Calm', 'Jellyfish Bay', 'Soft pink and violet shapes floating in deep water', 'lava', ['#001450', '#0064c8', '#a03cff', '#ff78dc'], 2),
+  nw('Nature', 'Summer Rain', 'Drops land all over, and rings run out from each one', 'drops', ['#0a3cb4', '#00b4ff', '#78e6ff', '#ffffff'], 5),
+  nw('Nature', 'Meteor Night', 'White and gold stars shooting over a night sky', 'meteor', ['#1e14a0', '#ffffff', '#a0c8ff', '#ffc878'], 6),
+  nw('Nature', 'Firefly Meadow', 'Little yellow-green lights floating over the grass', 'glowfly', ['#0a5028', '#d2ff32', '#ffc83c', '#78ff64'], 3),
+  nw('Party', 'Supernova', 'A flash in the middle and a wave of colour rushing out', 'shock', ['#ff2878', '#ff9600', '#5a28ff', '#00c8ff'], 6),
+  nw('Party', 'Showtime', 'Gold and red bulbs running like a theatre sign', 'marquee', ['#ffb43c', '#ff0028', '#ffffff'], 6),
+  nw('Calm', 'Velvet', 'Orange, raspberry and purple swirling, very smooth', 'silk', ['#ff6400', '#ff0064', '#7800dc', '#ff2828'], 3),
+  nw('Calm', 'Soft Sunset', 'A sunset over the whole wall, gently breathing', 'glow', ['#ffaa32', '#ff5a1e', '#ff2864', '#a028c8'], 2),
+  nw('Calm', 'Candlelight', 'Four candles, quiet and warm', 'candle', ['#ff7814', '#ffa53c', '#ff5a00'], 4),
+  nw('Calm', 'Diamond Dust', 'Midnight blue with bright glints all over', 'glitter', ['#0a32c8', '#00a0ff', '#6e28ff'], 4),
+  nw('Party', 'Champagne', 'Gold and amber, sparkling', 'glitter', ['#ff8c1e', '#ffaa3c', '#ff6428'], 5, { size: 4 }),
+  nw('Nature', 'Milky Way', 'Violet and pink arms turning slowly round the middle', 'spiral', ['#1e0a78', '#7800ff', '#ff3cb4', '#0050ff'], 3),
+  nw('Christmas', 'Christmas Stars', 'Red, green and gold stars folding into each other', 'kaleido', ['#ff0000', '#00b432', '#ff9b14', '#00b432'], 3),
+  nw('Christmas', 'Snow Globe', 'Big soft flakes drifting through a blue night', 'glowfly', ['#143cb4', '#ffffff', '#bee6ff'], 3, { size: 4 }),
+  nw('Christmas', 'Pōhutukawa', 'Red flowers with gold in the middle, opening ring by ring', 'bloom', ['#ff0a1e', '#ffaa14', '#d2001e'], 4, { glow: 8 }),
+  nw('Christmas', 'Sleigh Bells', 'Gold and red lights racing round the rings', 'atom', ['#ff0000', '#ffb428', '#00b432', '#ffffff'], 5),
+];
 const TRIANGLES = [
   zz('Zigzag', 'A bright snake follows the zigzag', 'snake', ['#ff2878', '#ff8c00', '#ffd200', '#00b4ff'], 6),
   zz('Savannah Sunset', 'Gold, orange and dusty red drifting by, like under the lion', 'flow', ['#ffb400', '#ff6400', '#c81e00', '#780a3c'], 3),
@@ -253,20 +285,57 @@ const TRIANGLES = [
   zz('Curtain Up', 'Each colour opens from the middle', 'open', ['#c80028', '#ffb400', '#5a00c8'], 5),
   zz('Ball Game', 'A ball of light runs down the zigzag and back', 'bounce', ['#c8ff00', '#ff5000'], 7),
   zz('Sea Breeze', 'Blues and turquoise rolling through', 'spin', ['#0032c8', '#0096ff', '#00dcc8', '#0064ff'], 3),
+  nw('Calm', 'Slow Pendulum', 'A warm light swinging from end to end', 'pendulum', ['#ffa03c', '#ff5a1e'], 4, { size: 4 }),
+  nw('Lively', 'Juggling Act', 'Three balls of light weaving in and out', 'juggle', ['#ff0064', '#00c8ff', '#ffd200'], 5),
+  nw('Lively', 'Water Slide', 'Shoots down the zigzag and splashes at the bottom', 'slide', ['#0096ff', '#00e6c8', '#6e78ff'], 6),
+  nw('Lively', 'Candy Twist', 'Two ribbons of pink winding round each other', 'twist', ['#ff1464', '#ffb4dc', '#ff50a0'], 4),
+  nw('Calm', 'Butterfly', 'Orange and violet wings, opening and folding', 'wings', ['#ff8c00', '#ff3c78', '#8c28ff'], 4),
+  nw('Party', 'Bass Drop', 'Jumps out from the middle on every beat', 'beat', ['#00ff78', '#ffe600', '#ff1e00'], 7),
+  nw('Calm', 'Night Piano', 'A quiet tune, every key its own colour', 'piano', ['#5a78ff', '#a050ff', '#ff64b4', '#ff9650'], 4, { glow: 6 }),
+  nw('Lively', 'Zip Up', 'The triangles close like a zip, there and back', 'zip', ['#ff0050', '#00b4ff', '#ffc800'], 6),
+  nw('Party', 'Light Sabres', 'Blue and red race in from both ends and clash', 'cross', ['#00a0ff', '#ff0014'], 6),
+  nw('Calm', 'Bedtime Glow', 'Dim ember colours, hardly moving', 'glow', ['#c84600', '#a01e00', '#6e143c'], 1),
+  nw('Calm', 'Silk Sheets', 'Violet, plum and blue swirling, very smooth', 'silk', ['#3c14c8', '#8c28dc', '#dc3ca0', '#2850ff'], 2),
+  nw('Nature', 'Northern Night', 'Green and violet curtains waving along', 'aurora', ['#00ff8c', '#00c8c8', '#5a32ff', '#c828dc'], 3),
+  nw('Nature', 'Blue Lagoon', 'Waves rolling over each other, bright on top', 'sea', ['#001e82', '#0078e6', '#00d2be', '#b4ffff'], 4),
+  nw('Calm', 'Candle Row', 'Nine candles, quiet and warm', 'candle', ['#ff7814', '#ffa53c', '#ff5a0a'], 4),
+  nw('Nature', 'Rain on the Roof', 'Drops landing here and there in the dark', 'drops', ['#143cb4', '#3c96ff', '#96dcff'], 5),
+  nw('Nature', 'Wish upon a Star', 'A white star shoots down over a night sky', 'meteor', ['#1e14a0', '#ffffff', '#b4c8ff'], 5),
+  nw('Nature', 'Glowworm Cave', 'Tiny blue-green lights in the dark, coming and going', 'glowfly', ['#003c3c', '#00ffc8', '#50c8ff', '#96ffe6'], 2),
+  nw('Lively', 'Heart Burst', 'Pink and red bursting out from the middle', 'shock', ['#ff0a3c', '#ff4696', '#ff1e78'], 5),
+  nw('Party', 'Stage Lights', 'Every third one lit, running on and on', 'marquee', ['#ffaa32', '#ff3278', '#3cb4ff'], 6),
+  nw('Calm', 'Stardust', 'Violet and blue drifting by, with bright glints', 'glitter', ['#281eb4', '#6e3cdc', '#2864ff'], 4),
+  nw('Christmas', 'Christmas Twist', 'A red and a green ribbon winding round each other', 'twist', ['#ff0000', '#00b432'], 4),
+  nw('Christmas', 'Jingle Bells', 'A tune in red, green, gold and white', 'piano', ['#ff0000', '#00c832', '#ffaa00', '#ffffff'], 6, { glow: 6 }),
+  nw('Christmas', 'Snow Flurry', 'Soft white flakes drifting through a blue night', 'glowfly', ['#143cb4', '#ffffff', '#bee6ff'], 3),
 ];
+// What each of the older ones is for.
+const MOOD = {
+  Calm: ['Silk', 'Galaxy', 'Lava Lamp', 'Stained Glass', 'Goodnight', 'Day to Night', 'Northern Ribbon', 'Sea Breeze', 'Fireflies', 'Savannah Sunset', 'Candy Swirl'],
+  Nature: ['Rolling Waves', 'Campfire', 'Arctic Sky', 'Thunderstorm', 'Flower Garden', 'Comet Trail', 'Lion\'s Mane', 'Shooting Star', 'Storm at Night'],
+  Party: ['Neon City', 'Fireworks', 'Disco Floor', 'Party Rockets', 'Night Rider', 'Crash and Flash', 'Ping Pong', 'Rainbow Wheels'],
+  Christmas: ['Christmas wreaths', 'Christmas Bulbs', 'Christmas Planets', 'Candy Canes', 'Snowfall', 'Christmas Zigzag', 'Candy Stripes'],
+};
+const moodOf = (d) => d.mood || Object.keys(MOOD).find((m) => MOOD[m].includes(d.name)) || 'Lively';
 // What doesn't come out without rings.
 const RINGS = ['Christmas wreaths', 'Spinning Planets', 'Christmas Planets', 'Clockwork', 'Rainbow Wheels', 'Candy Swirl', 'Flower Garden', 'Galaxy', 'Radar', 'Kaleidoscope', 'Christmas Bulbs', 'Fill the Glass'];
-const offered = (positions, orientation) => { const p = roles(positions, orientation); return p.length && !p[0].rings ? TRIANGLES.concat(LIST.filter((d) => !RINGS.includes(d.name))) : LIST; };
+const offered = (positions, orientation) => { const p = roles(positions, orientation); return p.length && !p[0].rings ? TRIANGLES.concat(LIST.filter((d) => !RINGS.includes(d.name))) : p.length ? SHAPES.concat(LIST) : LIST; };
 const layout = (positions, orientation) => { const p = roles(positions, orientation); return p.length && p[0].rings ? 'rings' : 'row'; };
-const byId = (id) => LIST.find((d) => d.id === String(id)) || TRIANGLES.find((d) => d.id === String(id)) || own(myfx.get(id)) || null;
+const byId = (id) => LIST.find((d) => d.id === String(id)) || TRIANGLES.find((d) => d.id === String(id)) || SHAPES.find((d) => d.id === String(id)) || own(myfx.get(id)) || null;
 // The panels, each knowing when a chase comes past it.
 function places(positions, orientation) {
   const all = roles(positions, orientation), way = all.length ? route(all) : [], on = all.filter((p) => way.includes(p.id));
+  // From the middle of the wall, counted in panels: how far across and up each one hangs, and how far the outermost do.
+  const hex = all.filter((p) => p.type === 7), like = hex.length > 1 ? hex : all, gap = Math.min(...like.map((a) => Math.min(...like.filter((b) => b !== a).map((b) => Math.hypot(a.px - b.px, a.py - b.py)))), Infinity), D = Number.isFinite(gap) && gap > 0 ? gap : 100;
+  const ex = Math.max(1, ...all.map((p) => Math.abs(p.px) / D)), ey = Math.max(0.5, ...all.map((p) => Math.abs(p.py) / D));
+  all.forEach((p) => Object.assign(p, { gx: p.px / D, gy: p.py / D, ex, ey }));
   const near = (p) => on.reduce((m, q) => (Math.hypot(q.px - p.px, q.py - p.py) < Math.hypot(m.px - p.px, m.py - p.py) ? q : m), on[0]);
   all.forEach((p) => { const id = way.includes(p.id) || !on.length ? p.id : near(p).id; p.at = way.map((x, i) => (x === id ? i : -1)).filter((i) => i >= 0); p.n = way.length || 1; const n = p.at[0] || 0; p.turn = p.rings ? (p.role === 'link' ? 0 : p.role === 'candle' ? 0.5 : p.k / 6) : n / p.n; p.odd = p.rings && p.role === 'leaf' ? p.k % 2 : p.rings ? 0 : n % 2; });
   return all;
 }
 
+// What the screen needs to know of a panel to move the colours over it itself.
+const placed = (p) => { const o = {}, r = (v) => Math.round(v * 1000) / 1000; for (const k of ['id', 'ring', 'k', 'spin', 'role', 'i', 'at', 'n', 'odd', 'rings']) o[k] = p[k]; for (const k of ['x', 'y', 'gx', 'gy', 'ex', 'ey', 'turn']) o[k] = r(p[k]); return o; };
 
 const toHsb = (hex) => { const c = hexToRgb(hex), max = Math.max(c.r, c.g, c.b), min = Math.min(c.r, c.g, c.b), d = max - min;
   const h = !d ? 0 : max === c.r ? ((c.g - c.b) / d + 6) % 6 : max === c.g ? (c.b - c.r) / d + 2 : (c.r - c.g) / d + 4;
@@ -351,4 +420,6 @@ const canvas = (all) => (all.length ? draw(all, () => [18, 18, 30]) : null);
 
 // Which of Nanoleaf's own movements a design is made with, or one of its effects by the number of its movement.
 const moveKey = (d, uuid) => (d ? (MOVING[d.key] || {}).move : Object.keys(MOVES).find((k) => MOVES[k].id === String(uuid || '').toLowerCase())) || null;
-module.exports = { moveKey, LIST, TRIANGLES, offered, layout, MOVES, byId, places, canvas, moveName, writes, live, picture, framesOf, colourAt, route };
+// Painted panel by panel, not made with a recipe?
+const painted = (d) => d.key === 'wreaths' || (!d.mine && !!PAINTED[d.key] && PAINTED[d.key].name === d.name);
+module.exports = { placed, painted, moveKey, moodOf, LIST, SHAPES, TRIANGLES, offered, layout, MOVES, byId, places, canvas, moveName, writes, live, picture, framesOf, colourAt, route };

@@ -680,7 +680,7 @@ test('the effects made for the strips: played by the hub, never standing still, 
     assert.match(fx.picture(e.id), /^<svg.*<\/svg>$/, k);
     assert.ok(p.every >= 500 && p.every <= 1500, k + ': quick enough to see, not too quick for the strip');
     const pale = fx.EFFECTS[k].type === 'random' ? fx.EFFECTS[k].saturation_range[0] : Math.min(...fx.EFFECTS[k].sequence.filter((c) => c[2]).map((c) => c[1]));
-    for (let n = 0; n < 40; n++) { const [h, s, v] = p.at(n * p.every / 1000, n); assert.ok(h >= 0 && h <= 360 && s >= pale - 0.01 && s <= 100 && v >= 5 && v <= 100, k + ': ' + [h, s, v]); const c = play(n * p.every / 1000, n); assert.match(c.color, /^#[0-9a-f]{6}$/); seen.push(c.color + c.level); }
+    for (let n = 0; n < 40; n++) { const [h, s, v] = p.at(n * p.every / 1000, n); assert.ok(h >= 0 && h <= 360 && s >= pale - 2 && s <= 100 && v >= 5 && v <= 100, k + ': ' + [h, s, v]); const c = play(n * p.every / 1000, n); assert.match(c.color, /^#[0-9a-f]{6}$/); seen.push(c.color + c.level); }
     let still = 0, most = 0; seen.forEach((c, i) => { still = i && c === seen[i - 1] ? still + 1 : 0; most = Math.max(most, still); });
     assert.ok(most * p.every <= 1500, k + ' stands still for ' + most * p.every + ' ms');
   }

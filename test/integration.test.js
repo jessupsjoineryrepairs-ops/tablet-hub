@@ -153,7 +153,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.strictEqual(sim.devices['127.0.0.29'].hue, 240);
     const d = (await j('GET', '/api/state')).devices.find((x) => x.id === id);
     assert.strictEqual(d.needs, null);
-    assert.strictEqual(d.state.effects.length, 3 + 30 + 15, 'its own 3, the 30 designs and the hub\'s 15 effects');
+    assert.strictEqual(d.state.effects.length, 3 + 56 + 15, 'its own 3, the 56 designs and the hub\'s 15 effects');
     await act(id, 'effect', 'fx:christmas');
     assert.strictEqual((await j('GET', '/api/state')).devices.find((x) => x.id === id).state.effect, 'fx:christmas');
     await act(id, 'color', '#00ff00');
@@ -183,6 +183,12 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.deepStrictEqual([(await view(strip)).state.effect, (await view(nano)).state.effect, nl.on], [a.id, b.id, true]);
     const pic = await fetch(base + '/api/devices/' + nano + '/effect.svg?id=' + encodeURIComponent(b.id)); assert.match(await pic.text(), /^<svg/);
     const g = await j('GET', '/api/effects'); assert.ok(g.places.length === (g.svg.match(/<polygon/g) || []).length && g.places.length > 9 && g.effects.length === 2);
+    // What the Effect Lab shows of a light, the ones we love first, and the picture of one that is painted panel by panel.
+    const lab = await j('GET', '/api/effects/lab?device=' + encodeURIComponent(nano)), of = (n) => lab.list.find((x) => x.name === n);
+    assert.deepStrictEqual([lab.kind, lab.layout, lab.places.length > 9, of('Round and round').by, of('Round and round').like.move, of('Cosmic Atoms').like.move, of('Cosmic Atoms').mood], ['panels', 'rings', true, 'me', 'spin', 'atom', 'Lively']);
+    assert.deepStrictEqual([(await j('POST', '/api/effects/love', { id: b.id, on: true })).loved, (await j('GET', '/api/effects/lab?device=' + encodeURIComponent(strip))).loved], [[b.id], [b.id]]);
+    const film = await j('GET', '/api/effects/film?device=' + encodeURIComponent(nano) + '&id=' + encodeURIComponent(lab.list.find((x) => x.film).id)); assert.ok(film.ok && film.films.length >= lab.places.length);
+    assert.strictEqual((await j('GET', '/api/effects/lab?device=nobody')).status, 404);
     // Changed, it stays the same one; the same name twice for one kind of light is refused.
     assert.strictEqual((await j('POST', '/api/effects', Object.assign({ id: a.id }, forStrip, { name: 'Reds', for: 'panels' }))).effect.for, 'strip');
     assert.strictEqual((await j('POST', '/api/effects', Object.assign({}, forStrip, { name: 'reds' }))).status, 400);
@@ -193,6 +199,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.deepStrictEqual([left.actions[0].action, left.actions[0].value, s2.devices.find((d) => d.id === strip).state.color], ['color', '#ff0000', '#ff0000'], JSON.stringify(sc));
     await j('POST', '/api/scenes/' + left.id + '/delete'); await j('POST', '/api/effects/delete', { id: b.id });
     assert.deepStrictEqual([await mine(strip), await mine(nano)], [[], []]);
+    assert.deepStrictEqual((await j('GET', '/api/effects/lab?device=' + encodeURIComponent(strip))).loved, [], 'one that is gone is no favourite any more');
   });
 
   await t.test('Different colours along a Tapo strip, the way it was seen to take them', async () => {
@@ -248,7 +255,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     const fxOf = async (id, own) => (await view(id)).state.effects.map((e) => e.id).filter((e) => /^fx:/.test(e) !== own);
     await act(strip, 'power', true); // read once after logging in
     const all = await fxOf(strip, true), own = all.filter((e) => /^strip:/.test(e)), mine = all.filter((e) => /^tapo:/.test(e)), hub = await fxOf(strip, false);
-    assert.ok(own.length === 15 && mine.length === 36 && hub.length === 15);
+    assert.ok(own.length === 15 && mine.length === 54 && hub.length === 15, [own.length, mine.length, hub.length].join());
     for (const e of own) {
       const [r] = await Promise.all([act(strip, 'effect', e), act(strip, 'effect', e)]); // tapped twice in a hurry
       assert.ok(r.ok, e + ': ' + r.error);

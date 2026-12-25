@@ -63,15 +63,36 @@ test('kept per kind of light, and nothing strange gets in', () => {
   M.remove(b.id); assert.strictEqual(M.get(b.id), null);
 });
 
+test('how wide, how much glows in the dark, and what a painted one does then: only where the movement has it', () => {
+  const save = (o) => M.clean(Object.assign({ name: 'X', colors: RGB, speed: 5 }, o), true);
+  const w = save({ for: 'panels', move: 'aurora', size: 5, glow: 200, then: 'turn', bright: [100, 40, 100] }); assert.deepStrictEqual([w.size, w.glow, w.then, w.bright], [5, 60, undefined, [100, 40, 100]]);
+  const plain = save({ for: 'panels', move: 'swap', size: 5, glow: 30, bright: [100, 100, 100] }); assert.deepStrictEqual([plain.size, plain.glow, plain.bright], [undefined, undefined, undefined]);
+  assert.strictEqual(save({ for: 'panels', move: 'aurora', size: 3 }).size, undefined, 'the middle is how it is anyway');
+  assert.deepStrictEqual([['panels', 'turn'], ['strip', 'turn'], ['strip', 'run']].map(([kind, then]) => save({ for: kind, move: 'paint', then, panels: { 1: '#ff0000' } }).then), ['turn', undefined, 'run']);
+  for (const [places, layout] of [[D.places(panels, 0), 'rings'], [D.places(ROW, 0), 'row']]) for (const m of E.movesFor('panels', layout)) {
+    const make = (o) => JSON.stringify(E.frames(Object.assign({ for: 'panels', move: m.id, colors: RGB, speed: 5 }, o), places));
+    if (m.dial) assert.strictEqual(new Set([1, 2, 3, 4, 5].slice((m.from || 1) - 1).map((size) => make({ size }))).size, 6 - (m.from || 1), layout + ', ' + m.id + ': every notch of the slider is another picture');
+    if (m.dark) { // nothing goes darker than the glow
+      const low = Math.min(...JSON.parse(make({ glow: 40 })).map((p) => Math.min(...p.map(([c]) => Math.max(...c))))); assert.ok(low > 80, m.id + ' glows in the dark: ' + low);
+    }
+  }
+  for (const m of E.MOVES.strip.filter((x) => x.along)) {
+    const run = (o) => JSON.stringify(E.along(Object.assign({ for: 'strip', move: m.id, colors: RGB, speed: 5, panels: { 0: RGB[0], 7: RGB[1] } }, o)));
+    if (m.dial) assert.strictEqual(new Set([1, 2, 3, 4, 5].slice((m.from || 1) - 1).map((size) => run({ size }))).size, 6 - (m.from || 1), m.id + ': every notch of the slider is another picture');
+    if (m.dark) assert.ok(JSON.parse(run({ glow: 40 })).list.every((c) => Math.max(...c) > 80), m.id + ' glows in the dark');
+  }
+});
+
+const MOODS = ['Calm', 'Nature', 'Lively', 'Party', 'Christmas'];
 test('a zigzag is followed from end to end, and gets designs of its own', () => {
   const pl = D.places(ROW, 0);
   assert.deepStrictEqual(pl.slice().sort((a, b) => a.at[0] - b.at[0]).map((p) => p.id), [5, 3, 9, 1, 7, 2, 8, 4, 6]);
   assert.ok(pl.every((p) => p.at.length === 1 && p.n === 9 && !p.rings && p.type === 0));
   assert.deepStrictEqual([D.layout(ROW, 0), D.layout(panels, 0)], ['row', 'rings']);
-  const mine = D.offered(ROW, 0), all = D.TRIANGLES.concat(D.LIST).map((d) => d.name.toLowerCase());
+  const mine = D.offered(ROW, 0), all = D.TRIANGLES.concat(D.LIST, D.SHAPES).map((d) => d.name.toLowerCase());
   assert.strictEqual(new Set(all).size, all.length, 'no name twice');
-  assert.ok(mine.length > 30 && !mine.some((d) => /wreath|planet/i.test(d.name)) && D.offered(panels, 0) === D.LIST);
-  for (const d of D.TRIANGLES) { assert.ok(D.byId(d.id) === d && E.movesFor('panels', 'row').some((m) => m.id === d.mine.move), d.name); assert.ok(D.writes(d.id, ROW, 0)[0][1].animData.split(' ').every((n) => /^\d+$/.test(n)), d.name); assert.match(D.picture(d.id, ROW, 0), /^<svg.*<\/svg>$/); }
+  assert.ok(mine.length > 30 && !mine.some((d) => /wreath|planet/i.test(d.name)) && D.offered(panels, 0).length === D.LIST.length + D.SHAPES.length);
+  for (const [l, pn, way] of [[D.TRIANGLES, ROW, 'row'], [D.SHAPES, panels, 'rings']]) for (const d of l) { assert.ok(D.byId(d.id) === d && E.movesFor('panels', way).some((m) => m.id === d.mine.move) && MOODS.includes(D.moodOf(d)), d.name); assert.ok(D.writes(d.id, pn, 0)[0][1].animData.split(' ').every((n) => /^\d+$/.test(n)), d.name); assert.match(D.picture(d.id, pn, 0), /^<svg.*<\/svg>$/); }
   const p = require('../core/nanostream').packet1([[7, [1, 2, 3]], [9, [4, 5, 6]]], 8);
   assert.deepStrictEqual(Array.from(p), [2, 7, 1, 1, 2, 3, 0, 8, 9, 1, 4, 5, 6, 0, 8]);
 });
