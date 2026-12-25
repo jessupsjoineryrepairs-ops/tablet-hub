@@ -3443,11 +3443,21 @@
     }).filter(Boolean);
     return wide + inCols(cols);
   }
+  // On the Wi-Fi or not, to be seen from across the room: a green Wi-Fi sign, a grey one crossed out, or a red lock while it's blocked.
+  function netOn(c, tap) {
+    var k = isBlocked(c) ? 'no' : c.connected ? 'on' : 'off', w = { on: 'Online', off: 'Offline', no: 'Blocked' }[k];
+    return '<span class="non ' + k + '" role="img" aria-label="' + w + '"' + (tap ? ' data-netinfo="' + esc(c.mac) + '"' : '') + '><svg viewBox="0 0 24 24"><path d="' + (k === 'no' ? 'M17 9V7A5 5 0 0 0 7 7v2a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2zM9 7a3 3 0 0 1 6 0v2H9V7z' : ICONS.internet) + '"/>' +
+      (k === 'off' ? '<path class="x" d="M4 3L20 21"/>' : '') + '</svg></span>';
+  }
+  // When it was last here: the time if that was today, or else the day.
+  function lastHere(c) {
+    var d = new Date(c.lastSeen); return d.toDateString() === new Date().toDateString() ? 'today ' + d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short' });
+  }
   function netClientHtml(c) {
     var bl = isBlocked(c);
-    var sub = c.isNew ? newSays(c) : c.listed && c.blockedOther ? 'Not allowed on the Wi-Fi (eero\'s block list)' : c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? (c.listed ? 'Blocked' : 'Paused') : c.connected ? ([c.also, c.inEero ? '“' + c.inEero + '” in eero' : c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : c.away ? 'Offline · unblocked, not back on the Wi-Fi yet' : (c.lastSeen ? 'Offline · last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline');
+    var sub = c.isNew ? newSays(c) : c.listed && c.blockedOther ? 'Not allowed on the Wi-Fi (eero\'s block list)' : c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? (c.listed ? 'Blocked' : 'Paused' + (c.connected ? ' · on the Wi-Fi' : '')) : c.connected ? ([c.also, c.inEero ? '“' + c.inEero + '” in eero' : c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : c.away ? 'Offline · unblocked, not back on the Wi-Fi yet' : (c.lastSeen ? 'Offline · last seen ' + lastHere(c) : 'Offline');
     if (c.always && !bl) sub = 'Always online · ' + sub;
-    return '<div class="netc' + (bl ? ' blk' : '') + (c.connected ? '' : ' off') + '"><div data-netinfo="' + esc(c.mac) + '" style="cursor:pointer"><b>' + esc(c.name) + '</b><small>' + esc(sub) + (clientRoom(c) ? ' · ' + esc(clientRoom(c)) : '') + groupTag(c.mac) + '</small></div>' +
+    return '<div class="netc' + (bl ? ' blk' : '') + (c.connected ? '' : ' off') + '">' + netOn(c, true) + '<div data-netinfo="' + esc(c.mac) + '" style="cursor:pointer"><b>' + esc(c.name) + '</b><small>' + esc(sub) + (clientRoom(c) ? ' · ' + esc(clientRoom(c)) : '') + groupTag(c.mac) + '</small></div>' +
       (c.always && !bl ? '' : '<button class="btn ' + (bl ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (bl ? '0' : '1') + '">' + (c.isNew ? 'Allow' : bl ? 'Unblock' : 'Block') + '</button>') + '</div>';
   }
   // Headings side by side, each going under the shortest column, so there's far less to scroll.
@@ -3490,7 +3500,7 @@
     if ((c.blockKeys || []).length) rows.push(['Blocked by', c.blockKeys.join(', ')]);
     var groups = (state.devices['eero-account'].state || {}).groups || [], many = groups.filter(function (g) { return g.macs.indexOf(mac) >= 0; });
     var el = document.createElement('div'); el.id = 'netInfo'; el.className = 'netinfo-bg';
-    el.innerHTML = '<div class="netinfo"><h3>' + esc(c.name) + '</h3>' + rows.map(function (x) { return '<div class="nrow"><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b></div>'; }).join('') +
+    el.innerHTML = '<div class="netinfo"><h3 class="non-h">' + netOn(c) + '<span>' + esc(c.name) + '<small class="' + (c.connected ? 'on' : '') + '">' + (c.connected ? 'Online now' : c.lastSeen ? 'Offline · last seen ' + lastHere(c) : 'Offline') + '</small></span></h3>' + rows.map(function (x) { return '<div class="nrow"><span>' + esc(x[0]) + '</span><b>' + esc(x[1]) + '</b></div>'; }).join('') +
       '<label class="block">Rename<span style="display:flex;gap:8px"><input id="netInfoName" value="' + esc(c.name) + '" style="flex:1;padding:10px;font-size:18px"><button class="btn primary" data-ni-rename>Save</button></span></label>' +
       ((c.private || c.isNew) && /^(phone|tablet|computer|generic)$/.test(c.type || 'generic') && couldBe(c).length ? '<label class="block">Same phone with a new address?<span style="display:flex;gap:8px"><select id="netInfoSame" style="flex:1;min-width:0"><option value="">Pick which one it is</option>' +
         couldBe(c).map(function (x) { return '<option value="' + esc(x.mac) + '">' + esc(x.name) + (x.connected ? ' (online now)' : isBlocked(x) ? ' (blocked)' : '') + '</option>'; }).join('') + '</select><button class="btn primary" data-ni-same>Save</button></span></label>' : '') +
@@ -5549,9 +5559,9 @@
     likeEero(shown).forEach(function (k) {
       h += '<section class="client-cat"><h4>' + kindHead(k) + '</h4>' +
         k.items.map(function (c) {
-          var seen = c.connected ? 'Online' : c.away ? 'Offline · not back on the Wi-Fi yet' : c.lastSeen ? 'Last seen ' + new Date(c.lastSeen).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'Offline';
+          var seen = c.connected ? 'Online' : c.away ? 'Offline · not back on the Wi-Fi yet' : c.lastSeen ? 'Last seen ' + lastHere(c) : 'Offline';
           var info = [c.also, c.inEero ? '“' + c.inEero + '” in eero' : '', c.maker, c.model, c.isNew ? newSays(c) : c.paused ? (c.listed ? 'Blocked' : 'Paused') : c.blockedOther ? 'Blocked in eero' : c.always ? 'Always online' : seen, c.ip && c.connected ? c.ip : '', c.profile, c.private ? 'Private address' : '', c.copies > 1 ? c.copies + ' old addresses' : ''].filter(Boolean);
-          return '<div class="set-row"><div><b>' + esc(c.name) + '</b><div class="muted small">' + esc(info.join(' · ')) + groupTag(c.mac) + '</div></div>' +
+          return '<div class="set-row">' + netOn(c) + '<div class="grow"><b>' + esc(c.name) + '</b><div class="muted small">' + esc(info.join(' · ')) + groupTag(c.mac) + '</div></div>' +
             '<button class="btn" data-client-edit="' + esc(c.mac) + '">Group and name</button>' +
             (c.always && !isBlocked(c) ? '' : '<button class="btn ' + (isBlocked(c) ? 'primary' : 'danger') + '" data-client-mac="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (isBlocked(c) ? '0' : '1') + '">' + (c.isNew ? 'Allow' : isBlocked(c) ? 'Unblock' : 'Block') + '</button>') + '</div>';
         }).join('') + '</section>';
