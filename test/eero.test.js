@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path');
 process.env.HUB_EERO_GONE_MS = '1'; process.env.HUB_EERO_SLOW_MS = '20'; process.env.HUB_EERO_OPEN_UNTIL = String(Date.now() + 3600000);
-process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-eero-'));
+process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-eero-')); process.env.HUB_EERO_SAME = [3, 8].map((n) => require('crypto').createHash('sha256').update('hub ' + (n > 3 ? '00' : 'aa') + ':00:00:00:00:0' + n).digest('hex').slice(0, 8)).join('-');
 const net = require('../core/net'), store = require('../core/store');
 const N = '/2.2/networks/7', mac = (n) => (n > 3 ? '00' : 'aa') + ':00:00:00:00:0' + n, wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -35,7 +35,7 @@ net.request = async (method, url, opts) => {
   return r;
 };
 const eero = require('../adapters/eero'), { Registry } = require('../core/registry');
-const e = store.load().eero = { token: 't', groups: [{ id: 'p1', name: 'Kids', macs: [mac(1), mac(2)], profileUrl: cloud.profile.url }], sync: true };
+const e = store.load().eero = { token: 't', groups: [{ id: 'p1', name: 'Kids', macs: [mac(1), mac(2)], profileUrl: cloud.profile.url }], sync: true, sameOnce: true };
 const reg = new Registry({ eero });
 reg.upsert({ id: 'eero-account', adapter: 'eero', kind: 'bridge', name: 'eero', caps: [], config: {}, state: {} });
 const bridge = () => reg.get('eero-account'), kids = () => reg.get('eerogroup-p1');
@@ -295,6 +295,28 @@ test('Missions phone comes home at a new address: it is Missions phone by itself
   e.auto[mac(3)].both -= 13 * 60000; await look(); await until(() => !e.auto[mac(3)] && /two phones/.test(e.whoseSaid.text));
   assert.deepStrictEqual([rows().sort(), e.groups[0].macs, e.moved], [[[mac(1), 'Missions Phone', false, false], [mac(3), 'iPhone-4', true, true]], [mac(1)], {}]);
   await wait(100); await look(); assert.deepStrictEqual([e.auto, rows().length], [{}, 2], 'and not taken for it again');
+});
+
+test('once: a phone of the house that got a private address in place of its real one has its name back, whatever was tapped meanwhile', async () => {
+  const os0 = os.networkInterfaces, sec = require('../core/security'), had = store.load().security; sec.setPin('4321'); os.networkInterfaces = () => ({ wlan0: [{ address: '10.9.9.1' }] });
+  const phones = () => bridge().state.clients.filter((c) => c.mac !== mac(2)).map((c) => [c.mac, c.name, !!c.isNew, !!c.paused]).sort();
+  const start = async (more, nick) => { // 8: the real address, named here and not on the Wi-Fi any more. 3: the private one. 1: another phone with a name, away
+    Object.assign(e, { sync: false, names: {}, namesWas: {}, moved: {}, bl: {}, log: [], cleared: {}, auto: {}, whoseSaid: null, lastAs: {}, types: { [mac(1)]: 'phone', [mac(2)]: 'computer', [mac(3)]: 'phone' }, groups: [] }, { sameOnce: true });
+    cloud.black = []; cloud.kid = 'iphone'; cloud.gone = [1]; cloud.seen = {}; cloud.let = null; cloud.paused = {}; cloud.nick = Object.assign({ 1: 'Annas Phone' }, nick); cloud.extra = [{ n: 8, hostname: 'iPhone', nickname: 'Berts Phone', manufacturer: 'Apple, Inc.', device_type: 'phone', connected: false, last_active: new Date(Date.now() - 1200000).toISOString() }];
+    e.guard = { on: true, net: '7', cards: 2, known: { [mac(1)]: 1, [mac(2)]: 1, [mac(3)]: 1, [mac(8)]: 1 }, held: {}, quiet: {}, again: {}, apart: {} }; more(); await look(); delete e.sameOnce; await look();
+    for (let i = 0; i < 80 && e.sameOnce !== true; i++) await wait(100); cloud.extra[0].nickname = 'Berts Phone (old address)'; await look();
+  };
+  try {
+    for (const quiet of [false, true]) { // its card is still waiting, or was dismissed
+      await start(() => { delete e.guard.known[mac(3)]; e.guard.held[mac(3)] = Date.now() - 1200000; cloud.paused[3] = true; if (quiet) e.guard.quiet[mac(3)] = 1; });
+      assert.deepStrictEqual([phones(), e.whoseSaid.title, cloud.paused[3]], [[[mac(1), 'Annas Phone', false, false], [mac(3), 'Berts Phone', false, false]], 'Berts Phone', false]);
+    }
+    await start(() => {}); assert.deepStrictEqual(phones(), [[mac(1), 'Annas Phone', false, false], [mac(3), 'Berts Phone', false, false]], 'allowed, but no name yet');
+    await start(() => {}, { 3: 'Berts new phone' }); assert.deepStrictEqual(phones(), [[mac(1), 'Annas Phone', false, false], [mac(3), 'Berts new phone', false, false]], 'a name typed since then stays');
+    await start(() => { e.moved = { [mac(1)]: mac(3) }; }, { 1: 'Annas Phone (old address)', 3: 'Annas Phone' }); cloud.nick[1] = 'Annas Phone'; await look();
+    assert.deepStrictEqual([phones(), e.moved], [[[mac(1), 'Annas Phone', false, false], [mac(3), 'Berts Phone', false, false]], { [mac(8)]: mac(3) }], 'taken for somebody else\'s with the button on the card');
+    await look(); assert.strictEqual(e.sameOnce, true);
+  } finally { store.load().security = had; os.networkInterfaces = os0; cloud.gone = []; cloud.extra = null; cloud.nick = {}; cloud.kid = null; cloud.paused = {}; cloud.let = null; e.moved = {}; e.names = {}; e.namesWas = {}; e.auto = {}; e.guard.held = {}; e.sameOnce = true; }
 });
 
 test('started afresh once: what was blocked and is not here goes off the list and off eero\'s block list, stays without internet, and is new when it comes back', async () => {
