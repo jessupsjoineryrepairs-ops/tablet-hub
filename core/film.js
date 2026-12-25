@@ -9,7 +9,7 @@ const { hsvToRgb, hexToRgb } = require('./color');
 
 const rgb = (h) => { const c = hexToRgb(h); return [c.r, c.g, c.b]; }, times = (c, v) => c.map((x) => Math.round(x * v));
 const hsv = (c) => { const x = hsvToRgb(((c[0] % 360) + 360) % 360, c[1] / 100, c[2] / 100); return [x.r, x.g, x.b]; };
-const MOVE = { flow: 'flow', wheel: 'wheel', explode: 'burst', highlight: 'sparkle', random: 'jump', fade: 'melt' }; // Nanoleaf's own movements, the nearest of ours
+const MOVE = { flow: 'flow', wheel: 'wheel', explode: 'burst', highlight: 'sparkle', random: 'jump', fade: 'fade' }; // Nanoleaf's own movements, the nearest of ours
 
 // Nanoleaf's "panels; id frames R G B W T …", by panel; T is in tenths of a second.
 function anim(data) {
@@ -54,4 +54,4 @@ function of(dev, state, tree) {
   const one = ofHub(value, tree) || (state.palette && state.palette.map((c) => [rgb(c), 3]));
   return one ? { one } : null;
 }
-module.exports = { of, anim };
+module.exports = { of, anim, ofOfficial, ofHub };

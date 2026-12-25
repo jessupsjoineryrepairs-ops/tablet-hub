@@ -4,7 +4,8 @@
 // stayed on one pale colour. So the hub plays them (player below, core/fx.js): the whole strip changes colour together.
 // What is built into the strips themselves is in tapo-official.js.
 
-const { hsvToRgb, rgbToHex } = require('../core/color');
+const { hsvToRgb, rgbToHex, rgbToHsv } = require('../core/color');
+const E = require('../public/effects.js');
 const official = require('./tapo-official');
 
 const seq = (name, colors, o) => ({ name, type: 'sequence', sequence: colors, transition: 1500, duration: 0, spread: 8, direction: 1, repeat_times: 0, segments: [0], expansion_strategy: 1, ...o });
@@ -54,6 +55,38 @@ const EFFECTS = {
   comet: seq('Comet Chase', [[30, 100, 100], [15, 100, 100], [0, 100, 60], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], { spread: 1, transition: 300 }),
   heartbeat: seq('Heartbeat', [[350, 100, 100], [350, 100, 10]], { spread: 10, transition: 400 }),
 };
+
+// The newer ones are made with the movements people build theirs with (public/effects.js), so the Lab can open them and change them.
+const lane = (mood, name, about, move, colors, speed, o) => {
+  const mine = Object.assign({ for: 'strip', move, colors, speed }, o), r = E.along(mine);
+  return seq(name, r.list.map((c) => { const x = rgbToHsv(c[0], c[1], c[2]); return [Math.round(x.h) % 360, Math.round(x.s * 100), Math.round(x.v * 100)]; }), { transition: r.step, spread: r.wide, direction: r.back ? IN : ALONG, about, mine, mood, fresh: true });
+};
+Object.assign(EFFECTS, {
+  rocket: lane('Lively', 'Rocket Trail', 'A bright head with a long tail, cooling from gold to deep red', 'trail', ['#ffc83c', '#ff5a00', '#c80028', '#3c0050'], 6),
+  meteors: lane('Nature', 'Meteor Shower', 'Blue and violet ones, big and small, over a dark sky', 'meteors', ['#3c8cff', '#78c8ff', '#6450ff'], 6),
+  laser: lane('Party', 'Laser Tag', 'Red and green shots through a low blue', 'laser', ['#001eff', '#ff0032', '#00ff64'], 6),
+  runway: lane('Lively', 'Pulse Line', 'Two quick beats running along, blue, then pink', 'pulse', ['#00c8ff', '#ff00b4'], 6),
+  theatre: lane('Party', 'Theatre Lights', 'Amber and red bulbs running round the sign', 'marquee', ['#ff9600', '#ff0028'], 6),
+  glowworm: lane('Nature', 'Glowworm Cave', 'Tiny blue-green lights here and there, moving slowly', 'fairy', ['#00ffb4', '#00b4ff', '#3cffd2', '#00505a'], 2),
+  fireplace: lane('Calm', 'Fireplace', 'Orange and red spots, glowing and fading', 'embers', ['#ff5a00', '#ff2800', '#ff8c14', '#b41400'], 5),
+  ribbon: lane('Nature', 'Sky Ribbon', 'Green and violet bands, some bright and some faint', 'aurora', ['#00ff78', '#00c8b4', '#5a28ff', '#b41edc'], 3),
+  galaxy: lane('Calm', 'Galaxy Drift', 'Deep blue, violet and magenta drifting by', 'aurora', ['#3200c8', '#8c1eff', '#ff1e96', '#003cff'], 2),
+  morse: lane('Lively', 'Secret Message', 'Dots and dashes of green light', 'morse', ['#00ff64', '#00ff64', '#00dcff', '#00ff64'], 6),
+  glitter: lane('Party', 'Party Glitter', 'Pink, violet and blue with bright glints running through', 'glints', ['#ff0078', '#7800ff', '#0078ff'], 6),
+  toytrain: lane('Christmas', 'Toy Train', 'Red, green and gold wagons coming past', 'train', ['#ff0000', '#00b428', '#ffa000'], 5),
+  fairylights: lane('Christmas', 'Fairy Lights', 'Red, green, gold and blue bulbs, some bright and some faint', 'fairy', ['#ff0000', '#00c828', '#ffa000', '#0050ff', '#ff7814'], 3),
+  pohutukawa: lane('Christmas', 'Pōhutukawa', 'Waves of flower red, leaf green and gold', 'wave', ['#ff0a1e', '#009632', '#ffaa00'], 3),
+  lagoon: lane('Calm', 'Blue Lagoon', 'Slow waves of blue and turquoise', 'wave', ['#003cff', '#00a0dc', '#00f0be'], 2),
+  floss: lane('Calm', 'Candyfloss', 'Pink into violet into rose, slowly', 'run', ['#ff3c96', '#a03cff', '#ff5ab4'], 3),
+  neongrid: lane('Party', 'Neon Grid', 'Cyan and magenta sparks through the dark', 'laser', ['#0a28a0', '#00e6ff', '#ff00c8'], 5),
+  bricks: lane('Party', 'Rainbow Blocks', 'Blocks of every colour marching by', 'blocks', ['#ff0000', '#ff8200', '#f0f000', '#00c83c', '#0064ff', '#8c00ff'], 5, { size: 2 }),
+});
+// What each of the older ones is for.
+const MOOD = {
+  Calm: ['meeting', 'tide', 'mermaid', 'blossom', 'lavender', 'sunrise', 'breath', 'jelly', 'sunset', 'ripples', 'curtains'], Nature: ['peacock', 'river', 'koi', 'embers', 'firefly', 'aurora', 'ocean', 'fire', 'lightning', 'northern'],
+  Party: ['racers', 'popcorn', 'confetti', 'clash', 'neon', 'rainbow'], Christmas: ['snow', 'sleigh', 'candycane', 'christmas', 'noel'],
+};
+const moodOf = (k) => (EFFECTS[k] || {}).mood || Object.keys(MOOD).find((m) => MOOD[m].includes(k)) || 'Lively';
 
 // The ones that flicker, as they run along a strip that can show different colours next to each other: lights and near-dark between them.
 // [colours, ms a step, how many lights each colour takes, the other way]
@@ -116,6 +149,10 @@ function player(key) {
     const r = Math.random, dark = e.brightness_range[0] < 20 ? 1.7 : 1; // mostly dark with bright moments, not all of one level
     return { every: Math.max(500, Math.min(1500, e.transition)), at: () => [span(e.hue_range, r()), span(e.saturation_range, r()), Math.max(LOW, span(e.brightness_range, Math.pow(r(), dark)))] };
   }
+  if (e.mine) { // made with a movement: that movement for a whole strip
+    const one = E.single(e.mine);
+    return { every: Math.min(1500, one.every), at: (t, n) => { const c = one.at(t, n), q = E.rgb(c.color), x = rgbToHsv(q[0], q[1], q[2]); return [Math.round(x.h) % 360, Math.round(x.s * 100), Math.max(LOW, Math.min(100, x.v * c.level))]; } };
+  }
   const list = [];
   e.sequence.forEach((c, i) => {
     const was = list[list.length - 1], me = c[2] ? c : [(was || e.sequence.find((x) => x[2]))[0], 100, LOW];
@@ -135,4 +172,4 @@ function glide(a, b, f) {
 // The nearest of the hub's own effects (core/fx.js), for a strip that refuses to run one of its own.
 const hubEffect = (value) => { const k = official.of(value); return k ? 'fx:' + (official.NEAR[k] || k) : null; };
 
-module.exports = { EFFECTS, LIST, alongOf, picture, player, glide, hexOf, hubEffect };
+module.exports = { EFFECTS, LIST, moodOf, alongOf, picture, player, glide, hexOf, hubEffect };

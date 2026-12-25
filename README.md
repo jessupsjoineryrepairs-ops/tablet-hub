@@ -384,11 +384,16 @@ isn't in step with the light to the second: lights don't tell which colour they 
 
 ## Effect Lab: make your own effects
 
-Menu ☰ → **Effect Lab**. Nanoleaf and Tapo strips each have their own maker, because they work differently: a Nanoleaf has a
-colour for every panel (movements made for how the panels hang, or painted by hand), a strip has colours along it or all of it at once.
-With **Paint it** you colour a Nanoleaf panel by panel, or a strip in sixteen parts along its length.
-What you save is in the effects of those lights from then on: one for strips is made once, and is in the list of every strip. The designs **made by Claude** are in `core/designs.js` (Nanoleaf) and
-`adapters/tapo-effects.js` (strips). The first time a strip is asked to show different colours along it, the hub asks what you see: strips
+Menu ☰ → **Effect Lab**. A tab for each Nanoleaf, one for the Tapo strips and one for the other lights. On the left the light as it hangs, playing what it plays,
+with its brightness and a heart for favourites; on the right everything it can play as moving pictures: *Christmas, Calm, Nature, Lively, Party*, its own, and yours. One tap plays it.
+**Make my own version** opens any of them to change; **+ Make your own** starts a new one. Pick a movement and colours (or a ready-made set of colours), and how fast, how wide,
+how much still glows in the dark parts and which way round. **Paint it yourself** colours a Nanoleaf panel by panel, or a strip in sixteen parts, with a finger; after that it can stay still, go round, shimmer or breathe.
+While **On the wall** is on, the real lights follow every change.
+
+Nanoleaf and Tapo strips have movements of their own, because they work differently: a Nanoleaf has a colour for every panel (and other movements for rings than for a zigzag of triangles), a strip has colours that run along it.
+What you save is in the effects of those lights from then on: one for strips is made once, and is in the list of every strip.
+How everything moves is in `public/effects.js` (for the lights and the screen alike), the ready-made ones are in `core/designs.js` (Nanoleaf) and `adapters/tapo-effects.js` (strips), what the Lab shows of a light comes from
+`core/lab.js`, and `public/glow.js` draws it. The first time a strip is asked to show different colours along it, the hub asks what you see: strips
 don't say which way they take that.
 
 ## Automations: "when this happens, do that"

@@ -56,7 +56,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'lights.js', 'live.js', 'plan.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'glow.js', 'lights.js', 'live.js', 'plan.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -896,8 +896,18 @@ const server = http.createServer(async (req, res) => {
       // The panels to draw them on: the Nanoleaf's own, as they hang.
       const want = u.searchParams.get('device'), nano = registry.list().filter((d) => d.adapter === 'nanoleaf' && d._panels && d._panels.list.length > 1).find((d) => !want || d.id === want);
       const places = nano ? designs.places(nano._panels.list, nano._panels.turn) : [];
-      return send(res, 200, { ok: true, effects: myfx.all(), layout: nano ? designs.layout(nano._panels.list, nano._panels.turn) : null, svg: designs.canvas(places), places: places.map((x) => ({ id: x.id, x: x.x, y: x.y, ring: x.ring, k: x.k, spin: x.spin, role: x.role, i: x.i, at: x.at, n: x.n, turn: x.turn, odd: x.odd, rings: x.rings })) });
+      return send(res, 200, { ok: true, effects: myfx.all(), layout: nano ? designs.layout(nano._panels.list, nano._panels.turn) : null, svg: designs.canvas(places), places: places.map(designs.placed) });
     }
+    // The Effect Lab: all a light can play, how each looks, and which ones we love.
+    if (p === '/api/effects/lab' && req.method === 'GET') {
+      const dev = registry.get(u.searchParams.get('device') || '');
+      return dev && dev.kind === 'light' ? send(res, 200, Object.assign({ ok: true }, require('./core/lab').of(dev, registry.publicView(dev).state || {}, registry.tree))) : send(res, 404, { ok: false, error: 'Not found' });
+    }
+    if (p === '/api/effects/film' && req.method === 'GET') {
+      const dev = registry.get(u.searchParams.get('device') || ''), f = dev && dev.kind === 'light' && require('./core/film').of(dev, { effect: u.searchParams.get('id') || '' }, registry.tree);
+      return f && f.films ? send(res, 200, { ok: true, films: f.films }) : send(res, 404, { ok: false, error: 'Not found' });
+    }
+    if (p === '/api/effects/love' && req.method === 'POST') { const b = await readBody(req); return send(res, 200, { ok: true, loved: require('./core/lab').love(b.id || '', !!b.on) }); }
     if (p === '/api/effects' && req.method === 'POST') {
       const body = await readBody(req);
       try {
@@ -1175,7 +1185,7 @@ const server = http.createServer(async (req, res) => {
         await new Promise((ok, bad) => { req.on('data', (c) => { size += c.length; if (size > 2e6) { bad(new Error('Too big')); req.destroy(); } else chunks.push(c); }); req.on('end', ok); req.on('error', bad); });
         const q = new URL(req.url, 'http://x').searchParams, pcm = Buffer.concat(chunks), tried = [];
         let text = '', err = null;
-        try { text = await voice.transcribe(pcm, q.get('rate')); tried.push('Deepgram ' + (text ? 'ok' : 'heard nothing')); } catch (e) { err = e; tried.push(e.message); }
+        try { text = await voice.transcribe(pcm, q.get('rate'), !!q.get('plain')); tried.push('Deepgram ' + (text ? 'ok' : 'heard nothing')); } catch (e) { err = e; tried.push(e.message); }
         // A request someone is waiting on: if Deepgram has nothing, Gemini listens to the same recording.
         if (!text && q.get('cmd')) { try { text = await assistant.writeDown(pcm, Math.round(Number(q.get('rate'))) || 16000); err = null; tried.push('Gemini ' + (text ? 'ok' : 'heard nothing')); } catch (e) { tried.push('Gemini: ' + e.message.slice(0, 80)); } }
         if (err) return send(res, 502, { ok: false, error: err.message, tried });

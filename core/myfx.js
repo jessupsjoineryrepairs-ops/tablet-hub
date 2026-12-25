@@ -17,10 +17,16 @@ function clean(b, needName) {
   const colors = (Array.isArray(b.colors) ? b.colors : []).map(hex).filter(Boolean).slice(0, E.MAX);
   if (!colors.length) throw new Error('Pick at least one colour');
   const kind = b.for === 'panels' ? 'panels' : 'strip';
-  if (!E.moveOf({ for: kind, move: b.move })) throw new Error('Pick how it moves');
+  const m = E.moveOf({ for: kind, move: b.move }), bright = colors.map((c, i) => Math.max(5, Math.min(100, Math.round(Number((b.bright || [])[i])) || 100)));
+  if (!m) throw new Error('Pick how it moves');
   const e = { for: kind, name: name || 'New effect', move: b.move, colors, speed: Math.max(1, Math.min(10, Math.round(Number(b.speed)) || 5)) };
-  if (kind === 'strip') e.bright = colors.map((c, i) => Math.max(5, Math.min(100, Math.round(Number((b.bright || [])[i])) || 100)));
+  if (kind === 'strip' || bright.some((x) => x < 100)) e.bright = bright;
   if (b.back) e.back = true;
+  // Only what this movement can use (public/effects.js).
+  const size = Math.max(m.from || 1, Math.min(5, Math.round(Number(b.size)) || 3)), glow = Math.max(0, Math.min(60, Math.round(Number(b.glow)) || 0));
+  if (m.dial && size !== 3) e.size = size;
+  if (m.dark && glow) e.glow = glow;
+  if ((m.then || []).slice(1).includes(b.then)) e.then = b.then;
   if (b.move === 'paint') {
     e.panels = {};
     for (const k of Object.keys(b.panels || {}).slice(0, 200)) if (/^\d{1,6}$/.test(k) && (kind === 'panels' || Number(k) < E.PARTS) && hex(b.panels[k])) e.panels[k] = hex(b.panels[k]);
@@ -40,7 +46,7 @@ function save(b) {
 function remove(id) {
   const e = is(id) && all().find((x) => x.id === id);
   if (!e) throw new Error('No such effect');
-  store.load().settings.myFx = all().filter((x) => x !== e);
+  const s = store.load().settings; s.myFx = all().filter((x) => x !== e); if (Array.isArray(s.fxLoved)) s.fxLoved = s.fxLoved.filter((x) => x !== id);
   store.save();
   return e;
 }
@@ -101,4 +107,4 @@ const kindOf = (adapter, dev) => (adapter && adapter.panels && adapter.panels(de
 // (one painted panel by panel is for the Nanoleaf with those panels, and one that moves round rings for one that has them)
 const fits = (e, adapter, dev) => e.for === kindOf(adapter, dev) && !((E.moveOf(e) || {}).on && dev._layout && E.moveOf(e).on !== dev._layout) && (e.move !== 'paint' || !dev._panels || dev._panels.list.some((p) => (e.panels || {})[p.panelId]));
 const LIST = (adapter, dev) => all().filter((e) => fits(e, adapter, dev)).map((e) => ({ id: e.id, name: e.name, by: 'me', move: move(e), colors: colours(e), pic: e.for === 'panels', along: !!(E.moveOf(e) || {}).along }));
-module.exports = { TRY, all, is, get, save, remove, setTry, tryOn, tryEnd, changed, gone, colours, move, kindOf, LIST, clean };
+module.exports = { TRY, all, is, get, save, remove, setTry, tryOn, tryEnd, changed, gone, colours, move, kindOf, fits, LIST, clean };
