@@ -61,9 +61,14 @@ other things said, most of them made to sound like her name. "Before" is the spe
 | `sure` 0.5 | 85% | 0.16 s | 1% | 0% | 0% |
 | `faint` -0.9 | 96% | 0.14 s | 3% | 0% | 0% |
 
+Another 90 minutes of such evenings (683 calls, 484 look-alikes) gave the new ear 83% and 2% at `sure`, 95% and 6% at `faint`.
+
 In 16 hours of TV, music and people reading: twice above 0.5, 134 times above -0.9. With empty, echoing rooms among them it is harder: 68% at 0.5.
 What still fools her: "hangover" (with many accents these are the very same sounds), and "hey, no way!" now and then. That's why the online service looks over
 her shoulder.
+
+Tried, and no better: judges twice the size, an average with one of those, and another 24 lots of evenings, all in furnished rooms. What she still misses, the
+small network underneath doesn't hear either. A better ear needs a better network, not more teaching.
 
 ## Three things that went wrong the first time
 
