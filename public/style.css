@@ -1641,6 +1641,7 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .non { flex: none; display: flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 50%; background: rgba(150,150,180,.14); box-shadow: inset 0 0 0 2px rgba(170,170,200,.35); }
 .non svg { width: 62%; height: 62%; fill: #9a9cb5; } .non .x { fill: none; stroke: #c3c5da; stroke-width: 2.6; stroke-linecap: round; }
 .non.on { background: #12b76a; box-shadow: 0 0 12px rgba(18,183,106,.55); } .non.on svg { fill: #fff; } .non.no { background: rgba(239,68,68,.2); box-shadow: inset 0 0 0 2px rgba(248,113,113,.7); } .non.no svg { fill: #fca5a5; width: 54%; height: 54%; }
+.non.zz { background: rgba(99,102,241,.24); box-shadow: inset 0 0 0 2px rgba(129,140,248,.6); } .non.zz svg { fill: #c7d2fe; width: 54%; height: 54%; } .netinfo .doze { margin: 2px 0 10px; }
 .netc .non { cursor: pointer; } .set-row > .non { margin-right: 12px; } .set-row > .grow { flex: 1; min-width: 0; margin-right: 10px; }
 .netinfo h3.non-h { display: flex; align-items: center; gap: 12px; } .non-h .non { width: 46px; height: 46px; } .non-h > span:last-child { min-width: 0; } .non-h small { display: block; font-size: 16px; font-weight: 600; opacity: .8; } .non-h small.on { color: #34d399; opacity: 1; }
 .net-room .netwrap .search { width: 100%; margin: 6px 0 10px; font-size: 20px; padding: 14px 16px; }
