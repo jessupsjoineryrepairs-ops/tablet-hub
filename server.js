@@ -56,7 +56,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'glow.js', 'lights.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'glow.js', 'lights.js', 'maker.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();

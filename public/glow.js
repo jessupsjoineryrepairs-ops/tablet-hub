@@ -1,4 +1,4 @@
-// How an effect looks on the screen while it moves (public/lights.js): on the panels of a Nanoleaf as they hang, or as a strip that throws its light on the
+// How an effect looks on the screen while it moves (public/lights.js, public/maker.js): on the panels of a Nanoleaf as they hang, or as a strip that throws its light on the
 // wall behind a TV. player() says which colour everything has at so many seconds; wall(), card(), tv() and strip() paint those colours on a canvas.
 (function () {
   'use strict';
@@ -35,7 +35,9 @@
   }
   // Along a strip: from one light to the next without a jump, as the strip does it. Where a colour takes more than one light it's looked at more often.
   function running(run, lights) {
-    var k = run.wide > 1 ? 4 : 1, s = run.step / 1000 / k; return stepped(s, function (n) { return E.strand(run, lights, (n + 0.001) * s); }, lights);
+    var k = run.wide > 1 ? 4 : 1, s = run.step / 1000 / k, at = stepped(s, function (n) { return E.strand(run, lights, (n + 0.001) * s); }, lights, run.hop);
+    // One picture after the other: it stays, and melts into the next in the last bit.
+    return run.shots && !run.hop ? function (t) { var f = t % s, m = Math.min(0.5, s / 2); return at(t - f + Math.max(0, f - s + m) / m * s * 0.999); } : at;
   }
   function oneAt(list, round, t) { // stays on a colour, and melts into the next in the last bit
     t = t % round;
@@ -52,7 +54,7 @@
       if (x.still || !like) return still(same(x.still || [26, 26, 40], o.places.length));
       P = E.plan(like, o.places); n = o.places.map(function (p) { return E.steps(P, p); });
       return { at: stepped(P.dt, function (s) { return o.places.map(function (p, i) { return P.at(p, mod(s, n[i])); }); }, o.places.length, P.hard), still: n.every(function (k) { return k === 1; }),
-        round: n.every(function (k) { return k === n[0]; }) ? n[0] * P.dt : 0, lead: P.hard ? 0 : P.dt }; // round: seconds till it begins again. lead: what is sent to the panels is on its way to the first step for so long (effects.js frames)
+        round: n.every(function (k) { return k === n[0]; }) ? n[0] * P.dt : 0, lead: P.hard ? 0 : P.dt * (P.k || 1) }; // round: seconds till it begins again. lead: what is sent to the panels is on its way to the first step for so long (effects.js frames)
     }
     if (x.still) return still(same(x.still, SPOTS));
     run = o.one ? null : x.run || (like && !x.one ? E.along(like) : null);
@@ -195,13 +197,21 @@
   // Which of the sixteen parts is under a finger, or close to it.
   function part(c, x, y) { var best = -1, d = c.width * 0.07, s = set(c.height / c.width); for (var i = 0; i < E.PARTS; i++) { var p = ring(i, E.PARTS, s), far = Math.hypot(p[0] * c.width - x, p[1] * c.width - y); if (far < d) { d = far; best = i; } } return best; }
 
-  // A lamp, a bulb or a tree: one colour that fills the room.
-  var LAMP = [];
-  for (y = 0; y < 18; y++) for (var x = 0; x < 26; x++) { var lx = (x - 12.5) / 13, ly = (y - 8) / 11, ld = lx * lx + ly * ly; LAMP.push(0.95 * Math.exp(-ld * 9) + 0.42 * Math.exp(-ld * 1.9)); }
+  // A lamp, a bulb or a tree: one colour that fills the room, from a round bulb on its cord.
+  var LAMPS = {}, LW = 28, LH = 24, MID = 0.47;
+  function shine(high) { // how much light falls on each spot of the wall, in a picture this much higher than wide
+    var key = Math.round(high * 40), l = LAMPS[key], k = Math.min(1, high * 1.35), x, y; if (l) return l; l = LAMPS[key] = [];
+    for (y = 0; y < LH; y++) for (x = 0; x < LW; x++) { var dx = ((x + 0.5) / LW - 0.5) / k, dy = ((y + 0.5) / LH - MID) * high / k, d = dx * dx + dy * dy; l.push(0.5 * Math.exp(-d * 26) + 0.42 * Math.exp(-d * 5.5)); }
+    return l;
+  }
   function lamp(c, col, v) {
-    var g = c.getContext('2d'), w = c.width, h = c.height, t = wallOf(c, 26, 18), px = t.px, i; v = v == null ? 1 : v;
-    for (i = 0; i < LAMP.length; i++) { var k = LAMP[i] * v, hot = Math.max(0, LAMP[i] - 0.95) * 200 * v * Math.max(col[0], col[1], col[2]) / 255; px.data[i * 4] = 9 + col[0] * k + hot; px.data[i * 4 + 1] = 9 + col[1] * k + hot; px.data[i * 4 + 2] = 19 + col[2] * k + hot; px.data[i * 4 + 3] = 255; }
+    var g = c.getContext('2d'), w = c.width, h = c.height, L = shine(h / w), t = wallOf(c, LW, LH), px = t.px.data, i; v = v == null ? 1 : v;
+    for (i = 0; i < L.length; i++) { var k = L[i] * v; px[i * 4] = Math.min(255, 9 + col[0] * k); px[i * 4 + 1] = Math.min(255, 9 + col[1] * k); px[i * 4 + 2] = Math.min(255, 19 + col[2] * k); px[i * 4 + 3] = 255; }
     glow(g, t, w, h, w > 500);
+    var r = Math.min(w, h * 1.35) * 0.105, x = w / 2, y = h * MID, m = Math.max(col[0], col[1], col[2]), a = SEEN[Math.max(0, Math.min(255, Math.round(m * v)))] * v, now = [col[0] * a, col[1] * a, col[2] * a], q = g.createRadialGradient(x, y + r * 0.12, r * 0.08, x, y, r);
+    g.fillStyle = 'rgba(0,0,0,.55)'; g.fillRect(x - r * 0.045, 0, r * 0.09, y - r); g.fillStyle = '#0c0c14'; g.fillRect(x - r * 0.24, y - r * 1.34, r * 0.48, r * 0.42);
+    q.addColorStop(0, css(E.mix(E.mix([30, 30, 44], now, Math.min(1, m / 50)), [255, 255, 255], 0.62 * m / 255 * v), 1)); q.addColorStop(0.72, css(E.mix([24, 24, 36], now, Math.min(1, m / 50)), 1)); q.addColorStop(1, css(E.mix([30, 30, 44], now, 0.72 * Math.min(1, m / 50)), 1));
+    g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = q; g.fill(); g.lineWidth = Math.max(1, r * 0.03); g.strokeStyle = 'rgba(255,255,255,.24)'; g.stroke();
   }
 
   // A canvas as sharp as the screen, but never bigger than it's worth.

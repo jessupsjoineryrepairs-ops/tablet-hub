@@ -1,7 +1,7 @@
 'use strict';
 // Different colours along a Tapo strip: effects the strip runs itself, in our colours. TP-Link publishes nothing about them, and the first ones the hub made
 // were accepted by the real strips, which then stayed on one pale colour. So there are three ways, and which one a strip takes is found out by looking at it
-// (public/lights.js asks), kept in config.along:
+// (public/maker.js asks), kept in config.along:
 //   a = dressed as TP-Link's own Rainbow, with only the colours and the speed changed
 //   b = as a homemade one, the way the open "tapo" library documents it for the L920 and L930
 //   c = the hub paints it: a still picture along the strip, a new one a little further on about twice a second
@@ -30,14 +30,15 @@ function still(colours, b) {
 // The effect for the strip to run by itself.
 function payload(way, run, b) {
   if (run.still) return still(E.strand(run, LIGHTS, 0), b);
-  const seq = run.list.map(hsv), common = { brightness: bright(b), enable: 1, sequence: seq, display_colors: shown(seq), transition: run.step, spread: run.wide, direction: run.back ? 4 : 1 };
+  // Light by light it shows the list in this order and moves that along, so for one that goes forwards the first colour comes last: a comet flies nose first.
+  const list = run.list.map(hsv), seq = run.back ? list : list.slice().reverse(), common = { brightness: bright(b), enable: 1, sequence: seq, display_colors: shown(list), transition: run.step, spread: run.wide, direction: run.back ? 4 : 1 };
   if (way === 'a') return Object.assign(official.payload('rainbow', b), common);
   return Object.assign({ custom: 1, id: 'a0b1c2d3e4f5061728394a5b6c7d8e9f', name: 'Running along', type: 'sequence', segments: count(seq.length), expansion_strategy: 1, duration: 50, repeat_times: 0 }, common);
 }
 const wayOf = (dev) => (dev.info && dev.info.strip && WAYS.includes((dev.config || {}).along) ? dev.config.along : null);
 // Does the strip run this one itself?
-const runs = (dev, value) => { const w = wayOf(dev), r = w && runOf(value); return !!r && (w !== 'c' || !!r.still); };
-// Painted by the hub: the colours at so many seconds, or null.
-const paints = (dev, value) => { const w = wayOf(dev), r = w === 'c' && runOf(value); return r && !r.still ? (t) => E.strand(r, LIGHTS, t) : null; };
+const runs = (dev, value) => { const w = wayOf(dev), r = w && runOf(value); return !!r && !r.shots && (w !== 'c' || !!r.still); };
+// Painted by the hub: the colours at so many seconds, or null. Pictures that come one after the other always are.
+const paints = (dev, value) => { const w = wayOf(dev), r = w && runOf(value); return r && !r.still && (w === 'c' || r.shots) ? Object.assign((t) => E.strand(r, LIGHTS, t), { every: r.shots ? 200 : 600 }) : null; };
 
 module.exports = { WAYS, LIGHTS, runOf, payload, still, runs, paints };

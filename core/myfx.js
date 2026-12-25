@@ -1,5 +1,5 @@
 'use strict';
-// Effects people build themselves (public/lights.js), kept in settings.myFx. Two kinds that stay apart: for Nanoleaf panels, which get theirs as a design
+// Effects people build themselves (public/maker.js), kept in settings.myFx. Two kinds that stay apart: for Nanoleaf panels, which get theirs as a design
 // (core/designs.js), and for strips and other lights of one colour, which the hub plays (core/fx.js). public/effects.js says how they look.
 const crypto = require('crypto');
 const store = require('./store');
@@ -28,10 +28,16 @@ function clean(b, needName) {
   if (m.dark && glow) e.glow = glow;
   if ((m.then || []).slice(1).includes(b.then)) e.then = b.then;
   if (b.move === 'paint') {
-    e.panels = {};
-    for (const k of Object.keys(b.panels || {}).slice(0, 200)) if (/^\d{1,6}$/.test(k) && (kind === 'panels' || Number(k) < E.PARTS) && hex(b.panels[k])) e.panels[k] = hex(b.panels[k]);
-    if (!Object.keys(e.panels).length) throw new Error(kind === 'panels' ? 'Tap the panels to colour them first' : 'Tap the strip in the picture to colour it first');
+    const map = (from) => { const out = {}; for (const k of Object.keys(from || {}).slice(0, 200)) if (/^\d{1,6}$/.test(k) && (kind === 'panels' || Number(k) < E.PARTS) && hex(from[k])) out[k] = hex(from[k]); return out; };
+    const shots = (Array.isArray(b.shots) ? b.shots : []).slice(0, E.SHOTS - 1).map(map); // the pictures after the first one
+    e.panels = map(b.panels);
+    if (![e.panels].concat(shots).some((x) => Object.keys(x).length)) throw new Error(kind === 'panels' ? 'Tap the panels to colour them first' : 'Tap the strip in the picture to colour it first');
+    if (shots.length) { e.shots = shots; delete e.then; }
   }
+  if (b.crisp && (m.melts || e.shots)) e.crisp = true;
+  if (kind === 'panels') { if (b.mirror) e.mirror = true; if (b.turns) e.turns = true; }
+  const top = E.topsFor(e).find((x) => x.id === b.top);
+  if (top) { e.top = top.id; e.topMuch = Math.max(1, Math.min(5, Math.round(Number(b.topMuch)) || 3)); if (!top.plain) e.topColor = hex(b.topColor) || '#ffffff'; }
   return e;
 }
 function save(b) {
@@ -102,10 +108,11 @@ async function gone(registry, automation, e) {
 }
 
 const move = (e) => E.moveOf(e).name;
-const colours = (e) => { const p = e.panels ? Object.values(e.panels) : []; return p.length ? p.filter((c, i) => p.indexOf(c) === i).slice(0, E.MAX) : e.colors; };
+const pictures = (e) => [e.panels || {}].concat(e.shots || []); // of a painted one
+const colours = (e) => { const p = [].concat(...pictures(e).map((x) => Object.values(x))); return p.length ? p.filter((c, i) => p.indexOf(c) === i).slice(0, E.MAX) : e.colors; };
 // Which of the two a light takes, and its list of them.
 const kindOf = (adapter, dev) => (adapter && adapter.panels && adapter.panels(dev) ? 'panels' : 'strip');
 // (one painted panel by panel is for the Nanoleaf with those panels, and one that moves round rings for one that has them)
-const fits = (e, adapter, dev) => e.for === kindOf(adapter, dev) && !((E.moveOf(e) || {}).on && dev._layout && E.moveOf(e).on !== dev._layout) && (e.move !== 'paint' || !dev._panels || dev._panels.list.some((p) => (e.panels || {})[p.panelId]));
+const fits = (e, adapter, dev) => e.for === kindOf(adapter, dev) && !((E.moveOf(e) || {}).on && dev._layout && E.moveOf(e).on !== dev._layout) && (e.move !== 'paint' || !dev._panels || dev._panels.list.some((p) => pictures(e).some((x) => x[p.panelId])));
 const LIST = (adapter, dev) => all().filter((e) => fits(e, adapter, dev)).map((e) => ({ id: e.id, name: e.name, by: 'me', move: move(e), colors: colours(e), pic: e.for === 'panels', along: !!(E.moveOf(e) || {}).along }));
 module.exports = { TRY, all, is, get, save, remove, setTry, tryOn, tryEnd, changed, gone, colours, move, kindOf, fits, LIST, clean };

@@ -95,6 +95,7 @@ async function looks(dev, info) {
 // behind on it. One that stays on is put on the Nanoleaf after a while. That then plays it by itself, also without the hub, and goes on from the very step
 // where the painting was, so nobody sees the change.
 const STAY = process.env.HUB_NANO_STAY_MS == null ? 8000 : Number(process.env.HUB_NANO_STAY_MS); // 0: put on it straight away
+const MOST = 5000; // colours in all that are put on a Nanoleaf for one design
 const LIVE = { live: { command: 'display', animType: 'extControl', extControlVersion: 'v2' }, 'live 1': { command: 'display', animType: 'extControl' } }; // ('live 1': the first Nanoleafs with old software)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const url = (dev, path) => base(dev) + '/' + dev.config.token + (path || '/');
@@ -160,6 +161,7 @@ async function keep(dev, name) {
   const p = dev._panels, turn = dev._turn, gone = () => dev._turn !== turn || stream.playing(dev) !== name;
   if (gone() || !p) return;
   const film = filmOf(dev, name), id = mark(film), said = [];
+  if (film.reduce((n, x) => n + x.frames.length, 0) > MOST) return; // too long for a Nanoleaf: the hub goes on painting it
   let ways = designs.writes(name, p.list, p.turn).map((w) => w[0]).filter((w) => /design/.test(w)), full = false;
   if (ways.includes(dev.config.takes)) ways = [dev.config.takes].concat(ways.filter((w) => w !== dev.config.takes));
   while (ways.length) {
