@@ -197,7 +197,7 @@ class Registry extends EventEmitter {
       caps = caps.includes('effects') ? caps : caps.concat('effects');
       state = Object.assign({}, state, { fxKind: myfx.kindOf(adapter, dev), effects: myfx.LIST(adapter, dev).concat(state.effects || [], this.fx.list()) });
       const cur = this.fx.current(dev.id);
-      if (cur) state.effect = cur;
+      if (cur) state.effect = cur; else if (adapter.since) state.since = adapter.since(dev);
     }
     if (dev.kind === 'light' && state && (state.effect || state.palette || dev.adapter === 'twinkly')) state = Object.assign({}, state, { palette: palette.of(dev, state, this.tree) });
     return {

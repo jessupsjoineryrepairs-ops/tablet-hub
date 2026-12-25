@@ -543,6 +543,6 @@
       return out(far(a.c, b.c) ? (f < 0.5 ? a : b) : { c: melt(a.c, b.c, f), v: a.v + (b.v - a.v) * f });
     } };
   }
-  root.HubEffects = { MOVES: MOVES, MAX: MAX, PARTS: PARTS, dim: dim, moveOf: moveOf, movesFor: movesFor, plan: plan, along: along, strand: strand, colour: colour, frames: frames, single: single, rgb: rgb, hex: hex, mix: mix };
+  root.HubEffects = { MOVES: MOVES, MAX: MAX, PARTS: PARTS, dim: dim, moveOf: moveOf, movesFor: movesFor, plan: plan, along: along, strand: strand, steps: steps, colour: colour, frames: frames, single: single, rgb: rgb, hex: hex, mix: mix };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.HubEffects;
 })(typeof window !== 'undefined' ? window : {});

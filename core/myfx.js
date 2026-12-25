@@ -73,10 +73,11 @@ const tryOn = (registry, b, ids) => inTurn(async () => {
     const d = registry.get(id), s = registry.publicView(d).state || {};
     if (!was.has(id)) was.set(id, { on: !!s.on, effect: s.effect || null, color: s.color || s.white || null });
     const a = registry.adapters[d.adapter];
-    if (registry.fx && registry.fx.current(id) === TRY && !(a.runs && a.runs(d, TRY))) return; // looks it up at every colour
+    if (registry.fx && registry.fx.current(id) === TRY && !(a.runs && a.runs(d, TRY))) return registry.fx.nudge(id); // (looks it up at every colour)
     try { await registry.action(id, 'effect', TRY); } catch (err) { failed.push(d.name + ': ' + err.message); }
   }));
-  return { ok: true, effect: e, failed };
+  const d = on.map((id) => registry.get(id)).find((x) => (registry.adapters[x.adapter] || {}).since);
+  return { ok: true, effect: e, failed, since: d ? registry.adapters[d.adapter].since(d) : undefined };
 });
 // Saved: those lights keep playing it. Not saved: they go back to how they were.
 const tryEnd = (registry, saved) => inTurn(async () => {

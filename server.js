@@ -718,7 +718,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/events' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
       res.write('retry: 3000\n\n');
-      res.write('event: hello\ndata: ' + JSON.stringify({ build: BUILD }) + '\n\n');
+      res.write('event: hello\ndata: ' + JSON.stringify({ build: BUILD, now: Date.now() }) + '\n\n');
       const set = u.searchParams.get('lite') ? liteClients : clients;
       res.liteSent = new Map();
       res.wall = /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || '') && /^(::ffff:)?127\.|^::1$/.test(req.socket.remoteAddress || '');
