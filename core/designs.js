@@ -319,11 +319,18 @@ const MOOD = {
 const moodOf = (d) => d.mood || Object.keys(MOOD).find((m) => MOOD[m].includes(d.name)) || 'Lively';
 // What doesn't come out without rings.
 const RINGS = ['Christmas wreaths', 'Spinning Planets', 'Christmas Planets', 'Clockwork', 'Rainbow Wheels', 'Candy Swirl', 'Flower Garden', 'Galaxy', 'Radar', 'Kaleidoscope', 'Christmas Bulbs', 'Fill the Glass'];
-const offered = (positions, orientation) => { const p = roles(positions, orientation); return p.length && !p[0].rings ? TRIANGLES.concat(LIST.filter((d) => !RINGS.includes(d.name))) : p.length ? SHAPES.concat(LIST) : LIST; };
-const layout = (positions, orientation) => { const p = roles(positions, orientation); return p.length && p[0].rings ? 'rings' : 'row'; };
+const offered = (positions, orientation) => { const p = places(positions, orientation); return p.length && !p[0].rings ? TRIANGLES.concat(LIST.filter((d) => !RINGS.includes(d.name))) : p.length ? SHAPES.concat(LIST) : LIST; };
+const layout = (positions, orientation) => { const p = places(positions, orientation); return p.length && p[0].rings ? 'rings' : 'row'; };
 const byId = (id) => LIST.find((d) => d.id === String(id)) || TRIANGLES.find((d) => d.id === String(id)) || SHAPES.find((d) => d.id === String(id)) || own(myfx.get(id)) || null;
-// The panels, each knowing when a chase comes past it.
+// The panels, each knowing when a chase comes past it. Worked out once for a wall (finding out which way up it hangs takes a tablet a while), and not to be
+// changed by whoever gets them.
+const walls = new Map();
 function places(positions, orientation) {
+  const key = (positions || []).map((p) => (p ? [p.panelId, p.x, p.y, p.shapeType].join() : '')).join(' ') + '|' + (Number(orientation) || 0);
+  if (!walls.has(key)) { if (walls.size > 7) walls.clear(); walls.set(key, placesOf(positions, orientation)); }
+  return walls.get(key);
+}
+function placesOf(positions, orientation) {
   const all = roles(positions, orientation), way = all.length ? route(all) : [], on = all.filter((p) => way.includes(p.id));
   // From the middle of the wall, counted in panels: how far across and up each one hangs, and how far the outermost do.
   const hex = all.filter((p) => p.type === 7), like = hex.length > 1 ? hex : all, gap = Math.min(...like.map((a) => Math.min(...like.filter((b) => b !== a).map((b) => Math.hypot(a.px - b.px, a.py - b.py)))), Infinity), D = Number.isFinite(gap) && gap > 0 ? gap : 100;
@@ -354,11 +361,11 @@ function moving(d, o) {
 const framesOf = (d, all) => (d.mine ? effects.frames(d.mine, all) : d.key === 'wreaths' ? all.map((p) => wreaths.frames(p)) : PAINTED[d.key] ? all.map((p) => PAINTED[d.key].paint(p, all)) : null);
 // The ways to put a design on a Nanoleaf, best first: [name, what to send]. Models and firmwares differ in what they take, and one with 50 saved
 // effects answers a bare "400" to every new one, so: saved, then only shown (nothing is stored), and the hub painting it live ('live', core/nanostream.js).
-// Last, Nanoleaf's own movement in the same colours.
-function writes(id, positions, orientation) {
+// Last, Nanoleaf's own movement in the same colours. from: which step of it to begin with, in tenths of a second.
+function writes(id, positions, orientation, from) {
   const d = byId(id), all = places(positions, orientation), out = [];
   if (!d || !all.length) return [];
-  const f = framesOf(d, all);
+  let f = framesOf(d, all); if (f && from) f = f.map((x) => since(x, from));
   const both = (what, w) => {
     const plain = Object.assign({}, w, { version: '1.0' }); delete plain.hasOverlay;
     // (someone's own effect stays on the hub: nothing with a made-up name is left behind in the Nanoleaf app)
@@ -371,6 +378,14 @@ function writes(id, positions, orientation) {
   }
   both('movement', moving(d, MOVING[d.key] || (d.mine ? { move: MINE[d.mine.move], trans: Math.max(5, Math.round(66 - d.mine.speed * 6)) } : { move: (PAINTED[d.key] || { move: 'highlight' }).move })));
   return out;
+}
+// The same round, begun so many tenths of a second further on.
+function since(frames, from) {
+  const long = frames.reduce((n, x) => n + x[1], 0); let t = from % long, i = 0;
+  while (t >= frames[i][1]) t -= frames[i++][1];
+  if (!t) return frames.slice(i).concat(frames.slice(0, i));
+  const was = frames[(i || frames.length) - 1][0], [c, n] = frames[i];
+  return [[c, n - t]].concat(frames.slice(i + 1), frames.slice(0, i), [[mix(was, c, t / n), t]]);
 }
 // The same design for painting live: every panel's frames.
 function live(id, positions, orientation) {
@@ -422,4 +437,4 @@ const canvas = (all) => (all.length ? draw(all, () => [18, 18, 30]) : null);
 const moveKey = (d, uuid) => (d ? (MOVING[d.key] || {}).move : Object.keys(MOVES).find((k) => MOVES[k].id === String(uuid || '').toLowerCase())) || null;
 // Painted panel by panel, not made with a recipe?
 const painted = (d) => d.key === 'wreaths' || (!d.mine && !!PAINTED[d.key] && PAINTED[d.key].name === d.name);
-module.exports = { placed, painted, moveKey, moodOf, LIST, SHAPES, TRIANGLES, offered, layout, MOVES, byId, places, canvas, moveName, writes, live, picture, framesOf, colourAt, route };
+module.exports = { placed, painted, moveKey, moodOf, LIST, SHAPES, TRIANGLES, offered, layout, MOVES, byId, places, canvas, moveName, writes, since, live, picture, framesOf, colourAt, route };

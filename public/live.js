@@ -1,8 +1,8 @@
 // The lights panel (swipe in from the right): every light's tile plays what that light is playing, over the whole tile. The hub says what that is (core/film.js);
-// it's drawn here, about twelve times a second, and only while the panel is open. A Nanoleaf also gets a small picture of its own panels.
+// it's drawn here, about twenty-five times a second, and only while the panel is open. A Nanoleaf also gets a small picture of its own panels.
 (function () {
   'use strict';
-  var U = window.HubUI, E = window.HubEffects, films = {}, rows = [], timer = 0, WIDE = 32, HIGH = 3;
+  var U = window.HubUI, E = window.HubEffects, G = window.HubGlow, films = {}, rows = [], timer = 0, WIDE = 32, HIGH = 3;
   function dice(a, b) { var x = Math.sin(a * 127.1 + b * 311.7 + 74.7) * 43758.5453; return x - Math.floor(x); }
   function isOn(d) { return d.online && !!(d.state || {}).on; }
 
@@ -29,14 +29,8 @@
     }
     f.box = (/viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(f.panels.svg) || [0, 100, 100]).slice(1).map(Number);
     f.shapes = (f.panels.svg.match(/points="[^"]+"/g) || []).map(function (p) { return p.slice(8, -1).split(' ').map(function (q) { return q.split(',').map(Number); }); });
-    f.rounds = f.films.map(function (l) { return l.reduce(function (a, b) { return a + b[1]; }, 0); });
+    f.at = G.filmed(f.films);
     return f;
-  }
-  // A panel's colour at so many seconds: always on its way to the next frame.
-  function frameAt(list, round, t) {
-    var was = list[list.length - 1][0]; t = t % round;
-    for (var i = 0; i < list.length; i++) { if (t < list[i][1]) return E.mix(was, list[i][0], t / list[i][1]); t -= list[i][1]; was = list[i][0]; }
-    return was;
   }
   function oneAt(list, t) { // stays on a colour, and melts into the next in the last bit
     var round = list.reduce(function (a, b) { return a + b[1]; }, 0); t = t % round;
@@ -46,10 +40,10 @@
   // The tile, WIDE x HIGH spots of colour that the browser melts together.
   function spots(f, t, seed) {
     var out = [], i;
-    if (f.films) { var cs = f.films.map(function (l, k) { return frameAt(l, f.rounds[k], t); }); f.now = cs; return f.near.map(function (w) { return w.reduce(function (a, b) { var c = cs[b[0]]; return [a[0] + c[0] * b[1], a[1] + c[1] * b[1], a[2] + c[2] * b[1]]; }, [0, 0, 0]); }); }
+    if (f.films) { var cs = f.now = f.at(t); return f.near.map(function (w) { var a = [0, 0, 0]; for (var k = 0; k < w.length; k++) { var c = cs[w[k][0]], m = w[k][1]; a[0] += c[0] * m; a[1] += c[1] * m; a[2] += c[2] * m; } return a; }); }
     if (f.twinkle) { for (i = 0; i < WIDE * HIGH; i++) { var p = t / 2.4 + dice(i, seed), n = Math.floor(p), up = Math.sin(Math.PI * (p - n)); out.push(E.mix([8, 14, 26], f.twinkle[Math.floor(dice(i, n) * f.twinkle.length)], up)); } return out; }
     if (f.run && f.run.still) out = E.strand(f.run, WIDE, 0);
-    else if (f.run) { var at = t * 1000 / f.run.step, a = E.strand(f.run, WIDE, (Math.floor(at) + 0.001) * f.run.step / 1000), b = E.strand(f.run, WIDE, (Math.floor(at) + 1.001) * f.run.step / 1000); out = a.map(function (c, k) { return E.mix(c, b[k], at - Math.floor(at)); }); }
+    else if (f.run) out = (f.go = f.go || G.running(f.run, WIDE))(t);
     else if (f.one) { var c = oneAt(f.one, t); for (i = 0; i < WIDE; i++) out.push(c); }
     else for (i = 0; i < WIDE; i++) { var v = i / (WIDE - 1) * (f.still.length - 1), j = Math.min(f.still.length - 1, Math.floor(v)); out.push(E.mix(f.still[j], f.still[Math.min(f.still.length - 1, j + 1)], v - j)); }
     return out.concat(out, out);
@@ -57,8 +51,8 @@
 
   function draw(r, t) {
     var d = U.state.devices[r.id], f = d && filmOf(d), row = r.row; if (!f) { row.classList.remove('live', 'shapes'); return; }
-    var dim = row.querySelector('input[type=range]'), v = 0.4 + 0.6 * (dim ? dim.value : 100) / 100, px = r.g.createImageData(WIDE, HIGH), list;
-    list = spots(f, t, r.i);
+    var dim = r.dim, v = 0.4 + 0.6 * (dim ? dim.value : 100) / 100, px = r.px, list, since = f.films && (d.state || {}).since; // (as the panels are on the wall at this very moment, when the hub knows)
+    list = spots(f, since ? Math.max(0, (Date.now() + (U.state.skew || 0) - since) / 1000) : t, r.i);
     for (var i = 0; i < list.length; i++) { px.data[i * 4] = list[i][0] * v; px.data[i * 4 + 1] = list[i][1] * v; px.data[i * 4 + 2] = list[i][2] * v; px.data[i * 4 + 3] = 255; }
     r.g.putImageData(px, 0, 0); row.classList.add('live');
     if (!f.shapes || !r.pic) return;
@@ -73,8 +67,8 @@
   }
   // The tiles were just drawn anew (public/app.js): they carry on where they were.
   function mount(root) {
-    rows = [].map.call(root.querySelectorAll('[data-live]'), function (row, i) { var c = row.querySelector('.lq-play'); c.width = WIDE; c.height = HIGH; return { id: row.getAttribute('data-live'), i: i, row: row, g: c.getContext('2d'), pic: row.querySelector('.lq-pic') }; });
-    tick(); if (rows.length && !timer) timer = setInterval(tick, 80);
+    rows = [].map.call(root.querySelectorAll('[data-live]'), function (row, i) { var c = row.querySelector('.lq-play'); c.width = WIDE; c.height = HIGH; var g = c.getContext('2d'); return { id: row.getAttribute('data-live'), i: i, row: row, g: g, px: g.createImageData(WIDE, HIGH), dim: row.querySelector('input[type=range]'), pic: row.querySelector('.lq-pic') }; });
+    tick(); if (rows.length && !timer) timer = setInterval(tick, 40);
   }
   window.HubLive = { mount: mount, fresh: function () { Object.keys(films).forEach(function (k) { films[k].old = true; }); } };
 })();

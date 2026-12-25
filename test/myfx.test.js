@@ -144,8 +144,11 @@ test('painted live: every step of a quick effect is met, and a change does not s
   const film = (v) => [{ id: 1, frames: [[[v, 0, 0], 2], [[0, 0, 0], 3], [[0, 0, 0], 3]] }], dev = { id: 'x', ip: '127.0.0.88' };
   try {
     S.start(dev, 'my:try', film(250)); await new Promise((r) => setTimeout(r, 1700));
-    assert.ok(got.length >= 12 && got.slice(1).every((g) => g[1] === 1 && g[3] === 2), 'about ten a second, the fade longer than the wait');
-    assert.ok(got.filter((g) => g[2] === 250).length >= 1, 'at its brightest');
-    const t0 = S._t0(dev); S.start(dev, 'my:try', film(200)); assert.strictEqual(S._t0(dev), t0); S.start(dev, 'my:other', film(200)); assert.ok(S._t0(dev) > t0);
+    assert.ok(got.length >= 12 && got.slice(1).every((g) => g[1] === 1 && g[3] === 1), 'ten a second, each fade just until the next one');
+    assert.ok(got.filter((g) => g[2] === 250).length >= 1, 'at its brightest'); const off = got.slice(1).map((g) => (g[0] - S._t0(dev)) % 100).map((ms) => Math.min(ms, 100 - ms)).sort((a, b) => a - b); assert.ok(off[off.length >> 1] < 25, 'at the whole tenths of its film: ' + off);
+    const t0 = S._t0(dev); S.start(dev, 'my:try', film(200)); assert.strictEqual(S._t0(dev), t0); S.start(dev, 'my:other', film(200)); assert.strictEqual(S._t0(dev), t0, 'saved under a name: it just goes on'); S.start(dev, 'my:more', film(100)); assert.ok(S._t0(dev) > t0);
+    // Twice as slow: from the same step of it, so nothing jumps.
+    const at = (long) => ((Date.now() - S._t0(dev)) % long) / long, slow = film(100).map((p) => ({ id: p.id, frames: p.frames.map(([c, n]) => [c, n * 2]) })); await new Promise((r) => setTimeout(r, 330));
+    const was = at(800); S.start(dev, 'my:more', slow); assert.ok(Math.abs(at(1600) - was) < 0.05, was + ' and then ' + at(1600));
   } finally { S.stop(dev); sock.close(); }
 });

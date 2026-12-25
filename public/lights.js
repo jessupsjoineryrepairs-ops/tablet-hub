@@ -47,22 +47,24 @@
   function open(cls) { $('settings').className = 'sheet hidden'; $('sheet').className = 'sheet studio ' + cls; state.openId = '_'; }
   function shut(mode, cls) { return state.sheetMode !== mode || $('sheet').className.indexOf(cls) < 0; } // closed, or something else came up in its place
 
-  // Pictures that move, as long as their window is open: the big one often, the small ones less, and only those in sight. On a slow tablet (lag: how long
-  // the screen takes for one round) all of them less often, so that a tap is still answered at once.
-  var loop = { on: false, big: 0, few: 0, turn: 0, last: 0, lag: 16, easy: 1 };
-  function run() { if (!loop.on) { loop.on = true; loop.last = 0; loop.lag = 16; loop.easy = 1; requestAnimationFrame(beat); } }
+  // Pictures that move, as long as their window is open: the big one as often as the screen shows a new picture (up to about sixty times a second), the small
+  // ones half as often, and only those in sight. When the screen can't keep up (lag: how long it takes from one picture to the next) it goes a step down:
+  // a big picture that is a little less sharp costs a lot less. Drawing never takes more than a few thousandths of a second, so a tap is answered at once.
+  var STEPS = [{ sharp: 1.75, big: 13, few: 30 }, { sharp: 1.25, big: 13, few: 45 }, { sharp: 1, big: 30, few: 70 }], loop = { on: false, big: 0, turn: 0, last: 0, lag: 16, step: 0, since: 0 };
+  function run() { if (!loop.on) { loop.on = true; loop.last = 0; loop.lag = 16; loop.since = 0; loop.step = Math.max(0, loop.step - 1); requestAnimationFrame(beat); } } // (each time it opens, one step up is tried again)
+  function clock() { return (Date.now() + (state.skew || 0)) / 1000; } // the hub's
   function beat(now) {
     var me = M || L; if (!me || !me.draw) { loop.on = false; return; }
     if (M ? shut('maker', 'mk-sheet') : shut('lab', 'lab-sheet')) { loop.on = false; return M ? leave() : close(); }
     requestAnimationFrame(beat);
-    var t = Date.now() / 1000 % 86400;
-    if (loop.last) loop.lag += (Math.min(200, now - loop.last) - loop.lag) * 0.04; loop.last = now;
-    if (loop.lag > 34 * loop.easy && loop.easy < 3) { loop.easy += 0.7; loop.lag = 16; }
-    if (now - loop.big > 30 * loop.easy) { loop.big = now; me.draw(t); }
-    if (now - loop.few > 45 * loop.easy) { loop.few = now; loop.turn = (loop.turn + 1) % 2; me.cards.forEach(function (c, i) { if (c.see && c.play && (i % 2 === loop.turn || !c.drawn)) paintCard(me, c, t); }); }
+    var t = Date.now() / 1000 % 86400, began = performance.now(), l = me.cards, n = l.length, some = 0, i, c, spent = function () { return performance.now() - began; };
+    if (loop.last) loop.lag += (Math.min(120, now - loop.last) - loop.lag) * 0.05; loop.last = now;
+    if (loop.lag > 25 && loop.step < STEPS.length - 1 && now - loop.since > 1500) { loop.step++; loop.since = now; loop.lag = 16; } else if (!loop.since) loop.since = now;
+    var how = STEPS[loop.step]; if (now - loop.big > how.big) { loop.big = now; me.draw(); }
+    for (i = 0; i < n && spent() < 12; i++) if ((c = l[i]).see && c.play && !c.drawn) { paintCard(me, c, t); c.at = now; some++; } // just came into sight: first
+    for (i = 0; i < n && (!some || spent() < 8); i++) { c = l[loop.turn = (loop.turn + 1) % n]; if (c.see && c.play && !c.play.still && now - c.at > how.few) { paintCard(me, c, t); c.at = now; some++; } }
   }
   function paintCard(me, c, t) {
-    if (c.play.still && c.drawn) return;
     G.size(c.el, 1.5); c.drawn = true;
     var cols = c.play.at(t); if (me.board) G.wall(c.el, me.board, cols, { room: 0.96 }); else if (me.lamp) G.lamp(c.el, cols[0]); else G.strip(c.el, cols);
   }
@@ -72,7 +74,7 @@
     me.eye = new IntersectionObserver(function (l) { l.forEach(function (x) { var c = me.cards.filter(function (k) { return k.el === x.target; })[0]; if (!c) return; c.see = x.isIntersecting; if (c.see) meet(c); }); });
     me.cards.forEach(function (c) { me.eye.observe(c.el); });
   }
-  function drawBig(c, me, cols, o) { if (!c) return; G.size(c, 1.75); if (me.board) G.wall(c, me.board, cols, Object.assign({ big: true, room: 0.9 }, o)); else if (me.lamp) G.lamp(c, cols[0], o.v); else G.tv(c, cols, o); }
+  function drawBig(c, me, cols, o) { if (!c) return; G.size(c, STEPS[loop.step].sharp); if (me.board) G.wall(c, me.board, cols, Object.assign({ big: true, room: 0.9 }, o)); else if (me.lamp) G.lamp(c, cols[0], o.v); else G.tv(c, cols, o); }
 
   // ================= The Lab =================
   // The lights to choose from: each Nanoleaf, all Tapo strips together, and the other lights that can have a colour.
@@ -150,14 +152,16 @@
   function current() {
     var d = dev(first()), s = d.state || {};
     if (L.want && (s.effect === L.want.id || Date.now() - L.want.at > 9000)) L.want = null;
-    return { id: L.want ? L.want.id : s.on ? s.effect : null, on: L.want ? true : !!s.on, color: s.color || s.white || (s.on ? '#ffd2a0' : null), bri: s.brightness, online: d.online !== false };
+    return { id: L.want ? L.want.id : s.on ? s.effect : null, since: L.want && s.effect !== L.want.id ? 0 : s.since, on: L.want ? true : !!s.on, color: s.color || s.white || (s.on ? '#ffd2a0' : null), bri: s.brightness, online: d.online !== false };
   }
-  function drawLab(t) {
+  function drawLab() {
     var c = current(), x = c.id && find(c.id), sig = JSON.stringify([c.id, c.on, !x && c.color, L.on, c.online, L.loved]);
     if (sig !== L.sig) { L.sig = sig; now(c, x); }
     if (!L.play || !L.o) return;
     var v = c.on ? 0.35 + 0.65 * (c.bri == null ? 100 : c.bri) / 100 : 0.12, range = L.box.querySelector('.lx-bri input'); if (range && c.on && !L.sliding && c.bri != null && Number(range.value) !== c.bri) { range.value = c.bri; range.style.setProperty('--p', c.bri + '%'); }
-    drawBig(L.stage, L, L.play.at(t), { v: v });
+    // The panels as they are on the wall this very moment, once the hub has said when it began.
+    if (L.is !== c.id) { L.is = c.id; L.from = clock(); }
+    drawBig(L.stage, L, L.play.at(Math.max(0, clock() - (c.since ? c.since / 1000 : L.from) - (L.play.lead || 0))), { v: v });
   }
   function now(c, x) {
     var box = L.box, love = x && L.loved.indexOf(x.id) >= 0, many = L.tab.ids.length > 1, look;
@@ -178,6 +182,7 @@
     ask = ids.map(dev).filter(function (d) { return asks(d, x.id); })[0];
     if (ask) return make({ device: ask.id, check: true, play: x.id, on: ids, back: lab });
     L.want = { id: x.id, at: Date.now() }; L.sig = null; pref('on', L.tab.kind === 'strip' ? ids : pref('on') || []);
+    drawLab(); // at once
     ids.forEach(function (k) { var me = L; U.act(k, 'effect', x.id).catch(function () { if (L === me && me.want && me.want.id === x.id) { me.want = null; me.sig = null; } }); });
   }
   function close() { if (!L) return; if (L.eye) L.eye.disconnect(); L.eye = null; L.draw = null; L.cards = []; }
@@ -293,10 +298,14 @@
     var key = JSON.stringify([e.colors, e.bright]); if (M.cardKey !== key) { M.cardKey = key; M.cards.forEach(function (c) { if (c.see) sample(c); }); }
     if (first && M.tab === 'move') { var sel = b.querySelector('.mk-side .lx-card.sel'), page = b.querySelector('.mk-page[data-page="move"]'); if (sel) page.scrollTop = Math.max(0, sel.offsetTop - page.clientHeight / 2); }
   }
-  function drawMaker(t) {
+  function drawMaker() {
     var now = M.check && M.check.way ? RGB : eff(), key = JSON.stringify(now);
-    if (M.key !== key) { M.key = key; M.player = G.player({ like: now }, { places: M.board ? M.places : null }); }
-    drawBig(M.stage, M, M.player.at(t), { tap: now.move === 'paint' });
+    if (M.key !== key) {
+      var was = M.player, p = M.player = G.player({ like: now }, { places: M.board ? M.places : null }), c = clock(); M.key = key; if (!M.from0) M.from0 = c;
+      if (was && was.round && p.round && was.round !== p.round) M.from0 = c - (c - M.from0) % was.round / was.round * p.round; // faster or slower: from the same step (core/nanostream.js does the same)
+    }
+    if (M.wall && M.wall.key === key) { M.from0 = M.wall.since; M.wall = null; } // when the panels on the wall began with this one
+    drawBig(M.stage, M, M.player.at(Math.max(0, clock() - M.from0 - (M.player.lead || 0))), { tap: now.move === 'paint' });
   }
 
   // ---- Can this strip show different colours along it? Nobody but the person looking at it can tell. The hub has three ways (adapters/tapo-along.js). ----
@@ -334,21 +343,30 @@
   }
 
   function leave() { if (!M) return; var was = M; M = null; if (was.check && was.check.way) setWay(was.check.id, ''); // not answered: asked again next time
-    clearTimeout(was.t); if (was.eye) was.eye.disconnect();
+    hush(was); if (was.eye) was.eye.disconnect();
     var off = was.sent && !was.saved ? U.api('POST', '/api/effects/try', {}).catch(function () {}) : Promise.resolve();
     if (was.play) off.then(function () { return Promise.all((was.plays && was.plays.length ? was.plays : [was.first]).map(function (id) { return U.act(id, 'effect', was.play); })); }).catch(function () {}); } // the one that was tapped
 
-  // On the real lights, a moment after the last change, one at a time.
-  function show() { if (!M || (!M.on.length && !M.sent)) return; clearTimeout(M.t); M.t = setTimeout(push, 350); }
+  // On the real lights at once. While a finger is still moving, every so often (a Nanoleaf is painted, a strip has to begin anew each time), and always ending
+  // with how it is now.
+  var PACE = { panels: 90, strip: 300 };
+  function show() {
+    if (!M || (!M.on.length && !M.sent)) return;
+    if (M.busy) { M.again = true; return; }
+    if (M.t) return;
+    var ms = (M.at || 0) + PACE[M.kind] - Date.now(); if (ms <= 0) return push();
+    M.t = setTimeout(push, ms);
+  }
+  function hush(me) { clearTimeout(me.t); me.t = 0; }
   function push() {
-    var me = M; if (!me || me.check) return;
+    var me = M; if (!me) return; hush(me); if (me.check) return;
     if (me.busy) { me.again = true; return; }
-    me.busy = true; me.sent = true;
-    U.api('POST', '/api/effects/try', { effect: eff(), deviceIds: me.on }).then(function (r) { return r.failed && r.failed.length ? r.failed.join('. ') : ''; }, function (e) { return me.e.move === 'paint' && !Object.keys(me.e.panels || {}).length ? '' : e.message; }).then(function (said) {
+    me.busy = true; me.sent = true; me.at = Date.now(); var now = eff(), sent = JSON.stringify(now);
+    U.api('POST', '/api/effects/try', { effect: now, deviceIds: me.on }).then(function (r) { if (r.since) me.wall = { key: sent, since: r.since / 1000 }; return r.failed && r.failed.length ? r.failed.join('. ') : ''; }, function (e) { return me.e.move === 'paint' && !Object.keys(me.e.panels || {}).length ? '' : e.message; }).then(function (said) {
       me.busy = false;
       if (M !== me) { if (!me.saved) U.api('POST', '/api/effects/try', {}).catch(function () {}); return; } // closed meanwhile
       if (said && said !== me.told) U.toast(said, true); me.told = said;
-      if (me.again) { me.again = false; push(); }
+      if (me.again) { me.again = false; show(); }
     });
   }
   function changed() { paint(); show(); }
@@ -357,7 +375,7 @@
   function save(b) {
     M.e.name = $('mkName').value.trim() || suggest();
     var me = M, body = eff(); if (M.id) body.id = M.id;
-    b.disabled = true; clearTimeout(M.t);
+    b.disabled = true; hush(M);
     U.api('POST', '/api/effects', body).then(function (r) { me.saved = true; U.toast('Saved. "' + r.effect.name + '" is in the effects of ' + (me.kind === 'panels' ? 'your Nanoleaf' : 'all your ' + kindName('strip') + 's') + ' now.'); done(me, r.effect); }, function (e) { b.disabled = false; U.toast(e.message, true); });
   }
   function done(me, e) { M = null; if (me.eye) me.eye.disconnect(); if (me.back) me.back(me.back === lab ? undefined : e); else U.closeSheets(); }
@@ -386,7 +404,7 @@
     if (a === 'wall') {
       var can = M.can.filter(function (x) { return dev(x).online; }); if (!M.on.length && !can.length) can = strips().filter(function (d) { return M.kind === 'strip' && d.online && (d.state || {}).on; }).map(id);
       if (!M.on.length && !can.length) return U.toast(M.kind === 'strip' ? 'None of your strips are on. Switch one on first.' : 'It isn\'t answering right now.', true);
-      M.on = M.on.length ? [] : can; clearTimeout(M.t); paint(); return push();
+      M.on = M.on.length ? [] : can; paint(); return push();
     }
     if (a === 'ask') { M.check = { id: v, way: null }; return paint(); }
     if (a === 'check') return tryWay('a');

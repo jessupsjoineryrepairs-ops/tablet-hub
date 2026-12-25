@@ -95,6 +95,9 @@ class Fx {
     return x.sent; // the first colour: fails when the light refuses it
   }
 
+  // What it plays was just changed (it's being built): the light gets it now, not with its next colour.
+  nudge(id) { const x = this.running.get(id); if (!x) return; if (x.n) x.n--; x.next = 0; this._tick(); }
+
   // The tree is only watched while a light copies it.
   _mirror() {
     const on = [...this.running.values()].some((x) => x.key === 'tree');

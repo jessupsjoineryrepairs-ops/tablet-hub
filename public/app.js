@@ -6367,7 +6367,8 @@
     var es = new EventSource('/api/events'), openAt = 0;
     window.__hubEs = es; (window.__hubOn || []).forEach(function (x) { on(es, x[0], x[1]); }); // kept, so a new connection gets them too
     // After an update the hub restarts with new screens: reload to show them (and fetch everything again).
-    on(es, 'hello', function (h) { if (state.build && h.build && h.build !== state.build) safeReload(); else if (state.build && Date.now() - openAt > 5000) load(); }); // (just opened: onopen has asked already)
+    on(es, 'hello', function (h) { var off = h.now - Date.now(); state.skew = Math.abs(off) > 150 ? off : 0; // how far this screen's clock is from the hub's
+      if (state.build && h.build && h.build !== state.build) safeReload(); else if (state.build && Date.now() - openAt > 5000) load(); }); // (just opened: onopen has asked already)
     on(es, 'timers', function (l) { state.timers = l; renderTimers(); });
     on(es, 'timerDone', timerRang);
     on(es, 'timerSound', timerSound);

@@ -1,0 +1,113 @@
+'use strict';
+// A Nanoleaf shows what is picked at once: the hub paints it, and puts it on the Nanoleaf itself when it stays on (adapters/nanoleaf.js).
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), dgram = require('dgram');
+process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-nano-'));
+process.env.HUB_NANO_STAY_MS = '350'; process.env.HUB_NANO_SETTLE_MS = '40';
+const A = require('../adapters/nanoleaf'), D = require('../core/designs'), S = require('../core/nanostream'), M = require('../core/myfx'), PANELS = require('../simulator/panels');
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), until = async (f, ms = 4000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(5)) if (f()) return true; return false; };
+
+// A pretend one. o: { slow: ms it takes to answer, noLive / noAdd / noShow: what it refuses, deaf: says yes to being painted and does nothing, own: effects on it }
+async function nano(ip, o) {
+  const st = Object.assign({ on: true, effect: 'Forest', own: ['Forest'], hub: {}, log: [], painted: null, at: 0 }, o), udp = dgram.createSocket('udp4');
+  await new Promise((r) => udp.bind(S.PORT, ip, r)); udp.on('message', (b) => { if (st.effect === '*ExtControl*') { st.painted = Array.from({ length: b.readUInt16BE(0) }, (_, i) => Array.from(b.subarray(4 + i * 8, 7 + i * 8))); st.at = Date.now(); } });
+  const web = http.createServer((q, r) => { let b = ''; q.on('data', (c) => (b += c)); q.on('end', () => setTimeout(() => {
+    const j = b ? JSON.parse(b) : null, say = (s, x) => { r.writeHead(s); r.end(x ? JSON.stringify(x) : ''); }, w = j && j.write;
+    if (q.method === 'GET') return say(200, { name: 'N', model: o.model || 'NL42', firmwareVersion: '9', state: { on: { value: st.on }, brightness: { value: 50 }, colorMode: st.effect ? 'effect' : 'hs', hue: { value: 0 }, sat: { value: 100 } }, effects: { select: st.effect || '*Solid*', effectsList: st.own.concat(Object.keys(st.hub)) }, panelLayout: { layout: { positionData: PANELS }, globalOrientation: { value: 0 } } });
+    if (/\/state$/.test(q.url)) { if (j.on) st.on = j.on.value; if (j.hue) st.effect = null; st.log.push('state'); return say(204); }
+    if (!w) { st.log.push('select ' + j.select); if (!st.own.includes(j.select) && !st.hub[j.select]) return say(404); st.effect = j.select; st.selected = Date.now(); return say(204); }
+    if (/^request/.test(w.command)) return say(200, { animations: [], palette: [] });
+    st.log.push(w.command + ' ' + (w.command === 'delete' ? w.animName : w.animType));
+    if (w.command === 'delete') { st.own = st.own.filter((n) => n !== w.animName); delete st.hub[w.animName]; return say(204); }
+    if (w.animType === 'extControl') { if (st.noLive) return say(400); if (!st.deaf) st.effect = '*ExtControl*'; return say(204); }
+    if (w.command === 'add') { if (st.noAdd || (st.room && st.own.length + Object.keys(st.hub).length >= st.room)) return say(400); st.hub[w.animName] = w; return say(204); }
+    if (st.noShow) return say(400);
+    st.shown = w; st.effect = '*Dynamic*'; st.selected = Date.now(); say(204);
+  }, st.slow || 0)); });
+  await new Promise((r) => web.listen(16021, ip, r));
+  st.dev = { id: 'nanoleaf-' + ip, name: 'N', ip, port: 16021, config: { token: 't' }, info: {}, state: {} };
+  await A.refresh(st.dev);
+  st.play = (v) => A.action(st.dev, 'effect', v, { save() { st.saved = true; } });
+  st.close = () => { S.stop(st.dev); udp.close(); web.close(); };
+  return st;
+}
+// The frames of what was stored, in the order of its panels: [[colour, tenths], …]
+const frames = (w) => { const n = w.animData.split(' ').map(Number), out = []; let i = 1; for (let p = 0; p < n[0]; p++) { const id = n[i++], many = n[i++], f = []; for (let k = 0; k < many; k++, i += 5) f.push([[n[i], n[i + 1], n[i + 2]], n[i + 4]]); out.push({ id, frames: f }); } return out; };
+const near = (a, b, d) => a.every((c, i) => Math.abs(c - b[i]) <= d);
+
+test('picked: painted at once with nothing written on it; one that stays goes on it, from the very same step', async () => {
+  const st = await nano('127.0.0.91', { slow: 15 });
+  try {
+    const t = Date.now(), done = st.play('Hub Pacific'); assert.ok(await until(() => st.painted)); assert.ok(Date.now() - t < 120, 'on the wall after ' + (Date.now() - t) + ' ms');
+    await done; assert.deepStrictEqual([st.dev.state.effect, st.dev.state.on, st.dev.state.palette], ['Hub Pacific', true, D.byId('Hub Pacific').colours]);
+    // Trying out more of them: each at once, and not one message to the Nanoleaf but the colours.
+    st.log = [];
+    for (const v of ['Hub Molten', 'Hub Velvet', 'Hub Stereo', 'Hub Pacific']) { st.painted = null; const t1 = Date.now(); await st.play(v); assert.ok(await until(() => st.painted)); assert.ok(Date.now() - t1 < 60, v); await sleep(60); }
+    assert.deepStrictEqual([st.log, Object.keys(st.hub)], [[], []]);
+    const t0 = S._t0(st.dev), film = D.live('Hub Pacific', PANELS, 0);
+    assert.ok(await until(() => st.effect === 'Hub Pacific')); const from = st.selected; assert.ok(await until(() => !S.playing(st.dev)), 'the painting stops');
+    const on = frames(st.hub['Hub Pacific']); assert.strictEqual(on.length, film.length);
+    for (const later of [0, 7, 23, 51]) on.forEach((p, i) => { const round = film[i].frames.reduce((n, f) => n + f[1], 0), now = (from - t0) / 100 + later; assert.ok([-2, -1, 0, 1, 2].some((d) => near(D.colourAt(p.frames, later), D.colourAt(film[i].frames, ((now + d) % round + round) % round), 12)), 'panel ' + p.id + ' after ' + later); });
+    assert.deepStrictEqual([st.dev.config.shown, st.saved, st.log], [null, true, ['add custom', 'select Hub Pacific']]);
+    // Picked again some day: it only has to be told its name. Changed since, it's painted and put on it afresh.
+    await st.play('Hub Molten'); await sleep(50); st.log = []; await st.play('Hub Pacific'); assert.deepStrictEqual([st.log, st.effect, S.playing(st.dev)], [['select Hub Pacific'], 'Hub Pacific', null]);
+    st.dev.config.kept['Hub Pacific'] = 'older'; await st.play('Hub Pacific'); assert.strictEqual(S.playing(st.dev), 'Hub Pacific');
+    // Deleted in its own app meanwhile: painted again.
+    st.dev.config.kept['Hub Pacific'] = 'x'; await until(() => st.effect === 'Hub Pacific' && !S.playing(st.dev)); await st.play('Hub Molten'); delete st.hub['Hub Pacific']; st.painted = null; await st.play('Hub Pacific'); assert.ok(await until(() => st.painted)); assert.strictEqual(st.dev.state.effect, 'Hub Pacific');
+  } finally { st.close(); }
+});
+
+test('something else picked meanwhile: a colour, another effect, off. Nothing comes in over it', async () => {
+  const st = await nano('127.0.0.92', { slow: 10 });
+  try {
+    await st.play('Hub Velvet'); await A.action(st.dev, 'color', '#0000ff'); await sleep(600); assert.deepStrictEqual([st.effect, Object.keys(st.hub), S.playing(st.dev)], [null, [], null]);
+    await st.play('Hub Velvet'); await st.play('Forest'); await sleep(600); assert.deepStrictEqual([st.effect, Object.keys(st.hub), S.playing(st.dev)], ['Forest', [], null]);
+    const two = st.play('Hub Molten'); await st.play('Hub Velvet'); await two; assert.deepStrictEqual([S.playing(st.dev), st.dev.state.effect], ['Hub Velvet', 'Hub Velvet']);
+    await A.action(st.dev, 'power', false); st.dev.state.on = false; await sleep(500); assert.deepStrictEqual([st.on, S.playing(st.dev), Object.keys(st.hub)], [false, null, []]);
+    await A.action(st.dev, 'power', true); assert.deepStrictEqual([st.on, S.playing(st.dev)], [true, 'Hub Velvet'], 'switched on it goes on with that');
+    // A look at it that was under way when it was picked still says the old one.
+    st.effect = 'Forest'; await A.refresh(st.dev); assert.deepStrictEqual([st.dev.state.effect, S.playing(st.dev)], ['Hub Velvet', 'Hub Velvet']);
+    assert.ok(await until(() => st.effect === '*ExtControl*' || st.effect === 'Hub Velvet'), 'told once more');
+    // The hub restarts: it goes on painting, and hands it over after a while.
+    await st.play('Hub Stereo'); S.stop(st.dev); clearTimeout(st.dev._keepT); const dev = Object.assign({}, st.dev, { state: {}, _turn: 0, _keepT: null }); await A.refresh(dev); assert.strictEqual(S.playing(dev), 'Hub Stereo');
+    assert.ok(await until(() => st.effect === 'Hub Stereo'));
+  } finally { st.close(); }
+});
+
+test('one that won\'t be painted, or only says so, gets it written on it as before', async () => {
+  for (const [ip, o] of [['127.0.0.93', { noLive: true }], ['127.0.0.94', { deaf: true }]]) {
+    const st = await nano(ip, o);
+    try { await st.play('Hub Pacific'); assert.deepStrictEqual([st.effect, S.playing(st.dev), st.dev.state.effect], ['Hub Pacific', null, 'Hub Pacific']); st.log = []; await st.play('Hub Molten'); assert.ok(!st.log.some((x) => /extControl/.test(x)), 'not asked again'); } finally { st.close(); }
+  }
+  // It was painted for months, and now it won't: written on it, by itself.
+  const st = await nano('127.0.0.95', {});
+  try { await st.play('Hub Pacific'); st.deaf = true; st.effect = 'Forest'; await st.play('Hub Molten'); assert.ok(await until(() => st.effect === 'Hub Molten')); assert.strictEqual(S.playing(st.dev), null); } finally { st.close(); }
+});
+
+test('full: the hub\'s own design from longest ago makes room, never one of the people\'s', async () => {
+  const own = Array.from({ length: 38 }, (_, i) => 'Ours ' + i).concat('Forest'), st = await nano('127.0.0.96', { own, room: 41 });
+  try {
+    for (const v of ['Hub Pacific', 'Hub Molten', 'Hub Velvet']) { await st.play(v); assert.ok(await until(() => st.effect === v), v + ': ' + st.log.join()); assert.ok(await until(() => !S.playing(st.dev))); }
+    assert.deepStrictEqual([Object.keys(st.hub), st.own.length, st.log.filter((x) => /^delete/.test(x))], [['Hub Molten', 'Hub Velvet'], 39, ['delete Hub Pacific']]);
+  } finally { st.close(); }
+});
+
+test('an effect built here is never saved on it by a name; when it can\'t be handed over it stays painted', async () => {
+  const st = await nano('127.0.0.97', {}), e = M.save({ for: 'panels', name: 'Mine', move: 'flow', colors: ['#ff0000', '#0000ff'], speed: 6 });
+  try {
+    await st.play(e.id); assert.strictEqual(S.playing(st.dev), e.id); assert.ok(await until(() => st.effect === '*Dynamic*' && !S.playing(st.dev))); assert.deepStrictEqual([Object.keys(st.hub), st.dev.config.shown.name], [[], e.id]);
+    await A.refresh(st.dev); assert.strictEqual(st.dev.state.effect, e.id);
+    // Being built: it carries on where it is with every change, and nothing is written.
+    M.setTry({ for: 'panels', move: 'flow', colors: ['#ff0000', '#0000ff'], speed: 6 }); await st.play('my:try'); const t0 = S._t0(st.dev); st.log = [];
+    for (const c of ['#00ff00', '#00ffff', '#ffff00']) { M.setTry({ for: 'panels', move: 'flow', colors: [c, '#0000ff'], speed: 6 }); await st.play('my:try'); await sleep(30); }
+    await sleep(450); assert.deepStrictEqual([st.log, S._t0(st.dev), S.playing(st.dev)], [[], t0, 'my:try']);
+    st.noShow = st.noAdd = true; await st.play('Hub Pacific'); await sleep(700); assert.strictEqual(S.playing(st.dev), 'Hub Pacific'); assert.strictEqual(st.effect, '*ExtControl*');
+    st.log = []; await st.play('Hub Molten'); await sleep(500); assert.deepStrictEqual(st.log, [], 'not tried again and again');
+  } finally { st.close(); }
+});
+
+test('a round that begins at another step is the same round', () => {
+  const f = [[[255, 0, 0], 4], [[0, 255, 0], 1], [[0, 0, 255], 7]];
+  for (let from = 0; from < 30; from++) { const g = D.since(f, from); assert.strictEqual(g.reduce((n, x) => n + x[1], 0), 12); for (let t = 0; t < 12; t++) assert.ok(near(D.colourAt(g, t), D.colourAt(f, (t + from) % 12), 1), from + '/' + t); }
+});
