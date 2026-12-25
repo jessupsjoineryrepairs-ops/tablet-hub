@@ -349,14 +349,22 @@ test('a quick look between the full ones spots a new device, and asks for a full
   try {
     e.sync = false; e.auto = {}; e.cleared = {}; cloud.extra = [{ n: 7, hostname: 'Tablet', ip: '192.168.4.9' }]; e.guard = { on: true, net: '7', known: {}, held: {} }; for (const n of [1, 2, 3, 7]) e.guard.known[mac(n)] = 1;
     await look(); t += 61000; assert.strictEqual(await glance(), false, 'nobody new');
-    const x = { n: 9, hostname: 'Laptop', ip: null }; cloud.extra.push(x);
+    const x = { n: 9, ip: null }; cloud.extra.push(x);
     assert.deepStrictEqual([await glance(), await glance()], [true, false], 'new: once');
     await look(); assert.deepStrictEqual([!!row().isNew, !!row().paused, await glance()], [true, false, false], 'it has its card, and no address yet');
     x.ip = '192.168.4.40'; assert.deepStrictEqual([await glance(), await glance()], [true, false], 'its address is known: now it can be blocked');
-    await look(); t += 61000; assert.deepStrictEqual([!!row().paused, await glance()], [true, false], 'blocked, so nothing left to do');
+    await look(); t += 61000; assert.deepStrictEqual([!!row().paused, await glance(), row().name], [true, false, 'Unknown device (00:09)'], 'blocked, so nothing left to do');
+    x.hostname = 'iphone'; assert.deepStrictEqual([await glance(), await glance()], [true, false], 'eero knows its name now'); await look(); t += 61000; assert.deepStrictEqual([row().name, await glance()], ['iphone', false]);
     x.connected = false; delete e.guard.held[mac(9)]; assert.strictEqual(await glance(), false, 'not here');
     x.connected = true; e.guard.known[mac(9)] = 1; assert.strictEqual(await glance(), false, 'allowed');
     delete e.guard.known[mac(9)]; e.guard.on = false; assert.strictEqual(await glance(), false, 'switched off');
     e.guard.on = true; security.hasPin = () => false; assert.strictEqual(await glance(), false, 'no PIN');
   } finally { security.hasPin = has; Date.now = now; cloud.extra = null; if (ip === undefined) delete process.env.HUB_LOCAL_IP; else process.env.HUB_LOCAL_IP = ip; }
+});
+
+test('a device eero knows nothing about is called an unknown device, not "Generic"', async () => {
+  try {
+    cloud.extra = [{ n: 7, device_type: 'generic' }, { n: 8, device_type: 'generic', manufacturer: 'Samsung' }, { n: 9, device_type: 'phone' }]; await look();
+    assert.deepStrictEqual([7, 8, 9].map((n) => bridge().state.clients.find((c) => c.mac === mac(n)).name), ['Unknown device (00:07)', 'Samsung', 'Phone (00:09)']);
+  } finally { cloud.extra = null; }
 });

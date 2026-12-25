@@ -3364,8 +3364,10 @@
       if (heldSeen[c.mac]) return; heldSeen[c.mac] = 1;
       if (first) return;
       if (state.page === 'home') { try { chirp('message'); } catch (e) {} newAt = 0; }
-      else noticeCard({ key: 'newdev', icon: '<path d="' + ICONS.internet + '"/>', title: c.paused ? 'New device blocked' : 'New device', sub: 'Your Wi-Fi', text: c.name + maybeWho(c), hint: 'Tap to allow or dismiss it', tap: function (card) { card.gone(); go('home'); } });
+      else noticeCard({ key: 'newdev', icon: '<path d="' + ICONS.internet + '"/>', title: c.paused ? 'New device blocked' : 'New device', sub: 'Your Wi-Fi', text: wifiName(c), hint: 'Tap to allow or dismiss it', tap: function (card) { card.gone(); go('home'); } });
     });
+    // The card itself is here, or it has been answered: then the short notice has nothing left to say, and would only be in front of it.
+    if (!n || state.page === 'home') [].forEach.call($('noticeCards').children, function (x) { if (x.getAttribute('data-key') === 'newdev') x.gone(); });
     if (newAt >= n) newAt = 0;
     var c = list[newAt], key = n && state.page === 'home' ? [n, newAt, c.mac, c.name, c.maker, c.paused, maybeWho(c)].concat(whoFor(c).map(function (x) { return x.mac + x.name; })).join('|') : '';
     if (key === newKey) return;
@@ -3373,7 +3375,7 @@
     el.className = 'newdev' + (key ? '' : ' hidden');
     if (!key) { el.innerHTML = ''; return; }
     el.setAttribute('data-fx', 'newdev');
-    el.innerHTML = cardFx('newdev') + '<div class="nd-top"><span class="nt-ic"><svg viewBox="0 0 24 24"><path d="' + ICONS.internet + '"/></svg></span><div class="nd-txt"><small>' + (n > 1 ? n + ' new devices' : 'New device') + (list.every(function (x) { return x.paused; }) ? ' blocked' : '') + '</small><b>' + esc(c.name) + '</b>' +
+    el.innerHTML = cardFx('newdev') + '<div class="nd-top"><span class="nt-ic"><svg viewBox="0 0 24 24"><path d="' + ICONS.internet + '"/></svg></span><div class="nd-txt"><small>' + (n > 1 ? n + ' new devices' : 'New device') + (list.every(function (x) { return x.paused; }) ? ' blocked' : '') + '</small><b>' + esc(wifiName(c)) + '</b>' +
       '<span>' + esc(maybeWho(c).slice(2) || c.maker || 'Wants to use your Wi-Fi') + '</span></div>' +
       (n > 1 ? '<div class="nd-nav"><button data-nd="prev" aria-label="Previous">‹</button><i>' + (newAt + 1) + ' of ' + n + '</i><button data-nd="next" aria-label="Next">›</button></div>' : '') + '</div>' +
       '<div class="nd-btns">' + (n > 1 ? '<button class="btn" data-nd="all">Dismiss all</button>' : '') + '<button class="btn" data-nd="no">Dismiss</button><button class="btn primary" data-nd="yes">Allow</button></div>' +
@@ -3457,7 +3459,8 @@
     var bl = isBlocked(c);
     var sub = c.isNew ? newSays(c) : c.listed && c.blockedOther ? 'Not allowed on the Wi-Fi (eero\'s block list)' : c.blockedOther ? 'Blocked in eero' + (c.blockedOther !== 'eero' ? ' (' + c.blockedOther + ')' : '') : c.paused ? (c.listed ? 'Blocked' : 'Paused' + (c.connected ? ' · on the Wi-Fi' : '')) : c.connected ? ([c.also, c.inEero ? '“' + c.inEero + '” in eero' : c.maker, c.ip].filter(Boolean).join(' · ') || 'Online') : c.away ? 'Offline · unblocked, not back on the Wi-Fi yet' : (c.lastSeen ? 'Offline · last seen ' + lastHere(c) : 'Offline');
     if (c.always && !bl) sub = 'Always online · ' + sub;
-    return '<div class="netc' + (bl ? ' blk' : '') + (c.connected ? '' : ' off') + '">' + netOn(c, true) + '<div data-netinfo="' + esc(c.mac) + '" style="cursor:pointer"><b>' + esc(c.name) + '</b><small>' + esc(sub) + (clientRoom(c) ? ' · ' + esc(clientRoom(c)) : '') + groupTag(c.mac) + '</small></div>' +
+    if (c.copies > 1) sub = '+' + (c.copies - 1) + ' more “' + c.name + '” · ' + sub; // offline ones with the same name share a row: naming this one shows the next
+    return '<div class="netc' + (bl ? ' blk' : '') + (c.connected ? '' : ' off') + '">' + netOn(c, true) + '<div data-netinfo="' + esc(c.mac) + '" style="cursor:pointer"><b>' + esc(wifiName(c)) + '</b><small>' + esc(sub) + (clientRoom(c) ? ' · ' + esc(clientRoom(c)) : '') + groupTag(c.mac) + '</small></div>' +
       (c.always && !bl ? '' : '<button class="btn ' + (bl ? 'primary' : 'danger') + '" data-netclient="' + esc(c.mac) + '" data-others="' + esc((c.others || []).join(',')) + '" data-paused="' + (bl ? '0' : '1') + '">' + (c.isNew ? 'Allow' : bl ? 'Unblock' : 'Block') + '</button>') + '</div>';
   }
   // Headings side by side, each going under the shortest column, so there's far less to scroll.
@@ -3569,7 +3572,10 @@
   // Phones that came by once: off the list, to start afresh. Those without a name of their own are ticked already.
   function canClear(c) { return !c.connected && !c.listed && !c.always && !c.blockedOther && !groupTag(c.mac); }
   function canClearBlocked(c) { return !c.connected && c.listed && !c.always && !groupTag(c.mac); }
-  function noName(c) { return !c.renamed && !c.nickname && /^(the |my |apple )?(i ?phone|i ?pad|android|galaxy|samsung|phone|tablet|device|unknown|apple)?[ _-]*(phone|tablet|device|pro|air|max|plus|mini|ultra|\d+)*$/i.test(c.name.replace(/\s*\([0-9a-f:]{5}\)$/i, '').trim()); }
+  function plainName(n) { return /^(the |my |apple )?(i ?phone|i ?pad|android|galaxy|samsung|phone|tablet|device|unknown|apple)?[ _-]*(phone|tablet|device|pro|air|max|plus|mini|ultra|\d+)*$/i.test(String(n).replace(/\s*\([0-9a-f:]{5}\)$/i, '').trim()); }
+  function noName(c) { return !c.renamed && !c.nickname && plainName(c.name); }
+  // Two that are both just "iPhone" are told apart by the end of their Wi-Fi address, which the phone itself shows too (Settings, Wi-Fi, the i).
+  function wifiName(c) { return c.name + ((c.private || c.isNew) && plainName(c.name) && !/\([0-9a-f:]{5}\)$/i.test(c.name) ? ' (' + c.mac.slice(-5) + ')' : ''); }
   function clearOld(kind) {
     var old = document.getElementById('netInfo'); if (old) old.remove();
     var st = (state.devices['eero-account'] || {}).state || {}, el = document.createElement('div'); el.id = 'netInfo'; el.className = 'netinfo-bg';

@@ -789,9 +789,10 @@ module.exports = {
     if (!e.token || !g || !g.on || dev.needs || !devicesUrl || g.net !== dev.config.networkId || acting || settling || !security.hasPin()) return false;
     const list = await call('GET', devicesUrl), t = Date.now(); let found = false;
     for (const [k, at] of spotted) if (t - at > 60000) spotted.delete(k);
+    const bare = new Set(((dev.state || {}).clients || []).filter((c) => c.isNew && /\([0-9a-f:]{5}\)$/i.test(c.name)).map((c) => c.mac)); // eero had no name for it yet as it came
     for (const c of list || []) {
-      const m = macKey(c.mac), k = m + (c.ip ? ' ip' : ''); if (!m || !c.connected || spotted.has(k)) continue;
-      if ((e.cleared || {})[m] || (g.held[m] ? c.ip && !c.paused && !(g.shut || {})[m] : !g.known[m])) { spotted.set(k, t); found = true; }
+      const m = macKey(c.mac), k = m + (c.ip ? ' ip' : '') + (c.hostname ? ' name' : ''); if (!m || !c.connected || spotted.has(k)) continue;
+      if ((e.cleared || {})[m] || (g.held[m] ? (c.ip && !c.paused && !(g.shut || {})[m]) || (c.hostname && bare.has(m)) : !g.known[m])) { spotted.set(k, t); found = true; }
     }
     return found;
   },
@@ -869,7 +870,10 @@ module.exports = {
         const also = (seenAs[mac] || (c.connected && c.ip && !priv && !custom && !c.nickname && hubNames[c.ip]) || found.name || '').replace(/^\[TV\]\s*/i, '');
         const bland = !custom && !c.nickname && BLAND.test(name) ? name : ''; // a name that says nothing: what the hub knows it as is better
         if ((generic || bland) && also) name = also;
-        else if (generic && (priv || name === mac)) name = (c.manufacturer && c.manufacturer !== 'Apple' ? c.manufacturer + ' ' : '') + (typeLabel(c.device_type) || 'Device') + ' (' + mac.slice(-5) + ')';
+        else if (generic && (priv || name === mac)) { // it doesn't say what it is either ("generic"): an unknown device
+          const by = c.manufacturer && c.manufacturer !== 'Apple' ? c.manufacturer + ' ' : '', what = /^(generic|unknown)?$/i.test(c.device_type || '') ? '' : typeLabel(c.device_type);
+          name = by + (what || (by ? 'device' : 'Unknown device')) + ' (' + mac.slice(-5) + ')';
+        }
         return {
           mac, name, also: also && !sameName(also, name) ? also : '', inEero: bland && name !== bland ? bland : '', renamed: !!custom, room: (eeroData().rooms || {})[mac] || '', ip: c.ip, connected: !!c.connected, paused: !!c.paused, private: priv,
           maker: c.manufacturer || '', model: c.model_name || found.model || '', type: clientType(c, (eeroData().types || {})[mac], hubKinds), profile: c.profile ? c.profile.name : null,
