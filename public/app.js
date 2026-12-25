@@ -3424,9 +3424,9 @@
     var b = state.devices['eero-account'], list = (b && b.state && b.state.clients) || [];
     if (!list.length) return b ? '<div class="netwrap"><h3>Devices on your Wi-Fi</h3><div class="help">Loading your eero devices…</div></div>' : '';
     var q = (state.netQ || '').toLowerCase();
-    var shown = list.filter(function (c) { return !q || clientWords(c).indexOf(q) >= 0; });
+    var shown = list.filter(function (c) { return q ? clientWords(c).indexOf(q) >= 0 : !stray(c); });
     var online = list.filter(function (c) { return c.connected; }).length;
-    return '<div class="netwrap"><h3>All devices <em>' + list.filter(function (c) { return !c.listed; }).length + ' · ' + online + ' online</em></h3>' +
+    return '<div class="netwrap"><h3>All devices <em>' + list.filter(function (c) { return !c.listed && !stray(c); }).length + ' · ' + online + ' online</em></h3>' +
       '<input id="netQ" class="search" placeholder="Search all devices (PS5, Chromebook…)" value="' + esc(state.netQ || '') + '" autocomplete="off">' +
       (state.security && state.security.pin ? '' : '<div class="help">⚠ No PIN is set, so anyone can unblock. Set one in Settings ⚙ → Kids\' internet.</div>') +
       (shown.length ? '' : '<div class="help">No device matches.</div>') + netCatsHtml(likeEero(shown), !!q) + '</div>';
@@ -3445,6 +3445,9 @@
     }).filter(Boolean);
     return wide + inCols(cols);
   }
+  // A phone nobody gave a name, that isn't here now (for a quarter of an hour): left out of the lists, so what's under Phones is the phones of the house. It isn't
+  // forgotten: it's still allowed when it's back, and then it shows again. Searching finds it, and so does Came and went.
+  function stray(c) { return !c.connected && noName(c) && (c.type === 'phone' || (c.private && /^(tablet|generic)$/.test(c.type || 'generic'))) && !isBlocked(c) && !c.isNew && !c.away && !c.always && !groupTag(c.mac) && !!c.lastSeen && Date.now() - new Date(c.lastSeen) > 900000; }
   // On the Wi-Fi or not, to be seen from across the room: a green Wi-Fi sign, a grey one crossed out, or a red lock while it's blocked.
   function netOn(c, tap) {
     var k = isBlocked(c) ? 'no' : c.connected ? 'on' : 'off', w = { on: 'Online', off: 'Offline', no: 'Blocked' }[k];
@@ -5558,7 +5561,7 @@
     var h = '<h3>All connected devices</h3>';
     if (!list.length) return h + '<div class="help">Loading your eero devices… (this can take a minute)</div>';
     var q = (state.clientQ || '').toLowerCase();
-    var shown = list.filter(function (c) { return !q || clientWords(c).indexOf(q) >= 0; });
+    var shown = list.filter(function (c) { return q ? clientWords(c).indexOf(q) >= 0 : !stray(c); });
     var blocked = list.filter(isBlocked).length;
     h += '<div class="sub">' + list.filter(function (c) { return c.connected; }).length + ' online' + (blocked ? ' · ' + blocked + ' blocked' : '') + '</div>' +
       '<input id="clientQ" class="search" placeholder="Search devices…" value="' + esc(state.clientQ || '') + '" autocomplete="off">';
