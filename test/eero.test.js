@@ -5,6 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path');
 process.env.HUB_EERO_GONE_MS = '1'; process.env.HUB_EERO_SLOW_MS = '20'; process.env.HUB_EERO_LEFT_MS = '0'; process.env.HUB_EERO_LAG_MS = '0'; process.env.HUB_EERO_OPEN_UNTIL = String(Date.now() + 3600000);
 process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-eero-')); process.env.HUB_EERO_SAME = [3, 8].map((n) => require('crypto').createHash('sha256').update('hub ' + (n > 3 ? '00' : 'aa') + ':00:00:00:00:0' + n).digest('hex').slice(0, 8)).join('-');
+process.env.HUB_EERO_KID = require('crypto').createHash('sha256').update('hub mias').digest('hex').slice(0, 8); process.env.HUB_EERO_NINTENDO = String(Date.now() + 3600000);
 const net = require('../core/net'), store = require('../core/store'), mdns = require('../discovery/mdns');
 const N = '/2.2/networks/7', mac = (n) => (n > 3 ? '00' : 'aa') + ':00:00:00:00:0' + n, wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -37,7 +38,7 @@ net.request = async (method, url, opts) => {
 mdns.whoAt = async (ip) => { cloud.asked = (cloud.asked || 0) + 1; return ip in (cloud.says || {}) ? cloud.says[ip] : null; };
 mdns.stillAt = async (ip) => (ip in (cloud.at || {}) ? cloud.at[ip] : null); // true, 'asleep', false: nobody there, or null: can't tell
 const eero = require('../adapters/eero'), { Registry } = require('../core/registry');
-const e = store.load().eero = { token: 't', groups: [{ id: 'p1', name: 'Kids', macs: [mac(1), mac(2)], profileUrl: cloud.profile.url }], sync: true, sameOnce: true };
+const e = store.load().eero = { token: 't', groups: [{ id: 'p1', name: 'Kids', macs: [mac(1), mac(2)], profileUrl: cloud.profile.url }], sync: true, sameOnce: true, nintendoOnce: true };
 const reg = new Registry({ eero });
 reg.upsert({ id: 'eero-account', adapter: 'eero', kind: 'bridge', name: 'eero', caps: [], config: {}, state: {} });
 const bridge = () => reg.get('eero-account'), kids = () => reg.get('eerogroup-p1');
@@ -490,5 +491,12 @@ test('a device eero knows nothing about is called an unknown device, not "Generi
     // Of a Nintendo eero only knows the maker: it's a Switch, with the consoles. One that says what it is, or was named, keeps that.
     cloud.extra = [{ n: 7, manufacturer: 'Nintendo Co., Ltd.', device_type: 'generic' }, { n: 8, manufacturer: 'Nintendo Co., Ltd.', hostname: 'Nintendo 3DS', device_type: 'phone' }, { n: 9, manufacturer: 'Nintendo Co., Ltd.', nickname: 'Mias Switch' }]; await look();
     assert.deepStrictEqual([7, 8, 9].map((n) => bridge().state.clients.find((c) => c.mac === mac(n))).map((c) => [c.name, c.type]), [['Nintendo Switch', 'game_console'], ['Nintendo 3DS', 'game_console'], ['Mias Switch', 'game_console']]);
-  } finally { cloud.extra = null; }
+    // Once, asked for: the newest one gets the name of the kid whose phone is here. Not one that was named meanwhile, and not one that comes later.
+    const names = async (first, extra) => { cloud.extra = extra.map((x) => Object.assign({ manufacturer: 'Nintendo Co., Ltd.', device_type: 'generic' }, x)); for (const [n, at] of Object.entries(first)) e.everOn[mac(+n)] = at; delete e.nintendoOnce; await look(); await look(); const l = extra.map((x) => bridge().state.clients.find((c) => c.mac === mac(x.n)).name); cloud.extra = cloud.extra.map((x) => Object.assign(x, { nickname: '' })); for (const x of extra) for (const k of ['names', 'namesWas']) delete e[k][mac(x.n)]; return l; };
+    const t = Date.now(); cloud.nick = { 1: 'Mias Phone' };
+    assert.deepStrictEqual(await names({ 7: t - 7200000, 8: t - 60000 }, [{ n: 7 }, { n: 8 }]), ['Nintendo Switch', 'Mias Nintendo Switch']); assert.strictEqual(e.nintendoOnce, true);
+    assert.deepStrictEqual(await names({ 7: t - 60000, 8: t + 7200000 }, [{ n: 7 }, { n: 8 }]), ['Mias Nintendo Switch', 'Nintendo Switch']);
+    assert.deepStrictEqual(await names({ 7: t - 7200000, 8: t - 60000 }, [{ n: 7 }, { n: 8, nickname: 'Leos Switch' }]), ['Nintendo Switch', 'Leos Switch']);
+    cloud.nick = { 1: 'Annas Phone' }; e.lastAs = {}; assert.deepStrictEqual(await names({ 7: t - 7200000, 8: t - 60000 }, [{ n: 7 }, { n: 8 }]), ['Nintendo Switch', 'Nintendo Switch'], 'no such kid here: nothing');
+  } finally { cloud.extra = null; cloud.nick = {}; e.nintendoOnce = true; }
 });
