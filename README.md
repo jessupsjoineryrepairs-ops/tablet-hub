@@ -431,7 +431,11 @@ It also does several things at once ("living room lights to red at 10%"), later 
 - **Internet:** "block the PS5", "block the kids at 8pm", "what's blocked?", "unblock the Chromebook" (PIN pad). A console or phone can't be switched off from the hub; "turn off the PS5" stops its internet, and Nova says so.
 - **Several, all but one, for a while, every day:** "lamp off and heat pump on", "all the lights except the lamp", "heater on for 20 minutes", "turn off the lights every night at 10" (saved as a schedule).
 - **Calendar and shopping:** "add dentist on Friday at 3pm", "what's on tomorrow?", "do we need milk?", "take eggs off the list", "clear the shopping list" (asks first). With Gemini also "move the dentist to Monday" and "add a birthday every year".
-- **No false alarms:** when a speech key (Deepgram) is saved, "Hey Nova" makes no sound and lights nothing until a second listener has heard the name too. Settings → Nova → **False alarms** lists each time she woke and what was said next.
+- **No false alarms:** she has her own ear for "Hey Nova", on the tablet itself, that knows nothing but those two words. When it's sure, she wakes at
+  once. Half sure? Then the online speech service (the Deepgram key) must have heard her name in the same two seconds, or she stays quiet. And if it
+  plainly heard people or a TV talking about something else, she goes back to sleep by herself. Settings → Nova → **Does she know your voice?**: say
+  it five times and see how well she hears you. **False alarms** lists each time she woke, why, and what was said next. (With another name than Nova
+  the tablet's speech recogniser does the listening, which is less precise.)
 - **Reminders and alarms:** "remind me to ring the bank tomorrow at 9", "put the bins out every Tuesday at 7pm" (start with "remind me to"), "wake me at 6:30 on weekdays". An alarm rings until you say "stop" or "snooze". They're listed under Schedules & scenes.
 - **Your day:** "good morning" (weather, calendar, reminders, emails), "good night" (runs a scene called Good night or Bedtime, or offers to turn off what's on), "is anything still on?"
 - **Email, messages, family:** "any new emails?", "read my messages", "tell everyone dinner is ready" (spoken on every open screen), "leave a note that dinner is in the oven".
@@ -509,9 +513,10 @@ Your devices are controlled over your home network. Anyone on your Wi-Fi can ope
 with most smart home apps. Saved settings, pairing keys and login tokens (Google, Arlo, eero, Sensibo, Weather
 Underground and any Claude keys) are kept in `data/store.json` on the tablet and are never sent to the dashboard; passwords
 aren't saved. Album photos are saved in `data/photos/`. The hub talks to these online services only if you connect
-them: Google (calendar, tasks, your shared albums), Weather Underground, Arlo, eero and Sensibo. "Hey Nova" listens and
-understands on the tablet itself: no sound or text leaves it (commands for Google, Sensibo and so on are then sent to
-those services as usual). The microphone is only used on the screen set as the wall tablet, and can be turned off with
+them: Google (calendar, tasks, your shared albums), Weather Underground, Arlo, eero and Sensibo. "Hey Nova" is listened
+for on the tablet itself. Only when her ear thinks it heard her name do the last two seconds or so go to the online speech service (if you've saved a
+Deepgram key) to check, and what you then say to her goes to Gemini (if you've saved that key). Without those keys no sound leaves the
+tablet. The microphone is only used on the screen set as the wall tablet, and can be turned off with
 the ear button. Only if you've saved a Claude key does the Talk window send typed requests, with a list of your devices,
 scenes, calendar and shopping list, to Claude.
 
@@ -530,8 +535,9 @@ HUB_DISCOVERY_TARGET=127.0.0.1 HUB_LOCAL_IP=127.0.0.1 node server.js
 - Voice: `core/intents.js` turns a sentence into an intent using the home's own device, room and scene names (pure, unit-tested in `test/intents.test.js`).
   `core/voice.js` carries it out, asks for confirmation, keeps the settings, serves the word list (`/api/voice/vocab`,
   filtered to the words the speech model knows, read from the model's `Gr.fst`) and downloads the model.
-  `public/voice.js` runs vosk-browser (`public/vendor/vosk.js`, Apache 2.0) on the microphone with a word-list grammar
-  for the wake name and commands. Free-form words (shopping items, event titles) are re-recognised from the
+  "Hey Nova" is noticed by `public/ear/`: a small speech network in WebAssembly, in a Web Worker (how it was made and how to
+  make it again: `tools/ear/README.md`). `public/voice.js` decides what to do with how sure it is. For commands without the online service, and
+  for any other wake name, it runs vosk-browser (`public/vendor/vosk.js`, Apache 2.0) on the microphone with a word-list grammar. Free-form words (shopping items, event titles) are re-recognised from the
   last few seconds of audio without the grammar. The model is `data/models/en-us.tar.gz` (vosk-model-small-en-us-0.15;
   `HUB_VOICE_MODEL_URL` overrides the download address). In the browser console, `HUB_VOICE_DEBUG = true` logs each sentence it hears.
 - `core/weather.js` (Weather Underground), `core/photos.js` (shared album slideshow), `core/google.js` (Calendar + Tasks with OAuth/PKCE), `core/live.js` (ffmpeg → HLS live video, stopped when nobody watches).

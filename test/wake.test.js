@@ -6,22 +6,30 @@ const path = require('path');
 const vm = require('vm');
 
 // The wall's listener (public/voice.js) with a pretend microphone, recogniser and cloud.
-async function listener(sens, cloudText, cloud = true, live = true, store = {}) {
-  const h = { urls: [], sizes: [], commands: [], nothing: 0, mics: [], store, wakes: [], recs: [], calls: 0, maybe: [] };
+async function listener(sens, cloudText, cloud = true, live = true, store = {}, ear = null) {
+  const h = { urls: [], sizes: [], commands: [], nothing: 0, mics: [], store, wakes: [], recs: [], calls: 0, maybe: [], ahead: 0, later(ms) { h.ahead += ms; } };
   class Rec { constructor(rate, list) { this.list = list; this.on_ = {}; h.recs.push(this); } setWords() {} on(k, f) { this.on_[k] = f; } remove() {} acceptWaveformFloat() { this.got = (this.got || 0) + 1; } retrieveFinalResult() {} }
   const win = {
     Vosk: { createModel: async () => ({ KaldiRecognizer: Rec, terminate() {} }) },
     AudioContext: class { constructor() { this.sampleRate = 16000; this.state = 'running'; } createMediaStreamSource() { return { connect() {} }; } createScriptProcessor() { h.sp = { connect() {}, disconnect() {} }; return h.sp; } },
   };
+  // Her own ear (public/ear/worker.js), pretend: h.sure(5.2) is what it makes of the next bit of sound.
+  if (ear) {
+    win.WebAssembly = {};
+    win.Worker = class { constructor(u) { h.worker = this; h.workers = (h.workers || 0) + 1; h.told = []; assert.strictEqual(u, '/ear/worker.js'); setTimeout(() => this.onmessage({ data: ear.error ? { error: ear.error } : { ready: { lines: { 1: { sure: 6, maybe: 2, faint: 0 }, 2: { sure: 5, maybe: 1, faint: -1 }, 3: { sure: 4, maybe: 0, faint: -1.5 } } } } }), 5); }
+      postMessage(m) { h.told.push(m.fresh ? 'fresh' : m.hear.length); if (m.hear) { const s = h.next; h.next = undefined; this.onmessage({ data: { sure: s === undefined ? -8 : s } }); } } terminate() { this.gone = true; } };
+    h.sure = (...l) => l.forEach((s) => { h.next = s; h.block(0.1); });
+  }
   const ctx = { window: win, location: { origin: 'http://x', host: 'x' }, console, setTimeout: (f, ms) => setTimeout(f, ms > 20 ? ms - 3 : ms), clearTimeout, // (timers may fire a moment early)
-    setInterval: (f) => { h.watch = f; return 1; }, clearInterval() {}, Date, Math, JSON, Float32Array, Int16Array, Promise,
+    setInterval: (f) => { h.watch = f; return 1; }, clearInterval() {}, Date: class extends Date { static now() { return super.now() + h.ahead; } }, Math, JSON, Float32Array, Int16Array, Promise,
     navigator: { userAgent: 'test', mediaDevices: { getUserMedia: async (c) => { h.mics.push(c.audio.noiseSuppression); return { getTracks: () => [{ readyState: 'live', stop() {} }] }; } } }, document: { addEventListener() {} }, localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = v; } },
-    fetch: async (u, o) => (u.includes('/warm') && (h.warm = (h.warm || 0) + 1), { json: async () => { if (u.includes('cmd=1')) { h.sizes.push(o.body.byteLength / 32000); return { ok: true, text: h.said || '', tried: ['Deepgram heard nothing'] }; } if (u.includes('vocab')) return { name: 'Nova', words: ['lights'], sens, cloud, aliases: [] }; h.calls++; if (o && o.body && o.body.byteLength) h.sent = o.body.byteLength / 32000; if (h.slow) await new Promise((r) => setTimeout(r, h.slow)); return cloudText === null ? { ok: false } : { ok: true, text: cloudText }; } }) };
+    fetch: async (u, o) => (u.includes('/warm') && (h.warm = (h.warm || 0) + 1), { json: async () => { if (u.includes('cmd=1')) { h.sizes.push(o.body.byteLength / 32000); return { ok: true, text: h.said || '', tried: ['Deepgram heard nothing'] }; } if (u.includes('vocab')) return { name: 'Nova', words: ['lights'], sens, cloud, aliases: [] }; h.calls++; if (o && o.body && o.body.byteLength) h.sent = o.body.byteLength / 32000; if (h.slow) await new Promise((r) => setTimeout(r, h.slow)); const said = Array.isArray(cloudText) ? cloudText[Math.min(h.calls, cloudText.length) - 1] : cloudText; return said === null ? { ok: false } : { ok: true, text: said }; } }) };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'voice.js'), 'utf8'), ctx);
   await win.HubVoice.start({ onWake: (w) => { h.wakes.push(w); if (live) win.HubVoice.tapStart(() => {}, 1); }, onCommand: (t) => h.commands.push(t), onNothing: () => h.nothing++, onFalseWake: () => { h.taken = (h.taken || 0) + 1; }, onMaybe: (on) => h.maybe.push(on) });
   h.voice = win.HubVoice;
   h.block = (level) => h.sp.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(2048).fill(level) } });
   for (let i = 0; i < 20; i++) h.block(0.001);
+  if (ear && !ear.error) return h;
   h.ear = h.recs[1].on_; // the one that only listens for the wake phrase
   h.partial = (t) => h.ear.partialresult({ result: { partial: t } });
   h.final = (t, conf) => h.ear.result({ result: { text: t, result: t.split(' ').map((word) => ({ word, conf })) } });
@@ -239,4 +247,99 @@ test('wake: what was said before she spoke is not heard a second time afterwards
   g.voice.muteFor(300); g.block(0.2); await new Promise((r) => setTimeout(r, 400));
   for (let i = 0; i < 5; i++) g.block(0.2);
   g.sent = 0; g.final('hey nova', 0.99); await settle(); assert.ok(g.sent > 2.3, 'all of it: ' + g.sent);
+});
+
+// ---- Her own ear (public/ear) ----
+const EAR = {}, own = (sens, said, cloud = true, live = true) => listener(sens, said, cloud, live, {}, EAR);
+
+test('her own ear: sure means awake at once, without waiting for the cloud, and only once', async () => {
+  for (const sens of [2, 3]) {
+    const h = await own(sens, 'hey nova what time is it');
+    h.sure(-3, 0.5, 5.4); assert.strictEqual(h.wakes.length, 1, 'at once'); assert.ok(h.wakes[0].before >= 1.8 && h.wakes[0].before < 2.2);
+    h.voice.tapStop(); h.sure(5.5, 5.2, 4.8); await settle();
+    assert.strictEqual(h.wakes.length, 1, 'one call, one beep'); assert.strictEqual(h.taken, undefined);
+    assert.ok(h.urls.every((u) => !/transcribe/.test(u) || /plain=1/.test(u)), 'the cloud is not told to listen for her name');
+  }
+});
+
+test('her own ear: ordinary talk never reaches the cloud and never wakes her, whatever the cloud would make of it', async () => {
+  for (const sens of [1, 2, 3]) {
+    const h = await own(sens, 'hey nova');
+    for (let n = 0; n < 6; n++) { for (let i = 0; i < 16; i++) h.sure(-6 + (i % 5)); for (let i = 0; i < 6; i++) h.block(0.0005); }
+    for (const r of h.recs) if (r.on_.result) r.on_.result({ result: { text: 'hey nova', result: [{ word: 'hey', conf: 1 }, { word: 'nova', conf: 1 }] } });
+    await settle(); assert.strictEqual(h.calls, 0, 'nothing was sent'); assert.strictEqual(h.wakes.length, 0);
+    assert.strictEqual(h.recs.length, 1, 'the speech recogniser doesn\'t listen for her name as well'); assert.ok(!h.recs[0].got, 'and rests');
+  }
+});
+
+test('her own ear: half sure, the cloud must have heard her name too', async () => {
+  for (const [said, wakes] of [['hey nova', 1], ['okay everyone hey nova turn it up', 1], ['hangover', 1], ['hey nover', 1], ['hey noah', 0], ['', 0], [null, 0], ['the hangover cure', 0], ['a trip to nova scotia', 0], ['it never does that', 0]]) {
+    const h = await own(2, said);
+    h.sure(1.5, 2.4, 0.2); assert.strictEqual(h.wakes.length, 0);
+    await settle(); assert.strictEqual(h.calls, wakes || said === null ? 1 : 2, 'asked once, or once more after a no'); assert.strictEqual(h.wakes.length, wakes, JSON.stringify(said));
+    if (!wakes) { h.sure(-4, -5); await settle(); h.sure(1.2, 5.5); assert.strictEqual(h.wakes.length, 1, 'and a clear call right after still works'); }
+  }
+  const h = await own(2, 'hey nova', false); // no cloud
+  h.sure(1.5, 2.4, 2.2, 0.2, -3); await settle(); assert.strictEqual(h.wakes.length, 0); h.sure(5.1); assert.strictEqual(h.wakes.length, 1);
+  // It gets surer while the cloud is still writing: awake at once, and the cloud's answer only counts if it plainly heard something else.
+  for (const [said, taken] of [['hey nova', undefined], ['hey no', undefined], ['and that is why creativity and imagination matter', 1]]) { const k = await own(2, said); k.sure(1.5, 5.3); assert.strictEqual(k.wakes.length, 1); await settle(); assert.strictEqual(k.calls, 1); assert.strictEqual(k.taken, taken, said); }
+});
+
+test('her own ear: only faintly like her name: the cloud must have written exactly that, and is asked once the words are over', async () => {
+  for (const [said, wakes] of [['hey nova', 1], ['okay nova', 1], ['hangover', 0], ['hey noah', 0], ['the nova scotia', 0], ['', 0], [null, 0]]) {
+    const h = await own(2, said);
+    h.sure(-0.5, -3); await settle(); assert.strictEqual(h.calls, 0, 'not yet'); await new Promise((r) => setTimeout(r, 460));
+    h.sure(-5); await settle(); assert.strictEqual(h.calls, 1); assert.strictEqual(h.wakes.length, wakes, JSON.stringify(said));
+  }
+  const h = await own(2, 'hey nova', false); h.sure(-0.5, 0.5); await new Promise((r) => setTimeout(r, 510)); h.sure(-4); await settle(); assert.strictEqual(h.wakes.length, 0, 'no cloud: that is not enough'); assert.strictEqual(h.calls, 0);
+});
+
+test('her own ear: trying out a voice: every call is graded, talk counts as missed, and nothing wakes her meanwhile', async () => {
+  const h = await own(2, 'hey nova'), got = [], wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  assert.strictEqual(h.voice.earTry((k, s) => got.push([k, s])), true);
+  h.sure(0.2, 5.6, 5.1); await wait(620); h.sure(-6); assert.deepStrictEqual(got, [[2, 5.6]]);
+  h.sure(1.4); await wait(620); h.sure(-6); assert.deepStrictEqual(got[1], [1, 1.4]); h.sure(-0.6); await wait(620); h.sure(-6); assert.deepStrictEqual(got[2], [0, -0.6]);
+  await wait(900); for (let i = 0; i < 6; i++) h.sure(-7); for (let i = 0; i < 5; i++) h.block(0.0005); await wait(720); assert.deepStrictEqual(got[3], [0, null], 'something was said, nothing like her name');
+  await settle(); assert.strictEqual(h.wakes.length, 0); assert.strictEqual(h.calls, 0);
+  h.voice.earTry(null); h.sure(5.6); assert.strictEqual(h.wakes.length, 1, 'and afterwards she listens as always'); assert.strictEqual(got.length, 4);
+  h.voice.tapStop(); const k = await listener(2, 'hey nova'); assert.strictEqual(k.voice.earTry(() => {}), false, 'without her own ear there is nothing to try');
+});
+
+test('her own ear: half sure, and the cloud\'s two seconds stopped just short of her name: it gets one more go, with what came after', async () => {
+  const h = await own(2, ['hey no', 'hey nova what time is it']); h.sure(2); await settle(); assert.strictEqual(h.calls, 2); assert.strictEqual(h.wakes.length, 1); assert.strictEqual(h.maybe.join(), 'true');
+  const n = await own(2, ['hey no', 'hey no stop that']); n.sure(2); await settle(); assert.strictEqual(n.calls, 2); assert.strictEqual(n.wakes.length, 0); assert.strictEqual(n.maybe.join(), 'true,false');
+  const f = await own(2, ['over', 'hey nova']); f.sure(-0.5); f.later(600); f.sure(-3); await settle(); assert.strictEqual(f.calls, 1, 'only faintly like it: once is enough'); assert.strictEqual(f.wakes.length, 0);
+});
+
+test('her own ear: called again right after she missed it: let in a little sooner, but not for long', async () => {
+  const h = await own(2, 'somebody else said something'); h.sure(4.6); await settle(); assert.strictEqual(h.wakes.length, 0, 'the cloud heard other words'); h.sure(-5, 4.6); assert.strictEqual(h.wakes.length, 1);
+  const k = await own(2, 'somebody else said something'); k.sure(-0.5, 4.6); await settle(); assert.strictEqual(k.wakes.length, 0); k.later(9000); k.sure(-5, 4.6); await settle(); assert.strictEqual(k.wakes.length, 0, 'too long ago');
+});
+
+test('her own ear: careful wants both to agree, but works without the cloud', async () => {
+  for (const [said, cloud, wakes] of [['hey nova', true, 1], ['hey nora', true, 0], ['', true, 0], ['', false, 1]]) {
+    const h = await own(1, said, cloud);
+    h.sure(3, 6.5, 6.2, 6, 5); await settle(); assert.strictEqual(h.wakes.length, wakes, said + cloud);
+  }
+});
+
+test('her own ear: she woke, but the cloud plainly heard talk about something else: back to sleep', async () => {
+  const h = await own(2, 'and that is why creativity and imagination matter');
+  h.sure(5.4); assert.strictEqual(h.wakes.length, 1); await settle(); assert.strictEqual(h.taken, 1);
+  for (const said of ['hey no way', 'Hey, no, leave her alone.', 'okay no you can\'t']) { const k = await own(2, said); k.sure(5.4); await settle(); assert.strictEqual(k.taken, 1, 'a no isn\'t her name: ' + said); }
+  for (const said of ['hey no turn the lights on', 'hey no', 'hey no stop the music', 'over', 'so hang over turn the lights on', 'and no va please', 'dad said hey nova']) { const k = await own(2, said); k.sure(5.4); await settle(); assert.strictEqual(k.taken, undefined, 'a scrap, or something like her name, says nothing: ' + said); }
+});
+
+test('her own ear: after a conversation it starts afresh, and hears nothing of the conversation itself', async () => {
+  const h = await own(2, 'hey nova');
+  h.sure(5.4); const n = h.told.length; h.block(0.2); h.block(0.2); assert.strictEqual(h.told.length, n, 'the microphone is with her now');
+  h.voice.tapStop(); h.voice.muteFor(-1); h.block(0.01); assert.strictEqual(h.told[n], 'fresh');
+});
+
+test('her own ear: a tablet that can\'t run it, or another name, uses the speech recogniser as before', async () => {
+  const h = await listener(2, 'hey nova', true, true, {}, { error: 'no SIMD' });
+  h.partial('hey nova'); h.partial('hey nova'); await settle(); assert.strictEqual(h.wakes.length, 1); assert.ok(h.worker.gone);
+  // It breaks down later on: the speech recogniser takes over then.
+  const k = await own(2, 'hey nova'); k.worker.onmessage({ data: { error: 'broke' } }); assert.strictEqual(k.recs.length, 2);
+  k.recs[1].on_.result({ result: { text: 'hey nova', result: [{ word: 'hey', conf: 1 }, { word: 'nova', conf: 1 }] } }); await settle(); assert.strictEqual(k.wakes.length, 1);
 });
