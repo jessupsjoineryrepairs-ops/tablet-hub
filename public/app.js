@@ -3327,11 +3327,27 @@
       .sort(function (a, b) { return a.connected - b.connected || isBlocked(a) - isBlocked(b) || (a.type === 'phone' ? 0 : 1) - (b.type === 'phone' ? 0 : 1) || a.name.localeCompare(b.name); });
   }
   function whoFor(c) { // the names to tap on its card: the likely ones, or else the phones with a name that are away
-    if (c.clue) return couldBe(c).filter(function (x) { return c.clue.could.indexOf(x.mac) >= 0; }).slice(0, 4); // the hub worked it out
+    if (c.clue) return couldBe(c).filter(function (x) { return c.clue.could.indexOf(x.mac) >= 0; }).slice(0, 2); // the hub worked it out
     var away = couldBe(c).filter(function (x) { return !x.connected; }), likely = away.filter(function (x) { return (c.maybe || []).indexOf(x.name) >= 0; });
     return (likely.length ? likely : c.type === 'phone' ? away.filter(function (x) { return x.type === 'phone'; }) : []).slice(0, 4);
   }
   function isSame(c, was, name) { return act('eero-account', 'samePhone', { mac: c.mac, was: was }).then(function () { toast('It is ' + name + '. Its name, group and room came along' + (isBlocked(netClients().filter(function (x) { return x.mac === was; })[0] || {}) ? ', and it is still blocked.' : '.')); }); }
+  // "It's one of our phones": which one? Everything of that kind with a name, the ones that aren't here now first.
+  function oursToo(c) { return !/^(phone|tablet|computer|generic)$/.test(c.type || 'generic') ? [] : couldBe(c).filter(function (x) { return (c.type === 'computer') === (x.type === 'computer') || c.type === 'generic'; }); }
+  function pickOurs(c, done) {
+    var list = oursToo(c), old = document.getElementById('pickOurs'); if (old) old.remove();
+    var el = document.createElement('div'); el.id = 'pickOurs'; el.className = 'netinfo-bg ask-whose';
+    el.innerHTML = '<div class="netinfo blk"><h3>Which one is it?</h3><div class="sub">Tap whose it is. It keeps that name and group from now on.</div><div class="blk-list">' + list.map(function (x) {
+      return '<button class="blk-row pick" data-pick="' + esc(x.mac) + '">' + netOn(x) + '<div><b>' + esc(x.name) + '</b><small>' + esc(isBlocked(x) ? 'Blocked' : x.connected ? 'On your Wi-Fi now' : x.lastSeen ? 'Last here ' + lastHere(x) : 'Not here') + '</small></div></button>';
+    }).join('') + '</div><div class="row"><button class="btn" data-pick-no>None of these</button></div></div>';
+    el.addEventListener('click', function (e) {
+      if (e.target === el || e.target.closest('[data-pick-no]')) return el.remove();
+      var b = e.target.closest('[data-pick]'), x = b && list.filter(function (y) { return y.mac === b.getAttribute('data-pick'); })[0]; if (!x) return;
+      b.disabled = true;
+      isSame(c, x.mac, x.name).then(function () { el.remove(); done(); }, function () { b.disabled = false; });
+    });
+    document.body.appendChild(el);
+  }
   // New devices the hub has blocked: one card on the home page, however many there are, and it stays until each has been allowed (with the
   // PIN) or dismissed (it stays blocked). Answered on one screen, it goes from all of them.
   var newAt = 0, newBusy = {}, newKey = '', heldSeen = null;
@@ -3369,7 +3385,7 @@
     // The card itself is here, or it has been answered: then the short notice has nothing left to say, and would only be in front of it.
     if (!n || state.page === 'home') [].forEach.call($('noticeCards').children, function (x) { if (x.getAttribute('data-key') === 'newdev') x.gone(); });
     if (newAt >= n) newAt = 0;
-    var c = list[newAt], key = n && state.page === 'home' ? [n, newAt, c.mac, c.name, c.maker, c.paused, maybeWho(c)].concat(whoFor(c).map(function (x) { return x.mac + x.name; })).join('|') : '';
+    var c = list[newAt], key = n && state.page === 'home' ? [n, newAt, c.mac, c.name, c.maker, c.paused, maybeWho(c)].concat(whoFor(c).map(function (x) { return x.mac + x.name; }), oursToo(c).length ? 'ours' : '').join('|') : '';
     if (key === newKey) return;
     newKey = key;
     el.className = 'newdev' + (key ? '' : ' hidden');
@@ -3379,7 +3395,8 @@
       '<span>' + esc(maybeWho(c).slice(2) || c.maker || 'Wants to use your Wi-Fi') + '</span></div>' +
       (n > 1 ? '<div class="nd-nav"><button data-nd="prev" aria-label="Previous">‹</button><i>' + (newAt + 1) + ' of ' + n + '</i><button data-nd="next" aria-label="Next">›</button></div>' : '') + '</div>' +
       '<div class="nd-btns">' + (n > 1 ? '<button class="btn" data-nd="all">Dismiss all</button>' : '') + '<button class="btn" data-nd="no">Dismiss</button><button class="btn primary" data-nd="yes">Allow</button></div>' +
-      (function (who) { return who.length ? '<div class="nd-btns nd-who">' + who.map(function (x) { return '<button class="btn" data-nd="same" data-was="' + esc(x.mac) + '">It\'s ' + esc(x.name) + '</button>'; }).join('') + '</div>' : ''; })(whoFor(c));
+      (function (who) { return oursToo(c).length ? '<div class="nd-btns nd-who">' + who.map(function (x) { return '<button class="btn" data-nd="same" data-was="' + esc(x.mac) + '">It\'s ' + esc(x.name) + '</button>'; }).join('') +
+        '<button class="btn" data-nd="ours">' + (who.length ? 'Another one of ours ›' : 'It\'s one of our ' + (c.type === 'computer' ? 'computers' : 'phones') + ' ›') + '</button></div>' : ''; })(whoFor(c));
     el.setAttribute('data-mac', c.mac);
   }
   $('newDev').addEventListener('click', function (e) {
@@ -3388,9 +3405,11 @@
     var k = b.getAttribute('data-nd'), list = newOnes(), n = list.length, mac = $('newDev').getAttribute('data-mac');
     if (k === 'next' || k === 'prev') { newAt = (newAt + (k === 'next' ? 1 : n - 1)) % Math.max(1, n); return heldCards(); }
     var c = list.filter(function (x) { return x.mac === mac; })[0]; if (!c) return heldCards();
+    var done = function () { newBusy[mac] = 1; heldCards(); setTimeout(function () { delete newBusy[mac]; heldCards(); }, 90000); };
+    if (k === 'ours') return pickOurs(c, done);
     if (k === 'same') {
       b.disabled = true;
-      return isSame(c, b.getAttribute('data-was'), b.textContent.replace(/^It's /, '')).then(function () { newBusy[mac] = 1; heldCards(); setTimeout(function () { delete newBusy[mac]; heldCards(); }, 90000); }, function () { newKey = ''; heldCards(); });
+      return isSame(c, b.getAttribute('data-was'), b.textContent.replace(/^It's /, '')).then(done, function () { newKey = ''; heldCards(); });
     }
     if (k === 'yes') {
       // It stays up while the PIN is typed, and if the PIN isn't given.
@@ -3502,6 +3521,7 @@
     var seen = c.connected ? 'Online now' : (c.lastSeen ? new Date(c.lastSeen).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'Unknown');
     var grp = ((state.devices['eero-account'].state || {}).groups || []).filter(function (g) { return (g.macs || []).indexOf(mac) >= 0; }).map(function (g) { return g.name; }).join(', ');
     var rows = [['Name', c.name]].concat(c.also ? [['In the hub', c.also]] : [], c.inEero ? [['In the eero app', c.inEero + ' (tap Save under Rename to use this name there too)']] : [], [['Type', typeName(c.type) + (c.model ? ' · ' + c.model : '')], ['Maker', c.maker || '–'], ['IP address', c.ip || '–'], ['MAC address', c.mac], ['Connection', c.connected ? 'Online' : 'Offline'], ['Last seen', seen], ['Internet', c.isNew ? newSays(c).split(' · ')[0] : isBlocked(c) ? 'Blocked' : c.always ? 'Always online' : 'Allowed']]);
+    if (c.says && c.says !== c.name) rows.push(['Calls itself', c.says]);
     if (maybeWho(c)) rows.push(['Whose', maybeWho(c).slice(2)]);
     if ((c.blockKeys || []).length) rows.push(['Blocked by', c.blockKeys.join(', ')]);
     var groups = (state.devices['eero-account'].state || {}).groups || [], many = groups.filter(function (g) { return g.macs.indexOf(mac) >= 0; });
@@ -4898,7 +4918,7 @@
       tap: function (c) { c.gone(); tfPick = null; hideTimers((state.timers || []).map(function (t) { return t.id; })); renderTimers(); openMail(f.id); } }); // a full-screen timer would cover the email
   }
 
-  // A message or call on Daniel's phone, sent by the hub phone app (core/phone.js). Shows the sender only, unless Settings → Phone
+  // A message or call on the phone, sent by the hub phone app (core/phone.js). Shows the sender only, unless Settings → Phone
   // says to show the text; a tap asks the hub for the words. Not shown on the phone itself (it already has the notification).
   function phoneBanner(n) {
     if (!n || (window.HubApp && !isWall())) return;
@@ -5129,7 +5149,7 @@
   });
 
 
-  // ---------- Widgets: tiles on the home screen that Daniel makes in Settings → Widgets ----------
+  // ---------- Widgets: tiles on the home screen made in Settings → Widgets ----------
   var W_ICONS = ['💡','🛋️','🛏️','🍳','🚿','🌳','🚗','🏠','🔦','🕯️','✨','🌙','☀️','🌅','🎬','📺','🎵','🔊','🎮','🔌','🌀','❄️','🔥','🌡️','🔒','🔓','🚪','📷','🔔','🎄','🎉','🎃','🍿','☕','🍽️','🧺','🛁','👶','🐶','🐱','🌿','💧','⚡','⭐','❤️','🔆','🌈','📚','💻','🖥️','📱','🎧','🧹','🗑️','🛒','⏰','🏃','😴','👋','🏡'];
   var W_APPS = [['family', 'Family map'], ['netflix', 'Netflix'], ['youtube', 'YouTube'], ['spotify', 'Spotify'], ['gemini', 'Gemini'], ['maps', 'Maps'], ['metservice', 'MetService'], ['google', 'Google']];
   var W_PAGES = [['rooms', 'Rooms'], ['cameras', 'Cameras'], ['calendar', 'Calendar'], ['mail', 'Email'], ['shopping', 'Shopping list'], ['lists', 'Lists'], ['music', 'Music'], ['youtube', 'YouTube']];
