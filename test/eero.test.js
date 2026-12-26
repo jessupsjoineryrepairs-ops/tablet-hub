@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path');
 process.env.HUB_EERO_GONE_MS = '1'; process.env.HUB_EERO_SLOW_MS = '20'; process.env.HUB_EERO_LEFT_MS = '0'; process.env.HUB_EERO_LAG_MS = '0'; process.env.HUB_EERO_OPEN_UNTIL = String(Date.now() + 3600000);
 process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-eero-')); process.env.HUB_EERO_SAME = [3, 8].map((n) => require('crypto').createHash('sha256').update('hub ' + (n > 3 ? '00' : 'aa') + ':00:00:00:00:0' + n).digest('hex').slice(0, 8)).join('-');
-process.env.HUB_EERO_OFF_AT = String(Date.now() + 86400000); process.env.HUB_EERO_KID = require('crypto').createHash('sha256').update('hub mias').digest('hex').slice(0, 8); process.env.HUB_EERO_NINTENDO = String(Date.now() + 3600000);
+process.env.HUB_EERO_OFF_AT = String(Date.now() + 86400000); process.env.HUB_EERO_ITS = ''; process.env.HUB_EERO_KID = require('crypto').createHash('sha256').update('hub mias').digest('hex').slice(0, 8); process.env.HUB_EERO_NINTENDO = String(Date.now() + 3600000);
 const net = require('../core/net'), store = require('../core/store'), mdns = require('../discovery/mdns');
 const N = '/2.2/networks/7', mac = (n) => (n > 3 ? '00' : 'aa') + ':00:00:00:00:0' + n, wait = (ms) => new Promise((r) => setTimeout(r, ms));
 

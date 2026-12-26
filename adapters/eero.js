@@ -435,10 +435,12 @@ function justLeft(l, w) {
 }
 // Asked for on 26 December 2026, once: one of two was turned off on purpose at this time, to see which is which. It is the one that had been away longest at its own address. Did the one that
 // isn't clear go off then, it is that one, and otherwise it is the other. -> the one it is, null (doesn't say), or 0: too soon.
+const ITS = process.env.HUB_EERO_ITS === undefined ? 'd426ee8d' : process.env.HUB_EERO_ITS; // the address of the other one, as a fingerprint
 const OFF_AT = Number(process.env.HUB_EERO_OFF_AT || Date.UTC(2026, 11, 26, 2, 14)), OFF_MS = 20 * 60000;
 function turnedOff(l, w, m, me) {
   const t = Date.now(), seen = (c) => +new Date(c.lastSeen || 0), [a, b] = l.slice().sort((x, y) => seen(y) - seen(x)); if (l.length !== 2 || w.at > OFF_AT || t < OFF_AT - 5 * 60000 || t > OFF_AT + 2 * DAY) return null;
   if (l.some((c) => c.connected || !seen(c)) || seen(b) > OFF_AT - 3 * 3600000) return null;
+  if (ITS) return print(m) === ITS ? a : b; // read off the other phone itself
   const log = (eeroData().log || []).filter((x) => x.mac === m && x.at > OFF_AT - 5 * 60000), off = log.some((x) => !x.on && x.at < OFF_AT + OFF_MS); if (off) return b;
   return t < OFF_AT + OFF_MS ? 0 : me.connected ? a : null;
 }
