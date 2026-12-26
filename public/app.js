@@ -755,16 +755,17 @@
 
   // Every effect as a big tile with its colours, in groups: the ones made for these lights by Claude, the light's own, and the ones the hub plays.
   var fxFor = '';
+  function fxTile(d, e, sel, bare) { // bare: without what it does in words
+    var cs = e.colors || [], sub = [e.about, e.move && e.move !== 'Painted' ? e.move : ''].filter(Boolean).join(' · ');
+    return '<button data-act="effect" data-val="' + esc(e.id) + '" class="' + (e.pic ? 'pic ' : '') + (sel ? 'sel' : '') + '">' +
+      (e.pic ? '<img loading="lazy" alt="" src="/api/devices/' + encodeURIComponent(d.id) + '/effect.svg?v=1' + (e.by === 'me' ? encodeURIComponent((e.move + cs.join('')).replace(/#/g, '')) : '') + '&id=' + encodeURIComponent(e.id) + '">'
+        : cs.length ? '<i style="background:' + (cs.length > 1 ? 'linear-gradient(90deg,' + cs.map(esc).join(',') + ')' : esc(cs[0])) + '"></i>' : '') +
+      '<b>' + esc(e.name) + '</b>' + (sub && !bare ? '<small>' + esc(sub) + '</small>' : '') + '</button>';
+  }
   function effectsHtml(d, s) {
     var nano = d.adapter === 'nanoleaf', ours = [], mine = [], own = [], hub = [];
     s.effects.forEach(function (e) { (e.by === 'me' ? ours : /^fx:/.test(e.id) ? hub : e.by === 'hub' ? mine : own).push(e); });
-    var tile = function (e) {
-      var cs = e.colors || [], sub = [e.about, e.move && e.move !== 'Painted' ? e.move : ''].filter(Boolean).join(' · ');
-      return '<button data-act="effect" data-val="' + esc(e.id) + '" class="' + (e.pic ? 'pic ' : '') + (s.effect === e.id ? 'sel' : '') + '">' +
-        (e.pic ? '<img loading="lazy" alt="" src="/api/devices/' + encodeURIComponent(d.id) + '/effect.svg?v=1' + (e.by === 'me' ? encodeURIComponent((e.move + cs.join('')).replace(/#/g, '')) : '') + '&id=' + encodeURIComponent(e.id) + '">'
-          : cs.length ? '<i style="background:' + (cs.length > 1 ? 'linear-gradient(90deg,' + cs.map(esc).join(',') + ')' : esc(cs[0])) + '"></i>' : '') +
-        '<b>' + esc(e.name) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</button>';
-    };
+    var tile = function (e) { return fxTile(d, e, s.effect === e.id); };
     var group = function (cls, title, sub, list, more) { return list.length ? '<div class="fx-group ' + cls + '"><h4>' + title + ' <em>' + list.length + '</em></h4><p>' + sub + '</p>' + (more || '') + '<div class="fx-grid">' + list.map(tile).join('') + '</div></div>' : ''; };
     // The ones made here come first, each with a button to change it, and the way to make another.
     var made = '<div class="fx-group ours"><h4>Made by you' + (ours.length ? ' <em>' + ours.length + '</em>' : '') + '</h4><div class="fx-grid">' + ours.map(function (e) { return '<div class="fx-own">' + tile(e) + '<button data-act="fxMake" data-val="' + esc(e.id) + '" aria-label="Change ' + esc(e.name) + '">Change</button></div>'; }).join('') +
@@ -1298,7 +1299,6 @@
               : '<button class="btn" data-act="scRun" data-val="' + esc(s.id) + '">Run</button>') +
             '<button class="btn" data-act="scEdit" data-val="' + esc(s.id) + '">Edit</button></div></div>';
         }).join('') : '<div class="help">None yet.</div>') +
-        '<div class="sub">Heat pump, TV and music too? Set everything how you like it, then <button class="linkbtn" data-act="scNew">save how the house is now</button>.</div>' +
         '<h3>Other timers</h3>' + (others.length ? others.map(function (x) {
           return '<div class="auto-item' + (x.enabled ? '' : ' off') + '"><div><b>' + esc(x.name) + '</b><div class="muted small">' + esc(schedWhen(x) + ' · ' + schedWhat(x)) +
             (x.lastResult && x.lastResult !== 'ok' ? ' · <span class="warn">last time: ' + esc(x.lastResult) + '</span>' : '') + '</div></div>' +
@@ -1470,7 +1470,6 @@
     var done = function (msg) { return function () { if (msg) toast(msg); if (back()) return; state.autoEdit = null; renderAutomation(); }; };
     var fail = function (er) { if (!/locked/.test(er.message)) toast(er.message, true); };
     if (a === 'autoBack') { if (back()) return; state.autoEdit = null; return renderAutomation(); }
-    if (a === 'scNew') { state.autoEdit = { type: 'scene', devs: [], steps: [] }; return renderAutomation(); }
     var home = function () { state.autoFrom = false; state.autoEdit = null; openSettings('schedules'); };
     if (a === 'planNew') return HubPlan.open({ back: home });
     if (a === 'scEdit') {
@@ -5472,7 +5471,7 @@
       };
       var more = (heatPumps().length ? quick('heat', heatPumps(), '') : '') + quick('internet', inetGroups(), 'No internet groups yet: make one in Kids\' internet.') + (inetGroups().length && !(state.security && state.security.pin) ? '<div class="sub warn">No PIN is set, so anyone can unblock. Set one in Kids\' internet.</div>' : '') +
         quick('scene', (state.automation && state.automation.scenes) || [], 'None yet: make one in Settings → Schedules.');
-      return h + '<div class="row"><button class="btn primary" data-w-new>+ Create widget</button>' + (list.some(function (w) { return w.pos; }) ? ' <button class="btn" data-w-tidy>Put them back in rows</button>' : '') + '</div>' +
+      return h + '<div class="row"><button class="btn primary" data-w-new>+ Create widget</button></div>' +
         (list.length ? '<div class="sub">To move one: on the home screen, hold your finger on it for half a second, then drag it anywhere and let go.</div>' : '') + how('wquick', 'One-tap widgets for the heat pump, scenes and internet groups', more);
     }
     var devs = visibleDevices().sort(function (a, b) { return a.name.localeCompare(b.name); });
@@ -5538,7 +5537,6 @@
   $('setBody').addEventListener('click', function (ev) {
     var b = ev.target.closest('button'); if (!b || state.setTab !== 'widgets') return;
     var v, e = state.wEdit, list = (state.settings.widgets || []).slice();
-    if (b.hasAttribute('data-w-tidy')) return saveWidgets(list.map(function (x) { var o = Object.assign({}, x); delete o.pos; return o; }), 'Widgets are back in rows').then(renderSettings);
     if ((v = b.getAttribute('data-w-quick'))) {
       var nw = Object.assign(newWidget(), { name: b.getAttribute('data-name').slice(0, 30), icon: v === 'scene' ? '🎬' : v === 'heat' ? 'i:heatpump' : '🌐', tap: v }); delete nw._new; if (v === 'heat') nw.size = 's';
       if (v === 'scene') nw.scene = b.getAttribute('data-id'); else { nw.devices = [b.getAttribute('data-id')]; }
@@ -5863,7 +5861,6 @@
       h += '<h3>' + name + '</h3>' + (brainBad ? '<div class="error">' + esc(brainBad) + '</div>' : '') +
         '<label class="check-inline"><input id="vEnabled" type="checkbox"' + (V.enabled !== false ? ' checked' : '') + '> Listen for "Hey ' + name + '"</label>' +
         '<label class="check-inline"><input id="vSpeak" type="checkbox"' + (V.speak !== false ? ' checked' : '') + '> Read replies out loud</label>' +
-        '<label class="check-inline"><input id="vGoogle" type="checkbox"' + (V.askGoogle ? ' checked' : '') + '> Ask the Google Home out loud to play Netflix shows (it must be close enough to hear)</label>' +
         '<label class="check-inline"><input id="vWake" type="checkbox"' + (V.wakeScreen !== false ? ' checked' : '') + '> Light the screen up when spoken to</label>' +
         '<label class="check-inline"><input id="aiLive" type="checkbox"' + (AI.liveVoice !== false ? ' checked' : '') + '> Natural conversation (you can interrupt)</label>' +
         '<label style="margin-top:14px">Voice<select id="vVoice">' + [['Gemini voices (free)', [['gemini:Aoede', 'Aoede: breezy, bright woman'], ['gemini:Sulafat', 'Sulafat: warm woman'], ['gemini:Leda', 'Leda: youthful woman'], ['gemini:Zephyr', 'Zephyr: bright, lively'], ['gemini:Puck', 'Puck: upbeat man'], ['gemini:Charon', 'Charon: calm, informative man'], ['gemini:Kore', 'Kore: firm woman']]], ['Deepgram voices (needs the cloud speech key)', [['aura-2-thalia-en', 'Thalia: warm, upbeat woman'], ['aura-2-andromeda-en', 'Andromeda: friendly woman'], ['aura-2-helena-en', 'Helena: caring woman'], ['aura-2-apollo-en', 'Apollo: confident man'], ['aura-2-arcas-en', 'Arcas: smooth man'], ['aura-2-orion-en', 'Orion: calm man']]]].map(function (g) { return '<optgroup label="' + g[0] + '">' + g[1].map(function (o) { return '<option value="' + o[0] + '"' + ((V.ttsVoice || 'gemini:Aoede') === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</optgroup>'; }).join('') + '</select></label><div class="row"><button class="btn" data-hear-voice>Hear this voice</button> <span id="vLast" class="muted small">' + (lastVoice ? 'Last spoken by: ' + esc(lastVoice) : '') + '</span></div>';
@@ -6060,7 +6057,7 @@
     }
     if (state.setTab === 'schedules' && (v = b.getAttribute('data-act'))) {
       // Making or changing one opens in its own window, and comes back here afterwards.
-      if (/^(scNew|scEdit|schNew|schEdit|planNew)$/.test(v)) { openAutomation(); state.autoFrom = true; }
+      if (/^(scEdit|schNew|schEdit|planNew)$/.test(v)) { openAutomation(); state.autoFrom = true; }
       return automationClick(v, b.getAttribute('data-val'), b);
     }
     if ((v = b.getAttribute('data-acct-on'))) return openAccount(v);
@@ -6144,7 +6141,7 @@
       var wasWall = isWall();
       setWall($('vWall').checked);
       if ($('aiLive')) api('POST', '/api/assistant/settings', { liveVoice: $('aiLive').checked }).then(function (r) { state.assistant = r; }, function () {});
-      return api('POST', '/api/voice/settings', { name: $('vName').value, enabled: $('vEnabled').checked, speak: $('vSpeak').checked, askGoogle: $('vGoogle').checked, wakeScreen: $('vWake').checked, anyWords: $('vAny').checked, deepgramKey: $('vKey').value.trim() || undefined, ttsVoice: $('vVoice') ? $('vVoice').value : undefined }).then(function (r) {
+      return api('POST', '/api/voice/settings', { name: $('vName').value, enabled: $('vEnabled').checked, speak: $('vSpeak').checked, wakeScreen: $('vWake').checked, anyWords: $('vAny').checked, deepgramKey: $('vKey').value.trim() || undefined, ttsVoice: $('vVoice') ? $('vVoice').value : undefined }).then(function (r) {
         state.voice = r; toast('Saved. Say "Hey ' + r.name + '"');
         if (window.HubVoice) {
           if (!isWall() || r.enabled === false) HubVoice.stop();
@@ -6276,7 +6273,7 @@
         (u.checkOk === false ? '<br><b style="color:#d33">Can\'t get updates: ' + esc(u.error || 'unknown') + '</b>' : '') + (u.auto ? '' : '<br><b>Automatic updates are off.</b>');
     }, function () {});
   }
-  var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vGoogle,#vWake,#vAny,#aiLive,#vVoice', 'data-save-voice'],
+  var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vWake,#vAny,#aiLive,#vVoice', 'data-save-voice'],
     ['[data-gcal]', 'data-g-save'], ['#arloOff,#arloDirect,#arloOpen', 'data-save-arlo'], ['#showEmpty,#autoLive', 'data-save-arlocams'], ['#dimStart,#dimEnd,#theme,#dimLevel,#boxOpacity', 'data-save-general']];
   $('setBody').addEventListener('toggle', function (e) {
     var k = e.target.getAttribute && e.target.getAttribute('data-how');
@@ -6442,7 +6439,7 @@
   window.HubUI = {
     $: $, put: put, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
     act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, noticeCard: noticeCard, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
-    openLights: function () { openLights(); }, effectsHtml: effectsHtml, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,
+    openLights: function () { openLights(); }, effectsHtml: effectsHtml, fxTile: fxTile, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,
     addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },
     mediaSettings: function (o) { MEDIA_SET = o; }, openSettings: openSettings,
     on: function (name, fn) { (window.__hubOn = window.__hubOn || []).push([name, fn]); if (window.__hubEs) on(window.__hubEs, name, fn); },

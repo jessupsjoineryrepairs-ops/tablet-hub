@@ -120,10 +120,12 @@
     L.box = $('sheetBody').querySelector('.lx'); L.stage = L.box.querySelector('.lx-stage canvas'); L.draw = drawLab;
     L.box.addEventListener('scroll', function (e) { if (L && /lx-(grid|main)/.test(e.target.className)) { L.top = e.target.scrollTop; L.box.classList.toggle('deep', L.top > 330); } }, true); // (on a phone all of it scrolls)
   }
-  function groups() {
-    var by = function (f) { return L.list.filter(f); }, kind = L.tab.kind, lamp = L.tab.key === 'others'; // (a lamp has only those that show one colour at a time)
-    return [['New', by(function (x) { return x.fresh; })], ['Favourites', by(function (x) { return L.loved.indexOf(x.id) >= 0; })], ['Yours', by(function (x) { return x.by === 'me'; })]].concat(moods().map(function (m) { return [m, by(function (x) { return x.mood === m && (lamp || x.by !== 'simple'); })]; }),
-      [[kind === 'panels' ? 'Nanoleaf\'s own' : L.tab.key === 'strips' ? 'Tapo\'s own' : 'Built in', by(function (x) { return x.by === 'own'; })], ['All at once', by(function (x) { return x.by === 'simple' && !(lamp && x.mood); })]]).filter(function (g) { return g[1].length || (g[0] === 'Yours' && !together()); });
+  function groups() { return sorted(L.list, L.loved, L.tab.kind, L.tab.key).filter(function (g) { return g[1].length || (g[0] === 'Yours' && !together()); }); }
+  // [[name, effects]]: the way the Lab puts them in groups, for a light schedule too. key: 'others' for a lamp (it has only those that show one colour at a time), 'strips' for a strip.
+  function sorted(list, loved, kind, key) {
+    var by = function (f) { return list.filter(f); }, lamp = key === 'others';
+    return [['New', by(function (x) { return x.fresh; })], ['Favourites', by(function (x) { return loved.indexOf(x.id) >= 0; })], ['Yours', by(function (x) { return x.by === 'me'; })]].concat(moods().map(function (m) { return [m, by(function (x) { return x.mood === m && (lamp || x.by !== 'simple'); })]; }),
+      [[kind === 'panels' ? 'Nanoleaf\'s own' : key === 'strips' ? 'Tapo\'s own' : 'Built in', by(function (x) { return x.by === 'own'; })], ['All at once', by(function (x) { return x.by === 'simple' && !(lamp && x.mood); })]]);
   }
   function grid() {
     var gs = groups(), box = L.box.querySelector('.lx-grid'), chips = L.box.querySelector('.lx-chips'); L.cards = [];
@@ -136,6 +138,7 @@
     if (together()) S.all.cards(L, box); else [].forEach.call(box.querySelectorAll('.lx-card[data-v]'), function (b) { var x = find(b.getAttribute('data-v')); L.cards.push({ el: b.querySelector('canvas'), x: x, see: false }); });
     watch(L, meet); L.sig = null; box.scrollTop = L.top; L.box.querySelector('.lx-main').scrollTop = L.top; run();
   }
+  S.sorted = sorted;
   function find(v) { return L.list.filter(function (x) { return x.id === v; })[0] || null; }
   // Its picture is about to be seen: painted ones first need their frames from the hub, one at a time.
   function meet(c) { if (c.play) return; if (!c.x.film || c.x.films) { c.play = G.player(c.x, c.o || L.o); return; } if (!c.asked) { c.asked = true; fetchFilm(L, c.x, function () { c.play = G.player(c.x, me.o); }); } var me = L; }

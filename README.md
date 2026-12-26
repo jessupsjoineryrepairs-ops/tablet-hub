@@ -339,7 +339,7 @@ Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on
 - **Speakers and TVs with Spotify or Chromecast built in** show up in Spotify's device list once opened: "Hey Nova, play Abba on the living room TV", or *Play on* in the Music tab.
 - **Apps stay inside the hub where they can:** in the app drawer, YouTube and Music open the hub's own YouTube and Music pages, and Google and Maps (with a search box) open inside the hub with a *Back to Home* button. Netflix, Prime Video and Disney+ can't run inside a web page (they protect their video), so they open the real app; press Back to return to the hub.
 - **Netflix, Prime Video, Disney+** are tiles in the app drawer. Pick *This tablet* or a Samsung/Roku TV, and the hub opens the app on that TV (then use the remote buttons in the TV's tile). "Hey Nova, open Netflix on the living room TV" does the same. Netflix stopped letting phones and tablets cast to most TVs in late 2025, so it can't play from the tablet to a TV; YouTube still casts from the YouTube app's own cast icon. Chromecast / Google TV: open Netflix with its own remote.
-- **A show by name:** "Hey Nova, play Stranger Things on Netflix". The hub switches the TV on, opens Netflix, and you pick the show with the remote. If a Google Home speaker or display is close enough to hear the tablet, tick *Ask the Google Home out loud* in Settings → Nova: the wall tablet then asks Google out loud ("Hey Google, play … on Netflix on …"), because a Chromecast without a remote only starts Netflix that way. Netflix must be linked in the Google Home app.
+- **A show by name:** "Hey Nova, play Stranger Things on Netflix". The hub switches the TV on, opens Netflix, and you pick the show with the remote.
 - Opening apps on a Samsung TV is best effort (Samsung's app ids differ between models).
 
 ### LG TV and Fire TV
@@ -372,8 +372,6 @@ Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on
 - **Lights:** Settings ⚙ → **Schedules** → **+ New light schedule**. On one page: tick the lights, give each one its own effect or
   colour and its brightness, set when they go on and off and on which days (or *Only when I tap it*), and name it. **Try it now** shows it on the
   real lights while you choose, and puts them back afterwards. Each one has On and Off buttons in the list, and Nova can turn it on by name.
-- **Everything else at once** ("Movie night": lamp at 30%, heat pump on heat 21°): set the devices the way you want them first, then
-  tap *save how the house is now*, and tick what belongs in it.
 - **Other timers** switch the internet, the heat pump or a plug on or off, at a time on chosen days. With no days ticked it happens
   once. All of it runs on the tablet, so it has to be on (it's on the wall, so it is).
 
