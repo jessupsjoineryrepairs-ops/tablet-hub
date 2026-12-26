@@ -276,6 +276,11 @@ function broadcast(event, data) {
     res.write(small);
   }
 }
+registry.on('change', (dev) => {
+  if (dev.id !== 'eero-account' || store.load().settings.bikeName) return;
+  const db = store.load(), name = require('./core/bikes').find(dev.state && dev.state.clients); if (!name) return;
+  db.settings.bikeName = name; store.save(); broadcast('settings', { settings: db.settings, rooms: db.rooms });
+});
 registry.on('change', (dev) => { broadcast('device', registry.publicView(dev)); const tv = registry.get(registry.twinOf(dev)); if (tv) broadcast('device', registry.publicView(tv)); if (dev.adapter === 'chromecast') for (const d of registry.list()) if (d !== dev && d !== tv && d.adapter === 'chromecast') broadcast('device', registry.publicView(d)); rules.deviceChanged(dev); });
 adapters.arlo.events.on('account', () => broadcast('accounts', accountsView()));
 rules.on('change', (l) => broadcast('rules', l));
@@ -1255,6 +1260,7 @@ const server = http.createServer(async (req, res) => {
       const db = store.load();
       const allowed = ['dimStart', 'dimEnd', 'dimLevel', 'subnet', 'scanEveryMinutes'];
       for (const k of allowed) if (k in body) db.settings[k] = body[k];
+      if (typeof body.bikeName === 'string' && require('./core/bikes').clean(body.bikeName)) db.settings.bikeName = require('./core/bikes').clean(body.bikeName); // the button that opens Find Hub
       if (typeof body.padNote === 'string') db.settings.padNote = body.padNote.slice(0, 20000); // the Notes page in the app drawer
       if (looks.has(body.look)) db.settings.look = body.look; // the colour theme
       if (['auto', 'light', 'dark'].indexOf(body.theme) >= 0) db.settings.theme = body.theme;

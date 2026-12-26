@@ -80,17 +80,17 @@
       body.querySelector('#famGo').onclick = function () { try { localStorage.setItem('hubFamily', '1'); } catch (e) {} closeApp(); go(); };
     });
   }
-  // The tags on the bikes and scooters: only Google's own Find Hub app can show where they are, so this opens it. The first time it says what to set up.
-  function bikeTags() {
+  // The tags on the bikes and scooters: only Google's own Find Hub app can show where they are, so this opens it. Press and hold the tile to call it something else.
+  function bikeTags() { close(); if (android && !onTablet()) window.top.location.href = intentUrl('bikes'); else nativeLaunch('bikes'); }
+  function bikeName() { var U = window.HubUI; return (U && U.state && U.state.settings && U.state.settings.bikeName) || 'Kids\' bikes'; }
+  function bikeRename() {
     close();
-    var go = function () { if (android && !onTablet()) window.top.location.href = intentUrl('bikes'); else nativeLaunch('bikes'); };
-    var seen = false; try { seen = localStorage.getItem('hubBikes') === '1'; } catch (e) {}
-    if (seen) return go();
-    app('Kids\' bikes', '<div class="app-center offer"><h2>See where the bikes are</h2><p>Google\'s <b>Find Hub</b> app shows every tag by name. This button opens it.</p>' +
-      '<ol><li>Tap <b>Open Find Hub</b>. If it isn\'t here yet, tap <b>Install</b> first.</li><li>Hold the new tag close to this screen and follow the steps to add it.</li><li>Give it a name, like the bike it is on.</li>' +
-      '<li>In Find Hub\'s settings, find the option for offline devices and choose <b>With network in all areas</b>.</li></ol>' +
-      '<p class="sub">It shows where a tag was last seen, not where it is this second. Anyone using this screen can see it.</p><div class="offer-btns"><button class="btn primary big" id="bikeGo">Open Find Hub</button></div></div>', function (body) {
-      body.querySelector('#bikeGo').onclick = function () { try { localStorage.setItem('hubBikes', '1'); } catch (e) {} closeApp(); go(); };
+    app('Name this button', '<div class="app-center offer"><p>What should it be called?</p><p><input id="bikeIn" maxlength="24" autocomplete="off" value="' + esc(bikeName()) + '"></p><div class="offer-btns"><button class="btn primary big" id="bikeSave">Save</button></div></div>', function (body) {
+      body.querySelector('#bikeSave').onclick = function () {
+        var v = body.querySelector('#bikeIn').value.trim(); if (!v) return;
+        fetch('/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bikeName: v }) }).then(function (r) { if (!r.ok) throw new Error('no'); if (window.HubUI) window.HubUI.state.settings.bikeName = v; closeApp(); open(); })
+          .catch(function () { if (window.HubUI) window.HubUI.toast('That wasn\'t saved. Try again.', true); });
+      };
     });
   }
   // Still looking at the hub a moment later: the full Maps app isn't there, or Android is holding on to this screen.
@@ -264,7 +264,7 @@
   }
   function open() {
     $grid().innerHTML = tiles().map(function (x) {
-      return '<button class="drawer-tile" data-app="' + esc(x.id) + '"><span class="ico" style="background:' + esc(x.t.color || '#2b86cf') + '">' + esc(x.t.icon || '•') + (x.t.logo ? '<img src="' + esc(x.t.logo) + '" alt="">' : '') + '</span><span>' + esc(x.t.title) + '</span></button>';
+      return '<button class="drawer-tile" data-app="' + esc(x.id) + '"><span class="ico" style="background:' + esc(x.t.color || '#2b86cf') + '">' + esc(x.t.icon || '•') + (x.t.logo ? '<img src="' + esc(x.t.logo) + '" alt="">' : '') + '</span><span>' + esc(x.id === 'bikes' ? bikeName() : x.t.title) + '</span></button>';
     }).join('');
     var g = $grid(), n = Array.prototype.filter.call(g.children, function (x) { return getComputedStyle(x).display !== 'none'; }).length;
     g.style.setProperty('--cols', Math.max(5, Math.ceil(n / 2))); // always two rows on a tablet, however many apps there are (style.css)
@@ -287,6 +287,7 @@
     if (!b) return;
     run(b.getAttribute('data-app'));
   });
+  drawer.addEventListener('contextmenu', function (e) { var b = e.target.closest('[data-app]'); if (!b) return; e.preventDefault(); if (b.getAttribute('data-app') === 'bikes') bikeRename(); });
   function run(id) { var t = registry[id] || BUILTIN[id]; close(); if (t && t.open) t.open(); return !!t; }
 
   // Swipe up opens it: from the handle on any page, or on a big screen from anywhere on a Home screen that has nothing to scroll (but not from the bottom 60px,
