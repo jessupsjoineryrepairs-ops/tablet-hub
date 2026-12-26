@@ -143,13 +143,29 @@ class Automation extends EventEmitter {
     const scene = this.scene(id);
     if (!scene) throw new Error('No such scene');
     const off = this.offScene(scene);
-    if (off) return this.runScene(off.id, source, skip);
-    const all = this.offSteps(scene), steps = skip ? all.filter((x) => !skip.has(x.deviceId)) : all;
+    if (off) { // and any light of the scene that the other one doesn't know about
+      const has = new Set(off.actions.map((x) => x.deviceId)), more = this.offSteps(scene).filter((x) => !has.has(x.deviceId) && !(skip && skip.has(x.deviceId)) && this.registry.get(x.deviceId).kind === 'light');
+      const [r, m] = await Promise.all([this.runScene(off.id, source, skip), this._off(more, scene)]);
+      return Object.assign(r, { ok: r.ok && !m.failed.length, failed: r.failed.concat(m.failed) });
+    }
+    const all = this.offSteps(scene).filter((x) => this.registry.get(x.deviceId)), steps = skip ? all.filter((x) => !skip.has(x.deviceId)) : all;
     if (!all.length) throw new Error('There is nothing in this scene to switch off');
-    await this.show.stop(steps.map((x) => x.deviceId));
-    const { failed } = await this._do(steps);
+    const { failed } = await this._off(steps, scene);
+    this._said(scene, failed, []);
     this._mark(scene, false, skip);
     return { ok: !failed.length, scene: scene.name + ' off', failed, notes: [] };
+  }
+  async _off(steps, scene) {
+    if (!steps.length) return { failed: [] };
+    for (const x of steps) this.watched.delete(x.deviceId);
+    await this.show.stop(steps.map((x) => x.deviceId));
+    const r = await this._do(steps); this._watch(steps, r, scene);
+    return r;
+  }
+  // What the lights said, for Settings → Schedules.
+  _said(scene, failed, notes) {
+    const said = failed.map((x) => x.device + ': ' + x.error).concat(notes.map((x) => x.device + ': ' + x.note)).join(' · ').slice(0, 400);
+    if ((scene.said || '') !== said) { if (said) scene.said = said; else delete scene.said; this._changed(); }
   }
   // Which scenes are on, for the On and Off buttons: until it's switched off, or another scene sets the same devices.
   _mark(scene, on, skip) {
@@ -219,44 +235,50 @@ class Automation extends EventEmitter {
 
   // Runs each device's steps in order; different devices at the same time.
   async _do(steps) {
-    const byDevice = new Map(), failed = [], notes = [];
+    const byDevice = new Map(), failed = [], notes = [], left = [], last = new Map(); // last: when each was told its look; left: lights somebody gave something else meanwhile
     for (const st of steps) {
       if (!byDevice.has(st.deviceId)) byDevice.set(st.deviceId, []);
       byDevice.get(st.deviceId).push(st);
     }
     await Promise.all(Array.from(byDevice.entries()).map(async ([devId, list]) => {
-      const d = this.registry.get(devId), name = d ? d.name : devId;
+      const d = this.registry.get(devId), name = d ? d.name : 'a light that isn\'t in the hub any more', told = () => (this.registry.lookAt || {})[devId];
+      let mine = told();
       for (const st of list) {
+        if (told() !== mine) { left.push(devId); break; } // switched off, or given something else, while this was still on its way: that goes first
         const look = st.action === 'power' && st.value && list.some((x) => x.action === 'effect' || x.action === 'color'); // it's told in a moment what to show, so what it played before doesn't start again
-        const go = () => (look ? this._step(st, { look: true }) : this._step(st));
+        const go = () => { if (told() !== mine) return null; const p = look ? this._step(st, { look: true }) : this._step(st); mine = told(); last.set(devId, mine); return p; };
         try {
           // A light that doesn't answer for a moment gets a second go.
-          const r = await go().catch((e) => { if (!d || d.kind !== 'light') throw e; return new Promise((ok) => setTimeout(ok, AGAIN_MS)).then(go); });
+          const r = await Promise.resolve(go()).catch((e) => { if (!d || d.kind !== 'light') throw e; return new Promise((ok) => setTimeout(ok, AGAIN_MS)).then(go); });
           if (r && r.note) notes.push({ device: name, note: r.note + (r.why ? ' ' + r.why : '') });
         } catch (e) { failed.push({ device: name, id: devId, error: e.message }); if (st.action !== 'brightness') break; } // not dimmed is no reason to go without its effect
       }
     }));
-    return { failed, notes };
+    return { failed, notes, left, last };
   }
 
-  // For ten minutes after a scene came on its lights are looked at: one that didn't answer, or still plays something else, is told again, three times at most.
+  // For ten minutes after a scene came on or went off its lights are looked at: one that didn't answer is told again until it does, one that says yes and
+  // still plays something else (or is still on) three times at most.
   // Whoever gave it something else since then goes first.
-  _watch(todo, failed) {
-    const ids = Array.from(new Set(todo.map((x) => x.deviceId)));
-    for (const id of ids) if ((this.registry.get(id) || {}).kind === 'light') this.watched.set(id, { steps: todo.filter((x) => x.deviceId === id), failed: failed.some((x) => x.id === id), at: Date.now(), tries: 0, until: Date.now() + 600000 });
+  _watch(todo, { failed, left, last }, scene) {
+    const ids = Array.from(new Set(todo.map((x) => x.deviceId))).filter((id) => !left.includes(id) && (last.get(id) || 0) === ((this.registry.lookAt || {})[id] || 0));
+    for (const id of ids) if ((this.registry.get(id) || {}).kind === 'light') this.watched.set(id, { scene, steps: todo.filter((x) => x.deviceId === id), off: todo.some((x) => x.deviceId === id && x.action === 'power' && !x.value), failed: failed.some((x) => x.id === id), at: Math.max(Date.now(), (this.registry.lookAt || {})[id] || 0), tries: 0, until: Date.now() + 600000 });
   }
   async _keep(now) {
     if (this.keeping) return; this.keeping = true;
     try {
       await Promise.all(Array.from(this.watched).map(async ([id, w]) => {
         const d = this.registry.get(id), want = (w.steps.find((x) => x.action === 'effect') || {}).value, fx = this.registry.fx;
-        if (!d || now > w.until || w.tries >= 3 || ((this.registry.lookAt || {})[id] || 0) > w.at) return this.watched.delete(id);
+        if (!d || now > w.until || (!w.failed && w.tries >= 3) || ((this.registry.lookAt || {})[id] || 0) > w.at) return this.watched.delete(id);
         if (now - w.at < 15000) return;
         // Only where it's certain what plays: an effect from the hub, or a strip, which says it itself.
         const s = d.state || {}, plays = (fx && fx.current(id)) || (want && (d.info || {}).strip && !['tapo:other', 'strip:rainbow'].includes(s.effect) ? s.effect || null : undefined); // (those two may be ours, dressed up: see tapo-along.js)
-        if (!w.failed && (s.on === false || d.online === false || !want || plays === undefined || plays === (fx && fx.isFx(want) ? require('./fx').full(want) : want))) return;
-        w.tries++; console.warn('[scene] ' + d.name + (w.failed ? ' did not answer' : ' plays ' + plays + ' and not ' + want) + ': told again');
-        const r = await this._do(w.steps); w.failed = !!r.failed.length; w.at = Date.now();
+        if (w.off && !w.failed && s.on === false) return this.watched.delete(id); // it's off: whoever switches it on from now on may
+        if (w.off ? !w.failed && (!s.on || d.online === false) : !w.failed && (s.on === false || d.online === false || !want || plays === undefined || plays === (fx && fx.isFx(want) ? require('./fx').full(want) : want))) return;
+        w.tries++; console.warn('[scene] ' + d.name + (w.failed ? ' did not answer' : w.off ? ' is still on' : ' plays ' + plays + ' and not ' + want) + ': told again');
+        const r = await this._do(w.steps), sc = w.scene; if (r.left.includes(id) || (r.last.get(id) || 0) !== ((this.registry.lookAt || {})[id] || 0)) return this.watched.delete(id);
+        if (w.failed && !r.failed.length && sc && sc.said) { sc.said = sc.said.split(' · ').filter((x) => x.indexOf(d.name + ': ') !== 0).join(' · '); if (!sc.said) delete sc.said; this._changed(); }
+        w.failed = !!r.failed.length; w.at = Math.max(Date.now(), (this.registry.lookAt || {})[id] || 0);
       }));
     } finally { this.keeping = false; }
   }
@@ -279,11 +301,9 @@ class Automation extends EventEmitter {
     if (!todo.length) { console.log('[scene] ' + scene.name + ': a newer schedule has these lights'); return { ok: true, scene: scene.name, failed: [], notes: [] }; }
     await this.show.stop(Array.from(new Set(todo.map((x) => x.deviceId))));
     for (const x of todo) this.watched.delete(x.deviceId);
-    const { failed, notes } = await this._do(todo);
-    this._watch(todo, failed);
-    // What the lights said, for Settings → Schedules.
-    const said = failed.map((x) => x.device + ': ' + x.error).concat(notes.map((x) => x.device + ': ' + x.note)).join(' · ').slice(0, 400);
-    if ((scene.said || '') !== said) { if (said) scene.said = said; else delete scene.said; this._changed(); }
+    const did = await this._do(todo), { failed, notes } = did;
+    this._watch(todo, did, scene);
+    this._said(scene, failed, notes);
     this._mark(scene, true, skip);
     this.show.begin(scene, skip);
     const main = data().scenes.find((x) => this.offScene(x) === scene);

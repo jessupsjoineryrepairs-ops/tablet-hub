@@ -101,3 +101,20 @@ test('a light that plays something else than its schedule says is told again; wh
     did.length = 0; registry.dead = true; await A.runScene(r.scene.id); registry.dead = false; hub = null; assert.strictEqual(effects(), 0); await keep(30); assert.strictEqual(effects(), 1, 'it answers again');
   } finally { registry.action = was; delete registry.fx; delete registry.lookAt; }
 });
+
+test('switched off: it stays off, also when it was still being switched on, and one that missed it is told again', async () => {
+  const at0 = Date.now(), was = registry.action, keep = async (secs) => { await A._keep(at0 + secs * 1000); await soon(); }; let deaf = false, slow = 0;
+  registry.action = async (id, a, v, o) => { if (a !== 'brightness') (registry.lookAt = registry.lookAt || {})[id] = Math.max(Date.now(), (registry.lookAt[id] || 0) + 1); if (id === 'strip' && a === 'power' && v && slow) await new Promise((r) => setTimeout(r, slow)); if (deaf && id === 'strip') throw new Error('no answer'); return was(id, a, v, o); };
+  try {
+    const { scene } = await P.save(registry, A, { name: 'Cove', lights: [{ id: 'strip', bright: 50, effect: 'tapo:tide' }, { id: 'nano', bright: 50, color: '#0000ff' }], on: '18:00', off: '23:00', days: [1] }, morning);
+    slow = 60; did.length = 0; const on = A.runScene(scene.id); await new Promise((r) => setTimeout(r, 15)); slow = 0; const off = A.sceneOff(scene.id); await on; await off;
+    assert.ok(!did.some((x) => /strip (effect|brightness)/.test(x)), did.join()); assert.strictEqual(devs.nano.state.on, false);
+    devs.strip.state.on = true; await keep(20); assert.strictEqual(devs.strip.state.on, false, 'still on: told again'); await keep(40); assert.strictEqual(A.watched.size, 0);
+    devs.strip.state.on = true; await keep(60); assert.strictEqual(devs.strip.state.on, true, 'switched on after that: it stays on');
+    deaf = true; const r = await A.sceneOff(scene.id); assert.deepStrictEqual([r.ok, r.failed.map((x) => x.device), scene.said], [false, ['strip'], 'strip: no answer']);
+    await keep(20); await keep(40); await keep(60); await keep(80); deaf = false; assert.strictEqual(devs.strip.state.on, true); await keep(100); assert.deepStrictEqual([devs.strip.state.on, scene.said], [false, undefined]);
+    // One that is called "... off", made before the strip was in it.
+    A.saveScene({ name: 'Cove off', actions: [{ deviceId: 'nano', action: 'power', value: false }] }); devs.strip.state.on = devs.nano.state.on = true;
+    await A.sceneOff(scene.id); assert.deepStrictEqual([devs.strip.state.on, devs.nano.state.on], [false, false]);
+  } finally { registry.action = was; delete registry.lookAt; }
+});

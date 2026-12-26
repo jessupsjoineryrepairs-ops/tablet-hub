@@ -1241,6 +1241,12 @@
     steps.forEach(function (st) { var d = state.devices[st.deviceId]; if (d && !seen[d.id] && d.info && d.info.says) out.push('<b>' + esc(d.name) + '</b>: ' + esc(d.info.says)); if (d) seen[d.id] = 1; });
     return out.length ? '<h3>What the strips say right now</h3><div class="muted small">' + out.join('<br>') + '</div>' : '';
   }
+  // Lights in it that the hub can't reach at the moment: said on its card, as they stay as they are whatever is tapped.
+  function sceneDeaf(s) {
+    var seen = {}, out = [];
+    s.actions.forEach(function (st) { var d = state.devices[st.deviceId]; if (seen[st.deviceId]) return; seen[st.deviceId] = 1; if (!d) out.push('A light that isn\'t in the hub any more'); else if (d.kind === 'light' && (d.needs || d.online === false)) out.push(d.name + (d.needs ? ' needs its login again' : ' isn\'t answering')); });
+    return out.join(' · ');
+  }
   function sceneOn(s) { return !!s.on && s.actions.some(function (st) { var d = state.devices[st.deviceId]; return !!(d && d.state && d.state.on); }); }
   function sceneTimes(s) {
     var o = sceneOffOf(s), pick = function (f) { return state.automation.schedules.filter(f)[0] || null; };
@@ -1293,7 +1299,7 @@
     mains.forEach(function (s) { var t = sceneTimes(s); if (t.on) shown[t.on.id] = 1; if (t.off) shown[t.off.id] = 1; });
     var others = A.schedules.filter(function (x) { return !shown[x.id]; });
     return '<h3>Lights</h3><div class="sub">Each one is a look for your lights: which ones, what they show, and when they go on and off by themselves.</div><div class="row"><button class="btn primary" data-act="planNew">+ New light schedule</button></div>' + (mains.length ? mains.map(function (s) {
-          var on = sceneOn(s), t = sceneTimes(s), bad = [s.said].concat([t.on, t.off].map(function (x) { return x && x.enabled && x.lastResult && x.lastResult !== 'ok' ? 'last time: ' + x.lastResult : ''; })).filter(Boolean)[0];
+          var on = sceneOn(s), t = sceneTimes(s), bad = [sceneDeaf(s) || s.said].concat([t.on, t.off].map(function (x) { return x && x.enabled && x.lastResult && x.lastResult !== 'ok' ? 'last time: ' + x.lastResult : ''; })).filter(Boolean)[0];
           return '<div class="auto-item sc-item"><div><b>' + esc(s.name) + '</b><div class="muted small">' + esc(sceneWhen(s)) + (on && s.showing && s.show ? '<br>Now: ' + esc(s.show.parts[s.showing.part].name) + ', until ' + esc(hm(new Date(s.showing.until))) : '') + '</div>' + (bad ? '<div class="warn small">' + esc(bad) + '</div>' : '') + '</div>' +
             '<div>' + (sceneCanOff(s) ? '<span class="sc-pw"><button class="' + (on ? 'sel' : '') + '" data-act="scRun" data-val="' + esc(s.id) + '">On</button><button class="' + (on ? '' : 'sel') + '" data-act="scOff" data-val="' + esc(s.id) + '">Off</button></span>'
               : '<button class="btn" data-act="scRun" data-val="' + esc(s.id) + '">Run</button>') +

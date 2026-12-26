@@ -7,7 +7,7 @@
 
   function lights() {
     var rooms = state.rooms || [], at = function (d) { var i = rooms.indexOf(d.room); return i < 0 ? 999 : i; };
-    return Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.kind === 'light' && !d.needs && (!d.hidden || (M && M.looks[d.id])); })
+    return Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.kind === 'light' && (!d.needs || (M && M.looks[d.id])) && (!d.hidden || (M && M.looks[d.id])); })
       .sort(function (a, b) { return at(a) - at(b) || (a.name || '').localeCompare(b.name || ''); });
   }
   function dev(id) { return state.devices[id]; }
