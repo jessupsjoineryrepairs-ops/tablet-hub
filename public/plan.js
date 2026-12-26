@@ -223,7 +223,7 @@
     b.disabled = true; clearTimeout(M.t); me.trying = false;
     U.api('POST', '/api/lightplan', body()).then(function (r) {
       me.saved = true;
-      U.toast(r.live ? 'Saved. It\'s on now' + (me.timed && me.off ? ', until ' + U.clock12(me.off) : '') + '.' : 'Saved. ' + (me.timed ? (me.on ? 'It comes on at ' + U.clock12(me.on) : 'It goes off at ' + U.clock12(me.off)) + '.' : 'Tap On to use it.')); done(me);
+      U.toast(r.live ? 'Saved. It\'s on now' + (me.timed && me.off ? ', until ' + U.clock12(me.off) : '') + '.' : 'Saved. ' + (me.timed ? (me.on ? 'It comes on at ' + U.clock12(me.on) : 'It goes off at ' + U.clock12(me.off)) + '.' : 'Tap On to use it.') + (r.over && r.over.length ? ' It goes before ' + r.over.slice(0, 2).join(' and ') + ' on the lights they share.' : '')); done(me);
     }, function (e) { b.disabled = false; U.toast(e.message, true); });
   }
   $('sheetBody').addEventListener('input', function (ev) {

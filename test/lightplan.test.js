@@ -72,3 +72,18 @@ test('an effect that runs along a strip is remembered as that effect, not as one
   devs.strip.state = { on: true, brightness: 60, color: '#ff0000', effect: 'tapo:fire' };
   assert.deepStrictEqual(A.capture(['strip']).map((x) => x.action + ' ' + x.value), ['power true', 'brightness 60', 'effect tapo:fire']);
 });
+
+test('two schedules want the same strip at the same time: the one saved last has it, also when the other one goes off', async () => {
+  for (const x of A.list().scenes.slice()) A.deleteScene(x.id);
+  const all = [0, 1, 2, 3, 4, 5, 6], at = (h, m) => new Date(2026, 11, 26, h, m || 0, 5), run = async (d) => { did.length = 0; A.tick(d); await soon(); return did.slice(); }, old = Date.now;
+  const save = async (after, b) => { Date.now = () => +new Date(2026, 11, 20) + after; try { return await P.save(registry, A, b, morning); } finally { Date.now = old; } };
+  const tide = await save(5000, { name: 'Sea', lights: [{ id: 'strip', bright: 50, effect: 'tapo:tide' }], on: '18:00', off: '23:00', days: all });
+  const xmas = await save(9000, { name: 'Xmas', lights: [{ id: 'strip', bright: 90, effect: 'tapo:candycane' }, { id: 'nano', bright: 90, color: '#ff0000' }], on: '18:00', off: '22:00', days: all });
+  assert.deepStrictEqual([tide.over, xmas.over], [[], ['Sea']]);
+  const again = await save(20000, { id: tide.scene.id, name: 'Sea', lights: [{ id: 'strip', bright: 50, effect: 'tapo:tide' }], on: '18:00', off: '23:00', days: all }); assert.deepStrictEqual(again.over, ['Xmas']);
+  Date.now = () => +at(18); try {
+    const l = await run(at(18)); assert.ok(l.includes('strip effect tapo:tide') && !l.includes('strip effect tapo:candycane') && l.includes('nano color #ff0000'), l.join());
+    assert.deepStrictEqual([tide.scene.on, xmas.scene.on], [true, true]);
+    assert.deepStrictEqual(await run(at(22)), ['nano power false']); assert.deepStrictEqual(await run(at(23)), ['strip power false']);
+  } finally { Date.now = old; }
+});

@@ -53,7 +53,14 @@ async function save(registry, automation, b, now) {
   const live = !!scene.on || inside(on, off, b.days, now || new Date());
   await end(registry, live ? ids : []);
   if (live) automation.runScene(scene.id, 'saved').catch(() => {}); // (a light that doesn't answer mustn't hold up the screen)
-  return { scene, live };
+  return { scene, live, over: over(automation, scene, on, off, b.days) };
+}
+// Other schedules that want some of these lights at the same time: this one goes first there, as it was saved last (Automation._newer).
+function over(automation, scene, on, off, days) {
+  if (!on || !off) return [];
+  const mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3), span = (a, z, d) => [].concat(...(d || []).map((n) => { const x = Number(n) * 1440 + mins(a), len = (mins(z) - mins(a) + 1440) % 1440; return [[x, x + len], [x - 7 * 1440, x - 7 * 1440 + len]]; }));
+  const mine = span(on, off, days), ids = scene.actions.filter((x) => isLight(automation.registry, x.deviceId)).map((x) => x.deviceId);
+  return automation.list().scenes.filter((y) => { if (y.id === scene.id || !y.actions.some((x) => ids.includes(x.deviceId))) return false; const t = automation.sceneSchedules(y); return !!(t.on && t.off && t.on.enabled && t.off.enabled) && span(t.on.time, t.off.time, t.on.days).some((p) => mine.some((q) => p[0] < q[1] && q[0] < p[1])); }).map((y) => y.name);
 }
 
 // ---- Try it: on the real lights while it's being made, and back to how they were afterwards. One thing after the other. ----

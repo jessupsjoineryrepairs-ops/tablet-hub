@@ -85,7 +85,7 @@ class Rules extends EventEmitter {
       try {
         if (s.type === 'scene') await this.automation.runScene(s.id, 'automation ' + r.name);
         else if (s.type === 'pause') await this.registry.action(s.id, 'pause');
-        else await this.registry.action(s.id, 'power', s.type === 'on');
+        else await require('./bywhom').by('the automation “' + r.name + '”', () => this.registry.action(s.id, 'power', s.type === 'on'));
       } catch (e) { failed.push(e.message); }
     }));
     if (failed.length) console.warn('[automation] ' + r.name + ': ' + failed.join('; '));

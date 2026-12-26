@@ -587,7 +587,8 @@ class Assistant {
   }
 
   // pinOk: the PIN was just given for exactly this call.
-  async _runTool(name, input, pinOk) {
+  _runTool(name, input, pinOk) { return require('./bywhom').by('Nova', () => this._runTool1(name, input, pinOk)); }
+  async _runTool1(name, input, pinOk) {
     const reg = this.registry, auto = this.automation;
     // The assistant can't enter a PIN: it may add an internet block, never an unblock, and never change or remove what's planned.
     // Those put the PIN pad on the screen, and run once the PIN is right.
@@ -864,6 +865,10 @@ class Assistant {
       if (block.name === 'play_media' && input.query && conv.fast) { // spoken: it may have been overheard
         const M = require('./media'), before = conv.messages.slice(0, -1).filter((m) => m.role === 'assistant').map((m) => [].concat(m.content || []).map((c) => c.text || '').join(' ')).join(' ');
         if (!M.askedToPlay(conv.said, before)) throw new Error(M.notAsked(conv.said, input.query).replace('say nothing and call end_conversation', 'just say "Sorry, I thought you were talking to me."'));
+      }
+      if (conv.said) { // no phone is blocked unless somebody asked for it (or she just asked whether she should)
+        const before = (conv.messages || []).slice(0, -1).filter((m) => m.role === 'assistant').map((m) => [].concat(m.content || []).map((c) => c.text || '').join(' ')).join(' ').slice(-400), why = require('./planned').unasked(this.registry, block.name, input, conv.said, before);
+        if (why) throw new Error(why);
       }
       const out = await this._runTool(block.name, input);
       if (out.done) conv.done.push(out.done);

@@ -75,6 +75,10 @@ test('blocking works at once; unblocking puts up the PIN pad, by the matcher and
     const err = await h.assistant._runTool('block_wifi_device', { wifi_mac: 'm1', blocked: false }).catch((e) => e);
     assert.strictEqual(err.pin.what, 'unblock PS5'); assert.strictEqual(h.paused(0), true);
     assert.strictEqual((await security.runHeld(err.pin.id)).done, 'PS5 is unblocked'); assert.strictEqual(h.paused(0), false);
+    // Only what was asked for: a question about a phone doesn't block it, a "yes" to "shall I block it?" does.
+    const tool = (said, input, before) => h.assistant._execute({ id: 'b', name: 'block_wifi_device', input: Object.assign({ wifi_mac: 'm1' }, input) }, { done: [], touched: [], said, messages: [{ role: 'assistant', content: [{ type: 'text', text: before || '' }] }, { role: 'user', content: said }] });
+    for (const [said, input, before, want] of [['is the ps five online', { blocked: true }, '', false], ['where is it', {}, '', false], ['yes', { blocked: true }, 'Shall I block the PS5?', true]]) { const o = await tool(said, input, before); assert.deepStrictEqual([!o.is_error, h.paused(0)], [want, want], said); }
+    await h.assistant._runTool('block_wifi_device', { wifi_mac: 'm1', blocked: false }, true);
     const conv = { done: [], touched: [] };
     const out = await h.assistant._execute({ id: 'q', name: 'control_device', input: { device_id: 'kids', action: 'power', value: true } }, conv);
     assert.ok(!out.is_error && /PIN/.test(out.content)); assert.match(h.assistant._answer(conv, 'x').pin.what, /Kids/);

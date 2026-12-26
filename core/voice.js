@@ -456,7 +456,8 @@ class Voice extends EventEmitter {
 
   // ---- Commands ----
   // text: what was heard after the wake word. source: which screen (so "yes" answers its own question).
-  async command(text, source, onlyKnown, noGuess, why) {
+  command(...a) { return require('./bywhom').by('Nova', () => this._command(...a)); }
+  async _command(text, source, onlyKnown, noGuess, why) {
     source = String(source || 'tablet').slice(0, 64);
     text = String(text || '').trim().slice(0, 300);
     this._expire();

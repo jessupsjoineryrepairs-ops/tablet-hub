@@ -21,10 +21,10 @@ class Show {
     return (fx && fx.current(d.id)) || (saved ? full(saved) : s.effect || (s.color ? null : undefined));
   }
 
-  begin(scene) {
+  begin(scene, skip) {
     if (!scene.show || scene.show.off) return;
     const p = this.parts(scene)[0], set = {};
-    for (const id of Object.keys(p.effects)) { const d = this.registry.get(id); if (d) set[id] = { v: p.effects[id], was: this._playing(d) }; }
+    for (const id of Object.keys(p.effects)) { const d = this.registry.get(id); if (d && !(skip && skip.has(id))) set[id] = { v: p.effects[id], was: this._playing(d) }; }
     scene.showing = { part: 0, from: Date.now(), until: Date.now() + p.mins * 60000, set, todo: {} };
     this.changed();
   }
