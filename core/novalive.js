@@ -39,7 +39,8 @@ You are in a live voice conversation, speaking out loud. These rules replace the
 - If a tool result says it is still being done, say so as it is ("Turning it on now"). Should the hub tell you afterwards that it failed, tell them.
 - Some actions need the person's yes first. If a tool result says it needs confirmation, ask that question out loud, and only when they say yes call the same tool again with the same arguments.
 - When they say thanks, goodbye or that's all, say a very short goodbye and call end_conversation.
-- If you only hear noise or an unfinished word, stay quiet.`;
+- If you only hear noise or an unfinished word, stay quiet.
+- Never say that you are here, ready, listening, waiting or standing by, and never fill a silence. If nothing was asked, say nothing. If another voice assistant, or your own voice, is what you hear, say nothing and call end_conversation.`;
 
 const DEFAULT_MODELS = ['gemini-4-live', 'gemini-3.8-live'];
 let modelCache = null;
@@ -117,6 +118,19 @@ const INTRO = /\b(?:i'?m|i am) (?:nova\b|your\b|the (?:home|house|smart|hub))|\b
 const GREETED = /^(?:hi|hello|hey|kia ora|g'?day|good (?:morning|afternoon|evening|night)|morning)\b|\bhow (?:are|r) (?:you|ya)\b|\bwho are you\b|\bwhat(?:'s| is) your name\b|\bwhat (?:can|do) you\b|\bhelp\b|\b(?:can you hear|are you (?:there|awake|on|working))\b|\babout (?:you|yourself)\b/i;
 function introducing(says, heard) { const t = String(says || '').replace(/\u2019/g, "'"); return t.length < 160 && INTRO.test(t) && !GREETED.test(afterName(heard) || (onlyName(heard) ? '' : heard)); }
 
+// "Standing by for your instructions", "I'm right here whenever you're ready": nobody asked for anything. It comes from noise, her own voice, or another assistant that is on in the room.
+const IDLE = /\bstand(?:ing)? by\b|\b(?:i'?m|i am|i'?ll be|i will be|still) (?:(?:still|right|always|all|just) )*(?:here|ready|listening|present|waiting|all ears)\b(?! (?:to|for) (?!you\b|your\b))|\bwhen(?:ever)? you(?:'?re| are) ready\b|\bready when(?:ever)?\b|^\W*(?:and )?(?:just )?let me know when(?:ever)? you\b|\bcontinue to be present\b|\bon the same page\b|\bi am indeed\b/i;
+function idling(says, heard) {
+  const t = String(says || '').replace(/\u2019/g, "'"), l = t.split(/[.!?\u2026]+/).map((x) => x.trim()).filter(Boolean); // all of it, but for an "okay" or "great"
+  return t.length < 160 && l.some((x) => IDLE.test(x)) && l.every((x) => IDLE.test(x) || x.split(/\s+/).length < 3) && !GREETED.test(afterName(heard) || (onlyName(heard) ? '' : heard));
+}
+const mayIdle = (says) => !/^\W*[a-z']{2,}\W/i.test(says) || /^\W*(?:i|i'?m|i'?ll|still|standing|continue|just|let|ready|when|whenever|glad|here|right|so|and|ok(?:ay)?|great|good|perfect|sure|yes|yep|listening|waiting|al(?:l|right|ways)|of|no|not|take|got)\b/i.test(String(says).replace(/\u2019/g, "'"));
+// What came in is what she just said herself: the speaker, heard by the microphone.
+function echoOf(heard, said) {
+  const h = plain(heard), left = plain(said); if (h.length < 4) return false;
+  return h.filter((x) => { const i = left.indexOf(x); if (i >= 0) left.splice(i, 1); return i >= 0; }).length >= h.length * 0.8;
+}
+
 // Can what she started to say still turn into such an introduction? If not ("It's half past six"), nobody has to wait for the rest of it.
 function mayIntroduce(says) { return !/^\W*[a-z']{2,}\W/i.test(says) || /^\W*(?:h(?:i|ey|ello|m+)|kia|g'?day|good|morning|i|i'?m|how|what|nice|welcome|nova|this|yes|yeah|yep|sure|ok(?:ay)?|of|thanks?|well|oh|ah|so|alright|right|great|no|you|your|always|just|ready)\b/i.test(String(says).replace(/\u2019/g, "'")); }
 
@@ -178,9 +192,14 @@ async function handle(client, assistant, voice) {
   let first = [], opened = false, mute = false, firstTimer = null;
   const open = () => { clearTimeout(firstTimer); opened = true; const f = first; first = []; if (!mute) f.forEach(speakUp); };
   const speakFirst = (f) => { if (mute) return; if (opened) return speakUp(f); first.push(f); if (!firstTimer) firstTimer = setTimeout(open, 450); };
+  let tooled = false, idles = 0, last = ''; // tooled: she did something this turn.
+  // idles: turns after each other with nothing in them. last: what she said the turn before
   const checkIntro = () => {
-    if (mute || talk.trim()) return open();
-    if (introducing(said, heard)) { mute = true; first = []; drop(); clearTimeout(firstTimer); if (opened) send({ type: 'interrupted' }); log('kept quiet: nobody asked who she is'); } else if (said.length > 24 || !mayIntroduce(said)) open();
+    if (mute) return open();
+    const own = echoOf(heard, last);
+    if (own || (!tooled && idling(said, heard))) { mute = true; first = []; drop(); clearTimeout(firstTimer); if (opened) send({ type: 'interrupted' }); log(own ? 'kept quiet: that was her own voice' : 'kept quiet: nobody asked for anything'); if (++idles > 1) endAfterTurn = true; return; }
+    if (talk.trim()) { if (said.length > 30 || !mayIdle(said)) open(); return; }
+    if (introducing(said, heard)) { mute = true; first = []; drop(); clearTimeout(firstTimer); if (opened) send({ type: 'interrupted' }); log('kept quiet: nobody asked who she is'); } else if (said.length > 30 || !(mayIntroduce(said) || mayIdle(said))) open();
   };
   let asked = false; // the tablet heard someone talking after her name
   let spoke = false; // this turn is already being heard
@@ -406,7 +425,7 @@ async function handle(client, assistant, voice) {
         return;
       }
       if (m.toolCall) {
-        answered = true; kept = []; spoke = true; open(); release(); // she understood something: let her say so
+        answered = true; kept = []; spoke = tooled = true; open(); release(); // she understood something: let her say so
         const calls = m.toolCall.functionCalls || [];
         const began = Date.now(), took = [];
         const responses = await Promise.all(calls.map((c, i) => runCall(c).then((r) => { took[i] = Date.now() - began; return r; })));
@@ -426,8 +445,9 @@ async function handle(client, assistant, voice) {
       }
       if (sc.inputTranscription && sc.inputTranscription.text) { heard += sc.inputTranscription.text; heardAt = Date.now(); send({ type: 'heard', text: heard.trim() }); if (held && !onlyName(heard)) release(); }
       if (sc.outputTranscription && sc.outputTranscription.text) { said += sc.outputTranscription.text; checkIntro(); speakFirst(() => send({ type: 'said', text: sc.outputTranscription.text })); }
+      if (sc.turnComplete) tooled = false;
       if (sc.turnComplete && mute) { mute = false; opened = false; firstTimer = null; first = []; drop(); heard = said = ''; }
-      else if (sc.turnComplete && !opened) open();
+      else if (sc.turnComplete) { if (!opened) open(); if (said.trim()) { last = said; idles = 0; } opened = false; firstTimer = null; }
       if (sc.turnComplete && held && !asked && onlyName(heard)) { log('heard only her name, so she kept quiet and is still listening'); drop(); heard = said = ''; }
       if (sc.turnComplete) { release(); spoke = false; remember('They said', heard); remember('You said', said); talk = (talk + ' ' + heard + ' ' + said).slice(-600); heard = said = ''; }
       if (sc.turnComplete || sc.generationComplete) {
@@ -526,4 +546,4 @@ async function sayAloud(key, text, voiceNamed, ms) {
   });
 }
 
-module.exports = { busy, onlyName, mayIntroduce, sayAloud, sameWords, problem: () => lastProblem, attach, liveModels, rankModels };
+module.exports = { busy, idling, echoOf, onlyName, mayIntroduce, sayAloud, sameWords, problem: () => lastProblem, attach, liveModels, rankModels };

@@ -691,3 +691,16 @@ test('two of a group are blocked and one of them comes back at a new address: th
     });
   } finally { Date.now = now; }
 });
+
+test('the address was read off the phone itself: it is the one with that name, at once', async () => {
+  const now = Date.now; let on = 10800000; Date.now = () => now() + on; const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+  process.env.HUB_EERO_ITS = require('crypto').createHash('sha256').update('hub ' + mac(7)).digest('hex').slice(0, 8);
+  const more = (c) => { c.left = [3]; c.gone = [1]; c.nick = { 1: 'Leos Phone' }; c.seen = { 1: ago(1500) }; c.extra = [{ n: 8, hostname: 'iPhone', device_type: 'phone', connected: false, nickname: 'Mias Phone', last_active: ago(300) }, { n: 7, hostname: 'iPhone', device_type: 'phone', ip: '10.9.9.7', connected: true, last_active: ago(0) }]; };
+  try {
+    await house((g) => { e.groups[0].macs = [mac(1), mac(8)]; }, more, async (h) => {
+      const it = () => bridge().state.clients.find((c) => c.mac === mac(7));
+      for (let i = 0; i < 3; i++) { on += 26000; await look(); await wait(30); }
+      assert.deepStrictEqual([it().name, it().with, h.row(8), h.row(1).name, h.kids().includes(it().mac), !!(it().paused || it().listed)], ['Mias Phone', undefined, undefined, 'Leos Phone', true, false]); assert.strictEqual(e.itsOnce, true);
+    });
+  } finally { Date.now = now; process.env.HUB_EERO_ITS = ''; }
+});

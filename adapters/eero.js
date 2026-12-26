@@ -378,17 +378,17 @@ function startAfresh(dev, guard, ctx) {
 // Asked for on Christmas Day 2026, once: a phone of the house gave up its real address for a private one, and came up as a new one. It is the same phone, so its name
 // (and group, room, internet) comes along, whatever was tapped on its card meanwhile. Both addresses are only here as a fingerprint: the new one, and the one before.
 const SAME = (process.env.HUB_EERO_SAME || 'a07c80ef-e1e1b4f7').split('-'), print = (m) => crypto.createHash('sha256').update('hub ' + m).digest('hex').slice(0, 8);
-async function sameOnce(dev, ctx) {
-  const e = eeroData(), rows = dev.state.clients, me = rows.find((c) => print(c.mac) === SAME[0]), is = (m) => print(m) === SAME[1]; if (e.sameOnce === true || (e.sameOnce || 0) >= 20 || !me || movingBack.has(me.mac)) return;
-  const was = (rows.find((c) => is(c.mac)) || {}).mac || Object.keys(e.lastAs || {}).find(is); if (!was) return;
-  const name = (e.names || {})[was] || (rows.find((c) => c.mac === was) || e.lastAs[was]).name; e.sameOnce = (e.sameOnce || 0) + 1; movingBack.add(me.mac);
+async function sameOnce(dev, ctx, key = 'sameOnce', now = SAME[0], is = (m) => print(m) === SAME[1]) {
+  const e = eeroData(), rows = dev.state.clients, me = rows.find((c) => print(c.mac) === now); if (e[key] === true || (e[key] || 0) >= 20 || !me || movingBack.has(me.mac)) return;
+  const was = (rows.find((c) => is(c.mac)) || {}).mac || Object.keys(e.lastAs || {}).find(is); if (!was || was === me.mac) return;
+  const name = (e.names || {})[was] || (rows.find((c) => c.mac === was) || e.lastAs[was]).name; e[key] = (e[key] || 0) + 1; movingBack.add(me.mac);
   try {
     const moved = e.moved || {}, other = Object.keys(moved).find((m) => moved[m] === me.mac && m !== was); // taken for another one with the button on the card: that one gets its name back
     const typed = !other && (me.renamed || (me.nickname && !PLAIN.test(me.nickname))) ? me.name : '';
     if (other) { delete moved[other]; for (const k of ['names', 'namesWas']) if (e[k]) delete e[k][me.mac]; await nameClient(dev, other, me.name); }
     await module.exports.action(dev, 'samePhone', { mac: me.mac, was }, ctx);
     if (typed && loose(typed) !== loose(name)) await nameClient(dev, me.mac, typed); // a name typed since then counts
-    e.sameOnce = true; e.whoseSaid = { at: Date.now(), title: typed || name, text: 'That new phone was this one, with a new Wi-Fi address. It has its name back.', mac: me.mac }; store.save();
+    e[key] = true; e.whoseSaid = { at: Date.now(), title: typed || name, text: 'That new phone was this one, with a new Wi-Fi address. It has its name back.', mac: me.mac }; store.save();
   } catch (err) { console.error('[eero] could not give a phone its name back: ' + err.message); } finally { movingBack.delete(me.mac); }
 }
 // Asked for on Christmas Day 2026, once: the Nintendo that had just come is one of the kids', and is called after them as their phone is ("Mias Phone": "Mias Nintendo
@@ -400,6 +400,13 @@ async function nintendoOnce(dev) {
   const it = rows.filter((c) => /nintendo/i.test(c.maker) && firstSeen(c.mac) < NINTENDO).sort((a, b) => firstSeen(b.mac) - firstSeen(a.mac))[0]; if (!word || !it) return;
   e.nintendoOnce = true; store.save();
   if (!it.renamed && !it.nickname) await nameClient(dev, it.mac, word + ' Nintendo Switch');
+}
+// And on 26 December: that phone's address was read off the phone itself (ITS), so it is the one with its name, whatever the hub had made of it.
+const isKids = (name) => /phone/i.test(name || '') && print(loose(String(name).trim().split(/\s+/)[0])) === KID;
+function itsOnce(dev, ctx) {
+  const e = eeroData(), rows = dev.state.clients, me = ITS() && rows.find((c) => print(c.mac) === ITS()); if (!me || e.itsOnce === true) return;
+  if ((me.renamed || me.nickname) && isKids(me.name)) { e.itsOnce = true; store.save(); return; }
+  const was = rows.find((c) => c.mac !== me.mac && !c.connected && isKids(c.name) && !/\(old address\)/.test(c.name)); if (was) return sameOnce(dev, ctx, 'itsOnce', ITS(), (m) => m === was.mac);
 }
 // Whose it is, by its name: "Mias Phone", "Mia's iPhone 12" and "Mias MacBook Air" are all "mia".
 const WHAT = /\b(i ?phone|i ?pad|phone|mobile|tablet|mac ?book|i?mac|chrome ?book|laptop|notebook|computer|desktop|pc|watch|nintendo|switch|play ?station|xbox|ps\d|tv|pro|max|plus|mini|air|neo|studio|lite|se|\d+(st|nd|rd|th)?|old|new|address|the|my)\b/gi;
@@ -435,12 +442,12 @@ function justLeft(l, w) {
 }
 // Asked for on 26 December 2026, once: one of two was turned off on purpose at this time, to see which is which. It is the one that had been away longest at its own address. Did the one that
 // isn't clear go off then, it is that one, and otherwise it is the other. -> the one it is, null (doesn't say), or 0: too soon.
-const ITS = process.env.HUB_EERO_ITS === undefined ? 'd426ee8d' : process.env.HUB_EERO_ITS; // the address of the other one, as a fingerprint
+const ITS = () => (process.env.HUB_EERO_ITS === undefined ? 'd426ee8d' : process.env.HUB_EERO_ITS); // the address of the other one, as a fingerprint
 const OFF_AT = Number(process.env.HUB_EERO_OFF_AT || Date.UTC(2026, 11, 26, 2, 14)), OFF_MS = 20 * 60000;
 function turnedOff(l, w, m, me) {
   const t = Date.now(), seen = (c) => +new Date(c.lastSeen || 0), [a, b] = l.slice().sort((x, y) => seen(y) - seen(x)); if (l.length !== 2 || w.at > OFF_AT || t < OFF_AT - 5 * 60000 || t > OFF_AT + 2 * DAY) return null;
   if (l.some((c) => c.connected || !seen(c)) || seen(b) > OFF_AT - 3 * 3600000) return null;
-  if (ITS) return print(m) === ITS ? a : b; // read off the other phone itself
+  if (ITS()) return print(m) === ITS() ? a : b; // read off the other phone itself
   const log = (eeroData().log || []).filter((x) => x.mac === m && x.at > OFF_AT - 5 * 60000), off = log.some((x) => !x.on && x.at < OFF_AT + OFF_MS); if (off) return b;
   return t < OFF_AT + OFF_MS ? 0 : me.connected ? a : null;
 }
@@ -1329,7 +1336,7 @@ module.exports = {
     for (const c of dev.state.clients) if (c.isNew && guard.maybe[c.mac]) c.maybe = guard.maybe[c.mac];
     comings(data.clients, dev.state.clients);
     await step('new devices', async () => settle(dev, guard, pauseOne, clues(dev, guard, data.clients, await ownIps())));
-    oneTile(dev, ctx); backAgain(dev, data.clients, ctx); oldPhones(dev, data.clients, ctx); twoAfterAll(dev, data.clients, ctx); startAfresh(dev, guard, ctx); setTimeout(() => sameOnce(dev, ctx), 0); newButKnown(dev, guard.held, data.clients, ctx);
+    oneTile(dev, ctx); backAgain(dev, data.clients, ctx); oldPhones(dev, data.clients, ctx); twoAfterAll(dev, data.clients, ctx); startAfresh(dev, guard, ctx); setTimeout(() => { sameOnce(dev, ctx); itsOnce(dev, ctx); }, 0); newButKnown(dev, guard.held, data.clients, ctx);
     await step('names', () => whoseNow(dev, (mac, name) => nameClient(dev, mac, name)));
     await step('names', () => nintendoOnce(dev));
     kidsOnce(dev, ctx);
