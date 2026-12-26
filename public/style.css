@@ -234,6 +234,7 @@ body.night .k-tv, body.night .k-speaker { --tint: #3a1a2e; } body.night .k-secur
 /* Every picture whole and touching the next (camLayout), and the top bar lies over it for a moment, and then slides away (camBar) */
 .cam-wall { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background: #000; }
 .cam-wall > .cam-tile { border-radius: 0; position: absolute; }
+.cam-wall > .cam-tile > video, .cam-wall > .cam-tile > img, .cam-wall > .cam-tile > .cam-last { height: var(--high, 100%); top: var(--up, 0); }
 .top { transition: background .3s, transform .35s; } body.cams-bare .top { transform: translateY(-110%); box-shadow: none !important; }
 .cam-bar { display: none; position: absolute; left: 50%; top: 0; width: 140px; height: 30px; margin-left: -70px; padding: 0; border: 0; background: none; z-index: 4; }
 .cam-bar::after { content: ''; position: absolute; left: 38px; top: 5px; width: 64px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.6); box-shadow: 0 0 4px rgba(0,0,0,.5); } body.cams-bare .cam-bar { display: block; }

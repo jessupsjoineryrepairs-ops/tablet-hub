@@ -88,6 +88,13 @@ safely('bedroom camera', () => {
   s.lawnNameV1 = true; store.save();
   registry.action(cam.id, 'rename', 'Bedroom').catch((e) => console.error('[hub] could not rename a camera: ' + e.message));
 });
+// Once: the camera that was just called by its model looks at the patio, asked for by its owner.
+safely('patio camera', () => {
+  const s = store.load().settings, cam = registry.list().find((d) => d.adapter === 'camera' && d.kind === 'camera' && /^\s*(tapo\s+)?(camera\s+)?c200\s*$/i.test(d.name));
+  if (s.patioNameV1 || !cam) return;
+  s.patioNameV1 = true; store.save();
+  registry.action(cam.id, 'rename', 'Patio').catch((e) => console.error('[hub] could not rename a camera: ' + e.message));
+});
 // Once: the heat pump gets its small widget on the home screen, asked for by its owner. Deleted there, it stays away.
 safely('heat pump widget', () => {
   const db = store.load(), pumps = registry.list().filter((d) => d.kind === 'climate' && !d.hidden).map((d) => d.id);
