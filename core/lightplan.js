@@ -64,27 +64,30 @@ function over(automation, scene, on, off, days) {
 }
 
 // ---- Try it: on the real lights while it's being made, and back to how they were afterwards. One thing after the other. ----
-const before = new Map(), sent = new Map(); // device id -> how it was / what it was told
+const before = new Map(), sent = new Map(), told = new Map(), toldNow = (registry, id) => (registry.lookAt || {})[id] || 0; // device id -> how it was / what it was told
 let turn = Promise.resolve(), idle = null;
 const inTurn = (fn) => (turn = turn.then(fn, fn));
 const play = async (registry, list) => { for (const x of list) await registry.action(x.deviceId, x.action, x.value); };
-const restore = (registry, id) => { const was = before.get(id) || []; before.delete(id); sent.delete(id); return play(registry, was).catch(() => {}); };
+const restore = (registry, id) => { const was = told.has(id) && told.get(id) !== toldNow(registry, id) ? [] : before.get(id) || []; told.delete(id); before.delete(id); // (a schedule or somebody gave it something else since: that stays)
+  sent.delete(id); return play(registry, was).catch(() => {}); };
 
 const tryOn = (registry, automation, lights) => inTurn(async () => {
   const list = steps(registry, lights), ids = uniq(list.map((x) => x.deviceId)), failed = [];
   clearTimeout(idle); idle = setTimeout(() => end(registry).catch(() => {}), IDLE_MS); if (idle.unref) idle.unref(); // the screen may be gone
   await Promise.all(Array.from(before.keys()).filter((id) => !ids.includes(id)).map((id) => restore(registry, id)));
   await Promise.all(ids.map(async (id) => {
+    if (told.has(id) && told.get(id) !== toldNow(registry, id)) { before.delete(id); sent.delete(id); }
     if (!before.has(id)) before.set(id, automation.capture([id]));
     const mine = list.filter((x) => x.deviceId === id), was = sent.get(id) || [], fresh = mine.filter((x) => !was.some((y) => y.action === x.action && y.value === x.value));
     try { await play(registry, fresh); sent.set(id, mine); } catch (e) { sent.delete(id); failed.push((registry.get(id) || {}).name + ': ' + e.message); }
+    told.set(id, toldNow(registry, id));
   }));
   return { ok: true, failed };
 });
 // keep: lights that are given something else in a moment
 const end = (registry, keep) => inTurn(async () => {
   clearTimeout(idle);
-  (keep || []).forEach((id) => { before.delete(id); sent.delete(id); });
+  (keep || []).forEach((id) => { before.delete(id); sent.delete(id); told.delete(id); });
   await Promise.all(Array.from(before.keys()).map((id) => restore(registry, id)));
 });
 

@@ -157,6 +157,7 @@ class Automation extends EventEmitter {
   async sceneOff(id, source, skip) {
     const scene = this.scene(id);
     if (!scene) throw new Error('No such scene');
+    scene.offAt = Date.now();
     const off = this.offScene(scene);
     if (off) { // and any light of the scene that the other one doesn't know about
       const has = new Set(off.actions.map((x) => x.deviceId)), more = this.offSteps(scene).filter((x) => !has.has(x.deviceId) && !(skip && skip.has(x.deviceId)) && this.registry.get(x.deviceId).kind === 'light');
@@ -298,12 +299,37 @@ class Automation extends EventEmitter {
     } finally { this.keeping = false; }
   }
 
+  // Is it between the times this scene goes on and off by itself? One that is just for once has no days, and is switched off as it runs.
+  _going(y, now) {
+    const t = this.sceneSchedules(y); if (!t.on || !t.off || !t.off.enabled) return false;
+    if (t.on.days.length) return t.on.enabled && require('./lightplan').inside(t.on.time, t.off.time, t.on.days, now);
+    const ran = t.on.lastRun || 0; return (ran > (t.off.lastRun || 0) && now - ran < 24 * 3600000) || (t.on.enabled && t.on.time === hhmm(now));
+  }
+  // Schedule s ends and switches these lights off. Those that belong to another one that is still going aren't switched off: they show that one again.
+  // Not when somebody switched it, or the light, off in the meantime. -> Map: scene -> its lights
+  _heirs(s, ids, now) {
+    const main = s.offOf ? this.scene(s.offOf) : data().scenes.find((x) => { const o = this.offScene(x); return o && o.id === s.sceneId; }), out = new Map(); if (!main) return out;
+    const going = data().scenes.filter((y) => { const on = Math.max(y.onAt || 0, (this.sceneSchedules(y).on || {}).lastRun || 0); return y !== main && on && on > (y.offAt || 0) && now - on < 24 * 3600000 && this._going(y, now); })
+      .sort((a, b) => (this.sceneSchedules(b).on.armedAt || 0) - (this.sceneSchedules(a).on.armedAt || 0));
+    for (const id of ids) {
+      const d = this.registry.get(id); if (!d || d.kind !== 'light' || (d.state || {}).on === false) continue;
+      const y = going.find((x) => x.actions.some((st) => st.deviceId === id && st.action === 'power' && st.value)); if (y) out.set(y, (out.get(y) || []).concat(id));
+    }
+    return out;
+  }
+  // A light went off (registry): while a schedule of its own was still going, that is written down with it, for Settings → Schedules.
+  wentOff(id, by, at) {
+    const now = at || new Date(), d = this.registry.get(id); let n = 0;
+    for (const y of data().scenes) if (y.actions.some((x) => x.deviceId === id && x.action === 'power' && x.value) && this._going(y, now)) { y.early = (y.early || []).filter((x) => x.id !== id).concat({ id, name: d ? d.name : id, by: by || '', at: now.getTime() }).slice(-6); n++; }
+    if (n) this._changed();
+  }
+
   // Two light schedules that want the same lights at the same time: the one that was saved last has them, until it goes off itself. -> the lights schedule s must leave alone
   _newer(s, now) {
-    const { inside } = require('./lightplan'), mine = s.offOf || s.sceneId, out = new Set();
+    const mine = s.offOf || s.sceneId, out = new Set();
     for (const y of data().scenes) {
-      const t = this.sceneSchedules(y), off = this.offScene(y); if (!t.on || t.on === s || t.off === s || !t.on.enabled || y.id === mine || (off && off.id === mine) || !((t.on.armedAt || 0) > (s.armedAt || 0))) continue;
-      if (!(t.off && t.off.enabled ? inside(t.on.time, t.off.time, t.on.days, now) : t.on.time === s.time && t.on.days.includes(now.getDay()))) continue;
+      const t = this.sceneSchedules(y), off = this.offScene(y); if (!t.on || t.on === s || t.off === s || y.id === mine || (off && off.id === mine) || !((t.on.armedAt || 0) > (s.armedAt || 0))) continue;
+      if (!this._going(y, now) && !(t.on.enabled && !(t.off && t.off.enabled) && t.on.time === s.time && t.on.days.includes(now.getDay()))) continue;
       for (const st of y.actions) if ((this.registry.get(st.deviceId) || {}).kind === 'light') out.add(st.deviceId);
     }
     return out;
@@ -313,7 +339,8 @@ class Automation extends EventEmitter {
     const scene = this.scene(id);
     if (!scene) throw new Error('No such scene');
     const todo = skip ? scene.actions.filter((x) => !skip.has(x.deviceId)) : scene.actions;
-    if (!todo.length) { console.log('[scene] ' + scene.name + ': a newer schedule has these lights'); return { ok: true, scene: scene.name, failed: [], notes: [] }; }
+    scene.onAt = Date.now(); delete scene.offAt; delete scene.early;
+    if (!todo.length) { store.save(); console.log('[scene] ' + scene.name + ': a newer schedule has these lights'); return { ok: true, scene: scene.name, failed: [], notes: [] }; }
     await this.show.stop(Array.from(new Set(todo.map((x) => x.deviceId))));
     for (const x of todo) this.watched.delete(x.deviceId);
     const did = await this._do(todo), { failed, notes } = did;
@@ -322,7 +349,7 @@ class Automation extends EventEmitter {
     this._mark(scene, true, skip);
     this.show.begin(scene, skip);
     const main = data().scenes.find((x) => this.offScene(x) === scene);
-    if (main) this._mark(main, false, skip);
+    if (main) { main.offAt = Date.now(); this._mark(main, false, skip); }
     console.log('[scene] ' + scene.name + (source ? ' (' + source + ')' : '') + (failed.length ? ' — ' + failed.length + ' failed' : ''));
     return { ok: failed.length === 0, scene: scene.name, failed, notes };
   }
@@ -443,15 +470,23 @@ class Automation extends EventEmitter {
     s.lastKey = key;
     s.lastRun = Date.now();
     if (!s.days.length) s.enabled = false;
-    let result; const skip = s.offOf || s.sceneId ? this._newer(s, now) : null;
+    const skip = this._newer(s, now), free = (x) => !skip.has(x.deviceId); let result;
+    const ends = s.offOf && this.scene(s.offOf) ? this.offSteps(this.scene(s.offOf)) : s.sceneId && this.scene(s.sceneId) ? this.scene(s.sceneId).actions.filter((x) => x.action === 'power' && !x.value) : [];
+    const heirs = this._heirs(s, Array.from(new Set(ends.filter(free).map((x) => x.deviceId))), now); for (const ids of heirs.values()) ids.forEach((id) => skip.add(id));
     try {
       if (s.offOf && this.scene(s.offOf)) result = await this.sceneOff(s.offOf, 'schedule ' + s.name, skip); // as the scene is now, not as it was when the time was set
       else if (s.steps && s.steps.length) {
-        const { failed } = await this._do(s.steps);
+        const { failed } = await this._do(s.steps.filter(free));
         result = { ok: !failed.length, failed };
       } else if (s.sceneId) result = await this.runScene(s.sceneId, 'schedule ' + s.name, skip);
-      else { await this._step(s.step); result = { ok: true, failed: [] }; }
+      else { if (free(s.step)) await this._step(s.step); result = { ok: true, failed: [] }; }
     } catch (e) { result = { ok: false, failed: [{ error: e.message }] }; }
+    for (const [y, ids] of heirs) {
+      const todo = y.actions.filter((x) => ids.includes(x.deviceId)); await this.show.stop(ids); ids.forEach((id) => this.watched.delete(id));
+      const did = await this._do(todo); this._watch(todo, did, y); console.log('[scene] ' + y.name + ' has its lights back');
+      for (const z of data().scenes) if (z !== y && z.on && z.actions.some((x) => ids.includes(x.deviceId))) { delete z.on; delete z.showing; }
+      if (this.offSteps(y).length) y.on = true;
+    }
     if (!result.ok && this._internet(s).length) s.retry = { from: Date.now(), until: from + RETRY_MS };
     s.lastResult = result.ok ? 'ok' : (result.failed[0] && result.failed[0].error) || 'failed';
     console.log('[schedule] ' + s.name + ': ' + s.lastResult);
