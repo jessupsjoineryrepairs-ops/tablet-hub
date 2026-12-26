@@ -31,3 +31,19 @@ test('a camera whose address changes keeps its name, room and login', async (t) 
   srv.close(); await reg.refresh(dev, true); await reg.refresh(dev, true); await reg.refresh(dev, true);
   assert.strictEqual(dev.online, false); assert.strictEqual(dev.needs, null, 'still set up'); assert.strictEqual(asked, 1, 'not asked over and over');
 });
+
+test('a new Tapo camera is tried with the account of the one that is here, and nothing else is', () => {
+  const { sameAccount } = require('../adapters/camera');
+  const cam = (n, url, mac) => ({ id: 'c' + n, adapter: 'camera', ip: '10.0.0.' + n, config: url ? { url } : {}, info: mac ? { mac: 'AA-BB-CC-00-00-0' + n } : {} });
+  const old = cam(1, 'rtsp://me:p%40ss@10.0.0.1:554/stream2', true), too = cam(2, 'rtsp://me:p%40ss@10.0.0.2:554/stream1', true), other = cam(3, 'rtsp://x:y@10.0.0.3:554/live0', false), fresh = cam(4, '', true);
+  assert.deepStrictEqual(sameAccount(fresh, [old, too, other, fresh]), ['rtsp://me:p%40ss@10.0.0.4:554/stream2'], 'once, and only a Tapo\'s account');
+  assert.deepStrictEqual(sameAccount(cam(5, '', false), [old]), [], 'not known to be a Tapo: it isn\'t told anything');
+  assert.deepStrictEqual(sameAccount(fresh, [fresh, other]), []);
+});
+
+test('the cameras fill the whole page evenly, without holes', () => {
+  const s = require('fs').readFileSync(__dirname + '/../public/app.js', 'utf8'), i = s.indexOf('  function gridFor('), gridFor = eval('(' + s.slice(i, s.indexOf('  function newCameras()')) + ')');
+  assert.deepStrictEqual(gridFor(5, 1204, 860), { cols: 6, rows: 2, spans: [2, 2, 2, 3, 3] });
+  assert.deepStrictEqual(gridFor(1, 1204, 860).spans, [1]); assert.deepStrictEqual(gridFor(4, 1204, 860), { cols: 2, rows: 2, spans: [1, 1, 1, 1] });
+  for (let n = 1; n < 17; n++) for (const [w, h] of [[1204, 860], [1920, 1000], [860, 1204]]) { const g = gridFor(n, w, h); let row = 0, rows = 0; for (const x of g.spans) { assert.strictEqual(x % 1, 0); row += x; assert.ok(row <= g.cols); if (row === g.cols) { row = 0; rows++; } } assert.deepStrictEqual([g.spans.length, rows, row], [n, g.rows, 0], n + ' on ' + w + 'x' + h); }
+});
