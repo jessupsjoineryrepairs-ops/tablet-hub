@@ -30,7 +30,7 @@
   panels('flag', 'Flag', 'Your colours in stripes, waving in the wind', { group: 'calm', way: true, near: 'fade' }, function (o) {
     var tall = function (p) { return p.ey > 1.5; }, edge = function (v) { var i = Math.min(o.N - 1, Math.floor(clamp(v) * o.N * 0.9999)); return o.list[i]; };
     return { n: 40, dt: dt(o, 6), at: function (p, s) { // stripes on top of each other where the wall is high enough, or the other way round: next to each other
-      var u = s / 40, v = tall(p) && o.dir > 0 ? (1 - p.y) / 2 : (p.x + 1) / 2, w = swing(p.gx * 0.2 + p.gy * 0.06 - 2 * u); return mix(dim(edge(v), 0.4 + 0.6 * w), WHITE, 0.16 * Math.pow(w, 6));
+      var u = s / 40, v = tall(p) && o.dir > 0 ? (1 - p.y) / 2 : (p.x + 1) / 2, w = swing(p.gx * 0.2 + p.gy * 0.06 - 2 * o.dir * u); return mix(dim(edge(v), 0.4 + 0.6 * w), WHITE, 0.16 * Math.pow(w, 6));
     } };
   });
   panels('spots', 'Stage lights', 'Big soft spots glide over the wall and mix where they cross', { group: 'calm', dial: 'Size', dark: true, near: 'mix' }, function (o) {

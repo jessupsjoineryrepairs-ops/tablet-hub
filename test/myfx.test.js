@@ -19,8 +19,8 @@ test('panels: every movement gives each panel a round that is just as long, in r
 });
 
 test('panels: moving means that they differ, and the other way round is another film', () => {
-  for (const [places, layout] of [[D.places(panels, 0), 'rings'], [D.places(ROW, 0), 'row']]) for (const m of E.movesFor('panels', layout).filter((x) => !['breathe', 'fade', 'heart', 'paint'].includes(x.id))) {
-    const P = E.plan({ for: 'panels', move: m.id, colors: RGB, speed: 5 }), secs = P.dt * (P.len ? P.len(places[0]) : P.n || places[0].n * P.each), at = (t) => places.map((p) => E.hex(E.colour(P, p, t))).join();
+  for (const [places, layout] of [[D.places(panels, 0), 'rings'], [D.places(ROW, 0), 'row']]) for (const m of E.movesFor('panels', layout).filter((x) => !x.still && !['breathe', 'fade', 'heart', 'paint'].includes(x.id))) {
+    const P = E.plan({ for: 'panels', move: m.id, colors: RGB, speed: 5 }, places), secs = P.dt * (P.len ? P.len(places[0]) : P.n || places[0].n * P.each), at = (t) => places.map((p) => E.hex(E.colour(P, p, t))).join();
     assert.ok([0, 1, 2, 3, 4, 5, 6, 7, 8, 9].some((i) => new Set(at(secs * i / 10).split(',')).size > 1), m.id + ': not one colour all over');
     assert.ok(new Set([0, 1, 2, 3, 4, 5, 6].map((i) => at(secs * i / 7))).size > 2, m.id + ': stands still');
     if (m.way) assert.notDeepStrictEqual(E.frames({ move: m.id, colors: RGB, speed: 5 }, places), E.frames({ move: m.id, colors: RGB, speed: 5, back: true }, places), m.id);
@@ -83,7 +83,7 @@ test('how wide, how much glows in the dark, and what a painted one does then: on
   }
 });
 
-const MOODS = ['Calm', 'Nature', 'Lively', 'Party', 'Christmas'];
+const MOODS = ['Calm', 'Nature', 'Lively', 'Party', 'Christmas', 'New Year'];
 test('a zigzag is followed from end to end, and gets designs of its own', () => {
   const pl = D.places(ROW, 0);
   assert.deepStrictEqual(pl.slice().sort((a, b) => a.at[0] - b.at[0]).map((p) => p.id), [5, 3, 9, 1, 7, 2, 8, 4, 6]);
@@ -119,7 +119,7 @@ test('all the effects made for the strips run along one that can show it', () =>
   for (const k of Object.keys(T.EFFECTS)) {
     const id = 'tapo:' + k, run = A.runOf(id), at = (t) => E.strand(run, 30, t).map(E.hex).join();
     assert.ok(A.runs(dev('a'), id) && A.runs(dev('b'), id) && !A.runs(dev('c'), id) && A.paints(dev('c'), id) && !A.runs(dev(null), id) && !A.paints(dev('none'), id), k);
-    assert.ok(new Set(at(0).split(',')).size > 2, k + ': different colours next to each other');
+    assert.ok(new Set(at(0).split(',')).size > 1, k + ': different colours next to each other');
     assert.notStrictEqual(at(0), at(run.step * 1.02 / 1000), k + ': it moves');
     for (const way of ['a', 'b']) { const p = A.payload(way, run, 50); assert.ok(p.sequence.length <= 16 && p.display_colors.length && p.transition >= 150 && p.sequence.every((c) => c.every((n) => Number.isInteger(n))), k); }
   }

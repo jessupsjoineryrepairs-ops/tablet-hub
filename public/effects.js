@@ -534,7 +534,13 @@
   function along(e) {
     var m = MOVES.strip.filter(function (x) { return x.id === e.move && x.along; })[0]; if (!m) return null;
     var g = m.dark ? Math.max(0, Math.min(60, Number(e.glow) || 0)) / 100 : 0, r = lane(e); if (g) r.list = r.list.map(function (c) { return lift(c, g, coloursOf(e)[0]); });
-    return topOf(e) && !r.still && !r.shots ? glinting(r, e) : r;
+    return fitted(topOf(e) && !r.still && !r.shots ? glinting(r, e) : r);
+  }
+  // TP-Link's own effects have sixteen colours in a row at most: a longer row is made that long, and of the colours that share a place the brightest stays.
+  function fitted(r) {
+    var N = r.list.length, l = [], i, k, best; if (N <= PARTS || r.shots) return r;
+    for (i = 0; i < PARTS; i++) { best = null; for (k = Math.floor(i * N / PARTS); k < Math.max(Math.floor(i * N / PARTS) + 1, Math.floor((i + 1) * N / PARTS)); k++) if (!best || Math.max.apply(null, r.list[k]) > Math.max.apply(null, best)) best = r.list[k]; l.push(best); }
+    r.list = l; return r;
   }
   // Something on top of what runs along: a strip knows one row of colours only, so it's worked into that, and runs along with it.
   function glinting(r, e) {
