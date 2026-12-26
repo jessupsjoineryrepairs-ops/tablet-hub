@@ -8,8 +8,7 @@ const E = require('../public/effects.js'), store = require('./store'), designs =
 const tapo = require('../adapters/tapo-effects'), official = require('../adapters/tapo-official'), along = require('../adapters/tapo-along');
 
 const NEAR = { wreaths: 'pass', planets: 'orbit', xplanets: 'orbit', clockwork: 'spin', fireflies: 'glowfly', lava: 'lava', waves: 'sea', campfire: 'flicker', arctic: 'aurora', thunder: 'storm', comet: 'chase', pulse: 'heart',
-  wheels: 'spin', garden: 'bloom', neon: 'jump', days: 'rise', bulbs: 'spin', candy: 'slant', snowfall: 'fall', fireworks: 'rocket', radar: 'beam', pingpong: 'scan', dominoes: 'wipe', catmouse: 'snake', glass: 'fill', disco: 'jump',
-  kaleidoscope: 'burst', silk: 'silk', galaxy: 'glitter' };
+  wheels: 'spin', garden: 'bloom', neon: 'jump', days: 'rise', bulbs: 'spin', candy: 'slant', snowfall: 'fall', fireworks: 'rocket', radar: 'beam', pingpong: 'scan', dominoes: 'wipe', catmouse: 'snake', glass: 'fill', disco: 'jump' };
 const THEIRS = { flow: 'flow', wheel: 'wheel', explode: 'burst', highlight: 'sparkle', random: 'swap', fade: 'fade' }; // Nanoleaf's own movements
 const fresh = (day) => (day && Date.now() - Date.parse(day) < 21 * 86400e3) || undefined; // made in the last three weeks
 const strong = (list) => { const out = []; for (const c of list) { const m = Math.max(...c); if (m < 40) continue; const h = E.hex(c.map((v) => v * 255 / m)); if (!out.includes(h)) out.push(h); } return out.slice(0, 5); };
@@ -35,15 +34,15 @@ function panel(e, layout) {
   if (e.by === 'me') return { like: myfx.get(e.id) };
   if (!d) return { like: recipe(THEIRS[String(e.move || '').toLowerCase()] || 'flow', (e.colors || []).length ? e.colors : looks(e.name)) };
   if (d.mine) return { mood: designs.moodOf(d), like: d.mine, fresh: fresh(d.since) };
-  const f = designs.painted(d);
-  return { mood: designs.moodOf(d), like: recipe(d.key === 'candy' && !f ? 'spin' : NEAR[d.key] || 'flow', d.colours), film: f || undefined };
+  return { mood: designs.moodOf(d), like: recipe(NEAR[d.key] || 'flow', d.colours), film: true };
 }
-function strip(e, one, tree) {
+function strip(e, one, tree, dev) {
+  const runOf = (id) => (dev ? along.runFor(dev, id) : along.runOf(id));
   const k = /^tapo:([a-z]+)$/.exec(e.id), t = k && tapo.EFFECTS[k[1]], o = official.of(e.id);
   if (e.by === 'me') return { like: myfx.get(e.id) };
-  if (t && t.mine) return { mood: tapo.moodOf(k[1]), like: t.mine, fresh: fresh(t.since) };
+  if (t && t.mine) return { mood: tapo.moodOf(k[1]), like: t.mine, fresh: fresh(t.since), run: one ? undefined : runOf(e.id) }; // (as fast as a strip can go, no faster)
   const simple = fx.of(e.id); if (simple && simple.mine) return { mood: simple.mood, like: simple.mine, fresh: fresh(simple.since) };
-  const run = t ? along.runOf(e.id) : o ? film.ofOfficial(official.OFFICIAL[o]) : null, out = { mood: t ? tapo.moodOf(k[1]) : (simple || {}).mood };
+  const run = t ? runOf(e.id) : o ? film.ofOfficial(official.OFFICIAL[o]) : null, out = { mood: t ? tapo.moodOf(k[1]) : (simple || {}).mood };
   if (run) {
     const colors = strong(run.list), at = (speed) => ({ for: 'strip', move: 'run', colors, speed });
     if (colors.length) out.like = at([1, 2, 3, 4, 5, 6, 7, 8, 9, 10].reduce((a, b) => (Math.abs(E.along(at(b)).step - run.step) < Math.abs(E.along(at(a)).step - run.step) ? b : a)));
@@ -54,7 +53,7 @@ function strip(e, one, tree) {
 function of(dev, state, tree) {
   const p = dev._panels && dev._panels.list.length > 1 ? dev._panels : null, places = p ? designs.places(p.list, p.turn) : [], layout = p ? designs.layout(p.list, p.turn) : null;
   const one = !(dev.info && dev.info.strip) || state.along === 'none'; // it shows one colour at a time
-  const list = (state.effects || []).filter((e) => !(p && /^fx:/.test(e.id))).map((e) => Object.assign({ id: e.id, name: e.name, by: e.by === 'me' ? 'me' : /^fx:/.test(e.id) ? 'simple' : e.by === 'hub' ? 'hub' : 'own', about: e.about || undefined, colors: (e.colors || []).slice(0, E.MAX) }, p ? panel(e, layout) : strip(e, one, tree)));
+  const list = (state.effects || []).filter((e) => !(p && /^fx:/.test(e.id))).map((e) => Object.assign({ id: e.id, name: e.name, by: e.by === 'me' ? 'me' : /^fx:/.test(e.id) ? 'simple' : e.by === 'hub' ? 'hub' : 'own', about: e.about || undefined, colors: (e.colors || []).slice(0, E.MAX) }, p ? panel(e, layout) : strip(e, one, tree, dev)));
   return { kind: p ? 'panels' : 'strip', layout, svg: designs.canvas(places), places: places.map(designs.placed), one, loved: loved(), list };
 }
 // How one of the hub's own effects looks, by its id, on a kind of light: rings, row, or a strip (one: a light that shows one colour at a time).

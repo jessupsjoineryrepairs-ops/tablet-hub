@@ -267,7 +267,7 @@ function couldBe(rows, me, apart) {
 // One that does it all the time: three times within a week. It gets no card, and goes along with the one it seems to be.
 const hops = (c) => { const e = eeroData(); return !fixed(c) && /^(phone|generic)$/.test(c.type || 'generic') && Object.keys(e.moved || {}).filter((m) => nowAs(m) === c.mac && Date.now() - ((e.movedAt || {})[m] || 0) < 7 * DAY).length > 2; };
 // The other way round: read off the phone itself twice (ITS), the same address both times, and it is on "Fixed" there. So a new one is never that phone, unless it is blocked: then somebody may
-// have changed that setting, and the new one is blocked along with it. Its name never goes to another address on a guess. (Until it hasn't been here for two weeks: a new phone, perhaps.)
+// have changed that setting, and the new one is blocked along with it, without a card. No card ever says that it may be this phone. Its name never goes to another address on a guess. (Until it hasn't been here for two weeks: a new phone, perhaps.)
 const fixed = (c) => !!ITS() && print(c.mac) === ITS() && lastHere([c.mac]) > Date.now() - 14 * DAY;
 const stays1 = (c) => fixed(c) && !shutNow(c);
 const turns = (c) => { if (hops(c)) return true; const e = eeroData(), l = Object.keys(e.moved || {}).filter((m) => nowAs(m) === c.mac), at = Math.max(firstSeen(c.mac), ...l.map((m) => (e.movedAt || {})[m] || 0)), age = Date.now() - at; return age > 12 * DAY && (l.length > 0 || (at > 0 && age < 21 * DAY && c.type === 'phone' && isPrivate(c.mac))); };
@@ -315,7 +315,7 @@ function cameHome(l, me, since) {
 function keptBack(rows, it, apart, shut, since) {
   const about = (c) => { const at = lastHere([c.mac].concat(c.others || [])); return at ? at > Date.now() - 60 * 86400000 : shutNow(c) && !!(c.renamed || c.nickname); }; // one that has been in a drawer for months isn't walking about
   const e = eeroData(), mine = it ? groupsOf(it) : [], ids = [].concat(...e.groups.map((g) => g.macs), Object.keys(e.bl || {}).filter(alone), rows.filter(shutNow).map((c) => c.mac)).map((m) => rowOf(rows, nowAs(m)));
-  return [...new Map(ids.filter(Boolean).map((c) => [c.mac, c])).values()].filter((c) => c.mac !== (it || {}).mac && !c.isNew && !always(c.mac) && !stays1(c) && !(apart || {})[c.mac] && !((e.guard || {}).with || {})[c.mac] && mayMove(c) && about(c) &&
+  return [...new Map(ids.filter(Boolean).map((c) => [c.mac, c])).values()].filter((c) => c.mac !== (it || {}).mac && !c.isNew && !always(c.mac) && !fixed(c) && !(apart || {})[c.mac] && !((e.guard || {}).with || {})[c.mac] && mayMove(c) && about(c) &&
     ((shutNow(c) && !(it && shutNow(it))) || (!shut && c.type !== 'computer' && groupsOf(c).some((g) => !mine.includes(g)) && !(since && !c.connected && new Date(c.lastSeen || 0) < since - 3600000))));
 }
 // Every phone that made up the same address for itself as this one: the same phone, for sure. First one that is blocked, then one in a group, then one with a name.
@@ -349,7 +349,7 @@ const brand = (c) => { const t = [c.host, c.maker, c.name, c.model].join(' '); r
 function clueFor(rows, me, at, again, near, apart, set, or, first) {
   const and = (l, w) => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' ' + w + ' ' + l[l.length - 1], names = (l, w) => and([...new Set(l.map((c) => c.name))], w);
   const day = (t) => { const d = new Date(t), h = d.toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit' }); return (d.toDateString() === new Date().toDateString() ? 'today' : d.toLocaleDateString('en-NZ', { day: 'numeric', month: 'long' })) + ' at ' + h; };
-  const mine = rows.filter((c) => c.mac !== me.mac && !c.isNew && (c.renamed || c.nickname) && c.type === 'phone' && !stays1(c) && !(brand(c) && brand(me) && brand(c) !== brand(me)));
+  const mine = rows.filter((c) => c.mac !== me.mac && !c.isNew && (c.renamed || c.nickname) && c.type === 'phone' && !fixed(c) && !(brand(c) && brand(me) && brand(c) !== brand(me)));
   const before = again ? 'It was here before' + (again > 1 ? ', last ' + day(again) : '') : '';
   const call = ownName(me.host), h = loose(me.host), anyone = !h || ANYONE.test(h), mac = (l) => l.map((c) => c.mac), shut = (or || []).filter(shutNow).slice(0, 3), who = shut.length ? shut : (or || []).slice(0, 3);
   // Blocked right now, and nobody can say where it is: said, or a phone gets round its block with a new address and a kind hand.
@@ -502,7 +502,7 @@ function doubts(rows, guard, own) {
   const e = eeroData(), t = Date.now(), all = guard.met = guard.met || {}, asks = guard.doubt = guard.doubt || {}, back = [];
   for (const m of Object.keys(all)) if (!guard.known[m] && !guard.held[m]) delete all[m];
   for (const [m, l] of Object.entries(asks)) {
-    if (guard.held[m] && l.some((x) => { const o = rowOf(rows, nowAs(x)); return o && shutNow(o); })) continue;
+    if (guard.held[m] && l.some((x) => { const o = rowOf(rows, nowAs(x)); return o && shutNow(o) && !fixed(o); })) continue;
     if (guard.held[m]) { delete guard.held[m]; guard.known[m] = 1; back.push(m); } else if (guard.known[m]) for (const x of l) (all[m] = all[m] || {})[x] = 1; // nobody is blocked any more: on again. Or somebody let it in
     delete asks[m];
   }
@@ -519,7 +519,8 @@ function doubts(rows, guard, own) {
     if (it.length !== 1 && c.type === 'computer') continue; // (two computers are seldom on at the same time)
     if (it.length === 1 || (!name && !rang)) { const of = it.length === 1 ? it : l; g.with[m] = { of: of.map((r) => r.mac), n: of.length, at: t, old: 1, name: name || undefined }; continue; }
     if (!name || rang || ours(c) || !/^(phone|tablet)$/.test(c.type)) continue;
-    asks[m] = l.map((r) => r.mac); hold(g, m); c.isNew = true;
+    const ask = l.filter((r) => !fixed(r)); if (!ask.length) continue; // (somebody with a name, and the only one it could be never changes: not asked about)
+    asks[m] = ask.map((r) => r.mac); hold(g, m); c.isNew = true;
   }
   return back;
 }
@@ -1386,7 +1387,7 @@ module.exports = {
     };
     guard.maybe = guard.maybe || {};
     for (const m of Object.keys(guard.maybe)) if (!guard.held[m]) delete guard.maybe[m];
-    for (const m of Object.keys(guard.held)) if (Date.now() - guard.held[m] < 15 * 60000) { const who = whoseIsIt(dev.state.clients.filter((c) => !stays1(c)), guard.held[m]); if (who) guard.maybe[m] = who; }
+    for (const m of Object.keys(guard.held)) if (Date.now() - guard.held[m] < 15 * 60000) { const who = whoseIsIt(dev.state.clients.filter((c) => !fixed(c)), guard.held[m]); if (who) guard.maybe[m] = who; }
     for (const c of dev.state.clients) if (c.isNew && guard.maybe[c.mac]) c.maybe = guard.maybe[c.mac];
     comings(data.clients, dev.state.clients);
     await step('new devices', async () => settle(dev, guard, pauseOne, clues(dev, guard, data.clients, await ownIps())));

@@ -22,7 +22,7 @@ function ofPanels(dev, value, palette) {
   let films = d && designs.framesOf(d, all); if (films) films = secs(films); else {
     const own = dev._anim && dev._anim.of === value ? dev._anim : {}, is = own.data ? anim(own.data) : {}, colors = d ? d.colours : palette;
     if (all.some((x) => is[x.id])) films = all.map((x) => is[x.id] || [[[0, 0, 0], 1]]);
-    else if (colors && colors.length) films = secs(E.frames({ for: 'panels', move: MOVE[designs.moveKey(d, own.plugin)] || 'flow', colors, speed: 4 }, all));
+    else if (colors && colors.length) films = secs(E.frames({ for: 'panels', move: MOVE[designs.moveKey(own.plugin)] || 'flow', colors, speed: 4 }, all));
   }
   return films && { panels: { svg: designs.canvas(all), at: all.map((x) => [x.x, x.y]) }, films };
 }
@@ -48,7 +48,7 @@ function of(dev, state, tree) {
   const panels = dev._panels && dev._panels.list.length > 1;
   if (panels && !/^(fx|tapo):/.test(value)) return ofPanels(dev, value, state.palette);
   if (dev.info && dev.info.strip) {
-    const k = official.of(value), run = k ? ofOfficial(official.OFFICIAL[k]) : along.runs(dev, value) || along.paints(dev, value) ? along.runOf(value) : null;
+    const k = official.of(value), run = k ? ofOfficial(official.OFFICIAL[k]) : along.runs(dev, value) || along.paints(dev, value) ? along.runFor(dev, value) : null;
     if (run) return { run };
     if (value === 'tapo:other') return state.palette ? { run: { list: state.palette.map(rgb), step: 900, wide: 4, back: false } } : null;
   }

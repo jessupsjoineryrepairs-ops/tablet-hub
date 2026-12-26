@@ -167,7 +167,7 @@ class Fx {
       const row = x.along();
       x.next = now + (row ? row.every || 600 : x.fn && x.fn.every ? x.fn.every() : x.every);
       let c;
-      try { c = row ? { along: row((now - x.t0) / 1000), of: full(x.key) } : x.fn ? x.fn((now - x.t0) / 1000, x.n++) : (this.tree ? this.tree.colorNow() : null); } catch (e) { c = null; }
+      try { c = row ? { along: row((now - x.t0) / 1000), of: full(x.key), fade: row.fade } : x.fn ? x.fn((now - x.t0) / 1000, x.n++) : (this.tree ? this.tree.colorNow() : null); } catch (e) { c = null; }
       if (!c) continue;
       const key = typeof c === 'string' ? c : c.along ? String(c.along) : c.color + c.level;
       if (key === x.last) continue;
