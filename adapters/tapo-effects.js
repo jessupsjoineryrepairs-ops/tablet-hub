@@ -18,7 +18,7 @@ const EFFECTS = {
   meeting: seq('Violet and Gold', [[275, 100, 90], [320, 95, 100], [38, 95, 100], [320, 95, 60], [265, 100, 35]], { transition: 800, spread: 5, direction: IN, about: 'Violet and gold, turn about' }),
   curtains: seq('Red Velvet', [[348, 100, 100], [18, 100, 100], [40, 90, 100], [230, 100, 45], [250, 100, 30]], { transition: 800, spread: 5, direction: OUT, about: 'Theatre reds and amber, then night blue' }),
   ripples: seq('Raindrop Ripples', [[185, 90, 100], [200, 100, 55], [215, 100, 20], [215, 100, 12], [200, 100, 40]], { transition: 800, spread: 3, direction: OUT, about: 'Drops lighting up a dark pool' }),
-  tide: seq('Moon Tide', [[235, 100, 30], [225, 90, 70], [200, 25, 100], [180, 80, 80], [230, 100, 45]], { transition: 1000, spread: 6, direction: IN, about: 'Silver and navy water coming in' }),
+  tide: seq('Moon Tide', [[235, 100, 30], [225, 90, 70], [200, 60, 100], [180, 80, 80], [230, 100, 45]], { transition: 1000, spread: 6, direction: IN, about: 'Light blue and navy water coming in' }),
   mermaid: seq('Mermaid', [[170, 85, 100], [185, 70, 90], [265, 75, 95], [310, 65, 100], [200, 90, 80]], { transition: 900, spread: 6, direction: IN, about: 'Sea green, violet and pink' }),
   peacock: seq('Peacock', [[178, 100, 90], [150, 100, 80], [225, 100, 100], [280, 90, 80], [45, 95, 100]], { transition: 800, spread: 5, direction: OUT, about: 'Teal, royal blue and a flash of gold' }),
   blossom: seq('Cherry Blossom', [[340, 60, 100], [335, 30, 100], [350, 80, 90], [110, 55, 60], [340, 50, 100]], { transition: 1000, spread: 5, direction: IN, about: 'Pinks with a little spring green' }),

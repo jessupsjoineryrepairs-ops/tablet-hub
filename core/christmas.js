@@ -61,6 +61,12 @@ function setUp(store, registry, automation) {
     if (parts.length && !has('Hub Candy Canes')) parts.push(part(PARTS[3], glow, registry));
     db.settings.christmasV5 = true; store.save();
   }
+  // Given another look by hand, and then it still went round the Christmas ones after eight minutes: the look that was picked stays. Once; the box to tick is still there.
+  if (!db.settings.turnsV1) {
+    db.settings.turnsV1 = true;
+    for (const s of (db.automation || {}).scenes || []) if (s.show && !s.show.off && s.show.parts[0].name === 'Your saved look') { s.show.off = true; delete s.showing; }
+    store.save();
+  }
   if (db.settings.christmasV1) return null;
   const found = lights(db, registry.list());
   if (!found.length) return null; // looked for again at the next start

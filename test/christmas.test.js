@@ -154,4 +154,7 @@ test('the glow takes turns: wreaths, bulbs, snow; what was changed by hand is le
   automation.saveSceneTimes(glow.id, { show: false }); await automation.runScene(glow.id); assert.strictEqual(glow.showing, undefined, 'taking turns can be switched off');
   automation.saveSceneTimes(glow.id, { show: true }); await automation.runScene(glow.id); assert.ok(glow.showing);
   automation.saveScene({ id: glow.id, name: glow.name, actions: [{ deviceId: 'k', action: 'effect', value: 'fx:ocean' }] }); assert.deepStrictEqual([glow.show.off, glow.showing], [true, undefined], 'saved with another look: that one stays');
+  // It still went round the Christmas looks after the one that was picked: put right once, and the box can be ticked again.
+  automation.saveSceneTimes(glow.id, { show: true }); delete S.turnsV1; glow.showing = { part: 1 }; X.setUp(store, registry, automation); assert.deepStrictEqual([glow.show.off, glow.showing], [true, undefined]);
+  automation.saveSceneTimes(glow.id, { show: true }); X.setUp(store, registry, automation); assert.strictEqual(glow.show.off, undefined);
 });

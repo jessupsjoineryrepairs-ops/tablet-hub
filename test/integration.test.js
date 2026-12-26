@@ -226,6 +226,8 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.deepStrictEqual([(await view()).effect, st.info.lighting_effect.type, st.info.lighting_effect.enable], [id, 'sequence', 1]);
     await act(strip, 'effect', 'tapo:mermaid'); assert.deepStrictEqual([(await view()).effect, st.info.lighting_effect.enable, st.info.lighting_effect.sequence.length], ['tapo:mermaid', 1, 5]);
     await act(strip, 'effect', 'tapo:fire'); assert.deepStrictEqual([(await view()).effect, st.info.lighting_effect.enable, st.info.lighting_effect.sequence.length], ['tapo:fire', 1, 8], 'flames along it too');
+    st.deaf = 1; await act(strip, 'effect', 'tapo:tide'); assert.strictEqual(st.info.lighting_effect.sequence.length, 8, 'it said yes and carried on'); await sleep(2900);
+    assert.deepStrictEqual([st.info.lighting_effect.sequence.length, (await view()).effect], [5, 'tapo:tide'], 'looked at, and told again');
     st.refuse = true; await act(strip, 'effect', id); assert.strictEqual((await view()).effect, id, 'the hub plays it when the strip won\'t'); st.refuse = false;
     await act(strip, 'color', '#00ff00'); assert.deepStrictEqual([st.info.lighting_effect.enable, st.info.hue, (await view()).effect || null], [0, 120, null]);
     await act(strip, 'along', 'none'); assert.strictEqual((await view()).along, 'none');
