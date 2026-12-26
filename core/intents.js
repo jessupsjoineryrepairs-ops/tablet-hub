@@ -922,11 +922,20 @@ function repeats(s, ctx) {
   return { intent: 'schedule', inner, time: t.time, days };
 }
 
+// "Set a timer to block the kids' devices in 20 minutes" is a block with a delay, not a timer that rings. And "lock the kids" is "block": there is no lock on a child's internet.
+function blocking(s, ctx) {
+  const m = /^(?:(?:can|could) you )?(?:(?:set|start|put|make|create|add|give) )?(.*?\btimer\b.*?) to ((?:un|b)?(?:lock|block)|pause|turn|switch) (.+)$/.exec(s);
+  if (m) { const tail = m[2] + ' ' + m[3], secs = parseDelay(tail, ctx.now) ? 0 : parseDuration(m[1]); if (secs || parseDelay(tail, ctx.now)) s = tail + (secs ? secs % 60 ? ' in ' + secs + ' sec' : ' in ' + secs / 60 + ' minutes' : ''); }
+  if (!(ctx.devices || []).some((d) => d.kind === 'internet') || !/\b(un)?(lock|block)\b/.test(s)) return s;
+  const own = (ctx.devices || []).filter((d) => d.kind === 'internet').map((d) => normalise(d.name).split(' ')[0]).filter((w) => w.length > 2), who = new RegExp('\\b(?:kids?|children|internet|wifi|devices|phones?|tablets?|ipads?' + own.map((w) => '|' + w.replace(/[^a-z0-9]/g, '')).join('') + ')\\b');
+  if (!who.test(s) || /\b(doors?|gate|garage)\b/.test(s)) return s;
+  return s.replace(/\b(?:set|put|place|start) (?:an? |the )?(?:lock|block)(?: on| for| to)?\b/, 'block').replace(/\block\b/g, 'block').replace(/\bunlock\b/g, 'unblock');
+}
 function parseOne(text, ctx) {
   ctx = Object.assign({ devices: [], rooms: [], scenes: [], aliases: [], now: new Date() }, ctx || {});
   // "30 second timer" would otherwise be read as the ordinal "32nd".
   if (/\b(timers?|countdown)\b|\b(in|for) \S+([ -]\S+)?[ -]sec/i.test(String(text || ''))) text = String(text).replace(/\b(\d+|[a-z]+)[ -](seconds?|secs?)\b/gi, '$1 sec');
-  const s = normalise(text).replace(/^((and|but|so|ok|okay|hey|please|um|uh|oh|then) )+/, '');
+  const s = blocking(normalise(text).replace(/^((and|but|so|ok|okay|hey|please|um|uh|oh|then) )+/, ''), ctx);
   if (!s) return { intent: 'unknown', heard: '' };
   let m;
 

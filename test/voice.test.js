@@ -272,3 +272,26 @@ test('an event late in the evening ends the next day', async () => {
   await g.addEvent({ title: 'Lunch', date: '2026-12-31', start: '12:00' });
   assert.deepStrictEqual(sent.map((b) => b.end.dateTime), ['2027-01-01T00:30:00', '2027-01-01T01:00:00', '2026-12-31T13:00:00']);
 });
+
+test('"set a timer to block the kids in 20 minutes" blocks them then; "lock" is "block"; and asking twice plans it once', async () => {
+  const later = async (t) => { const h = home(); h.devs.kids.name = 'Kids Devices'; h.voice.sure = null; const r = await h.voice.command(t, 'x'); if (r.confirm) await h.voice.command('yes', 'x'); return h.timers.map((x) => [x.seconds, x.spec.steps]); };
+  const want = [[1200, [{ deviceId: 'kids', action: 'power', value: false }]]];
+  for (const t of ['block the kids devices in 20 minutes', 'lock the kids devices in 20 minutes', 'set a lock on the kids devices in 20 minutes', 'set a block on the kids devices in 20 minutes', 'set a timer to block the kids devices in 20 minutes', 'set a 20 minute timer to block the kids devices', 'set a timer for 20 minutes to lock the kids devices']) assert.deepStrictEqual(await later(t), want, t);
+  const parse = require('../core/intents').parse, ctx = { devices: Object.values(home().devs) }; assert.strictEqual(parse('set a timer for 20 minutes', ctx).intent, 'timer_set'); assert.strictEqual(parse('set a pasta timer for 5 minutes', ctx).intent, 'timer_set');
+  { const h = home(); await h.assistant._runTool('set_timer', { seconds: 1200, label: 'Block kids' }); assert.deepStrictEqual(h.timers.map((x) => [x.seconds, x.spec.steps]), want, 'a timer called that'); }
+  for (const args of [{ device_id: 'kids', blocked: true }, { device_id: 'kids', action: 'power' }, { device_id: 'kids', action: 'power', value: 'off' }, { device_id: 'Kids', blocked: true }, { wifi_mac: 'kids', blocked: true }, { device_id: 'kids', action: 'pause' }]) {
+    const h = home(); h.assistant.timers.list = () => h.timers; const put = () => h.assistant._runTool('do_later', Object.assign({ seconds: 1200, label: 'Block kids' }, args));
+    await put(); await put(); assert.deepStrictEqual(h.timers.map((x) => [x.seconds, x.spec.steps]), want, JSON.stringify(args)); assert.strictEqual(h.timers[0].spec.said, 'The internet is off for Kids.');
+  }
+});
+
+test('when a planned block is due, the internet does go off: tried again when it fails or didn\'t take', async () => {
+  const P = require('../core/planned'), t = (value) => ({ label: 'Block kids', action: { steps: [{ deviceId: 'kids', action: 'power', value }] } });
+  for (const value of [false, null, undefined, 'off']) { const h = home(); assert.strictEqual(await P.run(h.assistant.registry, t(value), [1, 1]), 0); assert.deepStrictEqual([h.devs.kids.state.on, h.calls.length], [false, 1]); }
+  for (const how of ['fails', 'stuck']) {
+    const h = home(), reg = h.assistant.registry, act = reg.action; let n = 0; reg.action = async (...a) => { if (++n < 3) { if (how === 'fails') throw new Error('no answer'); return; } return act(...a); };
+    assert.strictEqual(await P.run(reg, t(false), [1, 1]), 0); assert.deepStrictEqual([h.devs.kids.state.on, n], [false, 3], how);
+  }
+  const h = home(); h.assistant.registry.action = async () => { throw new Error('no answer'); }; assert.strictEqual(await P.run(h.assistant.registry, t(false), [1, 1]), 1, 'and it says so when it really can\'t');
+  const reg = home().assistant.registry; assert.deepStrictEqual(P.meant(reg, 'Block kids').steps, [{ deviceId: 'kids', action: 'power', value: false }]); for (const l of ['pasta', 'kids bath', 'unblock kids', 'Block party', '']) assert.strictEqual(P.meant(reg, l), null, l);
+});

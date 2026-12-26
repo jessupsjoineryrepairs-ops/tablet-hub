@@ -295,7 +295,7 @@ media.on('change', (v) => broadcast('media', v));
 media.on('key', (action) => broadcast('mediaKey', { action }));
 media.on('show', (page, extra) => broadcast('mediaShow', Object.assign({ page }, extra)));
 timers.on('change', (l) => broadcast('timers', l));
-const hubSound = require('./core/hubsound');
+const hubSound = require('./core/hubsound'), planned = require('./core/planned');
 hubSound.prepare();
 // Something finished: the screens hear it at once. When the hub's own sound is known to work it makes the sound; otherwise the screens
 // start theirs straight away and the hub tries too, taking over if it turns out it can.
@@ -306,11 +306,9 @@ async function ringOut(t, c, play) {
   if (ok !== sure) broadcast('timerSound', { id: t.id, hub: ok });
 }
 timers.on('done', (t) => { const c = hubSound.pick(); ringOut(t, c, (quiet) => hubSound.ring(c.kind, c.i, loud('timer'), quiet).catch((e) => { console.error('[timer sound] ' + e.message); return false; })); });
+timers.on('done', (t) => { const plan = planned.meant(registry, t.label); if (plan) timers.emit('action', { id: t.id, label: t.label, action: plan }); });
 timers.on('action', async (t) => {
-  let failed = 0;
-  for (const st of (t.action.steps || [])) {
-    try { await registry.action(st.deviceId, st.action, st.value === undefined ? null : st.value); } catch (e) { failed++; console.error('[timer] ' + t.label + ': ' + e.message); }
-  }
+  const failed = await planned.run(registry, t);
   broadcast('actionDone', { label: t.label, said: failed ? 'I couldn\'t finish: ' + t.label + '.' : (t.action.said || t.label + ' done.'), bad: !!failed, remind: t.action.remind });
 });
 // Alarms ring until someone stops them, for up to five minutes; reminders are said once.

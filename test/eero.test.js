@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path');
 process.env.HUB_EERO_GONE_MS = '1'; process.env.HUB_EERO_SLOW_MS = '20'; process.env.HUB_EERO_LEFT_MS = '0'; process.env.HUB_EERO_LAG_MS = '0'; process.env.HUB_EERO_OPEN_UNTIL = String(Date.now() + 3600000);
 process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-eero-')); process.env.HUB_EERO_SAME = [3, 8].map((n) => require('crypto').createHash('sha256').update('hub ' + (n > 3 ? '00' : 'aa') + ':00:00:00:00:0' + n).digest('hex').slice(0, 8)).join('-');
-process.env.HUB_EERO_OFF_AT = String(Date.now() + 86400000); process.env.HUB_EERO_ITS = ''; process.env.HUB_EERO_KID = require('crypto').createHash('sha256').update('hub mias').digest('hex').slice(0, 8); process.env.HUB_EERO_NINTENDO = String(Date.now() + 3600000);
+process.env.HUB_EERO_ME = '0'; process.env.HUB_EERO_OFF_AT = String(Date.now() + 86400000); process.env.HUB_EERO_ITS = ''; process.env.HUB_EERO_KID = require('crypto').createHash('sha256').update('hub mias').digest('hex').slice(0, 8); process.env.HUB_EERO_NINTENDO = String(Date.now() + 3600000);
 const net = require('../core/net'), store = require('../core/store'), mdns = require('../discovery/mdns');
 const N = '/2.2/networks/7', mac = (n) => (n > 3 ? '00' : 'aa') + ':00:00:00:00:0' + n, wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -703,4 +703,17 @@ test('the address was read off the phone itself: it is the one with that name, a
       assert.deepStrictEqual([it().name, it().with, h.row(8), h.row(1).name, h.kids().includes(it().mac), !!(it().paused || it().listed)], ['Mias Phone', undefined, undefined, 'Leos Phone', true, false]); assert.strictEqual(e.itsOnce, true);
     });
   } finally { Date.now = now; process.env.HUB_EERO_ITS = ''; }
+});
+
+test('the tablet the hub runs on is never blocked: not by itself, and not with the group it was put in', async () => {
+  process.env.HUB_EERO_ME = ''; const os0 = os.networkInterfaces;
+  try { await house((g) => { e.groups[0].macs = [mac(1), mac(7)]; cloud.profile.devices.push({ url: N + '/devices/7', mac: mac(7) }); }, (c) => { c.extra = [{ n: 7, hostname: 'Tablet', device_type: 'tablet', ip: '10.9.9.7', connected: true }]; }, async () => {
+    os.networkInterfaces = () => ({ wlan0: [{ address: '10.9.9.7' }] });
+    const ok = (why) => assert.deepStrictEqual([!!cloud.paused[7], cloud.black.includes(mac(7)), e.groups.some((g) => g.macs.includes(mac(7))), !!e.always[mac(7)]], [false, false, false, true], why);
+    await assert.rejects(reg.action('eero-account', 'pauseClient', { mac: mac(7), paused: true }), /never blocked|always stay online/);
+    await look(); await look(); await look(); ok('out of the group'); assert.ok(!cloud.profile.devices.some((d) => d.mac === mac(7)), 'also at eero');
+    // "Block the kids in 20 minutes", when the 20 minutes are over.
+    const T = new (require('../core/timers').Timers)(), due = new Promise((r) => T.on('action', async (t) => r(await require('../core/planned').run(reg, t, [1])))); T.addAction(1, 'Block kids', { steps: [{ deviceId: kids().id, action: 'power', value: false }] }); await wait(1100); T._check();
+    assert.strictEqual(await due, 0); await look(); ok('while the kids are blocked'); assert.strictEqual(kids().state.on, false); assert.ok(cloud.black.includes(mac(1)), 'and they are'); await reg.action(kids().id, 'power', true);
+  }); } finally { process.env.HUB_EERO_ME = '0'; os.networkInterfaces = os0; cloud.profile.devices = cloud.profile.devices.filter((d) => d.mac !== mac(7)); delete e.always; }
 });

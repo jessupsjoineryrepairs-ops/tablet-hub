@@ -568,4 +568,5 @@ test('the last of her own voice, still in the room as the sound ends, is not tak
   const start = () => { const h = wall(0.05); h.live.begin({}); h.ws.readyState = 1; h.ws.onopen(); h.ws.onmessage({ data: JSON.stringify({ type: 'ready', model: 'm' }) }); h.ws.onmessage({ data: new Int16Array(12000).buffer }); for (let i = 0; i < 6; i++) h.block(0.008); h.sent.length = 0; return h; };
   const a = start(); a.block(0.008); a.block(0.008); assert.strictEqual(a.live.playing(), false); assert.strictEqual(a.loud(), 0, 'her echo'); for (let i = 0; i < 6; i++) a.block(0.008); assert.ok(a.loud() > 0, 'half a second later everything counts again');
   const b = start(); b.block(0.2); b.block(0.2); assert.ok(b.loud() >= 2, 'a person answering straight away: nothing of it is lost');
+  const c = start(); c.ws.onmessage({ data: JSON.stringify({ type: 'done', text: 'Planned' }) }); c.ws.onmessage({ data: new Int16Array(24000).buffer }); for (let i = 0; i < 3; i++) c.block(0.2); assert.strictEqual(c.loud(), 0, 'a bang while she says it is done doesn\'t cut that off'); for (let i = 0; i < 4; i++) c.block(0.2); assert.ok(c.loud() > 0, 'somebody who goes on talking does');
 });
