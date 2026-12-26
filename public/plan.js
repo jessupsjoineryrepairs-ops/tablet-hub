@@ -120,7 +120,7 @@
       '<div class="lsch-r"><h3><em>2</em>What each one shows</h3><div id="plEd"></div></div></div>' +
       '<div class="lsch-when"><h3><em>3</em>When</h3><div class="lsch-how"><button data-pl="timed" data-v="1">At set times</button><button data-pl="timed" data-v="">Only when I tap it</button></div>' +
       '<div class="lsch-times"><label>On <input type="time" id="plOn" value="' + esc(M.on) + '"></label><label>Off <input type="time" id="plOff" value="' + esc(M.off) + '"></label>' + U.daysHtml(M.days).replace(/data-act="schDay"/g, 'data-pl="day"').replace(/data-val=/g, 'data-v=') + '</div><div class="sub" id="plSay"></div>' +
-      (M.parts ? '<label class="check-inline"><input type="checkbox" id="plTurns"> Change through the evening: ' + M.parts.map(function (p) { return esc(p.name); }).join(', then ') + '</label>' : '') +
+      (M.parts ? '<label class="check-inline"><input type="checkbox" id="plTurns"> Don\'t stay on what I picked, but change through the evening: ' + M.parts.map(function (p) { return esc(p.name); }).join(', then ') + '</label>' : '') +
       (M.other.length ? '<div class="sub">It also does this, which stays as it is: ' + esc(M.other.map(U.stepText).join(', ')) + '</div>' : '') + '</div>' +
       '<div class="mk-save lsch-save"><b><em>4</em>Name it</b><input id="plName" maxlength="36" placeholder="e.g. Evening lights" autocomplete="off" value="' + esc(M.name) + '"><button class="btn" data-pl="try"></button><button class="btn primary big" data-pl="save">Save</button>' + (M.id ? '<button class="btn danger" data-pl="delete">Delete</button>' : '') + '</div>';
     paint(true);

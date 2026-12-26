@@ -316,6 +316,7 @@ function tapo(ip, model, type, info) {
         if (reqJson.method === 'set_lighting_effect') {
           const q = reqJson.params, need = ['id', 'name', 'type', 'segments', 'expansion_strategy', 'display_colors', 'duration', 'transition'].concat(q.type === 'random' ? ['hue_range', 'saturation_range', 'brightness_range', 'init_states'].concat(q.custom ? ['backgrounds'] : []) : ['sequence', 'spread', 'direction', 'repeat_times']);
           if (q.bAdjusted) st.info.lighting_effect.brightness = q.brightness;
+          else if (st.deaf && q.enable) st.deaf--; // says yes and carries on as it was
           else if (st.refuse && q.enable || need.some((k) => q[k] === undefined)) code = -1008; else st.info.lighting_effect = q;
         }
         if (reqJson.method === 'get_device_info') result = st.info;

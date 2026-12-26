@@ -275,7 +275,17 @@ module.exports = {
       dev._fxKey = key; dev._fxAt = Date.now(); dev._plain = false;
       // A strip can say yes and carry on as it was: look a moment later, and send it once more if so.
       clearTimeout(dev._fxCheck);
-      if (!run) dev._fxCheck = setTimeout(async () => {
+      if (run) {
+        const mine = dev.config.ran, near = (a) => Array.isArray(a) && a.length === body.display_colors.length && a.every((c, i) => c.every((n, k) => Math.abs(n - body.display_colors[i][k]) < 4));
+        dev._fxCheck = setTimeout(async () => {
+          try {
+            const i = await smart(dev, 'get_device_info'), le = i.lighting_effect || {};
+            if (dev.config.ran !== mine || !i.device_on || (le.enable && near(le.display_colors))) return;
+            console.warn('[tapo] ' + dev.name + ' is not playing ' + value + ' (it says: ' + (le.enable ? le.name || le.id : 'no effect') + '), sending it again');
+            await smart(dev, 'set_lighting_effect', body);
+          } catch (e) { /* the next look at the strip says what it plays */ }
+        }, 2500);
+      } else dev._fxCheck = setTimeout(async () => {
         try {
           const i = await smart(dev, 'get_device_info'), le = i.lighting_effect || {};
           if (dev._fxKey !== key || !i.device_on || (le.enable && official.seen(le) === key)) return;

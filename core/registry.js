@@ -328,6 +328,7 @@ class Registry extends EventEmitter {
       // Adapters only need to understand "power"; turn a toggle into on/off here.
       if (action === 'toggle') { action = 'power'; value = !dev.state.on; }
       let result;
+      if (['power', 'effect', 'color'].includes(action)) (this.lookAt = this.lookAt || {})[dev.id] = Date.now(); // when it was last told what to show (Automation._keep gives way to that)
       const wasOn = !!(dev.state && dev.state.on);
       if (this.fx) {
         // One built here is painted on by Nanoleaf's own adapter, panel by panel; any other light gets its colours from the hub.
@@ -369,7 +370,7 @@ class Registry extends EventEmitter {
         dev.state = Object.assign({}, dev.state, { brightness: dev.config.lastBright });
       }
       if (action === 'color' && dev.state) dev.state = Object.assign({}, dev.state, { on: true, color: String(value) });
-      if (this.fx && action === 'power' && value && !wasOn && this.fx.isFx(dev.config.lastFx) && !this.fx.current(dev.id)) {
+      if (this.fx && action === 'power' && value && !wasOn && !(o && o.look) && this.fx.isFx(dev.config.lastFx) && !this.fx.current(dev.id)) {
         dev.state = Object.assign({}, dev.state, { on: true });
         const again = this.fx.start(dev.id, dev.config.lastFx);
         if (again) again.catch(() => {}); // the light is on either way; the next colour tries again

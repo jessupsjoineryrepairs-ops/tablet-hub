@@ -47,6 +47,7 @@ function sensitiveReason(dev, action, value) {
 class Automation extends EventEmitter {
   constructor(registry) {
     super();
+    this.watched = new Map(); // device id -> what a scene just gave it (_keep)
     this.registry = registry;
     this.timer = null;
     this.busy = new Set();
@@ -77,9 +78,9 @@ class Automation extends EventEmitter {
   }
 
   // One step of a scene or schedule.
-  async _step(st) {
+  async _step(st, o) {
     if (!security.stepOk(this.registry.get(st.deviceId), st.action)) throw new Error('Only blocking and unblocking can be part of a scene');
-    return this.registry.action(st.deviceId, st.action, st.value);
+    return this.registry.action(st.deviceId, st.action, st.value, o);
   }
 
   saveScene(s) {
@@ -226,15 +227,38 @@ class Automation extends EventEmitter {
     await Promise.all(Array.from(byDevice.entries()).map(async ([devId, list]) => {
       const d = this.registry.get(devId), name = d ? d.name : devId;
       for (const st of list) {
-        const go = () => this._step(st);
+        const look = st.action === 'power' && st.value && list.some((x) => x.action === 'effect' || x.action === 'color'); // it's told in a moment what to show, so what it played before doesn't start again
+        const go = () => (look ? this._step(st, { look: true }) : this._step(st));
         try {
           // A light that doesn't answer for a moment gets a second go.
           const r = await go().catch((e) => { if (!d || d.kind !== 'light') throw e; return new Promise((ok) => setTimeout(ok, AGAIN_MS)).then(go); });
           if (r && r.note) notes.push({ device: name, note: r.note + (r.why ? ' ' + r.why : '') });
-        } catch (e) { failed.push({ device: name, error: e.message }); break; }
+        } catch (e) { failed.push({ device: name, id: devId, error: e.message }); if (st.action !== 'brightness') break; } // not dimmed is no reason to go without its effect
       }
     }));
     return { failed, notes };
+  }
+
+  // For ten minutes after a scene came on its lights are looked at: one that didn't answer, or still plays something else, is told again, three times at most.
+  // Whoever gave it something else since then goes first.
+  _watch(todo, failed) {
+    const ids = Array.from(new Set(todo.map((x) => x.deviceId)));
+    for (const id of ids) if ((this.registry.get(id) || {}).kind === 'light') this.watched.set(id, { steps: todo.filter((x) => x.deviceId === id), failed: failed.some((x) => x.id === id), at: Date.now(), tries: 0, until: Date.now() + 600000 });
+  }
+  async _keep(now) {
+    if (this.keeping) return; this.keeping = true;
+    try {
+      await Promise.all(Array.from(this.watched).map(async ([id, w]) => {
+        const d = this.registry.get(id), want = (w.steps.find((x) => x.action === 'effect') || {}).value, fx = this.registry.fx;
+        if (!d || now > w.until || w.tries >= 3 || ((this.registry.lookAt || {})[id] || 0) > w.at) return this.watched.delete(id);
+        if (now - w.at < 15000) return;
+        // Only where it's certain what plays: an effect from the hub, or a strip, which says it itself.
+        const s = d.state || {}, plays = (fx && fx.current(id)) || (want && (d.info || {}).strip && !['tapo:other', 'strip:rainbow'].includes(s.effect) ? s.effect || null : undefined); // (those two may be ours, dressed up: see tapo-along.js)
+        if (!w.failed && (s.on === false || d.online === false || !want || plays === undefined || plays === (fx && fx.isFx(want) ? require('./fx').full(want) : want))) return;
+        w.tries++; console.warn('[scene] ' + d.name + (w.failed ? ' did not answer' : ' plays ' + plays + ' and not ' + want) + ': told again');
+        const r = await this._do(w.steps); w.failed = !!r.failed.length; w.at = Date.now();
+      }));
+    } finally { this.keeping = false; }
   }
 
   // Two light schedules that want the same lights at the same time: the one that was saved last has them, until it goes off itself. -> the lights schedule s must leave alone
@@ -254,7 +278,9 @@ class Automation extends EventEmitter {
     const todo = skip ? scene.actions.filter((x) => !skip.has(x.deviceId)) : scene.actions;
     if (!todo.length) { console.log('[scene] ' + scene.name + ': a newer schedule has these lights'); return { ok: true, scene: scene.name, failed: [], notes: [] }; }
     await this.show.stop(Array.from(new Set(todo.map((x) => x.deviceId))));
+    for (const x of todo) this.watched.delete(x.deviceId);
     const { failed, notes } = await this._do(todo);
+    this._watch(todo, failed);
     // What the lights said, for Settings → Schedules.
     const said = failed.map((x) => x.device + ': ' + x.error).concat(notes.map((x) => x.device + ': ' + x.note)).join(' · ').slice(0, 400);
     if ((scene.said || '') !== said) { if (said) scene.said = said; else delete scene.said; this._changed(); }
@@ -416,6 +442,7 @@ class Automation extends EventEmitter {
     }
     this._catchUp(now);
     this.show.tick(now.getTime());
+    this._keep(now.getTime()).catch((e) => console.error('[scene] ' + e.message));
   }
 
   start() {

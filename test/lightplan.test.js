@@ -87,3 +87,17 @@ test('two schedules want the same strip at the same time: the one saved last has
     assert.deepStrictEqual(await run(at(22)), ['nano power false']); assert.deepStrictEqual(await run(at(23)), ['strip power false']);
   } finally { Date.now = old; }
 });
+
+test('a light that plays something else than its schedule says is told again; whoever changes it later goes first', async () => {
+  const at0 = Date.now(), effects = () => did.filter((x) => /strip effect/.test(x)).length, keep = async (secs) => { await A._keep(at0 + secs * 1000); await soon(); };
+  const was = registry.action, looked = async (id, a, v, o) => { if (a !== 'brightness') (registry.lookAt = registry.lookAt || {})[id] = Date.now(); if (a === 'brightness' && registry.dim) throw new Error('no'); if (registry.dead) throw new Error('not answering'); return was(id, a, v, o); };
+  let hub = null; registry.fx = { current: (id) => (id === 'strip' ? hub : null), isFx: () => true }; registry.action = looked;
+  try {
+    const r = await P.save(registry, A, { name: 'Bay', lights: [{ id: 'strip', bright: 50, effect: 'tapo:tide' }], on: '18:00', off: '23:00', days: [1] }, morning);
+    did.length = 0; registry.dim = true; await A.runScene(r.scene.id); registry.dim = false; assert.strictEqual(effects(), 1, 'not dimmed, but it has its effect');
+    await keep(20); assert.strictEqual(effects(), 2, 'and it is dimmed after all'); await keep(40); assert.strictEqual(effects(), 2);
+    hub = 'tapo:tide'; await keep(60); assert.strictEqual(effects(), 2, 'as it should be'); hub = 'fx:candy'; await keep(80); assert.strictEqual(effects(), 3, 'the candy canes give way');
+    await new Promise((ok) => setTimeout(ok, 5)); await looked('strip', 'effect', 'fx:candy'); await keep(120); assert.strictEqual(effects(), 4, 'picked by hand: it stays'); assert.strictEqual(A.watched.size, 0);
+    did.length = 0; registry.dead = true; await A.runScene(r.scene.id); registry.dead = false; hub = null; assert.strictEqual(effects(), 0); await keep(30); assert.strictEqual(effects(), 1, 'it answers again');
+  } finally { registry.action = was; delete registry.fx; delete registry.lookAt; }
+});
