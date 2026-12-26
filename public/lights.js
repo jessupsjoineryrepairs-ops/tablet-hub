@@ -46,8 +46,9 @@
   function run() { if (!loop.on) { loop.on = true; loop.last = 0; loop.lag = 16; loop.since = 0; loop.step = Math.max(0, loop.step - 1); requestAnimationFrame(beat); } } // (each time it opens, one step up is tried again)
   function clock() { return (Date.now() + (state.skew || 0)) / 1000; } // the hub's
   function beat(now) {
-    var M = S.maker, me = M || L; if (!me || !me.draw) { loop.on = false; return; }
-    if (M ? shut('maker', 'mk-sheet') : shut('lab', 'lab-sheet')) { loop.on = false; return M ? S.leave() : close(); }
+    var M = S.maker, me = M || S.guest || L; if (!me || !me.draw) { loop.on = false; return; }
+    if (me === S.guest && !me.up()) { if (me.eye) me.eye.disconnect(); S.guest = null; loop.on = false; return; }
+    if (M ? shut('maker', 'mk-sheet') : me !== S.guest && shut('lab', 'lab-sheet')) { loop.on = false; return M ? S.leave() : close(); }
     requestAnimationFrame(beat);
     var t = Date.now() / 1000 % 86400, began = performance.now(), l = me.cards, n = l.length, some = 0, i, c, spent = function () { return performance.now() - began; };
     if (loop.last) loop.lag += (Math.min(120, now - loop.last) - loop.lag) * 0.05; loop.last = now;
@@ -141,12 +142,21 @@
   S.sorted = sorted;
   function find(v) { return L.list.filter(function (x) { return x.id === v; })[0] || null; }
   // Its picture is about to be seen: painted ones first need their frames from the hub, one at a time.
-  function meet(c) { if (c.play) return; if (!c.x.film || c.x.films) { c.play = G.player(c.x, c.o || L.o); return; } if (!c.asked) { c.asked = true; fetchFilm(L, c.x, function () { c.play = G.player(c.x, me.o); }); } var me = L; }
+  function meet(c) { meetIn(L, c); }
+  function meetIn(me, c) { if (c.play) return; if (!c.x.film || c.x.films) { c.play = G.player(c.x, c.o || me.o); return; } if (!c.asked) { c.asked = true; fetchFilm(me, c.x, function () { c.play = G.player(c.x, me.o); }); } }
   function fetchFilm(me, x, then) {
     me.line = (me.line || Promise.resolve()).then(function () {
-      if (L !== me || x.films) return x.films && then();
+      if ((L !== me && S.guest !== me) || x.films) return x.films && then();
       return U.api('GET', '/api/effects/film?device=' + encodeURIComponent(me.tab.ids[0]) + '&id=' + encodeURIComponent(x.id)).then(function (r) { x.films = r.films; then(); }, function () { x.film = false; then(); });
     });
+  }
+  // The same moving pictures on another page (plan.js): every canvas in the box with an effect's name on it (data-fx). r: what the hub said about this light's
+  // effects, up: is that page still there?
+  function gallery(box, r, d, up) {
+    var was = S.guest, me = { cards: [], board: r.svg ? G.board(r.svg) : null, lamp: r.kind === 'strip' && !isStrip(d), o: { places: r.kind === 'panels' ? r.places : null, one: r.one }, tab: { ids: [d.id] }, draw: function () {}, up: up };
+    if (was && was.eye) was.eye.disconnect(); if (was) me.line = was.line; S.guest = me;
+    [].forEach.call(box.querySelectorAll('canvas[data-fx]'), function (c) { var x = r.list.filter(function (y) { return y.id === c.getAttribute('data-fx'); })[0]; if (x) me.cards.push({ el: c, x: x, see: false }); });
+    watch(me, function (c) { meetIn(me, c); }); run();
   }
   // What it plays now, or was just told to.
   function current() {
@@ -209,5 +219,5 @@
     (together() ? L.on.filter(S.all.lit) : L.on.length ? L.on : [first()]).forEach(function (k) { U.slideSend(k, 'brightness', v); });
   });
 
-  window.HubLab = Object.assign(S, { ICON: ICON, dev: dev, allOf: allOf, isStrip: isStrip, kindOf: kindOf, kindName: kindName, clock: clock, open: open, run: run, watch: watch, drawBig: drawBig, lab: lab, closeLab: close });
+  window.HubLab = Object.assign(S, { gallery: gallery, ICON: ICON, dev: dev, allOf: allOf, isStrip: isStrip, kindOf: kindOf, kindName: kindName, clock: clock, open: open, run: run, watch: watch, drawBig: drawBig, lab: lab, closeLab: close });
 })();

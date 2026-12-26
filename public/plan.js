@@ -106,7 +106,7 @@
   function fxHtml(d, l) {
     var gs = groupsOf(d); if (!gs) return '<p class="muted">One moment…</p>'; var f = filterOf(gs);
     return gs.filter(function (g) { return f === 'All' ? g[0] !== 'Favourites' && g[0] !== 'New' : g[0] === f; }).map(function (g) {
-      return '<div class="fx-group"><h4>' + esc(g[0]) + ' <em>' + g[1].length + '</em></h4><div class="fx-grid">' + g[1].map(function (x) { return U.fxTile(d, fxNamed(d, x.id) || x, l.effect === x.id, true); }).join('') + '</div></div>';
+      return '<div class="fx-group"><h4>' + esc(g[0]) + ' <em>' + g[1].length + '</em></h4><div class="' + (M.lab[d.id].list ? 'lsch-mov' : 'fx-grid') + '">' + g[1].map(function (x) { return M.lab[d.id].list ? '<button class="lx-card' + (l.effect === x.id ? ' sel' : '') + '" data-act="effect" data-val="' + esc(x.id) + '"><canvas data-fx="' + esc(x.id) + '"></canvas><b>' + esc(x.name) + '</b></button>' : U.fxTile(d, fxNamed(d, x.id) || x, l.effect === x.id, true); }).join('') + '</div></div>';
     }).join('');
   }
   function whenSays() {
@@ -130,8 +130,9 @@
     var ed = $('plEd'), row, b = $('sheetBody');
     if (all) {
       if (ed.parentNode.className !== 'lsch-r') document.querySelector('.lsch-r').appendChild(ed);
-      ed.innerHTML = editHtml(); var on = ed.querySelector('.fx-grid .sel'), box = ed.querySelector('.fx-all'); if (on && box) box.scrollTop = Math.max(0, on.getBoundingClientRect().top - box.getBoundingClientRect().top - 60);
+      ed.innerHTML = editHtml(); var on = ed.querySelector('.fx-all .sel'), box = ed.querySelector('.fx-all'); if (on && box) box.scrollTop = Math.max(0, on.getBoundingClientRect().top - box.getBoundingClientRect().top - 60);
       $('plRows').innerHTML = rowsHtml();
+      var d = dev(M.sel), r = d && M.lab[d.id]; if (r && r.list && box) (function (me) { window.HubLab.gallery(box, r, d, function () { return M === me && state.sheetMode === 'plan' && document.body.contains(box); }); })(M);
       if (window.innerWidth <= 900 && M.sel && (row = b.querySelector('.lsch-row.sel'))) row.parentNode.insertBefore(ed, row.nextSibling); // a phone shows it right under the light
     } else {
       lights().forEach(function (d) { var r = b.querySelector('[data-row="' + d.id + '"]'), l = M.looks[d.id]; if (!r || !l) return; r.querySelector('small').textContent = words(l, d); var i = r.querySelector('i'); if (i) i.setAttribute('style', dot(l, d)); });
