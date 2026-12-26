@@ -29,6 +29,7 @@ function freeMemMB() { try { const m = /MemAvailable:\s+(\d+) kB/.exec(require('
 const WARM_MS = 30000, WARM_MAX = 12; // an hour
 const READY_WAIT_MS = 20000, RECENT_MS = 25000;
 const ASK_MS = Number(process.env.HUB_LIVE_ASK_MS) || 25000; // the longest a camera's own service gets to hand over an address
+const QUIET_MS = Number(process.env.HUB_LIVE_QUIET_MS) || 8000;
 const NOTHING_MS = Number(process.env.HUB_LIVE_NOTHING_MS) || 0; // for the tests
 
 let tlsCache = null;
@@ -364,7 +365,8 @@ class Live extends EventEmitter {
     if (/not installed|can't show/.test(message)) return; // retrying won't help
     // Try again with growing gaps while someone is still watching.
     s.tries++;
-    const wait = s.tries === 1 && this._recent(s) ? 200 : Math.min(30000, 1000 * Math.pow(2, Math.min(s.tries, 5)));
+    // A camera on the home Wi-Fi that did play is asked again soon: it only let go for a moment.
+    const home = !((this.registry.get(s.devId) || {}).info || {}).cloud, wait = s.tries === 1 && this._recent(s) ? 200 : Math.min(s.wasLive && !/password/.test(message) ? (home ? 4000 : 12000) : 30000, 1000 * Math.pow(2, Math.min(s.tries, 5)));
     clearTimeout(s.retry);
     s.retry = setTimeout(() => {
       if (!s.stopped && Date.now() - s.seen < IDLE_MS) this._start(s);
@@ -410,6 +412,12 @@ class Live extends EventEmitter {
 
   _reap() {
     let changed = false;
+    // It says it plays, but nothing new has come for a while (the camera went quiet without hanging up): begin again, in the same playlist.
+    for (const s of this.streams.values()) {
+      if (s.state !== 'live' || !s.proc) continue;
+      let at = 0; try { at = fs.statSync(path.join(s.dir, 'index.m3u8')).mtimeMs; } catch (e) { /* gone */ }
+      if (Date.now() - at > QUIET_MS) { console.log('[live] ' + s.devId + ' went quiet: starting it again'); try { s.proc.kill('SIGKILL'); } catch (e) { /* gone */ } }
+    }
     for (const s of [...this.streams.values()]) {
       if (Date.now() - s.seen > IDLE_MS) { this._stop(s); changed = true; }
     }

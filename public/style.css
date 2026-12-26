@@ -231,14 +231,14 @@ body.night .k-tv, body.night .k-speaker { --tint: #3a1a2e; } body.night .k-secur
 
 /* ---------- Cameras ---------- */
 .page-cameras { background: #0b0f14; }
-/* Edge to edge: no gaps, and the top bar lies over it for a moment, and then slides away (camBar) */
-.cam-wall { position: absolute; left: 0; right: 0; top: 0; bottom: 0; display: grid; }
-.cam-wall > .cam-tile { border-radius: 0; }
+/* Every picture whole and touching the next (camLayout), and the top bar lies over it for a moment, and then slides away (camBar) */
+.cam-wall { position: absolute; left: 0; right: 0; top: 0; bottom: 0; background: #000; }
+.cam-wall > .cam-tile { border-radius: 0; position: absolute; }
 .top { transition: background .3s, transform .35s; } body.cams-bare .top { transform: translateY(-110%); box-shadow: none !important; }
 .cam-bar { display: none; position: absolute; left: 50%; top: 0; width: 140px; height: 30px; margin-left: -70px; padding: 0; border: 0; background: none; z-index: 4; }
 .cam-bar::after { content: ''; position: absolute; left: 38px; top: 5px; width: 64px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.6); box-shadow: 0 0 4px rgba(0,0,0,.5); } body.cams-bare .cam-bar { display: block; }
 .cam-tile { position: relative; background: #000; border-radius: 12px; overflow: hidden; min-height: 0; border: 0; padding: 0; color: #fff; }
-.cam-tile video, .cam-tile img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.cam-tile video, .cam-tile img, .cam-last { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; display: block; }
 .cam-tile .cam-name, .cam-tile .cam-msg, .cam-tile .go-live { z-index: 2; }
 .cam-tile .cam-name { position: absolute; left: 0; right: 0; bottom: 0; padding: 30px 14px 10px; background: linear-gradient(transparent, rgba(0,0,0,.7)); font-weight: 800; font-size: 16px; text-align: left; }
 .cam-tile .cam-name .chip { margin-left: 8px; vertical-align: 1px; }
@@ -1905,9 +1905,10 @@ body:not(.night) .sheet:not(.wx-full) > .sheet-card { background: #f4f5fb; }
   .drawer-grip { width: 120px; }
 }
 @media (max-width: 700px) and (orientation: portrait) { /* cameras one above the other, each the width of the phone */
-  .cam-wall { grid-template-columns: 1fr !important; grid-template-rows: none !important; grid-auto-rows: minmax(210px, 1fr); overflow-y: auto; }
-  .cam-wall > * { grid-row: auto !important; grid-column: 1 !important; min-height: 0; }
-  .cam-wall > .cam-new { height: 74px; align-self: start; }
+  .cam-wall { overflow-y: auto; }
+  .cam-wall > .cam-tile { position: relative; left: 0 !important; top: 0 !important; width: 100% !important; height: auto !important; aspect-ratio: var(--shape, 1.778); }
+  .cam-wall > .cam-tile.cam-new { height: 74px !important; aspect-ratio: auto; }
+  .cam-wall > .cam-tile.arlo-web { aspect-ratio: auto; min-height: 210px; }
 }
 
 /* A device's menu on the tablet: all of it on one screen (app.js fitSheet() picks the number of columns). */
