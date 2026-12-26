@@ -43,6 +43,34 @@ const EFFECTS = {
   twinkle: { name: 'Twinkle', make: () => () => (r() < 0.3 ? hsv(r() * 360, 0.35) : hsv(40, 0.45 + r() * 0.2)) },
   tree: { name: 'Mirror Christmas tree', tree: true },
 };
+const ABOUT = { christmas: ['Christmas', 'Red, green, gold and white'], noel: ['Christmas', 'Slowly from red to green by way of gold'], planets: ['Christmas', 'The colours of the planets on the wall'], candy: ['Christmas', 'Red and white in turn'], bulbs: ['Christmas', 'Hops from one colour to the next'], snow: ['Christmas', 'Cold blue and white, slowly'], tree: ['Christmas', 'The colours the tree is playing'],
+  fireplace: ['Calm', 'Orange and red, always moving'], candle: ['Calm', 'A small warm flame'], twinkle: ['Calm', 'Warm light that glints now and then'], sunset: ['Calm', 'Orange, red and pink'], aurora: ['Nature', 'Green and violet, drifting'], ocean: ['Nature', 'Deep blues, rolling slowly'], rainbow: ['Lively', 'Every colour in turn'], party: ['Party', 'Another colour every moment'] };
+for (const k of Object.keys(ABOUT)) Object.assign(EFFECTS[k], { mood: ABOUT[k][0], about: ABOUT[k][1] });
+// Made with a movement (public/effects.js), so the Lab can open them too and make something else of them.
+const made = (mood, name, about, move, colors, speed) => { const mine = { for: 'strip', move, colors, speed }; return { mood, name, about, mine, since: '2026-12-26', every: effects.single(mine).every, make: () => effects.single(mine).at }; };
+Object.assign(EFFECTS, {
+  sandman: made('Calm', 'Sandman', 'Dim ember colours, going down slowly. Good for falling asleep', 'dusk', ['#ff5a00', '#c81e00', '#780a14'], 2),
+  clouds: made('Calm', 'Passing clouds', 'Warm light, and now and then a cloud goes by', 'cloudy', ['#ffa03c', '#ff821e'], 3),
+  tide: made('Calm', 'Slow tide', 'Blue and turquoise, coming and going', 'tide', ['#0032ff', '#00c8c8'], 3),
+  velvet: made('Calm', 'Velvet', 'Orange, raspberry and purple, very slowly', 'fade', ['#ff5000', '#ff0064', '#7800dc'], 2),
+  sunrise: made('Nature', 'Slow sunrise', 'From deep red to bright gold', 'dawn', ['#780a00', '#ff3c00', '#ff9614'], 2),
+  lighthouse: made('Nature', 'Lighthouse', 'Dark, and then a slow bright sweep comes by', 'beacon', ['#ffa028', '#1e78ff'], 5),
+  thunder: made('Nature', 'Thunderstorm', 'Dark blue, and sudden flashes', 'storm', ['#0a1e8c', '#dce6ff', '#ffffff'], 5),
+  lava: made('Nature', 'Lava', 'Red and orange, glowing up and down', 'breathe', ['#ff1e00', '#ff6400', '#c80a00'], 3),
+  tv: made('Lively', 'Somebody\'s home', 'Flickers like a TV in a dark room, for when nobody is home', 'tele', ['#2850ff', '#ffffff', '#ff8c28', '#28a0ff'], 5),
+  heart: made('Lively', 'Heartbeat', 'Two beats and a rest', 'heart', ['#ff0028'], 5),
+  waltz: made('Lively', 'Vienna waltz', 'One strong beat and two soft ones', 'waltz', ['#ffaa00', '#ff0050', '#7800ff'], 5),
+  steps: made('Lively', 'Step by step', 'Climbs up in steps: green, gold, red', 'stairs', ['#00dc3c', '#ffb400', '#ff1e00'], 6),
+  goal: made('Party', 'Goal!', 'Green and gold, back and forth', 'siren', ['#00c83c', '#ffb400'], 6),
+  police: made('Party', 'Blue lights', 'Red and blue in turn, like an emergency', 'siren', ['#ff0000', '#0028ff'], 5),
+  disco: made('Party', 'Disco', 'Any party colour next, bright or dark', 'mix', ['#ff0096', '#00c8ff', '#ffc800', '#7800ff', '#00e664'], 8),
+  popart: made('Party', 'Pop art', 'Strong colours, one hop at a time', 'jump', ['#ff0078', '#ffdc00', '#00b4ff', '#ff5000'], 6),
+  santa: made('Christmas', 'Santa\'s coat', 'Red, breathing slowly, and a little gold', 'breathe', ['#ff0000', '#ff0000', '#ffa014'], 3),
+  starlight: made('Christmas', 'Star of gold', 'Gold that sparkles', 'sparkle', ['#ff9600', '#ffaa28'], 4),
+  fizz: made('New Year', 'Gold fizz', 'Gold that sparkles quickly', 'sparkle', ['#ffa01e', '#ff7800'], 7),
+  midnight: made('New Year', 'Nearly midnight', 'Climbs up step by step, over and over', 'stairs', ['#ffb400', '#ff0050', '#00a0ff', '#8c32ff'], 8),
+  fireworks: made('New Year', 'Fireworks', 'Dark, and then a burst of colour', 'flash', ['#ffb400', '#ff0050', '#00b4ff', '#8c32ff'], 5),
+});
 // Any effect the hub plays, by its full name: 'fx:ocean' above, or 'tapo:racers' made for the strips (adapters/tapo-effects.js), which has a
 // brightness of its own at every moment. { every: ms from one colour to the next, make: (offset) -> how it goes }
 function find(value) {
@@ -59,7 +87,8 @@ function find(value) {
   return p && { every: p.every, make: () => (t, n) => { const c = p.at(t, n); return { color: hsv(c[0], c[1] / 100), level: Math.round(c[2]) }; } };
 }
 const full = (key) => (String(key).indexOf(':') < 0 ? 'fx:' + key : String(key)); // as saved: the hub's own simple ones without "fx:"
-const LIST = Object.keys(EFFECTS).map((k) => ({ id: 'fx:' + k, name: EFFECTS[k].name, colors: HUB[k] }));
+const LIST = Object.keys(EFFECTS).map((k) => ({ id: 'fx:' + k, name: EFFECTS[k].name, about: EFFECTS[k].about, colors: HUB[k] || (EFFECTS[k].mine || {}).colors }));
+const of = (value) => { const m = /^fx:([a-z]+)$/.exec(String(value)); return m && Object.prototype.hasOwnProperty.call(EFFECTS, m[1]) ? EFFECTS[m[1]] : null; };
 
 class Fx {
   constructor(registry, tree) {
@@ -150,4 +179,4 @@ class Fx {
   }
 }
 
-module.exports = { Fx, EFFECTS, LIST, find, full };
+module.exports = { Fx, EFFECTS, LIST, find, full, of };

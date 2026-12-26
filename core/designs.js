@@ -228,12 +228,14 @@ const LIST = [{ key: 'wreaths', id: wreaths.NAME, name: 'Christmas wreaths', abo
 // Built by the people here (core/myfx.js): the same way in as a design of the hub's.
 const MINE = { atom: 'wheel', kaleido: 'random', wash: 'wheel', spiral: 'wheel', beam: 'wheel', roulette: 'wheel', eq: 'explode', pendulum: 'flow', juggle: 'flow', slide: 'flow', twist: 'random', wings: 'explode', beat: 'explode', piano: 'highlight', zip: 'random', cross: 'explode',
   glow: 'fade', silk: 'flow', candle: 'random', aurora: 'flow', sea: 'flow', lava: 'flow', drops: 'highlight', meteor: 'highlight', glowfly: 'highlight', shock: 'explode', marquee: 'random', glitter: 'highlight',
-  clock: 'wheel', prop: 'wheel', eyes: 'random', mirror: 'explode', pairs: 'flow', worm: 'flow', slant: 'flow', sides: 'random', tide: 'flow', confetti: 'random', orbit: 'wheel', halves: 'wheel', pass: 'flow', bloom: 'explode', fairy: 'highlight', bounce: 'flow', meet: 'explode', open: 'explode', flip: 'random', rows: 'flow', stack: 'flow', fade: 'fade', flow: 'flow', rise: 'flow', spin: 'wheel', wheel: 'wheel', burst: 'explode', chase: 'wheel', snake: 'wheel', wipe: 'flow', fill: 'flow', scan: 'flow', swap: 'random', breathe: 'fade', heart: 'fade', sparkle: 'highlight', fall: 'highlight', rocket: 'explode', storm: 'highlight', flicker: 'random', jump: 'random', paint: 'fade' };
+  clock: 'wheel', prop: 'wheel', eyes: 'random', mirror: 'explode', pairs: 'flow', worm: 'flow', bands: 'fade', clouds: 'flow', flag: 'flow', spots: 'random', zoom: 'explode', waterfall: 'flow', bubbles: 'highlight', sun: 'flow', slosh: 'flow', mirrorball: 'highlight', traffic: 'flow', brush: 'random', blinds: 'flow', tug: 'flow', solar: 'wheel', siren: 'random', glitch: 'random', stream: 'flow', candles: 'random', countdown: 'explode',
+  blocks: 'random', munch: 'wheel', dice: 'random', crackle: 'explode', sling: 'wheel', frog: 'flow', sabre: 'flow', rally: 'flow', slant: 'flow', sides: 'random', tide: 'flow', confetti: 'random', orbit: 'wheel', halves: 'wheel', pass: 'flow', bloom: 'explode', fairy: 'highlight', bounce: 'flow', meet: 'explode', open: 'explode', flip: 'random', rows: 'flow', stack: 'flow', fade: 'fade', flow: 'flow', rise: 'flow', spin: 'wheel', wheel: 'wheel', burst: 'explode', chase: 'wheel', snake: 'wheel', wipe: 'flow', fill: 'flow', scan: 'flow', swap: 'random', breathe: 'fade', heart: 'fade', sparkle: 'highlight', fall: 'highlight', rocket: 'explode', storm: 'highlight', flicker: 'random', jump: 'random', paint: 'fade' };
 const own = (e) => e && e.for === 'panels' && { id: e.id, name: e.name, about: '', kind: myfx.move(e), colours: myfx.colours(e), mine: e };
 // For panels that don't make rings, such as nine triangles in a zigzag: made with the same movements as people build theirs (public/effects.js).
 const zz = (name, about, move, colors, speed, back) => ({ key: 'zz', id: 'Hub ' + name, name, about, kind: effects.moveOf({ for: 'panels', move }).name, colours: colors, mine: { for: 'panels', move, colors, speed, back } });
 // The newer ones: which mood they are for, and what else is set (size, glow, back).
-const nw = (mood, name, about, move, colors, speed, o) => { const d = zz(name, about, move, colors, speed); Object.assign(d.mine, o); return Object.assign(d, { mood, fresh: true }); };
+const nw = (mood, name, about, move, colors, speed, o) => { const d = zz(name, about, move, colors, speed); Object.assign(d.mine, o); return Object.assign(d, { mood }); };
+const newOn = (day, list) => list.map((d) => Object.assign(d, { since: day })); // the Lab shows them as new for a while
 const SHAPES = [
   nw('Lively', 'Cosmic Atoms', 'Two lights race round every ring, and the middle sparks when they pass', 'atom', ['#00d2ff', '#ff2878', '#7800ff', '#ffb400'], 6),
   nw('Calm', 'Jewel Stars', 'Every ring a star that folds from ruby into gold, emerald and violet', 'kaleido', ['#ff0046', '#ffaa00', '#00c896', '#5028ff'], 3),
@@ -261,6 +263,50 @@ const SHAPES = [
   nw('Christmas', 'Snow Globe', 'Big soft flakes drifting through a blue night', 'glowfly', ['#143cb4', '#ffffff', '#bee6ff'], 3, { size: 4 }),
   nw('Christmas', 'Pōhutukawa', 'Red flowers with gold in the middle, opening ring by ring', 'bloom', ['#ff0a1e', '#ffaa14', '#d2001e'], 4, { glow: 8 }),
   nw('Christmas', 'Sleigh Bells', 'Gold and red lights racing round the rings', 'atom', ['#ff0000', '#ffb428', '#00b432', '#ffffff'], 5),
+  // 26 December 2026
+  ...newOn('2026-12-26', [
+    nw('New Year', 'New Year Countdown', 'The wall counts down from ten, then it goes off', 'countdown', ['#ffb400', '#ff0078', '#00c8ff', '#7800ff', '#00e664'], 5),
+    nw('New Year', 'Midnight Fireworks', 'A spark in the middle, and a whole ring bursts open', 'crackle', ['#ffb400', '#ff0050', '#00b4ff', '#8c32ff', '#00dc78'], 6),
+    nw('New Year', 'Gold Rush', 'Rich gold drifting by, glittering all over', 'silk', ['#ff9600', '#ffb428', '#ff6400'], 4, { top: 'sparkle', topMuch: 5 }),
+    nw('New Year', 'Times Square', 'Blue and violet with golden shooting stars over it', 'marquee', ['#0050ff', '#7800ff', '#00b4ff'], 5, { top: 'star', topMuch: 4, topColor: '#ffc83c', glow: 15 }),
+    nw('New Year', 'Auld Lang Syne', 'Midnight blue and gold: the rings turn one way, slow down, and turn back', 'wash', ['#0a28b4', '#ffaa14', '#3c14b4', '#ffb428'], 3, { crisp: true, top: 'star', topMuch: 2, topColor: '#ffc83c' }),
+    nw('New Year', 'Grand Finale', 'Wave after wave of colour, with stars flying over', 'shock', ['#ff0050', '#ffb400', '#00b4ff', '#8c32ff'], 7, { top: 'star', topMuch: 4, topColor: '#ffc83c' }),
+    nw('Calm', 'Off to Sleep', 'Only deep reds and embers, breathing slowly. No blue, so it\'s easy to sleep', 'fade', ['#8c1e00', '#6e0a14', '#a03c00'], 1, { top: 'breathe', topMuch: 3 }),
+    nw('Calm', 'Two Hearts', 'Two beats and a rest, red then pink', 'heart', ['#ff0014', '#ff3c8c'], 4),
+    nw('Calm', 'Night Clouds', 'Violet and blue patches drifting over a dark sky', 'clouds', ['#1428a0', '#5078ff', '#a03cff'], 3),
+    nw('Calm', 'Moon River', 'Deep blues swirling, and now and then a falling star', 'silk', ['#001e96', '#3c3cff', '#0096c8'], 2, { top: 'star', topMuch: 2 }),
+    nw('Calm', 'Rainbow Wall', 'Every colour side by side, slowly breathing', 'bands', ['#ff0000', '#ff8200', '#ffe600', '#00c83c', '#0064ff', '#8c00ff'], 3, { top: 'breathe', topMuch: 2 }),
+    nw('Calm', 'Theatre Night', 'Red, gold and violet spotlights gliding over the wall', 'spots', ['#ff0046', '#ffb400', '#5a00ff'], 3),
+    nw('Calm', 'Silver Fern', 'Black and white drifting by, with a silver star', 'flow', ['#ffffff', '#101018', '#c8d2e6'], 3, { top: 'star', topMuch: 2 }),
+    nw('Nature', 'Sunrise to Sunset', 'The sun comes up, crosses the wall and goes down, and the stars come out', 'sun', ['#0a1478', '#ff3c14', '#ff4678', '#1e8cff', '#ffb41e'], 4),
+    nw('Nature', 'Huka Falls', 'Blue water pouring down, foaming at the bottom', 'waterfall', ['#0032c8', '#0096ff', '#00e6dc'], 6),
+    nw('Nature', 'Deep Dive', 'Bubbles rising through dark water', 'bubbles', ['#0028aa', '#00b4ff', '#00ffd2', '#3c8cff'], 5, { glow: 6 }),
+    nw('Nature', 'Rock Pool', 'Water tipping from side to side', 'slosh', ['#0046c8', '#00b4dc', '#00f0aa'], 5),
+    nw('Nature', 'Storm at Sea', 'Dark waves, and lightning over them', 'sea', ['#001450', '#003ca0', '#0082c8'], 5, { top: 'storm', topMuch: 3 }),
+    nw('Nature', 'Volcano', 'Glowing lava with sparks flying', 'lava', ['#500000', '#ff1e00', '#ff7800'], 4, { top: 'sparkle', topMuch: 4, topColor: '#ffc83c' }),
+    nw('Nature', 'Kiwi Summer', 'Sea, sand and sunset changing places, with a wave of light', 'swap', ['#00c8b4', '#ffb400', '#ff5a50', '#0096ff'], 3, { top: 'wave', topMuch: 3 }),
+    nw('Lively', 'Hyperspace', 'Blue and violet light rushing at you from the middle', 'zoom', ['#0050ff', '#00dcff', '#9600ff'], 7),
+    nw('Lively', 'Dot Eater', 'A hungry light goes round every ring and eats the dots', 'munch', ['#ffdc00', '#ff78b4', '#00c8ff', '#ff5000'], 6),
+    nw('Lively', 'Lucky Dice', 'Every ring rolls a number and shows it', 'dice', ['#ff0028', '#ffb400', '#00c85a', '#0078ff'], 5),
+    nw('Lively', 'Slingshot', 'Comets swinging from ring to ring over the whole wall', 'sling', ['#00c8ff', '#ff0096', '#ffb400', '#00e664'], 6, { size: 4, glow: 8 }),
+    nw('Lively', 'Tug of War', 'Red and blue push each other back and forth until one wins', 'tug', ['#ff0028', '#0046ff'], 5),
+    nw('Lively', 'Paint the Wall', 'One light wanders about and paints the wall in colour after colour', 'brush', ['#ff0078', '#ffaa00', '#00c8a0', '#5a32ff'], 5),
+    nw('Lively', 'Solar System', 'Planets circling a golden sun, the far ones slowly', 'solar', ['#ffaa14', '#ff5a28', '#0096ff', '#00d2a0', '#b450ff'], 4),
+    nw('Lively', 'Window Blinds', 'Strips of the next colour sliding open', 'blinds', ['#ff5000', '#ff0078', '#7800ff', '#0078ff'], 4),
+    nw('Lively', 'Code Rain', 'Green streams with bright heads running down', 'stream', ['#00ff46', '#00b428'], 6),
+    nw('Lively', 'Rush Hour', 'Red lights going, white lights coming', 'traffic', ['#ff1400', '#ffffff'], 6),
+    nw('Party', 'Mirror Ball', 'Little spots of light sweeping round the wall', 'mirrorball', ['#3c0082', '#ff28b4', '#00c8ff', '#ffc800'], 6),
+    nw('Party', 'Block Party', 'Blocks drop and pile up until the wall is full', 'blocks', ['#ff0032', '#ffc800', '#00c8ff', '#7800ff', '#00dc50'], 6),
+    nw('Party', 'Glitch', 'A picture that jumps and breaks up, like a game gone wrong', 'glitch', ['#7800ff', '#00ffe6', '#ff0096'], 5),
+    nw('Party', 'Birthday Candles', 'Lit one by one, and then blown out', 'candles', ['#ff9628', '#ff6e14', '#ffb450'], 5),
+    nw('Party', 'Blue Lights', 'Red and blue flashing in turn, like an emergency', 'siren', ['#ff0000', '#0028ff'], 4),
+    nw('Party', 'Rainbow Relay', 'Every ring spins the rainbow, one after the other', 'spin', ['#ff0000', '#ff9600', '#ffe600', '#00d23c', '#0078ff', '#9600ff'], 7, { crisp: true, turns: true }),
+    nw('Christmas', 'Tree Lights', 'Fir green rings with little golden lights', 'pass', ['#006414', '#00821e', '#005a1e'], 3, { top: 'sparkle', topMuch: 5, topColor: '#ffbe32' }),
+    nw('Christmas', 'White Christmas', 'Blue winter light, and snow falling over it', 'rise', ['#0a28b4', '#0078ff', '#3c50dc'], 2, { top: 'snow', topMuch: 4 }),
+    nw('Christmas', 'Santa Slingshot', 'Red, green and gold comets swinging from ring to ring', 'sling', ['#ff0000', '#00c832', '#ffb400', '#00c832'], 5, { size: 4, glow: 8 }),
+    nw('Christmas', 'Peppermint', 'Red and white with sharp edges, going round', 'spin', ['#ff0000', '#ffffff'], 5, { crisp: true }),
+    nw('Christmas', 'Present Stack', 'Presents drop from the top and pile up', 'blocks', ['#ff0000', '#00b428', '#ffb400', '#ffffff'], 5),
+  ]),
 ];
 const TRIANGLES = [
   zz('Zigzag', 'A bright snake follows the zigzag', 'snake', ['#ff2878', '#ff8c00', '#ffd200', '#00b4ff'], 6),
@@ -308,6 +354,45 @@ const TRIANGLES = [
   nw('Christmas', 'Christmas Twist', 'A red and a green ribbon winding round each other', 'twist', ['#ff0000', '#00b432'], 4),
   nw('Christmas', 'Jingle Bells', 'A tune in red, green, gold and white', 'piano', ['#ff0000', '#00c832', '#ffaa00', '#ffffff'], 6, { glow: 6 }),
   nw('Christmas', 'Snow Flurry', 'Soft white flakes drifting through a blue night', 'glowfly', ['#143cb4', '#ffffff', '#bee6ff'], 3),
+  // 26 December 2026
+  ...newOn('2026-12-26', [
+    nw('New Year', 'Ten Nine Eight', 'Counts down one triangle at a time, then it goes off', 'countdown', ['#ffb400', '#ff0078', '#00c8ff', '#7800ff', '#00e664'], 5),
+    nw('New Year', 'Sparkler', 'A burning spark runs along, throwing glints', 'chase', ['#ffaa28', '#ff7800'], 6, { size: 5, top: 'sparkle', topMuch: 4, topColor: '#ffd28c' }),
+    nw('New Year', 'Champagne Pop', 'Pop! Gold bursting out from the middle', 'shock', ['#ffaa1e', '#ff7800', '#ffbe32'], 5, { glow: 8, top: 'sparkle', topMuch: 2, topColor: '#ffd28c' }),
+    nw('New Year', 'Sky Rockets', 'Bursts of colour, and stars flying past', 'rocket', ['#ff0050', '#00b4ff', '#ffb400', '#8c32ff'], 6, { top: 'star', topMuch: 3, topColor: '#ffc83c' }),
+    nw('New Year', 'Midnight Gold', 'A gold ribbon and a blue one winding round each other', 'twist', ['#ffaa14', '#0a32dc'], 4, { top: 'sparkle', topMuch: 2, topColor: '#ffc83c' }),
+    nw('New Year', 'Party Streamers', 'Streamers of every colour flying by', 'slant', ['#ff0050', '#ffb400', '#00c85a', '#00a0ff', '#a032ff'], 7, { crisp: true }),
+    nw('Calm', 'Cloud Nine', 'Violet and pink clouds over a dark blue sky', 'clouds', ['#28148c', '#c83cff', '#5a78ff'], 3),
+    nw('Calm', 'Lights Down Low', 'Warm red and violet spots, gliding slowly', 'spots', ['#ff6414', '#ff2864', '#7814c8'], 2),
+    nw('Calm', 'Sleepy Waves', 'Dark blue water, rocking from side to side', 'slosh', ['#001e82', '#0064c8', '#00a0b4'], 2),
+    nw('Calm', 'Night Night', 'Only deep reds and embers, breathing slowly. No blue, so it\'s easy to sleep', 'fade', ['#8c1e00', '#6e0a14', '#a03c00'], 1, { top: 'breathe', topMuch: 3 }),
+    nw('Calm', 'Still Rainbow', 'Every colour side by side, standing still', 'bands', ['#ff0000', '#ff8200', '#ffe600', '#00c83c', '#0064ff', '#8c00ff'], 3),
+    nw('Calm', 'Mirror Lake', 'Both halves the same, blue into turquoise', 'flow', ['#0032c8', '#0096ff', '#00dcc8'], 3, { mirror: true }),
+    nw('Nature', 'Wake Up Slowly', 'The sun comes up over the bed and crosses the wall', 'sun', ['#0a1478', '#ff3c14', '#ff4678', '#1e8cff', '#ffb41e'], 2),
+    nw('Nature', 'Little Waterfall', 'Water running down from the top row to the bottom one', 'waterfall', ['#0032c8', '#0096ff', '#00e6dc'], 5),
+    nw('Nature', 'Bubble Bath', 'Pink and blue bubbles, rising and popping', 'bubbles', ['#1e1eaa', '#ff50b4', '#50b4ff', '#a064ff'], 4, { glow: 6 }),
+    nw('Nature', 'Rolling Thunder', 'Dark blue clouds rolling by, and lightning', 'flow', ['#0a1e8c', '#28147d', '#003c78'], 3, { top: 'storm', topMuch: 3 }),
+    nw('Nature', 'Stars over the Bay', 'Northern lights with shooting stars', 'aurora', ['#00ff8c', '#00b4c8', '#5a32ff'], 3, { top: 'star', topMuch: 3 }),
+    nw('Nature', 'Beach Holiday', 'Turquoise, sand and coral, with a wave rolling over', 'flow', ['#00c8dc', '#ffb428', '#ff5a50', '#0082ff'], 3, { top: 'wave', topMuch: 3 }),
+    nw('Lively', 'Frog Hop', 'A light hops along and splashes where it lands', 'frog', ['#50dc00', '#00c8b4', '#ffc800'], 6, { glow: 10 }),
+    nw('Lively', 'Energy Blades', 'A blade of light shoots out, hums, and slides back in', 'sabre', ['#0046ff', '#ff0014', '#00e632'], 5),
+    nw('Lively', 'Table Tennis', 'Faster and faster, until somebody misses', 'rally', ['#ffffff', '#ff3c00', '#0078ff'], 5),
+    nw('Lively', 'Arm Wrestle', 'Orange and blue push each other back and forth', 'tug', ['#ff5000', '#0078ff'], 5),
+    nw('Lively', 'Warp Speed', 'Light rushing out from the middle', 'zoom', ['#0050ff', '#00dcff', '#9600ff'], 7),
+    nw('Lively', 'Paint Roller', 'One light paints the triangles in colour after colour', 'brush', ['#ff0078', '#ffaa00', '#00c8a0', '#5a32ff'], 5),
+    nw('Lively', 'Black and White', 'Black and white with sharp edges, running along', 'flow', ['#ffffff', '#08080c'], 5, { crisp: true }),
+    nw('Lively', 'Hard Candy', 'Pink, yellow and blue with sharp edges, running along', 'flow', ['#ff0078', '#ffdc00', '#00c8ff'], 6, { crisp: true }),
+    nw('Lively', 'Motorway', 'Red lights one way, white lights the other', 'traffic', ['#ff1400', '#ffffff'], 6),
+    nw('Lively', 'Secret Code', 'Green light running down with bright heads', 'stream', ['#00ff46', '#00b428'], 6),
+    nw('Party', 'Disco Night', 'Little spots of light sweeping by, like from a mirror ball', 'mirrorball', ['#3c0082', '#ff28b4', '#00c8ff', '#ffc800'], 6),
+    nw('Party', 'Broken Game', 'A picture that jumps and breaks up', 'glitch', ['#7800ff', '#00ffe6', '#ff0096'], 5),
+    nw('Party', 'Police Chase', 'Red and blue, flashing in turn', 'siren', ['#ff0000', '#0028ff'], 4),
+    nw('Party', 'Make a Wish', 'Nine birthday candles, lit one by one and blown out', 'candles', ['#ff9628', '#ff6e14', '#ffb450'], 5),
+    nw('Christmas', 'Christmas Bunting', 'Red, green, gold and blue side by side, twinkling', 'bands', ['#ff0000', '#00b41e', '#ffaa00', '#0050ff'], 3, { crisp: true, top: 'sparkle', topMuch: 3 }),
+    nw('Christmas', 'Snowy Night', 'Blue winter light, and snow falling', 'flow', ['#0a28b4', '#0064dc', '#3c3cc8'], 2, { top: 'snow', topMuch: 4 }),
+    nw('Christmas', 'Reindeer Hop', 'Red, gold and green, hopping along', 'frog', ['#ff0000', '#ffb43c', '#00c832'], 6, { glow: 10 }),
+    nw('Christmas', 'Candy Roll', 'Red and white stripes with sharp edges', 'flow', ['#ff0000', '#ffffff'], 5, { crisp: true }),
+  ]),
 ];
 // What each of the older ones is for.
 const MOOD = {

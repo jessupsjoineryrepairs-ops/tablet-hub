@@ -4,7 +4,7 @@ const test = require('node:test'), assert = require('node:assert'), fs = require
 process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-lab-')); // before anything that reads the settings
 const E = require('../public/effects.js'), D = require('../core/designs'), M = require('../core/myfx'), L = require('../core/lab'), T = require('../adapters/tapo-effects'), F = require('../core/film'), S = require('../core/store');
 const rings = require('../simulator/panels'), row = [[75, 217], [150, 173], [225, 217], [300, 173], [300, 87], [375, 43], [450, 87], [525, 43], [600, 87]].map(([x, y], i) => ({ panelId: i + 1, x, y }));
-const MOODS = ['Calm', 'Nature', 'Lively', 'Party', 'Christmas'];
+const MOODS = ['Calm', 'Nature', 'Lively', 'Party', 'Christmas', 'New Year'];
 
 const nano = (list) => ({ id: 'n', adapter: 'nanoleaf', kind: 'light', _panels: { list, turn: 0 }, _layout: D.layout(list, 0) });
 const strip = { id: 's', adapter: 'tapo', kind: 'light', info: { strip: true }, config: { along: 'a' } };

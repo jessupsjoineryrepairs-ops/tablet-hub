@@ -48,7 +48,7 @@ test('hard edges: only the colours that were chosen, and it still moves', () => 
     const f = E.frames({ for: 'panels', move: m.id, colors: RGB, speed, crisp: true }, places), seen = new Set([].concat(...f.map((l) => l.map((x) => E.hex(x[0])))));
     assert.ok([...seen].every((c) => RGB.includes(c)) && seen.size > 1, layout + ' ' + m.id + ': ' + [...seen].slice(0, 5));
     assert.strictEqual(new Set(f.map(long)).size, 1, m.id);
-    assert.ok(f.some((l) => new Set(l.map((x) => String(x[0]))).size > 1), m.id + ' moves');
+    assert.ok(m.still || f.some((l) => new Set(l.map((x) => String(x[0]))).size > 1), m.id + ' moves');
   }
 });
 

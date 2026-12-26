@@ -225,7 +225,7 @@
   function tune(b, e, m, on, many) {
     var off = function (cls, no) { [].forEach.call(b.querySelectorAll('.mk-slide.' + cls), function (x) { x.classList.toggle('mk-no', !!no); }); }, low = m.from || 1, wide = Math.max(low, e.size), w = WORDS[m.dial] || ['', ''], x;
     slider('mkSpeed', e.speed, (e.speed - 1) / 9 * 100); if ((x = $('mkSize'))) { x.min = low; slider('mkSize', wide, (wide - low) / (5 - low) * 100); } slider('mkGlow', e.glow, e.glow / 60 * 100);
-    off('fast', on && !many && (e.then === 'still' || !e.then)); off('size', !m.dial); off('dark', !m.dark); off('way', on ? many || (e.then !== 'turn' && e.then !== 'run') : !m.way); off('then', !m.then || many);
+    off('fast', on ? !many && (e.then === 'still' || !e.then) : m.still); off('size', !m.dial); off('dark', !m.dark); off('way', on ? many || (e.then !== 'turn' && e.then !== 'run') : !m.way); off('then', !m.then || many);
     if (m.dial && (x = b.querySelector('.size'))) { x.querySelector('b').textContent = m.dial; x = x.querySelectorAll('span'); x[0].textContent = w[0]; x[1].textContent = w[1]; }
     if (m.then && (x = b.querySelector('.then .mk-seg'))) x.innerHTML = m.then.map(function (t) { return '<button data-mk="then" data-v="' + t + '" class="' + (t === e.then ? 'sel' : '') + '">' + AFTER[t] + '</button>'; }).join('');
     if ((x = b.querySelector('[data-mk="back"]'))) x.classList.toggle('on', !!e.back);
