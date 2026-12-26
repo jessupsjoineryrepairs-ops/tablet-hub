@@ -756,10 +756,26 @@
 
   // Every effect as a big tile with its colours, in groups: the ones made for these lights by Claude, the light's own, and the ones the hub plays.
   var fxFor = '';
+  // The pictures are drawings (svg), and a tablet draws each of them anew as it scrolls by: too slow, so the list went black. Each is made into a plain picture once.
+  var fxPics = {}, fxTodo = [], fxBusy = false;
+  function fxImg(u) { var b = fxPics[u]; if (!b) setTimeout(fxMake, 0); return '<img alt="" src="' + esc(b || u) + '"' + (b ? '' : ' data-svg="' + esc(u) + '"') + '>'; }
+  function fxMake() {
+    [].forEach.call(document.querySelectorAll('img[data-svg]'), function (i) { if (!i.fxIn) { i.fxIn = true; fxTodo.push(i); } });
+    if (!fxBusy) fxNext();
+  }
+  function fxNext() {
+    var i = fxTodo.shift(), t0 = Date.now(); fxBusy = !!i; if (!i) return;
+    var u = i.getAttribute('data-svg'), put1 = function () { if (fxPics[u]) { i.removeAttribute('data-svg'); i.src = fxPics[u]; } setTimeout(fxNext, Date.now() - t0 > 8 ? 16 : 0); };
+    if (!document.contains(i) || fxPics[u]) return put1();
+    if (!i.complete) { i.addEventListener('load', function () { i.fxIn = false; fxMake(); }, { once: true }); return setTimeout(fxNext, 0); }
+    if (!i.naturalWidth) return setTimeout(fxNext, 0);
+    var c = document.createElement('canvas'); c.width = 300; c.height = Math.round(300 * i.naturalHeight / i.naturalWidth);
+    try { c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); c.toBlob(function (b) { if (b) fxPics[u] = URL.createObjectURL(b); put1(); }); } catch (e) { setTimeout(fxNext, 0); }
+  }
   function fxTile(d, e, sel, bare) { // bare: without what it does in words
     var cs = e.colors || [], sub = [e.about, e.move && e.move !== 'Painted' ? e.move : ''].filter(Boolean).join(' · ');
     return '<button data-act="effect" data-val="' + esc(e.id) + '" class="' + (e.pic ? 'pic ' : '') + (sel ? 'sel' : '') + '">' +
-      (e.pic ? '<img loading="lazy" alt="" src="/api/devices/' + encodeURIComponent(d.id) + '/effect.svg?v=1' + (e.by === 'me' ? encodeURIComponent((e.move + cs.join('')).replace(/#/g, '')) : '') + '&id=' + encodeURIComponent(e.id) + '">'
+      (e.pic ? fxImg('/api/devices/' + encodeURIComponent(d.id) + '/effect.svg?v=1' + (e.by === 'me' ? encodeURIComponent((e.move + cs.join('')).replace(/#/g, '')) : '') + '&id=' + encodeURIComponent(e.id))
         : cs.length ? '<i style="background:' + (cs.length > 1 ? 'linear-gradient(90deg,' + cs.map(esc).join(',') + ')' : esc(cs[0])) + '"></i>' : '') +
       '<b>' + esc(e.name) + '</b>' + (sub && !bare ? '<small>' + esc(sub) + '</small>' : '') + '</button>';
   }
@@ -796,9 +812,9 @@
   // As few in a row as still show the whole group at once, so each is as big as it can be. On a phone, and for All: a fixed number, and it scrolls.
   function fxFit(box) {
     var a = box.querySelector('.fxp'); if (!a || !a.clientWidth) return;
-    var w = a.clientWidth, most = Math.max(3, Math.floor(w / 108)), n = Math.max(2, Math.ceil(w / 210)), set = function (k) { a.style.setProperty('--n', k); };
+    var w = a.clientWidth, most = Math.max(window.innerWidth > 900 ? 3 : 2, Math.floor(w / 140)), n = Math.max(2, Math.ceil(w / 260)), set = function (k) { a.style.setProperty('--n', k); };
     if (window.innerWidth <= 900) return set(most);
-    if (a.classList.contains('every')) return set(Math.max(4, Math.floor(w / 95)));
+    if (a.classList.contains('every')) return set(most);
     for (set(n); n < most && a.scrollHeight > a.clientHeight + 1; n++) set(n + 1);
   }
   function fxAgain(id) { if (cw.id === id) colourFx(); if (state.sheetMode === 'device' && state.openId === id) renderSheet(); }
@@ -2209,7 +2225,7 @@
   function colourOpen(id) {
     var d = state.devices[id], p = $('cPop'), r = document.querySelector('.lights-card').getBoundingClientRect(); if (!d) return;
     var s = d.state || {}, hs = hexHS(s.color || '#ffb347'), k = knobPos(hs.h, hs.s), can = !!(s.effects && s.effects.length);
-    cw.id = id; p.className = 'wpop cpop' + (can ? ' look' : '');
+    cw.id = id; p.className = 'wpop cpop' + (can ? ' look' : ''); document.body.classList.toggle('fx-open', can && window.innerWidth > 900); // (then nothing behind it is drawn)
     var quick = function (n) { return '<div class="swatches quick">' + COLORS.slice(0, n).map(function (c) { return '<button data-cquick="' + c + '" style="background:' + c + ';--c:' + c + '" aria-label="' + c + '"></button>'; }).join('') + '</div>'; };
     p.innerHTML = '<div class="lq-top">' + (can ? '<button class="cp-x" data-cclose aria-label="Close">✕</button>' : '') + '<b>' + esc(d.name) + '</b></div><div class="cp-main"><div class="cp-col"><div class="cwheel" data-wheel><div class="cknob" style="left:' + k[0] + '%;top:' + k[1] + '%;background:' + hsHex(hs.h, hs.s) + '"></div></div>' +
       (can ? quick() + (has(d, 'onoff') ? lqOnOff(id, [d]) : '') + lqDim(id, [d]) : '') + '</div>' + (can ? '<div class="cp-fx"></div>' : '') + '</div>';
@@ -2224,7 +2240,7 @@
     [].forEach.call($('cPop').querySelectorAll('[data-act="effect"]'), function (b) { b.classList.toggle('sel', b.getAttribute('data-val') === (d.state || {}).effect); });
     var on = $('cPop').querySelector('[data-lq-on]'), off = $('cPop').querySelector('[data-lq-off]'); if (on) { on.classList.toggle('sel', isOn(d)); off.classList.toggle('sel', !isOn(d)); }
   }
-  function colourClose() { cw.id = null; cw.on = false; $('cPop').className = 'wpop cpop hidden'; }
+  function colourClose() { cw.id = null; cw.on = false; $('cPop').className = 'wpop cpop hidden'; document.body.classList.remove('fx-open'); }
   (function () {
     var p = $('cPop'), go = function (e) { var w = p.querySelector('[data-wheel]'), q = wheelPoint(e, w); wheelSet(p, q.h, q.s, true, cw.id); lqSoon(); };
     p.addEventListener('pointerdown', function (e) { if (!e.target.closest('[data-wheel]')) return; cw.on = true; try { p.setPointerCapture(e.pointerId); } catch (x) {} go(e); e.preventDefault(); });
@@ -3459,7 +3475,7 @@
   function whoseCard() { // a phone got its name by leaving or joining, as was asked for
     var a = (state.devices['eero-account'] || {}).state; if (!a) return;
     var w = a.whoseSaid || { at: 0 }, first = whoseAt === null; if (w.at === whoseAt) return; whoseAt = w.at;
-    if (!first && w.at) noticeCard({ key: 'newdev whose', icon: '<path d="' + ICONS.internet + '"/>', title: w.title, sub: 'Your Wi-Fi', text: w.text, hint: w.mac ? 'Not right? Tap here' : 'Tap to see who came and went', tap: function (card) { card.gone(); if (w.mac) netInfoOpen(w.mac); else wifiLog(false); } });
+    if (!first && w.at && !w.quiet) noticeCard({ key: 'newdev whose', icon: '<path d="' + ICONS.internet + '"/>', title: w.title, sub: 'Your Wi-Fi', text: w.text, hint: w.mac ? 'Not right? Tap here' : 'Tap to see who came and went', tap: function (card) { card.gone(); if (w.mac) netInfoOpen(w.mac); else wifiLog(false); } });
   }
   function heldCards() {
     whoseCard();
