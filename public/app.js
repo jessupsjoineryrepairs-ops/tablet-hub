@@ -4248,9 +4248,14 @@
     if (is > 0.3 && is < 4 && (sure || !shapes[k]) && Math.abs(is / (shapes[k] || 9) - 1) > 0.01) { shapes[k] = is; try { localStorage.setItem(k, is.toFixed(4)); } catch (e) { /* private mode */ } wallFit(); }
     return shapes[k] || 16 / 9;
   }
+  // The top of a doorbell's picture is the roof of the porch: left off on this page (asked for), so all of them can be bigger. Full screen shows everything.
+  function camCut(d) { var is = d ? camShape(d.id) : 0; return d && has(d, 'doorbell') && is > 0.6 && is < 1.25 ? 0.17 : 0; }
   function wallFit() {
     var el = $('camWall'), tiles = [].slice.call(el.querySelectorAll('.cam-tile')); if (!tiles.length || !el.clientWidth) return;
-    var s = tiles.map(function (t) { return t.hasAttribute('data-wall') ? camShape(t.getAttribute('data-wall')) : 16 / 9; });
+    var s = tiles.map(function (t) {
+      if (!t.hasAttribute('data-wall')) return 16 / 9; var id = t.getAttribute('data-wall'), cut = camCut(state.devices[id]);
+      t.style.setProperty('--high', 100 / (1 - cut) + '%'); t.style.setProperty('--up', -100 * cut / (1 - cut) + '%'); return camShape(id) / (1 - cut);
+    });
     camLayout(s, el.clientWidth, el.clientHeight).forEach(function (r, i) { var t = tiles[i].style; t.left = r.left.toFixed(1) + 'px'; t.top = r.top.toFixed(1) + 'px'; t.width = r.width.toFixed(1) + 'px'; t.height = r.height.toFixed(1) + 'px'; t.setProperty('--shape', s[i].toFixed(3)); });
   }
   window.addEventListener('resize', function () { if (state.page === 'cameras') wallFit(); });
