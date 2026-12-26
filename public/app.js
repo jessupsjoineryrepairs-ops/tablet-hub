@@ -2061,7 +2061,7 @@
     $('top').classList.toggle('over', page === 'home');
     document.body.classList.toggle('on-home', page === 'home');
     if (!(page === 'rooms' && state.room)) setBg(homeBg());
-    $('pageTitle').textContent = TITLES[page]; $('camAddBtn').classList.toggle('hidden', page !== 'cameras'); camBar(page === 'cameras');
+    $('pageTitle').textContent = TITLES[page]; camBar(page === 'cameras');
     if ((page === 'home' || page === 'mail') && mailOn()) refreshMailSoon();
     if (old === 'cameras') stopWall();
     if (old === 'rooms') stopRoomCams();
@@ -4166,7 +4166,7 @@
     el.style.gridTemplateColumns = 'repeat(' + g.cols + ', minmax(0, 1fr))';
     el.style.gridTemplateRows = 'repeat(' + g.rows + ', minmax(0, 1fr))';
     if (!n) {
-      el.innerHTML = '<div class="cam-empty">No cameras yet.<br>Tap <b>+ Add camera</b> at the top.</div>';
+      el.innerHTML = '<div class="cam-empty">No cameras yet.<br>Settings → Cameras → <b>+ Add a camera</b></div>';
       return;
     }
     el.innerHTML = cams.map(function (d) {
@@ -4290,7 +4290,6 @@
     }).catch(function (er) { b.disabled = false; b.textContent = 'Add'; toast(er.message, true); });
     api('POST', '/api/cameras/add', { ip: $('cfIp').value.trim(), username: $('cfUser').value.trim(), password: $('cfPw').value }).then(function (r) { return added(r.id); }).catch(function (er) { b.disabled = false; b.textContent = 'Connect'; toast(er.message, true); });
   });
-  $('camAddBtn').addEventListener('click', openCamFind);
   $('setBody').addEventListener('click', function (e) { if (e.target.closest('[data-cam-add]')) openCamFind(); });
 
   // Full screen: the camera's main (sharper) stream.
@@ -5851,7 +5850,7 @@
     } else if (tab === 'devices') {
       {
         var fresh = accountsHtml(false), oth = state.twinklyOthers || [];
-        h += '<h3>Add a device</h3><div class="sub">Plugged in something new? Tap this and it shows up in about 10 seconds.</div><div class="row"><button class="btn primary" data-scan-now>Look for new devices</button><button class="btn" data-cam-add>+ Add a camera</button></div>' +
+        h += '<h3>Add a device</h3><div class="sub">Plugged in something new? Tap this and it shows up in about 10 seconds.</div><div class="row"><button class="btn primary" data-scan-now>Look for new devices</button></div>' +
           (oth.length ? '<div class="sub" style="margin-top:8px">Twinkly lights that aren\'t on the hub. Is one of these part of the Christmas tree?</div>' + oth.map(function (o) {
             return '<div class="set-row"><div>' + esc(o.name) + '</div><button class="btn" data-tree-add="' + esc(o.id) + '">Add to the tree</button></div>';
           }).join('') : '') +
