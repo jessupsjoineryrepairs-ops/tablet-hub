@@ -5215,7 +5215,7 @@
 
   // ---------- Widgets: tiles on the home screen made in Settings → Widgets ----------
   var W_ICONS = ['💡','🛋️','🛏️','🍳','🚿','🌳','🚗','🏠','🔦','🕯️','✨','🌙','☀️','🌅','🎬','📺','🎵','🔊','🎮','🔌','🌀','❄️','🔥','🌡️','🔒','🔓','🚪','📷','🔔','🎄','🎉','🎃','🍿','☕','🍽️','🧺','🛁','👶','🐶','🐱','🌿','💧','⚡','⭐','❤️','🔆','🌈','📚','💻','🖥️','📱','🎧','🧹','🗑️','🛒','⏰','🏃','😴','👋','🏡'];
-  var W_APPS = [['family', 'Family map'], ['netflix', 'Netflix'], ['youtube', 'YouTube'], ['spotify', 'Spotify'], ['gemini', 'Gemini'], ['maps', 'Maps'], ['metservice', 'MetService'], ['google', 'Google']];
+  var W_APPS = [['family', 'Family map'], ['bikes', 'Kids\' bikes'], ['netflix', 'Netflix'], ['youtube', 'YouTube'], ['spotify', 'Spotify'], ['gemini', 'Gemini'], ['maps', 'Maps'], ['metservice', 'MetService'], ['google', 'Google']];
   var W_PAGES = [['rooms', 'Rooms'], ['cameras', 'Cameras'], ['calendar', 'Calendar'], ['mail', 'Email'], ['shopping', 'Shopping list'], ['lists', 'Lists'], ['music', 'Music'], ['youtube', 'YouTube']];
   var W_SIZES = [['s', 'Small', 'little square'], ['m', 'Medium', 'square'], ['w', 'Wide', '2 across'], ['t', 'Tall', '2 high'], ['l', 'Large', 'big, lists its devices']];
   function widgetDevs(w) { return (w.devices || []).map(function (id) { return state.devices[id]; }).filter(Boolean); }
