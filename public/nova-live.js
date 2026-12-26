@@ -120,7 +120,7 @@
     // She's talking. Two loud blocks in a row is you talking over her: send those and what follows. Anything else is her own echo.
     var now = Date.now();
     if (pk > Math.max(BARGE_MIN, echo * BARGE_OVER)) over++; else { over = 0; echo += (pk - echo) * 0.2; }
-    if (over >= (plainMic ? 4 : 2)) bargeUntil = now + 1200;
+    if (over >= (now < sayingDone ? 6 : plainMic ? 4 : 2)) bargeUntil = now + 1200;
     if (now < bargeUntil) { while (held.length) up(held.shift()); return up(pcm.buffer); }
     held.push(pcm.buffer); if (held.length > 3) held.shift();
     up(new ArrayBuffer(pcm.byteLength)); // silence, so Google's sense of time stays right
@@ -128,6 +128,7 @@
 
   // For "What happened last time" in Settings → Assistant.
   var named = false; // Gemini heard her name too
+  var sayingDone = 0; // until then she is saying that it's done, in a few words: a sound in the room doesn't cut that off, somebody who goes on talking does
   var plainMic = false, heardNow = '', saidNow = '';
   function tell() {
     if (window.HubVoice && HubVoice.note) { if (heardNow) HubVoice.note('Nova heard: "' + heardNow + '"'); if (saidNow) HubVoice.note('Nova said: "' + saidNow.trim() + '"'); }
@@ -181,7 +182,7 @@
     try { out.resume(); } catch (e) {}
     try { toneIn = tone(out); } catch (e) { toneIn = null; }
     failHandled = false; active = true; ready = false; heardAny = false; gotAny = false; named = false; wakeAt = Date.now(); lastAct = Date.now(); nextAt = 0;
-    waiting = []; held = []; over = 0; bargeUntil = 0; echo = 0.01; mine = []; loudest = 0; loudAt = Date.now(); asking = false; talked = voiceAt = voiceTop = 0; toldHub = false;
+    waiting = []; held = []; over = 0; bargeUntil = sayingDone = 0; echo = 0.01; mine = []; loudest = 0; loudAt = Date.now(); asking = false; talked = voiceAt = voiceTop = 0; toldHub = false;
     plainMic = !!(HubVoice.diag && HubVoice.diag().micMode === 'plain'); if (plainMic) echo = 0.15; // no echo filter: her own voice comes back louder
     if (HubVoice.diag) { peak = HubVoice.diag().micPeak || 0.02; gain = Math.min(8, Math.max(1, 0.3 / Math.max(peak, 0.01))); }
     var had = spare; spare = null;
@@ -202,7 +203,7 @@
       else if (m.type === 'pin') { lastAct = Date.now(); if (cb.onPin) cb.onPin(m.pin); }
       else if (m.type === 'page') { if (cb.onPage) cb.onPage(m.page, m.camera); }
       else if (m.type === 'devices') { if (cb.onDevices) cb.onDevices(m.ids, m.want); }
-      else if (m.type === 'done') { if (cb.onDone) cb.onDone(m.text); }
+      else if (m.type === 'done') { sayingDone = Date.now() + 5000; if (cb.onDone) cb.onDone(m.text); }
       else if (m.type === 'turn') { lastAct = Date.now(); tell(); }
       else if (m.type === 'error') { var early = !ready || !!m.text; if (m.fatal) failed(/allowance|key/i.test(m.error) ? 5 * 60000 : 30000); end('error: ' + m.error, m.text); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail(m.error, m.text); } }
       else if (m.type === 'end') end(m.reason || 'ended');

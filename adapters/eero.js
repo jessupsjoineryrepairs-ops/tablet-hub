@@ -740,6 +740,18 @@ async function ownIps() {
   try { for (const list of Object.values(require('os').networkInterfaces())) for (const a of list || []) own.add(a.address); } catch (err) { /* Android may refuse */ }
   return own;
 }
+// The tablet the hub runs on is never blocked, whatever group it was put in: found by its own address on the Wi-Fi (the same one at two looks in a row), it stays online for good.
+let meWas = '';
+async function keepMe(bridge, data) {
+  if (process.env.HUB_EERO_ME === '0') return; // (the tests: there a phone has the hub's address)
+  const own = await ownIps(), l = data.clients.filter((c) => c.connected && !c.blacklisted && c.ip && own.has(c.ip)), m = l.length === 1 ? macKey(l[0].mac) : '', twice = m && m === meWas; meWas = m;
+  if (!twice) return;
+  const e = eeroData(), inP = data.profiles.some((p) => profileMacs(p, data.clients).includes(m)); if (always(m) && !inP && !e.groups.some((g) => g.macs.includes(m))) return;
+  (e.always = e.always || {})[m] = 1; if ((e.bl || {})[m]) e.bl[m].by = '';
+  for (const g of e.groups) g.macs = g.macs.filter((x) => x !== m);
+  store.save();
+  if (inP) { await setMembers(bridge, null, [m]); for (const p of data.profiles) if (Array.isArray(p.devices)) p.devices = p.devices.filter((d) => macKey(d.mac) !== m); }
+}
 // Gives back the ones eero does NOT have on its block list afterwards.
 async function shut(bridge, macs, by) {
   const e = eeroData(), bl = e.bl = e.bl || {}, had = await blackList(bridge);
@@ -1258,6 +1270,7 @@ module.exports = {
       const go = () => call('PUT', '/2.3/networks/' + dev.config.networkId + '/devices/' + mac, { paused });
       return go().catch(async (e) => { if (e.loggedOut || !paused || /404|not.?found/i.test(e.message)) throw e; await new Promise((r) => setTimeout(r, 700)); return go(); });
     };
+    await step('this tablet', () => keepMe(dev, data));
     if (eeroData().sync && data.profilesOk) followProfiles(data);
     if (!eeroData().sync || data.profilesOk) await step('blocking', () => holdOut(dev, data, pauseOne));
     if (eeroData().sync && data.profilesOk) await step('blocking', () => holdBlocked(data, pauseOne));
@@ -1488,6 +1501,7 @@ module.exports = {
     }
     if (action === 'pauseClient') {
       if (value.paused && always(value.mac)) throw new Error(KEPT);
+      if (value.paused && process.env.HUB_EERO_ME !== '0') { const c = lastClients.get(macKey(value.mac)); if (c && c.connected && c.ip && (await ownIps()).has(c.ip)) throw new Error('That\'s the hub\'s own tablet. It is never blocked.'); }
       const row0 = (mac) => { const c = ((bridge.state && bridge.state.clients) || []).find((x) => x.mac === mac); return c && c.blockKeys && c.blockKeys.length ? c : null; };
       const sent = [], off = [];
       // Asked for by voice: the old addresses shown as one with it go along, as they do from the screen.

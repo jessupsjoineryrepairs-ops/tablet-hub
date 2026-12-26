@@ -139,7 +139,7 @@ const TOOLS = [
   },
   {
     name: 'do_later',
-    description: 'Do something to a device after a delay, or at a clock time: "turn the PlayStation off in 10 minutes", "block the Xbox at 8pm". It shows on the hub with the timers and survives restarts. Give the delay in seconds (work clock times out from the snapshot). Use device_id with action/value for a hub device, or wifi_mac with blocked (true/false) for a device on the Wi-Fi router. Switching someone\'s internet back ON is not allowed by voice.',
+    description: 'Do something to a device after a delay, or at a clock time: "turn the PlayStation off in 10 minutes", "block the Xbox at 8pm". It shows on the hub with the timers and survives restarts. Give the delay in seconds (work clock times out from the snapshot). Use device_id with action/value for a hub device (an internet group such as the kids: device_id with blocked true), or wifi_mac with blocked (true/false) for a device on the Wi-Fi router. Switching someone\'s internet back ON is not allowed by voice. Call it once, without talking first, then say one short sentence: "The kids are blocked in 20 minutes."',
     input_schema: { type: 'object', properties: { seconds: { type: 'integer', minimum: 1, maximum: 86400 }, label: { type: 'string', description: 'Short name for the timer chip, e.g. "PlayStation off"' }, device_id: { type: 'string' }, action: { type: 'string', enum: DEVICE_ACTIONS }, value: {}, wifi_mac: { type: 'string' }, blocked: { type: 'boolean' } }, required: ['seconds', 'label'] },
   },
   {
@@ -617,6 +617,7 @@ class Assistant {
       case 'do_later': {
         if (!this.timers) throw new Error('Timers aren\'t available');
         let step, said;
+        if (input.wifi_mac && reg.get(input.wifi_mac)) { input.device_id = input.wifi_mac; delete input.wifi_mac; } // (a group's id in the wrong place)
         if (input.wifi_mac) {
           const br = reg.get('eero-account');
           if (!br) throw new Error('The router isn\'t connected');
@@ -624,13 +625,17 @@ class Assistant {
           step = { deviceId: br.id, action: 'pauseClient', value: { mac: input.wifi_mac, paused: !!input.blocked } };
           said = input.label + ' done.';
         } else {
-          const dev = reg.get(input.device_id);
+          // A group's internet: whichever way it was put ("blocked", an action, or neither), it is blocked or it isn't.
+          const dev = reg.get(input.device_id) || reg.list().find((d) => d.kind === 'internet' && String(d.name).toLowerCase() === String(input.device_id || '').toLowerCase());
           if (!dev) throw new Error('No such device ' + input.device_id);
+          if (dev.kind === 'internet') { input.value = typeof input.blocked === 'boolean' ? !input.blocked : input.action === 'power' || input.action == null ? /^(true|on|1)$/i.test(String(input.value)) : input.action !== 'pause' && !!input.value; input.action = 'power'; }
           if (security.voiceBlocked(dev, input.action, input.value === undefined ? null : input.value)) locked('switch the internet back on for ' + dev.name + inWords(input.seconds));
           step = { deviceId: dev.id, action: input.action || 'power', value: input.value === undefined ? (input.action ? null : false) : input.value };
-          said = input.label + ' done.';
+          said = dev.kind === 'internet' ? 'The internet is ' + (step.value ? 'back on' : 'off') + ' for ' + dev.name + '.' : input.label + ' done.';
         }
-        const t = this.timers.addAction(input.seconds, input.label, { steps: [step], said });
+        // Asked again within a moment (she was cut off, or it was heard twice): it's the same one.
+        const key = JSON.stringify(step), was = this._planned; if (was && was.key === key && Date.now() - was.at < 45000 && Math.abs(was.seconds - input.seconds) < 60 && this.timers.list().some((x) => x.id === was.id)) return { done: 'Already planned: ' + was.label, timer_id: was.id };
+        const t = this.timers.addAction(input.seconds, input.label, { steps: [step], said }); this._planned = { key, at: Date.now(), seconds: input.seconds, id: t.id, label: input.label };
         return { done: 'Planned: ' + input.label + ' in ' + require('./timers').sayDuration(t.seconds), timer_id: t.id };
       }
       case 'block_wifi_device': {
@@ -671,6 +676,8 @@ class Assistant {
         return { done: 'Noted' };
       }
       case 'set_timer': {
+        // "Set a timer to block the kids": what counts is that they are blocked, not that it rings.
+        const plan = this.timers && require('./planned').meant(reg, input.label); if (plan) return this._runTool('do_later', { seconds: input.seconds, label: input.label, device_id: plan.steps[0].deviceId, blocked: true });
         if (!this.timers) throw new Error('Timers aren\'t available');
         const t = this.timers.add(input.seconds, input.label);
         return { done: 'Timer set for ' + require('./timers').sayDuration(t.seconds), timer_id: t.id };

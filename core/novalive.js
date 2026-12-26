@@ -312,6 +312,7 @@ async function handle(client, assistant, voice) {
       return respond(out && typeof out === 'object' && !Array.isArray(out) ? out : { result: out });
     } catch (e) {
       if (e.pin) { send({ type: 'pin', pin: e.pin }); return respond({ needs_pin: e.message }); }
+      log(fc.name + ' didn\'t work: ' + (e.message || String(e))); // shows in "What happened last time"
       return respond({ error: e.message || String(e) });
     }
   }
