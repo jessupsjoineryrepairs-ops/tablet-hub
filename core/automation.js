@@ -102,10 +102,25 @@ class Automation extends EventEmitter {
     const a = data();
     const scene = this.scene(id);
     if (!scene) throw new Error('No such scene');
-    a.scenes = a.scenes.filter((x) => x.id !== scene.id);
-    a.schedules = a.schedules.filter((x) => x.sceneId !== scene.id && x.offOf !== scene.id);
+    const pair = this.offScene(scene), light = (x) => (this.registry.get(x.deviceId) || {}).kind === 'light', ids = [scene.id].concat(pair && pair.actions.every(light) ? pair.id : []); // the one that only switched its lights off
+    a.scenes = a.scenes.filter((x) => !ids.includes(x.id));
+    a.schedules = a.schedules.filter((x) => !ids.includes(x.sceneId) && x.offOf !== scene.id);
+    for (const [id, w] of this.watched) if (w.scene === scene) this.watched.delete(id);
     this._changed();
+    // Deleted while it's on: nothing would ever switch its lights off again.
+    const looks = [].concat(scene.actions.filter((x) => x.action === 'effect').map((x) => x.value), ...((scene.show || {}).parts || []).map((p) => Object.values(p.effects || {})));
+    this.gone = this.dropLook(this.offSteps(scene).filter(light).map((x) => x.deviceId), looks, !!scene.on).catch((e) => console.error('[scene] ' + e.message));
     return scene;
+  }
+  // These lights go off (all of them, or only those that show one of these looks), and don't begin with one of these again when they're switched on.
+  // One that another scene has at the moment is left alone.
+  async dropLook(ids, looks, all) {
+    const { full } = require('./fx'), old = new Set(looks.map(full)), fx = this.registry.fx, taken = new Set([].concat(...data().scenes.filter((x) => x.on).map((x) => x.actions.map((y) => y.deviceId))));
+    await Promise.all(ids.filter((id) => !taken.has(id)).map(async (id) => {
+      const d = this.registry.get(id), s = (d || {}).state || {}, plays = d && ((fx && fx.current && fx.current(id)) || (store.load().settings.fxRunning || {})[id] || s.effect);
+      if (d && s.on !== false && (all || (plays && old.has(full(plays))))) await this._off([{ deviceId: id, action: 'power', value: false }]);
+      if (d && d.config && d.config.lastFx && old.has(full(d.config.lastFx))) { d.config.lastFx = null; if (this.registry._persist) this.registry._persist(d); }
+    }));
   }
 
   // An effect someone built is deleted: what used it shows its first colour instead.

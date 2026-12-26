@@ -82,6 +82,15 @@ function setUp(store, registry, automation) {
   console.log('[christmas] scene made for ' + found.map((d) => d.name).join(', '));
   return found;
 }
+// Deleted while it was on, before a deleted one switched its lights off (Automation.deleteScene): what it left on goes off, and doesn't come back when a light
+// is switched on. Once.
+async function leftOver(store, registry, automation) {
+  const s = store.load().settings; if (s.christmasGone || !s.christmasV1) return;
+  s.christmasGone = true; store.save();
+  if (automation.scene(NAME)) return;
+  const off = automation.scene(NAME + ' off'); if (off) automation.deleteScene(off.id);
+  await automation.dropLook(registry.list().filter((d) => d.kind === 'light').map((d) => d.id), [wreaths.NAME, 'fx:noel', 'tapo:noel', 'Hub Christmas Bulbs', 'fx:bulbs'].concat(...PARTS.map((p) => p.slice(2))), false);
+}
 // Christmas Day 2026: the glow starts at six in the morning instead of the evening, asked for by its owner. Just that day; it goes off at the usual time.
 function morning(store, automation, now) {
   const s = store.load().settings, scene = automation.scene(NAME), six = new Date(2026, 11, 25, 6), t = now || new Date();
@@ -92,4 +101,4 @@ function morning(store, automation, now) {
   return null;
 }
 
-module.exports = { setUp, morning, lights, NAME };
+module.exports = { setUp, morning, leftOver, lights, NAME };
