@@ -47,7 +47,7 @@
   function clock() { return (Date.now() + (state.skew || 0)) / 1000; } // the hub's
   function beat(now) {
     var M = S.maker, me = M || S.guest || L; if (!me || !me.draw) { loop.on = false; return; }
-    if (me === S.guest && !me.up()) { if (me.eye) me.eye.disconnect(); S.guest = null; loop.on = false; return; }
+    if (me === S.guest && !me.up()) { if (me.eye) me.eye.disconnect(); S.guest = null; requestAnimationFrame(beat); return; } // (the Lab may have opened in its place)
     if (M ? shut('maker', 'mk-sheet') : me !== S.guest && shut('lab', 'lab-sheet')) { loop.on = false; return M ? S.leave() : close(); }
     requestAnimationFrame(beat);
     var t = Date.now() / 1000 % 86400, began = performance.now(), l = me.cards, n = l.length, some = 0, i, c, spent = function () { return performance.now() - began; };
@@ -150,12 +150,14 @@
       return U.api('GET', '/api/effects/film?device=' + encodeURIComponent(me.tab.ids[0]) + '&id=' + encodeURIComponent(x.id)).then(function (r) { x.films = r.films; then(); }, function () { x.film = false; then(); });
     });
   }
-  // The same moving pictures on another page (plan.js): every canvas in the box with an effect's name on it (data-fx). r: what the hub said about this light's
-  // effects, up: is that page still there?
+  // The same moving pictures on another page (plan.js, and a light's effects in app.js): every canvas in the box with an effect's name on it (data-fx). r: what the hub said about this light's
+  // effects, up: is that page still there? When a page is only written anew, the pictures it had are put back, so they don't blink.
   function gallery(box, r, d, up) {
-    var was = S.guest, me = { cards: [], board: r.svg ? G.board(r.svg) : null, lamp: r.kind === 'strip' && !isStrip(d), o: { places: r.kind === 'panels' ? r.places : null, one: r.one }, tab: { ids: [d.id] }, draw: function () {}, up: up };
+    var was = S.guest, me = { cards: [], board: r.svg ? G.board(r.svg) : null, lamp: r.kind === 'strip' && !isStrip(d), o: { places: r.kind === 'panels' ? r.places : null, one: r.one }, tab: { ids: [d.id] }, draw: function () {}, up: up, r: r }, had = {};
+    if (was && was.r === r) was.cards.forEach(function (c) { had[c.x.id] = c; });
     if (was && was.eye) was.eye.disconnect(); if (was) me.line = was.line; S.guest = me;
-    [].forEach.call(box.querySelectorAll('canvas[data-fx]'), function (c) { var x = r.list.filter(function (y) { return y.id === c.getAttribute('data-fx'); })[0]; if (x) me.cards.push({ el: c, x: x, see: false }); });
+    [].forEach.call(box.querySelectorAll('canvas[data-fx]'), function (c) { var x = r.list.filter(function (y) { return y.id === c.getAttribute('data-fx'); })[0], k = had[c.getAttribute('data-fx')]; if (!x) return; delete had[x.id];
+      if (k) { c.parentNode.replaceChild(k.el, c); me.cards.push({ el: k.el, x: x, play: k.play, see: false }); } else me.cards.push({ el: c, x: x, see: false }); });
     watch(me, function (c) { meetIn(me, c); }); run();
   }
   // What it plays now, or was just told to.
