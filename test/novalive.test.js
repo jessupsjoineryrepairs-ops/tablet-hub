@@ -570,3 +570,28 @@ test('the last of her own voice, still in the room as the sound ends, is not tak
   const b = start(); b.block(0.2); b.block(0.2); assert.ok(b.loud() >= 2, 'a person answering straight away: nothing of it is lost');
   const c = start(); c.ws.onmessage({ data: JSON.stringify({ type: 'done', text: 'Planned' }) }); c.ws.onmessage({ data: new Int16Array(24000).buffer }); for (let i = 0; i < 3; i++) c.block(0.2); assert.strictEqual(c.loud(), 0, 'a bang while she says it is done doesn\'t cut that off'); for (let i = 0; i < 4; i++) c.block(0.2); assert.ok(c.loud() > 0, 'somebody who goes on talking does');
 });
+
+test('"block the kids in 20 minutes" is a block then, whatever the live voice makes of it: a timer that rings, or a plan the wrong way round', async () => {
+  delete require.cache[require.resolve('../core/novalive')];
+  const store = require('../core/store'); store.load().assistant = { geminiKey: 'K', liveModel: 'gemini-block-live' };
+  const { Assistant } = require('../core/assistant'), sec = require('../core/security'), had = store.load().security; sec.setPin('4321');
+  const kids = { id: 'kids', name: 'Kids Devices', kind: 'internet', adapter: 'eero', caps: ['onoff'], state: { on: true }, online: true }, reg = { adapters: {}, list: () => [kids], get: (id) => (id === 'kids' ? kids : undefined), refresh: async () => {}, action: async () => {} };
+  const plans = [], rung = [], T = { addAction: (seconds, label, spec) => { const t = { id: 't' + plans.length, seconds, label, spec }; plans.push(t); return t; }, add: (seconds, label) => { rung.push(label); return { id: 'r', seconds, label }; }, list: () => plans, cancel: () => 0 };
+  const g = new WebSocket.Server({ port: 0 }), answers = []; let words = '', call = null;
+  g.on('connection', (s) => s.on('message', (d) => {
+    const m = JSON.parse(String(d)); if (m.setup) return s.send(JSON.stringify({ setupComplete: {} }));
+    if (m.toolResponse) { answers.push(m.toolResponse.functionResponses[0].response); return s.send(JSON.stringify({ serverContent: { turnComplete: true } })); }
+    if (!call) return; const c = call; call = null; s.send(JSON.stringify({ toolCall: { functionCalls: [Object.assign({ id: 'a' }, c)] } })); setTimeout(() => s.send(JSON.stringify({ serverContent: { inputTranscription: { text: words } } })), 60);
+  }));
+  process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port;
+  const auto = { list: () => ({ scenes: [], schedules: [] }), scene: () => null, describeSchedule: () => '' }, srv = http.createServer();
+  try {
+    await new Promise((r) => srv.listen(0, r));
+    for (const [t, name, args, want] of [['Hey Nova, set a lock the kids\' devices in 20 minutes', 'set_timer', { seconds: 1200, label: 'Kids devices' }, 1], ['Hey Nova, block the kids in 20 minutes', 'do_later', { seconds: 1200, label: 'Kids', device_id: 'kids', action: 'power', value: true }, 1], ['Hey Nova, set a timer for 20 minutes', 'set_timer', { seconds: 1200 }, 0]]) {
+      words = t; call = { name, args }; plans.length = rung.length = answers.length = 0; srv.removeAllListeners('upgrade'); require('../core/novalive').attach(srv, new Assistant(reg, auto, null, null, T), null);
+      const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live');
+      await new Promise((ok) => { c.on('open', () => c.send(Buffer.alloc(8, 1))); c.on('message', (d, bin) => { if (!bin && JSON.parse(String(d)).type === 'turn') ok(); }); }); c.close();
+      assert.deepStrictEqual([plans.map((p) => [p.seconds, p.spec.steps]), rung.length], want ? [[[1200, [{ deviceId: 'kids', action: 'power', value: false }]]], 0] : [[], 1], t); assert.ok(answers[0].done && !answers[0].error, JSON.stringify(answers[0]));
+    }
+  } finally { store.load().security = had; g.close(); srv.close(); }
+});
