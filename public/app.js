@@ -745,6 +745,7 @@
     if (!put($('sheetBody'), h)) return;
     fitSheet();
     fxFit($('sheetBody'));
+    if (!cw.id) fxMove($('sheetBody'), d.id, function () { return state.sheetMode === 'device' && state.openId === d.id && !$('sheet').classList.contains('hidden'); });
     if (fxAt && (fxBox = $('sheetBody').querySelector('.fx-all'))) fxBox.scrollTop = fxAt;
     if (d.kind === 'camera' && !d.needs) {
       var refreshCam = function () { var img = $('camBig'); if (img) img.src = '/api/devices/' + encodeURIComponent(d.id) + '/snapshot?t=' + Date.now(); };
@@ -785,8 +786,8 @@
   function fxGroups(d, s) {
     var l = s.effects, sig = l.map(function (e) { return e.id; }).join(), r = fxLab[d.id], by = {}, seen = {}; l.forEach(function (e) { by[e.id] = e; });
     if (!r || r.sig !== sig) {
-      r = fxLab[d.id] = { sig: sig, list: r && r.list, loved: r && r.loved || [], kind: r && r.kind, wait: true };
-      api('GET', '/api/effects/lab?device=' + encodeURIComponent(d.id)).then(function (x) { r.list = x.list; r.loved = x.loved || []; r.kind = x.kind; }, function () { /* sorted roughly, below */ }).then(function () { r.wait = false; if (fxLab[d.id] === r) fxAgain(d.id); });
+      r = fxLab[d.id] = { sig: sig, list: r && r.list, loved: r && r.loved || [], kind: r && r.kind, all: r && r.all, wait: true };
+      api('GET', '/api/effects/lab?device=' + encodeURIComponent(d.id)).then(function (x) { r.list = x.list; r.loved = x.loved || []; r.kind = x.kind; r.all = x; }, function () { /* sorted roughly, below */ }).then(function () { r.wait = false; if (fxLab[d.id] === r) fxAgain(d.id); });
     }
     if (r.wait && !r.list) return null;
     var gs = !r.list ? [] : HubLights.sorted(r.list, r.loved, r.kind, r.kind === 'panels' ? d.id : (d.info || {}).strip ? 'strips' : 'others').map(function (g) { return [g[0], g[1].map(function (x) { seen[x.id] = 1; return by[x.id]; }).filter(Boolean)]; }).filter(function (g) { return g[0] !== 'Yours'; });
@@ -800,7 +801,8 @@
     var name = function (g) { return g[0]; }, want = fxTab[d.id], names = ['All'].concat(gs.map(name));
     if (names.indexOf(want) < 0) want = 'All';
     fxTab[d.id] = want;
-    var tile = function (e) { var t = fxTile(d, e, s.effect === e.id, true); return e.by === 'me' ? '<div class="fx-own">' + t + '<button data-act="fxMake" data-val="' + esc(e.id) + '" aria-label="Change ' + esc(e.name) + '">Change</button></div>' : t; };
+    var moves = {}; if (window.HubLab && fxLab[d.id].all) (fxLab[d.id].all.list || []).forEach(function (x) { moves[x.id] = 1; });
+    var tile = function (e) { var t = moves[e.id] ? '<button data-act="effect" data-val="' + esc(e.id) + '" class="mov' + (s.effect === e.id ? ' sel' : '') + '"><canvas data-fx="' + esc(e.id) + '"></canvas><b>' + esc(e.name) + '</b></button>' : fxTile(d, e, s.effect === e.id, true); return e.by === 'me' ? '<div class="fx-own">' + t + '<button data-act="fxMake" data-val="' + esc(e.id) + '" aria-label="Change ' + esc(e.name) + '">Change</button></div>' : t; };
     var show = gs.filter(function (g) { return want === 'All' ? !extra.test(g[0]) : g[0] === want; });
     if (want === 'All') show.sort(function (a, b) { return !!(a[2] && !a[1].length) - !!(b[2] && !b[1].length); }); // nothing made yet: that goes last
     return '<h3 data-sec="fx">Effects</h3><div class="lx-chips fx-chips">' + names.map(function (n, i) { var g = gs[i - 1]; return '<button data-fxtab="' + esc(n) + '" class="' + (n === want ? 'sel' : '') + '">' + (n === 'Favourites' ? '♥ ' : '') + esc(n) + (g && g[1].length ? ' <em>' + g[1].length + '</em>' : '') + '</button>'; }).join('') + '</div>' +
@@ -816,6 +818,11 @@
     if (window.innerWidth <= 900) return set(most);
     if (a.classList.contains('every')) return set(most);
     for (set(n); n < most && a.scrollHeight > a.clientHeight + 1; n++) set(n + 1);
+  }
+  // They move, like in the Effect Lab.
+  function fxMove(box, id, up) {
+    var a = box.querySelector('.fxp'), d = state.devices[id], r = fxLab[id]; if (!a || !d || !r || !r.all || !r.all.list || !a.querySelector('canvas[data-fx]')) return;
+    window.HubLab.gallery(a, r.all, d, function () { return document.body.contains(a) && up(); });
   }
   function fxAgain(id) { if (cw.id === id) colourFx(); if (state.sheetMode === 'device' && state.openId === id) renderSheet(); }
   document.addEventListener('click', function (e) {
@@ -2234,7 +2241,7 @@
     if (can) { colourFx(); var on = p.querySelector('.fx-grid .sel'); if (on) p.querySelector('.fx-all').scrollTop = Math.max(0, on.offsetTop - 120); }
     lqSoon();
   }
-  function colourFx() { var d = state.devices[cw.id], box = $('cPop').querySelector('.cp-fx'); if (!d || !box) return; box.innerHTML = effectsHtml(d, d.state || {}); fxFit(box); }
+  function colourFx() { var d = state.devices[cw.id], box = $('cPop').querySelector('.cp-fx'); if (!d || !box) return; box.innerHTML = effectsHtml(d, d.state || {}); fxFit(box); fxMove(box, d.id, function () { return cw.id === d.id; }); }
   function colourTick() { // the tick follows what the light says
     var d = cw.id && state.devices[cw.id]; if (!d) return;
     [].forEach.call($('cPop').querySelectorAll('[data-act="effect"]'), function (b) { b.classList.toggle('sel', b.getAttribute('data-val') === (d.state || {}).effect); });
