@@ -38,7 +38,7 @@
     o = o || {};
     var s = o.scene, x = o.schedule, t = s ? U.sceneTimes(s) : {}, live = function (y) { return y && y.enabled ? y.time : ''; }, steps = s ? s.actions : x ? x.steps : [], when = (live(t.on) && t.on) || (live(t.off) && t.off);
     M = { id: s ? s.id : null, schedule: x ? x.id : null, name: s ? s.name : x ? x.name : '', looks: {}, on: s ? live(t.on) : x ? x.time : '18:00', off: s ? live(t.off) : x ? '' : '23:00', days: (when || x || { days: [0, 1, 2, 3, 4, 5, 6] }).days.slice(),
-      show: s && s.show ? !s.show.off : undefined, parts: s && s.show ? s.show.parts : null, other: steps.filter(function (y) { return (dev(y.deviceId) || { kind: 'light' }).kind !== 'light'; }), back: o.back };
+      show: s && s.show ? !s.show.off : undefined, parts: s && s.show ? s.show.parts : null, lab: {}, filter: 'All', pal: false, other: steps.filter(function (y) { return (dev(y.deviceId) || { kind: 'light' }).kind !== 'light'; }), back: o.back };
     M.looks = fromSteps(steps); M.timed = !s || !!(M.on || M.off);
     if (!M.timed) { M.on = '18:00'; M.off = '23:00'; }
     M.sel = (picked()[0] || {}).id || null;
@@ -75,13 +75,39 @@
     var d = dev(M.sel), l = d && M.looks[d.id];
     if (!l) return '<div class="lsch-empty"><b>Tap the lights you want in it.</b><span>Then choose what each one shows: an effect or a colour, and how bright.</span></div>';
     var can = U.has(d, 'color'), hs = U.hexHS(l.color || '#ffb347'), k = U.knobPos(hs.h, hs.s), many = picked().length > 1;
-    return '<div class="lsch-top"><b>' + esc(d.name) + '</b><span class="sc-pw"><button data-pl="pw" data-v="on" class="' + (l.off ? '' : 'sel') + '">On</button><button data-pl="pw" data-v="off" class="' + (l.off ? 'sel' : '') + '">Stays off</button></span>' +
+    return '<div class="lsch-top"><b>' + esc(d.name) + '</b>' + (l.off ? '' : (U.has(d, 'brightness') ? '<div class="mk-speed lsch-bri"><span>Brightness</span><input type="range" id="plBri" min="1" max="100" step="1" aria-label="Brightness" value="' + (l.bright || 100) + '" style="--p:' + (l.bright || 100) + '%"><b>' + (l.bright ? l.bright + '%' : 'as it is') + '</b></div>' : '')) + '<span class="sc-pw"><button data-pl="pw" data-v="on" class="' + (l.off ? '' : 'sel') + '">On</button><button data-pl="pw" data-v="off" class="' + (l.off ? 'sel' : '') + '">Stays off</button></span>' +
       (many ? '<button class="btn" data-pl="same">Same for all ' + picked().length + '</button>' : '') + '</div>' +
       (l.off ? '<p class="muted">This light is switched off when the others come on.</p>' :
-        (U.has(d, 'brightness') ? '<div class="mk-speed lsch-bri"><span>Brightness</span><input type="range" id="plBri" min="1" max="100" step="1" aria-label="Brightness" value="' + (l.bright || 100) + '" style="--p:' + (l.bright || 100) + '%"><b>' + (l.bright ? l.bright + '%' : 'as it is') + '</b></div>' : '') +
-        (can ? '<div class="lsch-look"><div class="lsch-col"><div class="cwheel" data-plwheel><div class="cknob" style="left:' + k[0] + '%;top:' + k[1] + '%;background:' + U.hsHex(hs.h, hs.s) + '"></div></div><div class="swatches quick">' +
-          U.COLORS.map(function (c) { return '<button data-pl="col" data-v="' + c + '" style="background:' + c + ';--c:' + c + '" class="' + (l.color === c ? 'sel' : '') + '" aria-label="' + c + '"></button>'; }).join('') + '</div></div>' +
-          (fxOf(d).length ? '<div class="lsch-fx">' + U.effectsHtml(d, Object.assign({}, d.state, { effect: l.effect || null })) + '</div>' : '') + '</div>' : ''));
+        (!can ? '' : !fxOf(d).length ? '<div class="lsch-pal">' + palette(l, k, hs) + '</div>' :
+          '<div class="lsch-bar"><button class="lsch-cb' + (M.pal ? ' sel' : '') + '" data-pl="pal"><i style="background:' + esc(l.color || RAINBOW) + '"></i>Colour<em>' + (M.pal ? '✕' : '') + '</em></button><div class="lx-chips">' + (M.pal ? '' : chipsHtml(d)) + '</div></div>' +
+          (M.pal ? '<div class="lsch-pal">' + palette(l, k, hs) + '</div>' : '<div class="lsch-fx"><div class="fx-all">' + fxHtml(d, l) + '</div></div>')));
+  }
+  var RAINBOW = 'conic-gradient(#ff3b3b,#ffd23b,#3bff6c,#3bd8ff,#5b4dff,#ff3bd0,#ff3b3b)';
+  function palette(l, k, hs) {
+    return '<div class="cwheel" data-plwheel><div class="cknob" style="left:' + k[0] + '%;top:' + k[1] + '%;background:' + U.hsHex(hs.h, hs.s) + '"></div></div><div class="swatches quick">' +
+      U.COLORS.map(function (c) { return '<button data-pl="col" data-v="' + c + '" style="background:' + c + ';--c:' + c + '" class="' + (l.color === c ? 'sel' : '') + '" aria-label="' + c + '"></button>'; }).join('') + '</div>';
+  }
+  // The effects, in the same groups as in the Effect Lab. The hub is asked once for each light how they are sorted.
+  function groupsOf(d) {
+    var r = M.lab[d.id]; if (!r) {
+      var me = M; M.lab[d.id] = { wait: true };
+      U.api('GET', '/api/effects/lab?device=' + encodeURIComponent(d.id)).then(function (x) { me.lab[d.id] = x; }, function () { me.lab[d.id] = { list: null }; }).then(function () { if (M === me && M.sel === d.id && !M.pal && M.looks[d.id] && !M.looks[d.id].off) paint(true); });
+      return null;
+    }
+    if (r.wait) return null;
+    if (!r.list) return [['Effects', fxOf(d)]]; // it didn't say: all of them in one list
+    return window.HubLights.sorted(r.list, r.loved || [], r.kind, r.kind === 'panels' ? d.id : (d.info || {}).strip ? 'strips' : 'others').filter(function (g) { return g[1].length; });
+  }
+  function filterOf(gs) { return gs.some(function (g) { return g[0] === M.filter; }) ? M.filter : 'All'; }
+  function chipsHtml(d) {
+    var gs = groupsOf(d); if (!gs || gs.length < 2) return ''; var f = filterOf(gs);
+    return ['All'].concat(gs.map(function (g) { return g[0]; })).map(function (n) { return '<button data-pl="filter" data-v="' + esc(n) + '" class="' + (n === f ? 'sel' : '') + '">' + (n === 'Favourites' ? '♥ ' : '') + esc(n) + '</button>'; }).join('');
+  }
+  function fxHtml(d, l) {
+    var gs = groupsOf(d); if (!gs) return '<p class="muted">One moment…</p>'; var f = filterOf(gs);
+    return gs.filter(function (g) { return f === 'All' ? g[0] !== 'Favourites' && g[0] !== 'New' : g[0] === f; }).map(function (g) {
+      return '<div class="fx-group"><h4>' + esc(g[0]) + ' <em>' + g[1].length + '</em></h4><div class="fx-grid">' + g[1].map(function (x) { return U.fxTile(d, fxNamed(d, x.id) || x, l.effect === x.id, true); }).join('') + '</div></div>';
+    }).join('');
   }
   function whenSays() {
     if (!M.timed) return 'It comes on when you tap it, or say "Hey ' + esc(U.wakeName()) + ', turn on ' + esc(M.name.trim() || 'Evening lights') + '".';
@@ -112,6 +138,7 @@
       var me = M.looks[M.sel] || {}, hs = U.hexHS(me.color || '#ffb347'), k = U.knobPos(hs.h, hs.s), kn = ed.querySelector('.cknob');
       [].forEach.call(ed.querySelectorAll('[data-act="effect"]'), function (x) { x.classList.toggle('sel', x.getAttribute('data-val') === me.effect); });
       [].forEach.call(ed.querySelectorAll('[data-pl="col"]'), function (x) { x.classList.toggle('sel', x.getAttribute('data-v') === me.color); });
+      var sw = ed.querySelector('.lsch-cb i'); if (sw) sw.style.background = me.color || RAINBOW;
       if (kn && me.color) { kn.style.left = k[0] + '%'; kn.style.top = k[1] + '%'; kn.style.background = U.hsHex(hs.h, hs.s); }
     }
     [].forEach.call(b.querySelectorAll('[data-pl="timed"]'), function (x) { x.className = !!x.getAttribute('data-v') === M.timed ? 'sel' : ''; });
@@ -165,11 +192,13 @@
       d = dev(v); if (!d) return;
       if (a === 'tick' && M.looks[v]) { delete M.looks[v]; if (M.sel === v) M.sel = (picked()[0] || {}).id || null; return paint(true); }
       if (!M.looks[v]) M.looks[v] = start(d);
-      M.sel = v; return paint(true);
+      if (M.sel !== v) { M.pal = false; M.filter = 'All'; } M.sel = v; return paint(true);
     }
     l = M.looks[M.sel];
     if (a === 'pw') { if (v === 'off') l.off = true; else { delete l.off; if (!l.bright && !l.effect && !l.color) M.looks[M.sel] = start(dev(M.sel)); } return paint(true); }
     if (a === 'col') return look({ color: v });
+    if (a === 'pal') { M.pal = !M.pal; return paint(true); }
+    if (a === 'filter') { var x0 = b.parentNode.scrollLeft; M.filter = v; paint(true); $('plEd').querySelector('.lx-chips').scrollLeft = x0; $('plEd').querySelector('.fx-all').scrollTop = 0; return; }
     if (a === 'same') return same();
     if (a === 'timed') { M.timed = !!v; return paint(); }
     if (a === 'day') { var n = Number(v), i = M.days.indexOf(n); if (i >= 0) M.days.splice(i, 1); else M.days.push(n); M.days.sort(); b.classList.toggle('sel', i < 0); return paint(); }

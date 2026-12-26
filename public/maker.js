@@ -444,5 +444,5 @@
   ['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, function () { var h = hold; if (!h) return; if (h.moved) setTimeout(function () { if (hold === h) hold = null; }, 60); else hold = null; if (M && M.box && !M.check && (h.wheel || h.last !== undefined)) paint(); }); }); // (a dot that was dragged isn't tapped as well)
 
   S.leave = leave;
-  window.HubLights = { make: make, asks: asks, kindName: kindName, allOf: allOf, lab: S.lab, changed: dirty };
+  window.HubLights = { make: make, asks: asks, kindName: kindName, allOf: allOf, lab: S.lab, sorted: S.sorted, changed: dirty };
 })();

@@ -154,6 +154,7 @@ class Voice extends EventEmitter {
     this.registry = registry;
     this.automation = automation;
     this.google = google || null;
+    if (settings().askGoogle) { settings().askGoogle = false; store.save(); } // its switch in Settings is gone, as nobody used it: so it's off
     this.weather = weather || null;
     this.last = new Map(); // source -> what was switched last, and how it was before
     this.lastReply = new Map();
