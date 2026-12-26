@@ -3939,7 +3939,17 @@
   // ======================================================================
   // Live video (HLS from the hub) and the camera wall
   // ======================================================================
-  function liveUrl(id, q) { return '/live/' + encodeURIComponent(id) + '/' + q + '/index.m3u8'; }
+  function liveUrl(id, q) { return '/live/' + encodeURIComponent(id) + '/' + q + '/index.m3u8?now=1'; } // now: answered at once, also when it isn't playing yet
+  // Pictures of cameras that aren't playing, two at a time: a slow one must not keep the connections that the video needs.
+  var stills = [], stillsOn = 0;
+  function loadStill(img, id) { if (!stills.some(function (x) { return x.img === img; })) stills.push({ img: img, id: id }); nextStill(); }
+  function nextStill() {
+    while (stillsOn < 2 && stills.length) (function (x) {
+      if (!x.img.isConnected) return; var over = false, timer, done = function () { if (over) return; over = true; clearTimeout(timer); stillsOn--; nextStill(); };
+      stillsOn++; timer = setTimeout(done, 15000); x.img.addEventListener('load', done, { once: true }); x.img.addEventListener('error', done, { once: true });
+      x.img.src = '/api/devices/' + encodeURIComponent(x.id) + '/snapshot?t=' + Date.now();
+    })(stills.shift());
+  }
   function canLive(d) { return has(d, 'live'); }
   function isBattery(d) { return !!(d.info && d.info.battery); }
   // A battery camera that only plays when you tap it: all of them (Settings → Cameras → Live view), or just this one.
@@ -3964,11 +3974,22 @@
     var d0 = state.devices[id], least = d0 && isBattery(d0) ? 2 : 3.5, known = 0, began0 = Date.now(); try { known = Number(localStorage.getItem('camLate-' + id)) || 0; } catch (e) { /* private mode */ }
     var cushion = Math.min(8, Math.max(least, known + 1.5)); // seconds of video in hand, so a Wi-Fi hiccup doesn't show; as many as this camera needed last time
     var say = function (s, msg) { if (onState) onState(s, msg); }, resting = null;
+    // First ask whether it plays yet, and again in a moment: never one long wait (see liveUrl).
     function start() {
       if (stopped || resting) return;
-      say('starting');
+      say('starting'); clearTimeout(retry); ask();
+    }
+    function ask() {
+      fetch(liveUrl(id, q)).then(function (r) { return r.ok ? null : r.json(); }).then(function (j) {
+        if (stopped || resting || hls) return;
+        if (!j) return begin();
+        if (!j.starting) say('error', j.error);
+        retry = setTimeout(j.starting ? ask : start, j.starting ? 600 : again || 5000);
+      }, function () { if (!stopped && !resting) retry = setTimeout(ask, 2000); });
+    }
+    function begin() {
       if (window.Hls && window.Hls.isSupported()) {
-        hls = new window.Hls({ liveSyncDuration: cushion, liveMaxLatencyDuration: Infinity, maxBufferLength: 20, manifestLoadingTimeOut: 25000, manifestLoadingMaxRetry: 1, levelLoadingTimeOut: 10000, enableWorker: true, lowLatencyMode: false });
+        hls = new window.Hls({ liveSyncDuration: cushion, liveMaxLatencyDuration: Infinity, maxBufferLength: 20, manifestLoadingTimeOut: 10000, manifestLoadingMaxRetry: 1, levelLoadingTimeOut: 10000, enableWorker: true, lowLatencyMode: false });
         hls.on(window.Hls.Events.ERROR, function (ev, data) {
           if (stopped) return;
           if (!data.fatal) { if (data.details === 'fragParsingError' && ++bad > 6) rejoin(); return; }
@@ -3976,7 +3997,8 @@
           var why = data.details || data.type || 'error';
           lastPicture(); hls.destroy(); hls = null;
           fetch(liveUrl(id, q)).then(function (r) { return r.ok ? null : r.json(); }).catch(function () { return null; }).then(function (j) {
-            say('error', (j && j.error) || ('Reconnecting… (' + why + ')'));
+            if (stopped || resting) return;
+            say('error', (j && !j.starting && j.error) || ('Reconnecting… (' + why + ')'));
             retry = setTimeout(start, again || 5000);
           });
         });
@@ -4160,8 +4182,8 @@
     cams.forEach(function (d) {
       var tile = el.querySelector('[data-wall="' + d.id + '"]');
       var img = tile.querySelector('img');
-      img.src = '/api/devices/' + encodeURIComponent(d.id) + '/snapshot?t=' + Date.now();
       img.onerror = function () { img.style.visibility = 'hidden'; };
+      loadStill(img, d.id);
       // Mains-powered cameras play all the time; battery ones (Arlo) when asked, on motion or on a ring.
       if (canLive(d) && (!tapOnly(d) || wall.arloLive[d.id])) { // battery cameras too, unless switched off in Settings
         wall.players[d.id] = play(tile, d.id, 'sub', function (s, msg) {
@@ -4182,7 +4204,7 @@
       var imgs = el.querySelectorAll('img[data-snap]');
       for (var i = 0; i < imgs.length; i++) {
         var id = imgs[i].getAttribute('data-snap');
-        if (!wall.players[id]) imgs[i].src = '/api/devices/' + encodeURIComponent(id) + '/snapshot?t=' + Date.now();
+        if (!wall.players[id]) loadStill(imgs[i], id);
       }
     }, 60000);
   }

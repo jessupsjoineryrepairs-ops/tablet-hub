@@ -81,6 +81,13 @@ safely('front lawn', () => {
   const lawn = registry.list().filter((d) => d.adapter === 'arlo' && d.kind === 'camera' && /front\s*(lawn|yard)/i.test(d.name)).map((d) => d.id);
   db.settings.tapLive = (db.settings.tapLive || []).filter((id) => !lawn.includes(id)); delete db.settings.lawnV1; db.settings.lawnV2 = true; store.save();
 });
+// Once: the Arlo camera called Front Lawn is the bedroom's, asked for by its owner: another camera looks at the front lawn now.
+safely('bedroom camera', () => {
+  const s = store.load().settings, cam = registry.list().find((d) => d.adapter === 'arlo' && d.kind === 'camera' && /^\s*front\s*lawn\s*$/i.test(d.name));
+  if (s.lawnNameV1 || !cam) return;
+  s.lawnNameV1 = true; store.save();
+  registry.action(cam.id, 'rename', 'Bedroom').catch((e) => console.error('[hub] could not rename a camera: ' + e.message));
+});
 // Once: the heat pump gets its small widget on the home screen, asked for by its owner. Deleted there, it stays away.
 safely('heat pump widget', () => {
   const db = store.load(), pumps = registry.list().filter((d) => d.kind === 'climate' && !d.hidden).map((d) => d.id);
@@ -1029,7 +1036,10 @@ const server = http.createServer(async (req, res) => {
       const id = decodeURIComponent(m[1]);
       if (m[3] === 'index.m3u8') {
         let list;
-        try { await live.ensure(id, m[2]); list = live.playlist(id, m[2]); } catch (e) { return send(res, 503, { error: e.code === 'ENOENT' ? 'Starting…' : e.message }); }
+        try {
+          if (u.searchParams.has('now')) { if (!await live.peek(id, m[2])) return send(res, 503, { error: 'Starting…', starting: true }); } else await live.ensure(id, m[2]);
+          list = live.playlist(id, m[2]);
+        } catch (e) { return send(res, 503, { error: e.code === 'ENOENT' ? 'Starting…' : e.message }); }
         if (!list) return send(res, 404, { error: 'Not playing' });
         res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' });
         return res.end(list);

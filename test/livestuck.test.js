@@ -43,3 +43,14 @@ test('an answer cut off halfway is an error, not a wait for ever', { timeout: 80
   await assert.rejects(net.request('GET', u + '/cut')); await assert.rejects(net.request('GET', u + '/slow', { timeout: 300 }));
   srv.closeAllConnections(); srv.close();
 });
+
+test('asked without waiting: "not yet" at once while a camera starts, and playing as soon as it is', { timeout: 8000 }, async () => {
+  const { Live } = require('../core/live'); let go; const slow = new Promise((r) => { go = r; }), dev = { id: 'p', name: 'P', adapter: 'x', caps: ['live'], info: { cloud: true } };
+  const l = new Live({ get: (id) => (id === 'p' ? dev : id === 'none' ? { id, adapter: 'x', caps: [] } : null), adapters: { x: { liveSource: () => slow } } });
+  try {
+    const t = Date.now(); assert.strictEqual(await l.peek('p', 'sub'), null); assert.strictEqual(await l.peek('p', 'sub'), null); assert.ok(Date.now() - t < 100, 'at once'); assert.strictEqual(l.streams.size, 1);
+    await assert.rejects(l.peek('none', 'sub'), /can't show live video/);
+    go({ url: 'rtsps://10.0.0.1/ok' }); let s = null; for (let i = 0; i < 50 && !s; i++) { await new Promise((r) => setTimeout(r, 50)); s = await l.peek('p', 'sub'); }
+    assert.strictEqual(s.state, 'live'); assert.match(l.playlist('p', 'sub'), /#EXTM3U/);
+  } finally { l.close(); }
+});

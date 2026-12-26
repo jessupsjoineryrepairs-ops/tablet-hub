@@ -156,6 +156,17 @@ class Live extends EventEmitter {
     return s;
   }
 
+  // The same without waiting: null while it is still starting. A browser has six connections to the hub, and cameras that wait for their picture kept all of them
+  // busy, so those that had theirs couldn't show it.
+  async peek(devId, quality) {
+    quality = this._q(devId, quality);
+    if (!this._get(devId, quality)) { const p = this.ensure(devId, quality); p.catch(() => {}); if (!this._get(devId, quality)) await p; } // (it can't: says why)
+    const s = this.touch(devId, quality);
+    if (!s) throw new Error('Stream stopped');
+    if (s.state === 'error' && /not installed|can't show/.test(s.error || '')) throw new Error(s.error);
+    return s.state === 'live' || this._recent(s) ? s : null;
+  }
+
   // Straight through to one screen (core/direct.js), for a camera on the home Wi-Fi.
   serveDirect(devId, quality, req, res) {
     const dev = this.registry.get(devId);
