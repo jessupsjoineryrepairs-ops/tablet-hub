@@ -124,7 +124,7 @@ safely('tree off', () => {
 registry.tree = new Tree(registry, adapters);
 registry.fx = new Fx(registry, registry.tree);
 const automation = new Automation(registry);
-if (!BOOT_CHECK) safely('christmas scene', () => { const x = require('./core/christmas'); x.setUp(store, registry, automation); x.morning(store, automation); }); // once (core/christmas.js)
+if (!BOOT_CHECK) safely('christmas scene', () => { const x = require('./core/christmas'); x.setUp(store, registry, automation); x.morning(store, automation); setTimeout(() => x.leftOver(store, registry, automation).catch((e) => console.error('[christmas] ' + e.message)), 45000).unref(); }); // once (core/christmas.js)
 const rules = new Rules(store, registry, automation); // "when this happens, do that" (core/rules.js)
 const notes = new Notes(store); // the family message board
 const lists = new Lists(store); // named lists ("Camping")

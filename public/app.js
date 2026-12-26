@@ -744,6 +744,7 @@
     if (first) $('sheetBody').hubKey = null;
     if (!put($('sheetBody'), h)) return;
     fitSheet();
+    fxFit($('sheetBody'));
     if (fxAt && (fxBox = $('sheetBody').querySelector('.fx-all'))) fxBox.scrollTop = fxAt;
     if (d.kind === 'camera' && !d.needs) {
       var refreshCam = function () { var img = $('camBig'); if (img) img.src = '/api/devices/' + encodeURIComponent(d.id) + '/snapshot?t=' + Date.now(); };
@@ -762,19 +763,50 @@
         : cs.length ? '<i style="background:' + (cs.length > 1 ? 'linear-gradient(90deg,' + cs.map(esc).join(',') + ')' : esc(cs[0])) + '"></i>' : '') +
       '<b>' + esc(e.name) + '</b>' + (sub && !bare ? '<small>' + esc(sub) + '</small>' : '') + '</button>';
   }
-  function effectsHtml(d, s) {
-    var nano = d.adapter === 'nanoleaf', ours = [], mine = [], own = [], hub = [];
-    s.effects.forEach(function (e) { (e.by === 'me' ? ours : /^fx:/.test(e.id) ? hub : e.by === 'hub' ? mine : own).push(e); });
-    var tile = function (e) { return fxTile(d, e, s.effect === e.id); };
-    var group = function (cls, title, sub, list, more) { return list.length ? '<div class="fx-group ' + cls + '"><h4>' + title + ' <em>' + list.length + '</em></h4><p>' + sub + '</p>' + (more || '') + '<div class="fx-grid">' + list.map(tile).join('') + '</div></div>' : ''; };
-    // The ones made here come first, each with a button to change it, and the way to make another.
-    var made = '<div class="fx-group ours"><h4>Made by you' + (ours.length ? ' <em>' + ours.length + '</em>' : '') + '</h4><div class="fx-grid">' + ours.map(function (e) { return '<div class="fx-own">' + tile(e) + '<button data-act="fxMake" data-val="' + esc(e.id) + '" aria-label="Change ' + esc(e.name) + '">Change</button></div>'; }).join('') +
-      '<button class="fx-new" data-act="fxMake" data-val=""><b>+ Make your own</b><small>' + (nano ? 'Your colours moving over the panels' : 'Your colours, along it or all at once') + '</small></button></div></div>';
-    return '<h3 data-sec="fx">Effects</h3><div class="fx-all">' + (has(d, 'color') ? made : '') +
-      group('mine', '★ Made by Claude', nano ? 'Designed for how your panels hang' : /^[abc]$/.test(s.along) ? 'Different colours next to each other that run along your strip' : HubLights.asks(d) ? 'They run along the strip. Tap one: the first time, the hub asks what you see' : 'The whole strip changes colour together', mine, HubLights.asks(d) ? '<button class="fx-check" data-act="fxCheck" data-val="">Can yours show different colours along it? Check it</button>' : '') +
-      group('', nano ? 'Nanoleaf\'s own' : 'The light\'s own', nano ? 'The standard ones, and any you saved in the Nanoleaf app' : (d.info || {}).strip && !/^L90/.test(d.info.model || '') ? 'Built into the strip by Tapo, these can run along it' : 'The standard ones that came with it', own) +
-      (s.fxKind === 'panels' ? '' : group('', 'Simple colours', 'Played by the hub, one colour after the other', hub)) + ((d.info || {}).says ? '<p class="muted small">The strip says: ' + esc(d.info.says) + '</p>' : '') + '</div>';
+  // In the same groups as in the Effect Lab, one group at a time, so there is next to nothing to scroll. The hub is asked once for each light how they are sorted
+  // (again when it has got others).
+  var fxLab = {}, fxTab = {};
+  function fxGroups(d, s) {
+    var l = s.effects, sig = l.map(function (e) { return e.id; }).join(), r = fxLab[d.id], by = {}, seen = {}; l.forEach(function (e) { by[e.id] = e; });
+    if (!r || r.sig !== sig) {
+      r = fxLab[d.id] = { sig: sig, list: r && r.list, loved: r && r.loved || [], kind: r && r.kind, wait: true };
+      api('GET', '/api/effects/lab?device=' + encodeURIComponent(d.id)).then(function (x) { r.list = x.list; r.loved = x.loved || []; r.kind = x.kind; }, function () { /* sorted roughly, below */ }).then(function () { r.wait = false; if (fxLab[d.id] === r) fxAgain(d.id); });
+    }
+    if (r.wait && !r.list) return null;
+    var gs = !r.list ? [] : HubLights.sorted(r.list, r.loved, r.kind, r.kind === 'panels' ? d.id : (d.info || {}).strip ? 'strips' : 'others').map(function (g) { return [g[0], g[1].map(function (x) { seen[x.id] = 1; return by[x.id]; }).filter(Boolean)]; }).filter(function (g) { return g[0] !== 'Yours'; });
+    var rest = l.filter(function (e) { return !seen[e.id] && e.by !== 'me' && !(s.fxKind === 'panels' && /^fx:/.test(e.id)); });
+    if (rest.length) gs.push([r.list ? 'More' : 'Effects', rest]);
+    if (has(d, 'color')) gs.splice(r.list ? 2 : 0, 0, ['Yours', l.filter(function (e) { return e.by === 'me'; }), true]);
+    return gs.filter(function (g) { return g[1].length || g[2]; });
   }
+  function effectsHtml(d, s) {
+    var gs = fxGroups(d, s), extra = /^(Favourites|New)$/; if (!gs) return '<h3 data-sec="fx">Effects</h3><div class="fx-all fxp"><p class="muted">One moment…</p></div>';
+    var name = function (g) { return g[0]; }, want = fxTab[d.id], names = ['All'].concat(gs.map(name));
+    if (names.indexOf(want) < 0) want = 'All';
+    fxTab[d.id] = want;
+    var tile = function (e) { var t = fxTile(d, e, s.effect === e.id, true); return e.by === 'me' ? '<div class="fx-own">' + t + '<button data-act="fxMake" data-val="' + esc(e.id) + '" aria-label="Change ' + esc(e.name) + '">Change</button></div>' : t; };
+    var show = gs.filter(function (g) { return want === 'All' ? !extra.test(g[0]) : g[0] === want; });
+    if (want === 'All') show.sort(function (a, b) { return !!(a[2] && !a[1].length) - !!(b[2] && !b[1].length); }); // nothing made yet: that goes last
+    return '<h3 data-sec="fx">Effects</h3><div class="lx-chips fx-chips">' + names.map(function (n, i) { var g = gs[i - 1]; return '<button data-fxtab="' + esc(n) + '" class="' + (n === want ? 'sel' : '') + '">' + (n === 'Favourites' ? '♥ ' : '') + esc(n) + (g && g[1].length ? ' <em>' + g[1].length + '</em>' : '') + '</button>'; }).join('') + '</div>' +
+      (HubLights.asks(d) ? '<button class="fx-check" data-act="fxCheck" data-val="">Can yours show different colours along it? Check it</button>' : '') +
+      '<div class="fx-all fxp' + (want === 'All' ? ' every' : '') + '">' + show.map(function (g) {
+        return '<div class="fx-group' + (g[2] ? ' ours' : '') + '">' + (want === 'All' ? '<h4>' + esc(g[0]) + '</h4>' : '') + '<div class="fx-grid">' + g[1].map(tile).join('') + (g[2] ? '<button class="fx-new" data-act="fxMake" data-val=""><b>+ Make your own</b></button>' : '') + '</div></div>';
+      }).join('') + '</div>';
+  }
+  // As few in a row as still show the whole group at once, so each is as big as it can be. On a phone, and for All: a fixed number, and it scrolls.
+  function fxFit(box) {
+    var a = box.querySelector('.fxp'); if (!a || !a.clientWidth) return;
+    var w = a.clientWidth, most = Math.max(3, Math.floor(w / 108)), n = Math.max(2, Math.ceil(w / 210)), set = function (k) { a.style.setProperty('--n', k); };
+    if (window.innerWidth <= 900) return set(most);
+    if (a.classList.contains('every')) return set(Math.max(4, Math.floor(w / 95)));
+    for (set(n); n < most && a.scrollHeight > a.clientHeight + 1; n++) set(n + 1);
+  }
+  function fxAgain(id) { if (cw.id === id) colourFx(); if (state.sheetMode === 'device' && state.openId === id) renderSheet(); }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-fxtab]'); if (!b) return; var id = b.closest('#cPop') ? cw.id : state.openId, x = b.parentNode.scrollLeft; if (!id) return;
+    fxTab[id] = b.getAttribute('data-fxtab'); fxFor = ''; fxAgain(id); // (fxFor: begin at the top)
+    [].forEach.call(document.querySelectorAll('.fx-chips'), function (c) { c.scrollLeft = x; });
+  });
 
   // On the tablet a device's whole menu shows at once, with nothing to scroll: each heading and what's under it is one block, set out in
   // as many columns as it takes, with the effects in a column of their own that scrolls. Phones keep one long list.
@@ -2178,16 +2210,19 @@
     var d = state.devices[id], p = $('cPop'), r = document.querySelector('.lights-card').getBoundingClientRect(); if (!d) return;
     var s = d.state || {}, hs = hexHS(s.color || '#ffb347'), k = knobPos(hs.h, hs.s), can = !!(s.effects && s.effects.length);
     cw.id = id; p.className = 'wpop cpop' + (can ? ' look' : '');
-    p.innerHTML = '<div class="lq-top"><b>' + esc(d.name) + '</b></div><div class="cp-col"><div class="cwheel" data-wheel><div class="cknob" style="left:' + k[0] + '%;top:' + k[1] + '%;background:' + hsHex(hs.h, hs.s) + '"></div></div>' +
-      (can ? '<div class="swatches quick">' + COLORS.map(function (c) { return '<button data-cquick="' + c + '" style="background:' + c + ';--c:' + c + '" aria-label="' + c + '"></button>'; }).join('') + '</div>' : '') + '</div>' + (can ? effectsHtml(d, s) : '');
-    var room = r.left - 24, left = room > p.offsetWidth ? r.left - p.offsetWidth - 16 : (window.innerWidth - p.offsetWidth) / 2;
-    p.style.left = Math.round(left) + 'px'; p.style.top = Math.round((window.innerHeight - p.offsetHeight) / 2) + 'px';
-    var on = p.querySelector('.fx-grid .sel'); if (on) p.querySelector('.fx-all').scrollTop = Math.max(0, on.offsetTop - 120);
+    var quick = function (n) { return '<div class="swatches quick">' + COLORS.slice(0, n).map(function (c) { return '<button data-cquick="' + c + '" style="background:' + c + ';--c:' + c + '" aria-label="' + c + '"></button>'; }).join('') + '</div>'; };
+    p.innerHTML = '<div class="lq-top">' + (can ? '<button class="cp-x" data-cclose aria-label="Close">✕</button>' : '') + '<b>' + esc(d.name) + '</b></div><div class="cp-main"><div class="cp-col"><div class="cwheel" data-wheel><div class="cknob" style="left:' + k[0] + '%;top:' + k[1] + '%;background:' + hsHex(hs.h, hs.s) + '"></div></div>' +
+      (can ? quick() + (has(d, 'onoff') ? lqOnOff(id, [d]) : '') + lqDim(id, [d]) : '') + '</div>' + (can ? '<div class="cp-fx"></div>' : '') + '</div>';
+    if (can && window.innerWidth > 900) { p.style.left = p.style.top = ''; } // it fills the screen (style.css)
+    else { var room = r.left - 24, left = room > p.offsetWidth ? r.left - p.offsetWidth - 16 : (window.innerWidth - p.offsetWidth) / 2; if (can) colourFx(); p.style.left = Math.round(left) + 'px'; p.style.top = Math.round((window.innerHeight - p.offsetHeight) / 2) + 'px'; }
+    if (can) { colourFx(); var on = p.querySelector('.fx-grid .sel'); if (on) p.querySelector('.fx-all').scrollTop = Math.max(0, on.offsetTop - 120); }
     lqSoon();
   }
+  function colourFx() { var d = state.devices[cw.id], box = $('cPop').querySelector('.cp-fx'); if (!d || !box) return; box.innerHTML = effectsHtml(d, d.state || {}); fxFit(box); }
   function colourTick() { // the tick follows what the light says
     var d = cw.id && state.devices[cw.id]; if (!d) return;
     [].forEach.call($('cPop').querySelectorAll('[data-act="effect"]'), function (b) { b.classList.toggle('sel', b.getAttribute('data-val') === (d.state || {}).effect); });
+    var on = $('cPop').querySelector('[data-lq-on]'), off = $('cPop').querySelector('[data-lq-off]'); if (on) { on.classList.toggle('sel', isOn(d)); off.classList.toggle('sel', !isOn(d)); }
   }
   function colourClose() { cw.id = null; cw.on = false; $('cPop').className = 'wpop cpop hidden'; }
   (function () {
@@ -2197,6 +2232,7 @@
     ['pointerup', 'pointercancel'].forEach(function (n) { p.addEventListener(n, function () { cw.on = false; }); });
     p.addEventListener('scroll', lqSoon, true);
     p.addEventListener('click', function (e) {
+      if (e.target.closest('[data-cclose]')) return colourClose();
       var t = e.target.closest('[data-cquick]'), b = e.target.closest('[data-act]'), id = cw.id, q; if (!id) return;
       if (t) { q = hexHS(t.getAttribute('data-cquick')); wheelSet(p, q.h, q.s, true, id); return lqSoon(); }
       if (!b) return;
@@ -2226,7 +2262,7 @@
     var n = e.target.closest('[data-wid]'); if (n && n.getAttribute('data-wid') === lq.w.id) wNoClick = Date.now() + 500;
     popClose();
   }, true);
-  ['wPop', 'lights'].forEach(function (id) {
+  ['wPop', 'lights', 'cPop'].forEach(function (id) {
     var box = $(id), free = function () { if (lq.held) { lq.held = false; setTimeout(lqRender, 400); } };
     box.addEventListener('pointerdown', function () { lq.held = true; lqSoon(); });
     document.addEventListener('pointerup', function () { setTimeout(free, 0); }); document.addEventListener('pointercancel', free);

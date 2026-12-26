@@ -118,3 +118,23 @@ test('switched off: it stays off, also when it was still being switched on, and 
     await A.sceneOff(scene.id); assert.deepStrictEqual([devs.strip.state.on, devs.nano.state.on], [false, false]);
   } finally { registry.action = was; delete registry.lookAt; }
 });
+
+test('deleted while it is on: its lights go off and don\'t begin with its effect again; others stay', async () => {
+  for (const id of ['strip', 'nano', 'lamp']) devs[id].config = {};
+  const s = A.saveScene({ name: 'Glow two', actions: [{ deviceId: 'strip', action: 'power', value: true }, { deviceId: 'strip', action: 'effect', value: 'fx:noel' }, { deviceId: 'pump', action: 'power', value: true }] });
+  A.saveScene({ name: 'Glow two off', actions: [{ deviceId: 'strip', action: 'power', value: false }] }); A.saveSceneTimes(s.id, { on: '18:00', off: '23:00', days: [0, 1, 2, 3, 4, 5, 6] });
+  await A.runScene(s.id); devs.strip.config.lastFx = 'fx:noel'; devs.nano.state.on = true; did.length = 0;
+  A.deleteScene(s.id); await A.gone;
+  assert.deepStrictEqual([did, devs.strip.state.on, devs.nano.state.on, devs.strip.config.lastFx], [['strip power false'], false, true, null]);
+  assert.ok(!A.scene('Glow two') && !A.scene('Glow two off') && !times().some((x) => /Glow two/.test(x)), 'its times and the one that switches it off are gone too');
+  // Not on: the lights are nobody's business.
+  const t = A.saveScene({ name: 'Three', actions: [{ deviceId: 'nano', action: 'power', value: true }, { deviceId: 'nano', action: 'effect', value: 'Forest' }] }); devs.nano.state.effect = 'Ocean'; did.length = 0;
+  A.deleteScene(t.id); await A.gone; assert.deepStrictEqual(did, []);
+});
+
+test('the Christmas glow that was deleted earlier: what it left on goes off, once', async () => {
+  const store = require('../core/store'), X = require('../core/christmas'), db = store.load(); db.settings.christmasV1 = true;
+  devs.strip.state = { on: true, effect: 'fx:noel' }; devs.nano.state = { on: true, effect: 'Forest' }; devs.lamp.config = { lastFx: 'fx:snow' }; did.length = 0;
+  await X.leftOver(store, registry, A); assert.deepStrictEqual([did, devs.nano.state.on, devs.lamp.config.lastFx], [['strip power false'], true, null]);
+  devs.strip.state = { on: true, effect: 'fx:noel' }; did.length = 0; await X.leftOver(store, registry, A); assert.deepStrictEqual(did, [], 'picked by hand afterwards: it stays');
+});

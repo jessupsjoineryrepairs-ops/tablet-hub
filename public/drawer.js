@@ -303,7 +303,7 @@
   // Swipe up opens it: from the handle on any page, or on a big screen from anywhere on a Home screen that has nothing to scroll (but not from the bottom 60px,
   // which is left to Android's own swipe for leaving or unpinning the hub).
   function overlaysOpen() {
-    return ['sheet', 'settings', 'chat', 'pinPad'].some(function (id) { var e = document.getElementById(id); return e && e.className.indexOf('hidden') < 0 && /sheet/.test(e.className); }) ||
+    return ['lights', 'cPop', 'wPop'].some(function (id) { var e = document.getElementById(id); return e && !e.classList.contains('hidden'); }) || ['sheet', 'settings', 'chat', 'pinPad'].some(function (id) { var e = document.getElementById(id); return e && e.className.indexOf('hidden') < 0 && /sheet/.test(e.className); }) ||
       !view.classList.contains('hidden') || !document.getElementById('menu').classList.contains('hidden');
   }
   // On a phone, or when the Home screen is longer than the screen, a swipe up is for scrolling.
@@ -313,7 +313,8 @@
     if (e.touches.length !== 1 || !drawer.classList.contains('hidden')) { start = null; return; }
     var t = e.touches[0], H = window.innerHeight, tgt = e.target;
     var onHandle = tgt.closest && tgt.closest('.drawer-grip');
-    var home = document.body.classList.contains('on-home') && !scrolls() && t.clientY < H - 60 && t.clientX > 28 &&
+    var home = document.body.classList.contains('on-home') && tgt.closest && tgt.closest('#pg-home') && // (a swipe in anything on top of the page is for scrolling that)
+      !scrolls() && t.clientY < H - 60 && t.clientX > 28 &&
       !(tgt.closest && tgt.closest('input, textarea, select, .timer-dock')) && !overlaysOpen();
     start = onHandle || home ? { x: t.clientX, y: t.clientY, at: Date.now() } : null;
   }
