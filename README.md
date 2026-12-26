@@ -472,7 +472,7 @@ A bubble at the bottom of the screen shows what it heard and what it did, and it
   only the lights. "Everything off" and "outside lights on" work as well.
 - **Before it turns off anyone's internet or disarms the cameras** it asks "Say yes or no", and listens for your answer
   without needing the name again. You can also tap Yes/No.
-- **Only the wall tablet listens.** The ear button at the top right turns listening off and on, and it pauses itself
+- **Only the wall tablet listens.** *Listen for "Hey Nova"* in Settings ⚙ → Assistant turns listening off and on, and it pauses itself
   while the doorbell is showing. The tablet counts as "the wall tablet" because it opens `http://localhost:8080`;
   to make another screen listen, turn on *This screen is the wall tablet* in Settings ⚙ → Assistant on that screen.
 - **On your phone,** tap **Talk** and then the microphone (in Chrome), or type, or use your keyboard's microphone key.
@@ -522,7 +522,7 @@ them: Google (calendar, tasks, your shared albums), Weather Underground, Arlo, e
 for on the tablet itself. Only when her ear thinks it heard her name do the last two seconds or so go to the online speech service (if you've saved a
 Deepgram key) to check, and what you then say to her goes to Gemini (if you've saved that key). Without those keys no sound leaves the
 tablet. The microphone is only used on the screen set as the wall tablet, and can be turned off with
-the ear button. Only if you've saved a Claude key does the Talk window send typed requests, with a list of your devices,
+*Listen for "Hey Nova"* in Settings ⚙ → Assistant. Only if you've saved a Claude key does the Talk window send typed requests, with a list of your devices,
 scenes, calendar and shopping list, to Claude.
 
 ## For developers

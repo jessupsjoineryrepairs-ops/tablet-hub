@@ -1304,7 +1304,8 @@ const server = http.createServer(async (req, res) => {
       for (const k of allowed) if (k in body) db.settings[k] = body[k];
       if (typeof body.bikeName === 'string' && require('./core/bikes').clean(body.bikeName)) db.settings.bikeName = require('./core/bikes').clean(body.bikeName); // the button that opens Find Hub
       if (typeof body.padNote === 'string') db.settings.padNote = body.padNote.slice(0, 20000); // the Notes page in the app drawer
-      if (looks.has(body.look)) db.settings.look = body.look; // the colour theme
+      if (looks.has(body.look)) { db.settings.look = body.look; db.settings.lookDay = require('./core/lookday').day(new Date()); } // the colour theme; it stays until tomorrow
+      if (typeof body.lookDaily === 'boolean') { db.settings.lookDaily = body.lookDaily; if (body.lookDaily) db.settings.lookDay = require('./core/lookday').day(new Date()); }
       if (['auto', 'light', 'dark'].indexOf(body.theme) >= 0) db.settings.theme = body.theme;
       if (body.boxOpacity != null && !isNaN(body.boxOpacity)) db.settings.boxOpacity = Math.max(20, Math.min(100, Math.round(Number(body.boxOpacity))));
       if (body.chimeVolume != null && !isNaN(body.chimeVolume)) db.settings.chimeVolume = Math.max(0, Math.min(1, Number(body.chimeVolume)));
@@ -1634,6 +1635,11 @@ if (!BOOT_CHECK) try {
   }
 } catch (e) { /* not on the tablet */ }
 
+// Another colour theme every day (core/lookday.js).
+if (!BOOT_CHECK) {
+  const lookDay = () => { try { const db = store.load(), l = require('./core/lookday').next(db.settings, new Date()); if (l) { store.save(); console.log('[look] today: ' + l); broadcast('settings', { settings: db.settings, rooms: db.rooms }); } } catch (e) { console.error('[look] ' + e.message); } };
+  lookDay(); setInterval(lookDay, 60000).unref();
+}
 // Optional fresh start at 3:30 am (Settings → More): the tablet has little memory, so this keeps the hub quick.
 if (!BOOT_CHECK) setInterval(() => {
   try {

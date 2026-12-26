@@ -3,7 +3,8 @@
 // Used by the hub (server.js hands out recoloured style sheets) and by the page (drawings made in script, the theme buttons).
 (function (root) {
   'use strict';
-  // hue: buttons and highlights; back: the dark behind them; c, bc: how colourful each is; up: a little lighter, for colours that turn muddy
+  // hue: buttons and highlights; back: the dark behind them; c, bc: how colourful each is; up: a little lighter, for colours that turn muddy;
+  // to: light colours lean to this hue, so buttons and highlights run from one colour into another
   var LOOKS = [
     { id: 'purple', name: 'Purple and blue' },
     { id: 'ocean', name: 'Ocean', hue: 245, back: 250, c: 0.8, bc: 0.8, up: 0.03 },
@@ -14,7 +15,23 @@
     { id: 'ruby', name: 'Ruby', hue: 20, back: 12, c: 0.95, bc: 0.7, up: 0 },
     { id: 'rose', name: 'Rose', hue: 350, back: 335, c: 0.9, bc: 0.75, up: 0.04 },
     { id: 'graphite', name: 'Graphite', hue: 260, back: 260, c: 0.12, bc: 0.12, up: 0 },
-    { id: 'christmas', name: 'Christmas', hue: 25, back: 155, c: 1, bc: 0.6, up: 0 }
+    { id: 'christmas', name: 'Christmas', hue: 25, back: 155, c: 1, bc: 0.6, up: 0, only: 12 },
+    { id: 'aurora', name: 'Northern Lights', hue: 165, to: 130, back: 295, c: 0.8, bc: 0.85, up: 0.03 },
+    { id: 'miami', name: 'Miami Nights', hue: 350, to: 320, back: 265, c: 1.05, bc: 1, up: 0.04 },
+    { id: 'midnightgold', name: 'Midnight Gold', hue: 75, to: 92, back: 262, c: 0.75, bc: 0.75, up: 0.06 },
+    { id: 'volcano', name: 'Volcano', hue: 32, to: 75, back: 20, c: 1, bc: 0.35, up: 0.03 },
+    { id: 'peacock', name: 'Peacock', hue: 200, to: 165, back: 305, c: 0.7, bc: 0.8, up: 0.03 },
+    { id: 'tropical', name: 'Tropical', hue: 30, to: 60, back: 195, c: 0.95, bc: 0.6, up: 0.04 },
+    { id: 'blossom', name: 'Cherry Blossom', hue: 355, to: 5, back: 345, c: 0.7, bc: 0.45, up: 0.05 },
+    { id: 'galaxy', name: 'Galaxy', hue: 318, to: 270, back: 278, c: 1.05, bc: 1.1, up: 0.01 },
+    { id: 'rainforest', name: 'Rainforest', hue: 138, to: 118, back: 170, c: 0.9, bc: 0.7, up: 0.03 },
+    { id: 'copper', name: 'Copper', hue: 52, to: 65, back: 240, c: 0.6, bc: 0.35, up: 0.03 },
+    { id: 'ice', name: 'Glacier', hue: 225, to: 205, back: 235, c: 0.6, bc: 0.55, up: 0.05 },
+    { id: 'berry', name: 'Berry', hue: 5, to: 340, back: 325, c: 0.95, bc: 0.85, up: 0.01 },
+    { id: 'mint', name: 'Mint Chocolate', hue: 170, to: 160, back: 45, c: 0.6, bc: 0.4, up: 0.04 },
+    { id: 'reef', name: 'Coral Reef', hue: 20, to: 45, back: 230, c: 0.85, bc: 0.85, up: 0.05 },
+    { id: 'electric', name: 'Electric Blue', hue: 260, to: 215, back: 268, c: 1.1, bc: 0.9, up: 0.02 },
+    { id: 'emerald', name: 'Emerald Gold', hue: 85, to: 95, back: 158, c: 0.75, bc: 0.65, up: 0.06 }
   ];
   function look(id) { for (var i = 1; i < LOOKS.length; i++) if (LOOKS[i].id === id) return LOOKS[i]; return null; }
 
@@ -40,8 +57,9 @@
     var c = toLch(r, g, b), own = c[2] >= 262 && c[2] <= 315 && c[1] > 0.008, greyBlue = c[2] >= 235 && c[2] < 262 && c[1] > 0.008 && (c[1] < 0.06 || r === 42 && g === 127);
     if (!own && !greyBlue) return null;
     var dark = c[0] < 0.42, off = own ? (c[2] - 283) * 0.5 : 0;
-    return fromLch(Math.min(0.98, c[0] + (dark || c[0] > 0.75 ? 0 : t.up)), c[1] * (dark ? t.bc : t.c), ((dark ? t.back : t.hue) + off + 360) % 360);
+    return fromLch(Math.min(0.98, c[0] + (dark || c[0] > 0.75 ? 0 : t.up)), c[1] * (dark ? t.bc : t.c), ((dark ? t.back : lean(t, c[0])) + off + 360) % 360);
   }
+  function lean(t, l) { if (t.to == null) return t.hue; var d = (t.to - t.hue + 540) % 360 - 180; return t.hue + d * Math.max(0, Math.min(1, (l - 0.5) / 0.28)); }
   function hex(o) { return '#' + o.map(function (v) { return ('0' + v.toString(16)).slice(-2); }).join(''); }
   // Any text with colours in it (a style sheet, or just '#6d5ef0').
   function tint(text, id) {

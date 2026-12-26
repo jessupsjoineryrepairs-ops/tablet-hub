@@ -142,7 +142,7 @@
     at = o.key; place();
     var v = o.vol, word = o.playing === false ? 'Paused' : o.tv ? 'On now' : 'Playing', kind = o.tv ? 'tv' : 'music';
     var html = '<div class="pl-top" data-pl="open"><span class="nt-ic' + (o.art ? ' art' : '') + '"' + (o.art ? ' style="background-image:url(&quot;' + esc(encodeURI(o.art)) + '&quot;)"' : '') + '>' + svg(kind) + '</span>' +
-      '<div class="nd-txt"><small>' + esc(o.where) + ' · ' + word + '</small><b>' + esc(o.title) + '</b>' + (o.sub ? '<span>' + esc(o.sub) + '</span>' : '') + '</div>' +
+      '<div class="nd-txt"><small>' + esc(o.where) + ' · ' + word + '</small><b><i>' + esc(o.title) + '</i></b>' + (o.sub ? '<span>' + esc(o.sub) + '</span>' : '') + '</div>' +
       (l.length > 1 ? '<button class="pl-more" data-pl="other" aria-label="Next one playing">' + (i + 1) + '/' + l.length + ' ›</button>' : '') +
       (!o.pp || o.next || o.stop ? '' : o.playing === null ? btn('pause', 'pause', 'Pause') + btn('play', 'play', 'Play') : btn(o.playing ? 'pause' : 'play', o.playing ? 'pause' : 'play', o.playing ? 'Pause' : 'Play', 'primary')) + '</div>' +
       (o.pp && (o.next || o.stop) ? '<div class="pl-row pl-keys">' + (o.next ? btn('prev', 'prev', 'Back a track') : '') + btn(o.playing ? 'pause' : 'play', o.playing ? 'pause' : 'play', o.playing ? 'Pause' : 'Play', 'primary') +
@@ -150,7 +150,11 @@
       (v ? '<div class="pl-row">' + btn('down', 'less', 'Quieter') + (v.level != null ? '<input type="range" min="0" max="100" value="' + v.level + '" style="--p:' + v.level + '%" aria-label="Volume"><i class="pl-n">' + v.level + '</i>' : '<i class="pl-w">Volume</i>') + btn('up', 'more', 'Louder') + '</div>' : '');
     if (el.getAttribute('data-fx') !== kind) { el.setAttribute('data-fx', kind); el.innerHTML = U.cardFx(kind) + '<div class="pl-in"></div>'; } // the moving part carries on while the words change
     el.classList.toggle('still', o.playing === false);
-    el.querySelector('.pl-in').innerHTML = html;
+    el.querySelector('.pl-in').innerHTML = html; far();
+  }
+  function far() { // the whole title, also a long one
+    var b = el.querySelector('.nd-txt b'), i = b && b.firstChild, more = b ? Math.ceil(i.offsetWidth - b.clientWidth) : 0; if (!b) return;
+    b.className = more > 1 ? 'far' : ''; b.style.setProperty('--far', -more + 'px'); b.style.setProperty('--t', Math.max(4, more / 18).toFixed(1) + 's');
   }
   function level(n) {
     n = Math.max(0, Math.min(100, Math.round(n)));
@@ -207,7 +211,7 @@
     if (away) setTimeout(function () { shut[key] = Date.now(); keepShut(); draw(true); el.style.transition = 'none'; el.style.translate = ''; el.style.opacity = ''; }, 230);
   };
   window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
-  window.addEventListener('resize', function () { if (cur) place(); });
+  window.addEventListener('resize', function () { if (cur) { place(); far(); } });
   setInterval(draw, 15000);
   root.HubPlaying = { draw: draw, tablet: tablet, levels: levels, everything: everything, share: share }; draw();
 })(typeof window !== 'undefined' ? window : this);
