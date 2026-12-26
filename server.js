@@ -474,6 +474,9 @@ const APP_PACKAGES = {
   google: 'com.google.android.googlequicksearchbox', youtube: 'com.google.android.youtube', spotify: 'com.spotify.music', gemini: 'com.google.android.apps.bard',
 };
 
+// Android finds most apps by their package, but not Find Hub: that one has to be started by the name of its first screen (it changed once).
+const APP_SCREENS = { bikes: ['com.google.android.apps.adm/com.google.android.apps.adm.MainActivity', 'com.google.android.apps.adm/com.google.android.apps.adm.activities.MainActivity'] };
+
 // The websites of those apps: shown inside the hub when the site allows it.
 const APP_SITES = { maps: 'https://maps.google.com/maps?output=embed&q=New%20Zealand', metservice: 'https://www.metservice.com', google: 'https://www.google.com/webhp?igu=1', youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', netflix: 'https://www.netflix.com' };
 
@@ -522,7 +525,15 @@ const server = http.createServer(async (req, res) => {
         if (err || /^Error/m.test(text) || /Exception/.test(text)) return again ? setTimeout(() => tryOne(0, false), 600) : send(res, 200, { ok: false, reason: 'failed' });
         return send(res, 200, { ok: true });
       });
-      return tryOne(0, true);
+      const screens = (APP_SCREENS[String(body.id)] || []).slice(), direct = () => { // by its first screen, or else the usual way
+        const one = screens.shift(); if (!one) return tryOne(0, true);
+        require('child_process').execFile('am', ['start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10000000', '-n', one], { timeout: 8000 }, (err, out, errout) => {
+          const text = String(out || '') + String(errout || ''); if (err && err.code === 'ENOENT') return send(res, 200, { ok: false, reason: 'unavailable' });
+          if (apps.PINNED.test(text)) return send(res, 200, { ok: false, reason: 'pinned' });
+          return err || /Error|Exception|does not exist/.test(text) ? direct() : send(res, 200, { ok: true });
+        });
+      };
+      return direct();
     }
     if (p === '/api/logtail' && req.method === 'GET') {
       // The last lines of the hub's log (for working out why it stopped).
@@ -760,7 +771,7 @@ const server = http.createServer(async (req, res) => {
         return send(res, 403, { ok: false, error: 'locked', locked: true, why: security.internetLocked(target, String(body.action), body.value) ? 'internet' : null });
       }
       try {
-        const r = await registry.action(decodeURIComponent(m[1]), String(body.action || ''), body.value);
+        const W = require('./core/bywhom'), r = await W.by(W.screen(req), () => registry.action(decodeURIComponent(m[1]), String(body.action || ''), body.value));
         return send(res, 200, r);
       } catch (e) {
         return send(res, 400, { ok: false, error: e.message });

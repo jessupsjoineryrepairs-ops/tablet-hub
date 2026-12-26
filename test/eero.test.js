@@ -488,6 +488,41 @@ test('one tile for one person, also with a real address; and the phone somebody 
   assert.deepStrictEqual(['Ninas Phone', 'Mums iPhone', 'dads phone', 'Bert'].map(eero._test.oldName), ['Ninas Old Phone', 'Mums old iPhone', 'dads old phone', 'Bert (old phone)']);
 });
 
+test('a blocked phone says who blocked it, and when: by itself, with its group, or not from the hub', async () => {
+  const { by } = require('../core/bywhom');
+  await house(null, null, async (h) => {
+    await by('Nova', () => reg.action('eero-account', 'pauseClient', { mac: mac(3), paused: true })); await look();
+    const s = h.row(3).shut; assert.deepStrictEqual([s.by, s.group, Date.now() - s.at < 60000, h.row(1).shut], ['Nova', '', true, null]);
+    await by('a phone', () => reg.action('eero-account', 'pauseClient', { mac: mac(3), paused: false })); await look(); assert.strictEqual(h.row(3).shut, null);
+    const g = kids(); await by('the hub tablet', () => reg.action(g.id, 'power', false)); await look(); const k = h.row(1).shut; assert.deepStrictEqual([k.by, k.group], ['the hub tablet', g.name]);
+  });
+});
+
+test('the family goes out and comes home, two phones at a new Wi-Fi address: they have internet and nobody is asked; a visitor is asked about', async () => {
+  const M = 60000, t = Date.now(), days = [1, 2, 3, 4, 5].map((n) => Math.floor(t / 86400000) - n);
+  const phone = (n, o) => Object.assign({ n, hostname: 'iPhone', manufacturer: 'Apple, Inc.', device_type: 'phone', ip: '10.9.9.' + n, connected: true, last_active: new Date().toISOString() }, o), away = (n, name, min) => phone(n, { nickname: name, connected: false, last_active: new Date(t - min * M).toISOString() });
+  // 4 and 5 went out 90 minutes ago with 1, which is just back. 6 and 7: new addresses.
+  const start = (min5, mine) => [(g) => { g.known[mac(3)] = g.known[mac(4)] = g.known[mac(5)] = 1; e.days = { [mac(1)]: days, [mac(4)]: days, [mac(5)]: days }; e.log = mine === false ? [] : [{ mac: mac(1), name: 'Mias Phone', on: true, at: t - 2000, type: 'phone' }, { mac: mac(1), name: 'Mias Phone', on: false, at: t - 86 * M, last: t - 90 * M, type: 'phone' }]; e.onWifi = { [mac(1)]: 1, [mac(2)]: 1, [mac(3)]: 1 }; }, (c) => { c.extra = [away(4, 'Berts Phone', 91), away(5, 'Toms Phone', min5)]; }];
+  const on = (h, n) => { const c = h.row(n); return !!c && !c.paused && !c.listed && !c.isNew; }, come = (...l) => { cloud.extra = cloud.extra.filter((x) => !x.connected).concat(l.map((n) => phone(n))); };
+  await house(...start(92), async (h) => {
+    come(6, 7); await h.until(() => on(h, 6) && on(h, 7)); assert.deepStrictEqual([on(h, 6), on(h, 7), cloud.paused[6], cloud.paused[7], h.row(6).with.slice().sort()], [true, true, false, false, ['Berts Phone', 'Toms Phone']], 'which one is which comes later; internet at once');
+    await h.start(...start(600)); come(6); await h.until(() => (h.row(6) || {}).name === 'Berts Phone'); assert.deepStrictEqual([h.row(6).name, on(h, 6)], ['Berts Phone', true], 'only one went out with them: that one');
+    await h.start(...start(93, false)); come(6, 7); await h.until(() => on(h, 6) && on(h, 7)); assert.ok(on(h, 6) && on(h, 7), 'two that went out together, two that come together');
+    await h.start(...start(600, false)); come(6); await h.until(() => on(h, 6)); assert.deepStrictEqual([h.row(6).isNew, cloud.paused[6]], [true, true], 'nobody of the family came home just then: asked, and blocked until then');
+    // Blocked is blocked: with one of them blocked it gets no internet this way.
+    await h.start(...start(92)); await reg.action('eero-account', 'pauseClient', { mac: mac(4), paused: true }); come(6, 7); await h.until(() => false); assert.ok(!on(h, 6) && !on(h, 7));
+  });
+});
+
+test('a block that is left over, and nobody asks for, is lifted by itself; one put on in the eero app, or by hand, stays', async () => {
+  await house((g) => { g.known[mac(3)] = 1; }, null, async (h) => {
+    e.mine = { [mac(3)]: Date.now() }; cloud.paused = { 2: true, 3: true }; await look(); await look();
+    assert.deepStrictEqual([h.row(3).paused, cloud.paused[3], h.row(2).paused], [false, false, true]);
+    await reg.action(kids().id, 'power', false); await look(); await look(); assert.ok(h.row(1).listed || h.row(1).paused, 'its group is blocked');
+    await reg.action('eero-account', 'pauseClient', { mac: mac(3), paused: true }); await look(); await look(); assert.ok(h.row(3).listed || h.row(3).paused, 'by hand');
+  });
+});
+
 test('eero forgets a device, and its name with it: the hub gives it back; a name taken off in the eero app stays off', async () => {
   await house((g) => { g.known[mac(3)] = 1; }, (c) => { c.nick[3] = 'Sams phone'; }, async (h) => {
     cloud.left = [3]; await look(); cloud.nick = { 1: 'Mias Phone' }; cloud.left = []; await look(); assert.strictEqual(h.row(3).name, 'Sams phone');

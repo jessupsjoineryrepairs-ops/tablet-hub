@@ -286,7 +286,13 @@ async function handle(client, assistant, voice) {
         const P = require('./planned'), words = afterName(heard) || heard, plan = P.meant(assistant.registry, words), dev = input.device_id && assistant.registry.get(input.device_id);
         if (plan && !/ (?:and|then) /i.test(words) && (fc.name === 'set_timer' || (dev && dev.kind === 'internet'))) { input.label = 'Block ' + assistant.registry.get(plan.steps[0].deviceId).name; if (fc.name === 'do_later') input.blocked = true; }
       }
-      if (fc.name === 'block_wifi_device' && typeof input.blocked !== 'boolean') input.blocked = require('./planned').wants(afterName(heard) || heard) !== 'on';
+      // Only what somebody asked for: no phone is ever blocked over a question about it, or something half heard. (The written words can be a moment behind.)
+      const P = require('./planned');
+      if (P.touches(assistant.registry, fc.name, input)) {
+        const no = () => P.unasked(assistant.registry, fc.name, input, afterName(heard) || heard, talk);
+        for (let i = 0; i < 12 && no(); i++) await new Promise((r) => setTimeout(r, 50));
+        const why = no(); if (why) { log('heard "' + (afterName(heard) || heard).trim() + '": ' + why.split('. ')[0]); return respond({ error: why }); }
+      }
       const reason = assistant._needsConfirm(fc.name, input);
       if (reason) {
         const k = fc.name + JSON.stringify(input);

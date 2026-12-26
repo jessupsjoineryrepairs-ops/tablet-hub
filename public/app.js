@@ -3582,6 +3582,7 @@
     var rows = [['Name', title]].concat(c.also ? [['In the hub', c.also]] : [], c.inEero ? [['In the eero app', c.inEero + ' (tap Save under Rename to use this name there too)']] : [], [['Type', typeName(c.type) + (c.model ? ' · ' + c.model : '')], ['Maker', c.maker || '–'], ['IP address', c.ip || '–'], ['Wi-Fi address', wifiAddr(c)], ['Connection', c.connected ? 'Online' : dozing(c) ? 'Asleep or out' : 'Offline'], ['Last seen', seen], ['Internet', c.isNew ? newSays(c).split(' · ')[0] : isBlocked(c) ? 'Blocked' + (c.along ? ', together with ' + c.along : '') : c.always ? 'Always online' : 'Allowed']]);
     if (c.says && c.says !== c.name) rows.push(['Calls itself', c.says]);
     if (maybeWho(c)) rows.push(['Whose', maybeWho(c).slice(2)]);
+    if (c.shut && isBlocked(c)) rows.push(['Who blocked it', (c.shut.by ? c.shut.by.charAt(0).toUpperCase() + c.shut.by.slice(1) + ', ' + new Date(c.shut.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'Not known: maybe in the eero app') + (c.shut.group ? ' (all of ' + c.shut.group + ')' : '')]);
     if ((c.blockKeys || []).length) rows.push(['Blocked by', c.blockKeys.join(', ')]);
     var groups = (state.devices['eero-account'].state || {}).groups || [], many = groups.filter(function (g) { return g.macs.indexOf(mac) >= 0; });
     var el = document.createElement('div'); el.id = 'netInfo'; el.className = 'netinfo-bg';

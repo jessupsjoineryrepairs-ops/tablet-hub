@@ -81,7 +81,18 @@
     });
   }
   // The tags on the bikes and scooters: only Google's own Find Hub app can show where they are, so this opens it. Press and hold the tile to call it something else.
-  function bikeTags() { close(); if (android && !onTablet()) window.top.location.href = intentUrl('bikes'); else nativeLaunch('bikes'); }
+  // In the Home app a tap may open any app straight away, by the name of its first screen (Find Hub has had two); the hub starting it from behind is what Android may refuse.
+  function bikeTags() {
+    close(); if (!android || (onTablet() && !homeApp())) return nativeLaunch('bikes');
+    if (!homeApp()) { window.top.location.href = intentUrl('bikes'); return; }
+    var names = ['.MainActivity', '.activities.MainActivity'], go = function () {
+      if (document.hidden || !document.hasFocus() || view.className !== 'app-view hidden') return;
+      var n = names.shift(); if (!n) return nativeLaunch('bikes');
+      window.top.location.href = 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;launchFlags=0x10000000;component=' + PACKAGES.bikes + '/' + PACKAGES.bikes + n + ';end';
+      setTimeout(go, 1500);
+    };
+    go();
+  }
   function bikeName() { var U = window.HubUI; return (U && U.state && U.state.settings && U.state.settings.bikeName) || 'Kids\' bikes'; }
   function bikeRename() {
     close();
@@ -154,10 +165,9 @@
   // Open the real Android app, not a web page. Order: the kiosk browser's own launcher, then the hub (which starts the app
   // from Termux), then an Android link that opens the app or its Play Store page. Only a computer's browser gets the website.
   var PLAY = function (pkg) { return 'https://play.google.com/store/apps/details?id=' + pkg; };
-  var LINKS = { maps: 'www.google.com/maps', youtube: 'www.youtube.com', spotify: 'open.spotify.com', gemini: 'gemini.google.com', netflix: 'www.netflix.com', google: 'www.google.com', metservice: 'www.metservice.com', family: 'www.google.com/maps' };
+  var LINKS = { maps: 'www.google.com/maps', youtube: 'www.youtube.com', spotify: 'open.spotify.com', gemini: 'gemini.google.com', netflix: 'www.netflix.com', google: 'www.google.com', metservice: 'www.metservice.com', family: 'www.google.com/maps', bikes: 'www.google.com/android/find' };
   function intentUrl(id) {
     var pkg = PACKAGES[id];
-    if (!LINKS[id]) return 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=' + pkg + ';S.browser_fallback_url=' + encodeURIComponent(PLAY(pkg)) + ';end'; // no web address of its own: just the app
     return 'intent://' + LINKS[id] + '#Intent;scheme=https;package=' + pkg + ';S.browser_fallback_url=' + encodeURIComponent(PLAY(pkg)) + ';end';
   }
   // Tiles whose website allows it open inside the hub, with a Back button to Home; the rest start the real app.
@@ -205,7 +215,7 @@
   }
   // Not installed: its Play Store page, opened by the hub itself. (A page opened from here, after asking the hub, counts as a pop-up and Chrome blocks it.)
   function toStore(id, pkg) {
-    var name = BUILTIN[id] ? BUILTIN[id].app || BUILTIN[id].title : 'That app', link = 'intent://details?id=' + pkg + '#Intent;scheme=market;package=com.android.vending;end', say = function () { if (window.HubUI) window.HubUI.toast(name + ' isn\'t on this tablet yet. Tap Install in the Play Store.'); };
+    var name = BUILTIN[id] ? BUILTIN[id].app || BUILTIN[id].title : 'That app', link = 'intent://details?id=' + pkg + '#Intent;scheme=market;package=com.android.vending;end', say = function () { if (window.HubUI) window.HubUI.toast(id === 'bikes' ? 'The hub couldn\'t open ' + name + ' by itself. Tap Open in the Play Store.' : name + ' isn\'t on this tablet yet. Tap Install in the Play Store.'); };
     fetch('/api/app/launch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id, store: true }) }).then(function (r) { return r.json(); })
       .then(function (j) { if (!j.ok) throw new Error('no'); say(); sureItOpened(id, link); }).catch(function () { window.top.location.href = link; });
   }
@@ -214,7 +224,7 @@
     setTimeout(function () {
       if (document.hidden || !window.top.document.hasFocus() || view.className !== 'app-view hidden') return;
       var name = BUILTIN[id] ? BUILTIN[id].app || BUILTIN[id].title : 'the app';
-      app(name, '<div class="app-center offer"><h2>Open ' + esc(name) + '</h2><p>Android didn\'t let the hub open it by itself.</p><div class="offer-btns"><button class="btn primary big" id="openIt">Open ' + esc(name) + '</button></div></div>', function (body) {
+      app(name, '<div class="app-center offer"><h2>Open ' + esc(name) + '</h2><p>Android didn\'t let the hub open it by itself.</p><div class="offer-btns"><button class="btn primary big" id="openIt">Open ' + esc(name) + '</button></div>' + (homeApp() ? '' : '<p class="sub">To have it open with one tap from now on: the tablet\'s Settings → Apps → Termux → Display over other apps → Allow.</p>') + '</div>', function (body) {
         body.querySelector('#openIt').onclick = function () { closeApp(); window.top.location.href = link; };
       });
       var gone = function () { if (!document.hidden) return; document.removeEventListener('visibilitychange', gone); if (document.getElementById('openIt')) closeApp(); }; // it was only slow

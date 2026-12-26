@@ -593,5 +593,14 @@ test('"block the kids in 20 minutes" is a block then, whatever the live voice ma
       await new Promise((ok) => { c.on('open', () => c.send(Buffer.alloc(8, 1))); c.on('message', (d, bin) => { if (!bin && JSON.parse(String(d)).type === 'turn') ok(); }); }); c.close();
       assert.deepStrictEqual([plans.map((p) => [p.seconds, p.spec.steps]), rung.length], want ? [[[1200, [{ deviceId: 'kids', action: 'power', value: false }]]], 0] : [[], 1], t); assert.ok(answers[0].done && !answers[0].error, JSON.stringify(answers[0]));
     }
+    // A question about a phone, or something half heard, never blocks it.
+    const did = [], br = { id: 'eero-account', name: 'eero', kind: 'bridge', adapter: 'eero', state: { clients: [{ mac: 'm1', name: 'Mias Phone' }] } }, reg2 = Object.assign({}, reg, { get: (id) => (id === 'kids' ? kids : id === 'eero-account' ? br : undefined), action: async (id, a, v) => { did.push([id, a, v && v.mac ? v.paused : v]); if (id === 'kids') kids.state.on = v; } });
+    for (const [t, name, args, want] of [['Hey Nova, is Mia\'s phone online?', 'block_wifi_device', { wifi_mac: 'm1' }, []], ['Hey Nova, where is Mia\'s phone?', 'block_wifi_device', { wifi_mac: 'm1', blocked: true }, []], ['Hey Nova, what are the kids up to?', 'control_device', { device_id: 'kids', action: 'power', value: false }, []],
+      ['Hey Nova, block Mia\'s phone', 'block_wifi_device', { wifi_mac: 'm1' }, [['eero-account', 'pauseClient', true]]], ['Hey Nova, turn the kids\' internet off', 'control_device', { device_id: 'kids', action: 'power', value: false }, 'asks']]) {
+      words = t; call = { name, args }; did.length = answers.length = 0; srv.removeAllListeners('upgrade'); require('../core/novalive').attach(srv, new Assistant(reg2, auto, null, null, T), null);
+      const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live');
+      await new Promise((ok) => { c.on('open', () => c.send(Buffer.alloc(8, 1))); c.on('message', (d, bin) => { if (!bin && JSON.parse(String(d)).type === 'turn') ok(); }); }); c.close();
+      assert.deepStrictEqual(did, want === 'asks' ? [] : want, t); assert.strictEqual(!!answers[0].needs_confirmation, want === 'asks'); assert.strictEqual(!!answers[0].error, !want.length, t + JSON.stringify(answers[0]));
+    }
   } finally { store.load().security = had; g.close(); srv.close(); }
 });

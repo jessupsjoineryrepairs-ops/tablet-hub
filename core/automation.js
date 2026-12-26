@@ -138,21 +138,21 @@ class Automation extends EventEmitter {
     }
     return ids.map((deviceId) => ({ deviceId, action: 'power', value: false }));
   }
-  async sceneOff(id, source) {
+  async sceneOff(id, source, skip) {
     const scene = this.scene(id);
     if (!scene) throw new Error('No such scene');
     const off = this.offScene(scene);
-    if (off) return this.runScene(off.id, source);
-    const steps = this.offSteps(scene);
-    if (!steps.length) throw new Error('There is nothing in this scene to switch off');
+    if (off) return this.runScene(off.id, source, skip);
+    const all = this.offSteps(scene), steps = skip ? all.filter((x) => !skip.has(x.deviceId)) : all;
+    if (!all.length) throw new Error('There is nothing in this scene to switch off');
     await this.show.stop(steps.map((x) => x.deviceId));
     const { failed } = await this._do(steps);
-    this._mark(scene, false);
+    this._mark(scene, false, skip);
     return { ok: !failed.length, scene: scene.name + ' off', failed, notes: [] };
   }
   // Which scenes are on, for the On and Off buttons: until it's switched off, or another scene sets the same devices.
-  _mark(scene, on) {
-    const uses = new Set(scene.actions.map((x) => x.deviceId));
+  _mark(scene, on, skip) {
+    const uses = new Set(scene.actions.map((x) => x.deviceId).filter((x) => !(skip && skip.has(x))));
     let changed = false;
     for (const s of data().scenes) {
       const now = s === scene ? on && !!(this.offScene(s) || this.offSteps(s).length) : !!s.on && !s.actions.some((x) => uses.has(x.deviceId));
@@ -237,18 +237,31 @@ class Automation extends EventEmitter {
     return { failed, notes };
   }
 
-  async runScene(id, source) {
+  // Two light schedules that want the same lights at the same time: the one that was saved last has them, until it goes off itself. -> the lights schedule s must leave alone
+  _newer(s, now) {
+    const { inside } = require('./lightplan'), mine = s.offOf || s.sceneId, out = new Set();
+    for (const y of data().scenes) {
+      const t = this.sceneSchedules(y), off = this.offScene(y); if (!t.on || t.on === s || t.off === s || !t.on.enabled || y.id === mine || (off && off.id === mine) || !((t.on.armedAt || 0) > (s.armedAt || 0))) continue;
+      if (!(t.off && t.off.enabled ? inside(t.on.time, t.off.time, t.on.days, now) : t.on.time === s.time && t.on.days.includes(now.getDay()))) continue;
+      for (const st of y.actions) if ((this.registry.get(st.deviceId) || {}).kind === 'light') out.add(st.deviceId);
+    }
+    return out;
+  }
+
+  async runScene(id, source, skip) {
     const scene = this.scene(id);
     if (!scene) throw new Error('No such scene');
-    await this.show.stop(Array.from(new Set(scene.actions.map((x) => x.deviceId))));
-    const { failed, notes } = await this._do(scene.actions);
+    const todo = skip ? scene.actions.filter((x) => !skip.has(x.deviceId)) : scene.actions;
+    if (!todo.length) { console.log('[scene] ' + scene.name + ': a newer schedule has these lights'); return { ok: true, scene: scene.name, failed: [], notes: [] }; }
+    await this.show.stop(Array.from(new Set(todo.map((x) => x.deviceId))));
+    const { failed, notes } = await this._do(todo);
     // What the lights said, for Settings → Schedules.
     const said = failed.map((x) => x.device + ': ' + x.error).concat(notes.map((x) => x.device + ': ' + x.note)).join(' · ').slice(0, 400);
     if ((scene.said || '') !== said) { if (said) scene.said = said; else delete scene.said; this._changed(); }
-    this._mark(scene, true);
-    this.show.begin(scene);
+    this._mark(scene, true, skip);
+    this.show.begin(scene, skip);
     const main = data().scenes.find((x) => this.offScene(x) === scene);
-    if (main) this._mark(main, false);
+    if (main) this._mark(main, false, skip);
     console.log('[scene] ' + scene.name + (source ? ' (' + source + ')' : '') + (failed.length ? ' — ' + failed.length + ' failed' : ''));
     return { ok: failed.length === 0, scene: scene.name, failed, notes };
   }
@@ -358,23 +371,24 @@ class Automation extends EventEmitter {
     for (const [s, d] of due) {
       s.lastKey = d.key; s.lastRun = Date.now();
       if (!s.days.length) s.enabled = false;
-      this._again(s, this._internet(s).filter((x) => d.ids.indexOf(x.deviceId) >= 0), true);
+      require('./bywhom').by('the schedule “' + s.name + '”', () => this._again(s, this._internet(s).filter((x) => d.ids.indexOf(x.deviceId) >= 0), true));
     }
   }
 
-  async _runSchedule(s, key) {
+  _runSchedule(s, key, now) { return require('./bywhom').by('the schedule “' + s.name + '”', () => this._runSchedule1(s, key, now || new Date())); }
+  async _runSchedule1(s, key, now) {
     const from = Date.now();
     delete s.retry;
     s.lastKey = key;
     s.lastRun = Date.now();
     if (!s.days.length) s.enabled = false;
-    let result;
+    let result; const skip = s.offOf || s.sceneId ? this._newer(s, now) : null;
     try {
-      if (s.offOf && this.scene(s.offOf)) result = await this.sceneOff(s.offOf, 'schedule ' + s.name); // as the scene is now, not as it was when the time was set
+      if (s.offOf && this.scene(s.offOf)) result = await this.sceneOff(s.offOf, 'schedule ' + s.name, skip); // as the scene is now, not as it was when the time was set
       else if (s.steps && s.steps.length) {
         const { failed } = await this._do(s.steps);
         result = { ok: !failed.length, failed };
-      } else if (s.sceneId) result = await this.runScene(s.sceneId, 'schedule ' + s.name);
+      } else if (s.sceneId) result = await this.runScene(s.sceneId, 'schedule ' + s.name, skip);
       else { await this._step(s.step); result = { ok: true, failed: [] }; }
     } catch (e) { result = { ok: false, failed: [{ error: e.message }] }; }
     if (!result.ok && this._internet(s).length) s.retry = { from: Date.now(), until: from + RETRY_MS };
@@ -395,7 +409,7 @@ class Automation extends EventEmitter {
         if (s.armedAt && t.getTime() < s.armedAt - 60000) continue;
         const key = dayKey(t) + ' ' + s.time;
         if (s.lastKey === key) continue;
-        this._runSchedule(s, key);
+        this._runSchedule(s, key, now);
         break;
       }
       if (s.retry) this._retry(s, now.getTime());
