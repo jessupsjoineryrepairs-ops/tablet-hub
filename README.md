@@ -358,7 +358,7 @@ Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on
 ## Setting up particular devices
 
 - **Tapo plugs and bulbs:** tap any Tapo tile and enter the email and password you use in the Tapo app. You only do this once; every Tapo device then works. The password is turned into a login key on the tablet and isn't saved.
-- **Tapo cameras:** these use a separate *camera account*. In the Tapo app: camera → ⚙ → Advanced settings → Camera Account. Then open Cameras here and tap **+ Add camera** at the top: the hub looks for it, and tap **Add**. It tries the account of a Tapo camera you already have, and otherwise asks for this one's. All cameras are shown evenly; tap one for full screen.
+- **Tapo cameras:** these use a separate *camera account*. In the Tapo app: camera → ⚙ → Advanced settings → Camera Account. Then here: Settings → Cameras → **+ Add a camera**. The hub looks for it; tap **Add**. It tries the account of a Tapo camera you already have, and otherwise asks for this one's. All cameras are shown evenly; tap one for full screen.
 - **Nanoleaf:** tap the tile, hold the power button on the Nanoleaf controller for 5–7 seconds until the lights flash, then tap **Pair**.
 - **Arlo:** nothing to set up in the hub. Tap **Cameras** and log in on Arlo's page once (see *Cameras and the doorbell*).
 - **Sensibo:** log in at home.sensibo.com, open the menu → **Account** → **API**, create a key and copy it.
