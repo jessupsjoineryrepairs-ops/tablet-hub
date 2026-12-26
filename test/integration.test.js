@@ -600,6 +600,12 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
       if (!s.live['arlo-db1']) break;
     }
     assert.ok(!s.live['arlo-db1'], 'stream stopped');
+    // Somebody walks up to it: its camera is woken before they press. Not for one that plays only when tapped.
+    const walk = () => arlo.publish('d/XC-DB1/out/doorbells/DB1/state', { resource: 'doorbells/DB1', action: 'is', properties: { motionDetected: true } }), n0 = arlo.streams.length;
+    await j('POST', '/api/settings', { tapLive: ['arlo-db1'] }); await walk(); await sleep(600); assert.strictEqual(arlo.streams.length, n0);
+    await j('POST', '/api/settings', { tapLive: [] }); await sleep(4600); await walk();
+    for (let i = 0; i < 40 && arlo.streams.length === n0; i++) await sleep(100);
+    assert.strictEqual(arlo.streams.length, n0 + 1);
 
     // Test ring button in Settings.
     await j('POST', '/api/doorbell/test', {});

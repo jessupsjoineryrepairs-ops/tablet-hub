@@ -4016,7 +4016,7 @@
   // Plays a camera into a box; returns { stop() }. Shows the hub's reason if the stream can't start.
   // A see-through picture until the video starts. Without one, the Home app draws Android's big grey play button over the camera's last picture.
   var NO_POSTER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-  function play(box, id, q, onState, again) {
+  function play(box, id, q, onState, again, every) {
     var video = document.createElement('video');
     video.poster = NO_POSTER;
     video.muted = true; video.autoplay = true; video.playsInline = true;
@@ -4036,7 +4036,7 @@
         if (stopped || resting || hls) return;
         if (!j) return begin();
         if (!j.starting) say('error', j.error);
-        retry = setTimeout(j.starting ? ask : start, j.starting ? 600 : again || 5000);
+        retry = setTimeout(j.starting ? ask : start, j.starting ? every || 600 : again || 5000);
       }, function () { if (!stopped && !resting) retry = setTimeout(ask, 2000); });
     }
     function begin() {
@@ -4713,7 +4713,9 @@
     $('doorbellSub').textContent = (d ? d.name : ev.name || 'Doorbell') + ' · ' + hm(new Date(ev.at || Date.now())) + (ev.test ? ' · test ring' : '');
     $('doorbellApp').className = d && has(d, 'app') ? 'btn big light' : 'hidden';
     var box = $('doorbellBox');
-    box.innerHTML = d ? '<img alt="" onerror="this.style.display=\'none\'" src="/api/devices/' + encodeURIComponent(d.id) + '/snapshot?t=' + Date.now() + '"><div class="bell-msg"></div>' : '';
+    // Never the last picture first: it looks like now, and it isn't. Only when there's still no live view after a good while.
+    box.innerHTML = d ? '<div class="bell-msg wait">' + (canLive(d) ? 'Going live…' : '') + '</div>' : '';
+    var old = function () { if (bell !== b || b.live || box.querySelector('img')) return; var i = document.createElement('img'); i.alt = ''; i.onerror = function () { i.style.display = 'none'; }; i.src = '/api/devices/' + encodeURIComponent(d.id) + '/snapshot?t=' + Date.now(); box.insertBefore(i, box.firstChild); };
     $('doorbell').className = 'doorbell';
     tick();
     // The chime rings for ten seconds. The live picture stays for twenty from when it starts (a battery doorbell needs a few to wake),
@@ -4722,9 +4724,11 @@
     $('doorbellKeep').className = 'btn big light';
     b.player = d && canLive(d) ? play(box, d.id, ev.quality || 'main', function (s, msg) {
       var m = box.querySelector('.bell-msg');
-      if (m) m.textContent = s === 'live' ? '' : s === 'error' ? msg : 'Last picture · starting the live view…';
+      if (m && (s === 'live' || !b.live)) { m.className = 'bell-msg' + (s === 'live' || b.old ? '' : ' wait'); m.textContent = s === 'live' ? '' : b.old ? 'An older picture · still trying to go live' + (s === 'error' && msg ? ' (' + msg + ')' : '') : 'Going live…'; }
+      if (s === 'live') { var i = box.querySelector('img'); if (i) i.remove(); }
       if (s === 'live' && !b.live && bell === b) { b.live = true; if (!b.keep) { clearTimeout(b.timer); b.timer = setTimeout(closeDoorbell, BELL_LIVE); } }
-    }, 1500) : null;
+    }, 1500, 200) : null;
+    if (d) { if (b.player) setTimeout(function () { b.old = true; old(); }, 15000); else old(); }
   }
   var BELL_LIVE = 20000, BELL_WAIT = 40000;
   function closeDoorbell() {

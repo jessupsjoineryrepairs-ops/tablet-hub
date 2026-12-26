@@ -180,7 +180,9 @@ for (const name of Object.keys(adapters)) {
   const ev = adapters[name].events;
   if (!ev) continue;
   ev.on('doorbell', (id) => { ring(id); rules.trigger('doorbell', id); });
-  ev.on('motion', (id) => { broadcast('motion', { id, at: Date.now() }); rules.trigger('motion', id); });
+  ev.on('motion', (id) => { // (not one that is set to play only when tapped, to save its battery)
+    const d = registry.get(id), s = store.load().settings; if (d && (d.caps || []).includes('doorbell') && s.autoLive !== false && !(s.tapLive || []).includes(id)) live.warm(id);
+    broadcast('motion', { id, at: Date.now() }); rules.trigger('motion', id); });
 }
 const photos = new Photos();
 const google = new Google(PUBLIC_PORT);
