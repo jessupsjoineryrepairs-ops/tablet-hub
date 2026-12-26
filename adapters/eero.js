@@ -264,7 +264,11 @@ function couldBe(rows, me, apart) {
 }
 // It changes its address by itself: an iPhone on "Rotating" does so about every two weeks. So the one it has now is some days old, and it has done it before (or it hasn't been here for
 // long enough to tell).
-const turns = (c) => { const e = eeroData(), l = Object.keys(e.moved || {}).filter((m) => nowAs(m) === c.mac), at = Math.max(firstSeen(c.mac), ...l.map((m) => (e.movedAt || {})[m] || 0)), age = Date.now() - at; return age > 12 * DAY && (l.length > 0 || (at > 0 && age < 21 * DAY && c.type === 'phone' && isPrivate(c.mac))); };
+// One that does it all the time: three times within a week, or it is known to (asked for on 26 December 2026: no cards for that phone; a print of its owner's name, as for KID).
+const HOPS = () => (process.env.HUB_EERO_HOPS === undefined ? '970af379' : process.env.HUB_EERO_HOPS);
+const hops = (c) => { const e = eeroData(); return /^(phone|generic)$/.test(c.type || 'generic') && ((!!HOPS() && !!(c.renamed || c.nickname) && crypto.createHash('sha256').update('hub ' + loose(String(c.name).trim().split(/\s+/)[0])).digest('hex').slice(0, 8) === HOPS()) ||
+  Object.keys(e.moved || {}).filter((m) => nowAs(m) === c.mac && Date.now() - ((e.movedAt || {})[m] || 0) < 7 * DAY).length > 2); };
+const turns = (c) => { if (hops(c)) return true; const e = eeroData(), l = Object.keys(e.moved || {}).filter((m) => nowAs(m) === c.mac), at = Math.max(firstSeen(c.mac), ...l.map((m) => (e.movedAt || {})[m] || 0)), age = Date.now() - at; return age > 12 * DAY && (l.length > 0 || (at > 0 && age < 21 * DAY && c.type === 'phone' && isPrivate(c.mac))); };
 // Waits to be allowed from now on. then: who was blocked as it came. rang: somebody was at the door.
 const rangAt = (at) => { const r = (store.load().lastRing || {}).at || 0; return r > 0 && r > at - 30 * 60000 && r < at + 10 * 60000; };
 function hold(g, m) { g.held[m] = Date.now(); delete g.known[m]; (g.then = g.then || {})[m] = Object.keys(blockedNow()); }
@@ -281,19 +285,21 @@ function judge(rows, me, since, apart, taken) {
   // Blocked now, or when it came and not here since. (then: not known for one that was waiting before this was kept: anybody in a group.)
   const gone = can.filter(reallyGone), shut = can.filter((c) => shutNow(c) || (gone.includes(c) && ((g.then || {})[me.mac] ? was.includes(c.mac) : groupsOf(c).length > 0))), rest = gone.filter((c) => !shut.includes(c));
   const left = (c) => { const d = new Date(c.lastSeen || 0) - since; return c.connected || (d > (turns(c) ? -240000 : -100000) && d < 90000); }, near = rest.filter((c) => left(c) && (c.type !== 'computer' || turns(c))); // dropped off just as this one came (a computer goes to sleep all the time)
-  const rivals = Object.entries(g.with || {}).filter(([m, w]) => m !== me.mac && !nobody.has(m) && rows.some((c) => c.mac === m && c.connected) && w.of.some((x) => can.some((c) => c.mac === x))).length;
+  const hop = me.private ? can.filter((c) => hops(c) && !shutNow(c) && !isHere(c.mac, since + 3000)) : []; // eero may go on showing it at the address before for many minutes
+  const rivals = Object.entries(g.with || {}).filter(([m, w]) => m !== me.mac && !(w.of.some((x) => hop.some((c) => c.mac === x)) && !isHere(m, since + 3000)) && !nobody.has(m) && rows.some((c) => c.mac === m && c.connected) && w.of.some((x) => can.some((c) => c.mac === x))).length;
   const one = (l, sure) => (rivals >= l.length ? { ask: 1 } : l.length === 1 && sure ? { it: l[0] } : { with: l });
   if (shut.length) {
     if ((g.rang || {})[me.mac]) return { ask: 1 };
     // One that isn't blocked and does change by itself left just then: that one, or somebody who is blocked and saw a chance. It has no internet until that is clear.
     const it = near.filter((c) => turns(c) && (!sort || sortOf(c) === sort)); if (it.length && here < 5 * 60000) return { wait: 1 };
+    if (it.length === 1 && hops(it[0])) return { it: it[0] };
     return sort && it.length ? { ask: 1, first: it } : one(shut.concat(rest.filter((c) => near.includes(c) || turns(c))), true);
   }
   if ((g.rang || {})[me.mac]) return { ask: 1 };
   if (near.length) return one(near, near.every(turns));
   if (here < 60000 && can.some((c) => !gone.includes(c) && !isHere(c.mac, since) && !(asleep.get(c.mac) > Math.max(since, (heard.get(c.mac) || 0) + 45000)) && (c.type !== 'computer' || turns(c)))) return { wait: 1 }; // did one of them just leave? eero needs minutes to notice
   const back = cameHome(rest, me, since); if (back.length) return one(back, true);
-  const l = me.private ? rest.filter(turns) : []; return l.length ? Object.assign(one(l), { weak: 1 }) : { ask: 1 }; // (only that it's away and changes now and then)
+  const l = me.private ? [...new Set(rest.filter(turns).concat(hop))] : []; return l.length ? Object.assign(one(l), { weak: 1 }) : { ask: 1 }; // (only that it's away and changes now and then)
 }
 // The family went out and comes home: phones that left together with one that is back at the same moment, or two that left together where two new ones came together. A phone that takes a
 // new Wi-Fi address on the way is still one of them. (l: ours that are away, and not blocked)
@@ -400,7 +406,7 @@ async function sameOnce(dev, ctx, key = 'sameOnce', now = SAME[0], is = (m) => p
     if (other) { delete moved[other]; for (const k of ['names', 'namesWas']) if (e[k]) delete e[k][me.mac]; await nameClient(dev, other, me.name); }
     await module.exports.action(dev, 'samePhone', { mac: me.mac, was }, ctx);
     if (typed && loose(typed) !== loose(name)) await nameClient(dev, me.mac, typed); // a name typed since then counts
-    e[key] = true; e.whoseSaid = { at: Date.now(), title: typed || name, text: 'That new phone was this one, with a new Wi-Fi address. It has its name back.', mac: me.mac }; store.save();
+    e[key] = true; e.whoseSaid = { at: Date.now(), title: typed || name, text: 'That new phone was this one, with a new Wi-Fi address. It has its name back.', mac: me.mac, quiet: true }; store.save();
   } catch (err) { console.error('[eero] could not give a phone its name back: ' + err.message); } finally { movingBack.delete(me.mac); }
 }
 // Asked for on Christmas Day 2026, once: the Nintendo that had just come is one of the kids', and is called after them as their phone is ("Mias Phone": "Mias Nintendo
@@ -538,7 +544,7 @@ function clues(dev, guard, clients, own) {
     const sure = c.connected && sameOwn(rows, me, a)[0], it = sure || (one && set.sure && !again && set) || itIs(rows, me, a, again), or = sure || !mayMove(me) ? [] : keptBack(rows, it, a, true, it === set && since).filter((r) => fits(r, me));
     const quiet = c.quiet && !(since < guard.since && t - guard.since < 10 * 60000); // (once: dismissed while the hub still asked about our own)
     // It calls itself after one that dropped off just as it came: that one, whoever else is blocked. (Followed once nobody answers at the address before: newButKnown.)
-    const beside = it && !sure && !shutNow(it) && (it.connected || Math.abs(new Date(it.lastSeen || 0) - since) < 4 * 60000);
+    const beside = it && !sure && !shutNow(it) && (it.connected || hops(it) || Math.abs(new Date(it.lastSeen || 0) - since) < 4 * 60000);
     const v = it ? (or.length && !beside ? { ask: 1 } : { it }) : saysNobody(me) ? judge(rows, me, since, a, taken) : { ask: 1 };
     if (v.it && (sure || !quiet || shutNow(v.it))) { isIt.set(c.mac, { it: v.it, sure: !!sure }); taken.add(v.it.mac); }
     else if (v.with && !quiet) { all[c.mac] = { of: v.with.map((x) => x.mac), n: v.with.length, at: since, weak: v.weak }; delete held[c.mac]; delete (guard.quiet || {})[c.mac]; guard.known[c.mac] = 1; c.isNew = c.quiet = false; c.clue = null; continue; }
@@ -1660,7 +1666,7 @@ module.exports = {
       await call('PUT', netPath + '/devices/' + mac, { nickname: x.before || x.host || 'iPhone' }).catch((err) => { if (err.loggedOut) throw err; });
       if (x.before) (e.names = e.names || {})[mac] = x.before;
       await nameClient(dev, at, name);
-      e.whoseSaid = { at: Date.now(), title: name, text: 'There are two phones after all. ' + name + ' has its name back, and the other one is ' + (x.old ? (x.before || 'on its own') + ' again.' : 'new: blocked until you allow it.') };
+      e.whoseSaid = { at: Date.now(), title: name, text: 'There are two phones after all. ' + name + ' has its name back, and the other one is ' + (x.old ? (x.before || 'on its own') + ' again.' : 'new: blocked until you allow it.'), quiet: true }; // (no card for it: the hub sorts these out by itself)
       store.save();
       return;
     }

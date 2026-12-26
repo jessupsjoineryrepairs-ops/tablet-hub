@@ -61,7 +61,7 @@
     f.shapes.forEach(function (s, n) { var c = f.now[n]; g.fillStyle = E.hex(E.mix([14, 14, 24], c, v)); g.beginPath(); s.forEach(function (q, m) { g[m ? 'lineTo' : 'moveTo'](x0 + q[0] * k, y0 + q[1] * k); }); g.closePath(); g.fill(); });
   }
   function tick() {
-    if (document.hidden) return;
+    if (document.hidden || document.body.classList.contains('fx-open')) return; // (the effects cover it all)
     if (!rows.length || !document.body.contains(rows[0].row) || !rows[0].row.offsetParent) { clearInterval(timer); timer = 0; rows = []; return; } // closed
     var t = Date.now() / 1000 % 86400; rows.forEach(function (r) { draw(r, t); });
   }
