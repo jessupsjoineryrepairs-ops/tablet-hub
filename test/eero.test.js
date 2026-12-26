@@ -665,3 +665,25 @@ test('a visitor\'s name on an address that is never here together with a blocked
     await h.power(true); await reg.action('eero-account', 'notSame', { mac: mac(3) }); await h.tick(2); assert.deepStrictEqual([h.row(3).name, ...h.got(3), h.kids().includes(mac(3)), h.row(8).name], ['Sams phone', false, false, false, false, 'Leos Phone']);
   });
 });
+
+test('two of a group are blocked and one of them comes back at a new address: the one that was here last, and otherwise it can be told which', async () => {
+  process.env.HUB_EERO_LAG_MS = '720000'; const now = Date.now; let on = 7200000; Date.now = () => now() + on;
+  const come = (first, second) => (c) => { const ago = (min) => new Date(Date.now() - min * 60000).toISOString(); c.left = [3]; c.gone = [1]; c.nick = { 1: 'Leos Phone' }; c.seen = { 1: ago(first) }; c.says = { '10.9.9.3': 'iPhone' }; c.extra = [{ n: 8, hostname: 'iPhone', manufacturer: 'Apple, Inc.', device_type: 'phone', ip: '10.9.9.8', connected: false, nickname: 'Mias Phone', last_active: ago(second) }]; };
+  try {
+    await house(() => { e.groups[0].macs = [mac(1), mac(8)]; }, come(1, 1500), async (h) => {
+      const looks = async (n) => { for (let i = 0; i < n; i++) { on += 26000; await look(); await wait(10); } }, both = () => { e.groups[0].macs = [mac(1), mac(8)]; };
+      await reg.action(kids().id, 'power', false); cloud.left = []; await looks(4); await h.until(() => !(h.row(3) || {}).with); await looks(1);
+      assert.deepStrictEqual([h.row(3).name, h.row(3).isNew, h.row(1), h.row(8).name, h.kids().includes(mac(3)), !!(h.row(3).listed || h.row(3).paused)], ['Leos Phone', false, undefined, 'Mias Phone', true, true], 'the other one has been away since yesterday; still blocked');
+      for (const [why, a, b] of [['both left just then', 1, 2], ['both a day ago', 1440, 1900], ['the other one an hour before', 1, 61]]) {
+        await h.start(both, come(a, b)); await reg.action(kids().id, 'power', false); cloud.left = []; await looks(5);
+        assert.deepStrictEqual([(h.row(3).with || []).slice().sort(), (h.row(3).withMacs || []).slice().sort(), h.row(3).listed], [['Leos Phone', 'Mias Phone'], [mac(1), mac(8)].sort(), true], why);
+      }
+      // Let in once, before the block: the same, also when the group is on again by now.
+      await h.start((g) => { both(); g.known[mac(3)] = 1; g.with = { [mac(3)]: { of: [mac(1), mac(8)], n: 2, at: Date.now(), old: 1 } }; }, (c) => { come(300, 1500)(c); c.left = []; }); await looks(2); await h.until(() => !(h.row(3) || {}).with); await looks(1);
+      assert.deepStrictEqual([h.row(3).name, h.row(1), h.row(8).name, h.kids().includes(mac(3)), !!(h.row(3).listed || h.row(3).paused)], ['Leos Phone', undefined, 'Mias Phone', true, false], 'nobody is blocked any more');
+      await h.start(both, come(1, 2)); await reg.action(kids().id, 'power', false); cloud.left = []; await looks(5);
+      await reg.action(kids().id, 'power', true); await look(); await reg.action('eero-account', 'samePhone', { mac: mac(3), was: mac(8) }); await look();
+      assert.deepStrictEqual([h.row(3).name, h.row(3).with, h.row(8), h.row(1).name, h.kids().includes(mac(3))], ['Mias Phone', undefined, undefined, 'Leos Phone', true], 'told which one');
+    });
+  } finally { Date.now = now; }
+});
