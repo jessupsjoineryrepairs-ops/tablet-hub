@@ -26,6 +26,7 @@ const maxStreams = (totalMB) => (totalMB > 3500 ? 8 : 3);
 const MAX_STREAMS = Number(process.env.HUB_LIVE_MAX) || maxStreams(require('os').totalmem() / 1048576);
 const LOW_MEM_MB = Number(process.env.HUB_LIVE_LOW_MEM_MB) || 320;
 function freeMemMB() { try { const m = /MemAvailable:\s+(\d+) kB/.exec(require('fs').readFileSync('/proc/meminfo', 'utf8')); return m ? Math.round(Number(m[1]) / 1024) : null; } catch (e) { return null; } }
+const WARM_MS = 30000, WARM_MAX = 12; // an hour
 const READY_WAIT_MS = 20000, RECENT_MS = 25000;
 const ASK_MS = Number(process.env.HUB_LIVE_ASK_MS) || 25000; // the longest a camera's own service gets to hand over an address
 const NOTHING_MS = Number(process.env.HUB_LIVE_NOTHING_MS) || 0; // for the tests
@@ -186,6 +187,15 @@ class Live extends EventEmitter {
     return 'main';
   }
 
+  // Somebody is walking up to the doorbell: wake its camera now, so it's live by the time they press. For half a minute, and not all day long in a busy street (it runs on a battery).
+  warm(devId) {
+    const t = Date.now(), l = this.warmed = (this.warmed || []).filter((x) => t - x < 3600000);
+    if (l.length >= WARM_MAX || [...this.streams.values()].some((s) => s.devId === devId) || !this.canPlay(this.registry.get(devId))) return false;
+    l.push(t);
+    this.ensure(devId, 'main').then((s) => { s.seen = Math.min(s.seen, Date.now() - IDLE_MS + WARM_MS); }, () => null); // (a screen that shows it keeps it going)
+    return true;
+  }
+
   // Keep a stream alive while its pieces are being fetched.
   touch(devId, quality) {
     const s = this._get(devId, quality);
@@ -264,13 +274,13 @@ class Live extends EventEmitter {
     }
     if (isRtsp) args.push('-rtsp_transport', 'tcp', '-timeout', '10000000', '-user_agent', 'LibVLC/3.0.18 (LIVE555 Streaming Media v2016.11.28)'); // some cloud cameras (Arlo) are fussy about who is asking
     else args.push('-re'); // a recording served over http: play it at real speed
-    if (!s.tries || goOn) args.push('-analyzeduration', '1500000', '-probesize', '1000000'); // start sooner; a retry of one that never played looks longer
+    if (!s.tries || goOn) args.push('-analyzeduration', '1500000', '-probesize', '1000000', '-fpsprobesize', '0'); // (0: doesn't watch it for half a second first to count the pictures) // start sooner; a retry of one that never played looks longer
     args.push('-fflags', '+genpts', '-i', src.url, '-map', '0:v:0');
     if (s.transcode) args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '1', '-vf', 'scale=-2:' + (s.quality === 'main' || (dev.info && dev.info.cloud) ? '720' : '480'), '-pix_fmt', 'yuv420p', '-g', '30');
     else args.push('-c:v', 'copy');
     args.push('-an',
       // Half-second pieces, cut without waiting for the camera's next full picture (often 4 seconds away), so the first one is ready at once.
-      '-f', 'hls', '-hls_time', '0.5', '-hls_list_size', '40', '-hls_flags', 'delete_segments+omit_endlist+split_by_time' + (goOn ? '+append_list' : ''),
+      '-f', 'hls', '-hls_time', '0.5', ...(dev.info && dev.info.cloud && !goOn ? ['-hls_init_time', '0.2'] : []), '-hls_list_size', '40', '-hls_flags', 'delete_segments+omit_endlist+split_by_time' + (goOn ? '+append_list' : ''),
       '-hls_segment_filename', path.join(s.dir, 'seg%d.ts'), list);
     let proc;
     try {
