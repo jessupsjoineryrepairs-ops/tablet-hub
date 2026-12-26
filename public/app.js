@@ -1788,7 +1788,7 @@
     ['touchend', 'touchcancel', 'mouseup', 'mouseleave'].forEach(function (ev) { $('chatBtn').addEventListener(ev, up); });
     $('chatBtn').addEventListener('click', function () {
       if (held) { held = false; return; }
-      var running = window.HubVoice && isWall() && !voiceMuted && HubVoice.status().state !== 'off' && HubVoice.status().state !== 'error';
+      var running = window.HubVoice && isWall() && HubVoice.status().state !== 'off' && HubVoice.status().state !== 'error';
       if (running && HubVoice.listenNow()) return;
       openChat();
     });
@@ -1863,8 +1863,7 @@
   document.addEventListener('pointerdown', keepAwake, true);
   keepAwake();
   setInterval(keepAwake, 60000); // Android can drop the lock quietly (e.g. after power saving); ask again
-  var voiceStatus = { state: 'off' }, pillTimer = null, voiceMuted = false;
-  try { voiceMuted = localStorage.getItem('hubVoiceMuted') === '1'; } catch (e) {}
+  var voiceStatus = { state: 'off' }, pillTimer = null;
   function pill(kind, text, ms) {
     var p = $('voicePill');
     clearTimeout(pillTimer); dimMusic(kind === 'listen' || kind === 'ask' ? ms || 9000 : kind === 'think' ? 12000 : 0);
@@ -1954,8 +1953,8 @@
   function liveOn() { return !!(window.NovaLive && NovaLive.ok() && state.assistant && state.assistant.geminiKey && state.assistant.liveVoice !== false); }
   var beepAt = 0;
   function startListening() {
-    if (!window.HubVoice || !isWall() || voiceMuted || !(state.voice && state.voice.enabled !== false)) return;
-    if (!(state.voice.model && state.voice.model.ready)) { voiceStatus = { state: 'error', error: 'The speech model hasn\'t been downloaded yet.' }; renderWakeBtn(); return; }
+    if (!window.HubVoice || !isWall() || !(state.voice && state.voice.enabled !== false)) return;
+    if (!(state.voice.model && state.voice.model.ready)) { voiceStatus = { state: 'error', error: 'The speech model hasn\'t been downloaded yet.' }; topButtons(); return; }
     HubVoice.start({
       onWake: function (w) {
         if (!(w && (w.button || w.again))) wokeNow();
@@ -1988,29 +1987,25 @@
       },
       onCommand: function (t) { wokeHeard(t); return voiceCommand(t); },
       onNothing: function () { pill(null); speak('Sorry, I couldn\'t make that out. Say hey ' + wakeName() + ' and try again.'); },
-      onState: function (st) { voiceStatus = st; renderWakeBtn(); if ($('settings').className === 'sheet' && state.setTab === 'assistant' && $('vStatus')) $('vStatus').innerHTML = voiceStatusHtml(); },
+      onState: function (st) { voiceStatus = st; topButtons(); if ($('settings').className === 'sheet' && state.setTab === 'assistant' && $('vStatus')) $('vStatus').innerHTML = voiceStatusHtml(); },
     }).catch(function () {});
   }
-  function renderWakeBtn() {
-    var b = $('wakeBtn');
-    if (!isWall() || !(state.voice && state.voice.enabled !== false)) { b.classList.add('hidden'); return; }
-    b.classList.remove('hidden');
-    var on = !voiceMuted && (voiceStatus.state === 'listening' || voiceStatus.state === 'heard' || voiceStatus.state === 'thinking');
-    b.classList.toggle('on', on);
-    b.classList.toggle('bad', voiceStatus.state === 'error' && !voiceMuted);
-    b.title = voiceMuted ? 'Not listening (tap to listen for "Hey ' + wakeName() + '")' : on ? 'Listening for "Hey ' + wakeName() + '" (tap to stop)' : voiceStatus.error || 'Starting…';
+  // The round buttons at the top. The wall tablet has only Settings and Volume: there you say "Hey Nova". Other screens don't listen, so they keep Talk.
+  // With nothing playing they fill the row from the middle of the temperature's two digits to the edge; the bar with the music needs that room (playing.js).
+  function topButtons() {
+    var box = document.querySelector('.top-actions'), t = document.querySelector('#weatherCard .w-temp'), n = isWall() ? 2 : 3, x = null;
+    $('chatBtn').classList.toggle('hidden', isWall());
+    if (t && t.firstChild && t.firstChild.nodeType === 3 && window.innerWidth > 900 && state.page === 'home') {
+      var r = document.createRange(), l = t.firstChild.length; r.setStart(t.firstChild, l === 2 ? 1 : 0); r.setEnd(t.firstChild, l); var q = r.getBoundingClientRect(); if (q.width) x = l === 2 ? q.left : q.left + q.width / 2;
+    }
+    var right = window.innerWidth - 16, w = x === null ? 126 : Math.max(100, Math.min(190, (right - x - 10 * (n - 1)) / n));
+    box.style.setProperty('--btn', Math.round(w) + 'px');
   }
-  $('wakeBtn').addEventListener('click', function () {
-    voiceMuted = !voiceMuted;
-    try { localStorage.setItem('hubVoiceMuted', voiceMuted ? '1' : '0'); } catch (e) {}
-    if (voiceMuted) { if (window.HubVoice) HubVoice.stop(); toast('Stopped listening'); }
-    else { startListening(); toast('Listening for "Hey ' + wakeName() + '"'); }
-    renderWakeBtn();
-  });
+  window.addEventListener('resize', topButtons);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(topButtons); // (another letter, another width)
   function voiceStatusHtml() {
     var st = voiceStatus, m = (state.voice && state.voice.model) || {};
     var line = !isWall() ? 'This screen doesn\'t listen (only the wall tablet does). Use the microphone button instead.'
-      : voiceMuted ? 'Listening is switched off on this screen (tap the ear button at the top to turn it on).'
       : !m.ready ? 'The speech model isn\'t downloaded yet.'
       : st.state === 'listening' || st.state === 'heard' || st.state === 'thinking' ? '✓ Listening for "Hey ' + esc(wakeName()) + '"'
       : st.state === 'loading' ? 'Starting the speech recogniser…'
@@ -2885,7 +2880,7 @@
       '<div data-wx="gust"><b>' + (d.gustTop != null ? Math.round(d.gustTop) + '<small>' + esc(u.wind || '') + '</small>' : '–') + '</b>Top gust</div>' +
       '<div data-wx="hum"><b>' + (d.humidity != null ? Math.round(d.humidity) + '%' : '–') + '</b>Humidity</div>' +
       '</div>' + (w.key ? '<button class="w-old w-fix" data-wxkey>' + (w.key === 'bad' ? 'Your weather station\'s key has stopped working. Tap to fix' : 'Your weather station\'s key may run out soon. Tap to renew') + '</button>' : w.error && d.backup ? '<div class="w-old">' + (d.live ? 'Forecast' : 'Weather') + ' for your area. Your station isn\'t answering.</div>' : w.error && old > 45 * 60000 ? '<div class="w-old">Last reading ' + esc(ago(Date.parse(d.at))) + '</div>' : '');
-    put(el, h);
+    if (put(el, h)) topButtons();
   }
 
   // ---------- Weather detail: today's readings as a chart and a table (like Weather Underground) ----------
@@ -5077,7 +5072,7 @@
   function cardFx(kind) {
     var f = FX[kind]; if (!f) return '';
     var h = ''; for (var i = 0; i < f[1]; i++) h += '<i class="f' + i + '">' + f[2] + '</i>';
-    if (kind === 'music') { h += '<b>'; for (i = 0; i < 22; i++) h += '<s style="animation-delay:-' + (i * 37 % 17) / 10 + 's;animation-duration:' + (9 + i * 23 % 8) / 10 + 's"></s>'; h += '</b>'; }
+    if (kind === 'music') { h += '<b>'; for (i = 0; i < 48; i++) h += '<s style="animation-delay:-' + (i * 37 % 17) / 10 + 's;animation-duration:' + (9 + i * 23 % 8) / 10 + 's"></s>'; h += '</b>'; }
     if (kind === 'tv') h += '<b></b>';
     return '<div class="cfx fx-' + f[0] + '" aria-hidden="true">' + h + '</div>';
   }
@@ -5952,7 +5947,7 @@
           (P.albums.some(function (a) { return !/^local:/.test(a.url); }) ? '<div class="row"><button class="btn" data-photo-check' + (P.syncing ? ' disabled' : '') + '>' + (P.syncing ? 'Checking…' : 'Check for new photos now') + '</button></div>' : '') +
           // the wall tablet has no photos of its own worth picking one by one; a phone does
           (onTablet() ? '' : '<div class="row"><button class="btn" data-photo-upload>Add photos from this device</button><span id="photoUpStatus" class="muted small">' + esc(state.photoUpMsg || '') + '</span><input id="photoFiles" type="file" accept="image/*" multiple class="hidden"></div>');
-        h += '<h3>Colour theme</h3><div class="sub">For every screen that shows the hub.</div><div class="looks">' + HubLooks.list.map(function (k) {
+        h += '<h3>Colour theme</h3><div class="sub">For every screen that shows the hub.</div><label class="check-inline"><input id="lookDaily" type="checkbox"' + (s.lookDaily !== false ? ' checked' : '') + '> A different one every day, by itself</label><div class="looks">' + HubLooks.list.map(function (k) {
           var c = function (x) { return HubLooks.tint(x, k.id); };
           return '<button data-look="' + k.id + '" class="' + ((s.look || 'purple') === k.id ? 'sel' : '') + '"><i style="background:linear-gradient(135deg,' + c('#8b7cff') + ',' + c('#5b4de0') + ' 45%,' + c('#1d2258') + ' 46%,' + c('#0b0f30') + ')"></i>' + esc(k.name) + '</button>';
         }).join('') + '</div>';
@@ -6320,7 +6315,7 @@
           else if (wasWall && HubVoice.status().state !== 'off') HubVoice.refresh();
           else startListening();
         }
-        renderWakeBtn(); renderSettings();
+        topButtons(); renderSettings();
       }, fail);
     }
     if (b.hasAttribute('data-voice-model')) return api('POST', '/api/voice/model').then(function (r) { state.voice.download = r.download; renderSettings(); }, fail);
@@ -6458,6 +6453,7 @@
       if (t.matches && t.matches(AUTO[ai][0])) { var ab = $('setBody').querySelector('[' + AUTO[ai][1] + ']'); if (ab) ab.click(); break; }
     }
     if (t.id === 'nightRestart') api('POST', '/api/settings', { nightRestart: t.checked }).then(function () { state.settings.nightRestart = t.checked; toast('Saved'); }, fail);
+    if (t.id === 'lookDaily') api('POST', '/api/settings', { lookDaily: t.checked }).then(function () { state.settings.lookDaily = t.checked; toast(t.checked ? 'A new theme every morning' : 'It stays on this one'); }, fail);
     if (t.id === 'autoUpdate') api('POST', '/api/settings', { autoUpdate: t.checked }).then(function () { state.settings.autoUpdate = t.checked; toast('Saved'); }, fail);
     if (t.id === 'photoFiles') return uploadPhotos(Array.prototype.slice.call(t.files || []));
     if (t.id === 'photoSecs') api('POST', '/api/photos/settings', { seconds: Number(t.value) }).then(function (r) { state.photos = r; startPhotos(); }, fail);
@@ -6489,7 +6485,7 @@
       var firstVoice = !state.voice;
       state.voice = s.voice || {};
       if (firstVoice) startListening();
-      renderWakeBtn();
+      topButtons();
       if (s.weather) state.weather = s.weather;
       if (s.weatherSettings) state.weatherSettings = s.weatherSettings;
       if (s.photos) state.photos = s.photos;
@@ -6568,7 +6564,7 @@
     on(es, 'security', function (sec) { state.security = sec; if (settingsShow('internet')) renderSettings(); });
     on(es, 'voiceSettings', function (v) {
       var hadModel = state.voice && state.voice.model && state.voice.model.ready;
-      state.voice = v; renderWakeBtn();
+      state.voice = v; topButtons();
       if (!hadModel && v.model && v.model.ready) startListening();
       if (settingsShow('assistant')) renderSettings();
     });
