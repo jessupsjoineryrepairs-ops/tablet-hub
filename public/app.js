@@ -5505,7 +5505,7 @@
       var sc = (state.automation && state.automation.scenes) || [];
       h += '<label class="block">Scene<select id="wScene">' + (sc.length ? sc.map(function (x) { return opt(x.id, x.name, e.scene || sc[0].id); }).join('') : '<option value="">No scenes yet (make one with the clock button at the top)</option>') + '</select></label>';
     } else if (e.tap === 'app') {
-      h += '<label class="block">App<select id="wApp">' + W_APPS.map(function (a) { return opt(a[0], a[1], e.app); }).join('') + '</select></label>';
+      h += '<label class="block">App<select id="wApp">' + W_APPS.map(function (a) { return opt(a[0], (a[0] === 'bikes' && state.settings.bikeName) || a[1], e.app); }).join('') + '</select></label>';
     } else {
       h += '<label class="block">Page<select id="wPage">' + W_PAGES.map(function (a) { return opt(a[0], a[1], e.page); }).join('') + '</select></label>';
     }

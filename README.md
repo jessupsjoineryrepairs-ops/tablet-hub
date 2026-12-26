@@ -331,7 +331,8 @@ known place. Steps: Settings ⚙ → More → Your phone → *Family map*. Anyon
 
 Swipe up → **Kids' bikes** (or a widget) opens Google's **Find Hub** app, which shows every tag on a bike or scooter by name. The tags must work with
 Google's Find Hub. Google lets no other app show where they are, so it isn't on the hub's own pages. It shows where a tag was last seen near somebody's
-Android phone, not where it is this second.
+Android phone, not where it is this second. Add tags in Find Hub, with *Find your offline devices* on *With network everywhere*. Press and hold the button to
+give it another name.
 
 ## Music (Spotify) and YouTube
 
