@@ -482,6 +482,7 @@ class Automation extends EventEmitter {
       else { if (free(s.step)) await this._step(s.step); result = { ok: true, failed: [] }; }
     } catch (e) { result = { ok: false, failed: [{ error: e.message }] }; }
     for (const [y, ids] of heirs) {
+      if (this.sceneSchedules(y).on.time === s.time) continue; // it begins right now, and is telling them itself
       const todo = y.actions.filter((x) => ids.includes(x.deviceId)); await this.show.stop(ids); ids.forEach((id) => this.watched.delete(id));
       const did = await this._do(todo); this._watch(todo, did, y); console.log('[scene] ' + y.name + ' has its lights back');
       for (const z of data().scenes) if (z !== y && z.on && z.actions.some((x) => ids.includes(x.deviceId))) { delete z.on; delete z.showing; }
@@ -496,7 +497,9 @@ class Automation extends EventEmitter {
   // Checked every 20 s. Looks back 3 minutes so a busy moment doesn't skip a schedule.
   tick(now) {
     now = now || new Date();
-    for (const s of data().schedules) {
+    // What begins goes before what ends: one until ten and the next from ten, with the same lights, and the one that ends must know they are taken (_heirs).
+    const ends = (s) => (s.offOf || (s.sceneId && data().scenes.some((x) => (this.offScene(x) || {}).id === s.sceneId)) ? 1 : 0), all = data().schedules.map((s) => [ends(s), s]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+    for (const s of all) {
       if (!s.enabled) { if (s.retry) this._retry(s, now.getTime()); continue; } // a one-off is switched off as it runs
       for (let back = 0; back <= 3; back++) {
         const t = new Date(now.getTime() - back * 60000);
