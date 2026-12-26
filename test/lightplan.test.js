@@ -179,3 +179,19 @@ test('a light that goes off early: the schedule says when, and what did it', asy
     await run(23); A.wentOff('lamp', '', new Date(2026, 11, 26, 23, 1)); assert.strictEqual(s.chill.early.length, 2, 'at its own time isn\'t early');
   });
 });
+test('one ends at ten and the next begins at ten, with the same lights: they go over to the next one, whatever the order and however slow a light is', async () => {
+  const was = registry.action, bad = []; registry.lookAt = {}; let n = 1, slow = {};
+  registry.action = async (id, a, v, o) => { if (a !== 'brightness') registry.lookAt[id] = ++n; await new Promise((r) => setTimeout(r, slow[id + ' ' + a + ' ' + v] || 1)); return was(id, a, v, o); };
+  try {
+    for (const first of ['chill', 'other']) for (const turned of [false, true]) for (const k of [{}, { 'strip power false': 8, 'nano power false': 8 }, { 'strip power true': 8, 'nano power true': 8 }]) {
+      slow = k;
+      await evening({ on: '22:00' }, { off: '22:00' }, first, async (run) => {
+        const l = require('../core/store').load().automation.schedules; if (turned) l.reverse();
+        await run(18); await soon(); await run(22); await soon(); await soon();
+        const now = JSON.stringify(shows()), offs = did.filter((x) => /power false/.test(x)).length; if (now !== JSON.stringify(['tapo:tide', '#0000ff', true]) || offs) bad.push([first + ' first', turned ? 'list turned' : 'list as made', Object.keys(k)[0] || 'quick', now, offs + ' offs'].join(', '));
+        await run(23); await soon(); if (JSON.stringify(shows()) !== '[false,false,false]') bad.push('at eleven ' + shows());
+      });
+    }
+    assert.strictEqual(bad.join('\n'), '');
+  } finally { registry.action = was; delete registry.lookAt; }
+});
