@@ -494,7 +494,7 @@ test('slideshow: all albums mixed, every photo once before any repeats, also aft
   assert.ok(!mem.photoSeen.includes('/big/'), 'a removed album is forgotten');
   // The hub restarts: pictures that didn't load still get their turn; one that never loads doesn't hold up the round.
   delete mem.photoSeen; pick = boot(); const ok = new Set();
-  for (let i = 0; i < 10; i++) pick.failed(pick(small));
+  for (let i = 0, gone = []; i < 10; i++) { const u = pick(small.filter((x) => !gone.includes(x))); gone.push(u); pick.failed(u); } // ten different ones: the same one four times is given up on
   for (let i = 0; i < 63; i++) { const u = pick(small); if (u === small[7]) pick.failed(u); else ok.add(u); }
   assert.strictEqual(ok.size, 59, 'all the good ones');
 });

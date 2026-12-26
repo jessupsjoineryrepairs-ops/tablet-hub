@@ -262,6 +262,8 @@ module.exports = {
       await klapRequest(dev, cmd);
       return;
     }
+    if (action !== 'brightness') clearTimeout(dev._fxCheck); // no looking again whether it plays the one before
+    const turn = action === 'brightness' ? dev._turn : (dev._turn = (dev._turn || 0) + 1);
     // How bright it was set, put back after an effect that went up and down with it.
     const own = dev.config.paintBri, tidy = () => { dev._painting = false; if (own != null) { dev.config.paintBri = null; if (ctx) ctx.save(); } };
     if (action === 'effect') {
@@ -280,7 +282,7 @@ module.exports = {
         dev._fxCheck = setTimeout(async () => {
           try {
             const i = await smart(dev, 'get_device_info'), le = i.lighting_effect || {};
-            if (dev.config.ran !== mine || !i.device_on || (le.enable && near(le.display_colors))) return;
+            if (dev._turn !== turn || dev.config.ran !== mine || !i.device_on || (le.enable && near(le.display_colors))) return;
             console.warn('[tapo] ' + dev.name + ' is not playing ' + value + ' (it says: ' + (le.enable ? le.name || le.id : 'no effect') + '), sending it again');
             await smart(dev, 'set_lighting_effect', body);
           } catch (e) { /* the next look at the strip says what it plays */ }
@@ -288,7 +290,7 @@ module.exports = {
       } else dev._fxCheck = setTimeout(async () => {
         try {
           const i = await smart(dev, 'get_device_info'), le = i.lighting_effect || {};
-          if (dev._fxKey !== key || !i.device_on || (le.enable && official.seen(le) === key)) return;
+          if (dev._turn !== turn || dev._fxKey !== key || !i.device_on || (le.enable && official.seen(le) === key)) return;
           console.warn('[tapo] ' + dev.name + ' is not playing ' + key + ' (it says: ' + (le.enable ? le.name || le.id : 'no effect') + '), sending it again');
           await smart(dev, 'set_lighting_effect', official.payload(key, bright));
         } catch (e) { /* the next look at the strip says what it plays */ }
