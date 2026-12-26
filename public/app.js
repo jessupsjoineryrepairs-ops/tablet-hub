@@ -3429,7 +3429,7 @@
   function maybeWho(c) { return c.clue ? '. ' + c.clue.text : (c.maybe || []).length ? '. ' + (c.maybe.length === 1 ? 'Probably ' : 'Maybe ') + c.maybe.join(' or ') + ' with a new address' : ''; }
   // Phones, tablets and computers somebody gave a name, that c could be: a phone gets a new Wi-Fi address now and then. The ones that are away first.
   function couldBe(c) {
-    return netClients().filter(function (x) { return x.mac !== c.mac && (x.renamed || x.nickname) && /^(phone|tablet|computer)$/.test(x.type); })
+    return netClients().filter(function (x) { return x.mac !== c.mac && (x.renamed || x.nickname) && !(x.fixed && !isBlocked(x)) && /^(phone|tablet|computer)$/.test(x.type); })
       .sort(function (a, b) { return a.connected - b.connected || isBlocked(a) - isBlocked(b) || (a.type === 'phone' ? 0 : 1) - (b.type === 'phone' ? 0 : 1) || a.name.localeCompare(b.name); });
   }
   function whoFor(c) { // the names to tap on its card: the likely ones, or else the phones with a name that are away

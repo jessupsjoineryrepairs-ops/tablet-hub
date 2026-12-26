@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path');
 process.env.HUB_EERO_GONE_MS = '1'; process.env.HUB_EERO_SLOW_MS = '20'; process.env.HUB_EERO_LEFT_MS = '0'; process.env.HUB_EERO_LAG_MS = '0'; process.env.HUB_EERO_OPEN_UNTIL = String(Date.now() + 3600000);
 process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-eero-')); process.env.HUB_EERO_SAME = [3, 8].map((n) => require('crypto').createHash('sha256').update('hub ' + (n > 3 ? '00' : 'aa') + ':00:00:00:00:0' + n).digest('hex').slice(0, 8)).join('-');
-process.env.HUB_EERO_ME = '0'; process.env.HUB_EERO_HOPS = ''; process.env.HUB_EERO_OFF_AT = String(Date.now() + 86400000); process.env.HUB_EERO_ITS = ''; process.env.HUB_EERO_KID = require('crypto').createHash('sha256').update('hub mias').digest('hex').slice(0, 8); process.env.HUB_EERO_NINTENDO = String(Date.now() + 3600000);
+process.env.HUB_EERO_ME = '0'; process.env.HUB_EERO_OFF_AT = String(Date.now() + 86400000); process.env.HUB_EERO_ITS = ''; process.env.HUB_EERO_KID = require('crypto').createHash('sha256').update('hub mias').digest('hex').slice(0, 8); process.env.HUB_EERO_NINTENDO = String(Date.now() + 3600000);
 const net = require('../core/net'), store = require('../core/store'), mdns = require('../discovery/mdns');
 const N = '/2.2/networks/7', mac = (n) => (n > 3 ? '00' : 'aa') + ':00:00:00:00:0' + n, wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -753,22 +753,30 @@ test('the tablet the hub runs on is never blocked: not by itself, and not with t
   }); } finally { process.env.HUB_EERO_ME = '0'; os.networkInterfaces = os0; cloud.profile.devices = cloud.profile.devices.filter((d) => d.mac !== mac(7)); delete e.always; }
 });
 
-test('a phone that takes a new Wi-Fi address several times a day: never a card, also while eero still shows it at the one before; a visitor is still asked about', async () => {
-  const t = Date.now(), M = 60000, days = [1, 2, 3, 4, 5].map((n) => Math.floor(t / 86400000) - n);
-  const at = (n) => (n > 5 ? '02' + mac(n).slice(2) : mac(n)), phone = (n, o) => Object.assign({ n, mac: at(n), hostname: 'iPhone', manufacturer: 'Apple, Inc.', device_type: 'phone', ip: '10.9.9.' + n, connected: true, last_active: new Date().toISOString() }, o);
+test('a phone that takes a new Wi-Fi address several times a day gets no card; one that is known to be on "Fixed" is never taken for a new one; a visitor is asked about', async () => {
+  const t = Date.now(), M = 60000, days = [1, 2, 3, 4, 5].map((n) => Math.floor(t / 86400000) - n), at = (n) => (n > 5 ? '02' + mac(n).slice(2) : mac(n)), row = (n) => bridge().state.clients.find((c) => c.mac === at(n));
+  const phone = (n, o) => Object.assign({ n, mac: at(n), hostname: 'iPhone', manufacturer: 'Apple, Inc.', device_type: 'phone', ip: '10.9.9.' + n, connected: true, last_active: new Date().toISOString() }, o);
   const start = (min, on, often) => [(g) => { g.known[mac(3)] = g.known[mac(4)] = 1; e.days = { [mac(1)]: days, [mac(4)]: days }; e.onWifi = { [mac(1)]: 1, [mac(2)]: 1, [mac(3)]: 1 }; if (often) { e.moved = { a: mac(4), b: mac(4), c: mac(4) }; e.movedAt = { a: t - 3600000, b: t - 7200000, c: t - 9000000 }; } },
     (c) => { c.extra = [phone(4, { nickname: 'Berts Phone', connected: !!on, last_active: new Date(t - min * M).toISOString() })]; }];
-  const cards = [], row = (n) => bridge().state.clients.find((c) => c.mac === at(n)); const run = async (h, n) => { cloud.extra.push(phone(n)); for (let i = 0; i < 14; i++) { if (i === 6 && e.guard.held[at(n)]) e.guard.held[at(n)] -= 70000; /* a minute on */ await look(); const c = row(n); if (c && c.isNew && !c.soon) cards.push(n); await wait(40); } const c = row(n) || {}; return [!!c.isNew, !!(c.paused || c.listed), cards.splice(0).length > 0]; };
-  process.env.HUB_EERO_HOPS = require('crypto').createHash('sha256').update('hub berts').digest('hex').slice(0, 8);
+  const run = async (h, n) => { let card = false; cloud.extra.push(phone(n)); for (let i = 0; i < 14; i++) { if (i === 6 && e.guard.held[at(n)]) e.guard.held[at(n)] -= 70000; /* a minute on */ await look(); const c = row(n); if (c && c.isNew && !c.soon) card = true; await wait(40); } const c = row(n) || {}; return [!!c.isNew, !!(c.paused || c.listed), card]; };
   try {
-    await house(...start(300), async (h) => {
+    await house(...start(300, false, true), async (h) => {
       process.env.HUB_EERO_LAG_MS = '720000'; // as it is at home
       assert.deepStrictEqual(await run(h, 6), [false, false, false], 'away for hours, back at a new address');
       cloud.extra = cloud.extra.map((x) => (x.n === 6 ? Object.assign(x, { last_active: new Date(t - 5 * M).toISOString() }) : x)); assert.deepStrictEqual(await run(h, 7), [false, false, false], 'and at another one, with the last one still in eero\'s list');
-      await h.start(...start(9, true)); assert.deepStrictEqual(await run(h, 6), [false, false, false], 'eero still shows it at its own address');
-      await reg.action('eero-account', 'pauseClient', { mac: mac(4), paused: true }); await look(); await h.start(...start(300)); await reg.action('eero-account', 'pauseClient', { mac: mac(4), paused: true }); const r = await run(h, 6); assert.deepStrictEqual([r[1], r[2]], [true, false], 'blocked is blocked, at any address');
-      process.env.HUB_EERO_HOPS = ''; await h.start(...start(300)); assert.deepStrictEqual(await run(h, 6), [true, true, true], 'any other phone that is out: this may be a visitor');
-      await h.start(...start(300, false, true)); assert.deepStrictEqual(await run(h, 6), [false, false, false], 'one that did it three times this week is known by that');
+      await h.start(...start(9, true, true)); assert.deepStrictEqual(await run(h, 6), [false, false, false], 'eero still shows it at its own address');
+      await h.start(...start(300, false, true)); await reg.action('eero-account', 'pauseClient', { mac: mac(4), paused: true }); let r = await run(h, 6); assert.deepStrictEqual([r[1], r[2]], [true, false], 'blocked is blocked, at any address');
+      await h.start(...start(300)); assert.deepStrictEqual(await run(h, 6), [true, true, true], 'any other phone that is out: this may be a visitor');
+      // On "Fixed": another phone that turns up while it's out, or just as it leaves, isn't that one, and the hub doesn't say so either.
+      process.env.HUB_EERO_ITS = require('crypto').createHash('sha256').update('hub ' + mac(4)).digest('hex').slice(0, 8);
+      for (const min of [300, 0]) { await h.start(...start(min)); assert.deepStrictEqual(await run(h, 6), [true, true, true]); assert.ok(!/Bert/.test(JSON.stringify(row(6).clue || '')) && row(4).fixed && row(4).name === 'Berts Phone'); }
+      await assert.rejects(reg.action('eero-account', 'samePhone', { mac: at(6), was: mac(4) }), /fixed Wi-Fi address/);
+      // Blocked, and then somebody changes that setting: the new address is blocked as well.
+      await h.start(...start(300)); await reg.action('eero-account', 'pauseClient', { mac: mac(4), paused: true }); r = await run(h, 6); assert.deepStrictEqual([r[1], r[2]], [true, false]);
+      // Its name had gone to another phone, and both are here: it gets it back.
+      await h.start((g) => { start(0)[0](g); g.known[at(6)] = 1; e.moved = { [mac(4)]: at(6) }; e.movedAt = { [mac(4)]: t - 3600000 }; e.names = { [at(6)]: 'Berts Phone' }; }, (c) => { c.extra = [phone(4), phone(6, { nickname: 'Berts Phone' })]; });
+      process.env.HUB_EERO_LAG_MS = '0'; for (let i = 0; i < 12 && (row(4) || {}).name !== 'Berts Phone'; i++) { for (const x of cloud.extra) x.last_active = new Date(Date.now() + 1000).toISOString(); await wait(50); await look(); }
+      assert.deepStrictEqual([row(4).name, row(6).name, row(6).isNew, e.moved], ['Berts Phone', 'iPhone', false, {}]);
     });
-  } finally { process.env.HUB_EERO_HOPS = ''; }
+  } finally { process.env.HUB_EERO_ITS = ''; }
 });
