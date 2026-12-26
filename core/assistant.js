@@ -617,6 +617,8 @@ class Assistant {
       case 'do_later': {
         if (!this.timers) throw new Error('Timers aren\'t available');
         let step, said;
+        // "Block the kids", sent along as "power: true" or without saying blocked at all: the words count, so nobody is asked for a PIN and nothing is planned the wrong way round.
+        if (typeof input.blocked !== 'boolean') { const w = require('./planned').wants(input.label); if (w) input.blocked = w === 'off'; }
         if (input.wifi_mac && reg.get(input.wifi_mac)) { input.device_id = input.wifi_mac; delete input.wifi_mac; } // (a group's id in the wrong place)
         if (input.wifi_mac) {
           const br = reg.get('eero-account');

@@ -280,6 +280,13 @@ async function handle(client, assistant, voice) {
         const q = film && film.kind === 'app' ? input.query : M.fullQuery(input.query, afterName(heard) || heard);
         if (q !== input.query) { log('"' + input.query + '" was short for "' + q + '"'); input.query = q; }
       }
+      // "Block the kids in 20 minutes": whatever she makes of it, a timer that only rings or a plan the wrong way round, they are blocked then.
+      if (/^(?:set_timer|do_later)$/.test(fc.name) && assistant.registry && assistant.registry.list) {
+        for (let i = 0; i < 8 && !heard; i++) await new Promise((r) => setTimeout(r, 50));
+        const P = require('./planned'), words = afterName(heard) || heard, plan = P.meant(assistant.registry, words), dev = input.device_id && assistant.registry.get(input.device_id);
+        if (plan && !/ (?:and|then) /i.test(words) && (fc.name === 'set_timer' || (dev && dev.kind === 'internet'))) { input.label = 'Block ' + assistant.registry.get(plan.steps[0].deviceId).name; if (fc.name === 'do_later') input.blocked = true; }
+      }
+      if (fc.name === 'block_wifi_device' && typeof input.blocked !== 'boolean') input.blocked = require('./planned').wants(afterName(heard) || heard) !== 'on';
       const reason = assistant._needsConfirm(fc.name, input);
       if (reason) {
         const k = fc.name + JSON.stringify(input);
