@@ -426,6 +426,22 @@ function twoOf(c, o, since) {
 }
 // Looked at again each time while it waits to be allowed. Two at once are two phones, but just after a change eero still shows the old one for some minutes.
 const failed = new Map(), isIt = new Map(), soon = new Set(); // isIt: a new one -> { it: the phone of the house that it is, sure }; soon: known in a moment, so glance asks for another look
+// Which of them it is: the one that went off just as this one came, when the others had been off for hours by then. Only among those that are in the same group and just as blocked: is it
+// another one after all, it has the wrong name for a while, but never internet that it shouldn't have. (Put right by twoAfterAll, or "No, it isn't" in its window.)
+function justLeft(l, w) {
+  const same = (c) => groupsOf(c).map((g) => g.id).sort().join() + shutNow(c), seen = (c) => +new Date(c.lastSeen || 0), [a, b] = l.slice().sort((x, y) => seen(y) - seen(x));
+  if (!b || w.old || w.weak || !groupsOf(a).length || l.some((c) => c.connected || !seen(c) || same(c) !== same(a)) || seen(a) - seen(b) < 3 * 3600000) return null;
+  return seen(a) > w.at - 15 * 60000 && seen(a) < w.at + 3 * 60000 ? a : null;
+}
+// Asked for on 26 December 2026, once: one of two was turned off on purpose at this time, to see which is which. It is the one that had been away longest at its own address. Did the one that
+// isn't clear go off then, it is that one, and otherwise it is the other. -> the one it is, null (doesn't say), or 0: too soon.
+const OFF_AT = Number(process.env.HUB_EERO_OFF_AT || Date.UTC(2026, 11, 26, 2, 14)), OFF_MS = 20 * 60000;
+function turnedOff(l, w, m, me) {
+  const t = Date.now(), seen = (c) => +new Date(c.lastSeen || 0), [a, b] = l.slice().sort((x, y) => seen(y) - seen(x)); if (l.length !== 2 || w.at > OFF_AT || t < OFF_AT - 5 * 60000 || t > OFF_AT + 2 * DAY) return null;
+  if (l.some((c) => c.connected || !seen(c)) || seen(b) > OFF_AT - 3 * 3600000) return null;
+  const log = (eeroData().log || []).filter((x) => x.mac === m && x.at > OFF_AT - 5 * 60000), off = log.some((x) => !x.on && x.at < OFF_AT + OFF_MS); if (off) return b;
+  return t < OFF_AT + OFF_MS ? 0 : me.connected ? a : null;
+}
 // One of ours, but not clear which one: guard.with = { address: { of: the ones it can be, n: how many that were at first, at: since when, old: it was let in before, name: what it was
 // called then, weak: little is known } }. It's blocked and let back together with them (along), without a card. Who turns up at their own address drops out, and the one that is left is it. Nobody
 // left: somebody new after all, so now it is asked about.
@@ -440,6 +456,7 @@ function withThem(rows, guard) {
     if (called && called !== w.name) { // given a name since then: one of these, or somebody else (believed once none of these is blocked: a name is no way round a block)
       const o = l.find((x) => bearer(x.name, x.type) && bearer(x.name, x.type) === bearer(called, me.type)); if (o && (shutNow(o) || !l.some(shutNow))) { l = [o]; named = true; } else if (!l.some(shutNow)) { delete all[m]; continue; }
     }
+    const told = turnedOff(l, w, m, me), just = told === null ? justLeft(l, w) : told; if (just && (told || me.connected || me.listed)) { isIt.set(m, { it: just, sure: false }); w.of = l.map((o) => o.mac); continue; }
     w.of = l.map((o) => o.mac);
     if (!l.length) { // (let in by somebody before: then it stays so, and it isn't any of these)
       delete all[m]; if (w.old) guard.met = Object.assign(guard.met || {}, { [m]: Object.assign((guard.met || {})[m] || {}, a) }); else if (me.connected && !nobody.has(m)) { hold(guard, m); me.isNew = true; anew.push(m); } else delete guard.known[m]; continue;
@@ -508,6 +525,7 @@ function clues(dev, guard, clients, own) {
     c.soon = here < lagMs() && ((!!v.it && isIt.has(c.mac)) || !!v.wait || !!nobody.has(c.mac)); // no card for it: done in a moment, or it has left already
     c.clue = clueFor(rows, me, since, again, c.maybe, a, set && Object.assign({ one }, set), or, v.first);
   }
+  for (const c of dev.state.clients) if (all[c.mac]) c.withMacs = all[c.mac].of.slice();
   for (const c of dev.state.clients) if (all[c.mac]) c.with = all[c.mac].of.map((m) => (rowOf(rows, m) || {}).name).filter(Boolean);
   return { off, on };
 }

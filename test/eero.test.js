@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('fs'), os = require('os'), path = require('path');
 process.env.HUB_EERO_GONE_MS = '1'; process.env.HUB_EERO_SLOW_MS = '20'; process.env.HUB_EERO_LEFT_MS = '0'; process.env.HUB_EERO_LAG_MS = '0'; process.env.HUB_EERO_OPEN_UNTIL = String(Date.now() + 3600000);
 process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-eero-')); process.env.HUB_EERO_SAME = [3, 8].map((n) => require('crypto').createHash('sha256').update('hub ' + (n > 3 ? '00' : 'aa') + ':00:00:00:00:0' + n).digest('hex').slice(0, 8)).join('-');
-process.env.HUB_EERO_KID = require('crypto').createHash('sha256').update('hub mias').digest('hex').slice(0, 8); process.env.HUB_EERO_NINTENDO = String(Date.now() + 3600000);
+process.env.HUB_EERO_OFF_AT = String(Date.now() + 86400000); process.env.HUB_EERO_KID = require('crypto').createHash('sha256').update('hub mias').digest('hex').slice(0, 8); process.env.HUB_EERO_NINTENDO = String(Date.now() + 3600000);
 const net = require('../core/net'), store = require('../core/store'), mdns = require('../discovery/mdns');
 const N = '/2.2/networks/7', mac = (n) => (n > 3 ? '00' : 'aa') + ':00:00:00:00:0' + n, wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -664,4 +664,30 @@ test('a visitor\'s name on an address that is never here together with a blocked
     h.skip(3 * 3600000); await h.tick(1); await h.until(() => h.row(3).name === 'Leos Phone'); assert.deepStrictEqual([h.row(3).name, h.kids().includes(mac(3)), (e.auto[mac(3)] || {}).before], ['Leos Phone', true, 'Sams phone']);
     await h.power(true); await reg.action('eero-account', 'notSame', { mac: mac(3) }); await h.tick(2); assert.deepStrictEqual([h.row(3).name, ...h.got(3), h.kids().includes(mac(3)), h.row(8).name], ['Sams phone', false, false, false, false, 'Leos Phone']);
   });
+});
+
+test('two of a group are blocked and one of them comes back at a new address: the one that left just then, and otherwise it can be told which', async () => {
+  process.env.HUB_EERO_LAG_MS = '720000'; const now = Date.now; let on = 7200000; Date.now = () => now() + on;
+  const come = (first, second) => (c) => { const ago = (min) => new Date(Date.now() - min * 60000).toISOString(); c.left = [3]; c.gone = [1]; c.nick = { 1: 'Leos Phone' }; c.seen = { 1: ago(first) }; c.says = { '10.9.9.3': 'iPhone' }; c.extra = [{ n: 8, hostname: 'iPhone', manufacturer: 'Apple, Inc.', device_type: 'phone', ip: '10.9.9.8', connected: false, nickname: 'Mias Phone', last_active: ago(second) }]; };
+  try {
+    await house(() => { e.groups[0].macs = [mac(1), mac(8)]; }, come(1, 1500), async (h) => {
+      const looks = async (n) => { for (let i = 0; i < n; i++) { on += 26000; await look(); await wait(10); } }, both = () => { e.groups[0].macs = [mac(1), mac(8)]; };
+      await reg.action(kids().id, 'power', false); cloud.left = []; await looks(4); await h.until(() => !(h.row(3) || {}).with); await looks(1);
+      assert.deepStrictEqual([h.row(3).name, h.row(3).isNew, h.row(1), h.row(8).name, h.kids().includes(mac(3)), !!(h.row(3).listed || h.row(3).paused)], ['Leos Phone', false, undefined, 'Mias Phone', true, true], 'the other one has been away since yesterday; still blocked');
+      for (const [why, a, b] of [['both left just then', 1, 2], ['neither did', 300, 1500], ['the other one an hour before', 1, 61]]) {
+        await h.start(both, come(a, b)); await reg.action(kids().id, 'power', false); cloud.left = []; await looks(5);
+        assert.deepStrictEqual([(h.row(3).with || []).slice().sort(), (h.row(3).withMacs || []).slice().sort(), h.row(3).listed], [['Leos Phone', 'Mias Phone'], [mac(1), mac(8)].sort(), true], why);
+      }
+      // One of them was turned off on purpose, once: did this one go off, it is that one (away longest at its own address), and else the other.
+      for (const off of [true, false]) {
+        const at = Number(process.env.HUB_EERO_OFF_AT);
+        on = at - 60000 - now(); await h.start((g) => { both(); g.known[mac(3)] = 1; g.with = { [mac(3)]: { of: [mac(1), mac(8)], n: 2, at: at - 3600000, old: 1 } }; }, (c) => { come(300, 1500)(c); c.left = []; }); await looks(2); assert.strictEqual((h.row(3).with || []).length, 2, 'too soon');
+        if (off) cloud.gone = [1, 3]; await looks(12); if (off) await h.until(() => !(h.row(3) || {}).with); else { assert.strictEqual((h.row(3).with || []).length, 2, 'still too soon'); on += 20 * 60000; await looks(2); await h.until(() => !(h.row(3) || {}).with); }
+        await looks(1); assert.deepStrictEqual([h.row(3).name, h.row(3).with, !!h.row(off ? 8 : 1), h.row(off ? 1 : 8).name, h.kids().includes(mac(3))], off ? ['Mias Phone', undefined, false, 'Leos Phone', true] : ['Leos Phone', undefined, false, 'Mias Phone', true]);
+      }
+      await h.start(both, come(1, 2)); await reg.action(kids().id, 'power', false); cloud.left = []; await looks(5);
+      await reg.action(kids().id, 'power', true); await look(); await reg.action('eero-account', 'samePhone', { mac: mac(3), was: mac(8) }); await look();
+      assert.deepStrictEqual([h.row(3).name, h.row(3).with, h.row(8), h.row(1).name, h.kids().includes(mac(3))], ['Mias Phone', undefined, undefined, 'Leos Phone', true], 'told which one');
+    });
+  } finally { Date.now = now; }
 });
