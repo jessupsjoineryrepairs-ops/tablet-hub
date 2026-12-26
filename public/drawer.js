@@ -3,10 +3,10 @@
 // Other parts of the hub can add or replace tiles with window.HubApps.register(id, { title, icon, open }).
 (function () {
   'use strict';
-  var HOME_DEFAULT_URL = { youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', gemini: 'https://gemini.google.com', google: 'https://www.google.com', metservice: 'https://www.metservice.com', netflix: 'https://www.netflix.com', maps: 'https://www.google.com/maps' };
-  var PACKAGES = { youtube: 'com.google.android.youtube', spotify: 'com.spotify.music', gemini: 'com.google.android.apps.bard', google: 'com.google.android.googlequicksearchbox', netflix: 'com.netflix.mediaclient', maps: 'com.google.android.apps.mapslite', metservice: 'com.metservice.kryten', family: 'com.google.android.apps.maps' }; // Maps Go (light) first; the hub tries full Maps if that's what is installed
+  var HOME_DEFAULT_URL = { youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', gemini: 'https://gemini.google.com', google: 'https://www.google.com', metservice: 'https://www.metservice.com', netflix: 'https://www.netflix.com', maps: 'https://www.google.com/maps', bikes: 'https://www.google.com/android/find' };
+  var PACKAGES = { youtube: 'com.google.android.youtube', spotify: 'com.spotify.music', gemini: 'com.google.android.apps.bard', google: 'com.google.android.googlequicksearchbox', netflix: 'com.netflix.mediaclient', maps: 'com.google.android.apps.mapslite', metservice: 'com.metservice.kryten', family: 'com.google.android.apps.maps', bikes: 'com.google.android.apps.adm' }; // Maps Go (light) first; the hub tries full Maps if that's what is installed
   var registry = {};
-  var order = ['family', 'youtube', 'spotify', 'gemini', 'google', 'maps', 'metservice', 'netflix', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
+  var order = ['family', 'bikes', 'youtube', 'spotify', 'gemini', 'google', 'maps', 'metservice', 'netflix', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
   var BUILTIN = {
     // Tiles stay inside the hub where they can: YouTube and Music open the hub's own pages, Google and Maps open inside the
     // hub when Google allows it. Netflix (and anything a site won't let be shown in a page) opens the real Android app.
@@ -18,6 +18,7 @@
     metservice: { site: 'metservice', title: 'MetService', icon: '☁', color: '#0072bc', open: function () { launch('metservice'); } },
     netflix: { site: 'netflix', title: 'Netflix', icon: 'N', color: '#e50914', open: function () { launch('netflix'); } },
     family: { title: 'Family', icon: '📍', color: '#1a9e6b', open: function () { familyMap(); } },
+    bikes: { title: 'Kids\' bikes', app: 'Find Hub', icon: '🚲', color: '#d7ecff', open: function () { bikeTags(); } },
     calc: { title: 'Calculator', icon: '＝', color: '#546e7a', open: function () { app('Calculator', calcHtml(), calcInit); } },
     timer: { title: 'Timer', icon: '⏱', color: '#6d5ef0', open: function () { app('Timer', timerHtml(), timerInit); } },
     notes: { title: 'Notes', icon: '✎', color: '#fbc02d', open: function () { app('Notes', notesHtml(), notesInit); } },
@@ -77,6 +78,19 @@
       '<li>If the phone asks, allow location <b>Always</b> (iPhone) or <b>All the time</b> (Android).</li><li>Here: tap <b>Open the map</b>. In Google Maps, tap the picture at the top right (sign in there if it asks), then <b>Location sharing</b>.</li></ol>' +
       '<p class="sub">A phone that uses the same Google account as this tablet doesn\'t show up here: that would be sharing with itself. Anyone using this screen can see the map.</p><div class="offer-btns"><button class="btn primary big" id="famGo">Open the map</button></div></div>', function (body) {
       body.querySelector('#famGo').onclick = function () { try { localStorage.setItem('hubFamily', '1'); } catch (e) {} closeApp(); go(); };
+    });
+  }
+  // The tags on the bikes and scooters: only Google's own Find Hub app can show where they are, so this opens it. The first time it says what to set up.
+  function bikeTags() {
+    close();
+    var go = function () { if (android && !onTablet()) window.top.location.href = intentUrl('bikes'); else nativeLaunch('bikes'); };
+    var seen = false; try { seen = localStorage.getItem('hubBikes') === '1'; } catch (e) {}
+    if (seen) return go();
+    app('Kids\' bikes', '<div class="app-center offer"><h2>See where the bikes are</h2><p>Google\'s <b>Find Hub</b> app shows every tag by name. This button opens it.</p>' +
+      '<ol><li>Tap <b>Open Find Hub</b>. If it isn\'t here yet, tap <b>Install</b> first.</li><li>Hold the new tag close to this screen and follow the steps to add it.</li><li>Give it a name, like the bike it is on.</li>' +
+      '<li>In Find Hub\'s settings, find the option for offline devices and choose <b>With network in all areas</b>.</li></ol>' +
+      '<p class="sub">It shows where a tag was last seen, not where it is this second. Anyone using this screen can see it.</p><div class="offer-btns"><button class="btn primary big" id="bikeGo">Open Find Hub</button></div></div>', function (body) {
+      body.querySelector('#bikeGo').onclick = function () { try { localStorage.setItem('hubBikes', '1'); } catch (e) {} closeApp(); go(); };
     });
   }
   // Still looking at the hub a moment later: the full Maps app isn't there, or Android is holding on to this screen.
@@ -143,6 +157,7 @@
   var LINKS = { maps: 'www.google.com/maps', youtube: 'www.youtube.com', spotify: 'open.spotify.com', gemini: 'gemini.google.com', netflix: 'www.netflix.com', google: 'www.google.com', metservice: 'www.metservice.com', family: 'www.google.com/maps' };
   function intentUrl(id) {
     var pkg = PACKAGES[id];
+    if (!LINKS[id]) return 'intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=' + pkg + ';S.browser_fallback_url=' + encodeURIComponent(PLAY(pkg)) + ';end'; // no web address of its own: just the app
     return 'intent://' + LINKS[id] + '#Intent;scheme=https;package=' + pkg + ';S.browser_fallback_url=' + encodeURIComponent(PLAY(pkg)) + ';end';
   }
   // Tiles whose website allows it open inside the hub, with a Back button to Home; the rest start the real app.
@@ -190,7 +205,7 @@
   }
   // Not installed: its Play Store page, opened by the hub itself. (A page opened from here, after asking the hub, counts as a pop-up and Chrome blocks it.)
   function toStore(id, pkg) {
-    var name = BUILTIN[id] ? BUILTIN[id].title : 'That app', link = 'intent://details?id=' + pkg + '#Intent;scheme=market;package=com.android.vending;end', say = function () { if (window.HubUI) window.HubUI.toast(name + ' isn\'t on this tablet yet. Tap Install in the Play Store.'); };
+    var name = BUILTIN[id] ? BUILTIN[id].app || BUILTIN[id].title : 'That app', link = 'intent://details?id=' + pkg + '#Intent;scheme=market;package=com.android.vending;end', say = function () { if (window.HubUI) window.HubUI.toast(name + ' isn\'t on this tablet yet. Tap Install in the Play Store.'); };
     fetch('/api/app/launch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id, store: true }) }).then(function (r) { return r.json(); })
       .then(function (j) { if (!j.ok) throw new Error('no'); say(); sureItOpened(id, link); }).catch(function () { window.top.location.href = link; });
   }
@@ -198,7 +213,7 @@
   function sureItOpened(id, link) {
     setTimeout(function () {
       if (document.hidden || !window.top.document.hasFocus() || view.className !== 'app-view hidden') return;
-      var name = BUILTIN[id] ? BUILTIN[id].title : 'the app';
+      var name = BUILTIN[id] ? BUILTIN[id].app || BUILTIN[id].title : 'the app';
       app(name, '<div class="app-center offer"><h2>Open ' + esc(name) + '</h2><p>Android didn\'t let the hub open it by itself.</p><div class="offer-btns"><button class="btn primary big" id="openIt">Open ' + esc(name) + '</button></div></div>', function (body) {
         body.querySelector('#openIt').onclick = function () { closeApp(); window.top.location.href = link; };
       });
