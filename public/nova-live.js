@@ -11,6 +11,9 @@
 
   function ok() { return !!(window.WebSocket && (window.AudioContext || window.webkitAudioContext)) && Date.now() - failedAt > coolMs; }
   function playing() { return out && nextAt > out.currentTime + 0.05; }
+  // Her last word still rings in the room (and a Bluetooth speaker is behind) when the sound has been handed over: until then, what the microphone hears is her.
+  var TAIL = 0.45;
+  function ringing() { return !!out && nextAt > 0 && out.currentTime < nextAt + TAIL + Math.min(0.6, out.outputLatency || 0); }
 
   var loud = 1; // her own volume, 0 to 1 (the speaker button at the top)
   function stopPlayback() {
@@ -98,7 +101,7 @@
     if (!ws) return;
     var pk = 0, i;
     for (i = 0; i < f32.length; i++) { var a = f32[i] < 0 ? -f32[i] : f32[i]; if (a > pk) pk = a; }
-    var hers = playing();
+    var hers = ringing();
     if (!early && !hers) { // her own voice must not change how much yours is lifted
       peak = Math.max(pk, peak * 0.97);
       var target = Math.min(8, Math.max(1, 0.3 / Math.max(peak, 0.01)));

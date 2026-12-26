@@ -536,3 +536,36 @@ test('woken by mistake, she does not introduce herself; asked who she is, she do
   }
   g.close(); srv.close();
 });
+
+test('she never talks to fill a silence, to herself or to another assistant, and the conversation ends', async () => {
+  delete require.cache[require.resolve('../core/novalive')]; const N = require('../core/novalive');
+  for (const t of ['So I\u2019m listening.', 'I am right here whenever you\u2019re ready.', 'Continue to be present.', 'Standing by for your instructions.', 'I am indeed. Glad we\u2019re on the same page.', 'Glad we\u2019re on the same page.', 'Just let me know when you\u2019re ready. And I\u2019ll be here waiting.', 'Still right here, ready.', 'And ready when you are.']) assert.ok(N.idling(t, 'hm'), t);
+  for (const t of ['I\u2019ll remind you when you\u2019re home.', 'I\u2019m here. The lounge lights are off.', 'Do you want me to unlock the door? Just say yes.', 'I\u2019m still waiting for the washing machine to finish.', 'Your timer is ready.', 'Dinner is ready at six.', 'Done, lounge lights are off.', 'Okay.', 'The TV is on standby.']) assert.ok(!N.idling(t, 'hm'), t);
+  assert.ok(!N.idling('Yes, I\u2019m here.', 'Hey Nova, are you there?'));
+  assert.ok(N.echoOf('the lounge lights are off now', 'Done, the lounge lights are off now.') && !N.echoOf('turn the kitchen lights on', 'Done, the lounge lights are off now.') && !N.echoOf('yes', 'Yes or no?'));
+  require('../core/store').load().assistant = { geminiKey: 'K', liveModel: 'gemini-idle-live' };
+  const g = new WebSocket.Server({ port: 0 }), wait = (ms) => new Promise((r) => setTimeout(r, ms)); let turns = [];
+  g.on('connection', (s) => { let i = 0; s.on('message', async (d) => {
+    const m = JSON.parse(String(d)); if (m.setup) return s.send(JSON.stringify({ setupComplete: {} })); const t = turns[i++]; if (!t) return;
+    const out = (o) => s.send(JSON.stringify({ serverContent: o })), sound = { modelTurn: { parts: [{ inlineData: { data: Buffer.alloc(8, 2).toString('base64') } }] } };
+    out({ inputTranscription: { text: t[0] } }); out(sound); await wait(20); out({ outputTranscription: { text: t[1] } }); out(sound); out({ turnComplete: true });
+  }); });
+  process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port;
+  const srv = http.createServer(); N.attach(srv, { _tools: () => [], snapshot: () => 'SNAP', _needsConfirm: () => null, _runTool: async () => ({}) }, null); await new Promise((r) => srv.listen(0, r));
+  const real = ['Hey Nova, how warm is it?', 'It is 21 degrees outside.'];
+  for (const [list, sounds, ended] of [
+    [[real, ['ready when you are', 'Standing by for your instructions.'], ['great, just tell me', 'I am right here whenever you\u2019re ready.']], [2, 2, 2], true], // another assistant in the room
+    [[real, ['it is 21 degrees outside', 'Yes, lovely and warm today.'], ['and tomorrow', 'Tomorrow will be 19.']], [2, 2, 4], false], // her own voice, and then a person
+    [[real, ['and tomorrow', 'I\u2019ll have a look. It will be 19.'], ['thanks', 'Okay.']], [2, 4, 6], false]]) {
+    turns = list; let n = 0, over = false; const got = [], c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live');
+    await new Promise((ok) => { c.on('open', () => c.send(Buffer.alloc(8, 1))); c.on('message', (d, bin) => { if (bin) return n++; const x = JSON.parse(String(d)); if (x.type === 'end') over = x.reason; if (x.type === 'turn') setTimeout(() => { got.push(n); if (got.length < list.length) c.send(Buffer.alloc(8, 1)); else setTimeout(ok, 500); }, 40); }); });
+    c.close(); assert.deepStrictEqual([got, !!over], [sounds, ended], JSON.stringify(list));
+  }
+  g.close(); srv.close();
+});
+
+test('the last of her own voice, still in the room as the sound ends, is not taken for you; you are, at once', () => {
+  const start = () => { const h = wall(0.05); h.live.begin({}); h.ws.readyState = 1; h.ws.onopen(); h.ws.onmessage({ data: JSON.stringify({ type: 'ready', model: 'm' }) }); h.ws.onmessage({ data: new Int16Array(12000).buffer }); for (let i = 0; i < 6; i++) h.block(0.008); h.sent.length = 0; return h; };
+  const a = start(); a.block(0.008); a.block(0.008); assert.strictEqual(a.live.playing(), false); assert.strictEqual(a.loud(), 0, 'her echo'); for (let i = 0; i < 6; i++) a.block(0.008); assert.ok(a.loud() > 0, 'half a second later everything counts again');
+  const b = start(); b.block(0.2); b.block(0.2); assert.ok(b.loud() >= 2, 'a person answering straight away: nothing of it is lost');
+});
