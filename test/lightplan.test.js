@@ -138,3 +138,44 @@ test('the Christmas glow that was deleted earlier: what it left on goes off, onc
   await X.leftOver(store, registry, A); assert.deepStrictEqual([did, devs.nano.state.on, devs.lamp.config.lastFx], [['strip power false'], true, null]);
   devs.strip.state = { on: true, effect: 'fx:noel' }; did.length = 0; await X.leftOver(store, registry, A); assert.deepStrictEqual(did, [], 'picked by hand afterwards: it stays');
 });
+
+// The evening it went wrong: one that ends earlier shares two of the three lights of the one that goes on until eleven.
+const evening = async (chill, other, first, fn) => {
+  for (const x of A.list().scenes.slice()) if (A.scene(x.id)) A.deleteScene(x.id); for (const x of A.list().schedules.slice()) A.deleteSchedule(x.id); await soon();
+  const all = [0, 1, 2, 3, 4, 5, 6], at = (h, m) => new Date(2026, 11, 26, h, m || 0, 5), old = Date.now, save = async (after, b) => { Date.now = () => +new Date(2026, 11, 20) + after; try { return (await P.save(registry, A, Object.assign({ days: all }, b), morning)).scene; } finally { Date.now = old; } };
+  devs.strip.state = { on: false }; devs.nano.state = { on: false }; devs.lamp.state = { on: false };
+  const mk = { chill: () => save(first === 'chill' ? 1000 : 9000, Object.assign({ name: 'Chill', lights: [{ id: 'strip', bright: 40, effect: 'tapo:tide' }, { id: 'nano', bright: 30, color: '#0000ff' }, { id: 'lamp' }], on: '18:00', off: '23:00' }, chill)), other: () => save(first === 'chill' ? 9000 : 1000, Object.assign({ name: 'Early', lights: [{ id: 'strip', bright: 90, effect: 'tapo:fire' }, { id: 'nano', bright: 90, color: '#ff0000' }], on: '18:00', off: '21:45' }, other)) };
+  const out = {}; for (const k of first === 'chill' ? ['chill', 'other'] : ['other', 'chill']) out[k] = await mk[k]();
+  const run = async (h, m) => { did.length = 0; Date.now = () => +at(h, m); try { A.tick(at(h, m)); await soon(); } finally { Date.now = old; } return did.slice(); };
+  await fn(run, out);
+};
+const shows = () => [devs.strip.state.on && devs.strip.state.effect, devs.nano.state.on && devs.nano.state.color, devs.lamp.state.on];
+test('one that ends earlier gives the lights back to the one that is still going, whichever was saved last', async () => {
+  for (const first of ['chill', 'other']) for (const starts of ['17:00', '18:00', '19:00']) await evening({}, { on: starts }, first, async (run) => {
+    await run(17); await run(18); await run(19); await run(21, 45); assert.deepStrictEqual(shows(), ['tapo:tide', '#0000ff', true], first + ' saved first, the other at ' + starts);
+    await run(23); assert.deepStrictEqual(shows(), [false, false, false]);
+  });
+});
+test('also one that is just for tonight, and one with a plain timer that switches lights off', async () => {
+  for (const first of ['chill', 'other']) await evening({ days: [] }, {}, first, async (run) => { await run(18); await run(21, 45); assert.deepStrictEqual(shows(), ['tapo:tide', '#0000ff', true], first); await run(23); assert.deepStrictEqual(shows(), [false, false, false]); });
+  await evening({}, { on: '', off: '' }, 'other', async (run) => { const old = A.saveSchedule({ name: 'Out', time: '21:00', days: [6], steps: [{ deviceId: 'strip', action: 'power', value: false }] }); old.armedAt = 5; await run(18); await run(21); assert.deepStrictEqual(shows(), ['tapo:tide', '#0000ff', true]); });
+});
+test('what somebody switched off stays off when the other one ends', async () => {
+  await evening({}, {}, 'chill', async (run) => { await run(18); devs.strip.state = { on: false }; await run(21, 45); assert.deepStrictEqual(shows(), [false, '#0000ff', true]); });
+  await evening({}, {}, 'chill', async (run, s) => { await run(18); const old = Date.now; Date.now = () => +new Date(2026, 11, 26, 20); try { await A.sceneOff(s.chill.id, 'dashboard'); await A.runScene(s.other.id, 'dashboard'); } finally { Date.now = old; } await run(21, 45); assert.deepStrictEqual(shows(), [false, false, false], 'the whole of it was switched off by hand'); });
+});
+test('a try that is over leaves a light alone that a schedule has switched on meanwhile', async () => {
+  const was = registry.action; registry.lookAt = {}; let n = 1; registry.action = (id, a, v) => { if (a !== 'brightness') registry.lookAt[id] = ++n; return was(id, a, v); };
+  try {
+    devs.strip.state = { on: false }; devs.nano.state = { on: false };
+    await P.tryOn(registry, A, [{ id: 'strip', color: '#00ff00' }, { id: 'nano', color: '#00ff00' }]); await registry.action('strip', 'effect', 'tapo:tide'); await P.end(registry);
+    assert.deepStrictEqual([devs.strip.state.on, devs.strip.state.effect, devs.nano.state.on], [true, 'tapo:tide', false]);
+  } finally { registry.action = was; delete registry.lookAt; }
+});
+test('a light that goes off early: the schedule says when, and what did it', async () => {
+  await evening({}, { on: '', off: '' }, 'other', async (run, s) => {
+    await run(18); A.wentOff('strip', 'a phone with the hub open', new Date(2026, 11, 26, 21, 40)); A.wentOff('nano', '', new Date(2026, 11, 26, 21, 41));
+    assert.deepStrictEqual(s.chill.early.map((x) => [x.name, x.by]), [['strip', 'a phone with the hub open'], ['nano', '']]);
+    await run(23); A.wentOff('lamp', '', new Date(2026, 11, 26, 23, 1)); assert.strictEqual(s.chill.early.length, 2, 'at its own time isn\'t early');
+  });
+});

@@ -297,6 +297,7 @@ registry.on('change', (dev) => {
   const db = store.load(), name = require('./core/bikes').find(dev.state && dev.state.clients); if (!name) return;
   db.settings.bikeName = name; store.save(); broadcast('settings', { settings: db.settings, rooms: db.rooms });
 });
+registry.on('lightOff', (id, by) => automation.wentOff(id, by));
 registry.on('change', (dev) => { broadcast('device', registry.publicView(dev)); const tv = registry.get(registry.twinOf(dev)); if (tv) broadcast('device', registry.publicView(tv)); if (dev.adapter === 'chromecast') for (const d of registry.list()) if (d !== dev && d !== tv && d.adapter === 'chromecast') broadcast('device', registry.publicView(d)); rules.deviceChanged(dev); });
 adapters.arlo.events.on('account', () => broadcast('accounts', accountsView()));
 rules.on('change', (l) => broadcast('rules', l));
@@ -1010,9 +1011,9 @@ const server = http.createServer(async (req, res) => {
         let sc = automation.list().scenes.find((x) => x.id === decodeURIComponent(m[1]));
         const off = m[2] === 'off' && sc ? automation.offScene(sc) : null;
         if (off) sc = off;
-        const netStep = sc && sc.actions.some((st) => security.stepLocked(registry.get(st.deviceId), st.action, st.value));
+        const by = require('./core/bywhom'), netStep = sc && sc.actions.some((st) => security.stepLocked(registry.get(st.deviceId), st.action, st.value));
         if (netStep && !security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true, why: 'internet' });
-        return send(res, 200, Object.assign(await (m[2] === 'off' ? automation.sceneOff(decodeURIComponent(m[1]), 'dashboard') : automation.runScene(decodeURIComponent(m[1]), 'dashboard')), { ok: true }));
+        return send(res, 200, Object.assign(await by.by(by.screen(req), () => (m[2] === 'off' ? automation.sceneOff(decodeURIComponent(m[1]), 'dashboard') : automation.runScene(decodeURIComponent(m[1]), 'dashboard'))), { ok: true }));
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
     // A schedule that switches someone's internet is part of the kids' internet setup: it needs the PIN to add,

@@ -234,7 +234,7 @@ class Registry extends EventEmitter {
     this.busy.add(dev.id);
     let done; this.running.set(dev.id, new Promise((r) => { done = r; }));
     const before = JSON.stringify([dev.state, dev.online, dev.needs, dev.error, dev.name]);
-    const oldDefault = dev.defaultName;
+    const oldDefault = dev.defaultName, lit = dev.kind === 'light' && dev.online && !!(dev.state || {}).on, toldAt = (this.lookAt || {})[dev.id];
     try {
       const children = await adapter.refresh(dev, this.ctx(dev));
       // Use the name set in the brand's own app, unless it was renamed here.
@@ -270,6 +270,7 @@ class Registry extends EventEmitter {
       dev._raw = dev.state.brightness;
       if (Date.now() < w.until && Math.abs(dev.state.brightness - w.value) > 3) dev.state = Object.assign({}, dev.state, { brightness: w.value });
     }
+    if (lit && dev.online && dev.state && dev.state.on === false && (this.lookAt || {})[dev.id] === toldAt) this.emit('lightOff', dev.id, ''); // not by the hub
     if (dev.online && !dev._noReply) this._remember(dev);
     for (const d of this.devices.values()) if (d.parentId === dev.id) this._remember(d);
     if (JSON.stringify([dev.state, dev.online, dev.needs, dev.error, dev.name]) !== before) {
@@ -375,6 +376,7 @@ class Registry extends EventEmitter {
         const again = this.fx.start(dev.id, dev.config.lastFx);
         if (again) again.catch(() => {}); // the light is on either way; the next colour tries again
       }
+      if (action === 'power' && !value && wasOn && dev.kind === 'light') this.emit('lightOff', dev.id, require('./bywhom').who() || 'the hub');
       if (action === 'power') (this.switchedAt = this.switchedAt || {})[id] = Date.now(); // (a schedule trying again gives way to whoever came after it)
       // Pairing can add child devices (e.g. Hue lights).
       if (result && Array.isArray(result.children)) for (const c of result.children) this.upsert(c);
