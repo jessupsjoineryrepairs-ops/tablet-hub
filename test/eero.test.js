@@ -202,6 +202,7 @@ test('"Leo\'s phone just left": the phone that did gets the name, also when it i
   assert.match((await say('Leos Phone', 'left')).done, /already/);
   assert.match((await say('Mums iPhone', 'leaving_soon')).done, /watching/); cloud.left = [2, 3]; await look(); assert.ok(e.whose); await look();
   assert.deepStrictEqual([cloud.nick[2], e.whose, bridge().state.whoseSaid.title], ['Mums iPhone', undefined, 'Mums iPhone']);
+  const said = e.whoseSaid; for (const old of [{ at: Date.now() - 2 * 86400000 }, { quiet: true }]) { e.whoseSaid = Object.assign({}, said, old); await look(); assert.strictEqual(bridge().state.whoseSaid, null, 'an old one is no news, also when the hub has just started'); } e.whoseSaid = said;
   cloud.nick = {}; e.names = {}; cloud.left = []; await look(); e.names = {}; await look();
   const r = await say('Mias Phone', 'arrived'); assert.strictEqual(r.phones.length, 2); assert.strictEqual(cloud.nick[2], undefined);
   await say('Mias Phone', 'arrived', mac(2)); assert.strictEqual(cloud.nick[2], 'Mias Phone'); await look(); assert.strictEqual(row(2).name, 'Mias Phone');

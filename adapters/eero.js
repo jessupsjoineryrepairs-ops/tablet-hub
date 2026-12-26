@@ -273,6 +273,8 @@ const stays1 = (c) => fixed(c) && !shutNow(c);
 const turns = (c) => { if (hops(c)) return true; const e = eeroData(), l = Object.keys(e.moved || {}).filter((m) => nowAs(m) === c.mac), at = Math.max(firstSeen(c.mac), ...l.map((m) => (e.movedAt || {})[m] || 0)), age = Date.now() - at; return age > 12 * DAY && (l.length > 0 || (at > 0 && age < 21 * DAY && c.type === 'phone' && isPrivate(c.mac))); };
 // Waits to be allowed from now on. then: who was blocked as it came. rang: somebody was at the door.
 const rangAt = (at) => { const r = (store.load().lastRing || {}).at || 0; return r > 0 && r > at - 30 * 60000 && r < at + 10 * 60000; };
+// What was found out about a phone is news for a few minutes. It stayed saved, and after every restart of the hub the screens showed it again (26 December 2026).
+const freshly = (w) => (w && !w.quiet && Date.now() - w.at < 5 * 60000 ? w : null);
 function hold(g, m) { g.held[m] = Date.now(); delete g.known[m]; (g.then = g.then || {})[m] = Object.keys(blockedNow()); }
 // A new one that doesn't say whose it is ("iPhone", or nothing). Mostly it is one of ours that has changed its Wi-Fi address, and that one is away then, or blocked. A visitor
 // comes while ours are here as well, or has just rung the doorbell. taken: ours that another new one is already. ->
@@ -1397,7 +1399,7 @@ module.exports = {
     await step('names', () => nintendoOnce(dev));
     kidsOnce(dev, ctx);
     sayWho(dev, data.clients); const one = {}; for (const c of dev.state.clients) if (c.with && !c.renamed && !c.nickname) one[c.mac] = c.with.slice(0, 3).join(' or ');
-    dev.state.held = Object.assign({}, guard.held); dev.state.log = eeroData().log.slice(0, 120).map((x) => (one[x.mac] ? Object.assign({}, x, { name: one[x.mac] }) : x)); dev.state.whose = eeroData().whose || null; dev.state.whoseSaid = eeroData().whoseSaid || null;
+    dev.state.held = Object.assign({}, guard.held); dev.state.log = eeroData().log.slice(0, 120).map((x) => (one[x.mac] ? Object.assign({}, x, { name: one[x.mac] }) : x)); dev.state.whose = eeroData().whose || null; dev.state.whoseSaid = freshly(eeroData().whoseSaid);
     eeroData().cache = { log: dev.state.log, network: dev.state.network, net: dev.state.net, clients: dev.state.clients, profiles: dev.state.profiles, showProfiles: dev.state.showProfiles, syncedAt: dev.state.syncedAt };
     store.save();
     const children = eeroData().groups.map((g) => groupDevice(dev, g, byMac));

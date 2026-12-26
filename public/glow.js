@@ -90,12 +90,12 @@
     });
     return c;
   }
-  // The light on the wall around them: how much every panel gives to each spot of a very small picture of the wall. Close by it's strong, and it reaches far.
+  // The light on the wall around them: how much every panel gives to each spot of a very small picture of the wall. Only a little: the panels are what it's about ("dim down the glow", 26 December 2026).
   function spill(b, w, h, room, cw, big) {
     var ch = Math.max(6, Math.round(cw * h / w)), f = fit(b, w, h, room), at = [], much = [], to = [], x, y;
     for (y = 0; y < ch; y++) for (x = 0; x < cw; x++) {
       var px = (x + 0.5) / cw * w, py = (y + 0.5) / ch * h;
-      b.shapes.forEach(function (s, i) { var r = s.r * f.k, d = (Math.pow(f.x + s.x * f.k - px, 2) + Math.pow(f.y + s.y * f.k - py, 2)) / (r * r), v = (big ? 0.33 : 0.36) * Math.exp(-d * 0.62) + (big ? 0.085 : 0) * Math.exp(-d * 0.1); if (v > 0.01) { at.push(i); much.push(v); } });
+      b.shapes.forEach(function (s, i) { var r = s.r * f.k, d = (Math.pow(f.x + s.x * f.k - px, 2) + Math.pow(f.y + s.y * f.k - py, 2)) / (r * r), v = (big ? 0.17 : 0.24) * Math.exp(-d * (big ? 0.75 : 0.62)) + (big ? 0.022 : 0) * Math.exp(-d * 0.14); if (v > 0.006) { at.push(i); much.push(v); } });
       to.push(at.length);
     }
     return { w: cw, h: ch, at: at, much: much, to: to };
@@ -145,7 +145,7 @@
   // ---- A strip ----
   // On a card: a line of light with its glow on the wall above and below.
   var ROWS = 14, LINE = 8.2, FALL = [];
-  for (var y = 0; y < ROWS; y++) { var far = Math.abs(y - LINE); FALL.push(0.95 * Math.exp(-far * far / (y < LINE ? 15 : 7)) + 0.12 * Math.max(0, 1 - far / 9)); }
+  for (var y = 0; y < ROWS; y++) { var far = Math.abs(y - LINE); FALL.push(0.68 * Math.exp(-far * far / (y < LINE ? 12 : 6)) + 0.06 * Math.max(0, 1 - far / 9)); }
   function strip(c, cols, v) {
     var g = c.getContext('2d'), w = c.width, h = c.height, t = wallOf(c, SPOTS, ROWS), px = t.px, l = t.l, p1, x, y, i; v = v == null ? 1 : v;
     if (!l) { t.line = small(SPOTS, 1); l = t.l = t.line.getContext('2d'); t.p1 = l.createImageData(SPOTS, 1); } p1 = t.p1;
@@ -170,8 +170,8 @@
     var s = set(high), at = [], i, x, y; for (i = 0; i < SPOTS; i++) at.push(ring(i, SPOTS, s)); LIT = { high: high, at: [], much: [], to: [], far: [] };
     for (y = 0; y < TH; y++) for (x = 0; x < TW; x++) {
       var near = at.map(function (p) { var dx = (x + 0.5) / TW - p[0], dy = (y + 0.5) / TH * high - p[1]; return dx * dx + dy * dy; });
-      near.forEach(function (d, k) { var v = 0.3 * Math.exp(-d * 190); if (v > 0.003) { LIT.at.push(k); LIT.much.push(v); } }); LIT.to.push(LIT.at.length);
-      for (i = 0; i < SPOTS; i += FAR) LIT.far.push(near.slice(i, i + FAR).reduce(function (a, d) { return a + 0.1 * Math.exp(-d * 24); }, 0));
+      near.forEach(function (d, k) { var v = 0.2 * Math.exp(-d * 210); if (v > 0.003) { LIT.at.push(k); LIT.much.push(v); } }); LIT.to.push(LIT.at.length);
+      for (i = 0; i < SPOTS; i += FAR) LIT.far.push(near.slice(i, i + FAR).reduce(function (a, d) { return a + 0.036 * Math.exp(-d * 28); }, 0));
     }
   }
   function tv(c, cols, o) {
@@ -201,7 +201,7 @@
   var LAMPS = {}, LW = 28, LH = 24, MID = 0.47;
   function shine(high) { // how much light falls on each spot of the wall, in a picture this much higher than wide
     var key = Math.round(high * 40), l = LAMPS[key], k = Math.min(1, high * 1.35), x, y; if (l) return l; l = LAMPS[key] = [];
-    for (y = 0; y < LH; y++) for (x = 0; x < LW; x++) { var dx = ((x + 0.5) / LW - 0.5) / k, dy = ((y + 0.5) / LH - MID) * high / k, d = dx * dx + dy * dy; l.push(0.5 * Math.exp(-d * 26) + 0.42 * Math.exp(-d * 5.5)); }
+    for (y = 0; y < LH; y++) for (x = 0; x < LW; x++) { var dx = ((x + 0.5) / LW - 0.5) / k, dy = ((y + 0.5) / LH - MID) * high / k, d = dx * dx + dy * dy; l.push(0.4 * Math.exp(-d * 28) + 0.2 * Math.exp(-d * 6.5)); }
     return l;
   }
   function lamp(c, col, v) {
