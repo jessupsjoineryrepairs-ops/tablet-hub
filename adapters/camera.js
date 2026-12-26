@@ -199,6 +199,13 @@ module.exports = {
     throw new Error('Unknown action ' + action);
   },
 
+  // The stream of a Tapo camera with the accounts of the Tapo cameras that are here already. Only for one that said itself that it is a Tapo (its own ID): nobody else gets to see them.
+  sameAccount(dev, all) {
+    if (!macOf(dev)) return [];
+    const l = all.filter((d) => d !== dev && d.adapter === 'camera' && macOf(d) && /\/stream[12]$/.test(d.config.url || '')).map(account).filter((a) => a.user);
+    return [...new Set(l.map((a) => 'rtsp://' + encodeURIComponent(a.user) + ':' + encodeURIComponent(a.pass) + '@' + dev.ip + ':554/stream2'))].slice(0, 3);
+  },
+
   // Turn the camera while a finger is on an arrow. x and y are -1, 0 or 1; both 0 stops. It always stops by itself after 8 seconds.
   async look(dev, x, y) {
     if (!dev.config.turn) throw new Error('This camera can\'t be turned from here');

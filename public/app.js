@@ -2061,7 +2061,7 @@
     $('top').classList.toggle('over', page === 'home');
     document.body.classList.toggle('on-home', page === 'home');
     if (!(page === 'rooms' && state.room)) setBg(homeBg());
-    $('pageTitle').textContent = TITLES[page];
+    $('pageTitle').textContent = TITLES[page]; $('camAddBtn').classList.toggle('hidden', page !== 'cameras'); camBar(page === 'cameras');
     if ((page === 'home' || page === 'mail') && mailOn()) refreshMailSoon();
     if (old === 'cameras') stopWall();
     if (old === 'rooms') stopRoomCams();
@@ -4105,9 +4105,28 @@
     if (order && order.length) cams = order.map(function (id) { return cams.filter(function (d) { return d.id === id; })[0]; }).filter(Boolean).concat(cams.filter(function (d) { return order.indexOf(d.id) < 0 && addedLater(d); }));
     return cams;
   }
-  function gridFor(n) {
-    var cols = n <= 1 ? 1 : n <= 4 ? 2 : n <= 9 ? 3 : 4;
-    return { cols: cols, rows: Math.max(1, Math.ceil(n / cols)) };
+  // The cameras get the whole screen: the top bar slides away after a few seconds. The little handle at the top, or a swipe down, brings it back for a moment.
+  var camBarTimer = 0;
+  function camBar(there) {
+    clearTimeout(camBarTimer); document.body.classList.toggle('on-cams', there); document.body.classList.remove('cams-bare');
+    if (there && window.innerWidth > 900 && !document.body.classList.contains('phone')) camBarTimer = setTimeout(function () { document.body.classList.add('cams-bare'); }, 5000);
+  }
+  $('camBar').addEventListener('click', function () { camBar(true); });
+  $('camWall').addEventListener('touchstart', function (e) { var t = e.touches[0]; wall.from = e.touches.length === 1 ? { x: t.clientX, y: t.clientY } : null; }, { passive: true });
+  $('camWall').addEventListener('touchmove', function (e) {
+    var t = e.touches[0], f = wall.from; if (!f || t.clientY - f.y < 50 || Math.abs(t.clientX - f.x) > (t.clientY - f.y) * 0.6) return;
+    wall.from = null; camBar(true);
+  }, { passive: true });
+  // All cameras evenly over the whole page, in as many rows as leaves each picture closest to its own shape. No holes: a row with one fewer has slightly wider ones.
+  function gridFor(n, w, h) {
+    var best = 1, off = 99, r, i, rows = [], cols = 1;
+    for (r = 1; r <= n; r++) { // the widest and the narrowest of them count
+      var few = Math.floor(n / r), many = Math.ceil(n / r), o = Math.max(Math.abs(Math.log(w / few / (h / r) / 1.6)), Math.abs(Math.log(w / many / (h / r) / 1.6)));
+      if (o < off - 0.01) { off = o; best = r; }
+    }
+    for (i = 0; i < best; i++) { var k = Math.floor(n / best) + (i < n % best ? 1 : 0); rows.push(k); if (cols % k) cols *= k; }
+    var spans = []; rows.forEach(function (k) { for (i = 0; i < k; i++) spans.push(cols / k); });
+    return { cols: cols, rows: best, spans: spans };
   }
   function newCameras() { return visibleDevices().filter(function (d) { return d.kind === 'camera' && d.adapter !== 'arlo' && d.needs === 'credentials'; }); }
   function renderWall() {
@@ -4120,35 +4139,24 @@
     if (key === wall.key) { if (box && box.innerHTML !== sub) box.innerHTML = sub; updateWallLabels(cams); return; }
     stopWall();
     wall.key = key;
-    // A doorbell gets the whole left half; every other camera is stacked on the right half.
-    var bell = cams.filter(function (d) { return has(d, 'doorbell'); })[0];
-    if (bell) cams = [bell].concat(cams.filter(function (d) { return d !== bell; }));
-    // Next to Arlo cameras, any other camera is a small window in the corner, so the Arlo pictures keep their size. A tap makes it big.
-    var small = cams.some(function (d) { return d.adapter === 'arlo'; }) ? cams.filter(function (d) { return d.adapter !== 'arlo'; }) : [];
-    cams = cams.filter(function (d) { return small.indexOf(d) < 0; });
-    var n = cams.length + (arloTile ? 1 : 0);
-    var g = gridFor(n), el = $('camWall');
-    if (bell && n > 1) g = { cols: 2, rows: n - 1 };
-    el.style.gridTemplateColumns = 'repeat(' + g.cols + ', 1fr)';
-    el.style.gridTemplateRows = 'repeat(' + g.rows + ', 1fr)';
-    var home = small.length || fresh.length || cams.some(function (d) { return d.adapter !== 'arlo'; });
-    var setUp = (home ? '' : '<button class="cam-tile cam-small cam-new" style="--i:0" data-cam-find><b>+ Tapo camera</b><span>Find it</span></button>') + fresh.map(function (d, i) { return '<button class="cam-tile cam-small cam-new" style="--i:' + (small.length + i) + '" data-cam-setup="' + esc(d.id) + '"><b>+ Set up</b><span>' + esc(d.name) + '</span></button>'; }).join('');
+    var n = cams.length + (arloTile ? 1 : 0) + fresh.length;
+    var g = gridFor(Math.max(1, n), window.innerWidth, window.innerHeight), el = $('camWall'), at = 0, wide = function () { return 'grid-column:span ' + g.spans[at++]; };
+    el.style.gridTemplateColumns = 'repeat(' + g.cols + ', minmax(0, 1fr))';
+    el.style.gridTemplateRows = 'repeat(' + g.rows + ', minmax(0, 1fr))';
     if (!n) {
-      el.innerHTML = setUp + '<div class="cam-empty">No cameras yet.<br>Tapo and other cameras appear after a scan (then tap them to enter the camera account).</div>';
+      el.innerHTML = '<div class="cam-empty">No cameras yet.<br>Tap <b>+ Add camera</b> at the top.</div>';
       return;
     }
-    cams = cams.concat(small);
     el.innerHTML = cams.map(function (d) {
-      var mini = small.indexOf(d);
-      var pos = mini >= 0 ? ' style="--i:' + mini + '"' : bell && d === bell && n > 1 ? ' style="grid-column:1;grid-row:1 / span ' + g.rows + '"' : (bell && n > 1 ? ' style="grid-column:2"' : '');
-      return '<div class="cam-tile' + (mini >= 0 ? ' cam-small' : '') + '" data-wall="' + esc(d.id) + '"' + pos + '><img data-snap="' + esc(d.id) + '" alt="">' +
+      return '<div class="cam-tile" data-wall="' + esc(d.id) + '" style="' + wide() + '"><img data-snap="' + esc(d.id) + '" alt="">' +
         '<div class="cam-name"></div><div class="cam-msg hidden"></div>' +
         (canLive(d) && !wall.arloLive[d.id] && tapOnly(d) ? '<button class="go-live" data-golive="' + esc(d.id) + '">▶ Tap for live view</button>' : '') + '</div>';
-    }).join('') + (offer ? '<div class="cam-tile arlo-web arlo-offer"' + (bell && n > 1 ? ' style="grid-column:2"' : '') + '><span class="arlo-logo">arlo</span>' +
+    }).join('') + (offer ? '<div class="cam-tile arlo-web arlo-offer" style="' + wide() + '"><span class="arlo-logo">arlo</span>' +
       (back ? '<span class="arlo-text">Arlo signed the hub out</span><span class="arlo-sub" data-arlo-sub>' + sub + '</span>' : '<span class="arlo-text">See all your Arlo cameras right here</span><span class="arlo-sub">Log in to Arlo once with the email and password from the Arlo app.</span>') +
       '<span class="arlo-btns"><button class="btn primary big" ' + (back ? 'data-arlo-again>Try now' : 'data-arlo-link>Link Arlo cameras') + '</button><button class="btn" data-arlo-web>Open Arlo\'s website instead</button></span></div>'
-      : arloTile ? '<button class="cam-tile arlo-web" data-arlo-web><span class="arlo-logo">arlo</span>' +
-      '<span class="arlo-text">Tap to see your Arlo cameras</span><span class="arlo-sub">Opens Arlo\'s page · ◁ Back returns here</span></button>' : '') + setUp;
+      : arloTile ? '<button class="cam-tile arlo-web" style="' + wide() + '" data-arlo-web><span class="arlo-logo">arlo</span>' +
+      '<span class="arlo-text">Tap to see your Arlo cameras</span><span class="arlo-sub">Opens Arlo\'s page · ◁ Back returns here</span></button>' : '') +
+      fresh.map(function (d) { return '<button class="cam-tile cam-new" style="' + wide() + '" data-cam-setup="' + esc(d.id) + '"><b>+ Set up</b><span>' + esc(d.name) + '</span></button>'; }).join('');
     cams.forEach(function (d) {
       var tile = el.querySelector('[data-wall="' + d.id + '"]');
       var img = tile.querySelector('img');
@@ -4209,9 +4217,8 @@
     if (e.target.closest('[data-arlo-link]')) { arloSignIn(); return; }
     if (e.target.closest('[data-arlo-login]')) return openAccount('arlo');
     if (e.target.closest('[data-arlo-web]')) return openArloWeb();
-    if (e.target.closest('[data-cam-find]')) return openCamFind();
     var nw = e.target.closest('[data-cam-setup]');
-    if (nw) return openSheet(nw.getAttribute('data-cam-setup'));
+    if (nw) { openCamFind(); nw = $('sheetBody').querySelector('[data-cf="new"][data-id="' + nw.getAttribute('data-cam-setup') + '"]'); if (nw) nw.click(); return; }
     var b = e.target.closest('[data-golive]');
     if (b) { e.stopPropagation(); return arloGoLive(b.getAttribute('data-golive')); }
     var t = e.target.closest('[data-wall]');
@@ -4223,19 +4230,25 @@
     var id = b.getAttribute('data-tap-live'), was = state.settings.tapLive || [], now = was.indexOf(id) >= 0 ? was.filter(function (x) { return x !== id; }) : was.concat([id]);
     api('POST', '/api/settings', { tapLive: now }).then(function () { state.settings.tapLive = now; wall.key = ''; renderSettings(); toast('Saved'); if (state.page === 'cameras') renderWall(); }, fail);
   });
-  // Where is the Tapo camera? Says what the hub knows about it, looks for it, or takes its address.
-  function openCamFind() { closeSheets(); state.sheetMode = 'camfind'; state.openId = '_'; $('sheet').className = 'sheet'; camFindHtml(); api('POST', '/api/scan').catch(function () {}); }
+  // Add a camera: the hub looks for it, and tries the camera account of the Tapo that is here already. Otherwise it asks for its own, or takes its address.
+  var camNew = null; // the one that was just added: what is it called?
+  function openCamFind() { closeSheets(); camNew = null; state.sheetMode = 'camfind'; state.openId = '_'; $('sheet').className = 'sheet'; $('sheetBody').innerHTML = ''; state.scan = Object.assign({}, state.scan, { running: true, progress: 0 }); camFindHtml(); camLook(); }
+  function camLook() { api('POST', '/api/scan').catch(function () {}); }
   function camFindHtml() {
-    var sb = $('sheetBody'), a = document.activeElement, typed = sb.querySelector('#cfForm');
+    var sb = $('sheetBody'), typed = sb.querySelector('#cfForm');
+    if (camNew) {
+      if (sb.querySelector('#cfName')) return; // what's being typed stays
+      sb.innerHTML = '<h2>It\'s connected ✓</h2><label class="block">What do you want to call it?<input id="cfName" value="' + esc((state.devices[camNew] || {}).name || '') + '" autocomplete="off"></label><div class="row"><button class="btn primary big" data-cf="name">Save</button></div>'; return;
+    }
     var all = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.kind === 'camera' && d.adapter !== 'arlo'; }), sc = state.scan || {}, off = state.settings.wallOff || [];
-    var list = all.map(function (d) {
-      var b = d.hidden ? ['show', 'Hidden', 'Show it'] : d.needs ? ['setup', 'Found. It needs its camera account.', 'Set up'] : off.indexOf(d.id) >= 0 ? ['wall', 'Switched off for the Cameras page', 'Show it'] : ['', d.online ? 'On the Cameras page' : 'Set up, but not answering. Is it plugged in?', ''];
-      return '<div class="set-row"><div><b>' + esc(d.name) + '</b><div class="muted">' + b[1] + '</div></div>' + (b[0] ? '<button class="btn primary" data-cf="' + b[0] + '" data-id="' + esc(d.id) + '">' + b[2] + '</button>' : '') + '</div>';
-    }).join('');
-    var top = '<div id="cfTop">' + (list || '<div class="help">' + (sc.running ? 'Looking on your Wi-Fi… ' + (sc.progress ? sc.progress + '%' : '') : 'The hub looked and couldn\'t find one. Type its address below.') + '</div>') + '</div>';
-    if (typed && sb.querySelector('#cfTop')) { sb.querySelector('#cfTop').outerHTML = top; return; } // what's being typed stays
-    sb.innerHTML = '<h2>Your Tapo camera</h2><div class="sub">For a Tapo camera that plugs in and is on this Wi-Fi.</div>' + top +
-      '<div id="cfForm"><h3>Add it by hand</h3><div class="help"><b>Address:</b> Tapo app → the camera → ⚙ → tap its name → IP Address.<br><b>Username and password:</b> Tapo app → the camera → ⚙ → Advanced Settings → Camera Account. Make one there; it isn\'t your Tapo login.</div>' +
+    var fresh = all.filter(function (d) { return d.needs && !d.hidden; }), rest = all.filter(function (d) { return fresh.indexOf(d) < 0; });
+    var row = function (d, say, k, word) { return '<div class="set-row"><div><b>' + esc(d.name) + '</b><div class="muted">' + say + '</div></div>' + (k ? '<button class="btn' + (k === 'new' ? ' primary' : '') + '" data-cf="' + k + '" data-id="' + esc(d.id) + '">' + word + '</button>' : '') + '</div>'; };
+    var top = '<div id="cfTop">' + fresh.map(function (d) { return row(d, 'New. Found on your Wi-Fi.', 'new', 'Add'); }).join('') +
+      (sc.running ? '<div class="help">Looking on your Wi-Fi… ' + (sc.progress ? sc.progress + '%' : '') + '</div>' : fresh.length ? '' : '<div class="help">No new camera found. Is it plugged in, and allowed on your Wi-Fi?</div><div class="row"><button class="btn primary" data-cf="again">Look again</button></div>') +
+      (rest.length ? '<h3>Already on the hub</h3>' + rest.map(function (d) { return d.hidden ? row(d, 'Hidden', 'show', 'Show it') : off.indexOf(d.id) >= 0 ? row(d, 'Switched off for the Cameras page', 'wall', 'Show it') : row(d, d.online ? 'On the Cameras page' : 'Not answering. Is it plugged in?'); }).join('') : '') + '</div>';
+    if (typed && sb.querySelector('#cfTop')) { var busy = sb.querySelector('#cfTop [disabled]'); if (!busy) sb.querySelector('#cfTop').outerHTML = top; return; } // what's being typed stays
+    sb.innerHTML = '<h2>Add a camera</h2><div class="sub">A Tapo camera that plugs in and is on this Wi-Fi.</div>' + top +
+      '<div id="cfForm"><h3>Not found? Add it by hand</h3><div class="help"><b>Address:</b> Tapo app → the camera → ⚙ → tap its name → IP Address.<br><b>Username and password:</b> Tapo app → the camera → ⚙ → Advanced Settings → Camera Account. Make one there; it isn\'t your Tapo login.</div>' +
       '<label class="block">Address<input id="cfIp" inputmode="decimal" placeholder="192.168.4.50" autocomplete="off"></label><label class="block">Camera username<input id="cfUser" autocomplete="off" autocapitalize="off"></label><label class="block">Camera password<input id="cfPw" type="password" autocomplete="off"></label>' +
       '<div class="row"><button class="btn primary big" data-cf="add">Connect</button></div></div>';
   }
@@ -4243,12 +4256,20 @@
     var b = e.target.closest('[data-cf]'), k = b && b.getAttribute('data-cf'), id = b && b.getAttribute('data-id'); if (!b) return;
     var done = function () { toast('It\'s on the Cameras page'); closeSheets(); wall.key = ''; load(); };
     var on = function (i) { var off = (state.settings.wallOff || []).filter(function (x) { return x !== i; }); return api('POST', '/api/settings', { wallOff: off }).then(function () { state.settings.wallOff = off; }); };
-    if (k === 'setup') return openSheet(id);
+    var added = function (i) { return on(i).then(load).then(function () { wall.key = ''; if (state.sheetMode === 'camfind') { camNew = i; camFindHtml(); } }); };
+    if (k === 'again') { state.scan = Object.assign({}, state.scan, { running: true, progress: 0 }); camFindHtml(); return camLook(); }
     if (k === 'show') return act(id, 'hide', false).then(function () { return on(id); }).then(function () { return state.devices[id].needs ? openSheet(id) : done(); }, function () {});
     if (k === 'wall') return on(id).then(done, fail);
+    if (k === 'name') { var nm = $('cfName').value.trim(), it = camNew; b.disabled = true; return (nm && nm !== (state.devices[it] || {}).name ? act(it, 'rename', nm) : Promise.resolve()).then(done, function () { b.disabled = false; }); }
     b.disabled = true; b.textContent = 'Connecting…';
-    api('POST', '/api/cameras/add', { ip: $('cfIp').value.trim(), username: $('cfUser').value.trim(), password: $('cfPw').value }).then(function (r) { return on(r.id).then(done); }, function (er) { b.disabled = false; b.textContent = 'Connect'; toast(er.message, true); });
+    if (k === 'new') return api('POST', '/api/cameras/same', { id: id }).then(function (r) {
+      if (r.added) return added(id);
+      if (state.sheetMode === 'camfind') { openSheet(id); toast('Type this camera\'s own username and password.'); }
+    }).catch(function (er) { b.disabled = false; b.textContent = 'Add'; toast(er.message, true); });
+    api('POST', '/api/cameras/add', { ip: $('cfIp').value.trim(), username: $('cfUser').value.trim(), password: $('cfPw').value }).then(function (r) { return added(r.id); }).catch(function (er) { b.disabled = false; b.textContent = 'Connect'; toast(er.message, true); });
   });
+  $('camAddBtn').addEventListener('click', openCamFind);
+  $('setBody').addEventListener('click', function (e) { if (e.target.closest('[data-cam-add]')) openCamFind(); });
 
   // Full screen: the camera's main (sharper) stream.
   var full = null, camLow = {}; // camLow: cameras whose sharp picture stuttered, and until when to leave it
@@ -5808,7 +5829,7 @@
     } else if (tab === 'devices') {
       {
         var fresh = accountsHtml(false), oth = state.twinklyOthers || [];
-        h += '<h3>Add a device</h3><div class="sub">Plugged in something new? Tap this and it shows up in about 10 seconds.</div><div class="row"><button class="btn primary" data-scan-now>Look for new devices</button></div>' +
+        h += '<h3>Add a device</h3><div class="sub">Plugged in something new? Tap this and it shows up in about 10 seconds.</div><div class="row"><button class="btn primary" data-scan-now>Look for new devices</button><button class="btn" data-cam-add>+ Add a camera</button></div>' +
           (oth.length ? '<div class="sub" style="margin-top:8px">Twinkly lights that aren\'t on the hub. Is one of these part of the Christmas tree?</div>' + oth.map(function (o) {
             return '<div class="set-row"><div>' + esc(o.name) + '</div><button class="btn" data-tree-add="' + esc(o.id) + '">Add to the tree</button></div>';
           }).join('') : '') +
@@ -5830,7 +5851,7 @@
       var listed = order.map(function (id) { return state.devices[id]; }).filter(Boolean).concat(cams.filter(function (d) { return order.indexOf(d.id) < 0; }));
       state.camEdit = state.camEdit || { order: listed.map(function (d) { return d.id; }), on: order.slice() };
       var ce = state.camEdit;
-      h += '<h3>Cameras to show</h3>' +
+      h += '<h3>Add a camera</h3><div class="sub">Got a new Tapo camera? The hub looks for it.</div><div class="row"><button class="btn primary" data-cam-add>+ Add a camera</button></div><h3>Cameras to show</h3>' +
         (ce.order.length ? ce.order.map(function (id, i) {
           var d = state.devices[id];
           if (!d) return '';

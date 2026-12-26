@@ -784,7 +784,8 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req), ip = String(body.ip || '').trim();
       if (!/^(192\.168|10\.\d{1,3}|172\.(1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}$/.test(ip) && !(process.env.HUB_DISCOVERY_TARGET && ip === '127.0.0.1')) return send(res, 400, { ok: false, error: 'That isn\'t an address on your Wi-Fi. It looks like 192.168.4.50.' });
       const had = registry.list().find((d) => d.adapter === 'camera' && d.ip === ip);
-      const dev = had || registry.upsert({ id: 'camera-' + ip.replace(/\./g, '-'), adapter: 'camera', kind: 'camera', ip, name: 'Tapo camera', caps: ['snapshot'], info: { model: 'Tapo camera' } });
+      const own = 'camera-' + ip.replace(/\./g, '-'); // (that one can be another camera, which has moved to a new address since)
+      const dev = had || registry.upsert({ id: registry.get(own) ? own + '-' + Date.now().toString(36) : own, adapter: 'camera', kind: 'camera', ip, name: 'Tapo camera', caps: ['snapshot'], info: { model: 'Tapo camera' } });
       try {
         await registry.action(dev.id, 'credentials', { username: body.username, password: body.password });
         await registry.action(dev.id, 'hide', false);
@@ -793,6 +794,16 @@ const server = http.createServer(async (req, res) => {
         if (!had) await registry.action(dev.id, 'forget').catch(() => {});
         return send(res, 400, { ok: false, error: e.message });
       }
+    }
+
+    // A Tapo camera that was found, with the camera account of one that is here already: most homes use the same for all of them. One try for each.
+    if (p === '/api/cameras/same' && req.method === 'POST') {
+      if (security.ADMIN_ACTIONS.indexOf('credentials') >= 0 && !security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true });
+      const dev = registry.get(String((await readBody(req)).id || ''));
+      if (!dev || dev.adapter !== 'camera' || dev.config.url) return send(res, 404, { ok: false, error: 'No such new camera' });
+      const urls = adapters.camera.sameAccount(dev, registry.list()); let why = '';
+      for (const url of urls) { try { await registry.action(dev.id, 'credentials', { url }); return send(res, 200, { ok: true, added: true }); } catch (e) { why = e.message; } }
+      return send(res, 200, { ok: true, added: false, why });
     }
 
     if (p === '/api/cameras/look' && req.method === 'POST') { // turn a camera

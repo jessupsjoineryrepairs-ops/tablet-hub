@@ -379,10 +379,10 @@ function nanoleaf(ip) {
   });
 }
 
-function tapoCamera(ip) {
+function tapoCamera(ip, mac = 'AA-BB-CC-00-00-28', model = 'C200') {
   plainTcp(ip, 554, 'tapo camera');
   const sock = udpSocket(ip, 20002, () => {});
-  relay(20002, (m, r) => sock.send(Buffer.concat([Buffer.alloc(16), Buffer.from(JSON.stringify({ error_code: 0, result: { device_type: 'SMART.IPCAMERA', device_model: 'C200', ip, mac: 'AA-BB-CC-00-00-28', mgt_encrypt_schm: { encrypt_type: 'AES', http_port: 443 } } }))]), r.port, r.address));
+  relay(20002, (m, r) => sock.send(Buffer.concat([Buffer.alloc(16), Buffer.from(JSON.stringify({ error_code: 0, result: { device_type: 'SMART.IPCAMERA', device_model: model, ip, mac, mgt_encrypt_schm: { encrypt_type: 'AES', http_port: 443 } } }))]), r.port, r.address));
 }
 
 function start() {
@@ -417,7 +417,7 @@ function start() {
   return { devices, close: () => servers.forEach((s) => { try { s.close(); } catch (e) {} }) };
 }
 
-module.exports = { start, devices };
+module.exports = { start, devices, tapoCamera };
 
 if (require.main === module) {
   start();
