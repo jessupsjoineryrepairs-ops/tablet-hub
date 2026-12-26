@@ -1,5 +1,5 @@
 'use strict';
-// Designs made for Nanoleaf panels, painted onto the panels as they really hang (core/panels.js), and a few that use Nanoleaf's own movements.
+// Designs made for Nanoleaf panels, painted onto the panels as they really hang (core/panels.js).
 // A painted design gives each panel its own list of frames [colour, time]: fade to that colour over so many tenths of a second, round and round.
 // Each one also has a `move`: Nanoleaf's own movement in the same colours, for panels that won't take the painted one.
 const { roles } = require('./panels');
@@ -214,17 +214,8 @@ const PAINTED = {
     paint: (p) => { const c = [[255, 0, 120], [0, 200, 255], [255, 200, 0], [120, 0, 255], [0, 230, 100]], r = dice(p.id + 9), out = []; let k = Math.floor(r() * 5); for (let i = 0; i < 10; i++) { k = (k + 1 + Math.floor(r() * 4)) % 5; out.push([c[k], 1], [c[k], 6]); } return out; } },
 };
 
-// These are Nanoleaf's own movements, with colours of the hub's.
-const MOVING = {
-  kaleidoscope: { name: 'Kaleidoscope', about: 'Jewel colours bursting out from the middle', move: 'explode', trans: 14, wait: 3, colours: ['#ff0050', '#ff8c00', '#00dc78', '#00aaff', '#7800ff', '#ff00c8'] },
-  silk: { name: 'Silk', about: 'Teal melting into violet, very smooth', move: 'flow', trans: 28, wait: 0, colours: ['#00c8b4', '#0078ff', '#5a1eff', '#be14dc', '#5a1eff', '#0078ff'] },
-  galaxy: { name: 'Galaxy', about: 'Deep blue space, stars coming and going', move: 'highlight', trans: 12, wait: 6, main: 78, colours: ['#0a0a5a', '#aabeff', '#ff50c8', '#6e28ff', '#ffe6b4'] },
-  candy: { name: 'Candy Swirl', about: 'Pink, peach and mint going round', move: 'wheel', trans: 16, wait: 0, colours: ['#ff4696', '#ff8c5a', '#ffd25a', '#5ae6aa', '#5ab4ff', '#b478ff'] },
-};
-
 const LIST = [{ key: 'wreaths', id: wreaths.NAME, name: 'Christmas wreaths', about: 'Four wreaths, softly changing', kind: 'Painted', colours: ['#ff0000', '#00aa23', '#ff7800', '#00aa23'] }]
-  .concat(Object.keys(PAINTED).map((k) => ({ key: k, id: 'Hub ' + PAINTED[k].name, name: PAINTED[k].name, about: PAINTED[k].about, kind: PAINTED[k].how || 'Painted', colours: PAINTED[k].colours })))
-  .concat(Object.keys(MOVING).map((k) => ({ key: k, id: 'Hub ' + MOVING[k].name, name: MOVING[k].name, about: MOVING[k].about, kind: MOVES[MOVING[k].move].name, colours: MOVING[k].colours })));
+  .concat(Object.keys(PAINTED).map((k) => ({ key: k, id: 'Hub ' + PAINTED[k].name, name: PAINTED[k].name, about: PAINTED[k].about, kind: PAINTED[k].how || 'Painted', colours: PAINTED[k].colours })));
 // Built by the people here (core/myfx.js): the same way in as a design of the hub's.
 const MINE = { atom: 'wheel', kaleido: 'random', wash: 'wheel', spiral: 'wheel', beam: 'wheel', roulette: 'wheel', eq: 'explode', pendulum: 'flow', juggle: 'flow', slide: 'flow', twist: 'random', wings: 'explode', beat: 'explode', piano: 'highlight', zip: 'random', cross: 'explode',
   glow: 'fade', silk: 'flow', candle: 'random', aurora: 'flow', sea: 'flow', lava: 'flow', drops: 'highlight', meteor: 'highlight', glowfly: 'highlight', shock: 'explode', marquee: 'random', glitter: 'highlight',
@@ -236,6 +227,9 @@ const zz = (name, about, move, colors, speed, back) => ({ key: 'zz', id: 'Hub ' 
 // The newer ones: which mood they are for, and what else is set (size, glow, back).
 const nw = (mood, name, about, move, colors, speed, o) => { const d = zz(name, about, move, colors, speed); Object.assign(d.mine, o); return Object.assign(d, { mood }); };
 const newOn = (day, list) => list.map((d) => Object.assign(d, { since: day })); // the Lab shows them as new for a while
+// These four were Nanoleaf's own movements until 26 December 2026, and the picture of them a guess. Now the hub paints them as well: the picture is what plays.
+LIST.push(zz('Kaleidoscope', 'Jewel colours bursting out from the middle', 'burst', ['#ff0050', '#ff8c00', '#00dc78', '#00aaff', '#7800ff', '#ff00c8'], 5), zz('Silk', 'Teal melting into violet, very smooth', 'silk', ['#00c8b4', '#0078ff', '#5a1eff', '#be14dc'], 3),
+  zz('Galaxy', 'Deep blue space, stars coming and going', 'glitter', ['#1414a0', '#6e28ff', '#c832c8'], 4), zz('Candy Swirl', 'Pink, peach and mint going round', 'spin', ['#ff2882', '#ff6e28', '#ffc81e', '#1ee68c', '#288cff', '#a03cff'], 4));
 const SHAPES = [
   nw('Lively', 'Cosmic Atoms', 'Two lights race round every ring, and the middle sparks when they pass', 'atom', ['#00d2ff', '#ff2878', '#7800ff', '#ffb400'], 6),
   nw('Calm', 'Jewel Stars', 'Every ring a star that folds from ruby into gold, emerald and violet', 'kaleido', ['#ff0046', '#ffaa00', '#00c896', '#5028ff'], 3),
@@ -443,7 +437,7 @@ function moving(d, o) {
     pluginOptions: opts.map(([name, value]) => ({ name, value })), palette: d.colours.map((c) => Object.assign(toHsb(c), { probability: 0 })), hasOverlay: false };
 }
 
-const framesOf = (d, all) => (d.mine ? effects.frames(d.mine, all) : d.key === 'wreaths' ? all.map((p) => wreaths.frames(p)) : PAINTED[d.key] ? all.map((p) => PAINTED[d.key].paint(p, all)) : null);
+const framesOf = (d, all) => (d.mine ? effects.frames(d.mine, all) : d.key === 'wreaths' ? all.map((p) => wreaths.frames(p)) : all.map((p) => PAINTED[d.key].paint(p, all)));
 // The ways to put a design on a Nanoleaf, best first: [name, what to send]. Models and firmwares differ in what they take, and one with 50 saved
 // effects answers a bare "400" to every new one, so: saved, then only shown (nothing is stored), and the hub painting it live ('live', core/nanostream.js).
 // Last, Nanoleaf's own movement in the same colours. from: which step of it to begin with, in tenths of a second.
@@ -461,7 +455,7 @@ function writes(id, positions, orientation, from) {
     both('design', { version: '2.0', animName: d.id, animType: 'custom', colorType: 'HSB', animData: [all.length].concat(...all.map((p, i) => [p.id, f[i].length].concat(...f[i].map(([c, t]) => [c[0], c[1], c[2], 0, t])))).join(' '), loop: true, palette: [], hasOverlay: false });
     out.push(['live', { command: 'display', animType: 'extControl', extControlVersion: 'v2' }]);
   }
-  both('movement', moving(d, MOVING[d.key] || (d.mine ? { move: MINE[d.mine.move], trans: Math.max(5, Math.round(66 - d.mine.speed * 6)) } : { move: (PAINTED[d.key] || { move: 'highlight' }).move })));
+  both('movement', moving(d, (d.mine ? { move: MINE[d.mine.move], trans: Math.max(5, Math.round(66 - d.mine.speed * 6)) } : { move: (PAINTED[d.key] || { move: 'highlight' }).move })));
   return out;
 }
 // The same round, begun so many tenths of a second further on.
@@ -492,14 +486,9 @@ function best(film) {
 function picture(id, positions, orientation) {
   const d = byId(id), all = places(positions, orientation);
   if (!d || !all.length) return null;
-  const f = framesOf(d, all), pal = d.colours.map((h) => { const c = hexToRgb(h); return [c.r, c.g, c.b]; }), n = pal.length;
-  const at = d.mine ? best(f) : (PAINTED[d.key] || { at: 0.01 }).at, m = (MOVING[d.key] || {}).move;
-  const col = (p, i) => {
-    if (f) return colourAt(f[i], at * f[i].reduce((a, x) => a + x[1], 0));
-    if (m === 'highlight') { const r = dice(p.id); r(); return r() < 0.62 ? pal[0] : pal[1 + Math.floor(r() * (n - 1))]; }
-    return ramp(pal, m === 'explode' ? Math.min(1, Math.hypot(p.x, p.y)) : (p.x + 1) / 2);
-  };
-  return draw(all, col);
+  const f = framesOf(d, all);
+  const at = d.mine ? best(f) : (PAINTED[d.key] || { at: 0.01 }).at;
+  return draw(all, (p, i) => colourAt(f[i], at * f[i].reduce((a, x) => a + x[1], 0)));
 }
 // The panels as they hang, each in the colour asked for.
 function draw(all, col) {
@@ -518,8 +507,8 @@ function draw(all, col) {
 // The same with every panel dark, in the order of places(): the effect maker colours them itself, over and over.
 const canvas = (all) => (all.length ? draw(all, () => [18, 18, 30]) : null);
 
-// Which of Nanoleaf's own movements a design is made with, or one of its effects by the number of its movement.
-const moveKey = (d, uuid) => (d ? (MOVING[d.key] || {}).move : Object.keys(MOVES).find((k) => MOVES[k].id === String(uuid || '').toLowerCase())) || null;
+// One of Nanoleaf's own movements, by its number.
+const moveKey = (uuid) => Object.keys(MOVES).find((k) => MOVES[k].id === String(uuid || '').toLowerCase()) || null;
 // Painted panel by panel, not made with a recipe?
-const painted = (d) => d.key === 'wreaths' || (!d.mine && !!PAINTED[d.key] && PAINTED[d.key].name === d.name);
+const painted = (d) => !d.mine;
 module.exports = { placed, painted, moveKey, moodOf, LIST, SHAPES, TRIANGLES, offered, layout, MOVES, byId, places, canvas, moveName, writes, since, live, picture, framesOf, colourAt, route };

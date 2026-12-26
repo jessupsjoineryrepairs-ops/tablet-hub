@@ -48,3 +48,35 @@ test('the ones we love: the newest first, kept, and gone with the effect', () =>
   assert.deepStrictEqual(L.love('Hub Velvet', true), ['Hub Velvet', 'tapo:lagoon'], 'not twice'); assert.deepStrictEqual(L.love('tapo:lagoon', false), ['Hub Velvet']);
   const e = M.save({ for: 'strip', name: 'Loved', move: 'run', colors: ['#ff0000', '#0000ff'], speed: 5 }); L.love(e.id, true); assert.strictEqual(S.load().settings.fxLoved[0], e.id); M.remove(e.id); assert.deepStrictEqual(L.loved(), ['Hub Velvet']);
 });
+
+// "I pressed on Candy Swirl, and it looks nothing like what is actually playing" (26 December 2026): two had the same key, so the other one was played.
+test('what moves along a strip moves smoothly: every colour melts into the next, about five lights a second or more, and never by a pale cream', () => {
+  const T = require('../adapters/tapo-effects'), A = require('../adapters/tapo-along'), E = require('../public/effects.js'), pale = (c) => 1 - Math.min(...c) / (Math.max(...c) || 1); let n = 0;
+  for (const k of Object.keys(T.EFFECTS)) {
+    const r = A.runOf('tapo:' + k), name = T.EFFECTS[k].name; if (r.still || r.shots) continue; n++;
+    assert.ok(r.wide >= 2 && r.step / r.wide <= 260 && r.list.length <= 16, name + ': ' + [r.step, r.wide, r.list.length]);
+    r.list.forEach((a, i) => { const b = r.list[(i + 1) % r.list.length], m = E.mix(a, b, 0.5); assert.ok(Math.max(...m) < 100 || pale(m) > 0.4 || pale(m) > Math.min(pale(a), pale(b)) - 0.25, name + ' ' + [a, b, m].join(' ')); });
+  }
+  assert.ok(n > 70);
+  // Painted by the hub: from one picture to the next nothing goes further than one light.
+  const dev = { info: { strip: true }, config: { along: 'c' } }, p = A.paints(dev, 'tapo:ripples'); assert.ok(p.every === p.fade && A.runFor(dev, 'tapo:ripples').step / A.runFor(dev, 'tapo:ripples').wide >= p.every);
+  const step = E.along({ for: 'strip', move: 'comet', colors: ['#ff0000'], speed: 6 }).step; assert.ok(E.along({ for: 'strip', move: 'comet', colors: ['#ff0000'], speed: 9 }).step < step, 'faster is still faster');
+});
+
+test('what a Nanoleaf is sent is what the screen shows, for every single effect', () => {
+  global.window = { HubEffects: E }; require('vm').runInThisContext(fs.readFileSync(path.join(__dirname, '../public/glow.js'), 'utf8')); const G = global.window.HubGlow; delete global.window;
+  const off = (a, b) => a.reduce((n, c, i) => n + Math.max(...c.map((v, k) => Math.abs(v - b[i][k]))), 0) / a.length;
+  for (const list of [rings, row]) {
+    const all = D.places(list, 0), kind = D.layout(list, 0), wrong = [];
+    for (const d of D.offered(list, 0)) {
+      const f = D.framesOf(d, all), x = L.look(d.id, kind), sent = D.writes(d.id, list, 0)[0][1], n = sent.animData.split(' ').map(Number), long = f.map((l) => l.reduce((a, c) => a + c[1], 0)); let i = 1, same = n[0] === all.length, sum = 0;
+      f.forEach((l, k) => { same = same && n[i++] === all[k].id && n[i++] === l.length; for (const c of l) { same = same && [c[0][0], c[0][1], c[0][2], 0, c[1]].join() === n.slice(i, i + 5).join(); i += 5; } });
+      if (x.film) x.films = f.map((l) => l.map((c) => [c[0], c[1] / 10])); const p = G.player(x, { places: all.map(D.placed) }), at = (t) => f.map((l, k) => D.colourAt(l, (t * 10) % long[k]));
+      for (let k = 1; k <= 30; k++) { const seen = p.at(k * 0.731).map((c) => c.slice()), t = k * 0.731 + (p.lead || 0); sum += Math.min(...[0, 0.05, 0.1].map((late) => off(at(t + late), seen))); } // (a tenth of a second is as fine as it goes)
+      const pic = D.picture(d.id, list, 0).match(/fill="#[0-9a-f]{6}/gi).map((s) => E.rgb(s.slice(6))); let best = 99; for (let k = 0; k < 480; k++) best = Math.min(best, off(f.map((l, m) => D.colourAt(l, k / 480 * long[m])), pic));
+      if (!same || sum / 30 > 4 || best > 4) wrong.push(d.name + ': ' + [same, (sum / 30).toFixed(1), best.toFixed(1)].join(' '));
+    }
+    assert.deepStrictEqual(wrong, [], kind);
+  }
+  const names = D.LIST.concat(D.SHAPES, D.TRIANGLES).filter((d) => !d.mine).map((d) => d.key); assert.strictEqual(new Set(names).size, names.length, 'a key each');
+});

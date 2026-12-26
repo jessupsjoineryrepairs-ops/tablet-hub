@@ -87,9 +87,9 @@ test('painted pictures, one after the other', () => {
 
 test('along a strip: it flies nose first, and what lies on top runs along with it', () => {
   for (const back of [false, true]) for (const move of ['comet', 'trail', 'meteors']) {
-    const run = E.along({ for: 'strip', move, colors: ['#ff0000'], speed: 5, back }), at = (k) => E.strand(run, 24, (k + 0.01) * run.step / 1000).map((c) => c[0]), now = at(12), nose = now.findIndex((v, i) => v === 255 && now[i + (back ? -1 : 1)] < 20 && i > 2 && i < 21);
-    assert.ok(nose > 0, move + ' ' + back + ': ' + now); assert.ok(now[nose + (back ? 1 : -1)] > 20, move + ': its tail comes after it');
-    assert.strictEqual(at(13)[nose + (back ? -1 : 1)], 255, move + ': that is the way it goes');
+    const run = E.along({ for: 'strip', move, colors: ['#ff0000'], speed: 5, back }), L = 60, w = run.wide, at = (k) => E.strand(run, L, (k + 0.01) * run.step / 1000).map((c) => c[0]), now = at(12), on = back ? -1 : 1;
+    const nose = now.findIndex((v, i) => v > 240 && i > 2 * w && i < L - 2 * w && now[i + on * w] < 20); assert.ok(nose > 0, move + ' ' + back + ': ' + now); assert.ok(now[nose - on * w] > 20, move + ': its tail comes after it');
+    assert.ok(at(13)[nose + on * w] > 240, move + ': that is the way it goes'); assert.ok(w > 1 && run.step / w < 220, move + ': it melts from light to light, and soon enough');
     // The strip is told the same: it shows its list light by light and moves it along.
     const p = A.payload('b', run, 100), list = p.sequence.map((c) => c[2]), k = list.indexOf(100); assert.ok(list[(k + (back ? 1 : list.length - 1)) % list.length] > 5, move + ' ' + back + ' for the strip: ' + list);
   }

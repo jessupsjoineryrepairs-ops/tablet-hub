@@ -37,7 +37,7 @@ test('every design is written the way the Nanoleaf reads it, for these panels an
       let i = 1;
       for (let p = 0; p < n[0]; p++) {
         seen.add(n[i++]); let sum = 0; const f = n[i++];
-        assert.ok(f <= 24, d.name + ': not too many frames');
+        assert.ok(f <= (d.mine ? 60 : 24), d.name + ': not too many frames');
         for (let k = 0; k < f; k++, i += 5) { assert.ok(n.slice(i, i + 3).every((c) => Number.isInteger(c) && c >= 0 && c <= 255) && n[i + 4] >= 1, d.name); sum += n[i + 4]; }
         totals.add(sum);
       }
@@ -62,7 +62,7 @@ test('red and green on the wall at every moment, never one colour all over', () 
 test('painted live: what goes over the air, and it follows the design', async () => {
   const S = require('../core/nanostream'), b = S.packet([[1001, [255, 0, 7]], [2, [0, 170, 35]]], 10);
   assert.strictEqual(b.toString('hex'), '0002' + '03e9ff000700000a' + '000200aa2300000a');
-  assert.strictEqual(D.live('Hub Silk', panels, 0), null, 'one of Nanoleaf\'s own movements has no frames');
+  assert.ok(D.live('Hub Silk', panels, 0).every((x) => x.frames.length > 1), 'every one of ours is painted');
   assert.strictEqual(D.live(W.NAME, panels, 0).length, 34);
 });
 

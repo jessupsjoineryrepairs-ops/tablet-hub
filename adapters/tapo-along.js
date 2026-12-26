@@ -20,12 +20,14 @@ const bright = (b) => Math.max(1, Math.min(100, Math.round(b) || 100));
 function runOf(value) {
   if (myfx.is(value)) { const e = myfx.get(value); return e && e.for === 'strip' ? E.along(e) : null; }
   const k = /^tapo:([a-z]+)$/.exec(String(value)), r = k && require('./tapo-effects').alongOf(k[1]);
-  return r ? { list: r.colors.map((c) => { const x = hsvToRgb(c[0] % 360, c[1] / 100, c[2] / 100); return [x.r, x.g, x.b]; }), step: r.step, wide: r.wide, back: r.back } : null;
+  if (!r) return null;
+  const run = { list: r.colors.map((c) => { const x = hsvToRgb(c[0] % 360, c[1] / 100, c[2] / 100); return [x.r, x.g, x.b]; }), step: r.step, wide: r.wide, back: r.back };
+  return r.done ? run : E.smooth(run);
 }
 // A still picture along the strip.
-function still(colours, b) {
+function still(colours, b, fade) {
   const seq = colours.map(hsv);
-  return { custom: 1, id: 'c0a1b2c3d4e5f60718293a4b5c6d7e8f', name: 'Side by side', enable: 1, brightness: bright(b), type: 'static', display_colors: shown(seq).length ? shown(seq) : seq.slice(0, 1), segments: count(seq.length), expansion_strategy: 1, sequence: seq, duration: 0, transition: 400, spread: 1, direction: 1, repeat_times: 0 }; // (it refuses one with a field missing)
+  return { custom: 1, id: 'c0a1b2c3d4e5f60718293a4b5c6d7e8f', name: 'Side by side', enable: 1, brightness: bright(b), type: 'static', display_colors: shown(seq).length ? shown(seq) : seq.slice(0, 1), segments: count(seq.length), expansion_strategy: 1, sequence: seq, duration: 0, transition: fade || 400, spread: 1, direction: 1, repeat_times: 0 }; // (it refuses one with a field missing)
 }
 // The effect for the strip to run by itself.
 function payload(way, run, b) {
@@ -39,6 +41,9 @@ const wayOf = (dev) => (dev.info && dev.info.strip && WAYS.includes((dev.config 
 // Does the strip run this one itself?
 const runs = (dev, value) => { const w = wayOf(dev), r = w && runOf(value); return !!r && !r.shots && (w !== 'c' || !!r.still); };
 // Painted by the hub: the colours at so many seconds, or null. Pictures that come one after the other always are.
-const paints = (dev, value) => { const w = wayOf(dev), r = w && runOf(value); return r && !r.still && (w === 'c' || r.shots) ? Object.assign((t) => E.strand(r, LIGHTS, t), { every: r.shots ? 200 : 600 }) : null; };
+// Not further than one light from one picture to the next, and each melts into the next for as long as that takes: else it jumps.
+const PAINT = 600, slowed = (r) => (r && !r.still && !r.shots ? Object.assign({}, r, { step: Math.max(r.step, PAINT * r.wide) }) : r);
+const runFor = (dev, value) => (wayOf(dev) === 'c' ? slowed(runOf(value)) : runOf(value)); // as this strip shows it
+const paints = (dev, value) => { const w = wayOf(dev), r = w && runFor(dev, value); return r && !r.still && (w === 'c' || r.shots) ? Object.assign((t) => E.strand(r, LIGHTS, t), { every: r.shots ? 200 : PAINT, fade: r.shots ? undefined : PAINT }) : null; };
 
-module.exports = { WAYS, LIGHTS, runOf, payload, still, runs, paints };
+module.exports = { WAYS, LIGHTS, PAINT, runOf, runFor, payload, still, runs, paints };

@@ -775,7 +775,7 @@
   function fxTile(d, e, sel, bare) { // bare: without what it does in words
     var cs = e.colors || [], sub = [e.about, e.move && e.move !== 'Painted' ? e.move : ''].filter(Boolean).join(' · ');
     return '<button data-act="effect" data-val="' + esc(e.id) + '" class="' + (e.pic ? 'pic ' : '') + (sel ? 'sel' : '') + '">' +
-      (e.pic ? fxImg('/api/devices/' + encodeURIComponent(d.id) + '/effect.svg?v=1' + (e.by === 'me' ? encodeURIComponent((e.move + cs.join('')).replace(/#/g, '')) : '') + '&id=' + encodeURIComponent(e.id))
+      (e.pic ? fxImg('/api/devices/' + encodeURIComponent(d.id) + '/effect.svg?v=2' + (e.by === 'me' ? encodeURIComponent((e.move + cs.join('')).replace(/#/g, '')) : '') + '&id=' + encodeURIComponent(e.id))
         : cs.length ? '<i style="background:' + (cs.length > 1 ? 'linear-gradient(90deg,' + cs.map(esc).join(',') + ')' : esc(cs[0])) + '"></i>' : '') +
       '<b>' + esc(e.name) + '</b>' + (sub && !bare ? '<small>' + esc(sub) + '</small>' : '') + '</button>';
   }
@@ -3434,7 +3434,7 @@
   }
   function whoFor(c) { // the names to tap on its card: the likely ones, or else the phones with a name that are away
     if (c.clue) return couldBe(c).filter(function (x) { return c.clue.could.indexOf(x.mac) >= 0; }).slice(0, 3); // the hub worked it out
-    var away = couldBe(c).filter(function (x) { return !x.connected; }), likely = away.filter(function (x) { return (c.maybe || []).indexOf(x.name) >= 0; });
+    var away = couldBe(c).filter(function (x) { return !x.connected && !x.fixed; }), likely = away.filter(function (x) { return (c.maybe || []).indexOf(x.name) >= 0; });
     return (likely.length ? likely : c.type === 'phone' ? away.filter(function (x) { return x.type === 'phone'; }) : []).slice(0, 4);
   }
   function isSame(c, was, name) { return act('eero-account', 'samePhone', { mac: c.mac, was: was }).then(function () { toast('It is ' + name + '. Its name, group and room came along' + (isBlocked(netClients().filter(function (x) { return x.mac === was; })[0] || {}) ? ', and it is still blocked.' : '.')); }); }

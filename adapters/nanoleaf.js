@@ -356,6 +356,8 @@ module.exports = {
         const name = dev.config.shown.name;
         if (!(dev.config.shown.live && stream.playing(dev) === name)) try { dev.state = Object.assign({}, dev.state, { on: true }); await this.action(dev, 'effect', name, ctx); } catch (e) { /* it's on, at least */ }
       } else if (value && last && !(dev.state && dev.state.effect)) {
+        const film = (dev.config.kept || {})[last] && filmOf(dev, last); // one of ours that has been made better since it was put on it: put on afresh
+        if (film && !kept(dev, last, film)) { dev.state = Object.assign({}, dev.state, { on: true }); return this.action(dev, 'effect', last, ctx); }
         try { await put(dev, '/effects', { select: last }); dev.state = Object.assign({}, dev.state, { effect: last }); } catch (e) { /* effect may have been deleted */ }
       }
       return { skipRefresh: false };

@@ -35,7 +35,7 @@ const EFFECTS = {
   // Not soft at all: dark gaps and quick jumps.
   racers: seq('Race Cars', [[0, 100, 100], [0, 100, 30], [0, 0, 0], [0, 0, 0], [0, 0, 0], [210, 100, 100], [210, 100, 30], [0, 0, 0], [0, 0, 0], [0, 0, 0]], { transition: 180, spread: 1, direction: ALONG, about: 'A red one flashes past, then a blue one' }),
   sleigh: seq('Santa\'s Sleigh', [[0, 100, 100], [35, 100, 100], [40, 90, 60], [40, 80, 25], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], { transition: 260, spread: 1, direction: ALONG, about: 'A red nose, then a trail of gold dust' }),
-  train: seq('Colour Train', [[0, 100, 100], [45, 100, 100], [120, 100, 100], [200, 100, 100], [290, 100, 100]], { transition: 600, spread: 1, direction: ALONG, about: 'One bright colour after the other, no fading' }),
+  train: seq('Colour Train', [[0, 100, 100], [45, 100, 100], [120, 100, 100], [200, 100, 100], [290, 100, 100]], { transition: 600, spread: 1, direction: ALONG, about: 'One bright colour after the other' }),
   clash: seq('Sparks', [[190, 100, 100], [200, 100, 30], [0, 0, 0], [0, 0, 0], [25, 100, 100], [15, 100, 30], [0, 0, 0], [0, 0, 0]], { transition: 220, spread: 1, direction: IN, about: 'Icy blue and orange flashes' }),
   popcorn: rnd('Popcorn', { hue_range: [28, 52], saturation_range: [30, 100], brightness_range: [0, 100], transition: 120, fadeoff: 350, about: 'Quick warm pops' }),
   confetti: rnd('Confetti', { hue_range: [0, 360], saturation_range: [85, 100], brightness_range: [20, 100], transition: 250, fadeoff: 300, about: 'Any colour next, jumping about' }),
@@ -139,7 +139,7 @@ const RUN = {
 // How an effect runs along a strip: { colors, step, wide, back }
 function alongOf(key) {
   const e = EFFECTS[key], r = RUN[key];
-  return r ? { colors: r[0], step: r[1], wide: r[2], back: !!r[3] } : e ? { colors: e.sequence, step: Math.max(150, e.transition), wide: e.spread, back: e.direction === IN } : null;
+  return r ? { colors: r[0], step: r[1], wide: r[2], back: !!r[3] } : e ? { colors: e.sequence, step: Math.max(150, e.transition), wide: e.spread, back: e.direction === IN, done: !!e.mine } : null;
 }
 
 // For the screen: what it looks like in words, which way it runs, its colours, and a picture (below).

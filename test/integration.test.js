@@ -224,7 +224,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     await act(strip, 'along', 'b');
     const id = (await j('POST', '/api/effects', e)).effect.id;
     assert.deepStrictEqual([(await view()).effect, st.info.lighting_effect.type, st.info.lighting_effect.enable], [id, 'sequence', 1]);
-    await act(strip, 'effect', 'tapo:mermaid'); assert.deepStrictEqual([(await view()).effect, st.info.lighting_effect.enable, st.info.lighting_effect.sequence.length], ['tapo:mermaid', 1, 5]);
+    await act(strip, 'effect', 'tapo:mermaid'); assert.deepStrictEqual([(await view()).effect, st.info.lighting_effect.enable, st.info.lighting_effect.sequence.length], ['tapo:mermaid', 1, 10], 'five colours, and a strong one between each two');
     await act(strip, 'effect', 'tapo:fire'); assert.deepStrictEqual([(await view()).effect, st.info.lighting_effect.enable, st.info.lighting_effect.sequence.length], ['tapo:fire', 1, 8], 'flames along it too');
     st.deaf = 1; await act(strip, 'effect', 'tapo:tide'); assert.strictEqual(st.info.lighting_effect.sequence.length, 8, 'it said yes and carried on'); await sleep(2900);
     assert.deepStrictEqual([st.info.lighting_effect.sequence.length, (await view()).effect], [5, 'tapo:tide'], 'looked at, and told again');

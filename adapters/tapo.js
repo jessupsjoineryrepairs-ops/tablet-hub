@@ -308,7 +308,7 @@ module.exports = {
       return { skipRefresh: true };
     }
     if (action === 'paint' && value.along) { // one still picture after the other; the strip's own brightness stays as it was set
-      await smart(dev, 'set_lighting_effect', along.still(value.along, own != null ? own : dev.state.brightness));
+      await smart(dev, 'set_lighting_effect', along.still(value.along, own != null ? own : dev.state.brightness, value.fade));
       dev.config.ran = { value: value.of, is: '' }; dev._fxAt = Date.now(); dev._fxKey = null; dev._plain = false; dev.state.effect = value.of;
       return;
     }

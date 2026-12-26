@@ -773,6 +773,10 @@ test('a phone that takes a new Wi-Fi address several times a day gets no card; o
       await assert.rejects(reg.action('eero-account', 'samePhone', { mac: at(6), was: mac(4) }), /fixed Wi-Fi address/);
       // Blocked, and then somebody changes that setting: the new address is blocked as well.
       await h.start(...start(300)); await reg.action('eero-account', 'pauseClient', { mac: mac(4), paused: true }); r = await run(h, 6); assert.deepStrictEqual([r[1], r[2]], [true, false]);
+      // No card says it may be that one, blocked or not: a new phone with a name of its own, and one of the house with a name that is in no group.
+      await h.start((g) => { start(300)[0](g); g.known[at(9)] = 1; e.log = [{ at: t - 3600000, mac: at(9), on: true, name: 'Toms Phone' }, { at: t - 5 * 3600000, mac: mac(4), on: false, name: 'Berts Phone' }]; }, (c) => { start(300)[1](c); c.extra.push(phone(9, { nickname: 'Toms Phone' })); });
+      await reg.action('eero-account', 'pauseClient', { mac: mac(4), paused: true }); cloud.extra.push(phone(8, { hostname: 'Zoes-iPhone' })); for (let i = 0; i < 8; i++) { await look(); await wait(30); }
+      assert.deepStrictEqual([row(9).isNew, row(8).isNew, /Bert/.test(JSON.stringify([row(8).clue, row(8).maybe]))], [false, true, false]);
       // Its name had gone to another phone, and both are here: it gets it back.
       await h.start((g) => { start(0)[0](g); g.known[at(6)] = 1; e.moved = { [mac(4)]: at(6) }; e.movedAt = { [mac(4)]: t - 3600000 }; e.names = { [at(6)]: 'Berts Phone' }; }, (c) => { c.extra = [phone(4), phone(6, { nickname: 'Berts Phone' })]; });
       process.env.HUB_EERO_LAG_MS = '0'; for (let i = 0; i < 12 && (row(4) || {}).name !== 'Berts Phone'; i++) { for (const x of cloud.extra) x.last_active = new Date(Date.now() + 1000).toISOString(); await wait(50); await look(); }

@@ -523,7 +523,7 @@
         if (a && b && String(a[0]) === String(c) && String(b[0]) === String(c)) a[1] += d; else out.push([c, d]);
       };
       var k = P.k || 1, s, i, j;
-      if (P.hard && t > 1) for (s = 0; s < n; s++) { var c = P.at(p, s); add(c, 1); add(c, t - 1); }
+      if (P.hard) for (s = 0; s < n; s++) { var c = P.at(p, s); add(c, 1); if (t > 1) add(c, t - 1); } // sharp edges, also with something on top
       else for (i = 0; i < n / k; i++) if (k > 1 && P.quiet(p, i)) add(P.at(p, i * k), t * k); else for (j = k - 1; j >= 0; j--) add(P.at(p, mod(i * k - j, n)), t);
       return out;
     });
@@ -534,7 +534,21 @@
   function along(e) {
     var m = MOVES.strip.filter(function (x) { return x.id === e.move && x.along; })[0]; if (!m) return null;
     var g = m.dark ? Math.max(0, Math.min(60, Number(e.glow) || 0)) / 100 : 0, r = lane(e); if (g) r.list = r.list.map(function (c) { return lift(c, g, coloursOf(e)[0]); });
+    if (e.move !== 'paint') r = smooth(r); // (a painted one goes on as it was painted)
     return fitted(topOf(e) && !r.still && !r.shots ? glinting(r, e) : r);
+  }
+  // A strip moves its row of colours on light by light. With a colour on one or two lights only, or a hop now and then, that looks jerky ("quite glitchy", 26 December
+  // 2026). TP-Link's own smooth ones melt a colour over 7 to 16 lights and move on about eight lights a second. So: wider, most of all where it's slow, and about five
+  // lights a second or more. Halfway between two colours that are far apart is a pale cream: there a strong one comes in between.
+  function pales(a, b) { var c = mix(a, b, 0.5), s = function (x) { var m = Math.max(x[0], x[1], x[2]); return m ? 1 - Math.min(x[0], x[1], x[2]) / m : 1; }; return Math.max(c[0], c[1], c[2]) > 60 && s(c) < Math.min(s(a), s(b)) - 0.15; }
+  function smooth(r) {
+    if (r.still || r.shots || !(r.step > 0)) return r;
+    var N = r.list.length, w = r.wide + Math.max(N > 12 ? 1 : 2, Math.min(6, Math.round(r.step / 250))), per = r.step / w, l = r.list, next = function (i) { return l[(i + 1) % N]; }; per = per > 180 ? 180 + (per - 180) / 5 : per < 125 ? 125 - (125 - per) / 2 : per;
+    if (l.some(function (c, i) { return pales(c, next(i)); })) {
+      if (N <= PARTS / 2) { l = l.reduce(function (o, c, i) { return o.concat([c, melt(c, next(i), 0.5)]); }, []); w = Math.max(2, Math.round(w / 2)); }
+      else l = l.map(function (c, i) { return pales(c, next(i)) ? melt(c, next(i), 0.5) : c; });
+    }
+    return { list: l, step: Math.round(per * w), wide: w, back: r.back };
   }
   // TP-Link's own effects have sixteen colours in a row at most: a longer row is made that long, and of the colours that share a place the brightest stays.
   function fitted(r) {
@@ -649,6 +663,6 @@
       return out(far(a.c, b.c) ? (f < 0.5 ? a : b) : { c: melt(a.c, b.c, f), v: a.v + (b.v - a.v) * f });
     } };
   }
-  root.HubEffects = { add: add, help: { dim: dim, melt: melt, mod: mod, dice: dice, clamp: clamp, swing: swing, bell: bell, ramp: ramp, sum: sum }, MOVES: MOVES, MAX: MAX, PARTS: PARTS, SHOTS: SHOTS, topsFor: topsFor, topOf: topOf, dim: dim, moveOf: moveOf, movesFor: movesFor, plan: plan, along: along, strand: strand, steps: steps, colour: colour, frames: frames, single: single, rgb: rgb, hex: hex, mix: mix };
+  root.HubEffects = { smooth: smooth, add: add, help: { dim: dim, melt: melt, mod: mod, dice: dice, clamp: clamp, swing: swing, bell: bell, ramp: ramp, sum: sum }, MOVES: MOVES, MAX: MAX, PARTS: PARTS, SHOTS: SHOTS, topsFor: topsFor, topOf: topOf, dim: dim, moveOf: moveOf, movesFor: movesFor, plan: plan, along: along, strand: strand, steps: steps, colour: colour, frames: frames, single: single, rgb: rgb, hex: hex, mix: mix };
   if (typeof module !== 'undefined' && module.exports) { module.exports = root.HubEffects; require('./moves.js')(root.HubEffects); } // (a browser loads moves.js after this one)
 })(typeof window !== 'undefined' ? window : {});
