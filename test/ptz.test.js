@@ -17,7 +17,8 @@ function pretend(turns) {
       if (/GetDeviceInformation/.test(b)) return say(200, '<tds:Model>C500</tds:Model><tds:SerialNumber>n1</tds:SerialNumber>');
       if (/GetCapabilities/.test(b)) return say(200, '<tt:Media>' + x + '</tt:Media>' + (turns ? '<tt:PTZ>' + x + '</tt:PTZ>' : ''));
       if (/GetProfiles/.test(b)) return say(200, '<trt:Profiles token="profile_0" fixed="true"><tt:Name>a</tt:Name></trt:Profiles><trt:Profiles fixed="true" token="profile_1"><tt:PTZConfiguration token="PTZToken"/></trt:Profiles>');
-      const m = /<PanTilt x="([-\d.]+)" y="([-\d.]+)"/.exec(b); got.push(/<Stop/.test(b) ? 'stop' : /ContinuousMove/.test(b) && /profile_1/.test(b) ? m[1] + ',' + m[2] : '?'); say(200, '<ok/>');
+      if (/<RelativeMove/.test(b) && turns === 'old') return say(500, '<SOAP-ENV:Fault><SOAP-ENV:Text xml:lang="en">Optional Action Not Implemented</SOAP-ENV:Text></SOAP-ENV:Fault>');
+      const m = /<PanTilt x="([-\d.]+)" y="([-\d.]+)"/.exec(b); got.push(/<Stop/.test(b) ? 'stop' : /ContinuousMove/.test(b) && /profile_1/.test(b) ? m[1] + ',' + m[2] : /<RelativeMove/.test(b) && /TranslationGenericSpace/.test(b) ? 'step ' + m[1] + ',' + m[2] : '?'); say(200, '<ok/>');
     });
   });
   return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok({ srv, got, port: srv.address().port })));
@@ -43,4 +44,12 @@ test('one that can\'t turn, or refuses the login, says so', async () => {
   const w = dev(c.port, 'wrong'); await camera.refresh(w);
   assert.match(w.info.turnNote, /refused the camera account/);
   c.srv.close();
+});
+test('a tap is one step, always as big; quick taps wait for each other', async () => {
+  const c = await pretend(true), d = dev(c.port); await camera.refresh(d); const t = Date.now();
+  await Promise.all([camera.step(d, 1, 0), camera.step(d, 1, 0), camera.step(d, 0, -1), camera.step(d, 1, 0)]);
+  assert.deepStrictEqual(c.got, ['step 0.06,0.00', 'step 0.06,0.00', 'step 0.00,-0.12'], 'no more than three waiting'); assert.ok(Date.now() - t >= 1150);
+  c.srv.close();
+  const o = await pretend('old'), e = dev(o.port); await camera.refresh(e); await camera.step(e, -1, 0); await camera.step(e, -1, 0);
+  assert.deepStrictEqual(o.got, ['-1.00,0.00', 'stop', '-1.00,0.00', 'stop'], 'one that only knows go and stop'); o.srv.close();
 });

@@ -242,6 +242,17 @@ module.exports = {
     return [...new Set(l.map((a) => 'rtsp://' + encodeURIComponent(a.user) + ':' + encodeURIComponent(a.pass) + '@' + dev.ip + ':554/stream2'))].slice(0, 3);
   },
 
+  // One tap on an arrow: one step, always as big. Quick taps wait for each other (three at most), so none is lost halfway through the one before.
+  async step(dev, x, y) {
+    if (!dev.config.turn) throw new Error('This camera can\'t be turned from here');
+    const a = account(dev), one = (v) => Math.max(-1, Math.min(1, Math.round(Number(v) || 0)));
+    x = one(x); y = one(y); if ((!x && !y) || (dev._steps || 0) >= 3) return;
+    dev._steps = (dev._steps || 0) + 1;
+    const p = (dev._look || Promise.resolve()).catch(() => {}).then(() => new Promise((ok) => setTimeout(ok, Math.max(0, 600 - (Date.now() - (dev._stepAt || 0))))))
+      .then(() => ptz.step(dev.config.turn, a.user, a.pass, x, y)).finally(() => { dev._steps--; dev._stepAt = Date.now(); });
+    dev._look = p; return p;
+  },
+
   // Turn the camera while a finger is on an arrow. x and y are -1, 0 or 1; both 0 stops. It always stops by itself after 8 seconds.
   async look(dev, x, y) {
     if (!dev.config.turn) throw new Error('This camera can\'t be turned from here');
