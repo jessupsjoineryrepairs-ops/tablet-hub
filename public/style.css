@@ -246,6 +246,7 @@ body.night .k-tv, body.night .k-speaker { --tint: #3a1a2e; } body.night .k-secur
 .live-dot { display: inline-block; width: 9px; height: 9px; border-radius: 5px; background: #ff3b30; margin-right: 6px; animation: pulse 1.6s infinite; vertical-align: 1px; }
 @keyframes pulse { 50% { opacity: .35; } }
 .cam-tile .cam-msg { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(0,0,0,.6); padding: 10px 16px; border-radius: 12px; font-size: 14px; max-width: 80%; text-align: center; }
+.cam-tile .cam-msg.soft { left: auto; top: auto; right: 10px; bottom: 10px; transform: none; padding: 4px 10px; border-radius: 999px; font-size: 12px; opacity: .85; }
 .cam-tile .go-live { position: absolute; right: 12px; top: 12px; padding: 8px 14px; border-radius: 999px; border: 0; background: rgba(255,255,255,.92); color: #18212b; font-weight: 800; font-size: 14px; }
 .cam-tile.arlo-web { background: linear-gradient(135deg, #0f7a4a, #13a463); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; cursor: pointer; font: inherit; }
 .arlo-web .arlo-logo { font-size: 64px; font-weight: 900; letter-spacing: -2px; line-height: 1; }
