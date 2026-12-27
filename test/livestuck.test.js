@@ -4,7 +4,7 @@ const test = require('node:test'), assert = require('node:assert'), fs = require
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ls-'));
 process.env.HUB_DATA_DIR = dir; process.env.HUB_LIVE_NOTHING_MS = '400'; process.env.HUB_LIVE_ASK_MS = '300'; process.env.HUB_LIVE_MAX = '2'; process.env.HUB_LIVE_QUIET_MS = '700'; process.env.HUB_LIVE_DONE_MS = '900'; process.env.HUB_FFMPEG = path.join(dir, 'ffmpeg');
 // Stands in for ffmpeg: writes a playlist only for an address that ends in "ok".
-fs.writeFileSync(process.env.HUB_FFMPEG, '#!/bin/sh\nfor a; do last="$a"; case "$a" in *://*ok) good=1;; esac; done\n[ "$good" = 1 ] && printf "#EXTM3U\\n" > "$last"\nexec sleep 20\n', { mode: 0o755 });
+fs.writeFileSync(process.env.HUB_FFMPEG, '#!/bin/sh\nfor a; do last="$a"; case "$a" in *://*ok) good=1;; esac; done\ncase "$*" in *://*nopic*) echo "Stream #0:0: Video: h264, 1 reference frame, none; [mp4 @ 0x1] dimensions not set; Could not write header: Invalid argument" >&2; exit 234;; esac\n[ "$good" = 1 ] && printf "#EXTM3U\\n" > "$last"\nexec sleep 20\n', { mode: 0o755 });
 
 test('a stuck camera is let go of and tried again; one that is fine is left alone', { timeout: 15000 }, async () => {
   const { Live } = require('../core/live'), calls = []; let stuck = true;
@@ -82,4 +82,11 @@ test('an Arlo that went quiet, or keeps being late, is told to let go before it 
     const s = await l.ensure('w', 'sub'); await wait(800); l._reap(); await wait(700); assert.deepStrictEqual(calls, ['ask', 'reset', 'ask']); assert.strictEqual(s.state, 'live');
     s.at = Date.now() - 70000; s.feed.late = 6; s.feed.lateFrom = Date.now() - 11000; fs.utimesSync(path.join(s.dir, 'index.m3u8'), new Date(), new Date()); l._reap(); await wait(700); assert.strictEqual(calls.join(), 'ask,reset,ask,reset,ask');
   } finally { l.close(); }
+});
+
+test('an address without a single picture: the camera lets go first, and is not left on the slow way round', { timeout: 15000 }, async () => {
+  const { Live } = require('../core/live'), calls = [], dev = { id: 'e', name: 'E', adapter: 'x', caps: ['live'], info: { cloud: true } };
+  const l = new Live({ get: () => dev, adapters: { x: { liveSource: async () => { calls.push('ask'); return { url: 'rtsps://10.0.0.1/' + (calls.length < 4 ? 'nopic' : 'ok') }; }, liveReset: async () => { calls.push('reset'); } } } });
+  const why = []; l.on('change', (v) => { const s = v.e && v.e.sub; if (s && s.last) why.push(s.last); });
+  try { const s = await l.ensure('e', 'sub'); assert.strictEqual(calls.join(), 'ask,reset,ask,reset,ask'); assert.ok(!s.noThrough); assert.strictEqual(why[0], 'The camera is connected but sent no picture'); } finally { l.close(); }
 });

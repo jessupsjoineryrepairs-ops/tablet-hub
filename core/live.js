@@ -341,7 +341,10 @@ class Live extends EventEmitter {
       if (s.stopped) return;
       // The most telling lines ffmpeg printed (the last line alone is usually just "Input/output error").
       const lines = err.split('\n').map((l) => l.trim().replace(/\S*:\/\/\S+/g, '<address>').replace(/^\[[^\]]+\]\s*/, '')).filter(Boolean);
-      const key = lines.filter((l) => /error|fail|refused|denied|certificate|tls|ssl|unauthor|forbidden|not found|40\d|50\d|method|protocol|timed/i.test(l));
+      // An address, but not one picture came (28 December 2026: "Exiting with exit code -22"). It is the camera, not this ffmpeg: it has to let go before it is asked again.
+      const got = /Video: [^\n]*\d{3,}x\d{3,}/.test(err), empty = !got && /dimensions not set|could not find codec parameters/i.test(err);
+      if (empty) s.quiet = true;
+      const key = lines.filter((l) => !/^a=/.test(l)).filter((l) => /error|fail|refused|denied|certificate|tls|ssl|unauthor|forbidden|not found|40\d|50\d|method|protocol|timed/i.test(l));
       const pick = [].concat(key.slice(0, 2), lines.slice(-1)).filter((l, i, a) => a.indexOf(l) === i);
       let clean = pick.join(' / ').slice(0, 260);
       console.log('[live] ' + s.devId + ' ffmpeg ended: ' + lines.slice(-12).join(' | '));
@@ -349,9 +352,9 @@ class Live extends EventEmitter {
       const where = (/^(\w+):\/\/(?:[^/@]*@)?([^/?]+)/.exec(src.url) || []).slice(1).join('://');
       clean += ' [' + (where || 'no address') + '; ' + tlsNote() + ']';
       if (/certificate verify failed|unable to get local issuer/i.test(err) && !s.insecure) { s.insecure = true; console.log('[live] ' + s.devId + ' certificate check failed, retrying without it'); }
-      if (through && !s.wasLive && (/could not write header|error (initializing|opening) output|muxer/i.test(err) || s.nothing >= 3)) s.noThrough = true; // never let that keep a picture away
+      if (through && got && !s.wasLive && (/could not write header|error (initializing|opening) output|muxer/i.test(err) || s.nothing >= 3)) s.noThrough = true; // never let that keep a picture away (only when there was one: an empty first try must not leave the camera on the slow way round for good)
       const cloud = !!(dev && dev.info && dev.info.cloud);
-      const why = s.wasLive && s.tries < 2 ? 'Reconnecting…' // Arlo ends each stream after a few minutes: that's normal
+      const why = empty && cloud ? (s.tries < 1 && s.wasLive ? 'Reconnecting…' : 'The camera is connected but sent no picture') : s.wasLive && s.tries < 2 ? 'Reconnecting…' // Arlo ends each stream after a few minutes: that's normal
         : refused(err) ? (cloud ? 'Arlo didn\'t let the picture through. Trying again…' : 'Wrong camera username or password')
         : /Connection refused|timed out|No route/i.test(err) ? (cloud ? 'Can\'t reach Arlo\'s video' : 'Can\'t reach the camera') : cloud && !s.wasLive ? 'Arlo answered, but the camera sent no picture' + (clean ? ' (' + clean + ')' : '') : 'The camera stopped sending video' + (clean ? ' (' + clean + ')' : '');
       this._failed(s, why);
@@ -363,12 +366,13 @@ class Live extends EventEmitter {
       console.log('[live] ' + s.devId + ' no video in time: ' + (err.split('\n').pop() || '').replace(/\S*:\/\/\S+/g, '<address>').slice(0, 160));
       try { proc.kill('SIGKILL'); } catch (e) {}
     }, NOTHING_MS || (dev.info && dev.info.cloud ? 18000 : 25000));
-    // Arlo's first go: after 9 seconds without a word about a picture there won't be one. Asking again gets it sooner than waiting on.
-    const deaf = !NOTHING_MS && dev.info && dev.info.cloud && !s.nothing ? setTimeout(() => {
+    // Arlo's first go: after 9 seconds (7 when it had played) without a word about a picture there won't be one. Asking again gets it sooner than waiting on.
+    const deaf = !NOTHING_MS && dev.info && dev.info.cloud && (!s.nothing || (s.wasLive && s.nothing % 3)) ? setTimeout(() => {
       if (s.stopped || s.proc !== proc || s.state === 'live' || /Video: /.test(err)) return;
       console.log('[live] ' + s.devId + ' nothing yet: asking again');
+      s.quiet = true;
       try { proc.kill('SIGKILL'); } catch (e) { /* gone */ }
-    }, 9000) : null;
+    }, s.wasLive ? 7000 : 9000) : null; // (one that played a moment ago is awake)
     proc.on('exit', () => clearTimeout(deaf));
     proc.on('exit', () => clearTimeout(giveUp));
     // Mark ready once the first playlist is written.
