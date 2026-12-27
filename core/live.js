@@ -335,7 +335,7 @@ class Live extends EventEmitter {
       s.proc = null;
       this._failed(s, e.code === 'ENOENT' ? 'ffmpeg is not installed. In Termux run: pkg install ffmpeg' : e.message);
     });
-    proc.on('exit', () => {
+    proc.on('close', () => { // (not 'exit': what it said last can come in just after that)
       if (s.proc !== proc) return;
       s.proc = null;
       if (s.stopped) return;
