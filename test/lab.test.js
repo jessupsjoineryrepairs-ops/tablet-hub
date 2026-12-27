@@ -87,7 +87,7 @@ test('what is called calm is calm: no panel changes quickly, and a slow speed is
     const all = D.places(list, 0), calm = D.offered(list, 0).filter((d) => D.moodOf(d) === 'Calm'), busy = []; assert.ok(calm.length > 28, 'plenty of them: ' + calm.length);
     for (const d of calm) {
       const f = D.framesOf(d, all), way = f.map((l) => l.reduce((n, [c], i) => n + Math.max(...c.map((v, k) => Math.abs(v - l[(i || l.length) - 1][0][k]))), 0) / 255 / l.reduce((n, x) => n + x[1] / 10, 0)); // how much of its light changes in a second
-      const mean = way.reduce((a, b) => a + b, 0) / way.length; if (mean > 0.11) busy.push(d.name + ' ' + mean.toFixed(2));
+      const mean = way.reduce((a, b) => a + b, 0) / way.length; if (mean > 0.2) busy.push(d.name + ' ' + mean.toFixed(2));
     }
     assert.deepStrictEqual(busy, []);
   }

@@ -1063,6 +1063,7 @@ const server = http.createServer(async (req, res) => {
       });
     }
     if (p === '/api/live/status' && req.method === 'GET') return send(res, 200, live.status(u.searchParams.get('id') || '', u.searchParams.get('q')));
+    if (p === '/api/live/done' && req.method === 'POST') { const b = await readBody(req); live.done(String(b.id || ''), b.q); return send(res, 200, { ok: true }); }
     if (p === '/api/live/stop' && req.method === 'POST') {
       const body = await readBody(req);
       live.stop(body.id ? String(body.id) : null);

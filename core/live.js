@@ -204,6 +204,12 @@ class Live extends EventEmitter {
     return s;
   }
 
+  // A screen has no more use for this one. If nobody else watches it either, the camera is let go of now rather than in a minute.
+  done(devId, quality) {
+    const s = this._get(devId, quality), at = Date.now(); if (!s) return;
+    const t = setTimeout(() => { if (!s.stopped && !s.waiting && s.seen <= at + 500 && this.streams.get(s.key) === s) { this._stop(s); this._changed(); } }, Number(process.env.HUB_LIVE_DONE_MS) || 4000); if (t.unref) t.unref();
+  }
+
   file(devId, quality, name) {
     if (!/^(index\.m3u8|seg\d+\.ts)$/.test(name)) return null;
     const s = this.touch(devId, quality);

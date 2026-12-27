@@ -272,7 +272,7 @@ it, so later photos locked with the same code appear by themselves. The opened p
 Swipe left on the home page (or tap **Cameras** at the bottom).
 
 - Cameras that are plugged in (Tapo and other RTSP cameras) **play live all the time** while the page is open. They use
-  the camera's small stream on the wall and the sharp one when you tap a camera for full screen. The hub copies the
+  the camera's small stream first, then its sharp one, camera by camera, for as long as the tablet keeps up; full screen always shows the sharp one. The hub copies the
   camera's video without re-encoding it, so the tablet can show several at once. If a camera only sends H.265 video,
   switch it to H.264 in its app (the tablet's browser can't play H.265).
 - **Arlo link:** the Cameras page has a **Link Arlo cameras** tile. It opens `/arlo-link.html`, which copies a one-tap script; run it once on my.arlo.com (signed in) and the hub takes over that session, so your cameras, live view and doorbell appear on the Cameras page. Redo it if Arlo ever signs you out.

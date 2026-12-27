@@ -69,16 +69,16 @@ Object.assign(EFFECTS, {
   runway: lane('Lively', 'Pulse Line', 'Two quick beats running along, blue, then pink', 'pulse', ['#00c8ff', '#ff00b4'], 6),
   theatre: lane('Party', 'Theatre Lights', 'Amber and red bulbs running round the sign', 'marquee', ['#ff9600', '#ff0028'], 6),
   glowworm: lane('Nature', 'Glowworm Cave', 'Tiny blue-green lights here and there, moving slowly', 'fairy', ['#00ffb4', '#00b4ff', '#3cffd2', '#00505a'], 2),
-  fireplace: lane('Calm', 'Fireplace', 'Orange and red spots, glowing and fading', 'embers', ['#ff5a00', '#ff2800', '#ff8c14', '#b41400'], 1),
+  fireplace: lane('Calm', 'Fireplace', 'Orange and red spots, glowing and fading', 'embers', ['#ff5a00', '#ff2800', '#ff8c14', '#b41400'], 3),
   ribbon: lane('Nature', 'Sky Ribbon', 'Green and violet bands, some bright and some faint', 'aurora', ['#00ff78', '#00c8b4', '#5a28ff', '#b41edc'], 3),
-  galaxy: lane('Calm', 'Galaxy Drift', 'Deep blue, violet and magenta drifting by', 'aurora', ['#3200c8', '#8c1eff', '#ff1e96', '#003cff'], -2),
+  galaxy: lane('Calm', 'Galaxy Drift', 'Deep blue, violet and magenta drifting by', 'aurora', ['#3200c8', '#8c1eff', '#ff1e96', '#003cff'], 0),
   morse: lane('Lively', 'Secret Message', 'Dots and dashes of green light', 'morse', ['#00ff64', '#00ff64', '#00dcff', '#00ff64'], 6),
   glitter: lane('Party', 'Party Glitter', 'Pink, violet and blue with bright glints running through', 'glints', ['#ff0078', '#7800ff', '#0078ff'], 6),
   toytrain: lane('Christmas', 'Toy Train', 'Red, green and gold wagons coming past', 'train', ['#ff0000', '#00b428', '#ffa000'], 5),
   fairylights: lane('Christmas', 'Fairy Lights', 'Red, green, gold and blue bulbs, some bright and some faint', 'fairy', ['#ff0000', '#00c828', '#ffa000', '#0050ff', '#ff7814'], 3),
   pohutukawa: lane('Christmas', 'Pōhutukawa', 'Waves of flower red, leaf green and gold', 'wave', ['#ff0a1e', '#009632', '#ffaa00'], 3),
-  lagoon: lane('Calm', 'Blue Lagoon', 'Slow waves of blue and turquoise', 'wave', ['#003cff', '#00a0dc', '#00f0be'], -2),
-  floss: lane('Calm', 'Candyfloss', 'Pink into violet into rose, slowly', 'run', ['#ff3c96', '#a03cff', '#ff5ab4'], -1),
+  lagoon: lane('Calm', 'Blue Lagoon', 'Slow waves of blue and turquoise', 'wave', ['#003cff', '#00a0dc', '#00f0be'], 0),
+  floss: lane('Calm', 'Candyfloss', 'Pink into violet into rose, slowly', 'run', ['#ff3c96', '#a03cff', '#ff5ab4'], 1),
   neongrid: lane('Party', 'Neon Grid', 'Cyan and magenta sparks through the dark', 'laser', ['#0a28a0', '#00e6ff', '#ff00c8'], 5),
   bricks: lane('Party', 'Rainbow Blocks', 'Blocks of every colour marching by', 'blocks', ['#ff0000', '#ff8200', '#f0f000', '#00c83c', '#0064ff', '#8c00ff'], 5, { size: 2 }),
 });
@@ -90,12 +90,12 @@ Object.assign(EFFECTS, since('2026-12-26', {
   skyrocket: lane('New Year', 'Skyrockets', 'Bright heads with long tails in every colour', 'slopes', ['#ff0050', '#ffb400', '#00b4ff', '#8c32ff'], 8, { size: 4 }),
   midnight: lane('New Year', 'Midnight Express', 'Blue, gold and violet wagons, rolling into the new year', 'train', ['#001ee6', '#ffaa14', '#5a14dc'], 6),
   fizz: lane('New Year', 'Fizz', 'Gold and rose, bubbling along', 'rapids', ['#ff9600', '#ff3c64', '#ffb400'], 5),
-  lanternfest: lane('Calm', 'Lantern Festival', 'Soft red and orange lights floating past in the dark', 'lanterns', ['#ff4600', '#ffaa00', '#ff1e50'], 0),
-  silkroad: lane('Calm', 'Silk Road', 'Violet and blue in many shades, like silk in the light', 'shimmer', ['#7800ff', '#0050ff'], -1),
-  moonlight: lane('Calm', 'Moonlight on Water', 'Deep blues shimmering slowly', 'shimmer', ['#0032c8', '#0078ff', '#3c50ff'], -2, { size: 4 }),
-  hills: lane('Calm', 'Rolling Hills', 'Greens rising and falling, one behind the other', 'slopes', ['#00a03c', '#78c800', '#00b478'], -1, { size: 4 }),
-  sunsetstrip: lane('Calm', 'Sunset Strip', 'Orange, pink and violet, each sliding down to nothing', 'slopes', ['#ff3c00', '#ff9600', '#ff2878', '#8c28c8'], -1),
-  sandman: lane('Calm', 'Sandman', 'Dim ember colours creeping by. Good for falling asleep', 'slopes', ['#8c2800', '#6e0f00', '#8c3c00', '#5a0a14'], -3, { size: 5 }),
+  lanternfest: lane('Calm', 'Lantern Festival', 'Soft red and orange lights floating past in the dark', 'lanterns', ['#ff4600', '#ffaa00', '#ff1e50'], 2),
+  silkroad: lane('Calm', 'Silk Road', 'Violet and blue in many shades, like silk in the light', 'shimmer', ['#7800ff', '#0050ff'], 1),
+  moonlight: lane('Calm', 'Moonlight on Water', 'Deep blues shimmering slowly', 'shimmer', ['#0032c8', '#0078ff', '#3c50ff'], 0, { size: 4 }),
+  hills: lane('Calm', 'Rolling Hills', 'Greens rising and falling, one behind the other', 'slopes', ['#00a03c', '#78c800', '#00b478'], 1, { size: 4 }),
+  sunsetstrip: lane('Calm', 'Sunset Strip', 'Orange, pink and violet, each sliding down to nothing', 'slopes', ['#ff3c00', '#ff9600', '#ff2878', '#8c28c8'], 1),
+  sandman: lane('Calm', 'Sandman', 'Dim ember colours creeping by. Good for falling asleep', 'slopes', ['#8c2800', '#6e0f00', '#8c3c00', '#5a0a14'], -1, { size: 5 }),
   rapids: lane('Nature', 'White Water', 'Blue streaks rushing past, bright on top', 'rapids', ['#0028c8', '#0096ff', '#00dcc8'], 6),
   starlitsea: lane('Nature', 'Starlit Sea', 'Dark blue water with bright stars shooting through', 'run', ['#0014a0', '#0050dc', '#0a28c8'], 3, { top: 'star', topMuch: 1, topColor: '#78c8ff' }),
   riverbank: lane('Nature', 'Fireflies on the River', 'Green and blue flowing by, with little yellow lights', 'run', ['#00783c', '#00a08c', '#005ac8', '#00963c'], 3, { top: 'sparkle', topMuch: 3, topColor: '#d2ff00' }),
@@ -116,14 +116,14 @@ Object.assign(EFFECTS, since('2026-12-26', {
 }));
 // 27 December 2026: calmer ones
 Object.assign(EFFECTS, since('2026-12-27', {
-  stillwater: lane('Calm', 'Still Water', 'Blue and teal in many shades, hardly moving', 'shimmer', ['#0032c8', '#0078dc', '#00aab4'], -2, { size: 4 }),
-  eveningsky: lane('Calm', 'Evening Sky', 'Orange, rose and violet gliding by, very slowly', 'run', ['#ff6400', '#ff1e50', '#a01ec8', '#ff3c28'], -2, { size: 4 }),
-  lastembers: lane('Calm', 'Last Embers', 'Deep reds and orange, glowing here and there', 'embers', ['#ff3c00', '#c81400', '#ff6e00', '#a00a00'], -1, { size: 4 }),
-  lullaby: lane('Calm', 'Lullaby', 'Long soft waves of violet and blue', 'wave', ['#5a1eff', '#1e46ff', '#9628ff'], -2, { size: 4, glow: 35 }),
-  starrynight: lane('Calm', 'Starry Night', 'A blue night with a few soft lights floating past', 'lanterns', ['#3c78ff', '#8250ff', '#28a0ff'], -1, { size: 4, glow: 20 }),
-  forestbath: lane('Calm', 'Forest Bath', 'Moss, fern and pine, one into the other', 'shimmer', ['#00781e', '#50aa00', '#008c5a'], -2, { size: 4 }),
-  warmhug: lane('Calm', 'Warm Hug', 'Amber and red, soft and slow', 'run', ['#ff8200', '#ff5000', '#ff280a', '#ff6400'], -3, { size: 4 }),
-  deepsleep: lane('Calm', 'Deep Sleep', 'The darkest reds, creeping by all night long', 'shimmer', ['#780a00', '#5a0500', '#8c1e00'], -4, { size: 5 }),
+  stillwater: lane('Calm', 'Still Water', 'Blue and teal in many shades, hardly moving', 'shimmer', ['#0032c8', '#0078dc', '#00aab4'], 0, { size: 4 }),
+  eveningsky: lane('Calm', 'Evening Sky', 'Orange, rose and violet gliding by, very slowly', 'run', ['#ff6400', '#ff1e50', '#a01ec8', '#ff3c28'], 0, { size: 4 }),
+  lastembers: lane('Calm', 'Last Embers', 'Deep reds and orange, glowing here and there', 'embers', ['#ff3c00', '#c81400', '#ff6e00', '#a00a00'], 1, { size: 4 }),
+  lullaby: lane('Calm', 'Lullaby', 'Long soft waves of violet and blue', 'wave', ['#5a1eff', '#1e46ff', '#9628ff'], 0, { size: 4, glow: 35 }),
+  starrynight: lane('Calm', 'Starry Night', 'A blue night with a few soft lights floating past', 'lanterns', ['#3c78ff', '#8250ff', '#28a0ff'], 1, { size: 4, glow: 20 }),
+  forestbath: lane('Calm', 'Forest Bath', 'Moss, fern and pine, one into the other', 'shimmer', ['#00781e', '#50aa00', '#008c5a'], 0, { size: 4 }),
+  warmhug: lane('Calm', 'Warm Hug', 'Amber and red, soft and slow', 'run', ['#ff8200', '#ff5000', '#ff280a', '#ff6400'], -1, { size: 4 }),
+  deepsleep: lane('Calm', 'Deep Sleep', 'The darkest reds, creeping by all night long', 'shimmer', ['#780a00', '#5a0500', '#8c1e00'], -2, { size: 5 }),
 }));
 // What each of the older ones is for.
 const MOOD = {
@@ -150,7 +150,7 @@ const RUN = {
 // How an effect runs along a strip: { colors, step, wide, back }
 function alongOf(key) {
   const e = EFFECTS[key], r = RUN[key];
-  return r ? { colors: r[0], step: r[1], wide: r[2], back: !!r[3], calm: moodOf(key) === 'Calm' ? 2 : 1 } : e ? { colors: e.sequence, step: Math.max(150, e.transition), wide: e.spread, back: e.direction === IN, done: !!e.mine, calm: moodOf(key) === 'Calm' ? 2 : 1 } : null;
+  return r ? { colors: r[0], step: r[1], wide: r[2], back: !!r[3], calm: moodOf(key) === 'Calm' ? 1.2 : 1 } : e ? { colors: e.sequence, step: Math.max(150, e.transition), wide: e.spread, back: e.direction === IN, done: !!e.mine, calm: moodOf(key) === 'Calm' ? 1.2 : 1 } : null;
 }
 
 // For the screen: what it looks like in words, which way it runs, its colours, and a picture (below).
@@ -204,7 +204,7 @@ function player(key) {
   });
   if (list.length > 1 && String(list[0]) === String(list[list.length - 1])) list.pop();
   if (quick(e)) return { every: 600, at: (t, n) => list[n % list.length] };
-  const calm = moodOf(key) === 'Calm', secs = calm ? 5.5 : 1.9; // (for one colour)
+  const calm = moodOf(key) === 'Calm', secs = calm ? 3.4 : 1.9; // (for one colour)
   return { every: 700, at: (t) => { const p = (t / secs) % list.length, i = Math.floor(p), f = p - i; return calm ? glide(list[i], list[(i + 1) % list.length], f, true) : glide(list[i], list[(i + 1) % list.length], f < 0.45 ? 0 : (f - 0.45) / 0.55); } };
 }
 // From one colour to the next round the colour wheel. Straight from red to green, or orange to teal, goes through a pale cream: those hop, or, when it has to be calm (sink), go down and come up again in the other colour.

@@ -301,7 +301,9 @@ class Google extends EventEmitter {
   }
 
   // ---- Shopping list (Google Tasks) ----
-  async _listId() {
+  // Asked for twice at the same moment: once is enough, or a new Google account gets two lists called Shopping.
+  _listId() { if (!this._finding) { const p = this._finding = this._findList(); const done = () => { if (this._finding === p) this._finding = null; }; p.then(done, done); } return this._finding; }
+  async _findList() {
     const s = settings();
     if (s.taskListId) return s.taskListId;
     const j = await this.call('GET', '/tasks/v1/users/@me/lists?maxResults=100');
