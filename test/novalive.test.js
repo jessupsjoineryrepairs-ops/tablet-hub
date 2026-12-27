@@ -259,7 +259,7 @@ function wall(peak) {
   const h = { sent: [], asked: [], notes: [], text: '', t: 0, now: 1e6, tap: null, before: 0 };
   class WS { constructor() { this.readyState = 0; h.ws = this; } send(b) { h.sent.push(new Int16Array(b)); } close() { this.readyState = 3; } }
   class AC { get currentTime() { return h.t; } resume() {} close() {} createBuffer(c, n, r) { return { duration: n / r, copyToChannel() {} }; } createGain() { return { gain: {}, connect() {} }; } createBufferSource() { return { connect() {}, start() {}, stop() {} }; } }
-  const win = { WebSocket: WS, AudioContext: AC, HubVoice: { diag: () => ({ micPeak: peak }), note: (t) => h.notes.push(t), _afterWake: (t) => { const m = /hey nova ?(.*)/.exec(t); return m ? m[1] : null; }, tapStart: (fn, before) => { h.tap = fn; h.before = before; fn(new Float32Array(2048).fill(0.3), 16000, true); }, tapStop() {} } };
+  const win = { WebSocket: WS, AudioContext: AC, HubVoice: { diag: () => ({ micPeak: peak, micMode: h.mode }), note: (t) => h.notes.push(t), called: (t) => /nova/i.test(t), _afterWake: (t) => { const m = /hey nova ?(.*)/.exec(t); return m ? m[1] : null; }, tapStart: (fn, before) => { h.tap = fn; h.before = before; fn(new Float32Array(2048).fill(0.3), 16000, true); }, tapStop() {} } };
   const D = { now: () => h.now };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-live.js'), 'utf8'), { window: win, WebSocket: WS, HubVoice: win.HubVoice, location: { protocol: 'http:', host: 'x' }, Date: D, setInterval: (fn) => { h.tick = fn; return 1; }, clearInterval() {}, setTimeout() { return 1; }, clearTimeout() {}, Int16Array, Float32Array, Uint8Array, ArrayBuffer, Math, JSON, String,
     fetch: (url, o) => { h.asked.push([url, o.body.byteLength]); return Promise.resolve({ json: () => Promise.resolve({ ok: true, text: h.text }) }); } });
@@ -527,7 +527,8 @@ test('woken by mistake, she does not introduce herself; asked who she is, she do
   require('../core/novalive').attach(srv, { _tools: () => [], snapshot: () => 'SNAP', _needsConfirm: () => null, _runTool: async () => ({}) }, null);
   await new Promise((r) => srv.listen(0, r));
   const intro = 'I\u2019m your smart hub, how can I help you today?';
-  for (const [t, sounds, cut] of [[{ heard: 'and then we went to town', says: intro }, 0, false], [{ heard: '', says: intro }, 0, false], [{ heard: 'Hey Nova', says: intro }, 0, false], [{ heard: 'over there', says: intro, late: 700 }, 1, true],
+  for (const [t, sounds, cut] of [[{ heard: 'and then we went to town', says: intro }, 0, false], [{ heard: '', says: intro }, 0, false], [{ heard: 'Hey Nova', says: intro }, 0, false], [{ heard: 'over there', says: intro, late: 700 }, 0, false], [{ heard: 'over there', says: intro, late: 1200 }, 2, false], // (known too late: she finishes her sentence)
+   
     [{ heard: 'Hey Nova, who are you?', says: intro }, 2, false], [{ heard: 'Hey Nova, good morning', says: intro }, 2, false], [{ heard: 'Hey Nova, how warm is it?', says: 'It is 21 degrees.' }, 2, false]]) {
     turn = t; let n = 0, stopped = false;
     const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live');
@@ -562,6 +563,29 @@ test('she never talks to fill a silence, to herself or to another assistant, and
     c.close(); assert.deepStrictEqual([got, !!over], [sounds, ended], JSON.stringify(list));
   }
   g.close(); srv.close();
+});
+
+// "She says something and it cuts out before she finishes" (27 December 2026).
+test('her own loud voice, straight out of the speaker beside the microphone, never cuts her off; you still can', () => {
+  for (const mode of ['plain', 'filtered']) for (const share of [0.1, 0.5, 0.9]) {
+    const h = wall(0.05); h.mode = mode; h.live.begin({}); h.ws.readyState = 1; h.ws.onopen(); h.ws.onmessage({ data: JSON.stringify({ type: 'ready', model: 'm' }) });
+    // Twelve seconds of talk: words of half a second to a second, soft and loud, with breaths between them.
+    const v = new Int16Array(24000 * 12), at = (t) => (t % 3.1 < 0.5 ? 0.01 : t % 3.1 < 1.2 ? 0.3 : t % 3.1 < 1.4 ? 0.02 : t % 3.1 < 2.6 ? 0.8 : 0.25); for (let i = 0; i < v.length; i++) v[i] = at(i / 24000) * 32767;
+    h.t = 0.1; h.ws.onmessage({ data: v.buffer }); const t0 = h.t + 0.15; h.sent.length = 0;
+    for (let i = 0; i < 80; i++) h.block(Math.max(0.004, share * at(Math.max(0, h.t + 0.128 - t0 - 0.12))));
+    assert.strictEqual(h.loud(), 0, mode + ' ' + share + ': that was all her own');
+    if (share < 0.9) { for (let i = 0; i < 8; i++) h.block(1); assert.ok(h.loud() >= 4, mode + ' ' + share + ': you, louder'); }
+  }
+});
+
+test('woken by mistake: silently gone if nobody called her, and never cut off in the middle of a sentence', () => {
+  const start = () => { const h = wall(0.05), o = { h, ended: null, say: (m) => h.ws.onmessage && h.ws.onmessage({ data: m.byteLength ? m : JSON.stringify(m) }) }; h.live.begin({ onEnd: (w) => { o.ended = w; } }); h.ws.readyState = 1; h.ws.onopen(); o.say({ type: 'ready', model: 'm' }); return o; }, voice = new Int16Array(24000).buffer;
+  let o = start(); o.h.live.doubt('and then he said'); o.say({ type: 'heard', text: 'and then he said it was fine' }); o.say(voice); assert.match(o.ended, /not meant/); assert.ok(!o.h.live.playing(), 'not a word');
+  for (const t of ['Hey Noah, what is the time', 'hey nova what is the time']) { o = start(); o.h.live.doubt('over there'); o.say({ type: 'heard', text: t }); o.say(voice); assert.strictEqual(o.ended, null, t); assert.ok(o.h.live.playing()); }
+  o = start(); o.h.live.doubt('over there'); o.say({ type: 'done', text: 'Lights off' }); o.say({ type: 'heard', text: 'lights off' }); o.say(voice); assert.strictEqual(o.ended, null, 'she did something: she says so');
+  o = start(); o.say(voice); o.h.live.doubt('over there'); o.say({ type: 'heard', text: 'over there' }); o.say(voice); assert.strictEqual(o.ended, null, 'talking already');
+  o = start(); o.h.live.leave(); assert.strictEqual(o.ended, 'stopped', 'nothing said yet: gone at once');
+  o = start(); o.say(voice); o.h.live.leave(); assert.strictEqual(o.ended, null); o.h.sent.length = 0; o.h.block(0.5); o.h.block(0.5); assert.strictEqual(o.h.sent.length, 0, 'she listens to nobody any more'); o.say(voice); assert.ok(o.h.live.playing()); o.say({ type: 'turn' }); assert.strictEqual(o.ended, 'stopped'); assert.ok(o.h.live.playing(), 'and still gets to the end');
 });
 
 test('the last of her own voice, still in the room as the sound ends, is not taken for you; you are, at once', () => {

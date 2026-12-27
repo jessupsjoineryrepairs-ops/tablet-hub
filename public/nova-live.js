@@ -19,7 +19,7 @@
   var loud = 1; // her own volume, 0 to 1 (the speaker button at the top)
   function stopPlayback() {
     sources.forEach(function (s) { try { s.onended = null; s.stop(); } catch (e) {} });
-    sources = []; nextAt = 0;
+    sources = []; nextAt = 0; hum = [];
   }
   // A tablet's small speakers make a voice boomy and dull: take out the rumble and boxiness, lift the part that carries the words, and even
   // out loud and soft. Everything she says goes through this.
@@ -31,6 +31,14 @@
     return a[0];
   }
   var toneIn = null;
+  // How loud what she says is, every twentieth of a second: her echo in the microphone follows it, somebody talking over her doesn't.
+  // share: how much of it the microphone hears, learned anew whenever she starts (the volume may have been changed), so she never takes herself for you.
+  var hum = [], share = 0, learn = 0;
+  function humming() {
+    var t = out ? out.currentTime : 0, top = 0; while (hum.length && hum[0].t < t - 0.8) hum.shift();
+    for (var i = 0; i < hum.length && hum[i].t < t + 0.05; i++) if (hum[i].v > top) top = hum[i].v;
+    return top * loud;
+  }
   function play(buf) {
     if (!out) return;
     if (voiceAt) { if (window.HubVoice && HubVoice.note) HubVoice.note('she answered ' + ((Date.now() - voiceAt) / 1000).toFixed(1) + 's after you finished'); voiceAt = 0; }
@@ -43,6 +51,7 @@
     var g = out.createGain(); g.gain.value = loud; s.connect(g); g.connect(toneIn || out.destination);
     var t = nextAt > out.currentTime + 0.01 ? nextAt : out.currentTime + 0.15; // a small head start, so a slow moment doesn't crackle
     s.start(t); nextAt = t + ab.duration;
+    for (var k = 0; k < n; k += 1200) { var top = 0; for (i = k; i < n && i < k + 1200; i += 3) if (Math.abs(f[i]) > top) top = Math.abs(f[i]); hum.push({ t: t + k / 24000, v: top }); }
     sources.push(s);
     s.onended = function () { var k = sources.indexOf(s); if (k >= 0) sources.splice(k, 1); lastAct = Date.now(); };
     lastAct = Date.now();
@@ -99,7 +108,7 @@
   }
 
   function tap(f32, rate, early) {
-    if (!ws) return;
+    if (!ws || leaving) return;
     var pk = 0, i;
     for (i = 0; i < f32.length; i++) { var a = f32[i] < 0 ? -f32[i] : f32[i]; if (a > pk) pk = a; }
     var hers = ringing();
@@ -119,8 +128,10 @@
     if (!hers && !early) voiceIn(pk * lift);
     if (early || !hers) { held = []; over = 0; return up(pcm.buffer); }
     // She's talking. Two loud blocks in a row is you talking over her: send those and what follows. Anything else is her own echo.
-    var now = Date.now();
-    if (pk > Math.max(BARGE_MIN, echo * BARGE_OVER)) over++; else { over = 0; echo += (pk - echo) * 0.2; }
+    var now = Date.now(), her = humming(), mark = Math.max(BARGE_MIN, echo * BARGE_OVER, her * share * 2);
+    if (her > 0.04 && (learn > 0 || pk <= mark)) share = Math.max(pk / her, share * 0.985);
+    if (her > 0.04 && learn > 0) { learn--; over = 0; }
+    else if (pk > mark) over++; else { over = 0; echo += (pk - echo) * 0.2; }
     if (over >= (now < sayingDone ? 6 : plainMic ? 4 : 2)) bargeUntil = now + 1200;
     if (now < bargeUntil) { while (held.length) up(held.shift()); return up(pcm.buffer); }
     held.push(pcm.buffer); if (held.length > 3) held.shift();
@@ -135,6 +146,13 @@
     if (window.HubVoice && HubVoice.note) { if (heardNow) HubVoice.note('Nova heard: "' + heardNow + '"'); if (saidNow) HubVoice.note('Nova said: "' + saidNow.trim() + '"'); }
     heardNow = saidNow = '';
   }
+
+  // Woken by mistake after all. Not a word has been said yet: gone, silently. In the middle of a sentence: she gets to the end of it, but listens to nobody any more.
+  var leaving = false, doubted = '', talkedYet = false;
+  function leave() { if (!active) return; if (!playing()) return end('stopped'); leaving = true; }
+  // The speech service wrote down something else than her name. When what Gemini heard has nothing of it either, nobody was talking to her.
+  function doubt(ct) { if (active && !talkedYet) doubted = ct; }
+  function meant(t) { return named || (HubVoice.called && HubVoice.called(t)) || /\b(?:hey|hay|hi|hello|ok|okay)\b/i.test(t); }
 
   function end(why, words) {
     if (!active) return;
@@ -182,6 +200,7 @@
     try { out = new AC({ sampleRate: 24000 }); } catch (e) { try { out = new AC(); } catch (e2) { return false; } }
     try { out.resume(); } catch (e) {}
     try { toneIn = tone(out); } catch (e) { toneIn = null; }
+    leaving = false; doubted = ''; talkedYet = false; hum = []; learn = 5;
     failHandled = false; active = true; ready = false; heardAny = false; gotAny = false; named = false; did = false; saidAll = ''; wakeAt = Date.now(); lastAct = Date.now(); nextAt = 0;
     waiting = []; held = []; over = 0; bargeUntil = sayingDone = 0; echo = 0.01; mine = []; loudest = 0; loudAt = Date.now(); asking = false; talked = voiceAt = voiceTop = 0; toldHub = false;
     plainMic = !!(HubVoice.diag && HubVoice.diag().micMode === 'plain'); if (plainMic) echo = 0.15; // no echo filter: her own voice comes back louder
@@ -194,7 +213,10 @@
     ws.onopen = function () { hubAt = Date.now(); if (window.HubVoice && HubVoice.note) HubVoice.note('hub connected in ' + (hubAt - openedAt) + 'ms'); try { while (waiting.length) ws.send(waiting.shift()); } catch (e) {} tellHub(); };
     var openedAt = Date.now();
     ws.onmessage = function (ev) {
-      if (typeof ev.data !== 'string') { gotAny = true; play(ev.data); return; }
+      if (typeof ev.data !== 'string') {
+        if (doubted && !talkedYet && !did && heardNow && !meant(heardNow)) { if (HubVoice.note) HubVoice.note('nobody called her: back to sleep'); return end('bye, not meant for her'); }
+        talkedYet = true; gotAny = true; play(ev.data); return;
+      }
       var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
       if (m.type === 'log') { if (window.HubVoice && HubVoice.note) HubVoice.note(m.text); }
       else if (m.type === 'ready') { ready = true; if (window.HubVoice && HubVoice.note) HubVoice.note('live ready in ' + (Date.now() - wakeAt) + 'ms (' + m.model + ')'); lastAct = Date.now(); if (cb.onReady) cb.onReady(m); }
@@ -205,7 +227,7 @@
       else if (m.type === 'page') { if (cb.onPage) cb.onPage(m.page, m.camera); }
       else if (m.type === 'devices') { if (cb.onDevices) cb.onDevices(m.ids, m.want); }
       else if (m.type === 'done') { sayingDone = Date.now() + 5000; did = true; saidAll = ''; if (cb.onDone) cb.onDone(m.text); }
-      else if (m.type === 'turn') { lastAct = Date.now(); tell(); }
+      else if (m.type === 'turn') { lastAct = Date.now(); tell(); if (leaving) end('stopped'); }
       else if (m.type === 'error') { var early = !ready || !!m.text; if (m.fatal) failed(/allowance|key/i.test(m.error) ? 5 * 60000 : 30000); end('error: ' + m.error, m.text); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail(m.error, m.text); } }
       else if (m.type === 'end') end(m.reason || 'ended');
     };
@@ -224,11 +246,12 @@
         if ((been > (hubAt ? OWN_MS : OPEN_MS) && Date.now() - loudAt > 900) || been > GIVE_UP_MS) return doItOurselves(why);
       }
       if (!ready) return;
+      if (leaving && !playing() && quiet > 1500) return end('stopped');
       if (ready && !playing() && quiet > (did && !/\?\s*$/.test(saidAll) ? DONE_MS : heardAny ? IDLE_MS : FIRST_MS)) end('quiet');
     }, 250);
     return true;
   }
 
-  window.NovaLive = { begin: begin, warm: warm, cool: cool, tone: tone, volume: function (v) { loud = Math.max(0, Math.min(1, Number(v))); }, end: function () { end('stopped'); }, active: function () { return active; }, named: function () { return named; },
+  window.NovaLive = { begin: begin, warm: warm, cool: cool, tone: tone, volume: function (v) { loud = Math.max(0, Math.min(1, Number(v))); }, end: function () { end('stopped'); }, leave: leave, doubt: doubt, active: function () { return active; }, named: function () { return named; },
     ok: ok, why: why, playing: playing };
 })();

@@ -100,7 +100,9 @@
     var no = function (why) { if (ear && ear.ask === q) ear.ask = null; if (ear && q.top >= line.maybe) ear.missedAt = Date.now(); if (!q.asked) return; note('not woken (' + q.top.toFixed(1) + '), ' + why); st.wakeInfo = 'Not woken: ' + why; if (cb.onMaybe) cb.onMaybe(false); };
     var yes = function (why) { q.woke = true; if (ear && ear.ask === q) ear.ask = null; note(why + ': woke in ' + (Date.now() - q.at) + 'ms'); st.wakeInfo = why; woken(q.at, false); };
     // (She has just let something like it go by: somebody trying again is let in a little sooner.)
-    var sure = s >= line.sure - (now - ear.missedAt < 8000 ? 0.5 : 0) && (sens() > 1 || !viaCloud), half = q.top >= line.maybe;
+    // Sure, but not beyond doubt: she waits the half second it takes to hear what the cloud made of it (27 December 2026: two false alarms in a row).
+    var soon = now - ear.missedAt < 8000, clear = viaCloud && !soon && line.clear != null ? line.clear : line.sure - (soon ? 0.5 : 0);
+    var sure = s >= clear && (sens() > 1 || !viaCloud), half = q.top >= line.maybe, enough = q.top >= line.sure && sens() > 1; // enough: if the cloud has nothing to say
     // The cloud writes down the same couple of seconds. Half sure: it must have heard her name as well, or what it usually makes of it. Only faintly
     // like it: it must have written exactly "hey nova", and is asked once the words are over. Sure: she doesn't wait for it, but if it plainly
     // heard people talking about something else, she goes back to sleep before anything comes of it.
@@ -108,15 +110,17 @@
       q.asked = true;
       if (cb.onMaybe) cb.onMaybe(true); // unseen: the line to Gemini is opened meanwhile
       confirmWake(function answer(ok, ct) {
-        if (q.woke) { if (!ok && justTalk(ct)) takeBack(ct); return; }
+        if (q.woke) { if (!ok && justTalk(ct)) takeBack(ct); else if (!ok && ct && cb.onDoubt) { note('the cloud heard "' + ct + '"'); cb.onDoubt(ct); } return; }
         if (!ear || ear.ask !== q) return;
         if (ok && (q.top >= line.maybe || afterWake(ct) !== null)) return yes('Her own ear was half sure (' + q.top.toFixed(1) + '), the cloud heard "' + ct + '"');
         // She was so quick that those seconds may have stopped just short of the end of her name: once more, with what came after.
         if (ct !== null && q.top >= line.maybe && !q.again) { q.again = true; return confirmWake(answer, 0, clipPcm(3)); }
+        if (ct === null && enough) return yes('Her own ear was sure (' + q.top.toFixed(1) + '), the cloud didn\'t answer');
         no(ct === null ? 'the cloud didn\'t answer' : 'the cloud heard "' + ct + '"');
       }, 0, clipPcm(2.4));
     }
     if (sure) return yes('Her own ear was sure (' + s.toFixed(1) + ')');
+    if (viaCloud && enough && now - q.at > CLOUD_MS) return yes('Her own ear was sure (' + q.top.toFixed(1) + '), the cloud was slow');
     if (viaCloud ? now - q.at > 3500 : now - q.at > 500) no(viaCloud ? 'no answer from the cloud' : 'not sure enough');
   }
   // Awake. since: when her name was noticed.
