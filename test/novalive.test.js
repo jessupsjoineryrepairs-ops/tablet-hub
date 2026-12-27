@@ -604,3 +604,35 @@ test('"block the kids in 20 minutes" is a block then, whatever the live voice ma
     }
   } finally { store.load().security = had; g.close(); srv.close(); }
 });
+
+test('something done and told: she stops listening at once; a question keeps her there; talked over twice she stops too', async () => {
+  const store = require('../core/store');
+  store.load().assistant = { geminiKey: 'K', liveModel: 'gemini-test-live' };
+  let sock = null; const say = (o) => sock.send(JSON.stringify({ serverContent: o })), sound = { modelTurn: { parts: [{ inlineData: { data: Buffer.alloc(8).toString('base64'), mimeType: 'audio/pcm;rate=24000' } }] } };
+  const talk = async (steps, slow, ms) => {
+    const g = new WebSocket.Server({ port: 0 }); let started = false;
+    g.on('connection', (s) => { sock = s; s.on('message', async (d) => {
+      const m = JSON.parse(String(d));
+      if (m.setup) return s.send(JSON.stringify({ setupComplete: {} }));
+      if (m.realtimeInput && m.realtimeInput.audio && !started) { started = true; steps[0](); }
+      if (m.toolResponse && steps[1]) steps[1]();
+    }); });
+    process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port;
+    const assistant = { _tools: () => [], snapshot: () => 'SNAP', _needsConfirm: () => null, _runTool: async () => { if (slow) await new Promise((r) => setTimeout(r, slow)); return { done: 'Timer set for 5 minutes' }; } };
+    const srv = http.createServer(); require('../core/novalive').attach(srv, assistant, null); await new Promise((r) => srv.listen(0, r));
+    const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live'), got = [];
+    c.on('open', () => c.send(Buffer.alloc(640))); c.on('message', (d, bin) => { const m = bin ? { type: 'audio' } : JSON.parse(String(d)); got.push(m.type); });
+    await new Promise((r) => { c.on('close', r); setTimeout(r, ms || 1800); }); c.close(); g.close(); srv.close();
+    return { got };
+  };
+  const ask = () => { say({ inputTranscription: { text: 'Hey Nova, set a timer for five minutes' } }); sock.send(JSON.stringify({ toolCall: { functionCalls: [{ id: 't', name: 'set_timer', args: { seconds: 300 } }] } })); };
+  const tell = (text) => () => { say(Object.assign({ outputTranscription: { text } }, sound)); say({ generationComplete: true }); say({ turnComplete: true }); };
+  let r = await talk([ask, tell('Timer set.')], 700); assert.ok(r.got.includes('audio') && r.got.includes('done') && r.got.includes('end'), 'told and over: ' + r.got);
+  r = await talk([ask, tell('Timer set. Shall I dim the lights too?')]); assert.ok(!r.got.includes('end'), 'she asked something');
+  r = await talk([tell('It is half past six.')]); assert.ok(!r.got.includes('end'), 'a chat goes on');
+  r = await talk([() => { ask(); }, () => { say({ turnComplete: true }); setTimeout(tell('Timer set.'), 700); }]); assert.ok(r.got.includes('audio') && r.got.indexOf('end') > r.got.indexOf('audio'), 'not before she has said it: ' + r.got);
+  const cut = (ms) => { say(Object.assign({ outputTranscription: { text: 'Well, that is' } }, sound)); setTimeout(() => { say({ interrupted: true }); say({ turnComplete: true }); }, ms); };
+  const twice = (ms) => () => { say({ inputTranscription: { text: 'and then he went home' } }); cut(ms); setTimeout(cut, ms + 100, ms); };
+  r = await talk([twice(100)], 0, 1000); assert.ok(!r.got.includes('end'), 'a pause for breath in a long question');
+  r = await talk([twice(1050)], 0, 2800); assert.ok(r.got.includes('end'), 'twice in a row is not a conversation');
+});

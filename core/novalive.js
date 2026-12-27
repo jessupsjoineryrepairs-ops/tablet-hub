@@ -204,13 +204,25 @@ async function handle(client, assistant, voice) {
   let asked = false; // the tablet heard someone talking after her name
   let spoke = false; // this turn is already being heard
   let up = null, ready = false, closed = false, endAfterTurn = false, heard = '', said = '', talk = ''; // talk: what has been said earlier in this conversation
+  // Asked for, done and told: the conversation is over, unless she ended with a question. Left open, she'd answer whatever else is said in the room, be cut off by
+  // the next sound, and so on. job: something was done. told: she has said something since. working: tools and slow devices still at it.
+  let job = false, told = false, working = 0, overTimer = null, cuts = 0, talksSince = 0;
+  const over = () => {
+    clearTimeout(overTimer);
+    if (!job || !told || working || pendingAsk.size) return;
+    overTimer = setTimeout(() => { // (the written words can be a moment behind her voice)
+      if (closed || !job || working || pendingAsk.size) return;
+      if (/\?["')\s]*$/.test(said.trim() || last)) { job = false; return; }
+      log('done, so she stopped listening'); send({ type: 'end', reason: 'bye' }); finish();
+    }, 400);
+  };
   const approved = new Map(); // tool + args -> time the person was asked
   let pendingAsk = new Map();
 
   const finish = (why) => {
     if (closed) return;
     closed = true;
-    clearTimeout(nextTimer); clearTimeout(lastTimer); clearInterval(watch);
+    clearTimeout(nextTimer); clearTimeout(lastTimer); clearTimeout(overTimer); clearInterval(watch);
     try { up && up.close(); } catch (e) { /* closing */ }
     dropOthers(null);
     try { client.close(); } catch (e) { /* closing */ }
@@ -312,7 +324,9 @@ async function handle(client, assistant, voice) {
       // Some devices take seconds to say it's done. Nobody has to stand there in silence: she says it's on its way, and hears it if it fails after all.
       const late = {}, out = await (fc.name !== 'control_device' ? work : Promise.race([work.catch(sorry), new Promise((r) => setTimeout(() => r(late), SLOW_MS()).unref())]));
       if (out === late) {
-        work.then((o) => { if (o && o.done) send({ type: 'done', text: o.done }); }, (e) => {
+        job = true; working++;
+        work.then((o) => { working--; if (o && o.done) send({ type: 'done', text: o.done }); over(); }, (e) => {
+          working--; told = false; // she still has to say that it failed
           const what = ((assistant.registry && assistant.registry.get(input.device_id)) || {}).name || 'That', why = e.message || String(e);
           log(fc.name + ' failed after all: ' + why); send({ type: 'done', text: what + ' didn\'t do it: ' + why });
           toUp({ realtimeInput: { text: '[The hub, not a person:] ' + what + ' did not do it after all: ' + why + '. Tell them in a few words.' } });
@@ -320,7 +334,7 @@ async function handle(client, assistant, voice) {
         return respond({ ok: true, still_being_done: true });
       }
       if (out && out.aloud) endAfterTurn = true; // she is about to talk to the Google speaker: this conversation is over
-      if (out && out.done) send({ type: 'done', text: out.done });
+      if (out && out.done) { job = true; send({ type: 'done', text: out.done }); }
       if (out && out.page) send({ type: 'page', page: out.page, camera: out.camera });
       return respond(out && typeof out === 'object' && !Array.isArray(out) ? out : { result: out });
     } catch (e) {
@@ -442,18 +456,23 @@ async function handle(client, assistant, voice) {
         answered = true; kept = []; spoke = tooled = true; open(); release(); // she understood something: let her say so
         const calls = m.toolCall.functionCalls || [];
         const began = Date.now(), took = [];
+        clearTimeout(overTimer); told = false; cuts = 0; working++;
         const responses = await Promise.all(calls.map((c, i) => runCall(c).then((r) => { took[i] = Date.now() - began; return r; })));
         responses.forEach((r, i) => log(took[i] + ' ms: ' + r.name + ' ' + JSON.stringify(calls[i].args || {}).slice(0, 60) + ': ' + (r.response.error ? 'FAILED ' + r.response.error : r.response.done || 'done')));
-        toUp({ toolResponse: { functionResponses: responses } });
+        working--; toUp({ toolResponse: { functionResponses: responses } });
         return;
       }
       if (m.toolCallCancellation) return;
       if (m.goAway) { send({ type: 'end', reason: 'goaway' }); return finish(); }
       const sc = m.serverContent;
       if (!sc) return;
-      if (sc.interrupted) { drop(); spoke = false; send({ type: 'interrupted' }); }
+      if (sc.interrupted) {
+        drop(); spoke = false; clearTimeout(overTimer); told = false; send({ type: 'interrupted' });
+        const real = talksSince && Date.now() - talksSince > 1000; talksSince = 0; // (somebody who only paused for breath in a long question stops her before that)
+        if (real && ++cuts > 1) { log('talked over twice in a row, so she stopped listening'); send({ type: 'end', reason: 'bye' }); return finish(); } // people talking to each other, or a TV
+      }
       const parts = (sc.modelTurn && sc.modelTurn.parts) || [];
-      if (parts.some((p) => p.inlineData) || sc.outputTranscription) { answered = true; kept = []; }
+      if (parts.some((p) => p.inlineData) || sc.outputTranscription) { answered = told = true; kept = []; talksSince = talksSince || Date.now(); }
       for (const p of parts) {
         if (p.inlineData && p.inlineData.data) speakFirst(() => { if (client.readyState === 1) client.send(Buffer.from(p.inlineData.data, 'base64'), { binary: true }); });
       }
@@ -464,7 +483,9 @@ async function handle(client, assistant, voice) {
       else if (sc.turnComplete) { if (!opened) open(); if (said.trim()) { last = said; idles = 0; } opened = false; firstTimer = null; }
       if (sc.turnComplete && held && !asked && onlyName(heard)) { log('heard only her name, so she kept quiet and is still listening'); drop(); heard = said = ''; }
       if (sc.turnComplete) { release(); spoke = false; remember('They said', heard); remember('You said', said); talk = (talk + ' ' + heard + ' ' + said).slice(-600); heard = said = ''; }
+      if (sc.turnComplete) { if (talksSince) cuts = 0; talksSince = 0; } // (she got to the end of it)
       if (sc.turnComplete || sc.generationComplete) {
+        over();
         send({ type: 'turn' });
         if (endAfterTurn) setTimeout(() => { send({ type: 'end', reason: 'bye' }); finish(); }, 400);
       }
