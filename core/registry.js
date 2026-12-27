@@ -5,7 +5,8 @@
 const EventEmitter = require('events');
 const store = require('./store');
 const palette = require('./palette');
-const myfx = require('./myfx');
+const myfx = require('./myfx'), by = require('./bywhom');
+const OWN_MS = Number(process.env.HUB_OWN_LOOK_MS) || 15000; // for so long after the hub told a light something, what it says may still be on its way
 
 const KIND_ORDER = ['light', 'plug', 'climate', 'fan', 'tv', 'speaker', 'camera', 'security', 'internet', 'bridge', 'unknown'];
 
@@ -204,8 +205,28 @@ class Registry extends EventEmitter {
       id: dev.id, adapter: dev.adapter, brand: adapter.label || dev.adapter, kind: dev.kind, ip: dev.ip,
       name: dev.name, defaultName: dev.defaultName, room: dev.room, icon: dev.icon || '', hidden: dev.hidden || !!twin, twin: twin || undefined,
       parentId: dev.parentId, caps, state, online: dev.online, needs: dev.needs,
+      changed: dev.kind === 'light' && dev.config && dev.config.lookLog || undefined,
       error: dev.error, info: dev.info, lastSeen: dev.lastSeen, help: adapter.help || null, fields: adapter.fields || null,
     };
+  }
+
+  // What a light shows, and that in a word or two: [id, name]; null when it isn't known.
+  _lookOf(dev, action, value) { // action, value: what it was just told
+    const s = dev.state || {}, id = action === 'effect' ? value : (this.fx && this.fx.current(dev.id)) || s.effect;
+    if (action === 'power' ? !value : !action && s.on === false) return ['off', 'Off'];
+    if (action === 'color' || (!id && (s.color || s.white))) return ['colour', 'A colour'];
+    if (!id) return null;
+    if (id === myfx.TRY) return [id, 'An effect being made'];
+    const e = myfx.get(id) || (s.effects || []).concat(this.fx ? this.fx.list() : []).find((x) => x.id === id);
+    return [String(id), e ? e.name : String(id).replace(/^Hub /, '')];
+  }
+  // Each time a light shows something else: what, when and by whom, for its own page. A look that changed "by itself" can be looked up there.
+  _logLook(dev, who, action, value) {
+    const look = dev.kind === 'light' && dev.config && this._lookOf(dev, action, value); if (!look) return false;
+    const was = dev.config.lookNow, what = look[1]; if (was === look[0]) return false;
+    dev.config.lookNow = look[0];
+    if (was || who) dev.config.lookLog = (dev.config.lookLog || []).concat({ at: Date.now(), what, by: who || '' }).slice(-15);
+    return true;
   }
 
   // Ask the adapter for fresh state. Bridges (Hue, Kasa strips) can return child devices.
@@ -271,6 +292,12 @@ class Registry extends EventEmitter {
       if (Date.now() < w.until && Math.abs(dev.state.brightness - w.value) > 3) dev.state = Object.assign({}, dev.state, { brightness: w.value });
     }
     if (lit && dev.online && dev.state && dev.state.on === false && (this.lookAt || {})[dev.id] === toldAt) this.emit('lightOff', dev.id, ''); // not by the hub
+    // A Nanoleaf says what it plays. Something else than the hub asked for: picked in its own app, by a schedule there, or with the buttons or a touch on it.
+    // Whatever the hub still wanted to do with it gives way to that.
+    if (adapter.tellsLook && dev.online && !dev._noReply && !dev._handing && (this.lookAt || {})[dev.id] === toldAt && Date.now() - (toldAt || 0) > OWN_MS) {
+      const first = !dev.config.lookNow;
+      if (this._logLook(dev, first ? '' : adapter.tellsLook)) { if (!first) (this.lookAt = this.lookAt || {})[dev.id] = Date.now(); this._persist(dev); }
+    }
     if (dev.online && !dev._noReply) this._remember(dev);
     for (const d of this.devices.values()) if (d.parentId === dev.id) this._remember(d);
     if (JSON.stringify([dev.state, dev.online, dev.needs, dev.error, dev.name]) !== before) {
@@ -329,7 +356,7 @@ class Registry extends EventEmitter {
       // Adapters only need to understand "power"; turn a toggle into on/off here.
       if (action === 'toggle') { action = 'power'; value = !dev.state.on; }
       let result;
-      if (['power', 'effect', 'color'].includes(action)) (this.lookAt = this.lookAt || {})[dev.id] = Math.max(Date.now(), (this.lookAt[dev.id] || 0) + 1); // when it was last told what to show (Automation._keep gives way to that)
+      if (['power', 'effect', 'color'].includes(action)) (this.lookAt = this.lookAt || {})[dev.id] = Math.max(Date.now(), (this.lookAt[dev.id] || 0) + 1); const told = ['power', 'effect', 'color'].includes(action) && this.lookAt[dev.id]; // when it was last told what to show (Automation._keep gives way to that)
       const wasOn = !!(dev.state && dev.state.on);
       if (this.fx) {
         // One built here is painted on by Nanoleaf's own adapter, panel by panel; any other light gets its colours from the hub.
@@ -340,7 +367,7 @@ class Registry extends EventEmitter {
             await adapter.action(dev, 'power', true, this.ctx(dev));
             dev.state = Object.assign({}, dev.state, { on: true });
             await this.fx.start(dev.id, value);
-            dev.config.lastFx = null;
+            dev.config.lastFx = null; this._logLook(dev, by.who() || 'the hub', action, value);
           } catch (e) { this.fx.stop(dev.id); dev.error = friendlyError(e); this.emit('change', dev); throw new Error(dev.error); }
           dev.online = true; dev.error = null;
           this._persist(dev); this.emit('change', dev);
@@ -386,6 +413,7 @@ class Registry extends EventEmitter {
       if (action === 'brightness' && value != null) this._holdBrightness(dev, Math.round(Number(value)), adapter);
       if (action === 'brightness' && value != null && dev.state) dev.state = Object.assign({}, dev.state, { on: true, brightness: Math.round(Number(value)) });
       else if (action === 'power' && dev.state) dev.state = Object.assign({}, dev.state, { on: !!value });
+      if (told && !(o && o.look) && this.lookAt[dev.id] === told) this._logLook(dev, by.who() || 'the hub', action, value); // (not when something else was asked for meanwhile)
       if (!(result && result.skipRefresh)) {
         const target = dev.parentId ? this.devices.get(dev.parentId) || dev : dev;
         // A child (e.g. a Hue light) gets its new state through its parent's refresh.

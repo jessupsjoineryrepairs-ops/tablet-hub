@@ -44,6 +44,7 @@ process.on('unhandledRejection', (e) => console.error('[error]', e));
 // Boot check: the updater starts the new version like this (spare port, empty data folder, nothing touching devices) and only switches over if /health answers.
 const BOOT_CHECK = process.env.HUB_BOOT_CHECK === '1';
 // Run a startup step so that a failure in it is logged but can never stop the hub from starting.
+const W1 = (req, fn) => { const w = require('./core/bywhom'); return w.by(w.screen(req), fn); }; // done by the one at this screen
 function safely(name, fn) { try { return fn(); } catch (e) { console.warn('[startup] ' + name + ' skipped:', e && e.message); } }
 
 const PORT = Number(process.env.HUB_PORT || 8080);
@@ -131,7 +132,7 @@ safely('tree off', () => {
 registry.tree = new Tree(registry, adapters);
 registry.fx = new Fx(registry, registry.tree);
 const automation = new Automation(registry);
-if (!BOOT_CHECK) safely('christmas scene', () => { const x = require('./core/christmas'); x.setUp(store, registry, automation); x.morning(store, automation); setTimeout(() => x.leftOver(store, registry, automation).catch((e) => console.error('[christmas] ' + e.message)), 45000).unref(); }); // once (core/christmas.js)
+if (!BOOT_CHECK) safely('christmas scene', () => { const x = require('./core/christmas'); if (x.past()) { const go = () => x.over(store, registry, automation).then((done) => { if (!done) setTimeout(go, 600000).unref(); }, (e) => console.error('[christmas] ' + e.message)); go(); return; } x.setUp(store, registry, automation); x.morning(store, automation); setTimeout(() => x.leftOver(store, registry, automation).catch((e) => console.error('[christmas] ' + e.message)), 45000).unref(); }); // once (core/christmas.js)
 const rules = new Rules(store, registry, automation); // "when this happens, do that" (core/rules.js)
 const notes = new Notes(store); // the family message board
 const lists = new Lists(store); // named lists ("Camping")
@@ -956,7 +957,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       try {
         const e = myfx.save(body);
-        await myfx.tryEnd(registry, body.putBack ? null : e.id);
+        await W1(req, () => myfx.tryEnd(registry, body.putBack ? null : e.id));
         myfx.changed(registry, e.id).catch(() => {});
         return send(res, 200, { ok: true, effect: e });
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
@@ -965,7 +966,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       try {
         if (!body.effect) { await myfx.tryEnd(registry); return send(res, 200, { ok: true }); }
-        return send(res, 200, await myfx.tryOn(registry, body.effect, body.deviceIds));
+        return send(res, 200, await W1(req, () => myfx.tryOn(registry, body.effect, body.deviceIds)));
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
     if (p === '/api/effects/delete' && req.method === 'POST') {
@@ -986,14 +987,14 @@ const server = http.createServer(async (req, res) => {
     }
     // A light schedule: everything about it at once (core/lightplan.js).
     if (p === '/api/lightplan/try' && req.method === 'POST') {
-      try { const body = await readBody(req); return send(res, 200, Array.isArray(body.lights) ? await lightplan.tryOn(registry, automation, body.lights) : (await lightplan.end(registry), { ok: true })); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+      try { const body = await readBody(req); return send(res, 200, Array.isArray(body.lights) ? await W1(req, () => lightplan.tryOn(registry, automation, body.lights)) : (await lightplan.end(registry), { ok: true })); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
     if (p === '/api/lightplan' && req.method === 'POST') {
       const body = await readBody(req);
       try {
         const one = body.id && automation.list().scenes.find((x) => x.id === body.id), pair = one && automation.offScene(one), sch = body.schedule && automation.list().schedules.find((x) => x.id === body.schedule);
         if (!security.allowed(req) && security.touchesInternet(registry, [].concat(one ? one.actions : [], pair ? pair.actions : [], security.scheduleSteps(automation, sch)))) return send(res, 403, lockedAnswer);
-        return send(res, 200, Object.assign({ ok: true }, await lightplan.save(registry, automation, body)));
+        return send(res, 200, Object.assign({ ok: true }, await W1(req, () => lightplan.save(registry, automation, body))));
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
     m = /^\/api\/scenes\/([^/]+)\/(run|off|times|delete)$/.exec(p);
