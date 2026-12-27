@@ -1612,16 +1612,12 @@ body.has-bgp .rs-bg { display: none; } /* the whole page already has the room ph
 .sheet.wx-full .st-hl span { background: rgba(0,0,0,.25); }
 /* Extra info row: five-day outlook and today so far */
 .sheet.wx-full .st-grid { grid-template-rows: repeat(3, minmax(100px, 1fr)) auto; height: auto; min-height: calc(100vh - 215px); }
-.st-strip { grid-column: 1 / -1; display: grid; grid-template-columns: 1.6fr 1fr; gap: 14px; }
-.st-days, .st-today { display: flex; gap: 8px; background: rgba(14,22,56,var(--ta)); border: 1px solid rgba(190,200,255,.28); border-radius: 18px; padding: 10px 12px; }
+.st-strip { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr; gap: 14px; }
+.st-days { display: flex; gap: 8px; background: rgba(14,22,56,var(--ta)); border: 1px solid rgba(190,200,255,.28); border-radius: 18px; padding: 10px 12px; }
 .st-day { flex: 1; text-align: center; color: #fff; }
 .st-day b { display: block; font-size: 14px; letter-spacing: .06em; text-transform: uppercase; color: #cfd8ff; }
 .st-day i { display: block; width: 40px; height: 40px; margin: 2px auto; } .st-day i svg { width: 100%; height: 100%; }
 .st-day span { font-size: 20px; font-weight: 700; } .st-day em { font-style: normal; color: #9fb0d0; font-weight: 500; }
-.st-today > div { flex: 1; text-align: center; color: #fff; }
-.st-today em { display: block; font-style: normal; font-size: 10px; letter-spacing: .14em; color: #9fb0d0; margin-bottom: 4px; }
-.st-today b { font-size: 30px; font-weight: 400; } .st-today small { font-size: 13px; color: #9fb0d0; margin-left: 3px; }
-@media (max-width: 1100px) { .st-strip { grid-template-columns: 1fr; } }
 .sheet.wx-full .sheet-card .sub { color: #e3eaff; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
 
 /* Internet page: every box follows the Box transparency slider (--ta) */
@@ -1800,9 +1796,8 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
   .sheet.wx-full .st-sub { font-size: min(15px, 2vh); margin-top: 2px; } .sheet.wx-full .st-bar { margin: .8vh 0 .3vh; }
   .sheet.wx-full .st-hl span { font-size: min(26px, 2.1vw); }
   .sheet.wx-full .st-moonbox .st-moonwrap { bottom: 50px; } .sheet.wx-full .st-moonbox .st-moon { zoom: .8; }
-  .sheet.wx-full .st-strip { grid-template-columns: 1.6fr 1fr; gap: 12px; } .st-days, .st-today { padding: .8vh 10px; }
-  .st-day i { width: min(40px, 4.4vh); height: min(40px, 4.4vh); } .st-day span { font-size: min(20px, 1.7vw); white-space: nowrap; } .st-today b { font-size: min(30px, 2.3vw); }
-  .st-today em { letter-spacing: .06em; }
+  .st-days { padding: .8vh 10px; }
+  .st-day i { width: min(40px, 4.4vh); height: min(40px, 4.4vh); } .st-day span { font-size: min(20px, 1.7vw); white-space: nowrap; }
 }
 
 /* Dimmers on the light tiles */
@@ -2412,3 +2407,32 @@ body:has(#lights:not(.hidden)) .drawer-grip, body:has(#cPop:not(.hidden)) .drawe
   .page-home .home-right #todayCard, .page-home .home-right #nowCard { align-self: flex-end; }
   .page-home .home-right .home-low { justify-content: flex-end !important; }
 }
+
+/* The station page (28 December 2026): Outside and Wind higher up, and under them what today and the week have done. */
+.st-more { grid-column: 1 / -1; }
+.sheet.wx-full .st-more { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-content: center; align-items: center; gap: .6vh 8px; }
+.st-more > div { text-align: center; color: #fff; }
+.st-more em { display: block; font-style: normal; font-size: 10px; letter-spacing: .1em; color: #9fb0d0; }
+.st-more b { display: block; font-size: min(30px, 4vh, 2.6vw); font-weight: 400; line-height: 1.15; white-space: nowrap; } .st-more b small { font-size: .5em; color: #9fb0d0; margin-left: 2px; }
+.st-more > div > span { display: block; font-size: 12px; color: #c3cdee; line-height: 1.2; }
+.st-big.teal + .st-sub { margin-top: 6px; }
+@media (min-width: 1101px), (min-width: 850px) and (orientation: landscape) {
+  .sheet.wx-full .st-grid .st-hero, .sheet.wx-full .st-grid .st-wind { grid-row: 1 / 3; }
+  .sheet.wx-full .st-grid .st-more { grid-column: 1 / 3; grid-row: 3; }
+  .sheet.wx-full .st-grid .st-sunmoon { grid-column: 3 / 5; grid-row: 3; }
+  .sheet.wx-full .st-grid .st-wind .w-dial { max-width: min(100%, 36vh); }
+  .sheet.wx-full .st-grid .st-hero .st-fcast { margin: 4px 0 8px; }
+}
+/* "I want the time to be as high as possible" (28 December 2026): the time, date and notes start right at the top of the tablet's home page. A card that pops up simply covers them. */
+@media (min-width: 901px) { .page-home .home-grid > .home-left { margin-top: -66px; } }
+/* Each day's morning, afternoon and evening */
+.st-day u { display: flex; justify-content: center; gap: 6px; text-decoration: none; } .st-day s { display: block; text-decoration: none; font-size: 10px; color: #9fb0d0; }
+.sheet.wx-full .st-day u i { width: min(38px, 4.4vh, 3vw); height: min(38px, 4.4vh, 3vw); margin: 0 auto -2px; }
+@media (max-width: 700px) { .sheet.wx-full .st-grid .st-hero, .sheet.wx-full .st-grid .st-wind { grid-column: 1 / -1; } .st-days { overflow-x: auto; } .st-day { flex: 0 0 96px; } }
+@media (max-width: 700px) { .sheet.wx-full .st-grid .st-wind .w-dial { max-width: 250px; margin: 0 auto; } }
+/* Weather → Live maps */
+.wx-maps { display: flex; gap: 8px; margin: 12px 0 10px; }
+.wx-maps button { padding: 9px 26px; border-radius: 999px; border: 1px solid rgba(190,200,255,.35); background: rgba(14,22,56,var(--ta)); color: #fff; font-size: 16px; font-weight: 700; }
+.wx-maps button.sel { background: linear-gradient(135deg, #5b4de0, #2a7fff); }
+.wx-map { display: block; width: 100%; height: 68vh; border: 0; border-radius: 18px; background: #0f1330; }
+.sheet.wx-full #sheetBody > .wx-map { flex: 1 1 0; min-height: 0; height: auto; }
