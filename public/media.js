@@ -51,7 +51,8 @@
     el.setAttribute('data-go', 'youtube');
     el.innerHTML = '<div class="now-row"><div class="now-art yt"></div><div><h3>YouTube</h3><div class="now-title">' + esc(yt.title) + '</div><div class="now-sub">' + esc(yt.channel) + '</div></div></div>';
   }
-  var mem = {}, own = false, heard = '', tries = null;
+  var mem = {}, own = false, UP = 'hubMusicUp'; try { mem.up = Date.now() - Number(sessionStorage.getItem(UP)) < 120000; } catch (e) { /* private mode */ } // the card was up when this page was reloaded (an update)
+  var heard = '', tries = null;
   // Paused or stopped here: still sound after a moment? Once more, twice. Then say so, and the card is back. Once it has been quiet, or somebody went to
   // Spotify or pressed Play there, it did stop: what sounds after that is meant to, and is left alone.
   function hushed(n) {
@@ -109,6 +110,7 @@
   if (hears()) setInterval(function () {
     if (document.hidden) return;
     var l = here(), k = JSON.stringify(l), t = JSON.stringify(l ? { on: true, playing: !!l.playing, title: l.title, artist: l.artist } : { on: false });
+    try { if (l && l.playing) sessionStorage.setItem(UP, String(Date.now())); else sessionStorage.removeItem(UP); } catch (e) { /* private mode */ }
     if (k !== heard) { heard = k; if (U.state.page === 'home') HubMedia.look(); }
     if (t !== told || (l && Date.now() - toldAt > 60000)) { told = t; toldAt = Date.now(); api('POST', '/api/media/tablet', JSON.parse(t)).catch(function () { told = ''; }); }
   }, 2000);

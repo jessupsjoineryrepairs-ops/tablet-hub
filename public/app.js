@@ -4500,7 +4500,7 @@
     var video = document.createElement('video'), ms = new MediaSource(), url = URL.createObjectURL(ms), stopped = false, isLive = false, sb = null, queue = [], ws = null, parked = false, quiet = false;
     video.poster = NO_POSTER;
     var gapKey = 'camGap2-' + id, known = 0; try { known = Math.min(4, Number(localStorage.getItem(gapKey)) || 0); } catch (e) { /* private mode */ }
-    var skipped = 0, look = [], rate = [0, 0, 0], drawn = 0, turns = 0, gaps = known ? [1, 2, 3].map(function () { return { t: Date.now(), v: known }; }) : [], begun = false, last = 0, froze = [], still = 0, frames = 0, timer = null;
+    var skipped = 0, look = [], rate = [0, 0, 0], drawn = 0, turns = 0, gaps = known ? [1, 2, 3].map(function () { return { t: Date.now() - 40000, v: known }; }) : [], begun = false, last = 0, froze = [], still = 0, frames = 0, timer = null;
     video.muted = true; video.autoplay = true; video.playsInline = true; video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
     video.src = url; box.appendChild(video);
     var end = function () { var b = video.buffered; return b.length ? b.end(b.length - 1) : 0; };
@@ -4533,29 +4533,21 @@
         queue.push(new Uint8Array(ev.data)); feed();
       };
     });
-    // The pace. Video comes in bursts, so what's in hand goes up and down by itself: look at the most and the least of the last few seconds, and
-    // change speed gently and seldom. An arrow press jumps close to live once; after that it catches up by playing faster, never by skipping again.
-    var hand = [], pace = 1, wasTurning = false;
+    // The pace (pace.js). An arrow press jumps close to live once; after that it catches up by playing faster, never by skipping again.
+    var paced = new window.HubPace(), pace = 1, wasTurning = false;
     timer = setInterval(function () {
       var e = end(), n = Date.now(), at = video.currentTime, b = video.buffered; if (stopped || parked) return;
       // Nothing comes any more (Arlo ends each viewing after a few minutes, and is asked again at once): it stays, and plays on when there's more. Not for ever.
       if (isLive && last && n - last > 4000) { if (n - last > 14000) return fail1('Reconnecting…'); if (!quiet) { quiet = true; onState('hold'); } }
       if (!e) return;
       for (var i = 0; begun && i + 1 < b.length; i++) if (at >= b.end(i) - 0.15 && at < b.start(i + 1)) { try { video.currentTime = b.start(i + 1) + 0.01; } catch (er) { /* not ready */ } return; } // a hole in the camera's clock
-      var lag = e - at, turning = n - turnAt < 3000, want = Math.min(4, Math.max(0.6, gap() + 0.35)), near = Math.min(0.8, Math.max(0.35, gap() * 0.4)), to = null; // near: how close to live while turning; not quite so close on bad Wi-Fi
+      var lag = e - at, turning = n - turnAt < 3000, want = window.HubPace.want(gap()), near = Math.min(0.8, Math.max(0.35, gap() * 0.4)), to = null; // near: how close to live while turning; not quite so close on bad Wi-Fi
       if (!begun) { if (e - b.start(0) < want) return; begun = true; to = want; } // a cushion first: the small picture is showing meanwhile
       else if (lag < 0 || lag > want + 4) to = want;
       else if (turning && !wasTurning && lag > near + 0.4) to = near;
-      if (to != null) { try { video.currentTime = Math.max(b.start(b.length - 1), e - to); } catch (er) { /* not ready */ } hand = []; pace = 1; }
-      else if (turning) { hand = []; pace = lag > near + 0.3 ? 1.4 : lag < near + 0.1 ? 1 : pace; }
-      else {
-        hand.push({ t: n, v: lag }); while (n - hand[0].t > 4000) hand.shift();
-        var most = 0, least = 99; hand.forEach(function (x) { most = Math.max(most, x.v); least = Math.min(least, x.v); });
-        if (wasTurning || most < want - 0.4) pace = most < want - 1 ? 0.88 : 0.94;
-        else if (pace < 1 && most >= want) pace = 1;
-        else if (n - hand[0].t > 3500 && least > want + 0.4) pace = least > want + 1.2 ? 1.2 : 1.08;
-        else if (pace > 1 && least < want) pace = 1;
-      }
+      if (to != null) { try { video.currentTime = Math.max(b.start(b.length - 1), e - to); } catch (er) { /* not ready */ } paced.clear(); pace = 1; }
+      else if (turning) { pace = lag > near + 0.3 ? 1.4 : lag < near + 0.1 ? 1 : pace; paced.clear(pace); }
+      else pace = paced.next(n, lag, gap(), wasTurning);
       wasTurning = turning;
       if (video.playbackRate !== pace) video.playbackRate = pace;
       if (video.paused) { var p = video.play(); if (p && p.catch) p.catch(function () {}); }
