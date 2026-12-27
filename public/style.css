@@ -1772,7 +1772,10 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .wx-says { margin: 12px 0 0; padding: 12px 18px; border-radius: 16px; background: rgba(14,22,56,var(--ta)); color: #fff; font-size: 19px; line-height: 1.4; }
 .wx-plot { height: 46vh; margin-top: 10px; border-radius: 16px; background: rgba(14,22,56,var(--ta)); overflow: hidden; }
 .wx-tip { margin-top: 6px; text-align: center; font-size: 14px; color: #e3eaff; text-shadow: 0 1px 6px rgba(0,0,0,.6); }
-.sheet.wx-full .wx-chart { width: 100%; height: 100%; max-height: none; margin: 0; display: block; touch-action: pan-y; }
+.wx-plot { position: relative; display: flex; }
+.wx-scale { flex: none; display: block; } .wx-swipe { flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: none; } .wx-swipe::-webkit-scrollbar { display: none; }
+.sheet.wx-full .wx-chart { width: auto; height: auto; max-width: none; max-height: none; margin: 0; display: block; }
+.wx-now { position: absolute; right: 12px; bottom: 40px; min-height: 40px; padding: 0 18px; border: 0; border-radius: 20px; background: #fdb44b; color: #14163a; font: inherit; font-weight: 700; } .wx-now.hidden { display: none; }
 .sheet.wx-full .wx-line { stroke: #2de2c8; stroke-width: 2; }
 .sheet.wx-full .wx-ax { fill: #dbe4ff; font-size: 13px; }
 .sheet.wx-full .wx-peakline { stroke: #ffb020; } .sheet.wx-full .wx-peakdot { fill: #ffb020; }
