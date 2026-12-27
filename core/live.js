@@ -96,7 +96,7 @@ class Live extends EventEmitter {
     super();
     this.registry = registry;
     this.streams = new Map(); // key -> stream
-    this.direct = new Direct(); // full screen, with next to no delay
+    this.direct = new Direct({ idleMs: BIG ? 20000 : 4000 }); // with next to no delay
     sweep(); // left over from last run
     fs.rmSync(DIR, { recursive: true, force: true });
     // However the hub stops (an update, a restart), its ffmpegs go with it. Left behind, they keep the camera busy and write over the next run's files.
@@ -147,7 +147,7 @@ class Live extends EventEmitter {
         this._stopOldest(8000);
         if (this.streams.size > 0) throw new Error('The tablet is short of memory right now, so it can only show the cameras already open.');
       }
-      s = { key, devId, quality, dir: path.join(DIR, safe(devId), quality), state: 'starting', error: null, seen: Date.now(), tries: 0, proc: null, ready: null };
+      s = { key, devId, quality, dir: path.join(DIR, safe(devId), quality), state: 'starting', error: null, seen: Date.now(), tries: 0, proc: null, ready: null, feed: this.direct.feed(key) };
       this.streams.set(key, s);
       this._start(s);
     }
@@ -169,12 +169,18 @@ class Live extends EventEmitter {
     return s.state === 'live' || this._recent(s) ? s : null;
   }
 
-  // Straight through to one screen (core/direct.js), for a camera on the home Wi-Fi.
+  // Straight through to a screen (core/direct.js). The small picture, and the only one of a cloud camera, comes out of the stream that runs for it anyway;
+  // the big one of a camera on the home Wi-Fi has a connection of its own.
   serveDirect(devId, quality, req, res) {
     const dev = this.registry.get(devId);
-    if (!this.canPlay(dev) || (dev.info && dev.info.cloud)) return Promise.reject(new Error('This camera can\'t show live video here'));
+    if (!this.canPlay(dev)) return Promise.reject(new Error('This camera can\'t show live video here'));
+    if (this._q(devId, quality) === 'sub') return this.peek(devId, 'sub').then(() => {
+      const s = this.touch(devId, 'sub'); if (!s) throw new Error('Stream stopped');
+      if (s.transcode) throw new Error('This picture is H.265, which the tablet can\'t play straight through');
+      return this.direct.join(s.feed, res);
+    });
     const key = safe(devId) + '/' + quality, mem = freeMemMB();
-    if (!this.direct.feeds.has(key) && (this.direct.feeds.size >= 2 || (mem != null && mem < LOW_MEM_MB))) return Promise.reject(new Error('Too many cameras at once for this tablet.'));
+    if (!this.direct.feeds.has(key) && (this.direct.feeds.size >= (BIG ? 6 : 2) || (mem != null && mem < LOW_MEM_MB))) return Promise.reject(new Error('Too many cameras at once for this tablet.'));
     return this.direct.serve(key, () => this.registry.adapters[dev.adapter].liveSource(dev, quality), req, res);
   }
 
@@ -184,8 +190,8 @@ class Live extends EventEmitter {
     if (has) { has.seen = Date.now(); return has.quality; }
     const mem = freeMemMB();
     while (this.streams.size && (this.streams.size >= MAX_STREAMS || (mem != null && mem < LOW_MEM_MB))) this._stopOldest(0);
-    this.ensure(devId, 'main').catch(() => null);
-    return 'main';
+    this.ensure(devId, 'sub').catch(() => null); // the one the screens begin with
+    return 'sub';
   }
 
   // Somebody is walking up to the doorbell: wake its camera now, so it's live by the time they press. For half a minute, and not all day long in a busy street (it runs on a battery).
@@ -204,10 +210,13 @@ class Live extends EventEmitter {
     return s;
   }
 
+  // A screen that gets it straight through asks for nothing: it watches as long as it's connected.
+  _watched() { for (const s of this.streams.values()) if (s.feed && (s.feed.viewers.size || s.feed.pending)) s.seen = Date.now(); }
+
   // A screen has no more use for this one. If nobody else watches it either, the camera is let go of now rather than in a minute.
   done(devId, quality) {
     const s = this._get(devId, quality), at = Date.now(); if (!s) return;
-    const t = setTimeout(() => { if (!s.stopped && !s.waiting && s.seen <= at + 500 && this.streams.get(s.key) === s) { this._stop(s); this._changed(); } }, Number(process.env.HUB_LIVE_DONE_MS) || 4000); if (t.unref) t.unref();
+    const t = setTimeout(() => { this._watched(); if (!s.stopped && !s.waiting && s.seen <= at + 500 && this.streams.get(s.key) === s) { this._stop(s); this._changed(); } }, Number(process.env.HUB_LIVE_DONE_MS) || 4000); if (t.unref) t.unref();
   }
 
   file(devId, quality, name) {
@@ -285,15 +294,20 @@ class Live extends EventEmitter {
     args.push('-fflags', '+genpts', '-i', src.url, '-map', '0:v:0');
     if (s.transcode) args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '1', '-vf', 'scale=-2:' + (s.quality === 'main' || (dev.info && dev.info.cloud) ? '720' : '480'), '-pix_fmt', 'yuv420p', '-g', '30');
     else args.push('-c:v', 'copy');
+    const through = !s.transcode && !s.noThrough; // the same pictures once more, straight to the screens (core/direct.js)
+    if (through) args.push('-an', '-f', 'mp4', '-movflags', 'empty_moov+default_base_moof+frag_every_frame', '-flush_packets', '1', 'pipe:1', '-map', '0:v:0', '-c:v', 'copy');
+    if (s.transcode) this.direct._end(s.feed, new Error('This picture is H.265, which the tablet can\'t play straight through'));
+    this.direct.again(s.feed);
     args.push('-an',
       // Half-second pieces, cut without waiting for the camera's next full picture (often 4 seconds away), so the first one is ready at once.
       '-f', 'hls', '-hls_time', '0.5', ...(dev.info && dev.info.cloud && !goOn ? ['-hls_init_time', '0.2'] : []), '-hls_list_size', '40', '-hls_flags', 'delete_segments+omit_endlist+split_by_time' + (goOn ? '+append_list' : ''),
       '-hls_segment_filename', path.join(s.dir, 'seg%d.ts'), list);
     let proc;
     try {
-      proc = spawn(process.env.HUB_FFMPEG || 'ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+      proc = spawn(process.env.HUB_FFMPEG || 'ffmpeg', args, { stdio: ['ignore', through ? 'pipe' : 'ignore', 'pipe'] });
     } catch (e) { return this._failed(s, e.message); }
     s.proc = proc;
+    if (through) proc.stdout.on('data', (d) => { if (s.proc === proc) this.direct.take(s.feed, d); });
     let err = '';
     proc.stderr.on('data', (d) => {
       err = (err + d).slice(-4000);
@@ -333,6 +347,7 @@ class Live extends EventEmitter {
       const where = (/^(\w+):\/\/(?:[^/@]*@)?([^/?]+)/.exec(src.url) || []).slice(1).join('://');
       clean += ' [' + (where || 'no address') + '; ' + tlsNote() + ']';
       if (/certificate verify failed|unable to get local issuer/i.test(err) && !s.insecure) { s.insecure = true; console.log('[live] ' + s.devId + ' certificate check failed, retrying without it'); }
+      if (through && !s.wasLive && (/could not write header|error (initializing|opening) output|muxer/i.test(err) || s.nothing >= 3)) s.noThrough = true; // never let that keep a picture away
       const cloud = !!(dev && dev.info && dev.info.cloud);
       const why = s.wasLive && s.tries < 2 ? 'Reconnecting…' // Arlo ends each stream after a few minutes: that's normal
         : refused(err) ? (cloud ? 'Arlo didn\'t let the picture through. Trying again…' : 'Wrong camera username or password')
@@ -399,6 +414,7 @@ class Live extends EventEmitter {
   _stop(s) {
     s.stopped = true;
     clearTimeout(s.retry);
+    if (s.feed) this.direct.end(s.feed, new Error('Stream stopped'));
     if (s.proc) { try { s.proc.kill('SIGKILL'); } catch (e) {} s.proc = null; }
     this.streams.delete(s.key);
     fs.rmSync(s.dir, { recursive: true, force: true });
@@ -412,12 +428,14 @@ class Live extends EventEmitter {
   // Make room by stopping the stream nobody has fetched for longest, but never one still being watched (idle under idleMs):
   // stopping those made cameras on the same page evict each other, so none ever started.
   _stopOldest(idleMs) {
+    this._watched();
     const oldest = [...this.streams.values()].filter((s) => !s.waiting || !idleMs).sort((a, b) => a.seen - b.seen)[0];
     if (oldest && Date.now() - oldest.seen >= (idleMs || 0)) this._stop(oldest);
   }
 
   _reap() {
     let changed = false;
+    this._watched();
     // It says it plays, but nothing new has come for a while (the camera went quiet without hanging up): begin again, in the same playlist.
     for (const s of this.streams.values()) {
       if (s.state !== 'live' || !s.proc) continue;
