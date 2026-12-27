@@ -26,3 +26,6 @@ test('too little in hand: a touch slower until there is enough again', () => {
   const p = new Pace(); let n = 0; const go = (lag, k) => { let r; for (let i = 0; i < k; i++) r = p.next(n += 120, lag, 1, false); return r; };
   assert.strictEqual(go(0.2, 5), 0.88); p.clear(); assert.strictEqual(go(0.7, 5), 0.94); assert.strictEqual(go(1.4, 5), 1); assert.strictEqual(go(2.2, 40), 1.12); assert.strictEqual(go(4.5, 40), 1.6); assert.strictEqual(go(1.3, 40), 1);
 });
+test('far behind: it skips to now, but not for what is only between two bursts', () => {
+  for (const [lag, gap, far] of [[7, 4, true], [7, 0.1, true], [2.2, 0.1, true], [1.5, 0.1, false], [2.8, 1, false], [3, 1.5, false], [7, 6, true], [6, 6, false]]) assert.strictEqual(Pace.tooFar(lag, gap), far, lag + ' s behind, away ' + gap + ' s');
+});
