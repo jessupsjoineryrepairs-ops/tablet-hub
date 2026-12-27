@@ -10,7 +10,7 @@ const tapo = require('../adapters/tapo-effects'), official = require('../adapter
 const NEAR = { wreaths: 'pass', planets: 'orbit', xplanets: 'orbit', clockwork: 'spin', fireflies: 'glowfly', lava: 'lava', waves: 'sea', campfire: 'flicker', arctic: 'aurora', thunder: 'storm', comet: 'chase', pulse: 'heart',
   wheels: 'spin', garden: 'bloom', neon: 'jump', days: 'rise', bulbs: 'spin', candy: 'slant', snowfall: 'fall', fireworks: 'rocket', radar: 'beam', pingpong: 'scan', dominoes: 'wipe', catmouse: 'snake', glass: 'fill', disco: 'jump' };
 const THEIRS = { flow: 'flow', wheel: 'wheel', explode: 'burst', highlight: 'sparkle', random: 'swap', fade: 'fade' }; // Nanoleaf's own movements
-const fresh = (day) => (day && Date.now() - Date.parse(day) < 21 * 86400e3) || undefined; // made in the last three weeks
+const fresh = (day) => (day && Date.now() - Date.parse(day) < 21 * 86400e3 ? day : undefined); // made in the last three weeks
 const strong = (list) => { const out = []; for (const c of list) { const m = Math.max(...c); if (m < 40) continue; const h = E.hex(c.map((v) => v * 255 / m)); if (!out.includes(h)) out.push(h); } return out.slice(0, 5); };
 
 // A light's own effects often don't say their colours: then the ones their name brings to mind, for the picture, and to start your own from.

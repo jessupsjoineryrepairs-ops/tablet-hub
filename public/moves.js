@@ -38,6 +38,35 @@
       var u = s / 72, on = [], M = Math.max(3, Math.min(5, o.cs.length)); for (var j = 0; j < M; j++) on.push([o.cs[j % o.cs.length], Math.pow(bell(dist(p, p.ex * 0.95 * Math.sin(TAU * ([1, 2, 1, 3, 2][j] * u + dice(j, 21))), p.ey * 0.9 * Math.sin(TAU * ([2, 1, 3, 1, 3][j] * u + dice(j, 22)))), 1.45 * o.big), 0.7)]); return blend(dim(o.base, 0.05), on);
     } };
   });
+  // 27 December 2026: "I want some calmer ones". Nothing in these goes dark, hops or flashes.
+  panels('lull', 'Lullaby', 'One long breath of light goes slowly from end to end, and everything around it stays softly lit', { group: 'calm', way: true, dial: 'Width', near: 'tide' }, function (o) {
+    return { n: o.N * 24, dt: dt(o, 6), at: function (p, s) { var u = s / 24, x = (p.gx + p.gy * 0.25) * 0.075 / o.big; return dim(o.soft(u * 0.5 * 2 - o.dir * x), 0.5 + 0.5 * swing(u - o.dir * x * 1.6)); } };
+  });
+  panels('ripple', 'Still water', 'Very soft rings of light widen from the middle, like on a pond in the evening', { group: 'calm', way: true, dial: 'Width', near: 'tide' }, function (o) {
+    return { n: o.N * 24, dt: dt(o, 6), at: function (p, s) { var u = s / 24, r = out(p) * 0.17 / o.big; return dim(o.soft(u - o.dir * r * 0.6), 0.48 + 0.52 * swing(2 * u - o.dir * r)); } };
+  });
+  panels('horizon', 'Horizon', 'The colours lie over each other like an evening sky, and drift up and down a little', { group: 'calm', near: 'fade' }, function (o) {
+    return { n: 48, dt: dt(o, 5), at: function (p, s) {
+      var u = s / 48, h = p.ey > 1.5 ? (1 - p.y) / 2 : (p.x + 1) / 2; return dim(ramp(o.list, 0.08 + 0.84 * h + 0.13 * Math.sin(TAU * (u + p.gx * 0.05)) + 0.05 * Math.sin(TAU * (2 * u + dice(p.i, 51)))), 0.74 + 0.26 * swing(u + p.gx * 0.06 + 0.3));
+    } };
+  });
+  panels('cinders', 'Last embers', 'What is left of a fire: every panel glows up and sinks away in its own time', { group: 'calm', near: 'candle' }, function (o) {
+    return { n: 60, dt: dt(o, 6), at: function (p, s) {
+      var u = s / 60, k = 1 + Math.floor(dice(p.i, 52) * 2), v = 0.7 * swing(k * u + dice(p.i, 53)) + 0.3 * swing((k + 1) * u + dice(p.i, 54)); return dim(ramp(o.list, clamp(v + 0.12 * Math.sin(TAU * (u + p.gx * 0.1)))), 0.3 + 0.7 * v);
+    } };
+  });
+  panels('night', 'Starry sky', 'A still night sky. Here and there a star comes up slowly and fades again. The first colour is the sky', { group: 'calm', dial: 'How many', near: 'tide' }, function (o, all) {
+    var lit = {}, places = all && all.length ? all : [], first = places.slice().sort(function (a, b) { return dice(a.i, 55) - dice(b.i, 55); }).slice(0, Math.max(1, Math.round(places.length * 0.3 * o.big))); first.forEach(function (p) { lit[p.id] = true; });
+    return { n: 80, dt: dt(o, 6), at: function (p, s) {
+      var u = s / 80, sky = dim(o.base, 0.42 + 0.16 * swing(u + p.gx * 0.08 + p.gy * 0.05)), is = lit[p.id], v = is ? Math.pow(swing((1 + Math.floor(dice(p.i, 56) * 2)) * u + dice(p.i, 57)), 2.4) : 0; return is ? H.melt(sky, o.rest[Math.floor(dice(p.i, 58) * o.rest.length)], v * 0.95) : sky;
+    } };
+  });
+  panels('moon', 'Moonlight', 'One big soft light sails slowly over the wall and back. The last colour is the moon', { group: 'calm', dial: 'Size', near: 'tide' }, function (o) {
+    var sky = o.N > 2 ? o.list.slice(0, -1) : [dim(o.list[0], 0.4), o.list[0]], moon = o.list[o.N - 1];
+    return { n: 60, dt: dt(o, 4), at: function (p, s) {
+      var u = s / 60, x = 0.92 * p.ex * Math.sin(TAU * u), y = p.ey * 0.45 * Math.cos(2 * TAU * u), d = dist(p, x, y), v = bell(d, 1.35 * o.big), c = dim(ramp(sky, 0.5 + 0.5 * p.y * 0.8 + 0.12 * Math.sin(TAU * (u + p.gx * 0.06))), 0.6); return H.melt(H.melt(c, moon, 0.45 * bell(d, 2.6 * o.big)), moon, v);
+    } };
+  });
   panels('zoom', 'Hyperspace', 'The colours come rushing at you from the middle, faster and faster', { group: 'lively', way: true, dial: 'Width', dark: true, near: 'jump' }, function (o) {
     return { n: o.N * 8, dt: dt(o, 6), at: function (p, s) { var r = Math.log(1 + out(p) * 1.1) * 1.25 / o.big, v = s / 8 - o.dir * r; return dim(o.soft(v), 0.12 + 0.88 * Math.pow(swing(2 * v + 0.12 * dice(p.i, 23)), 1.3)); } };
   });

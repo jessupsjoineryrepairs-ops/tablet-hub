@@ -21,7 +21,7 @@ function runOf(value) {
   if (myfx.is(value)) { const e = myfx.get(value); return e && e.for === 'strip' ? E.along(e) : null; }
   const k = /^tapo:([a-z]+)$/.exec(String(value)), r = k && require('./tapo-effects').alongOf(k[1]);
   if (!r) return null;
-  const run = { list: r.colors.map((c) => { const x = hsvToRgb(c[0] % 360, c[1] / 100, c[2] / 100); return [x.r, x.g, x.b]; }), step: r.step, wide: r.wide, back: r.back };
+  const run = { list: r.colors.map((c) => { const x = hsvToRgb(c[0] % 360, c[1] / 100, c[2] / 100); return [x.r, x.g, x.b]; }), step: r.step, wide: r.wide, back: r.back, calm: r.calm };
   return r.done ? run : E.smooth(run);
 }
 // A still picture along the strip.
