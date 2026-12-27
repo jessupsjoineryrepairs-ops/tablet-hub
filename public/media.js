@@ -79,11 +79,11 @@
     clearTimeout(backs); backs = setTimeout(function () {
       forget(); var r = {}; try { r = JSON.parse(HubApp.music()); } catch (e) {}
       if (document.hidden || r.active || M.youtube.current || Date.now() - at > 5 * 60000) return;
-      try { HubApp.musicKey('resume'); mem.sound = Date.now(); mem.paused = false; mem.other = true; mem.old = 0; } catch (e) {}
+      try { HubApp.musicKey('resume'); mem.sound = Date.now(); mem.paused = false; mem.other = true; mem.sure = true; mem.old = 0; } catch (e) {}
     }, 3000);
   }
   function hears() { try { return U.onTablet() && !!window.HubApp && !!HubApp.music; } catch (e) { return false; } }
-  function here() { if (!hears() || !window.HubPlaying || !HubPlaying.tablet) return null; try { var l = HubPlaying.tablet(JSON.parse(HubApp.music()), Date.now(), mem); if (l) l.volume = U.musicVolume(); return l; } catch (e) { return null; } }
+  function here() { if (!hears() || !window.HubPlaying || !HubPlaying.tablet) return null; try { var r = JSON.parse(HubApp.music()), l; r.own = !!(U.talking && U.talking()); l = HubPlaying.tablet(r, Date.now(), mem); if (l) l.volume = U.musicVolume(); return l; } catch (e) { return null; } }
   window.HubMedia = {
     dimmed: dimmed,
     // Signed in to Spotify: what that says. Otherwise what this tablet itself is playing.
