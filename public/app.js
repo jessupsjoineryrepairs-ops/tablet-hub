@@ -4519,8 +4519,7 @@
     var video = document.createElement('video'), ms = new MediaSource(), url = URL.createObjectURL(ms), stopped = false, isLive = false, sb = null, queue = [], ws = null, parked = false, quiet = false;
     video.poster = NO_POSTER;
     var gapKey = 'camGap2-' + id, known = 0; try { known = Math.min(4, Number(localStorage.getItem(gapKey)) || 0); } catch (e) { /* private mode */ }
-    var far = state.devices[id] || {}, calm = isBattery(far) || (far.info && far.info.cloud) ? new window.HubPace.Calm() : null; // an Arlo (pace.js)
-    if (calm && known) { calm.came(Date.now() - 90000, known); calm.came(Date.now() - 90000, known); }
+    var far = state.devices[id] || {}, calm = isBattery(far) || (far.info && far.info.cloud) ? new window.HubPace.Now() : null, held = 0; // an Arlo (pace.js); held: seconds its pictures were already late when they reached the hub
     var skipped = 0, look = [], rate = [0, 0, 0], drawn = 0, turns = 0, gaps = known ? [1, 2, 3].map(function () { return { t: Date.now() - 40000, v: known }; }) : [], begun = false, last = 0, froze = [], still = 0, frames = 0, timer = null;
     video.muted = true; video.autoplay = true; video.playsInline = true; video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
     video.src = url; box.appendChild(video);
@@ -4540,12 +4539,13 @@
     };
     ms.addEventListener('sourceopen', function () {
       if (sb || stopped) return;
-      ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/live/' + encodeURIComponent(id) + '/' + q + '/direct'); ws.binaryType = 'arraybuffer';
+      ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/live/' + encodeURIComponent(id) + '/' + q + '/direct?late'); ws.binaryType = 'arraybuffer';
       ws.onclose = function () { fail1('Reconnecting…'); };
       ws.onmessage = function (ev) {
         if (stopped || parked) return;
         if (typeof ev.data === 'string') {
           var m = {}; try { m = JSON.parse(ev.data); } catch (e) { /* not ours */ }
+          if (m.late != null) { held = m.late; return; }
           if (!m.codec) return fail1(m.error || 'Reconnecting…');
           try { sb = ms.addSourceBuffer('video/mp4; codecs="' + m.codec + '"'); sb.addEventListener('updateend', feed); } catch (e) { fail1('Reconnecting…'); } return;
         }
@@ -4563,8 +4563,8 @@
       if (!e) return;
       for (var i = 0; begun && i + 1 < b.length; i++) if (at >= b.end(i) - 0.15 && at < b.start(i + 1)) { try { video.currentTime = b.start(i + 1) + 0.01; } catch (er) { /* not ready */ } return; } // a hole in the camera's clock
       var lag = e - at, turning = n - turnAt < 3000, want = calm ? calm.want() : window.HubPace.want(gap()), near = Math.min(0.8, Math.max(0.35, gap() * 0.4)), to = null; // near: how close to live while turning; not quite so close on bad Wi-Fi
-      // A cushion first: the small picture is showing meanwhile. (An Arlo shows its picture as soon as there is a second of it, and builds the rest up while it plays.)
-      if (!begun) { var first = calm ? Math.min(1, want) : want; if (e - b.start(0) < first) return; begun = true; to = first; }
+      // A cushion first: the small picture is showing meanwhile. 
+      if (!begun) { if (e - b.start(0) < want) return; begun = true; to = want; }
       else if (lag < 0 || (calm ? calm.tooFar(lag) : window.HubPace.tooFar(lag, gap()))) to = want;
       else if (turning && !wasTurning && lag > near + 0.4) to = near;
       if (to != null) { try { video.currentTime = Math.max(b.start(b.length - 1), e - to); } catch (er) { /* not ready */ } paced.clear(); if (calm) calm.clear(); pace = 1; }
@@ -4587,7 +4587,7 @@
     var stop = function () { if (stopped) return; stopped = true; try { if (isLive) localStorage.setItem(gapKey, gap().toFixed(1)); } catch (e) { /* private mode */ } clearInterval(timer); if (ws) { ws.onclose = null; ws.close(); } video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url); if (video.parentNode) video.parentNode.removeChild(video); };
     // Out of sight for a while: the hub keeps the camera going, but nothing is played.
     var park = function () { if (stopped || parked) return; parked = true; clearInterval(timer); queue = []; sb = null; video.removeAttribute('src'); video.load(); };
-    return { video: video, stop: stop, park: park, stats: function () { var n = Date.now(); return { freezes: froze.length, lately: froze.filter(function (x) { return !x.turning && n - x.t < 60000; }).length, gap: gap(), skipped: skipped, fps: rate[0], shown: rate[1], screen: rate[2], behind: Math.max(0, end() - video.currentTime + (last ? (n - last) / 1000 : 0)), w: video.videoWidth, h: video.videoHeight }; } };
+    return { video: video, stop: stop, park: park, stats: function () { var n = Date.now(); return { freezes: froze.length, lately: froze.filter(function (x) { return !x.turning && n - x.t < 60000; }).length, gap: gap(), skipped: skipped, fps: rate[0], shown: rate[1], screen: rate[2], behind: Math.max(0, end() - video.currentTime + (last ? (n - last) / 1000 : 0)) + held, away: last ? (n - last) / 1000 : 0, w: video.videoWidth, h: video.videoHeight }; } };
   }
   // "I need them to be as live as possible" (27 December 2026): everywhere a camera is shown, its video straight through. The way with pieces (play), which is seconds behind,
   // only steps in when that doesn't come, and until it does. up(): over to the camera's big picture, once that plays; down(): back to the small one.
@@ -4615,7 +4615,7 @@
       if (p !== top) return;
       top = null; live = false; me.q = 'sub'; if (msg) console.log('[camera] ' + id + ' straight through: ' + msg);
       if (resting) return;
-      soft.wake(); clearTimeout(retry); retry = setTimeout(run, [600, 3000, 10000, 30000][Math.min(3, tries++)]);
+      soft.wake(); clearTimeout(retry); retry = setTimeout(run, [600, 2000, 5000, 10000][Math.min(3, tries++)]);
     }
     function run() { clearTimeout(retry); if (!on || resting || top) return; top = one('sub', take, gone); }
     function begin() { said = ''; tell(every || !lastPics[id] ? 'starting' : 'hold'); clearTimeout(slow); slow = setTimeout(function () { if (on && !live && !resting) soft.wake(); }, every ? 700 : 2000); }
@@ -4648,7 +4648,16 @@
   $('camFullNote').addEventListener('click', function (e) { e.stopPropagation(); camMore = !camMore; });
   function fullHome(box, id) {
     var note = $('camFullNote'), on = true, freed = false, tries = 0, asking = false, wait = 0, d = state.devices[id], one = isBattery(d) || !!(d.info && d.info.cloud); note.textContent = one ? 'Starting live view… (Arlo takes a few seconds)' : 'Starting live view…';
-    var say = function (s, msg) { note.textContent = s === 'live' ? 'Live' : s === 'error' ? livePlain(msg) || 'Reconnecting…' : s === 'hold' ? 'One moment…' : 'Starting live view…'; };
+    var up1 = false, said1 = false, asked = 0;
+    var say = function (s, msg) { up1 = s === 'live'; said1 = said1 || up1 || s === 'error'; if (one && s === 'hold' && said1) return; if (one && s === 'error' && !livePlain(msg)) return why(); note.textContent = s === 'live' ? 'Live' : s === 'error' ? livePlain(msg) || 'Reconnecting…' : s === 'hold' ? 'One moment…' : 'Starting live view…'; };
+    // An Arlo that isn't there: what the hub is doing about it, rather than only "Reconnecting…". A tap on the line says all of it.
+    function why() {
+      if (Date.now() - asked < 1500) return; asked = Date.now();
+      api('GET', '/api/live/status?id=' + encodeURIComponent(id) + '&q=sub').then(function (r) {
+        if (!on || up1) return;
+        note.textContent = camMore ? liveWhy(r, d) : r.state === 'live' ? 'One moment…' : 'Not live. Getting the camera back from Arlo' + (r.tries > 1 ? ', try ' + r.tries : '') + (r.step ? ' (' + r.seconds + ' s)' : '');
+      }, function () { /* the next one */ });
+    }
     var p = window.MediaSource && window.WebSocket ? playNow(box, id, say) : play(box, id, 'main', say);
     var up = function () {
       if (!on || asking || one || !p.up || p.q === 'main' || camLow[id] > Date.now() || Date.now() < wait) return; asking = true;
@@ -4664,7 +4673,9 @@
       }
       if (p.q === 'main' && s.lately >= 4) { camLow[id] = Date.now() + 1800000; return p.down(); }
       up();
-      if (s.w && p.video.readyState > 1) note.textContent = 'Live · ' + s.w + '×' + s.h + (low ? ' (smoother picture)' : '') + ' · ' + s.behind.toFixed(1) + ' s behind' +
+      if (one && s.away > 2.5) note.textContent = 'Standing still: nothing from the camera for ' + Math.round(s.away) + ' s';
+      else if (one && !up1 && said1) why();
+      else if (s.w && p.video.readyState > 1) note.textContent = (one && s.behind > 4 ? '' : 'Live · ') + s.w + '×' + s.h + (low ? ' (smoother picture)' : '') + ' · ' + s.behind.toFixed(1) + ' s behind' +
         (camMore ? ' · longest wait ' + s.gap.toFixed(1) + ' s · froze ' + s.freezes + '×' + (s.fps ? ' · ' + s.fps + ' pictures a second' : '') + ((state.devices[id] || {}).state && state.devices[id].state.signal != null ? ' · camera Wi-Fi ' + state.devices[id].state.signal + ' of 4' : '') : '');
     }, 1000);
     full = { stop: function () { on = false; clearInterval(timer); p.stop(); } };

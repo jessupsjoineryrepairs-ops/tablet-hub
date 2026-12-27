@@ -101,7 +101,7 @@ class Live extends EventEmitter {
     fs.rmSync(DIR, { recursive: true, force: true });
     // However the hub stops (an update, a restart), its ffmpegs go with it. Left behind, they keep the camera busy and write over the next run's files.
     process.on('exit', () => { for (const s of this.streams.values()) { try { if (s.proc) s.proc.kill('SIGKILL'); } catch (e) { /* gone */ } } this.direct.close(); });
-    this.timer = setInterval(() => this._reap(), 5000);
+    this.timer = setInterval(() => this._reap(), 2000);
     this.timer.unref();
   }
 
@@ -261,7 +261,9 @@ class Live extends EventEmitter {
     let src;
     try {
       // Nothing came last time: the camera may be stuck in an earlier viewing (the hub restarted, a phone went away). Let it go first, now and then.
-      if (s.nothing && s.nothing % 3 === 1 && adapter.liveReset) { console.log('[live] ' + s.devId + ' sent nothing: asking it to let go of the last viewing'); await adapter.liveReset(dev); }
+      // The same after it went quiet or fell behind: it still thinks it is sending.
+      const stuck = s.quiet; s.quiet = false;
+      if ((stuck || (s.nothing && s.nothing % 3 === 1)) && adapter.liveReset) { console.log('[live] ' + s.devId + ' sent nothing: asking it to let go of the last viewing'); await adapter.liveReset(dev); }
       let late;
       src = await Promise.race([adapter.liveSource(dev, s.quality), new Promise((ok, no) => {
         late = setTimeout(() => no(new Error((adapter.liveWhy && adapter.liveWhy()) || (dev.info && dev.info.cloud ? 'Arlo' : 'The camera') + ' took too long to answer')), ASK_MS);
@@ -363,7 +365,7 @@ class Live extends EventEmitter {
     }, NOTHING_MS || (dev.info && dev.info.cloud ? 18000 : 25000));
     // Arlo's first go: after 11 seconds without a word about a picture there won't be one. Asking again gets it sooner than waiting on.
     const deaf = !NOTHING_MS && dev.info && dev.info.cloud && !s.nothing ? setTimeout(() => {
-      if (s.stopped || s.proc !== proc || s.state === 'live' || s.codec) return;
+      if (s.stopped || s.proc !== proc || s.state === 'live' || /Video: /.test(err)) return;
       console.log('[live] ' + s.devId + ' nothing yet: asking again');
       try { proc.kill('SIGKILL'); } catch (e) { /* gone */ }
     }, 11000) : null;
@@ -394,7 +396,7 @@ class Live extends EventEmitter {
     // Try again with growing gaps while someone is still watching.
     s.tries++;
     // A camera on the home Wi-Fi that did play is asked again soon: it only let go for a moment.
-    const home = !((this.registry.get(s.devId) || {}).info || {}).cloud, wait = s.tries === 1 && this._recent(s) ? 200 : Math.min(s.wasLive && !/password/.test(message) ? (home ? 4000 : 12000) : 30000, 1000 * Math.pow(2, Math.min(s.tries, 5)));
+    const home = !((this.registry.get(s.devId) || {}).info || {}).cloud, wait = s.tries === 1 && this._recent(s) ? 200 : Math.min(s.wasLive && !/password/.test(message) ? (home ? 4000 : 5000) : 30000, 1000 * Math.pow(2, Math.min(s.tries, 5)));
     clearTimeout(s.retry);
     s.retry = setTimeout(() => {
       if (!s.stopped && Date.now() - s.seen < IDLE_MS) this._start(s);
@@ -447,7 +449,10 @@ class Live extends EventEmitter {
     for (const s of this.streams.values()) {
       if (s.state !== 'live' || !s.proc) continue;
       let at = 0; try { at = fs.statSync(path.join(s.dir, 'index.m3u8')).mtimeMs; } catch (e) { /* gone */ }
-      if (Date.now() - at > QUIET_MS) { console.log('[live] ' + s.devId + ' went quiet: starting it again'); try { s.proc.kill('SIGKILL'); } catch (e) { /* gone */ } }
+      const f = s.feed, held = f && f.lateFrom && Date.now() - f.lateFrom > 10000 && Date.now() - s.at > 60000; // its pictures keep reaching the hub 4 s late or more: a new start is up to date again
+      if (held) console.log('[live] ' + s.devId + ' is ' + f.late.toFixed(1) + ' s late: starting it again');
+      if (held || Date.now() - at > QUIET_MS) s.quiet = true;
+      if (held) { f.lateFrom = 0; try { s.proc.kill('SIGKILL'); } catch (e) { /* gone */ } } else if (Date.now() - at > QUIET_MS) { console.log('[live] ' + s.devId + ' went quiet: starting it again'); try { s.proc.kill('SIGKILL'); } catch (e) { /* gone */ } }
     }
     for (const s of [...this.streams.values()]) {
       if (Date.now() - s.seen > IDLE_MS) { this._stop(s); changed = true; }

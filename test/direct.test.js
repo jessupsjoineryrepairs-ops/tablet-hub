@@ -77,3 +77,13 @@ test('a stream that runs anyway goes straight to the screens too, carries on whe
   } finally { l.close(); }
   const { Even } = require('../core/direct'), e = new Even(90000); let end; for (let n = 0; n < 50; n++) { const x = e.next(n * 6000); end = x.t + x.dur; } e.jump(); assert.strictEqual(e.next(0).t, end); e.jump(); const y = e.next(400000); assert.ok(Math.abs(y.dur - 6000) < 1500);
 });
+
+test('how late the pictures reach the hub: from the promptest one, and anew after a new start', () => {
+  const d = new Direct(), f = d.feed('l'), told = [], real = Date.now; let now = 1e9; Date.now = () => now; f.viewers.add({ tell: (o) => told.push(o.late) });
+  try {
+    for (let i = 0; i < 40; i++) { d._lateness(f, i / 10); now += 100; } assert.ok(f.late < 0.01 && !f.lateFrom);
+    now += 6000; d._lateness(f, 4); assert.ok(Math.abs(f.late - 6) < 0.01 && f.lateFrom === now); assert.strictEqual(told.pop(), 6);
+    now += 10; d._lateness(f, 10.01); assert.ok(f.late < 0.01 && !f.lateFrom, 'caught up');
+    d.again(f); now += 5000; d._lateness(f, 3); assert.strictEqual(f.late, 0);
+  } finally { Date.now = real; }
+});

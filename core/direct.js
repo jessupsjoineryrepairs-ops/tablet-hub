@@ -64,8 +64,8 @@ class Even {
 // How the pictures are packed: the same before and after a new start means a screen can play straight on.
 const confOf = (moov) => { const i = moov.indexOf('avcC'); return i < 4 ? '' : scaleOf(moov) + moov.toString('hex', i, i - 4 + moov.readUInt32BE(i - 4)); };
 // A WebSocket that takes video like an answer to a request does. (A browser has only six ordinary connections to the hub: five cameras would use them all up.)
-function socketOut(ws) {
-  return { writeHead: (n, h) => ws.send(JSON.stringify({ codec: h['X-Codec'] })), write: (b) => { if (ws.readyState === 1) ws.send(b); }, end: () => ws.close(), destroy: () => ws.terminate(), on: (n, f) => ws.on(n, f),
+function socketOut(ws, late) { // late: this screen wants to hear how late the pictures reach the hub
+  return { tell: late ? (o) => { if (ws.readyState === 1) ws.send(JSON.stringify(o)); } : null, writeHead: (n, h) => ws.send(JSON.stringify({ codec: h['X-Codec'] })), write: (b) => { if (ws.readyState === 1) ws.send(b); }, end: () => ws.close(), destroy: () => ws.terminate(), on: (n, f) => ws.on(n, f),
     get writableLength() { return ws.bufferedAmount; }, get destroyed() { return ws.readyState > 1; } };
 }
 const scaleOf = (moov) => { const i = moov.indexOf('mdhd'); return i < 0 ? 0 : moov.readUInt32BE(i + (moov[i + 4] === 1 ? 24 : 16)); };
@@ -82,7 +82,7 @@ class Direct {
   // Pictures that come from a stream that runs anyway (core/live.js), rather than from an ffmpeg of its own.
   feed(key) { return { key, fed: true, init: [], gop: [], codec: null, conf: null, viewers: new Set(), waiting: [], rest: Buffer.alloc(0), moof: null }; }
   // That stream starts again: its screens stay, and play on when it's the same kind of picture.
-  again(f) { f.rest = Buffer.alloc(0); f.moof = null; f.gop = []; f.bad = false; if (f.even) f.even.jump(); }
+  again(f) { f.rest = Buffer.alloc(0); f.moof = null; f.gop = []; f.bad = false; f.base = null; f.late = 0; f.lateFrom = 0; if (f.even) f.even.jump(); }
   take(f, d) { if (f.bad || f.ended) return; try { this._take(f, d); } catch (e) { this._end(f, e); } }
   async join(f, res) {
     clearTimeout(f.idle);
@@ -130,6 +130,7 @@ class Direct {
         f.moof = Buffer.from(b.data);
         const s = f.even && stampOf(f.moof);
         if (s) {
+          this._lateness(f, s.t / f.even.scale);
           const e = f.even.next(s.t);
           if (s.long) f.moof.writeBigUInt64BE(BigInt(e.t), s.d); else f.moof.writeUInt32BE(e.t >>> 0, s.d);
           f.moof.writeUInt32BE(e.dur, s.dur);
@@ -146,6 +147,16 @@ class Direct {
         for (const v of f.viewers) { if (v.writableLength > 6e6) v.destroy(); else v.write(piece); } // a screen that can't keep up starts afresh
       }
     }
+  }
+  // How late the pictures are when they get here: the camera's clock against ours, measured from the promptest one so far.
+  // (A camera on bad Wi-Fi, or its service, can hold pictures up for seconds without a screen being able to tell.)
+  _lateness(f, t) {
+    const n = Date.now(), off = n / 1000 - t;
+    if (f.base == null || t < f.clock || off < f.base) f.base = off;
+    f.clock = t; f.late = off - f.base;
+    if (f.late < 4) f.lateFrom = 0; else if (!f.lateFrom) f.lateFrom = n;
+    if (n - (f.told || 0) < 500) return;
+    f.told = n; for (const v of f.viewers) if (v.tell) v.tell({ late: Math.round(f.late * 10) / 10 });
   }
   _end(f, e) {
     if (f.ended) return;

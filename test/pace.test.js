@@ -30,26 +30,17 @@ test('far behind: it skips to now, but not for what is only between two bursts',
   for (const [lag, gap, far] of [[7, 4, true], [7, 0.1, true], [2.2, 0.1, true], [1.5, 0.1, false], [2.8, 1, false], [3, 1.5, false], [7, 6, true], [6, 6, false]]) assert.strictEqual(Pace.tooFar(lag, gap), far, lag + ' s behind, away ' + gap + ' s');
 });
 
-// Pictures that keep coming but stay away for half a second to two seconds every 20 s or so, as from an Arlo.
-test('an Arlo that stutters: fewer stops than before, and still close to now', () => {
-  let seed = 7; const r = () => (seed = seed * 16807 % 2147483647) / 2147483647, all = []; let until = -1, next = 5;
-  for (let i = 0; i < 12000; i++) { const t = (i + 1) / 20; if (t > next) { until = t + 0.5 + r() * 1.5; next = until + 8 + r() * 24; } all.push({ t, at: Math.max(until, t + 0.03 + r() * 0.08) }); }
-  const play = (calm) => {
-    const c = new Pace.Calm(), p = new Pace(); let gaps = [], i = 0, end = 0, at = null, last = 0, rate = 1, was = false, stops = 0, fastest = 1; const behind = [];
-    const gap = () => gaps.map((x) => x.v).sort((a, b) => b - a)[2] || 0;
-    for (let n = 0; n < 600000; n += 20) {
-      let got = false; while (i < all.length && all[i].at <= n / 1000) { end = all[i++].t; got = true; }
-      if (got) { if (last) { c.came(n, (n - last) / 1000); gaps.push({ t: n, v: (n - last) / 1000 }); gaps = gaps.filter((x) => n - x.t < 60000); } last = n; }
-      if (at == null) { if (end > 1) at = end - 1; continue; }
-      if (end - at < 0.001) { if (!was) stops++; was = true; } else { was = false; at = Math.min(end, at + 0.02 * rate); }
-      if (n % 120 === 0) { rate = calm ? c.next(n, end - at) : p.next(n, end - at, gap(), false); fastest = Math.max(fastest, rate); }
-      behind.push(end - at + (n - last) / 1000);
-    }
-    return { stops, fastest, behind: behind.reduce((a, b) => a + b, 0) / behind.length };
-  };
-  const before = play(false), now = play(true);
-  assert.ok(now.stops * 2 < before.stops, now.stops + ' stops, before ' + before.stops); assert.ok(now.behind < 2.2, now.behind.toFixed(2) + ' s behind'); assert.ok(now.fastest <= 1.15);
-});
-test('Arlo ending a viewing is no reason to stay further behind', () => {
-  const c = new Pace.Calm(); c.came(1000, 9); c.came(2000, 8); assert.strictEqual(c.want(), 0.6); c.came(3000, 4); c.came(4000, 4); assert.strictEqual(c.want(), 3); c.came(200000, 0.2); assert.ok(c.want() < 1);
+// Pictures that stay away for one to four seconds every 12 s or so, as from an Arlo on weak Wi-Fi.
+test('an Arlo: whenever pictures come, what is shown is what is outside', () => {
+  let seed = 7; const r = () => (seed = seed * 16807 % 2147483647) / 2147483647, all = [], c = new Pace.Now(); let until = -1, next = 5;
+  for (let i = 0; i < 6000; i++) { const t = (i + 1) / 20; if (t > next) { until = t + 1 + r() * 3; next = until + 5 + r() * 14; } all.push({ t, at: Math.max(until, t + 0.03 + r() * 0.08) }); }
+  let i = 0, end = 0, at = null, last = 0, rate = 1; const lag = [];
+  for (let n = 0; n < 300000; n += 20) {
+    let got = false; while (i < all.length && all[i].at <= n / 1000) { end = all[i++].t; got = true; }
+    if (got) { if (last) c.came(n, (n - last) / 1000); last = n; }
+    if (at == null) { if (end > c.want()) at = end - c.want(); continue; }
+    at = Math.min(end, at + 0.02 * rate);
+    if (n % 120 === 0) { if (c.tooFar(end - at)) { at = end - c.want(); c.clear(); rate = 1; } else rate = c.next(n, end - at); if (n - last < 300) lag.push(n / 1000 - at); }
+  }
+  lag.sort((a, b) => a - b); assert.ok(lag[Math.floor(lag.length * 0.99)] < 2.1, 'at worst ' + lag[Math.floor(lag.length * 0.99)].toFixed(2)); assert.ok(lag[Math.floor(lag.length / 2)] < 1.3, 'mostly ' + lag[Math.floor(lag.length / 2)].toFixed(2));
 });
