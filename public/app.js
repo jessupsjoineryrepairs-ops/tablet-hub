@@ -4627,6 +4627,11 @@
     };
     me.down = function () { if (me.q !== 'main' || !top) return; var old = top; soft.keep(old.video); old.gone = true; old.stop(); top = null; live = false; me.q = 'sub'; begin(); run(); };
     me.rest = function () { if (resting || !on) return; if (live) soft.keep(top.video); resting = true; clearTimeout(retry); clearTimeout(slow); if (more) { more.gone = true; more.stop(); more = null; } if (top) top.park(); soft.rest(true); };
+    // At rest, and the camera itself may stop too: its Wi-Fi is needed for the one being watched. (wake() asks for it again; its last picture stays meanwhile.)
+    me.free = function () {
+      if (!resting || !on) return; if (top) { var old = top; old.gone = true; old.stop(); } top = null; live = false;
+      api('POST', '/api/live/done', { id: id, q: 'sub' }).catch(function () {});
+    };
     // The parked one keeps the camera going until the new one plays.
     me.wake = function () {
       if (!resting || !on) return; resting = false; var old = top, q = me.q; if (old) { old.gone = true; setTimeout(old.stop, 4000); }
@@ -4642,7 +4647,7 @@
   var camMore = false; // a tap on the line at the top says more: for finding out why a camera stutters
   $('camFullNote').addEventListener('click', function (e) { e.stopPropagation(); camMore = !camMore; });
   function fullHome(box, id) {
-    var note = $('camFullNote'), on = true, tries = 0, asking = false, wait = 0, d = state.devices[id], one = isBattery(d) || !!(d.info && d.info.cloud); note.textContent = one ? 'Starting live view… (Arlo takes a few seconds)' : 'Starting live view…';
+    var note = $('camFullNote'), on = true, freed = false, tries = 0, asking = false, wait = 0, d = state.devices[id], one = isBattery(d) || !!(d.info && d.info.cloud); note.textContent = one ? 'Starting live view… (Arlo takes a few seconds)' : 'Starting live view…';
     var say = function (s, msg) { note.textContent = s === 'live' ? 'Live' : s === 'error' ? livePlain(msg) || 'Reconnecting…' : s === 'hold' ? 'One moment…' : 'Starting live view…'; };
     var p = window.MediaSource && window.WebSocket ? playNow(box, id, say) : play(box, id, 'main', say);
     var up = function () {
@@ -4652,6 +4657,11 @@
     up();
     var timer = setInterval(function () {
       var s = p.stats(), low = camLow[id] > Date.now();
+      // An Arlo that stutters: the other Arlos stop meanwhile. Together they fill the Wi-Fi (28 December 2026: Bedroom sent 10 pictures a second, with waits of 4 s).
+      if (one && !freed && (s.gap > 1.5 || s.lately >= 3)) {
+        freed = true;
+        Object.keys(wall.players).forEach(function (k) { var o = state.devices[k]; if (k !== id && o && (isBattery(o) || (o.info && o.info.cloud)) && wall.players[k].free) wall.players[k].free(); });
+      }
       if (p.q === 'main' && s.lately >= 4) { camLow[id] = Date.now() + 1800000; return p.down(); }
       up();
       if (s.w && p.video.readyState > 1) note.textContent = 'Live · ' + s.w + '×' + s.h + (low ? ' (smoother picture)' : '') + ' · ' + s.behind.toFixed(1) + ' s behind' +
