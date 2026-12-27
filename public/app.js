@@ -1983,9 +1983,10 @@
       onMaybe: function (on) { if (!on) { if (window.NovaLive) NovaLive.cool(); } else if (liveOn()) NovaLive.warm(); },
       // It wasn't her name after all: she goes back to sleep, unless the live voice heard it too (then false: she stays).
       onFalseWake: function () {
-        if (window.NovaLive && NovaLive.active()) { if (NovaLive.named()) return false; NovaLive.end(); }
+        if (window.NovaLive && NovaLive.active()) { if (NovaLive.named()) return false; NovaLive.leave(); }
         wokeBack(); pill(null);
       },
+      onDoubt: function (ct) { if (window.NovaLive) NovaLive.doubt(ct); },
       onCommand: function (t) { wokeHeard(t); return voiceCommand(t); },
       onNothing: function () { pill(null); speak('Sorry, I couldn\'t make that out. Say hey ' + wakeName() + ' and try again.'); },
       onState: function (st) { voiceStatus = st; topButtons(); if ($('settings').className === 'sheet' && state.setTab === 'assistant' && $('vStatus')) $('vStatus').innerHTML = voiceStatusHtml(); },

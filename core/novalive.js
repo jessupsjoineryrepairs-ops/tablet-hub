@@ -14,7 +14,7 @@ lag.enable();
 
 const HOST = () => process.env.HUB_GEMINI_WS || 'wss://generativelanguage.googleapis.com';
 const PATH = '/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
-const CONFIRM_MS = 90000;
+const CONFIRM_MS = 90000, FIRST_MS = 900;
 const SLOW_MS = () => Number(process.env.HUB_LIVE_SLOW_MS) || 700; // a device that takes longer than this to answer isn't waited for before she speaks
 const START_MS = () => Number(process.env.HUB_LIVE_START_MS) || 4000; // a model that hasn't started by then gets the next one started beside it; the first to answer wins
 const MAX_SESSION_MS = 9 * 60000; // Google ends audio sessions at about 15 minutes; end well before that
@@ -188,18 +188,21 @@ async function handle(client, assistant, voice) {
     if (!held) { if (!heard && spoke) return f(); held = []; if (!heard) holdTimer = setTimeout(() => { if (!heard) { spoke = true; release(); } }, 600); }
     held.push(f);
   };
-  // The first thing she says waits a moment for its written words. An introduction nobody asked for is never heard, or is cut off.
-  let first = [], opened = false, mute = false, firstTimer = null;
+  // The first thing she says waits a moment for its written words. An introduction nobody asked for is never heard. When the words come too late for that, she
+  // finishes her sentence (being cut off in the middle of one sounds like a fault), and the conversation is over.
+  let passed = false, first = [], opened = false, mute = false, firstTimer = null;
   const open = () => { clearTimeout(firstTimer); opened = true; const f = first; first = []; if (!mute) f.forEach(speakUp); };
-  const speakFirst = (f) => { if (mute) return; if (opened) return speakUp(f); first.push(f); if (!firstTimer) firstTimer = setTimeout(open, 450); };
+  const speakFirst = (f) => { if (mute) return; if (opened) return speakUp(f); first.push(f); if (!firstTimer) firstTimer = setTimeout(open, FIRST_MS); };
   let tooled = false, idles = 0, last = ''; // tooled: she did something this turn.
   // idles: turns after each other with nothing in them. last: what she said the turn before
   const checkIntro = () => {
+    if (passed) return;
     if (mute) return open();
-    const own = echoOf(heard, last);
-    if (own || (!tooled && idling(said, heard))) { mute = true; first = []; drop(); clearTimeout(firstTimer); if (opened) send({ type: 'interrupted' }); log(own ? 'kept quiet: that was her own voice' : 'kept quiet: nobody asked for anything'); if (++idles > 1) endAfterTurn = true; return; }
+    const own = !tooled && echoOf(heard, last);
+    if (opened && !held && !tooled && (own || idling(said, heard) || (!talk.trim() && introducing(said, heard)))) { passed = true; if (++idles > 1 || !own) endAfterTurn = true; log(own ? 'that was her own voice' : 'nobody asked for anything: this sentence and no more'); return; }
+    if (own || (!tooled && idling(said, heard))) { mute = true; first = []; drop(); clearTimeout(firstTimer); log(own ? 'kept quiet: that was her own voice' : 'kept quiet: nobody asked for anything'); if (++idles > 1) endAfterTurn = true; return; }
     if (talk.trim()) { if (said.length > 30 || !mayIdle(said)) open(); return; }
-    if (introducing(said, heard)) { mute = true; first = []; drop(); clearTimeout(firstTimer); if (opened) send({ type: 'interrupted' }); log('kept quiet: nobody asked who she is'); } else if (said.length > 30 || !(mayIntroduce(said) || mayIdle(said))) open();
+    if (introducing(said, heard)) { mute = true; first = []; drop(); clearTimeout(firstTimer); log('kept quiet: nobody asked who she is'); } else if (said.length > 30 || !(mayIntroduce(said) || mayIdle(said))) open();
   };
   let asked = false; // the tablet heard someone talking after her name
   let spoke = false; // this turn is already being heard
@@ -478,7 +481,7 @@ async function handle(client, assistant, voice) {
       }
       if (sc.inputTranscription && sc.inputTranscription.text) { heard += sc.inputTranscription.text; heardAt = Date.now(); send({ type: 'heard', text: heard.trim() }); if (held && !onlyName(heard)) release(); }
       if (sc.outputTranscription && sc.outputTranscription.text) { said += sc.outputTranscription.text; checkIntro(); speakFirst(() => send({ type: 'said', text: sc.outputTranscription.text })); }
-      if (sc.turnComplete) tooled = false;
+      if (sc.turnComplete) tooled = passed = false;
       if (sc.turnComplete && mute) { mute = false; opened = false; firstTimer = null; first = []; drop(); heard = said = ''; }
       else if (sc.turnComplete) { if (!opened) open(); if (said.trim()) { last = said; idles = 0; } opened = false; firstTimer = null; }
       if (sc.turnComplete && held && !asked && onlyName(heard)) { log('heard only her name, so she kept quiet and is still listening'); drop(); heard = said = ''; }

@@ -11,7 +11,8 @@
 3. From each frame the network's own idea of which part of a word comes next is worked out for the places in "HE Y NO V A" (`extra.py`; `parts` in `ear.c`).
 4. A few small layers of our own ("judges", the average of a few of them) look at the last second and say how sure they are that somebody has just said
    her name: above 0 is likelier than not. That is all `worker.js` sends to the page. When it hears something like "hey no…" it looks every 80 ms.
-5. `public/voice.js` (`earSays`) decides. `nova.bin` holds the lines for each setting under "How easily it wakes": from `sure` she wakes at once, from
+5. `public/voice.js` (`earSays`) decides. `nova.bin` holds the lines for each setting under "How easily it wakes": from `clear` she wakes at once, from `sure` as
+   soon as the online speech service doesn't say otherwise (or doesn't answer), from
    `maybe` the online speech service must have heard her name too, from `faint` it must have written exactly that.
 
 ## Files
@@ -38,7 +39,7 @@ that "Hey Mia!" isn't her.
 ```bash
 bash get.sh && python3 words.py && python3 rirs.py && python3 noise.py esc snsd sc voices && python3 gen.py 4
 python3 zpca.py && python3 lots.py 4 && python3 scenes.py 4 36 && python3 ex2.py
-LINES='{"1":{"sure":1.5,"maybe":0,"faint":-0.6},"2":{"sure":0.5,"maybe":-0.5,"faint":-0.9},"3":{"sure":0,"maybe":-0.7,"faint":-0.95}}'
+LINES='{"1":{"clear":3,"sure":1.5,"maybe":0,"faint":-0.6},"2":{"clear":2,"sure":0.5,"maybe":-0.5,"faint":-0.9},"3":{"clear":1.2,"sure":0,"maybe":-0.7,"faint":-0.95}}'
 python3 judge.py a.npz 0 3000 0                                             # from nothing (the one in use went on from an earlier try)
 python3 judge.py b.npz 0 3000 1 a.npz on                                    # then half of what isn't a call is what fooled her before
 WNEG=4 CAP=3 LINE=-.4 python3 judge.py c.npz 1 3000 1 b.npz on              # and again, stricter
