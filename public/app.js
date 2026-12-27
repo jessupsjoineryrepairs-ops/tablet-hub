@@ -4669,6 +4669,7 @@
       // "Can you just disable the other Arlo cameras so all the Wi-Fi is running to that one" (28 December 2026). Back on the page, they all start again.
       if (one && !freed) {
         freed = true;
+        sharpStop(); sharpIds().forEach(function (k) { if (k !== id) soften(k); }); // "I'd rather it run smoother than have a better picture": the others at home go on with their small one
         Object.keys(wall.players).forEach(function (k) { var o = state.devices[k]; if (k !== id && o && (isBattery(o) || (o.info && o.info.cloud)) && wall.players[k].free) wall.players[k].free(); });
       }
       if (p.q === 'main' && s.lately >= 4) { camLow[id] = Date.now() + 1800000; return p.down(); }
