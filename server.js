@@ -1678,13 +1678,13 @@ server.on('error', (e) => { console.error('[fatal] cannot listen on ' + HOST + '
 // Cameras straight through, over a WebSocket (core/direct.js): {"codec"} and then the video, or {"error"}. Only for the hub's own pages.
 const liveSockets = new (require('ws').Server)({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
 server.on('upgrade', (req, socket, head) => {
-  const m = /^\/live\/([^/?]+)\/(sub|main)\/direct$/.exec(req.url); if (!m) return;
+  const m = /^\/live\/([^/?]+)\/(sub|main)\/direct(\?late)?$/.exec(req.url); if (!m) return;
   let from = ''; try { from = new URL(req.headers.origin).host; } catch (e) { /* none */ }
   if (from !== req.headers.host) return socket.destroy();
   let id; try { id = decodeURIComponent(m[1]); } catch (e) { return socket.destroy(); }
   liveSockets.handleUpgrade(req, socket, head, (ws) => {
     ws.on('error', () => {});
-    live.serveDirect(id, m[2], req, require('./core/direct').socketOut(ws)).catch((e) => { try { ws.send(JSON.stringify({ error: e.message })); ws.close(); } catch (x) { /* gone */ } });
+    live.serveDirect(id, m[2], req, require('./core/direct').socketOut(ws, !!m[3])).catch((e) => { try { ws.send(JSON.stringify({ error: e.message })); ws.close(); } catch (x) { /* gone */ } });
   });
 });
 try { require('./core/novalive').attach(server, assistant, voice, () => broadcast('assistant', assistant.publicSettings())); } catch (e) { console.error('Live voice not available:', e.message); }

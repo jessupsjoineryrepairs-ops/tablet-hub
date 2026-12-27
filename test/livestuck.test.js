@@ -74,3 +74,12 @@ test('the small picture is let go of once the sharp one plays, but not while ano
     l.done('d', 'sub'); await wait(1100); assert.strictEqual(has(), 'd/main'); l.done('d', 'sub'); // (there is none any more)
   } finally { l.close(); }
 });
+
+test('an Arlo that went quiet, or keeps being late, is told to let go before it is asked again', { timeout: 15000 }, async () => {
+  const { Live } = require('../core/live'), calls = [], wait = (ms) => new Promise((r) => setTimeout(r, ms)), dev = { id: 'w', name: 'W', adapter: 'x', caps: ['live'], info: { cloud: true } };
+  const l = new Live({ get: () => dev, adapters: { x: { liveSource: async () => { calls.push('ask'); return { url: 'rtsps://10.0.0.1/ok' }; }, liveReset: async () => { calls.push('reset'); } } } });
+  try {
+    const s = await l.ensure('w', 'sub'); await wait(800); l._reap(); await wait(700); assert.deepStrictEqual(calls, ['ask', 'reset', 'ask']); assert.strictEqual(s.state, 'live');
+    s.at = Date.now() - 70000; s.feed.late = 6; s.feed.lateFrom = Date.now() - 11000; fs.utimesSync(path.join(s.dir, 'index.m3u8'), new Date(), new Date()); l._reap(); await wait(700); assert.strictEqual(calls.join(), 'ask,reset,ask,reset,ask');
+  } finally { l.close(); }
+});
