@@ -4540,7 +4540,7 @@
       for (var i = 0; begun && i + 1 < b.length; i++) if (at >= b.end(i) - 0.15 && at < b.start(i + 1)) { try { video.currentTime = b.start(i + 1) + 0.01; } catch (er) { /* not ready */ } return; } // a hole in the camera's clock
       var lag = e - at, turning = n - turnAt < 3000, want = window.HubPace.want(gap()), near = Math.min(0.8, Math.max(0.35, gap() * 0.4)), to = null; // near: how close to live while turning; not quite so close on bad Wi-Fi
       if (!begun) { if (e - b.start(0) < want) return; begun = true; to = want; } // a cushion first: the small picture is showing meanwhile
-      else if (lag < 0 || lag > want + 4) to = want;
+      else if (lag < 0 || window.HubPace.tooFar(lag, gap())) to = want;
       else if (turning && !wasTurning && lag > near + 0.4) to = near;
       if (to != null) { try { video.currentTime = Math.max(b.start(b.length - 1), e - to); } catch (er) { /* not ready */ } paced.clear(); pace = 1; }
       else if (turning) { pace = lag > near + 0.3 ? 1.4 : lag < near + 0.1 ? 1 : pace; paced.clear(pace); }

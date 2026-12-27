@@ -6,6 +6,9 @@
   'use strict';
   // The most that has to be in hand, for a video that stays away this long now and then.
   function want(gap) { return Math.min(4, Math.max(0.6, gap + 0.35)); }
+  // So far behind that playing faster takes too long: skip to now. Never for what's simply between two bursts (that is up to "gap" more than "want").
+  // "It goes from 0 point something seconds behind to like 7 seconds" (28 December 2026): it used to wait until it was 4 s more than "want", up to 8 s.
+  function tooFar(lag, gap) { return lag > want(gap) + Math.max(1.5, Math.min(2.5, gap)); }
   function Pace() { this.hand = []; this.rate = 1; }
   Pace.prototype.clear = function (rate) { this.hand = []; this.rate = rate || 1; };
   // n: now in ms, lag: seconds in hand, gap: how long it stays away now and then. turned: the camera was being turned until just now. -> how fast to play
@@ -20,7 +23,7 @@
     else if (this.rate > 1 && spare < 0.15) this.rate = 1;
     return this.rate;
   };
-  Pace.want = want;
+  Pace.want = want; Pace.tooFar = tooFar;
   root.HubPace = Pace;
   if (typeof module !== 'undefined' && module.exports) module.exports = Pace;
 })(typeof window !== 'undefined' ? window : globalThis);
