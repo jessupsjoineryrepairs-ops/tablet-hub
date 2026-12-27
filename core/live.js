@@ -199,7 +199,7 @@ class Live extends EventEmitter {
     const t = Date.now(), l = this.warmed = (this.warmed || []).filter((x) => t - x < 3600000);
     if (l.length >= WARM_MAX || [...this.streams.values()].some((s) => s.devId === devId) || !this.canPlay(this.registry.get(devId))) return false;
     l.push(t);
-    this.ensure(devId, 'main').then((s) => { s.seen = Math.min(s.seen, Date.now() - IDLE_MS + WARM_MS); }, () => null); // (a screen that shows it keeps it going)
+    this.ensure(devId, 'sub').then((s) => { s.seen = Math.min(s.seen, Date.now() - IDLE_MS + WARM_MS); }, () => null); // (a screen that shows it keeps it going)
     return true;
   }
 

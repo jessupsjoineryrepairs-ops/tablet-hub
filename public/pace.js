@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
   // The most that has to be in hand, for a video that stays away this long now and then.
-  function want(gap) { return Math.min(4, Math.max(0.6, gap + 0.35)); }
+  function want(gap) { return Math.min(2, Math.max(0.6, gap + 0.35)); }
   // So far behind that playing faster takes too long: skip to now. Never for what's simply between two bursts (that is up to "gap" more than "want").
   // "It goes from 0 point something seconds behind to like 7 seconds" (28 December 2026): it used to wait until it was 4 s more than "want", up to 8 s.
   function tooFar(lag, gap) { return lag > want(gap) + Math.max(1.5, Math.min(2.5, gap)); }

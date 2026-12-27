@@ -4231,7 +4231,7 @@
     }
     window.top.location.href = ARLO_WEB;
   }
-  var wall = { key: '', players: {}, arloLive: {}, timer: null, good: {} };
+  var wall = { key: '', players: {}, arloLive: {}, timer: null };
   function addedLater(d) { return d.adapter !== 'arlo' && (state.settings.wallOff || []).indexOf(d.id) < 0; }
   function wallCameras() {
     var cams = visibleDevices().filter(function (d) { return d.kind === 'camera' && !d.needs; });
@@ -4309,53 +4309,6 @@
       updateWallLabels(wallCameras());
     };
   }
-  // ---- Sharp pictures on this page ----
-  // "Is there any way to upscale my cameras, so they're crystal clear?" (27 December 2026). They are that sharp themselves, but this page played their small picture
-  // (640 x 360) and only full screen the big one. Now one camera after the other goes over to its big picture, the biggest on the page first, for as long as the tablet
-  // draws all of it in time. The one that was too much goes back to its small picture, and no more than that are tried for six hours.
-  var sharp = { next: null, at: 0, last: [], look: {}, turns: 0, was: null, timer: null, raf: 0 };
-  function sharpMost(n) { try { if (n != null) localStorage.setItem('camSharp', JSON.stringify({ n: n, at: Date.now() })); var x = JSON.parse(localStorage.getItem('camSharp') || 'null'); return x && Date.now() - x.at < 21600000 ? x.n : 99; } catch (e) { return n != null ? n : 99; } }
-  function canSharp(d) { return !!d && canLive(d) && !isBattery(d) && !(d.info && d.info.cloud) && !(camLow[d.id] > Date.now()); }
-  function sharpIds() { return Object.keys(wall.players).filter(function (id) { return wall.players[id].q === 'main'; }); }
-  function sharpStop() { sharp.next = null; }
-  function sharpWatch(on) {
-    clearInterval(sharp.timer); cancelAnimationFrame(sharp.raf); sharp.timer = null; sharp.was = null; sharp.look = {}; sharp.at = Date.now(); if (!on) return sharpStop();
-    sharp.timer = setInterval(sharpTick, 2000); (function turn() { sharp.turns++; sharp.raf = requestAnimationFrame(turn); })();
-  }
-  function soften(id, rest) {
-    var p = wall.players[id]; if (rest) camLow[id] = Date.now() + rest; delete wall.good[id]; delete sharp.look[id]; sharp.last = sharp.last.filter(function (x) { return x !== id; }); sharp.at = Date.now();
-    if (p && p.down) p.down();
-  }
-  // The small picture goes on moving until the big one plays.
-  function sharpen(d, quick) {
-    var id = d.id, p = wall.players[id], mine = {}; if (!quick) sharp.next = mine;
-    p.up(function (ok) {
-      if (sharp.next === mine) sharp.next = null; if (wall.players[id] !== p) return;
-      sharp.at = Date.now(); sharp.look = {}; if (ok) { sharp.last.push(id); wall.good[id] = true; } else { delete wall.good[id]; camLow[id] = Date.now() + 1800000; }
-    });
-  }
-  function sharpTick() {
-    var n = Date.now(), was = sharp.was, on = sharpIds(), slow = false;
-    if (state.page !== 'cameras' || document.hidden || full) { sharp.was = null; sharp.look = {}; sharp.at = n; return sharpStop(); }
-    var rate = was ? (sharp.turns - was.r) * 1000 / (n - was.t) : 0; // how often the screen itself is drawn, and how often it was before
-    if (was && on.length) slow = rate < Math.min(35, (sharp.base || 60) * 0.7) && n - sharp.at > 4000; else if (rate && !sharp.next) sharp.base = rate;
-    sharp.was = { t: n, r: sharp.turns }; sharp.slow = slow ? (sharp.slow || 0) + 1 : 0;
-    on.forEach(function (id) {
-      var p = wall.players[id], vq = p.video.getVideoPlaybackQuality ? p.video.getVideoPlaybackQuality() : null, l = sharp.look[id] = sharp.look[id] || [], a; if (!vq) return;
-      l.push({ t: n, f: vq.totalVideoFrames, d: vq.droppedVideoFrames, z: p.stats().freezes }); while (n - l[0].t > 10500) l.shift(); a = l[0];
-      if (n - a.t < 7000) return;
-      if (vq.totalVideoFrames - a.f > 40 && (vq.droppedVideoFrames - a.d) / (vq.totalVideoFrames - a.f) > 0.15) sharp.slow = 9;
-      else if (p.stats().lately >= 4) soften(id, 1800000); // this camera's Wi-Fi can't carry it
-    });
-    if (sharp.slow >= 3) { sharp.slow = 0; on = sharpIds(); sharpMost(Math.max(0, on.length - 1)); sharpStop(); var one = sharp.last[sharp.last.length - 1] || on[on.length - 1]; if (one) soften(one); sharp.look = {}; return; }
-    if (sharp.next || n - sharp.at < 7000 || on.length >= sharpMost()) return;
-    var best = null; wallCameras().forEach(function (d) {
-      var t = $('camWall').querySelector('[data-wall="' + d.id + '"]'), p = wall.players[d.id], r = t && t.getBoundingClientRect(), w = r ? r.width * r.height : 0;
-      if (!p || !p.up || p.q === 'main' || !canSharp(d) || t.getAttribute('data-state') !== 'live' || r.bottom < 0 || r.top > window.innerHeight || p.video.videoWidth >= r.width * (window.devicePixelRatio || 1)) return;
-      if (!best || w > best.w) best = { w: w, d: d, t: t };
-    });
-    if (best) sharpen(best.d);
-  }
   function renderWall() {
     var cams = wallCameras(), fresh = newCameras();
     var arloTile = arloShown();
@@ -4393,12 +4346,10 @@
       // Mains-powered cameras play all the time; battery ones (Arlo) when asked, on motion or on a ring.
       if (canLive(d) && (!tapOnly(d) || wall.arloLive[d.id])) { // battery cameras too, unless switched off in Settings
         wall.players[d.id] = playNow(tile, d.id, tileState(tile, d), 1500);
-        if (wall.good[d.id] && canSharp(d) && wall.players[d.id].up) sharpen(d, true); // (sharp straight away, if it was the last time)
       }
     });
     wallFit();
     updateWallLabels(cams);
-    sharpWatch(true);
     clearInterval(wall.timer);
     // Pictures for cameras that aren't streaming: every minute.
     wall.timer = setInterval(function () {
@@ -4422,7 +4373,6 @@
   }
   function stopWall() {
     Object.keys(wall.players).forEach(function (id) { wall.players[id].stop(); });
-    sharpWatch(false);
     wall.players = {};
     wall.key = '';
     clearInterval(wall.timer);
@@ -4494,8 +4444,8 @@
   });
   $('setBody').addEventListener('click', function (e) { if (e.target.closest('[data-cam-add]')) openCamFind(); });
 
-  // Full screen: the camera's main (sharper) stream.
-  var full = null, camLow = {}; // camLow: cameras whose sharp picture stuttered, and until when to leave it
+  // Full screen.
+  var full = null;
   function openCamFull(id) {
     var d = state.devices[id];
     if (!d) return;
@@ -4590,10 +4540,10 @@
     return { video: video, stop: stop, park: park, stats: function () { var n = Date.now(); return { freezes: froze.length, lately: froze.filter(function (x) { return !x.turning && n - x.t < 60000; }).length, gap: gap(), skipped: skipped, fps: rate[0], shown: rate[1], screen: rate[2], behind: Math.max(0, end() - video.currentTime + (last ? (n - last) / 1000 : 0)) + held, away: last ? (n - last) / 1000 : 0, w: video.videoWidth, h: video.videoHeight }; } };
   }
   // "I need them to be as live as possible" (27 December 2026): everywhere a camera is shown, its video straight through. The way with pieces (play), which is seconds behind,
-  // only steps in when that doesn't come, and until it does. up(): over to the camera's big picture, once that plays; down(): back to the small one.
+  // only steps in when that doesn't come, and until it does.
   function playNow(box, id, onState, again, every) {
     if (!window.MediaSource || !window.WebSocket) { var just = play(box, id, 'sub', onState, again, every); just.q = 'sub'; return just; }
-    var on = true, resting = false, top = null, more = null, live = false, said = '', tries = 0, retry = null, slow = null, beat = null;
+    var on = true, resting = false, top = null, live = false, said = '', tries = 0, retry = null, slow = null, beat = null;
     var tell = function (s, msg) { if (on && onState && !(s === said && s !== 'error')) { said = s; onState(s, msg); } };
     var soft = play(box, id, 'sub', function (s, msg) { if (!live && !resting) tell(s, msg); }, again, every, true);
     var me = { q: 'sub', cover: soft.cover };
@@ -4619,14 +4569,7 @@
     }
     function run() { clearTimeout(retry); if (!on || resting || top) return; top = one('sub', take, gone); }
     function begin() { said = ''; tell(every || !lastPics[id] ? 'starting' : 'hold'); clearTimeout(slow); slow = setTimeout(function () { if (on && !live && !resting) soft.wake(); }, every ? 700 : 2000); }
-    me.up = function (done) {
-      if (more || !on || resting || me.q === 'main') return done && done(me.q === 'main');
-      var late = setTimeout(function () { if (more) { more.gone = true; more.stop(); more = null; if (done) done(false); } }, 20000);
-      more = one('main', function (p) { clearTimeout(late); more = null; take(p); api('POST', '/api/live/done', { id: id, q: 'sub' }).catch(function () {}); if (done) done(true); }, // a camera sends no more than two pictures at once
-        function (p, msg) { if (more === p) { clearTimeout(late); more = null; console.log('[camera] ' + id + ' sharp: ' + msg); if (done) done(false); return; } gone(p, msg); });
-    };
-    me.down = function () { if (me.q !== 'main' || !top) return; var old = top; soft.keep(old.video); old.gone = true; old.stop(); top = null; live = false; me.q = 'sub'; begin(); run(); };
-    me.rest = function () { if (resting || !on) return; if (live) soft.keep(top.video); resting = true; clearTimeout(retry); clearTimeout(slow); if (more) { more.gone = true; more.stop(); more = null; } if (top) top.park(); soft.rest(true); };
+    me.rest = function () { if (resting || !on) return; if (live) soft.keep(top.video); resting = true; clearTimeout(retry); clearTimeout(slow); if (top) top.park(); soft.rest(true); };
     // At rest, and the camera itself may stop too: its Wi-Fi is needed for the one being watched. (wake() asks for it again; its last picture stays meanwhile.)
     me.free = function () {
       if (!resting || !on) return; if (top) { var old = top; old.gone = true; old.stop(); } top = null; live = false;
@@ -4638,16 +4581,17 @@
       top = null; live = false; begin(); top = one(q, take, gone);
     };
     me.stats = function () { return (live ? top : soft).stats(); };
-    me.stop = function () { if (!on) return; if (live && !resting) soft.keep(top.video); on = false; clearTimeout(retry); clearTimeout(slow); clearInterval(beat); if (more) more.stop(); if (top) top.stop(); soft.stop(); };
-    beat = setInterval(function () { if (live && !resting) soft.keep(top.video); }, 4000);
+    me.stop = function () { if (!on) return; if (live && !resting) soft.keep(top.video); on = false; clearTimeout(retry); clearTimeout(slow); clearInterval(beat); if (top) top.stop(); soft.stop(); };
+    beat = setInterval(function () { if (live && !resting) soft.keep(top.video); }, 20000); // (seldom: copying a picture holds the others up for a moment, and it's kept anyway when a camera lets go)
     begin(); run();
     return me;
   }
-  // Full screen: the small picture at once, the camera's big one as soon as it runs. If that keeps freezing, the small one does for half an hour.
+  // Full screen: the same light picture as on the page. "I don't care about sharpness anymore, I just want them to be as live as possible and as smooth as possible"
+  // (28 December 2026). The cameras' big pictures (up to six times as much over the Wi-Fi, most of all while one turns) are not asked for any more.
   var camMore = false; // a tap on the line at the top says more: for finding out why a camera stutters
   $('camFullNote').addEventListener('click', function (e) { e.stopPropagation(); camMore = !camMore; });
   function fullHome(box, id) {
-    var note = $('camFullNote'), on = true, freed = false, tries = 0, asking = false, wait = 0, d = state.devices[id], one = isBattery(d) || !!(d.info && d.info.cloud); note.textContent = one ? 'Starting live view… (Arlo takes a few seconds)' : 'Starting live view…';
+    var note = $('camFullNote'), on = true, freed = false, d = state.devices[id], one = isBattery(d) || !!(d.info && d.info.cloud); note.textContent = one ? 'Starting live view… (Arlo takes a few seconds)' : 'Starting live view…';
     var up1 = false, said1 = false, asked = 0;
     var say = function (s, msg) { up1 = s === 'live'; said1 = said1 || up1 || s === 'error'; if (one && s === 'hold' && said1) return; if (one && s === 'error' && !livePlain(msg)) return why(); note.textContent = s === 'live' ? 'Live' : s === 'error' ? livePlain(msg) || 'Reconnecting…' : s === 'hold' ? 'One moment…' : 'Starting live view…'; };
     // An Arlo that isn't there: what the hub is doing about it, rather than only "Reconnecting…". A tap on the line says all of it.
@@ -4658,25 +4602,17 @@
         note.textContent = camMore ? liveWhy(r, d) : r.state === 'live' ? 'One moment…' : 'Not live. Getting the camera back from Arlo' + (r.tries > 1 ? ', try ' + r.tries : '') + (r.step ? ' (' + r.seconds + ' s)' : '');
       }, function () { /* the next one */ });
     }
-    var p = window.MediaSource && window.WebSocket ? playNow(box, id, say) : play(box, id, 'main', say);
-    var up = function () {
-      if (!on || asking || one || !p.up || p.q === 'main' || camLow[id] > Date.now() || Date.now() < wait) return; asking = true;
-      p.up(function (ok) { asking = false; if (ok) return; wait = Date.now() + 1500; if (++tries >= 2) { camLow[id] = Date.now() + 1800000; tries = 0; } }); // it won't run: use the small one
-    };
-    up();
+    var p = window.MediaSource && window.WebSocket ? playNow(box, id, say) : play(box, id, 'sub', say);
     var timer = setInterval(function () {
-      var s = p.stats(), low = camLow[id] > Date.now();
-      // "Can you just disable the other Arlo cameras so all the Wi-Fi is running to that one" (28 December 2026). Back on the page, they all start again.
-      if (one && !freed) {
+      var s = p.stats();
+      // One camera full screen: the Arlos behind it stop, so that the Wi-Fi is all for this one (28 December 2026). Back on the page, they all start again.
+      if (!freed) {
         freed = true;
-        sharpStop(); sharpIds().forEach(function (k) { if (k !== id) soften(k); }); // "I'd rather it run smoother than have a better picture": the others at home go on with their small one
         Object.keys(wall.players).forEach(function (k) { var o = state.devices[k]; if (k !== id && o && (isBattery(o) || (o.info && o.info.cloud)) && wall.players[k].free) wall.players[k].free(); });
       }
-      if (p.q === 'main' && s.lately >= 4) { camLow[id] = Date.now() + 1800000; return p.down(); }
-      up();
       if (one && s.away > 2.5) note.textContent = 'Standing still: nothing from the camera for ' + Math.round(s.away) + ' s';
       else if (one && !up1 && said1) why();
-      else if (s.w && p.video.readyState > 1) note.textContent = (one && s.behind > 4 ? '' : 'Live · ') + s.w + '×' + s.h + (low ? ' (smoother picture)' : '') + ' · ' + s.behind.toFixed(1) + ' s behind' +
+      else if (s.w && p.video.readyState > 1) note.textContent = (one && s.behind > 4 ? '' : 'Live · ') + s.w + '×' + s.h + ' · ' + s.behind.toFixed(1) + ' s behind' +
         (camMore ? ' · longest wait ' + s.gap.toFixed(1) + ' s · froze ' + s.freezes + '×' + (s.fps ? ' · ' + s.fps + ' pictures a second' : '') + ((state.devices[id] || {}).state && state.devices[id].state.signal != null ? ' · camera Wi-Fi ' + state.devices[id].state.signal + ' of 4' : '') : '');
     }, 1000);
     full = { stop: function () { on = false; clearInterval(timer); p.stop(); } };
