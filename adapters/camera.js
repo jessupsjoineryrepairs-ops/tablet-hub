@@ -109,15 +109,51 @@ function moveTo(dev, ip) {
   console.log('[camera] ' + dev.id + ' has moved to ' + ip);
 }
 // Not answering: ask the Wi-Fi where the camera with this one's own ID is now (Tapo cameras answer that). At most every 2 minutes.
-async function lookFor(dev) {
+// After half an hour without it, every 15 minutes.
+async function lookFor(dev, ctx) {
   const mac = macOf(dev);
-  if (!mac || Date.now() - (dev._looked || 0) < 120000) return false;
-  dev._looked = Date.now();
-  const list = await require('./tapo').discover({ localIp: await net.localIp() }).catch(() => []);
-  const me = list.find((d) => d.adapter === 'camera' && macOf(d) === mac);
-  if (!me || me.ip === dev.ip) return false;
-  moveTo(dev, me.ip);
+  if (Date.now() - (dev._looked || 0) < ((dev._looks || 0) > 15 ? 900000 : 120000)) return false;
+  dev._looked = Date.now(); dev._looks = (dev._looks || 0) + 1;
+  const list = mac ? await require('./tapo').discover({ localIp: await net.localIp() }).catch(() => []) : [];
+  const me = list.find((d) => d.adapter === 'camera' && macOf(d) === mac), ip = (me && me.ip) || await searchFor(dev, ctx).catch(() => null);
+  if (!ip || ip === dev.ip) return false;
+  moveTo(dev, ip);
+  if (ctx && ctx.all) for (const d of ctx.all()) if (d !== dev && d.adapter === 'camera' && d.ip === ip && !(d.config || {}).url) ctx.drop(d.id); // found as a new one in the meantime
   return true;
+}
+// Not every camera answers that, and one added by its address never told its ID: unplugged for a day it came back at another address and was never
+// found again (27 December 2026). So: what the Wi-Fi's own list says, and otherwise every camera nobody here knows is asked who it is, with this one's account.
+const plain = (m) => String(m || '').toLowerCase().replace(/[^0-9a-f]/g, '');
+const wifiRows = (ctx) => [].concat(...((ctx && ctx.all) ? ctx.all() : []).filter((d) => d.adapter === 'eero').map((d) => (d.state && d.state.clients) || [])).filter((c) => c.connected && c.ip);
+const modelOf = (t) => (/\b[a-z]{1,3}\d{2,4}[a-z]?\b/i.exec(String(t || '')) || [''])[0].toUpperCase();
+async function searchFor(dev, ctx) {
+  const rows = wifiRows(ctx), self = dev.config.self || {}, mine = self.wifi && rows.find((c) => plain(c.mac) === self.wifi);
+  if (mine && mine.ip !== dev.ip) return mine.ip;
+  const a = account(dev); if (!a.user) return null;
+  const cams = (ctx && ctx.all ? ctx.all() : []).filter((d) => d !== dev && d.adapter === 'camera' && (d.config || {}).url), taken = new Set(cams.filter((d) => d.online !== false).map((d) => d.ip).concat(dev.ip));
+  let ips = rows.map((c) => c.ip);
+  if (!ips.length) { const base = String(await net.localIp() || dev.ip || '').split('.').slice(0, 3).join('.'); for (let i = 1; i < 255; i++) ips.push(base + '.' + i); }
+  const port = dev.config.onvifPort || 2020, found = [];
+  await net.pool([...new Set(ips)].filter((ip) => !taken.has(ip)), 32, async (ip) => {
+    if (!await net.tcpOpen(ip, port, 1200)) return;
+    const w = await ptz.whoIs(ip, a.user, a.pass, port).catch(() => null);
+    if (w && !(w.serial && w.serial !== self.serial && cams.some((d) => (d.config.self || {}).serial === w.serial))) found.push(Object.assign({ ip }, w)); // (another one of ours that moved finds itself)
+  });
+  const one = (l) => (l.length === 1 ? l[0].ip : null);
+  if (self.serial) return one(found.filter((w) => w.serial === self.serial));
+  const model = modelOf(self.model) || modelOf((dev.info || {}).model) || modelOf(dev.defaultName), alike = model ? found.filter((w) => modelOf(w.model) === model) : [];
+  if (alike.length) return one(alike);
+  return !model && !cams.some((d) => d.online === false && !(d.config.self || {}).serial) ? one(found) : null; // nothing known about it: only when it can't be another one
+}
+// While it answers: what it can be told by later. Once a day.
+async function learn(dev, ctx) {
+  if (Date.now() - (dev._learnt || 0) < 86400000) return;
+  const at = wifiRows(ctx).filter((c) => c.ip === dev.ip), self = Object.assign({}, dev.config.self), a = account(dev);
+  if (at.length === 1) self.wifi = plain(at[0].mac);
+  const w = a.user ? await ptz.whoIs(dev.ip, a.user, a.pass, dev.config.onvifPort).catch(() => null) : null;
+  if (w && w.serial) { self.serial = w.serial; self.model = w.model; }
+  dev._learnt = self.wifi && self.serial ? Date.now() : Date.now() - 86400000 + 600000; // (not everything yet: again in ten minutes)
+  if (JSON.stringify(self) !== JSON.stringify(dev.config.self || {})) { dev.config.self = self; if (ctx && ctx.save) ctx.save(); }
 }
 const answers = (dev) => { let u; try { u = new URL(dev.config.url); } catch (e) { return true; } return net.tcpOpen(u.hostname, Number(u.port) || (/^rtsp/.test(u.protocol) ? 554 : 80), 2500); };
 
@@ -157,15 +193,15 @@ module.exports = {
     };
   },
 
-  async refresh(dev) {
+  async refresh(dev, ctx) {
     if (!dev.config.url) { dev.needs = 'credentials'; return; }
     dev.needs = null;
     setCaps(dev);
     dev.state = { hasPicture: true };
-    if (await answers(dev)) { dev._missed = 0; await askTurn(dev); return; }
+    if (await answers(dev)) { dev._missed = 0; dev._looks = 0; await askTurn(dev); await learn(dev, ctx); return; }
     dev._missed = (dev._missed || 0) + 1;
     if (dev._missed < 2) return; // one miss is just Wi-Fi
-    if (await lookFor(dev) && await answers(dev)) { dev._missed = 0; return; }
+    if (await lookFor(dev, ctx) && await answers(dev)) { dev._missed = 0; return; }
     throw new Error('The camera isn\'t answering. The hub keeps looking for it.');
   },
   refreshWhileUnpaired: true,

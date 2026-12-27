@@ -56,6 +56,13 @@ async function find(ip, user, pass, port) {
   return null;
 }
 
+// Which camera is this? { model, serial }. Only one that knows this account answers, and the password itself isn't sent (see header).
+async function whoIs(ip, user, pass, port) {
+  const base = 'http://' + ip + ':' + (port || 2020) + '/onvif/device_service';
+  const xml = await ask(base, '<GetDeviceInformation ' + DEV + '/>', await login(base, user, pass)).catch((e) => { clocks.delete(new URL(base).host); throw e; }), get = (k) => ((new RegExp('<[\\w-]*:?' + k + '>([^<]*)<').exec(xml) || [])[1] || '').trim();
+  return { model: get('Model'), serial: get('SerialNumber') };
+}
+
 // x: -1 left … 1 right, y: -1 down … 1 up. Both 0: stop.
 async function move(turn, user, pass, x, y) {
   try { return await moveOnce(turn, user, pass, x, y); }
@@ -69,4 +76,4 @@ async function moveOnce(turn, user, pass, x, y) {
   catch (e) { if (e.refused) throw e; return ask(turn.url, '<RelativeMove ' + PTZ + '>' + tok + '<Translation>' + v(0.12) + '</Translation></RelativeMove>', who); } // some only know steps
 }
 
-module.exports = { find, move };
+module.exports = { whoIs, find, move };
