@@ -23,6 +23,18 @@
     else if (this.rate > 1 && spare < 0.15) this.rate = 1;
     return this.rate;
   };
+  // The Arlo cameras (28 December 2026): their pictures come over the internet from a camera on a battery, and now and then stay away for a second or
+  // three. Keeping as little in hand as for a camera at home made them run dry, speed up and skip, again and again. So these remember the waits of the
+  // last three minutes rather than one, keep the second longest in hand (3 s at most), and catch up so gently that it can't be seen.
+  function Calm() { this.gaps = []; this.pace = new Pace(); }
+  // away: seconds without a picture until this one. (Over 5 s: Arlo ended the viewing and was asked again. No reason to stay further behind.)
+  Calm.prototype.came = function (n, away) { var g = this.gaps; if (away > 0.12 && away <= 5) g.push({ t: n, v: away }); while (g.length && n - g[0].t > 180000) g.shift(); };
+  Calm.prototype.gap = function () { var a = 0, b = 0; this.gaps.forEach(function (x) { if (x.v > a) { b = a; a = x.v; } else if (x.v > b) b = x.v; }); return b; };
+  Calm.prototype.want = function () { return Math.min(3, want(this.gap())); };
+  Calm.prototype.tooFar = function (lag) { return lag > this.want() + 2.5; };
+  Calm.prototype.clear = function () { this.pace.clear(); };
+  Calm.prototype.next = function (n, lag) { return Math.min(1.15, this.pace.next(n, lag, this.want() - 0.35, false)); };
+  Pace.Calm = Calm;
   Pace.want = want; Pace.tooFar = tooFar;
   root.HubPace = Pace;
   if (typeof module !== 'undefined' && module.exports) module.exports = Pace;

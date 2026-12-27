@@ -588,7 +588,7 @@ const adapter = module.exports = {
         config: { deviceId: d.deviceId, parentId: d.parentId || d.deviceId, xCloudId: d.xCloudId || '' },
         info: { model: d.modelId, cloud: true, battery: true, doorbell },
         state: {
-          hasPicture: !!d.presignedLastImageUrl, battery: props.batteryLevel !== undefined ? props.batteryLevel : null,
+          hasPicture: !!d.presignedLastImageUrl, battery: props.batteryLevel !== undefined ? props.batteryLevel : null, signal: typeof props.signalStrength === 'number' ? props.signalStrength : null,
           lastMotion: lastMotion[d.deviceId] || null, online: d.state !== 'offline' && props.connectionState !== 'unavailable',
         },
       });
