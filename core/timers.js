@@ -124,4 +124,17 @@ class Timers extends EventEmitter {
   }
 }
 
-module.exports = { Timers, sayDuration };
+// "Set a ten minute timer" sounds just like "set eighteen minute timer", and was taken for that time and again (28 December 2026). So an "18 minute
+// timer" is ten minutes. Eighteen it is when it's said another way ("a timer for 18 minutes"), or when it is asked for again right away.
+// words: what was heard; seconds: what was made of it. -> the seconds that were meant
+let tenAt = 0;
+function meantTen(words, seconds, now = Date.now()) {
+  const w = String(words || '').toLowerCase();
+  if (seconds !== 1080) return seconds;
+  if (/\b(?:10|ten)[\s-]*min/.test(w) && !/\b(?:18|eighteen)\b/.test(w)) return 600; // heard right, taken wrong
+  if (!/\b(?:18|eighteen)[\s-]*min(?:ute)?\b/.test(w)) return seconds;
+  if (now - tenAt < 90000) { tenAt = 0; return seconds; }
+  tenAt = now; return 600;
+}
+
+module.exports = { Timers, sayDuration, meantTen };

@@ -4037,7 +4037,7 @@
     var arlo = d && d.adapter === 'arlo', n = r.tries > 1 ? ' (try ' + r.tries + ')' : '';
     var now = r.state === 'none' ? 'The hub hasn\'t started this camera' : r.state === 'live' ? 'The hub has the picture, but this screen isn\'t showing it yet'
       : r.state === 'error' ? 'Trying again in a moment' + n : r.step === 'waiting' ? 'Waiting for the camera to send its picture, ' + r.seconds + ' s' + n : (arlo ? 'Waiting for Arlo to answer, ' : 'Asking the camera, ') + r.seconds + ' s' + n;
-    return now + '.' + (r.last ? ' Last time: ' + r.last : '') + (r.state !== 'error' && r.memory != null && r.memory < 400 ? ' (Tablet memory left: ' + r.memory + ' MB.)' : '');
+    return now + '.' + (r.lasted ? ' It played for ' + Math.floor(r.lasted / 60) + ' min ' + r.lasted % 60 + ' s before it stopped.' : '') + (r.last ? ' Last time: ' + r.last : '') + (r.state !== 'error' && r.memory != null && r.memory < 400 ? ' (Tablet memory left: ' + r.memory + ' MB.)' : '');
   }
   // The same for on the wall, in a few words: what somebody can do about it, or else only that it's coming. The rest is in the hub's log (27 December 2026: ffmpeg's own
   // words lay right across a camera's picture).
@@ -4666,8 +4666,8 @@
     up();
     var timer = setInterval(function () {
       var s = p.stats(), low = camLow[id] > Date.now();
-      // An Arlo that stutters: the other Arlos stop meanwhile. Together they fill the Wi-Fi (28 December 2026: Bedroom sent 10 pictures a second, with waits of 4 s).
-      if (one && !freed && (s.gap > 1.5 || s.lately >= 3)) {
+      // "Can you just disable the other Arlo cameras so all the Wi-Fi is running to that one" (28 December 2026). Back on the page, they all start again.
+      if (one && !freed) {
         freed = true;
         Object.keys(wall.players).forEach(function (k) { var o = state.devices[k]; if (k !== id && o && (isBattery(o) || (o.info && o.info.cloud)) && wall.players[k].free) wall.players[k].free(); });
       }

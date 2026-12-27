@@ -29,7 +29,7 @@ function freeMemMB() { try { const m = /MemAvailable:\s+(\d+) kB/.exec(require('
 const WARM_MS = 30000, WARM_MAX = 12; // an hour
 const READY_WAIT_MS = 20000, RECENT_MS = 25000;
 const ASK_MS = Number(process.env.HUB_LIVE_ASK_MS) || 25000; // the longest a camera's own service gets to hand over an address
-const QUIET_MS = Number(process.env.HUB_LIVE_QUIET_MS) || 8000;
+const QUIET_MS = Number(process.env.HUB_LIVE_QUIET_MS) || 8000, QUIET_CLOUD_MS = Number(process.env.HUB_LIVE_QUIET_MS) || 6000; // (an Arlo takes long enough to come back as it is)
 const NOTHING_MS = Number(process.env.HUB_LIVE_NOTHING_MS) || 0; // for the tests
 
 let tlsCache = null;
@@ -122,7 +122,7 @@ class Live extends EventEmitter {
   // What is going on with one camera, asked for by a screen that has been waiting a while.
   status(devId, quality) {
     const s = this._get(devId, quality);
-    return Object.assign({ playing: this.streams.size, memory: freeMemMB() }, s ? { state: s.state, step: s.step || null, tries: (s.nothing || 0) + 1, seconds: Math.round((Date.now() - (s.at || Date.now())) / 1000), last: s.error || s.last || null } : { state: 'none' });
+    return Object.assign({ playing: this.streams.size, memory: freeMemMB() }, s ? { state: s.state, step: s.step || null, tries: (s.nothing || 0) + 1, lasted: s.lasted || null, seconds: Math.round((Date.now() - (s.at || Date.now())) / 1000), last: s.error || s.last || null } : { state: 'none' });
   }
 
   // Can this device play live? (Used by the dashboard to choose video or pictures.)
@@ -363,12 +363,12 @@ class Live extends EventEmitter {
       console.log('[live] ' + s.devId + ' no video in time: ' + (err.split('\n').pop() || '').replace(/\S*:\/\/\S+/g, '<address>').slice(0, 160));
       try { proc.kill('SIGKILL'); } catch (e) {}
     }, NOTHING_MS || (dev.info && dev.info.cloud ? 18000 : 25000));
-    // Arlo's first go: after 11 seconds without a word about a picture there won't be one. Asking again gets it sooner than waiting on.
+    // Arlo's first go: after 9 seconds without a word about a picture there won't be one. Asking again gets it sooner than waiting on.
     const deaf = !NOTHING_MS && dev.info && dev.info.cloud && !s.nothing ? setTimeout(() => {
       if (s.stopped || s.proc !== proc || s.state === 'live' || /Video: /.test(err)) return;
       console.log('[live] ' + s.devId + ' nothing yet: asking again');
       try { proc.kill('SIGKILL'); } catch (e) { /* gone */ }
-    }, 11000) : null;
+    }, 9000) : null;
     proc.on('exit', () => clearTimeout(deaf));
     proc.on('exit', () => clearTimeout(giveUp));
     // Mark ready once the first playlist is written.
@@ -377,7 +377,7 @@ class Live extends EventEmitter {
       let at = 0; try { at = fs.statSync(list).mtimeMs; } catch (e) { /* not there yet */ }
       if (at && at !== had) {
         clearInterval(poll);
-        s.state = 'live';
+        s.state = 'live'; s.liveAt = Date.now();
         s.wasLive = true;
         s.tries = 0; s.nothing = 0; s.last = null;
         this._changed();
@@ -388,6 +388,7 @@ class Live extends EventEmitter {
   _failed(s, message) {
     if (s.stopped) return;
     if (s.state !== 'live') s.nothing = (s.nothing || 0) + 1;
+    else if (s.liveAt) { s.lasted = Math.round((Date.now() - s.liveAt) / 1000); console.log('[live] ' + s.devId + ' played for ' + s.lasted + ' s'); } // (Arlo ends a viewing by itself: always after the same time?)
     s.state = 'error';
     s.error = message;
     if (message !== 'Reconnecting…') s.last = message;
@@ -396,7 +397,7 @@ class Live extends EventEmitter {
     // Try again with growing gaps while someone is still watching.
     s.tries++;
     // A camera on the home Wi-Fi that did play is asked again soon: it only let go for a moment.
-    const home = !((this.registry.get(s.devId) || {}).info || {}).cloud, wait = s.tries === 1 && this._recent(s) ? 200 : Math.min(s.wasLive && !/password/.test(message) ? (home ? 4000 : 5000) : 30000, 1000 * Math.pow(2, Math.min(s.tries, 5)));
+    const home = !((this.registry.get(s.devId) || {}).info || {}).cloud, wait = s.tries === 1 && this._recent(s) ? 200 : !home && s.tries === 1 ? 500 : Math.min(s.wasLive && !/password/.test(message) ? (home ? 4000 : 5000) : 30000, 1000 * Math.pow(2, Math.min(s.tries, 5)));
     clearTimeout(s.retry);
     s.retry = setTimeout(() => {
       if (!s.stopped && Date.now() - s.seen < IDLE_MS) this._start(s);
@@ -449,10 +450,11 @@ class Live extends EventEmitter {
     for (const s of this.streams.values()) {
       if (s.state !== 'live' || !s.proc) continue;
       let at = 0; try { at = fs.statSync(path.join(s.dir, 'index.m3u8')).mtimeMs; } catch (e) { /* gone */ }
+      const quiet = ((this.registry.get(s.devId) || {}).info || {}).cloud ? QUIET_CLOUD_MS : QUIET_MS;
       const f = s.feed, held = f && f.lateFrom && Date.now() - f.lateFrom > 10000 && Date.now() - s.at > 60000; // its pictures keep reaching the hub 4 s late or more: a new start is up to date again
       if (held) console.log('[live] ' + s.devId + ' is ' + f.late.toFixed(1) + ' s late: starting it again');
-      if (held || Date.now() - at > QUIET_MS) s.quiet = true;
-      if (held) { f.lateFrom = 0; try { s.proc.kill('SIGKILL'); } catch (e) { /* gone */ } } else if (Date.now() - at > QUIET_MS) { console.log('[live] ' + s.devId + ' went quiet: starting it again'); try { s.proc.kill('SIGKILL'); } catch (e) { /* gone */ } }
+      if (held || Date.now() - at > quiet) s.quiet = true;
+      if (held) { f.lateFrom = 0; try { s.proc.kill('SIGKILL'); } catch (e) { /* gone */ } } else if (Date.now() - at > quiet) { console.log('[live] ' + s.devId + ' went quiet: starting it again'); try { s.proc.kill('SIGKILL'); } catch (e) { /* gone */ } }
     }
     for (const s of [...this.streams.values()]) {
       if (Date.now() - s.seen > IDLE_MS) { this._stop(s); changed = true; }

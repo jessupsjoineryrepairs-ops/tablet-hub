@@ -481,6 +481,7 @@ class Voice extends EventEmitter {
     const mediaOut = await this._media(text, source);
     if (mediaOut) return mediaOut;
     const intent = intents.parse(text, this.context());
+    if (intent.intent === 'timer_set' && source !== 'drawer') { const s = require('./timers').meantTen(text, intent.seconds); intent.ten = s !== intent.seconds; intent.seconds = s; }
     // How things are now, for "undo that". Never someone's internet: putting that back would be an unblock.
     const acts = (intent.intent === 'several' ? intent.parts : [intent]).filter((x) => /^(power|colour|brightness|volume|climate|device|mood)$/.test(x.intent));
     const targets = [].concat(...acts.map((x) => (x.intent === 'mood' ? this._lit().map((d) => d.id) : this._touched(x, true)))), before = targets.length && this.automation.capture ? this.automation.capture(targets) : [];
@@ -700,7 +701,7 @@ class Voice extends EventEmitter {
       }
       case 'timer_set': {
         this.timers.add(it.seconds, it.label);
-        return { ok: true, reply: 'Timer set.' }; // how long is on the screen
+        return { ok: true, reply: it.ten ? 'Timer set for 10 minutes.' : 'Timer set.' }; // how long is on the screen
       }
       case 'timer_cancel': {
         const n = this.timers.cancel(it.all ? 'all' : it.label);

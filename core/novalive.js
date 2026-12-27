@@ -295,6 +295,11 @@ async function handle(client, assistant, voice) {
         const q = film && film.kind === 'app' ? input.query : M.fullQuery(input.query, afterName(heard) || heard);
         if (q !== input.query) { log('"' + input.query + '" was short for "' + q + '"'); input.query = q; }
       }
+      if (fc.name === 'set_timer' && Number(input.seconds) === 1080) { // ten or eighteen? (core/timers.js)
+        for (let i = 0; i < 12 && !/\btimer/i.test(heard); i++) await new Promise((r) => setTimeout(r, 50)); // the written words can be a moment behind
+        input.seconds = require('./timers').meantTen(afterName(heard) || heard, 1080);
+        if (input.seconds !== 1080) { log('"a ten minute timer" sounded like eighteen: 10 minutes it is'); input.ten = true; }
+      }
       // "Block the kids in 20 minutes": whatever she makes of it, a timer that only rings or a plan the wrong way round, they are blocked then.
       if (/^(?:set_timer|do_later)$/.test(fc.name) && assistant.registry && assistant.registry.list) {
         for (let i = 0; i < 8 && !heard; i++) await new Promise((r) => setTimeout(r, 50));
