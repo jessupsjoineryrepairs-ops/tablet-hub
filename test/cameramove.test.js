@@ -54,3 +54,37 @@ test('every camera is shown whole, all on one page, close together and none much
   }
   assert.deepStrictEqual(camLayout([], 100, 100), []);
 });
+
+// "The new front lawn camera, I unplugged it for about a day and I plugged it back in, and now on the hub it can't reach it."
+test('a camera that never told its ID is found again at its new address, and never taken for another one', async (t) => {
+  const http = require('http'), camera = require('../adapters/camera'), { Registry } = require('../core/registry');
+  require('../core/store').load().devices = {};
+  // Pretend cameras: port P for the picture and for "who are you" alike.
+  const servers = []; let P = 0; t.after(() => servers.forEach((s) => s.close()));
+  const cam = (ip, model, serial, user) => new Promise((ok) => {
+    const s = http.createServer((q, r) => { let b = ''; q.on('data', (d) => { b += d; }); q.on('end', () => {
+      if (/GetSystemDateAndTime/.test(b)) return r.end('<a/>');
+      assert.ok(b.indexOf('secret') < 0, 'the password itself is never sent');
+      if (b.indexOf('<Username>' + user + '<') < 0) { r.statusCode = 401; return r.end('NotAuthorized'); }
+      r.end(/GetDeviceInformation/.test(b) ? '<tds:Model>' + model + '</tds:Model><tds:SerialNumber>' + serial + '</tds:SerialNumber>' : '<x/>');
+    }); });
+    servers.push(s); s.listen(P, ip, () => { P = s.address().port; ok(s); });
+  });
+  const reg = new Registry({ camera, eero: { name: 'eero' } }), add = (n, name, model) => { const d = reg.upsert({ id: 'cam' + n, adapter: 'camera', kind: 'camera', ip: '127.0.1.' + n, name, info: { model } }); d.config.url = 'rtsp://me:secret@127.0.1.' + n + ':' + P + '/stream2'; d.config.onvifPort = P; return d; };
+  const wifi = (...l) => reg.upsert({ id: 'eero', adapter: 'eero', kind: 'internet', name: 'Wi-Fi', state: { clients: l.map(([n, mac]) => ({ ip: '127.0.1.' + n, mac, connected: true })) } });
+  const twice = async (d) => { d._looked = 0; await reg.refresh(d, true); await reg.refresh(d, true); };
+  await cam('127.0.1.1', 'C200', 's1', 'me'); await cam('127.0.1.9', 'C225', 's9', 'somebody');
+  const patio = add(1, 'Patio', 'C200'), lawn = add(2, 'Front lawn', 'Tapo camera'); // the lawn's is at .7 now, and was never seen while the hub could learn who it is
+  await cam('127.0.1.7', 'C500', 's7', 'me'); wifi([1, 'aa:01'], [9, 'aa:09'], [7, 'aa:07']);
+  reg.upsert({ id: 'camera-127-0-1-7', adapter: 'camera', kind: 'camera', ip: '127.0.1.7', name: 'Camera 7', caps: ['snapshot'], info: {} }); // a scan found it in the meantime, as a new one
+  await twice(lawn); assert.deepStrictEqual([lawn.ip, lawn.online, lawn.name], ['127.0.1.7', true, 'Front lawn']); assert.ok(lawn.config.url.indexOf('@127.0.1.7:') > 0); assert.ok(!reg.get('camera-127-0-1-7'), 'no second one of it');
+  await reg.refresh(lawn, true); await reg.refresh(patio, true); assert.deepStrictEqual(lawn.config.self, { wifi: 'aa07', serial: 's7', model: 'C500' }); assert.strictEqual(patio.config.self.serial, 's1');
+
+  // Both off after a power cut; two others with the same login are about. Known by their own number now.
+  servers[0].close(); servers[2].close(); servers[0].closeAllConnections(); servers[2].closeAllConnections();
+  await cam('127.0.1.11', 'C500', 's70', 'me'); await cam('127.0.1.12', 'C500', 's7', 'me'); wifi([11, 'bb:11'], [12, 'bb:12']);
+  await twice(patio); assert.strictEqual(patio.ip, '127.0.1.1', 'not there: not swapped for another'); assert.strictEqual(patio.online, false);
+  await twice(lawn); assert.strictEqual(lawn.ip, '127.0.1.12');
+  // Its Wi-Fi's own number is enough.
+  await cam('127.0.1.20', 'C200', 's1', 'me'); wifi([20, 'AA:01'], [11, 'bb:11']); await twice(patio); assert.deepStrictEqual([patio.ip, patio.online], ['127.0.1.20', true]);
+});

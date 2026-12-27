@@ -442,6 +442,7 @@ class Registry extends EventEmitter {
     return {
       parent: dev.parentId ? this.devices.get(dev.parentId) : null,
       children: () => this.list().filter((d) => d.parentId === dev.id),
+      all: () => this.list(), drop: (id) => this.remove(id),
       save: () => this._persist(dev),
     };
   }
