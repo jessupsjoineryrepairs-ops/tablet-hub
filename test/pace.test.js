@@ -1,0 +1,28 @@
+'use strict';
+// How far behind a camera's live video is, for each way its pictures may come in (public/pace.js).
+const test = require('node:test'), assert = require('node:assert');
+const Pace = require('../public/pace.js');
+
+// Fifteen pictures a second that arrive in one go every `burst` seconds, played from `late` seconds further behind than needed. -> how far behind after 40 s, and how often it stood still
+function run(burst, late) {
+  const all = Array.from({ length: 180 * 15 }, (_, i) => ({ t: (i + 1) / 15, at: Math.ceil((i / 15 + 1e-6) / burst) * burst })), p = new Pace(), behind = []; let i = 0, end = 0, at = null, last = 0, rate = 1, gaps = [], stood = 0, was = false;
+  for (let n = 0; n < 170000; n += 20) {
+    let got = false; while (i < all.length && all[i].at <= n / 1000) { end = all[i++].t; got = true; }
+    if (got) { if (last) gaps.push({ t: n, v: (n - last) / 1000 }); last = n; gaps = gaps.filter((x) => n - x.t < 60000); }
+    const gap = gaps.map((x) => x.v).sort((a, b) => b - a)[2] || 0;
+    if (at == null) { if (end > gap + 0.6 + late) at = end - gap - 0.6 - late; continue; }
+    if (end - at < 0.001) { if (!was && n > 40000) stood++; was = true; } else { was = false; at = Math.min(end, at + 0.02 * rate); }
+    if (n % 120 === 0) rate = p.next(n, end - at, gap, false);
+    if (n > 40000) behind.push(end - at + n / 1000 - last / 1000);
+  }
+  return { behind: behind.reduce((a, b) => a + b, 0) / behind.length, stood };
+}
+test('as close to now as the camera allows, however late it started, and it never stands still', () => {
+  for (const [burst, most] of [[0.07, 0.8], [0.5, 1.2], [1, 1.7], [1.5, 2.2], [2, 2.75]]) for (const late of [0, 1.5, 3]) {
+    const r = run(burst, late); assert.ok(r.behind <= most, burst + ' s, ' + late + ' late: ' + r.behind.toFixed(2) + ' s behind'); assert.strictEqual(r.stood, 0, burst + ' s, ' + late + ' late: stood still ' + r.stood + '×');
+  }
+});
+test('too little in hand: a touch slower until there is enough again', () => {
+  const p = new Pace(); let n = 0; const go = (lag, k) => { let r; for (let i = 0; i < k; i++) r = p.next(n += 120, lag, 1, false); return r; };
+  assert.strictEqual(go(0.2, 5), 0.88); p.clear(); assert.strictEqual(go(0.7, 5), 0.94); assert.strictEqual(go(1.4, 5), 1); assert.strictEqual(go(2.2, 40), 1.08); assert.strictEqual(go(1.3, 40), 1);
+});

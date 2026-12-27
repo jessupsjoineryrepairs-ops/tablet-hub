@@ -1,0 +1,26 @@
+// How fast a camera's live video plays, so that it stays as close to now as its Wi-Fi allows (used by app.js, checked by test/pace.test.js).
+// Video comes in bursts, so what is in hand goes up and down by itself. Just after a burst there has to be enough for the wait until the next one ("want"),
+// and no more: that is what is looked at, over the last few seconds. What is left just before the next burst (at least a little) is the other half of it.
+// It used to speed up only when that rest alone was more than "want", which left a camera that sends once a second (Arlo) twice as far behind as it had to be.
+(function (root) {
+  'use strict';
+  // The most that has to be in hand, for a video that stays away this long now and then.
+  function want(gap) { return Math.min(4, Math.max(0.6, gap + 0.35)); }
+  function Pace() { this.hand = []; this.rate = 1; }
+  Pace.prototype.clear = function (rate) { this.hand = []; this.rate = rate || 1; };
+  // n: now in ms, lag: seconds in hand, gap: how long it stays away now and then. turned: the camera was being turned until just now. -> how fast to play
+  Pace.prototype.next = function (n, lag, gap, turned) {
+    var h = this.hand, w = want(gap), most = 0, least = 99, spare;
+    h.push({ t: n, v: lag }); while (n - h[0].t > 4000) h.shift();
+    h.forEach(function (x) { most = Math.max(most, x.v); least = Math.min(least, x.v); });
+    spare = Math.min(most - w, least - 0.2);
+    if (turned || most < w - 0.4) this.rate = most < w - 1 ? 0.88 : 0.94;
+    else if (this.rate < 1 && most >= w) this.rate = 1;
+    else if (n - h[0].t > 3500 && spare > 0.3) this.rate = spare > 1.2 ? 1.2 : 1.08;
+    else if (this.rate > 1 && spare < 0.15) this.rate = 1;
+    return this.rate;
+  };
+  Pace.want = want;
+  root.HubPace = Pace;
+  if (typeof module !== 'undefined' && module.exports) module.exports = Pace;
+})(typeof window !== 'undefined' ? window : globalThis);

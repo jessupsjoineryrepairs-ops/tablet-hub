@@ -101,7 +101,7 @@ test('music from another app on the tablet itself, without a Spotify sign-in', (
   assert.ok(!(tablet(quiet(), G + 9000, mem) || {}).playing, 'Spotify was closed');
   assert.strictEqual(tablet(at(Object.assign({}, song, { playing: false, at: T + 5000 })), T + 6000, {}).playing, false, 'paused in Spotify');
   // Spotify doesn't share the song: a plain card, only for sound that was there before the hub came back on screen.
-  mem = {}; tablet(at({}), T + 1500, mem); assert.deepStrictEqual(now([], tablet(at({}), T + 12000, mem)).map((o) => [o.where, o.title, o.playing]), [['Tablet', 'Music on this tablet', true]]);
+  mem = {}; tablet(at({}), T + 1500, mem); assert.deepStrictEqual(now([], tablet(at({}), T + 42000, mem)).map((o) => [o.where, o.title, o.playing]), [['Tablet', 'Music on this tablet', true]]);
   mem.paused = true; assert.strictEqual(tablet(at({ active: false }), T + 60000, mem).playing, false, 'paused with the button here: play stays');
   mem.paused = false; assert.strictEqual(tablet(at({ active: false }), T + 70000, mem), null, 'the music stopped');
   assert.strictEqual(tablet(at({}), T + 80000, mem), null, 'the hub\'s own voice is not music');
@@ -147,6 +147,16 @@ test('a sound without a name is only music when it goes on', () => {
   const run = (mem, list) => list.map(([ms, o]) => !!tablet(r(o), T + ms, mem));
   assert.deepStrictEqual(run({}, [[1200, {}], [3000, {}], [6000, {}], [8000, { active: false }], [11000, { active: false }], [14000, {}], [16000, {}]]), [false, false, false, false, false, false, false], 'a chime, and one more later');
   assert.deepStrictEqual(run({}, [[1200, { own: true }], [6000, { own: true }], [13000, { own: true }], [14000, { active: false }]]), [false, false, false, false], 'Nova telling something long');
-  const mem = {}; assert.deepStrictEqual(run(mem, [[1200, {}], [4000, {}], [8000, {}], [10500, {}], [20000, {}]]), [false, false, false, true, true], 'real music');
+  const mem = {}; assert.deepStrictEqual(run(mem, [[1200, {}], [4000, {}], [20000, {}], [40500, {}], [50000, {}]]), [false, false, false, true, true], 'real music');
   assert.strictEqual(!!tablet(r({ backAt: T + 60000 }), T + 61500, mem), true, 'away and back: known already');
+  // It came back for five to ten seconds later on (27 December 2026): once there had been music, every sound was taken for it.
+  assert.deepStrictEqual(run(mem, [[61500, { backAt: T + 60000, active: false }], [70000, { backAt: T + 60000, active: false }]]), [true, false], 'the music stopped');
+  assert.deepStrictEqual(run(mem, [[90000, { backAt: T + 60000 }], [131500, { backAt: T + 130000 }], [140000, { backAt: T + 130000 }], [150000, { backAt: T + 130000, active: false }]]), [false, false, false, false], 'and some other sound when the hub comes back');
+  assert.deepStrictEqual(run({}, [[1200, {}], [15000, {}], [31000, {}], [34000, { active: false }], [41000, { active: false }]]), [false, false, false, false, false], 'half a minute after the hub made a sound');
+});
+test('the page is new after an update: what sounded hours ago is no music now, but a card that was up stays', () => {
+  const { tablet } = require('../public/playing'), T = 1e9, r = { active: true, back: true, backAt: T, title: '', artist: '', playing: false, at: 0, pos: 0, length: 0 }, H = 3 * 3600000;
+  const fresh = {}; for (const ms of [0, 2000, 20000, 45000, 90000]) assert.strictEqual(tablet(r, T + H + ms, fresh), null, ms + ' ms');
+  assert.strictEqual(tablet(r, T + H, { up: true }).playing, true);
+  assert.strictEqual(tablet(Object.assign({}, r, { title: 'Silent Night', playing: true, at: T + H - 5000, length: 200000 }), T + H + 500, {}).title, 'Silent Night', 'Spotify says what it plays: at once');
 });
