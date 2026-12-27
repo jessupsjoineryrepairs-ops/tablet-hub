@@ -57,3 +57,23 @@ test('time stamps that come in bunches are evened out, at the same speed, with n
     assert.ok(worst < 1300, name + ' evenly spaced: ' + worst); assert.ok(Math.abs(end - T0 - 600 * 6000) < 14000, name + ' keeps the camera\'s speed: ' + (end - T0 - 600 * 6000));
   }
 });
+
+// "The cameras have got a big delay on them": every screen gets the pictures as they come, out of the one stream that runs anyway.
+test('a stream that runs anyway goes straight to the screens too, carries on when the camera is asked again, and is let go of when they leave', { timeout: 15000 }, async () => {
+  const { Live } = require('../core/live'), EventEmitter = require('events'), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  fs.writeFileSync(path.join(dir, 'a'), Buffer.concat([init, pic(0x65, 2), pic(0x41, 3)])); fs.rmSync(dir + '/starts', { force: true });
+  fs.writeFileSync(sh, '#!/bin/sh\nfor a; do last="$a"; done\ncase "$*" in *" -i "*) ;; *) exit 0;; esac\necho x >> ' + dir + '/starts\ncat ' + dir + '/a\nprintf "#EXTM3U\\n" >> "$last"\ni=0; while [ $i -lt 100 ]; do [ -f ' + dir + '/cut ] && { rm ' + dir + '/cut; exit 0; }; sleep 0.05; i=$((i+1)); done\n', { mode: 0o755 });
+  process.env.HUB_FFMPEG = sh; let hold = null;
+  const dev = { id: 'g', name: 'G', adapter: 'x', caps: ['live'], info: { cloud: true } }, l = new Live({ get: () => dev, adapters: { x: { liveSource: async () => { if (hold) await hold; return { url: 'rtsp://10.0.0.1/ok' }; } } } });
+  const screen = () => { const r = new EventEmitter(); return Object.assign(r, { got: [], writeHead: (n, h) => { r.codec = h['X-Codec']; }, write: (b) => r.got.push(b), end: () => { r.over = true; } }); }, all = (r) => Buffer.concat(r.got), until = async (f) => { for (let i = 0; i < 100 && !f(); i++) await wait(50); assert.ok(f()); };
+  try {
+    const a = screen(), b = screen(); await Promise.all([l.serveDirect('g', 'main', {}, a), l.serveDirect('g', 'sub', {}, b), l.ensure('g', 'sub')]);
+    const first = Buffer.concat([init, pic(0x65, 2), pic(0x41, 3)]); await until(() => all(a).length >= first.length && all(b).length >= first.length);
+    assert.ok(all(a).equals(first)); assert.strictEqual(b.codec, 'avc1.4d0028'); assert.strictEqual(fs.readFileSync(dir + '/starts', 'utf8'), 'x\n', 'the camera is asked once for all of it');
+    fs.writeFileSync(dir + '/cut', ''); await until(() => all(a).length > first.length + 20);
+    assert.ok(!a.over); assert.ok(all(a).subarray(first.length).equals(Buffer.concat([pic(0x65, 2), pic(0x41, 3)])), 'the same screen plays on, without a second beginning');
+    const s = l.streams.get('g/sub'); s.seen = 0; l._reap(); assert.strictEqual(l.streams.size, 1, 'watched'); a.emit('close'); b.emit('close'); s.seen = 0; l._reap(); assert.strictEqual(l.streams.size, 0);
+    hold = new Promise(() => {}); const c = screen(), p = l.serveDirect('g', 'sub', {}, c); await wait(50); c.emit('close'); await assert.rejects(p, /gone/); l.streams.get('g/sub').seen = 0; l._reap(); assert.strictEqual(l.streams.size, 0, 'a screen that left while it was starting');
+  } finally { l.close(); }
+  const { Even } = require('../core/direct'), e = new Even(90000); let end; for (let n = 0; n < 50; n++) { const x = e.next(n * 6000); end = x.t + x.dur; } e.jump(); assert.strictEqual(e.next(0).t, end); e.jump(); const y = e.next(400000); assert.ok(Math.abs(y.dur - 6000) < 1500);
+});

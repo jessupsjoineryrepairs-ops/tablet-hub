@@ -31,7 +31,7 @@ test('a camera that turns gets arrows, moves while held and stops', async () => 
   assert.deepStrictEqual(d.config.self, { serial: 'n1', model: 'C500' }, 'known again at another address');
   const t = Date.now();
   await Promise.all([camera.look(d, -1, 0), camera.look(d, 0, 0)]);
-  assert.deepStrictEqual(c.got, ['-0.60,0.00', 'stop']);
+  assert.deepStrictEqual(c.got, ['-1.00,0.00', 'stop']);
   assert.ok(Date.now() - t >= 290, 'a quick tap still moves it a step');
   c.srv.close();
 });

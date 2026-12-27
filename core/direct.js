@@ -1,5 +1,5 @@
 'use strict';
-// Live video with next to no delay, for one camera at full size: ffmpeg passes each picture on as it arrives (fragmented MP4 on its
+// Live video with next to no delay: ffmpeg passes each picture on as it arrives (fragmented MP4 on its
 // output, nothing written to disk) and the browser plays it as it comes. Several screens share one connection to the camera.
 
 const { spawn } = require('child_process');
@@ -44,20 +44,29 @@ function stampOf(m) {
 // the camera's clock leaves no hole either.
 class Even {
   constructor(scale) { this.scale = scale || 90000; this.last = null; this.out = null; this.steps = []; this.off = 0; this.bunched = 0; this.n = 0; }
+  // The camera was asked again and its clock starts over: carry on where the last picture ended.
+  jump() { this.jumped = true; }
   // The piece's own time in, { t, dur } out; t is always where the one before ended.
   next(t) {
     if (this.last != null) {
       const step = t - this.last;
-      if (step < 0 || step > this.scale) this.off += step - this.period(); // a jump, or a gap: carry on as if it weren't there
+      if (this.jumped || step < 0 || step > this.scale) this.off += step - this.period(); // a jump, or a gap: carry on as if it weren't there
       else { this.steps.push(step); if (this.steps.length > 60) this.steps.shift(); this.n++; if (step < this.period() / 3) this.bunched++; }
     } else { this.out = t; }
-    this.last = t;
+    this.last = t; this.jumped = false;
     const p = this.period(), late = (t - this.off) - this.out;
     const at = this.out, dur = Math.max(1, Math.round(p * (1 + Math.max(-0.15, Math.min(0.25, late / (p * 15))))));
     this.out += dur;
     return { t: at, dur };
   }
   period() { const s = this.steps; return s.length < 5 ? this.scale / 15 : Math.max(this.scale / 120, s.reduce((a, b) => a + b, 0) / s.length); }
+}
+// How the pictures are packed: the same before and after a new start means a screen can play straight on.
+const confOf = (moov) => { const i = moov.indexOf('avcC'); return i < 4 ? '' : scaleOf(moov) + moov.toString('hex', i, i - 4 + moov.readUInt32BE(i - 4)); };
+// A WebSocket that takes video like an answer to a request does. (A browser has only six ordinary connections to the hub: five cameras would use them all up.)
+function socketOut(ws) {
+  return { writeHead: (n, h) => ws.send(JSON.stringify({ codec: h['X-Codec'] })), write: (b) => { if (ws.readyState === 1) ws.send(b); }, end: () => ws.close(), destroy: () => ws.terminate(), on: (n, f) => ws.on(n, f),
+    get writableLength() { return ws.bufferedAmount; }, get destroyed() { return ws.readyState > 1; } };
 }
 const scaleOf = (moov) => { const i = moov.indexOf('mdhd'); return i < 0 ? 0 : moov.readUInt32BE(i + (moov[i + 4] === 1 ? 24 : 16)); };
 
@@ -67,10 +76,19 @@ class Direct {
   // Send a camera to a browser. Rejects (nothing sent yet) if it doesn't start.
   async serve(key, source, req, res) {
     let f = this.feeds.get(key);
-    if (!f) { f = { key, init: [], gop: [], codec: null, viewers: new Set(), waiting: [], rest: Buffer.alloc(0), moof: null }; this.feeds.set(key, f); this._start(f, source); }
+    if (!f) { f = Object.assign(this.feed(key), { fed: false }); this.feeds.set(key, f); this._start(f, source); }
+    return this.join(f, res);
+  }
+  // Pictures that come from a stream that runs anyway (core/live.js), rather than from an ffmpeg of its own.
+  feed(key) { return { key, fed: true, init: [], gop: [], codec: null, conf: null, viewers: new Set(), waiting: [], rest: Buffer.alloc(0), moof: null }; }
+  // That stream starts again: its screens stay, and play on when it's the same kind of picture.
+  again(f) { f.rest = Buffer.alloc(0); f.moof = null; f.gop = []; f.bad = false; if (f.even) f.even.jump(); }
+  take(f, d) { if (f.bad || f.ended) return; try { this._take(f, d); } catch (e) { this._end(f, e); } }
+  async join(f, res) {
     clearTimeout(f.idle);
     f.pending = (f.pending || 0) + 1;
-    try { if (!f.codec) await new Promise((ok, no) => f.waiting.push({ ok, no })); }
+    // (a screen that goes away while the camera still wakes up must not keep it going)
+    try { if (!f.codec) await new Promise((ok, no) => { f.waiting.push({ ok, no }); res.on('close', () => { f.waiting = f.waiting.filter((w) => w.ok !== ok); no(new Error('The screen is gone')); }); }); }
     finally { f.pending--; if (!f.viewers.size && !f.pending) this._idle(f); }
     if (res.destroyed) return;
     clearTimeout(f.idle);
@@ -80,7 +98,7 @@ class Direct {
     f.viewers.add(res);
     res.on('close', () => { f.viewers.delete(res); if (!f.viewers.size && !f.pending) this._idle(f); });
   }
-  _idle(f) { clearTimeout(f.idle); f.idle = setTimeout(() => this._end(f, new Error('Nobody is watching')), this.idleMs); }
+  _idle(f) { if (f.fed) return; clearTimeout(f.idle); f.idle = setTimeout(() => this._end(f, new Error('Nobody is watching')), this.idleMs); }
 
   async _start(f, source) {
     let src;
@@ -100,11 +118,14 @@ class Direct {
     const r = boxes(f.rest.length ? Buffer.concat([f.rest, d]) : d);
     f.rest = r.rest;
     for (const b of r.out) {
-      if (b.type === 'ftyp') f.init.push(b.data);
+      if (b.type === 'ftyp') f.first = b.data;
       else if (b.type === 'moov') {
         const codec = codecOf(b.data);
         if (!codec) return this._end(f, new Error('This picture is H.265, which the tablet can\'t play straight through'));
-        f.init.push(b.data); f.found = codec; f.even = new Even(scaleOf(b.data));
+        const conf = confOf(b.data);
+        if (f.conf != null && f.conf !== conf) { for (const v of f.viewers) v.end(); f.viewers.clear(); f.conf = null; } // another kind of picture: they begin again
+        if (f.conf == null) { f.init = [f.first, b.data].filter(Boolean); f.even = new Even(scaleOf(b.data)); f.conf = conf; f.codec = null; }
+        f.found = codec;
       } else if (b.type === 'moof') {
         f.moof = Buffer.from(b.data);
         const s = f.even && stampOf(f.moof);
@@ -128,14 +149,16 @@ class Direct {
   }
   _end(f, e) {
     if (f.ended) return;
-    f.ended = true;
+    if (f.fed) { f.bad = true; f.conf = f.codec = f.even = null; f.init = []; f.gop = []; } else f.ended = true;
     clearTimeout(f.idle); clearTimeout(f.late);
     if (this.feeds.get(f.key) === f) this.feeds.delete(f.key);
     if (f.proc) { try { f.proc.kill('SIGKILL'); } catch (er) { /* gone */ } }
     for (const w of f.waiting.splice(0)) w.no(e);
     for (const v of f.viewers) v.end();
+    f.viewers.clear();
   }
+  end(f, e) { this._end(f, e); f.ended = true; }
   close() { for (const f of [...this.feeds.values()]) this._end(f, new Error('Stopping')); }
 }
 
-module.exports = { Direct, boxes, isKey, codecOf, Even, stampOf, scaleOf };
+module.exports = { Direct, socketOut, boxes, isKey, codecOf, Even, stampOf, scaleOf };

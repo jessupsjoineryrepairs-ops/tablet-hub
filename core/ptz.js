@@ -72,7 +72,7 @@ async function moveOnce(turn, user, pass, x, y) {
   const who = await login(turn.url, user, pass), tok = '<ProfileToken>' + esc(turn.token) + '</ProfileToken>';
   const v = (k) => '<PanTilt x="' + (x * k).toFixed(2) + '" y="' + (y * k).toFixed(2) + '" xmlns="http://www.onvif.org/ver10/schema"/>';
   if (!x && !y) return ask(turn.url, '<Stop ' + PTZ + '>' + tok + '<PanTilt>true</PanTilt><Zoom>false</Zoom></Stop>', who);
-  try { return await ask(turn.url, '<ContinuousMove ' + PTZ + '>' + tok + '<Velocity>' + v(0.6) + '</Velocity></ContinuousMove>', who); }
+  try { return await ask(turn.url, '<ContinuousMove ' + PTZ + '>' + tok + '<Velocity>' + v(1) + '</Velocity></ContinuousMove>', who); }
   catch (e) { if (e.refused) throw e; return ask(turn.url, '<RelativeMove ' + PTZ + '>' + tok + '<Translation>' + v(0.12) + '</Translation></RelativeMove>', who); } // some only know steps
 }
 

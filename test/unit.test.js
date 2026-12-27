@@ -628,7 +628,7 @@ test('the doorbell gets a video slot even when the tablet is full, and reuses on
   l._start = () => {}; // no real video
   try {
     for (let i = 0; i < 12; i++) l.streams.set('c' + i, { key: 'c' + i, devId: 'c' + i, quality: 'sub', dir: '/nonexistent-hub', state: 'live', seen: Date.now() });
-    assert.strictEqual(l.bell('door'), 'main');
+    assert.strictEqual(l.bell('door'), 'sub', 'the one every screen begins with');
     assert.ok([...l.streams.values()].some((s) => s.devId === 'door'));
     l.stop(); l.streams.set('d', { key: 'd', devId: 'door', quality: 'sub', dir: '/nonexistent-hub', state: 'live', seen: 0 });
     assert.strictEqual(l.bell('door'), 'sub', 'the one already playing');
