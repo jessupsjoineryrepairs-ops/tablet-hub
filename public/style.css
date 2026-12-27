@@ -2455,3 +2455,8 @@ body:has(#lights:not(.hidden)) .drawer-grip, body:has(#cPop:not(.hidden)) .drawe
 .globe-b button { min-height: 44px; margin: 0 4px; padding: 0 20px; border: 1px solid rgba(190,200,255,.35); border-radius: 22px; background: rgba(14,22,56,.75); color: #fff; font: inherit; font-size: 16px; font-weight: 700; } .globe-b button.sel { background: linear-gradient(135deg, #5b4de0, #2a7fff); }
 @media (max-width: 700px) { .globe-b button { padding: 0 14px; margin: 0 2px 8px; font-size: 15px; } .globe-b s { width: 4px; } .globe-c { top: auto; bottom: 4px; } }
 [data-sky] { cursor: pointer; }
+/* "Rain is coming": drops down the card */
+.fx-rain { color: #8fd0ff; } .fx-rain i { top: -30%; width: 2px; height: 26px; border-radius: 2px; background: linear-gradient(transparent, currentColor); opacity: .55; animation: fxdrop 1.100s linear infinite; }
+.fx-rain .f0 { left: 36%; animation-delay: -0.000s; } .fx-rain .f1 { left: 43%; animation-delay: -0.370s; } .fx-rain .f2 { left: 50%; animation-delay: -0.740s; } .fx-rain .f3 { left: 57%; animation-delay: -0.010s; } .fx-rain .f4 { left: 64%; animation-delay: -0.380s; } .fx-rain .f5 { left: 71%; animation-delay: -0.750s; } .fx-rain .f6 { left: 78%; animation-delay: -0.020s; } .fx-rain .f7 { left: 85%; animation-delay: -0.390s; } .fx-rain .f8 { left: 92%; animation-delay: -0.760s; }
+@keyframes fxdrop { to { transform: translate(-14px, 170px); } }
+#rainWatch { min-height: 40px; margin-bottom: 10px; }

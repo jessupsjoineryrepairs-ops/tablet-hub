@@ -2910,6 +2910,18 @@
     if (ic === 'partly') return 'partly';
     return 'clear';
   }
+  // Under the rain map: is rain on its way, by the hub's own look at the radar, and may it say so with a card.
+  function rainLine() {
+    fetch('/api/weather/radar').then(function (r) { return r.json(); }).then(function (j) {
+      var el = $('rainWatch'), l = j.last, c = l && l.coming; if (!el) return;
+      el.innerHTML = '<span>' + (!j.on ? '' : !l ? (j.error ? 'The rain radar can\'t be reached just now. ' : 'The radar hasn\'t been read yet. ') : (l.wet ? 'It\'s raining here now.' : c ? 'Rain is heading here' + (c.where ? ' from near ' + esc(c.where) : '') + ', in about ' + c.mins + ' minutes.' : 'No rain heading here.') + ' Checked ' + hm(new Date(l.at)) + '. ') + '</span>' +
+        '<button class="btn small" data-rainwatch="' + (j.on ? '' : '1') + '">Tell me when rain is coming: <b>' + (j.on ? 'On' : 'Off') + '</b></button> <a class="muted small" href="https://www.rainviewer.com/" target="_blank" rel="noopener">Radar: RainViewer</a>';
+    }, function () {});
+  }
+  function rainCard(c) {
+    if (isNightTime()) return; // nobody wants waking for it
+    wakeUp(); noticeCard({ key: 'rain', ms: 3 * CARD_MS, icon: '<path d="M12 2.500c3.500 4.500 6 7.700 6 11a6 6 0 0 1-12 0c0-3.300 2.500-6.500 6-11z"/>', title: c.title, sub: 'Rain radar', text: c.text, hint: 'Tap to see the map', tap: function (card) { card.gone(); openWeatherDetail('maps'); } });
+  }
   function openWeatherDetail(metric) {
     if (metric === 'today') metric = 'station';
     closeSheets();
@@ -3105,10 +3117,10 @@
     if (w.metric === 'maps') {
       // Windy's own map for pages to show (windy.com/embed), over Tauranga. Only built anew when the other map is picked: it would start over.
       var over = w.map === 'wind' ? 'wind' : 'radar', at = 'lat=-37.69&lon=176.17&zoom=8';
-      var maps = h + '<div class="wx-maps"><button data-wxmap="radar" class="' + (over === 'radar' ? 'sel' : '') + '">Rain</button><button data-wxmap="wind" class="' + (over === 'wind' ? 'sel' : '') + '">Wind</button></div>' +
+      var maps = h + '<div class="wx-maps"><button data-wxmap="radar" class="' + (over === 'radar' ? 'sel' : '') + '">Rain</button><button data-wxmap="wind" class="' + (over === 'wind' ? 'sel' : '') + '">Wind</button></div>' + (over === 'radar' ? '<div class="wx-says" id="rainWatch"></div>' : '') +
         '<iframe class="wx-map" title="Live map" src="https://embed.windy.com/embed2.html?' + at + '&level=surface&overlay=' + over + '&product=' + (over === 'radar' ? 'radar' : 'ecmwf') +
         '&metricWind=km%2Fh&metricTemp=%C2%B0C&metricRain=mm&message=true&calendar=now&type=map&location=coordinates"></iframe>';
-      if (maps !== w.lastHtml || !$('sheetBody').querySelector('.wx-map')) { w.lastHtml = maps; $('sheetBody').innerHTML = maps; }
+      if (maps !== w.lastHtml || !$('sheetBody').querySelector('.wx-map')) { w.lastHtml = maps; $('sheetBody').innerHTML = maps; if (over === 'radar') rainLine(); }
       return;
     }
     if (w.metric === 'station') {
@@ -3182,6 +3194,7 @@
     if ((b = e.target.closest('[data-sky]')) && state.sheetMode === 'wx') window.HubGlobe.show(b.getAttribute('data-sky'), state.weather && state.weather.data, function () { return state.sheetMode === 'wx'; });
     if ((b = e.target.closest('[data-wxback]')) && state.sheetMode === 'wx') wxGo(+b.getAttribute('data-wxback'));
     if ((b = e.target.closest('[data-wxwhole]')) && state.sheetMode === 'wx') { state.wx.whole = !!b.getAttribute('data-wxwhole'); state.wx.pick = state.wx.view = null; state.wx.swiped = 0; renderWx(); }
+    if ((b = e.target.closest('[data-rainwatch]'))) { b.disabled = true; api('POST', '/api/settings', { rainWatch: !!b.getAttribute('data-rainwatch') }).then(rainLine, function (er) { b.disabled = false; toast(er.message, true); }); }
     if ((b = e.target.closest('[data-wxmap]')) && state.sheetMode === 'wx') { state.wx.map = b.getAttribute('data-wxmap'); renderWx(); }
   });
 
@@ -5166,7 +5179,7 @@
     msg: ['msg', 5, '<svg viewBox="0 0 48 40"><path class="p" d="M8 2h32a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6H20l-10 9v-9H8a6 6 0 0 1-6-6V8a6 6 0 0 1 6-6z"/><circle cx="15" cy="16" r="3"/><circle cx="24" cy="16" r="3"/><circle cx="33" cy="16" r="3"/></svg>'],
     call: ['call', 4, ''], newdev: ['net', 4, '<svg viewBox="0 0 100 50"><path class="l" d="M4 48a46 46 0 0 1 92 0"/></svg>'],
     music: ['music', 5, '<svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>'],
-    tv: ['tv', 4, ''], announce: ['say', 4, ''], remind: ['clock', 6, '<svg viewBox="0 0 24 24"><path d="M12 1l2.6 8.4L23 12l-8.400 2.600L12 23l-2.600-8.400L1 12l8.400-2.600z"/></svg>']
+    tv: ['tv', 4, ''], announce: ['say', 4, ''], rain: ['rain', 9, ''], remind: ['clock', 6, '<svg viewBox="0 0 24 24"><path d="M12 1l2.6 8.4L23 12l-8.400 2.600L12 23l-2.600-8.400L1 12l8.400-2.600z"/></svg>']
   };
   function cardFx(kind) {
     var f = FX[kind]; if (!f) return '';
@@ -6641,6 +6654,7 @@
     on(es, 'timerStop', function () { if (timerAlert) { clearInterval(timerRing); timerRing = null; timerAlert = null; ringBlocked = null; $('timerDone').className = 'timer-done hidden'; } });
     on(es, 'reminders', function (l) { state.reminders = l; if (settingsShow('schedules')) renderSettings(); });
     on(es, 'announce', function (a) { wakeUp(); chirp('message'); noticeCard({ key: 'announce', quiet: true, icon: '<path d="M3 10v4h4l5 5V5L7 10zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>', title: 'Announcement', text: a.text, tap: function (card) { card.gone(); } }); speak(a.text); });
+    on(es, 'rainComing', rainCard);
     on(es, 'wallSay', wallSay);
     on(es, 'tabletCam', tabletCamMsg);
     on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said);
