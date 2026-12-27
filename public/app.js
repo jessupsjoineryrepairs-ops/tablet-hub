@@ -4016,6 +4016,15 @@
       : r.state === 'error' ? 'Trying again in a moment' + n : r.step === 'waiting' ? 'Waiting for the camera to send its picture, ' + r.seconds + ' s' + n : (arlo ? 'Waiting for Arlo to answer, ' : 'Asking the camera, ') + r.seconds + ' s' + n;
     return now + '.' + (r.last ? ' Last time: ' + r.last : '') + (r.state !== 'error' && r.memory != null && r.memory < 400 ? ' (Tablet memory left: ' + r.memory + ' MB.)' : '');
   }
+  // The same for on the wall, in a few words: what somebody can do about it, or else only that it's coming. The rest is in the hub's log (27 December 2026: ffmpeg's own
+  // words lay right across a camera's picture).
+  function livePlain(msg) {
+    msg = String(msg || '');
+    if (/username or password/i.test(msg)) return 'Wrong camera username or password. Settings → Cameras';
+    if (/^Too many cameras|short of memory|not installed|Only one H\.265|can't show live/i.test(msg)) return msg;
+    if (/^Can't reach the camera/i.test(msg)) return 'Not answering. Is it plugged in?';
+    return '';
+  }
   // Plays a camera into a box; returns { stop() }. Shows the hub's reason if the stream can't start.
   // A see-through picture until the video starts. Without one, the Home app draws Android's big grey play button over the camera's last picture.
   var lastPics = {}, HOLD_MS = 10000; // per camera: its last picture, and when that was
@@ -4118,14 +4127,14 @@
     video.addEventListener('resize', function () { camShape(id, video.videoWidth / video.videoHeight, true); });
     // Don't sit on "Starting…" for ever: show the hub's own error as soon as it has one, and after a while exactly where it has got to (asked for, so it's true
     // also when the live updates to this screen are behind).
-    var began, asked, watch;
+    var began, asked, watch, kicked = 0;
     function watching() { if (watch) return; began = asked = Date.now(); watch = setInterval(function () {
       if (stopped) return clearInterval(watch);
       var l = state.live && state.live[id] && state.live[id][q];
       if (l && l.state === 'error' && l.error) say('error', l.error);
       else if (Date.now() - began > 14000 && Date.now() - asked > 5000) {
         asked = Date.now();
-        api('GET', '/api/live/status?id=' + encodeURIComponent(id) + '&q=' + q).then(function (r) { if (!stopped && watch) say('error', liveWhy(r, d0)); }, function () { if (!stopped && watch) say('error', 'The hub isn\'t answering this screen.'); });
+        api('GET', '/api/live/status?id=' + encodeURIComponent(id) + '&q=' + q).then(function (r) { if (stopped || !watch) return; say('error', liveWhy(r, d0)); if (r.state === 'live' && hls && !resting && Date.now() - kicked > 12000) { kicked = Date.now(); rejoin(); } }, function () { if (!stopped && watch) say('error', 'The hub isn\'t answering this screen.'); });
       }
     }, 2000); }
     start();
@@ -4273,7 +4282,7 @@
       else if (s === 'starting' && !m.textContent.length) { m.className = 'cam-msg'; m.textContent = 'Starting live view…'; }
       else if (s === 'live') { m.className = 'cam-msg hidden'; m.textContent = ''; m.removeAttribute('data-arlo'); img.style.visibility = 'hidden'; }
       else if (s === 'error' && d.adapter === 'arlo' && /login has expired|refused the sign-in|Connect Arlo/i.test(msg)) { if (m.getAttribute('data-arlo') !== '1') { m.setAttribute('data-arlo', '1'); m.className = 'cam-msg'; m.innerHTML = 'Arlo signed the hub out. It\'s signing itself back in, up to a minute.'; clearTimeout(tile.slow); tile.slow = setTimeout(function () { if (tile.getAttribute('data-state') !== 'live') m.innerHTML = 'Arlo signed the hub out. It keeps trying by itself.<br><button class="btn" data-arlo-again>Try now</button>'; }, 90000); } }
-      else if (s === 'error') { m.className = 'cam-msg'; m.textContent = msg; }
+      else if (s === 'error') { var plain = livePlain(msg); if (msg) console.log('[camera] ' + d.name + ': ' + msg); m.textContent = plain || 'Reconnecting…'; m.className = 'cam-msg' + (plain || !(lastPics[d.id] || (img.naturalWidth && img.style.visibility !== 'hidden')) ? '' : ' soft'); } // (with a picture there: small, in the corner)
       updateWallLabels(wallCameras());
       if (s === 'error' && (wall.players[d.id] || {}).q === 'main') setTimeout(function () { soften(d.id, 1800000); }, 0); // the sharp one doesn't come: the small one does
     };
@@ -4486,7 +4495,7 @@
     else if (canLive(d)) {
       $('camFullNote').textContent = isBattery(d) ? 'Starting live view… (Arlo takes a few seconds)' : 'Starting live view…';
       full = play(box, id, 'main', function (s, msg) {
-        $('camFullNote').textContent = s === 'live' ? 'Live' : s === 'error' ? msg : 'Starting live view…';
+        $('camFullNote').textContent = s === 'live' ? 'Live' : s === 'error' ? livePlain(msg) || 'Reconnecting…' : 'Starting live view…';
       });
     } else {
       $('camFullNote').textContent = 'Picture updates every few seconds';
@@ -4573,7 +4582,7 @@
     var small = (wall.players[id] || {}).q === 'main' ? 'main' : 'sub'; // sharp on the page already: that one, or the camera has to send a third
     var note = $('camFullNote'), top = null, isLive = false, on = true, tries = 0, again = null, direct = !!window.MediaSource;
     note.textContent = 'Starting live view…';
-    var soft = play(box, id, small, function (s, msg) { if (!isLive) note.textContent = s === 'live' ? 'Live' : s === 'error' ? msg : 'Starting live view…'; });
+    var soft = play(box, id, small, function (s, msg) { if (!isLive) note.textContent = s === 'live' ? 'Live' : s === 'error' ? livePlain(msg) || 'Reconnecting…' : 'Starting live view…'; });
     var back = function () { if (top) top.stop(); top = null; isLive = false; soft.wake(); };
     var run = function () {
       if (!on) return;
