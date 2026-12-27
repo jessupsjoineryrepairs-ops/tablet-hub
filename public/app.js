@@ -4686,13 +4686,14 @@
     var pad = $('camTurn'), can = has(d, 'turn'); pad.className = can ? 'cam-turn' : 'cam-turn hidden';
     $('camTurnNote').textContent = !can && d.adapter === 'camera' && d.info && d.info.turnNote || '';
     if (!can) return;
-    var held = null, look = function (x, y) { turnAt = Date.now(); return api('POST', '/api/cameras/look', { id: d.id, x: x, y: y }); };
+    var held = null, going = false, wait = 0, look = function (x, y, step) { turnAt = Date.now(); return api('POST', '/api/cameras/look', { id: d.id, x: x, y: y, step: !!step }); };
     pad.onpointerdown = function (e) {
       var b = e.target.closest('[data-turn]'); if (!b) return; e.preventDefault();
       try { pad.setPointerCapture(e.pointerId); } catch (er) { /* fine without */ }
-      var v = b.getAttribute('data-turn').split(','); held = b; b.classList.add('on'); look(Number(v[0]), Number(v[1])).catch(fail);
+      var v = b.getAttribute('data-turn').split(','); held = b; b.classList.add('on'); look(Number(v[0]), Number(v[1]), true).catch(fail);
+      clearTimeout(wait); wait = setTimeout(function () { if (held !== b) return; going = true; look(Number(v[0]), Number(v[1])).catch(fail); }, 700);
     };
-    pad.onpointerup = pad.onpointercancel = function () { if (!held) return; held.classList.remove('on'); held = null; look(0, 0).catch(function () {}); };
+    pad.onpointerup = pad.onpointercancel = function () { if (!held) return; clearTimeout(wait); held.classList.remove('on'); held = null; if (going) { going = false; look(0, 0).catch(function () {}); } };
   }
   // Nothing behind a full-screen picture plays or is drawn (body.cam-open): the whole tablet for the one you're looking at.
   function wallRest(on) { document.body.classList.toggle('cam-open', on); Object.keys(wall.players).forEach(function (k) { if (on) wall.players[k].rest(); else wall.players[k].wake(); }); }

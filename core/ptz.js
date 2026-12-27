@@ -21,7 +21,7 @@ async function ask(url, body, who) {
   const r = await net.request('POST', url, { body: xml, headers: { 'Content-Type': 'application/soap+xml; charset=utf-8' }, timeout: 4000 });
   if (r.status === 200 && !/<[\w-]*:?Fault[\s>]/.test(r.body)) return r.body;
   const why = (/<[\w-]*:?Text[^>]*>([^<]+)</.exec(r.body) || [])[1] || 'answer ' + r.status;
-  throw Object.assign(new Error(why.trim().slice(0, 120)), { refused: /NotAuthorized|not authorized|auth/i.test(r.body) || r.status === 401 });
+  throw Object.assign(new Error(why.trim().slice(0, 120)), { said: true, refused: /NotAuthorized|not authorized|auth/i.test(r.body) || r.status === 401 });
 }
 const DEV = 'xmlns="http://www.onvif.org/ver10/device/wsdl"', MEDIA = 'xmlns="http://www.onvif.org/ver10/media/wsdl"', PTZ = 'xmlns="http://www.onvif.org/ver20/ptz/wsdl"';
 
@@ -68,6 +68,24 @@ async function move(turn, user, pass, x, y) {
   try { return await moveOnce(turn, user, pass, x, y); }
   catch (e) { if (!e.refused || !clocks.delete(new URL(turn.url).host)) throw e; return moveOnce(turn, user, pass, x, y); } // its clock was changed: ask again
 }
+// One tap: always the same bit further (28 December 2026: "I click it once and sometimes it does a little and sometimes a lot"). Starting and stopping it turned as long
+// as the stop took to get there; this tells the camera how far, and it stops by itself. About a sixth of what it sees.
+const STEP = [0.06, 0.12], SPACE = ' space="http://www.onvif.org/ver10/tptz/PanTiltSpaces/TranslationGenericSpace"';
+async function step(turn, user, pass, x, y) {
+  try { return await stepOnce(turn, user, pass, x, y); }
+  catch (e) { if (!e.refused || !clocks.delete(new URL(turn.url).host)) throw e; return stepOnce(turn, user, pass, x, y); }
+}
+async function stepOnce(turn, user, pass, x, y) {
+  const one = async (space) => ask(turn.url, '<RelativeMove ' + PTZ + '><ProfileToken>' + esc(turn.token) + '</ProfileToken><Translation><PanTilt x="' + (x * STEP[0]).toFixed(2) + '" y="' + (y * STEP[1]).toFixed(2) + '"' + space +
+    ' xmlns="http://www.onvif.org/ver10/schema"/></Translation></RelativeMove>', await login(turn.url, user, pass));
+  if (!turn.noStep) {
+    try { return await one(SPACE); } catch (e) { if (e.refused || !e.said) throw e; }
+    try { return await one(''); } catch (e) { if (e.refused || !e.said) throw e; console.log('[camera] takes no steps: ' + e.message); turn.noStep = true; }
+  }
+  await moveOnce(turn, user, pass, x, y); // one that only knows go and stop: for the same time, counted from when it said yes
+  await new Promise((ok) => setTimeout(ok, 350));
+  return moveOnce(turn, user, pass, 0, 0);
+}
 async function moveOnce(turn, user, pass, x, y) {
   const who = await login(turn.url, user, pass), tok = '<ProfileToken>' + esc(turn.token) + '</ProfileToken>';
   const v = (k) => '<PanTilt x="' + (x * k).toFixed(2) + '" y="' + (y * k).toFixed(2) + '" xmlns="http://www.onvif.org/ver10/schema"/>';
@@ -76,4 +94,4 @@ async function moveOnce(turn, user, pass, x, y) {
   catch (e) { if (e.refused) throw e; return ask(turn.url, '<RelativeMove ' + PTZ + '>' + tok + '<Translation>' + v(0.12) + '</Translation></RelativeMove>', who); } // some only know steps
 }
 
-module.exports = { whoIs, find, move };
+module.exports = { whoIs, find, move, step };

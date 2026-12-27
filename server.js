@@ -828,7 +828,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/cameras/look' && req.method === 'POST') { // turn a camera
       const b = await readBody(req), dev = registry.get(String(b.id || '')), a = dev && adapters[dev.adapter];
       if (!a || !a.look) return send(res, 404, { error: 'This camera can\'t be turned from here' });
-      try { await a.look(dev, b.x, b.y); return send(res, 200, { ok: true }); } catch (e) { return send(res, 502, { error: 'The camera didn\'t turn: ' + e.message }); }
+      try { await (b.step && a.step ? a.step(dev, b.x, b.y) : a.look(dev, b.x, b.y)); return send(res, 200, { ok: true }); } catch (e) { return send(res, 502, { error: 'The camera didn\'t turn: ' + e.message }); }
     }
     // What a light is playing, for its tile in the lights panel.
     m = /^\/api\/devices\/([^/]+)\/film$/.exec(p);
