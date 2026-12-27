@@ -965,6 +965,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/effects/try' && req.method === 'POST') {
       const body = await readBody(req);
       try {
+        if (body.keep) { myfx.tryKeep(registry); return send(res, 200, { ok: true }); }
         if (!body.effect) { await myfx.tryEnd(registry); return send(res, 200, { ok: true }); }
         return send(res, 200, await W1(req, () => myfx.tryOn(registry, body.effect, body.deviceIds)));
       } catch (e) { return send(res, 400, { ok: false, error: e.message }); }

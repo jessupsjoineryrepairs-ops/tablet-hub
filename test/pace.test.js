@@ -24,5 +24,5 @@ test('as close to now as the camera allows, however late it started, and it neve
 });
 test('too little in hand: a touch slower until there is enough again', () => {
   const p = new Pace(); let n = 0; const go = (lag, k) => { let r; for (let i = 0; i < k; i++) r = p.next(n += 120, lag, 1, false); return r; };
-  assert.strictEqual(go(0.2, 5), 0.88); p.clear(); assert.strictEqual(go(0.7, 5), 0.94); assert.strictEqual(go(1.4, 5), 1); assert.strictEqual(go(2.2, 40), 1.08); assert.strictEqual(go(1.3, 40), 1);
+  assert.strictEqual(go(0.2, 5), 0.88); p.clear(); assert.strictEqual(go(0.7, 5), 0.94); assert.strictEqual(go(1.4, 5), 1); assert.strictEqual(go(2.2, 40), 1.12); assert.strictEqual(go(4.5, 40), 1.6); assert.strictEqual(go(1.3, 40), 1);
 });

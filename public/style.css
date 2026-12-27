@@ -60,12 +60,13 @@ h2, h3 { font-weight: 800; }
 .icon-btn svg { width: 24px; height: 24px; }
 .icon-btn.spinning svg { animation: spin 1.2s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.talk-btn {
-  margin-left: 10px; height: 48px; width: var(--btn, 126px); box-sizing: border-box; padding: 0 16px 0 12px; border-radius: 24px; border: 0; background: #fff; color: var(--brand);
+.talk-btn { /* only its picture, as wide as it is high */
+  margin-left: 10px; height: 48px; width: 48px; box-sizing: border-box; padding: 0; border-radius: 24px; border: 0; background: #fff; color: var(--brand);
   display: inline-flex; align-items: center; justify-content: center; font-weight: 800; box-shadow: var(--shadow);
 }
+.talk-btn span { display: none; }
 body.night .talk-btn { background: #e9e7ff; color: #3b2fa8; }
-.talk-btn svg { width: 24px; height: 24px; margin-right: 6px; }
+.talk-btn svg { width: 24px; height: 24px; }
 
 .scan-bar { position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); width: 380px; max-width: 90%; height: 36px; border-radius: 18px; background: var(--card); box-shadow: var(--shadow-lg); overflow: hidden; z-index: 11; }
 #scanFill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--brand-soft); transition: width .4s; }
@@ -432,15 +433,12 @@ input:focus, select:focus, textarea:focus { outline: 0; border-color: var(--bran
   .cal-days { width: auto; margin: 0 0 14px; white-space: nowrap; overflow-x: auto; }
   .cal-days button { display: inline-flex; width: auto; margin-right: 6px; }
   .field-grid { grid-template-columns: 1fr; }
-  .top-clock, .talk-btn span { display: none; }
-  .talk-btn { padding: 0; width: 42px; margin-left: 6px; }
-  .talk-btn svg { margin: 0; }
+  .top-clock { display: none; }
+  .talk-btn { width: 42px; margin-left: 6px; }
   .grid { grid-template-columns: 1fr; }
 }
 
 /* ---- Voice assistant: "Hey <name>" ---- */
-/* Music is on: the bar at the top needs the room, so Settings and Volume are only their pictures. */
-@media (min-width: 901px) { body:has(.playcard:not(.hidden), .newdev:not(.hidden)) .talk-btn { min-width: 0; width: 48px; padding: 0; } body:has(.playcard:not(.hidden), .newdev:not(.hidden)) .talk-btn span { display: none; } body:has(.playcard:not(.hidden), .newdev:not(.hidden)) .talk-btn svg { margin: 0; } }
 .voice-pill {
   position: fixed; left: 50%; bottom: 100px; transform: translateX(-50%); z-index: 9700; display: flex; align-items: center; gap: 14px; /* above every window: it shows she's listening */
   max-width: min(760px, 92vw); min-height: 64px; padding: 14px 24px 14px 20px; border-radius: 32px; background: var(--card); color: var(--ink);
@@ -2383,3 +2381,7 @@ body:has(#lights:not(.hidden)) .drawer-grip, body:has(#cPop:not(.hidden)) .drawe
 @keyframes ear-now { 50% { transform: scale(1.07); background: rgba(129,140,248,.3); } } .ear-says { text-align: center; font-size: 18px; line-height: 1.4; min-height: 52px; } .ear-try .small { text-align: center; margin-top: 6px; }
 @media (max-width: 480px) { .ear-dots { gap: 8px; } .ear-dots i { width: 50px; height: 50px; font-size: 20px; } }
 .ni-who { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 10px; } .ni-who .btn { flex: 1 1 40%; margin: 0; padding: 13px 10px; font-size: 16px; }
+
+/* Brightness and speed of an effect, each with its name (the lights panel's colours and effects). */
+.cp-bright small, .cp-tempo small { display: block; margin: 0 0 4px; font-size: 13px; font-weight: 700; opacity: .75; } .cp-tempo.none { opacity: .45; }
+@media (max-width: 900px) { .cp-bright { display: none; } .cpop.look .cp-tempo { flex: 1 1 100%; display: flex; align-items: center; gap: 12px; } .cp-tempo small { margin: 0; } .cpop.look .cp-col .cp-tempo .dimr { display: flex; flex: 1; } }

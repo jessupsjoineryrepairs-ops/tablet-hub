@@ -49,7 +49,9 @@ async function call(method, path, body, tokenOverride, form) {
   }
   if (!j && r.status >= 200 && r.status < 300 && !String(r.body || '').trim()) return null; // done, with nothing to say
   if (r.status < 200 || r.status >= 300 || !j) {
-    throw new Error('eero said: ' + ((j && j.meta && (j.meta.error || j.meta.code)) || r.status));
+    const said = String((j && j.meta && (j.meta.error || j.meta.code)) || r.status), form = /form\.errors/.test(said);
+    if (form) console.error('[eero] ' + method + ' ' + path.replace(/[0-9a-f]{2}(:[0-9a-f]{2}){5}/gi, '…').replace(/\d{4,}/g, '…') + ' refused: ' + [].concat(...[j.data, j.meta.errors, (j.data || {}).errors].map((x) => Object.keys(x || {}))).join(', ')); // (which part of it, by name only)
+    throw Object.assign(new Error(form ? 'eero didn\'t accept that change.' : 'eero said: ' + said), { form });
   }
   const one = method === 'PUT' && body && typeof body.paused === 'boolean' && /\/devices\/([0-9a-f:]{12,17})$/i.exec(path); // which pauses are this hub's own (noLeftovers)
   if (one) { const m = macKey(one[1]); if (body.paused) (e.mine = e.mine || {})[m] = Date.now(); else for (const k of ['mine', 'mild']) if (e[k]) delete e[k][m]; }
@@ -780,12 +782,22 @@ async function keepMe(bridge, data) {
   if (process.env.HUB_EERO_ME === '0') return; // (the tests: there a phone has the hub's address)
   const own = await ownIps(), l = data.clients.filter((c) => c.connected && !c.blacklisted && c.ip && own.has(c.ip)), m = l.length === 1 ? macKey(l[0].mac) : '', twice = m && m === meWas; meWas = m;
   if (!twice) return;
-  const e = eeroData(), inP = data.profiles.some((p) => profileMacs(p, data.clients).includes(m)); if (always(m) && !inP && !e.groups.some((g) => g.macs.includes(m))) return;
+  const e = eeroData(), inP = data.profiles.some((p) => profileMacs(p, data.clients).includes(m)); if (!inP) meIn = null; if (always(m) && !inP && !e.groups.some((g) => g.macs.includes(m))) return;
   (e.always = e.always || {})[m] = 1; if ((e.bl || {})[m]) e.bl[m].by = '';
   for (const g of e.groups) g.macs = g.macs.filter((x) => x !== m);
   store.save();
-  if (inP) { await setMembers(bridge, null, [m]); for (const p of data.profiles) if (Array.isArray(p.devices)) p.devices = p.devices.filter((d) => macKey(d.mac) !== m); }
+  if (!inP) return;
+  if (meIn && Date.now() < meIn.next) { meIn.group = holds(data, m); return; }
+  try { await setMembers(bridge, null, [m]); meIn = null; for (const p of data.profiles) if (Array.isArray(p.devices)) p.devices = p.devices.filter((d) => macKey(d.mac) !== m); }
+  catch (e) { // eero won't have it (seen 27 December 2026): asked again now and then, not at every look, and said in words what helps
+    if (e.loggedOut) throw e;
+    meIn = { group: holds(data, m), next: Date.now() + 6 * 3600000 }; console.error('[eero] the hub\'s own tablet stays in ' + (meIn.group || 'its eero group') + ': ' + e.message);
+  }
 }
+// The eero group the hub's tablet couldn't be taken out of, when others are in it as well: blocking that one would reach the tablet too.
+let meIn = null;
+const holds = (data, m) => (data.profiles.find((p) => { const l = profileMacs(p, data.clients); return l.includes(m) && l.length > 1; }) || {}).name || '';
+const meSays = () => (meIn && meIn.group ? 'The hub\'s own tablet is in the eero group "' + meIn.group + '", and eero won\'t let the hub take it out. Open the eero app, tap ' + meIn.group + ', and take the tablet out of it. Then blocking ' + meIn.group + ' can never reach the hub.' : null);
 // Gives back the ones eero does NOT have on its block list afterwards.
 async function shut(bridge, macs, by) {
   const e = eeroData(), bl = e.bl = e.bl || {}, had = await blackList(bridge);
@@ -916,7 +928,13 @@ async function setMembers(bridge, url, macs) {
     for (const p of before.profiles) {
       const has = profileMacs(p, before.clients);
       if (p.url === url) { undo.push([p.url, has]); continue; }
-      if (has.some((m) => macs.includes(m))) { undo.push([p.url, has]); await putMembers(p.url, has.filter((m) => !macs.includes(m))); }
+      if (has.some((m) => macs.includes(m))) {
+        undo.push([p.url, has]); const left = has.filter((m) => !macs.includes(m));
+        await putMembers(p.url, left).catch(async (err) => { // refused as it is: with its name, as eero's own app may send it
+          if (!err.form) throw err;
+          await call('PUT', p.url, { name: p.name, devices: left.map((m) => urls.get(m)).filter(Boolean).map((u) => ({ url: u })) });
+        });
+      }
     }
     if (url) await putMembers(url, macs);
     const after = await readProfiles(bridge);
@@ -1385,7 +1403,7 @@ module.exports = {
       groups: eeroData().groups,
       profiles: data.profiles.map((p) => p.name),
       held: Object.assign({}, guard.held), guard: !!guard.on, blind: !!guard.blind,
-      showProfiles: !!eeroData().showProfiles, sync: !!eeroData().sync, syncedAt: Date.now(), trouble: trouble[0] || null,
+      showProfiles: !!eeroData().showProfiles, sync: !!eeroData().sync, syncedAt: Date.now(), trouble: trouble[0] || null, hubIn: meSays(),
     };
     guard.maybe = guard.maybe || {};
     for (const m of Object.keys(guard.maybe)) if (!guard.held[m]) delete guard.maybe[m];

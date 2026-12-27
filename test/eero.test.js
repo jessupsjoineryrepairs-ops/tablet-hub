@@ -741,6 +741,17 @@ test('the address was read off the phone itself: it is the one with that name, a
   } finally { Date.now = now; process.env.HUB_EERO_ITS = ''; }
 });
 
+test('eero won\'t let the hub take its own tablet out of an eero group (27 December 2026): said in words, not asked at every look, and nothing else stops', async () => {
+  process.env.HUB_EERO_ME = ''; const os0 = os.networkInterfaces, real = net.request; let asked = 0, named = 0, refuse = true;
+  net.request = async (method, url, opts) => { if (method === 'PUT' && url.endsWith(cloud.profile.url) && opts.body.devices) { asked++; if (opts.body.name) named++; if (refuse) return { status: 400, body: '{"meta":{"code":400,"error":"error.form.errors"},"data":{"devices":["x"]}}' }; } return real(method, url, opts); };
+  try { await house((g) => { e.groups[0].macs = [mac(1), mac(7)]; cloud.profile.devices.push({ url: N + '/devices/7', mac: mac(7) }); }, (c) => { c.extra = [{ n: 7, hostname: 'Tablet', device_type: 'tablet', ip: '10.9.9.7', connected: true }]; }, async () => {
+    os.networkInterfaces = () => ({ wlan0: [{ address: '10.9.9.7' }] });
+    await look(); await look(); const st = bridge().state; assert.strictEqual(st.trouble, null); assert.match(st.hubIn, /in the eero group "Kids".*take the tablet out/); assert.ok(st.clients.length && !/form\.errors/.test(JSON.stringify(st))); assert.ok(e.always[mac(7)], 'and never blocked by the hub');
+    const n = asked; assert.ok(named, 'tried in another way as well'); await look(); await look(); assert.strictEqual(asked, n, 'not again and again');
+    cloud.profile.devices = cloud.profile.devices.filter((d) => d.mac !== mac(7)); await look(); assert.strictEqual(bridge().state.hubIn, null, 'taken out in the eero app');
+  }); } finally { net.request = real; process.env.HUB_EERO_ME = '0'; os.networkInterfaces = os0; cloud.profile.devices = cloud.profile.devices.filter((d) => d.mac !== mac(7)); delete e.always; }
+});
+
 test('the tablet the hub runs on is never blocked: not by itself, and not with the group it was put in', async () => {
   process.env.HUB_EERO_ME = ''; const os0 = os.networkInterfaces;
   try { await house((g) => { e.groups[0].macs = [mac(1), mac(7)]; cloud.profile.devices.push({ url: N + '/devices/7', mac: mac(7) }); }, (c) => { c.extra = [{ n: 7, hostname: 'Tablet', device_type: 'tablet', ip: '10.9.9.7', connected: true }]; }, async () => {

@@ -29,7 +29,7 @@ function start(dev, name, film, first, since) {
   stop(dev);
   // How often, in tenths of a second: ten times a second for a quick one, so every step of it is met exactly; once a second is plenty for a slow one.
   const least = Math.min(...film.map((p) => Math.min(999, ...p.frames.filter((f, i) => String(f[0]) !== String(p.frames[(i || p.frames.length) - 1][0])).map((f) => f[1]))));
-  const step = least >= 20 ? 10 : least >= 8 ? 4 : 1;
+  const step = least >= 20 ? 10 : least >= 8 ? 4 : 1, over = step > 1 || least > 2 ? 1 : 0; // over: how much longer a fade takes than the time to the next message (a hop stays a hop)
   if (!sock) { sock = dgram.createSocket('udp4'); sock.on('error', () => { try { sock.close(); } catch (e) { /* closed already */ } sock = null; }); if (sock.unref) sock.unref(); }
   const x = { name, film, round, t0, timer: null }; running.set(dev.id, x);
   let tick = Math.floor((Date.now() - t0) / 100); // tenths of a second since it began: every message goes at a whole one, where the steps of the film are
@@ -38,7 +38,7 @@ function start(dev, name, film, first, since) {
     sock.send((first ? packet1 : packet)(film.map((p, i) => [p.id, colourAt(p.frames, (tick + fade) % rounds[i])]), fade), first ? 60221 : PORT, dev.ip, () => {});
   };
   const next = () => {
-    x.timer = setTimeout(() => { paint(step > 1 ? step + 1 : 1); if (running.get(dev.id) !== x) return; tick = Math.max(tick + step, Math.ceil((Date.now() - t0 + 30) / 100)); next(); }, Math.max(1, t0 + tick * 100 - Date.now()));
+    x.timer = setTimeout(() => { paint(step + over); if (running.get(dev.id) !== x) return; tick = Math.max(tick + step, Math.ceil((Date.now() - t0 + 30) / 100)); next(); }, Math.max(1, t0 + tick * 100 - Date.now()));
     if (x.timer.unref) x.timer.unref();
   };
   paint(again ? 1 : 3); tick += again ? 2 : 3; next();

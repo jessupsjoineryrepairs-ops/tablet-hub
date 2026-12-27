@@ -16,7 +16,7 @@
     spare = Math.min(most - w, least - 0.2);
     if (turned || most < w - 0.4) this.rate = most < w - 1 ? 0.88 : 0.94;
     else if (this.rate < 1 && most >= w) this.rate = 1;
-    else if (n - h[0].t > 3500 && spare > 0.3) this.rate = spare > 1.2 ? 1.2 : 1.08;
+    else if (n - h[0].t > 3500 && spare > 0.3) this.rate = spare > 2.5 ? 1.6 : spare > 1.2 ? 1.3 : 1.12;
     else if (this.rate > 1 && spare < 0.15) this.rate = 1;
     return this.rate;
   };

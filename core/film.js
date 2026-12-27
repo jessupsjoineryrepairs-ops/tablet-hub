@@ -4,7 +4,7 @@
 //   { panels: { svg, at: [[x, y], …] }, films: [[[colour, seconds to get there], …] for every panel] }
 //   { run: { list, step, wide, back, still } }   colours along a strip (public/effects.js strand)
 //   { one: [[colour, seconds it stays], …] }     one colour all over, then the next
-const E = require('../public/effects.js'), designs = require('./designs'), fx = require('./fx'), official = require('../adapters/tapo-official'), along = require('../adapters/tapo-along');
+const E = require('../public/effects.js'), designs = require('./designs'), fx = require('./fx'), official = require('../adapters/tapo-official'), along = require('../adapters/tapo-along'), tempo = require('./tempo');
 const { hsvToRgb, hexToRgb } = require('./color');
 
 const rgb = (h) => { const c = hexToRgb(h); return [c.r, c.g, c.b]; }, times = (c, v) => c.map((x) => Math.round(x * v));
@@ -42,13 +42,20 @@ function ofHub(value, tree) {
   for (let n = 0; n < 50 && t < 90; n++) { const c = play(t, n), s = (play.every ? play.every() : f.every) / 1000; if (!c) break; out.push([typeof c === 'string' ? rgb(c) : times(rgb(c.color), c.level / 100), s]); t += s; }
   return out.length ? out : null;
 }
+// As fast as it plays on this light.
 function of(dev, state, tree) {
+  const f = made(dev, state, tree), k = tempo.of(dev, state && state.effect); if (!f || k === 1) return f;
+  const secs = (l) => l.map((x) => [x[0], Math.round(x[1] / k * 1000) / 1000]);
+  if (f.films) return Object.assign({}, f, { films: f.films.map(secs) });
+  return f.one ? { one: secs(f.one) } : f;
+}
+function made(dev, state, tree) {
   const value = String((state && state.effect) || '');
   if (!value) return null;
   const panels = dev._panels && dev._panels.list.length > 1;
   if (panels && !/^(fx|tapo):/.test(value)) return ofPanels(dev, value, state.palette);
   if (dev.info && dev.info.strip) {
-    const k = official.of(value), run = k ? ofOfficial(official.OFFICIAL[k]) : along.runs(dev, value) || along.paints(dev, value) ? along.runFor(dev, value) : null;
+    const k = official.of(value), quick = tempo.of(dev, value), run = k ? along.quicker(ofOfficial(official.OFFICIAL[k]), quick) : along.runs(dev, value) || along.paints(dev, value) ? along.runFor(dev, value, quick) : null;
     if (run) return { run };
     if (value === 'tapo:other') return state.palette ? { run: { list: state.palette.map(rgb), step: 900, wide: 4, back: false } } : null;
   }
