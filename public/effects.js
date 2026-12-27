@@ -550,7 +550,7 @@
   function smooth(r) {
     if (r.still || r.shots || !(r.step > 0)) return r;
     var N = r.list.length, w = r.wide + Math.max(N > 12 ? 1 : 2, Math.min(6, Math.round(r.step / 250))), per = r.step / w, l = r.list, next = function (i) { return l[(i + 1) % N]; }; per = per > 180 ? 180 + (per - 180) / 5 : per < 125 ? 125 - (125 - per) / 2 : per;
-    if (r.calm > 1) { w = Math.min(14, w + (N > 8 ? 2 : 4)); per = Math.max(per, Math.min(360, 200 + 50 * r.calm)); }
+    if (r.calm > 1) { w = Math.min(12, w + (N > 8 ? 1 : 2)); per = Math.max(per, Math.min(360, 150 + 60 * r.calm)); }
     if (l.some(function (c, i) { return pales(c, next(i)); })) {
       if (N <= PARTS / 2) { l = l.reduce(function (o, c, i) { return o.concat([c, melt(c, next(i), 0.5)]); }, []); w = Math.max(2, Math.round(w / 2)); }
       else l = l.map(function (c, i) { return pales(c, next(i)) ? melt(c, next(i), 0.5) : c; });

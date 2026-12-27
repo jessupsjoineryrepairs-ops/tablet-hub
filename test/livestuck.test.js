@@ -2,7 +2,7 @@
 // A camera that gives an address but sends nothing (still busy with an earlier viewing) is told to let go, and then shows its picture.
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), os = require('os'), path = require('path');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ls-'));
-process.env.HUB_DATA_DIR = dir; process.env.HUB_LIVE_NOTHING_MS = '400'; process.env.HUB_LIVE_ASK_MS = '300'; process.env.HUB_LIVE_MAX = '2'; process.env.HUB_LIVE_QUIET_MS = '700'; process.env.HUB_FFMPEG = path.join(dir, 'ffmpeg');
+process.env.HUB_DATA_DIR = dir; process.env.HUB_LIVE_NOTHING_MS = '400'; process.env.HUB_LIVE_ASK_MS = '300'; process.env.HUB_LIVE_MAX = '2'; process.env.HUB_LIVE_QUIET_MS = '700'; process.env.HUB_LIVE_DONE_MS = '900'; process.env.HUB_FFMPEG = path.join(dir, 'ffmpeg');
 // Stands in for ffmpeg: writes a playlist only for an address that ends in "ok".
 fs.writeFileSync(process.env.HUB_FFMPEG, '#!/bin/sh\nfor a; do last="$a"; case "$a" in *://*ok) good=1;; esac; done\n[ "$good" = 1 ] && printf "#EXTM3U\\n" > "$last"\nexec sleep 20\n', { mode: 0o755 });
 
@@ -62,5 +62,15 @@ test('a camera that goes quiet without hanging up is started again, and one at h
     const s = await l.ensure('q', 'sub'); l._reap(); await new Promise((r) => setTimeout(r, 100)); assert.strictEqual(asked, 1, 'it only just played');
     await new Promise((r) => setTimeout(r, 800)); l._reap(); await new Promise((r) => setTimeout(r, 700)); assert.ok(asked === 2 && s.wasLive && l.streams.size === 1);
     const t = Date.now(); l._failed(s, 'gone'); s.tries = 6; s.state = 'error'; clearTimeout(s.retry); const was = global.setTimeout; let wait = 0; global.setTimeout = (f, ms) => { wait = ms; return was(() => {}, 0); }; try { l._failed(s, 'gone'); } finally { global.setTimeout = was; } assert.ok(wait <= 4000 && Date.now() - t < 1000, 'never half a minute: ' + wait);
+  } finally { l.close(); }
+});
+
+test('the small picture is let go of once the sharp one plays, but not while another screen watches it', { timeout: 15000 }, async () => {
+  const { Live } = require('../core/live'), dev = { id: 'd', name: 'D', adapter: 'x', caps: ['live'], info: {} }, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const l = new Live({ get: () => dev, adapters: { x: { liveSource: async () => ({ url: 'rtsp://10.0.0.1/ok' }) } } }), has = () => [...l.streams.keys()].sort().join();
+  try {
+    await l.ensure('d', 'sub'); await l.ensure('d', 'main'); l.done('d', 'sub'); await wait(700); l.touch('d', 'sub'); await wait(400);
+    assert.strictEqual(has(), 'd/main,d/sub', 'somebody asked for it again');
+    l.done('d', 'sub'); await wait(1100); assert.strictEqual(has(), 'd/main'); l.done('d', 'sub'); // (there is none any more)
   } finally { l.close(); }
 });

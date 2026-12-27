@@ -2158,7 +2158,7 @@
   function warmCams() {
     if (Date.now() - warmedAt < 5000 || state.settings.autoLive === false) return;
     warmedAt = Date.now();
-    wallCameras().filter(function (d) { return canLive(d) && !tapOnly(d); }).forEach(function (d) { fetch(liveUrl(d.id, 'sub')).catch(function () {}); });
+    wallCameras().filter(function (d) { return canLive(d) && !tapOnly(d); }).forEach(function (d) { fetch(liveUrl(d.id, wall.good[d.id] ? 'main' : 'sub')).catch(function () {}); });
   }
 
   // ---------- Lights close to the finger: the pop-up on a widget, and the panel that swipes in from the right ----------
@@ -4198,7 +4198,7 @@
     }
     window.top.location.href = ARLO_WEB;
   }
-  var wall = { key: '', players: {}, arloLive: {}, timer: null };
+  var wall = { key: '', players: {}, arloLive: {}, timer: null, good: {} };
   function addedLater(d) { return d.adapter !== 'arlo' && (state.settings.wallOff || []).indexOf(d.id) < 0; }
   function wallCameras() {
     var cams = visibleDevices().filter(function (d) { return d.kind === 'camera' && !d.needs; });
@@ -4262,6 +4262,75 @@
   }
   window.addEventListener('resize', function () { if (state.page === 'cameras') wallFit(); });
   function newCameras() { return visibleDevices().filter(function (d) { return d.kind === 'camera' && d.adapter !== 'arlo' && d.needs === 'credentials'; }); }
+  // What a camera's tile shows while its video starts, plays or stops.
+  function tileState(tile, d) {
+    var img = tile.querySelector('img');
+    return function (s, msg) {
+      var m = tile.querySelector('.cam-msg');
+      tile.setAttribute('data-state', s);
+      if (s === 'hold') m.className = 'cam-msg hidden';
+      else if (s === 'starting' && !m.textContent.length) { m.className = 'cam-msg'; m.textContent = 'Starting live view…'; }
+      else if (s === 'live') { m.className = 'cam-msg hidden'; m.textContent = ''; m.removeAttribute('data-arlo'); img.style.visibility = 'hidden'; }
+      else if (s === 'error' && d.adapter === 'arlo' && /login has expired|refused the sign-in|Connect Arlo/i.test(msg)) { if (m.getAttribute('data-arlo') !== '1') { m.setAttribute('data-arlo', '1'); m.className = 'cam-msg'; m.innerHTML = 'Arlo signed the hub out. It\'s signing itself back in, up to a minute.'; clearTimeout(tile.slow); tile.slow = setTimeout(function () { if (tile.getAttribute('data-state') !== 'live') m.innerHTML = 'Arlo signed the hub out. It keeps trying by itself.<br><button class="btn" data-arlo-again>Try now</button>'; }, 90000); } }
+      else if (s === 'error') { m.className = 'cam-msg'; m.textContent = msg; }
+      updateWallLabels(wallCameras());
+      if (s === 'error' && (wall.players[d.id] || {}).q === 'main') setTimeout(function () { soften(d.id, 1800000); }, 0); // the sharp one doesn't come: the small one does
+    };
+  }
+  // ---- Sharp pictures on this page ----
+  // "Is there any way to upscale my cameras, so they're crystal clear?" (27 December 2026). They are that sharp themselves, but this page played their small picture
+  // (640 x 360) and only full screen the big one. Now one camera after the other goes over to its big picture, the biggest on the page first, for as long as the tablet
+  // draws all of it in time. The one that was too much goes back to its small picture, and no more than that are tried for six hours.
+  var sharp = { next: null, at: 0, last: [], look: {}, turns: 0, was: null, timer: null, raf: 0 };
+  function sharpMost(n) { try { if (n != null) localStorage.setItem('camSharp', JSON.stringify({ n: n, at: Date.now() })); var x = JSON.parse(localStorage.getItem('camSharp') || 'null'); return x && Date.now() - x.at < 21600000 ? x.n : 99; } catch (e) { return n != null ? n : 99; } }
+  function canSharp(d) { return !!d && canLive(d) && !isBattery(d) && !(d.info && d.info.cloud) && !(camLow[d.id] > Date.now()); }
+  function sharpIds() { return Object.keys(wall.players).filter(function (id) { return wall.players[id].q === 'main'; }); }
+  function sharpStop() { var x = sharp.next; sharp.next = null; if (x) { clearTimeout(x.late); x.p.stop(); } }
+  function sharpWatch(on) {
+    clearInterval(sharp.timer); cancelAnimationFrame(sharp.raf); sharp.timer = null; sharp.was = null; sharp.look = {}; sharp.at = Date.now(); if (!on) return sharpStop();
+    sharp.timer = setInterval(sharpTick, 2000); (function turn() { sharp.turns++; sharp.raf = requestAnimationFrame(turn); })();
+  }
+  function soften(id, rest) {
+    var old = wall.players[id], d = state.devices[id], tile = $('camWall').querySelector('[data-wall="' + id + '"]'); if (rest) camLow[id] = Date.now() + rest; delete wall.good[id]; delete sharp.look[id]; sharp.last = sharp.last.filter(function (x) { return x !== id; });
+    if (!old || old.q !== 'main' || !d || !tile) return;
+    old.rest(); (wall.players[id] = play(tile, id, 'sub', tileState(tile, d), 1500)).q = 'sub'; old.stop(); sharp.at = Date.now(); // (resting keeps its last picture, which shows until the small one plays)
+  }
+  function sharpen(d, tile) {
+    var id = d.id, say = tileState(tile, d), x = { id: id }, off = function () { if (sharp.next === x) { sharpStop(); camLow[id] = Date.now() + 1800000; sharp.at = Date.now(); } };
+    sharp.next = x; x.late = setTimeout(off, 25000);
+    x.p = play(tile, id, 'main', function (s, msg) {
+      if (sharp.next !== x) return x.on ? say(s, msg) : null;
+      if (s === 'error') return setTimeout(off, 0);
+      if (s !== 'live') return;
+      clearTimeout(x.late); x.p.cover.style.visibility = ''; x.on = true; sharp.next = null; sharp.at = Date.now(); sharp.look = {}; sharp.last.push(id); wall.good[id] = true;
+      var old = wall.players[id]; wall.players[id] = x.p; x.p.q = 'main'; if (old) old.stop(); say('live');
+      api('POST', '/api/live/done', { id: id, q: 'sub' }).catch(function () {}); // a camera sends no more than two pictures at once: full screen needs the other
+    }, 1500);
+    x.p.cover.style.visibility = 'hidden'; // the small picture goes on moving until this one plays
+  }
+  function sharpTick() {
+    var n = Date.now(), was = sharp.was, on = sharpIds(), slow = false;
+    if (state.page !== 'cameras' || document.hidden || full) { sharp.was = null; sharp.look = {}; sharp.at = n; return sharpStop(); }
+    var rate = was ? (sharp.turns - was.r) * 1000 / (n - was.t) : 0; // how often the screen itself is drawn, and how often it was before
+    if (was && on.length) slow = rate < Math.min(35, (sharp.base || 60) * 0.7) && n - sharp.at > 4000; else if (rate && !sharp.next) sharp.base = rate;
+    sharp.was = { t: n, r: sharp.turns }; sharp.slow = slow ? (sharp.slow || 0) + 1 : 0;
+    on.forEach(function (id) {
+      var p = wall.players[id], vq = p.video.getVideoPlaybackQuality ? p.video.getVideoPlaybackQuality() : null, l = sharp.look[id] = sharp.look[id] || [], a; if (!vq) return;
+      l.push({ t: n, f: vq.totalVideoFrames, d: vq.droppedVideoFrames, z: p.stats().freezes }); while (n - l[0].t > 10500) l.shift(); a = l[0];
+      if (n - a.t < 7000) return;
+      if (((state.live || {})[id] || {}).main && state.live[id].main.heavy) return soften(id, 86400000); // in a format the hub has to convert: too much work
+      if (vq.totalVideoFrames - a.f > 40 && (vq.droppedVideoFrames - a.d) / (vq.totalVideoFrames - a.f) > 0.15) sharp.slow = 9;
+      else if (p.stats().freezes - a.z >= 2) soften(id, 1800000); // this camera's Wi-Fi can't carry it
+    });
+    if (sharp.slow >= 3) { sharp.slow = 0; on = sharpIds(); sharpMost(Math.max(0, on.length - 1)); sharpStop(); var one = sharp.last[sharp.last.length - 1] || on[on.length - 1]; if (one) soften(one); sharp.look = {}; return; }
+    if (sharp.next || n - sharp.at < 7000 || on.length >= sharpMost()) return;
+    var best = null; wallCameras().forEach(function (d) {
+      var t = $('camWall').querySelector('[data-wall="' + d.id + '"]'), p = wall.players[d.id], r = t && t.getBoundingClientRect(), w = r ? r.width * r.height : 0;
+      if (!p || p.q === 'main' || !canSharp(d) || t.getAttribute('data-state') !== 'live' || r.bottom < 0 || r.top > window.innerHeight || p.video.videoWidth >= r.width * (window.devicePixelRatio || 1)) return;
+      if (!best || w > best.w) best = { w: w, d: d, t: t };
+    });
+    if (best) sharpen(best.d, best.t);
+  }
   function renderWall() {
     var cams = wallCameras(), fresh = newCameras();
     var arloTile = arloShown();
@@ -4298,20 +4367,13 @@
       loadStill(img, d.id);
       // Mains-powered cameras play all the time; battery ones (Arlo) when asked, on motion or on a ring.
       if (canLive(d) && (!tapOnly(d) || wall.arloLive[d.id])) { // battery cameras too, unless switched off in Settings
-        wall.players[d.id] = play(tile, d.id, 'sub', function (s, msg) {
-          var m = tile.querySelector('.cam-msg');
-          tile.setAttribute('data-state', s);
-          if (s === 'hold') m.className = 'cam-msg hidden';
-          else if (s === 'starting' && !m.textContent.length) { m.className = 'cam-msg'; m.textContent = 'Starting live view…'; }
-          else if (s === 'live') { m.className = 'cam-msg hidden'; m.textContent = ''; m.removeAttribute('data-arlo'); img.style.visibility = 'hidden'; }
-          else if (s === 'error' && d.adapter === 'arlo' && /login has expired|refused the sign-in|Connect Arlo/i.test(msg)) { if (m.getAttribute('data-arlo') !== '1') { m.setAttribute('data-arlo', '1'); m.className = 'cam-msg'; m.innerHTML = 'Arlo signed the hub out. It\'s signing itself back in, up to a minute.'; clearTimeout(tile.slow); tile.slow = setTimeout(function () { if (tile.getAttribute('data-state') !== 'live') m.innerHTML = 'Arlo signed the hub out. It keeps trying by itself.<br><button class="btn" data-arlo-again>Try now</button>'; }, 90000); } }
-          else if (s === 'error') { m.className = 'cam-msg'; m.textContent = msg; }
-          updateWallLabels(wallCameras());
-        }, 1500);
+        var q = wall.good[d.id] && canSharp(d) ? 'main' : 'sub'; // (sharp straight away, if it was the last time)
+        wall.players[d.id] = play(tile, d.id, q, tileState(tile, d), 1500); wall.players[d.id].q = q;
       }
     });
     wallFit();
     updateWallLabels(cams);
+    sharpWatch(true);
     clearInterval(wall.timer);
     // Pictures for cameras that aren't streaming: every minute.
     wall.timer = setInterval(function () {
@@ -4335,6 +4397,7 @@
   }
   function stopWall() {
     Object.keys(wall.players).forEach(function (id) { wall.players[id].stop(); });
+    sharpWatch(false);
     wall.players = {};
     wall.key = '';
     clearInterval(wall.timer);
@@ -4506,9 +4569,10 @@
   // A camera on your own Wi-Fi: the small picture shows at once, the sharp one takes over when it runs. If that keeps freezing, the small
   // one straight through does for half an hour.
   function fullHome(box, id) {
+    var small = (wall.players[id] || {}).q === 'main' ? 'main' : 'sub'; // sharp on the page already: that one, or the camera has to send a third
     var note = $('camFullNote'), top = null, isLive = false, on = true, tries = 0, again = null, direct = !!window.MediaSource;
     note.textContent = 'Starting live view…';
-    var soft = play(box, id, 'sub', function (s, msg) { if (!isLive) note.textContent = s === 'live' ? 'Live' : s === 'error' ? msg : 'Starting live view…'; });
+    var soft = play(box, id, small, function (s, msg) { if (!isLive) note.textContent = s === 'live' ? 'Live' : s === 'error' ? msg : 'Starting live view…'; });
     var back = function () { if (top) top.stop(); top = null; isLive = false; soft.wake(); };
     var run = function () {
       if (!on) return;
