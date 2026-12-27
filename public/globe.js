@@ -1,0 +1,252 @@
+// The sun and the moon round the Earth, live: a globe with day and night where they really are, and New Zealand marked. Opened from the Sun and Moon boxes of the weather station.
+// "Like a live astronomical view of the sun shining around the world, seeing New Zealand, where it's starting to get dark, and the same with the moon" (28 December 2026).
+// Drawn by the graphics chip (WebGL), without a library. Sizes of Earth and Moon are true to each other; their distance, and the sun, are not (they wouldn't fit).
+// Close up it is the North Island, with its real mountains, and the way the sun or the Moon goes over it as seen from home. ("Just the North Island, so we can see it a bit more accurately from where we live.")
+// Pictures (public/globe): NASA's Blue Marble, Black Marble and clouds, and the Moon as mapped by Clementine; the land from the 8 m heights of Land Information New Zealand (CC BY 3.0 NZ), by way of the Terrain Tiles.
+(function (root) {
+  'use strict';
+  var RAD = Math.PI / 180, sin = Math.sin, cos = Math.cos;
+  function turn(d) { return ((d % 360) + 360) % 360; }
+  function half(d) { d = turn(d); return d > 180 ? d - 360 : d; }
+  function days(t) { return t / 86400000 - 10957.5; } // since noon on 1 January 2000
+  function sidereal(d) { return turn(280.46061837 + 360.98564736629 * d); }
+  // Ecliptic longitude and latitude -> what it stands above on Earth: { lat, lon }, and its longitude in the sky.
+  function above(l, b, d) {
+    var e = (23.439 - 0.0000004 * d) * RAD, sl = sin(l * RAD), y = sl * cos(e) - Math.tan(b * RAD) * sin(e);
+    return { lat: Math.asin(sin(b * RAD) * cos(e) + cos(b * RAD) * sin(e) * sl) / RAD, lon: half(Math.atan2(y, cos(l * RAD)) / RAD - sidereal(d)), l: turn(l) };
+  }
+  // Good to a hundredth of a degree.
+  function sunAt(t) { var d = days(t), g = (357.529 + 0.98560028 * d) * RAD; return above(280.459 + 0.98564736 * d + 1.915 * sin(g) + 0.02 * sin(2 * g), 0, d); }
+  // Good to about a fifth of a degree: the biggest pulls on the Moon.
+  function moonAt(t) {
+    var d = days(t), L = 218.316 + 13.176396 * d, M = (134.963 + 13.064993 * d) * RAD, F = (93.272 + 13.22935 * d) * RAD, D = (297.85 + 12.190749 * d) * RAD, S = (357.529 + 0.98560028 * d) * RAD;
+    var l = L + 6.289 * sin(M) + 1.274 * sin(2 * D - M) + 0.658 * sin(2 * D) + 0.214 * sin(2 * M) - 0.186 * sin(S) - 0.114 * sin(2 * F) + 0.059 * sin(2 * D - 2 * M) + 0.057 * sin(2 * D - S - M) + 0.053 * sin(2 * D + M) + 0.046 * sin(2 * D - S) - 0.041 * sin(S - M) - 0.035 * sin(D) - 0.03 * sin(S + M);
+    var b = 5.128 * sin(F) + 0.281 * sin(M + F) + 0.278 * sin(M - F) + 0.173 * sin(2 * D - F) + 0.055 * sin(2 * D - M + F) + 0.046 * sin(2 * D - M - F);
+    var r = above(l, b, d); r.par = 0.9508 + 0.0518 * cos(M) + 0.0095 * cos(2 * D - M) + 0.0078 * cos(2 * D); return r;
+  }
+  function vec(lat, lon) { var c = cos(lat * RAD); return [c * sin(lon * RAD), sin(lat * RAD), c * cos(lon * RAD)]; }
+  function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function cross(a, b) { return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]; }
+  function norm(a) { var n = Math.sqrt(dot(a, a)) || 1; return [a[0] / n, a[1] / n, a[2] / n]; }
+  // How high it stands in the sky there, in degrees (the middle of its disc, as it is seen: air bends light, and the Moon is near).
+  function height(at, lat, lon) { return Math.asin(Math.max(-1, Math.min(1, dot(vec(at.lat, at.lon), vec(lat, lon))))) / RAD; }
+  // The next time it comes up and goes down there: { up: now?, rise, set } (rise or set is null when it doesn't in the next 26 hours).
+  function next(which, t, lat, lon) {
+    var f = function (x) { var a = which(x); return height(a, lat, lon) + (a.par ? 0.833 - a.par : 0.833); }, was = f(t), out = { up: was > 0, rise: null, set: null };
+    for (var x = t; x < t + 26 * 3600000 && !(out.rise && out.set); x += 600000) {
+      var v = f(x + 600000);
+      if ((was > 0) !== (v > 0)) { var a = x, b = x + 600000; for (var i = 0; i < 12; i++) { var m = (a + b) / 2; if ((f(m) > 0) === (was > 0)) a = m; else b = m; } out[v > 0 ? 'rise' : 'set'] = out[v > 0 ? 'rise' : 'set'] || b; }
+      was = v;
+    }
+    return out;
+  }
+  // Where to look from: New Zealand well in sight, and the sun or moon off to the side of it, not behind the Earth nor in the way.
+  function viewFrom(nz, it) {
+    var best = null, a = function (u, v) { return Math.acos(Math.max(-1, Math.min(1, dot(u, v)))) / RAD; }, sq = function (x) { return x > 0 ? x * x : 0; };
+    for (var lat = -35; lat <= 20; lat += 5) for (var off = -75; off <= 75; off += 5) {
+      var lon = 174 + off, v = vec(lat, lon), s = a(v, it), bad = sq(78 - s) + sq(s - 112) + 1.2 * sq(a(v, nz) - 32) + 0.05 * (lat + 15) * (lat + 15);
+      if (!best || bad < best.bad - 0.01) best = { bad: bad, lat: lat, lon: half(lon) };
+    }
+    return { lat: best.lat, lon: best.lon };
+  }
+  // Where something in the sky (it: what it stands above) is as seen from the place at lat, lon: to the east, to the north, up.
+  function seenFrom(it, lat, lon) { var v = vec(it.lat, it.lon), a = lat * RAD, o = lon * RAD; return [dot(v, [cos(o), 0, -sin(o)]), dot(v, [-sin(a) * sin(o), cos(a), -sin(a) * cos(o)]), dot(v, vec(lat, lon))]; }
+  var API = { seenFrom: seenFrom, sunAt: sunAt, moonAt: moonAt, next: next, height: height, viewFrom: viewFrom, vec: vec };
+  if (typeof module !== 'undefined' && module.exports) { module.exports = API; return; }
+
+  var VS = 'attribute vec2 p;varying vec2 q;void main(){q=p;gl_Position=vec4(p,0.,1.);}';
+  var FS = ['#ifdef GL_FRAGMENT_PRECISION_HIGH', 'precision highp float;', '#else', 'precision mediump float;', '#endif',
+    'varying vec2 q;uniform vec2 R;uniform vec3 E,X,Y,Z,S,M;uniform float T,F,moonOn,drift,sunOn;uniform sampler2D day,night,cloud,moon;',
+    'const float PI=3.14159265;const float MR=.2727;',
+    'float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}',
+    'float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),f.x),f.y);}',
+    'float fb(vec2 p){return n(p)*.55+n(p*2.1+3.)*.28+n(p*4.3+7.)*.17;}',
+    'vec2 uv(vec3 v){return vec2(atan(v.x,v.z)/(2.*PI)+.5,.5-asin(clamp(v.y,-1.,1.))/PI);}',
+    'float hit(vec3 o,vec3 d,float r){float b=dot(o,d),c=dot(o,o)-r*r,k=b*b-c;return k<0.?-1.:-b-sqrt(k);}',
+    'void main(){',
+    ' vec2 a=q*R/min(R.x,R.y);vec3 d=normalize(X*a.x*F+Y*a.y*F-Z),c=vec3(0.);',
+    // stars
+    ' vec3 g=d*38.,gi=floor(g);vec2 si=gi.xy+gi.z*vec2(17.3,41.7);float sh=h(si);vec3 so=fract(g)-.5-.5*(vec3(h(si+3.1),h(si+8.7),h(si+5.3))-.5);',
+    ' c+=vec3(.8,.87,1.)*step(.55,sh)*smoothstep(.11,.0,length(so))*(.35+.65*h(si+1.7))*(.8+.2*sin(T*(1.+3.*sh)+sh*40.));c+=vec3(.012,.016,.035);',
+    // the sun: a boiling disc, its glow and rays
+    ' float te=hit(E,d,1.);vec3 sv=S*2.9-E;float sl=length(sv);vec3 sd=sv/sl;float ca=dot(d,sd),an=acos(clamp(ca,-1.,1.)),sr=.30/sl;',
+    ' vec3 bg=c;if(ca>0.&&sunOn>0.&&(te<0.||te>sl)){vec3 u=normalize(cross(vec3(0.,1.,0.),sd)),w=cross(sd,u);vec2 sq=vec2(dot(d,u),dot(d,w))/sr;float r=length(sq),th=atan(sq.y,sq.x);',
+    '  if(r<1.){float b=sqrt(1.-r*r);vec2 su=sq/(1.+b);float gr=fb(su*7.+T*.10)+.5*fb(su*17.-T*.17);c=mix(vec3(1.,.42,.05),vec3(1.,.93,.62),clamp(gr*.95-.12+.35*b,0.,1.))*(.72+.5*b);}',
+    '  float ry=.65+.35*fb(vec2(th*2.6+T*.05,T*.12-r*.35))+.18*sin(th*9.+T*.3);float gl=exp(-max(r-1.,0.)*1.5)*1.05*ry+.20/(1.+r*r*.12)*step(0.,r);c+=vec3(1.,.62,.22)*gl*smoothstep(.93,1.06,r)+vec3(1.,.8,.5)*.05/(1.+r*.25);c=mix(bg,c,sunOn);}',
+    // the moon, lit by the same sun; the same side of it always looks at the Earth
+    ' if(moonOn>.5){vec3 me=E-M;float tm=hit(me,d,MR);if(tm>0.&&(te<0.||tm<te)){vec3 p=(me+d*tm)/MR,f=normalize(-M),e=normalize(cross(vec3(0.,1.,0.),f)),t2=cross(f,e);vec3 l=vec3(dot(p,e),dot(p,t2),dot(p,f));',
+    '   float li=max(dot(p,S),0.);c=texture2D(moon,uv(l)).rgb*vec3(1.08,1.05,1.)*(li*1.35+.035);te=-1.;}',
+    '  else{vec3 mm=normalize(M-E);float ma=acos(clamp(dot(d,mm),-1.,1.))/(MR/length(M-E));if(te<0.)c+=vec3(.55,.65,.9)*.10*exp(-max(ma-1.,0.)*1.6);}}',
+    // the Earth
+    ' if(te>0.&&!(moonOn>.5&&hit(E-M,d,MR)>0.&&hit(E-M,d,MR)<te)){vec3 p=E+d*te;vec2 m=uv(p);float s=dot(p,S),dl=smoothstep(-.10,.18,s);',
+    '  vec3 dc=texture2D(day,m).rgb;dc=pow(dc,vec3(.82))*1.12;float sea=smoothstep(.02,.16,dc.b-dc.r);vec3 nc=texture2D(night,m).rgb;float ci=smoothstep(.10,.55,nc.r-nc.b*.55);',
+    '  float cl=texture2D(cloud,vec2(m.x+drift,m.y)).r;cl=smoothstep(.12,.9,cl)*(.12+.88*smoothstep(.006,.035,1.-dot(p,vec3(.0789,-.6561,-.7506))));float hs=texture2D(cloud,vec2(m.x+drift-.0025*sign(dot(cross(vec3(0.,1.,0.),p),S)),m.y)).r;',
+    '  vec3 lt=dc*(.06+1.05*max(s,0.))*(1.-.30*hs*dl);vec3 hv=normalize(S-d);lt+=vec3(1.,.86,.62)*sea*(1.-cl)*pow(max(dot(p,hv),0.),70.)*.75*step(0.,s);',
+    '  vec3 dk=dc*vec3(.10,.15,.27)+vec3(1.,.72,.36)*ci*1.7*(1.-cl*.7);vec3 cc=mix(vec3(.05,.065,.11),vec3(1.02)*(.12+.98*max(s,0.)),dl);',
+    '  vec3 e=mix(dk,lt,dl);e=mix(e,cc,cl*mix(.35,.88,dl));e+=vec3(1.,.40,.14)*.15*smoothstep(-.09,.03,s)*smoothstep(.16,.03,s);',
+    '  float rim=pow(1.-max(dot(p,-d),0.),2.6);e+=mix(vec3(.02,.05,.16),vec3(.28,.58,1.),smoothstep(-.25,.35,s))*rim*1.05;c=mix(e,c,ca>0.&&te>sl&&an<sr?sunOn:0.);}',
+    ' else if(te<0.){float b=dot(E,d),mi=sqrt(max(dot(E,E)-b*b,0.));if(b<0.){vec3 p=normalize(E-d*b);float s=dot(p,S);c+=mix(vec3(.01,.03,.10),mix(vec3(1.,.45,.2),vec3(.30,.60,1.),smoothstep(0.,.35,s)),smoothstep(-.35,.15,s))*exp(-(mi-1.)*17.)*.85*step(1.,mi);}}',
+    ' c+=(h(gl_FragCoord.xy+T)-.5)/200.;gl_FragColor=vec4(c,1.);}'].join('\n');
+
+  // ---- The North Island ----
+  // The piece of the map, and where a place is on it: x to the east, y to the north, in 100 km.
+  var W0 = 172.3, E0 = 178.9, WIDE = 5.79, merc = function (lat) { return Math.log(Math.tan((45 + lat / 2) * RAD)) / RAD; }, MN = merc(-34.2), MS = merc(-41.9), TALL = WIDE * (MN - MS) / (E0 - W0);
+  function spot(lat, lon) { return [((lon - W0) / (E0 - W0) - 0.5) * WIDE, ((merc(lat) - MS) / (MN - MS) - 0.5) * TALL, 0]; }
+  var TOWNS = [[-36.86, 174.76, 1, 'Auckland'], [-41.29, 174.78, 0.7, 'Wellington'], [-37.79, 175.28, 0.6], [-37.69, 176.17, 0.6], [-40.36, 175.61, 0.45], [-39.49, 176.9, 0.5], [-39.06, 174.08, 0.4], [-38.14, 176.25, 0.4], [-38.66, 178.02, 0.35], [-35.73, 174.32, 0.4], [-39.93, 175.05, 0.35], [-38.69, 176.07, 0.3], [-41.12, 175.07, 0.4], [-37.95, 176.99, 0.25]];
+  var NV = 'attribute vec2 a;attribute float z;varying vec2 u;varying vec3 w;uniform vec3 P,X,Y,Z;uniform vec2 V,K;void main(){u=a;w=vec3((a.x-.5)*K.x,(.5-a.y)*K.y,z*z*.30);vec3 q=w-P;float c=dot(q,Z);gl_Position=vec4(dot(q,X)/V.x,dot(q,Y)/V.y,c*1.02-.6,c);}';
+  var NF = ['#ifdef GL_FRAGMENT_PRECISION_HIGH', 'precision highp float;', '#else', 'precision mediump float;', '#endif', 'varying vec2 u;varying vec3 w;uniform vec3 P,S,M,bg;uniform float lit,T;uniform vec2 K;uniform sampler2D land,form;',
+    'vec3 loc(vec3 s,float a,float o){return vec3(dot(s,vec3(cos(o),0.,-sin(o))),dot(s,vec3(-sin(a)*sin(o),cos(a),-sin(a)*cos(o))),dot(s,vec3(cos(a)*sin(o),sin(a),cos(a)*cos(o))));}',
+    'void main(){float o=radians(172.3+u.x*6.6),mr=radians(mix(' + MN.toFixed(4) + ',' + MS.toFixed(4) + ',u.y)),a=2.*atan(exp(mr))-1.5707963;vec3 c=texture2D(land,u).rgb,f=texture2D(form,u).rgb;vec2 g=(f.xy-.5)*2.;vec3 n=normalize(vec3(g,sqrt(max(.05,1.-dot(g,g)))));float ld=smoothstep(.35,.65,f.z);',
+    ' vec3 L=loc(S,a,o),D=loc(M,a,o),e=normalize(P-w);float up=L.z+.0085+.0085*sqrt(w.z*10.);', // from a mountain you see over the edge: the sun gets there first
+    ' float sun=smoothstep(-.002,.022,up),sky=smoothstep(-.13,.12,L.z);vec3 sc=mix(vec3(1.25,.50,.20),vec3(1.15,1.06,.94),smoothstep(0.,.32,up));vec3 l3=normalize(vec3(L.xy,max(L.z,.03)));',
+    ' n=mix(normalize(vec3(sin(w.x*70.+T)*.02,sin(w.y*83.-T*1.2)*.02,1.)),n,ld);vec3 k=c*(vec3(.36,.45,.62)*sky*.55+vec3(.055,.075,.14));k+=c*sc*sun*max(dot(n,l3),0.)*.80;',
+    ' k+=c*vec3(.30,.38,.55)*lit*.55*(1.-sky)*smoothstep(-.02,.15,D.z)*max(dot(n,D),0.);',
+    ' vec3 r=reflect(-e,n);k+=(1.-ld)*(sc*sun*pow(max(dot(r,l3),0.),90.)*.8+vec3(.6,.7,.9)*lit*(1.-sky)*step(0.,D.z)*pow(max(dot(r,D),0.),70.)*.5);',
+    ' k+=vec3(1.,.36,.10)*.10*smoothstep(-.10,.0,L.z)*smoothstep(.12,.02,L.z);vec2 q=abs(u-.5)*2.;float ed=mix(smoothstep(.55,1.,length(q*vec2(.92,1.))),max(smoothstep(.93,1.,q.x),smoothstep(.93,1.,q.y)),ld);gl_FragColor=vec4(mix(pow(k,vec3(.88)),bg,ed),1.);}'].join('\n');
+  // How the Moon looks tonight: its map on a ball, lit from the side the sun is on. e: how far it is from the sun in the sky; way: to which side on the screen.
+  function moonFace(map, e, way) {
+    var N = 120, c = document.createElement('canvas'); c.width = c.height = N; var x = c.getContext('2d'), o = x.createImageData(N, N), lx = Math.abs(sin(e)) * cos(way), ly = Math.abs(sin(e)) * sin(way), lz = -cos(e);
+    for (var j = 0; j < N; j++) for (var i = 0; i < N; i++) {
+      var u = (i + 0.5) / N * 2 - 1, v = (j + 0.5) / N * 2 - 1, r = u * u + v * v; if (r > 1) continue;
+      var z = Math.sqrt(1 - r), lo = Math.atan2(-u, z), la = Math.asin(v), p = (Math.min(map.height - 1, Math.floor((0.5 - la / Math.PI) * map.height)) * map.width + Math.floor((lo / 2 / Math.PI + 0.5) * map.width) % map.width) * 4; // (upside down, as it is from down here)
+      var b = Math.max(0, u * lx + v * ly + z * lz), q = (j * N + i) * 4, k = Math.min(1.5, Math.pow(b, 0.6) * 1.5) + 0.07; o.data[q] = map.data[p] * k * 1.05; o.data[q + 1] = map.data[p + 1] * k * 1.03; o.data[q + 2] = map.data[p + 2] * k; o.data[q + 3] = Math.min(255, (1 - Math.sqrt(r)) * N * 130);
+    }
+    x.putImageData(o, 0, 0); return c;
+  }
+  function pixels(img) { var c = document.createElement('canvas'); c.width = img.width; c.height = img.height; var x = c.getContext('2d'); x.drawImage(img, 0, 0); return x.getImageData(0, 0, c.width, c.height); }
+
+  var now = null;
+  function close() { if (now) { now.end(); now = null; } }
+  function hm(t) { return new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?([ap])\.?m\.?/i, function (x, y) { return ' ' + y.toLowerCase() + 'm'; }); }
+  // kind: 'sun' or 'moon'; at: { lat, lon } of home; open(): is the page this belongs to still there?
+  function show(kind, at, open) {
+    close(); at = at && at.lat != null ? at : { lat: -41, lon: 174 };
+    var box = document.createElement('div'); box.className = 'globe';
+    box.innerHTML = '<canvas></canvas><canvas class="globe-o"></canvas><button class="globe-x" aria-label="Close">×</button><div class="globe-t"><b></b><span></span></div><i class="globe-nz"><em>New Zealand</em></i>' +
+      '<div class="globe-b"><div class="globe-w"></div><div><button data-g="sun">Sun</button><button data-g="moon">Moon</button><s></s><button data-g="near">North Island</button><button data-g="far">Earth</button><s></s><button data-g="live">Live</button><button data-g="day">▶ Play a day</button></div></div><small class="globe-c">Land: LINZ, CC BY 3.0 NZ</small>';
+    document.body.appendChild(box);
+    ['click', 'pointerdown', 'touchstart'].forEach(function (k) { box.addEventListener(k, function (e) { e.stopPropagation(); }); }); // not a tap beside the weather window
+    var cv = box.querySelector('canvas'), pin = box.querySelector('.globe-nz'), gl = cv.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'high-performance' }), on = true, raf = 0, U = {};
+    var nz = vec(-41, 174), offset = 0, playing = false, last = 0, drawn = 0, cam = null, goal = null, free = 0, wordsAt = 0, wide = 1, words = { t: 0 }, pull = null;
+    now = { end: function () { on = false; cancelAnimationFrame(raf); if (box.parentNode) box.parentNode.removeChild(box); var x = gl && gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); } };
+    box.querySelector('.globe-x').onclick = close;
+    if (!gl) { box.querySelector('.globe-w').textContent = 'This screen can\'t draw the globe.'; return; }
+    function part(type, src) { var s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.log('[globe] ' + gl.getShaderInfoLog(s)); return s; }
+    function program(v, f, names) { var p = gl.createProgram(), u = {}; gl.attachShader(p, part(gl.VERTEX_SHADER, v)); gl.attachShader(p, part(gl.FRAGMENT_SHADER, f)); gl.bindAttribLocation(p, 0, v === VS ? 'p' : 'a'); if (v !== VS) gl.bindAttribLocation(p, 1, 'z'); gl.linkProgram(p); gl.useProgram(p); names.forEach(function (k) { u[k] = gl.getUniformLocation(p, k); }); return { p: p, u: u }; }
+    var near = true, globe = null, land = null, over = box.querySelector('.globe-o'), ox = over.getContext('2d'), face = null, moonMap = null, spin = 0, tip = 34;
+    function picture(slot, name, done) {
+      var img = new Image(); img.onload = function () {
+        if (!on) return; if (slot >= 0) { gl.activeTexture(gl.TEXTURE0 + slot); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture()); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); var w = slot < 4 ? gl.REPEAT : gl.CLAMP_TO_EDGE; gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, w); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); }
+        done(img);
+      }; img.onerror = function () { box.querySelector('.globe-w').textContent = 'The pictures didn\'t load. Close this and try again.'; }; img.src = '/globe/' + name;
+    }
+    function needGlobe() {
+      if (globe) return; globe = program(VS, FS, ['R', 'E', 'X', 'Y', 'Z', 'S', 'M', 'T', 'F', 'moonOn', 'drift', 'sunOn', 'day', 'night', 'cloud', 'moon']); globe.ready = 0; U = globe.u;
+      globe.tri = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, globe.tri); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      [['day', 'day'], ['night', 'night'], ['cloud', 'clouds'], ['moon', 'moon']].forEach(function (x, i) { gl.uniform1i(U[x[0]], i); picture(i, x[1] + '.jpg', function () { globe.ready++; }); });
+    }
+    function needLand() {
+      land = program(NV, NF, ['P', 'X', 'Y', 'Z', 'V', 'K', 'S', 'M', 'bg', 'lit', 'T', 'land', 'form']); land.ready = 0; gl.uniform1i(land.u.land, 4); gl.uniform1i(land.u.form, 5); gl.uniform2f(land.u.K, WIDE, TALL);
+      var got = function () { land.ready++; }; picture(4, 'ni-land.jpg', got); picture(5, 'ni-form.jpg', got); picture(-1, 'moon.jpg', function (i) { moonMap = pixels(i); got(); });
+      picture(-1, 'ni-high.png', function (img) {
+        var d = pixels(img), w = d.width, h = d.height, v = new Float32Array(w * h * 3), ix = new Uint16Array((w - 1) * (h - 1) * 6), n = 0, i, j;
+        for (j = 0; j < h; j++) for (i = 0; i < w; i++) { v[n++] = i / (w - 1); v[n++] = j / (h - 1); v[n++] = d.data[(j * w + i) * 4] / 255; }
+        for (n = 0, j = 0; j < h - 1; j++) for (i = 0; i < w - 1; i++) { var q = j * w + i; ix[n++] = q; ix[n++] = q + w; ix[n++] = q + 1; ix[n++] = q + 1; ix[n++] = q + w; ix[n++] = q + w + 1; }
+        land.v = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, land.v); gl.bufferData(gl.ARRAY_BUFFER, v, gl.STATIC_DRAW); land.i = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, land.i); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW); land.n = n; got();
+      });
+    }
+    // Home, and the round of the horizon about it.
+    var home = spot(at.lat, at.lon), DOME = 4.3; if (Math.abs(home[0]) > WIDE / 2 || Math.abs(home[1]) > TALL / 2) { at = { lat: -37.7, lon: 176.2 }; home = spot(at.lat, at.lon); }
+    function drawLand(ts, t, s, m, S, Mv) {
+      var W = box.clientWidth, H = box.clientHeight, mn = Math.min(W, H), tall = H > W, F = tall ? 0.24 : 0.222, D = 20, a = spin * RAD, p = tip * RAD, look = [home[0] * 0.75, home[1] - 0.9, tall ? 0.3 : 0.72];
+      var P = [look[0] - sin(a) * cos(p) * D, look[1] - cos(a) * cos(p) * D, look[2] + sin(p) * D], z = norm([look[0] - P[0], look[1] - P[1], look[2] - P[2]]), x = [cos(a), -sin(a), 0], y = cross(x, z), u = land.u;
+      var put = function (q) { var r = [q[0] - P[0], q[1] - P[1], q[2] - P[2]], c = dot(r, z); return [W / 2 + dot(r, x) / c / F * mn / 2, H / 2 - dot(r, y) / c / F * mn / 2]; };
+      var sl = seenFrom(s, at.lat, at.lon), ml = seenFrom(m, at.lat, at.lon), day = Math.max(0, Math.min(1, (sl[2] + 0.12) / 0.3)), glow = Math.max(0, 1 - Math.abs(sl[2] - 0.01) / 0.13), lit = (1 - cos((m.l - s.l) * RAD)) / 2;
+      var bg = [0.012 + 0.05 * day + 0.07 * glow, 0.018 + 0.11 * day + 0.025 * glow, 0.05 + 0.23 * day];
+      gl.useProgram(land.p); gl.enable(gl.DEPTH_TEST); gl.clearColor(bg[0], bg[1], bg[2], 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.bindBuffer(gl.ARRAY_BUFFER, land.v); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 12, 0); gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 1, gl.FLOAT, false, 12, 8); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, land.i);
+      [['P', P], ['X', x], ['Y', y], ['Z', z], ['S', S], ['M', Mv], ['bg', bg]].forEach(function (k) { gl.uniform3f(u[k[0]], k[1][0], k[1][1], k[1][2]); });
+      gl.uniform2f(u.V, F * W / mn, F * H / mn); gl.uniform1f(u.lit, lit); gl.uniform1f(u.T, (ts / 1000) % 1000); gl.drawElements(gl.TRIANGLES, land.n, gl.UNSIGNED_SHORT, 0);
+      // On top of it: the horizon, the way over, and the sun or moon itself.
+      var k = Math.min(window.devicePixelRatio || 1, 2); if (over.width !== Math.round(W * k) || over.height !== Math.round(H * k)) { over.width = Math.round(W * k); over.height = Math.round(H * k); } ox.setTransform(k, 0, 0, k, 0, 0); ox.clearRect(0, 0, W, H);
+      var big = tall ? 0.72 : 1, up = function (v) { return put([home[0] + v[0] * DOME, home[1] + v[1] * DOME, v[2] * DOME]); }, i, q, text = function (w, q, size, al) { ox.font = '700 ' + size + 'px Inter, sans-serif'; ox.textAlign = al || 'center'; ox.textBaseline = 'middle'; ox.shadowColor = '#000'; ox.shadowBlur = 5; ox.fillText(w, q[0], q[1]); ox.shadowBlur = 0; };
+      if (day < 0.5) { ox.globalCompositeOperation = 'lighter'; TOWNS.forEach(function (c) { var q = put(spot(c[0], c[1])), r = 20 * c[2] * big + 3, g = ox.createRadialGradient(q[0], q[1], 0, q[0], q[1], r); g.addColorStop(0, 'rgba(255,214,140,' + (0.95 * (1 - day * 2)) + ')'); g.addColorStop(0.25, 'rgba(255,170,70,' + (0.45 * (1 - day * 2)) + ')'); g.addColorStop(1, 'rgba(255,140,40,0)'); ox.fillStyle = g; ox.fillRect(q[0] - r, q[1] - r, 2 * r, 2 * r); }); ox.globalCompositeOperation = 'source-over'; }
+      ox.lineWidth = 1.5; ox.strokeStyle = 'rgba(200,215,255,.30)'; ox.beginPath(); for (i = 0; i <= 72; i++) { q = up([sin(i * 5 * RAD), cos(i * 5 * RAD), 0]); if (i) ox.lineTo(q[0], q[1]); else ox.moveTo(q[0], q[1]); } ox.stroke();
+      ox.fillStyle = 'rgba(225,233,255,.85)'; [['N', 0], ['E', 90], ['S', 180], ['W', 270]].forEach(function (c) { text(c[0], up([sin(c[1] * RAD) * 1.07, cos(c[1] * RAD) * 1.07, 0]), 16 * big); });
+      ox.fillStyle = 'rgba(255,255,255,.8)'; TOWNS.forEach(function (c) { if (c[3]) { var q = put(spot(c[0], c[1])); text(c[3], [q[0] - 9, q[1]], 13 * big + 1, 'right'); } });
+      // The way over: worked out for a day around now, and again when that has gone by.
+      var which = kind === 'sun' ? sunAt : moonAt, tone = kind === 'sun' ? '255,196,84' : '205,220,255', lp = land.path;
+      if (!lp || lp.kind !== kind || t < lp.from || t > lp.till) {
+        var span = 12.4 * 3600000, mid = t, best = -2, w; for (w = t - span; w <= t + span; w += 900000) { q = seenFrom(which(w), at.lat, at.lon)[2]; if (q > best) { best = q; mid = w; } }
+        if (seenFrom(which(t), at.lat, at.lon)[2] < 0 && mid < t) mid += (kind === 'sun' ? 24 : 24.84) * 3600000; // it's down: the way it will go next
+        lp = land.path = { kind: kind, from: t - 1, till: mid + span, list: [], hours: [] }; if (mid - span > t) lp.till = mid + span; for (w = mid - span; w <= mid + span; w += 600000) lp.list.push({ t: w, v: seenFrom(which(w), at.lat, at.lon) });
+        for (w = Math.ceil((mid - span) / 3600000) * 3600000; w <= mid + span; w += 3600000) lp.hours.push({ t: w, v: seenFrom(which(w), at.lat, at.lon) });
+      }
+      if (lp.list.length && t > lp.from) { var pen = false; ox.lineWidth = 2.5 * big; ox.strokeStyle = 'rgba(' + tone + ',.55)'; ox.setLineDash([7, 6]); ox.beginPath(); lp.list.forEach(function (e) { if (e.v[2] < 0) { pen = false; return; } var q = up(e.v); if (pen) ox.lineTo(q[0], q[1]); else ox.moveTo(q[0], q[1]); pen = true; }); ox.stroke(); ox.setLineDash([]); }
+      var v = kind === 'sun' ? sl : ml, me = up(v), hq = put(home); ox.fillStyle = 'rgba(' + tone + ',.95)';
+      lp.hours.forEach(function (e) { if (e.v[2] < 0.02) return; var q = up(e.v), h = new Date(e.t).getHours(), main = h % 3 === 0; ox.beginPath(); ox.arc(q[0], q[1], (main ? 4 : 2.2) * big, 0, 7); ox.fill(); if (main && Math.abs(q[0] - me[0]) + Math.abs(q[1] - me[1]) > 70 * big) text(h === 0 ? 'midnight' : h === 12 ? 'midday' : (h % 12) + (h < 12 ? ' am' : ' pm'), [q[0], q[1] - 15 * big], 13 * big + 1); });
+      var show1 = Math.max(0, Math.min(1, (v[2] + 0.03) / 0.04)), R = (kind === 'sun' ? 26 : 30) * big, g;
+      if (show1 > 0) {
+        g = ox.createLinearGradient(me[0], me[1], hq[0], hq[1]); g.addColorStop(0, 'rgba(' + tone + ',' + 0.55 * show1 + ')'); g.addColorStop(1, 'rgba(' + tone + ',.08)'); ox.strokeStyle = g; ox.lineWidth = 2; ox.beginPath(); ox.moveTo(me[0], me[1]); ox.lineTo(hq[0], hq[1]); ox.stroke(); ox.globalAlpha = show1;
+        if (kind === 'sun') {
+          var low = Math.max(0, 1 - v[2] / 0.3), pu = 1 + 0.03 * sin(ts / 700); g = ox.createRadialGradient(me[0], me[1], R * 0.6, me[0], me[1], R * 5 * pu); g.addColorStop(0, 'rgba(255,' + Math.round(210 - 70 * low) + ',' + Math.round(110 - 70 * low) + ',.75)'); g.addColorStop(0.3, 'rgba(255,' + Math.round(170 - 60 * low) + ',60,.25)'); g.addColorStop(1, 'rgba(255,140,40,0)'); ox.fillStyle = g; ox.beginPath(); ox.arc(me[0], me[1], R * 5.1, 0, 7); ox.fill();
+          g = ox.createRadialGradient(me[0], me[1], 0, me[0], me[1], R); g.addColorStop(0, '#fffbe6'); g.addColorStop(0.6, low > 0.6 ? '#ffd37a' : '#ffeaa0'); g.addColorStop(1, low > 0.6 ? '#ff8a2a' : '#ffbf3c'); ox.fillStyle = g; ox.beginPath(); ox.arc(me[0], me[1], R, 0, 7); ox.fill();
+        } else {
+          g = ox.createRadialGradient(me[0], me[1], R * 0.8, me[0], me[1], R * 3); g.addColorStop(0, 'rgba(190,210,255,' + 0.4 * lit + ')'); g.addColorStop(1, 'rgba(190,210,255,0)'); ox.fillStyle = g; ox.beginPath(); ox.arc(me[0], me[1], R * 3, 0, 7); ox.fill();
+          var to = up(sl), way = Math.round(Math.atan2(to[1] - me[1], to[0] - me[0]) * 12) / 12, el = Math.round(half(m.l - s.l)), key = el + '/' + way; if (!face || face.key !== key) face = { key: key, c: moonFace(moonMap, el * RAD, way) }; ox.drawImage(face.c, me[0] - R, me[1] - R, 2 * R, 2 * R);
+        }
+        ox.globalAlpha = 1;
+      }
+      ox.fillStyle = '#ffd07a'; ox.beginPath(); ox.arc(hq[0], hq[1], 5 * big, 0, 7); ox.fill(); ox.strokeStyle = '#1a1206'; ox.lineWidth = 1.5; ox.stroke(); text('Home', [hq[0] + 11, hq[1]], 15 * big + 1, 'left');
+    }
+    needLand();
+    function size() { var k = Math.min(window.devicePixelRatio || 1, 1.5) * wide, w = Math.round(box.clientWidth * k), h = Math.round(box.clientHeight * k); if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; gl.viewport(0, 0, w, h); } }
+    function pick(k) { kind = k; offset = 0; playing = false; free = 0; goal = null; words.t = 0; spin = 0; tip = 34; mark(); }
+    function mark() { [].forEach.call(box.querySelectorAll('[data-g]'), function (b) { var g = b.getAttribute('data-g'); b.className = g === kind || g === (near ? 'near' : 'far') || (g === 'live' && !playing && !offset) || (g === 'day' && playing) ? 'sel' : ''; if (g === 'day') b.textContent = playing ? '❚❚ Pause' : '▶ Play a day'; }); }
+    box.querySelector('.globe-b').onclick = function (e) {
+      var b = e.target.closest('[data-g]'), g = b && b.getAttribute('data-g'); if (!g) return;
+      if (g === 'sun' || g === 'moon') pick(g); else if (g === 'near' || g === 'far') { near = g === 'near'; if (!near) needGlobe(); mark(); } else if (g === 'live') pick(kind); else { playing = !playing; mark(); }
+    };
+    // A finger turns the globe.
+    cv.onpointerdown = function (e) { pull = { x: e.clientX, y: e.clientY }; free = near ? free : 1; try { cv.setPointerCapture(e.pointerId); } catch (er) { /* fine without */ } };
+    cv.onpointermove = function (e) { if (!pull) return; if (near) { spin = Math.max(-80, Math.min(80, spin + (e.clientX - pull.x) * 0.2)); tip = Math.max(14, Math.min(80, tip + (e.clientY - pull.y) * 0.2)); pull = { x: e.clientX, y: e.clientY }; return; } if (!cam) return; cam.lon -= (e.clientX - pull.x) * 0.25; cam.lat = Math.max(-80, Math.min(80, cam.lat + (e.clientY - pull.y) * 0.25)); pull = { x: e.clientX, y: e.clientY }; };
+    cv.onpointerup = cv.onpointercancel = function () { pull = null; };
+    function say(t) {
+      var which = kind === 'sun' ? sunAt : moonAt, k = Math.round(t / 60000), b = box.querySelector('.globe-t b'), s = box.querySelector('.globe-t span'), w = box.querySelector('.globe-w');
+      if (words.k === k + kind) return; words.k = k + kind; b.textContent = playing || offset ? hm(t) : 'Live, ' + hm(t); s.textContent = new Date(t).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+      var a = which(t); if (!words.n || t < words.t || t > (words.till || 0) || words.kind !== kind) { words.n = next(which, t, at.lat, at.lon); words.t = t; words.kind = kind; words.till = Math.min(words.n.rise || t + 36e5, words.n.set || t + 36e5); }
+      var n = words.n, up = height(a, at.lat, at.lon) > -0.9 && n.up, name = kind === 'sun' ? 'sun' : 'moon', lit = Math.round((1 - cos((moonAt(t).l - sunAt(t).l) * RAD)) * 50);
+      var fall = kind === 'sun' ? ['Sunset', 'Sunrise'] : ['It sets', 'It comes up'];
+      w.textContent = 'The ' + name + ' is ' + (up ? 'up' : 'down') + ' at home. ' + (up && n.set ? fall[0] + ' at ' + hm(n.set) + '.' : !up && n.rise ? fall[1] + ' at ' + hm(n.rise) + '.' : '') + (kind === 'moon' ? ' ' + lit + '% of it is lit.' : '');
+    }
+    function frame(ts) {
+      if (!on) return; raf = requestAnimationFrame(frame);
+      if (open && !open()) return close(); if (document.hidden) return;
+      if (!playing && !pull && ts - drawn < (near ? 95 : 30)) return; // standing still, fewer pictures will do
+      var dt = Math.min(0.1, (ts - (last || ts)) / 1000); last = ts;
+      // A tablet that can't keep up draws it a little coarser.
+      if (playing) { words.slow = (words.slow || 0) * 0.95 + (ts - drawn > 40 ? 1 : 0); if (words.slow > 12 && wide > 0.5) { wide *= 0.8; words.slow = 0; } } drawn = ts;
+      // (an hour a second; slower while it gets light or dark, which is what there is to see)
+      if (playing) offset += dt * 3600000 * (near && Math.abs(height(sunAt(Date.now() + offset), at.lat, at.lon) + 1) < 6 ? 0.22 : 1); var t = Date.now() + offset, s = sunAt(t), m = moonAt(t), S = vec(s.lat, s.lon), Mv = vec(m.lat, m.lon), it = kind === 'sun' ? S : Mv;
+      if (ts - wordsAt > 100) { wordsAt = ts; say(t); } size();
+      var ready = near ? land.ready === 4 : globe.ready === 4; if (ready && !box.classList.contains('on')) box.classList.add('on'); over.style.display = near ? '' : 'none'; box.querySelector('.globe-c').style.display = near ? '' : 'none';
+      if (near) { pin.style.opacity = 0; if (ready) drawLand(ts, t, s, m, S, Mv); return; }
+      gl.useProgram(globe.p); gl.disable(gl.DEPTH_TEST); gl.bindBuffer(gl.ARRAY_BUFFER, globe.tri); gl.disableVertexAttribArray(1); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      if (!goal) goal = viewFrom(nz, it); if (!cam) cam = { lat: goal.lat, lon: goal.lon - 70 };
+      if (!free) { var q = 1 - Math.exp(-dt * 2.2); cam.lon += half(goal.lon - cam.lon) * q; cam.lat += (goal.lat - cam.lat) * q; }
+      var tall = box.clientHeight > box.clientWidth, dist = 7.4, z = vec(cam.lat, cam.lon), x = norm(cross([0, 1, 0], z)), y = cross(z, x), F = tall ? 0.33 : 0.235, E = z.map(function (v) { return v * dist; });
+      // Shifted a little towards it, so that both the Earth and the sun or moon are in the picture.
+      var far = kind === 'sun' ? 2.9 : 2.5, sh = dot(it, x) * far * (tall ? 0.40 : 0.36), sv = dot(it, y) * far * 0.25; if (dot(it, z) < -0.2 && Math.abs(dot(it, x)) < 0.3) sh = 0;
+      now.sh = now.sh == null ? sh : now.sh + (sh - now.sh) * Math.min(1, dt * 3); now.sv = now.sv == null ? sv : now.sv + (sv - now.sv) * Math.min(1, dt * 3);
+      E = [0, 1, 2].map(function (i) { return E[i] + x[i] * now.sh + y[i] * now.sv; });
+      var three = function (k, v) { gl.uniform3f(U[k], v[0], v[1], v[2]); };
+      gl.uniform2f(U.R, cv.width, cv.height); three('E', E); three('X', x); three('Y', y); three('Z', z); three('S', S); three('M', Mv.map(function (v) { return v * 2.5; }));
+      gl.uniform1f(U.T, (ts / 1000) % 1000); gl.uniform1f(U.F, F); gl.uniform1f(U.moonOn, kind === 'moon' ? 1 : 0); var fr = (dot(S, z) - (kind === 'moon' ? 0.3 : 0.78)) / 0.14; gl.uniform1f(U.sunOn, Math.max(0, Math.min(1, 1 - fr))); gl.uniform1f(U.drift, (t / 86400000 * 0.05) % 1); if (ready) gl.drawArrays(gl.TRIANGLES, 0, 3);
+      // New Zealand's mark, while that side can be seen
+      var r = [0, 1, 2].map(function (i) { return nz[i] - E[i]; }), dz = -dot(r, z), mn = Math.min(box.clientWidth, box.clientHeight) / 2, seen = dot(nz, norm(r)) < -0.08;
+      pin.style.transform = 'translate(' + (box.clientWidth / 2 + dot(r, x) / dz / F * mn).toFixed(1) + 'px,' + (box.clientHeight / 2 - dot(r, y) / dz / F * mn).toFixed(1) + 'px)'; pin.style.opacity = seen && ready ? 1 : 0; pin.className = 'globe-nz' + (box.clientWidth / 2 + dot(r, x) / dz / F * mn > box.clientWidth - 130 ? ' left' : '');
+    }
+    mark(); raf = requestAnimationFrame(frame);
+  }
+  API.show = show; API.close = close; root.HubGlobe = API;
+})(typeof window !== 'undefined' ? window : globalThis);

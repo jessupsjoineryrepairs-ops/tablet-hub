@@ -3003,7 +3003,7 @@
     var sub = up ? 'Sunset in ' + Math.floor(left / 60) + 'h ' + (left % 60) + 'm' : (now < sun.rise ? 'Sunrise in ' + Math.floor((sun.rise - now) / 3600000) + 'h ' + Math.round(((sun.rise - now) % 3600000) / 60000) + 'm' : 'Sun is down');
     var go = state.wx && !state.wx.sunShown; if (state.wx) state.wx.sunShown = true;
     var dur = (fc * 3).toFixed(1);
-    return '<div class="st-box st-half st-full"><svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" class="st-sunsvg"><defs><linearGradient id="skg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + sky[0] + '"/><stop offset="1" stop-color="' + sky[1] + '"/></linearGradient>' +
+    return '<div class="st-box st-half st-full" data-sky="sun"><svg viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" class="st-sunsvg"><defs><linearGradient id="skg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + sky[0] + '"/><stop offset="1" stop-color="' + sky[1] + '"/></linearGradient>' +
       '<radialGradient id="sung"><stop offset="0" stop-color="#fff6c8"/><stop offset=".45" stop-color="#ffd24a"/><stop offset="1" stop-color="#ff9a1f"/></radialGradient></defs>' +
       '<rect x="0" y="0" width="160" height="90" fill="url(#skg)"/>' +
       '<path d="M10 78 Q80 -46 150 78" class="st-sunpath"/>' +
@@ -3027,7 +3027,7 @@
     var flipN = wd.lat != null && wd.lat < 0 ? 180 : 0;
     var rot = (waxing ? 0 : 180) + 0; // waning: lit side on the left
     var d = function (x) { return Math.round(x); };
-    return '<div class="st-box st-half st-full st-moonbox"><span class="st-l">MOON</span><div class="st-moonwrap" style="transform:rotate(' + flipN + 'deg)"><div class="st-moon"><i class="st-moonimg"></i>' +
+    return '<div class="st-box st-half st-full st-moonbox" data-sky="moon"><span class="st-l">MOON</span><div class="st-moonwrap" style="transform:rotate(' + flipN + 'deg)"><div class="st-moon"><i class="st-moonimg"></i>' +
       '<svg viewBox="0 0 100 100" class="st-moonshade"><path d="' + shadow + '" transform="' + (waxing ? '' : 'translate(100 0) scale(-1 1)') + '"/></svg></div></div>' +
       '<div class="st-cap"><div class="st-sub"><b class="st-mname">' + m.name + '</b> · ' + Math.round(m.illum * 100) + '% lit</div><div class="st-sub">Full in ' + d(m.toFull) + ' days · New in ' + d(m.toNew) + ' days</div></div></div>';
   }
@@ -3178,6 +3178,8 @@
   $('sheetBody').addEventListener('click', function (e) {
     var b = e.target.closest('[data-wxm]');
     if (b && state.sheetMode === 'wx') { state.wx.metric = b.getAttribute('data-wxm'); state.wx.stAt = 0; state.wx.lastHtml = null; state.wx.pick = state.wx.view = null; state.wx.swiped = 0; renderWx(); }
+    // The sun or the Moon: the live view of it over the North Island and round the Earth (globe.js).
+    if ((b = e.target.closest('[data-sky]')) && state.sheetMode === 'wx') window.HubGlobe.show(b.getAttribute('data-sky'), state.weather && state.weather.data, function () { return state.sheetMode === 'wx'; });
     if ((b = e.target.closest('[data-wxback]')) && state.sheetMode === 'wx') wxGo(+b.getAttribute('data-wxback'));
     if ((b = e.target.closest('[data-wxwhole]')) && state.sheetMode === 'wx') { state.wx.whole = !!b.getAttribute('data-wxwhole'); state.wx.pick = state.wx.view = null; state.wx.swiped = 0; renderWx(); }
     if ((b = e.target.closest('[data-wxmap]')) && state.sheetMode === 'wx') { state.wx.map = b.getAttribute('data-wxmap'); renderWx(); }
