@@ -361,6 +361,13 @@ class Live extends EventEmitter {
       console.log('[live] ' + s.devId + ' no video in time: ' + (err.split('\n').pop() || '').replace(/\S*:\/\/\S+/g, '<address>').slice(0, 160));
       try { proc.kill('SIGKILL'); } catch (e) {}
     }, NOTHING_MS || (dev.info && dev.info.cloud ? 18000 : 25000));
+    // Arlo's first go: after 11 seconds without a word about a picture there won't be one. Asking again gets it sooner than waiting on.
+    const deaf = !NOTHING_MS && dev.info && dev.info.cloud && !s.nothing ? setTimeout(() => {
+      if (s.stopped || s.proc !== proc || s.state === 'live' || s.codec) return;
+      console.log('[live] ' + s.devId + ' nothing yet: asking again');
+      try { proc.kill('SIGKILL'); } catch (e) { /* gone */ }
+    }, 11000) : null;
+    proc.on('exit', () => clearTimeout(deaf));
     proc.on('exit', () => clearTimeout(giveUp));
     // Mark ready once the first playlist is written.
     const poll = setInterval(() => {

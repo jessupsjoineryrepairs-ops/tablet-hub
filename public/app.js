@@ -4519,12 +4519,14 @@
     var video = document.createElement('video'), ms = new MediaSource(), url = URL.createObjectURL(ms), stopped = false, isLive = false, sb = null, queue = [], ws = null, parked = false, quiet = false;
     video.poster = NO_POSTER;
     var gapKey = 'camGap2-' + id, known = 0; try { known = Math.min(4, Number(localStorage.getItem(gapKey)) || 0); } catch (e) { /* private mode */ }
+    var far = state.devices[id] || {}, calm = isBattery(far) || (far.info && far.info.cloud) ? new window.HubPace.Calm() : null; // an Arlo (pace.js)
+    if (calm && known) { calm.came(Date.now() - 90000, known); calm.came(Date.now() - 90000, known); }
     var skipped = 0, look = [], rate = [0, 0, 0], drawn = 0, turns = 0, gaps = known ? [1, 2, 3].map(function () { return { t: Date.now() - 40000, v: known }; }) : [], begun = false, last = 0, froze = [], still = 0, frames = 0, timer = null;
     video.muted = true; video.autoplay = true; video.playsInline = true; video.setAttribute('muted', ''); video.setAttribute('playsinline', '');
     video.src = url; box.appendChild(video);
     var end = function () { var b = video.buffered; return b.length ? b.end(b.length - 1) : 0; };
     // How long the video stays away now and then, in the last minute: the third longest, so that one or two hiccups don't put it further behind for good.
-    var gap = function () { return gaps.map(function (x) { return x.v; }).sort(function (a, b) { return b - a; })[2] || 0; };
+    var gap = function () { return calm ? calm.gap() : gaps.map(function (x) { return x.v; }).sort(function (a, b) { return b - a; })[2] || 0; };
     var fail1 = function (msg) { if (stopped) return; if (isLive && !parked) onState('last'); stop(); onState('error', msg); };
     var feed = function () {
       if (!sb || sb.updating || stopped) return;
@@ -4547,7 +4549,7 @@
           if (!m.codec) return fail1(m.error || 'Reconnecting…');
           try { sb = ms.addSourceBuffer('video/mp4; codecs="' + m.codec + '"'); sb.addEventListener('updateend', feed); } catch (e) { fail1('Reconnecting…'); } return;
         }
-        var n = Date.now(); if (last && isLive) { gaps.push({ t: n, v: (n - last) / 1000 }); while (n - gaps[0].t > 60000) gaps.shift(); } last = n;
+        var n = Date.now(); if (last && isLive && calm) calm.came(n, (n - last) / 1000); if (last && isLive) { gaps.push({ t: n, v: (n - last) / 1000 }); while (n - gaps[0].t > 60000) gaps.shift(); } last = n;
         if (quiet) { quiet = false; onState('live'); }
         queue.push(new Uint8Array(ev.data)); feed();
       };
@@ -4560,13 +4562,14 @@
       if (isLive && last && n - last > 4000) { if (n - last > 14000) return fail1('Reconnecting…'); if (!quiet) { quiet = true; onState('hold'); } }
       if (!e) return;
       for (var i = 0; begun && i + 1 < b.length; i++) if (at >= b.end(i) - 0.15 && at < b.start(i + 1)) { try { video.currentTime = b.start(i + 1) + 0.01; } catch (er) { /* not ready */ } return; } // a hole in the camera's clock
-      var lag = e - at, turning = n - turnAt < 3000, want = window.HubPace.want(gap()), near = Math.min(0.8, Math.max(0.35, gap() * 0.4)), to = null; // near: how close to live while turning; not quite so close on bad Wi-Fi
-      if (!begun) { if (e - b.start(0) < want) return; begun = true; to = want; } // a cushion first: the small picture is showing meanwhile
-      else if (lag < 0 || window.HubPace.tooFar(lag, gap())) to = want;
+      var lag = e - at, turning = n - turnAt < 3000, want = calm ? calm.want() : window.HubPace.want(gap()), near = Math.min(0.8, Math.max(0.35, gap() * 0.4)), to = null; // near: how close to live while turning; not quite so close on bad Wi-Fi
+      // A cushion first: the small picture is showing meanwhile. (An Arlo shows its picture as soon as there is a second of it, and builds the rest up while it plays.)
+      if (!begun) { var first = calm ? Math.min(1, want) : want; if (e - b.start(0) < first) return; begun = true; to = first; }
+      else if (lag < 0 || (calm ? calm.tooFar(lag) : window.HubPace.tooFar(lag, gap()))) to = want;
       else if (turning && !wasTurning && lag > near + 0.4) to = near;
-      if (to != null) { try { video.currentTime = Math.max(b.start(b.length - 1), e - to); } catch (er) { /* not ready */ } paced.clear(); pace = 1; }
+      if (to != null) { try { video.currentTime = Math.max(b.start(b.length - 1), e - to); } catch (er) { /* not ready */ } paced.clear(); if (calm) calm.clear(); pace = 1; }
       else if (turning) { pace = lag > near + 0.3 ? 1.4 : lag < near + 0.1 ? 1 : pace; paced.clear(pace); }
-      else pace = paced.next(n, lag, gap(), wasTurning);
+      else pace = calm ? calm.next(n, lag) : paced.next(n, lag, gap(), wasTurning);
       wasTurning = turning;
       if (video.playbackRate !== pace) video.playbackRate = pace;
       if (video.paused) { var p = video.play(); if (p && p.catch) p.catch(function () {}); }
@@ -4636,6 +4639,8 @@
     return me;
   }
   // Full screen: the small picture at once, the camera's big one as soon as it runs. If that keeps freezing, the small one does for half an hour.
+  var camMore = false; // a tap on the line at the top says more: for finding out why a camera stutters
+  $('camFullNote').addEventListener('click', function (e) { e.stopPropagation(); camMore = !camMore; });
   function fullHome(box, id) {
     var note = $('camFullNote'), on = true, tries = 0, asking = false, wait = 0, d = state.devices[id], one = isBattery(d) || !!(d.info && d.info.cloud); note.textContent = one ? 'Starting live view… (Arlo takes a few seconds)' : 'Starting live view…';
     var say = function (s, msg) { note.textContent = s === 'live' ? 'Live' : s === 'error' ? livePlain(msg) || 'Reconnecting…' : s === 'hold' ? 'One moment…' : 'Starting live view…'; };
@@ -4649,7 +4654,8 @@
       var s = p.stats(), low = camLow[id] > Date.now();
       if (p.q === 'main' && s.lately >= 4) { camLow[id] = Date.now() + 1800000; return p.down(); }
       up();
-      if (s.w && p.video.readyState > 1) note.textContent = 'Live · ' + s.w + '×' + s.h + (low ? ' (smoother picture)' : '') + ' · ' + s.behind.toFixed(1) + ' s behind';
+      if (s.w && p.video.readyState > 1) note.textContent = 'Live · ' + s.w + '×' + s.h + (low ? ' (smoother picture)' : '') + ' · ' + s.behind.toFixed(1) + ' s behind' +
+        (camMore ? ' · longest wait ' + s.gap.toFixed(1) + ' s · froze ' + s.freezes + '×' + (s.fps ? ' · ' + s.fps + ' pictures a second' : '') + ((state.devices[id] || {}).state && state.devices[id].state.signal != null ? ' · camera Wi-Fi ' + state.devices[id].state.signal + ' of 4' : '') : '');
     }, 1000);
     full = { stop: function () { on = false; clearInterval(timer); p.stop(); } };
   }
