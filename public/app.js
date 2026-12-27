@@ -2218,7 +2218,7 @@
   }
   // While they're open the lights are read there and then, and every few seconds: a scene or the light's own app may have changed them.
   function lqLook() {
-    var ids = (lq.w ? widgetDevs(lq.w) : $('lights').classList.contains('hidden') ? [] : allLights()).filter(function (d) { return d.kind === 'light' && d.adapter !== 'tuya'; }).map(function (d) { return d.id; }); // (Smart Life is counted by the month)
+    var ids = (lq.w ? widgetDevs(lq.w) : $('lights').classList.contains('hidden') ? [] : allLights()).filter(function (d) { return d.kind === 'light'; }).map(function (d) { return d.id; });
     if (ids.length && !document.hidden && !lq.held) api('POST', '/api/lights/look', { ids: ids }).catch(function () {});
   }
   setInterval(lqLook, 4000);
