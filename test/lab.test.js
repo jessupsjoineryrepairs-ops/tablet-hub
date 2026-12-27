@@ -50,11 +50,11 @@ test('the ones we love: the newest first, kept, and gone with the effect', () =>
 });
 
 // "I pressed on Candy Swirl, and it looks nothing like what is actually playing" (26 December 2026): two had the same key, so the other one was played.
-test('what moves along a strip moves smoothly: every colour melts into the next, about five lights a second or more, and never by a pale cream', () => {
+test('what moves along a strip moves smoothly: every colour melts into the next, about five lights a second or more (a calm one three, each colour over so many lights that no step shows), and never by a pale cream', () => {
   const T = require('../adapters/tapo-effects'), A = require('../adapters/tapo-along'), E = require('../public/effects.js'), pale = (c) => 1 - Math.min(...c) / (Math.max(...c) || 1); let n = 0;
   for (const k of Object.keys(T.EFFECTS)) {
     const r = A.runOf('tapo:' + k), name = T.EFFECTS[k].name; if (r.still || r.shots) continue; n++;
-    assert.ok(r.wide >= 2 && r.step / r.wide <= 260 && r.list.length <= 16, name + ': ' + [r.step, r.wide, r.list.length]);
+    const per = r.step / r.wide; assert.ok(r.wide >= 2 && per <= (r.wide >= 6 ? 365 : 260) && r.list.length <= 16, name + ': ' + [r.step, r.wide, r.list.length]);
     r.list.forEach((a, i) => { const b = r.list[(i + 1) % r.list.length], m = E.mix(a, b, 0.5); assert.ok(Math.max(...m) < 100 || pale(m) > 0.4 || pale(m) > Math.min(pale(a), pale(b)) - 0.25, name + ' ' + [a, b, m].join(' ')); });
   }
   assert.ok(n > 70);
@@ -79,4 +79,21 @@ test('what a Nanoleaf is sent is what the screen shows, for every single effect'
     assert.deepStrictEqual(wrong, [], kind);
   }
   const names = D.LIST.concat(D.SHAPES, D.TRIANGLES).filter((d) => !d.mine).map((d) => d.key); assert.strictEqual(new Set(names).size, names.length, 'a key each');
+});
+
+// "The ones that are already in there that are calm, can you calm them down more" (27 December 2026)
+test('what is called calm is calm: no panel changes quickly, and a slow speed is kept', () => {
+  for (const list of [rings, row]) {
+    const all = D.places(list, 0), calm = D.offered(list, 0).filter((d) => D.moodOf(d) === 'Calm'), busy = []; assert.ok(calm.length > 28, 'plenty of them: ' + calm.length);
+    for (const d of calm) {
+      const f = D.framesOf(d, all), way = f.map((l) => l.reduce((n, [c], i) => n + Math.max(...c.map((v, k) => Math.abs(v - l[(i || l.length) - 1][0][k]))), 0) / 255 / l.reduce((n, x) => n + x[1] / 10, 0)); // how much of its light changes in a second
+      const mean = way.reduce((a, b) => a + b, 0) / way.length; if (mean > 0.11) busy.push(d.name + ' ' + mean.toFixed(2));
+    }
+    assert.deepStrictEqual(busy, []);
+  }
+  const mine = (speed) => M.clean({ for: 'panels', name: 'Slow', move: 'silk', colors: ['#0000ff', '#ff0000'], speed }, true).speed;
+  assert.deepStrictEqual([-4, -9, 0, 1, 10, 99, undefined, ''].map(mine), [-4, -4, 0, 1, 10, 10, 5, 5]);
+  // What lies on top goes by that much slower as well.
+  const breaths = (speed) => { const l = E.frames({ for: 'panels', move: 'bands', colors: ['#ff0000', '#0000ff'], speed, top: 'breathe' }, D.places(row, 0))[0]; return l.reduce((n, x) => n + x[1], 0) / 10; };
+  assert.ok(breaths(-4) > 2.5 * breaths(1), breaths(-4) + ' ' + breaths(1));
 });

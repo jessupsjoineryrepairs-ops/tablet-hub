@@ -37,22 +37,27 @@ const EFFECTS = {
   candle: { name: 'Candle', make: () => () => hsv(32 + r() * 8, 0.75 + r() * 0.2) },
   aurora: { name: 'Aurora', make: (o) => (t) => hsv(150 + 90 * Math.sin(t / 7 + o) + 40 * Math.sin(t / 3 + o * 2), 0.8) },
   ocean: { name: 'Ocean', make: (o) => (t) => hsv(200 + 30 * Math.sin(t / 4 + o), 0.85 - 0.15 * Math.sin(t / 3 + o)) },
-  sunset: { name: 'Sunset', make: (o) => (t) => hsv(18 + 22 * (1 + Math.sin(t / 6 + o)) + (Math.sin(t / 15 + o) > 0.6 ? 300 : 0), 0.9) },
+  sunset: { name: 'Sunset', make: (o) => (t) => hsv(8 + 14 * (1 + Math.sin(t / 18 + o)), 1) },
   rainbow: { name: 'Rainbow', make: (o) => (t) => hsv(t * 20 + o * 57, 1) },
   party: { name: 'Party', make: () => () => hsv(Math.floor(r() * 12) * 30, 1) },
   twinkle: { name: 'Twinkle', make: () => () => (r() < 0.3 ? hsv(r() * 360, 0.35) : hsv(40, 0.45 + r() * 0.2)) },
   tree: { name: 'Mirror Christmas tree', tree: true },
 };
 const ABOUT = { christmas: ['Christmas', 'Red, green, gold and white'], noel: ['Christmas', 'Slowly from red to green by way of gold'], planets: ['Christmas', 'The colours of the planets on the wall'], candy: ['Christmas', 'Red and white in turn'], bulbs: ['Christmas', 'Hops from one colour to the next'], snow: ['Christmas', 'Cold blue and white, slowly'], tree: ['Christmas', 'The colours the tree is playing'],
-  fireplace: ['Calm', 'Orange and red, always moving'], candle: ['Calm', 'A small warm flame'], twinkle: ['Calm', 'Warm light that glints now and then'], sunset: ['Calm', 'Orange, red and pink'], aurora: ['Nature', 'Green and violet, drifting'], ocean: ['Nature', 'Deep blues, rolling slowly'], rainbow: ['Lively', 'Every colour in turn'], party: ['Party', 'Another colour every moment'] };
+  fireplace: ['Calm', 'Orange and red, always moving'], candle: ['Calm', 'A small warm flame'], twinkle: ['Calm', 'Warm light that glints now and then'], sunset: ['Calm', 'Red into orange and back, slowly'], aurora: ['Nature', 'Green and violet, drifting'], ocean: ['Nature', 'Deep blues, rolling slowly'], rainbow: ['Lively', 'Every colour in turn'], party: ['Party', 'Another colour every moment'] };
 for (const k of Object.keys(ABOUT)) Object.assign(EFFECTS[k], { mood: ABOUT[k][0], about: ABOUT[k][1] });
 // Made with a movement (public/effects.js), so the Lab can open them too and make something else of them.
-const made = (mood, name, about, move, colors, speed) => { const mine = { for: 'strip', move, colors, speed }; return { mood, name, about, mine, since: '2026-12-26', every: effects.single(mine).every, make: () => effects.single(mine).at }; };
+const made = (mood, name, about, move, colors, speed, since) => { const mine = { for: 'strip', move, colors, speed }; return { mood, name, about, mine, since: since || '2026-12-26', every: effects.single(mine).every, make: () => effects.single(mine).at }; };
 Object.assign(EFFECTS, {
-  sandman: made('Calm', 'Sandman', 'Dim ember colours, going down slowly. Good for falling asleep', 'dusk', ['#ff5a00', '#c81e00', '#780a14'], 2),
-  clouds: made('Calm', 'Passing clouds', 'Warm light, and now and then a cloud goes by', 'cloudy', ['#ffa03c', '#ff821e'], 3),
-  tide: made('Calm', 'Slow tide', 'Blue and turquoise, coming and going', 'tide', ['#0032ff', '#00c8c8'], 3),
-  velvet: made('Calm', 'Velvet', 'Orange, raspberry and purple, very slowly', 'fade', ['#ff5000', '#ff0064', '#7800dc'], 2),
+  sandman: made('Calm', 'Sandman', 'Dim ember colours, going down slowly. Good for falling asleep', 'dusk', ['#ff5a00', '#c81e00', '#780a14'], -1),
+  clouds: made('Calm', 'Passing clouds', 'Warm light, and now and then a cloud goes by', 'cloudy', ['#ffa03c', '#ff821e'], 0),
+  tide: made('Calm', 'Slow tide', 'Blue and turquoise, coming and going', 'tide', ['#0032ff', '#00c8c8'], -1),
+  velvet: made('Calm', 'Velvet', 'Orange, raspberry and purple, very slowly', 'fade', ['#ff5000', '#ff0064', '#7800dc'], -2),
+  lull: made('Calm', 'Lullaby', 'Violet and blue, one long breath at a time', 'tide', ['#5a28ff', '#1e3cff', '#a028ff'], -2, '2026-12-27'),
+  hearth: made('Calm', 'Last embers', 'Red and orange, glowing up and sinking away', 'tide', ['#ff3200', '#c81400', '#ff5a00'], -1, '2026-12-27'),
+  dusky: made('Calm', 'Evening sky', 'Orange, rose and violet, melting very slowly', 'fade', ['#ff6400', '#ff1e50', '#a01eff'], -3, '2026-12-27'),
+  forest: made('Calm', 'Forest', 'Moss and pine green, coming and going', 'tide', ['#14b428', '#00a050', '#50be00'], -2, '2026-12-27'),
+  moon: made('Calm', 'Moonlight', 'Deep blue that brightens and fades like the moon behind clouds', 'cloudy', ['#0a3cff', '#3c28ff'], -1, '2026-12-27'),
   sunrise: made('Nature', 'Slow sunrise', 'From deep red to bright gold', 'dawn', ['#780a00', '#ff3c00', '#ff9614'], 2),
   lighthouse: made('Nature', 'Lighthouse', 'Dark, and then a slow bright sweep comes by', 'beacon', ['#ffa028', '#1e78ff'], 5),
   thunder: made('Nature', 'Thunderstorm', 'Dark blue, and sudden flashes', 'storm', ['#0a1e8c', '#dce6ff', '#ffffff'], 5),

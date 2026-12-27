@@ -125,7 +125,7 @@
   // [[name, effects]]: the way the Lab puts them in groups, for a light schedule too. key: 'others' for a lamp (it has only those that show one colour at a time), 'strips' for a strip.
   function sorted(list, loved, kind, key) {
     var by = function (f) { return list.filter(f); }, lamp = key === 'others';
-    return [['New', by(function (x) { return x.fresh; })], ['Favourites', by(function (x) { return loved.indexOf(x.id) >= 0; })], ['Yours', by(function (x) { return x.by === 'me'; })]].concat(moods().map(function (m) { return [m, by(function (x) { return x.mood === m && (lamp || x.by !== 'simple'); })]; }),
+    return [['New', by(function (x) { return x.fresh; }).sort(function (a, b) { return a.fresh < b.fresh ? 1 : a.fresh > b.fresh ? -1 : 0; })], ['Favourites', by(function (x) { return loved.indexOf(x.id) >= 0; })], ['Yours', by(function (x) { return x.by === 'me'; })]].concat(moods().map(function (m) { return [m, by(function (x) { return x.mood === m && (lamp || x.by !== 'simple'); })]; }),
       [[kind === 'panels' ? 'Nanoleaf\'s own' : key === 'strips' ? 'Tapo\'s own' : 'Built in', by(function (x) { return x.by === 'own'; })], ['All at once', by(function (x) { return x.by === 'simple' && !(lamp && x.mood); })]]);
   }
   function grid() {

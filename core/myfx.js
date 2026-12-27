@@ -19,7 +19,7 @@ function clean(b, needName) {
   const kind = b.for === 'panels' ? 'panels' : 'strip';
   const m = E.moveOf({ for: kind, move: b.move }), bright = colors.map((c, i) => Math.max(5, Math.min(100, Math.round(Number((b.bright || [])[i])) || 100)));
   if (!m) throw new Error('Pick how it moves');
-  const e = { for: kind, name: name || 'New effect', move: b.move, colors, speed: Math.max(1, Math.min(10, Math.round(Number(b.speed)) || 5)) };
+  const e = { for: kind, name: name || 'New effect', move: b.move, colors, speed: Math.round(E.speedOf(b.speed)) };
   if (kind === 'strip' || bright.some((x) => x < 100)) e.bright = bright;
   if (b.back) e.back = true;
   // Only what this movement can use (public/effects.js).

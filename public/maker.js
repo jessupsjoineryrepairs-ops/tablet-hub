@@ -22,7 +22,7 @@
     ['Retro', ['#ff5a3c', '#ffb428', '#00b4aa', '#c83c78'], 'l'], ['Peacock', ['#0050c8', '#00b4a0', '#7828d2', '#50dc3c'], 'nl'], ['Cherry blossom', ['#ff78aa', '#ffbed2', '#ff5082', '#c8ff96'], 'n'],
     ['Aqua', ['#00ffc8', '#00c8ff', '#0082ff'], 'cns'], ['Goodnight', ['#c84600', '#a01e00', '#6e143c'], 'c'], ['All Blacks', ['#ffffff', '#101018', '#c8d2e6'], ''], ['Watermelon', ['#ff2850', '#ff6e82', '#1eb43c', '#8cf05a'], 'l']];
   // What an idea is mixed from. speed: from, to; top: how often something lies on it, and what.
-  var MIX = { Calm: { is: 'c', speed: [2, 4], often: 0.3, tops: ['breathe', 'wave', 'star'] }, Nature: { is: 'n', speed: [3, 5], often: 0.35, tops: ['star', 'wave', 'sparkle'] }, Lively: { is: 'l', speed: [5, 8], often: 0.35, tops: ['sparkle', 'beat', 'wave'] },
+  var MIX = { Calm: { is: 'c', speed: [-2, 1], often: 0.3, tops: ['breathe', 'wave', 'star'] }, Nature: { is: 'n', speed: [3, 5], often: 0.35, tops: ['star', 'wave', 'sparkle'] }, Lively: { is: 'l', speed: [5, 8], often: 0.35, tops: ['sparkle', 'beat', 'wave'] },
     Sparkle: { is: 's', speed: [3, 5], often: 1, tops: ['sparkle', 'star'] }, Christmas: { is: 'x', speed: [3, 5], often: 0.5, tops: ['snow', 'sparkle', 'star'] } };
   var WORDS = { Width: ['Narrow', 'Wide'], Tail: ['Short', 'Long'], Length: ['Short', 'Long'], 'How many': ['Few', 'Many'], Size: ['Small', 'Big'], Gap: ['Small', 'Big'] };
   var AFTER = { still: 'Stand still', turn: 'Go round', shimmer: 'Shimmer', breathe: 'Breathe', run: 'Run along' };
@@ -127,7 +127,7 @@
   // ---- The window ----
   function row(cls, id, title, a, b, min, max, step) { return '<label class="mk-slide ' + cls + '"><b>' + title + '</b><span>' + a + '</span><input type="range" id="' + id + '" min="' + min + '" max="' + max + '" step="' + step + '"><span>' + b + '</span></label>'; }
   function fine(all) { // on a phone the page Extras has all but the speed
-    return (all !== 'rest' ? row('fast', 'mkSpeed', 'Speed', 'Slow', 'Fast', 1, 10, 1) : '') + (all === 'speed' ? '' : row('size', 'mkSize', 'Size', '', '', 1, 5, 1) + row('dark', 'mkGlow', 'Dark parts', 'Black', 'Glowing', 0, 60, 5) +
+    return (all !== 'rest' ? row('fast', 'mkSpeed', 'Speed', 'Calm', 'Fast', E.SLOWEST, 10, 1) : '') + (all === 'speed' ? '' : row('size', 'mkSize', 'Size', '', '', 1, 5, 1) + row('dark', 'mkGlow', 'Dark parts', 'Black', 'Glowing', 0, 60, 5) +
       '<div class="mk-slide way"><b>Direction</b><button class="btn" data-mk="back">' + ICON.turn + 'Other way round</button></div><div class="mk-slide then"><b>After that</b><div class="mk-seg"></div></div>');
   }
   function draw() {
@@ -224,7 +224,7 @@
   function slider(id, v, p) { var x = $(id); if (!x) return; if (document.activeElement !== x || Number(x.value) !== Number(v)) x.value = v; x.style.setProperty('--p', p + '%'); }
   function tune(b, e, m, on, many) {
     var off = function (cls, no) { [].forEach.call(b.querySelectorAll('.mk-slide.' + cls), function (x) { x.classList.toggle('mk-no', !!no); }); }, low = m.from || 1, wide = Math.max(low, e.size), w = WORDS[m.dial] || ['', ''], x;
-    slider('mkSpeed', e.speed, (e.speed - 1) / 9 * 100); if ((x = $('mkSize'))) { x.min = low; slider('mkSize', wide, (wide - low) / (5 - low) * 100); } slider('mkGlow', e.glow, e.glow / 60 * 100);
+    slider('mkSpeed', e.speed, (e.speed - E.SLOWEST) / (10 - E.SLOWEST) * 100); if ((x = $('mkSize'))) { x.min = low; slider('mkSize', wide, (wide - low) / (5 - low) * 100); } slider('mkGlow', e.glow, e.glow / 60 * 100);
     off('fast', on ? !many && (e.then === 'still' || !e.then) : m.still); off('size', !m.dial); off('dark', !m.dark); off('way', on ? many || (e.then !== 'turn' && e.then !== 'run') : !m.way); off('then', !m.then || many);
     if (m.dial && (x = b.querySelector('.size'))) { x.querySelector('b').textContent = m.dial; x = x.querySelectorAll('span'); x[0].textContent = w[0]; x[1].textContent = w[1]; }
     if (m.then && (x = b.querySelector('.then .mk-seg'))) x.innerHTML = m.then.map(function (t) { return '<button data-mk="then" data-v="' + t + '" class="' + (t === e.then ? 'sel' : '') + '">' + AFTER[t] + '</button>'; }).join('');
