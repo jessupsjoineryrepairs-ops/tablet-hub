@@ -509,7 +509,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/lights/look' && req.method === 'POST') { // a room photo is on screen: read its lights now, not at the next round
       const ids = ([].concat((await readBody(req)).ids || [])).slice(0, 30).map(String);
-      ids.forEach((id) => { const d = registry.get(id); if (d && d.kind === 'light') registry.refresh(d.parentId ? registry.get(d.parentId) || d : d).catch(() => {}); });
+      ids.forEach((id) => { const d = registry.get(id); if (!d || d.kind !== 'light') return; const t = d.parentId ? registry.get(d.parentId) || d : d, ms = (registry.adapters[t.adapter] || {}).lookMs; registry.refresh(t, !!ms && Date.now() - (t._refreshedAt || 0) > ms).catch(() => {}); }); // (lookMs: counted by the month, see adapters/tuya.js)
       if (ids.includes('twinkly-tree') && registry.tree) registry.tree.update().catch(() => {});
       return send(res, 200, { ok: true });
     }

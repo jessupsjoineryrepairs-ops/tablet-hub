@@ -32,6 +32,7 @@ function sign(id, secret, token, t, nonce, method, path, body) {
   return crypto.createHmac('sha256', secret).update(id + (token || '') + t + nonce + str).digest('hex').toUpperCase();
 }
 
+let skew = 0; // how far Tuya's clock is ahead of ours, in ms
 const tokens = new Map(); // host+id -> { token, expires }
 
 async function rawCall(host, creds, method, path, bodyObj, token) {
@@ -44,7 +45,9 @@ async function rawCall(host, creds, method, path, bodyObj, token) {
   };
   if (token) headers.access_token = token;
   const r = await net.request(method, host + path, { body: body || undefined, headers, timeout: 15000 });
-  return safeJson(r.body) || { success: false, msg: 'HTTP ' + r.status };
+  const j = safeJson(r.body) || { success: false, msg: 'HTTP ' + r.status };
+  if (j.t > 1e12) skew = j.t - Date.now();
+  return j;
 }
 
 async function getToken(host, creds, force) {
@@ -69,7 +72,7 @@ async function call(method, path, bodyObj, credsOverride) {
     j = await rawCall(host, d, method, path, bodyObj, token);
   }
   if (!j.success) {
-    const e = new Error('Tuya said: ' + (j.msg || j.code));
+    const e = new Error('Tuya said: ' + (j.msg || j.code)); e.code = j.code;
     if (j.code === 1004 || j.code === 1001 || j.code === 1106) e.loggedOut = true;
     throw e;
   }
@@ -125,7 +128,14 @@ function isBar(dev) { return /\bbars?\b|lightbar/i.test((dev.name || '') + ' ' +
 
 // Some lights report back to Tuya late, or never, so its cloud keeps saying "off" after we switched them on. What we sent counts
 // until the light reports something different from what it said before (and always for the first seconds).
-const GRACE_MS = 15000;
+// But only then. Switched on here and off again by its own remote before we looked, Tuya says "off" as before, and the hub went on saying
+// "on" for good (27 December 2026). So when the two differ: what the light said after our command counts (Tuya knows when, _times below),
+// and a light that has been seen to report what we sent is believed after two minutes.
+const GRACE_MS = 15000, TALKS_MS = 120000;
+const times = new Map(); // light id -> { code: when it last reported that }
+const talks = (id) => { const d = tuyaData(); return d.talks || (d.talks = {}); };
+const same = (a, b) => JSON.stringify(typeof a === 'string' ? safeJson(a) || a : a) === JSON.stringify(typeof b === 'string' ? safeJson(b) || b : b);
+let anyOn = false;
 const last = new Map(); // light id -> what Tuya last said about it
 const sent = new Map(); // light id -> { code: { want, was, at } }
 function remember(id, status, commands) {
@@ -139,15 +149,67 @@ function withSent(id, status) {
   return status.map((x) => {
     const h = all[x.code];
     if (!h) return x;
-    if (Date.now() - h.at > GRACE_MS && JSON.stringify(x.value) !== h.was) { delete all[x.code]; return x; }
+    const age = Date.now() - h.at;
+    if (same(x.value, h.want)) { if (JSON.stringify(x.value) !== h.was && !talks()[id]) { talks()[id] = 1; store.save(); } if (JSON.stringify(x.value) !== h.was) delete all[x.code]; return x; }
+    if (age > GRACE_MS && (JSON.stringify(x.value) !== h.was || ((times.get(id) || {})[x.code] || 0) > h.at + 2000 || (talks()[id] && age > TALKS_MS))) { delete all[x.code]; return x; }
     return { code: x.code, value: h.want };
   });
 }
 
+// When the light itself last reported each thing. One more call, so only asked while the hub and Tuya disagree.
+async function readTimes(id, status) {
+  const all = sent.get(id);
+  const differs = (status || []).filter((x) => /^(switch|work_mode)/.test(x.code) && all && all[x.code] && Date.now() - all[x.code].at > GRACE_MS && !same(x.value, all[x.code].want) && !(all[x.code].asked >= 5));
+  if (!differs.length) return;
+  differs.forEach((x) => { all[x.code].asked = (all[x.code].asked || 0) + 1; });
+  try {
+    const r = await call('GET', '/v2.0/cloud/thing/' + id + '/shadow/properties'), m = {};
+    for (const p of (r && r.properties) || []) if (p.time > 1e12) m[p.code] = p.time - skew;
+    times.set(id, m);
+  } catch (e) { /* not in this project: withSent does without */ }
+}
+
+// ---------- Effects ----------
+// A colour every second or two through the cloud lands as a hop, and eats the free calls of a whole month in a day. So the light gets the colours
+// once, as one of its own scenes in "gradient": it fades from one to the next by itself. Durations 0-100 are speeds: a higher number is quicker.
+function sceneSpec(m, sp) {
+  const code = ['scene_data_v2', 'scene_data'].find((k) => has(m, k) || specOf(sp, k));
+  if (!code) return null;
+  const v = specOf(sp, code), u = v && v.scene_units;
+  if (v ? !u : code !== 'scene_data_v2' && !big(sp)) return null; // the first generation: one colour, no fading
+  const top = (k, d) => (u && u[k] && u[k].max > 0 ? u[k].max : d);
+  return { code, num: Math.min(8, (v && v.scene_num && v.scene_num.max) || 8), s: top('s', 1000), v: top('v', 1000), white: !u || !!u.bright, temp: !u || !!u.temperature, quick: top('unit_gradient_duration', 100) };
+}
+const SINKS = /^(tide|breathe|dusk|cloudy|beacon|heart|lull|night|moon|candle|flicker|sparkle)$/, PACE = { Calm: 30, Nature: 38, Christmas: 38, Lively: 46, Party: 52, 'New Year': 46 };
+// The colours of an effect and how quickly they pass. Never a hop, whatever the effect does on other lights.
+function lookOf(value) {
+  const fx = require('../core/fx'), myfx = require('../core/myfx');
+  if (value === 'fx:tree' || !fx.find(value)) return null; // (the tree's colours change all the time)
+  const colors = require('../core/palette').of({ adapter: 'tuya' }, { effect: value });
+  if (!colors || !colors.length) return null;
+  const def = fx.of(value) || {}, e = myfx.is(value) ? myfx.get(value) : def.mine || {};
+  const mood = def.mood || (/^tapo:/.test(value) ? require('./tapo-effects').moodOf(value.slice(5)) : '');
+  return { colors: colors.slice(0, 8), sinks: colors.length < 2 || SINKS.test(e.move || ''), pace: myfx.is(value) ? clamp(28 + 3 * (Number(e.speed) || 0), 16, 55) : PACE[mood] || 40 };
+}
+function sceneFor(look, bright, sc) {
+  const list = [], pct = clamp(Number(bright) || 100, 1, 100) / 100;
+  for (const c of look.colors) {
+    const rgb = hexToRgb(c), h = rgbToHsv(rgb.r, rgb.g, rgb.b);
+    for (const part of look.sinks && look.colors.length <= 4 ? [1, 0.25] : [1]) list.push([Math.round(h.h) % 360, Math.round(h.s * sc.s), Math.max(Math.round(sc.v * 0.01), Math.round(h.v * part * pct * sc.v))]);
+  }
+  const pace = Math.max(1, Math.round(look.pace / 100 * sc.quick));
+  return { scene_num: sc.num, scene_units: list.map((x) => Object.assign({ unit_change_mode: 'gradient', unit_switch_duration: pace, unit_gradient_duration: pace, h: x[0], s: x[1], v: x[2] }, sc.white ? { bright: 0 } : {}, sc.temp ? { temperature: 0 } : {})) };
+}
+const scenes = () => { const d = tuyaData(); return d.scenes || (d.scenes = {}); }; // light id -> { value, bright }: the effect it was given last
+const refusals = () => { const d = tuyaData(); return d.noScenes || (d.noScenes = {}); };
+const inScene = (id, m) => (scenes()[id] && (!has(m, 'work_mode') || m.work_mode === 'scene') ? scenes()[id] : null);
+
 function stateFrom(dev) {
   const sp = specs.get(dev.id) || dev;
   const m = statusMap(dev.status);
-  const st = { on: !!m[powerCode(m)] };
+  const st = { on: !!m[powerCode(m)] && dev.online !== false, effect: null }; // (without power it can't be on, whatever it said last)
+  const playing = inScene(dev.id, m);
+  if (playing) return Object.assign(st, { effect: playing.value, brightness: playing.bright, color: null });
   const b = brightSpec(m, sp);
   if (b && m[b.code] != null) st.brightness = clamp(Math.round(((m[b.code] - b.min) / (b.max - b.min)) * 99) + 1, 1, 100);
   const c = colourSpec(m, sp);
@@ -167,7 +229,7 @@ function toDevice(bridge, dev) {
   if (colourSpec(m, sp)) caps.push('color');
   return {
     id: 'tuya-' + dev.id, adapter: 'tuya', kind: 'light', parentId: bridge.id, room: DEFAULT_ROOM,
-    name: dev.name || 'Smart Life light', caps, config: { deviceId: dev.id },
+    name: dev.name || 'Smart Life light', caps, config: { deviceId: dev.id, fades: !!sceneSpec(m, sp) && !refusals()[dev.id] },
     info: { model: dev.product_name || dev.category, manufacturer: 'Smart Life', codes: [dev.category].concat((dev.status || []).map((x) => x.code + '=' + JSON.stringify(x.value).slice(0, 60))).join(', ') + ' | ' + JSON.stringify(specOf(sp, 'colour_data_v2') || specOf(sp, 'colour_data') || 'no colour range').slice(0, 200) },
     state: stateFrom(dev), online: dev.online !== false,
   };
@@ -227,7 +289,11 @@ module.exports = {
   name: 'tuya',
   label: 'Smart Life',
   account: true,
-  minRefreshMs: 300000, // Tuya's free plan is about 26,000 calls a month: a look every 5 minutes is a third of it, the rest is for switching
+  // Tuya's free plan is about 26,000 calls a month: a look every 5 minutes, and every 2 while one is on (it may be switched off elsewhere), is under half of it.
+  get minRefreshMs() { return anyOn ? 120000 : 300000; },
+  lookMs: 45000, // the lights are on screen: then not older than this
+  // Effects it fades through by itself. fxEvery: for a light that can't, the hub goes from colour to colour in small steps, this often.
+  runs: (dev, value) => !!(dev.config && dev.config.fades) && !!lookOf(value), takesOver: true, fxEvery: 6000, hubEffect: (v) => v,
   help: 'Create a free project at iot.tuya.com (Cloud → Development → Create, "Smart Home"), copy its Access ID and Access Secret, then under Devices → Link App Account scan the QR code with the Smart Life app.',
   loginFields: [
     { key: 'id', label: 'Tuya Access ID / Client ID', type: 'text' },
@@ -251,7 +317,7 @@ module.exports = {
     return { step: 'done', device: { id: ACCOUNT_ID, adapter: 'tuya', kind: 'bridge', name: 'Smart Life', caps: [], info: { model: 'Smart Life account' }, needs: null } };
   },
 
-  disconnect() { const d = tuyaData(); d.id = d.secret = d.host = null; tokens.clear(); sent.clear(); specs.clear(); last.clear(); store.save(); },
+  disconnect() { const d = tuyaData(); d.id = d.secret = d.host = null; d.scenes = d.noScenes = d.talks = null; tokens.clear(); sent.clear(); times.clear(); specs.clear(); last.clear(); store.save(); },
 
   async refresh(dev) {
     if (dev.parentId) return;
@@ -266,18 +332,35 @@ module.exports = {
     if (all.length && !lights.length) throw new Error('Found Smart Life lights (' + all.map((l) => l.name).join(', ') + ') but none with "bar" in the name. Rename the light bars in the Smart Life app to include "bar".');
     if (!lights.length) throw new Error('No Smart Life lights yet. In your Tuya project open Devices → Link App Account and scan the QR code with the Smart Life app.');
     await Promise.all(lights.map(loadSpec));
+    await Promise.all(lights.map((l) => { if (l.online === false) sent.delete(l.id); return readTimes(l.id, l.status); }));
     lights.forEach((l) => last.set(l.id, l.status));
-    return lights.map((l) => toDevice(dev, Object.assign({}, l, { status: withSent(l.id, l.status) })));
+    const out = lights.map((l) => toDevice(dev, Object.assign({}, l, { status: withSent(l.id, l.status) })));
+    anyOn = out.some((x) => x.state.on);
+    return out;
   },
 
   async action(dev, action, value) {
     if (!dev.parentId) throw new Error('Choose a light');
     const id = dev.config.deviceId;
     const r = last.get(id) || await call('GET', '/v1.0/devices/' + id + '/status');
-    const commands = commandsFor(withSent(id, r), action, value, specs.get(id));
+    const now = statusMap(withSent(id, r)), sc = sceneSpec(now, specs.get(id)), playing = inScene(id, now), was = scenes()[id];
+    let commands;
+    if (action === 'effect' || (action === 'brightness' && playing && sc)) { // (dimmed: the same scene, less bright)
+      const v = action === 'effect' ? value : playing.value, look = sc && lookOf(v), bright = action === 'effect' ? (dev.state || {}).brightness || 100 : clamp(Math.round(Number(value)), 1, 100);
+      if (!look) { const e = new Error('This light can\'t play that effect'); e.refused = true; throw e; }
+      scenes()[id] = { value: v, bright };
+      commands = [{ code: 'work_mode', value: 'scene' }, { code: sc.code, value: JSON.stringify(sceneFor(look, bright, sc)) }];
+    } else { if (action === 'color') delete scenes()[id]; commands = commandsFor(withSent(id, r), action, value, specs.get(id)); }
     const p = powerCode(statusMap(r));
     if (action !== 'power' && p && !dev.state.on) commands.unshift({ code: p, value: true }); // dimming or colouring a light that is off switches it on
-    const res = await call('POST', '/v1.0/devices/' + id + '/commands', { commands });
+    let res;
+    try { res = await call('POST', '/v1.0/devices/' + id + '/commands', { commands }); } catch (e) {
+      if (action === 'effect') { if (was) scenes()[id] = was; else delete scenes()[id]; }
+      if (action === 'effect' && (e.code === 2008 || e.code === 1109 || /not support|param/i.test(e.message))) { e.refused = true; refusals()[id] = 1; dev.config.fades = false; store.save(); } // from now on the hub plays them
+      throw e;
+    }
+    if (action === 'effect' || action === 'brightness') store.save();
+    if (action === 'power' ? value : true) anyOn = true;
     if (res === false) throw new Error('Tuya could not send that to the light. Is it powered on and online?');
     remember(id, r, commands);
     last.set(id, r);
@@ -285,5 +368,5 @@ module.exports = {
     return { skipRefresh: true }; // no need to ask again: saves calls
   },
 
-  _test: { isBar, sign, commandsFor, stateFrom, isLight, toDevice, remember, withSent, specs, loadSpec },
+  _test: { isBar, sign, commandsFor, stateFrom, isLight, toDevice, remember, withSent, specs, loadSpec, times, sceneFor, sceneSpec, lookOf },
 };

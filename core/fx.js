@@ -5,7 +5,7 @@
 
 const store = require('./store');
 const { HUB } = require('./palette');
-const { hsvToRgb, rgbToHex, hexToRgb } = require('./color');
+const { hsvToRgb, rgbToHex, hexToRgb, rgbToHsv } = require('./color');
 const strip = require('../adapters/tapo-effects');
 const myfx = require('./myfx'), effects = require('../public/effects.js');
 
@@ -95,6 +95,16 @@ const full = (key) => (String(key).indexOf(':') < 0 ? 'fx:' + key : String(key))
 const LIST = Object.keys(EFFECTS).map((k) => ({ id: 'fx:' + k, name: EFFECTS[k].name, about: EFFECTS[k].about, colors: HUB[k] || (EFFECTS[k].mine || {}).colors }));
 const of = (value) => { const m = /^fx:([a-z]+)$/.exec(String(value)); return m && Object.prototype.hasOwnProperty.call(EFFECTS, m[1]) ? EFFECTS[m[1]] : null; };
 
+// For a light that takes its colours over the internet, a few a minute at most: slowly round through the colours of the effect, in small steps.
+function soft(colors, secs) {
+  const hs = colors.map((c) => { const x = hexToRgb(c); return rgbToHsv(x.r, x.g, x.b); });
+  return (t) => {
+    const p = t / secs, a = hs[Math.floor(p) % hs.length], b = hs[(Math.floor(p) + 1) % hs.length], f = p - Math.floor(p);
+    const from = a.s < 0.15 ? b.h : a.h, to = b.s < 0.15 ? from : b.h; // (white has no hue of its own)
+    return hsv(from + ((to - from + 540) % 360 - 180) * f, a.s + (b.s - a.s) * f);
+  };
+}
+
 class Fx {
   constructor(registry, tree) {
     this.registry = registry;
@@ -122,6 +132,12 @@ class Fx {
     // Colours along a strip that the hub paints itself (adapters/tapo-along.js), looked up each time: it may be changed while it plays.
     const along = () => { const d = this.registry.get(id), a = d && this.registry.adapters && this.registry.adapters[d.adapter]; return a && a.paintsAlong ? a.paintsAlong(d, value) : null; };
     const x = { key, along, fn: def.tree ? null : def.make(r() * 6.28), every: def.every, t0: Date.now(), n: 0, next: 0, last: null, sent: null, fails: 0 };
+    const d = this.registry.get(id), a = (d && this.registry.adapters && this.registry.adapters[d.adapter]) || {};
+    if (a.fxEvery) {
+      const colors = def.tree ? null : require('./palette').of(d, { effect: full(key) });
+      x.every = a.fxEvery; x.over = a.takesOver && a.runs;
+      if (colors && colors.length) x.fn = soft(colors, 42); else if (x.fn) x.fn.every = null;
+    }
     this.running.set(id, x);
     this._mirror();
     this._kick();
@@ -169,6 +185,8 @@ class Fx {
       const dev = this.registry.get(id);
       if (!dev) { this.running.delete(id); continue; }
       if (dev.state && dev.state.on === false) { x.last = null; continue; } // switched off somewhere else: it waits until the light is on again
+      // It turns out the light can do this one itself (known once it has been read, after a restart).
+      if (x.over && x.over(dev, full(x.key)) && this.registry.action) { x.over = null; this.registry.action(id, 'effect', full(x.key)).catch(() => {}); continue; }
       const row = x.along();
       x.next = now + (row ? row.every || 600 : x.fn && x.fn.every ? x.fn.every() : x.every);
       let c;
