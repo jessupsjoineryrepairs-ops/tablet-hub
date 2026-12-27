@@ -12,7 +12,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), until = async (f, m
 async function nano(ip, o) {
   const st = Object.assign({ on: true, effect: 'Forest', own: ['Forest'], hub: {}, log: [], painted: null, at: 0 }, o), udp = dgram.createSocket('udp4');
   await new Promise((r) => udp.bind(S.PORT, ip, r)); udp.on('message', (b) => { if (st.effect === '*ExtControl*') { st.painted = Array.from({ length: b.readUInt16BE(0) }, (_, i) => Array.from(b.subarray(4 + i * 8, 7 + i * 8))); st.at = Date.now(); } });
-  const web = http.createServer((q, r) => { let b = ''; q.on('data', (c) => (b += c)); q.on('end', () => setTimeout(() => {
+  const web = http.createServer((q, r) => { let b = ''; q.on('data', (c) => (b += c)); q.on('end', () => { if (/"select"/.test(b)) st.came = true; }); q.on('end', () => setTimeout(() => {
     const j = b ? JSON.parse(b) : null, say = (s, x) => { r.writeHead(s); r.end(x ? JSON.stringify(x) : ''); }, w = j && j.write;
     if (q.method === 'GET') return say(200, { name: 'N', model: o.model || 'NL42', firmwareVersion: '9', state: { on: { value: st.on }, brightness: { value: 50 }, colorMode: st.effect ? 'effect' : 'hs', hue: { value: 0 }, sat: { value: 100 } }, effects: { select: st.effect || '*Solid*', effectsList: st.own.concat(Object.keys(st.hub)) }, panelLayout: { layout: { positionData: PANELS }, globalOrientation: { value: 0 } } });
     if (/\/state$/.test(q.url)) { if (j.on) st.on = j.on.value; if (j.hue) st.effect = null; st.log.push('state'); return say(204); }
@@ -56,6 +56,15 @@ test('picked: painted at once with nothing written on it; one that stays goes on
     // Deleted in its own app meanwhile: painted again.
     st.dev.config.kept['Hub Pacific'] = 'x'; await until(() => st.effect === 'Hub Pacific' && !S.playing(st.dev)); await st.play('Hub Molten'); delete st.hub['Hub Pacific']; st.painted = null; await st.play('Hub Pacific'); assert.ok(await until(() => st.painted)); assert.strictEqual(st.dev.state.effect, 'Hub Pacific');
   } finally { st.close(); }
+});
+
+test('the effect maker opened just while the Nanoleaf takes the one before over: it is painted all the same', async () => {
+  const st = await nano('127.0.0.96', {}), e = { for: 'panels', colors: ['#0000ff', '#00ff00'], name: 'x' };
+  try {
+    await st.play('Hub Pacific'); assert.ok(await until(() => st.log.includes('add custom'))); st.slow = 450; assert.ok(await until(() => st.came)); // the word to play it by itself is on its way
+    M.setTry(Object.assign({}, e, { move: 'flow' })); const p = st.play('my:try'); await sleep(20); st.slow = 0; await p;
+    await sleep(1300); assert.strictEqual(st.effect, '*ExtControl*', st.log.join(', ')); assert.strictEqual(S.playing(st.dev), 'my:try'); assert.ok(Date.now() - st.at < 400, 'and the wall gets its colours');
+  } finally { M.setTry(null); st.close(); }
 });
 
 test('something else picked meanwhile: a colour, another effect, off. Nothing comes in over it', async () => {

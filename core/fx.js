@@ -7,7 +7,7 @@ const store = require('./store');
 const { HUB } = require('./palette');
 const { hsvToRgb, rgbToHex, hexToRgb, rgbToHsv } = require('./color');
 const strip = require('../adapters/tapo-effects');
-const myfx = require('./myfx'), effects = require('../public/effects.js');
+const myfx = require('./myfx'), effects = require('../public/effects.js'), tempo = require('./tempo');
 
 const hsv = (h, s, v) => { const c = hsvToRgb(((h % 360) + 360) % 360, Math.max(0, Math.min(1, s)), v == null ? 1 : v); return rgbToHex(c.r, c.g, c.b); };
 const mix = (a, b, t) => { const x = hexToRgb(a), y = hexToRgb(b); return rgbToHex(x.r + (y.r - x.r) * t, x.g + (y.g - x.g) * t, x.b + (y.b - x.b) * t); };
@@ -105,6 +105,14 @@ function soft(colors, secs) {
   };
 }
 
+// Does an effect go by the clock alone (a slow rainbow), and not colour by colour or by chance?
+function timed(def) {
+  try {
+    const fn = def.make(0), say = (t, n) => JSON.stringify(fn(t, n)), a = say(3.3, 0);
+    return [0, 0, 1, 2, 5, 9, 14].every((n) => say(3.3, n) === a) && [9.1, 20.3, 47.7].some((t) => say(t, 0) !== a);
+  } catch (e) { return false; }
+}
+
 class Fx {
   constructor(registry, tree) {
     this.registry = registry;
@@ -131,12 +139,12 @@ class Fx {
     if (!def) throw new Error('Unknown effect');
     // Colours along a strip that the hub paints itself (adapters/tapo-along.js), looked up each time: it may be changed while it plays.
     const along = () => { const d = this.registry.get(id), a = d && this.registry.adapters && this.registry.adapters[d.adapter]; return a && a.paintsAlong ? a.paintsAlong(d, value) : null; };
-    const x = { key, along, fn: def.tree ? null : def.make(r() * 6.28), every: def.every, t0: Date.now(), n: 0, next: 0, last: null, sent: null, fails: 0 };
+    const x = { key, along, fn: def.tree ? null : def.make(r() * 6.28), every: def.every, least: 500, only: !def.tree && timed(def), t: 0, was: Date.now(), n: 0, next: 0, last: null, sent: null, fails: 0 };
     const d = this.registry.get(id), a = (d && this.registry.adapters && this.registry.adapters[d.adapter]) || {};
     if (a.fxEvery) {
       const colors = def.tree ? null : require('./palette').of(d, { effect: full(key) });
-      x.every = a.fxEvery; x.over = a.takesOver && a.runs;
-      if (colors && colors.length) x.fn = soft(colors, 42); else if (x.fn) x.fn.every = null;
+      x.every = x.least = a.fxEvery; x.over = a.takesOver && a.runs;
+      if (colors && colors.length) { x.fn = soft(colors, 42); x.only = true; } else if (x.fn) x.fn.every = null;
     }
     this.running.set(id, x);
     this._mirror();
@@ -147,6 +155,14 @@ class Fx {
 
   // What it plays was just changed (it's being built): the light gets it now, not with its next colour.
   nudge(id) { const x = this.running.get(id); if (!x) return; if (x.n) x.n--; x.next = 0; this._tick(); }
+
+  // Its speed was just changed: no waiting for as long as before.
+  retime(id) { const x = this.running.get(id); if (x && x.next) x.next = Math.min(x.next, Date.now() + this._gap(x, this.registry.get(id))); }
+  // How long until its next colour. One that goes by the clock gets no fewer of them when it's slow, so it stays smooth.
+  _gap(x, dev) {
+    const every = x.fn && x.fn.every ? x.fn.every() : x.every, k = tempo.of(dev, full(x.key));
+    return k === 1 || (k < 1 && x.only) ? every : Math.max(Math.min(every, x.least), every / k);
+  }
 
   // The tree is only watched while a light copies it.
   _mirror() {
@@ -181,16 +197,18 @@ class Fx {
   _tick() {
     const now = Date.now();
     for (const [id, x] of this.running) {
-      if (x.sent || now < x.next) continue;
       const dev = this.registry.get(id);
+      x.t += (now - x.was) / 1000 * (dev ? tempo.of(dev, full(x.key)) : 1); x.was = now; // its own clock, as fast as was asked for
+      if (x.sent || now < x.next) continue;
       if (!dev) { this.running.delete(id); continue; }
       if (dev.state && dev.state.on === false) { x.last = null; continue; } // switched off somewhere else: it waits until the light is on again
       // It turns out the light can do this one itself (known once it has been read, after a restart).
       if (x.over && x.over(dev, full(x.key)) && this.registry.action) { x.over = null; this.registry.action(id, 'effect', full(x.key)).catch(() => {}); continue; }
       const row = x.along();
-      x.next = now + (row ? row.every || 600 : x.fn && x.fn.every ? x.fn.every() : x.every);
+      x.next = now + (row ? row.every || 600 : this._gap(x, dev));
+      if (row && row.step) { x.steps = (x.steps || 0) + (x.rowAt ? (now - x.rowAt) / row.step : 0); x.rowAt = now; } // counted in steps, so it goes on from where it is when these get shorter
       let c;
-      try { c = row ? { along: row((now - x.t0) / 1000), of: full(x.key), fade: row.fade } : x.fn ? x.fn((now - x.t0) / 1000, x.n++) : (this.tree ? this.tree.colorNow() : null); } catch (e) { c = null; }
+      try { c = row ? { along: row(row.step ? x.steps * row.step / 1000 : x.t), of: full(x.key), fade: row.fade } : x.fn ? x.fn(x.t, x.n++) : (this.tree ? this.tree.colorNow() : null); } catch (e) { c = null; }
       if (!c) continue;
       const key = typeof c === 'string' ? c : c.along ? String(c.along) : c.color + c.level;
       if (key === x.last) continue;

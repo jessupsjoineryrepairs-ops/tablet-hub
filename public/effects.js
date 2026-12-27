@@ -210,7 +210,7 @@
   function layered(P, e, all) {
     var id = e.top, plain = id === 'beat' || id === 'breathe', much = muchOf(e), c = rgb(e.topColor || '#ffffff'), n0 = steps(P, all[0]), d = Math.round(P.dt * 10), at = P.at, kept = {}, on = {}, Z = easy(e), q, k, S, J;
     if (Z > 1.05) { q = Math.max(2, Math.round((id === 'breathe' ? 5 : 2) * Z)); d = Math.max(1, Math.round(d / q)) * q; } // (Z: all of the times below, that much longer)
-    else { Z = 1; q = id === 'breathe' && d % 5 === 0 ? 5 : d % 2 === 0 ? 2 : d % 3 === 0 ? 3 : 1; if (plain && q === 1 && d > 1) { d++; q = 2; } } k = d / q;
+    else { Z = 1; q = id === 'breathe' && d % 5 === 0 ? 5 : d % 2 === 0 ? 2 : d % 3 === 0 && id !== 'wave' ? 3 : 1; if (plain && q === 1 && d > 1) { d++; q = 2; } } k = d / q;
     var rounds = Math.max(1, Math.min(Math.ceil((plain ? id === 'beat' ? 12 : 45 : 160) * Z / (n0 * d)), Math.max(1, Math.floor(100 / n0)))), n = n0 * rounds;
     S = n * d / 10 / Z; J = Math.max(1, Math.round(S / (OFTEN[id][much] || OFTEN[id]))); if (!plain) J = Math.min(J, Math.max(4, Math.floor((150 - Math.min(90, n)) * q / Z / 16)));
     var under = function (p, i) { var l = kept[p.id] || (kept[p.id] = []); return l[i] || (l[i] = at(p, i)); }, when = function (j, a, wide) { return (j + wide * dice(a, 200 + j)) * S / J; };
@@ -221,7 +221,7 @@
         var x = dice(j, 211) < 0.5 ? 0.86 : -0.86, off = Math.abs(p.gx * (x < 0 ? -0.5 : 0.5) + p.gy * 0.86 - (dice(j, 212) * 1.2 - 0.6) * (p.ex * 0.2 + p.ey)), near = off < 0.75 ? 1 : bell(off - 0.75, 0.4), far = p.ex * 0.86 + p.ey * 0.5, v = (2 * far + 1.2) / 1.4, first = p.gx * x - p.gy * 0.5 + far - 0.1; // its head is a bit before it, and it leaves a tail
         return near > 0.04 && [when(j, 7, 0.35) + first / v, 6 / v, function (t) { var l = t * v - 0.7; return near * (l < 0 ? 1 + l / 0.7 : l < 0.5 ? 1 : Math.exp((0.5 - l) / 1.7)); }];
       },
-      wave: function (p, j) { var w = p.ex + p.ey * 0.35 + 1.8, v = w / 1.4; return [when(j, 9, 0) + (p.gx + p.gy * 0.35 + w - 2) / v, 4 / v, function (t) { return bell(t * v - 2, 1); }]; },
+      wave: function (p, j) { var w = p.ex + p.ey * 0.35 + 1.8, v = Math.min(w / 1.4, 3); return [when(j, 9, 0) + (p.gx + p.gy * 0.35 + w - 2) / v, 4 / v, function (t) { return bell(t * v - 2, 1); }]; },
       snow: function (p, j) { return [when(j, Math.round(p.gx * 1.1) + 20, 1) + (p.ey - p.gy) / 1.25, 2.6, function (t) { return bell(t * 1.25 - 1.6, 0.62); }]; },
       storm: function (p, j) { return dice(p.i, 240 + j) < 0.65 && [when(j, 11, 0.6), 1, function (t) { return [1, 0.2, 0.85, 0.4, 0.15][Math.floor(t / 0.2 + 0.01)] || 0; }]; }
     };
@@ -231,8 +231,8 @@
     return { len: function () { return n * k; }, dt: q / 10, k: k, hard: P.hard, at: function (p, s) {
       var i = Math.floor(s / k), f = P.hard ? 0 : s % k / k, now = under(p, i % n0), v = strong(p, s * q / 10 / Z); if (f) now = mix(now, under(p, (i + 1) % n0), f);
       return plain ? dim(now, LOW[much] + (1 - LOW[much]) * v) : v ? mix(now, c, v) : now;
-    }, quiet: function (p, i) { // nothing on it on the way to this step of the movement
-      if (plain) return false; for (var j = 0; j < k; j++) if (strong(p, mod(i * k - j, n * k) * q / 10 / Z)) return false; return true;
+    }, quiet: function (p, i) { // nothing on it on the way to this step of the movement, nor when it sets off (or what is left of it goes as slowly as the movement: "it takes ages to go away")
+      if (plain) return false; for (var j = 0; j <= k; j++) if (strong(p, mod(i * k - j, n * k) * q / 10 / Z)) return false; return true;
     } };
   }
   function shape(e, all) {

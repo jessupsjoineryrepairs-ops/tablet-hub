@@ -24,6 +24,11 @@ const ABOUT = { aurora: 'Green, blue and violet', cauldron: 'Green and purple bu
 // The nearest of the hub's own (core/fx.js), for a strip that won't take one.
 const NEAR = { cauldron: 'aurora', candy: 'candy', flicker: 'candle', grandma: 'christmas', hanukkah: 'snow', haunted: 'twinkle', icicle: 'snow', lightning: 'twinkle', raindrop: 'ocean', spring: 'twinkle', valentines: 'candy' };
 const of = (id) => { const k = /^strip:([a-z]+)$/.exec(String(id)); return k && Object.prototype.hasOwnProperty.call(OFFICIAL, k[1]) ? k[1] : null; };
-const payload = (key, brightness) => Object.assign({ custom: 0, enable: 1, brightness: Math.max(1, Math.min(100, Math.round(brightness) || 100)) }, JSON.parse(JSON.stringify(OFFICIAL[key])));
+const TIMES = ['transition', 'transition_range', 'duration', 'fadeoff', 'init_delay'], brisk = (v, k) => (Array.isArray(v) ? v.map((x) => brisk(x, k)) : v > 0 ? Math.max(50, Math.round(v / k)) : v);
+// k: so many times as fast (core/tempo.js)
+const payload = (key, brightness, k) => {
+  const e = JSON.parse(JSON.stringify(OFFICIAL[key])); if (k && k !== 1) for (const t of TIMES) if (e[t] != null) e[t] = brisk(e[t], k);
+  return Object.assign({ custom: 0, enable: 1, brightness: Math.max(1, Math.min(100, Math.round(brightness) || 100)) }, e);
+};
 const seen = (le) => Object.keys(OFFICIAL).find((k) => OFFICIAL[k].id === le.id) || (le.custom ? null : Object.keys(OFFICIAL).find((k) => OFFICIAL[k].name === le.name)) || null;
 module.exports = { OFFICIAL, ABOUT, NEAR, of, payload, seen };

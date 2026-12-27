@@ -30,6 +30,14 @@
   // Her own ear. While it runs, it alone notices a call: nothing said at home goes to the cloud to find out, and ordinary talk can't wake her,
   // however it might be written down. Very sure: she wakes at once. Half sure: the cloud must hear her name in the same couple of seconds too.
   var ear = null;
+  var earAgain = null, EAR_AGAIN_MS = 60000;
+  function earBack() {
+    if (!started || ear || !cfg) return;
+    openEar().then(function (ok) {
+      if (!ok) { clearTimeout(earAgain); earAgain = setTimeout(earBack, EAR_AGAIN_MS * 5); return; }
+      if (wakeRec) try { wakeRec.remove(); } catch (e) {} wakeRec = null;
+    });
+  }
   function earOn() { return !!(ear && ear.ready && !pico); }
   function closeEar() { var e = ear; ear = null; if (e && e.w) try { e.w.terminate(); } catch (x) {} }
   function openEar() {
@@ -42,7 +50,10 @@
         clearTimeout(t);
         if (ear !== e) return ok(false);
         closeEar(); note('her own ear: ' + why + ', so the speech recogniser listens');
-        if (!e.ready) ok(false); else if (model) makeWakeRecogniser();
+        if (!e.ready) return ok(false);
+        if (model) makeWakeRecogniser();
+        // (a busy moment, with all the cameras on: it's tried again, as the recogniser is fooled far more easily)
+        clearTimeout(earAgain); earAgain = setTimeout(earBack, window.HUB_EAR_AGAIN_MS || EAR_AGAIN_MS);
       };
       try { e.w = new window.Worker('/ear/worker.js'); } catch (x) { return e.gone(String((x && x.message) || x)); }
       e.w.onerror = function (x) { e.gone(String((x && x.message) || 'it stopped')); };
@@ -635,6 +646,11 @@
     return { pcm: pcm, peak: pk };
   }
   var emptyRun = 0, lastEmpty = 0, probeHold = 0;
+  // The cloud was told to listen for her name, and then hears it where nobody said it. The same sound once more without that: what it was, if it was plainly
+  // talk about something else, or null.
+  function honest(clip, done) {
+    fetch('/api/voice/transcribe?rate=' + sampleRate + '&plain=1', { method: 'POST', body: clip.pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) { var ct = j.ok ? words(j.text) : ''; done(justTalk(ct) ? ct : null); }, function () { done(null); });
+  }
   function probeAudio(secs, retry) {
     var now = Date.now();
     if (pico || earOn() || !cfg || !cfg.cloud || !cloudOk || paused || now < muteUntil || pending || mode !== 'idle' || now - lastWakeAt < 2500) return;
@@ -651,7 +667,6 @@
       // "Hangover" is how the cloud often writes "Hey Nova", but it's also a word: only when the tablet's own ear heard her name too.
       var earToo = st.heardAt && Date.now() - st.heardAt < 6000 && /^(?:hey|hi|ok|okay) (?:nova|novo|nover)$/.test(st.heard || '');
       if (rest === null && earToo && SOUNDS_LIKE.test(ct)) rest = ct.replace(SOUNDS_LIKE, ' ').trim();
-      
       var info = ' (' + secs.toFixed(1) + 's, level ' + clip.peak.toFixed(3) + (retry ? ', retry' : '') + ')';
       if (rest === null) {
         note('cloud heard "' + ct + '"' + info + ' → ignored'); st.wakeInfo = 'Cloud heard "' + ct + '" → ignored'; if (cb.onState) try { cb.onState(status()); } catch (e) {}
@@ -664,22 +679,28 @@
         }
         return;
       }
+      return honest(clip, function (talk) {
+      if (mode !== 'idle' || pending || tapFn || lastWakeAt > askedAt) return;
+      if (talk) { st.wakeInfo = 'Cloud heard "' + talk + '" → ignored'; return note('cloud heard "' + ct + '", but without being told what to listen for "' + talk + '" → ignored'); }
       st.wakeInfo = 'Cloud heard "' + ct + '" → woke'; note('wake via cloud, heard "' + ct + '"' + info);
       lastWakeAt = Date.now(); wakeExtends = 0;
       if (cb.onWake) cb.onWake({ before: Math.min(BUFFER_SECONDS, secs + (Date.now() - askedAt) / 1000 + 0.3) }); // the request may already have been said: send it all
       if (tapFn) return; // live conversation has it
       if (rest) return collect(rest, [], false, cfg.name);
       mode = 'wake'; modeUntil = lastWakeAt + FOLLOW_MS; setState('heard', {});
+      });
     }, function () {});
   }
 
   // Ordinary talk with nothing like a call in it. Anything short, or starting like one ("hey nora", "hey now"), may well be her name misheard:
   // whoever really called must not see her light up and go out again. Except "hey, no way!", "hey, no, leave her alone!": that's a no, whoever it's for.
   var A_NO = /^(?:hey|hay|hi|ok|okay) (?:no|know) (?:way|that's|problem|thanks?|sorry|more|one|no|not|you (?:can't|cannot|don't|won't|shouldn't|may|are|aren't)|you're|leave (?:it|her|him|them|that|me|us|your)|(?:runn|touch|hitt|jump|climb|bit|yell|shout|push|fight|scream)ing)\b/;
+  var HE_DID = /^he (?:had|has|have|is|isn't|was|wasn't|did|didn't|does|doesn't|will|won't|would|could|can|can't|said|says|got|gets|went|goes|came|just|also|always|never|really|still|wants|wanted|needs|needed|likes|loves|took|made|told|thinks|looks|might|must|should)\b/;
   function justTalk(ct) {
     var w = String(ct || '').split(' ').filter(Boolean), nm = words(cfg.name);
     if (nm === 'nova' && A_NO.test(ct)) return true;
-    return w.length >= 3 && !/^(?:hey|hay|hi|hello|ok|okay|eh|ay|he|a)$/.test(w[0]) && !/\b(?:hang ?over|no ?v(?:a|ah|o|er)|nuv(?:a|ah)|nofa)\b/.test(ct) && !w.some(function (x) { return nameLike(x, nm, true) || /^(?:hey|n[aeou]+[vwfr]?[aeor]*h?)$/.test(x); });
+    // ("he had a bath too", 27 December 2026: "he" with something he did is no greeting)
+    return w.length >= 3 && (HE_DID.test(ct) || !/^(?:hey|hay|hi|hello|ok|okay|eh|ay|he|a)$/.test(w[0])) && !/\b(?:hang ?over|no ?v(?:a|ah|o|er)|nuv(?:a|ah)|nofa)\b/.test(ct) && !w.some(function (x) { return nameLike(x, nm, true) || /^(?:hey|n[aeou]+[vwfr]?[aeor]*h?)$/.test(x); });
   }
   // Is this her being called, however it was written down?
   function called(t) { t = words(t); return afterWake(t) !== null || SOUNDS_LIKE.test(t) || EAR_TOO.test(t); }
@@ -695,8 +716,9 @@
   // The last second or two of audio goes to the cloud speech service. done(it was her name, what it heard; null if it couldn't say)
   // For her own ear it writes down what it hears without being told to listen for her name: told that, it hears it in all sorts of talk.
   function confirmWake(done, secs, clip) {
-    var own = earOn();
-    fetch('/api/voice/transcribe?rate=' + sampleRate + (own ? '&plain=1' : ''), { method: 'POST', body: (clip || clipPcm(secs || 2.4)).pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
+    var own = earOn(); clip = clip || clipPcm(secs || 2.4);
+    var talk, wait = null; if (!own) honest(clip, function (t) { talk = t; if (wait) wait(); }); // (at the same time: she isn't kept waiting for it)
+    fetch('/api/voice/transcribe?rate=' + sampleRate + (own ? '&plain=1' : ''), { method: 'POST', body: clip.pcm.buffer }).then(function (r) { return r.json(); }).then(function (j) {
       if (!j.ok) return done(false, null);
       var ct = words(j.text);
       // The offline ear already heard greeting + name; the cloud only has to agree it sounded like it. Speech-to-text
@@ -704,6 +726,7 @@
       var ok = afterWake(ct) !== null || (own ? LIKE_FIRST.test(ct) : SOUNDS_LIKE.test(ct) || EAR_TOO.test(ct));
       st.wakeInfo = 'Cloud heard "' + ct + '" → ' + (ok ? 'woke' : 'ignored');
       if (cb.onState) try { cb.onState(status()); } catch (e) {}
+      if (ok && !own && ct) { wait = function () { done(!talk, talk || ct); }; if (talk !== undefined) wait(); return; }
       done(ok, ct);
     }, function () { done(false, null); });
   }

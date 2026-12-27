@@ -479,8 +479,8 @@ const toHsb = (hex) => { const c = hexToRgb(hex), max = Math.max(c.r, c.g, c.b),
   const h = !d ? 0 : max === c.r ? ((c.g - c.b) / d + 6) % 6 : max === c.g ? (c.b - c.r) / d + 2 : (c.r - c.g) / d + 4;
   return { hue: Math.round(h * 60) % 360, saturation: max ? Math.round(d / max * 100) : 0, brightness: Math.round(max / 2.55) }; };
 // One of Nanoleaf's own movements, written the way it wants it.
-function moving(d, o) {
-  const m = o.move, opts = [['transTime', o.trans || 40]];
+function moving(d, o, k) {
+  const m = o.move, opts = [['transTime', Math.max(5, Math.min(600, Math.round((o.trans || 40) / (k || 1))))]];
   if (m !== 'wheel') opts.push(['delayTime', o.wait || 0]);
   if (m !== 'random' && m !== 'highlight') opts.push(['loop', true]);
   if (m === 'flow' || m === 'wheel') opts.push(['linDirection', 'right']);
@@ -491,15 +491,20 @@ function moving(d, o) {
 
 // The painted calm ones, so many times slower than they were painted.
 const EASY = { fireflies: 2, lava: 2, days: 2 }, slower = (f, k) => (k ? f.map((l) => l.map(([c, t]) => [c, t * k])) : f);
-const framesOf = (d, all) => slower(filmOf(d, all), EASY[d.key]);
+const framesOf = (d, all, k) => quicker(slower(filmOf(d, all), EASY[d.key]), k);
+// k times as fast (core/tempo.js). Counted from the start of the round, so the panels stay in step; one that comes too soon after the one before is left out.
+function quicker(film, k) {
+  if (!film || !k || k === 1) return film;
+  return film.map((l) => { let sum = 0, at = 0; const out = []; for (const [c, t] of l) { sum += t; const n = Math.max(1, Math.round(sum / k)); if (n > at) { out.push([c, n - at]); at = n; } } return out; });
+}
 const filmOf = (d, all) => (d.mine ? effects.frames(d.mine, all) : d.key === 'wreaths' ? all.map((p) => wreaths.frames(p)) : all.map((p) => PAINTED[d.key].paint(p, all)));
 // The ways to put a design on a Nanoleaf, best first: [name, what to send]. Models and firmwares differ in what they take, and one with 50 saved
 // effects answers a bare "400" to every new one, so: saved, then only shown (nothing is stored), and the hub painting it live ('live', core/nanostream.js).
-// Last, Nanoleaf's own movement in the same colours. from: which step of it to begin with, in tenths of a second.
-function writes(id, positions, orientation, from) {
+// Last, Nanoleaf's own movement in the same colours. from: which step of it to begin with, in tenths of a second. k: how many times as fast.
+function writes(id, positions, orientation, from, k) {
   const d = byId(id), all = places(positions, orientation), out = [];
   if (!d || !all.length) return [];
-  let f = framesOf(d, all); if (f && from) f = f.map((x) => since(x, from));
+  let f = framesOf(d, all, k); if (f && from) f = f.map((x) => since(x, from));
   const both = (what, w) => {
     const plain = Object.assign({}, w, { version: '1.0' }); delete plain.hasOverlay;
     // (someone's own effect stays on the hub: nothing with a made-up name is left behind in the Nanoleaf app)
@@ -510,7 +515,7 @@ function writes(id, positions, orientation, from) {
     both('design', { version: '2.0', animName: d.id, animType: 'custom', colorType: 'HSB', animData: [all.length].concat(...all.map((p, i) => [p.id, f[i].length].concat(...f[i].map(([c, t]) => [c[0], c[1], c[2], 0, t])))).join(' '), loop: true, palette: [], hasOverlay: false });
     out.push(['live', { command: 'display', animType: 'extControl', extControlVersion: 'v2' }]);
   }
-  both('movement', moving(d, (d.mine ? { move: MINE[d.mine.move], trans: Math.max(5, Math.round(66 - d.mine.speed * 6)) } : { move: (PAINTED[d.key] || { move: 'highlight' }).move })));
+  both('movement', moving(d, (d.mine ? { move: MINE[d.mine.move], trans: Math.max(5, Math.round(66 - d.mine.speed * 6)) } : { move: (PAINTED[d.key] || { move: 'highlight' }).move }), k));
   return out;
 }
 // The same round, begun so many tenths of a second further on.
@@ -522,8 +527,8 @@ function since(frames, from) {
   return [[c, n - t]].concat(frames.slice(i + 1), frames.slice(0, i), [[mix(was, c, t / n), t]]);
 }
 // The same design for painting live: every panel's frames.
-function live(id, positions, orientation) {
-  const d = byId(id), all = places(positions, orientation), f = d && all.length ? framesOf(d, all) : null;
+function live(id, positions, orientation, k) {
+  const d = byId(id), all = places(positions, orientation), f = d && all.length ? framesOf(d, all, k) : null;
   return f ? all.map((p, i) => ({ id: p.id, frames: f[i] })) : null;
 }
 
@@ -566,4 +571,4 @@ const canvas = (all) => (all.length ? draw(all, () => [18, 18, 30]) : null);
 const moveKey = (uuid) => Object.keys(MOVES).find((k) => MOVES[k].id === String(uuid || '').toLowerCase()) || null;
 // Painted panel by panel, not made with a recipe?
 const painted = (d) => !d.mine;
-module.exports = { placed, painted, moveKey, moodOf, LIST, SHAPES, TRIANGLES, offered, layout, MOVES, byId, places, canvas, moveName, writes, since, live, picture, framesOf, colourAt, route };
+module.exports = { placed, painted, moveKey, moodOf, LIST, SHAPES, TRIANGLES, offered, layout, MOVES, byId, places, canvas, moveName, writes, since, live, quicker, picture, framesOf, colourAt, route };

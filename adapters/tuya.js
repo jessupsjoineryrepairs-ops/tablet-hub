@@ -6,7 +6,7 @@
 
 const crypto = require('crypto');
 const net = require('../core/net');
-const store = require('../core/store');
+const store = require('../core/store'), tempo = require('../core/tempo');
 const { hexToRgb, rgbToHsv, hsvToRgb, rgbToHex, clamp } = require('../core/color');
 
 const ACCOUNT_ID = 'tuya-account';
@@ -293,6 +293,7 @@ module.exports = {
   get minRefreshMs() { return anyOn ? 120000 : 300000; },
   lookMs: 45000, // the lights are on screen: then not older than this
   // Effects it fades through by itself. fxEvery: for a light that can't, the hub goes from colour to colour in small steps, this often.
+  speeds: (dev, value) => !!(dev.config && dev.config.fades) && !!lookOf(value),
   runs: (dev, value) => !!(dev.config && dev.config.fades) && !!lookOf(value), takesOver: true, fxEvery: 6000, hubEffect: (v) => v,
   help: 'Create a free project at iot.tuya.com (Cloud → Development → Create, "Smart Home"), copy its Access ID and Access Secret, then under Devices → Link App Account scan the QR code with the Smart Life app.',
   loginFields: [
@@ -341,6 +342,7 @@ module.exports = {
 
   async action(dev, action, value) {
     if (!dev.parentId) throw new Error('Choose a light');
+    if (action === 'tempo') { action = 'effect'; value = value.effect; } // the same scene, with its new speed
     const id = dev.config.deviceId;
     const r = last.get(id) || await call('GET', '/v1.0/devices/' + id + '/status');
     const now = statusMap(withSent(id, r)), sc = sceneSpec(now, specs.get(id)), playing = inScene(id, now), was = scenes()[id];
@@ -348,6 +350,7 @@ module.exports = {
     if (action === 'effect' || (action === 'brightness' && playing && sc)) { // (dimmed: the same scene, less bright)
       const v = action === 'effect' ? value : playing.value, look = sc && lookOf(v), bright = action === 'effect' ? (dev.state || {}).brightness || 100 : clamp(Math.round(Number(value)), 1, 100);
       if (!look) { const e = new Error('This light can\'t play that effect'); e.refused = true; throw e; }
+      look.pace = clamp(Math.round(look.pace * tempo.of(dev, v)), 3, 100);
       scenes()[id] = { value: v, bright };
       commands = [{ code: 'work_mode', value: 'scene' }, { code: sc.code, value: JSON.stringify(sceneFor(look, bright, sc)) }];
     } else { if (action === 'color') delete scenes()[id]; commands = commandsFor(withSent(id, r), action, value, specs.get(id)); }

@@ -8,7 +8,7 @@
 const crypto = require('crypto');
 const net = require('../core/net');
 const store = require('../core/store');
-const stripFx = require('./tapo-effects'), official = require('./tapo-official'), along = require('./tapo-along');
+const stripFx = require('./tapo-effects'), official = require('./tapo-official'), along = require('./tapo-along'), tempo = require('../core/tempo');
 const { hexToRgb, rgbToHsv, hsvToRgb, rgbToHex, clamp } = require('../core/color');
 
 const DISCOVERY_PORT = Number(process.env.HUB_TAPO_DISCOVERY_PORT || 20002);
@@ -238,6 +238,7 @@ module.exports = {
   effectPicture: (dev, id) => stripFx.picture(id),
   hubEffect: stripFx.hubEffect, // the hub's own effect to play when a strip refuses one of these
 
+  speeds: (dev, value) => !!(dev.info || {}).strip && (!!official.of(value) || (along.runs(dev, value) && !along.runOf(value).still)), // (core/tempo.js)
   runs: along.runs, paintsAlong: along.paints, // different colours along the strip, by itself or painted by the hub
   paints: true, // takes a colour with a brightness of its own (core/fx.js)
   async action(dev, action, value, ctx) {
@@ -262,17 +263,18 @@ module.exports = {
       await klapRequest(dev, cmd);
       return;
     }
+    if (action === 'tempo') { action = 'effect'; value = value.effect; } // the same one, sent with its new speed
     if (action !== 'brightness') clearTimeout(dev._fxCheck); // no looking again whether it plays the one before
     const turn = action === 'brightness' ? dev._turn : (dev._turn = (dev._turn || 0) + 1);
     // How bright it was set, put back after an effect that went up and down with it.
     const own = dev.config.paintBri, tidy = () => { dev._painting = false; if (own != null) { dev.config.paintBri = null; if (ctx) ctx.save(); } };
     if (action === 'effect') {
-      const key = official.of(value), run = along.runs(dev, value) ? along.runOf(value) : null;
+      const key = official.of(value), quick = tempo.of(dev, value), run = along.runs(dev, value) ? along.quicker(along.runOf(value), quick) : null;
       if (!dev.info.strip || !(key || run)) throw new Error('This light doesn\'t have that effect');
       const bright = own != null ? own : dev.state.brightness;
       if (!dev.state.on || own != null) await smart(dev, 'set_device_info', Object.assign({ device_on: true }, own != null ? { brightness: own } : {}));
       tidy();
-      const body = run ? along.payload(dev.config.along, run, bright) : official.payload(key, bright);
+      const body = run ? along.payload(dev.config.along, run, bright) : official.payload(key, bright, quick);
       try { await smart(dev, 'set_lighting_effect', body); } finally { dev.config.ran = run ? { value: String(value), is: JSON.stringify(body.display_colors) } : null; }
       dev._fxKey = key; dev._fxAt = Date.now(); dev._plain = false;
       // A strip can say yes and carry on as it was: look a moment later, and send it once more if so.
@@ -292,7 +294,7 @@ module.exports = {
           const i = await smart(dev, 'get_device_info'), le = i.lighting_effect || {};
           if (dev._turn !== turn || dev._fxKey !== key || !i.device_on || (le.enable && official.seen(le) === key)) return;
           console.warn('[tapo] ' + dev.name + ' is not playing ' + key + ' (it says: ' + (le.enable ? le.name || le.id : 'no effect') + '), sending it again');
-          await smart(dev, 'set_lighting_effect', official.payload(key, bright));
+          await smart(dev, 'set_lighting_effect', official.payload(key, bright, quick));
         } catch (e) { /* the next look at the strip says what it plays */ }
       }, 2500);
       if (dev._fxCheck && dev._fxCheck.unref) dev._fxCheck.unref();

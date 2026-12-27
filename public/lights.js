@@ -147,7 +147,7 @@
   function fetchFilm(me, x, then) {
     me.line = (me.line || Promise.resolve()).then(function () {
       if ((L !== me && S.guest !== me) || x.films) return x.films && then();
-      return U.api('GET', '/api/effects/film?device=' + encodeURIComponent(me.tab.ids[0]) + '&id=' + encodeURIComponent(x.id)).then(function (r) { x.films = r.films; then(); }, function () { x.film = false; then(); });
+      return U.api('GET', '/api/effects/film?device=' + encodeURIComponent(me.tab.ids[0]) + '&id=' + encodeURIComponent(x.id)).then(function (r) { x.films = r.films; x.at = x.id === (dev(me.tab.ids[0]).state || {}).effect ? tempoOf() : 1; then(); }, function () { x.film = false; then(); });
     });
   }
   // The same moving pictures on another page (plan.js, and a light's effects in app.js): every canvas in the box with an effect's name on it (data-fx). r: what the hub said about this light's
@@ -167,8 +167,11 @@
     if (L.want && (s.effect === L.want.id || Date.now() - L.want.at > 9000)) L.want = null;
     return { id: L.want ? L.want.id : s.on ? s.effect : null, since: L.want && s.effect !== L.want.id ? 0 : s.since, on: L.want ? true : !!s.on, color: s.color || s.white || (s.on ? '#ffd2a0' : null), bri: s.brightness, online: d.online !== false };
   }
+  // The speed it was given on that light (core/tempo.js): the picture goes as fast.
+  function tempoOf() { var n = (dev(first()).state || {}).tempo; return n == null || Math.abs(n - 50) <= 3 || together() ? 1 : Math.pow(3, (n - 50) / 50); }
+  function quick(p, k) { if (k === 1 || p.still) return p; var n = p.round ? p.round / (Math.max(1, Math.round(p.round * 10 / k)) / 10) : k; return { at: function (t) { return p.at(t * n); }, lead: (p.lead || 0) / n }; }
   function drawLab() {
-    var c = current(), x = c.id && find(c.id), sig = JSON.stringify([c.id, c.on, !x && c.color, L.on, c.online, L.loved]);
+    var c = current(), x = c.id && find(c.id), sig = JSON.stringify([c.id, tempoOf(), c.on, !x && c.color, L.on, c.online, L.loved]);
     if (sig !== L.sig) { L.sig = sig; now(c, x); }
     if (!together() && (!L.play || !L.o)) return;
     var v = c.on ? 0.35 + 0.65 * (c.bri == null ? 100 : c.bri) / 100 : 0.12, range = L.box.querySelector('.lx-bri input'); if (range && c.on && !L.sliding && c.bri != null && Number(range.value) !== c.bri) { range.value = c.bri; range.style.setProperty('--p', c.bri + '%'); }
@@ -181,7 +184,7 @@
     var box = L.box, love = x && L.loved.indexOf(x.id) >= 0, many = L.tab.ids.length > 1 && !together(), look;
     [].forEach.call(box.querySelectorAll('.lx-card[data-v]'), function (b) { b.classList.toggle('sel', b.getAttribute('data-v') === c.id); });
     box.querySelector('.lx-pow').classList.toggle('on', c.on); box.querySelector('.lx-tag').textContent = !c.online ? 'Not answering' : c.on ? 'Playing now' : 'Off'; box.querySelector('.lx-tag').className = 'lx-tag' + (c.on && c.online ? ' on' : '');
-    if (L.o) { look = x || { still: E.rgb(c.color || '#1a1a28') }; L.play = G.player(look, L.o); if (x && x.film && !x.films) (function (me) { fetchFilm(me, x, function () { me.sig = null; }); })(L); }
+    if (L.o) { look = x || { still: E.rgb(c.color || '#1a1a28') }; if (x && x.films && x.at !== tempoOf()) x.films = null; L.play = x && x.films ? G.player(look, L.o) : quick(G.player(look, L.o), tempoOf()); if (x && x.film && !x.films) (function (me) { fetchFilm(me, x, function () { me.sig = null; }); })(L); }
     var heart = x ? '<button class="lx-love' + (love ? ' on' : '') + '" data-lx="love" aria-label="' + (love ? 'Not a favourite any more' : 'Make it a favourite') + '">' + ICON.heart + '</button>' : '';
     box.querySelector('.lx-mini').innerHTML = x ? '<b>' + esc(x.name) + '</b>' + heart + (x.like ? '<button class="lx-love" data-lx="edit" aria-label="' + (x.by === 'me' ? 'Change it' : 'Make my own version') + '">' + ICON.pen + '</button>' : '') : '';
     box.querySelector('.lx-now').innerHTML = '<div class="lx-name"><h3>' + esc(x ? x.name : together() ? (c.on ? 'Each plays its own' : 'All off') : c.on ? (c.id ? 'An effect from another app' : 'One plain colour') : 'Off') + '</h3>' + heart + '</div>' +
@@ -213,7 +216,7 @@
     if (a === 'on') { i = L.on.indexOf(v); var was = first(); if (i < 0) L.on.push(v); else L.on.splice(i, 1); L.want = null; L.sig = null; pref(together() ? 'onAll' : 'on', L.on); return L.tab.key === 'others' && first() !== was ? load() : undefined; } // (each brand has its own list)
     if (a === 'love') { x = find(current().id); if (!x) return; var me = L; return U.api('POST', '/api/effects/love', { id: x.id, on: L.loved.indexOf(x.id) < 0 }).then(function (r) { if (L !== me) return; me.loved = r.loved; grid(); }, function (e) { U.toast(e.message, true); }); }
     if (a === 'new') return HubLights.make({ device: L.tab.kind === 'panels' ? L.tab.ids[0] : null, kind: L.tab.kind, on: L.tab.kind === 'strip' ? L.on : null, back: lab });
-    if (a === 'edit') { x = find(current().id); if (x) HubLights.make(x.by === 'me' ? { id: x.id, device: first(), on: L.on, back: lab } : { like: x.like, name: x.name, device: first(), on: L.on, back: lab }); }
+    if (a === 'edit') { x = find(current().id); if (x) HubLights.make(x.by === 'me' ? { id: x.id, device: first(), on: L.on, back: lab } : { like: x.like, name: x.name, device: first(), on: L.on, quick: tempoOf(), back: lab }); }
   });
   $('sheetBody').addEventListener('input', function (ev) {
     if (state.sheetMode !== 'lab' || !L || !ev.target.hasAttribute('data-lx-bri')) return;

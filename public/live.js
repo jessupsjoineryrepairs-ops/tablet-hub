@@ -12,7 +12,7 @@
     if (!isOn(d)) return null;
     if (d.adapter === 'twinkly' && !s.color && !/^(fx|my):/.test(s.effect || '')) return { twinkle: pal.length ? pal : [[255, 214, 150], [255, 236, 200]] }; // (one of its built-in effects, whose colours it doesn't tell: warm white)
     if (!s.effect) return { still: s.color ? [E.rgb(s.color)] : pal.length ? pal : [E.rgb(s.white || '#ffd2a0')] };
-    var e = (s.effects || []).filter(function (x) { return x.id === s.effect; })[0] || {}, key = JSON.stringify([s.effect, s.along, s.palette, e.colors, e.move]), f = films[d.id];
+    var e = (s.effects || []).filter(function (x) { return x.id === s.effect; })[0] || {}, key = JSON.stringify([s.effect, s.tempo, s.along, s.palette, e.colors, e.move]), f = films[d.id];
     if (!f || f.key !== key || f.old || (!f.film && Date.now() - f.at > 10000)) {
       f = films[d.id] = { key: key, at: Date.now(), film: f && f.key === key ? f.film : null };
       U.api('GET', '/api/devices/' + encodeURIComponent(d.id) + '/film').then(function (r) { f.film = r.film && ready(r.film); f.at = Date.now(); if (r.film && films[d.id] === f) tick(); }, function () { f.at = Date.now(); });

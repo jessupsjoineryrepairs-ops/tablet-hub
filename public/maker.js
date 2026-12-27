@@ -85,17 +85,25 @@
       M.lamp = kind === 'strip' && !!d && !isStrip(d) && !(d.info || {}).strip;
       M.one = kind === 'strip' && !!d && (d.state || {}).along === 'none'; // it shows one colour at a time
       M.can = kind === 'strip' && o.on && o.on.length ? o.on.slice() : M.first ? [M.first] : [];
-      if (o.device || (o.on && o.on.length)) M.on = M.can.filter(function (x) { return dev(x).online; });
+      M.on = M.can.filter(function (x) { return dev(x).online; }); // what the picture shows is what the light plays, from the first moment
+      if (M.first && !M.on.length) U.toast(dev(M.first).name + ' isn\'t answering, so it only shows on this screen.', true);
       return kind === 'panels' ? panels(M.first) : null;
     }).then(function () {
       if (!M) return;
       if (M.kind === 'panels' && !M.board) { set(null); if (home) S.lab(); return U.toast('The Nanoleaf isn\'t answering right now, so its panels can\'t be drawn. Try again in a moment.', true); }
       if (!moves().some(function (m) { return m.id === M.e.move; })) { if (M.tab === 'ideas') { mix(); M.ideas.sort(function (a, b) { return dull(a) - dull(b); }); take(M.ideas[0]); } else M.e.move = moves().filter(function (m) { return m.id !== 'paint'; })[0].id; }
+      if (o.quick && o.quick !== 1 && !M.id) M.e.speed = asQuick(eff(), o.quick);
       M.was = M.now = kept();
       state.sheetMode = 'maker'; S.open('mk-sheet' + (M.asking ? ' asking' : ''));
       draw(); S.run();
       if (o.check && M.first) { M.on = [M.first]; M.check = { id: M.first, way: null }; paint(); } else if (M.on.length) show();
     }).catch(function (e) { set(null); U.toast(e.message, true); if (home) S.lab(); });
+  }
+  // Its speed was changed on the light: the step of the Speed slider here that comes closest.
+  function asQuick(e, k) {
+    var long = function (s) { var x = Object.assign({}, e, { speed: s }), r = M.board ? G.player({ like: x }, { places: M.places }).round : (E.along(x) || {}).step || E.single(x).every; return r || 1; }, want = long(e.speed) / k, best = e.speed, s;
+    for (s = E.SLOWEST; s <= 10; s++) if (Math.abs(Math.log(long(s) / want)) < Math.abs(Math.log(long(best) / want))) best = s;
+    return best;
   }
   // The panels of one Nanoleaf, to draw it on.
   function panels(id) { var me = M; return U.api('GET', '/api/effects?device=' + encodeURIComponent(id || '')).then(function (r) { me.board = r.svg ? G.board(r.svg) : null; me.places = r.places || []; me.layout = r.layout; }); }
@@ -241,12 +249,13 @@
   }
   function drawMaker() {
     if (M.phone !== phone()) { M.phone = !M.phone; return draw(); } // turned, or made wider
-    var now = M.check && M.check.way ? RGB : seen(), key = JSON.stringify(now);
+    stay();
+    var now = M.check && M.check.way ? RGB : seen(), key = JSON.stringify(now) + oneNow(now);
     if (M.key !== key) {
-      var was = M.player, p = M.player = G.player({ like: now }, { places: M.board ? M.places : null }), c = clock(); M.key = key; if (!M.from0) M.from0 = c;
+      var was = M.player, p = M.player = G.player({ like: now }, { places: M.board ? M.places : null, one: oneNow(now) }), c = clock(); M.key = key; if (!M.from0) M.from0 = c;
       if (was && was.round && p.round && was.round !== p.round) M.from0 = c - (c - M.from0) % was.round / was.round * p.round; // faster or slower: from the same step (core/nanostream.js does the same)
     }
-    if (M.wall && M.wall.key === key) { M.from0 = M.wall.since; M.wall = null; } // when the panels on the wall began with this one
+    if (M.wall && key.indexOf(M.wall.key) === 0) { M.from0 = M.wall.since; M.wall = null; } // when the panels on the wall began with this one
     S.drawBig(M.stage, M, M.player.at(Math.max(0, clock() - M.from0 - (M.player.lead || 0))), { tap: now.move === 'paint' });
   }
 
@@ -324,6 +333,19 @@
     var ms = (M.at || 0) + PACE[M.kind] - Date.now(); if (ms <= 0) return push();
     M.t = setTimeout(push, ms);
   }
+  // The strip shown on has one colour at a time: then so does the picture. (Painted by hand: the picture is what is painted on.)
+  function oneNow(e) { var d = dev(M.on[0] || M.first), way = (d.state || {}).along; return M.kind === 'strip' && e.move !== 'paint' && !(M.check && M.check.way) && (M.lamp || (!!d.id && (!isStrip(d) || !way || way === 'none'))); }
+  // Something else came on that light while it is being worked on (a schedule, another screen), or it dropped out: it gets this one again. Not when it was
+  // switched off, or when nobody has touched anything here for a few minutes: then nobody is looking at it. And the hub hears that this is still open.
+  function stay() {
+    var t = Date.now(), me = M; if (t - (me.stayed || 0) < 1000) return; me.stayed = t;
+    if (me.busy || me.t || me.check || me.asking || !me.sent || !me.on.length) return;
+    if (t - (me.kept || me.at) > 120000) { me.kept = t; U.api('POST', '/api/effects/try', { keep: true }).catch(function () {}); }
+    var lost = me.on.map(dev).filter(function (d) { var s = d.state || {}; return d.id && d.online && s.on && s.effect !== 'my:try'; }).length;
+    if (!lost) { me.lost = 0; return; }
+    if (t - (me.touched || me.at) > 180000) return;
+    me.lost = (me.lost || 0) + 1; if (me.lost > 1) { me.lost = -4; push(); } // (two looks in a row, and then not again for a few seconds)
+  }
   function hush(me) { clearTimeout(me.t); me.t = 0; }
   function blank(e) { return e.move === 'paint' && ![e.panels].concat(e.shots || []).some(function (x) { return Object.keys(x || {}).length; }); }
   function push() {
@@ -331,10 +353,12 @@
     if (me.busy) { me.again = true; return; }
     var now = seen(), sent = JSON.stringify(now), dark = blank(now); if (dark) { now = copy(now); (M.kind === 'panels' ? M.places.map(function (p) { return p.id; }) : [0]).slice(0, 1).forEach(function (k) { now.panels[k] = '#000000'; }); } // nothing on it yet: all dark on the wall too
     me.busy = true; me.sent = true; me.at = Date.now();
-    U.api('POST', '/api/effects/try', { effect: now, deviceIds: me.on }).then(function (r) { if (r.since) me.wall = { key: sent, since: r.since / 1000 }; return r.failed && r.failed.length ? r.failed.join('. ') : ''; }, function (e) { return dark ? '' : e.message; }).then(function (said) {
+    U.api('POST', '/api/effects/try', { effect: now, deviceIds: me.on }).then(function (r) { if (r.since || r.began) me.wall = { key: sent, since: (r.since || r.began) / 1000 }; return r.failed && r.failed.length ? r.failed.join('. ') : ''; }, function (e) { return dark ? '' : e.message; }).then(function (said) {
       me.busy = false;
       if (M !== me) { if (!me.saved) U.api('POST', '/api/effects/try', {}).catch(function () {}); return; } // closed meanwhile
-      if (said && said !== me.told) U.toast(said, true); me.told = said;
+      me.fails = said ? (me.fails || 0) + 1 : 0; // (once is nothing: it is asked again before anybody is told)
+      if (said && me.fails > 1 && said !== me.told) U.toast(said, true); if (!said || me.fails > 1) me.told = said;
+      if (said && me.fails < 5 && !me.again && !me.t) me.t = setTimeout(push, me.fails * 700);
       if (me.again) { me.again = false; show(); }
     });
   }
@@ -396,12 +420,12 @@
   };
   $('sheetBody').addEventListener('click', function (ev) {
     var b = M && M.box && ev.target.closest('[data-mk]'), a = b && b.getAttribute('data-mk'); if (!b || !ACT[a]) return;
-    M.noted = 0; if (M.ask && !/^(save|saveold|savenew|nosave)$/.test(a)) M.ask = false;
+    M.noted = 0; M.touched = Date.now(); if (M.ask && !/^(save|saveold|savenew|nosave)$/.test(a)) M.ask = false;
     ACT[a](b.getAttribute('data-v'), b);
   });
   $('sheetBody').addEventListener('input', function (ev) {
     if (!M || !M.box) return;
-    var t = ev.target, v = Number(t.value), to = { mkSpeed: 'speed', mkSize: 'size', mkGlow: 'glow', mkMuch: 'topMuch' }[t.id];
+    M.touched = Date.now(); var t = ev.target, v = Number(t.value), to = { mkSpeed: 'speed', mkSize: 'size', mkGlow: 'glow', mkMuch: 'topMuch' }[t.id];
     if (to) { M.e[to] = v; t.style.setProperty('--p', (v - t.min) / (t.max - t.min) * 100 + '%'); note(); show(); }
     if (t.id === 'mkBri') { M.e.bright[M.sel] = v; t.style.setProperty('--p', (v - 5) / 95 * 100 + '%'); M.box.querySelector('.bri span').textContent = v + '%'; note(); show(); }
     if (t.id === 'mkName') M.e.name = t.value;

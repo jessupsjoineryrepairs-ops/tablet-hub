@@ -686,6 +686,7 @@
       if (has(d, 'brightness')) {
         h += '<h3>Brightness</h3><input type="range" min="1" max="100" value="' + (s.brightness || 50) + '" style="--p:' + (s.brightness || 50) + '%" data-range="brightness"><div class="range-val">' + (s.brightness || 50) + '%</div>';
       }
+      if (d.kind === 'light' && s.tempo != null && isOn(d)) h += '<h3>Speed of the effect</h3><input type="range" min="1" max="100" value="' + s.tempo + '" style="--p:' + s.tempo + '%" data-range="tempo"><div class="range-val">' + tempoWord(s.tempo) + '</div>';
       if (has(d, 'color')) {
         h += colourHtml(s);
       }
@@ -947,7 +948,7 @@
   }
   // A finger that lands on a dimmer while scrolling or swiping past must not switch the light on: nothing is sent until it slides along it.
   (function () {
-    var g = null, mine = function (t) { return t && t.tagName === 'INPUT' && t.type === 'range' && ['data-dim', 'data-dim-all', 'data-lq-dim'].some(function (a) { return t.hasAttribute(a); }); };
+    var g = null, mine = function (t) { return t && t.tagName === 'INPUT' && t.type === 'range' && ['data-dim', 'data-dim-all', 'data-lq-dim', 'data-lq-tempo'].some(function (a) { return t.hasAttribute(a); }); };
     var put = function (t, v) { t.value = v; t.style.setProperty('--p', v + '%'); };
     document.addEventListener('pointerdown', function (e) { g = e.pointerType === 'touch' && mine(e.target) ? { t: e.target, x: e.clientX, y: e.clientY, was: e.target.value, want: null, ok: false } : null; }, true);
     document.addEventListener('pointermove', function (e) {
@@ -986,7 +987,7 @@
   function dimDone() { state.dimming = false; queueRender(); }
   $('sheetBody').addEventListener('input', function (e) {
     var t = e.target;
-    if (t.style && t.getAttribute && t.getAttribute('data-range')) { t.style.setProperty('--p', t.value + '%'); var rv = t.nextElementSibling; if (rv && rv.className === 'range-val') rv.textContent = t.value + '%'; }
+    if (t.style && t.getAttribute && t.getAttribute('data-range')) { t.style.setProperty('--p', t.value + '%'); var rv = t.nextElementSibling; if (rv && rv.className === 'range-val') rv.textContent = t.getAttribute('data-range') === 'tempo' ? tempoWord(Number(t.value)) : t.value + '%'; }
     if (t.getAttribute && t.getAttribute('data-range')) slideSend(state.openId, t.getAttribute('data-range'), Number(t.value));
   });
   $('sheetBody').addEventListener('change', function (e) {
@@ -1996,18 +1997,8 @@
     }).catch(function () {});
   }
   // The round buttons at the top. The wall tablet has only Settings and Volume: there you say "Hey Nova". Other screens don't listen, so they keep Talk.
-  // With nothing playing they fill the row from the middle of the temperature's two digits to the edge; the bar with the music needs that room (playing.js).
-  function topButtons() {
-    var box = document.querySelector('.top-actions'), t = document.querySelector('#weatherCard .w-temp'), n = isWall() ? 2 : 3, x = null;
-    $('chatBtn').classList.toggle('hidden', isWall());
-    if (t && t.firstChild && t.firstChild.nodeType === 3 && window.innerWidth > 900 && state.page === 'home') {
-      var r = document.createRange(), l = t.firstChild.length; r.setStart(t.firstChild, l === 2 ? 1 : 0); r.setEnd(t.firstChild, l); var q = r.getBoundingClientRect(); if (q.width) x = l === 2 ? q.left : q.left + q.width / 2;
-    }
-    var right = window.innerWidth - 16, w = x === null ? 126 : Math.max(100, Math.min(190, (right - x - 10 * (n - 1)) / n));
-    box.style.setProperty('--btn', Math.round(w) + 'px');
-  }
-  window.addEventListener('resize', topButtons);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(topButtons); // (another letter, another width)
+  // Only their pictures, as wide as they are high ("about a quarter of the size", 27 December 2026).
+  function topButtons() { $('chatBtn').classList.toggle('hidden', isWall()); }
   function voiceStatusHtml() {
     var st = voiceStatus, m = (state.voice && state.voice.model) || {};
     var line = !isWall() ? 'This screen doesn\'t listen (only the wall tablet does). Use the microphone button instead.'
@@ -2211,6 +2202,9 @@
       if (drawn) { lqFit(); if (window.HubLive) HubLive.mount($('lightsBody')); }
     }
   }
+  // How fast its effect goes: the middle is as it was made (core/tempo.js). Without one playing, or one with no speed of its own, it waits.
+  function tempoWord(n) { return Math.abs(n - 50) <= 3 ? 'Normal' : Math.pow(3, (n - 50) / 50).toFixed(1) + '×'; }
+  function lqTempo(d) { var n = (d.state || {}).tempo, no = n == null || !isOn(d); return '<div class="cp-tempo' + (no ? ' none' : '') + '"><small>Speed</small>' + dimHtml('data-lq-tempo="' + esc(d.id) + '" aria-label="Speed"', no ? 50 : n, no ? '–' : tempoWord(n), no) + '</div>'; }
   // However many lights there are, they fill the panel from top to bottom.
   function lqFit() {
     var b = $('lightsBody'), rows = b.querySelectorAll('.lq-row'); b.style.setProperty('--k', 1);
@@ -2232,10 +2226,10 @@
   function colourOpen(id) {
     var d = state.devices[id], p = $('cPop'), r = document.querySelector('.lights-card').getBoundingClientRect(); if (!d) return;
     var s = d.state || {}, hs = hexHS(s.color || '#ffb347'), k = knobPos(hs.h, hs.s), can = !!(s.effects && s.effects.length);
-    cw.id = id; p.className = 'wpop cpop' + (can ? ' look' : ''); document.body.classList.toggle('fx-open', can && window.innerWidth > 900); // (then nothing behind it is drawn)
+    cw.tempo = null; cw.id = id; p.className = 'wpop cpop' + (can ? ' look' : ''); document.body.classList.toggle('fx-open', can && window.innerWidth > 900); // (then nothing behind it is drawn)
     var quick = function (n) { return '<div class="swatches quick">' + COLORS.slice(0, n).map(function (c) { return '<button data-cquick="' + c + '" style="background:' + c + ';--c:' + c + '" aria-label="' + c + '"></button>'; }).join('') + '</div>'; };
     p.innerHTML = '<div class="lq-top">' + (can ? '<button class="cp-x" data-cclose aria-label="Close">✕</button>' : '') + '<b>' + esc(d.name) + '</b></div><div class="cp-main"><div class="cp-col"><div class="cwheel" data-wheel><div class="cknob" style="left:' + k[0] + '%;top:' + k[1] + '%;background:' + hsHex(hs.h, hs.s) + '"></div></div>' +
-      (can ? quick() + (has(d, 'onoff') ? lqOnOff(id, [d]) : '') + lqDim(id, [d]) : '') + '</div>' + (can ? '<div class="cp-fx"></div>' : '') + '</div>';
+      (can ? quick() + (has(d, 'onoff') ? lqOnOff(id, [d]) : '') + '<div class="cp-bright"><small>Brightness</small>' + lqDim(id, [d]) + '</div>' + lqTempo(d) : '') + '</div>' + (can ? '<div class="cp-fx"></div>' : '') + '</div>';
     if (can && window.innerWidth > 900) { p.style.left = p.style.top = ''; } // it fills the screen (style.css)
     else { var room = r.left - 24, left = room > p.offsetWidth ? r.left - p.offsetWidth - 16 : (window.innerWidth - p.offsetWidth) / 2; if (can) colourFx(); p.style.left = Math.round(left) + 'px'; p.style.top = Math.round((window.innerHeight - p.offsetHeight) / 2) + 'px'; }
     if (can) { colourFx(); var on = p.querySelector('.fx-grid .sel'); if (on) p.querySelector('.fx-all').scrollTop = Math.max(0, on.offsetTop - 120); }
@@ -2245,6 +2239,7 @@
   function colourTick() { // the tick follows what the light says
     var d = cw.id && state.devices[cw.id]; if (!d) return;
     [].forEach.call($('cPop').querySelectorAll('[data-act="effect"]'), function (b) { b.classList.toggle('sel', b.getAttribute('data-val') === (d.state || {}).effect); });
+    var sp = $('cPop').querySelector('.cp-tempo'), h = sp && !lq.held && !(slideBusy[d.id + '|tempo']) && lqTempo(d); if (h && h !== cw.tempo) { cw.tempo = h; sp.outerHTML = h; }
     var on = $('cPop').querySelector('[data-lq-on]'), off = $('cPop').querySelector('[data-lq-off]'); if (on) { on.classList.toggle('sel', isOn(d)); off.classList.toggle('sel', !isOn(d)); }
   }
   function colourClose() { cw.id = null; cw.on = false; $('cPop').className = 'wpop cpop hidden'; document.body.classList.remove('fx-open'); }
@@ -2290,14 +2285,16 @@
     box.addEventListener('pointerdown', function () { lq.held = true; lqSoon(); });
     document.addEventListener('pointerup', function () { setTimeout(free, 0); }); document.addEventListener('pointercancel', free);
     box.addEventListener('input', function (e) {
-      var k = e.target.getAttribute('data-lq-dim'), v = Number(e.target.value); if (!k) return;
+      var k = e.target.getAttribute('data-lq-dim'), v = Number(e.target.value), sp = e.target.getAttribute('data-lq-tempo');
+      if (sp) { lqSoon(); cw.tempo = null; e.target.style.setProperty('--p', v + '%'); e.target.nextElementSibling.textContent = tempoWord(v); if ((state.devices[sp] || {}).adapter !== 'tuya') slideSend(sp, 'tempo', v); return; }
+      if (!k) return;
       lqSoon();
       var can = dimmables(lqDevs(k)), on = can.filter(isOn), paint = function (x) { x.value = v; x.style.setProperty('--p', v + '%'); x.nextElementSibling.textContent = v + '%'; };
       paint(e.target);
       if (!lq.lit || lq.lit.k !== k) lq.lit = { k: k, ids: (on.length ? on : can).map(function (d) { return d.id; }) }; // the ones that are on; with all of them off, it brings them on
       lq.lit.ids.forEach(function (i) { slideSend(i, 'brightness', v); if (k === '*') { var x = box.querySelector('[data-lq-dim="' + i + '"]'); if (x) paint(x); } });
     });
-    box.addEventListener('change', function (e) { if (e.target.hasAttribute('data-lq-dim')) { lq.lit = null; lq.held = false; setTimeout(render, 400); } });
+    box.addEventListener('change', function (e) { var sp = e.target.getAttribute('data-lq-tempo'); if (sp) { lq.held = false; slideSend(sp, 'tempo', Number(e.target.value)); } if (e.target.hasAttribute('data-lq-dim')) { lq.lit = null; lq.held = false; setTimeout(render, 400); } });
     box.addEventListener('click', function (e) {
       if (e.target.closest('[data-lights-close]')) return closeLights(); // a tap on the page behind closes all of it
       if (cw.away && Date.now() - cw.away < 500 && !e.target.closest('[data-lq-colour],[data-lq-on],[data-lq-off]')) { cw.away = 0; return; }
@@ -5935,7 +5932,7 @@
     var when = st.syncedAt ? ago(st.syncedAt) : '', old = st.syncedAt && Date.now() - st.syncedAt > 5 * 60000;
     if (b.needs) return '<div class="error">The hub has to log in to eero again: Settings → Devices.</div>';
     if (b.error || old) return '<div class="error">The hub can\'t read eero right now' + (b.error ? ' (' + esc(b.error) + ')' : '') + '. What you see here is ' + (when ? 'from ' + esc(when) : 'old') + '.</div>';
-    return (st.trouble ? '<div class="error">eero: ' + esc(st.trouble) + '</div>' : '') + (when ? '<div class="sub">Read from eero ' + esc(when) + '</div>' : '<div class="sub">Reading eero…</div>');
+    return (st.hubIn ? '<div class="error">' + esc(st.hubIn) + '</div>' : '') + (st.trouble ? '<div class="error">eero: ' + esc(st.trouble) + '</div>' : '') + (when ? '<div class="sub">Read from eero ' + esc(when) + '</div>' : '<div class="sub">Reading eero…</div>');
   }
   function internetTabHtml() {
     var h = '<h3>Kids\' internet</h3>' + eeroReadHtml(), nb = (((state.devices['eero-account'] || {}).state || {}).clients || []).filter(isBlocked).length;

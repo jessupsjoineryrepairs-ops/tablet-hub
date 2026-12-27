@@ -5,7 +5,7 @@
 const EventEmitter = require('events');
 const store = require('./store');
 const palette = require('./palette');
-const myfx = require('./myfx'), by = require('./bywhom');
+const myfx = require('./myfx'), by = require('./bywhom'), tempo = require('./tempo');
 const OWN_MS = Number(process.env.HUB_OWN_LOOK_MS) || 15000; // for so long after the hub told a light something, what it says may still be on its way
 
 const KIND_ORDER = ['light', 'plug', 'climate', 'fan', 'tv', 'speaker', 'camera', 'security', 'internet', 'bridge', 'unknown'];
@@ -200,6 +200,7 @@ class Registry extends EventEmitter {
       const cur = this.fx.current(dev.id);
       if (cur) state.effect = cur; else if (adapter.since) state.since = adapter.since(dev);
     }
+    if (dev.kind === 'light' && state && state.on !== false && tempo.can(dev, state.effect, adapter, this.fx)) state = Object.assign({}, state, { tempo: tempo.at(dev, state.effect) });
     if (dev.kind === 'light' && state && (state.effect || state.palette || dev.adapter === 'twinkly')) state = Object.assign({}, state, { palette: palette.of(dev, state, this.tree) });
     return {
       id: dev.id, adapter: dev.adapter, brand: adapter.label || dev.adapter, kind: dev.kind, ip: dev.ip,
@@ -208,6 +209,19 @@ class Registry extends EventEmitter {
       changed: dev.kind === 'light' && dev.config && dev.config.lookLog || undefined,
       error: dev.error, info: dev.info, lastSeen: dev.lastSeen, help: adapter.help || null, fields: adapter.fields || null,
     };
+  }
+
+  // How fast the effect it plays goes (core/tempo.js).
+  async _tempo(dev, value) {
+    const adapter = this.adapters[dev.adapter] || {}, playing = this.fx && this.fx.current(dev.id), effect = playing || (dev.state || {}).effect;
+    if (!tempo.can(dev, effect, adapter, this.fx)) throw new Error('Nothing with a speed is playing on ' + dev.name);
+    const old = tempo.at(dev, effect), was = tempo.of(dev, effect), now = tempo.put(dev, effect, value);
+    if (now !== old) {
+      if (playing) this.fx.retime(dev.id);
+      else try { await adapter.action(dev, 'tempo', { effect, was }, this.ctx(dev)); dev.online = true; dev.error = null; } catch (e) { tempo.put(dev, effect, old); this.emit('change', dev); throw new Error(friendlyError(e)); }
+    }
+    this._persist(dev); this.emit('change', dev);
+    return { ok: true, tempo: now };
   }
 
   // What a light shows, and that in a word or two: [id, name]; null when it isn't known.
@@ -344,6 +358,7 @@ class Registry extends EventEmitter {
     else if (action === 'room') { dev.room = String(value || '').slice(0, 40); }
     else if (action === 'icon') { dev.icon = /^[a-z]{1,10}$/.test(String(value || '')) ? String(value) : ''; } // a name from public/art.js; empty = chosen by the hub
     else if (action === 'hide') { dev.hidden = !!value; }
+    else if (action === 'tempo') return this._tempo(dev, value);
     else if (action === 'forget') {
       this.devices.delete(id);
       delete store.load().devices[id];

@@ -73,10 +73,12 @@ async function putBack(registry, id) {
     return registry.action(id, 'color', w.color || '#ffc58f');
   });
 }
+// The screen it is built on is still there; ten minutes without a word from it, and everything goes back to how it was.
+function tryKeep(registry) { if (!trying) return; clearTimeout(idle); idle = setTimeout(() => tryEnd(registry).catch(() => {}), 10 * 60000); if (idle.unref) idle.unref(); }
 // b: the effect as it is now, ids: the lights to show it on (any others go back to how they were).
 const tryOn = (registry, b, ids) => inTurn(async () => {
   const e = setTry(b), failed = [], on = (Array.isArray(ids) ? ids : []).map(String).filter((id) => { const d = registry.get(id); return d && d.kind === 'light' && (d.caps || []).includes('color') && fits(e, registry.adapters[d.adapter], d); });
-  clearTimeout(idle); idle = setTimeout(() => tryEnd(registry).catch(() => {}), 10 * 60000); if (idle.unref) idle.unref(); // the screen it was built on may be gone
+  tryKeep(registry); let began;
   await Promise.all(Array.from(was.keys()).filter((id) => !on.includes(id)).map((id) => putBack(registry, id).catch(() => {})));
   await Promise.all(on.map(async (id) => {
     const d = registry.get(id), s = registry.publicView(d).state || {};
@@ -84,11 +86,11 @@ const tryOn = (registry, b, ids) => inTurn(async () => {
     if (!was.has(id)) was.set(id, { on: !!s.on, effect: s.effect || null, color: s.color || s.white || null });
     const a = registry.adapters[d.adapter];
     if (registry.fx && registry.fx.current(id) === TRY && !(a.runs && a.runs(d, TRY))) return registry.fx.nudge(id); // (looks it up at every colour)
-    try { await registry.action(id, 'effect', TRY); } catch (err) { failed.push(d.name + ': ' + err.message); }
+    try { await registry.action(id, 'effect', TRY); if (a.runs && a.runs(d, TRY)) began = Date.now(); } catch (err) { failed.push(d.name + ': ' + err.message); }
     told.set(id, toldNow(registry, id));
   }));
   const d = on.map((id) => registry.get(id)).find((x) => (registry.adapters[x.adapter] || {}).since);
-  return { ok: true, effect: e, failed, since: d ? registry.adapters[d.adapter].since(d) : undefined };
+  return { ok: true, effect: e, failed, since: d ? registry.adapters[d.adapter].since(d) : undefined, began }; // began: when a strip set off with it by itself
 });
 // Saved: those lights keep playing it. Not saved: they go back to how they were.
 const tryEnd = (registry, saved) => inTurn(async () => {
@@ -120,4 +122,4 @@ const kindOf = (adapter, dev) => (adapter && adapter.panels && adapter.panels(de
 // (one painted panel by panel is for the Nanoleaf with those panels, and one that moves round rings for one that has them)
 const fits = (e, adapter, dev) => e.for === kindOf(adapter, dev) && !((E.moveOf(e) || {}).on && dev._layout && E.moveOf(e).on !== dev._layout) && (e.move !== 'paint' || !dev._panels || dev._panels.list.some((p) => pictures(e).some((x) => x[p.panelId])));
 const LIST = (adapter, dev) => all().filter((e) => fits(e, adapter, dev)).map((e) => ({ id: e.id, name: e.name, by: 'me', move: move(e), colors: colours(e), pic: e.for === 'panels', along: !!(E.moveOf(e) || {}).along }));
-module.exports = { TRY, all, is, get, save, remove, setTry, tryOn, tryEnd, changed, gone, colours, move, kindOf, fits, LIST, clean };
+module.exports = { TRY, all, is, get, save, remove, setTry, tryOn, tryKeep, tryEnd, changed, gone, colours, move, kindOf, fits, LIST, clean };

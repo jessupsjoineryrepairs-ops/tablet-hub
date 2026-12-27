@@ -8,7 +8,7 @@
 //   none = it shows one colour at a time
 const official = require('./tapo-official');
 const { rgbToHsv, hsvToRgb } = require('../core/color');
-const E = require('../public/effects.js'), myfx = require('../core/myfx');
+const E = require('../public/effects.js'), myfx = require('../core/myfx'), tempo = require('../core/tempo');
 
 const WAYS = ['a', 'b', 'c'], LIGHTS = 16; // colours in a painted picture
 const hsv = (c) => { const x = rgbToHsv(c[0], c[1], c[2]); return [Math.round(x.h) % 360, Math.round(x.s * 100), Math.round(x.v * 100)]; };
@@ -37,13 +37,15 @@ function payload(way, run, b) {
   if (way === 'a') return Object.assign(official.payload('rainbow', b), common);
   return Object.assign({ custom: 1, id: 'a0b1c2d3e4f5061728394a5b6c7d8e9f', name: 'Running along', type: 'sequence', segments: count(seq.length), expansion_strategy: 1, duration: 50, repeat_times: 0 }, common);
 }
+// k times as fast.
+const quicker = (r, k) => (r && !r.still && k && k !== 1 ? Object.assign({}, r, { step: Math.max(100, Math.round(r.step / k)) }) : r);
 const wayOf = (dev) => (dev.info && dev.info.strip && WAYS.includes((dev.config || {}).along) ? dev.config.along : null);
 // Does the strip run this one itself?
 const runs = (dev, value) => { const w = wayOf(dev), r = w && runOf(value); return !!r && !r.shots && (w !== 'c' || !!r.still); };
 // Painted by the hub: the colours at so many seconds, or null. Pictures that come one after the other always are.
 // Not further than one light from one picture to the next, and each melts into the next for as long as that takes: else it jumps.
 const PAINT = 600, slowed = (r) => (r && !r.still && !r.shots ? Object.assign({}, r, { step: Math.max(r.step, PAINT * r.wide) }) : r);
-const runFor = (dev, value) => (wayOf(dev) === 'c' ? slowed(runOf(value)) : runOf(value)); // as this strip shows it
-const paints = (dev, value) => { const w = wayOf(dev), r = w && runFor(dev, value); return r && !r.still && (w === 'c' || r.shots) ? Object.assign((t) => E.strand(r, LIGHTS, t), { every: r.shots ? 200 : PAINT, fade: r.shots ? undefined : PAINT }) : null; };
+const runFor = (dev, value, k) => { const r = quicker(runOf(value), k); return wayOf(dev) === 'c' ? slowed(r) : r; }; // as this strip shows it
+const paints = (dev, value) => { const w = wayOf(dev), r = w && runFor(dev, value, tempo.of(dev, value)); return r && !r.still && (w === 'c' || r.shots) ? Object.assign((t) => E.strand(r, LIGHTS, t), { step: r.step, every: r.shots ? 200 : PAINT, fade: r.shots ? undefined : PAINT }) : null; };
 
-module.exports = { WAYS, LIGHTS, PAINT, runOf, runFor, payload, still, runs, paints };
+module.exports = { WAYS, LIGHTS, PAINT, runOf, runFor, quicker, payload, still, runs, paints };
