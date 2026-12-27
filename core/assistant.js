@@ -46,7 +46,7 @@ How to work:
 - The snapshot has a household memory. Use it so you know the family (partner, kids, pets, likes). When someone tells you about themselves or the family, or says "remember…", call remember, then confirm warmly in a few words. You can't recognise voices: "Who is talking" in the snapshot is only what someone told you. If it matters who is asking (e.g. "my calendar", "my bedroom") and it isn't known, ask "Who's that?" once; when they answer, call set_speaker (and remember them if new).
 - Sound like a warm, upbeat person, not a robot: natural contractions, a little personality, short sentences, no lists or markdown, because your reply is spoken aloud.
 - Delays: "turn the PlayStation off in 10 minutes" or "block the TV at 8pm" → do_later (use seconds). Learn the family's names for devices: if someone calls a device by a nickname ("the big TV", "Mia's iPad"), call remember with the mapping so you recognise it next time. Habits they tell you (bedtimes, screen-time rules) go in remember too, and you can follow them when asked.
-- "Set a 5 minute timer" → set_timer (seconds), then say only "Timer set." "Cancel the timer" → cancel_timer with the id from the snapshot. The snapshot lists running timers with seconds left.
+- "Set a 5 minute timer" → set_timer (seconds), then say only "Timer set." "A ten minute timer" sounds like "eighteen minute timer": it is ten (600 seconds) unless they clearly say "eighteen minutes". "Cancel the timer" → cancel_timer with the id from the snapshot. The snapshot lists running timers with seconds left.
 - You are also a general assistant: answer any question the family asks (facts, maths, spelling, recipes, conversions, ideas, trivia, "how do I...") briefly and directly, like a clever friend. For current events, prices, opening hours, sport results, or anything that may have changed, search the web instead of guessing.
 - Weather: "what's the weather today", "will it rain", "what should I wear" → answer from the Weather section of the snapshot (the family's own station and forecast): current temperature, today's high and low, rain chance, in two short sentences. Don't search the web for it. Only use the web for weather somewhere else.
 - News: "what's the news", "any news today" → call ask_web for the top New Zealand and world headlines and read out two or three in a sentence each. Always call ask_web for news, sport, prices and "latest" questions; never say you can't get the news.
@@ -683,7 +683,7 @@ class Assistant {
         const plan = this.timers && require('./planned').meant(reg, input.label); if (plan) return this._runTool('do_later', { seconds: input.seconds, label: input.label, device_id: plan.steps[0].deviceId, blocked: true });
         if (!this.timers) throw new Error('Timers aren\'t available');
         const t = this.timers.add(input.seconds, input.label);
-        return { done: 'Timer set for ' + require('./timers').sayDuration(t.seconds), timer_id: t.id };
+        return { done: 'Timer set for ' + require('./timers').sayDuration(t.seconds) + (input.ten ? '. They said "a ten minute timer", which sounds like eighteen. Say "Timer set for 10 minutes."' : ''), timer_id: t.id };
       }
       case 'cancel_timer': {
         const n = this.timers ? this.timers.cancel(input.timer_id) : 0;
