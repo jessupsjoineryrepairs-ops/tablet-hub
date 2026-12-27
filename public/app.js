@@ -723,6 +723,9 @@
       }
     }
     if (d.error) h += '<div class="error">' + esc(d.error) + '</div>';
+    if (d.kind === 'light' && d.changed && d.changed.length) h += how('lightlog', 'What changed this light', d.changed.slice(-8).reverse().map(function (x) {
+      return '<div class="sub"><b>' + esc(x.what) + '</b> · ' + esc(new Date(x.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: true })) + (x.by ? '<br>By ' + esc(x.by) : '') + '</div>';
+    }).join(''));
 
     // Settings for every device
     h += '<h3 data-sec="name">Name and room</h3><input id="renameInput" value="' + esc(d.name) + '">' +

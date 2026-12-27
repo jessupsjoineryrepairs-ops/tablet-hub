@@ -59,16 +59,19 @@ function remove(id) {
 function setTry(b) { trying = b ? Object.assign(clean(b), { id: TRY }) : null; return trying; }
 
 // ---- Shown on the lights while it's being built ----
-const was = new Map(); // device id -> how that light was before
+const was = new Map(), told = new Map(); // device id -> how that light was before, and when we last told it something
+const { by } = require('./bywhom'), toldNow = (registry, id) => (registry.lookAt || {})[id] || 0;
 let line = Promise.resolve(), idle = null;
 const inTurn = (fn) => { const run = line.then(fn); line = run.catch(() => {}); return run; };
 async function putBack(registry, id) {
-  const w = was.get(id), d = registry.get(id);
-  was.delete(id);
-  if (!w || !d) return;
-  if (!w.on) return registry.action(id, 'power', false);
-  if (w.effect && w.effect !== TRY) return registry.action(id, 'effect', w.effect);
-  return registry.action(id, 'color', w.color || '#ffc58f');
+  const w = was.get(id), d = registry.get(id), mine = !told.has(id) || told.get(id) === toldNow(registry, id);
+  was.delete(id); told.delete(id);
+  if (!w || !d || !mine) return; // given something else since: that stays
+  return by('the effect maker, putting back what was on before', () => {
+    if (!w.on) return registry.action(id, 'power', false);
+    if (w.effect && w.effect !== TRY) return registry.action(id, 'effect', w.effect);
+    return registry.action(id, 'color', w.color || '#ffc58f');
+  });
 }
 // b: the effect as it is now, ids: the lights to show it on (any others go back to how they were).
 const tryOn = (registry, b, ids) => inTurn(async () => {
@@ -77,10 +80,12 @@ const tryOn = (registry, b, ids) => inTurn(async () => {
   await Promise.all(Array.from(was.keys()).filter((id) => !on.includes(id)).map((id) => putBack(registry, id).catch(() => {})));
   await Promise.all(on.map(async (id) => {
     const d = registry.get(id), s = registry.publicView(d).state || {};
+    if (told.has(id) && told.get(id) !== toldNow(registry, id)) was.delete(id); // something else was picked in between: that is what it goes back to
     if (!was.has(id)) was.set(id, { on: !!s.on, effect: s.effect || null, color: s.color || s.white || null });
     const a = registry.adapters[d.adapter];
     if (registry.fx && registry.fx.current(id) === TRY && !(a.runs && a.runs(d, TRY))) return registry.fx.nudge(id); // (looks it up at every colour)
     try { await registry.action(id, 'effect', TRY); } catch (err) { failed.push(d.name + ': ' + err.message); }
+    told.set(id, toldNow(registry, id));
   }));
   const d = on.map((id) => registry.get(id)).find((x) => (registry.adapters[x.adapter] || {}).since);
   return { ok: true, effect: e, failed, since: d ? registry.adapters[d.adapter].since(d) : undefined };
@@ -88,7 +93,7 @@ const tryOn = (registry, b, ids) => inTurn(async () => {
 // Saved: those lights keep playing it. Not saved: they go back to how they were.
 const tryEnd = (registry, saved) => inTurn(async () => {
   clearTimeout(idle);
-  await Promise.all(Array.from(was.keys()).map((id) => (saved ? (was.delete(id), registry.action(id, 'effect', saved)) : putBack(registry, id)).catch(() => {})));
+  await Promise.all(Array.from(was.keys()).map((id) => (saved && told.get(id) === toldNow(registry, id) ? (was.delete(id), told.delete(id), registry.action(id, 'effect', saved)) : putBack(registry, id)).catch(() => {})));
   setTry(null);
 });
 // It changed: panels that play it are painted again (other lights look it up at every colour).

@@ -292,7 +292,7 @@ class Automation extends EventEmitter {
         if (w.off && !w.failed && s.on === false) return this.watched.delete(id); // it's off: whoever switches it on from now on may
         if (w.off ? !w.failed && (!s.on || d.online === false) : !w.failed && (s.on === false || d.online === false || !want || plays === undefined || plays === (fx && fx.isFx(want) ? require('./fx').full(want) : want))) return;
         w.tries++; console.warn('[scene] ' + d.name + (w.failed ? ' did not answer' : w.off ? ' is still on' : ' plays ' + plays + ' and not ' + want) + ': told again');
-        const r = await this._do(w.steps), sc = w.scene; if (r.left.includes(id) || (r.last.get(id) || 0) !== ((this.registry.lookAt || {})[id] || 0)) return this.watched.delete(id);
+        const r = await require('./bywhom').by('“' + ((w.scene || {}).name || 'a schedule') + '”, trying again', () => this._do(w.steps)), sc = w.scene; if (r.left.includes(id) || (r.last.get(id) || 0) !== ((this.registry.lookAt || {})[id] || 0)) return this.watched.delete(id);
         if (w.failed && !r.failed.length && sc && sc.said) { sc.said = sc.said.split(' · ').filter((x) => x.indexOf(d.name + ': ') !== 0).join(' · '); if (!sc.said) delete sc.said; this._changed(); }
         w.failed = !!r.failed.length; w.at = Math.max(Date.now(), (this.registry.lookAt || {})[id] || 0);
       }));

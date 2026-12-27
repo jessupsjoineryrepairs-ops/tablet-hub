@@ -101,4 +101,22 @@ function morning(store, automation, now) {
   return null;
 }
 
-module.exports = { setUp, morning, leftOver, lights, NAME };
+// Christmas is over: nothing may bring its looks up by itself any more, on any hub in the house. Scenes stop taking turns (all of those turns were Christmas
+// ones), the glow and its times go as soon as it's off, and the hub's Christmas designs come off the Nanoleafs. Picking one by hand still works. Once.
+const past = (now) => (now || new Date()) >= new Date(2026, 11, 27);
+// -> true when there is nothing left to do
+async function over(store, registry, automation) {
+  const db = store.load(), s = db.settings, a = db.automation || {}; if (s.christmasOver) return true;
+  let left = false, news = false;
+  for (const x of a.scenes || []) if (x.show || x.showing) { delete x.show; delete x.showing; news = true; }
+  const glow = automation.scene(NAME), off = automation.scene(NAME + ' off'), ids = [glow, off].filter(Boolean).map((x) => x.id);
+  if (glow && glow.on) left = true; // its lights still have to go off at their time
+  else if (ids.length) { a.scenes = a.scenes.filter((x) => !ids.includes(x.id)); a.schedules = a.schedules.filter((x) => !ids.includes(x.sceneId) && !ids.includes(x.offOf)); news = true; }
+  if (news) { automation._changed(); console.log('[christmas] over: put away'); }
+  const { moodOf } = require('./designs');
+  for (const d of registry.list()) { const x = (registry.adapters || {})[d.adapter]; if (x && x.tidy && !d.hidden && !(await x.tidy(d, (y) => moodOf(y) === 'Christmas').catch(() => false))) left = true; }
+  if (!left) { s.christmasOver = true; store.save(); }
+  return !left;
+}
+
+module.exports = { setUp, morning, leftOver, past, over, lights, NAME };

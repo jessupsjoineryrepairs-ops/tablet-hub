@@ -328,6 +328,20 @@ module.exports = {
     }
   },
   refreshWhileUnpaired: false,
+  tellsLook: 'not the hub: the Nanoleaf app, or the buttons or a touch on the panels', // who it was when it plays something that wasn't asked for here (core/registry.js)
+  // The hub's own designs that are kept on it and aren't wanted there any more: taken off, so its own buttons, a touch on the panels or a schedule in its app
+  // can't bring them up. Picked on the hub they are painted again. The one it plays now is left. -> true when none is left on it
+  async tidy(dev, unwanted) {
+    if (!dev.config.token || dev.online === false || !dev._names || dev._handing) return false;
+    const mine = dev._names.filter((n) => /^Hub /.test(n) && designs.byId(n) && unwanted(designs.byId(n))), now = selected(await net.getJson(url(dev))) || dev.config.lastEffect; let left = 0;
+    for (const n of mine) {
+      if (n === now || (dev.state || {}).effect === n) { left++; continue; }
+      await put(dev, '/effects', { write: { command: 'delete', animName: n } }).catch((e) => { if (e.status !== 404 && e.status !== 422) throw e; });
+      dev._names = dev._names.filter((x) => x !== n); if (dev.config.kept) delete dev.config.kept[n];
+    }
+    if (mine.length > left) console.log('[nanoleaf] ' + dev.name + ': ' + (mine.length - left) + ' of the hub\'s designs taken off it');
+    return !left;
+  },
   panels: (dev) => !!(dev._panels && dev._panels.list.length > 1), // takes a design for each panel
   since: (dev) => (stream.playing(dev) ? stream._t0(dev) : dev._film && dev._film.name === (dev.state || {}).effect ? dev._film.t0 : undefined), // when what it plays began, so a picture of it can keep time with it
   hubEffect: (v) => (/^my:/.test(v) ? v : { wreaths: 'fx:noel', bulbs: 'fx:bulbs', xplanets: 'fx:planets', candy: 'fx:candy', snowfall: 'fx:snow' }[(designs.byId(v) || {}).key] || null), // if it won't take the design at all, the hub plays the colours

@@ -4,7 +4,7 @@
 // else by hand meanwhile is left alone, and one that is off stays off (and joins in again when it's switched on).
 // While it runs: scene.showing = { part, until, from, set: { device id: { v: what we asked for, was: what it then said } }, todo: { device id: tries } }.
 const store = require('./store');
-const { full } = require('./fx');
+const { full } = require('./fx'), { by } = require('./bywhom');
 const LONGEST = 12 * 3600000, TRIES = 3;
 
 class Show {
@@ -54,7 +54,7 @@ class Show {
       if (d && (d.online === false || (d.state || {}).on === false || is === undefined)) return; // off or not answering: looked at again at the next tick
       news = true;
       if (!d || !had || !want || (is !== had.v && is !== had.was)) { delete sh.todo[id]; delete sh.set[id]; return; } // something else was picked by hand
-      try { await this.registry.action(id, 'effect', want); had.v = want; had.was = this._playing(d); delete sh.todo[id]; } catch (e) {
+      try { await by('“' + scene.name + '”, taking turns', () => this.registry.action(id, 'effect', want)); had.v = want; had.was = this._playing(d); delete sh.todo[id]; } catch (e) {
         console.warn('[show] ' + d.name + ': ' + e.message);
         if (++sh.todo[id] >= TRIES) delete sh.todo[id]; // it joins in again at the next part
       }

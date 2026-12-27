@@ -69,7 +69,7 @@ let turn = Promise.resolve(), idle = null;
 const inTurn = (fn) => (turn = turn.then(fn, fn));
 const play = async (registry, list) => { for (const x of list) await registry.action(x.deviceId, x.action, x.value); };
 const restore = (registry, id) => { const was = told.has(id) && told.get(id) !== toldNow(registry, id) ? [] : before.get(id) || []; told.delete(id); before.delete(id); // (a schedule or somebody gave it something else since: that stays)
-  sent.delete(id); return play(registry, was).catch(() => {}); };
+  sent.delete(id); return require('./bywhom').by('the schedule page, putting back what was on before', () => play(registry, was)).catch(() => {}); };
 
 const tryOn = (registry, automation, lights) => inTurn(async () => {
   const list = steps(registry, lights), ids = uniq(list.map((x) => x.deviceId)), failed = [];
