@@ -308,6 +308,9 @@ lists.on('change', (l) => broadcast('lists', l));
 registry.on('remove', (id) => broadcast('remove', { id }));
 automation.on('change', (a) => broadcast('automation', a));
 weather.on('change', (w) => broadcast('weather', w));
+// Rain on its way here, seen on the rain radar (core/radar.js).
+const rainWatch = new (require('./core/radar').RainWatch)(() => { const d = weather.view().data, p = store.load().weatherPlace; return d && d.lat != null ? d : p || null; });
+rainWatch.on('coming', (c) => broadcast('rainComing', c));
 photos.on('change', (p) => broadcast('photos', p));
 google.on('change', (g) => broadcast('google', g));
 google.on('mail-new', (m) => broadcast('mail', m));
@@ -1166,6 +1169,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/weather/days') return send(res, 200, { days: await weather.pastDays() });
     m = /^\/api\/weather\/history\/(\d{8})$/.exec(p);
     if (m) { try { return send(res, 200, { day: m[1], points: await weather.pastDay(m[1]) }); } catch (e) { return send(res, 502, { error: e.message }); } }
+    if (p === '/api/weather/radar') return send(res, 200, { on: rainWatch.on_(), last: rainWatch.view(), error: rainWatch.error || null });
     if (p === '/api/weather/history') return send(res, 200, weather.historyView());
     m = /^\/api\/photos\/(add|remove|settings|sync)$/.exec(p);
     if (m && req.method === 'POST') {
@@ -1325,6 +1329,7 @@ const server = http.createServer(async (req, res) => {
         setTimeout(runScan, 1000); // brings back anything switched on again
       }
       if (typeof body.autoUpdate === 'boolean') db.settings.autoUpdate = body.autoUpdate;
+      if (typeof body.rainWatch === 'boolean') db.settings.rainWatch = body.rainWatch;
       if (typeof body.nightRestart === 'boolean') db.settings.nightRestart = body.nightRestart;
       if (body.arloDirect === null || typeof body.arloDirect === 'boolean') db.settings.arloDirect = body.arloDirect;
       if (body.arloOpen === 'web' || body.arloOpen === 'app') db.settings.arloOpen = body.arloOpen;
@@ -1707,6 +1712,7 @@ server.listen(PORT, HOST, async () => {
   timers.start(); // checks every second for finished timers (this line was lost once, so no timer ever rang)
   setTimeout(() => registry.fx.restore(), 8000);
   weather.start();
+  rainWatch.start();
   photos.start();
   setTimeout(() => { for (const id of Object.keys(icons.SITES)) icons.icon(id).catch(() => {}); }, 20000); // fetch the drawer icons once, ready for when they're needed
   google.start();
