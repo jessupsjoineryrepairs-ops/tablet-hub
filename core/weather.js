@@ -39,6 +39,47 @@ function wmoKind(c) {
   return c === 0 ? 'clear' : c <= 2 ? 'partly' : c === 3 ? 'cloud' : c <= 48 ? 'fog' : (c >= 71 && c <= 77) || c === 85 || c === 86 ? 'snow' : c >= 95 ? 'storm' : 'rain';
 }
 const WMO_TEXT = { clear: 'Clear', partly: 'Partly cloudy', cloud: 'Cloudy', fog: 'Fog', snow: 'Snow', storm: 'Thunderstorms', rain: 'Rain' };
+const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+// The forecast pictures come from Open-Meteo (28 December 2026: Weather Underground showed rain all week when it wasn't going to be). Its own
+// "weather of the day" is the worst thing that happens in it, so a day is read hour by hour instead: rain only when there is a fair bit of it.
+// hours: [{ code, cloud (%), mm, chance (%) }]
+function pictureOf(hours, part) {
+  if (!hours.length) return null;
+  const codes = hours.map((h) => wmoKind(h.code)), count = (k) => codes.filter((c) => c === k).length;
+  const mm = hours.reduce((t, h) => t + (h.mm || 0), 0), wet = hours.filter((h) => h.mm >= 0.2).length;
+  if (count('storm') >= 2) return 'storm';
+  if (count('snow') >= 3) return 'snow';
+  if (part ? mm >= 2.5 || (mm >= 0.8 && wet >= 2) : mm >= 5 || (mm >= 1.5 && wet >= 3)) return 'rain'; // (a part of a day is six hours: less of it counts)
+  if (count('fog') * 2 > hours.length) return 'fog';
+  const cloud = hours.reduce((t, h) => t + (h.cloud || 0), 0) / hours.length;
+  return cloud < 30 ? 'clear' : cloud < 75 ? 'partly' : 'cloud';
+}
+// Open-Meteo's hours ('2026-12-28T13:00', the place's own time) -> pictures by date (7am to 7pm), and for the night ahead.
+function pictures(h, now) {
+  const at = (i) => ({ code: h.weather_code[i], cloud: h.cloud_cover[i], mm: h.precipitation[i], chance: (h.precipitation_probability || [])[i] });
+  const all = h.time.map((t, i) => Object.assign({ t }, at(i)));
+  const one = (list) => list.length ? { icon: pictureOf(list), rainChance: list.reduce((m, x) => Math.max(m, x.chance || 0), 0) } : null;
+  const days = {};
+  for (const x of all) { const d = x.t.slice(0, 10), hr = Number(x.t.slice(11, 13)); if (hr >= 7 && hr < 19) (days[d] = days[d] || []).push(x); }
+  for (const d of Object.keys(days)) days[d] = one(days[d]);
+  // Morning (6 to 12), afternoon (12 to 6) and evening (6 to midnight), for the station page.
+  const part = (d, from) => pictureOf(all.filter((x) => x.t.slice(0, 10) === d && Number(x.t.slice(11, 13)) >= from && Number(x.t.slice(11, 13)) < from + 6), true);
+  for (const d of Object.keys(days)) days[d].parts = [part(d, 6), part(d, 12), part(d, 18)];
+  const night = now ? one(all.filter((x) => x.t >= now.slice(0, 13)).slice(0, 13)) : null;
+  return { days, night };
+}
+// The station's forecast with Open-Meteo's pictures on it: the temperatures stay the station's. sky.today / sky.evening: the place's date, and is it the evening.
+function withPictures(f, sky) {
+  if (!f || !sky) return f;
+  const day = sky.days[sky.today], now = sky.evening ? sky.night : day;
+  const byName = {};
+  for (const d of Object.keys(sky.days).sort()) { if (d < sky.today) continue; const n = DOW[new Date(d + 'T12:00:00Z').getUTCDay()]; if (!byName[n]) byName[n] = sky.days[d]; }
+  const out = Object.assign({}, f, { picturesFrom: 'Open-Meteo' });
+  if (now) Object.assign(out, { icon: now.icon, text: WMO_TEXT[now.icon], rainChance: now.rainChance, night: sky.evening });
+  out.days = (f.days || []).map((d) => byName[d.name] ? Object.assign({}, d, { icon: byName[d.name].icon, parts: byName[d.name].parts }) : d);
+  return out;
+}
 
 class Weather extends EventEmitter {
   constructor() {
@@ -125,6 +166,24 @@ class Weather extends EventEmitter {
       } catch (e) { out.failed = true; }
       return out;
     }));
+  }
+
+  // The pictures for the forecast, every half hour. Without an answer, the last ones are kept for a few hours, then the station's own are shown.
+  async pictures(lat, lon, s) {
+    if (!BACKUP || lat == null) return null;
+    const key = Number(lat).toFixed(2) + ',' + Number(lon).toFixed(2);
+    if (this.sky && this.sky.key !== key) { this.sky = null; this.skyAt = 0; }
+    if (Date.now() - (this.skyAt || 0) >= 30 * 60000) {
+      this.skyAt = Date.now();
+      try {
+        const r = await net.request('GET', BACKUP + '/v1/forecast?latitude=' + Number(lat).toFixed(2) + '&longitude=' + Number(lon).toFixed(2) +
+          '&current=is_day&hourly=weather_code,cloud_cover,precipitation,precipitation_probability&forecast_days=6&timezone=auto', { timeout: 15000 });
+        if (r.status !== 200) throw new Error('it said ' + r.status);
+        const j = JSON.parse(r.body), c = j.current;
+        this.sky = Object.assign({ key, at: Date.now(), today: c.time.slice(0, 10), evening: !c.is_day && Number(c.time.slice(11, 13)) >= 12 }, pictures(j.hourly, c.time));
+      } catch (e) { console.warn('[weather] no forecast pictures just now: ' + e.message); }
+    }
+    return this.sky && Date.now() - this.sky.at < 6 * 3600000 ? this.sky : null;
   }
 
   // Today's hourly forecast, so the detail view can show the forecast peak alongside what the station recorded.
@@ -364,6 +423,7 @@ class Weather extends EventEmitter {
         else if (f.high != null && temps.length) f.high = Math.max(f.high, Math.max.apply(null, temps));
         if (f.low == null && temps.length) f.low = Math.min.apply(null, temps);
       }
+      d.forecast = withPictures(d.forecast, await this.pictures(o.lat, o.lon, s));
       this.applyLocal(d);
       this.data = d;
       this.error = null;
@@ -387,4 +447,4 @@ class Weather extends EventEmitter {
   }
 }
 
-module.exports = { Weather, iconKind };
+module.exports = { Weather, iconKind, pictureOf, pictures, withPictures };
