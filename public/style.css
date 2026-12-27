@@ -2395,3 +2395,19 @@ body:has(#lights:not(.hidden)) .drawer-grip, body:has(#cPop:not(.hidden)) .drawe
 .bk-list i { flex: none; width: 26px; height: 26px; border-radius: 13px; background: #1769ff; font-size: 13px; font-weight: 700; font-style: normal; line-height: 26px; text-align: center; } .bk-list button.sel i { background: rgba(255,255,255,.25); }
 .bk-pin { box-sizing: border-box; border: 3px solid #fff; border-radius: 50%; background: #1769ff; color: #fff; font: 700 12px/24px sans-serif; text-align: center; box-shadow: 0 2px 8px rgba(0,0,0,.4); } .bk-pin.last { background: #fff; border-color: #1769ff; font-size: 24px; line-height: 40px; }
 @media (max-width: 900px) { .bk { grid-template: auto 1fr auto / 1fr; } .bk-top { grid-column: 1; flex-direction: column; align-items: stretch; gap: 10px; padding: 12px; } .bk-top > div:first-child { padding-left: 116px; min-height: 48px; } .bk-list { max-height: 26vh; } }
+
+/* Home, tablet: everything against the right margin, the temperature row closer together, the dial and Top gust in line under High / Low / Feels (27 December 2026).
+   --hl: from the right margin to the middle of High / Low / Feels (the forecast picture's column, the gap, half that one). */
+@media (min-width: 901px) {
+  .page-home .home-right { margin-right: -14px; }
+  .home-right #weatherCard { --hl: 171px; --dw: 250px; padding-left: 0 !important; padding-right: 0 !important; }
+  .fit1 .home-right #weatherCard { --dw: 185px; }
+  #weatherCard .w-now { justify-content: flex-end; gap: 15px; padding: 0; }
+  #weatherCard .w-now .w-side { width: 82px; }
+  #weatherCard .w-today { width: 115px; min-width: 115px; max-width: 115px; }
+  #weatherCard .w-dialwrap { width: var(--dw); max-width: var(--dw); margin: 4px calc(var(--hl) - var(--dw) / 2) 4px auto; align-self: flex-end; }
+  #weatherCard .w-grid { width: max-content; gap: 10px; margin-left: auto; margin-right: calc(var(--hl) - 160px); align-self: flex-end; }
+  #weatherCard .w-grid > div { width: 100px !important; min-width: 100px; max-width: 100px; padding-left: 0 !important; padding-right: 0 !important; }
+  .page-home .home-right #todayCard, .page-home .home-right #nowCard { align-self: flex-end; }
+  .page-home .home-right .home-low { justify-content: flex-end !important; }
+}
