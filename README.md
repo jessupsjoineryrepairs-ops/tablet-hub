@@ -441,6 +441,7 @@ It also does several things at once ("living room lights to red at 10%"), later 
   plainly heard people or a TV talking about something else, she goes back to sleep by herself. Settings → Nova → **Does she know your voice?**: say
   it five times and see how well she hears you. **False alarms** lists each time she woke, why, and what was said next. (With another name than Nova
   the tablet's speech recogniser does the listening, which is less precise.)
+- **When she's done, she's done:** after switching or setting something she says so and stops listening at once (say "Hey Nova" for the next thing). If she asks you something, or you're having a chat, she listens a few seconds longer.
 - **Reminders and alarms:** "remind me to ring the bank tomorrow at 9", "put the bins out every Tuesday at 7pm" (start with "remind me to"), "wake me at 6:30 on weekdays". An alarm rings until you say "stop" or "snooze". They're listed under Schedules & scenes.
 - **Your day:** "good morning" (weather, calendar, reminders, emails), "good night" (runs a scene called Good night or Bedtime, or offers to turn off what's on), "is anything still on?"
 - **Email, messages, family:** "any new emails?", "read my messages", "tell everyone dinner is ready" (spoken on every open screen), "leave a note that dinner is in the oven".

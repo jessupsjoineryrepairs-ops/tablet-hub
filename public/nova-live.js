@@ -3,7 +3,8 @@
 // If anything goes wrong before she starts, the older listen-then-answer path takes over, so Nova never just goes silent.
 (function () {
   'use strict';
-  var IDLE_MS = 12000;      // quiet this long after she finishes and the chat ends
+  var IDLE_MS = 8000;       // quiet this long after she finishes and the chat ends
+  var DONE_MS = 3500;       // the same after she has done something (the hub mostly ends it sooner)
   var FIRST_MS = 7000;      // nobody said anything after the wake word
   var BARGE_MIN = 0.015, BARGE_OVER = 2.2; // while she talks, the microphone must be this loud, and this many times louder than her own echo, to count as you
   var wakeAt = 0, gotAny = false, ws = null, out = null, nextAt = 0, sources = [], active = false, ready = false, lastAct = 0, watch = null, heardAny = false, cb = {};
@@ -129,7 +130,7 @@
   // For "What happened last time" in Settings → Assistant.
   var named = false; // Gemini heard her name too
   var sayingDone = 0; // until then she is saying that it's done, in a few words: a sound in the room doesn't cut that off, somebody who goes on talking does
-  var plainMic = false, heardNow = '', saidNow = '';
+  var plainMic = false, heardNow = '', saidNow = '', did = false, saidAll = '';
   function tell() {
     if (window.HubVoice && HubVoice.note) { if (heardNow) HubVoice.note('Nova heard: "' + heardNow + '"'); if (saidNow) HubVoice.note('Nova said: "' + saidNow.trim() + '"'); }
     heardNow = saidNow = '';
@@ -181,7 +182,7 @@
     try { out = new AC({ sampleRate: 24000 }); } catch (e) { try { out = new AC(); } catch (e2) { return false; } }
     try { out.resume(); } catch (e) {}
     try { toneIn = tone(out); } catch (e) { toneIn = null; }
-    failHandled = false; active = true; ready = false; heardAny = false; gotAny = false; named = false; wakeAt = Date.now(); lastAct = Date.now(); nextAt = 0;
+    failHandled = false; active = true; ready = false; heardAny = false; gotAny = false; named = false; did = false; saidAll = ''; wakeAt = Date.now(); lastAct = Date.now(); nextAt = 0;
     waiting = []; held = []; over = 0; bargeUntil = sayingDone = 0; echo = 0.01; mine = []; loudest = 0; loudAt = Date.now(); asking = false; talked = voiceAt = voiceTop = 0; toldHub = false;
     plainMic = !!(HubVoice.diag && HubVoice.diag().micMode === 'plain'); if (plainMic) echo = 0.15; // no echo filter: her own voice comes back louder
     if (HubVoice.diag) { peak = HubVoice.diag().micPeak || 0.02; gain = Math.min(8, Math.max(1, 0.3 / Math.max(peak, 0.01))); }
@@ -199,11 +200,11 @@
       else if (m.type === 'ready') { ready = true; if (window.HubVoice && HubVoice.note) HubVoice.note('live ready in ' + (Date.now() - wakeAt) + 'ms (' + m.model + ')'); lastAct = Date.now(); if (cb.onReady) cb.onReady(m); }
       else if (m.type === 'interrupted') { stopPlayback(); }
       else if (m.type === 'heard') { heardAny = true; gotAny = true; heardNow = m.text; if (HubVoice.called && HubVoice.called(m.text)) named = true; lastAct = Date.now(); if (cb.onHeard) cb.onHeard(m.text); }
-      else if (m.type === 'said') { lastAct = Date.now(); saidNow += m.text; if (cb.onSaid) cb.onSaid(m.text); }
+      else if (m.type === 'said') { lastAct = Date.now(); saidNow += m.text; saidAll = (saidAll + m.text).slice(-60); if (cb.onSaid) cb.onSaid(m.text); }
       else if (m.type === 'pin') { lastAct = Date.now(); if (cb.onPin) cb.onPin(m.pin); }
       else if (m.type === 'page') { if (cb.onPage) cb.onPage(m.page, m.camera); }
       else if (m.type === 'devices') { if (cb.onDevices) cb.onDevices(m.ids, m.want); }
-      else if (m.type === 'done') { sayingDone = Date.now() + 5000; if (cb.onDone) cb.onDone(m.text); }
+      else if (m.type === 'done') { sayingDone = Date.now() + 5000; did = true; saidAll = ''; if (cb.onDone) cb.onDone(m.text); }
       else if (m.type === 'turn') { lastAct = Date.now(); tell(); }
       else if (m.type === 'error') { var early = !ready || !!m.text; if (m.fatal) failed(/allowance|key/i.test(m.error) ? 5 * 60000 : 30000); end('error: ' + m.error, m.text); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail(m.error, m.text); } }
       else if (m.type === 'end') end(m.reason || 'ended');
@@ -223,7 +224,7 @@
         if ((been > (hubAt ? OWN_MS : OPEN_MS) && Date.now() - loudAt > 900) || been > GIVE_UP_MS) return doItOurselves(why);
       }
       if (!ready) return;
-      if (ready && !playing() && quiet > (heardAny ? IDLE_MS : FIRST_MS)) end('quiet');
+      if (ready && !playing() && quiet > (did && !/\?\s*$/.test(saidAll) ? DONE_MS : heardAny ? IDLE_MS : FIRST_MS)) end('quiet');
     }, 250);
     return true;
   }
