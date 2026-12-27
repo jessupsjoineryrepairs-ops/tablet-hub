@@ -82,7 +82,12 @@
   }
   // The tags on the bikes and scooters: only Google's own Find Hub app can show where they are, so this opens it. Press and hold the tile to call it something else.
   // In the Home app a tap may open any app straight away, by the name of its first screen (Find Hub has had two); the hub starting it from behind is what Android may refuse.
+  // Once the hub knows where the tag has been, it's the hub's own map with a line of it (bike.js).
   function bikeTags() {
+    close(); if (!window.HubBike) return findHub();
+    fetch('/api/bike/trail?from=0&to=0').then(function (r) { return r.json(); }).then(function (r) { if (!r.last) return findHub(); app(bikeName(), '', function (body) { cleanup = window.HubBike.mount(body, bikeName()); }, 'bike'); }, findHub);
+  }
+  function findHub() {
     close(); if (!android || (onTablet() && !homeApp())) return nativeLaunch('bikes');
     if (!homeApp()) { window.top.location.href = intentUrl('bikes'); return; }
     var names = ['.MainActivity', '.activities.MainActivity'], go = function () {

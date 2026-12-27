@@ -1017,7 +1017,11 @@ async function load(bridge) {
   const clients = await call('GET', devicesUrl = res.devices || netUrl + '/devices');
   bridge.config.profilesUrl = res.profiles || netUrl + '/profiles';
   // null = eero didn't say: never read that as "every profile was deleted".
-  const profiles = await call('GET', bridge.config.profilesUrl).catch((e) => { if (e.loggedOut) throw e; return null; });
+  const every = await call('GET', bridge.config.profilesUrl).catch((e) => { if (e.loggedOut) throw e; return null; });
+  // "Unassigned" is what eero calls everything that is in no Profile (27 December 2026). It's no group: nothing can be put in it or taken out, and blocking it
+  // would block the whole house, the hub too.
+  const none = (p) => !!p && /^\s*unassigned\s*$/i.test(p.name || ''), profiles = Array.isArray(every) ? every.filter((p) => !none(p)) : every;
+  for (const c of clients || []) if (none(c.profile)) c.profile = null;
   urls.clear();
   const list = clients || [], bl = eeroData().bl || {}, black = await blackList(bridge);
   for (const c of list) if (c.url) urls.set(macKey(c.mac), c.url);

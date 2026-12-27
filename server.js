@@ -57,7 +57,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'maker.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'maker.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -553,6 +553,7 @@ const server = http.createServer(async (req, res) => {
       };
       return direct();
     }
+    if (p === '/api/bike/trail' && req.method === 'GET') return send(res, 200, Object.assign({ ok: true }, require('./core/trail').day(Number(u.searchParams.get('from')) || 0, Number(u.searchParams.get('to')) || 0)));
     if (p === '/api/logtail' && req.method === 'GET') {
       // The last lines of the hub's log (for working out why it stopped).
       try { const t = fs.readFileSync(path.join(__dirname, 'hub.log'), 'utf8').split('\n').slice(-120).join('\n'); return send(res, 200, { log: t }); } catch (e) { return send(res, 200, { log: '' }); }

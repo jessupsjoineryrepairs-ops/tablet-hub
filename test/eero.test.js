@@ -752,6 +752,21 @@ test('eero won\'t let the hub take its own tablet out of an eero group (27 Decem
   }); } finally { net.request = real; process.env.HUB_EERO_ME = '0'; os.networkInterfaces = os0; cloud.profile.devices = cloud.profile.devices.filter((d) => d.mac !== mac(7)); delete e.always; }
 });
 
+test('eero\'s "Unassigned" is everything that is in no group: never a group here, and a device goes from it into a real one', async () => {
+  process.env.HUB_EERO_ME = ''; const os0 = os.networkInterfaces, real = net.request, U = N + '/profiles/9', bad = []; let un = [1, 7, 8];
+  net.request = async (method, url, opts) => {
+    if (method === 'PUT' && url.endsWith(U)) { bad.push(opts.body); return { status: 400, body: '{"meta":{"code":400,"error":"error.form.errors"}}' }; }
+    const r = await real(method, url, opts); if (method !== 'GET' || !url.endsWith(N + '/profiles')) return r;
+    const j = JSON.parse(r.body), inK = cloud.profile.devices.map((d) => d.mac); j.data = [{ url: U, name: 'Unassigned', paused: false, devices: un.filter((n) => !inK.includes(mac(n))).map((n) => ({ url: N + '/devices/' + n, mac: mac(n) })) }].concat(j.data); return Object.assign({}, r, { body: JSON.stringify(j) });
+  };
+  try { await house(() => { cloud.profile.devices = cloud.profile.devices.filter((d) => d.mac !== mac(7)); }, (c) => { c.extra = [{ n: 7, hostname: 'Tablet', device_type: 'tablet', ip: '10.9.9.7', connected: true, profile: { url: U, name: 'Unassigned' } }]; }, async () => {
+    os.networkInterfaces = () => ({ wlan0: [{ address: '10.9.9.7' }] }); await look(); await look(); await look();
+    const st = bridge().state; assert.deepStrictEqual([st.hubIn, st.trouble, st.profiles, bad], [null, null, ['Kids'], []]); assert.ok(!e.groups.some((g) => /unassigned/i.test(g.name)));
+    assert.strictEqual(st.clients.find((c) => c.mac === mac(7)).profile, null); assert.ok(e.always[mac(7)], 'the hub\'s own tablet always stays online');
+    await reg.action(kids().id, 'power', false); await look(); assert.ok(!cloud.black.includes(mac(7)) && !cloud.paused[7], 'also while the kids are blocked'); assert.deepStrictEqual(bad, []); await reg.action(kids().id, 'power', true);
+  }); } finally { net.request = real; process.env.HUB_EERO_ME = '0'; os.networkInterfaces = os0; delete e.always; }
+});
+
 test('the tablet the hub runs on is never blocked: not by itself, and not with the group it was put in', async () => {
   process.env.HUB_EERO_ME = ''; const os0 = os.networkInterfaces;
   try { await house((g) => { e.groups[0].macs = [mac(1), mac(7)]; cloud.profile.devices.push({ url: N + '/devices/7', mac: mac(7) }); }, (c) => { c.extra = [{ n: 7, hostname: 'Tablet', device_type: 'tablet', ip: '10.9.9.7', connected: true }]; }, async () => {
