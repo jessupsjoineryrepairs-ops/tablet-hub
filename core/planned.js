@@ -41,4 +41,7 @@ function unasked(registry, name, input, words, before) {
   const off = name === 'control_device' ? input.action === 'toggle' || (input.action === 'power' && input.value !== true) : name === 'do_later' ? input.blocked !== false && input.value !== true : input.blocked;
   return off && !asked(words + ' ' + (before || '')) ? 'Nobody asked to block anything. Nothing was blocked. If you think they want that, ask them: "Shall I block it?"' : null;
 }
-module.exports = { touches, unasked, run, meant, wants, asked };
+// Was a time said for it? "Set a timer to block the kids" with none: she asks, rather than take the time of a timer that is already running.
+const YES = /^\W*(?:yes|yeah|yep|yup|sure|okay|ok|please|do it|go ahead|that's right|correct)\b/i;
+const timed = (text) => YES.test(text) || /\d|\b(?:sec(?:ond)?s?|min(?:ute)?s?|hours?|half|quarter|o'?clock|noon|midday|midnight|tonight|tomorrow|morning|evening|bed ?time|dinner|when|once|until|till?|same)\b|\bafter (?:the|this|my) |\bat (?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i.test(String(text || ''));
+module.exports = { timed, touches, unasked, run, meant, wants, asked };

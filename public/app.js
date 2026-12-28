@@ -2500,7 +2500,7 @@
       '<div class="tf-btns"><button class="btn big" data-timer-hide>Small</button><button class="btn big" data-timer-x="' + esc(big.id) + '">Cancel timer</button></div>';
   }
   setInterval(function () {
-    var bs = document.querySelectorAll('#timerDock [data-t-end], #timerFull [data-t-end]');
+    var bs = document.querySelectorAll('#timerDock [data-t-end], #timerFull [data-t-end], #timerDone [data-t-end]');
     for (var i = 0; i < bs.length; i++) {
       var left = Number(bs[i].getAttribute('data-t-end')) - Date.now(), off = ringOffset(left, Number(bs[i].getAttribute('data-t-total'))), b = bs[i].querySelector('b');
       b.textContent = fmtLeft(left); b.className = left >= 3600000 ? 'long' : '';
@@ -2522,8 +2522,8 @@
   function timerRang(t) {
     timerAlert = t;
     wakeUp();
-    $('timerDone').className = 'timer-done';
-    $('timerDone').innerHTML = '<div class="tf-glow"></div><h2>' + (t.alarm ? esc(t.label || (new Date().getHours() >= 4 && new Date().getHours() < 12 ? 'Good morning!' : 'Alarm')) : (t.label ? esc(t.label) + ' timer' : 'Timer') + ' done') + '</h2><div class="td-said">' + esc(t.said) + '</div><button class="btn primary big" data-timer-ok>Stop</button>';
+    $('timerDone').className = 'timer-done'; var others = (state.timers || []).filter(function (x) { return x.id !== t.id; });
+    $('timerDone').innerHTML = '<div class="tf-glow"></div><h2>' + (t.alarm ? esc(t.label || (new Date().getHours() >= 4 && new Date().getHours() < 12 ? 'Good morning!' : 'Alarm')) : (t.label ? esc(t.label) + ' timer' : 'Timer') + ' done') + '</h2><div class="td-said">' + esc(t.said) + '</div><button class="btn primary big" data-timer-ok>Stop</button>' + (others.length ? '<div class="td-rest"><span>Still counting</span>' + others.map(function (x) { return timerRingHtml(x); }).join('') + '</div>' : '');
     clearInterval(timerRing);
     var pick = nextChime();
     if (t.chime) pick = Object.assign({}, pick, { url: '/api/chime/' + t.chime + '.wav?v=' + loud('timer') });
@@ -2606,10 +2606,12 @@
       return c.state === 'running' || c.state === 'suspended' ? c.state === 'running' : true;
     } catch (e) { chirp(); return false; }
   }
-  function stopTimerRing() { clearInterval(timerRing); timerRing = null; timerAlert = null; api('POST', '/api/timers/silence', {}).catch(function () {}); $('timerDone').className = 'timer-done hidden'; }
+  function stopTimerRing() { clearInterval(timerRing); timerRing = null; timerAlert = null; api('POST', '/api/timers/silence', {}).catch(function () {}); timerGone(); }
+  // It fades and stays in front for a moment, so a second tap on Stop never lands on a tile behind it (which could be the kids' internet).
+  function timerGone() { var el = $('timerDone'); if (/hidden/.test(el.className)) return; el.className = 'timer-done going'; setTimeout(function () { if (!timerAlert) el.className = 'timer-done hidden'; }, 600); }
   var ringBlocked = null;
   $('timerDone').addEventListener('click', function () {
-    ringBlocked = null; // a tap always dismisses; it never starts a sound
+    if (!timerAlert) return; ringBlocked = null; // a tap always dismisses; it never starts a sound
     stopTimerRing();
   });
 
@@ -6662,7 +6664,7 @@
     on(es, 'timers', function (l) { state.timers = l; renderTimers(); });
     on(es, 'timerDone', timerRang);
     on(es, 'timerSound', timerSound);
-    on(es, 'timerStop', function () { if (timerAlert) { clearInterval(timerRing); timerRing = null; timerAlert = null; ringBlocked = null; $('timerDone').className = 'timer-done hidden'; } });
+    on(es, 'timerStop', function () { if (timerAlert) { clearInterval(timerRing); timerRing = null; timerAlert = null; ringBlocked = null; timerGone(); } });
     on(es, 'reminders', function (l) { state.reminders = l; if (settingsShow('schedules')) renderSettings(); });
     on(es, 'announce', function (a) { wakeUp(); chirp('message'); noticeCard({ key: 'announce', quiet: true, icon: '<path d="M3 10v4h4l5 5V5L7 10zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>', title: 'Announcement', text: a.text, tap: function (card) { card.gone(); } }); speak(a.text); });
     on(es, 'rainComing', function (c) { rainCard(c, true); }); on(es, 'rainCard', function (c) { rainCard(c); });
