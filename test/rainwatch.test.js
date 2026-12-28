@@ -58,6 +58,17 @@ test('nothing while it\'s already raining at home, or with an old picture, or wh
   const st = require('../core/store').load(); st.settings.rainWatch = false; asked = 0; assert.equal(await o.check(T0 + 60000), null); assert.equal(asked, 0); st.settings.rainWatch = true;
 });
 
+test('the card stays, and says what happens to the rain', async () => {
+  const st = require('../core/store').load(); st.rainCard = null; const seen = [];
+  rain = shower(-62, 12, 45, -9, 22, 26); const w = new R.RainWatch(() => HOME); w.on('card', (c) => seen.push(c.title));
+  for (let now = 4; now <= 180; now += 10) { frames = [now - 34, now - 24, now - 14, now - 4]; await w.check(T0 + now * 60000); }
+  assert.equal(seen.filter((x) => x === 'It\'s raining').length, 1); assert.equal(seen[seen.length - 1], 'The rain has passed'); assert.equal(st.rainCard.was, 'over');
+  // Heads here, then turns away.
+  st.rainCard = null; seen.length = 0; const to = shower(-62, 12, 45, -9, 22, 26), far = shower(-62, -90, 45, -20, 22, 26); const v = new R.RainWatch(() => HOME); v.on('card', (c) => seen.push(c.title));
+  rain = to; for (const now of [4, 14, 24]) { frames = [now - 34, now - 24, now - 14, now - 4]; await v.check(T0 + now * 60000); } assert.equal(st.rainCard.was, 'coming');
+  rain = far; for (const now of [84, 94, 104, 114]) { frames = [now - 34, now - 24, now - 14, now - 4]; await v.check(T0 + now * 60000); } assert.equal(st.rainCard.title, 'The rain missed us');
+});
+
 test('a picture that was seen isn\'t fetched again', async () => {
   palette = true; rain = shower(-62, 12, 45, -9, 22, 26); const w = new R.RainWatch(() => HOME), n = R.tiles(HOME).length; frames = [-30, -20, -10, 0]; asked = 0; await w.check(T0 + 60000); assert.equal(asked, 4 * n); await w.check(T0 + 5 * 60000); assert.equal(asked, 4 * n);
   frames = [-20, -10, 0, 10]; await w.check(T0 + 11 * 60000); assert.equal(asked, 5 * n); palette = false;

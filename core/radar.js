@@ -122,9 +122,22 @@ function words(c) { // short: the card has one line
 }
 
 class RainWatch extends EventEmitter {
-  constructor(place) { super(); this.place = place; this.list = []; this.said = 0; this.dryFrom = 0; this.last = null; } // place(): { lat, lon } or null
+  constructor(place) { super(); this.place = place; this.list = []; this.said = 0; this.lost = 0; this.last = null; } // place(): { lat, lon } or null
   on_() { return store.load().settings.rainWatch !== false; }
   view() { return this.last; }
+  // The card on the home page: it stays until it's swiped away, so what it says is kept right. { id, title, text, was: coming, here or over }
+  card() { const c = store.load().rainCard; return c && Date.now() - c.id < 24 * 3600000 ? c : null; }
+  keep(c) { store.load().rainCard = c; store.save(); }
+  follow(l, now) {
+    const c = store.load().rainCard; if (!c || c.was === 'over') return;
+    let n = null;
+    if (l.wet) n = { title: 'It\'s raining', text: 'The rain has got here', was: 'here' };
+    else if (l.coming) n = Object.assign(words(l.coming), { was: 'coming' });
+    else if (c.was === 'here') n = { title: 'The rain has passed', text: 'No more on its way here', was: 'over' };
+    else if (++this.lost >= 3) n = { title: 'The rain missed us', text: 'It\'s no longer heading here', was: 'over' }; // three pictures running: one can be wrong
+    if (l.wet || l.coming) this.lost = 0;
+    if (n && (n.title !== c.title || n.text !== c.text)) { this.keep(Object.assign({}, c, n)); this.emit('card', this.card()); }
+  }
   async frame(host, f, home) {
     const pics = {};
     await Promise.all(tiles(home).map(async ([x, y]) => {
@@ -144,10 +157,10 @@ class RainWatch extends EventEmitter {
     const l = look(home, list), age = Math.round((now - list[list.length - 1].t) / 60000), was = this.last; // the picture is some minutes old: the rain has come nearer since
     if (l.coming) l.coming.mins = Math.max(5, l.coming.mins - age);
     this.last = Object.assign({ at: now }, l);
-    if (l.wet) this.dryFrom = 0; else if (!this.dryFrom) this.dryFrom = now;
     // Once for each spell of rain. Far away it must be so in two pictures running; close by there's no time for that.
     const sure = l.coming && (l.coming.mins <= 35 || (was && was.coming && now - was.at < 25 * 60000));
-    if (sure && now - this.said > 2 * 3600000 && (!this.wetAt || now - this.wetAt > 3600000)) { this.said = now; this.emit('coming', Object.assign({}, l.coming, words(l.coming))); }
+    if (sure && now - this.said > 2 * 3600000 && (!this.wetAt || now - this.wetAt > 3600000)) { this.said = now; const c = words(l.coming); this.keep(Object.assign({ id: now, was: 'coming' }, c)); this.emit('coming', Object.assign({ id: now }, l.coming, c)); }
+    else this.follow(l, now);
     if (l.wet) this.wetAt = now;
     return this.last;
   }

@@ -311,6 +311,7 @@ weather.on('change', (w) => broadcast('weather', w));
 // Rain on its way here, seen on the rain radar (core/radar.js).
 const rainWatch = new (require('./core/radar').RainWatch)(() => { const d = weather.view().data, p = store.load().weatherPlace; return d && d.lat != null ? d : p || null; });
 rainWatch.on('coming', (c) => broadcast('rainComing', c));
+rainWatch.on('card', (c) => broadcast('rainCard', c));
 photos.on('change', (p) => broadcast('photos', p));
 google.on('change', (g) => broadcast('google', g));
 google.on('mail-new', (m) => broadcast('mail', m));
@@ -1169,7 +1170,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/weather/days') return send(res, 200, { days: await weather.pastDays() });
     m = /^\/api\/weather\/history\/(\d{8})$/.exec(p);
     if (m) { try { return send(res, 200, { day: m[1], points: await weather.pastDay(m[1]) }); } catch (e) { return send(res, 502, { error: e.message }); } }
-    if (p === '/api/weather/radar') return send(res, 200, { on: rainWatch.on_(), last: rainWatch.view(), error: rainWatch.error || null });
+    if (p === '/api/weather/radar') return send(res, 200, { on: rainWatch.on_(), last: rainWatch.view(), card: rainWatch.card(), error: rainWatch.error || null });
     if (p === '/api/weather/history') return send(res, 200, weather.historyView());
     m = /^\/api\/photos\/(add|remove|settings|sync)$/.exec(p);
     if (m && req.method === 'POST') {
