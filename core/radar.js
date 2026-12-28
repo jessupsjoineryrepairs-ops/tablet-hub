@@ -154,6 +154,13 @@ class RainWatch extends EventEmitter {
     const l = this.last && now - this.last.at < 20 * 60000 ? this.last : {};
     return { host: /^https?:\/\/[\w.:-]+$/.test(this.pics.host) ? this.pics.host : '', frames: this.pics.frames, move: l.move || null, about: l.about == null ? null : l.about };
   }
+  // One square of one of those pictures. Through the hub: every screen gets it from here, and the radar is asked for it once.
+  async tile(t, x, y) {
+    const m = await this.map(), f = m.frames.find((p) => p.t === t); if (!f || !m.host || !(x >= 60 && x <= 64 && y >= 37 && y <= 41)) return null;
+    const had = this.tiles = this.tiles || new Map(), key = f.path + '/512/6/' + x + '/' + y; for (const k of had.keys()) if (!m.frames.some((p) => k.startsWith(p.path + '/'))) had.delete(k);
+    if (!had.has(key)) { const go = net.request('GET', m.host + key + '/2/0_0.png', { timeout: 20000, raw: true }).then((r) => { if (r.status !== 200 || r.body.length < 33 || r.body.readUInt32BE(0) !== 0x89504e47) throw new Error('The radar answered ' + r.status); return r.body; }); had.set(key, go); go.catch(() => had.delete(key)); }
+    return had.get(key);
+  }
   async check(now) {
     const home = this.place(); if (!API || !home || home.lat == null || !this.on_()) return null; now = now || Date.now();
     const key = home.lat + ',' + home.lon; if (this.key !== key) { this.key = key; this.list = []; }

@@ -17,7 +17,7 @@ const HOME = { lat: -37.7, lon: 176.2 }, T0 = Date.UTC(2026, 11, 28, 1, 0);
 let rain = () => -1, frames = [], palette = false, asked = 0; // rain(east km, south km, minutes since T0): a colour
 const srv = http.createServer((q, r) => {
   if (q.url === '/public/weather-maps.json') return r.end(JSON.stringify({ host: 'http://127.0.0.1:' + srv.address().port, radar: { past: frames.map((m) => ({ time: (T0 + m * 60000) / 1000, path: '/v2/radar/' + m })) } }));
-  const m = q.url.match(/^\/v2\/radar\/(-?\d+)\/256\/7\/(\d+)\/(\d+)\/2\/0_0\.png$/); asked++; assert.ok(m, q.url);
+  const m = q.url.match(/^\/v2\/radar\/(-?\d+)\/(?:256\/7|512\/6)\/(\d+)\/(\d+)\/2\/0_0\.png$/); asked++; assert.ok(m, q.url);
   const all = 256 * 128, k = 40075.017 * Math.cos(HOME.lat * Math.PI / 180) / all, x0 = (HOME.lon + 180) / 360 * all, y0 = (1 - Math.asinh(Math.tan(HOME.lat * Math.PI / 180)) / Math.PI) / 2 * all;
   r.end(draw(256, 256, (x, y) => rain((m[2] * 256 + x - x0) * k, (m[3] * 256 + y - y0) * k, +m[1]), palette));
 });
@@ -79,4 +79,10 @@ test('the live rain map: two hours of pictures, the way the rain goes, and never
   frames = Array.from({ length: 16 }, (_, i) => -130 + i * 10); const m = await w.map(T0 + 24 * 60000);
   assert.equal(m.frames.length, 13); assert.deepEqual(m.frames[12], { t: T0 + 20 * 60000, path: '/v2/radar/20' }); assert.match(m.host, /^http:\/\/127/); assert.deepEqual(m.move, w.view().move);
   w.pics = { at: T0 + 24 * 60000, host: 'javascript:x', frames: [] }; assert.equal((await w.map(T0 + 24 * 60000)).host, '');
+});
+
+test('its squares come through the hub, each asked for once, and only what is on the map', async () => {
+  const w = new R.RainWatch(() => HOME), now = Math.floor(Date.now() / 60000); frames = [now - T0 / 60000 - 14, now - T0 / 60000 - 4]; const t = T0 + frames[1] * 60000; asked = 0;
+  const [a, b] = await Promise.all([w.tile(t, 63, 39), w.tile(t, 63, 39)]); assert.equal(a, b); assert.equal(a.readUInt32BE(0), 0x89504e47); await w.tile(t, 63, 39); assert.equal(asked, 1);
+  assert.equal(await w.tile(t + 1, 63, 39), null); assert.equal(await w.tile(t, 12, 39), null); assert.equal(asked, 1);
 });
