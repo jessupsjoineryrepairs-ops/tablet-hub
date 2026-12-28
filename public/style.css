@@ -2451,6 +2451,7 @@ body:has(#lights:not(.hidden)) .drawer-grip, body:has(#cPop:not(.hidden)) .drawe
 .globe-nz::before { content: ''; position: absolute; left: -6px; top: -6px; width: 8px; height: 8px; border: 2px solid #ffd07a; border-radius: 50%; box-shadow: 0 0 8px #ffb020; }
 .globe-nz em { position: absolute; left: 14px; top: -10px; white-space: nowrap; font-style: normal; font-weight: 700; font-size: 15px; text-shadow: 0 0 5px #000, 0 0 5px #000; }
 .globe-nz.left em { left: auto; right: 14px; }
+.globe-h { position: absolute; left: 50%; top: 74px; transform: translateX(-50%); width: max-content; max-width: 80%; padding: 9px 18px; border-radius: 18px; background: rgba(8,14,40,.82); font-size: 16px; text-align: center; opacity: 0; transition: opacity .4s; pointer-events: none; } .globe-h.on { opacity: 1; }
 .globe-z { position: absolute; right: 14px; top: 50%; margin-top: -84px; } .globe-z button { display: block; width: 52px; height: 52px; margin: 0 0 8px; padding: 0; border: 1px solid rgba(190,200,255,.35); border-radius: 50%; background: rgba(14,22,56,.75); color: #fff; font: inherit; font-size: 28px; line-height: 1; } .globe-z button[data-z="0"] { font-size: 15px; font-weight: 700; }
 @media (max-width: 700px) { .globe-z { top: 84px; margin-top: 0; } .globe-z button { width: 46px; height: 46px; } }
 .globe-b { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; } .globe-w { font-size: 18px; margin: 0 16px 12px; text-shadow: 0 0 6px #000, 0 1px 3px #000; }
