@@ -154,11 +154,21 @@ class RainWatch extends EventEmitter {
     const l = this.last && now - this.last.at < 20 * 60000 ? this.last : {};
     return { host: /^https?:\/\/[\w.:-]+$/.test(this.pics.host) ? this.pics.host : '', frames: this.pics.frames, move: l.move || null, about: l.about == null ? null : l.about };
   }
+  // The radar allows a hundred requests a minute for the whole house: at most 75 of them for the map, the rest wait their turn.
+  async calm() {
+    const l = this.asks = this.asks || []; for (;;) { const now = Date.now(); while (l.length && now - l[0] > 60000) l.shift(); if (l.length < 75) { l.push(now); return; } await new Promise((r) => setTimeout(r, 1000)); }
+  }
+  // Fetched before anybody looks, one after the other, so that the map can play at once: all of them after a start, then six squares every ten minutes.
+  async warm() {
+    if (this.warming || !API) return; this.warming = true;
+    try { const m = await this.map(); for (const f of m.frames.slice().reverse()) for (const x of [62, 63]) for (const y of [38, 39, 40]) if (!(this.tiles && this.tiles.has(f.path + '/512/6/' + x + '/' + y))) { await this.tile(f.t, x, y); await new Promise((r) => setTimeout(r, 300)); } }
+    catch (e) { /* at the next round */ } finally { this.warming = false; }
+  }
   // One square of one of those pictures. Through the hub: every screen gets it from here, and the radar is asked for it once.
   async tile(t, x, y) {
     const m = await this.map(), f = m.frames.find((p) => p.t === t); if (!f || !m.host || !(x >= 60 && x <= 64 && y >= 37 && y <= 41)) return null;
     const had = this.tiles = this.tiles || new Map(), key = f.path + '/512/6/' + x + '/' + y; for (const k of had.keys()) if (!m.frames.some((p) => k.startsWith(p.path + '/'))) had.delete(k);
-    if (!had.has(key)) { const go = net.request('GET', m.host + key + '/2/0_0.png', { timeout: 20000, raw: true }).then((r) => { if (r.status !== 200 || r.body.length < 33 || r.body.readUInt32BE(0) !== 0x89504e47) throw new Error('The radar answered ' + r.status); return r.body; }); had.set(key, go); go.catch(() => had.delete(key)); }
+    if (!had.has(key)) { const go = this.calm().then(() => net.request('GET', m.host + key + '/2/0_0.png', { timeout: 20000, raw: true })).then((r) => { if (r.status !== 200 || r.body.length < 33 || r.body.readUInt32BE(0) !== 0x89504e47) throw new Error('The radar answered ' + r.status); return r.body; }); had.set(key, go); go.catch(() => had.delete(key)); }
     return had.get(key);
   }
   async check(now) {
@@ -179,7 +189,7 @@ class RainWatch extends EventEmitter {
     if (l.wet) this.wetAt = now;
     return this.last;
   }
-  start() { const go = () => this.check().then(() => { this.error = null; }, (e) => { this.error = e.message; }); clearInterval(this.timer); setTimeout(go, 40000).unref(); this.timer = setInterval(go, 5 * 60000); this.timer.unref(); }
+  start() { const go = () => this.check().then(() => { this.error = null; }, (e) => { this.error = e.message; }).then(() => this.warm()); clearInterval(this.timer); setTimeout(go, 40000).unref(); this.timer = setInterval(go, 5 * 60000); this.timer.unref(); }
 }
 
 module.exports = { RainWatch, png, dbz, motion, look, words, tiles, grid, townNear, N, CELL, HALF, TILE, ZOOM };
