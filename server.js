@@ -310,7 +310,9 @@ registry.on('remove', (id) => broadcast('remove', { id }));
 automation.on('change', (a) => broadcast('automation', a));
 weather.on('change', (w) => broadcast('weather', w));
 // Rain on its way here, seen on the rain radar (core/radar.js).
-const rainWatch = new (require('./core/radar').RainWatch)(() => { const d = weather.view().data, p = store.load().weatherPlace; return d && d.lat != null ? d : p || null; });
+const rainWatch = new (require('./core/radar').RainWatch)(() => { const d = weather.view().data, p = store.load().weatherPlace; return d && d.lat != null ? d : p || null; },
+  () => { const d = weather.view().data; return !d || d.backup || typeof d.rainRate !== 'number' || !(Date.now() - Date.parse(d.at) < 30 * 60000) ? null : d.rainRate > 0; },
+  new (require('./core/gauges').Gauges)(() => { const w = store.load().weather || {}; return w.stationId && w.apiKey ? w.apiKey : ''; }));
 rainWatch.on('coming', (c) => broadcast('rainComing', c));
 rainWatch.on('card', (c) => broadcast('rainCard', c));
 photos.on('change', (p) => broadcast('photos', p));
