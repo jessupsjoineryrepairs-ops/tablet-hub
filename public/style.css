@@ -2449,6 +2449,9 @@ body:has(#lights:not(.hidden)) .drawer-grip, body:has(#cPop:not(.hidden)) .drawe
 .wx-map { display: block; width: 100%; height: 68vh; border: 0; border-radius: 18px; background: #0f1330; }
 .rm { position: relative; overflow: hidden; }
 .rm canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.rm-key { position: absolute; left: 14px; bottom: 94px; display: flex; align-items: center; gap: 9px; padding: 7px 14px; border-radius: 999px; background: rgba(6,10,28,.75); color: #fff; font-size: 12px; font-weight: 600; pointer-events: none; }
+.rm-key i { width: 120px; height: 8px; border-radius: 4px; }
+@media (max-width: 700px) { .rm-key i { width: 70px; } }
 .rm-say { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: 999px; background: rgba(6,10,28,.82); color: #fff; font-size: 15px; text-align: center; pointer-events: none; }
 .rm-z { position: absolute; right: 14px; top: 14px; display: flex; flex-direction: column; gap: 8px; }
 .rm-z button { width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(6,10,28,.75); color: #fff; font-size: 24px; line-height: 1; padding: 0; }
