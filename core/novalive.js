@@ -313,6 +313,12 @@ async function handle(client, assistant, voice) {
         for (let i = 0; i < 12 && no(); i++) await new Promise((r) => setTimeout(r, 50));
         const why = no(); if (why) { log('heard "' + (afterName(heard) || heard).trim() + '": ' + why.split('. ')[0]); return respond({ error: why }); }
       }
+      // "Set a timer to block the kids", and no time said: she asks, and never borrows the time of another timer.
+      if (/^(?:set_timer|do_later)$/.test(fc.name) && (P.touches(assistant.registry, fc.name, input) || (assistant.registry && assistant.registry.list && P.meant(assistant.registry, input.label)))) {
+        for (let i = 0; i < 12 && !P.timed(afterName(heard) || heard); i++) await new Promise((r) => setTimeout(r, 50));
+        const w = afterName(heard) || heard;
+        if (w.trim() && !P.timed(w)) { log('heard "' + w.trim() + '": no time was said, so she asks'); return respond({ error: 'They did not say when. Nothing was set. Ask: "In how long should I block them?" Do not take the time of another timer.' }); }
+      }
       const reason = assistant._needsConfirm(fc.name, input);
       if (reason) {
         const k = fc.name + JSON.stringify(input);
