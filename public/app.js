@@ -725,6 +725,7 @@
       }
     }
     if (d.error) h += '<div class="error">' + esc(d.error) + '</div>';
+    if (d.info && d.info.own && d.info.own.length) h += '<div class="sub warn">This light has its own schedule in the Tapo app: ' + d.info.own.map(function (x) { return 'comes ' + (x.on ? 'on' : 'off') + (x.sun ? ' with the sun' : ' at ' + clock12(x.at)); }).map(esc).join(', ') + '. It runs without the hub. To stop it, delete it in the Tapo app.</div>';
     if (d.kind === 'light' && d.changed && d.changed.length) h += how('lightlog', 'What changed this light', d.changed.slice(-8).reverse().map(function (x) {
       return '<div class="sub"><b>' + esc(x.what) + '</b> · ' + esc(new Date(x.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit', hour12: true })) + (x.by ? '<br>By ' + esc(x.by) : '') + '</div>';
     }).join(''));
