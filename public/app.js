@@ -3128,12 +3128,11 @@
     var h = '<h2>Weather</h2><div class="sub">' + esc(wd.station || 'Your station') + ' · ' + new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) + ((wd.forecast || {}).picturesFrom ? ' · forecast pictures: ' + esc(wd.forecast.picturesFrom) : '') + '</div>' +
       '<div class="wx-tabs">' + tabs.map(function (k) { var kk = k === w.metric || (w.metric === 'rate' && k === 'rain'); return '<button data-wxm="' + k + '" class="' + (kk ? 'sel' : '') + '">' + esc(k === 'maps' ? 'Live maps' : WX[k].label) + '</button>'; }).join('') + '</div>';
     if (w.metric === 'maps') {
-      // Windy's own map for pages to show (windy.com/embed), over Tauranga. Only built anew when the other map is picked: it would start over.
+      // The rain is the hub's own map (rainmap.js): Windy's play button can't be reached from here. The wind is Windy's map for pages to show (windy.com/embed), over Tauranga. Only built anew when the other map is picked: it would start over.
       var over = w.map === 'wind' ? 'wind' : 'radar', at = 'lat=-37.69&lon=176.17&zoom=8';
       var maps = h + '<div class="wx-maps"><button data-wxmap="radar" class="' + (over === 'radar' ? 'sel' : '') + '">Rain</button><button data-wxmap="wind" class="' + (over === 'wind' ? 'sel' : '') + '">Wind</button></div>' + (over === 'radar' ? '<div class="wx-says" id="rainWatch"></div>' : '') +
-        '<iframe class="wx-map" title="Live map" src="https://embed.windy.com/embed2.html?' + at + '&level=surface&overlay=' + over + '&product=' + (over === 'radar' ? 'radar' : 'ecmwf') +
-        '&metricWind=km%2Fh&metricTemp=%C2%B0C&metricRain=mm&message=true&calendar=now&type=map&location=coordinates"></iframe>';
-      if (maps !== w.lastHtml || !$('sheetBody').querySelector('.wx-map')) { w.lastHtml = maps; $('sheetBody').innerHTML = maps; if (over === 'radar') rainLine(); }
+        (over === 'radar' ? '<div class="wx-map rm"></div>' : '<iframe class="wx-map" title="Live map" src="https://embed.windy.com/embed2.html?' + at + '&level=surface&overlay=wind&product=ecmwf&metricWind=km%2Fh&metricTemp=%C2%B0C&metricRain=mm&message=true&calendar=now&type=map&location=coordinates"></iframe>');
+      if (maps !== w.lastHtml || !$('sheetBody').querySelector('.wx-map')) { w.lastHtml = maps; $('sheetBody').innerHTML = maps; if (over === 'radar') { rainLine(); HubRain.mount($('sheetBody').querySelector('.rm'), wd); } }
       return;
     }
     if (w.metric === 'station') {

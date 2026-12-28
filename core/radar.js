@@ -102,11 +102,12 @@ const SIDES = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west
 // The pictures [{ t, g }], oldest first -> { wet: raining at home now } and, when rain is on its way, coming: { mins, where, side, km, heavy, speed }.
 function look(home, list) {
   const last = list[list.length - 1], out = { wet: false, coming: null }; if (!last) return out;
+  let any = 0; for (const x of last.g) if (x >= 15) any++; out.about = Math.round(any / last.g.length * 1000) / 10; // how much of the map has rain, in %
   out.wet = round(last.g, 0, 0, 5).share >= 0.2;
   const moves = list.slice(-4, -1).map((p) => motion(p.g, last.g, (last.t - p.t) / 3600000)).filter(Boolean); if (moves.length < 2) return out;
   const mid = (k) => moves.map((m) => m[k]).sort((a, b) => a - b)[Math.floor((moves.length - 1) / 2)], v = { x: mid('x'), y: mid('y') }, speed = Math.hypot(v.x, v.y);
   if (moves.some((m) => Math.hypot(m.x - v.x, m.y - v.y) > Math.max(15, speed * 0.5))) return out; // they don't agree on which way it goes
-  out.speed = Math.round(speed); if (out.wet || speed < 6) return out;
+  out.speed = Math.round(speed); out.move = { x: Math.round(v.x), y: Math.round(v.y) }; if (out.wet || speed < 6) return out;
   for (let m = 5; m <= WINDOW; m += 5) {
     const x = -v.x * m / 60, y = -v.y * m / 60, far = Math.hypot(x, y); if (far > HALF - 10) break;
     const w = round(last.g, x, y, 4 + far * 0.06); if (w.share < 0.3) continue; // the further off, the wider it looks: but then a good part of it must be rain
@@ -145,6 +146,13 @@ class RainWatch extends EventEmitter {
       if (r.status !== 200) throw new Error('The radar answered ' + r.status); pics[x + '/' + y] = png(r.body);
     }));
     return { t: f.time * 1000, g: grid(home, pics) };
+  }
+  // For the live rain map (public/rainmap.js): where the pictures of the last two hours are, and which way the rain goes (km an hour east and south).
+  async map(now) {
+    now = now || Date.now(); if (!API) throw new Error('No radar');
+    if (!this.pics || now - this.pics.at > 60000) { const j = await net.getJson(API + '/public/weather-maps.json', { timeout: 15000 }); this.pics = { at: now, host: String(j.host || ''), frames: ((j.radar || {}).past || []).slice(-13).map((f) => ({ t: f.time * 1000, path: String(f.path) })).filter((f) => /^\/[\w/-]+$/.test(f.path)) }; }
+    const l = this.last && now - this.last.at < 20 * 60000 ? this.last : {};
+    return { host: /^https?:\/\/[\w.:-]+$/.test(this.pics.host) ? this.pics.host : '', frames: this.pics.frames, move: l.move || null, about: l.about == null ? null : l.about };
   }
   async check(now) {
     const home = this.place(); if (!API || !home || home.lat == null || !this.on_()) return null; now = now || Date.now();
