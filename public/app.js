@@ -2918,10 +2918,20 @@
         '<button class="btn small" data-rainwatch="' + (j.on ? '' : '1') + '">Tell me when rain is coming: <b>' + (j.on ? 'On' : 'Off') + '</b></button> <a class="muted small" href="https://www.rainviewer.com/" target="_blank" rel="noopener">Radar: RainViewer</a>';
     }, function () {});
   }
-  function rainCard(c) {
-    if (isNightTime()) return; // nobody wants waking for it
-    wakeUp(); noticeCard({ key: 'rain', ms: 3 * CARD_MS, icon: '<path d="M12 2.500c3.500 4.500 6 7.700 6 11a6 6 0 0 1-12 0c0-3.300 2.500-6.500 6-11z"/>', title: c.title, sub: 'Rain radar', text: c.text, hint: 'Tap to see the map', tap: function (card) { card.gone(); openWeatherDetail('maps'); } });
+  // The card stays on the home page until it's swiped away on this screen, and what it says is kept right by the hub. fresh: it was only just seen on the radar.
+  var rainEl = null, rainAt = 0;
+  function rainCard(c, fresh) {
+    if (!c || localStorage.getItem('rainGone') === String(c.id)) return;
+    if (rainEl && rainEl.parentNode && !fresh) { rainEl.querySelector('.nt-txt b').textContent = c.title; rainEl.querySelector('.nt-body').textContent = c.text; return; }
+    if (fresh && !isNightTime()) { wakeUp(); rainAt = Date.now(); } else rainAt = 0; // nobody wants waking for it
+    rainEl = noticeCard({ key: 'rain', stays: true, quiet: !rainAt, icon: '<path d="M12 2.500c3.500 4.500 6 7.700 6 11a6 6 0 0 1-12 0c0-3.300 2.500-6.500 6-11z"/>', title: c.title, sub: 'Rain radar', text: c.text, hint: 'Tap for the map, swipe to close',
+      tap: function () { openWeatherDetail('maps'); }, gone: function () { rainEl = null; try { localStorage.setItem('rainGone', c.id); } catch (e) {} } });
+    rainPlace();
   }
+  // On the other pages it shows for half a minute, then waits on the home page.
+  function rainPlace() { if (rainEl) rainEl.style.display = Date.now() - rainAt < 30000 || (state.page === 'home' && !state.openId && $('settings').classList.contains('hidden')) ? '' : 'none'; }
+  setInterval(rainPlace, 1000);
+  function rainLoad() { fetch('/api/weather/radar').then(function (r) { return r.json(); }).then(function (j) { rainCard(j.card); }).catch(function () {}); }
   function openWeatherDetail(metric) {
     if (metric === 'today') metric = 'station';
     closeSheets();
@@ -5195,7 +5205,7 @@
     c.innerHTML = cardFx(o.key.split(' ')[0]) + '<span class="nt-ic"><svg viewBox="0 0 24 24">' + o.icon + '</svg></span><span class="nt-txt"><b>' + esc(o.title) + '</b>' + (o.sub ? '<span class="nt-sub">' + esc(o.sub) + '</span>' : '') +
       '<span class="nt-body">' + esc(o.text || '') + '</span>' + (o.hint ? '<span class="nt-hint">' + esc(o.hint) + '</span>' : '') + '</span>' + (o.more || '') + '<i class="nt-bar"></i>';
     c.gone = function (dx, dy) {
-      clearTimeout(timer); if (c.leaving) return; c.leaving = true;
+      clearTimeout(timer); if (c.leaving) return; c.leaving = true; if (o.gone) o.gone();
       c.style.transition = 'transform .25s ease-in, opacity .25s'; c.style.transform = 'translate(' + (dx || 0) + 'px,' + (dx ? 0 : dy || -160) + 'px)'; c.style.opacity = '0';
       setTimeout(function () { c.remove(); }, 260);
     };
@@ -5224,8 +5234,8 @@
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
     ['touchstart', 'touchmove', 'touchend'].forEach(function (n) { c.addEventListener(n, function (e) { e.stopPropagation(); }, { passive: true }); }); // the page underneath must not swipe too
     box.insertBefore(c, box.firstChild);
-    while (box.children.length > 3) box.lastChild.remove();
-    c.stay(o.ms || CARD_MS);
+    while (box.children.length > 3) { var old = box.lastChild; if (old.classList.contains('stays')) old = old.previousSibling; old.remove(); }
+    if (o.stays) c.classList.add('stays'); else c.stay(o.ms || CARD_MS);
     if (!o.quiet) try { chirp('message'); } catch (e) {}
     return c;
   }
@@ -6600,6 +6610,7 @@
       topButtons();
       if (s.weather) state.weather = s.weather;
       if (s.weatherSettings) state.weatherSettings = s.weatherSettings;
+      rainLoad();
       if (s.photos) state.photos = s.photos;
       if (s.google) state.google = s.google;
       state.live = s.live || {};
@@ -6654,7 +6665,7 @@
     on(es, 'timerStop', function () { if (timerAlert) { clearInterval(timerRing); timerRing = null; timerAlert = null; ringBlocked = null; $('timerDone').className = 'timer-done hidden'; } });
     on(es, 'reminders', function (l) { state.reminders = l; if (settingsShow('schedules')) renderSettings(); });
     on(es, 'announce', function (a) { wakeUp(); chirp('message'); noticeCard({ key: 'announce', quiet: true, icon: '<path d="M3 10v4h4l5 5V5L7 10zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>', title: 'Announcement', text: a.text, tap: function (card) { card.gone(); } }); speak(a.text); });
-    on(es, 'rainComing', rainCard);
+    on(es, 'rainComing', function (c) { rainCard(c, true); }); on(es, 'rainCard', function (c) { rainCard(c); });
     on(es, 'wallSay', wallSay);
     on(es, 'tabletCam', tabletCamMsg);
     on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said);
