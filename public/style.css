@@ -268,6 +268,9 @@ body.night .k-tv, body.night .k-speaker { --tint: #3a1a2e; } body.night .k-secur
 .cam-full-bar .btn { margin-left: 10px; }
 .cam-turn { position: absolute; right: 22px; bottom: 22px; z-index: 3; display: grid; grid-template: repeat(3, 72px) / repeat(3, 72px); touch-action: none; -webkit-user-select: none; user-select: none; }
 .cam-turn.hidden { display: none; }
+/* What Nova knows (knows.js) */
+.knows-guess { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; } .knows-guess button { padding: 10px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--chip); color: var(--brand); font: inherit; font-weight: 700; }
+.knows .set-row small { opacity: .7; margin-left: 8px; }
 /* Zooming (camzoom.js) */
 .cam-full, .doorbell { overflow: hidden; touch-action: none; } .cam-full-video, .doorbell-video { transform-origin: 50% 50%; } .cam-full-video.zoomed { cursor: grab; }
 .cam-wall { touch-action: pan-y; }

@@ -57,7 +57,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camzoom.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'maker.js', 'globe.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camzoom.js', 'knows.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'maker.js', 'globe.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -1287,6 +1287,12 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---- Assistant ----
+    if (p === '/api/assistant/knows') { // what Nova knows about the family: behind the PIN, like the rest of Settings
+      if (!security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true });
+      const M = require('./core/memory'), clients = () => ((registry.get('eero-account') || {}).state || {}).clients;
+      if (req.method === 'POST') { const ok = M.change(await readBody(req)); return send(res, ok ? 200 : 400, Object.assign({ ok, error: ok ? undefined : 'That couldn\'t be saved.' }, M.view(clients()))); }
+      return send(res, 200, Object.assign({ ok: true }, M.view(clients())));
+    }
     m = /^\/api\/assistant\/(settings|chat|confirm|reset|test)$/.exec(p);
     if (m && req.method === 'POST') {
       const body = await readBody(req);
