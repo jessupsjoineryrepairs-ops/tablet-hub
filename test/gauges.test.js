@@ -23,7 +23,7 @@ test('never without a key, not for a while after a refusal, and three hundred ti
   const h = new G(() => 'k1'); asked = []; for (let i = 0; i < 400; i++) { h.read.clear(); await h.rain(TOWN, T0 + i); } assert.equal(asked.length, 300);
 });
 test('which towns the rain passes: from the west Matamata, the Kaimais, not Rotorua; from the south-east others', () => {
-  const w = R.onTheWay(HOME, { x: 50, y: -8 }); assert.ok(w.length >= 2 && w.length <= 4); const names = w.map((t) => t.name); assert.ok(names.includes('Matamata') || names.includes('the Kaimais'), names.join()); assert.ok(!names.includes('Rotorua') && !names.includes('Whakatāne')); assert.ok(w.every((t, i) => !i || t.mins >= w[i - 1].mins));
+  const w = R.onTheWay(HOME, { x: 50, y: -8 }); assert.ok(w.length >= 2 && w.length <= 6); const names = w.map((t) => t.name); assert.ok(names.includes('Matamata'), names.join()); { const e = R.onTheWay({ lat: -37.7, lon: 176.17 }, { x: 48, y: 13 }).map((t) => t.name); assert.ok(e.includes('Matamata') && e.includes('the Kaimais') && e.includes('Te Aroha'), 'the rain of 29 December 2026: ' + e.join()); } assert.ok(!names.includes('Rotorua') && !names.includes('Whakatāne')); assert.ok(w.every((t, i) => !i || t.mins >= w[i - 1].mins));
   assert.ok(R.onTheWay(HOME, { x: -30, y: -30 }).every((t) => t.lon > HOME.lon - 0.05)); assert.deepEqual(R.onTheWay(HOME, { x: 1, y: 1 }), []);
 });
 test('rain in Matamata now: told, with how long; dry there: not told, whatever an old picture says; a fresh picture counts by itself', () => {
