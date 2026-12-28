@@ -269,7 +269,7 @@ class Registry extends EventEmitter {
     }
     this.busy.add(dev.id);
     let done; this.running.set(dev.id, new Promise((r) => { done = r; }));
-    const before = JSON.stringify([dev.state, dev.online, dev.needs, dev.error, dev.name]);
+    const before = JSON.stringify([dev.state, dev.online, dev.needs, dev.error, dev.name]), shown = dev.online && dev.state ? { on: dev.state.on, color: dev.state.color, effect: dev.state.effect } : null;
     const oldDefault = dev.defaultName, lit = dev.kind === 'light' && dev.online && !!(dev.state || {}).on, toldAt = (this.lookAt || {})[dev.id];
     try {
       const children = await adapter.refresh(dev, this.ctx(dev));
@@ -313,6 +313,14 @@ class Registry extends EventEmitter {
     if (adapter.tellsLook && settled) {
       const first = !dev.config.lookNow;
       if (this._logLook(dev, first ? '' : adapter.tellsLook)) { if (!first) (this.lookAt = this.lookAt || {})[dev.id] = Date.now(); this._persist(dev); }
+    }
+    // A light that says exactly what it shows (Tapo) has another colour or effect, or came on, without the hub: written down for its page.
+    if (adapter.outside && settled && shown && dev.kind === 'light' && !(this.fx && this.fx.current(dev.id))) {
+      const s = dev.state || {}, h = require('./palette').hue, a = h(shown.color), b = h(s.color), came = !!s.on && shown.on === false, other = !!s.on && ((s.effect || null) !== (shown.effect || null) || (!s.effect && a != null && b != null && Math.min(Math.abs(a - b), 360 - Math.abs(a - b)) > 20));
+      if (came || other) {
+        const e = s.effect && (s.effects || []).find((x) => x.id === s.effect), what = s.effect ? (e && e.name) || s.effectName || 'An effect' : require('./palette').colourName(s.color) || 'White';
+        dev.config.lookNow = s.effect ? String(s.effect) : 'colour'; dev.config.lookLog = (dev.config.lookLog || []).concat({ at: Date.now(), what, by: adapter.outside(dev) }).slice(-15); this._persist(dev); console.log('[light] ' + dev.name + ' shows ' + what + ' by itself: ' + adapter.outside(dev));
+      }
     }
     // It plays a Christmas look that nobody picked: its own memory, its app, or another hub. Back to the last other one.
     if (this.season && dev.kind === 'light' && settled && Date.now() - (dev._season || 0) > SEASON_MS && this.season.wrong(this, dev, this._lookOf(dev))) {

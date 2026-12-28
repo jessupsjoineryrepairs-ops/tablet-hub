@@ -62,4 +62,11 @@ function of(dev, state, tree) {
   if (dev.adapter === 'twinkly') return ofTree(tree);
   return null;
 }
-module.exports = { HUB, of, ofAnim, white, ofTapo, ofNanoleaf, ofTree };
+// Which way round the colour wheel (0-360), or null for white and near white; and that in a word.
+function hue(hex) {
+  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || ''); if (!m) return null;
+  const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16) / 255), top = Math.max(r, g, b), d = top - Math.min(r, g, b); if (!top || d / top < 0.2) return null;
+  return ((top === r ? (g - b) / d : top === g ? 2 + (b - r) / d : 4 + (r - g) / d) * 60 + 360) % 360;
+}
+const colourName = (hex) => { const h = hue(hex); return h == null ? '' : [[14, 'Red'], [42, 'Orange'], [70, 'Yellow'], [165, 'Green'], [200, 'Light blue'], [255, 'Blue'], [290, 'Purple'], [340, 'Pink'], [361, 'Red']].find((x) => h < x[0])[1]; };
+module.exports = { hue, colourName, HUB, of, ofAnim, white, ofTapo, ofNanoleaf, ofTree };

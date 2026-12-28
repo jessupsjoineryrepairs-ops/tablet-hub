@@ -8,8 +8,11 @@ const person = () => /^(?:Nova|the hub tablet|a tablet|a phone|a computer|anothe
 // id: an effect as a light knows it; e: how it is in that light's list
 function isXmas(id, e) {
   if (!id || id === 'fx:tree' || /^my:/.test(id)) return false; // (copying the tree, and what was built here)
+  // The effects by their name, not by the group they are shown in: snow and gold stars are for the whole year.
   const D = require('./designs'), F = require('./fx'), d = D.byId(id), f = /^fx:/.test(id) ? F.EFFECTS[String(id).slice(3)] : null;
-  return d ? D.moodOf(d) === 'Christmas' : f ? f.mood === 'Christmas' : (e || {}).mood === 'Christmas' || WORDS.test(id + ' ' + ((e || {}).name || ''));
+  if (d) return D.moodOf(d) === 'Christmas';
+  if (f) return f.mood === 'Christmas' && WORDS.test(id + ' ' + (f.name || '')) || /^fx:(?:christmas|noel|planets|candy|bulbs|santa)$/.test(id);
+  return WORDS.test(id + ' ' + ((e || {}).name || ''));
 }
 const entry = (registry, dev, id) => ((registry.publicView(dev).state || {}).effects || []).find((x) => x.id === id);
 const xmas = (registry, dev, id) => dev.kind === 'light' && dev.adapter !== 'twinkly' && isXmas(id, entry(registry, dev, id)); // (Twinkly is the tree itself)
@@ -18,12 +21,13 @@ const xmas = (registry, dev, id) => dev.kind === 'light' && dev.adapter !== 'twi
 function seen(registry, dev, look, value) {
   const id = look[0], c = dev.config;
   if (id === 'off') { delete c.xmasOk; return; }
-  if (id === 'colour') { const s = dev.state || {}, col = /^#[0-9a-f]{6}$/i.test(value || '') ? value : s.color; delete c.xmasOk; if (col) c.calmLook = ['color', col]; return; }
+  const own = !/schedule|^“/.test(who()); // what a schedule shows is for its own hours: never what a light goes back to later
+  if (id === 'colour') { const s = dev.state || {}, col = /^#[0-9a-f]{6}$/i.test(value || '') ? value : s.color; delete c.xmasOk; if (col && own) c.usual = ['color', col]; return; }
   if (id === 'my:try' || /^\*/.test(id)) return;
-  if (!xmas(registry, dev, id)) { delete c.xmasOk; c.calmLook = ['effect', id]; }
+  if (!xmas(registry, dev, id)) { delete c.xmasOk; if (own) c.usual = ['effect', id]; }
 }
 function instead(registry, dev) {
-  const c = dev.config || {}; if (c.calmLook) return c.calmLook;
+  const c = dev.config || {}; if (c.usual) return c.usual;
   // Not known yet: the newest one in its list of what it showed.
   const all = (registry.publicView(dev).state || {}).effects || [];
   for (const x of (c.lookLog || []).slice().reverse()) { const e = all.find((y) => y.name === x.what); if (e && !xmas(registry, dev, e.id)) return ['effect', e.id]; }

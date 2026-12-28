@@ -280,18 +280,27 @@ class Automation extends EventEmitter {
     const ids = Array.from(new Set(todo.map((x) => x.deviceId))).filter((id) => !left.includes(id) && (last.get(id) || 0) === ((this.registry.lookAt || {})[id] || 0));
     for (const id of ids) if ((this.registry.get(id) || {}).kind === 'light') this.watched.set(id, { scene, steps: todo.filter((x) => x.deviceId === id), off: todo.some((x) => x.deviceId === id && x.action === 'power' && !x.value), failed: failed.some((x) => x.id === id), at: Math.max(Date.now(), (this.registry.lookAt || {})[id] || 0), tries: 0, until: Date.now() + 600000 });
   }
+  // Told a colour, but it goes on with an effect, or (a Tapo light, which says exactly what it shows) has another one.
+  _otherColour(d, col) {
+    const s = d.state || {}, fx = this.registry.fx; if (fx && fx.current(d.id)) return true;
+    const look = this.registry._lookOf && d.adapter === 'nanoleaf' && this.registry._lookOf(d); if (look) return !['colour', 'off'].includes(look[0]) && !/^\*/.test(look[0]);
+    if (d.adapter !== 'tapo') return false; if (s.effect) return true;
+    const { hue } = require('./palette'), a = hue(col), b = hue(s.color); return a != null && b != null && Math.min(Math.abs(a - b), 360 - Math.abs(a - b)) > 30;
+  }
   async _keep(now) {
     if (this.keeping) return; this.keeping = true;
     try {
       await Promise.all(Array.from(this.watched).map(async ([id, w]) => {
         const d = this.registry.get(id), want = (w.steps.find((x) => x.action === 'effect') || {}).value, fx = this.registry.fx;
-        if (!d || now > w.until || (!w.failed && w.tries >= 3) || ((this.registry.lookAt || {})[id] || 0) > w.at) return this.watched.delete(id);
-        if (now - w.at < 15000) return;
+        const on = w.failed && now > w.until && w.scene && !w.off && this._going(w.scene, new Date(now)); // still its hours, and it never answered: once a minute until it does
+        if (!d || (now > w.until && !on) || (!w.failed && w.tries >= 3) || ((this.registry.lookAt || {})[id] || 0) > w.at) return this.watched.delete(id);
+        if (now - w.at < (on ? 60000 : 15000)) return;
         // Only where it's certain what plays: an effect from the hub, or a strip, which says it itself.
         const s = d.state || {}, plays = (fx && fx.current(id)) || (want && (d.info || {}).strip && !['tapo:other', 'strip:rainbow'].includes(s.effect) ? s.effect || null : undefined); // (those two may be ours, dressed up: see tapo-along.js)
         if (w.off && !w.failed && s.on === false) return this.watched.delete(id); // it's off: whoever switches it on from now on may
-        if (w.off ? !w.failed && (!s.on || d.online === false) : !w.failed && (s.on === false || d.online === false || !want || plays === undefined || plays === (fx && fx.isFx(want) ? require('./fx').full(want) : want))) return;
-        w.tries++; console.warn('[scene] ' + d.name + (w.failed ? ' did not answer' : w.off ? ' is still on' : ' plays ' + plays + ' and not ' + want) + ': told again');
+        const col = !want && !w.off && (w.steps.find((x) => x.action === 'color') || {}).value, wrong = !!col && s.on !== false && d.online !== false && this._otherColour(d, col);
+        if (!wrong) if (w.off ? !w.failed && (!s.on || d.online === false) : !w.failed && (s.on === false || d.online === false || !want || plays === undefined || plays === (fx && fx.isFx(want) ? require('./fx').full(want) : want))) return;
+        w.tries++; console.warn('[scene] ' + d.name + (w.failed ? ' did not answer' : w.off ? ' is still on' : ' plays ' + (wrong ? s.effect || s.color : plays) + ' and not ' + (want || col)) + ': told again');
         const r = await require('./bywhom').by('“' + ((w.scene || {}).name || 'a schedule') + '”, trying again', () => this._do(w.steps)), sc = w.scene; if (r.left.includes(id) || (r.last.get(id) || 0) !== ((this.registry.lookAt || {})[id] || 0)) return this.watched.delete(id);
         if (w.failed && !r.failed.length && sc && sc.said) { sc.said = sc.said.split(' · ').filter((x) => x.indexOf(d.name + ': ') !== 0).join(' · '); if (!sc.said) delete sc.said; this._changed(); }
         w.failed = !!r.failed.length; w.at = Math.max(Date.now(), (this.registry.lookAt || {})[id] || 0);
@@ -463,6 +472,19 @@ class Automation extends EventEmitter {
     }
   }
 
+  // A light schedule whose time went by while the hub was off or restarting: it begins now, when it's still its hours. One that only switches on, or off, for an hour after.
+  _missed(s, now) {
+    const steps = s.steps && s.steps.length ? s.steps : s.sceneId ? (this.scene(s.sceneId) || {}).actions || [] : s.step ? [s.step] : [], main = data().scenes.find((y) => this.sceneSchedules(y).on === s), t = main && this.sceneSchedules(main), [h, m] = s.time.split(':').map(Number);
+    if (!steps.length || !steps.every((x) => (this.registry.get(x.deviceId) || { kind: 'light' }).kind === 'light')) return null;
+    for (let back = 0; back <= 1; back++) {
+      const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back, h, m), late = now - at, key = dayKey(at) + ' ' + s.time;
+      if (late < 0 || (s.days.length && !s.days.includes(at.getDay())) || (!s.days.length && back)) continue;
+      if (late < 4 * 60000 || late > CATCH_UP_MS || s.lastKey === key || !s.armedAt || at.getTime() < s.armedAt || (s.lastRun || 0) > at.getTime()) return null;
+      return (t && t.off && t.off.enabled && s.days.length ? this._going(main, now) : late < 3600000) ? key : null;
+    }
+    return null;
+  }
+
   _runSchedule(s, key, now) { return require('./bywhom').by('the schedule “' + s.name + '”', () => this._runSchedule1(s, key, now || new Date())); }
   async _runSchedule1(s, key, now) {
     const from = Date.now();
@@ -512,6 +534,7 @@ class Automation extends EventEmitter {
         break;
       }
       if (s.retry) this._retry(s, now.getTime());
+      const missed = this._missed(s, now); if (missed) { console.log('[schedule] ' + s.name + ': its time went by while the hub was off, so now'); this._runSchedule(s, missed, now); }
     }
     this._catchUp(now);
     this.show.tick(now.getTime());

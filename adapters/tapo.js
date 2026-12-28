@@ -187,8 +187,23 @@ function fromDiscovery(r, address) {
   };
 }
 
+// The schedules made in the Tapo app live in the light itself and run without the hub. They can be read: shown on its page, so that nobody has to guess why it changed.
+const OWN_MS = 20 * 60000;
+async function ownTimes(dev) {
+  if (Date.now() - (dev._ownAt || 0) < OWN_MS) return; dev._ownAt = Date.now();
+  let r; try { r = await smart(dev, 'get_schedule_rules', { start_index: 0 }); } catch (e) { return; } // (not every light has them)
+  const own = r.enable === false ? [] : (r.rule_list || []).filter((x) => x && x.enable && x.s_min >= 0 && x.s_min < 1440).slice(0, 12).map((x) => ({
+    at: String(Math.floor(x.s_min / 60)).padStart(2, '0') + ':' + String(x.s_min % 60).padStart(2, '0'), on: !(x.desired_states && x.desired_states.on === false), sun: /sun/.test(x.s_type || '') || undefined, once: x.mode === 'once' || undefined }));
+  if (JSON.stringify(own) !== JSON.stringify(dev.info.own || [])) dev.info = Object.assign({}, dev.info, { own });
+}
+
 module.exports = {
   name: 'tapo',
+  // It showed something else, and the hub had nothing to do with it (core/registry.js).
+  outside(dev, now) {
+    const d = now || new Date(), m = d.getHours() * 60 + d.getMinutes(), mine = ((dev.info || {}).own || []).find((x) => { const a = Number(x.at.slice(0, 2)) * 60 + Number(x.at.slice(3)); return !x.sun && (m - a + 1440) % 1440 <= 3; });
+    return mine ? 'its own schedule in the Tapo app (' + mine.at + ')' : 'not the hub: the Tapo app, a schedule there, or its own button';
+  },
   label: 'TP-Link Tapo / Kasa',
   help: 'Enter the email and password you use in the Tapo (or Kasa) app. They are only used on this tablet, to make a login key, and are not saved as they are. All your Tapo devices use the same login.',
   fields: [{ key: 'username', label: 'Tapo app email', type: 'email' }, { key: 'password', label: 'Tapo app password', type: 'password' }],
@@ -221,6 +236,7 @@ module.exports = {
       } else {
         const i = await smart(dev, 'get_device_info');
         applyInfo(dev, i);
+        if (dev.kind === 'light') await ownTimes(dev);
         // Switched on somewhere else after an effect had left it dim: as bright as it was set.
         if (i.device_on && dev._painting === false && dev.config.paintBri != null) { await smart(dev, 'set_device_info', { brightness: dev.config.paintBri }); dev.config.paintBri = null; }
         if (/P110|P115|P125|KP125M/.test(dev.info.model || '')) {
