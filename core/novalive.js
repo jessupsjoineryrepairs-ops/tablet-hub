@@ -7,6 +7,7 @@
 const WebSocket = require('ws');
 const store = require('./store');
 const G = require('./gemini');
+const memory = require('./memory');
 const net = require('./net');
 const { SYSTEM } = require('./assistant');
 const lag = require('perf_hooks').monitorEventLoopDelay({ resolution: 50 }); // how far behind the hub itself is running: a swamped tablet looks just like a slow Gemini
@@ -34,7 +35,7 @@ You are in a live voice conversation, speaking out loud. These rules replace the
 - Never read out ids, lists, markdown or symbols. Use New Zealand English, and don't tack on "anything else?" at the end.
 - The audio starts with your name being called. That only wakes you up: it is not a greeting or a question. If it is all you hear, say nothing and wait for the request. Never introduce yourself, never say "how can I help", make small talk or ask to get to know anyone unless they start that kind of chat.
 - If it's clearly the TV, music or people talking to each other and not to you, say nothing and call end_conversation.
-- Answer straight away from what you know. Use ask_web only for things that change (news, scores, opening hours, prices), and say a few words first, such as "Let me look", so nobody waits in silence.
+- Answer straight away from what you know. Use ask_web for things that change (news, scores, opening hours, prices) and for anything you aren't certain of, never for ordinary knowledge, and say a few words first, such as "Let me look", so nobody waits in silence.
 - Anything in the home: call the tool at once, before you say a word, and then say it in two to six words. Don't ask permission for ordinary things.
 - If a tool result says it is still being done, say so as it is ("Turning it on now"). Should the hub tell you afterwards that it failed, tell them.
 - Some actions need the person's yes first. If a tool result says it needs confirmation, ask that question out loud, and only when they say yes call the same tool again with the same arguments.
@@ -80,17 +81,11 @@ async function lookUp(key) {
   modelCache = { list, at };
 }
 
-// What was said in the last half hour (memory only), so "and tomorrow?" makes sense in the next conversation.
-let recent = [];
-function remember(who, text) {
-  text = String(text || '').replace(/\s+/g, ' ').trim();
-  if (!text) return;
-  recent.push({ who, text: text.slice(0, 400), at: Date.now() });
-  recent = recent.slice(-14);
-}
+// What was said today, also before a restart (core/memory.js), so she still knows it, and "and tomorrow?" makes sense in the next conversation.
+const remember = (who, text) => memory.said(who, text);
 function recentText() {
-  recent = recent.filter((r) => Date.now() - r.at < 30 * 60000);
-  return recent.length ? '\n\n<earlier_conversation>\n' + recent.map((r) => r.who + ': ' + r.text).join('\n') + '\n</earlier_conversation>\nThat was said in the last half hour. Use it only to understand follow-ups; don\'t repeat it or redo anything in it.' : '';
+  const t = memory.talk();
+  return t ? '\n\n<earlier_conversation>\n' + t + '\n</earlier_conversation>\nThat is what you and the family said to each other in the last day. You remember it: answer from it when they ask about something in it, or go on from it. What was asked in there is over and done, so never do any of it again, and don\'t bring it up by yourself.' : '';
 }
 
 function voiceName() {
@@ -225,6 +220,8 @@ async function handle(client, assistant, voice) {
   const finish = (why) => {
     if (closed) return;
     closed = true;
+    if (heard.trim() && !onlyName(heard) && !mute) { remember('They said', heard); remember('You said', said); heard = said = ''; } // stopped before the end of her turn
+    if (assistant.learnSoon) assistant.learnSoon();
     clearTimeout(nextTimer); clearTimeout(lastTimer); clearTimeout(overTimer); clearInterval(watch);
     try { up && up.close(); } catch (e) { /* closing */ }
     dropOthers(null);
@@ -496,7 +493,7 @@ async function handle(client, assistant, voice) {
       if (sc.turnComplete && mute) { mute = false; opened = false; firstTimer = null; first = []; drop(); heard = said = ''; }
       else if (sc.turnComplete) { if (!opened) open(); if (said.trim()) { last = said; idles = 0; } opened = false; firstTimer = null; }
       if (sc.turnComplete && held && !asked && onlyName(heard)) { log('heard only her name, so she kept quiet and is still listening'); drop(); heard = said = ''; }
-      if (sc.turnComplete) { release(); spoke = false; remember('They said', heard); remember('You said', said); talk = (talk + ' ' + heard + ' ' + said).slice(-600); heard = said = ''; }
+      if (sc.turnComplete) { release(); spoke = false; if (!onlyName(heard)) remember('They said', heard); remember('You said', said); talk = (talk + ' ' + heard + ' ' + said).slice(-600); heard = said = ''; }
       if (sc.turnComplete) { if (talksSince) cuts = 0; talksSince = 0; } // (she got to the end of it)
       if (sc.turnComplete || sc.generationComplete) {
         over();

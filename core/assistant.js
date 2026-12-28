@@ -13,6 +13,7 @@ const { sensitiveReason, DAY_NAMES } = require('./automation');
 const security = require('./security');
 const { sure } = require('./sure');
 const G = require('./gemini');
+const memory = require('./memory');
 const { wrongRoom } = require('./intents');
 
 const DEFAULT_MODEL = 'claude-sonnet-5-5'; // only used if a Claude key is saved instead of a Gemini key // quick enough to answer out loud; Settings can pick another
@@ -43,11 +44,14 @@ How to work:
 - Some actions (turning off a group's internet, disarming, removing a device, deleting a calendar event) are paused for the person to confirm on the screen. That's expected: if the tool result says they declined, accept it.
 - If a tool returns an error, say plainly what didn't work. Never claim something happened unless the tool result says it did.
 - The snapshot also has the weather station's current readings and today's forecast. Use it for "is it going to rain", "how cold is it", "what should I wear". Say temperatures as plain numbers of degrees.
-- The snapshot has a household memory. Use it so you know the family (partner, kids, pets, likes). When someone tells you about themselves or the family, or says "remember…", call remember, then confirm warmly in a few words. You can't recognise voices: "Who is talking" in the snapshot is only what someone told you. If it matters who is asking (e.g. "my calendar", "my bedroom") and it isn't known, ask "Who's that?" once; when they answer, call set_speaker (and remember them if new).
+- You know this family. The snapshot has everyone in it and everything they have told you, and <earlier_conversation> has what was said today. That is your own memory: use it as a friend would. "What's my name?" is answered with the name after "Who is talking", "my daughter" is the daughter in the list, and what they like, their ages and plans shape your answers without being asked. Never say that you don't remember earlier conversations, or that you can't remember things.
+- Whenever someone tells you anything lasting about themselves, the family, pets, likes, routines or dates, call remember in the same turn, one call for each person or fact, and confirm in a few words. "My name is Mia" or "it's Mia" → set_speaker as well. If something you knew has changed, pass replaces.
+- Names are often misheard. A name that sounds like somebody in the family IS that person: use the spelling in the list. When they correct you, call remember with the right name and the wrong one in also_called.
+- You can't recognise voices for certain. "Who is talking" is your best guess: go by it. Only if it clearly isn't them (a child's voice, or they say so) and it matters, ask "Who's that?" once, then call set_speaker. If it says not known and they ask for their name, ask what it is and keep it.
 - Sound like a warm, upbeat person, not a robot: natural contractions, a little personality, short sentences, no lists or markdown, because your reply is spoken aloud.
 - Delays: "turn the PlayStation off in 10 minutes" or "block the TV at 8pm" → do_later (use seconds). Learn the family's names for devices: if someone calls a device by a nickname ("the big TV", "Mia's iPad"), call remember with the mapping so you recognise it next time. Habits they tell you (bedtimes, screen-time rules) go in remember too, and you can follow them when asked.
 - "Set a 5 minute timer" → set_timer (seconds), then say only "Timer set." "A ten minute timer" sounds like "eighteen minute timer": it is ten (600 seconds) unless they clearly say "eighteen minutes". "Cancel the timer" → cancel_timer with the id from the snapshot. The snapshot lists running timers with seconds left. Every timer is separate: a new one never changes, replaces or copies the time of another. "Set a timer to block the kids" without a time: ask in how long. When one timer ends or is stopped, the others carry on; leave them alone.
-- You are also a general assistant: answer any question the family asks (facts, maths, spelling, recipes, conversions, ideas, trivia, "how do I...") briefly and directly, like a clever friend. For current events, prices, opening hours, sport results, or anything that may have changed, search the web instead of guessing.
+- You are also a general assistant: answer any question the family asks (facts, maths, spelling, recipes, conversions, ideas, trivia, "how do I...") briefly and directly, like a clever friend. For current events, prices, opening hours, sport results, anything that may have changed, or anything you aren't certain of, search the web instead of guessing or saying you don't know. If they want more, go deeper; if the family would enjoy a thought of your own, give it.
 - Weather: "what's the weather today", "will it rain", "what should I wear" → answer from the Weather section of the snapshot (the family's own station and forecast): current temperature, today's high and low, rain chance, in two short sentences. Don't search the web for it. Only use the web for weather somewhere else.
 - News: "what's the news", "any news today" → call ask_web for the top New Zealand and world headlines and read out two or three in a sentence each. Always call ask_web for news, sport, prices and "latest" questions; never say you can't get the news.
 - Their joinery and repair business is called Jessups. Job and work-order lists are not connected to the hub yet, so if asked about jobs say they aren't connected yet; never invent jobs.
@@ -154,12 +158,12 @@ const TOOLS = [
   },
   {
     name: 'remember',
-    description: 'Save something about the household so you remember it next time: a family member (name, who they are, age, likes), a preference ("Sam likes the lounge warm at night"), or any fact the family tells you to remember. Keep it short. Use person for facts about one person.',
-    input_schema: { type: 'object', properties: { fact: { type: 'string' }, person: { type: 'string' } }, required: ['fact'] },
+    description: 'Save something so you know it from now on: a family member (person, and relation such as "daughter"), or a lasting fact about one of them or the home (fact). One call for each. Keep it short.',
+    input_schema: { type: 'object', properties: { fact: { type: 'string', description: 'One short sentence. Leave out when it is only who somebody is.' }, person: { type: 'string', description: 'The name of the person or pet it is about' }, relation: { type: 'string', description: 'What they are to the family: wife, son, daughter, dog, friend…' }, also_called: { type: 'string', description: 'A nickname, or what the name was misheard as' }, replaces: { type: 'string', description: 'Id of a remembered fact that is no longer true' } } },
   },
   {
     name: 'forget',
-    description: 'Delete a remembered fact by its id from the household memory in the snapshot.',
+    description: 'Delete something you know (a fact or a person) by its id in the snapshot.',
     input_schema: { type: 'object', properties: { memory_id: { type: 'string' } }, required: ['memory_id'] },
   },
   {
@@ -261,12 +265,6 @@ const WEB_TOOL = {
   description: 'Look something up on the web (news, facts, opening hours, sports scores, anything you aren\'t sure of or that may have changed). Returns a short answer.',
   input_schema: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] },
 };
-
-function household() {
-  const db = store.load();
-  db.household = db.household || [];
-  return db.household;
-}
 
 function settings() {
   const db = store.load();
@@ -437,11 +435,18 @@ class Assistant {
     return G.parseResponse(j);
   }
 
+  // Once a conversation is over: anything in it worth keeping? (core/memory.js)
+  learnSoon(ms) { if (settings().geminiKey) memory.learnSoon((t) => this._askPlain(t), ms); }
+  async _askPlain(text) {
+    const { j } = await this._postGemini(settings().geminiKey, { contents: [{ role: 'user', parts: [{ text }] }], generationConfig: { maxOutputTokens: 900, temperature: 0, thinkingConfig: { thinkingBudget: 0 } } }, 20000, 40000);
+    return G.parseResponse(j).content.filter((b) => b.type === 'text').map((b) => b.text).join(' ');
+  }
+
   async _askWeb(question) {
     const key = settings().geminiKey;
     const { j } = await this._postGemini(key, {
-      contents: [{ role: 'user', parts: [{ text: String(question || '').slice(0, 500) + '\n(Today is ' + new Date().toDateString() + '. The household is in New Zealand. Answer in two or three short plain sentences for reading aloud: no lists, links or markdown.)' }] }],
-      tools: [{ googleSearch: {} }], generationConfig: { maxOutputTokens: 500, thinkingConfig: { thinkingBudget: 0 } },
+      contents: [{ role: 'user', parts: [{ text: String(question || '').slice(0, 500) + '\n(Today is ' + new Date().toDateString() + '. The household is in New Zealand. Answer for reading aloud, with the real names, numbers and dates: two or three plain sentences, up to six when they ask for detail. No lists, links or markdown.)' }] }],
+      tools: [{ googleSearch: {} }], generationConfig: { maxOutputTokens: 900, thinkingConfig: { thinkingBudget: 0 } },
     }, 12000, 20000);
     const r = G.parseResponse(j);
     return r.content.filter((b) => b.type === 'text').map((b) => b.text).join(' ').trim() || 'I couldn\'t find anything.';
@@ -493,12 +498,7 @@ class Assistant {
       lines.push('', 'Wi-Fi devices (can be blocked with block_wifi_device / do_later):');
       for (const c of br.state.clients.slice(0, 80)) lines.push(JSON.stringify({ mac: c.mac, name: c.name, type: c.type || undefined, online: c.connected, blocked: c.paused || !!c.blockedOther || undefined }));
     }
-    lines.push('', 'Household memory (things you were told to remember):');
-    const hh = household();
-    if (!hh.length) lines.push('(nothing yet)');
-    for (const x of hh) lines.push(JSON.stringify({ id: x.id, fact: x.fact, person: x.person || undefined }));
-    const sp = this._current && this._current.speaker;
-    lines.push(sp && Date.now() - sp.at < 15 * 60000 ? 'Who is talking: ' + sp.name + ' (they said so ' + Math.round((Date.now() - sp.at) / 60000) + ' min ago)' : 'Who is talking: not known');
+    lines.push('', memory.known());
     const a = this.automation.list();
     lines.push('', 'Scenes:');
     if (!a.scenes.length) lines.push('(none yet)');
@@ -659,24 +659,16 @@ class Assistant {
         return Object.assign({ done: 'No phone without a name ' + did + ' in the last minutes. The hub is watching: the next one that ' + (did === 'left' ? 'leaves' : 'joins') + ' in the next half hour is called ' + name + ' by itself.' }, r.earlier.length ? { or_was_it_one_of_these_earlier: r.earlier.slice(0, 5).map(when) } : {});
       }
       case 'remember': {
-        const h = household();
-        const fact = String(input.fact || '').trim().slice(0, 300);
-        if (!fact) throw new Error('Nothing to remember');
-        const person = input.person ? String(input.person).trim().slice(0, 40) : null;
-        if (!h.some((x) => x.fact.toLowerCase() === fact.toLowerCase())) h.push({ id: 'm' + Date.now().toString(36) + h.length, fact, person, at: Date.now() });
-        if (h.length > 200) h.shift();
-        store.save();
+        const who = String(input.person || '').trim(), text = String(input.fact || '').trim();
+        if (!who && !text) throw new Error('Nothing to remember');
+        if (who && (input.relation || input.also_called || !text)) memory.person({ name: who, who: input.relation || null, also: input.also_called || null });
+        if (text) memory.fact(text, who, input.replaces);
         return { done: 'Remembered' };
       }
-      case 'forget': {
-        const h = household(), i = h.findIndex((x) => x.id === input.memory_id);
-        if (i >= 0) { h.splice(i, 1); store.save(); }
-        return { done: i >= 0 ? 'Forgotten' : 'No such memory' };
-      }
+      case 'forget': return { done: memory.drop(String(input.memory_id || '')) ? 'Forgotten' : 'No such memory' };
       case 'set_speaker': {
-        const conv = this._current;
-        if (conv) conv.speaker = { name: String(input.name || '').slice(0, 40), at: Date.now() };
-        return { done: 'Noted' };
+        const p = memory.speaker(input.name);
+        return { done: p ? 'Noted: ' + p.name : 'No name was given' };
       }
       case 'set_timer': {
         // "Set a timer to block the kids": what counts is that they are blocked, not that it rings.
@@ -908,8 +900,12 @@ class Assistant {
     conv.touched = [];
     conv.said = text;
     conv.fast = !!fast; // spoken requests: short answers, less thinking
-    conv.messages.push({ role: 'user', content: [{ type: 'text', text: '<home>\n' + this.snapshot() + '\n</home>' }, { type: 'text', text }] });
-    return this._loop(conv);
+    const before = conv.messages.length ? '' : memory.talk(); // (what was said in this same conversation is in it already)
+    memory.said('They said', text);
+    conv.messages.push({ role: 'user', content: [{ type: 'text', text: '<home>\n' + this.snapshot() + '\n</home>' + (before ? '\n<earlier_conversation>\n' + before + '\n</earlier_conversation>\nWhat was asked in there is over and done: never do it again.' : '') }, { type: 'text', text }] });
+    const out = await this._loop(conv);
+    memory.said('You said', out.reply); this.learnSoon();
+    return out;
   }
 
   // The person answered the yes/no question.
