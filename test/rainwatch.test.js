@@ -73,3 +73,10 @@ test('a picture that was seen isn\'t fetched again', async () => {
   palette = true; rain = shower(-62, 12, 45, -9, 22, 26); const w = new R.RainWatch(() => HOME), n = R.tiles(HOME).length; frames = [-30, -20, -10, 0]; asked = 0; await w.check(T0 + 60000); assert.equal(asked, 4 * n); await w.check(T0 + 5 * 60000); assert.equal(asked, 4 * n);
   frames = [-20, -10, 0, 10]; await w.check(T0 + 11 * 60000); assert.equal(asked, 5 * n); palette = false;
 });
+
+test('the live rain map: two hours of pictures, the way the rain goes, and never an address that isn\'t one', async () => {
+  const w = await run(24, shower(-60, 0, 40, 0, 25, 40)); assert.ok(Math.abs(w.view().move.x - 40) < 8 && Math.abs(w.view().move.y) < 8, JSON.stringify(w.view().move)); assert.ok(w.view().about > 1);
+  frames = Array.from({ length: 16 }, (_, i) => -130 + i * 10); const m = await w.map(T0 + 24 * 60000);
+  assert.equal(m.frames.length, 13); assert.deepEqual(m.frames[12], { t: T0 + 20 * 60000, path: '/v2/radar/20' }); assert.match(m.host, /^http:\/\/127/); assert.deepEqual(m.move, w.view().move);
+  w.pics = { at: T0 + 24 * 60000, host: 'javascript:x', frames: [] }; assert.equal((await w.map(T0 + 24 * 60000)).host, '');
+});

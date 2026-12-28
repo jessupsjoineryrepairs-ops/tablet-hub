@@ -57,7 +57,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camzoom.js', 'knows.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'maker.js', 'globe.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camzoom.js', 'knows.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'maker.js', 'globe.js', 'rainmap.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -1171,6 +1171,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/weather/days') return send(res, 200, { days: await weather.pastDays() });
     m = /^\/api\/weather\/history\/(\d{8})$/.exec(p);
     if (m) { try { return send(res, 200, { day: m[1], points: await weather.pastDay(m[1]) }); } catch (e) { return send(res, 502, { error: e.message }); } }
+    if (p === '/api/weather/radar/map') { try { return send(res, 200, await rainWatch.map()); } catch (e) { return send(res, 200, { error: e.message }); } }
     if (p === '/api/weather/radar') return send(res, 200, { on: rainWatch.on_(), last: rainWatch.view(), card: rainWatch.card(), error: rainWatch.error || null });
     if (p === '/api/weather/history') return send(res, 200, weather.historyView());
     m = /^\/api\/photos\/(add|remove|settings|sync)$/.exec(p);
