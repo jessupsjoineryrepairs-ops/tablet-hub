@@ -3611,19 +3611,20 @@
       return { name: n, items: items, blocked: items.filter(isBlocked).length };
     });
   }
-  // The same list as the eero app: what is on its block list isn't among the others there either, but in a list of its own. Paused ones do stay.
+  // A blocked one stays where it is, under Phones or Tablets, with a red lock. Only blocked ones nobody named, that are in no group (mostly old Wi-Fi addresses), are in a list of their own at the end.
+  function strayBlock(c) { return !!c.listed && noName(c) && !groupTag(c.mac) && !(c.others || []).some(function (m) { return groupTag(m); }); }
   function likeEero(list) {
-    var bl = byKind(list.filter(function (c) { return c.listed; })).reduce(function (a, k) { return a.concat(k.items); }, []).sort(function (x, y) { return !!y.isNew - !!x.isNew; });
-    return byKind(list.filter(function (c) { return !c.listed; })).concat(bl.length ? [{ name: 'Blocked', items: bl, blocked: 0 }] : []);
+    var bl = byKind(list.filter(strayBlock)).reduce(function (a, k) { return a.concat(k.items); }, []).sort(function (x, y) { return !!y.isNew - !!x.isNew; });
+    return byKind(list.filter(function (c) { return !strayBlock(c); })).concat(bl.length ? [{ name: 'Blocked', items: bl, blocked: 0, old: true }] : []);
   }
-  function kindHead(k) { return '<b>' + esc(k.name) + '</b> <span>' + k.items.length + (k.blocked ? ' · ' + k.blocked + ' blocked' : '') + (k.name === 'Other' ? ' · tap a name to choose its heading' : '') + '</span>'; }
+  function kindHead(k) { return '<b>' + esc(k.old ? 'Blocked, no name' : k.name) + '</b> <span>' + k.items.length + (k.blocked ? ' · ' + k.blocked + ' blocked' : '') + (k.name === 'Other' ? ' · tap a name to choose its heading' : '') + '</span>'; }
   function netClientsHtml() {
     var b = state.devices['eero-account'], list = (b && b.state && b.state.clients) || [];
     if (!list.length) return b ? '<div class="netwrap"><h3>Devices on your Wi-Fi</h3><div class="help">Loading your eero devices…</div></div>' : '';
     var q = (state.netQ || '').toLowerCase();
     var shown = list.filter(function (c) { return q ? clientWords(c).indexOf(q) >= 0 : !stray(c); });
     var online = list.filter(function (c) { return c.connected; }).length;
-    return '<div class="netwrap"><h3>All devices <em>' + list.filter(function (c) { return !c.listed && !stray(c); }).length + ' · ' + online + ' online</em></h3>' +
+    return '<div class="netwrap"><h3>All devices <em>' + list.filter(function (c) { return !strayBlock(c) && !stray(c); }).length + ' · ' + online + ' online</em></h3>' +
       '<input id="netQ" class="search" placeholder="Search all devices (PS5, Chromebook…)" value="' + esc(state.netQ || '') + '" autocomplete="off">' +
       (state.security && state.security.pin ? '' : '<div class="help">⚠ No PIN is set, so anyone can unblock. Set one in Settings ⚙ → Kids\' internet.</div>') +
       (shown.length ? '' : '<div class="help">No device matches.</div>') + netCatsHtml(likeEero(shown), !!q) + '</div>';
