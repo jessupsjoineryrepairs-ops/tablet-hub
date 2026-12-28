@@ -6,7 +6,7 @@ const EventEmitter = require('events');
 const store = require('./store');
 const palette = require('./palette');
 const myfx = require('./myfx'), by = require('./bywhom'), tempo = require('./tempo');
-const OWN_MS = Number(process.env.HUB_OWN_LOOK_MS) || 15000; // for so long after the hub told a light something, what it says may still be on its way
+const OWN_MS = Number(process.env.HUB_OWN_LOOK_MS) || 15000; const SEASON_MS = Number(process.env.HUB_SEASON_MS) || 60000; // for so long after the hub told a light something, what it says may still be on its way
 
 const KIND_ORDER = ['light', 'plug', 'climate', 'fan', 'tv', 'speaker', 'camera', 'security', 'internet', 'bridge', 'unknown'];
 
@@ -237,6 +237,7 @@ class Registry extends EventEmitter {
   // Each time a light shows something else: what, when and by whom, for its own page. A look that changed "by itself" can be looked up there.
   _logLook(dev, who, action, value) {
     const look = dev.kind === 'light' && dev.config && this._lookOf(dev, action, value); if (!look) return false;
+    if (this.season) this.season.seen(this, dev, look, action === 'color' ? value : null);
     const was = dev.config.lookNow, what = look[1]; if (was === look[0]) return false;
     dev.config.lookNow = look[0];
     if (was || who) dev.config.lookLog = (dev.config.lookLog || []).concat({ at: Date.now(), what, by: who || '' }).slice(-15);
@@ -308,9 +309,15 @@ class Registry extends EventEmitter {
     if (lit && dev.online && dev.state && dev.state.on === false && (this.lookAt || {})[dev.id] === toldAt) this.emit('lightOff', dev.id, ''); // not by the hub
     // A Nanoleaf says what it plays. Something else than the hub asked for: picked in its own app, by a schedule there, or with the buttons or a touch on it.
     // Whatever the hub still wanted to do with it gives way to that.
-    if (adapter.tellsLook && dev.online && !dev._noReply && !dev._handing && (this.lookAt || {})[dev.id] === toldAt && Date.now() - (toldAt || 0) > OWN_MS) {
+    const settled = dev.online && !dev._noReply && !dev._handing && (this.lookAt || {})[dev.id] === toldAt && Date.now() - (toldAt || 0) > OWN_MS;
+    if (adapter.tellsLook && settled) {
       const first = !dev.config.lookNow;
       if (this._logLook(dev, first ? '' : adapter.tellsLook)) { if (!first) (this.lookAt = this.lookAt || {})[dev.id] = Date.now(); this._persist(dev); }
+    }
+    // It plays a Christmas look that nobody picked: its own memory, its app, or another hub. Back to the last other one.
+    if (this.season && dev.kind === 'light' && settled && Date.now() - (dev._season || 0) > SEASON_MS && this.season.wrong(this, dev, this._lookOf(dev))) {
+      dev._season = Date.now(); const to = this.season.instead(this, dev), go = () => this.action(dev.id, to[0], to[1]).catch(() => this.action(dev.id, 'color', '#ff9632')).catch((e) => console.warn('[season] ' + dev.name + ': ' + e.message));
+      dev.config.lastFx = null; console.log('[season] ' + dev.name + ' plays a Christmas look nobody picked: ' + to[1]); setTimeout(() => by.by(this.season.WHY, go), 0);
     }
     if (dev.online && !dev._noReply) this._remember(dev);
     for (const d of this.devices.values()) if (d.parentId === dev.id) this._remember(d);
@@ -370,6 +377,9 @@ class Registry extends EventEmitter {
       if (!adapter || !adapter.action) throw new Error('This device can only be viewed');
       // Adapters only need to understand "power"; turn a toggle into on/off here.
       if (action === 'toggle') { action = 'power'; value = !dev.state.on; }
+      // Christmas looks only in December, or when somebody picks one (core/season.js).
+      const other = this.season && ['power', 'effect'].includes(action) && !(o && o.look) && this.season.guard(this, dev, action, value);
+      if (other) { console.log('[season] ' + dev.name + ': ' + other[1] + ' instead of a Christmas look'); dev.config.lastFx = null; return by.by(by.who() ? by.who() + ' (not the Christmas look)' : this.season.WHY, () => this.action(id, other[0], other[1])); }
       let result;
       if (['power', 'effect', 'color'].includes(action)) (this.lookAt = this.lookAt || {})[dev.id] = Math.max(Date.now(), (this.lookAt[dev.id] || 0) + 1); const told = ['power', 'effect', 'color'].includes(action) && this.lookAt[dev.id]; // when it was last told what to show (Automation._keep gives way to that)
       const wasOn = !!(dev.state && dev.state.on);
