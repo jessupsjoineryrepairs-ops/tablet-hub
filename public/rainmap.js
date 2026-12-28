@@ -34,13 +34,35 @@
     for (y = 0; y < h; y++) for (x = 0; x < w; x++) { i = y * w + x; a[i] = (b[y ? i - w : i] + 2 * b[i] + b[y < h - 1 ? i + w : i]) >> 2; }
     return a;
   }
+  // Which way the rain went from one picture to the next, for each part of the map by itself: rain can go one way in the north and another in the south.
+  // -> how far, in shares of the map's width and height, for COLS x ROWS parts; looked for in squares of three dots (some 3 km).
+  var COLS = 6, ROWS = 9;
+  function small(m) { if (m.s) return m.s; var w = Math.floor(m.w / 3), h = Math.floor(m.h / 3), a = new Uint8Array(w * h); for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) { var i = y * 3 * m.w + x * 3; var v = (m.px[i] + m.px[i + 2] + m.px[i + m.w + 1] * 2 + m.px[i + 2 * m.w] + m.px[i + 2 * m.w + 2]) / 6; a[y * w + x] = Math.max(0, Math.min(150, v - 18)); } return (m.s = { w: w, h: h, a: a }); }
+  function best(A, B, wet, mx, my, r) { // the shift at which B looks most like A, a little rather the one it was expected at
+    if (wet.length < 40) return null; var step = Math.max(1, Math.floor(wet.length / 900)), sc = {}, top = null, w = A.w, h = A.h;
+    for (var dy = my - r; dy <= my + r; dy++) for (var dx = mx - r; dx <= mx + r; dx++) {
+      var off = 0, all = 0; for (var i = 0; i < wet.length; i += step) { var n = wet[i], x = n % w + dx, y = Math.floor(n / w) + dy, b = x >= 0 && y >= 0 && x < w && y < h ? B.a[y * w + x] : 0; off += Math.abs(A.a[n] - b); all += A.a[n]; }
+      var e = sc[dx + ',' + dy] = off / all + 0.0015 * ((dx - mx) * (dx - mx) + (dy - my) * (dy - my)); if (!top || e < top.e) top = { e: e, x: dx, y: dy };
+    }
+    var fine = function (l, m, q) { var d = l - 2 * m + q; return d > 1e-6 && l < 9 && q < 9 ? Math.max(-0.5, Math.min(0.5, (l - q) / (2 * d))) : 0; }, at = function (x, y) { var v = sc[(top.x + x) + ',' + (top.y + y)]; return v === undefined ? 9 : v; };
+    return top.e > 0.95 ? null : { x: top.x + fine(at(-1, 0), top.e, at(1, 0)), y: top.y + fine(at(0, -1), top.e, at(0, 1)) };
+  }
+  function flow(ma, mb, steps) { // steps: how many times ten minutes lie between them
+    var A = small(ma), B = small(mb), w = A.w, h = A.h, all = [], i, x, y; for (i = 0; i < A.a.length; i++) if (A.a[i]) all.push(i);
+    var g = best(A, B, all, 0, 0, Math.min(14, 7 + 3 * Math.max(0, steps - 1))) || { x: 0, y: 0 }, gx = Math.round(g.x), gy = Math.round(g.y), part = [], out = [], R = 26;
+    for (y = 0; y < ROWS; y++) for (x = 0; x < COLS; x++) { var cx = (x + 0.5) / COLS * w, cy = (y + 0.5) / ROWS * h; part.push(best(A, B, all.filter(function (n) { return Math.abs(n % w - cx) < R && Math.abs(Math.floor(n / w) - cy) < R; }), gx, gy, 5)); }
+    for (y = 0; y < ROWS; y++) for (x = 0; x < COLS; x++) { // each a bit like its neighbours; where it's dry like the whole
+      var sx = g.x * 0.5, sy = g.y * 0.5, n = 0.5; for (var j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) { var q = x + i >= 0 && x + i < COLS && y + j >= 0 && y + j < ROWS && part[(y + j) * COLS + x + i], k = i || j ? 0.5 : 3; if (q) { sx += q.x * k; sy += q.y * k; n += k; } } out.push([sx / n / w, sy / n / h]);
+    }
+    return out;
+  }
   // One picture of the rain, put together from its squares. done(true) when they are all there.
   function getRain(f, done) {
     if (made[f.path]) return done(true);
     var c = document.createElement('canvas'), k = N / 360 * (E0 - W0) * SIDE, left = TILES.length, ok = true; c.width = Math.round(k); c.height = Math.round(k * TALL); var g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = false;
     TILES.forEach(function (t) {
       var img = new Image(), at = tileAt(t[0], t[1]), over = false, end = function (good) { if (over) return; over = true; clearTimeout(late); if (good) g.drawImage(img, at[0] * c.width, at[1] * c.width, at[2] * c.width, at[2] * c.width); else ok = false; if (!--left) { if (ok) made[f.path] = { w: c.width, h: c.height, px: field(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height) }; done(ok); } };
-      var late = setTimeout(function () { end(false); img.src = ''; }, 25000); img.onload = function () { end(true); }; img.onerror = function () { end(false); };
+      var late = setTimeout(function () { end(false); img.src = ''; }, 75000); img.onload = function () { end(true); }; img.onerror = function () { end(false); };
       img.src = '/api/weather/radar/tile/' + f.t + '/' + t[0] + '/' + t[1] + '.png';
     });
   }
@@ -51,17 +73,17 @@
   function shade(v) { for (var i = 0; i < SHADES.length - 1; i++) if (v < SHADES[i + 1][0]) break; if (i > SHADES.length - 2) return SHADES[SHADES.length - 1].slice(1); var a = SHADES[i], b = SHADES[i + 1], f = Math.max(0, (v - a[0]) / (b[0] - a[0])); return [1, 2, 3, 4].map(function (n) { return a[n] + (b[n] - a[n]) * f; }); }
   var BAY = [(175.5 - W0) / (E0 - W0), (MN - merc(-37.15)) / (MN - MS), 1.4 / (E0 - W0), (merc(-37.15) - merc(-38.25)) / (MN - MS)]; // the finer picture round the Bay of Plenty (as in globe.js)
   var VS = 'attribute vec2 a;varying vec2 u;uniform vec4 V;void main(){u=V.xy+(a*.5+.5)*V.zw;gl_Position=vec4(a.x,-a.y,0.,1.);}';
-  var FS = ['#ifdef GL_FRAGMENT_PRECISION_HIGH', 'precision highp float;', '#else', 'precision mediump float;', '#endif', 'varying vec2 u;uniform sampler2D land,form,bay,A,B,ramp;uniform vec4 G,O;uniform vec2 T;uniform float mixing,has,dot1;',
+  var FS = ['#ifdef GL_FRAGMENT_PRECISION_HIGH', 'precision highp float;', '#else', 'precision mediump float;', '#endif', 'varying vec2 u;uniform sampler2D land,form,bay,A,B,ramp,wind;uniform vec4 G;uniform vec2 T;uniform float mixing,has,dot1;',
     // smooth in every direction, also far zoomed in (a cubic spline over the radar's dots)
     'float cub(sampler2D s,vec2 p){vec2 c=p*T-.5,i=floor(c),f=c-i,g=1.-f,w0=g*g*g/6.,w1=2./3.-.5*f*f*(2.-f),w2=2./3.-.5*g*g*(2.-g),w3=f*f*f/6.,a=w0+w1,b=w2+w3,x=(i-.5+w1/a)/T,y=(i+1.5+w3/b)/T;',
     ' return a.y*(a.x*texture2D(s,x).r+b.x*texture2D(s,vec2(y.x,x.y)).r)+b.y*(a.x*texture2D(s,vec2(x.x,y.y)).r+b.x*texture2D(s,y).r);}',
-    'float quick(vec2 p){return mix(texture2D(A,p-O.xy).r,texture2D(B,p-O.zw).r,mixing);}',
+    'vec2 oa,ob;float quick(vec2 p){return mix(texture2D(A,p-oa).r,texture2D(B,p-ob).r,mixing);}',
     'void main(){vec2 e=step(vec2(0.),u)*step(u,vec2(1.));float in1=e.x*e.y;vec3 f=texture2D(form,u).rgb,c0=texture2D(land,u).rgb;float px=dot1;vec2 bq=(u-G.xy)/G.zw,bd=abs(bq-.5)*2.;',
     ' float mx=texture2D(form,u+vec2(px,0.)).b,my=texture2D(form,u+vec2(0.,px)).b,m=f.b;if(has>1.5&&max(bd.x,bd.y)<.985){vec2 bp=vec2(px)/G.zw;f=texture2D(bay,bq).rgb;m=f.b;mx=texture2D(bay,bq+vec2(bp.x,0.)).b;my=texture2D(bay,bq+vec2(0.,bp.y)).b;}',
     // the land in slate, with its hills lit from the north-west; the sea by how deep it is
     ' float ld=smoothstep(.3,.7,m);vec3 n=normalize(vec3(f.rg*2.-1.,max(f.b*2.-1.,.2)));float hill=dot(n,normalize(vec3(-.55,.55,.63)))-.63,deep=dot(c0,vec3(.2,.5,.3));',
     ' vec3 c=mix(mix(vec3(.030,.052,.105),vec3(.075,.135,.215),smoothstep(.08,.62,deep)),vec3(.205,.225,.255)+vec3(.02,.03,.0)*(c0.g-c0.r)*3.+hill*.34,ld);c=mix(vec3(.030,.052,.105),c,in1);',
-    ' if(has>.5){float v=mix(cub(A,u-O.xy),cub(B,u-O.zw),mixing);vec2 st=1.6/T;float gx=quick(u+vec2(st.x,0.))-quick(u-vec2(st.x,0.)),gy=quick(u+vec2(0.,st.y))-quick(u-vec2(0.,st.y));',
+    ' if(has>.5){vec2 go=(texture2D(wind,u).ra*255.-128.)/127.*.12;oa=go*mixing;ob=go*(mixing-1.);float v=mix(cub(A,u-oa),cub(B,u-ob),mixing);vec2 st=1.6/T;float gx=quick(u+vec2(st.x,0.))-quick(u-vec2(st.x,0.)),gy=quick(u+vec2(0.,st.y))-quick(u-vec2(0.,st.y));',
     // its shadow on the land, its colour, and light on the side of the heavier rain that faces it: that gives it depth
     '  float sh=smoothstep(.05,.13,quick(u+vec2(-2.,-3.)/T))*.20*in1;c*=1.-sh;vec4 r=texture2D(ramp,vec2(clamp(v*255./3./80.,0.,1.),.5));r.a*=in1;float li=clamp((gx+gy)*1.5,-.30,.30);vec3 rc=r.rgb*(1.+li)+max(li,0.)*.10;',
     '  rc*=1.+hill*.30*ld;c=mix(c,rc,r.a);}',
@@ -71,22 +93,27 @@
     var p = gl.createProgram(), U = {}, texs = {}, count = 0, bayAsked = false, bayHere = false;
     [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]].forEach(function (x) { var s = gl.createShader(x[0]); gl.shaderSource(s, x[1]); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error('rain map: ' + gl.getShaderInfoLog(s)); gl.attachShader(p, s); });
     gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null; gl.useProgram(p);
-    ['land', 'form', 'bay', 'A', 'B', 'ramp', 'V', 'G', 'O', 'T', 'mixing', 'has', 'dot1'].forEach(function (n) { U[n] = gl.getUniformLocation(p, n); }); ['land', 'form', 'bay', 'A', 'B', 'ramp'].forEach(function (n, i) { gl.uniform1i(U[n], i); });
+    ['land', 'form', 'bay', 'A', 'B', 'ramp', 'wind', 'V', 'G', 'T', 'mixing', 'has', 'dot1'].forEach(function (n) { U[n] = gl.getUniformLocation(p, n); }); ['land', 'form', 'bay', 'A', 'B', 'ramp', 'wind'].forEach(function (n, i) { gl.uniform1i(U[n], i); });
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.uniform4f(U.G, BAY[0], BAY[1], BAY[2], BAY[3]);
     function tex(unit, mip) { var t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]].forEach(function (x) { gl.texParameteri(gl.TEXTURE_2D, x[0], x[1]); }); return t; }
     function picture(unit, name, got) { var t = tex(unit, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([20, 34, 60])); var img = new Image(); img.onload = function () { if (gl.isContextLost()) return; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); if (got) got(); redraw(); }; img.src = '/globe/' + name; }
     picture(0, 'ni-land.jpg'); picture(1, 'ni-form.jpg'); tex(2, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(3)); tex(5, false);
     var rm = new Uint8Array(1024); for (var i = 0; i < 256; i++) { var q = shade((i + 0.5) / 256 * 80); rm[i * 4] = q[0]; rm[i * 4 + 1] = q[1]; rm[i * 4 + 2] = q[2]; rm[i * 4 + 3] = q[3] * 255; } gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, rm);
+    tex(6, false); var blown = '', ways = {};
+    function wind(A, B, steps) { // worked out once for every two pictures that follow each other
+      var key = A + '>' + B; if (key === blown) return; blown = key; var f = ways[key] = ways[key] || (A === B ? [] : flow(made[A], made[B], steps)), b = new Uint8Array(COLS * ROWS * 2); for (var i = 0; i < COLS * ROWS; i++) { b[i * 2] = 128 + Math.round(Math.max(-1, Math.min(1, (f[i] ? f[i][0] : 0) / 0.12)) * 127); b[i * 2 + 1] = 128 + Math.round(Math.max(-1, Math.min(1, (f[i] ? f[i][1] : 0) / 0.12)) * 127); }
+      gl.activeTexture(gl.TEXTURE6); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, COLS, ROWS, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, b); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    }
     function rain(unit, path) {
       if (!texs[path]) { var m = made[path]; texs[path] = tex(unit, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, m.w, m.h, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, m.px); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); count++; if (count > 14) Object.keys(texs).forEach(function (k) { if (!made[k]) { gl.deleteTexture(texs[k]); delete texs[k]; count--; } }); }
       gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, texs[path]);
     }
     return {
-      // l, t, s: where the map is on the canvas and how wide; A, B: two pictures of the rain; a, b: how far each has moved (shares of the map); f: how far from one to the other
-      draw: function (l, t, s, A, B, a, b, f) {
+      // l, t, s: where the map is on the canvas and how wide; A, B: two pictures of the rain, steps times ten minutes apart; f: how far from one to the other
+      draw: function (l, t, s, A, B, steps, f) {
         if (gl.isContextLost()) return; var h = s * TALL; if (!bayAsked && s > 2600) { bayAsked = true; picture(2, 'bay-form.jpg', function () { bayHere = true; }); }
         gl.viewport(0, 0, cv.width, cv.height); gl.uniform4f(U.V, -l / s, -t / h, cv.width / s, cv.height / h); gl.uniform1f(U.dot1, 1 / s); gl.uniform1f(U.has, A ? (bayHere ? 2 : 1) : 0);
-        if (A) { rain(3, A); rain(4, B); gl.uniform4f(U.O, a[0], a[1], b[0], b[1]); gl.uniform1f(U.mixing, f); gl.uniform2f(U.T, made[A].w, made[A].h); }
+        if (A) { rain(3, A); rain(4, B); wind(A, B, steps); gl.uniform1f(U.mixing, f); gl.uniform2f(U.T, made[A].w, made[A].h); }
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       },
       end: function () { var x = gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); }
@@ -100,20 +127,20 @@
       '<div class="rm-key"><span>Light</span><i style="background:linear-gradient(90deg,' + [14, 20, 26, 31, 37, 43, 49, 56].map(function (v) { return 'rgb(' + shade(v).slice(0, 3).map(Math.round).join() + ')'; }).join() + ')"></i><span>Heavy</span></div>' +
       '<div class="rm-bar"><button class="rm-play" aria-label="Play or pause"></button><input type="range" min="0" max="1000" value="1000" aria-label="Time"><b></b></div>';
     var under = box.querySelector('canvas'), cv = box.querySelector('.rm-top'), g = cv.getContext('2d'), gl = screen(under, function () { dirty = true; }), say = box.querySelector('.rm-say'), play = box.querySelector('.rm-play'), bar = box.querySelector('input'), time = box.querySelector('.rm-bar b');
-    var on = true, going = true, held = false, pos = 0, rest = 0, was = 0, frames = [], info = null, k = 0, mid = spot(home.lat, home.lon), at = mid.slice(), raf = 0, soon = 0, W = 0, H = 0, D = 1, dirty = true, label = '';
+    var on = true, going = true, held = 0, pos = 1, full = false, rest = 0, was = 0, frames = [], info = null, k = 0, mid = spot(home.lat, home.lon), at = mid.slice(), raf = 0, soon = 0, W = 0, H = 0, D = 1, dirty = true, label = '';
     function icon() { play.innerHTML = going ? '<svg viewBox="0 0 24 24"><path d="M7 5h3.600v14H7zM13.400 5H17v14h-3.600z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>'; }
     function least() { return Math.min(W, H / TALL); }
     function keep() { k = Math.max(least(), Math.min(Math.max(W, H) * 7, k)); [[W, 1], [H, TALL]].forEach(function (x, i) { var half = x[0] / 2 / k; at[i] = half * 2 >= x[1] ? x[1] / 2 : Math.max(half, Math.min(x[1] - half, at[i])); }); dirty = true; }
     function size() { var w = box.clientWidth, h = box.clientHeight; if (!w || !h || (w === W && h === H)) return; W = w; H = h; D = Math.min(1.5, window.devicePixelRatio || 1); cv.width = Math.round(W * D); cv.height = Math.round(H * D); var d = Math.min(1.25, D); under.width = Math.round(W * d); under.height = Math.round(H * d); if (!k) k = Math.min(W, H) * 2.7; keep(); }
     function zoom(by, x, y) { var o = k, dx = (x == null ? 0 : x - W / 2), dy = (y == null ? 0 : y - H / 2); k *= by; k = Math.max(least(), Math.min(Math.max(W, H) * 7, k)); at[0] += dx / o - dx / k; at[1] += dy / o - dy / k; keep(); }
-    // From one radar picture to the next: both move along with the wind the hub worked out, while the one melts into the other. So the rain glides instead of hopping, and grows and shrinks on the way.
+    // From one radar picture to the next: both move along the way the rain went between them, while the one melts into the other. So the rain glides instead of hopping, and grows and shrinks on the way.
     function draw() {
       var ready = frames.filter(function (f) { return made[f.path]; }), d = under.width / W, l = (0.5 * W - at[0] * k) * d, t = (0.5 * H - at[1] * k) * d, s = k * d;
       if (!ready.length) gl.draw(l, t, s);
       else {
         var a = ready[0].t, z = ready[ready.length - 1].t, when = a + (z - a) * pos, i = 0; while (i < ready.length - 2 && ready[i + 1].t <= when) i++;
-        var A = ready[i], B = ready[Math.min(ready.length - 1, i + 1)], gap = B.t - A.t, f = gap ? Math.max(0, Math.min(1, (when - A.t) / gap)) : 0, mv = info.move, km = 360 / (E0 - W0) / 40075 / Math.cos(home.lat * RAD), step = function (ms) { return mv && gap < 1500000 ? [mv.x * ms / 3600000 * km, mv.y * ms / 3600000 * km / TALL] : [0, 0]; };
-        gl.draw(l, t, s, A.path, B.path, step(when - A.t), step(when - B.t), f);
+        var A = ready[i], B = ready[Math.min(ready.length - 1, i + 1)], gap = B.t - A.t, f = gap ? Math.max(0, Math.min(1, (when - A.t) / gap)) : 0;
+        gl.draw(l, t, s, A.path, B.path, Math.round(gap / 600000), f);
         var ago = Math.round((z - when) / 60000), txt = hm(when) + (ready.length < 2 ? '' : ago < 1 ? '<small>newest</small>' : '<small>' + (ago >= 60 ? Math.floor(ago / 60) + ' h ' : '') + ago % 60 + ' min before</small>'); if (txt !== label) time.innerHTML = label = txt;
       }
       g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, W, H); g.textBaseline = 'middle'; g.lineJoin = 'round';
@@ -126,34 +153,35 @@
       raf = requestAnimationFrame(tick); if (document.hidden || t - was < 30) return;
       var dt = Math.min(200, t - was); was = t; size(); if (!W) return;
       var many = frames.filter(function (f) { return made[f.path]; }).length;
-      if (going && !held && many > 1) {
+      if (held && t - held > 1500) held = 0; // (not every finger that leaves the slider says so)
+      if (going && !held && many > 1 && full) {
         if (rest > 0) { rest -= dt; if (rest <= 0) pos = 0; } else { pos += dt / LOOP; if (pos >= 1) { pos = 1; rest = REST; } }
         bar.value = Math.round(pos * 1000); dirty = true;
       }
       if (dirty) { dirty = false; bar.style.setProperty('--p', pos * 100 + '%'); draw(); }
     }
     function said() {
-      var have = frames.filter(function (f) { return made[f.path]; }).length, s = !have ? 'Getting the rain…' : info.about != null && info.about < 0.3 ? 'Hardly any rain about just now' : ''; if (have && have < 2) s = 'Getting the hours before…'; say.textContent = s; say.style.display = s ? '' : 'none';
+      var have = frames.filter(function (f) { return made[f.path]; }).length, s = !have ? 'Getting the rain…' : !full ? 'Getting the last two hours: ' + have + ' of ' + frames.length : info.about != null && info.about < 0.3 ? 'Hardly any rain about just now' : ''; say.textContent = s; say.style.display = s ? '' : 'none';
     }
     function load() {
       clearTimeout(soon); if (!on) return;
       fetch('/api/weather/radar/map').then(function (r) { return r.json(); }).then(function (j) {
         if (!on) return; if (j.error || !(j.frames || []).length) throw new Error(j.error || 'none');
-        info = j; frames = j.frames; Object.keys(made).forEach(function (p) { if (!frames.some(function (f) { return f.path === p; })) delete made[p]; }); // no older ones kept: a small tablet
+        info = j; frames = j.frames; var got = function () { return frames.filter(function (f) { return made[f.path]; }).length; }; if (got() < frames.length - 3) full = false; Object.keys(made).forEach(function (p) { if (!frames.some(function (f) { return f.path === p; })) delete made[p]; }); // no older ones kept: a small tablet
         // The newest first, so there is something to see; then back in time, two at once.
         var todo = frames.slice().reverse(), busy = 0, bad = 0; said();
         (function next() {
           if (!on || info !== j) return;
-          while (busy < 2 && todo.length && bad < 3) { busy++; getRain(todo.shift(), function (good) { busy--; if (!good) bad++; if (!on || info !== j) return; dirty = true; said(); next(); }); }
-          if (!busy) { if (bad && !frames.some(function (f) { return made[f.path]; })) lost(); clearTimeout(soon); soon = setTimeout(load, bad ? 20000 : 240000); }
+          while (busy < 2 && todo.length && bad < 3) { busy++; getRain(todo.shift(), function (good) { busy--; if (!good) bad++; if (!on || info !== j) return; dirty = true; if (got() >= frames.length - 3) full = true; said(); next(); }); }
+          if (!busy) { if (got() > 1) full = true; said(); if (bad && !frames.some(function (f) { return made[f.path]; })) lost(); clearTimeout(soon); soon = setTimeout(load, bad ? 20000 : 240000); }
         })();
       }).catch(function () { if (!on) return; if (!frames.some(function (f) { return made[f.path]; })) lost(); soon = setTimeout(load, 20000); });
     }
     function lost() { say.style.display = ''; say.textContent = 'The rain radar can\'t be reached just now. Trying again…'; }
     function end() { on = false; cancelAnimationFrame(raf); clearTimeout(soon); if (gl) gl.end(); if (now && now.end === end) now = null; }
     ['touchstart', 'touchmove', 'pointerdown', 'mousedown'].forEach(function (e) { box.addEventListener(e, function (x) { x.stopPropagation(); }, { passive: true }); }); // a finger here moves the map, not the window
-    play.onclick = function () { going = !going; if (going && pos >= 1) { pos = 0; rest = 0; } icon(); };
-    bar.oninput = function () { held = true; pos = bar.value / 1000; rest = 0; dirty = true; }; bar.onchange = function () { held = false; rest = pos >= 1 ? REST : 0; };
+    play.onclick = function () { going = !going; held = 0; if (going && pos >= 1) { pos = 0; rest = 0; } icon(); };
+    bar.oninput = function () { held = performance.now(); pos = bar.value / 1000; rest = 0; dirty = true; }; bar.onchange = function () { held = 0; rest = pos >= 1 ? REST : 0; };
     box.querySelector('.rm-z').onclick = function (e) { var b = e.target.closest('[data-z]'); if (b) zoom(b.getAttribute('data-z') > 0 ? 1.5 : 1 / 1.5); };
     var fingers = {};
     cv.onpointerdown = function (e) { fingers[e.pointerId] = [e.offsetX, e.offsetY]; try { cv.setPointerCapture(e.pointerId); } catch (x) { /* gone already */ } };
@@ -168,5 +196,5 @@
     now = { end: end, look: function () { return { pos: pos, going: going, ready: frames.filter(function (f) { return made[f.path]; }).length, k: k, at: at.slice() }; } };
     icon(); if (!gl) { say.textContent = 'This screen can\'t draw the rain map.'; return; } load(); raf = requestAnimationFrame(tick);
   }
-  window.HubRain = { mount: mount, look: function () { return now && now.look(); } };
+  window.HubRain = { mount: mount, flow: flow, look: function () { return now && now.look(); } };
 })();

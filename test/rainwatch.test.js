@@ -86,3 +86,12 @@ test('its squares come through the hub, each asked for once, and only what is on
   const [a, b] = await Promise.all([w.tile(t, 63, 39), w.tile(t, 63, 39)]); assert.equal(a, b); assert.equal(a.readUInt32BE(0), 0x89504e47); await w.tile(t, 63, 39); assert.equal(asked, 1);
   assert.equal(await w.tile(t + 1, 63, 39), null); assert.equal(await w.tile(t, 12, 39), null); assert.equal(asked, 1);
 });
+
+test('which way the rain went, for each part of the map: north one way, south another; and what stood still stands still', () => {
+  const box = { window: {}, Math, Uint8Array }; require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../public/rainmap.js'), 'utf8'), box);
+  const w = 600, h = 900, pic = (nx, ny, sx, sy) => { const px = new Uint8Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const n = y < h / 2, X = x - (n ? nx : sx), Y = y - (n ? ny : sy), v = 60 + 60 * Math.sin(X / 23) * Math.cos(Y / 31) + 40 * Math.sin(X / 57 + Y / 41); px[y * w + x] = v > 50 ? Math.min(150, v) : 0; } return { w, h, px }; };
+  const f = box.window.HubRain.flow(pic(0, 0, 0, 0), pic(12, 6, -6, 9), 1), at = (c, r) => [f[r * 6 + c][0] * 600, f[r * 6 + c][1] * 900], near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 3);
+  assert.ok(near(at(2, 1), [12, 6]), String(at(2, 1))); assert.ok(near(at(3, 7), [-6, 9]), String(at(3, 7)));
+  const still = box.window.HubRain.flow(pic(0, 0, 0, 0), pic(0, 0, 0, 0), 1); assert.ok(still.every((v) => Math.abs(v[0]) + Math.abs(v[1]) < 0.002));
+  assert.ok(box.window.HubRain.flow({ w, h, px: new Uint8Array(w * h) }, pic(0, 0, 0, 0), 1).every((v) => v[0] === 0 && v[1] === 0), 'dry');
+});
