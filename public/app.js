@@ -4673,7 +4673,7 @@
   }
   // Nothing behind a full-screen picture plays or is drawn (body.cam-open): the whole tablet for the one you're looking at.
   function wallRest(on) { document.body.classList.toggle('cam-open', on); Object.keys(wall.players).forEach(function (k) { if (on) wall.players[k].rest(); else wall.players[k].wake(); }); }
-  function closeCamFull() { if ($('camTurn').onpointerup) $('camTurn').onpointerup(); $('camTurn').className = 'cam-turn hidden'; $('camTurnNote').textContent = ''; if (full) { full.stop(); wallRest(false); } full = null; $('camFull').className = 'cam-full hidden'; $('camFullBox').innerHTML = ''; }
+  function closeCamFull() { if ($('camTurn').onpointerup) $('camTurn').onpointerup(); $('camTurn').className = 'cam-turn hidden'; $('camTurnNote').textContent = ''; if (full) { full.stop(); wallRest(false); } full = null; $('camFull').className = 'cam-full hidden'; $('camFullBox').innerHTML = ''; if (window.HubZoom) window.HubZoom.full.reset(); }
   $('camFullClose').addEventListener('click', closeCamFull);
 
   // ---------- The wall tablet's own front camera (core/tabletcam.js) ----------
@@ -4926,7 +4926,7 @@
     }
     bell = null;
     if (window.HubVoice) HubVoice.pause(false);
-    $('doorbell').className = 'doorbell hidden';
+    $('doorbell').className = 'doorbell hidden'; if (window.HubZoom) window.HubZoom.bell.reset();
     $('doorbellBox').innerHTML = '';
   }
   $('doorbellKeep').addEventListener('click', function () {
@@ -6732,6 +6732,7 @@
 
   // Bridge for media.js (Spotify and YouTube)
   window.HubUI = {
+    camFull: openCamFull,
     $: $, put: put, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
     talking: talking, act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, noticeCard: noticeCard, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
     openLights: function () { openLights(); }, effectsHtml: effectsHtml, fxTile: fxTile, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,
