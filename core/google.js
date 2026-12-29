@@ -29,6 +29,11 @@ function settings() {
   db.google = db.google || { clientId: '', clientSecret: '', refreshToken: null, account: '', calendars: null, taskListId: null, taskListTitle: 'Shopping' };
   return db.google;
 }
+// How long the sign-in lasts. Google says so when it ends by itself: seven days for a project that is still in "Testing", for ever once that is published.
+const TRY = Number(process.env.HUB_GOOGLE_TRY_MS) || 5 * 60000, SURE = TRY * 3, DAY = 86400000; // one "no" isn't the end: asked again every so often, and only signed out when it stays no
+const GONE = 'The Google login has expired. Sign in again in Settings → Google.';
+function lasts(s, t) { const n = Number(t.refresh_token_expires_in); if (n > 0) s.endsAt = Date.now() + n * 1000; }
+const short = (s) => !!(s.endsAt && s.endsAt - (s.signedAt || Date.now()) < 30 * DAY) || (s.ended && s.signedAt && Math.abs(s.ended - s.signedAt - 7 * DAY) < DAY / 2) || false;
 const form = (o) => Object.keys(o).map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(o[k])).join('&');
 const b64url = (buf) => buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const localZone = () => process.env.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -67,7 +72,7 @@ class Google extends EventEmitter {
   view() {
     const s = settings();
     return {
-      configured: !!(s.clientId && s.clientSecret), signedIn: !!s.refreshToken, account: s.account || '',
+      configured: !!(s.clientId && s.clientSecret), signedIn: !!s.refreshToken && !s.ended, endsAt: (!s.ended && s.endsAt) || undefined, testing: short(s) || undefined, account: s.account || '',
       error: this.error,
       calendars: this.calendarList.map((c) => ({ id: c.id, name: c.name, color: c.color, primary: c.primary, writable: c.writable, shown: this._shown(c) })),
       events: this.events,
@@ -91,7 +96,7 @@ class Google extends EventEmitter {
 
   signOut() {
     const s = settings();
-    s.refreshToken = null; s.account = ''; s.taskListId = null; s.scope = ''; s.mailRead = []; s.mailSeen = 0;
+    s.refreshToken = null; s.ended = s.refused = s.signedAt = s.endsAt = undefined; s.account = ''; s.taskListId = null; s.scope = ''; s.mailRead = []; s.mailSeen = 0;
     this.mail = { items: [], unread: 0, syncedAt: 0, error: null }; this.mailCache.clear(); this.mailPrimed = false;
     this.access = null; this.events = []; this.calendarList = []; this.shopping.items = [];
     store.save();
@@ -122,6 +127,7 @@ class Google extends EventEmitter {
     if (!t.refresh_token) throw new Error('Google didn\'t give a lasting login. Remove the hub from your Google account\'s third-party access and try again.');
     s.refreshToken = t.refresh_token;
     s.scope = t.scope || SCOPES.join(' ');
+    s.ended = s.refused = s.endsAt = undefined; s.signedAt = Date.now(); lasts(s, t);
     store.save();
     this.access = { token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 };
     this.error = null;
@@ -138,8 +144,11 @@ class Google extends EventEmitter {
     try { j = JSON.parse(r.body); } catch (e) {}
     if (r.status !== 200 || !j) {
       if (j && j.error === 'invalid_grant' && params.grant_type === 'refresh_token') {
-        s.refreshToken = null; store.save();
-        throw new Error('The Google login has expired. Sign in again in Settings → Google.');
+        if (params.refresh_token !== s.refreshToken) throw new Error('Google login problem, trying again shortly'); // signed in afresh meanwhile
+        s.refused = s.refused || Date.now(); this.triedAt = Date.now(); console.warn('[google] the sign-in was refused' + (j.error_description ? ': ' + j.error_description : ''));
+        if (!s.ended && Date.now() - s.refused >= SURE) s.ended = s.refused; // (kept all the same: should Google take it again, the hub is back by itself)
+        store.save();
+        throw new Error(s.ended ? GONE : 'Google login problem, trying again shortly');
       }
       throw new Error('Google sign-in failed: ' + ((j && (j.error_description || j.error)) || r.status));
     }
@@ -150,7 +159,10 @@ class Google extends EventEmitter {
     const s = settings();
     if (!s.refreshToken) throw new Error('Sign in with Google in Settings first');
     if (this.access && Date.now() < this.access.until) return this.access.token;
+    if (s.refused && Date.now() - (this.triedAt || 0) < (s.ended ? TRY * 12 : TRY)) throw new Error(s.ended ? GONE : 'Google login problem, trying again shortly');
     const t = await this._token({ grant_type: 'refresh_token', refresh_token: s.refreshToken });
+    if (s.refused || s.ended) { s.refused = s.ended = undefined; store.save(); console.log('[google] signed in again by itself'); }
+    lasts(s, t);
     if (t.scope && t.scope !== s.scope) { s.scope = t.scope; store.save(); }
     this.access = { token: t.access_token, until: Date.now() + (t.expires_in - 60) * 1000 };
     return this.access.token;

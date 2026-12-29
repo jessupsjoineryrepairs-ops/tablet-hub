@@ -1212,7 +1212,7 @@ const server = http.createServer(async (req, res) => {
       try {
         if (u.searchParams.get('error')) throw new Error('Google sign-in was cancelled (' + u.searchParams.get('error') + ')');
         await google.finishSignIn(u.searchParams.get('code'), u.searchParams.get('state'));
-        msg = '<h1>Signed in ✓</h1><p>Your calendar and shopping list are connected. You can close this tab and go back to the hub.</p>';
+        msg = '<h1>Signed in ✓</h1><p>Your calendar and shopping list are connected. You can close this tab and go back to the hub.</p>' + (google.view().testing ? '<p><b>But Google will sign the hub out again in 7 days.</b> To stop that: on a computer, console.cloud.google.com → APIs &amp; Services → OAuth consent screen → Audience → <b>Publish app</b> → Confirm. Then sign in here once more.</p>' : '');
       } catch (e) { msg = '<h1>Sign-in didn\'t work</h1><p>' + String(e.message).replace(/</g, '&lt;') + '</p>'; }
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end('<!doctype html><meta name=viewport content="width=device-width"><body style="font:18px sans-serif;padding:30px;color:#18212b">' + msg + '</body>');

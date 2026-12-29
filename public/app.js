@@ -6290,11 +6290,15 @@
     }).join('');
   }
 
+  // Google itself says so when a sign-in won't last: the project there was never published.
+  function googleShort(g) {
+    return g.testing ? '<div class="error"><b>' + (g.endsAt ? 'Google will sign the hub out ' + esc(new Date(g.endsAt).toLocaleDateString('en-NZ', { weekday: 'long', day: 'numeric', month: 'long' })) : 'Google signs the hub out every 7 days') + '</b>, because the project is still in Testing. To stop that for good, on a computer: <b>console.cloud.google.com</b> → APIs &amp; Services → OAuth consent screen → Audience → <b>Publish app</b> → Confirm. After that, sign in here once more.' + (g.signedIn && onTablet() ? '<div class="row"><button class="btn" data-g-signin>Sign in once more</button></div>' : '') + '</div>' : '';
+  }
   function googleSettingsHtml() {
     var g = state.google, h = '';
     if (g.signedIn) {
       h += '<h3>Google account</h3><div class="set-row"><div><b>Signed in</b> <span class="chip ok">connected</span></div><button class="btn" data-g-signout>Sign out</button></div>' +
-        (g.error ? '<div class="error">' + esc(g.error) + '</div>' : '') +
+        googleShort(g) + (g.error ? '<div class="error">' + esc(g.error) + '</div>' : '') +
         '<h3>Calendars to show</h3><div class="check-list">' + g.calendars.map(function (c) {
           return '<label><input type="checkbox" data-gcal="' + esc(c.id) + '"' + (c.shown ? ' checked' : '') + '><span><b style="color:' + esc(c.color) + '">●</b> ' + esc(c.name) + (c.writable ? '' : ' <span class="muted">(read only)</span>') + '</span></label>';
         }).join('') + '</div>' +
@@ -6302,7 +6306,7 @@
         '<div class="row"><button class="btn primary autosave" data-g-save>Save</button><button class="btn" data-g-refresh>Refresh now</button></div>';
       return h;
     }
-    h += '<h3>Google Calendar and shopping list</h3>' +
+    h += '<h3>Google Calendar and shopping list</h3>' + googleShort(g) +
       (g.configured ? '<div class="set-row"><div><b>Codes saved</b><div class="muted small">' + (onTablet() ? 'Sign in to finish.' : 'Now open Settings → More → Connections → Google on the tablet and sign in there.') + '</div></div>' + (onTablet() ? '<button class="btn primary" data-g-signin>Sign in with Google</button>' : '') + '</div>' : '') +
       how('gsetup', 'Setup steps (about 10 minutes, on a computer)', '<ol>' +
       '<li>Go to <b>console.cloud.google.com</b> and create a project called "Home hub".</li>' +
