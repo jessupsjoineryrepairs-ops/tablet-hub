@@ -1,6 +1,9 @@
 'use strict';
 // "Rain is coming" (core/radar.js), with a pretend radar that hands out map tiles like the real one.
-const test = require('node:test'), assert = require('node:assert'), http = require('http'), zlib = require('zlib'), fs = require('fs'), os = require('os'), path = require('path');
+// It takes a while, so it runs as two halves at the same time: every other test here, the rest from rainwatch2.test.js.
+const real = require('node:test'), HALF = process.env.RAIN_HALF === '2' ? 1 : 0; let nth = 0;
+const test = Object.assign((name, fn) => (nth++ % 2 === HALF ? real(name, fn) : null), { before: real.before, after: real.after });
+const assert = require('node:assert'), http = require('http'), zlib = require('zlib'), fs = require('fs'), os = require('os'), path = require('path');
 
 const crcs = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
 function chunk(t, d) { const b = Buffer.concat([Buffer.from(t), d]), o = Buffer.alloc(b.length + 8); let c = 0xffffffff; for (const x of b) c = crcs[(c ^ x) & 255] ^ (c >>> 8); o.writeUInt32BE(d.length); b.copy(o, 4); o.writeUInt32BE((c ^ 0xffffffff) >>> 0, b.length + 4); return o; }
@@ -268,4 +271,13 @@ test('might drizzle: it comes, comes to more, or stays away', () => {
   up(); assert.equal(now({ maybe }), 'Might drizzle'); assert.equal(now({ due: true, mm: 0.12 }), 'Might drizzle', 'a trace overhead'); assert.equal(now({ due: true, felt: true, mm: 0.2 }), 'It\'s spitting');
   up(); assert.equal(now({ coming: { mins: 25, level: 1, km: 20, side: 'west' } }), 'Rain is coming');
   up(); assert.equal(now({}), 'Might drizzle'); assert.equal(now({}, true), 'It stayed dry'); assert.equal(st.rainCard.was, 'over'); st.rainCard = null;
+});
+
+// "Some drizzle again", twice after "No more on its way here", and then: "it's raining quite hard now".
+test('rain close by that goes nowhere in particular: it does not promise that it stays dry', async () => {
+  const st = require('../core/store').load(), go = async (sky, damp, wet) => { let mm = wet ? 0.6 : 0; const w = new R.RainWatch(() => HOME, () => mm, null, null, () => damp); st.rainCard = null; st.rainMind = { said: 0, wet: 0, mightAt: 0 }; n++; rain = sky; for (const m of [4, 14]) { frames = back(m); await w.check(T0 + m * 60000); } mm = 0; for (const m of [24, 34, 44, 54, 64]) { frames = back(m); await w.check(T0 + m * 60000); } return [(st.rainCard || {}).title, w]; };
+  const blobs = (far) => (e, s, m) => { const a = Math.floor(m / 10) * 2.1; return [0, 1, 2, 3].some((i) => Math.hypot(e - Math.cos(a + i * 1.6) * far, s - Math.sin(a + i * 1.6) * far) < 7) ? 0x0099cc : -1; };
+  assert.equal((await go(blobs(16), 70))[0], 'Showers about'); assert.equal((await go(blobs(16), 95, true))[0], 'Drizzle on and off'); assert.equal((await go(blobs(36), 95, true))[0], 'Drizzle on and off');
+  assert.notEqual((await go(blobs(36), 60, true))[0], 'Drizzle on and off', 'the air is dry'); assert.equal((await go(blobs(36), 95))[0], undefined, 'it has not rained here');
+  const w = (await go(blobs(16), 70))[1], t = Date.now(); w.follow({}, t, true); w.follow({}, t, false); assert.equal(st.rainCard.title, 'Clearing up'); st.rainCard = null; delete st.rainMind;
 });
