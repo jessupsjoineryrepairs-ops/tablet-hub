@@ -37,7 +37,7 @@ async function run(upTo, f) {
 
 test('reads the pictures, with see-through and with a palette', () => {
   for (const pal of [false, true]) { const p = R.png(draw(20, 11, (x, y) => x < 5 ? -1 : y % 2 ? 0x005588 : 0xffee00, pal)); assert.equal(p.at(4, 3), -1); assert.equal(p.at(7, 3), 0x005588); assert.equal(p.at(19, 10), 0xffee00); }
-  assert.equal(R.dbz(0x005588), 25); assert.equal(R.dbz(0xffee00), 30); assert.equal(R.dbz(0xcec087), 0); assert.equal(R.dbz(-1), 0);
+  assert.equal(R.dbz(0x005588), 25); assert.equal(R.dbz(0xffee00), 30); assert.equal(R.dbz(0xcec087), 8); assert.equal(R.dbz(-1), 0);
   assert.throws(() => R.png(Buffer.from('<html>Too many requests, please slow down</html>')));
 });
 
@@ -86,6 +86,12 @@ test('a radar that is new only once an hour: the repeats are left out, and it st
     // Just started: when the oldest one really came nobody knows, so that isn't used.
     const v = new R.RainWatch(() => HOME); frames = back(234); const q = await v.map(T0 + 234 * 60000); assert.deepEqual(q.frames.map((f) => f.path), m.frames.slice(-q.frames.length).map((f) => f.path)); assert.ok(q.frames.length >= 1 && !q.frames.some((f) => f.unsure));
   } finally { every = 10; }
+});
+
+test('spitting: a whole field of the faintest colour counts as light rain, a few specks do not', () => {
+  const field = (from, thin) => { const g = new Uint8Array(R.N * R.N); for (let r = 0; r < R.N; r++) for (let c = 0; c < R.N; c++) { const x = (c + 0.5) * R.CELL - R.HALF; if (x < from && x > from - 90 && (!thin || (r * 7 + c * 3) % 5 === 0)) g[r * R.N + c] = 8; if (x < from - 50 && x > from - 90 && Math.sin(r / 5) > 0.2 && Math.sin(c / 3 + r / 9) > -0.4) g[r * R.N + c] = 25; } return g; };
+  const l = R.look(HOME, [{ t: T0, g: field(-90) }, { t: T0 + 3600000, g: field(-50) }], 0); assert.ok(l.coming && l.coming.light && l.coming.mins >= 55 && l.coming.mins <= 85, JSON.stringify(l)); assert.equal(R.words(l.coming).title, 'Light rain is coming');
+  const far = R.look(HOME, [{ t: T0, g: field(-90, true) }, { t: T0 + 3600000, g: field(-50, true) }], 0); assert.ok(!far.coming || !far.coming.light, JSON.stringify(far));
 });
 
 test('an hourly picture was taken on the hour, though it comes twenty minutes later', async () => {

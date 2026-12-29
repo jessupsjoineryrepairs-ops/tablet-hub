@@ -2932,14 +2932,22 @@
     }, function () {});
   }
   // The card stays on the home page until it's swiped away on this screen, and what it says is kept right by the hub. fresh: it was only just seen on the radar.
-  var rainEl = null, rainAt = 0;
+  var rainEl = null, rainAt = 0, rainScene = {};
+  // Its words, the minutes to go with a ring that fills as the rain gets nearer, and how the scene behind looks: on its way, here or gone.
+  function rainFill(c) {
+    var n = c.soon || 0, over = c.was === 'over', on = c.was === 'here', q = rainEl.querySelector('.nt-soon'), ic = over ? 'sun' : 'rain', box = rainEl.querySelector('.nt-ic'), near = Math.max(0.06, Math.min(1, 1 - n / 75));
+    rainScene.mood = over ? 'over' : on ? 'here' : 'coming'; rainScene.near = near; rainScene.heavy = !over && !!c.heavy;
+    rainEl.querySelector('.nt-txt b').textContent = c.title; rainEl.querySelector('.nt-body').textContent = n ? c.text.split(', here ')[0] : c.text;
+    q.style.display = n ? '' : 'none'; q.innerHTML = n ? '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21.500"/><circle class="on" cx="24" cy="24" r="21.500" pathLength="100" style="stroke-dashoffset:' + (100 - near * 100).toFixed(0) + '"/></svg><b>' + (n > 60 ? '1+' : n > 50 ? 1 : n) + '</b><small>' + (n > 50 ? 'hour' : 'min') + '</small>' : '';
+    if (rainEl.rainIcon !== ic) { rainEl.rainIcon = ic; box.innerHTML = liveIcon(ic) || box.innerHTML; rainEl.classList.toggle('clear', over); }
+  }
   function rainCard(c, fresh) {
     if (!c || localStorage.getItem('rainGone') === String(c.id)) return;
-    if (rainEl && rainEl.parentNode && !fresh) { rainEl.querySelector('.nt-txt b').textContent = c.title; rainEl.querySelector('.nt-body').textContent = c.text; return; }
+    if (rainEl && rainEl.parentNode && !fresh) return rainFill(c);
     if (fresh && !isNightTime()) { wakeUp(); rainAt = Date.now(); } else rainAt = 0; // nobody wants waking for it
-    rainEl = noticeCard({ key: 'rain', stays: true, quiet: !rainAt, icon: '<path d="M12 2.500c3.500 4.500 6 7.700 6 11a6 6 0 0 1-12 0c0-3.300 2.500-6.500 6-11z"/>', title: c.title, sub: 'Rain radar', text: c.text, hint: 'Tap for the map, swipe to close',
+    rainEl = noticeCard({ key: 'rain', stays: true, quiet: !rainAt, icon: '<path d="M12 2.500c3.500 4.500 6 7.700 6 11a6 6 0 0 1-12 0c0-3.300 2.500-6.500 6-11z"/>', title: c.title, sub: 'Rain radar', text: c.text, scene: rainScene, more: '<span class="nt-soon"></span>',
       tap: function () { openWeatherDetail('maps'); }, gone: function () { rainEl = null; try { localStorage.setItem('rainGone', c.id); } catch (e) {} } });
-    rainPlace();
+    rainFill(c); rainPlace();
   }
   // On the other pages it shows for half a minute, then waits on the home page.
   function rainPlace() { if (rainEl) rainEl.style.display = Date.now() - rainAt < 30000 || (state.page === 'home' && !state.openId && $('settings').classList.contains('hidden')) ? '' : 'none'; }
@@ -3573,13 +3581,13 @@
     el.className = 'newdev' + (key ? '' : ' hidden');
     if (!key) { el.innerHTML = ''; return; }
     el.setAttribute('data-fx', 'newdev');
-    el.innerHTML = cardFx('newdev') + '<div class="nd-top"><span class="nt-ic"><svg viewBox="0 0 24 24"><path d="' + ICONS.internet + '"/></svg></span><div class="nd-txt"><small>' + (n > 1 ? n + ' new devices' : c.doubt ? 'Is this one allowed?' : 'New device') + (!(n < 2 && c.doubt) && list.every(function (x) { return x.paused; }) ? ' blocked' : '') + '</small><b>' + esc(wifiName(c)) + '</b>' +
+    el.innerHTML = cardFx('newdev') + '<div class="nd-top"><span class="nt-ic">' + (liveIcon('newdev') || '<svg viewBox="0 0 24 24"><path d="' + ICONS.internet + '"/></svg>') + '</span><div class="nd-txt"><small>' + (n > 1 ? n + ' new devices' : c.doubt ? 'Is this one allowed?' : 'New device') + (!(n < 2 && c.doubt) && list.every(function (x) { return x.paused; }) ? ' blocked' : '') + '</small><b>' + esc(wifiName(c)) + '</b>' +
       '<span>' + esc(maybeWho(c).slice(2) || c.maker || 'Wants to use your Wi-Fi') + '</span></div>' +
       (n > 1 ? '<div class="nd-nav"><button data-nd="prev" aria-label="Previous">‹</button><i>' + (newAt + 1) + ' of ' + n + '</i><button data-nd="next" aria-label="Next">›</button></div>' : '') + '</div>' + addrBox(c) +
       '<div class="nd-btns">' + (n > 1 ? '<button class="btn" data-nd="all">Dismiss all</button>' : '') + '<button class="btn" data-nd="no">Dismiss</button><button class="btn primary" data-nd="yes">Allow</button></div>' +
       (function (who) { return oursToo(c).length ? '<div class="nd-btns nd-who">' + who.map(function (x) { return '<button class="btn" data-nd="same" data-was="' + esc(x.mac) + '">It\'s ' + esc(x.name) + '</button>'; }).join('') +
         '<button class="btn" data-nd="ours">' + (who.length ? 'Another one of ours ›' : 'It\'s one of our ' + (c.type === 'computer' ? 'computers' : 'phones') + ' ›') + '</button></div>' : ''; })(whoFor(c));
-    el.setAttribute('data-mac', c.mac);
+    el.setAttribute('data-mac', c.mac); if (window.HubScene) HubScene.start(el);
   }
   $('newDev').addEventListener('click', function (e) {
     e.stopPropagation();
@@ -5197,26 +5205,23 @@
   document.addEventListener('click', function (e) { if (e.target.closest('[data-g-signin]')) googleSignIn(); });
   // Cards that drop in at the top for new emails, messages and calls: swipe one away, tap it to read it, or it goes by itself.
   var CARD_MS = 10000, READ_MS = 60000;
-  // The moving picture behind each kind of card. Only things sliding and fading (style.css .cfx), so it costs the tablet next to nothing.
-  var FX = {
-    mail: ['mail', 5, '<svg viewBox="0 0 48 34"><path class="p" d="M2 2h44v30H2z"/><path class="l" d="M2 3l22 17L46 3"/></svg>'],
-    msg: ['msg', 5, '<svg viewBox="0 0 48 40"><path class="p" d="M8 2h32a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6H20l-10 9v-9H8a6 6 0 0 1-6-6V8a6 6 0 0 1 6-6z"/><circle cx="15" cy="16" r="3"/><circle cx="24" cy="16" r="3"/><circle cx="33" cy="16" r="3"/></svg>'],
-    call: ['call', 4, ''], newdev: ['net', 4, '<svg viewBox="0 0 100 50"><path class="l" d="M4 48a46 46 0 0 1 92 0"/></svg>'],
-    music: ['music', 5, '<svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>'],
-    tv: ['tv', 4, ''], announce: ['say', 4, ''], rain: ['rain', 9, ''], remind: ['clock', 6, '<svg viewBox="0 0 24 24"><path d="M12 1l2.6 8.4L23 12l-8.400 2.600L12 23l-2.600-8.400L1 12l8.400-2.600z"/></svg>']
-  };
+  // The moving picture behind each kind of card: a scene of its own (scene.js), or for music and TV things sliding and fading (style.css .cfx).
+  var SCENE = { mail: 'mail', msg: 'msg', call: 'call', newdev: 'net', announce: 'say', rain: 'rain', remind: 'clock' };
+  var NOTE = '<svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>';
   function cardFx(kind) {
-    var f = FX[kind]; if (!f) return '';
-    var h = ''; for (var i = 0; i < f[1]; i++) h += '<i class="f' + i + '">' + f[2] + '</i>';
+    var h = '', i;
+    if (SCENE[kind]) return '<div class="cfx fx-scene" aria-hidden="true"><canvas data-scene="' + SCENE[kind] + '"></canvas></div>';
+    if (kind !== 'music' && kind !== 'tv') return '';
+    for (i = 0; i < (kind === 'tv' ? 4 : 5); i++) h += '<i class="f' + i + '">' + (kind === 'tv' ? '' : NOTE) + '</i>';
     if (kind === 'music') { h += '<b>'; for (i = 0; i < 48; i++) h += '<s style="animation-delay:-' + (i * 37 % 17) / 10 + 's;animation-duration:' + (9 + i * 23 % 8) / 10 + 's"></s>'; h += '</b>'; }
-    if (kind === 'tv') h += '<b></b>';
-    return '<div class="cfx fx-' + f[0] + '" aria-hidden="true">' + h + '</div>';
+    return '<div class="cfx fx-' + kind + '" aria-hidden="true">' + h + (kind === 'tv' ? '<b></b>' : '') + '</div>';
   }
+  function liveIcon(kind) { return (window.HubScene && HubScene.icons[kind]) || ''; }
   function noticeCard(o) { // { key, icon, title, sub, text, hint, tap(card) }
     var box = $('noticeCards'), c = document.createElement('div'), timer = 0, drag = null, moved = false;
     Array.prototype.slice.call(box.children).forEach(function (x) { if (x.getAttribute('data-key') === o.key) x.remove(); }); // the newest from the same person replaces the last
     c.className = 'ncard-top'; c.setAttribute('data-key', o.key); c.setAttribute('data-fx', o.key.split(' ')[0]);
-    c.innerHTML = cardFx(o.key.split(' ')[0]) + '<span class="nt-ic"><svg viewBox="0 0 24 24">' + o.icon + '</svg></span><span class="nt-txt"><b>' + esc(o.title) + '</b>' + (o.sub ? '<span class="nt-sub">' + esc(o.sub) + '</span>' : '') +
+    c.innerHTML = cardFx(o.key.split(' ')[0]) + '<span class="nt-ic">' + (liveIcon(o.key.split(' ')[0]) || '<svg viewBox="0 0 24 24">' + o.icon + '</svg>') + '</span><span class="nt-txt"><b>' + esc(o.title) + '</b>' + (o.sub ? '<span class="nt-sub">' + esc(o.sub) + '</span>' : '') +
       '<span class="nt-body">' + esc(o.text || '') + '</span>' + (o.hint ? '<span class="nt-hint">' + esc(o.hint) + '</span>' : '') + '</span>' + (o.more || '') + '<i class="nt-bar"></i>';
     c.gone = function (dx, dy) {
       clearTimeout(timer); if (c.leaving) return; c.leaving = true; if (o.gone) o.gone();
@@ -5247,7 +5252,7 @@
     };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
     ['touchstart', 'touchmove', 'touchend'].forEach(function (n) { c.addEventListener(n, function (e) { e.stopPropagation(); }, { passive: true }); }); // the page underneath must not swipe too
-    box.insertBefore(c, box.firstChild);
+    box.insertBefore(c, box.firstChild); if (window.HubScene) HubScene.start(c, o.scene);
     while (box.children.length > 3) { var old = box.lastChild; if (old.classList.contains('stays')) old = old.previousSibling; old.remove(); }
     if (o.stays) c.classList.add('stays'); else c.stay(o.ms || CARD_MS);
     if (!o.quiet) try { chirp('message'); } catch (e) {}
