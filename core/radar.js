@@ -159,7 +159,7 @@ class RainWatch extends EventEmitter {
   constructor(place, gauge, gauges) { super(); this.place = place; this.gauge = gauge || (() => null); this.gauges = gauges || null; this.real = []; this.grids = new Map(); this.tiles = new Map(); this.lost = 0; this.last = null; this.most = 75; }
   on_() { return store.load().settings.rainWatch !== false; }
   view() { return this.last; }
-  // The card on the home page: it stays until it's swiped away, so what it says is kept right. { id, title, text, was: coming, here or over }
+  // The card on the home page: it stays while it rains or until it's swiped away, and goes by itself once the rain has passed (29 December 2026: "when it's past, I want it to go away"), so what it says is kept right. { id, title, text, was: coming, here or over }
   card(now) { const c = store.load().rainCard; return c && (now || Date.now()) - c.id < 24 * 3600000 ? c : null; }
   keep(c) { store.load().rainCard = c; store.save(); }
   follow(l, now, fresh) {
@@ -172,7 +172,8 @@ class RainWatch extends EventEmitter {
     else if (l.coming) { // at: when it gets here. The card counts down to that by itself, so it isn't put back for a few minutes' difference, or at the very end.
       let at = now + l.coming.mins * 60000; if (c.was === 'coming' && c.at && (Math.abs(at - c.at) < 5 * 60000 || (l.coming.mins <= 10 && c.at < at))) at = c.at; n = Object.assign(words(l.coming), { was: 'coming', at });
     }
-    else if (c.was === 'here') n = { title: 'The rain has passed', text: 'No more on its way here', was: 'over', soon: 0 };
+    else if (c.was === 'here') n = now - ((store.load().rainMind || {}).wet || 0) < 14 * 60000 ? null : { // a short dry break isn't the end of it
+      title: 'The rain has passed', text: 'No more on its way here', was: 'over', soon: 0 };
     else if (!l.due && (this.lost += fresh ? 2 : 1) >= 6) n = { title: 'The rain missed us', text: 'It\'s no longer heading here', was: 'over', soon: 0 }; // three pictures, or half an hour: one can be wrong
     if (l.wet || l.coming || l.due) this.lost = 0;
     if (n && (n.title !== c.title || n.text !== c.text || (n.at && n.at !== c.at))) { this.keep(Object.assign({}, c, n)); this.emit('card', this.card(now)); }
