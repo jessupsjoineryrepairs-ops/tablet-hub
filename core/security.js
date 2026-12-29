@@ -44,6 +44,9 @@ function hasPin() {
   return !!(s && s.pinHash);
 }
 
+// How many digits it has, so the pad can go by itself at the last one. Not known for a PIN set before this was kept, until it is next put in.
+function digits() { return (hasPin() && store.load().security.digits) || 0; }
+
 function validPin(pin) {
   return typeof pin === 'string' && /^\d{4,8}$/.test(pin);
 }
@@ -79,6 +82,7 @@ function unlock(pin) {
   const want = Buffer.from(s.pinHash, 'hex');
   if (given.length === want.length && crypto.timingSafeEqual(given, want)) {
     fails = 0;
+    if (s.digits !== String(pin).length) { s.digits = String(pin).length; store.save(); }
     return { ok: true, token: issueToken() };
   }
   fails++;
@@ -95,7 +99,7 @@ function setPin(pin, token) {
   } else {
     if (!validPin(pin)) throw new Error('The PIN must be 4 to 8 digits.');
     const salt = crypto.randomBytes(16).toString('hex');
-    db.security = { salt, pinHash: hashPin(pin, salt) };
+    db.security = { salt, pinHash: hashPin(pin, salt), digits: pin.length };
   }
   store.save();
   tokens.clear();
@@ -169,4 +173,4 @@ function isLockedRoute(p, method) {
   return method === 'POST' && LOCKED_ROUTES.some((re) => re.test(p));
 }
 
-module.exports = { RESET_FILE, hasPin, allowed, unlock, setPin, lock, isLockedRoute, ADMIN_ACTIONS, validPin, internetLocked, stepOk, stepLocked, touchesInternet, sceneSteps, scheduleSteps, voiceBlocked, hold, needPin, runHeld };
+module.exports = { RESET_FILE, hasPin, digits, allowed, unlock, setPin, lock, isLockedRoute, ADMIN_ACTIONS, validPin, internetLocked, stepOk, stepLocked, touchesInternet, sceneSteps, scheduleSteps, voiceBlocked, hold, needPin, runHeld };
