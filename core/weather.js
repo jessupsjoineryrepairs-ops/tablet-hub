@@ -128,13 +128,13 @@ class Weather extends EventEmitter {
     } catch (e) { /* the charts still fill in from live readings */ }
   }
 
-  // How hard it really rains at home, in mm an hour: by what fell in the last 20 minutes (or 10, when it pours). A gauge tips a quarter of a millimetre at a time,
+  // How hard it really rains at home, in mm an hour: by what fell in the last half hour (or 10 minutes, when it pours). A gauge tips a quarter of a millimetre at a time,
   // and its own "rate" jumps up at every tip: in drizzle that said "it's raining" (29 December 2026). null when there are no fresh readings.
   rainNow(now) {
     const d = this.data, s = settings(), mm = s.units === 'e' ? 25.4 : 1; now = now || Date.now(); if (!d || d.backup || !(now - Date.parse(d.at) < 30 * 60000)) return null;
     const pts = this.historyView().points.filter((p) => typeof p.rain === 'number' && now - p.t < 60 * 60000 && p.t <= now), last = pts[pts.length - 1];
     const fell = (min) => { const p = pts.filter((x) => last.t - x.t >= min * 60000).pop(); return p ? Math.max(0, last.rain - p.rain) * mm * 60 / ((last.t - p.t) / 60000) : null; };
-    const slow = last && now - last.t < 30 * 60000 ? fell(20) : null, quick = slow == null ? null : fell(10);
+    const slow = last && now - last.t < 30 * 60000 ? fell(30) || (fell(30) == null ? fell(20) : 0) : null, quick = slow == null ? null : fell(10);
     if (slow == null) return typeof d.rainRate !== 'number' ? null : d.rainRate * mm >= 5 ? d.rainRate * mm : Math.min(0.9, d.rainRate * mm); // just started: only a big number says something
     return quick >= 4 ? Math.max(quick, slow) : slow;
   }

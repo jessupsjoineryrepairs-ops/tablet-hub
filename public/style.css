@@ -2511,3 +2511,6 @@ body:has(#lights:not(.hidden)) .drawer-grip, body:has(#cPop:not(.hidden)) .drawe
 [data-fx=call] .nt-ic svg { animation: fxshake 1.4s ease-in-out infinite; } @keyframes fxshake { 0%, 50%, 100% { transform: none; } 8%, 24%, 40% { transform: rotate(-16deg); } 16%, 32% { transform: rotate(16deg); } }
 .newdev .nd-addr { background: rgba(16,18,38,.82) !important; } body .newdev .nd-btns .btn:not(.primary) { background: rgba(38,40,66,.9); }
 .nt-soon em { font-style: normal; font-size: 15px; }
+.wx-why { margin: 14px 0 0; }
+.wx-log { width: 100%; max-width: 760px; margin-top: 12px; border-collapse: collapse; font-size: 15px; background: rgba(8,12,34,.55); border-radius: 14px; overflow: hidden; }
+.wx-log td, .wx-log th { padding: 9px 12px; text-align: left; border-bottom: 1px solid rgba(255,255,255,.1); } .wx-log th { font-size: 13px; opacity: .75; } .wx-log i { font-style: normal; opacity: .6; font-size: 13px; }
