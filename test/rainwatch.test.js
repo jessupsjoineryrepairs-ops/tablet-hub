@@ -88,6 +88,22 @@ test('a radar that is new only once an hour: the repeats are left out, and it st
   } finally { every = 10; }
 });
 
+// "I need like a 20-minute to half an hour warning before rain is going to come to my address", from any direction.
+test('rain from every side is told some half an hour before', async () => {
+  const st = require('../core/store').load();
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4, f = shower(-70 * Math.cos(a), -70 * Math.sin(a), 48 * Math.cos(a), 48 * Math.sin(a), 24, 24), at = (m) => { let c = 0; for (let x = -4; x <= 4; x += 2) for (let y = -4; y <= 4; y += 2) if (f(x, y, m) >= 0) c++; return c >= 7; };
+    st.rainCard = null; n++; rain = f; said = []; const w = new R.RainWatch(() => HOME); let now = 0, here = 0; while (!at(here)) here++; w.on('coming', (c) => said.push(Object.assign({ m: now }, c)));
+    for (now = 4; now <= here; now += 5) { frames = back(4 + Math.floor((now - 4) / 10) * 10); await w.check(T0 + now * 60000); }
+    assert.equal(said.length, 1, 'side ' + i); assert.ok(here - said[0].m >= 20 && here - said[0].m <= 42, said[0].side + ': told ' + (here - said[0].m) + ' minutes before'); if (process.env.SHOW) console.log(said[0].side, here - said[0].m, said[0].text);
+  }
+  st.rainCard = null;
+});
+
+test('a gauge further off: what is left of the way gets shorter', () => {
+  const g = (since) => R.settle({ wet: false, speed: 40 }, [{ name: 'Matamata', rate: 1, mins: 57, km: 37, side: 'west', since }], 30).coming; assert.equal(g(0).mins, 57); assert.equal(g(25).mins, 32); assert.equal(g(90).mins, 5);
+});
+
 test('spitting: a whole field of the faintest colour counts as light rain, a few specks do not', () => {
   const field = (from, thin) => { const g = new Uint8Array(R.N * R.N); for (let r = 0; r < R.N; r++) for (let c = 0; c < R.N; c++) { const x = (c + 0.5) * R.CELL - R.HALF; if (x < from && x > from - 90 && (!thin || (r * 7 + c * 3) % 5 === 0)) g[r * R.N + c] = 8; if (x < from - 50 && x > from - 90 && Math.sin(r / 5) > 0.2 && Math.sin(c / 3 + r / 9) > -0.4) g[r * R.N + c] = 25; } return g; };
   const l = R.look(HOME, [{ t: T0, g: field(-90) }, { t: T0 + 3600000, g: field(-50) }], 0); assert.ok(l.coming && l.coming.light && l.coming.mins >= 55 && l.coming.mins <= 85, JSON.stringify(l)); assert.equal(R.words(l.coming).title, 'Light rain is coming');

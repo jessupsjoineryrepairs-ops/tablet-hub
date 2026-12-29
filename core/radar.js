@@ -140,8 +140,9 @@ function onTheWay(home, v) {
 // What the radar thinks, held against the gauges on the way: raining there now settles it; all dry where the radar thinks the rain is by now, and it isn't coming.
 function settle(l, gauges, age) {
   l.gauges = gauges.map((g) => ({ name: g.name, rate: Math.round(g.rate * 10) / 10 })); if (l.wet || !gauges.length) return l;
-  const wet = gauges.filter((g) => g.rate >= 0.2 && g.mins <= WINDOW)[0];
-  if (wet) l.coming = { mins: Math.max(5, wet.mins), km: wet.km, where: wet.name, side: wet.side, heavy: wet.rate >= 7.5, speed: l.speed, gauge: true };
+  // It set off from there when that gauge first got wet (since), so what is left of the way gets shorter; the radar can have it nearer still.
+  const left = (g) => Math.max(5, g.mins - Math.round(g.since || 0)), wet = gauges.filter((g) => g.rate >= 0.2 && g.mins <= WINDOW).sort((a, b) => left(a) - left(b))[0];
+  if (wet) l.coming = { mins: Math.min(left(wet), l.coming ? l.coming.mins : 999), km: wet.km, where: wet.name, side: wet.side, heavy: wet.rate >= 7.5, speed: l.speed, gauge: true };
   else if (l.coming && !l.coming.light && age > 15 && gauges.some((g) => g.mins >= l.coming.mins - 15 && g.mins <= l.coming.mins + 25)) { l.coming = null; l.dry = true; }
   return l;
 }
@@ -236,10 +237,16 @@ class RainWatch extends EventEmitter {
     const born = this.taken(top); if (!dry && now - born > OLD) return null; // (without any rain every picture is the same)
     const fresh = this.seen !== top.path, l = look(home, list, (now - born) / 60000), wet = this.gauge(); this.seen = top.path;
     if (wet === true) { l.wet = true; l.coming = null; } else if (wet === false && l.wet) { l.wet = false; l.due = true; } // the gauge at home knows better than any radar (it can take a while to feel light rain, though: that hasn't missed us)
-    if (this.gauges && !l.wet && l.move && (l.coming || l.upwind)) settle(l, await this.gauges.look(onTheWay(home, l.move), now), (now - born) / 60000);
+    if (this.gauges && !l.wet && l.move && (l.coming || l.upwind)) {
+      const all = await this.gauges.look(onTheWay(home, l.move), now), had = this.wetFrom || {}; this.wetFrom = {};
+      for (const g of all) if (g.rate >= 0.2) { const h = had[g.name]; this.wetFrom[g.name] = { at: h ? h.at : now }; g.since = (now - this.wetFrom[g.name].at) / 60000; }
+      settle(l, all, (now - born) / 60000);
+    }
     this.last = Object.assign({ at: now, picture: born }, l);
-    // Once for each spell of rain, and only when it's close: as far off as Matamata or the Kaimais ("I want a warning closer", 29 December 2026). Over half an hour away it must be so twice running, or a gauge must say so.
-    const near = l.coming && (l.coming.mins <= 30 || (l.coming.km <= 45 && l.coming.mins <= 60)), sure = near && (l.coming.gauge || l.coming.mins <= 35 || (was && was.coming && now - was.at < 25 * 60000));
+    // Once for each spell of rain, whichever way it comes from, some half an hour before: "all I need is like a 20-minute to half an hour warning before
+    // rain is going to come to my address" (29 December 2026). It looks every five minutes, so it's told with about 30 to go. From an old picture
+    // it's less sure, and a little sooner: the rain of that day came a quarter of an hour before the picture of noon had it.
+    const sure = l.coming && l.coming.mins <= (now - born > 45 * 60000 ? 38 : 33);
     if (sure && now - this.said > 2 * 3600000 && (!this.wetAt || now - this.wetAt > 3600000)) { this.said = now; const c = words(l.coming); this.keep(Object.assign({ id: now, was: 'coming' }, c)); this.emit('coming', Object.assign({ id: now }, l.coming, c)); }
     else this.follow(l, now, fresh);
     if (l.wet) this.wetAt = now;
