@@ -112,6 +112,13 @@ safely('one heat pump widget', () => {
   if (old.length && old[0].pos) heat.pos = old[0].pos;
   s.widgets = list.filter((w) => !old.includes(w)); s.heatWidgetV2 = true; store.save();
 });
+// Once: the widgets that are there go along with the theme of the day, asked for by their owner. A colour picked for one after this stays.
+safely('widgets in the theme', () => {
+  const s = store.load().settings;
+  if (s.widgetsNeonV1) return;
+  (s.widgets || []).forEach((w) => { if (w.style) w.style.bg = '#2a1450'; if (w.tap === 'internet') w.icon = 'i:wifi'; });
+  s.widgetsNeonV1 = true; store.save();
+});
 // Twinkly lights other than the Christmas tree are no longer part of the hub at all: remove any added before.
 safely('twinkly cleanup', () => { for (const d of registry.list()) if (d.adapter === 'twinkly' && d.id !== 'twinkly-tree') registry._drop(d.id); });
 // Scenes and schedules must not mention any other Twinkly either (they would be refused, but they shouldn't be there).
