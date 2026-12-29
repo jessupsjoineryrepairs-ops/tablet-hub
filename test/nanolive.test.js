@@ -124,12 +124,13 @@ test('a round that begins at another step is the same round', () => {
 // "I just asked Nova to turn all of the living room lights on white 100%. And they sort of flashed like a different color, and then the nanoleaf shapes turned on blue."
 test('on and white asked for together: white it is, whatever comes first, and also when an old effect still gets through', async () => {
   const st = await nano('127.0.0.41', { on: false, slow: 30, own: ['Forest', 'Blue'] }), acts = (l) => Promise.all(l.map(([a, v]) => A.action(st.dev, a, v)));
+  try {
   for (const order of [[['power', true], ['color', '#ffffff'], ['brightness', 100]], [['color', '#ffffff'], ['power', true], ['brightness', 100]]]) {
     st.on = false; st.effect = 'Blue'; st.ct = null; st.dev.config.lastEffect = 'Blue'; st.dev.state = { on: false }; await acts(order); await sleep(400);
     assert.deepStrictEqual([st.on, st.effect, st.ct], [true, null, 5000], order[0][0] + ' first');
   }
   await A.action(st.dev, 'color', '#0000ff'); st.effect = 'Blue'; assert.ok(await until(() => st.effect === null), 'asked again');
-  await A.action(st.dev, 'color', '#ffffff'); await A.action(st.dev, 'effect', 'Forest'); await sleep(300); assert.strictEqual(st.effect, 'Forest', 'picked since: left alone');
+  await A.action(st.dev, 'color', '#ffffff'); await A.action(st.dev, 'effect', 'Forest'); await sleep(300); assert.strictEqual(st.effect, 'Forest', 'picked since: left alone'); } finally { st.close(); }
 });
 
 test('the hub leaves "on" out when a colour comes with it', async () => {
