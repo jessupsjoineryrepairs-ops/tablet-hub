@@ -129,7 +129,7 @@ test('harder rain behind the drizzle: a card of its own, with how hard, how far 
     for (now = 4; now <= 150; now += 5) { frames = back(4 + Math.floor((now - 4) / 10) * 10); await w.check(T0 + now * 60000); }
     assert.equal(said.length, 1, name + ': ' + JSON.stringify(said.map((x) => [x.m, x.title]))); const s = said[0], here = s.m + s.mins; // its near edge is some 62 km off, at 48 km an hour: about 78 minutes
     assert.equal(s.title, name + ' is coming'); assert.ok(s.mins >= 25 && s.mins <= 40 && Math.abs(here - 78) < 14, here + ' ' + s.mins); assert.ok(Math.abs(s.km - 48 * s.mins / 60) < 5 && s.speed > 40, String(s.km)); assert.equal(s.at, T0 + here * 60000);
-    assert.ok(cards.indexOf(name) >= 0, cards.join()); assert.ok(cards.indexOf('It\'s spitting') > cards.indexOf(name), 'and back to spitting: ' + cards.join()); if (process.env.SHOW) console.log(name, s.m, s.mins, s.km, s.text, cards.join(' > '));
+    assert.ok(cards.indexOf(name) >= 0, cards.join()); assert.ok(cards.lastIndexOf('It\'s spitting') > cards.indexOf(name), 'and back to spitting: ' + cards.join()); if (process.env.SHOW) console.log(name, s.m, s.mins, s.km, s.text, cards.join(' > '));
   }
   st.rainCard = null;
 });
@@ -252,7 +252,7 @@ test('only rain that is as good as certain is told; a gauge over the hills alone
   const st = require('../core/store').load(), by = shower(-60, -120, 40, 0, 30, 30), band = shower(-60, 0, 40, 0, 25, 40), go = async (colour) => { // heavy rain that goes by, and a band of that colour that heads this way
     const w = watch(() => HOME), said = []; w.on('coming', (c) => said.push(c.title)); st.rainCard = null; n++; rain = (e, s, m) => (band(e, s, m) >= 0 ? colour : by(e, s, m)); for (const m of [4, 14, 24, 34, 44]) { frames = back(m); await w.check(T0 + m * 60000); } return said;
   };
-  assert.deepEqual(await go(0xcec087), [], 'a trace'); assert.deepEqual(await go(0x0099cc), ['Spitting is coming']); assert.deepEqual(await go(0x005588), ['Rain is coming']);
+  assert.deepEqual(await go(0xcec087), [], 'a trace: no pop-up'); assert.equal(st.rainCard.title, 'Might drizzle'); assert.match(st.rainCard.text, /maybe here within the hour/); assert.deepEqual(await go(0x0099cc), ['Spitting is coming']); assert.deepEqual(await go(0x005588), ['Rain is coming']);
   const g = (l, all) => R.settle(Object.assign({ wet: false, speed: 40 }, l), all.map((name) => ({ name, rate: 1, mins: 30, km: 30, side: 'west', since: 0 })), 30).coming.sure;
   assert.equal(g({}, ['Matamata']), 0); assert.equal(g({}, ['Matamata', 'Morrinsville']), 1); assert.equal(g({ coming: { mins: 30, sure: 0.2 } }, ['Matamata']), 1); st.rainCard = null; delete st.rainMind;
 });
@@ -261,4 +261,11 @@ test('it rains without a word beforehand: the card comes when the gauge at home 
   const st = require('../core/store').load(); st.rainCard = null; let mm = 0; const w = watch(() => HOME, () => mm), said = []; w.on('coming', (c) => said.push(c)); n++; rain = shower(-100, 60, -10, 30, 25, 25);
   const at = async (m) => { frames = back(m); await w.check(T0 + m * 60000); }; await at(4); await at(14); assert.equal(st.rainCard, null); mm = 0.6; await at(24); assert.equal(st.rainCard.title, 'It\'s spitting'); assert.equal(said.length, 0, 'no pop-up');
   st.rainCard = null; await at(34); assert.equal(st.rainCard, null, 'swiped away: it stays away'); delete st.rainMind;
+});
+
+test('might drizzle: it comes, comes to more, or stays away', () => {
+  const st = require('../core/store').load(), w = watch(() => HOME), t = Date.now(), up = () => { w.lost = 0; st.rainCard = { id: t, title: 'Might drizzle', text: 'x', was: 'maybe' }; }, now = (l, fresh) => { w.follow(l, t + 60000, fresh); return st.rainCard.title; }, maybe = { mins: 20 };
+  up(); assert.equal(now({ maybe }), 'Might drizzle'); assert.equal(now({ due: true, mm: 0.12 }), 'Might drizzle', 'a trace overhead'); assert.equal(now({ due: true, felt: true, mm: 0.2 }), 'It\'s spitting');
+  up(); assert.equal(now({ coming: { mins: 25, level: 1, km: 20, side: 'west' } }), 'Rain is coming');
+  up(); assert.equal(now({}), 'Might drizzle'); assert.equal(now({}, true), 'It stayed dry'); assert.equal(st.rainCard.was, 'over'); st.rainCard = null;
 });
