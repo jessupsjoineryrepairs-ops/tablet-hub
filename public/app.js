@@ -2953,7 +2953,7 @@
     if (c.was === 'over') return;
     if (fresh && !isNightTime()) { wakeUp(); rainAt = Date.now(); } else rainAt = 0; // nobody wants waking for it
     rainEl = noticeCard({ key: 'rain', stays: true, quiet: !rainAt, icon: '<path d="M12 2.500c3.500 4.500 6 7.700 6 11a6 6 0 0 1-12 0c0-3.300 2.500-6.500 6-11z"/>', title: c.title, sub: 'Rain radar', text: c.text, scene: rainScene, more: '<span class="nt-soon"></span>',
-      tap: function () { openWeatherDetail('maps'); }, gone: function () { rainEl = null; try { localStorage.setItem('rainGone', c.id); } catch (e) {} } });
+      tap: function () { openWeatherDetail('maps'); }, gone: function () { rainEl = null; try { localStorage.setItem('rainGone', (rainSays || c).id); } catch (e) {} } });
     rainFill(c); rainPlace();
   }
   // On the other pages it shows for half a minute, then waits on the home page.
