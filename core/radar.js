@@ -15,7 +15,7 @@ const API = process.env.HUB_RADAR || (process.env.HUB_WU_API ? '' : 'https://api
 const ZOOM = 6, TILE = 512, HALF = 200, CELL = 2; // a map of 400 km round home, in squares of 2 km
 const XS = [61, 62, 63], YS = [38, 39, 40, 41], KEEP = 3 * 3600000, OLD = 100 * 60000; // the tiles that show New Zealand; how long a picture is kept; from when it says nothing about now
 const N = 2 * HALF / CELL;
-const RAIN = 20, WINDOW = 95; // dBZ from which it's rain you'd notice (about half a millimetre an hour); how many minutes ahead it looks
+const RAIN = 20, LIGHT = 15, WINDOW = 95; // dBZ from which it's rain you'd notice (about half a millimetre an hour); how many minutes ahead it looks
 // The colours of RainViewer's one colour scheme (Universal Blue): from how many dBZ.
 const COLOURS = [[10, 0x88ddee], [15, 0x0099cc], [20, 0x0077aa], [25, 0x005588], [30, 0xffee00], [35, 0xffaa00], [40, 0xff7700], [45, 0xff4400], [50, 0xee0000], [55, 0x990000], [60, 0xffaaff], [65, 0xff77ff], [70, 0xff44ff], [75, 0xff00ff]];
 const TOWNS = [['Hamilton', -37.787, 175.279], ['Matamata', -37.81, 175.773], ['Morrinsville', -37.657, 175.529], ['Cambridge', -37.888, 175.468], ['Te Aroha', -37.541, 175.711], ['Paeroa', -37.378, 175.671], ['Thames', -37.138, 175.54],
@@ -89,10 +89,10 @@ function motion(a, b, hours) {
   return { x: (best.dx + top(g(-1, 0), best.s, g(1, 0))) * CELL / hours, y: (best.dy + top(g(0, -1), best.s, g(0, 1))) * CELL / hours, like };
 }
 // How wet it is round a spot (km east and south of home): the share of the squares within `wide` km that have rain, and the most dBZ in them.
-function round(g, x, y, wide) {
+function round(g, x, y, wide, from) {
   let wet = 0, all = 0, top = 0; const c0 = (x + HALF) / CELL - 0.5, r0 = (y + HALF) / CELL - 0.5, k = wide / CELL;
   for (let r = Math.ceil(r0 - k); r <= r0 + k; r++) for (let c = Math.ceil(c0 - k); c <= c0 + k; c++) {
-    if (Math.pow(r - r0, 2) + Math.pow(c - c0, 2) > k * k || r < 0 || c < 0 || r >= N || c >= N) continue; all++; const v = g[r * N + c]; if (v >= RAIN) wet++; if (v > top) top = v;
+    if (Math.pow(r - r0, 2) + Math.pow(c - c0, 2) > k * k || r < 0 || c < 0 || r >= N || c >= N) continue; all++; const v = g[r * N + c]; if (v >= (from || RAIN)) wet++; if (v > top) top = v;
   }
   return { share: all ? wet / all : 0, top };
 }
@@ -109,7 +109,7 @@ function look(home, list, age) {
   let any = 0; for (const x of last.g) if (x >= 15) any++; out.about = Math.round(any / last.g.length * 1000) / 10; // how much of the map has rain, in %
   if (age < 20) out.wet = round(last.g, 0, 0, 5).share >= 0.2;
   // Pictures up to an hour and a quarter apart: over a longer time rain changes too much to be known again.
-  const old = list.slice(-4, -1).filter((p) => last.t - p.t <= 75 * 60000), moves = old.map((p) => { const by = last.by = last.by || {}; return by[p.t] !== undefined ? by[p.t] : (by[p.t] = motion(p.g, last.g, (last.t - p.t) / 3600000)); }).filter(Boolean); if (moves.length < Math.min(2, old.length) || !moves.length || (moves.length === 1 && moves[0].like < 0.45)) return out;
+  const old = list.slice(-4, -1).filter((p) => last.t - p.t <= 75 * 60000), moves = old.map((p) => { const by = last.by = last.by || {}; return by[p.t + '/' + last.t] !== undefined ? by[p.t + '/' + last.t] : (by[p.t + '/' + last.t] = motion(p.g, last.g, (last.t - p.t) / 3600000)); }).filter(Boolean); if (moves.length < Math.min(2, old.length) || !moves.length || (moves.length === 1 && moves[0].like < 0.45)) return out;
   const mid = (k) => moves.map((m) => m[k]).sort((a, b) => a - b)[Math.floor((moves.length - 1) / 2)], v = { x: mid('x'), y: mid('y') }, speed = Math.hypot(v.x, v.y);
   if (moves.some((m) => Math.hypot(m.x - v.x, m.y - v.y) > Math.max(15, speed * 0.5))) return out; // they don't agree on which way it goes
   out.speed = Math.round(speed); out.move = { x: Math.round(v.x), y: Math.round(v.y) };
@@ -118,21 +118,21 @@ function look(home, list, age) {
   for (let m = Math.max(0, age - 20); m <= age + 150 && !out.upwind; m += 10) { const p = from(m); if (p.far < HALF - 10 && round(last.g, p.x, p.y, 10 + p.far * 0.1).share >= 0.06) out.upwind = true; } // some rain on the way here: worth asking the gauges
   for (let m = age + 5; m <= age + WINDOW; m += 5) {
     const p = from(m), n = from(m - age); if (p.far > HALF - 10) break;
-    const w = round(last.g, p.x, p.y, 4 + p.far * 0.06); if (w.share < 0.3) continue; // the further off, the wider it looks: but then a good part of it must be rain
+    const w = round(last.g, p.x, p.y, 4 + p.far * 0.06, LIGHT); if (w.share < 0.28) continue; // (light rain counts: from 0.3 mm an hour) // the further off, the wider it looks: but then a good part of it must be rain
     // Rain is there only if it was there before too: not something that falls apart on the way.
-    const before = list[list.length - 2], b = from(m + (last.t - before.t) / 60000); if (b.far < HALF - 10 && round(before.g, b.x, b.y, 6 + p.far * 0.06).share < 0.2) continue;
+    const before = list[list.length - 2], b = from(m + (last.t - before.t) / 60000); if (b.far < HALF - 10 && round(before.g, b.x, b.y, 6 + p.far * 0.06, LIGHT).share < 0.2) continue;
     out.coming = { mins: Math.round(m - age), km: Math.round(n.far), where: townNear(home, n.x, n.y), side: SIDES[Math.round(Math.atan2(n.x, -n.y) / Math.PI * 4 + 8) % 8], heavy: w.top >= 40, speed: Math.round(speed) }; break;
   }
   return out;
 }
-// The towns the rain passes on its way here: at most four, spread over the way. -> [{ name, lat, lon, km, mins, side }]
+// The towns the rain passes on its way here: at most six, spread over the way. -> [{ name, lat, lon, km, mins, side }]
 function onTheWay(home, v) {
   const speed = Math.hypot(v.x, v.y), k = Math.cos(home.lat * Math.PI / 180) * 111.32, l = []; if (speed < 6) return l;
   for (const [name, lat, lon] of TOWNS) {
-    const x = (lon - home.lon) * k, y = (home.lat - lat) * 110.95, along = -(x * v.x + y * v.y) / speed, off = Math.abs(x * v.y - y * v.x) / speed; if (along < 14 || along > 85 || off > 10 + along * 0.15) continue;
+    const x = (lon - home.lon) * k, y = (home.lat - lat) * 110.95, along = -(x * v.x + y * v.y) / speed, off = Math.abs(x * v.y - y * v.x) / speed; if (along < 12 || along > 60 || off > 21 + along * 0.1) continue;
     l.push({ name, lat, lon, off, km: Math.round(Math.hypot(x, y)), mins: Math.round(along / speed * 60), side: SIDES[Math.round(Math.atan2(x, -y) / Math.PI * 4 + 8) % 8] });
   }
-  l.sort((a, b) => a.off - b.off); const out = []; for (const t of l) if (out.length < 4 && !out.some((o) => Math.abs(o.mins - t.mins) * speed / 60 < 8 && Math.abs(o.off - t.off) < 8)) out.push(t);
+  l.sort((a, b) => a.off - b.off); const out = []; for (const t of l) if (out.length < 6 && !out.some((o) => Math.abs(o.mins - t.mins) * speed / 60 < 8 && Math.abs(o.off - t.off) < 8)) out.push(t);
   return out.sort((a, b) => a.mins - b.mins);
 }
 // What the radar thinks, held against the gauges on the way: raining there now settles it; all dry where the radar thinks the rain is by now, and it isn't coming.
@@ -196,7 +196,7 @@ class RainWatch extends EventEmitter {
       if (this.upTo && fresh.length === p.frames.length) { this.upTo = null; this.real = []; } // it was away for more than two hours
       for (const f of fresh) {
         const was = this.upTo; if (!was) this.start_ = { t: f.t, path: f.path, unsure: true };
-        else if (!await this.same(was, f)) { this.real.push({ t: f.t, path: f.path }); }
+        else if (!await this.same(was, f)) { const b = this.real[this.real.length - 1] || this.start_; this.real.push({ t: f.t, path: f.path, hourly: !!b && b.till - b.t >= 20 * 60000 }); }
         const cur = this.real[this.real.length - 1] || this.start_; cur.till = f.t; this.upTo = f;
         for (const k of this.tiles.keys()) if (!this.real.concat(this.start_ || [], f).some((x) => k.startsWith(x.path + '/')) && !p.frames.some((x) => x.t > f.t && k.startsWith(x.path + '/'))) this.tiles.delete(k);
       }
@@ -206,10 +206,13 @@ class RainWatch extends EventEmitter {
   }
   // Those, or the one there was at the start.
   known() { return this.real.length ? this.real : this.start_ ? [this.start_] : []; }
+  // When a picture was taken. The hourly ones are taken on the hour and come some twenty minutes later: MetService's own radar of 12:43 on 29 December 2026
+  // fits the picture that came at 12:20 when that is moved on by three quarters of an hour.
+  taken(f) { return !f.unsure && (f.till - f.t >= 20 * 60000 || f.hourly) && f.t % 3600000 <= 35 * 60000 ? f.t - f.t % 3600000 : f.t; }
   // For the live rain map (public/rainmap.js): the real pictures of the last hours, and how much rain there is about.
   async map(now) {
     now = now || Date.now(); await this.pull(now); const l = this.last && now - this.last.at < 20 * 60000 ? this.last : {};
-    return { now, frames: this.known().map((f) => ({ t: f.t, path: f.path, unsure: f.unsure })), move: l.move || null, about: l.about == null ? null : l.about };
+    return { now, frames: this.known().map((f) => ({ t: this.taken(f), id: f.t, path: f.path })), move: l.move || null, about: l.about == null ? null : l.about };
   }
   // Fetched before anybody looks, so that the map can play at once.
   async warm() {
@@ -220,7 +223,7 @@ class RainWatch extends EventEmitter {
   // One square of one of those pictures. Through the hub: every screen gets it from here, and the radar is asked for it once.
   async tile(t, x, y) { const f = this.known().find((p) => p.t === t); return f && this.pics && XS.includes(x) && YS.includes(y) ? this.part(f, x, y) : null; }
   async grid(f, home) {
-    const key = home.lat + ',' + home.lon + f.path; if (!this.grids.has(key)) { const pics = {}; await Promise.all(tiles(home).map(async ([x, y]) => { if (XS.includes(x) && YS.includes(y)) pics[x + '/' + y] = png(await this.part(f, x, y)); })); this.grids.set(key, { t: f.t, g: grid(home, pics) }); }
+    const key = home.lat + ',' + home.lon + f.path; if (!this.grids.has(key)) { const pics = {}; await Promise.all(tiles(home).map(async ([x, y]) => { if (XS.includes(x) && YS.includes(y)) pics[x + '/' + y] = png(await this.part(f, x, y)); })); this.grids.set(key, { g: grid(home, pics) }); } this.grids.get(key).t = this.taken(f);
     for (const k of this.grids.keys()) if (!this.known().some((p) => k.endsWith(p.path))) this.grids.delete(k); return this.grids.get(key);
   }
   async check(now) {
@@ -228,13 +231,13 @@ class RainWatch extends EventEmitter {
     const p = await this.times(now), end = p.frames[p.frames.length - 1]; if (!end || now - end.t > 35 * 60000) return null; // an old picture says nothing about now
     await this.pull(now); const real = this.real.slice(-4), top = real[real.length - 1], was = this.last; if (!top) return this.last;
     const list = []; for (const f of real) list.push(await this.grid(f, home)); const dry = !list[list.length - 1].g.some((x) => x >= 15);
-    if (!dry && now - top.t > OLD) return null; // (without any rain every picture is the same)
-    const fresh = this.seen !== top.path, l = look(home, list, (now - top.t) / 60000), wet = this.gauge(); this.seen = top.path;
+    const born = this.taken(top); if (!dry && now - born > OLD) return null; // (without any rain every picture is the same)
+    const fresh = this.seen !== top.path, l = look(home, list, (now - born) / 60000), wet = this.gauge(); this.seen = top.path;
     if (wet === true) { l.wet = true; l.coming = null; } else if (wet === false) l.wet = false; // the gauge at home knows better than any radar
-    if (this.gauges && !l.wet && l.move && (l.coming || l.upwind)) settle(l, await this.gauges.look(onTheWay(home, l.move), now), (now - top.t) / 60000);
-    this.last = Object.assign({ at: now, picture: top.t }, l);
-    // Once for each spell of rain. Far away it must be so twice running; close by there's no time for that.
-    const sure = l.coming && (l.coming.gauge || l.coming.mins <= 35 || (was && was.coming && now - was.at < 25 * 60000));
+    if (this.gauges && !l.wet && l.move && (l.coming || l.upwind)) settle(l, await this.gauges.look(onTheWay(home, l.move), now), (now - born) / 60000);
+    this.last = Object.assign({ at: now, picture: born }, l);
+    // Once for each spell of rain, and only when it's close: as far off as Matamata or the Kaimais ("I want a warning closer", 29 December 2026). Over half an hour away it must be so twice running, or a gauge must say so.
+    const near = l.coming && (l.coming.mins <= 30 || (l.coming.km <= 45 && l.coming.mins <= 60)), sure = near && (l.coming.gauge || l.coming.mins <= 35 || (was && was.coming && now - was.at < 25 * 60000));
     if (sure && now - this.said > 2 * 3600000 && (!this.wetAt || now - this.wetAt > 3600000)) { this.said = now; const c = words(l.coming); this.keep(Object.assign({ id: now, was: 'coming' }, c)); this.emit('coming', Object.assign({ id: now }, l.coming, c)); }
     else this.follow(l, now, fresh);
     if (l.wet) this.wetAt = now;

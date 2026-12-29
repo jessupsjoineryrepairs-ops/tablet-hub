@@ -45,7 +45,7 @@ test('rain near Matamata that heads this way: told once, with where it is and ho
   await run(150, shower(-62, 12, 45, -9, 22, 26)); // its edge is some 40 km off, coming at 46 km an hour
   assert.equal(said.length, 1); const s = said[0], here = s.m + s.mins;
   assert.ok(here > 35 && here < 80, 'here after ' + here + ' minutes'); assert.ok(s.m < 30, 'told in good time: ' + s.m);
-  assert.match(s.text, /^Near (Matamata|Te Aroha|Katikati|Tīrau), here in (about|over) /); assert.equal(s.title, 'Rain is coming');
+  assert.ok(s.km <= 45 || s.mins <= 30, 'close: ' + s.km + ' km'); assert.match(s.text, /^Near (Matamata|the Kaimais|Te Aroha|Katikati|Tīrau), here in (about|over) /); assert.equal(s.title, 'Rain is coming');
 });
 
 test('rain that goes by, goes away or stands still says nothing', async () => {
@@ -88,12 +88,18 @@ test('a radar that is new only once an hour: the repeats are left out, and it st
   } finally { every = 10; }
 });
 
+test('an hourly picture was taken on the hour, though it comes twenty minutes later', async () => {
+  every = 60; try { n++; rain = shower(-60, 0, 20, 0, 25, 40); const w = new R.RainWatch(() => HOME), shift = 20; const h = Date.UTC(2026, 11, 28, 1, 0); assert.equal(h, T0);
+    const f = { t: T0 + shift * 60000, till: T0 + 50 * 60000 }; assert.equal(w.taken(f), T0); assert.equal(w.taken({ t: f.t, till: f.t, hourly: true }), T0); assert.equal(w.taken({ t: f.t, till: f.t }), f.t); assert.equal(w.taken({ t: f.t, till: f.till, unsure: true }), f.t);
+  } finally { every = 10; }
+});
+
 test('the gauges on the way are asked, and decide', async () => {
   every = 60; const st = require('../core/store').load(); try {
     for (const rate of [0, 2]) {
       st.rainCard = null; n++; rain = shower(-150, 12, 45, -4, 25, 60); let put = 0; said = []; const w = new R.RainWatch(() => HOME, null, { look: async (l) => { put++; assert.ok(l.length); return l.map((t) => Object.assign({ rate }, t)); } }); let now = 0; w.on('coming', (c) => said.push(Object.assign({ m: now }, c)));
       for (now = 4; now <= 114; now += 10) { frames = back(now); await w.check(T0 + now * 60000); }
-      assert.ok(put > 0); if (rate) { assert.equal(said.length, 1); assert.match(said[0].text, /^Raining in .+ now, here in /); } else assert.ok(!said.length || (said[0].m - 4) % 60 <= 15, 'only on a fresh picture');
+      assert.ok(put > 0); if (rate) { assert.equal(said.length, 1); assert.match(said[0].text, /^Raining in .+ now, here in /); assert.ok(said[0].km <= 45 && said[0].mins <= 60, said[0].text); } else assert.ok(!said.length || (said[0].m - 4) % 60 <= 15, 'only on a fresh picture');
     }
   } finally { every = 10; st.rainCard = null; }
 });
@@ -105,7 +111,7 @@ test('the rain gauge at home knows better than the radar', async () => {
 
 test('the live rain map gets the pictures of the last hours, and never an address that isn\'t one', async () => {
   const w = await run(24, shower(-60, 0, 40, 0, 25, 40)); assert.ok(Math.abs(w.view().move.x - 40) < 8 && Math.abs(w.view().move.y) < 8, JSON.stringify(w.view().move)); assert.ok(w.view().about > 1);
-  const m = await w.map(T0 + 24 * 60000); assert.equal(m.now, T0 + 24 * 60000); assert.deepEqual(m.frames[m.frames.length - 1], { t: T0 + 20 * 60000, path: '/v2/radar/20', unsure: undefined }); assert.deepEqual(m.move, w.view().move);
+  const m = await w.map(T0 + 24 * 60000); assert.equal(m.now, T0 + 24 * 60000); assert.deepEqual(m.frames[m.frames.length - 1], { t: T0 + 20 * 60000, id: T0 + 20 * 60000, path: '/v2/radar/20' }); assert.deepEqual(m.move, w.view().move);
   const v = new R.RainWatch(() => HOME); v.pics = { at: T0, host: '', frames: [{ t: T0, path: '/v2/x' }] }; await assert.rejects(v.map(T0));
 });
 

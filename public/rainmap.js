@@ -70,7 +70,7 @@
     TILES.forEach(function (t) {
       var img = new Image(), at = tileAt(t[0], t[1]), over = false, end = function (good) { if (over) return; over = true; clearTimeout(late); if (good) g.drawImage(img, at[0] * c.width, at[1] * c.width, at[2] * c.width, at[2] * c.width); else ok = false; if (!--left) { if (ok) made[f.path] = { w: c.width, h: c.height, px: field(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height) }; done(ok); } };
       var late = setTimeout(function () { end(false); img.src = ''; }, 75000); img.onload = function () { end(true); }; img.onerror = function () { end(false); };
-      img.src = '/api/weather/radar/tile/' + f.t + '/' + t[0] + '/' + t[1] + '.png';
+      img.src = '/api/weather/radar/tile/' + f.id + '/' + t[0] + '/' + t[1] + '.png';
     });
   }
 
