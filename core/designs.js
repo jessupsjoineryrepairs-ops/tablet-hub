@@ -217,7 +217,7 @@ const PAINTED = {
 const LIST = [{ key: 'wreaths', id: wreaths.NAME, name: 'Christmas wreaths', about: 'Four wreaths, softly changing', kind: 'Painted', colours: ['#ff0000', '#00aa23', '#ff7800', '#00aa23'] }]
   .concat(Object.keys(PAINTED).map((k) => ({ key: k, id: 'Hub ' + PAINTED[k].name, name: PAINTED[k].name, about: PAINTED[k].about, kind: PAINTED[k].how || 'Painted', colours: PAINTED[k].colours })));
 // Built by the people here (core/myfx.js): the same way in as a design of the hub's.
-const MINE = { lull: 'flow', ripple: 'explode', horizon: 'fade', cinders: 'random', night: 'highlight', moon: 'flow', atom: 'wheel', kaleido: 'random', wash: 'wheel', spiral: 'wheel', beam: 'wheel', roulette: 'wheel', eq: 'explode', pendulum: 'flow', juggle: 'flow', slide: 'flow', twist: 'random', wings: 'explode', beat: 'explode', piano: 'highlight', zip: 'random', cross: 'explode',
+const MINE = { veil: 'flow', hammock: 'flow', lull: 'flow', ripple: 'explode', horizon: 'fade', cinders: 'random', night: 'highlight', moon: 'flow', atom: 'wheel', kaleido: 'random', wash: 'wheel', spiral: 'wheel', beam: 'wheel', roulette: 'wheel', eq: 'explode', pendulum: 'flow', juggle: 'flow', slide: 'flow', twist: 'random', wings: 'explode', beat: 'explode', piano: 'highlight', zip: 'random', cross: 'explode',
   glow: 'fade', silk: 'flow', candle: 'random', aurora: 'flow', sea: 'flow', lava: 'flow', drops: 'highlight', meteor: 'highlight', glowfly: 'highlight', shock: 'explode', marquee: 'random', glitter: 'highlight',
   clock: 'wheel', prop: 'wheel', eyes: 'random', mirror: 'explode', pairs: 'flow', worm: 'flow', bands: 'fade', clouds: 'flow', flag: 'flow', spots: 'random', zoom: 'explode', waterfall: 'flow', bubbles: 'highlight', sun: 'flow', slosh: 'flow', mirrorball: 'highlight', traffic: 'flow', brush: 'random', blinds: 'flow', tug: 'flow', solar: 'wheel', siren: 'random', glitch: 'random', stream: 'flow', candles: 'random', countdown: 'explode',
   blocks: 'random', munch: 'wheel', dice: 'random', crackle: 'explode', sling: 'wheel', frog: 'flow', sabre: 'flow', rally: 'flow', slant: 'flow', sides: 'random', tide: 'flow', confetti: 'random', orbit: 'wheel', halves: 'wheel', pass: 'flow', bloom: 'explode', fairy: 'highlight', bounce: 'flow', meet: 'explode', open: 'explode', flip: 'random', rows: 'flow', stack: 'flow', fade: 'fade', flow: 'flow', rise: 'flow', spin: 'wheel', wheel: 'wheel', burst: 'explode', chase: 'wheel', snake: 'wheel', wipe: 'flow', fill: 'flow', scan: 'flow', swap: 'random', breathe: 'fade', heart: 'fade', sparkle: 'highlight', fall: 'highlight', rocket: 'explode', storm: 'highlight', flicker: 'random', jump: 'random', paint: 'fade' };
@@ -326,6 +326,21 @@ const SHAPES = [
     nw('Lively', 'Space Race', 'Pink and turquoise comets swinging from ring to ring', 'sling', ['#ff1e96', '#00e6d2', '#ffaa00'], 7),
     nw('Party', 'Neon Jungle', 'Lime, pink and violet rushing out from the middle', 'zoom', ['#78ff00', '#ff0096', '#7800ff'], 6),
     nw('Party', 'Candy Factory', 'Pink, yellow and turquoise blocks dropping and piling up', 'blocks', ['#ff288c', '#ffd200', '#00d2dc', '#8c32ff'], 7),
+  ]),
+  // 30 December 2026: "make some more effects, but make some more calm ones"
+  ...newOn('2026-12-30', [
+    nw('Calm', 'Silk Veils', 'Two thin veils of rose and violet sliding past each other', 'veil', ['#5a1eb4', '#c83cc8', '#ff6e96'], 3),
+    nw('Calm', 'Mountain Mist', 'Pale blue and grey-green mist, drifting over the hills', 'veil', ['#144678', '#3c8ca0', '#96c8c8'], 2, { size: 4 }),
+    nw('Calm', 'Hammock', 'Warm sand and turquoise, swaying gently from side to side', 'hammock', ['#ffa03c', '#ffc878', '#00b4aa'], 3),
+    nw('Calm', 'Slow Tide', 'Deep sea colours rocking to and fro', 'hammock', ['#0a2896', '#0078c8', '#00c8b4'], 2),
+    nw('Calm', 'Honey and Cream', 'Golden light melting slowly, for the evening', 'silk', ['#ff8c14', '#ffb450', '#ffd296'], 0, { size: 4 }),
+    nw('Calm', 'Wisteria', 'Lilac and soft blue breathing, one ring at a time', 'glow', ['#6e3cdc', '#aa78ff', '#5078ff'], 1),
+    nw('Calm', 'Driftwood Fire', 'A low beach fire with a little blue and green in it', 'cinders', ['#821400', '#ff5a14', '#008c78'], 3),
+    nw('Calm', 'Rain on the Lake', 'Very soft rings of grey-blue, widening from the middle', 'ripple', ['#28468c', '#4682b4', '#5a5aaa'], 2),
+    nw('Calm', 'Matariki', 'A dark winter sky, and small stars coming up one by one', 'night', ['#141464', '#c8dcff', '#8cb4ff', '#ffe6b4'], 4, { size: 4 }),
+    nw('Nature', 'Tūī Song', 'Deep green and blue with a glint of violet, like feathers in the sun', 'silk', ['#003c50', '#007878', '#1450a0', '#7828b4'], 3, { top: 'sparkle', topMuch: 1, topColor: '#96ffe6' }),
+    nw('Nature', 'Golden Bay', 'Low sun over the water, with a slow wave of light', 'horizon', ['#0064a0', '#00a0b4', '#ffb43c', '#ff6e28'], 3, { top: 'wave', topMuch: 1, topColor: '#ffdca0' }),
+    nw('Lively', 'Sherbet', 'Lemon, raspberry and lime fizzing by', 'glitter', ['#ffdc00', '#ff3282', '#78e600'], 5, { size: 4 }),
   ]),
 ];
 const TRIANGLES = [
@@ -438,6 +453,21 @@ const TRIANGLES = [
     nw('Lively', 'Pinball', 'A pink ball that never stops', 'bounce', ['#ff1e96', '#00c8ff', '#ffc800'], 8),
     nw('Party', 'Neon Sign', 'Pink, turquoise and yellow, running round and round', 'marquee', ['#ff1496', '#00e6dc', '#ffd200'], 6),
     nw('Party', 'Popping Candy', 'Little bursts of every colour', 'rocket', ['#ff3c96', '#78ff00', '#00c8ff', '#ffb400'], 8),
+  ]),
+  // 30 December 2026: "make some more effects, but make some more calm ones"
+  ...newOn('2026-12-30', [
+    nw('Calm', 'Thin Veils', 'Rose and violet sliding past each other, very softly', 'veil', ['#5a1eb4', '#c83cc8', '#ff6e96'], 2),
+    nw('Calm', 'Morning Mist', 'Pale blue and green mist, drifting by', 'veil', ['#144678', '#3c8ca0', '#96c8c8'], 1),
+    nw('Calm', 'Garden Hammock', 'Warm sand and turquoise, swaying from side to side', 'hammock', ['#ffa03c', '#ffc878', '#00b4aa'], 2),
+    nw('Calm', 'Rocking Boat', 'Deep sea colours rocking to and fro', 'hammock', ['#0a2896', '#0078c8', '#00c8b4'], 1),
+    nw('Calm', 'Warm Honey', 'Golden light melting slowly, for the evening', 'silk', ['#ff8c14', '#ffb450', '#ffd296'], 0, { size: 4 }),
+    nw('Calm', 'Lilac Breeze', 'Lilac and soft blue, every triangle breathing in its own time', 'glow', ['#6e3cdc', '#aa78ff', '#5078ff'], 1),
+    nw('Calm', 'Beach Fire', 'A low fire with a little blue and green in it', 'cinders', ['#821400', '#ff5a14', '#008c78'], 3),
+    nw('Calm', 'Soft Rain', 'Rings of grey-blue, widening from the middle', 'ripple', ['#28468c', '#4682b4', '#5a5aaa'], 1),
+    nw('Calm', 'Winter Stars', 'A dark sky, and small stars coming up one by one', 'night', ['#141464', '#c8dcff', '#8cb4ff', '#ffe6b4'], 3, { size: 5 }),
+    nw('Nature', 'Bush Walk', 'Deep green and blue, with a glint of light now and then', 'silk', ['#003c50', '#00783c', '#1450a0', '#5a8c00'], 2, { top: 'sparkle', topMuch: 1, topColor: '#c8ffb4' }),
+    nw('Nature', 'Evening Tide', 'Low sun on the water, with a slow wave of light', 'horizon', ['#0064a0', '#00a0b4', '#ffb43c', '#ff6e28'], 3, { top: 'wave', topMuch: 1, topColor: '#ffdca0' }),
+    nw('Lively', 'Fizzy Lemonade', 'Lemon, raspberry and lime fizzing by', 'glitter', ['#ffdc00', '#ff3282', '#78e600'], 5, { size: 4 }),
   ]),
 ];
 // What each of the older ones is for.

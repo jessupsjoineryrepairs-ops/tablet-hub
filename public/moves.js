@@ -67,6 +67,17 @@
       var u = s / 60, x = 0.92 * p.ex * Math.sin(TAU * u), y = p.ey * 0.45 * Math.cos(2 * TAU * u), d = dist(p, x, y), v = bell(d, 1.35 * o.big), c = dim(ramp(sky, 0.5 + 0.5 * p.y * 0.8 + 0.12 * Math.sin(TAU * (u + p.gx * 0.06))), 0.6); return H.melt(H.melt(c, moon, 0.45 * bell(d, 2.6 * o.big)), moon, v);
     } };
   });
+  // 30 December 2026: "make some more calm ones"
+  panels('veil', 'Veils', 'Two thin veils of light slide past each other, and the colours change where they cross', { group: 'calm', way: true, dial: 'Width', near: 'tide' }, function (o) {
+    return { n: 60, dt: dt(o, 5), at: function (p, s) {
+      var u = o.dir * s / 60, x = p.gx / o.big, y = p.gy / o.big, a = swing(x * 0.1 + y * 0.05 - u), b = swing(y * 0.07 - x * 0.08 - 2 * u + 0.3); return dim(ramp(o.list, 0.08 + 0.6 * a + 0.3 * b), 0.46 + 0.3 * a + 0.24 * b);
+    } };
+  });
+  panels('hammock', 'Hammock', 'All of the light sways gently from side to side, like lying in a hammock', { group: 'calm', dial: 'Width', near: 'fade' }, function (o) {
+    return { n: 48, dt: dt(o, 5), at: function (p, s) {
+      var u = s / 48, side = Math.sin(TAU * u), x = p.gx / p.ex; return dim(ramp(o.list, 0.5 + 0.34 * x / o.big + 0.3 * side + 0.06 * Math.sin(TAU * (u + p.gy * 0.12))), 0.72 + 0.28 * clamp(0.5 - 0.75 * x * side));
+    } };
+  });
   panels('zoom', 'Hyperspace', 'The colours come rushing at you from the middle, faster and faster', { group: 'lively', way: true, dial: 'Width', dark: true, near: 'jump' }, function (o) {
     return { n: o.N * 8, dt: dt(o, 6), at: function (p, s) { var r = Math.log(1 + out(p) * 1.1) * 1.25 / o.big, v = s / 8 - o.dir * r; return dim(o.soft(v), 0.12 + 0.88 * Math.pow(swing(2 * v + 0.12 * dice(p.i, 23)), 1.3)); } };
   });

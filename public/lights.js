@@ -59,7 +59,7 @@
   }
   function paintCard(me, c, t) {
     G.size(c.el, 1.5); c.drawn = true;
-    var cols = c.play.at(t); if (c.own) me = c; if (me.board) G.wall(c.el, me.board, cols, { room: 0.96 }); else if (me.lamp) G.lamp(c.el, cols[0]); else G.strip(c.el, cols);
+    var cols = c.play.at(me === S.maker ? t : t * G.pace(c.play)); if (c.own) me = c; if (me.board) G.wall(c.el, me.board, cols, { room: 0.96 }); else if (me.lamp) G.lamp(c.el, cols[0]); else G.strip(c.el, cols);
   }
   // Watches which small pictures are in sight. meet: called when one comes into it.
   function watch(me, meet) {
@@ -143,7 +143,10 @@
   function find(v) { return L.list.filter(function (x) { return x.id === v; })[0] || null; }
   // Its picture is about to be seen: painted ones first need their frames from the hub, one at a time.
   function meet(c) { meetIn(L, c); }
-  function meetIn(me, c) { if (c.play) return; if (!c.x.film || c.x.films) { c.play = G.player(c.x, c.o || me.o); return; } if (!c.asked) { c.asked = true; fetchFilm(me, c.x, function () { c.play = G.player(c.x, me.o); }); } }
+  function meetIn(me, c) {
+    var got = function () { c.play = G.player(c.x, c.o || me.o); if (c.play.still && !c.own) c.el.parentNode.classList.add('stands'); }; // (one that is made to stand still says so)
+    if (c.play) return; if (!c.x.film || c.x.films) return got(); if (!c.asked) { c.asked = true; fetchFilm(me, c.x, got); }
+  }
   function fetchFilm(me, x, then) {
     me.line = (me.line || Promise.resolve()).then(function () {
       if ((L !== me && S.guest !== me) || x.films) return x.films && then();

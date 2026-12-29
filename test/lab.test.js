@@ -97,3 +97,23 @@ test('what is called calm is calm: no panel changes quickly, and a slow speed is
   const breaths = (speed) => { const l = E.frames({ for: 'panels', move: 'bands', colors: ['#ff0000', '#0000ff'], speed, top: 'breathe' }, D.places(row, 0))[0]; return l.reduce((n, x) => n + x[1], 0) / 10; };
   assert.ok(breaths(-4) > 2.5 * breaths(1), breaths(-4) + ' ' + breaths(1));
 });
+
+// "Some of them were just static images, they weren't actually animated" (30 December 2026): the calm ones take so long that a small picture of them seemed to stand still.
+test('every small picture is seen to move within a few seconds, and a calm one isn\'t made hectic; only one that is made to stand still does', () => {
+  global.window = { HubEffects: E }; require('vm').runInThisContext(fs.readFileSync(path.join(__dirname, '../public/glow.js'), 'utf8')); const G = global.window.HubGlow; delete global.window;
+  for (const list of [rings, row]) {
+    const all = D.places(list, 0), kind = D.layout(list, 0), still = [], stuck = [], hectic = [];
+    for (const d of D.offered(list, 0)) {
+      const x = L.look(d.id, kind); if (x.film) x.films = D.framesOf(d, all).map((l) => l.map((c) => [c[0], c[1] / 10]));
+      const p = G.player(x, { places: all.map(D.placed) }); if (p.still) { still.push(d.name); continue; }
+      const k = G.pace(p), got = []; let light = 0;
+      for (let j = 0; j < 12; j++) { // three seconds, looked at every half second
+        const a = p.at((1 + j * 4.1) * k).map((c) => c.slice()); let m = 0; light += a.reduce((n, c) => n + Math.max(...c), 0) / a.length / 12;
+        for (let q = 1; q <= 6; q++) m = Math.max(m, p.at((1 + j * 4.1 + q / 2) * k).reduce((n, c, i) => n + Math.max(...c.map((v, z) => Math.abs(v - a[i][z]))), 0) / a.length); got.push(m);
+      }
+      got.sort((a, b) => a - b); if (got[6] < 0.12 * light + 5) stuck.push(d.name + ' ' + [k, got[6].toFixed(0), light.toFixed(0)]);
+      if (D.moodOf(d) === 'Calm' && k > 1 && got[6] > 170) hectic.push(d.name + ' ' + [k, got[6].toFixed(0)]);
+    }
+    assert.deepStrictEqual([still, stuck, hectic], [kind === 'row' ? ['Still Rainbow'] : [], [], []], kind);
+  }
+});
