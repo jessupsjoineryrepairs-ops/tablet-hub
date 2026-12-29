@@ -971,6 +971,8 @@ const server = http.createServer(async (req, res) => {
       }));
       return send(res, out.length ? 200 : 400, { ok: !!out.length, playing: out, failed, error: out.length ? undefined : failed.join('. ') || 'Pick a light first' });
     }
+    // "Same for all" on a light schedule: what each of the other lights plays for it (core/match.js). Nothing is played yet.
+    if (p === '/api/effects/same' && req.method === 'POST') { try { return send(res, 200, Object.assign({ ok: true }, require('./core/match').same(registry, await readBody(req)))); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
     if (p === '/api/effects/love' && req.method === 'POST') { const b = await readBody(req); return send(res, 200, { ok: true, loved: require('./core/lab').love(b.id || '', !!b.on) }); }
     if (p === '/api/effects' && req.method === 'POST') {
       const body = await readBody(req);

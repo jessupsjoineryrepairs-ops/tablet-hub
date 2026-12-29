@@ -12,7 +12,7 @@
   }
   function dev(id) { return state.devices[id]; }
   function fxOf(d) { return ((d || {}).state || {}).effects || []; }
-  function fxNamed(d, id) { return fxOf(d).filter(function (e) { return e.id === id; })[0]; }
+  function fxNamed(d, id) { return fxOf(d).filter(function (e) { return e.id === id; })[0] || (M && M.made && M.made[id]) || undefined; } // (made: what "Same for all" found, until the light's own list has it)
   function picked() { return lights().filter(function (d) { return M.looks[d.id]; }); }
 
   // What a light starts with: what it shows now, else warm white.
@@ -161,20 +161,32 @@
       if (me.again) { me.again = false; push(); }
     });
   }
-  // The same look on every light that's picked: the brightness, and the colour or the effect where a light has it.
+  // The same look on every light that's picked: the brightness, and the colour or the effect. One that doesn't have that effect gets its own that is nearest (core/match.js).
   function same() {
-    var from = M.looks[M.sel], src = fxNamed(dev(M.sel), from.effect), without = [];
-    picked().forEach(function (d) {
-      if (d.id === M.sel) return;
+    var me = M, sel = M.sel, from = Object.assign({}, M.looks[sel]), rest = picked().filter(function (d) { return d.id !== sel; }), ask = [];
+    rest.forEach(function (d) {
       var l = M.looks[d.id]; if (from.off) { l.off = true; return; }
       delete l.off; if (from.bright && U.has(d, 'brightness')) l.bright = from.bright;
       if (!U.has(d, 'color')) return;
-      if (!from.effect) { if (from.color) { l.color = from.color; delete l.effect; } return; }
-      var e = fxNamed(d, from.effect) || (src && fxOf(d).filter(function (x) { return x.name === src.name; })[0]);
-      if (e) { l.effect = e.id; delete l.color; } else without.push(d.name);
+      if (from.effect) ask.push(d.id); else if (from.color) { l.color = from.color; delete l.effect; }
     });
     M.show = M.parts ? false : undefined;
-    paint(); U.toast(without.length ? without.join(' and ') + (without.length > 1 ? ' don\'t have' : ' doesn\'t have') + ' that effect, so pick one of ' + (without.length > 1 ? 'their' : 'its') + ' own there.' : (picked().length === 2 ? 'Both' : 'All ' + picked().length) + ' lights are the same now.');
+    var all = (rest.length === 1 ? 'Both' : 'All ' + (rest.length + 1)) + ' lights are the same now.';
+    if (!ask.length) { paint(); return U.toast(all); }
+    if (M.asking) return; M.asking = true;
+    U.api('POST', '/api/effects/same', { from: sel, effect: from.effect, to: ask }).then(function (r) {
+      me.asking = false; if (M !== me) return;
+      var near = [], without = []; me.made = me.made || {};
+      ask.forEach(function (id) {
+        var l = me.looks[id], x = r.lights[id], n = (dev(id) || {}).name; if (!l) return; // (taken out meanwhile)
+        if (!x) { without.push(n); return; }
+        me.made[x.id] = x; l.effect = x.id; delete l.color; if (!x.same) near.push([n, x.name.replace(' · same colours', '')]);
+        if (me.lab[id] && me.lab[id].list && !me.lab[id].list.some(function (y) { return y.id === x.id; })) delete me.lab[id]; // its list is asked for again, with this one in it
+      });
+      paint();
+      if (without.length) return U.toast('That effect isn\'t there any more, so ' + without.join(' and ') + (without.length > 1 ? ' stay as they were.' : ' stays as it was.') + ' Pick another one and try again.', true);
+      U.toast(!near.length ? all : near.length < 3 ? near.map(function (x) { return x[0] + ' plays ' + x[1]; }).join(' and ') + ', the closest ' + (near.length > 1 ? 'they have.' : 'it has.') : 'Done. ' + near.length + ' of them play the closest effect they have.');
+    }, function (e) { me.asking = false; if (M === me) { paint(); U.toast(e.message, true); } });
   }
   function look(o) { // a colour or an effect for the light that's open
     var l = M.looks[M.sel]; if (!l) return;
