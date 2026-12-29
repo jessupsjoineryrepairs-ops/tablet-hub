@@ -15,7 +15,7 @@ const API = process.env.HUB_RADAR || (process.env.HUB_WU_API ? '' : 'https://api
 const ZOOM = 6, TILE = 512, HALF = 200, CELL = 2; // a map of 400 km round home, in squares of 2 km
 const XS = [61, 62, 63], YS = [38, 39, 40, 41], KEEP = 3 * 3600000, OLD = 100 * 60000; // the tiles that show New Zealand; how long a picture is kept; from when it says nothing about now
 const N = 2 * HALF / CELL;
-const RAIN = 20, LIGHT = 15, WINDOW = 95; // dBZ from which it's rain you'd notice (about half a millimetre an hour); how many minutes ahead it looks
+const RAIN = 20, LIGHT = 15, SPIT = 8, WINDOW = 95; // dBZ from which it's rain you'd notice (about half a millimetre an hour); how many minutes ahead it looks
 // The colours of RainViewer's one colour scheme (Universal Blue): from how many dBZ.
 const COLOURS = [[10, 0x88ddee], [15, 0x0099cc], [20, 0x0077aa], [25, 0x005588], [30, 0xffee00], [35, 0xffaa00], [40, 0xff7700], [45, 0xff4400], [50, 0xee0000], [55, 0x990000], [60, 0xffaaff], [65, 0xff77ff], [70, 0xff44ff], [75, 0xff00ff]];
 const TOWNS = [['Hamilton', -37.787, 175.279], ['Matamata', -37.81, 175.773], ['Morrinsville', -37.657, 175.529], ['Cambridge', -37.888, 175.468], ['Te Aroha', -37.541, 175.711], ['Paeroa', -37.378, 175.671], ['Thames', -37.138, 175.54],
@@ -44,13 +44,15 @@ function png(buf) {
   const at = (x, y) => {
     const o = y * line;
     if (type === 3) { const k = (px[o + (x * depth >> 3)] >> (8 - depth - (x * depth & 7))) & ((1 << depth) - 1); return clear && k < clear.length && clear[k] < 128 ? -1 : (pal[k * 3] << 16) | (pal[k * 3 + 1] << 8) | pal[k * 3 + 2]; }
-    const i = o + x * ch; if (type === 6 && px[i + 3] < 128 || type === 4 && px[i + 1] < 128) return -1;
+    const i = o + x * ch; if (type === 6 && px[i + 3] < 100 || type === 4 && px[i + 1] < 100) return -1; // (the lightest rain is half see-through: from 120)
     return type === 0 || type === 4 ? px[i] * 0x10101 : (px[i] << 16) | (px[i + 1] << 8) | px[i + 2];
   };
   return { w, h, at };
 }
-function dbz(c) { // the colour it's nearest to (dust-coloured is less than rain that reaches the ground)
-  if (c < 0) return 0; const r = c >> 16, g = c >> 8 & 255, b = c & 255; let best = 0, far = Math.pow(r - 0xce, 2) + Math.pow(g - 0xc0, 2) + Math.pow(b - 0x87, 2);
+// The colour it's nearest to. Dust-coloured is the lightest there is, SPIT: a few specks of it say nothing, but on 29 December 2026 a whole field of it
+// was the spitting rain that got to Tauranga at 1:20, as the pictures of 12:00 and of 1:00 both had it. Without it the hub said 1:50.
+function dbz(c) {
+  if (c < 0) return 0; const r = c >> 16, g = c >> 8 & 255, b = c & 255; let best = SPIT, far = Math.pow(r - 0xce, 2) + Math.pow(g - 0xc0, 2) + Math.pow(b - 0x87, 2);
   for (const [v, k] of COLOURS) { const d = Math.pow(r - (k >> 16), 2) + Math.pow(g - (k >> 8 & 255), 2) + Math.pow(b - (k & 255), 2); if (d < far) { far = d; best = v; } }
   return best;
 }
@@ -114,14 +116,14 @@ function look(home, list, age) {
   if (moves.some((m) => Math.hypot(m.x - v.x, m.y - v.y) > Math.max(15, speed * 0.5))) return out; // they don't agree on which way it goes
   out.speed = Math.round(speed); out.move = { x: Math.round(v.x), y: Math.round(v.y) };
   const from = (m) => { const x = -v.x * m / 60, y = -v.y * m / 60; return { x, y, far: Math.hypot(x, y) }; }, here = from(age); // where on the picture the rain is that is here so many minutes after it
-  out.wet = here.far > HALF - 10 ? false : round(last.g, here.x, here.y, 5 + here.far * 0.03).share >= 0.25; if (out.wet || speed < 6) return out;
+  out.wet = here.far > HALF - 10 ? false : round(last.g, here.x, here.y, 5 + here.far * 0.03).share >= 0.25 || round(last.g, here.x, here.y, 5 + here.far * 0.03, SPIT).share >= 0.5; if (out.wet || speed < 6) return out;
   for (let m = Math.max(0, age - 20); m <= age + 150 && !out.upwind; m += 10) { const p = from(m); if (p.far < HALF - 10 && round(last.g, p.x, p.y, 10 + p.far * 0.1).share >= 0.06) out.upwind = true; } // some rain on the way here: worth asking the gauges
   for (let m = age + 5; m <= age + WINDOW; m += 5) {
     const p = from(m), n = from(m - age); if (p.far > HALF - 10) break;
-    const w = round(last.g, p.x, p.y, 4 + p.far * 0.06, LIGHT); if (w.share < 0.28) continue; // (light rain counts: from 0.3 mm an hour) // the further off, the wider it looks: but then a good part of it must be rain
+    const w = round(last.g, p.x, p.y, 4 + p.far * 0.06, LIGHT), light = w.share < 0.28; if (light && round(last.g, p.x, p.y, 4 + p.far * 0.06, SPIT).share < 0.5) continue; // (light rain counts: from 0.3 mm an hour) // the further off, the wider it looks: but then a good part of it must be rain
     // Rain is there only if it was there before too: not something that falls apart on the way.
-    const before = list[list.length - 2], b = from(m + (last.t - before.t) / 60000); if (b.far < HALF - 10 && round(before.g, b.x, b.y, 6 + p.far * 0.06, LIGHT).share < 0.2) continue;
-    out.coming = { mins: Math.round(m - age), km: Math.round(n.far), where: townNear(home, n.x, n.y), side: SIDES[Math.round(Math.atan2(n.x, -n.y) / Math.PI * 4 + 8) % 8], heavy: w.top >= 40, speed: Math.round(speed) }; break;
+    const before = list[list.length - 2], b = from(m + (last.t - before.t) / 60000); if (b.far < HALF - 10 && round(before.g, b.x, b.y, 6 + p.far * 0.06, light ? SPIT : LIGHT).share < 0.2) continue;
+    out.coming = { mins: Math.round(m - age), km: Math.round(n.far), where: townNear(home, n.x, n.y), side: SIDES[Math.round(Math.atan2(n.x, -n.y) / Math.PI * 4 + 8) % 8], heavy: !light && w.top >= 40, light, speed: Math.round(speed) }; break;
   }
   return out;
 }
@@ -140,12 +142,12 @@ function settle(l, gauges, age) {
   l.gauges = gauges.map((g) => ({ name: g.name, rate: Math.round(g.rate * 10) / 10 })); if (l.wet || !gauges.length) return l;
   const wet = gauges.filter((g) => g.rate >= 0.2 && g.mins <= WINDOW)[0];
   if (wet) l.coming = { mins: Math.max(5, wet.mins), km: wet.km, where: wet.name, side: wet.side, heavy: wet.rate >= 7.5, speed: l.speed, gauge: true };
-  else if (l.coming && age > 15 && gauges.some((g) => g.mins >= l.coming.mins - 15 && g.mins <= l.coming.mins + 25)) { l.coming = null; l.dry = true; }
+  else if (l.coming && !l.coming.light && age > 15 && gauges.some((g) => g.mins >= l.coming.mins - 15 && g.mins <= l.coming.mins + 25)) { l.coming = null; l.dry = true; }
   return l;
 }
 function words(c) { // short: the card has one line
   const m = c.mins < 15 ? 'in about 10 min' : c.mins >= 75 ? 'in over an hour' : c.mins >= 55 ? 'in about an hour' : 'in about ' + Math.round(c.mins / 10) * 10 + ' min';
-  return { title: c.heavy ? 'Heavy rain is coming' : 'Rain is coming', text: (c.gauge ? 'Raining in ' + c.where + ' now' : c.where ? 'Near ' + c.where : c.km + ' km ' + c.side) + ', here ' + m };
+  return { title: c.heavy ? 'Heavy rain is coming' : c.light ? 'Light rain is coming' : 'Rain is coming', text: (c.gauge ? 'Raining in ' + c.where + ' now' : c.where ? 'Near ' + c.where : c.km + ' km ' + c.side) + ', here ' + m, soon: c.mins < 15 ? 10 : c.mins >= 75 ? 90 : c.mins >= 55 ? 60 : Math.round(c.mins / 10) * 10, heavy: !!c.heavy }; // soon: for the countdown on the card
 }
 
 class RainWatch extends EventEmitter {
@@ -159,11 +161,11 @@ class RainWatch extends EventEmitter {
   follow(l, now, fresh) {
     const c = store.load().rainCard; if (!c || c.was === 'over') return;
     let n = null;
-    if (l.wet) n = { title: 'It\'s raining', text: 'The rain has got here', was: 'here' };
+    if (l.wet) n = { title: 'It\'s raining', text: 'The rain has got here', was: 'here', soon: 0 };
     else if (l.coming) n = Object.assign(words(l.coming), { was: 'coming' });
-    else if (c.was === 'here') n = { title: 'The rain has passed', text: 'No more on its way here', was: 'over' };
-    else if ((this.lost += fresh ? 2 : 1) >= 6) n = { title: 'The rain missed us', text: 'It\'s no longer heading here', was: 'over' }; // three pictures, or half an hour: one can be wrong
-    if (l.wet || l.coming) this.lost = 0;
+    else if (c.was === 'here') n = { title: 'The rain has passed', text: 'No more on its way here', was: 'over', soon: 0 };
+    else if (!l.due && (this.lost += fresh ? 2 : 1) >= 6) n = { title: 'The rain missed us', text: 'It\'s no longer heading here', was: 'over', soon: 0 }; // three pictures, or half an hour: one can be wrong
+    if (l.wet || l.coming || l.due) this.lost = 0;
     if (n && (n.title !== c.title || n.text !== c.text)) { this.keep(Object.assign({}, c, n)); this.emit('card', this.card()); }
   }
   // What the radar has at the moment: its times of the last two hours.
@@ -233,7 +235,7 @@ class RainWatch extends EventEmitter {
     const list = []; for (const f of real) list.push(await this.grid(f, home)); const dry = !list[list.length - 1].g.some((x) => x >= 15);
     const born = this.taken(top); if (!dry && now - born > OLD) return null; // (without any rain every picture is the same)
     const fresh = this.seen !== top.path, l = look(home, list, (now - born) / 60000), wet = this.gauge(); this.seen = top.path;
-    if (wet === true) { l.wet = true; l.coming = null; } else if (wet === false) l.wet = false; // the gauge at home knows better than any radar
+    if (wet === true) { l.wet = true; l.coming = null; } else if (wet === false && l.wet) { l.wet = false; l.due = true; } // the gauge at home knows better than any radar (it can take a while to feel light rain, though: that hasn't missed us)
     if (this.gauges && !l.wet && l.move && (l.coming || l.upwind)) settle(l, await this.gauges.look(onTheWay(home, l.move), now), (now - born) / 60000);
     this.last = Object.assign({ at: now, picture: born }, l);
     // Once for each spell of rain, and only when it's close: as far off as Matamata or the Kaimais ("I want a warning closer", 29 December 2026). Over half an hour away it must be so twice running, or a gauge must say so.
