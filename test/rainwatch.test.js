@@ -140,6 +140,15 @@ test('the gauge at home: how much falls says what it is called; drizzle it can\'
   for (const m of [29, 39, 49, 59]) assert.equal(await at(m, 0), 'It\'s spitting', 'drizzle at ' + m); rain = () => -1; const t = []; for (let m = 64; m <= 109; m += 5) t.push(await at(m, 0)); assert.equal(t[1], 'It\'s spitting'); assert.equal(t.pop(), 'The rain has passed'); st.rainCard = null;
 });
 
+// "The rain radar should show that it stopped raining here, and it has stopped raining."
+test('the gauge has stopped tipping: it is over at once, though the radar still has a trace; a real shower behind it is news again', async () => {
+  const st = require('../core/store').load(); n++; said = []; let colour = 0xcec087, rate = 0.8, over = null, now = 0; rain = (e, s, m) => { const x = e - 30 * m / 60; return Math.hypot(x / 100, s / 90) + 0.18 * Math.sin(x / 5) * Math.cos(s / 7) < 1 ? colour : -1; };
+  const w = watch(() => HOME, () => rate, null, () => over), at = async (m) => { now = m; frames = back(4 + Math.floor((m - 4) / 10) * 10); await w.check(T0 + m * 60000); return st.rainCard.title; }; st.rainCard = { id: T0, title: 'x', text: 'x', was: 'coming' };
+  assert.equal(await at(4), 'It\'s spitting'); over = { at: 1, since: 20 }; assert.equal(await at(9), 'The rain has passed', 'not half an hour later'); for (const m of [14, 24, 34]) { rate = 0; assert.equal(await at(m), 'The rain has passed', 'and it stays that way'); } assert.equal(st.rainLog.pop().said, 'Nothing');
+  over = null; rate = 0.8; st.rainCard = { id: T0, title: 'x', text: 'x', was: 'here' }; assert.equal(await at(39), 'It\'s spitting', 'it tips again');
+  n++; colour = 0x005588; rate = 0; over = { at: 2, since: 15 }; assert.equal(await at(54), 'It\'s spitting', 'plenty on the radar: not over yet'); over = { at: 2, since: 40 }; assert.equal(await at(59), 'The rain has passed', 'that would have tipped it long ago: an old picture'); st.rainCard = null;
+});
+
 // "I need a card for like when there's an actual clearing of rain, when the rain's going to stop in like 15 minutes, half an hour."
 test('the back of the rain is on its way: a card of its own that counts down to it, and then the rain has passed', async () => {
   const st = require('../core/store').load(); n++; st.rainCard = null; said = []; const cards = [], wob = (e, s) => 6 * Math.sin(s / 11) * Math.cos(e / 13); let now = 0;

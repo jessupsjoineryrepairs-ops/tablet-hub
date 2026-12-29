@@ -78,5 +78,8 @@ test('how hard it rains is what really fell, not the jump of the gauge at every 
   const at = (rate, falls) => { w.hist = []; w.live = falls.map((rain, i) => ({ t: now - (falls.length - 1 - i) * 5 * 60000, rain })); w.data = { at: new Date(now).toISOString(), rainRate: rate }; const r = w.rainNow(now); return r == null ? r : Math.round(r * 10) / 10; };
   assert.strictEqual(at(3, [1, 1, 1, 1, 1, 1.25]), 0.8, 'one tip in 20 minutes: drizzle, whatever the rate says'); assert.strictEqual(at(3, [1, 1.25, 1.5, 1.75, 2, 2.25]), 3); assert.strictEqual(at(0, [1, 1, 1, 1, 1, 1]), 0);
   assert.strictEqual(at(12, [1, 1, 1, 1, 2, 3]), 12, 'a sudden shower counts at once'); assert.strictEqual(at(2, [1]), 0.9, 'just started'); assert.strictEqual(at(20, [1]), 20);
-  w.data.at = new Date(now - 3600000).toISOString(); assert.strictEqual(w.rainNow(now), null, 'an old reading says nothing');
+  const stop = (falls) => { at(0, falls); const s = w.rainStopped(now); return s && s.since; };
+  assert.strictEqual(stop([1, 1.25, 1.25, 1.5, 1.5, 1.75, 1.75, 1.75, 1.75]), null, 'a tip every ten minutes, and the next one can still come'); assert.strictEqual(stop([1, 1.25, 1.25, 1.5, 1.5, 1.75, 1.75, 1.75, 1.75, 1.75]), 20, 'long overdue: it has stopped');
+  assert.strictEqual(stop([1, 2, 3, 4, 4, 4, 4]), 15, 'after a downpour sooner'); assert.strictEqual(stop([1, 1.25, 1.25, 1.25, 1.25, 1.25, 1.25, 1.25, 1.25, 1.25, 1.25]), null, 'one tip is no pace: it may be drizzling'); assert.strictEqual(stop([1, 1, 1, 1]), null);
+  w.data.at = new Date(now - 3600000).toISOString(); assert.strictEqual(w.rainStopped(now), null); assert.strictEqual(w.rainNow(now), null, 'an old reading says nothing');
 });
