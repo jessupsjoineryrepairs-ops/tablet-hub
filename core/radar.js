@@ -159,6 +159,12 @@ function look(home, list, age) {
   }
   return out;
 }
+// Dry at home under a trace: when is there enough on its way to spit again (much: from how many mm an hour)? For ten minutes at least, within some half an hour.
+function again(home, l, g, age, much) {
+  if (!l.move || !(l.speed >= 6)) return null; const at = (m) => { const x = -l.move.x * (age + m) / 60, y = -l.move.y * (age + m) / 60; return { x, y, far: Math.hypot(x, y) }; }, has = (m) => { const p = at(m); return p.far < HALF - 10 && amount(g, p.x, p.y, 5 + p.far * 0.03) >= much; };
+  for (let m = 5; m <= 35; m += 5) if (has(m) && has(m + 5) && has(m + 10)) { const p = at(m - age); return { mins: m, km: Math.round(p.far), where: townNear(home, p.x, p.y), side: SIDES[Math.round(Math.atan2(p.x, -p.y) / Math.PI * 4 + 8) % 8], speed: l.speed, level: 0, light: true }; }
+  return null;
+}
 // The towns the rain passes on its way here: at most six, spread over the way. -> [{ name, lat, lon, km, mins, side }]
 function onTheWay(home, v) {
   const speed = Math.hypot(v.x, v.y), k = Math.cos(home.lat * Math.PI / 180) * 111.32, l = []; if (speed < 6) return l;
@@ -296,10 +302,18 @@ class RainWatch extends EventEmitter {
       l.wet = false; l.coming = null; l.due = true; if (now - (mem.felt || 0) < 24 * 3600000) l.level = 0; // (a gauge that works would have felt harder rain)
     }
     // It has stopped: the gauge had a pace and is long overdue. What the radar still has is a trace that doesn't reach the ground (or a picture of an hour ago): only when there is
-    // enough of it to have tipped the gauge by now does that count. Once the radar has been clear, the next faint rain is a new spell.
+    // enough of it to have tipped the gauge by now does that count. From then on it takes clearly more than the trace there was: on 29 December 2026 it was dry with 0.11 mm an hour on
+    // the radar, and an hour later it began to spit again with 0.16, on its way to 0.26. That is told beforehand too.
     const over = this.stopped(), mm = l.mm || 0;
-    if (over && mm < 0.03 && !l.due) mem.cleared = over.at;
-    if (over && mem.cleared !== over.at && (mm < (mem.fine === over.at ? 0.6 : 0.4) || over.since * mm >= 30)) { mem.fine = over.at; l.wet = l.due = l.spit = false; l.level = 0; l.clear = null; l.coming = l.more || l.coming || null; l.more = null; l.fine = true; }
+    if (over) {
+      const first = mem.fine !== over.at, anew = !first && mem.back === over.at; if (first) mem.thin = 0;
+      if (anew) mem.thin = mm < 0.13 ? (mem.thin || 0) + 1 : 0; // spitting again since then, and thin once more: two looks in a row
+      const low = first || anew ? mm : Math.min(mem.low || 0, mm), enough = Math.max(0.15, 1.4 * low);
+      if (first ? mm < 0.4 || over.since * mm >= 30 : anew ? mem.thin > 1 : mm < Math.max(0.15, 1.4 * (mem.low || 0))) {
+        mem.fine = over.at; mem.low = low; mem.back = mem.thin = 0; l.wet = l.due = l.spit = false; l.level = 0; l.clear = null; l.fine = true;
+        l.coming = l.more || l.coming || again(home, l, list[list.length - 1].g, (now - born) / 60000, enough); l.more = null;
+      } else if (!first) mem.back = over.at;
+    }
     if (this.gauges && !l.wet && !l.due && l.move && (l.coming || l.upwind)) {
       const all = await this.gauges.look(onTheWay(home, l.move), now), had = mem.from || {}, from = {};
       for (const g of all) if (g.rate >= 0.2) { from[g.name] = had[g.name] || now; g.since = (now - from[g.name]) / 60000; }
