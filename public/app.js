@@ -2940,7 +2940,7 @@
     return c.near ? t + ', ' + km + ' km to go' : km + ' km ' + c.side;
   }
   function rainFill(c) {
-    var n = c.soon ? (c.at ? Math.max(0, Math.ceil((c.at - Date.now()) / 60000)) : c.soon) : 0, over = c.was === 'over', on = c.was === 'here', q = rainEl.querySelector('.nt-soon'), ic = over ? 'sun' : 'rain', box = rainEl.querySelector('.nt-ic'), near = Math.max(0.06, Math.min(1, 1 - n / 75));
+    var n = c.soon ? (c.at ? Math.max(0, Math.ceil((c.at - Date.now()) / 60000)) : c.soon) : 0, ends = c.was === 'clearing', over = c.was === 'over' || ends, on = c.was === 'here', q = rainEl.querySelector('.nt-soon'), ic = over ? 'sun' : 'rain', box = rainEl.querySelector('.nt-ic'), near = Math.max(0.06, Math.min(1, 1 - n / 75));
     rainSays = c; // counts down by the minute (rainPlace)
     rainScene.mood = over ? 'over' : on ? 'here' : 'coming'; rainScene.near = near; rainScene.heavy = !over && !!c.heavy; rainScene.light = !!c.light;
     rainEl.querySelector('.nt-txt b').textContent = c.title; rainEl.querySelector('.nt-body').textContent = c.soon ? rainWay(c, n) : c.text;
@@ -2949,7 +2949,7 @@
   }
   function rainCard(c, fresh) {
     if (!c || localStorage.getItem('rainGone') === String(c.id)) return;
-    if (rainEl && rainEl.parentNode && !fresh) { rainFill(c); if (c.was === 'over') setTimeout(function () { if (rainEl && rainSays.was === 'over') rainEl.gone(); }, 20000); return; } // the sun comes out, and it goes
+    if (rainEl && rainEl.parentNode && !fresh) { rainFill(c); if (c.was === 'over') setTimeout(function () { if (rainEl && rainSays.was === 'over') rainEl.gone(); }, 60000); return; } // the sun comes out, and after a minute it goes
     if (c.was === 'over') return;
     if (fresh && !isNightTime()) { wakeUp(); rainAt = Date.now(); } else rainAt = 0; // nobody wants waking for it
     rainEl = noticeCard({ key: 'rain', stays: true, quiet: !rainAt, icon: '<path d="M12 2.500c3.500 4.500 6 7.700 6 11a6 6 0 0 1-12 0c0-3.300 2.500-6.500 6-11z"/>', title: c.title, sub: 'Rain radar', text: c.text, scene: rainScene, more: '<span class="nt-soon"></span>',
