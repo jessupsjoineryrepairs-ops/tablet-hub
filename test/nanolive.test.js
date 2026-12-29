@@ -138,3 +138,27 @@ test('the hub leaves "on" out when a colour comes with it', async () => {
   const d = { adapter: 'nanoleaf' }; assert.strictEqual(await reg.pickedToo(d), false); setTimeout(() => (d._picked = Date.now()), 10); assert.strictEqual(await reg.pickedToo(d), true);
   assert.strictEqual(await reg.pickedToo({ adapter: 'hue', _picked: Date.now() }), false, 'one that needs the switch as well');
 });
+
+// "It turned on and then it went back to what it was playing" (29 December 2026): the Christmas effect it had itself, under what the hub paints.
+test('a Christmas effect of its own is taken out from under the painting, so it can\'t show through at a restart', async () => {
+  const season = require('../core/season'), was = season.off; season.off = () => true; const st = await nano('127.0.0.98', { own: ['Forest', 'Jingle Lights'], effect: 'Jingle Lights' });
+  try {
+    assert.strictEqual(st.dev.config.under, 'Jingle Lights'); await st.play('Hub Pacific'); assert.deepStrictEqual([st.log.slice(0, 2), st.effect, st.dev.config.under], [['state', 'display extControl'], '*ExtControl*', 'plain']);
+    st.log = []; await st.play('Hub Velvet'); assert.deepStrictEqual(st.log, [], 'once');
+    // A hub that starts, with the painting from before still on and nobody knows over what: once, and it goes on painting.
+    clearTimeout(st.dev._keepT); S.stop(st.dev); delete st.dev.config.under; st.log = []; st.dev.config.shown.at = 0; await A.refresh(st.dev); assert.deepStrictEqual([st.log, S.playing(st.dev), st.dev.config.under], [['state', 'display extControl'], 'Hub Velvet', 'plain']);
+    // One that isn't Christmas may stay under it.
+    await st.play('Forest'); await A.refresh(st.dev); st.log = []; await st.play('Hub Molten'); assert.deepStrictEqual(st.log, ['display extControl']);
+    // Switched on again: straight to the painting.
+    st.dev.config.under = 'Jingle Lights'; await A.action(st.dev, 'power', false); st.log = []; await A.action(st.dev, 'power', true); assert.strictEqual(st.log[0], 'state'); assert.strictEqual(st.dev.config.under, 'plain'); assert.strictEqual(st.effect, '*ExtControl*');
+  } finally { season.off = was; st.close(); }
+});
+
+test('it says by itself that it plays something else, and that is looked at straight away', async () => {
+  let out = null; const web = http.createServer((q, r) => { assert.match(q.url, /\/t\/events\?id=4$/); r.writeHead(200, { 'Content-Type': 'text/event-stream' }); r.flushHeaders(); out = r; }); await new Promise((r) => web.listen(0, '127.0.0.1', r));
+  const dev = { ip: '127.0.0.1', port: web.address().port, config: { token: 't' }, state: { effect: 'Forest' } }, got = [], say = (v) => out.write('id: 4\ndata: {"events":[{"attr":1,"value":"' + v + '"}]}\n\n');
+  try {
+    A.listen(dev, (n) => got.push(n)); A.listen(dev, () => got.push('twice')); assert.ok(await until(() => out)); say('Forest'); say('*ExtControl*'); await sleep(40); say('Jingle Lights'); assert.ok(await until(() => got.length)); await sleep(30); assert.deepStrictEqual(got, ['Jingle Lights']);
+    out.end(); assert.ok(await until(() => !dev._ears), 'and it can be asked again');
+  } finally { if (dev._ears) dev._ears.destroy(); web.close(); web.closeAllConnections(); }
+});

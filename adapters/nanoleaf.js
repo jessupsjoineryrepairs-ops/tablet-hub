@@ -115,12 +115,21 @@ function playing(dev, name) { // it plays this one now, as far as the tiles and 
   return { refreshLater: true };
 }
 
+// What it played before the hub began to paint is still in it, and comes up again whenever the painting stops for a moment, as at every restart of the hub: a Christmas
+// effect did that night after night ("it turned on and then it went back to what it was playing", 29 December 2026). So a plain colour goes under the painting first.
+// config.under: the last effect of its own it played, or 'plain' once that is out of the way.
+const xmas = (n) => require('../core/season').isXmas(n, { name: n }), below = (dev) => dev.config.under !== 'plain' && require('../core/season').off() && (!dev.config.under || xmas(dev.config.under));
+async function clear(dev, film) {
+  if (!below(dev)) return; const c = ((film[0] || {}).frames || [[[255, 150, 50]]])[0][0], h = rgbToHsv(c[0], c[1], c[2]);
+  await put(dev, '/state', { on: { value: true }, hue: { value: Math.round(h.h) % 360 }, sat: { value: Math.round(h.s * 100) } }).then(() => { console.log('[nanoleaf] ' + dev.name + ': ' + (dev.config.under || 'what it had') + ' is out from under the painting'); dev.config.under = 'plain'; }, () => {});
+}
 // Painted by the hub from now on. False when it won't have that. gone(): something else was asked for meanwhile.
 async function paint(dev, name, film, gone, t0) {
   const sure = dev.config.paints, ways = sure ? [sure.way] : /^NL22/i.test((dev.info || {}).model || '') ? ['live', 'live 1'] : ['live'];
   for (const way of ways) {
     const open = () => put(dev, '/effects', { write: LIVE[way] }), one = way === 'live 1';
-    if (!(sure && stream.playing(dev))) try { await open(); } catch (e) { if (!e.status) throw e; if (sure) dev.config.paints = null; console.warn('[nanoleaf] ' + dev.name + ' won\'t be painted (' + way + '): ' + e.message); continue; }
+    const under = below(dev); if (under) { await clear(dev, film); if (gone()) return true; }
+    if (under || !(sure && stream.playing(dev))) try { await open(); } catch (e) { if (!e.status) throw e; if (sure) dev.config.paints = null; console.warn('[nanoleaf] ' + dev.name + ' won\'t be painted (' + way + '): ' + e.message); continue; }
     if (gone()) return true;
     dev.config.shown = { name, as: sure ? sure.as : '*ExtControl*', live: true, first: one, at: Date.now() };
     stream.start(dev, name, film, one, t0);
@@ -250,7 +259,8 @@ async function design(dev, name, gone) {
   if (film && !dev._notLive && (STAY || name === 'my:try')) {
     const id = mark(film), t0 = (dev._film || {}).id === id ? dev._film.t0 : undefined; // the same one, now built on further: it goes on from where it is
     if (stream.playing(dev) !== name || !dev.state || !dev.state.on) {
-      if (!(dev.state && dev.state.on)) await put(dev, '/state', { on: { value: true } }); // painting it, or picking an effect, doesn't wake every model
+      if (!(dev.state && dev.state.on) && below(dev) && !kept(dev, name, film)) await clear(dev, film); // (on without a glimpse of what it had)
+      else if (!(dev.state && dev.state.on)) await put(dev, '/state', { on: { value: true } }); // painting it, or picking an effect, doesn't wake every model
       if (gone()) return again;
       if (kept(dev, name, film)) try {
         await put(dev, '/effects', { select: name }); if (gone()) return again;
@@ -350,10 +360,11 @@ module.exports = {
       dev.state = Object.assign({}, dev.state, fromInfo(dev, info));
       dev._names = (info.effects || {}).effectsList || [];
       const sel0 = info.effects && info.effects.select, shown = dev.config.shown;
+      if (sel0 && !/^\*/.test(sel0)) dev.config.under = sel0; else if (sel0 === '*Solid*') dev.config.under = 'plain';
       if (dev._handing) { /* the Nanoleaf is taking over what the hub paints */ } else if (shown && shown.as !== sel0 && !young(shown)) { dev.config.shown = null; stream.stop(dev); } // something else was picked, here or in the Nanoleaf app
       else if (shown && shown.live) { // carry on after a restart; nothing to paint while it's off
         if (!dev.state.on && !young(shown)) stream.stop(dev);
-        else if (dev.state.on && stream.playing(dev) !== shown.name) { const film = filmOf(dev, shown.name); if (film) { stream.start(dev, shown.name, film, shown.first); later(dev, shown.name); } }
+        else if (dev.state.on && stream.playing(dev) !== shown.name) { const film = filmOf(dev, shown.name); if (film) { if (below(dev)) { await clear(dev, film); await put(dev, '/effects', { write: LIVE[shown.first ? 'live 1' : 'live'] }).catch(() => {}); } stream.start(dev, shown.name, film, shown.first); later(dev, shown.name); } }
       }
       // Which colours that effect uses (asked once per effect).
       const sel = info.effects && info.effects.select, fx = dev.state.effect || (sel === '*Static*' && !dev.state.color ? sel : null), ours = fx && designs.byId(fx);
@@ -378,6 +389,15 @@ module.exports = {
   colourTurnsOn: true, // a colour switches it on by itself
   refreshWhileUnpaired: false,
   tellsLook: 'not the hub: the Nanoleaf app, or the buttons or a touch on the panels', // who it was when it plays something that wasn't asked for here (core/registry.js)
+  // It tells by itself when it starts to play something else, so nobody has to wait for the next time it's asked. changed(): look at it now.
+  listen(dev, changed) {
+    if (dev._ears || !dev.config.token || dev.online === false || Date.now() - (dev._earsAt || 0) < 30000) return; dev._earsAt = Date.now();
+    const req = dev._ears = require('http').get(url(dev, '/events?id=4'), { agent: false }, (res) => {
+      if (res.statusCode !== 200 || !/event-stream/.test(res.headers['content-type'] || '')) return req.destroy();
+      res.setEncoding('utf8'); res.on('data', (t) => { if (dev._handing) return; const m = /"value"\s*:\s*"([^"]*)"/.exec(t); if (m && !/^\*/.test(m[1]) && m[1] !== (dev.state || {}).effect) changed(m[1]); }); res.on('end', () => req.destroy()); res.on('error', () => {});
+    });
+    req.on('socket', (s) => { s.setKeepAlive(true, 60000); s.unref(); }); req.on('error', () => {}); req.on('close', () => { if (dev._ears === req) dev._ears = null; });
+  },
   // The hub's own designs that are kept on it and aren't wanted there any more: taken off, so its own buttons, a touch on the panels or a schedule in its app
   // can't bring them up. Picked on the hub they are painted again. The one it plays now is left. -> true when none is left on it
   async tidy(dev, unwanted) {
@@ -414,6 +434,7 @@ module.exports = {
     const turn = dev._turn, gone = () => dev._turn !== turn;
     if (action === 'color' || (action === 'power' && !value)) stream.stop(dev);
     if (action === 'power') {
+      if (value && dev.config.shown && below(dev)) await clear(dev, filmOf(dev, dev.config.shown.name) || []);
       await put(dev, '/state', { on: { value: !!value } });
       if (value && gone()) return { skipRefresh: true }; // a colour was asked for in the meantime ("on, and white"): nothing of before over that
       const last = dev.config.lastEffect;
