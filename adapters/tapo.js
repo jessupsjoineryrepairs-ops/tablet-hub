@@ -117,6 +117,14 @@ async function smart(dev, method, params) {
 // ---------- Device info ----------
 function b64(s) { try { return Buffer.from(String(s || ''), 'base64').toString('utf8'); } catch (e) { return s; } }
 
+const COOL = { hue: 215, saturation: 12, color_temp: 0 }; // white for one without a white of its own: a little blue takes the peach out of it
+// A plain colour, as it wants it. "All the Tapo strips are sort of a peachy colour, they're not actual white" (29 December 2026): that is what
+// red, green and blue together look like on them, so white is its own white.
+function plain(dev, value) {
+  const c = hexToRgb(value), x = rgbToHsv(c.r, c.g, c.b), k = require('../core/palette').kelvin(value), w = dev.info.whites;
+  if (k && w && (w[1] > w[0] || k >= 6000)) return { device_on: true, color_temp: clamp(k, w[0], w[1]) };
+  return Object.assign({ device_on: true, hue: Math.round(x.h) % 360, saturation: Math.max(1, Math.round(x.s * 100)), color_temp: 0 }, k >= 6000 ? COOL : {});
+}
 const dimmed = (dev) => Math.max(1, Math.round(dev.config.paintBri * dev._level / 100));
 function applyInfo(dev, i) {
   const st = { on: !!i.device_on };
@@ -156,7 +164,7 @@ function applyInfo(dev, i) {
   dev.caps = caps;
   dev.kind = caps.length > 1 || /BULB|LIGHT/.test(dev.info.type || '') ? 'light' : 'plug';
   if (i.nickname) dev.defaultName = b64(i.nickname);
-  const ct = i.color_temp_range; if (Array.isArray(ct) && ct[1] > ct[0]) dev.info.whites = [ct[0], ct[1]]; // it has proper white light, from warm to cool
+  const ct = i.color_temp_range; if (Array.isArray(ct) && ct[0] > 0 && ct[1] >= ct[0]) dev.info.whites = [ct[0], ct[1]]; // its own white, from warm to cool; many strips have just the one (9000 to 9000)
   dev.info = Object.assign({}, dev.info, { model: i.model || dev.info.model, firmware: i.fw_ver });
 }
 
@@ -361,17 +369,15 @@ module.exports = {
     if (action === 'power') params = Object.assign({ device_on: !!value }, value && own != null ? { brightness: own } : {});
     else if (action === 'brightness') params = { device_on: true, brightness: clamp(value, 1, 100) | 0 };
     else if (action === 'color') {
-      const c = hexToRgb(value), hsv = rgbToHsv(c.r, c.g, c.b);
-      params = { device_on: true, hue: Math.round(hsv.h), saturation: Math.max(1, Math.round(hsv.s * 100)), color_temp: 0 };
-      const k = dev.info.whites && require('../core/palette').kelvin(value); if (k) params = { device_on: true, color_temp: clamp(k, dev.info.whites[0], dev.info.whites[1]) };
+      params = plain(dev, value);
       if (own != null) params.brightness = own;
     } else throw new Error('Unknown action ' + action);
     await smart(dev, 'set_device_info', params).catch((e) => { // its white refused: mixed, then
-      if (!e.refused || !params.color_temp) throw e; delete params.color_temp; return smart(dev, 'set_device_info', Object.assign(params, { hue: 0, saturation: 1, color_temp: 0 }));
+      if (!e.refused || !params.color_temp) throw e; return smart(dev, 'set_device_info', Object.assign(params, COOL));
     });
     if (action !== 'power' || value) tidy(); else dev._painting = false; // off: put right when it's switched on again
   },
 
   // Tapo hubs and any device that answered discovery but we couldn't use.
-  _test: { authHashes, encrypt, decrypt, fromDiscovery, sessions },
+  _test: { plain, applyInfo, authHashes, encrypt, decrypt, fromDiscovery, sessions },
 };

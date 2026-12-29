@@ -72,7 +72,7 @@ const colourName = (hex) => { const h = hue(hex); return h == null ? '' : [[14, 
 // The other way round: a colour that is meant as white, as so many kelvin; null for a real colour. Lights have proper white for that: mixed from red, green and blue it isn't.
 function kelvin(hex) {
   const c = hexToRgb(hex), x = rgbToHsv(c.r, c.g, c.b); if (x.v < 0.85) return null;
-  if (x.s < 0.03) return 5000;
+  if (x.s < 0.03) return 6500; // plain white: clean, nothing warm about it
   if (x.h >= 20 && x.h <= 52 && x.s <= 0.45) return Math.round((5000 - Math.min(1, x.s / 0.36) * 2300) / 50) * 50;
   return x.h >= 195 && x.h <= 245 && x.s <= 0.12 ? 6500 : null;
 }

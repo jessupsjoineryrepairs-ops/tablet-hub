@@ -38,6 +38,13 @@ test('the screen hears when the tree\'s colours arrive', async () => {
 });
 
 test('which colours are meant as white, and how warm', () => {
-  const k = P.kelvin; assert.deepStrictEqual(['#ffffff', '#e6f0ff'].map(k), [5000, 6500]);
+  const k = P.kelvin; assert.deepStrictEqual(['#ffffff', '#e6f0ff'].map(k), [6500, 6500]);
   assert.ok(k('#ffd9a8') < 3000 && k('#ffe4bf') < 3600 && k('#ffe4bf') > k('#ffd9a8')); assert.deepStrictEqual(['#ff0000', '#0000ff', '#ffff00', '#ff9632', '#ffc0cb', '#808080'].map(k), [null, null, null, null, null, null]);
+});
+
+test('white on a Tapo light is its own white, not red, green and blue together', () => {
+  const T = require('../adapters/tapo')._test, dev = (range) => { const d = { info: {}, config: {}, state: {}, caps: [] }; T.applyInfo(d, { model: 'L920', device_on: true, brightness: 50, hue: 0, saturation: 100, color_temp: 0, color_temp_range: range }); return d; };
+  assert.deepStrictEqual(T.plain(dev([9000, 9000]), '#ffffff'), { device_on: true, color_temp: 9000 }); assert.deepStrictEqual(T.plain(dev([2500, 6500]), '#ffffff'), { device_on: true, color_temp: 6500 });
+  assert.ok(T.plain(dev([2500, 6500]), '#ffd9a8').color_temp < 3000, 'warm white where it can'); assert.ok(T.plain(dev([9000, 9000]), '#ffd9a8').saturation > 20, 'mixed where it can\'t');
+  const no = T.plain(dev(), '#ffffff'); assert.ok(no.hue > 200 && no.hue < 230 && no.saturation > 5 && no.color_temp === 0); assert.deepStrictEqual(T.plain(dev([9000, 9000]), '#ff0000'), { device_on: true, hue: 0, saturation: 100, color_temp: 0 });
 });
