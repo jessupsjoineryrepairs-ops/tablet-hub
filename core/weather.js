@@ -138,6 +138,16 @@ class Weather extends EventEmitter {
     if (slow == null) return typeof d.rainRate !== 'number' ? null : d.rainRate * mm >= 5 ? d.rainRate * mm : Math.min(0.9, d.rainRate * mm); // just started: only a big number says something
     return quick >= 4 ? Math.max(quick, slow) : slow;
   }
+  // Has it stopped at home? The gauge tips at a steady pace while it rains: when the next tip is long overdue, it's over. Only when it had a pace (three tips in this spell);
+  // drizzle too fine for that says nothing. -> { at: the last tip, since: minutes ago } or null. "It has stopped raining here", and the card still said spitting (29 December 2026).
+  rainStopped(now) {
+    const d = this.data; now = now || Date.now(); if (!d || d.backup || !(now - Date.parse(d.at) < 20 * 60000)) return null;
+    const pts = this.historyView().points.filter((p) => typeof p.rain === 'number' && now - p.t < 12 * 3600000 && p.t <= now), last = pts[pts.length - 1], tips = []; if (!last || now - last.t > 20 * 60000) return null;
+    for (let i = 1; i < pts.length; i++) if (pts[i].rain > pts[i - 1].rain) tips.push(pts[i].t);
+    const gaps = []; for (let i = tips.length - 1; i > 0 && gaps.length < 3 && tips[i] - tips[i - 1] < 45 * 60000; i--) gaps.push((tips[i] - tips[i - 1]) / 60000);
+    if (gaps.length < 2) return null; const at = tips[tips.length - 1], since = (last.t - at) / 60000;
+    return since >= Math.min(45, Math.max(15, 2 * Math.max(...gaps))) ? { at, since: Math.round(since) } : null;
+  }
   readings(body, key) {
     return (JSON.parse(body).observations || []).map((o) => {
       const u = o[key] || {};

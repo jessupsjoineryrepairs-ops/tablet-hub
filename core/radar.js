@@ -194,8 +194,8 @@ function clearing(x, now, c) {
 }
 
 class RainWatch extends EventEmitter {
-  // place(): { lat, lon } or null; gauge(): how hard it rains by the gauge of the weather station at home, in mm an hour, or null when it can't say; gauges: those of the towns round here (core/gauges.js)
-  constructor(place, gauge, gauges) { super(); this.place = place; this.gauge = gauge || (() => null); this.gauges = gauges || null; this.real = []; this.grids = new Map(); this.tiles = new Map(); this.lost = 0; this.last = null; this.most = 75; }
+  // place(): { lat, lon } or null; gauge(): how hard it rains by the gauge of the weather station at home, in mm an hour, or null when it can't say; gauges: those of the towns round here (core/gauges.js); stopped(): the gauge at home says it's over (weather.rainStopped)
+  constructor(place, gauge, gauges, stopped) { super(); this.stopped = stopped || (() => null); this.place = place; this.gauge = gauge || (() => null); this.gauges = gauges || null; this.real = []; this.grids = new Map(); this.tiles = new Map(); this.lost = 0; this.last = null; this.most = 75; }
   on_() { return store.load().settings.rainWatch !== false; }
   view() { return this.last; }
   // The card on the home page: it stays while it rains or until it's swiped away, and goes by itself once the rain has passed (29 December 2026: "when it's past, I want it to go away"), so what it says is kept right. { id, title, text, was: coming, here or over }
@@ -215,7 +215,7 @@ class RainWatch extends EventEmitter {
     else if (l.due || l.gap || (l.wet && l.spit)) n = { title: 'It\'s spitting', text: 'Just light rain at home', was: 'here', soon: 0, heavy: false, light: true };
     else if (l.wet) n = { title: 'It\'s raining', text: 'The rain has got here', was: 'here', soon: 0, heavy: false, light: false };
     else if (l.coming && (c.was === 'coming' || l.coming.mins <= 30)) n = count(l.coming);
-    else if (c.was === 'here' || c.was === 'clearing') n = c.was === 'here' && now - ((store.load().rainMind || {}).wet || 0) < 24 * 60000 ? null : { // the radar has gaps in drizzle too: one clear picture isn't the end of it
+    else if (c.was === 'here' || c.was === 'clearing') n = c.was === 'here' && !l.fine && now - ((store.load().rainMind || {}).wet || 0) < 24 * 60000 ? null : { // the radar has gaps in drizzle too: one clear picture isn't the end of it
       title: 'The rain has passed', text: l.coming ? 'Fine for now, more in ' + (l.coming.mins > 55 ? 'an hour or so' : 'about ' + Math.round(l.coming.mins / 5) * 5 + ' min') : 'No more on its way here', was: 'over', soon: 0 };
     else if (!l.due && (this.lost += fresh ? 2 : 1) >= 6) n = { title: 'The rain missed us', text: 'It\'s no longer heading here', was: 'over', soon: 0 }; // three pictures, or half an hour: one can be wrong
     if (l.wet || l.coming || l.due) this.lost = 0;
@@ -295,6 +295,11 @@ class RainWatch extends EventEmitter {
     } else if (wet != null && l.wet) { // the gauge says 0 and the radar has rain here: drizzle, too fine for the gauge to feel. "It says stopped for now, dry at home, but it's actually still drizzling" (29 December 2026)
       l.wet = false; l.coming = null; l.due = true; if (now - (mem.felt || 0) < 24 * 3600000) l.level = 0; // (a gauge that works would have felt harder rain)
     }
+    // It has stopped: the gauge had a pace and is long overdue. What the radar still has is a trace that doesn't reach the ground (or a picture of an hour ago): only when there is
+    // enough of it to have tipped the gauge by now does that count. Once the radar has been clear, the next faint rain is a new spell.
+    const over = this.stopped(), mm = l.mm || 0;
+    if (over && mm < 0.03 && !l.due) mem.cleared = over.at;
+    if (over && mem.cleared !== over.at && (mm < (mem.fine === over.at ? 0.6 : 0.4) || over.since * mm >= 30)) { mem.fine = over.at; l.wet = l.due = l.spit = false; l.level = 0; l.clear = null; l.coming = l.more || l.coming || null; l.more = null; l.fine = true; }
     if (this.gauges && !l.wet && !l.due && l.move && (l.coming || l.upwind)) {
       const all = await this.gauges.look(onTheWay(home, l.move), now), had = mem.from || {}, from = {};
       for (const g of all) if (g.rate >= 0.2) { from[g.name] = had[g.name] || now; g.since = (now - from[g.name]) / 60000; }
@@ -308,7 +313,7 @@ class RainWatch extends EventEmitter {
     // What it said and when it last rained is kept, for when the hub starts again: at 2:17 that day, just updated, it said "coming" an hour after the rain had begun.
     const age = (now - born) / 60000;
     if (!mem.wet) for (const back of [15, 30, 45]) if (age - back >= 0 && look(home, list, age - back).wet) { mem.wet = now - back * 60000; break; }
-    if (l.coming && l.coming.mins <= 30 && now - mem.wet < 24 * 60000 && !(mem.over > mem.wet)) { l.gap = true; if (l.coming.level >= 1 && l.coming.level > (mem.level || 0)) l.more = l.coming; }
+    if (!l.fine && l.coming && l.coming.mins <= 30 && now - mem.wet < 24 * 60000 && !(mem.over > mem.wet)) { l.gap = true; if (l.coming.level >= 1 && l.coming.level > (mem.level || 0)) l.more = l.coming; }
     if (l.wet || l.due) { if (now - mem.wet > 45 * 60000 || mem.over > mem.wet) mem.began = now; if (now - (mem.began || 0) < 10 * 60000) l.clear = null; } // first that it rains, then that it stops
     const sure = l.coming && l.coming.mins <= (now - born > 45 * 60000 ? 38 : 33);
     // After a fine spell the next rain is news again, however short that was.

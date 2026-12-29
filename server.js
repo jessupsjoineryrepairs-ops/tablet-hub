@@ -312,7 +312,7 @@ weather.on('change', (w) => broadcast('weather', w));
 // Rain on its way here, seen on the rain radar (core/radar.js).
 const rainWatch = new (require('./core/radar').RainWatch)(() => { const d = weather.view().data, p = store.load().weatherPlace; return d && d.lat != null ? d : p || null; },
   () => weather.rainNow(),
-  new (require('./core/gauges').Gauges)(() => { const w = store.load().weather || {}; return w.stationId && w.apiKey ? w.apiKey : ''; }));
+  new (require('./core/gauges').Gauges)(() => { const w = store.load().weather || {}; return w.stationId && w.apiKey ? w.apiKey : ''; }), () => weather.rainStopped());
 rainWatch.on('coming', (c) => broadcast('rainComing', c));
 rainWatch.on('card', (c) => broadcast('rainCard', c));
 photos.on('change', (p) => broadcast('photos', p));

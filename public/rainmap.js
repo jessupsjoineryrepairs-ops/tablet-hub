@@ -82,7 +82,8 @@
 
   // ---- The drawing ----
   // How the rain is coloured: [dBZ, red, green, blue, how solid]. Also the little scale on the map.
-  var SHADES = [[3, 150, 205, 245, 0], [6, 150, 205, 245, 0.34], [10, 135, 195, 245, 0.42], [13, 92, 160, 240, 0.56], [20, 48, 122, 226, 0.78], [26, 34, 178, 170, 0.84], [31, 74, 200, 84, 0.88], [37, 246, 222, 72, 0.92], [43, 250, 146, 40, 0.94], [49, 232, 48, 44, 0.95], [56, 190, 32, 136, 0.96], [66, 240, 200, 255, 0.97]];
+  // The faintest (below 12: a tenth of a millimetre an hour, most of which never reaches the ground) is no more than a breath of colour, so that it doesn't look like rain.
+  var SHADES = [[3, 150, 205, 245, 0], [6, 150, 205, 245, 0.05], [10, 140, 198, 245, 0.14], [13, 100, 166, 240, 0.42], [16, 72, 144, 233, 0.66], [20, 48, 122, 226, 0.78], [26, 34, 178, 170, 0.84], [31, 74, 200, 84, 0.88], [37, 246, 222, 72, 0.92], [43, 250, 146, 40, 0.94], [49, 232, 48, 44, 0.95], [56, 190, 32, 136, 0.96], [66, 240, 200, 255, 0.97]];
   // And the wind: [km/h, red, green, blue, how solid].
   var BLOWS = [[0, 70, 98, 190, 0.42], [8, 62, 128, 214, 0.5], [16, 42, 164, 186, 0.56], [25, 60, 182, 104, 0.6], [35, 170, 196, 60, 0.64], [46, 238, 178, 52, 0.68], [58, 238, 112, 50, 0.72], [72, 218, 52, 78, 0.76], [90, 172, 52, 178, 0.8], [115, 236, 190, 246, 0.84]], WTOP = 115;
   // One hour of the wind on the map -> made[path]: how hard it blows as a picture for the graphics chip, and which way for the streaks.
@@ -122,7 +123,7 @@
     // go2: how far A and B are moved along the way the rain goes, in times what it goes from one picture to the next
     ' if(has>.5){vec2 go=(texture2D(wind,u).ra*255.-128.)/127.*.12;oa=go*go2.x;ob=go*go2.y;float v=mix(cub(A,u-oa),cub(B,u-ob),mixing);vec2 st=1.6/T;float gx=quick(u+vec2(st.x,0.))-quick(u-vec2(st.x,0.)),gy=quick(u+vec2(0.,st.y))-quick(u-vec2(0.,st.y));',
     // its shadow on the land, its colour, and light on the side of the heavier rain that faces it: that gives it depth
-    '  float sh=smoothstep(.05,.13,quick(u+vec2(-2.,-3.)/T))*.20*in1;c*=1.-sh;r=texture2D(ramp,vec2(clamp(v*255./3./80.,0.,1.),.5));r.a*=in1;float li=clamp((gx+gy)*1.5,-.30,.30);rc=r.rgb*(1.+li)+max(li,0.)*.10;',
+    '  float sh=smoothstep(.11,.17,quick(u+vec2(-2.,-3.)/T))*.20*in1;c*=1.-sh;r=texture2D(ramp,vec2(clamp(v*255./3./80.,0.,1.),.5));r.a*=in1;float li=clamp((gx+gy)*1.5,-.30,.30);rc=r.rgb*(1.+li)+max(li,0.)*.10;',
     '  rc*=1.+hill*.30*ld*(1.-streets);c=mix(c,rc,r.a);}',
     // close by the streets lie under this: then only the rain is drawn, thin enough to read them
     ' float sl=length(vec2(mx-m,my-m)),co=(1.-smoothstep(.5,1.5,abs(m-.5)/max(sl,.0001)))*smoothstep(.03,.12,sl);c=mix(c,vec3(.93,.96,1.),co*.62*in1);gl_FragColor=mix(vec4(c,1.),vec4(rc,1.)*r.a*.55,streets);}'].join('\n').replace('WIDER', (1 / TALL).toFixed(6));
