@@ -98,6 +98,9 @@ function round(g, x, y, wide, from) {
   }
   return { share: all ? wet / all : 0, top };
 }
+// How hard it rains round a spot: 0 light, 1 rain, 2 moderate (some 2.5 mm an hour), 3 heavy (10), 4 intense (50).
+const HARD = [[50, 0.15], [40, 0.18], [30, 0.25], [RAIN, 0.25]];
+function level(g, x, y, wide) { const i = HARD.findIndex(([v, share]) => round(g, x, y, wide, v).share >= share); return i < 0 ? 0 : 4 - i; }
 function townNear(home, x, y) {
   let best = null; const k = Math.cos(home.lat * Math.PI / 180) * 111.32;
   for (const [name, lat, lon] of TOWNS) { const tx = (lon - home.lon) * k, ty = (home.lat - lat) * 110.95, d = Math.hypot(tx - x, ty - y); if (Math.hypot(tx, ty) > 12 && (!best || d < best.d)) best = { name, d }; } // (not the town home is in)
@@ -110,6 +113,7 @@ function look(home, list, age) {
   const last = list[list.length - 1], out = { wet: false, coming: null }; age = Math.max(0, age || 0); if (!last) return out;
   let any = 0; for (const x of last.g) if (x >= 15) any++; out.about = Math.round(any / last.g.length * 1000) / 10; // how much of the map has rain, in %
   if (age < 20) out.wet = round(last.g, 0, 0, 5).share >= 0.2;
+  if (!out.wet && (age < 20 ? round(last.g, 0, 0, 5, SPIT).share >= 0.5 : age < 75 && round(last.g, 0, 0, 25, SPIT).share >= 0.7)) out.wet = out.spit = true; // without a direction yet: all light rain round here
   // Pictures up to an hour and a quarter apart: over a longer time rain changes too much to be known again.
   const old = list.slice(-4, -1).filter((p) => last.t - p.t <= 75 * 60000), moves = old.map((p) => { const by = last.by = last.by || {}; return by[p.t + '/' + last.t] !== undefined ? by[p.t + '/' + last.t] : (by[p.t + '/' + last.t] = motion(p.g, last.g, (last.t - p.t) / 3600000)); }).filter(Boolean); if (moves.length < Math.min(2, old.length) || !moves.length || (moves.length === 1 && moves[0].like < 0.45)) return out;
   const mid = (k) => moves.map((m) => m[k]).sort((a, b) => a - b)[Math.floor((moves.length - 1) / 2)], v = { x: mid('x'), y: mid('y') }, speed = Math.hypot(v.x, v.y);
@@ -117,14 +121,25 @@ function look(home, list, age) {
   out.speed = Math.round(speed); out.move = { x: Math.round(v.x), y: Math.round(v.y) };
   const from = (m) => { const x = -v.x * m / 60, y = -v.y * m / 60; return { x, y, far: Math.hypot(x, y) }; }, here = from(age); // where on the picture the rain is that is here so many minutes after it
   const over = (from) => (here.far > HALF - 10 ? 0 : round(last.g, here.x, here.y, 5 + here.far * 0.03, from).share);
-  out.wet = over(RAIN) >= 0.25; if (!out.wet && over(SPIT) >= 0.5) out.wet = out.spit = true; if (out.wet || speed < 6) return out;
+  out.spit = false; out.wet = over(RAIN) >= 0.25; if (!out.wet && over(SPIT) >= 0.5) out.wet = out.spit = true;
+  if (here.far <= HALF - 10) out.level = out.wet ? level(last.g, here.x, here.y, 5 + here.far * 0.03) : 0;
+  const tell = (m, more) => { const n = from(m - age); return Object.assign({ mins: Math.round(m - age), km: Math.round(n.far), where: townNear(home, n.x, n.y), side: SIDES[Math.round(Math.atan2(n.x, -n.y) / Math.PI * 4 + 8) % 8], speed: Math.round(speed) }, more); };
+  // The hardest it gets from m on, within a quarter of an hour. It must have been about as hard one picture before.
+  const peak = (m) => { let top = 0; for (let i = m; i <= m + 15; i += 5) { const p = from(i); if (p.far < HALF - 10) top = Math.max(top, level(last.g, p.x, p.y, 4 + p.far * 0.05)); } return top; };
+  // Already raining: is there harder rain behind it? "If there's heavier rain coming, the card should come up saying moderate rain or heavy rain or intense rain" (29 December 2026)
+  if (out.wet && speed >= 6) for (let m = age + 5; m <= age + WINDOW; m += 5) {
+    const p = from(m); if (p.far > HALF - 10) break; const hard = level(last.g, p.x, p.y, 4 + p.far * 0.05); if (hard < 2 || hard <= out.level) continue;
+    const before = list[list.length - 2], b = from(m + (last.t - before.t) / 60000); if (b.far < HALF - 10 && level(before.g, b.x, b.y, 7 + p.far * 0.07) < hard - 1) continue;
+    out.more = tell(m, { level: peak(m) }); break;
+  }
+  if (out.wet || speed < 6) return out;
   for (let m = Math.max(0, age - 20); m <= age + 150 && !out.upwind; m += 10) { const p = from(m); if (p.far < HALF - 10 && round(last.g, p.x, p.y, 10 + p.far * 0.1).share >= 0.06) out.upwind = true; } // some rain on the way here: worth asking the gauges
   for (let m = age + 5; m <= age + WINDOW; m += 5) {
-    const p = from(m), n = from(m - age); if (p.far > HALF - 10) break;
+    const p = from(m); if (p.far > HALF - 10) break;
     const w = round(last.g, p.x, p.y, 4 + p.far * 0.06, LIGHT), light = w.share < 0.28; if (light && round(last.g, p.x, p.y, 4 + p.far * 0.06, SPIT).share < 0.5) continue; // (light rain counts: from 0.3 mm an hour) // the further off, the wider it looks: but then a good part of it must be rain
     // Rain is there only if it was there before too: not something that falls apart on the way.
     const before = list[list.length - 2], b = from(m + (last.t - before.t) / 60000); if (b.far < HALF - 10 && round(before.g, b.x, b.y, 6 + p.far * 0.06, light ? SPIT : LIGHT).share < 0.2) continue;
-    out.coming = { mins: Math.round(m - age), km: Math.round(n.far), where: townNear(home, n.x, n.y), side: SIDES[Math.round(Math.atan2(n.x, -n.y) / Math.PI * 4 + 8) % 8], heavy: !light && w.top >= 40, light, speed: Math.round(speed) }; break;
+    const top = peak(m); out.coming = tell(m, { level: Math.max(light ? 0 : 1, top >= 2 ? top : 0), light: light && top < 2 }); break;
   }
   return out;
 }
@@ -145,17 +160,19 @@ function settle(l, gauges, age) {
   // should have been here it says nothing any more: Morrinsville kept a card up with 10 minutes to go (29 December 2026).
   const left = (g) => Math.max(5, g.mins - Math.round(g.since || 0)), wet = gauges.filter((g) => g.rate >= 0.2 && g.mins <= WINDOW && (g.since || 0) <= g.mins + 20).sort((a, b) => left(a) - left(b))[0];
   if (wet && l.coming && l.coming.mins < left(wet) - 15) return l;
-  if (wet) l.coming = { mins: Math.min(left(wet), l.coming ? l.coming.mins : 999), km: wet.km, where: wet.name, side: wet.side, heavy: wet.rate >= 7.5, speed: l.speed, gauge: true };
+  if (wet) l.coming = { mins: Math.min(left(wet), l.coming ? l.coming.mins : 999), km: wet.km, where: wet.name, side: wet.side, level: howHard(wet.rate), speed: l.speed, gauge: true };
   else if (l.coming && !l.coming.light && age > 15 && gauges.some((g) => g.mins >= l.coming.mins - 15 && g.mins <= l.coming.mins + 25)) { l.coming = null; l.dry = true; }
   return l;
 }
+const howHard = (rate) => (rate >= 50 ? 4 : rate >= 10 ? 3 : rate >= 2.5 ? 2 : 1); // mm an hour
+const NAMES = { 2: 'Moderate rain', 3: 'Heavy rain', 4: 'Intense rain' };
 function words(c) { // short: the card has one line
   const m = c.mins < 15 ? 'in about 10 min' : c.mins >= 75 ? 'in over an hour' : c.mins >= 55 ? 'in about an hour' : 'in about ' + Math.round(c.mins / 10) * 10 + ' min';
-  return { title: c.heavy ? 'Heavy rain is coming' : c.light ? 'Light rain is coming' : 'Rain is coming', text: (c.gauge ? 'Raining in ' + c.where + ' now' : c.where ? 'Near ' + c.where : c.km + ' km ' + c.side) + ', here ' + m, soon: c.mins < 15 ? 10 : c.mins >= 75 ? 90 : c.mins >= 55 ? 60 : Math.round(c.mins / 10) * 10, heavy: !!c.heavy }; // soon: for the countdown on the card
+  return { title: (c.light ? 'Light rain' : NAMES[c.level] || 'Rain') + ' is coming', text: (c.gauge ? 'Raining in ' + c.where + ' now' : c.where ? 'Near ' + c.where : c.km + ' km ' + c.side) + ', here ' + m, soon: c.mins < 15 ? 10 : c.mins >= 75 ? 90 : c.mins >= 55 ? 60 : Math.round(c.mins / 10) * 10, heavy: c.level >= 3, light: !!c.light, side: c.side, km: c.km, speed: c.speed, near: !!c.where }; // soon: for the countdown on the card
 }
 
 class RainWatch extends EventEmitter {
-  // place(): { lat, lon } or null; gauge(): what the rain gauge of the weather station at home says, true or false, or null when there is none; gauges: those of the towns round here (core/gauges.js)
+  // place(): { lat, lon } or null; gauge(): how hard it rains by the gauge of the weather station at home, in mm an hour, or null when it can't say; gauges: those of the towns round here (core/gauges.js)
   constructor(place, gauge, gauges) { super(); this.place = place; this.gauge = gauge || (() => null); this.gauges = gauges || null; this.real = []; this.grids = new Map(); this.tiles = new Map(); this.lost = 0; this.last = null; this.most = 75; }
   on_() { return store.load().settings.rainWatch !== false; }
   view() { return this.last; }
@@ -167,12 +184,15 @@ class RainWatch extends EventEmitter {
     let n = null;
     // "Shouldn't the card say it's raining because it is raining? Well, it's spitting, so shouldn't it say it's spitting?" due: the gauge at home hasn't felt any yet, so there isn't much of it.
     // Rain that was here just now and is about to be again: that is one spell, not a new one on its way.
-    if (l.due || l.gap || (l.wet && l.spit)) n = { title: 'It\'s spitting', text: 'Just light rain at home', was: 'here', soon: 0, heavy: false, light: true };
-    else if (l.wet) n = { title: 'It\'s raining', text: 'The rain has got here', was: 'here', soon: 0, light: false };
-    else if (l.coming) { // at: when it gets here. The card counts down to that by itself, so it isn't put back for a few minutes' difference, or at the very end.
-      let at = now + l.coming.mins * 60000; if (c.was === 'coming' && c.at && (Math.abs(at - c.at) < 5 * 60000 || (l.coming.mins <= 10 && c.at < at))) at = c.at; n = Object.assign(words(l.coming), { was: 'coming', at });
-    }
-    else if (c.was === 'here') n = now - ((store.load().rainMind || {}).wet || 0) < 14 * 60000 ? null : { // a short dry break isn't the end of it
+    const count = (x) => { // at: when it gets here. The card counts down to that by itself, so it isn't put back for a few minutes' difference, or at the very end.
+      const w = words(x); let at = now + x.mins * 60000; if (c.was === 'coming' && c.at && c.title === w.title && (Math.abs(at - c.at) < 5 * 60000 || (x.mins <= 10 && c.at < at))) at = c.at; return Object.assign(w, { was: 'coming', at });
+    }, hard = NAMES[l.level];
+    if (l.more && (l.wet || l.due || l.gap || l.still) && l.more.mins <= 40) n = count(l.more);
+    else if (hard && (l.wet || l.due)) n = { title: hard, text: 'Over home now', was: 'here', soon: 0, heavy: l.level >= 3, light: false };
+    else if (l.due || l.gap || (l.wet && l.spit)) n = { title: 'It\'s spitting', text: 'Just light rain at home', was: 'here', soon: 0, heavy: false, light: true };
+    else if (l.wet) n = { title: 'It\'s raining', text: 'The rain has got here', was: 'here', soon: 0, heavy: false, light: false };
+    else if (l.coming) n = count(l.coming);
+    else if (c.was === 'here') n = now - ((store.load().rainMind || {}).wet || 0) < 14 * 60000 ? { title: 'Stopped for now', text: 'Dry at home', was: 'here', soon: 0, heavy: false, light: true } : { // a short dry break isn't the end of it
       title: 'The rain has passed', text: 'No more on its way here', was: 'over', soon: 0 };
     else if (!l.due && (this.lost += fresh ? 2 : 1) >= 6) n = { title: 'The rain missed us', text: 'It\'s no longer heading here', was: 'over', soon: 0 }; // three pictures, or half an hour: one can be wrong
     if (l.wet || l.coming || l.due) this.lost = 0;
@@ -244,12 +264,16 @@ class RainWatch extends EventEmitter {
     await this.pull(now); const real = this.real.slice(-4), top = real[real.length - 1], was = this.last; if (!top) return this.last;
     const list = []; for (const f of real) list.push(await this.grid(f, home)); const dry = !list[list.length - 1].g.some((x) => x >= 15);
     const born = this.taken(top); if (!dry && now - born > OLD) return null; // (without any rain every picture is the same)
-    const fresh = this.seen !== top.path, l = look(home, list, (now - born) / 60000), wet = this.gauge(); this.seen = top.path;
-    if (wet === true) { l.wet = true; l.spit = false; l.coming = null; } else if (wet === false && l.wet) { l.wet = false; l.due = true; l.coming = null; } // the gauge at home knows better than any radar (it can take long to feel light rain, though: that hasn't missed us, and isn't still to come)
-    if (this.gauges && !l.wet && !l.due && l.move && (l.coming || l.upwind)) {
-      const all = await this.gauges.look(onTheWay(home, l.move), now), keep = store.load(), had = (keep.rainMind || {}).from || {}, from = {};
+    const fresh = this.seen !== top.path, l = look(home, list, (now - born) / 60000), wet = this.gauge(), db = store.load(), mem = db.rainMind = Object.assign({ said: 0, wet: 0 }, db.rainMind); this.seen = top.path;
+    if (wet > 0) { // the gauge at home knows best, also how much: "the hub says it's raining now when it's actually just spitting" (29 December 2026)
+      const r = wet === true ? 1 : wet; mem.felt = now; l.wet = true; l.level = howHard(r); l.spit = r < 1; l.coming = null; if (l.more && l.more.level <= l.level) l.more = null;
+    } else if (wet != null && l.wet) { // dry at home, whatever the radar has. It takes long to feel light rain, so until it has felt this rain, that is what it is. Once it has, dry is dry.
+      l.wet = false; l.coming = null; if (now - (mem.felt || 0) < 3 * 3600000 && (l.level || 0) < 2) l.still = true; else l.due = true;
+    }
+    if (this.gauges && !l.wet && !l.due && !l.still && l.move && (l.coming || l.upwind)) {
+      const all = await this.gauges.look(onTheWay(home, l.move), now), had = mem.from || {}, from = {};
       for (const g of all) if (g.rate >= 0.2) { from[g.name] = had[g.name] || now; g.since = (now - from[g.name]) / 60000; }
-      keep.rainMind = Object.assign({ said: 0, wet: 0 }, keep.rainMind, { from });
+      mem.from = from;
       settle(l, all, (now - born) / 60000);
     }
     this.last = Object.assign({ at: now, picture: born }, l);
@@ -257,13 +281,15 @@ class RainWatch extends EventEmitter {
     // rain is going to come to my address" (29 December 2026). It looks every five minutes, so it's told with about 30 to go. From an old picture
     // it's less sure, and a little sooner: the rain of that day came a quarter of an hour before the picture of noon had it.
     // What it said and when it last rained is kept, for when the hub starts again: at 2:17 that day, just updated, it said "coming" an hour after the rain had begun.
-    const age = (now - born) / 60000, db = store.load(), mem = db.rainMind = db.rainMind || { said: 0, wet: 0 };
+    const age = (now - born) / 60000;
     if (!mem.wet) for (const back of [15, 30, 45]) if (age - back >= 0 && look(home, list, age - back).wet) { mem.wet = now - back * 60000; break; }
-    if (l.coming && l.coming.mins <= 30 && !l.coming.heavy && now - mem.wet < 45 * 60000) l.gap = true;
+    if (l.coming && l.coming.mins <= 30 && now - mem.wet < 45 * 60000) { l.gap = true; if (l.coming.level >= 2 && l.coming.level > (mem.level || 0)) l.more = l.coming; }
     const sure = l.coming && l.coming.mins <= (now - born > 45 * 60000 ? 38 : 33);
-    if (sure && now - mem.said > 2 * 3600000 && now - mem.wet > 3600000) { mem.said = now; const c = words(l.coming); c.at = now + l.coming.mins * 60000; this.keep(Object.assign({ id: now, was: 'coming' }, c)); this.emit('coming', Object.assign({ id: now }, l.coming, c)); }
-    else this.follow(l, now, fresh);
-    if (l.wet || l.due) mem.wet = now;
+    if (sure && now - mem.said > 2 * 3600000 && now - mem.wet > 3600000) { mem.said = now; mem.told = l.coming.level || 0; mem.toldAt = now; const c = words(l.coming); c.at = now + l.coming.mins * 60000; this.keep(Object.assign({ id: now, was: 'coming' }, c)); this.emit('coming', Object.assign({ id: now }, l.coming, c)); }
+    else if (l.more && l.more.mins <= 35 && (l.more.level > (mem.told || 0) || now - (mem.toldAt || 0) > 2 * 3600000)) { // harder rain behind the light rain: said once for each step up
+      mem.told = l.more.level; mem.toldAt = now; const c = Object.assign({ id: now, was: 'coming', at: now + l.more.mins * 60000 }, words(l.more)); this.keep(c); this.emit('coming', Object.assign({}, l.more, c));
+    } else this.follow(l, now, fresh);
+    if (l.wet || l.due) { mem.wet = now; mem.level = l.level || 0; } else if (now - mem.wet > 3600000) mem.told = 0;
     return this.last;
   }
   start() { const go = () => this.check().then(() => { this.error = null; }, (e) => { this.error = e.message; }).then(() => this.warm()); clearInterval(this.timer); setTimeout(go, 40000).unref(); this.timer = setInterval(go, 5 * 60000); this.timer.unref(); }

@@ -44,7 +44,7 @@ test('reads the pictures, with see-through and with a palette', () => {
 
 test('rain near Matamata that heads this way: told once, with where it is and how long it takes', async () => {
   await run(150, shower(-62, 12, 45, -9, 22, 26)); // its edge is some 40 km off, coming at 46 km an hour
-  assert.equal(said.length, 1); const s = said[0], here = s.m + s.mins;
+  assert.deepEqual(said.slice(1).map((x) => x.title), ['Moderate rain is coming'], 'its middle is harder'); const s = said[0], here = s.m + s.mins;
   assert.ok(here > 35 && here < 80, 'here after ' + here + ' minutes'); assert.ok(s.m < 30, 'told in good time: ' + s.m);
   assert.ok(s.km <= 45 || s.mins <= 30, 'close: ' + s.km + ' km'); assert.match(s.text, /^Near (Matamata|the Kaimais|Te Aroha|Katikati|Tīrau), here in (about|over) /); assert.equal(s.title, 'Rain is coming');
 });
@@ -81,7 +81,7 @@ test('a picture that was seen isn\'t fetched again', async () => {
 // Seen on the real one on 29 December 2026: the same picture six times running, under six times of day.
 test('a radar that is new only once an hour: the repeats are left out, and it still tells in time', async () => {
   every = 60; try {
-    const w = await run(240, shower(-150, 12, 45, -4, 25, 60)); assert.equal(said.length, 1); const s = said[0], here = s.m + s.mins; // its edge is 125 km off, coming at 45 km an hour: here after some 165 minutes
+    const w = await run(240, shower(-150, 12, 45, -4, 25, 60)); assert.ok(said.length && said.slice(1).every((x) => /^Moderate/.test(x.title))); const s = said[0], here = s.m + s.mins; // its edge is 125 km off, coming at 45 km an hour: here after some 165 minutes
     assert.ok(here > 135 && here < 200, 'here after ' + here); assert.ok(s.mins >= 15, 'told ' + s.mins + ' minutes before'); assert.ok(Math.abs(w.view().move.x - 45) < 10, JSON.stringify(w.view().move));
     const m = await w.map(T0 + 240 * 60000); assert.deepEqual(m.frames.map((f) => (f.t - T0) / 60000 % 60), m.frames.map(() => m.frames[0] && (m.frames[0].t - T0) / 60000 % 60)); assert.ok(m.frames.length >= 2 && m.frames.length <= 4, String(m.frames.length));
     // Just started: when the oldest one really came nobody knows, so that isn't used.
@@ -118,9 +118,31 @@ test('the card has the time it gets here, and keeps to it', () => {
   at(50, 15, { gap: true }); assert.equal(st.rainCard.title, 'It\'s spitting'); st.rainCard = null;
 });
 
+// "So it knows that it's drizzling now. If there's heavier rain coming, the card should come up saying moderate rain or heavy rain or intense rain coming."
+test('harder rain behind the drizzle: a card of its own, with how hard, how far and when', async () => {
+  const st = require('../core/store').load(), names = [[0xffee00, 'Moderate rain'], [0xff7700, 'Heavy rain'], [0xee0000, 'Intense rain']];
+  for (const [colour, name] of names) {
+    n++; st.rainCard = null; said = []; const cards = [], wob = (e, s) => Math.sin(e / 9) * Math.cos(s / 7), w = watch(() => HOME, () => false);
+    rain = (e, s, m) => { const x = e - 48 * m / 60, core = Math.hypot((x + 75) / 16, (s + 4) / 22) + 0.15 * wob(x, s); return core < 0.75 ? colour : core < 1 ? 0x005588 : Math.abs(s) < 70 && x > -170 && x < 60 && wob(x + 40, s) < 0.75 ? 0xcec087 : -1; };
+    let now = 0; w.on('coming', (c) => said.push(Object.assign({ m: now }, c))); w.on('card', (c) => cards.push(c.title));
+    for (now = 4; now <= 150; now += 5) { frames = back(4 + Math.floor((now - 4) / 10) * 10); await w.check(T0 + now * 60000); }
+    assert.equal(said.length, 1, name + ': ' + JSON.stringify(said.map((x) => [x.m, x.title]))); const s = said[0], here = s.m + s.mins; // its near edge is some 62 km off, at 48 km an hour: about 78 minutes
+    assert.equal(s.title, name + ' is coming'); assert.ok(s.mins >= 25 && s.mins <= 40 && Math.abs(here - 78) < 14, here + ' ' + s.mins); assert.ok(Math.abs(s.km - 48 * s.mins / 60) < 5 && s.speed > 40, String(s.km)); assert.equal(s.at, T0 + here * 60000);
+    assert.ok(cards.indexOf(name) >= 0, cards.join()); assert.ok(cards.indexOf('It\'s spitting') > cards.indexOf(name), 'and back to spitting: ' + cards.join()); if (process.env.SHOW) console.log(name, s.m, s.mins, s.km, s.text, cards.join(' > '));
+  }
+  st.rainCard = null;
+});
+
+test('the gauge at home: how much falls says what it is called, and once it has felt this rain, dry is dry', async () => {
+  const st = require('../core/store').load(), f = shower(-20, 0, 30, 0, 90, 60); n++; rain = (e, s, m) => (f(e, s, m) >= 0 ? 0xcec087 : -1); let rate = 0.4; const w = watch(() => HOME, () => rate); st.rainCard = { id: T0, title: 'x', text: 'x', was: 'coming' };
+  const at = async (now, r) => { rate = r; frames = back(4 + Math.floor((now - 4) / 10) * 10); await w.check(T0 + now * 60000); return st.rainCard.title; };
+  assert.equal(await at(4, 0), 'It\'s spitting', 'not felt yet'); assert.equal(await at(9, 0.4), 'It\'s spitting'); assert.equal(await at(14, 1.8), 'It\'s raining'); assert.equal(await at(19, 5), 'Moderate rain'); assert.equal(await at(24, 0.5), 'It\'s spitting');
+  assert.equal(await at(29, 0), 'Stopped for now'); assert.equal(await at(34, 0.3), 'It\'s spitting'); assert.equal(await at(39, 0), 'Stopped for now'); assert.equal(await at(49, 0), 'The rain has passed'); st.rainCard = null;
+});
+
 test('a dry break of a few minutes does not end it, a longer one does', () => {
   const st = require('../core/store').load(), w = watch(() => HOME), t = Date.now(); st.rainMind = { said: 0, wet: t }; st.rainCard = { id: t, title: 'It\'s spitting', text: 'x', was: 'here' };
-  w.follow({}, t + 10 * 60000); assert.equal(st.rainCard.was, 'here'); w.follow({}, t + 15 * 60000); assert.equal(st.rainCard.title, 'The rain has passed'); st.rainCard = null; delete st.rainMind;
+  w.follow({}, t + 10 * 60000); assert.equal(st.rainCard.title, 'Stopped for now'); w.follow({}, t + 15 * 60000); assert.equal(st.rainCard.title, 'The rain has passed'); st.rainCard = null; delete st.rainMind;
 });
 
 test('the card says spitting while it spits, and raining once it rains', () => {
@@ -153,7 +175,7 @@ test('the rain gauge at home knows better than the radar', async () => {
 
 // 29 December 2026, 2:17: an hour into light rain that the gauge at home hadn't felt, the hub was updated and said "Rain is coming, raining in Morrinsville now, 10 min".
 test('already raining lightly, the gauge at home still dry, and the hub starts again: no "rain is coming"', async () => {
-  const st = require('../core/store').load(); st.rainCard = null; n++; rain = shower(-40, 0, 45, 0, 70, 60); said = [];
+  const st = require('../core/store').load(); st.rainCard = null; n++; rain = shower(-40, 0, 45, 0, 70, 60); said = []; { const f = rain; rain = (e, s, m) => { const c = f(e, s, m); return c === 0xffee00 ? 0x005588 : c; }; }
   const make = (f) => { const w = f(() => HOME, () => false, { look: async (l) => l.map((t) => Object.assign({ rate: 1 }, t)) }); w.on('coming', (c) => said.push(c)); return w; };
   let w = make(watch); for (const now of [4, 14, 24]) { frames = back(now); await w.check(T0 + now * 60000); } assert.equal(w.last.due, true); assert.deepEqual(said, []);
   w = make((...a) => new R.RainWatch(...a)); for (const now of [34, 44]) { frames = back(now); await w.check(T0 + now * 60000); } assert.deepEqual(said, []);
