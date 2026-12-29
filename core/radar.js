@@ -141,8 +141,9 @@ function onTheWay(home, v) {
 // What the radar thinks, held against the gauges on the way: raining there now settles it; all dry where the radar thinks the rain is by now, and it isn't coming.
 function settle(l, gauges, age) {
   l.gauges = gauges.map((g) => ({ name: g.name, rate: Math.round(g.rate * 10) / 10 })); if (l.wet || !gauges.length) return l;
-  // It set off from there when that gauge first got wet (since), so what is left of the way gets shorter; the radar can have it nearer still, and then says where.
-  const left = (g) => Math.max(5, g.mins - Math.round(g.since || 0)), wet = gauges.filter((g) => g.rate >= 0.2 && g.mins <= WINDOW).sort((a, b) => left(a) - left(b))[0];
+  // It set off from there when that gauge first got wet (since), so what is left of the way gets shorter; the radar can have it nearer still, and then says where. Long after it
+  // should have been here it says nothing any more: Morrinsville kept a card up with 10 minutes to go (29 December 2026).
+  const left = (g) => Math.max(5, g.mins - Math.round(g.since || 0)), wet = gauges.filter((g) => g.rate >= 0.2 && g.mins <= WINDOW && (g.since || 0) <= g.mins + 20).sort((a, b) => left(a) - left(b))[0];
   if (wet && l.coming && l.coming.mins < left(wet) - 15) return l;
   if (wet) l.coming = { mins: Math.min(left(wet), l.coming ? l.coming.mins : 999), km: wet.km, where: wet.name, side: wet.side, heavy: wet.rate >= 7.5, speed: l.speed, gauge: true };
   else if (l.coming && !l.coming.light && age > 15 && gauges.some((g) => g.mins >= l.coming.mins - 15 && g.mins <= l.coming.mins + 25)) { l.coming = null; l.dry = true; }
@@ -165,13 +166,16 @@ class RainWatch extends EventEmitter {
     const c = store.load().rainCard; if (!c || c.was === 'over') return;
     let n = null;
     // "Shouldn't the card say it's raining because it is raining? Well, it's spitting, so shouldn't it say it's spitting?" due: the gauge at home hasn't felt any yet, so there isn't much of it.
-    if (l.due || (l.wet && l.spit)) n = { title: 'It\'s spitting', text: 'Just light rain at home', was: 'here', soon: 0, heavy: false, light: true };
+    // Rain that was here just now and is about to be again: that is one spell, not a new one on its way.
+    if (l.due || l.gap || (l.wet && l.spit)) n = { title: 'It\'s spitting', text: 'Just light rain at home', was: 'here', soon: 0, heavy: false, light: true };
     else if (l.wet) n = { title: 'It\'s raining', text: 'The rain has got here', was: 'here', soon: 0, light: false };
-    else if (l.coming) n = Object.assign(words(l.coming), { was: 'coming' });
+    else if (l.coming) { // at: when it gets here. The card counts down to that by itself, so it isn't put back for a few minutes' difference, or at the very end.
+      let at = now + l.coming.mins * 60000; if (c.was === 'coming' && c.at && (Math.abs(at - c.at) < 5 * 60000 || (l.coming.mins <= 10 && c.at < at))) at = c.at; n = Object.assign(words(l.coming), { was: 'coming', at });
+    }
     else if (c.was === 'here') n = { title: 'The rain has passed', text: 'No more on its way here', was: 'over', soon: 0 };
     else if (!l.due && (this.lost += fresh ? 2 : 1) >= 6) n = { title: 'The rain missed us', text: 'It\'s no longer heading here', was: 'over', soon: 0 }; // three pictures, or half an hour: one can be wrong
     if (l.wet || l.coming || l.due) this.lost = 0;
-    if (n && (n.title !== c.title || n.text !== c.text)) { this.keep(Object.assign({}, c, n)); this.emit('card', this.card(now)); }
+    if (n && (n.title !== c.title || n.text !== c.text || (n.at && n.at !== c.at))) { this.keep(Object.assign({}, c, n)); this.emit('card', this.card(now)); }
   }
   // What the radar has at the moment: its times of the last two hours.
   async times(now) {
@@ -242,8 +246,9 @@ class RainWatch extends EventEmitter {
     const fresh = this.seen !== top.path, l = look(home, list, (now - born) / 60000), wet = this.gauge(); this.seen = top.path;
     if (wet === true) { l.wet = true; l.spit = false; l.coming = null; } else if (wet === false && l.wet) { l.wet = false; l.due = true; l.coming = null; } // the gauge at home knows better than any radar (it can take long to feel light rain, though: that hasn't missed us, and isn't still to come)
     if (this.gauges && !l.wet && !l.due && l.move && (l.coming || l.upwind)) {
-      const all = await this.gauges.look(onTheWay(home, l.move), now), had = this.wetFrom || {}; this.wetFrom = {};
-      for (const g of all) if (g.rate >= 0.2) { const h = had[g.name]; this.wetFrom[g.name] = { at: h ? h.at : now }; g.since = (now - this.wetFrom[g.name].at) / 60000; }
+      const all = await this.gauges.look(onTheWay(home, l.move), now), keep = store.load(), had = (keep.rainMind || {}).from || {}, from = {};
+      for (const g of all) if (g.rate >= 0.2) { from[g.name] = had[g.name] || now; g.since = (now - from[g.name]) / 60000; }
+      keep.rainMind = Object.assign({ said: 0, wet: 0 }, keep.rainMind, { from });
       settle(l, all, (now - born) / 60000);
     }
     this.last = Object.assign({ at: now, picture: born }, l);
@@ -253,8 +258,9 @@ class RainWatch extends EventEmitter {
     // What it said and when it last rained is kept, for when the hub starts again: at 2:17 that day, just updated, it said "coming" an hour after the rain had begun.
     const age = (now - born) / 60000, db = store.load(), mem = db.rainMind = db.rainMind || { said: 0, wet: 0 };
     if (!mem.wet) for (const back of [15, 30, 45]) if (age - back >= 0 && look(home, list, age - back).wet) { mem.wet = now - back * 60000; break; }
+    if (l.coming && l.coming.mins <= 30 && !l.coming.heavy && now - mem.wet < 45 * 60000) l.gap = true;
     const sure = l.coming && l.coming.mins <= (now - born > 45 * 60000 ? 38 : 33);
-    if (sure && now - mem.said > 2 * 3600000 && now - mem.wet > 3600000) { mem.said = now; const c = words(l.coming); this.keep(Object.assign({ id: now, was: 'coming' }, c)); this.emit('coming', Object.assign({ id: now }, l.coming, c)); }
+    if (sure && now - mem.said > 2 * 3600000 && now - mem.wet > 3600000) { mem.said = now; const c = words(l.coming); c.at = now + l.coming.mins * 60000; this.keep(Object.assign({ id: now, was: 'coming' }, c)); this.emit('coming', Object.assign({ id: now }, l.coming, c)); }
     else this.follow(l, now, fresh);
     if (l.wet || l.due) mem.wet = now;
     return this.last;
