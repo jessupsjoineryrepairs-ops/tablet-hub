@@ -114,6 +114,11 @@ function townNear(home, x, y) {
   for (const [name, lat, lon] of TOWNS) { const tx = (lon - home.lon) * k, ty = (home.lat - lat) * 110.95, d = Math.hypot(tx - x, ty - y); if (Math.hypot(tx, ty) > 12 && (!best || d < best.d)) best = { name, d }; } // (not the town home is in)
   return best && best.d <= 22 ? best.name : null;
 }
+// "It just has to be certain that rain is actually going to be coming here" (29 December 2026, after two cards for spitting that never came). Every picture of that day held against
+// the next one, at 900 places: a trace on its way (0.12 mm an hour) got there as spitting one time in four at the time told, and three in four with twenty minutes either way; from
+// 0.25 for ten minutes on end it was nearly nine in ten. The two that never came had 0.09 and 0.19, the real one at 1:20 pm had 0.28. So only from there it is told. A card that is up stays from KEEPS on; after one that was wrong it takes AGAIN for a while.
+const SURE = 0.25, KEEPS = 0.18, AGAIN = 0.4;
+function sureOf(g, from, m) { let top = 0; const at = (i) => { const p = from(i); return p.far > HALF - 10 ? 0 : amount(g, p.x, p.y, 5 + p.far * 0.05); }; for (let i = m; i <= m + 10; i += 5) top = Math.max(top, (at(i - 5) + at(i) + at(i + 5)) / 3); return top; }
 const DRY = 30; // minutes without rain that count as a clearing
 const SIDES = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
 // The pictures [{ t, g }], oldest first, all different; age: how many minutes old the last one is. The rain is moved on by that much first.
@@ -155,14 +160,15 @@ function look(home, list, age) {
     const w = round(last.g, p.x, p.y, 4 + p.far * 0.06, LIGHT), light = w.share < 0.28; if (light && round(last.g, p.x, p.y, 4 + p.far * 0.06, SPIT).share < 0.5) continue; // (light rain counts: from 0.3 mm an hour) // the further off, the wider it looks: but then a good part of it must be rain
     // Rain is there only if it was there before too: not something that falls apart on the way.
     const before = list[list.length - 2], b = from(m + (last.t - before.t) / 60000); if (b.far < HALF - 10 && round(before.g, b.x, b.y, 6 + p.far * 0.06, light ? SPIT : LIGHT).share < 0.2) continue;
-    const top = peak(m), much = Math.max(...[0, 5, 10, 15].map((i) => { const q = from(m + i); return q.far > HALF - 10 ? 0 : amount(last.g, q.x, q.y, 4 + q.far * 0.05); })), hard = top >= 2 ? top : much >= RAINS ? 1 : 0; out.coming = tell(m, { level: hard, light: !hard }); break;
+    const sure = sureOf(last.g, from, m); if (sure < KEEPS) { out.maybe = true; continue; } // a trace: most of those never get here, but there may be more behind it
+    const top = peak(m), much = Math.max(...[0, 5, 10, 15].map((i) => { const q = from(m + i); return q.far > HALF - 10 ? 0 : amount(last.g, q.x, q.y, 4 + q.far * 0.05); })), hard = top >= 2 ? top : much >= RAINS ? 1 : 0; out.coming = tell(m, { level: hard, light: !hard, sure }); break;
   }
   return out;
 }
 // Dry at home under a trace: when is there enough on its way to spit again (much: from how many mm an hour)? For ten minutes at least, within some half an hour.
 function again(home, l, g, age, much) {
   if (!l.move || !(l.speed >= 6)) return null; const at = (m) => { const x = -l.move.x * (age + m) / 60, y = -l.move.y * (age + m) / 60; return { x, y, far: Math.hypot(x, y) }; }, has = (m) => { const p = at(m); return p.far < HALF - 10 && amount(g, p.x, p.y, 5 + p.far * 0.03) >= much; };
-  for (let m = 5; m <= 35; m += 5) if (has(m) && has(m + 5) && has(m + 10)) { const p = at(m - age); return { mins: m, km: Math.round(p.far), where: townNear(home, p.x, p.y), side: SIDES[Math.round(Math.atan2(p.x, -p.y) / Math.PI * 4 + 8) % 8], speed: l.speed, level: 0, light: true }; }
+  for (let m = 5; m <= 35; m += 5) if (has(m) && has(m + 5) && has(m + 10)) { const p = at(m - age); return { mins: m, km: Math.round(p.far), where: townNear(home, p.x, p.y), side: SIDES[Math.round(Math.atan2(p.x, -p.y) / Math.PI * 4 + 8) % 8], speed: l.speed, level: 0, light: true, sure: sureOf(g, (i) => at(i - age), m + age) }; }
   return null;
 }
 // The towns the rain passes on its way here: at most six, spread over the way. -> [{ name, lat, lon, km, mins, side }]
@@ -181,8 +187,9 @@ function settle(l, gauges, age) {
   // It set off from there when that gauge first got wet (since), so what is left of the way gets shorter; the radar can have it nearer still, and then says where. Long after it
   // should have been here it says nothing any more: Morrinsville kept a card up with 10 minutes to go (29 December 2026).
   const left = (g) => Math.max(5, g.mins - Math.round(g.since || 0)), wet = gauges.filter((g) => g.rate >= 0.2 && g.mins <= WINDOW && (g.since || 0) <= g.mins + 20).sort((a, b) => left(a) - left(b))[0];
-  if (wet && l.coming && l.coming.mins < left(wet) - 15) return l;
-  if (wet) l.coming = { mins: Math.min(left(wet), l.coming ? l.coming.mins : 999), km: wet.km, where: wet.name, side: wet.side, level: howHard(wet.rate), speed: l.speed, gauge: true };
+  if (wet && l.coming && l.coming.mins < left(wet) - 15) { l.coming.sure = Math.max(l.coming.sure || 0, SURE); return l; }
+  // Rain in one gauge isn't rain at home: the hills are in between. The radar must have some for here too, or a second gauge.
+  if (wet) l.coming = { sure: gauges.filter((g) => g.rate >= 0.2).length > 1 || (l.coming && l.coming.sure >= KEEPS) ? 1 : 0, mins: Math.min(left(wet), l.coming ? l.coming.mins : 999), km: wet.km, where: wet.name, side: wet.side, level: howHard(wet.rate), speed: l.speed, gauge: true };
   else if (l.coming && !l.coming.light && age > 15 && gauges.some((g) => g.mins >= l.coming.mins - 15 && g.mins <= l.coming.mins + 25)) { l.coming = null; l.dry = true; }
   return l;
 }
@@ -222,8 +229,9 @@ class RainWatch extends EventEmitter {
     else if (l.wet) n = { title: 'It\'s raining', text: 'The rain has got here', was: 'here', soon: 0, heavy: false, light: false };
     else if (l.coming && (c.was === 'coming' || l.coming.mins <= 30)) n = count(l.coming);
     else if (c.was === 'here' || c.was === 'clearing') n = c.was === 'here' && !l.fine && now - ((store.load().rainMind || {}).wet || 0) < 24 * 60000 ? null : { // the radar has gaps in drizzle too: one clear picture isn't the end of it
-      title: 'The rain has passed', text: l.coming ? 'Fine for now, more in ' + (l.coming.mins > 55 ? 'an hour or so' : 'about ' + Math.round(l.coming.mins / 5) * 5 + ' min') : 'No more on its way here', was: 'over', soon: 0 };
-    else if (!l.due && (this.lost += fresh ? 2 : 1) >= 6) n = { title: 'The rain missed us', text: 'It\'s no longer heading here', was: 'over', soon: 0 }; // three pictures, or half an hour: one can be wrong
+      title: 'The rain has passed', text: l.coming ? 'Fine for now, more in ' + (l.coming.mins > 55 ? 'an hour or so' : 'about ' + Math.round(l.coming.mins / 5) * 5 + ' min') : l.maybe ? 'Maybe a few drops later' : 'No more on its way here', was: 'over', soon: 0 };
+    else if (!l.due && (this.lost += fresh ? 2 : 1) >= 3) n = { title: 'The rain missed us', text: 'It\'s no longer heading here', was: 'over', soon: 0 }; // a new picture and one more look, or a quarter of an hour
+    if (n && n.title === 'The rain missed us') { const mind = store.load().rainMind; if (mind) mind.missed = now; }
     if (l.wet || l.coming || l.due) this.lost = 0;
     if (n && (n.title !== c.title || n.text !== c.text || (n.at && n.at !== c.at))) { if (n.was === 'over') { const mind = store.load().rainMind; if (mind) { mind.over = now; mind.told = 0; } } this.keep(Object.assign({}, c, n)); this.emit('card', this.card(now)); }
   }
@@ -320,6 +328,8 @@ class RainWatch extends EventEmitter {
       mem.from = from;
       settle(l, all, (now - born) / 60000);
     }
+    // Only what is as good as certain is told. A card that is up already is held on to a little longer.
+    if (l.coming) { const card = db.rainCard, up = card && card.was === 'coming'; if (!((l.coming.sure || 0) >= (up ? KEEPS : now - (mem.missed || 0) < 3 * 3600000 ? AGAIN : SURE))) { l.maybe = true; l.coming = null; } }
     this.last = Object.assign({ at: now, picture: born }, l);
     // Once for each spell of rain, whichever way it comes from, some half an hour before: "all I need is like a 20-minute to half an hour warning before
     // rain is going to come to my address" (29 December 2026). It looks every five minutes, so it's told with about 30 to go. From an old picture
@@ -339,6 +349,10 @@ class RainWatch extends EventEmitter {
       mem.clearAt = now; const c = Object.assign({ id: now }, clearing(l.clear, now)); this.keep(c); this.emit('coming', c);
     } else this.follow(l, now, fresh);
     if (l.wet || l.due) { mem.wet = now; mem.level = l.level || 0; } else if (now - mem.wet > 3600000) mem.told = 0;
+    // It rains and nothing was said beforehand, because it wasn't certain: then the card comes when the gauge at home feels it, or the radar has a good bit right over home. Once for each spell; no pop-up.
+    const felt = wet > 0 || ((l.wet || l.due) && (l.mm || 0) >= 0.3 && age < 75);
+    if (felt && now - (mem.shown || 0) > 3600000 && now - (mem.said || 0) > 2 * 3600000) { const c = store.load().rainCard; if (!c || c.was === 'over') { this.keep({ id: now }); this.follow(l, now, fresh); if (!store.load().rainCard.title) this.keep(c); } }
+    if (felt) mem.shown = now;
     // Why it says what it says, for the Rainfall page: so that can be looked at when it's wrong.
     const shown = store.load().rainCard, line = { at: now, said: shown && shown.was !== 'over' ? shown.title : shown && now - (mem.over || 0) < 60000 ? shown.title : 'Nothing', gauge: typeof wet === 'number' ? Math.round(wet * 10) / 10 : null, radar: l.mm == null ? null : Math.round(l.mm * 10) / 10, old: Math.round(age) }, log = db.rainLog = db.rainLog || [], end1 = log[log.length - 1];
     if (!end1 || end1.said !== line.said || now - end1.at > 28 * 60000) { log.push(line); if (log.length > 40) log.splice(0, log.length - 40); }

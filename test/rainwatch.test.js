@@ -107,7 +107,8 @@ test('a gauge further off: what is left of the way gets shorter', () => {
 
 test('spitting: a whole field of the faintest colour counts as light rain, a few specks do not', () => {
   const field = (from, thin) => { const g = new Uint8Array(R.N * R.N); for (let r = 0; r < R.N; r++) for (let c = 0; c < R.N; c++) { const x = (c + 0.5) * R.CELL - R.HALF; if (x < from && x > from - 90 && (!thin || (r * 7 + c * 3) % 5 === 0)) g[r * R.N + c] = 8; if (x < from - 50 && x > from - 90 && Math.sin(r / 5) > 0.2 && Math.sin(c / 3 + r / 9) > -0.4) g[r * R.N + c] = 25; } return g; };
-  const l = R.look(HOME, [{ t: T0, g: field(-90) }, { t: T0 + 3600000, g: field(-50) }], 0); assert.ok(l.coming && l.coming.light && l.coming.mins >= 55 && l.coming.mins <= 85, JSON.stringify(l)); assert.equal(R.words(l.coming).title, 'Spitting is coming');
+  const l = R.look(HOME, [{ t: T0, g: field(-90) }, { t: T0 + 3600000, g: field(-50) }], 0); assert.equal(l.coming, null, 'only the faintest colour: three in four of those never get here'); assert.ok(l.maybe);
+  const some = (from) => field(from).map((v, i) => (v && i % 4 ? Math.max(15, v) : v)), k = R.look(HOME, [{ t: T0, g: some(-90) }, { t: T0 + 3600000, g: some(-50) }], 0); assert.ok(k.coming && k.coming.light && k.coming.mins >= 55 && k.coming.mins <= 85, JSON.stringify(k)); assert.equal(R.words(k.coming).title, 'Spitting is coming');
   const far = R.look(HOME, [{ t: T0, g: field(-90, true) }, { t: T0 + 3600000, g: field(-50, true) }], 0); assert.ok(!far.coming || !far.coming.light, JSON.stringify(far));
 });
 
@@ -244,4 +245,20 @@ test('which way the rain went, for each part of the map: north one way, south an
   assert.ok(near(at(3, 1), [12, 6]), String(at(3, 1))); assert.ok(near(at(5, 10), [-6, 9]), String(at(5, 10)));
   const still = box.window.HubRain.flow(pic(0, 0, 0, 0), pic(0, 0, 0, 0), 1); assert.ok(still.every((v) => Math.abs(v[0]) + Math.abs(v[1]) < 0.002));
   assert.ok(box.window.HubRain.flow({ w, h, px: new Uint8Array(w * h) }, pic(0, 0, 0, 0), 1).every((v) => v[0] === 0 && v[1] === 0), 'dry');
+});
+
+// "I got a rain thing saying it was coming from the Kaimais, then near the Mount, but it actually hasn't rained here. It just has to be certain." (29 December 2026)
+test('only rain that is as good as certain is told; a gauge over the hills alone is not', async () => {
+  const st = require('../core/store').load(), by = shower(-60, -120, 40, 0, 30, 30), band = shower(-60, 0, 40, 0, 25, 40), go = async (colour) => { // heavy rain that goes by, and a band of that colour that heads this way
+    const w = watch(() => HOME), said = []; w.on('coming', (c) => said.push(c.title)); st.rainCard = null; n++; rain = (e, s, m) => (band(e, s, m) >= 0 ? colour : by(e, s, m)); for (const m of [4, 14, 24, 34, 44]) { frames = back(m); await w.check(T0 + m * 60000); } return said;
+  };
+  assert.deepEqual(await go(0xcec087), [], 'a trace'); assert.deepEqual(await go(0x0099cc), ['Spitting is coming']); assert.deepEqual(await go(0x005588), ['Rain is coming']);
+  const g = (l, all) => R.settle(Object.assign({ wet: false, speed: 40 }, l), all.map((name) => ({ name, rate: 1, mins: 30, km: 30, side: 'west', since: 0 })), 30).coming.sure;
+  assert.equal(g({}, ['Matamata']), 0); assert.equal(g({}, ['Matamata', 'Morrinsville']), 1); assert.equal(g({ coming: { mins: 30, sure: 0.2 } }, ['Matamata']), 1); st.rainCard = null; delete st.rainMind;
+});
+
+test('it rains without a word beforehand: the card comes when the gauge at home feels it, once', async () => {
+  const st = require('../core/store').load(); st.rainCard = null; let mm = 0; const w = watch(() => HOME, () => mm), said = []; w.on('coming', (c) => said.push(c)); n++; rain = shower(-100, 60, -10, 30, 25, 25);
+  const at = async (m) => { frames = back(m); await w.check(T0 + m * 60000); }; await at(4); await at(14); assert.equal(st.rainCard, null); mm = 0.6; await at(24); assert.equal(st.rainCard.title, 'It\'s spitting'); assert.equal(said.length, 0, 'no pop-up');
+  st.rainCard = null; await at(34); assert.equal(st.rainCard, null, 'swiped away: it stays away'); delete st.rainMind;
 });
