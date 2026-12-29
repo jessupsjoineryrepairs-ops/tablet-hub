@@ -162,3 +162,30 @@ test('it says by itself that it plays something else, and that is looked at stra
     out.end(); assert.ok(await until(() => !dev._ears), 'and it can be asked again');
   } finally { if (dev._ears) dev._ears.destroy(); web.close(); web.closeAllConnections(); }
 });
+
+// "Can you remove Christmas Glow? It flicked on during a schedule on my Shapes" (30 December 2026).
+test('Christmas Glow is taken off the Nanoleaf once Christmas is over, and nothing else of its own', async () => {
+  const season = require('../core/season'), was = season.off; let off = false; season.off = () => off;
+  const st = await nano('127.0.0.97', { own: ['Forest', 'Christmas Glow', 'Jingle Lights'], effect: 'Forest' });
+  try {
+    assert.deepStrictEqual(st.own, ['Forest', 'Christmas Glow', 'Jingle Lights'], 'in December it stays');
+    off = true; st.dev.config.lastEffect = 'Christmas Glow'; await A.refresh(st.dev);
+    assert.deepStrictEqual([st.own, st.log.filter((x) => /^delete/.test(x)), st.dev._names.includes('Christmas Glow')], [['Forest', 'Jingle Lights'], ['delete Christmas Glow'], false]);
+    assert.strictEqual(st.dev.config.lastEffect, 'Forest');
+    st.log = []; await A.refresh(st.dev); assert.deepStrictEqual(st.log, [], 'once it is gone there is nothing more to do');
+  } finally { season.off = was; st.close(); }
+});
+
+test('switched on by a schedule with a Christmas effect of its own in its memory: a plain colour first, never a glimpse of it', async () => {
+  const season = require('../core/season'), was = season.off; season.off = () => true;
+  const st = await nano('127.0.0.96', { own: ['Forest', 'Jingle Lights'], effect: 'Jingle Lights', on: false });
+  try {
+    assert.strictEqual(st.dev.config.under, 'Jingle Lights'); st.dev.config.lastEffect = null; st.dev.state.effect = null; st.log = [];
+    const seen = []; const watch = setInterval(() => seen.push(st.on && st.effect), 1);
+    await A.action(st.dev, 'power', true); await A.action(st.dev, 'effect', 'Forest'); clearInterval(watch);
+    assert.deepStrictEqual([st.log[0], st.effect, st.dev.config.under], ['state', 'Forest', 'plain']); assert.ok(!seen.includes('Jingle Lights'), seen.join());
+    // Off again, and woken by picking its effect straight away.
+    await A.action(st.dev, 'power', false); st.dev.state.on = false; st.dev.config.under = 'Jingle Lights'; st.effect = 'Jingle Lights'; st.log = [];
+    await A.action(st.dev, 'effect', 'Forest'); assert.deepStrictEqual([st.log[0], st.log.includes('select Forest'), st.effect], ['state', true, 'Forest']);
+  } finally { season.off = was; st.close(); }
+});

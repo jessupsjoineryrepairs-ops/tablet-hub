@@ -113,7 +113,9 @@ async function over(store, registry, automation) {
   let left = false, news = false;
   for (const x of a.scenes || []) if (x.show || x.showing) { delete x.show; delete x.showing; news = true; }
   const glow = automation.scene(NAME), off = automation.scene(NAME + ' off'), ids = [glow, off].filter(Boolean).map((x) => x.id);
-  if (glow && glow.on) left = true; // its lights still have to go off at their time
+  if (glow && glow.on) { // its lights still have to go off at their time, but it isn't switched on again by its times (30 December 2026)
+    left = true; const n = a.schedules.length; a.schedules = a.schedules.filter((x) => x.sceneId !== glow.id); if (a.schedules.length !== n) news = true;
+  }
   else if (ids.length) { a.scenes = a.scenes.filter((x) => !ids.includes(x.id)); a.schedules = a.schedules.filter((x) => !ids.includes(x.sceneId) && !ids.includes(x.offOf)); news = true; }
   if (news) { automation._changed(); console.log('[christmas] over: put away'); }
   if (await tidy()) left = true;

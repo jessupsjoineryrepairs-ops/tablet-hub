@@ -51,6 +51,7 @@ test('Christmas is over: no taking turns, the glow goes once it is off, nothing 
   mine.show = { parts: [{ name: 'Your saved look', mins: 8 }, { name: 'Candy Canes', mins: 6, effects: { n: 'Hub Candy Canes' } }] };
   await A.runScene(glow.id); assert.strictEqual(await X.over(store, r, A), false);
   assert.ok(A.scene(X.NAME), 'still on: its lights go off at their time first'); assert.strictEqual(mine.show, undefined);
+  assert.deepStrictEqual(A.list().schedules.map((x) => x.name).sort(), ['Christmas glow off', 'Evening off', 'Evening on'], 'but its time to go on again is gone at once');
   await A.sceneOff(glow.id); assert.strictEqual(await X.over(store, r, A), true); assert.strictEqual(S.christmasOver, true);
   assert.deepStrictEqual([A.list().scenes.map((x) => x.name), A.list().schedules.map((x) => x.name)], [['Evening'], ['Evening on', 'Evening off']]);
   await A.runScene(mine.id); await A.show.tick(Date.now() + 60 * 60000); assert.strictEqual(real.effect, 'Forest', 'an hour later it still plays what was picked');
