@@ -133,16 +133,16 @@ test('harder rain behind the drizzle: a card of its own, with how hard, how far 
   st.rainCard = null;
 });
 
-test('the gauge at home: how much falls says what it is called, and once it has felt this rain, dry is dry', async () => {
+test('the gauge at home: how much falls says what it is called; drizzle it can\'t feel is still spitting', async () => {
   const st = require('../core/store').load(), f = shower(-20, 0, 30, 0, 90, 60); n++; rain = (e, s, m) => (f(e, s, m) >= 0 ? 0xcec087 : -1); let rate = 0.4; const w = watch(() => HOME, () => rate); st.rainCard = { id: T0, title: 'x', text: 'x', was: 'coming' };
   const at = async (now, r) => { rate = r; frames = back(4 + Math.floor((now - 4) / 10) * 10); await w.check(T0 + now * 60000); return st.rainCard.title; };
   assert.equal(await at(4, 0), 'It\'s spitting', 'not felt yet'); assert.equal(await at(9, 0.4), 'It\'s spitting'); assert.equal(await at(14, 1.8), 'It\'s raining'); assert.equal(await at(19, 5), 'Moderate rain'); assert.equal(await at(24, 0.5), 'It\'s spitting');
-  assert.equal(await at(29, 0), 'Stopped for now'); assert.equal(await at(34, 0.3), 'It\'s spitting'); assert.equal(await at(39, 0), 'Stopped for now'); assert.equal(await at(49, 0), 'The rain has passed'); st.rainCard = null;
+  for (const m of [29, 39, 49, 59]) assert.equal(await at(m, 0), 'It\'s spitting', 'drizzle at ' + m); rain = () => -1; const t = []; for (let m = 64; m <= 109; m += 5) t.push(await at(m, 0)); assert.equal(t[1], 'It\'s spitting'); assert.equal(t.pop(), 'The rain has passed'); st.rainCard = null;
 });
 
 test('a dry break of a few minutes does not end it, a longer one does', () => {
   const st = require('../core/store').load(), w = watch(() => HOME), t = Date.now(); st.rainMind = { said: 0, wet: t }; st.rainCard = { id: t, title: 'It\'s spitting', text: 'x', was: 'here' };
-  w.follow({}, t + 10 * 60000); assert.equal(st.rainCard.title, 'Stopped for now'); w.follow({}, t + 15 * 60000); assert.equal(st.rainCard.title, 'The rain has passed'); st.rainCard = null; delete st.rainMind;
+  w.follow({}, t + 20 * 60000); assert.equal(st.rainCard.title, 'It\'s spitting'); w.follow({}, t + 25 * 60000); assert.equal(st.rainCard.title, 'The rain has passed'); st.rainCard = null; delete st.rainMind;
 });
 
 test('the card says spitting while it spits, and raining once it rains', () => {

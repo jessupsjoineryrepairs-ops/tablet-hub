@@ -5232,7 +5232,8 @@
       q = document.createRange(); q.selectNodeContents(t); q = q.getBoundingClientRect(); if (q.width && q.top < 90 && q.bottom > 0) left = q.right + 18;
       [].forEach.call(document.querySelectorAll('.talk-btn'), function (b) { var z = b.getBoundingClientRect(); if (z.width && z.top < 90 && z.left > w / 2) right = Math.min(right, z.left - 16); });
     }
-    if (!left || right - left < 420) { box.style.left = box.style.width = ''; return; }
+    if (left && w - 2 * left >= 380) right = Math.min(right, w - left); // as far from the right as from the left: in the middle of the screen (29 December 2026)
+    if (!left || right - left < 380) { box.style.left = box.style.width = ''; return; }
     box.style.width = Math.min(700, right - left) + 'px'; box.style.left = (left + right) / 2 + 'px';
   }
   window.addEventListener('resize', noticePlace); setInterval(noticePlace, 1000);

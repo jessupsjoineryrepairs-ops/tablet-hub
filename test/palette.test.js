@@ -36,3 +36,8 @@ test('the screen hears when the tree\'s colours arrive', async () => {
   assert.deepStrictEqual(said, ['change twinkly-tree']);
   assert.deepStrictEqual(t.palette, ['#ff0000', '#00ff00']);
 });
+
+test('which colours are meant as white, and how warm', () => {
+  const k = P.kelvin; assert.deepStrictEqual(['#ffffff', '#e6f0ff'].map(k), [5000, 6500]);
+  assert.ok(k('#ffd9a8') < 3000 && k('#ffe4bf') < 3600 && k('#ffe4bf') > k('#ffd9a8')); assert.deepStrictEqual(['#ff0000', '#0000ff', '#ffff00', '#ff9632', '#ffc0cb', '#808080'].map(k), [null, null, null, null, null, null]);
+});

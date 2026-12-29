@@ -187,12 +187,12 @@ class RainWatch extends EventEmitter {
     const count = (x) => { // at: when it gets here. The card counts down to that by itself, so it isn't put back for a few minutes' difference, or at the very end.
       const w = words(x); let at = now + x.mins * 60000; if (c.was === 'coming' && c.at && c.title === w.title && (Math.abs(at - c.at) < 5 * 60000 || (x.mins <= 10 && c.at < at))) at = c.at; return Object.assign(w, { was: 'coming', at });
     }, hard = NAMES[l.level];
-    if (l.more && (l.wet || l.due || l.gap || l.still) && l.more.mins <= 40) n = count(l.more);
+    if (l.more && (l.wet || l.due || l.gap) && l.more.mins <= 40) n = count(l.more);
     else if (hard && (l.wet || l.due)) n = { title: hard, text: 'Over home now', was: 'here', soon: 0, heavy: l.level >= 3, light: false };
     else if (l.due || l.gap || (l.wet && l.spit)) n = { title: 'It\'s spitting', text: 'Just light rain at home', was: 'here', soon: 0, heavy: false, light: true };
     else if (l.wet) n = { title: 'It\'s raining', text: 'The rain has got here', was: 'here', soon: 0, heavy: false, light: false };
     else if (l.coming) n = count(l.coming);
-    else if (c.was === 'here') n = now - ((store.load().rainMind || {}).wet || 0) < 14 * 60000 ? { title: 'Stopped for now', text: 'Dry at home', was: 'here', soon: 0, heavy: false, light: true } : { // a short dry break isn't the end of it
+    else if (c.was === 'here') n = now - ((store.load().rainMind || {}).wet || 0) < 24 * 60000 ? null : { // the radar has gaps in drizzle too: one clear picture isn't the end of it
       title: 'The rain has passed', text: 'No more on its way here', was: 'over', soon: 0 };
     else if (!l.due && (this.lost += fresh ? 2 : 1) >= 6) n = { title: 'The rain missed us', text: 'It\'s no longer heading here', was: 'over', soon: 0 }; // three pictures, or half an hour: one can be wrong
     if (l.wet || l.coming || l.due) this.lost = 0;
@@ -266,11 +266,11 @@ class RainWatch extends EventEmitter {
     const born = this.taken(top); if (!dry && now - born > OLD) return null; // (without any rain every picture is the same)
     const fresh = this.seen !== top.path, l = look(home, list, (now - born) / 60000), wet = this.gauge(), db = store.load(), mem = db.rainMind = Object.assign({ said: 0, wet: 0 }, db.rainMind); this.seen = top.path;
     if (wet > 0) { // the gauge at home knows best, also how much: "the hub says it's raining now when it's actually just spitting" (29 December 2026)
-      const r = wet === true ? 1 : wet; mem.felt = now; l.wet = true; l.level = howHard(r); l.spit = r < 1; l.coming = null; if (l.more && l.more.level <= l.level) l.more = null;
-    } else if (wet != null && l.wet) { // dry at home, whatever the radar has. It takes long to feel light rain, so until it has felt this rain, that is what it is. Once it has, dry is dry.
-      l.wet = false; l.coming = null; if (now - (mem.felt || 0) < 3 * 3600000 && (l.level || 0) < 2) l.still = true; else l.due = true;
+      const r = wet === true ? 1 : wet; l.wet = true; l.level = howHard(r); l.spit = r < 1; l.coming = null; if (l.more && l.more.level <= l.level) l.more = null;
+    } else if (wet != null && l.wet) { // the gauge says 0 and the radar has rain here: drizzle, too fine for the gauge to feel. "It says stopped for now, dry at home, but it's actually still drizzling" (29 December 2026)
+      l.wet = false; l.coming = null; l.due = true;
     }
-    if (this.gauges && !l.wet && !l.due && !l.still && l.move && (l.coming || l.upwind)) {
+    if (this.gauges && !l.wet && !l.due && l.move && (l.coming || l.upwind)) {
       const all = await this.gauges.look(onTheWay(home, l.move), now), had = mem.from || {}, from = {};
       for (const g of all) if (g.rate >= 0.2) { from[g.name] = had[g.name] || now; g.since = (now - from[g.name]) / 60000; }
       mem.from = from;
