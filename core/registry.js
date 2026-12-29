@@ -325,7 +325,7 @@ class Registry extends EventEmitter {
     // It plays a Christmas look that nobody picked: its own memory, its app, or another hub. Back to the last other one.
     if (this.season && dev.kind === 'light' && settled && Date.now() - (dev._season || 0) > SEASON_MS && this.season.wrong(this, dev, this._lookOf(dev))) {
       dev._season = Date.now(); const to = this.season.instead(this, dev), go = () => this.action(dev.id, to[0], to[1]).catch(() => this.action(dev.id, 'color', '#ff9632')).catch((e) => console.warn('[season] ' + dev.name + ': ' + e.message));
-      dev.config.lastFx = null; console.log('[season] ' + dev.name + ' plays a Christmas look nobody picked: ' + to[1]); setTimeout(() => by.by(this.season.WHY, go), 0);
+      dev.config.lastFx = null; console.log('[season] ' + dev.name + ' plays a Christmas look nobody picked: ' + to[1]); setTimeout(() => by.by(this.season.WHY, go).then(() => { if (adapter.tidy) setTimeout(() => adapter.tidy(dev, (y) => require('./designs').moodOf(y) === 'Christmas').catch(() => {}), 20000).unref(); }), 0); // (and it doesn't keep the hub's own ones)
     }
     if (dev.online && !dev._noReply) this._remember(dev);
     for (const d of this.devices.values()) if (d.parentId === dev.id) this._remember(d);

@@ -1732,6 +1732,8 @@ server.listen(PORT, HOST, async () => {
   setTimeout(() => { for (const id of Object.keys(icons.SITES)) icons.icon(id).catch(() => {}); }, 20000); // fetch the drawer icons once, ready for when they're needed
   google.start();
   setInterval(() => { if (!scanState.running) registry.refreshAll(); }, POLL_MS);
+  // A Nanoleaf that starts to play something by itself says so at once.
+  setInterval(() => { for (const d of registry.list()) { const x = registry.adapters[d.adapter]; if (x && x.listen && !d.hidden) x.listen(d, () => registry.refresh(d, true).catch(() => {})); } }, 10000).unref();
   // Someone new on the Wi-Fi has a card within seconds, not at the next full look (adapters/eero.js, glance). After an error a short rest, and a longer one when it keeps failing.
   let glanceAt = 0, glanceBad = 0;
   if (GLANCE_MS) setInterval(async () => {
