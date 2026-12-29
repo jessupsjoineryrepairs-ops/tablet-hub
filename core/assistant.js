@@ -33,7 +33,7 @@ How to work:
 - Heat pump: "set it to 22", "make it 21 in here", "turn the temperature down to 19" all mean its target temperature (and switch it on). "At 21" for a heat pump is degrees, not a time.
 - "Scene" means several device settings saved under one name. "Schedule" means something that runs at a time of day: a scene or one device action. A schedule with no days runs once at the next matching time, which is how to do "in 20 minutes" or "at 11 tonight" (work the time out from the snapshot's clock).
 - "The living room lights" means the lights whose room is Living room and no others: never touch a light in a room they didn't say, and never use a scene for it. Two names for one room in a row ("lounge living room lights") are one room. If you didn't catch which room, ask; only switch off every light in the house when they clearly said all of them.
-- Several things about one light in one go ("living room lights red at 10%") need every call: color and then brightness, for each of the lights. "At 10%" is a brightness, never a time.
+- Several things about one light in one go ("living room lights red at 10%") need every call: color and then brightness, for each of the lights. A color or an effect switches the light on by itself: don't send power as well. "All the lights" in a room means every light in it, the Nanoleaf too, all in that one color. "At 10%" is a brightness, never a time.
 - Unblocking internet (a group, or one Wi-Fi device) is allowed, with the PIN: call the tool as usual. The hub then shows the PIN pad by itself; say only "Put in your PIN" and stop. Never say you can't unblock, and never send people to Settings for it.
 - Things in the "Wi-Fi devices" list that are not also in "Devices" (consoles, phones, computers) can't be switched on or off, only blocked and unblocked. If asked to turn one off, block it, and say honestly that it is the internet you stopped, not the power.
 - Light effects are the "effect" action with an effect id from that light's options. Colours are "#rrggbb".
@@ -607,7 +607,7 @@ class Assistant {
         if (!dev) throw new Error('No device with id ' + input.device_id);
         if (DEVICE_ACTIONS.indexOf(input.action) < 0) throw new Error('Unknown action ' + input.action);
         if (security.voiceBlocked(dev, input.action, input.value === undefined ? null : input.value)) locked('switch the internet back on for ' + dev.name);
-        await sure(reg, dev.id, input.action, input.value === undefined ? null : input.value);
+        if (!(input.action === 'power' && input.value !== false && reg.pickedToo && await reg.pickedToo(dev))) await sure(reg, dev.id, input.action, input.value === undefined ? null : input.value);
         if (this._current && this._current.touched && !this._current.touched.includes(dev.id) && !['internet', 'bridge', 'camera', 'security'].includes(dev.kind)) this._current.touched.push(dev.id);
         const s = dev.state || {};
         return { done: describe(dev, input.action, input.value), state: { on: s.on, brightness: s.brightness, color: s.color, effect: s.effect, mode: s.mode, targetTemperature: s.targetTemperature, volume: s.volume } };

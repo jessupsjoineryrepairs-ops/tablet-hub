@@ -383,6 +383,7 @@ class Registry extends EventEmitter {
     } else {
       const adapter = this.adapters[dev.adapter];
       if (!adapter || !adapter.action) throw new Error('This device can only be viewed');
+      if (action === 'color' || action === 'effect') dev._picked = Date.now();
       // Adapters only need to understand "power"; turn a toggle into on/off here.
       if (action === 'toggle') { action = 'power'; value = !dev.state.on; }
       // Christmas looks only in December, or when somebody picks one (core/season.js).
@@ -484,6 +485,11 @@ class Registry extends EventEmitter {
     }, 2500);
     if (dev._wantT.unref) dev._wantT.unref();
   }
+
+  // "All the lights on, white": the colour switches it on by itself. Switched on as well, it would first (or last!) show what it played before.
+  colourTurnsOn(dev) { return !!(dev && (this.adapters[dev.adapter] || {}).colourTurnsOn); }
+  // Was a colour or an effect asked for along with "on"? They can come in any order, so wait for a moment.
+  async pickedToo(dev) { if (!this.colourTurnsOn(dev)) return false; await new Promise((r) => setTimeout(r, 40)); return Date.now() - (dev._picked || 0) < 3000; }
 
   // A quick command with no state refresh afterwards (used by effects that change colour every second).
   async send(id, action, value) {

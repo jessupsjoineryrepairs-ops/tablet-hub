@@ -1,7 +1,7 @@
 'use strict';
 // The colours a light is showing while it plays an effect, for the room photo (public/app.js): a list of hex colours, or null when
 // they can't be known (the photo then uses the colours that light had when the photo was taken).
-const { hsvToRgb, rgbToHex } = require('./color');
+const { hsvToRgb, rgbToHex, hexToRgb, rgbToHsv } = require('./color');
 const tapo = require('../adapters/tapo-effects'), official = require('../adapters/tapo-official'), myfx = require('./myfx');
 
 const HUB = { // core/fx.js
@@ -69,4 +69,11 @@ function hue(hex) {
   return ((top === r ? (g - b) / d : top === g ? 2 + (b - r) / d : 4 + (r - g) / d) * 60 + 360) % 360;
 }
 const colourName = (hex) => { const h = hue(hex); return h == null ? '' : [[14, 'Red'], [42, 'Orange'], [70, 'Yellow'], [165, 'Green'], [200, 'Light blue'], [255, 'Blue'], [290, 'Purple'], [340, 'Pink'], [361, 'Red']].find((x) => h < x[0])[1]; };
-module.exports = { hue, colourName, HUB, of, ofAnim, white, ofTapo, ofNanoleaf, ofTree };
+// The other way round: a colour that is meant as white, as so many kelvin; null for a real colour. Lights have proper white for that: mixed from red, green and blue it isn't.
+function kelvin(hex) {
+  const c = hexToRgb(hex), x = rgbToHsv(c.r, c.g, c.b); if (x.v < 0.85) return null;
+  if (x.s < 0.03) return 5000;
+  if (x.h >= 20 && x.h <= 52 && x.s <= 0.45) return Math.round((5000 - Math.min(1, x.s / 0.36) * 2300) / 50) * 50;
+  return x.h >= 195 && x.h <= 245 && x.s <= 0.12 ? 6500 : null;
+}
+module.exports = { kelvin, hue, colourName, HUB, of, ofAnim, white, ofTapo, ofNanoleaf, ofTree };

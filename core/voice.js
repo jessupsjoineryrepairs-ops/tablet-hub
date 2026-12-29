@@ -643,7 +643,7 @@ class Voice extends EventEmitter {
       return [{ deviceId: x.id, action: 'climate', value: c }];
     }
     return [].concat(...x.targets.map((id) => {
-      const d = this._dev(id), st = d.state || {}, lit = has(d, 'onoff') && /^(colour|brightness)$/.test(x.intent) ? [{ deviceId: id, action: 'power', value: true }] : [];
+      const d = this._dev(id), st = d.state || {}, lit = has(d, 'onoff') && /^(colour|brightness)$/.test(x.intent) && !(x.intent === 'colour' && this.registry.colourTurnsOn && this.registry.colourTurnsOn(d)) ? [{ deviceId: id, action: 'power', value: true }] : [];
       if (x.intent === 'power' || x.intent === 'internet') return [{ deviceId: id, action: !has(d, 'onoff') && has(d, 'playpause') ? (x.on ? 'play' : 'pause') : 'power', value: !!x.on }];
       if (x.intent === 'volume') return has(d, 'volume') ? [{ deviceId: id, action: 'volume', value: clamp(Math.round(x.value != null ? x.value : (Number(st.volume) || 30) + x.delta), 0, 100) }] : [];
       const level = x.value != null ? x.value : x.delta != null ? (Number(st.brightness) || 50) + x.delta : null;
@@ -770,7 +770,7 @@ class Voice extends EventEmitter {
         const steps = [];
         for (const id of it.targets) {
           const d = this._dev(id);
-          if (d.state.on === false && has(d, 'onoff')) steps.push({ id, action: 'power', value: true });
+          if (d.state.on === false && has(d, 'onoff') && !(this.registry.colourTurnsOn && this.registry.colourTurnsOn(d))) steps.push({ id, action: 'power', value: true });
           steps.push({ id, action: 'color', value: it.color });
           if (it.value && has(d, 'brightness')) steps.push({ id, action: 'brightness', value: clamp(Math.round(it.value), 1, 100) });
         }

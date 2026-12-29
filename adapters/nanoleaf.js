@@ -375,6 +375,7 @@ module.exports = {
       throw e;
     }
   },
+  colourTurnsOn: true, // a colour switches it on by itself
   refreshWhileUnpaired: false,
   tellsLook: 'not the hub: the Nanoleaf app, or the buttons or a touch on the panels', // who it was when it plays something that wasn't asked for here (core/registry.js)
   // The hub's own designs that are kept on it and aren't wanted there any more: taken off, so its own buttons, a touch on the panels or a schedule in its app
@@ -414,6 +415,7 @@ module.exports = {
     if (action === 'color' || (action === 'power' && !value)) stream.stop(dev);
     if (action === 'power') {
       await put(dev, '/state', { on: { value: !!value } });
+      if (value && gone()) return { skipRefresh: true }; // a colour was asked for in the meantime ("on, and white"): nothing of before over that
       const last = dev.config.lastEffect;
       if (value && dev.config.shown) { // it has no name for that one: put on again
         const name = dev.config.shown.name;
@@ -428,8 +430,18 @@ module.exports = {
     if (action === 'brightness') return put(dev, '/state', { on: { value: true }, brightness: { value: clamp(value, 1, 100) | 0, duration: 1 } });
     if (action === 'color') {
       const c = hexToRgb(value), hsv = rgbToHsv(c.r, c.g, c.b);
-      dev.config.shown = null; dev._film = null;
-      return put(dev, '/state', { on: { value: true }, hue: { value: Math.round(hsv.h) }, sat: { value: Math.round(hsv.s * 100) } });
+      dev.config.shown = null; dev._film = null; dev.config.lastEffect = null;
+      const k = require('../core/palette').kelvin(value), hs = { on: { value: true }, hue: { value: Math.round(hsv.h) % 360 }, sat: { value: Math.round(hsv.s * 100) } };
+      const go = () => (k ? put(dev, '/state', { on: { value: true }, ct: { value: k } }).catch(() => put(dev, '/state', hs)) : put(dev, '/state', hs));
+      await go();
+      // Asked for white, it went blue (29 December 2026): an effect that was still on its way got there last. So look whether it is a plain colour now.
+      dev._look = setTimeout(async () => {
+        for (let n = 0; n < 2; n++) {
+          const i = await net.getJson(url(dev)).catch(() => null), as = i && selected(i); if (gone() || !as || as === '*Solid*' || !(i.state.on || {}).value) return;
+          console.warn('[nanoleaf] ' + dev.name + ' plays ' + as + ' over the colour: asked again'); dev.config.shown = null; dev.config.lastEffect = null; await go().catch(() => {}); await wait(SETTLE); if (gone()) return;
+        }
+      }, SETTLE); if (dev._look.unref) dev._look.unref();
+      return;
     }
     if (action === 'tempo') return retime(dev, String(value.effect), value.was, gone);
     if (action === 'effect') {

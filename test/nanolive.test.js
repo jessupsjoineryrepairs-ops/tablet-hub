@@ -15,7 +15,7 @@ async function nano(ip, o) {
   const web = http.createServer((q, r) => { let b = ''; q.on('data', (c) => (b += c)); q.on('end', () => { if (/"select"/.test(b)) st.came = true; }); q.on('end', () => setTimeout(() => {
     const j = b ? JSON.parse(b) : null, say = (s, x) => { r.writeHead(s); r.end(x ? JSON.stringify(x) : ''); }, w = j && j.write;
     if (q.method === 'GET') return say(200, { name: 'N', model: o.model || 'NL42', firmwareVersion: '9', state: { on: { value: st.on }, brightness: { value: 50 }, colorMode: st.effect ? 'effect' : 'hs', hue: { value: 0 }, sat: { value: 100 } }, effects: { select: st.effect || '*Solid*', effectsList: st.own.concat(Object.keys(st.hub)) }, panelLayout: { layout: { positionData: PANELS }, globalOrientation: { value: 0 } } });
-    if (/\/state$/.test(q.url)) { if (j.on) st.on = j.on.value; if (j.hue) st.effect = null; st.log.push('state'); return say(204); }
+    if (/\/state$/.test(q.url)) { if (j.on) st.on = j.on.value; if (j.hue || j.ct) st.effect = null; if (j.ct) st.ct = j.ct.value; st.log.push('state'); return say(204); }
     if (!w) { st.log.push('select ' + j.select); if (!st.own.includes(j.select) && !st.hub[j.select]) return say(404); st.effect = j.select; st.selected = Date.now(); return say(204); }
     if (/^request/.test(w.command)) return say(200, { animations: [], palette: [] });
     st.log.push(w.command + ' ' + (w.command === 'delete' ? w.animName : w.animType));
@@ -119,4 +119,21 @@ test('an effect built here is never saved on it by a name; when it can\'t be han
 test('a round that begins at another step is the same round', () => {
   const f = [[[255, 0, 0], 4], [[0, 255, 0], 1], [[0, 0, 255], 7]];
   for (let from = 0; from < 30; from++) { const g = D.since(f, from); assert.strictEqual(g.reduce((n, x) => n + x[1], 0), 12); for (let t = 0; t < 12; t++) assert.ok(near(D.colourAt(g, t), D.colourAt(f, (t + from) % 12), 1), from + '/' + t); }
+});
+
+// "I just asked Nova to turn all of the living room lights on white 100%. And they sort of flashed like a different color, and then the nanoleaf shapes turned on blue."
+test('on and white asked for together: white it is, whatever comes first, and also when an old effect still gets through', async () => {
+  const st = await nano('127.0.0.41', { on: false, slow: 30, own: ['Forest', 'Blue'] }), acts = (l) => Promise.all(l.map(([a, v]) => A.action(st.dev, a, v)));
+  for (const order of [[['power', true], ['color', '#ffffff'], ['brightness', 100]], [['color', '#ffffff'], ['power', true], ['brightness', 100]]]) {
+    st.on = false; st.effect = 'Blue'; st.ct = null; st.dev.config.lastEffect = 'Blue'; st.dev.state = { on: false }; await acts(order); await sleep(400);
+    assert.deepStrictEqual([st.on, st.effect, st.ct], [true, null, 5000], order[0][0] + ' first');
+  }
+  await A.action(st.dev, 'color', '#0000ff'); st.effect = 'Blue'; assert.ok(await until(() => st.effect === null), 'asked again');
+  await A.action(st.dev, 'color', '#ffffff'); await A.action(st.dev, 'effect', 'Forest'); await sleep(300); assert.strictEqual(st.effect, 'Forest', 'picked since: left alone');
+});
+
+test('the hub leaves "on" out when a colour comes with it', async () => {
+  const R = require('../core/registry'), reg = Object.create((R.Registry || R).prototype); reg.adapters = { nanoleaf: A, hue: {} };
+  const d = { adapter: 'nanoleaf' }; assert.strictEqual(await reg.pickedToo(d), false); setTimeout(() => (d._picked = Date.now()), 10); assert.strictEqual(await reg.pickedToo(d), true);
+  assert.strictEqual(await reg.pickedToo({ adapter: 'hue', _picked: Date.now() }), false, 'one that needs the switch as well');
 });

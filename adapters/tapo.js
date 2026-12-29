@@ -156,6 +156,7 @@ function applyInfo(dev, i) {
   dev.caps = caps;
   dev.kind = caps.length > 1 || /BULB|LIGHT/.test(dev.info.type || '') ? 'light' : 'plug';
   if (i.nickname) dev.defaultName = b64(i.nickname);
+  const ct = i.color_temp_range; if (Array.isArray(ct) && ct[1] > ct[0]) dev.info.whites = [ct[0], ct[1]]; // it has proper white light, from warm to cool
   dev.info = Object.assign({}, dev.info, { model: i.model || dev.info.model, firmware: i.fw_ver });
 }
 
@@ -199,6 +200,7 @@ async function ownTimes(dev) {
 
 module.exports = {
   name: 'tapo',
+  colourTurnsOn: true, // a colour switches it on by itself
   // It showed something else, and the hub had nothing to do with it (core/registry.js).
   outside(dev, now) {
     const d = now || new Date(), m = d.getHours() * 60 + d.getMinutes(), mine = ((dev.info || {}).own || []).find((x) => { const a = Number(x.at.slice(0, 2)) * 60 + Number(x.at.slice(3)); return !x.sun && (m - a + 1440) % 1440 <= 3; });
@@ -333,8 +335,10 @@ module.exports = {
     // A plain colour on a strip must switch its effect off first, or the effect keeps running over it.
     // Also when the hub doesn't know of one: a colour under a running effect doesn't show.
     if ((action === 'color' || action === 'paint') && dev.info.strip && (dev.state.effect || !dev._plain)) {
-      // It wants the whole effect described, with enable 0: a short "off" is refused.
-      await smart(dev, 'set_lighting_effect', Object.assign(official.payload(dev._fxKey || 'aurora', 100), { enable: 0 })).catch((e) => { if (!e.refused) throw e; console.warn('[tapo] ' + dev.name + ' would not stop its effect: ' + e.message); });
+      // It wants the whole effect described, with enable 0: a short "off" is refused. Described in the colour that is coming, so no other one flashes by.
+      const c = hexToRgb(action === 'paint' ? value.color : value), x = rgbToHsv(c.r, c.g, c.b), off = Object.assign(official.payload(dev._fxKey || 'aurora', 100), { enable: 0 }), to = [Math.round(x.h) % 360, Math.round(x.s * 100), 100], same = Object.assign({}, off);
+      for (const k of ['display_colors', 'sequence', 'init_states', 'backgrounds']) if (Array.isArray(off[k])) same[k] = off[k].map(() => to);
+      await smart(dev, 'set_lighting_effect', same).catch((e) => { if (!e.refused) throw e; return smart(dev, 'set_lighting_effect', off); }).catch((e) => { if (!e.refused) throw e; console.warn('[tapo] ' + dev.name + ' would not stop its effect: ' + e.message); });
       dev.state.effect = null; dev._fxKey = null; dev._plain = true; dev.config.ran = null;
     }
     // A colour of an effect the hub plays, with a brightness that is part of how bright the light is set.
@@ -359,9 +363,12 @@ module.exports = {
     else if (action === 'color') {
       const c = hexToRgb(value), hsv = rgbToHsv(c.r, c.g, c.b);
       params = { device_on: true, hue: Math.round(hsv.h), saturation: Math.max(1, Math.round(hsv.s * 100)), color_temp: 0 };
+      const k = dev.info.whites && require('../core/palette').kelvin(value); if (k) params = { device_on: true, color_temp: clamp(k, dev.info.whites[0], dev.info.whites[1]) };
       if (own != null) params.brightness = own;
     } else throw new Error('Unknown action ' + action);
-    await smart(dev, 'set_device_info', params);
+    await smart(dev, 'set_device_info', params).catch((e) => { // its white refused: mixed, then
+      if (!e.refused || !params.color_temp) throw e; delete params.color_temp; return smart(dev, 'set_device_info', Object.assign(params, { hue: 0, saturation: 1, color_temp: 0 }));
+    });
     if (action !== 'power' || value) tidy(); else dev._painting = false; // off: put right when it's switched on again
   },
 
