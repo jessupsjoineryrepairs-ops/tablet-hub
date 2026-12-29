@@ -40,7 +40,7 @@ You are in a live voice conversation, speaking out loud. These rules replace the
 - If a tool result says it is still being done, say so as it is ("Turning it on now"). Should the hub tell you afterwards that it failed, tell them.
 - Some actions need the person's yes first. If a tool result says it needs confirmation, ask that question out loud, and only when they say yes call the same tool again with the same arguments.
 - When they say thanks, goodbye or that's all, say a very short goodbye and call end_conversation.
-- If you only hear noise or an unfinished word, stay quiet.
+- If you only hear noise, silence or an unfinished word, stay quiet. Never say that you heard nothing, or that no speech was detected.
 - Never say that you are here, ready, listening, waiting or standing by, and never fill a silence. If nothing was asked, say nothing. If another voice assistant, or your own voice, is what you hear, say nothing and call end_conversation.`;
 
 const DEFAULT_MODELS = ['gemini-4-live', 'gemini-3.8-live'];
@@ -115,11 +115,15 @@ function introducing(says, heard) { const t = String(says || '').replace(/\u2019
 
 // "Standing by for your instructions", "I'm right here whenever you're ready": nobody asked for anything. It comes from noise, her own voice, or another assistant that is on in the room.
 const IDLE = /\bstand(?:ing)? by\b|\b(?:i'?m|i am|i'?ll be|i will be|still) (?:(?:still|right|always|all|just) )*(?:here|ready|listening|present|waiting|all ears)\b(?! (?:to|for) (?!you\b|your\b))|\bwhen(?:ever)? you(?:'?re| are) ready\b|\bready when(?:ever)?\b|^\W*(?:and )?(?:just )?let me know when(?:ever)? you\b|\bcontinue to be present\b|\bon the same page\b|\bi am indeed\b/i;
+// Nothing was heard, and she says so, or asks for it again: with nobody talking to her that is only noise in the room.
+const PARDON = /^\W*(?:(?:i'?m )?(?:so )?sorry\W+)?(?:(?:but )?i (?:didn'?t|did not|couldn'?t|could not|can'?t) (?:quite )?(?:hear|catch|get|understand|make out) (?:that|you|anything|any(?: \w+)? (?:speech|words?))(?: out)?|(?:could you |can you |please )?(?:say|repeat) that(?: again)?|nobody (?:spoke|said anything))(?:\W+(?:(?:could|can) you |please )*(?:say|repeat) (?:that|it)(?: again)?)?(?: please)?\W*$/i;
+const nobodySpoke = (says, heard, asked) => G.noSpeech(says) || (!asked && !heard.trim() && PARDON.test(String(says).replace(/\u2019/g, "'")));
 function idling(says, heard) {
+  if (G.noSpeech(says)) return true;
   const t = String(says || '').replace(/\u2019/g, "'"), l = t.split(/[.!?\u2026]+/).map((x) => x.trim()).filter(Boolean); // all of it, but for an "okay" or "great"
   return t.length < 160 && l.some((x) => IDLE.test(x)) && l.every((x) => IDLE.test(x) || x.split(/\s+/).length < 3) && !GREETED.test(afterName(heard) || (onlyName(heard) ? '' : heard));
 }
-const mayIdle = (says) => !/^\W*[a-z']{2,}\W/i.test(says) || /^\W*(?:i|i'?m|i'?ll|still|standing|continue|just|let|ready|when|whenever|glad|here|right|so|and|ok(?:ay)?|great|good|perfect|sure|yes|yep|listening|waiting|al(?:l|right|ways)|of|no|not|take|got)\b/i.test(String(says).replace(/\u2019/g, "'"));
+const mayIdle = (says) => !/^\W*[a-z']{2,}\W/i.test(says) || /^\W*(?:i|i'?m|i'?ll|still|standing|continue|just|let|ready|when|whenever|glad|here|right|so|and|ok(?:ay)?|great|good|perfect|sure|yes|yep|listening|waiting|al(?:l|right|ways)|of|no|not|take|got|sorry|there|nobody|silence|inaudible|please|could|can)\b/i.test(String(says).replace(/\u2019/g, "'"));
 // What came in is what she just said herself: the speaker, heard by the microphone.
 function echoOf(heard, said) {
   const h = plain(heard), left = plain(said); if (h.length < 4) return false;
@@ -195,7 +199,7 @@ async function handle(client, assistant, voice) {
     if (mute) return open();
     const own = !tooled && echoOf(heard, last);
     if (opened && !held && !tooled && (own || idling(said, heard) || (!talk.trim() && introducing(said, heard)))) { passed = true; if (++idles > 1 || !own) endAfterTurn = true; log(own ? 'that was her own voice' : 'nobody asked for anything: this sentence and no more'); return; }
-    if (own || (!tooled && idling(said, heard))) { mute = true; first = []; drop(); clearTimeout(firstTimer); log(own ? 'kept quiet: that was her own voice' : 'kept quiet: nobody asked for anything'); if (++idles > 1) endAfterTurn = true; return; }
+    if (own || (!tooled && (idling(said, heard) || nobodySpoke(said, heard, asked)))) { mute = true; first = []; drop(); clearTimeout(firstTimer); log(own ? 'kept quiet: that was her own voice' : 'kept quiet: nobody asked for anything'); if (++idles > 1) endAfterTurn = true; return; }
     if (talk.trim()) { if (said.length > 30 || !mayIdle(said)) open(); return; }
     if (introducing(said, heard)) { mute = true; first = []; drop(); clearTimeout(firstTimer); log('kept quiet: nobody asked who she is'); } else if (said.length > 30 || !(mayIntroduce(said) || mayIdle(said))) open();
   };
@@ -487,7 +491,8 @@ async function handle(client, assistant, voice) {
       for (const p of parts) {
         if (p.inlineData && p.inlineData.data) speakFirst(() => { if (client.readyState === 1) client.send(Buffer.from(p.inlineData.data, 'base64'), { binary: true }); });
       }
-      if (sc.inputTranscription && sc.inputTranscription.text) { heard += sc.inputTranscription.text; heardAt = Date.now(); send({ type: 'heard', text: heard.trim() }); if (held && !onlyName(heard)) release(); }
+      if (sc.inputTranscription && sc.inputTranscription.text) { heard += sc.inputTranscription.text; if (G.noSpeech(heard)) heard = ''; }
+      if (sc.inputTranscription && sc.inputTranscription.text && heard) { heardAt = Date.now(); send({ type: 'heard', text: heard.trim() }); if (held && !onlyName(heard)) release(); }
       if (sc.outputTranscription && sc.outputTranscription.text) { said += sc.outputTranscription.text; checkIntro(); speakFirst(() => send({ type: 'said', text: sc.outputTranscription.text })); }
       if (sc.turnComplete) tooled = passed = false;
       if (sc.turnComplete && mute) { mute = false; opened = false; firstTimer = null; first = []; drop(); heard = said = ''; }
@@ -592,4 +597,4 @@ async function sayAloud(key, text, voiceNamed, ms) {
   });
 }
 
-module.exports = { busy, idling, echoOf, onlyName, mayIntroduce, sayAloud, sameWords, problem: () => lastProblem, attach, liveModels, rankModels };
+module.exports = { busy, idling, nobodySpoke, echoOf, onlyName, mayIntroduce, sayAloud, sameWords, problem: () => lastProblem, attach, liveModels, rankModels };

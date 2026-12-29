@@ -121,7 +121,7 @@
       q.asked = true;
       if (cb.onMaybe) cb.onMaybe(true); // unseen: the line to Gemini is opened meanwhile
       confirmWake(function answer(ok, ct) {
-        if (q.woke) { if (!ok && justTalk(ct)) takeBack(ct); else if (!ok && ct && cb.onDoubt) { note('the cloud heard "' + ct + '"'); cb.onDoubt(ct); } return; }
+        if (q.woke) { if (!ok && justTalk(ct)) takeBack(ct); else if (!ok && ct !== null && cb.onDoubt) { note('the cloud heard ' + (ct ? '"' + ct + '"' : 'nothing')); cb.onDoubt(ct); } return; }
         if (!ear || ear.ask !== q) return;
         if (ok && (q.top >= line.maybe || afterWake(ct) !== null)) return yes('Her own ear was half sure (' + q.top.toFixed(1) + '), the cloud heard "' + ct + '"');
         // She was so quick that those seconds may have stopped just short of the end of her name: once more, with what came after.

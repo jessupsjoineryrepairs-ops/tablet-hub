@@ -214,4 +214,9 @@ async function tts(key, model, text, voice) {
   return wav(soften(pcm, rate), rate);
 }
 
-module.exports = { tts, wav, soften, GeminiError, declarations, coerceInput, contents, parseResponse, errorText, post, listModels, bestModel, thinking, FALLBACK_MODEL, USUAL_MODELS };
+// Asked to write down or answer a recording in which nobody spoke, Gemini may say just that: "No speech detected." Those are not words anybody said, and not
+// something to say out loud (29 December 2026: a false alarm, and then she said it).
+const NO_SPEECH = /^\W*(?:(?:i'?m )?sorry\W+)?(?:(?:there (?:is|was|were|'s)|i (?:hear|heard|detect|detected)) )?(?:(?:no|any) (?:(?:clear|clearly|audible|discernible|intelligible|recogni[sz]able|spoken|human|actual) )*(?:speech|words?|voices?|audio|sound|talking)(?: (?:is|was|were|has been|have been|could be))?(?: (?:detected|heard|found|recogni[sz]ed|spoken|present|recorded))?(?: (?:in|on|from) (?:the|this) (?:audio|recording|clip))?|silence(?: detected)?|(?:background )?noise(?: only)?|inaudible|unintelligible)\W*$/i;
+const noSpeech = (t) => NO_SPEECH.test(String(t || '').replace(/\u2019/g, "'"));
+
+module.exports = { noSpeech, tts, wav, soften, GeminiError, declarations, coerceInput, contents, parseResponse, errorText, post, listModels, bestModel, thinking, FALLBACK_MODEL, USUAL_MODELS };

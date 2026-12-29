@@ -527,7 +527,7 @@ test('woken by mistake, she does not introduce herself; asked who she is, she do
   require('../core/novalive').attach(srv, { _tools: () => [], snapshot: () => 'SNAP', _needsConfirm: () => null, _runTool: async () => ({}) }, null);
   await new Promise((r) => srv.listen(0, r));
   const intro = 'I\u2019m your smart hub, how can I help you today?';
-  for (const [t, sounds, cut] of [[{ heard: 'and then we went to town', says: intro }, 0, false], [{ heard: '', says: intro }, 0, false], [{ heard: 'Hey Nova', says: intro }, 0, false], [{ heard: 'over there', says: intro, late: 700 }, 0, false], [{ heard: 'over there', says: intro, late: 1200 }, 2, false], // (known too late: she finishes her sentence)
+  for (const [t, sounds, cut] of [[{ heard: 'and then we went to town', says: intro }, 0, false], [{ heard: '', says: intro }, 0, false], [{ heard: '', says: 'No speech detected.' }, 0, false], [{ heard: '<noise>', says: 'No speech detected.' }, 0, false], [{ heard: '', says: 'Sorry, I didn\u2019t catch that.' }, 0, false], [{ heard: 'Hey Nova', says: intro }, 0, false], [{ heard: 'over there', says: intro, late: 700 }, 0, false], [{ heard: 'over there', says: intro, late: 1200 }, 2, false], // (known too late: she finishes her sentence)
    
     [{ heard: 'Hey Nova, who are you?', says: intro }, 2, false], [{ heard: 'Hey Nova, good morning', says: intro }, 2, false], [{ heard: 'Hey Nova, how warm is it?', says: 'It is 21 degrees.' }, 2, false]]) {
     turn = t; let n = 0, stopped = false;
@@ -543,6 +543,9 @@ test('she never talks to fill a silence, to herself or to another assistant, and
   for (const t of ['So I\u2019m listening.', 'I am right here whenever you\u2019re ready.', 'Continue to be present.', 'Standing by for your instructions.', 'I am indeed. Glad we\u2019re on the same page.', 'Glad we\u2019re on the same page.', 'Just let me know when you\u2019re ready. And I\u2019ll be here waiting.', 'Still right here, ready.', 'And ready when you are.']) assert.ok(N.idling(t, 'hm'), t);
   for (const t of ['I\u2019ll remind you when you\u2019re home.', 'I\u2019m here. The lounge lights are off.', 'Do you want me to unlock the door? Just say yes.', 'I\u2019m still waiting for the washing machine to finish.', 'Your timer is ready.', 'Dinner is ready at six.', 'Done, lounge lights are off.', 'Okay.', 'The TV is on standby.']) assert.ok(!N.idling(t, 'hm'), t);
   assert.ok(!N.idling('Yes, I\u2019m here.', 'Hey Nova, are you there?'));
+  for (const t of ['No speech detected.', 'No speech was detected in the audio.', 'There was no clear speech.', 'no speech', 'Silence.', 'I\u2019m sorry, no audio detected.']) assert.ok(N.idling(t, '') && N.nobodySpoke(t, 'hm', true), t);
+  for (const t of ['Sorry, say that again?', 'Sorry, I didn\u2019t catch that. Could you say that again?', 'I didn\u2019t hear anything.']) assert.deepStrictEqual([N.nobodySpoke(t, '', false), N.nobodySpoke(t, 'mumble mumble', false), N.nobodySpoke(t, '', true)], [true, false, false], t);
+  for (const t of ['No sound from the TV? Try the volume.', 'No, the lights are off.', 'There is no rain today.', 'No words can describe it.', 'Nothing is on.', 'Sorry, I can\u2019t find that song.']) assert.ok(!N.nobodySpoke(t, '', false), t);
   assert.ok(N.echoOf('the lounge lights are off now', 'Done, the lounge lights are off now.') && !N.echoOf('turn the kitchen lights on', 'Done, the lounge lights are off now.') && !N.echoOf('yes', 'Yes or no?'));
   require('../core/store').load().assistant = { geminiKey: 'K', liveModel: 'gemini-idle-live' };
   const g = new WebSocket.Server({ port: 0 }), wait = (ms) => new Promise((r) => setTimeout(r, ms)); let turns = [];
@@ -582,6 +585,8 @@ test('woken by mistake: silently gone if nobody called her, and never cut off in
   const start = () => { const h = wall(0.05), o = { h, ended: null, say: (m) => h.ws.onmessage && h.ws.onmessage({ data: m.byteLength ? m : JSON.stringify(m) }) }; h.live.begin({ onEnd: (w) => { o.ended = w; } }); h.ws.readyState = 1; h.ws.onopen(); o.say({ type: 'ready', model: 'm' }); return o; }, voice = new Int16Array(24000).buffer;
   let o = start(); o.h.live.doubt('and then he said'); o.say({ type: 'heard', text: 'and then he said it was fine' }); o.say(voice); assert.match(o.ended, /not meant/); assert.ok(!o.h.live.playing(), 'not a word');
   for (const t of ['Hey Noah, what is the time', 'hey nova what is the time']) { o = start(); o.h.live.doubt('over there'); o.say({ type: 'heard', text: t }); o.say(voice); assert.strictEqual(o.ended, null, t); assert.ok(o.h.live.playing()); }
+  o = start(); o.h.live.doubt(''); o.say(voice); assert.match(o.ended, /not meant/, 'nobody said a word'); assert.ok(!o.h.live.playing());
+  o = start(); o.h.live.doubt(''); for (let i = 0; i < 5; i++) o.h.block(0.2); o.say(voice); assert.strictEqual(o.ended, null, 'somebody has talked since'); o = start(); o.h.live.doubt(''); o.say({ type: 'heard', text: 'what is the time' }); o.say(voice); assert.strictEqual(o.ended, null);
   o = start(); o.h.live.doubt('over there'); o.say({ type: 'done', text: 'Lights off' }); o.say({ type: 'heard', text: 'lights off' }); o.say(voice); assert.strictEqual(o.ended, null, 'she did something: she says so');
   o = start(); o.say(voice); o.h.live.doubt('over there'); o.say({ type: 'heard', text: 'over there' }); o.say(voice); assert.strictEqual(o.ended, null, 'talking already');
   o = start(); o.h.live.leave(); assert.strictEqual(o.ended, 'stopped', 'nothing said yet: gone at once');
