@@ -26,12 +26,13 @@ function tile(tx, ty, x0, y0, k, at) { const c = []; for (let j = 0; j < 256; j+
 // A band of rain with ragged edges and heavier middles, its middle at (x, y) at T0, moving vx, vy km an hour.
 const shower = (x, y, vx, vy, wide, long) => (e, s, m) => { const dx = e - x - vx * m / 60, dy = s - y - vy * m / 60, a = Math.hypot(dx / wide, dy / long) + 0.18 * Math.sin(dx / 5) * Math.cos(dy / 7); return a > 1 ? -1 : a > 0.7 ? 0x0099cc : a > 0.35 ? 0x005588 : 0xffee00; };
 let R, said;
+const watch = (...a) => { delete require('../core/store').load().rainMind; return new R.RainWatch(...a); }; // as on a hub that starts for the first time
 test.before(async () => { await new Promise((ok) => srv.listen(0, '127.0.0.1', ok)); process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-rain-')); process.env.HUB_RADAR = 'http://127.0.0.1:' + srv.address().port; R = require('../core/radar'); const calm = R.RainWatch.prototype.calm; R.RainWatch.prototype.calm = function () { this.most = 1e9; return calm.call(this); }; });
 test.after(() => srv.close());
 const back = (now) => Array.from({ length: 13 }, (_, i) => now - 4 - (12 - i) * 10);
 // Runs the clock from picture to picture and says what it told at which minute.
 async function run(upTo, f) {
-  rain = f; n++; said = []; const w = new R.RainWatch(() => HOME); let now = 0; w.on('coming', (c) => said.push(Object.assign({ m: now }, c)));
+  rain = f; n++; said = []; const w = watch(() => HOME); let now = 0; w.on('coming', (c) => said.push(Object.assign({ m: now }, c)));
   for (now = 4; now <= upTo; now += 10) { frames = back(now); await w.check(T0 + now * 60000); } return w;
 }
 
@@ -57,23 +58,23 @@ test('rain that goes by, goes away or stands still says nothing', async () => {
 
 test('nothing while it\'s already raining at home, or with an old picture, or when it\'s switched off', async () => {
   const w = await run(30, (e, s, m) => { const a = shower(0, 0, 0, 0, 14, 14)(e, s, m); return a >= 0 ? a : shower(-70, 0, 40, 0, 20, 25)(e, s, m); }); assert.deepEqual(said, []); assert.equal(w.last.wet, true);
-  n++; rain = shower(-62, 12, 45, -9, 22, 26); frames = [-30, -20, -10, 0]; const o = new R.RainWatch(() => HOME); o.on('coming', () => assert.fail('told')); assert.equal(await o.check(T0 + 50 * 60000), null);
+  n++; rain = shower(-62, 12, 45, -9, 22, 26); frames = [-30, -20, -10, 0]; const o = watch(() => HOME); o.on('coming', () => assert.fail('told')); assert.equal(await o.check(T0 + 50 * 60000), null);
   const st = require('../core/store').load(); st.settings.rainWatch = false; asked = 0; assert.equal(await o.check(T0 + 60000), null); assert.equal(asked, 0); st.settings.rainWatch = true;
 });
 
 test('the card stays, and says what happens to the rain', async () => {
   const st = require('../core/store').load(); st.rainCard = null; const seen = [];
-  n++; rain = shower(-62, 12, 45, -9, 22, 26); const w = new R.RainWatch(() => HOME); w.on('card', (c) => seen.push(c.title));
+  n++; rain = shower(-62, 12, 45, -9, 22, 26); const w = watch(() => HOME); w.on('card', (c) => seen.push(c.title));
   for (let now = 4; now <= 180; now += 10) { frames = back(now); await w.check(T0 + now * 60000); }
   assert.equal(seen.filter((x) => x === 'It\'s raining').length, 1); assert.equal(seen[seen.length - 1], 'The rain has passed'); assert.equal(st.rainCard.was, 'over');
   // Heads here, then turns away.
-  st.rainCard = null; seen.length = 0; const to = shower(-62, 12, 45, -9, 22, 26), far = shower(-62, -90, 45, -20, 22, 26); const v = new R.RainWatch(() => HOME); v.on('card', (c) => seen.push(c.title));
+  st.rainCard = null; seen.length = 0; const to = shower(-62, 12, 45, -9, 22, 26), far = shower(-62, -90, 45, -20, 22, 26); const v = watch(() => HOME); v.on('card', (c) => seen.push(c.title));
   n++; rain = to; for (const now of [4, 14, 24]) { frames = back(now); await v.check(T0 + now * 60000); } assert.equal(st.rainCard.was, 'coming');
   n++; rain = far; for (const now of [84, 94, 104, 114]) { frames = back(now); await v.check(T0 + now * 60000); } assert.equal(st.rainCard.title, 'The rain missed us');
 });
 
 test('a picture that was seen isn\'t fetched again', async () => {
-  palette = true; n++; rain = shower(-62, 12, 45, -9, 22, 26); const w = new R.RainWatch(() => HOME); frames = [-30, -20, -10, 0]; asked = 0; await w.check(T0 + 60000); const first = asked; assert.ok(first <= 4 * 12, String(first)); await w.check(T0 + 5 * 60000); assert.equal(asked, first);
+  palette = true; n++; rain = shower(-62, 12, 45, -9, 22, 26); const w = watch(() => HOME); frames = [-30, -20, -10, 0]; asked = 0; await w.check(T0 + 60000); const first = asked; assert.ok(first <= 4 * 12, String(first)); await w.check(T0 + 5 * 60000); assert.equal(asked, first);
   frames = [-20, -10, 0, 10]; await w.check(T0 + 11 * 60000); assert.ok(asked > first && asked <= first + 12); palette = false;
 });
 
@@ -84,7 +85,7 @@ test('a radar that is new only once an hour: the repeats are left out, and it st
     assert.ok(here > 135 && here < 200, 'here after ' + here); assert.ok(s.mins >= 15, 'told ' + s.mins + ' minutes before'); assert.ok(Math.abs(w.view().move.x - 45) < 10, JSON.stringify(w.view().move));
     const m = await w.map(T0 + 240 * 60000); assert.deepEqual(m.frames.map((f) => (f.t - T0) / 60000 % 60), m.frames.map(() => m.frames[0] && (m.frames[0].t - T0) / 60000 % 60)); assert.ok(m.frames.length >= 2 && m.frames.length <= 4, String(m.frames.length));
     // Just started: when the oldest one really came nobody knows, so that isn't used.
-    const v = new R.RainWatch(() => HOME); frames = back(234); const q = await v.map(T0 + 234 * 60000); assert.deepEqual(q.frames.map((f) => f.path), m.frames.slice(-q.frames.length).map((f) => f.path)); assert.ok(q.frames.length >= 1 && !q.frames.some((f) => f.unsure));
+    const v = watch(() => HOME); frames = back(234); const q = await v.map(T0 + 234 * 60000); assert.deepEqual(q.frames.map((f) => f.path), m.frames.slice(-q.frames.length).map((f) => f.path)); assert.ok(q.frames.length >= 1 && !q.frames.some((f) => f.unsure));
   } finally { every = 10; }
 });
 
@@ -93,7 +94,7 @@ test('rain from every side is told some half an hour before', async () => {
   const st = require('../core/store').load();
   for (let i = 0; i < 8; i++) {
     const a = i * Math.PI / 4, f = shower(-70 * Math.cos(a), -70 * Math.sin(a), 48 * Math.cos(a), 48 * Math.sin(a), 24, 24), at = (m) => { let c = 0; for (let x = -4; x <= 4; x += 2) for (let y = -4; y <= 4; y += 2) if (f(x, y, m) >= 0) c++; return c >= 7; };
-    st.rainCard = null; n++; rain = f; said = []; const w = new R.RainWatch(() => HOME); let now = 0, here = 0; while (!at(here)) here++; w.on('coming', (c) => said.push(Object.assign({ m: now }, c)));
+    st.rainCard = null; n++; rain = f; said = []; const w = watch(() => HOME); let now = 0, here = 0; while (!at(here)) here++; w.on('coming', (c) => said.push(Object.assign({ m: now }, c)));
     for (now = 4; now <= here; now += 5) { frames = back(4 + Math.floor((now - 4) / 10) * 10); await w.check(T0 + now * 60000); }
     assert.equal(said.length, 1, 'side ' + i); assert.ok(here - said[0].m >= 20 && here - said[0].m <= 42, said[0].side + ': told ' + (here - said[0].m) + ' minutes before'); if (process.env.SHOW) console.log(said[0].side, here - said[0].m, said[0].text);
   }
@@ -110,8 +111,15 @@ test('spitting: a whole field of the faintest colour counts as light rain, a few
   const far = R.look(HOME, [{ t: T0, g: field(-90, true) }, { t: T0 + 3600000, g: field(-50, true) }], 0); assert.ok(!far.coming || !far.coming.light, JSON.stringify(far));
 });
 
+test('the card says spitting while it spits, and raining once it rains', () => {
+  const st = require('../core/store').load(), w = watch(() => HOME), say = (l) => { w.follow(l, Date.now(), false); return st.rainCard.title; }; st.rainCard = { id: Date.now(), title: 'Rain is coming', text: 'x', was: 'coming' };
+  assert.equal(say({ wet: true, spit: true }), 'It\'s spitting'); assert.equal(say({ wet: true }), 'It\'s raining'); assert.equal(say({ due: true }), 'It\'s spitting'); assert.equal(say({}), 'The rain has passed'); st.rainCard = null;
+  const g = new Uint8Array(R.N * R.N), h = new Uint8Array(R.N * R.N); for (let i = 0; i < g.length; i++) { const x = i % R.N, y = Math.floor(i / R.N); if (Math.hypot(x - 100, y - 100) < 30) g[i] = 8; if (Math.hypot(x - 96, y - 100) < 30) h[i] = 8; if (Math.hypot(x - 60, y - 60) < 14) h[i] = 25; if (Math.hypot(x - 64, y - 60) < 14) g[i] = 25; }
+  const l = R.look(HOME, [{ t: T0, g: h }, { t: T0 + 600000, g }], 0); assert.deepEqual([l.wet, l.spit], [true, true], JSON.stringify(l));
+});
+
 test('an hourly picture was taken on the hour, though it comes twenty minutes later', async () => {
-  every = 60; try { n++; rain = shower(-60, 0, 20, 0, 25, 40); const w = new R.RainWatch(() => HOME), shift = 20; const h = Date.UTC(2026, 11, 28, 1, 0); assert.equal(h, T0);
+  every = 60; try { n++; rain = shower(-60, 0, 20, 0, 25, 40); const w = watch(() => HOME), shift = 20; const h = Date.UTC(2026, 11, 28, 1, 0); assert.equal(h, T0);
     const f = { t: T0 + shift * 60000, till: T0 + 50 * 60000 }; assert.equal(w.taken(f), T0); assert.equal(w.taken({ t: f.t, till: f.t, hourly: true }), T0); assert.equal(w.taken({ t: f.t, till: f.t }), f.t); assert.equal(w.taken({ t: f.t, till: f.till, unsure: true }), f.t);
   } finally { every = 10; }
 });
@@ -119,7 +127,7 @@ test('an hourly picture was taken on the hour, though it comes twenty minutes la
 test('the gauges on the way are asked, and decide', async () => {
   every = 60; const st = require('../core/store').load(); try {
     for (const rate of [0, 2]) {
-      st.rainCard = null; n++; rain = shower(-150, 12, 45, -4, 25, 60); let put = 0; said = []; const w = new R.RainWatch(() => HOME, null, { look: async (l) => { put++; assert.ok(l.length); return l.map((t) => Object.assign({ rate }, t)); } }); let now = 0; w.on('coming', (c) => said.push(Object.assign({ m: now }, c)));
+      st.rainCard = null; n++; rain = shower(-150, 12, 45, -4, 25, 60); let put = 0; said = []; const w = watch(() => HOME, null, { look: async (l) => { put++; assert.ok(l.length); return l.map((t) => Object.assign({ rate }, t)); } }); let now = 0; w.on('coming', (c) => said.push(Object.assign({ m: now }, c)));
       for (now = 4; now <= 114; now += 10) { frames = back(now); await w.check(T0 + now * 60000); }
       assert.ok(put > 0); if (rate) { assert.equal(said.length, 1); assert.match(said[0].text, /^Raining in .+ now, here in /); assert.ok(said[0].km <= 45 && said[0].mins <= 60, said[0].text); } else assert.ok(!said.length || (said[0].m - 4) % 60 <= 15, 'only on a fresh picture');
     }
@@ -127,18 +135,27 @@ test('the gauges on the way are asked, and decide', async () => {
 });
 
 test('the rain gauge at home knows better than the radar', async () => {
-  n++; rain = shower(0, 0, 5, 0, 30, 30); frames = back(4); let g = false; const w = new R.RainWatch(() => HOME, () => g); assert.equal((await w.check(T0 + 240000)).wet, false); g = null; assert.equal((await w.check(T0 + 240000)).wet, true);
-  n++; rain = () => -1; g = true; const v = new R.RainWatch(() => HOME, () => g); frames = back(4); await v.check(T0 + 240000); rain = shower(80, 80, 9, 0, 9, 9); n++; frames = back(14); assert.equal((await v.check(T0 + 14 * 60000)).wet, true);
+  n++; rain = shower(0, 0, 5, 0, 30, 30); frames = back(4); let g = false; const w = watch(() => HOME, () => g); assert.equal((await w.check(T0 + 240000)).wet, false); g = null; assert.equal((await w.check(T0 + 240000)).wet, true);
+  n++; rain = () => -1; g = true; const v = watch(() => HOME, () => g); frames = back(4); await v.check(T0 + 240000); rain = shower(80, 80, 9, 0, 9, 9); n++; frames = back(14); assert.equal((await v.check(T0 + 14 * 60000)).wet, true);
+});
+
+// 29 December 2026, 2:17: an hour into light rain that the gauge at home hadn't felt, the hub was updated and said "Rain is coming, raining in Morrinsville now, 10 min".
+test('already raining lightly, the gauge at home still dry, and the hub starts again: no "rain is coming"', async () => {
+  const st = require('../core/store').load(); st.rainCard = null; n++; rain = shower(-40, 0, 45, 0, 70, 60); said = [];
+  const make = (f) => { const w = f(() => HOME, () => false, { look: async (l) => l.map((t) => Object.assign({ rate: 1 }, t)) }); w.on('coming', (c) => said.push(c)); return w; };
+  let w = make(watch); for (const now of [4, 14, 24]) { frames = back(now); await w.check(T0 + now * 60000); } assert.equal(w.last.due, true); assert.deepEqual(said, []);
+  w = make((...a) => new R.RainWatch(...a)); for (const now of [34, 44]) { frames = back(now); await w.check(T0 + now * 60000); } assert.deepEqual(said, []);
+  st.rainCard = { id: Date.now(), title: 'Rain is coming', text: 'x', was: 'coming' }; frames = back(54); await w.check(T0 + 54 * 60000); assert.equal(st.rainCard.title, 'It\'s spitting'); st.rainCard = null;
 });
 
 test('the live rain map gets the pictures of the last hours, and never an address that isn\'t one', async () => {
   const w = await run(24, shower(-60, 0, 40, 0, 25, 40)); assert.ok(Math.abs(w.view().move.x - 40) < 8 && Math.abs(w.view().move.y) < 8, JSON.stringify(w.view().move)); assert.ok(w.view().about > 1);
   const m = await w.map(T0 + 24 * 60000); assert.equal(m.now, T0 + 24 * 60000); assert.deepEqual(m.frames[m.frames.length - 1], { t: T0 + 20 * 60000, id: T0 + 20 * 60000, path: '/v2/radar/20' }); assert.deepEqual(m.move, w.view().move);
-  const v = new R.RainWatch(() => HOME); v.pics = { at: T0, host: '', frames: [{ t: T0, path: '/v2/x' }] }; await assert.rejects(v.map(T0));
+  const v = watch(() => HOME); v.pics = { at: T0, host: '', frames: [{ t: T0, path: '/v2/x' }] }; await assert.rejects(v.map(T0));
 });
 
 test('its squares come through the hub, each asked for once, and only what is on the map', async () => {
-  const w = new R.RainWatch(() => HOME), now = Math.floor(Date.now() / 60000) - T0 / 60000; n++; rain = (e, s, m) => shower(-60, 0, 40, 0, 25, 40)(e, s, m - now); frames = [now - 14, now - 4]; const t = T0 + frames[1] * 60000; await w.map(); asked = 0;
+  const w = watch(() => HOME), now = Math.floor(Date.now() / 60000) - T0 / 60000; n++; rain = (e, s, m) => shower(-60, 0, 40, 0, 25, 40)(e, s, m - now); frames = [now - 14, now - 4]; const t = T0 + frames[1] * 60000; await w.map(); asked = 0;
   const [a, b] = await Promise.all([w.tile(t, 61, 41), w.tile(t, 61, 41)]); assert.equal(a, b); assert.equal(a.readUInt32BE(0), 0x89504e47); await w.tile(t, 61, 41); assert.equal(asked, 1);
   assert.equal(await w.tile(t + 1, 63, 39), null); assert.equal(await w.tile(t, 12, 39), null); assert.equal(asked, 1);
 });

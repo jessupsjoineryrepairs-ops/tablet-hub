@@ -2936,7 +2936,7 @@
   // Its words, the minutes to go with a ring that fills as the rain gets nearer, and how the scene behind looks: on its way, here or gone.
   function rainFill(c) {
     var n = c.soon || 0, over = c.was === 'over', on = c.was === 'here', q = rainEl.querySelector('.nt-soon'), ic = over ? 'sun' : 'rain', box = rainEl.querySelector('.nt-ic'), near = Math.max(0.06, Math.min(1, 1 - n / 75));
-    rainScene.mood = over ? 'over' : on ? 'here' : 'coming'; rainScene.near = near; rainScene.heavy = !over && !!c.heavy;
+    rainScene.mood = over ? 'over' : on ? 'here' : 'coming'; rainScene.near = near; rainScene.heavy = !over && !!c.heavy; rainScene.light = !!c.light;
     rainEl.querySelector('.nt-txt b').textContent = c.title; rainEl.querySelector('.nt-body').textContent = n ? c.text.split(', here ')[0] : c.text;
     q.style.display = n ? '' : 'none'; q.innerHTML = n ? '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21.500"/><circle class="on" cx="24" cy="24" r="21.500" pathLength="100" style="stroke-dashoffset:' + (100 - near * 100).toFixed(0) + '"/></svg><b>' + (n > 60 ? '1+' : n > 50 ? 1 : n) + '</b><small>' + (n > 50 ? 'hour' : 'min') + '</small>' : '';
     if (rainEl.rainIcon !== ic) { rainEl.rainIcon = ic; box.innerHTML = liveIcon(ic) || box.innerHTML; rainEl.classList.toggle('clear', over); }

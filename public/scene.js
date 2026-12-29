@@ -42,9 +42,9 @@
         for (i = 0; i < 9; i++) glow(x, cloud, w * i / 8, h * 1.12, h * 0.75, Math.max(0, Math.min(1, (front + 0.05 - i / 8) * 5)) * 0.42); // wet ground
         x.lineCap = 'round';
         for (i = 0; i < n; i++) {
-          d = drops[i]; var sp = (0.9 + d.z * 1.9) * (o.heavy ? 1.35 : 1), len = (8 + d.z * 20) * (o.heavy ? 1.3 : 1), lean = 0.22, ground = h * (0.8 + d.z * 0.17), a;
-          d.y += dt * sp; if (d.y > 1) { if (d.x < front && d.z > 0.12 && rings.length < 34) rings.push({ x: (d.x * w) + ground * lean, y: ground, r: 0, z: 0.35 + d.z }); d.y = -0.3 * Math.random(); d.x = Math.random() * 1.04 - 0.04; }
-          if (over && i % 9) continue;
+          d = drops[i]; var sp = (0.9 + d.z * 1.9) * (o.heavy ? 1.35 : 1), len = (8 + d.z * 20) * (o.heavy ? 1.3 : o.light ? 0.6 : 1), lean = 0.22, ground = h * (0.8 + d.z * 0.17), a;
+          d.y += dt * sp; if (d.y > 1) { if (d.x < front && d.z > 0.12 && rings.length < (o.light ? 9 : 34)) rings.push({ x: (d.x * w) + ground * lean, y: ground, r: 0, z: 0.35 + d.z }); d.y = -0.3 * Math.random(); d.x = Math.random() * 1.04 - 0.04; }
+          if ((over && i % 9) || (o.light && i % 3)) continue; // spitting: fewer and finer
           a = Math.max(0, Math.min(1, (front - d.x) * 7)) * (0.28 + d.z * 0.72); if (a < 0.02) continue;
           var py = d.y * ground, px = d.x * w + py * lean; g = x.createLinearGradient(px - len * lean, py - len, px, py); g.addColorStop(0, 'rgba(150,205,255,0)'); g.addColorStop(1, rgba('205,232,255', a));
           x.strokeStyle = g; x.lineWidth = 0.8 + d.z * 1.5; x.beginPath(); x.moveTo(px - len * lean, py - len); x.lineTo(px, py); x.stroke();
