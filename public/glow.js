@@ -69,6 +69,30 @@
     return out;
   }
 
+  // How many times quicker a small picture goes. "Some of them were just static images, they weren't actually animated" (30 December 2026): those were the calm ones, that take
+  // half a minute or more to get anywhere, so on a card nothing seemed to happen. Each goes just quick enough to see it move within two seconds, whenever you look, and no
+  // quicker: a calm one still looks calm. The big picture, and the lights themselves, keep their own speed.
+  var PACES = [1, 1.5, 2, 3, 4, 6, 8, 12], LOOK = 2, SEE = 46, LEAST = 18;
+  function pace(p) {
+    if (p.still) return 1; if (p.pace) return p.pace;
+    var best = 1, most = 0, i, v; for (i = 0; i < PACES.length; i++) { v = moved(p, PACES[i]); if (v > most * 1.2) { best = PACES[i]; most = v; } if (v >= 1) break; } // (one that only flickers a little doesn't show more by going quicker)
+    return (p.pace = best);
+  }
+  // How much there is to see of it at that speed: 1 or more is enough. A dim one changes less and is seen as well.
+  function moved(p, k) {
+    var got = [], light = 0, many = 0, j, q, m;
+    for (j = 0; j < 10; j++) {
+      var a = null; m = 0;
+      for (q = 0; q < 4; q++) {
+        var b = p.at((3 + j * LOOK * 1.3 + q * LOOK / 3) * k), n = 0, z;
+        for (z = 0; z < b.length; z++) { light += Math.max(b[z][0], b[z][1], b[z][2]); many++; if (a) n += Math.max(Math.abs(b[z][0] - a[z][0]), Math.abs(b[z][1] - a[z][1]), Math.abs(b[z][2] - a[z][2])); }
+        if (!a) a = b.map(function (c) { return [c[0], c[1], c[2]]; }); else m = Math.max(m, n / b.length);
+      }
+      got.push(m);
+    }
+    got.sort(function (x, y) { return x - y; }); return Math.min(got[5] / SEE, got[1] / LEAST) / Math.max(0.35, Math.min(1, light / many / 150));
+  }
+
   // ---- The panels ----
   // Their outlines, from the hub's picture of them (core/designs.js draw), in the same order as the places.
   function board(svg) {
@@ -219,5 +243,5 @@
     var k = Math.min(window.devicePixelRatio || 1, most), w = Math.max(2, Math.round(c.clientWidth * k)), h = Math.max(2, Math.round(c.clientHeight * k));
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   }
-  window.HubGlow = { SPOTS: SPOTS, player: player, filmed: filmed, running: running, board: board, wall: wall, hit: hit, strip: strip, tv: tv, lamp: lamp, part: part, size: size };
+  window.HubGlow = { SPOTS: SPOTS, player: player, pace: pace, filmed: filmed, running: running, board: board, wall: wall, hit: hit, strip: strip, tv: tv, lamp: lamp, part: part, size: size };
 })();

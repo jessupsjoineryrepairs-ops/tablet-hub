@@ -802,9 +802,9 @@
   var fxLab = {}, fxTab = {};
   function fxGroups(d, s) {
     var l = s.effects, sig = l.map(function (e) { return e.id; }).join(), r = fxLab[d.id], by = {}, seen = {}; l.forEach(function (e) { by[e.id] = e; });
-    if (!r || r.sig !== sig) {
+    if (!r || r.sig !== sig || (r.again && Date.now() > r.again)) {
       r = fxLab[d.id] = { sig: sig, list: r && r.list, loved: r && r.loved || [], kind: r && r.kind, all: r && r.all, wait: true };
-      api('GET', '/api/effects/lab?device=' + encodeURIComponent(d.id)).then(function (x) { r.list = x.list; r.loved = x.loved || []; r.kind = x.kind; r.all = x; }, function () { /* sorted roughly, below */ }).then(function () { r.wait = false; if (fxLab[d.id] === r) fxAgain(d.id); });
+      api('GET', '/api/effects/lab?device=' + encodeURIComponent(d.id)).then(function (x) { r.list = x.list; r.loved = x.loved || []; r.kind = x.kind; r.all = x; }, function () { r.again = Date.now() + 8000; setTimeout(function () { if (fxLab[d.id] === r) fxAgain(d.id); }, 8200); /* sorted roughly, below, with pictures that stand still: so it's asked again */ }).then(function () { r.wait = false; if (fxLab[d.id] === r) fxAgain(d.id); });
     }
     if (r.wait && !r.list) return null;
     var gs = !r.list ? [] : HubLights.sorted(r.list, r.loved, r.kind, r.kind === 'panels' ? d.id : (d.info || {}).strip ? 'strips' : 'others').map(function (g) { return [g[0], g[1].map(function (x) { seen[x.id] = 1; return by[x.id]; }).filter(Boolean)]; }).filter(function (g) { return g[0] !== 'Yours'; });
@@ -831,7 +831,7 @@
   // As few in a row as still show the whole group at once, so each is as big as it can be. On a phone, and for All: a fixed number, and it scrolls.
   function fxFit(box) {
     var a = box.querySelector('.fxp'); if (!a || !a.clientWidth) return;
-    var w = a.clientWidth, most = Math.max(window.innerWidth > 900 ? 3 : 2, Math.floor(w / 140)), n = Math.max(2, Math.ceil(w / 260)), set = function (k) { a.style.setProperty('--n', k); };
+    var w = a.clientWidth, most = Math.max(window.innerWidth > 900 ? 3 : 2, Math.floor(w / 175)), n = Math.max(2, Math.ceil(w / 260)), set = function (k) { a.style.setProperty('--n', k); };
     if (window.innerWidth <= 900) return set(most);
     if (a.classList.contains('every')) return set(most);
     for (set(n); n < most && a.scrollHeight > a.clientHeight + 1; n++) set(n + 1);
