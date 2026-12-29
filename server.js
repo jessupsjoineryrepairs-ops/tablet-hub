@@ -482,7 +482,7 @@ function snapshotState() {
     version: VERSION, build: BUILD, devices: registry.list().map((d) => registry.publicView(d)),
     rooms: db.rooms, settings: db.settings, scan: scanState, dropWaiting: drops.waiting().length,
     timers: timers.list(), reminders: reminders.list(), phone: phone.view(), rules: rules.list(), notes: notes.list(), lists: lists.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
-    live: live.view(), security: { pin: security.hasPin() },
+    live: live.view(), security: { pin: security.hasPin(), digits: security.digits() },
     weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(), media: media.view(),
     treeStatus: registry.tree ? registry.tree.status : null,
     twinklyOthers: adapters.twinkly.others ? adapters.twinkly.others() : [],
@@ -740,7 +740,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/pin/unlock' && req.method === 'POST') {
       const body = await readBody(req);
-      const r = security.unlock(typeof body.pin === 'string' ? body.pin : '');
+      const knew = security.digits(), r = security.unlock(typeof body.pin === 'string' ? body.pin : '');
+      if (r.ok && security.digits() !== knew) broadcast('security', { pin: security.hasPin(), digits: security.digits() });
       return send(res, r.ok ? 200 : (r.wait ? 429 : 403), r);
     }
     if (p === '/api/pin/lock' && req.method === 'POST') { security.lock(req.headers['x-hub-unlock']); return send(res, 200, { ok: true }); }
@@ -748,7 +749,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       try {
         const r = security.setPin(body.pin == null ? '' : String(body.pin), req.headers['x-hub-unlock']);
-        broadcast('security', { pin: r.pin });
+        broadcast('security', { pin: r.pin, digits: security.digits() });
         return send(res, 200, Object.assign({ ok: true }, r));
       } catch (e) { return send(res, e.locked ? 403 : 400, { ok: false, error: e.message, locked: !!e.locked }); }
     }

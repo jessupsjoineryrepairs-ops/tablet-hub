@@ -95,7 +95,7 @@
 
   // ---------- Settings PIN ----------
   // With a PIN set, Settings (and renaming, hiding or forgetting a device) need it. Closing the window locks again.
-  var unlockToken = null, pinEntry = '', pinWait = null;
+  var unlockToken = null, pinEntry = '', pinWait = null, pinBusy = false, pinByHand = false, pinDone = 0;
   function settingsOpen() { return $('settings') && $('settings').className === 'sheet'; }
   // Puts words and tiles in their place on the page, but leaves them alone when they would come out just the same. Every device that reports in
   // asks for a redraw, and a needless one loses the tap that was under way, scrolls back what was being read and keeps the tablet busy.
@@ -126,7 +126,7 @@
     if (pinWait) { $('pinPad').className = 'sheet pin-sheet'; return pinWait.promise; } // already asking: make sure it shows
     pinWait = {};
     pinWait.promise = new Promise(function (resolve, reject) { pinWait.resolve = resolve; pinWait.reject = reject; });
-    pinEntry = ''; renderPinDots();
+    pinEntry = ''; pinBusy = pinByHand = false; renderPinDots();
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); // no phone keyboard pushing the keys about
     $('pinMsg').textContent = why || 'Settings are locked.'; $('pinMsg').className = 'sub';
     $('pinPad').className = 'sheet pin-sheet';
@@ -168,6 +168,8 @@
     var t = unlockToken; unlockToken = null;
     fetch('/api/pin/lock', { method: 'POST', headers: { 'X-Hub-Unlock': t } }).catch(function () {});
   }
+  // It goes by itself at the last digit: an OK tapped out of habit just after must not land on whatever was under the pad.
+  document.addEventListener('click', function (e) { if (Date.now() - pinDone < 700) { e.preventDefault(); e.stopPropagation(); } }, true);
   // On a computer the PIN can be typed too.
   document.addEventListener('keydown', function (e) {
     if (!pinWait || $('pinPad').classList.contains('hidden') || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -180,30 +182,39 @@
     if (e.target.hasAttribute('data-pin-cancel') || e.target === $('pinPad')) return endPin(false);
     var b = e.target.closest('[data-pin-key]');
     if (!b) return;
-    var k = b.getAttribute('data-pin-key');
+    var k = b.getAttribute('data-pin-key'), long = (state.security && state.security.digits) || 0;
+    if (pinBusy) return;
     if (k === 'back') { pinEntry = pinEntry.slice(0, -1); return renderPinDots(); }
-    if (k !== 'ok') { if (pinEntry.length < 8) pinEntry += k; return renderPinDots(); }
+    if (k !== 'ok') {
+      if (pinEntry.length < 8) pinEntry += k;
+      renderPinDots();
+      if (pinByHand || pinEntry.length !== (long || 4)) return; // the last digit: no OK needed
+    }
     if (!pinEntry) return;
-    var tried = pinEntry;
+    var tried = pinEntry, mine = pinWait; pinBusy = true;
     $('pinMsg').textContent = 'Checking…'; $('pinMsg').className = 'sub';
     // Don't wait forever if the hub has stopped (Android sometimes stops Termux in the background).
     var gaveUp = false;
     var timer = setTimeout(function () {
-      gaveUp = true; pinEntry = ''; renderPinDots();
+      gaveUp = true; if (mine !== pinWait) return;
+      pinBusy = false; pinEntry = ''; renderPinDots();
       $('pinMsg').textContent = 'The hub isn\'t answering. It may have stopped: open Termux and start it again, then try once more.'; $('pinMsg').className = 'sub bad';
     }, 8000);
     fetch('/api/pin/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: tried }) })
       .then(function (r) { return r.json(); })
       .then(function (j) {
         clearTimeout(timer);
-        if (gaveUp) return;
-        if (j.ok) { unlockToken = j.token; return endPin(true); }
+        if (gaveUp || mine !== pinWait) return; // closed meanwhile, or asked for something else
+        pinBusy = false;
+        if (j.ok) { unlockToken = j.token; if (k !== 'ok') pinDone = Date.now(); return endPin(true); }
         pinEntry = ''; renderPinDots();
-        $('pinMsg').textContent = j.error || 'Wrong PIN.'; $('pinMsg').className = 'sub bad';
+        if (!long && k !== 'ok') pinByHand = true;
+        $('pinMsg').textContent = (j.error || 'Wrong PIN.') + (pinByHand && !j.wait ? ' Try again, then press OK.' : ''); $('pinMsg').className = 'sub bad';
         var card = $('pinPad').querySelector('.pin-card');
         card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
       }, function () {
-        clearTimeout(timer); pinEntry = ''; renderPinDots();
+        clearTimeout(timer); if (gaveUp || mine !== pinWait) return;
+        pinBusy = false; pinEntry = ''; renderPinDots();
         $('pinMsg').textContent = 'Can\'t reach the hub. It may have stopped: open Termux and start it again, then try once more.'; $('pinMsg').className = 'sub bad';
       });
   });
@@ -6320,7 +6331,7 @@
       if (!/^\d{4,8}$/.test(p1)) return toast('The PIN must be 4 to 8 digits.', true);
       if (p1 !== p2) return toast('The two PINs are different.', true);
       return api('POST', '/api/pin/set', { pin: p1 }).then(function (r) {
-        unlockToken = r.token; state.security = { pin: true }; renderSettings();
+        unlockToken = r.token; state.security = { pin: true, digits: p1.length }; renderSettings();
         toast('PIN set. Settings will ask for it from now on.');
       }, fail);
     }

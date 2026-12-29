@@ -1043,7 +1043,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     assert.ok(r.ok, r.error);
     assert.ok(r.token);
     const state = await j('GET', '/api/state');
-    assert.deepStrictEqual(state.security, { pin: true });
+    assert.deepStrictEqual(state.security, { pin: true, digits: 4 });
     assert.ok(!JSON.stringify(state).includes('pinHash'), 'the hash never reaches the dashboard');
 
     // Settings in general are open to everyone; only the kids' internet and the PIN itself are locked
@@ -1234,6 +1234,7 @@ test('hub finds and controls simulated devices', { skip: !canRun && 'needs root 
     r = await j('POST', '/api/pin/unlock', { pin: '0000' });
     assert.strictEqual(r.status, 429);
     assert.strictEqual((await j('POST', '/api/pin/unlock', { pin: '2468' })).status, 429);
+    assert.strictEqual((await j('GET', '/api/state')).security.digits, 4, 'how long it is, so the pad can go by itself at the last digit');
     await sleep(1600);
     const t3 = (await j('POST', '/api/pin/unlock', { pin: '2468' })).token;
     assert.ok(t3);
