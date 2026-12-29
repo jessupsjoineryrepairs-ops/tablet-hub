@@ -72,3 +72,11 @@ test('top gust: the strongest since midnight, from the station, the readings sin
   w.hist = []; w.live = []; w.data = { gust: null }; assert.strictEqual(w.view().data.gustTop, null);
   w.data = null; assert.strictEqual(w.view().data, null);
 });
+
+test('how hard it rains is what really fell, not the jump of the gauge at every tip', () => {
+  const W = Object.values(require('../core/weather')).find((x) => typeof x === 'function' && x.prototype && x.prototype.rainNow), w = Object.create(W.prototype), now = Date.now();
+  const at = (rate, falls) => { w.hist = []; w.live = falls.map((rain, i) => ({ t: now - (falls.length - 1 - i) * 5 * 60000, rain })); w.data = { at: new Date(now).toISOString(), rainRate: rate }; const r = w.rainNow(now); return r == null ? r : Math.round(r * 10) / 10; };
+  assert.strictEqual(at(3, [1, 1, 1, 1, 1, 1.25]), 0.8, 'one tip in 20 minutes: drizzle, whatever the rate says'); assert.strictEqual(at(3, [1, 1.25, 1.5, 1.75, 2, 2.25]), 3); assert.strictEqual(at(0, [1, 1, 1, 1, 1, 1]), 0);
+  assert.strictEqual(at(12, [1, 1, 1, 1, 2, 3]), 12, 'a sudden shower counts at once'); assert.strictEqual(at(2, [1]), 0.9, 'just started'); assert.strictEqual(at(20, [1]), 20);
+  w.data.at = new Date(now - 3600000).toISOString(); assert.strictEqual(w.rainNow(now), null, 'an old reading says nothing');
+});

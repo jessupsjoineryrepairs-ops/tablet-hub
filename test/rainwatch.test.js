@@ -46,7 +46,7 @@ test('rain near Matamata that heads this way: told once, with where it is and ho
   await run(150, shower(-62, 12, 45, -9, 22, 26)); // its edge is some 40 km off, coming at 46 km an hour
   assert.deepEqual(said.slice(1).map((x) => x.title), ['Moderate rain is coming', 'Rain is stopping soon'], 'its middle is harder, and then it ends'); const s = said[0], here = s.m + s.mins;
   assert.ok(here > 35 && here < 80, 'here after ' + here + ' minutes'); assert.ok(s.m < 30, 'told in good time: ' + s.m);
-  assert.ok(s.km <= 45 || s.mins <= 30, 'close: ' + s.km + ' km'); assert.match(s.text, /^Near (Matamata|the Kaimais|Te Aroha|Katikati|Tīrau), here in (about|over) /); assert.equal(s.title, 'Rain is coming');
+  assert.ok(s.km <= 45 || s.mins <= 30, 'close: ' + s.km + ' km'); assert.match(s.text, /^Near (Matamata|the Kaimais|Te Aroha|Katikati|Tīrau), here in (about|over) /); assert.equal(s.title, 'Spitting is coming', 'its edge is thin');
 });
 
 test('rain that goes by, goes away or stands still says nothing', async () => {
@@ -66,7 +66,7 @@ test('the card stays, and says what happens to the rain', async () => {
   const st = require('../core/store').load(); st.rainCard = null; const seen = [];
   n++; rain = shower(-62, 12, 45, -9, 22, 26); const w = watch(() => HOME); for (const e of ['coming', 'card']) w.on(e, (c) => { if (seen[seen.length - 1] !== c.title) seen.push(c.title); });
   for (let now = 4; now <= 180; now += 10) { frames = back(now); await w.check(T0 + now * 60000); }
-  assert.deepEqual(seen, ['Rain is coming', 'Moderate rain is coming', 'Rain is stopping soon', 'The rain has passed']); assert.equal(st.rainCard.was, 'over');
+  assert.deepEqual(seen, ['Spitting is coming', 'Moderate rain is coming', 'Rain is stopping soon', 'The rain has passed']); assert.equal(st.rainCard.was, 'over');
   // Heads here, then turns away.
   st.rainCard = null; seen.length = 0; const to = shower(-62, 12, 45, -9, 22, 26), far = shower(-62, -90, 45, -20, 22, 26); const v = watch(() => HOME); v.on('card', (c) => seen.push(c.title));
   n++; rain = to; for (const now of [4, 14, 24]) { frames = back(now); await v.check(T0 + now * 60000); } assert.equal(st.rainCard.was, 'coming');
@@ -107,7 +107,7 @@ test('a gauge further off: what is left of the way gets shorter', () => {
 
 test('spitting: a whole field of the faintest colour counts as light rain, a few specks do not', () => {
   const field = (from, thin) => { const g = new Uint8Array(R.N * R.N); for (let r = 0; r < R.N; r++) for (let c = 0; c < R.N; c++) { const x = (c + 0.5) * R.CELL - R.HALF; if (x < from && x > from - 90 && (!thin || (r * 7 + c * 3) % 5 === 0)) g[r * R.N + c] = 8; if (x < from - 50 && x > from - 90 && Math.sin(r / 5) > 0.2 && Math.sin(c / 3 + r / 9) > -0.4) g[r * R.N + c] = 25; } return g; };
-  const l = R.look(HOME, [{ t: T0, g: field(-90) }, { t: T0 + 3600000, g: field(-50) }], 0); assert.ok(l.coming && l.coming.light && l.coming.mins >= 55 && l.coming.mins <= 85, JSON.stringify(l)); assert.equal(R.words(l.coming).title, 'Light rain is coming');
+  const l = R.look(HOME, [{ t: T0, g: field(-90) }, { t: T0 + 3600000, g: field(-50) }], 0); assert.ok(l.coming && l.coming.light && l.coming.mins >= 55 && l.coming.mins <= 85, JSON.stringify(l)); assert.equal(R.words(l.coming).title, 'Spitting is coming');
   const far = R.look(HOME, [{ t: T0, g: field(-90, true) }, { t: T0 + 3600000, g: field(-50, true) }], 0); assert.ok(!far.coming || !far.coming.light, JSON.stringify(far));
 });
 
@@ -149,6 +149,19 @@ test('the back of the rain is on its way: a card of its own that counts down to 
   const stop = said.filter((x) => x.was === 'clearing'); assert.equal(stop.length, 1, JSON.stringify(said.concat(cards))); const s = stop[0], ends = (s.at - T0) / 60000;
   assert.equal(s.title, 'Rain is stopping soon'); assert.ok(ends - s.m >= 20 && ends - s.m <= 33 && Math.abs(ends - 80) < 14, s.m + ' ' + ends);
   const over = cards.find((x) => x[1] === 'The rain has passed'); assert.ok(over && over[0] >= 65 && over[0] <= 100, JSON.stringify(cards)); st.rainCard = null;
+});
+
+// "Make it as accurate as possible with the rain that's coming. It's got to always look ahead for a fine spell when spitting's coming, when rain's coming."
+test('always the next change: spitting, then rain, then a fine spell, then rain again', async () => {
+  const st = require('../core/store').load(), old = st.rainMind; st.rainMind = { said: 0, wet: 0 }; st.rainCard = null; n++; const news = []; let now = 0, falls = 0;
+  const wob = (e, s) => 5 * Math.sin(s / 11) * Math.cos(e / 13), rough = (x, s) => Math.sin(x / 5) * Math.cos(s / 6);
+  rain = (e, s, m) => { const x = e - 45 * m / 60 + wob(e - 45 * m / 60, s); if (Math.abs(s) > 85) return -1; return x > -72 && x < -40 ? (rough(x, s) > 0.5 ? 0x0077aa : 0xcec087) : x > -105 && x <= -72 ? (rough(x, s) > 0.3 ? 0xffee00 : 0x005588) : x > -190 && x < -150 ? (rough(x, s) > 0.3 ? 0xffee00 : 0x005588) : -1; };
+  const w = watch(() => HOME, () => falls); w.on('coming', (c) => news.push([now, c.title, Math.round((c.at - T0) / 60000)])); w.on('card', (c) => news.push([now, c.title]));
+  for (now = 4; now <= 230; now += 5) { const x = -45 * now / 60; falls = x < -74 && x > -103 || x < -152 && x > -188 ? 2 : 0; frames = back(4 + Math.floor((now - 4) / 10) * 10); await w.check(T0 + now * 60000); }
+  const at = (t, after) => news.find((x) => x[1] === t && x[2] && x[0] > (after || 0)), all = JSON.stringify(news); if (process.env.SHOW) console.log(all);
+  const near = (x, when) => { assert.ok(x, when + ' missing: ' + all); assert.ok(x[2] - x[0] >= 15 && x[2] - x[0] <= 38 && Math.abs(x[2] - when) <= 12, when + ': ' + all); return x[0]; };
+  near(at('Spitting is coming'), 53); near(at('Rain is coming') || at('Moderate rain is coming'), 96); const dry = near(at('Rain is stopping soon'), 140); near(at('Rain is coming', dry) || at('Moderate rain is coming', dry), 200);
+  assert.ok(news.some((x) => x[1] === 'The rain has passed' && x[0] > 130 && x[0] < 165), all); st.rainMind = old; st.rainCard = null;
 });
 
 test('a dry break of a few minutes does not end it, a longer one does', () => {
