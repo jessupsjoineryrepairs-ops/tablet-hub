@@ -102,13 +102,20 @@ test('rain from every side is told some half an hour before', async () => {
 });
 
 test('a gauge further off: what is left of the way gets shorter', () => {
-  const g = (since) => R.settle({ wet: false, speed: 40 }, [{ name: 'Matamata', rate: 1, mins: 57, km: 37, side: 'west', since }], 30).coming; assert.equal(g(0).mins, 57); assert.equal(g(25).mins, 32); assert.equal(g(90).mins, 5);
+  const g = (since) => R.settle({ wet: false, speed: 40 }, [{ name: 'Matamata', rate: 1, mins: 57, km: 37, side: 'west', since }], 30).coming; assert.equal(g(0).mins, 57); assert.equal(g(25).mins, 32); assert.equal(g(70).mins, 5); assert.equal(g(90), null, 'it should have been here long ago');
 });
 
 test('spitting: a whole field of the faintest colour counts as light rain, a few specks do not', () => {
   const field = (from, thin) => { const g = new Uint8Array(R.N * R.N); for (let r = 0; r < R.N; r++) for (let c = 0; c < R.N; c++) { const x = (c + 0.5) * R.CELL - R.HALF; if (x < from && x > from - 90 && (!thin || (r * 7 + c * 3) % 5 === 0)) g[r * R.N + c] = 8; if (x < from - 50 && x > from - 90 && Math.sin(r / 5) > 0.2 && Math.sin(c / 3 + r / 9) > -0.4) g[r * R.N + c] = 25; } return g; };
   const l = R.look(HOME, [{ t: T0, g: field(-90) }, { t: T0 + 3600000, g: field(-50) }], 0); assert.ok(l.coming && l.coming.light && l.coming.mins >= 55 && l.coming.mins <= 85, JSON.stringify(l)); assert.equal(R.words(l.coming).title, 'Light rain is coming');
   const far = R.look(HOME, [{ t: T0, g: field(-90, true) }, { t: T0 + 3600000, g: field(-50, true) }], 0); assert.ok(!far.coming || !far.coming.light, JSON.stringify(far));
+});
+
+test('the card has the time it gets here, and keeps to it', () => {
+  const st = require('../core/store').load(), w = watch(() => HOME), t = Date.now(), at = (m, mins, more) => { w.follow(Object.assign({ coming: { mins, km: 20, where: 'Te Aroha', side: 'west' } }, more), t + m * 60000, false); return Math.round((st.rainCard.at - t) / 60000); };
+  st.rainCard = { id: t, title: 'Rain is coming', text: 'x', was: 'coming', at: t + 30 * 60000 };
+  assert.equal(at(5, 27), 30, 'two minutes later: leave it'); assert.equal(at(10, 35), 45, 'a quarter of an hour later: say so'); assert.equal(at(42, 5), 45, 'the last minutes are not put back'); assert.equal(at(47, 5), 45);
+  at(50, 15, { gap: true }); assert.equal(st.rainCard.title, 'It\'s spitting'); st.rainCard = null;
 });
 
 test('the card says spitting while it spits, and raining once it rains', () => {
