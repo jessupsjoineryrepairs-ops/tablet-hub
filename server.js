@@ -311,7 +311,7 @@ automation.on('change', (a) => broadcast('automation', a));
 weather.on('change', (w) => broadcast('weather', w));
 // Rain on its way here, seen on the rain radar (core/radar.js).
 const rainWatch = new (require('./core/radar').RainWatch)(() => { const d = weather.view().data, p = store.load().weatherPlace; return d && d.lat != null ? d : p || null; },
-  () => { const d = weather.view().data; return !d || d.backup || typeof d.rainRate !== 'number' || !(Date.now() - Date.parse(d.at) < 30 * 60000) ? null : d.rainRate * ((store.load().weather || {}).units && store.load().weather.units !== 'm' && store.load().weather.units !== 'h' ? 25.4 : 1); }, // mm an hour
+  () => weather.rainNow(),
   new (require('./core/gauges').Gauges)(() => { const w = store.load().weather || {}; return w.stationId && w.apiKey ? w.apiKey : ''; }));
 rainWatch.on('coming', (c) => broadcast('rainComing', c));
 rainWatch.on('card', (c) => broadcast('rainCard', c));
