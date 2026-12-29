@@ -123,6 +123,20 @@ async function clear(dev, film) {
   if (!below(dev)) return; const c = ((film[0] || {}).frames || [[[255, 150, 50]]])[0][0], h = rgbToHsv(c[0], c[1], c[2]);
   await put(dev, '/state', { on: { value: true }, hue: { value: Math.round(h.h) % 360 }, sat: { value: Math.round(h.s * 100) } }).then(() => { console.log('[nanoleaf] ' + dev.name + ': ' + (dev.config.under || 'what it had') + ' is out from under the painting'); dev.config.under = 'plain'; }, () => {});
 }
+// "Can you remove Christmas Glow?" (30 December 2026): an effect of the Nanoleaf's own that kept coming up for a moment when a schedule switched the Shapes on.
+// Taken off the Nanoleaf itself, so neither its memory, its app nor the hub can bring it up. Only once Christmas is over; anything else of its own stays.
+const UNWANTED = /^christmas glow$/i;
+async function drop(dev) {
+  if (dev._handing || !require('../core/season').off()) return;
+  for (const n of (dev._names || []).filter((x) => UNWANTED.test(x))) {
+    try { await put(dev, '/effects', { write: { command: 'delete', animName: n } }); } catch (e) { if (e.status !== 404 && e.status !== 422) { console.warn('[nanoleaf] ' + dev.name + ': ' + n + ' not taken off yet: ' + e.message); continue; } }
+    dev._names = dev._names.filter((x) => x !== n); if (dev.config.kept) delete dev.config.kept[n];
+    if (dev.config.lastEffect === n) dev.config.lastEffect = null; if (dev.config.under === n) delete dev.config.under; if ((dev.state || {}).effect === n) dev.state.effect = null;
+    console.log('[nanoleaf] ' + dev.name + ': ' + n + ' taken off it, as asked');
+  }
+}
+// Woken from off: with a Christmas effect of its own still in its memory, a plain colour first, so that effect doesn't show for a moment.
+async function wake(dev, film) { if (!(dev.state && dev.state.on) && below(dev)) { await clear(dev, film || []); return dev.config.under === 'plain'; } return false; }
 // Painted by the hub from now on. False when it won't have that. gone(): something else was asked for meanwhile.
 async function paint(dev, name, film, gone, t0) {
   const sure = dev.config.paints, ways = sure ? [sure.way] : /^NL22/i.test((dev.info || {}).model || '') ? ['live', 'live 1'] : ['live'];
@@ -361,6 +375,7 @@ module.exports = {
       dev._names = (info.effects || {}).effectsList || [];
       const sel0 = info.effects && info.effects.select, shown = dev.config.shown;
       if (sel0 && !/^\*/.test(sel0)) dev.config.under = sel0; else if (sel0 === '*Solid*') dev.config.under = 'plain';
+      await drop(dev);
       if (dev._handing) { /* the Nanoleaf is taking over what the hub paints */ } else if (shown && shown.as !== sel0 && !young(shown)) { dev.config.shown = null; stream.stop(dev); } // something else was picked, here or in the Nanoleaf app
       else if (shown && shown.live) { // carry on after a restart; nothing to paint while it's off
         if (!dev.state.on && !young(shown)) stream.stop(dev);
@@ -435,6 +450,7 @@ module.exports = {
     if (action === 'color' || (action === 'power' && !value)) stream.stop(dev);
     if (action === 'power') {
       if (value && dev.config.shown && below(dev)) await clear(dev, filmOf(dev, dev.config.shown.name) || []);
+      else if (value) await wake(dev);
       await put(dev, '/state', { on: { value: !!value } });
       if (value && gone()) return { skipRefresh: true }; // a colour was asked for in the meantime ("on, and white"): nothing of before over that
       const last = dev.config.lastEffect;
@@ -448,7 +464,7 @@ module.exports = {
       }
       return { skipRefresh: false };
     }
-    if (action === 'brightness') return put(dev, '/state', { on: { value: true }, brightness: { value: clamp(value, 1, 100) | 0, duration: 1 } });
+    if (action === 'brightness') { await wake(dev); return put(dev, '/state', { on: { value: true }, brightness: { value: clamp(value, 1, 100) | 0, duration: 1 } }); }
     if (action === 'color') {
       const c = hexToRgb(value), hsv = rgbToHsv(c.r, c.g, c.b);
       dev.config.shown = null; dev._film = null; dev.config.lastEffect = null;
@@ -469,7 +485,7 @@ module.exports = {
       const name = String(value);
       if (designs.byId(name)) return design(dev, name, gone);
       stream.stop(dev); dev.config.shown = null; dev._film = null;
-      if (!(dev.state && dev.state.on)) await put(dev, '/state', { on: { value: true } }); // picking an effect doesn't wake every model
+      if (!(dev.state && dev.state.on) && !(await wake(dev))) await put(dev, '/state', { on: { value: true } }); // picking an effect doesn't wake every model
       const plays = async () => selected(await net.getJson(url(dev))) === name;
       const pick = () => put(dev, '/effects', { select: name }).catch((e) => { throw e.status === 404 || e.status === 422 ? new Error('"' + name + '" isn\'t on the Nanoleaf any more. Save it again in the Nanoleaf app.') : e; });
       await pick();
