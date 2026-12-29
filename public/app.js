@@ -2934,11 +2934,16 @@
   // The card stays on the home page while it rains, or until it's swiped away on this screen, and what it says is kept right by the hub. fresh: it was only just seen on the radar.
   var rainSays = null, rainEl = null, rainAt = 0, rainScene = {};
   // Its words, the minutes to go with a ring that fills as the rain gets nearer, and how the scene behind looks: on its way, here or gone.
+  // Where it is, and how far it still has to come: that gets less with the minutes.
+  function rainWay(c, n) {
+    var t = c.text.split(', here ')[0], km = c.speed ? Math.round(c.speed * n / 60) : c.km; if (!km || c.km == null) return t;
+    return c.near ? t + ', ' + km + ' km to go' : km + ' km ' + c.side;
+  }
   function rainFill(c) {
     var n = c.soon ? (c.at ? Math.max(0, Math.ceil((c.at - Date.now()) / 60000)) : c.soon) : 0, over = c.was === 'over', on = c.was === 'here', q = rainEl.querySelector('.nt-soon'), ic = over ? 'sun' : 'rain', box = rainEl.querySelector('.nt-ic'), near = Math.max(0.06, Math.min(1, 1 - n / 75));
     rainSays = c; // counts down by the minute (rainPlace)
     rainScene.mood = over ? 'over' : on ? 'here' : 'coming'; rainScene.near = near; rainScene.heavy = !over && !!c.heavy; rainScene.light = !!c.light;
-    rainEl.querySelector('.nt-txt b').textContent = c.title; rainEl.querySelector('.nt-body').textContent = c.soon ? c.text.split(', here ')[0] : c.text;
+    rainEl.querySelector('.nt-txt b').textContent = c.title; rainEl.querySelector('.nt-body').textContent = c.soon ? rainWay(c, n) : c.text;
     if (rainEl.rainIcon !== ic) { rainEl.rainIcon = ic; box.innerHTML = liveIcon(ic) || box.innerHTML; rainEl.classList.toggle('clear', over); }
     q.style.display = c.soon ? '' : 'none'; if (q.rainN === n + '|' + c.soon) return; q.rainN = n + '|' + c.soon; q.innerHTML = c.soon ? '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21.500"/><circle class="on" cx="24" cy="24" r="21.500" pathLength="100" style="stroke-dashoffset:' + (100 - near * 100).toFixed(0) + '"/></svg><b>' + (n > 90 ? '1+' : n || '<em>Soon</em>') + '</b>' + (n ? '<small>' + (n > 90 ? 'hour' : 'min') + '</small>' : '') : '';
   }

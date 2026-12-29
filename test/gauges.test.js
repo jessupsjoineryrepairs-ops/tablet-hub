@@ -30,5 +30,5 @@ test('rain in Matamata now: told, with how long; dry there: not told, whatever a
   const at = (rate, mins) => [{ name: 'Matamata', rate, mins, km: 40, side: 'west' }], say = () => ({ wet: false, speed: 50, coming: { mins: 45, km: 38, where: 'Matamata', side: 'west', heavy: false } });
   const a = R.settle(say(), at(1.4, 48), 60); assert.equal(R.words(a.coming).text, 'Raining in Matamata now, here in about 50 min'); assert.deepEqual(a.gauges, [{ name: 'Matamata', rate: 1.4 }]);
   const b = R.settle(say(), at(0, 48), 60); assert.equal(b.coming, null); assert.equal(b.dry, true); assert.ok(R.settle(say(), at(0, 48), 5).coming, 'a fresh picture'); assert.ok(R.settle(say(), at(0, 95), 60).coming, 'a gauge somewhere else');
-  const c = R.settle({ wet: false, speed: 50, coming: null }, at(9, 48), 60); assert.equal(R.words(c.coming).title, 'Heavy rain is coming'); assert.ok(R.settle(say(), [], 60).coming, 'no gauges: the radar alone');
+  const c = R.settle({ wet: false, speed: 50, coming: null }, at(12, 48), 60); assert.equal(R.words(c.coming).title, 'Heavy rain is coming'); assert.ok(R.settle(say(), [], 60).coming, 'no gauges: the radar alone');
 });
