@@ -118,6 +118,11 @@ test('the card has the time it gets here, and keeps to it', () => {
   at(50, 15, { gap: true }); assert.equal(st.rainCard.title, 'It\'s spitting'); st.rainCard = null;
 });
 
+test('a dry break of a few minutes does not end it, a longer one does', () => {
+  const st = require('../core/store').load(), w = watch(() => HOME), t = Date.now(); st.rainMind = { said: 0, wet: t }; st.rainCard = { id: t, title: 'It\'s spitting', text: 'x', was: 'here' };
+  w.follow({}, t + 10 * 60000); assert.equal(st.rainCard.was, 'here'); w.follow({}, t + 15 * 60000); assert.equal(st.rainCard.title, 'The rain has passed'); st.rainCard = null; delete st.rainMind;
+});
+
 test('the card says spitting while it spits, and raining once it rains', () => {
   const st = require('../core/store').load(), w = watch(() => HOME), say = (l) => { w.follow(l, Date.now(), false); return st.rainCard.title; }; st.rainCard = { id: Date.now(), title: 'Rain is coming', text: 'x', was: 'coming' };
   assert.equal(say({ wet: true, spit: true }), 'It\'s spitting'); assert.equal(say({ wet: true }), 'It\'s raining'); assert.equal(say({ due: true }), 'It\'s spitting'); assert.equal(say({}), 'The rain has passed'); st.rainCard = null;
