@@ -671,6 +671,34 @@
         { c: melt(a.c, b.c, f), v: a.v + (b.v - a.v) * f });
     } };
   }
-  root.HubEffects = { SLOWEST: SLOWEST, speedOf: speedOf, smooth: smooth, add: add, help: { dim: dim, melt: melt, mod: mod, dice: dice, clamp: clamp, swing: swing, bell: bell, ramp: ramp, sum: sum }, MOVES: MOVES, MAX: MAX, PARTS: PARTS, SHOTS: SHOTS, topsFor: topsFor, topOf: topOf, dim: dim, moveOf: moveOf, movesFor: movesFor, plan: plan, along: along, strand: strand, steps: steps, colour: colour, frames: frames, single: single, rgb: rgb, hex: hex, mix: mix };
+  // ---- Other colours for an effect that is there already (lights.js, core/choices.js) ----
+  function lit(c) { return Math.max(c[0], c[1], c[2]) / 255; }
+  // The same recipe in the colours of a scheme. What was dark stays dark: a gap between two colours, a night sky behind the stars, and all of one that is made for sleeping.
+  function tint(e, colors) {
+    var x = JSON.parse(JSON.stringify(e)), to = (colors || []).slice(0, MAX); if (!to.length) return x;
+    if (e.move === 'paint') { // painted by hand: every colour that was used becomes another
+      var is = [], swap = function (m) { Object.keys(m || {}).forEach(function (k) { var i = is.indexOf(m[k]); if (i < 0) i = is.push(m[k]) - 1; if (lit(rgb(m[k])) >= 0.12) m[k] = to[i % to.length]; }); };
+      swap(x.panels); (x.shots || []).forEach(swap); x.colors = to; delete x.bright; return x;
+    }
+    var was = coloursOf(e).map(function (c, i) { return dim(c, brightOf(e, i)); }), most = Math.max.apply(null, was.map(lit)), out = [], used = 0, i, v;
+    if (was.every(function (c) { return lit(c) >= 0.5; }) && most >= 0.75) { x.colors = to; delete x.bright; return x; }
+    for (i = 0; out.length < MAX && (i < was.length || used < to.length); i++) {
+      v = i < was.length ? lit(was[i]) : most; if (v < 0.12) { out.push(hex(was[i])); continue; }
+      if (v >= 0.5 && most >= 0.75) v = 1; out.push(hex(dim(rgb(to[used++ % to.length]), v)));
+    }
+    x.colors = out; delete x.bright; return x;
+  }
+  // For one that isn't made with a recipe: a colour of it, in the scheme's. from: its own colours, each becoming the one of `to` in the same place; what lies in between goes along.
+  function recolour(from, to) {
+    var full = function (c) { var m = Math.max(c[0], c[1], c[2]) || 1; return dim(c, 255 / m); }, a = from.map(rgb).filter(function (c) { return lit(c) >= 0.12; }).map(full), b = to.map(rgb); if (!a.length || !b.length) return function (c) { return c; };
+    return function (c) {
+      var m = Math.max(c[0], c[1], c[2]); if (m < 3) return c;
+      var u = dim(c, 255 / m), sum = 0, o = [0, 0, 0], d = a.map(function (x) { return Math.pow(x[0] - u[0], 2) + Math.pow(x[1] - u[1], 2) + Math.pow(x[2] - u[2], 2); }), least = Math.min.apply(null, d);
+      d.forEach(function (q, i) { var w = Math.exp((least - q) / 5000), t = b[i % b.length]; sum += w; o[0] += t[0] * w; o[1] += t[1] * w; o[2] += t[2] * w; });
+      return [Math.round(o[0] / sum * m / 255), Math.round(o[1] / sum * m / 255), Math.round(o[2] / sum * m / 255)];
+    };
+  }
+
+  root.HubEffects = { tint: tint, recolour: recolour, SLOWEST: SLOWEST, speedOf: speedOf, smooth: smooth, add: add, help: { dim: dim, melt: melt, mod: mod, dice: dice, clamp: clamp, swing: swing, bell: bell, ramp: ramp, sum: sum }, MOVES: MOVES, MAX: MAX, PARTS: PARTS, SHOTS: SHOTS, topsFor: topsFor, topOf: topOf, dim: dim, moveOf: moveOf, movesFor: movesFor, plan: plan, along: along, strand: strand, steps: steps, colour: colour, frames: frames, single: single, rgb: rgb, hex: hex, mix: mix };
   if (typeof module !== 'undefined' && module.exports) { module.exports = root.HubEffects; require('./moves.js')(root.HubEffects); } // (a browser loads moves.js after this one)
 })(typeof window !== 'undefined' ? window : {});

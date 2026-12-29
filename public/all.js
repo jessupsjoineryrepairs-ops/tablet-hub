@@ -23,7 +23,7 @@
   }
   function cards(L, box) {
     [].forEach.call(box.querySelectorAll('.lx-card.all canvas'), function (c) {
-      var k = c.getAttribute('data-k'), l = L.first[k], x = theme(L, c.parentNode.parentNode.getAttribute('data-v')); L.cards.push({ el: c, x: x.parts[k], see: false, own: true, board: l.board, lamp: l.lamp, o: l.o });
+      var k = c.getAttribute('data-k'), l = L.first[k], x = theme(L, c.parentNode.parentNode.getAttribute('data-v')); L.cards.push({ el: c, x: x.parts[k], see: false, own: true, id: l.id, board: l.board, lamp: l.lamp, o: l.o });
     });
   }
   // The theme they all play, if it's one, and how bright they are.
@@ -32,10 +32,11 @@
     var on = chosen(L).filter(lit), bri = on.map(function (id) { return dev(id).state.brightness; }).filter(function (b) { return b != null; }), x = L.want ? null : L.list.filter(function (y) { return plays(L, y); })[0];
     return { id: L.want ? L.want.id : x ? x.id : null, on: !!(L.want || on.length), color: null, bri: bri.length ? Math.round(bri.reduce(function (a, b) { return a + b; }, 0) / bri.length) : null, online: true };
   }
-  function plays(L, x) { var on = x ? chosen(L).filter(lit) : []; return !!on.length && on.every(function (id) { return (dev(id).state || {}).effect === x.parts[L.kinds[id].kind].id; }); }
+  function plays(L, x) { var on = x ? chosen(L).filter(lit) : []; return !!on.length && on.every(function (id) { var s = dev(id).state || {}, want = x.parts[L.kinds[id].kind].id; return s.effect === want || (/^my:p/.test(s.effect || '') && (s.effects || []).some(function (e) { return e.id === s.effect && e.pick === want; })); }); } // (in other colours it's still that one)
   // What one light shows now: { key, play, since }
   function showing(L, id) {
-    var l = L.kinds[id], d = dev(id), s = d.state || {}, w = L.want && L.want.on.indexOf(id) >= 0 && theme(L, L.want.id), eff = w ? w.parts[l.kind].id : lit(id) ? s.effect : null, key = JSON.stringify([w || lit(id), eff, eff ? s.palette && !w : s.color || s.white]), h = L.seen[id];
+    var l = L.kinds[id], d = dev(id), s = d.state || {}, P = L.pre && L.on.indexOf(id) >= 0 ? L.pre : null; if (P) return before(L, l, P);
+    var w = L.want && L.want.on.indexOf(id) >= 0 && theme(L, L.want.id), eff = w ? w.parts[l.kind].id : lit(id) ? s.effect : null, key = JSON.stringify([w || lit(id), eff, eff ? s.palette && !w : s.color || s.white]), h = L.seen[id];
     if (h && h.key === key) return h;
     h = L.seen[id] = { key: key, play: null, eff: eff, from: S.clock() };
     var of = function (x) { h.play = G.player(x, l.o); }, part = eff && L.list.map(function (y) { return y.parts[l.kind]; }).filter(function (p) { return p.id === eff; })[0];
@@ -45,12 +46,18 @@
     }
     return h;
   }
+  // While its colours and speed are chosen (lights.js): how it will look on this one.
+  function before(L, l, P) {
+    var x = P.x.parts[l.kind], key = JSON.stringify(['pre', x.id, P.set && P.set[1], P.speed, !!x.films]), h = L.seen[l.id]; if (h && h.key === key) return h;
+    if (x.film && !x.films && !x.asked) { x.asked = true; U.api('GET', '/api/effects/film?device=' + encodeURIComponent(l.id) + '&id=' + encodeURIComponent(x.id)).then(function (r) { x.films = r.films; x.at = 1; }, function () { x.film = false; }); }
+    return (L.seen[l.id] = { key: key, play: S.dress(x, l.o), from: h && h.pre ? h.from : S.clock(), pre: true });
+  }
   function draw(L) {
     if (!L.kinds) return;
     var all = L.box.querySelectorAll('.lx-lights button'), i; L.odd = !L.odd; // half of them at a time
     for (i = L.odd ? 1 : 0; i < all.length; i += 2) {
       var b = all[i], id = b.getAttribute('data-v'), l = L.kinds[id], d = dev(id), s = d.state || {}; b.classList.toggle('sel', L.on.indexOf(id) >= 0); b.disabled = !d.online; if (!l) continue;
-      var h = showing(L, id), on = L.want && L.want.on.indexOf(id) >= 0 || lit(id), v = on ? 0.4 + 0.6 * (s.brightness == null ? 100 : s.brightness) / 100 : 0.15, c = b.firstChild, cols = h.play.at(Math.max(0, S.clock() - (s.since && s.effect === h.eff ? s.since / 1000 : h.from) - (h.play.lead || 0)));
+      var h = showing(L, id), on = h.pre || L.want && L.want.on.indexOf(id) >= 0 || lit(id), v = h.pre ? 1 : on ? 0.4 + 0.6 * (s.brightness == null ? 100 : s.brightness) / 100 : 0.15, c = b.firstChild, cols = h.play.at(Math.max(0, S.clock() - (s.since && s.effect === h.eff ? s.since / 1000 : h.from) - (h.play.lead || 0)));
       G.size(c, 1.25); if (l.board) G.wall(c, l.board, cols, { room: 0.92, v: v }); else if (l.lamp) G.lamp(c, cols[0], v); else G.strip(c, cols, v);
     }
   }
@@ -59,5 +66,5 @@
     var want = L.want = { id: x.id, at: Date.now(), on: ids }; L.sig = null;
     ids.forEach(function (id) { U.act(id, 'effect', x.parts[L.kinds[id].kind].id).catch(function () { want.on = want.on.filter(function (k) { return k !== id; }); if (!want.on.length && L.want === want) L.want = null; L.sig = null; }); });
   }
-  S.all = { tiles: tiles, load: load, card: card, cards: cards, current: current, draw: draw, play: play, lit: lit };
+  S.all = { tiles: tiles, load: load, card: card, cards: cards, current: current, draw: draw, play: play, lit: lit, chosen: chosen };
 })();

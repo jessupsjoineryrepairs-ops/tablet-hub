@@ -477,7 +477,7 @@ class Assistant {
         if (s[k] != null && s[k] !== '') st[k] = s[k];
       }
       const opts = {};
-      if (Array.isArray(s.effects) && s.effects.length) opts.effects = s.effects.slice(0, 140).map((e) => ({ id: e.id, name: e.name }));
+      if (Array.isArray(s.effects) && s.effects.length) opts.effects = s.effects.filter((e) => !e.fold).concat(s.effects.filter((e) => e.fold)).slice(0, 140).map((e) => ({ id: e.id, name: e.name }));
       if (d.kind === 'climate' && d.info && d.info.modes) {
         opts.modes = {};
         for (const m of Object.keys(d.info.modes)) {

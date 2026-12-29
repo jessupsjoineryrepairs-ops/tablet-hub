@@ -7,6 +7,7 @@ const off = (now) => { if (process.env.HUB_SEASON === 'christmas') return false;
 const person = () => /^(?:Nova|the hub tablet|a tablet|a phone|a computer|another screen)\b/.test(who());
 // id: an effect as a light knows it; e: how it is in that light's list
 function isXmas(id, e) {
+  const p = id && require('./myfx').pick(id); if (p) return !p.chosen && isXmas(p.of, { name: p.name }); // (only its speed was changed; in other colours it isn't a Christmas look any more)
   if (!id || id === 'fx:tree' || /^my:/.test(id)) return false; // (copying the tree, and what was built here)
   // The effects by their name, not by the group they are shown in: snow and gold stars are for the whole year.
   const D = require('./designs'), F = require('./fx'), d = D.byId(id), f = /^fx:/.test(id) ? F.EFFECTS[String(id).slice(3)] : null;

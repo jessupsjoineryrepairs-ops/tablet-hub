@@ -9,7 +9,20 @@ const TRY = 'my:try'; // the one being built, while it is shown on the lights
 let trying = null;
 const all = () => { const s = store.load().settings; return Array.isArray(s.myFx) ? s.myFx : (s.myFx = []); };
 const is = (id) => /^my:/.test(String(id));
-const get = (id) => (id === TRY ? trying : (is(id) && all().find((x) => x.id === id)) || null);
+// Effects of the hub in other colours or at another speed (core/choices.js): played by their id like the ones people build, but not among those.
+const MOST = 80, picks = () => { const s = store.load().settings; return Array.isArray(s.fxPicks) ? s.fxPicks : (s.fxPicks = []); };
+const pick = (id) => (is(id) && picks().find((x) => x.id === id)) || null;
+const get = (id) => (id === TRY ? trying : (is(id) && (all().find((x) => x.id === id) || pick(id))) || null);
+function keep(e) {
+  const id = 'my:p' + crypto.createHash('sha1').update(JSON.stringify(e)).digest('hex').slice(0, 10), l = picks(), i = l.findIndex((x) => x.id === id);
+  l.unshift(i < 0 ? Object.assign({ id }, e) : l.splice(i, 1)[0]);
+  if (l.length > MOST) { // the oldest that nothing uses: no light, schedule, scene or favourite
+    const db = store.load(), rest = JSON.stringify(Object.assign({}, db, { settings: Object.assign({}, db.settings, { fxPicks: 0 }) }));
+    for (let k = l.length - 1; k > 0 && l.length > MOST; k--) if (!rest.includes(l[k].id)) l.splice(k, 1);
+  }
+  store.save();
+  return id;
+}
 
 function clean(b, needName) {
   const name = String(b.name || '').trim().slice(0, 30), hex = (c) => (/^#[0-9a-f]{6}$/i.test(String(c)) ? String(c).toLowerCase() : null);
@@ -121,5 +134,6 @@ const colours = (e) => { const p = [].concat(...pictures(e).map((x) => Object.va
 const kindOf = (adapter, dev) => (adapter && adapter.panels && adapter.panels(dev) ? 'panels' : 'strip');
 // (one painted panel by panel is for the Nanoleaf with those panels, and one that moves round rings for one that has them)
 const fits = (e, adapter, dev) => e.for === kindOf(adapter, dev) && !((E.moveOf(e) || {}).on && dev._layout && E.moveOf(e).on !== dev._layout) && (e.move !== 'paint' || !dev._panels || dev._panels.list.some((p) => pictures(e).some((x) => x[p.panelId])));
-const LIST = (adapter, dev) => all().filter((e) => fits(e, adapter, dev)).map((e) => ({ id: e.id, name: e.name, by: 'me', move: move(e), colors: colours(e), pic: e.for === 'panels', along: !!(E.moveOf(e) || {}).along }));
-module.exports = { TRY, all, is, get, save, remove, setTry, tryOn, tryKeep, tryEnd, changed, gone, colours, move, kindOf, fits, LIST, clean };
+const LIST = (adapter, dev) => all().filter((e) => fits(e, adapter, dev)).map((e) => ({ id: e.id, name: e.name, by: 'me', move: move(e), colors: colours(e), pic: e.for === 'panels', along: !!(E.moveOf(e) || {}).along }))
+  .concat(picks().filter((e) => fits(e, adapter, dev)).map((e) => ({ id: e.id, name: e.name, by: 'pick', pick: e.of, move: move(e), colors: colours(e), pic: e.for === 'panels', along: !!(E.moveOf(e) || {}).along })));
+module.exports = { TRY, all, is, get, pick, keep, save, remove, setTry, tryOn, tryKeep, tryEnd, changed, gone, colours, move, kindOf, fits, LIST, clean };

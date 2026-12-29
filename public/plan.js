@@ -96,7 +96,8 @@
     }
     if (r.wait) return null;
     if (!r.list) return [['Effects', fxOf(d)]]; // it didn't say: all of them in one list
-    return window.HubLights.sorted(r.list, r.loved || [], r.kind, r.kind === 'panels' ? d.id : (d.info || {}).strip ? 'strips' : 'others').filter(function (g) { return g[1].length; });
+    var now = r.list.filter(function (x) { return (x.fold || x.pick) && x.id === (M.looks[d.id] || {}).effect; }), playing = r.list.filter(function (x) { return x.pick && x.id === (d.state || {}).effect && now.indexOf(x) < 0; }); // (what it has already, also when that isn't in the short list; and what the light plays now, in the colours that were chosen for it)
+    return (now.length ? [['In this schedule', now]] : []).concat(playing.length ? [['Playing now', playing]] : [], window.HubLights.sorted(r.list, r.loved || [], r.kind, r.kind === 'panels' ? d.id : (d.info || {}).strip ? 'strips' : 'others')).filter(function (g) { return g[1].length; });
   }
   function filterOf(gs) { return gs.some(function (g) { return g[0] === M.filter; }) ? M.filter : 'All'; }
   function chipsHtml(d) {

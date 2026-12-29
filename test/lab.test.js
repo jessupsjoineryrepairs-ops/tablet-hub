@@ -98,22 +98,49 @@ test('what is called calm is calm: no panel changes quickly, and a slow speed is
   assert.ok(breaths(-4) > 2.5 * breaths(1), breaths(-4) + ' ' + breaths(1));
 });
 
-// "Some of them were just static images, they weren't actually animated" (30 December 2026): the calm ones take so long that a small picture of them seemed to stand still.
-test('every small picture is seen to move within a few seconds, and a calm one isn\'t made hectic; only one that is made to stand still does', () => {
-  global.window = { HubEffects: E }; require('vm').runInThisContext(fs.readFileSync(path.join(__dirname, '../public/glow.js'), 'utf8')); const G = global.window.HubGlow; delete global.window;
+// "I don't want the previews to be sped up. I want them to be actually as they are on the lights" (30 December 2026)
+const glow = () => { global.window = { HubEffects: E }; require('vm').runInThisContext(fs.readFileSync(path.join(__dirname, '../public/glow.js'), 'utf8')); const G = global.window.HubGlow; delete global.window; return G; };
+test('a small picture goes as fast as the light does, every one moves, and one that was given a speed goes that much quicker or slower', () => {
+  const G = glow(); assert.ok(!G.pace && !/\.pace\(/.test(fs.readFileSync(path.join(__dirname, '../public/lights.js'), 'utf8')), 'nothing is sped up');
   for (const list of [rings, row]) {
-    const all = D.places(list, 0), kind = D.layout(list, 0), still = [], stuck = [], hectic = [];
-    for (const d of D.offered(list, 0)) {
-      const x = L.look(d.id, kind); if (x.film) x.films = D.framesOf(d, all).map((l) => l.map((c) => [c[0], c[1] / 10]));
-      const p = G.player(x, { places: all.map(D.placed) }); if (p.still) { still.push(d.name); continue; }
-      const k = G.pace(p), got = []; let light = 0;
-      for (let j = 0; j < 12; j++) { // three seconds, looked at every half second
-        const a = p.at((1 + j * 4.1) * k).map((c) => c.slice()); let m = 0; light += a.reduce((n, c) => n + Math.max(...c), 0) / a.length / 12;
-        for (let q = 1; q <= 6; q++) m = Math.max(m, p.at((1 + j * 4.1 + q / 2) * k).reduce((n, c, i) => n + Math.max(...c.map((v, z) => Math.abs(v - a[i][z]))), 0) / a.length); got.push(m);
-      }
-      got.sort((a, b) => a - b); if (got[6] < 0.12 * light + 5) stuck.push(d.name + ' ' + [k, got[6].toFixed(0), light.toFixed(0)]);
-      if (D.moodOf(d) === 'Calm' && k > 1 && got[6] > 170) hectic.push(d.name + ' ' + [k, got[6].toFixed(0)]);
-    }
-    assert.deepStrictEqual([still, stuck, hectic], [kind === 'row' ? ['Still Rainbow'] : [], [], []], kind);
+    const all = D.places(list, 0), kind = D.layout(list, 0), still = [];
+    for (const d of D.offered(list, 0)) { const x = L.look(d.id, kind); if (x.film) x.films = D.framesOf(d, all).map((l) => l.map((c) => [c[0], c[1] / 10])); if (G.player(x, { places: all.map(D.placed) }).still) still.push(d.name); }
+    assert.deepStrictEqual(still, kind === 'row' ? ['Still Rainbow'] : []);
   }
+  const p = G.player({ like: { for: 'strip', move: 'run', colors: ['#ff0000', '#00ff00', '#0000ff'], speed: 3 } }, {}), q = G.quick(p, 3), a = p.at(6).map((c) => c.slice()); assert.deepStrictEqual(q.at(2).map((c) => c.slice()), a);
+});
+
+// "There's a lot of effects in there, but they're pretty much all the same in just different colours" (30 December 2026)
+test('the short list of a Tapo strip: one of each movement, everything else still there to be played, and its colours offered with the one that stands for it', () => {
+  const short = require('../adapters/tapo-short'), fx = require('../core/fx'), all = T.LIST.concat(fx.LIST.filter((x) => x.id !== 'fx:tree')), ids = all.map((x) => x.id), said = Object.keys(short.FOLD).concat(Object.keys(short.SHELF));
+  assert.deepStrictEqual(said.slice().sort(), ids.slice().sort(), 'every effect is in it once, or folded under one'); assert.strictEqual(new Set(said).size, said.length); assert.strictEqual(Object.keys(short.SHELF).length, 30);
+  const state = { along: 'a', effects: short.mark(all, 'a') }, lab = L.of(strip, state, {}), seen = lab.list.filter((x) => !x.fold); assert.strictEqual(lab.list.length, all.length); assert.strictEqual(seen.length, 30);
+  assert.strictEqual(new Set(seen.map((x) => x.like.move)).size >= 28, true, 'they move differently'); for (const x of seen) assert.ok(x.shelf && (x.tint || x.from), x.name);
+  assert.ok(seen.find((x) => x.id === 'tapo:swell').own.some((c) => c[0] === 'Blue Lagoon'));
+  assert.ok(!short.mark(all, 'none').find((x) => x.id === 'strip:rainbow').fold, 'one that shows one colour at a time keeps what only it can do itself');
+});
+
+test('an effect in other colours and at another speed: an effect of its own, the one it was made from stays as it was', () => {
+  const C = require('../core/choices'), tempo = require('../core/tempo'), season = require('../core/season'), A = require('../adapters/tapo-along'), dev = { id: 's', adapter: 'tapo', kind: 'light', info: { strip: true }, config: { along: 'a' } }, was = JSON.stringify(A.runOf('tapo:comets'));
+  assert.strictEqual(C.value(dev, 'tapo:comets', { speed: 50 }), 'tapo:comets', 'nothing chosen: itself');
+  const id = C.value(dev, 'tapo:comets', { colors: ['#ff0000', '#00ff00'], scheme: 'Christmas', speed: 80 }), e = M.get(id);
+  assert.deepStrictEqual([e.name, e.move, e.colors, tempo.at(dev, id), M.all().some((x) => x.id === id)], ['Comets · Christmas', 'comet', ['#ff0000', '#00ff00'], 80, false]);
+  assert.strictEqual(JSON.stringify(A.runOf('tapo:comets')), was); assert.strictEqual(tempo.at(dev, 'tapo:comets'), 50); assert.ok(A.runs(dev, id));
+  assert.strictEqual(C.value(dev, id, { colors: ['#ff0000', '#00ff00'], scheme: 'Christmas', speed: 80 }), id, 'the same again is the same one');
+  tempo.put(dev, id, 50); assert.strictEqual(tempo.at(dev, id), 50, 'back to the middle on this light'); C.value(dev, id, { colors: ['#ff0000', '#00ff00'], scheme: 'Christmas', speed: 80 }); assert.strictEqual(tempo.at(dev, id), 80);
+  const quick = C.value(dev, 'fx:heart', { speed: 90 }); assert.notStrictEqual(quick, 'fx:heart'); assert.strictEqual(M.get(quick).name, 'Heartbeat');
+  // A Christmas look at another speed is still one, in other colours it isn't.
+  assert.ok(season.isXmas(C.value(dev, 'tapo:toytrain', { speed: 90 })) === season.isXmas('tapo:toytrain') && season.isXmas(C.value(dev, 'fx:santa', { speed: 90 })) && !season.isXmas(C.value(dev, 'fx:santa', { colors: ['#0000ff'], speed: 50 })));
+  // Panels: made with a recipe, or painted.
+  const n = nano(rings), all = D.places(rings, 0); n.config = {};
+  for (const d of D.offered(rings, 0)) { const v = C.value(n, d.id, { colors: ['#00ff00', '#00c800'], scheme: 'Green', speed: 50 }), f = D.framesOf(D.byId(v), all); assert.strictEqual(f.length, all.length); if (!d.mine) assert.ok(f.every((l, i) => l.length === D.framesOf(d, all)[i].length && l.every(([c]) => c[0] <= 2 && c[2] <= 2)), d.name + ' is green all over'); }
+  assert.ok(require('../core/store').load().settings.fxPicks.length <= 80, 'the oldest go when nothing uses them'); assert.strictEqual(L.of(n, { effects: M.LIST({ panels: () => true }, n) }, {}).list.filter((x) => x.pick && !x.like).length, 0);
+  // What is dark stays dark.
+  assert.deepStrictEqual(E.tint({ for: 'strip', move: 'blocks', colors: ['#ffffff', '#050508'], speed: 4 }, ['#ff0000', '#00ff00']).colors, ['#ff0000', '#050508', '#00ff00']);
+});
+
+test('colour schemes: seventy or more, no two the same, each with a picture that can be drawn', () => {
+  global.window = {}; require('vm').runInThisContext(fs.readFileSync(path.join(__dirname, '../public/schemes.js'), 'utf8')); const H = global.window.HubSchemes; delete global.window;
+  assert.ok(H.LIST.length >= 70); assert.strictEqual(new Set(H.LIST.map((s) => s[0].toLowerCase())).size, H.LIST.length); assert.strictEqual(new Set(H.LIST.map((s) => s[1].join())).size, H.LIST.length);
+  const src = fs.readFileSync(path.join(__dirname, '../public/schemes.js'), 'utf8'); for (const s of H.LIST) { assert.ok(s[1].length > 1 && s[1].length <= E.MAX && s[1].every((c) => /^#[0-9a-f]{6}$/.test(c)), s[0]); assert.ok(new RegExp('\\b' + s[3] + ': \\[').test(src), s[0] + ' has a sign'); }
 });

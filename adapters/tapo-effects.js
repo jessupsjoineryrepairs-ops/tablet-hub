@@ -125,6 +125,18 @@ Object.assign(EFFECTS, since('2026-12-27', {
   warmhug: lane('Calm', 'Warm Hug', 'Amber and red, soft and slow', 'run', ['#ff8200', '#ff5000', '#ff280a', '#ff6400'], -1, { size: 4 }),
   deepsleep: lane('Calm', 'Deep Sleep', 'The darkest reds, creeping by all night long', 'shimmer', ['#780a00', '#5a0500', '#8c1e00'], -2, { size: 5 }),
 }));
+// 30 December 2026: the ones that stand for a movement in the short list (tapo-short.js), named after how they move, as their colours are chosen.
+Object.assign(EFFECTS, {
+  flowing: lane('Calm', 'Flowing Colours', 'Your colours glide along the strip, one melting into the next', 'run', ['#ff5000', '#ff1e78', '#8c28ff', '#0078ff'], 2),
+  swell: lane('Calm', 'Rolling Waves', 'Long waves, bright and dark, rolling slowly by', 'wave', ['#0050ff', '#00a0dc', '#00e6be'], 1, { size: 4 }),
+  silken: lane('Calm', 'Silky Shimmer', 'Every colour in many shades, like silk in the light', 'shimmer', ['#7800ff', '#ff1e96', '#0050ff'], 1),
+  skylights: lane('Nature', 'Dancing Sky', 'Bands of light, some bright and some faint, drifting by', 'aurora', ['#00ff78', '#00c8b4', '#5a28ff', '#b41edc'], 3),
+  coals: lane('Nature', 'Open Fire', 'Glowing spots that flare up and sink away', 'embers', ['#ff5a00', '#ff2800', '#ff9614', '#b41400'], 4),
+  twinkles: lane('Nature', 'Little Lights', 'Single lights here and there, some bright and some faint', 'fairy', ['#ffaa28', '#ff7814', '#ffc850', '#ff5a1e'], 3),
+  comets: lane('Lively', 'Comets', 'Bright heads with a tail, racing along the dark strip', 'comet', ['#00a0ff', '#ff28b4', '#ffaa14'], 6),
+  marching: lane('Lively', 'Marching Blocks', 'Blocks of colour, moving along one behind the other', 'blocks', ['#ff0000', '#ff8200', '#f0f000', '#00c83c', '#0064ff', '#8c00ff'], 4),
+  crawler: lane('Lively', 'Long Snake', 'One long snake of all your colours, with the dark behind it', 'snake', ['#00e65a', '#00c8ff', '#7850ff'], 5, { size: 4 }),
+});
 // What each of the older ones is for.
 const MOOD = {
   Calm: ['meeting', 'tide', 'mermaid', 'blossom', 'lavender', 'sunrise', 'breath', 'jelly', 'sunset', 'ripples', 'curtains'], Nature: ['peacock', 'river', 'koi', 'embers', 'firefly', 'aurora', 'ocean', 'fire', 'lightning', 'northern'],
@@ -165,20 +177,20 @@ const coloursOf = (e) => (e.type === 'random' ? [0, 0.25, 0.5, 0.75, 1].map((t) 
 const LIST = Object.keys(EFFECTS).map((k) => { const e = EFFECTS[k]; return { id: 'tapo:' + k, name: e.name, by: 'hub', about: e.about || ABOUT[k], move: moves(e), colors: coloursOf(e).slice(0, 8), pic: true }; })
   .concat(Object.keys(official.OFFICIAL).map((k) => ({ id: 'strip:' + k, name: official.OFFICIAL[k].name, about: official.ABOUT[k], colors: official.OFFICIAL[k].display_colors.map((c) => hexOf(c[0], c[1], 100)) })));
 
-// A still picture of an effect: its colours on the lights of a strip in an arch.
+// A still picture of an effect: its colours on the lights of a strip, straight along a wall.
 function picture(id) {
   const e = EFFECTS[String(id).replace(/^tapo:/, '')];
   if (!e) return null;
   const N = 27, dots = [], cs = e.type === 'random' ? null : e.sequence;
   for (let i = 0; i < N; i++) {
-    const u = i / (N - 1), a = Math.PI * (1 - u), x = 160 + 128 * Math.cos(a), y = 186 - 134 * Math.sin(a);
+    const u = i / (N - 1), x = 12 + 296 * u, y = 70;
     let c;
     if (!cs) { const r = (n) => { const v = Math.sin((i + 1) * n) * 9973; return v - Math.floor(v); }; c = hexOf(span(e.hue_range, r(12.9)), span(e.saturation_range, r(78.2)), span(e.brightness_range, Math.pow(r(37.7), 1.4))); } else {
       const run = e.direction === IN || e.direction === OUT ? Math.abs(u - 0.5) * 2 : u, p = (e.direction === OUT ? run : e.direction === IN ? 1 - run : run) * (cs.length - 1), n = Math.min(cs.length - 2, Math.floor(p)), f = p - n;
       const A = hsvToRgb(cs[n][0] % 360, cs[n][1] / 100, cs[n][2] / 100), B = hsvToRgb(cs[n + 1][0] % 360, cs[n + 1][1] / 100, cs[n + 1][2] / 100);
       c = rgbToHex(A.r + (B.r - A.r) * f, A.g + (B.g - A.g) * f, A.b + (B.b - A.b) * f);
     }
-    dots.push('<circle cx="' + x.toFixed(0) + '" cy="' + y.toFixed(0) + '" r="26" fill="' + c + '" opacity=".16"/><circle cx="' + x.toFixed(0) + '" cy="' + y.toFixed(0) + '" r="10" fill="' + c + '"/>');
+    dots.push('<ellipse cx="' + x.toFixed(0) + '" cy="' + (y + 52) + '" rx="17" ry="78" fill="' + c + '" opacity=".2"/><circle cx="' + x.toFixed(0) + '" cy="' + y.toFixed(0) + '" r="6" fill="' + c + '"/>');
   }
   return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 250">' + dots.join('') + '</svg>';
 }

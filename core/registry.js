@@ -197,6 +197,7 @@ class Registry extends EventEmitter {
     if (this.fx && dev.kind === 'light' && (dev.caps || []).includes('color')) {
       caps = caps.includes('effects') ? caps : caps.concat('effects');
       state = Object.assign({}, state, { fxKind: myfx.kindOf(adapter, dev), effects: myfx.LIST(adapter, dev).concat(state.effects || [], this.fx.list()) });
+      if (dev.adapter === 'tapo' && (dev.info || {}).strip) state.effects = require('../adapters/tapo-short').mark(state.effects, state.along);
       const cur = this.fx.current(dev.id);
       if (cur) state.effect = cur; else if (adapter.since) state.since = adapter.since(dev);
     }
