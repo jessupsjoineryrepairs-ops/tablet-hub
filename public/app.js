@@ -5217,6 +5217,18 @@
     return '<div class="cfx fx-' + kind + '" aria-hidden="true">' + h + (kind === 'tv' ? '<b></b>' : '') + '</div>';
   }
   function liveIcon(kind) { return (window.HubScene && HubScene.icons[kind]) || ''; }
+  // On the home page of the tablet the cards sit between the time and the round buttons, in the middle of that: "so I can still see the time" (29 December 2026).
+  // (The music and TV card is as long as it is for its volume.)
+  function noticePlace() {
+    var box = $('noticeCards'), t = $('time'), w = window.innerWidth, left = 0, right = w, q; if (!box.firstChild) return;
+    if (state.page === 'home' && w > 900 && t && t.getClientRects().length) {
+      q = document.createRange(); q.selectNodeContents(t); q = q.getBoundingClientRect(); if (q.width && q.top < 90 && q.bottom > 0) left = q.right + 18;
+      [].forEach.call(document.querySelectorAll('.talk-btn'), function (b) { var z = b.getBoundingClientRect(); if (z.width && z.top < 90 && z.left > w / 2) right = Math.min(right, z.left - 16); });
+    }
+    if (!left || right - left < 420) { box.style.left = box.style.width = ''; return; }
+    box.style.width = Math.min(700, right - left) + 'px'; box.style.left = (left + right) / 2 + 'px';
+  }
+  window.addEventListener('resize', noticePlace); setInterval(noticePlace, 1000);
   function noticeCard(o) { // { key, icon, title, sub, text, hint, tap(card) }
     var box = $('noticeCards'), c = document.createElement('div'), timer = 0, drag = null, moved = false;
     Array.prototype.slice.call(box.children).forEach(function (x) { if (x.getAttribute('data-key') === o.key) x.remove(); }); // the newest from the same person replaces the last
@@ -5252,7 +5264,7 @@
     };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
     ['touchstart', 'touchmove', 'touchend'].forEach(function (n) { c.addEventListener(n, function (e) { e.stopPropagation(); }, { passive: true }); }); // the page underneath must not swipe too
-    box.insertBefore(c, box.firstChild); if (window.HubScene) HubScene.start(c, o.scene);
+    box.insertBefore(c, box.firstChild); noticePlace(); if (window.HubScene) HubScene.start(c, o.scene);
     while (box.children.length > 3) { var old = box.lastChild; if (old.classList.contains('stays')) old = old.previousSibling; old.remove(); }
     if (o.stays) c.classList.add('stays'); else c.stay(o.ms || CARD_MS);
     if (!o.quiet) try { chirp('message'); } catch (e) {}
