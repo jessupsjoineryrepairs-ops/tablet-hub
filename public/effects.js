@@ -629,6 +629,7 @@
     embers: 'flicker', trail: 'flash', meteors: 'flash', laser: 'storm', pulse: 'heart', glints: 'sparkle',
     clock: 'jump', prop: 'jump', eyes: 'jump', mirror: 'fade', pairs: 'flash', worm: 'jump', slant: 'fade', sides: 'jump', confetti: 'mix', wave: 'breathe', stripes: 'jump', beads: 'flash', train: 'jump',
     run: 'fade', blocks: 'jump', comet: 'flash', bands: 'fade' }; // one for panels or along a strip, on a light that can't
+  function near(e) { return NEAREST[e.move] || e.move || null; } // what a movement becomes on a light of one colour
   function single(e) {
     var one = alone(e), top = e.top && moveOf(e) && !(moveOf(e).still && e.then !== 'run') ? { star: 'sparkle', wave: 'breathe', beat: 'breathe', snow: 'sparkle' }[e.top] || e.top : '', c = String(e.topColor || '#ffffff'), much = muchOf(e), more = 0;
     if (top === 'breathe') return { every: one.every, at: function (t, n) { var x = one.at(t, n); t = t / easy(e); return { color: x.color, level: Math.max(1, Math.round(x.level * (LOW[much] + (1 - LOW[much]) * (0.5 + 0.5 * Math.cos(t))))) }; } };
@@ -699,6 +700,6 @@
     };
   }
 
-  root.HubEffects = { tint: tint, recolour: recolour, SLOWEST: SLOWEST, speedOf: speedOf, smooth: smooth, add: add, help: { dim: dim, melt: melt, mod: mod, dice: dice, clamp: clamp, swing: swing, bell: bell, ramp: ramp, sum: sum }, MOVES: MOVES, MAX: MAX, PARTS: PARTS, SHOTS: SHOTS, topsFor: topsFor, topOf: topOf, dim: dim, moveOf: moveOf, movesFor: movesFor, plan: plan, along: along, strand: strand, steps: steps, colour: colour, frames: frames, single: single, rgb: rgb, hex: hex, mix: mix };
+  root.HubEffects = { near: near, tint: tint, recolour: recolour, SLOWEST: SLOWEST, speedOf: speedOf, smooth: smooth, add: add, help: { dim: dim, melt: melt, mod: mod, dice: dice, clamp: clamp, swing: swing, bell: bell, ramp: ramp, sum: sum }, MOVES: MOVES, MAX: MAX, PARTS: PARTS, SHOTS: SHOTS, topsFor: topsFor, topOf: topOf, dim: dim, moveOf: moveOf, movesFor: movesFor, plan: plan, along: along, strand: strand, steps: steps, colour: colour, frames: frames, single: single, rgb: rgb, hex: hex, mix: mix };
   if (typeof module !== 'undefined' && module.exports) { module.exports = root.HubEffects; require('./moves.js')(root.HubEffects); } // (a browser loads moves.js after this one)
 })(typeof window !== 'undefined' ? window : {});
