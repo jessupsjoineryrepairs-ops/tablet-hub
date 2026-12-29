@@ -32,7 +32,11 @@
   }
   // Pixels -> one byte each (dBZ times 3), a little softened: the radar's own dots are a kilometre wide.
   function field(px, w, h) {
-    var a = new Uint8Array(w * h), b = new Uint8Array(w * h), i, x, y; for (i = 0; i < a.length; i++) a[i] = px[i * 4 + 3] < 128 ? 0 : dbz(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]) * 3;
+    var a = new Uint8Array(w * h), b = new Uint8Array(w * h), i, x, y; for (i = 0; i < a.length; i++) {
+      var al = px[i * 4 + 3], v = al < 90 ? 0 : dbz(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]);
+      if (v === 4) v = 7 + Math.max(0, Math.min(1, (al - 120) / 70)) * 3; // the dust colour is the lightest rain, the more solid the more of it: what MetService's own radar has in yellow
+      a[i] = v * 3;
+    }
     for (y = 0; y < h; y++) for (x = 0; x < w; x++) { i = y * w + x; b[i] = (a[x ? i - 1 : i] + 2 * a[i] + a[x < w - 1 ? i + 1 : i]) >> 2; }
     for (y = 0; y < h; y++) for (x = 0; x < w; x++) { i = y * w + x; a[i] = (b[y ? i - w : i] + 2 * b[i] + b[y < h - 1 ? i + w : i]) >> 2; }
     return a;
@@ -76,7 +80,7 @@
 
   // ---- The drawing ----
   // How the rain is coloured: [dBZ, red, green, blue, how solid]. Also the little scale on the map.
-  var SHADES = [[7, 92, 150, 235, 0], [13, 92, 160, 240, 0.5], [20, 48, 122, 226, 0.78], [26, 34, 178, 170, 0.84], [31, 74, 200, 84, 0.88], [37, 246, 222, 72, 0.92], [43, 250, 146, 40, 0.94], [49, 232, 48, 44, 0.95], [56, 190, 32, 136, 0.96], [66, 240, 200, 255, 0.97]];
+  var SHADES = [[3, 150, 205, 245, 0], [6, 150, 205, 245, 0.34], [10, 135, 195, 245, 0.42], [13, 92, 160, 240, 0.56], [20, 48, 122, 226, 0.78], [26, 34, 178, 170, 0.84], [31, 74, 200, 84, 0.88], [37, 246, 222, 72, 0.92], [43, 250, 146, 40, 0.94], [49, 232, 48, 44, 0.95], [56, 190, 32, 136, 0.96], [66, 240, 200, 255, 0.97]];
   function shade(v) { for (var i = 0; i < SHADES.length - 1; i++) if (v < SHADES[i + 1][0]) break; if (i > SHADES.length - 2) return SHADES[SHADES.length - 1].slice(1); var a = SHADES[i], b = SHADES[i + 1], f = Math.max(0, (v - a[0]) / (b[0] - a[0])); return [1, 2, 3, 4].map(function (n) { return a[n] + (b[n] - a[n]) * f; }); }
   function inset(w, e, n, s) { return [(w - W0) / (E0 - W0), (MN - merc(n)) / (MN - MS), (e - w) / (E0 - W0), (merc(n) - merc(s)) / (MN - MS)]; }
   var NI = inset(172.3, 178.9, -34.2, -41.9), BAY = inset(175.5, 176.9, -37.15, -38.25); // the finer pictures: the North Island, and round the Bay of Plenty (as in globe.js)
@@ -159,7 +163,7 @@
     if (now) now.end();
     home = home && home.lat != null && home.lat < -34 && home.lat > -47.5 && home.lon > W0 && home.lon < E0 ? home : { lat: -37.69, lon: 176.17 };
     box.innerHTML = '<canvas class="rm-roads"></canvas><canvas class="rm-rain"></canvas><canvas class="rm-top"></canvas><div class="rm-say">Getting the rain…</div><div class="rm-z"><button data-z="1" aria-label="Closer">+</button><button data-z="-1" aria-label="Further off">−</button><button data-go="nz" aria-label="All of New Zealand">NZ</button><button data-go="home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M12 3.500 3 11.200h2.600V20h4.900v-5.400h3V20h4.900v-8.800H21z"/></svg></button><button id="rainBell" data-rainwatch="" aria-label="Tell me when rain is coming"><svg viewBox="0 0 24 24"><path d="M12 22a2.300 2.300 0 0 0 2.300-2.300H9.700A2.300 2.300 0 0 0 12 22zm6.800-6.300V11a6.800 6.800 0 0 0-5.400-6.700v-.6a1.400 1.400 0 0 0-2.800 0v.6A6.800 6.800 0 0 0 5.200 11v4.700l-1.700 1.700v.9h17v-.9z"/></svg></button></div><div class="rm-osm">Radar: RainViewer<span> · © OpenStreetMap contributors</span></div>' +
-      '<div class="rm-key"><span>Light</span><i style="background:linear-gradient(90deg,' + [14, 20, 26, 31, 37, 43, 49, 56].map(function (v) { return 'rgb(' + shade(v).slice(0, 3).map(Math.round).join() + ')'; }).join() + ')"></i><span>Heavy</span></div>' +
+      '<div class="rm-key"><span>Light</span><i style="background:linear-gradient(90deg,' + [8, 14, 20, 26, 31, 37, 43, 49, 56].map(function (v) { return 'rgb(' + shade(v).slice(0, 3).map(Math.round).join() + ')'; }).join() + ')"></i><span>Heavy</span></div>' +
       '<div class="rm-bar"><button class="rm-play" aria-label="Play or pause"></button><input type="range" min="0" max="1000" value="1000" aria-label="Time"><b></b></div>';
     var under = box.querySelector('.rm-rain'), low = box.querySelector('.rm-roads'), osm = box.querySelector('.rm-osm span'), ground = roads(low, function () { dirty = true; }), cv = box.querySelector('.rm-top'), g = cv.getContext('2d'), gl = screen(under, function () { dirty = true; }), say = box.querySelector('.rm-say'), play = box.querySelector('.rm-play'), bar = box.querySelector('input'), time = box.querySelector('.rm-bar b');
     var on = true, going = true, held = 0, pos = 1, full = false, rest = 0, was = 0, frames = [], info = null, k = 0, mid = spot(home.lat, home.lon), at = mid.slice(), raf = 0, soon = 0, W = 0, H = 0, D = 1, dirty = true, label = '', st = 0, aim = null, skew = 0, FAR = (E0 - W0) / 360 * 256 * Math.pow(2, 16.5);
