@@ -3153,12 +3153,13 @@
     var h = '<h2>Weather</h2><div class="sub">' + esc(wd.station || 'Your station') + ' · ' + new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) + ((wd.forecast || {}).picturesFrom ? ' · forecast pictures: ' + esc(wd.forecast.picturesFrom) : '') + '</div>' +
       '<div class="wx-tabs">' + tabs.map(function (k) { var kk = k === w.metric || (w.metric === 'rate' && k === 'rain'); return '<button data-wxm="' + k + '" class="' + (kk ? 'sel' : '') + '">' + esc(k === 'maps' ? 'Live maps' : WX[k].label) + '</button>'; }).join('') + '</div>';
     if (w.metric === 'maps') {
-      // The rain is the hub's own map (rainmap.js): Windy's play button can't be reached from here. The wind is Windy's map for pages to show (windy.com/embed), over Tauranga. Only built anew when the other map is picked: it would start over.
-      var over = w.map === 'wind' || w.map === 'strikes' ? w.map : 'radar', at = 'lat=-37.69&lon=176.17&zoom=8';
+      // The rain and the wind are the hub's own map (rainmap.js). Only built anew when the other map is picked: it would start over.
+      var over = w.map === 'wind' || w.map === 'strikes' ? w.map : 'radar';
       var maps = h + '<div class="wx-maps"><button data-wxmap="radar" class="' + (over === 'radar' ? 'sel' : '') + '">Rain</button><button data-wxmap="strikes" class="' + (over === 'strikes' ? 'sel' : '') + '">Lightning</button><button data-wxmap="wind" class="' + (over === 'wind' ? 'sel' : '') + '">Wind</button></div>' +
         (over === 'radar' ? '<div class="wx-map rm"></div>' : over === 'strikes' ? // Blitzortung.org's live map, the way it gives it to other pages to show (map.blitzortung.org/mapexample.html). Its rules: not for warnings, so the hub never tells anything from it.
-          '<iframe class="wx-map" title="Live lightning map" referrerpolicy="strict-origin-when-cross-origin" src="https://map.blitzortung.org/index.php?interactive=1&NavigationControl=1&FullScreenControl=0&Cookies=0&InfoDiv=0&MenuButtonDiv=0&ScaleControl=0&Advertisment=0&LightningCheckboxChecked=1&CirclesCheckboxChecked=1&MapStyle=0#' + (window.innerWidth < 700 ? '3.9' : '4.5') + '/-40.9/173.5"></iframe>' : '<iframe class="wx-map" title="Live map" src="https://embed.windy.com/embed2.html?' + at + '&level=surface&overlay=wind&product=ecmwf&metricWind=km%2Fh&metricTemp=%C2%B0C&metricRain=mm&message=true&calendar=now&type=map&location=coordinates"></iframe>');
-      if (maps !== w.lastHtml || !$('sheetBody').querySelector('.wx-map')) { w.lastHtml = maps; $('sheetBody').innerHTML = maps; if (over === 'radar') { HubRain.mount($('sheetBody').querySelector('.rm'), wd); rainBell(); } }
+          '<iframe class="wx-map" title="Live lightning map" referrerpolicy="strict-origin-when-cross-origin" src="https://map.blitzortung.org/index.php?interactive=1&NavigationControl=1&FullScreenControl=0&Cookies=0&InfoDiv=0&MenuButtonDiv=0&ScaleControl=0&Advertisment=0&LightningCheckboxChecked=1&CirclesCheckboxChecked=1&MapStyle=0#' + (window.innerWidth < 700 ? '3.9' : '4.5') + '/-40.9/173.5"></iframe>' : '<div class="wx-map rm"></div>');
+      if (maps !== w.lastHtml || !$('sheetBody').querySelector('.wx-map')) { w.lastHtml = maps; $('sheetBody').innerHTML = maps; if (over !== 'strikes') { var mb = $('sheetBody').querySelector('.rm'); HubRain.mount(mb, wd, over, over === 'wind' && function () { // no wind to be had: Windy's map, which was here before
+        mb.innerHTML = '<iframe class="wx-map" style="height:100%" title="Live wind map" src="https://embed.windy.com/embed2.html?lat=-37.69&lon=176.17&zoom=8&level=surface&overlay=wind&product=ecmwf&metricWind=km%2Fh&metricTemp=%C2%B0C&metricRain=mm&message=true&calendar=now&type=map&location=coordinates"></iframe>'; }); if (over === 'radar') rainBell(); } }
       return;
     }
     if (w.metric === 'station') {
@@ -3197,7 +3198,7 @@
     if (fh.length && (m.key === 'temp' || wind)) { var fp = best(fh, true); says += ' Still to come: up to ' + val(fp) + ' around <b>' + hm(new Date(fp.t)) + '</b>.'; }
     var whole = !wind || w.whole;
     show('<div class="wx-says">' + says + '</div>' + (wind ? '<div class="wx-maps wx-views"><button data-wxwhole="" class="' + (whole ? '' : 'sel') + '">Close up</button><button data-wxwhole="1" class="' + (whole ? 'sel' : '') + '">Whole day</button></div>' : '') +
-      '<div id="wxPlot" class="wx-plot"></div><div class="wx-tip">' + (whole ? 'Tap the chart to see any time.' : 'Swipe to go back in time. Tap the chart to see that time.') + '</div>');
+      '<div id="wxPlot" class="wx-plot"></div><div class="wx-tip">' + (whole ? 'Tap the chart to see any time.' : 'Swipe to go back in time. Tap the chart to see that time.') + '</div>' + (m.key === 'rain' && !back ? '<button class="btn wx-why" data-rainwhy="">What the rain card said</button>' + (w.why || '') : ''));
     var el = $('wxPlot');
     if (pts.length < 2) el.innerHTML = '<div class="empty-hint">The chart fills in as the station reports through the day.</div>';
     else wxChart(el, pts, m, unit, day0, !back, m.mode === 'last' ? null : peak, whole);
@@ -3214,6 +3215,13 @@
   }
   $('sheetBody').addEventListener('click', function (e) {
     if (state.sheetMode !== 'wx') return; var w = state.wx, c = e.target.closest('.wx-chart');
+    if (e.target.closest('[data-rainwhy]')) { // what it said today and what it went by: for when it was wrong
+      if (w.why) { w.why = ''; return renderWx(); }
+      fetch('/api/weather/radar').then(function (r) { return r.json(); }).then(function (j) {
+        var amt = function (v) { return v == null ? '–' : v + ' mm/h'; }; w.why = '<table class="wx-log"><tr><th>Time</th><th>The card</th><th>Your gauge</th><th>Radar</th></tr>' + ((j.log || []).slice().reverse().map(function (l) { return '<tr><td>' + hm(new Date(l.at)) + '</td><td>' + esc(l.said) + '</td><td>' + amt(l.gauge) + '</td><td>' + amt(l.radar) + ' <i>' + l.old + ' min old</i></td></tr>'; }).join('') || '<tr><td colspan="4">Nothing yet.</td></tr>') + '</table>';
+        if (state.wx === w) renderWx();
+      }).catch(function () {}); return;
+    }
     if (e.target.closest('[data-wxnow]')) { w.pick = w.view = null; w.swiped = 0; return renderWx(); }
     if (!c || !w.span) return; var r = c.getBoundingClientRect(), sw = c.parentNode; w.swiped = 0;
     w.view = w.span.t0 + sw.scrollLeft / r.width * (w.span.t1 - w.span.t0); w.pick = w.span.t0 + (e.clientX - r.left) / r.width * (w.span.t1 - w.span.t0); renderWx();
@@ -5257,7 +5265,7 @@
     c.addEventListener('pointermove', function (e) {
       if (!drag || c.leaving) return;
       var dx = e.clientX - drag.x, dy = Math.min(0, e.clientY - drag.y);
-      if (!moved && Math.abs(dx) < 10 && dy > -10) return;
+      if (!moved && Math.abs(dx) < 16 && dy > -16) return; // a finger that taps slides a little too
       moved = true; c.style.transition = 'none';
       if (Math.abs(dx) > -dy) { c.style.transform = 'translateX(' + dx + 'px)'; c.style.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / 500)); }
       else { c.style.transform = 'translateY(' + dy + 'px)'; c.style.opacity = '1'; }
@@ -5265,7 +5273,7 @@
     var up = function (e) {
       if (!drag || c.leaving) return;
       var dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag = null;
-      if (!moved) { if (e.type === 'pointerup') { if (c.classList.contains('open')) c.gone(); else o.tap(c); } return; }
+      if (!moved || (Math.abs(dx) < 30 && Math.abs(dy) < 30)) { c.style.transform = c.style.opacity = ''; if (e.type === 'pointerup') { if (c.classList.contains('open')) c.gone(); else o.tap(c); } return; }
       if (e.type === 'pointerup' && Math.abs(dx) > 90 && Math.abs(dx) > -dy) return c.gone(dx > 0 ? window.innerWidth : -window.innerWidth);
       if (e.type === 'pointerup' && dy < -40) return c.gone();
       c.style.transition = 'transform .2s, opacity .2s'; c.style.transform = ''; c.style.opacity = '';

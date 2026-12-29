@@ -289,7 +289,9 @@ class RainWatch extends EventEmitter {
     const born = this.taken(top); if (!dry && now - born > OLD) return null; // (without any rain every picture is the same)
     const fresh = this.seen !== top.path, l = look(home, list, (now - born) / 60000), wet = this.gauge(), db = store.load(), mem = db.rainMind = Object.assign({ said: 0, wet: 0 }, db.rainMind); this.seen = top.path;
     if (wet > 0) { // the gauge at home knows best, also how much: "the hub says it's raining now when it's actually just spitting" (29 December 2026)
-      const r = wet === true ? 1 : wet; mem.felt = now; l.wet = true; l.level = howHard(r); l.spit = r < 1; l.coming = null; if (l.more && l.more.level <= l.level) l.more = null;
+      const r = wet === true ? 1 : wet; mem.felt = now; l.wet = true; l.coming = null;
+      // Its bucket tips a quarter of a millimetre at a time: a few tips close together look like rain and are still drizzle (the card changed to raining and "it's pretty much the same"). So "raining" takes the radar as well, or a good deal in the gauge.
+      const real = r >= 2 || (r >= 1.2 && (l.mm || 0) >= 0.7); l.level = real ? howHard(r) : 0; l.spit = !real; if (l.more && l.more.level <= l.level) l.more = null;
     } else if (wet != null && l.wet) { // the gauge says 0 and the radar has rain here: drizzle, too fine for the gauge to feel. "It says stopped for now, dry at home, but it's actually still drizzling" (29 December 2026)
       l.wet = false; l.coming = null; l.due = true; if (now - (mem.felt || 0) < 24 * 3600000) l.level = 0; // (a gauge that works would have felt harder rain)
     }
@@ -318,6 +320,9 @@ class RainWatch extends EventEmitter {
       mem.clearAt = now; const c = Object.assign({ id: now }, clearing(l.clear, now)); this.keep(c); this.emit('coming', c);
     } else this.follow(l, now, fresh);
     if (l.wet || l.due) { mem.wet = now; mem.level = l.level || 0; } else if (now - mem.wet > 3600000) mem.told = 0;
+    // Why it says what it says, for the Rainfall page: so that can be looked at when it's wrong.
+    const shown = store.load().rainCard, line = { at: now, said: shown && shown.was !== 'over' ? shown.title : shown && now - (mem.over || 0) < 60000 ? shown.title : 'Nothing', gauge: typeof wet === 'number' ? Math.round(wet * 10) / 10 : null, radar: l.mm == null ? null : Math.round(l.mm * 10) / 10, old: Math.round(age) }, log = db.rainLog = db.rainLog || [], end1 = log[log.length - 1];
+    if (!end1 || end1.said !== line.said || now - end1.at > 28 * 60000) { log.push(line); if (log.length > 40) log.splice(0, log.length - 40); }
     return this.last;
   }
   start() { const go = () => this.check().then(() => { this.error = null; }, (e) => { this.error = e.message; }).then(() => this.warm()); clearInterval(this.timer); setTimeout(go, 40000).unref(); this.timer = setInterval(go, 5 * 60000); this.timer.unref(); }

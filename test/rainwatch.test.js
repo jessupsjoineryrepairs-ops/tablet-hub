@@ -136,7 +136,7 @@ test('harder rain behind the drizzle: a card of its own, with how hard, how far 
 test('the gauge at home: how much falls says what it is called; drizzle it can\'t feel is still spitting', async () => {
   const st = require('../core/store').load(), f = shower(-20, 0, 30, 0, 90, 60); n++; rain = (e, s, m) => (f(e, s, m) >= 0 ? 0xcec087 : -1); let rate = 0.4; const w = watch(() => HOME, () => rate); st.rainCard = { id: T0, title: 'x', text: 'x', was: 'coming' };
   const at = async (now, r) => { rate = r; frames = back(4 + Math.floor((now - 4) / 10) * 10); await w.check(T0 + now * 60000); return st.rainCard.title; };
-  assert.equal(await at(4, 0), 'It\'s spitting', 'not felt yet'); assert.equal(await at(9, 0.4), 'It\'s spitting'); assert.equal(await at(14, 1.8), 'It\'s raining'); assert.equal(await at(19, 5), 'Moderate rain'); assert.equal(await at(24, 0.5), 'It\'s spitting');
+  assert.equal(await at(4, 0), 'It\'s spitting', 'not felt yet'); assert.equal(await at(9, 0.4), 'It\'s spitting'); assert.equal(await at(12, 1.8), 'It\'s spitting', 'a few tips, and light on the radar'); assert.equal(await at(14, 2.2), 'It\'s raining'); assert.ok(st.rainLog.some((x) => x.said === 'It\'s raining' && x.gauge === 2.2 && x.radar < 0.7), 'kept, with why'); assert.equal(await at(19, 5), 'Moderate rain'); assert.equal(await at(24, 0.5), 'It\'s spitting');
   for (const m of [29, 39, 49, 59]) assert.equal(await at(m, 0), 'It\'s spitting', 'drizzle at ' + m); rain = () => -1; const t = []; for (let m = 64; m <= 109; m += 5) t.push(await at(m, 0)); assert.equal(t[1], 'It\'s spitting'); assert.equal(t.pop(), 'The rain has passed'); st.rainCard = null;
 });
 

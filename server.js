@@ -1174,10 +1174,11 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/weather/days') return send(res, 200, { days: await weather.pastDays() });
     m = /^\/api\/weather\/history\/(\d{8})$/.exec(p);
     if (m) { try { return send(res, 200, { day: m[1], points: await weather.pastDay(m[1]) }); } catch (e) { return send(res, 502, { error: e.message }); } }
+    if (p === '/api/weather/wind/map') { try { return send(res, 200, await require('./core/windmap').get()); } catch (e) { return send(res, 200, { error: e.message }); } }
     if (p === '/api/weather/radar/map') { try { return send(res, 200, await rainWatch.map()); } catch (e) { return send(res, 200, { error: e.message }); } }
     m = /^\/api\/weather\/radar\/tile\/(\d{13})\/(\d\d)\/(\d\d)\.png$/.exec(p);
     if (m) { let pic = null; try { pic = await rainWatch.tile(+m[1], +m[2], +m[3]); } catch (e) { /* asked again in a while */ } if (!pic) { res.writeHead(502); return res.end(); } res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=10800' }); return res.end(pic); }
-    if (p === '/api/weather/radar') return send(res, 200, { on: rainWatch.on_(), last: rainWatch.view(), card: rainWatch.card(), error: rainWatch.error || null });
+    if (p === '/api/weather/radar') return send(res, 200, { on: rainWatch.on_(), last: rainWatch.view(), card: rainWatch.card(), log: (store.load().rainLog || []).slice(-24), error: rainWatch.error || null });
     if (p === '/api/weather/history') return send(res, 200, weather.historyView());
     m = /^\/api\/photos\/(add|remove|settings|sync)$/.exec(p);
     if (m && req.method === 'POST') {
