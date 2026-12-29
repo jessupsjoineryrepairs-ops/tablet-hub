@@ -221,7 +221,9 @@ const MINE = { veil: 'flow', hammock: 'flow', lull: 'flow', ripple: 'explode', h
   glow: 'fade', silk: 'flow', candle: 'random', aurora: 'flow', sea: 'flow', lava: 'flow', drops: 'highlight', meteor: 'highlight', glowfly: 'highlight', shock: 'explode', marquee: 'random', glitter: 'highlight',
   clock: 'wheel', prop: 'wheel', eyes: 'random', mirror: 'explode', pairs: 'flow', worm: 'flow', bands: 'fade', clouds: 'flow', flag: 'flow', spots: 'random', zoom: 'explode', waterfall: 'flow', bubbles: 'highlight', sun: 'flow', slosh: 'flow', mirrorball: 'highlight', traffic: 'flow', brush: 'random', blinds: 'flow', tug: 'flow', solar: 'wheel', siren: 'random', glitch: 'random', stream: 'flow', candles: 'random', countdown: 'explode',
   blocks: 'random', munch: 'wheel', dice: 'random', crackle: 'explode', sling: 'wheel', frog: 'flow', sabre: 'flow', rally: 'flow', slant: 'flow', sides: 'random', tide: 'flow', confetti: 'random', orbit: 'wheel', halves: 'wheel', pass: 'flow', bloom: 'explode', fairy: 'highlight', bounce: 'flow', meet: 'explode', open: 'explode', flip: 'random', rows: 'flow', stack: 'flow', fade: 'fade', flow: 'flow', rise: 'flow', spin: 'wheel', wheel: 'wheel', burst: 'explode', chase: 'wheel', snake: 'wheel', wipe: 'flow', fill: 'flow', scan: 'flow', swap: 'random', breathe: 'fade', heart: 'fade', sparkle: 'highlight', fall: 'highlight', rocket: 'explode', storm: 'highlight', flicker: 'random', jump: 'random', paint: 'fade' };
-const own = (e) => e && e.for === 'panels' && { id: e.id, name: e.name, about: '', kind: myfx.move(e), colours: myfx.colours(e), mine: e };
+// One of the painted ones in other colours (core/choices.js): the same picture, every colour of it another.
+const again = (e) => { const d = byId(e.of); return d && !d.mine ? Object.assign({}, d, { id: e.id, name: e.name, colours: e.chosen || d.colours, other: e.chosen && effects.recolour(d.colours, e.chosen) }) : null; };
+const own = (e) => e && e.film ? again(e) : e && e.for === 'panels' && { id: e.id, name: e.name, about: '', kind: myfx.move(e), colours: myfx.colours(e), mine: e };
 // For panels that don't make rings, such as nine triangles in a zigzag: made with the same movements as people build theirs (public/effects.js).
 const zz = (name, about, move, colors, speed, back) => ({ key: 'zz', id: 'Hub ' + name, name, about, kind: effects.moveOf({ for: 'panels', move }).name, colours: colors, mine: { for: 'panels', move, colors, speed, back } });
 // The newer ones: which mood they are for, and what else is set (size, glow, back).
@@ -527,7 +529,7 @@ function quicker(film, k) {
   if (!film || !k || k === 1) return film;
   return film.map((l) => { let sum = 0, at = 0; const out = []; for (const [c, t] of l) { sum += t; const n = Math.max(1, Math.round(sum / k)); if (n > at) { out.push([c, n - at]); at = n; } } return out; });
 }
-const filmOf = (d, all) => (d.mine ? effects.frames(d.mine, all) : d.key === 'wreaths' ? all.map((p) => wreaths.frames(p)) : all.map((p) => PAINTED[d.key].paint(p, all)));
+const filmOf = (d, all) => (d.other ? filmOf(Object.assign({}, d, { other: null }), all).map((l) => l.map(([c, t]) => [d.other(c), t])) : d.mine ? effects.frames(d.mine, all) : d.key === 'wreaths' ? all.map((p) => wreaths.frames(p)) : all.map((p) => PAINTED[d.key].paint(p, all)));
 // The ways to put a design on a Nanoleaf, best first: [name, what to send]. Models and firmwares differ in what they take, and one with 50 saved
 // effects answers a bare "400" to every new one, so: saved, then only shown (nothing is stored), and the hub painting it live ('live', core/nanostream.js).
 // Last, Nanoleaf's own movement in the same colours. from: which step of it to begin with, in tenths of a second. k: how many times as fast.

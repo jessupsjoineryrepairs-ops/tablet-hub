@@ -961,6 +961,16 @@ const server = http.createServer(async (req, res) => {
       const dev = registry.get(u.searchParams.get('device') || ''), f = dev && dev.kind === 'light' && require('./core/film').of(dev, { effect: u.searchParams.get('id') || '' }, registry.tree);
       return f && f.films ? send(res, 200, { ok: true, films: f.films }) : send(res, 404, { ok: false, error: 'Not found' });
     }
+    // One effect on some lights, in the colours and at the speed that were chosen for it (core/choices.js). items: [{ device, id }]
+    if (p === '/api/effects/play' && req.method === 'POST') {
+      const b = await readBody(req), out = [], failed = [], choices = require('./core/choices');
+      await Promise.all((Array.isArray(b.items) ? b.items : []).slice(0, 60).map(async (x) => {
+        const dev = registry.get(String((x || {}).device || '')); if (!dev || dev.kind !== 'light') return;
+        if (security.internetLocked(dev, 'effect', x.id) && !security.allowed(req)) return failed.push((dev.name || dev.id) + ': this one needs the PIN');
+        try { const id = choices.value(dev, String(x.id || ''), b); await W1(req, () => registry.action(dev.id, 'effect', id)); out.push({ device: dev.id, id }); } catch (e) { failed.push((dev.name || dev.id) + ': ' + e.message); }
+      }));
+      return send(res, out.length ? 200 : 400, { ok: !!out.length, playing: out, failed, error: out.length ? undefined : failed.join('. ') || 'Pick a light first' });
+    }
     if (p === '/api/effects/love' && req.method === 'POST') { const b = await readBody(req); return send(res, 200, { ok: true, loved: require('./core/lab').love(b.id || '', !!b.on) }); }
     if (p === '/api/effects' && req.method === 'POST') {
       const body = await readBody(req);

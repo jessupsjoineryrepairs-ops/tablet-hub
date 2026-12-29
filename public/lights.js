@@ -1,5 +1,5 @@
 // The Effect Lab: all the effects of a light as moving pictures, to play with a tap. Nanoleaf panels are drawn as they hang, a Tapo strip as it lights the
-// wall behind a TV (glow.js). core/lab.js says what a light can play. Making your own: maker.js, which uses the pictures and the small helpers from here.
+// wall it hangs on (glow.js). core/lab.js says what a light can play. Making your own: maker.js, which uses the pictures and the small helpers from here.
 (function () {
   'use strict';
   var U = window.HubUI, E = window.HubEffects, G = window.HubGlow, $ = U.$, esc = U.esc, state = U.state;
@@ -59,7 +59,7 @@
   }
   function paintCard(me, c, t) {
     G.size(c.el, 1.5); c.drawn = true;
-    var cols = c.play.at(me === S.maker ? t : t * G.pace(c.play)); if (c.own) me = c; if (me.board) G.wall(c.el, me.board, cols, { room: 0.96 }); else if (me.lamp) G.lamp(c.el, cols[0]); else G.strip(c.el, cols);
+    var cols = c.play.at(t); if (c.own) me = c; if (me.board) G.wall(c.el, me.board, cols, { room: 0.96 }); else if (me.lamp) G.lamp(c.el, cols[0]); else G.strip(c.el, cols);
   }
   // Watches which small pictures are in sight. meet: called when one comes into it.
   function watch(me, meet) {
@@ -67,7 +67,7 @@
     me.eye = new IntersectionObserver(function (l) { l.forEach(function (x) { var c = me.cards.filter(function (k) { return k.el === x.target; })[0]; if (!c) return; c.see = x.isIntersecting; if (c.see) meet(c); }); });
     me.cards.forEach(function (c) { me.eye.observe(c.el); });
   }
-  function drawBig(c, me, cols, o) { if (!c) return; G.size(c, STEPS[loop.step].sharp); if (me.board) G.wall(c, me.board, cols, Object.assign({ big: true, room: 0.9 }, o)); else if (me.lamp) G.lamp(c, cols[0], o.v); else G.tv(c, cols, o); }
+  function drawBig(c, me, cols, o) { if (!c) return; G.size(c, STEPS[loop.step].sharp); if (me.board) G.wall(c, me.board, cols, Object.assign({ big: true, room: 0.9 }, o)); else if (me.lamp) G.lamp(c, cols[0], o.v); else G.strip(c, cols, o.v, { big: true, tap: o.tap }); }
 
   // ================= The Lab =================
   // The lights to choose from: each Nanoleaf, all Tapo strips together, and the other lights that can have a colour.
@@ -84,12 +84,13 @@
   function pref(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem('hubLab') || '{}')[k]; var o = JSON.parse(localStorage.getItem('hubLab') || '{}'); o[k] = v; localStorage.setItem('hubLab', JSON.stringify(o)); } catch (e) { return undefined; } }
 
   // device: open it on this light (otherwise the one from last time)
-  function lab(device) {
+  // o: { id: the effect whose colours and speed are to be chosen, back: where to go after that }
+  function lab(device, o) {
     if (S.maker) S.leave();
     var all = tabs(), was = L && L.tab && L.tab.key, want = typeof device === 'string' ? device : null, tab = all.filter(function (x) { return want ? x.key !== 'all' && x.ids.indexOf(want) >= 0 : x.key === (was || pref('tab')); })[0] || all.filter(function (x) { return !x.off; })[0] || all[0];
     if (!tab) return U.toast('There are no lights with colours yet.', true);
     var keep = L && L.tab && L.tab.key === tab.key ? { filter: L.filter, top: L.top, on: L.on } : {};
-    L = { tab: tab, cards: [], filter: keep.filter || 'All', top: keep.top || 0, on: keep.on || null, list: [] };
+    L = { tab: tab, cards: [], filter: keep.filter || 'All', top: keep.top || 0, on: keep.on || null, list: [], open: o && o.id, back: o && o.back };
     if (want && tab.kind === 'strip') L.on = [want];
     state.sheetMode = 'lab'; open('lab-sheet'); pref('tab', tab.key);
     choose(); frame(); load();
@@ -108,15 +109,15 @@
       if (L !== me) return;
       me.places = r.places; me.board = r.svg ? G.board(r.svg) : null; me.layout = r.layout; me.list = r.list; me.loved = r.loved || []; me.lamp = r.kind === 'strip' && me.tab.key === 'others'; me.o = { places: r.kind === 'panels' ? r.places : null, one: r.one };
       if (r.kind === 'panels') { var b = $('sheetBody').querySelector('.lx-tabs .sel svg'); if (b && r.layout === 'row') b.outerHTML = ICON.row; }
-      grid(); me.sig = null; run();
-    }, function (e) { if (L !== me) return; me.said = e.message; grid(); });
+      grid(); me.sig = null; if (me.open) { var x = find(me.open); me.open = null; if (x) choices(x); else me.box.classList.remove('choosing'); } run();
+    }, function (e) { if (L !== me) return; me.said = e.message; me.open = null; me.box.classList.remove('choosing'); grid(); });
   }
   function frame() {
     var all = tabs();
-    $('sheetBody').innerHTML = '<div class="lx"><div class="lx-top"><h2>Effect Lab</h2><div class="lx-tabs">' + all.map(function (x) {
+    $('sheetBody').innerHTML = '<div class="lx' + (L.open ? ' choosing' : '') + '"><div class="lx-top"><button class="mk-out" data-lx="unpick" aria-label="Back">‹</button><h2>Effect Lab</h2><div class="lx-tabs">' + all.map(function (x) {
       return '<button data-lx="tab" data-v="' + esc(x.key) + '" class="' + (x.key === L.tab.key ? 'sel' : '') + (x.off ? ' off' : '') + '">' + ICON[x.kind === 'panels' && (dev(x.ids[0]).info || {}).model === 'NL22' ? 'row' : x.icon] + '<span><b>' + esc(x.name) + '</b>' + (x.room ? '<small>' + esc(x.room) + '</small>' : '') + '</span></button>';
-    }).join('') + '</div></div><div class="lx-main"><div class="lx-show"><div class="lx-stage' + (together() ? ' many' : '') + '">' + (together() ? S.all.tiles(L) : '<canvas></canvas>') + '<button class="lx-pow" data-lx="power" aria-label="On or off">' + ICON.power + '</button><span class="lx-tag"></span></div><div class="lx-now"></div></div>' +
-      '<div class="lx-pick"><div class="lx-chips"></div><div class="lx-grid"><p class="lx-wait">One moment…</p></div></div></div><div class="lx-mini"></div></div>';
+    }).join('') + '</div></div><div class="lx-main"><div class="lx-show"><div class="lx-stage' + (together() ? ' many' : '') + '">' + (together() ? S.all.tiles(L) : '<canvas></canvas>') + '<button class="lx-pow" data-lx="power" aria-label="On or off">' + ICON.power + '</button><span class="lx-tag"></span></div><div class="lx-now"></div><div class="lx-set"></div></div>' +
+      '<div class="lx-pick"><div class="lx-chips"></div><div class="lx-grid"><p class="lx-wait">One moment…</p></div></div><div class="lx-cols"></div></div><div class="lx-mini"></div></div>';
     var sel = $('sheetBody').querySelector('.lx-tabs .sel'); if (sel) sel.parentNode.scrollLeft = Math.max(0, sel.offsetLeft - 16);
     L.box = $('sheetBody').querySelector('.lx'); L.stage = L.box.querySelector('.lx-stage canvas'); L.draw = drawLab;
     L.box.addEventListener('scroll', function (e) { if (L && /lx-(grid|main)/.test(e.target.className)) { L.top = e.target.scrollTop; L.box.classList.toggle('deep', L.top > 330); } }, true); // (on a phone all of it scrolls)
@@ -124,8 +125,11 @@
   function groups() { return sorted(L.list, L.loved, L.tab.kind, L.tab.key).filter(function (g) { return g[1].length || (g[0] === 'Yours' && !together()); }); }
   // [[name, effects]]: the way the Lab puts them in groups, for a light schedule too. key: 'others' for a lamp (it has only those that show one colour at a time), 'strips' for a strip.
   function sorted(list, loved, kind, key) {
-    var by = function (f) { return list.filter(f); }, lamp = key === 'others';
-    return [['New', by(function (x) { return x.fresh; }).sort(function (a, b) { return a.fresh < b.fresh ? 1 : a.fresh > b.fresh ? -1 : 0; })], ['Favourites', by(function (x) { return loved.indexOf(x.id) >= 0; })], ['Yours', by(function (x) { return x.by === 'me'; })]].concat(moods().map(function (m) { return [m, by(function (x) { return x.mood === m && (lamp || x.by !== 'simple'); })]; }),
+    var all = list, lamp = key === 'others', shelves = kind === 'strip' && list.some(function (x) { return x.shelf; }), by = function (f) { return list.filter(f); };
+    list = all.filter(function (x) { return !x.fold && !x.pick; }); // (left out of a strip's short list, or one that was chosen in other colours: only among the favourites)
+    var hearts = ['Favourites', all.filter(function (x) { return loved.indexOf(x.id) >= 0; })];
+    if (shelves) return [hearts, ['Yours', by(function (x) { return x.by === 'me'; })]].concat(['Calm', 'Nature', 'Lively', 'Party'].map(function (m) { return [m, by(function (x) { return x.shelf === m; }).sort(function (a, b) { return a.rank - b.rank; })]; }), [['All at once', by(function (x) { return x.by === 'simple'; }).sort(function (a, b) { return (a.rank || 99) - (b.rank || 99); })], ['Tapo\'s own', by(function (x) { return x.by === 'own'; })]]);
+    return [['New', by(function (x) { return x.fresh; }).sort(function (a, b) { return a.fresh < b.fresh ? 1 : a.fresh > b.fresh ? -1 : 0; })], hearts, ['Yours', by(function (x) { return x.by === 'me'; })]].concat(moods().map(function (m) { return [m, by(function (x) { return x.mood === m && (lamp || x.by !== 'simple'); })]; }),
       [[kind === 'panels' ? 'Nanoleaf\'s own' : key === 'strips' ? 'Tapo\'s own' : 'Built in', by(function (x) { return x.by === 'own'; })], ['All at once', by(function (x) { return x.by === 'simple' && !(lamp && x.mood); })]]);
   }
   function grid() {
@@ -144,13 +148,13 @@
   // Its picture is about to be seen: painted ones first need their frames from the hub, one at a time.
   function meet(c) { meetIn(L, c); }
   function meetIn(me, c) {
-    var got = function () { c.play = G.player(c.x, c.o || me.o); if (c.play.still && !c.own) c.el.parentNode.classList.add('stands'); }; // (one that is made to stand still says so)
-    if (c.play) return; if (!c.x.film || c.x.films) return got(); if (!c.asked) { c.asked = true; fetchFilm(me, c.x, got); }
+    var got = function () { c.play = G.quick(G.player(c.x, c.o || me.o), c.x.films ? 1 : paceOf(c.x.tempo)); if (c.play.still && !c.own) c.el.parentNode.classList.add('stands'); }; // (one that is made to stand still says so)
+    if (c.play) return; if (!c.x.film || c.x.films) return got(); if (!c.asked) { c.asked = true; fetchFilm(me, c.x, got, c.id); }
   }
-  function fetchFilm(me, x, then) {
+  function fetchFilm(me, x, then, id) { // id: the light it's for, when they're not all the same
     me.line = (me.line || Promise.resolve()).then(function () {
       if ((L !== me && S.guest !== me) || x.films) return x.films && then();
-      return U.api('GET', '/api/effects/film?device=' + encodeURIComponent(me.tab.ids[0]) + '&id=' + encodeURIComponent(x.id)).then(function (r) { x.films = r.films; x.at = x.id === (dev(me.tab.ids[0]).state || {}).effect ? tempoOf() : 1; then(); }, function () { x.film = false; then(); });
+      return U.api('GET', '/api/effects/film?device=' + encodeURIComponent(id || me.tab.ids[0]) + '&id=' + encodeURIComponent(x.id)).then(function (r) { x.films = r.films; x.at = paceOf(x.id === (dev(id || me.tab.ids[0]).state || {}).effect && !id ? (dev(me.tab.ids[0]).state || {}).tempo : x.tempo); then(); }, function () { x.film = false; then(); });
     });
   }
   // The same moving pictures on another page (plan.js, and a light's effects in app.js): every canvas in the box with an effect's name on it (data-fx). r: what the hub said about this light's
@@ -171,10 +175,12 @@
     return { id: L.want ? L.want.id : s.on ? s.effect : null, since: L.want && s.effect !== L.want.id ? 0 : s.since, on: L.want ? true : !!s.on, color: s.color || s.white || (s.on ? '#ffd2a0' : null), bri: s.brightness, online: d.online !== false };
   }
   // The speed it was given on that light (core/tempo.js): the picture goes as fast.
-  function tempoOf() { var n = (dev(first()).state || {}).tempo; return n == null || Math.abs(n - 50) <= 3 || together() ? 1 : Math.pow(3, (n - 50) / 50); }
-  function quick(p, k) { if (k === 1 || p.still) return p; var n = p.round ? p.round / (Math.max(1, Math.round(p.round * 10 / k)) / 10) : k; return { at: function (t) { return p.at(t * n); }, lead: (p.lead || 0) / n }; }
+  function paceOf(n) { return n == null || Math.abs(n - 50) <= 3 ? 1 : Math.pow(3, (n - 50) / 50); }
+  function tempoOf() { return together() ? 1 : paceOf((dev(first()).state || {}).tempo); }
   function drawLab() {
-    var c = current(), x = c.id && find(c.id), sig = JSON.stringify([c.id, tempoOf(), c.on, !x && c.color, L.on, c.online, L.loved]);
+    if (L.pre) return drawPre();
+    var c = current(), x = c.id && find(c.id); if (!x && L.o && /^my:p/.test(c.id || '') && L.asked !== c.id) { L.asked = c.id; load(); } // (one that was just chosen in other colours: the list learns it, so that it has a name and a picture)
+    var sig = JSON.stringify([c.id, tempoOf(), c.on, !x && c.color, L.on, c.online, L.loved]);
     if (sig !== L.sig) { L.sig = sig; now(c, x); }
     if (!together() && (!L.play || !L.o)) return;
     var v = c.on ? 0.35 + 0.65 * (c.bri == null ? 100 : c.bri) / 100 : 0.12, range = L.box.querySelector('.lx-bri input'); if (range && c.on && !L.sliding && c.bri != null && Number(range.value) !== c.bri) { range.value = c.bri; range.style.setProperty('--p', c.bri + '%'); }
@@ -187,14 +193,14 @@
     var box = L.box, love = x && L.loved.indexOf(x.id) >= 0, many = L.tab.ids.length > 1 && !together(), look;
     [].forEach.call(box.querySelectorAll('.lx-card[data-v]'), function (b) { b.classList.toggle('sel', b.getAttribute('data-v') === c.id); });
     box.querySelector('.lx-pow').classList.toggle('on', c.on); box.querySelector('.lx-tag').textContent = !c.online ? 'Not answering' : c.on ? 'Playing now' : 'Off'; box.querySelector('.lx-tag').className = 'lx-tag' + (c.on && c.online ? ' on' : '');
-    if (L.o) { look = x || { still: E.rgb(c.color || '#1a1a28') }; if (x && x.films && x.at !== tempoOf()) x.films = null; L.play = x && x.films ? G.player(look, L.o) : quick(G.player(look, L.o), tempoOf()); if (x && x.film && !x.films) (function (me) { fetchFilm(me, x, function () { me.sig = null; }); })(L); }
+    if (L.o) { look = x || { still: E.rgb(c.color || '#1a1a28') }; if (x && x.films && x.at !== tempoOf()) x.films = null; L.play = x && x.films ? G.player(look, L.o) : G.quick(G.player(look, L.o), tempoOf()); if (x && x.film && !x.films) (function (me) { fetchFilm(me, x, function () { me.sig = null; }); })(L); }
     var heart = x ? '<button class="lx-love' + (love ? ' on' : '') + '" data-lx="love" aria-label="' + (love ? 'Not a favourite any more' : 'Make it a favourite') + '">' + ICON.heart + '</button>' : '';
     box.querySelector('.lx-mini').innerHTML = x ? '<b>' + esc(x.name) + '</b>' + heart + (x.like ? '<button class="lx-love" data-lx="edit" aria-label="' + (x.by === 'me' ? 'Change it' : 'Make my own version') + '">' + ICON.pen + '</button>' : '') : '';
     box.querySelector('.lx-now').innerHTML = '<div class="lx-name"><h3>' + esc(x ? x.name : together() ? (c.on ? 'Each plays its own' : 'All off') : c.on ? (c.id ? 'An effect from another app' : 'One plain colour') : 'Off') + '</h3>' + heart + '</div>' +
       '<p>' + esc(x ? x.about || (x.like && (E.moveOf(x.like) || {}).about) || 'Tap another to change it.' : together() ? 'Tap the lights you want, then a theme.' : 'Tap one of the pictures to play it.') + '</p>' +
       '<label class="lx-bri"><span>Brightness</span><input type="range" min="1" max="100" value="' + (c.bri || 100) + '" style="--p:' + (c.bri || 100) + '%" data-lx-bri></label>' +
       (many ? '<div class="lx-on"><span>Play on</span>' + L.tab.ids.map(function (k) { return '<button data-lx="on" data-v="' + esc(k) + '" class="' + (L.on.indexOf(k) >= 0 ? 'sel' : '') + '"' + (dev(k).online ? '' : ' disabled') + '>' + esc(dev(k).name) + '</button>'; }).join('') + '</div>' : '') +
-      '<div class="lx-acts">' + (x && x.like ? '<button class="btn" data-lx="edit">' + ICON.pen + 'Change it</button>' : '') + '<button class="btn" data-lx="dice">' + ICON.dice + 'Surprise me</button>' + (together() ? '' : '<button class="btn primary" data-lx="new">' + ICON.plus + 'Make your own</button>') + '</div>';
+      '<div class="lx-acts">' + (x && canChoose(x) ? '<button class="btn" data-lx="tune">' + ICON.brush + 'Colours and speed</button>' : x && x.like ? '<button class="btn" data-lx="edit">' + ICON.pen + 'Change it</button>' : '') + '<button class="btn" data-lx="dice">' + ICON.dice + 'Surprise me</button>' + (together() ? '' : '<button class="btn primary" data-lx="new">' + ICON.plus + 'Make your own</button>') + '</div>';
   }
   function play(x) {
     if (together()) { S.all.play(L, x); return drawLab(); }
@@ -206,6 +212,69 @@
     drawLab(); // at once
     ids.forEach(function (k) { var me = L; U.act(k, 'effect', x.id).catch(function () { if (L === me && me.want && me.want.id === x.id) { me.want = null; me.sig = null; } }); });
   }
+
+  // ---- After an effect is tapped: its colours and its speed, and then it plays ----
+  // "I want to be able to choose that effect and then have a choice to change the colours, the colour schemes of that effect, and then the speed of it, and then it just plays on my lights"
+  // (30 December 2026). L.pre: { x: the effect, set: the scheme (null: as it was made), speed: 1-100, show: which schemes }
+  function xmas() { var d = new Date(); return d.getMonth() === 11 && d.getDate() < 27; }
+  function parted(x) { return x.parts ? Object.keys(x.parts).map(function (k) { return x.parts[k]; }) : [x]; }
+  function canColour(x) { return parted(x).some(function (p) { return p.tint || p.from; }); }
+  function canChoose(x) { return canColour(x) || (!!L.tab && L.tab.kind === 'panels'); } // (one of a Nanoleaf's own: only its speed)
+  function choices(x) {
+    var is = current().id === x.id && !together() ? (dev(first()).state || {}).tempo : null, b = x.pick && find(x.pick) || x, s = x.chosen && HubSchemes.find(x.chosen), speed = is || x.tempo || 50;
+    L.pre = { x: b, was: x, set: x.chosen ? s || [x.name.split(' · ')[1] || 'My colours', x.chosen] : null, speed: speed, from: speed, show: 'All' }; L.shown = null;
+    if (!L.pre.sets) L.pre.sets = (b.own || []).map(function (o) { return [o[0], o[1], 'own', '']; }).concat(HubSchemes.LIST.filter(function (z) { return xmas() || z[2] !== 'x'; }), xmas() ? [] : HubSchemes.LIST.filter(function (z) { return z[2] === 'x'; })); // (the Christmas ones go last when it's over)
+    L.box.classList.add('choosing'); setHtml(); schemes(); run();
+  }
+  function setHtml() {
+    var p = L.pre, many = L.tab.ids.length > 1 && !together(), away = !(together() ? L.on.length : L.on.some(function (k) { return dev(k).online; }));
+    L.box.querySelector('.lx-set').innerHTML = '<h3>' + esc(p.x.name) + '</h3><p>' + esc(p.x.about || '') + '</p>' +
+      '<label class="lx-bri lx-tempo"><span>Speed</span><small>Slower</small><input type="range" min="1" max="100" value="' + p.speed + '" style="--p:' + p.speed + '%" data-lx-tempo><small>Faster</small></label>' +
+      (many ? '<div class="lx-on"><span>Play on</span>' + L.tab.ids.map(function (k) { return '<button data-lx="on" data-v="' + esc(k) + '" class="' + (L.on.indexOf(k) >= 0 ? 'sel' : '') + '"' + (dev(k).online ? '' : ' disabled') + '>' + esc(dev(k).name) + '</button>'; }).join('') + '</div>' : '') +
+      '<div class="lx-acts"><button class="btn primary big" data-lx="go"' + (away && !L.tab.ids.some(function (k) { return dev(k).online; }) ? ' disabled' : '') + '>' + ICON.play + 'Play on my lights</button>' + (together() || !p.x.like ? '' : '<button class="btn" data-lx="more">' + ICON.pen + 'Change more</button>') + '</div>';
+  }
+  function schemes() {
+    var p = L.pre, box = L.box.querySelector('.lx-cols'), own = p.x.own && p.x.own.length, top = box.querySelector('.lx-sch'), at = top ? top.scrollTop : 0;
+    if (!canColour(p.x)) { box.innerHTML = '<div class="lx-sch"><p class="lx-wait">This one was made in the Nanoleaf app, so its colours can only be changed there. You can still choose how fast it goes.</p></div>'; return; }
+    var names = ['All'].concat(HubSchemes.GROUPS.map(function (g) { return g[0]; }), own ? ['Made for it'] : []), test = (HubSchemes.GROUPS.filter(function (g) { return g[0] === p.show; })[0] || [])[1], key = p.set && p.set[1].join(), done = false;
+    var one = function (s, i) { var sel = !done && key === s[1].join(); if (sel) done = true; return HubSchemes.tile('data-lx="scheme" data-v="' + i + '"', s, sel ? 'sel' : ''); }, all = p.sets.map(function (s, i) { return [s, i]; }), of = function (f) { return all.filter(f).map(function (z) { return one(z[0], z[1]); }).join(''); }, ready = function (z) { return z[0][2] !== 'own'; }, mine = function (z) { return z[0][2] === 'own'; };
+    var lit = (p.x.colors || []).filter(function (c) { return Math.max.apply(null, E.rgb(c)) > 90; }), made = lit.length ? lit.slice(0, 6) : ['#8b7cff', '#ff4d9d', '#ffb347'], list = p.show === 'Made for it' ? of(mine) : p.show !== 'All' ? of(function (z) { return ready(z) && test.test(z[0][2]); }) : of(ready) + (own ? '<h4>Made for this effect</h4>' + of(mine) : '');
+    box.innerHTML = '<div class="lx-chips">' + names.map(function (n) { return '<button data-lx="schemes" data-v="' + n + '" class="' + (n === p.show ? 'sel' : '') + '">' + n + '</button>'; }).join('') + '</div><div class="lx-sch">' +
+      (p.set && !done && p.show === 'All' ? HubSchemes.tile('data-lx="scheme" data-v="now"', p.set, 'sel') : '') + (p.show === 'All' ? HubSchemes.tile('data-lx="scheme" data-v=""', ['As it was made', made, '', 'spark'], p.set ? '' : 'sel') : '') + list + '</div>';
+    box.querySelector('.lx-sch').scrollTop = at; HubSchemes.paint(box);
+  }
+  // How it looks like that. x: what the hub said of it, or its part on one kind of light
+  function dress(x, o) {
+    var p = L.pre, set = p.set && p.set[1], k = paceOf(p.speed), f;
+    if (x.films) { f = set && x.from ? E.recolour(x.from, set) : null; return G.quick(G.player({ films: f ? x.films.map(function (l) { return l.map(function (c) { return [f(c[0]), c[1]]; }); }) : x.films }, o), k / (x.at || 1)); }
+    return G.quick(G.player(set && x.tint ? { like: E.tint(x.tint === true ? x.like : x.tint, set) } : x, o), k);
+  }
+  function drawPre() {
+    var p = L.pre, tag = L.box.querySelector('.lx-tag'); if (tag.textContent !== 'Preview') { tag.textContent = 'Preview'; tag.className = 'lx-tag'; }
+    if (together()) return S.all.draw(L);
+    var key = JSON.stringify([p.x.id, p.set && p.set[1], p.speed, !!p.x.films, p.x.at]); if (!L.o) return;
+    if (p.key !== key) { p.key = key; p.play = dress(p.x, L.o); p.began = p.began || clock(); if (p.x.film && !p.x.films) fetchFilm(L, p.x, function () {}); }
+    drawBig(L.stage, L, p.play.at(clock() - p.began), { v: 1 });
+  }
+  function unpick() { L.pre = null; L.sig = null; L.box.classList.remove('choosing'); L.box.querySelector('.lx-cols').innerHTML = L.box.querySelector('.lx-set').innerHTML = ''; }
+  function done() { var back = L.back; if (!back) return unpick(); close(); L = null; back(); }
+  var CHOOSE = {
+    unpick: function () { if (L.pre) done(); }, tune: function () { var x = find(current().id); if (x) choices(x); },
+    schemes: function (v) { L.pre.show = v; var s = L.box.querySelector('.lx-sch'); if (s) s.scrollTop = 0; schemes(); },
+    scheme: function (v, b) { if (v === 'now') return; L.pre.set = v === '' ? null : L.pre.sets[Number(v)]; [].forEach.call(L.box.querySelectorAll('.lx-sch .sch'), function (x) { x.classList.toggle('sel', x === b); }); },
+    more: function () { var p = L.pre, x = p.x, like = p.set && x.tint ? E.tint(x.tint === true ? x.like : x.tint, p.set[1]) : p.set && x.from ? Object.assign({}, x.like, { colors: p.set[1] }) : x.like, back = L.back; HubLights.make(x.by === 'me' && !p.set && p.speed === p.from ? { id: x.id, device: first(), on: L.on, back: back || lab } : { like: like, name: x.name, device: first(), on: L.on, quick: paceOf(p.speed), back: back || lab }); },
+    go: function () {
+      var p = L.pre, x = p.x, all = together(), me = L, ids = all ? S.all.chosen(L) : L.on.filter(function (k) { var l = (dev(k).state || {}).effects; return dev(k).online && (!l || l.some(function (e) { return e.id === x.id; })); }), body, ask;
+      if (!ids.length) { var on = L.box.querySelector(all ? '.lx-lights' : '.lx-set .lx-on'); if (on) { on.classList.remove('nudge'); void on.offsetWidth; on.classList.add('nudge'); } return U.toast(L.tab.ids.length > 1 ? 'First tap which of them it should play on.' : 'It isn\'t answering right now.', true); }
+      body = { items: ids.map(function (k) { return { device: k, id: all ? x.parts[L.kinds[k].kind].id : x.id }; }), colors: p.set ? p.set[1] : undefined, scheme: p.set ? p.set[0] : undefined, speed: all && p.speed === p.from ? undefined : p.speed };
+      var send = function () { return U.api('POST', '/api/effects/play', body).then(function (r) { if (r.failed && r.failed.length) U.toast(r.failed.join('. '), true); return r; }, function (e) { U.toast(e.message, true); throw e; }); };
+      ask = !all && ids.map(dev).filter(function (d) { return HubLights.asks(d, x.id); })[0]; if (ask) return HubLights.make({ device: ask.id, check: true, play: x.id, send: send, on: ids, back: L.back || lab });
+      if (!all) pref('on', L.tab.kind === 'strip' ? ids : pref('on') || []);
+      send().then(function () { if (all && L === me) { L.want = null; L.sig = null; } }, function () {});
+      U.toast('Playing ' + x.name + (p.set ? ' in ' + p.set[0] : '') + '.'); done();
+    }
+  };
+
   function close() { if (!L) return; if (L.eye) L.eye.disconnect(); L.eye = null; L.draw = null; L.cards = []; }
 
   $('sheetBody').addEventListener('click', function (ev) {
@@ -213,19 +282,21 @@
     var a = b.getAttribute('data-lx'), v = b.getAttribute('data-v'), d = dev(first()), x, i;
     if (a === 'tab') { if (v !== L.tab.key) { pref('tab', v); close(); L = null; lab(); } return; }
     if (a === 'filter') { L.filter = v; L.top = 0; return grid(); }
-    if (a === 'play') return (x = find(v)) && play(x);
-    if (a === 'dice') { var from = L.list.filter(function (y) { return y.id !== current().id && (L.filter === 'All' ? (y.by !== 'simple' || L.tab.key === 'others') && (!/Christ|New Y/.test(y.mood) || season().indexOf(y.mood) >= 0) : L.cards.some(function (c) { return c.x === y; })); }); return from.length ? play(from[Math.floor(Math.random() * from.length)]) : undefined; }
+    if (a === 'play') return (x = find(v)) && (canChoose(x) ? choices(x) : play(x));
+    if (CHOOSE[a]) return CHOOSE[a](v, b);
+    if (a === 'dice') { var from = L.list.filter(function (y) { return y.id !== current().id && !y.fold && !y.pick && (L.filter === 'All' ? (y.by !== 'simple' || L.tab.key === 'others') && (!/Christ|New Y/.test(y.mood) || season().indexOf(y.mood) >= 0) : L.cards.some(function (c) { return c.x === y; })); }); return from.length ? play(from[Math.floor(Math.random() * from.length)]) : undefined; }
     if (a === 'power') { L.want = null; var on = together() ? !L.on.some(S.all.lit) : !(d.state || {}).on; return (L.on.length ? L.on : [first()]).forEach(function (k) { U.act(k, 'power', on).catch(function () {}); }); }
-    if (a === 'on') { i = L.on.indexOf(v); var was = first(); if (i < 0) L.on.push(v); else L.on.splice(i, 1); L.want = null; L.sig = null; pref(together() ? 'onAll' : 'on', L.on); return L.tab.key === 'others' && first() !== was ? load() : undefined; } // (each brand has its own list)
+    if (a === 'on') { i = L.on.indexOf(v); var was = first(); if (i < 0) L.on.push(v); else L.on.splice(i, 1); L.want = null; L.sig = null; if (L.pre) setHtml(); pref(together() ? 'onAll' : 'on', L.on); return L.tab.key === 'others' && first() !== was ? load() : undefined; } // (each brand has its own list)
     if (a === 'love') { x = find(current().id); if (!x) return; var me = L; return U.api('POST', '/api/effects/love', { id: x.id, on: L.loved.indexOf(x.id) < 0 }).then(function (r) { if (L !== me) return; me.loved = r.loved; grid(); }, function (e) { U.toast(e.message, true); }); }
     if (a === 'new') return HubLights.make({ device: L.tab.kind === 'panels' ? L.tab.ids[0] : null, kind: L.tab.kind, on: L.tab.kind === 'strip' ? L.on : null, back: lab });
     if (a === 'edit') { x = find(current().id); if (x) HubLights.make(x.by === 'me' ? { id: x.id, device: first(), on: L.on, back: lab } : { like: x.like, name: x.name, device: first(), on: L.on, quick: tempoOf(), back: lab }); }
   });
   $('sheetBody').addEventListener('input', function (ev) {
+    if (state.sheetMode === 'lab' && L && L.pre && ev.target.hasAttribute('data-lx-tempo')) { L.pre.speed = Number(ev.target.value); if (Math.abs(L.pre.speed - 50) <= 3) L.pre.speed = 50; ev.target.style.setProperty('--p', ev.target.value + '%'); return; }
     if (state.sheetMode !== 'lab' || !L || !ev.target.hasAttribute('data-lx-bri')) return;
     var v = Number(ev.target.value); ev.target.style.setProperty('--p', v + '%'); clearTimeout(L.sliding); (function (me) { me.sliding = setTimeout(function () { me.sliding = 0; }, 2500); })(L);
     (together() ? L.on.filter(S.all.lit) : L.on.length ? L.on : [first()]).forEach(function (k) { U.slideSend(k, 'brightness', v); });
   });
 
-  window.HubLab = Object.assign(S, { gallery: gallery, ICON: ICON, dev: dev, allOf: allOf, isStrip: isStrip, kindOf: kindOf, kindName: kindName, clock: clock, open: open, run: run, watch: watch, drawBig: drawBig, lab: lab, closeLab: close });
+  window.HubLab = Object.assign(S, { gallery: gallery, ICON: ICON, dev: dev, allOf: allOf, isStrip: isStrip, kindOf: kindOf, kindName: kindName, clock: clock, open: open, run: run, watch: watch, drawBig: drawBig, lab: lab, closeLab: close, dress: dress });
 })();

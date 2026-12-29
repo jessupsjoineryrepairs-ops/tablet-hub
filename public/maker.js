@@ -5,22 +5,7 @@
   'use strict';
   var U = window.HubUI, E = window.HubEffects, G = window.HubGlow, S = window.HubLab, $ = U.$, esc = U.esc, state = U.state, ICON = S.ICON;
   var dev = S.dev, allOf = S.allOf, isStrip = S.isStrip, kindOf = S.kindOf, kindName = S.kindName, clock = S.clock;
-  // Ready-made sets of colours, and what they're good for in an idea: c calm, n nature, l lively, s sparkle, x Christmas.
-  var SETS = [
-    ['Christmas', ['#ff0000', '#00c81e', '#ff8c00', '#ffffff'], 'x'], ['Snow and pine', ['#ffffff', '#0a7828', '#bee6ff', '#00c850'], 'x'], ['Candy cane', ['#ff0000', '#ffffff'], 'x'],
-    ['Santa', ['#ff0000', '#ffffff', '#ffb400'], 'x'], ['Rainbow', ['#ff0000', '#ff9600', '#ffe600', '#00d23c', '#0078ff', '#9600ff'], 'l'], ['Sunset', ['#ff3c00', '#ff9600', '#ff2878', '#8c28c8'], 'cn'],
-    ['Sunrise', ['#ff2850', '#ff7828', '#ffc83c', '#fff0c8'], 'c'], ['Savannah', ['#ffb400', '#ff6400', '#b42800', '#7a1e3c'], 'n'], ['Beach', ['#00c8dc', '#ffe6a0', '#ff965a', '#0082c8'], 'c'],
-    ['Ocean', ['#0028c8', '#0096ff', '#00dcc8', '#bef0ff'], 'cns'], ['Tropical', ['#00dc96', '#ffdc00', '#ff3c78', '#00a0ff'], 'nl'], ['Forest', ['#0a5a14', '#3cc828', '#c8dc28', '#00785a'], 'n'],
-    ['Northern lights', ['#00ff82', '#00c8b4', '#5028ff', '#b400c8'], 'cns'], ['Fire', ['#ff1e00', '#ff6e00', '#ffb428'], 'nl'], ['Candlelight', ['#ff8c28', '#ffaa46', '#ff6e14'], 'c'],
-    ['Ice', ['#0a3cff', '#64beff', '#ffffff'], 'nsx'], ['Galaxy', ['#1e00a0', '#7800ff', '#ff28b4', '#0050ff'], 'cls'], ['Lavender', ['#9664ff', '#c8a0ff', '#ff96dc'], 'c'],
-    ['Candy', ['#ff4696', '#ffffff', '#78dcff', '#c896ff'], 'l'], ['Unicorn', ['#ff78c8', '#a078ff', '#5ad2ff', '#fff08c'], 's'], ['Bubblegum', ['#ff50a0', '#ff96c8', '#6ee6ff'], 'l'],
-    ['Neon', ['#ff00c8', '#00ffdc', '#aaff00', '#7800ff'], 'l'], ['Party', ['#ff0078', '#00c8ff', '#ffc800', '#7800ff', '#00e664'], 'l'], ['Gaming', ['#ff0032', '#7800ff', '#0050ff'], 'l'],
-    ['Kiwi', ['#78c800', '#c8f03c', '#5a3200', '#f0ffc8'], 'n'], ['Pōhutukawa', ['#ff0a28', '#c80014', '#0a7832', '#ffd200'], 'nx'], ['Lemon and lime', ['#fff000', '#a0ff00', '#32d200'], 'l'],
-    ['Romance', ['#ff0040', '#ff5a8c', '#b4003c'], 'c'], ['Halloween', ['#ff6400', '#7800c8', '#32dc00'], 'l'],
-    ['Lagoon', ['#003cff', '#00a0dc', '#00f0be'], 'cn'], ['Molten', ['#8c0000', '#ff2800', '#ff8c00', '#ffdc46'], 'nl'], ['Velvet', ['#ff6400', '#ff0064', '#7800dc'], 'cl'], ['Midnight', ['#0a1e96', '#3c14b4', '#0064c8'], 'cs'],
-    ['Emerald', ['#00c864', '#00a08c', '#64f050'], 'ns'], ['Ruby', ['#ff0032', '#be0050', '#ff503c'], 'cl'], ['Gold', ['#ffaa14', '#ff7800', '#ffcd50'], 'csx'], ['Cyberpunk', ['#ff0096', '#00e6ff', '#ffe600'], 'l'],
-    ['Retro', ['#ff5a3c', '#ffb428', '#00b4aa', '#c83c78'], 'l'], ['Peacock', ['#0050c8', '#00b4a0', '#7828d2', '#50dc3c'], 'nl'], ['Cherry blossom', ['#ff78aa', '#ffbed2', '#ff5082', '#c8ff96'], 'n'],
-    ['Aqua', ['#00ffc8', '#00c8ff', '#0082ff'], 'cns'], ['Goodnight', ['#c84600', '#a01e00', '#6e143c'], 'c'], ['All Blacks', ['#ffffff', '#101018', '#c8d2e6'], ''], ['Watermelon', ['#ff2850', '#ff6e82', '#1eb43c', '#8cf05a'], 'l']];
+  var SETS = window.HubSchemes.LIST, tile = window.HubSchemes.tile; // the colour schemes, and what they're good for in an idea
   // What an idea is mixed from. speed: from, to; top: how often something lies on it, and what.
   var MIX = { Calm: { is: 'c', speed: [-2, 1], often: 0.3, tops: ['breathe', 'wave', 'star'] }, Nature: { is: 'n', speed: [3, 5], often: 0.35, tops: ['star', 'wave', 'sparkle'] }, Lively: { is: 'l', speed: [5, 8], often: 0.35, tops: ['sparkle', 'beat', 'wave'] },
     Sparkle: { is: 's', speed: [3, 5], often: 1, tops: ['sparkle', 'star'] }, Christmas: { is: 'x', speed: [3, 5], often: 0.5, tops: ['snow', 'sparkle', 'star'] } };
@@ -73,7 +58,7 @@
     S.closeLab(); var home = o.back === S.lab, d = o.device && state.devices[o.device];
     U.api('GET', '/api/effects').then(function (r) {
       var old = o.id && r.effects.filter(function (x) { return x.id === o.id; })[0], from = old || o.like, kind = old ? old.for : o.like ? o.like.for : d ? kindOf(d) : o.kind || 'strip', xmas = new Date().getMonth() === 11;
-      set({ kind: kind, id: old ? old.id : null, sel: 0, shot: 0, playing: true, on: [], can: [], cards: [], tops: {}, past: [], future: [], noted: 0, back: o.back, play: o.play, plays: o.play ? o.on || [o.device] : null, asking: !!o.check, tab: from ? 'move' : 'ideas', mood: 'Anything', show: 'All',
+      set({ kind: kind, id: old ? old.id : null, sel: 0, shot: 0, playing: true, on: [], can: [], send: o.send, cards: [], tops: {}, past: [], future: [], noted: 0, back: o.back, play: o.play, plays: o.play ? o.on || [o.device] : null, asking: !!o.check, tab: from ? 'move' : 'ideas', mood: 'Anything', show: 'All',
         names: r.effects.filter(function (x) { return x.for === kind && x !== old; }).map(function (x) { return x.name.toLowerCase(); }), ours: r.effects.filter(function (x) { return x.move !== 'paint'; }), named: old ? old.name : '',
         e: from ? Object.assign(copy(from), old ? {} : { name: '', id: undefined }) : { name: '', move: '', colors: SETS[xmas ? 0 : 5][1].slice(0, 4), speed: 5 } });
       M.from = o.like ? o.name : null; var e = M.e;
@@ -168,11 +153,11 @@
         shown.map(function (g) { return g[1].length ? (all ? '<h4>' + g[0] + '</h4>' : '') + g[1].map(function (m) { return card('move', m.id, m.name, like(m)); }).join('') : ''; }).join('') + '</div>';
     },
     cols: function () {
-      var ours = M.ours.filter(function (x, i) { return !SETS.some(function (s) { return s[1].join() === x.colors.join(); }) && M.ours.findIndex(function (y) { return y.colors.join() === x.colors.join(); }) === i; }).slice(0, 8); M.sets = ours.map(function (x) { return [x.name, x.colors, '', x.bright]; }).concat(SETS);
+      var ours = M.ours.filter(function (x, i) { return !SETS.some(function (s) { return s[1].join() === x.colors.join(); }) && M.ours.findIndex(function (y) { return y.colors.join() === x.colors.join(); }) === i; }).slice(0, 8); M.sets = ours.map(function (x) { return [x.name, x.colors, '', x.bright || []]; }).concat(SETS);
       return '<div class="mk-pick"><div class="cwheel" data-mkwheel><div class="cknob"></div></div><div><div class="swatches quick">' + U.COLORS.map(function (c) { return '<button data-mk="quick" data-v="' + c + '" style="background:' + c + ';--c:' + c + '" aria-label="' + c + '"></button>'; }).join('') + '</div>' +
         '<label class="mk-slide bri"><b>How bright this colour is</b><input type="range" id="mkBri" min="5" max="100" step="5"><span></span></label></div></div>' +
         '<h4>Goes well with it</h4><div class="mk-sets five" id="mkGoes"></div><div class="mk-two"><button class="btn" data-mk="shuffle">' + ICON.shuffle + 'Mix up the order</button><label class="btn">' + ICON.photo + 'Colours from a photo<input type="file" id="mkPhoto" accept="image/*"></label></div>' +
-        '<h4>Ready-made sets</h4><div class="mk-sets">' + M.sets.map(function (s, i) { return swatch('set', i, s); }).join('') + '</div>';
+        '<h4>Colour schemes</h4><div class="mk-sets">' + M.sets.map(function (s, i) { return swatch('set', i, s); }).join('') + '</div>';
     },
     more: function () {
       var e = eff(), m = moveNow(), tops = E.topsFor(e), like = function (top) { return function () { var x = copy(eff()); x.top = top; return x; }; }, out = M.phone ? '<div class="mk-fine">' + fine('rest') + '</div>' : '', seg = function (key, title, l) { return '<h4>' + title + '</h4><div class="mk-seg" data-seg="' + key + '">' + l.map(function (x) { return '<button data-mk="' + key + '" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('') + '</div>'; };
@@ -184,12 +169,12 @@
       return out || '<p class="lx-wait">There\'s nothing to add to this one. Pick another movement for more.</p>';
     }
   };
-  function swatch(act, v, s) { return '<button data-mk="' + act + '" data-v="' + v + '"><i>' + s[1].map(function (c, i) { return '<u style="background:' + (s[3] && s[3][i] < 100 ? E.hex(E.dim(E.rgb(c), s[3][i] / 100)) : c) + '"></u>'; }).join('') + '</i><b>' + esc(s[0]) + '</b></button>'; }
+  function swatch(act, v, s) { return tile('data-mk="' + act + '" data-v="' + v + '"', Array.isArray(s[3]) ? [s[0], s[1].map(function (c, i) { return s[3][i] < 100 ? E.hex(E.dim(E.rgb(c), s[3][i] / 100)) : c; })] : s); }
   // The page of a tab, made anew. first: begin where the chosen one is in sight.
   function page(first) {
     var box = M.box.querySelector('.mk-page'); M.cards = []; box.innerHTML = PAGES[M.tab](); M.built = madeFor();
     [].forEach.call(box.querySelectorAll('.lx-card canvas'), function (c, i) { M.cards[i].el = c; M.cards[i].b = c.parentNode; });
-    M.cardKey = null; S.watch(M, function (c) { if (!c.play || c.key !== M.cardKey) sample(c); }); paint(); S.run();
+    window.HubSchemes.paint(box); M.cardKey = null; S.watch(M, function (c) { if (!c.play || c.key !== M.cardKey) sample(c); }); paint(); S.run();
     box.scrollTop = first ? 0 : M.tops[M.tab] || 0; if (first && M.tab !== 'more') toChosen();
   }
   function toChosen() { var box = M.box.querySelector('.mk-page'), sel = box.querySelector('.lx-card.sel'); if (sel) box.scrollTop = Math.max(0, sel.offsetTop - box.clientHeight / 2 + sel.offsetHeight / 2); }
@@ -200,7 +185,7 @@
     var e = M.e, b = M.box, m = moveNow(), on = painting(), many = several(), all = function (s, fn) { [].forEach.call(b.querySelectorAll(s), fn); };
     if (M.built !== madeFor()) return page();
     b.className = 'lx mk ' + M.kind + ' at-' + M.tab + (on ? ' painting' : '') + (many ? ' many' : '');
-    b.querySelector('.mk-tell').innerHTML = '<b>' + esc(m.name) + '</b> ' + esc(on ? (M.kind === 'panels' ? 'Pick a colour, then tap the panels, or slide over them.' : 'Pick a colour, then tap the lights round the TV, or slide along them.') : m.about + '.');
+    b.querySelector('.mk-tell').innerHTML = '<b>' + esc(m.name) + '</b> ' + esc(on ? (M.kind === 'panels' ? 'Pick a colour, then tap the panels, or slide over them.' : 'Pick a colour, then tap the parts of the strip, or slide along them.') : m.about + '.');
     $('mkCols').innerHTML = e.colors.map(function (c, i) { return '<span class="' + (i === M.sel ? 'sel' : '') + '"><button data-mk="col" data-v="' + i + '" style="background:' + E.hex(E.dim(E.rgb(c), 0.25 + 0.75 * e.bright[i] / 100)) + '" aria-label="Colour ' + (i + 1) + '"></button>' + (i === M.sel && e.colors.length > 1 ? '<button class="x" data-mk="less" aria-label="Take this colour out">×</button>' : '') + '</span>'; }).join('') +
       (e.colors.length < E.MAX ? '<span><button class="add" data-mk="more" aria-label="Add a colour">+</button></span>' : '');
     tools(on, many); tune(b, e, m, on, many);
@@ -212,9 +197,9 @@
     if (M.tab === 'cols') {
       var hs = U.hexHS(e.colors[M.sel]), k = U.knobPos(hs.h, hs.s), knob = b.querySelector('.cknob'), key = e.colors.join(), bright = e.bright.join(); knob.style.left = k[0] + '%'; knob.style.top = k[1] + '%'; knob.style.background = e.colors[M.sel];
       slider('mkBri', e.bright[M.sel], (e.bright[M.sel] - 5) / 95 * 100); b.querySelector('.bri span').textContent = e.bright[M.sel] + '%';
-      if (!(hold && hold.wheel) || !M.goes) M.goes = goes(e.colors[M.sel]); $('mkGoes').innerHTML = M.goes.map(function (s, i) { return swatch('goes', i, s); }).join('');
-      all('[data-mk="set"]', function (x) { var s = M.sets[x.getAttribute('data-v')]; x.className = s[1].join() === key && (s[3] || []).every(function (v, i) { return v === e.bright[i]; }) ? 'sel' : ''; });
-      all('[data-mk="goes"]', function (x) { var s = M.goes[x.getAttribute('data-v')]; x.className = s[1].join() === key && (s[3] || s[1].map(function () { return 100; })).join() === bright ? 'sel' : ''; });
+      if (!(hold && hold.wheel) || !M.goes) M.goes = goes(e.colors[M.sel]); if ($('mkGoes').hubKey !== JSON.stringify(M.goes)) { $('mkGoes').hubKey = JSON.stringify(M.goes); $('mkGoes').innerHTML = M.goes.map(function (s, i) { return swatch('goes', i, s); }).join(''); window.HubSchemes.paint($('mkGoes')); }
+      all('[data-mk="set"]', function (x) { var s = M.sets[x.getAttribute('data-v')]; x.className = s[1].join() === key && (Array.isArray(s[3]) ? s[3] : []).every(function (v, i) { return v === e.bright[i]; }) ? 'sch sel' : 'sch'; });
+      all('[data-mk="goes"]', function (x) { var s = M.goes[x.getAttribute('data-v')]; x.className = s[1].join() === key && (s[3] || s[1].map(function () { return 100; })).join() === bright ? 'sch sel' : 'sch'; });
     }
     all('[data-mk="move"]', function (x) { x.classList.toggle('sel', x.getAttribute('data-v') === e.move); });
     if (M.tab === 'ideas') M.cards.forEach(function (c) { var x = copy(M.ideas[c.v].e); c.b.classList.toggle('sel', Object.keys(x).every(function (n) { return JSON.stringify(x[n]) === JSON.stringify(e[n]) || n === 'for'; })); });
@@ -321,7 +306,7 @@
   function leave() { if (!M) return; var was = M; set(null); if (was.check && was.check.way) setWay(was.check.id, ''); // not answered: asked again next time
     hush(was); if (was.eye) was.eye.disconnect();
     var off = was.sent && !was.saved ? U.api('POST', '/api/effects/try', {}).catch(function () {}) : Promise.resolve();
-    if (was.play) off.then(function () { return Promise.all((was.plays && was.plays.length ? was.plays : [was.first]).map(function (id) { return U.act(id, 'effect', was.play); })); }).catch(function () {}); } // the one that was tapped
+    if (was.play) off.then(function () { return was.send ? was.send() : Promise.all((was.plays && was.plays.length ? was.plays : [was.first]).map(function (id) { return U.act(id, 'effect', was.play); })); }).catch(function () {}); } // the one that was tapped
 
   // On the real lights at once. While a finger is still moving, every so often (a Nanoleaf is painted, a strip has to begin anew each time), and always ending
   // with how it is now.
@@ -393,7 +378,7 @@
     more: function () { var e = M.e; e.colors.push(U.COLORS[(e.colors.length * 5 + 4) % U.COLORS.length]); e.bright.push(100); M.sel = e.colors.length - 1; if (M.tab !== 'cols') { note(); M.tab = 'cols'; page(); } changed(); },
     less: function () { M.e.colors.splice(M.sel, 1); M.e.bright.splice(M.sel, 1); M.sel = Math.max(0, M.sel - 1); changed(); },
     quick: function (v) { M.e.colors[M.sel] = v; changed(); },
-    set: function (v) { colours(M.sets[v][1], M.sets[v][3]); }, goes: function (v) { colours(M.goes[v][1], M.goes[v][3]); },
+    set: function (v) { colours(M.sets[v][1], Array.isArray(M.sets[v][3]) ? M.sets[v][3] : null); }, goes: function (v) { colours(M.goes[v][1], M.goes[v][3]); },
     shuffle: function () { var e = M.e, l = e.colors.map(function (c, i) { return [c, e.bright[i]]; }), was = e.colors.join(), n = 0, i, j, t; if (l.length < 2) return U.toast('Add another colour first.', true); do { for (i = l.length - 1; i > 0; i--) { j = Math.floor(Math.random() * (i + 1)); t = l[i]; l[i] = l[j]; l[j] = t; } } while (l.map(function (x) { return x[0]; }).join() === was && n++ < 20); e.colors = l.map(function (x) { return x[0]; }); e.bright = l.map(function (x) { return x[1]; }); changed(); },
     // Extras
     top: function (v) { M.e.top = v; changed(); if (v) { var b = M.box.querySelector('.mk-on'); if (b && b.scrollIntoView) b.scrollIntoView({ block: 'nearest' }); } }, topcol: function (v) { M.e.topColor = v; changed(); },

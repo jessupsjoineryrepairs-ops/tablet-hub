@@ -807,10 +807,11 @@
       api('GET', '/api/effects/lab?device=' + encodeURIComponent(d.id)).then(function (x) { r.list = x.list; r.loved = x.loved || []; r.kind = x.kind; r.all = x; }, function () { r.again = Date.now() + 8000; setTimeout(function () { if (fxLab[d.id] === r) fxAgain(d.id); }, 8200); /* sorted roughly, below, with pictures that stand still: so it's asked again */ }).then(function () { r.wait = false; if (fxLab[d.id] === r) fxAgain(d.id); });
     }
     if (r.wait && !r.list) return null;
+    (r.list || []).forEach(function (x) { seen[x.id] = 1; });
     var gs = !r.list ? [] : HubLights.sorted(r.list, r.loved, r.kind, r.kind === 'panels' ? d.id : (d.info || {}).strip ? 'strips' : 'others').map(function (g) { return [g[0], g[1].map(function (x) { seen[x.id] = 1; return by[x.id]; }).filter(Boolean)]; }).filter(function (g) { return g[0] !== 'Yours'; });
-    var rest = l.filter(function (e) { return !seen[e.id] && e.by !== 'me' && !(s.fxKind === 'panels' && /^fx:/.test(e.id)); });
+    var rest = l.filter(function (e) { return !seen[e.id] && e.by !== 'me' && !e.fold && !e.pick && !(s.fxKind === 'panels' && /^fx:/.test(e.id)); });
     if (rest.length) gs.push([r.list ? 'More' : 'Effects', rest]);
-    if (has(d, 'color')) gs.splice(r.list ? 2 : 0, 0, ['Yours', l.filter(function (e) { return e.by === 'me'; }), true]);
+    if (has(d, 'color')) gs.splice(!r.list ? 0 : gs[0] && gs[0][0] === 'New' ? 2 : 1, 0, ['Yours', l.filter(function (e) { return e.by === 'me'; }), true]);
     return gs.filter(function (g) { return g[1].length || g[2]; });
   }
   function effectsHtml(d, s) {
@@ -828,19 +829,19 @@
         return '<div class="fx-group' + (g[2] ? ' ours' : '') + '">' + (want === 'All' ? '<h4>' + esc(g[0]) + '</h4>' : '') + '<div class="fx-grid">' + g[1].map(tile).join('') + (g[2] ? '<button class="fx-new" data-act="fxMake" data-val=""><b>+ Make your own</b></button>' : '') + '</div></div>';
       }).join('') + '</div>';
   }
-  // As few in a row as still show the whole group at once, so each is as big as it can be. On a phone, and for All: a fixed number, and it scrolls.
+  // "Can I have 3 across instead of 4 so they're bigger to see?" (30 December 2026): always three, whatever the width of the window; two on a phone. The rest is scrolled to.
   function fxFit(box) {
     var a = box.querySelector('.fxp'); if (!a || !a.clientWidth) return;
-    var w = a.clientWidth, most = Math.max(window.innerWidth > 900 ? 3 : 2, Math.floor(w / 175)), n = Math.max(2, Math.ceil(w / 260)), set = function (k) { a.style.setProperty('--n', k); };
-    if (window.innerWidth <= 900) return set(most);
-    if (a.classList.contains('every')) return set(most);
-    for (set(n); n < most && a.scrollHeight > a.clientHeight + 1; n++) set(n + 1);
+    a.style.setProperty('--n', window.innerWidth > 900 || a.clientWidth > 560 ? 3 : 2);
   }
   // They move, like in the Effect Lab.
   function fxMove(box, id, up) {
     var a = box.querySelector('.fxp'), d = state.devices[id], r = fxLab[id]; if (!a || !d || !r || !r.all || !r.all.list || !a.querySelector('canvas[data-fx]')) return;
     window.HubLab.gallery(a, r.all, d, function () { return document.body.contains(a) && up(); });
   }
+  // A tap on an effect: first its colours and its speed, in the Effect Lab (lights.js), and then it plays. One that has neither (a Twinkly's own, the copied tree) plays at once.
+  function fxCan(id, v) { var r = fxLab[id], x = r && r.list && r.list.filter(function (y) { return y.id === v; })[0]; return !!x && !!window.HubLab && !!(x.tint || x.from || r.kind === 'panels'); }
+  function fxChoose(id, v, back) { if (!fxCan(id, v)) return false; window.HubLab.lab(id, { id: v, back: back }); return true; }
   function fxAgain(id) { if (cw.id === id) colourFx(); if (state.sheetMode === 'device' && state.openId === id) renderSheet(); }
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-fxtab]'); if (!b) return; var id = b.closest('#cPop') ? cw.id : state.openId, x = b.parentNode.scrollLeft; if (!id) return;
@@ -928,6 +929,7 @@
       b.disabled = true; b.textContent = 'Pairing…';
       return act(id, 'pair').then(function () { toast('Paired'); closeSheets(); }, function () { renderSheet(true); });
     }
+    if (a === 'effect' && fxChoose(id, v, function () { openSheet(id); })) return;
     if (a === 'effect' && HubLights.asks(state.devices[id], v)) return HubLights.make({ device: id, check: true, play: v, back: function () { openSheet(id); } });
     if (a === 'effect' && state.devices[id]) {
       // Tick it straight away and keep it ticked; the light confirms a moment later.
@@ -1349,7 +1351,7 @@
     L = L || { devs: [], power: 'on', bri: '', look: '' };
     var lights = visibleDevices().filter(function (d) { return d.kind === 'light' && !d.needs; });
     var looks = {}, names = {};
-    lights.forEach(function (d) { ((d.state && d.state.effects) || []).forEach(function (f) { if (!names[f.name]) { names[f.name] = f.id; } }); });
+    lights.forEach(function (d) { ((d.state && d.state.effects) || []).forEach(function (f) { if ((f.fold || f.pick) && L.look !== 'effectname:' + f.name && L.look !== 'effect:' + f.id) return; if (!names[f.name]) { names[f.name] = f.id; } }); });
     var h = '<div id="schLights"><h3>Lights</h3><div class="check-list">' + lights.map(function (d) {
       return '<label><input type="checkbox" data-sl="' + esc(d.id) + '"' + (L.devs.indexOf(d.id) >= 0 ? ' checked' : '') + '><span><b>' + esc(d.name) + '</b>' + (d.room ? '<br><span class="muted">' + esc(d.room) + '</span>' : '') + '</span></label>';
     }).join('') + '</div><div class="field-grid">' +
@@ -2269,6 +2271,7 @@
       if (!b) return;
       if (/^fx(Make|Check)$/.test(b.getAttribute('data-act'))) { popClose(); closeLights(); return HubLights.make({ id: b.getAttribute('data-val'), device: id, check: b.getAttribute('data-act') === 'fxCheck' }); }
       if (b.getAttribute('data-act') !== 'effect') return;
+      if (fxCan(id, b.getAttribute('data-val'))) { var wide = window.innerWidth > 900; popClose(); closeLights(); return fxChoose(id, b.getAttribute('data-val'), function () { closeSheets(); if (wide && state.devices[id]) { openLights(); colourOpen(id); } }); }
       if (HubLights.asks(state.devices[id], b.getAttribute('data-val'))) { popClose(); closeLights(); return HubLights.make({ device: id, check: true, play: b.getAttribute('data-val') }); }
       [].forEach.call(p.querySelectorAll('[data-act="effect"]'), function (x) { x.classList.toggle('sel', x === b); });
       lqSoon(); act(id, 'effect', b.getAttribute('data-val')).then(colourTick, colourTick);

@@ -1,5 +1,5 @@
 // How an effect looks on the screen while it moves (public/lights.js, public/maker.js): on the panels of a Nanoleaf as they hang, or as a strip that throws its light on the
-// wall behind a TV. player() says which colour everything has at so many seconds; wall(), card(), tv() and strip() paint those colours on a canvas.
+// wall it hangs on. player() says which colour everything has at so many seconds; wall(), lamp() and strip() paint those colours on a canvas.
 (function () {
   'use strict';
   var E = window.HubEffects, SPOTS = 32; // bits of light along a strip in a picture
@@ -69,29 +69,9 @@
     return out;
   }
 
-  // How many times quicker a small picture goes. "Some of them were just static images, they weren't actually animated" (30 December 2026): those were the calm ones, that take
-  // half a minute or more to get anywhere, so on a card nothing seemed to happen. Each goes just quick enough to see it move within two seconds, whenever you look, and no
-  // quicker: a calm one still looks calm. The big picture, and the lights themselves, keep their own speed.
-  var PACES = [1, 1.5, 2, 3, 4, 6, 8, 12], LOOK = 2, SEE = 46, LEAST = 18;
-  function pace(p) {
-    if (p.still) return 1; if (p.pace) return p.pace;
-    var best = 1, most = 0, i, v; for (i = 0; i < PACES.length; i++) { v = moved(p, PACES[i]); if (v > most * 1.2) { best = PACES[i]; most = v; } if (v >= 1) break; } // (one that only flickers a little doesn't show more by going quicker)
-    return (p.pace = best);
-  }
-  // How much there is to see of it at that speed: 1 or more is enough. A dim one changes less and is seen as well.
-  function moved(p, k) {
-    var got = [], light = 0, many = 0, j, q, m;
-    for (j = 0; j < 10; j++) {
-      var a = null; m = 0;
-      for (q = 0; q < 4; q++) {
-        var b = p.at((3 + j * LOOK * 1.3 + q * LOOK / 3) * k), n = 0, z;
-        for (z = 0; z < b.length; z++) { light += Math.max(b[z][0], b[z][1], b[z][2]); many++; if (a) n += Math.max(Math.abs(b[z][0] - a[z][0]), Math.abs(b[z][1] - a[z][1]), Math.abs(b[z][2] - a[z][2])); }
-        if (!a) a = b.map(function (c) { return [c[0], c[1], c[2]]; }); else m = Math.max(m, n / b.length);
-      }
-      got.push(m);
-    }
-    got.sort(function (x, y) { return x - y; }); return Math.min(got[5] / SEE, got[1] / LEAST) / Math.max(0.35, Math.min(1, light / many / 150));
-  }
+  // The same, so many times as fast: the speed somebody chose for it. (Small pictures keep the speed of the lights as well: "I don't want the previews to be sped up, I want them to
+  // be actually as they are on the lights", 30 December 2026.)
+  function quick(p, k) { if (!k || k === 1 || p.still) return p; var n = p.round ? p.round / (Math.max(1, Math.round(p.round * 10 / k)) / 10) : k; return { at: function (t) { return p.at(t * n); }, lead: (p.lead || 0) / n }; }
 
   // ---- The panels ----
   // Their outlines, from the hub's picture of them (core/designs.js draw), in the same order as the places.
@@ -167,59 +147,37 @@
   }
 
   // ---- A strip ----
-  // On a card: a line of light with its glow on the wall above and below.
-  var ROWS = 14, LINE = 8.2, FALL = [];
-  for (var y = 0; y < ROWS; y++) { var far = Math.abs(y - LINE); FALL.push(0.68 * Math.exp(-far * far / (y < LINE ? 12 : 6)) + 0.06 * Math.max(0, 1 - far / 9)); }
-  function strip(c, cols, v) {
-    var g = c.getContext('2d'), w = c.width, h = c.height, t = wallOf(c, SPOTS, ROWS), px = t.px, l = t.l, p1, x, y, i; v = v == null ? 1 : v;
-    if (!l) { t.line = small(SPOTS, 1); l = t.l = t.line.getContext('2d'); t.p1 = l.createImageData(SPOTS, 1); } p1 = t.p1;
-    for (y = 0; y < ROWS; y++) for (x = 0; x < SPOTS; x++) { // each spot is lit by its neighbours too
-      var a = cols[x], b = cols[Math.max(0, x - 1)], d = cols[Math.min(SPOTS - 1, x + 1)], k = FALL[y] * v; i = (y * SPOTS + x) * 4;
-      px.data[i] = 8 + (a[0] * 0.5 + (b[0] + d[0]) * 0.25) * k; px.data[i + 1] = 8 + (a[1] * 0.5 + (b[1] + d[1]) * 0.25) * k; px.data[i + 2] = 18 + (a[2] * 0.5 + (b[2] + d[2]) * 0.25) * k; px.data[i + 3] = 255;
+  // Straight along a wall, as most of them hang ("they don't go around a TV, they're most of the time straight along a wall", 30 December 2026): a line of little lights under a ledge, and
+  // the wall below it washed in their colours, further down softer and more mixed.
+  var ROWS = 18, LINE = 4.4, FALL = [], NEAR = [];
+  for (var y = 0; y < ROWS; y++) {
+    var far = y + 0.5 - LINE, down = far > 0; FALL.push(down ? 0.85 * Math.exp(-far / 4.4) + 0.22 * Math.exp(-far * far / 90) : 0.5 * Math.exp(-far * far / 1.6));
+    var w = [], sum = 0, soft = 0.55 + Math.abs(far) * 0.3; for (var q = -4; q <= 4; q++) { w.push(Math.exp(-q * q / (2 * soft * soft))); sum += w[q + 4]; } NEAR.push(w.map(function (v) { return v / sum; })); // each spot of the wall is lit by the lights next to it too
+  }
+  // o: { v: how bright, big: the big picture, with the edge of a floor, tap: its parts can be tapped }
+  function strip(c, cols, v, o) {
+    o = o || {}; v = v == null ? 1 : v; var g = c.getContext('2d'), w = c.width, h = c.height, t = wallOf(c, SPOTS, ROWS), px = t.px.data, x, y, i, k, a, b, line = lineOf(h, o.tap), n = 0;
+    for (y = 0; y < ROWS; y++) for (x = 0; x < SPOTS; x++) {
+      var r = 0, gr = 0, bl = 0, N = NEAR[y], f = FALL[y] * v; for (k = 0; k < 9; k++) { a = cols[x + k - 4 < 0 ? 0 : x + k - 4 >= SPOTS ? SPOTS - 1 : x + k - 4]; b = N[k]; r += a[0] * b; gr += a[1] * b; bl += a[2] * b; }
+      i = n++ * 4; px[i] = 13 + r * f; px[i + 1] = 13 + gr * f; px[i + 2] = 24 + bl * f; px[i + 3] = 255;
     }
-    for (x = 0; x < SPOTS; x++) { a = cols[x]; var m = Math.max(a[0], a[1], a[2]) / 255 * 0.35 * v; p1.data[x * 4] = a[0] * v + (255 - a[0]) * m; p1.data[x * 4 + 1] = a[1] * v + (255 - a[1]) * m; p1.data[x * 4 + 2] = a[2] * v + (255 - a[2]) * m; p1.data[x * 4 + 3] = Math.min(255, 24 + m * 2100); }
-    l.putImageData(p1, 0, 0); glow(g, t, w, h);
-    var hi = Math.max(3, h * 0.045), at = h * (LINE + 0.5) / ROWS - hi / 2; g.drawImage(t.line, 0.5, 0, SPOTS - 1, 1, 0, at, w, hi);
-  }
-  // The big picture: a TV with the strip behind it, up on the left, over the top and down on the right. Its light falls on the wall.
-  var TW = 48, TH = 36, FAR = 4, LIT = null;
-  // Where the strip and the TV are, in a picture this much higher than wide: always a wide screen, in the middle.
-  function set(high) { var half = Math.min(0.33, 0.36 * high / 0.62), tall = half * 0.6; return { l: 0.5 - half, r: 0.5 + half, top: 0.47 * high - tall, bot: 0.47 * high + tall }; }
-  function ring(i, n, s) { // where bit i of n sits; both ways counted in widths of the picture
-    var side = s.bot - s.top, over = s.r - s.l, d = (i + 0.5) / n * (side * 2 + over);
-    return d < side ? [s.l, s.bot - d] : d < side + over ? [s.l + d - side, s.top] : [s.r, s.top + d - side - over];
-  }
-  // How much each bit of the strip gives to every spot of the wall: every light close by, and the soft light further away from four of them together.
-  function light(high) {
-    var s = set(high), at = [], i, x, y; for (i = 0; i < SPOTS; i++) at.push(ring(i, SPOTS, s)); LIT = { high: high, at: [], much: [], to: [], far: [] };
-    for (y = 0; y < TH; y++) for (x = 0; x < TW; x++) {
-      var near = at.map(function (p) { var dx = (x + 0.5) / TW - p[0], dy = (y + 0.5) / TH * high - p[1]; return dx * dx + dy * dy; });
-      near.forEach(function (d, k) { var v = 0.2 * Math.exp(-d * 210); if (v > 0.003) { LIT.at.push(k); LIT.much.push(v); } }); LIT.to.push(LIT.at.length);
-      for (i = 0; i < SPOTS; i += FAR) LIT.far.push(near.slice(i, i + FAR).reduce(function (a, d) { return a + 0.036 * Math.exp(-d * 28); }, 0));
+    // The wall is drawn so that its line of light is where the strip hangs.
+    g.fillStyle = '#0a0a13'; g.fillRect(0, 0, w, h); g.save(); g.beginPath(); g.rect(0, 0, w, h); g.clip(); g.translate(0, line - h * LINE / ROWS); glow(g, t, w, h + Math.max(0, h * LINE / ROWS - line) + 1, o.big); g.restore();
+    var parts = o.tap ? E.PARTS : SPOTS, step = w / parts, d = o.tap ? Math.min(step * 0.86, h * 0.16) : Math.max(2, Math.min(step * 0.62, h * 0.05)), rail = d * (o.tap ? 1.3 : 1.7);
+    x = g.createLinearGradient(0, 0, 0, line); x.addColorStop(0, '#1b1b28'); x.addColorStop(1, '#0c0c14'); g.fillStyle = x; g.fillRect(0, 0, w, line - rail / 2 - h * 0.012); g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(0, line - rail / 2 - h * 0.012, w, Math.max(1, h * 0.008)); // the ledge above it
+    g.fillStyle = 'rgba(8,8,16,.55)'; g.fillRect(0, line - rail / 2, w, rail);
+    for (i = 0; i < parts; i++) { // the lights themselves, brighter than their light on the wall
+      a = cols[Math.floor(i * SPOTS / parts)]; k = Math.max(a[0], a[1], a[2]); var on = Math.min(1, k * v / 255), lift = SEEN[Math.min(255, Math.round(k * v))] * v, cx = (i + 0.5) * step;
+      if (k * v < 9) g.fillStyle = 'rgb(34,34,48)'; else { x = [Math.min(255, a[0] * lift), Math.min(255, a[1] * lift), Math.min(255, a[2] * lift)]; g.fillStyle = css(E.mix(x, [255, 255, 255], o.tap ? 0 : 0.5 * on), 1); }
+      if (o.tap) { g.beginPath(); g.arc(cx, line, d / 2, 0, 7); g.fill(); g.lineWidth = Math.max(1, w * 0.0025); g.strokeStyle = 'rgba(255,255,255,.6)'; g.stroke(); } else g.fillRect(cx - d * 0.75, line - d / 2, d * 1.5, d);
+    }
+    if (o.big) { // the floor, with a little of the light on it
+      y = h * 0.9; g.fillStyle = 'rgba(6,6,12,.62)'; g.fillRect(0, y, w, h - y); g.fillStyle = 'rgba(255,255,255,.09)'; g.fillRect(0, y - h * 0.03, w, Math.max(1, h * 0.004)); g.fillRect(0, y, w, Math.max(1, h * 0.003));
     }
   }
-  function tv(c, cols, o) {
-    var high = c.height / c.width, S = set(high); if (!LIT || Math.abs(high - LIT.high) > 0.004) light(high);
-    var g = c.getContext('2d'), w = c.width, h = c.height, t = wallOf(c, TW, TH), px = t.px.data, v = o.v == null ? 1 : o.v, n = 0, f = 0, far = [], i, k, l, x;
-    for (i = 0; i < SPOTS; i += FAR) { x = [0, 0, 0]; for (k = i; k < i + FAR; k++) { x[0] += cols[k][0] * v / FAR; x[1] += cols[k][1] * v / FAR; x[2] += cols[k][2] * v / FAR; } far.push(x); }
-    for (i = 0; i < TW * TH; i++) {
-      var r = 9, gr = 9, b = 19; for (; n < LIT.to[i]; n++) { x = cols[LIT.at[n]]; l = LIT.much[n] * v; r += x[0] * l; gr += x[1] * l; b += x[2] * l; }
-      for (k = 0; k < far.length; k++) { x = far[k]; l = LIT.far[f++]; r += x[0] * l; gr += x[1] * l; b += x[2] * l; }
-      var m = Math.max(r, gr, b), s = m > 255 ? 255 / m : 1; px[i * 4] = r * s; px[i * 4 + 1] = gr * s; px[i * 4 + 2] = b * s; px[i * 4 + 3] = 255;
-    }
-    glow(g, t, w, h, true);
-    // The strip itself, seen from the front: the parts can be tapped when it's being painted.
-    var e = w * (o.tap ? 0.034 : 0.012), parts = o.tap ? E.PARTS : SPOTS;
-    for (i = 0; i < parts; i++) {
-      var col = cols[Math.floor(i * SPOTS / parts)], p = ring(i, parts, S), lit = Math.max(col[0], col[1], col[2]) * v; g.beginPath(); g.arc(p[0] * w, p[1] * w, e / 2, 0, 7);
-      g.fillStyle = lit < 12 ? 'rgb(30,30,46)' : css(E.mix(E.dim(col, Math.min(o.tap ? 1 : 2.6, 255 / lit)), [255, 255, 255], o.tap ? 0 : 0.35), v); g.fill(); if (o.tap) { g.lineWidth = w * 0.0025; g.strokeStyle = 'rgba(255,255,255,.55)'; g.stroke(); }
-    }
-    var gap = o.tap ? 0.024 : 0.013, x0 = w * (S.l + gap), y0 = w * (S.top + gap), x1 = w * (S.r - gap), y1 = w * S.bot, rr = w * 0.012; g.beginPath(); g.moveTo(x0 + rr, y0); g.arcTo(x1, y0, x1, y1, rr); g.arcTo(x1, y1, x0, y1, rr); g.arcTo(x0, y1, x0, y0, rr); g.arcTo(x0, y0, x1, y0, rr); g.closePath();
-    var f = g.createLinearGradient(x0, y0, x1, y1); f.addColorStop(0, '#15151f'); f.addColorStop(0.5, '#0a0a11'); f.addColorStop(1, '#111119'); g.fillStyle = f; g.fill(); g.lineWidth = Math.max(1, w * 0.002); g.strokeStyle = 'rgba(255,255,255,.13)'; g.stroke();
-    g.fillStyle = '#0b0b12'; g.fillRect(w * 0.44, y1, w * 0.12, w * 0.012); g.fillRect(w * 0.38, y1 + w * 0.012, w * 0.24, w * 0.008);
-  }
+  function lineOf(h, tap) { return h * (tap ? 0.4 : 0.18); }
   // Which of the sixteen parts is under a finger, or close to it.
-  function part(c, x, y) { var best = -1, d = c.width * 0.07, s = set(c.height / c.width); for (var i = 0; i < E.PARTS; i++) { var p = ring(i, E.PARTS, s), far = Math.hypot(p[0] * c.width - x, p[1] * c.width - y); if (far < d) { d = far; best = i; } } return best; }
+  function part(c, x, y) { return Math.abs(y - lineOf(c.height, true)) > c.height * 0.2 || x < 0 || x >= c.width ? -1 : Math.floor(x / c.width * E.PARTS); }
 
   // A lamp, a bulb or a tree: one colour that fills the room, from a round bulb on its cord.
   var LAMPS = {}, LW = 28, LH = 24, MID = 0.47;
@@ -243,5 +201,5 @@
     var k = Math.min(window.devicePixelRatio || 1, most), w = Math.max(2, Math.round(c.clientWidth * k)), h = Math.max(2, Math.round(c.clientHeight * k));
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   }
-  window.HubGlow = { SPOTS: SPOTS, player: player, pace: pace, filmed: filmed, running: running, board: board, wall: wall, hit: hit, strip: strip, tv: tv, lamp: lamp, part: part, size: size };
+  window.HubGlow = { SPOTS: SPOTS, player: player, quick: quick, filmed: filmed, running: running, board: board, wall: wall, hit: hit, strip: strip, lamp: lamp, part: part, size: size };
 })();
