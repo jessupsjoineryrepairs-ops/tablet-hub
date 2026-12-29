@@ -6292,7 +6292,7 @@
 
   // Google itself says so when a sign-in won't last: the project there was never published.
   function googleShort(g) {
-    return g.testing ? '<div class="error"><b>' + (g.endsAt ? 'Google will sign the hub out ' + esc(new Date(g.endsAt).toLocaleDateString('en-NZ', { weekday: 'long', day: 'numeric', month: 'long' })) : 'Google signs the hub out every 7 days') + '</b>, because the project is still in Testing. To stop that for good, on a computer: <b>console.cloud.google.com</b> → APIs &amp; Services → OAuth consent screen → Audience → <b>Publish app</b> → Confirm. After that, sign in here once more.' + (g.signedIn && onTablet() ? '<div class="row"><button class="btn" data-g-signin>Sign in once more</button></div>' : '') + '</div>' : '';
+    return g.testing ? '<div class="error"><b>' + (g.endsAt ? 'Google will sign the hub out ' + esc(new Date(g.endsAt).toLocaleDateString('en-NZ', { weekday: 'long', day: 'numeric', month: 'long' })) : 'Google signs the hub out every 7 days') + '</b>, because the project is still in Testing. To stop that for good, on a computer: <b>console.cloud.google.com</b> → APIs &amp; Services → OAuth consent screen → Audience → <b>Publish app</b> → Confirm. (Is it grey? Fill in the Branding page first.) After that, sign in here once more.' + (g.signedIn && onTablet() ? '<div class="row"><button class="btn" data-g-signin>Sign in once more</button></div>' : '') + '</div>' : '';
   }
   function googleSettingsHtml() {
     var g = state.google, h = '';
@@ -6311,7 +6311,7 @@
       how('gsetup', 'Setup steps (about 10 minutes, on a computer)', '<ol>' +
       '<li>Go to <b>console.cloud.google.com</b> and create a project called "Home hub".</li>' +
       '<li>APIs &amp; Services → Library: turn on <b>Google Calendar API</b>, <b>Google Tasks API</b> and <b>Gmail API</b>.</li>' +
-      '<li>OAuth consent screen: <b>External</b>, app name "Home hub", add yourself as a test user, then <b>Publish app</b> (otherwise Google signs the hub out every 7 days).</li>' +
+      '<li>OAuth consent screen: <b>External</b>, app name "Home hub", add yourself as a test user, then <b>Publish app</b> (otherwise Google signs the hub out every 7 days). Is that button grey? Fill in the Branding page first: both emails, and a home page and privacy policy link. No logo.</li>' +
       '<li>Credentials → Create credentials → OAuth client ID → <b>Desktop app</b>. Paste the Client ID and secret below.</li>' +
       '<li>On the tablet tap <b>Sign in with Google</b>. If Google warns the app isn\'t verified: Advanced → Go to Home hub.</li></ol>' + googleFromMacTip(), !g.configured) +
       how('gcodes', g.configured ? 'Change saved codes' : 'Paste your codes',
