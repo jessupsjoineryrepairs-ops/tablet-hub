@@ -148,9 +148,10 @@
   }
 
   // Woken by mistake after all. Not a word has been said yet: gone, silently. In the middle of a sentence: she gets to the end of it, but listens to nobody any more.
-  var leaving = false, doubted = '', talkedYet = false;
+  var leaving = false, doubted = null, talkedYet = false;
   function leave() { if (!active) return; if (!playing()) return end('stopped'); leaving = true; }
   // The speech service wrote down something else than her name. When what Gemini heard has nothing of it either, nobody was talking to her.
+  // It heard no words at all ('')? Then she keeps quiet as well, unless somebody has talked since.
   function doubt(ct) { if (active && !talkedYet) doubted = ct; }
   function meant(t) { return named || (HubVoice.called && HubVoice.called(t)) || /\b(?:hey|hay|hi|hello|ok|okay)\b/i.test(t); }
 
@@ -200,7 +201,7 @@
     try { out = new AC({ sampleRate: 24000 }); } catch (e) { try { out = new AC(); } catch (e2) { return false; } }
     try { out.resume(); } catch (e) {}
     try { toneIn = tone(out); } catch (e) { toneIn = null; }
-    leaving = false; doubted = ''; talkedYet = false; hum = []; learn = 5;
+    leaving = false; doubted = null; talkedYet = false; hum = []; learn = 5;
     failHandled = false; active = true; ready = false; heardAny = false; gotAny = false; named = false; did = false; saidAll = ''; wakeAt = Date.now(); lastAct = Date.now(); nextAt = 0;
     waiting = []; held = []; over = 0; bargeUntil = sayingDone = 0; echo = 0.01; mine = []; loudest = 0; loudAt = Date.now(); asking = false; talked = voiceAt = voiceTop = 0; toldHub = false;
     plainMic = !!(HubVoice.diag && HubVoice.diag().micMode === 'plain'); if (plainMic) echo = 0.15; // no echo filter: her own voice comes back louder
@@ -214,7 +215,7 @@
     var openedAt = Date.now();
     ws.onmessage = function (ev) {
       if (typeof ev.data !== 'string') {
-        if (doubted && !talkedYet && !did && heardNow && !meant(heardNow)) { if (HubVoice.note) HubVoice.note('nobody called her: back to sleep'); return end('bye, not meant for her'); }
+        if (doubted !== null && !talkedYet && !did && (doubted ? heardNow && !meant(heardNow) : !heardNow && talked < 4)) { if (HubVoice.note) HubVoice.note('nobody called her: back to sleep'); return end('bye, not meant for her'); }
         talkedYet = true; gotAny = true; play(ev.data); return;
       }
       var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
