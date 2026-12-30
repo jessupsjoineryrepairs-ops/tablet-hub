@@ -185,8 +185,9 @@
       if (k) { c.parentNode.replaceChild(k.el, c); me.cards.push({ el: k.el, x: x, play: k.play, see: false }); } else me.cards.push({ el: c, x: x, see: false }); });
     watch(me, function (c) { meetIn(me, c); }); run();
   }
-  // What it plays now, or was just told to.
+  // What it plays now, or was just told to. While a playlist is made: the one that was tapped last (L.mk.see), which is only shown here.
   function current() {
+    if (L.mk && L.mk.see) return { id: L.mk.see, since: 0, on: true, color: null, bri: 100, online: true };
     if (together()) return S.all.current(L);
     var d = dev(first()), s = d.state || {};
     if (L.want && (s.effect === L.want.id || Date.now() - L.want.at > 9000)) L.want = null;
@@ -194,11 +195,11 @@
   }
   // The speed it was given on that light (core/tempo.js): the picture goes as fast.
   function paceOf(n) { return n == null || Math.abs(n - 50) <= 3 ? 1 : Math.pow(3, (n - 50) / 50); }
-  function tempoOf() { return together() ? 1 : paceOf((dev(first()).state || {}).tempo); }
+  function tempoOf() { var y = L.mk && L.mk.see; if (y && !together() && (dev(first()).state || {}).effect !== y) return paceOf((find(y) || {}).tempo); return together() ? 1 : paceOf((dev(first()).state || {}).tempo); }
   function drawLab() {
     if (L.pre) return drawPre();
     var c = current(), x = c.id && find(c.id); if (!x && L.o && /^my:p/.test(c.id || '') && L.asked !== c.id) { L.asked = c.id; load(); } // (one that was just chosen in other colours: the list learns it, so that it has a name and a picture)
-    var sig = JSON.stringify([c.id, tempoOf(), c.on, !x && c.color, L.on, c.online, L.loved, (S.lists.running(L) || {}).name]);
+    var sig = JSON.stringify([c.id, tempoOf(), c.on, !x && c.color, L.on, c.online, L.loved, (S.lists.running(L) || {}).name, !!(L.mk && L.mk.see)]);
     if (sig !== L.sig) { L.sig = sig; now(c, x); }
     if (!together() && (!L.play || !L.o)) return;
     var v = c.on ? 0.35 + 0.65 * (c.bri == null ? 100 : c.bri) / 100 : 0.12, range = L.box.querySelector('.lx-bri input'); if (range && c.on && !L.sliding && c.bri != null && Number(range.value) !== c.bri) { range.value = c.bri; range.style.setProperty('--p', c.bri + '%'); }
@@ -210,7 +211,7 @@
   function now(c, x) {
     var box = L.box, love = x && L.loved.indexOf(x.id) >= 0, many = L.tab.ids.length > 1 && !together(), look;
     [].forEach.call(box.querySelectorAll('.lx-card[data-v]'), function (b) { b.classList.toggle('sel', b.getAttribute('data-v') === c.id); });
-    box.querySelector('.lx-pow').classList.toggle('on', c.on); box.querySelector('.lx-tag').textContent = !c.online ? 'Not answering' : c.on ? (S.lists.running(L) ? 'Playlist: ' + S.lists.running(L).name : 'Playing now') : 'Off'; box.querySelector('.lx-tag').className = 'lx-tag' + (c.on && c.online ? ' on' : '');
+    box.querySelector('.lx-pow').classList.toggle('on', c.on); box.querySelector('.lx-tag').textContent = L.mk && L.mk.see ? 'Preview' : !c.online ? 'Not answering' : c.on ? (S.lists.running(L) ? 'Playlist: ' + S.lists.running(L).name : 'Playing now') : 'Off'; box.querySelector('.lx-tag').className = 'lx-tag' + (c.on && c.online ? ' on' : '');
     if (L.o) { look = x || { still: E.rgb(c.color || '#1a1a28') }; if (x && x.films && x.at !== tempoOf()) x.films = null; L.play = x && x.films ? G.player(look, L.o) : G.quick(G.player(look, L.o), tempoOf()); if (x && x.film && !x.films) (function (me) { fetchFilm(me, x, function () { me.sig = null; }); })(L); }
     var heart = x ? '<button class="lx-love' + (love ? ' on' : '') + '" data-lx="love" aria-label="' + (love ? 'Not a favourite any more' : 'Make it a favourite') + '">' + ICON.heart + '</button>' : '';
     if (!L.mk) box.querySelector('.lx-mini').innerHTML = x ? '<b>' + esc(x.name) + '</b>' + heart + (canChoose(x) ? '<button class="lx-love" data-lx="tune" aria-label="Colours and speed">' + ICON.brush + '</button>' : x.like ? '<button class="lx-love" data-lx="edit" aria-label="' + (x.by === 'me' ? 'Change it' : 'Make my own version') + '">' + ICON.pen + '</button>' : '') : '';
@@ -263,7 +264,7 @@
   }
   // How it looks like that. x: what the hub said of it, or its part on one kind of light
   function dress(x, o) {
-    var p = L.pre, set = p.set && p.set[1], k = paceOf(p.speed), f;
+    var p = L.pre || { speed: x.tempo || 50 }, set = p.set && p.set[1], k = paceOf(p.speed), f;
     if (x.films) { f = set && x.from ? E.recolour(x.from, set) : null; return G.quick(G.player({ films: f ? x.films.map(function (l) { return l.map(function (c) { return [f(c[0]), c[1]]; }); }) : x.films }, o), k / (x.at || 1)); }
     return G.quick(G.player(set && x.tint ? { like: E.tint(x.tint === true ? x.like : x.tint, set) } : x, o), k);
   }
@@ -302,7 +303,7 @@
     var a = b.getAttribute('data-lx'), v = b.getAttribute('data-v'), d = dev(first()), x, i;
     if (a === 'tab') { if (v !== L.tab.key) { pref('tab', v); close(); L = null; lab(); } return; }
     if (a === 'filter') { L.filter = v; L.top = 0; return grid(); }
-    if (a === 'play') return (x = find(v)) && (!L.mk || S.lists.tap(L, x)) && play(x);
+    if (a === 'play') return (x = find(v)) && (L.mk ? S.lists.tap(L, x) : play(x));
     if (/^pl-/.test(a)) return S.lists.click(L, a, v);
     if (CHOOSE[a]) return CHOOSE[a](v, b);
     if (a === 'dice') { var from = L.list.filter(function (y) { return y.id !== current().id && !y.fold && !y.pick && (L.filter === 'All' ? (y.by !== 'simple' || L.tab.key === 'others') && (!/Christ|New Y/.test(y.mood) || season().indexOf(y.mood) >= 0) : L.cards.some(function (c) { return c.x === y; })); }); return from.length ? play(from[Math.floor(Math.random() * from.length)]) : undefined; }

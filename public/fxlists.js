@@ -56,23 +56,20 @@
       (m.at ? '<div class="lx-on fl-at"><label>Start <input type="time" value="' + esc(m.at.on) + '" data-pl-at="on"></label><label>Stop <input type="time" value="' + esc(m.at.off) + '" data-pl-at="off"></label></div><div class="lx-on fl-days">' + pick('pl-day', [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']], function (x) { return m.at.days.indexOf(x) >= 0; }) + '</div>' : '') +
       '<div class="lx-acts">' + (m.at ? '<button class="btn primary big" data-lx="pl-keep">Save</button><button class="btn" data-lx="pl-go">' + S.ICON.play + 'Play now</button>' : '<button class="btn primary big" data-lx="pl-go">' + S.ICON.play + 'Save and play</button>') + (m.id ? '<button class="btn danger" data-lx="pl-del">' + S.ICON.bin + 'Delete</button>' : '') + '</div>';
   }
-  function said(m) { return m.items.length ? m.items.length + (m.items.length === 1 ? ' effect' : ' effects') + ' picked. Tap one again to take it out.' : 'Tap the pictures you want in it.'; }
+  function said(m) { return m.items.length ? m.items.length + (m.items.length === 1 ? ' effect' : ' effects') + ' picked. Tap one again to take it out.' : 'Tap the pictures you want in it. Your lights stay as they are until it plays.'; }
   function inRoom(L, r) { return L.tab.ids.filter(function (id) { return dev(id).room === r && dev(id).online; }); }
   function marks(L) {
     [].forEach.call(L.box.querySelectorAll('.lx-grid .lx-card[data-v]'), function (b) { var v = b.getAttribute('data-v'), n = -1; L.mk.items.forEach(function (x, i) { if (x.id === v) n = i; }); b.classList.toggle('in', n >= 0); if (n >= 0) b.setAttribute('data-n', n + 1); });
     var p = L.box.querySelector('.fl-many'); if (p) p.textContent = said(L.mk); L.box.querySelector('.lx-mini').innerHTML = '<b>' + L.mk.items.length + ' picked</b><button class="btn primary" data-lx="pl-' + (L.mk.at ? 'keep">Save' : 'go">Save and play') + '</button>';
   }
-  // Tapped: in it, and it plays, so you see what you add. Tapped again: out of it.
+  // Tapped: in it, and it's shown on the screen only. ("When I'm making a playlist I didn't want the lights to turn on when clicking an effect", 30 December 2026.) Tapped again: out of it.
   function tap(L, x) {
     var m = L.mk, i = m.items.map(function (y) { return y.id; }).indexOf(x.id); if (i >= 0) m.items.splice(i, 1); else m.items.push({ id: x.id, name: x.name });
-    marks(L); if (i < 0) show(L, x.id); return i < 0;
+    if (i < 0) m.see = x.id; marks(L);
   }
-  // The light itself goes first: working out what goes with it takes the hub a moment. Tapped on quickly: only the last one.
-  var soon = 0;
-  function show(L, id) { var from = L.on[0] || L.tab.ids[0], follow = L.mk.follow.slice(); clearTimeout(soon); if (follow.length && id) soon = setTimeout(function () { U.api('POST', '/api/lightlists/show', { from: from, id: id, follow: follow }).catch(function () {}); }, 200); }
   function leave(L) { L.mk = null; L.box.classList.remove('listing'); L.box.querySelector('.lx-set').innerHTML = ''; L.filter = 'Playlists'; L.top = 0; L.sig = null; S.grid(); }
   function save(L, play) {
-    clearTimeout(soon); var m = L.mk, body = { id: m.id, name: m.name, tab: L.tab.key, items: m.items, devices: L.on, follow: m.follow, seconds: m.seconds, mixed: m.mixed, at: m.at, play: play || m.was };
+    var m = L.mk, body = { id: m.id, name: m.name, tab: L.tab.key, items: m.items, devices: L.on, follow: m.follow, seconds: m.seconds, mixed: m.mixed, at: m.at, play: play || m.was };
     return U.api('POST', '/api/lightlists', body).then(function (r) { if (draft === m) draft = null; state.lightLists = r.lists; if (r.failed && r.failed.length) U.toast(r.failed.join('. '), true); if (S.lab_() === L && L.mk === m) leave(L); }, function (e) { U.toast(e.message, true); });
   }
   function tell(id, what) { U.api('POST', '/api/lightlists/' + encodeURIComponent(id) + '/' + what, {}).then(function (r) { state.lightLists = r.lists; fresh(); if (r.failed && r.failed.length) U.toast(r.failed.join('. '), true); }, function (e) { U.toast(e.message, true); }); }
@@ -86,7 +83,7 @@
     if (!m) return;
     if (a === 'go' || a === 'keep') return save(L, a === 'go');
     if (a === 'del') { if (!m.sure) { m.sure = true; L.box.querySelector('[data-lx=pl-del]').lastChild.textContent = 'Really delete?'; return; } return U.api('POST', '/api/lightlists/' + encodeURIComponent(m.id) + '/delete', {}).then(function (r) { state.lightLists = r.lists; if (S.lab_() === L) leave(L); }, function (e) { U.toast(e.message, true); }); }
-    if (a === 'go2') { var k = m.follow.indexOf(v); if (k >= 0) m.follow.splice(k, 1); else m.follow.push(v); if (k < 0 && m.items.length) show({ mk: { follow: [v] }, on: L.on, tab: L.tab }, m.items[m.items.length - 1].id); } else if (a === 'sec') m.seconds = Number(v); else if (a === 'mix') m.mixed = !!v; else if (a === 'when') m.at = v ? m.at || { on: '18:00', off: '22:00', days: [0, 1, 2, 3, 4, 5, 6] } : null; else if (a === 'day') { var d = m.at.days.indexOf(Number(v)); if (d >= 0) m.at.days.splice(d, 1); else m.at.days.push(Number(v)); m.at.days.sort(); } else if (a === 'room') { L.on = inRoom(L, v); L.sig = null; } form(L); marks(L);
+    if (a === 'go2') { var k = m.follow.indexOf(v); if (k >= 0) m.follow.splice(k, 1); else m.follow.push(v); } else if (a === 'sec') m.seconds = Number(v); else if (a === 'mix') m.mixed = !!v; else if (a === 'when') m.at = v ? m.at || { on: '18:00', off: '22:00', days: [0, 1, 2, 3, 4, 5, 6] } : null; else if (a === 'day') { var d = m.at.days.indexOf(Number(v)); if (d >= 0) m.at.days.splice(d, 1); else m.at.days.push(Number(v)); m.at.days.sort(); } else if (a === 'room') { L.on = inRoom(L, v); L.sig = null; } form(L); marks(L);
   }
   function fresh() { var L = S.lab_(); if (!L || !L.box) return; L.sig = null; if (L.filter === 'Playlists' && !L.mk && L.list.length) S.grid(); }
   document.getElementById('sheetBody').addEventListener('input', function (e) { var L = S.lab_(); if (L && L.mk && e.target.hasAttribute('data-pl-name')) L.mk.name = e.target.value; else if (L && L.mk && L.mk.at && e.target.hasAttribute('data-pl-at')) L.mk.at[e.target.getAttribute('data-pl-at')] = e.target.value; });
