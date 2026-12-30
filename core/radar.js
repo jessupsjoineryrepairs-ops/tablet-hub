@@ -217,7 +217,7 @@ const howHard = (rate) => (rate >= 50 ? 4 : rate >= 10 ? 3 : rate >= 2.5 ? 2 : 1
 const NAMES = { 2: 'Moderate rain', 3: 'Heavy rain', 4: 'Intense rain' };
 function words(c) { // short: the card has one line
   const m = c.mins < 15 ? 'in about 10 min' : c.mins >= 75 ? 'in over an hour' : c.mins >= 55 ? 'in about an hour' : 'in about ' + Math.round(c.mins / 10) * 10 + ' min';
-  return { title: (c.light ? 'Spitting' : NAMES[c.level] || 'Rain') + ' is coming', text: (c.gauge ? 'Raining in ' + c.where + ' now' : c.where ? 'Near ' + c.where : c.km + ' km ' + c.side) + ', here ' + m, soon: c.mins < 15 ? 10 : c.mins >= 75 ? 90 : c.mins >= 55 ? 60 : Math.round(c.mins / 10) * 10, heavy: c.level >= 3, light: !!c.light, side: c.side, km: c.km, speed: c.speed, near: !!c.where }; // soon: for the countdown on the card
+  return { title: (c.light ? 'Spitting' : NAMES[c.level] || 'Rain') + ' is coming', text: (c.gauge ? 'Raining in ' + c.where + ' now' : c.where ? 'Near ' + c.where : c.km + ' km ' + c.side) + ', here ' + m, soon: c.mins < 15 ? 10 : c.mins >= 75 ? 90 : c.mins >= 55 ? 60 : Math.round(c.mins / 10) * 10, heavy: c.level >= 3, light: !!c.light, bow: !!c.bow, side: c.side, km: c.km, speed: c.speed, near: !!c.where }; // soon: for the countdown on the card
 }
 
 // Drizzle that came and went without the radar seeing it, and then hard rain out of a broken-up patch a few km off that went nowhere in particular (the evening of 29 December 2026,
@@ -316,7 +316,7 @@ class RainWatch extends EventEmitter {
   // For the live rain map (public/rainmap.js): the real pictures of the last hours, and how much rain there is about.
   async map(now) {
     now = now || Date.now(); await this.pull(now); const l = this.last && now - this.last.at < 20 * 60000 ? this.last : {};
-    return { now, spots: await this.spots(now), frames: this.known().map((f) => ({ t: this.taken(f), id: f.t, path: f.path })), move: l.move || null, about: l.about == null ? null : l.about };
+    return { now, bow: this.rainbow ? this.rainbow.says(now) : '', spots: await this.spots(now), frames: this.known().map((f) => ({ t: this.taken(f), id: f.t, path: f.path })), move: l.move || null, about: l.about == null ? null : l.about };
   }
   // For the map: what the gauges on the ground say, at home and in the towns round it. dry: for how many minutes nothing fell, as far as is known.
   // -> [{ name, lat, lon, rate, dry, home }]
@@ -344,6 +344,7 @@ class RainWatch extends EventEmitter {
   }
   async check(now) {
     const home = this.place(); if (!API || !home || home.lat == null || !this.on_()) return null; now = now || Date.now();
+    const bow = this.rainbow ? await this.rainbow.look(home, now) : null; // Rainbow.ai's look at it (core/rainbow.js): null without a key
     const p = await this.times(now), end = p.frames[p.frames.length - 1]; if (!end || now - end.t > 35 * 60000) return null; // an old picture says nothing about now
     await this.pull(now); const real = this.real.slice(-4), top = real[real.length - 1], was = this.last; if (!top) return this.last;
     const list = []; for (const f of real) list.push(await this.grid(f, home)); const dry = !list[list.length - 1].g.some((x) => x >= 15);
@@ -386,12 +387,15 @@ class RainWatch extends EventEmitter {
       // The rain that is on its way counts for as much as gets down.
       if (l.ground) { for (const x of [l.coming, l.maybe]) if (x && !x.gauge && x.sure) x.sure *= l.ground.much; if (l.maybe && l.maybe.sure < MIGHT) l.maybe = null; }
     }
+    // Both see it, about the same time: then drizzle that might get here is as good as certain.
+    if (bow && l.maybe && !l.maybe.about && !l.coming && !l.wet && !l.due && bow.mins != null && Math.abs(bow.mins - l.maybe.mins) <= 25) { l.coming = Object.assign({}, l.maybe, { sure: Math.max(l.maybe.sure || 0, AGAIN), bow: true }); l.maybe = null; }
     // Only what is as good as certain is told. A card that is up already is held on to a little longer.
     if (l.coming) { const card = db.rainCard, up = card && card.was === 'coming'; if (!((l.coming.sure || 0) >= (up ? KEEPS : now - (mem.missed || 0) < 3 * 3600000 ? AGAIN : SURE))) { if (l.coming.sure >= MIGHT) l.maybe = l.coming; l.coming = null; } }
     // Nothing is made of a trace before the gauges had their say: that takes them a quarter of an hour.
     const thin = !(wet > 0) && (l.due || (l.maybe && !l.coming)) && (l.mm || 0) < 0.5; if (!thin) mem.thinAt = 0; else if (!mem.thinAt) mem.thinAt = now;
     const wait = thin && l.asked > 1 && !l.ground && !l.down && now - mem.thinAt < 18 * 60000;
     if (!l.maybe && !l.coming && !l.aloft && !(l.ground && l.ground.much < 0.5) && (!l.move || l.upwind || l.speed < 6)) l.maybe = unsettled(list[list.length - 1].g, (now - born) / 60000, now - (mem.wet || 0) < 3 * 3600000, this.damp());
+    if (bow && bow.dry && l.maybe && !l.coming) l.maybe = null; // a trace that only one of the two sees isn't worth a card. (A real warning it never takes back.)
     this.last = Object.assign({ at: now, picture: born }, l);
     // Once for each spell of rain, whichever way it comes from, some half an hour before: "all I need is like a 20-minute to half an hour warning before
     // rain is going to come to my address" (29 December 2026). It looks every five minutes, so it's told with about 30 to go. From an old picture
@@ -417,6 +421,7 @@ class RainWatch extends EventEmitter {
     // Drizzle that may get here: a quiet card, once in a while, and not over another one.
     const up = store.load().rainCard;
     if (l.maybe && !wait && l.maybe.mins <= 45 && !l.wet && !l.due && !l.coming && (!up || up.was === 'over') && now - (mem.over || 0) > 4 * 60000 && (now - (mem.mightAt || 0) > 90 * 60000 || (mem.wet > mem.mightAt && mem.over > mem.mightAt))) { mem.mightAt = now; this.lost = 0; this.keep(Object.assign({ id: now }, might(l.maybe))); this.emit('card', this.card(now)); }
+    if (this.rainbow) this.rainbow.note(now, l.wet || l.due || !!l.more || !!(l.coming && l.coming.mins <= 45));
     // Why it says what it says, for the Rainfall page: so that can be looked at when it's wrong.
     const shown = store.load().rainCard, line = { at: now, said: shown && shown.was !== 'over' ? shown.title : shown && now - (mem.over || 0) < 60000 ? shown.title : 'Nothing', gauge: typeof wet === 'number' ? Math.round(wet * 10) / 10 : null, radar: l.mm == null ? null : Math.round(l.mm * 10) / 10, old: Math.round(age), down: l.ground ? Math.round(l.ground.much * 100) : undefined }, log = db.rainLog = db.rainLog || [], end1 = log[log.length - 1];
     if (!end1 || end1.said !== line.said || now - end1.at > 28 * 60000) { log.push(line); if (log.length > 40) log.splice(0, log.length - 40); }

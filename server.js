@@ -320,6 +320,7 @@ weather.on('change', (w) => broadcast('weather', w));
 const rainWatch = new (require('./core/radar').RainWatch)(() => { const d = weather.view().data, p = store.load().weatherPlace; return d && d.lat != null ? d : p || null; },
   () => weather.rainNow(),
   new (require('./core/gauges').Gauges)(() => { const w = store.load().weather || {}; return w.stationId && w.apiKey ? w.apiKey : ''; }), () => weather.rainStopped(), () => { const d = (weather.view() || {}).data; return d && d.humidity != null ? Number(d.humidity) : null; }, () => weather.rainCaught());
+const rainbow = rainWatch.rainbow = new (require('./core/rainbow').Rainbow)(() => weather.rainCaught());
 rainWatch.on('coming', (c) => broadcast('rainComing', c));
 rainWatch.on('card', (c) => broadcast('rainCard', c));
 photos.on('change', (p) => broadcast('photos', p));
@@ -490,7 +491,7 @@ function snapshotState() {
     rooms: db.rooms, settings: db.settings, scan: scanState, dropWaiting: drops.waiting().length,
     timers: timers.list(), reminders: reminders.list(), phone: phone.view(), rules: rules.list(), notes: notes.list(), lists: lists.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
     live: live.view(), security: { pin: security.hasPin(), digits: security.digits() },
-    weather: weather.view(), weatherSettings: weather.publicSettings(), photos: photos.view(), google: google.view(), media: media.view(),
+    weather: weather.view(), weatherSettings: weather.publicSettings(), rainbow: rainbow.view(), photos: photos.view(), google: google.view(), media: media.view(),
     treeStatus: registry.tree ? registry.tree.status : null,
     twinklyOthers: adapters.twinkly.others ? adapters.twinkly.others() : [],
     brands: Object.values(adapters).filter((a) => a.name && a.label && !a.account).map((a) => ({ name: a.name, label: a.label })),
@@ -1138,6 +1139,10 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       await weather.configure(body);
       return send(res, 200, Object.assign({ ok: true, settings: weather.publicSettings() }, weather.view()));
+    }
+    if (p === '/api/weather/rainbow') {
+      if (req.method !== 'POST') return send(res, 200, rainbow.view());
+      try { const b = await readBody(req), home = rainWatch.place(); return send(res, 200, await rainbow.configure(b.remove ? '' : b.key || rainbow.mem().key, home && home.lat != null ? home : null)); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
     if (p === '/api/photos/upload' && req.method === 'POST') {
       try {
