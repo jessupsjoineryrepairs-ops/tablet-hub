@@ -155,10 +155,11 @@ test('a Christmas effect of its own is taken out from under the painting, so it 
 });
 
 test('it says by itself that it plays something else, and that is looked at straight away', async () => {
-  let out = null; const web = http.createServer((q, r) => { assert.match(q.url, /\/t\/events\?id=4$/); r.writeHead(200, { 'Content-Type': 'text/event-stream' }); r.flushHeaders(); out = r; }); await new Promise((r) => web.listen(0, '127.0.0.1', r));
-  const dev = { ip: '127.0.0.1', port: web.address().port, config: { token: 't' }, state: { effect: 'Forest' } }, got = [], say = (v) => out.write('id: 4\ndata: {"events":[{"attr":1,"value":"' + v + '"}]}\n\n');
+  let out = null; const web = http.createServer((q, r) => { assert.match(q.url, /\/t\/events\?id=1,4$/); r.writeHead(200, { 'Content-Type': 'text/event-stream' }); r.flushHeaders(); out = r; }); await new Promise((r) => web.listen(0, '127.0.0.1', r));
+  const dev = { ip: '127.0.0.1', port: web.address().port, config: { token: 't' }, state: { effect: 'Forest' } }, got = [], off = () => out.write('id: 1\ndata: {"events":[{"attr":1,"value":false}]}\n\n'), say = (v) => out.write('id: 4\ndata: {"events":[{"attr":1,"value":"' + v + '"}]}\n\n');
   try {
     A.listen(dev, (n) => got.push(n)); A.listen(dev, () => got.push('twice')); assert.ok(await until(() => out)); say('Forest'); say('*ExtControl*'); await sleep(40); say('Jingle Lights'); assert.ok(await until(() => got.length)); await sleep(30); assert.deepStrictEqual(got, ['Jingle Lights']);
+    dev.state.on = true; off(); assert.ok(await until(() => got.length > 1)); assert.strictEqual(got[1], 'off'); dev.state.on = false; off(); await sleep(30); assert.strictEqual(got.length, 2);
     out.end(); assert.ok(await until(() => !dev._ears), 'and it can be asked again');
   } finally { if (dev._ears) dev._ears.destroy(); web.close(); web.closeAllConnections(); }
 });
@@ -187,5 +188,20 @@ test('switched on by a schedule with a Christmas effect of its own in its memory
     // Off again, and woken by picking its effect straight away.
     await A.action(st.dev, 'power', false); st.dev.state.on = false; st.dev.config.under = 'Jingle Lights'; st.effect = 'Jingle Lights'; st.log = [];
     await A.action(st.dev, 'effect', 'Forest'); assert.deepStrictEqual([st.log[0], st.log.includes('select Forest'), st.effect], ['state', true, 'Forest']);
+  } finally { season.off = was; st.close(); }
+});
+
+// "Half of them are on and half of them are off, and it says they're off in the Nanoleaf app" (30 December 2026)
+test('switched off while the hub was just looking at it: nothing is painted on it any more, and it stays off', async () => {
+  const season = require('../core/season'), was = season.off; season.off = () => true; const st = await nano('127.0.0.99', { own: ['Forest', 'Jingle Lights'], effect: 'Jingle Lights' });
+  try {
+    for (const under of ['plain', undefined]) {
+      await st.play('Hub Velvet'); st.dev.config.shown.at = 0; st.dev.config.under = under; st.slow = 60; const look = A.refresh(st.dev); await sleep(20); st.slow = 0; // the answer "it's on" is on its way
+      S.stop(st.dev); st.log = []; await A.action(st.dev, 'power', false); await look; await sleep(80); assert.strictEqual(S.playing(st.dev), null, 'no colours sent'); assert.strictEqual(st.on, false);
+      await until(() => st.log.length > 1); assert.deepStrictEqual([st.log, st.on], [['state', 'state'], false], 'told once more that it is off, for a colour that was still on its way'); await A.action(st.dev, 'power', true); st.dev.config.shown = null;
+    }
+    // Off in its own app while the hub paints: that stops, and it's told once more.
+    await st.play('Hub Velvet'); st.dev.config.shown.at = 0; st.on = false; st.log = []; await A.refresh(st.dev); assert.deepStrictEqual([S.playing(st.dev), st.log, st.on], [null, ['state'], false]);
+    await A.action(st.dev, 'power', false); await A.action(st.dev, 'power', true); await sleep(200); assert.strictEqual(st.on, true, 'on again at once: it stays on');
   } finally { season.off = was; st.close(); }
 });

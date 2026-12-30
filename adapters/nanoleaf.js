@@ -360,8 +360,8 @@ module.exports = {
   async refresh(dev) {
     if (!dev.config.token) { dev.needs = 'pair'; return; }
     try {
-      const info = await net.getJson(base(dev) + '/' + dev.config.token + '/');
-      dev.needs = null;
+      const turn = dev._turn, late = () => dev._turn !== turn, info = await net.getJson(base(dev) + '/' + dev.config.token + '/');
+      dev.needs = null; if (late()) return; // it was told something else meanwhile, off for one: this answer is from before that, and painting on would light panels of one that is off
       // Follow the model's name unless it has been renamed here.
       const friendly = modelName(info.model) || info.name;
       if (friendly && friendly !== dev.defaultName) {
@@ -370,16 +370,18 @@ module.exports = {
       }
       dev.info = Object.assign({}, dev.info, { model: info.model, firmware: info.firmwareVersion, serial: info.serialNo });
       if (panels(info).length) dev._panels = { list: panels(info), turn: turned(info) };
-      await looks(dev, info);
+      await looks(dev, info); if (late()) return;
       dev.state = Object.assign({}, dev.state, fromInfo(dev, info));
       dev._names = (info.effects || {}).effectsList || [];
       const sel0 = info.effects && info.effects.select, shown = dev.config.shown;
       if (sel0 && !/^\*/.test(sel0)) dev.config.under = sel0; else if (sel0 === '*Solid*') dev.config.under = 'plain';
-      await drop(dev);
+      await drop(dev); if (late()) return;
       if (dev._handing) { /* the Nanoleaf is taking over what the hub paints */ } else if (shown && shown.as !== sel0 && !young(shown)) { dev.config.shown = null; stream.stop(dev); } // something else was picked, here or in the Nanoleaf app
       else if (shown && shown.live) { // carry on after a restart; nothing to paint while it's off
-        if (!dev.state.on && !young(shown)) stream.stop(dev);
-        else if (dev.state.on && stream.playing(dev) !== shown.name) { const film = filmOf(dev, shown.name); if (film) { if (below(dev)) { await clear(dev, film); await put(dev, '/effects', { write: LIVE[shown.first ? 'live 1' : 'live'] }).catch(() => {}); } stream.start(dev, shown.name, film, shown.first); later(dev, shown.name); } }
+        if (!dev.state.on && !young(shown)) { // switched off on the Nanoleaf itself or in its app: a colour that came after that can have lit panels again
+          const was = stream.playing(dev); stream.stop(dev); if (was) await put(dev, '/state', { on: { value: false } }).catch(() => {});
+        }
+        else if (dev.state.on && stream.playing(dev) !== shown.name) { const film = filmOf(dev, shown.name); if (film) { if (below(dev)) { await clear(dev, film); if (late()) return; await put(dev, '/effects', { write: LIVE[shown.first ? 'live 1' : 'live'] }).catch(() => {}); if (late()) return; } stream.start(dev, shown.name, film, shown.first); later(dev, shown.name); } }
       }
       // Which colours that effect uses (asked once per effect).
       const sel = info.effects && info.effects.select, fx = dev.state.effect || (sel === '*Static*' && !dev.state.color ? sel : null), ours = fx && designs.byId(fx);
@@ -407,9 +409,10 @@ module.exports = {
   // It tells by itself when it starts to play something else, so nobody has to wait for the next time it's asked. changed(): look at it now.
   listen(dev, changed) {
     if (dev._ears || !dev.config.token || dev.online === false || Date.now() - (dev._earsAt || 0) < 30000) return; dev._earsAt = Date.now();
-    const req = dev._ears = require('http').get(url(dev, '/events?id=4'), { agent: false }, (res) => {
+    const req = dev._ears = require('http').get(url(dev, '/events?id=1,4'), { agent: false }, (res) => {
       if (res.statusCode !== 200 || !/event-stream/.test(res.headers['content-type'] || '')) return req.destroy();
-      res.setEncoding('utf8'); res.on('data', (t) => { if (dev._handing) return; const m = /"value"\s*:\s*"([^"]*)"/.exec(t); if (m && !/^\*/.test(m[1]) && m[1] !== (dev.state || {}).effect) changed(m[1]); }); res.on('end', () => req.destroy()); res.on('error', () => {});
+      res.setEncoding('utf8'); res.on('data', (t) => { const p = /^id:\s*1\b/m.test(t) && /"attr"\s*:\s*1\s*,\s*"value"\s*:\s*(true|false)/.exec(t); if (p && (p[1] === 'true') !== !!(dev.state || {}).on) return changed(p[1] === 'true' ? 'on' : 'off');
+        if (dev._handing) return; const m = /"value"\s*:\s*"([^"]*)"/.exec(t); if (m && !/^\*/.test(m[1]) && m[1] !== (dev.state || {}).effect) changed(m[1]); }); res.on('end', () => req.destroy()); res.on('error', () => {});
     });
     req.on('socket', (s) => { s.setKeepAlive(true, 60000); s.unref(); }); req.on('error', () => {}); req.on('close', () => { if (dev._ears === req) dev._ears = null; });
   },
@@ -452,6 +455,9 @@ module.exports = {
       if (value && dev.config.shown && below(dev)) await clear(dev, filmOf(dev, dev.config.shown.name) || []);
       else if (value) await wake(dev);
       await put(dev, '/state', { on: { value: !!value } });
+      if (!value) { // a last colour that was still on its way can light panels again after that: told once more
+        const at = dev._offAt = Date.now(); dev._look = setTimeout(() => { if (!gone() && dev._offAt === at && !stream.playing(dev)) put(dev, '/state', { on: { value: false } }).catch(() => {}); }, SETTLE); if (dev._look.unref) dev._look.unref();
+      } else dev._offAt = 0;
       if (value && gone()) return { skipRefresh: true }; // a colour was asked for in the meantime ("on, and white"): nothing of before over that
       const last = dev.config.lastEffect;
       if (value && dev.config.shown) { // it has no name for that one: put on again
@@ -464,7 +470,7 @@ module.exports = {
       }
       return { skipRefresh: false };
     }
-    if (action === 'brightness') { await wake(dev); return put(dev, '/state', { on: { value: true }, brightness: { value: clamp(value, 1, 100) | 0, duration: 1 } }); }
+    if (action === 'brightness') { dev._offAt = 0; await wake(dev); return put(dev, '/state', { on: { value: true }, brightness: { value: clamp(value, 1, 100) | 0, duration: 1 } }); }
     if (action === 'color') {
       const c = hexToRgb(value), hsv = rgbToHsv(c.r, c.g, c.b);
       dev.config.shown = null; dev._film = null; dev.config.lastEffect = null;
