@@ -839,9 +839,6 @@
     var a = box.querySelector('.fxp'), d = state.devices[id], r = fxLab[id]; if (!a || !d || !r || !r.all || !r.all.list || !a.querySelector('canvas[data-fx]')) return;
     window.HubLab.gallery(a, r.all, d, function () { return document.body.contains(a) && up(); });
   }
-  // A tap on an effect: first its colours and its speed, in the Effect Lab (lights.js), and then it plays. One that has neither (a Twinkly's own, the copied tree) plays at once.
-  function fxCan(id, v) { var r = fxLab[id], x = r && r.list && r.list.filter(function (y) { return y.id === v; })[0]; return !!x && !!window.HubLab && !!(x.tint || x.from || r.kind === 'panels'); }
-  function fxChoose(id, v, back) { if (!fxCan(id, v)) return false; window.HubLab.lab(id, { id: v, back: back }); return true; }
   function fxAgain(id) { if (cw.id === id) colourFx(); if (state.sheetMode === 'device' && state.openId === id) renderSheet(); }
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-fxtab]'); if (!b) return; var id = b.closest('#cPop') ? cw.id : state.openId, x = b.parentNode.scrollLeft; if (!id) return;
@@ -929,7 +926,6 @@
       b.disabled = true; b.textContent = 'Pairing…';
       return act(id, 'pair').then(function () { toast('Paired'); closeSheets(); }, function () { renderSheet(true); });
     }
-    if (a === 'effect' && fxChoose(id, v, function () { openSheet(id); })) return;
     if (a === 'effect' && HubLights.asks(state.devices[id], v)) return HubLights.make({ device: id, check: true, play: v, back: function () { openSheet(id); } });
     if (a === 'effect' && state.devices[id]) {
       // Tick it straight away and keep it ticked; the light confirms a moment later.
@@ -2280,7 +2276,6 @@
       if (!b) return;
       if (/^fx(Make|Check)$/.test(b.getAttribute('data-act'))) { popClose(); closeLights(); return HubLights.make({ id: b.getAttribute('data-val'), device: id, check: b.getAttribute('data-act') === 'fxCheck' }); }
       if (b.getAttribute('data-act') !== 'effect') return;
-      if (fxCan(id, b.getAttribute('data-val'))) { var wide = window.innerWidth > 900; popClose(); closeLights(); return fxChoose(id, b.getAttribute('data-val'), function () { closeSheets(); if (wide && state.devices[id]) { openLights(); colourOpen(id); } }); }
       if (HubLights.asks(state.devices[id], b.getAttribute('data-val'))) { popClose(); closeLights(); return HubLights.make({ device: id, check: true, play: b.getAttribute('data-val') }); }
       [].forEach.call(p.querySelectorAll('[data-act="effect"]'), function (x) { x.classList.toggle('sel', x === b); });
       lqSoon(); act(id, 'effect', b.getAttribute('data-val')).then(colourTick, colourTick);
