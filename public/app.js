@@ -4720,12 +4720,14 @@
   // ---------- The wall tablet's own front camera (core/tabletcam.js) ----------
   // On a phone: ask for the PIN, then show the pictures as they come.
   if (!onTablet()) $('tabletCamBtn').classList.remove('hidden');
-  $('tabletCamBtn').addEventListener('click', function () {
-    var btn = this;
+  $('tabletCamBtn').addEventListener('click', function () { openTabletCam(this); });
+  var tcamAsked = false;
+  function openTabletCam(btn) { // btn: what was tapped, the button on the Cameras page or the widget on a phone's home page
+    if (tcamAsked) return;
     if (!(state.security && state.security.pin)) return toast('Set a PIN first (Settings → Kids\' internet), so only you can look through the camera.', true);
-    btn.disabled = true;
+    tcamAsked = btn.disabled = true;
     askPin('Enter the PIN to see through the tablet\'s camera.').then(function () {
-      closeCamFull();
+      closeCamFull(); wallRest(true); // the other cameras leave the Wi-Fi and the tablet to this one
       $('camFullName').textContent = 'Hub tablet'; $('camFullNote').textContent = 'Switching the camera on…';
       $('camFull').className = 'cam-full';
       var on = true, id = null, img = null, url = null;
@@ -4745,23 +4747,26 @@
       var hid = function () { if (document.hidden && on) closeCamFull(); }; // phone put away: camera off
       document.addEventListener('visibilitychange', hid);
       var over = function (why) { if (!on) return; on = false; id = null; talkOff(); $('tcamTalk').classList.add('hidden'); $('camFullNote').textContent = why; if (img) img.style.opacity = '.35'; };
+      // One picture, and when it's there the next. Gives the address that is no longer needed back to the browser.
+      var show = function (src, seq) {
+        var old = url; url = src;
+        if (!img) { img = document.createElement('img'); img.alt = 'What the tablet sees'; $('camFullBox').innerHTML = ''; $('camFullBox').appendChild(img); }
+        img.onload = img.onerror = function () { if (old) URL.revokeObjectURL(old); next(seq, 0); };
+        img.src = url; $('camFullNote').textContent = 'Live'; $('tcamTalk').classList.remove('hidden');
+      };
       var next = function (after, tries) {
         if (!on) return;
         fetch('/api/tabletcam/next', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id, after: after }) }).then(function (r) {
           if (r.status !== 200) return r.json().then(function (j) { over(j.error || 'The camera has stopped.'); });
           var seq = Number(r.headers.get('X-Seq'));
           return r.blob().then(function (b) {
-            if (!on) return;
-            var old = url; url = URL.createObjectURL(b);
-            if (!img) { img = document.createElement('img'); img.alt = 'What the tablet sees'; $('camFullBox').innerHTML = ''; $('camFullBox').appendChild(img); }
-            img.onload = img.onerror = function () { if (old) URL.revokeObjectURL(old); next(seq, 0); };
-            img.src = url; $('camFullNote').textContent = 'Live'; $('tcamTalk').classList.remove('hidden');
+            if (on) show(URL.createObjectURL(b), seq);
           });
         }).catch(function () { if (tries > 5) return over('Lost the connection to the hub.'); setTimeout(function () { next(after, tries + 1); }, 1000); });
       };
-      return api('POST', '/api/tabletcam/start', {}).then(function (j) { id = j.id; if (!on) return leave(); next(0, 0); }, function (e) { over(e.message); });
-    }).catch(function () {}).then(function () { btn.disabled = false; lockAgain(); });
-  });
+      return api('POST', '/api/tabletcam/start', {}).then(function (j) { id = j.id; if (!on) return leave(); if (j.jpg) show('data:image/jpeg;base64,' + j.jpg, j.seq); else next(0, 0); }, function (e) { over(e.message); });
+    }).catch(function () {}).then(function () { tcamAsked = btn.disabled = false; lockAgain(); });
+  }
   $('tcamTalk').addEventListener('click', function () { if (full && full.talk) full.talk(); });
 
   // Talking through the tablet: this end's microphone out, the other end's sound in. Returns { stop }.
@@ -4835,6 +4840,7 @@
     return navigator.mediaDevices.getUserMedia({ audio: false, video: Object.assign({ facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 10, max: 15 } }, want) })
       .catch(function (e) { throw new Error(/NotAllowed|Permission|Security/i.test(e.name) ? 'The camera isn\'t allowed yet. On the tablet: Settings → Cameras → Allow the front camera.' : /NotFound|Overconstrained/i.test(e.name) ? 'No front camera was found on the tablet.' : 'The tablet\'s camera wouldn\'t start. Another app may be using it.'); });
   }
+  function jpegOf(cv) { var s = atob(cv.toDataURL('image/jpeg', 0.6).split(',')[1]), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
   function tcamEnd(why) {
     var c = tcam; if (!c) return; tcam = null;
     tcamTalk(c, false);
@@ -4855,12 +4861,12 @@
     if (m.on && tcam && tcam.key === m.key) return tcamTalk(tcam, m.talk);
     tcamEnd();
     if (!m.on) return;
-    if (window.HubHand) HubHand.free(); // the hand that turns the music (hands.js) lets go of the camera first, and takes it up again afterwards
-    var c = tcam = { key: m.key, stream: null }, bad = 0;
+    // The hand that turns the music (hands.js) hands its camera over: it's on already, and switching it off and on again takes a second or more. It takes one up again afterwards.
+    var c = tcam = { key: m.key, stream: null }, bad = 0, has = window.HubHand && HubHand.give(), cam = has ? Promise.resolve(has) : openFrontCam(); // (asked for before anything else: it's what takes longest)
     try { if (window.HubApp && HubApp.closeSite) HubApp.closeSite(); } catch (e) {} // YouTube's window would hide the message
     $('tcamOn').className = 'tcam-on'; tcamTalk(c, false);
     try { chirp(); } catch (e) {}
-    openFrontCam().then(function (st) {
+    cam.then(function (st) {
       if (tcam !== c) return st.getTracks().forEach(function (t) { t.stop(); });
       c.stream = st;
       var v = document.createElement('video'), cv = document.createElement('canvas');
@@ -4871,12 +4877,10 @@
         if (!v.videoWidth) return again();
         var k = Math.min(1, 800 / Math.max(v.videoWidth, v.videoHeight));
         cv.width = Math.round(v.videoWidth * k); cv.height = Math.round(v.videoHeight * k);
-        cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
-        cv.toBlob(function (b) {
-          if (tcam !== c || !b) return;
-          fetch('/api/tabletcam/frame', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Cam-Key': c.key }, body: b })
-            .then(function (r) { if (r.status === 410) return tcam === c && tcamEnd(); bad = 0; again(); }, function () { if (++bad > 5) return tcam === c && tcamEnd(); again(); });
-        }, 'image/jpeg', 0.6);
+        cv.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0, cv.width, cv.height);
+        // (not toBlob: that waits until the page has nothing else to do, which with the home page's moving lights can take a second for every picture)
+        fetch('/api/tabletcam/frame', { method: 'POST', headers: { 'Content-Type': 'image/jpeg', 'X-Cam-Key': c.key }, body: jpegOf(cv) })
+          .then(function (r) { if (r.status === 410) return tcam === c && tcamEnd(); bad = 0; again(); }, function () { if (++bad > 5) return tcam === c && tcamEnd(); again(); });
       };
       return v.play().then(shoot);
     }).catch(function (e) { if (tcam === c) tcamEnd(e.message || 'The tablet\'s camera wouldn\'t start.'); });
@@ -5552,7 +5556,7 @@
   }
   var wDrag = null, wPress = false;
   var W_COLORS = ['#2a1450', '#0f2a5c', '#0b4a4a', '#14502a', '#5a1620', '#6b3a0a', '#5a1450', '#2b2b30', '#000000', '#ffffff'];
-  var W_TYPES = [['devices', 'Devices on / off'], ['heat', 'Heat pump: temperature dial'], ['internet', 'Internet group: block / unblock'], ['scene', 'Scene'], ['app', 'Open an app'], ['page', 'Go to a page'], ['calendar', 'Calendar: coming up'], ['weather', 'Weather'], ['clock', 'Clock'], ['shopping', 'Shopping list'], ['mail', 'Email unread']];
+  var W_TYPES = [['devices', 'Devices on / off'], ['heat', 'Heat pump: temperature dial'], ['internet', 'Internet group: block / unblock'], ['scene', 'Scene'], ['app', 'Open an app'], ['page', 'Go to a page'], ['calendar', 'Calendar: coming up'], ['weather', 'Weather'], ['clock', 'Clock'], ['shopping', 'Shopping list'], ['mail', 'Email unread'], ['tabletcam', 'Hub tablet camera (on phones only)']];
   var INFO = { calendar: 1, weather: 1, clock: 1, shopping: 1, mail: 1 };
   function wStyle(w) { var st = w.style || {}; return { bg: st.bg || '#2a1450', opacity: st.opacity == null ? 1 : st.opacity, text: st.text || 'm', label: st.label !== false, icon: st.icon !== false, glow: st.glow !== false, round: st.round || 'md' }; }
   // A widget's two colours, light and deep: the theme's own, or made from the colour picked for it.
@@ -5618,7 +5622,7 @@
   }
   function renderWidgets() {
     var el = $('homeWidgets'); if (!el || wDrag || wPress) return; // not while a finger is down on one: a redraw would pull it from under the finger
-    var list = (state.settings.widgets || []).filter(function (w) { return !document.body.classList.contains('phone') || ['calendar', 'mail', 'shopping'].indexOf(w.tap === 'page' ? w.page : w.tap) < 0; }), box = $('placedWidgets'), placed = wFree() ? list.filter(function (w) { return w.pos; }) : [];
+    var list = (state.settings.widgets || []).filter(function (w) { return !document.body.classList.contains('phone') ? w.tap !== 'tabletcam' : ['calendar', 'mail', 'shopping'].indexOf(w.tap === 'page' ? w.page : w.tap) < 0; }), box = $('placedWidgets'), placed = wFree() ? list.filter(function (w) { return w.pos; }) : [];
     var html = list.map(function (w) { return widgetHtml(w); }).join(''), nb = $('homeNotes');
     if (!placed.length) { if (box.firstChild) box.innerHTML = ''; put(el, html); nb.style.marginTop = ''; return; }
     if (el.firstChild) el.innerHTML = '';
@@ -5694,6 +5698,7 @@
       return api('POST', '/api/scenes/' + encodeURIComponent(w.scene) + '/run').then(function (r) { toast(r.scene || w.name); }, function (er) { if (!/locked/.test(er.message)) toast(er.message, true); }).then(function () { node.classList.remove('busy'); if (!settingsOpen()) lockAgain(); });
     }
     if (w.tap === 'page') return go(w.page);
+    if (w.tap === 'tabletcam') return openTabletCam(node);
     if (INFO[w.tap]) { var pg = { calendar: 'calendar', shopping: 'shopping', mail: 'mail' }[w.tap]; if (pg) go(pg); return; }
     if (w.tap === 'app') return void window.HubApps.run(w.app); // the same as its tile in the apps you swipe up for
     if (w.tap === 'internet') return runInternet(w, node);
@@ -5837,6 +5842,8 @@
       h += '<label class="block">Scene<select id="wScene">' + (sc.length ? sc.map(function (x) { return opt(x.id, x.name, e.scene || sc[0].id); }).join('') : '<option value="">No scenes yet (make one with the clock button at the top)</option>') + '</select></label>';
     } else if (e.tap === 'app') {
       h += '<label class="block">App<select id="wApp">' + W_APPS.map(function (a) { return opt(a[0], (a[0] === 'bikes' && state.settings.bikeName) || a[1], e.app); }).join('') + '</select></label>';
+    } else if (e.tap === 'tabletcam') {
+      h += '<div class="sub">See through the tablet\'s own camera, after the PIN. It shows on phones, not on the tablet.</div>';
     } else {
       h += '<label class="block">Page<select id="wPage">' + W_PAGES.map(function (a) { return opt(a[0], a[1], e.page); }).join('') + '</select></label>';
     }
@@ -5849,6 +5856,7 @@
     if (w.tap === 'internet') return 'blocks / unblocks ' + ((widgetDevs(w)[0] || {}).name || 'a group that is gone');
     if (w.tap === 'heat') return 'opens the dial of ' + (widgetDevs(w).map(function (d) { return d.name; }).join(' and ') || 'a heat pump that is gone');
     if (w.tap === 'app') return 'opens ' + w.app;
+    if (w.tap === 'tabletcam') return 'the tablet\'s own camera, shown on phones only';
     if (w.tap === 'page') return 'opens ' + w.page;
     return (w.mode === 'toggle' ? 'toggles ' : w.mode === 'on' ? 'turns on ' : 'turns off ') + w.devices.length + ' device' + (w.devices.length === 1 ? '' : 's');
   }
