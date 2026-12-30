@@ -47,7 +47,9 @@ function png(buf) {
     const i = o + x * ch; if (type === 6 && px[i + 3] < 100 || type === 4 && px[i + 1] < 100) return -1; // (the lightest rain is half see-through: from 120)
     return type === 0 || type === 4 ? px[i] * 0x10101 : (px[i] << 16) | (px[i + 1] << 8) | px[i + 2];
   };
-  return { w, h, at };
+  // The dot as it is, see-through or not: to tell whether two dots are the same.
+  const dot = (x, y) => { const o = y * line, i = o + x * ch; if (type === 3) { const k = (px[o + (x * depth >> 3)] >> (8 - depth - (x * depth & 7))) & ((1 << depth) - 1); return [pal[k * 3], pal[k * 3 + 1], pal[k * 3 + 2], clear && k < clear.length ? clear[k] : 255].join(); } return px.subarray(i, i + ch).join(); };
+  return { w, h, at, dot };
 }
 // The colour it's nearest to. Dust-coloured is the lightest there is, SPIT: a few specks of it say nothing, but on 29 December 2026 a whole field of it
 // was the spitting rain that got to Tauranga at 1:20, as the pictures of 12:00 and of 1:00 both had it. Without it the hub said 1:50.
@@ -315,8 +317,12 @@ class RainWatch extends EventEmitter {
   taken(f) { return !f.unsure && (f.till - f.t >= 20 * 60000 || f.hourly) && f.t % 3600000 <= 35 * 60000 ? f.t - f.t % 3600000 : f.t; }
   // For the live rain map (public/rainmap.js): the real pictures of the last hours, and how much rain there is about.
   async map(now) {
-    now = now || Date.now(); await this.pull(now); const l = this.last && now - this.last.at < 20 * 60000 ? this.last : {};
-    return { now, bow: this.rainbow ? this.rainbow.says(now) : '', spots: await this.spots(now), frames: this.known().map((f) => ({ t: this.taken(f), id: f.t, path: f.path })), move: l.move || null, about: l.about == null ? null : l.about };
+    now = now || Date.now(); const bow = this.rainbow && this.rainbow.map ? this.rainbow.map(this.place(), now) : null, spots = this.spots(now); let failed = null; try { await this.pull(now); } catch (e) { failed = e; } const l = this.last && now - this.last.at < 20 * 60000 ? this.last : {};
+    const out = { now, src: 'radar', bow: this.rainbow ? this.rainbow.says(now) : '', spots: await spots, frames: this.known().map((f) => ({ t: this.taken(f), id: f.t, path: f.path })), move: l.move || null, about: l.about == null ? null : l.about }, mine = out.frames[out.frames.length - 1];
+    // Rainbow's own radar pictures, when it has them for here and they are newer than ours. They take a moment: the map asks again for them soon.
+    if (bow) { let late = null; const b = await Promise.race([bow, new Promise((r) => { late = setTimeout(() => r('wait'), this.patience || 5000); })]); clearTimeout(late);
+      if (b === 'wait') out.soon = true; else if (b && b.length > 1 && (!mine || b[b.length - 1].t > mine.t)) { out.frames = b; out.src = 'rainbow'; out.about = null; } }
+    if (failed && !out.frames.length) throw failed; return out;
   }
   // For the map: what the gauges on the ground say, at home and in the towns round it. dry: for how many minutes nothing fell, as far as is known.
   // -> [{ name, lat, lon, rate, dry, home }]

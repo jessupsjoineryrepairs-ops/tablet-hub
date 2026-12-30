@@ -1,29 +1,90 @@
 'use strict';
 // A second look at the rain, by Rainbow.ai: how hard it rains at home minute by minute, for the next four hours (https://doc.rainbow.ai). It mixes radar and satellite and says it's new every
-// ten minutes, where the free radar is new once an hour. Whether it has live radar for New Zealand nobody says, so it's on trial: it may back up what our own radar half sees, and keep a
+// ten minutes, where the free radar is new once an hour. Whether it has live radar for New Zealand nobody says, so for the rain cards it's on trial: it may back up what our own radar half sees, and keep a
 // "might drizzle" quiet, but it never takes back a warning, and never gives one by itself. What it said is held against the gauge at home, to see what it's worth (Settings → More → Connections).
-// Only with a key of the person's own (free: 10,000 questions a month). The key stays in the hub's own data and is never sent to a screen.
+// Its radar pictures, a new one every ten minutes, are on the live rain map whenever it has radar for here and they are newer than ours.
+// Only with a key of the person's own. The key stays in the hub's own data and is never sent to a screen.
 
 const net = require('./net');
 const store = require('./store');
+const { png } = require('./radar');
 
 const API = process.env.HUB_RAINBOW || (process.env.HUB_WU_API ? '' : 'https://api.rainbow.ai'), MIN = 60000;
-const EVERY = 10 * MIN, MOST = 8000, OLD = 25 * MIN; // every ten minutes is some 4,500 a month; how old an answer may be
+const DAY = 86400000, EVERY = 10 * MIN, MOST = 9999, OLD = 25 * MIN; // how old an answer may be
+// How many questions: 10,000 a month are free. When their month starts isn't said anywhere, so it's never more than MOST in any 31 days. The answer for home, every ten minutes, is some 4,500
+// of those and goes first. The pictures for the map (each square of one is a question) have a purse of their own: PER more a day, PURSE at most, so 5,150 in 31 days at the very most.
+const PER = 150, PURSE = 500, SPAN = 31;
+// The pictures: all of New Zealand in four squares of 256 dots, and round home finer (a dot of a kilometre) when there's rain about there.
+const WIDE = [[5, 30, 19], [5, 31, 19], [5, 30, 20], [5, 31, 20]], APART = 20 * MIN, BACK = 60 * MIN, KEEP = 125 * MIN;
 const WET = 0.15, DRY = 0.05, TIP = 0.2; // mm in half an hour: from when it said rain, up to when it said dry (in between it doesn't count), and what the gauge must have caught
 
 class Rainbow {
-  constructor(caught) { this.caught = caught || (() => null); this.last = null; this.triedAt = 0; this.wait = 0; this.error = null; this.bad = false; } // caught(): the gauge at home, [{ t, total }] in mm
+  constructor(caught) { this.caught = caught || (() => null); this.last = null; this.triedAt = 0; this.wait = 0; this.error = null; this.bad = false; this.pics = new Map(); } // caught(): the gauge at home, [{ t, total }] in mm
   mem() { const s = store.load(); return (s.rainbow = s.rainbow || { key: '' }); }
   // For Settings. Never the key itself.
   view() {
-    const m = this.mem(), a = this.last; return { on: !!m.key, used: m.month === month(Date.now()) ? m.used || 0 : 0, most: MOST, error: m.key ? this.error : null, bad: !!m.key && this.bad, at: a ? a.at : null, says: this.says(), score: m.score || null, since: m.since || null, wrong: (m.wrong || []).slice(-12) };
+    const m = this.mem(), a = this.last; return { on: !!m.key, used: this.used(Date.now()), most: MOST, map: m.key && m.cover ? (m.cover.ok && m.cover.slow ? 'slow' : m.cover.ok) : null, error: m.key ? this.error : null, bad: !!m.key && this.bad, at: a ? a.at : null, says: this.says(), score: m.score || null, since: m.since || null, wrong: (m.wrong || []).slice(-12) };
   }
   // A new key, tried at once; or '' to take it away. -> the view
   async configure(key, home, now) {
     const m = this.mem(); key = String(key == null ? '' : key).trim(); if (key && !/^[\x21-\x7e]{8,200}$/.test(key)) throw new Error('That doesn\'t look like a key. Copy it again, without spaces.');
-    if (key !== m.key) { m.key = key; m.score = null; m.wrong = []; m.since = null; m.open = []; } this.last = null; this.error = null; this.bad = false; this.wait = this.triedAt = 0; store.save();
+    if (key !== m.key) { m.key = key; m.score = null; m.wrong = []; m.since = null; m.open = []; m.cover = null; this.pics.clear(); this.snap = null; } this.last = null; this.error = null; this.bad = false; this.wait = this.triedAt = 0; store.save();
     if (key) { if (!home) this.error = 'The hub doesn\'t know where home is yet: connect the weather station first.'; else await this.look(home, now); } return this.view();
   }
+  // How many were asked in the last 31 days (every one counts, also one that failed: whether Rainbow counts those isn't said).
+  used(now) { const m = this.mem(), d = day(now); if (m.used != null) { m.days = Object.assign({ [d]: 0 }, m.days); m.days[d] += m.used; delete m.used; delete m.month; } let n = 0; for (const k of Object.keys(m.days || {})) { if (k <= d - SPAN) delete m.days[k]; else n += m.days[k]; } return n; }
+  count(m, now) { this.used(now); const d = day(now); m.days = m.days || {}; m.days[d] = (m.days[d] || 0) + 1; store.save(); }
+  purse(m, now) { const p = m.purse = m.purse || { at: now, n: PURSE }; p.n = Math.min(PURSE, p.n + Math.max(0, now - p.at) / DAY * PER); p.at = now; return p; }
+
+  // ---- The pictures for the live rain map ----
+  // One square: asked for once and kept as long as its picture is. Paid out of the map's purse.
+  square(t, [z, x, y], now, q) {
+    const key = [t, z, x, y, q || ''].join('/'), had = this.pics.get(key); if (had) return had;
+    const m = this.mem(), p = this.purse(m, now); if (p.n < 1 || this.used(now) >= MOST) return Promise.reject(new Error('Enough asked for now'));
+    p.n--; this.count(m, now);
+    const go = net.request('GET', API + '/tiles/v1/radars/' + t / 1000 + '/' + z + '/' + x + '/' + y + '?' + (q || 'color=' + m.cover.color + '&coverage=0'), { timeout: 12000, raw: true, headers: { 'Ocp-Apim-Subscription-Key': m.key } }).then((r) => {
+      if (r.status === 429) this.wait = this.mapWait = now + pause(r); if (r.status === 401 || r.status === 403) this.mapWait = now + 6 * 3600000;
+      if (r.status !== 200 || r.body.length < 33 || r.body.readUInt32BE(0) !== 0x89504e47) throw Object.assign(new Error('No picture: ' + r.status), { status: r.status }); return r.body; });
+    this.pics.set(key, go); go.catch(() => this.pics.delete(key)); return go;
+  }
+  // Does Rainbow see this place by radar at all? Its mask shades where there is none: so when the same square is the same with and without that mask, there is. Looked at once a day.
+  async covered(m, home, t, now) {
+    const had = m.cover; if (had && now - had.at < (had.ok ? 7 * DAY : DAY)) return had.ok; const n = 64, fx = (Number(home.lon) + 180) / 360 * n, fy = tileY(Number(home.lat), n), sq = [6, Math.floor(fx), Math.floor(fy)];
+    const [a, b] = (await Promise.all(['color=0&coverage=0', 'color=0&coverage=1'].map((q) => this.square(t, sq, now, q)))).map((x) => png(x)); let same = 0, all = 0;
+    for (let i = -20; i <= 20; i += 10) for (let j = -20; j <= 20; j += 10) { const x = Math.floor((fx % 1) * a.w) + i, y = Math.floor((fy % 1) * a.h) + j; if (x < 0 || y < 0 || x >= a.w || y >= a.h) continue; all++; if (a.dot(x, y) === b.dot(x, y)) same++; }
+    const cover = { at: now, ok: same >= all * 0.7, color: 'dbz_u8' };
+    if (cover.ok) { try { png(await this.square(t, sq, now, 'color=dbz_u8&coverage=0')); } catch (e) { if (!(e.status >= 400 && e.status < 500 && e.status !== 429)) throw e; cover.color = '8'; } } // the plain numbers, or else the colours our own radar has
+    m.cover = cover; store.save(); return cover.ok;
+  }
+  // The pictures of the last hour, oldest first: [{ t, id, path, bow: which colours, z7: the finer squares it has }], or null when there are none to be had.
+  map(home, now) {
+    now = now || Date.now(); const m = this.mem(); if (!API || !m.key || !home || home.lat == null || this.bad || now < (this.mapWait || 0)) return null;
+    if (this.made && now - this.madeAt < 3 * MIN) return Promise.resolve(this.made);
+    if (!this.making) this.making = this.pull(m, home, now).then((l) => { this.madeAt = now; return (this.made = l); }, () => null).finally(() => { this.making = null; }); return this.making;
+  }
+  async pull(m, home, now) {
+    const r = await net.request('GET', API + '/tiles/v1/snapshot?layer=radars', { timeout: 10000, headers: { 'Ocp-Apim-Subscription-Key': m.key } }), top = r.status === 200 ? stamp(JSON.parse(r.body).snapshot) : 0; // (this one is free)
+    if (!top || top % 1000 || now - top > 45 * MIN) return null; if (!await this.covered(m, home, top, now)) return null;
+    const got = this.frames = (this.frames || []).filter((f) => now - f.t < KEEP), want = [top]; for (let t = top - APART; t >= top - BACK; t -= APART) if (!got.some((f) => Math.abs(f.t - t) <= APART / 2)) want.push(t);
+    const fine = near(home);
+    for (const t of want) { // the newest first
+      if (got.some((f) => f.t === t)) continue; if (this.purse(m, now).n < WIDE.length + fine.length) break;
+      try {
+        const wide = await Promise.all(WIDE.map((s) => this.square(t, s, now))); let z7 = []; if (rainNear(home, wide, m.cover.color)) { await Promise.all(fine.map((s) => this.square(t, s, now))); z7 = fine; }
+        got.push({ t, id: t, path: '/bow/' + t, bow: m.cover.color, z7, sum: Buffer.concat(wide), wet: rainAny(wide, m.cover.color) });
+      } catch (e) { if (t === top) throw e; break; }
+    }
+    got.sort((a, b) => a.t - b.t);
+    // Few enough for a small tablet: some twenty minutes apart, and the newest. 
+    const thin = []; for (let i = got.length - 1; i >= 0; i--) if (!thin.length || thin[0].t - got[i].t >= APART - MIN) thin.unshift(got[i]);
+    // The same rain twice: then it's new only once in a while here too, and nobody says when it was taken. Our own hourly one knows that better.
+    const slow = thin.some((f, i) => i && f.wet && f.sum.equals(thin[i - 1].sum)); if (thin.some((f) => f.wet) && m.cover.slow !== slow) { m.cover.slow = slow; store.save(); } if (slow) this.mapWait = now + 6 * 3600000; // (not paid for again and again)
+    this.frames = got.filter((f) => thin.includes(f) || f.t === top || f.t > now - 30 * MIN); for (const k of this.pics.keys()) if (!this.frames.some((f) => k.startsWith(f.t + '/'))) this.pics.delete(k);
+    return slow ? null : thin.map(({ sum, wet, ...f }) => f);
+  }
+  // A square that is here already, for a screen. Never asked for on a screen's word.
+  tile(t, z, x, y) { return this.pics.get([t, z, x, y, ''].join('/')) || null; }
+
   // -> { at, mins: until it rains at home (0: now), or null; dry: hardly a drop in the next hour; list } or null when it can't say. Never throws, and never holds up the radar for long.
   async look(home, now) {
     const m = this.mem(); now = now || Date.now(); if (!API || !m.key || !home) return null;
@@ -31,12 +92,12 @@ class Rainbow {
     return this.now(now);
   }
   async ask(m, home, now) {
-    const mo = month(now); if (m.month !== mo) { m.month = mo; m.used = 0; } if (m.used >= MOST) { this.error = 'Enough asked for this month. It goes on by itself next month.'; return; }
-    this.triedAt = now; m.used = (m.used || 0) + 1; store.save(); const key = m.key;
+    if (this.used(now) >= MOST) { this.error = 'The free questions of the last 31 days are used up. It goes on by itself when there are some again.'; return; }
+    this.triedAt = now; this.count(m, now); const key = m.key;
     try {
       const r = await net.request('GET', API + '/nowcast/v1/precip-global/' + Number(home.lon).toFixed(2) + '/' + Number(home.lat).toFixed(2), { timeout: 10000, headers: { 'Ocp-Apim-Subscription-Key': key } }); if (key !== m.key) return; // (to about a kilometre: it needn't know the house)
       if (r.status === 401 || r.status === 403) { this.bad = true; this.wait = now + 6 * 3600000; throw new Error('Rainbow doesn\'t accept this key. Copy it again from API Keys on their site, and check that the Free plan is switched on.'); }
-      if (r.status === 429) { this.wait = now + 6 * 3600000; throw new Error('Rainbow\'s free questions are used up for now. The hub goes on with its own radar and tries again later.'); }
+      if (r.status === 429) { this.wait = now + pause(r); throw new Error('Rainbow\'s free questions are used up for now. The hub goes on with its own radar and tries again later.'); }
       if (r.status === 404) { this.wait = now + 3600000; throw new Error('Rainbow has nothing for this place just now.'); }
       if (r.status !== 200) throw new Error('Rainbow answered ' + r.status + '. The hub tries again by itself.');
       let j = null; try { j = JSON.parse(r.body); } catch (e) { /* not an answer */ }
@@ -69,8 +130,21 @@ class Rainbow {
     }
   }
 }
-const month = (t) => new Date(t).toISOString().slice(0, 7);
+const day = (t) => Math.floor(t / DAY);
+const tileY = (lat, n) => (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n;
+// The finer squares round home: what is within some 100 km of it, four at most.
+function near(home) { const n = 128, x = (Number(home.lon) + 180) / 360 * n, y = tileY(Number(home.lat), n), l = []; for (let i = Math.floor(x - 0.42); i <= Math.floor(x + 0.42); i++) for (let j = Math.floor(y - 0.42); j <= Math.floor(y + 0.42); j++) l.push([7, i, j]); return l; }
+// Is there any rain within those 100 km on the big squares?
+function rainNear(home, wide, color) {
+  const n = 32, X = (Number(home.lon) + 180) / 360 * n, Y = tileY(Number(home.lat), n), pics = wide.map((b) => png(b));
+  for (let i = -0.1; i <= 0.1; i += 0.0039) for (let j = -0.1; j <= 0.1; j += 0.0039) { const k = WIDE.findIndex((s) => s[1] === Math.floor(X + i) && s[2] === Math.floor(Y + j)); if (k < 0) continue; const p = pics[k], c = p.at(Math.floor((X + i) % 1 * p.w), Math.floor((Y + j) % 1 * p.h)); if (isRain(c, color)) return true; }
+  return false;
+}
+const isRain = (c, color) => c >= 0 && (color !== 'dbz_u8' || (c >> 16 & 127) - 32 >= 5);
+function rainAny(wide, color) { return wide.some((b) => { const p = png(b); for (let y = 1; y < p.h; y += 3) for (let x = 1; x < p.w; x += 3) if (isRain(p.at(x, y), color)) return true; return false; }); }
+// Used up: until when it says itself, but look again within a day.
+function pause(r) { const h = Number((r.headers || {})['retry-after']); return h > 0 ? Math.min(DAY, h * 1000) : 6 * 3600000; }
 const stamp = (v) => (typeof v === 'number' ? (v > 1e12 ? v : v * 1000) : typeof v === 'string' ? Date.parse(v) || 0 : 0);
 const fell = (l, from, to) => l.reduce((a, x) => (x.t >= from && x.t < to ? a + x.mm / 60 : a), 0); // mm
 
-module.exports = { Rainbow };
+module.exports = { Rainbow, near };
