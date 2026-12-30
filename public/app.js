@@ -2873,12 +2873,12 @@
     var h = '<div class="w-now"><div class="w-temp" data-wx="temp">' + (d.temp != null ? Math.round(d.temp) : '–') + '<small>' + esc(u.temp || '°') + '</small></div>' +
       '<div class="w-side" data-wx="temp">' + (f.high != null || f.low != null ? 'High <b>' + (f.high != null ? Math.round(f.high) + '°' : '–') + '</b><br>Low <b>' + (f.low != null ? Math.round(f.low) + '°' : '–') + '</b><br>' : '') +
       (d.feelsLike != null ? 'Feels ' + Math.round(d.feelsLike) + '°' : '') + '</div>' +
-      '<div data-wx="today" class="w-today"><span class="w-ic">' + (WICON[ic] || WICON.cloud) + '</span><b>' + esc(f.text || 'Today') + '</b>' + (f.rainChance != null ? f.rainChance + '% rain' : 'Forecast') + '</div></div>' +
+      '<div data-wx="today" class="w-today"><span class="w-ic">' + (WICON[ic] || WICON.cloud) + '</span><b>' + esc(f.text || 'Today') + '</b>' + (rainNext(f) || 'Forecast') + '</div></div>' +
       '<div class="w-dialwrap">' + windDial(d, u) + '</div>';
     // Phones: the whole card is one slim row (style.css); a tap opens the full weather.
     var wd = d.wind != null ? d.wind : d.windSpeed, gu = d.gust != null ? d.gust : d.windGust;
     h += '<div class="w-mini" data-wx="temp"><span class="w-ic">' + (WICON[ic] || WICON.cloud) + '</span><span class="wm-t">' + (d.temp != null ? Math.round(d.temp) : '–') + '°</span>' +
-      '<span class="wm-x"><b>' + esc(f.text || 'Today') + '</b>' + (f.high != null ? Math.round(f.high) + '° / ' : '') + (f.low != null ? Math.round(f.low) + '°' : '') + (f.rainChance != null ? ' · ' + f.rainChance + '% rain' : '') + '</span>' +
+      '<span class="wm-x"><b>' + esc(f.text || 'Today') + '</b>' + (f.high != null ? Math.round(f.high) + '° / ' : '') + (f.low != null ? Math.round(f.low) + '°' : '') + (rainNext(f) ? ' · ' + rainNext(f) : '') + '</span>' +
       (wd != null ? '<span class="wm-w"><b>' + Math.round(wd) + ' ' + esc(u.wind || '') + '</b>' + (gu != null ? 'gusts ' + Math.round(gu) : 'wind') + '</span>' : '') + '</div>';
     h += '<div class="w-grid">' +
       '<div data-wx="rain"><b>' + r1(d.rainToday) + '<small>' + esc(u.rain || '') + '</small></b>Rain today</div>' +
@@ -2911,6 +2911,8 @@
     if (ic === 'partly') return 'partly';
     return 'clear';
   }
+  // What the rain does next, by the radar (RainWatch.next in core/radar.js). When that isn't known: the chance of rain today.
+  function rainNext(f) { var n = state.rainNext; return n && n.text && Date.now() - n.at < 20 * 60000 ? esc(n.text) : f.rainChance != null ? f.rainChance + '% rain' : ''; }
   // The bell on the rain map: may the hub say so when rain is coming. (No words above the map: asked for on 29 December 2026.)
   function rainBell(said) {
     fetch('/api/weather/radar').then(function (r) { return r.json(); }).then(function (j) {
@@ -3125,7 +3127,7 @@
       box('HUMIDITY', '<div class="st-big sm blue">' + (hum != null ? hum : '–') + '<small>%</small></div><div class="st-bar"><b style="width:' + (hum || 0) + '%"></b></div><div class="st-sub">' + (wd.dewPoint != null ? 'Dew point ' + r1(wd.dewPoint) + '°' : '') + '</div>', '') +
       box('TOP GUST', '<div class="st-big sm teal">' + num(peakG) + '<small>' + esc(u.wind || '') + '</small></div><div class="st-sub">' + (gustAt ? 'Today ' + at(gustAt) : 'Today') + '</div><div class="st-sub">' + (yest && yest.top.gust ? 'Yesterday ' + r1(yest.top.gust.v) : '') + '</div>', '') +
       box('PRESSURE', '<div class="st-big sm">' + r1(wd.pressure) + '<small>' + pu + '</small></div><div class="st-sub">' + pTrend + '</div>', '') +
-      box('RAIN TODAY', '<div class="st-big sm blue">' + r1(wd.rainToday) + '<small>' + esc(u.rain || '') + '</small></div><div class="st-sub">' + (wd.rainRate ? 'Raining now: ' + r1(wd.rainRate) + ' ' + esc(u.rain || '') + '/h' : 'Dry now') + '</div>', '') +
+      box('RAIN TODAY', '<div class="st-big sm blue">' + r1(wd.rainToday) + '<small>' + esc(u.rain || '') + '</small></div><div class="st-sub">' + (wd.rainRate ? 'Raining now: ' + r1(wd.rainRate) + ' ' + esc(u.rain || '') + '/h' : state.rainNext && state.rainNext.text && Date.now() - state.rainNext.at < 20 * 60000 ? esc(state.rainNext.text) : 'Dry now') + '</div>', '') +
       more + '<div class="st-sunmoon">' + sunBox(sun, now, wd) + moonBox(now, wd) + '</div>' + strip +
       '</div>';
     return h + g + '<div class="st-note">' + (wd.live ? '● Live from the console' : 'From Weather Underground, about once a minute (the console is not being read; see Settings → More → Connections)') + '. Tap a tab above for today\'s chart.</div>';
@@ -5552,7 +5554,7 @@
       var wx = state.weather || {}, d2 = wx.data; if (!d2) return '<div class="ws">' + (wx.configured ? 'Loading…' : 'No weather station yet') + '</div>';
       var f = d2.forecast || {}, u = d2.units || {};
       return '<div class="wbig">' + (d2.temp != null ? Math.round(d2.temp) : '–') + '<small>' + esc(u.temp || '°') + '</small></div><div class="ws">' + esc(f.text || '') + (w.size !== 's' && w.size !== 'm' && f.high != null ? ' · H ' + Math.round(f.high) + '° L ' + Math.round(f.low) + '°' : '') + '</div>' +
-        (big ? '<div class="ws">' + (d2.humidity != null ? 'Humidity ' + Math.round(d2.humidity) + '%' : '') + (f.rainChance != null ? ' · ' + f.rainChance + '% rain' : '') + '</div>' : '');
+        (big ? '<div class="ws">' + (d2.humidity != null ? 'Humidity ' + Math.round(d2.humidity) + '%' : '') + (rainNext(f) ? ' · ' + rainNext(f) : '') + '</div>' : '');
     }
     if (w.tap === 'shopping') {
       if (!g.signedIn) return '<div class="ws">Connect Google first</div>';
@@ -6650,7 +6652,7 @@
       if (firstVoice) startListening();
       topButtons();
       if (s.weather) state.weather = s.weather;
-      if (s.weatherSettings) state.weatherSettings = s.weatherSettings; if (s.rainbow) state.rainbow = s.rainbow;
+      if (s.weatherSettings) state.weatherSettings = s.weatherSettings; if (s.rainbow) state.rainbow = s.rainbow; if (s.rainNext) state.rainNext = s.rainNext;
       rainLoad();
       if (s.photos) state.photos = s.photos;
       if (s.google) state.google = s.google;
@@ -6706,7 +6708,7 @@
     on(es, 'timerStop', function () { if (timerAlert) { chimeStop(); clearInterval(timerRing); timerRing = null; timerAlert = null; ringBlocked = null; timerGone(); } });
     on(es, 'reminders', function (l) { state.reminders = l; if (settingsShow('schedules')) renderSettings(); });
     on(es, 'announce', function (a) { wakeUp(); chirp('message'); noticeCard({ key: 'announce', quiet: true, icon: '<path d="M3 10v4h4l5 5V5L7 10zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>', title: 'Announcement', text: a.text, tap: function (card) { card.gone(); } }); speak(a.text); });
-    on(es, 'rainComing', function (c) { rainCard(c, true); }); on(es, 'rainCard', function (c) { rainCard(c); });
+    on(es, 'rainComing', function (c) { rainCard(c, true); }); on(es, 'rainCard', function (c) { rainCard(c); }); on(es, 'rainNext', function (n) { state.rainNext = n; if (state.page === 'home') renderWeather(); });
     on(es, 'wallSay', wallSay);
     on(es, 'tabletCam', tabletCamMsg);
     on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said);

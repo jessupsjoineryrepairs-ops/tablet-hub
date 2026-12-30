@@ -1,7 +1,7 @@
 'use strict';
 // A second look at the rain, by Rainbow.ai: how hard it rains at home minute by minute, for the next four hours (https://doc.rainbow.ai). It mixes radar and satellite and says it's new every
 // ten minutes, where the free radar is new once an hour. That answer only has a say: it may back up what the radar half sees, and keep a "might drizzle" quiet, but it never takes back a
-// warning and never gives one by itself. What it said is held against the gauge at home, beside what the hub said and would have said (Settings → More → Connections).
+// warning. Rain that it alone sees, twice in a row, gets no more than a quiet "might", as long as it's right about as often as not. What it said is held against the gauge at home, beside what the hub said and would have said (Settings → More → Connections).
 // Its radar pictures are on the live rain map, and the rain cards go by them, whenever it has radar for here and they are newer than ours. It has: the map said "Rainbow radar" on
 // 30 December 2026 ("so my rain notifications at the top should be a little bit more accurate too").
 // Only with a key of the person's own. The key stays in the hub's own data and is never sent to a screen.
@@ -133,8 +133,11 @@ class Rainbow {
     const a = this.last; if (!a || now - a.at > OLD) return null; const l = a.list.filter((x) => x.t > now - MIN), out = { at: a.at, mins: null, dry: false }; if (l.length < 30) return null;
     // Rain is ten minutes of it, not one minute.
     for (let i = 0; i + 10 <= l.length && out.mins == null; i++) { let mm = 0; for (let k = i; k < i + 10; k++) mm += l[k].mm; if (mm / 10 >= 0.2) out.mins = Math.max(0, Math.round((l[i].t - now) / MIN)); }
+    if (out.mins != null) for (let i = l.findIndex((x) => x.t >= now + out.mins * MIN - MIN), e = i + 20; i >= 0 && i <= e && i + 10 <= l.length; i++) out.mm = Math.max(out.mm || 0, l.slice(i, i + 10).reduce((a, x) => a + x.mm, 0) / 10); // how hard, in mm an hour
     out.dry = fell(a.list, now, now + 60 * MIN) < DRY; return out;
   }
+  // Was it right about half the time or more, when it said rain? Until it has said so four times nobody knows, and it gets the benefit of that.
+  trust() { const s = this.mem().score, n = s ? s.bowHit + s.bowFalse : 0; return n < 4 || s.bowHit / n >= 0.5; }
   // One short line for the map, or ''.
   says(now) {
     now = now || Date.now(); const n = this.now(now); if (!n) return ''; const m = n.mins;

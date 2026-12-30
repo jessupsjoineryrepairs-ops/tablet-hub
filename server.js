@@ -323,6 +323,8 @@ const rainWatch = new (require('./core/radar').RainWatch)(() => { const d = weat
 const rainbow = rainWatch.rainbow = new (require('./core/rainbow').Rainbow)(() => weather.rainCaught());
 rainWatch.on('coming', (c) => broadcast('rainComing', c));
 rainWatch.on('card', (c) => broadcast('rainCard', c));
+rainWatch.on('next', (n) => broadcast('rainNext', n)); // a few words for the weather tile
+assistant.rain = () => rainWatch.next().text;
 photos.on('change', (p) => broadcast('photos', p));
 google.on('change', (g) => broadcast('google', g));
 google.on('mail-new', (m) => broadcast('mail', m));
@@ -491,7 +493,7 @@ function snapshotState() {
     rooms: db.rooms, settings: db.settings, scan: scanState, dropWaiting: drops.waiting().length,
     timers: timers.list(), reminders: reminders.list(), phone: phone.view(), rules: rules.list(), notes: notes.list(), lists: lists.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
     live: live.view(), security: { pin: security.hasPin(), digits: security.digits() },
-    weather: weather.view(), weatherSettings: weather.publicSettings(), rainbow: rainbow.view(), photos: photos.view(), google: google.view(), media: media.view(),
+    weather: weather.view(), weatherSettings: weather.publicSettings(), rainbow: rainbow.view(), rainNext: rainWatch.next(), photos: photos.view(), google: google.view(), media: media.view(),
     treeStatus: registry.tree ? registry.tree.status : null,
     twinklyOthers: adapters.twinkly.others ? adapters.twinkly.others() : [],
     brands: Object.values(adapters).filter((a) => a.name && a.label && !a.account).map((a) => ({ name: a.name, label: a.label })),

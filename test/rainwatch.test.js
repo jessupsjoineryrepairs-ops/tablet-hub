@@ -307,6 +307,21 @@ test('the map shows whichever radar is newer, says whose it is, and doesn\'t wai
   assert.equal((await w.map(now)).src, 'radar'); give = Promise.resolve(bow(23)); let m = await w.map(now); assert.equal(m.src, 'rainbow'); assert.equal(m.frames.length, 2); give = Promise.resolve(bow(-40)); assert.equal((await w.map(now)).src, 'radar', 'an older one'); give = Promise.resolve(null); assert.equal((await w.map(now)).src, 'radar'); give = new Promise(() => {}); m = await w.map(now); assert.equal(m.src, 'radar'); assert.equal(m.soon, true);
 });
 
+// "Make sure they're going to be more accurate: the map, the tiles, the warnings when it comes and goes" (30 December 2026)
+test('rain that only Rainbow\'s own look sees: a quiet "might" once it has said so twice, and the weather tile says what comes next', async () => {
+  const st = require('../core/store').load(), go = async (says, trust) => { n++; rain = () => -1; st.rainCard = st.rainMind = null; const got = [], tile = [], w = watch(() => HOME); let now = 0; w.rainbow = { look: async () => says(now), now: () => says(now), trust: () => trust !== false, note() {}, says: () => '' }; w.on('coming', (c) => got.push('!' + c.title)); w.on('card', (c) => got.push(c.title + '. ' + c.text)); w.on('next', (x) => tile.push(x.text)); for (now = 4; now <= 74; now += 10) { frames = back(now); await w.check(T0 + now * 60000); } return { got, tile }; };
+  const at = (t, mm) => (m) => ({ at: T0 + m * 60000, mins: Math.max(0, t - m), mm, dry: false });
+  const rains = await go(at(44, 2)); assert.equal(rains.got[0], 'Might rain. Maybe here in about 30 min'); assert.ok(!rains.got.some((t) => t[0] === '!'), 'no pop-up'); assert.deepEqual(rains.tile.slice(0, 2), ['Might rain soon', 'Might rain']);
+  assert.match((await go(at(44, 0.4))).got[0], /^Might drizzle/); assert.deepEqual((await go(at(44, 2), false)).got, [], 'not when it was wrong more often than right'); assert.deepEqual((await go(at(44, 0.1))).got, [], 'a trace');
+  assert.deepEqual((await go((m) => (m === 14 ? at(44, 2)(m) : { at: T0 + m * 60000, mins: null, dry: true }))).got, [], 'said only once');
+  const gone = await go((m) => (m < 30 ? at(44, 2)(m) : { at: T0 + m * 60000, mins: null, dry: true })); assert.match(gone.got[1], /^It stayed dry\. The rain/); assert.equal(gone.tile[gone.tile.length - 1], 'Dry for 3 h+');
+  assert.deepEqual((await go(at(190, 2))).tile.slice(0, 1), ['Rain in 3 hours?']);
+  // With a card up, the tile says the same as the card.
+  const w = watch(() => HOME), now = T0 + 60 * 60000, card = (c) => { st.rainCard = Object.assign({ id: now }, c); w.last = { at: now }; return w.next(now).text; };
+  assert.deepEqual([card({ title: 'Spitting is coming', was: 'coming', at: now + 21 * 60000 }), card({ title: 'Rain is coming', was: 'coming', at: now }), card({ title: 'It\'s raining', was: 'here' }), card({ title: 'Heavy rain', was: 'here' }), card({ title: 'Rain is stopping soon', was: 'clearing' }), card({ title: 'The rain has passed', was: 'over' })], ['Spitting in 20 min', 'Rain any minute', 'Raining now', 'Heavy rain now', 'Stopping soon', '']);
+  st.rainCard = null;
+});
+
 // "My rain notifications at the top should be a little bit more accurate too" (30 December 2026): Rainbow's pictures are new every ten minutes, ours once an hour.
 test('the cards go by Rainbow\'s fresh pictures: rain only they have is told, rain a gauge has stays, and without them it is as before', async () => {
   every = 60; const st = require('../core/store').load(), real = shower(-62, 12, 45, -9, 22, 26), notes = [];
