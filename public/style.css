@@ -2395,6 +2395,7 @@ body:has(#lights:not(.hidden)) .drawer-grip, body:has(#cPop:not(.hidden)) .drawe
 @media (max-width: 700px) { .rm-key i { width: 70px; } .rm-osm { bottom: 134px; } }
 
 .rm-say { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: 999px; background: rgba(6,10,28,.82); color: #fff; font-size: 15px; text-align: center; pointer-events: none; }
+.rm-bow { position: absolute; left: 14px; top: 14px; padding: 8px 14px; border-radius: 14px; border: 1.6px solid var(--rm-a); background: rgba(10,11,20,.88); color: #fff; font-size: 14px; } .rm-bow b, .rm-bow small { display: block; } .rm-bow small { margin-top: 2px; font-size: 11px; opacity: .8; } .rm-bow a { color: var(--rm-b); }
 .rm-z { position: absolute; right: 14px; top: 14px; display: flex; flex-direction: column; gap: 8px; }
 .rm-z button { width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(6,10,28,.75); color: #fff; font-size: 24px; line-height: 1; padding: 0; display: grid; place-items: center; }
 .rm-z [data-go] { font-size: 15px; font-weight: 700; }

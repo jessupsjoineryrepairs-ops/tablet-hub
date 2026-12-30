@@ -2939,7 +2939,7 @@
     if (rainEl && rainEl.parentNode && !fresh) { rainFill(c); if (c.was === 'over') setTimeout(function () { if (rainEl && rainSays.was === 'over') rainEl.gone(); }, 60000); return; } // the sun comes out, and after a minute it goes
     if (c.was === 'over') return;
     if (fresh && !isNightTime()) { wakeUp(); rainAt = Date.now(); } else rainAt = 0; // nobody wants waking for it
-    rainEl = noticeCard({ key: 'rain', stays: true, quiet: !rainAt, icon: '<path d="M12 2.500c3.500 4.500 6 7.700 6 11a6 6 0 0 1-12 0c0-3.300 2.500-6.500 6-11z"/>', title: c.title, sub: 'Rain radar', text: c.text, scene: rainScene, more: '<span class="nt-soon"></span>',
+    rainEl = noticeCard({ key: 'rain', stays: true, quiet: !rainAt, icon: '<path d="M12 2.500c3.500 4.500 6 7.700 6 11a6 6 0 0 1-12 0c0-3.300 2.500-6.500 6-11z"/>', title: c.title, sub: c.bow ? 'Rain radar · Powered by Rainbow.ai' : 'Rain radar', text: c.text, scene: rainScene, more: '<span class="nt-soon"></span>',
       tap: function () { openWeatherDetail('maps'); }, gone: function () { rainEl = null; try { localStorage.setItem('rainGone', (rainSays || c).id); } catch (e) {} } });
     rainFill(c); rainPlace();
   }
@@ -6067,6 +6067,16 @@
     h += '</div>';
     return h;
   }
+  // Rainbow.ai's rain (core/rainbow.js): a key of your own, and how it does against the gauge.
+  function bowSetHtml() {
+    var B = state.rainbow || {}, s = B.score, of = function (n, all) { return n + ' of ' + all; };
+    return (B.on ? '<div class="set-row"><div><b>' + (B.error ? 'Waiting for Rainbow' : B.says ? 'Says: ' + esc(B.says) : 'Waiting for the first answer') + '</b><div class="muted small">' + (B.used || 0) + ' of its 10,000 free questions used this month. The hub stops by itself at ' + B.most + '.</div></div>' + (B.error ? '' : '<span class="chip ok">connected</span>') + '</div>' : '') +
+      (B.error ? '<div class="error">✗ ' + esc(B.error) + '</div>' : '') +
+      (B.on ? '<div class="sub"><b>Against your own gauge:</b> ' + (s && s.rain + s.dry ? '</div><table class="wx-log"><tr><th>Half hours</th><th>Rainbow</th><th>The hub</th></tr><tr><td>It rained: seen coming</td><td>' + of(s.bowHit, s.rain) + '</td><td>' + of(s.hubHit, s.rain) + '</td></tr><tr><td>It stayed dry: said rain</td><td>' + of(s.bowFalse, s.dry) + '</td><td>' + of(s.hubFalse, s.dry) + '</td></tr></table>' +
+        ((B.wrong || []).length ? how('bowwrong', 'When Rainbow was wrong', '<table class="wx-log"><tr><th>When</th><th>It said</th><th>Your gauge</th></tr>' + B.wrong.slice().reverse().map(function (x) { return '<tr><td>' + esc(new Date(x.at).toLocaleDateString([], { weekday: 'short', day: 'numeric' })) + ' ' + hm(new Date(x.at)) + '</td><td>' + x.said + ' mm</td><td>' + x.fell + ' mm</td></tr>'; }).join('') + '</table>', false) : '') : 'nothing to compare yet. That takes about an hour.</div>') : '') +
+      how('bowkey', B.on ? 'Change or remove the key' : 'Paste your key', '<div class="sub">The key is on developer.rainbow.ai, under API Keys, once the Free plan is switched on. It stays on this hub.</div><div class="field-grid"><label>Rainbow key ' + (B.on ? '<span class="muted">(saved)</span>' : '') + '<input id="bowKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="' + (B.on ? 'paste a new one to change it' : '') + '"></label></div><div class="row"><button class="btn primary" data-save-bow>Save and test</button>' + (B.on ? '<button class="btn danger" data-bow-off>Remove</button>' : '') + '</div>', !B.on || !!B.error) +
+      '<div class="sub">Powered by <a href="https://rainbow.ai" target="_blank" rel="noopener">Rainbow.ai</a></div>';
+  }
   function connections() {
     var g = state.google || {}, P = state.photos || { albums: [] }, W = state.weatherSettings || {}, w = state.weather || {}, l = [], bare = function (x) { return x.replace(/^<h3[^>]*>[^<]*<\/h3>/, ''); };
     var badAlbum = P.albums.filter(function (a) { return a.error; })[0];
@@ -6078,6 +6088,7 @@
           '<button class="btn danger" data-photo-rm="' + esc(a.id) + '">Remove</button></div>';
       }).join('') || '<div class="muted">None yet: add one under Home screen → Photos.</div>'); } });
     l.push({ key: 'weather', name: 'Weather station', on: !!(W.hasKey && W.stationId), bad: w.error || '', body: weatherSetHtml });
+    l.push({ key: 'rainbow', name: 'Rainbow rain', on: !!(state.rainbow || {}).on, bad: (state.rainbow || {}).bad ? state.rainbow.error : '', body: bowSetHtml });
     if (MEDIA_SET.spotify) l.push({ key: 'spotify', name: 'Spotify', on: MEDIA_SET.spotifyOn(), bad: '', body: function () { return bare(MEDIA_SET.spotify()); } });
     state.accounts.filter(function (a) { return a.connected || a.name === 'arlo'; }).forEach(function (a) {
       var br = state.devices[a.name + '-account'];
@@ -6383,6 +6394,11 @@
       if (!confirm('Stop showing this album?')) return;
       return api('POST', '/api/photos/remove', { id: v }).then(function (r) { state.photos = r; renderSettings(); }, fail);
     }
+    if (b.hasAttribute('data-save-bow') || b.hasAttribute('data-bow-off')) {
+      var off = b.hasAttribute('data-bow-off'), bk = $('bowKey').value.trim(); if (!off && !bk) return toast('Paste the key first.', true); if (off && !confirm('Remove the Rainbow key? The rain map goes on with the radar and the gauges.')) return;
+      b.disabled = true; b.textContent = off ? 'Removing…' : 'Checking…';
+      return api('POST', '/api/weather/rainbow', off ? { remove: true } : { key: bk }).then(function (r) { state.rainbow = r; $('bowKey').value = ''; renderSettings(); toast(off ? 'Removed' : r.error || 'Rainbow is connected', !!r.error && !off); }, function (er) { b.disabled = false; b.textContent = off ? 'Remove' : 'Save and test'; fail(er); });
+    }
     if (b.hasAttribute('data-save-weather')) {
       b.disabled = true; b.textContent = 'Checking…';
       var body = { stationId: $('wuStation').value, units: $('wuUnits').value };
@@ -6660,7 +6676,7 @@
       if (firstVoice) startListening();
       topButtons();
       if (s.weather) state.weather = s.weather;
-      if (s.weatherSettings) state.weatherSettings = s.weatherSettings;
+      if (s.weatherSettings) state.weatherSettings = s.weatherSettings; if (s.rainbow) state.rainbow = s.rainbow;
       rainLoad();
       if (s.photos) state.photos = s.photos;
       if (s.google) state.google = s.google;

@@ -293,3 +293,11 @@ test('rain on the radar that never gets down: no card says it is spitting, and t
   }
   st.rainCard = null; st.rainMind = {};
 });
+
+test('Rainbow as a second look: it backs up a "might", keeps one quiet that only the radar sees, and never takes back or gives a warning by itself', async () => {
+  const st = require('../core/store').load(), by = shower(-60, -120, 40, 0, 30, 30), band = shower(-60, 0, 40, 0, 25, 40), faint = (e, s, m) => (band(e, s, m) >= 0 ? 0xcec087 : by(e, s, m)), real = shower(-62, 12, 45, -9, 22, 26);
+  const go = async (f, bow) => { n++; rain = f; st.rainCard = null; const got = [], w = watch(() => HOME); let now = 0; if (bow) w.rainbow = { look: async () => bow(now), note() {}, says: () => '' }; for (const e of ['coming', 'card']) w.on(e, (c) => { if (got[got.length - 1] !== c.title) got.push(c.title); }); for (now = 4; now <= 44; now += 10) { frames = back(now); await w.check(T0 + now * 60000); } return got; };
+  const alone = await go(faint); assert.ok(alone.includes('Might drizzle') && !alone.includes('Spitting is coming'), alone.join()); assert.ok((await go(faint, (m) => ({ mins: Math.max(0, 50 - m), dry: false }))).includes('Spitting is coming')); assert.deepEqual((await go(faint, () => ({ mins: null, dry: true }))).filter((t) => t === 'Might drizzle' || / is coming/.test(t)), []);
+  const plain = await go(real); assert.ok(plain.some((t) => / is coming/.test(t))); assert.deepEqual(await go(real, () => ({ mins: null, dry: true })), plain, 'a real warning stays'); assert.deepEqual(await go(() => -1, () => ({ mins: 10, dry: false })), [], 'and none by itself');
+  st.rainCard = null;
+});
