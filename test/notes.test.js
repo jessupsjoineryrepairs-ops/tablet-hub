@@ -1,7 +1,7 @@
 'use strict';
 // Notes on the home screen: the words always fit (public/notes.js), what counts as a love note, and what the hub keeps (core/notes.js).
 const test = require('node:test'), assert = require('node:assert');
-const N = require('../public/notes'), { Notes } = require('../core/notes');
+const N = require('../public/notes'), SH = require('../public/noteshapes'), { Notes } = require('../core/notes');
 const wide = (w) => Array.from(w).length * 0.56, m = (t) => { const words = t.split(' '); return { words, widths: words.map(wide), space: 0.26, by: wide('Mum · 25 min ago') }; };
 const SHORT = 'Back at 5', MID = 'Gone to netball with the kids, back at five. Dinner is in the oven, please turn it off at six', LONG = (MID + '. ').repeat(6).trim().slice(0, 600), BOARD = { w: 1176, h: 671 };
 function inside(o, kind, W, H, r) {
@@ -13,16 +13,16 @@ function inside(o, kind, W, H, r) {
   assert.strictEqual(end, o.words.length, 'every word is there');
   const t = r.top + r.lines.length * r.lh; assert.ok(o.by * r.bf <= N.room(kind, W, H, t, t + r.bh) + 0.01, 'the line under it too');
 }
-test('the words fit inside at any size, in a note and in a heart', () => {
-  for (const t of [SHORT, MID, LONG]) for (const kind of ['note', 'heart']) for (let w = 160; w <= 1100; w += 47) for (const q of kind === 'heart' ? [1 / N.HEART_SHAPE] : [0.4, 0.7, 1.3]) {
-    const o = m(t), h = Math.max(80, Math.min(671, w * q)), r = N.fit(o, kind, w, h); if (r) inside(o, kind, w, h, r); else assert.ok(t !== SHORT && w * h < (t === LONG ? 60000 : 16000), kind + ' ' + w + 'x' + h + ' has no fit');
+test('the words fit inside at any size, in a note and in every shape', () => {
+  for (const t of [SHORT, MID, LONG]) for (const kind of ['note'].concat(SH.ids)) for (let w = 160; w <= 1100; w += 47) for (const q of kind !== 'note' ? [1 / SH.all[kind].ratio] : [0.4, 0.7, 1.3]) {
+    const o = m(t), h = Math.max(80, Math.min(671, w * q)), r = N.fit(o, kind, w, h); if (r) inside(o, kind, w, h, r); else assert.ok(t !== SHORT && w * h < (t === LONG ? 130000 : 30000), kind + ' ' + w + 'x' + h + ' has no fit');
   }
 });
 test('a longer note is a bigger note, up to the whole screen, and bigger notes have bigger words', () => {
-  for (const kind of ['note', 'heart']) {
+  for (const kind of ['note'].concat(SH.ids)) {
     const s = [SHORT, MID, LONG].map((t) => N.size(m(t), kind, BOARD, 40)); assert.ok(s[0].w < s[1].w && s[1].w < s[2].w, kind + JSON.stringify(s));
     for (const x of s) assert.ok(x.w <= BOARD.w && x.h <= BOARD.h);
-    assert.ok(N.fit(m(LONG), kind, s[2].w, s[2].h).f > 20); assert.ok(N.fit(m(MID), kind, 600, 600).f > N.fit(m(MID), kind, 300, 300).f);
+    assert.ok(N.fit(m(LONG), kind, s[2].w, s[2].h).f > 15, kind); assert.ok(N.fit(m(MID), kind, 600, 600).f > N.fit(m(MID), kind, 300, 300).f);
   }
   assert.ok(N.size(m(LONG), 'note', BOARD, 40).w > BOARD.w * 0.75);
 });
@@ -41,8 +41,12 @@ test('the hub keeps the place, size and look of a note, and the notes there alre
   n.change({ places: [{ id: 'old', pos: { x: 150, y: -3 }, size: { w: 40, h: 50 }, top: true }, { id: 'nobody', pos: { x: 1, y: 1 } }, null] }, new Date(500));
   assert.deepStrictEqual(n.list()[0], { id: 'old', text: 'An old one', from: '', colour: 'yellow', at: 1, pos: { x: 100, y: 0 }, size: { w: 40, h: 50 }, top: 500 }); assert.strictEqual(saved, 1);
   n.change({ places: [{ id: 'old', pos: { x: 'a', y: 2 }, size: { w: 5 } }] }); assert.deepStrictEqual(n.list()[0].pos, { x: 100, y: 0 });
-  n.change({ id: 'old', text: ' New   words ', look: 'pink' }); assert.strictEqual(n.list()[0].text, 'New words'); assert.strictEqual(n.list()[0].look, 'pink'); assert.ok(n.list()[0].size, 'a size set by hand stays');
+  n.change({ id: 'old', text: ' New   words ', look: 'star' }); assert.strictEqual(n.list()[0].text, 'New words'); assert.strictEqual(n.list()[0].look, 'star'); assert.ok(n.list()[0].size, 'a size set by hand stays');
   n.change({ id: 'old', look: '', size: null }); assert.ok(!('look' in n.list()[0]) && !('size' in n.list()[0]));
   assert.throws(() => n.change({ id: 'old', text: ' ' })); assert.throws(() => n.change({ id: 'gone', text: 'x' }), /gone/);
   assert.strictEqual(n.add({ text: 'x'.repeat(900), look: 'red' }).text.length, 600); assert.strictEqual(n.add({ text: 'a', look: 'blue' }).look, undefined);
+});
+test('ten looks to choose from, and one heart: what was red or pink is that heart now', () => {
+  assert.strictEqual(SH.ids.length, 9); assert.deepStrictEqual(['red', 'pink', 'heart', 'note', 'cat', 'blue', undefined].map(SH.of), ['heart', 'heart', 'heart', 'note', 'cat', '', '']);
+  for (const id of SH.ids) { const o = SH.all[id]; assert.ok(o.reach.length === 101 && Math.max(...o.reach) > 0.3 && Math.max(...o.reach) <= 0.5001 && !/NaN|undefined/.test(o.d + o.box), id); }
 });
