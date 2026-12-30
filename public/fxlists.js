@@ -67,10 +67,12 @@
     var m = L.mk, i = m.items.map(function (y) { return y.id; }).indexOf(x.id); if (i >= 0) m.items.splice(i, 1); else m.items.push({ id: x.id, name: x.name });
     marks(L); if (i < 0) show(L, x.id); return i < 0;
   }
-  function show(L, id) { if (L.mk.follow.length && id) U.api('POST', '/api/lightlists/show', { from: L.on[0] || L.tab.ids[0], id: id, follow: L.mk.follow }).catch(function () {}); }
+  // The light itself goes first: working out what goes with it takes the hub a moment. Tapped on quickly: only the last one.
+  var soon = 0;
+  function show(L, id) { var from = L.on[0] || L.tab.ids[0], follow = L.mk.follow.slice(); clearTimeout(soon); if (follow.length && id) soon = setTimeout(function () { U.api('POST', '/api/lightlists/show', { from: from, id: id, follow: follow }).catch(function () {}); }, 200); }
   function leave(L) { L.mk = null; L.box.classList.remove('listing'); L.box.querySelector('.lx-set').innerHTML = ''; L.filter = 'Playlists'; L.top = 0; L.sig = null; S.grid(); }
   function save(L, play) {
-    var m = L.mk, body = { id: m.id, name: m.name, tab: L.tab.key, items: m.items, devices: L.on, follow: m.follow, seconds: m.seconds, mixed: m.mixed, at: m.at, play: play || m.was };
+    clearTimeout(soon); var m = L.mk, body = { id: m.id, name: m.name, tab: L.tab.key, items: m.items, devices: L.on, follow: m.follow, seconds: m.seconds, mixed: m.mixed, at: m.at, play: play || m.was };
     return U.api('POST', '/api/lightlists', body).then(function (r) { if (draft === m) draft = null; state.lightLists = r.lists; if (r.failed && r.failed.length) U.toast(r.failed.join('. '), true); if (S.lab_() === L && L.mk === m) leave(L); }, function (e) { U.toast(e.message, true); });
   }
   function tell(id, what) { U.api('POST', '/api/lightlists/' + encodeURIComponent(id) + '/' + what, {}).then(function (r) { state.lightLists = r.lists; fresh(); if (r.failed && r.failed.length) U.toast(r.failed.join('. '), true); }, function (e) { U.toast(e.message, true); }); }
