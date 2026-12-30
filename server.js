@@ -119,6 +119,13 @@ safely('widgets in the theme', () => {
   (s.widgets || []).forEach((w) => { if (w.style) w.style.bg = '#2a1450'; if (w.tap === 'internet') w.icon = 'i:wifi'; });
   s.widgetsNeonV1 = true; store.save();
 });
+// Once: the tablet's own camera one tap away on the phone's home page, asked for by its owner (30 December 2026). It never shows on the tablet. Deleted, it stays away.
+safely('tablet camera widget', () => {
+  const s = store.load().settings, list = s.widgets = s.widgets || [];
+  if (s.tabletCamWidgetV1) return;
+  if (!list.some((w) => w.tap === 'tabletcam')) list.unshift({ id: 'tabletcam', name: 'Tablet camera', icon: '📷', size: 's', tap: 'tabletcam', mode: 'toggle', devices: [], scene: '', app: '', page: '', style: { bg: '#2a1450', opacity: 1, text: 'm', label: true, icon: true, glow: true, round: 'md' } });
+  s.tabletCamWidgetV1 = true; store.save();
+});
 // Twinkly lights other than the Christmas tree are no longer part of the hub at all: remove any added before.
 safely('twinkly cleanup', () => { for (const d of registry.list()) if (d.adapter === 'twinkly' && d.id !== 'twinkly-tree') registry._drop(d.id); });
 // Scenes and schedules must not mention any other Twinkly either (they would be refused, but they shouldn't be there).
@@ -749,7 +756,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/tabletcam/start' && req.method === 'POST') {
       if (!security.hasPin()) return send(res, 400, { ok: false, error: 'Set a PIN first (Settings → Kids\' internet), so only you can look through the camera.' });
       if (!security.allowed(req)) return send(res, 403, { ok: false, error: 'locked', locked: true, why: 'camera' });
-      try { return send(res, 200, { ok: true, id: await tabletCam.start() }); } catch (e) { return send(res, 409, { ok: false, error: e.message }); }
+      try { const id = await tabletCam.start(), f = tabletCam.now; return send(res, 200, { ok: true, id, seq: f ? f.seq : 0, jpg: f && f.frame ? f.frame.toString('base64') : undefined }); } catch (e) { return send(res, 409, { ok: false, error: e.message }); }
     }
     if (p === '/api/tabletcam/next' && req.method === 'POST') {
       const body = await readBody(req), f = await tabletCam.next(String(body.id || ''), Number(body.after) || 0);
@@ -1425,7 +1432,7 @@ const server = http.createServer(async (req, res) => {
         db.settings.widgets = body.widgets.slice(0, 40).map((w) => w && typeof w === 'object' ? {
           id: cl(w.id, 20) || Math.random().toString(36).slice(2, 10), name: cl(w.name, 30).trim() || 'Widget', icon: cl(w.icon, 14) || '💡',
           size: ['s', 'm', 'w', 't', 'l'].includes(w.size) ? w.size : 'm',
-          tap: ['devices', 'heat', 'internet', 'scene', 'app', 'page', 'calendar', 'weather', 'clock', 'shopping', 'mail'].includes(w.tap) ? w.tap : 'devices',
+          tap: ['devices', 'heat', 'internet', 'scene', 'app', 'page', 'calendar', 'weather', 'clock', 'shopping', 'mail', 'tabletcam'].includes(w.tap) ? w.tap : 'devices',
           style: (() => { const st = w.style && typeof w.style === 'object' ? w.style : {}; const num = (v, lo, hi, d) => isNaN(v) || v === '' || v == null ? d : Math.max(lo, Math.min(hi, Number(v)));
             return { bg: /^#[0-9a-f]{6}$/i.test(st.bg) ? st.bg : '#2a1450', opacity: num(st.opacity, 0.1, 1, 1), text: ['s', 'm', 'l'].includes(st.text) ? st.text : 'm', label: st.label !== false, icon: st.icon !== false, glow: st.glow !== false, round: ['sq', 'md', 'full', 'leaf', 'circle', 'hex', 'tri', 'trid', 'dia', 'heart'].includes(st.round) ? st.round : 'md' }; })(),
           mode: ['toggle', 'on', 'off'].includes(w.mode) ? w.mode : 'toggle',

@@ -54,6 +54,7 @@ class TabletCam {
     const s = this.now;
     if (!s || !same(key, s.key)) return false;
     if (!(jpg && jpg.length > 3 && jpg.length <= MAX_BYTES && jpg[0] === 0xff && jpg[1] === 0xd8)) return true; // not a picture: ignored
+    if (!s.frame) console.log('[tabletcam] first picture ' + (Date.now() - s.since) + ' ms after it was asked for');
     s.frame = jpg; s.seq++; s.at = Date.now();
     this._wake();
     return true;
