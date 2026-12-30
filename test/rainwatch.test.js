@@ -306,3 +306,15 @@ test('the map shows whichever radar is newer, says whose it is, and doesn\'t wai
   n++; rain = shower(-62, 12, 45, -9, 22, 26); const w = watch(() => HOME), now = T0 + 24 * 60000, bow = (m) => [0, 20].map((d) => ({ t: T0 + (m - 20 + d) * 60000, id: 1, path: '/bow/' + d, bow: '8', z7: [] })); frames = back(24); w.patience = 50; let give = null; w.rainbow = { map: () => give, says: () => 'x', look: async () => null, note() {} };
   assert.equal((await w.map(now)).src, 'radar'); give = Promise.resolve(bow(23)); let m = await w.map(now); assert.equal(m.src, 'rainbow'); assert.equal(m.frames.length, 2); give = Promise.resolve(bow(-40)); assert.equal((await w.map(now)).src, 'radar', 'an older one'); give = Promise.resolve(null); assert.equal((await w.map(now)).src, 'radar'); give = new Promise(() => {}); m = await w.map(now); assert.equal(m.src, 'radar'); assert.equal(m.soon, true);
 });
+
+// "My rain notifications at the top should be a little bit more accurate too" (30 December 2026): Rainbow's pictures are new every ten minutes, ours once an hour.
+test('the cards go by Rainbow\'s fresh pictures: rain only they have is told, rain a gauge has stays, and without them it is as before', async () => {
+  every = 60; const st = require('../core/store').load(), real = shower(-62, 12, 45, -9, 22, 26), notes = [];
+  const shots = (f, now) => [40, 20, 0].map((b) => { const m = Math.floor((now - 5) / 10) * 10 - b, g = new Uint8Array(R.N * R.N); for (let r = 0; r < R.N; r++) for (let c = 0; c < R.N; c++) g[r * R.N + c] = R.dbz(f((c + 0.5) * R.CELL - R.HALF, (r + 0.5) * R.CELL - R.HALF, m)); return { t: T0 + m * 60000, g }; });
+  const go = async (old, fresh, gauges) => { n++; rain = old; st.rainCard = null; const got = [], w = watch(() => HOME, null, gauges); let now = 0; w.rainbow = { look: async () => null, says: () => '', note: (t, hub, was) => notes.push([hub, was]), near: async () => (fresh ? shots(fresh, now) : null) }; w.on('coming', (c) => got.push(c)); for (now = -120; now <= 60; now += 5) { frames = back(4 + Math.floor((now - 4) / 10) * 10); await w.check(T0 + now * 60000); } return { got, w }; };
+  try {
+    const none = () => -1, seen = await go(none, real); assert.ok(seen.got.some((c) => / is coming/.test(c.title) && c.bow), 'told from the fresh ones alone, with their name on it'); assert.equal(seen.w.last.by, 'rainbow'); assert.ok(notes.some((x) => x[0] === true && !x[1]), 'and that the old way had nothing');
+    const as = await go(real, null), plain = as.got.map((c) => c.title); assert.ok(plain.length && !as.got[0].bow); assert.equal(as.w.last.by, 'radar'); assert.ok(!st.rainCard.bow);
+    const wet = { spare: () => false, look: async (l) => l.map((t) => Object.assign({}, t, { rate: 1.5, pts: [] })) }, thin = (e, s) => (Math.abs(e - 150) < 6 && Math.abs(s) < 6 ? 0x0099cc : -1), k = await go(real, thin, wet); assert.ok(k.got.some((c) => / is coming/.test(c.title)), 'gauges on the way have it: told, though the fresh ones see none here');
+  } finally { every = 10; st.rainCard = null; st.rainMind = {}; }
+});
