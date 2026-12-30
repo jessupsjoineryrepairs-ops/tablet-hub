@@ -142,6 +142,7 @@ registry.season = require('./core/season'); // Christmas looks don't come up by 
 const automation = new Automation(registry);
 if (!BOOT_CHECK) safely('christmas scene', () => { const x = require('./core/christmas'); if (x.past()) { const go = () => x.over(store, registry, automation).then((done) => { setTimeout(go, done ? 6 * 3600000 : 600000).unref(); }, (e) => console.error('[christmas] ' + e.message)); go(); return; } x.setUp(store, registry, automation); x.morning(store, automation); setTimeout(() => x.leftOver(store, registry, automation).catch((e) => console.error('[christmas] ' + e.message)), 45000).unref(); }); // once (core/christmas.js)
 const lightLists = new (require('./core/lightlists').LightLists)(store, registry, (l) => broadcast('lightLists', l)); // playlists of effects
+automation.held = (s, ids) => lightLists.held(s, ids); lightLists.release = (m) => automation.release(m); // it goes before the schedules
 if (!BOOT_CHECK) lightLists.start();
 const rules = new Rules(store, registry, automation); // "when this happens, do that" (core/rules.js)
 const notes = new Notes(store); // the family message board

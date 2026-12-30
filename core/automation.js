@@ -486,13 +486,18 @@ class Automation extends EventEmitter {
   }
 
   _runSchedule(s, key, now) { return require('./bywhom').by('the schedule “' + s.name + '”', () => this._runSchedule1(s, key, now || new Date())); }
-  async _runSchedule1(s, key, now) {
+  // only: just these lights, which a playlist kept from it until now (release)
+  async _runSchedule1(s, key, now, only) {
     const from = Date.now();
-    delete s.retry;
-    s.lastKey = key;
-    s.lastRun = Date.now();
-    if (!s.days.length) s.enabled = false;
+    if (!only) {
+      delete s.retry;
+      s.lastKey = key;
+      s.lastRun = Date.now();
+      if (!s.days.length) s.enabled = false;
+    }
     const skip = this._newer(s, now), free = (x) => !skip.has(x.deviceId); let result;
+    // "When a playlist is running, it has to override schedules" (30 December 2026): core/lightlists.js says which lights those are, and gives them back when it's stopped.
+    if (only) { for (const d of this.registry.list()) if (!only.has(d.id)) skip.add(d.id); } else if (this.held) for (const id of this.held(s, Array.from(this._uses(s)).filter((x) => !skip.has(x)))) skip.add(id);
     const ends = s.offOf && this.scene(s.offOf) ? this.offSteps(this.scene(s.offOf)) : s.sceneId && this.scene(s.sceneId) ? this.scene(s.sceneId).actions.filter((x) => x.action === 'power' && !x.value) : [];
     const heirs = this._heirs(s, Array.from(new Set(ends.filter(free).map((x) => x.deviceId))), now); for (const ids of heirs.values()) ids.forEach((id) => skip.add(id));
     try {
@@ -514,6 +519,20 @@ class Automation extends EventEmitter {
     s.lastResult = result.ok ? 'ok' : (result.failed[0] && result.failed[0].error) || 'failed';
     console.log('[schedule] ' + s.name + ': ' + s.lastResult);
     this._changed();
+  }
+
+  _uses(s) {
+    const sc = this.scene(s.offOf || s.sceneId), pair = sc && data().scenes.find((x) => this.offScene(x) === sc), l = s.steps || (s.step ? [s.step] : []);
+    return new Set(l.concat(sc ? sc.actions : [], pair ? pair.actions : []).map((x) => x.deviceId));
+  }
+  // A playlist was stopped: the schedules that came by meanwhile have its lights again. missed: { device id: { id: the last schedule that wanted it, at } }
+  async release(missed, now) {
+    now = now || new Date(); const by = new Map();
+    for (const id of Object.keys(missed || {})) { const m = missed[id], s = data().schedules.find((x) => x.id === m.id); if (s && now - m.at < 24 * 3600000) by.set(s, (by.get(s) || new Set()).add(id)); }
+    for (const [s, ids] of by) {
+      const sc = !s.offOf && this.scene(s.sceneId), t = sc && this.sceneSchedules(sc); if (t && t.on === s && t.off && t.off.enabled && !this._going(sc, now)) continue; // its hours are over
+      await require('./bywhom').by('the schedule “' + s.name + '”', () => this._runSchedule1(s, '', now, ids));
+    }
   }
 
   // Checked every 20 s. Looks back 3 minutes so a busy moment doesn't skip a schedule.

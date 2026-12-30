@@ -60,3 +60,16 @@ test('the strips go along: something of their own in the same colours, changing 
   assert.strictEqual(r.get('strip').config.lookLog.length, 1, 'one line in its history, not one for each');
   await by('Nova', () => r.action('strip', 'power', false)); await due(l, p.id); assert.strictEqual(r.get('strip').state.on, false); assert.strictEqual(r.get('shapes').state.effect, 'Hub Pacific', 'the Shapes go on without it');
 });
+test('it goes before the schedules, and they have the lights back when it is stopped', async () => {
+  const { Automation } = require('../core/automation'), DAYS = [0, 1, 2, 3, 4, 5, 6], wait = () => new Promise((ok) => setTimeout(ok, 30)), at = (h, m) => new Date(2027, 0, 5, h, m || 0);
+  const mk = () => { const h = home(); store.load().automation = { scenes: [], schedules: [] }; const A = new Automation(h.r), s = A.saveScene({ name: 'Red', actions: [].concat(...['a', 'b'].map((d) => [{ deviceId: d, action: 'power', value: true }, { deviceId: d, action: 'color', value: '#ff0000' }])) });
+    A.saveSceneTimes(s.id, { on: '22:00', off: '23:00', days: DAYS }); A.list().schedules.forEach((x) => { x.armedAt = 1; }); A.held = (x, ids) => h.l.held(x, ids); h.l.release = (m) => { for (const k of Object.keys(m)) m[k].at = at(22).getTime(); return A.release(m, h.now); }; return Object.assign(h, { A }); };
+  let h = mk(), p = h.l.save({ name: 'P', items: of('One', 'Two'), devices: ['a'] }); await h.l.play(p.id); await by('the hub tablet', () => h.r.action('b', 'effect', 'One'));
+  h.A.tick(at(22)); await wait(); assert.strictEqual(h.real.b.color, '#ff0000', 'the other light: as always'); assert.strictEqual(h.real.a.effect, 'One'); await due(h.l, p.id); assert.strictEqual(h.real.a.effect, 'Two', 'it goes on');
+  h.now = at(22, 30); await h.l.stop(p.id); assert.deepStrictEqual([h.real.a.color, h.real.a.effect], ['#ff0000', null], 'stopped within its hours: red now');
+  // off time while it plays: it plays on, and the lights go off when it is stopped
+  h = mk(); p = h.l.save({ name: 'P', items: of('One', 'Two'), devices: ['a'] }); await h.l.play(p.id); h.A.tick(at(22)); await wait(); h.A.tick(at(23)); await wait(); assert.ok(h.real.a.on && !h.real.b.on); await due(h.l, p.id); assert.ok(h.real.a.on);
+  h.now = at(23, 30); await h.l.stop(p.id); assert.strictEqual(h.real.a.on, false);
+  // somebody picks something else: that stays, whatever a schedule wanted before
+  h = mk(); p = h.l.save({ name: 'P', items: of('One', 'Two'), devices: ['a'] }); await h.l.play(p.id); h.A.tick(at(22)); await wait(); await by('Nova', () => h.r.action('a', 'effect', 'Three')); assert.strictEqual(h.l.on().length, 0); assert.strictEqual(h.real.a.effect, 'Three');
+});
