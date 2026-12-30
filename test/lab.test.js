@@ -139,8 +139,8 @@ test('an effect in other colours and at another speed: an effect of its own, the
   assert.deepStrictEqual(E.tint({ for: 'strip', move: 'blocks', colors: ['#ffffff', '#050508'], speed: 4 }, ['#ff0000', '#00ff00']).colors, ['#ff0000', '#050508', '#00ff00']);
 });
 
-test('colour schemes: seventy or more, no two the same, each with a picture that can be drawn', () => {
+test('colour schemes: seventy or more, no two the same, each only its colours', () => {
   global.window = {}; require('vm').runInThisContext(fs.readFileSync(path.join(__dirname, '../public/schemes.js'), 'utf8')); const H = global.window.HubSchemes; delete global.window;
   assert.ok(H.LIST.length >= 70); assert.strictEqual(new Set(H.LIST.map((s) => s[0].toLowerCase())).size, H.LIST.length); assert.strictEqual(new Set(H.LIST.map((s) => s[1].join())).size, H.LIST.length);
-  const src = fs.readFileSync(path.join(__dirname, '../public/schemes.js'), 'utf8'); for (const s of H.LIST) { assert.ok(s[1].length > 1 && s[1].length <= E.MAX && s[1].every((c) => /^#[0-9a-f]{6}$/.test(c)), s[0]); assert.ok(new RegExp('\\b' + s[3] + ': \\[').test(src), s[0] + ' has a sign'); }
+  for (const s of H.LIST) { assert.ok(s[1].length > 1 && s[1].length <= E.MAX && s[1].every((c) => /^#[0-9a-f]{6}$/.test(c)), s[0]); assert.strictEqual(s.length, 3, s[0] + ': only its colours, no sign'); }
 });
