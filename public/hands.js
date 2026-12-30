@@ -4,8 +4,8 @@
 (function () {
   'use strict';
   var U = window.HubUI; if (!U) return;
-  var $ = U.$, KEY = 'hubHand', STEP = 5;
-  var worker = null, ready = false, cam = null, asking = 0, busy = false, timer = 0, musicAt = 0, wait = 0, bad = 0, cover = false, problem = '', aim = null, shownAt = 0, slow = [];
+  var $ = U.$, KEY = 'hubHand';
+  var worker = null, ready = false, cam = null, asking = 0, busy = false, timer = 0, musicAt = 0, wait = 0, bad = 0, cover = false, problem = '', aim = null, was = 0, first = 0, shownAt = 0, slow = [];
   function isOn() { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } }
   function trying() { var el = $('handSay'); return !!el && el.offsetParent !== null; } // its settings are open: it can be tried there without music
   function can() { return U.onTablet() && window.HubMedia && HubMedia.hears() && U.musicVolume() != null; }
@@ -29,11 +29,11 @@
   function start() {
     if (cam || asking || Date.now() < wait) return;
     var no = asking = Date.now(); wake();
-    U.frontCam({ frameRate: { ideal: 15, max: 20 } }).then(function (st) {
+    U.frontCam({ frameRate: { ideal: 30, max: 30 } }).then(function (st) {
       if (asking !== no) return st.getTracks().forEach(function (t) { t.stop(); }); // no longer wanted
       asking = 0; bad = 0; problem = ''; try { localStorage.setItem('hubCamOk', '1'); } catch (e) {}
       var v = document.createElement('video'); v.muted = true; v.playsInline = true; v.srcObject = st;
-      var c = cam = { stream: st, video: v }; $('handOn').className = 'hand-on';
+      var c = cam = { stream: st, video: v, news: true }; $('handOn').className = 'hand-on';
       st.getTracks()[0].onended = function () { if (cam === c) { stop(); wait = Date.now() + 3000; } }; // another app took it
       return v.play().then(function () { if (cam === c) { worker.postMessage({ fresh: true }); shoot(); } });
     }).catch(function (e) { if (asking === no) asking = 0; stop(); if (++bad < 3) { wait = Date.now() + 1200; return; } fail((e && e.message) || 'The tablet\'s camera wouldn\'t start.'); });
@@ -43,12 +43,14 @@
     asking = 0; clearTimeout(timer); $('handOn').className = 'hand-on hidden'; hide(); if (!cam) return;
     cam.stream.getTracks().forEach(function (t) { t.onended = null; t.stop(); }); cam.video.srcObject = null; cam = null;
   }
-  // One picture at a time: the next goes when the last has been looked at and the worker has had its rest.
+  // One picture at a time: the next goes when the last has been looked at and the worker has had its rest, and the camera has a new one. It is taken the moment it is there.
   function shoot(ms) {
     clearTimeout(timer); timer = setTimeout(function () {
       var c = cam; if (!c) return;
       if (busy || !ready || !c.video.videoWidth) return shoot(50);
-      busy = true;
+      if (!c.news) { c.due = true; timer = setTimeout(function () { c.news = true; shoot(); }, 120); return; } // (a browser that doesn't say when one comes)
+      busy = true; c.due = false;
+      if (c.video.requestVideoFrameCallback) { c.news = false; c.video.requestVideoFrameCallback(function () { c.news = true; if (c.due && cam === c) { c.due = false; shoot(); } }); }
       createImageBitmap(c.video).then(function (b) { if (cam !== c) { b.close(); busy = false; return; } worker.postMessage({ pic: b, t: Date.now() }, [b]); }).catch(function () { busy = false; shoot(1000); });
     }, ms || 0);
   }
@@ -62,20 +64,25 @@
   }
 
   // ---------- The music ----------
+  // The music goes along with the hand, look by look (turn.js says by how much). What turns out not to have been a turn is put back.
   function turned(r) {
-    if (!r.on) { aim = null; return hide(); }
-    if (r.steps) {
-      if (aim === null) aim = U.musicVolume();
-      aim = Math.max(0, Math.min(100, aim + STEP * r.steps)); U.musicVolume(aim); if (window.HubPlaying) HubPlaying.draw();
+    var to = aim, now;
+    if (r.back && aim !== null) to = r.back === 2 ? first : was;
+    if (r.move) {
+      now = U.musicVolume(); if (to === null || (!r.back && Math.abs(to - now) > 8)) to = now; // (moved some other way meanwhile. The tablet has steps of its own, so a little off is the same)
+      if (r.begin) was = to; if (r.begin === 2) first = to;
+      to = Math.max(0, Math.min(100, to + r.move));
     }
-    show(U.musicVolume(), r.turn);
+    if (to !== aim) { var old = aim; aim = to; if (old === null || Math.round(old) !== Math.round(to)) { U.musicVolume(Math.round(to)); if (window.HubPlaying) HubPlaying.draw(); } }
+    if (!r.on) { aim = null; return hide(); }
+    show(aim === null ? U.musicVolume() : Math.round(aim), r.turn);
   }
   function show(v, turn) {
     var el = $('handDial'); shownAt = Date.now();
     if (!el.firstChild) el.innerHTML = '<div class="hd-ring"><i></i><b></b><small>Music</small></div><span></span>';
     el.className = 'hand-dial'; el.style.setProperty('--v', v + '%'); el.style.setProperty('--turn', Math.max(-70, Math.min(70, turn)) + 'deg');
     el.querySelector('b').textContent = v ? v + '%' : 'Off';
-    el.lastChild.textContent = turn > 23 ? 'Louder' : turn < -23 ? 'Softer' : 'Turn your hand';
+    el.lastChild.textContent = turn > 8 ? 'Louder' : turn < -8 ? 'Softer' : 'Turn your hand';
   }
   function hide() { if (shownAt && Date.now() - shownAt > 900) { shownAt = 0; $('handDial').className = 'hand-dial hidden'; } else if (shownAt) { clearTimeout(hide.t); hide.t = setTimeout(hide, 950); } }
 
@@ -93,7 +100,7 @@
     settings: function () {
       var h = '<h3>Turn the music with your hand</h3>';
       if (!can()) return h + '<div class="sub">The Home app needs updating first: Settings → More → Update the Home app.</div>';
-      return h + '<div class="sub">Hold an open hand up to the tablet, palm to the screen, until the dial shows. Turn it <b>clockwise</b> for louder and <b>anticlockwise</b> for softer, and hold it there until it\'s right. It changes the music only.</div>' +
+      return h + '<div class="sub">Hold an open hand up to the tablet, palm to the screen, until the dial shows. Turn it <b>clockwise</b> for louder and <b>anticlockwise</b> for softer: the music goes along with your hand. Turn it back and the music stays, so you can turn again, or hold it turned to keep going. It changes the music only.</div>' +
         '<div class="row"><button class="btn ' + (isOn() ? '' : 'primary') + '" data-hand="' + (isOn() ? 'off' : 'on') + '">' + (isOn() ? 'Turn it off' : 'Turn it on') + '</button></div><div id="handSay" class="sub"></div>' +
         U.how('handcam', 'When the camera is on', 'Only while music plays on this tablet and the hub is on its screen, and a note at the bottom of the screen says so. The tablet looks at the pictures itself: none is saved or sent anywhere.');
     },
