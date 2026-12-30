@@ -3202,7 +3202,7 @@
     if (e.target.closest('[data-rainwhy]')) { // what it said today and what it went by: for when it was wrong
       if (w.why) { w.why = ''; return renderWx(); }
       fetch('/api/weather/radar').then(function (r) { return r.json(); }).then(function (j) {
-        var amt = function (v) { return v == null ? '–' : v + ' mm/h'; }; w.why = '<table class="wx-log"><tr><th>Time</th><th>The card</th><th>Your gauge</th><th>Radar</th></tr>' + ((j.log || []).slice().reverse().map(function (l) { return '<tr><td>' + hm(new Date(l.at)) + '</td><td>' + esc(l.said) + '</td><td>' + amt(l.gauge) + '</td><td>' + amt(l.radar) + ' <i>' + l.old + ' min old</i></td></tr>'; }).join('') || '<tr><td colspan="4">Nothing yet.</td></tr>') + '</table>';
+        var amt = function (v) { return v == null ? '–' : v + ' mm/h'; }; w.why = '<table class="wx-log"><tr><th>Time</th><th>The card</th><th>Your gauge</th><th>Radar</th></tr>' + ((j.log || []).slice().reverse().map(function (l) { return '<tr><td>' + hm(new Date(l.at)) + '</td><td>' + esc(l.said) + '</td><td>' + amt(l.gauge) + '</td><td>' + amt(l.radar) + ' <i>' + l.old + ' min old' + (l.down < 60 ? ', little of it gets down' : '') + '</i></td></tr>'; }).join('') || '<tr><td colspan="4">Nothing yet.</td></tr>') + '</table>';
         if (state.wx === w) renderWx();
       }).catch(function () {}); return;
     }

@@ -285,6 +285,7 @@ Swipe left on the home page (or tap **Cameras** at the bottom).
 - **Settings** shows only what is used. Hub Keeper, brands and other technical settings are not shown (their saved values keep working).
 - **When someone rings:** the chime goes for 10 seconds and the live picture closes 20 seconds after it starts (**Keep watching** holds it for three minutes). The speaker button at the top sets how loud everything is, and separately the doorbell, timers and alarms, messages, and Nova's voice.
 - **When a timer or an alarm goes off:** ten chimes take turns, one each time, all year round (`core/tunes.js`). The doorbell always keeps its own ding dong, so you know somebody is at the door.
+- **The rain map and its cards:** the free radar of New Zealand (MetService's, by way of RainViewer) is new only once an hour, so up to now the rain is moved on by the way it went. What it shows is held against the rain gauges at home and in the towns round it (`core/gauges.js`): rain that doesn't get down to those isn't announced, is thin on the map, and the gauges are on the map too.
 - **Arlo doorbell rings:** once Arlo is linked, a press chimes straight away, shows the last picture, then the live view. If the browser won't
   make a sound yet, the hub plays the chime itself. Settings ⚙ → Cameras → **Test the doorbell**.
 - Choose which cameras are on the wall, and their order: Settings ⚙ → Cameras.
