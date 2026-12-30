@@ -54,7 +54,7 @@
     if (M ? shut('maker', 'mk-sheet') : me !== S.guest && shut('lab', 'lab-sheet')) { loop.on = false; return M ? S.leave() : close(); }
     requestAnimationFrame(beat);
     var t = Date.now() / 1000 % 86400, began = performance.now(), l = me.cards, n = l.length, some = 0, i, c, spent = function () { return performance.now() - began; };
-    if (now - loop.moved < 140) { loop.last = 0; for (i = 0; i < n && spent() < 2; i++) if ((c = l[i]).near && c.play && !c.drawn) paintCard(me, c, t); return; }
+    if (now - loop.moved < 140) { loop.last = 0; for (i = 0; i < n && spent() < 2; i++) if ((c = l[i]).near && c.play && !c.drawn) { paintCard(me, c, t); c.at = now; } return; } // (at: without it a picture that was first drawn during a scroll never moved)
     if (loop.last) loop.lag += (Math.min(120, now - loop.last) - loop.lag) * 0.05; loop.last = now;
     if (loop.lag > 25 && loop.step < STEPS.length - 1 && now - loop.since > 1500) { loop.step++; loop.since = now; loop.lag = 16; } else if (!loop.since) loop.since = now;
     var how = STEPS[loop.step]; if (now - loop.big > (me.away ? 250 : how.big)) { loop.big = now; me.draw(); }
