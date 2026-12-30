@@ -58,7 +58,7 @@
     var s = d.state || {}, h = '';
     if (ids.length > 1) h += '<div class="ncard-tabs">' + ids.map(function (i) { var x = state.devices[i]; return x ? '<button data-ncard-tab="' + esc(i) + '" class="' + (i === cur ? 'sel' : '') + '">' + esc(x.name) + '</button>' : ''; }).join('') + '</div>';
     var heat = d.kind === 'climate';
-    card.classList.toggle('dim', (heat ? asked(d) : s).on === false);
+    card.classList.toggle('all-off', (heat ? asked(d) : s).on === false);
     var art = window.HubArt, ic = art.line(heat ? 'i:heatpump' : d.kind === 'tv' ? '📺' : d.kind === 'speaker' ? '🔊' : '💡');
     h += U.menuHead(ic, d.name, heat && s.roomTemperature != null ? Math.round(s.roomTemperature * 10) / 10 + '° inside' : '', (!heat && has(d, 'onoff') ? '<button class="ncard-pw ' + (s.on ? 'on' : '') + '" data-ncard-power="' + (s.on ? '0' : '1') + '">' + (s.on ? 'On' : 'Off') + '</button>' : '') +
       '<button class="ncard-x" data-ncard-x aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>');
@@ -111,7 +111,7 @@
     cur = ids[0]; from = wid; lastPoke = Date.now();
     if (set) want = { id: cur, set: set, until: Date.now() + 8000 };
     card.className = 'ncard neon';
-    render(); poke();
+    card.removeAttribute('style'); render(); if (node) U.menuPlace(card, node); poke(); // from its widget: right above that; otherwise where it always comes up
   }
   // Follow the device while the card is up (it changes as the hub confirms), but never while a finger is on the dial.
   setInterval(function () { if (cur && !dragging && !pressed && !card.classList.contains('hidden')) { var y = box.scrollTop; render(); box.scrollTop = y; var bar = card.querySelector('.ncard-bar i'); if (bar) bar.style.animationDelay = '-' + Math.min(idle(), Date.now() - lastPoke) + 'ms'; } }, 900);

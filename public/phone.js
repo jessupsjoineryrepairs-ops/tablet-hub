@@ -65,6 +65,7 @@
     if (shows($('wPop')) || shows($('cPop'))) return { click: function () { B.dispatchEvent(new Event('pointerdown', { bubbles: true })); } };
     if (shows($('menu'))) return q('#menu [data-menu-close]');
     if (shows($('lights'))) return q('#lights [data-lights-close]');
+    if (shows($('pinPad'))) return $('pinPad'); // it has no ✕: a tap beside its keys closes it
     x = [].filter.call(document.querySelectorAll('.sheet'), function (s) { return shows(s) && s.querySelector('.close'); }).pop();
     if (x) return x.querySelector('.close');
     if (shows($('camFull'))) return $('camFullClose');
@@ -89,7 +90,7 @@
     pull = card && !e.target.closest('input, button') && t.clientY - card.getBoundingClientRect().top < 64 ? { y: t.clientY, card: card } : null;
   }, { passive: true });
   document.addEventListener('touchend', function (e) {
-    if (pull && e.changedTouches[0].clientY - pull.y > 70) { var c = pull.card.querySelector('.close'); if (c) c.click(); }
+    if (pull && e.changedTouches[0].clientY - pull.y > 70) { var c = pull.card.querySelector('.close') || (pull.card.parentNode === $('pinPad') && $('pinPad')); if (c) c.click(); }
     pull = null;
   }, { passive: true });
 })();
