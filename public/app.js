@@ -2183,6 +2183,14 @@
     var v = Math.max(1, Math.round(from.reduce(function (a, d) { return a + (d.state.brightness || 50); }, 0) / from.length));
     return dimHtml('data-lq-dim="' + esc(key) + '" aria-label="Brightness"', v, on.length ? (unlike(on) ? span(on) : v + '%') : devs.some(isOn) ? '' : 'Off');
   }
+  // The menus that open from a widget: a lit edge, and behind the buttons soft light and thin waves drifting by, all in the theme's colours.
+  // Only see-through layers that slide and turn, so the tablet has next to nothing to redraw; hidden, they stand still.
+  function menuFx() {
+    var wave = function (y, up, n) { var d = 'M0 ' + y, i; for (i = 0; i < n * 2; i++) d += ' q' + 600 / n / 2 + ' ' + (i % 2 ? up : -up) + ' ' + 600 / n + ' 0'; return '<path d="' + d + '"/>'; };
+    return '<div class="nfx" aria-hidden="true"><i class="m1"></i><i class="m2"></i><i class="m3"></i><svg class="w1" viewBox="0 0 1200 120" preserveAspectRatio="none">' + wave(60, 52, 2) + wave(66, 44, 2) + wave(72, 36, 2) + '</svg><svg class="w2" viewBox="0 0 1200 120" preserveAspectRatio="none">' + wave(58, 40, 3) + wave(64, 32, 3) + '</svg></div>';
+  }
+  function menuHead(icon, name, sub, more) { return '<div class="mhead">' + (icon ? '<span class="mic">' + icon + '</span>' : '') + '<div><b>' + esc(name) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div>' + (more || '') + '</div>'; }
+  $('wPop').insertAdjacentHTML('afterbegin', menuFx());
   // A widget with lights of several makes: a slider with its own On and Off for each make, as they are often at different levels. Anything else in it (a plug, a TV) gets its On and Off too.
   var MAKES = { tapo: 'Tapo lights', nanoleaf: 'Nanoleaf', tuya: 'Wi-Fi light bars', twinkly: 'Christmas tree' };
   function makeOf(d) { return d.kind !== 'light' && !has(d, 'brightness') ? 'one-' + d.id : d.adapter === 'kasa' ? 'tapo' : d.adapter; } // (tapo and kasa are both TP-Link)
@@ -2201,7 +2209,8 @@
     colourTick();
     if (lq.w) {
       var devs = widgetDevs(lq.w), n = devs.filter(isOn).length;
-      put($('wPop'), '<div class="lq-top"><b>' + esc(lq.w.name) + '</b><span>' + (devs.length > 1 ? n + ' of ' + devs.length + ' on' : n ? 'On' : 'Off') + '</span></div>' + lqDims(devs) + (devs.some(function (d) { return makeOf(d) !== makeOf(devs[0]); }) ? '<div class="lq-every">All together</div>' : '') + lqOnOff('@w', devs));
+      $('wPop').classList.toggle('dim', !n);
+      put($('wPopIn'), menuHead(ART.line(lq.w.icon) || ART.line('💡'), lq.w.name, devs.length > 1 ? n + ' of ' + devs.length + ' on' : n ? 'On' : 'Off') + lqDims(devs) + (devs.some(function (d) { return makeOf(d) !== makeOf(devs[0]); }) ? '<div class="lq-every">All together</div>' : '') + lqOnOff('@w', devs));
     }
     if (!$('lights').classList.contains('hidden')) {
       var all = allLights(), rooms = roomList().filter(function (r) { return r.id !== '*' && r.id !== 'net'; }).map(function (r) { return [r.name, r.devs.filter(function (d) { return all.indexOf(d) >= 0; })]; });
@@ -5576,13 +5585,18 @@
   var W_TYPES = [['devices', 'Devices on / off'], ['heat', 'Heat pump: temperature dial'], ['internet', 'Internet group: block / unblock'], ['scene', 'Scene'], ['app', 'Open an app'], ['page', 'Go to a page'], ['calendar', 'Calendar: coming up'], ['weather', 'Weather'], ['clock', 'Clock'], ['shopping', 'Shopping list'], ['mail', 'Email unread']];
   var INFO = { calendar: 1, weather: 1, clock: 1, shopping: 1, mail: 1 };
   function wStyle(w) { var st = w.style || {}; return { bg: st.bg || '#2a1450', opacity: st.opacity == null ? 1 : st.opacity, text: st.text || 'm', label: st.label !== false, icon: st.icon !== false, glow: st.glow !== false, round: st.round || 'md' }; }
-  function wColors(st, on) {
-    if (st.bg === '#2a1450') st = Object.assign({}, st, { bg: tint(st.bg) }); // the standard one goes with the theme
-    var n = parseInt(st.bg.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255, lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-    var lift = function (c) { return Math.min(255, Math.round(c + (255 - c) * 0.45)); };
-    var br = on ? function (c) { return Math.min(255, Math.round(c + (255 - c) * 0.22)); } : function (c) { return c; };
-    return { bg: 'rgba(' + br(r) + ',' + br(g) + ',' + br(b) + ',' + st.opacity + ')', fg: lum > 0.6 ? '#1b1b1f' : '#fff', glow: 'rgba(' + lift(r) + ',' + lift(g) + ',' + lift(b) + ',.6)', edge: 'rgba(' + lift(r) + ',' + lift(g) + ',' + lift(b) + ',.9)' };
+  // A widget's two colours, light and deep: the theme's own, or made from the colour picked for it.
+  function wColors(st) {
+    var rgb = function (h) { return [1, 3, 5].map(function (i) { return parseInt(h.slice(i, i + 2), 16); }); };
+    if (st.bg === '#2a1450') return { a: rgb(tint('#b9b0ff')), b: rgb(tint('#6d5ef0')) };
+    var c = rgb(st.bg), top = Math.max.apply(null, c), low = Math.min.apply(null, c);
+    if (top - low < 24) return { a: [236, 240, 250], b: [132, 142, 170] }; // black, white, grey
+    var full = c.map(function (v) { return v * 235 / top; });
+    return { a: full.map(function (v) { return Math.round(v + (255 - v) * 0.5); }), b: full.map(Math.round) };
   }
+  // The "it's red" of a blocked group has to stand out in a red theme too: there, the widget of a group that isn't blocked stays dark.
+  function wRed(c) { return c.b[0] > 1.5 * c.b[1] && c.b[0] > 1.3 * c.b[2]; }
+  function wMix(c, share) { return 'rgb(' + [10, 11, 20].map(function (v, i) { return Math.round(v + (c[i] - v) * share); }).join(',') + ')'; }
   function wInfoBody(w, st) {
     var big = w.size === 'l', n = big ? 6 : w.size === 'w' ? 2 : 1, g = state.google || {};
     if (w.tap === 'clock') { var d = new Date(); return '<div class="wbig">' + esc(hm(d).replace(/ ?[AP]M/i, '')) + '</div><div class="ws">' + esc(d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'short' })) + '</div>'; }
@@ -5606,22 +5620,29 @@
       return '<div><b>' + esc(day + (e.allDay ? 'All day' : hm(new Date(e.start)))) + '</b> ' + esc(e.title) + '</div>';
     }).join('') + '</div>';
   }
-  function wIcon(v) { return /^i:/.test(v) ? ART.draw(v.slice(2)) || '💡' : esc(v); }
+  function wIcon(v) { return ART.line(v) || (/^i:/.test(v) ? ART.line('💡') : esc(v)); }
   // A drawn outline needs a square, and a calendar needs its corners.
   function wShape(w) { var r = wStyle(w).round; return ART.drawn(r) && w.tap !== 'calendar' ? r : null; }
   function widgetHtml(w, preview) {
     var shp = wShape(w); if (shp && (w.size === 'w' || w.size === 't')) w = Object.assign({}, w, { size: 'm' });
-    var st = wStyle(w), on = widgetOn(w), c = wColors(st, on), devs = widgetDevs(w), n = devs.filter(isOn).length;
+    var st = wStyle(w), on = widgetOn(w), c = wColors(st), devs = widgetDevs(w), n = devs.filter(isOn).length;
+    // look: on (full brightness), off (its colour, dimmed), blocked (red all over), or calm: nothing to switch, like a scene or the clock.
+    var look = w.tap === 'devices' && devs.length ? (on ? 'on' : 'off') : 'calm', dot = look === 'calm' ? '' : look;
     var sub = w.tap === 'devices' ? (devs.length ? (on ? (devs.length > 1 ? n + ' of ' + devs.length + ' on' : 'On') : 'Off') : 'No devices') : '';
-    if (w.tap === 'internet') { var bl = wBlocked(w); sub = bl == null ? 'Pick a group' : bl ? 'Blocked' : 'Internet on'; if (bl) c = { bg: '#a01d2e', fg: '#fff', edge: '#ff9aa5', glow: 'rgba(255,80,100,.6)' }; }
-    var ht = w.tap === 'heat' ? heatNow(w) : null; // warm when it heats, blue when it cools (unless a colour was picked)
-    if (ht && st.bg === '#2a1450') c = ht.mode === 'heat' ? { bg: 'rgba(196,84,28,' + st.opacity + ')', fg: '#fff', edge: '#ffc19a', glow: 'rgba(255,140,70,.6)' } : ht.mode === 'cool' ? { bg: 'rgba(28,110,190,' + st.opacity + ')', fg: '#fff', edge: '#a8d8ff', glow: 'rgba(90,180,255,.6)' } : c;
-    var sty = 'background:' + c.bg + ';color:' + c.fg + ';border-color:' + (on ? '#fff' : c.edge) + ';box-shadow:' + (st.glow ? '0 0 ' + (on ? '18px 4px ' : '14px 2px ') + c.glow : 'none') + ';font-size:' + (st.text === 's' ? 12 : st.text === 'l' ? 17 : 14.5) + 'px;border-radius:' + (st.round === 'sq' ? '6px' : st.round === 'full' ? '34px' : st.round === 'leaf' ? '44px 10px' : '22px');
-    if (shp) sty = 'color:' + c.fg + ';font-size:' + (st.text === 's' ? 12 : st.text === 'l' ? 17 : 14.5) + 'px';
-    var h = '<div class="wdg ' + (w.size === 'm' && !preview && window.innerWidth <= 900 ? 's' : w.size) + (on ? ' on' : '') + (shp ? ' shp sh-' + shp : '') + (w.tap === 'heat' ? ' ht' : '') + '"' + (preview ? '' : ' data-wid="' + esc(w.id) + '" role="button" tabindex="0"') + ' style="' + sty + '">' + (shp ? ART.outline(shp, c.bg, on ? '#fff' : c.edge, st.glow ? c.glow : '') : '');
-    h += ht ? (st.icon ? '<div class="wi">' + wIcon(w.icon) + '</div>' : '') + '<div class="wheat">' + (st.label && w.size !== 's' ? '<div class="wn">' + esc(w.name) + '</div>' : '') + '<b>' + esc(ht.big) + '</b><i>' + esc(ht.small) + '</i></div>'
-      : INFO[w.tap] ? '<div class="wtop">' + (st.icon ? '<span class="wi">' + wIcon(w.icon) + '</span>' : '') + (st.label ? '<span class="wn">' + esc(w.name) + '</span>' : '') + '</div><div class="wbody">' + wInfoBody(w, st) + '</div>'
-      : (st.icon ? '<div class="wi">' + wIcon(w.icon) + '</div>' : '<div></div>') + '<div>' + (st.label ? '<div class="wn">' + esc(w.name) + '</div>' : '') + (sub ? '<div class="ws">' + esc(sub) + '</div>' : '') + '</div>';
+    if (w.tap === 'internet') {
+      var bl = wBlocked(w); sub = bl == null ? 'Pick a group' : bl ? 'Blocked' : 'Internet on';
+      if (bl) { c = { a: [255, 138, 153], b: [226, 33, 62] }; look = 'blocked'; dot = 'lock'; } else if (bl === false) { look = wRed(c) ? 'calm' : 'on'; dot = 'on'; }
+    }
+    var ht = w.tap === 'heat' ? heatNow(w) : null;
+    if (ht && devs.some(function (d) { return d.online !== false && d.state && d.state.on != null; })) look = dot = on ? 'on' : 'off';
+    var ic = st.icon ? wIcon(look === 'blocked' && w.icon === 'i:wifi' ? 'nowifi' : w.icon) : '';
+    var sty = '--wa:' + c.a.join(',') + ';--wb:' + c.b.join(',') + ';font-size:' + (st.text === 's' ? 12 : st.text === 'l' ? 17 : 14.5) + 'px' + (shp ? '' : ';border-radius:' + (st.round === 'sq' ? '6px' : st.round === 'full' ? '34px' : st.round === 'leaf' ? '44px 10px' : '24px'));
+    var h = '<div class="wdg ' + (w.size === 'm' && !preview && window.innerWidth <= 900 ? 's' : w.size) + ' is-' + look + (on ? ' on' : '') + (st.glow ? '' : ' flat') + (shp ? ' shp sh-' + shp : '') + (ht ? ' ht' : '') + (INFO[w.tap] ? ' info' : '') + '"' + (preview ? '' : ' data-wid="' + esc(w.id) + '" role="button" tabindex="0"') + ' style="' + sty + '">' +
+      (shp ? ART.outline(shp, wMix(c.b, look === 'on' || look === 'blocked' ? 0.85 : look === 'off' ? 0.34 : 0.22), 'rgba(' + c.a.join(',') + ',' + (look === 'off' ? 0.55 : 1) + ')', st.glow && look !== 'off' ? 'rgba(' + c.b.join(',') + ',.8)' : '').replace('<svg ', '<svg opacity="' + st.opacity + '" ') : '<u class="wface" style="opacity:' + st.opacity + '"></u>') +
+      (dot === 'lock' ? '<span class="wlock">' + ART.line('lock') + '</span>' : dot ? '<span class="wdot ' + dot + '"></span>' : '');
+    h += ht ? (ic ? '<div class="wi">' + ic + '</div>' : '') + '<div class="wheat">' + (st.label && w.size !== 's' ? '<div class="wn">' + esc(w.name) + '</div>' : '') + '<b>' + esc(ht.big) + '</b><i>' + esc(ht.small) + '</i></div>'
+      : INFO[w.tap] ? '<div class="wtop">' + (ic ? '<span class="wi">' + ic + '</span>' : '') + (st.label ? '<span class="wn">' + esc(w.name) + '</span>' : '') + '</div><div class="wbody">' + wInfoBody(w, st) + '</div>'
+      : (ic ? '<div class="wi">' + ic + '</div>' : '') + '<div class="wtxt">' + (st.label ? '<div class="wn">' + esc(w.name) + '</div>' : '') + (sub ? '<div class="ws">' + esc(sub) + '</div>' : '') + '</div>';
     if (w.size === 'l' && !shp && w.tap === 'devices' && devs.length) h += '<div class="wrows">' + devs.slice(0, 6).map(function (d) { return '<button class="wrow' + (isOn(d) ? ' on' : '') + '"' + (preview ? '' : ' data-wdev="' + esc(d.id) + '"') + '><span>' + esc(d.name) + '</span><i>' + (isOn(d) ? 'On' : 'Off') + '</i></button>'; }).join('') + '</div>';
     return h + '</div>';
   }
@@ -5818,7 +5839,7 @@
     h += '<div id="wPrev" class="widgets">' + widgetHtml(e, true) + '</div>';
     h += '<label class="block">Name<input id="wName" value="' + esc(e.name) + '" maxlength="30" placeholder="for example Lounge lights"></label>';
     h += '<div class="sub">Icon</div>' + artPick('data-w-icon="i:', /^i:/.test(e.icon) ? e.icon.slice(2) : '') +
-      how('wemoji', 'More icons', '<div class="icon-pick">' + W_ICONS.map(function (i) { return '<button data-w-icon="' + i + '" class="' + (e.icon === i ? 'sel' : '') + '">' + i + '</button>'; }).join('') + '</div>', !/^i:/.test(e.icon));
+      how('wemoji', 'More icons', '<div class="icon-pick">' + W_ICONS.map(function (i) { return '<button data-w-icon="' + i + '" class="' + (e.icon === i ? 'sel' : '') + '">' + wIcon(i) + '</button>'; }).join('') + '</div>', !/^i:/.test(e.icon));
     var sq = wShape(e), shapes = ART.shapes.filter(function (z) { return e.tap !== 'calendar' || !ART.drawn(z[0]); });
     h += '<div class="sub">Shape</div><div class="icon-pick shape-pick">' + shapes.map(function (z) { return '<button data-w-shape="' + z[0] + '" class="' + (wStyle(e).round === z[0] ? 'sel' : '') + '" aria-label="' + z[1] + '">' + (ART.outline(z[0], 'var(--brand)', '#fff') || '<i class="sp-' + z[0] + '"></i>') + '</button>'; }).join('') + '</div>';
     h += '<div class="sub">Size</div><div class="size-pick">' + W_SIZES.filter(function (z) { return !sq || !/[wt]/.test(z[0]); }).map(function (z) { return '<button data-w-size="' + z[0] + '" class="' + (e.size === z[0] ? 'sel' : '') + '">' + z[1] + '<div class="muted small">' + (sq && z[0] === 'l' ? 'big' : z[2]) + '</div></button>'; }).join('') + '</div>';
@@ -6786,7 +6807,7 @@
   window.HubUI = {
     camFull: openCamFull,
     $: $, put: put, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
-    talking: talking, act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, noticeCard: noticeCard, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
+    talking: talking, act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, menuFx: menuFx, menuHead: menuHead, noticeCard: noticeCard, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
     openLights: function () { openLights(); }, effectsHtml: effectsHtml, fxTile: fxTile, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,
     addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },
     mediaSettings: function (o) { MEDIA_SET = o; }, openSettings: openSettings,

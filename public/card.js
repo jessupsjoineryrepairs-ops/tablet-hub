@@ -9,8 +9,9 @@
   function idle() { return (state.devices[cur] || {}).kind === 'climate' ? 20000 : 10000; }
 
   var card = document.createElement('div');
-  card.className = 'ncard hidden';
+  card.className = 'ncard neon hidden'; card.innerHTML = U.menuFx() + '<div class="ncard-in"></div>'; // what moves behind it carries on while the words change
   document.body.appendChild(card);
+  var box = card.lastChild;
   var ids = [], cur = null, timer = null, dragging = false, pressed = false, from = null;
 
   function has(d, c) { return d.caps && d.caps.indexOf(c) >= 0; }
@@ -20,7 +21,7 @@
     var bar = card.querySelector('.ncard-bar i');
     if (bar) { bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = ''; }
   }
-  function hide() { clearTimeout(timer); card.className = 'ncard hidden'; card.innerHTML = ''; cur = null; from = null; }
+  function hide() { clearTimeout(timer); card.className = 'ncard neon hidden'; box.innerHTML = ''; cur = null; from = null; }
   document.addEventListener('pointerdown', function (e) { // opened from its widget: a tap anywhere else closes it again
     if (from && !e.target.closest('.ncard') && !e.target.closest('[data-wid="' + from + '"]')) hide();
   }, true);
@@ -35,7 +36,7 @@
   function dialHtml(o) { // o: { min, max, value, big, small }
     var f = o.max > o.min ? Math.max(0, Math.min(1, (o.value - o.min) / (o.max - o.min))) : 0;
     var a = START + SWEEP * f, k = polar(a);
-    return '<svg class="ndial" viewBox="0 0 240 240" data-min="' + o.min + '" data-max="' + o.max + '">' +
+    return '<svg class="ndial" viewBox="0 0 240 240" data-min="' + o.min + '" data-max="' + o.max + '"><defs><linearGradient id="ndialG" x1="0" y1="1" x2=".8" y2="0"><stop class="g1"/><stop offset="1" class="g2"/></linearGradient></defs>' +
       '<path class="trk" d="' + arc(START, START + SWEEP) + '"/>' +
       (f > 0 ? '<path class="val" d="' + arc(START, a) + '"/>' : '') +
       '<circle class="knob" cx="' + k[0].toFixed(1) + '" cy="' + k[1].toFixed(1) + '" r="13"/>' +
@@ -57,16 +58,19 @@
     var s = d.state || {}, h = '';
     if (ids.length > 1) h += '<div class="ncard-tabs">' + ids.map(function (i) { var x = state.devices[i]; return x ? '<button data-ncard-tab="' + esc(i) + '" class="' + (i === cur ? 'sel' : '') + '">' + esc(x.name) + '</button>' : ''; }).join('') + '</div>';
     var heat = d.kind === 'climate';
-    h += '<div class="ncard-head"><b>' + esc(d.name) + '</b>' + (heat ? (s.roomTemperature != null ? '<span>' + Math.round(s.roomTemperature * 10) / 10 + '° inside</span>' : '') : has(d, 'onoff') ? '<button class="ncard-pw ' + (s.on ? 'on' : '') + '" data-ncard-power="' + (s.on ? '0' : '1') + '">' + (s.on ? 'On' : 'Off') + '</button>' : '') + '<button class="ncard-x" data-ncard-x aria-label="Close">✕</button></div>';
+    card.classList.toggle('dim', (heat ? asked(d) : s).on === false);
+    var art = window.HubArt, ic = art.line(heat ? 'i:heatpump' : d.kind === 'tv' ? '📺' : d.kind === 'speaker' ? '🔊' : '💡');
+    h += U.menuHead(ic, d.name, heat && s.roomTemperature != null ? Math.round(s.roomTemperature * 10) / 10 + '° inside' : '', (!heat && has(d, 'onoff') ? '<button class="ncard-pw ' + (s.on ? 'on' : '') + '" data-ncard-power="' + (s.on ? '0' : '1') + '">' + (s.on ? 'On' : 'Off') + '</button>' : '') +
+      '<button class="ncard-x" data-ncard-x aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>');
     if (d.kind === 'climate') {
       s = asked(d);
       var modes = (d.info && d.info.modes) || {}, m = modes[s.mode] || {}, temps = m.temps || [], unit = '°' + (s.temperatureUnit || 'C'), off = s.on === false;
       var min = temps.length ? temps[0] : 16, max = temps.length ? temps[temps.length - 1] : 30, t = s.targetTemperature != null ? s.targetTemperature : min;
       if (m.temps && !temps.length) h += '<div class="ncard-note">There is no temperature to set for ' + esc(m.name || 'this mode') + '.</div>';
-      else h += '<div class="ncard-turn"><button data-ncard-step="-1" aria-label="Cooler">−</button><div class="ndial-wrap ' + (off ? 'off' : s.mode === 'heat' || s.mode === 'cool' ? s.mode : '') + '" data-dial="temp" data-temps="' + esc(JSON.stringify(temps)) + '">' + dialHtml({ min: min, max: max, value: t, big: off ? 'Off' : t + unit, small: off ? 'Set to ' + t + unit : (m.name || s.modeName || s.mode || '') }) + '</div><button data-ncard-step="1" aria-label="Warmer">+</button></div>';
+      else h += '<div class="ncard-turn"><button data-ncard-step="-1" aria-label="Cooler">−</button><div class="ndial-wrap' + (off ? ' off' : '') + '" data-dial="temp" data-temps="' + esc(JSON.stringify(temps)) + '">' + dialHtml({ min: min, max: max, value: t, big: off ? 'Off' : t + unit, small: off ? 'Set to ' + t + unit : (m.name || s.modeName || s.mode || '') }) + '</div><button data-ncard-step="1" aria-label="Warmer">+</button></div>';
       h += '<div class="lq-btns"><button data-ncard-on="1" class="' + (off ? '' : 'sel') + '">On</button><button data-ncard-on="0" class="' + (off ? 'sel' : '') + '">Off</button></div>' +
-        '<div class="ncard-chips">' + Object.keys(modes).map(function (k) { return '<button data-ncard-mode="' + esc(k) + '" class="' + (!off && s.mode === k ? 'sel' : '') + '">' + esc(modes[k].name || k) + '</button>'; }).join('') + '</div>';
-      if (m.fanLevels && m.fanLevels.length) h += '<div class="ncard-chips fan"><span>Fan</span>' + m.fanLevels.map(function (f) { return '<button data-ncard-fan="' + esc(f) + '" class="' + (s.fanLevel === f ? 'sel' : '') + '">' + esc(f.replace(/_/g, ' ')) + '</button>'; }).join('') + '</div>';
+        '<div class="ncard-lab">Mode</div><div class="ncard-chips even">' + Object.keys(modes).map(function (k) { return '<button data-ncard-mode="' + esc(k) + '" class="' + (!off && s.mode === k ? 'sel' : '') + '">' + esc(modes[k].name || k) + '</button>'; }).join('') + '</div>';
+      if (m.fanLevels && m.fanLevels.length) h += '<div class="ncard-lab">Fan speed</div><div class="ncard-chips even fan">' + m.fanLevels.map(function (f) { return '<button data-ncard-fan="' + esc(f) + '" class="' + (s.fanLevel === f ? 'sel' : '') + '">' + esc(f.replace(/_/g, ' ')) + '</button>'; }).join('') + '</div>';
     } else if (has(d, 'brightness')) {
       var b = s.on === false ? 0 : (s.brightness || 50);
       if (held && held.id === cur && held.kind === 'brightness' && Date.now() < held.until) b = held.value; // what you just set, not the lamp's in-between readings
@@ -80,7 +84,7 @@
       if (has(d, 'playpause')) h += '<div class="ncard-row"><button data-ncard-play="' + (s.playing ? 'pause' : 'play') + '">' + (s.playing ? 'Pause' : 'Play') + '</button>' + (has(d, 'next') ? '<button data-ncard-play="next">Next</button>' : '') + '</div>';
     }
     h += '<div class="ncard-bar"><i></i></div>';
-    card.innerHTML = h;
+    box.innerHTML = h;
   }
 
   // The heat pump answers through the internet: what was just asked for shows at once, and a few quick taps go as one.
@@ -106,11 +110,11 @@
     if (!ids.length) return;
     cur = ids[0]; from = wid; lastPoke = Date.now();
     if (set) want = { id: cur, set: set, until: Date.now() + 8000 };
-    card.className = 'ncard';
+    card.className = 'ncard neon';
     render(); poke();
   }
   // Follow the device while the card is up (it changes as the hub confirms), but never while a finger is on the dial.
-  setInterval(function () { if (cur && !dragging && !pressed && !card.classList.contains('hidden')) { var y = card.scrollTop; render(); card.scrollTop = y; var bar = card.querySelector('.ncard-bar i'); if (bar) bar.style.animationDelay = '-' + Math.min(idle(), Date.now() - lastPoke) + 'ms'; } }, 900);
+  setInterval(function () { if (cur && !dragging && !pressed && !card.classList.contains('hidden')) { var y = box.scrollTop; render(); box.scrollTop = y; var bar = card.querySelector('.ncard-bar i'); if (bar) bar.style.animationDelay = '-' + Math.min(idle(), Date.now() - lastPoke) + 'ms'; } }, 900);
   var lastPoke = Date.now();
   ['pointerdown', 'pointermove', 'touchstart', 'input', 'click'].forEach(function (ev) { card.addEventListener(ev, function () { lastPoke = Date.now(); poke(); }, { passive: true }); });
 

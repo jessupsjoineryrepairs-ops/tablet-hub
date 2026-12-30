@@ -318,6 +318,7 @@ It needs your own free Google "app" so the hub can sign in. One-time setup, abou
 
 ## Lights from the home screen
 
+Widgets and the menus they open take the colours of the day's theme: a green dot is on, a red dot is off (its colour dimmed), all red with a lock is blocked. A colour picked for one in Settings stays.
 Tap a widget with lights: a small pop-up beside it has a dimmer, On and Off (plugs and scenes switch straight away). Swipe in from the right
 edge for every light in the house, by room, each with a dimmer and a switch, and All lights at the top.
 
