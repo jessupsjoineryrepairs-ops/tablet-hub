@@ -106,6 +106,7 @@
     broom: 'M20 3.5l-8 8M9.5 9.5l5 5L10 20.5c-3 .5-5-.5-6.5-3ZM6.5 15.5l3 3',
     bin: 'M4.5 6.5h15M9 6.5V4h6v2.5M6.5 6.5l1 14h9l1-14M10 10.5v6M14 10.5v6',
     cart: 'M2.5 4h3l2.5 11h10l2.5-8H6.5M9 19.7v.01M17 19.7v.01',
+    timer: 'M12 21.5a8 8 0 1 0 0-16a8 8 0 0 0 0 16ZM12 9.5v4l2.5 1.5M9.8 2.5h4.4M12 2.5v3',
     clock: 'M12 21a9 9 0 1 0 0-18a9 9 0 0 0 0 18ZM12 7v5l3.5 2',
   };
   var AS = { '💡': 'bulb', '🛋️': 'sofa', '🛏️': 'bed', '🍳': 'pan', '🚿': 'shower', '🌳': 'tree', '🚗': 'car', '🏠': 'house', '🏡': 'house', '🔦': 'torch', '🕯️': 'candle', '✨': 'spark', '🌙': 'moon', '😴': 'moon', '☀️': 'sun', '🔆': 'sun', '🌅': 'dawn', '🎬': 'film', '📺': 'tv', '🖥️': 'tv', '🎵': 'note', '🔊': 'speaker', '🎮': 'pad', '🔌': 'plug', '🌀': 'fan', '❄️': 'snow', '🔥': 'flame', '🌡️': 'thermo', '🔒': 'lock', '🔓': 'unlock', '🚪': 'door', '📷': 'camera', '🔔': 'bell', '🎄': 'pine', '☕': 'cup', '🍽️': 'fork', '🧺': 'basket', '🛁': 'bath', '👶': 'child', '🐶': 'paw', '🐱': 'paw', '🌿': 'leaf', '💧': 'drop', '⚡': 'bolt', '⭐': 'star', '❤️': 'heart', '🌈': 'bow', '📚': 'book', '💻': 'laptop', '📱': 'phone', '🎧': 'ears', '🧹': 'broom', '🗑️': 'bin', '🛒': 'cart', '⏰': 'clock',

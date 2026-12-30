@@ -694,7 +694,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true });
     }
     if (p === '/health' && req.method === 'GET') return send(res, 200, { ok: true, version: VERSION, build: BUILD, uptime: Math.round(process.uptime()), boot: BOOT_CHECK });
-    const cm = req.method === 'GET' ? /^\/api\/chime\/([xp])(\d)\.wav$/.exec(p) : null;
+    const cm = req.method === 'GET' ? /^\/api\/chime\/(t)(\d)\.wav$/.exec(p) : null;
     if (cm) {
       let w = require('./core/chimes').wav(cm[1], Number(cm[2]));
       if (w && u.searchParams.get('v')) w = require('./core/chimes').softer(w, Math.max(0, Math.min(1, Number(u.searchParams.get('v')) || 0)));
@@ -704,7 +704,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/timers/sound-status' && req.method === 'GET') return send(res, 200, hubSound.status());
     if (p === '/api/timers/test-chime' && req.method === 'POST') { const c = hubSound.pick(); const ok = await hubSound.ring(c.kind, c.i); setTimeout(() => hubSound.stop(), 7000); return send(res, 200, Object.assign({ ok }, hubSound.status())); }
-    if (p === '/api/timers/ring' && req.method === 'POST') { const c = hubSound.pick(); const ok = await hubSound.ring(c.kind, c.i, loud('timer')); return send(res, 200, { ok }); }
+    if (p === '/api/timers/ring' && req.method === 'POST') { const c = hubSound.last(); const ok = await hubSound.ring(c.kind, c.i, loud('timer')); return send(res, 200, { ok }); }
     if (p === '/api/timers/silence' && req.method === 'POST') { hush(); broadcast('timerStop', {}); return send(res, 200, { ok: true }); }
     if (p === '/api/reminders/remove' && req.method === 'POST') { const b = await readBody(req); return send(res, 200, { ok: true, removed: reminders.remove({ id: String(b.id || 'none') }).length }); }
     if (p === '/api/build' && req.method === 'GET') return send(res, 200, { build: BUILD });

@@ -1,7 +1,8 @@
 'use strict';
-// Renders a timer chime (see public/chimes.js) to a 16-bit mono WAV, so the wall tablet's kiosk app can play it itself
-// with no touch on the page. Soft bells = a sine plus quieter bright overtones with a quick attack and long decay.
-const SHARED = require('../public/chimes');
+// Makes the doorbell and the ten timer chimes (tunes.js) into 16-bit mono WAVs, for the hub's own player, the kiosk app
+// and the screens. The doorbell is soft bells: a sine plus quieter bright overtones with a quick attack and long decay.
+const tunes = require('./tunes');
+const BELL = { n: [[76, 2], [72, 6], [76, 2], [72, 6], [76, 2], [72, 6], [76, 2], [72, 6]], beat: 0.3, handbell: 1 }; // ding dong for about ten seconds ([MIDI note, beats])
 const RATE = 22050;
 const cache = new Map();
 
@@ -21,19 +22,10 @@ function render(ch) {
       }
     }
   };
-  const jingle = (at) => {
-    const start = Math.floor(at * RATE), n = Math.floor(0.18 * RATE);
-    let prev = 0;
-    for (let i = 0; i < n && start + i < buf.length; i++) {
-      const x = Math.random() * 2 - 1, hp = x - prev; prev = x; // crude high-pass: bright and tinkly
-      buf[start + i] += hp * 0.3 * Math.pow(1 - i / n, 2) * 0.5;
-    }
-  };
   let at = 0;
   for (const [note, beats] of ch.n) {
     const hz = 440 * Math.pow(2, (note - 69) / 12), dur = beats * beat;
     bell(hz, at, Math.max(0.9, dur + (ch.handbell || ch.gong ? 1.8 : 0.9)), 0.5);
-    if (ch.jingle && beats <= 1.5) jingle(at);
     at += dur;
   }
   const last = ch.n[ch.n.length - 1];
@@ -41,6 +33,10 @@ function render(ch) {
   let peak = 0.001;
   for (let i = 0; i < buf.length; i++) peak = Math.max(peak, Math.abs(buf[i]));
   const gain = Math.min(0.92 / peak, 3);
+  return file(buf, gain);
+}
+
+function file(buf, gain) {
   const pcm = Buffer.alloc(44 + buf.length * 2);
   pcm.write('RIFF', 0); pcm.writeUInt32LE(36 + buf.length * 2, 4); pcm.write('WAVEfmt ', 8);
   pcm.writeUInt32LE(16, 16); pcm.writeUInt16LE(1, 20); pcm.writeUInt16LE(1, 22); pcm.writeUInt32LE(RATE, 24);
@@ -57,12 +53,13 @@ function softer(pcm, vol) {
   return out;
 }
 
-// kind 'x' (Christmas) or 'p' (plain), index 0-9; 'd' 0 is the doorbell
+// kind 't' is a finished timer's (index 0-9); 'd' 0 is the doorbell
 function wav(kind, i) {
-  const list = kind === 'd' ? SHARED.BELL : SHARED.list(kind === 'x'), ch = list[i];
-  if (!ch) return null;
   const k = kind + i;
-  if (!cache.has(k)) cache.set(k, render(ch));
+  if (!cache.has(k)) {
+    if (kind === 'd' ? i !== 0 : kind !== 't' || !tunes.NAMES[i]) return null;
+    cache.set(k, kind === 'd' ? render(BELL) : file(tunes.tune(i), 1));
+  }
   return cache.get(k);
 }
 
