@@ -179,7 +179,7 @@
   }, true);
   $('pinPad').addEventListener('click', function (e) {
     e.stopPropagation(); // don't let the backdrop close other windows
-    if (e.target.hasAttribute('data-pin-cancel') || e.target === $('pinPad')) return endPin(false);
+    if (e.target === $('pinPad')) return endPin(false); // a tap beside it is the way out: it has no ✕ (30 December 2026)
     var b = e.target.closest('[data-pin-key]');
     if (!b) return;
     var k = b.getAttribute('data-pin-key'), long = (state.security && state.security.digits) || 0;
@@ -2209,7 +2209,7 @@
     colourTick();
     if (lq.w) {
       var devs = widgetDevs(lq.w), n = devs.filter(isOn).length;
-      $('wPop').classList.toggle('dim', !n);
+      $('wPop').classList.toggle('all-off', !n); // (not "dim": that is the layer that darkens the whole screen at night, and it pulled the menu to the bottom of the screen)
       put($('wPopIn'), menuHead(ART.line(lq.w.icon) || ART.line('💡'), lq.w.name, devs.length > 1 ? n + ' of ' + devs.length + ' on' : n ? 'On' : 'Off') + lqDims(devs) + (devs.some(function (d) { return makeOf(d) !== makeOf(devs[0]); }) ? '<div class="lq-every">All together</div>' : '') + lqOnOff('@w', devs));
     }
     if (!$('lights').classList.contains('hidden')) {
@@ -2287,16 +2287,19 @@
     });
     document.addEventListener('pointerdown', function (e) { if (cw.id && !e.target.closest('#cPop')) { cw.away = Date.now(); colourClose(); } }, true); // a tap anywhere else closes only the wheel
   })();
-  function popClose() { colourClose(); lq.w = null; $('wPop').className = 'wpop hidden'; }
-  // Right beside the widget: above it, or below when there's no room.
+  function popClose() { colourClose(); lq.w = null; $('wPop').className = 'wpop neon hidden'; }
+  // A menu goes right above the widget it came from, as tall as what is in it. No room there: below it, or else beside it.
+  // Above, it hangs on to its bottom edge: when it gets longer or shorter it stays against the widget.
+  function menuPlace(p, node) {
+    var s = p.style, r = node.getBoundingClientRect(), high = window.innerHeight, wide = window.innerWidth; s.margin = '0'; s.right = 'auto'; s.bottom = 'auto'; s.left = s.top = '0px'; s.maxHeight = high - 16 + 'px';
+    var W = p.offsetWidth, H = p.offsetHeight, x = r.left + r.width / 2 - W / 2, above = r.top - 18, below = high - r.bottom - 18;
+    if (H <= above) { s.top = 'auto'; s.bottom = Math.round(high - r.top + 10) + 'px'; s.maxHeight = Math.floor(above) + 'px'; }
+    else if (H <= below) { s.top = Math.round(r.bottom + 10) + 'px'; s.maxHeight = Math.floor(below) + 'px'; }
+    else { s.top = Math.round(Math.max(8, Math.min(high - H - 8, r.bottom - H))) + 'px'; if (r.right + W + 18 < wide) x = r.right + 10; else if (r.left - W - 18 > 0) x = r.left - W - 10; }
+    s.left = Math.round(Math.max(8, Math.min(wide - W - 8, x))) + 'px';
+  }
   function popOpen(w, node) {
-    var p = $('wPop'), r = node.getBoundingClientRect();
-    lq.w = w; lq.held = false; p.className = 'wpop'; lqRender(); lqLook();
-    var W = p.offsetWidth, H = p.offsetHeight, top = r.top - H - 10;
-    if (top < 8) top = r.bottom + 10;
-    if (top + H > window.innerHeight - 8) { top = Math.max(8, window.innerHeight - H - 8); if (r.right + W + 18 < window.innerWidth) r = { left: r.right + 10 + W / 2, width: 0 }; else if (r.left - W - 18 > 0) r = { left: r.left - 10 - W / 2, width: 0 }; }
-    p.style.top = Math.round(top) + 'px'; p.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - W - 8, r.left + r.width / 2 - W / 2))) + 'px';
-    lqSoon();
+    lq.w = w; lq.held = false; $('wPop').className = 'wpop neon'; lqRender(); lqLook(); menuPlace($('wPop'), node); lqSoon();
   }
   function openLights() { popClose(); $('lights').className = 'menu lights'; $('lightsBody').scrollTop = 0; $('lightsBody').hubKey = null; lq.held = false; if (window.HubLive) HubLive.fresh(); lqRender(); lqLook(); lqSoon(); }
   function closeLights() { colourClose(); $('lights').className = 'menu lights hidden'; }
@@ -6779,7 +6782,7 @@
   window.HubUI = {
     camFull: openCamFull,
     $: $, put: put, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
-    talking: talking, act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, menuFx: menuFx, menuHead: menuHead, noticeCard: noticeCard, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
+    talking: talking, act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, menuFx: menuFx, menuHead: menuHead, menuPlace: menuPlace, noticeCard: noticeCard, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
     openLights: function () { openLights(); }, effectsHtml: effectsHtml, fxTile: fxTile, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,
     addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },
     mediaSettings: function (o) { MEDIA_SET = o; }, openSettings: openSettings,
