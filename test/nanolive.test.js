@@ -155,7 +155,7 @@ test('a Christmas effect of its own is taken out from under the painting, so it 
 });
 
 test('it says by itself that it plays something else, and that is looked at straight away', async () => {
-  let out = null; const web = http.createServer((q, r) => { assert.match(q.url, /\/t\/events\?id=4$/); r.writeHead(200, { 'Content-Type': 'text/event-stream' }); r.flushHeaders(); out = r; }); await new Promise((r) => web.listen(0, '127.0.0.1', r));
+  let out = null; const web = http.createServer((q, r) => { assert.match(q.url, /\/t\/events\?id=1,4$/); r.writeHead(200, { 'Content-Type': 'text/event-stream' }); r.flushHeaders(); out = r; }); await new Promise((r) => web.listen(0, '127.0.0.1', r));
   const dev = { ip: '127.0.0.1', port: web.address().port, config: { token: 't' }, state: { effect: 'Forest' } }, got = [], say = (v) => out.write('id: 4\ndata: {"events":[{"attr":1,"value":"' + v + '"}]}\n\n');
   try {
     A.listen(dev, (n) => got.push(n)); A.listen(dev, () => got.push('twice')); assert.ok(await until(() => out)); say('Forest'); say('*ExtControl*'); await sleep(40); say('Jingle Lights'); assert.ok(await until(() => got.length)); await sleep(30); assert.deepStrictEqual(got, ['Jingle Lights']);
@@ -188,4 +188,25 @@ test('switched on by a schedule with a Christmas effect of its own in its memory
     await A.action(st.dev, 'power', false); st.dev.state.on = false; st.dev.config.under = 'Jingle Lights'; st.effect = 'Jingle Lights'; st.log = [];
     await A.action(st.dev, 'effect', 'Forest'); assert.deepStrictEqual([st.log[0], st.log.includes('select Forest'), st.effect], ['state', true, 'Forest']);
   } finally { season.off = was; st.close(); }
+});
+
+// "My triangles are on, they say they are off in the Nanoleaf app" (30 December 2026).
+test('switched off outside the hub while it paints them: the painting stops and the panels go dark', async () => {
+  const st = await nano('127.0.0.95', {});
+  try {
+    await st.play('Hub Pacific'); assert.ok(await until(() => st.painted)); clearTimeout(st.dev._keepT); st.dev.config.shown.at = 0;
+    st.on = false; await A.refresh(st.dev); assert.strictEqual(S.playing(st.dev), null, 'no more colours to a Nanoleaf that is off');
+    assert.ok(await until(() => st.painted.every((c) => c.join() === '0,0,0')), 'the last thing it was sent is dark: ' + JSON.stringify(st.painted[0]));
+    const at = st.at; await sleep(300); assert.strictEqual(st.at, at, 'and nothing after it');
+  } finally { st.close(); }
+});
+
+test('it says by itself that it was switched off: the painting stops then and there', async () => {
+  let out = null; const web = http.createServer((q, r) => { r.writeHead(200, { 'Content-Type': 'text/event-stream' }); r.flushHeaders(); out = r; }); await new Promise((r) => web.listen(0, '127.0.0.1', r));
+  const dev = { id: 'nano-ears-off', name: 'T', ip: '127.0.0.1', port: web.address().port, config: { token: 't', shown: { name: 'Hub Pacific', live: true, at: 0 } }, state: { on: true, effect: 'Hub Pacific' }, _panels: { list: [{ id: 1 }, { id: 2 }], turn: 0 } }, got = [];
+  try {
+    S.start(dev, 'Hub Pacific', [{ id: 1, frames: [[[255, 0, 0], 10]] }, { id: 2, frames: [[[0, 0, 255], 10]] }]); A.listen(dev, (n) => got.push(n)); assert.ok(await until(() => out));
+    out.write('id: 1\ndata: {"events":[{"attr":2,"value":40}]}\n\n'); await sleep(30); assert.strictEqual(S.playing(dev), 'Hub Pacific', 'only the brightness: it goes on');
+    out.write('id: 1\ndata: {"events":[{"attr":1,"value":false}]}\n\n'); assert.ok(await until(() => got.length)); assert.deepStrictEqual([S.playing(dev), dev.state.on, got], [null, false, [null]]);
+  } finally { S.stop(dev); if (dev._ears) dev._ears.destroy(); web.close(); web.closeAllConnections(); }
 });

@@ -43,6 +43,11 @@ function start(dev, name, film, first, since) {
   };
   paint(again ? 1 : 3); tick += again ? 2 : 3; next();
 }
+// Every panel dark, once: what the panels show when the painting stops while it is switched off.
+function blank(dev, ids, first) {
+  if (!sock) { sock = dgram.createSocket('udp4'); sock.on('error', () => { try { sock.close(); } catch (e) { /* closed already */ } sock = null; }); if (sock.unref) sock.unref(); }
+  const list = ids.map((id) => [id, [0, 0, 0]]); sock.send((first ? packet1 : packet)(list, 1), first ? 60221 : PORT, dev.ip, () => {});
+}
 function stop(dev) { const x = running.get(dev.id); if (x) { clearTimeout(x.timer); running.delete(dev.id); } }
 const playing = (dev) => (running.get(dev.id) || {}).name || null;
 
@@ -51,4 +56,4 @@ const at = (dev, later) => { const x = running.get(dev.id); return x ? Math.roun
 
 const round = (dev) => (running.get(dev.id) || {}).round || Infinity; // how long one round of it takes, in ms (Infinity: its panels don't all come round together)
 
-module.exports = { PORT, packet, packet1, start, stop, playing, at, round, _t0: (dev) => (running.get(dev.id) || {}).t0 };
+module.exports = { PORT, packet, packet1, start, stop, blank, playing, at, round, _t0: (dev) => (running.get(dev.id) || {}).t0 };

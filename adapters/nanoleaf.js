@@ -135,6 +135,13 @@ async function drop(dev) {
     console.log('[nanoleaf] ' + dev.name + ': ' + n + ' taken off it, as asked');
   }
 }
+// Switched off in the Nanoleaf app, by its own schedule or on the panels while the hub was painting them (30 December 2026: "my triangles are on, they say
+// they are off in the Nanoleaf app"). The colours the hub sent after that can light the panels while it says it's off, and the last ones stay. So the painting
+// stops at once, and the panels are sent dark.
+function dark(dev) {
+  const p = dev._panels; if (p && p.list.length) stream.blank(dev, p.list.map((x) => x.id), first(dev));
+  stream.stop(dev); console.log('[nanoleaf] ' + dev.name + ' was switched off outside the hub: the painting stopped and the panels were sent dark');
+}
 // Woken from off: with a Christmas effect of its own still in its memory, a plain colour first, so that effect doesn't show for a moment.
 async function wake(dev, film) { if (!(dev.state && dev.state.on) && below(dev)) { await clear(dev, film || []); return dev.config.under === 'plain'; } return false; }
 // Painted by the hub from now on. False when it won't have that. gone(): something else was asked for meanwhile.
@@ -376,6 +383,7 @@ module.exports = {
       const sel0 = info.effects && info.effects.select, shown = dev.config.shown;
       if (sel0 && !/^\*/.test(sel0)) dev.config.under = sel0; else if (sel0 === '*Solid*') dev.config.under = 'plain';
       await drop(dev);
+      if (!dev.state.on && stream.playing(dev) && !(shown && young(shown))) dark(dev); // switched off outside the hub while it was painting
       if (dev._handing) { /* the Nanoleaf is taking over what the hub paints */ } else if (shown && shown.as !== sel0 && !young(shown)) { dev.config.shown = null; stream.stop(dev); } // something else was picked, here or in the Nanoleaf app
       else if (shown && shown.live) { // carry on after a restart; nothing to paint while it's off
         if (!dev.state.on && !young(shown)) stream.stop(dev);
@@ -407,9 +415,13 @@ module.exports = {
   // It tells by itself when it starts to play something else, so nobody has to wait for the next time it's asked. changed(): look at it now.
   listen(dev, changed) {
     if (dev._ears || !dev.config.token || dev.online === false || Date.now() - (dev._earsAt || 0) < 30000) return; dev._earsAt = Date.now();
-    const req = dev._ears = require('http').get(url(dev, '/events?id=4'), { agent: false }, (res) => {
+    const req = dev._ears = require('http').get(url(dev, '/events?id=1,4'), { agent: false }, (res) => {
       if (res.statusCode !== 200 || !/event-stream/.test(res.headers['content-type'] || '')) return req.destroy();
-      res.setEncoding('utf8'); res.on('data', (t) => { if (dev._handing) return; const m = /"value"\s*:\s*"([^"]*)"/.exec(t); if (m && !/^\*/.test(m[1]) && m[1] !== (dev.state || {}).effect) changed(m[1]); }); res.on('end', () => req.destroy()); res.on('error', () => {});
+      res.setEncoding('utf8'); res.on('data', (t) => {
+        // Switched off while the hub paints it: no waiting for the next look (id 1 is its state, attr 1 whether it's on).
+        if (/(^|\n)id:\s*1\b/.test(t) && /"attr"\s*:\s*1\s*,\s*"value"\s*:\s*false/.test(t) && stream.playing(dev)) { dev.state = Object.assign({}, dev.state, { on: false }); if (!(dev.config.shown && young(dev.config.shown))) dark(dev); changed(null); return; }
+        if (dev._handing) return; const m = /"value"\s*:\s*"([^"]*)"/.exec(t); if (m && !/^\*/.test(m[1]) && m[1] !== (dev.state || {}).effect) changed(m[1]);
+      }); res.on('end', () => req.destroy()); res.on('error', () => {});
     });
     req.on('socket', (s) => { s.setKeepAlive(true, 60000); s.unref(); }); req.on('error', () => {}); req.on('close', () => { if (dev._ears === req) dev._ears = null; });
   },
