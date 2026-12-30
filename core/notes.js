@@ -2,11 +2,12 @@
 // The family message board: short notes anyone can leave on the wall ("Gone to netball, back at 5").
 // Saved in data/store.json under "notes", newest first, at most 12; each can be ticked off (removed).
 // A note can have a place and a size of its own on the home screen, as a share of it (public/notes.js; without them it finds its own), and a
-// look: 'note', 'red' or 'pink' (a heart). Without a look the screen goes by the words.
+// look: 'note' or a shape (public/noteshapes.js). Without a look the screen goes by the words.
 
 const EventEmitter = require('events');
 
-const TEXT = 600, LOOKS = ['note', 'red', 'pink'];
+const { of: lookOf } = require('../public/noteshapes');
+const TEXT = 600;
 const COLOURS = ['yellow', 'pink', 'blue', 'green'];
 
 class Notes extends EventEmitter {
@@ -18,7 +19,7 @@ class Notes extends EventEmitter {
     const from = String((body && body.from) || '').replace(/\s+/g, ' ').trim().slice(0, 30);
     const db = this.store.load();
     const n = { id: Math.random().toString(36).slice(2, 10), text, from, colour: COLOURS.includes(body && body.colour) ? body.colour : COLOURS[this.list().length % COLOURS.length], at: (now || new Date()).getTime() };
-    if (LOOKS.includes(body && body.look)) n.look = body.look;
+    if (lookOf(body && body.look)) n.look = lookOf(body.look);
     db.notes = [n].concat(this.list()).slice(0, 12);
     this.store.save();
     this.emit('change', db.notes);
@@ -33,7 +34,7 @@ class Notes extends EventEmitter {
       const n = find(b.id); if (!n) throw new Error('That note is gone');
       if (b.text != null) { const text = String(b.text).replace(/\s+/g, ' ').trim().slice(0, TEXT); if (!text) throw new Error('Write something first'); n.text = text; }
       if (b.from != null) n.from = String(b.from).replace(/\s+/g, ' ').trim().slice(0, 30);
-      if (LOOKS.includes(b.look)) n.look = b.look; else if (b.look === '') delete n.look;
+      if (lookOf(b.look)) n.look = lookOf(b.look); else if (b.look === '') delete n.look;
       if (b.size === null) delete n.size;
     }
     for (const p of Array.isArray(b.places) ? b.places.slice(0, 12) : []) {

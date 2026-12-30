@@ -1696,7 +1696,7 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
   .has-hero .hdial .dial-fit .dial-btns .btn { width: 6em; height: 4.8em; margin: 0; font-size: 1em; border-radius: 2.4em; } .has-hero .hdial .dial-fit .dial-btns .btn::first-letter { font-size: 2.8em; }
 }
 
-/* Family message board (notes.js): dark with a lit edge like the widgets, or a heart. They lie on a layer over the home screen that lets every touch through but their own. */
+/* Family message board (notes.js): dark with a lit edge like the widgets, or one of the shapes in noteshapes.js. They lie on a layer over the home screen that lets every touch through but their own. */
 .notes-board { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; align-items: flex-start; max-width: 760px; }
 .note-layer { z-index: 7; }
 .note-layer .note, .notes-board .note { position: relative; box-sizing: border-box; color: #fff; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: pointer; }
@@ -1706,16 +1706,17 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .nface::after { content: ''; position: absolute; left: 1.8px; right: 1.8px; top: 1.8px; bottom: 1.8px; border-radius: 24.5px; background: radial-gradient(80% 90% at 0 100%, rgba(109,94,240,.6), rgba(109,94,240,0)), radial-gradient(80% 90% at 100% 0, rgba(139,124,255,.36), rgba(139,124,255,0)), #0a0b14; }
 .note-t { position: absolute; left: 0; top: 0; right: 0; bottom: 0; pointer-events: none; }
 .note-l { position: absolute; left: 0; right: 0; text-align: center; white-space: nowrap; font-weight: 600; text-shadow: 0 1px 5px rgba(0,0,0,.45); } .note-by { opacity: .75; }
-.note.heart { pointer-events: none; } .nh { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 8px 14px rgba(0,0,0,.45)); }
-.nh path { pointer-events: none; } .nh .nh-in { pointer-events: fill; } .nh-line { fill: none; stroke-width: 1.9px; vector-effect: non-scaling-stroke; } .nh .nh-edge { fill: none; stroke: transparent; stroke-width: 44px; vector-effect: non-scaling-stroke; pointer-events: stroke; }
+.note.shape { pointer-events: none; } .nh { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 8px 14px rgba(0,0,0,.45)); }
+.nh path { pointer-events: none; } .nh .nh-in { pointer-events: fill; } .nh-line { fill: none; stroke-linejoin: round; stroke-width: 1.9px; vector-effect: non-scaling-stroke; } .nh .nh-edge { fill: none; stroke: transparent; stroke-width: 44px; vector-effect: non-scaling-stroke; pointer-events: stroke; }
 .note-x { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; font: inherit; font-size: 26px; line-height: 44px; color: rgba(255,255,255,.75); pointer-events: auto; }
-.note.heart .note-x { top: -10px; right: auto; left: 50%; margin-left: -22px; } .note.heart .note-x::before { content: ''; position: absolute; left: 6px; top: 6px; width: 32px; height: 32px; border-radius: 50%; background: rgba(20,4,12,.72); z-index: -1; } .note.heart .note-x { isolation: isolate; color: #fff; }
-.note-grip { position: absolute; right: 9px; bottom: 9px; width: 18px; height: 18px; fill: none; stroke: rgba(255,255,255,.6); stroke-width: 2; stroke-linecap: round; pointer-events: none; } .note.heart .note-grip { right: 25%; bottom: 23%; }
+.note.shape .note-x { right: auto; margin: -22px 0 0 -22px; isolation: isolate; color: #fff; } .note.shape .note-x::before { content: ''; position: absolute; left: 6px; top: 6px; width: 32px; height: 32px; border-radius: 50%; background: rgba(10,8,20,.74); z-index: -1; }
+.note-grip { position: absolute; right: 9px; bottom: 9px; width: 18px; height: 18px; fill: none; stroke: rgba(255,255,255,.6); stroke-width: 2; stroke-linecap: round; pointer-events: none; } .note.shape .note-grip { right: auto; bottom: auto; margin: -24px 0 0 -24px; }
 .note.pull .nh-line, .note.held .nh-line { stroke: #fff; stroke-width: 4px; } .note.plain.pull, .note.plain.held { outline: 2.5px solid #fff; } .note.drag { opacity: .94; }
 .notes-board .note { flex: none; touch-action: auto; } .notes-board .note-grip { display: none; }
 body.phone .note-layer { display: none; }
-.note-looks { display: flex; gap: 10px; } .note-looks button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 6px; border: 1.5px solid var(--line); border-radius: 16px; background: none; color: inherit; font: inherit; font-size: 16px; font-weight: 600; } .note-looks button.sel { border-color: #8b7cff; background: rgba(139,124,255,.22); }
-.note-looks i { display: block; width: 42px; height: 34px; } .note-looks .nl-note { border-radius: 9px; border: 1.5px solid #b9b0ff; box-sizing: border-box; background: #14122e; } .note-looks svg { display: block; height: 100%; margin: 0 auto; } .nl-red path { fill: #e0203f; } .nl-pink path { fill: #f0459a; }
+.note-looks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; } .note-looks button { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 2px 8px; border: 1.5px solid var(--line); border-radius: 16px; background: none; color: inherit; font: inherit; font-size: 14px; font-weight: 600; } .note-looks button.sel { border-color: #8b7cff; background: rgba(139,124,255,.22); }
+.note-looks svg { display: block; width: 44px; height: 36px; overflow: visible; } .note-looks path { stroke-width: 1.5px; stroke-linejoin: round; vector-effect: non-scaling-stroke; } .note-looks i { width: 44px; height: 32px; margin: 2px 0; border-radius: 9px; border: 1.5px solid #b9b0ff; box-sizing: border-box; background: #14122e; }
+#noteDlg .card { max-height: 96vh; overflow-y: auto; box-sizing: border-box; }
 .note-add { align-self: center; border: 1px dashed rgba(255,255,255,.5); background: rgba(255,255,255,.08); color: #fff; border-radius: 16px; padding: 12px 16px; font-size: 16px; }
 #noteDlg textarea, #noteDlg input { width: 100%; box-sizing: border-box; font-size: 17px; }
 

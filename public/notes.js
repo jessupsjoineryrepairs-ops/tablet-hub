@@ -1,5 +1,5 @@
 /* The family's notes on the home screen (kept by core/notes.js): a note is as big as its words need, a finger moves it, its edge makes it
-   bigger or smaller, and the words always fit inside, centred. A love note turns into a red heart; that is worked out here, from the words
+   bigger or smaller, and the words always fit inside, centred. A love note turns into a heart; that is worked out here, from the words
    alone. The first half is plain sums (tested in test/notes.test.js), the second half draws them and follows the finger. */
 (function (root) {
   'use strict';
@@ -22,27 +22,13 @@
   }
 
   // ---------- Fitting the words ----------
-  // The heart, in a box from 1,-1 to 99,96: two half circles on top, two curves down to the point.
-  var HEART = 'M50 94C20 70 3 52 3 30A24 24 0 0 1 50 20A24 24 0 0 1 97 30C97 52 80 70 50 94Z', HB = { x: 1, y: -1, w: 98, h: 97 };
-  // How far the heart reaches to each side of its middle, at every hundredth of its height (0 above the dip, where the middle is open).
-  var REACH = (function () {
-    var out = [], i, y, r = 24.03;
-    for (i = 0; i <= 100; i++) {
-      y = HB.y + HB.h * i / 100;
-      if (y < 21 || y > 94) { out.push(0); continue; }
-      if (y <= 30) { out.push((50 - (26.5 - Math.sqrt(Math.max(0, r * r - (y - 25) * (y - 25))))) / HB.w); continue; }
-      var a = 0, b = 1, t, k; // along the curve from the point (0) up to the side (1): y falls all the way
-      for (k = 0; k < 24; k++) { t = (a + b) / 2; if (94 * (1 - t) * (1 - t) * (1 - t) + 210 * t * (1 - t) * (1 - t) + 156 * t * t * (1 - t) + 30 * t * t * t > y) a = t; else b = t; }
-      t = (a + b) / 2; out.push((50 - (50 * (1 - t) * (1 - t) * (1 - t) + 60 * t * (1 - t) * (1 - t) + 9 * t * t * (1 - t) + 3 * t * t * t)) / HB.w);
-    }
-    return out;
-  })();
+  var SH = typeof module !== 'undefined' && module.exports ? require('./noteshapes') : root.HubNoteShapes; // the plain note is 'note', the others are in there
   // The room for a line between y = a and y = b in a W by H note: its width, the same to both sides of the middle.
   function room(kind, W, H, a, b) {
-    if (kind === 'heart') {
-      var m = 1, i, from = Math.floor(a / H * 100), to = Math.ceil(b / H * 100);
+    if (kind !== 'note') {
+      var m = 1, reach = SH.all[kind].reach, i, from = Math.floor(a / H * 100), to = Math.ceil(b / H * 100);
       if (from < 0 || to > 100) return 0;
-      for (i = from; i <= to; i++) m = Math.min(m, REACH[i]);
+      for (i = from; i <= to; i++) m = Math.min(m, reach[i]);
       return Math.max(0, 2 * m * W - 2 * Math.max(8, W * 0.045));
     }
     var pad = Math.max(12, Math.min(34, Math.min(W, H) * 0.08));
@@ -64,7 +50,7 @@
   // The biggest letters that let the words in: { f, lines: [[from, to]], top, by }. by: the small line under them ("Mum · 5 min ago"), width at size 1.
   function tryAt(widths, space, by, kind, W, H, f) {
     var bf = by ? Math.max(12, Math.min(19, f * 0.5)) : 0, bh = by ? bf * 1.5 : 0, lh = f * LINE, max = Math.min(widths.length, Math.floor((H - bh) / lh)), n, c, k;
-    var mids = kind === 'heart' ? [0.47, 0.44, 0.5, 0.41, 0.53] : [0.5];
+    var mids = kind === 'note' ? [0.5] : [0, 0.03, -0.03, 0.06, -0.06, 0.09, -0.09].map(function (v) { return SH.all[kind].mid + v; });
     for (n = 1; n <= max; n++) for (c = 0; c < mids.length; c++) {
       var top = H * mids[c] - (n * lh + bh) / 2, wide = [];
       if (by && by * bf > room(kind, W, H, top + n * lh, top + n * lh + bh)) continue;
@@ -83,9 +69,10 @@
   }
   // The smallest note that shows its words in letters of size f; the whole board when it takes more than that.
   function size(m, kind, board, f) {
-    for (var w = kind === 'heart' ? 210 : 230; ; w *= 1.05) {
-      var h = kind === 'heart' ? w * HB.h / HB.w : Math.max(130, w / 1.55), full = false;
-      if (kind === 'heart') { if (w >= board.w || h >= board.h) { full = true; w = Math.min(board.w, board.h * HB.w / HB.h); h = w * HB.h / HB.w; } }
+    var q = kind === 'note' ? 0 : SH.all[kind].ratio;
+    for (var w = q ? 210 : 230; ; w *= 1.05) {
+      var h = q ? w / q : Math.max(130, w / 1.55), full = false;
+      if (q) { if (w >= board.w || h >= board.h) { full = true; w = Math.min(board.w, board.h * q); h = w / q; } }
       else { full = w >= board.w; w = Math.min(w, board.w); h = Math.min(h, board.h); }
       if (full || tryAt(m.widths, m.space, m.by, kind, w, h, f)) return { w: w, h: h, full: full };
     }
@@ -102,7 +89,7 @@
     }
     return best;
   }
-  var sums = { isLove: isLove, fit: fit, size: size, spot: spot, room: room, HEART_SHAPE: HB.w / HB.h };
+  var sums = { isLove: isLove, fit: fit, size: size, spot: spot, room: room };
   if (typeof module !== 'undefined' && module.exports) { module.exports = sums; return; }
 
   // ---------- On the screen ----------
@@ -121,8 +108,7 @@
   }
   function byline(n) { return (n.from ? n.from + ' · ' : '') + U.ago(n.at); }
   function measure(n) { var ws = words(n.text); return { words: ws, widths: ws.map(wide), space: wide('n n') - 2 * wide('n'), by: wide(byline(n)), said: byline(n) }; }
-  function look(n) { return n.look || (isLove(n.text) ? 'red' : 'note'); }
-  function kindOf(n) { return look(n) === 'note' ? 'note' : 'heart'; }
+  function kindOf(n) { return SH.of(n.look) || (isLove(n.text) ? 'heart' : 'note'); }
   function board() { return { w: layer.clientWidth, h: layer.clientHeight }; }
   function shown() { return (S.notes || []).slice(0, 6); }
   var LEAST = 15; // smaller letters than this can't be read from across the room
@@ -133,7 +119,7 @@
     if (!n.size) return size(m, kind, b, f);
     var w = Math.min(b.w, Math.max(100, n.size.w / 100 * b.w)), h = Math.min(b.h, Math.max(76, n.size.h / 100 * b.h)), i;
     for (i = 0; i < 60; i++) {
-      if (kind === 'heart') { w = Math.min(w, h * HB.w / HB.h); h = w * HB.h / HB.w; }
+      if (kind !== 'note') { w = Math.min(w, h * SH.all[kind].ratio); h = w / SH.all[kind].ratio; }
       if (fit(m, kind, w, h, LEAST)) break;
       w = Math.min(b.w, w * 1.06); h = Math.min(b.h, h * 1.06);
     }
@@ -144,15 +130,15 @@
     return r.lines.map(function (l, i) { return '<div class="note-l" style="top:' + (r.top + i * r.lh).toFixed(1) + 'px;font-size:' + r.f.toFixed(1) + 'px;line-height:' + r.lh.toFixed(1) + 'px">' + esc(m.words.slice(l[0], l[1]).join(' ')) + '</div>'; }).join('') +
       '<div class="note-l note-by" style="top:' + (r.top + r.lines.length * r.lh).toFixed(1) + 'px;font-size:' + r.bf.toFixed(1) + 'px;line-height:' + r.bh.toFixed(1) + 'px">' + esc(m.said) + '</div>';
   }
-  function heartHtml(n) {
-    var id = 'nh' + esc(n.id), c = look(n) === 'pink' ? ['#ffb3d9', '#f0459a', '#a3165f'] : ['#ff6f86', '#e0203f', '#860c26'];
-    return '<svg class="nh" viewBox="' + [HB.x, HB.y, HB.w, HB.h].join(' ') + '" aria-hidden="true"><defs><radialGradient id="' + id + '" cx=".3" cy=".2" r=".95"><stop offset="0" stop-color="' + c[0] + '"/><stop offset=".42" stop-color="' + c[1] + '"/><stop offset="1" stop-color="' + c[2] + '"/></radialGradient></defs>' +
-      '<path class="nh-in" d="' + HEART + '" fill="url(#' + id + ')"/><path class="nh-line" d="' + HEART + '" stroke="' + c[0] + '"/><path class="nh-edge" d="' + HEART + '"/></svg>';
+  function shapeHtml(id, o) {
+    var c = o.colours;
+    return '<svg class="nh" viewBox="' + o.box + '" aria-hidden="true"><defs><radialGradient id="nh' + esc(id) + '" cx=".3" cy=".2" r=".95"><stop offset="0" stop-color="' + c[0] + '" stop-opacity=".45"/><stop offset=".42" stop-color="' + c[1] + '" stop-opacity="0"/><stop offset="1" stop-color="' + c[2] + '"/></radialGradient></defs>' +
+      '<path class="nh-in" d="' + o.d + '" fill="' + c[1] + '"/><path d="' + o.d + '" fill="url(#nh' + esc(id) + ')"/><path class="nh-line" d="' + o.d + '" stroke="' + c[0] + '"/><path class="nh-edge" d="' + o.d + '"/></svg>';
   }
   function noteHtml(n, m, r, s) {
-    var kind = kindOf(n);
-    return '<div class="note ' + (kind === 'heart' ? 'heart l-' + look(n) : 'plain') + '" data-note="' + esc(n.id) + '" role="group" aria-label="' + esc(n.text) + '" style="width:' + s.w.toFixed(1) + 'px;height:' + s.h.toFixed(1) + 'px">' + (kind === 'heart' ? heartHtml(n) : '<u class="nface"></u>') +
-      '<div class="note-t">' + linesHtml(m, r) + '</div><svg class="note-grip" viewBox="0 0 20 20" aria-hidden="true"><path d="M18 6L6 18M18 12L12 18"/></svg><button class="note-x" data-note-x="' + esc(n.id) + '" aria-label="Take it down">×</button></div>';
+    var o = SH.all[kindOf(n)], at = function (p) { return o ? ' style="left:' + (p[0] * 100).toFixed(1) + '%;top:' + (p[1] * 100).toFixed(1) + '%"' : ''; };
+    return '<div class="note ' + (o ? 'shape s-' + o.id : 'plain') + '" data-note="' + esc(n.id) + '" role="group" aria-label="' + esc(n.text) + '" style="width:' + s.w.toFixed(1) + 'px;height:' + s.h.toFixed(1) + 'px">' + (o ? shapeHtml(n.id, o) : '<u class="nface"></u>') +
+      '<div class="note-t">' + linesHtml(m, r) + '</div><svg class="note-grip"' + at(o && o.pull) + ' viewBox="0 0 20 20" aria-hidden="true"><path d="M18 6L6 18M18 12L12 18"/></svg><button class="note-x"' + at(o && o.x) + ' data-note-x="' + esc(n.id) + '" aria-label="Take it down">×</button></div>';
   }
   function put(el, x, y, s) { el.style.left = x.toFixed(1) + 'px'; el.style.top = y.toFixed(1) + 'px'; el.style.width = s.w.toFixed(1) + 'px'; el.style.height = s.h.toFixed(1) + 'px'; }
   // What notes that find their own place keep clear of.
@@ -169,7 +155,7 @@
     if (!U.wFree()) { // a narrow screen: in a row, each as big as it needs
       if (layer.firstChild) layer.innerHTML = ''; key = '';
       var b1 = { w: Math.min(300, window.innerWidth - 40), h: 300 };
-      return void U.put(row, list.map(function (n) { var m = measure(n), kind = kindOf(n), s = size(m, kind, b1, 21), r = fit(m, kind, s.w, s.h, 13); while (!r && s.h < 900) { s.h *= 1.1; if (kind === 'heart') s.w *= 1.1; r = fit(m, kind, s.w, s.h, 13); } return noteHtml(n, m, r, s); }).join('') + add);
+      return void U.put(row, list.map(function (n) { var m = measure(n), kind = kindOf(n), s = size(m, kind, b1, 21), r = fit(m, kind, s.w, s.h, 13); while (!r && s.h < 900) { s.h *= 1.1; if (kind !== 'note') s.w *= 1.1; r = fit(m, kind, s.w, s.h, 13); } return noteHtml(n, m, r, s); }).join('') + add);
     }
     U.put(row, add);
     var b = board(); if (!b.w || S.page !== 'home') return;
@@ -208,7 +194,7 @@
     U.api('POST', '/api/notes/change', { places: places }).then(got, oops);
   }
 
-  // Which edges a finger is on: within about a finger's width of the outline. The heart has its own (drawn, unseen) edge.
+  // Which edges a finger is on: within about a finger's width of the outline. A shape has its own (drawn, unseen) edge.
   function edges(el, x, y) {
     var r = el.getBoundingClientRect(), e = Math.min(30, r.width / 5, r.height / 4);
     return { l: x < r.left + e, r: x > r.right - e, t: y < r.top + e, b: y > r.bottom - e };
@@ -217,8 +203,8 @@
     if (hold || ev.button > 0 || ev.isPrimary === false) return;
     var el = ev.target.closest('.note'); if (!el || ev.target.closest('.note-x')) return;
     var id = el.getAttribute('data-note'), n = shown().filter(function (x) { return x.id === id; })[0], p = last[id]; if (!n || !p) return;
-    var heart = kindOf(n) === 'heart', e = edges(el, ev.clientX, ev.clientY), pull = heart ? !!ev.target.closest('.nh-edge, .note-grip') : e.l || e.r || e.t || e.b, m = measure(n), f0 = fit(m, kindOf(n), p.w, p.h);
-    hold = { id: id, pid: ev.pointerId, el: el, n: n, m: m, heart: heart, e: e, pull: pull, x: ev.clientX, y: ev.clientY, p: { x: p.x, y: p.y, w: p.w, h: p.h, f: p.f }, b: board(), box: layer.getBoundingClientRect(), least: Math.min(LEAST, f0 ? f0.f * 0.99 : LEAST) };
+    var kind = kindOf(n), shaped = kind !== 'note', e = edges(el, ev.clientX, ev.clientY), pull = shaped ? !!ev.target.closest('.nh-edge, .note-grip') : e.l || e.r || e.t || e.b, m = measure(n), f0 = fit(m, kind, p.w, p.h);
+    hold = { id: id, pid: ev.pointerId, el: el, n: n, m: m, kind: kind, shaped: shaped, e: e, pull: pull, x: ev.clientX, y: ev.clientY, p: { x: p.x, y: p.y, w: p.w, h: p.h, f: p.f }, b: board(), box: layer.getBoundingClientRect(), least: Math.min(LEAST, f0 ? f0.f * 0.99 : LEAST) };
     el.classList.add(pull ? 'pull' : 'held');
     try { el.setPointerCapture(ev.pointerId); } catch (x) {}
   }
@@ -229,7 +215,7 @@
     if (!h.went) { h.went = true; h.el.classList.add('drag'); layer.appendChild(h.el); try { h.el.setPointerCapture(h.pid); } catch (x) {} }
     ev.preventDefault();
     if (!h.pull) q = { x: p.x + dx, y: p.y + dy, w: p.w, h: p.h };
-    else if (h.heart) { // keeps its shape: it grows away from the side across from the finger
+    else if (h.shaped) { // keeps its shape: it grows away from the side across from the finger
       var fx = h.x - h.box.left, fy = h.y - h.box.top, ox = 2 * p.x + p.w - fx, oy = 2 * p.y + p.h - fy, vx = fx - ox, vy = fy - oy;
       var k = Math.max(0.05, ((ev.clientX - h.box.left - ox) * vx + (ev.clientY - h.box.top - oy) * vy) / Math.max(1, vx * vx + vy * vy));
       k = Math.min(Math.max(k, 100 / p.w), b.w / p.w, b.h / p.h);
@@ -238,7 +224,7 @@
       var L = h.e.l ? Math.max(0, Math.min(p.x + p.w - 110, p.x + dx)) : p.x, R = h.e.r ? Math.min(b.w, Math.max(p.x + 110, p.x + p.w + dx)) : p.x + p.w, T = h.e.t ? Math.max(0, Math.min(p.y + p.h - 80, p.y + dy)) : p.y, B = h.e.b ? Math.min(b.h, Math.max(p.y + 80, p.y + p.h + dy)) : p.y + p.h;
       q = { x: L, y: T, w: R - L, h: B - T };
     }
-    if (h.pull) { var r = fit(h.m, h.heart ? 'heart' : 'note', q.w, q.h, h.least); if (!r) return; h.el.querySelector('.note-t').innerHTML = linesHtml(h.m, r); h.sized = true; } // no smaller than its words can be read
+    if (h.pull) { var r = fit(h.m, h.kind, q.w, q.h, h.least); if (!r) return; h.el.querySelector('.note-t').innerHTML = linesHtml(h.m, r); h.sized = true; } // no smaller than its words can be read
     q.x = Math.max(0, Math.min(b.w - q.w, q.x)); q.y = Math.max(0, Math.min(b.h - q.h, q.y));
     put(h.el, q.x, q.y, q); q.f = p.f; last[h.id] = q;
   }
@@ -254,19 +240,19 @@
   layer.addEventListener('touchstart', function (e) { e.stopPropagation(); }, { passive: true }); // the page, the menus and the apps must not swipe along
   layer.addEventListener('touchmove', function (e) { if (hold) e.preventDefault(); }, { passive: false }); layer.addEventListener('contextmenu', function (e) { e.preventDefault(); });
 
-  // Write a note, or change one: the words, who it's from and how it looks. The look follows the words until one is picked.
+  // Write a note, or change one: the words, who it's from and its shape: a love note is a heart by itself, until one is picked.
   function write(n) {
     var old = $('noteDlg'); if (old) old.remove();
-    var d = document.createElement('div'), pick = n && n.look || '', refit = false; d.id = 'noteDlg'; d.className = 'rv-menu';
+    var d = document.createElement('div'), pick = n && SH.of(n.look) || '', refit = false; d.id = 'noteDlg'; d.className = 'rv-menu';
     d.innerHTML = '<div class="card"><h3>' + (n ? 'Change the note' : 'Leave a note') + '</h3><textarea id="noteText" rows="4" maxlength="600" placeholder="Gone to netball, back at 5"></textarea>' +
       '<input id="noteFrom" maxlength="30" placeholder="From (optional)" autocomplete="off">' +
-      '<div class="note-looks">' + [['note', 'Note'], ['red', 'Red heart'], ['pink', 'Pink heart']].map(function (l) { return '<button data-note-look="' + l[0] + '"><i class="nl-' + l[0] + '">' + (l[0] === 'note' ? '' : '<svg viewBox="0 0 100 97"><path d="' + HEART + '"/></svg>') + '</i>' + l[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="note-looks">' + ['note'].concat(SH.ids).map(function (id) { var o = SH.all[id]; return '<button data-note-look="' + id + '">' + (o ? '<svg viewBox="' + o.box + '"><path d="' + o.d + '" fill="' + o.colours[1] + '" stroke="' + o.colours[0] + '"/></svg>' : '<i></i>') + '<span>' + (o ? o.name : 'Note') + '</span></button>'; }).join('') + '</div>' +
       (n && n.size ? '<button class="btn" data-note-refit>Size it to the words again</button>' : '') +
       '<div class="row"><button class="btn primary" data-note-save>' + (n ? 'Save' : 'Put it up') + '</button> ' + (n ? '<button class="btn danger" data-note-down>Take it down</button> ' : '') + '<button class="btn" data-note-cancel>Cancel</button></div></div>';
     document.body.appendChild(d);
     var box = $('noteText'), from = $('noteFrom');
     if (n) { box.value = n.text; from.value = n.from || ''; } else setTimeout(function () { box.focus(); }, 50);
-    var mark = function () { var now = pick || (isLove(box.value) ? 'red' : 'note'); Array.prototype.forEach.call(d.querySelectorAll('[data-note-look]'), function (e) { e.classList.toggle('sel', e.getAttribute('data-note-look') === now); }); };
+    var mark = function () { var now = pick || (isLove(box.value) ? 'heart' : 'note'); Array.prototype.forEach.call(d.querySelectorAll('[data-note-look]'), function (e) { e.classList.toggle('sel', e.getAttribute('data-note-look') === now); }); };
     box.addEventListener('input', mark); mark();
     d.addEventListener('click', function (e) {
       var b;

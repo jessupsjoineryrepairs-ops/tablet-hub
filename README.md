@@ -421,8 +421,9 @@ like, and it stays on the wall until someone taps its ×. Up to 12 notes are kep
 A note is as big as its words need, up to the whole screen. On the tablet, drag it to move it, pull its edge to make it bigger or smaller
 (the words grow and shrink along, always centred), and tap it to change it. It stays where you put it, after a restart too. After you've
 sized one by hand it keeps that size when its words change, unless they no longer fit; **Size it to the words again** undoes that. A love
-note becomes a red heart. The hub works that out itself from the words, so nothing leaves the house; if it guesses wrong, tap the note
-and pick **Note**, **Red heart** or **Pink heart**.
+note becomes a heart. The hub works that out itself from the words, so nothing leaves the house. For any other shape, or if it guesses
+wrong, pick one when you write the note or tap it later: **Note**, **Heart**, **Speech**, **Cloud**, **Star**, **Flower**, **Sun**,
+**House**, **Balloon** or **Cat**.
 
 ## Lists
 
