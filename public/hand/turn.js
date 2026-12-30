@@ -1,11 +1,13 @@
 // A hand held up and turned like a big knob: clockwise is louder, anticlockwise softer (worker.js finds the hand, app.js turns the music).
 // Seen from the person's own side. The camera looks back at them, so what they turn clockwise turns anticlockwise in its picture; that is put right here, once.
-// It answers at once: an open hand that is held up upright is enough, in two pictures one after the other, and a turn may come straight away. How it was held then
-// is where the turn is measured from. A turn counts as soon as it comes to rest, and for as long as it stays turned.
-// Somebody waving or walking past doesn't come to rest; and once a hand has been seen swinging to and fro, it has to stay turned a good deal longer.
+// The volume follows the hand like a knob, with every look: there is no waiting. An open hand that is held up upright is enough, in two pictures one after the
+// other; how it was held then is where the turn is measured from. Turning further away from there turns the music, turning back leaves it as it is, so the hand can
+// go back for another turn. Held turned, it goes on by itself.
+// What it does is for the time being until the hand comes to rest. If it turns out to be something else (a wave that swings over to the other side, an arm that is
+// put down, somebody walking past), it is put back. A hand that has been seen waving has to be held still first.
 (function (root) {
   'use strict';
-  var FIRST = 24, KEEP = 15, FAST = 48, REST = 150, SWUNG = 480, FAR = 85, LONG = 12000, LOST = 900;
+  var DEAD = 8, SLIP = 6, GAIN = 0.6, MOST = 62, HELD = 24, FAST = 48, GO = 600, REST = 150, SWUNG = 480, FAR = 85, LONG = 12000, LOST = 900, DRIFT = 1.6, LINGER = 1300, BRISK = 330, HELDFOR = 450, RISE = 45; // (and as long as it may still be put back, it never gets much louder)
   function far(a, b) { var x = a[0] - b[0], y = a[1] - b[1]; return Math.sqrt(x * x + y * y); }
   function off(a, b) { var d = a - b; return d > 180 ? d - 360 : d < -180 ? d + 360 : d; }
   // p: the 21 joints, in dots of the camera's picture as it comes (not mirrored); w, h: its size.
@@ -18,41 +20,68 @@
       open: out === 4, some: out >= 3, flat: far(p[5], p[17]) > 0.42 * size, inside: inside };
   }
   function fit(s) { return s.open && s.flat && s.inside && s.near > 0.035 && s.near < 0.42; }
-  // see(hand or null, ms) -> { on: a turn counts now, turn: how far, steps: +1 louder or -1 softer, now }
+  // see(hand or null, ms) -> { on: the dial shows, turn: how far, move: louder or softer by so many hundredths, now; begin: a turn begins here (2: the first in a
+  // while), back: put the music back to where that turn began (2: to where the first of them began) }
   function Turn() { this.fresh(); }
-  Turn.prototype.fresh = function () { this.last = null; this.on = false; this.zero = 0; this.next = 0; this.way = 0; this.used = 0; this.seen = 0; this.tired = false; this.calm = 0; this.peak = null; this.dir = 0; this.swing = []; this.first = null; this.gave = null; };
-  // To and fro: every time the turning goes back the other way by more than a little.
-  Turn.prototype.swings = function (a, t) {
-    if (this.peak === null) { this.peak = a; return; }
-    var d = off(a, this.peak);
-    if (!this.dir) { if (Math.abs(d) > 12) { this.dir = d > 0 ? 1 : -1; this.peak = a; } }
-    else if (d * this.dir > 0) this.peak = a;
-    else if (Math.abs(d) > 12) { this.dir = -this.dir; this.peak = a; this.swing.push(t); }
-    while (this.swing.length && t - this.swing[0] > 1700) this.swing.shift();
+  Turn.prototype.fresh = function () { this.last = null; this.on = false; this.zero = 0; this.used = 0; this.seen = 0; this.tired = false; this.calm = 0; this.first = null; this.waved = 0; this.stray = 0; this.shut = 0; this.way = 0; this.mark = DEAD; this.next = 0; this.open = false; this.row = 0; this.till = 0; this.peak = 0; this.heads = 0; this.tip = 0; this.tipAt = 0; this.at = [0, 0]; this.other = 0; this.since = 0; this.came = 0; this.nest = 999; this.rise = 0; this.round = 0; };
+  // To and fro: true where the hand turns round again (12 degrees back from its furthest) so soon after the times before that it is waving.
+  Turn.prototype.zig = function (d, t) {
+    if (Math.abs(d - this.nest) > 4) { this.nest = d; this.came = t; } else if (t - this.came > 260) this.at = [0, 0]; // it stopped there: that isn't waving
+    if (!this.heads) { if (Math.abs(d - this.tip) > 12) { this.heads = d > this.tip ? 1 : -1; this.tip = d; this.tipAt = t; } return false; }
+    if ((d - this.tip) * this.heads >= 0) { this.tip = d; this.tipAt = t; return false; }
+    if (Math.abs(d - this.tip) < 12) return false;
+    var now = this.tipAt, one = now - this.at[0], two = this.at[0] - this.at[1], over = Math.min(this.tip * this.heads, -this.other * this.heads); this.at = [now, this.at[0]]; this.other = this.tip; this.heads = -this.heads; this.tip = d; this.tipAt = t;
+    return one < BRISK || (one < 1.5 * BRISK && two < 1.5 * BRISK) || (one < 2 * BRISK && two < 2 * BRISK && over > 6); // (slower, but past the middle each time)
   };
   Turn.prototype.see = function (s, t) {
-    var none = { on: this.on, turn: 0, steps: 0 }, l = this.last;
-    if (!s) { if (t - this.seen > LOST) { this.fresh(); none.on = false; } return none; }
-    if (l && (far([s.x, s.y], [l.x, l.y]) > 5 * l.size || s.size > 1.8 * l.size || l.size > 1.8 * s.size)) { this.fresh(); l = null; } // another hand
-    this.seen = t; s.t = t; this.last = s; this.swings(s.turn, t);
-    var dt = l ? Math.max(0.03, (t - l.t) / 1000) : 1, fast = l ? far([s.x, s.y], [l.x, l.y]) / s.size / dt : 9, spin = l ? Math.abs(off(s.turn, l.turn)) / dt : 999;
-    if (fast > 1.3 || spin > 50) this.calm = 0; else if (!this.calm) this.calm = dt < 0.24 ? l.t : t; // at rest since the picture before
-    if (!this.on) {
-      if (fast > 1.6) this.tired = false; // moved: it may mean something again
-      if (this.tired || !fit(s) || Math.abs(s.turn) > 32) { if (!fit(s)) this.first = null; if (!this.first || Math.abs(s.turn) > 60 || t - this.first.t > 1000) return { on: false, turn: 0, steps: 0 }; }
-      else if (!this.first || t - this.first.t > 1000) { this.first = s; return { on: false, turn: 0, steps: 0 }; }
-      this.on = true; this.used = t; this.way = 0; this.zero = Math.max(-18, Math.min(18, this.first.turn)); // (held askew: going back upright isn't a turn)
+    var l = this.last, back = 0, self = this, out = function (on, turn, move, begin) { return { on: on, turn: Math.round(turn), move: move || 0, begin: begin || 0, back: back }; };
+    var undo = function (all) { if (all && self.row) { back = 2; self.row = 0; } else if (self.open) back = Math.max(back, self.row === 1 ? 2 : 1); if (self.open && self.row === 1) self.row = 0; self.open = false; };
+    if (!s) { if (this.open && t - this.seen > 420) undo(); if (t - this.seen > LOST) { this.fresh(); return out(false, 0); } return out(this.on, 0); }
+    if (l && (far([s.x, s.y], [l.x, l.y]) > 5 * l.size || s.size > 1.8 * l.size || l.size > 1.8 * s.size)) { undo(); this.fresh(); l = null; } // another hand
+    this.seen = t; s.t = t; this.last = s;
+    var dt = l ? Math.max(0.03, (t - l.t) / 1000) : 1, by = l ? off(s.turn, l.turn) : 0, spin = l ? Math.abs(by) / dt : 999, drift = 9;
+    if (l) { // a hand that turns from the wrist or the elbow goes sideways along with its turn. What it moves besides that is not turning.
+      var up = (s.turn + l.turn) / 2 * Math.PI / 180, dx = -(s.x - l.x) / s.size, dy = -(s.y - l.y) / s.size, side = dx * Math.cos(up) - dy * Math.sin(up), along = dx * Math.sin(up) + dy * Math.cos(up), a0 = by * Math.PI / 180, r = Math.abs(a0) > 0.01 ? Math.max(-0.5, Math.min(5, side / a0)) : 0;
+      side -= r * a0; drift = Math.sqrt(side * side + along * along) / dt;
     }
-    var d = off(s.turn, this.zero), a = Math.abs(d);
-    if (Math.abs(s.turn) > FAR || !s.some || t - this.used > LONG) { this.fresh(); this.seen = t; this.tired = true; return { on: false, turn: 0, steps: 0 }; } // put down, closed, or only resting there
-    if (a < 10) this.zero += off(s.turn, this.zero) * 0.04;
-    var way = a >= (this.way ? KEEP : FIRST) ? (d > 0 ? 1 : -1) : 0;
-    if (way !== this.way) { this.way = way; this.next = 0; }
-    // One step, and the hand swings right over to the other side: that was somebody waving slowly. The step is taken back.
-    var g = this.gave; if (g && g.many === 1 && t - g.t < 1300 && d * g.way < -8) { this.gave = null; this.swing.push(t); return { on: true, turn: Math.round(d), steps: -g.way }; }
-    var steps = 0, rest = this.swing.length ? SWUNG : REST;
-    if (way) { this.used = t; if (this.calm && t - this.calm >= rest && t >= this.next) { steps = way; this.gave = g && g.way === way && t - g.t < 1300 ? { way: way, t: t, many: g.many + 1 } : { way: way, t: t, many: 1 }; this.next = t + (a > FAST ? 190 : 340); } }
-    return { on: true, turn: Math.round(d), steps: steps };
+    if (drift > 1.3 || spin > 50) this.calm = 0; else if (!this.calm) this.calm = dt < 0.24 ? l.t : t; // at rest since the picture before
+    this.stray = drift > DRIFT ? this.stray + dt : 0;
+    if (!this.on) {
+      if (drift > 1.6) this.tired = false; // moved: it may mean something again
+      if (this.tired || !fit(s) || Math.abs(s.turn) > 32) { if (!fit(s)) this.first = null; if (!this.first || Math.abs(s.turn) > 60 || t - this.first.t > 1000) return out(false, 0); }
+      else if (!this.first || t - this.first.t > 1000) { this.first = s; return out(false, 0); }
+      this.on = true; this.used = this.since = t; this.zero = Math.max(-18, Math.min(18, this.first.turn)); // (held a little askew: that is where it starts)
+    }
+    if (t - this.since < 250 && this.zero * (this.zero - s.turn) > 0) this.zero = this.zero > 0 ? Math.max(0, s.turn) : Math.min(0, s.turn); // (it is still being put upright)
+    var d = off(s.turn, this.zero), a = Math.abs(d), way = a >= DEAD ? (d > 0 ? 1 : -1) : 0, begin = 0, move = 0, still = this.calm ? t - this.calm : 0;
+    this.shut = Math.abs(s.turn) > FAR || !s.some ? this.shut + 1 : 0; // (one blurred picture may look like that)
+    if (this.shut > 2 || t - this.used > LONG) { undo(); this.fresh(); this.seen = t; this.tired = true; return out(false, 0); } // put down, closed, or only resting there
+    if (a < 10) this.zero += d * 0.04;
+    if (t - this.came > HELDFOR && a >= DEAD) { this.open = false; this.row = this.till = 0; } // held there: a turn, whatever comes next
+    // Waving: over to the other side about as far, or to and fro faster than anybody turns a knob.
+    if (way && way === this.way && a >= 20) this.round = t;
+    if (way && way !== this.way && (!this.way || a >= Math.max(DEAD, Math.min(24, 0.36 * this.peak)) || t > this.till)) {
+      if (this.way && t < this.till) { undo(true); this.waved = t; }
+      this.mark = this.way && t - this.round < 1200 ? 16 : DEAD; this.way = way; this.next = 0; this.peak = a; // (coming back from a turn, a hand goes a little too far)
+    }
+    var b = d * this.way; if (b > this.peak) this.peak = b;
+    var turned = this.heads; if (this.zig(d, t) || (this.waved && turned && this.heads !== turned && t - this.waved < 2400)) { undo(true); this.waved = t; } // (and it is still waving while it goes on)
+    if (this.open && this.stray > 0.2) { undo(); this.waved = t; } // on its way somewhere
+    if (this.open && still >= REST && a >= DEAD) { this.open = false; this.till = t + LINGER; } // it came to rest: that was meant
+    if (this.row && !this.open && t > this.till) this.row = 0;
+    var wait = this.waved && t - this.waved < 2400;
+    if (wait && still >= SWUNG && (a >= HELD || a < DEAD)) { this.waved = 0; wait = false; }
+    if (wait || this.stray > 0.2) this.mark = Math.max(this.mark, Math.min(MOST, b)); // what it turned meanwhile doesn't count
+    else if (way && way === this.way && !this.stray) {
+      if (a > this.mark + 1) {
+        var to = Math.min(MOST, a);
+        if (to > this.mark) { if (!this.open && still < REST) { this.open = true; begin = this.row++ ? 1 : 2; if (begin === 2) this.rise = 0; } move = way * GAIN * (to - this.mark); if (move > 0 && this.row) { move = Math.min(move, RISE - this.rise); this.rise += move; } this.mark = to; this.till = t + LINGER; }
+        this.used = t;
+      }
+      if (a >= HELD && still >= GO && t >= this.next) { if (this.next) move += way * 5; this.next = t + (a > FAST ? 190 : 340); this.used = t; } else if (still < GO) this.next = 0;
+    }
+    if (b < this.mark - SLIP) this.mark = Math.max(DEAD, b + SLIP); // turned back: ready for the next turn
+    return out(true, d, move, begin);
   };
   var out = { Turn: Turn, look: look };
   if (typeof module !== 'undefined' && module.exports) module.exports = out; else root.HandTurn = out;

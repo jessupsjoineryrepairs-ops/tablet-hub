@@ -58,7 +58,8 @@ until then, and talking needs the Home app on the phone. Nothing is recorded. It
 (Settings → Kids' internet) and, once on the tablet, Settings → Cameras → **Allow the front camera**. Code: `core/tabletcam.js`.
 
 **The music with a turn of the hand.** Settings → Cameras → **Turn the music with your hand** (off until you turn it on). Hold an open hand up to the
-tablet, palm to the screen, until the dial shows; turn it clockwise for louder, anticlockwise for softer, and hold it there. Only the music changes: the
+tablet, palm to the screen, until the dial shows; the music then goes along with it like with a knob: clockwise is louder, anticlockwise softer. Turned back it stays, so the hand can turn again;
+held turned it goes on. What turns out to be a wave is put back. Only the music changes: the
 doorbell, timers and Nova stay as loud as they were. The camera is on only while music plays on the tablet and the hub is on its screen, with a note at the
 bottom for as long as it is. The tablet looks at the pictures itself; none is kept or sent. Code: `public/hands.js`, `public/hand/`, `tools/hand/`.
 
