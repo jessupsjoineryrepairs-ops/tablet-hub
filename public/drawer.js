@@ -382,11 +382,12 @@
 
   // Timer: quick lengths, using the hub's own timers so they show on every screen and ring at the end
   function timerHtml() {
-    return '<div class="app-center"><div class="sub">Tap a length. It counts down on the hub\'s home screen and rings when done.</div><div class="quick-grid">' +
-      [1, 2, 3, 5, 10, 15, 20, 30, 45, 60].map(function (m) { return '<button data-min="' + m + '">' + (m === 60 ? '1 hour' : m + ' min') + '</button>'; }).join('') +
+    return '<div class="app-center"><div class="sub">Tap a length. It counts down on the hub\'s home screen and rings when done.</div><div class="quick-grid tm-grid">' +
+      [1, 2, 3, 5, 10, 15, 20, 30, 45, 60].map(function (m) { return '<button data-min="' + m + '"><b>' + (m === 60 ? 1 : m) + '</b><small>' + (m === 60 ? 'hour' : 'min') + '</small></button>'; }).join('') +
       '</div><div id="timerSaid" class="sub"></div></div>';
   }
   function timerInit(body) {
+    view.classList.add('neon', 'tm-app'); view.insertAdjacentHTML('afterbegin', window.HubUI.menuFx());
     body.addEventListener('click', function (e) {
       var b = e.target.closest('[data-min]'); if (!b) return;
       var m = Number(b.getAttribute('data-min'));

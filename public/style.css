@@ -609,18 +609,6 @@ body.night .room-btn { background: rgba(16,20,52,.6); }
 .mcal-side { width: 300px; flex: none; margin-left: 12px; padding: 0; overflow-y: auto; align-self: stretch; }
 @media (max-width: 760px) { .mcal { flex-direction: column; } .mcal-side { width: auto; margin: 8px 0 0; max-height: 40%; } }
 
-/* ---------- Timers ---------- */
-.timer-dock { position: fixed; left: 16px; bottom: 92px; z-index: 40; display: flex; flex-direction: column; align-items: flex-start; }
-body.on-home .timer-dock { bottom: auto; top: 250px; left: 34px; }
-.timer-chip { display: flex; align-items: center; margin-bottom: 8px; padding: 8px 8px 8px 16px; border-radius: 999px; background: rgba(16,20,52,.78); color: #fff; box-shadow: var(--shadow-lg); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); border: 1px solid rgba(255,255,255,.2); }
-.timer-chip b { font-size: 30px; font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: -1px; margin-right: 10px; }
-.timer-chip span { font-size: 15px; font-weight: 700; opacity: .85; margin-right: 10px; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.timer-chip button { width: 34px; height: 34px; border-radius: 17px; border: 0; background: rgba(255,255,255,.18); color: #fff; font-size: 18px; }
-.timer-chip.soon b { color: #ffcf66; }
-.timer-done { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 90; background: rgba(0,0,0,.72); display: flex; flex-direction: column; align-items: center; justify-content: center; color: #fff; text-align: center; }
-.timer-done h2 { font-size: 54px; margin: 0 0 8px; font-weight: 300; animation: pulse 1s infinite; }
-.timer-done div { font-size: 24px; margin-bottom: 28px; opacity: .9; }
-
 /* ---------- Hidden menu: swipe in from the left edge or up from the bottom ---------- */
 .menu { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 70; }
 .menu-back { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(0,0,0,.5); animation: menuFade .2s ease-out; }
@@ -1483,40 +1471,6 @@ body #pg-home #weatherCard.card.glass.weather-card, body.night #pg-home #weather
 .st-rain i { will-change: transform; }
 .sheet.wx-full .wx-chart { max-height: 40vh; }
 
-/* Timers: a round countdown ring, bottom left, or filling the screen (.timer-full). */
-.timer-dock { flex-direction: row; flex-wrap: wrap; gap: 14px; align-items: flex-end; }
-body.on-home .timer-dock { top: auto; bottom: 72px; left: 24px; }
-.t-ring { position: relative; width: 150px; height: 150px; color: #fff; background: rgba(16,20,52,.85); border-radius: 50%; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
-body.on-home .t-ring { width: 210px; height: 210px; }
-.t-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.t-ring .tr-bg { fill: none; stroke: rgba(255,255,255,.16); stroke-width: 7; }
-.t-ring .tr-fg { fill: none; stroke: #8b7cff; stroke-width: 7; stroke-linecap: round; }
-.t-ring .tr-mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.t-ring .tr-mid b { font-size: 34px; font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: -1px; }
-body.on-home .t-ring .tr-mid b { font-size: 48px; }
-.t-ring .tr-mid span { font-size: 14px; font-weight: 700; opacity: .8; max-width: 70%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.t-ring { cursor: pointer; -webkit-tap-highlight-color: transparent; border: 0; padding: 0; font: inherit; }
-/* Full screen. The glow is plain gradients and see-through strokes, and only its opacity moves: blur filters are too slow on the tablet. */
-.timer-full { position: fixed; inset: 0; z-index: 54; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2vh; color: #fff; overflow: hidden; background: radial-gradient(120% 90% at 50% 110%, #2a1f7a, transparent 60%), radial-gradient(90% 70% at 50% -10%, #17307c, transparent 60%), #080b24; animation: tfin .35s ease-out; }
-.timer-full.hidden { display: none; }
-@keyframes tfin { from { opacity: 0; } to { opacity: 1; } }
-.tf-glow { position: absolute; left: 50%; top: 50%; width: 150vmin; height: 150vmin; margin: -75vmin 0 0 -75vmin; border-radius: 50%; pointer-events: none; background: radial-gradient(circle closest-side, rgba(124,104,255,.6), rgba(92,140,255,.26) 48%, transparent); animation: tfglow 4s ease-in-out infinite alternate; will-change: opacity; }
-@keyframes tfglow { from { opacity: .55; } to { opacity: 1; } }
-.timer-full > *:not(.tf-glow) { position: relative; }
-.tf-said { font-size: clamp(22px, 4vmin, 38px); font-weight: 600; letter-spacing: .02em; text-shadow: 0 0 24px rgba(139,124,255,.9); }
-.timer-full .t-ring.big { width: min(64vh, 82vw); height: min(64vh, 82vw); flex: none; cursor: default; background: radial-gradient(circle, rgba(10,13,44,.92) 55%, rgba(30,28,96,.75)); box-shadow: 0 0 60px rgba(109,94,240,.55), inset 0 0 50px rgba(109,94,240,.35); }
-.t-ring.big .tr-bg { stroke: rgba(160,150,255,.16); stroke-width: 4; } .t-ring.big .tr-fg { stroke-width: 4; }
-.t-ring .tr-halo { fill: none; stroke: #8b7cff; stroke-width: 7; stroke-linecap: round; opacity: .32; } .t-ring .tr-halo.wide { stroke-width: 11; opacity: .16; }
-.timer-full .t-ring.big .tr-mid b { font-size: min(19vh, 24vw); line-height: 1; font-weight: 200; letter-spacing: -.03em; text-shadow: 0 0 34px rgba(139,124,255,.85); } .timer-full .t-ring.big .tr-mid b.long { font-size: min(14vh, 18vw); }
-.timer-full .t-ring.big .tr-mid > span { font-size: min(4vh, 6vw); margin-top: 1vh; text-transform: capitalize; }
-.t-ring.big.soon .tr-mid b { animation: pulse 1s infinite; } .t-ring.big.soon .tr-halo { opacity: .6; }
-.tf-btns { display: flex; gap: 16px; } .tf-btns .btn { min-width: 150px; color: #fff; background: rgba(139,124,255,.18); border: 1px solid rgba(160,150,255,.45); }
-.timer-full .tf-rest { position: absolute; right: 24px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 12px; } .timer-full .tf-rest .t-ring { width: 120px; height: 120px; } .timer-full .tf-rest .t-ring .tr-mid b { font-size: 28px; } .timer-full .tf-rest .t-ring .tr-mid b.long { font-size: 22px; }
-body .timer-dock .t-ring .tr-mid b.long { font-size: 28px; } body.on-home .timer-dock .t-ring .tr-mid b.long { font-size: 40px; }
-@media (orientation: portrait) { .timer-full .tf-rest { position: relative; right: auto; top: auto; transform: none; flex-direction: row; flex-wrap: wrap; justify-content: center; } }
-.timer-done { background: radial-gradient(120% 90% at 50% 110%, #2a1f7a, transparent 60%), #080b24; } .timer-done > *:not(.tf-glow) { position: relative; } .timer-done .tf-glow { animation-duration: 1s; margin-bottom: 0; }
-.timer-done h2::first-letter { text-transform: uppercase; }
-.timer-done h2 { font-size: clamp(48px, 13vmin, 120px); font-weight: 200; text-shadow: 0 0 40px rgba(139,124,255,.9); }
 
 /* Sun and moon: the bottom-right tile split in half */
 .st-sunmoon { grid-column: 3 / 5; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; min-height: 0; }
@@ -2477,8 +2431,6 @@ body:has(#lights:not(.hidden)) .drawer-grip, body:has(#cPop:not(.hidden)) .drawe
 /* "Rain is coming": drops down the card */
 /* A card that stays until it's swiped away (rain) */
 .ncard-top.stays .nt-bar { display: none; }
-.timer-done.going { opacity: 0; transition: opacity .3s; }
-.timer-done .td-rest { display: flex; gap: 14px; align-items: center; margin: 34px 0 0; pointer-events: none; } .td-rest > span { font-size: 20px; opacity: .8; }
 
 /* The cards at the top: a living scene behind the words (scene.js), icons that do what they are about, and the way they come in */
 [data-fx=rain] { --a: #4aa8ff; --b: #9be0ff; --ag: rgba(74,168,255,.3); --bg: rgba(155,224,255,.14); } [data-fx=rain].clear { --a: #ffb648; --b: #ffe08a; }
@@ -2565,3 +2517,40 @@ body:has(#lights:not(.hidden)) .drawer-grip, body:has(#cPop:not(.hidden)) .drawe
 #wPop { width: min(372px, 94vw); padding: 0; } .wp-in { position: relative; max-height: calc(100vh - 20px); box-sizing: border-box; overflow-y: auto; padding: 18px 20px 20px; } #wPop .lq-make small { font-size: 15px; color: #fff; } #wPop .lq-every { border-top-color: rgba(185,176,255,.25); color: rgba(255,255,255,.8); }
 #wPop .dimr input[type=range]::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; background: linear-gradient(90deg, #6d5ef0, #b9b0ff var(--p), rgba(255,255,255,.14) var(--p)); box-shadow: 0 0 12px -2px rgba(139,124,255,.7); } #wPop .dimr input[type=range]::-webkit-slider-thumb { width: 30px; height: 30px; margin-top: -10px; background: #fff; box-shadow: 0 0 14px rgba(185,176,255,.95), 0 2px 6px rgba(0,0,0,.5); } #wPop.dim .dimr input[type=range]::-webkit-slider-runnable-track { box-shadow: none; }
 @media (max-width: 900px) { #homeWidgets .wdg.w.info { gap: 0; padding: 4px 10px; } #homeWidgets .wdg.w.info .wbig { font-size: 1.7em; } #homeWidgets .wdg.w.info .wtop .wi { font-size: 1.1em; } #homeWidgets .wdg.w.info .wtop .wn, #homeWidgets .wdg.w.info .ws { font-size: .76em; } }
+
+/* ---------- Timers: the same lit edge, dark tile and drifting light as the widgets and their menus, in the theme's colours ----------
+   A round countdown at the bottom left (.timer-dock), or filling the screen (.timer-full); the screen when one is done (.timer-done); and choosing a length (.tm-app).
+   No blur filters: they are too slow on the tablet. */
+.timer-dock { position: fixed; left: 16px; bottom: 92px; z-index: 40; display: flex; flex-flow: row wrap; gap: 18px; align-items: flex-end; } body.on-home .timer-dock { bottom: 72px; left: 24px; }
+.t-ring { position: relative; width: 150px; height: 150px; padding: 0; border: 0; border-radius: 50%; font: inherit; color: #fff; cursor: pointer; -webkit-tap-highlight-color: transparent; box-shadow: 0 10px 24px rgba(0,0,0,.45), 0 0 26px 0 rgba(109,94,240,.8);
+  background: radial-gradient(75% 75% at 12% 100%, rgba(109,94,240,.72), rgba(109,94,240,0)) padding-box, radial-gradient(70% 70% at 92% 4%, rgba(185,176,255,.36), rgba(185,176,255,0)) padding-box, #0a0b14; }
+body.on-home .t-ring { width: 210px; height: 210px; }
+.t-ring::before { content: ''; position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: 50%; background: conic-gradient(from 20deg, rgba(109,94,240,.6) 0 6%, #b9b0ff 14%, #fff 20%, #b9b0ff 26%, rgba(109,94,240,.6) 38% 54%, #b9b0ff 66%, #fff 71%, #b9b0ff 76%, rgba(109,94,240,.6) 92%); -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 2.2px), #000 calc(100% - 1.4px)); mask: radial-gradient(closest-side, transparent calc(100% - 2.2px), #000 calc(100% - 1.4px)); }
+.t-ring svg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: visible; } .t-ring circle { fill: none; } .t-ring .g1 { stop-color: #6d5ef0; } .t-ring .g2 { stop-color: #8b7cff; } .t-ring .g3 { stop-color: #cfc8ff; }
+.t-ring .tr-bg { stroke: rgba(255,255,255,.12); stroke-width: 5; } .t-ring .tr-fg { stroke: #8b7cff; stroke-width: 5; stroke-linecap: round; } .t-ring .tr-halo { stroke: #8b7cff; stroke-width: 8; stroke-linecap: round; opacity: .3; } .t-ring .tr-halo.wide { stroke-width: 11.5; opacity: .16; }
+.t-ring .tr-tip circle { fill: #fff; } .t-ring .tr-tip .glow { fill: rgba(207,200,255,.45); }
+.t-ring .tr-mid { position: absolute; left: 0; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.t-ring .tr-mid b { font-size: 36px; line-height: 1.1; font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: -1px; text-shadow: 0 0 16px rgba(185,176,255,.75); } .t-ring .tr-mid b.long { font-size: 28px; } body.on-home .t-ring .tr-mid b { font-size: 50px; } body.on-home .t-ring .tr-mid b.long { font-size: 40px; }
+.t-ring .tr-mid span { max-width: 68%; font-size: 14px; font-weight: 700; opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .t-ring .tr-mid span::first-letter { text-transform: uppercase; }
+.t-ring.soon .tr-halo { opacity: .6; } .t-ring.soon .tr-halo.wide { opacity: .35; } .t-ring.soon .tr-mid b { animation: pulse 1s infinite; }
+.timer-full.neon, .timer-done.neon, .tm-app.neon { border-radius: 0; box-shadow: none; } .timer-full > .nfx::before, .timer-done > .nfx::before, .tm-app > .nfx::before { display: none; } .timer-full > .nfx::after, .timer-done > .nfx::after, .tm-app > .nfx::after { left: 0; right: 0; top: 0; bottom: 0; border-radius: 0; }
+.timer-full > .nfx i, .timer-done > .nfx i, .tm-app > .nfx i { width: 74%; } .timer-full > .nfx svg, .timer-done > .nfx svg, .tm-app > .nfx svg { height: 24%; }
+.timer-full { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 54; animation: tfin .35s ease-out; } .timer-full.hidden, .timer-done.hidden { display: none; } @keyframes tfin { from { opacity: 0; } to { opacity: 1; } }
+.tf-in { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.6vh; }
+.tf-said { display: flex; align-items: center; gap: 12px; font-size: clamp(20px, 3.4vmin, 32px); font-weight: 600; } .tf-said .art { width: 1.35em; height: 1.35em; color: #cfc8ff; }
+.timer-full .t-ring.big { flex: none; width: min(62vh, 82vw); height: min(62vh, 82vw); cursor: default; box-shadow: 0 0 70px -4px rgba(109,94,240,.85); background: radial-gradient(70% 70% at 10% 100%, rgba(109,94,240,.6), rgba(109,94,240,0)), radial-gradient(65% 65% at 94% 4%, rgba(185,176,255,.28), rgba(185,176,255,0)), #0a0b14; }
+.t-ring.big .tr-bg, .t-ring.big .tr-fg { stroke-width: 3.2; } .t-ring.big .tr-halo { stroke-width: 5.6; } .t-ring.big .tr-halo.wide { stroke-width: 9; }
+.timer-full .t-ring.big .tr-mid b { font-size: min(16vh, 21vw); line-height: 1; font-weight: 200; letter-spacing: -.03em; text-shadow: 0 0 34px rgba(139,124,255,.85); } .timer-full .t-ring.big .tr-mid b.long { font-size: min(11.5vh, 15vw); } .timer-full .t-ring.big .tr-mid > span { margin-top: 1vh; font-size: min(4vh, 6vw); }
+.tf-btns { display: flex; gap: 16px; } .tf-btns button, .td-stop { min-width: 170px; min-height: 62px; padding: 0 26px; border: 0; border-radius: 20px; font: inherit; font-size: 19px; font-weight: 700; color: #fff; background: rgba(139,124,255,.16); box-shadow: inset 0 0 0 1.4px rgba(185,176,255,.5); } .tf-btns button:active, .tm-grid button:active { background: rgba(255,255,255,.22); }
+.timer-full .tf-rest { position: absolute; right: 26px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 16px; } .timer-full .tf-rest .t-ring { width: 124px; height: 124px; } .timer-full .tf-rest .t-ring .tr-mid b { font-size: 28px; } .timer-full .tf-rest .t-ring .tr-mid b.long { font-size: 22px; }
+@media (orientation: portrait) { .timer-full .tf-rest { position: relative; right: auto; top: auto; transform: none; flex-flow: row wrap; justify-content: center; } }
+.timer-done { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 90; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; } .timer-done.hidden { display: none; } .timer-done.going { opacity: 0; transition: opacity .3s; } .timer-done > *:not(.nfx) { position: relative; }
+.td-ring { flex: none; width: 24vmin; height: 24vmin; margin-bottom: 4vmin; } .td-ring span, .td-ring i { position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: 50%; } .td-ring span { display: flex; align-items: center; justify-content: center; background: radial-gradient(85% 85% at 0 100%, #6d5ef0, rgba(109,94,240,0)), radial-gradient(75% 75% at 100% 0, rgba(185,176,255,.72), rgba(185,176,255,0)), #0a0b14; box-shadow: inset 0 0 0 2px #b9b0ff, 0 0 60px rgba(139,124,255,.9); } .td-ring .art { width: 52%; height: 52%; }
+.td-ring i { border: 2px solid #b9b0ff; opacity: 0; will-change: transform, opacity; animation: tdOut 2.7s ease-out infinite; } .td-ring i:nth-child(2) { animation-delay: .9s; } .td-ring i:nth-child(3) { animation-delay: 1.8s; } @keyframes tdOut { from { transform: scale(1); opacity: .85; } to { transform: scale(2.1); opacity: 0; } }
+.timer-done h2 { margin: 0 24px 8px; font-size: clamp(42px, 11vmin, 104px); line-height: 1.1; font-weight: 200; text-shadow: 0 0 40px rgba(139,124,255,.9); animation: pulse 1s infinite; } .timer-done h2::first-letter { text-transform: uppercase; } .td-said { margin-bottom: 30px; font-size: 24px; opacity: .9; }
+.td-stop { min-width: 230px; min-height: 74px; font-size: 25px; background: linear-gradient(110deg, #8f7fff, #5b4de0); box-shadow: 0 0 34px -2px rgba(139,124,255,.9), inset 0 1px 0 rgba(255,255,255,.35); }
+.td-rest { display: flex; gap: 16px; align-items: center; margin-top: 30px; pointer-events: none; } .td-rest > span { font-size: 20px; opacity: .8; } .timer-done .td-rest .t-ring { width: 124px; height: 124px; } .timer-done .td-rest .t-ring .tr-mid b { font-size: 28px; } .timer-done .td-rest .t-ring .tr-mid b.long { font-size: 22px; }
+.tm-app > .app-bar, .tm-app > .app-body { position: relative; } .tm-app .app-center { width: min(760px, 92vw); } .tm-app .sub { font-size: 18px; color: rgba(255,255,255,.8); }
+.tm-grid { gap: 18px; margin: 28px 0; } .tm-grid button { aspect-ratio: 1; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 50%; color: #fff; box-shadow: inset 0 0 0 1.6px rgba(185,176,255,.6), 0 0 22px -4px rgba(109,94,240,.9); background: radial-gradient(85% 85% at 0 100%, rgba(109,94,240,.62), rgba(109,94,240,0)), radial-gradient(75% 75% at 100% 0, rgba(185,176,255,.26), rgba(185,176,255,0)), #0a0b14; } .tm-grid b { font-size: 42px; line-height: 1; font-weight: 300; text-shadow: 0 0 16px rgba(185,176,255,.75); } .tm-grid small { margin-top: 4px; font-size: 15px; font-weight: 600; opacity: .8; }
+@media (max-width: 600px) { .tm-grid { gap: 10px; grid-template-columns: repeat(3, 1fr); } .tm-grid b { font-size: 32px; } }
+@media (prefers-reduced-motion: reduce) { .td-ring i { animation: none; } }

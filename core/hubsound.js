@@ -5,10 +5,11 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFile, spawn } = require('child_process');
-const chimes = require('./chimes');
+const chimes = require('./chimes'), store = require('./store');
+const HOW_MANY = require('./tunes').NAMES.length;
 
 const IS_TERMUX = /com\.termux/.test(process.env.PREFIX || '') || fs.existsSync('/data/data/com.termux');
-let installing = null, ringTimer = null, child = null, count = 0, idx = 0;
+let installing = null, ringTimer = null, child = null, count = 0;
 const REPORT = path.join(process.env.HUB_DATA_DIR || path.join(__dirname, '..', 'data'), 'chime-report.json');
 let report = { at: null, tried: [], played: null }; // what the last attempt did, readable at /api/timers/sound-status
 try { report = JSON.parse(fs.readFileSync(REPORT, 'utf8')); } catch (e) { /* none yet */ }
@@ -48,7 +49,7 @@ function tryPlay(cmd, args) {
 // vol 0 to 1, in steps of a twentieth so only a few files are ever made.
 function wavFile(kind, i, vol) {
   const v = vol == null ? 20 : Math.max(1, Math.min(20, Math.round(vol * 20)));
-  const file = path.join(os.tmpdir(), 'hub-chime2-' + kind + i + (v < 20 ? '-' + v : '') + '.wav');
+  const file = path.join(os.tmpdir(), (kind === 'd' ? 'hub-chime2-' : 'hub-chime3-') + kind + i + (v < 20 ? '-' + v : '') + '.wav');
   if (!fs.existsSync(file)) fs.writeFileSync(file, chimes.softer(chimes.wav(kind, i), v / 20));
   return file;
 }
@@ -125,14 +126,21 @@ function works() { return player || /^(play-audio|termux-media-player)$/.test(re
 // Someone pressed the doorbell: ding dong for ten seconds (stop() ends it sooner).
 function doorbell(vol) { return playOnce('d', 0, 'Someone is at the door', vol); }
 
+// The ten chimes take turns. Whose turn it is stays written down, so after a restart it goes on from there instead of at the first one again.
 function pick() {
-  const xmas = new Date().getMonth() === 11 && new Date().getDate() <= 26;
-  idx = (idx + 1 + Math.floor(Math.random() * 9)) % 10; // always a different one from last time
-  return { kind: xmas ? 'x' : 'p', i: idx };
+  const db = store.load(), i = turnOf(db); db.chimeNext = (i + 1) % HOW_MANY; store.save();
+  setTimeout(ready, 8000).unref();
+  return { kind: 't', i };
 }
+function turnOf(db) { const n = Math.floor(Number(db.chimeNext)); return n >= 0 && n < HOW_MANY ? n : 0; }
+// The one that is ringing, for a screen that turns out not to be allowed to make the sound itself.
+function last() { return { kind: 't', i: (turnOf(store.load()) + HOW_MANY - 1) % HOW_MANY }; }
+// The next one is made beforehand, so a finished timer never waits for it.
+function ready() { try { chimes.wav('t', turnOf(store.load())); } catch (e) { /* made when it rings */ } }
 
 // Get the player ready in the background shortly after start, so the first timer isn't the one that finds it missing.
 function prepare() {
+  setTimeout(ready, 15000).unref();
   if (!IS_TERMUX) return;
   setTimeout(() => { try { wavFile('d', 0); } catch (e) { /* made when it rings */ } }, 20000).unref();
   const look = async () => { player = await have('play-audio'); return player; };
@@ -142,4 +150,4 @@ function prepare() {
 
 function status() { return Object.assign({ termux: IS_TERMUX, freeMB: Math.round(freeMB()), hubUpSince: new Date(BOOT).toISOString() }, report); }
 
-module.exports = { works, ring, doorbell, stop, pick, prepare, status };
+module.exports = { works, ring, doorbell, stop, pick, last, prepare, status };

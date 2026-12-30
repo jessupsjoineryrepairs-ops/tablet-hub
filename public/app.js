@@ -1509,7 +1509,7 @@
   }
   function loudSample(k) {
     if (k === 'bell') { var c = audio(); if (c && loud('bell')) dingDong(c, loud('bell'), 1); }
-    else if (k === 'timer') { if (loud('timer')) timerChime(PLAIN[1]); }
+    else if (k === 'timer') { if (loud('timer')) timerChime('t0'); }
     else if (k === 'message') chirp('message');
     else speak('This is how loud I am.');
   }
@@ -2506,22 +2506,25 @@
     if (!isWall()) return null;
     return list.filter(function (t) { return !t.action && tfHidden.indexOf(t.id) < 0; }).sort(function (a, b) { return a.endsAt - b.endsAt; })[0] || null;
   }
+  // The colours are in the style sheet, so a ring that is counting goes along when the theme changes.
+  function ringTurn(left, total) { return 'rotate(' + (360 * Math.max(0, Math.min(1, left / Math.max(1, total * 1000)))).toFixed(1) + ' 50 50)'; }
   function timerRingHtml(t, big) {
-    var left = t.endsAt - Date.now(), total = t.seconds || 60, dash = 'cx="50" cy="50" r="44" transform="rotate(-90 50 50)" stroke-dasharray="' + RING_C.toFixed(1) + '" stroke-dashoffset="' + ringOffset(left, total) + '"';
+    var left = t.endsAt - Date.now(), total = t.seconds || 60, id = 'tg' + (big ? 'b' : '') + esc(t.id), dash = 'cx="50" cy="50" r="44" transform="rotate(-90 50 50)" stroke-dasharray="' + RING_C.toFixed(1) + '" stroke-dashoffset="' + ringOffset(left, total) + '"';
     return '<' + (big ? 'div' : 'button') + ' class="t-ring' + (big ? ' big' : '') + (left < 10000 ? ' soon' : '') + '"' + (big ? '' : ' data-timer-open="' + esc(t.id) + '" aria-label="Show this timer"') + ' data-t-end="' + t.endsAt + '" data-t-total="' + total + '">' +
-      '<svg viewBox="0 0 100 100"><defs><linearGradient id="tg' + (big ? 'b' : '') + esc(t.id) + '" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5cc8ff"/><stop offset=".5" stop-color="' + tint('#8b7cff') + '"/><stop offset="1" stop-color="' + tint('#c77dff') + '"/></linearGradient></defs>' +
-      '<circle class="tr-bg" cx="50" cy="50" r="44"></circle>' + (big ? '<circle class="tr-halo wide" ' + dash + '></circle><circle class="tr-halo" ' + dash + '></circle>' : '') +
-      '<circle class="tr-fg" style="stroke:url(#tg' + (big ? 'b' : '') + esc(t.id) + ')" ' + dash + '></circle></svg>' +
+      '<svg viewBox="0 0 100 100"><defs><linearGradient id="' + id + '" x1="0" y1="0" x2="1" y2="1"><stop class="g1"/><stop offset=".5" class="g2"/><stop offset="1" class="g3"/></linearGradient></defs>' +
+      '<circle class="tr-bg" cx="50" cy="50" r="44"></circle><circle class="tr-halo wide" ' + dash + '></circle><circle class="tr-halo" ' + dash + '></circle>' +
+      '<circle class="tr-fg" style="stroke:url(#' + id + ')" ' + dash + '></circle><g class="tr-tip" transform="' + ringTurn(left, total) + '"><circle class="glow" cx="50" cy="6" r="' + (big ? 4.4 : 6) + '"></circle><circle cx="50" cy="6" r="' + (big ? 2.5 : 3.6) + '"></circle></g></svg>' +
       '<span class="tr-mid"><b' + (left >= 3600000 ? ' class="long"' : '') + '>' + fmtLeft(left) + '</b>' + (t.label ? '<span>' + esc(t.label) + '</span>' : '') + '</span></' + (big ? 'div' : 'button') + '>';
   }
+  $('timerFull').innerHTML = menuFx() + '<div class="tf-in"></div>'; // what moves behind it carries on while the timers change
   function renderTimers() {
     var el = $('timerDock'), full = $('timerFull'), list = state.timers || [], big = bigTimer(), rest = list.filter(function (t) { return t !== big; });
     el.className = 'timer-dock' + (rest.length && !big ? '' : ' hidden');
     el.innerHTML = big ? '' : rest.map(function (t) { return timerRingHtml(t); }).join('');
-    full.className = 'timer-full' + (big ? '' : ' hidden');
-    full.innerHTML = !big ? '' : '<div class="tf-glow"></div><div class="tf-said">' + (big.action ? 'Coming up' : 'Timer set') + '</div>' + timerRingHtml(big, true) +
+    full.className = 'timer-full neon' + (big ? '' : ' hidden');
+    full.lastChild.innerHTML = !big ? '' : '<div class="tf-said">' + ART.line('timer') + '<span>' + (big.action ? 'Coming up' : 'Timer set') + '</span></div>' + timerRingHtml(big, true) +
       (rest.length ? '<div class="tf-rest">' + rest.map(function (t) { return timerRingHtml(t); }).join('') + '</div>' : '') +
-      '<div class="tf-btns"><button class="btn big" data-timer-hide>Small</button><button class="btn big" data-timer-x="' + esc(big.id) + '">Cancel timer</button></div>';
+      '<div class="tf-btns"><button data-timer-hide>Small</button><button data-timer-x="' + esc(big.id) + '">Cancel timer</button></div>';
   }
   setInterval(function () {
     var bs = document.querySelectorAll('#timerDock [data-t-end], #timerFull [data-t-end], #timerDone [data-t-end]');
@@ -2529,6 +2532,7 @@
       var left = Number(bs[i].getAttribute('data-t-end')) - Date.now(), off = ringOffset(left, Number(bs[i].getAttribute('data-t-total'))), b = bs[i].querySelector('b');
       b.textContent = fmtLeft(left); b.className = left >= 3600000 ? 'long' : '';
       bs[i].querySelectorAll('.tr-fg, .tr-halo').forEach(function (c) { c.setAttribute('stroke-dashoffset', off); });
+      bs[i].querySelector('.tr-tip').setAttribute('transform', ringTurn(left, Number(bs[i].getAttribute('data-t-total'))));
       bs[i].classList.toggle('soon', left < 10000);
     }
   }, 1000);
@@ -2542,20 +2546,19 @@
   $('timerFull').addEventListener('click', timerTap);
   function timerChimed() { try { return !!window.fully || chimeCtx().state === 'running'; } catch (e) { return false; } }
   // Who makes the sound turned out differently: the hub has it after all, or it couldn't.
-  function timerSound(m) { if (!timerAlert || timerAlert.id !== m.id || timerAlert.hubSound === m.hub) return; timerAlert.hubSound = m.hub; if (!m.hub && timerAlert.ring) timerAlert.ring(); }
+  function timerSound(m) { if (!timerAlert || timerAlert.id !== m.id || timerAlert.hubSound === m.hub) return; timerAlert.hubSound = m.hub; if (m.hub) chimeStop(); if (!m.hub && timerAlert.ring) timerAlert.ring(); }
   function timerRang(t) {
     timerAlert = t;
     wakeUp();
-    $('timerDone').className = 'timer-done'; var others = (state.timers || []).filter(function (x) { return x.id !== t.id; });
-    $('timerDone').innerHTML = '<div class="tf-glow"></div><h2>' + (t.alarm ? esc(t.label || (new Date().getHours() >= 4 && new Date().getHours() < 12 ? 'Good morning!' : 'Alarm')) : (t.label ? esc(t.label) + ' timer' : 'Timer') + ' done') + '</h2><div class="td-said">' + esc(t.said) + '</div><button class="btn primary big" data-timer-ok>Stop</button>' + (others.length ? '<div class="td-rest"><span>Still counting</span>' + others.map(function (x) { return timerRingHtml(x); }).join('') + '</div>' : '');
+    $('timerDone').className = 'timer-done neon'; var others = (state.timers || []).filter(function (x) { return x.id !== t.id; });
+    $('timerDone').innerHTML = menuFx() + '<div class="td-ring"><i></i><i></i><i></i><span>' + ART.line('timer') + '</span></div><h2>' + (t.alarm ? esc(t.label || (new Date().getHours() >= 4 && new Date().getHours() < 12 ? 'Good morning!' : 'Alarm')) : (t.label ? esc(t.label) + ' timer' : 'Timer') + ' done') + '</h2><div class="td-said">' + esc(t.said) + '</div><button class="td-stop" data-timer-ok>Stop</button>' + (others.length ? '<div class="td-rest"><span>Still counting</span>' + others.map(function (x) { return timerRingHtml(x); }).join('') + '</div>' : '');
     clearInterval(timerRing);
-    var pick = nextChime();
-    if (t.chime) pick = Object.assign({}, pick, { url: '/api/chime/' + t.chime + '.wav?v=' + loud('timer') });
+    var pick = t.chime || 't0';
     var ring = function () {
       if (t.hubSound || !loud('timer')) return true; // the hub is playing it, or it's turned right down
 
       // The kiosk app can play a sound file with no touch needed; a plain browser can't, so it uses the page's own synth.
-      try { if (window.fully && typeof fully.playSound === 'function') { fully.playSound(location.origin + pick.url); return true; } } catch (e) {}
+      try { if (window.fully && typeof fully.playSound === 'function') { fully.playSound(location.origin + '/api/chime/' + pick + '.wav?v=' + loud('timer')); return true; } } catch (e) {}
       return timerChime(pick);
     };
     t.ring = ring;
@@ -2566,18 +2569,8 @@
     ringBlocked = !ok ? pick : null;
     setTimeout(function () { if (timerAlert === t) stopTimerRing(); }, t.alarm ? 300000 : 30000); // gone by itself after 30 seconds, an alarm after five minutes
   }
-  // The sound a finished timer makes: a gentle two-note chime, and in December a festive little tune with
-  // sleigh bells. Both are made from scratch here (no recordings).
-  // Ten chimes, a different one each time a timer finishes. Through December they are all Christmas ones (old public-domain
-  // carols played on soft bells, plus sleigh bells); the rest of the year they are ten plain, pleasant chimes.
-  // Notes are [MIDI note, beats]; made from scratch with oscillators (no recordings).
-  var XMAS = (window.HubChimes || {}).XMAS || [{ n: [[79, 1], [72, 2]] }], PLAIN = (window.HubChimes || {}).PLAIN || [{ n: [[79, 1], [72, 2]] }];
-  function nextChime() {
-    var xmas = new Date().getMonth() === 11 && new Date().getDate() <= 26, list = xmas ? XMAS : PLAIN, i = 0;
-    try { i = (Number(localStorage.getItem('chimeIdx') || -1) + 1) % list.length; localStorage.setItem('chimeIdx', String(i)); } catch (e) { i = Math.floor(Math.random() * list.length); }
-    var c = Object.assign({}, list[i]); c.url = '/api/chime/' + (xmas ? 'x' : 'p') + i + '.wav';
-    return c;
-  }
+  // The sound a finished timer makes: one of ten, taking turns. The hub says which one and has it as a sound file (core/tunes.js), so it is
+  // the same whether this screen plays it, the kiosk app or the hub.
   function chimeCtx() {
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
@@ -2590,49 +2583,28 @@
       try { var c = chimeCtx(); if (c && c.state === 'suspended') c.resume(); } catch (e) {}
     }, { passive: true });
   });
-  function timerChime(ch) {
+  var chimeNow = null, chimeTurn = 0, chimeKept = {};
+  function chimeStop() { chimeTurn++; if (chimeNow) { try { chimeNow.stop(); } catch (e) { /* over already */ } chimeNow = null; } }
+  // -> false when this screen isn't allowed to make a sound yet
+  function timerChime(which) {
     try {
-      var c = chimeCtx();
+      var c = chimeCtx(), vol = 0.7 * loud('timer');
       if (!c) return false;
-      if (c.state === 'suspended') c.resume();
-      ch = ch || nextChime();
-      var t0 = c.currentTime + 0.05, vol = 0.5 * loud('timer');
       if (!vol) return true;
-      var total = ch.n.reduce(function (a, x) { return a + x[1]; }, 0);
-      var beat = Math.min(ch.slow ? 0.42 : 0.3, 3.4 / total);
-      var bell = function (freq, at, len, v) { // a soft bell: a sine plus quieter bright overtones, quick attack, long decay
-        [[1, 0.9], [2.76, ch.gong ? 0.5 : 0.25], [5.4, 0.08]].forEach(function (p) {
-          var o = c.createOscillator(), g = c.createGain();
-          o.type = 'sine'; o.frequency.value = freq * p[0];
-          g.gain.setValueAtTime(0.0001, t0 + at);
-          g.gain.exponentialRampToValueAtTime((v || vol) * 0.35 * p[1], t0 + at + 0.01);
-          g.gain.exponentialRampToValueAtTime(0.0001, t0 + at + len);
-          o.connect(g); g.connect(c.destination); o.start(t0 + at); o.stop(t0 + at + len + 0.05);
-        });
-      };
-      var jingle = function (at) { // sleigh bells: short bursts of filtered noise
-        var n = c.createBufferSource(), len = 0.18, buf = c.createBuffer(1, Math.floor(c.sampleRate * len), c.sampleRate), d = buf.getChannelData(0);
-        for (var i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2);
-        n.buffer = buf;
-        var f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 7200; f.Q.value = 2.5;
-        var g = c.createGain(); g.gain.value = vol * 0.9;
-        n.connect(f); f.connect(g); g.connect(c.destination); n.start(t0 + at);
-      };
-      var at = 0;
-      ch.n.forEach(function (x) {
-        var hz = 440 * Math.pow(2, (x[0] - 69) / 12), dur = x[1] * beat;
-        bell(hz, at, Math.max(0.9, dur + (ch.handbell || ch.gong ? 1.8 : 0.9)));
-        if (ch.jingle && x[1] <= 1.5) jingle(at);
-        at += dur;
-      });
-      var last = ch.n[ch.n.length - 1][0];
-      if (!ch.gong) bell(440 * Math.pow(2, (last - 69 - 12) / 12), at - ch.n[ch.n.length - 1][1] * beat, 1.8, vol * 0.7);
-      return c.state === 'running' || c.state === 'suspended' ? c.state === 'running' : true;
+      if (c.state === 'suspended') c.resume();
+      chimeStop(); var mine = chimeTurn;
+      (chimeKept[which] ? Promise.resolve(chimeKept[which]) : fetch('/api/chime/' + which + '.wav').then(function (r) { if (!r.ok) throw new Error('no sound'); return r.arrayBuffer(); })
+        .then(function (d) { return new Promise(function (yes, no) { c.decodeAudioData(d, yes, no); }); })).then(function (sound) {
+        chimeKept = {}; chimeKept[which] = sound; // only the one that is ringing is kept
+        if (mine !== chimeTurn || c.state !== 'running') return; // stopped meanwhile; and it isn't queued up for the next touch
+        var s = c.createBufferSource(), g = c.createGain(); s.buffer = sound; g.gain.value = vol; s.connect(g); g.connect(c.destination); s.start(); chimeNow = s;
+      }).catch(function () { if (mine === chimeTurn) chirp(); });
+      return c.state === 'running';
     } catch (e) { chirp(); return false; }
   }
-  function stopTimerRing() { clearInterval(timerRing); timerRing = null; timerAlert = null; api('POST', '/api/timers/silence', {}).catch(function () {}); timerGone(); }
+  function stopTimerRing() { chimeStop(); clearInterval(timerRing); timerRing = null; timerAlert = null; api('POST', '/api/timers/silence', {}).catch(function () {}); timerGone(); }
   // It fades and stays in front for a moment, so a second tap on Stop never lands on a tile behind it (which could be the kids' internet).
-  function timerGone() { var el = $('timerDone'); if (/hidden/.test(el.className)) return; el.className = 'timer-done going'; setTimeout(function () { if (!timerAlert) el.className = 'timer-done hidden'; }, 600); }
+  function timerGone() { var el = $('timerDone'); if (/hidden/.test(el.className)) return; el.className = 'timer-done neon going'; setTimeout(function () { if (!timerAlert) { el.className = 'timer-done neon hidden'; el.innerHTML = ''; } }, 600); }
   var ringBlocked = null;
   $('timerDone').addEventListener('click', function () {
     if (!timerAlert) return; ringBlocked = null; // a tap always dismisses; it never starts a sound
@@ -6738,7 +6710,7 @@
     on(es, 'timers', function (l) { state.timers = l; renderTimers(); });
     on(es, 'timerDone', timerRang);
     on(es, 'timerSound', timerSound);
-    on(es, 'timerStop', function () { if (timerAlert) { clearInterval(timerRing); timerRing = null; timerAlert = null; ringBlocked = null; timerGone(); } });
+    on(es, 'timerStop', function () { if (timerAlert) { chimeStop(); clearInterval(timerRing); timerRing = null; timerAlert = null; ringBlocked = null; timerGone(); } });
     on(es, 'reminders', function (l) { state.reminders = l; if (settingsShow('schedules')) renderSettings(); });
     on(es, 'announce', function (a) { wakeUp(); chirp('message'); noticeCard({ key: 'announce', quiet: true, icon: '<path d="M3 10v4h4l5 5V5L7 10zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>', title: 'Announcement', text: a.text, tap: function (card) { card.gone(); } }); speak(a.text); });
     on(es, 'rainComing', function (c) { rainCard(c, true); }); on(es, 'rainCard', function (c) { rainCard(c); });

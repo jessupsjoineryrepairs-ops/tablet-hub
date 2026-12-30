@@ -284,6 +284,7 @@ Swipe left on the home page (or tap **Cameras** at the bottom).
 - **Volume:** the speaker button at the top changes the wall tablet's own volume (through the Home app, or Termux:API without it).
 - **Settings** shows only what is used. Hub Keeper, brands and other technical settings are not shown (their saved values keep working).
 - **When someone rings:** the chime goes for 10 seconds and the live picture closes 20 seconds after it starts (**Keep watching** holds it for three minutes). The speaker button at the top sets how loud everything is, and separately the doorbell, timers and alarms, messages, and Nova's voice.
+- **When a timer or an alarm goes off:** ten chimes take turns, one each time, all year round (`core/tunes.js`). The doorbell always keeps its own ding dong, so you know somebody is at the door.
 - **Arlo doorbell rings:** once Arlo is linked, a press chimes straight away, shows the last picture, then the live view. If the browser won't
   make a sound yet, the hub plays the chime itself. Settings ⚙ → Cameras → **Test the doorbell**.
 - Choose which cameras are on the wall, and their order: Settings ⚙ → Cameras.
