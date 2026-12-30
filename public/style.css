@@ -1716,10 +1716,17 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 body.phone .note-layer { display: none; }
 /* A photo note: the picture in the same lit frame, the words under it. Its × says on the note itself what it does. */
 .note-pic { position: absolute; overflow: hidden; border-radius: 18px; background: #1b1738; pointer-events: none; } .note-pic img { display: block; width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; }
-.note.framed .note-x { top: 12px; right: 12px; isolation: isolate; color: #fff; } .note.framed .note-x::before { content: ''; position: absolute; left: 3px; top: 3px; width: 38px; height: 38px; border-radius: 50%; background: rgba(10,8,20,.72); z-index: -1; }
+.note.plain.framed .note-x { top: 12px; right: 12px; isolation: isolate; color: #fff; } .note.plain.framed .note-x::before { content: ''; position: absolute; left: 3px; top: 3px; width: 38px; height: 38px; border-radius: 50%; background: rgba(10,8,20,.72); z-index: -1; }
 .note-cam { display: flex; align-items: center; justify-content: center; gap: 10px; } .note-cam svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
-.note-shot { display: none; gap: 14px; align-items: center; } .note-shot img { display: block; max-width: 62%; max-height: 34vh; border-radius: 16px; } .note-shot-do { display: flex; flex-direction: column; gap: 10px; flex: 1; } .note-shot-do .btn { margin: 0; }
-.note-gone { display: none; margin: 0; } .with-photo .note-gone { display: block; } .with-photo .note-shot { display: flex; } .with-photo .note-cam, .with-photo .note-looks, :is(#noteDlg, .was-noteDlg):not(.new-photo) [data-note-nopic] { display: none; }
+.note-shot { display: none; gap: 14px; align-items: center; } .note-shot canvas { display: block; flex: none; margin: 0 auto; } .note-shot-do { display: flex; flex-direction: column; gap: 10px; flex: 1; } .note-shot-do .btn { margin: 0; }
+.note-gone { display: none; margin: 0; } .with-photo .note-gone { display: block; } .with-photo .note-shot { display: flex; } .with-photo .note-cam, :is(#noteDlg, .was-noteDlg):not(.new-photo) [data-note-nopic] { display: none; }
+@media (min-width: 760px) { /* the photo on the left, everything else beside it, so that it all shows at once */
+  #noteDlg.with-photo .card { width: min(900px, 94vw); display: grid; grid-template-columns: 300px 1fr; grid-template-rows: auto auto auto auto 1fr auto; column-gap: 24px; } #noteDlg.with-photo .card > * { grid-column: 2; min-width: 0; } #noteDlg.with-photo .card > h3, #noteDlg.with-photo .card > .row { grid-column: 1 / 3; }
+  #noteDlg.with-photo .note-shot { grid-column: 1; grid-row: 2 / 6; flex-direction: column; justify-content: space-between; align-items: stretch; } #noteDlg.with-photo .note-shot canvas { margin: auto; } #noteDlg.with-photo .note-shot-do { flex: none; } #noteDlg.with-photo .note-looks { grid-row: 2; } #noteDlg.with-photo .note-gone { align-self: start; }
+}
+/* A photo in a shape (photoshape.js): the words lie on a band over its foot. */
+.note.shape .note-pic { overflow: visible; border-radius: 0; background: none; } .note-pic canvas { display: block; width: 100%; height: 100%; filter: drop-shadow(0 8px 14px rgba(0,0,0,.45)); }
+.note.framed .nh { filter: none; } .note.framed .nh-line { stroke-width: 3px; } .note-cap { position: absolute; border-radius: 18px; background: #0a0b14; border: 1.5px solid var(--nc, #b9b0ff); box-sizing: border-box; box-shadow: 0 8px 20px rgba(0,0,0,.5); pointer-events: auto; }
 /* Taking the photo (selfie.js) */
 .selfie { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 130; background: #05060d; color: #fff; user-select: none; -webkit-user-select: none; }
 .selfie video, .selfie > canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; visibility: hidden; } .selfie video { transform: scaleX(-1); } .selfie.is-live video, .selfie.is-shot > canvas { visibility: visible; }

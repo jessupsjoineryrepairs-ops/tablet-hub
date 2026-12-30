@@ -433,10 +433,13 @@ wrong, pick one when you write the note or tap it later: **Note**, **Heart**, **
 **House**, **Balloon** or **Cat**.
 
 **Photo notes.** On the wall tablet, **+ Note** → **Add a photo** opens the front camera: tap the round button, it counts 3, 2, 1, then **Use
-this photo** or **Take another**. Add words if you like and put it up. It moves, resizes and changes like any other note. The camera is on only
-while you see its picture: it goes off once the photo is taken, when you close it, and by itself after a minute without a touch. The photo is
-kept on the tablet only (`data/notephotos/`), and is deleted the moment its note is closed with the ×. One that never became a note is
-never saved. It isn't in the settings backups or the HomeHub folder. Code: `public/selfie.js`, `public/notes.js`, `core/notes.js`.
+this photo** or **Take another**. Pick a shape to put the photo in it (**Heart**, **Star**, **Cat**, …): the hub finds the heads and moves and
+zooms the photo so that they are all inside, with nobody there it takes the middle. **Whole** keeps the photo as it is. Add words if you like
+and put it up. It moves, resizes and changes like any other note. The camera is on only while you see its picture: it goes off once the photo
+is taken, when you close it, and by itself after a minute without a touch. The photo is kept on the tablet only (`data/notephotos/`), and is
+deleted the moment its note is closed with the ×. One that never became a note is never saved. It isn't in the settings backups or the HomeHub
+folder. The heads are found on the tablet itself (where, not whose), and their places are kept with the note, gone with it too. Code:
+`public/selfie.js`, `public/photoshape.js`, `public/face/`, `public/notes.js`, `core/notes.js`.
 
 ## Lists
 

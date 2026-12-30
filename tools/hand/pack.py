@@ -34,6 +34,7 @@ def read(path, wants, tmp):
         elif op == 'MAX_POOL_2D': steps.append((4, out, [a], None, None, s[1:]))
         elif op == 'PAD': steps.append((5, out, [a], None, None, s[1:] + z[1:]))
         elif op == 'PRELU': steps.append((6, out, [a], const[i[1]].reshape(-1), None, s[1:]))
+        elif op == 'RELU': steps.append((6, out, [a], np.zeros(s[-1]), None, s[1:]))  # the same step as the one above, with nothing left below nought
         elif op == 'RESIZE_BILINEAR': assert z[1] == 2 * s[1]; steps.append((7, out, [a], None, None, s[1:]))
         elif op == 'MEAN': steps.append((8, out, [a], None, None, s[1:]))
         elif op == 'CONCATENATION': steps.append((9, out, [of(v) for v in i], None, None, [shape(v) for v in i]))
