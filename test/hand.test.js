@@ -1,0 +1,107 @@
+'use strict';
+// The music turned with a hand (public/hand): the page's own worker, looking at drawn hands, and what counts as a turn.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const HAND = path.join(__dirname, '..', 'public', 'hand'), { Turn, look } = require('../public/hand/turn');
+const { boost, share } = require('../public/playing');
+const W = 960, H = 540;
+
+// The worker, with its files read from disk. other: a file to swap, or false for one that is missing.
+function open(other = {}) {
+  return new Promise((ok, no) => {
+    let last; const got = [];
+    const ctx = { WebAssembly, Float32Array, Uint8Array, Uint16Array, Uint32Array, Math, JSON, Promise, Error, String, performance: { now: () => 0 },
+      fetch: async (f) => { got.push(f); return { ok: other[f] !== false, arrayBuffer: async () => { const b = other[f] || fs.readFileSync(path.join(HAND, f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } }; },
+      importScripts: (f) => vm.runInContext(fs.readFileSync(path.join(HAND, f), 'utf8'), ctx),
+      postMessage: (d) => { last = d; if (d.ready) ok({ got, see: (m) => { last = null; ctx.onmessage({ data: Object.assign({ w: W, h: H, show: true }, m) }); assert.ok(last && !last.error, last && last.error); return last; } }); else if (d.error) no(new Error(d.error)); } };
+    ctx.self = ctx; vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(HAND, 'worker.js'), 'utf8'), ctx);
+  });
+}
+// An open hand, palm to the camera, drawn as a person would with a thick pen. own: how far it is turned, clockwise as they see it themselves; so the other way round here.
+let room = null;
+function drawn(o) {
+  const d = new Uint8ClampedArray(W * H * 4), k = o.size / 200, a = -(o.own || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), side = o.left ? -1 : 1, bones = [];
+  const at = (x, y) => [o.x + (side * x * c - y * s) * k, o.y + (side * x * s + y * c) * k], bone = (x0, y0, x1, y1, r, tone) => bones.push([at(x0, y0), at(x1, y1), r * k, tone]);
+  if (!o.empty) {
+    bone(0, 20, 0, 420, 27, 0.93); for (const x of [-26, -9, 9, 26]) bone(x * 0.75, 0, x, -78, 19, 1);
+    for (const [x, y, x1, y1, r] of [[-33, -80, -52, -168, 10.5], [-11, -86, -15, -192, 11], [12, -84, 20, -180, 10.5], [32, -72, 52, -142, 9], [-30, -18, -88, -88, 12]]) { bone(x, y, x1, y1, r, 1.04); bone(x1, y1, x1, y1, r * 0.72, 1.12); }
+  }
+  if (!room) { room = new Float32Array(W * H * 3); for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 3) { const v = 92 + 30 * y / H + ((x * 7 + y * 13) % 11), dark = (x % 240) > 200 && y > 200 ? 1 : 0; room[i] = v - 30 * dark; room[i + 1] = v + 6 - 34 * dark; room[i + 2] = v + 14 - 40 * dark; } }
+  const lit = o.lit || 1; for (let i = 0, j = 0; i < d.length; i += 4, j += 3) { d[i] = room[j] * lit; d[i + 1] = room[j + 1] * lit; d[i + 2] = room[j + 2] * lit; d[i + 3] = 255; }
+  for (const [p, q, w, tone] of bones) {
+    const ux = q[0] - p[0], uy = q[1] - p[1], l = ux * ux + uy * uy;
+    for (let y = Math.max(0, Math.floor(Math.min(p[1], q[1]) - w)); y < Math.min(H, Math.max(p[1], q[1]) + w); y++) for (let x = Math.max(0, Math.floor(Math.min(p[0], q[0]) - w)); x < Math.min(W, Math.max(p[0], q[0]) + w); x++) {
+      const t = l ? Math.max(0, Math.min(1, ((x - p[0]) * ux + (y - p[1]) * uy) / l)) : 0, e = Math.hypot(x - p[0] - t * ux, y - p[1] - t * uy) / w; if (e >= 1) continue;
+      const v = tone * (1.02 - 0.42 * e * e * e) * lit, i = 4 * (y * W + x); d[i] = 226 * v; d[i + 1] = 172 * v; d[i + 2] = 146 * v;
+    }
+  }
+  return d;
+}
+// Plays a film at so many ms a picture. how(seconds) -> how the hand is held. Gives the steps, and when a turn first counted.
+function play(e, how, secs, ms = 125) {
+  const r = { up: 0, down: 0, ready: null, did: {} };
+  for (let t = 0; t < secs * 1000; t += ms) {
+    const x = e.see({ dots: drawn(how(t / 1000)), t: 5000 + t }); r.did[x.did] = (r.did[x.did] || 0) + 1;
+    if (x.on && r.ready === null) r.ready = t / 1000; if (x.steps > 0) r.up++; if (x.steps < 0) r.down++;
+  }
+  return r;
+}
+const ease = (t, a, b) => (t < a ? 0 : t > b ? 1 : (1 - Math.cos(Math.PI * (t - a) / (b - a))) / 2);
+const turned = (own, o) => (t) => Object.assign({ size: 170, x: 480, y: 330 + 600 * (1 - ease(t, 0.3, 0.8)) }, o, { own: own * (ease(t, 2, 2.5) - ease(t, 4, 4.5)) });
+
+test('a hand turned clockwise, as its owner sees it, is louder, and anticlockwise softer: left and right, near and further away, and in the evening', async () => {
+  for (const left of [false, true]) for (const own of [42, -42]) {
+    const r = play(await open(), turned(own, { left }), 5), way = (left ? 'left ' : 'right ') + own;
+    assert.ok(r.ready > 0.9 && r.ready < 2, way + ': a hand held up is seen before it turns: ' + r.ready);
+    if (own > 0) assert.ok(r.up >= 3 && r.up <= 8 && !r.down, way + ': ' + JSON.stringify(r)); else assert.ok(r.down >= 3 && r.down <= 8 && !r.up, way + ': ' + JSON.stringify(r));
+  }
+  let r = play(await open(), turned(42, { size: 95, x: 700, lit: 0.4 }), 5); assert.ok(r.up >= 3 && !r.down, 'further away, to the side, in a dark room: ' + JSON.stringify(r));
+  r = play(await open(), turned(-42, {}), 5, 250); assert.ok(r.down >= 2 && !r.up, 'four pictures a second: ' + JSON.stringify(r));
+});
+
+test('waving, walking past, letting the arm drop and a hand that only rests there leave the music alone', async () => {
+  const none = (r, what) => assert.deepStrictEqual([r.up, r.down], [0, 0], what + ': ' + JSON.stringify(r)), up = (t) => 330 + 600 * (1 - ease(t, 0.3, 0.8));
+  none(play(await open(), (t) => ({ size: 170, x: 480 + 50 * Math.sin(8 * t), y: up(t), own: 30 * Math.sin(8 * t) }), 5), 'waving');
+  none(play(await open(), (t) => ({ size: 170, x: -100 + 280 * t, y: 330, own: 15 * Math.sin(6 * t) }), 4), 'walking past');
+  none(play(await open(), (t) => ({ size: 170, x: 480, y: up(t), own: 120 * ease(t, 2, 2.6) }), 4), 'the arm drops sideways');
+  none(play(await open(), (t) => ({ size: 170, x: 480, y: up(t), own: 12 }), 5), 'held up and not turned');
+});
+
+test('an empty room costs next to nothing: only the tiny pictures are compared, also when a lamp goes on', async () => {
+  const r = play(await open(), (t) => ({ empty: true, lit: t > 1.5 ? 1.25 : 1 }), 3);
+  assert.deepStrictEqual(Object.keys(r.did), ['still'], JSON.stringify(r.did));
+});
+
+test('both sets of sums give the same answer, and a file that is missing or cut short is said, not guessed', async () => {
+  const dots = drawn({ size: 170, x: 480, y: 330 }), slow = fs.readFileSync(path.join(HAND, 'hand.wasm')), joints = [];
+  for (const other of [{}, { 'hand-fast.wasm': Buffer.from([0, 1, 2, 3]) }]) {
+    const e = await open(other); assert.strictEqual(e.got.includes('hand.wasm'), !!other['hand-fast.wasm'] || !WebAssembly.validate(fs.readFileSync(path.join(HAND, 'hand-fast.wasm')))); // (Node 20 doesn't know the fast sums) assert.ok(slow.length > 1000);
+    e.see({ dots: drawn({ empty: true }), t: 0 }); let r; for (let t = 125; t < 2000 && !(r && r.did === 'hand'); t += 125) r = e.see({ dots, t }); assert.strictEqual(r.did, 'hand'); joints.push(r.sight);
+  }
+  joints[0].forEach((p, i) => assert.ok(Math.hypot(p[0] - joints[1][i][0], p[1] - joints[1][i][1]) < 0.5));
+  await assert.rejects(open({ 'net.bin': false }), /net\.bin is missing/);
+  await assert.rejects(open({ 'net.bin': fs.readFileSync(path.join(HAND, 'net.bin')).subarray(0, 100000) }), /not whole/);
+});
+
+test('what counts as a turn', () => {
+  // Joints of an open hand, turned own degrees clockwise as its owner sees it (so the other way round in the camera's picture).
+  const hand = (own, o = {}) => { const a = -own * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), at = (x, y) => [480 + (o.x || 0) + x * c - y * s, 300 + x * s + y * c], p = [at(0, 0)];
+    for (let f = 0; f < 5; f++) for (let j = 1; j < 5; j++) { const fold = o.fist && f && j > 2; p.push(at((f - 2.5) * 22 * (o.edge ? 0.2 : 1), fold ? -70 : f ? -80 - 28 * (j - 1) : -30 * j)); } return look(p, 960, 540); };
+  assert.ok(Math.abs(hand(30).turn - 30) < 2 && Math.abs(hand(-30).turn + 30) < 2);
+  const run = (f, secs, ms = 100) => { const k = new Turn(); let up = 0, down = 0, on = 0; for (let t = 0; t <= secs * 1000; t += ms) { const r = k.see(f(t / 1000), 1000 + t); if (r.on) on++; if (r.steps > 0) up++; if (r.steps < 0) down++; } return [up, down, on > 0]; };
+  const far = run((t) => hand(t < 1 ? 0 : 60), 3), some = run((t) => hand(t < 1 ? 0 : 35), 3); assert.ok(some[0] >= 4 && !some[1] && far[0] > some[0], 'further round is faster');
+  assert.deepStrictEqual(run((t) => hand(t < 1 ? 0 : 18), 3), [0, 0, true], 'a little askew is no turn');
+  assert.deepStrictEqual(run((t) => hand(t < 1 ? 28 : 0), 3), [0, 0, true], 'held askew and put upright is no turn either');
+  assert.deepStrictEqual(run(() => hand(45), 3), [0, 0, false], 'it has to start upright');
+  assert.deepStrictEqual(run((t) => hand(t < 1 ? 0 : 40, { fist: true }), 3), [0, 0, false], 'a fist'); assert.deepStrictEqual(run((t) => hand(t < 1 ? 0 : 40, { edge: true }), 3), [0, 0, false], 'the edge of a hand');
+  assert.deepStrictEqual(run((t) => (t < 1 ? hand(0) : null), 3).slice(0, 2), [0, 0], 'gone');
+  assert.deepStrictEqual(run((t) => (t < 1 ? hand(0) : hand(40, { x: 900 * (t % 0.4) })), 3).slice(0, 2), [0, 0], 'on the move');
+});
+
+test('a pip is made louder while the music is turned down, as far as it can be, and nothing else is', () => {
+  assert.strictEqual(boost({ all: 40, at: 40 }), 1); assert.strictEqual(boost({ all: 40, at: 80 }), 1); assert.ok(share({ all: 40, at: 80 }) < 1);
+  assert.ok(boost({ all: 60, at: 47 }) > 1.5); assert.strictEqual(boost({ all: 100, at: 7 }), 4); assert.strictEqual(boost({ all: 60, at: 0 }), 1);
+});

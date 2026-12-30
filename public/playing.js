@@ -101,7 +101,8 @@
   }
   function share(l) { // never so soft that a doorbell or timer is lost under loud music
     return l.at > l.all ? (l.all ? Math.max(0.3, Math.pow(10, (db(l.all) - db(l.at)) / 20)) : 0) : 1; }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { now: now, tablet: tablet, levels: levels, everything: everything, share: share }; return; }
+  function boost(l) { return l.at && l.at < l.all ? Math.min(4, Math.pow(10, (db(l.all) - db(l.at)) / 20)) : 1; } // how much louder a short pip has to be made while the music is turned down
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { now: now, tablet: tablet, levels: levels, everything: everything, share: share, boost: boost }; return; }
 
   var U = root.HubUI, el = U.$('playCard'), esc = U.esc, PAUSED_MS = 2 * 60000, AWAY_MS = 2 * 60000;
   var started = {}, held = {}, said = {}, at = null, drawn = '', holding = 0, shut = {};
@@ -220,5 +221,5 @@
   window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   window.addEventListener('resize', function () { if (cur) { place(); far(); } });
   setInterval(draw, 15000);
-  root.HubPlaying = { draw: draw, tablet: tablet, levels: levels, everything: everything, share: share }; draw();
+  root.HubPlaying = { draw: draw, tablet: tablet, levels: levels, everything: everything, share: share, boost: boost }; draw();
 })(typeof window !== 'undefined' ? window : this);

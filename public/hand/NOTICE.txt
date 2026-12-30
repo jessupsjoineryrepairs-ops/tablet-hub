@@ -1,0 +1,10 @@
+The hub's own eye for a hand: where it comes from
+
+net.bin        The palm finder and the joint finder of MediaPipe Hands, the light ones ("palm_detection_lite" and "hand_landmark_lite"),
+               Copyright The MediaPipe Authors (Google), as they come in the Python package mediapipe 0.10.21.
+               Apache License 2.0, in full in LICENSE.txt here.
+               https://github.com/google-ai-edge/mediapipe  ·  F. Zhang and others, "MediaPipe Hands: On-device Real-time Hand Tracking", 2020
+               Changed here: written as a plain list of steps for hand.wasm.
+
+hand.wasm, hand-fast.wasm
+               Made from tools/hand/hand.c, written for this hub.
