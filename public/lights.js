@@ -42,7 +42,7 @@
   // Pictures that move, as long as their window is open: the big one as often as the screen shows a new picture (up to about sixty times a second), the small
   // ones half as often, and only those in sight. When the screen can't keep up (lag: how long it takes from one picture to the next) it goes a step down:
   // a big picture that is a little less sharp costs a lot less. Drawing never takes more than a few thousandths of a second, so a tap is answered at once.
-  var STEPS = [{ sharp: 1.75, big: 13, few: 30 }, { sharp: 1.25, big: 13, few: 45 }, { sharp: 1, big: 30, few: 70 }], loop = { on: false, big: 0, turn: 0, last: 0, lag: 16, step: 0, since: 0, moved: -999 };
+  var STEPS = [{ sharp: 1.75, big: 13, few: 30 }, { sharp: 1.25, big: 13, few: 45 }, { sharp: 1, big: 30, few: 70 }], loop = { on: false, big: 0, turn: 0, last: 0, lag: 16, step: 0, since: 0, moved: -999, was: 0, pace: 16 };
   // While something scrolls nothing is redrawn: moving the page is all the screen has to do then ("make sure it's the best scrolling it can be", 30 December 2026). Only what is about
   // to come into sight gets its picture, a little at a time, and once the page stands still they all move on.
   document.addEventListener('scroll', function () { loop.moved = performance.now(); }, { capture: true, passive: true });
@@ -54,7 +54,13 @@
     if (M ? shut('maker', 'mk-sheet') : me !== S.guest && shut('lab', 'lab-sheet')) { loop.on = false; return M ? S.leave() : close(); }
     requestAnimationFrame(beat);
     var t = Date.now() / 1000 % 86400, began = performance.now(), l = me.cards, n = l.length, some = 0, i, c, spent = function () { return performance.now() - began; };
-    if (now - loop.moved < 140) { loop.last = 0; for (i = 0; i < n && spent() < 2; i++) if ((c = l[i]).near && c.play && !c.drawn) { paintCard(me, c, t); c.at = now; } return; } // (at: without it a picture that was first drawn during a scroll never moved)
+    if (now - loop.moved < 140) { // scrolling: what comes into sight has its picture first, then those in sight move on, as many as there is time for
+      if (loop.was) loop.pace += (Math.min(120, now - loop.was) - loop.pace) * 0.1; loop.was = now; loop.last = 0; var room = loop.pace > 40 ? 2 : loop.pace > 24 ? 4 : 6;
+      for (i = 0; i < n && spent() < room; i++) if ((c = l[i]).see && c.play && !c.drawn) { paintCard(me, c, t); c.at = now; }
+      for (i = 0; i < n && spent() < room; i++) { c = l[loop.turn = (loop.turn + 1) % n]; if (c.see && c.play && !c.play.still && now - c.at > 60) { paintCard(me, c, t); c.at = now; } }
+      for (i = 0; i < n && spent() < 2; i++) if ((c = l[i]).near && c.play && !c.drawn) { paintCard(me, c, t); c.at = now; }
+      return;
+    } loop.was = 0;
     if (loop.last) loop.lag += (Math.min(120, now - loop.last) - loop.lag) * 0.05; loop.last = now;
     if (loop.lag > 25 && loop.step < STEPS.length - 1 && now - loop.since > 1500) { loop.step++; loop.since = now; loop.lag = 16; } else if (!loop.since) loop.since = now;
     var how = STEPS[loop.step]; if (now - loop.big > (me.away ? 250 : how.big)) { loop.big = now; me.draw(); }
@@ -149,6 +155,7 @@
     box.classList.toggle('wide', together()); if (L.filter === 'Playlists' && L.list.length) { box.innerHTML = S.lists.html(L); S.lists.pics(L, box); } else if (L.mk) S.lists.marks(L);
     if (L.filter === 'Playlists') { /* (they have their pictures) */ } else if (together()) S.all.cards(L, box); else [].forEach.call(box.querySelectorAll('.lx-card[data-v]'), function (b) { var x = find(b.getAttribute('data-v')); L.cards.push({ el: b.querySelector('canvas'), x: x, see: false }); });
     watch(L, meet); L.sig = null; if (!L.pre) goBack(); run();
+    if (!L.ahead && !together() && L.filter !== 'Playlists') { L.ahead = true; L.cards.forEach(function (c) { if (c.x.film && !c.x.films) fetchFilm(L, c.x, function () {}, c.id, true); }); } // the others while there is nothing to do, so they are there before you are
   }
   S.sorted = sorted;
   function find(v) { return L.list.filter(function (x) { return x.id === v; })[0] || null; }
@@ -158,11 +165,15 @@
     var got = function () { c.play = G.quick(G.player(c.x, c.o || me.o), c.x.films ? 1 : paceOf(c.x.tempo)); if (c.play.still && !c.own) c.el.parentNode.classList.add('stands'); }; // (one that is made to stand still says so)
     if (c.play) return; if (!c.x.film || c.x.films) return got(); if (!c.asked) { c.asked = true; fetchFilm(me, c.x, got, c.id); }
   }
-  function fetchFilm(me, x, then, id) { // id: the light it's for, when they're not all the same
-    me.line = (me.line || Promise.resolve()).then(function () {
-      if ((L !== me && S.guest !== me) || x.films) return x.films && then();
-      return U.api('GET', '/api/effects/film?device=' + encodeURIComponent(id || me.tab.ids[0]) + '&id=' + encodeURIComponent(x.id)).then(function (r) { x.films = r.films; x.at = paceOf(x.id === (dev(id || me.tab.ids[0]).state || {}).effect && !id ? (dev(me.tab.ids[0]).state || {}).tempo : x.tempo); then(); }, function () { x.film = false; then(); });
-    });
+  // The frames of painted ones come from the hub, two at a time: what was asked for last goes first, as that is what is in sight now. ahead: only when there is nothing else to get.
+  function fetchFilm(me, x, then, id, ahead) { // id: the light it's for, when they're not all the same
+    var w = { me: me, x: x, then: then, id: id, ahead: ahead }; me.line = me.line || { wait: [], ahead: [], busy: 0 }; if (ahead) me.line.ahead.push(w); else me.line.wait.push(w); nextFilm(me.line);
+  }
+  function nextFilm(q) {
+    var w, me, x, id, done; if (q.busy > 1) return; w = q.wait.pop() || (q.busy ? null : q.ahead.shift()); if (!w) return; x = w.x; id = w.id; me = w.me;
+    if (x.films) { w.then(); return nextFilm(q); } if (L !== me && S.guest !== me) return nextFilm(q); // (that page is gone)
+    q.busy++; done = function () { q.busy--; w.then(); nextFilm(q); };
+    U.api('GET', '/api/effects/film?device=' + encodeURIComponent(id || me.tab.ids[0]) + '&id=' + encodeURIComponent(x.id)).then(function (r) { x.films = r.films; x.at = paceOf(x.id === (dev(id || me.tab.ids[0]).state || {}).effect && !id ? (dev(me.tab.ids[0]).state || {}).tempo : x.tempo); done(); }, function () { if (!x.films && !w.ahead) x.film = false; done(); }); nextFilm(q);
   }
   // The same moving pictures on another page (plan.js, and a light's effects in app.js): every canvas in the box with an effect's name on it (data-fx). r: what the hub said about this light's
   // effects, up: is that page still there? When a page is only written anew, the pictures it had are put back, so they don't blink.

@@ -64,7 +64,7 @@ class LightLists {
     if (p && (p.follow || []).includes(dev.id)) {
       const from = p.devices.map((id) => this.registry.get(id)).filter(Boolean)[0], key = [from && from.id, item.id, dev.id].join('|'), had = this.known.get(key); if (!from) return null;
       if (had && (!myfx.is(had) || myfx.get(had))) return had;
-      const m = match.closest(this.registry, from, item.id, dev); if (!m) return null; if (myfx.pick(m.id)) this.registry.emit('change', dev); // its list has a new one
+      const m = match.closest(this.registry, from, item.id, dev, p.seen); if (!m) return null; if (myfx.pick(m.id)) this.registry.emit('change', dev); // its list has a new one
       if (this.known.size > 400) this.known.clear(); this.known.set(key, m.id); return m.id;
     }
     const view = this.registry.publicView(dev), t = /^all:/.test(item.id) && themes.LIST.find((x) => x.id === item.id);
@@ -95,7 +95,7 @@ class LightLists {
   }
   // While one is being made: the lights that go along show what they would play for it.
   async show(b) {
-    const p = { devices: [String(b.from || '')], follow: (Array.isArray(b.follow) ? b.follow : []).slice(0, 20).map(String) };
+    const p = { devices: [String(b.from || '')], follow: (Array.isArray(b.follow) ? b.follow : []).slice(0, 20).map(String), seen: {} };
     await Promise.all(p.follow.map((id) => { const d = this.registry.get(id), e = d && d.kind === 'light' && this._of({ id: String(b.id || '') }, d, p); return e && this.registry.action(id, 'effect', e).catch(() => {}); }));
   }
   async next(id) { const p = this.get(id), r = this.run(id); if (!r) return this.play(id); return { name: p.name, failed: await this._go(p, r, await this._still(r)) }; }
