@@ -213,9 +213,9 @@
     ids.forEach(function (k) { var me = L; U.act(k, 'effect', x.id).catch(function () { if (L === me && me.want && me.want.id === x.id) { me.want = null; me.sig = null; } }); });
   }
 
-  // ---- After an effect is tapped: its colours and its speed, and then it plays ----
+  // ---- "Colours and speed" of the effect that plays ----
   // "I want to be able to choose that effect and then have a choice to change the colours, the colour schemes of that effect, and then the speed of it, and then it just plays on my lights"
-  // (30 December 2026). L.pre: { x: the effect, set: the scheme (null: as it was made), speed: 1-100, show: which schemes }
+  // (30 December 2026). It came between the tap and the lights then, and that same day: "I don't want that. Whatever I press is what plays." So a tap plays at once, and this is a button of its own. L.pre: { x: the effect, set: the scheme (null: as it was made), speed: 1-100, show: which schemes }
   function xmas() { var d = new Date(); return d.getMonth() === 11 && d.getDate() < 27; }
   function parted(x) { return x.parts ? Object.keys(x.parts).map(function (k) { return x.parts[k]; }) : [x]; }
   function canColour(x) { return parted(x).some(function (p) { return p.tint || p.from; }); }
@@ -227,11 +227,11 @@
     L.box.classList.add('choosing'); setHtml(); schemes(); run();
   }
   function setHtml() {
-    var p = L.pre, many = L.tab.ids.length > 1 && !together(), away = !(together() ? L.on.length : L.on.some(function (k) { return dev(k).online; }));
+    var p = L.pre, many = L.tab.ids.length > 1 && !together();
     L.box.querySelector('.lx-set').innerHTML = '<h3>' + esc(p.x.name) + '</h3><p>' + esc(p.x.about || '') + '</p>' +
       '<label class="lx-bri lx-tempo"><span>Speed</span><small>Slower</small><input type="range" min="1" max="100" value="' + p.speed + '" style="--p:' + p.speed + '%" data-lx-tempo><small>Faster</small></label>' +
       (many ? '<div class="lx-on"><span>Play on</span>' + L.tab.ids.map(function (k) { return '<button data-lx="on" data-v="' + esc(k) + '" class="' + (L.on.indexOf(k) >= 0 ? 'sel' : '') + '"' + (dev(k).online ? '' : ' disabled') + '>' + esc(dev(k).name) + '</button>'; }).join('') + '</div>' : '') +
-      '<div class="lx-acts"><button class="btn primary big" data-lx="go"' + (away && !L.tab.ids.some(function (k) { return dev(k).online; }) ? ' disabled' : '') + '>' + ICON.play + 'Play on my lights</button>' + (together() || !p.x.like ? '' : '<button class="btn" data-lx="more">' + ICON.pen + 'Change more</button>') + '</div>';
+      '<div class="lx-acts"><button class="btn primary big" data-lx="go">Done</button>' + (together() || !p.x.like ? '' : '<button class="btn" data-lx="more">' + ICON.pen + 'Change more</button>') + '</div>';
   }
   function schemes() {
     var p = L.pre, box = L.box.querySelector('.lx-cols'), own = p.x.own && p.x.own.length, top = box.querySelector('.lx-sch'), at = top ? top.scrollTop : 0;
@@ -250,7 +250,7 @@
     return G.quick(G.player(set && x.tint ? { like: E.tint(x.tint === true ? x.like : x.tint, set) } : x, o), k);
   }
   function drawPre() {
-    var p = L.pre, tag = L.box.querySelector('.lx-tag'); if (tag.textContent !== 'Preview') { tag.textContent = 'Preview'; tag.className = 'lx-tag'; }
+    var p = L.pre, tag = L.box.querySelector('.lx-tag'); if (tag.textContent !== 'Playing now') { tag.textContent = 'Playing now'; tag.className = 'lx-tag on'; }
     if (together()) return S.all.draw(L);
     var key = JSON.stringify([p.x.id, p.set && p.set[1], p.speed, !!p.x.films, p.x.at]); if (!L.o) return;
     if (p.key !== key) { p.key = key; p.play = dress(p.x, L.o); p.began = p.began || clock(); if (p.x.film && !p.x.films) fetchFilm(L, p.x, function () {}); }
@@ -261,19 +261,19 @@
   var CHOOSE = {
     unpick: function () { if (L.pre) done(); }, tune: function () { var x = find(current().id); if (x) choices(x); },
     schemes: function (v) { L.pre.show = v; var s = L.box.querySelector('.lx-sch'); if (s) s.scrollTop = 0; schemes(); },
-    scheme: function (v, b) { if (v === 'now') return; L.pre.set = v === '' ? null : L.pre.sets[Number(v)]; [].forEach.call(L.box.querySelectorAll('.lx-sch .sch'), function (x) { x.classList.toggle('sel', x === b); }); },
+    scheme: function (v, b) { if (v === 'now') return; L.pre.set = v === '' ? null : L.pre.sets[Number(v)]; [].forEach.call(L.box.querySelectorAll('.lx-sch .sch'), function (x) { x.classList.toggle('sel', x === b); }); live(); },
     more: function () { var p = L.pre, x = p.x, like = p.set && x.tint ? E.tint(x.tint === true ? x.like : x.tint, p.set[1]) : p.set && x.from ? Object.assign({}, x.like, { colors: p.set[1] }) : x.like, back = L.back; HubLights.make(x.by === 'me' && !p.set && p.speed === p.from ? { id: x.id, device: first(), on: L.on, back: back || lab } : { like: like, name: x.name, device: first(), on: L.on, quick: paceOf(p.speed), back: back || lab }); },
-    go: function () {
-      var p = L.pre, x = p.x, all = together(), me = L, ids = all ? S.all.chosen(L) : L.on.filter(function (k) { var l = (dev(k).state || {}).effects; return dev(k).online && (!l || l.some(function (e) { return e.id === x.id; })); }), body, ask;
-      if (!ids.length) { var on = L.box.querySelector(all ? '.lx-lights' : '.lx-set .lx-on'); if (on) { on.classList.remove('nudge'); void on.offsetWidth; on.classList.add('nudge'); } return U.toast(L.tab.ids.length > 1 ? 'First tap which of them it should play on.' : 'It isn\'t answering right now.', true); }
-      body = { items: ids.map(function (k) { return { device: k, id: all ? x.parts[L.kinds[k].kind].id : x.id }; }), colors: p.set ? p.set[1] : undefined, scheme: p.set ? p.set[0] : undefined, speed: all && p.speed === p.from ? undefined : p.speed };
-      var send = function () { return U.api('POST', '/api/effects/play', body).then(function (r) { if (r.failed && r.failed.length) U.toast(r.failed.join('. '), true); return r; }, function (e) { U.toast(e.message, true); throw e; }); };
-      ask = !all && ids.map(dev).filter(function (d) { return HubLights.asks(d, x.id); })[0]; if (ask) return HubLights.make({ device: ask.id, check: true, play: x.id, send: send, on: ids, back: L.back || lab });
-      if (!all) pref('on', L.tab.kind === 'strip' ? ids : pref('on') || []);
-      send().then(function () { if (all && L === me) { L.want = null; L.sig = null; } }, function () {});
-      U.toast('Playing ' + x.name + (p.set ? ' in ' + p.set[0] : '') + '.'); done();
-    }
+    go: function () { if (L.pre.late) { clearTimeout(L.pre.late); send(L.pre); } done(); }
   };
+  // Whatever is pressed is what plays: other colours or another speed go to the lights as they are picked. (A slider or a few taps in a hurry: only the last.)
+  function live() { var p = L.pre; clearTimeout(p.late); p.late = setTimeout(function () { if (L && L.pre === p) send(p); }, 220); }
+  function send(p) {
+    var x = p.x, all = together(), me = L, ids = all ? S.all.chosen(L) : L.on.filter(function (k) { var l = (dev(k).state || {}).effects; return dev(k).online && (!l || l.some(function (e) { return e.id === x.id; })); }), body; p.late = 0;
+    if (!ids.length) { var on = L.box.querySelector(all ? '.lx-lights' : '.lx-set .lx-on'); if (on) { on.classList.remove('nudge'); void on.offsetWidth; on.classList.add('nudge'); } return U.toast(L.tab.ids.length > 1 ? 'First tap which of them it should play on.' : 'It isn\'t answering right now.', true); }
+    body = { items: ids.map(function (k) { return { device: k, id: all ? x.parts[L.kinds[k].kind].id : x.id }; }), colors: p.set ? p.set[1] : undefined, scheme: p.set ? p.set[0] : undefined, speed: all && p.speed === p.from ? undefined : p.speed };
+    if (!all) pref('on', L.tab.kind === 'strip' ? ids : pref('on') || []);
+    U.api('POST', '/api/effects/play', body).then(function (r) { if (r.failed && r.failed.length) U.toast(r.failed.join('. '), true); if (all && L === me) { L.want = null; L.sig = null; } }, function (e) { U.toast(e.message, true); });
+  }
 
   function close() { if (!L) return; if (L.eye) L.eye.disconnect(); L.eye = null; L.draw = null; L.cards = []; }
 
@@ -282,17 +282,17 @@
     var a = b.getAttribute('data-lx'), v = b.getAttribute('data-v'), d = dev(first()), x, i;
     if (a === 'tab') { if (v !== L.tab.key) { pref('tab', v); close(); L = null; lab(); } return; }
     if (a === 'filter') { L.filter = v; L.top = 0; return grid(); }
-    if (a === 'play') return (x = find(v)) && (canChoose(x) ? choices(x) : play(x));
+    if (a === 'play') return (x = find(v)) && play(x);
     if (CHOOSE[a]) return CHOOSE[a](v, b);
     if (a === 'dice') { var from = L.list.filter(function (y) { return y.id !== current().id && !y.fold && !y.pick && (L.filter === 'All' ? (y.by !== 'simple' || L.tab.key === 'others') && (!/Christ|New Y/.test(y.mood) || season().indexOf(y.mood) >= 0) : L.cards.some(function (c) { return c.x === y; })); }); return from.length ? play(from[Math.floor(Math.random() * from.length)]) : undefined; }
     if (a === 'power') { L.want = null; var on = together() ? !L.on.some(S.all.lit) : !(d.state || {}).on; return (L.on.length ? L.on : [first()]).forEach(function (k) { U.act(k, 'power', on).catch(function () {}); }); }
-    if (a === 'on') { i = L.on.indexOf(v); var was = first(); if (i < 0) L.on.push(v); else L.on.splice(i, 1); L.want = null; L.sig = null; if (L.pre) setHtml(); pref(together() ? 'onAll' : 'on', L.on); return L.tab.key === 'others' && first() !== was ? load() : undefined; } // (each brand has its own list)
+    if (a === 'on') { i = L.on.indexOf(v); var was = first(); if (i < 0) L.on.push(v); else L.on.splice(i, 1); L.want = null; L.sig = null; if (L.pre) { setHtml(); if (i < 0) live(); } pref(together() ? 'onAll' : 'on', L.on); return L.tab.key === 'others' && first() !== was ? load() : undefined; } // (each brand has its own list)
     if (a === 'love') { x = find(current().id); if (!x) return; var me = L; return U.api('POST', '/api/effects/love', { id: x.id, on: L.loved.indexOf(x.id) < 0 }).then(function (r) { if (L !== me) return; me.loved = r.loved; grid(); }, function (e) { U.toast(e.message, true); }); }
     if (a === 'new') return HubLights.make({ device: L.tab.kind === 'panels' ? L.tab.ids[0] : null, kind: L.tab.kind, on: L.tab.kind === 'strip' ? L.on : null, back: lab });
     if (a === 'edit') { x = find(current().id); if (x) HubLights.make(x.by === 'me' ? { id: x.id, device: first(), on: L.on, back: lab } : { like: x.like, name: x.name, device: first(), on: L.on, quick: tempoOf(), back: lab }); }
   });
   $('sheetBody').addEventListener('input', function (ev) {
-    if (state.sheetMode === 'lab' && L && L.pre && ev.target.hasAttribute('data-lx-tempo')) { L.pre.speed = Number(ev.target.value); if (Math.abs(L.pre.speed - 50) <= 3) L.pre.speed = 50; ev.target.style.setProperty('--p', ev.target.value + '%'); return; }
+    if (state.sheetMode === 'lab' && L && L.pre && ev.target.hasAttribute('data-lx-tempo')) { L.pre.speed = Number(ev.target.value); if (Math.abs(L.pre.speed - 50) <= 3) L.pre.speed = 50; ev.target.style.setProperty('--p', ev.target.value + '%'); live(); return; }
     if (state.sheetMode !== 'lab' || !L || !ev.target.hasAttribute('data-lx-bri')) return;
     var v = Number(ev.target.value); ev.target.style.setProperty('--p', v + '%'); clearTimeout(L.sliding); (function (me) { me.sliding = setTimeout(function () { me.sliding = 0; }, 2500); })(L);
     (together() ? L.on.filter(S.all.lit) : L.on.length ? L.on : [first()]).forEach(function (k) { U.slideSend(k, 'brightness', v); });
