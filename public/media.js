@@ -85,7 +85,11 @@
   }
   function hears() { try { return U.onTablet() && !!window.HubApp && !!HubApp.music; } catch (e) { return false; } }
   function here() { if (!hears() || !window.HubPlaying || !HubPlaying.tablet) return null; try { var r = JSON.parse(HubApp.music()), l; r.own = !!(U.talking && U.talking()); l = HubPlaying.tablet(r, Date.now(), mem); if (l) l.volume = U.musicVolume(); return l; } catch (e) { return null; } }
+  var plays = false; // this tablet, as it was at the last look
   window.HubMedia = {
+    // Is music (or a video) playing on this tablet itself? Then a hand may turn it (hands.js).
+    onTablet: function () { if (!hears()) return false; var w = M.spotify.now; return plays || !!(w && w.playing && w.device === 'Home hub'); },
+    hears: hears,
     dimmed: dimmed,
     // Signed in to Spotify: what that says. Otherwise what this tablet itself is playing.
     now: function () { var w = M.spotify.now, l = w && w.playing ? null : here(); own = !!l; return l || w; },
@@ -109,7 +113,8 @@
   if (hears()) document.addEventListener('visibilitychange', function () { if (!document.hidden) { HubMedia.look(); setTimeout(HubMedia.look, 1200); } }); // back from Spotify; by the second look it's clear what plays
   if (hears()) setInterval(function () {
     if (document.hidden) return;
-    var l = here(), k = JSON.stringify(l), t = JSON.stringify(l ? { on: true, playing: !!l.playing, title: l.title, artist: l.artist } : { on: false });
+    var l = here(), k = JSON.stringify(l); plays = !!(l && l.playing) || !!(M.youtube.current && JSON.parse(HubApp.music()).active);
+    var t = JSON.stringify(l ? { on: true, playing: !!l.playing, title: l.title, artist: l.artist } : { on: false });
     try { if (l && l.playing) sessionStorage.setItem(UP, String(Date.now())); else sessionStorage.removeItem(UP); } catch (e) { /* private mode */ }
     if (k !== heard) { heard = k; if (U.state.page === 'home') HubMedia.look(); }
     if (t !== told || (l && Date.now() - toldAt > 60000)) { told = t; toldAt = Date.now(); api('POST', '/api/media/tablet', JSON.parse(t)).catch(function () { told = ''; }); }

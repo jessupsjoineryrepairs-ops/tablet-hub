@@ -1,0 +1,101 @@
+/* The music, louder or softer with a turn of the hand in front of the wall tablet's own camera. Off until somebody turns it on (Settings → Cameras).
+   The camera is only on while music plays on this tablet and the hub is what's on its screen, and the hub says so for as long as it is. The pictures go to
+   hand/worker.js, beside the page, and no further: nothing is kept, nothing is sent. What a turn is, is in hand/turn.js. */
+(function () {
+  'use strict';
+  var U = window.HubUI; if (!U) return;
+  var $ = U.$, KEY = 'hubHand', STEP = 5;
+  var worker = null, ready = false, cam = null, asking = 0, busy = false, timer = 0, musicAt = 0, wait = 0, cover = false, problem = '', aim = null, shownAt = 0, slow = [];
+  function isOn() { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } }
+  function trying() { var el = $('handSay'); return !!el && el.offsetParent !== null; } // its settings are open: it can be tried there without music
+  function can() { return U.onTablet() && window.HubMedia && HubMedia.hears() && U.musicVolume() != null; }
+  function want() {
+    var t = Date.now(); if (!isOn() || !can() || document.hidden || U.camBusy()) return false;
+    if (HubMedia.onTablet()) musicAt = t;
+    return trying() || (t - musicAt < 8000 && !cover && !U.resting()); // (between two songs it stays on)
+  }
+  function say() {
+    var el = $('handSay'); if (!el) return;
+    var ms = slow.length ? Math.round(slow.reduce(function (a, b) { return a + b; }, 0) / slow.length) : 0;
+    el.textContent = problem ? problem : !isOn() ? '' : cam && ready ? 'The camera is on, so you can try it now.' + (ms ? ' Each look takes ' + ms + ' ms.' : '') : U.camBusy() ? 'Someone is looking through the tablet, so this waits.' : 'Starting the camera…';
+  }
+
+  // ---------- The camera and the worker ----------
+  function start() {
+    if (cam || asking || Date.now() < wait) return;
+    var no = asking = Date.now();
+    if (!worker) {
+      ready = false; worker = new Worker('hand/worker.js');
+      worker.onmessage = function (e) { heard(e.data); }; worker.onerror = function (e) { heard({ error: e.message || 'the worker stopped' }); };
+    }
+    U.frontCam().then(function (st) {
+      if (asking !== no) return st.getTracks().forEach(function (t) { t.stop(); }); // no longer wanted
+      asking = 0; problem = ''; try { localStorage.setItem('hubCamOk', '1'); } catch (e) {}
+      var v = document.createElement('video'); v.muted = true; v.playsInline = true; v.srcObject = st;
+      var c = cam = { stream: st, video: v }; $('handOn').className = 'hand-on';
+      st.getTracks()[0].onended = function () { if (cam === c) { stop(); wait = Date.now() + 15000; } }; // another app took it
+      return v.play().then(function () { if (cam === c) shoot(); });
+    }).catch(function (e) { if (asking === no) asking = 0; stop(); fail((e && e.message) || 'The tablet\'s camera wouldn\'t start.'); });
+  }
+  function fail(why) { problem = why; wait = Date.now() + 60000; console.warn('[hand] ' + why); say(); }
+  function stop() {
+    asking = 0; clearTimeout(timer); $('handOn').className = 'hand-on hidden'; hide(); if (!cam) return;
+    cam.stream.getTracks().forEach(function (t) { t.onended = null; t.stop(); }); cam.video.srcObject = null; cam = null;
+  }
+  // One picture at a time: the next goes when the last has been looked at, and later on a tablet that finds it hard work.
+  function shoot(ms) {
+    clearTimeout(timer); timer = setTimeout(function () {
+      var c = cam; if (!c || busy) return;
+      if (!ready || !c.video.videoWidth) return shoot(300);
+      busy = true;
+      createImageBitmap(c.video).then(function (b) { if (cam !== c) { b.close(); busy = false; return; } worker.postMessage({ pic: b, t: Date.now() }, [b]); }).catch(function () { busy = false; shoot(1000); });
+    }, ms || 0);
+  }
+  function heard(r) {
+    if (r.ready) { ready = true; return; }
+    busy = false;
+    if (r.error) { stop(); worker.terminate(); worker = null; ready = false; return fail('This tablet can\'t follow a hand: ' + r.error); }
+    if (!cam) return;
+    if (r.did !== 'still') { slow.push(r.ms); if (slow.length > 20) slow.shift(); }
+    turned(r); shoot(r.did === 'still' ? 200 : Math.max(110, 1.3 * r.ms));
+  }
+
+  // ---------- The music ----------
+  function turned(r) {
+    if (!r.on) { aim = null; return hide(); }
+    if (r.steps) {
+      if (aim === null) aim = U.musicVolume();
+      aim = Math.max(0, Math.min(100, aim + STEP * r.steps)); U.musicVolume(aim); if (window.HubPlaying) HubPlaying.draw();
+    }
+    show(aim === null ? U.musicVolume() : aim, r.turn);
+  }
+  function show(v, turn) {
+    var el = $('handDial'); shownAt = Date.now();
+    if (!el.firstChild) el.innerHTML = '<div class="hd-ring"><i></i><b></b><small>Music</small></div><span></span>';
+    el.className = 'hand-dial'; el.style.setProperty('--v', v + '%'); el.style.setProperty('--turn', Math.max(-70, Math.min(70, turn)) + 'deg');
+    el.querySelector('b').textContent = v ? v + '%' : 'Off';
+    el.lastChild.textContent = turn > 23 ? 'Louder' : turn < -23 ? 'Softer' : 'Turn your hand';
+  }
+  function hide() { if (shownAt && Date.now() - shownAt > 900) { shownAt = 0; $('handDial').className = 'hand-dial hidden'; } else if (shownAt) { clearTimeout(hide.t); hide.t = setTimeout(hide, 950); } }
+
+  setInterval(function () { if (want()) start(); else if (cam || asking) stop(); say(); }, 1000);
+  document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); });
+  document.addEventListener('pointerdown', function () { cover = false; }, true); // the hub itself is touched, so nothing lies over it
+
+  window.HubHand = {
+    free: stop, covered: function () { cover = true; stop(); },
+    settings: function () {
+      var h = '<h3>Turn the music with your hand</h3>';
+      if (!can()) return h + '<div class="sub">The Home app needs updating first: Settings → More → Update the Home app.</div>';
+      return h + '<div class="sub">Hold an open hand up to the tablet, palm to the screen, until the dial shows. Turn it <b>clockwise</b> for louder and <b>anticlockwise</b> for softer, and hold it there until it\'s right. It changes the music only.</div>' +
+        '<div class="row"><button class="btn ' + (isOn() ? '' : 'primary') + '" data-hand="' + (isOn() ? 'off' : 'on') + '">' + (isOn() ? 'Turn it off' : 'Turn it on') + '</button></div><div id="handSay" class="sub"></div>' +
+        U.how('handcam', 'When the camera is on', 'Only while music plays on this tablet and the hub is on its screen, and the top of the screen says so. The tablet looks at the pictures itself: none is saved or sent anywhere.');
+    },
+    tap: function (b) {
+      problem = ''; wait = 0; var on = b.getAttribute('data-hand') === 'on';
+      try { if (on) localStorage.setItem(KEY, '1'); else localStorage.removeItem(KEY); } catch (e) {}
+      if (!on) { stop(); if (worker) { worker.terminate(); worker = null; ready = busy = false; } slow = []; }
+      U.renderSettings(); if (on && want()) start(); say();
+    }
+  };
+})();

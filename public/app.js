@@ -1464,12 +1464,31 @@
   function volNow() {
     var a = appVolume(); if (!a || !window.HubPlaying) return null;
     if (!VOL) try { VOL = JSON.parse(localStorage.getItem('hubVol') || 'null'); } catch (e) {}
+    if (VOL && VOL.held) { if (volHeldIv) return VOL; volFree(); } // (the page was reloaded halfway through)
     var was = JSON.stringify(VOL); VOL = HubPlaying.levels(VOL, a.volume());
     if (JSON.stringify(VOL) !== was) volKeep();
     return VOL;
   }
-  function musicSet(v) { var a = appVolume(); if (!a || !volNow()) return; a.setVolume(v); VOL.at = a.volume(); volKeep(); }
-  function hubShare() { var l = volNow(); return l ? HubPlaying.share(l) : 1; }
+  function musicSet(v) { var a = appVolume(); if (!a || !volNow()) return; if (VOL.held) VOL.at = v; else { a.setVolume(v); VOL.at = a.volume(); } volKeep(); }
+  function hubShare() { var l = volNow(); return l && !l.held ? HubPlaying.share(l) : 1; }
+  // Only the music was turned down or up, and now the doorbell, a timer or Nova has something to say: as loud as ever. The tablet has one loudness, so for as long
+  // as that takes it goes back to "Everything", with the music kept down meanwhile the way it is for Nova, and then to what the music was at.
+  // low: only when the music is the softer one (for the other way round the hub's own sound is turned down instead: hubShare).
+  var volHeldTill = 0, volHeldIv = 0;
+  function volHold(ms, low) {
+    var a = appVolume(), l = volNow(); if (!a || !l || !l.all || (!l.held && (low ? l.at >= l.all : Math.abs(l.at - l.all) < 2))) return;
+    volHeldTill = Math.max(volHeldTill, Date.now() + ms);
+    try { if (HubApp.dimMusic && !dimIv) { dimIv = setInterval(dimmer, 250); dimmer(); } } catch (e) {}
+    if (volHeldIv) return;
+    volHeldIv = setInterval(function () { if (Date.now() >= volHeldTill) volFree(); }, 200);
+    setTimeout(function () { if (!volHeldIv || VOL.held) return; VOL.held = 1; a.setVolume(VOL.all); VOL.high = a.volume(); volKeep(); }, 120); // the music goes down first
+  }
+  function volFree() {
+    clearInterval(volHeldIv); volHeldIv = 0; volHeldTill = 0;
+    var a = appVolume(), l = VOL; if (!a || !l || !l.held) return;
+    if (a.volume() === l.high) { a.setVolume(l.at); l.at = a.volume(); } else l.at = l.high; // changed by hand meanwhile: that is everything, louder or softer
+    delete l.held; delete l.high; volKeep();
+  }
   function musicShow() { var l = volNow(), r = $('volMusic'); if (!l || !r) return; r.value = l.at; r.style.setProperty('--p', l.at + '%'); r.parentNode.querySelector('b').textContent = l.at ? l.at + '%' : 'Off'; }
   function volShow(v) {
     $('volRange').value = v; $('volRange').style.setProperty('--p', v + '%'); $('volNum').textContent = v + '%'; $('volRange').disabled = false;
@@ -1482,7 +1501,7 @@
     api('POST', '/api/tablet/volume', { level: v }).catch(volFail).then(function () { volBusy = false; if (volNext != null) { var n = volNext; volNext = null; volSend(n); } });
   }
   function volSet(v) {
-    v = Math.max(0, Math.min(100, Math.round(v))); volShow(v); volStay();
+    v = Math.max(0, Math.min(100, Math.round(v))); volShow(v); volStay(); volFree();
     var a = appVolume(), l = volNow();
     if (l) { a.setVolume(HubPlaying.everything(l, v)); l.all = v; l.at = a.volume(); volKeep(); return musicShow(); }
     if (a) return a.setVolume(v);
@@ -1504,6 +1523,7 @@
     }).join('');
   }
   function loudSample(k) {
+    if (k === 'bell' || k === 'timer') volHold(3500);
     if (k === 'bell') { var c = audio(); if (c && loud('bell')) dingDong(c, loud('bell'), 1); }
     else if (k === 'timer') { if (loud('timer')) timerChime('t0'); }
     else if (k === 'message') chirp('message');
@@ -1729,8 +1749,8 @@
   var dimOn = false, dimAsk = 0, dimEnd = 0, dimSaid = 0, dimIv = 0;
   function talking() { return !!(window.NovaLive && NovaLive.playing()) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); } // Nova, that is
   function dimmer() {
-    var now = Date.now(), listens = now < dimAsk || voiceStatus.state === 'heard' || voiceStatus.state === 'thinking' || !!(window.NovaLive && NovaLive.active());
-    var talks = talking();
+    var now = Date.now(), listens = now < dimAsk || now < volHeldTill || voiceStatus.state === 'heard' || voiceStatus.state === 'thinking' || !!(window.NovaLive && NovaLive.active());
+    var talks = talking(); if (talks) volHold(900, true);
     if (listens || (dimOn && talks)) dimEnd = now + 1500;
     var on = now < dimEnd;
     if (on && !dimOn && window.HubMedia) HubMedia.dimmed(true);
@@ -1748,6 +1768,7 @@
     if (!text || !(must || speakOn())) return;
     // Don't let the wall tablet hear its own voice.
     if (window.HubVoice) HubVoice.muteFor(900 + text.length * 75);
+    volHold(900 + text.length * 75, true);
     // A natural cloud voice when a Deepgram key is saved; the tablet's built-in voice if that fails.
     if (state.voice && (state.voice.cloudVoice || state.voice.cloudKey) && speak.cloudOk !== false) {
       if (speakAudio) { try { speakAudio.pause(); URL.revokeObjectURL(speakAudio.src); } catch (e) {} }
@@ -1893,8 +1914,9 @@
     if (ms) pillTimer = setTimeout(function () { pill(null); }, ms);
   }
   function chirp(kind) {
-    var vol = kind ? loud(kind) : loud('nova');
+    var vol = kind ? loud(kind) : loud('nova'), l = vol ? volNow() : null;
     if (!vol) return;
+    if (l && !l.held) { if (l.at) vol *= HubPlaying.boost(l); else volHold(1500, true); } // too short to turn the tablet up for: this pip has room to be made louder itself
     try {
       var AC = window.AudioContext || window.webkitAudioContext, c = chirp.ctx || (chirp.ctx = new AC());
       if (c.state === 'suspended') c.resume();
@@ -2547,7 +2569,7 @@
   function timerSound(m) { if (!timerAlert || timerAlert.id !== m.id || timerAlert.hubSound === m.hub) return; timerAlert.hubSound = m.hub; if (m.hub) chimeStop(); if (!m.hub && timerAlert.ring) timerAlert.ring(); }
   function timerRang(t) {
     timerAlert = t;
-    wakeUp();
+    wakeUp(); if (loud('timer')) volHold(t.alarm ? 300000 : 31000);
     $('timerDone').className = 'timer-done neon'; var others = (state.timers || []).filter(function (x) { return x.id !== t.id; });
     $('timerDone').innerHTML = menuFx() + '<div class="td-ring"><i></i><i></i><i></i><span>' + ART.line('timer') + '</span></div><h2>' + (t.alarm ? esc(t.label || (new Date().getHours() >= 4 && new Date().getHours() < 12 ? 'Good morning!' : 'Alarm')) : (t.label ? esc(t.label) + ' timer' : 'Timer') + ' done') + '</h2><div class="td-said">' + esc(t.said) + '</div><button class="td-stop" data-timer-ok>Stop</button>' + (others.length ? '<div class="td-rest"><span>Still counting</span>' + others.map(function (x) { return timerRingHtml(x); }).join('') + '</div>' : '');
     clearInterval(timerRing);
@@ -2600,7 +2622,7 @@
       return c.state === 'running';
     } catch (e) { chirp(); return false; }
   }
-  function stopTimerRing() { chimeStop(); clearInterval(timerRing); timerRing = null; timerAlert = null; api('POST', '/api/timers/silence', {}).catch(function () {}); timerGone(); }
+  function stopTimerRing() { chimeStop(); volFree(); clearInterval(timerRing); timerRing = null; timerAlert = null; api('POST', '/api/timers/silence', {}).catch(function () {}); timerGone(); }
   // It fades and stays in front for a moment, so a second tap on Stop never lands on a tile behind it (which could be the kids' internet).
   function timerGone() { var el = $('timerDone'); if (/hidden/.test(el.className)) return; el.className = 'timer-done neon going'; setTimeout(function () { if (!timerAlert) { el.className = 'timer-done neon hidden'; el.innerHTML = ''; } }, 600); }
   var ringBlocked = null;
@@ -4823,7 +4845,7 @@
     $('tcamSaid').textContent = on ? 'Someone is watching and talking. They can hear you' : 'Someone is looking through this tablet';
     if (!on) { if (c.talk) c.talk.stop(); c.talk = null; if (c.vol != null) { HubApp.setVolume(c.vol); c.vol = null; } return; }
     if (c.talk) return;
-    var a = appVolume(); if (a && a.volume() < 50) { c.vol = a.volume(); a.setVolume(50); } // loud enough to hear, then back to how it was
+    volFree(); var a = appVolume(); if (a && a.volume() < 50) { c.vol = a.volume(); a.setVolume(50); } // loud enough to hear, then back to how it was
     c.talk = talkLink(c.key, function (ms) { if (ms && window.HubVoice) HubVoice.muteFor(ms); }); // Nova doesn't answer the phone's voice
     c.talk.ready.catch(function () { $('tcamSaid').textContent = 'Someone is watching and talking. They can\'t hear you: the microphone isn\'t allowed'; });
   }
@@ -4832,6 +4854,7 @@
     if (m.on && tcam && tcam.key === m.key) return tcamTalk(tcam, m.talk);
     tcamEnd();
     if (!m.on) return;
+    if (window.HubHand) HubHand.free(); // the hand that turns the music (hands.js) lets go of the camera first, and takes it up again afterwards
     var c = tcam = { key: m.key, stream: null }, bad = 0;
     try { if (window.HubApp && HubApp.closeSite) HubApp.closeSite(); } catch (e) {} // YouTube's window would hide the message
     $('tcamOn').className = 'tcam-on'; tcamTalk(c, false);
@@ -4909,6 +4932,7 @@
     wakeUntil = Date.now() + 5 * 60000;
     if (window.HubVoice) HubVoice.pause(true); // the chime shouldn't count as talking
     try { if (window.fully) { if (fully.turnScreenOn) fully.turnScreenOn(); if (fully.bringToForeground) fully.bringToForeground(); } } catch (e) {}
+    if (ownLoud('bell')) volHold(11000);
     chime().then(function (ok) { if (ok && isWall()) api('POST', '/api/doorbell/chimed', {}).catch(function () {}); });
     try { if (window.HubApp && HubApp.closeSite) HubApp.closeSite(); } catch (e) {} // YouTube's window would be in front
     closeCamFull();
@@ -4939,7 +4963,7 @@
   function closeDoorbell() {
     if (bell) {
       clearTimeout(bell.timer); if (bell.player) bell.player.stop();
-      if (Date.now() - bell.at < 11000) { stopChime(); if (isWall()) api('POST', '/api/doorbell/stop', {}).catch(function () {}); }
+      if (Date.now() - bell.at < 11000) { stopChime(); if (!timerAlert) volFree(); if (isWall()) api('POST', '/api/doorbell/stop', {}).catch(function () {}); }
       wakeUntil = Math.min(wakeUntil, Date.now() + 15000); // and the screen can go dark again at night
     }
     bell = null;
@@ -6158,6 +6182,7 @@
         (sig ? sig.events === 'connected' ? '<div class="sub">✓ Listening for the doorbell.</div>' : '<div class="error">The hub can\'t hear the doorbell: ' + esc(sig.eventError || sig.events || 'off') + '</div>' : '') +
         '<div class="row"><button class="btn" data-test-ring>Test the doorbell</button></div>';
       if (onTablet() && !camAllowed()) h += '<h3>This tablet\'s camera</h3><div class="sub">See through it from your phone: Cameras → Hub tablet camera, with the PIN' + (state.security && state.security.pin ? '' : ' (<b>set one first</b>, under Kids\' internet)') + '. The tablet always shows when it\'s on.</div><div class="row"><button class="btn primary" data-tcam-allow>Allow the front camera</button></div><div id="tcamSay" class="sub"></div>';
+      if (onTablet() && window.HubHand) h += HubHand.settings();
       if (arloViaWeb()) {
         var ad = s.arloDirect == null ? 'auto' : s.arloDirect ? 'yes' : 'no';
         h += '<h3>Arlo</h3>' + how('arloadv', 'Advanced Arlo options', '' +
@@ -6519,6 +6544,7 @@
       return openFrontCam().then(function (st) { st.getTracks().forEach(function (t) { t.stop(); }); try { localStorage.setItem('hubCamOk', '1'); } catch (e) {} $('tcamSay').textContent = '✓ Allowed. It works, and it\'s off again now.'; }, function (e) {
         $('tcamSay').textContent = window.HubApp && !HubApp.hasCamera ? 'The Home app needs updating first: Settings → More → Update the Home app.' : e.message; });
     }
+    if (b.hasAttribute('data-hand')) return HubHand.tap(b);
     if (b.hasAttribute('data-scan-now')) { toast('Looking for devices…'); return api('POST', '/api/scan').catch(fail); }
     if (b.hasAttribute('data-make-home')) { try { HubApp.makeHome(); } catch (er) { toast('Update the Home app first.', true); } return; }
     if (b.hasAttribute('data-homeapp')) {
@@ -6767,7 +6793,7 @@
 
   // Bridge for media.js (Spotify and YouTube)
   window.HubUI = {
-    camFull: openCamFull, ago: ago, wFree: wFree,
+    camFull: openCamFull, ago: ago, wFree: wFree, frontCam: openFrontCam, camBusy: function () { return !!tcam; }, resting: function () { return /^dim$/.test($('dim').className); },
     $: $, put: put, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
     talking: talking, act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, menuFx: menuFx, menuHead: menuHead, menuPlace: menuPlace, noticeCard: noticeCard, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
     openLights: function () { openLights(); }, effectsHtml: effectsHtml, fxTile: fxTile, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,

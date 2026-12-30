@@ -58,6 +58,7 @@
       return !!win;
     }
     close();
+    if (window.HubHand) HubHand.covered(); // its window goes over the hub
     window.HubApp.openSite(id, SITES[id][0], url || SITES[id][1], !!play);
     return true;
   }
