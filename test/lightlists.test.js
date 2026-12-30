@@ -73,3 +73,27 @@ test('it goes before the schedules, and they have the lights back when it is sto
   // somebody picks something else: that stays, whatever a schedule wanted before
   h = mk(); p = h.l.save({ name: 'P', items: of('One', 'Two'), devices: ['a'] }); await h.l.play(p.id); h.A.tick(at(22)); await wait(); await by('Nova', () => h.r.action('a', 'effect', 'Three')); assert.strictEqual(h.l.on().length, 0); assert.strictEqual(h.real.a.effect, 'Three');
 });
+test('its own times: it starts and stops by itself', async () => {
+  const { inside } = require('../core/lightlists'), ALL = [0, 1, 2, 3, 4, 5, 6], at = (h, m, d) => new Date(2027, 0, d || 5, h, m || 0), T = (h, m, d) => at(h, m, d).getTime(), eve = { on: '18:00', off: '22:00', days: ALL };
+  assert.deepStrictEqual([at(17, 59), at(18), at(21, 59), at(22)].map((t) => !!inside(eve, t)), [false, true, true, false]);
+  const late = { on: '22:00', off: '01:00', days: [2] }; assert.deepStrictEqual([at(23), at(0, 30, 6), at(0, 30), at(1, 0, 6), at(23, 0, 6)].map((t) => !!inside(late, t)), [true, true, false, false, false], 'Tuesday evening until one'); assert.strictEqual(inside(late, at(23)).key, inside(late, at(0, 30, 6)).key);
+  assert.deepStrictEqual([at(18), at(18, 2), at(18, 4)].map((t) => !!inside({ on: '18:00', off: '', days: ALL }, t)), [true, true, false]);
+  const { l, r, real } = home(), base = { name: 'P', items: of('One', 'Two'), devices: ['a', 'b'] }; for (const [a, why] of [[{ on: '', days: ALL }, /start/], [{ on: '18:00', off: '18:00', days: ALL }, /same time/], [{ on: '18:00', off: '', days: [] }, /day/]]) assert.throws(() => l.save(Object.assign({}, base, { at: a })), why);
+  const p = l.save(Object.assign({}, base, { at: eve })); await l.tick(T(17)); assert.strictEqual(l.on().length, 0); await l.tick(T(18)); assert.strictEqual(real.a.effect, 'One'); assert.strictEqual(l.run(p.id).until, T(22));
+  await by('Nova', () => r.action('b', 'effect', 'Two')); await l.tick(T(22)); assert.deepStrictEqual([real.a.on, real.b.on, l.on().length], [false, true, 0], 'over: off, but not the one that shows something else');
+  await l.tick(T(18, 0, 6)); assert.strictEqual(l.on().length, 1, 'the next day again'); await l.stop(p.id); await l.tick(T(19, 0, 6)); assert.strictEqual(l.on().length, 0, 'stopped by hand: not again that evening');
+  // played by hand before its time: from then on it keeps to its hours
+  await l.play(p.id, at(17, 0, 7)); assert.strictEqual(l.run(p.id).until, 0); await l.tick(T(18, 0, 7)); assert.strictEqual(l.run(p.id).until, T(22, 0, 7)); l.handBack = async (ids) => ids.filter((x) => x === 'a'); await l.tick(T(22, 0, 7)); assert.deepStrictEqual([real.a.on, real.b.on], [true, false], 'a schedule has the first one now');
+});
+test('at the end of its hours the schedule that is going has the lights, also one that began before it', async () => {
+  const { Automation } = require('../core/automation'), h = home(); store.load().automation = { scenes: [], schedules: [] }; const A = new Automation(h.r), s = A.saveScene({ name: 'Evening', actions: [{ deviceId: 'a', action: 'power', value: true }, { deviceId: 'a', action: 'color', value: '#ff0000' }] });
+  A.saveSceneTimes(s.id, { on: '17:00', off: '23:00', days: [0, 1, 2, 3, 4, 5, 6] }); await h.l.play(h.l.save({ name: 'P', items: of('One', 'Two'), devices: ['a', 'b'] }).id);
+  assert.deepStrictEqual(await A.handBack(['a', 'b'], new Date(2027, 0, 5, 22)), ['a']); assert.strictEqual(h.real.a.color, '#ff0000'); assert.deepStrictEqual(await A.handBack(['a', 'b'], new Date(2027, 0, 5, 23, 30)), []);
+  // one that came by while it played, and has no time to go off
+  const p = h.l.all()[0]; p.at = { on: '18:00', off: '22:00', days: [0, 1, 2, 3, 4, 5, 6] }; A.saveSceneTimes(s.id, { on: '21:00', off: '', days: [0, 1, 2, 3, 4, 5, 6] }); A.list().schedules.forEach((x) => { x.armedAt = 1; }); A.held = (x, ids) => h.l.held(x, ids); h.l.release = (m) => A.release(m); h.l.handBack = (ids, now) => A.handBack(ids, now);
+  await h.l.play(p.id, new Date(2027, 0, 5, 19)); A.tick(new Date(2027, 0, 5, 21)); await new Promise((ok) => setTimeout(ok, 30)); assert.strictEqual(h.real.a.effect, 'One'); await h.l.tick(new Date(2027, 0, 5, 22).getTime()); assert.deepStrictEqual([h.real.a.color, h.real.a.effect, h.real.b.on], ['#ff0000', null, false]);
+});
+test('a turn that takes long is not done twice', async () => {
+  const { l, r, real } = home(), p = l.save({ name: 'P', items: of('One', 'Two', 'Three'), devices: ['a'] }); await l.play(p.id); const was = r.refresh; r.refresh = async function (...a) { await new Promise((ok) => setTimeout(ok, 30)); return was.apply(this, a); };
+  l.run(p.id).next = Date.now() - 1; await Promise.all([l.tick(), l.tick(), l.tick()]); assert.strictEqual(real.a.effect, 'Two');
+});

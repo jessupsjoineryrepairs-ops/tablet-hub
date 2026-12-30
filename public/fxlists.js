@@ -5,6 +5,7 @@
   function all() { return state.lightLists || []; }
   function get(id) { return all().filter(function (p) { return p.id === id; })[0] || null; }
   function time(s) { return s % 60 ? s + ' sec' : s / 60 + ' min'; }
+  function hours(a) { return U.clock12(a.on) + (a.off ? ' to ' + U.clock12(a.off) : '') + ', ' + (a.days.length === 7 ? 'every day' : U.daysText(a).replace(/^Week/, 'week')); }
   function names(ids) { var l = ids.map(function (id) { return dev(id).name; }).filter(Boolean); return l.length > 3 ? l.length + ' lights' : l.join(', '); }
   // The one that plays on the lights that are looked at.
   function running(L) { return all().filter(function (p) { return p.on && p.on.devices.some(function (id) { return L.on.indexOf(id) >= 0; }); })[0] || null; }
@@ -15,7 +16,7 @@
     var row = function (p) {
       var now = p.on && p.items[p.on.item], pics = p.tab === L.tab.key ? p.items.filter(function (x) { return item(L, x); }).slice(0, 4) : [];
       return '<div class="fl' + (p.on ? ' on' : '') + '"><div class="fl-pics n' + pics.length + '">' + (pics.length ? pics.map(function (x) { return '<canvas data-pl="' + esc(x.id) + '"></canvas>'; }).join('') : S.ICON.play) + '</div>' +
-        '<div class="fl-txt"><b>' + esc(p.name) + '</b><span>' + (now ? 'Playing ' + esc(now.name) : p.items.length + ' effects, ' + time(p.seconds) + ' each') + '</span><span>' + esc(names(p.devices.concat(p.follow || []))) + '</span></div>' +
+        '<div class="fl-txt"><b>' + esc(p.name) + '</b><span>' + (now ? 'Playing ' + esc(now.name) : p.items.length + ' effects, ' + time(p.seconds) + ' each') + '</span><span>' + esc(names(p.devices.concat(p.follow || []))) + '</span>' + (p.at ? '<span>' + esc(hours(p.at)) + '</span>' : '') + '</div>' +
         '<div class="fl-acts"><button class="btn' + (p.on ? '' : ' primary') + '" data-lx="pl-' + (p.on ? 'stop' : 'play') + '" data-v="' + esc(p.id) + '">' + (p.on ? S.ICON.stop + 'Stop' : S.ICON.play + 'Play') + '</button>' + (p.on ? '<button class="btn" data-lx="pl-next" data-v="' + esc(p.id) + '">Next</button>' : '') +
         '<button class="btn" data-lx="pl-edit" data-v="' + esc(p.id) + '" aria-label="Change it">' + S.ICON.pen + '</button></div></div>';
     };
@@ -32,11 +33,11 @@
   // ---- Making or changing one. L.mk: the playlist as it is so far ----
   function edit(L, p) {
     var n = 1; while (all().some(function (x) { return x.name === 'Playlist ' + n; })) n++;
-    L.mk = p ? { id: p.id, name: p.name, items: p.items.slice(), follow: (p.follow || []).slice(), seconds: p.seconds, mixed: p.mixed, was: !!p.on } : draft && draft.tab === L.tab.key ? draft : { name: 'Playlist ' + n, items: [], follow: along(L).filter(function (id) { return dev(id).room === dev(L.on[0] || L.tab.ids[0]).room; }), seconds: 60, mixed: false }; L.mk.tab = L.tab.key; if (!p) draft = L.mk;
+    L.mk = p ? { id: p.id, name: p.name, items: p.items.slice(), follow: (p.follow || []).slice(), seconds: p.seconds, mixed: p.mixed, at: p.at ? { on: p.at.on, off: p.at.off, days: p.at.days.slice() } : null, was: !!p.on } : draft && draft.tab === L.tab.key ? draft : { name: 'Playlist ' + n, items: [], follow: along(L).filter(function (id) { return dev(id).room === dev(L.on[0] || L.tab.ids[0]).room; }), seconds: 60, mixed: false }; L.mk.tab = L.tab.key; if (!p) draft = L.mk;
     if (p) { var on = p.devices.filter(function (id) { return L.tab.ids.indexOf(id) >= 0 && dev(id).online; }); if (on.length) L.on = on; }
     L.filter = 'All'; L.top = 0; L.box.classList.add('listing'); L.box.classList.remove('deep'); form(L); L.mk.first = p && print(L); S.grid();
   }
-  function print(L) { var m = L.mk; return JSON.stringify([m.name, m.items, m.follow, m.seconds, !!m.mixed, L.on]); }
+  function print(L) { var m = L.mk; return JSON.stringify([m.name, m.items, m.follow, m.seconds, !!m.mixed, m.at, L.on]); }
   // Lights that can go along with these: those in the same room first, then the other strips.
   function along(L) {
     if (L.tab.key === 'all') return []; var room = dev(L.on[0] || L.tab.ids[0]).room, here = function (id) { return dev(id).room === room; };
@@ -51,13 +52,15 @@
       (goes.length ? '<div class="lx-on"><span>Matched on</span>' + pick('pl-go2', goes.map(function (id) { return [id, dev(id).name]; }), function (id) { return m.follow.indexOf(id) >= 0; }) + '</div>' : '') +
       '<div class="lx-on"><span>Each for</span>' + pick('pl-sec', TIMES.some(function (t) { return t[0] === m.seconds; }) ? TIMES : TIMES.concat([[m.seconds, time(m.seconds)]]), function (x) { return x === m.seconds; }) + '</div>' +
       '<div class="lx-on"><span>Order</span>' + pick('pl-mix', [['', 'As I tap them'], ['1', 'Mixed up']], function (x) { return !!x === m.mixed; }) + '</div>' +
-      '<div class="lx-acts"><button class="btn primary big" data-lx="pl-go">' + S.ICON.play + 'Save and play</button>' + (m.id ? '<button class="btn danger" data-lx="pl-del">' + S.ICON.bin + 'Delete</button>' : '') + '</div>';
+      '<div class="lx-on"><span>Plays</span>' + pick('pl-when', [['', 'When I tap play'], ['1', 'At set times']], function (x) { return !!x === !!m.at; }) + '</div>' +
+      (m.at ? '<div class="lx-on fl-at"><label>Start <input type="time" value="' + esc(m.at.on) + '" data-pl-at="on"></label><label>Stop <input type="time" value="' + esc(m.at.off) + '" data-pl-at="off"></label></div><div class="lx-on fl-days">' + pick('pl-day', [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']], function (x) { return m.at.days.indexOf(x) >= 0; }) + '</div>' : '') +
+      '<div class="lx-acts">' + (m.at ? '<button class="btn primary big" data-lx="pl-keep">Save</button><button class="btn" data-lx="pl-go">' + S.ICON.play + 'Play now</button>' : '<button class="btn primary big" data-lx="pl-go">' + S.ICON.play + 'Save and play</button>') + (m.id ? '<button class="btn danger" data-lx="pl-del">' + S.ICON.bin + 'Delete</button>' : '') + '</div>';
   }
   function said(m) { return m.items.length ? m.items.length + (m.items.length === 1 ? ' effect' : ' effects') + ' picked. Tap one again to take it out.' : 'Tap the pictures you want in it.'; }
   function inRoom(L, r) { return L.tab.ids.filter(function (id) { return dev(id).room === r && dev(id).online; }); }
   function marks(L) {
     [].forEach.call(L.box.querySelectorAll('.lx-grid .lx-card[data-v]'), function (b) { var v = b.getAttribute('data-v'), n = -1; L.mk.items.forEach(function (x, i) { if (x.id === v) n = i; }); b.classList.toggle('in', n >= 0); if (n >= 0) b.setAttribute('data-n', n + 1); });
-    var p = L.box.querySelector('.fl-many'); if (p) p.textContent = said(L.mk); L.box.querySelector('.lx-mini').innerHTML = '<b>' + L.mk.items.length + ' picked</b><button class="btn primary" data-lx="pl-go">Save and play</button>';
+    var p = L.box.querySelector('.fl-many'); if (p) p.textContent = said(L.mk); L.box.querySelector('.lx-mini').innerHTML = '<b>' + L.mk.items.length + ' picked</b><button class="btn primary" data-lx="pl-' + (L.mk.at ? 'keep">Save' : 'go">Save and play') + '</button>';
   }
   // Tapped: in it, and it plays, so you see what you add. Tapped again: out of it.
   function tap(L, x) {
@@ -67,7 +70,7 @@
   function show(L, id) { if (L.mk.follow.length && id) U.api('POST', '/api/lightlists/show', { from: L.on[0] || L.tab.ids[0], id: id, follow: L.mk.follow }).catch(function () {}); }
   function leave(L) { L.mk = null; L.box.classList.remove('listing'); L.box.querySelector('.lx-set').innerHTML = ''; L.filter = 'Playlists'; L.top = 0; L.sig = null; S.grid(); }
   function save(L, play) {
-    var m = L.mk, body = { id: m.id, name: m.name, tab: L.tab.key, items: m.items, devices: L.on, follow: m.follow, seconds: m.seconds, mixed: m.mixed, play: play || m.was };
+    var m = L.mk, body = { id: m.id, name: m.name, tab: L.tab.key, items: m.items, devices: L.on, follow: m.follow, seconds: m.seconds, mixed: m.mixed, at: m.at, play: play || m.was };
     return U.api('POST', '/api/lightlists', body).then(function (r) { if (draft === m) draft = null; state.lightLists = r.lists; if (r.failed && r.failed.length) U.toast(r.failed.join('. '), true); if (S.lab_() === L && L.mk === m) leave(L); }, function (e) { U.toast(e.message, true); });
   }
   function tell(id, what) { U.api('POST', '/api/lightlists/' + encodeURIComponent(id) + '/' + what, {}).then(function (r) { state.lightLists = r.lists; fresh(); if (r.failed && r.failed.length) U.toast(r.failed.join('. '), true); }, function (e) { U.toast(e.message, true); }); }
@@ -79,12 +82,12 @@
     if (a === 'edit') { if (!p) return; if (p.tab === L.tab.key) return edit(L, p); return S.lab(null, { tab: p.tab, list: p.id }); }
     if (a === 'play' || a === 'stop' || a === 'next') return tell(v, a);
     if (!m) return;
-    if (a === 'go') return save(L, true);
+    if (a === 'go' || a === 'keep') return save(L, a === 'go');
     if (a === 'del') { if (!m.sure) { m.sure = true; L.box.querySelector('[data-lx=pl-del]').lastChild.textContent = 'Really delete?'; return; } return U.api('POST', '/api/lightlists/' + encodeURIComponent(m.id) + '/delete', {}).then(function (r) { state.lightLists = r.lists; if (S.lab_() === L) leave(L); }, function (e) { U.toast(e.message, true); }); }
-    if (a === 'go2') { var k = m.follow.indexOf(v); if (k >= 0) m.follow.splice(k, 1); else m.follow.push(v); if (k < 0 && m.items.length) show({ mk: { follow: [v] }, on: L.on, tab: L.tab }, m.items[m.items.length - 1].id); } else if (a === 'sec') m.seconds = Number(v); else if (a === 'mix') m.mixed = !!v; else if (a === 'room') { L.on = inRoom(L, v); L.sig = null; } form(L);
+    if (a === 'go2') { var k = m.follow.indexOf(v); if (k >= 0) m.follow.splice(k, 1); else m.follow.push(v); if (k < 0 && m.items.length) show({ mk: { follow: [v] }, on: L.on, tab: L.tab }, m.items[m.items.length - 1].id); } else if (a === 'sec') m.seconds = Number(v); else if (a === 'mix') m.mixed = !!v; else if (a === 'when') m.at = v ? m.at || { on: '18:00', off: '22:00', days: [0, 1, 2, 3, 4, 5, 6] } : null; else if (a === 'day') { var d = m.at.days.indexOf(Number(v)); if (d >= 0) m.at.days.splice(d, 1); else m.at.days.push(Number(v)); m.at.days.sort(); } else if (a === 'room') { L.on = inRoom(L, v); L.sig = null; } form(L); marks(L);
   }
   function fresh() { var L = S.lab_(); if (!L || !L.box) return; L.sig = null; if (L.filter === 'Playlists' && !L.mk && L.list.length) S.grid(); }
-  document.getElementById('sheetBody').addEventListener('input', function (e) { var L = S.lab_(); if (L && L.mk && e.target.hasAttribute('data-pl-name')) L.mk.name = e.target.value; });
+  document.getElementById('sheetBody').addEventListener('input', function (e) { var L = S.lab_(); if (L && L.mk && e.target.hasAttribute('data-pl-name')) L.mk.name = e.target.value; else if (L && L.mk && L.mk.at && e.target.hasAttribute('data-pl-at')) L.mk.at[e.target.getAttribute('data-pl-at')] = e.target.value; });
   U.on('lightLists', function (l) { state.lightLists = l; fresh(); });
   S.lists = { html: html, pics: pics, edit: edit, get: get, form: form, marks: marks, tap: tap, back: back, click: click, running: running };
 })();

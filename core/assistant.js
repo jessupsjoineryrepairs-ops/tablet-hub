@@ -505,7 +505,7 @@ class Assistant {
     }
     lines.push('', memory.known());
     const a = this.automation.list();
-    const pl = this.lightLists ? this.lightLists.view() : []; if (pl.length) lines.push('', 'Light playlists (light_playlist plays them; when one of these names is said, it is this and not music):', ...pl.map((p) => p.id + ' | ' + p.name + ' | ' + p.items.map((x) => x.name).slice(0, 12).join(', ') + (p.on ? ' | PLAYING NOW' : '')));
+    const pl = this.lightLists ? this.lightLists.view() : []; if (pl.length) lines.push('', 'Light playlists (light_playlist plays them; when one of these names is said, it is this and not music):', ...pl.map((p) => p.id + ' | ' + p.name + ' | ' + p.items.map((x) => x.name).slice(0, 12).join(', ') + (p.at ? ' | plays by itself from ' + p.at.on + (p.at.off ? ' to ' + p.at.off : '') : '') + (p.on ? ' | PLAYING NOW' : '')));
     lines.push('', 'Scenes:');
     if (!a.scenes.length) lines.push('(none yet)');
     for (const sc of a.scenes) {

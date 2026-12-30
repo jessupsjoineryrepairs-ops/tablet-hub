@@ -525,14 +525,22 @@ class Automation extends EventEmitter {
     const sc = this.scene(s.offOf || s.sceneId), pair = sc && data().scenes.find((x) => this.offScene(x) === sc), l = s.steps || (s.step ? [s.step] : []);
     return new Set(l.concat(sc ? sc.actions : [], pair ? pair.actions : []).map((x) => x.deviceId));
   }
+  // The hours of a playlist are over: which of its lights belong to a schedule that is going now? They show that one. -> their ids
+  async handBack(ids, now) {
+    const by = new Map(), going = data().scenes.filter((y) => this._going(y, now)).sort((a, b) => (this.sceneSchedules(b).on.armedAt || 0) - (this.sceneSchedules(a).on.armedAt || 0));
+    for (const id of ids) { const y = going.find((x) => x.actions.some((st) => st.deviceId === id && st.action === 'power' && st.value)), s = y && this.sceneSchedules(y).on; if (s) by.set(s, (by.get(s) || new Set()).add(id)); }
+    for (const [s, l] of by) await require('./bywhom').by('the schedule “' + s.name + '”', () => this._runSchedule1(s, '', now, l));
+    return [].concat(...Array.from(by.values()).map((x) => Array.from(x)));
+  }
   // A playlist was stopped: the schedules that came by meanwhile have its lights again. missed: { device id: { id: the last schedule that wanted it, at } }
   async release(missed, now) {
-    now = now || new Date(); const by = new Map();
+    now = now || new Date(); const by = new Map(), did = [];
     for (const id of Object.keys(missed || {})) { const m = missed[id], s = data().schedules.find((x) => x.id === m.id); if (s && now - m.at < 24 * 3600000) by.set(s, (by.get(s) || new Set()).add(id)); }
     for (const [s, ids] of by) {
       const sc = !s.offOf && this.scene(s.sceneId), t = sc && this.sceneSchedules(sc); if (t && t.on === s && t.off && t.off.enabled && !this._going(sc, now)) continue; // its hours are over
-      await require('./bywhom').by('the schedule “' + s.name + '”', () => this._runSchedule1(s, '', now, ids));
+      await require('./bywhom').by('the schedule “' + s.name + '”', () => this._runSchedule1(s, '', now, ids)); did.push(...ids);
     }
+    return did;
   }
 
   // Checked every 20 s. Looks back 3 minutes so a busy moment doesn't skip a schedule.
