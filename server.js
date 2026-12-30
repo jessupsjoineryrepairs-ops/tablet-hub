@@ -1014,7 +1014,6 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/lightlists' && req.method === 'POST') {
       try { const b = await readBody(req), one = lightLists.save(b); let failed = []; if (b.play) try { failed = (await W1(req, () => lightLists.play(one.id))).failed; } catch (e) { failed = [e.message]; } return send(res, 200, { ok: true, id: one.id, failed, lists: lightLists.view() }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
-    if (p === '/api/lightlists/show' && req.method === 'POST') { try { const b = await readBody(req); await W1(req, () => lightLists.show(b)); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
     m = /^\/api\/lightlists\/([^/]+)\/(play|stop|next|delete)$/.exec(p);
     if (m && req.method === 'POST') {
       try { const id = decodeURIComponent(m[1]), r = await lightLists[m[2] === 'delete' ? 'remove' : m[2]](id); return send(res, 200, { ok: true, failed: (r && r.failed) || [], lists: lightLists.view() }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }

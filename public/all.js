@@ -28,6 +28,7 @@
   }
   // The theme they all play, if it's one, and how bright they are.
   function current(L) {
+    if (L.mk && L.mk.see) return { id: L.mk.see, on: true, color: null, bri: 100, online: true };
     if (L.want && (Date.now() - L.want.at > 9000 || plays(L, theme(L, L.want.id)))) L.want = null;
     var on = chosen(L).filter(lit), bri = on.map(function (id) { return dev(id).state.brightness; }).filter(function (b) { return b != null; }), x = L.want ? null : L.list.filter(function (y) { return plays(L, y); })[0];
     return { id: L.want ? L.want.id : x ? x.id : null, on: !!(L.want || on.length), color: null, bri: bri.length ? Math.round(bri.reduce(function (a, b) { return a + b; }, 0) / bri.length) : null, online: true };
@@ -35,7 +36,7 @@
   function plays(L, x) { var on = x ? chosen(L).filter(lit) : []; return !!on.length && on.every(function (id) { var s = dev(id).state || {}, want = x.parts[L.kinds[id].kind].id; return s.effect === want || (/^my:p/.test(s.effect || '') && (s.effects || []).some(function (e) { return e.id === s.effect && e.pick === want; })); }); } // (in other colours it's still that one)
   // What one light shows now: { key, play, since }
   function showing(L, id) {
-    var l = L.kinds[id], d = dev(id), s = d.state || {}, P = L.pre && L.on.indexOf(id) >= 0 ? L.pre : null; if (P) return before(L, l, P);
+    var l = L.kinds[id], d = dev(id), s = d.state || {}, P = L.pre && L.on.indexOf(id) >= 0 ? L.pre || (L.mk && L.mk.see && theme(L, L.mk.see) ? { x: theme(L, L.mk.see) } : null) : null; if (P) return before(L, l, P);
     var w = L.want && L.want.on.indexOf(id) >= 0 && theme(L, L.want.id), eff = w ? w.parts[l.kind].id : lit(id) ? s.effect : null, key = JSON.stringify([w || lit(id), eff, eff ? s.palette && !w : s.color || s.white]), h = L.seen[id];
     if (h && h.key === key) return h;
     h = L.seen[id] = { key: key, play: null, eff: eff, from: S.clock() };
