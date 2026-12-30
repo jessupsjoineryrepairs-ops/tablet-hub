@@ -2227,8 +2227,8 @@
   function lqTempo(d) { var n = (d.state || {}).tempo, no = n == null || !isOn(d); return '<div class="cp-tempo' + (no ? ' none' : '') + '"><small>Speed</small>' + dimHtml('data-lq-tempo="' + esc(d.id) + '" aria-label="Speed"', no ? 50 : n, no ? '–' : tempoWord(n), no) + '</div>'; }
   // However many lights there are, they fill the panel from top to bottom.
   function lqFit() {
-    var b = $('lightsBody'), rows = b.querySelectorAll('.lq-row'); b.style.setProperty('--k', 1);
-    if (!rows.length) return;
+    var b = $('lightsBody'), rows = b.querySelectorAll('.lq-row'); b.style.setProperty('--k', 1); b.style.setProperty('--gap', '0px');
+    if (!rows.length || document.body.classList.contains('phone')) return; // (a phone's rows have a size of their own: phone.css)
     var lo = 0, hi = 70, set = function (each) { b.style.setProperty('--gap', each + 'px'); b.style.setProperty('--k', Math.min(1.45, 1 + each / 60).toFixed(2)); };
     // the biggest that still fits without scrolling
     while (hi - lo > 1) { var mid = (lo + hi) / 2; set(mid); if (b.scrollHeight > b.clientHeight + 1) hi = mid; else lo = mid; }
@@ -5593,7 +5593,7 @@
   }
   function renderWidgets() {
     var el = $('homeWidgets'); if (!el || wDrag || wPress) return; // not while a finger is down on one: a redraw would pull it from under the finger
-    var list = state.settings.widgets || [], box = $('placedWidgets'), placed = wFree() ? list.filter(function (w) { return w.pos; }) : [];
+    var list = (state.settings.widgets || []).filter(function (w) { return !document.body.classList.contains('phone') || ['calendar', 'mail', 'shopping'].indexOf(w.tap === 'page' ? w.page : w.tap) < 0; }), box = $('placedWidgets'), placed = wFree() ? list.filter(function (w) { return w.pos; }) : [];
     var html = list.map(function (w) { return widgetHtml(w); }).join(''), nb = $('homeNotes');
     if (!placed.length) { if (box.firstChild) box.innerHTML = ''; put(el, html); nb.style.marginTop = ''; return; }
     if (el.firstChild) el.innerHTML = '';
