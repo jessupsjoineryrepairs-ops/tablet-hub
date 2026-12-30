@@ -5,7 +5,7 @@
   'use strict';
   var U = window.HubUI; if (!U) return;
   var $ = U.$, KEY = 'hubHand', STEP = 5;
-  var worker = null, ready = false, cam = null, asking = 0, busy = false, timer = 0, musicAt = 0, wait = 0, cover = false, problem = '', aim = null, shownAt = 0, slow = [];
+  var worker = null, ready = false, cam = null, asking = 0, busy = false, timer = 0, musicAt = 0, wait = 0, bad = 0, cover = false, problem = '', aim = null, shownAt = 0, slow = [];
   function isOn() { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } }
   function trying() { var el = $('handSay'); return !!el && el.offsetParent !== null; } // its settings are open: it can be tried there without music
   function can() { return U.onTablet() && window.HubMedia && HubMedia.hears() && U.musicVolume() != null; }
@@ -21,32 +21,33 @@
   }
 
   // ---------- The camera and the worker ----------
+  function wake() { // the worker, with its networks: it stays, so that only the camera has to start when music does
+    if (worker) return;
+    ready = false; worker = new Worker('hand/worker.js');
+    worker.onmessage = function (e) { heard(e.data); }; worker.onerror = function (e) { heard({ error: e.message || 'the worker stopped' }); };
+  }
   function start() {
     if (cam || asking || Date.now() < wait) return;
-    var no = asking = Date.now();
-    if (!worker) {
-      ready = false; worker = new Worker('hand/worker.js');
-      worker.onmessage = function (e) { heard(e.data); }; worker.onerror = function (e) { heard({ error: e.message || 'the worker stopped' }); };
-    }
-    U.frontCam().then(function (st) {
+    var no = asking = Date.now(); wake();
+    U.frontCam({ frameRate: { ideal: 15, max: 20 } }).then(function (st) {
       if (asking !== no) return st.getTracks().forEach(function (t) { t.stop(); }); // no longer wanted
-      asking = 0; problem = ''; try { localStorage.setItem('hubCamOk', '1'); } catch (e) {}
+      asking = 0; bad = 0; problem = ''; try { localStorage.setItem('hubCamOk', '1'); } catch (e) {}
       var v = document.createElement('video'); v.muted = true; v.playsInline = true; v.srcObject = st;
       var c = cam = { stream: st, video: v }; $('handOn').className = 'hand-on';
-      st.getTracks()[0].onended = function () { if (cam === c) { stop(); wait = Date.now() + 15000; } }; // another app took it
-      return v.play().then(function () { if (cam === c) shoot(); });
-    }).catch(function (e) { if (asking === no) asking = 0; stop(); fail((e && e.message) || 'The tablet\'s camera wouldn\'t start.'); });
+      st.getTracks()[0].onended = function () { if (cam === c) { stop(); wait = Date.now() + 3000; } }; // another app took it
+      return v.play().then(function () { if (cam === c) { worker.postMessage({ fresh: true }); shoot(); } });
+    }).catch(function (e) { if (asking === no) asking = 0; stop(); if (++bad < 3) { wait = Date.now() + 1200; return; } fail((e && e.message) || 'The tablet\'s camera wouldn\'t start.'); });
   }
   function fail(why) { problem = why; wait = Date.now() + 60000; console.warn('[hand] ' + why); say(); }
   function stop() {
     asking = 0; clearTimeout(timer); $('handOn').className = 'hand-on hidden'; hide(); if (!cam) return;
     cam.stream.getTracks().forEach(function (t) { t.onended = null; t.stop(); }); cam.video.srcObject = null; cam = null;
   }
-  // One picture at a time: the next goes when the last has been looked at, and later on a tablet that finds it hard work.
+  // One picture at a time: the next goes when the last has been looked at and the worker has had its rest.
   function shoot(ms) {
     clearTimeout(timer); timer = setTimeout(function () {
       var c = cam; if (!c) return;
-      if (busy || !ready || !c.video.videoWidth) return shoot(300);
+      if (busy || !ready || !c.video.videoWidth) return shoot(50);
       busy = true;
       createImageBitmap(c.video).then(function (b) { if (cam !== c) { b.close(); busy = false; return; } worker.postMessage({ pic: b, t: Date.now() }, [b]); }).catch(function () { busy = false; shoot(1000); });
     }, ms || 0);
@@ -57,7 +58,7 @@
     if (r.error) { stop(); worker.terminate(); worker = null; ready = false; return fail('This tablet can\'t follow a hand: ' + r.error); }
     if (!cam) return;
     if (r.did !== 'still') { slow.push(r.ms); if (slow.length > 20) slow.shift(); }
-    turned(r); shoot(r.did === 'still' ? 200 : Math.max(110, 1.3 * r.ms));
+    turned(r); shoot(r.wait);
   }
 
   // ---------- The music ----------
@@ -78,9 +79,10 @@
   }
   function hide() { if (shownAt && Date.now() - shownAt > 900) { shownAt = 0; $('handDial').className = 'hand-dial hidden'; } else if (shownAt) { clearTimeout(hide.t); hide.t = setTimeout(hide, 950); } }
 
-  setInterval(function () { if (want()) start(); else if (cam || asking) stop(); say(); }, 1000);
+  function check() { if (want()) start(); else if (cam || asking) stop(); else if (!worker && isOn() && can() && !document.hidden && Date.now() > wait) wake(); say(); }
+  setInterval(check, 300);
   document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); });
-  document.addEventListener('hubselfie', function (e) { if (e.detail && e.detail.on) stop(); }); // before the photo's own camera starts
+  document.addEventListener('hubselfie', function (e) { if (e.detail && e.detail.on) stop(); else { wait = Date.now() + 250; setTimeout(check, 260); } }); // before the photo's own camera starts, and right after it
   document.addEventListener('pointerdown', function () { cover = false; }, true); // the hub itself is touched, so nothing lies over it
 
   window.HubHand = {
@@ -93,7 +95,7 @@
         U.how('handcam', 'When the camera is on', 'Only while music plays on this tablet and the hub is on its screen, and a note at the bottom of the screen says so. The tablet looks at the pictures itself: none is saved or sent anywhere.');
     },
     tap: function (b) {
-      problem = ''; wait = 0; var on = b.getAttribute('data-hand') === 'on';
+      problem = ''; wait = bad = 0; var on = b.getAttribute('data-hand') === 'on';
       try { if (on) localStorage.setItem(KEY, '1'); else localStorage.removeItem(KEY); } catch (e) {}
       if (!on) { stop(); if (worker) { worker.terminate(); worker = null; ready = busy = false; } slow = []; }
       U.renderSettings(); if (on && want()) start(); say();

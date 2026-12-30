@@ -16,7 +16,7 @@ function open(other = {}) {
     const ctx = { WebAssembly, Float32Array, Uint8Array, Uint16Array, Uint32Array, Math, JSON, Promise, Error, String, performance: { now: () => 0 },
       fetch: async (f) => { got.push(f); return { ok: other[f] !== false, arrayBuffer: async () => { const b = other[f] || fs.readFileSync(path.join(HAND, f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } }; },
       importScripts: (f) => vm.runInContext(fs.readFileSync(path.join(HAND, f), 'utf8'), ctx),
-      postMessage: (d) => { last = d; if (d.ready) ok({ got, see: (m) => { last = null; ctx.onmessage({ data: Object.assign({ w: W, h: H, show: true }, m) }); assert.ok(last && !last.error, last && last.error); return last; } }); else if (d.error) no(new Error(d.error)); } };
+      postMessage: (d) => { last = d; if (d.ready) ok({ got, see: (m) => { last = null; ctx.onmessage({ data: Object.assign({ w: W, h: H, show: true }, m) }); assert.ok(last && !last.error, last && last.error); return last; }, fresh: () => ctx.onmessage({ data: { fresh: true } }) }); else if (d.error) no(new Error(d.error)); } };
     ctx.self = ctx; vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(HAND, 'worker.js'), 'utf8'), ctx);
   });
 }
@@ -25,6 +25,7 @@ let room = null;
 function drawn(o) {
   const d = new Uint8ClampedArray(W * H * 4), k = o.size / 200, a = -(o.own || 0) * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), side = o.left ? -1 : 1, bones = [];
   const at = (x, y) => [o.x + (side * x * c - y * s) * k, o.y + (side * x * s + y * c) * k], bone = (x0, y0, x1, y1, r, tone) => bones.push([at(x0, y0), at(x1, y1), r * k, tone]);
+  if (o.ball) bones.push([[o.ball, 300], [o.ball, 420], 60, 0.6]);
   if (!o.empty) {
     bone(0, 20, 0, 420, 27, 0.93); for (const x of [-26, -9, 9, 26]) bone(x * 0.75, 0, x, -78, 19, 1);
     for (const [x, y, x1, y1, r] of [[-33, -80, -52, -168, 10.5], [-11, -86, -15, -192, 11], [12, -84, 20, -180, 10.5], [32, -72, 52, -142, 9], [-30, -18, -88, -88, 12]]) { bone(x, y, x1, y1, r, 1.04); bone(x1, y1, x1, y1, r * 0.72, 1.12); }
@@ -55,11 +56,28 @@ const turned = (own, o) => (t) => Object.assign({ size: 170, x: 480, y: 330 + 60
 test('a hand turned clockwise, as its owner sees it, is louder, and anticlockwise softer: left and right, near and further away, and in the evening', async () => {
   for (const left of [false, true]) for (const own of [42, -42]) {
     const r = play(await open(), turned(own, { left }), 5), way = (left ? 'left ' : 'right ') + own;
-    assert.ok(r.ready > 0.9 && r.ready < 2, way + ': a hand held up is seen before it turns: ' + r.ready);
-    if (own > 0) assert.ok(r.up >= 3 && r.up <= 8 && !r.down, way + ': ' + JSON.stringify(r)); else assert.ok(r.down >= 3 && r.down <= 8 && !r.up, way + ': ' + JSON.stringify(r));
+    assert.ok(r.ready > 0.3 && r.ready < 1.3, way + ': a hand held up is seen before it turns: ' + r.ready);
+    if (own > 0) assert.ok(r.up >= 3 && r.up <= 9 && !r.down, way + ': ' + JSON.stringify(r)); else assert.ok(r.down >= 3 && r.down <= 9 && !r.up, way + ': ' + JSON.stringify(r));
   }
   let r = play(await open(), turned(42, { size: 95, x: 700, lit: 0.4 }), 5); assert.ok(r.up >= 3 && !r.down, 'further away, to the side, in a dark room: ' + JSON.stringify(r));
   r = play(await open(), turned(-42, {}), 5, 250); assert.ok(r.down >= 2 && !r.up, 'four pictures a second: ' + JSON.stringify(r));
+});
+
+test('it answers straight away: a hand that comes up and is turned at once, and one that is up already when the camera comes on', async () => {
+  for (const left of [false, true]) for (const own of [42, -42]) {
+    const e = await open(); let dial = null, first = null, t = 0; // (up at 0.8 s, turned from 0.95 to 1.25 s; 45 ms for a look, then as long as the worker itself says)
+    while (t < 2500 && first === null) {
+      const s = t / 1000, r = e.see({ dots: drawn({ left, size: 170, x: 480, y: 330 + 600 * (1 - ease(s, 0.35, 0.8)), own: own * ease(s, 0.95, 1.25) }), t: 5000 + t });
+      if (r.on && dial === null) dial = t; if (r.steps) { assert.strictEqual(r.steps, Math.sign(own)); first = t; } t += (r.did === 'still' ? 10 : r.did === 'looked' ? 80 : 45) + r.wait;
+    }
+    assert.ok(dial !== null && dial < 1300, own + ' ' + left + ' dial ' + dial); assert.ok(first !== null && first < 1850, own + ' ' + left + ' first step ' + first);
+  }
+  const e = await open(), dots = drawn({ size: 170, x: 480, y: 330 }); e.fresh(); let r; for (let t = 0; t < 600 && !(r && r.on); t += 100) r = e.see({ dots, t: 5000 + t }); assert.ok(r.on, 'nothing moved, and still it was seen');
+});
+
+test('people about in the room: after a while it looks less often', async () => {
+  const e = await open(); let r, many = 0; for (let t = 0; t < 6000; t += 100) { r = e.see({ dots: drawn({ empty: true, lit: 1, ball: 200 + t / 10 }), t: 5000 + t }); if (r.did === 'looked') many = Math.max(many, r.wait); if (t < 1000 && r.did === 'looked') assert.ok(r.wait <= 20); }
+  assert.ok(many >= 220);
 });
 
 test('waving, walking past, letting the arm drop and a hand that only rests there leave the music alone', async () => {
@@ -95,6 +113,7 @@ test('what counts as a turn', () => {
   const far = run((t) => hand(t < 1 ? 0 : 60), 3), some = run((t) => hand(t < 1 ? 0 : 35), 3); assert.ok(some[0] >= 4 && !some[1] && far[0] > some[0], 'further round is faster');
   assert.deepStrictEqual(run((t) => hand(t < 1 ? 0 : 18), 3), [0, 0, true], 'a little askew is no turn');
   assert.deepStrictEqual(run((t) => hand(t < 1 ? 28 : 0), 3), [0, 0, true], 'held askew and put upright is no turn either');
+  const slow = run((t) => hand(t < 0.6 ? 0 : 30 * Math.sin(3.8 * (t - 0.6))), 6); assert.ok(Math.abs(slow[0] - slow[1]) <= 1 && slow[0] + slow[1] <= 3, 'rocked slowly to and fro: what it changed is put back ' + slow);
   assert.deepStrictEqual(run(() => hand(45), 3), [0, 0, false], 'it has to start upright');
   assert.deepStrictEqual(run((t) => hand(t < 1 ? 0 : 40, { fist: true }), 3), [0, 0, false], 'a fist'); assert.deepStrictEqual(run((t) => hand(t < 1 ? 0 : 40, { edge: true }), 3), [0, 0, false], 'the edge of a hand');
   assert.deepStrictEqual(run((t) => (t < 1 ? hand(0) : null), 3).slice(0, 2), [0, 0], 'gone');
