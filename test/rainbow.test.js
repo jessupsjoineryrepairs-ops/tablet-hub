@@ -23,7 +23,7 @@ test.beforeEach(() => { asked = []; status = 200; at = T0; rate = () => 0; junk 
 test('without a key nothing is asked; with one: the right question, the key in the header, and never in what a screen gets', async () => {
   const b = new B(); assert.equal(await b.look(HOME, T0), null); assert.equal(asked.length, 0); rate = (i) => (i >= 40 && i < 70 ? 1.2 : 0);
   const v = await b.configure('  ' + KEY + ' ', HOME, T0); assert.equal(asked.length, 1); assert.equal(asked[0].url, '/nowcast/v1/precip-global/176.17/-37.69'); assert.equal(asked[0].headers['ocp-apim-subscription-key'], KEY);
-  assert.equal(v.on, true); assert.equal(v.error, null); assert.ok(!JSON.stringify(v).includes(KEY)); const n = await b.look(HOME, T0); assert.ok(n.mins >= 30 && n.mins <= 41, String(n.mins)); assert.equal(n.dry, false); assert.match(b.says(T0), /^rain here in about (30|35|40) min$/);
+  assert.equal(v.on, true); assert.equal(v.error, null); assert.ok(!JSON.stringify(v).includes(KEY)); const n = await b.look(HOME, T0); assert.ok(n.mins >= 30 && n.mins <= 41, String(n.mins)); assert.equal(n.dry, false); assert.ok(Math.abs(n.mm - 1.2) < 0.01, 'how hard: ' + n.mm); assert.equal(b.trust(), true); st.rainbow.score = { bowHit: 1, bowFalse: 4 }; assert.equal(b.trust(), false); st.rainbow.score = null; assert.match(b.says(T0), /^rain here in about (30|35|40) min$/);
   await assert.rejects(b.configure('two words', HOME, T0)); assert.equal(st.rainbow.key, KEY); assert.equal((await b.configure('', HOME, T0)).on, false); assert.equal(st.rainbow.key, '');
 });
 test('asked every ten minutes, a whole month of that is well under the free ten thousand, and it stops by itself', async () => {
