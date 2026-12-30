@@ -60,13 +60,21 @@ test('a photo note shows the whole picture and every word, at any size and on an
   }
   assert.ok(N.photoSize(m(SHORT), 4 / 3, BOARD, 500).w > N.photoSize(m(SHORT), 4 / 3, BOARD, 300).w);
 });
+test('a photo in a shape: the words lie on a band over its foot, inside the note, at any size', () => {
+  for (const kind of SH.ids) for (const t of ['', SHORT, MID, LONG]) for (const W of [160, 360, 700, 3000]) {
+    const o = t ? m(t) : { words: [], widths: [], space: 0.26, by: 6 }, s = N.photoSize(o, 4 / 3, BOARD, W, kind), r = N.photoFit(o, 4 / 3, s.w, s.h, kind), at = [kind, t.length, W].join(' '), c = r.cap;
+    assert.ok(s.w <= BOARD.w && s.h <= BOARD.h + 0.01 && r.h <= s.h + 0.01, at); assert.ok(Math.abs(r.pic.w / r.pic.h - SH.all[kind].ratio) < 0.01, at + ': its shape'); assert.ok(c.x >= -0.01 && c.x + c.w <= s.w + 0.01 && c.y + c.h <= s.h + 0.01 && c.y < r.pic.h, at);
+    r.lines.forEach(([a, b], i) => { const w = (o.widths.slice(a, b).reduce((x, y) => x + y, 0) + (b - a - 1) * o.space) * r.f; assert.ok(w <= c.w - 30 && r.top + i * r.lh >= c.y && r.top + (i + 1) * r.lh <= c.y + c.h, at + ' line ' + i); }); assert.strictEqual(r.lines.length ? r.lines[r.lines.length - 1][1] : 0, o.words.length, at);
+  }
+});
 test('closing a photo note deletes its picture, and no picture is ever left without a note', () => {
   const fs = require('fs'), path = require('path'), dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'notephotos-')), db = { notes: [{ id: 'old', text: 'An old one', from: '', at: 1 }] };
   const store = { load: () => db, save: () => {}, FILE: path.join(dir, 'store.json') }, n = new Notes(store), pics = () => { try { return fs.readdirSync(path.join(dir, 'notephotos')).sort(); } catch (e) { return []; } }, jpg = (x) => Buffer.from([0xff, 0xd8, 1, x]);
   const a = n.add({ text: '', from: 'Mum', ratio: 1.5 }, null, jpg(1)), b = n.add({ text: 'Hi' }, null, jpg(2));
   assert.deepStrictEqual(pics(), [a.photo, b.photo].sort()); assert.strictEqual(a.ratio, 1.5); assert.strictEqual(fs.readFileSync(n.photoFile(b.photo))[3], 2);
   n.remove(a.id); assert.deepStrictEqual(pics(), [b.photo]); assert.strictEqual(n.list().length, 2);
-  const was = b.photo; n.change({ id: b.id, text: '' }, null, jpg(3)); assert.notStrictEqual(b.photo, was); assert.deepStrictEqual(pics(), [b.photo], 'another photo: the first one goes'); assert.strictEqual(b.text, '');
+  n.change({ id: b.id, look: 'star', heads: [[0.1, 0.2, 0.3, 0.4], 'x', [1, 2, 3], [0.5, 0.5, -1, 0.2]] }); assert.deepStrictEqual(b.heads, [[0.1, 0.2, 0.3, 0.4]]); n.change({ id: 'old', heads: [[0.1, 0.2, 0.3, 0.4]] }); assert.ok(!('heads' in n.list().find((x) => x.id === 'old')), 'only with a photo');
+  const was = b.photo; n.change({ id: b.id, text: '' }, null, jpg(3)); assert.notStrictEqual(b.photo, was); assert.deepStrictEqual(pics(), [b.photo], 'another photo: the first one goes'); assert.strictEqual(b.text, ''); assert.ok(!('heads' in b), 'other heads in another photo');
   n.change({ id: 'old', text: 'An old one' }, null, jpg(4)); assert.strictEqual(pics().length, 2); n.remove('old');
   for (let i = 0; i < 12; i++) n.add({ text: 'note ' + i }); assert.deepStrictEqual(pics(), [], 'pushed off the end by newer notes');
   assert.throws(() => n.add({ text: 'x' }, null, Buffer.from('<html>')), /photo/); assert.throws(() => n.add({ text: ' ' })); assert.deepStrictEqual(pics(), []);

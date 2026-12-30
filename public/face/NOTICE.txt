@@ -1,0 +1,9 @@
+The hub's own eye for a face: where it comes from
+
+net.bin        The face finder of MediaPipe, the short range one ("face_detection_short_range", also called BlazeFace),
+               Copyright The MediaPipe Authors (Google), as it comes in the Python package mediapipe 0.10.21.
+               Apache License 2.0, in full in ../hand/LICENSE.txt.
+               https://github.com/google-ai-edge/mediapipe  ·  V. Bazarevsky and others, "BlazeFace: Sub-millisecond Neural Face Detection on Mobile GPUs", 2019
+               Changed here: written as a plain list of steps for ../hand/hand.wasm.
+
+It says that there is a face and where. It can't tell whose it is.

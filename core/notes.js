@@ -12,6 +12,8 @@ const fs = require('fs'), path = require('path'), crypto = require('crypto');
 const { of: lookOf } = require('../public/noteshapes');
 const TEXT = 600;
 const PHOTO = /^[a-f0-9]{16}\.jpg$/, BIGGEST = 4e6;
+// Where the heads are in a photo (public/photoshape.js), as shares of it: only used to fit the photo into a shape, and gone with the note.
+const headsOf = (l) => (Array.isArray(l) ? l.slice(0, 12).filter((h) => Array.isArray(h) && h.length === 4 && h.every((v) => Number.isFinite(v) && v > -1 && v < 2) && h[2] > 0 && h[3] > 0) : null);
 const COLOURS = ['yellow', 'pink', 'blue', 'green'];
 
 class Notes extends EventEmitter {
@@ -25,7 +27,7 @@ class Notes extends EventEmitter {
     if (jpg.length > BIGGEST) throw new Error('That photo is too big');
     const name = crypto.randomBytes(8).toString('hex') + '.jpg';
     try { fs.mkdirSync(this.dir, { recursive: true }); fs.writeFileSync(path.join(this.dir, name), jpg, { mode: 0o600 }); } catch (e) { try { fs.unlinkSync(path.join(this.dir, name)); } catch (x) { /* not there */ } throw new Error('The hub couldn\'t save the photo'); }
-    n.photo = name; n.ratio = ratio >= 0.3 && ratio <= 3 ? Math.round(ratio * 1000) / 1000 : 1.333;
+    n.photo = name; n.ratio = ratio >= 0.3 && ratio <= 3 ? Math.round(ratio * 1000) / 1000 : 1.333; delete n.heads;
   }
   _sweep() {
     const used = new Set(this.list().map((n) => n.photo));
@@ -37,7 +39,7 @@ class Notes extends EventEmitter {
   tidy() {
     const l = this.list(), lost = l.filter((n) => n.photo && !(this.photoFile(n.photo) && fs.existsSync(this.photoFile(n.photo))));
     if (lost.length) {
-      lost.forEach((n) => { delete n.photo; delete n.ratio; delete n.size; });
+      lost.forEach((n) => { delete n.photo; delete n.ratio; delete n.heads; delete n.size; });
       this.store.load().notes = l.filter((n) => n.text || n.photo); this.store.save(); this.emit('change', this.list());
     }
     this._sweep();
@@ -50,7 +52,7 @@ class Notes extends EventEmitter {
     const db = this.store.load();
     const n = { id: Math.random().toString(36).slice(2, 10), text, from, colour: COLOURS.includes(body && body.colour) ? body.colour : COLOURS[this.list().length % COLOURS.length], at: (now || new Date()).getTime() };
     if (lookOf(body && body.look)) n.look = lookOf(body.look);
-    if (jpg) this._keep(n, jpg, Number(body && body.ratio));
+    if (jpg) { this._keep(n, jpg, Number(body && body.ratio)); if (headsOf(body && body.heads)) n.heads = headsOf(body.heads); }
     db.notes = [n].concat(this.list()).slice(0, 12);
     this.store.save(); this._sweep();
     this.emit('change', db.notes);
@@ -65,6 +67,7 @@ class Notes extends EventEmitter {
     if (b.id != null) {
       const n = find(b.id); if (!n) throw new Error('That note is gone');
       if (b.text != null) { const text = String(b.text).replace(/\s+/g, ' ').trim().slice(0, TEXT); if (!text && !n.photo && !jpg) throw new Error('Write something first'); if (jpg) { this._keep(n, jpg, Number(b.ratio)); this._sweep(); } n.text = text; }
+      if (n.photo && headsOf(b.heads)) n.heads = headsOf(b.heads);
       if (b.from != null) n.from = String(b.from).replace(/\s+/g, ' ').trim().slice(0, 30);
       if (lookOf(b.look)) n.look = lookOf(b.look); else if (b.look === '') delete n.look;
       if (b.size === null) delete n.size;
