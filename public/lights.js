@@ -42,7 +42,10 @@
   // Pictures that move, as long as their window is open: the big one as often as the screen shows a new picture (up to about sixty times a second), the small
   // ones half as often, and only those in sight. When the screen can't keep up (lag: how long it takes from one picture to the next) it goes a step down:
   // a big picture that is a little less sharp costs a lot less. Drawing never takes more than a few thousandths of a second, so a tap is answered at once.
-  var STEPS = [{ sharp: 1.75, big: 13, few: 30 }, { sharp: 1.25, big: 13, few: 45 }, { sharp: 1, big: 30, few: 70 }], loop = { on: false, big: 0, turn: 0, last: 0, lag: 16, step: 0, since: 0 };
+  var STEPS = [{ sharp: 1.75, big: 13, few: 30 }, { sharp: 1.25, big: 13, few: 45 }, { sharp: 1, big: 30, few: 70 }], loop = { on: false, big: 0, turn: 0, last: 0, lag: 16, step: 0, since: 0, moved: -999 };
+  // While something scrolls nothing is redrawn: moving the page is all the screen has to do then ("make sure it's the best scrolling it can be", 30 December 2026). Only what is about
+  // to come into sight gets its picture, a little at a time, and once the page stands still they all move on.
+  document.addEventListener('scroll', function () { loop.moved = performance.now(); }, { capture: true, passive: true });
   function run() { if (!loop.on) { loop.on = true; loop.last = 0; loop.lag = 16; loop.since = 0; loop.step = Math.max(0, loop.step - 1); requestAnimationFrame(beat); } } // (each time it opens, one step up is tried again)
   function clock() { return (Date.now() + (state.skew || 0)) / 1000; } // the hub's
   function beat(now) {
@@ -51,22 +54,25 @@
     if (M ? shut('maker', 'mk-sheet') : me !== S.guest && shut('lab', 'lab-sheet')) { loop.on = false; return M ? S.leave() : close(); }
     requestAnimationFrame(beat);
     var t = Date.now() / 1000 % 86400, began = performance.now(), l = me.cards, n = l.length, some = 0, i, c, spent = function () { return performance.now() - began; };
+    if (now - loop.moved < 140) { loop.last = 0; for (i = 0; i < n && spent() < 2; i++) if ((c = l[i]).near && c.play && !c.drawn) paintCard(me, c, t); return; }
     if (loop.last) loop.lag += (Math.min(120, now - loop.last) - loop.lag) * 0.05; loop.last = now;
     if (loop.lag > 25 && loop.step < STEPS.length - 1 && now - loop.since > 1500) { loop.step++; loop.since = now; loop.lag = 16; } else if (!loop.since) loop.since = now;
-    var how = STEPS[loop.step]; if (now - loop.big > how.big) { loop.big = now; me.draw(); }
-    for (i = 0; i < n && spent() < 12; i++) if ((c = l[i]).see && c.play && !c.drawn) { paintCard(me, c, t); c.at = now; some++; } // just came into sight: first
+    var how = STEPS[loop.step]; if (now - loop.big > (me.away ? 250 : how.big)) { loop.big = now; me.draw(); }
+    for (i = 0; i < n && spent() < 12; i++) if ((c = l[i]).near && c.play && !c.drawn) { paintCard(me, c, t); c.at = now; some++; } // (nearly) in sight: first
     for (i = 0; i < n && (!some || spent() < 8); i++) { c = l[loop.turn = (loop.turn + 1) % n]; if (c.see && c.play && !c.play.still && now - c.at > how.few) { paintCard(me, c, t); c.at = now; some++; } }
   }
   function paintCard(me, c, t) {
-    G.size(c.el, 1.5); c.drawn = true;
+    var now = window.innerWidth + 'x' + window.innerHeight; if (c.fits !== now || c.el.width < 9) { G.size(c.el, 1.5); if (c.el.width > 8) c.fits = now; } c.drawn = true; // (measuring it makes the browser lay out the whole page: once will do)
     var cols = c.play.at(t); if (c.own) me = c; if (me.board) G.wall(c.el, me.board, cols, { room: 0.96 }); else if (me.lamp) G.lamp(c.el, cols[0]); else G.strip(c.el, cols);
   }
-  // Watches which small pictures are in sight. meet: called when one comes into it.
+  // Watches which small pictures are in sight, and which are near it (those are made ready). The others are hidden: each moving picture is a layer of its own for the browser, and with 130 of those scrolling stuttered. meet: called when one comes near.
   function watch(me, meet) {
     if (me.eye) me.eye.disconnect();
-    me.eye = new IntersectionObserver(function (l) { l.forEach(function (x) { var c = me.cards.filter(function (k) { return k.el === x.target; })[0]; if (!c) return; c.see = x.isIntersecting; if (c.see) meet(c); }); });
-    me.cards.forEach(function (c) { me.eye.observe(c.el); });
+    var of = function (x) { return x.target.labCard; }, box = me.cards.length && scroller(me.cards[0].el), seen = new IntersectionObserver(function (l) { l.forEach(function (x) { if (of(x)) of(x).see = x.isIntersecting; }); }), near = new IntersectionObserver(function (l) { l.forEach(function (x) { var c = of(x); if (!c) return; c.near = x.isIntersecting; c.el.style.visibility = c.near ? '' : 'hidden'; if (c.near) meet(c); }); }, { root: box || null, rootMargin: '500px 0px' });
+    me.eye = { disconnect: function () { seen.disconnect(); near.disconnect(); } };
+    me.cards.forEach(function (c) { c.el.labCard = c; seen.observe(c.el); near.observe(c.el); });
   }
+  function scroller(el) { while ((el = el.parentElement)) if (/auto|scroll/.test(getComputedStyle(el).overflowY)) return el; return null; }
   function drawBig(c, me, cols, o) { if (!c) return; G.size(c, STEPS[loop.step].sharp); if (me.board) G.wall(c, me.board, cols, Object.assign({ big: true, room: 0.9 }, o)); else if (me.lamp) G.lamp(c, cols[0], o.v); else G.strip(c, cols, o.v, { big: true, tap: o.tap }); }
 
   // ================= The Lab =================
@@ -120,7 +126,7 @@
       '<div class="lx-pick"><div class="lx-chips"></div><div class="lx-grid"><p class="lx-wait">One moment…</p></div></div><div class="lx-cols"></div></div><div class="lx-mini"></div></div>';
     var sel = $('sheetBody').querySelector('.lx-tabs .sel'); if (sel) sel.parentNode.scrollLeft = Math.max(0, sel.offsetLeft - 16);
     L.box = $('sheetBody').querySelector('.lx'); L.stage = L.box.querySelector('.lx-stage canvas'); L.draw = drawLab;
-    L.box.addEventListener('scroll', function (e) { if (L && /lx-(grid|main)/.test(e.target.className)) { L.top = e.target.scrollTop; L.box.classList.toggle('deep', L.top > 330); } }, true); // (on a phone all of it scrolls)
+    L.box.addEventListener('scroll', function (e) { if (L && !L.pre && /lx-(grid|main)/.test(e.target.className)) { L.top = e.target.scrollTop; L.away = L.top > 420 && /lx-main/.test(e.target.className); L.box.classList.toggle('deep', L.top > 330); } }, true); // (on a phone all of it scrolls)
   }
   function groups() { return sorted(L.list, L.loved, L.tab.kind, L.tab.key).filter(function (g) { return g[1].length || (g[0] === 'Yours' && !together()); }); }
   // [[name, effects]]: the way the Lab puts them in groups, for a light schedule too. key: 'others' for a lamp (it has only those that show one colour at a time), 'strips' for a strip.
@@ -141,7 +147,7 @@
     box.innerHTML = (L.said ? '<p class="lx-wait">' + esc(L.said) + '</p>' : '') + (L.list.length ? show.map(function (g) { return '<h4>' + esc(g[0]) + '</h4>' + (g[0] === 'Yours' ? make : '') + g[1].map(card).join(''); }).join('') : '');
     box.classList.toggle('wide', together());
     if (together()) S.all.cards(L, box); else [].forEach.call(box.querySelectorAll('.lx-card[data-v]'), function (b) { var x = find(b.getAttribute('data-v')); L.cards.push({ el: b.querySelector('canvas'), x: x, see: false }); });
-    watch(L, meet); L.sig = null; box.scrollTop = L.top; L.box.querySelector('.lx-main').scrollTop = L.top; run();
+    watch(L, meet); L.sig = null; if (!L.pre) goBack(); run();
   }
   S.sorted = sorted;
   function find(v) { return L.list.filter(function (x) { return x.id === v; })[0] || null; }
@@ -195,7 +201,7 @@
     box.querySelector('.lx-pow').classList.toggle('on', c.on); box.querySelector('.lx-tag').textContent = !c.online ? 'Not answering' : c.on ? 'Playing now' : 'Off'; box.querySelector('.lx-tag').className = 'lx-tag' + (c.on && c.online ? ' on' : '');
     if (L.o) { look = x || { still: E.rgb(c.color || '#1a1a28') }; if (x && x.films && x.at !== tempoOf()) x.films = null; L.play = x && x.films ? G.player(look, L.o) : G.quick(G.player(look, L.o), tempoOf()); if (x && x.film && !x.films) (function (me) { fetchFilm(me, x, function () { me.sig = null; }); })(L); }
     var heart = x ? '<button class="lx-love' + (love ? ' on' : '') + '" data-lx="love" aria-label="' + (love ? 'Not a favourite any more' : 'Make it a favourite') + '">' + ICON.heart + '</button>' : '';
-    box.querySelector('.lx-mini').innerHTML = x ? '<b>' + esc(x.name) + '</b>' + heart + (x.like ? '<button class="lx-love" data-lx="edit" aria-label="' + (x.by === 'me' ? 'Change it' : 'Make my own version') + '">' + ICON.pen + '</button>' : '') : '';
+    box.querySelector('.lx-mini').innerHTML = x ? '<b>' + esc(x.name) + '</b>' + heart + (canChoose(x) ? '<button class="lx-love" data-lx="tune" aria-label="Colours and speed">' + ICON.brush + '</button>' : x.like ? '<button class="lx-love" data-lx="edit" aria-label="' + (x.by === 'me' ? 'Change it' : 'Make my own version') + '">' + ICON.pen + '</button>' : '') : '';
     box.querySelector('.lx-now').innerHTML = '<div class="lx-name"><h3>' + esc(x ? x.name : together() ? (c.on ? 'Each plays its own' : 'All off') : c.on ? (c.id ? 'An effect from another app' : 'One plain colour') : 'Off') + '</h3>' + heart + '</div>' +
       '<p>' + esc(x ? x.about || (x.like && (E.moveOf(x.like) || {}).about) || 'Tap another to change it.' : together() ? 'Tap the lights you want, then a theme.' : 'Tap one of the pictures to play it.') + '</p>' +
       '<label class="lx-bri"><span>Brightness</span><input type="range" min="1" max="100" value="' + (c.bri || 100) + '" style="--p:' + (c.bri || 100) + '%" data-lx-bri></label>' +
@@ -224,7 +230,7 @@
     var is = current().id === x.id && !together() ? (dev(first()).state || {}).tempo : null, b = x.pick && find(x.pick) || x, s = x.chosen && HubSchemes.find(x.chosen), speed = is || x.tempo || 50;
     L.pre = { x: b, was: x, set: x.chosen ? s || [x.name.split(' · ')[1] || 'My colours', x.chosen] : null, speed: speed, from: speed, show: 'All' }; L.shown = null;
     if (!L.pre.sets) L.pre.sets = (b.own || []).map(function (o) { return [o[0], o[1], 'own']; }).concat(HubSchemes.LIST.filter(function (z) { return xmas() || z[2] !== 'x'; }), xmas() ? [] : HubSchemes.LIST.filter(function (z) { return z[2] === 'x'; })); // (the Christmas ones go last when it's over)
-    L.box.classList.add('choosing'); setHtml(); schemes(); run();
+    L.box.classList.add('choosing'); L.box.classList.remove('deep'); L.away = false; setHtml(); schemes(); L.box.querySelector('.lx-main').scrollTop = 0; run();
   }
   function setHtml() {
     var p = L.pre, many = L.tab.ids.length > 1 && !together();
@@ -256,7 +262,9 @@
     if (p.key !== key) { p.key = key; p.play = dress(p.x, L.o); p.began = p.began || clock(); if (p.x.film && !p.x.films) fetchFilm(L, p.x, function () {}); }
     drawBig(L.stage, L, p.play.at(clock() - p.began), { v: 1 });
   }
-  function unpick() { L.pre = null; L.sig = null; L.box.classList.remove('choosing'); L.box.querySelector('.lx-cols').innerHTML = L.box.querySelector('.lx-set').innerHTML = ''; }
+  function unpick() { L.pre = null; L.sig = null; L.box.classList.remove('choosing'); L.box.querySelector('.lx-cols').innerHTML = L.box.querySelector('.lx-set').innerHTML = ''; goBack(); }
+  // To where the list was before ("I want to be in the last place I was").
+  function goBack() { L.box.querySelector('.lx-grid').scrollTop = L.box.querySelector('.lx-main').scrollTop = L.top; }
   function done() { var back = L.back; if (!back) return unpick(); close(); L = null; back(); }
   var CHOOSE = {
     unpick: function () { if (L.pre) done(); }, tune: function () { var x = find(current().id); if (x) choices(x); },
