@@ -5,7 +5,7 @@ body.phone .phone-bar {
   background: #0d0f2c; border-top: 1px solid rgba(150,140,255,.22);
 }
 body.phone:not(.night) .phone-bar { background: #fff; border-top-color: var(--line); }
-.phone-bar button { flex: 1; min-width: 0; border: 0; background: transparent; color: #9aa3cc; font: inherit; font-size: 11.5px; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
+.phone-bar button { flex: 1; min-width: 0; border: 0; background: transparent; color: #9aa3cc; font: inherit; font-size: 12.5px; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; }
 .phone-bar svg { width: 25px; height: 25px; fill: currentColor; }
 .phone-bar button.cur { color: #c4bbff; } body.phone:not(.night) .phone-bar button { color: var(--muted); } body.phone:not(.night) .phone-bar button.cur { color: var(--brand); }
 body.phone .pages { bottom: calc(60px + var(--sab)); }
@@ -96,4 +96,45 @@ body.phone .mcal-head .seg { grid-column: 1 / 3; display: flex; flex-wrap: nowra
 }
 @media (max-width: 559px) { /* a day is too narrow for words: a stripe for each event, and the day's list underneath says what they are */
   body.phone .mcal-ev { font-size: 0; height: 5px; padding: 0; margin: 0 0 3px; border-left-width: 60px; }
+}
+
+/* "In the phone I didn't want email, shopping list, calendar or the mic button at the top" (30 December 2026). Talking to Nova is in the menu. */
+body.phone #chatBtn, body.phone #todayCard, body.phone .home-low { display: none !important; }
+/* Home: names you can read, buttons a thumb can hit */
+body.phone #homeWidgets { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; } body.phone #homeWidgets .wdg { height: 94px; } body.phone #homeWidgets .wdg.w { grid-column: span 3; } body.phone #homeWidgets .wdg.l { grid-column: span 3; height: auto; }
+body.phone #homeWidgets .wdg.s .wi { font-size: 30px; } body.phone #homeWidgets .wdg.s .wn { font-size: 14px; } body.phone #homeWidgets .wdg.s .ws { font-size: 12.5px; }
+body.phone .scene-chips { margin-top: 12px; } body.phone .scene-chips button { padding: 11px 17px; margin: 0 8px 4px 0; font-size: 15.5px; }
+body.phone .page-home .home-right #weatherCard.weather-card { padding: 13px 15px !important; } body.phone .wm-t { font-size: 36px; } body.phone .w-mini .w-ic { width: 46px; height: 46px; } body.phone .wm-x, body.phone .wm-w { font-size: 14px; } body.phone .w-mini b { font-size: 16px; }
+
+/* The lights: a page of their own above the row of buttons. For each its name, what it shows and its switch, and under that a slider as wide as the screen while it is on. */
+body.phone #lights { bottom: calc(60px + var(--sab)); } body.phone .lights-card { left: 0; width: auto; max-width: none; animation: none; }
+body.phone .lights-top { padding: 4px 14px 10px; } body.phone .lights-top b { font-size: 26px; } body.phone #lightsBody { padding: 0 14px 18px; overscroll-behavior: contain; }
+body.phone .lq-all { padding: 13px 15px 5px; border-radius: 20px; } body.phone .lq-line b { font-size: 18px; } body.phone .lq-line small { font-size: 14px; } body.phone .lq-all .lq-btns button { width: 70px; height: 44px; font-size: 16px; border-radius: 14px; }
+body.phone #lightsBody h4 { margin: 18px 4px 8px; font-size: 16px; }
+body.phone #lightsBody .lq-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 13px; margin: 0 0 10px; padding: 12px 13px; border-radius: 20px; }
+body.phone #lightsBody .lq-row > div { display: contents; } body.phone .lq-row .lq-nm, body.phone .lq-row .dimr { position: relative; z-index: 1; } body.phone #lightsBody .lq-row > small { font-size: 14px; }
+body.phone #lightsBody .lq-row .ic { width: 46px; height: 46px; } body.phone #lightsBody .lq-row.shapes .ic { width: 60px; height: 46px; } body.phone #lightsBody .lq-row .ic svg { width: 26px; height: 26px; }
+body.phone .lq-row .lq-nm { grid-column: 2; display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; } body.phone #lightsBody .lq-row b { font-size: 18px; white-space: normal; }
+body.phone #lightsBody .lq-look { max-width: 100%; height: auto; min-height: 34px; margin: 0; padding: 6px 14px; font-size: 14.5px; }
+body.phone .lq-row .lq-tog { grid-column: 3; grid-row: 1; width: 64px; height: 38px; border-radius: 19px; } body.phone .lq-row .lq-tog i { width: 32px; height: 32px; border-radius: 16px; } body.phone .lq-row.on .lq-tog i { transform: translateX(26px); }
+body.phone .lq-row .dimr { grid-column: 1 / -1; margin: 10px 0 0; } body.phone .lq-row:not(.on) .dimr { display: none; } body.phone .lq-row .dimr input { min-width: 0; height: 40px; }
+body.phone #lightsBody .lq-row .dimr input::-webkit-slider-runnable-track { height: 14px; border-radius: 7px; } body.phone #lightsBody .lq-row .dimr input::-webkit-slider-thumb { width: 30px; height: 30px; margin-top: -8px; } body.phone .lq-row .dimr em { font-size: 16px; }
+body.phone #lightsBody .lq-row.live .lq-nm b { text-shadow: 0 1px 6px rgba(0,0,0,.8), 0 0 2px rgba(0,0,0,.7); } body.phone #lightsBody .lq-row.live .dimr { box-sizing: border-box; padding: 0 13px; border-radius: 15px; background: rgba(9,8,34,.58); }
+
+/* A light's colours: bigger dots */
+body.phone .cpop.look { width: min(560px, calc(100vw - 20px)); } body.phone .cpop.look .cwheel { width: 158px; } body.phone .cpop.look .cp-col { gap: 14px; } body.phone .cpop.look .swatches.quick { gap: 8px; justify-items: center; } body.phone .cpop.look .swatches.quick button { width: 34px; height: 34px; }
+/* The Effect Lab */
+body.phone .lab-sheet .lx-acts { flex-wrap: wrap; } body.phone .lab-sheet .lx-now .lx-acts [data-lx="tune"], body.phone .lab-sheet .lx-now .lx-acts [data-lx="edit"] { flex: 1 0 100%; } body.phone .studio.lab-sheet .sheet-card .lx-acts .btn { font-size: 15.5px; padding: 14px 10px; }
+body.phone .lx-chips button { padding: 11px 17px; } body.phone .lx-on button { padding-top: 10px; padding-bottom: 10px; }
+/* The apps: four across */
+body.phone .drawer-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 4px; } body.phone .drawer-card { background: #f4f5fb !important; } body.phone.night .drawer-card { background: #14153a !important; } body.phone .drawer-card { padding-left: 14px; padding-right: 14px; } body.phone .drawer-tile { gap: 7px; padding: 8px 0; font-size: 13px; min-width: 0; } body.phone .drawer-tile .ico { width: 58px; height: 58px; } body.phone .drawer-tile > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The weather's row of choices, and a schedule's Save at the very bottom */
+body.phone .sheet.wx-full .wx-tabs button { padding: 11px 16px; font-size: 15px; }
+body.phone .lsch-save { bottom: calc(-18px - var(--sab)); padding-bottom: calc(16px + var(--sab)); }
+/* Small words a little bigger */
+body.phone .drow .more { font-size: 12.5px; }
+@media (min-width: 560px) { /* unfolded */
+  body.phone .lab-sheet.sheet > .sheet-card, body.phone .lsch-sheet.sheet > .sheet-card { max-width: none !important; } body.phone .lab-sheet .lx-grid:not(.wide) { grid-template-columns: repeat(3, minmax(0, 1fr)); } body.phone .lab-sheet .lx-grid.wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body.phone #homeWidgets { grid-template-columns: repeat(6, minmax(0, 1fr)); } body.phone .drawer-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  body.phone #lightsBody { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 12px; grid-auto-rows: max-content; align-content: start; align-items: start; } body.phone #lightsBody > .lq-all, body.phone #lightsBody > h4 { grid-column: 1 / -1; }
 }

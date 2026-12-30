@@ -23,7 +23,7 @@
   }).join('');
   bar.addEventListener('click', function (e) {
     var b = e.target.closest('[data-ph]'); if (!b) return;
-    var k = b.getAttribute('data-ph');
+    var k = b.getAttribute('data-ph'), L = $('lights'), up = !L.classList.contains('hidden'); if (up) L.querySelector('[data-lights-close]').click(); if (k === 'lights' && up) return;
     if (k === 'lights') $('lightsGrip').click();
     else if (k === 'menu') $('menuBtn').click();
     else {
@@ -38,6 +38,10 @@
   apps.className = 'ph-only'; apps.textContent = 'Apps';
   apps.addEventListener('click', function (e) { e.stopPropagation(); document.querySelector('#menu [data-menu-close]').click(); document.querySelector('.drawer-grip').click(); });
   var after = document.querySelector('#menu [data-menu="schedules"]'); after.parentNode.insertBefore(apps, after);
+  // "In the phone I didn't want email, shopping list, calendar or the mic button at the top" (30 December 2026): phone.css hides them; talking or typing to Nova is in the menu.
+  var ask = document.createElement('button'); ask.className = 'ph-only'; ask.textContent = 'Ask Nova';
+  ask.addEventListener('click', function (e) { e.stopPropagation(); document.querySelector('#menu [data-menu-close]').click(); $('chatBtn').click(); });
+  after.parentNode.insertBefore(ask, after);
 
   function size() { // folding and unfolding changes it
     var on = window.innerWidth <= 900;
@@ -48,11 +52,12 @@
 
   var shown = '';
   function mark() {
-    var p = U.state.page, key = p + '/' + (U.state.room || '');
-    bar.querySelectorAll('[data-ph]').forEach(function (b) { b.classList.toggle('cur', b.getAttribute('data-ph') === p); });
+    var p = U.state.page, key = p + '/' + (U.state.room || ''), lit = !$('lights').classList.contains('hidden');
+    bar.querySelectorAll('[data-ph]').forEach(function (b) { b.classList.toggle('cur', b.getAttribute('data-ph') === (lit ? 'lights' : p)); });
     if (key !== shown) { shown = key; var el = $('pg-' + p); if (el && B.classList.contains('phone')) el.scrollTop = 0; } // a new page starts at its top
   }
   new MutationObserver(mark).observe($('pageTitle'), { childList: true, characterData: true, subtree: true }); mark();
+  new MutationObserver(mark).observe($('lights'), { attributes: true, attributeFilter: ['class'] });
 
   // ---------- Back ----------
   // What Back closes, the thing on top first.
