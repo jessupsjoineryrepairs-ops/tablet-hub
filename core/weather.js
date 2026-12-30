@@ -138,6 +138,11 @@ class Weather extends EventEmitter {
     if (slow == null) return typeof d.rainRate !== 'number' ? null : d.rainRate * mm >= 5 ? d.rainRate * mm : Math.min(0.9, d.rainRate * mm); // just started: only a big number says something
     return quick >= 4 ? Math.max(quick, slow) : slow;
   }
+  // What the gauge at home has caught in all, in mm, over the last hour and a half: [{ t, total }], or null.
+  rainCaught(now) {
+    const d = this.data, mm = settings().units === 'e' ? 25.4 : 1; now = now || Date.now(); if (!d || d.backup || !(now - Date.parse(d.at) < 30 * 60000)) return null;
+    return this.historyView().points.filter((p) => typeof p.rain === 'number' && now - p.t < 90 * 60000 && p.t <= now).map((p) => ({ t: p.t, total: p.rain * mm }));
+  }
   // Has it stopped at home? The gauge tips at a steady pace while it rains: when the next tip is long overdue, it's over. Only when it had a pace (three tips in this spell);
   // drizzle too fine for that says nothing. -> { at: the last tip, since: minutes ago } or null. "It has stopped raining here", and the card still said spitting (29 December 2026).
   rainStopped(now) {

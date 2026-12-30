@@ -281,3 +281,15 @@ test('rain close by that goes nowhere in particular: it does not promise that it
   assert.notEqual((await go(blobs(36), 60, true))[0], 'Drizzle on and off', 'the air is dry'); assert.equal((await go(blobs(36), 95))[0], undefined, 'it has not rained here');
   const w = (await go(blobs(16), 70))[1], t = Date.now(); w.follow({}, t, true); w.follow({}, t, false); assert.equal(st.rainCard.title, 'Clearing up'); st.rainCard = null; delete st.rainMind;
 });
+
+test('rain on the radar that never gets down: no card says it is spitting, and the same with wet gauges does', async () => {
+  const st = require('../core/store').load();
+  for (const dry of [true, false]) {
+    n++; st.rainCard = null; rain = (e, s, m) => { const x = e - 40 * m / 60; return Math.hypot((x + 70) / 120, s / 90) + 0.15 * Math.sin(x / 6) * Math.cos(s / 8) < 1 ? 0x0099cc : -1; }; let now = 0; const cards = new Set(), t0 = T0 - 90 * 60000;
+    const pts = () => { const l = []; for (let m = Math.max(-80, now - 85); m <= now; m += 9) l.push({ t: T0 + m * 60000, total: dry ? 2 : 2 + Math.floor((m + 90) * 0.3 / 60 / 0.25) * 0.25 }); return l; };
+    const w = watch(() => HOME, () => 0, { look: async (l) => l.map((t) => Object.assign({}, t, { rate: 0, pts: pts() })), spare: () => false }, null, null, pts); st.rainMind = { said: 0, wet: 0, felt: t0 - 24 * 3600000 };
+    for (now = 4; now <= 100; now += 5) { frames = back(4 + Math.floor((now - 4) / 10) * 10); await w.check(T0 + now * 60000); if (st.rainCard) cards.add(st.rainCard.title); }
+    assert.equal(cards.has('It\'s spitting'), !dry, (dry ? 'dry: ' : 'wet: ') + [...cards].join());
+  }
+  st.rainCard = null; st.rainMind = {};
+});

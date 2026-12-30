@@ -16,3 +16,9 @@ test('the wind of the whole country, asked for once; an old one stays when it ca
     const north = at(0, -36.85, 174.76), south = at(0, -45.87, 170.5); assert.ok(Math.abs(north[0] - 20) < 0.5 && Math.abs(north[1]) < 0.2, north.join()); assert.ok(Math.abs(south[0] - 40) < 0.5, south.join()); assert.ok(Math.abs(at(10, -36.85, 174.76)[0] - 30) < 0.5);
   } finally { web.close(); }
 });
+
+test('the rain map: thin round gauges that stay dry, and what they say in a few letters', () => {
+  const box = { window: {}, Math, Uint8Array, Float32Array }; require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../public/rainmap.js'), 'utf8'), box); const M = box.window.HubRain, at = (o) => Object.assign({ lat: -37.7, lon: 176.2, rate: 0, dry: 0 }, o);
+  const w = (o, sure) => M.dryAt([at(o)], sure)[3]; assert.equal(w({ dry: 5 }), 0); assert.equal(w({ rate: 0.4, dry: 60 }), 0); assert.ok(w({ dry: 60 }) > 0.9 && w({ dry: 15 }) > 0.4 && w({ dry: 15 }) < 0.6); assert.equal(w({ dry: 60 }, 0), 0, 'not over a real picture'); assert.equal(M.dryAt(Array(20).fill(at({ dry: 60 }))).length, 36);
+  assert.deepEqual([at({ rate: 1.4 }), at({ rate: 0.04 }), at({ dry: 40 }), at({})].map(M.fell), ['1.4 mm/h', '0.1 mm/h', 'dry', '0 mm/h']);
+});
