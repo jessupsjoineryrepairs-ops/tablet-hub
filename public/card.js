@@ -21,7 +21,7 @@
     var bar = card.querySelector('.ncard-bar i');
     if (bar) { bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = ''; }
   }
-  function hide() { clearTimeout(timer); card.className = 'ncard neon hidden'; box.innerHTML = ''; cur = null; from = null; }
+  function hide() { clearTimeout(timer); var empty = function () { box.innerHTML = ''; }; if (window.HubAway) HubAway.after(card, empty); else empty(); card.className = 'ncard neon hidden'; cur = null; from = null; }
   document.addEventListener('pointerdown', function (e) { // opened from its widget: a tap anywhere else closes it again
     if (from && !e.target.closest('.ncard') && !e.target.closest('[data-wid="' + from + '"]')) hide();
   }, true);

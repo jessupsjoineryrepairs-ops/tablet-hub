@@ -177,6 +177,7 @@
     if (e.key === 'Escape') endPin(false); else if (k) $('pinPad').querySelector('[data-pin-key="' + k + '"]').click(); else return;
     e.preventDefault(); e.stopPropagation();
   }, true);
+  $('pinPad').querySelector('.pin-card').insertAdjacentHTML('afterbegin', menuFx()); $('pinLock').innerHTML = window.HubArt.line('lock');
   $('pinPad').addEventListener('click', function (e) {
     e.stopPropagation(); // don't let the backdrop close other windows
     if (e.target === $('pinPad')) return endPin(false); // a tap beside it is the way out: it has no ✕ (30 December 2026)
@@ -624,9 +625,11 @@
       var x = el.querySelector('[data-close]'); if (x) x.click(); else closeSheets();
     });
   });
+  // Emptying a window waits until its picture has shrunk away (minimise.js).
+  function afterAway(w, fn) { if (window.HubAway) HubAway.after(w, fn); else fn(); }
   function closeSheets() {
     lockAgain();
-    if (state.sheetMode === 'wx') $('sheetBody').innerHTML = ''; // a live map stops with its window
+    if (state.sheetMode === 'wx') afterAway($('sheet'), function () { $('sheetBody').innerHTML = ''; }); // a live map stops with its window
     state.openId = null; state.sheetMode = 'device';
     $('sheet').className = 'sheet hidden';
     $('settings').className = 'sheet hidden';
@@ -2542,8 +2545,9 @@
     var el = $('timerDock'), full = $('timerFull'), list = state.timers || [], big = bigTimer(), rest = list.filter(function (t) { return t !== big; });
     el.className = 'timer-dock' + (rest.length && !big ? '' : ' hidden');
     el.innerHTML = big ? '' : rest.map(function (t) { return timerRingHtml(t); }).join('');
+    if (!big) afterAway(full, function () { full.lastChild.innerHTML = ''; });
     full.className = 'timer-full neon' + (big ? '' : ' hidden');
-    full.lastChild.innerHTML = !big ? '' : '<div class="tf-said">' + ART.line('timer') + '<span>' + (big.action ? 'Coming up' : 'Timer set') + '</span></div>' + timerRingHtml(big, true) +
+    if (big) full.lastChild.innerHTML = '<div class="tf-said">' + ART.line('timer') + '<span>' + (big.action ? 'Coming up' : 'Timer set') + '</span></div>' + timerRingHtml(big, true) +
       (rest.length ? '<div class="tf-rest">' + rest.map(function (t) { return timerRingHtml(t); }).join('') + '</div>' : '') +
       '<div class="tf-btns"><button data-timer-hide>Small</button><button data-timer-x="' + esc(big.id) + '">Cancel timer</button></div>';
   }
@@ -4714,7 +4718,7 @@
   }
   // Nothing behind a full-screen picture plays or is drawn (body.cam-open): the whole tablet for the one you're looking at.
   function wallRest(on) { document.body.classList.toggle('cam-open', on); Object.keys(wall.players).forEach(function (k) { if (on) wall.players[k].rest(); else wall.players[k].wake(); }); }
-  function closeCamFull() { if ($('camTurn').onpointerup) $('camTurn').onpointerup(); $('camTurn').className = 'cam-turn hidden'; $('camTurnNote').textContent = ''; if (full) { full.stop(); wallRest(false); } full = null; $('camFull').className = 'cam-full hidden'; $('camFullBox').innerHTML = ''; if (window.HubZoom) window.HubZoom.full.reset(); }
+  function closeCamFull() { if ($('camTurn').onpointerup) $('camTurn').onpointerup(); $('camTurn').className = 'cam-turn hidden'; $('camTurnNote').textContent = ''; if (full) { full.stop(); wallRest(false); } full = null; afterAway($('camFull'), function () { $('camFullBox').innerHTML = ''; }); $('camFull').className = 'cam-full hidden'; if (window.HubZoom) window.HubZoom.full.reset(); }
   $('camFullClose').addEventListener('click', closeCamFull);
 
   // ---------- The wall tablet's own front camera (core/tabletcam.js) ----------

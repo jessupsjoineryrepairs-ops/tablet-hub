@@ -211,7 +211,8 @@
 <!-- "Hey <name>": listening / reply bubble -->
 <!-- Settings PIN keypad -->
 <div id="pinPad" class="sheet pin-sheet hidden" role="dialog" aria-modal="true" aria-labelledby="pinTitle">
-  <div class="sheet-card pin-card">
+  <div class="sheet-card pin-card neon"><div class="pin-in">
+    <span id="pinLock" class="mic"></span>
     <h2 id="pinTitle">Enter the PIN</h2>
     <div id="pinMsg" class="sub">Settings are locked.</div>
     <div id="pinDots" class="pin-dots" aria-live="polite"></div>
@@ -221,7 +222,7 @@
       <button data-pin-key="7">7</button><button data-pin-key="8">8</button><button data-pin-key="9">9</button>
       <button data-pin-key="back" aria-label="Delete">⌫</button><button data-pin-key="0">0</button><button data-pin-key="ok" class="ok">OK</button>
     </div>
-  </div>
+  </div></div>
 </div>
 
 <div id="voicePill" class="voice-pill hidden" role="status" aria-live="polite"><span class="vp-dot"></span><span id="vpText"></span><span id="vpActions" class="vp-actions"></span></div>
@@ -265,5 +266,6 @@
 <script src="phone.js"></script>
 <script src="playing.js"></script>
 <script src="hands.js"></script>
+<script src="minimise.js"></script>
 </body>
 </html>
