@@ -9,7 +9,7 @@
   'use strict';
   importScripts('turn.js');
   var e = null, F = null, B = null, nets = null, tmp = 0, room = 0, most = 0, turn = new HandTurn.Turn();
-  var box = null, awake = 0, looked = 0, next = 0, mid = [0.5, 0.5], tiny = null, sight = null, last = null, small = null, big = null, since = 0;
+  var box = null, awake = -1, looked = 0, next = 0, mid = [0.5, 0.5], tiny = null, sight = null, last = null, small = null, big = null, since = 0;
   var TW = 48, TH = 27, SURE = 0.6;
   function half(h) { var s = h & 0x8000 ? -1 : 1, x = (h >> 10) & 31, f = h & 1023; return x === 0 ? s * f * Math.pow(2, -24) : x === 31 ? s * 65504 : s * (1 + f / 1024) * Math.pow(2, x - 15); }
   function squash(x) { return 1 / (1 + Math.exp(-x)); }
@@ -54,7 +54,7 @@
     v = v.map(function (z) { return z / sum * side; });
     // From the palm to a turned square round the whole hand: the wrist at the bottom, the middle finger up.
     var ux = v[4] - v[2], uy = v[5] - v[3], u = Math.sqrt(ux * ux + uy * uy) || 1, S = sz * side; ux /= u; uy /= u;
-    return { x: x0 + v[0] + ux * S * 0.5, y: y0 + v[1] + uy * S * 0.5, side: S * 2.6, c: -uy, s: ux };
+    return { x: x0 + v[0] + ux * S * 0.5, y: y0 + v[1] + uy * S * 0.5, side: S * 3.6, c: -uy, s: ux };
   }
   // ---- its joints ----
   function joints(w, h, b) {
@@ -80,17 +80,19 @@
       tiny = null; // (with a hand in sight, what moves doesn't matter)
       z = full(m); p = joints(z[0], z[1], box);
       if (p) { box = round(p); awake = t + 2500; sight = p; var s = HandTurn.look(p, z[0], z[1]), r = turn.see(s, t); r.at = s.turn; r.did = 'hand'; if (r.on || !since) since = t; if ((!r.on && t - since > 15000) || Math.abs(r.at) > 100) { box = null; since = 0; next = t + 1500; } return r; } // (a hand that rests in sight: only a look now and then)
-      last = { x: box.x, y: box.y, side: box.side * 1.9, till: t + 1500 }; box = null; since = 0; looked = 0; next = 0;
+      mid = [box.x / z[0], box.y / z[1]]; last = { x: box.x, y: box.y, side: box.side * 1.9, till: t + 1500 }; box = null; since = 0; looked = 0; next = 0;
     } else { mv = moved(m); if (mv) { awake = t + 2500; mid = mv; } }
     var o = turn.see(null, t); o.did = 'still';
     if (t > awake || t < next) return o;
     var t0 = performance.now(); o.did = 'looked'; z = full(m);
     // One square is as high as the picture, and the next half as high, for a hand that is further away: first where it moved, then the rest of a wide picture.
     // A hand that was in sight a moment ago is looked for where it was.
-    var no = looked++ % 6, side = no % 2 ? z[1] / 2 : z[1], near = last && t < last.till && !(no % 2), fit = function (v, all) { return Math.max(0, Math.min(all - side, v - side / 2)); };
+    var near = !!last && t < last.till && !last.just, no = near ? 0 : looked++ % 6, side = no % 2 ? z[1] / 2 : z[1], fit = function (v, all) { return Math.max(0, Math.min(all - side, v - side / 2)); };
+    if (last) last.just = near; // (there, and the rest of the picture in turn)
     if (near) { side = Math.max(z[1] / 3, Math.min(z[1], last.side)); box = palm(z[0], z[1], fit(last.x, z[0]), fit(last.y, z[1]), side); }
-    else box = palm(z[0], z[1], no === 2 ? 0 : no === 4 ? z[0] - side : fit(mid[0] * z[0], z[0]), fit(mid[1] * z[1] - (no === 3 ? side / 2 : no === 5 ? side / 4 : 0), z[1]), side); next = t + Math.max(near ? 100 : 280, Math.min(900, 4 * (performance.now() - t0))); if (!box) return o; // (on a slow tablet less often)
-    p = joints(z[0], z[1], box); if (!p) { box = null; return o; }
+    else box = palm(z[0], z[1], no === 2 ? 0 : no === 4 ? z[0] - side : fit(mid[0] * z[0], z[0]), fit(mid[1] * z[1] - (no === 3 ? side / 2 : no === 5 ? side / 4 : 0), z[1]), side); next = t + Math.max(near ? 100 : 230, Math.min(900, 4 * (performance.now() - t0))); if (!box) return o; // (on a slow tablet less often)
+    p = joints(z[0], z[1], box); if (!p) { box.side *= 0.72; p = joints(z[0], z[1], box); } // (the first square is a guess from the palm alone)
+    if (!p) { box = null; return o; }
     box = round(p); sight = p; since = t; looked = 0; o = turn.see(HandTurn.look(p, z[0], z[1]), t); o.did = 'hand'; return o;
   }
   onmessage = function (ev) {

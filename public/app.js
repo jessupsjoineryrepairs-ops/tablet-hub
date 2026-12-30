@@ -2623,9 +2623,9 @@
       return c.state === 'running';
     } catch (e) { chirp(); return false; }
   }
-  function stopTimerRing() { chimeStop(); volFree(); clearInterval(timerRing); timerRing = null; timerAlert = null; api('POST', '/api/timers/silence', {}).catch(function () {}); timerGone(); }
+  function stopTimerRing() { chimeStop(); clearInterval(timerRing); timerRing = null; timerAlert = null; api('POST', '/api/timers/silence', {}).catch(function () {}); timerGone(); }
   // It fades and stays in front for a moment, so a second tap on Stop never lands on a tile behind it (which could be the kids' internet).
-  function timerGone() { var el = $('timerDone'); if (/hidden/.test(el.className)) return; el.className = 'timer-done neon going'; setTimeout(function () { if (!timerAlert) { el.className = 'timer-done neon hidden'; el.innerHTML = ''; } }, 600); }
+  function timerGone() { volFree(); var el = $('timerDone'); if (/hidden/.test(el.className)) return; el.className = 'timer-done neon going'; setTimeout(function () { if (!timerAlert) { el.className = 'timer-done neon hidden'; el.innerHTML = ''; } }, 600); }
   var ringBlocked = null;
   $('timerDone').addEventListener('click', function () {
     if (!timerAlert) return; ringBlocked = null; // a tap always dismisses; it never starts a sound

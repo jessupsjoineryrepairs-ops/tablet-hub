@@ -67,7 +67,7 @@
       if (aim === null) aim = U.musicVolume();
       aim = Math.max(0, Math.min(100, aim + STEP * r.steps)); U.musicVolume(aim); if (window.HubPlaying) HubPlaying.draw();
     }
-    show(aim === null ? U.musicVolume() : aim, r.turn);
+    show(U.musicVolume(), r.turn);
   }
   function show(v, turn) {
     var el = $('handDial'); shownAt = Date.now();
@@ -90,7 +90,7 @@
       if (!can()) return h + '<div class="sub">The Home app needs updating first: Settings → More → Update the Home app.</div>';
       return h + '<div class="sub">Hold an open hand up to the tablet, palm to the screen, until the dial shows. Turn it <b>clockwise</b> for louder and <b>anticlockwise</b> for softer, and hold it there until it\'s right. It changes the music only.</div>' +
         '<div class="row"><button class="btn ' + (isOn() ? '' : 'primary') + '" data-hand="' + (isOn() ? 'off' : 'on') + '">' + (isOn() ? 'Turn it off' : 'Turn it on') + '</button></div><div id="handSay" class="sub"></div>' +
-        U.how('handcam', 'When the camera is on', 'Only while music plays on this tablet and the hub is on its screen, and the top of the screen says so. The tablet looks at the pictures itself: none is saved or sent anywhere.');
+        U.how('handcam', 'When the camera is on', 'Only while music plays on this tablet and the hub is on its screen, and a note at the bottom of the screen says so. The tablet looks at the pictures itself: none is saved or sent anywhere.');
     },
     tap: function (b) {
       problem = ''; wait = 0; var on = b.getAttribute('data-hand') === 'on';

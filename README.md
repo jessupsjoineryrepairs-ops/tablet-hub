@@ -56,6 +56,11 @@ chime, and goes off when you close it, when someone taps Stop on the tablet, or 
 until then, and talking needs the Home app on the phone. Nothing is recorded. It needs a PIN
 (Settings → Kids' internet) and, once on the tablet, Settings → Cameras → **Allow the front camera**. Code: `core/tabletcam.js`.
 
+**The music with a turn of the hand.** Settings → Cameras → **Turn the music with your hand** (off until you turn it on). Hold an open hand up to the
+tablet, palm to the screen, until the dial shows; turn it clockwise for louder, anticlockwise for softer, and hold it there. Only the music changes: the
+doorbell, timers and Nova stay as loud as they were. The camera is on only while music plays on the tablet and the hub is on its screen, with a note at the
+bottom for as long as it is. The tablet looks at the pictures itself; none is kept or sent. Code: `public/hands.js`, `public/hand/`, `tools/hand/`.
+
 ### Messages from your phone on the hub
 
 When a text, WhatsApp, Messenger message or call comes in on your phone, a big card at the top of the hub shows who it's from
