@@ -6647,7 +6647,7 @@
       if (firstVoice) startListening();
       topButtons();
       if (s.weather) state.weather = s.weather;
-      if (s.weatherSettings) state.weatherSettings = s.weatherSettings; if (s.rainbow) state.rainbow = s.rainbow; if (s.rainNext) state.rainNext = s.rainNext;
+      if (s.weatherSettings) state.weatherSettings = s.weatherSettings; if (s.rainbow) state.rainbow = s.rainbow; if (s.rainNext) state.rainNext = s.rainNext; if (s.lightLists) state.lightLists = s.lightLists;
       rainLoad();
       if (s.photos) state.photos = s.photos;
       if (s.google) state.google = s.google;

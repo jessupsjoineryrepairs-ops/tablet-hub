@@ -85,6 +85,11 @@ const TOOLS = [
     input_schema: { type: 'object', properties: { scene_id: { type: 'string' } }, required: ['scene_id'] },
   },
   {
+    name: 'light_playlist',
+    description: 'Play or stop one of the LIGHT playlists in the snapshot (effects on the lights, one after the other), or go to its next effect. Not music.',
+    input_schema: { type: 'object', properties: { playlist_id: { type: 'string' }, do: { type: 'string', enum: ['play', 'stop', 'next'] } }, required: ['playlist_id', 'do'] },
+  },
+  {
     name: 'save_scene',
     description: 'Create or replace a scene. Either give the steps, or give device_ids to save how those devices are set right now. A scene with the same name is replaced.',
     input_schema: {
@@ -500,6 +505,7 @@ class Assistant {
     }
     lines.push('', memory.known());
     const a = this.automation.list();
+    const pl = this.lightLists ? this.lightLists.view() : []; if (pl.length) lines.push('', 'Light playlists (light_playlist plays them; when one of these names is said, it is this and not music):', ...pl.map((p) => p.id + ' | ' + p.name + ' | ' + p.items.map((x) => x.name).slice(0, 12).join(', ') + (p.on ? ' | PLAYING NOW' : '')));
     lines.push('', 'Scenes:');
     if (!a.scenes.length) lines.push('(none yet)');
     for (const sc of a.scenes) {
@@ -687,6 +693,11 @@ class Assistant {
         if (sc && sc.actions.some((st) => security.voiceBlocked(reg.get(st.deviceId), st.action, st.value))) locked('run ' + sc.name + ' (it switches the internet on)');
         const r = await auto.runScene(input.scene_id, 'assistant');
         return r.ok ? { done: 'Ran scene ' + r.scene } : { done: 'Ran scene ' + r.scene + ' with problems', failed: r.failed };
+      }
+      case 'light_playlist': {
+        if (!this.lightLists) throw new Error('There are no light playlists');
+        const what = ['stop', 'next'].includes(input.do) ? input.do : 'play', p = this.lightLists.get(input.playlist_id), r = await this.lightLists[what](p.id);
+        return { done: (what === 'stop' ? 'Stopped the light playlist ' : what === 'next' ? 'The next effect of ' : 'Playing the light playlist ') + p.name, failed: r && r.failed && r.failed.length ? r.failed : undefined };
       }
       case 'save_scene': {
         let actions;
