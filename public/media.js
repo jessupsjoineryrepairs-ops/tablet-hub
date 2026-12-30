@@ -88,7 +88,7 @@
   var plays = false; // this tablet, as it was at the last look
   window.HubMedia = {
     // Is music (or a video) playing on this tablet itself? Then a hand may turn it (hands.js).
-    onTablet: function () { if (!hears()) return false; var w = M.spotify.now; return plays || !!(w && w.playing && w.device === 'Home hub'); },
+    onTablet: function () { if (!hears()) return false; var w = M.spotify.now, l = here(); return !!(l && l.playing) || plays || !!(w && w.playing && w.device === 'Home hub'); },
     hears: hears,
     dimmed: dimmed,
     // Signed in to Spotify: what that says. Otherwise what this tablet itself is playing.

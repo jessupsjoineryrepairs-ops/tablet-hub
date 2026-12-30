@@ -9,7 +9,7 @@
   'use strict';
   importScripts('turn.js');
   var e = null, F = null, B = null, nets = null, tmp = 0, room = 0, most = 0, turn = new HandTurn.Turn();
-  var box = null, awake = -1, looked = 0, next = 0, mid = [0.5, 0.5], tiny = null, sight = null, last = null, small = null, big = null, since = 0;
+  var box = null, awake = -1, looked = 0, next = 0, tries = 0, mid = [0.5, 0.5], tiny = null, sight = null, last = null, small = null, big = null, since = 0;
   var TW = 48, TH = 27, SURE = 0.6;
   function half(h) { var s = h & 0x8000 ? -1 : 1, x = (h >> 10) & 31, f = h & 1023; return x === 0 ? s * f * Math.pow(2, -24) : x === 31 ? s * 65504 : s * (1 + f / 1024) * Math.pow(2, x - 15); }
   function squash(x) { return 1 / (1 + Math.exp(-x)); }
@@ -39,7 +39,7 @@
     e.cut(room, w, h, x0 + side / 2, y0 + side / 2, side, 1, 0, n.M + 4 * n.look, n.size); e.run(n.M, n.T, n.steps, tmp);
     for (i = 0; i < 2016; i++) { // only a hand that is held up: from the wrist to the middle finger goes more up than sideways
       if (f[at + i] <= top || squash(f[at + i]) < SURE) continue;
-      var d = n.M / 4 + n.out[0] + i * 18, dx = f[d + 8] - f[d + 4], dy = f[d + 9] - f[d + 5]; if (-dy > Math.abs(dx) * (turn.on ? 0.25 : 0.7)) { top = f[at + i]; best = i; }
+      var d = n.M / 4 + n.out[0] + i * 18, dx = f[d + 8] - f[d + 4], dy = f[d + 9] - f[d + 5]; if (-dy > Math.abs(dx) * (turn.on || turn.first ? 0.25 : 0.7)) { top = f[at + i]; best = i; }
     }
     if (best < 0) return null;
     // Neighbours see the same palm: together they are steadier than one.
@@ -82,23 +82,27 @@
       if (p) { box = round(p); awake = t + 2500; sight = p; var s = HandTurn.look(p, z[0], z[1]), r = turn.see(s, t); r.at = s.turn; r.did = 'hand'; if (r.on || !since) since = t; if ((!r.on && t - since > 15000) || Math.abs(r.at) > 100) { box = null; since = 0; next = t + 1500; } return r; } // (a hand that rests in sight: only a look now and then)
       mid = [box.x / z[0], box.y / z[1]]; last = { x: box.x, y: box.y, side: box.side * 1.9, till: t + 1500 }; box = null; since = 0; looked = 0; next = 0;
     } else { mv = moved(m); if (mv) { awake = t + 2500; mid = mv; } }
-    var o = turn.see(null, t); o.did = 'still';
+    if (awake === Infinity) awake = t + 2000; // the camera has just come on: a hand may be up already
+    var o = turn.see(null, t); o.did = 'still'; if (t > awake) tries = 0;
     if (t > awake || t < next) return o;
-    var t0 = performance.now(); o.did = 'looked'; z = full(m);
+    o.did = 'looked'; z = full(m);
     // One square is as high as the picture, and the next half as high, for a hand that is further away: first where it moved, then the rest of a wide picture.
     // A hand that was in sight a moment ago is looked for where it was.
     var near = !!last && t < last.till && !last.just, no = near ? 0 : looked++ % 6, side = no % 2 ? z[1] / 2 : z[1], fit = function (v, all) { return Math.max(0, Math.min(all - side, v - side / 2)); };
     if (last) last.just = near; // (there, and the rest of the picture in turn)
     if (near) { side = Math.max(z[1] / 3, Math.min(z[1], last.side)); box = palm(z[0], z[1], fit(last.x, z[0]), fit(last.y, z[1]), side); }
-    else box = palm(z[0], z[1], no === 2 ? 0 : no === 4 ? z[0] - side : fit(mid[0] * z[0], z[0]), fit(mid[1] * z[1] - (no === 3 ? side / 2 : no === 5 ? side / 4 : 0), z[1]), side); next = t + Math.max(near ? 100 : 230, Math.min(900, 4 * (performance.now() - t0))); if (!box) return o; // (on a slow tablet less often)
+    else box = palm(z[0], z[1], no === 2 ? 0 : no === 4 ? z[0] - side : fit(mid[0] * z[0], z[0]), fit(mid[1] * z[1] - (no === 3 ? side / 2 : no === 5 ? side / 4 : 0), z[1]), side); if (!box) { tries++; return o; }
     p = joints(z[0], z[1], box); if (!p) { box.side *= 0.72; p = joints(z[0], z[1], box); } // (the first square is a guess from the palm alone)
-    if (!p) { box = null; return o; }
-    box = round(p); sight = p; since = t; looked = 0; o = turn.see(HandTurn.look(p, z[0], z[1]), t); o.did = 'hand'; return o;
+    if (!p) { box = null; tries++; return o; }
+    box = round(p); sight = p; since = t; looked = 0; tries = 0; o = turn.see(HandTurn.look(p, z[0], z[1]), t); o.did = 'hand'; return o;
   }
+  // How long the tablet may rest before the next picture. Something moves: a hand may be coming up, so it hardly rests at all; but when that goes on for a
+  // while without a hand (people about in the room), it looks about three times a second.
+  function pause(did, ms) { return did === 'still' ? 90 : did === 'looked' ? tries > 14 ? Math.max(220, 2 * ms) : 15 : turn.on ? Math.max(30, 0.5 * ms) : 10; }
   onmessage = function (ev) {
-    var m = ev.data; if (!e) { if (m.pic && m.pic.close) m.pic.close(); return; }
+    var m = ev.data; if (m.fresh) { awake = Infinity; tiny = null; box = last = null; tries = 0; next = 0; turn.fresh(); return; } if (!e) { if (m.pic && m.pic.close) m.pic.close(); return; }
     var t0 = performance.now(), r;
-    try { r = see(m); r.ms = Math.round(performance.now() - t0); if (m.show) r.sight = r.did === 'hand' ? sight : null; } catch (x) { r = { error: String((x && x.message) || x) }; }
+    try { r = see(m); r.ms = Math.round(performance.now() - t0); r.wait = pause(r.did, r.ms); if (m.show) r.sight = r.did === 'hand' ? sight : null; } catch (x) { r = { error: String((x && x.message) || x) }; }
     if (m.pic && m.pic.close) m.pic.close();
     postMessage(r);
   };
