@@ -1719,7 +1719,7 @@ body.phone .note-layer { display: none; }
 .note.framed .note-x { top: 12px; right: 12px; isolation: isolate; color: #fff; } .note.framed .note-x::before { content: ''; position: absolute; left: 3px; top: 3px; width: 38px; height: 38px; border-radius: 50%; background: rgba(10,8,20,.72); z-index: -1; }
 .note-cam { display: flex; align-items: center; justify-content: center; gap: 10px; } .note-cam svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; }
 .note-shot { display: none; gap: 14px; align-items: center; } .note-shot img { display: block; max-width: 62%; max-height: 34vh; border-radius: 16px; } .note-shot-do { display: flex; flex-direction: column; gap: 10px; flex: 1; } .note-shot-do .btn { margin: 0; }
-.note-gone { display: none; margin: 0; } .with-photo .note-gone { display: block; } .with-photo .note-shot { display: flex; } .with-photo .note-cam, .with-photo .note-looks, #noteDlg:not(.new-photo) [data-note-nopic] { display: none; }
+.note-gone { display: none; margin: 0; } .with-photo .note-gone { display: block; } .with-photo .note-shot { display: flex; } .with-photo .note-cam, .with-photo .note-looks, :is(#noteDlg, .was-noteDlg):not(.new-photo) [data-note-nopic] { display: none; }
 /* Taking the photo (selfie.js) */
 .selfie { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 130; background: #05060d; color: #fff; user-select: none; -webkit-user-select: none; }
 .selfie video, .selfie > img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; visibility: hidden; } .selfie video { transform: scaleX(-1); } .selfie.is-live video, .selfie.is-shot > img { visibility: visible; }
@@ -1732,9 +1732,9 @@ body.phone .note-layer { display: none; }
 .selfie.is-flash::after { content: ''; position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: #fff; }
 .note-looks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; } .note-looks button { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 2px 8px; border: 1.5px solid var(--line); border-radius: 16px; background: none; color: inherit; font: inherit; font-size: 14px; font-weight: 600; } .note-looks button.sel { border-color: #8b7cff; background: rgba(139,124,255,.22); }
 .note-looks svg { display: block; width: 44px; height: 36px; overflow: visible; } .note-looks path { stroke-width: 1.5px; stroke-linejoin: round; vector-effect: non-scaling-stroke; } .note-looks i { width: 44px; height: 32px; margin: 2px 0; border-radius: 9px; border: 1.5px solid #b9b0ff; box-sizing: border-box; background: #14122e; }
-#noteDlg .card { max-height: 96vh; overflow-y: auto; box-sizing: border-box; }
+:is(#noteDlg, .was-noteDlg) .card { max-height: 96vh; overflow-y: auto; box-sizing: border-box; }
 .note-add { align-self: center; border: 1px dashed rgba(255,255,255,.5); background: rgba(255,255,255,.08); color: #fff; border-radius: 16px; padding: 12px 16px; font-size: 16px; }
-#noteDlg textarea, #noteDlg input { width: 100%; box-sizing: border-box; font-size: 17px; }
+:is(#noteDlg, .was-noteDlg) textarea, :is(#noteDlg, .was-noteDlg) input { width: 100%; box-sizing: border-box; font-size: 17px; }
 
 /* Maps inside the hub: a search bar over Google's embeddable map. */
 .app-view.web .app-body:has(.maps-bar) { flex-direction: column; }
@@ -1981,7 +1981,7 @@ body:has(#tcamOn:not(.hidden)) .notice-cards { top: 84px; }
 .lq-row .ic { flex: none; width: 40px; height: 40px; border-radius: 20px; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,.1); } .lq-row .ic svg { width: 24px; height: 24px; } .lq-row.on .ic { background: #6d5ef0; }
 .lq-tog { flex: none; width: 60px; height: 36px; padding: 0; border: 0; border-radius: 18px; position: relative; background: rgba(150,150,190,.35); } .lq-tog i { position: absolute; left: 3px; top: 3px; width: 30px; height: 30px; border-radius: 15px; background: #fff; transition: transform .15s; } .lq-row.on .lq-tog { background: #6d5ef0; } .lq-row.on .lq-tog i { transform: translateX(24px); }
 .wdg.m .wn { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-#noteDlg .card { width: min(560px, 94vw); } #noteDlg textarea { font-size: 24px; } #noteDlg input { font-size: 20px; }
+:is(#noteDlg, .was-noteDlg) .card { width: min(560px, 94vw); } :is(#noteDlg, .was-noteDlg) textarea { font-size: 24px; } :is(#noteDlg, .was-noteDlg) input { font-size: 20px; }
 /* Named lists */
 .ls-head { display: flex; align-items: center; gap: 12px; } .ls-head h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #listName { flex: 1; min-width: 0; font-size: 24px; font-weight: 700; padding: 8px 12px; }
 .ls-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; } .ls-card { display: flex; align-items: flex-start; padding: 0; margin: 0; } .ls-card .x { flex: none; width: 52px; height: 52px; border: 0; background: transparent; color: var(--muted); font-size: 28px; }
@@ -2606,3 +2606,18 @@ body.on-home .t-ring { width: 210px; height: 210px; }
 .hd-ring b { font-size: 50px; line-height: 1; font-weight: 700; } .hd-ring small { margin-top: 6px; font-size: 15px; color: #c9c6ea; }
 .hd-ring i { position: absolute; left: 0; top: 0; right: 0; bottom: 0; transform: rotate(var(--turn)); transition: transform .12s linear; } .hd-ring i::after { content: ''; position: absolute; left: 50%; top: -5px; width: 26px; height: 26px; margin-left: -13px; border-radius: 50%; background: #fff; box-shadow: 0 0 16px #b9b0ff; }
 .hand-dial span { font-size: 18px; font-weight: 600; }
+
+/* The PIN pad: the same dark window with the lit edge and the slow light behind it, in the day's colours ("can the pin look like the other neon ui", 30 December 2026) */
+body .sheet.pin-sheet:not(.wx-full) > .sheet-card.pin-card { display: flex; flex-direction: column; max-width: 372px; padding: 0; border: 0; border-radius: 30px; overflow: hidden; color: #fff; background: #0a0b14; box-shadow: 0 22px 54px rgba(0,0,0,.62), 0 0 46px -8px rgba(109,94,240,.85); }
+body.phone .sheet.pin-sheet:not(.wx-full) > .sheet-card.pin-card { border-radius: 30px 30px 0 0; } .pin-card > .nfx::after { border-radius: inherit; }
+.pin-in { position: relative; min-height: 0; overflow-y: auto; padding: 22px 26px 26px; } body.phone .pin-in { padding-bottom: calc(24px + var(--sab, 0px)); } .pin-in .mic { margin: 0 auto 10px; width: 46px; height: 46px; } .pin-in h2 { margin: 0; font-size: 23px; color: #fff; }
+.pin-in #pinMsg { margin: 2px 0 0; min-height: 2.9em; color: rgba(255,255,255,.75); } .pin-in #pinMsg.bad { color: #ff9aa5; } .pin-in .pin-dots { margin: 12px 0 18px; }
+.pin-in .pin-dots span, body.night .pin-in .pin-dots span { background: linear-gradient(135deg, #cfc8ff, #8b7cff); box-shadow: 0 0 14px rgba(139,124,255,.95); } .pin-in .pin-dots.zero::before { border-color: rgba(185,176,255,.5); }
+.pin-in .pin-keys button, body.night .pin-in .pin-keys button { height: 64px; border: 0; border-radius: 20px; color: #fff; font-weight: 500; background: rgba(139,124,255,.13); box-shadow: inset 0 0 0 1.2px rgba(185,176,255,.3), inset 0 1px 0 rgba(255,255,255,.12); }
+.pin-in .pin-keys button:active, body.night .pin-in .pin-keys button:active { background: rgba(139,124,255,.45); box-shadow: inset 0 0 0 1.4px rgba(185,176,255,.9), 0 0 20px rgba(139,124,255,.8); }
+.pin-in .pin-keys button.ok, body.night .pin-in .pin-keys button.ok { font-size: 19px; font-weight: 700; background: linear-gradient(110deg, #8f7fff, #5b4de0); box-shadow: 0 0 18px -2px rgba(139,124,255,.9), inset 0 1px 0 rgba(255,255,255,.35); }
+@media (max-height: 560px) { .pin-in { padding: 12px 22px 14px; } .pin-in .mic { display: none; } .pin-in #pinMsg { min-height: 1.5em; } .pin-in .pin-dots { margin: 6px 0 10px; } .pin-in .pin-keys { gap: 8px; } .pin-in .pin-keys button, body.night .pin-in .pin-keys button { height: 52px; } }
+
+/* A window on its way out (minimise.js): only its picture is left. Taps go through it, and what moved in it stands still. */
+[data-away], [data-away] * { pointer-events: none !important; } [data-away] *, [data-away] *::before, [data-away] *::after { animation-play-state: paused !important; transition: none !important; }
+.page[data-away] { z-index: 5; overflow: hidden; border-radius: 26px; background: var(--bg); box-shadow: var(--shadow-lg); animation: none; } body:not(.phone) #pg-home.slide-in-l, body:not(.phone) #pg-home.slide-in-r { animation: none; } /* it was there all along, under the page that goes */

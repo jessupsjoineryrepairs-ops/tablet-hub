@@ -349,7 +349,7 @@
     view.innerHTML = '<div class="app-bar">' + (kind ? '' : '<b>' + esc(title) + '</b>') + '<button class="app-close" data-app-close aria-label="Back">✕ Close</button></div><div class="app-body">' + body + '</div>';
     if (init) init(view.querySelector('.app-body'));
   }
-  function closeApp() { if (cleanup) { try { cleanup(); } catch (e) {} cleanup = null; } view.className = 'app-view hidden'; view.innerHTML = ''; }
+  function closeApp() { if (cleanup) { try { cleanup(); } catch (e) {} cleanup = null; } var empty = function () { view.innerHTML = ''; }; if (window.HubAway) HubAway.after(view, empty); else empty(); view.className = 'app-view hidden'; }
   view.addEventListener('click', function (e) { if (e.target.closest('[data-app-close]')) closeApp(); });
 
   // Calculator
