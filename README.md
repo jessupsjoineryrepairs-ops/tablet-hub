@@ -415,7 +415,13 @@ pause the lounge TV. The doorbell and motion come from Arlo; Tapo cameras don't 
 ## Family message board
 
 The home screen has **+ Note** under the scenes: write a note ("Gone to netball, back at 5"), add who it's from if you
-like, and it stays on the wall as a sticky note until someone taps its ×. Up to 12 notes are kept; the newest six show.
+like, and it stays on the wall until someone taps its ×. Up to 12 notes are kept; the newest six show.
+
+A note is as big as its words need, up to the whole screen. On the tablet, drag it to move it, pull its edge to make it bigger or smaller
+(the words grow and shrink along, always centred), and tap it to change it. It stays where you put it, after a restart too. After you've
+sized one by hand it keeps that size when its words change, unless they no longer fit; **Size it to the words again** undoes that. A love
+note becomes a red heart. The hub works that out itself from the words, so nothing leaves the house; if it guesses wrong, tap the note
+and pick **Note**, **Red heart** or **Pink heart**.
 
 ## Lists
 

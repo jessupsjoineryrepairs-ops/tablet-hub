@@ -2459,8 +2459,8 @@
   function homeFit() {
     var c = document.querySelector('.home-right'), low = c && c.querySelector('.home-low'); if (!low) return;
     c.classList.remove('fit1', 'fit2');
-    if (window.innerWidth <= 900) return; // a phone scrolls
-    ['fit1', 'fit2'].forEach(function (k) { if (low.getBoundingClientRect().bottom > window.innerHeight - 8) c.classList.add(k); });
+    if (window.innerWidth > 900) ['fit1', 'fit2'].forEach(function (k) { if (low.getBoundingClientRect().bottom > window.innerHeight - 8) c.classList.add(k); }); // (a phone scrolls)
+    if (window.HubNotes) HubNotes.draw(); // after everything they keep clear of
   }
   var fitted = false;
   function renderHome() {
@@ -5429,39 +5429,12 @@
     }
   });
 
-  // ---------- Family message board (core/notes.js): sticky notes on the home screen ----------
+  // ---------- Family message board (core/notes.js), drawn by notes.js; and the Lists card ----------
   function renderNotes() {
-    var el = $('homeNotes'); if (!el) return;
-    var list = state.notes || [];
-    put(el, list.slice(0, 6).map(function (n) {
-      return '<div class="note n-' + esc(n.colour || 'yellow') + '"><button class="note-x" data-note-x="' + esc(n.id) + '" aria-label="Done">×</button><div class="note-t">' + esc(n.text) + '</div>' +
-        '<div class="note-by">' + (n.from ? esc(n.from) + ' · ' : '') + esc(ago(n.at)) + '</div></div>';
-    }).join('') + '<button class="note-add" data-note-add>+ Note</button>');
-    var ll = state.lists || []; setTimeout(homeFit, 0);
+    var ll = state.lists || []; setTimeout(homeFit, 0); // (which draws the notes: notes.js)
     put($('listsCard'), '<h3>Lists</h3>' + (ll.length ? '<div class="shop-peek">' + esc(ll.slice(0, 5).map(function (l) { return l.name; }).join(', ')) + '</div>' : '<div class="shop-peek">+ New list</div>'));
-    el.classList.toggle('many', list.length > 2);
   }
-  function noteDialog() {
-    var old = document.getElementById('noteDlg'); if (old) old.remove();
-    var d = document.createElement('div'); d.id = 'noteDlg'; d.className = 'rv-menu';
-    d.innerHTML = '<div class="card"><h3>Leave a note</h3><textarea id="noteText" rows="4" maxlength="200" placeholder="Gone to netball, back at 5"></textarea>' +
-      '<input id="noteFrom" maxlength="30" placeholder="From (optional)" autocomplete="off">' +
-      '<div class="row"><button class="btn primary" data-note-save>Put it up</button> <button class="btn" data-note-cancel>Cancel</button></div></div>';
-    document.body.appendChild(d);
-    setTimeout(function () { $('noteText').focus(); }, 50);
-    d.addEventListener('click', function (e) {
-      if (e.target === d || e.target.closest('[data-note-cancel]')) return d.remove();
-      if (e.target.closest('[data-note-save]')) {
-        api('POST', '/api/notes', { text: $('noteText').value, from: $('noteFrom').value }).then(function (j) { state.notes = j.notes; renderNotes(); d.remove(); }, fail);
-      }
-    });
-  }
-  document.addEventListener('click', function (e) {
-    var b;
-    if (e.target.closest('[data-note-add]')) return noteDialog();
-    if (e.target.closest('[data-lists]')) return HubLists.open();
-    if ((b = e.target.closest('[data-note-x]'))) api('POST', '/api/notes/remove', { id: b.getAttribute('data-note-x') }).then(function (j) { state.notes = j.notes; renderNotes(); }, fail);
-  });
+  document.addEventListener('click', function (e) { if (e.target.closest('[data-lists]')) return HubLists.open(); });
   setInterval(renderNotes, 60000); // keeps "5 min ago" current
 
   // ======================================================================
@@ -5640,6 +5613,7 @@
       done.push(nodes[i]);
     });
     wNotesClear(nodes);
+    if (window.HubNotes) HubNotes.draw();
   }
   // Big screens let widgets sit anywhere; phones keep them in rows.
   function wFree() { return window.innerWidth > 900 && window.innerWidth > window.innerHeight; }
@@ -5663,7 +5637,7 @@
     taken.forEach(function (t) { xs.push(t.left, t.right - w, t.right + 12, t.left - w - 12); ys.push(t.top, t.bottom - h, t.bottom + 12, t.top - h - 12); });
     return { x: near(x, xs), y: near(y, ys) };
   }
-  // The family notes move down out of the way of placed widgets.
+  // The + Note button moves down out of the way of placed widgets.
   function wNotesClear(nodes) {
     var nb = $('homeNotes'), gap = 16, i = 0, moved = true; nb.style.marginTop = '';
     while (moved && i++ < 12) {
@@ -6780,7 +6754,7 @@
 
   // Bridge for media.js (Spotify and YouTube)
   window.HubUI = {
-    camFull: openCamFull,
+    camFull: openCamFull, ago: ago, wFree: wFree,
     $: $, put: put, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
     talking: talking, act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, menuFx: menuFx, menuHead: menuHead, menuPlace: menuPlace, noticeCard: noticeCard, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
     openLights: function () { openLights(); }, effectsHtml: effectsHtml, fxTile: fxTile, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,
