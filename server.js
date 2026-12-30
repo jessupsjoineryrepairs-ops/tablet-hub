@@ -57,7 +57,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camzoom.js', 'knows.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'maker.js', 'globe.js', 'rainmap.js', 'scene.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camzoom.js', 'knows.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'maker.js', 'globe.js', 'rainmap.js', 'scene.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -670,6 +670,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, failed: await rules.run(r) });
     }
     if (p === '/api/notes' && req.method === 'POST') { const body = await readBody(req); try { notes.add(body); return send(res, 200, { ok: true, notes: notes.list() }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
+    if (p === '/api/notes/change' && req.method === 'POST') { const body = await readBody(req); try { notes.change(body); return send(res, 200, { ok: true, notes: notes.list() }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
     if (p === '/api/lists' && req.method === 'POST') {
       const b = await readBody(req), ref = String(b.list || ''), item = String(b.item || '');
       const ops = {
