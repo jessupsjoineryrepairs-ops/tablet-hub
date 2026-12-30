@@ -9,7 +9,7 @@ const T = 'twinkly-tree', L = 'nanoleaf-1', on = (deviceId, action, value) => ({
 const home = () => ({
   devices: { [T]: { adapter: 'twinkly', ip: '10.9.9.9', name: 'Christmas tree', room: 'Living room', kind: 'light' }, [L]: { adapter: 'nanoleaf', ip: '10.9.9.8', name: 'Shapes', room: 'Living room', kind: 'light' } },
   rooms: ['Living room'],
-  settings: { treeV1: true, offBrands: [], fxRunning: { [L]: 'tree' },
+  settings: { treeV1: true, tabletCamWidgetV1: true, offBrands: [], fxRunning: { [L]: 'tree' },
     widgets: [{ id: 'a', tap: 'devices', devices: [T] }, { id: 'b', tap: 'devices', devices: [T, L] }, { id: 'c', tap: 'weather', devices: [] }, { id: 'd', tap: 'scene', scene: 's1', devices: [] }, { id: 'e', tap: 'scene', scene: 's2', devices: [] }],
     roomViews: { 'Living room': { photo: '/x.jpg', spots: { [T]: [1, 2], [L]: [3, 4] }, marks: [{ match: 'tree|twinkly', bulbs: true }, { match: 'nanoleaf' }] } } },
   automation: { scenes: [{ id: 's1', name: 'Tree on', actions: [on(T)] }, { id: 's2', name: 'Evening', actions: [on(T), on(L), on(L, 'effect', 'fx:tree')] }],
