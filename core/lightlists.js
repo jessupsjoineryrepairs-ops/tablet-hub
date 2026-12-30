@@ -2,7 +2,8 @@
 // Playlists for the lights: "I want to be able to make a playlist for the living room lights" (30 December 2026). Effects, or themes for several lights together (core/themes.js),
 // one after the other, all of them for the same time. Other lights can go along with it: "I choose an effect for the Nanoleaf Shapes, and the Tapo strips in the living room
 // play the same thing, matched to it: sort of the same colour and speed" (core/match.js finds it, and they change together). The hub keeps it going, also when no screen is open and after a restart.
-// It never switches a light on by itself, and a light that was switched off, or given something else by anybody (a tap, Nova, a schedule, its own app), is out of it until it's played again.
+// It goes before the schedules (Automation.held): one that comes by meanwhile leaves its lights alone, and has them back when the playlist is stopped.
+// It never switches a light on by itself, and a light that somebody switched off or gave something else (a tap, Nova, its own app) is out of it until it's played again.
 const { by } = require('./bywhom'), themes = require('./themes'), match = require('./match'), myfx = require('./myfx');
 const MOST = 60, GRACE_MS = 6000; // (a light that fades in may say it's off for a moment)
 const mix = (l) => { for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
@@ -32,8 +33,13 @@ class LightLists {
     if (!old) this.all().push(p);
     this._saved(); return p;
   }
-  remove(id) { this.stop(id); const db = this.store.load(); db.lightLists = this.all().filter((x) => x.id !== id); this._saved(); }
-  stop(id) { const db = this.store.load(); if (!this.run(id)) return; db.lightListsOn = this.on().filter((r) => r.id !== id); this.fresh.delete(id); this._saved(); } // (what plays now stays: only the changing stops)
+  remove(id) { const r = this.run(id); this._drop(id); const db = this.store.load(); db.lightLists = this.all().filter((x) => x.id !== id); this._saved(); return this._back(r); }
+  // Stopped by hand: what plays now stays, unless a schedule has been waiting for these lights.
+  stop(id) { const r = this.run(id); this._drop(id); return this._back(r); }
+  async _back(r) { if (r && r.missed && this.release) await this.release(Object.fromEntries(Object.entries(r.missed).filter(([id]) => r.told[id]))); }
+  // A schedule is about to set these lights: -> those it must leave alone
+  held(s, ids) { const out = []; for (const r of this.on()) for (const id of ids) if (r.told[id]) { (r.missed = r.missed || {})[id] = { id: s.id, at: Date.now() }; out.push(id); } if (out.length) this.store.save(); return out; }
+  _drop(id) { const db = this.store.load(); if (!this.run(id)) return; db.lightListsOn = this.on().filter((r) => r.id !== id); this.fresh.delete(id); this._saved(); } // (what plays now stays: only the changing stops)
 
   // What one light plays for an entry; null: nothing it has. p: the playlist, for a light that goes along with another
   _of(item, dev, p) {
@@ -57,15 +63,15 @@ class LightLists {
   gone(id) {
     for (const r of this.on().slice()) {
       if (!r.told[id] || this.busy.has(r.id) || this.fresh.has(r.id) || this._mine(r, id)) continue;
-      delete r.told[id]; if (Object.keys(r.told).length) this._saved(); else this.stop(r.id);
+      delete r.told[id]; if (Object.keys(r.told).length) this._saved(); else this._drop(r.id);
     }
   }
   // Somebody asked for it: every light of it comes on.
   async play(id) {
     const p = this.get(id), db = this.store.load(), lights = p.devices.concat(p.follow || []).filter((x) => this.registry.get(x)); if (!lights.length) throw new Error('None of its lights are in the hub any more');
-    for (const r of this.on().slice()) { if (r.id !== id) { lights.forEach((x) => delete r.told[x]); if (Object.keys(r.told).length) continue; } db.lightListsOn = this.on().filter((x) => x !== r); }
-    const r = { id, order: [], i: -1, now: 0, next: 0, told: {} }; this.on().push(r); this.fresh.delete(id);
-    const failed = await this._go(p, r, lights); if (!Object.keys(r.told).length) { this.stop(id); throw new Error(failed[0] || 'None of its lights can play these'); }
+    const missed = {}; for (const r of this.on().slice()) { Object.assign(missed, Object.fromEntries(Object.entries(r.missed || {}).filter(([x]) => r.told[x] && lights.includes(x)))); if (r.id !== id) { lights.forEach((x) => delete r.told[x]); if (Object.keys(r.told).length) continue; } db.lightListsOn = this.on().filter((x) => x !== r); }
+    const r = { id, order: [], i: -1, now: 0, next: 0, told: {}, missed }; this.on().push(r); this.fresh.delete(id);
+    const failed = await this._go(p, r, lights); if (!Object.keys(r.told).length) { this._drop(id); throw new Error(failed[0] || 'None of its lights can play these'); }
     return { name: p.name, failed };
   }
   // While one is being made: the lights that go along show what they would play for it.
@@ -99,9 +105,9 @@ class LightLists {
   }
   async tick() {
     for (const r of this.on().slice()) {
-      const p = this.all().find((x) => x.id === r.id); if (!p) { this.stop(r.id); continue; }
+      const p = this.all().find((x) => x.id === r.id); if (!p) { this._drop(r.id); continue; }
       if (Date.now() < r.next || this.busy.has(r.id)) continue;
-      const lights = await this._still(r); if (!Object.keys(r.told).length) { this.stop(r.id); continue; }
+      const lights = await this._still(r); if (!Object.keys(r.told).length) { this._drop(r.id); continue; }
       if (lights.length && this.on().includes(r)) await this._go(p, r, lights);
     }
   }
