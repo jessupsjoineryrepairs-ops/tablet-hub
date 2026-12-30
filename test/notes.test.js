@@ -81,3 +81,6 @@ test('closing a photo note deletes its picture, and no picture is ever left with
   assert.deepStrictEqual(every(dir).filter((f) => /\.jpg$/.test(f)), [path.join('notephotos', e.photo)]);
   n.remove(e.id); assert.deepStrictEqual(every(dir).filter((f) => /\.jpg$/.test(f)), []); fs.rmSync(dir, { recursive: true });
 });
+test('the photo never waits for the page to be idle: that was a white screen for seconds', () => {
+  const s = require('fs').readFileSync(require('path').join(__dirname, '../public/selfie.js'), 'utf8').replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ''); assert.ok(!/toBlob|convertToBlob|requestIdleCallback/.test(s));
+});
