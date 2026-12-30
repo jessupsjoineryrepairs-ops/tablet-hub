@@ -241,7 +241,8 @@ class Registry extends EventEmitter {
     if (this.season) this.season.seen(this, dev, look, action === 'color' ? value : null);
     const was = dev.config.lookNow, what = look[1]; if (was === look[0]) return false;
     dev.config.lookNow = look[0];
-    if (was || who) dev.config.lookLog = (dev.config.lookLog || []).concat({ at: Date.now(), what, by: who || '' }).slice(-15);
+    const log = dev.config.lookLog || [], last = log[log.length - 1]; if (last && last.by === who && /^the playlist/.test(who)) log.pop(); // (a playlist changes all the time: only the newest of it, or nothing else could be found there)
+    if (was || who) dev.config.lookLog = log.concat({ at: Date.now(), what, by: who || '' }).slice(-15);
     return true;
   }
 

@@ -4,7 +4,7 @@
 const { who } = require('./bywhom');
 const WORDS = /christ|x-?mas|\bnoel\b|jingle|\bsanta|candy ?cane|sleigh|reindeer|mistletoe|gingerbread|festive|snow ?globe/i, WARM = '#ff9632';
 const off = (now) => { if (process.env.HUB_SEASON === 'christmas') return false; const d = now || new Date(); return !(d.getMonth() === 11 && d.getDate() <= 26); };
-const person = () => /^(?:Nova|the hub tablet|a tablet|a phone|a computer|another screen)\b/.test(who());
+const person = () => /^(?:Nova|the playlist|the hub tablet|a tablet|a phone|a computer|another screen)\b/.test(who());
 // id: an effect as a light knows it; e: how it is in that light's list
 function isXmas(id, e) {
   const p = id && require('./myfx').pick(id); if (p) return !p.chosen && isXmas(p.of, { name: p.name }); // (only its speed was changed; in other colours it isn't a Christmas look any more)

@@ -93,10 +93,10 @@
   // o: { id: the effect whose colours and speed are to be chosen, back: where to go after that }
   function lab(device, o) {
     if (S.maker) S.leave();
-    var all = tabs(), was = L && L.tab && L.tab.key, want = typeof device === 'string' ? device : null, tab = all.filter(function (x) { return want ? x.key !== 'all' && x.ids.indexOf(want) >= 0 : x.key === (was || pref('tab')); })[0] || all.filter(function (x) { return !x.off; })[0] || all[0];
+    var all = tabs(), was = o && o.tab || L && L.tab && L.tab.key, want = typeof device === 'string' ? device : null, tab = all.filter(function (x) { return want ? x.key !== 'all' && x.ids.indexOf(want) >= 0 : x.key === (was || pref('tab')); })[0] || all.filter(function (x) { return !x.off; })[0] || all[0];
     if (!tab) return U.toast('There are no lights with colours yet.', true);
     var keep = L && L.tab && L.tab.key === tab.key ? { filter: L.filter, top: L.top, on: L.on } : {};
-    L = { tab: tab, cards: [], filter: keep.filter || 'All', top: keep.top || 0, on: keep.on || null, list: [], open: o && o.id, back: o && o.back };
+    L = { tab: tab, cards: [], filter: keep.filter || 'All', top: keep.top || 0, on: keep.on || null, list: [], open: o && o.id, back: o && o.back, edit: o && o.list };
     if (want && tab.kind === 'strip') L.on = [want];
     state.sheetMode = 'lab'; open('lab-sheet'); pref('tab', tab.key);
     choose(); frame(); load();
@@ -110,14 +110,15 @@
   function first() { return L.on[0] || L.tab.ids[0]; }
   function load() {
     var me = L; if (dev(L.tab.ids[0]).online === false && L.tab.kind === 'panels') { L.said = dev(L.tab.ids[0]).name + ' isn\'t answering right now. It may be switched off at the wall.'; }
-    if (together()) return S.all.load(me, function () { if (L !== me) return; grid(); me.sig = null; run(); }).catch(function (e) { if (L !== me) return; me.said = e.message; grid(); });
+    if (together()) return S.all.load(me, function () { if (L !== me) return; grid(); me.sig = null; change(); run(); }).catch(function (e) { if (L !== me) return; me.said = e.message; grid(); });
     U.api('GET', '/api/effects/lab?device=' + encodeURIComponent(first())).then(function (r) {
       if (L !== me) return;
       me.places = r.places; me.board = r.svg ? G.board(r.svg) : null; me.layout = r.layout; me.list = r.list; me.loved = r.loved || []; me.lamp = r.kind === 'strip' && me.tab.key === 'others'; me.o = { places: r.kind === 'panels' ? r.places : null, one: r.one };
       if (r.kind === 'panels') { var b = $('sheetBody').querySelector('.lx-tabs .sel svg'); if (b && r.layout === 'row') b.outerHTML = ICON.row; }
-      grid(); me.sig = null; if (me.open) { var x = find(me.open); me.open = null; if (x) choices(x); else me.box.classList.remove('choosing'); } run();
+      grid(); me.sig = null; if (me.open) { var x = find(me.open); me.open = null; if (x) choices(x); else me.box.classList.remove('choosing'); } change(); run();
     }, function (e) { if (L !== me) return; me.said = e.message; me.open = null; me.box.classList.remove('choosing'); grid(); });
   }
+  function change() { var p = L.edit && S.lists.get(L.edit); L.edit = null; if (p) S.lists.edit(L, p); } // (a playlist that is changed from another tab)
   function frame() {
     var all = tabs();
     $('sheetBody').innerHTML = '<div class="lx' + (L.open ? ' choosing' : '') + '"><div class="lx-top"><button class="mk-out" data-lx="unpick" aria-label="Back">‹</button><h2>Effect Lab</h2><div class="lx-tabs">' + all.map(function (x) {
@@ -140,13 +141,13 @@
   }
   function grid() {
     var gs = groups(), box = L.box.querySelector('.lx-grid'), chips = L.box.querySelector('.lx-chips'); L.cards = [];
-    if (L.filter !== 'All' && !gs.some(function (g) { return g[0] === L.filter; })) L.filter = 'All';
-    chips.innerHTML = ['All'].concat(gs.map(function (g) { return g[0]; })).map(function (n) { return '<button data-lx="filter" data-v="' + esc(n) + '" class="' + (n === L.filter ? 'sel' : '') + '">' + (n === 'Favourites' ? '♥ ' : '') + esc(n) + '</button>'; }).join('');
-    var card = function (x) { return together() ? S.all.card(L, x) : '<button class="lx-card" data-lx="play" data-v="' + esc(x.id) + '"><canvas></canvas><b>' + esc(x.name) + '</b></button>'; }, make = '<button class="lx-card new" data-lx="new"><i>+</i><b>Make your own</b></button>';
+    if (L.filter !== 'All' && (L.filter !== 'Playlists' || L.mk) && !gs.some(function (g) { return g[0] === L.filter; })) L.filter = 'All';
+    chips.innerHTML = (L.mk ? ['All'] : ['All', 'Playlists']).concat(gs.map(function (g) { return g[0]; })).map(function (n) { return '<button data-lx="filter" data-v="' + esc(n) + '" class="' + (n === L.filter ? 'sel' : '') + '">' + (n === 'Favourites' ? '♥ ' : '') + esc(n) + '</button>'; }).join('');
+    var card = function (x) { return together() ? S.all.card(L, x) : '<button class="lx-card" data-lx="play" data-v="' + esc(x.id) + '"><canvas></canvas><b>' + esc(x.name) + '</b></button>'; }, make = L.mk ? '' : '<button class="lx-card new" data-lx="new"><i>+</i><b>Make your own</b></button>';
     var show = L.filter === 'All' ? gs.filter(function (g) { return g[0] !== 'Favourites' && g[0] !== 'New' && g[1].length; }) : gs.filter(function (g) { return g[0] === L.filter; });
     box.innerHTML = (L.said ? '<p class="lx-wait">' + esc(L.said) + '</p>' : '') + (L.list.length ? show.map(function (g) { return '<h4>' + esc(g[0]) + '</h4>' + (g[0] === 'Yours' ? make : '') + g[1].map(card).join(''); }).join('') : '');
-    box.classList.toggle('wide', together());
-    if (together()) S.all.cards(L, box); else [].forEach.call(box.querySelectorAll('.lx-card[data-v]'), function (b) { var x = find(b.getAttribute('data-v')); L.cards.push({ el: b.querySelector('canvas'), x: x, see: false }); });
+    box.classList.toggle('wide', together()); if (L.filter === 'Playlists' && L.list.length) { box.innerHTML = S.lists.html(L); S.lists.pics(L, box); } else if (L.mk) S.lists.marks(L);
+    if (L.filter === 'Playlists') { /* (they have their pictures) */ } else if (together()) S.all.cards(L, box); else [].forEach.call(box.querySelectorAll('.lx-card[data-v]'), function (b) { var x = find(b.getAttribute('data-v')); L.cards.push({ el: b.querySelector('canvas'), x: x, see: false }); });
     watch(L, meet); L.sig = null; if (!L.pre) goBack(); run();
   }
   S.sorted = sorted;
@@ -186,7 +187,7 @@
   function drawLab() {
     if (L.pre) return drawPre();
     var c = current(), x = c.id && find(c.id); if (!x && L.o && /^my:p/.test(c.id || '') && L.asked !== c.id) { L.asked = c.id; load(); } // (one that was just chosen in other colours: the list learns it, so that it has a name and a picture)
-    var sig = JSON.stringify([c.id, tempoOf(), c.on, !x && c.color, L.on, c.online, L.loved]);
+    var sig = JSON.stringify([c.id, tempoOf(), c.on, !x && c.color, L.on, c.online, L.loved, (S.lists.running(L) || {}).name]);
     if (sig !== L.sig) { L.sig = sig; now(c, x); }
     if (!together() && (!L.play || !L.o)) return;
     var v = c.on ? 0.35 + 0.65 * (c.bri == null ? 100 : c.bri) / 100 : 0.12, range = L.box.querySelector('.lx-bri input'); if (range && c.on && !L.sliding && c.bri != null && Number(range.value) !== c.bri) { range.value = c.bri; range.style.setProperty('--p', c.bri + '%'); }
@@ -198,10 +199,10 @@
   function now(c, x) {
     var box = L.box, love = x && L.loved.indexOf(x.id) >= 0, many = L.tab.ids.length > 1 && !together(), look;
     [].forEach.call(box.querySelectorAll('.lx-card[data-v]'), function (b) { b.classList.toggle('sel', b.getAttribute('data-v') === c.id); });
-    box.querySelector('.lx-pow').classList.toggle('on', c.on); box.querySelector('.lx-tag').textContent = !c.online ? 'Not answering' : c.on ? 'Playing now' : 'Off'; box.querySelector('.lx-tag').className = 'lx-tag' + (c.on && c.online ? ' on' : '');
+    box.querySelector('.lx-pow').classList.toggle('on', c.on); box.querySelector('.lx-tag').textContent = !c.online ? 'Not answering' : c.on ? (S.lists.running(L) ? 'Playlist: ' + S.lists.running(L).name : 'Playing now') : 'Off'; box.querySelector('.lx-tag').className = 'lx-tag' + (c.on && c.online ? ' on' : '');
     if (L.o) { look = x || { still: E.rgb(c.color || '#1a1a28') }; if (x && x.films && x.at !== tempoOf()) x.films = null; L.play = x && x.films ? G.player(look, L.o) : G.quick(G.player(look, L.o), tempoOf()); if (x && x.film && !x.films) (function (me) { fetchFilm(me, x, function () { me.sig = null; }); })(L); }
     var heart = x ? '<button class="lx-love' + (love ? ' on' : '') + '" data-lx="love" aria-label="' + (love ? 'Not a favourite any more' : 'Make it a favourite') + '">' + ICON.heart + '</button>' : '';
-    box.querySelector('.lx-mini').innerHTML = x ? '<b>' + esc(x.name) + '</b>' + heart + (canChoose(x) ? '<button class="lx-love" data-lx="tune" aria-label="Colours and speed">' + ICON.brush + '</button>' : x.like ? '<button class="lx-love" data-lx="edit" aria-label="' + (x.by === 'me' ? 'Change it' : 'Make my own version') + '">' + ICON.pen + '</button>' : '') : '';
+    if (!L.mk) box.querySelector('.lx-mini').innerHTML = x ? '<b>' + esc(x.name) + '</b>' + heart + (canChoose(x) ? '<button class="lx-love" data-lx="tune" aria-label="Colours and speed">' + ICON.brush + '</button>' : x.like ? '<button class="lx-love" data-lx="edit" aria-label="' + (x.by === 'me' ? 'Change it' : 'Make my own version') + '">' + ICON.pen + '</button>' : '') : '';
     box.querySelector('.lx-now').innerHTML = '<div class="lx-name"><h3>' + esc(x ? x.name : together() ? (c.on ? 'Each plays its own' : 'All off') : c.on ? (c.id ? 'An effect from another app' : 'One plain colour') : 'Off') + '</h3>' + heart + '</div>' +
       '<p>' + esc(x ? x.about || (x.like && (E.moveOf(x.like) || {}).about) || 'Tap another to change it.' : together() ? 'Tap the lights you want, then a theme.' : 'Tap one of the pictures to play it.') + '</p>' +
       '<label class="lx-bri"><span>Brightness</span><input type="range" min="1" max="100" value="' + (c.bri || 100) + '" style="--p:' + (c.bri || 100) + '%" data-lx-bri></label>' +
@@ -267,7 +268,7 @@
   function goBack() { L.box.querySelector('.lx-grid').scrollTop = L.box.querySelector('.lx-main').scrollTop = L.top; }
   function done() { var back = L.back; if (!back) return unpick(); close(); L = null; back(); }
   var CHOOSE = {
-    unpick: function () { if (L.pre) done(); }, tune: function () { var x = find(current().id); if (x) choices(x); },
+    unpick: function () { if (L.mk) S.lists.back(L); else if (L.pre) done(); }, tune: function () { var x = find(current().id); if (x) choices(x); },
     schemes: function (v) { L.pre.show = v; var s = L.box.querySelector('.lx-sch'); if (s) s.scrollTop = 0; schemes(); },
     scheme: function (v, b) { if (v === 'now') return; L.pre.set = v === '' ? null : L.pre.sets[Number(v)]; [].forEach.call(L.box.querySelectorAll('.lx-sch .sch'), function (x) { x.classList.toggle('sel', x === b); }); live(); },
     more: function () { var p = L.pre, x = p.x, like = p.set && x.tint ? E.tint(x.tint === true ? x.like : x.tint, p.set[1]) : p.set && x.from ? Object.assign({}, x.like, { colors: p.set[1] }) : x.like, back = L.back; HubLights.make(x.by === 'me' && !p.set && p.speed === p.from ? { id: x.id, device: first(), on: L.on, back: back || lab } : { like: like, name: x.name, device: first(), on: L.on, quick: paceOf(p.speed), back: back || lab }); },
@@ -290,11 +291,12 @@
     var a = b.getAttribute('data-lx'), v = b.getAttribute('data-v'), d = dev(first()), x, i;
     if (a === 'tab') { if (v !== L.tab.key) { pref('tab', v); close(); L = null; lab(); } return; }
     if (a === 'filter') { L.filter = v; L.top = 0; return grid(); }
-    if (a === 'play') return (x = find(v)) && play(x);
+    if (a === 'play') return (x = find(v)) && (!L.mk || S.lists.tap(L, x)) && play(x);
+    if (/^pl-/.test(a)) return S.lists.click(L, a, v);
     if (CHOOSE[a]) return CHOOSE[a](v, b);
     if (a === 'dice') { var from = L.list.filter(function (y) { return y.id !== current().id && !y.fold && !y.pick && (L.filter === 'All' ? (y.by !== 'simple' || L.tab.key === 'others') && (!/Christ|New Y/.test(y.mood) || season().indexOf(y.mood) >= 0) : L.cards.some(function (c) { return c.x === y; })); }); return from.length ? play(from[Math.floor(Math.random() * from.length)]) : undefined; }
     if (a === 'power') { L.want = null; var on = together() ? !L.on.some(S.all.lit) : !(d.state || {}).on; return (L.on.length ? L.on : [first()]).forEach(function (k) { U.act(k, 'power', on).catch(function () {}); }); }
-    if (a === 'on') { i = L.on.indexOf(v); var was = first(); if (i < 0) L.on.push(v); else L.on.splice(i, 1); L.want = null; L.sig = null; if (L.pre) { setHtml(); if (i < 0) live(); } pref(together() ? 'onAll' : 'on', L.on); return L.tab.key === 'others' && first() !== was ? load() : undefined; } // (each brand has its own list)
+    if (a === 'on') { i = L.on.indexOf(v); var was = first(); if (i < 0) L.on.push(v); else L.on.splice(i, 1); L.want = null; L.sig = null; if (L.mk) S.lists.form(L); if (L.pre) { setHtml(); if (i < 0) live(); } pref(together() ? 'onAll' : 'on', L.on); return L.tab.key === 'others' && first() !== was ? load() : undefined; } // (each brand has its own list)
     if (a === 'love') { x = find(current().id); if (!x) return; var me = L; return U.api('POST', '/api/effects/love', { id: x.id, on: L.loved.indexOf(x.id) < 0 }).then(function (r) { if (L !== me) return; me.loved = r.loved; grid(); }, function (e) { U.toast(e.message, true); }); }
     if (a === 'new') return HubLights.make({ device: L.tab.kind === 'panels' ? L.tab.ids[0] : null, kind: L.tab.kind, on: L.tab.kind === 'strip' ? L.on : null, back: lab });
     if (a === 'edit') { x = find(current().id); if (x) HubLights.make(x.by === 'me' ? { id: x.id, device: first(), on: L.on, back: lab } : { like: x.like, name: x.name, device: first(), on: L.on, quick: tempoOf(), back: lab }); }
@@ -306,5 +308,5 @@
     (together() ? L.on.filter(S.all.lit) : L.on.length ? L.on : [first()]).forEach(function (k) { U.slideSend(k, 'brightness', v); });
   });
 
-  window.HubLab = Object.assign(S, { gallery: gallery, ICON: ICON, dev: dev, allOf: allOf, isStrip: isStrip, kindOf: kindOf, kindName: kindName, clock: clock, open: open, run: run, watch: watch, drawBig: drawBig, lab: lab, closeLab: close, dress: dress });
+  window.HubLab = Object.assign(S, { gallery: gallery, ICON: ICON, dev: dev, allOf: allOf, isStrip: isStrip, kindOf: kindOf, kindName: kindName, clock: clock, open: open, run: run, watch: watch, drawBig: drawBig, lab: lab, closeLab: close, dress: dress, grid: grid, lab_: function () { return L; } });
 })();

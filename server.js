@@ -57,7 +57,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camzoom.js', 'knows.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'maker.js', 'globe.js', 'rainmap.js', 'scene.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camzoom.js', 'knows.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'fxlists.js', 'maker.js', 'globe.js', 'rainmap.js', 'scene.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -141,6 +141,8 @@ registry.fx = new Fx(registry, registry.tree);
 registry.season = require('./core/season'); // Christmas looks don't come up by themselves outside December
 const automation = new Automation(registry);
 if (!BOOT_CHECK) safely('christmas scene', () => { const x = require('./core/christmas'); if (x.past()) { const go = () => x.over(store, registry, automation).then((done) => { setTimeout(go, done ? 6 * 3600000 : 600000).unref(); }, (e) => console.error('[christmas] ' + e.message)); go(); return; } x.setUp(store, registry, automation); x.morning(store, automation); setTimeout(() => x.leftOver(store, registry, automation).catch((e) => console.error('[christmas] ' + e.message)), 45000).unref(); }); // once (core/christmas.js)
+const lightLists = new (require('./core/lightlists').LightLists)(store, registry, (l) => broadcast('lightLists', l)); // playlists of effects
+if (!BOOT_CHECK) lightLists.start();
 const rules = new Rules(store, registry, automation); // "when this happens, do that" (core/rules.js)
 const notes = new Notes(store); // the family message board
 const lists = new Lists(store); // named lists ("Camping")
@@ -246,6 +248,7 @@ const assistant = new Assistant(registry, automation, google, weather, timers);
 const voice = new Voice(registry, automation, google, weather, timers);
 const media = new Media(PUBLIC_PORT);
 assistant.media = media;
+assistant.lightLists = lightLists;
 assistant.notes = notes;
 assistant.lists = voice.lists = lists;
 voice.media = media;
@@ -493,7 +496,7 @@ function snapshotState() {
     rooms: db.rooms, settings: db.settings, scan: scanState, dropWaiting: drops.waiting().length,
     timers: timers.list(), reminders: reminders.list(), phone: phone.view(), rules: rules.list(), notes: notes.list(), lists: lists.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
     live: live.view(), security: { pin: security.hasPin(), digits: security.digits() },
-    weather: weather.view(), weatherSettings: weather.publicSettings(), rainbow: rainbow.view(), rainNext: rainWatch.next(), photos: photos.view(), google: google.view(), media: media.view(),
+    weather: weather.view(), weatherSettings: weather.publicSettings(), rainbow: rainbow.view(), rainNext: rainWatch.next(), lightLists: lightLists.view(), photos: photos.view(), google: google.view(), media: media.view(),
     treeStatus: registry.tree ? registry.tree.status : null,
     twinklyOthers: adapters.twinkly.others ? adapters.twinkly.others() : [],
     brands: Object.values(adapters).filter((a) => a.name && a.label && !a.account).map((a) => ({ name: a.name, label: a.label })),
@@ -1004,6 +1007,16 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/effects/delete' && req.method === 'POST') {
       try { await myfx.tryEnd(registry); await myfx.gone(registry, automation, myfx.remove((await readBody(req)).id)); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+
+    // Playlists of effects (core/lightlists.js).
+    if (p === '/api/lightlists' && req.method === 'POST') {
+      try { const b = await readBody(req), one = lightLists.save(b); let failed = []; if (b.play) try { failed = (await W1(req, () => lightLists.play(one.id))).failed; } catch (e) { failed = [e.message]; } return send(res, 200, { ok: true, id: one.id, failed, lists: lightLists.view() }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    if (p === '/api/lightlists/show' && req.method === 'POST') { try { const b = await readBody(req); await W1(req, () => lightLists.show(b)); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
+    m = /^\/api\/lightlists\/([^/]+)\/(play|stop|next|delete)$/.exec(p);
+    if (m && req.method === 'POST') {
+      try { const id = decodeURIComponent(m[1]), r = await lightLists[m[2] === 'delete' ? 'remove' : m[2]](id); return send(res, 200, { ok: true, failed: (r && r.failed) || [], lists: lightLists.view() }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
 
     // ---- Scenes and schedules ----
