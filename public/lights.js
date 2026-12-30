@@ -223,7 +223,7 @@
   function choices(x) {
     var is = current().id === x.id && !together() ? (dev(first()).state || {}).tempo : null, b = x.pick && find(x.pick) || x, s = x.chosen && HubSchemes.find(x.chosen), speed = is || x.tempo || 50;
     L.pre = { x: b, was: x, set: x.chosen ? s || [x.name.split(' · ')[1] || 'My colours', x.chosen] : null, speed: speed, from: speed, show: 'All' }; L.shown = null;
-    if (!L.pre.sets) L.pre.sets = (b.own || []).map(function (o) { return [o[0], o[1], 'own', '']; }).concat(HubSchemes.LIST.filter(function (z) { return xmas() || z[2] !== 'x'; }), xmas() ? [] : HubSchemes.LIST.filter(function (z) { return z[2] === 'x'; })); // (the Christmas ones go last when it's over)
+    if (!L.pre.sets) L.pre.sets = (b.own || []).map(function (o) { return [o[0], o[1], 'own']; }).concat(HubSchemes.LIST.filter(function (z) { return xmas() || z[2] !== 'x'; }), xmas() ? [] : HubSchemes.LIST.filter(function (z) { return z[2] === 'x'; })); // (the Christmas ones go last when it's over)
     L.box.classList.add('choosing'); setHtml(); schemes(); run();
   }
   function setHtml() {
@@ -240,7 +240,7 @@
     var one = function (s, i) { var sel = !done && key === s[1].join(); if (sel) done = true; return HubSchemes.tile('data-lx="scheme" data-v="' + i + '"', s, sel ? 'sel' : ''); }, all = p.sets.map(function (s, i) { return [s, i]; }), of = function (f) { return all.filter(f).map(function (z) { return one(z[0], z[1]); }).join(''); }, ready = function (z) { return z[0][2] !== 'own'; }, mine = function (z) { return z[0][2] === 'own'; };
     var lit = (p.x.colors || []).filter(function (c) { return Math.max.apply(null, E.rgb(c)) > 90; }), made = lit.length ? lit.slice(0, 6) : ['#8b7cff', '#ff4d9d', '#ffb347'], list = p.show === 'Made for it' ? of(mine) : p.show !== 'All' ? of(function (z) { return ready(z) && test.test(z[0][2]); }) : of(ready) + (own ? '<h4>Made for this effect</h4>' + of(mine) : '');
     box.innerHTML = '<div class="lx-chips">' + names.map(function (n) { return '<button data-lx="schemes" data-v="' + n + '" class="' + (n === p.show ? 'sel' : '') + '">' + n + '</button>'; }).join('') + '</div><div class="lx-sch">' +
-      (p.set && !done && p.show === 'All' ? HubSchemes.tile('data-lx="scheme" data-v="now"', p.set, 'sel') : '') + (p.show === 'All' ? HubSchemes.tile('data-lx="scheme" data-v=""', ['As it was made', made, '', 'spark'], p.set ? '' : 'sel') : '') + list + '</div>';
+      (p.set && !done && p.show === 'All' ? HubSchemes.tile('data-lx="scheme" data-v="now"', p.set, 'sel') : '') + (p.show === 'All' ? HubSchemes.tile('data-lx="scheme" data-v=""', ['As it was made', made], p.set ? '' : 'sel') : '') + list + '</div>';
     box.querySelector('.lx-sch').scrollTop = at; HubSchemes.paint(box);
   }
   // How it looks like that. x: what the hub said of it, or its part on one kind of light
