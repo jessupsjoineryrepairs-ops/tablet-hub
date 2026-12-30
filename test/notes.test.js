@@ -50,3 +50,34 @@ test('ten looks to choose from, and one heart: what was red or pink is that hear
   assert.strictEqual(SH.ids.length, 9); assert.deepStrictEqual(['red', 'pink', 'heart', 'note', 'cat', 'blue', undefined].map(SH.of), ['heart', 'heart', 'heart', 'note', 'cat', '', '']);
   for (const id of SH.ids) { const o = SH.all[id]; assert.ok(o.reach.length === 101 && Math.max(...o.reach) > 0.3 && Math.max(...o.reach) <= 0.5001 && !/NaN|undefined/.test(o.d + o.box), id); }
 });
+test('a photo note shows the whole picture and every word, at any size and on any board', () => {
+  for (const t of ['', SHORT, MID, LONG]) for (const ratio of [4 / 3, 16 / 9, 3 / 4, 1]) for (const board of [BOARD, { w: 900, h: 500 }]) for (const W of [60, 180, 300, 450, 800, 3000]) {
+    const o = t ? m(t) : { words: [], widths: [], space: 0.26, by: 6 }, s = N.photoSize(o, ratio, board, W), r = N.photoFit(o, ratio, s.w, s.h), at = [t.length, ratio, W].join(' ');
+    assert.ok(s.w <= board.w && s.h <= board.h + 0.01, at); assert.ok(r.h <= s.h + 0.01, at + ': fits its own box');
+    if (t !== LONG) assert.ok(!r.cut && Math.abs(r.pic.w / r.pic.h - ratio) < 0.02, at + ': the whole picture');
+    let end = 0; r.lines.forEach(([a, b]) => { assert.strictEqual(a, end); end = b; assert.ok((o.widths.slice(a, b).reduce((x, y) => x + y, 0) + (b - a - 1) * o.space) * r.f <= s.w - 27.9, at); }); assert.strictEqual(end, o.words.length, at);
+    assert.ok(r.top >= r.pic.y + r.pic.h && r.top + r.lines.length * r.lh + r.bh <= s.h + 0.01, at + ': the words are under it, inside the frame'); if (t && s.w > 250) assert.ok(r.f >= 14, at);
+  }
+  assert.ok(N.photoSize(m(SHORT), 4 / 3, BOARD, 500).w > N.photoSize(m(SHORT), 4 / 3, BOARD, 300).w);
+});
+test('closing a photo note deletes its picture, and no picture is ever left without a note', () => {
+  const fs = require('fs'), path = require('path'), dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'notephotos-')), db = { notes: [{ id: 'old', text: 'An old one', from: '', at: 1 }] };
+  const store = { load: () => db, save: () => {}, FILE: path.join(dir, 'store.json') }, n = new Notes(store), pics = () => { try { return fs.readdirSync(path.join(dir, 'notephotos')).sort(); } catch (e) { return []; } }, jpg = (x) => Buffer.from([0xff, 0xd8, 1, x]);
+  const a = n.add({ text: '', from: 'Mum', ratio: 1.5 }, null, jpg(1)), b = n.add({ text: 'Hi' }, null, jpg(2));
+  assert.deepStrictEqual(pics(), [a.photo, b.photo].sort()); assert.strictEqual(a.ratio, 1.5); assert.strictEqual(fs.readFileSync(n.photoFile(b.photo))[3], 2);
+  n.remove(a.id); assert.deepStrictEqual(pics(), [b.photo]); assert.strictEqual(n.list().length, 2);
+  const was = b.photo; n.change({ id: b.id, text: '' }, null, jpg(3)); assert.notStrictEqual(b.photo, was); assert.deepStrictEqual(pics(), [b.photo], 'another photo: the first one goes'); assert.strictEqual(b.text, '');
+  n.change({ id: 'old', text: 'An old one' }, null, jpg(4)); assert.strictEqual(pics().length, 2); n.remove('old');
+  for (let i = 0; i < 12; i++) n.add({ text: 'note ' + i }); assert.deepStrictEqual(pics(), [], 'pushed off the end by newer notes');
+  assert.throws(() => n.add({ text: 'x' }, null, Buffer.from('<html>')), /photo/); assert.throws(() => n.add({ text: ' ' })); assert.deepStrictEqual(pics(), []);
+  // The hub stopped halfway, or older settings were put back.
+  const c = n.add({ text: 'With words' }, null, jpg(5)), d = n.add({}, null, jpg(6)), e = n.add({ text: 'Stays' }, null, jpg(7));
+  fs.writeFileSync(path.join(dir, 'notephotos', 'aaaaaaaaaaaaaaaa.jpg'), 'left behind'); fs.unlinkSync(n.photoFile(c.photo)); fs.unlinkSync(n.photoFile(d.photo)); n.tidy();
+  assert.deepStrictEqual(pics(), [e.photo]); assert.ok(!n.list().some((x) => x.id === d.id)); assert.ok(!('photo' in n.list().find((x) => x.id === c.id)));
+  for (const bad of ['../store.json', '/etc/passwd', 'x.jpg', '', null]) assert.strictEqual(n.photoFile(bad), null);
+  // Not in the nightly copies, nor in the folder that Syncthing carries to other devices.
+  fs.writeFileSync(store.FILE, JSON.stringify(db)); const shared = path.join(dir, 'HomeHub'); fs.mkdirSync(shared); const B = new (require('../core/backup').Backup)(store); B.sharedDir = shared; B.make(new Date());
+  const every = (p) => fs.readdirSync(p, { withFileTypes: true }).flatMap((x) => (x.isDirectory() ? every(path.join(p, x.name)) : [path.relative(dir, path.join(p, x.name))]));
+  assert.deepStrictEqual(every(dir).filter((f) => /\.jpg$/.test(f)), [path.join('notephotos', e.photo)]);
+  n.remove(e.id); assert.deepStrictEqual(every(dir).filter((f) => /\.jpg$/.test(f)), []); fs.rmSync(dir, { recursive: true });
+});

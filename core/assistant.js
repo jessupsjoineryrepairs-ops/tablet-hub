@@ -529,7 +529,7 @@ class Assistant {
     const rl = this.reminders ? this.reminders.list() : [];
     if (rl.length) { lines.push('', 'Reminders and alarms:'); for (const x of rl.slice(0, 30)) lines.push(JSON.stringify({ id: x.id, alarm: x.alarm || undefined, text: x.text || undefined, when: x.when })); }
     const nl = this.notes ? this.notes.list() : [];
-    if (nl.length) { lines.push('', 'Notes on the home screen:'); for (const n of nl) lines.push(JSON.stringify({ id: n.id, note: n.text, from: n.from || undefined })); }
+    if (nl.length) { lines.push('', 'Notes on the home screen:'); for (const n of nl) lines.push(JSON.stringify({ id: n.id, note: n.text || undefined, photo: n.photo ? 'a photo they took; you can\'t see it' : undefined, from: n.from || undefined })); }
     const ll = this.lists ? this.lists.list() : [];
     if (ll.length) { lines.push('', 'Named lists:'); for (const l of ll) lines.push(JSON.stringify({ list: l.name, items: l.items.filter((x) => !x.done).slice(0, 60).map((x) => x.text), ticked: l.items.some((x) => x.done) ? l.items.filter((x) => x.done).slice(0, 20).map((x) => x.text) : undefined })); }
     lines.push('', 'Weather:');

@@ -604,6 +604,7 @@
   function busyTyping() {
     var a = document.activeElement;
     if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+    if (state.selfie || state.selfieKept) return true; // a photo being taken, or not put up yet
     return ['sheet', 'settings', 'chat', 'pinPad'].some(function (id) { var el = $(id); return el && !/\bhidden\b/.test(el.className); });
   }
   function safeReload() {
@@ -4807,9 +4808,9 @@
 
   // On the tablet: camera on, a message across the top for as long as it is, and a picture about five times a second.
   var tcam = null;
-  function openFrontCam() {
+  function openFrontCam(want) { // want: another size than the one for looking through it from a phone (selfie.js)
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new Error('This tablet\'s browser can\'t use the camera.'));
-    return navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 10, max: 15 } } })
+    return navigator.mediaDevices.getUserMedia({ audio: false, video: Object.assign({ facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 10, max: 15 } }, want) })
       .catch(function (e) { throw new Error(/NotAllowed|Permission|Security/i.test(e.name) ? 'The camera isn\'t allowed yet. On the tablet: Settings → Cameras → Allow the front camera.' : /NotFound|Overconstrained/i.test(e.name) ? 'No front camera was found on the tablet.' : 'The tablet\'s camera wouldn\'t start. Another app may be using it.'); });
   }
   function tcamEnd(why) {
@@ -6712,7 +6713,7 @@
     on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); if (d.id === 'eero-account') { heldCards(); wifiLogLive(); } musicCard(d); });
     on(es, 'remove', function (d) { delete state.devices[d.id]; queueRender(); });
     // The tablet is short of memory: refresh this page when nobody is using it, which gives the browser's memory back.
-    on(es, 'relief', function () { if (Date.now() - lastTouch > 60000 && !doorbellOpen() && !state.sending) location.reload(); });
+    on(es, 'relief', function () { if (Date.now() - lastTouch > 60000 && !doorbellOpen() && !state.sending && !state.selfie && !state.selfieKept) location.reload(); });
     on(es, 'scan', function (s) { state.scan = s; if (state.sheetMode === 'camfind') camFindHtml(); state.scanSeenAt = Date.now(); renderScan(); if (!s.running) queueRender(); });
     on(es, 'accounts', function (a) { state.accounts = a; if (state.page === 'cameras') renderWall(); if (settingsShow('devices') || settingsShow('more')) renderSettings(); });
     on(es, 'settings', function (s) { state.settings = s.settings; state.rooms = s.rooms; applyLook(true); queueRender(); tick(); });
@@ -6767,7 +6768,7 @@
 
   // Bridge for media.js (Spotify and YouTube)
   window.HubUI = {
-    camFull: openCamFull, ago: ago, wFree: wFree,
+    camFull: openCamFull, ago: ago, wFree: wFree, frontCam: openFrontCam,
     $: $, put: put, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
     talking: talking, act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, menuFx: menuFx, menuHead: menuHead, menuPlace: menuPlace, noticeCard: noticeCard, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
     openLights: function () { openLights(); }, effectsHtml: effectsHtml, fxTile: fxTile, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,
