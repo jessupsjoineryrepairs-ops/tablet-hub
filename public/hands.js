@@ -45,8 +45,8 @@
   // One picture at a time: the next goes when the last has been looked at, and later on a tablet that finds it hard work.
   function shoot(ms) {
     clearTimeout(timer); timer = setTimeout(function () {
-      var c = cam; if (!c || busy) return;
-      if (!ready || !c.video.videoWidth) return shoot(300);
+      var c = cam; if (!c) return;
+      if (busy || !ready || !c.video.videoWidth) return shoot(300);
       busy = true;
       createImageBitmap(c.video).then(function (b) { if (cam !== c) { b.close(); busy = false; return; } worker.postMessage({ pic: b, t: Date.now() }, [b]); }).catch(function () { busy = false; shoot(1000); });
     }, ms || 0);
