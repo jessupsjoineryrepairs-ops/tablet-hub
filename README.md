@@ -425,6 +425,12 @@ note becomes a heart. The hub works that out itself from the words, so nothing l
 wrong, pick one when you write the note or tap it later: **Note**, **Heart**, **Speech**, **Cloud**, **Star**, **Flower**, **Sun**,
 **House**, **Balloon** or **Cat**.
 
+**Photo notes.** On the wall tablet, **+ Note** → **Add a photo** opens the front camera: tap the round button, it counts 3, 2, 1, then **Use
+this photo** or **Take another**. Add words if you like and put it up. It moves, resizes and changes like any other note. The camera is on only
+while you see its picture: it goes off once the photo is taken, when you close it, and by itself after a minute without a touch. The photo is
+kept on the tablet only (`data/notephotos/`), and is deleted the moment its note is closed with the ×. One that never became a note is
+never saved. It isn't in the settings backups or the HomeHub folder. Code: `public/selfie.js`, `public/notes.js`, `core/notes.js`.
+
 ## Lists
 
 For anything you add to over days or weeks. Say "Hey Nova, create a list called camping" and it opens on the screen; then "add the tent to the
@@ -522,14 +528,14 @@ Every night (and a few minutes after the hub starts, if there's no copy yet that
 devices, rooms, scenes, automations, notes, keys and sign-ins. The newest 7 are kept on the tablet. Settings ⚙ → **More** →
 *Settings backups* lists them: **Download** saves one to the device you're using (keep it private: it holds your keys),
 **Restore** puts the settings back to that day and restarts the hub (the settings it replaced are kept as
-`data/backups/before-restore.json`). With a Settings PIN set, both ask for it. Room photos aren't in the copies.
+`data/backups/before-restore.json`). With a Settings PIN set, both ask for it. Room photos and photo notes aren't in the copies: after a **Restore**, a photo note that has since been closed comes back as its words only.
 
 ## Privacy and security
 
 Your devices are controlled over your home network. Anyone on your Wi-Fi can open the dashboard, the same as
 with most smart home apps. Saved settings, pairing keys and login tokens (Google, Arlo, eero, Sensibo, Weather
 Underground and any Claude keys) are kept in `data/store.json` on the tablet and are never sent to the dashboard; passwords
-aren't saved. Album photos are saved in `data/photos/`. The hub talks to these online services only if you connect
+aren't saved. Album photos are saved in `data/photos/`, photo notes in `data/notephotos/` until their note is closed. The hub talks to these online services only if you connect
 them: Google (calendar, tasks, your shared albums), Weather Underground, Arlo, eero and Sensibo. "Hey Nova" is listened
 for on the tablet itself. Only when her ear thinks it heard her name do the last two seconds or so go to the online speech service (if you've saved a
 Deepgram key) to check, and what you then say to her goes to Gemini (if you've saved that key). Without those keys no sound leaves the

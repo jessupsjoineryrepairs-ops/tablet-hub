@@ -10,14 +10,14 @@
   function trying() { var el = $('handSay'); return !!el && el.offsetParent !== null; } // its settings are open: it can be tried there without music
   function can() { return U.onTablet() && window.HubMedia && HubMedia.hears() && U.musicVolume() != null; }
   function want() {
-    var t = Date.now(); if (!isOn() || !can() || document.hidden || U.camBusy()) return false;
+    var t = Date.now(); if (!isOn() || !can() || document.hidden || U.camBusy() || U.state.selfie) return false; // (a photo is being taken: selfie.js)
     if (HubMedia.onTablet()) musicAt = t;
     return trying() || (t - musicAt < 8000 && !cover && !U.resting()); // (between two songs it stays on)
   }
   function say() {
     var el = $('handSay'); if (!el) return;
     var ms = slow.length ? Math.round(slow.reduce(function (a, b) { return a + b; }, 0) / slow.length) : 0;
-    el.textContent = problem ? problem : !isOn() ? '' : cam && ready ? 'The camera is on, so you can try it now.' + (ms ? ' Each look takes ' + ms + ' ms.' : '') : U.camBusy() ? 'Someone is looking through the tablet, so this waits.' : 'Starting the camera…';
+    el.textContent = problem ? problem : !isOn() ? '' : cam && ready ? 'The camera is on, so you can try it now.' + (ms ? ' Each look takes ' + ms + ' ms.' : '') : U.camBusy() ? 'Someone is looking through the tablet, so this waits.' : U.state.selfie ? 'This waits until the photo is taken.' : 'Starting the camera…';
   }
 
   // ---------- The camera and the worker ----------
@@ -80,6 +80,7 @@
 
   setInterval(function () { if (want()) start(); else if (cam || asking) stop(); say(); }, 1000);
   document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); });
+  document.addEventListener('hubselfie', function (e) { if (e.detail && e.detail.on) stop(); }); // before the photo's own camera starts
   document.addEventListener('pointerdown', function () { cover = false; }, true); // the hub itself is touched, so nothing lies over it
 
   window.HubHand = {

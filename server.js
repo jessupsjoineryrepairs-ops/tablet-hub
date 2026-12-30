@@ -57,7 +57,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camzoom.js', 'knows.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'fxlists.js', 'maker.js', 'globe.js', 'rainmap.js', 'scene.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin', 'hands.js', 'hand/worker.js', 'hand/turn.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camzoom.js', 'knows.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'selfie.js', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'fxlists.js', 'maker.js', 'globe.js', 'rainmap.js', 'scene.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin', 'hands.js', 'hand/worker.js', 'hand/turn.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -146,6 +146,7 @@ automation.held = (s, ids) => lightLists.held(s, ids); lightLists.release = (m) 
 if (!BOOT_CHECK) lightLists.start();
 const rules = new Rules(store, registry, automation); // "when this happens, do that" (core/rules.js)
 const notes = new Notes(store); // the family message board
+if (!BOOT_CHECK) safely('note photos', () => notes.tidy());
 const lists = new Lists(store); // named lists ("Camping")
 const backup = new Backup(store); // a copy of the settings every night, the newest 7 kept (core/backup.js)
 // Your own photo of a room: the file goes in data/roomphotos, what's marked on it in settings.roomViews.
@@ -685,6 +686,24 @@ const server = http.createServer(async (req, res) => {
         clear: () => { lists.clearTicked(ref); }, rename: () => lists.rename(ref, b.name), delete: () => lists.remove(ref), restore: () => lists.restore(ref),
       };
       try { if (!Object.prototype.hasOwnProperty.call(ops, b.op)) throw new Error('Unknown list action'); const l = ops[b.op](); return send(res, 200, { ok: true, id: l && l.id, lists: lists.list() }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    // A photo with a note: the picture itself is the body, the words come in a header. With an id it goes on the note there already.
+    if (p === '/api/notes/photo' && req.method === 'POST') {
+      try {
+        const body = JSON.parse(decodeURIComponent(String(req.headers['x-note'] || '%7B%7D'))) || {}, chunks = []; let size = 0;
+        await new Promise((ok, bad) => { req.on('data', (c) => { size += c.length; if (size > 4e6) { bad(new Error('That photo is too big')); req.destroy(); } else chunks.push(c); }); req.on('end', ok); req.on('error', bad); });
+        const jpg = Buffer.concat(chunks);
+        if (body.id != null) notes.change(Object.assign({}, body, { text: String(body.text || '') }), null, jpg); else notes.add(body, null, jpg);
+        return send(res, 200, { ok: true, notes: notes.list() });
+      } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    const pic = /^\/notephoto\/([a-f0-9]{16}\.jpg)$/.exec(p);
+    if (pic && req.method === 'GET') {
+      return fs.readFile(notes.photoFile(pic[1]), (err, data) => {
+        if (err) { res.writeHead(404); return res.end(); }
+        res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' }); // no screen keeps a copy: closing the note is the end of it
+        res.end(data);
+      });
     }
     if (p === '/api/notes/remove' && req.method === 'POST') { const body = await readBody(req); notes.remove(String(body.id || '')); return send(res, 200, { ok: true, notes: notes.list() }); }
     // Messages and calls from the phone app (see core/phone.js). The wall shows the sender, or nothing, unless chosen otherwise.
