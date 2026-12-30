@@ -51,7 +51,8 @@ nobody can block it, and a block put on in the eero app is lifted. Code: `keepOn
 
 ### Look through the tablet's camera
 
-On your phone: Cameras → **Hub tablet camera**, then the PIN. The tablet's front camera comes on with a red "Camera on" message and a
+On your phone: tap **Tablet camera** on the home page (or Cameras → **Hub tablet camera**), then the PIN. That widget shows on phones only, never on
+the tablet; hold and drag it to move it, or change and delete it in Settings → Widgets. The tablet's front camera comes on with a red "Camera on" message and a
 chime, and goes off when you close it, when someone taps Stop on the tablet, or after five minutes. Tap **Talk** to speak through the tablet and hear the room; the microphone is off
 until then, and talking needs the Home app on the phone. Nothing is recorded. It needs a PIN
 (Settings → Kids' internet) and, once on the tablet, Settings → Cameras → **Allow the front camera**. Code: `core/tabletcam.js`.

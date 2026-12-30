@@ -86,7 +86,10 @@
   document.addEventListener('pointerdown', function () { cover = false; }, true); // the hub itself is touched, so nothing lies over it
 
   window.HubHand = {
-    free: stop, covered: function () { cover = true; stop(); },
+    free: stop,
+    // Someone looks through the tablet: its camera goes over to that as it is, still on (null: it wasn't).
+    give: function () { var c = cam, t = c && c.stream.getVideoTracks()[0]; if (!t || t.readyState !== 'live') { stop(); return null; } t.onended = null; c.video.srcObject = null; cam = null; stop(); return c.stream; },
+    covered: function () { cover = true; stop(); },
     settings: function () {
       var h = '<h3>Turn the music with your hand</h3>';
       if (!can()) return h + '<div class="sub">The Home app needs updating first: Settings → More → Update the Home app.</div>';
