@@ -7,6 +7,17 @@
   function time(s) { return s % 60 ? s + ' sec' : s / 60 + ' min'; }
   function hours(a) { return U.clock12(a.on) + (a.off ? ' to ' + U.clock12(a.off) : '') + ', ' + (a.days.length === 7 ? 'every day' : U.daysText(a).replace(/^Week/, 'week')); }
   function names(ids) { var l = ids.map(function (id) { return dev(id).name; }).filter(Boolean); return l.length > 3 ? l.length + ' lights' : l.join(', '); }
+  // The strips that go along with it: calmer or livelier, sooner or later, by the eye of whoever stands there. ("Way too flashy for what the Shapes are doing", "still not in sync", 31 December 2026.)
+  function stepping(p) { return p && p.on ? (p.follow || []).map(dev).filter(function (d) { return /^with:/.test((d.state || {}).effect || '') && d.state.step; }) : []; }
+  function steps(p) {
+    var l = stepping(p); if (!l.length) return ''; var s = l[0].state.step, b = function (v, t, on) { return '<button data-lx="pl-step" data-v="' + esc(p.id + '|' + v) + '"' + (on ? ' class="sel"' : '') + '>' + t + '</button>'; };
+    return '<div class="fl-step"><div class="lx-on"><span>Strips move</span>' + b('calm', 'Calmer', s.move === 'calm') + b('normal', 'Normal', s.move === 'normal') + b('lively', 'Livelier', s.move === 'lively') + '</div>' +
+      '<div class="lx-on"><span>Strips are</span>' + b('late', 'Too late') + b('early', 'Too early') + (s.late ? b('zero', 'Start again') + '<em>' + Math.abs(s.late) / 1000 + ' sec ' + (s.late > 0 ? 'sooner' : 'later') + '</em>' : '') + '</div></div>';
+  }
+  function restep(v) {
+    var i = v.lastIndexOf('|'), l = stepping(get(v.slice(0, i))), w = v.slice(i + 1), o = w === 'late' ? { late: 1 } : w === 'early' ? { late: -1 } : w === 'zero' ? { late: 0 } : { move: w };
+    Promise.all(l.map(function (d) { return U.api('POST', '/api/devices/' + encodeURIComponent(d.id) + '/action', { action: 'step', value: o }).then(function (r) { var x = state.devices[d.id]; if (x && r.step) x.state = Object.assign({}, x.state, { step: r.step }); }); })).then(fresh, function (e) { U.toast(e.message, true); });
+  }
   // The one that plays on the lights that are looked at.
   function running(L) { return all().filter(function (p) { return p.on && p.on.devices.some(function (id) { return L.on.indexOf(id) >= 0; }); })[0] || null; }
   function item(L, x) { return L.list.filter(function (y) { return y.id === x.id; })[0]; }
@@ -18,7 +29,7 @@
       return '<div class="fl' + (p.on ? ' on' : '') + '"><div class="fl-pics n' + pics.length + '">' + (pics.length ? pics.map(function (x) { return '<canvas data-pl="' + esc(x.id) + '"></canvas>'; }).join('') : S.ICON.play) + '</div>' +
         '<div class="fl-txt"><b>' + esc(p.name) + '</b><span>' + (now ? 'Playing ' + esc(now.name) + ', ' + (p.on.item + 1) + ' of ' + p.items.length : p.items.length + ' effects, ' + time(p.seconds) + ' each') + '</span><span>' + esc(names(p.devices.concat(p.follow || []))) + '</span>' + (p.at ? '<span>' + esc(hours(p.at)) + '</span>' : '') + (p.on && (p.on.wont || []).length ? '<span class="fl-wont">Would not start: ' + esc(p.on.wont.join(', ')) + '</span>' : '') + '</div>' +
         '<div class="fl-acts"><button class="btn' + (p.on ? '' : ' primary') + '" data-lx="pl-' + (p.on ? 'stop' : 'play') + '" data-v="' + esc(p.id) + '">' + (p.on ? S.ICON.stop + 'Stop' : S.ICON.play + 'Play') + '</button>' + (p.on ? '<button class="btn" data-lx="pl-next" data-v="' + esc(p.id) + '">Next</button>' : '') +
-        '<button class="btn" data-lx="pl-edit" data-v="' + esc(p.id) + '" aria-label="Change it">' + S.ICON.pen + '</button></div></div>';
+        '<button class="btn" data-lx="pl-edit" data-v="' + esc(p.id) + '" aria-label="Change it">' + S.ICON.pen + '</button></div>' + steps(p) + '</div>';
     };
     return '<button class="fl fl-new" data-lx="pl-new"><i>+</i><b>New playlist</b><span>Pick a few effects and they play one after the other</span></button>' + mine.concat(rest).map(row).join('');
   }
@@ -79,6 +90,7 @@
     a = a.slice(3); var m = L.mk, p = v && get(v);
     if (a === 'new') return edit(L, null);
     if (a === 'edit') { if (!p) return; if (p.tab === L.tab.key) return edit(L, p); return S.lab(null, { tab: p.tab, list: p.id }); }
+    if (a === 'step') return restep(v);
     if (a === 'play' || a === 'stop' || a === 'next') return tell(v, a);
     if (!m) return;
     if (a === 'go' || a === 'keep') return save(L, a === 'go');
