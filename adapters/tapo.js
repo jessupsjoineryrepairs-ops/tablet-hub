@@ -8,7 +8,7 @@
 const crypto = require('crypto');
 const net = require('../core/net');
 const store = require('../core/store');
-const stripFx = require('./tapo-effects'), official = require('./tapo-official'), along = require('./tapo-along'), tempo = require('../core/tempo');
+const stripFx = require('./tapo-effects'), official = require('./tapo-official'), along = require('./tapo-along'), tempo = require('../core/tempo'), E = require('../public/effects.js');
 const { hexToRgb, rgbToHsv, hsvToRgb, rgbToHex, clamp } = require('../core/color');
 
 const DISCOVERY_PORT = Number(process.env.HUB_TAPO_DISCOVERY_PORT || 20002);
@@ -124,6 +124,17 @@ function plain(dev, value) {
   const c = hexToRgb(value), x = rgbToHsv(c.r, c.g, c.b), k = require('../core/palette').kelvin(value), w = dev.info.whites;
   if (k && w && (w[1] > w[0] || k >= 6000)) return { device_on: true, color_temp: clamp(k, w[0], w[1]) };
   return Object.assign({ device_on: true, hue: Math.round(x.h) % 360, saturation: Math.max(1, Math.round(x.s * 100)), color_temp: 0 }, k >= 6000 ? COOL : {});
+}
+// "Whenever the new effect comes on, the strips flow from one end to the next, they're not changing at the same time when the Shapes do" (31 December 2026): a strip that runs an
+// effect pushes the next one in from its end, light by light. So the whole of it goes to the new colours first, at once, and the effect starts from there.
+// One that takes homemade effects (way b) gets the new colours side by side; any other its strongest colour.
+const LAY = 250, strongest = (l) => l.reduce((a, c) => (c[1] * c[2] > a[1] * a[2] ? c : a));
+async function lay(dev, body, run, bright) {
+  if (run && dev.config.along === 'b') { try { await smart(dev, 'set_lighting_effect', along.still(E.strand(run, along.LIGHTS, 0), bright, 200)); return; } catch (e) { if (!e.refused) throw e; } }
+  const c = strongest(body.sequence), to = [c[0] % 360, Math.max(1, c[1]), 100], off = Object.assign({}, official.payload(dev._fxKey || 'aurora', bright), { enable: 0 });
+  for (const k of ['display_colors', 'sequence', 'init_states', 'backgrounds']) if (Array.isArray(off[k])) off[k] = off[k].map(() => to);
+  await smart(dev, 'set_device_info', Object.assign({ hue: to[0], saturation: to[1], color_temp: 0 }, bright > 0 ? { brightness: clamp(bright, 1, 100) | 0 } : {})); // (first the colour, under the effect that still runs: so no older one shows)
+  await smart(dev, 'set_lighting_effect', off);
 }
 const dimmed = (dev) => Math.max(1, Math.round(dev.config.paintBri * dev._level / 100));
 function applyInfo(dev, i) {
@@ -265,6 +276,7 @@ module.exports = {
   hubEffect: stripFx.hubEffect, // the hub's own effect to play when a strip refuses one of these
 
   speeds: (dev, value) => !!(dev.info || {}).strip && (!!official.of(value) || (along.runs(dev, value) && !along.runOf(value).still)), // (core/tempo.js)
+  leads: true, // slower to answer than most: told first when lights change together (core/lightlists.js)
   runs: along.runs, paintsAlong: along.paints, // different colours along the strip, by itself or painted by the hub
   paints: true, // takes a colour with a brightness of its own (core/fx.js)
   async action(dev, action, value, ctx) {
@@ -299,8 +311,13 @@ module.exports = {
       if (!dev.info.strip || !(key || run)) throw new Error('This light doesn\'t have that effect');
       const bright = own != null ? own : dev.state.brightness;
       if (!dev.state.on || own != null) await smart(dev, 'set_device_info', Object.assign({ device_on: true }, own != null ? { brightness: own } : {}));
+      const other = dev.state.on && (dev.state.effect || dev._plain === false) && dev.state.effect !== String(value);
       tidy();
       const body = run ? along.payload(dev.config.along, run, bright) : official.payload(key, bright, quick);
+      if (other && body.type === 'sequence') {
+        await lay(dev, body, run, bright).catch((e) => { if (!e.refused) throw e; }); if (ctx && ctx.shown) ctx.shown();
+        await new Promise((r) => setTimeout(r, LAY)); if (dev._turn !== turn) return { skipRefresh: true }; // (something else was asked for meanwhile)
+      }
       try { await smart(dev, 'set_lighting_effect', body); } finally { dev.config.ran = run ? { value: String(value), is: JSON.stringify(body.display_colors) } : null; }
       dev._fxKey = key; dev._fxAt = Date.now(); dev._plain = false;
       // A strip can say yes and carry on as it was: look a moment later, and send it once more if so.

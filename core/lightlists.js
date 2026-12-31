@@ -5,7 +5,7 @@
 // It goes before the schedules (Automation.held): one that comes by meanwhile leaves its lights alone, and has them back when the playlist is stopped.
 // It never switches a light on by itself, and a light that somebody switched off or gave something else (a tap, Nova, its own app) is out of it until it's played again.
 const { by } = require('./bywhom'), themes = require('./themes'), match = require('./match'), myfx = require('./myfx');
-const MOST = 60, GRACE_MS = 6000; // (a light that fades in may say it's off for a moment)
+const MOST = 60, LEAD_MS = 1500, GRACE_MS = 6000; // (a light that fades in may say it's off for a moment)
 const mix = (l) => { for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
 
 // "I need to be able to set a time for when it plays and stops" (30 December 2026). at: { on: '18:00', off: '22:00' or '', days: [0-6] }. -> the time it is in now: { key, until }, or null
@@ -25,7 +25,7 @@ class LightLists {
     this.store = store; this.registry = registry; this.tell = tell || (() => {}); this.busy = new Set(); this.known = new Map(); this.turn = new Set(); this.fresh = new Set(this.on().map((r) => r.id)); // fresh: carried over from before a restart
     registry.on('change', (d) => { if (d && d.kind === 'light') this.gone(d.id); });
   }
-  start(ms) { this.timer = setInterval(() => this.tick().catch((e) => console.warn('[playlist] ' + e.message)), ms || 1000); if (this.timer.unref) this.timer.unref(); }
+  start(ms) { this.born = Date.now(); this.timer = setInterval(() => this.tick().catch((e) => console.warn('[playlist] ' + e.message)), ms || 1000); if (this.timer.unref) this.timer.unref(); }
   all() { const db = this.store.load(); return Array.isArray(db.lightLists) ? db.lightLists : (db.lightLists = []); }
   on() { const db = this.store.load(); return Array.isArray(db.lightListsOn) ? db.lightListsOn : (db.lightListsOn = []); }
   get(id) { const p = this.all().find((x) => x.id === id); if (!p) throw new Error('That playlist was deleted in the meantime'); return p; }
@@ -75,7 +75,7 @@ class LightLists {
   // Does it still play what it was given here?
   _mine(r, id) {
     const d = this.registry.get(id), t = r.told[id]; if (!d || !t) return false;
-    if (this.fresh.has(r.id)) return !d.online || ((d.state || {}).on !== false && (d.state || {}).effect === t.effect);
+    if (this.fresh.has(r.id)) return !d.online || ((d.state || {}).on !== false && ((this.registry.fx && this.registry.fx.current(id)) || (d.state || {}).effect) === t.effect); // (one the hub itself plays isn't in what the light says)
     return this._look(id) === t.look && !(d.online && (d.state || {}).on === false && Date.now() - t.at > GRACE_MS);
   }
   gone(id) {
@@ -107,9 +107,13 @@ class LightLists {
         if (++r.i >= r.order.length) { const was = r.now, l = p.items.map((x, i) => i); r.order = p.mixed ? mix(l) : l; if (p.mixed && r.order.length > 1 && r.order[0] === was && r.next) r.order.push(r.order.shift()); r.i = 0; }
         const item = p.items[r.order[r.i]], todo = item ? lights.map((id) => [id, this._of(item, this.registry.get(id), p)]).filter((x) => x[1]) : []; if (!todo.length) continue;
         r.now = r.order[r.i]; r.next = Date.now() + p.seconds * 1000;
+        // They change at the same moment: the ones that are slow to answer (Tapo) are told first, and the others when those have it, or after a second or so.
+        const leads = (id) => !!((this.registry.adapters || {})[(this.registry.get(id) || {}).adapter] || {}).leads, first = todo.filter(([id]) => leads(id)), has = {}, all = Promise.all(first.map(([id]) => new Promise((ok) => { has[id] = ok; })));
+        let late; const ready = first.length && first.length < todo.length ? Promise.race([all, new Promise((ok) => { late = setTimeout(ok, LEAD_MS); })]).then(() => clearTimeout(late)) : null;
         await Promise.all(todo.map(async ([id, effect]) => {
-          try { await by('the playlist “' + p.name + '”', () => this.registry.action(id, 'effect', effect)); r.told[id] = { look: this._look(id), effect, at: Date.now() }; }
+          try { if (ready && !has[id]) await ready; await by('the playlist “' + p.name + '”', () => this.registry.action(id, 'effect', effect, { shown: has[id] })); r.told[id] = { look: this._look(id), effect, at: Date.now() }; }
           catch (e) { failed.push((this.registry.get(id) || {}).name + ': ' + e.message); if (r.told[id]) r.told[id].look = this._look(id); }
+          if (has[id]) has[id]();
         }));
         break;
       }
@@ -135,6 +139,8 @@ class LightLists {
   async _turn(r, now) {
     const p = this.all().find((x) => x.id === r.id); if (!p) return this._drop(r.id);
     if (this.busy.has(r.id)) return; if (r.until && now >= r.until) return this.finish(p, r, now); if (Date.now() < r.next) return;
+    // Just started again, after an update: first every light of it is found and plays on (server.js: Fx.restore, after 8 s), so they go on together.
+    const up = Date.now() - (this.born || 0); if (this.fresh.has(r.id) && (up < 12000 || (up < 40000 && Object.keys(r.told).some((id) => !(this.registry.get(id) || {}).online)))) return;
     const lights = await this._still(r); if (!Object.keys(r.told).length) return this._drop(r.id);
     if (lights.length && this.on().includes(r)) await this._go(p, r, lights);
   }
