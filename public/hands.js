@@ -106,25 +106,33 @@
     if (!r.on) { if (v !== null) louder(aim, true); aim = null; if (v !== null) glide(v); return hide(); }
     if (r.did === 'hand') { seenAt = Date.now(); clearTimeout(hide.t); show(v === null ? Math.round(level()) : v, r.turn); } else { if (v !== null) glide(v); if (Date.now() - seenAt > 350) { if (v !== null && sound.want !== null) louder(aim, true); hide(); } } // the hand is gone: what it says now is what it stays at
   }
-  // The gauge: round its edge a mark for every two hundredths, inside that the arc, and in the middle a knob that turns with the hand. ("Make the gauges better, more professional", 31 December 2026)
-  var A0 = -135, SPAN = 270, LEN = 0, ticks = [], lit = -1;
+  // The gauge: round its edge a mark for every two hundredths, inside that the arc, and in the middle a knob that turns with the hand. ("Make the gauges better, more professional" and "make it even
+  // better, like the UI", 31 December 2026.) It is in layers: what stands still is drawn once, the knob and the arc's end are only turned, and just the arc itself is drawn anew.
+  var A0 = -135, SPAN = 270, LEN = 0, ticks = [], lit = -1, P = null;
   function spot(r, deg) { var a = deg * Math.PI / 180; return (200 + r * Math.sin(a)).toFixed(2) + ' ' + (200 - r * Math.cos(a)).toFixed(2); }
+  function marks(name) { for (var h = '', k = 0; k <= 50; k++) h += '<path class="' + name + (k % 5 ? '' : ' big') + '" d="M' + spot(k % 5 ? 175 : 171, A0 + SPAN * k / 50) + 'L' + spot(183, A0 + SPAN * k / 50) + '"/>'; return h; }
   function build(el) {
-    var arc = 'M' + spot(150, A0) + 'A150 150 0 1 1 ' + spot(150, A0 + SPAN), h = '', k; LEN = 150 * SPAN * Math.PI / 180;
-    for (k = 0; k <= 50; k++) h += '<path class="hd-t' + (k % 5 ? '' : ' big') + '" d="M' + spot(k % 5 ? 172 : 169, A0 + SPAN * k / 50) + 'L' + spot(180, A0 + SPAN * k / 50) + '"/>';
-    var grip = ''; for (k = 0; k < 72; k++) grip += 'M' + spot(119, k * 5) + 'L' + spot(125, k * 5);
-    el.innerHTML = '<svg viewBox="0 0 400 400"><defs><linearGradient id="hdG" x1="0" y1="1" x2="1" y2="0"><stop class="hd-g1" offset="0"/><stop class="hd-g2" offset=".55"/><stop class="hd-g3" offset="1"/></linearGradient><radialGradient id="hdK" cx=".5" cy=".28" r=".8"><stop class="hd-k1" offset="0"/><stop class="hd-k2" offset="1"/></radialGradient></defs>' +
-      '<g>' + h + '</g><path class="hd-track" d="' + arc + '"/><path class="hd-glow" d="' + arc + '"/><path class="hd-arc" d="' + arc + '"/><g class="hd-cap"><circle class="hd-halo" cx="200" cy="50" r="17"/><circle cx="200" cy="50" r="10"/></g>' +
-      '<circle class="hd-knob" cx="200" cy="200" r="126"/><g class="hd-turn"><path class="hd-grip" d="' + grip + '"/><path class="hd-mark" d="M200 78.5V86"/></g><circle class="hd-face" cx="200" cy="200" r="110"/></svg>' +
-      '<div class="hd-mid"><b></b></div><span></span>';
-    ticks = [].slice.call(el.querySelectorAll('.hd-t')); lit = -1;
+    var arc = 'M' + spot(151, A0) + 'A151 151 0 1 1 ' + spot(151, A0 + SPAN), grip = '', k, svg = function (c, x) { return '<svg class="' + c + '" viewBox="0 0 400 400">' + x + '</svg>'; }; LEN = 151 * SPAN * Math.PI / 180;
+    for (k = 0; k < 90; k++) if (k > 1 && k < 89) grip += 'M' + spot(119.5, k * 4) + 'L' + spot(125.5, k * 4);
+    el.innerHTML = '<i class="hd-back"></i><i class="hd-disc"></i>' + svg('hd-base', marks('hd-t') + '<path class="hd-track" d="' + arc + '"/>') +
+      svg('hd-live', '<defs><linearGradient id="hdG" x1="0" y1="1" x2="1" y2="0"><stop class="hd-g1" offset="0"/><stop class="hd-g2" offset=".55"/><stop class="hd-g3" offset="1"/></linearGradient></defs>' + marks('hd-u') + '<path class="hd-glow" d="' + arc + '"/><path class="hd-arc" d="' + arc + '"/>') +
+      '<div class="hd-cap"><i></i></div><div class="hd-knob"></div>' + svg('hd-turn', '<path class="hd-grip" d="' + grip + '"/><path class="hd-mark" d="M200 76.5V88"/>') +
+      '<div class="hd-face"><i class="hd-art"></i><svg class="hd-spk" viewBox="0 0 34 24"><path class="on" d="M3 9v6h4l6 5V4L7 9z"/><path class="w" d="M17 9.2a4 4 0 0 1 0 5.6"/><path class="w" d="M20.4 6.4a8 8 0 0 1 0 11.2"/><path class="w" d="M23.8 3.6a12 12 0 0 1 0 16.8"/></svg><b></b><small></small></div>' +
+      '<div class="hd-say"><svg viewBox="0 0 20 12"><path d="M7 1L2 6l5 5"/><path d="M15 1l-5 5 5 5"/></svg><span></span><svg viewBox="0 0 20 12"><path d="M5 1l5 5-5 5"/><path d="M13 1l5 5-5 5"/></svg></div>';
+    var q = function (c) { return el.querySelector(c); };
+    P = { arc: [q('.hd-arc'), q('.hd-glow')], cap: q('.hd-cap'), turn: q('.hd-turn'), num: q('b'), say: q('.hd-say'), word: q('.hd-say span'), song: q('small'), art: q('.hd-art'), waves: [].slice.call(el.querySelectorAll('.hd-spk .w')) };
+    ticks = [].slice.call(el.querySelectorAll('.hd-u')); lit = -1;
   }
   function gauge(v, turn) {
-    var el = $('handDial'), n = Math.round(v), k; if (!el.firstChild) return;
-    [].forEach.call(el.querySelectorAll('.hd-arc, .hd-glow'), function (p) { p.style.strokeDasharray = (LEN * v / 100).toFixed(1) + ' 2000'; p.style.opacity = v > 0.3 ? '' : 0; });
-    el.querySelector('.hd-cap').style.transform = 'rotate(' + (A0 + SPAN * v / 100).toFixed(2) + 'deg)'; el.querySelector('.hd-turn').style.transform = 'rotate(' + turn.toFixed(2) + 'deg)';
-    var on = v > 0.3 ? Math.floor(v / 2 + 0.01) : -1; if (on !== lit) { lit = on; for (k = 0; k < ticks.length; k++) ticks[k].classList.toggle('on', k <= on); }
-    var b = el.querySelector('b'), s = n ? n + '<i>%</i>' : 'Off'; if (b._s !== s) b.innerHTML = b._s = s;
+    var n = Math.round(v), k; if (!P) return;
+    P.arc.forEach(function (p) { p.style.strokeDasharray = (LEN * v / 100).toFixed(1) + ' 2000'; p.style.opacity = v > 0.3 ? '' : 0; });
+    P.cap.style.transform = 'rotate(' + (A0 + SPAN * v / 100).toFixed(2) + 'deg)'; P.turn.style.transform = 'rotate(' + turn.toFixed(2) + 'deg)';
+    var on = v > 0.3 ? Math.floor(v / 2 + 0.01) : -1; if (on !== lit) { lit = on; for (k = 0; k < ticks.length; k++) ticks[k].classList.toggle('on', k <= on); P.waves.forEach(function (w, i) { w.classList.toggle('on', n > [0, 33, 66][i]); }); }
+    var s = n ? n + '<i>%</i>' : 'Off'; if (P.num._s !== s) P.num.innerHTML = P.num._s = s;
+  }
+  function song() { // what plays, small, under the number
+    var o = window.HubPlaying && HubPlaying.song ? HubPlaying.song() : null, t = o && o.title !== 'Music on this tablet' ? o.title : '', a = (o && o.art) || '';
+    if (P.song.textContent !== t) P.song.textContent = t; if (P.art._a !== a) { P.art._a = a; P.art.style.backgroundImage = a ? 'url("' + encodeURI(a) + '")' : ''; P.art.className = 'hd-art' + (a ? ' in' : ''); }
   }
   // The number, its arc and the bar at the top move as one, evenly, however many looks a second there are. The knob goes along with the hand.
   var goal = null, shown = null, frame = 0, aimed = 0, lean = 0, tick = 0;
@@ -135,9 +143,10 @@
     frame = shown === goal && lean === aimed ? 0 : requestAnimationFrame(step);
   }
   function show(v, turn) {
-    var el = $('handDial'), now = Date.now(); if (!el.firstChild) build(el); if (!shownAt) { shown = null; lean = 0; movedAt = 0; } shownAt = now;
-    aimed = Math.max(-100, Math.min(100, turn)); el.className = 'hand-dial'; glide(v);
-    var say = !movedAt ? 'Turn your hand' : now - movedAt > 700 ? 'Music' : going > 0 ? (v === 100 ? 'Loudest' : 'Louder') : 'Softer', s = el.lastChild; if (s.textContent !== say) s.textContent = say;
+    var el = $('handDial'), now = Date.now(); if (!el.firstChild) build(el); if (!shownAt) { shown = null; lean = 0; movedAt = 0; song(); } shownAt = now;
+    aimed = Math.max(-100, Math.min(100, turn)); if (el.className !== 'hand-dial') el.className = 'hand-dial'; glide(v);
+    var idle = !movedAt || now - movedAt > 700, say = !movedAt ? 'Turn your hand' : idle ? 'Music' : going > 0 ? (v === 100 ? 'Loudest' : 'Louder') : 'Softer', way = 'hd-say' + (!movedAt ? ' both' : idle ? '' : going > 0 ? ' up' : ' down');
+    if (P.word.textContent !== say) P.word.textContent = say; if (P.say.className !== way) P.say.className = way;
   }
   function hide() { if (shownAt && Date.now() - shownAt > 700) { shownAt = 0; var el = $('handDial'); el.className = 'hand-dial bye'; clearTimeout(hide.o); hide.o = setTimeout(function () { if (!shownAt) el.className = 'hand-dial hidden'; }, 220); } else if (shownAt) { clearTimeout(hide.t); hide.t = setTimeout(hide, 720); } }
 

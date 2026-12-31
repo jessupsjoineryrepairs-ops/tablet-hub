@@ -238,5 +238,5 @@
   if (root.MutationObserver && U.$('time')) new MutationObserver(function () { if (cur) place(); }).observe(U.$('time'), { childList: true, characterData: true, subtree: true }); // (10:00 is wider than 9:59)
   root.HubPlaying = { stepTo: stepTo, draw: draw, touch: function (x, y) { // the screen is dimmed, and somebody touches a button that shows through
     var b = cur && window.innerWidth > 900 && [].filter.call(el.querySelectorAll('.pl-row [data-pl], .pl-more'), function (n) { var r = n.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; })[0]; if (b) press(b);
-  }, level: function (n) { if (cur && cur.vol && cur.vol.tablet) { cur.vol.level = n; slide(n); } }, tablet: tablet, levels: levels, everything: everything, share: share, boost: boost }; draw();
+  }, song: function () { return list().filter(function (o) { return o.vol && o.vol.tablet; })[0] || null; }, level: function (n) { if (cur && cur.vol && cur.vol.tablet) { cur.vol.level = n; slide(n); } }, tablet: tablet, levels: levels, everything: everything, share: share, boost: boost }; draw();
 })(typeof window !== 'undefined' ? window : this);

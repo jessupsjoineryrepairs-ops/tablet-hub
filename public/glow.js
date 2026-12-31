@@ -197,8 +197,8 @@
   }
 
   // A canvas as sharp as the screen, but never bigger than it's worth.
-  function size(c, most) {
-    var k = Math.min(window.devicePixelRatio || 1, most), w = Math.max(2, Math.round(c.clientWidth * k)), h = Math.max(2, Math.round(c.clientHeight * k));
+  function size(c, most, wide, high) { // wide, high: how big it is on the page, when that is known already
+    var k = Math.min(window.devicePixelRatio || 1, most), w = Math.max(2, Math.round((wide || c.clientWidth) * k)), h = Math.max(2, Math.round((high || c.clientHeight) * k));
     if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   }
   window.HubGlow = { SPOTS: SPOTS, player: player, quick: quick, filmed: filmed, running: running, board: board, wall: wall, hit: hit, strip: strip, lamp: lamp, part: part, size: size };

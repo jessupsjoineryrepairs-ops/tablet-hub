@@ -355,7 +355,7 @@
   // Calculator
   function calcHtml() {
     var keys = ['C', '±', '%', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '0', '.', '⌫', '='];
-    return '<div class="calc"><div class="calc-out" id="calcOut">0</div><div class="calc-keys">' + keys.map(function (k) { return '<button data-k="' + k + '" class="' + (/[÷×−+=]/.test(k) ? 'op' : /[C±%]/.test(k) ? 'fn' : '') + '">' + k + '</button>'; }).join('') + '</div></div>';
+    return '<div class="calc"><div class="calc-out" id="calcOut">0</div><div class="calc-keys">' + keys.map(function (k) { return '<button data-k="' + k + '" class="' + (/[÷×−+=]/.test(k) ? 'op' : /[C±%]/.test(k) ? 'fn' : '') + (k === '⌫' ? '" aria-label="Take the last one back"><svg viewBox="0 0 24 24"><path d="M20 12H5"/><path d="M11 6l-6 6 6 6"/></svg>' : '">' + k) + '</button>'; }).join('') + '</div></div>';
   }
   function calcInit(body) {
     var cur = '0', acc = null, op = null, fresh = false;
@@ -454,8 +454,8 @@
   // Big clock
   function clockHtml() { return '<div class="big-clock"><div id="bcTime"></div><div id="bcDate"></div></div>'; }
   function clockInit(body) {
-    var tt = body.querySelector('#bcTime'), dd = body.querySelector('#bcDate');
-    function tick() { var d = new Date(); tt.textContent = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); dd.textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }); }
+    var tt = body.querySelector('#bcTime'), dd = body.querySelector('#bcDate'), now = null;
+    function tick() { var d = new Date(); var t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); if (t !== now) { now = t; tt.innerHTML = esc(t).replace(/\s*([ap]\.?m\.?)$/i, '<small>$1</small>'); } dd.textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }); }
     tick(); var iv = setInterval(tick, 1000); cleanup = function () { clearInterval(iv); };
   }
 

@@ -23,7 +23,7 @@
         '<div class="ls-foot">' + (done.length ? '<button class="btn" data-ls-clear>Clear ticked (' + done.length + ')</button>' : '<span></span>') + '<button class="btn danger" data-ls-del="' + esc(l.id) + '">Delete list</button></div>';
     } else {
       h = '<div class="page-head"><h2>Lists</h2></div>' +
-        '<div class="shop-add"><input id="listInput" data-for="" maxlength="40" placeholder="Name a new list… (e.g. Camping)" autocomplete="off" enterkeyhint="done"><button class="btn primary big" data-ls-new>Create</button></div>' +
+        '<div class="shop-add"><input id="listInput" data-for="" maxlength="40" placeholder="Name a new list" autocomplete="off" enterkeyhint="done"><button class="btn primary big" data-ls-new>Create</button></div>' +
         (lists().length ? '<div class="ls-grid">' + lists().map(function (x) {
           var t = left(x);
           return '<div class="card ls-card"><button class="ls-open" data-ls-open="' + esc(x.id) + '"><b>' + esc(x.name) + '</b><small>' + (t.length ? t.length + ' to go' : x.items.length ? 'All done' : 'Empty') + '</small><span>' + esc(t.slice(0, 4).map(function (y) { return y.text; }).join(', ')) + '</span></button>' +

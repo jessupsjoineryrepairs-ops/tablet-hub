@@ -46,7 +46,7 @@
   // While something scrolls nothing is redrawn: moving the page is all the screen has to do then ("make sure it's the best scrolling it can be", 30 December 2026). Only what is about
   // to come into sight gets its picture, a little at a time, and once the page stands still they all move on.
   document.addEventListener('scroll', function () { loop.moved = performance.now(); }, { capture: true, passive: true });
-  function run() { if (!loop.on) { loop.on = true; loop.last = 0; loop.lag = 16; loop.since = 0; loop.step = Math.max(0, loop.step - 1); requestAnimationFrame(beat); } } // (each time it opens, one step up is tried again)
+  function run() { if (!loop.on) { loop.on = true; loop.first = performance.now(); loop.last = 0; loop.lag = 16; loop.since = 0; loop.step = Math.max(0, loop.step - 1); requestAnimationFrame(beat); } } // (each time it opens, one step up is tried again)
   function clock() { return (Date.now() + (state.skew || 0)) / 1000; } // the hub's
   function beat(now) {
     var M = S.maker, me = M || S.guest || L; if (!me || !me.draw) { loop.on = false; return; }
@@ -64,11 +64,14 @@
     if (loop.last) loop.lag += (Math.min(120, now - loop.last) - loop.lag) * 0.05; loop.last = now;
     if (loop.lag > 25 && loop.step < STEPS.length - 1 && now - loop.since > 1500) { loop.step++; loop.since = now; loop.lag = 16; } else if (!loop.since) loop.since = now;
     var how = STEPS[loop.step]; if (now - loop.big > (me.away ? 250 : how.big)) { loop.big = now; me.draw(); }
-    for (i = 0; i < n && spent() < 12; i++) if ((c = l[i]).near && c.play && !c.drawn) { paintCard(me, c, t); c.at = now; some++; } // (nearly) in sight: first
+    for (i = 0; i < n && spent() < (now - loop.first < 400 ? 6 : 12); i++) if ((c = l[i]).near && c.play && !c.drawn) { paintCard(me, c, t); c.at = now; some++; } // (nearly) in sight: first
     for (i = 0; i < n && (!some || spent() < 8); i++) { c = l[loop.turn = (loop.turn + 1) % n]; if (c.see && c.play && !c.play.still && now - c.at > how.few) { paintCard(me, c, t); c.at = now; some++; } }
   }
   function paintCard(me, c, t) {
-    var now = window.innerWidth + 'x' + window.innerHeight; if (c.fits !== now || c.el.width < 9) { G.size(c.el, 1.5); if (c.el.width > 8) c.fits = now; } c.drawn = true; // (measuring it makes the browser lay out the whole page: once will do)
+    var now = window.innerWidth + 'x' + window.innerHeight; if (c.fits !== now || c.el.width < 9) {
+      // Measuring one makes the browser lay out the whole page, and giving it its size undoes that again. So all that are about to be seen are measured in one go, before the first gets its size.
+      if (c.told !== now) me.cards.forEach(function (x) { if (x === c || (x.near && x.told !== now)) { x.wide = x.el.clientWidth; x.high = x.el.clientHeight; x.told = x.wide > 8 ? now : null; } });
+      G.size(c.el, 1.5, c.wide, c.high); if (c.el.width > 8) c.fits = now; } c.drawn = true;
     var cols = c.play.at(t); if (c.own) me = c; if (me.board) G.wall(c.el, me.board, cols, { room: 0.96 }); else if (me.lamp) G.lamp(c.el, cols[0]); else G.strip(c.el, cols);
   }
   // Watches which small pictures are in sight, and which are near it (those are made ready). The others are hidden: each moving picture is a layer of its own for the browser, and with 130 of those scrolling stuttered. meet: called when one comes near.
@@ -79,7 +82,8 @@
     me.cards.forEach(function (c) { c.el.labCard = c; seen.observe(c.el); near.observe(c.el); });
   }
   function scroller(el) { while ((el = el.parentElement)) if (/auto|scroll/.test(getComputedStyle(el).overflowY)) return el; return null; }
-  function drawBig(c, me, cols, o) { if (!c) return; G.size(c, STEPS[loop.step].sharp); if (me.board) G.wall(c, me.board, cols, Object.assign({ big: true, room: 0.9 }, o)); else if (me.lamp) G.lamp(c, cols[0], o.v); else G.strip(c, cols, o.v, { big: true, tap: o.tap }); }
+  function drawBig(c, me, cols, o) { if (!c) return; var t = performance.now(), k = STEPS[loop.step].sharp; if (c.sharp !== k || t - (c.sized || -999) > 400) { G.size(c, k); c.sharp = k; c.sized = t; } // (measuring it for every picture made the browser lay out the page sixty times a second)
+    if (me.board) G.wall(c, me.board, cols, Object.assign({ big: true, room: 0.9 }, o)); else if (me.lamp) G.lamp(c, cols[0], o.v); else G.strip(c, cols, o.v, { big: true, tap: o.tap }); }
 
   // ================= The Lab =================
   // The lights to choose from: each Nanoleaf, all Tapo strips together, and the other lights that can have a colour.
