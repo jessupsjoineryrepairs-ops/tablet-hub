@@ -137,7 +137,7 @@
     var n = document.querySelector('.top-actions'), q = n && n.getBoundingClientRect();
     el.style.width = slim ? '' : Math.round((q && q.width ? q.left : window.innerWidth - 10) - 16 - 26) + 'px';
     // "Can it be a bit see-through on the left so I can still see the time?" (31 December 2026): where it lies over the big clock it is, and its words begin beside the clock.
-    var t = U.$('time'), r = document.createRange(), z = null, was = el.style.getPropertyValue('--time'), to = ''; if (t && !slim) { r.selectNodeContents(t); z = r.getBoundingClientRect(); }
+    var t = U.$('time'), r = document.createRange(), z = null, was = el.style.getPropertyValue('--time'), to = ''; if (t && !slim) { r.selectNodeContents(t); if (t.querySelector('small')) r.setEndBefore(t.querySelector('small')); z = r.getBoundingClientRect(); } // (only the time: the bar may lie over AM or PM)
     if (z && z.width && z.left < 200 && z.right < window.innerWidth * 0.4 && z.top < 61) to = Math.round(z.right - 26 + 16) + 'px';
     el.classList.toggle('peek', !!to); if (to !== was) { el.style.setProperty('--time', to); if (drawn) far(); }
   }
