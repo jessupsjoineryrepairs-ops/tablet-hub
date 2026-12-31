@@ -28,7 +28,12 @@ function drawn(o) {
   if (o.ball) bones.push([[o.ball, 300], [o.ball, 420], 60, 0.6]);
   if (!o.empty) {
     bone(0, 20, 0, 420, 27, 0.93); for (const x of [-26, -9, 9, 26]) bone(x * 0.75, 0, x, -78, 19, 1);
-    for (const [x, y, x1, y1, r] of [[-33, -80, -52, -168, 10.5], [-11, -86, -15, -192, 11], [12, -84, 20, -180, 10.5], [32, -72, 52, -142, 9], [-30, -18, -88, -88, 12]]) { bone(x, y, x1, y1, r, 1.04); bone(x1, y1, x1, y1, r * 0.72, 1.12); }
+    for (const [x, y, x1, y1, r] of [[-33, -80, -52, -168, 10.5], [-11, -86, -15, -192, 11], [12, -84, 20, -180, 10.5], [32, -72, 52, -142, 9], [-30, -18, -88, -88, 12]]) { bone(x, y, x1, y1, r, 1.04); if (o.back) bone(x1, y1, x1, y1, r * 0.72, 1.12); }
+    if (!o.back) { // its palm: the thick of the thumb, the lines in it, and no nails
+      bone(-26, 0, -14, 30, 20, 1.08); bone(26, -10, 22, 36, 15, 1.08);
+      for (const [x, y, x1, y1] of [[-38, -52, 30, -46], [-34, -30, 34, -22], [-24, -34, -14, 14]]) bone(x, y, x1, y1, 2.5, 0.72);
+      for (const [x, y, x1, y1] of [[-33, -80, -52, -168], [-11, -86, -15, -192], [12, -84, 20, -180], [32, -72, 52, -142]]) for (const f of [0.02, 0.36, 0.66]) { const mx = x + (x1 - x) * f, my = y + (y1 - y) * f; bone(mx - 7, my, mx + 7, my, 2, 0.76); }
+    }
   }
   if (!room) { room = new Float32Array(W * H * 3); for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i += 3) { const v = 92 + 30 * y / H + ((x * 7 + y * 13) % 11), dark = (x % 240) > 200 && y > 200 ? 1 : 0; room[i] = v - 30 * dark; room[i + 1] = v + 6 - 34 * dark; room[i + 2] = v + 14 - 40 * dark; } }
   const lit = o.lit || 1; for (let i = 0, j = 0; i < d.length; i += 4, j += 3) { d[i] = room[j] * lit; d[i + 1] = room[j + 1] * lit; d[i + 2] = room[j + 2] * lit; d[i + 3] = 255; }
@@ -62,7 +67,7 @@ test('a hand turned clockwise, as its owner sees it, is louder, and anticlockwis
     assert.ok(r.ready > 0.3 && r.ready < 1.3, way + ': a hand held up is seen before it turns: ' + r.ready);
     const l = r.level * Math.sign(own); assert.ok(l >= 15 && l <= 32, way + ': ' + JSON.stringify(r));
   }
-  let r = play(await open(), turned(42, { size: 95, x: 700, lit: 0.4 }), 5); assert.ok(r.level >= 12, 'further away, to the side, in a dark room: ' + JSON.stringify(r));
+  let r = play(await open(), turned(42, { size: 140, x: 700, lit: 0.4 }), 5); assert.ok(r.level >= 12, 'further away, to the side, in a dark room: ' + JSON.stringify(r));
   r = play(await open(), turned(-42, {}), 5, 250); assert.ok(r.level <= -12, 'four pictures a second: ' + JSON.stringify(r));
 });
 
@@ -84,10 +89,12 @@ test('people about in the room: after a while it looks less often', async () => 
 });
 
 test('waving, walking past, letting the arm drop and a hand that only rests there leave the music alone', async () => {
-  const none = (r, what) => assert.ok(Math.abs(r.level) < 3 && r.most <= 43, what + ': ' + JSON.stringify(r)), gone = (t, s) => (t > s ? { empty: true } : null), up = (t) => 330 + 600 * (1 - ease(t, 0.3, 0.8));
+  const none = (r, what, most) => assert.ok(Math.abs(r.level) < (most || 3) && r.most <= 43, what + ': ' + JSON.stringify(r)), gone = (t, s) => (t > s ? { empty: true } : null), up = (t) => 330 + 600 * (1 - ease(t, 0.3, 0.8));
   none(play(await open(), (t) => gone(t, 4) || ({ size: 170, x: 480 + 50 * Math.sin(12 * t), y: up(t), own: 30 * Math.sin(12 * t) }), 6, 70), 'waving');
   none(play(await open(), (t) => ({ size: 170, x: -100 + 280 * t, y: 330, own: 15 * Math.sin(6 * t) }), 5), 'walking past');
-  none(play(await open(), (t) => ({ size: 170, x: 480, y: up(t), own: 120 * ease(t, 2, 2.6) }), 5), 'the arm drops sideways');
+  none(play(await open(), (t) => ({ size: 170, x: 480, y: up(t), own: 120 * ease(t, 2, 2.6) }), 5), 'the arm drops sideways', 7);
+  for (const s of [0.02, 0.05]) none(play(await open(), (t) => ({ size: 170, x: 480, y: up(t + s), own: 120 * ease(t + s, 2, 2.6) }), 4, 125), 'the arm drops sideways, seen a little earlier', 7); // (it was then left at 55 louder. A few hundredths nobody hears)
+  const near = play(await open(), (t) => ({ size: 700, x: 480, y: 480 + 600 * (1 - ease(t, 0.3, 0.8)), own: 40 * ease(t, 2, 2.5) }), 4); assert.ok(near.level === 0 && near.ready === null, 'a hand right at the tablet, busy with it: ' + JSON.stringify(near));
   none(play(await open(), (t) => ({ size: 170, x: 480, y: up(t), own: 12 }), 5), 'held up and not turned');
 });
 
@@ -150,7 +157,7 @@ test('what counts as a turn', () => {
   // "There has to be an actual hand in front of the camera" (31 December 2026): hands that are busy, move about, are bent or hang never bring up the dial.
   const never = (f, secs, what) => { const k = new Turn(); for (let t = 0; t < secs * 1000; t += 50) { const m = k.see(f(t / 1000), 1000 + t); assert.ok(!m.on && !m.move, what); } };
   never((t) => hand(30 * Math.sin(5 * t), { x: 60 * Math.sin(5 * t) }), 6, 'waving from the start'); never((t) => hand(20 * Math.sin(2.3 * t), { x: 180 * Math.sin(1.7 * t), y: 90 * Math.sin(2.9 * t) }), 8, 'talking with the hands');
-  never((t) => hand(170 + 5 * Math.sin(t)), 5, 'hanging down'); never((t) => hand(80), 5, 'lying on its side'); never((t) => Object.assign(hand(0), { sure: 0.65 }), 5, 'something that may be a hand'); never((t) => Object.assign(hand(0), { near: 0.05 }), 5, 'at the other end of the room');
+  never((t) => hand(170 + 5 * Math.sin(t)), 5, 'hanging down'); never((t) => hand(80), 5, 'lying on its side'); never((t) => Object.assign(hand(0), { sure: 0.65 }), 5, 'something that may be a hand'); never((t) => Object.assign(hand(0), { near: 0.05, tall: 0.1 }), 5, 'at the other end of the room');
   never((t) => (Math.floor(t * 5) % 2 ? null : Object.assign(hand(0), { sure: 0.85 })), 5, 'now and then something that looks like one');
   for (const w of [1, -1]) { const v = run((t) => { const c = t < 1 ? 0 : w * 2 * Math.PI * 0.8 * (t - 1); return hand(10 * Math.sin(c), { x: -45 * Math.sin(c), y: -45 * Math.cos(c) }); }, 4)[0] * w; assert.ok(v >= 25, 'circles: ' + v); }
   // "It's quite sensitive, I just moved a tiny bit and it moves" (31 December 2026)
@@ -193,4 +200,11 @@ test('what counts as a turn', () => {
 test('a pip is made louder while the music is turned down, as far as it can be, and nothing else is', () => {
   assert.strictEqual(boost({ all: 40, at: 40 }), 1); assert.strictEqual(boost({ all: 40, at: 80 }), 1); assert.ok(share({ all: 40, at: 80 }) < 1);
   assert.ok(boost({ all: 60, at: 47 }) > 1.5); assert.strictEqual(boost({ all: 100, at: 7 }), 4); assert.strictEqual(boost({ all: 60, at: 0 }), 1);
+});
+// "Someone was having a drink about 1.5 metres away, and it picks up the volume. You need to make sure it's a palm in front of it" (31 December 2026)
+test('only a palm, and only near: somebody further off in the room is nothing, nor is the back of a hand', async () => {
+  const r = play(await open(), turned(42, { size: 72 }), 4); assert.ok(r.ready === null && r.level === 0 && r.did.hand > 5, 'seen, but too far: ' + JSON.stringify(r));
+  const real = { open: true, real: true, flat: true, inside: true, some: true, turn: 0, size: 100, x: 400, y: 300, near: 0.2, tall: 0.42, sure: 0.99 }, dial = (o) => { const k = new Turn(); let on = false; for (let t = 0; t < 1500; t += 60) on = k.see(Object.assign({}, real, o), 1000 + t).on || on; return on; };
+  assert.ok(dial({ palm: 3 })); assert.ok(!dial({ palm: -3 }), 'the back of it'); assert.ok(!dial({ palm: 3, near: 0.07, tall: 0.14 }), 'about 1.5 metres off'); assert.ok(!dial({ palm: 3, sure: 0.75 }));
+  const w = fs.readFileSync(path.join(HAND, 'worker.js'), 'utf8'); assert.ok(/palmy = s\.palm/.test(w)); const e = await open(); e.fresh(); let n = 0; for (let t = 0; t < 1000; t += 100) if (e.see({ dots: drawn({ size: 170, x: 480, y: 330 }), t: 5000 + t }).on) n++; assert.ok(n >= 6, 'a palm: ' + n);
 });

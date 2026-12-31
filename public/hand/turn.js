@@ -25,7 +25,7 @@
     [[8, 6], [12, 10], [16, 14], [20, 18]].forEach(function (f) { if (far(p[f[0]], p[0]) > 1.12 * far(p[f[1]], p[0])) out++; });
     // The knuckles have to be in the picture; held close to the tablet, or lower than its camera, the fingertips or the wrist may reach out of it.
     var inside = p.every(function (q, i) { var m = i % 4 === 1 && i > 4 ? 0.02 : i ? 0.25 : 0.35; return q[0] > -m * w && q[1] > -m * h && q[0] < (1 + m) * w && q[1] < (1 + m) * h; });
-    return { turn: -Math.atan2(x, -y) * 180 / Math.PI, size: size, x: (k[0] + p[0][0]) / 2, y: (k[1] + p[0][1]) / 2, near: size / h,
+    return { turn: -Math.atan2(x, -y) * 180 / Math.PI, size: size, x: (k[0] + p[0][0]) / 2, y: (k[1] + p[0][1]) / 2, near: size / h, tall: far(p[12], p[0]) / h,
       real: real(p, size), open: out === 4, some: out >= 3, flat: far(p[5], p[17]) > 0.42 * size, edge: far(p[5], p[17]) < 0.22 * size, inside: inside };
   }
   // Is it really an open hand that is held up, and not something that looks like one, or a hand that is busy? Four straight fingers in a row, together or spread wide ("like a spaced out hand"), going about the way the hand goes, and near enough.
@@ -33,11 +33,15 @@
     var ux = 0, uy = 0, side = [], ok = 0; [5, 9, 13, 17].forEach(function (i) { ux += (p[i][0] - p[0][0]) / 4; uy += (p[i][1] - p[0][1]) / 4; }); var u = Math.sqrt(ux * ux + uy * uy) || 1; ux /= u; uy /= u;
     [5, 9, 13, 17].forEach(function (i) {
       var way = far(p[i], p[i + 3]), all = far(p[i], p[i + 1]) + far(p[i + 1], p[i + 2]) + far(p[i + 2], p[i + 3]), along = (p[i + 3][0] - p[i][0]) * ux + (p[i + 3][1] - p[i][1]) * uy;
-      side.push(p[i][1] * ux - p[i][0] * uy); if (way > 0.82 * all && way > 0.3 * size && way < 2.4 * size && along > (i === 9 || i === 13 ? 0.68 : 0.5) * way) ok++;
+      side.push(p[i][1] * ux - p[i][0] * uy); if (way > 0.86 * all && way > 0.4 * size && way < 2.4 * size && along > (i === 9 || i === 13 ? 0.68 : 0.5) * way) ok++;
     });
     var a = side[1] - side[0], b = side[2] - side[1], c = side[3] - side[2]; return ok === 4 && a * b > 0 && b * c > 0;
   }
-  function fit(s) { return s.open && s.real && s.flat && s.inside && s.near > 0.055 && s.near < 0.8 && !(s.sure < 0.72); }
+  // (Nearer than a hand's length is a hand that is doing something at the tablet. "I just got a false alert on the volume, I was just fiddling", 31 December 2026: it was 0.8, and less sure.)
+  // Further than about a metre is somebody in the room. "Someone was having a drink about 1.5 metres away and it picks up the volume. You need to make sure it's a palm in front of it", the same day: so it is
+  // near, and it shows its palm: the back of a hand, as round a glass, is nothing. (palm: more than 0 is the palm; the second network can tell, see worker.js)
+  var CLOSE = 0.5, FARTHEST = 0.2, SURE = 0.8;
+  function fit(s) { return s.open && s.real && s.flat && s.inside && s.tall > FARTHEST && s.near < CLOSE && !(s.sure < SURE) && !(s.palm <= 0); }
   // see(hand or null, ms) -> { on: the dial shows, turn: how far, move: louder or softer by so many hundredths, now; begin: 2 where the hand begins to turn,
   // back: 2 to put the music back to how it was then; mark: the hand is (nearly) at rest, so what the music is at now is what was meant; back: 1 to put it back to that }
   function Turn() { this.fresh(); }
@@ -90,7 +94,7 @@
       side -= r * a0; drift = Math.sqrt(side * side + along * along) / dt; round = this.circles(dx, dy, dt);
     }
     if (drift > 1.3 || spin > 50) this.calm = 0; else if (!this.calm) this.calm = dt < 0.24 ? l.t : t; // at rest since the picture before
-    this.stray = drift > DRIFT ? this.stray + dt : 0; this.falls = Math.abs(s.turn) > 70 && by * s.turn > 0 && spin > 50; // (an arm that is put down sideways goes out of sight like that)
+    this.stray = drift > DRIFT ? this.stray + dt : 0; this.falls = Math.abs(s.turn) > 100 || (Math.abs(s.turn) > 70 && by * s.turn > 0 && spin > 50); // (an arm that is put down sideways goes out of sight like that. Nobody turns a knob further than 100)
     if (!this.on) { // "There has to be an actual hand in front of the camera" (31 December 2026): only a hand that is held up open, upright and still for a moment. Anything else is nothing.
       if (drift > 1.6 || Math.abs(off(s.turn, this.angle)) > 14) this.tired = false; // moved: it may mean something again
       var f = this.first;
@@ -127,10 +131,10 @@
     if (Math.abs(more) > 0.05) {
       if (went * this.rate < 0 && more * went < 0) rest(); more = turn(more); this.given += more; // (where it turns round is where it was meant to go)
     }
-    if (Math.abs(this.rate) < 30) rest();
+    if (Math.abs(this.rate) < 30 && Math.abs(by) / dt < 45) rest(); // (not where it just begins to go)
     if (a >= ROUND && still >= GO) turn(way * Math.min(0.25, dt) * Math.min(28, 12 + (still - GO) / 100)); // held very far round it goes on, evenly, and quicker after a while
     return out(true, d);
   };
-  var out = { Turn: Turn, look: look };
+  var out = { Turn: Turn, look: look, CLOSE: CLOSE, FARTHEST: FARTHEST };
   if (typeof module !== 'undefined' && module.exports) module.exports = out; else root.HandTurn = out;
 })(typeof self !== 'undefined' ? self : this);

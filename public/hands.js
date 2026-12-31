@@ -6,6 +6,13 @@
   var U = window.HubUI; if (!U) return;
   var $ = U.$, KEY = 'hubHand';
   var worker = null, ready = false, cam = null, asking = 0, busy = false, timer = 0, musicAt = 0, wait = 0, bad = 0, cover = false, problem = '', aim = null, was = 0, first = 0, shownAt = 0, seenAt = 0, movedAt = 0, going = 0, slow = [], sees = '';
+  // A hand that touches the screen is busy with the screen: while it does, and for a moment after, no hand turns the music. ("I just got a false alert on the volume, I was just fiddling with the cameras", 31 December 2026)
+  var TOUCHED = 1300, touchAt = 0, anew = false, beganAt = 0;
+  function touching() { return Date.now() - touchAt < TOUCHED; }
+  ['touchstart', 'touchmove', 'touchend', 'pointerdown'].forEach(function (ev) { document.addEventListener(ev, function () {
+    touchAt = Date.now(); if (anew) return; anew = true; if (!shownAt) return;
+    if (aim !== null && touchAt - beganAt < 1500) { U.musicVolume(Math.round(first)); glide(first); } aim = null; shownAt = 1; hide(); // (it was on its way to the screen: what it did to the music is put back)
+  }, { passive: true, capture: true }); });
   function isOn() { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } }
   function trying() { var el = $('handSay'); return !!el && el.offsetParent !== null; } // its settings are open: it can be tried there without music
   function can() { return U.onTablet() && window.HubMedia && HubMedia.hears() && U.musicVolume() != null; }
@@ -47,11 +54,11 @@
   function shoot(ms) {
     clearTimeout(timer); timer = setTimeout(function () {
       var c = cam; if (!c) return;
-      if (busy || !ready || !c.video.videoWidth) return shoot(50);
+      if (busy || !ready || !c.video.videoWidth || touching()) return shoot(50);
       if (!c.news) { c.due = true; timer = setTimeout(function () { c.news = true; shoot(); }, 120); return; } // (a browser that doesn't say when one comes)
       busy = true; c.due = false;
       if (c.video.requestVideoFrameCallback) { c.news = false; c.video.requestVideoFrameCallback(function () { c.news = true; if (c.due && cam === c) { c.due = false; shoot(); } }); }
-      createImageBitmap(c.video).then(function (b) { if (cam !== c) { b.close(); busy = false; return; } worker.postMessage({ pic: b, t: Date.now() }, [b]); }).catch(function () { busy = false; shoot(1000); });
+      createImageBitmap(c.video).then(function (b) { if (cam !== c) { b.close(); busy = false; return; } worker.postMessage({ pic: b, t: Date.now(), anew: anew }, [b]); if (!touching()) anew = false; }).catch(function () { busy = false; shoot(1000); });
     }, ms || 0);
   }
   function heard(r) {
@@ -59,8 +66,9 @@
     busy = false;
     if (r.error) { stop(); worker.terminate(); worker = null; ready = false; return fail('This tablet can\'t follow a hand: ' + r.error); }
     if (!cam) return;
+    if (touching()) return shoot(50); // (looked at just before the finger came down)
     if (r.did !== 'still') { slow.push(r.ms); if (slow.length > 20) slow.shift(); }
-    var now = r.did !== 'hand' ? (r.on ? sees : '') : r.on ? '✓ I see your hand. Turn it.' : r.why === 'open' ? 'I see your hand. Open it, fingers up.' : r.why === 'close' ? 'I see your hand, but it is too close. Move it back a little.' : r.why === 'up' ? 'I see your hand. Hold it upright first.' : r.why === 'far' ? 'I see your hand, but it is too far away. Come a little closer.' : 'I see your hand. Hold it still for a moment.';
+    var now = r.did !== 'hand' ? (r.on ? sees : '') : r.on ? '✓ I see your hand. Turn it.' : r.why === 'open' ? 'I see your hand. Open it, fingers up.' : r.why === 'palm' ? 'I see your hand. Show the tablet your palm.' : r.why === 'close' ? 'I see your hand, but it is too close. Move it back a little.' : r.why === 'up' ? 'I see your hand. Hold it upright first.' : r.why === 'far' ? 'I see your hand, but it is too far away. Come a little closer.' : 'I see your hand. Hold it still for a moment.';
     if (now !== sees) { sees = now; say(); } // (its settings: why nothing happens)
     turned(r); shoot(r.wait);
   }
@@ -72,7 +80,7 @@
     if (r.back && aim !== null) to = r.back === 2 ? first : was;
     if (r.move) {
       now = U.musicVolume(); if (to === null || (!r.back && Math.abs(to - now) > 1 && Date.now() - movedAt > 700)) to = now; // (moved some other way meanwhile)
-      if (r.begin === 2) first = to;
+      if (r.begin === 2) { first = to; beganAt = Date.now(); }
       to = Math.max(0, Math.min(100, to + r.move)); movedAt = Date.now(); if (Math.abs(r.move) > 0.4) going = r.move > 0 ? 1 : -1;
     }
     if (to !== aim) { var old = aim; aim = to; if (old === null || Math.round(old) !== Math.round(to)) U.musicVolume(Math.round(to)); }
@@ -131,7 +139,7 @@
     settings: function () {
       var h = '<h3>Turn the music with your hand</h3>';
       if (!can()) return h + '<div class="sub">The Home app needs updating first: Settings → More → Update the Home app.</div>';
-      return h + '<div class="sub">Hold an open hand up in front of the tablet, a foot or two away, fingers spread and pointing up and a little higher than the middle of the screen. The gauge shows as it comes up. Turn it <b>clockwise</b> for louder and <b>anticlockwise</b> for softer: the music goes along with your hand, both ways. Hold it far round and it goes on by itself. Take your hand away when it sounds right. It changes the music only.</div><div class="sub"><b>The hub has to be on the screen</b>, not the Spotify app: start the music in Spotify, then press the Home button.</div>' +
+      return h + '<div class="sub">Hold an open hand up in front of the tablet, a foot or two away, with your palm to the screen, fingers spread and pointing up and a little higher than the middle of the screen. The gauge shows as it comes up. Turn it <b>clockwise</b> for louder and <b>anticlockwise</b> for softer: the music goes along with your hand, both ways. Hold it far round and it goes on by itself. Take your hand away when it sounds right. It changes the music only.</div><div class="sub"><b>The hub has to be on the screen</b>, not the Spotify app: start the music in Spotify, then press the Home button.</div>' +
         '<div class="row"><button class="btn ' + (isOn() ? '' : 'primary') + '" data-hand="' + (isOn() ? 'off' : 'on') + '">' + (isOn() ? 'Turn it off' : 'Turn it on') + '</button></div><div id="handSay" class="sub"></div>' +
         U.how('handcam', 'When the camera is on', 'Only while music plays on this tablet and the hub is on its screen. It goes off a few seconds after the music stops, and at once when another app is opened. The tablet looks at the pictures itself: none is saved or sent anywhere.');
     },
