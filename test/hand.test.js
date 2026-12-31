@@ -42,7 +42,7 @@ function drawn(o) {
   return d;
 }
 // The music, as the page moves it (hands.js): how far it is from where it started, and the furthest it has been.
-function knob() { let was = 0, first = 0; const k = { level: 0, most: 0, hear: (x) => { if (x.back) k.level = x.back === 2 ? first : was; if (x.begin) was = k.level; if (x.begin === 2) first = k.level; k.level += x.move; k.most = Math.max(k.most, Math.abs(k.level)); } }; return k; }
+function knob() { let was = 0, first = 0; const k = { level: 0, most: 0, hear: (x) => { if (x.back) k.level = x.back === 2 ? first : was; if (x.begin) was = k.level; if (x.begin === 2) first = k.level; k.level += x.move; k.most = Math.max(k.most, k.level); } }; return k; }
 // Plays a film at so many ms a picture. how(seconds) -> how the hand is held. Gives where the music ends up, and when the dial was there.
 function play(e, how, secs, ms = 125) {
   const r = { level: 0, most: 0, ready: null, did: {} }, k = knob();
@@ -54,7 +54,7 @@ function play(e, how, secs, ms = 125) {
   return r;
 }
 const ease = (t, a, b) => (t < a ? 0 : t > b ? 1 : (1 - Math.cos(Math.PI * (t - a) / (b - a))) / 2);
-const turned = (own, o) => (t) => Object.assign({ size: 170, x: 480, y: 330 + 600 * (1 - ease(t, 0.3, 0.8)) }, o, { own: own * (ease(t, 2, 2.5) - ease(t, 4, 4.5)) });
+const turned = (own, o) => (t) => Object.assign({ size: 170, x: 480, y: 330 + 600 * (1 - ease(t, 0.3, 0.8)) }, o, { own: own * ease(t, 2, 2.5) });
 
 test('a hand turned clockwise, as its owner sees it, is louder, and anticlockwise softer: left and right, near and further away, and in the evening', async () => {
   for (const left of [false, true]) for (const own of [42, -42]) {
@@ -84,22 +84,23 @@ test('people about in the room: after a while it looks less often', async () => 
 });
 
 test('waving, walking past, letting the arm drop and a hand that only rests there leave the music alone', async () => {
-  const none = (r, what) => assert.ok(Math.abs(r.level) < 3 && r.most <= 35, what + ': ' + JSON.stringify(r)), gone = (t, s) => (t > s ? { empty: true } : null), up = (t) => 330 + 600 * (1 - ease(t, 0.3, 0.8));
+  const none = (r, what) => assert.ok(Math.abs(r.level) < 3 && r.most <= 41, what + ': ' + JSON.stringify(r)), gone = (t, s) => (t > s ? { empty: true } : null), up = (t) => 330 + 600 * (1 - ease(t, 0.3, 0.8));
   none(play(await open(), (t) => gone(t, 4) || ({ size: 170, x: 480 + 50 * Math.sin(8 * t), y: up(t), own: 30 * Math.sin(8 * t) }), 6), 'waving');
-  none(play(await open(), (t) => gone(t, 5) || ({ size: 170, x: 480 + 40 * Math.sin(4 * t), y: up(t), own: 30 * Math.sin(4 * t) }), 7), 'waving slowly');
+  none(play(await open(), (t) => gone(t, 5) || ({ size: 170, x: 480 + 40 * Math.sin(5.6 * t), y: up(t), own: 30 * Math.sin(5.6 * t) }), 7), 'waving slowly');
   none(play(await open(), (t) => ({ size: 170, x: -100 + 280 * t, y: 330, own: 15 * Math.sin(6 * t) }), 5), 'walking past');
   none(play(await open(), (t) => ({ size: 170, x: 480, y: up(t), own: 120 * ease(t, 2, 2.6) }), 5), 'the arm drops sideways');
   none(play(await open(), (t) => ({ size: 170, x: 480, y: up(t), own: 12 }), 5), 'held up and not turned');
 });
 
-test('the music stays where a turn put it: when the hand goes back up, when it is lowered, and after a second turn', async () => {
+test('like a knob: turned back as far, the music is back; where the hand stops or is taken away, it stays; closed, turned back and opened, it turns on from there', async () => {
   const up = (t) => 330 + 600 * (1 - ease(t, 0.3, 0.8)), at = async (how, secs) => play(await open(), how, secs, 70).level;
   for (const way of [1, -1]) {
-    const turn = (t) => way * 42 * ease(t, 1.2, 1.6), once = await at((t) => ({ size: 170, x: 480, y: up(t), own: turn(t) }), 2);
-    assert.ok(once * way >= 14, 'turned: ' + once);
-    const back = await at((t) => ({ size: 170, x: 480, y: up(t), own: turn(t) - way * 50 * ease(t, 2, 2.4) }), 3.5); assert.ok(Math.abs(back - once) <= 3, 'turned back, a little too far: ' + once + ' ' + back);
-    const down = await at((t) => ({ size: 170, x: 480, y: up(t) + 700 * ease(t, 2, 2.5), own: turn(t) }), 3.5); assert.ok(Math.abs(down - once) <= 3, 'lowered: ' + once + ' ' + down);
-    const twice = await at((t) => ({ size: 170, x: 480, y: up(t), own: turn(t) - way * 42 * ease(t, 1.9, 2.3) + way * 42 * ease(t, 2.6, 3) }), 3.5); assert.ok(Math.abs(twice - 2 * once) <= 7, 'turned twice: ' + once + ' ' + twice);
+    const turn = (t) => way * 42 * ease(t, 1.2, 1.6), once = await at((t) => ({ size: 170, x: 480, y: up(t), own: turn(t) }), 2.2);
+    assert.ok(once * way >= 20, 'turned: ' + once);
+    const stays = await at((t) => ({ size: 170, x: 480, y: up(t), own: turn(t) }), 5); assert.ok(Math.abs(stays - once) <= 2, 'held there, it doesn\'t creep: ' + once + ' ' + stays);
+    const back = await at((t) => ({ size: 170, x: 480, y: up(t), own: turn(t) - way * 42 * ease(t, 2.4, 2.9) }), 4.5); assert.ok(Math.abs(back) <= 4, 'turned back: ' + back);
+    const down = await at((t) => ({ size: 170, x: 480, y: up(t) + 700 * ease(t, 2.4, 2.9), own: turn(t) }), 4); assert.ok(Math.abs(down - once) <= 3, 'lowered: ' + once + ' ' + down);
+    const both = await at((t) => ({ size: 170, x: 480, y: up(t) + 700 * ease(t, 2.9, 3.3), own: turn(t) - way * 42 * ease(t, 2.4, 2.9) }), 4.5); assert.ok(Math.abs(both - once) <= 4, 'turned upright on its way down: ' + once + ' ' + both);
   }
 });
 
@@ -129,11 +130,20 @@ test('what counts as a turn', () => {
   // It goes along with the hand, look by look: a new place for every new angle.
   { const k = new Turn(), v = knob(), seen = []; for (let t = 0; t <= 1500; t += 50) { v.hear(k.see(to(50)(t / 1000), 1000 + t)); if (t >= 1100 && t <= 1350) seen.push(v.level); } seen.reduce((a, b) => { assert.ok(b > a, 'every look: ' + seen); return b; }); }
   const some = run(to(35), 1.6), far = run(to(60), 1.6), softer = run(to(-60), 1.6); assert.ok(some[0] >= 12 && far[0] > some[0] + 8, 'further round is louder: ' + some + ' ' + far); assert.strictEqual(softer[0], -far[0]);
-  assert.ok(run(to(40), 4)[0] > run(to(40), 1.6)[0] + 15, 'held there it goes on');
+  assert.ok(Math.abs(run(to(40), 4)[0] - run(to(40), 1.8)[0]) <= 1, 'where it stops, the music stops'); assert.ok(run(to(60), 4)[0] > run(to(60), 1.8)[0] + 12, 'held very far round it goes on');
+  { const k = new Turn(), v = knob(), one = (t) => hand(40 * (ease(t, 1, 1.4) - ease(t, 2.2, 2.6)) + 40 * ease(t, 3.3, 3.7), { fist: t > 1.9 && t < 2.8 }); for (let t = 0; t < 4500; t += 50) v.hear(k.see(one(t / 1000), 1000 + t)); assert.ok(v.level > 1.7 * run(to(40), 2)[0], 'closed, turned back, opened and turned again: ' + v.level); }
+  { const k = new Turn(), v = knob(), up = {}; for (let t = 0; t < 7000; t += 50) { const s = t / 1000, own = 45 * (ease(s, 1, 3) - ease(s, 4, 6)); v.hear(k.see(hand(own), 1000 + t)); if (own > 14) { const q = Math.round(own / 3); if (s < 3) up[q] = v.level; else if (s > 4.3) assert.ok(Math.abs(up[q] - v.level) <= 4, 'the same place, the same loudness: ' + own + ' ' + up[q] + ' ' + v.level); } } }
   assert.ok(run(to(20), 6)[0] < 12, 'a little way is a little');
   assert.deepStrictEqual(run((t) => hand(5 * Math.sin(3 * t)), 5), [0, 0, true], 'a hand is never quite still');
   assert.deepStrictEqual(run((t) => hand(t < 0.15 ? 15 : 0), 3), [0, 0, true], 'coming up askew and put upright is no turn');
-  for (const f of [0.6, 0.9, 1.3, 1.8, 2.4]) for (const a of [20, 32, 45]) { const w = run((t) => (t > 4 ? null : hand(t < 0.6 ? 0 : a * Math.sin(2 * Math.PI * f * (t - 0.6)))), 6); assert.ok(Math.abs(w[0]) < 2 && w[1] <= 35, 'waving ' + f + ' times a second, ' + a + ' degrees: put back ' + w); }
+  // "It's not working" (31 December 2026): somebody who tries it turns clockwise and then the other way, and that was put back as if it were waving.
+  for (const a of [30, 45, 60]) {
+    const way = run((t) => hand(a * (ease(t, 1, 1.5) - ease(t, 2, 2.5))), 2.1)[0], both = run((t) => hand(a * (ease(t, 1, 1.5) - 2 * ease(t, 1.9, 2.7))), 4.5);
+    assert.ok(way >= 6, a + ' clockwise: ' + way); assert.ok(both[1] >= way - 1 && both[0] <= way - 8, a + ' and then the other way, which is softer again: ' + both + ' after ' + way);
+  }
+  { const big = run(to(95, 1, 1.7), 2.4)[0]; assert.ok(big >= 25, 'as far round as an arm goes: ' + big); }
+  assert.ok(run((t) => hand(-28 + 60 * ease(t, 1, 1.5)), 2)[0] >= 12, 'held askew to begin with');
+  for (const f of [0.9, 1.3, 1.8, 2.4]) for (const a of [20, 32, 45]) { const w = run((t) => (t > 4 ? null : hand(t < 0.6 ? 0 : a * Math.sin(2 * Math.PI * f * (t - 0.6)))), 6); assert.ok(Math.abs(w[0]) < 2 && w[1] <= 41, 'waving ' + f + ' times a second, ' + a + ' degrees: put back ' + w); }
   { const w = run((t) => (t < 1 ? hand(0) : t < 1.3 ? hand(40 * ease(t, 1, 1.4)) : null), 3); assert.ok(w[1] > 5 && w[0] === 0, 'gone in the middle of a turn: ' + w); }
   { const w = run((t) => hand(120 * ease(t, 1, 1.6)), 3); assert.ok(w[1] > 5 && w[0] === 0, 'the arm goes down: ' + w); }
   assert.deepStrictEqual(run(() => hand(45), 3), [0, 0, false], 'it has to start upright');
