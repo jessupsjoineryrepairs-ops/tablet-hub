@@ -116,11 +116,15 @@
     }, true);
   });
   function pinNeeded() { return !!(state.security && state.security.pin) && !unlockToken; }
-  function renderPinDots() {
-    var d = $('pinDots');
-    d.className = 'pin-dots' + (pinEntry.length ? '' : ' zero'); // (not "empty": that is the style of an empty page, and its height made the keys jump at the first digit)
-    d.innerHTML = new Array(pinEntry.length + 1).join('<span></span>');
+  // A ring for every digit it has (four when the hub doesn't know), filled as they are typed.
+  function renderPinDots(typed) {
+    var n = pinEntry.length, all = Math.max(n, pinByHand ? 4 : pinLong() || 4), h = '';
+    for (var i = 0; i < all; i++) h += '<span class="' + (i < n ? 'in' + (typed && i === n - 1 ? ' new' : '') : '') + '"></span>';
+    $('pinDots').className = 'pin-dots' + (pinBusy ? ' busy' : ''); $('pinDots').innerHTML = h; $('pinDots').setAttribute('aria-label', n + ' typed');
+    pinKey('back').classList.toggle('gone', !n || pinBusy); pinKey('ok').classList.toggle('gone', !pinByHand || !n || pinBusy); // it goes by itself at the last digit, so OK is only there when it can't
   }
+  function pinLong() { return (state.security && state.security.digits) || 0; }
+  function pinKey(k) { return $('pinPad').querySelector('[data-pin-key="' + k + '"]'); }
   function askPin(why) {
     if (!pinNeeded()) return Promise.resolve();
     if (pinWait) { $('pinPad').className = 'sheet pin-sheet'; return pinWait.promise; } // already asking: make sure it shows
@@ -174,26 +178,30 @@
   document.addEventListener('keydown', function (e) {
     if (!pinWait || $('pinPad').classList.contains('hidden') || e.ctrlKey || e.metaKey || e.altKey) return;
     var k = /^[0-9]$/.test(e.key) ? e.key : e.key === 'Backspace' ? 'back' : e.key === 'Enter' ? 'ok' : null;
-    if (e.key === 'Escape') endPin(false); else if (k) $('pinPad').querySelector('[data-pin-key="' + k + '"]').click(); else return;
+    if (e.key === 'Escape') endPin(false); else if (k) pinKey(k).click(); else return;
     e.preventDefault(); e.stopPropagation();
   }, true);
   $('pinPad').querySelector('.pin-card').insertAdjacentHTML('afterbegin', menuFx()); $('pinLock').innerHTML = window.HubArt.line('lock');
   $('pinPad').addEventListener('click', function (e) {
     e.stopPropagation(); // don't let the backdrop close other windows
     if (e.target === $('pinPad')) return endPin(false); // a tap beside it is the way out: it has no ✕ (30 December 2026)
-    var b = e.target.closest('[data-pin-key]');
-    if (!b) return;
-    var k = b.getAttribute('data-pin-key'), long = (state.security && state.security.digits) || 0;
+    var b = e.target.closest('[data-pin-key]'); if (b && !(e.detail && window.PointerEvent)) pinPress(b); // (by a finger it went in the moment it came down)
+  });
+  // A key counts when the finger lands, not when it lets go: two quick thumbs overlap, and then the browser makes no click of the second one.
+  $('pinPad').addEventListener('pointerdown', function (e) { var b = e.target.closest('[data-pin-key]'); if (b && !e.button) { e.preventDefault(); pinPress(b); } });
+  function pinPress(b) {
+    var k = b.getAttribute('data-pin-key'), long = pinLong();
     if (pinBusy) return;
+    b.classList.add('hit'); clearTimeout(b._hit); b._hit = setTimeout(function () { b.classList.remove('hit'); }, 110);
     if (k === 'back') { pinEntry = pinEntry.slice(0, -1); return renderPinDots(); }
     if (k !== 'ok') {
+      if (!pinEntry && $('pinMsg').classList.contains('bad')) { $('pinMsg').textContent = pinByHand ? 'Then press OK.' : 'Try again.'; $('pinMsg').className = 'sub'; }
       if (pinEntry.length < 8) pinEntry += k;
-      renderPinDots();
+      renderPinDots(true);
       if (pinByHand || pinEntry.length !== (long || 4)) return; // the last digit: no OK needed
     }
     if (!pinEntry) return;
-    var tried = pinEntry, mine = pinWait; pinBusy = true;
-    $('pinMsg').textContent = 'Checking…'; $('pinMsg').className = 'sub';
+    var tried = pinEntry, mine = pinWait; pinBusy = true; renderPinDots(true); // (the rings breathe while the hub looks: no word that flashes by)
     // Don't wait forever if the hub has stopped (Android sometimes stops Termux in the background).
     var gaveUp = false;
     var timer = setTimeout(function () {
@@ -207,9 +215,9 @@
         clearTimeout(timer);
         if (gaveUp || mine !== pinWait) return; // closed meanwhile, or asked for something else
         pinBusy = false;
-        if (j.ok) { unlockToken = j.token; if (k !== 'ok') pinDone = Date.now(); return endPin(true); }
+        if (j.ok) { unlockToken = j.token; pinDone = Date.now(); return endPin(true); }
         pinEntry = ''; renderPinDots();
-        if (!long && k !== 'ok') pinByHand = true;
+        if (!long && k !== 'ok') { pinByHand = true; renderPinDots(); }
         $('pinMsg').textContent = (j.error || 'Wrong PIN.') + (pinByHand && !j.wait ? ' Try again, then press OK.' : ''); $('pinMsg').className = 'sub bad';
         var card = $('pinPad').querySelector('.pin-card');
         card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
@@ -218,7 +226,7 @@
         pinBusy = false; pinEntry = ''; renderPinDots();
         $('pinMsg').textContent = 'Can\'t reach the hub. It may have stopped: open Termux and start it again, then try once more.'; $('pinMsg').className = 'sub bad';
       });
-  });
+  }
   function act(id, action, value) {
     var d = state.devices[id];
     if (action === 'power' || action === 'toggle') slideDrop(id);
@@ -677,7 +685,7 @@
     if (!first && active && $('sheetBody').contains(active) && /INPUT|TEXTAREA|SELECT/.test(active.tagName)) return;
     if (!first && (wheelBusy || sheetHeld)) return;
     var s = d.state || {};
-    var h = '<h2>' + esc(d.name) + '</h2><div class="sub">' + esc(d.brand) + (d.info && d.info.model ? ' · ' + esc(d.info.model) : '') + ' · ' + esc(statusText(d)) + '</div>';
+    var h = '<h2>' + esc(d.name) + '</h2><div class="sub">' + esc(d.brand) + (d.info && d.info.model ? ' · ' + esc(d.info.model) : '') + (statusText(d) ? ' · ' + esc(statusText(d)) : '') + '</div>';
 
     if (d.needs === 'account') {
       h += '<div class="help">The ' + esc(d.brand) + ' login has expired. Log in again to keep using it.</div>' +
@@ -5952,6 +5960,7 @@
   });
   function wPreview() { if (state.wEdit && $('wPrev')) { wSync(); $('wPrev').innerHTML = widgetHtml(state.wEdit, true); } }
   $('setBody').addEventListener('input', function (ev) {
+    if (ev.target.id === 'boxOpacity') ev.target.style.setProperty('--p', (ev.target.value - 20) / 0.8 + '%');
     if (!state.wEdit) return;
     if (ev.target.id === 'wBgCustom') { wSync(); state.wEdit.style.bg = ev.target.value; return wPreview(); }
     if (ev.target.id === 'wOpacity') ev.target.style.setProperty('--p', (ev.target.value - 10) / 0.9 + '%');
@@ -6185,7 +6194,7 @@
           '<label>Night starts<input id="dimStart" type="time" value="' + esc(s.dimStart || '22:00') + '"></label><label>and ends<input id="dimEnd" type="time" value="' + esc(s.dimEnd || '07:00') + '"></label>' +
           '<label>Light or dark<select id="theme">' + opt('dark', 'Always dark', s.theme || 'dark') + opt('auto', 'Light by day, dark at night', s.theme) + opt('light', 'Always light', s.theme) + '</select></label>' +
           '</div><div class="row"><button class="btn" data-try-night>See how it looks</button></div>' + lampApp() +
-          '<label class="block">Box transparency (boxes and cards over the photo)<input id="boxOpacity" type="range" min="20" max="100" step="5" value="' + esc(s.boxOpacity != null ? s.boxOpacity : 70) + '"><span class="muted small">Left = see-through, right = solid</span></label>' +
+          '<label class="block">Box transparency (boxes and cards over the photo)<input id="boxOpacity" type="range" min="20" max="100" step="5" value="' + esc(s.boxOpacity != null ? s.boxOpacity : 70) + '" style="--p:' + ((s.boxOpacity != null ? s.boxOpacity : 70) - 20) / 0.8 + '%"><span class="muted small">Left = see-through, right = solid</span></label>' +
           '<div class="row"><button class="btn primary autosave" data-save-general>Save</button></div>';
       }
     } else if (tab === 'widgets') {
