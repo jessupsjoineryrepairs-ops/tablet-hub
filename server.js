@@ -459,7 +459,7 @@ function readBody(req) {
     let size = 0;
     const chunks = [];
     req.on('data', (c) => { size += c.length; if (size > 1e6) { reject(new Error('Too big')); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}); } catch (e) { reject(new Error('Bad JSON')); } });
+    req.on('end', () => { let v; try { v = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : {}; } catch (e) { return reject(new Error('Bad JSON')); } resolve(v && typeof v === 'object' ? v : {}); }); // ("null" or a bare word: the same as nothing)
     req.on('error', reject);
   });
 }
@@ -468,7 +468,8 @@ function readBody(req) {
 const packed = new Map();
 const looks = require('./public/looks'), THEMED = new Set(['style.css', 'phone.css', 'bedroom.html']); // handed out in the chosen colour theme
 function serveStatic(req, res, pathname) {
-  const rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, '');
+  let rel; try { rel = pathname === '/' ? 'index.html' : decodeURIComponent(pathname).replace(/^\/+/, ''); } catch (e) { rel = '\0'; }
+  if (rel.includes('\0')) { res.writeHead(404); res.end('Not found'); return; }
   const file = path.join(PUBLIC, rel);
   if (!file.startsWith(PUBLIC + path.sep)) { res.writeHead(403); res.end(); return; }
   fs.stat(file, (er, st) => {
@@ -528,7 +529,7 @@ const APP_SCREENS = { bikes: ['com.google.android.apps.adm/com.google.android.ap
 const APP_SITES = { maps: 'https://maps.google.com/maps?output=embed&q=New%20Zealand', metservice: 'https://www.metservice.com', google: 'https://www.google.com/webhp?igu=1', youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', netflix: 'https://www.netflix.com' };
 
 const server = http.createServer(async (req, res) => {
-  const u = new URL(req.url, 'http://localhost');
+  let u; try { u = new URL(req.url, 'http://localhost'); } catch (e) { res.writeHead(404); res.end('Not found'); return; }
   const p = u.pathname;
   try {
     if (p === '/api/icon' && req.method === 'GET') {
@@ -572,7 +573,7 @@ const server = http.createServer(async (req, res) => {
         if (err || /^Error/m.test(text) || /Exception/.test(text)) return again ? setTimeout(() => tryOne(0, false), 600) : send(res, 200, { ok: false, reason: 'failed' });
         return send(res, 200, { ok: true });
       });
-      const screens = (APP_SCREENS[String(body.id)] || []).slice(), direct = () => { // by its first screen, or else the usual way
+      const screens = (Object.prototype.hasOwnProperty.call(APP_SCREENS, String(body.id)) ? APP_SCREENS[String(body.id)] : []).slice(), direct = () => { // by its first screen, or else the usual way
         const one = screens.shift(); if (!one) return tryOne(0, true);
         require('child_process').execFile('am', ['start', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', '-f', '0x10000000', '-n', one], { timeout: 8000 }, (err, out, errout) => {
           const text = String(out || '') + String(errout || ''); if (err && err.code === 'ENOENT') return send(res, 200, { ok: false, reason: 'unavailable' });

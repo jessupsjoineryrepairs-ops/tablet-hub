@@ -314,7 +314,7 @@ class Registry extends EventEmitter {
     const settled = dev.online && !dev._noReply && !dev._handing && (this.lookAt || {})[dev.id] === toldAt && Date.now() - (toldAt || 0) > OWN_MS;
     if (adapter.tellsLook && settled) {
       const first = !dev.config.lookNow;
-      if (this._logLook(dev, first ? '' : adapter.tellsLook)) { if (!first) (this.lookAt = this.lookAt || {})[dev.id] = Date.now(); this._persist(dev); }
+      if (this._logLook(dev, first ? '' : adapter.tellsLook)) { if (!first) (this.lookSeen = this.lookSeen || {})[dev.id] = (this.lookAt = this.lookAt || {})[dev.id] = Date.now(); this._persist(dev); } // (lookSeen: seen on the light, not told by the hub)
     }
     // A light that says exactly what it shows (Tapo) has another colour or effect, or came on, without the hub: written down for its page.
     if (adapter.outside && settled && shown && dev.kind === 'light' && !(this.fx && this.fx.current(dev.id))) {

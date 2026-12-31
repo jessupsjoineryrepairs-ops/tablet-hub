@@ -173,9 +173,11 @@ async function paint(dev, name, film, gone, t0, from) {
     console.warn('[nanoleaf] ' + dev.name + ' says yes to being painted (' + way + '), but isn\'t');
     stream.stop(dev); dev.config.shown = null;
   }
-  dev._notLive = true; // not asked again until the hub restarts
+  notLive(dev);
   return false;
 }
+// Not asked again for a while. (Not until the hub restarts, as it was: one bad moment, and strips could not go along with it any more for all of that evening.)
+function notLive(dev) { dev._notLive = true; const t = setTimeout(() => { dev._notLive = false; }, 600000); if (t.unref) t.unref(); }
 async function check(dev, name, open, gone) {
   for (let n = 0; n < 3; n++) {
     const i = await net.getJson(url(dev)).catch(() => null); if (gone()) return;
@@ -185,7 +187,7 @@ async function check(dev, name, open, gone) {
     await open(); await wait(SETTLE); if (gone()) return;
   }
   console.warn('[nanoleaf] ' + dev.name + ' isn\'t being painted any more; ' + name + ' is put on it instead');
-  dev.config.paints = null; dev._notLive = true; stream.stop(dev); dev.config.shown = null;
+  dev.config.paints = null; notLive(dev); stream.stop(dev); dev.config.shown = null;
   await putOn(dev, name, gone);
 }
 
@@ -379,6 +381,11 @@ module.exports = {
     if (!dev.config.token) { dev.needs = 'pair'; return; }
     try {
       const turn = dev._turn, late = () => dev._turn !== turn, info = await net.getJson(base(dev) + '/' + dev.config.token + '/');
+      // It fell back by itself onto the effect it had before the hub began to paint (a hiccup of its Wi-Fi): painted again, once. A second time soon after that somebody wants it so.
+      const paints = dev.config.shown, has = (info.effects || {}).select;
+      if (!late() && paints && paints.live && stream.playing(dev) === paints.name && has && has === dev.config.under && has !== paints.as && selected(info) && !young(paints) && Date.now() - (dev._fell || 0) > 600000) {
+        dev._fell = Date.now(); await put(dev, '/effects', { write: LIVE[paints.first ? 'live 1' : 'live'] }).then(() => { info.effects.select = paints.as; console.log('[nanoleaf] ' + dev.name + ' fell back to ' + has + ': painted again'); }, () => {});
+      }
       dev.needs = null; if (late()) return; // it was told something else meanwhile, off for one: this answer is from before that, and painting on would light panels of one that is off
       // Follow the model's name unless it has been renamed here.
       const friendly = modelName(info.model) || info.name;
@@ -450,10 +457,10 @@ module.exports = {
   speeds: (dev, name) => (designs.byId(name) ? !!(dev._panels && dev._panels.list.length) : (dev._anim || {}).of === name && moves(dev._anim.raw) && !(dev._fixed || {})[name]),
   panels: (dev) => !!(dev._panels && dev._panels.list.length > 1), // takes a design for each panel
   since: (dev) => (stream.playing(dev) ? stream._t0(dev) : dev._film && dev._film.name === (dev.state || {}).effect ? dev._film.t0 : undefined), // when what it plays began, so a picture of it can keep time with it
-  // What its panels show: { film: [{ frames, x: -1 left to 1 right }], t0 }. name: another effect than the one it plays. null: one the hub doesn't know from the inside. (core/mirror.js)
+  // What its panels show: { film: [{ frames, x: -1 left to 1 right, y: the same from bottom to top }], t0 }. name: another effect than the one it plays. null: one the hub doesn't know from the inside. (core/mirror.js)
   film(dev, name) {
     const p = dev._panels, s = dev.state || {}, is = name || stream.playing(dev) || s.effect; if (!is || !p || !p.list.length || (!name && s.on === false)) return null;
-    const key = [is, tempo.of(dev, is), p.turn, p.list.length, JSON.stringify(require('../core/myfx').get(is) || 0)].join('|'); const all = dev._seen = dev._seen || new Map(); if (!all.has(key)) { if (all.size > 5) all.delete(all.keys().next().value); const film = filmOf(dev, is), xs = film ? designs.places(p.list, p.turn).map((q) => q.x) : [], a = Math.min(...xs), wide = Math.max(...xs) - a || 1; all.set(key, film && film.map((f, i) => ({ frames: f.frames, x: (xs[i] - a) / wide * 2 - 1 }))); }
+    const key = [is, tempo.of(dev, is), p.turn, p.list.length, JSON.stringify(require('../core/myfx').get(is) || 0)].join('|'); const all = dev._seen = dev._seen || new Map(); if (!all.has(key)) { if (all.size > 5) all.delete(all.keys().next().value); const film = filmOf(dev, is), at = film ? designs.places(p.list, p.turn) : [], put = (k) => { const l = at.map((q) => q[k]), a = Math.min(...l), wide = Math.max(...l) - a || 1; return l.map((v) => (v - a) / wide * 2 - 1); }, xs = put('x'), ys = put('y'); all.set(key, film && film.map((f, i) => ({ frames: f.frames, x: xs[i], y: ys[i] }))); }
     const x = !name && stream.now(dev); const film = all.get(key); return film && { film, t0: this.since(dev) || 0, fade: (x && x.fade) || null };
   },
   hubEffect: (v) => (/^my:/.test(v) ? v : { wreaths: 'fx:noel', bulbs: 'fx:bulbs', xplanets: 'fx:planets', candy: 'fx:candy', snowfall: 'fx:snow' }[(designs.byId(v) || {}).key] || null), // if it won't take the design at all, the hub plays the colours

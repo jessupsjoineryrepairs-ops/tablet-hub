@@ -102,3 +102,19 @@ test('five minutes for each effect: the playlists that were there already too, o
   await l.play(p.id); const next = l.run(p.id).next; delete store.load().settings.listsFive; l.five(); assert.strictEqual(l.get(p.id).seconds, 300); assert.strictEqual(l.run(p.id).next, next + 240000, 'also the one that is on now');
   l.save(Object.assign({}, p, { seconds: 30 })); l.five(); assert.strictEqual(l.get(p.id).seconds, 30, 'as it was set after that');
 });
+// "I don't think the playlist is playing all the effects. I think it's glitched out on a couple. Can you make sure it actually is playing all the effects that I tapped on?" (31 December 2026)
+test('one that a light misses is asked again until it plays, and has its whole time then; one that it won\'t start is passed over and named', async () => {
+  const { l, r, real } = home(), a = r.adapters.nanoleaf, act = a.action, see = a.refresh; let deaf = false, wont = null, slow = null; a.tellsLook = 'its own app';
+  a.refresh = async (d) => { if (deaf && d.id === 'a') throw new Error('timeout'); return see(d); }; a.action = async (d, x, v) => { if (deaf && d.id === 'a') throw new Error('timeout'); if (v === wont) throw new Error('The Nanoleaf didn\'t start "' + v + '"'); if (v === slow) { slow = null; setTimeout(() => act(d, x, v), 60); throw new Error('The Nanoleaf didn\'t start "' + v + '"'); } return act(d, x, v); };
+  const p = l.save({ name: 'P', items: of('One', 'Two', 'Three'), devices: ['a'], seconds: 300 }), run = () => l.run(p.id), soon = () => { if (run().owed) run().owed.at = Date.now() - 1; return l.tick(); }; await l.play(p.id); assert.ok(!run().owed);
+  // It doesn't answer when the next one is due: that one isn't skipped.
+  deaf = true; await due(l, p.id); for (let n = 0; n < 5; n++) await soon(); await due(l, p.id); assert.strictEqual(real.a.effect, 'One'); assert.ok(run(), 'still in the playlist'); deaf = false; await soon(); assert.strictEqual(real.a.effect, 'Two'); assert.strictEqual(l.view()[0].on.item, 1);
+  // It answers when it's asked how it is, but not to the effect: again, and its time counts from then.
+  a.action = ((was) => async (d, x, v) => { if (v === 'Three' && !real.a.tried) { real.a.tried = true; throw new Error('timeout'); } return was(d, x, v); })(a.action);
+  await due(l, p.id); assert.strictEqual(real.a.effect, 'Two'); assert.ok(run().owed); run().next -= 200000; await soon(); assert.strictEqual(real.a.effect, 'Three'); assert.ok(!run().owed && run().next - Date.now() > 295000);
+  // One it says it didn't start, and plays a moment later all the same: that isn't somebody else's doing.
+  slow = 'One'; await due(l, p.id); await new Promise((ok) => setTimeout(ok, 120)); await r.refresh(r.get('a'), true); await soon(); assert.strictEqual(real.a.effect, 'One'); assert.ok(run() && !run().owed, 'it goes on');
+  wont = 'Two'; await due(l, p.id); for (let n = 0; n < 3 && l.run(p.id).owed; n++) await soon(); assert.deepStrictEqual(l.view()[0].on.wont, ['Two']); await l.tick(); assert.strictEqual(real.a.effect, 'Three', 'on to the next'); wont = null;
+  await due(l, p.id); await due(l, p.id); assert.strictEqual(real.a.effect, 'Two'); assert.deepStrictEqual(l.view()[0].on.wont, [], 'and it plays now');
+  real.a.effect = 'My Christmas'; await new Promise((ok) => setTimeout(ok, 40)); await r.refresh(r.get('a'), true); assert.strictEqual(l.view()[0].on, null, 'picked in its own app: it stays that way');
+});

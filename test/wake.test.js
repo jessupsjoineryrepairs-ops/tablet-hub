@@ -312,8 +312,15 @@ test('her own ear: half sure, and the cloud\'s two seconds stopped just short of
 });
 
 test('her own ear: called again right after she missed it: let in a little sooner, but not for long', async () => {
-  const h = await own(2, 'somebody else said something'); h.sure(4.6); await settle(); assert.strictEqual(h.wakes.length, 0, 'the cloud heard other words'); h.sure(-5, 4.6); assert.strictEqual(h.wakes.length, 1);
-  const k = await own(2, 'somebody else said something'); k.sure(-0.5, 4.6); await settle(); assert.strictEqual(k.wakes.length, 0); k.later(9000); k.sure(-5, 4.6); await settle(); assert.strictEqual(k.wakes.length, 0, 'too long ago');
+  const h = await own(2, 'somebody else said something'); h.sure(4.6); await settle(); assert.strictEqual(h.wakes.length, 0, 'the cloud heard other words'); h.later(1500); h.sure(-5, 4.6); assert.strictEqual(h.wakes.length, 1);
+  const k = await own(2, 'somebody else said something'); k.sure(-0.5, 4.6); await settle(); assert.strictEqual(k.wakes.length, 0); k.later(13000); k.sure(-5, 4.6); await settle(); assert.strictEqual(k.wakes.length, 0, 'too long ago');
+});
+test('her own ear: half her name twice in a row, with a TV on or people talking (31 December 2026: "I just said hey Nova a few times"): she comes, unless it was a "hey, no!"', async () => {
+  const tv = 'and the weather for tomorrow will be fine'; let h = await own(2, tv); h.sure(2.4); await settle(); h.later(4000); assert.strictEqual(h.wakes.length, 0, 'once is not enough'); h.sure(-5, 2.4); await settle(); assert.strictEqual(h.wakes.length, 1);
+  h = await own(2, 'hey no way'); h.sure(2.4); await settle(); h.later(4000); h.sure(-5, 2.4); await settle(); assert.strictEqual(h.wakes.length, 0, 'a no, twice');
+  h = await own(2, tv); h.sure(-0.5); await settle(); h.later(4000); h.sure(-5, 2.4); await settle(); assert.strictEqual(h.wakes.length, 0, 'the first time was hardly like it'); h.later(4000); h.sure(-5, 2.4); await settle(); assert.strictEqual(h.wakes.length, 1);
+  h = await own(2, tv); h.sure(2.4); await settle(); h.later(13000); h.sure(-5, 2.4); await settle(); assert.strictEqual(h.wakes.length, 0, 'too long ago');
+  h = await own(1, tv); h.sure(4); await settle(); h.later(4000); h.sure(-5, 4); await settle(); assert.strictEqual(h.wakes.length, 0, 'careful');
 });
 
 test('her own ear: careful wants both to agree, but works without the cloud', async () => {
@@ -346,7 +353,7 @@ test('her own ear: sure but not beyond doubt: the cloud is waited for, though no
   const lines = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'public', 'ear', 'nova.bin')).toString('latin1').match(/"lines":(\{.*?\}\})/)[1]), own2 = (said, cloud = true) => listener(2, said, cloud, true, {}, { lines }), l = lines[2], mid = (l.sure + l.clear) / 2;
   assert.ok(l.clear > l.sure);
   let h = await own2('over there'); h.sure(l.clear + 0.1); assert.strictEqual(h.wakes.length, 1, 'beyond doubt: at once'); await settle(); assert.strictEqual(h.doubt, 'over there', 'but the live voice is told'); assert.strictEqual(h.taken, undefined);
-  for (const [said, wakes] of [['hey nova', 1], ['hangover', 1], ['over there', 0], ['', 0], [null, 1]]) { h = await own2(said); h.sure(mid); assert.strictEqual(h.wakes.length, 0); await settle(); assert.strictEqual(h.wakes.length, wakes, JSON.stringify(said)); if (!wakes) { h.sure(-4, mid); assert.strictEqual(h.wakes.length, 1, 'called again: at once'); } }
+  for (const [said, wakes] of [['hey nova', 1], ['hangover', 1], ['over there', 0], ['', 0], [null, 1]]) { h = await own2(said); h.sure(mid); assert.strictEqual(h.wakes.length, 0); await settle(); assert.strictEqual(h.wakes.length, wakes, JSON.stringify(said)); if (!wakes) { h.sure(mid); assert.strictEqual(h.wakes.length, 0, 'the end of the same call'); await settle(); h.later(1500); h.sure(-4, mid); assert.strictEqual(h.wakes.length, 1, 'called again: at once'); } }
   h = await own2('', false); h.sure(mid); assert.strictEqual(h.wakes.length, 1, 'no cloud to ask');
   h = await own2('over there'); h.sure(mid); h.later(1500); h.sure(-4); assert.strictEqual(h.wakes.length, 1, 'a slow cloud doesn\'t hold her up');
 });
