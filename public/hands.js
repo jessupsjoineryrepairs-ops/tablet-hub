@@ -5,19 +5,19 @@
   'use strict';
   var U = window.HubUI; if (!U) return;
   var $ = U.$, KEY = 'hubHand';
-  var worker = null, ready = false, cam = null, asking = 0, busy = false, timer = 0, musicAt = 0, wait = 0, bad = 0, cover = false, problem = '', aim = null, was = 0, first = 0, shownAt = 0, slow = [];
+  var worker = null, ready = false, cam = null, asking = 0, busy = false, timer = 0, musicAt = 0, wait = 0, bad = 0, cover = false, problem = '', aim = null, was = 0, first = 0, shownAt = 0, slow = [], sees = '';
   function isOn() { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } }
   function trying() { var el = $('handSay'); return !!el && el.offsetParent !== null; } // its settings are open: it can be tried there without music
   function can() { return U.onTablet() && window.HubMedia && HubMedia.hears() && U.musicVolume() != null; }
   function want() {
     var t = Date.now(); if (!isOn() || !can() || document.hidden || U.camBusy() || U.state.selfie) return false; // (a photo is being taken: selfie.js)
     if (HubMedia.onTablet()) musicAt = t;
-    return trying() || (t - musicAt < 8000 && !cover && !U.resting()); // (between two songs it stays on)
+    return trying() || (t - musicAt < 8000 && !cover); // (between two songs it stays on. Also when the screen is dimmed for the night: with music on, somebody is there)
   }
   function say() {
     var el = $('handSay'); if (!el) return;
     var ms = slow.length ? Math.round(slow.reduce(function (a, b) { return a + b; }, 0) / slow.length) : 0;
-    el.textContent = problem ? problem : !isOn() ? '' : cam && ready ? 'The camera is on, so you can try it now.' + (ms ? ' Each look takes ' + ms + ' ms.' : '') : U.camBusy() ? 'Someone is looking through the tablet, so this waits.' : U.state.selfie ? 'This waits until the photo is taken.' : 'Starting the camera…';
+    el.textContent = problem ? problem : !isOn() ? '' : cam && ready ? (sees || 'The camera is on, so you can try it now. No hand in sight yet.') + (ms ? ' (Each look takes ' + ms + ' ms.)' : '') : U.camBusy() ? 'Someone is looking through the tablet, so this waits.' : U.state.selfie ? 'This waits until the photo is taken.' : 'Starting the camera…';
   }
 
   // ---------- The camera and the worker ----------
@@ -40,7 +40,7 @@
   }
   function fail(why) { problem = why; wait = Date.now() + 60000; console.warn('[hand] ' + why); say(); }
   function stop() {
-    asking = 0; clearTimeout(timer); $('handOn').className = 'hand-on hidden'; hide(); if (!cam) return;
+    asking = 0; sees = ''; clearTimeout(timer); $('handOn').className = 'hand-on hidden'; hide(); if (!cam) return;
     cam.stream.getTracks().forEach(function (t) { t.onended = null; t.stop(); }); cam.video.srcObject = null; cam = null;
   }
   // One picture at a time: the next goes when the last has been looked at and the worker has had its rest, and the camera has a new one. It is taken the moment it is there.
@@ -60,6 +60,8 @@
     if (r.error) { stop(); worker.terminate(); worker = null; ready = false; return fail('This tablet can\'t follow a hand: ' + r.error); }
     if (!cam) return;
     if (r.did !== 'still') { slow.push(r.ms); if (slow.length > 20) slow.shift(); }
+    var now = r.did !== 'hand' ? (r.on ? sees : '') : r.on ? '✓ I see your hand. Turn it.' : r.why === 'open' ? 'I see your hand. Open it, fingers up.' : r.why === 'close' ? 'I see your hand, but it is too close. Move it back a little.' : r.why === 'up' ? 'I see your hand. Hold it upright first.' : 'I see your hand. Lower it and hold it up again.';
+    if (now !== sees) { sees = now; say(); } // (its settings: why nothing happens)
     turned(r); shoot(r.wait);
   }
 
@@ -100,7 +102,7 @@
     settings: function () {
       var h = '<h3>Turn the music with your hand</h3>';
       if (!can()) return h + '<div class="sub">The Home app needs updating first: Settings → More → Update the Home app.</div>';
-      return h + '<div class="sub">Hold an open hand up to the tablet, palm to the screen, until the dial shows. Turn it <b>clockwise</b> for louder and <b>anticlockwise</b> for softer: the music goes along with your hand. Turn it back and the music stays, so you can turn again, or hold it turned to keep going. It changes the music only.</div>' +
+      return h + '<div class="sub">Hold an open hand up to the tablet, palm to the screen, until the dial shows. Turn it <b>clockwise</b> for louder and <b>anticlockwise</b> for softer: the music goes along with your hand, both ways. Take your hand away when it sounds right, and it stays there. It changes the music only.</div><div class="sub"><b>The hub has to be on the screen</b>, not the Spotify app: start the music in Spotify, then press the Home button.</div>' +
         '<div class="row"><button class="btn ' + (isOn() ? '' : 'primary') + '" data-hand="' + (isOn() ? 'off' : 'on') + '">' + (isOn() ? 'Turn it off' : 'Turn it on') + '</button></div><div id="handSay" class="sub"></div>' +
         U.how('handcam', 'When the camera is on', 'Only while music plays on this tablet and the hub is on its screen, and a note at the bottom of the screen says so. The tablet looks at the pictures itself: none is saved or sent anywhere.');
     },
