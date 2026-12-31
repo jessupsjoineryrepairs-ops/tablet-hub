@@ -60,7 +60,7 @@
   function joints(w, h, b, sure) {
     var n = nets[1], at = n.M / 4, p = [], i, k = b.side / n.size;
     e.cut(room, w, h, b.x, b.y, b.side, b.c, b.s, n.M + 4 * n.look, n.size); e.run(n.M, n.T, n.steps, tmp);
-    if (squash(F[at + n.out[1]]) < (sure || SURE)) return null;
+    var is = squash(F[at + n.out[1]]); if (is < (sure || SURE)) return null; p.sure = is;
     for (i = 0; i < 21; i++) { var x = F[at + n.out[0] + 3 * i] * k - b.side / 2, y = F[at + n.out[0] + 3 * i + 1] * k - b.side / 2; p.push([b.x + x * b.c - y * b.s, b.y + x * b.s + y * b.c]); }
     return p;
   }
@@ -84,12 +84,13 @@
     var w = m.pic ? m.pic.width : m.w, h = m.pic ? m.pic.height : m.h, k = m.pic ? Math.min(1, 1280 / w, 720 / h) : 1; w = Math.round(w * k); h = Math.round(h * k);
     if (w * h > most) throw new Error('the picture is too large'); B.set(dots(m, w, h), room); return [w, h];
   }
+  function held(p, z) { var s = HandTurn.look(p, z[0], z[1]); s.sure = p.sure; return s; }
   function see(m) {
     var t = m.t, z, p, mv;
     if (box) {
       tiny = null; // (with a hand in sight, what moves doesn't matter)
       z = full(m); p = joints(z[0], z[1], ahead(box, t), FOLLOW);
-      if (p) { box = track(round(p), t); awake = t + 2500; sight = p; var s = HandTurn.look(p, z[0], z[1]), r = turn.see(s, t); r.at = s.turn; r.did = 'hand'; r.why = !s.some ? 'open' : s.near > 0.6 || !s.inside ? 'close' : Math.abs(s.turn) > 40 ? 'up' : ''; if (r.on || !since) since = t; if ((!r.on && t - since > 15000) || Math.abs(r.at) > 118) { box = null; since = 0; next = t + 1500; } return r; } // (a hand that rests in sight: only a look now and then)
+      if (p) { box = track(round(p), t); awake = t + 2500; sight = p; var s = held(p, z), r = turn.see(s, t); r.at = s.turn; r.did = 'hand'; r.why = r.on ? '' : !s.open || !s.real ? 'open' : s.near > 0.6 || !s.inside ? 'close' : Math.abs(s.turn) > 32 ? 'up' : s.near <= 0.06 ? 'far' : 'still'; if (r.on || !since) since = t; if ((!r.on && t - since > 15000) || Math.abs(r.at) > 118) { box = null; since = 0; next = t + 1500; } return r; } // (a hand that rests in sight: only a look now and then)
       mid = [box.x / z[0], box.y / z[1]]; last = { x: box.x, y: box.y, side: box.side * 1.9, till: t + 1500 }; box = null; since = 0; looked = 0; next = 0;
     } else { mv = moved(m); if (mv) { awake = t + 2500; mid = mv; } }
     if (awake === Infinity) awake = t + 2000; // the camera has just come on: a hand may be up already
@@ -104,7 +105,7 @@
     else box = palm(z[0], z[1], no === 2 ? 0 : no === 4 ? z[0] - side : fit(mid[0] * z[0], z[0]), fit(mid[1] * z[1] - (no === 3 ? side / 2 : no === 5 ? side / 4 : 0), z[1]), side); if (!box) { tries++; return o; }
     p = joints(z[0], z[1], box); if (!p) { box.side *= 0.72; p = joints(z[0], z[1], box); } // (the first square is a guess from the palm alone)
     if (!p) { box = null; tries++; return o; }
-    box = track(round(p), t); sight = p; since = t; looked = 0; tries = 0; var back = o.back; o = turn.see(HandTurn.look(p, z[0], z[1]), t); o.back = Math.max(o.back, back); o.did = 'hand'; return o;
+    box = track(round(p), t); sight = p; since = t; looked = 0; tries = 0; var back = o.back; o = turn.see(held(p, z), t); o.back = Math.max(o.back, back); o.did = 'hand'; return o;
   }
   // How long the tablet may rest before the next picture. Something moves: a hand may be coming up, so it hardly rests at all; but when that goes on for a
   // while without a hand (people about in the room), it looks about three times a second.

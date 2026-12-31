@@ -1,5 +1,5 @@
 /* The music, louder or softer with a turn of the hand in front of the wall tablet's own camera. Off until somebody turns it on (Settings → Cameras).
-   The camera is only on while music plays on this tablet and the hub is what's on its screen, and the hub says so for as long as it is. The pictures go to
+   The camera is only on while music plays on this tablet and the hub is what's on its screen. (No note about it on the screen: "I don't want the notification saying that the camera is on", 31 December 2026. Settings says it.) The pictures go to
    hand/worker.js, beside the page, and no further: nothing is kept, nothing is sent. What a turn is, is in hand/turn.js. */
 (function () {
   'use strict';
@@ -33,14 +33,14 @@
       if (asking !== no) return st.getTracks().forEach(function (t) { t.stop(); }); // no longer wanted
       asking = 0; bad = 0; problem = ''; try { localStorage.setItem('hubCamOk', '1'); } catch (e) {}
       var v = document.createElement('video'); v.muted = true; v.playsInline = true; v.srcObject = st;
-      var c = cam = { stream: st, video: v, news: true }; $('handOn').className = 'hand-on';
+      var c = cam = { stream: st, video: v, news: true };
       st.getTracks()[0].onended = function () { if (cam === c) { stop(); wait = Date.now() + 3000; } }; // another app took it
       return v.play().then(function () { if (cam === c) { worker.postMessage({ fresh: true }); shoot(); } });
     }).catch(function (e) { if (asking === no) asking = 0; stop(); if (++bad < 3) { wait = Date.now() + 1200; return; } fail((e && e.message) || 'The tablet\'s camera wouldn\'t start.'); });
   }
   function fail(why) { problem = why; wait = Date.now() + 60000; console.warn('[hand] ' + why); say(); }
   function stop() {
-    asking = 0; sees = ''; clearTimeout(timer); $('handOn').className = 'hand-on hidden'; hide(); if (!cam) return;
+    asking = 0; sees = ''; clearTimeout(timer); hide(); if (!cam) return;
     cam.stream.getTracks().forEach(function (t) { t.onended = null; t.stop(); }); cam.video.srcObject = null; cam = null;
   }
   // One picture at a time: the next goes when the last has been looked at and the worker has had its rest, and the camera has a new one. It is taken the moment it is there.
@@ -60,7 +60,7 @@
     if (r.error) { stop(); worker.terminate(); worker = null; ready = false; return fail('This tablet can\'t follow a hand: ' + r.error); }
     if (!cam) return;
     if (r.did !== 'still') { slow.push(r.ms); if (slow.length > 20) slow.shift(); }
-    var now = r.did !== 'hand' ? (r.on ? sees : '') : r.on ? '✓ I see your hand. Turn it.' : r.why === 'open' ? 'I see your hand. Open it, fingers up.' : r.why === 'close' ? 'I see your hand, but it is too close. Move it back a little.' : r.why === 'up' ? 'I see your hand. Hold it upright first.' : 'I see your hand. Lower it and hold it up again.';
+    var now = r.did !== 'hand' ? (r.on ? sees : '') : r.on ? '✓ I see your hand. Turn it.' : r.why === 'open' ? 'I see your hand. Open it, fingers up.' : r.why === 'close' ? 'I see your hand, but it is too close. Move it back a little.' : r.why === 'up' ? 'I see your hand. Hold it upright first.' : r.why === 'far' ? 'I see your hand, but it is too far away. Come a little closer.' : 'I see your hand. Hold it still for a moment.';
     if (now !== sees) { sees = now; say(); } // (its settings: why nothing happens)
     turned(r); shoot(r.wait);
   }
@@ -102,9 +102,9 @@
     settings: function () {
       var h = '<h3>Turn the music with your hand</h3>';
       if (!can()) return h + '<div class="sub">The Home app needs updating first: Settings → More → Update the Home app.</div>';
-      return h + '<div class="sub">Hold an open hand up to the tablet, palm to the screen, until the dial shows. Turn it <b>clockwise</b> for louder and <b>anticlockwise</b> for softer: the music goes along with your hand, both ways. Take your hand away when it sounds right, and it stays there. It changes the music only.</div><div class="sub"><b>The hub has to be on the screen</b>, not the Spotify app: start the music in Spotify, then press the Home button.</div>' +
+      return h + '<div class="sub">Hold an open hand up to the tablet, fingers up, and keep it still until the dial shows. Nothing happens before that. Turn it <b>clockwise</b> for louder and <b>anticlockwise</b> for softer: the music goes along with your hand. Coming back changes nothing, so you can turn again and again. Take your hand away when it sounds right. It changes the music only.</div><div class="sub"><b>The hub has to be on the screen</b>, not the Spotify app: start the music in Spotify, then press the Home button.</div>' +
         '<div class="row"><button class="btn ' + (isOn() ? '' : 'primary') + '" data-hand="' + (isOn() ? 'off' : 'on') + '">' + (isOn() ? 'Turn it off' : 'Turn it on') + '</button></div><div id="handSay" class="sub"></div>' +
-        U.how('handcam', 'When the camera is on', 'Only while music plays on this tablet and the hub is on its screen, and a note at the bottom of the screen says so. The tablet looks at the pictures itself: none is saved or sent anywhere.');
+        U.how('handcam', 'When the camera is on', 'Only while music plays on this tablet and the hub is on its screen. It goes off a few seconds after the music stops, and at once when another app is opened. The tablet looks at the pictures itself: none is saved or sent anywhere.');
     },
     tap: function (b) {
       problem = ''; wait = bad = 0; var on = b.getAttribute('data-hand') === 'on';
