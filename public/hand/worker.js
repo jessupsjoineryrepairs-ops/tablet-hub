@@ -10,7 +10,8 @@
   importScripts('turn.js');
   var e = null, F = null, B = null, nets = null, tmp = 0, room = 0, most = 0, turn = new HandTurn.Turn();
   var box = null, awake = -1, looked = 0, next = 0, tries = 0, mid = [0.5, 0.5], tiny = null, sight = null, last = null, way = null, small = null, big = null, since = 0;
-  var TW = 48, TH = 27, SURE = 0.6, FOLLOW = 0.45, NEAR = 70, came = 0;
+  var TW = 48, TH = 27, SURE = 0.6, FOLLOW = 0.45, NEAR = 70, came = 0, large = -1e9;
+  var CLOSE = [0, 6, 0, 6, 1, 0, 6, 3], ANY = [0, 6, 1, 2, 3, 6, 4, 5]; // which square to look in, one after the other (0: as high as the picture, 6: higher still, 1, 3 and 5: half as high, 2 and 4: its left and right); something close by moves: it fills most of the picture
   function half(h) { var s = h & 0x8000 ? -1 : 1, x = (h >> 10) & 31, f = h & 1023; return x === 0 ? s * f * Math.pow(2, -24) : x === 31 ? s * 65504 : s * (1 + f / 1024) * Math.pow(2, x - 15); }
   function squash(x) { return 1 / (1 + Math.exp(-x)); }
   function get(f) { return fetch(f).then(function (r) { if (!r.ok) throw new Error(f + ' is missing'); return r.arrayBuffer(); }); }
@@ -92,7 +93,7 @@
       z = full(m); p = joints(z[0], z[1], ahead(box, t), FOLLOW);
       if (p) { box = track(round(p), t); awake = t + 2500; sight = p; var s = held(p, z), r = turn.see(s, t); r.at = s.turn; r.did = 'hand'; r.why = r.on ? '' : !s.open || !s.real ? 'open' : s.near >= 0.8 || !s.inside ? 'close' : Math.abs(s.turn) > 38 ? 'up' : s.near <= 0.055 ? 'far' : 'still'; if (r.on || !since) since = t; if ((!r.on && t - since > 15000) || Math.abs(r.at) > 118) { box = null; since = 0; next = t + 1500; } return r; } // (a hand that rests in sight: only a look now and then)
       mid = [box.x / z[0], box.y / z[1]]; last = { x: box.x, y: box.y, side: box.side * 1.9, till: t + 1500 }; box = null; since = 0; looked = 0; next = 0;
-    } else { mv = moved(m); if (mv) { awake = t + 2500; mid = mv; if (mv[2] > NEAR) tries = 0; if (t - came > 1200) looked = 0; came = t; } } // (something large moves, so close by: it keeps looking as often as it can)
+    } else { mv = moved(m); if (mv) { awake = t + 2500; mid = mv; if (mv[2] > NEAR) { tries = 0; large = t; } if (t - came > 1200) looked = 0; came = t; } } // (something large moves, so close by: it keeps looking as often as it can)
     if (awake === Infinity) awake = t + 2000; // the camera has just come on: a hand may be up already
     var o = turn.see(null, t); o.did = 'still'; if (t > awake) tries = 0;
     if (t > awake || t < next) return o;
@@ -100,7 +101,7 @@
     // One square is as high as the picture, and the next half as high, for a hand that is further away: first where it moved, then the rest of a wide picture.
     // In between one that is higher than the picture: a hand held close with its fingers spread fills all of it, and the network has to see some room round a hand.
     // A hand that was in sight a moment ago is looked for where it was.
-    var near = !!last && t < last.till && !last.just, no = near ? 0 : looked++ % 8, wide = no === 1 || no === 5; no = [0, 0, 1, 2, 3, 0, 4, 5][no]; var side = wide ? z[1] * 1.6 : no % 2 ? z[1] / 2 : z[1], fit = function (v, all) { return side > all ? (all - side) / 2 : Math.max(0, Math.min(all - side, v - side / 2)); };
+    var near = !!last && t < last.till && !last.just, no = near ? 0 : (t - large < 600 ? CLOSE : ANY)[looked++ % 8], wide = no === 6; if (wide) no = 0; var side = wide ? z[1] * 1.6 : no % 2 ? z[1] / 2 : z[1], fit = function (v, all) { return side > all ? (all - side) / 2 : Math.max(0, Math.min(all - side, v - side / 2)); };
     if (last) last.just = near; // (there, and the rest of the picture in turn)
     if (near) { side = Math.max(z[1] / 3, Math.min(z[1], last.side)); box = palm(z[0], z[1], fit(last.x, z[0]), fit(last.y, z[1]), side, FOLLOW); } // (a hand that turns fast is blurred)
     else box = palm(z[0], z[1], no === 2 ? 0 : no === 4 ? z[0] - side : fit(mid[0] * z[0], z[0]), fit(mid[1] * z[1] - (no === 3 ? side / 2 : no === 5 ? side / 4 : 0), z[1]), side); if (!box) { tries++; return o; }
@@ -110,7 +111,7 @@
   }
   // How long the tablet may rest before the next picture. Something moves: a hand may be coming up, so it hardly rests at all; but when that goes on for a
   // while without a hand (people about in the room), it looks about three times a second.
-  function pause(did, ms, t) { return did === 'still' ? 45 : did === 'looked' ? tries > 14 ? Math.max(220, 2 * ms) : 15 : turn.on || t - since < 2000 ? 4 : Math.max(60, ms); }
+  function pause(did, ms, t) { return did === 'still' ? 28 : did === 'looked' ? tries > 14 ? Math.max(220, 2 * ms) : 15 : turn.on || t - since < 2000 ? 4 : Math.max(60, ms); }
   onmessage = function (ev) {
     var m = ev.data; if (m.fresh) { awake = Infinity; tiny = null; box = last = null; tries = 0; next = 0; turn.fresh(); return; } if (!e) { if (m.pic && m.pic.close) m.pic.close(); return; }
     var t0 = performance.now(), r;

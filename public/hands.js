@@ -81,27 +81,45 @@
     if (!r.on) { aim = null; if (v !== null) glide(v); return hide(); }
     if (r.did === 'hand') { seenAt = Date.now(); clearTimeout(hide.t); show(v === null ? U.musicVolume() : v, r.turn); } else { if (v !== null) glide(v); if (Date.now() - seenAt > 350) hide(); } // the hand is gone: what it says now is what it stays at
   }
-  // The number, its ring and the bar at the top move as one, evenly, however many looks a second there are.
-  var goal = null, shown = null, frame = 0;
+  // The gauge: round its edge a mark for every two hundredths, inside that the arc, and in the middle a knob that turns with the hand. ("Make the gauges better, more professional", 31 December 2026)
+  var A0 = -135, SPAN = 270, LEN = 0, ticks = [], lit = -1;
+  function spot(r, deg) { var a = deg * Math.PI / 180; return (200 + r * Math.sin(a)).toFixed(2) + ' ' + (200 - r * Math.cos(a)).toFixed(2); }
+  function build(el) {
+    var arc = 'M' + spot(150, A0) + 'A150 150 0 1 1 ' + spot(150, A0 + SPAN), h = '', k; LEN = 150 * SPAN * Math.PI / 180;
+    for (k = 0; k <= 50; k++) h += '<path class="hd-t' + (k % 5 ? '' : ' big') + '" d="M' + spot(k % 5 ? 172 : 169, A0 + SPAN * k / 50) + 'L' + spot(180, A0 + SPAN * k / 50) + '"/>';
+    var grip = ''; for (k = 0; k < 72; k++) grip += 'M' + spot(119, k * 5) + 'L' + spot(125, k * 5);
+    el.innerHTML = '<svg viewBox="0 0 400 400"><defs><linearGradient id="hdG" x1="0" y1="1" x2="1" y2="0"><stop class="hd-g1" offset="0"/><stop class="hd-g2" offset=".55"/><stop class="hd-g3" offset="1"/></linearGradient><radialGradient id="hdK" cx=".5" cy=".28" r=".8"><stop class="hd-k1" offset="0"/><stop class="hd-k2" offset="1"/></radialGradient></defs>' +
+      '<g>' + h + '</g><path class="hd-track" d="' + arc + '"/><path class="hd-glow" d="' + arc + '"/><path class="hd-arc" d="' + arc + '"/><g class="hd-cap"><circle class="hd-halo" cx="200" cy="50" r="17"/><circle cx="200" cy="50" r="10"/></g>' +
+      '<circle class="hd-knob" cx="200" cy="200" r="126"/><g class="hd-turn"><path class="hd-grip" d="' + grip + '"/><path class="hd-mark" d="M200 78.5V86"/></g><circle class="hd-face" cx="200" cy="200" r="110"/></svg>' +
+      '<div class="hd-mid"><b></b></div><span></span>';
+    ticks = [].slice.call(el.querySelectorAll('.hd-t')); lit = -1;
+  }
+  function gauge(v, turn) {
+    var el = $('handDial'), n = Math.round(v), k; if (!el.firstChild) return;
+    [].forEach.call(el.querySelectorAll('.hd-arc, .hd-glow'), function (p) { p.style.strokeDasharray = (LEN * v / 100).toFixed(1) + ' 2000'; p.style.opacity = v > 0.3 ? '' : 0; });
+    el.querySelector('.hd-cap').style.transform = 'rotate(' + (A0 + SPAN * v / 100).toFixed(2) + 'deg)'; el.querySelector('.hd-turn').style.transform = 'rotate(' + turn.toFixed(2) + 'deg)';
+    var on = v > 0.3 ? Math.floor(v / 2 + 0.01) : -1; if (on !== lit) { lit = on; for (k = 0; k < ticks.length; k++) ticks[k].classList.toggle('on', k <= on); }
+    var b = el.querySelector('b'), s = n ? n + '<i>%</i>' : 'Off'; if (b._s !== s) b.innerHTML = b._s = s;
+  }
+  // The number, its arc and the bar at the top move as one, evenly, however many looks a second there are. The knob goes along with the hand.
+  var goal = null, shown = null, frame = 0, aimed = 0, lean = 0;
   function glide(v) { goal = v; if (shown === null) shown = v; if (!frame) step(); }
   function step() {
-    var d = goal - shown; shown = Math.abs(d) < 0.6 ? goal : shown + d * 0.35; var n = Math.round(shown), el = $('handDial'), b = el.querySelector('b');
-    if (b) { el.style.setProperty('--hv', shown.toFixed(1) + '%'); b.textContent = n ? n + '%' : 'Off'; }
-    if (window.HubPlaying && HubPlaying.level) HubPlaying.level(n);
-    frame = shown === goal ? 0 : requestAnimationFrame(step);
+    var d = goal - shown, e = aimed - lean; shown = Math.abs(d) < 0.3 ? goal : shown + d * 0.35; lean = Math.abs(e) < 0.3 ? aimed : lean + e * 0.4;
+    gauge(shown, lean); if (window.HubPlaying && HubPlaying.level) HubPlaying.level(Math.round(shown));
+    frame = shown === goal && lean === aimed ? 0 : requestAnimationFrame(step);
   }
   function show(v, turn) {
-    var el = $('handDial'); if (!shownAt) shown = null; shownAt = Date.now();
-    if (!el.firstChild) el.innerHTML = '<div class="hd-ring"><i></i><b></b><small>Music</small></div><span></span>';
-    el.className = 'hand-dial'; glide(v); el.style.setProperty('--turn', Math.max(-70, Math.min(70, turn)) + 'deg');
-    el.lastChild.textContent = Date.now() - movedAt > 700 ? 'Turn your hand' : going > 0 ? (v === 100 ? 'As loud as it goes' : 'Louder') : 'Softer';
+    var el = $('handDial'), now = Date.now(); if (!el.firstChild) build(el); if (!shownAt) { shown = null; lean = 0; movedAt = 0; } shownAt = now;
+    aimed = Math.max(-100, Math.min(100, turn)); el.className = 'hand-dial'; glide(v);
+    var say = !movedAt ? 'Turn your hand' : now - movedAt > 700 ? 'Music' : going > 0 ? (v === 100 ? 'Loudest' : 'Louder') : 'Softer', s = el.lastChild; if (s.textContent !== say) s.textContent = say;
   }
-  function hide() { if (shownAt && Date.now() - shownAt > 700) { shownAt = 0; $('handDial').className = 'hand-dial hidden'; } else if (shownAt) { clearTimeout(hide.t); hide.t = setTimeout(hide, 720); } }
+  function hide() { if (shownAt && Date.now() - shownAt > 700) { shownAt = 0; var el = $('handDial'); el.className = 'hand-dial bye'; clearTimeout(hide.o); hide.o = setTimeout(function () { if (!shownAt) el.className = 'hand-dial hidden'; }, 220); } else if (shownAt) { clearTimeout(hide.t); hide.t = setTimeout(hide, 720); } }
 
   function check() { if (want()) start(); else if (cam || asking) stop(); else if (!worker && isOn() && can() && !document.hidden && Date.now() > wait) wake(); say(); }
   setInterval(check, 300);
   window.addEventListener('focus', function () { cover = false; }); // the window that lay over the hub was closed
-  document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); else check(); }); // (back on the hub: the camera comes on at once)
   document.addEventListener('hubselfie', function (e) { if (e.detail && e.detail.on) stop(); else { wait = Date.now() + 250; setTimeout(check, 260); } }); // before the photo's own camera starts, and right after it
   document.addEventListener('pointerdown', function () { cover = false; }, true); // the hub itself is touched, so nothing lies over it
 
@@ -113,7 +131,7 @@
     settings: function () {
       var h = '<h3>Turn the music with your hand</h3>';
       if (!can()) return h + '<div class="sub">The Home app needs updating first: Settings → More → Update the Home app.</div>';
-      return h + '<div class="sub">Hold an open hand up in front of the tablet, a foot or two away, fingers spread and pointing up and a little higher than the middle of the screen. Keep it still until the dial shows. Nothing happens before that. Turn it <b>clockwise</b> for louder and <b>anticlockwise</b> for softer: the music goes along with your hand, both ways. Hold it far round and it goes on by itself. Take your hand away when it sounds right. It changes the music only.</div><div class="sub"><b>The hub has to be on the screen</b>, not the Spotify app: start the music in Spotify, then press the Home button.</div>' +
+      return h + '<div class="sub">Hold an open hand up in front of the tablet, a foot or two away, fingers spread and pointing up and a little higher than the middle of the screen. The gauge shows as it comes up. Turn it <b>clockwise</b> for louder and <b>anticlockwise</b> for softer: the music goes along with your hand, both ways. Hold it far round and it goes on by itself. Take your hand away when it sounds right. It changes the music only.</div><div class="sub"><b>The hub has to be on the screen</b>, not the Spotify app: start the music in Spotify, then press the Home button.</div>' +
         '<div class="row"><button class="btn ' + (isOn() ? '' : 'primary') + '" data-hand="' + (isOn() ? 'off' : 'on') + '">' + (isOn() ? 'Turn it off' : 'Turn it on') + '</button></div><div id="handSay" class="sub"></div>' +
         U.how('handcam', 'When the camera is on', 'Only while music plays on this tablet and the hub is on its screen. It goes off a few seconds after the music stops, and at once when another app is opened. The tablet looks at the pictures itself: none is saved or sent anywhere.');
     },
