@@ -6,7 +6,7 @@
 (function (root) {
   'use strict';
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
-  function ease(t) { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function ease(t) { return 0.5 - Math.cos(Math.PI * clamp(t, 0, 1)) / 2; } // (it sets off at once and nowhere hurries: "smooth as", 31 December 2026)
   // Where the four corners are at t (0 to 1), as [left top, right top, right bottom, left bottom]. The side nearest the goal gets there first and pulls
   // the rest in behind it. r: the window { left, top, width, height }; to: { x, y, w } the middle of the goal and how wide the window ends up.
   function quad(r, to, t) {
@@ -33,9 +33,12 @@
     var x = o.left + o.width / 2, y = o.top + o.height / 2;
     return { x: clamp(x, 6, wide - 6), y: clamp(y, 6, high - 6), w: clamp(Math.min(o.width, o.height) * 0.8, 24, 110) };
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { quad: quad, matrix: matrix, goal: goal }; return; }
+  // The browser finds its own way from one worked-out moment to the next, and with a picture that leans that isn't the straight one: with 16 of them it was up to 20 dots
+  // beside where it should be, and back, sixteen times on the way ("a little bit glitchy", 31 December 2026). This many, and it is always within half a dot.
+  var STEPS = 120;
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { quad: quad, matrix: matrix, goal: goal, STEPS: STEPS }; return; }
 
-  var $ = function (id) { return document.getElementById(id); }, STEPS = 16;
+  var $ = function (id) { return document.getElementById(id); };
   // What moves (in), what fades behind it (back), and for the panels at the side the edge they live in.
   var IN = [['.sheet', '.sheet-card'], ['.menu.lights', '.lights-card', '.menu-back'], ['.menu', '.menu-card', '.menu-back'], ['.drawer', '.drawer-card', '.drawer-back'], ['.netinfo-bg', '.netinfo'], ['.rv-menu', '.card']];
   var SIDE = { menu: function (w, h) { return { left: 0, top: h / 2 - 45, width: 10, height: 90 }; }, lights: function (w, h) { return { left: w - 10, top: h / 2 - 45, width: 10, height: 90 }; } };
@@ -70,11 +73,17 @@
 
   function finish(w) {
     var a = live.get(w), f = waiting.get(w); if (!a) return; live.delete(w); waiting.delete(w);
-    a.anims.forEach(function (x) { x.cancel(); }); w.style.removeProperty('display'); w.removeAttribute('data-away');
+    a.anims.forEach(function (x) { x.cancel(); }); w.style.removeProperty('display'); w.removeAttribute('data-away'); bright(w, a);
     if (a.off) w.remove(); else if (w.className === a.dressed) w.className = a.bare;
     seen.takeRecords(); if (f) f();
   }
-  function stop(w) { var a = live.get(w); if (!a) return; live.delete(w); waiting.delete(w); a.anims.forEach(function (x) { x.cancel(); }); w.style.removeProperty('display'); w.removeAttribute('data-away'); }
+  function stop(w) { var a = live.get(w); if (!a) return; live.delete(w); waiting.delete(w); a.anims.forEach(function (x) { x.cancel(); }); w.style.removeProperty('display'); w.removeAttribute('data-away'); bright(w, a); }
+  // The dark behind a window fades as a sheet of its own, which costs nothing. (Its colour itself changing was painted anew, all over the screen, for every picture.)
+  function dark(w) {
+    var c = getComputedStyle(w), d = document.createElement('div'); d.setAttribute('aria-hidden', 'true');
+    d.style.cssText = 'position:absolute;left:0;top:0;right:0;bottom:0;margin:0;'; d.style.background = c.background; w.insertBefore(d, w.firstChild); w.style.setProperty('background', 'none', 'important'); return d;
+  }
+  function bright(w, a) { a.one.style.removeProperty('transform-origin'); if (a.dark) { a.dark.remove(); w.style.removeProperty('background'); } }
   function away(w, was, off) {
     var now = w.className, part = IN.filter(function (x) { return w.matches(x[0]); })[0];
     w.className = was; // measured as it was: some looks go with their class
@@ -82,15 +91,15 @@
     var f = document.activeElement; if (f && w.contains(f) && f.blur) f.blur(); // the phone's keyboard goes at once
     if (show === 'none' || r.width < 20 || r.height < 20) { w.className = now; return false; }
     var dressed = off ? was : was + ' hidden'; w.className = dressed; w.style.setProperty('display', show, 'important'); w.setAttribute('data-away', '');
-    var x0 = r.left - shift[4], y0 = r.top - shift[5], to = goal(originBox(w), innerWidth, innerHeight), frames = [], ms = Math.round(clamp(300 + Math.hypot(to.x - r.left - r.width / 2, to.y - r.top - r.height / 2) * 0.12, 320, 420));
+    var x0 = r.left - shift[4], y0 = r.top - shift[5], to = goal(originBox(w), innerWidth, innerHeight), frames = [], ms = Math.round(clamp(300 + Math.hypot(to.x - r.left - r.width / 2, to.y - r.top - r.height / 2) * 0.13, 340, 450));
     for (var i = 0; i <= STEPS; i++) {
       var t = i / STEPS, q = quad(r, to, t).map(function (p) { return [p[0] - x0, p[1] - y0]; });
-      frames.push({ transform: 'matrix3d(' + matrix(r.width, r.height, q).map(function (v) { return +v.toFixed(7); }).join(',') + ')', opacity: t < 0.8 ? 1 : Math.max(0, 1 - (t - 0.8) / 0.2), transformOrigin: '0 0' });
+      frames.push({ transform: 'matrix3d(' + matrix(r.width, r.height, q).map(function (v) { return +v.toFixed(7); }).join(',') + ')', opacity: t < 0.8 ? 1 : Math.max(0, 1 - (t - 0.8) / 0.2) });
     }
-    var anims = [one.animate(frames, { duration: ms, easing: 'linear', fill: 'forwards' })];
-    if (back) anims.push(back.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms * 0.7, fill: 'forwards' }));
-    else if (one !== w) anims.push(w.animate([{ backgroundColor: getComputedStyle(w).backgroundColor }, { backgroundColor: 'rgba(0,0,0,0)' }], { duration: ms * 0.7, fill: 'forwards' }));
-    live.set(w, { anims: anims, bare: now, dressed: dressed, off: off });
+    one.style.setProperty('transform-origin', '0 0', 'important');
+    var sheet = !back && one !== w ? dark(w) : null, anims = [one.animate(frames, { duration: ms, easing: 'linear', fill: 'forwards' })];
+    if (back || sheet) anims.push((back || sheet).animate([{ opacity: 1 }, { opacity: 0 }], { duration: ms * 0.7, fill: 'forwards' }));
+    live.set(w, { anims: anims, bare: now, dressed: dressed, off: off, dark: sheet, one: one });
     anims[0].onfinish = function () { finish(w); }; setTimeout(function () { if (live.get(w) && live.get(w).anims === anims) finish(w); }, ms + 250); // also when the screen went dark on the way
     return true;
   }

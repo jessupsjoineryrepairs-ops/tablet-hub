@@ -6,12 +6,16 @@
 // The hand can be taken away at any moment: the music stays where it is. A wave, to and fro past upright, or an arm that is put down sideways, is put back.
 (function (root) {
   'use strict';
-  var DEAD = 10, SLACK = 2, MOST = 80, FAR = 112, LONG = 12000, HOLD = 350, QUICK = 80, SETTLE = 300, UPRIGHT = 38, LOST = 1500, DRIFT = 1.6, LINGER = 1300, BRISK = 410, RISE = 28, CIRCLE = 30, ROUND = 60, GO = 500;
+  var DEAD = 6, SLACK = 2, REST = 3, MOST = 80, FAR = 112, LONG = 12000, HOLD = 350, QUICK = 80, SETTLE = 220, UPRIGHT = 38, LOST = 1500, DRIFT = 1.6, LINGER = 1300, BRISK = 410, RISE = 28, CIRCLE = 30, ROUND = 60, GO = 500;
   var AWAY = 900, LITTLE = 18, GAP = 500; // what it turned back by just before it was taken away, and no more than this; out of sight for longer than this: from here on
-  // How loud for how far round, in hundredths: nothing near upright, and from there on every degree the same ("the bar to 0 to 100% is real funny", 31 December 2026: it went
-  // quicker further on, and in jumps). 25 degrees is 12, 45 is 28, 65 is 44. ("I just moved a tiny bit and it
-  // moves really exactly. So I have to move my hand a little bit longer", 31 December 2026: it was nearly twice that.)
-  function loud(d) { var a = Math.min(MOST, Math.abs(d)), v = a < DEAD ? 0 : 0.8 * (a - DEAD); return d < 0 ? -v : v; }
+  // How loud for how far round, in hundredths: nothing near upright, a little for a little way, and from there on every degree the same ("the bar to 0 to 100% is real funny",
+  // 31 December 2026: it went quicker further on, and in jumps). 25 degrees is 9, 45 is 25, 65 is 41. ("I just moved a tiny bit and it moves really exactly. So I have to
+  // move my hand a little bit longer": that is why near upright is nothing. "Make it more quicker and more responsive", the same day: it was the first 12 degrees, a quarter of a second
+  // of turning before anything happened.)
+  function loud(d) { var a = Math.min(MOST, Math.abs(d)), v = a < DEAD ? 0 : a < 20 ? 0.5 * (a - DEAD) : 0.5 * (20 - DEAD) + 0.8 * (a - 20); return d < 0 ? -v : v; }
+  // What the camera shows is a moment old by the time it has been looked at. A hand that turns briskly has gone on meanwhile, so the music does too; as it slows down that goes to nothing.
+  function lead(rate) { var r = Math.abs(rate), v = Math.min(8, 0.04 * r * Math.max(0, Math.min(1, (r - 60) / 50))); return rate < 0 ? -v : v; }
+  function least(a, b) { return Math.abs(a) < Math.abs(b) ? a : b; }
   function far(a, b) { var x = a[0] - b[0], y = a[1] - b[1]; return Math.sqrt(x * x + y * y); }
   function off(a, b) { var d = a - b; return d > 180 ? d - 360 : d < -180 ? d + 360 : d; }
   // p: the 21 joints, in dots of the camera's picture as it comes (not mirrored); w, h: its size.
@@ -21,7 +25,7 @@
     [[8, 6], [12, 10], [16, 14], [20, 18]].forEach(function (f) { if (far(p[f[0]], p[0]) > 1.12 * far(p[f[1]], p[0])) out++; });
     // The knuckles have to be in the picture; held close to the tablet, or lower than its camera, the fingertips or the wrist may reach out of it.
     var inside = p.every(function (q, i) { var m = i % 4 === 1 && i > 4 ? 0.02 : i ? 0.25 : 0.35; return q[0] > -m * w && q[1] > -m * h && q[0] < (1 + m) * w && q[1] < (1 + m) * h; });
-    return { turn: -Math.atan2(x, -y) * 180 / Math.PI, size: size, x: (k[0] + p[0][0]) / 2, y: (k[1] + p[0][1]) / 2, near: size / h,
+    return { turn: -Math.atan2(x, -y) * 180 / Math.PI, size: size, x: (k[0] + p[0][0]) / 2, y: (k[1] + p[0][1]) / 2, near: size / h, tall: far(p[12], p[0]) / h,
       real: real(p, size), open: out === 4, some: out >= 3, flat: far(p[5], p[17]) > 0.42 * size, edge: far(p[5], p[17]) < 0.22 * size, inside: inside };
   }
   // Is it really an open hand that is held up, and not something that looks like one, or a hand that is busy? Four straight fingers in a row, together or spread wide ("like a spaced out hand"), going about the way the hand goes, and near enough.
@@ -29,11 +33,15 @@
     var ux = 0, uy = 0, side = [], ok = 0; [5, 9, 13, 17].forEach(function (i) { ux += (p[i][0] - p[0][0]) / 4; uy += (p[i][1] - p[0][1]) / 4; }); var u = Math.sqrt(ux * ux + uy * uy) || 1; ux /= u; uy /= u;
     [5, 9, 13, 17].forEach(function (i) {
       var way = far(p[i], p[i + 3]), all = far(p[i], p[i + 1]) + far(p[i + 1], p[i + 2]) + far(p[i + 2], p[i + 3]), along = (p[i + 3][0] - p[i][0]) * ux + (p[i + 3][1] - p[i][1]) * uy;
-      side.push(p[i][1] * ux - p[i][0] * uy); if (way > 0.82 * all && way > 0.3 * size && way < 2.4 * size && along > (i === 9 || i === 13 ? 0.68 : 0.5) * way) ok++;
+      side.push(p[i][1] * ux - p[i][0] * uy); if (way > 0.86 * all && way > 0.4 * size && way < 2.4 * size && along > (i === 9 || i === 13 ? 0.68 : 0.5) * way) ok++;
     });
     var a = side[1] - side[0], b = side[2] - side[1], c = side[3] - side[2]; return ok === 4 && a * b > 0 && b * c > 0;
   }
-  function fit(s) { return s.open && s.real && s.flat && s.inside && s.near > 0.055 && s.near < 0.8 && !(s.sure < 0.72); }
+  // (Nearer than a hand's length is a hand that is doing something at the tablet. "I just got a false alert on the volume, I was just fiddling", 31 December 2026: it was 0.8, and less sure.)
+  // Further than about a metre is somebody in the room. "Someone was having a drink about 1.5 metres away and it picks up the volume. You need to make sure it's a palm in front of it", the same day: so it is
+  // near, and it shows its palm: the back of a hand, as round a glass, is nothing. (palm: the back of a real hand is about -2, a palm 2 to 7; the second network can tell, see worker.js)
+  var CLOSE = 0.5, FARTHEST = 0.2, SURE = 0.8, BACK = -0.7;
+  function fit(s) { return s.open && s.real && s.flat && s.inside && s.tall > FARTHEST && s.near < CLOSE && !(s.sure < SURE) && !(s.palm <= BACK); }
   // see(hand or null, ms) -> { on: the dial shows, turn: how far, move: louder or softer by so many hundredths, now; begin: 2 where the hand begins to turn,
   // back: 2 to put the music back to how it was then; mark: the hand is (nearly) at rest, so what the music is at now is what was meant; back: 1 to put it back to that }
   function Turn() { this.fresh(); }
@@ -86,7 +94,7 @@
       side -= r * a0; drift = Math.sqrt(side * side + along * along) / dt; round = this.circles(dx, dy, dt);
     }
     if (drift > 1.3 || spin > 50) this.calm = 0; else if (!this.calm) this.calm = dt < 0.24 ? l.t : t; // at rest since the picture before
-    this.stray = drift > DRIFT ? this.stray + dt : 0; this.falls = Math.abs(s.turn) > 70 && by * s.turn > 0 && spin > 50; // (an arm that is put down sideways goes out of sight like that)
+    this.stray = drift > DRIFT ? this.stray + dt : 0; this.falls = Math.abs(s.turn) > 100 || (Math.abs(s.turn) > 70 && by * s.turn > 0 && spin > 50); // (an arm that is put down sideways goes out of sight like that. Nobody turns a knob further than 100)
     if (!this.on) { // "There has to be an actual hand in front of the camera" (31 December 2026): only a hand that is held up open, upright and still for a moment. Anything else is nothing.
       if (drift > 1.6 || Math.abs(off(s.turn, this.angle)) > 14) this.tired = false; // moved: it may mean something again
       var f = this.first;
@@ -105,7 +113,7 @@
     if (t < this.set) { this.angle = s.turn; this.zero = Math.max(-UPRIGHT, Math.min(UPRIGHT, s.turn)); this.pos = this.given = 0; rest(); return out(true, 0); } // (still being put upright)
     this.set = 0;
     // A hand that is held still is seen a few degrees to either side: small differences count for less, a real turn at once and in full.
-    var step = off(s.turn, this.angle); this.angle = off(this.angle + step * Math.min(1, 0.3 + Math.abs(step) / 14), 0);
+    var step = off(s.turn, this.angle); this.angle = off(this.angle + step * Math.min(1, 0.3 + Math.abs(step) / 11), 0);
     var d = off(this.angle, this.zero), a = Math.abs(d), way = d > 0 ? 1 : -1, still = this.calm ? t - this.calm : 0, went = this.rate; this.rate = 0.5 * this.rate + 0.5 * by / dt;
     this.shut = Math.abs(s.turn) > FAR || !s.some ? this.shut + 1 : 0; // (one blurred picture may look like that)
     if (this.shut > 2 || t - this.used > LONG) { leave(Math.abs(s.turn) > FAR); this.fresh(); this.seen = t; this.tired = s.some; this.angle = s.turn; return out(false, 0); } // put down, closed, or only resting there
@@ -117,15 +125,16 @@
     if (this.stray > 0.2 && this.markAt) leave();
     if (this.waved || this.stray > 0.2 || gap > GAP) { here(); return out(true, d); } // what it turned meanwhile doesn't count
     if (this.stray || s.edge || this.falls) return out(true, d);
-    if (d > this.pos + SLACK) this.pos = d - SLACK; else if (d < this.pos - SLACK) this.pos = d + SLACK;
+    var e = d + (by * this.rate > 0 && a < MOST ? lead(least(by / dt, this.rate)) : 0), play = still > 200 ? REST : SLACK; // (it ends with the turn: what it did a moment ago doesn't push it on. At rest it takes a little more to begin again)
+    if (e > this.pos + play) this.pos = e - play; else if (e < this.pos - play) this.pos = e + play;
     var to = loud(this.pos), more = to - this.given;
     if (Math.abs(more) > 0.05) {
       if (went * this.rate < 0 && more * went < 0) rest(); more = turn(more); this.given += more; // (where it turns round is where it was meant to go)
     }
-    if (Math.abs(this.rate) < 30) rest();
+    if (Math.abs(this.rate) < 30 && Math.abs(by) / dt < 45) rest(); // (not where it just begins to go)
     if (a >= ROUND && still >= GO) turn(way * Math.min(0.25, dt) * Math.min(28, 12 + (still - GO) / 100)); // held very far round it goes on, evenly, and quicker after a while
     return out(true, d);
   };
-  var out = { Turn: Turn, look: look };
+  var out = { Turn: Turn, look: look, CLOSE: CLOSE, FARTHEST: FARTHEST, BACK: BACK };
   if (typeof module !== 'undefined' && module.exports) module.exports = out; else root.HandTurn = out;
 })(typeof self !== 'undefined' ? self : this);

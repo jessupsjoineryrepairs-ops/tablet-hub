@@ -103,7 +103,12 @@
   function share(l) { // never so soft that a doorbell or timer is lost under loud music
     return l.at > l.all ? (l.all ? Math.max(0.3, Math.pow(10, (db(l.all) - db(l.at)) / 20)) : 0) : 1; }
   function boost(l) { return l.at && l.at < l.all ? Math.min(4, Math.pow(10, (db(l.all) - db(l.at)) / 20)) : 1; } // how much louder a short pip has to be made while the music is turned down
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { now: now, tablet: tablet, levels: levels, everything: everything, share: share, boost: boost }; return; }
+  // The next step on the way of the tablet's own loudness to what a hand asks for (hands.js), or null when it's near enough: one step at a time, and only when it is well past the middle between two.
+  function stepTo(at, want, step) {
+    var n = Math.round(at / step), w = want / step, to = want <= 0 && n > 0 ? n - 1 : want >= 100 && at < 99.5 ? n + 1 : w > n + 0.62 ? n + 1 : w < n - 0.62 ? n - 1 : n;
+    return to === n ? null : Math.max(0, Math.min(100, to * step));
+  }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { stepTo: stepTo, now: now, tablet: tablet, levels: levels, everything: everything, share: share, boost: boost }; return; }
 
   var U = root.HubUI, el = U.$('playCard'), esc = U.esc, PAUSED_MS = 2 * 60000, AWAY_MS = 2 * 60000;
   var started = {}, held = {}, said = {}, at = null, drawn = '', holding = 0, shut = {};
@@ -231,7 +236,7 @@
   window.addEventListener('resize', function () { if (cur) { place(); far(); } });
   setInterval(draw, 15000);
   if (root.MutationObserver && U.$('time')) new MutationObserver(function () { if (cur) place(); }).observe(U.$('time'), { childList: true, characterData: true, subtree: true }); // (10:00 is wider than 9:59)
-  root.HubPlaying = { draw: draw, touch: function (x, y) { // the screen is dimmed, and somebody touches a button that shows through
+  root.HubPlaying = { stepTo: stepTo, draw: draw, touch: function (x, y) { // the screen is dimmed, and somebody touches a button that shows through
     var b = cur && window.innerWidth > 900 && [].filter.call(el.querySelectorAll('.pl-row [data-pl], .pl-more'), function (n) { var r = n.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; })[0]; if (b) press(b);
   }, level: function (n) { if (cur && cur.vol && cur.vol.tablet) { cur.vol.level = n; slide(n); } }, tablet: tablet, levels: levels, everything: everything, share: share, boost: boost }; draw();
 })(typeof window !== 'undefined' ? window : this);

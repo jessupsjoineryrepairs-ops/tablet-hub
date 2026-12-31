@@ -25,7 +25,12 @@ class LightLists {
     this.store = store; this.registry = registry; this.tell = tell || (() => {}); this.busy = new Set(); this.known = new Map(); this.turn = new Set(); this.fresh = new Set(this.on().map((r) => r.id)); // fresh: carried over from before a restart
     registry.on('change', (d) => { if (d && d.kind === 'light') this.gone(d.id); });
   }
-  start(ms) { this.born = Date.now(); this.timer = setInterval(() => this.tick().catch((e) => console.warn('[playlist] ' + e.message)), ms || 1000); if (this.timer.unref) this.timer.unref(); }
+  // "Can you make sure that the effects on the playlist are playing for 5 minutes" (31 December 2026): the ones that were there already too, once. After that it's as it is set.
+  five() {
+    const s = this.store.load().settings; if (s.listsFive) return; s.listsFive = true; const all = this.all().filter((p) => p.seconds !== 300);
+    for (const p of all) { const r = this.run(p.id); if (r && r.next) r.next += (300 - p.seconds) * 1000; p.seconds = 300; } if (all.length) this._saved(); else this.store.save();
+  }
+  start(ms) { this.five(); this.born = Date.now(); this.timer = setInterval(() => this.tick().catch((e) => console.warn('[playlist] ' + e.message)), ms || 1000); if (this.timer.unref) this.timer.unref(); }
   all() { const db = this.store.load(); return Array.isArray(db.lightLists) ? db.lightLists : (db.lightLists = []); }
   on() { const db = this.store.load(); return Array.isArray(db.lightListsOn) ? db.lightListsOn : (db.lightListsOn = []); }
   get(id) { const p = this.all().find((x) => x.id === id); if (!p) throw new Error('That playlist was deleted in the meantime'); return p; }
@@ -47,7 +52,7 @@ class LightLists {
       if (on === off) throw new Error('It can\'t start and stop at the same time'); if (!days.length) throw new Error('Pick at least one day'); at = { on, off, days };
     }
     const moved = !old || JSON.stringify(old.at || null) !== JSON.stringify(at); if (old && moved) { delete old.ran; const r = this.run(old.id); if (r) r.until = (inside(at) || {}).until || 0; } // (other times: they count from now on)
-    const p = Object.assign(old || { id: 'pl' + require('crypto').randomBytes(5).toString('hex') }, { name, tab: text(b.tab, 80), items, devices, follow, seconds: Math.max(10, Math.min(14400, Math.round(Number(b.seconds)) || 60)), mixed: !!b.mixed, at });
+    const p = Object.assign(old || { id: 'pl' + require('crypto').randomBytes(5).toString('hex') }, { name, tab: text(b.tab, 80), items, devices, follow, seconds: Math.max(10, Math.min(14400, Math.round(Number(b.seconds)) || 300)), mixed: !!b.mixed, at });
     if (!old) this.all().push(p);
     this._saved(); return p;
   }
@@ -108,11 +113,13 @@ class LightLists {
         if (++r.i >= r.order.length) { const was = r.now, l = p.items.map((x, i) => i); r.order = p.mixed ? mix(l) : l; if (p.mixed && r.order.length > 1 && r.order[0] === was && r.next) r.order.push(r.order.shift()); r.i = 0; }
         const item = p.items[r.order[r.i]], todo = item ? lights.map((id) => [id, this._of(item, this.registry.get(id), p)]).filter((x) => x[1]) : []; if (!todo.length) continue;
         r.now = r.order[r.i]; r.next = Date.now() + p.seconds * 1000;
+        const led = new Set(todo.map((x) => x[1]).filter(mirror.is)), plays = (id) => this.registry.fx && this.registry.fx.current(id); // the Nanoleafs that strips go along with
         // They change at the same moment: the ones that are slow to answer (Tapo) are told first, and the others when those have it, or after a second or so.
         const leads = (id) => !!((this.registry.adapters || {})[(this.registry.get(id) || {}).adapter] || {}).leads, first = todo.filter(([id]) => leads(id)), has = {}, all = Promise.all(first.map(([id]) => new Promise((ok) => { has[id] = ok; })));
         let late; const ready = first.length && first.length < todo.length ? Promise.race([all, new Promise((ok) => { late = setTimeout(ok, LEAD_MS); })]).then(() => clearTimeout(late)) : null;
         await Promise.all(todo.map(async ([id, effect]) => {
-          try { if (ready && !has[id]) await ready; await by('the playlist “' + p.name + '”', () => this.registry.action(id, 'effect', effect, { shown: has[id] })); r.told[id] = { look: this._look(id), effect, at: Date.now() }; }
+          if (led.has(effect) && r.told[id] && plays(id) === effect) { r.told[id].at = Date.now(); if (has[id]) has[id](); return; } // (it goes along already: from effect to effect by itself, without a break)
+          try { if (ready && !has[id]) await ready; await by('the playlist “' + p.name + '”', () => this.registry.action(id, 'effect', effect, { shown: has[id], led: led.has('with:' + id) })); r.told[id] = { look: this._look(id), effect, at: Date.now() }; }
           catch (e) { failed.push((this.registry.get(id) || {}).name + ': ' + e.message); if (r.told[id]) r.told[id].look = this._look(id); }
           if (has[id]) has[id]();
         }));

@@ -19,9 +19,15 @@ function packet(list, tenths) {
 function packet1(list, tenths) {
   return Buffer.from([list.length].concat(...list.map(([id, c]) => [id & 255, 1, c[0], c[1], c[2], 0, Math.min(255, tenths)])));
 }
+// What panel number i shows at a moment (ms, by the hub's clock). x: { film: [{ frames }], t0, fade: { film, t0, at, ms }: what it is still coming from }. A strip that goes along
+// (core/mirror.js) works it out in the very same way, so the two can't differ, also half-way from one effect into the next.
+const long = new WeakMap(), roundOf = (p) => { let n = long.get(p.frames); if (!n) long.set(p.frames, n = p.frames.reduce((a, f) => a + f[1], 0) || 1); return n; };
+const there = (x, i, ms) => { const n = roundOf(x.film[i]), t = (ms - (x.t0 || 0)) / 100; return colourAt(x.film[i].frames, ((t % n) + n) % n); };
+const eased = (f, ms) => { const k = f ? (ms - f.at) / f.ms : 1; return k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k); };
+function colour(x, i, ms) { const c = there(x, i, ms), k = eased(x.fade, ms); return k >= 1 || !x.fade.film[i] ? c : there(x.fade, i, ms).map((v, j) => Math.round(v + (c[j] - v) * k)); }
 // The same one once more, with a colour or the speed changed: it carries on from where it was. first: the way of the first Nanoleafs. since: when it began,
-// for one that the Nanoleaf was playing itself until now.
-function start(dev, name, film, first, since) {
+// for one that the Nanoleaf was playing itself until now. from: { film, t0, ms }: it fades into this one out of that one, in so many ms.
+function start(dev, name, film, first, since, from) {
   const old = running.get(dev.id), again = old && (old.name === name || JSON.stringify(old.film) === JSON.stringify(film));
   const rounds = film.map((p) => p.frames.reduce((n, f) => n + f[1], 0)), round = rounds.every((n) => n === rounds[0]) ? rounds[0] * 100 : 0;
   let t0 = again ? old.t0 : since || Date.now();
@@ -31,17 +37,17 @@ function start(dev, name, film, first, since) {
   const least = Math.min(...film.map((p) => Math.min(999, ...p.frames.filter((f, i) => String(f[0]) !== String(p.frames[(i || p.frames.length) - 1][0])).map((f) => f[1]))));
   const step = least >= 20 ? 10 : least >= 8 ? 4 : 1, over = step > 1 || least > 2 ? 1 : 0; // over: how much longer a fade takes than the time to the next message (a hop stays a hop)
   if (!sock) { sock = dgram.createSocket('udp4'); sock.on('error', () => { try { sock.close(); } catch (e) { /* closed already */ } sock = null; }); if (sock.unref) sock.unref(); }
-  const x = { name, film, round, t0, timer: null }; running.set(dev.id, x);
+  const x = { name, film, round, t0, timer: null, fade: again ? old.fade : from && from.film.length === film.length ? { film: from.film, t0: from.t0, at: Date.now(), ms: from.ms } : null }; running.set(dev.id, x);
   let tick = Math.floor((Date.now() - t0) / 100); // tenths of a second since it began: every message goes at a whole one, where the steps of the film are
   const paint = (fade) => { // where it should be when this fade is done
     if (!sock) return start(dev, name, film, first);
-    sock.send((first ? packet1 : packet)(film.map((p, i) => [p.id, colourAt(p.frames, (tick + fade) % rounds[i])]), fade), first ? 60221 : PORT, dev.ip, () => {});
+    sock.send((first ? packet1 : packet)(film.map((p, i) => [p.id, x.fade ? colour(x, i, t0 + (tick + fade) * 100) : colourAt(p.frames, (tick + fade) % rounds[i])]), fade), first ? 60221 : PORT, dev.ip, () => {});
   };
   const next = () => {
-    x.timer = setTimeout(() => { paint(step + over); if (running.get(dev.id) !== x) return; tick = Math.max(tick + step, Math.ceil((Date.now() - t0 + 30) / 100)); next(); }, Math.max(1, t0 + tick * 100 - Date.now()));
+    x.timer = setTimeout(() => { if (x.fade && Date.now() > x.fade.at + x.fade.ms) x.fade = null; const go = x.fade ? 1 : step; paint(go + (x.fade ? 1 : over)); if (running.get(dev.id) !== x) return; tick = Math.max(tick + go, Math.ceil((Date.now() - t0 + 30) / 100)); next(); }, Math.max(1, t0 + tick * 100 - Date.now()));
     if (x.timer.unref) x.timer.unref();
   };
-  paint(again ? 1 : 3); tick += again ? 2 : 3; next();
+  const soon = again || x.fade; paint(soon ? 1 : 3); tick += soon ? 2 : 3; next();
 }
 function stop(dev) { const x = running.get(dev.id); if (x) { clearTimeout(x.timer); running.delete(dev.id); } }
 const playing = (dev) => (running.get(dev.id) || {}).name || null;
@@ -51,4 +57,4 @@ const at = (dev, later) => { const x = running.get(dev.id); return x ? Math.roun
 
 const round = (dev) => (running.get(dev.id) || {}).round || Infinity; // how long one round of it takes, in ms (Infinity: its panels don't all come round together)
 
-module.exports = { PORT, packet, packet1, start, stop, playing, at, round, _t0: (dev) => (running.get(dev.id) || {}).t0 };
+module.exports = { colour, eased, now: (dev) => running.get(dev.id) || null, PORT, packet, packet1, start, stop, playing, at, round, _t0: (dev) => (running.get(dev.id) || {}).t0 };

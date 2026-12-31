@@ -354,6 +354,9 @@ module.exports = {
     }
     if (action === 'paint' && value.along) { // one still picture after the other; the strip's own brightness stays as it was set
       await smart(dev, 'set_lighting_effect', along.still(value.along, own != null ? own : dev.state.brightness, value.fade));
+      if (!dev._rowSeen) { // the first time: did it really take that? One that says yes and shows nothing of it gets one colour at a time (core/mirror.js)
+        const le = (await smart(dev, 'get_device_info').catch(() => ({}))).lighting_effect; if (le && !le.enable) throw Object.assign(new Error('It doesn\'t show colours along it'), { refused: true }); dev._rowSeen = !!le;
+      }
       dev.config.ran = { value: value.of, is: '' }; dev._fxAt = Date.now(); dev._fxKey = null; dev._plain = false; dev.state.effect = value.of;
       return;
     }
