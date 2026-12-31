@@ -6,12 +6,16 @@
 // The hand can be taken away at any moment: the music stays where it is. A wave, to and fro past upright, or an arm that is put down sideways, is put back.
 (function (root) {
   'use strict';
-  var DEAD = 10, SLACK = 2, MOST = 80, FAR = 112, LONG = 12000, HOLD = 350, QUICK = 80, SETTLE = 300, UPRIGHT = 38, LOST = 1500, DRIFT = 1.6, LINGER = 1300, BRISK = 410, RISE = 28, CIRCLE = 30, ROUND = 60, GO = 500;
+  var DEAD = 6, SLACK = 2, REST = 3, MOST = 80, FAR = 112, LONG = 12000, HOLD = 350, QUICK = 80, SETTLE = 220, UPRIGHT = 38, LOST = 1500, DRIFT = 1.6, LINGER = 1300, BRISK = 410, RISE = 28, CIRCLE = 30, ROUND = 60, GO = 500;
   var AWAY = 900, LITTLE = 18, GAP = 500; // what it turned back by just before it was taken away, and no more than this; out of sight for longer than this: from here on
-  // How loud for how far round, in hundredths: nothing near upright, and from there on every degree the same ("the bar to 0 to 100% is real funny", 31 December 2026: it went
-  // quicker further on, and in jumps). 25 degrees is 12, 45 is 28, 65 is 44. ("I just moved a tiny bit and it
-  // moves really exactly. So I have to move my hand a little bit longer", 31 December 2026: it was nearly twice that.)
-  function loud(d) { var a = Math.min(MOST, Math.abs(d)), v = a < DEAD ? 0 : 0.8 * (a - DEAD); return d < 0 ? -v : v; }
+  // How loud for how far round, in hundredths: nothing near upright, a little for a little way, and from there on every degree the same ("the bar to 0 to 100% is real funny",
+  // 31 December 2026: it went quicker further on, and in jumps). 25 degrees is 9, 45 is 25, 65 is 41. ("I just moved a tiny bit and it moves really exactly. So I have to
+  // move my hand a little bit longer": that is why near upright is nothing. "Make it more quicker and more responsive", the same day: it was the first 12 degrees, a quarter of a second
+  // of turning before anything happened.)
+  function loud(d) { var a = Math.min(MOST, Math.abs(d)), v = a < DEAD ? 0 : a < 20 ? 0.5 * (a - DEAD) : 0.5 * (20 - DEAD) + 0.8 * (a - 20); return d < 0 ? -v : v; }
+  // What the camera shows is a moment old by the time it has been looked at. A hand that turns briskly has gone on meanwhile, so the music does too; as it slows down that goes to nothing.
+  function lead(rate) { var r = Math.abs(rate), v = Math.min(8, 0.04 * r * Math.max(0, Math.min(1, (r - 60) / 50))); return rate < 0 ? -v : v; }
+  function least(a, b) { return Math.abs(a) < Math.abs(b) ? a : b; }
   function far(a, b) { var x = a[0] - b[0], y = a[1] - b[1]; return Math.sqrt(x * x + y * y); }
   function off(a, b) { var d = a - b; return d > 180 ? d - 360 : d < -180 ? d + 360 : d; }
   // p: the 21 joints, in dots of the camera's picture as it comes (not mirrored); w, h: its size.
@@ -105,7 +109,7 @@
     if (t < this.set) { this.angle = s.turn; this.zero = Math.max(-UPRIGHT, Math.min(UPRIGHT, s.turn)); this.pos = this.given = 0; rest(); return out(true, 0); } // (still being put upright)
     this.set = 0;
     // A hand that is held still is seen a few degrees to either side: small differences count for less, a real turn at once and in full.
-    var step = off(s.turn, this.angle); this.angle = off(this.angle + step * Math.min(1, 0.3 + Math.abs(step) / 14), 0);
+    var step = off(s.turn, this.angle); this.angle = off(this.angle + step * Math.min(1, 0.3 + Math.abs(step) / 11), 0);
     var d = off(this.angle, this.zero), a = Math.abs(d), way = d > 0 ? 1 : -1, still = this.calm ? t - this.calm : 0, went = this.rate; this.rate = 0.5 * this.rate + 0.5 * by / dt;
     this.shut = Math.abs(s.turn) > FAR || !s.some ? this.shut + 1 : 0; // (one blurred picture may look like that)
     if (this.shut > 2 || t - this.used > LONG) { leave(Math.abs(s.turn) > FAR); this.fresh(); this.seen = t; this.tired = s.some; this.angle = s.turn; return out(false, 0); } // put down, closed, or only resting there
@@ -117,7 +121,8 @@
     if (this.stray > 0.2 && this.markAt) leave();
     if (this.waved || this.stray > 0.2 || gap > GAP) { here(); return out(true, d); } // what it turned meanwhile doesn't count
     if (this.stray || s.edge || this.falls) return out(true, d);
-    if (d > this.pos + SLACK) this.pos = d - SLACK; else if (d < this.pos - SLACK) this.pos = d + SLACK;
+    var e = d + (by * this.rate > 0 && a < MOST ? lead(least(by / dt, this.rate)) : 0), play = still > 200 ? REST : SLACK; // (it ends with the turn: what it did a moment ago doesn't push it on. At rest it takes a little more to begin again)
+    if (e > this.pos + play) this.pos = e - play; else if (e < this.pos - play) this.pos = e + play;
     var to = loud(this.pos), more = to - this.given;
     if (Math.abs(more) > 0.05) {
       if (went * this.rate < 0 && more * went < 0) rest(); more = turn(more); this.given += more; // (where it turns round is where it was meant to go)

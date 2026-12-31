@@ -155,6 +155,9 @@ test('what counts as a turn', () => {
   for (const w of [1, -1]) { const v = run((t) => { const c = t < 1 ? 0 : w * 2 * Math.PI * 0.8 * (t - 1); return hand(10 * Math.sin(c), { x: -45 * Math.sin(c), y: -45 * Math.cos(c) }); }, 4)[0] * w; assert.ok(v >= 25, 'circles: ' + v); }
   // "It's quite sensitive, I just moved a tiny bit and it moves" (31 December 2026)
   assert.strictEqual(run(to(9), 6)[0], 0, 'a tiny bit is nothing'); assert.ok(run(to(20), 6)[0] <= 7, 'a little way is a little: ' + run(to(20), 6));
+  { // "Make it more quicker and more responsive" (31 December 2026): turned briskly, the music goes within a sixth of a second, and it doesn't overshoot; held still again, however unsteady, it stays
+    for (const w of [1, -1]) { const k = new Turn(); let sum = 0, first = null, most = 0; for (let t = 0; t < 3000; t += 50) { sum += k.see(hand(w * 50 * ease(t / 1000, 1, 1.45) + (t % 100 ? 0.8 : -0.8)), 1000 + t).move * w; if (first === null && sum > 1) first = t - 1000; most = Math.max(most, sum); } assert.ok(first !== null && first <= 170, 'the music moves after ' + first); assert.ok(most - sum <= 3 && sum >= 25, 'no further than the hand went: ' + most + ' ' + sum); }
+  }
   { // "Fingers need to be all together at the moment. Can you make them spaced out": together or spread wide, both are an open hand
     const fan = (own, wide) => { const a = -own * Math.PI / 180, turnp = (x, y) => [480 + x * Math.cos(a) - y * Math.sin(a), 300 + x * Math.sin(a) + y * Math.cos(a)], p = [turnp(0, 0)]; for (let f = 0; f < 5; f++) for (let j = 1; j < 5; j++) { const w = (f - 2.5) * wide / 1.5 * Math.PI / 180, r = 28 * (j - 1); p.push(f ? turnp((f - 2.5) * 22 + r * Math.sin(w), -80 - r * Math.cos(w)) : turnp(-30 - 18 * j, -14 * j)); } return look(p, 960, 540); };
     for (const wide of [0, 15, 30, 45]) { const r = run((t) => fan(45 * ease(t, 1, 1.5), wide), 2); assert.ok(r[2] && r[0] >= 15, wide + ' degrees apart: ' + r); }

@@ -102,10 +102,10 @@
     var b = el.querySelector('b'), s = n ? n + '<i>%</i>' : 'Off'; if (b._s !== s) b.innerHTML = b._s = s;
   }
   // The number, its arc and the bar at the top move as one, evenly, however many looks a second there are. The knob goes along with the hand.
-  var goal = null, shown = null, frame = 0, aimed = 0, lean = 0;
-  function glide(v) { goal = v; if (shown === null) shown = v; if (!frame) step(); }
-  function step() {
-    var d = goal - shown, e = aimed - lean; shown = Math.abs(d) < 0.3 ? goal : shown + d * 0.35; lean = Math.abs(e) < 0.3 ? aimed : lean + e * 0.4;
+  var goal = null, shown = null, frame = 0, aimed = 0, lean = 0, tick = 0;
+  function glide(v) { goal = v; if (shown === null) shown = v; if (!frame) { tick = 0; step(); } }
+  function step() { // (as quick on every screen, however many pictures a second it shows: there within a twentieth of a second)
+    var now = performance.now(), k = 1 - Math.exp(-(tick ? Math.min(60, now - tick) : 16) / 20), d = goal - shown, e = aimed - lean; tick = now; shown = Math.abs(d) < 0.3 ? goal : shown + d * k; lean = Math.abs(e) < 0.3 ? aimed : lean + e * k;
     gauge(shown, lean); if (window.HubPlaying && HubPlaying.level) HubPlaying.level(Math.round(shown));
     frame = shown === goal && lean === aimed ? 0 : requestAnimationFrame(step);
   }

@@ -2631,5 +2631,5 @@ body.phone .sheet.pin-sheet:not(.wx-full) > .sheet-card.pin-card { border-radius
 @media (max-height: 560px) { .pin-in { padding: 12px 22px 14px; } .pin-in .mic { display: none; } .pin-in #pinMsg { min-height: 1.5em; } .pin-in .pin-dots { margin: 6px 0 10px; } .pin-in .pin-keys { gap: 8px; } .pin-in .pin-keys button, body.night .pin-in .pin-keys button { height: 52px; } }
 
 /* A window on its way out (minimise.js): only its picture is left. Taps go through it, and what moved in it stands still. */
-[data-away], [data-away] * { pointer-events: none !important; } [data-away] *, [data-away] *::before, [data-away] *::after { animation-play-state: paused !important; transition: none !important; }
+[data-away], [data-away] * { pointer-events: none !important; } [data-away] *, [data-away] *::before, [data-away] *::after { animation-play-state: paused !important; transition: none !important; } [data-away], [data-away] * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 .page[data-away] { z-index: 5; overflow: hidden; border-radius: 26px; background: var(--bg); box-shadow: var(--shadow-lg); animation: none; } body:not(.phone) #pg-home.slide-in-l, body:not(.phone) #pg-home.slide-in-r { animation: none; } /* it was there all along, under the page that goes */

@@ -12,6 +12,12 @@ test('it starts where the window is and ends in its goal, whichever way that lie
   }
   const q = quad(box, { x: 200, y: 700, w: 60 }, 0.5); assert.ok(q[2][0] - q[3][0] < (q[1][0] - q[0][0]) * 0.75, 'the side nearest the goal is drawn in first');
 });
+test('on the way it goes evenly: from one worked-out moment to the next is never far, so the browser has nothing to make up in between', () => {
+  const { STEPS } = require('../public/minimise'), to = { x: 300, y: 850, w: 60 }; let most = 0;
+  for (let i = 1; i <= STEPS; i++) { const a = quad(box, to, (i - 1) / STEPS), b = quad(box, to, i / STEPS); a.forEach((p, k) => { most = Math.max(most, Math.hypot(p[0] - b[k][0], p[1] - b[k][1])); }); }
+  assert.ok(most < 18, 'at most ' + most.toFixed(1)); 
+  const moves = read('minimise.js').match(/frames\.push\(\{(.*)\}\);/)[1]; assert.ok(/transform: /.test(moves) && /opacity: /.test(moves) && !/(?:transformOrigin|filter|background\w*|width|height): /.test(moves), 'only what the graphics chip moves by itself'); assert.ok(!/backgroundColor/.test(read('minimise.js')), 'and nothing is painted on the way');
+});
 test('nothing to go back to: the bottom edge; something off the screen: the edge nearest to it', () => {
   assert.deepStrictEqual(goal(null, 1200, 750), { x: 600, y: 744, w: 90 }); const g = goal({ left: 100, top: 2000, width: 76, height: 76 }, 1200, 750); assert.ok(g.y === 744 && g.x === 138);
 });
