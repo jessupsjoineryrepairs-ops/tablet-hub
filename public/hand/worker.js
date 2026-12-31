@@ -90,7 +90,7 @@
     if (box) {
       tiny = null; // (with a hand in sight, what moves doesn't matter)
       z = full(m); p = joints(z[0], z[1], ahead(box, t), FOLLOW);
-      if (p) { box = track(round(p), t); awake = t + 2500; sight = p; var s = held(p, z), r = turn.see(s, t); r.at = s.turn; r.did = 'hand'; r.why = r.on ? '' : !s.open || !s.real ? 'open' : s.near > 0.6 || !s.inside ? 'close' : Math.abs(s.turn) > 32 ? 'up' : s.near <= 0.06 ? 'far' : 'still'; if (r.on || !since) since = t; if ((!r.on && t - since > 15000) || Math.abs(r.at) > 118) { box = null; since = 0; next = t + 1500; } return r; } // (a hand that rests in sight: only a look now and then)
+      if (p) { box = track(round(p), t); awake = t + 2500; sight = p; var s = held(p, z), r = turn.see(s, t); r.at = s.turn; r.did = 'hand'; r.why = r.on ? '' : !s.open || !s.real ? 'open' : s.near >= 0.8 || !s.inside ? 'close' : Math.abs(s.turn) > 38 ? 'up' : s.near <= 0.055 ? 'far' : 'still'; if (r.on || !since) since = t; if ((!r.on && t - since > 15000) || Math.abs(r.at) > 118) { box = null; since = 0; next = t + 1500; } return r; } // (a hand that rests in sight: only a look now and then)
       mid = [box.x / z[0], box.y / z[1]]; last = { x: box.x, y: box.y, side: box.side * 1.9, till: t + 1500 }; box = null; since = 0; looked = 0; next = 0;
     } else { mv = moved(m); if (mv) { awake = t + 2500; mid = mv; } }
     if (awake === Infinity) awake = t + 2000; // the camera has just come on: a hand may be up already

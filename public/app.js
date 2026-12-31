@@ -2958,19 +2958,25 @@
     if (rainEl.rainIcon !== ic) { rainEl.rainIcon = ic; box.innerHTML = liveIcon(ic) || box.innerHTML; rainEl.classList.toggle('clear', over); }
     q.style.display = c.soon ? '' : 'none'; if (q.rainN === n + '|' + c.soon) return; q.rainN = n + '|' + c.soon; q.innerHTML = c.soon ? '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21.500"/><circle class="on" cx="24" cy="24" r="21.500" pathLength="100" style="stroke-dashoffset:' + (100 - near * 100).toFixed(0) + '"/></svg><b>' + (n > 90 ? '1+' : n || '<em>Soon</em>') + '</b>' + (n ? '<small>' + (n > 90 ? 'hour' : 'min') + '</small>' : '') : '';
   }
-  function rainCard(c, fresh) {
-    if (!c || localStorage.getItem('rainGone') === String(c.id)) return;
+  // "When I swipe a weather card away, the next one that pops up I want to pop up" (31 December 2026). All of one spell of rain is one card for the hub, so what was swiped away is remembered by its words:
+  // the next thing it says comes up again. Something it said before comes back when it's news again: other words in between, and three quarters of an hour later.
+  function rainSwiped() { try { var g = JSON.parse(localStorage.getItem('rainGone')); return g && g.said ? g : {}; } catch (e) { return {}; } }
+  function rainGone(c) { var g = rainSwiped(); if (g.id !== c.id) g = { id: c.id, said: {} }; g.said[c.title] = Date.now(); g.last = c.title; try { localStorage.setItem('rainGone', JSON.stringify(g)); } catch (e) {} }
+  function rainHidden(c) { var g = rainSwiped(); return g.id === c.id && (g.last === c.title || Date.now() - (g.said[c.title] || 0) < 45 * 60000); }
+  function rainCard(c, fresh, had) { // had: it was there already when this screen came on
+    if (!c) return;
     if (rainEl && rainEl.parentNode && !fresh) { rainFill(c); if (c.was === 'over') setTimeout(function () { if (rainEl && rainSays.was === 'over') rainEl.gone(); }, 60000); return; } // the sun comes out, and after a minute it goes
-    if (c.was === 'over') return;
+    if (rainHidden(c) || (c.was === 'over' && (had || rainSwiped().id !== c.id))) return;
+    if (c.was === 'over') setTimeout(function () { if (rainEl && rainSays.was === 'over') rainEl.gone(); }, 60000); // (the one before was swiped away: this one shows for its minute)
     if (fresh && !isNightTime()) { wakeUp(); rainAt = Date.now(); } else rainAt = 0; // nobody wants waking for it
     rainEl = noticeCard({ key: 'rain', stays: true, quiet: !rainAt, icon: '<path d="M12 2.500c3.500 4.500 6 7.700 6 11a6 6 0 0 1-12 0c0-3.300 2.500-6.500 6-11z"/>', title: c.title, sub: c.bow ? 'Rain radar · Powered by Rainbow.ai' : 'Rain radar', text: c.text, scene: rainScene, more: '<span class="nt-soon"></span>',
-      tap: function () { openWeatherDetail('maps'); }, gone: function () { rainEl = null; try { localStorage.setItem('rainGone', (rainSays || c).id); } catch (e) {} } });
+      tap: function () { openWeatherDetail('maps'); }, gone: function () { rainEl = null; rainGone(rainSays || c); } });
     rainFill(c); rainPlace();
   }
   // On the other pages it shows for half a minute, then waits on the home page.
   function rainPlace() { if (rainEl && rainSays && rainSays.at) rainFill(rainSays); if (rainEl) rainEl.style.display = Date.now() - rainAt < 30000 || (state.page === 'home' && !state.openId && $('settings').classList.contains('hidden')) ? '' : 'none'; }
   setInterval(rainPlace, 1000);
-  function rainLoad() { fetch('/api/weather/radar').then(function (r) { return r.json(); }).then(function (j) { rainCard(j.card); }).catch(function () {}); }
+  function rainLoad() { fetch('/api/weather/radar').then(function (r) { return r.json(); }).then(function (j) { rainCard(j.card, false, true); }).catch(function () {}); }
   function openWeatherDetail(metric) {
     if (metric === 'today') metric = 'station';
     closeSheets();

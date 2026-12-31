@@ -333,3 +333,12 @@ test('the cards go by Rainbow\'s fresh pictures: rain only they have is told, ra
     const wet = { spare: () => false, look: async (l) => l.map((t) => Object.assign({}, t, { rate: 1.5, pts: [] })) }, thin = (e, s) => (Math.abs(e - 150) < 6 && Math.abs(s) < 6 ? 0x0099cc : -1), k = await go(real, thin, wet); assert.ok(k.got.some((c) => / is coming/.test(c.title)), 'gauges on the way have it: told, though the fresh ones see none here');
   } finally { every = 10; st.rainCard = null; st.rainMind = {}; }
 });
+
+test('a swiped rain card stays away, and the next thing the hub says about the rain comes up again', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '../public/app.js'), 'utf8'), a = src.indexOf('  function rainSwiped()'), box = {}, clock = { t: 1e12 }; assert.ok(a > 0);
+  const f = new Function('localStorage', 'Date', src.slice(a, src.indexOf('  function rainCard(', a)) + 'return { gone: rainGone, hidden: rainHidden };')({ getItem: (k) => box[k] || null, setItem: (k, v) => { box[k] = String(v); } }, { now: () => clock.t });
+  const c = (title, id) => ({ id: id || 1, title }), min = (n) => { clock.t += n * 60000; };
+  assert.ok(!f.hidden(c('Rain is coming'))); f.gone(c('Rain is coming')); min(20); assert.ok(f.hidden(c('Rain is coming'))); assert.ok(!f.hidden(c('It\'s raining')), 'the next one'); assert.ok(!f.hidden(c('Rain is coming', 2)), 'the next spell');
+  f.gone(c('It\'s raining')); min(90); assert.ok(f.hidden(c('It\'s raining')), 'the same words, however long'); f.gone(c('Heavy rain')); min(1); assert.ok(!f.hidden(c('It\'s raining')), 'news again'); f.gone(c('It\'s raining')); f.gone(c('Heavy rain')); min(10); assert.ok(f.hidden(c('It\'s raining')), 'not to and fro');
+  box.rainGone = '1798000000000'; assert.ok(!f.hidden(c('Rain is coming')), 'as it was kept before');
+});
