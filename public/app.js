@@ -2023,6 +2023,8 @@
         });
         if (!started && HubVoice.note) HubVoice.note('live not started');
       },
+      // Music on this tablet, or on a speaker of the house.
+      music: function () { try { return !!((window.HubMedia && (HubMedia.onTablet() || (HubMedia.now() || {}).playing)) || Object.keys(state.devices).some(function (k) { var d = state.devices[k]; return d.kind === 'speaker' && d.state && d.state.playing; })); } catch (e) { return false; } },
       // It may be her name: get ready, unseen. The orb only shows once she has woken: coming and going at every near miss looked like a fault.
       onMaybe: function (on) { if (!on) { if (window.NovaLive) NovaLive.cool(); } else if (liveOn()) NovaLive.warm(); },
       // It wasn't her name after all: she goes back to sleep, unless the live voice heard it too (then false: she stays).

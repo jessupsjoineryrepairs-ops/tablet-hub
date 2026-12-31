@@ -32,6 +32,10 @@ test('phrases', () => {
   assert.strictEqual(t('play some music by queen').query, 'queen');
   assert.deepStrictEqual(t('pause the music'), { kind: 'control', action: 'pause', bare: false });
   assert.strictEqual(t('skip').bare, true);
+  for (const x of ['next one', 'skip this song', 'skip this', 'go to the next song', 'can you skip this song', 'Hey Nova, play the next song.', 'play next song please', 'change the song', 'put the next song on', 'play another song', 'play something else']) assert.deepStrictEqual([t(x).kind, t(x).action], ['control', 'next'], x);
+  for (const x of ['last song', 'play the previous song', 'go back a song']) assert.deepStrictEqual([t(x).kind, t(x).action], ['control', 'previous'], x);
+  for (const x of ['play last christmas', 'play next to me', 'play new shoes', 'play another one bites the dust', 'play a new song by lorde']) assert.strictEqual(t(x).kind, 'play', x);
+  for (const x of ['what is the next song', 'next friday', 'skip the lights']) assert.strictEqual(t(x), null, x);
   assert.strictEqual(t('what song is this').action, 'whats-playing');
   assert.strictEqual(t('turn on the lights'), null);
   assert.strictEqual(t('open youtube').service, 'youtube');
@@ -271,8 +275,9 @@ test('music in the Spotify app on the tablet: stopped, skipped and named by voic
   m.tablet = { playing: true, title: 'Jingle Bells', artist: 'Sinatra', at: Date.now() };
   assert.deepStrictEqual(await m.handle('stop the music'), { reply: 'Paused.' }); assert.strictEqual(m.tablet.playing, false);
   assert.deepStrictEqual(await m.runTool('play_media', { control: 'resume' }), { done: 'Playing.', show: undefined });
+  for (const q of ['next song', 'the next song']) assert.strictEqual((await m.runTool('play_media', { query: q, service: 'spotify' })).done, 'Skipping.', 'the next song is not a song called that');
   assert.strictEqual((await m.handle('what song is this')).reply, 'This is Jingle Bells by Sinatra.');
-  assert.strictEqual((await m.handle('next')).reply, 'Skipping.'); assert.deepStrictEqual(keys, ['pause', 'resume', 'next']);
+  assert.strictEqual((await m.handle('next')).reply, 'Skipping.'); assert.deepStrictEqual(keys, ['pause', 'resume', 'next', 'next', 'next']);
   m.tablet.at = Date.now() - 4 * 60000; assert.strictEqual(await m.handle('stop the music'), null, 'not heard from it for a while');
 });
 

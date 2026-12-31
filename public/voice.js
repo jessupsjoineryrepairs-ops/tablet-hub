@@ -105,7 +105,7 @@
     if (testing || tapFn || paused || now < muteUntil || pending || mode === 'collect' || (mode === 'wake' && now < modeUntil) || now - lastWakeAt < 1500) { ear.ask = null; return; } // (awake already: the rest of the same sentence isn't a new call)
     if (!q) {
       if (s < line.faint) return;
-      q = ear.ask = { at: now, top: s, asked: false, woke: false };
+      q = ear.ask = { at: now, top: s, asked: false, woke: false, music: !!(cb.music && cb.music()) }; // (asked now: it goes down as soon as she wakes)
     }
     q.top = Math.max(q.top, s);
     var no = function (why) { if (ear && ear.ask === q) ear.ask = null; if (ear && q.top >= line.maybe) ear.missedAt = Date.now(); if (!q.asked) return; note('not woken (' + q.top.toFixed(1) + '), ' + why); st.wakeInfo = 'Not woken: ' + why; if (cb.onMaybe) cb.onMaybe(false); };
@@ -121,6 +121,12 @@
       q.asked = true;
       if (cb.onMaybe) cb.onMaybe(true); // unseen: the line to Gemini is opened meanwhile
       confirmWake(function answer(ok, ct) {
+        // With music on, the words of the song are what the cloud writes down: they say nothing about who called her (31 December 2026: she came up and
+        // went again, over and over, when asked for the next song). Then her own ear decides.
+        if (q.music && !ok && ct !== null && !A_NO.test(ct)) {
+          note('the cloud heard "' + ct + '", but music is on'); if (q.woke) return;
+          if (q.top >= line.sure && sens() > 1) return ear && ear.ask === q ? yes('Her own ear was sure (' + q.top.toFixed(1) + '), and music is on') : undefined;
+        }
         if (q.woke) { if (!ok && justTalk(ct)) takeBack(ct); else if (!ok && ct !== null && cb.onDoubt) { note('the cloud heard ' + (ct ? '"' + ct + '"' : 'nothing')); cb.onDoubt(ct); } return; }
         if (!ear || ear.ask !== q) return;
         if (ok && (q.top >= line.maybe || afterWake(ct) !== null)) return yes('Her own ear was half sure (' + q.top.toFixed(1) + '), the cloud heard "' + ct + '"');
