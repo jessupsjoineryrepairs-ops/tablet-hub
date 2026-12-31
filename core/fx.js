@@ -7,7 +7,7 @@ const store = require('./store');
 const { HUB } = require('./palette');
 const { hsvToRgb, rgbToHex, hexToRgb, rgbToHsv } = require('./color');
 const strip = require('../adapters/tapo-effects');
-const myfx = require('./myfx'), effects = require('../public/effects.js'), tempo = require('./tempo');
+const myfx = require('./myfx'), mirror = require('./mirror'), effects = require('../public/effects.js'), tempo = require('./tempo');
 
 const hsv = (h, s, v) => { const c = hsvToRgb(((h % 360) + 360) % 360, Math.max(0, Math.min(1, s)), v == null ? 1 : v); return rgbToHex(c.r, c.g, c.b); };
 const mix = (a, b, t) => { const x = hexToRgb(a), y = hexToRgb(b); return rgbToHex(x.r + (y.r - x.r) * t, x.g + (y.g - x.g) * t, x.b + (y.b - x.b) * t); };
@@ -85,6 +85,7 @@ function find(value) {
     const now = () => { const e = myfx.get(value); if (e !== was) { was = e; how = e && effects.single(e); } return how; };
     return { every: now().every, make: () => { const fn = (t, n) => { const h = now(); return h && h.at(t, n); }; fn.every = () => (now() || { every: 1500 }).every; return fn; } };
   }
+  if (mirror.is(value)) return { every: 600, with: true, make: () => () => null }; // what a Nanoleaf shows (core/mirror.js)
   const m = /^(fx|tapo):([a-z]+)$/.exec(String(value));
   if (!m) return null;
   if (m[1] === 'fx') return Object.prototype.hasOwnProperty.call(EFFECTS, m[2]) ? Object.assign({ every: 1500 }, EFFECTS[m[2]]) : null;
@@ -139,9 +140,9 @@ class Fx {
     if (!def) throw new Error('Unknown effect');
     // Colours along a strip that the hub paints itself (adapters/tapo-along.js), looked up each time: it may be changed while it plays.
     const along = () => { const d = this.registry.get(id), a = d && this.registry.adapters && this.registry.adapters[d.adapter]; return a && a.paintsAlong ? a.paintsAlong(d, value) : null; };
-    const x = { key, along, fn: def.tree ? null : def.make(r() * 6.28), every: def.every, least: 500, only: !def.tree && timed(def), t: 0, was: Date.now(), n: 0, next: 0, last: null, sent: null, fails: 0 };
+    const x = { key, along, look: def.with ? mirror.follow(this.registry, id, value) : null, fn: def.tree ? null : def.make(r() * 6.28), every: def.every, least: 500, only: !def.tree && timed(def), t: 0, was: Date.now(), n: 0, next: 0, last: null, sent: null, fails: 0 };
     const d = this.registry.get(id), a = (d && this.registry.adapters && this.registry.adapters[d.adapter]) || {};
-    if (a.fxEvery) {
+    if (a.fxEvery && !def.with) {
       const colors = def.tree ? null : require('./palette').of(d, { effect: full(key) });
       x.every = x.least = a.fxEvery; x.over = a.takesOver && a.runs;
       if (colors && colors.length) { x.fn = soft(colors, 42); x.only = true; } else if (x.fn) x.fn.every = null;
@@ -204,16 +205,16 @@ class Fx {
       if (dev.state && dev.state.on === false) { x.last = null; continue; } // switched off somewhere else: it waits until the light is on again
       // It turns out the light can do this one itself (known once it has been read, after a restart).
       if (x.over && x.over(dev, full(x.key)) && this.registry.action) { x.over = null; this.registry.action(id, 'effect', full(x.key)).catch(() => {}); continue; }
-      const row = x.along();
-      x.next = now + (row ? row.every || 600 : this._gap(x, dev));
+      const row = x.look ? null : x.along();
+      x.next = x.look ? 0 : now + (row ? row.every || 600 : this._gap(x, dev));
       if (row && row.step) { x.steps = (x.steps || 0) + (x.rowAt ? (now - x.rowAt) / row.step : 0); x.rowAt = now; } // counted in steps, so it goes on from where it is when these get shorter
       let c;
-      try { c = row ? { along: row(row.step ? x.steps * row.step / 1000 : x.t), of: full(x.key), fade: row.fade } : x.fn ? x.fn(x.t, x.n++) : (this.tree ? this.tree.colorNow() : null); } catch (e) { c = null; }
+      try { c = x.look ? x.look(now) : row ? { along: row(row.step ? x.steps * row.step / 1000 : x.t), of: full(x.key), fade: row.fade } : x.fn ? x.fn(x.t, x.n++) : (this.tree ? this.tree.colorNow() : null); } catch (e) { c = null; }
       if (!c) continue;
       const key = typeof c === 'string' ? c : c.along ? String(c.along) : c.color + c.level;
       if (key === x.last) continue;
       x.last = key;
-      x.sent = this.registry.send(id, typeof c === 'string' ? 'color' : 'paint', c).then(() => { x.fails = 0; }, (e) => { x.last = null; if (++x.fails === 3) console.warn('[fx] ' + (dev.name || id) + ' is not taking colours: ' + e.message); throw e; });
+      x.sent = this.registry.send(id, typeof c === 'string' ? 'color' : 'paint', c).then(() => { x.fails = 0; }, (e) => { x.last = null; if (x.look) { x.look.lost(); x.next = Date.now() + 1000; } if (++x.fails === 3) console.warn('[fx] ' + (dev.name || id) + ' is not taking colours: ' + e.message); throw e; });
       const done = () => { x.sent = null; };
       x.sent.then(done, done);
     }

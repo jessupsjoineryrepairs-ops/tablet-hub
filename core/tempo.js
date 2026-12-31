@@ -16,7 +16,7 @@ function put(dev, value, n) {
 }
 // Does what this light plays have a speed that can be set? fx: the hub's own player (core/fx.js).
 function can(dev, value, adapter, fx) {
-  if (!value || value === 'my:try' || value === 'fx:tree') return false; // (being built: it has its own speed there; the tree sets the pace of its copies)
+  if (!value || value === 'my:try' || value === 'fx:tree' || /^with:/.test(value)) return false; // (being built: it has its own speed there; the tree sets the pace of its copies, and a Nanoleaf that of a strip that goes along)
   if (fx && fx.current(dev.id) === value) return true;
   return !!(adapter && adapter.speeds && adapter.speeds(dev, value));
 }

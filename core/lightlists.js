@@ -4,7 +4,7 @@
 // play the same thing, matched to it: sort of the same colour and speed" (core/match.js finds it, and they change together). The hub keeps it going, also when no screen is open and after a restart.
 // It goes before the schedules (Automation.held): one that comes by meanwhile leaves its lights alone, and has them back when the playlist is stopped.
 // It never switches a light on by itself, and a light that somebody switched off or gave something else (a tap, Nova, its own app) is out of it until it's played again.
-const { by } = require('./bywhom'), themes = require('./themes'), match = require('./match'), myfx = require('./myfx');
+const { by } = require('./bywhom'), themes = require('./themes'), match = require('./match'), myfx = require('./myfx'), mirror = require('./mirror');
 const MOST = 60, LEAD_MS = 1500, GRACE_MS = 6000; // (a light that fades in may say it's off for a moment)
 const mix = (l) => { for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
 
@@ -63,8 +63,9 @@ class LightLists {
   _of(item, dev, p) {
     if (p && (p.follow || []).includes(dev.id)) {
       const from = p.devices.map((id) => this.registry.get(id)).filter(Boolean)[0], key = [from && from.id, item.id, dev.id].join('|'), had = this.known.get(key); if (!from) return null;
+      if (mirror.fits(this.registry, from, item.id, dev)) return mirror.idOf(from); // painted on it panel by panel, at the same moment
       if (had && (!myfx.is(had) || myfx.get(had))) return had;
-      const m = match.closest(this.registry, from, item.id, dev); if (!m) return null; if (myfx.pick(m.id)) this.registry.emit('change', dev); // its list has a new one
+      const m = match.closest(this.registry, from, item.id, dev, null, true); if (!m) return null; if (myfx.pick(m.id)) this.registry.emit('change', dev); // its list has a new one
       if (this.known.size > 400) this.known.clear(); this.known.set(key, m.id); return m.id;
     }
     const view = this.registry.publicView(dev), t = /^all:/.test(item.id) && themes.LIST.find((x) => x.id === item.id);

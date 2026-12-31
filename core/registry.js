@@ -5,7 +5,7 @@
 const EventEmitter = require('events');
 const store = require('./store');
 const palette = require('./palette');
-const myfx = require('./myfx'), by = require('./bywhom'), tempo = require('./tempo');
+const myfx = require('./myfx'), mirror = require('./mirror'), by = require('./bywhom'), tempo = require('./tempo');
 const OWN_MS = Number(process.env.HUB_OWN_LOOK_MS) || 15000; const SEASON_MS = Number(process.env.HUB_SEASON_MS) || 60000; // for so long after the hub told a light something, what it says may still be on its way
 
 const KIND_ORDER = ['light', 'plug', 'climate', 'fan', 'tv', 'speaker', 'camera', 'security', 'internet', 'bridge', 'unknown'];
@@ -199,10 +199,10 @@ class Registry extends EventEmitter {
       state = Object.assign({}, state, { fxKind: myfx.kindOf(adapter, dev), effects: myfx.LIST(adapter, dev).concat(state.effects || [], this.fx.list()) });
       if (dev.adapter === 'tapo' && (dev.info || {}).strip) state.effects = require('../adapters/tapo-short').mark(state.effects, state.along);
       const cur = this.fx.current(dev.id);
-      if (cur) state.effect = cur; else if (adapter.since) state.since = adapter.since(dev);
+      if (cur) { state.effect = cur; if (mirror.is(cur)) state.effectName = mirror.nameOf(this, cur); } else if (adapter.since) state.since = adapter.since(dev);
     }
     if (dev.kind === 'light' && state && state.on !== false && tempo.can(dev, state.effect, adapter, this.fx)) state = Object.assign({}, state, { tempo: tempo.at(dev, state.effect) });
-    if (dev.kind === 'light' && state && (state.effect || state.palette || dev.adapter === 'twinkly')) state = Object.assign({}, state, { palette: palette.of(dev, state, this.tree) });
+    if (dev.kind === 'light' && state && (state.effect || state.palette || dev.adapter === 'twinkly')) state = Object.assign({}, state, { palette: mirror.is(state.effect) ? mirror.palette(this, state.effect) : palette.of(dev, state, this.tree) });
     return {
       id: dev.id, adapter: dev.adapter, brand: adapter.label || dev.adapter, kind: dev.kind, ip: dev.ip,
       name: dev.name, defaultName: dev.defaultName, room: dev.room, icon: dev.icon || '', hidden: dev.hidden || !!twin, twin: twin || undefined,
@@ -231,7 +231,7 @@ class Registry extends EventEmitter {
     if (action === 'power' ? !value : !action && s.on === false) return ['off', 'Off'];
     if (action === 'color' || (!id && (s.color || s.white))) return ['colour', 'A colour'];
     if (!id) return null;
-    if (id === myfx.TRY) return [id, 'An effect being made'];
+    if (id === myfx.TRY) return [id, 'An effect being made']; if (mirror.is(id)) return [id, mirror.nameOf(this, id)];
     const e = myfx.get(id) || (s.effects || []).concat(this.fx ? this.fx.list() : []).find((x) => x.id === id);
     return [String(id), e ? e.name : String(id).replace(/^Hub /, '')];
   }

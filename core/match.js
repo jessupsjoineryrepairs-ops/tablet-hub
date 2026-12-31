@@ -65,7 +65,8 @@ function rank(src, list, xmas, one) { // one: that light shows one colour at a t
 }
 
 // What `to` plays for the effect `id` of the light `from`. -> { id, name, colors, same } or null, when nobody knows that effect any more
-function closest(registry, from, id, to, seen) {
+// exact: in the very colours of that effect, also where its own namesake has others (a playlist: they are seen side by side)
+function closest(registry, from, id, to, seen, exact) {
   const get = (d) => { const k = d.id; return seen[k] || (seen[k] = view(registry, d)); }; seen = seen || {};
   const src = get(from).lab.list.find((x) => x.id === id) || get(to).lab.list.find((x) => x.id === id) || (fx.of(id) && fx.LIST.find((x) => x.id === id && x.id !== 'fx:tree')), speed = tempo.at(from, id), pick = myfx.pick(id), there = get(to), has = (k) => there.all.some((x) => x.id === k);
   const say = (v, same) => { const e = myfx.get(v) || there.all.find((x) => x.id === v) || {}; return { id: v, name: e.name || String(v), colors: e.chosen || e.colors || [], same }; };
@@ -74,7 +75,8 @@ function closest(registry, from, id, to, seen) {
   if (has(id) && !(to.adapter === 'nanoleaf' && GLOW.test(id + ' ' + say(id).name)) && !(pick && pick.film && !has(pick.of))) return say(give(id, pick && pick.chosen ? { colors: pick.chosen, scheme: schemeOf(pick) } : {}), true);
   if (!src) return null;
   const best = rank(src, there.lab.list, season.isXmas(id, src), there.lab.kind !== 'panels' && there.lab.one)[0]; if (!best) return null;
-  const mine = colours(src), other = (best.x.tint || best.x.from) && mine.length && (src.chosen || (!best.kin && apart(mine, colours(best.x)) > 0.1));
+  let mine = colours(src); if (exact && !src.chosen) { const deep = mine.filter((h) => { const c = E.rgb(h); return Math.min(...c) < 0.6 * Math.max(...c); }); if (lit(deep).length > 1) mine = deep; } // (a pale one looks creamy on a strip)
+  const other = (best.x.tint || best.x.from) && mine.length && (src.chosen || (exact ? apart(mine, colours(best.x)) > 0.03 : !best.kin && apart(mine, colours(best.x)) > 0.1));
   return say(give(best.x.id, other ? { colors: src.chosen ? mine : bright(mine), scheme: src.chosen ? schemeOf(pick) : 'same colours' } : {}), false);
 }
 const schemeOf = (p) => String((p || {}).name || '').split(' · ')[1] || 'my colours';

@@ -432,6 +432,12 @@ module.exports = {
   speeds: (dev, name) => (designs.byId(name) ? !!(dev._panels && dev._panels.list.length) : (dev._anim || {}).of === name && moves(dev._anim.raw) && !(dev._fixed || {})[name]),
   panels: (dev) => !!(dev._panels && dev._panels.list.length > 1), // takes a design for each panel
   since: (dev) => (stream.playing(dev) ? stream._t0(dev) : dev._film && dev._film.name === (dev.state || {}).effect ? dev._film.t0 : undefined), // when what it plays began, so a picture of it can keep time with it
+  // What its panels show: { film: [{ frames, x: -1 left to 1 right }], t0 }. name: another effect than the one it plays. null: one the hub doesn't know from the inside. (core/mirror.js)
+  film(dev, name) {
+    const p = dev._panels, s = dev.state || {}, is = name || stream.playing(dev) || s.effect; if (!is || !p || !p.list.length || (!name && s.on === false)) return null;
+    const key = [is, tempo.of(dev, is), p.turn, p.list.length, JSON.stringify(require('../core/myfx').get(is) || 0)].join('|'); if ((dev._seen || {}).key !== key) { const film = filmOf(dev, is), xs = film ? designs.places(p.list, p.turn).map((q) => q.x) : [], a = Math.min(...xs), wide = Math.max(...xs) - a || 1; dev._seen = { key, film: film && film.map((f, i) => ({ frames: f.frames, x: (xs[i] - a) / wide * 2 - 1 })) }; }
+    return dev._seen.film && { film: dev._seen.film, t0: this.since(dev) || 0 };
+  },
   hubEffect: (v) => (/^my:/.test(v) ? v : { wreaths: 'fx:noel', bulbs: 'fx:bulbs', xplanets: 'fx:planets', candy: 'fx:candy', snowfall: 'fx:snow' }[(designs.byId(v) || {}).key] || null), // if it won't take the design at all, the hub plays the colours
   effectPicture: (dev, id) => { const p = dev._panels || {}; return designs.picture(id, p.list, p.turn) || designs.picture(id, MAP, 0); },
 
