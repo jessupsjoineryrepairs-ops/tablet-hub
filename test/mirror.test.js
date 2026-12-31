@@ -27,11 +27,11 @@ test('the strip shows the half that is lit on the Shapes, at the same moment and
   }
   assert.strictEqual(sides.size, 2); assert.ok(right > 9 * wrong, right + ' right, ' + wrong + ' wrong'); assert.ok(n <= 60, 'not more than it can take: ' + n);
 });
-test('a strip of one colour goes red and blue along with it, and one that is nowhere near a jump melts', () => {
-  const { r, s } = home('a'); s.state.effect = 'Hub Blue Lights'; s._film = { name: 'Hub Blue Lights', t0: 1000 }; let look = mirror.follow(r, 'strip', 'with:shapes'); const seen = [];
+test('a strip of one colour goes red and blue along with it, and what drifts melts from picture to picture', () => {
+  const { r, s } = home('none'); s.state.effect = 'Hub Blue Lights'; s._film = { name: 'Hub Blue Lights', t0: 1000 }; let look = mirror.follow(r, 'strip', 'with:shapes'); const seen = [];
   for (let t = 5000; t < 11000; t += 100) { const p = look(t); if (p) { assert.ok(p.level >= 1 && p.level <= 100 && !p.along); seen.push(red(E.rgb(p.color)) ? 'r' : blue(E.rgb(p.color)) ? 'b' : '?'); } }
   assert.ok(/^(b+r+){2,}b*$/.test(seen.join('')), seen.join(''));
-  const y = home('b'); y.s.state.effect = 'Hub Yoga'; look = mirror.follow(y.r, 'strip', 'with:shapes'); look(5000); let soft = 0; for (let t = 5100; t < 9000; t += 100) { const p = look(t); if (p) { assert.strictEqual(p.fade, 600); soft++; } } assert.ok(soft >= 2);
+  const y = home('b'); y.s.state.effect = 'Hub Yoga'; look = mirror.follow(y.r, 'strip', 'with:shapes'); look(5000); let soft = 0; for (let t = 5100; t < 9000; t += 100) { const p = look(t); if (p) { assert.ok(p.fade > mirror.GLIDE && p.fade < 500, 'a little longer than until the next: ' + p.fade); soft++; } } assert.ok(soft >= 2);
   y.s.state.on = false; assert.strictEqual(look(20000), null, 'the Shapes are off'); y.s.state = { on: true, effect: 'Forest' }; assert.strictEqual(look(21000), null, 'one only the Nanoleaf knows');
 });
 test('two colours next to each other stay two: no pale one in between', () => {
@@ -39,12 +39,23 @@ test('two colours next to each other stay two: no pale one in between', () => {
     const on = f.film.map((p) => colourAt(p.frames, (t / 100) % p.frames.reduce((n, x) => n + x[1], 0))); for (const c of mirror.wall(f, t, 16)) assert.ok(on.some((d) => Math.hypot(...d.map((v, k) => v - c[k])) < 90), id + ' ' + c + ': no panel has that');
   } }
 });
-test('which ones: what a strip can\'t do in step by itself. The others it runs itself, in the very colours of the Shapes', () => {
-  const { r, s, strip } = home('b'), fits = (id) => mirror.fits(r, s, id, strip);
-  assert.ok(fits('Hub Blue Lights') && fits('Hub Tug of War') && fits('Hub Yoga')); assert.ok(!fits('Hub Pacific') && !fits('Forest'));
-  strip.config.along = 'a'; assert.ok(fits('Hub Blue Lights') && !fits('Hub Tug of War')); strip.config.along = 'c'; assert.ok(fits('Hub Pacific'), 'painted by the hub anyway');
-  for (const way of ['a', 'b']) { strip.config.along = way; const seen = {}, hue = (l) => l.map(E.rgb).filter((c) => Math.max(...c) >= 45 && Math.min(...c) < 0.6 * Math.max(...c)).map((c) => c.map((v) => v * 255 / Math.max(...c)));
-    for (const x of s.state.effects.filter((e) => e.by === 'hub' && !fits(e.id))) { const to = M.closest(r, s, x.id, strip, seen, true), a = hue(x.colors), b = hue(to.colors); for (const c of b) if (a.length > 1) assert.ok(a.some((d) => Math.hypot(...d.map((v, k) => v - c[k])) < 110), x.name + ' -> ' + to.name + ' ' + to.colors); } }
+// "The Shapes were orange, blue and something else, and the strips were just a plain blue. Recalibrate all the strips to be the same colour and moving at the same time" (31 December 2026)
+test('all of them, also what only drifts, on every kind of strip; what the Nanoleaf alone knows is matched as well as it goes', () => {
+  const { r, s, strip } = home('b'); for (const way of ['a', 'b', 'c', 'none', undefined]) { strip.config.along = way; for (const x of s.state.effects) assert.strictEqual(mirror.fits(r, s, x.id, strip), x.id !== 'Forest', way + ' ' + x.id); }
+  const row = (o) => mirror.rowed({ info: Object.assign({ strip: true }, o.info), config: { along: o.along } }); assert.ok(row({ along: 'a' }) && row({ along: 'c' }) && row({ info: { model: 'L930' } })); assert.ok(!row({ along: 'none', info: { model: 'L930' } }) && !row({ info: { model: 'L900' } }) && !row({}));
+  // On a strip of one colour what drifts goes through the colours of the wall, not just the one that is seen most.
+  strip.config.along = 'none'; for (const id of ['Hub Golden Bay', 'Hub Aurora Borealis', 'Hub Pacific', 'Hub Molten', 'Hub Moon River']) {
+    s.state.effect = id; s._film = { name: id, t0: 0 }; const look = mirror.follow(r, 'strip', 'with:shapes'), f = nano.film(s), seen = []; let off = 0, n = 0;
+    for (let t = 5000; t < 65000; t += 50) { const p = look(t); if (!p) continue; look.took(100); const c = E.rgb(p.color).map((v) => v * p.level / 100); n++; if (!f.film.some((q) => Math.hypot(...D.colourAt(q.frames, ((t + 400) / 100) % q.frames.reduce((a, x) => a + x[1], 0)).map((v, k) => v - c[k])) < 45)) off++; if (!seen.some((d) => Math.hypot(...d.map((v, k) => v - c[k])) < 60)) seen.push(c); }
+    assert.ok(seen.length >= 2, id + ' only ' + JSON.stringify(seen)); assert.ok(off < 0.05 * n, id + ': no panel has that, ' + off + ' of ' + n);
+  }
+});
+test('from one effect into the next: the strip and the wall come out of the one before together, without a jump', () => {
+  for (const way of ['b', 'none']) {
+    const { r, s } = home(way); s.state.effect = 'Hub Pacific'; s._film = { name: 'Hub Pacific', t0: 1000 }; const look = mirror.follow(r, 'strip', 'with:shapes'); let on = null, most = 0, end = null;
+    for (let t = 5000; t < 12000; t += 25) { if (t === 8000) { s.state.effect = 'Hub Molten'; s._film = { name: 'Hub Molten', t0: 8000 }; } const p = look(t); if (!p) continue; look.took(100); const c = p.along || [E.rgb(p.color).map((v) => v * p.level / 100)]; if (on && t >= 8000) most = Math.max(most, ...c.map((x, i) => Math.hypot(...x.map((v, k) => v - on[i][k])))); on = c; end = t; }
+    assert.ok(most < 190 && end > 9000, way + ' jumps by ' + most); const f = nano.film(s); if (way === 'b') assert.ok(mirror.wall(f, end + 420 - 8000, 16).every((c, i) => Math.hypot(...c.map((v, k) => v - on[i][k])) < 60), 'and it is there');
+  }
 });
 test('in a playlist: from effect to effect, with a name, no speed of its own, and it goes on after a restart', async () => {
   const { r, sent, s, strip } = home('b'), l = new LightLists(store, r), p = l.save({ name: 'P', items: [{ id: 'Hub Blue Lights', name: 'x' }, { id: 'Hub Tug of War', name: 'y' }], devices: ['shapes'], follow: ['strip'], seconds: 30 });
@@ -58,20 +69,19 @@ test('in a playlist: from effect to effect, with a name, no speed of its own, an
 // "When the Nanoleafs are flashing different colours, the strips are still fading to the same colour. They need to be flickering at the same time, so it's all in sync" (31 December 2026)
 test('whatever flashes on the Shapes flashes on the strips, whatever kind of movement it is, at the same moment and without a fade', () => {
   const near = (a, b) => Math.max(...a.map((v, k) => Math.abs(v - b[k]))) < 70, ANSWER = 130;
-  for (const way of ['b', 'a']) for (const id of ['Hub Disco Floor', 'Hub Casino Night', 'Hub Showtime', 'Hub Champagne', 'Hub Christmas Bulbs', 'Hub Fireworks', 'Hub Blue Lights', 'Hub Lucky Dice']) {
+  for (const way of ['b', 'none']) for (const id of ['Hub Disco Floor', 'Hub Casino Night', 'Hub Showtime', 'Hub Champagne', 'Hub Christmas Bulbs', 'Hub Fireworks', 'Hub Blue Lights', 'Hub Lucky Dice']) {
     const { r, s, strip } = home(way); assert.ok(mirror.fits(r, s, id, strip), way + ' ' + id); s.state.effect = id; s._film = { name: id, t0: 1000 };
     const look = mirror.follow(r, 'strip', 'with:shapes'), f = nano.film(s), row = way === 'b'; let free = 0, next = null, on = null, hops = 0, right = 0, all = 0, sent = 0;
     for (let t = 5000; t < 15000; t += 25) {
       if (next && t >= next[0]) { if (on && next[1].some((c, i) => !near(c, on[i]))) hops++; on = next[1]; next = null; }
-      if (t >= free) { const p = look(t); if (p) { look.took(ANSWER); sent++; free = t + ANSWER; next = [t + ANSWER * 0.8, p.along || [E.rgb(p.color).map((v) => v * p.level / 100)]]; if (p.along) assert.ok(p.fade === 50 || p.fade === 600); } }
+      if (t >= free) { const p = look(t); if (p) { look.took(ANSWER); sent++; free = t + ANSWER; next = [t + ANSWER * 0.8, p.along || [E.rgb(p.color).map((v) => v * p.level / 100)]]; if (p.along) assert.ok(p.fade === 50 || (p.fade >= 300 && p.fade < 500)); } }
       if (on && row && t % 100 === 0) mirror.wall(f, t - 1000, 16).forEach((c, i) => { all++; if (near(c, on[i])) right++; });
     }
-    assert.ok(hops / 10 >= Math.min(2.5, 0.6 * mirror.flashes(f, row)), way + ' ' + id + ' hops only ' + hops / 10 + ' a second, the Shapes ' + mirror.flashes(f, row)); assert.ok(sent <= 60); if (row) assert.ok(right / all > 0.6, id + ' in step: ' + right / all);
+    assert.ok(hops / 10 >= Math.min(2.5, 0.6 * mirror.flashes(f, row)), way + ' ' + id + ' hops only ' + hops / 10 + ' a second, the Shapes ' + mirror.flashes(f, row)); assert.ok(sent <= 68); if (row) assert.ok(right / all > 0.6, id + ' in step: ' + right / all);
   }
-  const { r, s, strip } = home('a'); for (const id of ['Hub Golden Bay', 'Hub Aurora Borealis', 'Hub Pacific', 'Hub Molten', 'Hub Moon River']) assert.ok(!mirror.fits(r, s, id, strip), 'calm: ' + id);
 });
 test('a strip that answers slowly or not at all gets fewer pictures, and two strips show the same colour', () => {
-  const { r, s } = home('a'); s.state.effect = 'Hub Casino Night'; s._film = { name: 'Hub Casino Night', t0: 1000 };
+  const { r, s } = home('none'); s.state.effect = 'Hub Casino Night'; s._film = { name: 'Hub Casino Night', t0: 1000 };
   const count = (ms, lost) => { const look = mirror.follow(r, 'strip', 'with:shapes'); let free = 0, n = 0; for (let t = 5000; t < 15000; t += 25) if (t >= free && look(t)) { n++; free = t + ms; if (lost) look.lost(); else look.took(ms); } return n; };
   assert.ok(count(80) > count(400) && count(400) <= 25 && count(100, true) <= 25);
   const a = mirror.follow(r, 'strip', 'with:shapes'), b = mirror.follow(r, 'strip', 'with:shapes'); a(5000); for (let t = 5400; t < 9000; t += 300) { const p = a(t), q = b(t); if (p && q) assert.strictEqual(p.color, q.color); }

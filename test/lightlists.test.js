@@ -97,3 +97,8 @@ test('a turn that takes long is not done twice', async () => {
   const { l, r, real } = home(), p = l.save({ name: 'P', items: of('One', 'Two', 'Three'), devices: ['a'] }); await l.play(p.id); const was = r.refresh; r.refresh = async function (...a) { await new Promise((ok) => setTimeout(ok, 30)); return was.apply(this, a); };
   l.run(p.id).next = Date.now() - 1; await Promise.all([l.tick(), l.tick(), l.tick()]); assert.strictEqual(real.a.effect, 'Two');
 });
+test('five minutes for each effect: the playlists that were there already too, once', async () => {
+  const { l } = home(), p = l.save({ name: 'P', items: of('One', 'Two'), devices: ['a'], seconds: 60 }), q = l.save({ name: 'Q', items: of('One', 'Two'), devices: ['b'] }); assert.strictEqual(q.seconds, 300);
+  await l.play(p.id); const next = l.run(p.id).next; delete store.load().settings.listsFive; l.five(); assert.strictEqual(l.get(p.id).seconds, 300); assert.strictEqual(l.run(p.id).next, next + 240000, 'also the one that is on now');
+  l.save(Object.assign({}, p, { seconds: 30 })); l.five(); assert.strictEqual(l.get(p.id).seconds, 30, 'as it was set after that');
+});

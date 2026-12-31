@@ -13,7 +13,7 @@ const W = 960, H = 540;
 function open(other = {}) {
   return new Promise((ok, no) => {
     let last; const got = [];
-    const ctx = { WebAssembly, Float32Array, Uint8Array, Uint16Array, Uint32Array, Math, JSON, Promise, Error, String, performance: { now: () => 0 },
+    const ctx = { WebAssembly: other.plain ? Object.assign(Object.create(WebAssembly), { validate: () => false, instantiate: WebAssembly.instantiate }) : WebAssembly, Float32Array, Uint8Array, Uint16Array, Uint32Array, Math, JSON, Promise, Error, String, performance: { now: () => 0 },
       fetch: async (f) => { got.push(f); return { ok: other[f] !== false, arrayBuffer: async () => { const b = other[f] || fs.readFileSync(path.join(HAND, f)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); } }; },
       importScripts: (f) => vm.runInContext(fs.readFileSync(path.join(HAND, f), 'utf8'), ctx),
       postMessage: (d) => { last = d; if (d.ready) ok({ got, see: (m) => { last = null; ctx.onmessage({ data: Object.assign({ w: W, h: H, show: true }, m) }); assert.ok(last && !last.error, last && last.error); return last; }, fresh: () => ctx.onmessage({ data: { fresh: true } }) }); else if (d.error) no(new Error(d.error)); } };
@@ -67,6 +67,7 @@ test('a hand turned clockwise, as its owner sees it, is louder, and anticlockwis
     assert.ok(r.ready > 0.3 && r.ready < 1.3, way + ': a hand held up is seen before it turns: ' + r.ready);
     const l = r.level * Math.sign(own); assert.ok(l >= 15 && l <= 32, way + ': ' + JSON.stringify(r));
   }
+  for (const left of [false, true]) { const q = play(await open({ plain: true }), turned(42, { left }), 3); assert.ok(q.ready > 0.3 && q.ready < 1.3 && q.level >= 15, 'with the other set of sums, that rounds a little differently: ' + JSON.stringify(q)); }
   let r = play(await open(), turned(42, { size: 140, x: 700, lit: 0.4 }), 5); assert.ok(r.level >= 12, 'further away, to the side, in a dark room: ' + JSON.stringify(r));
   r = play(await open(), turned(-42, {}), 5, 250); assert.ok(r.level <= -12, 'four pictures a second: ' + JSON.stringify(r));
 });

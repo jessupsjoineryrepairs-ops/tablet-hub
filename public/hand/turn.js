@@ -39,9 +39,9 @@
   }
   // (Nearer than a hand's length is a hand that is doing something at the tablet. "I just got a false alert on the volume, I was just fiddling", 31 December 2026: it was 0.8, and less sure.)
   // Further than about a metre is somebody in the room. "Someone was having a drink about 1.5 metres away and it picks up the volume. You need to make sure it's a palm in front of it", the same day: so it is
-  // near, and it shows its palm: the back of a hand, as round a glass, is nothing. (palm: more than 0 is the palm; the second network can tell, see worker.js)
-  var CLOSE = 0.5, FARTHEST = 0.2, SURE = 0.8;
-  function fit(s) { return s.open && s.real && s.flat && s.inside && s.tall > FARTHEST && s.near < CLOSE && !(s.sure < SURE) && !(s.palm <= 0); }
+  // near, and it shows its palm: the back of a hand, as round a glass, is nothing. (palm: the back of a real hand is about -2, a palm 2 to 7; the second network can tell, see worker.js)
+  var CLOSE = 0.5, FARTHEST = 0.2, SURE = 0.8, BACK = -0.7;
+  function fit(s) { return s.open && s.real && s.flat && s.inside && s.tall > FARTHEST && s.near < CLOSE && !(s.sure < SURE) && !(s.palm <= BACK); }
   // see(hand or null, ms) -> { on: the dial shows, turn: how far, move: louder or softer by so many hundredths, now; begin: 2 where the hand begins to turn,
   // back: 2 to put the music back to how it was then; mark: the hand is (nearly) at rest, so what the music is at now is what was meant; back: 1 to put it back to that }
   function Turn() { this.fresh(); }
@@ -135,6 +135,6 @@
     if (a >= ROUND && still >= GO) turn(way * Math.min(0.25, dt) * Math.min(28, 12 + (still - GO) / 100)); // held very far round it goes on, evenly, and quicker after a while
     return out(true, d);
   };
-  var out = { Turn: Turn, look: look, CLOSE: CLOSE, FARTHEST: FARTHEST };
+  var out = { Turn: Turn, look: look, CLOSE: CLOSE, FARTHEST: FARTHEST, BACK: BACK };
   if (typeof module !== 'undefined' && module.exports) module.exports = out; else root.HandTurn = out;
 })(typeof self !== 'undefined' ? self : this);

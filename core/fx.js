@@ -151,6 +151,7 @@ class Fx {
     this._mirror();
     this._kick();
     if (!noSave) this._save();
+    if (x.look && x.sent) return x.sent.catch((e) => { if (!e.refused || this.running.get(id) !== x) throw e; x.sent = null; x.next = 0; this._tick(); return x.sent; }); // (no colours along it: one at a time, then)
     return x.sent; // the first colour: fails when the light refuses it
   }
 
@@ -216,7 +217,7 @@ class Fx {
       const key = typeof c === 'string' ? c : c.along ? String(c.along) : c.color + c.level;
       if (key === x.last) continue;
       x.last = key;
-      x.sent = this.registry.send(id, typeof c === 'string' ? 'color' : 'paint', c).then(() => { x.fails = 0; if (x.look) x.look.took(Date.now() - now); }, (e) => { x.last = null; if (x.look) { x.look.lost(); x.next = Date.now() + 1000; } if (++x.fails === 3) console.warn('[fx] ' + (dev.name || id) + ' is not taking colours: ' + e.message); throw e; });
+      x.sent = this.registry.send(id, typeof c === 'string' ? 'color' : 'paint', c).then(() => { x.fails = 0; if (x.look) x.look.took(Date.now() - now); }, (e) => { x.last = null; if (x.look) { x.look.lost(e); x.next = Date.now() + 1000; } if (++x.fails === 3) console.warn('[fx] ' + (dev.name || id) + ' is not taking colours: ' + e.message); throw e; });
       const done = () => { x.sent = null; };
       x.sent.then(done, done);
     }

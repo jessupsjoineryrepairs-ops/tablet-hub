@@ -33,7 +33,7 @@
   // ---- Making or changing one. L.mk: the playlist as it is so far ----
   function edit(L, p) {
     var n = 1; while (all().some(function (x) { return x.name === 'Playlist ' + n; })) n++;
-    L.mk = p ? { id: p.id, name: p.name, items: p.items.slice(), follow: (p.follow || []).slice(), seconds: p.seconds, mixed: p.mixed, at: p.at ? { on: p.at.on, off: p.at.off, days: p.at.days.slice() } : null, was: !!p.on } : draft && draft.tab === L.tab.key ? draft : { name: 'Playlist ' + n, items: [], follow: along(L).filter(function (id) { return dev(id).room === dev(L.on[0] || L.tab.ids[0]).room; }), seconds: 60, mixed: false }; L.mk.tab = L.tab.key; if (!p) draft = L.mk;
+    L.mk = p ? { id: p.id, name: p.name, items: p.items.slice(), follow: (p.follow || []).slice(), seconds: p.seconds, mixed: p.mixed, at: p.at ? { on: p.at.on, off: p.at.off, days: p.at.days.slice() } : null, was: !!p.on } : draft && draft.tab === L.tab.key ? draft : { name: 'Playlist ' + n, items: [], follow: along(L).filter(function (id) { return dev(id).room === dev(L.on[0] || L.tab.ids[0]).room; }), seconds: 300, mixed: false }; L.mk.tab = L.tab.key; if (!p) draft = L.mk;
     if (p) { var on = p.devices.filter(function (id) { return L.tab.ids.indexOf(id) >= 0 && dev(id).online; }); if (on.length) L.on = on; }
     L.filter = 'All'; L.top = 0; L.box.classList.add('listing'); L.box.classList.remove('deep'); form(L); L.mk.first = p && print(L); S.grid();
   }
