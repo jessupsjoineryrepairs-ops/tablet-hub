@@ -101,3 +101,10 @@ test('a strip that answers slowly or not at all gets fewer pictures, and two str
   assert.ok(count(80) >= count(400) && count(400) <= 17 && count(100, true) <= 25 && count(80) >= 4, [count(80), count(400), count(100, true)].join());
   const a = mirror.follow(r, 'strip', 'with:shapes'), b = mirror.follow(r, 'strip', 'with:shapes'); a(5000); for (let t = 5400; t < 9000; t += 300) { const p = a(t), q = b(t); if (p && q) assert.strictEqual(p.color, q.color); }
 });
+test('calmer or livelier, sooner or later: by the eye of whoever stands there, and kept with the strip', async () => {
+  const { r, s, strip } = home('b'); s.state.effect = 'Hub Pacific'; s._film = { name: 'Hub Pacific', t0: 1000 }; const count = () => shows(r, s, 'Hub Pacific', 'b', 130).sent, normal = count();
+  assert.deepStrictEqual(mirror.stepOf(strip), { move: 'normal', late: 0 }); await r.action('strip', 'step', { move: 'calm' }); assert.ok(count() < normal * 0.7); await r.action('strip', 'step', { move: 'lively' }); assert.ok(count() > normal * 1.2);
+  await r.action('strip', 'step', { late: 1 }); assert.deepStrictEqual((await r.action('strip', 'step', { late: 1 })).step, { move: 'lively', late: 200 }); await r.action('strip', 'step', { late: -1 }); assert.strictEqual(strip.config.late, 100); for (let n = 0; n < 20; n++) await r.action('strip', 'step', { late: 9 }); assert.strictEqual(strip.config.late, 900);
+  await r.action('strip', 'step', { late: 0, move: 'nonsense' }); assert.deepStrictEqual(mirror.stepOf(strip), { move: 'lively', late: 0 }); assert.strictEqual(r.fx.current('strip'), null, 'nothing starts or stops by it');
+  await r.action('strip', 'effect', 'with:shapes'); assert.deepStrictEqual(r.publicView(strip).state.step, { move: 'lively', late: 0 }); await r.action('strip', 'step', { move: 'normal' }); assert.strictEqual(r.fx.current('strip'), 'with:shapes'); await r.fx.stop('strip');
+});

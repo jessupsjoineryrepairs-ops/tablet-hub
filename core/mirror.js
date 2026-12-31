@@ -69,18 +69,22 @@ function tone(c) {
 }
 const apart = (a, b) => (!a || !b || a.length !== b.length ? 999 : Math.max(...a.map((c, i) => far(c, b[i]))));
 
+// Only somebody who sees them can say whether they are on time and lively enough (the buttons under a playlist that plays, public/fxlists.js). Kept with the strip.
+// move: calm, normal, lively. late: so many ms later than the wall it was seen to be, so it's sent that much sooner.
+const MOVES = ['calm', 'normal', 'lively'], stepOf = (dev) => { const c = dev.config || {}; return { move: MOVES.includes(c.move) ? c.move : 'normal', late: Math.max(-500, Math.min(900, Math.round(Number(c.late)) || 0)) }; };
+function step(dev, v) { const was = stepOf(dev), o = v || {}; dev.config = Object.assign(dev.config || {}, { move: MOVES.includes(o.move) ? o.move : was.move, late: o.late === 0 ? 0 : Math.max(-500, Math.min(900, was.late + (Math.sign(Number(o.late)) || 0) * 100)) }); return stepOf(dev); }
 // -> look(now): what to paint now ({ along, of, fade } or { color, level }), or null when there is nothing new. look.lost(error): it didn't arrive.
 function follow(registry, id, value) {
   let shown = null, last = null, at = 0, done = null, took = 130, slow = 1, plain = false, was = null, own = null, hue = null;
   const look = (now) => {
     const gap = Math.min(900, Math.max(GAP, took * 1.5) * slow); if (now - at < gap) return null;
     const dev = registry.get(id), src = registry.get(from(value)), a = src && registry.adapters[src.adapter]; let f = a && a.film && a.film(src); if (!dev || !f || !f.film.length) return null;
-    const row = !plain && rowed(dev), film = f.film, late = Math.max(-300, Math.min(900, Number((dev.config || {}).late) || 0)), soon = now + Math.min(300, 30 + took * 0.7) + late; // sent this much earlier, so it is there at the very moment. late: found out by somebody looking at it
+    const row = !plain && rowed(dev), film = f.film, { move, late } = stepOf(dev), soon = now + Math.min(300, 30 + took * 0.7) + late; // sent this much earlier, so it is there at the very moment. late: found out by somebody looking at it
     // Another effect: out of the one before into this one. The Nanoleaf says how it does that itself (fade), when the hub paints it.
     if (was && was.film !== film) { own = f.fade ? null : { film: was.film, t0: was.t0, at: now, ms: FADE }; done = null; } was = { film, t0: f.t0 };
     if (own && now > own.at + own.ms) own = null; const fade = f.fade || own, calm = { film, t0: f.t0 }, full = { film, t0: f.t0, fade };
     // The beat, counted from when the effect began: the same for every strip. One that is slow to answer goes along on every second or third of them.
-    let T = fade ? BRISK : row ? beat(film) : Math.max(ONE, beat(film) * 2.5); T *= Math.ceil(gap / T); const since = soon - f.t0, n = Math.floor(since / T) + ':' + T + ':' + f.t0 + !!fade, end = (Math.floor(since / T) + 1) * T, k = Math.floor(since / 100);
+    let T = fade ? BRISK : row ? beat(film) : Math.max(ONE, beat(film) * 2.5); if (!fade && move !== 'normal') T = move === 'calm' ? T * 1.8 : Math.max(BRISK, T * 0.6); T *= Math.ceil(gap / T); const since = soon - f.t0, n = Math.floor(since / T) + ':' + T + ':' + f.t0 + !!fade, end = (Math.floor(since / T) + 1) * T, k = Math.floor(since / 100);
     // Of the while around that moment, but not beyond the next blow
     const say = (a, b) => {
       const ts = []; for (let t = a; t < b - 20 || !ts.length; t += Math.max(100, (b - a) / 8)) ts.push(t + f.t0);
@@ -92,12 +96,12 @@ function follow(registry, id, value) {
     if (fade) { if (n === done) return null; const t = end + f.t0; if (row) p = spots(film).map((i) => colour(full, i, t)); else { const to = say(end, end + T)[0], q = eased(fade, t); p = [shown && shown.length === 1 ? shown[0].map((v, j) => v + (to[j] - v) * q) : to]; } }
     else {
       const hit = [k, k - 1].find((x) => blow(film, x) && 'b' + x !== done), next = hit !== undefined ? hit : nextBlow(film, k + 1, Math.ceil(end / 100) + 5);
-      if (hit !== undefined && row | blows(film) >= 0.1) { const b = (hit + 2) * 100, then = nextBlow(film, hit + 4, hit + 2 + Math.ceil(T / 100)); done = 'b' + hit; p = say(b, then ? then * 100 : b + T); melt = SNAP; } else {
+      if (hit !== undefined && row | blows(film) >= 0.1) { const b = (hit + 2) * 100, then = nextBlow(film, hit + 4, hit + 2 + Math.ceil(T / 100)); done = 'b' + hit; p = say(b, then ? then * 100 : b + T); melt = move === 'calm' ? 600 : SNAP; } else {
         if (n === done || (last === 'b' && now - at < 0.6 * T)) return null; const until = next ? next * 100 : Infinity; if (until - since < gap + 50) return null; // (a blow comes in a moment: that is the next one)
         done = n; p = until < end + T * 0.65 ? say(Math.min(since, until - 150), until) : say(end - T * 0.35, end + T * 0.65); melt = Math.min(melt, Math.max(SNAP, until - since));
       }
     }
-    const kind = melt === SNAP ? 'b' : 'n'; p = p.map(tone).map((c) => c.map(Math.round)); if (apart(p, shown) <= 5) return null; shown = p; at = now; last = kind;
+    const kind = String(done)[0] === 'b' ? 'b' : 'n'; p = p.map(tone).map((c) => c.map(Math.round)); if (apart(p, shown) <= 5) return null; shown = p; at = now; last = kind;
     if (row) return { along: p, of: value, fade: melt };
     const c = p[0], v = top(c) || 1; return { color: rgbToHex(...c.map((x) => x * 255 / v)), level: Math.max(1, Math.round(v / 2.55)) };
   };
@@ -106,4 +110,4 @@ function follow(registry, id, value) {
 }
 const nameOf = (registry, v) => { const d = registry.get(from(v)); return 'Same as ' + ((d && d.name) || 'the Nanoleaf'); };
 const palette = (registry, v) => { const d = registry.get(from(v)); const s = (d && d.state) || {}; return d ? require('./palette').of(d, s) || ((s.effects || []).find((x) => x.id === s.effect) || {}).colors || null : null; }; // (for its tile)
-module.exports = { FADE, GAP, SNAP, rowed, guide, palette, is, idOf, fits, spots, wall, restless, beat, blows, follow, nameOf, tone, PARTS };
+module.exports = { FADE, GAP, SNAP, rowed, guide, palette, is, idOf, fits, spots, wall, restless, beat, blows, follow, nameOf, tone, step, stepOf, PARTS };

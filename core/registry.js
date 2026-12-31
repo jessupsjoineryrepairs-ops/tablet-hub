@@ -199,7 +199,7 @@ class Registry extends EventEmitter {
       state = Object.assign({}, state, { fxKind: myfx.kindOf(adapter, dev), effects: myfx.LIST(adapter, dev).concat(state.effects || [], this.fx.list()) });
       if (dev.adapter === 'tapo' && (dev.info || {}).strip) state.effects = require('../adapters/tapo-short').mark(state.effects, state.along);
       const cur = this.fx.current(dev.id);
-      if (cur) { state.effect = cur; if (mirror.is(cur)) state.effectName = mirror.nameOf(this, cur); } else if (adapter.since) state.since = adapter.since(dev);
+      if (cur) { state.effect = cur; if (mirror.is(cur)) { state.effectName = mirror.nameOf(this, cur); state.step = mirror.stepOf(dev); } } else if (adapter.since) state.since = adapter.since(dev);
     }
     if (dev.kind === 'light' && state && state.on !== false && tempo.can(dev, state.effect, adapter, this.fx)) state = Object.assign({}, state, { tempo: tempo.at(dev, state.effect) });
     if (dev.kind === 'light' && state && (state.effect || state.palette || dev.adapter === 'twinkly')) state = Object.assign({}, state, { palette: mirror.is(state.effect) ? mirror.palette(this, state.effect) : palette.of(dev, state, this.tree) });
@@ -385,6 +385,7 @@ class Registry extends EventEmitter {
     } else {
       const adapter = this.adapters[dev.adapter];
       if (!adapter || !adapter.action) throw new Error('This device can only be viewed');
+      if (action === 'step') { if (dev.kind !== 'light') throw new Error('Only lights go along with others'); const r = mirror.step(dev, value); this._persist(dev); this.emit('change', dev); return { ok: true, step: r }; } // how it goes along with a Nanoleaf (core/mirror.js)
       if (action === 'color' || action === 'effect') dev._picked = Date.now();
       // Adapters only need to understand "power"; turn a toggle into on/off here.
       if (action === 'toggle') { action = 'power'; value = !dev.state.on; }
