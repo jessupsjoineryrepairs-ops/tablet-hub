@@ -415,7 +415,7 @@ class Registry extends EventEmitter {
         if (action === 'color' || action === 'effect' || (action === 'power' && !value)) await this.fx.stop(dev.id);
       }
       try {
-        result = await adapter.action(dev, action, value, this.ctx(dev));
+        result = await adapter.action(dev, action, value, Object.assign(this.ctx(dev), { shown: o && o.shown })); // shown: called when the light has the new colours, if that's before it's done
         dev.online = true;
         dev.error = null;
       } catch (e) {
