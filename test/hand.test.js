@@ -162,6 +162,9 @@ test('what counts as a turn', () => {
   { // "When I stick my hand up it needs to come up straight away" (31 December 2026): it comes up, stops, and there the dial is; one that swings to and fro is not it
     const k = new Turn(); let on = null; for (let t = 0; t < 1500 && on === null; t += 60) if (k.see(hand(15 * (1 - ease(t / 1000, 0, 0.4)), { y: 300 * (1 - ease(t / 1000, 0, 0.4)) }), 1000 + t).on) on = t; assert.ok(on !== null && on <= 480, 'the dial after ' + on);
   }
+  { // "It has to be like right there" (31 December 2026): it is there while the hand still comes up, and the music waits until the hand has stopped, also when it comes up askew
+    const k = new Turn(); let on = null, moved = 0; for (let t = 0; t < 1500; t += 60) { const r = k.see(hand(20 * (1 - ease(t / 1000, 0, 0.5)), { y: 260 * (1 - ease(t / 1000, 0, 0.5)) }), 1000 + t); if (r.on && on === null) on = t; moved += Math.abs(r.move); } assert.ok(on !== null && on < 500, 'there before it has stopped: ' + on); assert.strictEqual(moved, 0);
+  }
   // "When I remove my hand it says it's at something and then it goes to something else": the hand goes, whichever way it goes, and the music is what it was when the hand was last held still.
   for (const w of [1, -1]) for (const [how, gone] of [['down', (q) => hand(w * 45, { y: 900 * q })], ['turning back', (q) => hand(w * (45 - 25 * q), { y: 300 * q })], ['falling over', (q) => hand(w * (45 + 75 * q))], ['falling back', (q) => hand(w * (45 - 130 * q), { y: 200 * q })], ['closed', (q) => hand(w * 45, { fist: true })]]) {
     const v = run((t) => (t < 2 ? hand(w * 45 * ease(t, 1, 1.4)) : t < 2.3 ? gone(ease(t, 2, 2.3)) : null), 4)[0], set = run((t) => hand(w * 45 * ease(t, 1, 1.4)), 2)[0]; assert.ok(Math.abs(v - set) <= 2, how + ': ' + set + ' became ' + v);

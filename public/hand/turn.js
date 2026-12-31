@@ -94,12 +94,16 @@
       // "When I stick my hand up it needs to come up straight away" (31 December 2026): one that came up and stopped is there at the second look. One that came swinging to
       // where it is now, sideways or out of upright, may be waving, and has to be still for longer.
       if (!this.from || t - this.from.seen > 700) this.from = s; this.from.seen = t; var o = this.from, quick = !(s.sure < 0.9) && Math.abs(s.turn) < 27 && Math.abs(s.turn) < Math.abs(o.turn) + 12 && Math.abs(s.x - o.x) < 0.9 * s.size;
-      if (!f || Math.abs(off(s.turn, f.turn)) > 9 || far([s.x, s.y], [f.x, f.y]) > 0.3 * s.size) { this.first = s; this.looks = 1; this.miss = 0; return out(false, 0); }
-      if (++this.looks < (quick ? 2 : 3) || t - f.t < (quick ? QUICK : HOLD)) return out(false, 0);
-      this.set = f.t + SETTLE;
+      // It may still be coming up ("it has to be like right there", 31 December 2026): then the dial is there before the hand has stopped, and the music waits until it has.
+      var rises = quick && !!f && f.y - s.y > 0.05 * s.size && Math.abs(s.x - f.x) < f.y - s.y && far([s.x, s.y], [f.x, f.y]) < 1.5 * s.size && Math.abs(off(s.turn, f.turn)) < 22;
+      if (!f || (!rises && (Math.abs(off(s.turn, f.turn)) > 9 || far([s.x, s.y], [f.x, f.y]) > 0.3 * s.size))) { this.first = s; this.looks = 1; this.miss = 0; return out(false, 0); }
+      if (++this.looks < (quick ? 2 : 3) || t - f.t < (rises ? 30 : quick ? QUICK : HOLD)) return out(false, 0);
       this.on = true; this.used = this.since = t; this.angle = s.turn; this.zero = Math.max(-UPRIGHT, Math.min(UPRIGHT, (f.turn + s.turn) / 2)); // (held a little askew: that is where it starts)
+      this.set = f.t + SETTLE;
     }
+    if (this.set && drift > 1.3 && t - this.since < 1200) this.set = Math.max(this.set, t + 120); // (still on its way)
     if (t < this.set) { this.angle = s.turn; this.zero = Math.max(-UPRIGHT, Math.min(UPRIGHT, s.turn)); this.pos = this.given = 0; rest(); return out(true, 0); } // (still being put upright)
+    this.set = 0;
     // A hand that is held still is seen a few degrees to either side: small differences count for less, a real turn at once and in full.
     var step = off(s.turn, this.angle); this.angle = off(this.angle + step * Math.min(1, 0.3 + Math.abs(step) / 14), 0);
     var d = off(this.angle, this.zero), a = Math.abs(d), way = d > 0 ? 1 : -1, still = this.calm ? t - this.calm : 0, went = this.rate; this.rate = 0.5 * this.rate + 0.5 * by / dt;
