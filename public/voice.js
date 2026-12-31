@@ -29,7 +29,7 @@
   var watch = null, tapFn = null, deafAt = 0;
   // Her own ear. While it runs, it alone notices a call: nothing said at home goes to the cloud to find out, and ordinary talk can't wake her,
   // however it might be written down. Very sure: she wakes at once. Half sure: the cloud must hear her name in the same couple of seconds too.
-  var ear = null;
+  var ear = null, AGAIN_MS = 12000;
   var earAgain = null, EAR_AGAIN_MS = 60000;
   function earBack() {
     if (!started || ear || !cfg) return;
@@ -44,7 +44,7 @@
     closeEar();
     if (words(cfg.name) !== 'nova' || cfg.pico || typeof window.Worker !== 'function' || !window.WebAssembly) return Promise.resolve(false);
     return new Promise(function (ok) {
-      var e = ear = { ready: false, stale: false, ask: null, sent: 0, done: 0, lateAt: 0, missedAt: 0 };
+      var e = ear = { ready: false, stale: false, ask: null, sent: 0, done: 0, lateAt: 0, missedAt: 0, missed: 0, nearAt: 0 };
       var t = setTimeout(function () { e.gone('it took too long to start'); }, 15000);
       e.gone = function (why) {
         clearTimeout(t);
@@ -101,18 +101,19 @@
   // How sure it is that somebody has just said her name: a look every 80 to 320 ms.
   function earSays(s) {
     if (trial) return trialSays(s);
-    var now = Date.now(), line = ear.lines[sens()] || ear.lines[2], q = ear.ask, viaCloud = !!(cfg.cloud && cloudOk);
+    var now = Date.now(), line = ear.lines[sens()] || ear.lines[2], q = ear.ask, viaCloud = !!(cfg.cloud && cloudOk), apart = now - ear.nearAt > 700;
+    if (s >= line.faint) ear.nearAt = now;
     if (testing || tapFn || paused || now < muteUntil || pending || mode === 'collect' || (mode === 'wake' && now < modeUntil) || now - lastWakeAt < 1500) { ear.ask = null; return; } // (awake already: the rest of the same sentence isn't a new call)
     if (!q) {
       if (s < line.faint) return;
-      q = ear.ask = { at: now, top: s, asked: false, woke: false, music: !!(cb.music && cb.music()) }; // (asked now: it goes down as soon as she wakes)
+      q = ear.ask = { at: now, top: s, asked: false, woke: false, music: !!(cb.music && cb.music()), twice: apart && now - ear.missedAt < AGAIN_MS && ear.missed }; // (apart: a new call, not the end of the one that was just let go by) // (asked now: it goes down as soon as she wakes)
     }
     q.top = Math.max(q.top, s);
-    var no = function (why) { if (ear && ear.ask === q) ear.ask = null; if (ear && q.top >= line.maybe) ear.missedAt = Date.now(); if (!q.asked) return; note('not woken (' + q.top.toFixed(1) + '), ' + why); st.wakeInfo = 'Not woken: ' + why; if (cb.onMaybe) cb.onMaybe(false); };
+    var no = function (why) { if (ear && ear.ask === q) ear.ask = null; if (ear) { ear.missedAt = Date.now(); ear.missed = q.top >= line.maybe ? 2 : 1; } if (!q.asked) return; note('not woken (' + q.top.toFixed(1) + '), ' + why); st.wakeInfo = 'Not woken: ' + why; if (cb.onMaybe) cb.onMaybe(false); };
     var yes = function (why) { q.woke = true; if (ear && ear.ask === q) ear.ask = null; note(why + ': woke in ' + (Date.now() - q.at) + 'ms'); st.wakeInfo = why; woken(q.at, false); };
-    // (She has just let something like it go by: somebody trying again is let in a little sooner.)
+    // (She has just let something like it go by: somebody trying again is let in a little sooner. "I just said hey Nova a few times. There's quite a bit of background noise", 31 December 2026.)
     // Sure, but not beyond doubt: she waits the half second it takes to hear what the cloud made of it (27 December 2026: two false alarms in a row).
-    var soon = now - ear.missedAt < 8000, clear = viaCloud && !soon && line.clear != null ? line.clear : line.sure - (soon ? 0.5 : 0);
+    var soon = !!q.twice, clear = viaCloud && !soon && line.clear != null ? line.clear : line.sure - (soon ? 0.5 : 0);
     var sure = s >= clear && (sens() > 1 || !viaCloud), half = q.top >= line.maybe, enough = q.top >= line.sure && sens() > 1; // enough: if the cloud has nothing to say
     // The cloud writes down the same couple of seconds. Half sure: it must have heard her name as well, or what it usually makes of it. Only faintly
     // like it: it must have written exactly "hey nova", and is asked once the words are over. Sure: she doesn't wait for it, but if it plainly
@@ -130,6 +131,8 @@
         if (q.woke) { if (!ok && justTalk(ct)) takeBack(ct); else if (!ok && ct !== null && cb.onDoubt) { note('the cloud heard ' + (ct ? '"' + ct + '"' : 'nothing')); cb.onDoubt(ct); } return; }
         if (!ear || ear.ask !== q) return;
         if (ok && (q.top >= line.maybe || afterWake(ct) !== null)) return yes('Her own ear was half sure (' + q.top.toFixed(1) + '), the cloud heard "' + ct + '"');
+        // The second time in a row that something was half her name: with a TV on, or people talking, the cloud writes down what they say, and that proves nothing. Only a "hey, no!" does.
+        if (q.twice === 2 && ct && q.top >= line.maybe && sens() > 1 && !A_NO.test(ct)) return yes('Called twice (' + q.top.toFixed(1) + '), the cloud heard "' + ct + '"');
         // She was so quick that those seconds may have stopped just short of the end of her name: once more, with what came after.
         if (ct !== null && q.top >= line.maybe && !q.again) { q.again = true; return confirmWake(answer, 0, clipPcm(3)); }
         if (ct === null && enough) return yes('Her own ear was sure (' + q.top.toFixed(1) + '), the cloud didn\'t answer');

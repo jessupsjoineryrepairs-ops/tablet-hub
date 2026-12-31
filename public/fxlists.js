@@ -16,7 +16,7 @@
     var row = function (p) {
       var now = p.on && p.items[p.on.item], pics = p.tab === L.tab.key ? p.items.filter(function (x) { return item(L, x); }).slice(0, 4) : [];
       return '<div class="fl' + (p.on ? ' on' : '') + '"><div class="fl-pics n' + pics.length + '">' + (pics.length ? pics.map(function (x) { return '<canvas data-pl="' + esc(x.id) + '"></canvas>'; }).join('') : S.ICON.play) + '</div>' +
-        '<div class="fl-txt"><b>' + esc(p.name) + '</b><span>' + (now ? 'Playing ' + esc(now.name) : p.items.length + ' effects, ' + time(p.seconds) + ' each') + '</span><span>' + esc(names(p.devices.concat(p.follow || []))) + '</span>' + (p.at ? '<span>' + esc(hours(p.at)) + '</span>' : '') + '</div>' +
+        '<div class="fl-txt"><b>' + esc(p.name) + '</b><span>' + (now ? 'Playing ' + esc(now.name) + ', ' + (p.on.item + 1) + ' of ' + p.items.length : p.items.length + ' effects, ' + time(p.seconds) + ' each') + '</span><span>' + esc(names(p.devices.concat(p.follow || []))) + '</span>' + (p.at ? '<span>' + esc(hours(p.at)) + '</span>' : '') + (p.on && (p.on.wont || []).length ? '<span class="fl-wont">Would not start: ' + esc(p.on.wont.join(', ')) + '</span>' : '') + '</div>' +
         '<div class="fl-acts"><button class="btn' + (p.on ? '' : ' primary') + '" data-lx="pl-' + (p.on ? 'stop' : 'play') + '" data-v="' + esc(p.id) + '">' + (p.on ? S.ICON.stop + 'Stop' : S.ICON.play + 'Play') + '</button>' + (p.on ? '<button class="btn" data-lx="pl-next" data-v="' + esc(p.id) + '">Next</button>' : '') +
         '<button class="btn" data-lx="pl-edit" data-v="' + esc(p.id) + '" aria-label="Change it">' + S.ICON.pen + '</button></div></div>';
     };
