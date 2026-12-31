@@ -6,11 +6,12 @@
 // The hand can be taken away at any moment: the music stays where it is. A wave, to and fro past upright, or an arm that is put down sideways, is put back.
 (function (root) {
   'use strict';
-  var DEAD = 10, SLACK = 2, MOST = 80, FAR = 112, LONG = 12000, HOLD = 350, UPRIGHT = 38, LOST = 1500, DRIFT = 1.6, LINGER = 1300, BRISK = 410, RISE = 28, CIRCLE = 30, ROUND = 62, GO = 600;
-  var AWAY = 320, LITTLE = 15, GAP = 500; // what it turned back by just before it was taken away, and no more than this; out of sight for longer than this: from here on
-  // How loud for how far round, in hundredths: nothing near upright, then finely, and quicker further on. 25 degrees is some 8, 45 some 28, 65 some 48. ("I just moved a tiny bit and it
+  var DEAD = 10, SLACK = 2, MOST = 80, FAR = 112, LONG = 12000, HOLD = 350, QUICK = 80, SETTLE = 300, UPRIGHT = 38, LOST = 1500, DRIFT = 1.6, LINGER = 1300, BRISK = 410, RISE = 28, CIRCLE = 30, ROUND = 60, GO = 500;
+  var AWAY = 900, LITTLE = 18, GAP = 500; // what it turned back by just before it was taken away, and no more than this; out of sight for longer than this: from here on
+  // How loud for how far round, in hundredths: nothing near upright, and from there on every degree the same ("the bar to 0 to 100% is real funny", 31 December 2026: it went
+  // quicker further on, and in jumps). 25 degrees is 12, 45 is 28, 65 is 44. ("I just moved a tiny bit and it
   // moves really exactly. So I have to move my hand a little bit longer", 31 December 2026: it was nearly twice that.)
-  function loud(d) { var a = Math.min(MOST, Math.abs(d)), v = a < DEAD ? 0 : a < 25 ? 0.55 * (a - DEAD) : 8.25 + (a - 25); return d < 0 ? -v : v; }
+  function loud(d) { var a = Math.min(MOST, Math.abs(d)), v = a < DEAD ? 0 : 0.8 * (a - DEAD); return d < 0 ? -v : v; }
   function far(a, b) { var x = a[0] - b[0], y = a[1] - b[1]; return Math.sqrt(x * x + y * y); }
   function off(a, b) { var d = a - b; return d > 180 ? d - 360 : d < -180 ? d + 360 : d; }
   // p: the 21 joints, in dots of the camera's picture as it comes (not mirrored); w, h: its size.
@@ -34,11 +35,11 @@
   }
   function fit(s) { return s.open && s.real && s.flat && s.inside && s.near > 0.055 && s.near < 0.8 && !(s.sure < 0.72); }
   // see(hand or null, ms) -> { on: the dial shows, turn: how far, move: louder or softer by so many hundredths, now; begin: 2 where the hand begins to turn,
-  // and 1 where it goes on after it was at rest; back: 2 or 1 to put the music back to how it was then }
+  // back: 2 to put the music back to how it was then; mark: the hand is (nearly) at rest, so what the music is at now is what was meant; back: 1 to put it back to that }
   function Turn() { this.fresh(); }
   Turn.prototype.fresh = function () {
     this.last = this.first = null; this.on = this.tired = false; this.angle = this.zero = this.used = this.seen = this.since = this.calm = this.stray = this.shut = this.waved = this.looks = this.miss = 0;
-    this.pos = this.given = this.next = this.began = this.till = this.rise = 0; this.rest = true; this.gave = []; // the turning
+    this.pos = this.given = this.began = this.till = this.rise = 0; this.rate = this.total = this.marked = this.markAt = this.set = 0; this.from = null; // the turning
     this.heads = this.tip = this.tipAt = this.other = this.came = 0; this.nest = 999; this.at = [0, 0]; // waving
     this.falls = false; this.vx = this.vy = this.round = this.circle = this.slow = 0; this.dir = null; // circles
   };
@@ -62,19 +63,21 @@
     return this.circle && by * this.circle > 0 ? by : 0;
   };
   Turn.prototype.see = function (s, t) {
-    var l = this.last, back = 0, self = this, begin = 0, move = 0, out = function (on, turn) { return { on: on, turn: Math.round(turn), move: move, begin: begin, back: back }; };
-    var undo = function (all) { if (t < self.till && (!all || t - self.began < 3000)) back = all ? 2 : 1; self.till = 0; self.gave = []; };
+    var l = this.last, back = 0, self = this, begin = 0, move = 0, mark = false, out = function (on, turn) { return { on: on, turn: Math.round(turn), move: move, begin: begin, back: back, mark: mark }; };
+    var undo = function () { if (t < self.till && t - self.began < 3000) back = 2; self.till = 0; self.markAt = 0; }, rest = function () { mark = true; self.marked = self.total; self.markAt = t; };
     var turn = function (by) { // the music goes along
-      if (t > self.till) { begin = 2; self.began = t; self.rise = 0; } else if (self.rest) begin = 1; self.rest = false;
+      if (t > self.till) { begin = 2; self.began = t; self.rise = 0; }
       if (by > 0 && t - self.began < 800) by = Math.min(by, Math.max(0, RISE + 0.08 * (t - self.began) - self.rise)); // (never all of it with a bang: the rest comes a moment later)
-      self.rise += by; move += by; self.till = t + LINGER; self.used = t; return by;
+      self.rise += by; move += by; self.total += by; self.till = t + LINGER; self.used = t; return by;
     };
-    var kept = function () { // a hand that is taken away turns back a little as it goes: that isn't meant
-      var by = 0; self.gave.forEach(function (g) { if (t - g[0] <= AWAY + 250) by += g[1]; }); self.gave = []; if (by && Math.abs(by) <= LITTLE) { turn(-by); self.given -= by; }
+    // The hand goes: it is taken away, closed, or the arm is put down. What it turned back by as it went isn't meant, and nor is an arm that falls sideways: the music is what it was when
+    // the hand was last at rest ("it says it's at something and then it goes to something else", 31 December 2026: it went back to how it was before the turn).
+    var leave = function (falls) {
+      var by = self.total - self.marked, d = off(self.angle, self.zero); if (self.markAt && t - self.markAt < AWAY + 400 && by && (falls || (by * d <= 0 && Math.abs(by) <= LITTLE))) { back = 1; self.total = self.marked; self.markAt = 0; }
     };
     var gap = l ? t - l.t : 0;
     if (!s) { if (!this.on && ++this.miss > 1) this.first = null; // (one look that missed it is nothing)
-      if (this.falls && t - this.seen > 250) { undo(); this.falls = false; } if (this.on && t - this.seen > 250) kept(); if (t - this.seen > LOST) { this.fresh(); return out(false, 0); } return out(this.on, 0); }
+      if (this.on && this.markAt && t - this.seen > 120) { leave(this.falls); this.markAt = 0; this.falls = false; } if (t - this.seen > LOST) { this.fresh(); return out(false, 0); } return out(this.on, 0); }
     if (l && (far([s.x, s.y], [l.x, l.y]) > 5 * l.size || s.size > 1.8 * l.size || l.size > 1.8 * s.size)) { this.fresh(); l = null; } // another hand
     this.seen = t; s.t = t; this.last = s;
     var dt = l ? Math.max(0.03, (t - l.t) / 1000) : 1, by = l ? off(s.turn, l.turn) : 0, spin = l ? Math.abs(by) / dt : 999, drift = 9, round = 0;
@@ -88,30 +91,35 @@
       if (drift > 1.6 || Math.abs(off(s.turn, this.angle)) > 14) this.tired = false; // moved: it may mean something again
       var f = this.first;
       if (this.tired || !fit(s) || Math.abs(s.turn) > UPRIGHT) { if (this.tired || ++this.miss > 1) this.first = null; return out(false, 0); }
+      // "When I stick my hand up it needs to come up straight away" (31 December 2026): one that came up and stopped is there at the second look. One that came swinging to
+      // where it is now, sideways or out of upright, may be waving, and has to be still for longer.
+      if (!this.from || t - this.from.seen > 700) this.from = s; this.from.seen = t; var o = this.from, quick = !(s.sure < 0.9) && Math.abs(s.turn) < 27 && Math.abs(s.turn) < Math.abs(o.turn) + 12 && Math.abs(s.x - o.x) < 0.9 * s.size;
       if (!f || Math.abs(off(s.turn, f.turn)) > 9 || far([s.x, s.y], [f.x, f.y]) > 0.3 * s.size) { this.first = s; this.looks = 1; this.miss = 0; return out(false, 0); }
-      if (++this.looks < 3 || t - f.t < HOLD) return out(false, 0);
+      if (++this.looks < (quick ? 2 : 3) || t - f.t < (quick ? QUICK : HOLD)) return out(false, 0);
+      this.set = f.t + SETTLE;
       this.on = true; this.used = this.since = t; this.angle = s.turn; this.zero = Math.max(-UPRIGHT, Math.min(UPRIGHT, (f.turn + s.turn) / 2)); // (held a little askew: that is where it starts)
     }
+    if (t < this.set) { this.angle = s.turn; this.zero = Math.max(-UPRIGHT, Math.min(UPRIGHT, s.turn)); this.pos = this.given = 0; rest(); return out(true, 0); } // (still being put upright)
     // A hand that is held still is seen a few degrees to either side: small differences count for less, a real turn at once and in full.
     var step = off(s.turn, this.angle); this.angle = off(this.angle + step * Math.min(1, 0.3 + Math.abs(step) / 14), 0);
-    var d = off(this.angle, this.zero), a = Math.abs(d), way = d > 0 ? 1 : -1, still = this.calm ? t - this.calm : 0;
+    var d = off(this.angle, this.zero), a = Math.abs(d), way = d > 0 ? 1 : -1, still = this.calm ? t - this.calm : 0, went = this.rate; this.rate = 0.5 * this.rate + 0.5 * by / dt;
     this.shut = Math.abs(s.turn) > FAR || !s.some ? this.shut + 1 : 0; // (one blurred picture may look like that)
-    if (this.shut > 2 || t - this.used > LONG) { if (s.some) undo(); this.fresh(); this.seen = t; this.tired = s.some; this.angle = s.turn; return out(false, 0); } // put down, closed, or only resting there
+    if (this.shut > 2 || t - this.used > LONG) { leave(Math.abs(s.turn) > FAR); this.fresh(); this.seen = t; this.tired = s.some; this.angle = s.turn; return out(false, 0); } // put down, closed, or only resting there
     if (a < DEAD) this.zero += d * 0.04; // (within these few degrees nothing turns)
-    var here = function () { self.pos = d; self.given = loud(d); self.next = 0; }; // from here on, whatever it was before
-    if (this.circle) { if (round) turn(round / 360 * CIRCLE); this.waved = 0; here(); return out(true, d); } // round and round
-    var turned = this.heads; if (this.zig(d, t) || (this.waved && turned && this.heads !== turned && t - this.waved < 1200)) { if (!this.waved) undo(true); this.waved = t; } // (and it is still waving while it goes on)
+    var here = function () { self.pos = d; self.given = loud(d); }; // from here on, whatever it was before
+    if (this.circle) { if (round) turn(round / 360 * CIRCLE); this.waved = 0; here(); rest(); return out(true, d); } // round and round
+    var turned = this.heads; if (this.zig(d, t) || (this.waved && turned && this.heads !== turned && t - this.waved < 1200)) { if (!this.waved) undo(); this.waved = t; } // (and it is still waving while it goes on)
     if (this.waved && (t - this.waved > 1200 || still >= 300)) this.waved = 0;
-    if (this.stray > 0.2) kept();
+    if (this.stray > 0.2 && this.markAt) leave();
     if (this.waved || this.stray > 0.2 || gap > GAP) { here(); return out(true, d); } // what it turned meanwhile doesn't count
     if (this.stray || s.edge || this.falls) return out(true, d);
-    if (still >= 120) this.rest = true;
     if (d > this.pos + SLACK) this.pos = d - SLACK; else if (d < this.pos - SLACK) this.pos = d + SLACK;
     var to = loud(this.pos), more = to - this.given;
     if (Math.abs(more) > 0.05) {
-      more = turn(more); this.given += more; if (more * d < 0) this.gave.push([t, more]); else if (Math.abs(more) > 1.5) this.gave = []; while (this.gave.length && t - this.gave[0][0] > AWAY) this.gave.shift();
+      if (went * this.rate < 0 && more * went < 0) rest(); more = turn(more); this.given += more; // (where it turns round is where it was meant to go)
     }
-    if (a >= ROUND && still >= GO) { if (t >= this.next) { turn(way * 3); this.next = t + 250; } } else this.next = 0; // held very far round it goes on
+    if (Math.abs(this.rate) < 30) rest();
+    if (a >= ROUND && still >= GO) turn(way * Math.min(0.25, dt) * Math.min(28, 12 + (still - GO) / 100)); // held very far round it goes on, evenly, and quicker after a while
     return out(true, d);
   };
   var out = { Turn: Turn, look: look };
