@@ -98,8 +98,9 @@
     if (t > awake || t < next) return o;
     o.did = 'looked'; z = full(m);
     // One square is as high as the picture, and the next half as high, for a hand that is further away: first where it moved, then the rest of a wide picture.
+    // In between one that is higher than the picture: a hand held close with its fingers spread fills all of it, and the network has to see some room round a hand.
     // A hand that was in sight a moment ago is looked for where it was.
-    var near = !!last && t < last.till && !last.just, no = near ? 0 : looked++ % 6, side = no % 2 ? z[1] / 2 : z[1], fit = function (v, all) { return Math.max(0, Math.min(all - side, v - side / 2)); };
+    var near = !!last && t < last.till && !last.just, no = near ? 0 : looked++ % 8, wide = no === 1 || no === 5; no = [0, 0, 1, 2, 3, 0, 4, 5][no]; var side = wide ? z[1] * 1.6 : no % 2 ? z[1] / 2 : z[1], fit = function (v, all) { return side > all ? (all - side) / 2 : Math.max(0, Math.min(all - side, v - side / 2)); };
     if (last) last.just = near; // (there, and the rest of the picture in turn)
     if (near) { side = Math.max(z[1] / 3, Math.min(z[1], last.side)); box = palm(z[0], z[1], fit(last.x, z[0]), fit(last.y, z[1]), side, FOLLOW); } // (a hand that turns fast is blurred)
     else box = palm(z[0], z[1], no === 2 ? 0 : no === 4 ? z[0] - side : fit(mid[0] * z[0], z[0]), fit(mid[1] * z[1] - (no === 3 ? side / 2 : no === 5 ? side / 4 : 0), z[1]), side); if (!box) { tries++; return o; }

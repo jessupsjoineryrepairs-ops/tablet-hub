@@ -2,14 +2,15 @@
 // Seen from the person's own side. The camera looks back at them, so what they turn clockwise turns anticlockwise in its picture; that is put right here, once.
 // It begins with an open hand that is held up upright and still for a moment; how it was held then is where the turn is measured from.
 // It is a real knob: the music goes along with the hand both ways, at once and all the time ("I went to twist it back and it didn't do anything. It's got to be as responsive as
-// possible", 31 December 2026). One comfortable twist covers most of the way from soft to loud, and held far round it goes on, so nobody has to turn, go back and turn again.
+// possible", 31 December 2026). One comfortable twist is about half of the way from soft to loud, and held far round it goes on, so nobody has to turn, go back and turn again.
 // The hand can be taken away at any moment: the music stays where it is. A wave, to and fro past upright, or an arm that is put down sideways, is put back.
 (function (root) {
   'use strict';
-  var DEAD = 6, SLACK = 1.2, MOST = 80, FAR = 112, LONG = 12000, HOLD = 350, UPRIGHT = 38, LOST = 1500, DRIFT = 1.6, LINGER = 1300, BRISK = 410, RISE = 28, CIRCLE = 30, ROUND = 62, GO = 600;
+  var DEAD = 10, SLACK = 2, MOST = 80, FAR = 112, LONG = 12000, HOLD = 350, UPRIGHT = 38, LOST = 1500, DRIFT = 1.6, LINGER = 1300, BRISK = 410, RISE = 28, CIRCLE = 30, ROUND = 62, GO = 600;
   var AWAY = 320, LITTLE = 15, GAP = 500; // what it turned back by just before it was taken away, and no more than this; out of sight for longer than this: from here on
-  // How loud for how far round, in hundredths: finer near upright, quicker further on. 25 degrees is some 20, 45 some 50.
-  function loud(d) { var a = Math.min(MOST, Math.abs(d)), v = a < DEAD ? 0 : a < 20 ? 0.9 * (a - DEAD) : 12.6 + 1.45 * (a - 20); return d < 0 ? -v : v; }
+  // How loud for how far round, in hundredths: nothing near upright, then finely, and quicker further on. 25 degrees is some 8, 45 some 28, 65 some 48. ("I just moved a tiny bit and it
+  // moves really exactly. So I have to move my hand a little bit longer", 31 December 2026: it was nearly twice that.)
+  function loud(d) { var a = Math.min(MOST, Math.abs(d)), v = a < DEAD ? 0 : a < 25 ? 0.55 * (a - DEAD) : 8.25 + (a - 25); return d < 0 ? -v : v; }
   function far(a, b) { var x = a[0] - b[0], y = a[1] - b[1]; return Math.sqrt(x * x + y * y); }
   function off(a, b) { var d = a - b; return d > 180 ? d - 360 : d < -180 ? d + 360 : d; }
   // p: the 21 joints, in dots of the camera's picture as it comes (not mirrored); w, h: its size.
@@ -22,12 +23,12 @@
     return { turn: -Math.atan2(x, -y) * 180 / Math.PI, size: size, x: (k[0] + p[0][0]) / 2, y: (k[1] + p[0][1]) / 2, near: size / h,
       real: real(p, size), open: out === 4, some: out >= 3, flat: far(p[5], p[17]) > 0.42 * size, edge: far(p[5], p[17]) < 0.22 * size, inside: inside };
   }
-  // Is it really an open hand that is held up, and not something that looks like one, or a hand that is busy? Four straight fingers side by side, going the way the hand goes, and near enough.
+  // Is it really an open hand that is held up, and not something that looks like one, or a hand that is busy? Four straight fingers in a row, together or spread wide ("like a spaced out hand"), going about the way the hand goes, and near enough.
   function real(p, size) {
     var ux = 0, uy = 0, side = [], ok = 0; [5, 9, 13, 17].forEach(function (i) { ux += (p[i][0] - p[0][0]) / 4; uy += (p[i][1] - p[0][1]) / 4; }); var u = Math.sqrt(ux * ux + uy * uy) || 1; ux /= u; uy /= u;
     [5, 9, 13, 17].forEach(function (i) {
       var way = far(p[i], p[i + 3]), all = far(p[i], p[i + 1]) + far(p[i + 1], p[i + 2]) + far(p[i + 2], p[i + 3]), along = (p[i + 3][0] - p[i][0]) * ux + (p[i + 3][1] - p[i][1]) * uy;
-      side.push(p[i][1] * ux - p[i][0] * uy); if (way > 0.82 * all && way > 0.3 * size && way < 2.4 * size && along > 0.68 * way) ok++;
+      side.push(p[i][1] * ux - p[i][0] * uy); if (way > 0.82 * all && way > 0.3 * size && way < 2.4 * size && along > (i === 9 || i === 13 ? 0.68 : 0.5) * way) ok++;
     });
     var a = side[1] - side[0], b = side[2] - side[1], c = side[3] - side[2]; return ok === 4 && a * b > 0 && b * c > 0;
   }
@@ -92,7 +93,7 @@
       this.on = true; this.used = this.since = t; this.angle = s.turn; this.zero = Math.max(-UPRIGHT, Math.min(UPRIGHT, (f.turn + s.turn) / 2)); // (held a little askew: that is where it starts)
     }
     // A hand that is held still is seen a few degrees to either side: small differences count for less, a real turn at once and in full.
-    var step = off(s.turn, this.angle); this.angle = off(this.angle + step * Math.min(1, 0.35 + Math.abs(step) / 12), 0);
+    var step = off(s.turn, this.angle); this.angle = off(this.angle + step * Math.min(1, 0.3 + Math.abs(step) / 14), 0);
     var d = off(this.angle, this.zero), a = Math.abs(d), way = d > 0 ? 1 : -1, still = this.calm ? t - this.calm : 0;
     this.shut = Math.abs(s.turn) > FAR || !s.some ? this.shut + 1 : 0; // (one blurred picture may look like that)
     if (this.shut > 2 || t - this.used > LONG) { if (s.some) undo(); this.fresh(); this.seen = t; this.tired = s.some; this.angle = s.turn; return out(false, 0); } // put down, closed, or only resting there
