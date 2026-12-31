@@ -136,6 +136,10 @@
   function fit(slim) {
     var n = document.querySelector('.top-actions'), q = n && n.getBoundingClientRect();
     el.style.width = slim ? '' : Math.round((q && q.width ? q.left : window.innerWidth - 10) - 16 - 26) + 'px';
+    // "Can it be a bit see-through on the left so I can still see the time?" (31 December 2026): where it lies over the big clock it is, and its words begin beside the clock.
+    var t = U.$('time'), r = document.createRange(), z = null, was = el.style.getPropertyValue('--time'), to = ''; if (t && !slim) { r.selectNodeContents(t); z = r.getBoundingClientRect(); }
+    if (z && z.width && z.left < 200 && z.right < window.innerWidth * 0.4 && z.top < 61) to = Math.round(z.right - 26 + 16) + 'px';
+    el.classList.toggle('peek', !!to); if (to !== was) { el.style.setProperty('--time', to); if (drawn) far(); }
   }
   var cur = null;
   function draw(force) {
@@ -221,5 +225,6 @@
   window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
   window.addEventListener('resize', function () { if (cur) { place(); far(); } });
   setInterval(draw, 15000);
+  if (root.MutationObserver && U.$('time')) new MutationObserver(function () { if (cur) place(); }).observe(U.$('time'), { childList: true, characterData: true, subtree: true }); // (10:00 is wider than 9:59)
   root.HubPlaying = { draw: draw, tablet: tablet, levels: levels, everything: everything, share: share, boost: boost }; draw();
 })(typeof window !== 'undefined' ? window : this);
