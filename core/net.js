@@ -66,11 +66,13 @@ function request(method, url, opts = {}) {
     }
     if (opts.auth) headers.Authorization = 'Basic ' + Buffer.from(opts.auth).toString('base64');
     const mod = u.protocol === 'https:' ? https : http;
+    let answered = false;
     const req = mod.request({
       method, hostname: u.hostname, port: u.port || (u.protocol === 'https:' ? 443 : 80), path: u.pathname + u.search, headers,
       timeout: opts.timeout || 3000,
-      agent: opts.agent && u.protocol === 'https:' ? opts.agent : undefined,
+      agent: opts.agent && u.protocol === 'https:' ? opts.agent : opts.fresh ? false : undefined,
     }, (res) => {
+      answered = true;
       if (opts.followRedirect && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
         res.resume();
         resolve(request('GET', new URL(res.headers.location, url).toString(), Object.assign({}, opts, { body: undefined, followRedirect: false })));
@@ -94,7 +96,8 @@ function request(method, url, opts = {}) {
       });
     });
     req.on('timeout', () => req.destroy(new Error('timeout')));
-    req.on('error', reject);
+    // The line to it was still open from last time, and it had just hung up (lights and speakers do that after a few seconds of nothing): it never got this. Once more, on a new line.
+    req.on('error', (e) => { if (!answered && req.reusedSocket && !opts.fresh && (e.code === 'ECONNRESET' || e.code === 'EPIPE')) return resolve(request(method, url, Object.assign({}, opts, { fresh: true }))); reject(e); });
     if (body !== null) req.write(body);
     req.end();
   });

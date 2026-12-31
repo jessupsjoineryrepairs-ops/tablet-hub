@@ -11,7 +11,7 @@
   function touching() { return Date.now() - touchAt < TOUCHED; }
   ['touchstart', 'touchmove', 'touchend', 'pointerdown'].forEach(function (ev) { document.addEventListener(ev, function () {
     touchAt = Date.now(); if (anew) return; anew = true; if (!shownAt) return;
-    if (aim !== null && touchAt - beganAt < 1500) { U.musicVolume(Math.round(first)); glide(first); } aim = null; shownAt = 1; hide(); // (it was on its way to the screen: what it did to the music is put back)
+    if (aim !== null && touchAt - beganAt < 1500) { louder(first, true); glide(first); } aim = null; shownAt = 1; hide(); // (it was on its way to the screen: what it did to the music is put back)
   }, { passive: true, capture: true }); });
   function isOn() { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } }
   function trying() { var el = $('handSay'); return !!el && el.offsetParent !== null; } // its settings are open: it can be tried there without music
@@ -47,7 +47,7 @@
   }
   function fail(why) { problem = why; wait = Date.now() + 60000; console.warn('[hand] ' + why); say(); }
   function stop() {
-    asking = 0; sees = ''; clearTimeout(timer); hide(); if (!cam) return;
+    asking = 0; sees = ''; clearTimeout(timer); if (sound.want !== null) louder(sound.want, true); aim = null; hide(); if (!cam) return;
     cam.stream.getTracks().forEach(function (t) { t.onended = null; t.stop(); }); cam.video.srcObject = null; cam = null;
   }
   // One picture at a time: the next goes when the last has been looked at and the worker has had its rest, and the camera has a new one. It is taken the moment it is there.
@@ -74,20 +74,37 @@
   }
 
   // ---------- The music ----------
+  // "The hand gauge is pretty fine, but then the volume's glitchy" (31 December 2026): the tablet has only some fifteen steps of loudness. Several of them at once is a bang, and a hand that
+  // trembles on the edge between two goes to and fro between them. So: one step after the other, quickly, and to the next one only when the hand is well past the middle.
+  var sound = { want: null, at: null, timer: 0, step: 0, end: false };
+  function steps() { // how big its steps are: asked for a little more or less than it's at, it stays where it is when they are big ones
+    var a = window.HubApp, l = a.volume(), d; a.setVolume(l > 50 ? l - 2 : l + 2); d = Math.abs(a.volume() - l); a.setVolume(l); return d < 0.5 || d > 7 ? 100 / 15 : Math.max(2, d);
+  }
+  function level() { var v = U.musicVolume(); return sound.want !== null && Math.abs(v - sound.at) < 1.5 ? sound.want : v; } // (between two of its steps it is what was asked for)
+  function louder(v, now) { // now: this is what it stays at
+    if (!sound.step) sound.step = steps(); if (sound.at === null) sound.at = U.musicVolume(); sound.want = v; sound.end = !!now; if (!sound.timer) stepping();
+  }
+  function stepping() {
+    clearTimeout(sound.timer); sound.timer = 0; if (sound.want === null) return;
+    var to = HubPlaying.stepTo(sound.at, sound.want, sound.step);
+    if (to !== null) { sound.at = to; U.musicVolume(Math.round(sound.at)); sound.timer = setTimeout(stepping, 32); return; }
+    if (sound.end) { var v = sound.want; quiet(); U.musicVolume(Math.round(v)); } // (the very number that shows is the one that is kept)
+  }
+  function quiet() { clearTimeout(sound.timer); sound.timer = 0; sound.want = sound.at = null; sound.end = false; }
   // The music goes along with the hand, look by look (turn.js says by how much). What turns out not to have been a turn is put back.
   function turned(r) {
     var to = aim, now;
     if (r.back && aim !== null) to = r.back === 2 ? first : was;
     if (r.move) {
-      now = U.musicVolume(); if (to === null || (!r.back && Math.abs(to - now) > 1 && Date.now() - movedAt > 700)) to = now; // (moved some other way meanwhile)
+      now = level(); if (to === null || (!r.back && Math.abs(to - now) > 1 && Date.now() - movedAt > 700)) to = now; // (moved some other way meanwhile)
       if (r.begin === 2) { first = to; beganAt = Date.now(); }
       to = Math.max(0, Math.min(100, to + r.move)); movedAt = Date.now(); if (Math.abs(r.move) > 0.4) going = r.move > 0 ? 1 : -1;
     }
-    if (to !== aim) { var old = aim; aim = to; if (old === null || Math.round(old) !== Math.round(to)) U.musicVolume(Math.round(to)); }
-    if (r.mark) was = aim === null ? U.musicVolume() : aim;
+    if (to !== aim) { aim = to; louder(to); }
+    if (r.mark) was = aim === null ? level() : aim;
     var v = aim === null ? null : Math.round(aim);
-    if (!r.on) { aim = null; if (v !== null) glide(v); return hide(); }
-    if (r.did === 'hand') { seenAt = Date.now(); clearTimeout(hide.t); show(v === null ? U.musicVolume() : v, r.turn); } else { if (v !== null) glide(v); if (Date.now() - seenAt > 350) hide(); } // the hand is gone: what it says now is what it stays at
+    if (!r.on) { if (v !== null) louder(aim, true); aim = null; if (v !== null) glide(v); return hide(); }
+    if (r.did === 'hand') { seenAt = Date.now(); clearTimeout(hide.t); show(v === null ? Math.round(level()) : v, r.turn); } else { if (v !== null) glide(v); if (Date.now() - seenAt > 350) { if (v !== null && sound.want !== null) louder(aim, true); hide(); } } // the hand is gone: what it says now is what it stays at
   }
   // The gauge: round its edge a mark for every two hundredths, inside that the arc, and in the middle a knob that turns with the hand. ("Make the gauges better, more professional", 31 December 2026)
   var A0 = -135, SPAN = 270, LEN = 0, ticks = [], lit = -1;

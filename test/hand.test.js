@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 const HAND = path.join(__dirname, '..', 'public', 'hand'), { Turn, look } = require('../public/hand/turn');
-const { boost, share } = require('../public/playing');
+const { boost, share, stepTo } = require('../public/playing');
 const W = 960, H = 540;
 
 // The worker, with its files read from disk. other: a file to swap, or false for one that is missing.
@@ -208,4 +208,12 @@ test('only a palm, and only near: somebody further off in the room is nothing, n
   const real = { open: true, real: true, flat: true, inside: true, some: true, turn: 0, size: 100, x: 400, y: 300, near: 0.2, tall: 0.42, sure: 0.99 }, dial = (o) => { const k = new Turn(); let on = false; for (let t = 0; t < 1500; t += 60) on = k.see(Object.assign({}, real, o), 1000 + t).on || on; return on; };
   assert.ok(dial({ palm: 3 })); assert.ok(!dial({ palm: -3 }), 'the back of it'); assert.ok(!dial({ palm: 3, near: 0.07, tall: 0.14 }), 'about 1.5 metres off'); assert.ok(!dial({ palm: 3, sure: 0.75 }));
   const w = fs.readFileSync(path.join(HAND, 'worker.js'), 'utf8'); assert.ok(/palmy = s\.palm/.test(w)); const e = await open(); e.fresh(); let n = 0; for (let t = 0; t < 1000; t += 100) if (e.see({ dots: drawn({ size: 170, x: 480, y: 330 }), t: 5000 + t }).on) n++; assert.ok(n >= 6, 'a palm: ' + n);
+});
+// "The hand gauge is pretty fine, but then the volume's glitchy" (31 December 2026)
+test('the loudness goes step by step to where the hand is, never to and fro on the edge between two, and all the way to nothing and to full', () => {
+  for (const step of [100 / 15, 100 / 25, 2]) {
+    const go = (at, want) => { const l = []; for (let n = 0; n < 200; n++) { const to = stepTo(at, want, step); if (to === null) break; l.push(Math.round((to - at) / step * 100) / 100); at = to; } return { at, l }; };
+    const a = go(40 - 40 % step, 83); assert.ok(a.l.every((d) => d === 1) && Math.abs(a.at - 83) <= 0.63 * step, JSON.stringify(a)); assert.ok(go(80 - 80 % step, 20).l.every((d) => d === -1)); assert.strictEqual(go(5 * step, 0).at, 0); assert.ok(go(50 - 50 % step, 100).at > 99.5);
+    let at = 6 * step, moves = 0; for (let n = 0; n < 40; n++) { const to = stepTo(at, 6.5 * step + (n % 2 ? 0.1 : -0.1) * step, step); if (to !== null) { at = to; moves++; } } assert.ok(moves <= 1, 'a trembling hand: ' + moves);
+  }
 });
