@@ -5,7 +5,7 @@
   'use strict';
   var U = window.HubUI; if (!U) return;
   var $ = U.$, KEY = 'hubHand';
-  var worker = null, ready = false, cam = null, asking = 0, busy = false, timer = 0, musicAt = 0, wait = 0, bad = 0, cover = false, problem = '', aim = null, was = 0, first = 0, shownAt = 0, slow = [], sees = '';
+  var worker = null, ready = false, cam = null, asking = 0, busy = false, timer = 0, musicAt = 0, wait = 0, bad = 0, cover = false, problem = '', aim = null, was = 0, first = 0, shownAt = 0, movedAt = 0, going = 0, slow = [], sees = '';
   function isOn() { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } }
   function trying() { var el = $('handSay'); return !!el && el.offsetParent !== null; } // its settings are open: it can be tried there without music
   function can() { return U.onTablet() && window.HubMedia && HubMedia.hears() && U.musicVolume() != null; }
@@ -71,9 +71,9 @@
     var to = aim, now;
     if (r.back && aim !== null) to = r.back === 2 ? first : was;
     if (r.move) {
-      now = U.musicVolume(); if (to === null || (!r.back && Math.abs(to - now) > 8)) to = now; // (moved some other way meanwhile. The tablet has steps of its own, so a little off is the same)
+      now = U.musicVolume(); if (to === null || (!r.back && Math.abs(to - now) > 8 && Date.now() - movedAt > 700)) to = now; // (moved some other way meanwhile. The tablet has steps of its own, so a little off is the same)
       if (r.begin) was = to; if (r.begin === 2) first = to;
-      to = Math.max(0, Math.min(100, to + r.move));
+      to = Math.max(0, Math.min(100, to + r.move)); movedAt = Date.now(); if (Math.abs(r.move) > 0.4) going = r.move > 0 ? 1 : -1;
     }
     if (to !== aim) { var old = aim; aim = to; if (old === null || Math.round(old) !== Math.round(to)) { U.musicVolume(Math.round(to)); if (window.HubPlaying) HubPlaying.draw(); } }
     if (!r.on) { aim = null; return hide(); }
@@ -82,9 +82,9 @@
   function show(v, turn) {
     var el = $('handDial'); shownAt = Date.now();
     if (!el.firstChild) el.innerHTML = '<div class="hd-ring"><i></i><b></b><small>Music</small></div><span></span>';
-    el.className = 'hand-dial'; el.style.setProperty('--v', v + '%'); el.style.setProperty('--turn', Math.max(-70, Math.min(70, turn)) + 'deg');
+    el.className = 'hand-dial'; el.style.setProperty('--hv', v + '%'); el.style.setProperty('--turn', Math.max(-70, Math.min(70, turn)) + 'deg');
     el.querySelector('b').textContent = v ? v + '%' : 'Off';
-    el.lastChild.textContent = turn > 8 ? 'Louder' : turn < -8 ? 'Softer' : 'Turn your hand';
+    el.lastChild.textContent = Date.now() - movedAt > 700 ? 'Turn your hand' : going > 0 ? (v === 100 ? 'As loud as it goes' : 'Louder') : 'Softer';
   }
   function hide() { if (shownAt && Date.now() - shownAt > 900) { shownAt = 0; $('handDial').className = 'hand-dial hidden'; } else if (shownAt) { clearTimeout(hide.t); hide.t = setTimeout(hide, 950); } }
 
@@ -103,7 +103,7 @@
     settings: function () {
       var h = '<h3>Turn the music with your hand</h3>';
       if (!can()) return h + '<div class="sub">The Home app needs updating first: Settings → More → Update the Home app.</div>';
-      return h + '<div class="sub">Hold an open hand up in front of the tablet, a foot or two away, fingers up and a little higher than the middle of the screen. Keep it still until the dial shows. Nothing happens before that. Turn it <b>clockwise</b> for louder and <b>anticlockwise</b> for softer: the music goes along with your hand. Coming back changes nothing, so you can turn again and again. Take your hand away when it sounds right. It changes the music only.</div><div class="sub"><b>The hub has to be on the screen</b>, not the Spotify app: start the music in Spotify, then press the Home button.</div>' +
+      return h + '<div class="sub">Hold an open hand up in front of the tablet, a foot or two away, fingers up and a little higher than the middle of the screen. Keep it still until the dial shows. Nothing happens before that. Turn it <b>clockwise</b> for louder and <b>anticlockwise</b> for softer: the music goes along with your hand, both ways. Hold it far round and it goes on by itself. Take your hand away when it sounds right. It changes the music only.</div><div class="sub"><b>The hub has to be on the screen</b>, not the Spotify app: start the music in Spotify, then press the Home button.</div>' +
         '<div class="row"><button class="btn ' + (isOn() ? '' : 'primary') + '" data-hand="' + (isOn() ? 'off' : 'on') + '">' + (isOn() ? 'Turn it off' : 'Turn it on') + '</button></div><div id="handSay" class="sub"></div>' +
         U.how('handcam', 'When the camera is on', 'Only while music plays on this tablet and the hub is on its screen. It goes off a few seconds after the music stops, and at once when another app is opened. The tablet looks at the pictures itself: none is saved or sent anywhere.');
     },
