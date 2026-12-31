@@ -11,7 +11,7 @@
   function fmt(ms) { var s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
   function nowProgress(n) { return n ? Math.min(n.duration, n.progress + (n.playing ? Date.now() - n.at : 0)) : 0; }
   function call(path, body) { return api('POST', '/api/media/' + path, body || {}).catch(function (e) { U.toast(e.message, true); }); }
-  function ctl(a) { return call('control', { action: a }).then(function (r) { if (r && r.reply === undefined && r.ok === false) return; }); }
+  function ctl(a) { if (/^(pause|resume|next|previous)$/.test(a) && quick(a)) return Promise.resolve(); return call('control', { action: a }).then(function (r) { if (r && r.reply === undefined && r.ok === false) return; }); }
 
   // ---------- Spotify's own player, inside this page ----------
   // Android won't open the Spotify app while the hub is pinned, so on the tablet the hub is a Spotify player itself (Spotify's
@@ -41,6 +41,17 @@
   }
   // Browsers only let a page make sound after a touch; the first tap anywhere counts.
   document.addEventListener('pointerdown', function () { if (P.player && P.player.activateElement && !P.woken) { P.woken = true; try { P.player.activateElement(); } catch (e) {} } }, true);
+
+  // Spotify signed in, and what plays comes out of this very tablet: its own buttons, which work at once. By way of the internet it takes up to a second.
+  function quick(a) {
+    var w = M.spotify.now, r = {}, p = P.player, f = { pause: 'pause', resume: 'resume', next: 'nextTrack', previous: 'previousTrack' }[a]; if (!w || !f) return false;
+    if (p && w.device === 'Home hub' && p[f]) p[f]();
+    else { if (!hears()) return false; try { r = JSON.parse(HubApp.music()); if (!r.title || String(r.title).toLowerCase() !== String(w.title).toLowerCase() || !!r.playing !== !!w.playing || (w.playing && !r.active)) return false; HubApp.musicKey(a); } catch (e) { return false; } }
+    M.spotify.now = Object.assign({}, w, { playing: a !== 'pause', progress: nowProgress(w), at: Date.now() }); [400, 1500].forEach(function (ms) { setTimeout(function () { api('POST', '/api/media/refresh', {}).catch(function () {}); }, ms); });
+    if (U.state.page === 'music') drawNow(); return true;
+  }
+  // After a button: the new song's name as soon as the tablet says it, not at the next look two seconds later.
+  function soon() { [80, 200, 400, 700, 1100, 1600].forEach(function (ms) { setTimeout(function () { if (!document.hidden) HubMedia.look(); }, ms); }); }
 
   // ---------- Home: now-playing card ----------
   function renderNowCard() {
@@ -100,9 +111,10 @@
       if (own) {
         try { HubApp.musicKey(a); } catch (e) { return Promise.reject(e); }
         clearTimeout(tries); mem.paused = a === 'pause'; mem.old = 0; if (mem.paused) { forget(); mem.hush = mem.old = Date.now(); hushed(0); } // (what Spotify said up to now counts no more)
-        mem.sound = Date.now(); // a moment to start
+        mem.sound = Date.now(); soon(); // a moment to start
         return Promise.resolve();
       }
+      if (quick(a)) { soon(); return Promise.resolve(); }
       return api('POST', '/api/media/control', { action: a }).catch(function (e) { U.toast(e.message, true); throw e; });
     }
   };

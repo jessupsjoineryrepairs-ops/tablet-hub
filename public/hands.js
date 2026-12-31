@@ -5,7 +5,7 @@
   'use strict';
   var U = window.HubUI; if (!U) return;
   var $ = U.$, KEY = 'hubHand';
-  var worker = null, ready = false, cam = null, asking = 0, busy = false, timer = 0, musicAt = 0, wait = 0, bad = 0, cover = false, problem = '', aim = null, was = 0, first = 0, shownAt = 0, movedAt = 0, going = 0, slow = [], sees = '';
+  var worker = null, ready = false, cam = null, asking = 0, busy = false, timer = 0, musicAt = 0, wait = 0, bad = 0, cover = false, problem = '', aim = null, was = 0, first = 0, shownAt = 0, seenAt = 0, movedAt = 0, going = 0, slow = [], sees = '';
   function isOn() { try { return localStorage.getItem(KEY) === '1'; } catch (e) { return false; } }
   function trying() { var el = $('handSay'); return !!el && el.offsetParent !== null; } // its settings are open: it can be tried there without music
   function can() { return U.onTablet() && window.HubMedia && HubMedia.hears() && U.musicVolume() != null; }
@@ -71,22 +71,32 @@
     var to = aim, now;
     if (r.back && aim !== null) to = r.back === 2 ? first : was;
     if (r.move) {
-      now = U.musicVolume(); if (to === null || (!r.back && Math.abs(to - now) > 8 && Date.now() - movedAt > 700)) to = now; // (moved some other way meanwhile. The tablet has steps of its own, so a little off is the same)
-      if (r.begin) was = to; if (r.begin === 2) first = to;
+      now = U.musicVolume(); if (to === null || (!r.back && Math.abs(to - now) > 1 && Date.now() - movedAt > 700)) to = now; // (moved some other way meanwhile)
+      if (r.begin === 2) first = to;
       to = Math.max(0, Math.min(100, to + r.move)); movedAt = Date.now(); if (Math.abs(r.move) > 0.4) going = r.move > 0 ? 1 : -1;
     }
-    if (to !== aim) { var old = aim; aim = to; if (old === null || Math.round(old) !== Math.round(to)) { U.musicVolume(Math.round(to)); if (window.HubPlaying) HubPlaying.draw(); } }
-    if (!r.on) { aim = null; return hide(); }
-    show(aim === null ? U.musicVolume() : Math.round(aim), r.turn);
+    if (to !== aim) { var old = aim; aim = to; if (old === null || Math.round(old) !== Math.round(to)) U.musicVolume(Math.round(to)); }
+    if (r.mark) was = aim === null ? U.musicVolume() : aim;
+    var v = aim === null ? null : Math.round(aim);
+    if (!r.on) { aim = null; if (v !== null) glide(v); return hide(); }
+    if (r.did === 'hand') { seenAt = Date.now(); clearTimeout(hide.t); show(v === null ? U.musicVolume() : v, r.turn); } else { if (v !== null) glide(v); if (Date.now() - seenAt > 350) hide(); } // the hand is gone: what it says now is what it stays at
+  }
+  // The number, its ring and the bar at the top move as one, evenly, however many looks a second there are.
+  var goal = null, shown = null, frame = 0;
+  function glide(v) { goal = v; if (shown === null) shown = v; if (!frame) step(); }
+  function step() {
+    var d = goal - shown; shown = Math.abs(d) < 0.6 ? goal : shown + d * 0.35; var n = Math.round(shown), el = $('handDial'), b = el.querySelector('b');
+    if (b) { el.style.setProperty('--hv', shown.toFixed(1) + '%'); b.textContent = n ? n + '%' : 'Off'; }
+    if (window.HubPlaying && HubPlaying.level) HubPlaying.level(n);
+    frame = shown === goal ? 0 : requestAnimationFrame(step);
   }
   function show(v, turn) {
-    var el = $('handDial'); shownAt = Date.now();
+    var el = $('handDial'); if (!shownAt) shown = null; shownAt = Date.now();
     if (!el.firstChild) el.innerHTML = '<div class="hd-ring"><i></i><b></b><small>Music</small></div><span></span>';
-    el.className = 'hand-dial'; el.style.setProperty('--hv', v + '%'); el.style.setProperty('--turn', Math.max(-70, Math.min(70, turn)) + 'deg');
-    el.querySelector('b').textContent = v ? v + '%' : 'Off';
+    el.className = 'hand-dial'; glide(v); el.style.setProperty('--turn', Math.max(-70, Math.min(70, turn)) + 'deg');
     el.lastChild.textContent = Date.now() - movedAt > 700 ? 'Turn your hand' : going > 0 ? (v === 100 ? 'As loud as it goes' : 'Louder') : 'Softer';
   }
-  function hide() { if (shownAt && Date.now() - shownAt > 900) { shownAt = 0; $('handDial').className = 'hand-dial hidden'; } else if (shownAt) { clearTimeout(hide.t); hide.t = setTimeout(hide, 950); } }
+  function hide() { if (shownAt && Date.now() - shownAt > 700) { shownAt = 0; $('handDial').className = 'hand-dial hidden'; } else if (shownAt) { clearTimeout(hide.t); hide.t = setTimeout(hide, 720); } }
 
   function check() { if (want()) start(); else if (cam || asking) stop(); else if (!worker && isOn() && can() && !document.hidden && Date.now() > wait) wake(); say(); }
   setInterval(check, 300);

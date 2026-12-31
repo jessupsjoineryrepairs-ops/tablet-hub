@@ -10,7 +10,7 @@
   importScripts('turn.js');
   var e = null, F = null, B = null, nets = null, tmp = 0, room = 0, most = 0, turn = new HandTurn.Turn();
   var box = null, awake = -1, looked = 0, next = 0, tries = 0, mid = [0.5, 0.5], tiny = null, sight = null, last = null, way = null, small = null, big = null, since = 0;
-  var TW = 48, TH = 27, SURE = 0.6, FOLLOW = 0.45;
+  var TW = 48, TH = 27, SURE = 0.6, FOLLOW = 0.45, NEAR = 70, came = 0;
   function half(h) { var s = h & 0x8000 ? -1 : 1, x = (h >> 10) & 31, f = h & 1023; return x === 0 ? s * f * Math.pow(2, -24) : x === 31 ? s * 65504 : s * (1 + f / 1024) * Math.pow(2, x - 15); }
   function squash(x) { return 1 / (1 + Math.exp(-x)); }
   function get(f) { return fetch(f).then(function (r) { if (!r.ok) throw new Error(f + ' is missing'); return r.arrayBuffer(); }); }
@@ -28,7 +28,7 @@
     var was = tiny; tiny = g; if (!was) return null;
     for (i = 0; i < g.length; i++) all += (g[i] - was[i]) / g.length;
     for (y = 0, i = 0; y < TH; y++) for (x = 0; x < TW; x++, i++) if (Math.abs(g[i] - was[i] - all) > 14) { n++; at += x; up += y; }
-    return n < 3 ? null : [(at / n + 0.5) / TW, (up / n + 0.5) / TH];
+    return n < 3 ? null : [(at / n + 0.5) / TW, (up / n + 0.5) / TH, n];
   }
 
   // ---- a palm ----
@@ -81,7 +81,7 @@
     return { x: b.x + Math.max(-lim, Math.min(lim, way.x * k)), y: b.y + Math.max(-lim, Math.min(lim, way.y * k)), side: b.side, c: b.c * c - b.s * s, s: b.s * c + b.c * s };
   }
   function full(m) { // (some cameras give more than they were asked for)
-    var w = m.pic ? m.pic.width : m.w, h = m.pic ? m.pic.height : m.h, k = m.pic ? Math.min(1, 1280 / w, 720 / h) : 1; w = Math.round(w * k); h = Math.round(h * k);
+    var w = m.pic ? m.pic.width : m.w, h = m.pic ? m.pic.height : m.h, k = m.pic ? Math.min(1, 960 / w, 540 / h) : 1; w = Math.round(w * k); h = Math.round(h * k);
     if (w * h > most) throw new Error('the picture is too large'); B.set(dots(m, w, h), room); return [w, h];
   }
   function held(p, z) { var s = HandTurn.look(p, z[0], z[1]); s.sure = p.sure; return s; }
@@ -92,7 +92,7 @@
       z = full(m); p = joints(z[0], z[1], ahead(box, t), FOLLOW);
       if (p) { box = track(round(p), t); awake = t + 2500; sight = p; var s = held(p, z), r = turn.see(s, t); r.at = s.turn; r.did = 'hand'; r.why = r.on ? '' : !s.open || !s.real ? 'open' : s.near >= 0.8 || !s.inside ? 'close' : Math.abs(s.turn) > 38 ? 'up' : s.near <= 0.055 ? 'far' : 'still'; if (r.on || !since) since = t; if ((!r.on && t - since > 15000) || Math.abs(r.at) > 118) { box = null; since = 0; next = t + 1500; } return r; } // (a hand that rests in sight: only a look now and then)
       mid = [box.x / z[0], box.y / z[1]]; last = { x: box.x, y: box.y, side: box.side * 1.9, till: t + 1500 }; box = null; since = 0; looked = 0; next = 0;
-    } else { mv = moved(m); if (mv) { awake = t + 2500; mid = mv; } }
+    } else { mv = moved(m); if (mv) { awake = t + 2500; mid = mv; if (mv[2] > NEAR) tries = 0; if (t - came > 1200) looked = 0; came = t; } } // (something large moves, so close by: it keeps looking as often as it can)
     if (awake === Infinity) awake = t + 2000; // the camera has just come on: a hand may be up already
     var o = turn.see(null, t); o.did = 'still'; if (t > awake) tries = 0;
     if (t > awake || t < next) return o;
@@ -110,7 +110,7 @@
   }
   // How long the tablet may rest before the next picture. Something moves: a hand may be coming up, so it hardly rests at all; but when that goes on for a
   // while without a hand (people about in the room), it looks about three times a second.
-  function pause(did, ms, t) { return did === 'still' ? 90 : did === 'looked' ? tries > 14 ? Math.max(220, 2 * ms) : 15 : turn.on || t - since < 2000 ? 4 : Math.max(60, ms); }
+  function pause(did, ms, t) { return did === 'still' ? 45 : did === 'looked' ? tries > 14 ? Math.max(220, 2 * ms) : 15 : turn.on || t - since < 2000 ? 4 : Math.max(60, ms); }
   onmessage = function (ev) {
     var m = ev.data; if (m.fresh) { awake = Infinity; tiny = null; box = last = null; tries = 0; next = 0; turn.fresh(); return; } if (!e) { if (m.pic && m.pic.close) m.pic.close(); return; }
     var t0 = performance.now(), r;

@@ -93,7 +93,8 @@
   function db(v) { var c = [[1, -58], [20, -40], [60, -17], [100, 0]]; if (v <= 1) return -58; for (var i = 1; i < 4; i++) if (v <= c[i][0]) return c[i - 1][1] + (v - c[i - 1][0]) / (c[i][0] - c[i - 1][0]) * (c[i][1] - c[i - 1][1]); return 0; }
   function levels(l, at) { // changed by the tablet's own buttons or by voice since: that is everything, louder or softer
     if (!l || typeof l.all !== 'number') return { all: at, at: at };
-    return Math.abs(l.at - at) < 2 ? { all: l.all, at: l.at, was: l.was } : { all: l.at ? Math.max(0, Math.min(100, Math.round(l.all * at / l.at))) : at, at: at };
+    if (l.got != null && Math.abs(l.got - at) < 2) return { all: l.all, at: l.at, was: l.was, got: l.got }; // (asked for something between two of its steps)
+    return l.got == null && Math.abs(l.at - at) < 2 ? { all: l.all, at: l.at, was: l.was } : { all: l.at ? Math.max(0, Math.min(100, Math.round(l.all * at / l.at))) : at, at: at };
   }
   function everything(l, v) { // where the tablet goes when "Everything" moves to v: the music keeps its share, also after a mute
     if (l.all && l.at) l.was = l.at / l.all;
@@ -147,8 +148,8 @@
     cur = o || null;
     if (holding > Date.now() && !force) return;
     if (o && drawn) place();
-    var key = o ? JSON.stringify([o, i, l.length]) : '';
-    if (key === drawn) return;
+    var key = o ? JSON.stringify([o, i, l.length], function (k, v) { return k === 'level' ? v != null : v; }) : '';
+    if (key === drawn) { if (o && o.vol && o.vol.level != null) slide(o.vol.level); return; } // only louder or softer: the card stays as it is, so a finger on a button never loses it
     drawn = key; el.className = 'playcard' + (o ? '' : ' hidden');
     if (!o) { el.innerHTML = ''; el.removeAttribute('data-fx'); return; }
     at = o.key; place();
@@ -168,21 +169,27 @@
     var b = el.querySelector('.nd-txt b'), i = b && b.firstChild, more = b ? Math.ceil(i.offsetWidth - b.clientWidth) : 0; if (!b) return;
     b.className = more > 1 ? 'far' : ''; b.style.setProperty('--far', -more + 'px'); b.style.setProperty('--t', Math.max(4, more / 18).toFixed(1) + 's');
   }
+  function slide(n) { var r = el.querySelector('input'), t = el.querySelector('.pl-n'); if (r && t && t.textContent !== String(n)) { r.value = n; r.style.setProperty('--p', n + '%'); t.textContent = n; } }
   function level(n) {
     n = Math.max(0, Math.min(100, Math.round(n)));
-    var d = cur.vol.tablet ? null : U.state.devices[cur.vol.id], r = el.querySelector('input'), t = el.querySelector('.pl-n');
-    if (r) { r.value = n; r.style.setProperty('--p', n + '%'); } if (t) t.textContent = n;
+    var d = cur.vol.tablet ? null : U.state.devices[cur.vol.id]; slide(n);
     if (d) d.state = Object.assign({}, d.state, { volume: n });
     holding = Date.now() + 2500; setTimeout(draw, 2600);
     if (cur.vol.tablet) { cur.vol.level = n; U.musicVolume(n); } else U.slideSend(cur.vol.id, 'volume', n);
   }
   el.addEventListener('click', function (e) {
-    e.stopPropagation(); if (swiped) return;
-    var b = e.target.closest('[data-pl]'), k = b && b.getAttribute('data-pl'), o = cur; if (!b || !o) return;
+    e.stopPropagation(); var done = pressed && e.detail; pressed = false; if (swiped || done) return;
+    var b = e.target.closest('[data-pl]'); if (b) press(b);
+  });
+  // On the wall tablet a button does its work the moment it is touched, not when the finger comes off ("it's exactly when I press the buttons", 31 December 2026). On a phone the page
+  // is scrolled over it, so there it is a tap.
+  var pressed = false;
+  el.addEventListener('pointerdown', function (e) { var b = e.target.closest('.pl-row [data-pl], .pl-more'); pressed = !!b && !e.button && window.innerWidth > 900; if (pressed) press(b); });
+  function press(b) {
+    var k = b.getAttribute('data-pl'), o = cur; if (!o) return;
     if (k === 'open') return o.key === 'spotify' ? HubMedia.open() : U.openSheet(o.key);
     if (k === 'next' || k === 'prev') {
-      b.disabled = true;
-      return void (o.next.spotify ? HubMedia.control(k === 'next' ? 'next' : 'previous') : U.act(o.next.id, k === 'next' ? 'next' : 'previous')).catch(function () {}).then(function () { b.disabled = false; });
+      return void (o.next.spotify ? HubMedia.control(k === 'next' ? 'next' : 'previous') : U.act(o.next.id, k === 'next' ? 'next' : 'previous')).catch(function () {}); // (pressed three times is three tracks on)
     }
     if (k === 'other') { var l = list(), i = l.map(function (x) { return x.key; }).indexOf(o.key); at = l[(i + 1) % l.length].key; return draw(true); }
     if (k === 'up' || k === 'down') {
@@ -190,20 +197,18 @@
       if (o.vol.spotify) return void HubMedia.control(o.vol[k]).catch(function () {});
       return void U.act(o.vol.id, 'key', o.vol[k]).catch(function () {});
     }
-    var id = o.pp.id; b.disabled = true;
-    if (k === 'stop') {
-      (o.pp.spotify ? HubMedia.control('pause') : U.act(id, 'stop')).then(function () { said[o.key] = { playing: false, till: Date.now() + 9000 }; delete held[o.key]; }, function () {}).then(function () { b.disabled = false; draw(true); setTimeout(draw, 9100); });
-      return;
-    }
-    (o.pp.spotify ? HubMedia.control(k === 'play' ? 'resume' : 'pause') : o.pp.keys ? U.act(id, 'key', k === 'play' ? 'KEY_PLAY' : 'KEY_PAUSE') : U.act(id, k)).then(function () {
-      said[o.key] = { playing: k === 'play', till: Date.now() + 9000 }; if (k === 'pause') held[o.key] = Date.now();
-    }, function () {}).then(function () { b.disabled = false; draw(true); setTimeout(draw, 9100); });
-  });
+    // The button turns over at once, and back again if it didn't work.
+    var id = o.pp.id, on = k === 'play', was = said[o.key], kept = held[o.key], mine = said[o.key] = { playing: on, till: Date.now() + 9000 };
+    if (k === 'pause') held[o.key] = Date.now(); else delete held[o.key];
+    var go = o.pp.spotify ? HubMedia.control(on ? 'resume' : 'pause') : k === 'stop' ? U.act(id, 'stop') : o.pp.keys ? U.act(id, 'key', on ? 'KEY_PLAY' : 'KEY_PAUSE') : U.act(id, k);
+    draw(true); setTimeout(draw, 9100);
+    go.catch(function () { if (said[o.key] !== mine) return; if (was) said[o.key] = was; else delete said[o.key]; if (kept) held[o.key] = kept; else delete held[o.key]; draw(true); });
+  }
   el.addEventListener('input', function (e) { if (e.target.type === 'range' && cur) level(Number(e.target.value)); });
   ['touchstart', 'touchmove', 'touchend'].forEach(function (n) { el.addEventListener(n, function (e) { e.stopPropagation(); }, { passive: true }); }); // the page underneath must not turn too
   // Swiped away (sideways, or up on the tablet): gone until the next time something is put on there.
   var drag = null, swiped = false;
-  el.addEventListener('pointerdown', function (e) { swiped = false; drag = e.target.closest('input') ? null : { x: e.clientX, y: e.clientY, key: cur && cur.key }; });
+  el.addEventListener('pointerdown', function (e) { swiped = false; drag = pressed || e.target.closest('input') ? null : { x: e.clientX, y: e.clientY, key: cur && cur.key }; });
   window.addEventListener('pointermove', function (e) {
     if (!drag) return;
     var dx = e.clientX - drag.x, dy = window.innerWidth > 900 ? Math.min(0, e.clientY - drag.y) : 0;
@@ -226,5 +231,7 @@
   window.addEventListener('resize', function () { if (cur) { place(); far(); } });
   setInterval(draw, 15000);
   if (root.MutationObserver && U.$('time')) new MutationObserver(function () { if (cur) place(); }).observe(U.$('time'), { childList: true, characterData: true, subtree: true }); // (10:00 is wider than 9:59)
-  root.HubPlaying = { draw: draw, tablet: tablet, levels: levels, everything: everything, share: share, boost: boost }; draw();
+  root.HubPlaying = { draw: draw, touch: function (x, y) { // the screen is dimmed, and somebody touches a button that shows through
+    var b = cur && window.innerWidth > 900 && [].filter.call(el.querySelectorAll('.pl-row [data-pl], .pl-more'), function (n) { var r = n.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; })[0]; if (b) press(b);
+  }, level: function (n) { if (cur && cur.vol && cur.vol.tablet) { cur.vol.level = n; slide(n); } }, tablet: tablet, levels: levels, everything: everything, share: share, boost: boost }; draw();
 })(typeof window !== 'undefined' ? window : this);

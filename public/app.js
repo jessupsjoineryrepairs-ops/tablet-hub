@@ -357,6 +357,7 @@
     if (level > 0 && (trying || asleep) && !doorbellOpen()) { dim.className = 'dim'; dim.style.opacity = level; }
     else { dim.className = 'dim hidden'; }
   }
+  $('dim').addEventListener('pointerdown', function (e) { if (Number(this.style.opacity) < 0.9 && window.HubPlaying && HubPlaying.touch) HubPlaying.touch(e.clientX, e.clientY); }); // the music's buttons can be seen through it, so they work with that same touch
   $('dim').addEventListener('click', function () { dimTryUntil = 0; wakeUntil = Date.now() + AWAKE_MS; tick(); });
   function clockText(hhmm) { var m = minutes(hhmm), h = Math.floor(m / 60); return (h % 12 || 12) + ':' + ('0' + m % 60).slice(-2) + (h < 12 ? ' am' : ' pm'); }
   function nightText() {
@@ -1473,7 +1474,9 @@
     if (JSON.stringify(VOL) !== was) volKeep();
     return VOL;
   }
-  function musicSet(v) { var a = appVolume(); if (!a || !volNow()) return; if (VOL.held) VOL.at = v; else { a.setVolume(v); VOL.at = a.volume(); } volKeep(); }
+  function musicSet(v) { var a = appVolume(); if (!a || !volNow()) return; if (VOL.held) VOL.at = v; else { a.setVolume(v); volGot(a, v); } volKeep(); }
+  // The tablet has steps of its own (often fifteen). What was asked for is what every slider goes on showing, not the nearest step: "it says it's at something and then it goes to something else" (31 December 2026).
+  function volGot(a, v) { VOL.got = a.volume(); VOL.at = Math.abs(VOL.got - v) > 7 ? VOL.got : v; }
   function hubShare() { var l = volNow(); return l && !l.held ? HubPlaying.share(l) : 1; }
   // Only the music was turned down or up, and now the doorbell, a timer or Nova has something to say: as loud as ever. The tablet has one loudness, so for as long
   // as that takes it goes back to "Everything", with the music kept down meanwhile the way it is for Nova, and then to what the music was at.
@@ -1490,7 +1493,7 @@
   function volFree() {
     clearInterval(volHeldIv); volHeldIv = 0; volHeldTill = 0;
     var a = appVolume(), l = VOL; if (!a || !l || !l.held) return;
-    if (a.volume() === l.high) { a.setVolume(l.at); l.at = a.volume(); } else l.at = l.high; // changed by hand meanwhile: that is everything, louder or softer
+    if (a.volume() === l.high) { a.setVolume(l.at); volGot(a, l.at); } else { l.at = l.high; delete l.got; } // changed by hand meanwhile: that is everything, louder or softer
     delete l.held; delete l.high; volKeep();
   }
   function musicShow() { var l = volNow(), r = $('volMusic'); if (!l || !r) return; r.value = l.at; r.style.setProperty('--p', l.at + '%'); r.parentNode.querySelector('b').textContent = l.at ? l.at + '%' : 'Off'; }
@@ -1507,7 +1510,7 @@
   function volSet(v) {
     v = Math.max(0, Math.min(100, Math.round(v))); volShow(v); volStay(); volFree();
     var a = appVolume(), l = volNow();
-    if (l) { a.setVolume(HubPlaying.everything(l, v)); l.all = v; l.at = a.volume(); volKeep(); return musicShow(); }
+    if (l) { a.setVolume(HubPlaying.everything(l, v)); l.all = v; l.at = a.volume(); delete l.got; volKeep(); return musicShow(); }
     if (a) return a.setVolume(v);
     clearTimeout(volTimer); volTimer = setTimeout(function () { volSend(v); }, 150);
   }

@@ -42,7 +42,7 @@ function drawn(o) {
   return d;
 }
 // The music, as the page moves it (hands.js): how far it is from where it started, and the furthest it has been.
-function knob() { let was = 0, first = 0; const k = { level: 0, most: 0, hear: (x) => { if (x.back) k.level = x.back === 2 ? first : was; if (x.begin) was = k.level; if (x.begin === 2) first = k.level; k.level += x.move; k.most = Math.max(k.most, k.level); } }; return k; }
+function knob() { let was = 0, first = 0; const k = { level: 0, most: 0, hear: (x) => { if (x.back) k.level = x.back === 2 ? first : was; if (x.begin === 2) first = k.level; k.level += x.move; if (x.mark) was = k.level; k.most = Math.max(k.most, k.level); } }; return k; }
 // Plays a film at so many ms a picture. how(seconds) -> how the hand is held. Gives where the music ends up, and when the dial was there.
 function play(e, how, secs, ms = 125) {
   const r = { level: 0, most: 0, ready: null, did: {} }, k = knob();
@@ -151,13 +151,20 @@ test('what counts as a turn', () => {
   const never = (f, secs, what) => { const k = new Turn(); for (let t = 0; t < secs * 1000; t += 50) { const m = k.see(f(t / 1000), 1000 + t); assert.ok(!m.on && !m.move, what); } };
   never((t) => hand(30 * Math.sin(5 * t), { x: 60 * Math.sin(5 * t) }), 6, 'waving from the start'); never((t) => hand(20 * Math.sin(2.3 * t), { x: 180 * Math.sin(1.7 * t), y: 90 * Math.sin(2.9 * t) }), 8, 'talking with the hands');
   never((t) => hand(170 + 5 * Math.sin(t)), 5, 'hanging down'); never((t) => hand(80), 5, 'lying on its side'); never((t) => Object.assign(hand(0), { sure: 0.65 }), 5, 'something that may be a hand'); never((t) => Object.assign(hand(0), { near: 0.05 }), 5, 'at the other end of the room');
-  never((t) => (Math.floor(t * 5) % 2 ? null : hand(0)), 5, 'now and then something that looks like one');
+  never((t) => (Math.floor(t * 5) % 2 ? null : Object.assign(hand(0), { sure: 0.85 })), 5, 'now and then something that looks like one');
   for (const w of [1, -1]) { const v = run((t) => { const c = t < 1 ? 0 : w * 2 * Math.PI * 0.8 * (t - 1); return hand(10 * Math.sin(c), { x: -45 * Math.sin(c), y: -45 * Math.cos(c) }); }, 4)[0] * w; assert.ok(v >= 25, 'circles: ' + v); }
   // "It's quite sensitive, I just moved a tiny bit and it moves" (31 December 2026)
   assert.strictEqual(run(to(9), 6)[0], 0, 'a tiny bit is nothing'); assert.ok(run(to(20), 6)[0] <= 7, 'a little way is a little: ' + run(to(20), 6));
   { // "Fingers need to be all together at the moment. Can you make them spaced out": together or spread wide, both are an open hand
     const fan = (own, wide) => { const a = -own * Math.PI / 180, turnp = (x, y) => [480 + x * Math.cos(a) - y * Math.sin(a), 300 + x * Math.sin(a) + y * Math.cos(a)], p = [turnp(0, 0)]; for (let f = 0; f < 5; f++) for (let j = 1; j < 5; j++) { const w = (f - 2.5) * wide / 1.5 * Math.PI / 180, r = 28 * (j - 1); p.push(f ? turnp((f - 2.5) * 22 + r * Math.sin(w), -80 - r * Math.cos(w)) : turnp(-30 - 18 * j, -14 * j)); } return look(p, 960, 540); };
     for (const wide of [0, 15, 30, 45]) { const r = run((t) => fan(45 * ease(t, 1, 1.5), wide), 2); assert.ok(r[2] && r[0] >= 15, wide + ' degrees apart: ' + r); }
+  }
+  { // "When I stick my hand up it needs to come up straight away" (31 December 2026): it comes up, stops, and there the dial is; one that swings to and fro is not it
+    const k = new Turn(); let on = null; for (let t = 0; t < 1500 && on === null; t += 60) if (k.see(hand(15 * (1 - ease(t / 1000, 0, 0.4)), { y: 300 * (1 - ease(t / 1000, 0, 0.4)) }), 1000 + t).on) on = t; assert.ok(on !== null && on <= 480, 'the dial after ' + on);
+  }
+  // "When I remove my hand it says it's at something and then it goes to something else": the hand goes, whichever way it goes, and the music is what it was when the hand was last held still.
+  for (const w of [1, -1]) for (const [how, gone] of [['down', (q) => hand(w * 45, { y: 900 * q })], ['turning back', (q) => hand(w * (45 - 25 * q), { y: 300 * q })], ['falling over', (q) => hand(w * (45 + 75 * q))], ['falling back', (q) => hand(w * (45 - 130 * q), { y: 200 * q })], ['closed', (q) => hand(w * 45, { fist: true })]]) {
+    const v = run((t) => (t < 2 ? hand(w * 45 * ease(t, 1, 1.4)) : t < 2.3 ? gone(ease(t, 2, 2.3)) : null), 4)[0], set = run((t) => hand(w * 45 * ease(t, 1, 1.4)), 2)[0]; assert.ok(Math.abs(v - set) <= 2, how + ': ' + set + ' became ' + v);
   }
   assert.deepStrictEqual(run((t) => hand(5 * Math.sin(3 * t)), 5), [0, 0, true], 'a hand is never quite still');
   assert.deepStrictEqual(run((t) => hand(t < 0.15 ? 15 : 0), 3), [0, 0, true], 'coming up askew and put upright is no turn');
