@@ -141,6 +141,8 @@ public class MainActivity extends Activity {
                 a.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, c));
                 a.dispatchMediaKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, c));
             }
+            // How bright the light behind the screen is while the hub is showing: 0-100, or -1 for what the tablet is set to (the hub's night mode).
+            @android.webkit.JavascriptInterface public void screenLight(int pct) { runOnUiThread(() -> light1(pct)); }
             // Nova is listening or answering: Android turns the music of other apps down, and up again afterwards.
             @android.webkit.JavascriptInterface public void dimMusic(boolean on) { runOnUiThread(() -> dim1(on)); }
             // The pause button did nothing: take the sound over for a moment, as a new player would. Whatever was playing stops, and stays stopped.
@@ -246,6 +248,16 @@ public class MainActivity extends Activity {
             if (a.requestAudioFocus(r) == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED) dim = r;
         } else if (dim != null) { a.abandonAudioFocusRequest(dim); dim = null; }
     }
+    private final Runnable unlight = () -> light1(-1); // should the page ever forget
+    private void light1(int pct) {
+        handler.removeCallbacks(unlight);
+        boolean low = pct >= 0 && !sites.showing(); // a film in a window on top of the hub isn't turned down
+        float want = low ? Math.max(0.001f, Math.min(1f, pct / 100f)) : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE; // not 0: some screens go off at that
+        WindowManager.LayoutParams p = getWindow().getAttributes();
+        if (p.screenBrightness != want) { p.screenBrightness = want; getWindow().setAttributes(p); }
+        if (low) handler.postDelayed(unlight, 60000);
+    }
+    @Override public void onUserInteraction() { super.onUserInteraction(); light1(-1); } // any touch: bright at once
     private void hush1() {
         if (Build.VERSION.SDK_INT < 26) return;
         android.media.AudioManager a = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);

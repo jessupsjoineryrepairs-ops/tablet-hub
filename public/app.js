@@ -352,12 +352,35 @@
     if (document.body.classList.contains('night') !== dark) document.body.classList.toggle('night', dark);
     var ta = s.boxOpacity != null ? Number(s.boxOpacity) : 70; ta = Math.max(20, Math.min(100, isNaN(ta) ? 70 : ta)) / 100;
     if (state.ta !== ta) { state.ta = ta; document.documentElement.style.setProperty('--ta', String(ta)); }
-    var dim = $('dim');
     var trying = Date.now() < dimTryUntil, asleep = night && isWall() && Date.now() > wakeUntil && Date.now() - touchedAt > AWAKE_MS;
-    if (level > 0 && (trying || asleep) && !doorbellOpen()) { dim.className = 'dim'; dim.style.opacity = level; }
-    else { dim.className = 'dim hidden'; }
+    if (level > 0 && (trying || asleep) && !doorbellOpen()) nightOn(level, now); else nightOff();
   }
-  $('dim').addEventListener('pointerdown', function (e) { if (Number(this.style.opacity) < 0.9 && window.HubPlaying && HubPlaying.touch) HubPlaying.touch(e.clientX, e.clientY); }); // the music's buttons can be seen through it, so they work with that same touch
+  // Dark: a sheet over the page, and the lamp behind the screen turned down (public/night.js). What comes up on top of the sheet is looked at three times a second.
+  var nightIv = 0, nightWatch = null, nightAt = 0, lampAt = 0, lampIs = null;
+  function lamp() { try { return onTablet() && window.HubApp && HubApp.screenLight ? HubApp : null; } catch (e) { return null; } }
+  function lampTo(v) { // -1: as bright as the tablet is set. The app turns it up again by itself when it hears nothing for a minute.
+    var a = lamp(); if (!a || (v === lampIs && (v < 0 || Date.now() - lampAt < 10000))) return;
+    lampIs = v; lampAt = Date.now(); try { a.screenLight(v); } catch (e) {}
+  }
+  function nightOn(level, now) {
+    var dim = $('dim'), k = HubNight.look(level, !!lamp());
+    words($('dimTime'), now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s?[ap]\.?m\.?$/i, ''));
+    words($('dimDate'), now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }));
+    if (/hidden/.test(dim.className)) { dim.style.opacity = 0; dim.className = 'dim'; void dim.offsetWidth; nightAt = Date.now(); nightWatch = new HubNight.Watch(); }
+    dim.className = 'dim' + (k.black ? ' black' : '') + (lamp() ? ' low' : ''); dim.style.opacity = k.sheet;
+    if (!nightIv) nightIv = setInterval(nightLook, 300);
+  }
+  function nightOff() { if (nightIv) { clearInterval(nightIv); nightIv = 0; } $('dim').className = 'dim hidden'; lampTo(-1); }
+  function nightLook() {
+    if (doorbellOpen()) return tick();
+    if (!lamp() || Date.now() - nightAt < 1300) return; // the sheet comes down first, so the lamp doesn't jump
+    var up = function (q) { return Array.prototype.map.call(document.querySelectorAll(q), function (x) { return x.getAttribute('data-key') || x.id || 'card'; }); };
+    lampTo(nightWatch.light(Date.now(), Number(state.settings.dimLevel || 0), {
+      full: !!document.querySelector('.timer-done:not(.hidden), .app-view:not(.hidden), .globe:not(.hidden), .rv-menu:not(.hidden), .selfie:not(.hidden)'),
+      cards: up('#noticeCards > *, .ncard:not(.hidden), #voicePill:not(.hidden), #toast:not(.hidden), #tcamOn:not(.hidden), #handDial:not(.hidden), #timerFull:not(.hidden)'),
+      busy: !/hidden/.test($('voicePill').className) || !/hidden/.test($('timerFull').className) })); // Nova listens or talks, or a timer fills the screen: for as long as it does
+  }
+  $('dim').addEventListener('pointerdown', function (e) { lampTo(-1); setTimeout(tick, 600); if (Number(this.style.opacity) < 0.9 && window.HubPlaying && HubPlaying.touch) HubPlaying.touch(e.clientX, e.clientY); }); // the music's buttons can be seen through it, so they work with that same touch
   $('dim').addEventListener('click', function () { dimTryUntil = 0; wakeUntil = Date.now() + AWAKE_MS; tick(); });
   function clockText(hhmm) { var m = minutes(hhmm), h = Math.floor(m / 60); return (h % 12 || 12) + ':' + ('0' + m % 60).slice(-2) + (h < 12 ? ' am' : ' pm'); }
   function nightText() {
@@ -1457,9 +1480,17 @@
       '<div class="row"><button class="btn primary" data-homeapp>Update the Home app</button></div><div id="homeAppSay" class="sub"></div>';
     if (!A.dimMusic || !A.hushMusic) return '<h3>Home app</h3><div class="sub">A newer Home app is ready. With it, music on this tablet turns itself down while Nova listens and answers, and Stop always stops it. Tap Update, and again on the Android screen.</div>' +
       '<div class="row"><button class="btn primary" data-homeapp>Update the Home app</button></div><div id="homeAppSay" class="sub"></div>';
+    if (!A.screenLight) return '<h3>Home app</h3><div class="sub">A newer Home app is ready. With it, the screen gets properly dark at night. Tap Update, and again on the Android screen.</div>' +
+      '<div class="row"><button class="btn primary" data-homeapp>Update the Home app</button></div><div id="homeAppSay" class="sub"></div>';
     if (home) return '';
     return '<h3>Home app</h3><div class="sub">Make the hub this tablet\'s home screen, and you don\'t need to pin it: the Home button always comes back here. Tap the button, then choose <b>Home</b> in Android\'s list. If it asks for a different screen first, look for <b>Default apps</b> → <b>Home app</b>.</div>' +
       '<div class="row"><button class="btn primary" data-make-home>Make it the home screen</button></div>';
+  }
+  // Under Night mode: only the Home app can turn the lamp behind the screen down.
+  function lampApp() {
+    if (!onTablet() || lamp()) return '';
+    return '<div class="sub">Looks grey at night? A newer Home app turns the light behind the screen down too. Tap Update, and again on the Android screen.</div>' +
+      '<div class="row"><button class="btn primary" data-homeapp>Update the Home app</button></div><div id="homeAppSay" class="sub"></div>';
   }
   function appVolume() { try { return onTablet() && window.HubApp && HubApp.setVolume ? HubApp : null; } catch (e) { return null; } }
   // Music has its own slider. A tablet has one loudness for everything it plays, so the music slider sets that one, and the hub plays its own sounds
@@ -6150,10 +6181,10 @@
           return '<button data-look="' + k.id + '" class="' + ((s.look || 'purple') === k.id ? 'sel' : '') + '"><i style="background:linear-gradient(135deg,' + c('#8b7cff') + ',' + c('#5b4de0') + ' 45%,' + c('#1d2258') + ' 46%,' + c('#0b0f30') + ')"></i>' + esc(k.name) + '</button>';
         }).join('') + '</div>';
         h += '<h3>Night mode and look</h3><div class="sub" id="nightLine">' + nightText() + '</div><div class="field-grid">' +
-          '<label>Dim the screen at night<select id="dimLevel">' + opt(0, 'Off (stay bright)', s.dimLevel) + opt(0.5, 'A little', s.dimLevel) + opt(0.75, 'Quite dark', s.dimLevel) + opt(0.9, 'Very dark', s.dimLevel) + '</select></label>' +
+          '<label>Dim the screen at night<select id="dimLevel">' + opt(0, 'Off (stay bright)', s.dimLevel) + opt(0.5, 'A little', s.dimLevel) + opt(0.75, 'Quite dark', s.dimLevel) + opt(0.9, 'Very dark', s.dimLevel) + opt(1, 'Black, with a faint clock', s.dimLevel) + '</select></label>' +
           '<label>Night starts<input id="dimStart" type="time" value="' + esc(s.dimStart || '22:00') + '"></label><label>and ends<input id="dimEnd" type="time" value="' + esc(s.dimEnd || '07:00') + '"></label>' +
           '<label>Light or dark<select id="theme">' + opt('dark', 'Always dark', s.theme || 'dark') + opt('auto', 'Light by day, dark at night', s.theme) + opt('light', 'Always light', s.theme) + '</select></label>' +
-          '</div><div class="row"><button class="btn" data-try-night>See how it looks</button></div>' +
+          '</div><div class="row"><button class="btn" data-try-night>See how it looks</button></div>' + lampApp() +
           '<label class="block">Box transparency (boxes and cards over the photo)<input id="boxOpacity" type="range" min="20" max="100" step="5" value="' + esc(s.boxOpacity != null ? s.boxOpacity : 70) + '"><span class="muted small">Left = see-through, right = solid</span></label>' +
           '<div class="row"><button class="btn primary autosave" data-save-general>Save</button></div>';
       }
@@ -6817,7 +6848,7 @@
 
   // Bridge for media.js (Spotify and YouTube)
   window.HubUI = {
-    camFull: openCamFull, ago: ago, wFree: wFree, frontCam: openFrontCam, camBusy: function () { return !!tcam; }, resting: function () { return /^dim$/.test($('dim').className); },
+    camFull: openCamFull, ago: ago, wFree: wFree, frontCam: openFrontCam, camBusy: function () { return !!tcam; }, resting: function () { return !/hidden/.test($('dim').className); },
     $: $, put: put, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
     talking: talking, act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, menuFx: menuFx, menuHead: menuHead, menuPlace: menuPlace, noticeCard: noticeCard, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
     openLights: function () { openLights(); }, effectsHtml: effectsHtml, fxTile: fxTile, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,

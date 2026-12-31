@@ -261,7 +261,8 @@ main tablet does all the work, so it must be on. The exact address is in the hub
   others don't move. Settings ⚙ → Widgets → **Put them back in rows** undoes it. (On a phone they stay in rows.)
 - **Night mode:** Settings ⚙ → Home screen → Night mode and look: when night starts and ends, and how dark the screen goes (on by
   default, 10 pm to 7 am). Touch the screen to wake it; it dims again 2 minutes after the last touch. **See how it looks** shows
-  it for ten seconds.
+  it for ten seconds. With the Home app 1.15 or newer the light behind the screen goes down too (a web page alone can only put a dark
+  sheet over the picture, which looks grey). **Black, with a faint clock** is the darkest.
 
 ### Your own room photos, with the lights glowing
 
