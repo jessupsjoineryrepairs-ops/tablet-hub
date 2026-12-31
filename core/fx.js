@@ -177,7 +177,7 @@ class Fx {
     if (!x) return;
     this.running.delete(id);
     this._mirror();
-    if (!this.running.size) { clearInterval(this.timer); this.timer = null; }
+    if (!this.running.size) { clearInterval(this.timer); clearInterval(this.fast); this.timer = this.fast = null; }
     this._save();
     if (x.sent) await x.sent.catch(() => {});
   }
@@ -193,11 +193,13 @@ class Fx {
     }
   }
 
-  _kick() { if (!this.timer && this.running.size) { this.timer = setInterval(() => this._tick(), 100); } this._tick(); }
+  // Ten times a second; and in step with a Nanoleaf forty times, so that a flash is there when it flashes.
+  _kick() { if (!this.timer && this.running.size) { this.timer = setInterval(() => this._tick(), 100); } if (!this.fast && [...this.running.values()].some((x) => x.look)) { this.fast = setInterval(() => { if ([...this.running.values()].some((x) => x.look)) this._tick(true); else { clearInterval(this.fast); this.fast = null; } }, 25); } this._tick(); }
 
-  _tick() {
+  _tick(quick) {
     const now = Date.now();
     for (const [id, x] of this.running) {
+      if (quick && !x.look) continue;
       const dev = this.registry.get(id);
       x.t += (now - x.was) / 1000 * (dev ? tempo.of(dev, full(x.key)) : 1); x.was = now; // its own clock, as fast as was asked for
       if (x.sent || now < x.next) continue;
@@ -214,7 +216,7 @@ class Fx {
       const key = typeof c === 'string' ? c : c.along ? String(c.along) : c.color + c.level;
       if (key === x.last) continue;
       x.last = key;
-      x.sent = this.registry.send(id, typeof c === 'string' ? 'color' : 'paint', c).then(() => { x.fails = 0; }, (e) => { x.last = null; if (x.look) { x.look.lost(); x.next = Date.now() + 1000; } if (++x.fails === 3) console.warn('[fx] ' + (dev.name || id) + ' is not taking colours: ' + e.message); throw e; });
+      x.sent = this.registry.send(id, typeof c === 'string' ? 'color' : 'paint', c).then(() => { x.fails = 0; if (x.look) x.look.took(Date.now() - now); }, (e) => { x.last = null; if (x.look) { x.look.lost(); x.next = Date.now() + 1000; } if (++x.fails === 3) console.warn('[fx] ' + (dev.name || id) + ' is not taking colours: ' + e.message); throw e; });
       const done = () => { x.sent = null; };
       x.sent.then(done, done);
     }

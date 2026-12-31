@@ -19,13 +19,13 @@ const red = (c) => c[0] > 150 && c[2] < 80, blue = (c) => c[2] > 150 && c[0] < 8
 
 test('the strip shows the half that is lit on the Shapes, at the same moment and on the same side', () => {
   const { r, s } = home('b'); s.state.effect = 'Hub Blue Lights'; s._film = { name: 'Hub Blue Lights', t0: 1000 };
-  const look = mirror.follow(r, 'strip', 'with:shapes'); let on = null, right = 0, wrong = 0, n = 0, sides = new Set(), late = 0;
-  for (let t = 5000; t < 15000; t += 100) {
-    const p = look(t); if (p) { on = p.along; n++; assert.strictEqual(on.length, 16); assert.ok(p.fade <= 600); }
+  const look = mirror.follow(r, 'strip', 'with:shapes'); let on = null, right = 0, wrong = 0, n = 0, sides = new Set(), late = 0, next = null, free = 0;
+  for (let t = 5000; t < 15000; t += 25) { // (a picture is on the strip a tenth of a second after it was sent)
+    if (next && t >= next[0]) { on = next[1]; next = null; } if (t >= free) { const p = look(t); if (p) { look.took(130); free = t + 130; next = [t + 120, p.along]; n++; assert.strictEqual(p.along.length, 16); assert.ok(p.fade <= 600); } } if (t % 100 || !on) continue;
     const now = mirror.wall(nano.film(s), t - 1000, 16), left = red(now[2]), other = blue(now[13]); if (left === other) continue; sides.add(left);
     const same = left ? red(on[2]) : blue(on[13]); if (same) { right++; late = 0; } else { wrong++; late++; assert.ok(late <= 2, 'never more than a moment behind'); }
   }
-  assert.strictEqual(sides.size, 2); assert.ok(right > 12 * wrong, right + ' right, ' + wrong + ' wrong'); assert.ok(n <= 30, 'not more than three a second: ' + n);
+  assert.strictEqual(sides.size, 2); assert.ok(right > 9 * wrong, right + ' right, ' + wrong + ' wrong'); assert.ok(n <= 60, 'not more than it can take: ' + n);
 });
 test('a strip of one colour goes red and blue along with it, and one that is nowhere near a jump melts', () => {
   const { r, s } = home('a'); s.state.effect = 'Hub Blue Lights'; s._film = { name: 'Hub Blue Lights', t0: 1000 }; let look = mirror.follow(r, 'strip', 'with:shapes'); const seen = [];
@@ -54,4 +54,25 @@ test('in a playlist: from effect to effect, with a name, no speed of its own, an
   home.deaf = true; await wait(900); const n = sent.length; home.deaf = false; await wait(1500); assert.ok(sent.length > n, 'one that was out of reach for a moment gets it again');
   const again = new Fx(r, null); await r.fx.stop('strip'); assert.ok(find('with:shapes')); store.load().settings.fxRunning = { strip: 'with:shapes' }; r.fx = again; again.restore(); assert.strictEqual(again.current('strip'), 'with:shapes'); await wait(150); await again.stop('strip');
   await r.action('strip', 'power', false); assert.strictEqual(again.current('strip'), null);
+});
+// "When the Nanoleafs are flashing different colours, the strips are still fading to the same colour. They need to be flickering at the same time, so it's all in sync" (31 December 2026)
+test('whatever flashes on the Shapes flashes on the strips, whatever kind of movement it is, at the same moment and without a fade', () => {
+  const near = (a, b) => Math.max(...a.map((v, k) => Math.abs(v - b[k]))) < 70, ANSWER = 130;
+  for (const way of ['b', 'a']) for (const id of ['Hub Disco Floor', 'Hub Casino Night', 'Hub Showtime', 'Hub Champagne', 'Hub Christmas Bulbs', 'Hub Fireworks', 'Hub Blue Lights', 'Hub Lucky Dice']) {
+    const { r, s, strip } = home(way); assert.ok(mirror.fits(r, s, id, strip), way + ' ' + id); s.state.effect = id; s._film = { name: id, t0: 1000 };
+    const look = mirror.follow(r, 'strip', 'with:shapes'), f = nano.film(s), row = way === 'b'; let free = 0, next = null, on = null, hops = 0, right = 0, all = 0, sent = 0;
+    for (let t = 5000; t < 15000; t += 25) {
+      if (next && t >= next[0]) { if (on && next[1].some((c, i) => !near(c, on[i]))) hops++; on = next[1]; next = null; }
+      if (t >= free) { const p = look(t); if (p) { look.took(ANSWER); sent++; free = t + ANSWER; next = [t + ANSWER * 0.8, p.along || [E.rgb(p.color).map((v) => v * p.level / 100)]]; if (p.along) assert.ok(p.fade === 50 || p.fade === 600); } }
+      if (on && row && t % 100 === 0) mirror.wall(f, t - 1000, 16).forEach((c, i) => { all++; if (near(c, on[i])) right++; });
+    }
+    assert.ok(hops / 10 >= Math.min(2.5, 0.6 * mirror.flashes(f, row)), way + ' ' + id + ' hops only ' + hops / 10 + ' a second, the Shapes ' + mirror.flashes(f, row)); assert.ok(sent <= 60); if (row) assert.ok(right / all > 0.6, id + ' in step: ' + right / all);
+  }
+  const { r, s, strip } = home('a'); for (const id of ['Hub Golden Bay', 'Hub Aurora Borealis', 'Hub Pacific', 'Hub Molten', 'Hub Moon River']) assert.ok(!mirror.fits(r, s, id, strip), 'calm: ' + id);
+});
+test('a strip that answers slowly or not at all gets fewer pictures, and two strips show the same colour', () => {
+  const { r, s } = home('a'); s.state.effect = 'Hub Casino Night'; s._film = { name: 'Hub Casino Night', t0: 1000 };
+  const count = (ms, lost) => { const look = mirror.follow(r, 'strip', 'with:shapes'); let free = 0, n = 0; for (let t = 5000; t < 15000; t += 25) if (t >= free && look(t)) { n++; free = t + ms; if (lost) look.lost(); else look.took(ms); } return n; };
+  assert.ok(count(80) > count(400) && count(400) <= 25 && count(100, true) <= 25);
+  const a = mirror.follow(r, 'strip', 'with:shapes'), b = mirror.follow(r, 'strip', 'with:shapes'); a(5000); for (let t = 5400; t < 9000; t += 300) { const p = a(t), q = b(t); if (p && q) assert.strictEqual(p.color, q.color); }
 });
