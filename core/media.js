@@ -90,12 +90,19 @@ function onStreaming(s) {
   return { kind: 'app', app, title: any ? null : title, device: m[2] || m[4] || (any ? 'tv' : null) };
 }
 
+// Another song, or the one before, however it is asked for. "Play the next song" is not a song called "Next song" (31 December 2026).
+const POLITE = '(?: (?:please|now|for me|on|on spotify|thanks?))*$';
+const ONWARD = new RegExp('^(?:i want |i(?:\'d| would) like |let\'?s (?:have|hear) )?(?:(?:(?:play|put on|put|go(?: on)? to|skip(?: on| ahead)? to|skip|move (?:on )?to|jump to|change to|switch to|give me|on to) )?(?:(?:the|a) )?next (?:one|song|track|tune)|(?:skip|next)(?: (?:this|that|it|the))?(?: (?:one|song|track|tune))?|(?:change|switch) (?:the |this |that )?(?:song|track|tune|music)|(?:(?:play|put on|put|give me) )?(?:another|(?:a )?(?:different|new)) (?:one|song|track|tune)|(?:play|put on) something (?:else|different))' + POLITE);
+const BACKWARD = new RegExp('^(?:(?:play|put on|put|go(?: back)? to|skip(?: back)? to|give me) )?(?:the )?(?:previous|last) (?:one|song|track|tune)' + POLITE + '|^(?:go|skip) back (?:a|one|to the) (?:song|track|tune)' + POLITE);
+
 function match(text) {
   const raw = carols(String(text || '').toLowerCase().replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim())
     .replace(/^(hey |ok |okay )?(nova )?((please|can you|could you|would you|will you|i want you to|i'd like you to|just) )*/, '')
     .replace(/^(?:um|uh|er|so) /, '');
   const s = musicWithoutPlay(spotTail(raw)) || spotTail(raw);
   let m;
+  const step = ONWARD.test(raw) ? 'next' : BACKWARD.test(raw) ? 'previous' : null;
+  if (step) return { kind: 'control', action: step, bare: !/^(?:next|skip|previous) (?:song|track)\b/.test(raw) }; // (bare: only when music is on)
   const show = onStreaming(s); // "play Stranger Things on Netflix": a show for the TV, never a song
   if (show) return show;
   // Words left over in front ("... no over play carols on Spotify"): naming Spotify or YouTube at the end makes it clear enough.
@@ -664,7 +671,8 @@ class Media extends EventEmitter {
       const r = await this.handle({ kind: 'app', app: input.service, title: String(input.query || '').trim().slice(0, 120) || null, device: input.device || (input.query ? null : 'TV') }, { fallback: false });
       return { done: r.reply, show: r.show, aloud: r.aloud, say_only: r.reply };
     }
-    const m = input.control ? { kind: 'control', action: input.control } : { kind: 'play', query: input.service === 'youtube' ? String(input.query || '').trim() : tidyQuery(input.query), service: input.service || null, device: input.device || null };
+    const step = !input.control && input.query && !/^you/.test(input.service || '') ? match('play ' + input.query) : null; // the live voice looks for "next song" now and then
+    const m = input.control ? { kind: 'control', action: input.control } : step && step.kind === 'control' && /^(?:next|previous)$/.test(step.action) ? { kind: 'control', action: step.action } : { kind: 'play', query: input.service === 'youtube' ? String(input.query || '').trim() : tidyQuery(input.query), service: input.service || null, device: input.device || null };
     if (m.kind === 'play' && !m.query) throw new Error('Say what to play');
     const r = await this.handle(m, { fallback: false });
     if (!r) throw new Error('No music is playing on this tablet. If it plays on a speaker or TV, use control_device for that one.');
