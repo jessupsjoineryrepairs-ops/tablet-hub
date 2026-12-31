@@ -143,7 +143,7 @@ test('what counts as a turn', () => {
   // "There has to be an actual hand in front of the camera" (31 December 2026): hands that are busy, move about, are bent or hang never bring up the dial.
   const never = (f, secs, what) => { const k = new Turn(); for (let t = 0; t < secs * 1000; t += 50) { const m = k.see(f(t / 1000), 1000 + t); assert.ok(!m.on && !m.move, what); } };
   never((t) => hand(30 * Math.sin(5 * t), { x: 60 * Math.sin(5 * t) }), 6, 'waving from the start'); never((t) => hand(20 * Math.sin(2.3 * t), { x: 180 * Math.sin(1.7 * t), y: 90 * Math.sin(2.9 * t) }), 8, 'talking with the hands');
-  never((t) => hand(170 + 5 * Math.sin(t)), 5, 'hanging down'); never((t) => hand(80), 5, 'lying on its side'); never((t) => Object.assign(hand(0), { sure: 0.7 }), 5, 'something that may be a hand'); never((t) => Object.assign(hand(0), { near: 0.05 }), 5, 'at the other end of the room');
+  never((t) => hand(170 + 5 * Math.sin(t)), 5, 'hanging down'); never((t) => hand(80), 5, 'lying on its side'); never((t) => Object.assign(hand(0), { sure: 0.65 }), 5, 'something that may be a hand'); never((t) => Object.assign(hand(0), { near: 0.05 }), 5, 'at the other end of the room');
   never((t) => (Math.floor(t * 5) % 2 ? null : hand(0)), 5, 'now and then something that looks like one');
   for (const w of [1, -1]) { const v = run((t) => { const c = t < 1 ? 0 : w * 2 * Math.PI * 0.8 * (t - 1); return hand(10 * Math.sin(c), { x: -45 * Math.sin(c), y: -45 * Math.cos(c) }); }, 4)[0] * w; assert.ok(v >= 25, 'circles: ' + v); }
   assert.ok(run(to(20), 6)[0] < 12, 'a little way is a little');

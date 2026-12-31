@@ -7,7 +7,7 @@
 // The hand can be taken away at any moment: the music stays where it is. Only a wave, to and fro past upright, or an arm that is put down sideways is put back.
 (function (root) {
   'use strict';
-  var DEAD = 7, PAST = 22, SLIP = 8, SLACK = 1, GAIN = 0.75, MOST = 75, ROUND = 52, GO = 600, SWUNG = 480, FAR = 112, LONG = 6000, HOLD = 350, UPRIGHT = 32, LOST = 900, DRIFT = 1.6, LINGER = 1300, BRISK = 330, RISE = 40, CIRCLE = 22;
+  var DEAD = 7, PAST = 22, SLIP = 8, SLACK = 1, GAIN = 0.75, MOST = 75, ROUND = 52, GO = 600, SWUNG = 480, FAR = 112, LONG = 6000, HOLD = 350, UPRIGHT = 38, LOST = 900, DRIFT = 1.6, LINGER = 1300, BRISK = 330, RISE = 40, CIRCLE = 22;
   function far(a, b) { var x = a[0] - b[0], y = a[1] - b[1]; return Math.sqrt(x * x + y * y); }
   function off(a, b) { var d = a - b; return d > 180 ? d - 360 : d < -180 ? d + 360 : d; }
   // p: the 21 joints, in dots of the camera's picture as it comes (not mirrored); w, h: its size.
@@ -15,8 +15,8 @@
     var k = [0, 0]; [5, 9, 13, 17].forEach(function (i) { k[0] += p[i][0] / 4; k[1] += p[i][1] / 4; });
     var size = far(p[0], k), out = 0, x = k[0] - p[0][0], y = k[1] - p[0][1];
     [[8, 6], [12, 10], [16, 14], [20, 18]].forEach(function (f) { if (far(p[f[0]], p[0]) > 1.12 * far(p[f[1]], p[0])) out++; });
-    // The palm has to be in the picture; held close to the tablet, the fingertips may reach out of it.
-    var inside = p.every(function (q, i) { var m = i % 4 === 1 && i > 4 ? 0.02 : i ? 0.2 : 0.1; return q[0] > -m * w && q[1] > -m * h && q[0] < (1 + m) * w && q[1] < (1 + m) * h; });
+    // The knuckles have to be in the picture; held close to the tablet, or lower than its camera, the fingertips or the wrist may reach out of it.
+    var inside = p.every(function (q, i) { var m = i % 4 === 1 && i > 4 ? 0.02 : i ? 0.25 : 0.35; return q[0] > -m * w && q[1] > -m * h && q[0] < (1 + m) * w && q[1] < (1 + m) * h; });
     return { turn: -Math.atan2(x, -y) * 180 / Math.PI, size: size, x: (k[0] + p[0][0]) / 2, y: (k[1] + p[0][1]) / 2, near: size / h,
       real: real(p, size), open: out === 4, some: out >= 3, flat: far(p[5], p[17]) > 0.42 * size, edge: far(p[5], p[17]) < 0.22 * size, inside: inside };
   }
@@ -25,16 +25,16 @@
     var ux = 0, uy = 0, side = [], ok = 0; [5, 9, 13, 17].forEach(function (i) { ux += (p[i][0] - p[0][0]) / 4; uy += (p[i][1] - p[0][1]) / 4; }); var u = Math.sqrt(ux * ux + uy * uy) || 1; ux /= u; uy /= u;
     [5, 9, 13, 17].forEach(function (i) {
       var way = far(p[i], p[i + 3]), all = far(p[i], p[i + 1]) + far(p[i + 1], p[i + 2]) + far(p[i + 2], p[i + 3]), along = (p[i + 3][0] - p[i][0]) * ux + (p[i + 3][1] - p[i][1]) * uy;
-      side.push(p[i][1] * ux - p[i][0] * uy); if (way > 0.9 * all && way > 0.4 * size && way < 1.6 * size && along > 0.75 * way) ok++;
+      side.push(p[i][1] * ux - p[i][0] * uy); if (way > 0.82 * all && way > 0.3 * size && way < 2.4 * size && along > 0.68 * way) ok++;
     });
     var a = side[1] - side[0], b = side[2] - side[1], c = side[3] - side[2]; return ok === 4 && a * b > 0 && b * c > 0;
   }
-  function fit(s) { return s.open && s.real && s.flat && s.inside && s.near > 0.06 && s.near < 0.62 && !(s.sure < 0.85); }
+  function fit(s) { return s.open && s.real && s.flat && s.inside && s.near > 0.055 && s.near < 0.8 && !(s.sure < 0.72); }
   // see(hand or null, ms) -> { on: the dial shows, turn: how far, move: louder or softer by so many hundredths, now; begin: 2 where the hand begins to turn,
   // back: 2 to put the music back to how it was then }
   function Turn() { this.fresh(); }
   Turn.prototype.fresh = function () {
-    this.last = this.first = null; this.on = this.tired = false; this.angle = this.zero = this.used = this.seen = this.since = this.calm = this.stray = this.shut = this.waved = this.looks = 0;
+    this.last = this.first = null; this.on = this.tired = false; this.angle = this.zero = this.used = this.seen = this.since = this.calm = this.stray = this.shut = this.waved = this.looks = this.miss = 0;
     this.way = this.mark = this.next = this.turnedAt = this.began = this.till = this.rise = 0; // the turning
     this.heads = this.tip = this.tipAt = this.other = this.came = 0; this.nest = 999; this.at = [0, 0]; // waving
     this.falls = false; this.vx = this.vy = this.round = this.circle = this.slow = 0; this.dir = null; // circles
@@ -66,7 +66,8 @@
       if (by > 0 && t - self.began < 900) by = Math.min(by, Math.max(0, RISE - self.rise)); // (it may still turn out to be a wave: until then not much louder)
       self.rise += by; move += by; self.till = t + LINGER; self.used = t; return by;
     };
-    if (!s) { if (!this.on) this.first = null; if (this.falls && t - this.seen > 250) { undo(); this.falls = false; } if (t - this.seen > LOST) { this.fresh(); return out(false, 0); } return out(this.on, 0); }
+    if (!s) { if (!this.on && ++this.miss > 1) this.first = null; // (one look that missed it is nothing)
+      if (this.falls && t - this.seen > 250) { undo(); this.falls = false; } if (t - this.seen > LOST) { this.fresh(); return out(false, 0); } return out(this.on, 0); }
     if (l && (far([s.x, s.y], [l.x, l.y]) > 5 * l.size || s.size > 1.8 * l.size || l.size > 1.8 * s.size)) { this.fresh(); l = null; } // another hand
     this.seen = t; s.t = t; this.last = s;
     var dt = l ? Math.max(0.03, (t - l.t) / 1000) : 1, by = l ? off(s.turn, l.turn) : 0, spin = l ? Math.abs(by) / dt : 999, drift = 9, round = 0;
@@ -79,8 +80,8 @@
     if (!this.on) { // "There has to be an actual hand in front of the camera" (31 December 2026): only a hand that is held up open, upright and still for a moment. Anything else is nothing.
       if (drift > 1.6) this.tired = false; // moved: it may mean something again
       var f = this.first;
-      if (this.tired || !fit(s) || Math.abs(s.turn) > UPRIGHT) { this.first = null; return out(false, 0); }
-      if (!f || Math.abs(off(s.turn, f.turn)) > 9 || far([s.x, s.y], [f.x, f.y]) > 0.3 * s.size) { this.first = s; this.looks = 1; return out(false, 0); }
+      if (this.tired || !fit(s) || Math.abs(s.turn) > UPRIGHT) { if (this.tired || ++this.miss > 1) this.first = null; return out(false, 0); }
+      if (!f || Math.abs(off(s.turn, f.turn)) > 9 || far([s.x, s.y], [f.x, f.y]) > 0.3 * s.size) { this.first = s; this.looks = 1; this.miss = 0; return out(false, 0); }
       if (++this.looks < 3 || t - f.t < HOLD) return out(false, 0);
       this.on = true; this.used = this.since = t; this.angle = s.turn; this.zero = Math.max(-UPRIGHT, Math.min(UPRIGHT, (f.turn + s.turn) / 2)); // (held a little askew: that is where it starts)
     }

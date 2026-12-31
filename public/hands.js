@@ -90,6 +90,7 @@
 
   function check() { if (want()) start(); else if (cam || asking) stop(); else if (!worker && isOn() && can() && !document.hidden && Date.now() > wait) wake(); say(); }
   setInterval(check, 300);
+  window.addEventListener('focus', function () { cover = false; }); // the window that lay over the hub was closed
   document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); });
   document.addEventListener('hubselfie', function (e) { if (e.detail && e.detail.on) stop(); else { wait = Date.now() + 250; setTimeout(check, 260); } }); // before the photo's own camera starts, and right after it
   document.addEventListener('pointerdown', function () { cover = false; }, true); // the hub itself is touched, so nothing lies over it
@@ -102,7 +103,7 @@
     settings: function () {
       var h = '<h3>Turn the music with your hand</h3>';
       if (!can()) return h + '<div class="sub">The Home app needs updating first: Settings → More → Update the Home app.</div>';
-      return h + '<div class="sub">Hold an open hand up to the tablet, fingers up, and keep it still until the dial shows. Nothing happens before that. Turn it <b>clockwise</b> for louder and <b>anticlockwise</b> for softer: the music goes along with your hand. Coming back changes nothing, so you can turn again and again. Take your hand away when it sounds right. It changes the music only.</div><div class="sub"><b>The hub has to be on the screen</b>, not the Spotify app: start the music in Spotify, then press the Home button.</div>' +
+      return h + '<div class="sub">Hold an open hand up in front of the tablet, a foot or two away, fingers up and a little higher than the middle of the screen. Keep it still until the dial shows. Nothing happens before that. Turn it <b>clockwise</b> for louder and <b>anticlockwise</b> for softer: the music goes along with your hand. Coming back changes nothing, so you can turn again and again. Take your hand away when it sounds right. It changes the music only.</div><div class="sub"><b>The hub has to be on the screen</b>, not the Spotify app: start the music in Spotify, then press the Home button.</div>' +
         '<div class="row"><button class="btn ' + (isOn() ? '' : 'primary') + '" data-hand="' + (isOn() ? 'off' : 'on') + '">' + (isOn() ? 'Turn it off' : 'Turn it on') + '</button></div><div id="handSay" class="sub"></div>' +
         U.how('handcam', 'When the camera is on', 'Only while music plays on this tablet and the hub is on its screen. It goes off a few seconds after the music stops, and at once when another app is opened. The tablet looks at the pictures itself: none is saved or sent anywhere.');
     },
