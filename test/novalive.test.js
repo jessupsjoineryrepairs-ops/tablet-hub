@@ -150,11 +150,11 @@ test('a slow live model is raced by the next, a fussy one is asked again plainly
   });
   const fussy = await first(['gemini-fussy-live']);
   assert.strictEqual(fussy.model, 'gemini-fussy-live');
-  const asked = () => setups.map((x) => [!!x.generationConfig.thinkingConfig, !!x.contextWindowCompression]);
-  assert.deepStrictEqual(asked(), [[true, true], [false, true], [false, false]], 'one thing less each time');
+  const asked = () => setups.map((x) => [!!x.generationConfig.enableAffectiveDialog, !!x.generationConfig.thinkingConfig, !!x.contextWindowCompression]);
+  assert.deepStrictEqual(asked(), [[true, true, true], [false, true, true], [false, false, true], [false, false, false]], 'one thing less each time');
   setups.length = 0; // what it won't have is remembered: asked the right way at once
   await new Promise((resolve) => { const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live'); c.on('message', (d) => { if (JSON.parse(String(d)).type === 'ready') { c.close(); resolve(); } }); });
-  assert.deepStrictEqual(asked(), [[false, false]]);
+  assert.deepStrictEqual(asked(), [[false, false, false]]);
   const dead = await first(['gemini-dead-live']);
   assert.strictEqual(dead.text, 'play carols on spotify');
   assert.ok(dead.ms < 400, 'done as soon as the words are known, not after the whole wait: ' + dead.ms);
@@ -677,12 +677,13 @@ test('something done and told: she stops listening at once; a question keeps her
 
 test('her voice: a slow connection makes one hole, not one after the other, and the next time more is kept in hand', () => {
   const start = (kept) => { const h = wall(0.05, kept ? { hubNovaLead: kept } : null); h.live.begin({}); h.ws.readyState = 1; h.ws.onopen(); h.say = (m) => h.ws.onmessage({ data: m.byteLength ? m : JSON.stringify(m) }); h.say({ type: 'ready', model: 'm' }); h.t = 1; return h; }, tenth = () => new Int16Array(2400).buffer;
-  const h = start(); h.say(tenth()); assert.deepStrictEqual(h.starts, [0.15], 'a quarter of a second in hand, this piece counted');
-  h.t = 1.1; h.say(tenth()); assert.strictEqual(h.starts[1], 0.15, 'right behind it');
-  h.t = 1.9; h.say(tenth()); assert.strictEqual(h.starts[2], 0.4, 'dry: now half a second is kept in hand'); assert.ok(h.notes.some((t) => /hole of 0.[56]s/.test(t)), h.notes.join()); assert.strictEqual(h.kept.hubNovaLead, '0.50');
+  const due = (x) => { const l = x.timers.filter((t) => t.fn && t.ms <= 1000 && t.ms !== 900).map((t) => { const f = t.fn; t.fn = null; f(); return t.ms; }); return l[l.length - 1]; };
+  const h = start(); h.say(tenth()); assert.deepStrictEqual(h.starts, [], 'a quarter of a second in hand first'); assert.ok(h.live.playing()); h.say(tenth()); assert.strictEqual(h.starts.length, 0); h.say(tenth()); assert.deepStrictEqual(h.starts, [0.05, 0.15, 0.25], 'there it is: she starts at once');
+  h.t = 1.1; h.say(tenth()); assert.strictEqual(h.starts[3], 0.25, 'right behind it');
+  h.t = 1.9; h.say(tenth()); assert.strictEqual(h.starts.length, 4); assert.ok(h.notes.some((t) => /hole of 0.[45]s/.test(t)), h.notes.join()); assert.strictEqual(h.kept.hubNovaLead, '0.50', 'dry: now half a second is kept in hand'); assert.ok(Math.abs(due(h) - 400) < 1, 'nothing more comes: no longer than that'); assert.strictEqual(h.starts[4], 0.05);
   h.say({ type: 'looking' }); h.t = 5; h.say(tenth()); assert.strictEqual(h.kept.hubNovaLead, '0.50', 'she was looking something up: not a hole');
-  const k = start('0.50'); k.say(tenth()); assert.strictEqual(k.starts[0], 0.4, 'remembered'); k.say({ type: 'turn' }); assert.strictEqual(k.kept.hubNovaLead, '0.47', 'and a little less after an answer without one');
-  const l = start(); l.say(new Int16Array(24000).buffer); assert.strictEqual(l.starts[0], 0.06, 'a whole second at once: nothing to wait for');
+  const k = start('0.50'); k.say(tenth()); k.say(tenth()); k.say(tenth()); assert.strictEqual(k.starts.length, 0, 'remembered'); k.say({ type: 'turn' }); assert.strictEqual(k.starts.length, 3, 'that was all: no waiting for more'); assert.strictEqual(k.kept.hubNovaLead, '0.47', 'and a little less after an answer without one');
+  const l = start(); l.say(new Int16Array(24000).buffer); assert.strictEqual(l.starts[0], 0.05, 'a whole second at once: nothing to wait for'); const q = start(); q.say(tenth()); q.say({ type: 'interrupted' }); due(q); assert.strictEqual(q.starts.length, 0, 'stopped before she began');
 });
 
 test('a noise while she talks: softer, and on she goes; words or a voice that goes on stop her', () => {
@@ -714,4 +715,15 @@ test('stopped by a noise after she said it all: what she says to the noise is no
   };
   const [a, b] = [await run(false), await run(true)];
   assert.ok(a.some((m) => m.type === 'interrupted' && m.whole), 'she may go on'); assert.ok(a.includes(8) && !a.includes(16), 'kept quiet'); assert.ok(b.includes(8) && b.includes(16), 'answered');
+});
+
+test('a real question is answered as soon as she answers; what may be talk in the room waits for the written words', async () => {
+  const store = require('../core/store'); store.load().assistant = { geminiKey: 'K', liveModel: 'gemini-test-live' };
+  const run = async (heard) => {
+    const g = new WebSocket.Server({ port: 0 }); let on = false; g.on('connection', (s) => s.on('message', (d) => { const m = JSON.parse(String(d)); if (m.setup) return s.send(JSON.stringify({ setupComplete: {} })); if (!m.realtimeInput || on) return; on = true;
+      s.send(JSON.stringify({ serverContent: { inputTranscription: { text: heard } } })); s.send(JSON.stringify({ serverContent: { modelTurn: { parts: [{ inlineData: { data: Buffer.alloc(8).toString('base64') } }] } } })); }));
+    process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port; const srv = http.createServer(); require('../core/novalive').attach(srv, { _tools: () => [], snapshot: () => 'SNAP' }, null); await new Promise((r) => srv.listen(0, r));
+    const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live'), t = await new Promise((ok) => { let t0 = 0; c.on('open', () => c.send(Buffer.alloc(640))); c.on('message', (d, bin) => { if (bin) ok(Date.now() - t0); else if (JSON.parse(String(d)).type === 'heard') t0 = Date.now(); }); }); c.close(); g.close(); srv.close(); return t;
+  };
+  const [q, r] = await Promise.all([run('Hey Nova, how far is the moon'), new Promise((ok) => setTimeout(ok, 300)).then(() => run('and then we went to town'))]); assert.ok(q < 200, 'the question: ' + q); assert.ok(r > 700, 'the talk: ' + r);
 });

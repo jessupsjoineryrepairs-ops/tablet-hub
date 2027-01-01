@@ -71,3 +71,33 @@ test('names on the family\'s phones are offered, things are not', () => {
   assert.deepStrictEqual(M.guesses(names.map((name) => ({ name }))), ['Mia', 'Nina', 'Anna']);
   M.change({ not: 'Anna' }); assert.deepStrictEqual(M.view(names.map((name) => ({ name }))).guesses, ['Mia', 'Nina']);
 });
+
+const at = (t, f) => { const r = Date.now; Date.now = () => t; try { return f(); } finally { Date.now = r; } }, DAY = 86400000;
+test('what was said weeks ago is found again, by what it was about or by the day, also after a restart', async () => {
+  fresh(); M.change({ forgetTalk: true }); const now = new Date(2027, 0, 20, 18, 0).getTime(), talk = (d, ...l) => l.forEach((x, i) => at(now - d * DAY + i * 20000, () => M.said(i % 2 ? 'You said' : 'They said', x)));
+  talk(23, 'The boat engine keeps stalling when it is cold', 'That is often the choke or old fuel. Try fresh petrol first.'); talk(9, 'What should I cook tonight?', 'How about a mushroom risotto?', 'Ooh yes, how do I make it?', 'Fry the onion, then the rice.'); talk(1, 'lights off', 'Done.'); talk(1, 'My login password is hunter2', 'I will not keep that.');
+  let r = M.recall('boats engine', null, now); assert.strictEqual(r.said.length, 1); assert.match(r.said[0].when, /^Monday,? 28 December \(3 weeks ago\)/); assert.ok(r.said[0].said.some((x) => /You said: That is often the choke/.test(x)), 'with the answer she gave');
+  r = M.recall('that risotto recipe you gave me', null, now); assert.match(JSON.stringify(r), /Fry the onion/); assert.doesNotMatch(JSON.stringify(r), /boat/);
+  r = M.recall('', '2027-01-19', now); assert.match(JSON.stringify(r), /lights off/); assert.doesNotMatch(JSON.stringify(r), /hunter2/, 'a password is never written down');
+  r = M.recall('the trampoline', null, now); assert.match(r.nothing, /Nothing about that\. The oldest .* 28 December/); assert.match(M.recall('boat', '2027-01-19', now).nothing || JSON.stringify(M.recall('boat', '2027-01-19', now)), /lights off|on that day/);
+  M.writeBook(); const fs = require('fs'), file = process.env.HUB_DATA_DIR + '/nova-talk.json'; assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).length, 9);
+  const again = require('child_process').execFileSync(process.execPath, ['-e', 'console.log(JSON.stringify(require("./core/memory").recall("boat")))'], { cwd: require('path').join(__dirname, '..'), env: process.env }).toString(); assert.match(again, /choke/, 'another start of the hub');
+  const a = asst(); assert.match(JSON.stringify(await a._runTool('recall', { about: 'boat engine' })), /stalling/); assert.ok(a._tools().some((t) => t.name === 'recall')); assert.match(M.view().since, /28 December/);
+  M.change({ forgetTalk: true }); assert.ok(M.recall('boat', null, now).nothing); assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).length, 0, 'gone from the tablet too');
+});
+
+test('what was talked about is noted and in front of her for weeks; the same fact in other words is one fact', async () => {
+  fresh(); M.change({ forgetTalk: true }); let asked = 0; const ask = async () => { asked++; return JSON.stringify({ people: [], facts: [], talked: 'The deck is half done, they wait for more timber' }); };
+  M.said('They said', 'The timber for the deck still has not come from the shop'); M.said('They said', 'So the deck will have to wait for another week or so'); await M.learn(ask); assert.strictEqual(asked, 1, 'a talk, without a word about themselves');
+  assert.match(M.known(), /lately:\n- .*\(today\): The deck is half done/); assert.match(JSON.stringify(M.recall('deck timber')), /half done/);
+  await new Promise((r) => setTimeout(r, 3)); M.said('They said', 'turn the lounge lights off and the heat pump down'); assert.strictEqual(await M.learn(ask), null); assert.strictEqual(asked, 1);
+  M.fact('Mia loves riding horses', 'Mia'); M.fact('Mia really loves horse riding', 'Mia'); assert.strictEqual(M.facts().length, 1); M.fact('Mia does not love riding horses', 'Mia'); M.fact('Leo starts school on 3 February', 'Leo'); M.fact('Leo starts school on 4 February', 'Leo'); assert.strictEqual(M.facts().length, 4);
+  for (let i = 0; i < 160; i++) M.fact('Shelf number ' + i + ' holds paint tin ' + i); assert.match(M.known(), /older ones: call recall/); assert.match(JSON.stringify(M.recall('horses')), /horse/, 'an old one is still found');
+});
+
+test('effects go by name, and a list that several lights have is said once', async () => {
+  fresh(); const fx = [{ id: 'hub:aurora', name: 'Aurora' }, { id: 'hub:fire-storm', name: 'Fire & storm' }], d = ['a', 'b'].map((id) => ({ id, name: 'Strip ' + id, kind: 'light', adapter: 'x', caps: ['effect'], state: { effects: fx }, info: {} })), did = [];
+  const a = new Assistant({ list: () => d, get: (id) => d.find((x) => x.id === id), adapters: { x: {} }, action: async (id, act, v) => { did.push([id, act, v]); } }, { list: () => ({ scenes: [], schedules: [] }), scene: () => null });
+  const s = a.snapshot(); assert.match(s, /"effects":\["Aurora","Fire & storm"\]/); assert.match(s, /"effects":"the same ones as Strip a"/); assert.doesNotMatch(s, /hub:aurora/);
+  for (const v of ['aurora', 'Fire and storm', 'the aurora effect', 'hub:aurora', 'fire']) await a._runTool('control_device', { device_id: 'a', action: 'effect', value: v }); assert.deepStrictEqual(did.map((x) => x[2]), ['hub:aurora', 'hub:fire-storm', 'hub:aurora', 'hub:aurora', 'hub:fire-storm']);
+});

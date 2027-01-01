@@ -4,9 +4,12 @@
 //   people: { id, name, who ("daughter"), also: other names it is called or misheard as, me: the one who mostly talks to her }
 //   facts:  db.household { id, fact, person }
 //   talk:   the last day of conversation with her, nothing else that is said in the room
+//   days:   what was talked about, a sentence for each conversation somebody may come back to
+//   Every word that was ever said with her is in a file of its own (nova-talk.json), for when somebody asks about it weeks later (recall).
+const fs = require('fs'), path = require('path');
 const store = require('./store');
 
-const DAY = 86400000, TALK_MS = DAY, TALK_LINES = 60, TALK_CHARS = 6000, MOST_FACTS = 300, MOST_PEOPLE = 40;
+const DAY = 86400000, TALK_MS = DAY, TALK_LINES = 60, TALK_CHARS = 6000, MOST_FACTS = 600, SHOW_FACTS = 150, MOST_PEOPLE = 40, MOST_DAYS = 200, BOOK_LINES = 8000, BOOK_MS = 400 * DAY;
 const clean = (t, n) => String(t == null ? '' : t).replace(/[<>\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 const low = (t) => String(t || '').toLowerCase().replace(/\u2019/g, "'").trim();
 const title = (t) => clean(t, 40).replace(/(^|[\s-])([a-z])/g, (m, a, b) => a + b.toUpperCase());
@@ -43,11 +46,16 @@ function person(o) {
   store.save(); return p;
 }
 const words = (t) => low(t).replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(Boolean).join(' ');
+// "Mia loves horse riding" and "Mia really loves riding horses": one thing to know. Another number is another thing.
+function alike(a, b) {
+  if (words(a) === words(b)) return true; const n = (t) => (t.match(/\d+/g) || []).sort().join(), x = new Set(roots(a)), y = new Set(roots(b)); if (n(a) !== n(b) || x.size < 3 || y.size < 3 || /\b(?:not|never|no longer|doesn't|don't|isn't)\b/i.test(a) !== /\b(?:not|never|no longer|doesn't|don't|isn't)\b/i.test(b)) return false;
+  const both = [...x].filter((w) => y.has(w)).length; return both === Math.min(x.size, y.size) && both / Math.max(x.size, y.size) >= 0.75;
+}
 function fact(text, who, replaces) {
   const f = clean(text, 300), h = facts(); if (!f) return null;
   if (replaces) { const i = h.findIndex((x) => x.id === replaces); if (i >= 0) h.splice(i, 1); }
-  const p = who ? find(who) : null, name = p ? p.name : clean(who, 40) || null, old = h.find((x) => words(x.fact) === words(f) && (!name || !x.person || low(x.person) === low(name)));
-  if (old) return old;
+  const p = who ? find(who) : null, name = p ? p.name : clean(who, 40) || null, old = h.find((x) => alike(x.fact, f) && (!name || !x.person || low(x.person) === low(name)));
+  if (old) { if (f.length > old.fact.length) { old.fact = f; store.save(); } return old; } // the same thing in other words
   const x = { id: newId('m'), fact: f, person: name, at: Date.now() }; h.push(x); if (h.length > MOST_FACTS) h.shift(); store.save(); return x;
 }
 function drop(id) {
@@ -67,7 +75,7 @@ function talking(now) {
 // ---- What was said ----
 function said(who, text) {
   const t = clean(text, 400); if (!t) return;
-  const m = mem(); m.talk.push({ who, text: t, at: Date.now() }); m.talk = m.talk.filter((x) => Date.now() - x.at < TALK_MS).slice(-TALK_LINES); store.save();
+  jot(who, t); const m = mem(); m.talk.push({ who, text: t, at: Date.now() }); m.talk = m.talk.filter((x) => Date.now() - x.at < TALK_MS).slice(-TALK_LINES); store.save();
   if (who === 'They said') plainly(t);
 }
 function talk() {
@@ -80,6 +88,52 @@ function talk() {
   return out.join('\n');
 }
 function ago(at) { const m = Math.round((Date.now() - at) / 60000); return m < 2 ? 'just now' : m < 60 ? m + ' minutes ago' : Math.round(m / 60) + (m < 90 ? ' hour ago' : ' hours ago'); }
+
+// ---- And long ago ----
+const BOOK = () => path.join(path.dirname(store.FILE), 'nova-talk.json');
+let book = null, unsaved = false, bookTimer = null;
+function pages() {
+  if (book) return book;
+  try { book = JSON.parse(fs.readFileSync(BOOK(), 'utf8')); } catch (e) { book = null; }
+  if (!Array.isArray(book)) book = mem().talk.map((x) => ({ at: x.at, who: x.who, text: x.text })); // the first time: what there is
+  return book;
+}
+function jot(who, text) {
+  if (SECRET.test(text)) return; const l = pages(); l.push({ at: Date.now(), who, text }); unsaved = true;
+  while (l.length > BOOK_LINES || (l.length && Date.now() - l[0].at > BOOK_MS)) l.shift();
+  if (!bookTimer) { bookTimer = setTimeout(writeBook, 20000); bookTimer.unref(); }
+}
+function writeBook() {
+  clearTimeout(bookTimer); bookTimer = null; if (!unsaved) return; unsaved = false;
+  try { const f = BOOK(); fs.writeFileSync(f + '.tmp', JSON.stringify(book), { mode: 0o600 }); fs.renameSync(f + '.tmp', f); } catch (e) { unsaved = true; console.warn('[nova] could not keep what was said: ' + e.message); }
+}
+process.on('exit', writeBook);
+const SMALL = new Set('a an the and or but if so of to in on at for from with about by as is are was were be been am do does did have has had will would can could should i you he she it we they me him her us them my your his its our their this that these those there here what when where who why how which not no yes say said tell told talk talked ask asked remember know knew think thing things something anything again last time please nova hey just like get got go going really very much some any one'.split(' '));
+const root = (w) => (w.length < 4 ? w : w.replace(/(?:'s|s')$/, '').replace(/ies$/, 'y').replace(/(?<=[a-z]{3})(?:ings?|ed|es|s|er|ers)$/, '').replace(/(?<=[a-z]{3})(.)\1$/, '$1').replace(/(?<=[a-z]{3})e$/, ''));
+function roots(t) { return Array.from(new Set(low(t).replace(/[^\p{L}\p{N}' ]+/gu, ' ').split(/\s+/).filter((w) => w && !SMALL.has(w)).map(root))); }
+const dayOf = (at) => { const d = new Date(at); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+function sayDay(at, now) {
+  const a = new Date(at), n = Math.round((new Date(now || Date.now()).setHours(12, 0, 0, 0) - new Date(at).setHours(12, 0, 0, 0)) / DAY);
+  return a.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) + (n <= 0 ? ' (today)' : n === 1 ? ' (yesterday)' : n < 14 ? ' (' + n + ' days ago)' : ' (' + Math.round(n / 7) + ' weeks ago)');
+}
+// "What did I say about the boat last week?" about: words; day: YYYY-MM-DD, or nothing. The conversations that fit best, with what was said around it.
+function recall(about, day, now) {
+  const t = now || Date.now(), want = roots(about || ''), talks = [], seen = new Map();
+  for (const x of pages()) { const c = talks[talks.length - 1]; if (c && x.at - c.end < 10 * 60000) { c.lines.push(x); c.end = x.at; } else talks.push({ at: x.at, end: x.at, lines: [x] }); }
+  for (const c of talks) { c.has = c.lines.map((x) => roots(x.text)); for (const w of want) if (c.has.some((l) => l.some((z) => hit(z, w)))) seen.set(w, (seen.get(w) || 0) + 1); }
+  for (const c of talks) c.score = want.reduce((s, w) => s + (c.has.some((l) => l.some((z) => hit(z, w))) ? Math.log(1 + talks.length / seen.get(w)) : 0), 0);
+  const on = talks.filter((c) => (!day || dayOf(c.at) === day || dayOf(c.end) === day) && t - c.end > 60000), fit = want.length ? on.filter((c) => c.score > 0).sort((a, b) => b.score - a.score || b.at - a.at).slice(0, 4) : [];
+  const show = fit.length ? fit : day ? on.slice(-6) : []; let left = 4000;
+  const found = show.sort((a, b) => a.at - b.at).map((c) => {
+    const at = fit.length ? c.has.map((l, i) => (l.some((z) => want.some((w) => hit(z, w))) ? i : -1)).filter((i) => i >= 0) : null, said = c.lines.filter((x, i) => !at || at.some((k) => Math.abs(k - i) < 3)).slice(0, 14).map((x) => x.who + ': ' + x.text).filter((x) => (left -= x.length) > 0);
+    return said.length ? { when: sayDay(c.at, t) + ', ' + new Date(c.at).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit' }), said } : null;
+  }).filter(Boolean);
+  const notes = days().filter((d) => (day ? dayOf(d.at) === day : want.length && roots(d.what).some((z) => want.some((w) => hit(z, w))))).slice(-8).map((d) => sayDay(d.at, t) + ': ' + d.what), known = want.length ? facts().filter((x) => roots(x.fact + ' ' + (x.person || '')).some((z) => want.some((w) => hit(z, w)))).slice(-12).map((x) => x.fact) : [];
+  if (!found.length && !notes.length && !known.length) return { nothing: 'Nothing about that' + (day ? ' on that day' : '') + '. The oldest conversation that was kept is from ' + (talks.length ? sayDay(talks[0].at, t) : 'today') + '. Say honestly that you can\'t find it.' };
+  return { said: found, notes: notes.length ? notes : undefined, known: known.length ? known : undefined };
+}
+const hit = (a, b) => a === b || (a.length > 4 && b.length > 4 && (near(a, b) || a.startsWith(b) || b.startsWith(a)));
+const days = () => { const m = mem(); return m.days = m.days || []; };
 
 // Said in so many words: kept at once, whatever she makes of it herself.
 const KIN = 'wife|husband|partner|fianc[eé]e?|girlfriend|boyfriend|son|daughter|baby|mum|mom|mother|dad|father|brother|sister|nana|nan|grandma|grandmother|poppa|grandad|granddad|grandfather|aunty|auntie|aunt|uncle|cousin|nephew|niece|stepson|stepdaughter|flatmate|dog|puppy|cat|kitten|bird|rabbit|horse';
@@ -108,16 +162,19 @@ async function learn(ask) {
   const m = mem(), from = m.upTo || 0, fresh = m.talk.filter((x) => x.at > from);
   if (busy || !fresh.length) return null;
   const upTo = fresh[fresh.length - 1].at;
-  if (!fresh.some((x) => x.who === 'They said' && ABOUT.test(x.text))) { m.upTo = upTo; return null; }
+  const theirs = fresh.filter((x) => x.who === 'They said'); // (a few whole sentences are a talk as well, whatever it was about)
+  if (!theirs.some((x) => ABOUT.test(x.text)) && theirs.filter((x) => x.text.split(' ').length > 6).length < 2) { m.upTo = upTo; return null; }
   busy = true;
   try {
     const out = String(await ask('You keep the memory of a home assistant. Below is what it knows and a conversation somebody at home just had with it. Write down only what will still matter in a month and that THEY said about themselves, their family, pets, home, likes, routines, work or important dates. ' +
       'Never: commands, questions, timers, the weather, anything the assistant said by itself, guesses, passwords, PINs, card numbers, or talk that sounds like a TV or other people. Nothing that is known already. ' +
       'The words come from speech recognition, which mangles names: a name that sounds like one of the known people IS that person. When they correct a name, give the right one, with the wrong one under "also". ' +
-      'When something known has changed, give the new fact and the id of the old one under "replaces".\n\nKNOWN\n' + known() + '\n\nCONVERSATION\n' + fresh.map((x) => x.who + ': ' + x.text).join('\n') +
-      '\n\nAnswer with JSON only: {"people":[{"name":"","who":"what they are to the family, such as daughter","also":[]}],"facts":[{"fact":"one short sentence","person":"name or empty","replaces":""}]}. Empty lists when there is nothing, which is usual.'));
+      'When something known has changed, give the new fact and the id of the old one under "replaces". ' +
+      'Under "talked": one short sentence on what was talked about, when somebody may come back to it: plans, something they are working on or worried about, how somebody is, a good story, advice you gave. Empty for ordinary requests and questions.\n\nKNOWN\n' + known() + '\n\nCONVERSATION\n' + fresh.map((x) => x.who + ': ' + x.text).join('\n') +
+      '\n\nAnswer with JSON only: {"people":[{"name":"","who":"what they are to the family, such as daughter","also":[]}],"facts":[{"fact":"one short sentence","person":"name or empty","replaces":""}],"talked":""}. Empty when there is nothing, which is usual.'));
     let j = null; try { j = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1)); } catch (e) { /* not an answer */ }
     m.upTo = upTo; store.save(); if (!j) return null;
+    if (typeof j.talked === 'string' && clean(j.talked, 240).length > 8 && !SECRET.test(j.talked)) { const d = days(); d.push({ at: upTo, what: clean(j.talked, 240) }); if (d.length > MOST_DAYS) d.shift(); store.save(); }
     const got = { people: 0, facts: 0 }, list = (l) => (Array.isArray(l) ? l.filter((x) => x && typeof x === 'object').slice(0, 10) : []);
     for (const p of list(j.people)) if (typeof p.name === 'string' && person({ name: p.name, who: p.who || null, also: Array.isArray(p.also) ? p.also : null })) got.people++;
     for (const f of list(j.facts)) if (typeof f.fact === 'string' && !SECRET.test(f.fact) && fact(f.fact, f.person, f.replaces)) got.facts++;
@@ -133,7 +190,9 @@ function known() {
   if (!l.length) l.push('(nobody yet)');
   l.unshift('People in this family:'); l.push('Other things you know (household memory):');
   const h = facts(); if (!h.length) l.push('(nothing yet)');
-  for (const x of h) l.push(JSON.stringify({ id: x.id, fact: x.fact, person: x.person || undefined }));
+  for (const x of h.slice(-SHOW_FACTS)) l.push(JSON.stringify({ id: x.id, fact: x.fact, person: x.person || undefined }));
+  if (h.length > SHOW_FACTS) l.push('(and ' + (h.length - SHOW_FACTS) + ' older ones: call recall)');
+  const d = days().filter((x) => Date.now() - x.at < 45 * DAY).slice(-12); if (d.length) l.push('What you talked about with them lately:', ...d.map((x) => '- ' + sayDay(x.at) + ': ' + x.what));
   l.push(!t ? 'Who is talking: not known' : t.said ? 'Who is talking: ' + t.name + ' (they said so ' + t.said + ')' : 'Who is talking: most likely ' + t.name);
   return l.join('\n');
 }
@@ -149,14 +208,14 @@ function guesses(clients) {
   }
   return out.slice(0, 8);
 }
-function view(clients) { const m = mem(); return { people: m.people, facts: facts().slice().reverse(), guesses: guesses(clients), talk: m.talk.filter((x) => Date.now() - x.at < TALK_MS).length }; }
+function view(clients) { const m = mem(); return { people: m.people, facts: facts().slice().reverse(), guesses: guesses(clients), talk: m.talk.filter((x) => Date.now() - x.at < TALK_MS).length, since: pages().length ? sayDay(pages()[0].at) : null }; }
 function change(b) {
   if (b.drop) return drop(String(b.drop));
   if (b.not) { const m = mem(); m.not = (m.not || []).concat(low(b.not)).slice(-60); store.save(); return true; }
-  if (b.forgetTalk) { const m = mem(); m.talk = []; delete m.speaker; store.save(); return true; }
+  if (b.forgetTalk) { const m = mem(); m.talk = []; m.days = []; delete m.speaker; store.save(); book = []; unsaved = true; writeBook(); return true; }
   if (b.fact) return !!fact(b.fact, b.person, b.replaces);
   if (b.person && typeof b.person === 'object') return !!person(b.person);
   return false;
 }
 
-module.exports = { person, people, find, fact, facts, drop, speaker, talking, said, talk, learn, learnSoon, known, guesses, view, change };
+module.exports = { person, people, find, fact, facts, drop, speaker, talking, said, talk, learn, learnSoon, known, guesses, view, change, recall, writeBook };

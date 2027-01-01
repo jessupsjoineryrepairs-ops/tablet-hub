@@ -21,9 +21,9 @@
       return '<div class="set-row"><div><b>' + U.esc(p.name) + '</b><small>' + U.esc(p.me ? 'Me' : p.who || 'Who is it?') + '</small></div><button class="btn" data-k-edit="' + U.esc(p.id) + '">Change</button><button class="btn danger" data-k-drop="' + U.esc(p.id) + '">Remove</button></div>';
     }).join('');
     if (D.guesses.length && !edit) h += '<div class="sub" style="margin-top:12px">Names on your phones and tablets. Tap one to add it:</div><div class="knows-guess">' + D.guesses.map(function (g) { return '<button data-k-guess="' + U.esc(g) + '">+ ' + U.esc(g) + '</button>'; }).join('') + '</div>';
-    h += form() + '<h3>What ' + name + ' remembers</h3><div class="sub">Tell ' + name + ' anything: "Remember that…". What was said in the last day is kept too.</div>' +
+    h += form() + '<h3>What ' + name + ' remembers</h3><div class="sub">Tell ' + name + ' anything: "Remember that…". What you talk about with her is kept too' + (D.since ? ', back to ' + U.esc(D.since) : '') + ', only on this tablet. Ask her "what did I say about…".</div>' +
       (D.facts.length ? D.facts.map(function (f) { return '<div class="set-row"><div>' + U.esc(f.fact) + (f.person ? '<small>' + U.esc(f.person) + '</small>' : '') + '</div><button class="btn danger" data-k-drop="' + U.esc(f.id) + '">Forget</button></div>'; }).join('') : '<div class="muted small">Nothing yet.</div>') +
-      (D.talk ? '<div class="row"><button class="btn" data-k-talk>Forget what was said today</button></div>' : '') + '</div>';
+      (D.since ? '<div class="row"><button class="btn" data-k-talk>Forget all conversations</button></div>' : '') + '</div>';
     return h;
   }
   U.$('setBody').addEventListener('click', function (e) {
@@ -33,6 +33,7 @@
     else if ((v = b.getAttribute('data-k-guess'))) { edit = { name: v }; draw(); focus(); }
     else if (b.hasAttribute('data-k-cancel')) { edit = null; draw(); }
     else if ((v = b.getAttribute('data-k-drop'))) { b.disabled = true; if (edit && edit.id === v) edit = null; get({ drop: v }).catch(no); }
+    else if (b.hasAttribute('data-k-talk') && !b.sure) { b.sure = true; b.textContent = 'Tap again to forget them all'; b.className = 'btn danger'; }
     else if (b.hasAttribute('data-k-talk')) { b.disabled = true; get({ forgetTalk: true }).then(function () { U.toast('Forgotten.'); }).catch(no); }
     else if (b.hasAttribute('data-k-save')) {
       var who = U.$('kWho').value, name = U.$('kName').value.trim(); if (!name) return U.toast('Type a name first.', true);
