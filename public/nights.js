@@ -25,7 +25,7 @@
   function icons(c) { var f = of(c); return [f].concat(sorts(c).filter(function (k) { return k !== f; })).map(function (k) { return '<i class="k-' + k + '">' + kicon(k) + '</i>'; }).join(''); }
   function film(c) { return '/nights/' + c.film + (c.rev || c.fixed ? '?' + (c.rev || 2) : ''); } // (made again since, or made louder: not the old one that the browser still has)
   function pic(c) { return '/nights/' + c.pic + (c.shape ? '?' + c.shape : ''); } // (made again since: not the old one that the browser still has)
-  function words(c) { return c.what ? cap(c.what) : K[of(c)][1]; }
+  function words(c) { return c.what ? cap(c.what) : c.raw && !sorts(c).length ? 'Just came in' : K[of(c)][1]; }
   function col(c) { return c.truck ? 'want' : of(c); } // (the truck that is looked out for stands out)
   function days() { return night === 'kept' || night === 'truck' || /^find:/.test(night || ''); } // not one night, but from all of them
   function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; }
@@ -93,11 +93,13 @@
     return d && D.on && D.cams.some(function (c) { return c.arlo && c.on; }) ? '<div class="nv-off"><span>Arlo is disarmed, so its cameras record nothing.</span><button class="btn" data-nv-arm="' + U.esc(d.id) + '">Arm it</button></div>' : '';
   }
   document.addEventListener('click', function (e) { var b = e.target.closest('[data-nv-arm]'); if (!b) return; e.stopPropagation(); b.disabled = true; U.act(b.getAttribute('data-nv-arm'), 'mode', 'armAway').then(function () { U.toast('Arlo records now when something moves'); setTimeout(function () { if (D) got(D); }, 300); }, function () { b.disabled = false; }); }, true);
+  // Arlo hasn't given its list of recordings for some minutes: said plainly, instead of a list in which the newest are missing.
+  function silent() { return D.arlo && D.on ? '<div class="nv-off"><span>' + (D.arlo.out ? 'The hub is signed out of Arlo, so its new recordings aren\'t here.' : 'Arlo isn\'t answering since ' + clock(D.arlo.since) + '. Its new recordings come as soon as it does.') + '</span>' + (D.arlo.out ? '<button class="btn" data-camtab="set">Settings</button>' : '') + '</div>' : ''; }
   // ---- Cam Feed → Settings → Recordings ----
   function inSet() { return U.state.setTab === 'cameras' && U.state.camPart !== 'truck' && U.$('settings').className === 'sheet'; }
   function settings() {
     if (!D || Date.now() - asked > 15000) { asked = Date.now(); setTimeout(function () { load(D ? night : '').catch(function () {}); }, 0); } if (!D) return '';
-    return '<h3>Recordings</h3><label class="check-inline"><input type="checkbox" data-nv-set="on"' + (D.on ? ' checked' : '') + '> Record everything that moves, day and night</label>' + unarmed() + (!D.on ? '' :
+    return '<h3>Recordings</h3><label class="check-inline"><input type="checkbox" data-nv-set="on"' + (D.on ? ' checked' : '') + '> Record everything that moves, day and night</label>' + unarmed() + silent() + (!D.on ? '' :
       D.cams.map(function (c) { var s = !c.on ? '' : c.arlo ? 'Arlo records it, the hub keeps it' + (c.sound === undefined ? '' : c.sound ? ' · the newest one has sound' : ' · the newest one came without sound') : c.rec ? 'Recording something now' : c.state === 'watching' ? 'Watching' : c.state === 'starting' || c.state === 'off' ? 'Starting…' : c.state; return '<div class="set-row"><div><label class="check-inline" style="margin:0"><input type="checkbox" data-nv-cam="' + U.esc(c.id) + '"' + (c.on ? ' checked' : '') + '> ' + U.esc(c.name) + '</label><div class="muted small">' + U.esc(s) + '</div></div></div>'; }).join('') +
       '<div class="sub">Seven days are kept, then the oldest goes by itself. What you keep with the star stays, and so does your truck. ' + (D.used >= 1000 ? (D.used / 1000).toFixed(1) + ' GB' : D.used + ' MB') + ' used.</div>' + (D.rest || D.problem ? '<div class="sub">' + U.esc(D.rest || 'Google isn\'t answering just now.') + ' The hub sorts the recordings by itself meanwhile.</div>' : ''));
   }
@@ -142,7 +144,7 @@
       rows.push([c.id, '<button class="nv-row k-' + col(c) + '" data-clip="' + c.id + '"><span class="nv-pic">' + (c.pic ? '<img loading="lazy" src="' + pic(c) + '" alt="">' : '') + '<em>' + long(c.len) + '</em></span><span class="nv-tx"><b>' + clock(c.at) + (c.keep && !c.truck ? ' <i class="nv-star">★</i>' : '') + '</b><span class="nv-k">' + icons(c) + U.esc(words(c)) + '</span><small>' + U.esc(c.name) + '</small></span></button>']);
     });
     var off = unarmed(); if (!rows.length) rows.push(['-', nobody() || '<div class="nv-empty">' + (!D.clips.length ? (/^find:/.test(night) ? 'Nothing like that in the last seven days.' : D.waiting ? 'Getting the recordings…' : !D.on ? 'Recording is switched off.' : night === D.tonight ? 'Nothing has moved yet.' : 'Nothing recorded.') : 'None of these here.') + '</div>']);
-    if (off) rows.unshift(['arm', off]); patch(list, rows); all('.nv-row').forEach(function (r) { var c = find(r.getAttribute('data-clip')); r.classList.toggle('seen', !!(c && c.seen)); });
+    if (off) rows.unshift(['arm', off]); if (night === D.tonight && silent()) rows.unshift(['mute', silent()]); patch(list, rows); all('.nv-row').forEach(function (r) { var c = find(r.getAttribute('data-clip')); r.classList.toggle('seen', !!(c && c.seen)); });
     list.scrollTop = first ? 0 : top; if (first && window.innerWidth < 700) q('.nv-main').scrollTop = 0;
     if (first && !cur && l.length) play(l[l.length - 1], true); // (the newest: its picture is there, ready to play)
     lines(on, l); player(); fit();
