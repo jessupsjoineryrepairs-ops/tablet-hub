@@ -304,7 +304,7 @@ Swipe left on the home page (or tap **Cameras** at the bottom).
 
 ### Watch for a truck or car
 
-**The Cameras app** (swipe up → **Cameras**) has everything about the cameras in four tabs: **Live**, **Recordings**, **Truck** and **Settings**. Swiping left from the home page shows the cameras only, without tabs.
+**The Cameras app** (swipe up → **Cameras**) has everything about the cameras in four tabs: **Live**, **Recordings**, **Truck** and **Settings**. It opens at the recordings. Swiping left from the home page shows the cameras only, without tabs.
 
 **Recordings** is what every camera saw move, day and night: people, bikes (scooters, motorbikes and bicycles; whoever rides one is under people as well), cars (utes, vans and trucks too) and animals, each on a button of its own. A recording with somebody on foot and a car in it is under both. A car only counts when it is seen to drive: not one that stands there while people walk past it, nor does an insect on the lens count. What an Arlo recorded is always in the list, and one that didn't come through is fetched again later. Filed wrongly? The three dots, **Belongs under**: that stays. Rain, leaves and lights that nobody wants to see are left out and deleted after two days.
 

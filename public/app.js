@@ -2427,7 +2427,7 @@
     if (w === 'settings') openSettings();
     else if (w === 'schedules') openAutomation();
     else if (w === 'lab') HubLights.lab();
-    else if (w === 'cameras' && window.HubNights) HubNights.tab('live');
+    else if (w === 'cameras' && window.HubNights) HubNights.tab('rec');
     else { state.room = null; go(w); }
   });
   $('menuGrip').addEventListener('click', openMenu);
