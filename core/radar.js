@@ -323,7 +323,9 @@ class RainWatch extends EventEmitter {
     const out = { now, src: 'radar', bow: this.rainbow ? this.rainbow.says(now) : '', spots: await spots, frames: this.known().map((f) => ({ t: this.taken(f), id: f.t, path: f.path })), move: l.move || null, about: l.about == null ? null : l.about }, mine = out.frames[out.frames.length - 1];
     // Rainbow's own radar pictures, when it has them for here and they are newer than ours. They take a moment: the map asks again for them soon.
     if (bow) { let late = null; const b = await Promise.race([bow, new Promise((r) => { late = setTimeout(() => r('wait'), this.patience || 5000); })]); clearTimeout(late);
-      if (b === 'wait') out.soon = true; else if (b && b.length > 1 && (!mine || b[b.length - 1].t > mine.t)) { out.frames = b; out.src = 'rainbow'; out.about = null; } }
+      if (b === 'wait') out.soon = true; else if (b && b.length > 1 && (!mine || b[b.length - 1].t > mine.t)) {
+        // Ours go along as long as they aren't too old: where Rainbow leaves out light rain that ours have, the map shows it all the same (2 January 2027: a dry map, and light rain from Auckland to Tauranga on MetService's).
+        if (mine && b[b.length - 1].t - mine.t < OLD) out.own = out.frames.slice(-2); out.frames = b; out.src = 'rainbow'; out.about = null; } }
     if (failed && !out.frames.length) throw failed; return out;
   }
   // For the map: what the gauges on the ground say, at home and in the towns round it. dry: for how many minutes nothing fell, as far as is known.
