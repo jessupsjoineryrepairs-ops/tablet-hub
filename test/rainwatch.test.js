@@ -334,6 +334,23 @@ test('the cards go by Rainbow\'s fresh pictures: rain only they have is told, ra
   } finally { every = 10; st.rainCard = null; st.rainMind = {}; }
 });
 
+// "It was working, and now it said there was no rain" (2 January 2027): light rain from Auckland to Tauranga that Rainbow's pictures don't have.
+test('light rain that Rainbow leaves out still counts: the home page and the map don\'t say that it\'s dry, and where it has the rain nothing is put in', async () => {
+  every = 60; const st = require('../core/store').load(), N = R.N, side = (i) => (i + 0.5) * R.CELL - R.HALF, far = shower(60, 150, 20, 20, 22, 22);
+  const light = (e, s, m) => { const x = e - 20 * m / 60, y = s - 20 * m / 60; if (Math.hypot(x + 60, y + 50) > 95 + 12 * Math.sin(x / 9) || Math.hypot(e, s) < 14) return far(e, s, m); return Math.sin(x / 11) * Math.cos(y / 13) > 0.55 ? 0x0099cc : 0xcec087; };
+  const field = (f, m) => { const g = new Uint8Array(N * N); for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) g[r * N + c] = R.dbz(f(side(c), side(r), m)); return g; };
+  const go = async (old, fresh, outlook) => { n++; rain = old; st.rainCard = null; const w = watch(() => HOME); let now = 0; if (outlook != null) w.outlook = () => outlook; w.rainbow = { look: async () => ({ at: T0 + now * 60000, mins: null, dry: true }), now: () => ({ at: T0 + now * 60000, mins: null, dry: true }), trust: () => true, says: () => 'no rain here for hours', note() {}, near: async () => [40, 20, 0].map((b) => { const m = Math.floor((now - 5) / 10) * 10 - b; return { t: T0 + m * 60000, g: field(fresh, m) }; }) };
+    for (now = -60; now <= 30; now += 30) { frames = back(4 + Math.floor((now - 4) / 10) * 10); await w.check(T0 + now * 60000); } return { last: w.last, tile: w.next(T0 + (now - 30) * 60000).text, map: w.bowSays(T0 + (now - 30) * 60000, w.last), w }; };
+  try {
+    const a = await go(light, far); assert.equal(a.last.by, 'rainbow'); assert.equal(a.last.blind, true); assert.ok(a.last.near > 0.3, String(a.last.near)); assert.match(a.tile, /^(Light rain about|Might drizzle|Spitting)/); assert.equal(a.map, '');
+    const b = await go(light, light); assert.equal(b.last.blind, false, 'it has it itself'); assert.doesNotMatch(b.tile, /^Dry/);
+    const c = await go(far, far); assert.equal(c.last.blind, false); assert.equal(c.tile, 'Dry for 3 h+'); assert.equal(c.map, 'no rain here for hours'); assert.equal((await go(far, far, 0.5)).tile, '', 'but half of the forecasts have rain in those hours'); assert.equal((await go(far, far, 0.1)).tile, 'Dry for 3 h+');
+  } finally { every = 10; st.rainCard = null; st.rainMind = {}; }
+  // Hard rain that isn't on Rainbow's has gone: never more than light rain is put in. And without knowing which way it goes, only where it's all round.
+  const z = { t: T0, g: new Uint8Array(N * N) }, old = { t: T0 - 30 * 60000, g: new Uint8Array(N * N).fill(45) }, u = R.under(z, old, { x: 10, y: 0 }); assert.equal(Math.max(...u), 20); assert.ok(z.g.every((x) => !x)); old.g.fill(0); assert.equal(R.under(z, old, null), null);
+  for (let r = 60; r < 120; r++) for (let c = 60; c < 70; c++) old.g[r * N + c] = 8; assert.equal(R.under(z, old, null), null); const p = R.under(z, old, { x: 40, y: 0 }); assert.equal(p[90 * N + 75], 8, 'half an hour on'); assert.equal(p[90 * N + 62], 0);
+});
+
 test('a swiped rain card stays away, and the next thing the hub says about the rain comes up again', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '../public/app.js'), 'utf8'), a = src.indexOf('  function rainSwiped()'), box = {}, clock = { t: 1e12 }; assert.ok(a > 0);
   const f = new Function('localStorage', 'Date', src.slice(a, src.indexOf('  function rainCard(', a)) + 'return { gone: rainGone, hidden: rainHidden };')({ getItem: (k) => box[k] || null, setItem: (k, v) => { box[k] = String(v); } }, { now: () => clock.t });

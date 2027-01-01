@@ -215,6 +215,20 @@ function ground(g, move, born, now, places) {
   }
   if (!n || said < 0.2) return null; return { much: Math.max(0.1, Math.min(1, (fell + TIP) / (said + TIP))), said: Math.round(said * 100) / 100, fell: Math.round(fell * 100) / 100, n };
 }
+// "It was working, and now it said there was no rain" (2 January 2027): Rainbow's pictures leave light rain out. They were dry with light rain from Auckland to Tauranga, so the weather on the home
+// page said dry as well. So the light rain of the hourly radar is laid under them, moved on to the time of theirs, where they have next to none of it. (The live map does the same: beneath in
+// public/rainmap.js.) Never more than light: harder rain they do have, and when it isn't on theirs it has gone.
+// z, old: { t, g }; move: km an hour. -> the squares with that in it, or null when there is nothing to put in
+const WIN = 18, MOSTLY = 0.25;
+function under(z, old, move) {
+  const h = (z.t - old.t) / 3600000, still = !move && Math.abs(h) > 0.4, dx = move ? Math.round(move.x * h / CELL) : 0, dy = move ? Math.round(move.y * h / CELL) : 0, m = new Uint8Array(N * N), w = N + 1, A = new Int32Array(w * w), B = new Int32Array(w * w);
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const y = r - dy, x = c - dx, k = r * N + c, i = (r + 1) * w + c + 1; if (y >= 0 && x >= 0 && y < N && x < N) m[k] = old.g[y * N + x]; A[i] = A[i - 1] + A[i - w] - A[i - w - 1] + (m[k] >= SPIT ? 1 : 0); B[i] = B[i - 1] + B[i - w] - B[i - w - 1] + (z.g[k] >= SPIT ? 1 : 0); }
+  let g = null, n = 0; for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+    const k = r * N + c; if (m[k] < SPIT || z.g[k]) continue; const t = Math.max(0, r - WIN), b = Math.min(N, r + WIN + 1), l = Math.max(0, c - WIN), e = Math.min(N, c + WIN + 1), sum = (S) => S[b * w + e] - S[t * w + e] - S[b * w + l] + S[t * w + l], had = sum(A);
+    if (had < (b - t) * (e - l) * (still ? 0.7 : 0.04) || sum(B) >= had * MOSTLY) continue; if (!g) g = Uint8Array.from(z.g); g[k] = Math.min(RAIN, m[k]); n++;
+  }
+  return n >= 60 ? g : null;
+}
 const howHard = (rate) => (rate >= 50 ? 4 : rate >= 10 ? 3 : rate >= 2.5 ? 2 : 1); // mm an hour
 const NAMES = { 2: 'Moderate rain', 3: 'Heavy rain', 4: 'Intense rain' };
 function words(c) { // short: the card has one line
@@ -320,7 +334,7 @@ class RainWatch extends EventEmitter {
   // For the live rain map (public/rainmap.js): the real pictures of the last hours, and how much rain there is about.
   async map(now) {
     now = now || Date.now(); const bow = this.rainbow && this.rainbow.map ? this.rainbow.map(this.place(), now) : null, spots = this.spots(now); let failed = null; try { await this.pull(now); } catch (e) { failed = e; } const l = this.last && now - this.last.at < 20 * 60000 ? this.last : {};
-    const out = { now, src: 'radar', bow: this.rainbow ? this.rainbow.says(now) : '', spots: await spots, frames: this.known().map((f) => ({ t: this.taken(f), id: f.t, path: f.path })), move: l.move || null, about: l.about == null ? null : l.about }, mine = out.frames[out.frames.length - 1];
+    const out = { now, src: 'radar', bow: this.rainbow ? this.bowSays(now, l) : '', spots: await spots, frames: this.known().map((f) => ({ t: this.taken(f), id: f.t, path: f.path })), move: l.move || null, about: l.about == null ? null : l.about }, mine = out.frames[out.frames.length - 1];
     // Rainbow's own radar pictures, when it has them for here and they are newer than ours. They take a moment: the map asks again for them soon.
     if (bow) { let late = null; const b = await Promise.race([bow, new Promise((r) => { late = setTimeout(() => r('wait'), this.patience || 5000); })]); clearTimeout(late);
       if (b === 'wait') out.soon = true; else if (b && b.length > 1 && (!mine || b[b.length - 1].t > mine.t)) {
@@ -328,6 +342,8 @@ class RainWatch extends EventEmitter {
         if (mine && b[b.length - 1].t - mine.t < OLD) out.own = out.frames.slice(-2); out.frames = b; out.src = 'rainbow'; out.about = null; } }
     if (failed && !out.frames.length) throw failed; return out;
   }
+  // Rainbow's line on the map. Not that it's dry for hours while there is rain about that it doesn't have.
+  bowSays(now, l) { const t = this.rainbow.says(now); return /^(no rain|dry)/.test(t) && (l.blind || l.near >= 0.05 || l.wet || l.due || l.coming || this.gauge() > 0) ? '' : t; }
   // For the map: what the gauges on the ground say, at home and in the towns round it. dry: for how many minutes nothing fell, as far as is known.
   // -> [{ name, lat, lon, rate, dry, home }]
   async spots(now) {
@@ -362,12 +378,16 @@ class RainWatch extends EventEmitter {
     const home = this.place(); if (!API || !home || home.lat == null || !this.on_()) return null; now = now || Date.now();
     const bow = this.rainbow ? await this.rainbow.look(home, now) : null; // Rainbow.ai's look at it (core/rainbow.js): null without a key
     // Its radar pictures, new every ten minutes: only asked for when there's rain about by any of the others.
-    let shots = null, was0 = null;
+    let shots = null, was0 = null, blind = false; // blind: there is light rain about that Rainbow doesn't have
     if (!this.silent && this.rainbow && this.rainbow.near) {
       const o = this.shadow(); o.said = null; try { await o.check(now); } catch (e) { o.last = null; } was0 = o.last && now - o.last.at < 12 * 60000 ? o.last : null;
       shots = await this.rainbow.near(home, now, !was0 || was0.about >= 0.3 || was0.wet || was0.due || !!(bow && bow.mins != null) || this.gauge() > 0);
       const z = shots && shots[shots.length - 1]; if (!z || shots.length < 2 || now - z.t > 32 * 60000 || (was0 && was0.picture >= z.t)) shots = null;
-      else if (was0 && was0.about >= 2 && now - was0.picture < 80 * 60000 && !z.g.some((x) => x >= 15)) shots = null; // nothing at all where the other has a lot of rain: something is wrong with it
+      else if (was0 && was0.about >= 2 && now - was0.picture < 80 * 60000 && !z.g.some((x) => x >= 15)) { shots = null; blind = true; } // nothing at all where the other has a lot of rain: something is wrong with it
+      else if (was0 && now - was0.picture < OLD) {
+        const f = this.known().slice(-1)[0], old = f && await this.grid(f, home), key = f && shots.map((s) => s.t).join() + f.path + JSON.stringify(was0.move || 0); if (f && (!this.mix || this.mix.key !== key)) this.mix = { key, l: shots.map((s) => ({ t: s.t, g: under(s, old, was0.move) || s.g })) };
+        if (f) { blind = this.mix.l.some((s, i) => s.g !== shots[i].g); if (blind) shots = this.mix.l; }
+      }
     }
     this.byBow = !!shots; let list = [], top, born;
     if (shots) { list = shots; top = { path: 'rainbow ' + shots[shots.length - 1].t }; born = shots[shots.length - 1].t; }
@@ -432,8 +452,10 @@ class RainWatch extends EventEmitter {
     const thin = !(wet > 0) && (l.due || (l.maybe && !l.coming)) && (l.mm || 0) < 0.5; if (!thin) mem.thinAt = 0; else if (!mem.thinAt) mem.thinAt = now;
     const wait = thin && l.asked > 1 && !l.ground && !l.down && now - mem.thinAt < 18 * 60000;
     if (!l.maybe && !l.coming && !l.aloft && !(l.ground && l.ground.much < 0.5) && (!l.move || l.upwind || l.speed < 6)) l.maybe = unsettled(list[list.length - 1].g, (now - born) / 60000, now - (mem.wet || 0) < 3 * 3600000, this.damp());
-    if (bow && bow.dry && l.maybe && !l.coming) l.maybe = null; // a trace that only one of the two sees isn't worth a card. (A real warning it never takes back.)
-    this.last = Object.assign({ at: now, picture: born, by: shots ? 'rainbow' : 'radar' }, l);
+    if (bow && bow.dry && !blind && l.maybe && !l.coming) l.maybe = null; // a trace that only one of the two sees isn't worth a card. (A real warning it never takes back.)
+    // How much rain there is within 45 km just now, for the weather on the home page: it doesn't say dry with that round the house.
+    if (now - born < OLD) { const h = l.move ? (now - born) / 3600000 : 0, g = list[list.length - 1].g, x = l.move ? -l.move.x * h : 0, y = l.move ? -l.move.y * h : 0; if (Math.hypot(x, y) < HALF - 50) Object.assign(l, { near: round(g, x, y, 45, SPIT).share, nearer: round(g, x, y, 45, RAIN).share }); }
+    this.last = Object.assign({ at: now, picture: born, by: shots ? 'rainbow' : 'radar', blind }, l);
     // Once for each spell of rain, whichever way it comes from, some half an hour before: "all I need is like a 20-minute to half an hour warning before
     // rain is going to come to my address" (29 December 2026). It looks every five minutes, so it's told with about 30 to go. From an old picture
     // it's less sure, and a little sooner: the rain of that day came a quarter of an hour before the picture of noon had it.
@@ -472,10 +494,11 @@ class RainWatch extends EventEmitter {
       const m = Math.round(((up.at || now) - now) / 60000); return out((up.title || '').replace(/ is coming$/, '') + (m < 4 ? ' any minute' : m >= 55 ? ' in an hour' : ' in ' + Math.max(5, Math.round(m / 5) * 5) + ' min'));
     }
     if (g > 0) return out(g === true || g >= 1.2 ? 'Raining now' : 'Spitting now');
-    const b = this.rainbow && this.rainbow.now ? this.rainbow.now(now) : null; if (!b) return out(''); const m = b.mins, l = this.last || {};
-    if (m == null) return out(b.dry && !l.maybe && !l.coming && !l.due ? 'Dry for 3 h+' : ''); if (m <= 45) return out('Might rain soon'); return out(m < 75 ? 'Rain in an hour?' : 'Rain in ' + Math.round(m / 60) + ' hours?');
+    const b = this.rainbow && this.rainbow.now ? this.rainbow.now(now) : null, l = this.last && now - this.last.at < 20 * 60000 ? this.last : {}, about = !l.aloft && !l.fine && (l.nearer >= 0.06 ? 'Rain about' : l.near >= 0.12 ? 'Light rain about' : ''); if (!b) return out(about || ''); const m = b.mins;
+    // Dry for hours only when nobody has any rain: not the radar round here, and not the forecasts for those hours either.
+    if (m == null) return out(about || (b.dry && !l.blind && !l.maybe && !l.coming && !l.due && !(this.outlook && this.outlook(now) >= 0.34) ? 'Dry for 3 h+' : '')); if (m <= 45) return out('Might rain soon'); return out(m < 75 ? 'Rain in an hour?' : 'Rain in ' + Math.round(m / 60) + ' hours?');
   }
   start() { const go = () => this.check().then(() => { this.error = null; }, (e) => { this.error = e.message; }).then(() => this.warm()); clearInterval(this.timer); setTimeout(go, 40000).unref(); this.timer = setInterval(go, 5 * 60000); this.timer.unref(); }
 }
 
-module.exports = { RainWatch, png, dbz, motion, look, words, onTheWay, settle, ground, caught, tiles, grid, townNear, N, CELL, HALF, TILE, ZOOM };
+module.exports = { RainWatch, png, dbz, motion, look, under, words, onTheWay, settle, ground, caught, tiles, grid, townNear, N, CELL, HALF, TILE, ZOOM };

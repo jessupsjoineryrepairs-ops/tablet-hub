@@ -354,6 +354,7 @@ const rainWatch = new (require('./core/radar').RainWatch)(() => { const d = weat
   () => weather.rainNow(),
   new (require('./core/gauges').Gauges)(() => { const w = store.load().weather || {}; return w.stationId && w.apiKey ? w.apiKey : ''; }), () => weather.rainStopped(), () => { const d = (weather.view() || {}).data; return d && d.humidity != null ? Number(d.humidity) : null; }, () => weather.rainCaught());
 const rainbow = rainWatch.rainbow = new (require('./core/rainbow').Rainbow)(() => weather.rainCaught());
+rainWatch.outlook = (now) => weather.wetSoon(now); // what the forecasts have for the next hours
 rainWatch.on('coming', (c) => broadcast('rainComing', c));
 rainWatch.on('card', (c) => broadcast('rainCard', c));
 rainWatch.on('next', (n) => broadcast('rainNext', n)); // a few words for the weather tile
