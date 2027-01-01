@@ -99,3 +99,21 @@ test('a screen that falls behind skips to now, at a full picture; one that says 
     assert.strictEqual(quiet.got.length, 80 + 1 + 40 + 5 - 1 - 0, 'an older page doesn\'t say, and gets all'); a.emit('message', Buffer.from('nonsense')); a.emit('message', Buffer.from('null'));
   } finally { Date.now = real; }
 });
+
+// "Front lawn camera very glitchy" (1 January 2027): the hub's own watching took the camera's big picture all day long, next to the small one on the screen.
+test('a camera on the Wi-Fi gives one stream at a time: the small one while it is on a screen or can\'t keep up, and nothing is missed in between', { timeout: 30000 }, async () => {
+  const { Live } = require('../core/live'), { Watch } = require('../core/lookout'), EventEmitter = require('events'), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  fs.writeFileSync(path.join(dir, 'a'), Buffer.concat([init, pic(0x65, 2), pic(0x41, 3)])); fs.writeFileSync(path.join(dir, 'p'), pic(0x65, 4));
+  fs.writeFileSync(sh, '#!/bin/sh\nfor a; do last="$a"; done\ncase "$*" in *rawvideo*) while [ "$(head -c 36 | wc -c)" -eq 36 ]; do head -c 14400 /dev/zero || exit; done;; *" -i "*) ;; *) exit 0;; esac\ncat ' + dir + '/a\ncase "$last" in *m3u8) printf "#EXTM3U\\n" >> "$last";; esac\ni=0; while [ $i -lt 300 ]; do cat ' + dir + '/p || exit; sleep 0.1; i=$((i+1)); done\n', { mode: 0o755 });
+  process.env.HUB_FFMPEG = sh; const asked = [], dev = { id: 'c', name: 'Lawn', adapter: 'x', caps: ['live'], info: {} }, l = new Live({ get: () => dev, adapters: { x: { liveSource: async (d, q) => { asked.push(q); return { url: 'rtsp://10.0.0.1/' + q }; } } } });
+  const open = () => [...l.direct.feeds.keys(), ...l.streams.keys()].join(' '), until = async (f, why) => { for (let i = 0; i < 160 && !f(); i++) await wait(50); assert.ok(f(), why + ': ' + open()); };
+  const screen = Object.assign(new EventEmitter(), { writeHead() {}, n: 0, write() { this.n++; }, end() {} }), w = new Watch({ live: l, looks: () => false, note() {} }, 'c'); let out = 0;
+  const pulse = setInterval(() => { if (w.at && Date.now() - w.at > 2500) out++; }, 100);
+  try {
+    await until(() => w.state === 'watching', 'it is watched'); assert.strictEqual(open(), 'c/main'); assert.ok(l.watched('c') === false);
+    await l.serveDirect('c', 'sub', {}, screen); await until(() => open() === 'c/sub' && w.run.q === 'sub', 'on a screen: only the small one'); await until(() => screen.n > 8, 'the screen has its pictures'); assert.ok(l.watched('c'));
+    screen.emit('close'); l._watched(); await wait(100); process.env.HUB_LIVE_DONE_MS = '300'; l.done('c', 'sub'); await until(() => !l.watched('c'), 'let go of at once'); delete process.env.HUB_LIVE_DONE_MS; assert.strictEqual(open(), 'c/sub', 'not before its own runs'); await until(() => w.run.q === 'main', 'nobody looks: the big one again'); l._reap(); await until(() => open() === 'c/main', 'and only that');
+    w.rough = Array(5).fill(Date.now()); w.run.came = Date.now() - 2000; await until(() => w.easy > Date.now(), 'it comes in bursts'); await until(() => open() === 'c/low' && w.run.q === 'low', 'then the small one'); assert.deepStrictEqual(asked, ['main', 'sub', 'main', 'low']); assert.strictEqual(out, 0, 'watched without a gap');
+    const f = w.still(); assert.ok(fs.readFileSync(f).subarray(0, init.length).equals(init)); fs.unlinkSync(f);
+  } finally { clearInterval(pulse); w.stop(); l.close(); }
+});

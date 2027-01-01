@@ -1,0 +1,41 @@
+'use strict';
+// The hub's own eye for people, cars and animals. It sits in a process of its own (core/eye.js starts it), behind everything else in the queue for the processor, so the hub and its screen never wait for it.
+// Pictures come in as plain numbers, are looked at here on the tablet, and are forgotten.
+const fs = require('fs'), path = require('path');
+const half = (h) => { const s = h & 0x8000 ? -1 : 1, x = (h >> 10) & 31, f = h & 1023; return x === 0 ? s * f * Math.pow(2, -24) : x === 31 ? s * 65504 : s * (1 + f / 1024) * Math.pow(2, x - 15); };
+// What it is asked about, out of the ninety sorts of things it knows.
+const SORTS = [[0, 'person', 0.42], [1, 'bike', 0.45], [2, 'car', 0.4], [3, 'bike', 0.45], [5, 'truck', 0.45], [7, 'truck', 0.45], [16, 'cat', 0.45], [17, 'dog', 0.45], [18, 'horse', 0.5], [19, 'sheep', 0.5]];
+let n = null;
+
+function load(dir) {
+  const read = (f) => fs.readFileSync(path.join(dir || __dirname, f)), fast = read('eye-fast.wasm'), e = new WebAssembly.Instance(new WebAssembly.Module(WebAssembly.validate(fast) ? fast : read('eye.wasm')), {}).exports;
+  const b = read('net.bin'), long = b.readUInt32LE(0), h = JSON.parse(b.toString('utf8', 4, 4 + long)), at = 4 + long; if (b.length !== at + 64 * h.steps + 2 * h.learned) throw new Error('net.bin is not whole');
+  const T = e.place(64 * h.steps + 4 * h.need + 16 + 4 * h.tmp + 64), M = T + 64 * h.steps; if (!T) throw new Error('not enough memory'); const B = new Uint8Array(e.memory.buffer), F = new Float32Array(e.memory.buffer); // (everything has its place now: the memory doesn't grow any more)
+  B.set(b.subarray(at, at + 64 * h.steps), T); for (let i = 0, o = at + 64 * h.steps; i < h.learned; i++) F[M / 4 + i] = half(b.readUInt16LE(o + 2 * i));
+  const P = []; for (let s = 8; s <= 128; s *= 2) { const w = Math.ceil(h.size / s); for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) for (let o = 0; o < 3; o++) for (const a of [1, Math.SQRT2, Math.SQRT1_2]) { const z = 4 * s * Math.pow(2, o / 3); P.push((y + 0.5) * s, (x + 0.5) * s, z / a, z * a); } } // (the places it answers for: how far down, how far along, how high and wide)
+  n = { e, F, h, T, M, tmp: M + 4 * h.need + 16, P, many: P.length / 4 };
+}
+const over = (a, b) => { const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y); return w <= 0 || h <= 0 ? 0 : w * h / (a.w * a.h + b.w * b.h - w * h); };
+// px: red, green, blue of a picture, w x h; sq: the square to look at, in its dots: { x, y, side } (it may reach over the edge). least: how sure it has to be (else as in SORTS). Gives back [{ is, sure, x, y, w, h }], in shares of the whole picture.
+function look(px, w, h, sq, least) {
+  if (!n) load(); const { F, M, P, h: H } = n, S = H.size, k = sq.side / S, many = Math.max(1, Math.min(4, Math.round(k))); let o = M / 4 + H.look;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++, o += 3) { // (several dots go into one where it gets smaller)
+    let r = 0, g = 0, b = 0, c = 0; for (let j = 0; j < many; j++) { const Y = Math.floor(sq.y + (y + (j + 0.5) / many) * k); if (Y < 0 || Y >= h) continue; for (let i = 0; i < many; i++) { const X = Math.floor(sq.x + (x + (i + 0.5) / many) * k); if (X < 0 || X >= w) continue; const d = (Y * w + X) * 3; r += px[d]; g += px[d + 1]; b += px[d + 2]; c++; } }
+    if (c) { F[o] = (r / c - 127) / 128; F[o + 1] = (g / c - 127) / 128; F[o + 2] = (b / c - 127) / 128; } else F[o] = F[o + 1] = F[o + 2] = 0;
+  }
+  n.e.see(M, n.T, H.steps, n.tmp); const s = M / 4 + H.out[0], q = M / 4 + H.out[1], l = [];
+  for (const [id, is, usual] of SORTS) { const lim = least || usual, low = Math.log(lim / (1 - lim)); for (let i = 0; i < n.many; i++) { const v = F[s + i * 90 + id]; if (v <= low) continue;
+    const a = q + i * 4, ph = P[i * 4 + 2], pw = P[i * 4 + 3], hh = Math.exp(F[a + 2]) * ph, ww = Math.exp(F[a + 3]) * pw; l.push({ is, sure: 1 / (1 + Math.exp(-v)), x: (sq.x + (F[a + 1] * pw + P[i * 4 + 1] - ww / 2) * k) / w, y: (sq.y + (F[a] * ph + P[i * 4] - hh / 2) * k) / h, w: ww * k / w, h: hh * k / h }); } }
+  return best(l);
+}
+// One thing is found at many places: the surest of them stays. (A ute is a car and a truck at once: the surer one.)
+function best(l) { const out = [], sort = (x) => (x.is === 'truck' ? 'car' : x.is === 'cat' ? 'dog' : x.is); for (const a of l.sort((p, q) => q.sure - p.sure)) if (!out.some((b) => sort(a) === sort(b) && (over(a, b) > 0.45 || inside(a, b) > 0.8))) out.push(a); return out; }
+const inside = (a, b) => { const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y); return w <= 0 || h <= 0 ? 0 : w * h / Math.min(a.w * a.h, b.w * b.h); };
+module.exports = { load, look, best, over };
+
+if (require.main === module) {
+  try { require('os').setPriority(0, 10); } catch (e) { /* not allowed here: fine */ }
+  const scene = require('./scene'), see = async (p, squares, least) => { const l = []; for (const q of squares) { l.push(...look(p.px, p.w, p.h, q, least)); await new Promise((ok) => setImmediate(ok)); } return best(l); }; // (one square at a time: something that goes past right now gets in between)
+  process.on('message', async (m) => { try { process.send({ id: m.id, got: await scene[m.what === 'vehicles' ? 'vehicles' : 'recording'](see, m.a) }); } catch (e) { process.send({ id: m.id, error: e.message }); } });
+  process.on('disconnect', () => process.exit(0)); try { load(); process.send({ ready: true }); } catch (e) { process.send({ error: e.message }); process.exit(1); }
+}

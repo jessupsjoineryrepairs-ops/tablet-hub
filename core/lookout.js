@@ -5,12 +5,12 @@
 //   Something that moves through the picture and is big enough for a car is cut out of the sharp picture and compared with the photo by Google (the same key as Nova).
 //   An Arlo is asleep until something moves near it: what it recorded is gone through as soon as Arlo has it.
 // Pictures of other cars are not kept. The photo, and pictures and film of the one looked for, are in data/lookout, on the tablet only.
-const EventEmitter = require('events'), { spawn } = require('child_process'), fs = require('fs'), path = require('path');
-const direct = require('./direct'), net = require('./net');
+const EventEmitter = require('events'), { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
+const direct = require('./direct'), net = require('./net'), { evenly } = require('./evenly');
 
 const RESTLESS = 6; // how often a spot may begin to move again in some minutes before it counts as leaves in the wind (in one recording: 4)
-const W = 160, H = 90, FPS = 5, CW = W / 2, CH = H / 2; // the small grey picture that movement is looked for in, and its blocks of two by two
-const RING_MS = 14000, MOST_A_DAY = 800, KEEP = 40, KEEP_MS = 30 * 86400000, SAME_MS = 20000;
+const { shifted, W, H } = require('./shifted'), FPS = 5, CW = W / 2, CH = H / 2; // the small grey picture that movement is looked for in, and its blocks of two by two
+const RING_MS = 14000, MOST_A_DAY = 300, KEEP = 40, KEEP_MS = 30 * 86400000, SAME_MS = 20000;
 const INSIDE = /bed|lounge|living|kitchen|nursery|hall|stair|inside|indoor|office|playroom|bath/i; // (by its name or room: what such a camera sees is never sent to Google unless somebody chooses it here)
 const ROAD = /\bdoor|front|lawn|garage|drive|street|road|gate/i; // (the ones a car can go past: "I only need to look for the truck on the doorbell, front lawn and garage")
 // What kind of body, out of a few words about it.
@@ -24,6 +24,8 @@ const wait = (ms) => new Promise((ok) => { const t = setTimeout(ok, ms); if (t.u
 // "As soon as it sees that truck, it notifies me": the first time with early, while it is still in the picture and has been seen whole; k is the same for both.
 class Motion {
   constructor(bg) { this.bg = bg ? Float32Array.from(bg) : null; this.dev = new Float32Array(W * H).fill(2); this.tracks = []; this.calm = 0; this.level = 0; this.most = []; }
+  // The same view in another stream of the same camera: what was learnt about it goes on.
+  like(o) { if (!o || !o.bg) return; this.bg = Float32Array.from(o.bg); this.dev = Float32Array.from(o.dev); if (o.rest) this.rest = Float32Array.from(o.rest); this.grain = o.grain; this.level = o.level; }
   feed(f, t) { if (!this.fixed) { this.film = this.film || []; this.film.push({ t, f: Uint8Array.from(f) }); if (this.film.length > 70) this.film.shift(); } const turns = this.fixed ? [] : this._turn(f, t); return turns.concat(this._feed(f, t)); }
   // "I've got it on motion track, so when it tracks a car, it'll track it." While the camera turns everything moves, and the car it follows stands still in the middle. So then whole pictures
   // are looked at ({ turn: true }): the first after a second, and the rest when it stands still again or after four seconds; then once more, for as long as it goes on turning.
@@ -115,17 +117,6 @@ function sways(p) {
   if (p.length < 7) return false; let way = 0, lo = 99, hi = 0; for (let i = 0; i < p.length; i++) { if (i) way += Math.abs(p[i].cx - p[i - 1].cx); lo = Math.min(lo, p[i].cx); hi = Math.max(hi, p[i].cx); }
   const n = Math.ceil(p.length / 3), mid = (l) => l.map((b) => b.a).sort((a, b) => a - b)[l.length >> 1], grows = mid(p.slice(-n)) / mid(p.slice(0, n)); return hi - lo < 24 && hi - lo < way * 0.3 && grows < 1.8 && grows > 0.55;
 }
-// How far the whole picture went between two of the small grey ones, when the camera itself turned: { x, y } as shares of the picture, or null when they have too little in common.
-function shifted(a, b) {
-  const w = CW, h = CH, small = (f) => { const o = new Int16Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * 2 * W + x * 2; o[y * w + x] = (f[i] + f[i + 1] + f[i + W] + f[i + W + 1]) >> 2; } return o; }, p = small(a), q = small(b); let best = null, sp = 0; for (let i = 0; i < p.length; i++) sp += p[i]; const lim = Math.max(6, sp / p.length * 0.07);
-  for (let dy = -14; dy <= 14; dy++) for (let dx = -44; dx <= 44; dx++) {
-    let n = 0, ok = 0, mid = 0; const x0 = Math.max(0, -dx), x1 = Math.min(w, w - dx), y0 = Math.max(0, -dy), y1 = Math.min(h, h - dy); for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) { n++; mid += q[(y + dy) * w + x + dx] - p[y * w + x]; }
-    mid = Math.max(-25, Math.min(25, Math.round(mid / n))); n = 0; // (it may have become a little lighter or darker)
-    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x += 2) { n++; if (Math.abs(q[(y + dy) * w + x + dx] - p[y * w + x] - mid) < lim) ok++; }
-    const s = ok / n - (Math.abs(dx) + Math.abs(dy)) * 0.0004; if (!best || s > best.s) best = { s, x: dx / w, y: dy / h };
-  }
-  return best.s > 0.5 ? { x: best.x, y: best.y } : null;
-}
 // Something far away and small only counts as a car when it goes one way, evenly: a moth round the lamp doesn't.
 function straight(p) {
   let way = 0; for (let i = 1; i < p.length; i++) way += Math.hypot(p[i].cx - p[i - 1].cx, p[i].cy - p[i - 1].cy); const a = p[0], z = p[p.length - 1], far = Math.abs(z.cx - a.cx); return p.length > 3 && far > way * 0.85 && Math.abs(z.cy - a.cy) < far * 0.5;
@@ -185,16 +176,38 @@ function sets(moov) {
 }
 
 // ---- A camera that is watched all the time ----
+// "Front lawn camera very glitchy" (1 January 2027). A camera on the Wi-Fi gives two streams at once at most, and its big one is six times as heavy as its small one, most of all while it turns. Watched all day
+// in the big one, with a screen that shows the small one next to it, it had too much to send. So there is one stream from it at a time. Nobody looks: the big one. It's on a screen: the small one that
+// comes for that anyway ('sub'). Its Wi-Fi can't keep up with the big one: the small one for an hour or more ('low'). The new one runs before the old one is let go of, so nothing is missed.
+let stuck = 0, due = Date.now() + 300; setInterval(() => { const n = Date.now(); if (n - due > 600) stuck = n; due = n + 300; }, 300).unref(); // (the hub itself was held up: that's not the camera)
+const EASY_MS = 3600000, ROUGH_MS = 300000;
 class Watch {
-  constructor(look, id) { this.look = look; this.id = id; this.stopped = false; this.tries = 0; this.at = 0; this.passes = 0; this._go(); }
+  constructor(look, id) { this.look = look; this.id = id; this.stopped = false; this.tries = 0; this.at = 0; this.passes = 0; this.rough = []; this.ease = EASY_MS; this._go(); }
   get state() { return Date.now() - this.at < 10000 ? 'watching' : this.error || 'starting'; }
-  async _go() {
-    if (this.stopped) return; const q = this.tries % 4 === 3 ? 'sub' : 'main', me = this.run = { ring: [], init: [], motion: new Motion(), got: 0, times: [] }, self = this, ev = new EventEmitter();
-    me.sink = Object.assign(ev, { destroyed: false, writeHead() {}, write(b) { try { self._piece(me, b); } catch (e) { self.error = e.message; this.destroy(); } }, end() { this.destroy(); }, destroy() { if (this.destroyed) return; this.destroyed = true; ev.emit('close'); } });
+  _want() { const l = this.look.live; return l.watched && l.watched(this.id) ? 'sub' : Date.now() < (this.easy || 0) ? 'low' : 'main'; }
+  async _go(other) {
+    if (this.stopped) return; const q = other || (this.tries % 4 === 3 ? 'low' : this._want()), old = other && this.run, me = { q, ring: [], init: [], motion: new Motion(), got: 0, times: [] }, self = this, ev = new EventEmitter(); if (old) { this.next = me; me.motion.like(old.motion); } else this.run = me;
+    me.sink = Object.assign(ev, { along: true, destroyed: false, writeHead() {}, write(b) { try { self._piece(me, b); } catch (e) { self.error = e.message; this.destroy(); } }, end() { this.destroy(); }, destroy() { if (this.destroyed) return; this.destroyed = true; ev.emit('close'); } });
     Object.defineProperty(me.sink, 'writableLength', { get: () => (me.dec ? me.dec.stdin.writableLength : 0) });
-    ev.on('close', () => { if (me.clip) me.clip.stop(); if (me.dec) { try { me.dec.stdin.end(); me.dec.kill('SIGKILL'); } catch (e) { /* gone */ } } if (this.run !== me || this.stopped) return; this.tries = Date.now() - (me.since || Date.now()) > 60000 ? 0 : this.tries + 1; this.timer = setTimeout(() => this._go(), Math.min(20000, 1500 * Math.pow(1.7, this.tries))); if (this.timer.unref) this.timer.unref(); });
-    try { await this.look.live.serveDirect(this.id, q, null, me.sink); me.since = Date.now(); } catch (e) { this.error = e.message; me.sink.destroy(); }
-    clearInterval(this.pulse); this.pulse = setInterval(() => { if (me.since && Date.now() - Math.max(me.since, this.at) > 20000) { this.error = 'The camera stopped sending video'; me.sink.destroy(); } }, 5000); if (this.pulse.unref) this.pulse.unref(); // (a stream that hangs is let go of and asked for again)
+    ev.on('close', () => { if (me.clip) me.clip.stop(); if (me.dec) { try { me.dec.stdin.end(); me.dec.kill('SIGKILL'); } catch (e) { /* gone */ } } if (this.next === me) { this.next = null; this.later = Date.now() + 20000; } if (this.run !== me || this.stopped) return; this.tries = Date.now() - (me.since || Date.now()) > 60000 ? 0 : this.tries + 1; this.timer = setTimeout(() => this._go(), Math.min(20000, 1500 * Math.pow(1.7, this.tries))); if (this.timer.unref) this.timer.unref(); });
+    if (!this.pulse) { this.pulse = setInterval(() => this._beat(), 1000); if (this.pulse.unref) this.pulse.unref(); }
+    try { await this.look.live.serveDirect(this.id, q, null, me.sink); me.since = Date.now(); } catch (e) { if (this.run === me) this.error = e.message; me.sink.destroy(); }
+  }
+  _beat() {
+    const me = this.run, x = this.next, n = Date.now(); if (!me || this.stopped) return;
+    if (x && x.since && n - x.since > 12000) return x.sink.destroy(); if (!me.sink.destroyed && me.since && n - Math.max(me.since, this.at) > 20000) { this.error = 'The camera stopped sending video'; return me.sink.destroy(); } // (a stream that hangs is let go of and asked for again)
+    if (me.q === 'main' && me.since && n - me.since > 3600000) this.ease = EASY_MS;
+    if (x || me.sink.destroyed || !me.since || n < (this.later || 0)) return; let q = this._want(); if (q === 'main' && this.tries % 4 === 3) q = 'low'; if (q === me.q) return;
+    if (q === 'sub' ? this.look.live.ready(this.id) : !me.clip || n - (this.wanted = this.wanted || n) > 120000) { this.wanted = 0; this._go(q); } // (back to its own stream only when nothing is being recorded)
+  }
+  // The new stream has its first picture: it takes over. What was still on its way through the old one counts.
+  _over(me) {
+    const old = this.run; this.run = me; this.next = null; if (!old) return; for (const g of old.motion.end(old.motion.now || 0)) this._went(old, g); old.sink.destroy(); if (old.q === 'sub' && this.look.live.done) this.look.live.done(this.id, 'sub');
+  }
+  // How well the big one gets here. (A camera gives fifteen pictures a second; on Wi-Fi that can't keep up they come in bursts, with a second and more of nothing in between.)
+  _bursts(me) {
+    const n = Date.now(), gap = n - (me.came || n); me.came = n; if (me.q !== 'main' || n - stuck < 1500 || gap < 1200) return; this.rough = this.rough.filter((x) => n - x < ROUGH_MS).concat(n);
+    if (this.rough.length >= 6) { this.rough = []; this.easy = n + this.ease; console.log('[lookout] ' + this.id + ': its Wi-Fi can\'t keep up with the big picture, so the small one for ' + Math.round(this.ease / 3600000) + ' h'); this.ease = Math.min(8 * EASY_MS, this.ease * 2); }
   }
   _piece(me, b) {
     const type = b.toString('latin1', 4, 8);
@@ -203,7 +216,7 @@ class Watch {
     if (!me.dec) { // one in three of its pictures is plenty to see something move (a camera gives fifteen a second)
       if (!key) return; const dur = s && me.scale ? b.readUInt32BE(s.dur) / me.scale : 0; me.step = dur > 0.01 && dur < 0.5 ? Math.max(1, Math.round(1 / dur / FPS)) : 3; this._decoder(me); me.dec.stdin.write(sets(Buffer.concat(me.init)));
     }
-    const r = { b, key, t, at: Date.now() }; me.times.push(t); me.ring.push(r); if (me.clip) me.clip.add(r); const old = Date.now() - RING_MS; let cut = -1; for (let i = 1; i < me.ring.length && me.ring[i].at < old; i++) if (me.ring[i].key) cut = i; if (cut > 0) me.ring.splice(0, cut);
+    this._bursts(me); const r = { b, key, t, at: Date.now() }; me.times.push(t); me.ring.push(r); if (me.clip) me.clip.add(r); const old = Date.now() - RING_MS; let cut = -1; for (let i = 1; i < me.ring.length && me.ring[i].at < old; i++) if (me.ring[i].key) cut = i; if (cut > 0) me.ring.splice(0, cut);
     if (me.ring.length > 900) me.ring.splice(0, me.ring.length - 900);
     me.dec.stdin.write(plain(b.subarray(b.readUInt32BE(0))));
   }
@@ -216,14 +229,14 @@ class Watch {
     p.on('close', () => { if (!me.sink.destroyed) { this.error = err.trim().split('\n').pop() || 'The picture couldn\'t be read'; me.sink.destroy(); } });
     let rest = Buffer.alloc(0); p.stdout.on('data', (d) => {
       rest = rest.length ? Buffer.concat([rest, d]) : d; let i = 0;
-      for (; rest.length - i >= W * H; i += W * H) { const at = me.got++ * me.step, t = me.times[at - (me.cut || 0)]; if (me.times.length > 2000) { me.cut = (me.cut || 0) + 1000; me.times.splice(0, 1000); } if (t === undefined) continue; this.at = Date.now(); this.error = null; this.behind = me.ring.length ? Math.max(0, me.ring[me.ring.length - 1].t - t) : 0; const l = me.motion.feed(rest.subarray(i, i + W * H), t); for (const g of l) this._went(me, g); if (this.look.nights) this.look.nights.frame(this, me, t, l.length > 0); }
+      for (; rest.length - i >= W * H; i += W * H) { const at = me.got++ * me.step, t = me.times[at - (me.cut || 0)]; if (me.times.length > 2000) { me.cut = (me.cut || 0) + 1000; me.times.splice(0, 1000); } if (t === undefined) continue; if (this.next === me) this._over(me); if (this.run !== me || me.sink.destroyed) return; this.at = Date.now(); this.error = null; this.behind = me.ring.length ? Math.max(0, me.ring[me.ring.length - 1].t - t) : 0; const l = me.motion.feed(rest.subarray(i, i + W * H), t); for (const g of l) this._went(me, g); if (this.look.nights) this.look.nights.frame(this, me, t, l.length > 0); }
       rest = Buffer.from(rest.subarray(i));
     });
   }
   // It goes past: sharp pictures of it out of the last seconds, and the film for if it's the one. Asked about at once; and once more with the best pictures when it has gone, unless it was clear already.
   async _went(me, g) {
     if (!this.look.looks(this.id)) return; // (only recorded, then)
-    if (!g.early) { if (!g.turn) this.passes++; const was = g.k.first && await g.k.first; if (was === 'yes' || (was === 'no' && g.dark < 0.5)) return; }
+    if (!g.early) { if (!g.turn) this.passes++; const was = g.k.first && await g.k.first; if (was === 'yes' || g.k.clear || (was === 'no' && g.dark < 0.5)) return; } // (clear: what was seen while it went past can't be the one, however good the next pictures are)
     const p = this._look(me, g); if (g.early) g.k.first = p; return p;
   }
   async _look(me, g) {
@@ -234,12 +247,14 @@ class Watch {
       const vs = spots.filter((v, i) => !i || v.i !== spots[i - 1].i), pick = vs.map((v) => 'eq(n\\,' + (v.i - a) + ')').join('+');
       const pics = jpegs(await run(['-threads', '2', '-f', 'mp4', '-i', 'pipe:0', '-an', '-vf', 'select=' + pick + ',' + cutter(vs)].concat(JPG), Buffer.concat([head].concat(part.map((r) => r.b)))));
       if (!pics.length) throw new Error('No sharp picture of it');
-      return await this.look.check({ cam: this.id, at, pics, parts: parts(vs), shift: (a, b) => me.motion.shift(a, b), dark: g.dark, dim, early: g.early, turn: g.turn, small: g.small, film: async (file) => {
+      return await this.look.check({ cam: this.id, at, pics, parts: parts(vs), shift: (a, b) => me.motion.shift(a, b), dark: g.dark, dim, k: g.k, early: g.early, turn: g.turn, small: g.small, film: async (file) => {
         for (let i = 0; i < 40 && !g.k.over; i++) await wait(250); await wait(1200); const from = key(Math.max(0, near(g.from - 1))), to = near(g.k.p[g.k.p.length - 1].t + 1.5); await run(['-f', 'mp4', '-i', 'pipe:0', '-c', 'copy', '-movflags', '+faststart', '-y', file], Buffer.concat([head].concat(me.ring.slice(from, to + 1).map((r) => r.b))));
       } });
     } catch (e) { this.look.note('Something went past, but: ' + e.message); }
   }
-  stop() { this.stopped = true; clearTimeout(this.timer); clearInterval(this.pulse); if (this.run && this.run.sink) this.run.sink.destroy(); }
+  // A still of it: the last full picture that came anyway, rather than one more stream from the camera.
+  still() { const me = this.run, r = me && Date.now() - this.at < 10000 && me.ring.filter((x) => x.key).pop(); if (!r) return null; const f = path.join(os.tmpdir(), 'hub-still-' + process.pid + '-' + String(this.id).replace(/[^\w-]/g, '_') + '.mp4'); fs.writeFileSync(f, Buffer.concat(me.init.concat(r.b)), { mode: 0o600 }); return f; }
+  stop() { this.stopped = true; clearTimeout(this.timer); clearInterval(this.pulse); for (const x of [this.next, this.run]) if (x && x.sink) x.sink.destroy(); }
 }
 
 // ---- A recording (Arlo) ----
@@ -269,12 +284,12 @@ const RULES = 'Is it the same vehicle, or one that looks the same? Compare the k
 const WHAT = 'Something moved in these pictures of a home security camera, taken moments apart. Mostly that is only a bush, a hedge or a tree in the wind, a shadow, rain, a light, an insect, an animal or somebody on foot, and there is no vehicle at all: then the list is empty. ' +
   'First say what is really in the middle of the pictures. Then list the vehicles whose shape you can really see (body, windows, wheels or lights). A dark patch among leaves is not a vehicle.\n' +
   'Answer with JSON only: {"what":"what is in the middle, in a few words","vehicles":[{"picture":which picture, from 1,"body":"ute, van, truck, suv, car or unclear","colour":"its colour, or unknown in black and white","driving":true or false (false when it stays where it is compared with what is around it),"sure":0 to 100, how sure you are that it is a vehicle,"box":[top,left,bottom,right, 0 to 1000]}]}. A vehicle that is in two of the pictures is listed twice.';
-const json = require('./gemini').json;
+const { json, quotaDay } = require('./gemini');
 
 class Lookout extends EventEmitter {
   // ask(parts) -> what Google says; recordings: the Arlo adapter's events
-  constructor({ store, registry, live, ask, dir }) {
-    super(); Object.assign(this, { store, registry, live, ask, dir: dir || path.join(path.dirname(store.FILE), 'lookout'), watches: new Map(), log: [], clips: [], done: new Set(), line: [], waiting: 0 });
+  constructor({ store, registry, live, ask, dir, eye }) {
+    super(); Object.assign(this, { store, registry, live, ask, eye: eye || null, late: [], spare: 6, spared: Date.now(), dir: dir || path.join(path.dirname(store.FILE), 'lookout'), watches: new Map(), log: [], clips: [], done: new Set(), line: [], waiting: 0 });
   }
   get d() { const db = this.store.load(); if (!db.lookout) db.lookout = { on: false, photos: [], not: [], cams: null, until: '21:00', again: '07:00', light: null, seen: [], what: '' }; return db.lookout; }
   note(t) { this.log.unshift({ at: Date.now(), t }); this.log.length = Math.min(this.log.length, 12); console.log('[lookout] ' + t); this.emit('change'); }
@@ -305,7 +320,7 @@ class Lookout extends EventEmitter {
   start() { if (this.timer) return; this._road(); this.sync(); const soon = setTimeout(() => this._again().catch(() => {}), 60000); if (soon.unref) soon.unref(); this.timer = setInterval(() => this.sync(), 5000); if (this.timer.unref) this.timer.unref(); }
   looks(id) { const d = this.d; return !!(d.on && d.photos.length) && this.cams().some((c) => c.id === id); }
   sync() {
-    const d = this.d, want = d.on && d.photos.length ? this.cams().filter((c) => c.adapter !== 'arlo').map((c) => c.id) : []; if (this.nights) for (const id of this.nights.wants()) if (!want.includes(id)) want.push(id);
+    const d = this.d, want = d.on && d.photos.length ? this.cams().filter((c) => c.adapter !== 'arlo').map((c) => c.id) : []; if (this.nights) { this.nights._up(); for (const id of this.nights.wants()) if (!want.includes(id)) want.push(id); }
     for (const [id, w] of this.watches) if (!want.includes(id)) { w.stop(); this.watches.delete(id); }
     for (const id of want) if (!this.watches.has(id)) this.watches.set(id, new Watch(this, id));
     const old = (d.seen || []).filter((x) => Date.now() - x.at > KEEP_MS).concat((d.seen || []).slice(KEEP)); if (old.length) { old.forEach((x) => { this._drop(x.pic); this._drop(x.film); }); d.seen = d.seen.filter((x) => !old.includes(x)); this.store.save(); }
@@ -326,13 +341,36 @@ class Lookout extends EventEmitter {
 
   // ---- Something went past ----
   // pics: of one thing going past. Three are asked about at the same time at most, one that goes past now before a recording; and again later when Google doesn't answer: none is skipped.
-  check(x) {
-    const d = this.d; if (!d.photos.length || (!d.on && !x.old)) return Promise.resolve(null); const day = new Date().toDateString(); if (this.day !== day) { this.day = day; this.asked = this.passed = 0; } this.passed++;
-    if (d.shade === 'dark' && !x.dim && x.dark < 0.12) return Promise.resolve(this.emit('change') && null); // in daylight, lighter than the road all over
+  // "You need to fix this so it doesn't use all the quota. I need this running properly." (1 January 2027) On a busy road every car was up to four questions to Google, and by five o'clock there were none left.
+  // Now the tablet's own eye looks first (core/eye.js): a bush, somebody on foot, a parked car or a white hatchback is no question any more. Only what might be the one is.
+  async check(x) {
+    const d = this.d; if (!d.photos.length || (!d.on && !x.old)) return null; const day = new Date().toDateString(); if (this.day !== day) { this.day = day; this.passed = 0; } this.passed++;
+    if (d.shade === 'dark' && !x.dim && x.dark < 0.12) { this.emit('change'); return null; } // in daylight, lighter than the road all over
     // Something tiny in the dark is mostly a moth at the lamp: three of those in ten minutes are asked about, no more, so that there are questions left for the cars.
-    if (x.small && x.dim) { this.tiny = (this.tiny || []).filter((y) => Math.abs(y.at - x.at) < 600000); if (this.tiny.filter((y) => y.cam === x.cam).length >= 3) return Promise.resolve(null); this.tiny.push({ at: x.at, cam: x.cam }); }
-    if (this.asked >= MOST_A_DAY) { if (!this.full) { this.full = day; this.note('So many cars today that Google isn\'t asked about any more of them'); } return Promise.resolve(null); } this.full = null;
+    if (x.small && x.dim) { this.tiny = (this.tiny || []).filter((y) => Math.abs(y.at - x.at) < 600000); if (this.tiny.filter((y) => y.cam === x.cam).length >= 3) return null; this.tiny.push({ at: x.at, cam: x.cam }); }
+    const eye = await this._eye(x); if (eye === 'no') { if (x.k) x.k.clear = true; this.emit('change'); return 'no'; } if (eye === 'none') { this.emit('change'); return x.early ? null : 'no'; }
+    if (this._asks() >= MOST_A_DAY) { if (!this.many) { this.many = true; this.note('So many cars today that Google isn\'t asked about any more of them'); } return null; } this.many = false;
+    if (this.out > Date.now()) return this._keep(x); // nothing left at Google for now: this one waits
     return new Promise((ok, no) => { this.line.push({ x, ok, no }); this.line.sort((a, b) => !!a.x.old - !!b.x.old); this._next(); });
+  }
+  // What the tablet itself sees: 'ask' (it could be the one), 'no' (a vehicle that can't be), 'none' (no vehicle that drives). When it sees nothing that's mostly right, but it isn't the last word on it: a few of
+  // those an hour are still asked about, and more in the dark, where it sees less. The one that is looked for must never be missed.
+  async _eye(x) {
+    if (!this.eye || !this.eye.ok) return 'ask'; let l; try { l = await this.eye.vehicles(x.pics, x.dim, !!x.turn); } catch (e) { return 'ask'; }
+    const d = this.d, go = this._drives(l, x), now = Date.now();
+    if (!go.some((v) => v.sure >= 35)) { this.spare = Math.min(8, this.spare + (now - this.spared) / (x.dim ? 300000 : 1200000)); this.spared = now; if (x.early || this.spare < 1) return 'none'; this.spare--; return 'ask'; }
+    // (A black one in far too light a picture still is darker than its surroundings. Something it's hardly sure of only counts when it is really dark.)
+    const could = (v) => (d.shade === 'dark' ? v.dark >= 0.3 || (v.sure >= 35 && !(v.light > 1 || (v.strong > 0.38 && /red|orange|yellow|green|blue|purple/.test(v.colour)))) : d.shade === 'light' ? v.dark < 0.6 || v.light > 0.6 : true); return x.dim || go.some(could) ? 'ask' : 'no';
+  }
+  // Google's day: its free questions come back at midnight in California. How many were used is kept, also when the hub starts again.
+  _asks(n) { const d = this.d, day = quotaDay(); if (!d.asks || d.asks.day !== day) d.asks = { day, n: 0 }; if (n) { d.asks.n += n; this.store.save(); } return d.asks.n; }
+  // Google has nothing left: no use in asking on and on. What could be the one is kept (its pictures, in memory) and looked at as soon as there is an answer again; a try every quarter of an hour.
+  _rest(e) { if (!e.quota) return false; this.outs = (this.outs || 0) + 1; this.out = Date.now() + (this.outs < 3 ? 15 : 30) * 60000; clearTimeout(this.wake); this.wake = setTimeout(() => this._late(), this.out - Date.now() + 1000); if (this.wake.unref) this.wake.unref(); return true; }
+  _keep(x) { if (x.early) return null; const turned = {}, p = x.parts || []; if (x.shift) for (const a of p) for (const b of p) if (a.t < b.t) turned[a.t + '-' + b.t] = x.shift(a.t, b.t); // (how far the camera turned is only known for a while)
+    this.late.push(Object.assign({}, x, { film: null, k: null, shift: x.shift && ((a, b) => turned[a + '-' + b] || null) })); if (this.late.length > 80) this.late.shift(); this.emit('change'); return null; }
+  async _late() {
+    if (this.lating) return; this.lating = true;
+    try { while (this.late.length && !(this.out > Date.now())) { const x = this.late.shift(); await new Promise((ok) => { this.line.push({ x: Object.assign(x, { late: true }), ok, no: ok }); this._next(); }); await wait(1500); } } finally { this.lating = false; this.emit('change'); }
   }
   _next() {
     while (this.line.length && this.waiting < (this.line[0].x.old ? 1 : 4)) { const { x, ok, no } = this.line.shift(); this.waiting++; this._judge(x).then(ok, no).finally(() => { this.waiting--; this._next(); }); }
@@ -356,20 +394,21 @@ class Lookout extends EventEmitter {
       const go = Math.max(Math.abs(b.l - a.l - q * s.x), Math.abs(b.r - a.r - q * s.x), Math.abs(b.u - a.u - q * s.y), Math.abs(b.d - a.d - q * s.y)); if (go < Math.max(x.turn ? 0.03 : 0.012, (a.r - a.l) * 0.07)) still++; } return !still; });
   }
   async _judge(x) {
-    let r = null, why = '', see = null, same = 'no';
+    let r = null, why = '', see = null, same = 'no', plain = false; const fine = () => { this.problem = null; this.outs = 0; if (this.out) { this.out = 0; this._late().catch(() => {}); } };
     for (const ms of [0, 4000, 20000, 60000, 180000]) {
-      if (ms) await wait(ms);
+      if (ms) await wait(ms); if (this.out > Date.now()) return this._keep(x);
       try {
-        if (!see) { this.asked++; see = await this._what(x); } if (!see.list.length) { r = { what: see.what || 'nothing' }; this.problem = null; break; }
-        this.asked++; r = await this._say(x.pics, x.turn); same = this._fits(r, x); this.problem = null; break;
-      } catch (e) { why = e.message; this.problem = { at: Date.now(), error: why }; if (x.old || x.early) break; }
+        if (!see) { see = await this._what(x); this._asks(1); fine(); } if (!see.list.length) { r = { what: see.what || 'nothing' }; break; }
+        if (see.list.every((v) => /^(?:car|hatch|sedan|saloon|coupe)/i.test(v.body || '') && Number(v.sure) >= 85) && /ute|truck|van/.test(bodyOf(this.d.name) || bodyOf(this.d.what))) { plain = true; r = { what: [see.list[0].colour, see.list[0].body].filter((t) => t && !/unknown/i.test(t)).join(' '), body: 'car' }; break; } // (an ordinary car, plain to see: no need to compare it)
+        r = await this._say(x.pics, x.turn); this._asks(1); same = this._fits(r, x); fine(); break;
+      } catch (e) { why = e.message; this.problem = { at: Date.now(), error: why, quota: !!e.quota }; if (this._rest(e)) return this._keep(x); if (x.old || x.early) break; }
     }
     if (!r && x.early) return null; // (asked about again in a moment, when it has gone past)
-    if (!r) { this.note('Something went past ' + this._name(x.cam) + ', but Google didn\'t answer: ' + why); return null; }
+    if (!r) { this.note('Something went past ' + this._name(x.cam) + ', but Google didn\'t answer: ' + why); return null; } if (plain && x.k) x.k.clear = true;
     // What was seen without a hint has to fit as well: a car or an SUV then can only be a "might be".
     const d = this.d, want = bodyOf(d.name) || bodyOf(d.what), like = (v) => { const is = bodyOf(v.body); return !want || !is || is === want || (/ute|truck/.test(want) && /ute|truck/.test(is)); }; if (same !== 'no' && !see.list.some(like)) same = same === 'yes' ? 'maybe' : 'no';
     const one = see.list.concat(see.all.filter((v) => v.driving !== false))[0];
-    this.emit('judged', { cam: x.cam, at: x.at, what: String(r.what || ''), body: bodyOf(r.body) || (one ? bodyOf(one.body) || 'car' : '') }); this.note((x.old ? 'Recording: ' : '') + this._name(x.cam) + ': ' + String(r.what || 'nothing').slice(0, 80) + (same === 'no' ? '' : same === 'yes' ? ' · that\'s the one' : ' · might be the one'));
+    this.emit('judged', { cam: x.cam, at: x.at, what: String(r.what || ''), body: bodyOf(r.body) || (one ? bodyOf(one.body) || 'car' : '') }); this.note((x.old ? 'Recording: ' : x.late ? 'Looked at afterwards: ' : '') + this._name(x.cam) + ': ' + String(r.what || 'nothing').slice(0, 80) + (same === 'no' ? '' : same === 'yes' ? ' · that\'s the one' : ' · might be the one'));
     if (same === 'no' || (same === 'maybe' && x.early)) return same; // (not sure yet: the best pictures of it are still to come)
     return this._seen(Object.assign({}, x, { shows: await this._show(x, see.list) }), same, r);
   }
@@ -383,7 +422,7 @@ class Lookout extends EventEmitter {
   async _again() {
     const d = this.d; if (d.looked || !d.photos.length) return; d.looked = true; this.store.save();
     for (const s of d.seen.filter((x) => x.sure !== 'sure')) {
-      let see; try { see = await this._what({ pics: [fs.readFileSync(this.file(s.pic))], dim: true }); this.asked = (this.asked || 0) + 1; } catch (e) { if (!/ENOENT/.test(e.code || '')) { d.looked = false; } continue; } // (no answer now: after the next start)
+      let see; try { see = await this._what({ pics: [fs.readFileSync(this.file(s.pic))], dim: true }); this._asks(1); } catch (e) { if (!/ENOENT/.test(e.code || '')) { d.looked = false; } continue; } // (no answer now: after the next start)
       if (!see.all.length && d.seen.includes(s)) { this.emit('wrong', s); this._drop(s.pic); this._drop(s.film); d.seen = d.seen.filter((x) => x !== s); this.note(s.name + ': that was no vehicle (' + see.what.slice(0, 60) + '), taken off the list'); }
       await wait(1500);
     }
@@ -401,8 +440,8 @@ class Lookout extends EventEmitter {
     const twin = d.seen.find((s) => s.cam === x.cam && Math.abs(s.at - x.at) < SAME_MS); if (twin && (twin.sure !== 'maybe' || sure !== 'yes')) return twin.sure;
     const id = Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), s = { id, at: Math.round(x.at), cam: x.cam, name: this._name(x.cam), sure, old: x.old || undefined, why: String(r.why || '').slice(0, 200), what: String(r.what || '').slice(0, 100), plate: /^[A-Z0-9 -]{3,8}$/i.test(r.plate || '') ? r.plate.toUpperCase() : '', pic: this._put('seen-' + id + '.jpg', x.shows || x.pics[Math.min(1, x.pics.length - 1)]) };
     if (twin) { this._drop(twin.pic); this._drop(twin.film); d.seen = d.seen.filter((y) => y !== twin); } d.seen = [s].concat(d.seen).sort((a, b) => b.at - a.at); this.store.save();
-    if (!x.old) this.emit('seen', s); this.emit('change');
-    if (x.film) try { await x.film(this.file('film-' + id + '.mp4')); s.film = 'film-' + id + '.mp4'; this.store.save(); this.emit('film', s); this.emit('change'); } catch (e) { this.note('No film of it: ' + e.message); }
+    if (!x.old) this.emit('seen', s); this.emit('change'); if (!x.film) this.emit('found', s); // (its film is the recording of that camera: core/nights.js)
+    if (x.film) try { await x.film(this.file('film-' + id + '.mp4')); try { evenly(this.file('film-' + id + '.mp4')); } catch (e) { /* as it came */ } s.film = 'film-' + id + '.mp4'; this.store.save(); this.emit('film', s); this.emit('change'); } catch (e) { this.note('No film of it: ' + e.message); }
     return sure;
   }
 
@@ -459,8 +498,8 @@ class Lookout extends EventEmitter {
   }
   view() {
     const d = this.d, l = this.light(), on = this.cams().map((c) => c.id), day = new Date().toDateString();
-    return { on: !!d.on, name: d.name || '', what: d.what || '', photos: d.photos, until: d.until, again: d.again, night: this.night(), light: l && l.id, lights: this.lights().map((x) => ({ id: x.id, name: x.name })), seen: d.seen, shown: d.shown || 0, passed: this.day === day ? this.passed : 0, waiting: this.waiting, problem: this.problem || null, back: this.back || null, log: this.log,
+    return { on: !!d.on, name: d.name || '', what: d.what || '', photos: d.photos, until: d.until, again: d.again, night: this.night(), light: l && l.id, lights: this.lights().map((x) => ({ id: x.id, name: x.name })), seen: d.seen, shown: d.shown || 0, passed: this.day === day ? this.passed : 0, waiting: this.waiting, late: this.late.length, asked: this._asks(), problem: this.problem || null, back: this.back || null, log: this.log,
       cams: this.cameras().map((c) => { const w = this.watches.get(c.id); return { id: c.id, name: c.name, on: on.includes(c.id), arlo: c.adapter === 'arlo', state: c.adapter === 'arlo' ? 'recordings' : w ? w.state : 'off', passes: w ? w.passes : 0 }; }) };
   }
 }
-module.exports = { Lookout, passed, went, sways, shifted, parts, Motion, goThrough, cutClip, cutter, jpegs, run, views, roomy, INSIDE, ROAD, W, H, FPS };
+module.exports = { Watch, Lookout, passed, went, sways, shifted, parts, Motion, goThrough, cutClip, cutter, jpegs, run, views, roomy, INSIDE, ROAD, W, H, FPS };

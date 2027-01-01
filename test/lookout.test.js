@@ -109,6 +109,26 @@ test('first what is there, without a hint; only a vehicle that drives is compare
   const n = seen.length; there = 'x'; say = yes; assert.strictEqual(await k.check(pass({ at: (t += 60000), early: true })), null); assert.strictEqual(seen.length, n);
 });
 
+// "You need to fix this so it doesn't use all the quota. I need this running properly." (1 January 2027)
+test('the tablet looks first: a bush, a parked car and a white or blue one are no question; what could be the one always is', async () => {
+  const h = home({ say: () => yes, there: () => '{"what":"a ute","vehicles":[{"picture":1,"body":"ute","colour":"green","driving":true,"sure":90}]}' }), { k, seen } = h; await k.addPhoto(jpg(9)); k.stop(); k.d.shade = 'dark'; k.d.name = k.d.what = 'green ute'; let sees = [], at = 0; k.eye = { ok: true, vehicles: async () => sees };
+  const v = (o) => Object.assign({ n: 0, body: 'car', sure: 80, box: [300, 300, 700, 700], colour: 'black', dark: 0.6, light: 0.5, strong: 0.1 }, o), is = async (l, more) => { sees = l; const n = h.asked.length, r = await k.check(pass(Object.assign({ at: (at += 60000), dark: 1 }, more))); return [r, h.asked.length - n]; };
+  assert.deepStrictEqual(await is([v({ colour: 'white', dark: 0.24, light: 1.15 })]), ['no', 0]); assert.deepStrictEqual(await is([v({ colour: 'blue', dark: 0.1, light: 0.63, strong: 0.48 })]), ['no', 0]); assert.deepStrictEqual(await is([], { early: true }), [null, 0]);
+  const where = [{ t: 1, x: 0.2, y: 0.3, w: 0.4, h: 0.4 }, { t: 2, x: 0.25, y: 0.3, w: 0.4, h: 0.4 }]; k.spare = 0; k.spared = Date.now(); assert.deepStrictEqual(await is([v({ box: [300, 300, 700, 700] }), v({ n: 1, box: [300, 175, 700, 575] })], { parts: where }), ['no', 0], 'a dark one that is parked'); assert.deepStrictEqual(await is([]), ['no', 0]);
+  assert.deepStrictEqual(await is([v()]), ['yes', 2]); assert.deepStrictEqual(await is([v({ colour: 'white', dark: 0.02, light: 0.76, strong: 0.16 })]), ['yes', 2], 'a dark one in a picture that is far too light'); assert.deepStrictEqual(await is([v({ colour: 'white', dark: 0.1, light: 1.2 }), v({ n: 1 })]), ['yes', 2], 'a white one, and behind it a dark one'); assert.deepStrictEqual(await is([v({ colour: '', dark: 0.1, light: 1.2 })], { dim: true }), ['yes', 2], 'at night the colour says little'); assert.strictEqual(seen.length, 4);
+  k.spare = 2; k.spared = Date.now(); assert.deepStrictEqual([(await is([]))[1], (await is([v({ sure: 25 })]))[1], (await is([]))[1]], [2, 2, 0], 'nothing to be seen isn\'t the last word, but not every time'); k.eye.vehicles = async () => { throw new Error('gone'); }; assert.deepStrictEqual(await is([]), ['yes', 2], 'without its eye it asks as before'); assert.ok(k.view().asked >= 14);
+});
+
+test('an ordinary car, plain to see, is one question and no more; the one is compared', async () => {
+  const h = home({ say: () => yes, there: () => '{"what":"a car","vehicles":[{"picture":1,"body":"hatchback","colour":"grey","driving":true,"sure":92}]}' }), { k } = h; await k.addPhoto(jpg(9)); k.stop(); k.d.name = 'green ute'; const n = h.asked.length, g = {}; assert.strictEqual(await k.check(pass({ k: g })), 'no'); assert.deepStrictEqual([h.asked.length - n, g.clear], [1, true]); assert.match(k.log[0].t, /grey hatchback/);
+});
+
+test('nothing left at Google for today: not asked on and on, and what went past meanwhile is looked at afterwards', async () => {
+  let out = true; const h = home({ say: () => { if (out) throw Object.assign(new Error('used up'), { quota: true }); return yes; }, there: () => { if (out) throw Object.assign(new Error('used up'), { quota: true }); return '{"vehicles":[{"picture":1,"body":"ute","driving":true,"sure":90}]}'; } }), { k, seen } = h; out = false; await k.addPhoto(jpg(9)); k.stop(); out = true; const t = Date.now() - 60000, found = []; k.on('found', (s) => found.push(s.cam));
+  assert.strictEqual(await k.check(pass({ at: t })), null); const n = h.asked.length; await k.check(pass({ at: t + 5000, early: true })); await k.check(pass({ at: t + 30000 })); assert.strictEqual(h.asked.length, n, 'one try, then it waits'); assert.deepStrictEqual([k.view().late, k.view().problem.quota, seen.length], [2, true, 0]);
+  out = false; k.out = Date.now() - 1; await k._late(); assert.strictEqual(seen.length, 2); assert.strictEqual(seen[0].at, t, 'with the time it was there'); assert.deepStrictEqual([found.length, k.view().late, k.view().problem], [2, 0, null]);
+});
+
 test('what it took for the ute before it looked this way: bushes go by themselves, once', async () => {
   const h = home({ say: () => no, there: (n, p) => (p[0].jpeg[10] === 7 ? '{"what":"a bush","vehicles":[]}' : '{"what":"a ute","vehicles":[{"picture":1,"body":"ute","colour":"green","driving":false}]}') }), { k } = h; await k.addPhoto(jpg(9)); k.stop();
   const see = (id, n, sure) => ({ id, at: Date.now() - 1000, cam: 'lawn', name: 'Front Lawn', sure, pic: k._put('seen-' + id + '.jpg', jpg(n)) }); k.d.seen = [see('a', 7, 'yes'), see('b', 3, 'yes'), see('c', 7, 'sure')]; const wrong = []; k.on('wrong', (s) => wrong.push(s.id));

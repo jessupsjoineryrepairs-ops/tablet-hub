@@ -5,23 +5,25 @@
 // A day here goes from six in the morning until six the next, so that a night isn't cut in two.
 //   A camera on the home Wi-Fi (Tapo) is watched all the time (core/lookout.js, the same watching as for a truck). When something moves, its own video is kept: from four seconds before until five after.
 //   An Arlo records by itself: its recordings are fetched and kept, because Arlo's addresses for them run out.
-//   Google says what it was (the same key as Nova); pictures of a camera inside the house are never sent there, they keep what Arlo says.
+//   What it was, the tablet sees by itself (core/eye.js), also inside the house: those pictures never leave it. Google (the same key as Nova) only adds the words, several recordings in one question, and not many
+//   of those a day: "You need to fix this so it doesn't use all the quota. I need this running properly."
 // And the truck that is looked out for: "it's got to record any time of the day for the truck." Every time it's seen is in here too, and that stays until somebody deletes it.
 // Everything is in data/nights/, on the tablet only. A day goes after seven days, or sooner when the tablet gets full, but never one that was kept with the star.
 const EventEmitter = require('events'), fs = require('fs'), path = require('path');
-const net = require('./net'), { json } = require('./gemini'), { run, jpegs, cutter, views, passed, went, goThrough, INSIDE } = require('./lookout');
+const net = require('./net'), { evenly } = require('./evenly'), { json, quotaDay, USED_UP } = require('./gemini'), { run, jpegs, cutter, views, passed, went, goThrough, INSIDE } = require('./lookout');
 
-const DAY = 86400000, NIGHTS = 7, BEFORE = 4, AFTER = 5, LONGEST = 90, FREE_MB = 2500, MOST_MB = 20000, ASK_A_DAY = 400, SLOW_MS = Number(process.env.HUB_NIGHTS_SLOW_MS) || 4000;
-const KINDS = ['person', 'truck', 'car', 'animal', 'other'];
+const DAY = 86400000, NIGHTS = 7, BEFORE = 4, AFTER = 5, LONGEST = 90, FREE_MB = 2500, MOST_MB = 20000, ASK_A_DAY = 60, ALONE = 20, TOGETHER = 8, SLOW_MS = Number(process.env.HUB_NIGHTS_SLOW_MS) || 4000;
+const KINDS = ['person', 'truck', 'car', 'animal']; // ("remove the other, because there's pretty much nothing else that it could be")
 // "The filtering with cars and people has to work properly, and when both are in the picture they are in both." (1 January 2027) So a recording has everything that moved in it; the first is what it's shown as.
-const kindsOf = (c) => c.kinds || (c.kind ? [c.kind === 'vehicle' ? 'car' : c.kind] : []);
+const kindsOf = (c) => (c.kinds || (c.kind ? [c.kind === 'vehicle' ? 'car' : c.kind] : [])).filter((k) => KINDS.includes(k));
 const has = (c, ...k) => kindsOf(c).some((x) => k.includes(x));
-function set(x, l) { x.kinds = KINDS.filter((k) => l.includes(k)); if (x.kinds.length > 1) x.kinds = x.kinds.filter((k) => k !== 'other'); x.kind = x.kinds[0] || null; }
+function set(x, l) { x.kinds = KINDS.filter((k) => l.includes(k)); x.kind = x.kinds[0] || null; }
 // The moments to look at, out of everything that moved: three of whatever was largest and went furthest, and one of the two next. The other sort goes first there: somebody on foot beside a car, or a car behind somebody on foot.
 function moments(tracks, t0) {
   const mid = (l) => l[l.length >> 1], at = (v) => Object.assign(v, { t: v.t - t0 }), l = tracks.map((p) => ({ p, car: !!passed(p), s: Math.max(...p.map((b) => b.a)) * Math.min(30, Math.max(...p.map((b) => b.cx)) - Math.min(...p.map((b) => b.cx)) + 3) })).sort((a, b) => b.s - a.s); if (!l.length) return null;
-  return { best: views(l[0].p).map(at), more: l.slice(1).sort((a, b) => (b.car !== l[0].car) - (a.car !== l[0].car) || b.s - a.s).slice(0, 2).map((o) => at(mid(views(o.p)))), cars: l.every((o) => o.car) };
+  return { best: views(l[0].p).map(at), more: l.slice(1).sort((a, b) => (b.car !== l[0].car) - (a.car !== l[0].car) || b.s - a.s).slice(0, 2).map((o) => at(mid(views(o.p)))), cars: l.every((o) => o.car), went: l.some((o) => o.car || went(o.p)) };
 }
+const short = (l) => l.map((v) => [v.t, v.x, v.y, v.w, v.h].map((n) => Math.round(n * 1000) / 1000)), long = (l) => (l || []).map(([t, x, y, w, h]) => ({ t, x, y, w, h }));
 const two = (n) => String(n).padStart(2, '0'), mins = (s) => { const q = String(s).split(':').map(Number); return q[0] * 60 + (q[1] || 0); };
 const dayOf = (d) => d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
 // The day a moment belongs to: what happens in the small hours still belongs to the day before.
@@ -45,14 +47,14 @@ class Clip {
 
 // Words that say nothing, what each sort is called, and words that mean much the same.
 const DULL = new Set('a an the any all of in on at to by is was were did do does when who what where show me find search for and or with from there have has had come came go went past video videos recording recordings clip clips camera cameras time times last'.split(' '));
-const SAY = { person: 'person people somebody someone anybody visitor', car: 'car vehicle', truck: 'truck vehicle', animal: 'animal', other: 'movement' };
+const SAY = { person: 'person people somebody someone anybody visitor', car: 'car vehicle', truck: 'truck vehicle', animal: 'animal' };
 const ALSO = { courier: ['courier', 'deliver', 'parcel', 'package', 'postie', 'box '], man: ['man ', 'men ', 'guy'], woman: ['woman', 'women', 'lady'], kid: ['kid', 'child', 'boy', 'girl'], dog: ['dog', 'pupp'], cat: ['cat ', 'cats ', 'kitten'], bike: ['bike', 'bicycl', 'cycl', 'scooter', 'motorb'], ute: ['ute', 'pickup', 'pick up'], truck: ['truck', 'ute ', 'van ', 'lorry'], grey: ['grey', 'gray', 'silver'], rubbish: ['rubbish', 'bin ', 'bins '] };
 Object.assign(ALSO, { delivery: ALSO.courier, deliveries: ALSO.courier, parcel: ALSO.courier, package: ALSO.courier, post: ALSO.courier, postie: ALSO.courier, mail: ALSO.courier.concat('mail'), men: ALSO.man, women: ALSO.woman, lady: ALSO.woman, child: ALSO.kid, children: ALSO.kid, boy: ALSO.kid, girl: ALSO.kid, bicycle: ALSO.bike, scooter: ALSO.bike, pickup: ALSO.ute, gray: ALSO.grey, silver: ALSO.grey, people: ['person'], bin: ALSO.rubbish, star: ['star '], starred: ['star '] });
 class Nights extends EventEmitter {
   constructor({ store, registry, lookout, ask, dir }) {
-    super(); Object.assign(this, { store, registry, lookout, ask, dir: dir || path.join(path.dirname(store.FILE), 'nights'), queue: [], asked: 0, recent: new Map(), judged: [] });
+    super(); Object.assign(this, { store, registry, lookout, ask, dir: dir || path.join(path.dirname(store.FILE), 'nights'), queue: [], recent: new Map(), judged: [] });
     lookout.nights = this; // it watches the cameras for both (core/lookout.js)
-    lookout.on('film', (s) => this.truck(s).catch((e) => console.warn('[nights] ' + e.message))); lookout.on('wrong', (s) => this.notIt(s)); lookout.on('judged', (j) => { this.judged.push(j); if (this.judged.length > 200) this.judged.shift(); });
+    lookout.on('film', (s) => this.truck(s).catch((e) => console.warn('[nights] ' + e.message))); lookout.on('found', (s) => { const x = this.book.clips.find((c) => this._same(c, s)); if (x) { this._mark(x, s); this.save(); } }); lookout.on('wrong', (s) => this.notIt(s)); lookout.on('judged', (j) => { this.judged.push(j); if (this.judged.length > 200) this.judged.shift(); });
   }
   get d() { const db = this.store.load(); if (!db.nights) db.nights = { on: true, all: true, from: '20:00', until: '06:00', off: [] }; if (db.nights.all === undefined) db.nights.all = true; return db.nights; }
   file(name) { return /^[a-z0-9-]+\.(jpg|mp4)$/.test(name || '') ? path.join(this.dir, name) : null; }
@@ -63,7 +65,8 @@ class Nights extends EventEmitter {
     if (!this._book) { try { this._book = JSON.parse(fs.readFileSync(path.join(this.dir, 'list.json'), 'utf8')); } catch (e) { /* the first night */ } if (!this._book || !Array.isArray(this._book.clips)) this._book = { clips: [], done: [] }; }
     return this._book;
   }
-  save() { if (this.saving) return; this.saving = setTimeout(() => this.flush(), 300); if (this.saving.unref) this.saving.unref(); this.emit('change'); }
+  // quiet: nothing that shows has changed, so no screen has to draw its list again (in the middle of a film)
+  save(quiet) { if (!quiet) this.emit('change'); if (this.saving) return; this.saving = setTimeout(() => this.flush(), 300); if (this.saving.unref) this.saving.unref(); }
   flush() { clearTimeout(this.saving); this.saving = null; if (!this._book) return; try { this.put('x.jpg'); const f = path.join(this.dir, 'list.json'); fs.writeFileSync(f + '.new', JSON.stringify(this._book), { mode: 0o600 }); fs.renameSync(f + '.new', f); } catch (e) { console.warn('[nights] the list: ' + e.message); } }
 
   now(t) { const d = this.d, n = new Date(t || Date.now()), m = n.getHours() * 60 + n.getMinutes(), a = mins(d.from), b = mins(d.until); return !!d.on && (d.all || (a === b ? true : a < b ? m >= a && m < b : m >= a || m < b)); }
@@ -73,7 +76,7 @@ class Nights extends EventEmitter {
   wants() { return this.now() && !this.full ? this.cams().filter((c) => c.adapter !== 'arlo').map((c) => c.id) : []; }
 
   start() {
-    if (this.timer) return; this._rescue(); this._older(); this._again(); this.tidy(); this.timer = setInterval(() => { this.tidy(); this._later(); }, 5 * 60000); if (this.timer.unref) this.timer.unref();
+    if (this.timer) return; this._rescue(); this._older(); this.tidy(); this.timer = setInterval(() => { this.tidy(); this._later(); this._sort(); }, 5 * 60000); setTimeout(() => { this._even().catch(() => {}); this._later().then(() => this._sort()).catch(() => {}); }, 60000).unref(); if (this.timer.unref) this.timer.unref();
   }
   stop() { clearInterval(this.timer); this.timer = null; for (const w of this.lookout.watches.values()) if (w.run && w.run.clip) w.run.clip.stop(); this.flush(); }
 
@@ -82,12 +85,38 @@ class Nights extends EventEmitter {
     const open = this.book.open || {}; this.book.open = {}; let l = []; try { l = fs.readdirSync(this.dir).filter((f) => /^tmp-/.test(f)); } catch (e) { /* nothing there yet */ }
     for (const f of l) { const id = f.slice(4, -4), o = open[id], film = id + '.mp4'; try { if (o) { await run(['-i', this.file(f), '-map', '0:v:0', '-c', 'copy', '-movflags', '+faststart', '-y', this.file(film)], null, null, 60000, true); await this._whole({ id, cam: o.cam, at: o.at, film }); } } catch (e) { this.drop(film); } this.drop(f); }
   }
-  // What was recorded before each could be of several sorts: looked at once more, the last three days.
-  _again() { const b = this.book; if (b.sorts) return; b.sorts = true; for (const c of b.clips) if (!c.best && !c.kinds && Date.now() - c.at < 3 * DAY && this.outside(c)) { c.best = [[Math.min(c.len / 2, (c.hit || 0) + 1.5), 0, 0, 1, 1]]; c.recheck = true; c.tries = 1; } this.save(); setTimeout(() => this._later(), 60000).unref(); }
+  // What was recorded before the tablet could see for itself ("other are just other cars, I don't know why they're an other"): gone through once more, one after another, while nobody watches a camera.
+  async _sort() {
+    const eye = this.lookout.eye; if (!eye || this.sorting) return; this.sorting = true; let n = 0;
+    try {
+      for (const x of this.book.clips.filter((c) => !c.eyed && !c.best && !c.truck && (c.none || !has(c, 'person', 'animal')))) {
+        while (this.lookout.live && this.lookout.live.busy && this.lookout.live.busy()) await wait(5000); if (!eye.ok) break; if (!this.book.clips.includes(x) || x.best) continue;
+        const y = { cam: x.cam, name: x.name, film: x.film, len: x.len, kind: null }; try { const g = await goThrough(this.file(x.film), true); this._moved(y, g); y.dim = g.dim || undefined; await this._eye(y); } catch (e) { y.eyed = {}; }
+        if (!y.eyed) break; const was = kindsOf(x), l = was.concat(kindsOf(y)); x.eyed = y.eyed; set(x, was.includes('truck') ? l.filter((k) => k !== 'car') : l); if (l.length) { x.none = undefined; if (!x.what || !was.length) x.what = y.what || x.what || ''; } else if (!x.none && y.best) Object.assign(x, { best: y.best, more: y.more, went: y.went }); // (nothing it knows: Google is asked, together with others)
+        this.save(++n % 8 !== 0); await wait(SLOW_MS / 4);
+      }
+    } finally { this.sorting = false; if (n) this.save(); }
+  }
+  // Their pictures at even steps, so they run smoothly (core/evenly.js); new ones are made that way.
+  async _even() { for (const c of this.book.clips.filter((x) => !x.even)) { try { evenly(this.file(c.film)); } catch (e) { /* as it was */ } c.even = true; await wait(40); } this.save(true); }
   // The times the truck was seen before there were recordings: those films belong here as well.
   async _older() { for (const s of (this.lookout.d.seen || []).slice()) if (s.film && !this.book.clips.some((c) => c.truck === s.id)) try { await this.truck(s); } catch (e) { /* its film is gone */ } }
   // A recording of which only the film is there: how long it is, and what moved in it.
-  async _whole(x) { const g = await goThrough(this.file(x.film), true), big = g.list[0], m = moments(g.moves || [], 0); if (!x.len) x.len = Math.round(g.len); if (m) { x.more = m.more; x.cars = m.cars || undefined; } return this._add(x, m ? m.best : big ? big.best : [{ t: Math.min(2, x.len / 2), x: 0, y: 0, w: 1, h: 1 }], g.dim); }
+  async _whole(x) { const g = await goThrough(this.file(x.film), true); if (!x.len) x.len = Math.round(g.len); this._moved(x, g); return this._add(x, long(x.best), g.dim); }
+  _moved(x, g) { const big = g.list[0], m = moments(g.moves || [], 0); if (m) { x.more = m.more.length ? short(m.more) : undefined; x.cars = m.cars || undefined; x.went = m.went || undefined; } x.best = short(m ? m.best : big ? big.best : [{ t: Math.min(2, x.len / 2), x: 0, y: 0, w: 1, h: 1 }]); }
+
+  // ---- When was each camera really watched? ---- "I'm not too sure why it starts at 6 o'clock, because there was movement all throughout the day" (1 January 2027): until that evening only the nights were
+  // recorded, and nothing said so. So the line of the day shows when there was no recording at all. (An Arlo records by itself.)
+  _up() {
+    const b = this.book, now = Date.now(), mine = this.now() ? this.wants() : []; if (!b.up) b.up = this._was();
+    for (const [id, w] of this.lookout.watches) if (w.state === 'watching' && mine.includes(id)) { const l = b.up[id] = b.up[id] || [], z = l[l.length - 1]; if (z && now - z[1] < 180000) z[1] = now; else l.push([now, now]); }
+  }
+  // Before that was written down: the nights with a recording in them, and by day from the first recording to the last.
+  _was() {
+    const up = {}, now = Date.now(); for (const c of this.cameras().filter((x) => x.adapter !== 'arlo')) { const l = [], by = {}; for (const x of this.book.clips) if (x.cam === c.id) { const k = nightOf(x.at); (by[k] = by[k] || []).push(x); }
+      for (const k of Object.keys(by).sort()) { const day = new Date(k + 'T12:00:00'), at = (d, h) => new Date(day.getFullYear(), day.getMonth(), day.getDate() + d, h).getTime(), sun = by[k].filter((x) => !this.dark(x.at)).map((x) => x.at); if (sun.length) l.push([Math.min(...sun) - 60000, Math.min(now, Math.max(...sun) + 60000)]); if (by[k].some((x) => this.dark(x.at))) { const a = at(0, 20), z = l[l.length - 1], b = Math.min(now, at(1, 6)); if (z && z[1] > a - 1800000) z[1] = Math.max(z[1], b); else l.push([a, b]); } }
+      if (l.length) up[c.id] = l; } return up;
+  }
 
   // ---- A camera that is watched ---- five times a second, with what moves in its picture
   frame(w, me, t, past) { // past: something just went past, perhaps so fast and near that there was no time to follow it
@@ -102,9 +131,9 @@ class Nights extends EventEmitter {
   async _made(c) {
     const len = (c.end || 0) - c.t0, id = c.id, film = id + '.mp4', over = () => { this.drop(path.basename(c.tmp)); if (this.book.open) delete this.book.open[id]; this.save(); }; if (c.bad || len < 1.5) return over();
     try {
-      await run(['-i', c.tmp, '-map', '0:v:0', '-c', 'copy', '-movflags', '+faststart', '-y', this.file(film)], null, null, 60000, true);
-      const m = moments([...c.tracks.values()], c.t0) || { best: [{ t: Math.min(len - 0.5, BEFORE + 1), x: 0, y: 0, w: 1, h: 1 }] };
-      await this._add({ id, cam: c.cam, at: Math.round(c.at), len: Math.round(len), film, more: m.more, cars: m.cars || undefined }, m.best, c.dim);
+      await run(['-i', c.tmp, '-map', '0:v:0', '-c', 'copy', '-movflags', '+faststart', '-y', this.file(film)], null, null, 60000, true); try { evenly(this.file(film)); } catch (e) { /* as it came */ }
+      const m = moments([...c.tracks.values()], c.t0) || { best: [{ t: Math.min(len - 0.5, BEFORE + 1), x: 0, y: 0, w: 1, h: 1 }], more: [] };
+      await this._add({ id, cam: c.cam, at: Math.round(c.at), len: Math.round(len), film, even: true, more: m.more.length ? short(m.more) : undefined, cars: m.cars || undefined, went: m.went || undefined }, m.best, c.dim);
       const r = (this.recent.get(c.cam) || []).filter((x) => Date.now() - x.at < 1800000); r.push({ at: Date.now(), len }); this.recent.set(c.cam, r);
     } catch (e) { console.warn('[nights] ' + e.message); this.drop(film); } finally { over(); }
   }
@@ -116,22 +145,22 @@ class Nights extends EventEmitter {
     const shot = async (v) => jpegs(await run(['-ss', at(v.t), '-i', f, '-frames:v', '1', '-vf', cutter([v]), '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '5', 'pipe:1'], null, null, 20000, true).catch(() => Buffer.alloc(0)))[0];
     const pic = await shot(Object.assign({ t: mid.t }, near)) || await shot({ t: 0, x: 0, y: 0, w: 1, h: 1 }); if (pic) { x.pic = x.id + '.jpg'; fs.writeFileSync(this.put(x.pic), pic, { mode: 0o600 }); }
     x.name = cam ? cam.name : 'Camera'; x.size = fs.statSync(f).size; x.hit = Math.round(Math.max(0, mid.t - 1.5) * 10) / 10; x.dim = dim || undefined; if (!x.kind) x.kind = null;
-    const short = (l) => l.map((v) => [v.t, v.x, v.y, v.w, v.h].map((n) => Math.round(n * 1000) / 1000)); x.best = short(best); x.more = x.more && x.more.length ? short(x.more) : undefined; // (until Google has said what it is)
+    x.best = short(best); // (until it's known what it is)
     const b = this.book, s = (this.lookout.d.seen || []).filter((y) => this._same(x, y)); if (s.length) { this._mark(x, s[0]); for (const c of b.clips.filter((y) => s.some((z) => y.id === 's' + z.id))) { this.drop(c.film); this.drop(c.pic); b.clips = b.clips.filter((y) => y !== c); } }
     b.clips = b.clips.filter((c) => c.id !== x.id).concat(x).sort((p, q) => q.at - p.at); this.save();
     await this._what(x); return x;
   }
   // ---- The one that is looked out for ---- s: a time it was seen (core/lookout.js), with its film
-  _mark(x, s) { x.truck = s.id; x.keep = true; const was = kindsOf(x), k = /car|hatch|sedan|wagon|suv/i.test(this.lookout.d.name || '') ? 'car' : 'truck'; set(x, was.filter((y) => y === 'person' || y === 'animal').concat(k)); x.kind = k; x.none = undefined; x.what = (s.sure === 'maybe' ? 'might be the ' : 'the ') + (this.lookout.d.name || 'truck'); } // (Google is still asked who else was there)
+  _mark(x, s) { x.truck = s.id; x.keep = true; x.none = undefined; const was = kindsOf(x), k = /car|hatch|sedan|wagon|suv/i.test(this.lookout.d.name || '') ? 'car' : 'truck'; set(x, was.filter((y) => y === 'person' || y === 'animal').concat(k)); x.kind = k; x.what = (s.sure === 'maybe' ? 'might be the ' : 'the ') + (this.lookout.d.name || 'truck'); } // (Google is still asked who else was there)
   _same(x, s) { return x.cam === s.cam && s.at > x.at - 6000 && s.at < x.at + (x.len + 4) * 1000; }
   async truck(s) {
     const b = this.book, x = b.clips.find((c) => c.truck === s.id || this._same(c, s)); if (x) { this._mark(x, s); return this.save(); } // in the night it was recorded anyway
-    const id = 's' + s.id, y = { id, cam: s.cam, name: s.name, at: s.at - 1500, film: id + '.mp4' }; fs.copyFileSync(this.lookout.file(s.film), this.put(y.film));
+    const id = 's' + s.id, y = { id, cam: s.cam, name: s.name, at: s.at - 1500, film: id + '.mp4' }; fs.copyFileSync(this.lookout.file(s.film), this.put(y.film)); try { evenly(this.file(y.film)); } catch (e) { /* as it is */ } y.even = true;
     if (s.pic) { y.pic = id + '.jpg'; fs.copyFileSync(this.lookout.file(s.pic), this.put(y.pic)); } y.size = fs.statSync(this.file(y.film)).size; y.len = Math.round((await goThrough(this.file(y.film)).catch(() => ({ len: 0 }))).len) || 8;
     if (!b.clips.some((c) => c.truck === s.id)) { this._mark(y, s); b.clips = b.clips.concat(y).sort((p, q) => q.at - p.at); this.save(); }
   }
   _gone(x) { this.drop(x.film); this.drop(x.pic); this.book.clips = this.book.clips.filter((c) => c !== x); }
-  notIt(s) { for (const x of this.book.clips.filter((c) => c.truck === s.id)) { if (x.id === 's' + s.id) this._gone(x); else { x.truck = x.keep = undefined; x.kind = null; delete x.kinds; x.what = ''; x.best = [[Math.min(x.len / 2, (x.hit || 0) + 1.5), 0, 0, 1, 1]]; } } this.save(); this._later(); }
+  notIt(s) { for (const x of this.book.clips.filter((c) => c.truck === s.id)) { if (x.id === 's' + s.id) this._gone(x); else { x.truck = x.keep = undefined; x.kind = null; delete x.kinds; delete x.eyed; x.what = ''; x.went = true; x.best = [[Math.min(x.len / 2, (x.hit || 0) + 1.5), 0, 0, 1, 1]]; } } this.save(); this._later(); }
 
   outside(x) { const c = this.registry.get(x.cam); return !INSIDE.test((c ? c.name + ' ' + (c.room || '') : x.name) || ''); }
   // "That's it", "Not it", and "that is the one" of a recording the hub let go: it learns from all three (core/lookout.js).
@@ -147,31 +176,58 @@ class Nights extends EventEmitter {
     const x = this.book.clips.find((c) => c.id === id); if (!x) throw new Error('That recording is gone'); if (x.mended) throw new Error('This one won\'t play'); const k = this.mending = this.mending || new Map(); if (k.has(id)) return k.get(id);
     const p = (async () => { const tmp = this.put('fix-' + id + '.mp4'); try { await run(['-i', this.file(x.film), '-map', '0:v:0', '-map', '0:a:0?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '25', '-g', '30', '-pix_fmt', 'yuv420p', '-vf', 'scale=w=min(1920\\,iw):h=-2', '-c:a', 'aac', '-movflags', '+faststart', '-y', tmp], null, null, 240000, true); if (!(fs.statSync(tmp).size > 500)) throw new Error('This one won\'t play'); fs.renameSync(tmp, this.file(x.film)); x.mended = true; x.size = fs.statSync(this.file(x.film)).size; this.save(); } finally { k.delete(id); this.drop('fix-' + id + '.mp4'); } })(); k.set(id, p); return p;
   }
-  // What was it?
-  async _what(x) {
-    if (!x.best) return; const full = { x: 0, y: 0, w: 1, h: 1 }, f = this.file(x.film), look = (l) => (l || []).map(([t, a, b, w, h]) => ({ t, x: a, y: b, w, h })), v = look(x.best), more = look(x.more), said = kindsOf(x); // (said: what Arlo says it was)
-    const done = (l) => { const k = x.truck && x.kind; set(x, l); if (k) x.kind = k; delete x.best; delete x.more; delete x.cars; this.save(); };
-    if (!this.outside(x)) return done(said.length ? said : ['other']);
-    // Nothing but cars, and one has been looked at already for whether it's the truck: no need to ask about it twice.
-    const j = () => this.judged.filter((y) => y.cam === x.cam && y.at > x.at - 3000 && y.at < x.at + (x.len + 3) * 1000).filter((y) => y.body); if (x.cars && !has(x, 'person', 'animal')) {
-      for (let i = 0; i < 6 && !j().length && Date.now() - x.at < 600000 && this.lookout.looks(x.cam); i++) await wait(SLOW_MS / 2);
-      const l = j(); if (l.length) { if (!x.truck) x.what = l[0].what.replace(/[.\s]+$/, '').slice(0, 90); return done(l.map((y) => (/ute|van|truck/.test(y.body) ? 'truck' : 'car')).concat(x.truck ? said : [])); } }
-    if (Date.now() - x.at > 1.5 * DAY && !x.tries && String(x.id)[0] === 'a') return done(said.length ? said : ['other']); // (a whole week of an Arlo at once: what Arlo says will do, so that Google keeps answering Nova and looking for the truck)
-    if (this.lookout.problem && Date.now() - this.lookout.problem.at < 600000) return; // (Google is busy: the truck goes first)
-    const day = new Date().toDateString(); if (this.day !== day) { this.day = day; this.asked = 0; } if (this.asked >= ASK_A_DAY) return;
-    try {
-      const pics = [], mid = v[v.length >> 1]; for (const o of [Object.assign({}, mid, full)].concat(more.length ? Object.assign({}, more[0], full) : Object.assign({ t: x.len * (mid.t > x.len / 2 ? 0.25 : 0.8) }, full), more.length ? [v[0], mid].filter((y, i, l) => l.indexOf(y) === i) : v, more)) { const b = jpegs(await run(['-ss', Math.max(0, Math.min(x.len - 0.2, o.t)).toFixed(2), '-i', f, '-frames:v', '1', '-vf', cutter([o]), '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '4', 'pipe:1'], null, null, 20000, true).catch(() => Buffer.alloc(0)))[0]; if (b) pics.push(b); }
-      if (!pics.length) throw new Error('no picture'); this.asked++;
-      const t = await this.ask([{ text: 'These pictures are from one recording of a home security camera (' + x.name + ') ' + (x.dim ? 'at night' : 'by day') + '. The first two are the whole picture, at two moments; the others show what moved in it.' }].concat(pics.slice(0, 6).map((jpeg) => ({ jpeg })), [{ text:
-        'What moved? Name every sort that did, and leave none out: when somebody walks by while a car drives past, it is both. Answer with JSON only: {"kinds":["any of: person, car, truck, animal, other"],"what":"what they are and do, in at most nine plain words"}\n"person": anybody on foot, on a bike or a scooter, or getting in or out of a car. "truck": a ute, pickup, van, truck or bus. "car": any other car. A vehicle that is only parked doesn\'t count. An empty list: only rain, insects, branches, shadows or lights. In black and white, don\'t guess a colour.' }]));
-      const r = json(t); if (r.kinds == null && r.kind == null) throw new Error('The answer wasn\'t clear'); const l = [].concat(r.kinds || r.kind || []).map((k) => String(k).toLowerCase().trim()), known = l.filter((k) => KINDS.includes(k)), none = !l.length || l.every((k) => /^(?:nothing|none)$/.test(k));
-      if (!x.truck) x.what = none && !r.what ? '' : String(r.what || '').replace(/[.\s]+$/, '').slice(0, 90); x.none = (none && !said.length) || undefined; this.problem = null; this.noes = 0;
-      const arlo = said.filter((k) => k !== 'other' && !(k === 'car' && known.includes('truck'))); done(known.length || arlo.length ? known.concat(x.recheck ? arlo.filter((k) => k === 'person' || k === 'animal') : arlo) : ['other']); delete x.recheck;
-    } catch (e) { x.tries = (x.tries || 0) + 1; this.noes = (this.noes || 0) + 1; if (this.noes > 2) this.problem = e.message; // (once is nothing to worry anybody with: it is asked again by itself)
-      if (x.tries > 12) done(said.length ? said : ['other']); else this.save(); }
+  // ---- What was it? ---- The tablet looks first, and the recording is sorted at once. Google then says in words what they do there (outside only).
+  _is(x, l) { const k = x.truck && x.kind; set(x, k ? l.concat(k) : l); if (k) x.kind = k; }
+  _done(x) { for (const k of ['best', 'more', 'cars', 'went', 'said', 'tries']) delete x[k]; this.save(); }
+  async _eye(x) {
+    const eye = this.lookout.eye, said = x.said = x.said || kindsOf(x); let r = null, l = said; // (said: what Arlo says it was)
+    if (eye && eye.ok) try { r = await eye.recording(this.file(x.film), long(x.best).concat(long(x.more)), x.len, !!x.dim); } catch (e) { if (eye.ok && !/^The eye/.test(e.message)) x.eyed = {}; } // (a film it can't read: not tried again)
+    if (r) { x.eyed = r.sure || {}; l = r.kinds.concat(said.filter((k) => !(k === 'car' && r.kinds.includes('truck')))); if (!x.truck && r.what) x.what = r.what; } else if (!l.length && x.cars) l = ['car']; // (by its shape, then)
+    this._is(x, l); if (!this.outside(x)) return this._done(x); if (r && !l.length && !x.went) { x.none = true; return this._done(x); } this.save(); // (rain, leaves, a light: nothing that anybody wants to see)
   }
-  // Google was busy, or there was no internet: asked again every few minutes.
-  async _later() { if (this.asking) return; this.asking = true; try { for (const x of this.book.clips.filter((c) => c.best).slice(0, 20)) { await this._what(x); if (this.problem) break; await wait(1500); } } finally { this.asking = false; } }
+  _asks(n) { const b = this.book, day = quotaDay(); if (!b.asks || b.asks.day !== day) b.asks = { day, n: 0 }; b.asks.n += n || 0; return b.asks.n; }
+  // May Google be asked now? Not when the looking out for the truck gets no answer: that goes first. Nor when there is nothing left of the day's.
+  _may() { const k = this.lookout, now = Date.now(); return !(this.out > now || k.out > now || (k.problem && now - k.problem.at < 600000)) && this._asks() < ASK_A_DAY; }
+  // Looked at already for whether it's the truck, and nobody on foot there: no need to ask about it twice.
+  _known(x) {
+    if (x.truck || (x.eyed ? has(x, 'person', 'animal') : !x.cars || has(x, 'person', 'animal'))) return false; const l = this.judged.filter((y) => y.body && y.cam === x.cam && y.at > x.at - 3000 && y.at < x.at + (x.len + 3) * 1000); if (!l.length) return false;
+    x.what = l[0].what.replace(/[.\s]+$/, '').slice(0, 90); this._is(x, [l.some((y) => /ute|van|truck/.test(y.body)) ? 'truck' : 'car']); this._done(x); return true;
+  }
+  async _what(x) {
+    if (!x.best) return; if (!x.eyed) await this._eye(x); if (!x.best || this._known(x)) return;
+    if (Date.now() - x.at > 1.5 * DAY && !x.tries && String(x.id)[0] === 'a') { x.none = (x.eyed && !kindsOf(x).length) || undefined; return this._done(x); } // (a whole week of an Arlo at once)
+    if ((!x.eyed || !kindsOf(x).length || has(x, 'person', 'animal')) && this._asks() < ALONE && this._may()) await this._ask([x]); // (a few a day at once; the others wait until there are some together)
+  }
+  async _ask(l) {
+    const full = { x: 0, y: 0, w: 1, h: 1 }, one = l.length === 1, parts = [], got = [];
+    for (const x of l) {
+      const v = long(x.best), more = long(x.more), mid = v[v.length >> 1], f = this.file(x.film), pics = [], look = one ? [Object.assign({}, mid, full)].concat(more.length ? Object.assign({}, more[0], full) : Object.assign({ t: x.len * (mid.t > x.len / 2 ? 0.25 : 0.8) }, full), more.length ? [v[0], mid].filter((y, i, q) => q.indexOf(y) === i) : v, more).slice(0, 6) : [Object.assign({}, mid, full), mid].concat(more.slice(0, 1));
+      for (const o of look) { const b = jpegs(await run(['-ss', Math.max(0, Math.min(x.len - 0.2, o.t)).toFixed(2), '-i', f, '-frames:v', '1', '-vf', cutter([o]) + (one ? '' : ',scale=w=min(' + (o.w > 0.9 ? 768 : 480) + '\\,iw):h=-2'), '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '4', 'pipe:1'], null, null, 20000, true).catch(() => Buffer.alloc(0)))[0]; if (b) pics.push(b); }
+      if (!pics.length) { x.tries = (x.tries || 0) + 1; if (x.tries > 3) this._done(x); continue; } got.push(x); parts.push({ text: (one ? 'These pictures are from one recording of a home security camera (' + x.name + ') ' + (x.dim ? 'at night' : 'by day') + '. The first two are the whole picture, at two moments; the others show what moved in it.' : 'Recording ' + got.length + ' (' + x.name + ', ' + (x.dim ? 'at night' : 'by day') + '):') }, ...pics.map((jpeg) => ({ jpeg }))); }
+    if (!got.length) return;
+    const rules = '"person": anybody on foot, on a bike or a scooter, or getting in or out of a car. "truck": a ute, pickup, van, truck or bus. "car": any other car. "animal": any animal. A vehicle that is only parked doesn\'t count. An empty list: only rain, insects, branches, shadows or lights. In black and white, don\'t guess a colour.', shape = '"kinds":["any of: person, car, truck, animal"],"what":"what they are and do, in at most nine plain words"';
+    try {
+      const t = await this.ask((one ? [] : [{ text: 'These pictures are from ' + got.length + ' recordings of home security cameras. Of each recording the first picture is the whole view, the others show closer what moved in it.' }]).concat(parts, { text: 'What moved' + (one ? '' : ' in each recording') + '? Name every sort that did, and leave none out: when somebody walks by while a car drives past, it is both. Answer with JSON only: ' + (one ? '{' + shape + '}' : '{"recordings":[{"n":1,' + shape + '}, and so on, one for each of the ' + got.length + ']}') + '\n' + rules })); this._asks(1);
+      const r = json(t), all = Array.isArray(r.recordings) ? r.recordings : [r]; let n = 0; for (const [i, x] of got.entries()) { const a = one ? all[0] : all.find((y) => y && Number(y.n) === i + 1); if (a && (a.kinds != null || a.kind != null)) { n++; this._told(x, a); } else x.tries = (x.tries || 0) + 1; } if (!n) throw new Error('The answer wasn\'t clear'); this.problem = null; this.noes = 0;
+    } catch (e) {
+      if (e.quota) { this.out = Date.now() + 1800000; return this.save(); } for (const x of got) { x.tries = (x.tries || 0) + 1; if (x.tries > 8) this._done(x); } this.noes = (this.noes || 0) + 1; if (this.noes > 2) this.problem = e.message; this.save(); } // (once is nothing to worry anybody with: it is asked again by itself)
+  }
+  // What Google says and what the tablet saw, together: neither takes away somebody the other is sure of.
+  _told(x, r) {
+    const l = [].concat(r.kinds || r.kind || []).map((k) => String(k).toLowerCase().trim()), known = l.filter((k) => KINDS.includes(k)), is = (k) => ((x.eyed || {})[k] || 0) >= 0.6 || (x.said || []).includes(k), cars = ['car', 'truck'], all = known.concat(['person', 'animal'].filter(is), known.some((k) => cars.includes(k)) ? [] : cars.filter(is));
+    if (!x.truck) { if (known.length || l.some((k) => !/^(?:nothing|none)$/.test(k))) x.what = String(r.what || '').replace(/[.\s]+$/, '').slice(0, 90) || x.what || ''; else if (!all.length) { x.none = true; x.what = ''; } } this._is(x, all); this._done(x);
+  }
+  // Every few minutes: what wasn't looked at yet, and what waits for Google, eight in one question. People and what nobody knows go first.
+  async _later() {
+    if (this.asking) return; this.asking = true;
+    try {
+      const eye = this.lookout.eye; if (eye) for (const x of this.book.clips.filter((c) => c.best && !c.eyed).slice(0, 30)) { if (!eye.ok) break; await this._eye(x); }
+      for (let n = 0; n < 4 && this._may(); n++) {
+        const worth = (c) => (has(c, 'person', 'animal') || !kindsOf(c).length ? 1 : 0), l = this.book.clips.filter((c) => c.best && !this._known(c)).sort((a, b) => worth(b) - worth(a) || b.at - a.at); if (!l.length) break;
+        if (l.length < TOGETHER && this._asks() >= ALONE && !l.some((c) => c.tries || Date.now() - c.at > 45 * 60000)) break; const was = this.noes || 0; await this._ask(l.slice(0, TOGETHER)); if ((this.noes || 0) > was) break; await wait(1500);
+      }
+    } finally { this.asking = false; }
+  }
 
   // ---- The Arlos ---- list: [{ id, cam, at, url, kind, len }], the last two days
   recordings(list) {
@@ -200,9 +256,10 @@ class Nights extends EventEmitter {
   used() { return this.book.clips.reduce((n, c) => n + (c.size || 0), 0) / 1048576; }
   tidy() {
     const b = this.book, last = nightOf(Date.now() - NIGHTS * DAY), gone = (c) => { this.drop(c.film); this.drop(c.pic); b.clips = b.clips.filter((x) => x !== c); this.save(); };
-    for (const c of b.clips.filter((x) => !x.keep && nightOf(x.at) < last)) gone(c);
-    let free = this.room(), used = this.used(); const old = b.clips.filter((c) => !c.keep).reverse();
+    for (const c of b.clips.filter((x) => !x.keep && (nightOf(x.at) < last || (x.none && Date.now() - x.at > 2 * DAY)))) gone(c);
+    let free = this.room(), used = this.used(); const old = b.clips.filter((c) => !c.keep).reverse().sort((p, q) => !!q.none - !!p.none); // (rain and leaves first)
     while ((free < FREE_MB || used > MOST_MB) && old.length) { const c = old.shift(), mb = (c.size || 0) / 1048576; gone(c); free += mb; used -= mb; }
+    for (const id of Object.keys(b.up || {})) { b.up[id] = b.up[id].filter((u) => u[1] > Date.now() - (NIGHTS + 1) * DAY); if (!b.up[id].length) delete b.up[id]; } this.save(true);
     this.full = free < FREE_MB / 2; // (full of other things, then: nothing is recorded rather than the tablet coming to a stop)
   }
 
@@ -210,9 +267,9 @@ class Nights extends EventEmitter {
     const d = this.d, hm = (s) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s || ''), x = b.id && this.book.clips.find((c) => c.id === b.id);
     if (b.on !== undefined) d.on = !!b.on; if (b.all !== undefined) d.all = !!b.all; if (hm(b.from)) d.from = b.from; if (hm(b.until)) d.until = b.until; if (Array.isArray(b.cams)) d.off = this.cameras().map((c) => c.id).filter((id) => !b.cams.includes(id));
     if (x && b.keep !== undefined) x.keep = b.keep ? true : undefined; if (x && b.seen) x.seen = true;
-    if (x && KINDS.includes(b.kind)) { set(x, [b.kind]); x.none = undefined; delete x.best; }
+    if (x && KINDS.includes(b.kind)) { set(x, [b.kind]); x.none = undefined; this._done(x); }
     if (x && b.remove) { const s = x.truck && (this.lookout.d.seen || []).some((y) => y.id === x.truck); if (s) this.lookout.change({ id: x.truck, remove: true }); this._gone(x); }
-    this.store.save(); this.save(); this.lookout.sync();
+    if (b.id && b.seen && b.keep === undefined && !b.kind && !b.remove) return this.save(true); this.store.save(); this.save(); this.lookout.sync();
   }
   // ---- Looking for something in words ---- "Go through every camera app and merge their features into mine" (1 January 2027): "courier", "dog last night", "red car garage". Nothing is asked of Google for it:
   // it goes by what was seen, where and when. Every word has to fit; when nothing has them all, the ones that fit best (but not by the time of day alone).
@@ -234,10 +291,15 @@ class Nights extends EventEmitter {
   async picture(id, t) {
     const c = this.book.clips.find((x) => x.id === id); if (!c) throw new Error('That recording is gone'); const b = await run(['-ss', Math.max(0, Math.min((c.len || 1) - 0.1, Number(t) || 0)).toFixed(2), '-i', this.file(c.film), '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '2', 'pipe:1'], null, 2e7, 15000); if (b.length < 200) throw new Error('No picture there'); return b;
   }
+  // Small pictures of all of it, eight by six in one: what is shown while a finger pulls through the film. (A film itself can't jump about that quickly.) The player counts the same way: 48 in its length and a bit.
+  async strip(id) {
+    const c = this.book.clips.find((x) => x.id === id), m = this.strips = this.strips || new Map(); if (!c) throw new Error('That recording is gone'); if (m.has(id)) return m.get(id);
+    const p = run(['-threads', '2', '-i', this.file(c.film), '-an', '-vf', 'fps=' + (48 / ((c.len || 1) + 0.5)).toFixed(4) + ',scale=400:-2,tile=8x6', '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '6', 'pipe:1'], null, 8e6, 40000, true).then((b) => { if (b.length < 200) throw new Error('No pictures there'); return b; }); m.set(id, p); p.catch(() => m.delete(id)); if (m.size > 8) m.delete(m.keys().next().value); return p;
+  }
   // For Nova: "did anybody come past last night?"
   said() {
     const d = this.d; if (!d.on) return ''; const t = (at) => new Date(at).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit' }), today = nightOf(Date.now()), was = nightOf(Date.now() - DAY), all = this.book.clips.filter((c) => !c.none && nightOf(c.at) >= was).reverse();
-    const line = (l, n) => { const some = l.filter((c) => c.truck || has(c, 'person', 'truck')).slice(-n); return l.length + ' in all, ' + l.filter((c) => has(c, 'person')).length + ' with people, ' + l.filter((c) => has(c, 'car', 'truck')).length + ' with cars or trucks' + (some.length ? ': ' + some.map((c) => t(c.at) + ' ' + c.name + ': ' + (c.what || c.kind)).join('; ') : ''); };
+    const line = (l, n) => { const some = l.filter((c) => c.truck || has(c, 'person', 'truck')).slice(-n); return l.length + ' in all, ' + l.filter((c) => has(c, 'person')).length + ' with people, ' + l.filter((c) => has(c, 'car', 'truck')).length + ' with cars or trucks' + (some.length ? ': ' + some.map((c) => t(c.at) + ' ' + c.name + ': ' + (c.what || kindsOf(c).join(' and ') || 'something')).join('; ') : ''); };
     const night = all.filter((c) => this.dark(c.at) && nightOf(c.at) === was), now = all.filter((c) => nightOf(c.at) === today);
     return 'Camera recordings (the page "recordings" shows them, for seven days). Since six this morning: ' + line(now, 8) + '. Last night: ' + line(night, 8) + '.';
   }
@@ -251,10 +313,11 @@ class Nights extends EventEmitter {
     for (let i = 0; i <= NIGHTS; i++) { const k = nightOf(Date.now() - i * DAY); if (i < NIGHTS || by[k]) l.push(by[k] || { key: k, n: 0, night: 0 }); }
     const words = /^find:/.test(key || '') ? key.slice(5).trim().slice(0, 60) : '', hits = words ? this.find(words).slice(0, 300) : null; if (words) l.unshift({ key: 'find:' + words, n: hits.length, name: words });
     if (mine.length) l.splice(words ? 1 : 0, 0, { key: 'truck', n: mine.length, name: this.lookout.d.name || 'truck' }); if (kept.length) l.push({ key: 'kept', n: kept.length });
-    const k = words ? 'find:' + words : l.some((n) => n.key === key) ? key : today, list = words ? hits : k === 'truck' ? mine : k === 'kept' ? kept : b.clips.filter((c) => nightOf(c.at) === k);
-    return { on: !!d.on, all: !!d.all, from: d.from, until: d.until, recording: this.now(), tonight: today, night: k, nights: l, full: !!this.full, used: Math.round(this.used()), waiting: this.queue.length + (this.fetching ? 1 : 0), problem: this.problem || null, truck: this.lookout.d.on && this.lookout.d.photos.length ? this.lookout.d.name || 'truck' : '',
-      cams: this.cameras().map((c) => { const w = this.lookout.watches.get(c.id); return { id: c.id, name: c.name, on: cams.includes(c.id), arlo: c.adapter === 'arlo', inside: INSIDE.test(c.name + ' ' + (c.room || '')), state: c.adapter === 'arlo' ? 'arlo' : w ? w.state : 'off', rec: !!(w && w.run && w.run.clip) }; }),
-      clips: list.map((c) => ({ id: c.id, cam: c.cam, name: c.name, at: c.at, len: c.len, kind: kindsOf(c)[0] && (c.truck ? c.kind : kindsOf(c)[0]), kinds: kindsOf(c), what: c.what || '', film: c.film, pic: c.pic, keep: !!c.keep, truck: c.truck || '', maybe: !!c.truck && !c.sure && /^might/.test(c.what || ''), seen: !!c.seen, none: !!c.none, hit: c.hit || 0, size: c.size, fixed: !!c.mended })) };
+    const k = words ? 'find:' + words : l.some((n) => n.key === key) ? key : today, list = words ? hits : k === 'truck' ? mine : k === 'kept' ? kept : b.clips.filter((c) => !c.none && nightOf(c.at) === k), from = new Date(k + 'T06:00:00').getTime(), up = {};
+    if (from) for (const c of this.cameras()) if (c.adapter !== 'arlo' && (b.up || {})[c.id]) up[c.id] = b.up[c.id].filter((u) => u[1] > from && u[0] < from + DAY + 3600000);
+    return { on: !!d.on, all: !!d.all, from: d.from, until: d.until, recording: this.now(), tonight: today, night: k, nights: l, full: !!this.full, used: Math.round(this.used()), waiting: this.queue.length + (this.fetching ? 1 : 0), problem: this.problem || null, rest: this.out > Date.now() || this.lookout.out > Date.now() ? USED_UP() : '', up, truck: this.lookout.d.on && this.lookout.d.photos.length ? this.lookout.d.name || 'truck' : '',
+      cams: this.cameras().map((c) => { const w = this.lookout.watches.get(c.id); const z = b.clips.reduce((m, x) => (x.cam === c.id && !x.none && x.at > m ? x.at : m), 0); return { id: c.id, name: c.name, last: z ? { at: z, night: nightOf(z) } : null, on: cams.includes(c.id), arlo: c.adapter === 'arlo', inside: INSIDE.test(c.name + ' ' + (c.room || '')), state: c.adapter === 'arlo' ? 'arlo' : w ? w.state : 'off', rec: !!(w && w.run && w.run.clip) }; }),
+      clips: list.map((c) => ({ id: c.id, cam: c.cam, name: c.name, at: c.at, len: c.len, kind: kindsOf(c)[0] && (c.truck ? c.kind : kindsOf(c)[0]), kinds: kindsOf(c), what: c.what || '', film: c.film, pic: c.pic, keep: !!c.keep, truck: c.truck || '', maybe: !!c.truck && !c.sure && /^might/.test(c.what || ''), seen: !!c.seen, hit: c.hit || 0, size: c.size, fixed: !!c.mended })) };
   }
 }
 module.exports = { Nights, Clip, nightOf, moments, KINDS };
