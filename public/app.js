@@ -4590,7 +4590,7 @@
     var d = state.devices[id];
     if (!d) return;
     closeCamFull(); napping = ''; camsAt = Date.now();
-    $('camFullName').textContent = d.name;
+    $('camFullName').textContent = d.name; $('camFullRec').setAttribute('data-cam', id);
     var box = $('camFullBox');
     box.innerHTML = '<img alt="" onerror="this.style.display=\'none\'" src="/api/devices/' + encodeURIComponent(id) + '/snapshot?t=' + Date.now() + '">';
     $('camFull').className = 'cam-full';

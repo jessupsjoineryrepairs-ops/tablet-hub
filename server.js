@@ -717,6 +717,7 @@ const server = http.createServer(async (req, res) => {
     }
     // The car or truck to look out for: the photo itself is the body.
     if (p === '/api/nights' && req.method === 'GET') return send(res, 200, nights.view(u.searchParams.get('night')));
+    if (p === '/api/nights/picture' && req.method === 'GET') { try { const b = await nights.picture(u.searchParams.get('id'), u.searchParams.get('t')); res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': b.length, 'Cache-Control': 'no-store' }); return res.end(b); } catch (e) { return send(res, 404, { ok: false, error: e.message }); } }
     if (p === '/api/nights/mend' && req.method === 'POST') { try { await nights.mend(String((await readBody(req)).id || '')); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
     if (p === '/api/nights/teach' && req.method === 'POST') { const b = await readBody(req), x = nights.book.clips.find((c) => c.id === b.id); try { if (x) await nights.teach(x, !!b.it); return send(res, 200, nights.view(b.night)); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
     if (p === '/api/nights' && req.method === 'POST') { const b = await readBody(req); nights.change(b); return send(res, 200, b.quiet ? { ok: true } : nights.view(b.night)); }

@@ -9,6 +9,7 @@
     truck: ['Trucks', 'Truck', 'M2 6.500h11.500V16H9.800a2.800 2.800 0 0 0-5.600 0H2zm13 2.500h3.400l3.600 3.800V16h-1.700a2.800 2.800 0 0 0-5.300 0zM7 14.400a1.900 1.900 0 1 1 0 3.800 1.900 1.900 0 0 1 0-3.800zm10.700 0a1.900 1.900 0 1 1 0 3.800 1.900 1.900 0 0 1 0-3.800z'], animal: ['Animals', 'Animal', 'M12 12c-2.600 0-5.500 3-5.500 5.300 0 1.500 1.100 2.200 2.500 2.200 1.100 0 1.900-.6 3-.6s1.900.6 3 .6c1.400 0 2.500-.7 2.500-2.200C17.500 15 14.600 12 12 12zM5.500 9a1.800 2.300 0 1 0 0 4.600 1.800 2.300 0 0 0 0-4.600zm13 0a1.800 2.300 0 1 0 0 4.600 1.800 2.300 0 0 0 0-4.600zM9.300 4.500a1.800 2.500 0 1 0 0 5 1.800 2.500 0 0 0 0-5zm5.400 0a1.800 2.500 0 1 0 0 5 1.800 2.500 0 0 0 0-5z'],
     other: ['Other', 'Movement', 'M3 12h3l2.500-6 4 13 3-9 1.500 3H21'], none: ['Rain', 'Nothing there', 'M12 4s-6 6.500-6 10.500a6 6 0 0 0 12 0C18 10.500 12 4 12 4z'] };
   var P = { play: 'M8 5v14l11-7z', pause: 'M7 5h4v14H7zm6 0h4v14h-4z', prev: 'M6 6h2v12H6zm3.500 6L18 18V6z', next: 'M16 6h2v12h-2zM6 18l8.500-6L6 6z', full: 'M5 14H3v7h7v-2H5zm-2-4h2V5h5V3H3zm16 9h-5v2h7v-7h-2zM14 3v2h5v5h2V3z', star: 'M12 17.300 18.200 21l-1.600-7L22 9.200l-7.200-.6L12 2 9.200 8.600 2 9.200 7.500 14l-1.700 7z', bin: 'M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.500l-1-1h-5l-1 1H5v2h14z', save: 'M19 9h-4V3H9v6H5l7 7zM5 18v2h14v-2z',
+    find: 'M15.500 14h-.8l-.3-.3a6.500 6.500 0 1 0-.7.7l.3.3v.8l5 5 1.500-1.500zm-6 0a4.500 4.500 0 1 1 0-9 4.500 4.500 0 0 1 0 9z', more: 'M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', sun: 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3.500h-2zm0 18.500h2V23h-2zM1 11h3.500v2H1zm18.500 0H23v2h-3.500zM4.200 5.600l1.400-1.400L8 6.700 6.700 8zm11.800 11.700 1.300-1.300 2.500 2.400-1.400 1.400zM18.400 4.200l1.400 1.400L17.300 8 16 6.700zM6.700 16 8 17.300l-2.400 2.500-1.400-1.400z', photo: 'M4 5h3.200L9 3h6l1.800 2H20a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm8 2.500a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6z',
     loud: 'M3 9v6h4l5 5V4L7 9zm13.500 3A4.500 4.500 0 0 0 14 8v8a4.500 4.500 0 0 0 2.500-4z', zoom: 'M15.500 14h-.8l-.3-.3a6.500 6.500 0 1 0-.7.7l.3.3v.8l5 5 1.500-1.500zm-6 0a4.500 4.500 0 1 1 0-9 4.500 4.500 0 0 1 0 9zM10.500 7h-2v1.500H7v2h1.500V12h2v-1.500H12v-2h-1.500z', quiet: 'M16.500 12A4.500 4.500 0 0 0 14 8v2.200l2.500 2.500zM4.300 3 3 4.300 7.700 9H3v6h4l5 5v-6.700l6.700 6.700 1.300-1.300zM12 4 9.900 6.100 12 8.200z', gear: 'M19.400 13a7.500 7.500 0 0 0 0-2l2-1.600-2-3.500-2.400 1a7.300 7.300 0 0 0-1.700-1L15 3.500h-4l-.4 2.500a7.300 7.300 0 0 0-1.700 1l-2.400-1-2 3.500 2 1.600a7.500 7.500 0 0 0 0 2l-2 1.600 2 3.500 2.400-1a7.300 7.300 0 0 0 1.700 1l.4 2.500h4l.4-2.500a7.300 7.300 0 0 0 1.700-1l2.400 1 2-3.500zM13 15.500a3.500 3.500 0 1 1 0-7 3.500 3.500 0 0 1 0 7z' };
   function svg(d, line) { return '<svg viewBox="0 0 24 24"' + (line ? ' class="ln"' : '') + '><path d="' + d + '"/></svg>'; }
   function kicon(k) { return svg(K[k][2], k === 'other'); }
@@ -21,7 +22,7 @@
   function sorts(c) { return c.none ? ['none'] : c.kinds && c.kinds.length ? c.kinds : ['other']; } // (people and a car in the same one: it's in both)
   function icons(c) { var f = of(c); return [f].concat(sorts(c).filter(function (k) { return k !== f; })).map(function (k) { return '<i class="k-' + k + '">' + kicon(k) + '</i>'; }).join(''); }
   function col(c) { return c.truck ? 'want' : of(c); } // (the truck that is looked out for stands out)
-  function days() { return night === 'kept' || night === 'truck'; } // not one night, but from all of them
+  function days() { return night === 'kept' || night === 'truck' || /^find:/.test(night || ''); } // not one night, but from all of them
   function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; }
   function day(key) { var p = key.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2], 12); }
   function label(key) { var n = Math.round((day(D.tonight) - day(key)) / 864e5); return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : day(key).toLocaleDateString('en-NZ', { weekday: 'short', day: 'numeric' }); }
@@ -39,8 +40,8 @@
     el = document.createElement('div'); el.id = 'nv'; el.className = 'nv hidden';
     el.innerHTML = '<div class="nv-top"><button class="nv-x" aria-label="Close">×</button>' + seg('rec') + '<div class="nv-name"></div></div><div class="nv-nights"></div>' +
       '<div class="nv-main"><div class="nv-left"><div class="nv-stage"><div class="nv-box"><video playsinline muted preload="auto"></video></div><button class="nv-go" aria-label="Play">' + svg(P.play) + '</button><div class="nv-none"></div><div class="nv-at hidden"></div></div>' +
-      '<div class="nv-ctl"><div class="nv-say"><div class="nv-cap"></div><div class="nv-ask"></div></div><div class="nv-bar"><i class="nv-fill"></i><i class="nv-hit"></i><i class="nv-dot"></i></div><div class="nv-btns"><button class="nv-ib" data-nv="prev" aria-label="The one before">' + svg(P.prev) + '</button><button class="nv-ib nv-play" data-nv="play" aria-label="Play or pause"></button><button class="nv-ib" data-nv="next" aria-label="The next one">' + svg(P.next) + '</button><span class="nv-time"></span><span class="nv-gap"></span>' +
-      '<button class="nv-ib tx" data-nv="rate" aria-label="Speed"></button><button class="nv-ib" data-nv="sound" aria-label="Sound"></button><button class="nv-ib" data-nv="zoom" aria-label="Zoom in">' + svg(P.zoom) + '</button><button class="nv-ib" data-nv="keep" aria-label="Keep it">' + svg(P.star) + '</button><a class="nv-ib" data-nv="save" aria-label="Save to this device">' + svg(P.save) + '</a><button class="nv-ib" data-nv="bin" aria-label="Delete">' + svg(P.bin) + '</button><button class="nv-ib" data-nv="full" aria-label="Full screen">' + svg(P.full) + '</button></div></div>' +
+      '<div class="nv-ctl"><div class="nv-say"><div class="nv-cap"></div><div class="nv-ask"></div></div><div class="nv-also"></div><div class="nv-bar"><i class="nv-fill"></i><i class="nv-hit"></i><i class="nv-dot"></i></div><div class="nv-btns"><button class="nv-ib" data-nv="prev" aria-label="The one before">' + svg(P.prev) + '</button><button class="nv-ib nv-play" data-nv="play" aria-label="Play or pause"></button><button class="nv-ib" data-nv="next" aria-label="The next one">' + svg(P.next) + '</button><span class="nv-time"></span><span class="nv-gap"></span>' +
+      '<button class="nv-ib tx" data-nv="rate" aria-label="Speed"></button><button class="nv-ib" data-nv="zoom" aria-label="Zoom in">' + svg(P.zoom) + '</button><button class="nv-ib" data-nv="keep" aria-label="Keep it">' + svg(P.star) + '</button><button class="nv-ib" data-nv="full" aria-label="Full screen">' + svg(P.full) + '</button><button class="nv-ib" data-nv="more" aria-label="More">' + svg(P.more) + '</button></div><div class="nv-more hidden"></div></div>' +
       '<div class="nv-line"></div></div><div class="nv-right"><div class="nv-chips"></div><div class="nv-list"></div></div></div>';
     document.body.appendChild(el); v = q('video'); zoom = window.HubZoom && HubZoom.make ? HubZoom.make(q('.nv-stage'), q('.nv-box'), null) : null;
     v.addEventListener('timeupdate', pos); v.addEventListener('loadedmetadata', pos); v.addEventListener('play', state); v.addEventListener('pause', state); v.addEventListener('ended', function () { if (!step(1)) state(); });
@@ -48,6 +49,22 @@
     el.addEventListener('click', click); bar(); line(); rub();
     // A finger on the night's line or the player's bar mustn't bring the menu in from the side.
     ['touchstart', 'touchmove', 'touchend'].forEach(function (n) { el.addEventListener(n, function (e) { e.stopPropagation(); }, { passive: true }); });
+  }
+  // ---- Search ---- In the place of the days: a word or two, or one of those that are asked for most.
+  var finding = false, TRY = ['Courier', 'Dog', 'Cat', 'Bike', 'Van', 'Somebody last night'];
+  function search(on) {
+    finding = on; var b = q('.nv-nights'); if (!on) { b.nvFind = false; if (/^find:/.test(night || '')) { empty(); drawn = null; kind = cam = 'all'; return load('').catch(function () {}); } return draw(false); }
+    b.nvFind = true; b.innerHTML = '<form class="nv-find"><span>' + svg(P.find) + '</span><input type="search" enterkeyhint="search" autocomplete="off" maxlength="60" placeholder="Courier, dog, red car…" aria-label="Search"><button type="button" data-find="" aria-label="Close the search">×</button></form>' + TRY.map(function (w) { return '<button data-find="' + w + '">' + w + '</button>'; }).join('');
+    b.scrollLeft = 0; var i = b.querySelector('input'), wait = 0, go = function () { clearTimeout(wait); var w = i.value.trim(); if (w) look(w); }; i.value = /^find:/.test(night || '') ? night.slice(5) : ''; i.focus();
+    i.addEventListener('input', function () { clearTimeout(wait); wait = setTimeout(go, 700); }); b.querySelector('form').addEventListener('submit', function (e) { e.preventDefault(); go(); i.blur(); });
+  }
+  function look(w) { if (night === 'find:' + w) return; empty(); drawn = null; kind = cam = 'all'; load('find:' + w).catch(function (er) { U.toast(er.message, true); }); }
+  // ---- What is needed less often, behind the three dots ----
+  function dots(on) {
+    var m = q('.nv-more'); m.classList.toggle('hidden', !on); q('[data-nv=more]').classList.toggle('lit', on); if (!on || !cur) return; var arlo = D.cams.some(function (x) { return x.id === cur.cam && x.arlo; }), day = new Date(cur.at), name = (cur.name + ' ' + day.toLocaleDateString('en-NZ', { day: 'numeric', month: 'short' }) + ' ' + clock(cur.at)).replace(/[^\w -]+/g, '.');
+    var one = function (k, icon, t, more) { return '<' + (more ? 'a' : 'button') + ' class="nv-it" data-nv="' + k + '"' + (more || '') + '>' + svg(icon) + '<span>' + t + '</span></' + (more ? 'a' : 'button') + '>'; }, file = function (href, end) { return ' href="' + U.esc(href) + '" download="' + U.esc(name) + end + '"'; };
+    U.put(m, one('bright', P.sun, el.classList.contains('bright') ? 'Normal picture' : 'Brighter') + (arlo ? one('sound', v.muted ? P.loud : P.quiet, v.muted ? 'Sound on' : 'Sound off') : '') + one('live', TABS[0][2], 'Live now') +
+      (U.onTablet() ? '' : one('pic', P.photo, 'Save this picture', file('/api/nights/picture?id=' + cur.id + '&t=' + v.currentTime.toFixed(2), '.jpg')) + one('save', P.save, 'Save the film', file('/nights/' + cur.film, '.mp4'))) + one('bin', P.bin, 'Delete'));
   }
   // ---- The tabs, the same in all four ----
   var TABS = [['live', 'Live', 'M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z'], ['rec', 'Recordings', 'M4 4h16v2H4zm0 4h10v2H4zm0 4h7v2H4zm0 4h7v2H4zm10-4.5v8l6.5-4z'], ['truck', 'Truck', K.truck[2]], ['set', 'Settings', P.gear]];
@@ -79,10 +96,15 @@
     var t = e.target, k = t.getAttribute('data-nv-set'), b = {}; if (!k && !t.hasAttribute('data-nv-cam')) return;
     if (k === 'on') b.on = t.checked; else b.cams = [].filter.call(this.querySelectorAll('[data-nv-cam]'), function (x) { return x.checked; }).map(function (x) { return x.getAttribute('data-nv-cam'); }); save(b);
   });
-  function save(b) { return U.api('POST', '/api/nights', Object.assign({ night: night }, b)).then(got, function (e) { U.toast(e.message, true); }); }
-  function load(n) { var no = ++loadNo; return U.api('GET', '/api/nights' + (n ? '?night=' + n : '')).then(function (r) { if (no === loadNo) got(r); return r; }); }
+  function save(b) { had = {}; return U.api('POST', '/api/nights', Object.assign({ night: night }, b)).then(got, function (e) { U.toast(e.message, true); }); }
+  // A day that was looked at before is there at once, and made right as soon as the hub has answered. Another one: the old list fades until then.
+  var had = {};
+  function load(n) {
+    var no = ++loadNo, box = el && !/hidden/.test(el.className) && q('.nv-list'), c = n && n !== drawn && had[n]; if (c && D) { got(Object.assign({}, c, { nights: D.nights, cams: D.cams })); loadNo = no; } else if (box && n !== drawn) box.classList.add('wait');
+    return U.api('GET', '/api/nights' + (n ? '?night=' + encodeURIComponent(n) : '')).then(function (r) { had[r.night] = r; if (no === loadNo) got(r); return r; }, function (e) { if (box) box.classList.remove('wait'); throw e; });
+  }
   function got(r) {
-    D = r; night = r.night; var first = drawn !== night; asked = Date.now(); if (inSet() && !U.settingsTyping()) U.renderSettings(); if (!el || /hidden/.test(el.className)) return;
+    if (el) q('.nv-list').classList.remove('wait'); D = r; night = r.night; var first = drawn !== night; asked = Date.now(); if (inSet() && !U.settingsTyping()) U.renderSettings(); if (!el || /hidden/.test(el.className)) return;
     if (cur) { var old = cur; cur = D.clips.filter(function (c) { return c.id === cur.id; })[0] || null; if (!cur && !first) empty(); else if (cur && !cur.fixed && old.fixed) cur.fixed = true; }
     draw(first);
   }
@@ -92,9 +114,9 @@
   function draw(first) {
     drawn = night; if (days()) part = 'all'; var l = shown(), on = D.cams.filter(function (c) { return c.on; }), list = q('.nv-list'), top = list.scrollTop, has = {}, yes = was();
     U.put(q('.nv-name'), !D.on ? 'Switched off' : D.full ? 'The tablet is full' : D.cams.some(function (c) { return c.rec; }) ? '<i class="nv-rec"></i>Recording now' : '<i class="nv-rec still"></i>Watching');
-    U.put(q('.nv-nights'), D.nights.map(function (n) {
+    if (!finding) U.put(q('.nv-nights'), '<button class="nv-look" data-find="?" aria-label="Search">' + svg(P.find) + '<span>Search</span></button>' + D.nights.map(function (n) {
       var k = n.key, last = D.all && k === yes; return (last ? '<button data-night="' + k + '" data-part="night" class="' + (k === night && part === 'night' ? 'on' : '') + '">Last night<small>' + (n.night || '–') + '</small></button>' : '') +
-        '<button data-night="' + k + '" class="' + (k === night && !(last && part === 'night') ? 'on' : '') + '">' + (k === 'kept' ? '★ Kept' : k === 'truck' ? '<span class="k-want">' + kicon('truck') + '</span>' + U.esc(cap(n.name)) : label(k)) + '<small>' + (n.n || '–') + '</small></button>'; }).join(''));
+        '<button data-night="' + k + '" class="' + (k === night && !(last && part === 'night') ? 'on' : '') + '">' + (/^find:/.test(k) ? '“' + U.esc(n.name) + '”' : k === 'kept' ? '★ Kept' : k === 'truck' ? '<span class="k-want">' + kicon('truck') + '</span>' + U.esc(cap(n.name)) : label(k)) + '<small>' + (n.n || '–') + '</small></button>'; }).join(''));
     D.clips.forEach(function (c) { if (inPart(c)) sorts(c).forEach(function (k) { has[k] = (has[k] || 0) + (cam === 'all' || c.cam === cam ? 1 : 0); }); }); if (kind !== 'all' && !has[kind] && has[kind] !== 0) { kind = 'all'; l = shown(); }
     var parts = D.all && !days(); U.put(q('.nv-chips'), (parts || l.length > 1 ? '<div class="nv-sum"><div class="nv-parts">' + (parts ? PARTS.map(function (p) { return '<button data-part="' + p[0] + '" class="' + (part === p[0] ? 'on' : '') + '">' + p[1] + '</button>'; }).join('') : '') + '</div>' + (l.length > 1 ? '<button class="nv-run" data-nv="all">' + svg(P.play) + 'Play all</button>' : '') + '</div>' : '') + '<div class="nv-kinds">' + ['all', 'person', 'car', 'truck', 'animal', 'other', 'none'].filter(function (k) { return /all|person|car|truck/.test(k) || has[k]; }).map(function (k) { var n = k === 'all' ? D.clips.filter(function (c) { return fits(c, 'all', cam); }).length : has[k] || 0; return '<button data-kind="' + k + '" class="k-' + k + (kind === k ? ' on' : '') + '">' + (k === 'all' ? '' : kicon(k)) + (k === 'all' ? 'All' : K[k][0]) + '<small>' + n + '</small></button>'; }).join('') + '</div>' +
       (on.length > 1 ? '<div class="nv-cams"><button data-cam="all" class="' + (cam === 'all' ? 'on' : '') + '">All cameras</button>' + on.map(function (c) { return '<button data-cam="' + U.esc(c.id) + '" class="' + (cam === c.id ? 'on' : '') + '">' + U.esc(c.name) + '</button>'; }).join('') + '</div>' : ''));
@@ -103,7 +125,7 @@
       var g = days() ? new Date(c.at).toLocaleDateString('en-NZ', { weekday: 'long', day: 'numeric', month: 'long' }) : hour(new Date(c.at).getHours()); if (g !== last) { last = g; rows.push(['h' + g, '<h5>' + g + '</h5>']); }
       rows.push([c.id, '<button class="nv-row k-' + col(c) + '" data-clip="' + c.id + '"><span class="nv-pic">' + (c.pic ? '<img loading="lazy" src="/nights/' + c.pic + '" alt="">' : '') + '<em>' + long(c.len) + '</em></span><span class="nv-tx"><b>' + clock(c.at) + (c.keep && !c.truck ? ' <i class="nv-star">★</i>' : '') + '</b><span class="nv-k">' + icons(c) + U.esc(c.kind ? (c.what ? cap(c.what) : K[of(c)][1]) : 'Looking at it…') + '</span><small>' + U.esc(c.name) + '</small></span></button>']);
     });
-    var off = unarmed(); if (!rows.length) rows.push(['-', '<div class="nv-empty">' + (!D.clips.length ? (D.waiting ? 'Getting the recordings…' : !D.on ? 'Recording is switched off.' : night === D.tonight ? 'Nothing has moved yet.' : 'Nothing recorded.') : 'None of these here.') + '</div>']);
+    var off = unarmed(); if (!rows.length) rows.push(['-', '<div class="nv-empty">' + (!D.clips.length ? (/^find:/.test(night) ? 'Nothing like that in the last seven days.' : D.waiting ? 'Getting the recordings…' : !D.on ? 'Recording is switched off.' : night === D.tonight ? 'Nothing has moved yet.' : 'Nothing recorded.') : 'None of these here.') + '</div>']);
     if (off) rows.unshift(['arm', off]); patch(list, rows); all('.nv-row').forEach(function (r) { var c = find(r.getAttribute('data-clip')); r.classList.toggle('seen', !!(c && c.seen)); });
     list.scrollTop = first ? 0 : top; if (first && window.innerWidth < 700) q('.nv-main').scrollTop = 0;
     if (first && !cur && l.length) return play(l[l.length - 1], true); // (the newest: its picture is there, ready to play)
@@ -131,8 +153,10 @@
     var here = c && D.cams.filter(function (x) { return x.id === c.cam; })[0]; U.put(q('.nv-ask'), !c || !D.truck ? '' : c.truck ? (c.maybe ? '<button data-teach="1">That\'s it</button>' : '') + '<button data-teach="">Not it</button>' : /car|truck/.test(of(c)) && !(here && here.inside) ? '<button data-teach="1">It\'s the ' + U.esc(D.truck) + '</button>' : '');
     if (!fixing) U.put(q('.nv-none'), c ? '' : l.length ? 'Pick one from the list' : '');
     q('[data-nv=keep]').classList.toggle('on', !!(c && c.keep)); q('[data-nv=prev]').disabled = i <= 0; q('[data-nv=next]').disabled = i < 0 ? !l.length : i >= l.length - 1;
-    var a = q('[data-nv=save]'), arlo = c && D.cams.some(function (x) { return x.id === c.cam && x.arlo; }); a.classList.toggle('hidden', !c || U.onTablet()); if (c) { a.href = '/nights/' + c.film; a.download = (c.name + ' ' + new Date(c.at).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short' }) + ' ' + clock(c.at)).replace(/[^\w -]+/g, '.') + '.mp4'; }
-    q('[data-nv=sound]').classList.toggle('hidden', !arlo); U.put(q('[data-nv=sound]'), svg(v.muted ? P.quiet : P.loud)); q('.nv-hit').style.display = c && c.hit > 1 ? '' : 'none'; if (c) q('.nv-hit').style.left = Math.min(98, c.hit / Math.max(1, c.len) * 100) + '%';
+    // What the other cameras saw at that same moment.
+    var near = {}; if (c) D.clips.forEach(function (x) { if (x.cam === c.cam || x.none || x.at > c.at + c.len * 1000 + 45000 || x.at + x.len * 1000 < c.at - 45000) return; if (!near[x.cam] || Math.abs(x.at - c.at) < Math.abs(near[x.cam].at - c.at)) near[x.cam] = x; });
+    U.put(q('.nv-also'), Object.keys(near).slice(0, 3).map(function (k) { var x = near[k]; return '<button data-clip="' + x.id + '">' + icons(x) + U.esc(x.name) + '<small>' + clock(x.at) + '</small></button>'; }).join(''));
+    q('.nv-hit').style.display = c && c.hit > 1 ? '' : 'none'; if (c) q('.nv-hit').style.left = Math.min(98, c.hit / Math.max(1, c.len) * 100) + '%';
     all('.nv-row').forEach(function (r) { r.classList.toggle('on', !!c && r.getAttribute('data-clip') === c.id); }); state(); pos();
   }
   function at(l) { for (var i = 0; i < l.length; i++) if (cur && l[i].id === cur.id) return i; return -1; }
@@ -143,7 +167,7 @@
   }
   var rate = 1, fixing = null;
   function play(c, still) {
-    if (!c) return false; var was = cur && cur.id === c.id && v.getAttribute('src'); cur = c;
+    if (!c) return false; dots(false); var was = cur && cur.id === c.id && v.getAttribute('src'); cur = c;
     if (!was) { fixing = null; if (zoom) zoom.reset(); zoomed(); source(c); }
     if (!still) { var p = v.play(); if (p && p.catch) p.catch(function () {}); if (!c.seen) { c.seen = true; U.api('POST', '/api/nights', { id: c.id, seen: true, quiet: true }).catch(function () {}); } }
     player(); lines(D.cams.filter(function (x) { return x.on; }), shown()); calm();
@@ -158,10 +182,10 @@
   }
   function step(n) { var l = shown(), i = at(l); return play(i < 0 ? (n > 0 ? l[0] : null) : l[i + n]); }
   function toggle() { if (!cur) return step(1); if (v.paused) play(cur); else v.pause(); }
-  function shut() { if (/hidden/.test(el.className)) return; empty(); drawn = null; el.className = 'nv hidden'; }
+  function shut() { if (/hidden/.test(el.className)) return; empty(); dots(false); finding = q('.nv-nights').nvFind = false; el.classList.remove('bright'); drawn = null; el.className = 'nv hidden'; }
   // n: which day, or 'truck' or 'kept'; sight: one of the times the truck was seen
-  function open(n, sight) {
-    used = Date.now(); if (!el) build(); var fresh = /hidden/.test(el.className); if (!fresh && !n) return; if (fresh) { kind = cam = part = 'all'; night = drawn = null; el.className = 'nv'; }
+  function open(n, sight, only) {
+    used = Date.now(); if (!el) build(); var fresh = /hidden/.test(el.className); if (!fresh && !n) return; if (fresh) { kind = cam = part = 'all'; night = drawn = null; el.className = 'nv'; } if (/^find:/.test(n || '')) finding = false; if (only) cam = only;
     if (U.state.page === 'cameras') U.go('home'); // (the live cameras underneath rest meanwhile)
     if (fresh && D && !n) { night = D.night; } else if (!fresh) { empty(); drawn = null; }
     return load(n).then(function () { var c = sight && D.clips.filter(function (x) { return x.truck === sight; })[0]; if (c) play(c); return !!c; }, function (e) { U.toast(e.message, true); });
@@ -169,12 +193,12 @@
   // One of the times the truck was seen: here when there is a recording of it, and else false.
   function sight(id) { return U.api('GET', '/api/nights?night=truck').then(function (r) { if (r.night !== 'truck' || !r.clips.some(function (c) { return c.truck === id; })) return false; U.closeSheets(); return open('truck', id); }); }
   function click(e) {
-    var t = e.target, b = t.closest('button,a'), k;
+    var t = e.target, b = t.closest('button,a'), k; if (t.closest('.nv-find') && !b) return; if (!q('.nv-more').classList.contains('hidden') && !(b && /^(?:more|bin|bright|sound)$/.test(b.getAttribute('data-nv') || ''))) { dots(false); if (!b) return; }
     if (!b) { if ((k = t.getAttribute('data-row'))) { cam = cam === k ? 'all' : k; return again(); } if (rubbed) { rubbed = false; return; } if (t.closest('.nv-stage') && el.classList.contains('calm')) return calm(); if (t.closest('.nv-stage')) { if (!two && !(zoom && zoom.at().k > 1)) { clearTimeout(gone); gone = setTimeout(toggle, 340); } } return; } // (two taps zoom in and out: that doesn't start or stop it)
-    if (b.classList.contains('nv-go')) return toggle();
+    if (b.classList.contains('nv-go')) return toggle(); if (b.hasAttribute('data-find')) { k = b.getAttribute('data-find'); if (k === '?') return search(true); if (!k) return search(false); q('.nv-find input').value = k; return look(k); }
     if ((k = b.getAttribute('data-nv'))) return act(k, b);
     if (b.classList.contains('nv-x')) { if (el.classList.contains('wide')) return wide(false); return shut(); }
-    if (b.hasAttribute('data-teach') && cur) { var it = !!b.getAttribute('data-teach'), one = cur; b.disabled = true; U.toast(it ? 'Thanks. The hub knows it better now' : 'Thanks. It won\'t take that one for it again'); return U.api('POST', '/api/nights/teach', { id: one.id, it: it, night: night }).then(got, function (er) { U.toast(er.message, true); }); }
+    if (b.hasAttribute('data-teach') && cur) { var it = !!b.getAttribute('data-teach'), one = cur; b.disabled = true; had = {}; U.toast(it ? 'Thanks. The hub knows it better now' : 'Thanks. It won\'t take that one for it again'); return U.api('POST', '/api/nights/teach', { id: one.id, it: it, night: night }).then(got, function (er) { U.toast(er.message, true); }); }
     if ((k = b.getAttribute('data-night'))) { part = b.getAttribute('data-part') || 'all'; empty(); all('[data-night]').forEach(function (x) { x.classList.toggle('on', x === b); }); if (k === night) return draw(true); drawn = null; return load(k).catch(function (er) { U.toast(er.message, true); }); }
     if ((k = b.getAttribute('data-part'))) { part = k; return again(); }
     if ((k = b.getAttribute('data-kind'))) { kind = k; return again(); }
@@ -185,11 +209,12 @@
   function again() { if (cur && !fits(cur, kind, cam)) empty(); draw(true); }
   var two = false, down = 0;
   function act(k, b) {
+    if (k === 'more') return dots(q('.nv-more').classList.contains('hidden')); if (k === 'bright') { el.classList.toggle('bright'); return dots(false); } if (k === 'live') { var c0 = cur && cur.cam; tab('live'); if (c0) U.camFull(c0); return; }
     if (k === 'play') toggle(); else if (k === 'prev') step(-1); else if (k === 'next') step(1); else if (k === 'full') wide(!el.classList.contains('wide')); else if (k === 'zoom') { var z = q('.nv-stage').getBoundingClientRect(); if (zoom) { zoom.twice(z.left + z.width / 2, z.top + z.height / 2); zoomed(); } } else if (k === 'all') { var f = shown()[0]; if (f) { if (cur && cur.id === f.id) v.currentTime = 0; play(f); } }
     else if (k === 'rate') { var r = [1, 2, 4, 8, 0.5]; rate = r[(r.indexOf(rate) + 1) % r.length]; v.playbackRate = rate; state(); }
-    else if (k === 'sound') { v.muted = !v.muted; player(); }
+    else if (k === 'sound') { v.muted = !v.muted; dots(false); }
     else if (k === 'keep' && cur) { cur.keep = !cur.keep; U.toast(cur.keep ? 'Kept. This one stays' : 'Not kept any more'); save({ id: cur.id, keep: cur.keep }); }
-    else if (k === 'bin' && cur) { if (sure !== cur.id) { sure = cur.id; b.classList.add('sure'); U.toast('Tap again to delete it'); return setTimeout(function () { sure = 0; b.classList.remove('sure'); }, 4000); } sure = 0; b.classList.remove('sure'); var x = cur, l = shown(), i = at(l), n = l[i + 1] || l[i - 1]; v.pause(); D.clips = D.clips.filter(function (c) { return c !== x; }); if (n) play(n, true); else empty(); save({ id: x.id, remove: true }); }
+    else if (k === 'bin' && cur) { if (sure !== cur.id) { sure = cur.id; b.classList.add('sure'); U.toast('Tap again to delete it'); return setTimeout(function () { sure = 0; b.classList.remove('sure'); }, 4000); } sure = 0; b.classList.remove('sure'); var x = cur, l = shown(), i = at(l), n = l[i + 1] || l[i - 1]; v.pause(); D.clips = D.clips.filter(function (c) { return c !== x; }); if (n) play(n, true); else empty(); dots(false); save({ id: x.id, remove: true }); }
   }
   // ---- Pulling through it ---- The film follows the finger: one picture is looked up at a time, and then the one where the finger is by then. (Asked for all of them, the tablet falls behind.)
   var want = null, busy = false, went = false, rubbed = false;
@@ -248,5 +273,7 @@
   // Left open on the hub: it goes away by itself after ten minutes.
   var used = 0; setInterval(function () { if (el && U.onTablet() && !/hidden/.test(el.className) && v.paused && Date.now() - Math.max(used, awake) > 6e5) shut(); }, 30000);
   document.addEventListener('pointerdown', function () { used = Date.now(); }, true);
+  // From a camera that is live to what it recorded.
+  U.$('camFullRec').addEventListener('click', function () { var id = this.getAttribute('data-cam'); U.$('camFullClose').click(); open('', null, id); });
   window.HubNights = { open: open, sight: sight, tab: tab, seg: seg, settings: settings, shut: function () { if (el) shut(); } };
 })();
