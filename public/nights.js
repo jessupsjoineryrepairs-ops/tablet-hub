@@ -1,4 +1,4 @@
-// The Cameras app. "Can you make all this camera stuff one app? I swipe up into my app drawer, there's a camera one, and there's all my camera settings and my feeds and everything in one place." (1 January 2027)
+// The Cam Feed app. "Can you make all this camera stuff one app? I swipe up into my app drawer, there's a camera one, and there's all my camera settings and my feeds and everything in one place." (1 January 2027)
 // Its four tabs: Live (the page with all the cameras, app.js), Recordings (here), Truck (lookout.js) and Settings (app.js, and the night's part here).
 // Recordings: what every camera saw, day and night, for seven days (core/nights.js). The day at the bottom as a line for each camera, the player, and the list beside it.
 // Nothing is written on the picture itself: "it's too hard to see". The page with all the cameras that you swipe to has none of this: "I want it original how it was, just with all the cameras."
@@ -93,7 +93,7 @@
     return d && D.on && D.cams.some(function (c) { return c.arlo && c.on; }) ? '<div class="nv-off"><span>Arlo is disarmed, so its cameras record nothing.</span><button class="btn" data-nv-arm="' + U.esc(d.id) + '">Arm it</button></div>' : '';
   }
   document.addEventListener('click', function (e) { var b = e.target.closest('[data-nv-arm]'); if (!b) return; e.stopPropagation(); b.disabled = true; U.act(b.getAttribute('data-nv-arm'), 'mode', 'armAway').then(function () { U.toast('Arlo records now when something moves'); setTimeout(function () { if (D) got(D); }, 300); }, function () { b.disabled = false; }); }, true);
-  // ---- Cameras → Settings → Recordings ----
+  // ---- Cam Feed → Settings → Recordings ----
   function inSet() { return U.state.setTab === 'cameras' && U.state.camPart !== 'truck' && U.$('settings').className === 'sheet'; }
   function settings() {
     if (!D || Date.now() - asked > 15000) { asked = Date.now(); setTimeout(function () { load(D ? night : '').catch(function () {}); }, 0); } if (!D) return '';

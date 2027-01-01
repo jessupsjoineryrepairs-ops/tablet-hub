@@ -93,5 +93,5 @@ test('a camera that never told its ID is found again at its new address, and nev
 test('a camera that is coming back says so in a word, and only something you can act on is said out loud', () => {
   const s = require('fs').readFileSync(__dirname + '/../public/app.js', 'utf8'), i = s.indexOf('  function livePlain('), livePlain = eval('(' + s.slice(i, s.indexOf('  // Plays a camera into a box', i)) + ')');
   for (const m of ['Waiting for the camera to send its picture, 1 s (try 3). Last time: Arlo answered, but the camera sent no picture (a=fmtp:96 sprop-parameter-sets=Z2QA / Exiting with exit code [rtsps://10.0.0.1:443; ffmpeg has TLS])', 'The hub has the picture, but this screen isn\'t showing it yet.', 'Reconnecting… (levelLoadError)', '', undefined]) assert.strictEqual(livePlain(m), '');
-  assert.match(livePlain('Wrong camera username or password'), /Cameras → Settings/); assert.match(livePlain('Can\'t reach the camera'), /plugged in/); assert.match(livePlain('Too many cameras at once for this tablet. Close one first.'), /Too many/);
+  assert.match(livePlain('Wrong camera username or password'), /Cam Feed → Settings/); assert.match(livePlain('Can\'t reach the camera'), /plugged in/); assert.match(livePlain('Too many cameras at once for this tablet. Close one first.'), /Too many/);
 });
