@@ -108,7 +108,8 @@
     var n = Math.round(at / step), w = want / step, to = want <= 0 && n > 0 ? n - 1 : want >= 100 && at < 99.5 ? n + 1 : w > n + 0.62 ? n + 1 : w < n - 0.62 ? n - 1 : n;
     return to === n ? null : Math.max(0, Math.min(100, to * step));
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { stepTo: stepTo, now: now, tablet: tablet, levels: levels, everything: everything, share: share, boost: boost }; return; }
+  function bar(w, right) { return Math.round(Math.max(w * 0.6, Math.min(w - 10, right)) - 16 - 26); } // how long the bar at the top is: it ends before what is on the right
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { bar: bar, stepTo: stepTo, now: now, tablet: tablet, levels: levels, everything: everything, share: share, boost: boost }; return; }
 
   var U = root.HubUI, el = U.$('playCard'), esc = U.esc, PAUSED_MS = 2 * 60000, AWAY_MS = 2 * 60000;
   var started = {}, held = {}, said = {}, at = null, drawn = '', holding = 0, shut = {};
@@ -138,14 +139,14 @@
     if (!slim && el.parentNode !== document.body) document.body.appendChild(el);
     fit(slim);
   }
-  // On the tablet: one wide bar along the very top, up to the round buttons, so the time and the temperature stay free under it.
+  // On the tablet: one wide bar along the very top, up to the temperature.
   function fit(slim) {
-    var n = document.querySelector('.top-actions'), q = n && n.getBoundingClientRect();
-    el.style.width = slim ? '' : Math.round((q && q.width ? q.left : window.innerWidth - 10) - 16 - 26) + 'px';
+    var page = U.$('pg-home').getBoundingClientRect().left, wide = bar(window.innerWidth, U.homeRight()); // (page: how far the home page still has to slide in)
+    el.style.width = slim ? '' : wide + 'px';
     // "Can it be a bit see-through on the left so I can still see the time?" (31 December 2026): where it lies over the big clock it is, and its words begin beside the clock.
     var t = U.$('time'), r = document.createRange(), z = null, was = el.style.getPropertyValue('--time'), to = ''; if (t && !slim) { r.selectNodeContents(t); if (t.querySelector('small')) r.setEndBefore(t.querySelector('small')); z = r.getBoundingClientRect(); } // (only the time: the bar may lie over AM or PM)
-    if (z && z.width && z.left < 200 && z.right < window.innerWidth * 0.4 && z.top < 61) to = Math.round(z.right - 26 + 16) + 'px';
-    el.classList.toggle('peek', !!to); if (to !== was) { el.style.setProperty('--time', to); if (drawn) far(); }
+    if (z && z.width && z.left - page < 200 && z.right - page < window.innerWidth * 0.4 && z.top < 61) to = Math.round(z.right - page - 26 + 16) + 'px';
+    el.classList.toggle('peek', !!to); el.classList.toggle('tight', !!to && wide - parseInt(to, 10) < 560); if (to !== was) { el.style.setProperty('--time', to); if (drawn) far(); }
   }
   var cur = null;
   function draw(force) {

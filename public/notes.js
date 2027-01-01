@@ -197,6 +197,7 @@
     [['#placedWidgets > *', 4], ['#homeWidgets > *', 4], ['#homeNotes .note-add', 4], ['#time', 1.5], ['#date', 1.5], ['#homeScenes button', 3], ['.home-right > .card:not(.hidden), .home-low .card:not(.hidden)', 1]].forEach(function (q) {
       Array.prototype.forEach.call(document.querySelectorAll('#pg-home ' + q[0]), function (e) { var r = e.getBoundingClientRect(); if (r.width && r.height) out.push({ left: Math.round(r.left - a.left), top: Math.round(r.top - a.top), right: Math.round(r.right - a.left), bottom: Math.round(r.bottom - a.top), weight: q[1] }); });
     });
+    var c = U.corner && U.corner(); if (c) out.push({ left: Math.round(c.left - a.left), top: Math.round(c.top - a.top), right: Math.round(c.right - a.left), bottom: Math.round(c.bottom - a.top), weight: 4 }); // Settings and the volume
     return out;
   }
   function draw() {

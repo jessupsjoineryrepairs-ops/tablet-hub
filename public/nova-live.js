@@ -17,7 +17,7 @@
   var TAIL = 0.45;
   function ringing() { return !!out && nextAt > 0 && out.currentTime < nextAt + TAIL + Math.min(0.6, out.outputLatency || 0); }
 
-  var loud = 1; // her own volume, 0 to 1 (the speaker button at the top)
+  var loud = 1; // her own volume, 0 to 1 (the speaker button)
   // Her voice comes in pieces over the internet, and a piece that is late is a hole in the middle of what she says ("she started talking and cut out for a little bit and started
   // talking", 1 January 2027: there was only a seventh of a second in hand). So a little of it is kept in hand before she starts: as much as this house's connection has needed lately.
   // Every hole makes that more, every answer without one a little less. told: she has come to the end of what she had to say, or looks something up; silence after that is not a hole.

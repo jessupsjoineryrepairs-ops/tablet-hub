@@ -2139,6 +2139,9 @@ body .playcard .btn { flex: none; margin: 0; width: 44px; height: 44px; min-widt
   /* clear over the big clock, its words beside it (playing.js) */
   .playcard.peek { background: none; box-shadow: none; padding-left: var(--time) !important; } .playcard.peek .cfx { -webkit-mask-image: linear-gradient(90deg, rgba(0,0,0,.1) calc(var(--time) - 45px), #000 calc(var(--time) + 5px)); mask-image: linear-gradient(90deg, rgba(0,0,0,.1) calc(var(--time) - 45px), #000 calc(var(--time) + 5px)); }
   .playcard.peek .pl-row:not(.pl-keys) { width: clamp(186px, calc(500px - var(--time)), 31vw); gap: 6px; } .playcard.peek .pl-in { gap: 10px; } .playcard.peek .pl-keys { gap: 4px !important; }
+  /* little room between the time and the temperature: the song comes first. Louder and softer without the slider, and no Stop where there is a pause and a next one. */
+  .playcard.tight .pl-row:not(.pl-keys) { width: auto; gap: 2px; } .playcard.tight .pl-row input[type=range], .playcard.tight .pl-keys:has([data-pl=next]) [data-pl=stop] { display: none; } .playcard.tight .pl-w { padding: 0 6px; } .playcard.tight .pl-in, .playcard.tight .pl-top { gap: 8px; } .playcard.tight .pl-keys { gap: 2px !important; }
+  .playcard.tight .nt-ic.art, .playcard.tight .pl-in:has([data-pl=next]) .nd-txt small:has(~ span) { display: none; } body .playcard.tight .pl-keys .btn:not(.primary), body .playcard.tight .pl-row:not(.pl-keys) .btn { width: 40px; } .playcard.tight .pl-more { padding: 0 5px; }
 }
 /* a song title that is too long for its place slides to its end and back */
 .playcard .nd-txt b i { display: inline-block; font-style: normal; } .playcard .nd-txt b.far { text-overflow: clip; } .playcard .nd-txt b.far i { animation: plFar var(--t, 9s) ease-in-out 2s infinite alternate; } .playcard.still .nd-txt b.far i { animation-play-state: paused; }
@@ -2386,6 +2389,7 @@ body:has(> #sheet.studio:not(.hidden)) #pages, body:has(> #sheet.studio:not(.hid
   #weatherCard .w-today { width: 115px; min-width: 115px; max-width: 115px; }
   #weatherCard .w-dialwrap { width: 250px; max-width: 250px; margin: 4px auto; align-self: center; }
   .fit1 #weatherCard .w-dialwrap { width: 185px; max-width: 185px; }
+  .fit3 #weatherCard .w-dialwrap { width: 140px; max-width: 140px; min-height: 140px; }
   #weatherCard .w-grid { width: max-content; gap: 10px; margin-left: auto; margin-right: auto; align-self: center; }
   #weatherCard .w-grid > div { width: 100px !important; min-width: 100px; max-width: 100px; padding-left: 0 !important; padding-right: 0 !important; }
   #weatherCard .w-old { width: 0; min-width: 100%; }
@@ -2410,6 +2414,14 @@ body:has(> #sheet.studio:not(.hidden)) #pages, body:has(> #sheet.studio:not(.hid
 }
 /* "I want the time to be as high as possible" (28 December 2026): the time, date and notes start right at the top of the tablet's home page. A card that pops up simply covers them. */
 @media (min-width: 901px) { .page-home .home-grid > .home-left { margin-top: -66px; } }
+/* "Move all the right hand side up, in line with the time, and put the volume and the settings button in the bottom right hand corner" (2 January 2027): the temperature stands on the
+   same line as the time. The bar at the top has nothing left to show there, so it lets touches through to what lies under it, and it doesn't slide: while it moves, the corner would be its own. */
+@media (min-width: 901px) {
+  .page-home .home-grid > .home-right { margin-top: -76px; }
+  body.on-home .top { background: none; pointer-events: none; transform: none; transition: none; }
+  body.on-home .top-actions { position: fixed; right: 12px; bottom: 14px; pointer-events: auto; }
+  body.on-home .vol-pop { top: auto; bottom: 74px; max-height: calc(100vh - 88px); }
+}
 /* Each day's morning, afternoon and evening */
 .st-day u { display: flex; justify-content: center; gap: 6px; text-decoration: none; } .st-day s { display: block; text-decoration: none; font-size: 10px; color: #9fb0d0; }
 .sheet.wx-full .st-day u i { width: min(38px, 4.4vh, 3vw); height: min(38px, 4.4vh, 3vw); margin: 0 auto -2px; }
