@@ -6,7 +6,7 @@
   var HOME_DEFAULT_URL = { youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', gemini: 'https://gemini.google.com', google: 'https://www.google.com', metservice: 'https://www.metservice.com', netflix: 'https://www.netflix.com', maps: 'https://www.google.com/maps', bikes: 'https://www.google.com/android/find' };
   var PACKAGES = { youtube: 'com.google.android.youtube', spotify: 'com.spotify.music', gemini: 'com.google.android.apps.bard', google: 'com.google.android.googlequicksearchbox', netflix: 'com.netflix.mediaclient', maps: 'com.google.android.apps.mapslite', metservice: 'com.metservice.kryten', family: 'com.google.android.apps.maps', bikes: 'com.google.android.apps.adm' }; // Maps Go (light) first; the hub tries full Maps if that's what is installed
   var registry = {};
-  var order = ['cameras', 'family', 'bikes', 'youtube', 'spotify', 'gemini', 'google', 'maps', 'metservice', 'netflix', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
+  var order = ['cameras', 'family', 'bikes', 'youtube', 'spotify', 'gemini', 'google', 'maps', 'metservice', 'netflix', 'calc', 'timer', 'notes', 'convert'];
   var BUILTIN = {
     cameras: { title: 'Cam Feed', icon: '▶', logo: '/cameras.svg', color: '#5b43dd', open: function () { close(); if (window.HubNights) window.HubNights.tab('rec'); } }, // (the app with its four tabs, at the recordings; the page you swipe to is just the cameras)
     // Tiles stay inside the hub where they can: YouTube and Music open the hub's own pages, Google and Maps open inside the
@@ -24,8 +24,6 @@
     timer: { title: 'Timer', icon: '⏱', color: '#6d5ef0', open: function () { app('Timer', timerHtml(), timerInit); } },
     notes: { title: 'Notes', icon: '✎', color: '#fbc02d', open: function () { app('Notes', notesHtml(), notesInit); } },
     convert: { title: 'Converter', icon: '⇄', color: '#8e24aa', open: function () { app('Unit converter', convHtml(), convInit); } },
-    clock: { title: 'Big clock', icon: '◷', color: '#3949ab', open: function () { app('', clockHtml(), clockInit, 'clock'); } },
-    light: { title: 'Screen light', icon: '☀', color: '#9e9e9e', open: function () { app('', '<div class="app-light"></div>', null, 'light'); } },
   };
 
   // In the Home app (android/app) the real websites open in a window on top of the hub, also while the tablet is pinned.
@@ -450,14 +448,6 @@
     }
     kind.addEventListener('change', fill); [a, f, t].forEach(function (x) { x.addEventListener('input', calc); x.addEventListener('change', calc); });
     fill();
-  }
-
-  // Big clock
-  function clockHtml() { return '<div class="big-clock"><div id="bcTime"></div><div id="bcDate"></div></div>'; }
-  function clockInit(body) {
-    var tt = body.querySelector('#bcTime'), dd = body.querySelector('#bcDate'), now = null;
-    function tick() { var d = new Date(); var t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); if (t !== now) { now = t; tt.innerHTML = esc(t).replace(/\s*([ap]\.?m\.?)$/i, '<small>$1</small>'); } dd.textContent = d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }); }
-    tick(); var iv = setInterval(tick, 1000); cleanup = function () { clearInterval(iv); };
   }
 
   window.HubApps = {
