@@ -24,6 +24,7 @@ const IDLE_MS = Number(process.env.HUB_LIVE_IDLE_MS) || (BIG ? 60000 : 25000);
 // Each camera is an ffmpeg process: more than a few at once gets the whole tablet's apps killed on a 2 GB tablet. One with over 3.5 GB can show more.
 const maxStreams = (totalMB) => (totalMB > 3500 ? 8 : 3);
 const MAX_STREAMS = Number(process.env.HUB_LIVE_MAX) || maxStreams(require('os').totalmem() / 1048576);
+const SMALL_MS = 20 * 60000; // how long a camera's sharp picture is left alone when it didn't come smoothly
 const LOW_MEM_MB = Number(process.env.HUB_LIVE_LOW_MEM_MB) || 320;
 function freeMemMB() { try { const m = /MemAvailable:\s+(\d+) kB/.exec(require('fs').readFileSync('/proc/meminfo', 'utf8')); return m ? Math.round(Number(m[1]) / 1024) : null; } catch (e) { return null; } }
 const WARM_MS = 30000, WARM_MAX = 12; // an hour
@@ -96,7 +97,7 @@ class Live extends EventEmitter {
     super();
     this.registry = registry;
     this.streams = new Map(); // key -> stream
-    this.direct = new Direct({ idleMs: BIG ? 20000 : 4000 }); // with next to no delay
+    this.rough = new Map(); this.direct = new Direct({ idleMs: BIG ? 20000 : 4000, hole: (f, ms) => this._hole(f, ms) }); // with next to no delay
     sweep(); // left over from last run
     fs.rmSync(DIR, { recursive: true, force: true });
     // However the hub stops (an update, a restart), its ffmpegs go with it. Left behind, they keep the camera busy and write over the next run's files.
@@ -122,7 +123,7 @@ class Live extends EventEmitter {
   // What is going on with one camera, asked for by a screen that has been waiting a while.
   status(devId, quality) {
     const s = this._get(devId, quality);
-    return Object.assign({ playing: this.streams.size, memory: freeMemMB() }, s ? { state: s.state, step: s.step || null, tries: (s.nothing || 0) + 1, lasted: s.lasted || null, seconds: Math.round((Date.now() - (s.at || Date.now())) / 1000), last: s.error || s.last || null } : { state: 'none' });
+    return Object.assign({ playing: this.streams.size, memory: freeMemMB(), best: this.best(devId) }, s ? { state: s.state, step: s.step || null, tries: (s.nothing || 0) + 1, lasted: s.lasted || null, seconds: Math.round((Date.now() - (s.at || Date.now())) / 1000), last: s.error || s.last || null } : { state: 'none' });
   }
 
   // Can this device play live? (Used by the dashboard to choose video or pictures.)
@@ -169,11 +170,35 @@ class Live extends EventEmitter {
     return s.state === 'live' || this._recent(s) ? s : null;
   }
 
+  // "The cameras look a lot better in the Tapo app than mine" (1 January 2027). What a screen gets of a camera on the home Wi-Fi: its sharp picture. The hub gets that from it all day anyway
+  // (core/lookout.js), and the screen gets the same one, so it costs the camera nothing extra. While it doesn't get here smoothly, the small one: live and smooth still go first.
+  best(devId) { const d = this.registry.get(devId), i = d && d.info || {}; return !d || i.cloud || i.battery || Date.now() < this._rough(safe(devId)).until ? 'sub' : 'main'; }
+  _rough(k) { let r = this.rough.get(k); if (!r) this.rough.set(k, r = { holes: [], until: 0, hold: SMALL_MS }); return r; }
+  // Its sharp picture stayed away for a moment. Three times in a minute and a half: the small one for a while, longer each time.
+  _hole(f, ms) {
+    const m = /^(.*)\/main$/.exec(f.key), n = Date.now(); if (!m) return; const r = this._rough(m[1]);
+    r.holes = r.holes.filter((t) => n - t < 90000).concat(ms > 3000 ? [n, n] : n); if (r.holes.length < 3) return; r.holes = [];
+    if (n >= r.until) { if (n - r.until > 3 * 3600000) r.hold = SMALL_MS; r.until = n + r.hold; r.hold = Math.min(4 * 3600000, r.hold * 2); console.log('[live] ' + m[1] + ': its Wi-Fi can\'t keep up with the sharp picture, so the small one on the screens for ' + Math.round((r.until - n) / 60000) + ' min'); }
+    this._down(f);
+  }
+  small(devId, until) { const k = safe(devId), r = this._rough(k), f = this.direct.feeds.get(k + '/main'); r.until = Math.max(r.until, until); if (f) this._down(f); }
+  _down(f) { for (const v of f.viewers) if (!v.along && v.tell) v.tell({ go: 'sub' }); } // (they change over by themselves: app.js playNow)
+  // Is its sharp picture on a screen now?
+  sharp(devId) { const f = this.direct.feeds.get(safe(devId) + '/main'); return !!f && [...f.viewers].some((v) => !v.along); }
+
   // Straight through to a screen (core/direct.js). The small picture, and the only one of a cloud camera, comes out of the stream that runs for it anyway;
   // the big one of a camera on the home Wi-Fi has a connection of its own.
   serveDirect(devId, quality, req, res) {
     const dev = this.registry.get(devId);
     if (!this.canPlay(dev)) return Promise.reject(new Error('This camera can\'t show live video here'));
+    if (quality === 'best') {
+      if (this.best(devId) === 'sub') return this.serveDirect(devId, 'sub', req, res);
+      return this.serveDirect(devId, 'main', req, res).catch((e) => {
+        if (res.destroyed || /screen is gone/.test(e.message)) throw e; // no sharp one: the small one, and for a while that straight away
+        if (!/Too many|password|Stopping/.test(e.message)) { const r = this._rough(safe(devId)); r.until = Math.max(r.until, Date.now() + (/H\.265/.test(e.message) ? 12 * 3600000 : 600000)); }
+        return this.serveDirect(devId, 'sub', req, res);
+      });
+    }
     if (quality !== 'low' && this._q(devId, quality) === 'sub') return this.peek(devId, 'sub').then(() => {
       const s = this.touch(devId, 'sub'); if (!s) throw new Error('Stream stopped');
       if (s.transcode) throw new Error('This picture is H.265, which the tablet can\'t play straight through');

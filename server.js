@@ -1160,13 +1160,14 @@ const server = http.createServer(async (req, res) => {
     }
 
     // ---- Live video (HLS made by core/live.js), or straight through ----
-    m = /^\/live\/([^/]+)\/(sub|main)\/direct$/.exec(p);
+    m = /^\/live\/([^/]+)\/(sub|main|best)\/direct$/.exec(p);
     if (m && req.method === 'GET') {
       try { return await live.serveDirect(decodeURIComponent(m[1]), m[2], req, res); } catch (e) { return res.headersSent ? res.end() : send(res, 503, { error: e.message }); }
     }
-    m = /^\/live\/([^/]+)\/(sub|main)\/(index\.m3u8|seg\d+\.ts)$/.exec(p);
+    m = /^\/live\/([^/]+)\/(sub|main|best)\/(index\.m3u8|seg\d+\.ts)$/.exec(p);
     if (m && req.method === 'GET') {
       const id = decodeURIComponent(m[1]);
+      if (m[2] === 'best') { if (live.best(id) === 'main') return send(res, 200, { ok: true }); m[2] = 'sub'; } // (only asked to have it ready: the sharp one comes straight through, and runs already)
       if (m[3] === 'index.m3u8') {
         let list;
         try {
@@ -1816,7 +1817,7 @@ server.on('error', (e) => { console.error('[fatal] cannot listen on ' + HOST + '
 // Cameras straight through, over a WebSocket (core/direct.js): {"codec"} and then the video, or {"error"}. Only for the hub's own pages.
 const liveSockets = new (require('ws').Server)({ noServer: true, perMessageDeflate: false, maxPayload: 1024 });
 server.on('upgrade', (req, socket, head) => {
-  const m = /^\/live\/([^/?]+)\/(sub|main)\/direct(\?late)?$/.exec(req.url); if (!m) return;
+  const m = /^\/live\/([^/?]+)\/(sub|main|best)\/direct(\?late)?$/.exec(req.url); if (!m) return;
   let from = ''; try { from = new URL(req.headers.origin).host; } catch (e) { /* none */ }
   if (from !== req.headers.host) return socket.destroy();
   let id; try { id = decodeURIComponent(m[1]); } catch (e) { return socket.destroy(); }

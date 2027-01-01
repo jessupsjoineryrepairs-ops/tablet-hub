@@ -64,7 +64,7 @@ function Cam(k, m) {
   c.ws.onmessage = function (ev) {
     if (c.gone) return; if (typeof ev.data !== 'string') c.got(); // (said to the hub, so that it knows when this screen falls behind)
     try {
-      if (typeof ev.data === 'string') { var j = JSON.parse(ev.data); if (j.late != null) c.lateness = j.late; else if (!j.codec) c.fail(j.error || 'Reconnecting…'); return; }
+      if (typeof ev.data === 'string') { var j = JSON.parse(ev.data); if (j.late != null) c.lateness = j.late; else if (j.go) postMessage({ k: c.k, on: 'go', mine: !!j.mine }); else if (j.codec) postMessage({ k: c.k, on: 'kind', q: j.q }); else c.fail(j.error || 'Reconnecting…'); return; }
       var b = new Uint8Array(ev.data), i = 0;
       while (i + 8 <= b.length) { var n = u32(b, i), t = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]); if (n < 8) break; c.box(t, b.subarray(i, i + n)); i += n; }
     } catch (e) { c.fail(e.message, true); }

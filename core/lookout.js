@@ -177,14 +177,13 @@ function sets(moov) {
 
 // ---- A camera that is watched all the time ----
 // "Front lawn camera very glitchy" (1 January 2027). A camera on the Wi-Fi gives two streams at once at most, and its big one is six times as heavy as its small one, most of all while it turns. Watched all day
-// in the big one, with a screen that shows the small one next to it, it had too much to send. So there is one stream from it at a time. Nobody looks: the big one. It's on a screen: the small one that
-// comes for that anyway ('sub'). Its Wi-Fi can't keep up with the big one: the small one for an hour or more ('low'). The new one runs before the old one is let go of, so nothing is missed.
-let stuck = 0, due = Date.now() + 300; setInterval(() => { const n = Date.now(); if (n - due > 600) stuck = n; due = n + 300; }, 300).unref(); // (the hub itself was held up: that's not the camera)
+// in the big one, with a screen that shows the small one next to it, it had too much to send. So there is one stream from it at a time. Nobody looks, or a screen shows the big one (core/live.js best): the big one. A screen shows the small one: that one,
+// which comes for that anyway ('sub'). Its Wi-Fi can't keep up with the big one: the small one for an hour or more ('low'). The new one runs before the old one is let go of, so nothing is missed.
 const EASY_MS = 3600000, ROUGH_MS = 300000;
 class Watch {
   constructor(look, id) { this.look = look; this.id = id; this.stopped = false; this.tries = 0; this.at = 0; this.passes = 0; this.rough = []; this.ease = EASY_MS; this._go(); }
   get state() { return Date.now() - this.at < 10000 ? 'watching' : this.error || 'starting'; }
-  _want() { const l = this.look.live; return l.watched && l.watched(this.id) ? 'sub' : Date.now() < (this.easy || 0) ? 'low' : 'main'; }
+  _want() { const l = this.look.live; return l.watched && l.watched(this.id) ? 'sub' : Date.now() < (this.easy || 0) && !(l.sharp && l.sharp(this.id)) ? 'low' : 'main'; } // (sharp: the screens have been told, and change to the small one in a moment)
   async _go(other) {
     if (this.stopped) return; const q = other || (this.tries % 4 === 3 ? 'low' : this._want()), old = other && this.run, me = { q, ring: [], init: [], motion: new Motion(), got: 0, times: [] }, self = this, ev = new EventEmitter(); if (old) { this.next = me; me.motion.like(old.motion); } else this.run = me;
     me.sink = Object.assign(ev, { along: true, destroyed: false, writeHead() {}, write(b) { try { self._piece(me, b); } catch (e) { self.error = e.message; this.destroy(); } }, end() { this.destroy(); }, destroy() { if (this.destroyed) return; this.destroyed = true; ev.emit('close'); } });
@@ -206,8 +205,8 @@ class Watch {
   }
   // How well the big one gets here. (A camera gives fifteen pictures a second; on Wi-Fi that can't keep up they come in bursts, with a second and more of nothing in between.)
   _bursts(me) {
-    const n = Date.now(), gap = n - (me.came || n); me.came = n; if (me.q !== 'main' || n - stuck < 1500 || gap < 1200) return; this.rough = this.rough.filter((x) => n - x < ROUGH_MS).concat(n);
-    if (this.rough.length >= 6) { this.rough = []; this.easy = n + this.ease; console.log('[lookout] ' + this.id + ': its Wi-Fi can\'t keep up with the big picture, so the small one for ' + Math.round(this.ease / 3600000) + ' h'); this.ease = Math.min(8 * EASY_MS, this.ease * 2); }
+    const n = Date.now(), gap = n - (me.came || n); me.came = n; if (me.q !== 'main' || n - direct.held() < 1500 || gap < 1200) return; this.rough = this.rough.filter((x) => n - x < ROUGH_MS).concat(n);
+    if (this.rough.length >= 6) { this.rough = []; this.easy = n + this.ease; console.log('[lookout] ' + this.id + ': its Wi-Fi can\'t keep up with the big picture, so the small one for ' + Math.round(this.ease / 3600000) + ' h'); this.ease = Math.min(8 * EASY_MS, this.ease * 2); if (this.look.live.small) this.look.live.small(this.id, this.easy); }
   }
   _piece(me, b) {
     const type = b.toString('latin1', 4, 8);
