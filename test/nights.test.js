@@ -2,7 +2,7 @@
 // What every camera saw, day and night, for seven days (core/nights.js).
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-nights-')), sh = path.join(dir, 'ff.sh'); process.env.HUB_DATA_DIR = dir; process.env.HUB_FFMPEG = sh; process.env.HUB_NIGHTS_SLOW_MS = '20';
-const { Lookout, Motion, W, H, FPS } = require('../core/lookout'), { Nights, nightOf, moments, without, wheels } = require('../core/nights');
+const { Lookout, Motion, W, H, FPS } = require('../core/lookout'), { Nights, nightOf, moments, without, wheels, loud } = require('../core/nights'), { sound, inPieces } = require('../core/evenly');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), until = async (f, ms = 6000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(10)) if (f()) return true; return false; };
 const jpg = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(900, 5), Buffer.from([0xff, 0xd9])]), DAY = 86400000;
 fs.writeFileSync(path.join(dir, 'jpg'), jpg); fs.writeFileSync(path.join(dir, 'raw'), Buffer.alloc(W * H * 50, 90)); // (a pretend ffmpeg: a recording of ten seconds in which nothing moves, its pictures, and films that are copied as they are)
@@ -124,6 +124,35 @@ test('a parked van is no truck, whatever Google says; whoever rides a scooter is
   // What was sorted wrongly before is gone through again, once: the parked van goes, the words about it too; the man that Google saw stays.
   sees = { kinds: [], sure: {}, what: '', parked: true }; n.ask = async () => { throw new Error('busy'); }; const old = put(h, 'a9', t - DAY, { kind: 'person', kinds: ['person', 'truck'], what: 'A man and child on scooters, and a van', cam: 'garage' }), fly = put(h, 'c9', t - DAY, { kind: 'person', what: 'Person', eyed: { person: 0.6 } }), right = put(h, 'c8', t - DAY, { kind: 'person', what: 'Person', eyed: { person: 0.9 } });
   await n._sort(); assert.deepStrictEqual([old.kinds, old.what, n.book.clips.find((c) => c.id === 'b4').kinds], [['person'], 'A man and child on scooters', ['person', 'bike']]); assert.deepStrictEqual([fly.kinds, right.kind, right.v, n.view(nightOf(t - DAY)).sorting], [[], 'person', undefined, 0]);
+});
+
+// "These should not be under cars, these are people, these cars are not moving" (2 January 2027)
+test('people past a parked car are never under cars, whoever says so: Arlo, Google, or the hub itself before', async () => {
+  let sees = { kinds: ['person'], sure: { person: 0.9 }, what: 'Person', parked: true }; const seen = [], h = always(home(() => '{"kinds":["person","car"],"what":"A woman walks by, and a car drives away"}')), { n, look } = h, t = Date.now(), best = [{ t: 3, x: 0.1, y: 0.2, w: 0.3, h: 0.3 }]; look.eye = { ok: true, recording: async (f) => { seen.push(path.basename(f, '.mp4')); return sees; } };
+  const add = async (id, x) => { const c = put(h, id, t, Object.assign({ kind: null, what: '', went: true, cam: 'garage' }, x)); n.book.clips = n.book.clips.filter((y) => y !== c); await n._add(c, best, false); return c; };
+  for (let i = 0; i < 5; i++) assert.deepStrictEqual((await add('a1' + i, { kind: 'car' })).kinds, ['person']);
+  sees = { kinds: ['person'], sure: { person: 0.9 }, what: 'Person' }; const near = await add('a20', { kind: 'car' }); assert.deepStrictEqual([near.kinds, near.what], [['person'], 'A woman walks by'], 'so close that the car wasn\'t even to be seen');
+  const lawn = await add('b20', { cam: 'lawn' }); assert.deepStrictEqual(lawn.kinds, ['person', 'car'], 'where none stands, Google\'s word is good');
+  sees = { kinds: ['car'], sure: { car: 0.9 }, what: 'White car' }; assert.deepStrictEqual((await add('a21')).kinds, ['car'], 'one that drives');
+  // Sorted by the version before this one: only what is under cars is gone through again, people first, and nothing else about it changes.
+  sees = { kinds: [], sure: {}, what: '', parked: true }; n.ask = async () => { throw new Error('busy'); }; seen.length = 0; const v2 = (id, kinds, what) => put(h, id, t - DAY, { kind: kinds[0], kinds, what, cam: 'garage', v: 2, eyed: { [kinds[0]]: 0.8 } }), van = v2('a31', ['car'], 'White car'), two = v2('a32', ['person', 'car'], 'A woman and a child, and a van drives away'), man = v2('a33', ['person'], 'A man');
+  await n._sort(); assert.deepStrictEqual([seen, two.kinds, two.what, two.best, van.kinds, man.v, two.eyed.person], [['a32', 'a31'], ['person'], 'A woman and a child', undefined, [], 2, 0.8]); seen.length = 0; await n._sort(); assert.deepStrictEqual(seen, [], 'once');
+});
+
+// "Microphones are on for garage but no audio" (2 January 2027)
+test('sound: found in a film that came in pieces as well; a very quiet one is made louder; silence says so', async () => {
+  const B = (type, ...l) => { const b = Buffer.concat([Buffer.alloc(8)].concat(l)); b.writeUInt32BE(b.length, 0); b.write(type, 4, 'latin1'); return b; }, n32 = (...l) => { const b = Buffer.alloc(l.length * 4); l.forEach((v, i) => b.writeUInt32BE(v, i * 4)); return b; }, tk = (id, sort, kind, many) => B('trak', B('tkhd', n32(0, 0, 0, id, 0)), B('mdia', B('hdlr', n32(0, 0), Buffer.from(sort), n32(0)), B('minf', B('stbl', B('stsd', n32(0, 1, 16), Buffer.from(kind), n32(0)), B('stsz', n32(0, 0, many)))))), bit = (...ids) => B('moof', B('mfhd', n32(0, 1)), ...ids.map((id) => B('traf', B('tfhd', n32(0, id)), B('trun', n32(0, 5)))));
+  const film = (name, ...l) => { const f = path.join(dir, name); fs.writeFileSync(f, Buffer.concat(l)); return f; }, pics = tk(1, 'vide', 'avc1', 0), mic = tk(2, 'soun', 'mp4a', 0), ex = B('mvex', B('trex', n32(0, 2))), data = B('mdat', Buffer.alloc(40));
+  const whole = film('s1.mp4', B('ftyp', n32(0)), data, B('moov', tk(1, 'vide', 'avc1', 9), tk(2, 'soun', 'mp4a', 9))), parts = film('s2.mp4', B('ftyp', n32(0)), B('moov', pics, mic, ex), bit(1), data, bit(1, 2), data), dumb = film('s3.mp4', B('moov', pics, mic, ex), bit(1), data), none = film('s4.mp4', B('moov', tk(1, 'vide', 'avc1', 9)), data), empty = film('s5.mp4', B('moov', tk(1, 'vide', 'avc1', 9), mic), data);
+  assert.deepStrictEqual([whole, parts, dumb, none, empty].map((f) => [sound(f), inPieces(f)]), [['mp4a', false], ['mp4a', true], ['', true], ['', false], ['', false]]);
+  const pcm = (a) => { const b = Buffer.alloc(16000); for (let i = 0; i < 8000; i++) b.writeInt16LE(Math.round(Math.sin(i / 3) * a), i * 2); return b; }; assert.ok(Math.abs(loud(pcm(10000)) - 7071) < 90); assert.ok(loud(pcm(2)) < 3); assert.strictEqual(loud(Buffer.alloc(100)), null);
+  const h = always(home(() => '{}')), { n } = h, old = fs.readFileSync(sh), say = path.join(dir, 'said'), hear = async (f, a) => { fs.writeFileSync(path.join(dir, 'pcm'), pcm(a)); const x = put(h, 'a' + no++, Date.now(), { kind: 'person', cam: 'garage' }); fs.copyFileSync(f, n.file(x.film)); fs.writeFileSync(say, ''); await n._hear(); return [x.sound, !!x.still, !!x.up, fs.readFileSync(say, 'utf8')]; };
+  fs.writeFileSync(sh, '#!/bin/sh\nfor last; do :; done\ncase "$*" in *s16le*) cat ' + dir + '/pcm;; *) echo "$*" >> ' + say + '; cp ' + whole + ' "$last";; esac\n', { mode: 0o755 });
+  try {
+    assert.deepStrictEqual(await hear(whole, 9000), [true, false, false, ''], 'left as it is'); assert.deepStrictEqual(await hear(whole, 2), [false, true, false, '']); assert.deepStrictEqual(await hear(none, 9000), [false, false, false, '']);
+    const soft = await hear(whole, 400); assert.deepStrictEqual(soft.slice(0, 3), [true, false, true]); assert.match(soft[3], /-c:v copy .*-af volume=14\.\d+,alimiter/); const bits = await hear(parts, 9000); assert.deepStrictEqual(bits.slice(0, 3), [true, false, true]); assert.match(bits[3], /-c:v copy -c:a copy/);
+    const v = n.view(), g = v.cams.find((c) => c.id === 'garage'); assert.strictEqual(g.sound, true); assert.deepStrictEqual(v.clips.map((c) => [!!c.mute, c.rev]).sort(), [[false, 0], [false, 4], [false, 4], [true, 0], [true, 0]]); assert.strictEqual(v.cams.find((c) => c.id === 'bed').sound, undefined);
+  } finally { fs.writeFileSync(sh, old, { mode: 0o755 }); }
 });
 
 test('an Arlo\'s recording that doesn\'t come through is asked for again, for as long as Arlo has it', async () => {

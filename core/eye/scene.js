@@ -34,30 +34,39 @@ function colour(p, d) {
 
 const SURE = 0.75, SLIM = 0.42, CARS = ['car', 'truck'], PETS = ['dog', 'cat', 'horse', 'sheep'], sortOf = (d) => (d.is === 'bike' || d.is === 'board' ? 'bike' : CARS.includes(d.is) ? d.is : PETS.includes(d.is) ? 'animal' : d.is);
 const mid = (d) => [d.x + d.w / 2, d.y + d.h / 2], within = (d, v, m) => { const [x, y] = mid(d); return x > v.x - m && x < v.x + v.w + m && y > v.y - m && y < v.y + v.h + m; };
-// Does the picture still show the same in that place? Looked at in six by six parts: most of them as they were, whoever stands in front of the rest. What is drawn round a large van near the camera jumps about, the van doesn't.
-function stays(a, b, d, g) {
+// How much of that place shows the same in both pictures (0 to 1)? Looked at in six by six parts, by what is drawn there and not by how light it is (an Arlo makes everything darker when somebody in white comes near).
+// null: nothing there to go by. What is drawn round a large van near the camera jumps about, the van doesn't.
+function alike(a, b, d, g) {
   const N = 6, M = 5, sx = b.w * g.x, sy = b.h * g.y, x0 = Math.max(0.005, d.x), x1 = Math.min(0.995, d.x + d.w), y0 = Math.max(0.005, d.y), y1 = Math.min(0.995, d.y + d.h), dot = (p, x, y) => { let n = 0; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const o = (Math.max(0, Math.min(p.h - 1, y + j * 2)) * p.w + Math.max(0, Math.min(p.w - 1, x + i * 2))) * 3; n += p.px[o] * 3 + p.px[o + 1] * 6 + p.px[o + 2]; } return n / 90; };
-  if (x1 - x0 < 0.02 || y1 - y0 < 0.02) return false; const A = [], B = []; for (let j = 0; j < N * M; j++) for (let i = 0; i < N * M; i++) { const x = x0 + (x1 - x0) * (i + 0.5) / (N * M), y = y0 + (y1 - y0) * (j + 0.5) / (N * M); A.push(dot(a, Math.round(x * a.w), Math.round(y * a.h))); B.push(dot(b, Math.round(x * b.w + sx), Math.round(y * b.h + sy))); }
-  const light = B.map((v, i) => v - A[i]).sort((p, q) => p - q)[A.length >> 1]; let same = 0, rough = 0; if (Math.abs(light) > 30) return false;
+  if (x1 - x0 < 0.02 || y1 - y0 < 0.02) return null; const at = (p, dx, dy) => { const l = []; for (let j = 0; j < N * M; j++) for (let i = 0; i < N * M; i++) l.push(dot(p, Math.round((x0 + (x1 - x0) * (i + 0.5) / (N * M)) * p.w + dx), Math.round((y0 + (y1 - y0) * (j + 0.5) / (N * M)) * p.h + dy))); return l; }, A = at(a, 0, 0), B = at(b, sx, sy); let same = 0, rough = 0;
   for (let n = 0; n < N * N; n++) {
-    let ma = 0, mb = 0, off = 0; const l = []; for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) { const k = (Math.floor(n / N) * M + j) * N * M + (n % N) * M + i; l.push(k); ma += A[k] / M / M; mb += B[k] / M / M; off += Math.abs(B[k] - A[k] - light) / M / M; }
-    let ab = 0, aa = 0, bb = 0; for (const k of l) { ab += (A[k] - ma) * (B[k] - mb); aa += (A[k] - ma) ** 2; bb += (B[k] - mb) ** 2; } const flat = aa < 25 * 30 && bb < 25 * 30, ok = flat ? off < 7 : off < 30 && ab > 0.75 * Math.sqrt(aa * bb); if (ok) { same++; if (!flat) rough++; } else if (!flat) rough += 0;
+    let ma = 0, mb = 0, ab = 0, aa = 0, bb = 0; const l = []; for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) { const k = (Math.floor(n / N) * M + j) * N * M + (n % N) * M + i; l.push(k); ma += A[k] / M / M; mb += B[k] / M / M; } for (const k of l) { ab += (A[k] - ma) * (B[k] - mb); aa += (A[k] - ma) ** 2; bb += (B[k] - mb) ** 2; }
+    if (aa < 25 * 30 && bb < 25 * 30) continue; rough++; if (ab > 0.75 * Math.sqrt(aa * bb)) same++; // (a bonnet or a wall is the same everywhere: that says nothing)
   }
-  return same >= N * N * 0.55 && rough >= 3;
+  return rough >= 4 ? same / rough : null;
 }
-// shots: [{ t, l: what was seen, views: where something moved just then, turn(o): how far the whole picture went between it and another }] -> what really moved. A car that is in the same place twice is
-// parked, whatever moves in front of it; a person counts as well when they stand there.
+const stays = (a, b, d, g) => alike(a, b, d, g) >= 0.45;
+// "These cars are not moving" (2 January 2027). People who walked close past a parked van hid half of it, and it counted as one that drives. So a car only counts when it's seen to go: it moves along, or its place is
+// empty at another moment: something else to be seen there, no car, and nobody who stands in front of it.
+const over = (d, e) => { const w = Math.min(d.x + d.w, e.x + e.w) - Math.max(d.x, e.x), h = Math.min(d.y + d.h, e.y + e.h) - Math.max(d.y, e.y); return w > 0 && h > 0 ? w * h / (d.w * d.h) : 0; };
+function drives(d, s, o, g, lim, cars) {
+  const like = s.pic && o.pic ? alike(s.pic, o.pic, d, g) : null, at = Object.assign({}, d, { x: d.x + g.x, y: d.y + g.y }); if (like !== null && like >= 0.3) return false;
+  const along = (e) => { const l = e.x - at.x, r = l + e.w - d.w, t = e.y - at.y, b = t + e.h - d.h, go = (p, q) => p * q > 0 && Math.min(Math.abs(p), Math.abs(q)) > lim; return Math.max(e.w, d.w) < Math.min(e.w, d.w) * 1.8 && (go(l, r) || go(t, b)) && over(at, e) < 0.6; };
+  if (cars.some(along)) return true; return like !== null && !cars.some((e) => over(at, e) > 0.25 || over(e, at) > 0.5) && !o.l.some((e) => !CARS.includes(e.is) && over(at, e) > 0.12);
+}
 // Is it the same one in the same place? Somebody who walks in front of it hides a part of it, so two sides of it will do (not one that is cut off by the edge of the picture).
 function stands(d, e, g, lim) {
   const a = { l: d.x + g.x, r: d.x + d.w + g.x, t: d.y + g.y, b: d.y + d.h + g.y }, c = { l: e.x, r: e.x + e.w, t: e.y, b: e.y + e.h }, same = (k) => Math.abs(a[k] - c[k]) < lim && a[k] > 0.01 && a[k] < 0.99;
   const w = Math.min(a.r, c.r) - Math.max(a.l, c.l), h = Math.min(a.b, c.b) - Math.max(a.t, c.t); return (same('l') || same('r')) && (same('t') || same('b')) && w > 0 && h > 0 && w * h > Math.min(d.w * d.h, e.w * e.h) * 0.7 && Math.max(d.w, e.w) < Math.min(d.w, e.w) * 2;
 }
+// shots: [{ t, l: what was seen, views: where something moved just then, turn(o): how far the whole picture went between it and another }] -> what really moved. A car that is in the same place twice is
+// parked, whatever moves in front of it, and so is one that isn't seen to go; a person counts as well when they stand there.
 function movers(shots) {
   const out = []; shots.forEach((s, n) => { for (const d of s.l) {
-    const car = CARS.includes(d.is), near = s.views.some((v) => within(d, v, 0.01) && d.w < v.w * 2.2); let still = 0, moved = 0;
-    shots.forEach((o, m) => { if (m === n || Math.abs(o.t - s.t) < 0.3) return; const g = s.turn ? s.turn(o) : { x: 0, y: 0 }; if (!g) return; const lim = Math.max(g.x || g.y ? 0.03 : 0.012, d.w * 0.07), same = o.l.filter((e) => e.is === d.is || (CARS.includes(e.is) && car)); if (car && (same.some((e) => stands(d, e, g, lim)) || (s.pic && o.pic && stays(s.pic, o.pic, d, g)))) { still++; return; } const go = same.map((e) => Math.max(Math.abs(e.x - d.x - g.x), Math.abs(e.x + e.w - d.x - d.w - g.x), Math.abs(e.y - d.y - g.y), Math.abs(e.y + e.h - d.y - d.h - g.y))); if (go.some((x) => x < lim)) still++; else if (go.some((x) => x < 0.5)) moved++; });
-    if (car && still) out.parked = true;
-    if (car ? still || !(near || (moved && d.sure > 0.55)) || (!moved && d.sure < 0.5) : d.is === 'person' ? !(near || (moved && d.sure > 0.5) || d.sure > 0.7) : still || !(near || moved) || d.sure < 0.5) continue; out.push(Object.assign({ shot: n, at: s.t, near }, d));
+    const car = CARS.includes(d.is), near = s.views.some((v) => within(d, v, 0.01) && d.w < v.w * 2.2); let still = 0, moved = 0, gone = 0;
+    shots.forEach((o, m) => { if (m === n || Math.abs(o.t - s.t) < 0.3) return; const g = s.turn ? s.turn(o) : { x: 0, y: 0 }; if (!g) return; const lim = Math.max(g.x || g.y ? 0.03 : 0.012, d.w * 0.07), same = o.l.filter((e) => e.is === d.is || (CARS.includes(e.is) && car)); if (car && (same.some((e) => stands(d, e, g, lim)) || (s.pic && o.pic && stays(s.pic, o.pic, d, g)))) { still++; return; } if (car && drives(d, s, o, g, lim, same)) gone++; const go = same.map((e) => Math.max(Math.abs(e.x - d.x - g.x), Math.abs(e.x + e.w - d.x - d.w - g.x), Math.abs(e.y - d.y - g.y), Math.abs(e.y + e.h - d.y - d.h - g.y))); if (go.some((x) => x < lim)) still++; else if (go.some((x) => x < 0.5)) moved++; });
+    if (car && (still || !gone)) out.parked = true;
+    if (car ? still || !gone || d.sure < (moved ? 0.4 : 0.5) : d.is === 'person' ? !(near || (moved && d.sure > 0.5) || d.sure > 0.7) : still || !(near || moved) || d.sure < 0.5) continue; out.push(Object.assign({ shot: n, at: s.t, near }, d));
   } });
   const all = out; const l = out.filter((d) => !(PETS.includes(d.is) && out.some((p) => p.shot === d.shot && p.is === 'person' && within(d, p, 0) && d.h > p.h * 0.6))); l.parked = !!all.parked && !l.some((d) => CARS.includes(d.is)); return l; // (somebody who bends down isn't a dog)
 }
@@ -118,4 +127,4 @@ async function vehicles(look, { pics, dim, wide }) {
   const out = []; for (let n = 0; n < pics.length && n < 3; n++) { const p = await jpeg(Buffer.from(pics[n])), long = Math.max(p.w, p.h), side = Math.min(p.w, p.h), at = (s) => ({ x: (p.w - s) / 2, y: (p.h - s) / 2, side: s }); let l = (await look(p, (wide ? tiles(p.w, p.h) : []).concat(at(long)), 0.22)).filter((d) => CARS.includes(d.is)); if (!l.length && !wide && long > side * 1.2) l = (await look(p, [at(side)], 0.22)).filter((d) => CARS.includes(d.is));
     for (const d of l) { const c = colour(p, d), k = (v) => Math.round(Math.max(0, Math.min(1, v)) * 1000); out.push({ n, body: d.is, sure: Math.round(d.sure * 100), box: [k(d.y), k(d.x), k(d.y + d.h), k(d.x + d.w)], colour: dim ? '' : c.name, dark: c.dark, light: c.light, strong: c.strong }); } } return out;
 }
-module.exports = { SQUARE, unsure, holds, riding, stays, recording, vehicles, movers, words, colour, around, tiles, moved, ppm, jpeg, frame };
+module.exports = { SQUARE, unsure, holds, riding, stays, alike, recording, vehicles, movers, words, colour, around, tiles, moved, ppm, jpeg, frame };
