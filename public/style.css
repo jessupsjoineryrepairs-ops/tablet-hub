@@ -790,17 +790,9 @@ body.night .wx-line { stroke: #8b7cff; } body.night .wx-area { fill: #8b7cff; }
 .drawer-tile .ico { width: 64px; height: 64px; border-radius: 18px; display: flex; align-items: center; justify-content: center; font-size: 30px; color: #fff; }
 @keyframes drawerUp { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 .app-view { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 80; background: var(--bg); color: var(--ink); display: flex; flex-direction: column; }
-.app-view.clock, .app-view.light { background: #000; }
-.app-view.light { background: #fff8e6; }
 .app-bar { display: flex; align-items: center; justify-content: space-between; padding: 14px 22px; font-size: 22px; }
 .app-close { padding: 12px 20px; border: 0; border-radius: 12px; background: var(--hover); color: var(--ink); font-size: 18px; font-weight: 700; }
-.app-view.clock .app-close, .app-view.light .app-close { position: fixed; right: 18px; top: 14px; opacity: .45; }
 .app-body { flex: 1; display: flex; align-items: center; justify-content: center; padding: 10px 22px 30px; overflow: auto; }
-.app-light { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: #fff8e6; }
-.big-clock { text-align: center; color: #fff; }
-.big-clock #bcTime { font-size: min(26vw, 36vh); font-weight: 200; line-height: 1; }
-.big-clock #bcTime { white-space: nowrap; } .big-clock #bcTime small { font-size: .2em; font-weight: 400; margin-left: .3em; opacity: .7; } /* (am or pm was as big as the time, on a line of its own) */
-.big-clock #bcDate { font-size: 3vw; opacity: .7; margin-top: 2vh; }
 .calc { width: min(420px, 92vw); }
 .calc-out { text-align: right; font-size: 54px; font-weight: 300; padding: 10px 14px; min-height: 76px; overflow: hidden; }
 .calc-keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
@@ -2049,7 +2041,6 @@ body.night .ls-open small { color: #b9b0ff; }
 .lights-top { justify-content: flex-start; gap: 14px; } .lights-top button { order: -1; } .lights-top { padding-left: 14px; }
 .cam-full-bar #camFullClose { order: -1; margin: 0 14px 0 0; }
 .page-close, .page-close.next { order: -1; margin: 0 14px 0 0; } .app-bar .app-close { order: -1; margin: 0 14px 0 0; } .app-bar { justify-content: flex-start; }
-.app-view.clock .app-close, .app-view.light .app-close { right: auto; left: calc(18px + var(--sal, 0px)); }
 @media (max-width: 700px) { #settings .close { left: 14px; } #settings h2 { margin: 2px 0 10px 52px; } #settings #updNow { right: 16px; } }
 .pin-card > h2 { margin: 0 0 4px; }
 
