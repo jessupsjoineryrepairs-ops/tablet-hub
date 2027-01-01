@@ -23,6 +23,7 @@
   function of(c) { return c.kind || 'other'; }
   function sorts(c) { return c.kinds || []; } // (people and a car in the same one: it's in both)
   function icons(c) { var f = of(c); return [f].concat(sorts(c).filter(function (k) { return k !== f; })).map(function (k) { return '<i class="k-' + k + '">' + kicon(k) + '</i>'; }).join(''); }
+  function film(c) { return '/nights/' + c.film + (c.rev || c.fixed ? '?' + (c.rev || 2) : ''); } // (made again since, or made louder: not the old one that the browser still has)
   function pic(c) { return '/nights/' + c.pic + (c.shape ? '?' + c.shape : ''); } // (made again since: not the old one that the browser still has)
   function words(c) { return c.what ? cap(c.what) : K[of(c)][1]; }
   function col(c) { return c.truck ? 'want' : of(c); } // (the truck that is looked out for stands out)
@@ -44,7 +45,7 @@
     el = document.createElement('div'); el.id = 'nv'; el.className = 'nv hidden';
     el.innerHTML = '<div class="nv-top"><button class="nv-x" aria-label="Close">×</button>' + seg('rec') + '<div class="nv-name"></div></div><div class="nv-nights"></div>' +
       '<div class="nv-main"><div class="nv-left"><div class="nv-stage"><div class="nv-box"><video playsinline muted preload="auto"></video><canvas class="nv-quick hidden"></canvas></div><button class="nv-go" aria-label="Play">' + svg(P.play) + '</button><div class="nv-none"></div><div class="nv-at hidden"></div></div>' +
-      '<div class="nv-ctl"><div class="nv-bar"><div class="nv-rail"><i class="nv-fill"></i></div><i class="nv-hit"></i><div class="nv-slide"><i class="nv-dot"></i></div></div><div class="nv-btns"><button class="nv-ib" data-nv="prev" aria-label="The one before">' + svg(P.prev) + '</button><button class="nv-ib nv-play" data-nv="play" aria-label="Play or pause"></button><button class="nv-ib" data-nv="next" aria-label="The next one">' + svg(P.next) + '</button><span class="nv-time"></span><span class="nv-who"></span><span class="nv-gap"></span>' +
+      '<div class="nv-ctl"><div class="nv-bar"><div class="nv-rail"><i class="nv-fill"></i></div><i class="nv-hit"></i><div class="nv-slide"><i class="nv-dot"></i></div></div><div class="nv-btns"><button class="nv-ib" data-nv="prev" aria-label="The one before">' + svg(P.prev) + '</button><button class="nv-ib nv-play" data-nv="play" aria-label="Play or pause"></button><button class="nv-ib" data-nv="next" aria-label="The next one">' + svg(P.next) + '</button><button class="nv-ib" data-nv="sound" aria-label="Sound"></button><span class="nv-time"></span><span class="nv-who"></span><span class="nv-gap"></span>' +
       '<button class="nv-ib tx" data-nv="rate" aria-label="Speed"></button><button class="nv-ib" data-nv="zoom" aria-label="Zoom in">' + svg(P.zoom) + '</button><button class="nv-ib" data-nv="keep" aria-label="Keep it">' + svg(P.star) + '</button><button class="nv-ib" data-nv="full" aria-label="Full screen">' + svg(P.full) + '</button><button class="nv-ib" data-nv="more" aria-label="More">' + svg(P.more) + '</button></div><div class="nv-more hidden"></div></div>' +
       '<div class="nv-line"></div></div><div class="nv-right"><div class="nv-chips"></div><div class="nv-list"></div></div></div>';
     document.body.appendChild(el); v = q('video'); zoom = window.HubZoom && HubZoom.make ? HubZoom.make(q('.nv-stage'), q('.nv-box'), null) : null;
@@ -70,7 +71,7 @@
     var near = {}; D.clips.forEach(function (x) { if (x.cam === cur.cam || x.at > cur.at + cur.len * 1000 + 45000 || x.at + x.len * 1000 < cur.at - 45000) return; if (!near[x.cam] || Math.abs(x.at - cur.at) < Math.abs(near[x.cam].at - cur.at)) near[x.cam] = x; }); // (what the other cameras saw at that same moment)
     var one = function (k, icon, t, more) { return '<' + (more ? 'a' : 'button') + ' class="nv-it" data-nv="' + k + '"' + (more || '') + '>' + svg(icon) + '<span>' + t + '</span></' + (more ? 'a' : 'button') + '>'; }, file = function (href, end) { return ' href="' + U.esc(href) + '" download="' + U.esc(name) + end + '"'; };
     U.put(m, '<div class="nv-put"><small>Belongs under</small><div>' + SORTS.map(function (k) { return '<button class="k-' + k + (sorts(cur).indexOf(k) >= 0 ? ' on' : '') + '" data-put="' + k + '">' + kicon(k) + K[k][0] + '</button>'; }).join('') + '</div></div>' + (cur.truck ? (cur.maybe ? '<button class="nv-it" data-teach="1">' + svg(K.truck[2]) + '<span>That\'s it</span></button>' : '') + '<button class="nv-it" data-teach="">' + svg(P.no) + '<span>Not it</span></button>' : '') +
-      Object.keys(near).slice(0, 3).map(function (k) { var x = near[k]; return '<button class="nv-it k-' + col(x) + '" data-clip="' + x.id + '">' + kicon(of(x)) + '<span>' + U.esc(x.name) + ' ' + clock(x.at) + '</span></button>'; }).join('') + one('bright', P.sun, el.classList.contains('bright') ? 'Normal picture' : 'Brighter') + one('sound', cur.mute ? P.quiet : v.muted ? P.loud : P.quiet, cur.mute ? 'No sound in this one' : v.muted ? 'Sound on' : 'Sound off') + one('live', TABS[0][2], 'Live now') +
+      Object.keys(near).slice(0, 3).map(function (k) { var x = near[k]; return '<button class="nv-it k-' + col(x) + '" data-clip="' + x.id + '">' + kicon(of(x)) + '<span>' + U.esc(x.name) + ' ' + clock(x.at) + '</span></button>'; }).join('') + one('bright', P.sun, el.classList.contains('bright') ? 'Normal picture' : 'Brighter') + one('live', TABS[0][2], 'Live now') +
       (U.onTablet() ? '' : one('pic', P.photo, 'Save this picture', file('/api/nights/picture?id=' + cur.id + '&t=' + v.currentTime.toFixed(2), '.jpg')) + one('save', P.save, 'Save the film', file('/nights/' + cur.film, '.mp4'))) + one('bin', P.bin, 'Delete'));
     m.style.marginTop = ''; var low = m.parentNode.getBoundingClientRect().top + m.offsetTop + m.offsetHeight - window.innerHeight + 10; if (low > 0) m.style.marginTop = -low + 'px'; // (a long one on a small phone moves up, rather than off the screen)
   }
@@ -97,7 +98,7 @@
   function settings() {
     if (!D || Date.now() - asked > 15000) { asked = Date.now(); setTimeout(function () { load(D ? night : '').catch(function () {}); }, 0); } if (!D) return '';
     return '<h3>Recordings</h3><label class="check-inline"><input type="checkbox" data-nv-set="on"' + (D.on ? ' checked' : '') + '> Record everything that moves, day and night</label>' + unarmed() + (!D.on ? '' :
-      D.cams.map(function (c) { var s = !c.on ? '' : c.arlo ? 'Arlo records it, the hub keeps it' : c.rec ? 'Recording something now' : c.state === 'watching' ? 'Watching' : c.state === 'starting' || c.state === 'off' ? 'Starting…' : c.state; return '<div class="set-row"><div><label class="check-inline" style="margin:0"><input type="checkbox" data-nv-cam="' + U.esc(c.id) + '"' + (c.on ? ' checked' : '') + '> ' + U.esc(c.name) + '</label><div class="muted small">' + U.esc(s) + '</div></div></div>'; }).join('') +
+      D.cams.map(function (c) { var s = !c.on ? '' : c.arlo ? 'Arlo records it, the hub keeps it' + (c.sound === undefined ? '' : c.sound ? ' · the newest one has sound' : ' · the newest one came without sound') : c.rec ? 'Recording something now' : c.state === 'watching' ? 'Watching' : c.state === 'starting' || c.state === 'off' ? 'Starting…' : c.state; return '<div class="set-row"><div><label class="check-inline" style="margin:0"><input type="checkbox" data-nv-cam="' + U.esc(c.id) + '"' + (c.on ? ' checked' : '') + '> ' + U.esc(c.name) + '</label><div class="muted small">' + U.esc(s) + '</div></div></div>'; }).join('') +
       '<div class="sub">Seven days are kept, then the oldest goes by itself. What you keep with the star stays, and so does your truck. ' + (D.used >= 1000 ? (D.used / 1000).toFixed(1) + ' GB' : D.used + ' MB') + ' used.</div>' + (D.rest || D.problem ? '<div class="sub">' + U.esc(D.rest || 'Google isn\'t answering just now.') + ' The hub sorts the recordings by itself meanwhile.</div>' : ''));
   }
   U.$('setBody').addEventListener('change', function (e) {
@@ -113,7 +114,7 @@
   }
   function got(r) {
     if (el) q('.nv-list').classList.remove('wait'); D = r; night = r.night; var first = drawn !== night; asked = Date.now(); if (inSet() && !U.settingsTyping()) U.renderSettings(); if (!el || /hidden/.test(el.className)) return;
-    if (cur) { var old = cur; cur = D.clips.filter(function (c) { return c.id === cur.id; })[0] || null; if (!cur && !first) empty(); else if (cur && !cur.fixed && old.fixed) cur.fixed = true; }
+    if (cur) { var old = cur; cur = D.clips.filter(function (c) { return c.id === cur.id; })[0] || null; if (!cur && !first) empty(); else if (cur && !cur.fixed && old.fixed) cur.fixed = true; } state();
     draw(first);
   }
 
@@ -180,7 +181,7 @@
     all('.nv-row').forEach(function (r) { r.classList.toggle('on', !!c && r.getAttribute('data-clip') === c.id); }); state(); pos();
   }
   function at(l) { for (var i = 0; i < l.length; i++) if (cur && l[i].id === cur.id) return i; return -1; }
-  function state() { U.put(q('.nv-play'), svg(v.paused ? P.play : P.pause)); el.classList.toggle('going', !v.paused); U.put(q('[data-nv=rate]'), (v.playbackRate === 0.5 ? '½' : v.playbackRate) + '×'); }
+  function state() { var s = q('[data-nv=sound]'), no = !!(cur && cur.mute); U.put(s, svg(no || v.muted ? P.quiet : P.loud)); s.classList.toggle('no', no); s.setAttribute('aria-label', no ? 'No sound in this one' : v.muted ? 'Sound on' : 'Sound off'); U.put(q('.nv-play'), svg(v.paused ? P.play : P.pause)); el.classList.toggle('going', !v.paused); U.put(q('[data-nv=rate]'), (v.playbackRate === 0.5 ? '½' : v.playbackRate) + '×'); }
   // ---- The bar ---- "The scrubbing bar is like really stuttery. It needs to be smooth." (1 January 2027) A film says where it is four times a second, and the bar jumped along with that. Now it glides by itself, evenly,
   // on the part of the screen's work that goes on even when the page is busy, and is only nudged when it gets ahead or behind.
   var gl = null;
@@ -204,13 +205,13 @@
     player(); mark(); calm(); ahead(c, still);
     var r = q('.nv-row.on'), b = q('.nv-list'); if (r) { if (!still) r.classList.add('seen'); if (r.offsetTop < b.scrollTop + 30 || r.offsetTop + r.offsetHeight > b.scrollTop + b.clientHeight - 10) b.scrollTop = r.offsetTop - b.clientHeight / 3; } return true;
   }
-  function source(c) { v.poster = c.pic ? pic(c) : ''; v.src = '/nights/' + c.film + (c.fixed ? '?2' : ''); v.defaultPlaybackRate = v.playbackRate = rate; want = null; }
+  function source(c) { v.poster = c.pic ? pic(c) : ''; v.src = film(c); v.defaultPlaybackRate = v.playbackRate = rate; want = null; }
   // While one is looked at: its small pictures, for pulling through it, and the film that comes next, so that it's there at once.
   var strip = null, soon = 0;
   function ahead(c, still) {
     if (strip && strip.id === c.id) return; strip = null; quick(false); clearTimeout(soon); soon = setTimeout(function () {
       if (cur !== c && !(cur && cur.id === c.id)) return; var i = new Image(); i.onload = function () { if (cur && cur.id === c.id) strip = { id: c.id, img: i, w: i.naturalWidth / 8, h: i.naturalHeight / 6, fps: 48 / ((c.len || 1) + 0.5) }; }; i.src = '/api/nights/strip?id=' + c.id;
-      var l = shown(), n = l[at(l) + 1]; if (!still && n && n.size < 2e7 && window.innerWidth >= 700 && window.fetch) fetch('/nights/' + n.film + (n.fixed ? '?2' : '')).then(function (r) { return r.blob(); }).catch(function () {});
+      var l = shown(), n = l[at(l) + 1]; if (!still && n && n.size < 2e7 && window.innerWidth >= 700 && window.fetch) fetch(film(n)).then(function (r) { return r.blob(); }).catch(function () {});
     }, still ? 900 : 500);
   }
   function quick(on, t) {
@@ -257,7 +258,7 @@
     if (k === 'more') return dots(q('.nv-more').classList.contains('hidden')); if (k === 'bright') { el.classList.toggle('bright'); return dots(false); } if (k === 'live') { var c0 = cur && cur.cam; tab('live'); if (c0) U.camFull(c0); return; }
     if (k === 'play') toggle(); else if (k === 'prev') step(-1); else if (k === 'next') step(1); else if (k === 'full') wide(!el.classList.contains('wide')); else if (k === 'zoom') { var z = q('.nv-stage').getBoundingClientRect(); if (zoom) { zoom.twice(z.left + z.width / 2, z.top + z.height / 2); zoomed(); } } else if (k === 'all') { var f = shown()[0]; if (f) { if (cur && cur.id === f.id) v.currentTime = 0; play(f); } }
     else if (k === 'rate') { var r = [1, 2, 4, 8, 0.5]; rate = r[(r.indexOf(rate) + 1) % r.length]; v.playbackRate = rate; state(); }
-    else if (k === 'sound') { dots(false); if (cur && cur.mute) return U.toast(D.cams.some(function (x) { return x.id === cur.cam && x.arlo; }) ? 'Arlo recorded this one without sound. In the Arlo app: Devices, ' + cur.name + ', Settings, Audio Settings, Microphone on' : cur.name + ' is recorded without sound', true); v.muted = !v.muted; v.volume = 1; U.toast(v.muted ? 'Sound off' : 'Sound on'); }
+    else if (k === 'sound') { dots(false); if (cur && cur.mute) return U.toast(D.cams.some(function (x) { return x.id === cur.cam && x.arlo; }) ? (cur.still ? 'Arlo recorded only silence here' : 'Arlo sent this one without sound') + '. In the Arlo app: Devices, ' + cur.name + ', Settings, Audio Settings, Microphone on' : cur.name + ' is recorded without sound', true); v.muted = !v.muted; v.volume = 1; state(); U.toast(v.muted ? 'Sound off' : 'Sound on'); }
     else if (k === 'keep' && cur) { cur.keep = !cur.keep; U.toast(cur.keep ? 'Kept. This one stays' : 'Not kept any more'); save({ id: cur.id, keep: cur.keep }); }
     else if (k === 'bin' && cur) { if (sure !== cur.id) { sure = cur.id; b.classList.add('sure'); U.toast('Tap again to delete it'); return setTimeout(function () { sure = 0; b.classList.remove('sure'); }, 4000); } sure = 0; b.classList.remove('sure'); var x = cur, l = shown(), i = at(l), n = l[i + 1] || l[i - 1]; v.pause(); D.clips = D.clips.filter(function (c) { return c !== x; }); if (n) play(n, true); else empty(); dots(false); save({ id: x.id, remove: true }); }
   }

@@ -32,14 +32,23 @@ function evenly(file) {
     return false;
   } finally { fs.closeSync(f); }
 }
-// The head of a film, where its tables are.
-function head(file) {
-  const f = fs.openSync(file, 'r'); try { const h = Buffer.alloc(16), size = fs.fstatSync(f).size; let at = 0; for (let i = 0; i < 12 && at + 8 <= size; i++) { fs.readSync(f, h, 0, 16, at); let n = h.readUInt32BE(0); if (n === 1) n = Number(h.readBigUInt64BE(8)); if (n < 8) break; if (h.toString('latin1', 4, 8) === 'moov') { if (n > 2e7) return null; const m = Buffer.alloc(n); fs.readSync(f, m, 0, n, at); return m; } at += n; } return null; } finally { fs.closeSync(f); }
+// The parts of a film that say what is in it: its head, and what comes in pieces after it ("fragments": [the kind, its bytes], ...; only the small tables, not the pictures).
+function parts(file, kinds, most) {
+  const f = fs.openSync(file, 'r'), out = []; try { const h = Buffer.alloc(16), size = fs.fstatSync(f).size; let at = 0; for (let i = 0; i < 4000 && out.length < most && at + 8 <= size; i++) { fs.readSync(f, h, 0, 16, at); let n = h.readUInt32BE(0); const type = h.toString('latin1', 4, 8); if (n === 1) n = Number(h.readBigUInt64BE(8)); else if (n === 0) n = size - at; if (n < 8) break; if (kinds.includes(type)) { if (n > 2e7) return out; const m = Buffer.alloc(n); fs.readSync(f, m, 0, n, at); out.push([type, m]); } at += n; } return out; } finally { fs.closeSync(f); }
 }
-// "When I turn on sound there's nothing" (1 January 2027). Which sort of sound is in this film ('mp4a', 'Opus', ...)? '' when there is none, and null when it can't be told.
+// "When I turn on sound there's nothing", and "microphones are on for garage but no audio" (2 January 2027). Which sort of sound is in this film ('mp4a', 'Opus', ...)? '' when there is none, and null when it
+// can't be told. A film that came in pieces has empty tables in its head: then it's in the pieces whether there is any.
 function sound(file) {
-  const m = head(file); if (!m) return null;
-  for (const t of find(m, ['trak'], 8, m.length)) { const hd = find(m, ['mdia', 'hdlr'], t.from, t.to)[0]; if (!hd || m.toString('latin1', hd.from + 8, hd.from + 12) !== 'soun') continue; const d = find(m, ['mdia', 'minf', 'stbl', 'stsd'], t.from, t.to)[0], z = find(m, ['mdia', 'minf', 'stbl', 'stsz'], t.from, t.to)[0]; if (!d || d.from + 16 > d.to) return null; if (z && z.from + 12 <= z.to && !m.readUInt32BE(z.from + 8)) return ''; return m.toString('latin1', d.from + 12, d.from + 16); }
-  return '';
+  const head = parts(file, ['moov'], 1)[0]; if (!head) return null; const m = head[1]; let sure = true, late = null;
+  for (const t of find(m, ['trak'], 8, m.length)) {
+    const hd = find(m, ['mdia', 'hdlr'], t.from, t.to)[0]; if (!hd || m.toString('latin1', hd.from + 8, hd.from + 12) !== 'soun') continue; const d = find(m, ['mdia', 'minf', 'stbl', 'stsd'], t.from, t.to)[0], z = find(m, ['mdia', 'minf', 'stbl', 'stsz'], t.from, t.to)[0]; if (!d || d.from + 16 > d.to) { sure = false; continue; }
+    const kind = m.toString('latin1', d.from + 12, d.from + 16); if (!z || z.from + 12 > z.to || m.readUInt32BE(z.from + 8)) return kind; if (!pieces(m)) continue;
+    const th = find(m, ['tkhd'], t.from, t.to)[0], id = th && m.readUInt32BE(th.from + (m[th.from] ? 20 : 12)); if (!late) late = parts(file, ['moof'], 12); // (the sound can start a piece later than the pictures)
+    for (const [, p] of late) for (const r of find(p, ['moof', 'traf'], 0, p.length)) { const a = find(p, ['tfhd'], r.from, r.to)[0]; if (a && p.readUInt32BE(a.from + 4) === id && find(p, ['trun'], r.from, r.to).some((u) => p.readUInt32BE(u.from + 4) > 0)) return kind; }
+  }
+  return sure ? '' : null;
 }
-module.exports = { even, evenly, sound };
+// Did it come in pieces? Those can't be wound to and fro quickly.
+const pieces = (m) => !!find(m, ['mvex'], 8, m.length)[0];
+const inPieces = (file) => { const h = parts(file, ['moov'], 1)[0]; return !!h && pieces(h[1]); };
+module.exports = { even, evenly, sound, inPieces };

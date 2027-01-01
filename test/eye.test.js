@@ -40,6 +40,16 @@ test('a van that stays where it is, though what is drawn round it jumps about; s
   const a = S.movers([{ t: 1, l: [box(100)], views: [], pic: pic(100) }, { t: 5, l: [box(100, 0.08)], views: [], pic: pic(100, true) }]); assert.deepStrictEqual([a.length, a.parked], [0, true]); const b = S.movers([{ t: 1, l: [box(20)], views: [], pic: pic(20) }, { t: 5, l: [box(160)], views: [], pic: pic(160) }]); assert.deepStrictEqual([b.length, b.parked], [2, false]);
 });
 
+// "These should not be under cars, these are people, these cars are not moving" (2 January 2027)
+test('a car only counts when it\'s seen to go: not one that somebody hides, nor one in another light; but one that is there and then gone', () => {
+  const pic = (x, o) => { const w = 320, h = 180, px = Buffer.alloc(w * h * 3), k = Object.assign({ light: 1, man: null }, o); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let c = 60 + ((i * 7 + j * 3) % 11) + ((i >> 4) + (j >> 4)) % 2 * 40; if (x !== null && i >= x && i < x + 130 && j > 50 && j < 140) c = (i - x) % 26 < 9 || j > 120 ? 40 : 200; if (k.man !== null && i > k.man && i < k.man + 70 && j > 30) c = 100 + (j % 9) * 8 + (i % 5) * 9; px.fill(Math.min(255, c * k.light), (j * w + i) * 3, (j * w + i) * 3 + 3); } return { px, w, h }; };
+  const car = (x, w, y) => ({ is: 'car', sure: 0.77, x: x / 320, y: y || 0.28, w: w || 0.41, h: 0.5 }), man = (x) => ({ is: 'person', sure: 0.9, x: x / 320, y: 0.16, w: 0.22, h: 0.84 }), all = { x: 0, y: 0, w: 1, h: 1 }, go = (...l) => { const r = S.movers(l.map(([t, seen, p, ...views]) => ({ t, l: seen, pic: p, views }))); return [[...new Set(r.map((d) => d.is))].join('+'), r.parked]; };
+  assert.deepStrictEqual(go([1, [car(100), man(190)], pic(100, { man: 190 }), all], [5, [man(110)], pic(100, { man: 110 }), all]), ['person', true], 'hidden for the most part a moment later');
+  assert.deepStrictEqual(go([1, [car(100)], pic(100), all], [5, [car(104, 0.62, 0.05), man(110)], pic(100, { man: 110, light: 0.6 }), all]), ['person', true], 'darker, and what is drawn round it is larger');
+  assert.deepStrictEqual(go([1, [car(100), man(190)], pic(100, { man: 190 }), all]), ['person', true], 'seen once, and nothing says that it went');
+  assert.deepStrictEqual(go([1, [car(100), man(0)], pic(100, { man: 0 }), all], [5, [man(0)], pic(null, { man: 0 }), all]), ['car+person', false]); assert.deepStrictEqual(go([1, [car(10)], pic(10), all], [2, [car(170)], pic(170), all]), ['car', false]);
+});
+
 test('an insect in front of the lens isn\'t somebody', () => {
   const d = (is, sure, x) => ({ is, sure, x: x === undefined ? 0.4 : x, y: 0.3, w: 0.1, h: 0.3 }); // (broad and flickering: a moth; slim, or plain every time: somebody)
   assert.ok(S.unsure(d('person', 0.78), 0.6)); assert.ok(!S.unsure(d('person', 0.78), 0.35)); assert.ok(!S.unsure(d('person', 0.93), 0.9)); assert.ok(S.unsure(d('dog', 0.7), 1.2)); assert.ok(!S.unsure(d('car', 0.5), 2));
