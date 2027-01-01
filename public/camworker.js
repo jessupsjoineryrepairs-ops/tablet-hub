@@ -62,7 +62,7 @@ function Cam(k, m) {
   c.ws = new WebSocket(m.url); c.ws.binaryType = 'arraybuffer';
   c.ws.onclose = function () { c.fail('Reconnecting…'); };
   c.ws.onmessage = function (ev) {
-    if (c.gone) return;
+    if (c.gone) return; if (typeof ev.data !== 'string') c.got(); // (said to the hub, so that it knows when this screen falls behind)
     try {
       if (typeof ev.data === 'string') { var j = JSON.parse(ev.data); if (j.late != null) c.lateness = j.late; else if (!j.codec) c.fail(j.error || 'Reconnecting…'); return; }
       var b = new Uint8Array(ev.data), i = 0;
@@ -71,6 +71,7 @@ function Cam(k, m) {
   };
   c.beat = setInterval(function () { c.tell(); }, 500);
 }
+Cam.prototype.got = function () { var c = this; c.pieces = (c.pieces || 0) + 1; if (!c.saying) c.saying = setTimeout(function () { c.saying = 0; if (c.ws.readyState === 1) c.ws.send('{"got":' + c.pieces + '}'); }, 250); };
 Cam.prototype.box = function (t, b) {
   var c = this;
   if (t === 'moov') { c.head = header(b); c.open(); }
@@ -114,7 +115,7 @@ Cam.prototype.run = function () {
 };
 Cam.prototype.tell = function () {
   var c = this, n = now(); c.hist = (c.hist || []).concat({ t: n, c: c.came, s: c.shown, f: c.froze }).filter(function (x) { return n - x.t < 60.3; }); var o = c.hist.filter(function (x) { return n - x.t < 10.3; })[0], s = n - o.t;
-  postMessage({ k: c.k, on: 'stats', away: c.last ? n - c.last : 0, behind: c.shownM == null ? 0 : Math.max(0, c.end - c.shownM) + (n - c.last) + c.lateness, gap: c.soon.spare(), froze: c.froze, lately: c.froze - c.hist[0].f, fps: s > 4 ? Math.round((c.came - o.c) / s) : 0, shown: s > 4 ? Math.round((c.shown - o.s) / s) : 0 });
+  postMessage({ k: c.k, on: 'stats', away: c.last ? n - c.last : 0, behind: c.shownM == null ? 0 : Math.max(0, c.end - c.shownM) + (n - c.last) + c.lateness, late: c.lateness, gap: c.soon.spare(), froze: c.froze, lately: c.froze - c.hist[0].f, fps: s > 4 ? Math.round((c.came - o.c) / s) : 0, shown: s > 4 ? Math.round((c.shown - o.s) / s) : 0 });
 };
 // never: this way won't do for this camera on this tablet
 Cam.prototype.fail = function (msg, never) { if (this.gone) return; postMessage({ k: this.k, on: 'fail', msg: msg, never: !!never }); this.stop(); };

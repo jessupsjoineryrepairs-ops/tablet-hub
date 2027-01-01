@@ -199,7 +199,7 @@ class Live extends EventEmitter {
     const t = Date.now(), l = this.warmed = (this.warmed || []).filter((x) => t - x < 3600000);
     if (l.length >= WARM_MAX || [...this.streams.values()].some((s) => s.devId === devId) || !this.canPlay(this.registry.get(devId))) return false;
     l.push(t);
-    this.ensure(devId, 'sub').then((s) => { s.seen = Math.min(s.seen, Date.now() - IDLE_MS + WARM_MS); }, () => null); // (a screen that shows it keeps it going)
+    this.ensure(devId, 'sub').then((s) => { s.seen = Math.max(0, Date.now() - this._idle(devId) + WARM_MS); }, () => null); // (a screen that shows it keeps it going)
     return true;
   }
 
@@ -209,6 +209,11 @@ class Live extends EventEmitter {
     if (s) s.seen = Date.now();
     return s;
   }
+
+  // How long a camera goes on after the last one stopped watching. On a battery not long: "I don't want to lose too much battery on my Arlos" (1 January 2027).
+  _idle(devId) { const d = this.registry.get(devId); return d && d.info && d.info.battery ? Math.min(IDLE_MS, 20000) : IDLE_MS; }
+  // Is anybody watching an Arlo now? Then fetching its recordings can wait: they come over the same internet.
+  busy() { this._watched(); return [...this.streams.values()].some((s) => ((this.registry.get(s.devId) || {}).info || {}).cloud && Date.now() - s.seen < 6000); }
 
   // A screen that gets it straight through asks for nothing: it watches as long as it's connected.
   _watched() { for (const s of this.streams.values()) if (s.feed && (s.feed.viewers.size || s.feed.pending)) s.seen = Date.now(); }
@@ -404,7 +409,7 @@ class Live extends EventEmitter {
     const home = !((this.registry.get(s.devId) || {}).info || {}).cloud, wait = s.tries === 1 && this._recent(s) ? 200 : !home && s.tries === 1 ? 500 : Math.min(s.wasLive && !/password/.test(message) ? (home ? 4000 : 5000) : 30000, 1000 * Math.pow(2, Math.min(s.tries, 5)));
     clearTimeout(s.retry);
     s.retry = setTimeout(() => {
-      if (!s.stopped && Date.now() - s.seen < IDLE_MS) this._start(s);
+      if (!s.stopped && Date.now() - s.seen < this._idle(s.devId)) this._start(s);
     }, wait);
   }
 
@@ -455,13 +460,16 @@ class Live extends EventEmitter {
       if (s.state !== 'live' || !s.proc) continue;
       let at = 0; try { at = fs.statSync(path.join(s.dir, 'index.m3u8')).mtimeMs; } catch (e) { /* gone */ }
       const quiet = ((this.registry.get(s.devId) || {}).info || {}).cloud ? QUIET_CLOUD_MS : QUIET_MS;
-      const f = s.feed, held = f && f.lateFrom && Date.now() - f.lateFrom > 8000 && Date.now() - s.at > 60000; // its pictures keep reaching the hub late (2 s, an Arlo 3 s): a new start is up to date again
+      // Its pictures keep reaching the hub late (2 s, an Arlo 3 s): a new start is up to date again. An Arlo sooner ("the doorbell was lagging quite behind", 1 January 2027), but each time it
+      // didn't help for long, twice as much time goes by before the next: asking again and again only costs its battery.
+      const f = s.feed, cloud = quiet === QUIET_CLOUD_MS, n = Date.now(); if (s.heldAt && n - s.heldAt > 300000) s.heldAt = s.holdOn = 0;
+      const held = f && f.lateFrom && n - f.lateFrom > (cloud ? 4000 : 8000) && n - s.at > (cloud ? s.holdOn || 15000 : 60000); if (held && cloud) { s.heldAt = n; s.holdOn = Math.min(240000, (s.holdOn || 15000) * 2); }
       if (held) console.log('[live] ' + s.devId + ' is ' + f.late.toFixed(1) + ' s late: starting it again');
       if (held || Date.now() - at > quiet) s.quiet = true;
       if (held) { f.lateFrom = 0; try { s.proc.kill('SIGKILL'); } catch (e) { /* gone */ } } else if (Date.now() - at > quiet) { console.log('[live] ' + s.devId + ' went quiet: starting it again'); try { s.proc.kill('SIGKILL'); } catch (e) { /* gone */ } }
     }
     for (const s of [...this.streams.values()]) {
-      if (Date.now() - s.seen > IDLE_MS) { this._stop(s); changed = true; }
+      if (Date.now() - s.seen > this._idle(s.devId)) { this._stop(s); changed = true; }
     }
     if (changed) this._changed();
   }

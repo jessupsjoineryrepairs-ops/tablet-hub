@@ -127,6 +127,22 @@ function parseResponse(j) {
   return { content, stop_reason: stop, _gparts: parts };
 }
 
+// The { … } in an answer. "Google isn't saying what was seen: Unexpected token 'x'" (1 January 2027): an answer that was cut off in the middle, or came with words around it, is still
+// read as far as it goes; and when there is nothing to read, it says so in words.
+function json(t) {
+  const s = String(t == null ? '' : t), i = s.indexOf('{'); if (i < 0) throw new Error(s.trim() ? 'The answer wasn\'t clear' : 'The answer was empty');
+  const end = s.lastIndexOf('}'); if (end > i) { try { return JSON.parse(s.slice(i, end + 1)); } catch (e) { /* cut off, or more than one */ } }
+  const open = []; let str = false, good = -1, left = '';
+  for (let k = i; k < s.length; k++) {
+    const c = s[k]; if (str) { if (c === '\\') k++; else if (c === '"') str = false; continue; }
+    if (c === '"') str = true; else if (c === '{' || c === '[') open.push(c === '{' ? '}' : ']'); else if (c === '}' || c === ']') { open.pop(); if (!open.length) { try { return JSON.parse(s.slice(i, k + 1)); } catch (e) { break; } } }
+    else if (c === ',') { good = k; left = open.slice().reverse().join(''); } // (up to here everything is whole)
+  }
+  const shut = open.slice().reverse().join(''), tries = [s.slice(i) + (str ? '"' : '') + shut]; if (good > 0) tries.push(s.slice(i, good) + left);
+  for (const x of tries) { try { return JSON.parse(x); } catch (e) { /* the next */ } }
+  throw new Error('The answer was cut off');
+}
+
 function errorText(e) {
   const s = e && e.status;
   if (e instanceof GeminiError) {
@@ -219,4 +235,4 @@ async function tts(key, model, text, voice) {
 const NO_SPEECH = /^\W*(?:(?:i'?m )?sorry\W+)?(?:(?:there (?:is|was|were|'s)|i (?:hear|heard|detect|detected)) )?(?:(?:no|any) (?:(?:clear|clearly|audible|discernible|intelligible|recogni[sz]able|spoken|human|actual) )*(?:speech|words?|voices?|audio|sound|talking)(?: (?:is|was|were|has been|have been|could be))?(?: (?:detected|heard|found|recogni[sz]ed|spoken|present|recorded))?(?: (?:in|on|from) (?:the|this) (?:audio|recording|clip))?|silence(?: detected)?|(?:background )?noise(?: only)?|inaudible|unintelligible)\W*$/i;
 const noSpeech = (t) => NO_SPEECH.test(String(t || '').replace(/\u2019/g, "'"));
 
-module.exports = { noSpeech, tts, wav, soften, GeminiError, declarations, coerceInput, contents, parseResponse, errorText, post, listModels, bestModel, thinking, FALLBACK_MODEL, USUAL_MODELS };
+module.exports = { json, noSpeech, tts, wav, soften, GeminiError, declarations, coerceInput, contents, parseResponse, errorText, post, listModels, bestModel, thinking, FALLBACK_MODEL, USUAL_MODELS };

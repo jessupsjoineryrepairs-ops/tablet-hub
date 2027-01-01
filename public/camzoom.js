@@ -70,7 +70,7 @@
       btns.inn.onclick = function () { mid(1.5); }; btns.out.onclick = function () { mid(1 / 1.5); }; btns.now.onclick = function () { k = 1; show(true); };
     }
     show();
-    return { reset: function () { k = 1; g = tap = mouse = null; show(); }, start: start, move: move, at: function () { return { k: k, x: x, y: y }; } };
+    return { twice: twice, reset: function () { k = 1; g = tap = mouse = null; show(); }, start: start, move: move, at: function () { return { k: k, x: x, y: y }; } };
   }
   var $ = function (id) { return document.getElementById(id); }, full = make($('camFull'), $('camFullBox'), $('camFull')), bell = make($('doorbell'), $('doorbellBox'), null);
 

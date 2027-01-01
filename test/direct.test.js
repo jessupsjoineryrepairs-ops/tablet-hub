@@ -87,3 +87,15 @@ test('how late the pictures reach the hub: from the promptest one, and anew afte
     d.again(f); now += 5000; d._lateness(f, 3); assert.strictEqual(f.late, 0);
   } finally { Date.now = real; }
 });
+
+// "They're like so far behind" (a phone, 13.6 s, 1 January 2027): a screen says what it has got, and one that falls behind leaves out what it missed.
+test('a screen that falls behind skips to now, at a full picture; one that says nothing is left alone', () => {
+  const { socketOut } = require('../core/direct'), EventEmitter = require('events'), d = new Direct(), f = d.feed('b'), real = Date.now; let now = 1e9; Date.now = () => now;
+  const mk = () => { const ws = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, got: [], send(b) { if (typeof b !== 'string') this.got.push(b); } }); const o = socketOut(ws, true); o.since = now; f.viewers.add(o); return ws; };
+  const a = mk(), quiet = mk(), say = (ws) => ws.emit('message', Buffer.from('{"got":' + ws.got.length + '}')), n = () => a.got.length; try {
+    f.codec = 'x'; d._take(f, pic(0x65, 1)); say(a); for (let i = 0; i < 80; i++) { now += 100; d._take(f, pic(0x41, 2)); say(a); } assert.strictEqual(n(), 81, 'a good one gets all of it');
+    for (let i = 0; i < 40; i++) { now += 100; d._take(f, pic(0x41, 3)); } const stop = n(); assert.ok(stop >= 81 + 24 && stop <= 81 + 28, 'after two and a half seconds without a word nothing more: ' + stop);
+    now += 100; d._take(f, pic(0x65, 4)); assert.strictEqual(n(), stop, 'still behind'); say(a); now += 100; d._take(f, pic(0x41, 5)); assert.strictEqual(n(), stop, 'not in the middle'); d._take(f, pic(0x65, 6)); d._take(f, pic(0x41, 7)); assert.strictEqual(n(), stop + 2);
+    assert.strictEqual(quiet.got.length, 80 + 1 + 40 + 5 - 1 - 0, 'an older page doesn\'t say, and gets all'); a.emit('message', Buffer.from('nonsense')); a.emit('message', Buffer.from('null'));
+  } finally { Date.now = real; }
+});

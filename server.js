@@ -226,7 +226,7 @@ async function truckAlarm(s, test) { // test: 'card' or 'light'
   try { if (!l) throw new Error('no Nanoleaf found'); await adapters.nanoleaf.flash(l, 3000); } catch (e) { lookout.note('The lights couldn\'t flash (' + e.message + '), so the hub said it aloud'); broadcast('lookout', Object.assign({}, s, { night: false, test: !!test })); aloud(); if (test) throw e; }
 }
 lookout.on('seen', (s) => { truckAlarm(s).catch(() => {}); });
-// What every camera saw in the night, for seven nights (core/nights.js). It shares the lookout's watching.
+// What every camera saw, day and night, for seven days (core/nights.js). It shares the lookout's watching.
 const nights = new (require('./core/nights').Nights)({ store, registry, lookout, ask: (parts) => assistant.look(parts) });
 adapters.arlo.events.on('recordings', (l) => nights.recordings(l));
 let nightSaid = null; nights.on('change', () => { if (!nightSaid) { nightSaid = setTimeout(() => { nightSaid = null; broadcast('nightsChange', {}); }, 800); nightSaid.unref(); } });
@@ -717,6 +717,8 @@ const server = http.createServer(async (req, res) => {
     }
     // The car or truck to look out for: the photo itself is the body.
     if (p === '/api/nights' && req.method === 'GET') return send(res, 200, nights.view(u.searchParams.get('night')));
+    if (p === '/api/nights/mend' && req.method === 'POST') { try { await nights.mend(String((await readBody(req)).id || '')); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
+    if (p === '/api/nights/teach' && req.method === 'POST') { const b = await readBody(req), x = nights.book.clips.find((c) => c.id === b.id); try { if (x) await nights.teach(x, !!b.it); return send(res, 200, nights.view(b.night)); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
     if (p === '/api/nights' && req.method === 'POST') { const b = await readBody(req); nights.change(b); return send(res, 200, b.quiet ? { ok: true } : nights.view(b.night)); }
     if (p === '/api/lookout' && req.method === 'GET') return send(res, 200, lookout.view());
     if (p === '/api/lookout' && req.method === 'POST') { lookout.change(await readBody(req)); return send(res, 200, lookout.view()); }
