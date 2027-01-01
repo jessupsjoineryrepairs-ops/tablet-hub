@@ -47,8 +47,17 @@ const lastEvent = new Map(); // `${kind}:${id}` -> time, to ignore repeats
 
 function hubId(arloId) { return 'arlo-' + String(arloId).toLowerCase(); }
 
+// What the cameras recorded in the last two days. events.on('recordings', [{ id, cam, at, url }]): the lookout goes through it (core/lookout.js).
+async function library() {
+  const now = new Date(), lib = (await api('POST', '/hmsweb/users/library', { dateFrom: ymd(new Date(now - 2 * 864e5)), dateTo: ymd(now) })) || [];
+  events.emit('recordings', lib.filter((r) => r.deviceId && r.presignedContentUrl).map((r) => { const at = Number(r.utcCreatedDate || r.localCreatedDate || 0); return { id: r.deviceId + ':' + at, cam: mq.deviceIds.get(String(r.deviceId)) || hubId(r.deviceId), at, url: r.presignedContentUrl }; }));
+  return lib;
+}
+let fetchSoon = null;
 function handleMessage(msg) {
   if (!msg || typeof msg !== 'object') return;
+  // A new recording is there: fetched now, rather than with the next round.
+  if (events.listenerCount('recordings') && /mediaUpload|library/i.test(String(msg.resource || ''))) { clearTimeout(fetchSoon); fetchSoon = setTimeout(() => library().catch(() => {}), 400); if (fetchSoon.unref) fetchSoon.unref(); }
   if (msg.action === 'logout') log('[arlo] Arlo says this sign-in was logged out (signed in elsewhere?)');
   const found = [];
   const res = String(msg.resource || '');
@@ -567,8 +576,7 @@ const adapter = module.exports = {
     const children = [];
     // When each camera last recorded (motion), from the last two days of the library.
     const lastMotion = {};
-    const now = new Date();
-    const lib = await api('POST', '/hmsweb/users/library', { dateFrom: ymd(new Date(now - 2 * 864e5)), dateTo: ymd(now) }).catch(() => []);
+    const lib = await library().catch(() => []);
     for (const rec of lib || []) {
       const t = Number(rec.utcCreatedDate || rec.localCreatedDate || 0);
       if (rec.deviceId && t > (lastMotion[rec.deviceId] || 0)) lastMotion[rec.deviceId] = t;

@@ -36,8 +36,8 @@ function start(dev, name, film, first, since, from) {
   // How often, in tenths of a second: ten times a second for a quick one, so every step of it is met exactly; once a second is plenty for a slow one.
   const least = Math.min(...film.map((p) => Math.min(999, ...p.frames.filter((f, i) => String(f[0]) !== String(p.frames[(i || p.frames.length) - 1][0])).map((f) => f[1]))));
   const step = least >= 20 ? 10 : least >= 8 ? 4 : 1, over = step > 1 || least > 2 ? 1 : 0; // over: how much longer a fade takes than the time to the next message (a hop stays a hop)
-  if (!sock) { sock = dgram.createSocket('udp4'); sock.on('error', () => { try { sock.close(); } catch (e) { /* closed already */ } sock = null; }); if (sock.unref) sock.unref(); }
-  const x = { name, film, round, t0, timer: null, fade: again ? old.fade : from && from.film.length === film.length ? { film: from.film, t0: from.t0, at: Date.now(), ms: from.ms } : null }; running.set(dev.id, x);
+  open();
+  const x = { name, film, first, round, t0, timer: null, fade: again ? old.fade : from && from.film.length === film.length ? { film: from.film, t0: from.t0, at: Date.now(), ms: from.ms } : null }; running.set(dev.id, x);
   let tick = Math.floor((Date.now() - t0) / 100); // tenths of a second since it began: every message goes at a whole one, where the steps of the film are
   const paint = (fade) => { // where it should be when this fade is done
     if (!sock) return start(dev, name, film, first);
@@ -49,6 +49,16 @@ function start(dev, name, film, first, since, from) {
   };
   const soon = again || x.fade; paint(soon ? 1 : 3); tick += soon ? 2 : 3; next();
 }
+function open() { if (!sock) { sock = dgram.createSocket('udp4'); sock.on('error', () => { try { sock.close(); } catch (e) { /* closed already */ } sock = null; }); if (sock.unref) sock.unref(); } }
+// A signal (core/lookout.js): every panel bright red and white in turn, twice a second, for so many ms. What the hub was painting then goes on from where it would have been by now.
+async function flash(dev, ids, first, ms) {
+  const x = running.get(dev.id), from = Date.now(); if (x) clearTimeout(x.timer);
+  while (Date.now() - from < ms) {
+    open(); const c = Math.floor((Date.now() - from) / 250) % 2 ? [255, 255, 255] : [255, 0, 0]; sock.send((first ? packet1 : packet)(ids.map((id) => [id, c]), 0), first ? 60221 : PORT, dev.ip, () => {});
+    await new Promise((ok) => setTimeout(ok, 80)); if (running.get(dev.id) !== x) return; // something else was picked meanwhile
+  }
+  if (x) start(dev, x.name, x.film, x.first);
+}
 function stop(dev) { const x = running.get(dev.id); if (x) { clearTimeout(x.timer); running.delete(dev.id); } }
 const playing = (dev) => (running.get(dev.id) || {}).name || null;
 
@@ -57,4 +67,4 @@ const at = (dev, later) => { const x = running.get(dev.id); return x ? Math.roun
 
 const round = (dev) => (running.get(dev.id) || {}).round || Infinity; // how long one round of it takes, in ms (Infinity: its panels don't all come round together)
 
-module.exports = { colour, eased, now: (dev) => running.get(dev.id) || null, PORT, packet, packet1, start, stop, playing, at, round, _t0: (dev) => (running.get(dev.id) || {}).t0 };
+module.exports = { colour, eased, now: (dev) => running.get(dev.id) || null, PORT, packet, packet1, start, stop, flash, playing, at, round, _t0: (dev) => (running.get(dev.id) || {}).t0 };

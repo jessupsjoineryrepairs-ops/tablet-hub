@@ -302,6 +302,18 @@ Swipe left on the home page (or tap **Cameras** at the bottom).
   make a sound yet, the hub plays the chime itself. Settings ⚙ → Cameras → **Test the doorbell**.
 - Choose which cameras are on the wall, and their order: Settings ⚙ → Cameras.
 
+### Watch for a truck or car
+
+Show the hub a photo of a car or truck, and it tells you when one like it drives past: **Settings → Cameras → Watch for a truck or car → Choose a photo**. Easiest on the phone the photo is on (a screenshot is fine). It needs Nova's free Gemini key.
+
+- **Tapo cameras** are watched all the time. The hub sees it while it is still going past, usually within a few seconds. Point the camera at the road. With motion tracking on, the hub looks at whole pictures while the camera turns after something. It can only see what the camera is looking at, so one that stands still, facing the road, is surest (and patrol mode is not). No SD card needed.
+- **Arlo cameras** are asleep until something moves near them. The hub goes through each recording as soon as Arlo has it, usually within a minute or so. What they recorded in the last two days is gone through once too.
+- **Until 9 pm** a card with its picture comes up on the hub, and it is said aloud. **From 9 pm to 7 am** the Nanoleaf you choose flashes red and white for three seconds, also when it is off, and is then just as it was. The card waits for the morning.
+- **Test it all** tries each part for real: the cameras, Google, the card, the voice and the lights.
+- Tap a picture to see its film. **Not it** teaches the hub that this is another one; **That's it** helps it to know it from that camera.
+
+It compares looks, not number plates, so another one of the same kind can set it off. Pictures of vehicles going past are sent to Google to be compared, and aren't kept. The photo, and the pictures and films of the one you look for, stay on the tablet.
+
 ## Calendar and shopping list (Google)
 
 The **Calendar** page shows the next two weeks from the calendars you choose (yours, the family's, holidays) and lets you

@@ -379,6 +379,7 @@ module.exports = {
 
   async refresh(dev) {
     if (!dev.config.token) { dev.needs = 'pair'; return; }
+    if (dev._flash) return; // (what it says now is only the signal)
     try {
       const turn = dev._turn, late = () => dev._turn !== turn, info = await net.getJson(base(dev) + '/' + dev.config.token + '/');
       // It fell back by itself onto the effect it had before the hub began to paint (a hiccup of its Wi-Fi): painted again, once. A second time soon after that somebody wants it so.
@@ -436,7 +437,7 @@ module.exports = {
     if (dev._ears || !dev.config.token || dev.online === false || Date.now() - (dev._earsAt || 0) < 30000) return; dev._earsAt = Date.now();
     const req = dev._ears = require('http').get(url(dev, '/events?id=1,4'), { agent: false }, (res) => {
       if (res.statusCode !== 200 || !/event-stream/.test(res.headers['content-type'] || '')) return req.destroy();
-      res.setEncoding('utf8'); res.on('data', (t) => { const p = /^id:\s*1\b/m.test(t) && /"attr"\s*:\s*1\s*,\s*"value"\s*:\s*(true|false)/.exec(t); if (p && (p[1] === 'true') !== !!(dev.state || {}).on) return changed(p[1] === 'true' ? 'on' : 'off');
+      res.setEncoding('utf8'); res.on('data', (t) => { if (dev._flash) return; const p = /^id:\s*1\b/m.test(t) && /"attr"\s*:\s*1\s*,\s*"value"\s*:\s*(true|false)/.exec(t); if (p && (p[1] === 'true') !== !!(dev.state || {}).on) return changed(p[1] === 'true' ? 'on' : 'off');
         if (dev._handing) return; const m = /"value"\s*:\s*"([^"]*)"/.exec(t); if (m && !/^\*/.test(m[1]) && m[1] !== (dev.state || {}).effect) changed(m[1]); }); res.on('end', () => req.destroy()); res.on('error', () => {});
     });
     req.on('socket', (s) => { s.setKeepAlive(true, 60000); s.unref(); }); req.on('error', () => {}); req.on('close', () => { if (dev._ears === req) dev._ears = null; });
@@ -465,6 +466,33 @@ module.exports = {
   },
   hubEffect: (v) => (/^my:/.test(v) ? v : { wreaths: 'fx:noel', bulbs: 'fx:bulbs', xplanets: 'fx:planets', candy: 'fx:candy', snowfall: 'fx:snow' }[(designs.byId(v) || {}).key] || null), // if it won't take the design at all, the hub plays the colours
   effectPicture: (dev, id) => { const p = dev._panels || {}; return designs.picture(id, p.list, p.turn) || designs.picture(id, MAP, 0); },
+
+  // A signal in the night (core/lookout.js): it flashes red and white for three seconds, also when it's off, and is then just as it was.
+  flash(dev, ms) { if (!dev.config.token) return Promise.reject(new Error('Pair the Nanoleaf first')); return dev._flash || (dev._flash = this._signal(dev, ms || 3000).finally(() => { dev._flash = null; })); },
+  async _signal(dev, ms) {
+    const i = await net.getJson(url(dev)), st = i.state || {}, v = (k) => (st[k] || {}).value, on = !!v('on'), sel = String((i.effects || {}).select || ''), turn = dev._turn, gone = () => dev._turn !== turn;
+    const list = dev._panels && dev._panels.list.length ? dev._panels.list : panels(i), ids = list.length ? designs.places(list, 0).map((p) => p.id) : [], live = on && !!stream.playing(dev); let way = live ? (stream.now(dev).first ? 'live 1' : 'live') : null, err = null;
+    try {
+      await put(dev, '/state', { on: { value: true }, brightness: { value: 100, duration: 0 } });
+      if (!live && ids.length) for (const w of dev.config.paints ? [dev.config.paints.way] : ['live', 'live 1']) try { await put(dev, '/effects', { write: LIVE[w] }); way = w; break; } catch (e) { if (!e.status) throw e; }
+      if (way) await stream.flash(dev, ids, way === 'live 1', ms);
+      else for (const end = Date.now() + ms; Date.now() < end && !gone();) { await put(dev, '/state', { hue: { value: 0 }, sat: { value: 100 }, brightness: { value: 100 } }); await wait(350); await put(dev, '/state', { hue: { value: 0 }, sat: { value: 0 }, brightness: { value: 100 } }); await wait(350); } // one that won't be painted
+    } catch (e) { err = e; }
+    if (gone()) return; // somebody asked something else of it: that stays
+    const back = async () => {
+      if (!live) {
+        if (sel && !/^\*/.test(sel)) await put(dev, '/effects', { select: sel });
+        else if (st.colorMode === 'ct' && v('ct')) await put(dev, '/state', { ct: { value: v('ct') } });
+        else if (v('hue') !== undefined && !(dev.config.shown && on)) await put(dev, '/state', { hue: { value: v('hue') }, sat: { value: v('sat') } });
+      }
+      if (v('brightness') !== undefined) await put(dev, '/state', { brightness: { value: v('brightness'), duration: 0 } });
+      if (!on) await put(dev, '/state', { on: { value: false } });
+    };
+    await back().catch(async () => { await wait(800); if (!gone()) await back(); });
+    if (!on) { await wait(SETTLE); if (!gone()) await put(dev, '/state', { on: { value: false } }).catch(() => {}); } // a last flash that was still on its way
+    else if (!live && dev.config.shown && /^\*/.test(sel) && !gone()) { const t = setTimeout(() => this.action(dev, 'effect', dev.config.shown.name).catch(() => {}), 50); if (t.unref) t.unref(); } // (one without a name on it: put on again)
+    if (err) throw err;
+  },
 
   async action(dev, action, value, ctx) {
     if (action === 'pair') {

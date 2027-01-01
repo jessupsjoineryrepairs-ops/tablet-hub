@@ -452,6 +452,15 @@ class Assistant {
     return G.parseResponse(j).content.filter((b) => b.type === 'text').map((b) => b.text).join(' ');
   }
 
+  // Pictures and words in between, for the lookout: [{ text } or { jpeg }] -> what Google says.
+  async look(parts) {
+    const key = settings().geminiKey; if (!key) throw new Error('Add the free Gemini key first: Settings → Nova → Keys and set-up');
+    try {
+      const { j } = await this._postGemini(key, { contents: [{ role: 'user', parts: parts.map((p) => (p.jpeg ? { inlineData: { mimeType: 'image/jpeg', data: p.jpeg.toString('base64') } } : { text: p.text })) }], generationConfig: { maxOutputTokens: 500, temperature: 0, thinkingConfig: { thinkingBudget: 0 } } }, 12000, 24000);
+      return G.parseResponse(j).content.filter((b) => b.type === 'text').map((b) => b.text).join(' ');
+    } catch (e) { throw new Error(G.errorText(e)); }
+  }
+
   async _askWeb(question) {
     const key = settings().geminiKey;
     const { j } = await this._postGemini(key, {

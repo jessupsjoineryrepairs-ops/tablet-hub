@@ -57,7 +57,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camworker.js', 'night.js', 'camzoom.js', 'knows.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'photoshape.js', 'selfie.js', 'face/worker.js', 'face/net.bin', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'fxlists.js', 'maker.js', 'globe.js', 'rainmap.js', 'scene.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin', 'hands.js', 'minimise.js', 'hand/worker.js', 'hand/turn.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camworker.js', 'night.js', 'camzoom.js', 'knows.js', 'lookout.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'photoshape.js', 'selfie.js', 'face/worker.js', 'face/net.bin', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'fxlists.js', 'maker.js', 'globe.js', 'rainmap.js', 'scene.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin', 'hands.js', 'minimise.js', 'hand/worker.js', 'hand/turn.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -212,6 +212,21 @@ for (const name of Object.keys(adapters)) {
     broadcast('motion', { id, at: Date.now() }); rules.trigger('motion', id); });
 }
 const photos = new Photos();
+// A car or truck to look out for (core/lookout.js). "It needs to alert me on the hub up until like 9 o'clock, and then after 9 o'clock with the nanoleaf triangles flashing for 2 or 3 seconds."
+const lookout = new (require('./core/lookout').Lookout)({ store, registry, live, ask: (parts) => assistant.look(parts) });
+adapters.arlo.events.on('recordings', (l) => lookout.recordings(l));
+let lookSaid = null; lookout.on('change', () => { if (!lookSaid) { lookSaid = setTimeout(() => { lookSaid = null; broadcast('lookoutChange', {}); }, 400); lookSaid.unref(); } });
+async function truckAlarm(s, test) { // test: 'card' or 'light'
+  const night = test ? test === 'light' : lookout.night(), name = lookout.d.name || 'truck', late = Date.now() - s.at > 20000, said = (s.sure === 'maybe' ? 'The ' + name + ' might ' + (late ? 'have gone' : 'be going') : 'The ' + name + (late ? ' went' : ' is going')) + ' past the ' + s.name + ' camera.';
+  console.log('[lookout] ' + (test ? 'test: ' : '') + said + (night ? ' (lights)' : ''));
+  broadcast('lookout', Object.assign({}, s, { night, test: !!test }));
+  const aloud = () => { if (!wallSay(test ? 'This is a test. ' + said : said, true)) hubSound.doorbell(store.load().settings.chimeVolume).catch(() => {}); };
+  if (!night) return aloud();
+  const l = lookout.light();
+  try { if (!l) throw new Error('no Nanoleaf found'); await adapters.nanoleaf.flash(l, 3000); } catch (e) { lookout.note('The lights couldn\'t flash (' + e.message + '), so the hub said it aloud'); broadcast('lookout', Object.assign({}, s, { night: false, test: !!test })); aloud(); if (test) throw e; }
+}
+lookout.on('seen', (s) => { truckAlarm(s).catch(() => {}); });
+if (!BOOT_CHECK) setTimeout(() => lookout.start(), 9000).unref();
 const google = new Google(PUBLIC_PORT);
 // Arlo emails a sign-in code when the hub signs itself back in; read it from Gmail (if Gmail is allowed on the hub) so nobody has to.
 // Same for Dyson's one-time sign-in code.
@@ -694,6 +709,28 @@ const server = http.createServer(async (req, res) => {
         clear: () => { lists.clearTicked(ref); }, rename: () => lists.rename(ref, b.name), delete: () => lists.remove(ref), restore: () => lists.restore(ref),
       };
       try { if (!Object.prototype.hasOwnProperty.call(ops, b.op)) throw new Error('Unknown list action'); const l = ops[b.op](); return send(res, 200, { ok: true, id: l && l.id, lists: lists.list() }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    // The car or truck to look out for: the photo itself is the body.
+    if (p === '/api/lookout' && req.method === 'GET') return send(res, 200, lookout.view());
+    if (p === '/api/lookout' && req.method === 'POST') { lookout.change(await readBody(req)); return send(res, 200, lookout.view()); }
+    if (p === '/api/lookout/photo' && req.method === 'POST') {
+      const chunks = []; let size = 0; await new Promise((ok, bad) => { req.on('data', (c) => { size += c.length; if (size > 6e6) { bad(new Error('That photo is too big')); req.destroy(); } else chunks.push(c); }); req.on('end', ok); req.on('error', bad); });
+      try { await lookout.addPhoto(Buffer.concat(chunks)); lookout.lookBack(); return send(res, 200, Object.assign({ ok: true }, lookout.view())); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
+    }
+    if (p === '/api/lookout/back' && req.method === 'POST') { await lookout.lookBack(); return send(res, 200, lookout.view()); }
+    if (p === '/api/lookout/test' && req.method === 'POST') { // each part for real, then the alarm itself, the one for now and the one for the night
+      const b = await readBody(req), fake = () => { const c = lookout.cams()[0]; return { id: 'test', at: Date.now(), cam: c && c.id, name: c ? c.name : 'camera', sure: 'yes', pic: lookout.d.photos[0] || null }; };
+      if (b.what === 'card' || b.what === 'light') { try { await truckAlarm(fake(), b.what); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
+      const list = await lookout.test((out) => broadcast('lookoutTest', { list: out })), done = async (what, t) => { try { await truckAlarm(fake(), what); list.push({ ok: true, t }); } catch (e) { list.push({ ok: false, t: t + ': ' + e.message }); } broadcast('lookoutTest', { list }); };
+      if (lookout.d.photos.length) { await done('card', 'Card and voice on the hub'); await new Promise((ok) => setTimeout(ok, 6000)); await done('light', ((lookout.light() || {}).name || 'Nanoleaf') + ' flashed'); }
+      return send(res, 200, { ok: true, list }); // (the list itself says which part didn't work)
+    }
+    const look = /^\/lookout\/([a-z0-9-]+\.(jpg|mp4))$/.exec(p);
+    if (look && req.method === 'GET') {
+      return fs.stat(lookout.file(look[1]), (err, st) => {
+        if (err) { res.writeHead(404); return res.end(); } const r = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || ''), a = r ? Math.min(Number(r[1]), st.size - 1) : 0, z = r && r[2] ? Math.min(Number(r[2]), st.size - 1) : st.size - 1;
+        res.writeHead(r ? 206 : 200, Object.assign({ 'Content-Type': look[2] === 'jpg' ? 'image/jpeg' : 'video/mp4', 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes', 'Content-Length': z - a + 1 }, r ? { 'Content-Range': 'bytes ' + a + '-' + z + '/' + st.size } : {})); fs.createReadStream(lookout.file(look[1]), { start: a, end: z }).on('error', () => res.destroy()).pipe(res);
+      });
     }
     // A photo with a note: the picture itself is the body, the words come in a header. With an id it goes on the note there already.
     if (p === '/api/notes/photo' && req.method === 'POST') {
