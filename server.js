@@ -213,7 +213,7 @@ for (const name of Object.keys(adapters)) {
 }
 const photos = new Photos();
 // A car or truck to look out for (core/lookout.js). "It needs to alert me on the hub up until like 9 o'clock, and then after 9 o'clock with the nanoleaf triangles flashing for 2 or 3 seconds."
-const lookout = new (require('./core/lookout').Lookout)({ store, registry, live, ask: (parts) => assistant.look(parts) });
+const lookout = new (require('./core/lookout').Lookout)({ store, registry, live, ask: (parts) => assistant.look(parts, 'truck'), eye: new (require('./core/eye').Eye)() });
 adapters.arlo.events.on('recordings', (l) => lookout.recordings(l.filter((r) => Date.now() - r.at < 2 * 86400000)));
 let lookSaid = null; lookout.on('change', () => { if (!lookSaid) { lookSaid = setTimeout(() => { lookSaid = null; broadcast('lookoutChange', {}); }, 400); lookSaid.unref(); } });
 async function truckAlarm(s, test) { // test: 'card' or 'light'
@@ -221,13 +221,14 @@ async function truckAlarm(s, test) { // test: 'card' or 'light'
   console.log('[lookout] ' + (test ? 'test: ' : '') + said + (night ? ' (lights)' : ''));
   broadcast('lookout', Object.assign({}, s, { night, test: !!test }));
   const aloud = () => { if (!wallSay(test ? 'This is a test. ' + said : said, true)) hubSound.doorbell(store.load().settings.chimeVolume).catch(() => {}); };
+  if (Date.now() - s.at > 1800000) return; // (Google had no answer until now: the card says when it was, and nobody is woken for it)
   if (!night) return aloud();
   const l = lookout.light();
   try { if (!l) throw new Error('no Nanoleaf found'); await adapters.nanoleaf.flash(l, 3000); } catch (e) { lookout.note('The lights couldn\'t flash (' + e.message + '), so the hub said it aloud'); broadcast('lookout', Object.assign({}, s, { night: false, test: !!test })); aloud(); if (test) throw e; }
 }
 lookout.on('seen', (s) => { truckAlarm(s).catch(() => {}); });
 // What every camera saw, day and night, for seven days (core/nights.js). It shares the lookout's watching.
-const nights = new (require('./core/nights').Nights)({ store, registry, lookout, ask: (parts) => assistant.look(parts) });
+const nights = new (require('./core/nights').Nights)({ store, registry, lookout, ask: (parts) => assistant.look(parts, 'recordings') });
 adapters.arlo.events.on('recordings', (l) => nights.recordings(l));
 let nightSaid = null; nights.on('change', () => { if (!nightSaid) { nightSaid = setTimeout(() => { nightSaid = null; broadcast('nightsChange', {}); }, 800); nightSaid.unref(); } });
 if (!BOOT_CHECK) { nights.start(); process.on('exit', () => nights.flush()); setTimeout(() => lookout.start(), 9000).unref(); }
@@ -718,6 +719,7 @@ const server = http.createServer(async (req, res) => {
     // The car or truck to look out for: the photo itself is the body.
     if (p === '/api/nights' && req.method === 'GET') return send(res, 200, nights.view(u.searchParams.get('night')));
     if (p === '/api/nights/picture' && req.method === 'GET') { try { const b = await nights.picture(u.searchParams.get('id'), u.searchParams.get('t')); res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': b.length, 'Cache-Control': 'no-store' }); return res.end(b); } catch (e) { return send(res, 404, { ok: false, error: e.message }); } }
+    if (p === '/api/nights/strip' && req.method === 'GET') { try { const b = await nights.strip(u.searchParams.get('id')); res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': b.length, 'Cache-Control': 'private, max-age=600' }); return res.end(b); } catch (e) { return send(res, 404, { ok: false, error: e.message }); } }
     if (p === '/api/nights/mend' && req.method === 'POST') { try { await nights.mend(String((await readBody(req)).id || '')); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
     if (p === '/api/nights/teach' && req.method === 'POST') { const b = await readBody(req), x = nights.book.clips.find((c) => c.id === b.id); try { if (x) await nights.teach(x, !!b.it); return send(res, 200, nights.view(b.night)); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
     if (p === '/api/nights' && req.method === 'POST') { const b = await readBody(req); nights.change(b); return send(res, 200, b.quiet ? { ok: true } : nights.view(b.night)); }
@@ -739,7 +741,7 @@ const server = http.createServer(async (req, res) => {
     if (look && req.method === 'GET') {
       return fs.stat(kept.file(look[1]), (err, st) => {
         if (err) { res.writeHead(404); return res.end(); } const r = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || ''), a = r ? Math.min(Number(r[1]), st.size - 1) : 0, z = r && r[2] ? Math.min(Number(r[2]), st.size - 1) : st.size - 1;
-        res.writeHead(r ? 206 : 200, Object.assign({ 'Content-Type': look[2] === 'jpg' ? 'image/jpeg' : 'video/mp4', 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes', 'Content-Length': z - a + 1 }, r ? { 'Content-Range': 'bytes ' + a + '-' + z + '/' + st.size } : {})); fs.createReadStream(kept.file(look[1]), { start: a, end: z }).on('error', () => res.destroy()).pipe(res);
+        res.writeHead(r ? 206 : 200, Object.assign({ 'Content-Type': look[2] === 'jpg' ? 'image/jpeg' : 'video/mp4', 'Cache-Control': kept === nights ? 'private, max-age=600' : 'no-store', 'Accept-Ranges': 'bytes', 'Content-Length': z - a + 1 }, r ? { 'Content-Range': 'bytes ' + a + '-' + z + '/' + st.size } : {})); fs.createReadStream(kept.file(look[1]), { start: a, end: z }).on('error', () => res.destroy()).pipe(res);
       });
     }
     // A photo with a note: the picture itself is the body, the words come in a header. With an id it goes on the note there already.
@@ -945,7 +947,7 @@ const server = http.createServer(async (req, res) => {
       const a = dev && adapters[dev.adapter];
       if (!a || !a.snapshot) return send(res, 404, { error: 'No camera' });
       try {
-        const jpeg = await a.snapshot(dev, live.still(dev.id));
+        const jpeg = await a.snapshot(dev, live.still(dev.id) || (lookout.watches.has(dev.id) ? lookout.watches.get(dev.id).still() : null));
         res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
         return res.end(jpeg);
       } catch (e) {

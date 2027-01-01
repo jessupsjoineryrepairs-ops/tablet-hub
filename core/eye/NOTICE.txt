@@ -1,0 +1,10 @@
+The hub's own eye for people, cars, trucks and animals: where it comes from
+
+net.bin        EfficientDet-Lite0 (320 x 320), the object detector of MediaPipe, Copyright The MediaPipe Authors and Google,
+               from https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/
+               Apache License 2.0, in full in LICENSE.txt here. Trained by Google on the COCO pictures.
+               https://github.com/google-ai-edge/mediapipe  ·  M. Tan and others, "EfficientDet: Scalable and Efficient Object Detection", 2020
+               Changed here: written as a plain list of steps for eye.wasm, with smaller numbers (16 bits).
+
+eye.wasm, eye-fast.wasm
+               Made from tools/eye/eye.c and tools/hand/hand.c, written for this hub.

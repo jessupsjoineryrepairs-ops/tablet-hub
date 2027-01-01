@@ -17,6 +17,11 @@ function thinking(model, fast) {
   return v < 3 ? { thinkingBudget: fast ? 0 : 512 } : { thinkingLevel: fast ? 'MINIMAL' : 'LOW' };
 }
 
+// The free questions are counted per day, and that day ends at midnight in California. Which day it is there, and when its next one begins.
+function quotaDay(t) { const d = new Date(t || Date.now()); try { return d.toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); } catch (e) { return new Date(d - 8 * 3600000).toISOString().slice(0, 10); } }
+function quotaBack(t) { const now = t || Date.now(), day = quotaDay(now), h = 3600000; for (let x = Math.ceil(now / h) * h, n = 0; n < 26; n++, x += h) if (quotaDay(x) !== day) return x; return now + 24 * h; }
+const USED_UP = (t) => 'Google\'s free questions for today are used up. New ones come at about ' + new Date(quotaBack(t)).toLocaleTimeString('en-NZ', { hour: 'numeric', hour12: true }).replace(/\s+/g, ' ').toLowerCase() + '.';
+
 class GeminiError extends Error {
   constructor(message, status) { super(message); this.status = status; }
 }
@@ -145,6 +150,7 @@ function json(t) {
 
 function errorText(e) {
   const s = e && e.status;
+  if (e && e.quota) return USED_UP() + ' The built-in commands still work.';
   if (e instanceof GeminiError) {
     const tried = (/\(tried [^)]*\)/.exec(e.message) || [''])[0], why = e.message.replace(/\s*\(tried [^)]*\)/, '').slice(0, 140);
     if (s === 400 && /API key|API_KEY/i.test(e.message)) return 'Google didn\'t accept that Gemini key. Copy it again from aistudio.google.com/apikey.';
@@ -168,7 +174,7 @@ async function post(key, model, body, timeout) {
   });
   let j = null;
   try { j = JSON.parse(r.body); } catch (e) { /* not JSON */ }
-  if (r.status !== 200) throw new GeminiError((j && j.error && j.error.message) || ('HTTP ' + r.status), r.status);
+  if (r.status !== 200) { const e = new GeminiError((j && j.error && j.error.message) || ('HTTP ' + r.status), r.status); if (r.status === 429) e.day = /per ?day/i.test(r.body) || !/per ?minute/i.test(r.body); throw e; } // (the day's free ones, or only this minute's? Which it is stands in the small print)
   return j;
 }
 
@@ -235,4 +241,4 @@ async function tts(key, model, text, voice) {
 const NO_SPEECH = /^\W*(?:(?:i'?m )?sorry\W+)?(?:(?:there (?:is|was|were|'s)|i (?:hear|heard|detect|detected)) )?(?:(?:no|any) (?:(?:clear|clearly|audible|discernible|intelligible|recogni[sz]able|spoken|human|actual) )*(?:speech|words?|voices?|audio|sound|talking)(?: (?:is|was|were|has been|have been|could be))?(?: (?:detected|heard|found|recogni[sz]ed|spoken|present|recorded))?(?: (?:in|on|from) (?:the|this) (?:audio|recording|clip))?|silence(?: detected)?|(?:background )?noise(?: only)?|inaudible|unintelligible)\W*$/i;
 const noSpeech = (t) => NO_SPEECH.test(String(t || '').replace(/\u2019/g, "'"));
 
-module.exports = { json, noSpeech, tts, wav, soften, GeminiError, declarations, coerceInput, contents, parseResponse, errorText, post, listModels, bestModel, thinking, FALLBACK_MODEL, USUAL_MODELS };
+module.exports = { quotaDay, quotaBack, USED_UP, json, noSpeech, tts, wav, soften, GeminiError, declarations, coerceInput, contents, parseResponse, errorText, post, listModels, bestModel, thinking, FALLBACK_MODEL, USUAL_MODELS };

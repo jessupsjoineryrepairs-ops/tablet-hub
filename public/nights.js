@@ -7,10 +7,10 @@
   var U = window.HubUI, el = null, D = null, night = null, drawn = null, part = 'all', kind = 'all', cam = 'all', cur = null, drag = null, asked = 0, gone = null, awake = 0, loadNo = 0, v, zoom, sure = 0;
   var K = { person: ['People', 'Person', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-4 0-8 2-8 5v1h16v-1c0-3-4-5-8-5z'], car: ['Cars', 'Car', 'M5.500 11l1.300-3.700A2 2 0 0 1 8.700 6h6.600a2 2 0 0 1 1.900 1.300L18.500 11l1 .6c.9.5 1.500 1.400 1.500 2.400v4h-2.500v-1.500h-13V18H3v-4c0-1 .6-1.900 1.500-2.400zm2.200-.5h8.600L15.300 7.700H8.700zM6.500 15a1.300 1.300 0 1 0 0-2.600 1.300 1.300 0 0 0 0 2.600zm11 0a1.300 1.300 0 1 0 0-2.600 1.300 1.300 0 0 0 0 2.600z'],
     truck: ['Trucks', 'Truck', 'M2 6.500h11.500V16H9.800a2.800 2.800 0 0 0-5.600 0H2zm13 2.500h3.400l3.600 3.800V16h-1.700a2.800 2.800 0 0 0-5.300 0zM7 14.400a1.900 1.900 0 1 1 0 3.800 1.900 1.900 0 0 1 0-3.800zm10.700 0a1.900 1.900 0 1 1 0 3.800 1.900 1.900 0 0 1 0-3.800z'], animal: ['Animals', 'Animal', 'M12 12c-2.600 0-5.500 3-5.500 5.300 0 1.500 1.100 2.200 2.500 2.200 1.100 0 1.900-.6 3-.6s1.900.6 3 .6c1.400 0 2.500-.7 2.500-2.200C17.500 15 14.600 12 12 12zM5.500 9a1.800 2.300 0 1 0 0 4.600 1.800 2.300 0 0 0 0-4.600zm13 0a1.800 2.300 0 1 0 0 4.600 1.800 2.300 0 0 0 0-4.600zM9.300 4.500a1.800 2.500 0 1 0 0 5 1.800 2.500 0 0 0 0-5zm5.400 0a1.800 2.500 0 1 0 0 5 1.800 2.500 0 0 0 0-5z'],
-    other: ['Other', 'Movement', 'M3 12h3l2.500-6 4 13 3-9 1.500 3H21'], none: ['Rain', 'Nothing there', 'M12 4s-6 6.500-6 10.500a6 6 0 0 0 12 0C18 10.500 12 4 12 4z'] };
+    other: ['Other', 'Movement', 'M3 12h3l2.500-6 4 13 3-9 1.500 3H21'] }; // (the last one can't be chosen: it's for a recording that nobody knows yet what it was)
   var P = { play: 'M8 5v14l11-7z', pause: 'M7 5h4v14H7zm6 0h4v14h-4z', prev: 'M6 6h2v12H6zm3.500 6L18 18V6z', next: 'M16 6h2v12h-2zM6 18l8.500-6L6 6z', full: 'M5 14H3v7h7v-2H5zm-2-4h2V5h5V3H3zm16 9h-5v2h7v-7h-2zM14 3v2h5v5h2V3z', star: 'M12 17.300 18.200 21l-1.600-7L22 9.200l-7.200-.6L12 2 9.200 8.600 2 9.200 7.500 14l-1.700 7z', bin: 'M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.500l-1-1h-5l-1 1H5v2h14z', save: 'M19 9h-4V3H9v6H5l7 7zM5 18v2h14v-2z',
     find: 'M15.500 14h-.8l-.3-.3a6.500 6.500 0 1 0-.7.7l.3.3v.8l5 5 1.500-1.500zm-6 0a4.500 4.500 0 1 1 0-9 4.500 4.500 0 0 1 0 9z', more: 'M12 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm0 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm0 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z', sun: 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 1h2v3.500h-2zm0 18.500h2V23h-2zM1 11h3.500v2H1zm18.500 0H23v2h-3.500zM4.200 5.600l1.400-1.400L8 6.700 6.700 8zm11.800 11.700 1.300-1.300 2.500 2.400-1.400 1.400zM18.400 4.200l1.400 1.400L17.300 8 16 6.700zM6.700 16 8 17.300l-2.400 2.500-1.400-1.400z', photo: 'M4 5h3.200L9 3h6l1.800 2H20a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm8 2.500a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6z',
-    loud: 'M3 9v6h4l5 5V4L7 9zm13.500 3A4.500 4.500 0 0 0 14 8v8a4.500 4.500 0 0 0 2.500-4z', zoom: 'M15.500 14h-.8l-.3-.3a6.500 6.500 0 1 0-.7.7l.3.3v.8l5 5 1.500-1.500zm-6 0a4.500 4.500 0 1 1 0-9 4.500 4.500 0 0 1 0 9zM10.500 7h-2v1.500H7v2h1.500V12h2v-1.500H12v-2h-1.500z', quiet: 'M16.500 12A4.500 4.500 0 0 0 14 8v2.200l2.500 2.500zM4.300 3 3 4.300 7.700 9H3v6h4l5 5v-6.700l6.700 6.700 1.300-1.300zM12 4 9.900 6.100 12 8.200z', gear: 'M19.400 13a7.500 7.500 0 0 0 0-2l2-1.600-2-3.500-2.400 1a7.300 7.300 0 0 0-1.700-1L15 3.500h-4l-.4 2.500a7.300 7.300 0 0 0-1.700 1l-2.400-1-2 3.500 2 1.600a7.500 7.500 0 0 0 0 2l-2 1.600 2 3.500 2.400-1a7.300 7.300 0 0 0 1.700 1l.4 2.500h4l.4-2.500a7.300 7.300 0 0 0 1.700-1l2.400 1 2-3.500zM13 15.500a3.500 3.500 0 1 1 0-7 3.500 3.500 0 0 1 0 7z' };
+    loud: 'M3 9v6h4l5 5V4L7 9zm13.500 3A4.500 4.500 0 0 0 14 8v8a4.500 4.500 0 0 0 2.500-4z', zoom: 'M15.500 14h-.8l-.3-.3a6.500 6.500 0 1 0-.7.7l.3.3v.8l5 5 1.500-1.500zm-6 0a4.500 4.500 0 1 1 0-9 4.500 4.500 0 0 1 0 9zM10.500 7h-2v1.500H7v2h1.500V12h2v-1.500H12v-2h-1.500z', no: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM4 12a8 8 0 0 1 12.900-6.300L5.700 16.900A8 8 0 0 1 4 12zm8 8a8 8 0 0 1-4.900-1.700L18.300 7.100A8 8 0 0 1 12 20z', quiet: 'M16.500 12A4.500 4.500 0 0 0 14 8v2.200l2.500 2.500zM4.300 3 3 4.300 7.700 9H3v6h4l5 5v-6.700l6.700 6.700 1.300-1.300zM12 4 9.900 6.100 12 8.200z', gear: 'M19.400 13a7.500 7.500 0 0 0 0-2l2-1.600-2-3.500-2.400 1a7.300 7.300 0 0 0-1.700-1L15 3.500h-4l-.4 2.500a7.300 7.300 0 0 0-1.700 1l-2.400-1-2 3.500 2 1.600a7.500 7.500 0 0 0 0 2l-2 1.600 2 3.500 2.400-1a7.300 7.300 0 0 0 1.700 1l.4 2.500h4l.4-2.500a7.300 7.300 0 0 0 1.700-1l2.400 1 2-3.500zM13 15.500a3.500 3.500 0 1 1 0-7 3.500 3.500 0 0 1 0 7z' };
   function svg(d, line) { return '<svg viewBox="0 0 24 24"' + (line ? ' class="ln"' : '') + '><path d="' + d + '"/></svg>'; }
   function kicon(k) { return svg(K[k][2], k === 'other'); }
   function q(s) { return el.querySelector(s); }
@@ -18,9 +18,10 @@
   function clock(t, s) { var d = new Date(t), h = d.getHours(); return (h % 12 || 12) + ':' + ('0' + d.getMinutes()).slice(-2) + (s ? ':' + ('0' + d.getSeconds()).slice(-2) : '') + (h < 12 ? ' am' : ' pm'); }
   function hour(h) { h = h % 24; return (h % 12 || 12) + (h < 12 ? ' am' : ' pm'); }
   function long(s) { s = Math.max(0, Math.round(s || 0)); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
-  function of(c) { return c.none ? 'none' : c.kind || 'other'; }
-  function sorts(c) { return c.none ? ['none'] : c.kinds && c.kinds.length ? c.kinds : ['other']; } // (people and a car in the same one: it's in both)
+  function of(c) { return c.kind || 'other'; }
+  function sorts(c) { return c.kinds || []; } // (people and a car in the same one: it's in both)
   function icons(c) { var f = of(c); return [f].concat(sorts(c).filter(function (k) { return k !== f; })).map(function (k) { return '<i class="k-' + k + '">' + kicon(k) + '</i>'; }).join(''); }
+  function words(c) { return c.what ? cap(c.what) : K[of(c)][1]; }
   function col(c) { return c.truck ? 'want' : of(c); } // (the truck that is looked out for stands out)
   function days() { return night === 'kept' || night === 'truck' || /^find:/.test(night || ''); } // not one night, but from all of them
   function cap(s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; }
@@ -33,18 +34,19 @@
     return !D.all || part === 'night' ? { a: a, b: b } : part === 'day' ? { a: at(6), b: a } : { a: at(6), b: at(6, 0, true) };
   }
   function inPart(c) { if (part === 'all' || !D.all || days()) return true; var d = new Date(c.at), m = d.getHours() * 60 + d.getMinutes(), f = D.from.split(':'), u = D.until.split(':'), a = +f[0] * 60 + +f[1], b = +u[0] * 60 + +u[1], dark = a < b ? m >= a && m < b : m >= a || m < b; return dark === (part === 'night'); }
-  function fits(c, k, m) { return inPart(c) && (m === 'all' || c.cam === m) && (k === 'all' ? !c.none : sorts(c).indexOf(k) >= 0); }
+  function fits(c, k, m) { return inPart(c) && (m === 'all' || c.cam === m) && (k === 'all' || sorts(c).indexOf(k) >= 0); }
   function shown() { return D ? D.clips.filter(function (c) { return fits(c, kind, cam); }).sort(function (a, b) { return a.at - b.at; }) : []; }
 
   function build() {
     el = document.createElement('div'); el.id = 'nv'; el.className = 'nv hidden';
     el.innerHTML = '<div class="nv-top"><button class="nv-x" aria-label="Close">×</button>' + seg('rec') + '<div class="nv-name"></div></div><div class="nv-nights"></div>' +
-      '<div class="nv-main"><div class="nv-left"><div class="nv-stage"><div class="nv-box"><video playsinline muted preload="auto"></video></div><button class="nv-go" aria-label="Play">' + svg(P.play) + '</button><div class="nv-none"></div><div class="nv-at hidden"></div></div>' +
-      '<div class="nv-ctl"><div class="nv-say"><div class="nv-cap"></div><div class="nv-ask"></div></div><div class="nv-also"></div><div class="nv-bar"><i class="nv-fill"></i><i class="nv-hit"></i><i class="nv-dot"></i></div><div class="nv-btns"><button class="nv-ib" data-nv="prev" aria-label="The one before">' + svg(P.prev) + '</button><button class="nv-ib nv-play" data-nv="play" aria-label="Play or pause"></button><button class="nv-ib" data-nv="next" aria-label="The next one">' + svg(P.next) + '</button><span class="nv-time"></span><span class="nv-gap"></span>' +
+      '<div class="nv-main"><div class="nv-left"><div class="nv-stage"><div class="nv-box"><video playsinline muted preload="auto"></video><canvas class="nv-quick hidden"></canvas></div><button class="nv-go" aria-label="Play">' + svg(P.play) + '</button><div class="nv-none"></div><div class="nv-at hidden"></div></div>' +
+      '<div class="nv-ctl"><div class="nv-bar"><div class="nv-rail"><i class="nv-fill"></i></div><i class="nv-hit"></i><div class="nv-slide"><i class="nv-dot"></i></div></div><div class="nv-btns"><button class="nv-ib" data-nv="prev" aria-label="The one before">' + svg(P.prev) + '</button><button class="nv-ib nv-play" data-nv="play" aria-label="Play or pause"></button><button class="nv-ib" data-nv="next" aria-label="The next one">' + svg(P.next) + '</button><span class="nv-time"></span><span class="nv-who"></span><span class="nv-gap"></span>' +
       '<button class="nv-ib tx" data-nv="rate" aria-label="Speed"></button><button class="nv-ib" data-nv="zoom" aria-label="Zoom in">' + svg(P.zoom) + '</button><button class="nv-ib" data-nv="keep" aria-label="Keep it">' + svg(P.star) + '</button><button class="nv-ib" data-nv="full" aria-label="Full screen">' + svg(P.full) + '</button><button class="nv-ib" data-nv="more" aria-label="More">' + svg(P.more) + '</button></div><div class="nv-more hidden"></div></div>' +
       '<div class="nv-line"></div></div><div class="nv-right"><div class="nv-chips"></div><div class="nv-list"></div></div></div>';
     document.body.appendChild(el); v = q('video'); zoom = window.HubZoom && HubZoom.make ? HubZoom.make(q('.nv-stage'), q('.nv-box'), null) : null;
-    v.addEventListener('timeupdate', pos); v.addEventListener('loadedmetadata', pos); v.addEventListener('play', state); v.addEventListener('pause', state); v.addEventListener('ended', function () { if (!step(1)) state(); });
+    v.addEventListener('timeupdate', pos); v.addEventListener('loadedmetadata', pos); v.addEventListener('play', state); v.addEventListener('pause', function () { state(); setTimeout(function () { if (stale && v.paused && !drag) fresh2(); }, 300); });
+    ['playing', 'pause', 'waiting', 'seeking', 'ratechange', 'emptied', 'ended'].forEach(function (n) { v.addEventListener(n, glide); }); new ResizeObserver(fit).observe(q('.nv-main')); v.addEventListener('ended', function () { if (!step(1)) state(); });
     v.addEventListener('error', mend); v.addEventListener('seeked', seeked);
     el.addEventListener('click', click); bar(); line(); rub();
     // A finger on the night's line or the player's bar mustn't bring the menu in from the side.
@@ -62,9 +64,12 @@
   // ---- What is needed less often, behind the three dots ----
   function dots(on) {
     var m = q('.nv-more'); m.classList.toggle('hidden', !on); q('[data-nv=more]').classList.toggle('lit', on); if (!on || !cur) return; var arlo = D.cams.some(function (x) { return x.id === cur.cam && x.arlo; }), day = new Date(cur.at), name = (cur.name + ' ' + day.toLocaleDateString('en-NZ', { day: 'numeric', month: 'short' }) + ' ' + clock(cur.at)).replace(/[^\w -]+/g, '.');
+    var near = {}; D.clips.forEach(function (x) { if (x.cam === cur.cam || x.at > cur.at + cur.len * 1000 + 45000 || x.at + x.len * 1000 < cur.at - 45000) return; if (!near[x.cam] || Math.abs(x.at - cur.at) < Math.abs(near[x.cam].at - cur.at)) near[x.cam] = x; }); // (what the other cameras saw at that same moment)
     var one = function (k, icon, t, more) { return '<' + (more ? 'a' : 'button') + ' class="nv-it" data-nv="' + k + '"' + (more || '') + '>' + svg(icon) + '<span>' + t + '</span></' + (more ? 'a' : 'button') + '>'; }, file = function (href, end) { return ' href="' + U.esc(href) + '" download="' + U.esc(name) + end + '"'; };
-    U.put(m, one('bright', P.sun, el.classList.contains('bright') ? 'Normal picture' : 'Brighter') + (arlo ? one('sound', v.muted ? P.loud : P.quiet, v.muted ? 'Sound on' : 'Sound off') : '') + one('live', TABS[0][2], 'Live now') +
+    U.put(m, (cur.truck ? (cur.maybe ? '<button class="nv-it" data-teach="1">' + svg(K.truck[2]) + '<span>That\'s it</span></button>' : '') + '<button class="nv-it" data-teach="">' + svg(P.no) + '<span>Not it</span></button>' : '') +
+      Object.keys(near).slice(0, 3).map(function (k) { var x = near[k]; return '<button class="nv-it k-' + col(x) + '" data-clip="' + x.id + '">' + kicon(of(x)) + '<span>' + U.esc(x.name) + ' ' + clock(x.at) + '</span></button>'; }).join('') + one('bright', P.sun, el.classList.contains('bright') ? 'Normal picture' : 'Brighter') + (arlo ? one('sound', v.muted ? P.loud : P.quiet, v.muted ? 'Sound on' : 'Sound off') : '') + one('live', TABS[0][2], 'Live now') +
       (U.onTablet() ? '' : one('pic', P.photo, 'Save this picture', file('/api/nights/picture?id=' + cur.id + '&t=' + v.currentTime.toFixed(2), '.jpg')) + one('save', P.save, 'Save the film', file('/nights/' + cur.film, '.mp4'))) + one('bin', P.bin, 'Delete'));
+    m.style.marginTop = ''; var low = m.parentNode.getBoundingClientRect().top + m.offsetTop + m.offsetHeight - window.innerHeight + 10; if (low > 0) m.style.marginTop = -low + 'px'; // (a long one on a small phone moves up, rather than off the screen)
   }
   // ---- The tabs, the same in all four ----
   var TABS = [['live', 'Live', 'M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z'], ['rec', 'Recordings', 'M4 4h16v2H4zm0 4h10v2H4zm0 4h7v2H4zm0 4h7v2H4zm10-4.5v8l6.5-4z'], ['truck', 'Truck', K.truck[2]], ['set', 'Settings', P.gear]];
@@ -90,7 +95,7 @@
     if (!D || Date.now() - asked > 15000) { asked = Date.now(); setTimeout(function () { load(D ? night : '').catch(function () {}); }, 0); } if (!D) return '';
     return '<h3>Recordings</h3><label class="check-inline"><input type="checkbox" data-nv-set="on"' + (D.on ? ' checked' : '') + '> Record everything that moves, day and night</label>' + unarmed() + (!D.on ? '' :
       D.cams.map(function (c) { var s = !c.on ? '' : c.arlo ? 'Arlo records it, the hub keeps it' : c.rec ? 'Recording something now' : c.state === 'watching' ? 'Watching' : c.state === 'starting' || c.state === 'off' ? 'Starting…' : c.state; return '<div class="set-row"><div><label class="check-inline" style="margin:0"><input type="checkbox" data-nv-cam="' + U.esc(c.id) + '"' + (c.on ? ' checked' : '') + '> ' + U.esc(c.name) + '</label><div class="muted small">' + U.esc(s) + '</div></div></div>'; }).join('') +
-      '<div class="sub">Seven days are kept, then the oldest goes by itself. What you keep with the star stays, and so does your truck. ' + (D.used >= 1000 ? (D.used / 1000).toFixed(1) + ' GB' : D.used + ' MB') + ' used.</div>' + (D.problem ? '<div class="error">Google isn\'t saying what was seen: ' + U.esc(D.problem) + '</div>' : ''));
+      '<div class="sub">Seven days are kept, then the oldest goes by itself. What you keep with the star stays, and so does your truck. ' + (D.used >= 1000 ? (D.used / 1000).toFixed(1) + ' GB' : D.used + ' MB') + ' used.</div>' + (D.rest || D.problem ? '<div class="sub">' + U.esc(D.rest || 'Google isn\'t answering just now.') + ' The hub sorts the recordings by itself meanwhile.</div>' : ''));
   }
   U.$('setBody').addEventListener('change', function (e) {
     var t = e.target, k = t.getAttribute('data-nv-set'), b = {}; if (!k && !t.hasAttribute('data-nv-cam')) return;
@@ -111,6 +116,12 @@
 
   // ---- What is on the screen ----
   var PARTS = [['all', 'All day'], ['day', 'Daytime'], ['night', 'Night']];
+  // "Why are there no detections for this camera" (1 January 2027): one camera chosen, and nothing of it on this day. It says why, and when there last was something.
+  function nobody() {
+    var c = D.cams.filter(function (x) { return x.id === cam; })[0]; if (!c || days() || D.clips.some(function (x) { return x.cam === cam; })) return '';
+    return '<div class="nv-empty"><b>' + (c.arlo ? 'Arlo recorded nothing on ' + U.esc(c.name) + (night === D.tonight ? ' today' : ' that day') : 'Nothing moved on ' + U.esc(c.name) + (night === D.tonight ? ' today' : ' that day')) + '</b>' + (c.last ? '<button data-night="' + c.last.night + '">The last one: ' + (c.last.night === D.tonight ? '' : label(c.last.night) + ', ') + clock(c.last.at) + '</button>' : '<p>There is none in the last seven days.</p>') +
+      (c.arlo ? '<p>This camera sleeps, and Arlo decides when it records. To change that: Arlo app, Automations, the mode you use, ' + U.esc(c.name) + '.</p>' : '') + '</div>';
+  }
   function draw(first) {
     drawn = night; if (days()) part = 'all'; var l = shown(), on = D.cams.filter(function (c) { return c.on; }), list = q('.nv-list'), top = list.scrollTop, has = {}, yes = was();
     U.put(q('.nv-name'), !D.on ? 'Switched off' : D.full ? 'The tablet is full' : D.cams.some(function (c) { return c.rec; }) ? '<i class="nv-rec"></i>Recording now' : '<i class="nv-rec still"></i>Watching');
@@ -118,18 +129,26 @@
       var k = n.key, last = D.all && k === yes; return (last ? '<button data-night="' + k + '" data-part="night" class="' + (k === night && part === 'night' ? 'on' : '') + '">Last night<small>' + (n.night || '–') + '</small></button>' : '') +
         '<button data-night="' + k + '" class="' + (k === night && !(last && part === 'night') ? 'on' : '') + '">' + (/^find:/.test(k) ? '“' + U.esc(n.name) + '”' : k === 'kept' ? '★ Kept' : k === 'truck' ? '<span class="k-want">' + kicon('truck') + '</span>' + U.esc(cap(n.name)) : label(k)) + '<small>' + (n.n || '–') + '</small></button>'; }).join(''));
     D.clips.forEach(function (c) { if (inPart(c)) sorts(c).forEach(function (k) { has[k] = (has[k] || 0) + (cam === 'all' || c.cam === cam ? 1 : 0); }); }); if (kind !== 'all' && !has[kind] && has[kind] !== 0) { kind = 'all'; l = shown(); }
-    var parts = D.all && !days(); U.put(q('.nv-chips'), (parts || l.length > 1 ? '<div class="nv-sum"><div class="nv-parts">' + (parts ? PARTS.map(function (p) { return '<button data-part="' + p[0] + '" class="' + (part === p[0] ? 'on' : '') + '">' + p[1] + '</button>'; }).join('') : '') + '</div>' + (l.length > 1 ? '<button class="nv-run" data-nv="all">' + svg(P.play) + 'Play all</button>' : '') + '</div>' : '') + '<div class="nv-kinds">' + ['all', 'person', 'car', 'truck', 'animal', 'other', 'none'].filter(function (k) { return /all|person|car|truck/.test(k) || has[k]; }).map(function (k) { var n = k === 'all' ? D.clips.filter(function (c) { return fits(c, 'all', cam); }).length : has[k] || 0; return '<button data-kind="' + k + '" class="k-' + k + (kind === k ? ' on' : '') + '">' + (k === 'all' ? '' : kicon(k)) + (k === 'all' ? 'All' : K[k][0]) + '<small>' + n + '</small></button>'; }).join('') + '</div>' +
+    var parts = D.all && !days(); U.put(q('.nv-chips'), (parts || l.length > 1 ? '<div class="nv-sum"><div class="nv-parts">' + (parts ? PARTS.map(function (p) { return '<button data-part="' + p[0] + '" class="' + (part === p[0] ? 'on' : '') + '">' + p[1] + '</button>'; }).join('') : '') + '</div>' + (l.length > 1 ? '<button class="nv-run" data-nv="all">' + svg(P.play) + 'Play all</button>' : '') + '</div>' : '') + '<div class="nv-kinds">' + ['all', 'person', 'car', 'truck', 'animal'].map(function (k) { var n = k === 'all' ? D.clips.filter(function (c) { return fits(c, 'all', cam); }).length : has[k] || 0; return '<button data-kind="' + k + '" class="k-' + k + (kind === k ? ' on' : '') + '">' + '<span>' + (k === 'all' ? '' : kicon(k)) + '<small>' + n + '</small></span>' + (k === 'all' ? 'All' : K[k][0]) + '</button>'; }).join('') + '</div>' +
       (on.length > 1 ? '<div class="nv-cams"><button data-cam="all" class="' + (cam === 'all' ? 'on' : '') + '">All cameras</button>' + on.map(function (c) { return '<button data-cam="' + U.esc(c.id) + '" class="' + (cam === c.id ? 'on' : '') + '">' + U.esc(c.name) + '</button>'; }).join('') + '</div>' : ''));
+    var cb = q('.nv-cams'), co = q('.nv-cams .on'); if (co && co.offsetLeft - cb.offsetLeft + co.offsetWidth > cb.clientWidth) cb.scrollLeft = co.offsetLeft - cb.offsetLeft - 60; // (the chosen camera is always in sight)
     // The newest at the top. Only the rows that changed are made again: their pictures stay as they are.
     var rows = [], last = ''; l.slice().reverse().forEach(function (c) {
       var g = days() ? new Date(c.at).toLocaleDateString('en-NZ', { weekday: 'long', day: 'numeric', month: 'long' }) : hour(new Date(c.at).getHours()); if (g !== last) { last = g; rows.push(['h' + g, '<h5>' + g + '</h5>']); }
-      rows.push([c.id, '<button class="nv-row k-' + col(c) + '" data-clip="' + c.id + '"><span class="nv-pic">' + (c.pic ? '<img loading="lazy" src="/nights/' + c.pic + '" alt="">' : '') + '<em>' + long(c.len) + '</em></span><span class="nv-tx"><b>' + clock(c.at) + (c.keep && !c.truck ? ' <i class="nv-star">★</i>' : '') + '</b><span class="nv-k">' + icons(c) + U.esc(c.kind ? (c.what ? cap(c.what) : K[of(c)][1]) : 'Looking at it…') + '</span><small>' + U.esc(c.name) + '</small></span></button>']);
+      rows.push([c.id, '<button class="nv-row k-' + col(c) + '" data-clip="' + c.id + '"><span class="nv-pic">' + (c.pic ? '<img loading="lazy" src="/nights/' + c.pic + '" alt="">' : '') + '<em>' + long(c.len) + '</em></span><span class="nv-tx"><b>' + clock(c.at) + (c.keep && !c.truck ? ' <i class="nv-star">★</i>' : '') + '</b><span class="nv-k">' + icons(c) + U.esc(words(c)) + '</span><small>' + U.esc(c.name) + '</small></span></button>']);
     });
-    var off = unarmed(); if (!rows.length) rows.push(['-', '<div class="nv-empty">' + (!D.clips.length ? (/^find:/.test(night) ? 'Nothing like that in the last seven days.' : D.waiting ? 'Getting the recordings…' : !D.on ? 'Recording is switched off.' : night === D.tonight ? 'Nothing has moved yet.' : 'Nothing recorded.') : 'None of these here.') + '</div>']);
+    var off = unarmed(); if (!rows.length) rows.push(['-', nobody() || '<div class="nv-empty">' + (!D.clips.length ? (/^find:/.test(night) ? 'Nothing like that in the last seven days.' : D.waiting ? 'Getting the recordings…' : !D.on ? 'Recording is switched off.' : night === D.tonight ? 'Nothing has moved yet.' : 'Nothing recorded.') : 'None of these here.') + '</div>']);
     if (off) rows.unshift(['arm', off]); patch(list, rows); all('.nv-row').forEach(function (r) { var c = find(r.getAttribute('data-clip')); r.classList.toggle('seen', !!(c && c.seen)); });
     list.scrollTop = first ? 0 : top; if (first && window.innerWidth < 700) q('.nv-main').scrollTop = 0;
-    if (first && !cur && l.length) return play(l[l.length - 1], true); // (the newest: its picture is there, ready to play)
-    lines(on, l); player();
+    if (first && !cur && l.length) play(l[l.length - 1], true); // (the newest: its picture is there, ready to play)
+    lines(on, l); player(); fit();
+  }
+  // ---- As much picture as there is room for ---- "There's a lot of wasted space on each side of the video." (1 January 2027) The left side is exactly as wide as the picture that fits its height, and the list has
+  // the rest. Where that would still leave the picture small, on a wide and low window, the line of the day moves under the list.
+  function fit() {
+    if (!el || /hidden/.test(el.className)) return; var m = q('.nv-main'), ln = q('.nv-line'), lst = q('.nv-list'), W = m.clientWidth - 28, H = m.clientHeight - 14, big = window.innerWidth >= 700; if (!big || !(W > 0) || window.innerHeight <= 560) { m.style.gridTemplateColumns = ''; if (ln.parentNode !== q('.nv-left')) q('.nv-left').appendChild(ln); lst.classList.remove('two'); return; }
+    var gap = parseFloat(getComputedStyle(q('.nv-left')).rowGap) || 12, ctl = (el.classList.contains('wide') ? 98 : q('.nv-ctl').offsetHeight) + gap, lh = ln.offsetHeight ? ln.offsetHeight + gap : 0, side = Math.max(290, Math.min(440, W * 0.31)), a = Math.min(W - 14 - Math.min(side, 372), (H - ctl - lh) * 16 / 9), b = Math.min(W - 14 - side, (H - ctl) * 16 / 9), right = lh > 0 && b > a * 1.15, w = Math.round(Math.max(260, right ? b : a)), to = q(right ? '.nv-right' : '.nv-left');
+    m.style.gridTemplateColumns = w + 'px minmax(0, 1fr)'; if (ln.parentNode !== to) { to.appendChild(ln); lines(D.cams.filter(function (x) { return x.on; }), shown()); } lst.classList.toggle('two', W - 14 - w > 620);
   }
   function find(id) { return D.clips.filter(function (c) { return c.id === id; })[0]; }
   function patch(box, rows) {
@@ -139,41 +158,62 @@
   }
   function lines(on, l) {
     var s = span(), w = s.b - s.a, h = '', box = q('.nv-line'); box.classList.toggle('hidden', days()); if (days()) return;
-    var n = Math.round(w / 36e5), by = n > 16 ? (window.innerWidth < 700 ? 6 : 3) : n > 8 ? (window.innerWidth < 1000 ? 2 : 1) : 1, t0 = new Date(s.a); if (t0.getMinutes()) t0.setHours(t0.getHours() + 1, 0, 0, 0);
+    var n = Math.round(w / 36e5), room = box.clientWidth - (box.parentNode === q('.nv-right') ? 112 : 148), by = [1, 2, 3, 6].filter(function (x) { return room / n * x > 58; })[0] || 6, t0 = new Date(s.a); if (t0.getMinutes()) t0.setHours(t0.getHours() + 1, 0, 0, 0);
     h = '<div class="nv-hours">'; for (var t = t0.getTime(); t <= s.b; t += by * 36e5) h += '<i style="left:' + ((t - s.a) / w * 100).toFixed(2) + '%">' + hour(new Date(t).getHours()).replace(/ .m/, function (m) { return window.innerWidth < 700 ? '' : m; }) + '</i>'; h += '</div>';
     h += on.map(function (c) {
-      return '<div class="nv-track' + (cam !== 'all' && cam !== c.id ? ' rest' : '') + '" data-track="' + U.esc(c.id) + '"><span data-row="' + U.esc(c.id) + '">' + U.esc(c.name) + '</span><div>' + l.filter(function (x) { return x.cam === c.id && x.at > s.a - 6e5 && x.at < s.b + 6e5; }).map(function (x) { return '<i class="k-' + col(x) + (cur && cur.id === x.id ? ' on' : '') + '" style="left:' + Math.max(0, Math.min(99.5, (x.at - s.a) / w * 100)).toFixed(2) + '%;width:' + (x.len * 1e5 / w).toFixed(2) + '%"></i>'; }).join('') + (night === D.tonight && Date.now() < s.b ? '<u style="width:' + Math.max(0, Math.min(100, 100 - (Date.now() - s.a) / w * 100)).toFixed(1) + '%"></u>' : '') + '</div></div>'; }).join('');
-    U.put(box, h + '<div class="nv-tip hidden"></div>');
+      // (when it wasn't recorded at all, the line says so)
+      var up = D.up && D.up[c.id], off = '', z = s.a, end = Math.min(Date.now(), s.b); if (up) { up.concat([[end, end]]).forEach(function (u) { var g = Math.min(u[0], end) - z; if (g > 12e5) off += '<s style="left:' + ((z - s.a) / w * 100).toFixed(2) + '%;width:' + (g / w * 100).toFixed(2) + '%">' + (g / w > 0.3 ? 'Not recording then' : '') + '</s>'; z = Math.max(z, u[1]); }); }
+      return '<div class="nv-track' + (cam !== 'all' && cam !== c.id ? ' rest' : '') + '" data-track="' + U.esc(c.id) + '"><span data-row="' + U.esc(c.id) + '">' + U.esc(c.name) + '</span><div>' + off + l.filter(function (x) { return x.cam === c.id && x.at > s.a - 6e5 && x.at < s.b + 6e5; }).map(function (x) { return '<i data-i="' + x.id + '" class="k-' + col(x) + '" style="left:' + Math.max(0, Math.min(99.5, (x.at - s.a) / w * 100)).toFixed(2) + '%;width:' + (x.len * 1e5 / w).toFixed(2) + '%"></i>'; }).join('') + (night === D.tonight && Date.now() < s.b ? '<u style="width:' + Math.max(0, Math.min(100, 100 - (Date.now() - s.a) / w * 100)).toFixed(1) + '%"></u>' : '') + '</div></div>'; }).join('');
+    U.put(box, h + '<div class="nv-tip hidden"></div>'); mark();
   }
 
   // ---- The player ----
   function player() {
-    var c = cur, l = shown(), i = at(l); el.classList.toggle('empty', !c);
-    U.put(q('.nv-cap'), c ? '<span>' + icons(c) + '</span><div><b>' + U.esc(c.kind ? (c.what ? cap(c.what) : K[of(c)][1]) : 'Looking at it…') + '</b><small>' + U.esc(c.name) + ' · ' + clock(c.at, window.innerWidth > 699) + (days() ? ' · ' + new Date(c.at).toLocaleDateString('en-NZ', { weekday: 'short', day: 'numeric', month: 'short' }) : '') + '</small></div>' : '');
-    var here = c && D.cams.filter(function (x) { return x.id === c.cam; })[0]; U.put(q('.nv-ask'), !c || !D.truck ? '' : c.truck ? (c.maybe ? '<button data-teach="1">That\'s it</button>' : '') + '<button data-teach="">Not it</button>' : /car|truck/.test(of(c)) && !(here && here.inside) ? '<button data-teach="1">It\'s the ' + U.esc(D.truck) + '</button>' : '');
+    var c = cur, l = shown(), i = at(l); el.classList.toggle('bare', !c);
+    U.put(q('.nv-who'), c ? U.esc(c.name) + ' · ' + clock(c.at) : ''); q('.nv-stage').style.setProperty('--pic', c && c.pic ? 'url(/nights/' + c.pic + ')' : 'none');
     if (!fixing) U.put(q('.nv-none'), c ? '' : l.length ? 'Pick one from the list' : '');
     q('[data-nv=keep]').classList.toggle('on', !!(c && c.keep)); q('[data-nv=prev]').disabled = i <= 0; q('[data-nv=next]').disabled = i < 0 ? !l.length : i >= l.length - 1;
-    // What the other cameras saw at that same moment.
-    var near = {}; if (c) D.clips.forEach(function (x) { if (x.cam === c.cam || x.none || x.at > c.at + c.len * 1000 + 45000 || x.at + x.len * 1000 < c.at - 45000) return; if (!near[x.cam] || Math.abs(x.at - c.at) < Math.abs(near[x.cam].at - c.at)) near[x.cam] = x; });
-    U.put(q('.nv-also'), Object.keys(near).slice(0, 3).map(function (k) { var x = near[k]; return '<button data-clip="' + x.id + '">' + icons(x) + U.esc(x.name) + '<small>' + clock(x.at) + '</small></button>'; }).join(''));
     q('.nv-hit').style.display = c && c.hit > 1 ? '' : 'none'; if (c) q('.nv-hit').style.left = Math.min(98, c.hit / Math.max(1, c.len) * 100) + '%';
     all('.nv-row').forEach(function (r) { r.classList.toggle('on', !!c && r.getAttribute('data-clip') === c.id); }); state(); pos();
   }
   function at(l) { for (var i = 0; i < l.length; i++) if (cur && l[i].id === cur.id) return i; return -1; }
   function state() { U.put(q('.nv-play'), svg(v.paused ? P.play : P.pause)); el.classList.toggle('going', !v.paused); U.put(q('[data-nv=rate]'), (v.playbackRate === 0.5 ? '½' : v.playbackRate) + '×'); }
+  // ---- The bar ---- "The scrubbing bar is like really stuttery. It needs to be smooth." (1 January 2027) A film says where it is four times a second, and the bar jumped along with that. Now it glides by itself, evenly,
+  // on the part of the screen's work that goes on even when the page is busy, and is only nudged when it gets ahead or behind.
+  var gl = null;
+  function bars(k) { q('.nv-fill').style.transform = 'translateX(' + (k * 100 - 100) + '%)'; q('.nv-slide').style.transform = 'translateX(' + k * 100 + '%)'; }
+  function glide() {
+    if (gl) { gl.l.forEach(function (a) { a.cancel(); }); gl = null; } var d = long2(), t = v.currentTime; if (drag === 'bar') return; bars(d ? Math.min(1, t / d) : 0);
+    if (!cur || v.paused || v.seeking || v.ended || v.readyState < 3 || !d || d - t < 0.05 || !q('.nv-fill').animate) return; var o = { duration: (d - t) * 1000, easing: 'linear', fill: 'forwards' }, k = t / d * 100;
+    gl = { t: t, l: [q('.nv-fill').animate([{ transform: 'translateX(' + (k - 100) + '%)' }, { transform: 'translateX(0%)' }], o), q('.nv-slide').animate([{ transform: 'translateX(' + k + '%)' }, { transform: 'translateX(100%)' }], o)] }; gl.l.forEach(function (a) { a.playbackRate = v.playbackRate; });
+  }
   function pos() {
-    if (drag === 'bar') return; var d = v.duration || (cur && cur.len) || 0, k = d ? Math.min(1, v.currentTime / d) * 100 : 0; q('.nv-fill').style.width = k + '%'; q('.nv-dot').style.left = k + '%';
+    if (drag === 'bar') return; var d = long2(), off;
+    if (gl) { off = v.currentTime - gl.t - (gl.l[0].currentTime || 0) / 1000; if (Math.abs(off) > 0.6) glide(); else gl.l.forEach(function (a) { a.playbackRate = v.playbackRate * (1 + Math.max(-0.2, Math.min(0.2, off / 1.5))); }); } else glide();
     q('.nv-time').textContent = cur ? long(v.currentTime) + ' / ' + long(d) : ''; if (!v.paused && Date.now() - awake > 20000) { awake = Date.now(); U.awake(); } // (the screen mustn't go dark in the middle of it)
   }
   var rate = 1, fixing = null;
+  function mark() { all('.nv-track i').forEach(function (i) { i.classList.toggle('on', !!cur && i.getAttribute('data-i') === cur.id); }); }
   function play(c, still) {
     if (!c) return false; dots(false); var was = cur && cur.id === c.id && v.getAttribute('src'); cur = c;
     if (!was) { fixing = null; if (zoom) zoom.reset(); zoomed(); source(c); }
     if (!still) { var p = v.play(); if (p && p.catch) p.catch(function () {}); if (!c.seen) { c.seen = true; U.api('POST', '/api/nights', { id: c.id, seen: true, quiet: true }).catch(function () {}); } }
-    player(); lines(D.cams.filter(function (x) { return x.on; }), shown()); calm();
+    player(); mark(); calm(); ahead(c, still);
     var r = q('.nv-row.on'), b = q('.nv-list'); if (r) { if (!still) r.classList.add('seen'); if (r.offsetTop < b.scrollTop + 30 || r.offsetTop + r.offsetHeight > b.scrollTop + b.clientHeight - 10) b.scrollTop = r.offsetTop - b.clientHeight / 3; } return true;
   }
   function source(c) { v.poster = c.pic ? '/nights/' + c.pic : ''; v.src = '/nights/' + c.film + (c.fixed ? '?2' : ''); v.defaultPlaybackRate = v.playbackRate = rate; want = null; }
+  // While one is looked at: its small pictures, for pulling through it, and the film that comes next, so that it's there at once.
+  var strip = null, soon = 0;
+  function ahead(c, still) {
+    if (strip && strip.id === c.id) return; strip = null; quick(false); clearTimeout(soon); soon = setTimeout(function () {
+      if (cur !== c && !(cur && cur.id === c.id)) return; var i = new Image(); i.onload = function () { if (cur && cur.id === c.id) strip = { id: c.id, img: i, w: i.naturalWidth / 8, h: i.naturalHeight / 6, fps: 48 / ((c.len || 1) + 0.5) }; }; i.src = '/api/nights/strip?id=' + c.id;
+      var l = shown(), n = l[at(l) + 1]; if (!still && n && n.size < 2e7 && window.innerWidth >= 700 && window.fetch) fetch('/nights/' + n.film + (n.fixed ? '?2' : '')).then(function (r) { return r.blob(); }).catch(function () {});
+    }, still ? 900 : 500);
+  }
+  function quick(on, t) {
+    var c = q('.nv-quick'), n; if (!on || !strip) return c.classList.add('hidden'); n = Math.max(0, Math.min(47, Math.round(t * strip.fps))); if (c.width !== Math.round(strip.w)) { c.width = Math.round(strip.w); c.height = Math.round(strip.h); }
+    c.getContext('2d').drawImage(strip.img, n % 8 * strip.w, Math.floor(n / 8) * strip.h, strip.w, strip.h, 0, 0, c.width, c.height); c.classList.remove('hidden');
+  }
   function empty() { v.pause(); v.removeAttribute('src'); v.load(); v.poster = ''; cur = fixing = null; if (zoom) zoom.reset(); zoomed(); }
   // It wouldn't play: the hub makes it into one that does, and it goes on by itself.
   function mend() {
@@ -198,7 +238,7 @@
     if (b.classList.contains('nv-go')) return toggle(); if (b.hasAttribute('data-find')) { k = b.getAttribute('data-find'); if (k === '?') return search(true); if (!k) return search(false); q('.nv-find input').value = k; return look(k); }
     if ((k = b.getAttribute('data-nv'))) return act(k, b);
     if (b.classList.contains('nv-x')) { if (el.classList.contains('wide')) return wide(false); return shut(); }
-    if (b.hasAttribute('data-teach') && cur) { var it = !!b.getAttribute('data-teach'), one = cur; b.disabled = true; had = {}; U.toast(it ? 'Thanks. The hub knows it better now' : 'Thanks. It won\'t take that one for it again'); return U.api('POST', '/api/nights/teach', { id: one.id, it: it, night: night }).then(got, function (er) { U.toast(er.message, true); }); }
+    if (b.hasAttribute('data-teach') && cur) { dots(false); var it = !!b.getAttribute('data-teach'), one = cur; b.disabled = true; had = {}; U.toast(it ? 'Thanks. The hub knows it better now' : 'Thanks. It won\'t take that one for it again'); return U.api('POST', '/api/nights/teach', { id: one.id, it: it, night: night }).then(got, function (er) { U.toast(er.message, true); }); }
     if ((k = b.getAttribute('data-night'))) { part = b.getAttribute('data-part') || 'all'; empty(); all('[data-night]').forEach(function (x) { x.classList.toggle('on', x === b); }); if (k === night) return draw(true); drawn = null; return load(k).catch(function (er) { U.toast(er.message, true); }); }
     if ((k = b.getAttribute('data-part'))) { part = k; return again(); }
     if ((k = b.getAttribute('data-kind'))) { kind = k; return again(); }
@@ -219,11 +259,12 @@
   // ---- Pulling through it ---- The film follows the finger: one picture is looked up at a time, and then the one where the finger is by then. (Asked for all of them, the tablet falls behind.)
   var want = null, busy = false, went = false, rubbed = false;
   function seek(t) { want = t; if (busy && v.seeking) return; busy = true; v.currentTime = want; want = null; }
-  function seeked() { busy = false; if (want != null) seek(want); else if (!drag) pos(); }
+  function seeked() { busy = false; if (want != null) return seek(want); if (!drag) { glide(); pos(); quick(false); } }
   function long2() { return v.duration && isFinite(v.duration) ? v.duration : (cur && cur.len) || 0; }
-  function grab() { went = !v.paused; v.pause(); drag = 'bar'; el.classList.add('pulling'); calm(); }
-  function pull(k) { var d = long2(); k = Math.max(0, Math.min(1, k)); q('.nv-fill').style.width = q('.nv-dot').style.left = k * 100 + '%'; q('.nv-time').textContent = long(k * d) + ' / ' + long(d); q('.nv-at').textContent = long(k * d); if (d) seek(k * Math.max(0, d - 0.05)); }
-  function letGo() { if (drag !== 'bar') return; drag = null; el.classList.remove('pulling'); q('.nv-at').classList.add('hidden'); if (went) { var p = v.play(); if (p && p.catch) p.catch(function () {}); } calm(); }
+  function grab() { went = !v.paused; v.pause(); drag = 'bar'; glide(); el.classList.add('pulling'); calm(); }
+  function pull(k) { var d = long2(); k = Math.max(0, Math.min(1, k)); bars(k); q('.nv-time').textContent = long(k * d) + ' / ' + long(d); q('.nv-at').textContent = long(k * d); clearTimeout(rest); if (!d) return; last = k * Math.max(0, d - 0.05); if (!strip) return seek(last); quick(true, last); rest = setTimeout(function () { seek(last); }, 140); } // (with the small pictures there, the film itself only follows when the finger rests)
+  var rest = 0, last = null;
+  function letGo() { if (drag !== 'bar') return; drag = null; clearTimeout(rest); if (last != null) { if (Math.abs(v.currentTime - last) > 0.02) seek(last); else quick(false); last = null; } setTimeout(function () { if (!drag) quick(false); }, 1500); el.classList.remove('pulling'); q('.nv-at').classList.add('hidden'); if (went) { var p = v.play(); if (p && p.catch) p.catch(function () {}); } calm(); }
   function bar() {
     var b = q('.nv-bar'); function to(e) { var r = b.getBoundingClientRect(); pull((e.clientX - r.left) / r.width); }
     b.addEventListener('pointerdown', function (e) { if (!cur) return; grab(); try { b.setPointerCapture(e.pointerId); } catch (x) {} to(e); });
@@ -269,7 +310,10 @@
     calm(); if (k === 'Escape') { if (el.classList.contains('wide')) wide(false); else shut(); } else if (k === ' ') toggle(); else if (k === 'ArrowDown') step(-1); else if (k === 'ArrowUp') step(1); else if (k === 'ArrowRight' && cur) v.currentTime = Math.min(v.duration || 0, v.currentTime + 5); else if (k === 'ArrowLeft' && cur) v.currentTime = Math.max(0, v.currentTime - 5); else if (k === 'f') wide(!el.classList.contains('wide')); else return;
     e.preventDefault();
   });
-  U.on('nightsChange', function () { if (inSet() && !U.settingsTyping()) return load(night).catch(function () {}); if (el && !/hidden/.test(el.className) && !drag) load(night).catch(function () {}); });
+  // (Not in the middle of a film: with hundreds of them in the list it would stop for a moment every time. It's done as soon as the film is over or paused.)
+  var stale = false;
+  function fresh2() { stale = false; load(night).catch(function () {}); }
+  U.on('nightsChange', function () { if (inSet() && !U.settingsTyping()) return load(night).catch(function () {}); if (!el || /hidden/.test(el.className)) return; if (drag || !v.paused) stale = true; else fresh2(); });
   // Left open on the hub: it goes away by itself after ten minutes.
   var used = 0; setInterval(function () { if (el && U.onTablet() && !/hidden/.test(el.className) && v.paused && Date.now() - Math.max(used, awake) > 6e5) shut(); }, 30000);
   document.addEventListener('pointerdown', function () { used = Date.now(); }, true);

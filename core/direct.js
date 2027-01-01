@@ -93,16 +93,17 @@ class Direct {
     f.pending = (f.pending || 0) + 1;
     // (a screen that goes away while the camera still wakes up must not keep it going)
     try { if (!f.codec) await new Promise((ok, no) => { f.waiting.push({ ok, no }); res.on('close', () => { f.waiting = f.waiting.filter((w) => w.ok !== ok); no(new Error('The screen is gone')); }); }); }
-    finally { f.pending--; if (!f.viewers.size && !f.pending) this._idle(f); }
+    finally { f.pending--; if (!f.viewers.size && !f.pending) this._idle(f, res); }
     if (res.destroyed) return;
     clearTimeout(f.idle);
     res.writeHead(200, { 'Content-Type': 'video/mp4', 'X-Codec': f.codec, 'Cache-Control': 'no-store' });
     if (res.socket) res.socket.setNoDelay(true);
     for (const b of f.init.concat(f.gop)) res.write(b);
     f.viewers.add(res); res.since = Date.now();
-    res.on('close', () => { f.viewers.delete(res); if (!f.viewers.size && !f.pending) this._idle(f); });
+    res.on('close', () => { f.viewers.delete(res); if (!f.viewers.size && !f.pending) this._idle(f, res); });
   }
-  _idle(f) { if (f.fed) return; clearTimeout(f.idle); f.idle = setTimeout(() => this._end(f, new Error('Nobody is watching')), this.idleMs); }
+  // (along: not a screen but the hub's own watching, core/lookout.js. When that lets go it has another one already, so the camera is free of this one at once.)
+  _idle(f, res) { if (f.fed) return; clearTimeout(f.idle); f.idle = setTimeout(() => this._end(f, new Error('Nobody is watching')), res && res.along ? 0 : this.idleMs); }
 
   async _start(f, source) {
     let src;

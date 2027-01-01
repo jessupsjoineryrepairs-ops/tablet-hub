@@ -334,12 +334,17 @@ class Assistant {
 
   // The models to try, best first: the one picked in settings, then the one that last worked, then quick ones this key can really use.
   // A picked or remembered model that has been retired costs one failed try instead of breaking Nova.
-  _candidates() {
+  // lane: questions the cameras ask. Every model has its own free questions, so those go to the others first: 'truck' comes to Nova's own only at the very end, 'recordings' never does.
+  _candidates(lane) {
     const s = settings(), known = this._models || s.geminiModels || [], has = (m) => !known.length || known.includes(m) || /-latest$/.test(m);
     const list = [s.geminiModel, this._good || s.geminiGood].filter(Boolean).concat(G.USUAL_MODELS.filter(has));
     if (this._auto && this._auto.name) list.push(this._auto.name);
     for (const m of known) if (/flash/.test(m)) list.push(m);
     const now = Date.now(), all = Array.from(new Set(list)), rested = all.filter((m) => !(this._bad.get(m) > now));
+    if (lane && all.length > 1) {
+      const own = s.geminiModel || this._good || s.geminiGood || all[0], alias = (m) => /-latest$/.test(m), rest = rested.filter((m) => m !== own && !alias(m)).sort((a, b) => /lite/.test(a) - /lite/.test(b));
+      return lane === 'truck' ? rest.concat(rested.filter((m) => m !== own && alias(m)), rested.length ? own : all).slice(0, 7) : rest.reverse().slice(0, 4).concat(rest.length ? [] : all.filter((m) => m !== own).slice(0, 2));
+    }
     return (rested.length ? rested : all).slice(0, 6);
   }
 
@@ -356,10 +361,10 @@ class Assistant {
 
   // Send one request, trying other models when this one is refused for a reason that is about the model (not the key).
   // within: give up after this long altogether (someone is standing there waiting).
-  async _postGemini(key, body, timeout, within) {
-    const tried = [], until = within ? Date.now() + within : Infinity;
+  async _postGemini(key, body, timeout, within, lane) {
+    let none = 0, soft = false; const tried = [], until = within ? Date.now() + within : Infinity;
     let last;
-    for (const model of this._candidates()) {
+    for (const model of this._candidates(lane)) {
       if (last && Date.now() > until - 1500) break;
       tried.push(model);
       const wait = Math.min(timeout || 30000, until - Date.now());
@@ -373,8 +378,8 @@ class Assistant {
           j = await G.post(key, model, build(true), wait); // refused as asked: once more without the thinking setting
           this._plain.add(model);
         }
-        this._good = model;
-        if (settings().geminiGood !== model) { settings().geminiGood = model; store.save(); }
+        if (!lane) this._good = model;
+        if (!lane && settings().geminiGood !== model) { settings().geminiGood = model; store.save(); }
         return { j, model };
       } catch (e) {
         last = e;
@@ -382,13 +387,15 @@ class Assistant {
         const offline = !e.status && /ENOTFOUND|ECONNREFUSED|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH/i.test(String(e.message));
         const slow = !e.status && /timeout|timed out|ECONNRESET|socket hang up/i.test(String(e.message)); // this model didn't answer: another one may
         console.warn('[nova] ' + model + ' failed: ' + (e.status || '') + ' ' + String(e.message).slice(0, 160));
+        if (e.status === 429 && e.day) none++; else if (!(e.status === 404 || e.status === 400)) soft = true;
         if (slow) { e.slow = true; timeout = Math.min(timeout || 30000, 15000); }
         if (badKey || offline || !(slow || e.status === 404 || e.status === 429 || e.status === 400 || e.status >= 500)) break;
-        this._bad.set(model, Date.now() + (e.status === 404 ? 12 * 3600000 : e.status === 400 ? 3600000 : e.status === 429 && /per ?day/i.test(e.message) ? 2 * 3600000 : 60000)); // others go first for a while
+        this._bad.set(model, Date.now() + (e.status === 404 ? 12 * 3600000 : e.status === 400 ? 3600000 : e.status === 429 && e.day ? Math.max(60000, Math.min(2 * 3600000, G.quotaBack() - Date.now())) : 60000)); // others go first for a while
         if (this._good === model) this._good = null;
       }
     }
     this._refreshModels(key); // something has changed at Google's end, perhaps: have the right list ready for next time
+    if (last && none && !soft) last.quota = true; // every one of them has nothing left for today
     if (last && tried.length > 0 && last.status !== 401) last.message += ' (tried ' + tried.join(', ') + ')';
     throw last;
   }
@@ -459,13 +466,13 @@ class Assistant {
   }
 
   // Pictures and words in between, for the lookout: [{ text } or { jpeg }] -> what Google says.
-  async look(parts) {
+  async look(parts, lane) {
     const key = settings().geminiKey; if (!key) throw new Error('Add the free Gemini key first: Settings → Nova → Keys and set-up');
     const body = (most) => ({ contents: [{ role: 'user', parts: parts.map((p) => (p.jpeg ? { inlineData: { mimeType: 'image/jpeg', data: p.jpeg.toString('base64') } } : { text: p.text })) }], generationConfig: { maxOutputTokens: most, temperature: 0, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } } });
     try {
       // What a model thinks to itself counts as well: with 500 there was nothing left for the answer now and then (1 January 2027).
-      for (const most of [3000, 9000]) { const { j } = await this._postGemini(key, body(most), 12000, 24000), r = G.parseResponse(j), t = r.content.filter((b) => b.type === 'text').map((b) => b.text).join(' '); if (r.stop_reason !== 'max_tokens' || most > 3000) { if (!t.trim() && r.stop_reason === 'refusal') throw new Error('Google didn\'t want to look at this picture'); return t; } }
-    } catch (e) { throw new Error(G.errorText(e)); }
+      for (const most of [3000, 9000]) { const { j } = await this._postGemini(key, body(most), 12000, 24000, lane || 'truck'), r = G.parseResponse(j), t = r.content.filter((b) => b.type === 'text').map((b) => b.text).join(' '); if (r.stop_reason !== 'max_tokens' || most > 3000) { if (!t.trim() && r.stop_reason === 'refusal') throw new Error('Google didn\'t want to look at this picture'); return t; } }
+    } catch (e) { const x = new Error(e.quota ? G.USED_UP() : G.errorText(e)); x.quota = !!e.quota; throw x; }
   }
 
   async _askWeb(question) {

@@ -306,16 +306,15 @@ Swipe left on the home page (or tap **Cameras** at the bottom).
 
 **The Cameras app** (swipe up → **Cameras**) has everything about the cameras in four tabs: **Live**, **Recordings**, **Truck** and **Settings**. Swiping left from the home page shows the cameras only, without tabs.
 
-**Recordings** is what every camera saw move, day and night: people, cars, trucks, animals and whatever else, each on a button of its own. A recording with somebody on foot and a car in it is under both.
+**Recordings** is what every camera saw move, day and night: people, cars, trucks and animals, each on a button of its own. A recording with somebody on foot and a car in it is under both. Rain, leaves and lights that nobody wants to see are left out and deleted after two days.
 
 - **Search**: type who or what, and if you like where and when: *courier*, *dog last night*, *red car garage*. Nova can do it too: "when did the courier come?"
-- Under a recording are the other cameras that saw something at the same moment.
-- The three dots: a brighter picture, sound (Arlo), that camera live now, delete, and on a phone saving the picture or the film. From a live camera the button at the top goes to its recordings.
+- The three dots: the other cameras that saw something at the same moment, **Not it** (for the truck), a brighter picture, sound (Arlo), that camera live now, delete, and on a phone saving the picture or the film. From a live camera the button at the top goes to its recordings.
 
-At the top the day, then the whole day, the daytime or the night, and one camera or all. On the tablet the line at the bottom has a row for each camera: slide a finger along it and let go to play. Pull the bar, or a finger sideways over the
+At the top the day, then the whole day, the daytime or the night, and one camera or all. On the tablet the line at the bottom has a row for each camera: slide a finger along it and let go to play; where it is hatched, nothing was recorded. Pull the bar, or a finger sideways over the
 picture, to go through a recording; tap twice, pinch or press the magnifying glass to zoom in. Seven days are kept and then the oldest goes by itself (sooner when the tablet fills up); the star keeps one for good. A camera on the home Wi-Fi is
-recorded by the hub, from four seconds before something moves until five after; an Arlo records by itself and the hub fetches it. Google says what it was (the same key as Nova), except for a camera in a bedroom or another room inside:
-its pictures are never sent. It is all in `data/nights/`, on the tablet only. Code: `core/nights.js`, `public/nights.js`.
+recorded by the hub, from four seconds before something moves until five after; an Arlo records by itself and the hub fetches it. The tablet sees by itself what it was
+(`core/eye.js`, `core/eye/`, `tools/eye/`; no internet needed). Google (the same key as Nova) only adds the words, many recordings in one question and sixty questions a day at the most, so that its free allowance is left for the truck and for Nova. Pictures from a bedroom or another room inside are never sent. It is all in `data/nights/`, on the tablet only. Code: `core/nights.js`, `public/nights.js`.
 
 Show the hub a photo of a car or truck, and it tells you when one like it drives past: **Cameras → Truck → Choose a photo**. Easiest on the phone the photo is on (a screenshot is fine). It needs Nova's free Gemini key.
 
@@ -326,6 +325,10 @@ Show the hub a photo of a car or truck, and it tells you when one like it drives
 - Tap a picture to see its film. **Not it** teaches the hub that this is another one; **That's it** helps it to know it from that camera.
 
 It looks on the cameras at the road (called doorbell, front, lawn, garage, drive, street or gate) until you choose others. Google is first asked only what is there, without being told what is looked for. No vehicle (a bush in the wind, somebody on foot), or one that is parked: no alert, and the photo isn't even compared. Whether it drives is measured from where it is in the pictures. Only then is it compared with your photo, and both answers have to fit. Spots where leaves keep moving in the wind are learnt and don't count as something driving past.
+
+The hub first looks by itself whether there is a vehicle at all, and whether it could be yours by its colour: only then is Google asked. Google's free questions are counted by the day and come back at about 9 pm (New Zealand, in summer). When they are used up, what could be yours is kept and checked then.
+
+A Tapo camera gives one stream at a time: its big picture is recorded while nobody looks, and as soon as it is on a screen the hub records the same small picture that the screen gets. When its Wi-Fi can't keep up with the big one, it stays with the small one for an hour or more. So the live picture never has to share the camera's Wi-Fi with the recording.
 
 Live video of a camera on a battery (Arlo) is what uses its battery. So it pauses after five minutes without a touch, and at once when the page is out of sight; a tap goes on. Recordings cost no extra battery: the hub fetches what Arlo has recorded anyway.
 

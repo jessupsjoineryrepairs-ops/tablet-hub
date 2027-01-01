@@ -174,13 +174,13 @@ class Live extends EventEmitter {
   serveDirect(devId, quality, req, res) {
     const dev = this.registry.get(devId);
     if (!this.canPlay(dev)) return Promise.reject(new Error('This camera can\'t show live video here'));
-    if (this._q(devId, quality) === 'sub') return this.peek(devId, 'sub').then(() => {
+    if (quality !== 'low' && this._q(devId, quality) === 'sub') return this.peek(devId, 'sub').then(() => {
       const s = this.touch(devId, 'sub'); if (!s) throw new Error('Stream stopped');
       if (s.transcode) throw new Error('This picture is H.265, which the tablet can\'t play straight through');
       return this.direct.join(s.feed, res);
     });
-    const key = safe(devId) + '/' + quality, mem = freeMemMB();
-    if (!this.direct.feeds.has(key) && (this.direct.feeds.size >= (BIG ? 6 : 2) || (mem != null && mem < LOW_MEM_MB))) return Promise.reject(new Error('Too many cameras at once for this tablet.'));
+    const key = safe(devId) + '/' + quality, mem = freeMemMB(); // (low: the small picture without the pieces on the disk, for the hub's own watching)
+    if (!this.direct.feeds.has(key) && ((!res.along && this.direct.feeds.size >= (BIG ? 6 : 2)) || (mem != null && mem < LOW_MEM_MB))) return Promise.reject(new Error('Too many cameras at once for this tablet.'));
     return this.direct.serve(key, () => this.registry.adapters[dev.adapter].liveSource(dev, quality), req, res);
   }
 
@@ -216,12 +216,17 @@ class Live extends EventEmitter {
   busy() { this._watched(); return [...this.streams.values()].some((s) => ((this.registry.get(s.devId) || {}).info || {}).cloud && Date.now() - s.seen < 6000); }
 
   // A screen that gets it straight through asks for nothing: it watches as long as it's connected.
-  _watched() { for (const s of this.streams.values()) if (s.feed && (s.feed.viewers.size || s.feed.pending)) s.seen = Date.now(); }
+  _watched() { for (const s of this.streams.values()) if (this._eyes(s)) s.seen = Date.now(); }
+  _along(s) { return !!s.feed && [...s.feed.viewers].some((v) => v.along); } // (it lets go by itself as soon as its own stream runs: until then this one stays, so that nothing is missed)
+  _eyes(s) { const f = s.feed; return !!f && (f.pending > 0 || [...f.viewers].some((v) => !v.along)); } // (the hub's own watching keeps nothing going: it goes back to its own stream)
+  // Is this camera on a screen now, or was it a moment ago? Then there is only one stream from it, the small one: that is what the hub itself watches as well (core/lookout.js).
+  watched(devId, ms) { const s = this._get(devId, 'sub'); return !!s && !s.stopped && s.state !== 'error' && (this._eyes(s) || Date.now() - s.seen < (ms || 15000)); }
+  ready(devId) { const s = this._get(devId, 'sub'); return !!(s && s.feed && s.feed.codec); }
 
   // A screen has no more use for this one. If nobody else watches it either, the camera is let go of now rather than in a minute.
   done(devId, quality) {
     const s = this._get(devId, quality), at = Date.now(); if (!s) return;
-    const t = setTimeout(() => { this._watched(); if (!s.stopped && !s.waiting && s.seen <= at + 500 && this.streams.get(s.key) === s) { this._stop(s); this._changed(); } }, Number(process.env.HUB_LIVE_DONE_MS) || 4000); if (t.unref) t.unref();
+    const t = setTimeout(() => { this._watched(); if (!s.stopped && !s.waiting && s.seen <= at + 500 && this.streams.get(s.key) === s) { if (this._along(s)) s.seen = Math.min(s.seen, Date.now() - 20000); else { this._stop(s); this._changed(); } } }, Number(process.env.HUB_LIVE_DONE_MS) || 4000); if (t.unref) t.unref();
   }
 
   file(devId, quality, name) {
@@ -469,7 +474,7 @@ class Live extends EventEmitter {
       if (held) { f.lateFrom = 0; try { s.proc.kill('SIGKILL'); } catch (e) { /* gone */ } } else if (Date.now() - at > quiet) { console.log('[live] ' + s.devId + ' went quiet: starting it again'); try { s.proc.kill('SIGKILL'); } catch (e) { /* gone */ } }
     }
     for (const s of [...this.streams.values()]) {
-      if (Date.now() - s.seen > this._idle(s.devId)) { this._stop(s); changed = true; }
+      const n = Date.now() - s.seen; if (n > this._idle(s.devId) && (!this._along(s) || n > 240000)) { this._stop(s); changed = true; }
     }
     if (changed) this._changed();
   }

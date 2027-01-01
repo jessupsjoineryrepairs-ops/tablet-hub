@@ -1,0 +1,35 @@
+'use strict';
+// "The video has to be smooth too." (1 January 2027) A camera on the Wi-Fi puts the time on its pictures when it gets round to sending them: 40 ms after the last one, then 95, then 60. Played back like
+// that, a car goes past in little jerks. So the times in the film are made even again: every picture as long as the next. The pictures themselves aren't touched, nothing is made again, and it takes
+// a moment: only the small table of times in the film's head is written over (in the same place, and never longer than it was). A real gap, where the camera stood still, stays one.
+const fs = require('fs');
+
+function* boxes(b, from, to) { for (let i = from; i + 8 <= to;) { const n = b.readUInt32BE(i); if (n < 8 || i + n > to) return; yield { type: b.toString('latin1', i + 4, i + 8), at: i, from: i + 8, to: i + n }; i += n; } }
+function find(b, path, from, to) { let l = [{ from, to }]; for (const p of path) l = l.flatMap((x) => [...boxes(b, x.from, x.to)].filter((y) => y.type === p)); return l; }
+
+// [[how many, how long], ...] -> the same, evened; or null when there is nothing to do.
+function even(runs) {
+  const d = []; for (const [n, t] of runs) { if (n > 200000 || d.length > 200000) return null; for (let i = 0; i < n; i++) d.push(t); } if (d.length < 8) return null;
+  const body = d.slice(0, -1), mid = body.slice().sort((a, b) => a - b)[body.length >> 1]; if (!mid) return null; // (the last one has no next one: how long it is was only a guess)
+  if (body.filter((t) => Math.abs(t - mid) > mid * 0.12).length <= body.length * 0.03) return null;
+  const out = [], put = (n, t) => { if (!n) return; const o = out[out.length - 1]; if (o && o[1] === t) o[0] += n; else out.push([n, t]); }; let l = [];
+  const flush = () => { if (!l.length) return; const sum = l.reduce((a, t) => a + t, 0), each = Math.floor(sum / l.length), more = sum - each * l.length; put(more, each + 1); put(l.length - more, each); l = []; };
+  for (const t of d) if (t > mid * 7) { flush(); put(1, t); } else l.push(t); flush(); return out;
+}
+// Is this film's table of times uneven? Then it's put right. Gives back whether anything was changed.
+function evenly(file) {
+  const f = fs.openSync(file, 'r+');
+  try {
+    const h = Buffer.alloc(16), size = fs.fstatSync(f).size; let at = 0, moov = null;
+    for (let i = 0; i < 12 && at + 8 <= size; i++) { fs.readSync(f, h, 0, 16, at); let n = h.readUInt32BE(0); if (n === 1) n = Number(h.readBigUInt64BE(8)); if (n < 8) break; if (h.toString('latin1', 4, 8) === 'moov') { if (n > 2e7) return false; moov = Buffer.alloc(n); fs.readSync(f, moov, 0, n, at); break; } at += n; } if (!moov) return false;
+    for (const t of find(moov, ['trak'], 8, moov.length)) {
+      const hd = find(moov, ['mdia', 'hdlr'], t.from, t.to)[0]; if (!hd || moov.toString('latin1', hd.from + 8, hd.from + 12) !== 'vide') continue;
+      const s = find(moov, ['mdia', 'minf', 'stbl', 'stts'], t.from, t.to)[0]; if (!s || find(moov, ['mdia', 'minf', 'stbl', 'ctts'], t.from, t.to)[0]) return false; // (pictures that aren't shown in the order they come in: left as it is)
+      const n = moov.readUInt32BE(s.from + 4), runs = []; if (s.from + 8 + n * 8 > s.to) return false; for (let i = 0; i < n; i++) runs.push([moov.readUInt32BE(s.from + 8 + i * 8), moov.readUInt32BE(s.from + 12 + i * 8)]);
+      const l = even(runs); if (!l || l.length > n) return false; const b = Buffer.alloc(s.to - s.at); b.writeUInt32BE(16 + l.length * 8, 0); b.write('stts', 4, 'latin1'); b.writeUInt32BE(l.length, 12); l.forEach(([c, d], i) => { b.writeUInt32BE(c, 16 + i * 8); b.writeUInt32BE(d, 20 + i * 8); });
+      const rest = b.length - 16 - l.length * 8; if (rest) { b.writeUInt32BE(rest, b.length - rest); b.write('free', b.length - rest + 4, 'latin1'); } fs.writeSync(f, b, 0, b.length, at + s.at); return true;
+    }
+    return false;
+  } finally { fs.closeSync(f); }
+}
+module.exports = { even, evenly };
