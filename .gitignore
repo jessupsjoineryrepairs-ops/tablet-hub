@@ -1,6 +1,7 @@
 node_modules/
 data/store.json*
 data/nova-talk.json*
+data/lookout/
 data/*.tmp
 data/snapshots/
 *.log

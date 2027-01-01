@@ -7,7 +7,7 @@ const { refused } = require('../core/live');
 
 process.env.HUB_ARLO_CODE_MS = '20';
 test('Arlo: signed out, the hub signs itself back in, and keeps trying', { timeout: 20000 }, async (t) => {
-  let good = 'token-1', logins = 0, codes = 0, down = false, trusted = false, odd = false, otpOk = null; const auths = [];
+  let good = 'token-1', logins = 0, codes = 0, down = false, lib = [], trusted = false, odd = false, otpOk = null; const auths = [];
   const srv = http.createServer((q, r) => {
     let b = ''; q.on('data', (d) => { b += d; }); q.on('end', () => {
       const p = q.url.split('?')[0], out = (c, j, h) => { r.writeHead(c, Object.assign({ 'Content-Type': 'application/json' }, h)); r.end(JSON.stringify(j)); }, ok = (data, h) => out(200, { meta: { code: 200 }, success: true, data }, h);
@@ -21,7 +21,7 @@ test('Arlo: signed out, the hub signs itself back in, and keeps trying', { timeo
       if (p === '/api/startAuth') return trusted && !odd ? ok({ accessToken: { token: good, userId: 'U1' } }) : (codes++, ok({ factorAuthCode: 'FAC' }));
       if (p === '/api/finishAuth') return otpOk && JSON.parse(b).otp !== otpOk ? out(200, { meta: { code: 400, message: 'Invalid OTP' } }) : ok({ token: good, userId: 'U1', browserAuthCode: 'B' }, { 'Set-Cookie': ['trust=yes; Max-Age=99999; Path=/', 'old=1; Max-Age=0'] });
       if (p === '/hmsweb/v2/users/devices') return q.headers.authorization === good ? ok([{ deviceId: 'C1', deviceType: 'camera', deviceName: 'Garage' }]) : out(401, { success: false });
-      if (p === '/hmsweb/users/library') return ok([]);
+      if (p === '/hmsweb/users/library') return ok(lib);
       if (p === '/hmsweb/users/devices/startStream') return q.headers.authorization === good ? ok({ url: 'rtsp://10.0.0.1/x' }) : out(401, { success: false });
       return ok({});
     });
@@ -43,6 +43,9 @@ test('Arlo: signed out, the hub signs itself back in, and keeps trying', { timeo
   const dev = reg.get(dev0.id);
   await reg.refresh(dev, true);
   assert.ok(reg.get('arlo-c1'), String(dev.error));
+  // A new recording: the lookout (core/lookout.js) has it at once, not with the next round.
+  const rec = new Promise((r) => arlo.events.once('recordings', r)); lib = [{ deviceId: 'C1', utcCreatedDate: 1700000000000, presignedContentUrl: 'http://x/a.mp4' }, { deviceId: 'C1', utcCreatedDate: 5 }];
+  arlo._test.handleMessage({ resource: 'mediaUploadNotification', action: 'is' }); assert.deepStrictEqual(await rec, [{ id: 'C1:1700000000000', cam: 'arlo-c1', at: 1700000000000, url: 'http://x/a.mp4' }]);
 
   good = 'token-2'; // Arlo signs the hub out
   await reg.refresh(dev, true);

@@ -111,7 +111,7 @@ class Direct {
     proc.stderr.on('data', (d) => { err = (err + d).slice(-600); });
     proc.on('error', (e) => this._end(f, e.code === 'ENOENT' ? new Error('ffmpeg is not installed. In Termux run: pkg install ffmpeg') : e));
     proc.on('close', () => this._end(f, new Error(require('./live').refused(err) ? 'Wrong camera username or password' : 'The camera stopped sending video')));
-    f.late = setTimeout(() => this._end(f, new Error('The camera is slow to start')), 12000);
+    f.slow = setTimeout(() => this._end(f, new Error('The camera is slow to start')), Number(process.env.HUB_DIRECT_SLOW_MS) || 12000); // (not f.late: that is how late the pictures are, and then this was never cleared and every full screen stopped after twelve seconds)
     proc.stdout.on('data', (d) => { try { this._take(f, d); } catch (e) { this._end(f, e); } });
   }
   _take(f, d) {
@@ -143,7 +143,7 @@ class Direct {
         else if (!f.gop.length) continue; // nothing to show before the first full picture
         f.gop.push(piece);
         if (f.gop.length > 600) f.gop = f.gop.slice(0, 1); // a camera that hardly ever sends one: don't collect for ever
-        if (!f.codec) { f.codec = f.found; clearTimeout(f.late); for (const w of f.waiting.splice(0)) w.ok(); }
+        if (!f.codec) { f.codec = f.found; clearTimeout(f.slow); for (const w of f.waiting.splice(0)) w.ok(); }
         for (const v of f.viewers) { if (v.writableLength > 6e6) v.destroy(); else v.write(piece); } // a screen that can't keep up starts afresh
       }
     }
@@ -162,7 +162,7 @@ class Direct {
   _end(f, e) {
     if (f.ended) return;
     if (f.fed) { f.bad = true; f.conf = f.codec = f.even = null; f.init = []; f.gop = []; } else f.ended = true;
-    clearTimeout(f.idle); clearTimeout(f.late);
+    clearTimeout(f.idle); clearTimeout(f.slow);
     if (this.feeds.get(f.key) === f) this.feeds.delete(f.key);
     if (f.proc) { try { f.proc.kill('SIGKILL'); } catch (er) { /* gone */ } }
     for (const w of f.waiting.splice(0)) w.no(e);
