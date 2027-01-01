@@ -990,7 +990,8 @@ function parseOne(text, ctx) {
   if (new RegExp('^(clear|empty|wipe) (all of )?' + ANY_LIST + '$').test(s)) return { intent: 'shop_empty' };
   if ((m = new RegExp('^(?:do (?:we|i) need(?: any| more)?|(?:is|are) there(?: any)?|is|are) (?!(?:an? )?(?:jacket|coat|umbrella|raincoat|jumper)\\b)(.+?)(?: on ' + ANY_LIST + ')?$').exec(s)) && (/^do (we|i) need/.test(s) || new RegExp(' on ' + ANY_LIST + '$').test(s))) return { intent: 'shop_has', item: splitItems(m[1])[0] || m[1] };
 
-  // ---- "Open the cameras" ----
+  // ---- "Open the cameras", "Open Cam Feed" (the app, at its recordings) ----
+  if (/^(?:open|show|show me|go to|bring up|take me to|launch|start)(?: up)?(?: me)? (?:the |my |our )?(?:cam|camera|cameras|can) ?feeds?(?: app)?$/.test(s)) return { intent: 'page', page: 'recordings' };
   if ((m = /^(?:open|show|show me|go to|bring up|take me to)(?: me)? (?:the |my |our )?(home|rooms|cameras?|calendar|email|emails|mail|shopping|music|youtube)(?: (?:page|screen|tab|list))?$/.exec(s)) && !/^show.*(calendar|shopping)/.test(s)) {
     return { intent: 'page', page: { camera: 'cameras', email: 'mail', emails: 'mail' }[m[1]] || m[1] };
   }

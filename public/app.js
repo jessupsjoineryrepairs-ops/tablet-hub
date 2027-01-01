@@ -4167,7 +4167,7 @@
   }
   function canLive(d) { return has(d, 'live'); }
   function isBattery(d) { return !!(d.info && d.info.battery); }
-  // A battery camera that only plays when you tap it: all of them (Cameras → Settings → Live view), or just this one.
+  // A battery camera that only plays when you tap it: all of them (Cam Feed → Settings → Live view), or just this one.
   function tapOnly(d) { return isBattery(d) && (state.settings.autoLive === false || (state.settings.tapLive || []).indexOf(d.id) >= 0); }
   // In plain words, how far a camera that isn't playing yet has got.
   function liveWhy(r, d) {
@@ -4180,7 +4180,7 @@
   // words lay right across a camera's picture).
   function livePlain(msg) {
     msg = String(msg || '');
-    if (/username or password/i.test(msg)) return 'Wrong camera username or password. Cameras → Settings';
+    if (/username or password/i.test(msg)) return 'Wrong camera username or password. Cam Feed → Settings';
     if (/^Too many cameras|short of memory|not installed|Only one H\.265|can't show live/i.test(msg)) return msg;
     if (/^Can't reach the camera/i.test(msg)) return 'Not answering. Is it plugged in?';
     return '';
@@ -4462,7 +4462,7 @@
     wall.key = key;
     var n = cams.length + (arloTile ? 1 : 0) + fresh.length, el = $('camWall');
     if (!n) {
-      el.innerHTML = '<div class="cam-empty">No cameras yet.<br>Cameras → Settings → <b>+ Add a camera</b></div>';
+      el.innerHTML = '<div class="cam-empty">No cameras yet.<br>Cam Feed → Settings → <b>+ Add a camera</b></div>';
       return;
     }
     el.innerHTML = cams.map(function (d) {
@@ -4945,7 +4945,7 @@
   function openFrontCam(want) { // want: another size than the one for looking through it from a phone (selfie.js)
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new Error('This tablet\'s browser can\'t use the camera.'));
     return navigator.mediaDevices.getUserMedia({ audio: false, video: Object.assign({ facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 10, max: 15 } }, want) })
-      .catch(function (e) { throw new Error(/NotAllowed|Permission|Security/i.test(e.name) ? 'The camera isn\'t allowed yet. On the tablet: Cameras → Settings → Allow the front camera.' : /NotFound|Overconstrained/i.test(e.name) ? 'No front camera was found on the tablet.' : 'The tablet\'s camera wouldn\'t start. Another app may be using it.'); });
+      .catch(function (e) { throw new Error(/NotAllowed|Permission|Security/i.test(e.name) ? 'The camera isn\'t allowed yet. On the tablet: Cam Feed → Settings → Allow the front camera.' : /NotFound|Overconstrained/i.test(e.name) ? 'No front camera was found on the tablet.' : 'The tablet\'s camera wouldn\'t start. Another app may be using it.'); });
   }
   function jpegOf(cv) { var s = atob(cv.toDataURL('image/jpeg', 0.6).split(',')[1]), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
   function tcamEnd(why) {
@@ -6042,7 +6042,7 @@
     openSettings2(tab); // Settings are open to everyone; only the Kids' internet tab asks for the PIN
   }
   function openSettings2(tab) {
-    if (tab === 'truck' || tab === 'cameras') { state.setTab = 'cameras'; state.camPart = tab === 'truck' ? 'truck' : 'set'; } // (two tabs of the Cameras app, nights.js; they aren't in this menu)
+    if (tab === 'truck' || tab === 'cameras') { state.setTab = 'cameras'; state.camPart = tab === 'truck' ? 'truck' : 'set'; } // (two tabs of the Cam Feed app, nights.js; they aren't in this menu)
     else if (tab) state.setTab = tab; else if (state.setTab === 'cameras') state.setTab = 'home';
     $('settings').className = 'sheet';
     renderSettings();

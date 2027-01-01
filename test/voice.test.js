@@ -107,7 +107,7 @@ test('consoles: honest about what was stopped; what is blocked; part of a name; 
   assert.match((await h.voice.command('block sam\'s', 'x')).reply, /Which one\? Sam's phone and Sam's MacBook/);
   await h.voice.command('dyson speed 7', 'x');
   assert.deepStrictEqual(h.calls.pop(), ['dy', 'fan', { speed: 7 }]);
-  assert.strictEqual((await h.voice.command('open the cameras', 'x')).page, 'cameras');
+  assert.strictEqual((await h.voice.command('open the cameras', 'x')).page, 'cameras'); for (const s of ['open cam feed', 'Open the camfeed app', 'show me the camera feed']) assert.strictEqual((await h.voice.command(s, 'x')).page, 'recordings', s);
 });
 
 test('the assistant moves calendar events, repeats them, and leaves notes', async () => {

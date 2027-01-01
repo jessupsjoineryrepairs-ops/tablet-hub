@@ -8,7 +8,7 @@
   var registry = {};
   var order = ['cameras', 'family', 'bikes', 'youtube', 'spotify', 'gemini', 'google', 'maps', 'metservice', 'netflix', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
   var BUILTIN = {
-    cameras: { title: 'Cameras', icon: '▶', logo: '/cameras.svg', color: '#5b43dd', open: function () { close(); if (window.HubNights) window.HubNights.tab('rec'); } }, // (the app with its four tabs, at the recordings; the page you swipe to is just the cameras)
+    cameras: { title: 'Cam Feed', icon: '▶', logo: '/cameras.svg', color: '#5b43dd', open: function () { close(); if (window.HubNights) window.HubNights.tab('rec'); } }, // (the app with its four tabs, at the recordings; the page you swipe to is just the cameras)
     // Tiles stay inside the hub where they can: YouTube and Music open the hub's own pages, Google and Maps open inside the
     // hub when Google allows it. Netflix (and anything a site won't let be shown in a page) opens the real Android app.
     youtube: { site: 'youtube', title: 'YouTube', icon: '▶', logo: '/youtube.svg', color: '#e53935', open: function () { close(); if (site('youtube')) return; var here = function () { if (!hubPage('youtube')) launch('youtube'); }; if (onTablet()) nativeLaunch('youtube'); else here(); } },

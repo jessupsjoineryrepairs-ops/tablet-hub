@@ -1,4 +1,4 @@
-// Cameras → Truck, the card when it goes past, and its picture and film (core/lookout.js).
+// Cam Feed → Truck, the card when it goes past, and its picture and film (core/lookout.js).
 (function () {
   'use strict';
   var U = window.HubUI, D = null, asked = 0, busy = '', bad = '', test = null, card = null, view = null;

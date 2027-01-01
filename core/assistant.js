@@ -265,7 +265,7 @@ const TOOLS = [
   },
   {
     name: 'show_page',
-    description: 'Open a page on the hub\'s screen, when they ask to see or open it. recordings: what moved in front of the cameras, every day and night.',
+    description: 'Open a page on the hub\'s screen, when they ask to see or open it. recordings: the Cam Feed app, with what moved in front of the cameras, every day and night.',
     input_schema: { type: 'object', properties: { page: { type: 'string', enum: ['home', 'rooms', 'cameras', 'recordings', 'calendar', 'mail', 'shopping', 'lists', 'music', 'youtube'] } }, required: ['page'] },
   },
   {

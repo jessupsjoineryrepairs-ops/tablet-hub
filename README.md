@@ -55,9 +55,9 @@ On your phone: tap **Tablet camera** on the home page (or Cameras → **Hub tabl
 the tablet; hold and drag it to move it, or change and delete it in Settings → Widgets. The tablet's front camera comes on with a red "Camera on" message and a
 chime, and goes off when you close it, when someone taps Stop on the tablet, or after five minutes. Tap **Talk** to speak through the tablet and hear the room; the microphone is off
 until then, and talking needs the Home app on the phone. Nothing is recorded. It needs a PIN
-(Settings → Kids' internet) and, once on the tablet, Cameras → Settings → **Allow the front camera**. Code: `core/tabletcam.js`.
+(Settings → Kids' internet) and, once on the tablet, Cam Feed → Settings → **Allow the front camera**. Code: `core/tabletcam.js`.
 
-**The music with a turn of the hand.** Cameras → Settings → **Turn the music with your hand** (off until you turn it on). Hold an open hand up to the
+**The music with a turn of the hand.** Cam Feed → Settings → **Turn the music with your hand** (off until you turn it on). Hold an open hand up to the
 tablet, palm to the screen, until the dial shows; the music then goes along with it like with a knob: clockwise is louder, anticlockwise softer. The hand coming back changes
 nothing, so it can turn again and again, or go round in circles; held very far round it goes on by itself. Where the hand is taken away the music stays. What turns out to be a wave is put back. Only the music changes: the
 doorbell, timers and Nova stay as loud as they were. The camera is on only while music plays on the tablet and the hub is on its screen; it goes off a few
@@ -291,7 +291,7 @@ Swipe left on the home page (or tap **Cameras** at the bottom).
   to Arlo itself. Instead, the Cameras tab opens **Arlo's own page** (my.arlo.com) in the hub's window, with all your
   Arlo cameras, the doorbell, live view and arm/disarm. Log in there once and Chrome remembers it. Press **◁ Back** to
   return to the hub. If Arlo is your only camera, tapping Cameras goes straight there; otherwise the camera wall has a
-  green **Arlo** tile. Change this in Settings ⚙ → Cameras → Arlo.
+  green **Arlo** tile. Change this in Cam Feed → Settings → Arlo.
 - **Volume:** the speaker button at the top changes the wall tablet's own volume (through the Home app, or Termux:API without it).
 - **Settings** shows only what is used. Hub Keeper, brands and other technical settings are not shown (their saved values keep working).
 - **When someone rings:** the chime goes for 10 seconds and the live picture closes 20 seconds after it starts (**Keep watching** holds it for three minutes). The speaker button at the top sets how loud everything is, and separately the doorbell, timers and alarms, messages, and Nova's voice.
@@ -299,25 +299,25 @@ Swipe left on the home page (or tap **Cameras** at the bottom).
 - **The rain map and its cards:** the free radar of New Zealand (MetService's, by way of RainViewer) is new only once an hour, so up to now the rain is moved on by the way it went. What it shows is held against the rain gauges at home and in the towns round it (`core/gauges.js`): rain that doesn't get down to those isn't announced, is thin on the map, and the gauges are on the map too.
 - **Rainbow.ai as a second look (on trial):** with a key of your own under Settings → More → Connections → Rainbow rain, the hub asks it every ten minutes how the rain at home goes (`core/rainbow.js`). That answer can back up what the radar half sees, but never takes back a warning. The rain cards go by its radar pictures (one square every ten minutes while there's rain about, once an hour when it's dry), checked against the gauges; without them they go by the hourly radar as before. Settings keep the score of the new way and the old one against the gauge at home. Its radar pictures (new every ten minutes) are on the live rain map when it has live radar for here and they are newer than the hourly ones; the map says whose picture it is and from when. Never more than 9,999 questions in any 31 days: the answer for home first, the map out of a purse of its own.
 - **Arlo doorbell rings:** once Arlo is linked, a press chimes straight away, shows the last picture, then the live view. If the browser won't
-  make a sound yet, the hub plays the chime itself. Settings ⚙ → Cameras → **Test the doorbell**.
+  make a sound yet, the hub plays the chime itself. Cam Feed → Settings → **Test the doorbell**.
 - Choose which cameras are on the wall, and their order: Settings ⚙ → Cameras.
 
 ### Watch for a truck or car
 
-**The Cameras app** (swipe up → **Cameras**) has everything about the cameras in four tabs: **Live**, **Recordings**, **Truck** and **Settings**. It opens at the recordings. Swiping left from the home page shows the cameras only, without tabs.
+**Cam Feed**, the app (swipe up → **Cam Feed**), has everything about the cameras in four tabs: **Live**, **Recordings**, **Truck** and **Settings**. It opens at the recordings. Swiping left from the home page shows the cameras only, without tabs.
 
 **Recordings** is what every camera saw move, day and night: people, bikes (scooters, motorbikes and bicycles; whoever rides one is under people as well), cars (utes, vans and trucks too) and animals, each on a button of its own. A recording with somebody on foot and a car in it is under both. A car only counts when it is seen to drive: not one that stands there while people walk past it, nor does an insect on the lens count. What an Arlo recorded is always in the list, and one that didn't come through is fetched again later. Filed wrongly? The three dots, **Belongs under**: that stays. Rain, leaves and lights that nobody wants to see are left out and deleted after two days.
 
 - **Search**: type who or what, and if you like where and when: *courier*, *dog last night*, *red car garage*. Nova can do it too: "when did the courier come?"
 - The three dots: the other cameras that saw something at the same moment, **Not it** (for the truck), a brighter picture, that camera live now, delete, and on a phone saving the picture or the film. From a live camera the button at the top goes to its recordings.
-- The speaker: sound on or off. Only an Arlo records sound, and only with its microphone on (Arlo app: Devices, the camera, Settings, Audio Settings); very quiet ones are made louder. Greyed out means there is no sound in that recording. **Settings** in the Cameras app says for each Arlo whether the newest one came with sound.
+- The speaker: sound on or off. Only an Arlo records sound, and only with its microphone on (Arlo app: Devices, the camera, Settings, Audio Settings); very quiet ones are made louder. Greyed out means there is no sound in that recording. **Settings** in Cam Feed says for each Arlo whether the newest one came with sound.
 
 At the top the day, then the whole day, the daytime or the night, and one camera or all. On the tablet the line at the bottom has a row for each camera: slide a finger along it and let go to play; where it is hatched, nothing was recorded. Pull the bar, or a finger sideways over the
 picture, to go through a recording; tap twice, pinch or press the magnifying glass to zoom in. Seven days are kept and then the oldest goes by itself (sooner when the tablet fills up); the star keeps one for good. A camera on the home Wi-Fi is
 recorded by the hub, from four seconds before something moves until five after; an Arlo records by itself and the hub fetches it. The tablet sees by itself what it was
 (`core/eye.js`, `core/eye/`, `tools/eye/`; no internet needed). Google (the same key as Nova) only adds the words, many recordings in one question and sixty questions a day at the most, so that its free allowance is left for the truck and for Nova. Pictures from a bedroom or another room inside are never sent. It is all in `data/nights/`, on the tablet only. Code: `core/nights.js`, `public/nights.js`.
 
-Show the hub a photo of a car or truck, and it tells you when one like it drives past: **Cameras → Truck → Choose a photo**. Easiest on the phone the photo is on (a screenshot is fine). It needs Nova's free Gemini key.
+Show the hub a photo of a car or truck, and it tells you when one like it drives past: **Cam Feed → Truck → Choose a photo**. Easiest on the phone the photo is on (a screenshot is fine). It needs Nova's free Gemini key.
 
 - **Tapo cameras** are watched all the time. The hub sees it while it is still going past, usually within a few seconds. Point the camera at the road. With motion tracking on, the hub looks at whole pictures while the camera turns after something. It can only see what the camera is looking at, so one that stands still, facing the road, is surest (and patrol mode is not). No SD card needed.
 - **Arlo cameras** are asleep until something moves near them. The hub goes through each recording as soon as Arlo has it, usually within a minute or so. What they recorded in the last two days is gone through once too.
@@ -406,7 +406,7 @@ Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on
 ## Setting up particular devices
 
 - **Tapo plugs and bulbs:** tap any Tapo tile and enter the email and password you use in the Tapo app. You only do this once; every Tapo device then works. The password is turned into a login key on the tablet and isn't saved.
-- **Tapo cameras:** these use a separate *camera account*. In the Tapo app: camera → ⚙ → Advanced settings → Camera Account. Then here: Cameras → Settings → **+ Add a camera**. The hub looks for it; tap **Add**. It tries the account of a Tapo camera you already have, and otherwise asks for this one's. All cameras are shown evenly; tap one for full screen.
+- **Tapo cameras:** these use a separate *camera account*. In the Tapo app: camera → ⚙ → Advanced settings → Camera Account. Then here: Cam Feed → Settings → **+ Add a camera**. The hub looks for it; tap **Add**. It tries the account of a Tapo camera you already have, and otherwise asks for this one's. All cameras are shown evenly; tap one for full screen.
 - **Nanoleaf:** tap the tile, hold the power button on the Nanoleaf controller for 5–7 seconds until the lights flash, then tap **Pair**.
 - **Arlo:** nothing to set up in the hub. Tap **Cameras** and log in on Arlo's page once (see *Cameras and the doorbell*).
 - **Sensibo:** log in at home.sensibo.com, open the menu → **Account** → **API**, create a key and copy it.
