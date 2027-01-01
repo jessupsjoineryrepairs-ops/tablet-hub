@@ -1476,7 +1476,7 @@
     if (ev.target && ev.target.id === 'schWhat' && $('schLightsBox')) $('schLightsBox').className = ev.target.value === 'lights' ? '' : 'hidden';
   });
 
-  // The speaker button at the top: the wall tablet's own volume. The Home app changes it at once; anywhere else the hub does it.
+  // The speaker button (top right, on the home page bottom right): the wall tablet's own volume. The Home app changes it at once; anywhere else the hub does it.
   var volTimer = 0, volHide = 0, volBusy = false, volNext = null, volBefore = 40;
   // Settings → More → Home app: install or update it, then make it the tablet's home screen, so the hub needs no pinning.
   function homeAppHtml() {
@@ -2078,7 +2078,7 @@
       onState: function (st) { voiceStatus = st; topButtons(); if ($('settings').className === 'sheet' && state.setTab === 'assistant' && $('vStatus')) $('vStatus').innerHTML = voiceStatusHtml(); },
     }).catch(function () {});
   }
-  // The round buttons at the top. The wall tablet has only Settings and Volume: there you say "Hey Nova". Other screens don't listen, so they keep Talk.
+  // The round buttons at the top, on the home page in the bottom right corner. The wall tablet has only Settings and Volume: there you say "Hey Nova". Other screens don't listen, so they keep Talk.
   // Only their pictures, as wide as they are high ("about a quarter of the size", 27 December 2026).
   function topButtons() { $('chatBtn').classList.toggle('hidden', isWall()); }
   function voiceStatusHtml() {
@@ -2522,11 +2522,24 @@
     return { on: on, text: on ? on + ' on' : r.devs.length ? r.devs.length + (r.devs.length === 1 ? ' device' : ' devices') : 'Nothing here yet' };
   }
 
+  // On the home page of a big screen Settings and the volume are in the bottom right corner (style.css): where that is, or null. (Counted along with a page that is still sliding in.)
+  function slid() { return $('pg-home').getBoundingClientRect().left; }
+  function corner() {
+    var r = document.querySelector('.top-actions').getBoundingClientRect(), s = slid();
+    return state.page === 'home' && r.width && r.top > window.innerHeight / 2 ? { left: r.left + s, top: r.top, right: r.right + s, bottom: r.bottom } : null;
+  }
+  // Where the weather (or whatever is first on the right) begins, when it is right at the top: the music and the cards at the top end before it.
+  function homeRight() {
+    var c = [].filter.call(document.querySelectorAll('.home-right > .card'), function (n) { return n.getClientRects().length; })[0], r = c && c.getBoundingClientRect();
+    return r && r.top < 90 ? r.left - slid() : window.innerWidth;
+  }
   // On a busy day the right-hand column makes itself smaller, a step at a time, so the lists at the bottom are never off the screen.
   function homeFit() {
     var c = document.querySelector('.home-right'), low = c && c.querySelector('.home-low'); if (!low) return;
-    c.classList.remove('fit1', 'fit2');
-    if (window.innerWidth > 900) ['fit1', 'fit2'].forEach(function (k) { if (low.getBoundingClientRect().bottom > window.innerHeight - 8) c.classList.add(k); }); // (a phone scrolls)
+    c.classList.remove('fit1', 'fit2', 'fit3');
+    var q = corner(), end = q ? q.top - 10 : window.innerHeight - 8; // never under Settings and the volume
+    if (window.innerWidth > 900) ['fit1', 'fit2', 'fit3'].forEach(function (k) { if (low.getBoundingClientRect().bottom > end) c.classList.add(k); }); // (a phone scrolls)
+    wBeside();
     if (window.HubNotes) HubNotes.draw(); // after everything they keep clear of
   }
   var fitted = false;
@@ -3326,7 +3339,7 @@
     }
     put(el, '<h3>' + esc(title) + '</h3>' + (list.length ? list.slice(0, 4).map(function (e) {
       return '<div class="mini-ev"><span class="t">' + (e.allDay ? 'All day' : esc(hm(new Date(e.start)))) + '</span><span class="bar" style="background:' + esc(e.color) + '"></span><span class="n">' + esc(e.title) + '</span></div>';
-    }).join('') + (list.length > 4 ? '<div class="empty-hint">and ' + (list.length - 4) + ' more</div>' : '') : '<div class="shop-peek">Nothing on today.</div>'));
+    }).join('') + (list.length > 4 ? '<div class="shop-peek">and ' + (list.length - 4) + ' more</div>' : '') : '<div class="shop-peek">Nothing on today.</div>'));
   }
   function toBuy() { return (state.google.shopping.items || []).filter(function (x) { return !x.done; }); }
   var mailAsked = 0;
@@ -5383,13 +5396,13 @@
     return '<div class="cfx fx-' + kind + '" aria-hidden="true">' + h + (kind === 'tv' ? '<b></b>' : '') + '</div>';
   }
   function liveIcon(kind) { return (window.HubScene && HubScene.icons[kind]) || ''; }
-  // On the home page of the tablet the cards sit between the time and the round buttons, in the middle of that: "so I can still see the time" (29 December 2026).
+  // On the home page of the tablet the cards sit between the time and the temperature, in the middle of that: "so I can still see the time" (29 December 2026).
   // (The music and TV card is as long as it is for its volume.)
   function noticePlace() {
     var box = $('noticeCards'), t = $('time'), w = window.innerWidth, left = 0, right = w, q; if (!box.firstChild) return;
     if (state.page === 'home' && w > 900 && t && t.getClientRects().length) {
       q = document.createRange(); q.selectNodeContents(t); q = q.getBoundingClientRect(); if (q.width && q.top < 90 && q.bottom > 0) left = q.right + 18;
-      [].forEach.call(document.querySelectorAll('.talk-btn'), function (b) { var z = b.getBoundingClientRect(); if (z.width && z.top < 90 && z.left > w / 2) right = Math.min(right, z.left - 16); });
+      right = Math.min(right, homeRight() - 16); left = Math.max(left, w - right);
     }
     if (left && w - 2 * left >= 380) right = Math.min(right, w - left); // as far from the right as from the left: in the middle of the screen (29 December 2026)
     if (!left || right - left < 380) { box.style.left = box.style.width = ''; return; }
@@ -5769,15 +5782,27 @@
     var set = function (n, p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; n.style.transform = 'translate(' + -p.x + '%,' + -p.y + '%)'; };
     var nodes = Array.prototype.slice.call(box.children), done = [];
     list.forEach(function (w, i) { if (w.pos) { set(nodes[i], w.pos); done.push(nodes[i]); } });
+    var held = wKept();
     // One added since the others were placed: the first gap under the clock, until it is moved.
     list.forEach(function (w, i) {
       if (w.pos) return;
-      var a = box.getBoundingClientRect(), r = nodes[i].getBoundingClientRect(), taken = done.map(function (n) { return n.getBoundingClientRect(); });
+      var a = box.getBoundingClientRect(), r = nodes[i].getBoundingClientRect(), taken = done.map(function (n) { return n.getBoundingClientRect(); }).concat(held);
       set(nodes[i], a.width ? wShare(wClear(a.left + 20, a.top + a.height * 0.45, r.width, r.height, taken, a), r, a) : { x: 0, y: 50 });
       done.push(nodes[i]);
     });
-    wNotesClear(nodes);
+    wBeside(); wNotesClear(nodes);
     if (window.HubNotes) HubNotes.draw();
+  }
+  // What a widget that looks for its own place keeps clear of: Settings and the volume, and the cards on the right.
+  function wKept() { var q = corner(); return q ? [q].concat([].map.call(document.querySelectorAll('.home-right .card'), function (n) { return n.getBoundingClientRect(); }).filter(function (r) { return r.width; })) : []; }
+  // One that was put in the bottom right corner before the buttons came there (2 January 2027) stands beside them.
+  function wBeside() {
+    var q = corner(), box = $('placedWidgets'), a = box.getBoundingClientRect(); if (!q || !box.firstChild || wDrag || wPress) return;
+    [].forEach.call(box.children, function (n) {
+      var w = (state.settings.widgets || []).filter(function (x) { return x.id === n.getAttribute('data-wid'); })[0]; if (!w || !w.pos) return;
+      var set = function (p) { n.style.left = p.x + '%'; n.style.top = p.y + '%'; n.style.transform = 'translate(' + -p.x + '%,' + -p.y + '%)'; }; set(w.pos); // (from where it was put, each time: the cards may have changed)
+      var r = n.getBoundingClientRect(); if (r.width && r.right > q.left && r.bottom > q.top && r.left < q.right) set(wShare(wClear(r.left, r.top, r.width, r.height, wKept(), a), r, a));
+    });
   }
   // Big screens let widgets sit anywhere; phones keep them in rows.
   function wFree() { return window.innerWidth > 900 && window.innerWidth > window.innerHeight; }
@@ -5916,6 +5941,7 @@
   function wDropFree(node) {
     var a = $('placedWidgets').getBoundingClientRect(), r = node.getBoundingClientRect(), rects = {}, taken = [];
     ['homeWidgets', 'placedWidgets'].forEach(function (bx) { Array.prototype.forEach.call($(bx).children, function (n) { var q = n.getBoundingClientRect(); rects[n.getAttribute('data-wid')] = q; if (n !== node) taken.push(q); }); });
+    if (corner()) taken.push(corner());
     var s = wSnap(r.left, r.top, r.width, r.height, taken), p = wClear(s.x, s.y, r.width, r.height, taken, a), id = node.getAttribute('data-wid');
     // The others stay exactly where they are now, instead of closing up the gap.
     var list = (state.settings.widgets || []).map(function (w) {
@@ -6947,7 +6973,7 @@
 
   // Bridge for media.js (Spotify and YouTube)
   window.HubUI = {
-    camBar: camBar, camFull: openCamFull, ago: ago, wFree: wFree, frontCam: openFrontCam, camBusy: function () { return !!tcam; }, resting: function () { return !/hidden/.test($('dim').className); },
+    camBar: camBar, camFull: openCamFull, ago: ago, wFree: wFree, corner: corner, homeRight: homeRight, frontCam: openFrontCam, camBusy: function () { return !!tcam; }, resting: function () { return !/hidden/.test($('dim').className); },
     $: $, put: put, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
     talking: talking, act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, menuFx: menuFx, menuHead: menuHead, menuPlace: menuPlace, noticeCard: noticeCard, wake: wakeUp, awake: function () { lastTouch = Date.now(); wakeUntil = Math.max(wakeUntil, Date.now() + 90000); }, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
     openLights: function () { openLights(); }, effectsHtml: effectsHtml, fxTile: fxTile, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,

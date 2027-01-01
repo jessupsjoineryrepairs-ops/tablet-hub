@@ -160,3 +160,10 @@ test('the page is new after an update: what sounded hours ago is no music now, b
   assert.strictEqual(tablet(r, T + H, { up: true }).playing, true);
   assert.strictEqual(tablet(Object.assign({}, r, { title: 'Silent Night', playing: true, at: T + H - 5000, length: 200000 }), T + H + 500, {}).title, 'Silent Night', 'Spotify says what it plays: at once');
 });
+
+test('the bar at the top ends before the temperature, and is never cut very short', () => {
+  const { bar } = require('../public/playing');
+  assert.strictEqual(bar(1204, 857), 815); // (it begins at 26 and leaves 16 free)
+  assert.strictEqual(bar(1204, 1204), 1152, 'nothing on the right: the whole width');
+  assert.strictEqual(bar(1204, 300), 680);
+});
