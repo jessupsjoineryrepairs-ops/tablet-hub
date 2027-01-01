@@ -157,6 +157,7 @@
   }
   function openPage(page, cam) {
     closeSheets();
+    if (window.HubNights) { if (page === 'recordings') return HubNights.open(cam); HubNights.shut(); }
     if (page === 'settings') return openSettings();
     if (/^lists/.test(page) && window.HubLists) return HubLists.open(page.slice(6)); // 'lists' or 'lists:<id>'
     go(page);
@@ -4165,7 +4166,7 @@
   }
   function canLive(d) { return has(d, 'live'); }
   function isBattery(d) { return !!(d.info && d.info.battery); }
-  // A battery camera that only plays when you tap it: all of them (Settings → Cameras → Live view), or just this one.
+  // A battery camera that only plays when you tap it: all of them (Cameras → Settings → Live view), or just this one.
   function tapOnly(d) { return isBattery(d) && (state.settings.autoLive === false || (state.settings.tapLive || []).indexOf(d.id) >= 0); }
   // In plain words, how far a camera that isn't playing yet has got.
   function liveWhy(r, d) {
@@ -4178,7 +4179,7 @@
   // words lay right across a camera's picture).
   function livePlain(msg) {
     msg = String(msg || '');
-    if (/username or password/i.test(msg)) return 'Wrong camera username or password. Settings → Cameras';
+    if (/username or password/i.test(msg)) return 'Wrong camera username or password. Cameras → Settings';
     if (/^Too many cameras|short of memory|not installed|Only one H\.265|can't show live/i.test(msg)) return msg;
     if (/^Can't reach the camera/i.test(msg)) return 'Not answering. Is it plugged in?';
     return '';
@@ -4458,7 +4459,7 @@
     wall.key = key;
     var n = cams.length + (arloTile ? 1 : 0) + fresh.length, el = $('camWall');
     if (!n) {
-      el.innerHTML = '<div class="cam-empty">No cameras yet.<br>Settings → Cameras → <b>+ Add a camera</b></div>';
+      el.innerHTML = '<div class="cam-empty">No cameras yet.<br>Cameras → Settings → <b>+ Add a camera</b></div>';
       return;
     }
     el.innerHTML = cams.map(function (d) {
@@ -4925,7 +4926,7 @@
   function openFrontCam(want) { // want: another size than the one for looking through it from a phone (selfie.js)
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new Error('This tablet\'s browser can\'t use the camera.'));
     return navigator.mediaDevices.getUserMedia({ audio: false, video: Object.assign({ facingMode: 'user', width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 10, max: 15 } }, want) })
-      .catch(function (e) { throw new Error(/NotAllowed|Permission|Security/i.test(e.name) ? 'The camera isn\'t allowed yet. On the tablet: Settings → Cameras → Allow the front camera.' : /NotFound|Overconstrained/i.test(e.name) ? 'No front camera was found on the tablet.' : 'The tablet\'s camera wouldn\'t start. Another app may be using it.'); });
+      .catch(function (e) { throw new Error(/NotAllowed|Permission|Security/i.test(e.name) ? 'The camera isn\'t allowed yet. On the tablet: Cameras → Settings → Allow the front camera.' : /NotFound|Overconstrained/i.test(e.name) ? 'No front camera was found on the tablet.' : 'The tablet\'s camera wouldn\'t start. Another app may be using it.'); });
   }
   function jpegOf(cv) { var s = atob(cv.toDataURL('image/jpeg', 0.6).split(',')[1]), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; }
   function tcamEnd(why) {
@@ -6014,7 +6015,7 @@
   // ======================================================================
   // Settings (tabbed)
   // ======================================================================
-  var SET_TABS = [['home', 'Home screen'], ['widgets', 'Widgets'], ['schedules', 'Schedules'], ['automations', 'Automations'], ['internet', 'Kids\' internet'], ['assistant', 'Nova'], ['cameras', 'Cameras'], ['devices', 'Devices'], ['more', 'More']];
+  var SET_TABS = [['home', 'Home screen'], ['widgets', 'Widgets'], ['schedules', 'Schedules'], ['automations', 'Automations'], ['internet', 'Kids\' internet'], ['assistant', 'Nova'], ['devices', 'Devices'], ['more', 'More']];
   // Where the tabs that used to exist went: [tab, section, what to open in it]. Buttons elsewhere still ask for them by name.
   var SET_ALIAS = { weather: ['more', 'Connections', 'c-weather'], google: ['more', 'Connections', 'c-google'], photos: ['more', 'Connections', 'c-photos'], music: ['more', 'Connections', 'c-spotify'], speakers: ['more', 'Speakers'], phone: ['more', 'Your phone'] };
   function openSettings(tab) {
@@ -6022,7 +6023,8 @@
     openSettings2(tab); // Settings are open to everyone; only the Kids' internet tab asks for the PIN
   }
   function openSettings2(tab) {
-    if (tab) state.setTab = tab;
+    if (tab === 'truck' || tab === 'cameras') { state.setTab = 'cameras'; state.camPart = tab === 'truck' ? 'truck' : 'set'; } // (two tabs of the Cameras app, nights.js; they aren't in this menu)
+    else if (tab) state.setTab = tab; else if (state.setTab === 'cameras') state.setTab = 'home';
     $('settings').className = 'sheet';
     renderSettings();
   }
@@ -6205,7 +6207,7 @@
   function renderSettings() {
     var was = SET_ALIAS[state.setTab];
     if (was) { state.setTab = was[0]; secHand[was[0] + '|' + was[1]] = true; if (was[2]) (state.openHow = state.openHow || {})[was[2]] = true; }
-    $('setBody').classList.add('no-adv');
+    $('setBody').classList.add('no-adv'); var solo = state.setTab === 'cameras'; if (solo) $('settings').setAttribute('data-solo', ''); else $('settings').removeAttribute('data-solo'); put($('setSeg'), solo && window.HubNights ? HubNights.seg(state.camPart === 'truck' ? 'truck' : 'set') : '');
     $('setTabs').innerHTML = SET_TABS.map(function (t) { return '<button data-settab="' + t[0] + '" class="' + (state.setTab === t[0] ? 'sel' : '') + '">' + (t[0] === 'assistant' ? esc(wakeName()) : t[1]) + (t[0] === 'more' && connections().some(function (c) { return c.bad; }) ? ' <i class="tab-dot" title="Something needs a look"></i>' : '') + '</button>'; }).join('');
     var s = state.settings, h = '';
     var tab = state.setTab;
@@ -6254,6 +6256,8 @@
       var hidden = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (d) { return d.hidden && !d.twin; });
       if (hidden.length) h += '<h3>Hidden devices</h3>' + (hidden.length ? hidden.map(function (d) { return '<div class="set-row"><div>' + esc(d.name) + '</div><button class="btn" data-unhide="' + esc(d.id) + '">Show again</button></div>'; }).join('') : '<div class="muted">None</div>');
       }
+    } else if (tab === 'cameras' && state.camPart === 'truck') {
+      h += HubLookout.html();
     } else if (tab === 'cameras') {
       var cams = visibleDevices().filter(function (d) { return d.kind === 'camera' && !d.needs; });
       var order = s.wallCameras && s.wallCameras.length ? s.wallCameras.slice() : cams.map(function (d) { return d.id; });
@@ -6261,8 +6265,8 @@
       var listed = order.map(function (id) { return state.devices[id]; }).filter(Boolean).concat(cams.filter(function (d) { return order.indexOf(d.id) < 0; }));
       state.camEdit = state.camEdit || { order: listed.map(function (d) { return d.id; }), on: order.slice() };
       var ce = state.camEdit;
-      if (window.HubLookout) h += HubLookout.html();
-      h += '<h3>Add a camera</h3><div class="sub">Got a new Tapo camera? The hub looks for it.</div><div class="row"><button class="btn primary" data-cam-add>+ Add a camera</button></div><h3>Cameras to show</h3>' +
+      if (window.HubNights) h += HubNights.settings();
+      h += '<h3>Cameras to show</h3><div class="row"><button class="btn primary" data-cam-add>+ Add a camera</button></div>' +
         (ce.order.length ? ce.order.map(function (id, i) {
           var d = state.devices[id];
           if (!d) return '';
@@ -6893,7 +6897,7 @@
   window.HubUI = {
     camFull: openCamFull, ago: ago, wFree: wFree, frontCam: openFrontCam, camBusy: function () { return !!tcam; }, resting: function () { return !/hidden/.test($('dim').className); },
     $: $, put: put, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
-    talking: talking, act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, menuFx: menuFx, menuHead: menuHead, menuPlace: menuPlace, noticeCard: noticeCard, wake: wakeUp, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
+    talking: talking, act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, menuFx: menuFx, menuHead: menuHead, menuPlace: menuPlace, noticeCard: noticeCard, wake: wakeUp, awake: function () { lastTouch = Date.now(); wakeUntil = Math.max(wakeUntil, Date.now() + 90000); }, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
     openLights: function () { openLights(); }, effectsHtml: effectsHtml, fxTile: fxTile, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,
     addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },
     mediaSettings: function (o) { MEDIA_SET = o; }, openSettings: openSettings,

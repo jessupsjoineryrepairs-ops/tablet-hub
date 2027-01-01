@@ -44,8 +44,8 @@ test('Arlo: signed out, the hub signs itself back in, and keeps trying', { timeo
   await reg.refresh(dev, true);
   assert.ok(reg.get('arlo-c1'), String(dev.error));
   // A new recording: the lookout (core/lookout.js) has it at once, not with the next round.
-  const rec = new Promise((r) => arlo.events.once('recordings', r)); lib = [{ deviceId: 'C1', utcCreatedDate: 1700000000000, presignedContentUrl: 'http://x/a.mp4' }, { deviceId: 'C1', utcCreatedDate: 5 }];
-  arlo._test.handleMessage({ resource: 'mediaUploadNotification', action: 'is' }); assert.deepStrictEqual(await rec, [{ id: 'C1:1700000000000', cam: 'arlo-c1', at: 1700000000000, url: 'http://x/a.mp4' }]);
+  const rec = new Promise((r) => arlo.events.once('recordings', r)); lib = [{ deviceId: 'C1', utcCreatedDate: 1700000000000, presignedContentUrl: 'http://x/a.mp4', objCategory: 'Person', mediaDurationSecond: 14 }, { deviceId: 'C1', utcCreatedDate: 5 }];
+  arlo._test.handleMessage({ resource: 'mediaUploadNotification', action: 'is' }); assert.deepStrictEqual(await rec, [{ id: 'C1:1700000000000', cam: 'arlo-c1', at: 1700000000000, url: 'http://x/a.mp4', kind: 'person', len: 14 }]);
 
   good = 'token-2'; // Arlo signs the hub out
   await reg.refresh(dev, true);

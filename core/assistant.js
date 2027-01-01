@@ -260,8 +260,8 @@ const TOOLS = [
   { name: 'restore_list', description: 'Bring back a list that was deleted (the last one, if they don\'t say which).', input_schema: { type: 'object', properties: { list: { type: 'string' } } } },
   {
     name: 'show_page',
-    description: 'Open a page on the hub\'s screen, when they ask to see or open it.',
-    input_schema: { type: 'object', properties: { page: { type: 'string', enum: ['home', 'rooms', 'cameras', 'calendar', 'mail', 'shopping', 'lists', 'music', 'youtube'] } }, required: ['page'] },
+    description: 'Open a page on the hub\'s screen, when they ask to see or open it. recordings: what the cameras recorded in the night.',
+    input_schema: { type: 'object', properties: { page: { type: 'string', enum: ['home', 'rooms', 'cameras', 'recordings', 'calendar', 'mail', 'shopping', 'lists', 'music', 'youtube'] } }, required: ['page'] },
   },
   {
     name: 'delete_calendar_event',
@@ -519,6 +519,7 @@ class Assistant {
       lines.push('', 'Wi-Fi devices (can be blocked with block_wifi_device / do_later):');
       for (const c of br.state.clients.slice(0, 80)) lines.push(JSON.stringify({ mac: c.mac, name: c.name, type: c.type || undefined, online: c.connected, blocked: c.paused || !!c.blockedOther || undefined }));
     }
+    const seen = this.nights ? this.nights.said() : ''; if (seen) lines.push('', seen);
     lines.push('', memory.known());
     const a = this.automation.list();
     const pl = this.lightLists ? this.lightLists.view() : []; if (pl.length) lines.push('', 'Light playlists (light_playlist plays them; when one of these names is said, it is this and not music):', ...pl.map((p) => p.id + ' | ' + p.name + ' | ' + p.items.map((x) => x.name).slice(0, 12).join(', ') + (p.at ? ' | plays by itself from ' + p.at.on + (p.at.off ? ' to ' + p.at.off : '') : '') + (p.on ? ' | PLAYING NOW' : '')));

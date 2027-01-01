@@ -25,6 +25,7 @@
     <span id="pageTitle">Home</span>
   </div>
   <div id="topClock" class="top-clock"></div>
+  <div id="camSeg" class="cam-tabs"></div>
   <div class="top-actions">
     <button id="settingsBtn" class="talk-btn" aria-label="Settings" title="Settings">
       <svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1l-.4-2.6h-4l-.4 2.6c-.6.3-1.2.6-1.7 1l-2.5-1-2 3.5L4.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1l.4 2.6h4l.4-2.6c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5L19.4 13zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
@@ -48,6 +49,7 @@
     <button data-menu="home">Home</button>
     <button data-menu="rooms">Rooms</button>
     <div id="menuRooms" class="menu-rooms"></div>
+    <button data-menu="cameras">Cameras</button>
     <button data-menu="schedules">Schedules &amp; scenes</button>
     <button data-menu="lab">Effect Lab</button>
     <button data-menu="settings">Settings</button>
@@ -184,6 +186,7 @@
   <div class="sheet-card settings-card">
     <button class="close" data-close aria-label="Close">×</button>
     <h2>Settings</h2>
+    <div id="setSeg"></div>
     <button id="updNow" class="btn">Update now</button>
     <div id="setTabs" class="seg"></div>
     <div id="setBody"></div>
@@ -244,6 +247,7 @@
 <script src="camzoom.js"></script>
 <script src="knows.js"></script>
 <script src="lookout.js"></script>
+<script src="nights.js"></script>
 <script src="effects.js"></script>
 <script src="moves.js"></script>
 <script src="glow.js"></script>

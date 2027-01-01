@@ -65,6 +65,7 @@
   function onTop() {
     var q = function (s) { return document.querySelector(s); }, x;
     if (shows($('doorbell'))) return $('doorbellClose');
+    if (shows($('nv'))) return q('#nv .nv-set:not(.hidden) .nv-x') || q('#nv .nv-x');
     if (shows(q('.app-view'))) return q('.app-view [data-app-close]');
     if (shows(q('.drawer'))) return q('.drawer [data-drawer-close]');
     if (shows($('wPop')) || shows($('cPop'))) return { click: function () { B.dispatchEvent(new Event('pointerdown', { bubbles: true })); } };
