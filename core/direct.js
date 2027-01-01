@@ -153,8 +153,9 @@ class Direct {
   _lateness(f, t) {
     const n = Date.now(), off = n / 1000 - t;
     if (f.base == null || t < f.clock || off < f.base) f.base = off;
+    else f.base += Math.min(1, t - f.clock) * 0.0003; // (the camera's clock and ours never run quite the same: that is not being late)
     f.clock = t; f.late = off - f.base;
-    if (f.late < 4) f.lateFrom = 0; else if (!f.lateFrom) f.lateFrom = n;
+    if (f.late < (f.most || 4)) f.lateFrom = 0; else if (!f.lateFrom) f.lateFrom = n;
     if (n - (f.told || 0) < 500) return;
     f.told = n; for (const v of f.viewers) if (v.tell) v.tell({ late: Math.round(f.late * 10) / 10 });
   }

@@ -251,6 +251,7 @@ main tablet does all the work, so it must be on. The exact address is in the hub
   the slideshow keeps going if the internet drops. (Google has no official way to read albums any more, so this reads the
   album's shared page: if Google changes that page, it may need an update.)
 - **Weather:** your Holman station sends its readings to Weather Underground, and the hub reads them from there.
+  The pictures and the chance of rain are five forecasts put together (European, British, German, American and Canadian, through Open-Meteo); the next three hours come from the rain radar.
   Settings ⚙ → More → Connections → Weather station: enter your **station ID** (wunderground.com → My Profile → My Devices,
   e.g. `IWELLI123`) and your **API key** (wunderground.com → My Profile → API Keys; free for station owners, and the
   same key your TV uses works). It updates about once a minute and shows today's forecast too. The same page has **Faster updates straight
@@ -280,9 +281,11 @@ it, so later photos locked with the same code appear by themselves. The opened p
 Swipe left on the home page (or tap **Cameras** at the bottom).
 
 - Cameras that are plugged in (Tapo and other RTSP cameras) **play live all the time** while the page is open. They use
-  the camera's small stream first, then its sharp one, camera by camera, for as long as the tablet keeps up; full screen always shows the sharp one. The hub copies the
+  the camera's small, quick stream, full screen too: being live and smooth matters more than being sharp. The hub copies the
   camera's video without re-encoding it, so the tablet can show several at once. If a camera only sends H.265 video,
   switch it to H.264 in its app (the tablet's browser can't play H.265).
+- **How live:** on the hub's tablet each picture is shown the moment it comes (`public/camworker.js`), with only as much in hand as that camera's Wi-Fi needs (`public/pace.js`): about a
+  quarter of a second on good Wi-Fi. Other screens, and a tablet that can't do that, use the browser's own player, about half a second behind. Full screen says how far behind at the top; tap that line for more.
 - **Arlo link:** the Cameras page has a **Link Arlo cameras** tile. It opens `/arlo-link.html`, which copies a one-tap script; run it once on my.arlo.com (signed in) and the hub takes over that session, so your cameras, live view and doorbell appear on the Cameras page. Redo it if Arlo ever signs you out.
 - **Arlo:** Arlo blocks logins from anything that isn't an approved app or a real web browser, so the hub can't log in
   to Arlo itself. Instead, the Cameras tab opens **Arlo's own page** (my.arlo.com) in the hub's window, with all your

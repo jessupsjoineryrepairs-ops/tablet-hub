@@ -299,7 +299,7 @@ class Live extends EventEmitter {
     const through = !s.transcode && !s.noThrough; // the same pictures once more, straight to the screens (core/direct.js)
     if (through) args.push('-an', '-f', 'mp4', '-movflags', 'empty_moov+default_base_moof+frag_every_frame', '-flush_packets', '1', 'pipe:1', '-map', '0:v:0', '-c:v', 'copy');
     if (s.transcode) this.direct._end(s.feed, new Error('This picture is H.265, which the tablet can\'t play straight through'));
-    this.direct.again(s.feed);
+    this.direct.again(s.feed); s.feed.most = dev.info && dev.info.cloud ? 3 : 2;
     args.push('-an',
       // Half-second pieces, cut without waiting for the camera's next full picture (often 4 seconds away), so the first one is ready at once.
       '-f', 'hls', '-hls_time', '0.5', ...(dev.info && dev.info.cloud && !goOn ? ['-hls_init_time', '0.2'] : []), '-hls_list_size', '40', '-hls_flags', 'delete_segments+omit_endlist+split_by_time' + (goOn ? '+append_list' : ''),
@@ -455,7 +455,7 @@ class Live extends EventEmitter {
       if (s.state !== 'live' || !s.proc) continue;
       let at = 0; try { at = fs.statSync(path.join(s.dir, 'index.m3u8')).mtimeMs; } catch (e) { /* gone */ }
       const quiet = ((this.registry.get(s.devId) || {}).info || {}).cloud ? QUIET_CLOUD_MS : QUIET_MS;
-      const f = s.feed, held = f && f.lateFrom && Date.now() - f.lateFrom > 10000 && Date.now() - s.at > 60000; // its pictures keep reaching the hub 4 s late or more: a new start is up to date again
+      const f = s.feed, held = f && f.lateFrom && Date.now() - f.lateFrom > 8000 && Date.now() - s.at > 60000; // its pictures keep reaching the hub late (2 s, an Arlo 3 s): a new start is up to date again
       if (held) console.log('[live] ' + s.devId + ' is ' + f.late.toFixed(1) + ' s late: starting it again');
       if (held || Date.now() - at > quiet) s.quiet = true;
       if (held) { f.lateFrom = 0; try { s.proc.kill('SIGKILL'); } catch (e) { /* gone */ } } else if (Date.now() - at > quiet) { console.log('[live] ' + s.devId + ' went quiet: starting it again'); try { s.proc.kill('SIGKILL'); } catch (e) { /* gone */ } }

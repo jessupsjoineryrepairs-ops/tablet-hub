@@ -190,12 +190,17 @@ async function handle(client, assistant, voice) {
   // The first thing she says waits a moment for its written words. An introduction nobody asked for is never heard. When the words come too late for that, she
   // finishes her sentence (being cut off in the middle of one sounds like a fault), and the conversation is over.
   let passed = false, first = [], opened = false, mute = false, firstTimer = null;
-  const open = () => { clearTimeout(firstTimer); opened = true; const f = first; first = []; if (!mute) f.forEach(speakUp); };
-  const speakFirst = (f) => { if (mute) return; if (opened) return speakUp(f); first.push(f); if (!firstTimer) firstTimer = setTimeout(open, FIRST_MS); };
+  const open = () => {
+    clearTimeout(firstTimer); if (noise && !mute) { mute = true; first = []; drop(); log('only a noise, and she had said it all: kept quiet'); }
+    noise = false; opened = true; const f = first; first = []; if (!mute) f.forEach(speakUp);
+  };
+  const speakFirst = (f) => { if (mute) return; if (opened) return speakUp(f); first.push(f); if (!firstTimer) firstTimer = setTimeout(open, noise ? FIRST_MS * 2 : FIRST_MS); };
+  // whole: all of this answer is with the tablet already. noise: she was stopped after that, and nobody is known to have said a word since. What she says to a noise is never heard.
+  let whole = false, noise = false;
   let tooled = false, idles = 0, last = ''; // tooled: she did something this turn.
   // idles: turns after each other with nothing in them. last: what she said the turn before
   const checkIntro = () => {
-    if (passed) return;
+    if (passed || noise) return;
     if (mute) return open();
     const own = !tooled && echoOf(heard, last);
     if (opened && !held && !tooled && (own || idling(said, heard) || (!talk.trim() && introducing(said, heard)))) { passed = true; if (++idles > 1 || !own) endAfterTurn = true; log(own ? 'that was her own voice' : 'nobody asked for anything: this sentence and no more'); return; }
@@ -468,7 +473,7 @@ async function handle(client, assistant, voice) {
         return;
       }
       if (m.toolCall) {
-        answered = true; kept = []; spoke = tooled = true; open(); release(); // she understood something: let her say so
+        answered = true; kept = []; spoke = tooled = true; noise = whole = false; open(); release(); send({ type: 'looking' }); // she understood something: let her say so
         const calls = m.toolCall.functionCalls || [];
         const began = Date.now(), took = [];
         clearTimeout(overTimer); told = false; cuts = 0; working++;
@@ -482,19 +487,23 @@ async function handle(client, assistant, voice) {
       const sc = m.serverContent;
       if (!sc) return;
       if (sc.interrupted) {
-        drop(); spoke = false; clearTimeout(overTimer); told = false; send({ type: 'interrupted' });
-        const real = talksSince && Date.now() - talksSince > 1000; talksSince = 0; // (somebody who only paused for breath in a long question stops her before that)
+        drop(); spoke = false; clearTimeout(overTimer); noise = whole && Date.now() - heardAt > 1500; whole = false; send({ type: 'interrupted', whole: noise }); if (noise) over(); else told = false;
+        const real = !noise && talksSince && Date.now() - talksSince > 1000; talksSince = 0; // (somebody who only paused for breath in a long question stops her before that)
         if (real && ++cuts > 1) { log('talked over twice in a row, so she stopped listening'); send({ type: 'end', reason: 'bye' }); return finish(); } // people talking to each other, or a TV
       }
-      const parts = (sc.modelTurn && sc.modelTurn.parts) || [];
+      const parts = (sc.modelTurn && sc.modelTurn.parts) || [], spoken = !!(sc.inputTranscription && sc.inputTranscription.text) && !G.noSpeech(sc.inputTranscription.text), own = spoken && noise && echoOf(sc.inputTranscription.text, last + ' ' + said);
+      if (spoken && !own) noise = false;
+      if (parts.some((p) => p.inlineData)) whole = false;
+      if (sc.generationComplete) whole = true;
       if (parts.some((p) => p.inlineData) || sc.outputTranscription) { answered = told = true; kept = []; talksSince = talksSince || Date.now(); }
       for (const p of parts) {
         if (p.inlineData && p.inlineData.data) speakFirst(() => { if (client.readyState === 1) client.send(Buffer.from(p.inlineData.data, 'base64'), { binary: true }); });
       }
       if (sc.inputTranscription && sc.inputTranscription.text) { heard += sc.inputTranscription.text; if (G.noSpeech(heard)) heard = ''; }
-      if (sc.inputTranscription && sc.inputTranscription.text && heard) { heardAt = Date.now(); send({ type: 'heard', text: heard.trim() }); if (held && !onlyName(heard)) release(); }
+      if (sc.inputTranscription && sc.inputTranscription.text && heard) { heardAt = Date.now(); send({ type: 'heard', text: heard.trim(), own: own || undefined }); if (held && !onlyName(heard)) release(); }
       if (sc.outputTranscription && sc.outputTranscription.text) { said += sc.outputTranscription.text; checkIntro(); speakFirst(() => send({ type: 'said', text: sc.outputTranscription.text })); }
       if (sc.turnComplete) tooled = passed = false;
+      if (sc.turnComplete && noise && first.length) open(); // (a few words, back before the wait for written ones was over)
       if (sc.turnComplete && mute) { mute = false; opened = false; firstTimer = null; first = []; drop(); heard = said = ''; }
       else if (sc.turnComplete) { if (!opened) open(); if (said.trim()) { last = said; idles = 0; } opened = false; firstTimer = null; }
       if (sc.turnComplete && held && !asked && onlyName(heard)) { log('heard only her name, so she kept quiet and is still listening'); drop(); heard = said = ''; }

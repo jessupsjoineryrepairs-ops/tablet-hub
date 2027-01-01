@@ -9,6 +9,7 @@
   var BARGE_MIN = 0.015, BARGE_OVER = 2.2; // while she talks, the microphone must be this loud, and this many times louder than her own echo, to count as you
   var wakeAt = 0, gotAny = false, ws = null, out = null, nextAt = 0, sources = [], active = false, ready = false, lastAct = 0, watch = null, heardAny = false, cb = {};
   var failHandled = false, failedAt = 0, coolMs = 0, waiting = [], echo = 0.01, over = 0, bargeUntil = 0, held = [], gain = 4, peak = 0.02;
+  var room = 0.02, you = 0; // how loud the room is without anybody talking, and the one who called her
 
   function ok() { return !!(window.WebSocket && (window.AudioContext || window.webkitAudioContext)) && Date.now() - failedAt > coolMs; }
   function playing() { return out && nextAt > out.currentTime + 0.05; }
@@ -17,7 +18,21 @@
   function ringing() { return !!out && nextAt > 0 && out.currentTime < nextAt + TAIL + Math.min(0.6, out.outputLatency || 0); }
 
   var loud = 1; // her own volume, 0 to 1 (the speaker button at the top)
+  // Her voice comes in pieces over the internet, and a piece that is late is a hole in the middle of what she says ("she started talking and cut out for a little bit and started
+  // talking", 1 January 2027: there was only a seventh of a second in hand). So a little of it is kept in hand before she starts: as much as this house's connection has needed lately.
+  // Every hole makes that more, every answer without one a little less. told: she has come to the end of what she had to say, or looks something up; silence after that is not a hole.
+  var LEAD = 0.25, MOST = 1, lead = LEAD, told = true, holes = 0;
+  try { lead = Math.max(LEAD, Math.min(MOST, Number(localStorage.getItem('hubNovaLead')) || LEAD)); } catch (e) {}
+  function needs(s) { var was = lead; lead = Math.max(LEAD, Math.min(MOST, s)); if (lead !== was) try { localStorage.setItem('hubNovaLead', lead.toFixed(2)); } catch (e) {} }
+  function toldAll() { if (!told && !holes) needs(lead - 0.03); told = true; holes = 0; }
+  // Something was heard while she talked and Google stopped her. When all she had to say is here already and it may have been just a noise, she goes on softly until it is clear: words, or a
+  // voice that goes on, and she is quiet at once; nothing of the kind, and she finishes what she was saying.
+  var softAt = 0, softTimer = 0, SOFT = 0.3, SOFT_MS = 900;
+  function soften(on) { clearTimeout(softTimer); softAt = on ? Date.now() : 0; vols.forEach(function (g) { try { if (g.gain.setTargetAtTime) g.gain.setTargetAtTime(loud * (on ? SOFT : 1), out.currentTime, 0.04); else g.gain.value = loud * (on ? SOFT : 1); } catch (e) {} }); if (on) softTimer = setTimeout(function () { if (!softAt) return; soften(false); say('only a noise: she went on'); }, SOFT_MS); }
+  function say(t) { if (window.HubVoice && HubVoice.note) HubVoice.note(t); }
+  var vols = [];
   function stopPlayback() {
+    clearTimeout(softTimer); softAt = 0; vols = [];
     sources.forEach(function (s) { try { s.onended = null; s.stop(); } catch (e) {} });
     sources = []; nextAt = 0; hum = [];
   }
@@ -48,12 +63,17 @@
     ab.copyToChannel(f, 0);
     var s = out.createBufferSource();
     s.buffer = ab;
-    var g = out.createGain(); g.gain.value = loud; s.connect(g); g.connect(toneIn || out.destination);
-    var t = nextAt > out.currentTime + 0.01 ? nextAt : out.currentTime + 0.15; // a small head start, so a slow moment doesn't crackle
+    var g = out.createGain(); g.gain.value = loud * (softAt ? SOFT : 1); s.connect(g); g.connect(toneIn || out.destination); vols.push(g);
+    var t = nextAt;
+    if (t <= out.currentTime + 0.01) { // she starts, or the next piece came too late
+      if (!told && nextAt > 0) { holes++; say('her voice had a hole of ' + (out.currentTime - nextAt).toFixed(1) + 's: the connection was slow'); needs(lead + 0.25); }
+      t = out.currentTime + Math.max(0.06, lead - ab.duration);
+    }
+    told = false;
     s.start(t); nextAt = t + ab.duration;
     for (var k = 0; k < n; k += 1200) { var top = 0; for (i = k; i < n && i < k + 1200; i += 3) if (Math.abs(f[i]) > top) top = Math.abs(f[i]); hum.push({ t: t + k / 24000, v: top }); }
     sources.push(s);
-    s.onended = function () { var k = sources.indexOf(s); if (k >= 0) sources.splice(k, 1); lastAct = Date.now(); };
+    s.onended = function () { var k = sources.indexOf(s); if (k >= 0) { sources.splice(k, 1); vols.splice(k, 1); } lastAct = Date.now(); };
     lastAct = Date.now();
   }
 
@@ -112,7 +132,7 @@
     var pk = 0, i;
     for (i = 0; i < f32.length; i++) { var a = f32[i] < 0 ? -f32[i] : f32[i]; if (a > pk) pk = a; }
     var hers = ringing();
-    if (!early && !hers) { // her own voice must not change how much yours is lifted
+    if (!early && !hers) { if (pk > room * 3 && pk > you) you = pk; // her own voice must not change how much yours is lifted
       peak = Math.max(pk, peak * 0.97);
       var target = Math.min(8, Math.max(1, 0.3 / Math.max(peak, 0.01)));
       gain += (target - gain) * (target < gain ? 0.6 : 0.1);
@@ -124,17 +144,20 @@
       v = v > 1 ? 1 : v < -1 ? -1 : v;
       pcm[i] = v < 0 ? v * 32768 : v * 32767;
     }
+    if (!hers && !early) room += (pk - room) * (pk < room ? 0.3 : pk < room * 4 + 0.02 ? 0.06 : 0.01); // how loud it is in here when nobody talks
     if (!hers) keep(pcm.buffer, early ? 0 : pk * lift);
     if (!hers && !early) voiceIn(pk * lift);
     if (early || !hers) { held = []; over = 0; return up(pcm.buffer); }
-    // She's talking. Two loud blocks in a row is you talking over her: send those and what follows. Anything else is her own echo.
-    var now = Date.now(), her = humming(), mark = Math.max(BARGE_MIN, echo * BARGE_OVER, her * share * 2);
+    // She's talking. Loud for a third of a second is you talking over her: send that and what follows. Anything else is her own echo, or a noise in the room: a cough, a plate, rain on the
+    // roof, the TV at the other end. While she is still working out what to say (the first seconds), being stopped makes her start all over again: there it takes half a second.
+    var now = Date.now(), her = humming(), mark = Math.max(BARGE_MIN, echo * BARGE_OVER, her * share * 2, Math.min(0.2, room * 2.5), Math.min(0.2, you * 0.2));
     if (her > 0.04 && (learn > 0 || pk <= mark)) share = Math.max(pk / her, share * 0.985);
     if (her > 0.04 && learn > 0) { learn--; over = 0; }
     else if (pk > mark) over++; else { over = 0; echo += (pk - echo) * 0.2; }
-    if (over >= (now < sayingDone ? 6 : plainMic ? 4 : 2)) bargeUntil = now + 1200;
+    if (over >= (now < sayingDone ? 6 : plainMic || (playing() && !told) ? 4 : playing() ? 3 : 2)) bargeUntil = now + 1200;
+    if (softAt && over >= 6) stopPlayback(); // it goes on: somebody is talking
     if (now < bargeUntil) { while (held.length) up(held.shift()); return up(pcm.buffer); }
-    held.push(pcm.buffer); if (held.length > 3) held.shift();
+    held.push(pcm.buffer); if (held.length > 4) held.shift();
     up(new ArrayBuffer(pcm.byteLength)); // silence, so Google's sense of time stays right
   }
 
@@ -198,9 +221,10 @@
     if (out) { stopPlayback(); try { out.close(); } catch (e) {} out = null; }
     if (!ok() || !window.HubVoice || !HubVoice.tapStart) return false;
     var AC = window.AudioContext || window.webkitAudioContext;
-    try { out = new AC({ sampleRate: 24000 }); } catch (e) { try { out = new AC(); } catch (e2) { return false; } }
+    try { out = new AC({ sampleRate: 24000, latencyHint: 'balanced' }); } catch (e) { try { out = new AC(); } catch (e2) { return false; } }
     try { out.resume(); } catch (e) {}
     try { toneIn = tone(out); } catch (e) { toneIn = null; }
+    told = true; holes = 0; room = 0.02; you = 0; softAt = 0; vols = [];
     leaving = false; doubted = null; talkedYet = false; hum = []; learn = 5;
     failHandled = false; active = true; ready = false; heardAny = false; gotAny = false; named = false; did = false; saidAll = ''; wakeAt = Date.now(); lastAct = Date.now(); nextAt = 0;
     waiting = []; held = []; over = 0; bargeUntil = sayingDone = 0; echo = 0.01; mine = []; loudest = 0; loudAt = Date.now(); asking = false; talked = voiceAt = voiceTop = 0; toldHub = false;
@@ -221,14 +245,15 @@
       var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
       if (m.type === 'log') { if (window.HubVoice && HubVoice.note) HubVoice.note(m.text); }
       else if (m.type === 'ready') { ready = true; if (window.HubVoice && HubVoice.note) HubVoice.note('live ready in ' + (Date.now() - wakeAt) + 'ms (' + m.model + ')'); lastAct = Date.now(); if (cb.onReady) cb.onReady(m); }
-      else if (m.type === 'interrupted') { stopPlayback(); }
-      else if (m.type === 'heard') { heardAny = true; gotAny = true; heardNow = m.text; if (HubVoice.called && HubVoice.called(m.text)) named = true; lastAct = Date.now(); if (cb.onHeard) cb.onHeard(m.text); }
+      else if (m.type === 'interrupted') { toldAll(); if (m.whole && playing() && over < 6) soften(true); else { if (playing()) say('stopped: somebody talked over her'); stopPlayback(); } }
+      else if (m.type === 'looking') toldAll(); // (she is doing something, or looking it up)
+      else if (m.type === 'heard') { if (softAt && !m.own) { say('stopped: somebody talked over her'); stopPlayback(); } heardAny = true; gotAny = true; heardNow = m.text; if (HubVoice.called && HubVoice.called(m.text)) named = true; lastAct = Date.now(); if (cb.onHeard) cb.onHeard(m.text); }
       else if (m.type === 'said') { lastAct = Date.now(); saidNow += m.text; saidAll = (saidAll + m.text).slice(-60); if (cb.onSaid) cb.onSaid(m.text); }
       else if (m.type === 'pin') { lastAct = Date.now(); if (cb.onPin) cb.onPin(m.pin); }
       else if (m.type === 'page') { if (cb.onPage) cb.onPage(m.page, m.camera); }
       else if (m.type === 'devices') { if (cb.onDevices) cb.onDevices(m.ids, m.want); }
       else if (m.type === 'done') { sayingDone = Date.now() + 5000; did = true; saidAll = ''; if (cb.onDone) cb.onDone(m.text); }
-      else if (m.type === 'turn') { lastAct = Date.now(); tell(); if (leaving) end('stopped'); }
+      else if (m.type === 'turn') { toldAll(); lastAct = Date.now(); tell(); if (leaving) end('stopped'); }
       else if (m.type === 'error') { var early = !ready || !!m.text; if (m.fatal) failed(/allowance|key/i.test(m.error) ? 5 * 60000 : 30000); end('error: ' + m.error, m.text); if (early && cb.onFail && !failHandled) { failHandled = true; cb.onFail(m.error, m.text); } }
       else if (m.type === 'end') end(m.reason || 'ended');
     };
