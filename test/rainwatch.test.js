@@ -304,7 +304,7 @@ test('Rainbow as a second look: it backs up a "might", keeps one quiet that only
 
 test('the map shows whichever radar is newer, says whose it is, and doesn\'t wait long for the other', async () => {
   n++; rain = shower(-62, 12, 45, -9, 22, 26); const w = watch(() => HOME), now = T0 + 24 * 60000, bow = (m) => [0, 20].map((d) => ({ t: T0 + (m - 20 + d) * 60000, id: 1, path: '/bow/' + d, bow: '8', z7: [] })); frames = back(24); w.patience = 50; let give = null; w.rainbow = { map: () => give, says: () => 'x', look: async () => null, note() {} };
-  assert.equal((await w.map(now)).src, 'radar'); give = Promise.resolve(bow(23)); let m = await w.map(now); assert.equal(m.src, 'rainbow'); assert.equal(m.frames.length, 2); give = Promise.resolve(bow(-40)); assert.equal((await w.map(now)).src, 'radar', 'an older one'); give = Promise.resolve(null); assert.equal((await w.map(now)).src, 'radar'); give = new Promise(() => {}); m = await w.map(now); assert.equal(m.src, 'radar'); assert.equal(m.soon, true);
+  assert.equal((await w.map(now)).src, 'radar'); give = Promise.resolve(bow(23)); let m = await w.map(now); assert.equal(m.src, 'rainbow'); assert.equal(m.frames.length, 2); assert.ok(m.own.length && m.own.every((f) => !f.path.includes('/bow/')), 'ours go along, for what Rainbow leaves out'); give = Promise.resolve(bow(-40)); assert.equal((await w.map(now)).src, 'radar', 'an older one'); give = Promise.resolve(null); assert.equal((await w.map(now)).src, 'radar'); give = new Promise(() => {}); m = await w.map(now); assert.equal(m.src, 'radar'); assert.equal(m.soon, true);
 });
 
 // "Make sure they're going to be more accurate: the map, the tiles, the warnings when it comes and goes" (30 December 2026)
