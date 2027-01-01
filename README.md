@@ -55,9 +55,9 @@ On your phone: tap **Tablet camera** on the home page (or Cameras → **Hub tabl
 the tablet; hold and drag it to move it, or change and delete it in Settings → Widgets. The tablet's front camera comes on with a red "Camera on" message and a
 chime, and goes off when you close it, when someone taps Stop on the tablet, or after five minutes. Tap **Talk** to speak through the tablet and hear the room; the microphone is off
 until then, and talking needs the Home app on the phone. Nothing is recorded. It needs a PIN
-(Settings → Kids' internet) and, once on the tablet, Settings → Cameras → **Allow the front camera**. Code: `core/tabletcam.js`.
+(Settings → Kids' internet) and, once on the tablet, Cameras → Settings → **Allow the front camera**. Code: `core/tabletcam.js`.
 
-**The music with a turn of the hand.** Settings → Cameras → **Turn the music with your hand** (off until you turn it on). Hold an open hand up to the
+**The music with a turn of the hand.** Cameras → Settings → **Turn the music with your hand** (off until you turn it on). Hold an open hand up to the
 tablet, palm to the screen, until the dial shows; the music then goes along with it like with a knob: clockwise is louder, anticlockwise softer. The hand coming back changes
 nothing, so it can turn again and again, or go round in circles; held very far round it goes on by itself. Where the hand is taken away the music stays. What turns out to be a wave is put back. Only the music changes: the
 doorbell, timers and Nova stay as loud as they were. The camera is on only while music plays on the tablet and the hub is on its screen; it goes off a few
@@ -304,7 +304,14 @@ Swipe left on the home page (or tap **Cameras** at the bottom).
 
 ### Watch for a truck or car
 
-Show the hub a photo of a car or truck, and it tells you when one like it drives past: **Settings → Cameras → Watch for a truck or car → Choose a photo**. Easiest on the phone the photo is on (a screenshot is fine). It needs Nova's free Gemini key.
+**The Cameras app** (swipe up → **Cameras**) has everything about the cameras in four tabs: **Live**, **Recordings**, **Truck** and **Settings**.
+
+**Recordings** is what every camera saw in the night, from 8 pm to 6 am (both can be changed): people, cars, trucks, animals and whatever else moved, each on a button of its own. The line at the bottom is the
+whole night with a row for each camera: slide a finger along it and let go to play. Seven nights are kept and then the oldest goes by itself; the star keeps one for good. A camera on the home Wi-Fi is recorded by the
+hub, from four seconds before something moves until five after; an Arlo records by itself and the hub fetches it. Google says what it was (the same key as Nova), except for a camera in a bedroom or another room inside:
+its pictures are never sent. It is all in `data/nights/`, on the tablet only. Code: `core/nights.js`, `public/nights.js`.
+
+Show the hub a photo of a car or truck, and it tells you when one like it drives past: **Cameras → Truck → Choose a photo**. Easiest on the phone the photo is on (a screenshot is fine). It needs Nova's free Gemini key.
 
 - **Tapo cameras** are watched all the time. The hub sees it while it is still going past, usually within a few seconds. Point the camera at the road. With motion tracking on, the hub looks at whole pictures while the camera turns after something. It can only see what the camera is looking at, so one that stands still, facing the road, is surest (and patrol mode is not). No SD card needed.
 - **Arlo cameras** are asleep until something moves near them. The hub goes through each recording as soon as Arlo has it, usually within a minute or so. What they recorded in the last two days is gone through once too.
@@ -385,7 +392,7 @@ Spotify needs: **Spotify Premium**, the **Spotify app installed and signed in on
 ## Setting up particular devices
 
 - **Tapo plugs and bulbs:** tap any Tapo tile and enter the email and password you use in the Tapo app. You only do this once; every Tapo device then works. The password is turned into a login key on the tablet and isn't saved.
-- **Tapo cameras:** these use a separate *camera account*. In the Tapo app: camera → ⚙ → Advanced settings → Camera Account. Then here: Settings → Cameras → **+ Add a camera**. The hub looks for it; tap **Add**. It tries the account of a Tapo camera you already have, and otherwise asks for this one's. All cameras are shown evenly; tap one for full screen.
+- **Tapo cameras:** these use a separate *camera account*. In the Tapo app: camera → ⚙ → Advanced settings → Camera Account. Then here: Cameras → Settings → **+ Add a camera**. The hub looks for it; tap **Add**. It tries the account of a Tapo camera you already have, and otherwise asks for this one's. All cameras are shown evenly; tap one for full screen.
 - **Nanoleaf:** tap the tile, hold the power button on the Nanoleaf controller for 5–7 seconds until the lights flash, then tap **Pair**.
 - **Arlo:** nothing to set up in the hub. Tap **Cameras** and log in on Arlo's page once (see *Cameras and the doorbell*).
 - **Sensibo:** log in at home.sensibo.com, open the menu → **Account** → **API**, create a key and copy it.

@@ -1,4 +1,4 @@
-/* The music, louder or softer with a turn of the hand in front of the wall tablet's own camera. Off until somebody turns it on (Settings → Cameras).
+/* The music, louder or softer with a turn of the hand in front of the wall tablet's own camera. Off until somebody turns it on (Cameras → Settings).
    The camera is only on while music plays on this tablet and the hub is what's on its screen. (No note about it on the screen: "I don't want the notification saying that the camera is on", 31 December 2026. Settings says it.) The pictures go to
    hand/worker.js, beside the page, and no further: nothing is kept, nothing is sent. What a turn is, is in hand/turn.js. */
 (function () {

@@ -1,4 +1,4 @@
-// Settings → Cameras → Watch for a car or truck, the card when it goes past, and its picture and film (core/lookout.js).
+// Cameras → Truck, the card when it goes past, and its picture and film (core/lookout.js).
 (function () {
   'use strict';
   var U = window.HubUI, D = null, asked = 0, busy = '', bad = '', test = null, card = null, view = null;
@@ -29,7 +29,7 @@
     h += '<h4>Seen</h4>';
     if (D.back && (D.back.busy || Date.now() - D.back.at < 36e5)) h += '<div class="sub">' + (D.back.busy ? 'Going through your recordings: ' + D.back.n + ' of ' + D.back.of : D.back.of ? 'Went through ' + D.back.n + (D.back.n === 1 ? ' recording' : ' recordings') + '. Found it ' + D.back.found + (D.back.found === 1 ? ' time.' : ' times.') + (D.back.failed ? ' ' + D.back.failed + ' wouldn\'t open.' : '') : 'No recordings to go through yet.') + '</div>';
     h += D.seen.length ? '<div class="lk-seen">' + D.seen.slice(0, 24).map(function (s) { return '<button data-lk-see="' + s.id + '"><img src="/lookout/' + s.pic + '" alt="" loading="lazy"><b>' + when(s.at) + '</b><small>' + U.esc(s.name) + (s.sure === 'maybe' ? ' · maybe' : '') + '</small></button>'; }).join('') + '</div>' : '<div class="muted small">Not yet.</div>';
-    h += '<div class="row">' + (D.back && D.back.busy ? '' : '<button class="btn" data-lk-back>Look through the last two days</button>') + '<button class="btn danger" data-lk-end>Forget this one</button></div>';
+    h += '<div class="row">' + (D.seen.length ? '<button class="btn primary" data-camtab="rec" data-at="truck">Watch the recordings</button>' : '') + (D.back && D.back.busy ? '' : '<button class="btn" data-lk-back>Look through the last two days</button>') + '<button class="btn danger" data-lk-end>Forget this one</button></div>';
     if (D.log.length) h += U.how('lklog', 'What the hub saw', D.log.map(function (l) { return '<div class="small">' + clock(l.at) + ' · ' + U.esc(l.t) + '</div>'; }).join(''));
     return h + '</div>';
   }

@@ -2,6 +2,7 @@ node_modules/
 data/store.json*
 data/nova-talk.json*
 data/lookout/
+data/nights/
 data/*.tmp
 data/snapshots/
 *.log

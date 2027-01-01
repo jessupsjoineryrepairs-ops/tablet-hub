@@ -10,6 +10,7 @@ const direct = require('./direct'), net = require('./net');
 
 const W = 160, H = 90, FPS = 5, CW = W / 2, CH = H / 2; // the small grey picture that movement is looked for in, and its blocks of two by two
 const RING_MS = 14000, MOST_A_DAY = 800, KEEP = 40, KEEP_MS = 30 * 86400000, SAME_MS = 20000;
+const INSIDE = /bed|lounge|living|kitchen|nursery|hall|stair|inside|indoor|office|playroom|bath/i; // (by its name or room: what such a camera sees is never sent to Google unless somebody chooses it here)
 const ffmpeg = () => process.env.HUB_FFMPEG || 'ffmpeg';
 const wait = (ms) => new Promise((ok) => { const t = setTimeout(ok, ms); if (t.unref) t.unref(); });
 
@@ -46,7 +47,7 @@ class Motion {
       if (d > 9 + 3 * dev[i]) { on[(y >> 1) * CW + (x >> 1)]++; many++; }
       dev[i] += (Math.min(40, d) - dev[i]) * 0.008; bg[i] += (f[i] - bg[i]) * (d > 9 + 3 * dev[i] ? 0.012 : 0.05);
     }
-    this.level = sum / n;
+    this.level = sum / n; this.now = t;
     if (many > n * 0.6 || (this.turning && !this.fixed)) { this.bg = Float32Array.from(f); this.calm = 2; return this._done(t, true); } // the camera turned, or went over to night
     if (this.calm) { this.calm--; this.bg = Float32Array.from(f); return []; }
     const list = this._blobs(on, f, bg); if (list[0]) this.most = this.most.concat({ t, a: list[0].a, box: list[0] }).sort((a, b) => b.a - a.a).slice(0, 12);
@@ -88,6 +89,15 @@ class Motion {
     return out;
   }
   end(t) { return this._done(t, true); }
+  // Is something moving through the picture at this moment? (core/nights.js: that is when it's recorded.) Somebody on foot, far away, is small and thin, so this asks for less than a car going past does;
+  // a branch in the wind goes nowhere. only: something big, that goes a long way (for a night with a storm).
+  going(t, only) {
+    for (const k of this.tracks) {
+      const l = k.p[k.p.length - 1]; if (t - l.t > 0.5 || k.p.length < (only ? 5 : 4)) continue; let x0 = 99, x1 = 0, y0 = 99, y1 = 0, a = 0; for (const b of k.p) { x0 = Math.min(x0, b.cx); x1 = Math.max(x1, b.cx); y0 = Math.min(y0, b.cy); y1 = Math.max(y1, b.cy); a = Math.max(a, b.a); }
+      if (a >= (only ? 30 : 10) && Math.hypot(x1 - x0, (y1 - y0) * 1.3) >= (only ? 16 : 5)) return k;
+    }
+    return null;
+  }
 }
 const whole = (b) => b.x0 > 0 && b.x1 < CW - 1;
 // Far enough, big enough, and not as thin as somebody walking.
@@ -110,9 +120,9 @@ function roomy(b) {
 }
 
 // ---- Cutting it out of the sharp picture ----
-function run(args, input, most, ms) {
+function run(args, input, most, ms, calm) { // calm: after everything else on the tablet
   return new Promise((ok, no) => {
-    const p = spawn(ffmpeg(), ['-hide_banner', '-loglevel', 'error'].concat(args), { stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'] }), out = []; let err = '', size = 0;
+    const p = spawn(ffmpeg(), ['-hide_banner', '-loglevel', 'error'].concat(args), { stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'] }), out = []; let err = '', size = 0; if (calm && p.pid) try { require('os').setPriority(p.pid, 15); } catch (e) { /* not allowed here: fine */ }
     const late = setTimeout(() => p.kill('SIGKILL'), ms || 30000);
     p.on('error', (e) => { clearTimeout(late); no(e.code === 'ENOENT' ? new Error('ffmpeg is not installed. In Termux run: pkg install ffmpeg') : e); });
     p.stdout.on('data', (d) => { size += d.length; if (size < (most || 2e7)) out.push(d); }); p.stderr.on('data', (d) => { err = (err + d).slice(-400); });
@@ -145,7 +155,7 @@ class Watch {
     if (this.stopped) return; const q = this.tries % 4 === 3 ? 'sub' : 'main', me = this.run = { ring: [], init: [], motion: new Motion(), got: 0, times: [] }, self = this, ev = new EventEmitter();
     me.sink = Object.assign(ev, { destroyed: false, writeHead() {}, write(b) { try { self._piece(me, b); } catch (e) { self.error = e.message; this.destroy(); } }, end() { this.destroy(); }, destroy() { if (this.destroyed) return; this.destroyed = true; ev.emit('close'); } });
     Object.defineProperty(me.sink, 'writableLength', { get: () => (me.dec ? me.dec.stdin.writableLength : 0) });
-    ev.on('close', () => { if (me.dec) { try { me.dec.stdin.end(); me.dec.kill('SIGKILL'); } catch (e) { /* gone */ } } if (this.run !== me || this.stopped) return; this.tries = Date.now() - (me.since || Date.now()) > 60000 ? 0 : this.tries + 1; this.timer = setTimeout(() => this._go(), Math.min(20000, 1500 * Math.pow(1.7, this.tries))); if (this.timer.unref) this.timer.unref(); });
+    ev.on('close', () => { if (me.clip) me.clip.stop(); if (me.dec) { try { me.dec.stdin.end(); me.dec.kill('SIGKILL'); } catch (e) { /* gone */ } } if (this.run !== me || this.stopped) return; this.tries = Date.now() - (me.since || Date.now()) > 60000 ? 0 : this.tries + 1; this.timer = setTimeout(() => this._go(), Math.min(20000, 1500 * Math.pow(1.7, this.tries))); if (this.timer.unref) this.timer.unref(); });
     try { await this.look.live.serveDirect(this.id, q, null, me.sink); me.since = Date.now(); } catch (e) { this.error = e.message; me.sink.destroy(); }
     clearInterval(this.pulse); this.pulse = setInterval(() => { if (me.since && Date.now() - Math.max(me.since, this.at) > 20000) { this.error = 'The camera stopped sending video'; me.sink.destroy(); } }, 5000); if (this.pulse.unref) this.pulse.unref(); // (a stream that hangs is let go of and asked for again)
   }
@@ -156,7 +166,7 @@ class Watch {
     if (!me.dec) { // one in three of its pictures is plenty to see something move (a camera gives fifteen a second)
       if (!key) return; const dur = s && me.scale ? b.readUInt32BE(s.dur) / me.scale : 0; me.step = dur > 0.01 && dur < 0.5 ? Math.max(1, Math.round(1 / dur / FPS)) : 3; this._decoder(me); me.dec.stdin.write(sets(Buffer.concat(me.init)));
     }
-    me.times.push(t); me.ring.push({ b, key, t, at: Date.now() }); const old = Date.now() - RING_MS; let cut = -1; for (let i = 1; i < me.ring.length && me.ring[i].at < old; i++) if (me.ring[i].key) cut = i; if (cut > 0) me.ring.splice(0, cut);
+    const r = { b, key, t, at: Date.now() }; me.times.push(t); me.ring.push(r); if (me.clip) me.clip.add(r); const old = Date.now() - RING_MS; let cut = -1; for (let i = 1; i < me.ring.length && me.ring[i].at < old; i++) if (me.ring[i].key) cut = i; if (cut > 0) me.ring.splice(0, cut);
     if (me.ring.length > 900) me.ring.splice(0, me.ring.length - 900);
     me.dec.stdin.write(plain(b.subarray(b.readUInt32BE(0))));
   }
@@ -169,12 +179,13 @@ class Watch {
     p.on('close', () => { if (!me.sink.destroyed) { this.error = err.trim().split('\n').pop() || 'The picture couldn\'t be read'; me.sink.destroy(); } });
     let rest = Buffer.alloc(0); p.stdout.on('data', (d) => {
       rest = rest.length ? Buffer.concat([rest, d]) : d; let i = 0;
-      for (; rest.length - i >= W * H; i += W * H) { const at = me.got++ * me.step, t = me.times[at - (me.cut || 0)]; if (me.times.length > 2000) { me.cut = (me.cut || 0) + 1000; me.times.splice(0, 1000); } if (t === undefined) continue; this.at = Date.now(); this.error = null; this.behind = me.ring.length ? Math.max(0, me.ring[me.ring.length - 1].t - t) : 0; for (const g of me.motion.feed(rest.subarray(i, i + W * H), t)) this._went(me, g); }
+      for (; rest.length - i >= W * H; i += W * H) { const at = me.got++ * me.step, t = me.times[at - (me.cut || 0)]; if (me.times.length > 2000) { me.cut = (me.cut || 0) + 1000; me.times.splice(0, 1000); } if (t === undefined) continue; this.at = Date.now(); this.error = null; this.behind = me.ring.length ? Math.max(0, me.ring[me.ring.length - 1].t - t) : 0; for (const g of me.motion.feed(rest.subarray(i, i + W * H), t)) this._went(me, g); if (this.look.nights) this.look.nights.frame(this, me, t); }
       rest = Buffer.from(rest.subarray(i));
     });
   }
   // It goes past: sharp pictures of it out of the last seconds, and the film for if it's the one. Asked about at once; and once more with the best pictures when it has gone, unless it was clear already.
   async _went(me, g) {
+    if (!this.look.looks(this.id)) return; // (only recorded, then)
     if (!g.early) { if (!g.turn) this.passes++; const was = g.k.first && await g.k.first; if (was === 'yes' || (was === 'no' && g.dark < 0.5)) return; }
     const p = this._look(me, g); if (g.early) g.k.first = p; return p;
   }
@@ -196,14 +207,14 @@ class Watch {
 
 // ---- A recording (Arlo) ----
 // What went past in it: [{ from, to, best, dark }], or else the moments with the most movement, so nothing is missed because it stood still in the middle.
-async function goThrough(file) {
-  const raw = await run(['-threads', '2', '-i', file, '-an', '-t', '150', '-vf', 'fps=' + FPS + ',scale=' + W + ':' + H + ':flags=area,format=gray', '-f', 'rawvideo', 'pipe:1'], null, 3e7, 90000), size = W * H, n = Math.floor(raw.length / size); if (!n) throw new Error('That recording is empty');
+async function goThrough(file, calm) {
+  const raw = await run(['-threads', '2', '-i', file, '-an', '-t', '150', '-vf', 'fps=' + FPS + ',scale=' + W + ':' + H + ':flags=area,format=gray', '-f', 'rawvideo', 'pipe:1'], null, 3e7, 90000, calm), size = W * H, n = Math.floor(raw.length / size); if (!n) throw new Error('That recording is empty');
   const at = (i) => raw.subarray(i * size, (i + 1) * size), some = Array.from({ length: Math.min(9, n) }, (x, i) => at(Math.floor((i + 0.5) * n / Math.min(9, n)))), bg = new Uint8Array(size), v = new Array(some.length);
   for (let i = 0; i < size; i++) { for (let k = 0; k < some.length; k++) v[k] = some[k][i]; v.sort((a, b) => a - b); bg[i] = v[v.length >> 1]; }
   const m = new Motion(bg), out = []; m.fixed = true; let sum = 0; for (let i = 0; i < n; i++) { out.push(...m.feed(at(i), i / FPS).filter((g) => !g.early)); sum += m.level; } out.push(...m.end(n / FPS));
   const size2 = (g) => Math.max(...g.best.map((b) => b.w * b.h)), l = out.sort((a, b) => size2(b) - size2(a)).slice(0, 4);
   if (!l.length && m.most.length) { const p = []; for (const x of m.most) if (p.length < 3 && p.every((o) => Math.abs(o.t - x.t) > 1)) p.push(roomy(Object.assign({}, x.box, { t: x.t }))); p.sort((a, b) => a.t - b.t); l.push({ from: p[0].t, to: p[p.length - 1].t, best: p, dark: 1 }); }
-  return { list: l, dim: sum / n < 60 };
+  return { list: l, dim: sum / n < 60, len: n / FPS };
 }
 const cutClip = async (file, g) => { const out = []; for (const v of g.best) out.push(...jpegs(await run(['-ss', Math.max(0, v.t).toFixed(2), '-i', file, '-frames:v', '1', '-vf', cutter([v])].concat(JPG)).catch(() => Buffer.alloc(0)))); return out; };
 
@@ -227,16 +238,17 @@ class Lookout extends EventEmitter {
   _drop(name) { try { if (name) fs.unlinkSync(this.file(name)); } catch (e) { /* gone */ } }
 
   cameras() { return this.registry.list().filter((d) => d.kind === 'camera' && !d.hidden && (d.adapter === 'arlo' || this.live.canPlay(d))); }
-  // Until somebody chooses: the ones that look at the road, going by their names.
-  cams() { const l = this.cameras(), d = this.d; if (d.cams) return l.filter((c) => d.cams.includes(c.id)); const road = l.filter((c) => /lawn|garage|road|street|drive|front|gate|door/i.test(c.name)); return road.length ? road : l.filter((c) => c.adapter !== 'arlo'); }
+  // "It's got to record whenever any cameras see that truck." Until somebody chooses: every one that isn't inside the house.
+  cams() { const l = this.cameras(), d = this.d; if (d.cams) return l.filter((c) => d.cams.includes(c.id)); return l.filter((c) => !INSIDE.test(c.name + ' ' + (c.room || ''))); }
   lights() { return this.registry.list().filter((d) => d.adapter === 'nanoleaf' && !d.hidden); }
   light() { const l = this.lights(); return l.find((x) => x.id === this.d.light) || l.find((x) => /^NL22/i.test((x.info || {}).model || '') || /triang/i.test(x.name)) || l.find((x) => /bed/i.test((x.room || '') + x.name)) || l[0] || null; }
   night(t) { const d = this.d, n = new Date(t || Date.now()), m = n.getHours() * 60 + n.getMinutes(), at = (s) => { const q = String(s).split(':').map(Number); return q[0] * 60 + (q[1] || 0); }, a = at(d.until), b = at(d.again); return a === b ? false : a < b ? m >= a && m < b : m >= a || m < b; }
 
   // Every few seconds: are the right cameras watched?
   start() { if (this.timer) return; this.sync(); this.timer = setInterval(() => this.sync(), 5000); if (this.timer.unref) this.timer.unref(); }
+  looks(id) { const d = this.d; return !!(d.on && d.photos.length) && this.cams().some((c) => c.id === id); }
   sync() {
-    const d = this.d, want = d.on && d.photos.length ? this.cams().filter((c) => c.adapter !== 'arlo').map((c) => c.id) : [];
+    const d = this.d, want = d.on && d.photos.length ? this.cams().filter((c) => c.adapter !== 'arlo').map((c) => c.id) : []; if (this.nights) for (const id of this.nights.wants()) if (!want.includes(id)) want.push(id);
     for (const [id, w] of this.watches) if (!want.includes(id)) { w.stop(); this.watches.delete(id); }
     for (const id of want) if (!this.watches.has(id)) this.watches.set(id, new Watch(this, id));
     const old = (d.seen || []).filter((x) => Date.now() - x.at > KEEP_MS).concat((d.seen || []).slice(KEEP)); if (old.length) { old.forEach((x) => { this._drop(x.pic); this._drop(x.film); }); d.seen = d.seen.filter((x) => !old.includes(x)); this.store.save(); }
@@ -286,7 +298,7 @@ class Lookout extends EventEmitter {
     const id = Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), s = { id, at: Math.round(x.at), cam: x.cam, name: this._name(x.cam), sure, old: x.old || undefined, why: String(r.why || '').slice(0, 200), what: String(r.what || '').slice(0, 100), plate: /^[A-Z0-9 -]{3,8}$/i.test(r.plate || '') ? r.plate.toUpperCase() : '', pic: this._put('seen-' + id + '.jpg', x.pics[Math.min(1, x.pics.length - 1)]) };
     if (twin) { this._drop(twin.pic); this._drop(twin.film); d.seen = d.seen.filter((y) => y !== twin); } d.seen = [s].concat(d.seen).sort((a, b) => b.at - a.at); this.store.save();
     if (!x.old) this.emit('seen', s); this.emit('change');
-    if (x.film) try { await x.film(this.file('film-' + id + '.mp4')); s.film = 'film-' + id + '.mp4'; this.store.save(); this.emit('change'); } catch (e) { this.note('No film of it: ' + e.message); }
+    if (x.film) try { await x.film(this.file('film-' + id + '.mp4')); s.film = 'film-' + id + '.mp4'; this.store.save(); this.emit('film', s); this.emit('change'); } catch (e) { this.note('No film of it: ' + e.message); }
     return sure;
   }
 
@@ -336,7 +348,7 @@ class Lookout extends EventEmitter {
     if (b.seenIt) d.shown = Math.max(d.shown || 0, Number(b.seenIt) || 0);
     if (b.dropPhoto) { this._drop(b.dropPhoto); d.photos = d.photos.filter((p) => p !== b.dropPhoto); if (!d.photos.length) { d.on = false; d.what = d.name = ''; (d.not || []).forEach((n) => this._drop(n)); d.not = []; } }
     const s = b.id && d.seen.find((x) => x.id === b.id);
-    if (s && b.wrong) { d.nope = (d.nope || []).concat({ cam: s.cam, at: s.at }).slice(-20); d.not = (d.not || []).concat(s.pic); const more = d.not.splice(0, Math.max(0, d.not.length - 3)); more.forEach((n) => this._drop(n)); this._drop(s.film); d.seen = d.seen.filter((x) => x !== s); } // the next one like that isn't it either
+    if (s && b.wrong) { this.emit('wrong', s); d.nope = (d.nope || []).concat({ cam: s.cam, at: s.at }).slice(-20); d.not = (d.not || []).concat(s.pic); const more = d.not.splice(0, Math.max(0, d.not.length - 3)); more.forEach((n) => this._drop(n)); this._drop(s.film); d.seen = d.seen.filter((x) => x !== s); } // the next one like that isn't it either
     if (s && b.right && s.sure !== 'sure') { s.sure = 'sure'; if (d.photos.length < 4) d.photos = d.photos.concat(this._put('photo-' + s.id + '.jpg', fs.readFileSync(this.file(s.pic)))); } // known from this camera too, now
     if (s && b.remove) { this._drop(s.pic); this._drop(s.film); d.seen = d.seen.filter((x) => x !== s); }
     this.store.save(); this.sync(); this.emit('change');
@@ -347,4 +359,4 @@ class Lookout extends EventEmitter {
       cams: this.cameras().map((c) => { const w = this.watches.get(c.id); return { id: c.id, name: c.name, on: on.includes(c.id), arlo: c.adapter === 'arlo', state: c.adapter === 'arlo' ? 'recordings' : w ? w.state : 'off', passes: w ? w.passes : 0 }; }) };
   }
 }
-module.exports = { Lookout, Motion, goThrough, cutClip, cutter, jpegs, W, H, FPS };
+module.exports = { Lookout, Motion, goThrough, cutClip, cutter, jpegs, run, views, roomy, INSIDE, W, H, FPS };

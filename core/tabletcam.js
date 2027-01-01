@@ -35,7 +35,7 @@ class TabletCam {
     const until = Date.now() + this.o.firstMs;
     while (this.now === s && !s.frame && Date.now() < until) await this._news(until - Date.now());
     if (this.now !== s) throw new Error(this.why);
-    if (!s.frame) { this.stop('The tablet didn\'t answer. Is the hub open on its screen, and is the camera allowed (Settings → Cameras on the tablet)?'); throw new Error(this.why); }
+    if (!s.frame) { this.stop('The tablet didn\'t answer. Is the hub open on its screen, and is the camera allowed (Cameras → Settings on the tablet)?'); throw new Error(this.why); }
     s.viewers.set(v, Date.now());
     return v;
   }

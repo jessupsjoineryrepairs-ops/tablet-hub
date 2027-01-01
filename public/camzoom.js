@@ -86,5 +86,5 @@
     var id = from.id; from = null; on = true; window.HubUI.camFull(id); full.start(e.touches);
   }, { passive: false });
   wall.addEventListener('touchend', function (e) { if (on) full.start(e.touches); if (!e.touches.length) on = false; });
-  window.HubZoom = { full: full, bell: bell };
+  window.HubZoom = { full: full, bell: bell, make: make };
 })();

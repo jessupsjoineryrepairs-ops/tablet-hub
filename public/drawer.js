@@ -6,8 +6,9 @@
   var HOME_DEFAULT_URL = { youtube: 'https://m.youtube.com', spotify: 'https://open.spotify.com', gemini: 'https://gemini.google.com', google: 'https://www.google.com', metservice: 'https://www.metservice.com', netflix: 'https://www.netflix.com', maps: 'https://www.google.com/maps', bikes: 'https://www.google.com/android/find' };
   var PACKAGES = { youtube: 'com.google.android.youtube', spotify: 'com.spotify.music', gemini: 'com.google.android.apps.bard', google: 'com.google.android.googlequicksearchbox', netflix: 'com.netflix.mediaclient', maps: 'com.google.android.apps.mapslite', metservice: 'com.metservice.kryten', family: 'com.google.android.apps.maps', bikes: 'com.google.android.apps.adm' }; // Maps Go (light) first; the hub tries full Maps if that's what is installed
   var registry = {};
-  var order = ['family', 'bikes', 'youtube', 'spotify', 'gemini', 'google', 'maps', 'metservice', 'netflix', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
+  var order = ['cameras', 'family', 'bikes', 'youtube', 'spotify', 'gemini', 'google', 'maps', 'metservice', 'netflix', 'calc', 'timer', 'notes', 'convert', 'clock', 'light'];
   var BUILTIN = {
+    cameras: { title: 'Cameras', icon: '▶', logo: '/cameras.svg', color: '#5b43dd', open: function () { close(); if (window.HubUI) window.HubUI.go('cameras'); } },
     // Tiles stay inside the hub where they can: YouTube and Music open the hub's own pages, Google and Maps open inside the
     // hub when Google allows it. Netflix (and anything a site won't let be shown in a page) opens the real Android app.
     youtube: { site: 'youtube', title: 'YouTube', icon: '▶', logo: '/youtube.svg', color: '#e53935', open: function () { close(); if (site('youtube')) return; var here = function () { if (!hubPage('youtube')) launch('youtube'); }; if (onTablet()) nativeLaunch('youtube'); else here(); } },

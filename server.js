@@ -57,7 +57,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camworker.js', 'night.js', 'camzoom.js', 'knows.js', 'lookout.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'photoshape.js', 'selfie.js', 'face/worker.js', 'face/net.bin', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'fxlists.js', 'maker.js', 'globe.js', 'rainmap.js', 'scene.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin', 'hands.js', 'minimise.js', 'hand/worker.js', 'hand/turn.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camworker.js', 'night.js', 'camzoom.js', 'knows.js', 'lookout.js', 'nights.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'photoshape.js', 'selfie.js', 'face/worker.js', 'face/net.bin', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'fxlists.js', 'maker.js', 'globe.js', 'rainmap.js', 'scene.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin', 'hands.js', 'minimise.js', 'hand/worker.js', 'hand/turn.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -214,7 +214,7 @@ for (const name of Object.keys(adapters)) {
 const photos = new Photos();
 // A car or truck to look out for (core/lookout.js). "It needs to alert me on the hub up until like 9 o'clock, and then after 9 o'clock with the nanoleaf triangles flashing for 2 or 3 seconds."
 const lookout = new (require('./core/lookout').Lookout)({ store, registry, live, ask: (parts) => assistant.look(parts) });
-adapters.arlo.events.on('recordings', (l) => lookout.recordings(l));
+adapters.arlo.events.on('recordings', (l) => lookout.recordings(l.filter((r) => Date.now() - r.at < 2 * 86400000)));
 let lookSaid = null; lookout.on('change', () => { if (!lookSaid) { lookSaid = setTimeout(() => { lookSaid = null; broadcast('lookoutChange', {}); }, 400); lookSaid.unref(); } });
 async function truckAlarm(s, test) { // test: 'card' or 'light'
   const night = test ? test === 'light' : lookout.night(), name = lookout.d.name || 'truck', late = Date.now() - s.at > 20000, said = (s.sure === 'maybe' ? 'The ' + name + ' might ' + (late ? 'have gone' : 'be going') : 'The ' + name + (late ? ' went' : ' is going')) + ' past the ' + s.name + ' camera.';
@@ -226,7 +226,11 @@ async function truckAlarm(s, test) { // test: 'card' or 'light'
   try { if (!l) throw new Error('no Nanoleaf found'); await adapters.nanoleaf.flash(l, 3000); } catch (e) { lookout.note('The lights couldn\'t flash (' + e.message + '), so the hub said it aloud'); broadcast('lookout', Object.assign({}, s, { night: false, test: !!test })); aloud(); if (test) throw e; }
 }
 lookout.on('seen', (s) => { truckAlarm(s).catch(() => {}); });
-if (!BOOT_CHECK) setTimeout(() => lookout.start(), 9000).unref();
+// What every camera saw in the night, for seven nights (core/nights.js). It shares the lookout's watching.
+const nights = new (require('./core/nights').Nights)({ store, registry, lookout, ask: (parts) => assistant.look(parts) });
+adapters.arlo.events.on('recordings', (l) => nights.recordings(l));
+let nightSaid = null; nights.on('change', () => { if (!nightSaid) { nightSaid = setTimeout(() => { nightSaid = null; broadcast('nightsChange', {}); }, 800); nightSaid.unref(); } });
+if (!BOOT_CHECK) { nights.start(); process.on('exit', () => nights.flush()); setTimeout(() => lookout.start(), 9000).unref(); }
 const google = new Google(PUBLIC_PORT);
 // Arlo emails a sign-in code when the hub signs itself back in; read it from Gmail (if Gmail is allowed on the hub) so nobody has to.
 // Same for Dyson's one-time sign-in code.
@@ -272,6 +276,7 @@ const assistant = new Assistant(registry, automation, google, weather, timers);
 const voice = new Voice(registry, automation, google, weather, timers);
 const media = new Media(PUBLIC_PORT);
 assistant.media = media;
+assistant.nights = nights;
 assistant.lightLists = lightLists;
 assistant.notes = notes;
 assistant.lists = voice.lists = lists;
@@ -711,6 +716,8 @@ const server = http.createServer(async (req, res) => {
       try { if (!Object.prototype.hasOwnProperty.call(ops, b.op)) throw new Error('Unknown list action'); const l = ops[b.op](); return send(res, 200, { ok: true, id: l && l.id, lists: lists.list() }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); }
     }
     // The car or truck to look out for: the photo itself is the body.
+    if (p === '/api/nights' && req.method === 'GET') return send(res, 200, nights.view(u.searchParams.get('night')));
+    if (p === '/api/nights' && req.method === 'POST') { const b = await readBody(req); nights.change(b); return send(res, 200, b.quiet ? { ok: true } : nights.view(b.night)); }
     if (p === '/api/lookout' && req.method === 'GET') return send(res, 200, lookout.view());
     if (p === '/api/lookout' && req.method === 'POST') { lookout.change(await readBody(req)); return send(res, 200, lookout.view()); }
     if (p === '/api/lookout/photo' && req.method === 'POST') {
@@ -725,11 +732,11 @@ const server = http.createServer(async (req, res) => {
       if (lookout.d.photos.length) { await done('card', 'Card and voice on the hub'); await new Promise((ok) => setTimeout(ok, 6000)); await done('light', ((lookout.light() || {}).name || 'Nanoleaf') + ' flashed'); }
       return send(res, 200, { ok: true, list }); // (the list itself says which part didn't work)
     }
-    const look = /^\/lookout\/([a-z0-9-]+\.(jpg|mp4))$/.exec(p);
+    const look = /^\/(?:lookout|nights)\/([a-z0-9-]+\.(jpg|mp4))$/.exec(p), kept = p.startsWith('/nights/') ? nights : lookout;
     if (look && req.method === 'GET') {
-      return fs.stat(lookout.file(look[1]), (err, st) => {
+      return fs.stat(kept.file(look[1]), (err, st) => {
         if (err) { res.writeHead(404); return res.end(); } const r = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range || ''), a = r ? Math.min(Number(r[1]), st.size - 1) : 0, z = r && r[2] ? Math.min(Number(r[2]), st.size - 1) : st.size - 1;
-        res.writeHead(r ? 206 : 200, Object.assign({ 'Content-Type': look[2] === 'jpg' ? 'image/jpeg' : 'video/mp4', 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes', 'Content-Length': z - a + 1 }, r ? { 'Content-Range': 'bytes ' + a + '-' + z + '/' + st.size } : {})); fs.createReadStream(lookout.file(look[1]), { start: a, end: z }).on('error', () => res.destroy()).pipe(res);
+        res.writeHead(r ? 206 : 200, Object.assign({ 'Content-Type': look[2] === 'jpg' ? 'image/jpeg' : 'video/mp4', 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes', 'Content-Length': z - a + 1 }, r ? { 'Content-Range': 'bytes ' + a + '-' + z + '/' + st.size } : {})); fs.createReadStream(kept.file(look[1]), { start: a, end: z }).on('error', () => res.destroy()).pipe(res);
       });
     }
     // A photo with a note: the picture itself is the body, the words come in a header. With an id it goes on the note there already.

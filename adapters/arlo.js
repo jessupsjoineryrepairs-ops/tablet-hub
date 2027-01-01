@@ -47,10 +47,13 @@ const lastEvent = new Map(); // `${kind}:${id}` -> time, to ignore repeats
 
 function hubId(arloId) { return 'arlo-' + String(arloId).toLowerCase(); }
 
-// What the cameras recorded in the last two days. events.on('recordings', [{ id, cam, at, url }]): the lookout goes through it (core/lookout.js).
+// What the cameras recorded in the last two days. events.on('recordings', [{ id, cam, at, url, kind, len }]): the lookout goes through it (core/lookout.js), and the night's are kept (core/nights.js).
+const SAW = { person: 'person', vehicle: 'vehicle', animal: 'animal' }; // (what Arlo itself says it was, when its plan does that)
+let weekDone = false;
 async function library() {
-  const now = new Date(), lib = (await api('POST', '/hmsweb/users/library', { dateFrom: ymd(new Date(now - 2 * 864e5)), dateTo: ymd(now) })) || [];
-  events.emit('recordings', lib.filter((r) => r.deviceId && r.presignedContentUrl).map((r) => { const at = Number(r.utcCreatedDate || r.localCreatedDate || 0); return { id: r.deviceId + ':' + at, cam: mq.deviceIds.get(String(r.deviceId)) || hubId(r.deviceId), at, url: r.presignedContentUrl }; }));
+  const now = new Date(), lib = (await api('POST', '/hmsweb/users/library', { dateFrom: ymd(new Date(now - (weekDone ? 2 : 7) * 864e5)), dateTo: ymd(now) })) || [];
+  events.emit('recordings', lib.filter((r) => r.deviceId && r.presignedContentUrl).map((r) => { const at = Number(r.utcCreatedDate || r.localCreatedDate || 0); return { id: r.deviceId + ':' + at, cam: mq.deviceIds.get(String(r.deviceId)) || hubId(r.deviceId), at, url: r.presignedContentUrl, kind: SAW[String(r.objCategory || '').toLowerCase()] || null, len: Number(r.mediaDurationSecond) || 0 }; }));
+  if (mq.deviceIds.size) weekDone = true; // (the first time the whole week, for the nights before)
   return lib;
 }
 let fetchSoon = null;
