@@ -356,7 +356,7 @@ async function refreshMqttUrl() {
   return false;
 }
 
-function ymd(d) { return d.toISOString().slice(0, 10).replace(/-/g, ''); }
+function ymd(d) { return String(d.getFullYear()) + ('0' + (d.getMonth() + 1)).slice(-2) + ('0' + d.getDate()).slice(-2); } // (the day it is here: in London it is still yesterday all morning, and then what was recorded this morning wasn't asked for)
 
 // The hub signs itself back in with the saved email and password (this tablet is trusted by Arlo, so no code is asked).
 // Done before the sign-in runs out, and straight away if it was lost. A code request or a block just leaves things as they were.

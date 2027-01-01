@@ -9,7 +9,7 @@ const EventEmitter = require('events'), { spawn } = require('child_process'), fs
 const direct = require('./direct'), net = require('./net'), { evenly } = require('./evenly');
 
 const RESTLESS = 6; // how often a spot may begin to move again in some minutes before it counts as leaves in the wind (in one recording: 4)
-const { shifted, W, H } = require('./shifted'), FPS = 5, CW = W / 2, CH = H / 2; // the small grey picture that movement is looked for in, and its blocks of two by two
+const { SQUARE } = require('./eye/scene'), { shifted, W, H } = require('./shifted'), FPS = 5, CW = W / 2, CH = H / 2; // the small grey picture that movement is looked for in, and its blocks of two by two
 const RING_MS = 14000, MOST_A_DAY = 300, KEEP = 40, KEEP_MS = 30 * 86400000, SAME_MS = 20000;
 const INSIDE = /bed|lounge|living|kitchen|nursery|hall|stair|inside|indoor|office|playroom|bath/i; // (by its name or room: what such a camera sees is never sent to Google unless somebody chooses it here)
 const ROAD = /\bdoor|front|lawn|garage|drive|street|road|gate/i; // (the ones a car can go past: "I only need to look for the truck on the doorbell, front lawn and garage")
@@ -160,7 +160,7 @@ function jpegs(b) { const out = []; let i = 0; for (;;) { const e = b.indexOf(Bu
 // views: [{ n: which picture of it, x, y, w, h }]
 function cutter(views) {
   const w = Math.max(...views.map((v) => v.w)), h = Math.max(...views.map((v) => v.h)), each = (k, size) => views.reduceRight((s, v, i) => 'if(eq(n\\,' + i + ')\\,' + Math.max(0, Math.min(1 - size, v[k] + v[k === 'x' ? 'w' : 'h'] / 2 - size / 2)).toFixed(4) + '\\,' + s + ')', '0');
-  return 'crop=w=floor(iw*' + w.toFixed(4) + '/2)*2:h=floor(ih*' + h.toFixed(4) + '/2)*2:x=iw*' + each('x', w) + ':y=ih*' + each('y', h) + ',scale=w=min(' + (w * h > 0.9 ? 1280 : 800) + '\\,iw):h=-2';
+  return SQUARE + 'crop=w=floor(iw*' + w.toFixed(4) + '/2)*2:h=floor(ih*' + h.toFixed(4) + '/2)*2:x=iw*' + each('x', w) + ':y=ih*' + each('y', h) + ',scale=w=min(' + (w * h > 0.9 ? 1280 : 800) + '\\,iw):h=-2';
 }
 // Which part of the whole picture each of those is.
 function parts(views) { const w = Math.max(...views.map((v) => v.w)), h = Math.max(...views.map((v) => v.h)), at = (c, size) => Math.max(0, Math.min(1 - size, c - size / 2)); return views.map((v) => ({ t: v.t, x: at(v.x + v.w / 2, w), y: at(v.y + v.h / 2, h), w, h })); }

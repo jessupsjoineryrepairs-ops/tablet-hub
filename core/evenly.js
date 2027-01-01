@@ -32,4 +32,14 @@ function evenly(file) {
     return false;
   } finally { fs.closeSync(f); }
 }
-module.exports = { even, evenly };
+// The head of a film, where its tables are.
+function head(file) {
+  const f = fs.openSync(file, 'r'); try { const h = Buffer.alloc(16), size = fs.fstatSync(f).size; let at = 0; for (let i = 0; i < 12 && at + 8 <= size; i++) { fs.readSync(f, h, 0, 16, at); let n = h.readUInt32BE(0); if (n === 1) n = Number(h.readBigUInt64BE(8)); if (n < 8) break; if (h.toString('latin1', 4, 8) === 'moov') { if (n > 2e7) return null; const m = Buffer.alloc(n); fs.readSync(f, m, 0, n, at); return m; } at += n; } return null; } finally { fs.closeSync(f); }
+}
+// "When I turn on sound there's nothing" (1 January 2027). Which sort of sound is in this film ('mp4a', 'Opus', ...)? '' when there is none, and null when it can't be told.
+function sound(file) {
+  const m = head(file); if (!m) return null;
+  for (const t of find(m, ['trak'], 8, m.length)) { const hd = find(m, ['mdia', 'hdlr'], t.from, t.to)[0]; if (!hd || m.toString('latin1', hd.from + 8, hd.from + 12) !== 'soun') continue; const d = find(m, ['mdia', 'minf', 'stbl', 'stsd'], t.from, t.to)[0], z = find(m, ['mdia', 'minf', 'stbl', 'stsz'], t.from, t.to)[0]; if (!d || d.from + 16 > d.to) return null; if (z && z.from + 12 <= z.to && !m.readUInt32BE(z.from + 8)) return ''; return m.toString('latin1', d.from + 12, d.from + 16); }
+  return '';
+}
+module.exports = { even, evenly, sound };
