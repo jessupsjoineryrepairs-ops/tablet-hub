@@ -2652,7 +2652,6 @@ body.phone .sheet.pin-sheet:not(.wx-full) > .sheet-card.pin-card { border-radius
 
 /* A window on its way out (minimise.js): only its picture is left. Taps go through it, and what moved in it stands still. */
 [data-away], [data-away] * { pointer-events: none !important; } [data-away] *, [data-away] *::before, [data-away] *::after { animation-play-state: paused !important; transition: none !important; } [data-away], [data-away] * { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-.page[data-away] { z-index: 5; overflow: hidden; border-radius: 26px; background: var(--bg); box-shadow: var(--shadow-lg); animation: none; } body:not(.phone) #pg-home.slide-in-l, body:not(.phone) #pg-home.slide-in-r { animation: none; } /* it was there all along, under the page that goes */
 
 /* The truck to look out for (lookout.js) */
 .lk-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; } .lk-top > div { flex: 1; min-width: 200px; } .lk-top small { display: block; opacity: .75; line-height: 1.35; margin-top: 2px; }

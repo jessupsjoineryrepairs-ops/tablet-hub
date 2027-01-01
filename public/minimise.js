@@ -2,6 +2,7 @@
    minimised", 30 December 2026). Without one (Nova opened it, or it's gone) it goes into the edge of the screen.
    The window really is closed at once: its class says hidden, or it is off the page, and taps go through it. Only its picture stays for a third of a second.
    So nothing that closes a window has to know about this; it is seen from outside. Opened again meanwhile, it is simply there.
+   Only windows do this. The pages you swipe between just slide, home from the cameras as well ("make that like normal ... quite slow and funny", 2 January 2027).
    Moved by the graphics chip alone (transform and opacity): nothing is laid out again on the way. Off where the device asks for less motion. */
 (function (root) {
   'use strict';
@@ -111,11 +112,10 @@
       [].forEach.call(m.addedNodes, function (n) { if (n.matches && n.matches(OFF_PAGE)) { opened(n); came = true; } });
       [].forEach.call(m.removedNodes, function (n) { if (n.matches && n.matches(OFF_PAGE) && !live.has(n) && !n.isConnected) left.push(n); else if (live.has(n) && !n.isConnected) stop(n); });
     });
-    was.forEach(function (old, w) { if (!gone(w.className)) waiting.delete(w); if (gone(old) && !gone(w.className)) { stop(w); if (pages.indexOf(w) < 0) came = true; opened(w); } });
+    was.forEach(function (old, w) { if (!gone(w.className)) waiting.delete(w); if (gone(old) && !gone(w.className)) { stop(w); came = true; opened(w); } });
     was.forEach(function (old, w) {
       if (gone(old) || !gone(w.className) || live.has(w)) return;
-      var page = pages.indexOf(w) >= 0; // a page only when it makes way for the home page of a big screen; between pages, and on a phone, they turn
-      if (came || still() || w.id === 'timerDone' || w.id === 'doorbell' || (page && (!document.body.classList.contains('on-home') || document.body.classList.contains('phone') || w.id === 'pg-home')) || !away(w, old)) { var f = waiting.get(w); waiting.delete(w); if (f) f(); }
+      if (came || still() || w.id === 'timerDone' || w.id === 'doorbell' || !away(w, old)) { var f = waiting.get(w); waiting.delete(w); if (f) f(); }
     });
     if (!came && !still()) left.forEach(function (n) {
       if (n.id) n.classList.add('was-' + n.id); n.removeAttribute('id'); [].forEach.call(n.querySelectorAll('[id]'), function (x) { x.removeAttribute('id'); }); // whoever looks for them gets the next one
@@ -125,7 +125,7 @@
     seen.takeRecords();
   }
   var seen = new MutationObserver(look);
-  wins.concat(pages).forEach(function (w) { seen.observe(w, { attributes: true, attributeFilter: ['class'], attributeOldValue: true }); });
+  wins.forEach(function (w) { seen.observe(w, { attributes: true, attributeFilter: ['class'], attributeOldValue: true }); });
   seen.observe(document.body, { childList: true });
   // For a window that is emptied when it closes: do that once its picture has gone. Opened again before that, it has been filled anew, and it isn't done.
   root.HubAway = { after: function (w, fn) { if (live.has(w) || (shows(w) && !still())) waiting.set(w, fn); else fn(); } };
