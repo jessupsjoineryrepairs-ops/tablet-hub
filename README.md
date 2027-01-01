@@ -280,8 +280,10 @@ it, so later photos locked with the same code appear by themselves. The opened p
 
 Swipe left on the home page (or tap **Cameras** at the bottom).
 
-- Cameras that are plugged in (Tapo and other RTSP cameras) **play live all the time** while the page is open. They use
-  the camera's small, quick stream, full screen too: being live and smooth matters more than being sharp. The hub copies the
+- Cameras that are plugged in (Tapo and other RTSP cameras) **play live all the time** while the page is open. They show
+  the camera's sharp picture, on the page and full screen: the hub receives that one all day anyway, and every screen gets the same one, so it costs the camera's Wi-Fi nothing extra.
+  Being live and smooth still goes first: when the sharp one doesn't come smoothly (or a screen can't keep up with it), the small one takes over by itself, for 20 minutes or more, and the sharp one
+  comes back later. On mobile data the page with all cameras uses the small one; full screen is sharp. Full screen says which at the top (1920×1080 or 640×360). The hub copies the
   camera's video without re-encoding it, so the tablet can show several at once. If a camera only sends H.265 video,
   switch it to H.264 in its app (the tablet's browser can't play H.265).
 - **How live:** on the hub's tablet each picture is shown the moment it comes (`public/camworker.js`), with only as much in hand as that camera's Wi-Fi needs (`public/pace.js`): about a
@@ -329,7 +331,7 @@ It looks on the cameras at the road (called doorbell, front, lawn, garage, drive
 
 The hub first looks by itself whether there is a vehicle at all, and whether it could be yours by its colour: only then is Google asked. Google's free questions are counted by the day and come back at about 9 pm (New Zealand, in summer). When they are used up, what could be yours is kept and checked then.
 
-A Tapo camera gives one stream at a time: its big picture is recorded while nobody looks, and as soon as it is on a screen the hub records the same small picture that the screen gets. When its Wi-Fi can't keep up with the big one, it stays with the small one for an hour or more. So the live picture never has to share the camera's Wi-Fi with the recording.
+A Tapo camera gives one stream at a time: its big picture, for the recordings and the screens together. When its Wi-Fi can't keep up with that, the small one, also for both. So the live picture never has to share the camera's Wi-Fi with the recording.
 
 Live video of a camera on a battery (Arlo) is what uses its battery. So it pauses after five minutes without a touch, and at once when the page is out of sight; a tap goes on. Recordings cost no extra battery: the hub fetches what Arlo has recorded anyway.
 
