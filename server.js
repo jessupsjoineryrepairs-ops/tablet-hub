@@ -228,7 +228,7 @@ async function truckAlarm(s, test) { // test: 'card' or 'light'
 }
 lookout.on('seen', (s) => { truckAlarm(s).catch(() => {}); });
 // What every camera saw, day and night, for seven days (core/nights.js). It shares the lookout's watching.
-const nights = new (require('./core/nights').Nights)({ store, registry, lookout, ask: (parts) => assistant.look(parts, 'recordings') });
+const nights = new (require('./core/nights').Nights)({ store, registry, lookout, ask: (parts) => assistant.look(parts, 'recordings'), note: () => adapters.arlo.listNote() });
 adapters.arlo.events.on('recordings', (l) => nights.recordings(l));
 let nightSaid = null; nights.on('change', () => { if (!nightSaid) { nightSaid = setTimeout(() => { nightSaid = null; broadcast('nightsChange', {}); }, 800); nightSaid.unref(); } });
 if (!BOOT_CHECK) { nights.start(); process.on('exit', () => nights.flush()); setTimeout(() => lookout.start(), 9000).unref(); }

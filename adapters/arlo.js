@@ -49,13 +49,29 @@ function hubId(arloId) { return 'arlo-' + String(arloId).toLowerCase(); }
 
 // What the cameras recorded in the last two days. events.on('recordings', [{ id, cam, at, url, kind, len }]): the lookout goes through it (core/lookout.js), and the night's are kept (core/nights.js).
 const SAW = { person: 'person', vehicle: 'vehicle', animal: 'animal' }; // (what Arlo itself says it was, when its plan does that)
-let weekDone = false;
-async function library() {
-  const now = new Date(), lib = (await api('POST', '/hmsweb/users/library', { dateFrom: ymd(new Date(now - (weekDone ? 2 : 7) * 864e5)), dateTo: ymd(now) })) || [];
-  events.emit('recordings', lib.filter((r) => r.deviceId && r.presignedContentUrl).map((r) => { const at = Number(r.utcCreatedDate || r.localCreatedDate || 0); return { id: r.deviceId + ':' + at, cam: mq.deviceIds.get(String(r.deviceId)) || hubId(r.deviceId), at, url: r.presignedContentUrl, kind: SAW[String(r.objCategory || '').toLowerCase()] || null, len: Number(r.mediaDurationSecond) || 0 }; }));
-  if (mq.deviceIds.size) weekDone = true; // (the first time the whole week, for the nights before)
-  return lib;
+let weekDone = false, askingWeek = false, asking = null, again = false, askedAt = 0, gotAt = 0, quickUntil = 0, listTimer = null, listRetry = null, noList = null;
+const item = (r) => { const at = Number(r.utcCreatedDate || r.localCreatedDate || 0); return { id: r.deviceId + ':' + at, cam: mq.deviceIds.get(String(r.deviceId)) || hubId(r.deviceId), at, url: r.presignedContentUrl, thumb: r.presignedThumbnailUrl || null, kind: SAW[String(r.objCategory || '').toLowerCase()] || null, len: Number(r.mediaDurationSecond) || 0 }; };
+// (each of those who listen by itself: trouble with one never keeps the recordings from the others)
+function hand(list) { const l = list.filter((r) => r.deviceId && r.presignedContentUrl).map(item); for (const f of events.listeners('recordings')) try { f(l); } catch (e) { log('[arlo] recordings: ' + e.message); } }
+const listOf = async (from, to, ms) => { const l = await api('POST', '/hmsweb/users/library', { dateFrom: ymd(new Date(Date.now() - from * 864e5)), dateTo: ymd(new Date(Date.now() - to * 864e5)) }, null, ms); return Array.isArray(l) ? l : []; };
+// "None of these are in the hub yet" (2 January 2027). The list was only asked for together with everything else about the account, after a restart a whole week of it in one go, and when that failed nobody knew.
+// Now it's asked for by itself, the last two days first; when there is no answer, again a few seconds later; and the page with the recordings says so when it goes on (listNote).
+function library() {
+  if (asking) { again = true; return asking; } clearTimeout(listRetry); askedAt = Date.now(); let lib;
+  asking = (async () => {
+    try { lib = await listOf(2, 0, 25000); } catch (e) { noList = { n: noList ? noList.n + 1 : 1, since: noList ? noList.since : Date.now(), why: e.message, out: !!e.loggedOut }; if (noList.n === 1 || noList.n % 20 === 0) log('[arlo] no list of recordings (' + noList.n + '): ' + e.message); if (!e.loggedOut) soon(Math.min(60, 5 * noList.n) * 1000); throw e; }
+    if (noList) log('[arlo] the list of recordings is back after ' + Math.round((Date.now() - noList.since) / 1000) + ' seconds'); noList = null; gotAt = Date.now(); hand(lib); if (!weekDone && mq.deviceIds.size) week(lib); return lib;
+  })().finally(() => { asking = null; if (again && !noList) soon(1000); again = false; });
+  return asking;
 }
+function soon(ms) { clearTimeout(listRetry); listRetry = setTimeout(() => library().catch(() => {}), ms); if (listRetry.unref) listRetry.unref(); }
+// The days before those, once after the hub has started: it can be a long list, and nothing waits for it.
+async function week(lib) {
+  if (askingWeek) return; askingWeek = true;
+  try { const l = await listOf(7, 2, 60000), have = new Set(lib.map((r) => r.deviceId + ':' + r.utcCreatedDate)); weekDone = true; hand(lib.concat(l.filter((r) => !have.has(r.deviceId + ':' + r.utcCreatedDate)))); } catch (e) { log('[arlo] the list of the whole week: ' + e.message); /* with the next round */ } finally { askingWeek = false; }
+}
+// Once a minute, whatever else goes on with the account; for a while after something moved, every twenty seconds.
+function keepAsking() { if (listTimer) return; listTimer = setInterval(() => { if (arloData().token && !asking && !noList && events.listenerCount('recordings') && Date.now() - askedAt > (quickUntil > Date.now() ? 20000 : 55000)) library().catch(() => {}); }, 5000); if (listTimer.unref) listTimer.unref(); }
 let fetchSoon = null;
 function handleMessage(msg) {
   if (!msg || typeof msg !== 'object') return;
@@ -84,7 +100,7 @@ function handleMessage(msg) {
     };
     // Arlo only says "buttonPressed" (there is no "released"), so its presence is the press.
     if ('buttonPressed' in props && props.buttonPressed !== false) fire('doorbell');
-    if (props.motionDetected === true) fire('motion');
+    if (props.motionDetected === true) { quickUntil = Date.now() + 180000; fire('motion'); }
   }
 }
 
@@ -262,7 +278,7 @@ async function auth(method, path, body, retried) {
   return j.data !== undefined ? j.data : j;
 }
 
-async function api(method, path, body, extra) {
+async function api(method, path, body, extra, ms) {
   const a = arloData();
   if (!a.token) { const e = new Error('Connect Arlo in Settings'); e.loggedOut = true; throw e; }
   if (Date.now() < coolUntil) throw new Error('Arlo refused the sign-in a moment ago; waiting a little before asking again.');
@@ -272,7 +288,7 @@ async function api(method, path, body, extra) {
   }, extra || {});
   const c = cookieHeader();
   if (c) headers.Cookie = c;
-  const r = await net.request(method, API + path, { body, headers, timeout: 15000, agent });
+  const r = await net.request(method, API + path, { body, headers, timeout: ms || 15000, agent });
   keepCookies(r.headers);
   const j = safeJson(r.body);
   if (r.status === 401 || (j && j.meta && (j.meta.code === 401 || j.meta.error === 9204))) {
@@ -547,16 +563,18 @@ const adapter = module.exports = {
     const a = arloData();
     a.token = null; a.pendingToken = null; a.factorAuthCode = null;
     a.cookies = {}; a.cred = null; // asked for: don't sign itself back in
-    stopEvents();
+    stopEvents(); clearInterval(listTimer); listTimer = null; clearTimeout(listRetry); noList = null; weekDone = false;
     store.save();
   },
 
   debug() {
     const a = arloData();
     return { hasToken: !!a.token, hasLogin: !!a.cred, tokenAgeMin: a.tokenAt ? Math.round((Date.now() - a.tokenAt) / 60000) : null,
-      helper: tlsfetch.available(), arch: process.arch, gmailReader: !!adapter.fetchCode, events: mq.status, eventError: mq.error, recent };
+      helper: tlsfetch.available(), arch: process.arch, gmailReader: !!adapter.fetchCode, list: noList ? { failed: noList.n, why: noList.why } : gotAt ? new Date(gotAt).toISOString().slice(11, 19) : null, events: mq.status, eventError: mq.error, recent };
   },
   events,
+  // Why the newest recordings aren't here, when Arlo hasn't given its list for three minutes: { out: signed out }, or null when all is well.
+  listNote() { return arloData().cred || arloData().token ? (noList && Date.now() - noList.since > 180000 ? { out: noList.out && !arloData().token, since: noList.since } : null) : null; },
   eventStatus() { return { status: mq.status, error: mq.error }; },
   _test: { handleMessage, reset() { nextTry = 0; tries = 0; nextRenew = 0; arloData().codeAt = 1; arloData().codeBad = 0; testedAt = 0; againAt = 0; coolUntil = 0; } },
 
@@ -579,7 +597,7 @@ const adapter = module.exports = {
     const children = [];
     // When each camera last recorded (motion), from the last two days of the library.
     const lastMotion = {};
-    const lib = await library().catch(() => []);
+    keepAsking(); const lib = await library().catch(() => []);
     for (const rec of lib || []) {
       const t = Number(rec.utcCreatedDate || rec.localCreatedDate || 0);
       if (rec.deviceId && t > (lastMotion[rec.deviceId] || 0)) lastMotion[rec.deviceId] = t;

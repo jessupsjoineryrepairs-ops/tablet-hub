@@ -5,7 +5,7 @@
 const { fork } = require('child_process'), path = require('path');
 
 class Eye {
-  constructor(o) { Object.assign(this, { file: path.join(__dirname, 'eye', 'run.js'), rest: 300000, patience: 40000 }, o); this.line = []; this.jobs = new Map(); this.no = 0; this.fails = 0; this.looks = 0; }
+  constructor(o) { Object.assign(this, { file: path.join(__dirname, 'eye', 'run.js'), rest: 300000, patience: 40000, most: 240000 }, o); this.line = []; this.jobs = new Map(); this.no = 0; this.fails = 0; this.looks = 0; }
   // Is there any use in asking it? After three failures it's left alone for an hour; the hub then goes by shape, as it did before.
   get ok() { return !(this.sick > Date.now()); }
   _start() {
@@ -14,15 +14,16 @@ class Eye {
       if (this.p !== p) return; this.p = null; this.ready = false; clearTimeout(this.late); const why = String(e || err || 'it stopped').trim().slice(0, 200), l = [...this.jobs.values()], waits = l.length || this.line.length; this.jobs.clear(); for (const j of l) { clearTimeout(j.late); j.no(new Error('The eye: ' + why)); }
       if (waits) { this.error = why; if (++this.fails >= 3) { this.sick = Date.now() + 3600000; this.fails = 0; console.warn('[eye] resting for an hour: ' + why); for (const j of this.line.splice(0)) j.no(new Error('The eye is resting')); } } this._next();
     };
-    p.on('message', (m) => { if (m.ready) { this.ready = true; clearTimeout(this.late); return this._next(); } const j = this.jobs.get(m.id); if (!j) return m.error ? gone(m.error) : undefined; this.jobs.delete(m.id); clearTimeout(j.late); this.fails = 0; if (m.error) j.no(new Error(m.error)); else { this.looks++; j.ok(m.got); } this._next(); });
+    p.on('message', (m) => { if (m.ready) { this.ready = true; clearTimeout(this.late); return this._next(); } const j = this.jobs.get(m.id); if (j && m.on) { clearTimeout(j.late); j.late = this._limit(p, Math.min(this.patience, j.from + this.most - Date.now())); return; } if (!j) return m.error ? gone(m.error) : undefined; this.jobs.delete(m.id); clearTimeout(j.late); this.fails = 0; if (m.error) j.no(new Error(m.error)); else { this.looks++; j.ok(m.got); } this._next(); });
     p.on('error', (e) => gone(e.message)); p.on('exit', () => gone()); this.late = this._limit(p);
   }
-  _limit(p) { const t = setTimeout(() => { p.kill('SIGKILL'); }, this.patience); t.unref(); return t; }
+  // (patience: how long without a sign of life. A long recording on a busy tablet takes a minute or two: that isn't being stuck.)
+  _limit(p, ms) { const t = setTimeout(() => { p.kill('SIGKILL'); }, Math.max(0, ms === undefined ? this.patience : ms)); t.unref(); return t; }
   // One recording at a time; something that goes past right now doesn't wait for it. (With nothing to do it doesn't keep the hub from closing, and after five minutes it closes itself.)
   _next() {
     clearTimeout(this.sleep); const busy = !!(this.jobs.size || this.line.length); if (busy && !this.p) this._start(); const p = this.p; if (!p) return; for (const x of [p, p.channel]) if (x && x.ref) { if (busy) x.ref(); else x.unref(); }
     if (!busy) { this.sleep = setTimeout(() => this.stop(), this.rest); this.sleep.unref(); return; } if (!this.ready) return;
-    for (let i = 0; i < this.line.length;) { const j = this.line[i]; if (![...this.jobs.values()].every((x) => x.first !== j.first)) { i++; continue; } this.line.splice(i, 1); this.jobs.set(j.id, j); j.late = this._limit(p); p.send({ id: j.id, what: j.what, a: j.a }, () => {}); }
+    for (let i = 0; i < this.line.length;) { const j = this.line[i]; if (![...this.jobs.values()].every((x) => x.first !== j.first)) { i++; continue; } this.line.splice(i, 1); this.jobs.set(j.id, j); j.from = Date.now(); j.late = this._limit(p); p.send({ id: j.id, what: j.what, a: j.a }, () => {}); }
   }
   stop() { clearTimeout(this.late); clearTimeout(this.sleep); const p = this.p, e = new Error('The eye was closed'); this.p = null; this.ready = false; if (p) p.kill(); for (const j of [...this.jobs.values()].concat(this.line.splice(0))) { clearTimeout(j.late); j.no(e); } this.jobs.clear(); }
   _ask(what, a, first) { return this.ok ? new Promise((ok, no) => { this.line.push({ id: ++this.no, what, a, ok, no, first: !!first }); this._next(); }) : Promise.reject(new Error('The eye is resting')); }
