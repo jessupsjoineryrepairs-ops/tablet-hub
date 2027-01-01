@@ -467,6 +467,8 @@ It also does several things at once ("living room lights to red at 10%"), later 
 - **Internet:** "block the PS5", "block the kids at 8pm", "what's blocked?", "unblock the Chromebook" (PIN pad). A console or phone can't be switched off from the hub; "turn off the PS5" stops its internet, and Nova says so.
 - **Several, all but one, for a while, every day:** "lamp off and heat pump on", "all the lights except the lamp", "heater on for 20 minutes", "turn off the lights every night at 10" (saved as a schedule).
 - **Calendar and shopping:** "add dentist on Friday at 3pm", "what's on tomorrow?", "do we need milk?", "take eggs off the list", "clear the shopping list" (asks first). With Gemini also "move the dentist to Monday" and "add a birthday every year".
+- **She remembers:** tell her who is who and anything worth knowing ("remember that Mia is allergic to nuts"). She also keeps what you talk about with her, for about a year, only on the
+  tablet (`data/nova-talk.json`, `core/memory.js`): "what did I say about the boat?", "that recipe from last week". Passwords are never kept. Settings → Nova shows it all, with **Forget**.
 - **No false alarms:** she has her own ear for "Hey Nova", on the tablet itself, that knows nothing but those two words. When it's sure, she wakes at
   once. Half sure? Then the online speech service (the Deepgram key) must have heard her name in the same two seconds, or she stays quiet. And if it
   plainly heard people or a TV talking about something else, she goes back to sleep by herself. Settings → Nova → **Does she know your voice?**: say

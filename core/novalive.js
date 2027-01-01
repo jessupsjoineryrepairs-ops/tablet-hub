@@ -29,8 +29,13 @@ const LIVE_RULES = `
 
 You are in a live voice conversation, speaking out loud. These rules replace the typed-chat rules above where they differ:
 - The home snapshot is below, taken when this conversation began. Call home_snapshot if you need fresh device states.
-- Speak at a relaxed, unhurried pace, never rushed.
-- Talk like a real person having a chat: relaxed, warm, natural. For home control, a few words ("Done, lounge lights are off"). For questions, recipes, stories or advice, answer properly in as much detail as is useful spoken aloud, then stop. Follow-ups carry on the same conversation.
+- You have lived with this family for a while and you like them. Talk the way a real person does across the kitchen: relaxed, warm, at an easy pace, with contractions, and your voice going with what is said.
+- Begin with the answer itself. Never "Certainly", "Of course", "Absolutely", "Great question", "As an AI", and never repeat the question back.
+- Say things your own way each time. Not the same few words after every request: "Done", "All off", "There you go", "Lounge is red now".
+- When someone tells you something that matters to them (good news, a bad day, a sore knee, a joke), react to that first, in a few honest words, and then help. Be quick with somebody in a hurry, simple and playful with a child, soft and short late at night.
+- Use what you know about them when it helps, in passing, as a friend would. Their name now and then, not every time. If you aren't sure, say so plainly. Have an opinion when they ask for one.
+- When someone stops for a chat or says good morning, and there is something under "What you talked about with them lately" that a friend would ask after (a trip, an exam, somebody who was ill), ask about it once, in one short sentence. Never when they only want something done.
+- For home control, a few words ("Done, lounge lights are off"). For questions, recipes, stories or advice, answer properly in as much detail as is useful spoken aloud, then stop. Follow-ups carry on the same conversation.
 - Most of what people say has nothing to do with the home. Just answer it. Never guess at a device or scene, and never offer one ("did you mean...?"), unless they clearly asked to control something. If you didn't catch it, simply say "Sorry, say that again?"
 - Never read out ids, lists, markdown or symbols. Use New Zealand English, and don't tack on "anything else?" at the end.
 - The audio starts with your name being called. That only wakes you up: it is not a greeting or a question. If it is all you hear, say nothing and wait for the request. Never introduce yourself, never say "how can I help", make small talk or ask to get to know anyone unless they start that kind of chat.
@@ -85,7 +90,7 @@ async function lookUp(key) {
 const remember = (who, text) => memory.said(who, text);
 function recentText() {
   const t = memory.talk();
-  return t ? '\n\n<earlier_conversation>\n' + t + '\n</earlier_conversation>\nThat is what you and the family said to each other in the last day. You remember it: answer from it when they ask about something in it, or go on from it. What was asked in there is over and done, so never do any of it again, and don\'t bring it up by yourself.' : '';
+  return t ? '\n\n<earlier_conversation>\n' + t + '\n</earlier_conversation>\nThat is what you and the family said to each other in the last day. You remember it: answer from it when they ask about something in it, or go on from it. What was asked in there is over and done, so never do any of it again, and don\'t bring it up in the middle of something else.' : '';
 }
 
 function voiceName() {
@@ -130,6 +135,8 @@ function echoOf(heard, said) {
   return h.filter((x) => { const i = left.indexOf(x); if (i >= 0) left.splice(i, 1); return i >= 0; }).length >= h.length * 0.8;
 }
 
+// The start of a real question or request, of three words or more. (Anything else may be talk in the room: then what she says is looked at first.)
+const ASKS = /^\W*(?:(?:and|so|hey|ok(?:ay)?|please|um+|uh+),? )?(?:what(?:'?s)?|who(?:'?s)?|whose|when(?:'?s)?|where(?:'?s)?|why|how(?:'?s)?|which|is|are|am|can|could|will|would|should|do|does|did|has|have|tell|play|turn|set|put|add|make|give|show|open|start|stop|pause|skip|remind|remember|block|unblock|switch|dim|find|cancel|create|read|search|look)\b(?:\W+[\w']+){2}/i;
 // Can what she started to say still turn into such an introduction? If not ("It's half past six"), nobody has to wait for the rest of it.
 function mayIntroduce(says) { return !/^\W*[a-z']{2,}\W/i.test(says) || /^\W*(?:h(?:i|ey|ello|m+)|kia|g'?day|good|morning|i|i'?m|how|what|nice|welcome|nova|this|yes|yeah|yep|sure|ok(?:ay)?|of|thanks?|well|oh|ah|so|alright|right|great|no|you|your|always|just|ready)\b/i.test(String(says).replace(/\u2019/g, "'")); }
 
@@ -194,7 +201,9 @@ async function handle(client, assistant, voice) {
     clearTimeout(firstTimer); if (noise && !mute) { mute = true; first = []; drop(); log('only a noise, and she had said it all: kept quiet'); }
     noise = false; opened = true; const f = first; first = []; if (!mute) f.forEach(speakUp);
   };
-  const speakFirst = (f) => { if (mute) return; if (opened) return speakUp(f); first.push(f); if (!firstTimer) firstTimer = setTimeout(open, noise ? FIRST_MS * 2 : FIRST_MS); };
+  // A real question was heard: then nothing has to be waited for, she can answer as soon as she does.
+  const plainly = () => !noise && !passed && ASKS.test(afterName(heard)) && !echoOf(heard, last);
+  const speakFirst = (f) => { if (mute) return; if (!opened && plainly()) open(); if (opened) return speakUp(f); first.push(f); if (!firstTimer) firstTimer = setTimeout(open, noise ? FIRST_MS * 2 : FIRST_MS); };
   // whole: all of this answer is with the tablet already. noise: she was stopped after that, and nobody is known to have said a word since. What she says to a noise is never heard.
   let whole = false, noise = false;
   let tooled = false, idles = 0, last = ''; // tooled: she did something this turn.
@@ -431,18 +440,19 @@ async function handle(client, assistant, voice) {
   }, START_MS()).unref();
 
   // plain: how much is left out for a model that won't have it. 0 nothing, 1 the thinking setting, 2 everything but the basics. Remembered.
-  function connect(model, plain) {
+  // flat: without a voice that goes along with how you sound, which not every model has. Remembered too.
+  function connect(model, plain, flat) {
     const manners = store.load().assistant.liveManners || {}, again = plain != null;
     if (!again) plain = manners[model] || 0;
-    const bare = plain > 1;
+    const bare = plain > 1, feel = !bare && !flat && !(store.load().assistant.liveFlat || {})[model];
     if (!tried.includes(model)) tried.push(model);
-    log('starting ' + model + (again ? ' again, ' + (bare ? 'basics only' : 'without the thinking setting') : ''));
+    log('starting ' + model + (again ? ' again, ' + (bare ? 'basics only' : plain ? 'without the thinking setting' : 'with an even voice') : ''));
     const sock = new WebSocket(url, { handshakeTimeout: 12000, perMessageDeflate: false });
     starting.set(sock, model);
     sock.on('open', () => {
       sock.send(JSON.stringify({ setup: Object.assign({
         model: 'models/' + model,
-        generationConfig: Object.assign({ responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceName() } } } }, plain ? {} : { thinkingConfig: G.thinking(model, true) }), // no pondering before she speaks: someone is standing there
+        generationConfig: Object.assign({ responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceName() } } } }, feel ? { enableAffectiveDialog: true } : {}, plain ? {} : { thinkingConfig: G.thinking(model, true) }), // no pondering before she speaks: someone is standing there
         systemInstruction: { parts: [{ text: system }] },
         tools: [{ functionDeclarations: decl }],
         inputAudioTranscription: {},
@@ -527,6 +537,7 @@ async function handle(client, assistant, voice) {
       console.warn('[nova] ' + model + ' would not start (' + msg + ')');
       log(model + ' would not start: ' + msg);
       if (!tryNext) return giveUp(msg);
+      if (feel && /1007|invalid|unsupported|not supported|unknown/i.test(msg) && !/API key/i.test(msg)) { const as = store.load().assistant; as.liveFlat = Object.assign({}, as.liveFlat, { [model]: true }); store.save(); return connect(model, plain, true); }
       // It didn't like how it was asked: again without the thinking setting, then with nothing but the basics.
       if (!bare && /1007|invalid|unsupported|not supported/i.test(msg) && !/API key/i.test(msg)) return connect(model, plain + 1);
       badUntil.set(model, Date.now() + (models.length || starting.size ? 3600e3 : 5 * 60000));

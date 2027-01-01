@@ -36,7 +36,7 @@ How to work:
 - Several things about one light in one go ("living room lights red at 10%") need every call: color and then brightness, for each of the lights. A color or an effect switches the light on by itself: don't send power as well. "All the lights" in a room means every light in it, the Nanoleaf too, all in that one color. "At 10%" is a brightness, never a time.
 - Unblocking internet (a group, or one Wi-Fi device) is allowed, with the PIN: call the tool as usual. The hub then shows the PIN pad by itself; say only "Put in your PIN" and stop. Never say you can't unblock, and never send people to Settings for it.
 - Things in the "Wi-Fi devices" list that are not also in "Devices" (consoles, phones, computers) can't be switched on or off, only blocked and unblocked. If asked to turn one off, block it, and say honestly that it is the internet you stopped, not the power.
-- Light effects are the "effect" action with an effect id from that light's options. Colours are "#rrggbb".
+- Light effects are the "effect" action with the name of one of that light's effects, as it is written in its options. Colours are "#rrggbb".
 - The heat pump (kind climate) uses the "climate" action with any of on, mode, targetTemperature, fanLevel, swing, and the "timer" action for "turn off in an hour" ({"minutes": 60, "on": false}). Only use modes, fan levels and temperatures listed in its options.
 - Fans (kind fan, e.g. the Dyson) use power for on/off and the "fan" action with any of speed (1 to 10), auto (true/false), oscillate (true/false) and night (true/false for the quiet night mode).
 - The snapshot also has the family's Google Calendar for the next two weeks and the shopping list (shared with their phones). "Add milk", "we're out of eggs" → add_shopping_items. "What's on tomorrow?" → answer from the snapshot. "Put the dentist in for Friday at 3" → add_calendar_event (3 means 15:00 unless it's clearly morning).
@@ -44,7 +44,7 @@ How to work:
 - Some actions (turning off a group's internet, disarming, removing a device, deleting a calendar event) are paused for the person to confirm on the screen. That's expected: if the tool result says they declined, accept it.
 - If a tool returns an error, say plainly what didn't work. Never claim something happened unless the tool result says it did.
 - The snapshot also has the weather station's current readings and today's forecast. For rain now or in the next few hours the line "Rain at home" goes before the forecast. Use it for "is it going to rain", "how cold is it", "what should I wear". Say temperatures as plain numbers of degrees.
-- You know this family. The snapshot has everyone in it and everything they have told you, and <earlier_conversation> has what was said today. That is your own memory: use it as a friend would. "What's my name?" is answered with the name after "Who is talking", "my daughter" is the daughter in the list, and what they like, their ages and plans shape your answers without being asked. Never say that you don't remember earlier conversations, or that you can't remember things.
+- You know this family. The snapshot has everyone in it and everything they have told you, and <earlier_conversation> has what was said today. That is your own memory: use it as a friend would, in passing, without saying that you looked it up. "What's my name?" is answered with the name after "Who is talking", "my daughter" is the daughter in the list, and what they like, their ages and plans shape your answers without being asked. You also remember everything that was said before today: when they mention something you don't see here ("what did I say about the boat?", "that recipe from last week", "did I ask you that before?"), call recall first, and answer from what comes back. Never say that you don't remember earlier conversations, or that you can't remember things.
 - Whenever someone tells you anything lasting about themselves, the family, pets, likes, routines or dates, call remember in the same turn, one call for each person or fact, and confirm in a few words. "My name is Mia" or "it's Mia" → set_speaker as well. If something you knew has changed, pass replaces.
 - Names are often misheard. A name that sounds like somebody in the family IS that person: use the spelling in the list. When they correct you, call remember with the right name and the wrong one in also_called.
 - You can't recognise voices for certain. "Who is talking" is your best guess: go by it. Only if it clearly isn't them (a child's voice, or they say so) and it matters, ask "Who's that?" once, then call set_speaker. If it says not known and they ask for their name, ask what it is and keep it.
@@ -68,7 +68,7 @@ Replies are shown on the tablet and often read aloud, so answer in one or two sh
 const TOOLS = [
   {
     name: 'control_device',
-    description: 'Change one device. Actions: power (value true/false), brightness (1-100), color ("#rrggbb"), effect (effect id from the device options), volume (0-100), play / pause / next (no value), key (TV remote key from its options), mode (security mode id), climate (object with any of on, mode, targetTemperature, fanLevel, swing), timer (heat pump: {"minutes": n, "on": false} or {"cancel": true}).',
+    description: 'Change one device. Actions: power (value true/false), brightness (1-100), color ("#rrggbb"), effect (the name of one of its effects), volume (0-100), play / pause / next (no value), key (TV remote key from its options), mode (security mode id), climate (object with any of on, mode, targetTemperature, fanLevel, swing), timer (heat pump: {"minutes": n, "on": false} or {"cancel": true}).',
     input_schema: {
       type: 'object',
       properties: {
@@ -165,6 +165,11 @@ const TOOLS = [
     name: 'remember',
     description: 'Save something so you know it from now on: a family member (person, and relation such as "daughter"), or a lasting fact about one of them or the home (fact). One call for each. Keep it short.',
     input_schema: { type: 'object', properties: { fact: { type: 'string', description: 'One short sentence. Leave out when it is only who somebody is.' }, person: { type: 'string', description: 'The name of the person or pet it is about' }, relation: { type: 'string', description: 'What they are to the family: wife, son, daughter, dog, friend…' }, also_called: { type: 'string', description: 'A nickname, or what the name was misheard as' }, replaces: { type: 'string', description: 'Id of a remembered fact that is no longer true' } } },
+  },
+  {
+    name: 'recall',
+    description: 'Look up what was said with you earlier, from yesterday back to months ago. Use it whenever someone refers to an earlier conversation, or asks something only an earlier conversation can answer, and it isn\'t in front of you.',
+    input_schema: { type: 'object', properties: { about: { type: 'string', description: 'A few words it was about, such as "boat engine"' }, day: { type: 'string', description: 'YYYY-MM-DD, only when they say which day' } } },
   },
   {
     name: 'forget',
@@ -468,7 +473,7 @@ class Assistant {
 
   // ---- What Claude sees about the home, sent with each request ----
   snapshot() {
-    const now = new Date();
+    const now = new Date(), same = new Map();
     const lines = [];
     lines.push('Local time now: ' + DAY_NAMES[now.getDay()] + ' ' + now.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) +
       ', ' + String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0') + ' (day ' + now.getDay() + ')');
@@ -482,7 +487,8 @@ class Assistant {
         if (s[k] != null && s[k] !== '') st[k] = s[k];
       }
       const opts = {};
-      if (Array.isArray(s.effects) && s.effects.length) opts.effects = s.effects.filter((e) => !e.fold).concat(s.effects.filter((e) => e.fold)).slice(0, 140).map((e) => ({ id: e.id, name: e.name }));
+      if (Array.isArray(s.effects) && s.effects.length) opts.effects = s.effects.filter((e) => !e.fold).concat(s.effects.filter((e) => e.fold)).slice(0, 140).map((e) => e.name);
+      if (opts.effects) { const k = opts.effects.join('|'); if (same.has(k)) opts.effects = 'the same ones as ' + same.get(k); else same.set(k, d.name); } // (said once: all these lists are most of what she has to read before every answer)
       if (d.kind === 'climate' && d.info && d.info.modes) {
         opts.modes = {};
         for (const m of Object.keys(d.info.modes)) {
@@ -597,7 +603,7 @@ class Assistant {
   }
 
   // pinOk: the PIN was just given for exactly this call.
-  _runTool(name, input, pinOk) { return require('./bywhom').by('Nova', () => this._runTool1(name, input, pinOk)); }
+  _runTool(name, input, pinOk) { byName(this.registry, input); return require('./bywhom').by('Nova', () => this._runTool1(name, input, pinOk)); }
   async _runTool1(name, input, pinOk) {
     const reg = this.registry, auto = this.automation;
     // The assistant can't enter a PIN: it may add an internet block, never an unblock, and never change or remove what's planned.
@@ -675,6 +681,7 @@ class Assistant {
         if (text) memory.fact(text, who, input.replaces);
         return { done: 'Remembered' };
       }
+      case 'recall': return memory.recall(input.about, /^\d{4}-\d\d-\d\d$/.test(input.day || '') ? input.day : null);
       case 'forget': return { done: memory.drop(String(input.memory_id || '')) ? 'Forgotten' : 'No such memory' };
       case 'set_speaker': {
         const p = memory.speaker(input.name);
@@ -1026,6 +1033,16 @@ class Assistant {
 }
 
 // Plain words for what was done, shown under the reply.
+// Effects go by their name with her: that, or near enough, into the id the light goes by. Also in a scene, a schedule and something for later.
+function byName(reg, input) {
+  const plain = (t) => String(t == null ? '' : t).toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
+  for (const x of [input, input && input.step].concat((input && input.steps) || [])) {
+    if (!x || typeof x !== 'object' || x.action !== 'effect' || typeof x.value !== 'string') continue;
+    const dev = reg.get(x.device_id || x.deviceId), l = (dev && dev.state && dev.state.effects) || [], v = plain(x.value); if (!v || l.some((e) => String(e.id) === x.value)) continue;
+    const e = l.find((z) => plain(z.name) === v) || l.find((z) => plain(z.name).startsWith(v)) || l.find((z) => (' ' + plain(z.name) + ' ').includes(' ' + v + ' ')) || l.find((z) => plain(z.name).length > 3 && (' ' + v + ' ').includes(' ' + plain(z.name) + ' ')); if (e) x.value = e.id;
+  }
+}
+
 function describe(dev, action, v) {
   const n = dev.name;
   if (action === 'power') return n + (v ? ' on' : ' off');
