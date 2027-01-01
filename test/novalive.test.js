@@ -39,7 +39,7 @@ test('live voice relays audio and runs tools', async () => {
     c.on('message', (d, bin) => { const type = bin ? 'audio' : JSON.parse(String(d)).type; if (type !== 'log') got.push(type); if (got.includes('turn')) resolve(); });
     setTimeout(() => reject(new Error('timeout ' + got)), 4000);
   });
-  assert.deepStrictEqual(got.slice(0, 3), ['ready', 'audio', 'turn']);
+  assert.deepStrictEqual(got.slice(0, 4), ['ready', 'looking', 'audio', 'turn']);
   assert.ok(/key=K/.test(seen[0]));
   assert.strictEqual(seen[1].model, 'models/gemini-test-live');
   assert.ok(seen[1].systemInstruction.parts[0].text.includes('SNAP'));
@@ -254,14 +254,14 @@ test('typed and spoken questions get past retired, fussy and overloaded Gemini m
 });
 
 // The wall's side of the conversation, run with pretend browser parts.
-function wall(peak) {
+function wall(peak, kept) {
   const vm = require('vm'), fs = require('fs'), path = require('path');
-  const h = { sent: [], asked: [], notes: [], text: '', t: 0, now: 1e6, tap: null, before: 0 };
+  const h = { sent: [], asked: [], notes: [], text: '', t: 0, now: 1e6, tap: null, before: 0, starts: [], stops: 0, gains: [], timers: [], kept: kept || {} };
   class WS { constructor() { this.readyState = 0; h.ws = this; } send(b) { h.sent.push(new Int16Array(b)); } close() { this.readyState = 3; } }
-  class AC { get currentTime() { return h.t; } resume() {} close() {} createBuffer(c, n, r) { return { duration: n / r, copyToChannel() {} }; } createGain() { return { gain: {}, connect() {} }; } createBufferSource() { return { connect() {}, start() {}, stop() {} }; } }
+  class AC { get currentTime() { return h.t; } resume() {} close() {} createBuffer(c, n, r) { return { duration: n / r, copyToChannel() {} }; } createGain() { const g = { gain: {}, connect() {} }; h.gains.push(g.gain); return g; } createBufferSource() { return { connect() {}, start(t) { h.starts.push(+(t - h.t).toFixed(2)); }, stop() { h.stops++; } }; } }
   const win = { WebSocket: WS, AudioContext: AC, HubVoice: { diag: () => ({ micPeak: peak, micMode: h.mode }), note: (t) => h.notes.push(t), called: (t) => /nova/i.test(t), _afterWake: (t) => { const m = /hey nova ?(.*)/.exec(t); return m ? m[1] : null; }, tapStart: (fn, before) => { h.tap = fn; h.before = before; fn(new Float32Array(2048).fill(0.3), 16000, true); }, tapStop() {} } };
   const D = { now: () => h.now };
-  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-live.js'), 'utf8'), { window: win, WebSocket: WS, HubVoice: win.HubVoice, location: { protocol: 'http:', host: 'x' }, Date: D, setInterval: (fn) => { h.tick = fn; return 1; }, clearInterval() {}, setTimeout() { return 1; }, clearTimeout() {}, Int16Array, Float32Array, Uint8Array, ArrayBuffer, Math, JSON, String,
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'nova-live.js'), 'utf8'), { window: win, WebSocket: WS, HubVoice: win.HubVoice, location: { protocol: 'http:', host: 'x' }, Date: D, setInterval: (fn) => { h.tick = fn; return 1; }, clearInterval() {}, setTimeout: (fn, ms) => h.timers.push({ fn, ms }), clearTimeout(i) { if (h.timers[i - 1]) h.timers[i - 1].fn = null; }, localStorage: { getItem: (k) => h.kept[k] || null, setItem: (k, v) => { h.kept[k] = v; } }, Int16Array, Float32Array, Uint8Array, ArrayBuffer, Math, JSON, String,
     fetch: (url, o) => { h.asked.push([url, o.body.byteLength]); return Promise.resolve({ json: () => Promise.resolve({ ok: true, text: h.text }) }); } });
   h.live = win.NovaLive;
   h.block = (level) => { h.now += 128; h.t += 0.128; h.tap(new Float32Array(2048).fill(level), 16000); };
@@ -355,8 +355,10 @@ test('Nova does not interrupt herself with her own echo, but you can', () => {
   const before = h.loud();
   for (let i = 0; i < 20; i++) h.block(0.012);
   assert.strictEqual(h.loud(), before, 'only silence goes up while she talks');
-  h.block(0.1); h.block(0.1); h.block(0.1);
-  assert.ok(h.loud() >= before + 3, 'talking over her gets through, from the first word');
+  h.block(0.1); h.block(0.1); for (let i = 0; i < 12; i++) h.block(0.012);
+  assert.strictEqual(h.loud(), before, 'a plate that is put down is not somebody talking');
+  for (let i = 0; i < 4; i++) h.block(0.1);
+  assert.ok(h.loud() >= before + 4, 'talking over her gets through, from the first word');
 });
 
 test('live voice: the PIN pad and a page to open are passed on to the screen', async () => {
@@ -594,7 +596,7 @@ test('woken by mistake: silently gone if nobody called her, and never cut off in
 });
 
 test('the last of her own voice, still in the room as the sound ends, is not taken for you; you are, at once', () => {
-  const start = () => { const h = wall(0.05); h.live.begin({}); h.ws.readyState = 1; h.ws.onopen(); h.ws.onmessage({ data: JSON.stringify({ type: 'ready', model: 'm' }) }); h.ws.onmessage({ data: new Int16Array(12000).buffer }); for (let i = 0; i < 6; i++) h.block(0.008); h.sent.length = 0; return h; };
+  const start = () => { const h = wall(0.05); h.live.begin({}); h.ws.readyState = 1; h.ws.onopen(); h.ws.onmessage({ data: JSON.stringify({ type: 'ready', model: 'm' }) }); h.ws.onmessage({ data: new Int16Array(14400).buffer }); for (let i = 0; i < 6; i++) h.block(0.008); h.sent.length = 0; return h; };
   const a = start(); a.block(0.008); a.block(0.008); assert.strictEqual(a.live.playing(), false); assert.strictEqual(a.loud(), 0, 'her echo'); for (let i = 0; i < 6; i++) a.block(0.008); assert.ok(a.loud() > 0, 'half a second later everything counts again');
   const b = start(); b.block(0.2); b.block(0.2); assert.ok(b.loud() >= 2, 'a person answering straight away: nothing of it is lost');
   const c = start(); c.ws.onmessage({ data: JSON.stringify({ type: 'done', text: 'Planned' }) }); c.ws.onmessage({ data: new Int16Array(24000).buffer }); for (let i = 0; i < 3; i++) c.block(0.2); assert.strictEqual(c.loud(), 0, 'a bang while she says it is done doesn\'t cut that off'); for (let i = 0; i < 4; i++) c.block(0.2); assert.ok(c.loud() > 0, 'somebody who goes on talking does');
@@ -671,4 +673,45 @@ test('something done and told: she stops listening at once; a question keeps her
   const twice = (ms) => () => { say({ inputTranscription: { text: 'and then he went home' } }); cut(ms); setTimeout(cut, ms + 100, ms); };
   r = await talk([twice(100)], 0, 1000); assert.ok(!r.got.includes('end'), 'a pause for breath in a long question');
   r = await talk([twice(1050)], 0, 2800); assert.ok(r.got.includes('end'), 'twice in a row is not a conversation');
+});
+
+test('her voice: a slow connection makes one hole, not one after the other, and the next time more is kept in hand', () => {
+  const start = (kept) => { const h = wall(0.05, kept ? { hubNovaLead: kept } : null); h.live.begin({}); h.ws.readyState = 1; h.ws.onopen(); h.say = (m) => h.ws.onmessage({ data: m.byteLength ? m : JSON.stringify(m) }); h.say({ type: 'ready', model: 'm' }); h.t = 1; return h; }, tenth = () => new Int16Array(2400).buffer;
+  const h = start(); h.say(tenth()); assert.deepStrictEqual(h.starts, [0.15], 'a quarter of a second in hand, this piece counted');
+  h.t = 1.1; h.say(tenth()); assert.strictEqual(h.starts[1], 0.15, 'right behind it');
+  h.t = 1.9; h.say(tenth()); assert.strictEqual(h.starts[2], 0.4, 'dry: now half a second is kept in hand'); assert.ok(h.notes.some((t) => /hole of 0.[56]s/.test(t)), h.notes.join()); assert.strictEqual(h.kept.hubNovaLead, '0.50');
+  h.say({ type: 'looking' }); h.t = 5; h.say(tenth()); assert.strictEqual(h.kept.hubNovaLead, '0.50', 'she was looking something up: not a hole');
+  const k = start('0.50'); k.say(tenth()); assert.strictEqual(k.starts[0], 0.4, 'remembered'); k.say({ type: 'turn' }); assert.strictEqual(k.kept.hubNovaLead, '0.47', 'and a little less after an answer without one');
+  const l = start(); l.say(new Int16Array(24000).buffer); assert.strictEqual(l.starts[0], 0.06, 'a whole second at once: nothing to wait for');
+});
+
+test('a noise while she talks: softer, and on she goes; words or a voice that goes on stop her', () => {
+  const start = () => { const h = wall(0.05); h.live.begin({}); h.ws.readyState = 1; h.ws.onopen(); h.say = (m) => h.ws.onmessage({ data: m.byteLength ? m : JSON.stringify(m) }); h.say({ type: 'ready', model: 'm' }); h.say(new Int16Array(24000 * 6).buffer); h.say({ type: 'turn' }); return h; };
+  const vol = (h) => h.gains[h.gains.length - 1].value;
+  let h = start(); h.say({ type: 'interrupted', whole: true }); assert.ok(h.live.playing()); assert.strictEqual(vol(h), 0.3); h.say({ type: 'heard', text: 'sunny', own: true }); assert.ok(h.live.playing(), 'her own words'); h.timers.filter((t) => t.ms === 900 && t.fn).forEach((t) => t.fn()); assert.strictEqual(vol(h), 1); assert.strictEqual(h.stops, 0);
+  h = start(); h.say({ type: 'interrupted', whole: true }); h.say({ type: 'heard', text: 'stop' }); assert.ok(!h.live.playing(), 'words'); assert.strictEqual(h.stops, 1);
+  h = start(); h.say({ type: 'interrupted', whole: true }); for (let i = 0; i < 7; i++) h.block(0.3); assert.ok(!h.live.playing(), 'a voice that goes on');
+  h = start(); h.say({ type: 'interrupted' }); assert.ok(!h.live.playing(), 'there was more to come, and it won\'t: nothing to finish');
+});
+
+test('rain on the roof, as loud as it was before she spoke, does not cut her off', () => {
+  const h = wall(0.05); h.live.begin({}); h.ws.readyState = 1; h.ws.onopen(); h.ws.onmessage({ data: JSON.stringify({ type: 'ready', model: 'm' }) });
+  for (let i = 0; i < 20; i++) h.block(0.06 + 0.02 * (i % 3)); h.ws.onmessage({ data: new Int16Array(24000 * 8).buffer }); h.sent.length = 0;
+  for (let i = 0; i < 40; i++) h.block(0.06 + 0.02 * (i % 3)); assert.strictEqual(h.loud(), 0); for (let i = 0; i < 5; i++) h.block(0.5); assert.ok(h.loud() >= 4, 'you still can');
+});
+
+test('stopped by a noise after she said it all: what she says to the noise is not heard; to words it is', async () => {
+  const store = require('../core/store'); store.load().assistant = { geminiKey: 'K', liveModel: 'gemini-test-live' };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms)), run = async (words) => {
+    const g = new WebSocket.Server({ port: 0 }); let sock = null, started = false; const say = (o) => sock.send(JSON.stringify({ serverContent: o })), sound = (n) => ({ modelTurn: { parts: [{ inlineData: { data: Buffer.alloc(n).toString('base64'), mimeType: 'audio/pcm;rate=24000' } }] } });
+    g.on('connection', (s) => { sock = s; s.on('message', async (d) => { const m = JSON.parse(String(d)); if (m.setup) return s.send(JSON.stringify({ setupComplete: {} })); if (!m.realtimeInput || started) return; started = true;
+      say({ inputTranscription: { text: 'Hey Nova, what is the weather' } }); await wait(1600); say(Object.assign({ outputTranscription: { text: 'It is 24 degrees outside and it should stay dry this afternoon.' } }, sound(8))); say({ generationComplete: true });
+      await wait(100); say({ interrupted: true }); say({ turnComplete: true }); await wait(50); if (words) say({ inputTranscription: { text: 'and tomorrow?' } });
+      say(Object.assign({ outputTranscription: { text: 'Tomorrow will be cloudy with a high of 23 degrees.' } }, sound(16))); say({ generationComplete: true }); say({ turnComplete: true }); }); });
+    process.env.HUB_GEMINI_WS = 'ws://127.0.0.1:' + g.address().port;
+    const srv = http.createServer(); require('../core/novalive').attach(srv, { _tools: () => [], snapshot: () => 'SNAP' }, null); await new Promise((r) => srv.listen(0, r));
+    const c = new WebSocket('ws://127.0.0.1:' + srv.address().port + '/api/nova/live'), got = []; c.on('open', () => c.send(Buffer.alloc(640))); c.on('message', (d, bin) => got.push(bin ? d.length : JSON.parse(String(d)))); await wait(2100); c.close(); g.close(); srv.close(); return got;
+  };
+  const [a, b] = [await run(false), await run(true)];
+  assert.ok(a.some((m) => m.type === 'interrupted' && m.whole), 'she may go on'); assert.ok(a.includes(8) && !a.includes(16), 'kept quiet'); assert.ok(b.includes(8) && b.includes(16), 'answered');
 });

@@ -4674,6 +4674,39 @@
     var park = function () { if (stopped || parked) return; parked = true; clearInterval(timer); queue = []; sb = null; video.removeAttribute('src'); video.load(); };
     return { video: video, stop: stop, park: park, stats: function () { var n = Date.now(); return { freezes: froze.length, lately: froze.filter(function (x) { return !x.turning && n - x.t < 60000; }).length, gap: gap(), skipped: skipped, fps: rate[0], shown: rate[1], screen: rate[2], behind: Math.max(0, end() - video.currentTime + (last ? (n - last) / 1000 : 0)) + held, away: last ? (n - last) / 1000 : 0, w: video.videoWidth, h: video.videoHeight }; } };
   }
+  // The same pictures shown the moment they come, by the hub's own player (camworker.js): a quarter of a second behind instead of most of one, and it catches up without a jump.
+  // Only where the browser lets a page do that: the hub's own tablet, in the Home app or in Chrome. Everywhere else, and for a camera it doesn't work with, playDirect.
+  var fastWorker = null, fastOnes = {}, fastN = 0, notFast = {};
+  function canFast(id) { return !notFast[id] && !notFast.all && window.isSecureContext && window.Worker && window.VideoDecoder && window.EncodedVideoChunk && window.MediaStreamTrackGenerator && HTMLVideoElement.prototype.requestVideoFrameCallback; }
+  function playFast(box, id, q, onState) {
+    if (!fastWorker) {
+      fastWorker = new Worker('camworker.js?v=' + (state.build || ''));
+      fastWorker.onmessage = function (ev) { var f = fastOnes[ev.data.k]; if (f) f(ev.data); };
+      fastWorker.onerror = function () { notFast.all = true; Object.keys(fastOnes).forEach(function (k) { fastOnes[k]({ on: 'fail', msg: 'the camera helper stopped', never: true }); }); };
+    }
+    var video = document.createElement('video'), gen = new window.MediaStreamTrackGenerator({ kind: 'video' }), k = ++fastN, stopped = false, parked = false, isLive = false, quiet = false, st = { at: Date.now() }, sent = 0, began = Date.now(), d = state.devices[id] || {};
+    video.poster = NO_POSTER; video.muted = true; video.autoplay = true; video.playsInline = true; video.setAttribute('muted', ''); video.setAttribute('playsinline', ''); video.srcObject = new MediaStream([gen]); box.appendChild(video);
+    var fail1 = function (msg, never) { if (stopped) return; if (never) { notFast[id] = true; console.log('[camera] ' + id + ' not the quick way: ' + msg); } if (isLive && !parked) onState('last'); stop(); onState('error', never ? 'Reconnecting…' : msg); };
+    // A picture of one plain colour all over is no camera's: then it isn't really showing.
+    var real = function () { try { var c = document.createElement('canvas'), x = c.getContext('2d'), a, i; c.width = 16; c.height = 9; x.drawImage(video, 0, 0, 16, 9); a = x.getImageData(0, 0, 16, 9).data; for (i = 4; i < a.length; i++) if (Math.abs(a[i] - a[i % 4]) > 1) return true; return false; } catch (e) { return true; } };
+    var blank = 0, seen = function () { if (stopped || parked) return; if (!isLive) { if (!video.videoWidth || !real()) { if (++blank > 40) return fail1('nothing to see', true); return video.requestVideoFrameCallback(seen); } isLive = true; onState('live'); } };
+    video.requestVideoFrameCallback(seen);
+    fastOnes[k] = function (m) {
+      if (stopped || parked) return;
+      if (m.on === 'first') sent = Date.now();
+      else if (m.on === 'fail') fail1(m.msg, m.never);
+      else {
+        m.at = Date.now(); st = m; if (video.paused) { var p = video.play(); if (p && p.catch) p.catch(function () {}); }
+        if (!isLive) { if (sent && m.at - sent > 4000 && !document.hidden) fail1('its pictures don\'t show', true); return; }
+        if (m.away > 14) return fail1('Reconnecting…');
+        if (m.away > 4 && !quiet) { quiet = true; onState('hold'); } else if (m.away < 1 && quiet) { quiet = false; onState('live'); }
+      }
+    };
+    fastWorker.postMessage({ do: 'open', k: k, url: (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/live/' + encodeURIComponent(id) + '/' + q + '/direct?late', cloud: isBattery(d) || !!(d.info && d.info.cloud), out: gen.writable }, [gen.writable]);
+    var stop = function () { if (stopped) return; stopped = true; fastWorker.postMessage({ do: 'close', k: k }); delete fastOnes[k]; video.srcObject = null; if (video.parentNode) video.parentNode.removeChild(video); };
+    var park = function () { if (stopped || parked) return; parked = true; fastWorker.postMessage({ do: 'rest', k: k }); video.srcObject = null; };
+    return { video: video, stop: stop, park: park, stats: function () { var more = (Date.now() - st.at) / 1000; return { quick: true, freezes: st.froze || 0, lately: st.lately || 0, gap: st.gap || 0, skipped: 0, fps: st.fps || 0, shown: st.shown || 0, behind: (st.behind || 0) + (st.away > 0.6 ? more : 0), away: (st.away || 0) + more, w: video.videoWidth, h: video.videoHeight }; } };
+  }
   // "I need them to be as live as possible" (27 December 2026): everywhere a camera is shown, its video straight through. The way with pieces (play), which is seconds behind,
   // only steps in when that doesn't come, and until it does.
   function playNow(box, id, onState, again, every) {
@@ -4686,7 +4719,7 @@
     function shape(v) { camShape(id, v.videoWidth / v.videoHeight, true); }
     // One try. won(player) once it plays; lost() when it doesn't, or stops doing so.
     function one(q, won, lost) {
-      var p = playDirect(box, id, q, function (s, msg) {
+      var p = (canFast(id) ? playFast : playDirect)(box, id, q, function (s, msg) {
         if (!on || p.gone) return;
         if (s === 'live' && !p.on) { p.on = true; p.video.style.opacity = '1'; shape(p.video); return won(p); }
         if (s === 'last') { if (p === top) soft.keep(p.video); return; }
@@ -4748,7 +4781,7 @@
       if (one && s.away > 2.5) note.textContent = 'Standing still: nothing from the camera for ' + Math.round(s.away) + ' s';
       else if (one && !up1 && said1) why();
       else if (s.w && p.video.readyState > 1) note.textContent = (one && s.behind > 4 ? '' : 'Live · ') + s.w + '×' + s.h + ' · ' + s.behind.toFixed(1) + ' s behind' +
-        (camMore ? ' · longest wait ' + s.gap.toFixed(1) + ' s · froze ' + s.freezes + '×' + (s.fps ? ' · ' + s.fps + ' pictures a second' : '') + ((state.devices[id] || {}).state && state.devices[id].state.signal != null ? ' · camera Wi-Fi ' + state.devices[id].state.signal + ' of 4' : '') : '');
+        (camMore ? (s.quick ? ' · quick' : ' · plain') + ' · longest wait ' + s.gap.toFixed(1) + ' s · froze ' + s.freezes + '×' + (s.fps ? ' · ' + s.fps + ' pictures a second' : '') + ((state.devices[id] || {}).state && state.devices[id].state.signal != null ? ' · camera Wi-Fi ' + state.devices[id].state.signal + ' of 4' : '') : '');
     }, 1000);
     full = { stop: function () { on = false; clearInterval(timer); p.stop(); } };
   }
@@ -4757,7 +4790,7 @@
     var pad = $('camTurn'), can = has(d, 'turn'); pad.className = can ? 'cam-turn' : 'cam-turn hidden';
     $('camTurnNote').textContent = !can && d.adapter === 'camera' && d.info && d.info.turnNote || '';
     if (!can) return;
-    var held = null, going = false, wait = 0, look = function (x, y, step) { turnAt = Date.now(); return api('POST', '/api/cameras/look', { id: d.id, x: x, y: y, step: !!step }); };
+    var held = null, going = false, wait = 0, look = function (x, y, step) { turnAt = Date.now(); if (fastWorker) fastWorker.postMessage({ do: 'turn', until: turnAt + 3000 }); return api('POST', '/api/cameras/look', { id: d.id, x: x, y: y, step: !!step }); };
     pad.onpointerdown = function (e) {
       var b = e.target.closest('[data-turn]'); if (!b) return; e.preventDefault();
       try { pad.setPointerCapture(e.pointerId); } catch (er) { /* fine without */ }

@@ -57,7 +57,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'night.js', 'camzoom.js', 'knows.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'photoshape.js', 'selfie.js', 'face/worker.js', 'face/net.bin', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'fxlists.js', 'maker.js', 'globe.js', 'rainmap.js', 'scene.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin', 'hands.js', 'minimise.js', 'hand/worker.js', 'hand/turn.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camworker.js', 'night.js', 'camzoom.js', 'knows.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'photoshape.js', 'selfie.js', 'face/worker.js', 'face/net.bin', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'fxlists.js', 'maker.js', 'globe.js', 'rainmap.js', 'scene.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin', 'hands.js', 'minimise.js', 'hand/worker.js', 'hand/turn.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -336,7 +336,7 @@ const rainbow = rainWatch.rainbow = new (require('./core/rainbow').Rainbow)(() =
 rainWatch.on('coming', (c) => broadcast('rainComing', c));
 rainWatch.on('card', (c) => broadcast('rainCard', c));
 rainWatch.on('next', (n) => broadcast('rainNext', n)); // a few words for the weather tile
-assistant.rain = () => rainWatch.next().text;
+assistant.rain = voice.rain = () => rainWatch.next().text;
 photos.on('change', (p) => broadcast('photos', p));
 google.on('change', (g) => broadcast('google', g));
 google.on('mail-new', (m) => broadcast('mail', m));

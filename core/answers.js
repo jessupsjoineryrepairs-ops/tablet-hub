@@ -61,10 +61,20 @@ function answer(text, o) {
     if (/^(when|what)/.test(s)) return k === 0 ? name + ' is today!' : name + ' is on a ' + DAYN[d.getDay()] + ', ' + (k === 1 ? 'tomorrow' : 'in ' + k + ' days') + '.';
     return k === 0 ? 'It\'s today!' : k === 1 ? 'Just one more sleep!' : k + ' days.';
   }
-  return weather(s, o.weather, now);
+  return weather(s, o.weather, now, o.rain);
 }
 
-function weather(s, w, now) {
+// What the radar and the gauge say about the next hours ("Rain in 25 min", core/radar.js), as an answer to "will it rain?". It knows better than the forecast's percentages.
+function soon(t) {
+  let m; t = String(t || '');
+  if (/^stopping soon/i.test(t)) return 'It\'s raining, but it should stop soon.';
+  if ((m = /^(.+) now$/.exec(t))) return 'Yes, ' + (/^(raining|spitting)$/i.test(m[1]) ? 'it\'s ' : 'there\'s ') + m[1].toLowerCase() + ' now.';
+  if ((m = /^(.+?) (?:in (\d+) min|any minute|in an hour)$/.exec(t))) return 'Yes, ' + (/^spitting$/i.test(m[1]) ? 'a bit of spitting' : m[1].toLowerCase()) + (m[2] ? ' in about ' + m[2] + ' minutes' : /minute$/.test(t) ? ' any minute now' : ' in about an hour') + '.';
+  if ((m = /^Rain in (an hour|\d+ hours?)\?$/.exec(t))) return 'Maybe, in about ' + m[1] + '.';
+  return /^(might|showers about|drizzle on)/i.test(t) ? 'It might, quite soon.' : /^dry for/i.test(t) ? 'Not for the next three hours.' : '';
+}
+
+function weather(s, w, now, rain) {
   if (!/\b(weather|forecast|rain|raining|rainy|umbrella|raincoat|jacket|coat|windy|wind|humid|humidity|sunny|(how|hot|cold|warm)\b.*\b(today|tomorrow|outside|will it)|will it get|temperature (tomorrow|today))\b/.test(s)) return null;
   if (/\b(set|turn|make|switch|remind|add|play|put|open|show|in (?!the (morning|afternoon|evening))[a-z]{4,})\b/.test(s)) return null; // somewhere else, or not a question
   const d = w && w.data;
@@ -82,9 +92,12 @@ function weather(s, w, now) {
   const chance = f.rainChance;
   if (/humid/.test(s)) return d.humidity != null ? 'The humidity is ' + r(d.humidity) + ' percent.' : null;
   if (/wind/.test(s)) return d.wind == null ? null : (d.wind < 6 ? 'It\'s calm' : d.wind < 25 ? 'A bit of a breeze' : 'Yes, it\'s windy') + ': ' + r(d.wind) + ' kilometres an hour' + (d.gust > d.wind + 5 ? ', gusting ' + r(d.gust) : '') + '.';
+  const near = soon(rain), later = /^Not/.test(near) && chance >= 30 ? ' Later on there\'s a ' + chance + ' percent chance.' : '';
+  if (/rain|umbrella|coat/.test(s) && near && !/\b(later|tonight|this (afternoon|evening))\b/.test(s)) return near + later;
   if (/rain|umbrella|coat/.test(s)) return d.rainRate ? 'Yes, it\'s raining now.' : chance == null ? 'It isn\'t raining now.' : chance >= 60 ? 'Yes, probably: a ' + chance + ' percent chance of rain.' : chance >= 30 ? 'Maybe: a ' + chance + ' percent chance of rain.' : 'Probably not, only a ' + chance + ' percent chance.';
   if (/jacket/.test(s)) return (d.temp < 15 ? 'Yes, take one' : d.temp < 19 ? 'A light one, maybe' : 'No, you\'ll be fine') + ': it\'s ' + r(d.temp) + ' degrees' + (chance >= 50 ? ', and it might rain' : '') + '.';
-  return 'It\'s ' + r(d.temp) + ' degrees outside' + (d.feelsLike != null && Math.abs(d.feelsLike - d.temp) >= 2 ? ', feels like ' + r(d.feelsLike) : '') + (d.rainRate ? ' and raining' : '') + '.' +
-    (f.high != null ? ' A high of ' + r(f.high) + (f.text && !f.night ? ', ' + f.text.toLowerCase() : '') + (chance != null ? ', ' + chance + ' percent chance of rain' : '') + '.' : '');
+  const here = /^(Yes, (it's|there's)|It's raining)/.test(near), wet = here ? (/spitting/.test(near) ? ' and spitting' : ' and raining') : d.rainRate ? ' and raining' : '', next = here ? '' : near.replace(/^(Yes|Maybe), (.)/, (a, w, c) => (w === 'Yes' ? c.toUpperCase() : 'Maybe rain ' + c)).replace('It might,', 'It might rain,');
+  return 'It\'s ' + r(d.temp) + ' degrees outside' + (d.feelsLike != null && Math.abs(d.feelsLike - d.temp) >= 2 ? ', feels like ' + r(d.feelsLike) : '') + wet + '.' +
+    (f.high != null ? ' A high of ' + r(f.high) + (f.text && !f.night ? ', ' + f.text.toLowerCase() : '') + (chance != null && (!near || /^Not/.test(near)) ? ', ' + chance + ' percent chance of rain' : '') + '.' : '') + (next && !/^Not/.test(next) ? ' ' + next : '');
 }
 module.exports = { answer };

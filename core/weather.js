@@ -55,29 +55,53 @@ function pictureOf(hours, part) {
   const cloud = hours.reduce((t, h) => t + (h.cloud || 0), 0) / hours.length;
   return cloud < 30 ? 'clear' : cloud < 75 ? 'partly' : 'cloud';
 }
-// Open-Meteo's hours ('2026-12-28T13:00', the place's own time) -> pictures by date (7am to 7pm), and for the night ahead.
+// "Does she read like the most accurate weather?" (1 January 2027). Left to choose, Open-Meteo gives one forecast only here, and that one said 82% rain for an afternoon that the other four
+// kept dry. So it is asked for five, each from another weather service, and they are put together: a picture is what most of them see, a chance the average of theirs. The European
+// one is the best there is, so it counts twice.
+const MODELS = { ecmwf_ifs: 2, ukmo_global_deterministic_10km: 1, icon_global: 1, gfs_global: 1, gem_global: 1 };
+// Hour by hour: { t, temp, chance, cloud, gust, each: [what every one of them says, or null] }. An answer with one forecast in it does as well.
+function together(h) {
+  const names = Object.keys(MODELS).filter((m) => h['precipitation_' + m]), list = names.length ? names.map((m) => ({ w: MODELS[m], of: (k) => h[k + '_' + m] })) : [{ w: 1, of: (k) => h[k] }];
+  return h.time.map((t, i) => {
+    const get = (m, k) => { const v = (m.of(k) || [])[i]; return typeof v === 'number' ? v : null; };
+    const mean = (k) => { let n = 0, d = 0; for (const m of list) { const v = get(m, k); if (v !== null) { n += v * m.w; d += m.w; } } return d ? n / d : null; };
+    return { t, temp: mean('temperature_2m'), chance: Math.round(mean('precipitation_probability') || 0), cloud: mean('cloud_cover'), gust: mean('wind_gusts_10m'),
+      each: list.map((m) => get(m, 'precipitation') === null ? null : { w: m.w, code: get(m, 'weather_code'), cloud: get(m, 'cloud_cover'), mm: get(m, 'precipitation') }) };
+  });
+}
+const WET = { rain: 1, storm: 1, snow: 1 };
+// The picture of some of those hours: wet or dry first, then which. wet: how many percent of them have rain in it. part: see pictureOf.
+function seen(hours, part) {
+  const votes = {}; let wet = 0, all = 0;
+  for (let k = 0; hours.length && k < hours[0].each.length; k++) {
+    const own = hours.map((x) => x.each[k]).filter(Boolean), pic = pictureOf(own, part); if (!pic) continue;
+    votes[pic] = (votes[pic] || 0) + own[0].w; all += own[0].w; if (WET[pic]) wet += own[0].w;
+  }
+  const is = all && wet * 2 >= all; return { icon: Object.keys(votes).filter((k) => !!WET[k] === !!is).sort((x, y) => votes[y] - votes[x])[0] || null, wet: all ? wet / all * 100 : 0 };
+}
+// Open-Meteo's hours ('2026-12-28T13:00', the place's own time) -> pictures by date (7am to 7pm), for what is left of today, and for the night ahead.
 function pictures(h, now) {
-  const at = (i) => ({ code: h.weather_code[i], cloud: h.cloud_cover[i], mm: h.precipitation[i], chance: (h.precipitation_probability || [])[i] });
-  const all = h.time.map((t, i) => Object.assign({ t }, at(i)));
-  const one = (list) => list.length ? { icon: pictureOf(list), rainChance: list.reduce((m, x) => Math.max(m, x.chance || 0), 0) } : null;
+  const all = together(h), hr = (x) => Number(x.t.slice(11, 13)), on = (d, from, to) => all.filter((x) => x.t.slice(0, 10) === d && hr(x) >= from && hr(x) < to);
+  // (the chance of the likeliest hour, or how many of them see rain in it: that it rains at some time in a day is likelier than in any one hour of it)
+  const one = (list) => { if (!list.length) return null; const s = seen(list); return { icon: s.icon, rainChance: Math.round(Math.max(s.wet, ...list.map((x) => x.chance)) / 5) * 5 }; };
   const days = {};
-  for (const x of all) { const d = x.t.slice(0, 10), hr = Number(x.t.slice(11, 13)); if (hr >= 7 && hr < 19) (days[d] = days[d] || []).push(x); }
-  for (const d of Object.keys(days)) days[d] = one(days[d]);
-  // Morning (6 to 12), afternoon (12 to 6) and evening (6 to midnight), for the station page.
-  const part = (d, from) => pictureOf(all.filter((x) => x.t.slice(0, 10) === d && Number(x.t.slice(11, 13)) >= from && Number(x.t.slice(11, 13)) < from + 6), true);
-  for (const d of Object.keys(days)) days[d].parts = [part(d, 6), part(d, 12), part(d, 18)];
+  for (const d of new Set(all.map((x) => x.t.slice(0, 10)))) {
+    const day = one(on(d, 7, 19)); if (!day) continue;
+    days[d] = Object.assign(day, { parts: [6, 12, 18].map((from) => seen(on(d, from, from + 6), true).icon) }); // morning (6 to 12), afternoon (12 to 6) and evening (6 to midnight), for the station page
+  }
   const night = now ? one(all.filter((x) => x.t >= now.slice(0, 13)).slice(0, 13)) : null;
-  return { days, night };
+  const left = now ? one(on(now.slice(0, 10), Number(now.slice(11, 13)) + 1, 21)) : null; // this morning's rain is no longer a chance of rain (an hour's rain is that of the hour before it)
+  return { days, night, left, hours: now ? all.filter((x) => x.t > now.slice(0, 13) + ':00').slice(0, 27).map((x) => ({ t: x.t, temp: x.temp, chance: x.chance, gust: x.gust })) : [] };
 }
 // The station's forecast with Open-Meteo's pictures on it: the temperatures stay the station's. sky.today / sky.evening: the place's date, and is it the evening.
 function withPictures(f, sky) {
   if (!f || !sky) return f;
-  const day = sky.days[sky.today], now = sky.evening ? sky.night : day;
+  const now = sky.evening ? sky.night : sky.left || sky.night || sky.days[sky.today];
   const byName = {};
   for (const d of Object.keys(sky.days).sort()) { if (d < sky.today) continue; const n = DOW[new Date(d + 'T12:00:00Z').getUTCDay()]; if (!byName[n]) byName[n] = sky.days[d]; }
   const out = Object.assign({}, f, { picturesFrom: 'Open-Meteo' });
   if (now) Object.assign(out, { icon: now.icon, text: WMO_TEXT[now.icon], rainChance: now.rainChance, night: sky.evening });
-  out.days = (f.days || []).map((d) => byName[d.name] ? Object.assign({}, d, { icon: byName[d.name].icon, parts: byName[d.name].parts }) : d);
+  out.days = (f.days || []).map((d) => byName[d.name] ? Object.assign({}, d, { icon: byName[d.name].icon, parts: byName[d.name].parts, rainChance: byName[d.name].rainChance }) : d);
   return out;
 }
 
@@ -196,16 +220,17 @@ class Weather extends EventEmitter {
   // The pictures for the forecast, every half hour. Without an answer, the last ones are kept for a few hours, then the station's own are shown.
   async pictures(lat, lon, s) {
     if (!BACKUP || lat == null) return null;
-    const key = Number(lat).toFixed(2) + ',' + Number(lon).toFixed(2);
+    const key = Number(lat).toFixed(2) + ',' + Number(lon).toFixed(2) + s.units;
     if (this.sky && this.sky.key !== key) { this.sky = null; this.skyAt = 0; }
     if (Date.now() - (this.skyAt || 0) >= 30 * 60000) {
       this.skyAt = Date.now();
       try {
-        const r = await net.request('GET', BACKUP + '/v1/forecast?latitude=' + Number(lat).toFixed(2) + '&longitude=' + Number(lon).toFixed(2) +
-          '&current=is_day&hourly=weather_code,cloud_cover,precipitation,precipitation_probability&forecast_days=6&timezone=auto', { timeout: 15000 });
+        const ask = (more) => net.request('GET', BACKUP + '/v1/forecast?latitude=' + Number(lat).toFixed(2) + '&longitude=' + Number(lon).toFixed(2) +
+          '&current=is_day&hourly=weather_code,cloud_cover,precipitation,precipitation_probability,temperature_2m,wind_gusts_10m&forecast_days=6&timezone=auto' + (s.units === 'e' ? '&temperature_unit=fahrenheit' : '') + (s.units === 'm' ? '' : '&wind_speed_unit=mph') + more, { timeout: 15000 });
+        let r = await ask('&models=' + Object.keys(MODELS).join(',')); if (r.status !== 200) r = await ask(''); // (one of them goes by another name now: its own choice will do)
         if (r.status !== 200) throw new Error('it said ' + r.status);
         const j = JSON.parse(r.body), c = j.current;
-        this.sky = Object.assign({ key, at: Date.now(), today: c.time.slice(0, 10), evening: !c.is_day && Number(c.time.slice(11, 13)) >= 12 }, pictures(j.hourly, c.time));
+        this.sky = Object.assign({ key, at: Date.now(), from: c.time, today: c.time.slice(0, 10), evening: !c.is_day && Number(c.time.slice(11, 13)) >= 12 }, pictures(j.hourly, c.time));
       } catch (e) { console.warn('[weather] no forecast pictures just now: ' + e.message); }
     }
     return this.sky && Date.now() - this.sky.at < 6 * 3600000 ? this.sky : null;
@@ -381,6 +406,13 @@ class Weather extends EventEmitter {
   }
 
   view() { return { key: this.keyState(), data: this.data && Object.assign({}, this.data, { gustTop: this.topGust() }), error: this.error, configured: !!(settings().stationId && settings().apiKey) }; }
+
+  // For Nova: the next 24 hours as they are forecast, and how old the station's readings are when they are old.
+  ahead(now) {
+    now = now || Date.now(); const d = this.data, old = d && d.at ? Math.round((now - Date.parse(d.at)) / 60000) : 0, sky = this.sky && now - this.sky.at < 3 * 3600000 ? this.sky : null, r = (v) => (v == null ? undefined : Math.round(v));
+    const here = sky ? new Date(Date.parse(sky.from + 'Z') + now - sky.at).toISOString() : '', hours = sky ? sky.hours.filter((x) => x.t > here.slice(0, 13) + ':00').slice(0, 24).map((x) => { const h = Number(x.t.slice(11, 13)); return { at: (x.t.slice(0, 10) === here.slice(0, 10) ? '' : 'tomorrow ') + (h % 12 || 12) + (h < 12 ? ' am' : ' pm'), temp: r(x.temp), rain_percent: x.chance, gusts: r(x.gust) }; }) : [];
+    return { old: old > 20 && !(d && d.backup) ? old : 0, backup: !!(d && d.backup), hours };
+  }
 
   async refresh() {
     const s = settings();

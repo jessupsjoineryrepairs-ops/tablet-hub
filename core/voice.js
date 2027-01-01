@@ -476,7 +476,7 @@ class Voice extends EventEmitter {
       const t2 = text.replace(/^((?:please |now |and |can you |actually )*(?:turn|switch|make|set|dim|brighten|put)) (it|them|that|those)\b(?! (warmer|cooler|hotter|colder|cosy|cozy|back\b(?! (on|off))|(a bit )?(brighter|darker) in))/i, '$1 ' + last.label).replace(/ back (on|off)$/i, ' $1');
       if (t2 !== text && !/unknown/.test(intents.parse(t2, this.context()).intent)) text = t2;
     }
-    const known = answer(text, { weather: this.weather && this.weather.view(), now: new Date() });
+    const known = answer(text, { weather: this.weather && this.weather.view(), rain: this.rain ? this.rain() : '', now: new Date() });
     if (known) return this._said({ ok: true, reply: known }, text, 'answer', source);
     const mediaOut = await this._media(text, source);
     if (mediaOut) return mediaOut;
@@ -654,7 +654,7 @@ class Voice extends EventEmitter {
   // "Good morning": the weather, what's on today, today's reminders, and what's waiting.
   briefing() {
     const now = new Date(), h = now.getHours(), out = [h < 12 ? 'Good morning!' : h < 18 ? 'Good afternoon!' : 'Good evening!'];
-    const w = answer('whats the weather', { weather: this.weather && this.weather.view(), now });
+    const w = answer('whats the weather', { weather: this.weather && this.weather.view(), rain: this.rain ? this.rain() : '', now });
     if (w) out.push(w);
     const g = this.google && this.google.view().signedIn ? this.google : null, day = now.toDateString();
     if (g) {
