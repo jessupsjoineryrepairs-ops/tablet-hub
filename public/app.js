@@ -6277,7 +6277,7 @@
       var arloBridge = Object.keys(state.devices).map(function (k) { return state.devices[k]; }).filter(function (x) { return x.adapter === 'arlo' && x.kind === 'bridge'; })[0];
       var sig = arloBridge && arloBridge.state ? arloBridge.state : null;
       h += '<h3>Doorbell</h3><div class="sub" id="lastRing"></div>' +
-        (sig ? sig.events === 'connected' ? '<div class="sub">✓ Listening for the doorbell.</div>' : '<div class="error">The hub can\'t hear the doorbell: ' + esc(sig.eventError || sig.events || 'off') + '</div>' : '') +
+        (sig ? sig.events === 'connected' ? '<div class="sub">✓ Listening for the doorbell.</div>' : !sig.eventError && /^(connecting|off)$/.test(sig.events || 'off') ? '<div class="sub">Connecting to the doorbell…</div>' : '<div class="error">The hub can\'t hear the doorbell: ' + esc(sig.eventError || sig.events || 'off') + '</div>' : '') +
         '<div class="row"><button class="btn" data-test-ring>Test the doorbell</button></div>';
       if (onTablet() && !camAllowed()) h += '<h3>This tablet\'s camera</h3><div class="sub">See through it from your phone: Cameras → Hub tablet camera, with the PIN' + (state.security && state.security.pin ? '' : ' (<b>set one first</b>, under Kids\' internet)') + '. The tablet always shows when it\'s on.</div><div class="row"><button class="btn primary" data-tcam-allow>Allow the front camera</button></div><div id="tcamSay" class="sub"></div>';
       if (onTablet() && window.HubHand) h += HubHand.settings();

@@ -6,6 +6,7 @@
 
 const WebSocket = require('ws');
 const store = require('./store');
+const E = require('./english');
 const G = require('./gemini');
 const memory = require('./memory');
 const net = require('./net');
@@ -28,6 +29,7 @@ const EXTRA_TOOLS = [
 const LIVE_RULES = `
 
 You are in a live voice conversation, speaking out loud. These rules replace the typed-chat rules above where they differ:
+- Speak English, New Zealand English, every single word, whatever language you seem to hear. This family speaks English. A noise, a song, the TV or somebody mumbling can sound like Spanish or any other language: that is never a reason to answer in it. If it really is another language, it was the TV or a song: say nothing and call end_conversation. Only when they ask you, in English, how something is said in another language do you say just those words in it. Māori words and names are part of how people talk here.
 - The home snapshot is below, taken when this conversation began. Call home_snapshot if you need fresh device states.
 - You have lived with this family for a while and you like them. Talk the way a real person does across the kitchen: relaxed, warm, at an easy pace, with contractions, and your voice going with what is said.
 - Begin with the answer itself. Never "Certainly", "Of course", "Absolutely", "Great question", "As an AI", and never repeat the question back.
@@ -37,7 +39,7 @@ You are in a live voice conversation, speaking out loud. These rules replace the
 - When someone stops for a chat or says good morning, and there is something under "What you talked about with them lately" that a friend would ask after (a trip, an exam, somebody who was ill), ask about it once, in one short sentence. Never when they only want something done.
 - For home control, a few words ("Done, lounge lights are off"). For questions, recipes, stories or advice, answer properly in as much detail as is useful spoken aloud, then stop. Follow-ups carry on the same conversation.
 - Most of what people say has nothing to do with the home. Just answer it. Never guess at a device or scene, and never offer one ("did you mean...?"), unless they clearly asked to control something. If you didn't catch it, simply say "Sorry, say that again?"
-- Never read out ids, lists, markdown or symbols. Use New Zealand English, and don't tack on "anything else?" at the end.
+- Never read out ids, lists, markdown or symbols. Don't tack on "anything else?" at the end.
 - The audio starts with your name being called. That only wakes you up: it is not a greeting or a question. If it is all you hear, say nothing and wait for the request. Never introduce yourself, never say "how can I help", make small talk or ask to get to know anyone unless they start that kind of chat.
 - If it's clearly the TV, music or people talking to each other and not to you, say nothing and call end_conversation.
 - Answer straight away from what you know. Use ask_web for things that change (news, scores, opening hours, prices) and for anything you aren't certain of, never for ordinary knowledge, and say a few words first, such as "Let me look", so nobody waits in silence.
@@ -206,16 +208,24 @@ async function handle(client, assistant, voice) {
   const speakFirst = (f) => { if (mute) return; if (!opened && plainly()) open(); if (opened) return speakUp(f); first.push(f); if (!firstTimer) firstTimer = setTimeout(open, noise ? FIRST_MS * 2 : FIRST_MS); };
   // whole: all of this answer is with the tablet already. noise: she was stopped after that, and nobody is known to have said a word since. What she says to a noise is never heard.
   let whole = false, noise = false;
+  let inEnglish = false, askedAgain = false; // she began in another language after a real question: to be asked for it in English, once
   let tooled = false, idles = 0, last = ''; // tooled: she did something this turn.
   // idles: turns after each other with nothing in them. last: what she said the turn before
   const checkIntro = () => {
+    // She begins in Spanish, or any other language nobody asked for: that is never heard. Somebody did ask her something, in English? Then she says it again in English. Otherwise it was a noise, a song or the TV.
+    if (!mute && !tooled && E.foreign(said) && !E.wanted(talk + ' ' + heard)) {
+      if (opened) send({ type: 'interrupted' }); mute = opened = true; first = []; drop(); clearTimeout(firstTimer);
+      const real = heard.trim() && !onlyName(heard) && !E.foreign(heard); if (real && !askedAgain) inEnglish = askedAgain = true; else endAfterTurn = true;
+      return log(real ? 'she began in another language: asked for it in English' : 'kept quiet: that was another language, so not for her');
+    }
+    const yet = tooled || E.english(said); // (one word may say nothing yet about the language)
     if (passed || noise) return;
     if (mute) return open();
     const own = !tooled && echoOf(heard, last);
     if (opened && !held && !tooled && (own || idling(said, heard) || (!talk.trim() && introducing(said, heard)))) { passed = true; if (++idles > 1 || !own) endAfterTurn = true; log(own ? 'that was her own voice' : 'nobody asked for anything: this sentence and no more'); return; }
     if (own || (!tooled && (idling(said, heard) || nobodySpoke(said, heard, asked)))) { mute = true; first = []; drop(); clearTimeout(firstTimer); log(own ? 'kept quiet: that was her own voice' : 'kept quiet: nobody asked for anything'); if (++idles > 1) endAfterTurn = true; return; }
-    if (talk.trim()) { if (said.length > 30 || !mayIdle(said)) open(); return; }
-    if (introducing(said, heard)) { mute = true; first = []; drop(); clearTimeout(firstTimer); log('kept quiet: nobody asked who she is'); } else if (said.length > 30 || !(mayIntroduce(said) || mayIdle(said))) open();
+    if (talk.trim()) { if (said.length > 30 || (yet && !mayIdle(said))) open(); return; }
+    if (introducing(said, heard)) { mute = true; first = []; drop(); clearTimeout(firstTimer); log('kept quiet: nobody asked who she is'); } else if (said.length > 30 || (yet && !(mayIntroduce(said) || mayIdle(said)))) open();
   };
   let asked = false; // the tablet heard someone talking after her name
   let spoke = false; // this turn is already being heard
@@ -514,7 +524,10 @@ async function handle(client, assistant, voice) {
       if (sc.outputTranscription && sc.outputTranscription.text) { said += sc.outputTranscription.text; checkIntro(); speakFirst(() => send({ type: 'said', text: sc.outputTranscription.text })); }
       if (sc.turnComplete) tooled = passed = false;
       if (sc.turnComplete && noise && first.length) open(); // (a few words, back before the wait for written ones was over)
-      if (sc.turnComplete && mute) { mute = false; opened = false; firstTimer = null; first = []; drop(); heard = said = ''; }
+      if (sc.turnComplete && mute) {
+        mute = false; opened = false; firstTimer = null; first = []; drop(); if (inEnglish) talk = (talk + ' ' + heard).slice(-600); heard = said = '';
+        if (inEnglish) { inEnglish = false; toUp({ realtimeInput: { text: '[The hub, not a person:] You answered in another language, so nobody heard it. Answer their question again, in English.' } }); }
+      }
       else if (sc.turnComplete) { if (!opened) open(); if (said.trim()) { last = said; idles = 0; } opened = false; firstTimer = null; }
       if (sc.turnComplete && held && !asked && onlyName(heard)) { log('heard only her name, so she kept quiet and is still listening'); drop(); heard = said = ''; }
       if (sc.turnComplete) { release(); spoke = false; if (!onlyName(heard)) remember('They said', heard); remember('You said', said); talk = (talk + ' ' + heard + ' ' + said).slice(-600); heard = said = ''; }

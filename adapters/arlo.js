@@ -623,6 +623,7 @@ const adapter = module.exports = {
       if (changed && mq.client && mq.status !== 'connected') stopEvents(); // reconnect to the new address
     }
     try { connectEvents(devices); keepListening(devices); } catch (e) { mq.error = e.message; }
+    dev.state.events = mq.status; dev.state.eventError = mq.error; // (as it is now: the first look after a restart said "off" while it was connecting)
     return children;
   },
 
