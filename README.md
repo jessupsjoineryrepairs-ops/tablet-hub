@@ -304,11 +304,12 @@ Swipe left on the home page (or tap **Cameras** at the bottom).
 
 ### Watch for a truck or car
 
-**The Cameras app** (swipe up → **Cameras**) has everything about the cameras in four tabs: **Live**, **Recordings**, **Truck** and **Settings**.
+**The Cameras app** (swipe up → **Cameras**) has everything about the cameras in four tabs: **Live**, **Recordings**, **Truck** and **Settings**. Swiping left from the home page shows the cameras only, without tabs.
 
-**Recordings** is what every camera saw in the night, from 8 pm to 6 am (both can be changed): people, cars, trucks, animals and whatever else moved, each on a button of its own. The line at the bottom is the
-whole night with a row for each camera: slide a finger along it and let go to play. Seven nights are kept and then the oldest goes by itself; the star keeps one for good. A camera on the home Wi-Fi is recorded by the
-hub, from four seconds before something moves until five after; an Arlo records by itself and the hub fetches it. Google says what it was (the same key as Nova), except for a camera in a bedroom or another room inside:
+**Recordings** is what every camera saw move, day and night: people, cars, trucks, animals and whatever else, each on a button of its own. A recording with somebody on foot and a car in it is under both.
+At the top the day, then the whole day, the daytime or the night, and one camera or all. On the tablet the line at the bottom has a row for each camera: slide a finger along it and let go to play. Pull the bar, or a finger sideways over the
+picture, to go through a recording; tap twice, pinch or press the magnifying glass to zoom in. Seven days are kept and then the oldest goes by itself (sooner when the tablet fills up); the star keeps one for good. A camera on the home Wi-Fi is
+recorded by the hub, from four seconds before something moves until five after; an Arlo records by itself and the hub fetches it. Google says what it was (the same key as Nova), except for a camera in a bedroom or another room inside:
 its pictures are never sent. It is all in `data/nights/`, on the tablet only. Code: `core/nights.js`, `public/nights.js`.
 
 Show the hub a photo of a car or truck, and it tells you when one like it drives past: **Cameras → Truck → Choose a photo**. Easiest on the phone the photo is on (a screenshot is fine). It needs Nova's free Gemini key.
@@ -318,6 +319,10 @@ Show the hub a photo of a car or truck, and it tells you when one like it drives
 - **Until 9 pm** a card with its picture comes up on the hub, and it is said aloud. **From 9 pm to 7 am** the Nanoleaf you choose flashes red and white for three seconds, also when it is off, and is then just as it was. The card waits for the morning.
 - **Test it all** tries each part for real: the cameras, Google, the card, the voice and the lights.
 - Tap a picture to see its film. **Not it** teaches the hub that this is another one; **That's it** helps it to know it from that camera.
+
+It looks on the cameras at the road (called doorbell, front, lawn, garage, drive, street or gate) until you choose others. Google is first asked only what is there, without being told what is looked for. No vehicle (a bush in the wind, somebody on foot), or one that is parked: no alert, and the photo isn't even compared. Whether it drives is measured from where it is in the pictures. Only then is it compared with your photo, and both answers have to fit. Spots where leaves keep moving in the wind are learnt and don't count as something driving past.
+
+Live video of a camera on a battery (Arlo) is what uses its battery. So it pauses after five minutes without a touch, and at once when the page is out of sight; a tap goes on. Recordings cost no extra battery: the hub fetches what Arlo has recorded anyway.
 
 It compares looks, not number plates, so another one of the same kind can set it off. Pictures of vehicles going past are sent to Google to be compared, and aren't kept. The photo, and the pictures and films of the one you look for, stay on the tablet.
 

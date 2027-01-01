@@ -2191,7 +2191,7 @@
     if (!(page === 'rooms' && state.room)) setBg(homeBg());
     $('pageTitle').textContent = TITLES[page]; camBar(page === 'cameras');
     if ((page === 'home' || page === 'mail') && mailOn()) refreshMailSoon();
-    if (old === 'cameras') stopWall();
+    if (old === 'cameras') stopWall(); camsAt = Date.now();
     if (old === 'rooms') stopRoomCams();
     anew = true; try { render(); } finally { anew = false; }
   }
@@ -2427,6 +2427,7 @@
     if (w === 'settings') openSettings();
     else if (w === 'schedules') openAutomation();
     else if (w === 'lab') HubLights.lab();
+    else if (w === 'cameras' && window.HubNights) HubNights.tab('live');
     else { state.room = null; go(w); }
   });
   $('menuGrip').addEventListener('click', openMenu);
@@ -4198,7 +4199,7 @@
     box.appendChild(video);
     var hls = null, stopped = false, retry = null, recovered = 0, bad = 0, pace = null, late = [], edge0 = null, freezes = 0, still = 0, frames = 0;
     var d0 = state.devices[id], least = d0 && isBattery(d0) ? 2 : 3.5, known = 0, began0 = Date.now(); try { known = Number(localStorage.getItem('camLate-' + id)) || 0; } catch (e) { /* private mode */ }
-    var cushion = Math.min(8, Math.max(least, known + 1.5)); // seconds of video in hand, so a Wi-Fi hiccup doesn't show; as many as this camera needed last time
+    var far0 = !!d0 && (isBattery(d0) || !!(d0.info && d0.info.cloud)), cushion = Math.min(8, Math.max(least, known + 1.5)); // seconds of video in hand, so a Wi-Fi hiccup doesn't show; as many as this camera needed last time
     // While the last picture is there, nothing is said about it for the first ten seconds ('hold').
     var lost = 0, held = null, tell = 0;
     var say = function (s, msg) {
@@ -4280,7 +4281,8 @@
       var f = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality().totalVideoFrames : 0;
       if (f && f === frames) { if (++still === 2) freezes++; } else still = 0; frames = f;
       if (g > 15) return rejoin();
-      var r = g < cushion - 1.5 ? 0.86 : g < cushion - 0.2 ? 0.92 : g > cushion + 2 ? 1.08 : 1; if (video.playbackRate !== r) video.playbackRate = r;
+      // Behind: an Arlo catches up at once, however that looks (it can begin no nearer to now than its last full picture, which may be ten seconds ago).
+      var over = g - cushion, r = over < -1.5 ? 0.86 : over < -0.2 ? 0.92 : far0 ? (over > 4 ? 3 : over > 1.5 ? 1.8 : over > 0.7 ? 1.25 : 1) : over > 5 ? 1.5 : over > 2 ? 1.08 : 1; if (video.playbackRate !== r) video.playbackRate = r;
     }, 500);
     video.addEventListener('playing', function () { bad = 0; video.style.opacity = '1'; say('live'); clearInterval(watch); watch = null; camShape(id, video.videoWidth / video.videoHeight, true); });
     video.addEventListener('resize', function () { camShape(id, video.videoWidth / video.videoHeight, true); });
@@ -4306,7 +4308,7 @@
       resting = setInterval(function () { if (!quiet) fetch(liveUrl(id, q)).catch(function () {}); }, 5000);
     }
     function wake() { if (!resting) return; clearInterval(resting); resting = null; start(); }
-    return { rest: rest, wake: wake, keep: keep, video: video, cover: cover, stats: function () { return { freezes: freezes, gap: gap(), behind: hls && hls.latency > 0 ? hls.latency : 0, w: video.videoWidth, h: video.videoHeight }; }, stop: function () { if (!stopped && late.length && Date.now() - began0 > 20000) try { localStorage.setItem('camLate-' + id, Math.min(6, gap()).toFixed(1)); } catch (e) { /* private mode */ } stopped = true; clearInterval(resting); clearTimeout(retry); clearInterval(watch); clearInterval(pace); if (hls) hls.destroy(); clearTimeout(tell); video.removeAttribute('src'); video.load(); if (video.parentNode) video.parentNode.removeChild(video); if (cover.parentNode) cover.parentNode.removeChild(cover); } };
+    return { rest: rest, wake: wake, keep: keep, video: video, cover: cover, stats: function () { return { pieces: true, freezes: freezes, gap: gap(), behind: hls && hls.latency > 0 ? hls.latency : 0, w: video.videoWidth, h: video.videoHeight }; }, stop: function () { if (!stopped && late.length && Date.now() - began0 > 20000) try { localStorage.setItem('camLate-' + id, Math.min(6, gap()).toFixed(1)); } catch (e) { /* private mode */ } stopped = true; clearInterval(resting); clearTimeout(retry); clearInterval(watch); clearInterval(pace); if (hls) hls.destroy(); clearTimeout(tell); video.removeAttribute('src'); video.load(); if (video.parentNode) video.parentNode.removeChild(video); if (cover.parentNode) cover.parentNode.removeChild(cover); } };
   }
 
   // Arlo through Arlo's own website: Arlo blocks the hub's own login, but a real browser is let in.
@@ -4381,7 +4383,8 @@
   // The cameras get the whole screen: the top bar slides away after a few seconds. The little handle at the top, or a swipe down, brings it back for a moment.
   var camBarTimer = 0;
   function camBar(there) {
-    clearTimeout(camBarTimer); document.body.classList.toggle('on-cams', there); document.body.classList.remove('cams-bare');
+    clearTimeout(camBarTimer); document.body.classList.toggle('on-cams', there); document.body.classList.remove('cams-bare'); var app = document.body.classList.contains('cam-app'); if (!there && app) { document.body.classList.remove('cam-app'); try { sessionStorage.removeItem('hubCamApp'); } catch (e) {} }
+    if (there && app) return setTimeout(wallFit, 0); // (opened from the app drawer: its tabs stay at the top, nights.js)
     if (there && window.innerWidth > 900 && !document.body.classList.contains('phone')) camBarTimer = setTimeout(function () { document.body.classList.add('cams-bare'); }, 5000);
   }
   $('camBar').addEventListener('click', function () { camBar(true); });
@@ -4508,6 +4511,7 @@
     });
   }
   function stopWall() {
+    napping = '';
     Object.keys(wall.players).forEach(function (id) { wall.players[id].stop(); });
     wall.players = {};
     wall.key = '';
@@ -4585,7 +4589,7 @@
   function openCamFull(id) {
     var d = state.devices[id];
     if (!d) return;
-    closeCamFull();
+    closeCamFull(); napping = ''; camsAt = Date.now();
     $('camFullName').textContent = d.name;
     var box = $('camFullBox');
     box.innerHTML = '<img alt="" onerror="this.style.display=\'none\'" src="/api/devices/' + encodeURIComponent(id) + '/snapshot?t=' + Date.now() + '">';
@@ -4627,7 +4631,9 @@
       if (sb || stopped) return;
       ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/live/' + encodeURIComponent(id) + '/' + q + '/direct?late'); ws.binaryType = 'arraybuffer';
       ws.onclose = function () { fail1('Reconnecting…'); };
+      var got = 0, saying = 0;
       ws.onmessage = function (ev) {
+        if (typeof ev.data !== 'string') { got++; if (!saying) saying = setTimeout(function () { saying = 0; if (ws.readyState === 1) ws.send('{"got":' + got + '}'); }, 250); } // (so that the hub knows when this screen falls behind: core/direct.js)
         if (stopped || parked) return;
         if (typeof ev.data === 'string') {
           var m = {}; try { m = JSON.parse(ev.data); } catch (e) { /* not ours */ }
@@ -4673,7 +4679,7 @@
     var stop = function () { if (stopped) return; stopped = true; try { if (isLive) localStorage.setItem(gapKey, gap().toFixed(1)); } catch (e) { /* private mode */ } clearInterval(timer); if (ws) { ws.onclose = null; ws.close(); } video.removeAttribute('src'); video.load(); URL.revokeObjectURL(url); if (video.parentNode) video.parentNode.removeChild(video); };
     // Out of sight for a while: the hub keeps the camera going, but nothing is played.
     var park = function () { if (stopped || parked) return; parked = true; clearInterval(timer); queue = []; sb = null; video.removeAttribute('src'); video.load(); };
-    return { video: video, stop: stop, park: park, stats: function () { var n = Date.now(); return { freezes: froze.length, lately: froze.filter(function (x) { return !x.turning && n - x.t < 60000; }).length, gap: gap(), skipped: skipped, fps: rate[0], shown: rate[1], screen: rate[2], behind: Math.max(0, end() - video.currentTime + (last ? (n - last) / 1000 : 0)) + held, away: last ? (n - last) / 1000 : 0, w: video.videoWidth, h: video.videoHeight }; } };
+    return { video: video, stop: stop, park: park, stats: function () { var n = Date.now(); return { freezes: froze.length, lately: froze.filter(function (x) { return !x.turning && n - x.t < 60000; }).length, gap: gap(), skipped: skipped, fps: rate[0], shown: rate[1], screen: rate[2], behind: Math.max(0, end() - video.currentTime + (last ? (n - last) / 1000 : 0)) + held, late: held, away: last ? (n - last) / 1000 : 0, w: video.videoWidth, h: video.videoHeight }; } };
   }
   // The same pictures shown the moment they come, by the hub's own player (camworker.js): a quarter of a second behind instead of most of one, and it catches up without a jump.
   // Only where the browser lets a page do that: the hub's own tablet, in the Home app or in Chrome. Everywhere else, and for a camera it doesn't work with, playDirect.
@@ -4706,7 +4712,7 @@
     fastWorker.postMessage({ do: 'open', k: k, url: (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/live/' + encodeURIComponent(id) + '/' + q + '/direct?late', cloud: isBattery(d) || !!(d.info && d.info.cloud), out: gen.writable }, [gen.writable]);
     var stop = function () { if (stopped) return; stopped = true; fastWorker.postMessage({ do: 'close', k: k }); delete fastOnes[k]; video.srcObject = null; if (video.parentNode) video.parentNode.removeChild(video); };
     var park = function () { if (stopped || parked) return; parked = true; fastWorker.postMessage({ do: 'rest', k: k }); video.srcObject = null; };
-    return { video: video, stop: stop, park: park, stats: function () { var more = (Date.now() - st.at) / 1000; return { quick: true, freezes: st.froze || 0, lately: st.lately || 0, gap: st.gap || 0, skipped: 0, fps: st.fps || 0, shown: st.shown || 0, behind: (st.behind || 0) + (st.away > 0.6 ? more : 0), away: (st.away || 0) + more, w: video.videoWidth, h: video.videoHeight }; } };
+    return { video: video, stop: stop, park: park, stats: function () { var more = (Date.now() - st.at) / 1000; return { quick: true, freezes: st.froze || 0, lately: st.lately || 0, gap: st.gap || 0, skipped: 0, fps: st.fps || 0, shown: st.shown || 0, behind: (st.behind || 0) + (st.away > 0.6 ? more : 0), late: st.late || 0, away: (st.away || 0) + more, w: video.videoWidth, h: video.videoHeight }; } };
   }
   // "I need them to be as live as possible" (27 December 2026): everywhere a camera is shown, its video straight through. The way with pieces (play), which is seconds behind,
   // only steps in when that doesn't come, and until it does.
@@ -4782,9 +4788,9 @@
       if (one && s.away > 2.5) note.textContent = 'Standing still: nothing from the camera for ' + Math.round(s.away) + ' s';
       else if (one && !up1 && said1) why();
       else if (s.w && p.video.readyState > 1) note.textContent = (one && s.behind > 4 ? '' : 'Live · ') + s.w + '×' + s.h + ' · ' + s.behind.toFixed(1) + ' s behind' +
-        (camMore ? (s.quick ? ' · quick' : ' · plain') + ' · longest wait ' + s.gap.toFixed(1) + ' s · froze ' + s.freezes + '×' + (s.fps ? ' · ' + s.fps + ' pictures a second' : '') + ((state.devices[id] || {}).state && state.devices[id].state.signal != null ? ' · camera Wi-Fi ' + state.devices[id].state.signal + ' of 4' : '') : '');
+        (camMore ? (s.quick ? ' · quick' : s.pieces ? ' · in pieces' : ' · plain') + (s.late >= 0.5 ? ' · ' + s.late.toFixed(1) + ' s of it before this screen' : '') + ' · longest wait ' + s.gap.toFixed(1) + ' s · froze ' + s.freezes + '×' + (s.fps ? ' · ' + s.fps + ' pictures a second' : '') + ((state.devices[id] || {}).state && state.devices[id].state.signal != null ? ' · camera Wi-Fi ' + state.devices[id].state.signal + ' of 4' : '') : '');
     }, 1000);
-    full = { stop: function () { on = false; clearInterval(timer); p.stop(); } };
+    full = { stop: function () { on = false; clearInterval(timer); p.stop(); }, rest: function () { p.rest(); if (p.free) p.free(); }, wake: function () { p.wake(); }, battery: isBattery(d) };
   }
   // Arrows to turn a camera that can: tap for a step, hold to keep going.
   function turnPad(d) {
@@ -4802,6 +4808,19 @@
   }
   // Nothing behind a full-screen picture plays or is drawn (body.cam-open): the whole tablet for the one you're looking at.
   function wallRest(on) { document.body.classList.toggle('cam-open', on); Object.keys(wall.players).forEach(function (k) { if (on) wall.players[k].rest(); else wall.players[k].wake(); }); }
+  // "I don't want to lose too much battery on my Arlos" (1 January 2027). Live is what costs it, so that only runs while somebody is there: with the page out of sight (the phone put away) every
+  // camera lets go, and with nobody touching the screen for five minutes the ones on a battery do. Any touch, or coming back, and they go on.
+  var napping = '', camsAt = 0; // camsAt: when a camera was last opened (Nova can do that without a touch)
+  function nap(why) {
+    if (napping || state.page !== 'cameras' && !full) return; var all = why === 'away', hit = false;
+    if (full) { if (all || full.battery) { full.rest(); hit = true; if (!all) $('camFullNote').textContent = 'Paused to save its battery. Tap to go on'; } }
+    Object.keys(wall.players).forEach(function (k) { var d = state.devices[k], p = wall.players[k]; if (!d || !(all || isBattery(d))) return; hit = true; p.rest(); if (p.free) p.free(); if (all || full) return; var t = $('camWall').querySelector('[data-wall="' + k + '"] .cam-msg'); if (t) { t.className = 'cam-msg soft'; t.textContent = 'Paused'; } });
+    if (hit) napping = why;
+  }
+  function unnap() { if (!napping) return; napping = ''; if (full) { full.wake(); return; } Object.keys(wall.players).forEach(function (k) { wall.players[k].wake(); }); }
+  var hideNap = 0; document.addEventListener('visibilitychange', function () { clearTimeout(hideNap); if (document.hidden) hideNap = setTimeout(function () { if (document.hidden) nap('away'); }, 4000); else unnap(); });
+  document.addEventListener('pointerdown', function () { if (napping === 'still') unnap(); }, true);
+  setInterval(function () { if (!document.hidden && !doorbellOpen() && Date.now() - Math.max(lastTouch, camsAt) > (window.HubNap || 5 * 60000)) nap('still'); }, 5000);
   function closeCamFull() { if ($('camTurn').onpointerup) $('camTurn').onpointerup(); $('camTurn').className = 'cam-turn hidden'; $('camTurnNote').textContent = ''; if (full) { full.stop(); wallRest(false); } full = null; afterAway($('camFull'), function () { $('camFullBox').innerHTML = ''; }); $('camFull').className = 'cam-full hidden'; if (window.HubZoom) window.HubZoom.full.reset(); }
   $('camFullClose').addEventListener('click', closeCamFull);
 
@@ -6263,6 +6282,8 @@
       var order = s.wallCameras && s.wallCameras.length ? s.wallCameras.slice() : cams.map(function (d) { return d.id; });
       cams.forEach(function (d) { if (order.indexOf(d.id) < 0 && (!(s.wallCameras && s.wallCameras.length) || addedLater(d))) order.push(d.id); });
       var listed = order.map(function (id) { return state.devices[id]; }).filter(Boolean).concat(cams.filter(function (d) { return order.indexOf(d.id) < 0; }));
+      // "There's a camera that says door and then doorbell. It should only be doorbell." (1 January 2027) One on the Arlo account that never sends anything isn't listed either.
+      if (!s.showEmptyCameras) listed = listed.filter(function (d) { var st = d.state || {}; return d.adapter !== 'arlo' || st.hasPicture || st.lastMotion || st.battery != null; });
       state.camEdit = state.camEdit || { order: listed.map(function (d) { return d.id; }), on: order.slice() };
       var ce = state.camEdit;
       if (window.HubNights) h += HubNights.settings();
@@ -6895,7 +6916,7 @@
 
   // Bridge for media.js (Spotify and YouTube)
   window.HubUI = {
-    camFull: openCamFull, ago: ago, wFree: wFree, frontCam: openFrontCam, camBusy: function () { return !!tcam; }, resting: function () { return !/hidden/.test($('dim').className); },
+    camBar: camBar, camFull: openCamFull, ago: ago, wFree: wFree, frontCam: openFrontCam, camBusy: function () { return !!tcam; }, resting: function () { return !/hidden/.test($('dim').className); },
     $: $, put: put, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
     talking: talking, act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, menuFx: menuFx, menuHead: menuHead, menuPlace: menuPlace, noticeCard: noticeCard, wake: wakeUp, awake: function () { lastTouch = Date.now(); wakeUntil = Math.max(wakeUntil, Date.now() + 90000); }, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
     openLights: function () { openLights(); }, effectsHtml: effectsHtml, fxTile: fxTile, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,

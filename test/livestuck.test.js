@@ -81,7 +81,15 @@ test('an Arlo that went quiet, or keeps being late, is told to let go before it 
   try {
     const s = await l.ensure('w', 'sub'); await wait(800); l._reap(); await wait(700); assert.deepStrictEqual(calls, ['ask', 'reset', 'ask']); assert.strictEqual(s.state, 'live');
     s.at = Date.now() - 70000; s.feed.late = 6; s.feed.lateFrom = Date.now() - 11000; fs.utimesSync(path.join(s.dir, 'index.m3u8'), new Date(), new Date()); l._reap(); await wait(700); assert.strictEqual(calls.join(), 'ask,reset,ask,reset,ask');
+    // Late again: an Arlo is asked again after a quarter of a minute, then only after twice as long.
+    const late = (age) => { s.at = Date.now() - age; s.feed.late = 13; s.feed.lateFrom = Date.now() - 5000; fs.utimesSync(path.join(s.dir, 'index.m3u8'), new Date(), new Date()); l._reap(); return s.feed.lateFrom === 0; };
+    s.heldAt = s.holdOn = 0; assert.ok(!late(12000)); assert.ok(late(16000)); await wait(700); assert.ok(!late(16000)); assert.ok(late(31000)); await wait(700); assert.ok(!late(50000)); s.heldAt -= 301000; assert.ok(late(16000), 'it went well for five minutes');
   } finally { l.close(); }
+});
+
+test('a camera on a battery rests soon after the last one stopped watching', async () => {
+  const { Live } = require('../core/live'), l = new Live({ get: (id) => ({ id, info: id === 'b' ? { battery: true, cloud: true } : {} }), adapters: {} });
+  try { assert.ok(l._idle('b') <= 20000 && l._idle('b') <= l._idle('m')); assert.strictEqual(l.busy(), false); l.streams.set('b', { devId: 'b', seen: Date.now(), feed: null, dir: '/nowhere' }); assert.strictEqual(l.busy(), true); l.streams.get('b').seen -= 7000; assert.strictEqual(l.busy(), false); l.streams.clear(); } finally { l.close(); }
 });
 
 test('an address without a single picture: the camera lets go first, and is not left on the slow way round', { timeout: 15000 }, async () => {

@@ -260,7 +260,7 @@ const TOOLS = [
   { name: 'restore_list', description: 'Bring back a list that was deleted (the last one, if they don\'t say which).', input_schema: { type: 'object', properties: { list: { type: 'string' } } } },
   {
     name: 'show_page',
-    description: 'Open a page on the hub\'s screen, when they ask to see or open it. recordings: what the cameras recorded in the night.',
+    description: 'Open a page on the hub\'s screen, when they ask to see or open it. recordings: what moved in front of the cameras, every day and night.',
     input_schema: { type: 'object', properties: { page: { type: 'string', enum: ['home', 'rooms', 'cameras', 'recordings', 'calendar', 'mail', 'shopping', 'lists', 'music', 'youtube'] } }, required: ['page'] },
   },
   {
@@ -456,9 +456,10 @@ class Assistant {
   // Pictures and words in between, for the lookout: [{ text } or { jpeg }] -> what Google says.
   async look(parts) {
     const key = settings().geminiKey; if (!key) throw new Error('Add the free Gemini key first: Settings → Nova → Keys and set-up');
+    const body = (most) => ({ contents: [{ role: 'user', parts: parts.map((p) => (p.jpeg ? { inlineData: { mimeType: 'image/jpeg', data: p.jpeg.toString('base64') } } : { text: p.text })) }], generationConfig: { maxOutputTokens: most, temperature: 0, responseMimeType: 'application/json', thinkingConfig: { thinkingBudget: 0 } } });
     try {
-      const { j } = await this._postGemini(key, { contents: [{ role: 'user', parts: parts.map((p) => (p.jpeg ? { inlineData: { mimeType: 'image/jpeg', data: p.jpeg.toString('base64') } } : { text: p.text })) }], generationConfig: { maxOutputTokens: 500, temperature: 0, thinkingConfig: { thinkingBudget: 0 } } }, 12000, 24000);
-      return G.parseResponse(j).content.filter((b) => b.type === 'text').map((b) => b.text).join(' ');
+      // What a model thinks to itself counts as well: with 500 there was nothing left for the answer now and then (1 January 2027).
+      for (const most of [3000, 9000]) { const { j } = await this._postGemini(key, body(most), 12000, 24000), r = G.parseResponse(j), t = r.content.filter((b) => b.type === 'text').map((b) => b.text).join(' '); if (r.stop_reason !== 'max_tokens' || most > 3000) { if (!t.trim() && r.stop_reason === 'refusal') throw new Error('Google didn\'t want to look at this picture'); return t; } }
     } catch (e) { throw new Error(G.errorText(e)); }
   }
 

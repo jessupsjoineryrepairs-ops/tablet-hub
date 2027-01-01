@@ -3,7 +3,8 @@
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), os = require('os'), path = require('path'), http = require('http'), dgram = require('dgram');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-lookout-')), sh = path.join(dir, 'ff.sh');
 process.env.HUB_DATA_DIR = dir; process.env.HUB_NANO_SETTLE_MS = '40'; process.env.HUB_FFMPEG = sh; process.env.HUB_DIRECT_SLOW_MS = '300';
-const { Lookout, Motion, goThrough, W, H, FPS } = require('../core/lookout'), { Direct } = require('../core/direct'), A = require('../adapters/nanoleaf'), S = require('../core/nanostream');
+const { Lookout, Motion, goThrough, shifted, W, H, FPS } = require('../core/lookout'), { Direct } = require('../core/direct'), A = require('../adapters/nanoleaf'), S = require('../core/nanostream');
+const alive = setInterval(() => {}, 1000); test.after(() => clearInterval(alive)); // (the hub's own waiting doesn't keep a program going)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), until = async (f, ms = 6000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(10)) if (f()) return true; return false; };
 
 // A street: things are { at, v: blocks a second, w, h, y, c: how light }, going from left to right.
@@ -41,13 +42,19 @@ const jpg = (n) => Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(900, n
 let now = 0;
 function home(o) {
   const mine = path.join(dir, 'h' + now++); fs.mkdirSync(mine); const db = {}, asked = [], seen = [];
-  const cams = [{ id: 'lawn', kind: 'camera', name: 'Front Lawn', adapter: 'camera' }, { id: 'garage', kind: 'camera', name: 'Garage', adapter: 'arlo' }, { id: 'bed', kind: 'camera', name: 'Bedroom', adapter: 'arlo' }], nl = [{ id: 'n1', adapter: 'nanoleaf', name: 'Lounge', info: { model: 'NL42' } }, { id: 'n2', adapter: 'nanoleaf', name: 'Bed wall', info: { model: 'NL22' } }];
+  const used = { battery: 80 }, cams = o.cams || [{ id: 'lawn', kind: 'camera', name: 'Front Lawn', adapter: 'camera' }, { id: 'garage', kind: 'camera', name: 'Garage', adapter: 'arlo', state: used }, { id: 'bed', kind: 'camera', name: 'Bedroom', adapter: 'arlo', state: used }], nl = [{ id: 'n1', adapter: 'nanoleaf', name: 'Lounge', info: { model: 'NL42' } }, { id: 'n2', adapter: 'nanoleaf', name: 'Bed wall', info: { model: 'NL22' } }];
   const k = new Lookout({ store: { load: () => db, save() {}, FILE: path.join(mine, 'store.json') }, registry: { list: () => cams.concat(nl), get: (id) => cams.find((c) => c.id === id) }, live: { canPlay: () => true, serveDirect: async () => { throw new Error('off'); } },
-    ask: async (p) => { const txt = p.map((x) => x.text || '').join(' '); asked.push(p); if (/Describe the vehicle/.test(txt)) return 'Here: {"vehicle":' + !o.none + ',"what":"Green van with a ladder","name":"the green van","shade":"' + (o.shade || 'dark') + '","box":null}'; return o.say(asked.length, p); } });
+    ask: async (p) => { const txt = p.map((x) => x.text || '').join(' '); asked.push(p); if (/Describe the vehicle/.test(txt)) return 'Here: {"vehicle":' + !o.none + ',"what":"Green van with a ladder","name":"the green van","shade":"' + (o.shade || 'dark') + '","box":null}'; if (/Something moved in these pictures/.test(txt)) { assert.ok(!/van|black|look for/i.test(txt.replace(/"ute, van, truck, suv, car or unclear"|in black and white/g, '')), 'nothing about what is looked for'); return typeof o.there === 'function' ? o.there(asked.length, p) : o.there || '{"what":"a vehicle","vehicles":[{"picture":1,"body":"unclear","colour":"unknown","driving":true,"sure":90}]}'; } return o.say(asked.length, p); } });
   k.on('seen', (s) => seen.push(s)); return { k, asked, seen, db, mine };
 }
 const yes = '{"same":"yes","what":"green van","why":"Same ladder","plate":"ab123"}', no = '{"same":"no","what":"red car","why":"Another colour"}', maybe = '```json\n{"same":"maybe","what":"a van"}\n```';
 const pass = (x) => Object.assign({ cam: 'lawn', at: Date.now(), pics: [jpg(1), jpg(2)], dark: 0.9, dim: false }, x);
+
+test('how far the camera turned between two pictures', () => {
+  const wide = new Uint8Array(400 * 140); for (let k = 0; k < 400; k++) { const x0 = (rnd() * 380) | 0, y0 = (rnd() * 120) | 0, w = 4 + rnd() * 30, h = 4 + rnd() * 25, c = 40 + rnd() * 170; for (let y = y0; y < y0 + h && y < 140; y++) for (let x = x0; x < x0 + w && x < 400; x++) wide[y * 400 + x] = c; }
+  const view = (x0, y0) => { const f = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) f[y * W + x] = wide[(y + y0) * 400 + x + x0] + rnd() * 6; return f; };
+  for (const [dx, dy] of [[0, 0], [10, 0], [-30, 4], [60, -8]]) { const s = shifted(view(150, 20), view(150 + dx, 20 + dy)); assert.deepStrictEqual([Math.round(-s.x * W) + 0, Math.round(-s.y * H) + 0], [dx, dy]); } assert.strictEqual(shifted(view(20, 20), view(220, 20)), null);
+});
 
 test('a photo of it, the cameras and the light it uses, and night by the clock', async () => {
   const h = home({ say: () => no }), { k } = h;
@@ -66,11 +73,52 @@ test('the one: told at once; another: not; unsure while it goes past: once more 
   say = no; await k.check(pass({ at: Date.now() + 60000 })); assert.strictEqual(seen.length, 1);
   say = maybe; assert.strictEqual(await k.check(pass({ at: Date.now() + 120000, early: true })), 'maybe'); assert.strictEqual(seen.length, 1); await k.check(pass({ at: Date.now() + 120000 })); assert.strictEqual(seen.length, 2); assert.strictEqual(seen[1].sure, 'maybe');
   say = no; await k.check(pass({ at: 9, turn: true, dark: 1 })); assert.ok(h.asked[h.asked.length - 1].some((p) => /was turning.*parked/.test(p.text || ''))); say = maybe;
-  const n = h.asked.length; await k.check(pass({ at: 5, dark: 0.02 })); assert.strictEqual(h.asked.length, n, 'a white one in daylight isn\'t asked about'); await k.check(pass({ at: 5, dark: 0.02, dim: true, old: true })); assert.strictEqual(h.asked.length, n + 1);
+  const n = h.asked.length; await k.check(pass({ at: 5, dark: 0.02 })); assert.strictEqual(h.asked.length, n, 'a white one in daylight isn\'t asked about'); await k.check(pass({ at: 5, dark: 0.02, dim: true, old: true })); assert.strictEqual(h.asked.length, n + 2, 'what is there, and then whether it is the one');
   // "Not it": shown to Google from then on, and this very one never alarms again. "That's it": it knows it from this camera too.
   say = yes; const pic = seen[1].pic; k.change({ id: seen[1].id, wrong: true }); assert.ok(!k.view().seen.some((s) => s.id === seen[1].id)); await k.check(pass({ at: seen[1].at })); assert.strictEqual(seen.length, 2); assert.ok(h.asked[h.asked.length - 1].some((p) => /NOT it/.test(p.text || ''))); assert.ok(fs.existsSync(k.file(pic)));
   k.change({ id: seen[0].id, right: true }); assert.strictEqual(k.view().photos.length, 2); await k.check(pass({ at: seen[0].at })); assert.strictEqual(seen.length, 2, 'and isn\'t told again');
   for (const p of k.view().photos) k.change({ dropPhoto: p }); assert.strictEqual(k.view().on, false); assert.strictEqual(await k.check(pass()), null);
+});
+
+// "I've been having some false alerts with [the truck] on the patio. I only need to look for it on the doorbell, front lawn and garage." (1 January 2027)
+test('only the cameras at the road; what the patio took for it goes, once; an old camera on the Arlo account isn\'t one', async () => {
+  const on = { battery: 90 }, arlo = (id, name, state) => ({ id, kind: 'camera', name, adapter: 'arlo', state }), cams = [{ id: 'patio', kind: 'camera', name: 'Patio', adapter: 'camera' }, { id: 'lawn', kind: 'camera', name: 'Front Lawn', adapter: 'camera' }, arlo('bell', 'Doorbell', on), arlo('door', 'Door', {}), arlo('garage', 'Garage', { hasPicture: true }), arlo('bed', 'Bedroom', on)], h = home({ say: () => no, cams }), { k, db } = h;
+  await k.addPhoto(jpg(9)); k.stop(); const names = () => k.cams().map((c) => c.name), all = () => k.view().cams.map((c) => c.name); assert.deepStrictEqual(names(), ['Front Lawn', 'Doorbell', 'Garage']); assert.deepStrictEqual(all(), ['Patio', 'Front Lawn', 'Doorbell', 'Garage', 'Bedroom'], 'no "Door"');
+  const see = (id, name, sure) => ({ id, at: Date.now() - 1000, cam: id, name, sure, pic: k._put('seen-' + id + '.jpg', 'x') }), wrong = []; k.on('wrong', (s) => wrong.push(s.name)); k.d.cams = ['patio', 'lawn']; k.d.seen = [see('a', 'Patio', 'yes'), see('b', 'Front Lawn', 'maybe'), see('c', 'Patio', 'sure')];
+  k.start(); k.stop(); assert.deepStrictEqual(names(), ['Front Lawn', 'Doorbell', 'Garage']); assert.deepStrictEqual(k.d.seen.map((s) => s.id), ['b', 'c'], 'but not what somebody said is right'); assert.deepStrictEqual(wrong, ['Patio']); assert.strictEqual(fs.existsSync(k.file('seen-a.jpg')), false);
+  k.change({ cams: ['patio', 'lawn'] }); k.start(); k.stop(); assert.deepStrictEqual(names(), ['Patio', 'Front Lawn'], 'chosen by hand after that: stays');
+  db.settings = { wallCameras: ['lawn', 'bell', 'bed'] }; assert.deepStrictEqual(all(), ['Patio', 'Front Lawn', 'Doorbell', 'Bedroom'], 'an Arlo that isn\'t on the page with all of them, and sends nothing'); k.library = [{ id: 'x', cam: 'garage', at: 1 }]; assert.ok(all().includes('Garage'), 'it does record'); db.settings = { showEmptyCameras: true }; assert.ok(all().includes('Door'));
+});
+
+// "I just got another false alert on the front lawn that there was [the truck], and it had zoomed into the bush." (1 January 2027)
+test('first what is there, without a hint; only a vehicle that drives is compared with the photo, and both answers have to fit', async () => {
+  let say, there; const car = (o, n) => Object.assign({ picture: n || 1, body: 'ute', colour: 'green', driving: true, sure: 90 }, o), see = (...l) => JSON.stringify({ what: l.length ? 'a vehicle' : 'a bush in the wind', vehicles: l }); const h = home({ say: () => say, there: () => there }), { k, seen } = h; await k.addPhoto(jpg(9)); k.stop(); k.d.name = 'green ute'; k.d.what = 'Green double-cab ute'; let t = 0;
+  const is = async (x, more, l) => { say = JSON.stringify(Object.assign({ same: 'yes', what: 'x' }, x)); there = see(...(l || [car()])); return k.check(pass(Object.assign({ at: (t += 60000) }, more))); };
+  const n0 = h.asked.length; assert.strictEqual(await is({ body: 'ute', colour: 'green', driving: true }, {}, []), 'no', 'a bush, whatever is said about it afterwards'); assert.strictEqual(h.asked.length, n0 + 1, 'so that isn\'t even asked'); assert.match(k.log[0].t, /a bush in the wind/); assert.strictEqual(seen.length, 0);
+  assert.strictEqual(await is({}, {}, [car({ sure: 30 })]), 'no', 'a dark shape'); assert.strictEqual(await is({}, {}, [car({ body: 'none' })]), 'no'); assert.strictEqual(await is({}, {}, [car({ driving: false })]), 'no', 'parked'); assert.strictEqual(await is({}, {}, [car({ colour: 'white' })]), 'no'); assert.strictEqual(seen.length, 0);
+  assert.strictEqual(await is({ body: 'ute', colour: 'green', driving: true }), 'yes'); assert.strictEqual(await is({}), 'yes', 'an answer without it is taken as it is');
+  assert.strictEqual(await is({ body: 'ute', colour: 'white' }), 'no'); assert.strictEqual(await is({ body: 'ute', colour: 'dark red' }), 'yes'); assert.strictEqual(await is({ body: 'ute', colour: 'silver' }, { dim: true }, [car({ colour: 'grey' })]), 'yes', 'at night the colour says little');
+  assert.strictEqual(await is({ body: 'none' }), 'no'); assert.strictEqual(await is({ body: 'person' }), 'no'); assert.strictEqual(await is({ body: 'ute', driving: false }), 'no', 'parked'); assert.strictEqual(await is({ body: 'car', same: 'maybe' }), 'no'); assert.strictEqual(await is({ body: 'truck' }), 'yes', 'some call a ute that'); assert.strictEqual(await is({ body: 'suv' }), 'maybe', 'a ute with a canopy can look like that');
+  assert.strictEqual(await is({ body: 'ute' }, {}, [car({ body: 'suv' })]), 'maybe', 'a car, until it was said what is looked for'); assert.strictEqual(await is({ body: 'ute', same: 'maybe' }, {}, [car({ body: 'suv' })]), 'no'); assert.strictEqual(await is({ body: 'ute', same: 'maybe' }, {}, [car({ body: 'unclear' })]), 'maybe');
+  // Somebody's green ute is parked behind the bush: it stays where it is, also when the camera turns. Measured, not asked.
+  const where = [{ t: 1, x: 0.2, y: 0.3, w: 0.4, h: 0.4 }, { t: 2, x: 0.25, y: 0.3, w: 0.4, h: 0.4 }], box = (l, r) => ({ box: [300, l, 700, r] }), ute = { body: 'ute', colour: 'green', driving: true };
+  assert.strictEqual(await is(ute, { parts: where }, [car(box(300, 700)), car(box(175, 575), 2)]), 'no', 'the same place, in another cut-out'); assert.strictEqual(await is(ute, { parts: where }, [car(box(300, 700)), car(box(400, 800), 2)]), 'yes'); assert.strictEqual(await is(ute, { parts: where }, [car(box(300, 700))]), 'yes', 'seen once: as it is said');
+  const all = [{ t: 1, x: 0, y: 0, w: 1, h: 1 }, { t: 2, x: 0, y: 0, w: 1, h: 1 }], turn = (x) => ({ turn: true, parts: all, shift: () => (x === null ? null : { x, y: 0 }) }), two = (a, b) => [car(box(a, a + 200)), car(box(b, b + 200), 2)];
+  assert.strictEqual(await is(ute, turn(-0.3), two(600, 300)), 'no', 'it went with everything else'); assert.strictEqual(await is(ute, turn(-0.3), two(400, 410)), 'yes', 'the camera follows it'); assert.strictEqual(await is(ute, turn(0), two(400, 402)), 'no'); assert.strictEqual(await is(ute, turn(null), two(400, 402)), 'yes', 'can\'t be measured');
+  // Google not clear about what is there: asked again after it has gone, never an alarm.
+  const n = seen.length; there = 'x'; say = yes; assert.strictEqual(await k.check(pass({ at: (t += 60000), early: true })), null); assert.strictEqual(seen.length, n);
+});
+
+test('what it took for the ute before it looked this way: bushes go by themselves, once', async () => {
+  const h = home({ say: () => no, there: (n, p) => (p[0].jpeg[10] === 7 ? '{"what":"a bush","vehicles":[]}' : '{"what":"a ute","vehicles":[{"picture":1,"body":"ute","colour":"green","driving":false}]}') }), { k } = h; await k.addPhoto(jpg(9)); k.stop();
+  const see = (id, n, sure) => ({ id, at: Date.now() - 1000, cam: 'lawn', name: 'Front Lawn', sure, pic: k._put('seen-' + id + '.jpg', jpg(n)) }); k.d.seen = [see('a', 7, 'yes'), see('b', 3, 'yes'), see('c', 7, 'sure')]; const wrong = []; k.on('wrong', (s) => wrong.push(s.id));
+  await k._again(); assert.deepStrictEqual(k.d.seen.map((s) => s.id), ['b', 'c'], 'not a ute, and not what somebody said is right'); assert.deepStrictEqual(wrong, ['a']); const n = h.asked.length; await k._again(); assert.strictEqual(h.asked.length, n);
+});
+
+test('leaves in the wind are not a car; a car in front of them is', () => {
+  const clumps = Array.from({ length: 50 }, () => ({ x: 50 + rnd() * 60, y: 25 + rnd() * 45, s: 3 + rnd() * 5, c: 25 + rnd() * 30, f: 1 + rnd() * 2.5, p: rnd() * 6 })), cars = [100, 130, 160, 190, 220].map((at) => Object.assign({}, truck, { at, v: 60 }));
+  const windy = (o) => street(240, o, 120).map((f, i) => { const t = i / FPS, g = Math.max(0, Math.sin(t / 7) + Math.sin(t / 3.1) * 0.7); for (const c of clumps) { const dx = Math.sin(t * c.f + c.p + c.x / 20) * 5 * g, dy = Math.cos(t * c.f * 1.3 + c.p) * 2 * g; for (let y = -c.s; y <= c.s; y++) for (let x = -c.s; x <= c.s; x++) { const a = (c.y + dy + y) | 0, b = (c.x + dx + x) | 0; if (x * x + y * y <= c.s * c.s && a >= 0 && a < H && b >= 0 && b < W) f[a * W + b] = c.c; } } return f; });
+  const none = look(windy([])).filter((g) => !g.turn && !g.early), some = look(windy(cars)).filter((g) => !g.turn); assert.ok(none.length <= 3, none.length + ' times in four minutes of wind'); for (const c of cars) assert.ok(some.some((g) => g.to > c.at && g.from < c.at + 4), 'the one at ' + c.at);
 });
 
 test('Google not answering while it goes past: asked again after it has gone', async () => {
@@ -87,9 +135,11 @@ test('an Arlo\'s recording is gone through as soon as it is there; the last two 
   try {
     await k.addPhoto(jpg(9)); k.stop(); k.d.since = Date.now() - 600000; const t = Date.now();
     const list = [{ id: 'a', cam: 'garage', at: t - 1000, url }, { id: 'b', cam: 'bed', at: t, url }, { id: 'c', cam: 'garage', at: t - 7200000, url }, { id: 'd', cam: 'garage', at: t - 9000000, url: url + 'gone' }];
-    k.recordings(list); k.recordings(list); assert.ok(await until(() => seen.length && k.d.seen[0].film)); assert.strictEqual(seen.length, 1); assert.strictEqual(seen[0].name, 'Garage'); assert.ok(Math.abs(seen[0].at - t) < 9000);
+    k.recordings(list); k.recordings(list); assert.ok(await until(() => seen.length && k.d.seen[0].film && !k.busy)); assert.strictEqual(k.d.upto, t - 1000); assert.strictEqual(seen.length, 1); assert.strictEqual(seen[0].name, 'Garage'); assert.ok(Math.abs(seen[0].at - t) < 9000);
     k.lookBack(); assert.ok(await until(() => !k.back.busy)); assert.strictEqual(seen.length, 1, 'no alarm for what was'); assert.deepStrictEqual([k.back.n, k.back.found, k.back.failed], [3, 2, 1]); assert.strictEqual(k.d.seen.length, 2); assert.strictEqual(k.d.seen[1].old, true);
     assert.ok(!fs.readdirSync(path.join(h.mine, 'lookout')).some((f) => /^tmp/.test(f)), 'the recordings aren\'t kept');
+    // The hub was off for some hours: what the Arlos recorded meanwhile is still gone through, without an alarm for what is long past.
+    k.done.clear(); k.d.since = 0; k.d.upto = t - 5 * 3600000; k.recordings([{ id: 'e', cam: 'garage', at: t - 4 * 3600000, url }, { id: 'f', cam: 'garage', at: t - 6 * 3600000, url }]); assert.ok(await until(() => k.d.seen.some((s) => Math.abs(s.at - (t - 4 * 3600000)) < 20000 && s.film) && !k.busy)); assert.strictEqual(seen.length, 1); assert.ok(!k.d.seen.some((s) => Math.abs(s.at - (t - 6 * 3600000)) < 20000));
   } finally { web.close(); web.closeAllConnections(); }
 });
 

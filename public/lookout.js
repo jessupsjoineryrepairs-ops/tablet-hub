@@ -60,7 +60,7 @@
     } else if (b.hasAttribute('data-lk-back')) U.api('POST', '/api/lookout/back', {}).then(got, function () {});
     else if ((v = b.getAttribute('data-lk-drop'))) save({ dropPhoto: v });
     else if (b.hasAttribute('data-lk-end')) { if (!b.sure) { b.sure = true; b.textContent = 'Tap again to stop watching'; return; } D.photos.slice().reduce(function (p, x) { return p.then(function () { return save({ dropPhoto: x }); }); }, Promise.resolve()); }
-    else if ((v = b.getAttribute('data-lk-see'))) open(D.seen.filter(function (s) { return s.id === v; })[0]);
+    else if ((v = b.getAttribute('data-lk-see'))) see(D.seen.filter(function (s) { return s.id === v; })[0]);
   });
 
   // ---- The card ---- It stays until it's swiped away. In the night it comes quietly (the lights flash then) and is there in the morning.
@@ -68,10 +68,11 @@
     var n = D ? D.seen.filter(function (x) { return !x.old && new Date(x.at).toDateString() === new Date(s.at).toDateString(); }).length : 0, late = Date.now() - s.at > 20000, name = cap(D && D.name);
     if (card && card.parentNode) card.remove();
     card = U.noticeCard({ key: 'lookout', stays: true, quiet: !loud, icon: TRUCK, title: s.test ? 'Test: ' + name : s.sure === 'maybe' ? 'Might be the ' + name.toLowerCase() : late ? name + ' went past' : name + ' is going past', sub: '', text: s.name + ' · ' + (s.test ? 'this is how it looks' : when(s.at) + (n > 1 ? ' · ' + n + ' times today' : ' · Tap')) + (s.plate ? ' · ' + s.plate : ''),
-      tap: function (c) { if (s.test) return c.gone(); open(s); c.gone(); }, gone: function () { card = null; if (!s.test) U.api('POST', '/api/lookout', { seenIt: Date.now() }).catch(function () {}); } });
+      tap: function (c) { if (s.test) return c.gone(); see(s); c.gone(); }, gone: function () { card = null; if (!s.test) U.api('POST', '/api/lookout', { seenIt: Date.now() }).catch(function () {}); } });
     card.classList.add('lk-card'); if (s.pic) { var q = card.querySelector('.nt-ic'); q.classList.add('art'); q.style.backgroundImage = 'url("/lookout/' + s.pic + '")'; }
   }
-  // Its film or picture, as big as the screen.
+  // Its recording, where it can be pulled through and zoomed into (nights.js). Just now there is no recording yet: then its picture or film, as big as the screen.
+  function see(s) { if (!s) return; if (!window.HubNights) return open(s); HubNights.sight(s.id).then(function (ok) { if (!ok) open(s); }, function () { open(s); }); }
   function open(s) {
     if (!s) return; if (view) view.remove(); view = document.createElement('div'); view.className = 'lk-view';
     view.innerHTML = '<button class="lk-x" aria-label="Close">×</button>' + (s.film ? '<video src="/lookout/' + s.film + '" poster="/lookout/' + s.pic + '" autoplay muted loop playsinline controls></video>' : '<img src="/lookout/' + s.pic + '" alt="">') + '<div class="lk-say"><b>' + U.esc(s.name) + ' · ' + when(s.at) + (s.plate ? ' · ' + U.esc(s.plate) : '') + '</b><small>' + U.esc(s.why || '') + '</small><div class="row"><button class="btn primary" data-lk-yes>That\'s it</button><button class="btn" data-lk-no>Not it</button></div></div>';
