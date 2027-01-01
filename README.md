@@ -307,6 +307,11 @@ Swipe left on the home page (or tap **Cameras** at the bottom).
 **The Cameras app** (swipe up → **Cameras**) has everything about the cameras in four tabs: **Live**, **Recordings**, **Truck** and **Settings**. Swiping left from the home page shows the cameras only, without tabs.
 
 **Recordings** is what every camera saw move, day and night: people, cars, trucks, animals and whatever else, each on a button of its own. A recording with somebody on foot and a car in it is under both.
+
+- **Search**: type who or what, and if you like where and when: *courier*, *dog last night*, *red car garage*. Nova can do it too: "when did the courier come?"
+- Under a recording are the other cameras that saw something at the same moment.
+- The three dots: a brighter picture, sound (Arlo), that camera live now, delete, and on a phone saving the picture or the film. From a live camera the button at the top goes to its recordings.
+
 At the top the day, then the whole day, the daytime or the night, and one camera or all. On the tablet the line at the bottom has a row for each camera: slide a finger along it and let go to play. Pull the bar, or a finger sideways over the
 picture, to go through a recording; tap twice, pinch or press the magnifying glass to zoom in. Seven days are kept and then the oldest goes by itself (sooner when the tablet fills up); the star keeps one for good. A camera on the home Wi-Fi is
 recorded by the hub, from four seconds before something moves until five after; an Arlo records by itself and the hub fetches it. Google says what it was (the same key as Nova), except for a camera in a bedroom or another room inside:

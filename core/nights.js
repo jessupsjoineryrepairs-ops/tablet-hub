@@ -43,6 +43,11 @@ class Clip {
   stop() { if (this.over) return; this.over = true; if (this.me.clip === this) this.me.clip = null; this.out.end(() => this.nights._made(this)); }
 }
 
+// Words that say nothing, what each sort is called, and words that mean much the same.
+const DULL = new Set('a an the any all of in on at to by is was were did do does when who what where show me find search for and or with from there have has had come came go went past video videos recording recordings clip clips camera cameras time times last'.split(' '));
+const SAY = { person: 'person people somebody someone anybody visitor', car: 'car vehicle', truck: 'truck vehicle', animal: 'animal', other: 'movement' };
+const ALSO = { courier: ['courier', 'deliver', 'parcel', 'package', 'postie', 'box '], man: ['man ', 'men ', 'guy'], woman: ['woman', 'women', 'lady'], kid: ['kid', 'child', 'boy', 'girl'], dog: ['dog', 'pupp'], cat: ['cat ', 'cats ', 'kitten'], bike: ['bike', 'bicycl', 'cycl', 'scooter', 'motorb'], ute: ['ute', 'pickup', 'pick up'], truck: ['truck', 'ute ', 'van ', 'lorry'], grey: ['grey', 'gray', 'silver'], rubbish: ['rubbish', 'bin ', 'bins '] };
+Object.assign(ALSO, { delivery: ALSO.courier, deliveries: ALSO.courier, parcel: ALSO.courier, package: ALSO.courier, post: ALSO.courier, postie: ALSO.courier, mail: ALSO.courier.concat('mail'), men: ALSO.man, women: ALSO.woman, lady: ALSO.woman, child: ALSO.kid, children: ALSO.kid, boy: ALSO.kid, girl: ALSO.kid, bicycle: ALSO.bike, scooter: ALSO.bike, pickup: ALSO.ute, gray: ALSO.grey, silver: ALSO.grey, people: ['person'], bin: ALSO.rubbish, star: ['star '], starred: ['star '] });
 class Nights extends EventEmitter {
   constructor({ store, registry, lookout, ask, dir }) {
     super(); Object.assign(this, { store, registry, lookout, ask, dir: dir || path.join(path.dirname(store.FILE), 'nights'), queue: [], asked: 0, recent: new Map(), judged: [] });
@@ -209,6 +214,26 @@ class Nights extends EventEmitter {
     if (x && b.remove) { const s = x.truck && (this.lookout.d.seen || []).some((y) => y.id === x.truck); if (s) this.lookout.change({ id: x.truck, remove: true }); this._gone(x); }
     this.store.save(); this.save(); this.lookout.sync();
   }
+  // ---- Looking for something in words ---- "Go through every camera app and merge their features into mine" (1 January 2027): "courier", "dog last night", "red car garage". Nothing is asked of Google for it:
+  // it goes by what was seen, where and when. Every word has to fit; when nothing has them all, the ones that fit best (but not by the time of day alone).
+  find(words) {
+    const l = String(words || '').toLowerCase().replace(/last night/g, 'lastnight').replace(/this morning/g, 'today morning').match(/[a-z0-9]+/g) || [], ask = l.filter((w) => !DULL.has(w)).slice(0, 8), was = nightOf(Date.now() - DAY), today = nightOf(Date.now()); if (!ask.length) return [];
+    const out = this.book.clips.filter((c) => !c.none).map((c) => {
+      const d = new Date(c.at), h = d.getHours(), k = nightOf(c.at), what = ' ' + [c.what, c.name, kindsOf(c).map((x) => SAY[x] || '').join(' '), c.truck ? this.lookout.d.name || 'truck' : '', c.keep ? 'kept star' : ''].join(' ').toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' ';
+      const when = ' ' + [d.toLocaleDateString('en-NZ', { weekday: 'long', day: 'numeric', month: 'long' }).toLowerCase(), k === today ? 'today' : k === was ? 'yesterday' : '', this.dark(c.at) ? 'night dark ' + (k === was ? 'lastnight' : '') : 'day daytime', h < 5 ? '' : h < 12 ? 'morning' : h < 17 ? 'afternoon' : h < 22 ? 'evening' : ''].join(' ').replace(/[^a-z0-9]+/g, ' ') + ' ';
+      const fit = (t, w) => (ALSO[w] || ALSO[w.replace(/s$/, '')] || [w.length > 3 ? w.replace(/(?:ies|s)$/, '') : w]).some((x) => t.includes(' ' + x)); let n = 0, seen = 0; for (const w of ask) { if (fit(what, w)) { n++; seen++; } else if (fit(when, w)) n++; } return { c, n, seen };
+    });
+    const whole = out.filter((x) => x.n === ask.length); if (whole.length) return whole.map((x) => x.c); const most = Math.max(0, ...out.filter((x) => x.seen).map((x) => x.n)); return most ? out.filter((x) => x.seen && x.n === most).map((x) => x.c) : [];
+  }
+  // The same for Nova, as lines to answer from.
+  tell(words) {
+    const l = this.find(words), t = (at) => new Date(at).toLocaleString('en-NZ', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+    return { found: l.length, newest_first: l.slice().sort((a, b) => b.at - a.at).slice(0, 25).map((c) => t(c.at) + ' ' + c.name + ': ' + (c.what || kindsOf(c).join(' and ') || 'something')) };
+  }
+  // One picture out of a recording, sharp, to keep.
+  async picture(id, t) {
+    const c = this.book.clips.find((x) => x.id === id); if (!c) throw new Error('That recording is gone'); const b = await run(['-ss', Math.max(0, Math.min((c.len || 1) - 0.1, Number(t) || 0)).toFixed(2), '-i', this.file(c.film), '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'mjpeg', '-q:v', '2', 'pipe:1'], null, 2e7, 15000); if (b.length < 200) throw new Error('No picture there'); return b;
+  }
   // For Nova: "did anybody come past last night?"
   said() {
     const d = this.d; if (!d.on) return ''; const t = (at) => new Date(at).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit' }), today = nightOf(Date.now()), was = nightOf(Date.now() - DAY), all = this.book.clips.filter((c) => !c.none && nightOf(c.at) >= was).reverse();
@@ -224,8 +249,9 @@ class Nights extends EventEmitter {
     for (const c of b.clips) { const k = nightOf(c.at), n = by[k] = by[k] || { key: k, n: 0, night: 0 }; if (c.none) continue; n.n++; if (this.dark(c.at)) n.night++; }
     // The days there are to look at: seven of them; before them every time the truck was seen, and after them what was kept.
     for (let i = 0; i <= NIGHTS; i++) { const k = nightOf(Date.now() - i * DAY); if (i < NIGHTS || by[k]) l.push(by[k] || { key: k, n: 0, night: 0 }); }
-    if (mine.length) l.unshift({ key: 'truck', n: mine.length, name: this.lookout.d.name || 'truck' }); if (kept.length) l.push({ key: 'kept', n: kept.length });
-    const k = l.some((n) => n.key === key) ? key : today, list = k === 'truck' ? mine : k === 'kept' ? kept : b.clips.filter((c) => nightOf(c.at) === k);
+    const words = /^find:/.test(key || '') ? key.slice(5).trim().slice(0, 60) : '', hits = words ? this.find(words).slice(0, 300) : null; if (words) l.unshift({ key: 'find:' + words, n: hits.length, name: words });
+    if (mine.length) l.splice(words ? 1 : 0, 0, { key: 'truck', n: mine.length, name: this.lookout.d.name || 'truck' }); if (kept.length) l.push({ key: 'kept', n: kept.length });
+    const k = words ? 'find:' + words : l.some((n) => n.key === key) ? key : today, list = words ? hits : k === 'truck' ? mine : k === 'kept' ? kept : b.clips.filter((c) => nightOf(c.at) === k);
     return { on: !!d.on, all: !!d.all, from: d.from, until: d.until, recording: this.now(), tonight: today, night: k, nights: l, full: !!this.full, used: Math.round(this.used()), waiting: this.queue.length + (this.fetching ? 1 : 0), problem: this.problem || null, truck: this.lookout.d.on && this.lookout.d.photos.length ? this.lookout.d.name || 'truck' : '',
       cams: this.cameras().map((c) => { const w = this.lookout.watches.get(c.id); return { id: c.id, name: c.name, on: cams.includes(c.id), arlo: c.adapter === 'arlo', inside: INSIDE.test(c.name + ' ' + (c.room || '')), state: c.adapter === 'arlo' ? 'arlo' : w ? w.state : 'off', rec: !!(w && w.run && w.run.clip) }; }),
       clips: list.map((c) => ({ id: c.id, cam: c.cam, name: c.name, at: c.at, len: c.len, kind: kindsOf(c)[0] && (c.truck ? c.kind : kindsOf(c)[0]), kinds: kindsOf(c), what: c.what || '', film: c.film, pic: c.pic, keep: !!c.keep, truck: c.truck || '', maybe: !!c.truck && !c.sure && /^might/.test(c.what || ''), seen: !!c.seen, none: !!c.none, hit: c.hit || 0, size: c.size, fixed: !!c.mended })) };

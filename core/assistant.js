@@ -259,6 +259,11 @@ const TOOLS = [
   { name: 'delete_list', description: 'Delete a whole named list. Only when they ask to delete that list. It can be brought back with restore_list.', input_schema: { type: 'object', properties: { list: { type: 'string' } }, required: ['list'] } },
   { name: 'restore_list', description: 'Bring back a list that was deleted (the last one, if they don\'t say which).', input_schema: { type: 'object', properties: { list: { type: 'string' } } } },
   {
+    name: 'find_recordings',
+    description: 'Look through what the cameras recorded in the last seven days: "when did the courier come?", "was there a dog on the lawn last night?", "did a red car stop here on Tuesday?". Gives the times and what was seen. Use it for anything about the cameras that the snapshot doesn\'t answer. show: also open them on the screen, when they want to see them.',
+    input_schema: { type: 'object', properties: { words: { type: 'string', description: 'A few words: who or what, and if they said so the camera and the day, such as "courier doorbell tuesday" or "dog last night"' }, show: { type: 'boolean' } }, required: ['words'] },
+  },
+  {
     name: 'show_page',
     description: 'Open a page on the hub\'s screen, when they ask to see or open it. recordings: what moved in front of the cameras, every day and night.',
     input_schema: { type: 'object', properties: { page: { type: 'string', enum: ['home', 'rooms', 'cameras', 'recordings', 'calendar', 'mail', 'shopping', 'lists', 'music', 'youtube'] } }, required: ['page'] },
@@ -844,6 +849,7 @@ class Assistant {
       }
       case 'delete_list': return { done: 'Deleted the ' + this._lists().remove(input.list).name + ' list. Say "bring back the list" if you didn\'t mean to', page: 'lists' };
       case 'restore_list': { const l = this._lists().restore(input.list); return { done: 'The ' + l.name + ' list is back', page: 'lists:' + l.id }; }
+      case 'find_recordings': { if (!this.nights) throw new Error('There are no recordings'); const r = this.nights.tell(input.words); return input.show && r.found ? Object.assign(r, { done: 'Opened them', page: 'recordings', camera: 'find:' + String(input.words).slice(0, 60) }) : r; }
       case 'show_page': return { done: 'Opened ' + input.page, page: input.page };
       case 'delete_calendar_event': {
         const g = this._google();

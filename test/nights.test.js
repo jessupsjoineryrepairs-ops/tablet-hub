@@ -93,3 +93,14 @@ test('people and a car in one recording: it is under both', async () => {
 test('a film that won\'t play here is made into one that does, once', async () => {
   const h = home(() => '{}'), { n } = h; put(h, 'f1', Date.now(), {}); fs.writeFileSync(n.file('f1.mp4'), Buffer.alloc(3000, 7)); await Promise.all([n.mend('f1'), n.mend('f1')]); assert.strictEqual(fs.readFileSync(n.file('f1.mp4')).length, 3000); assert.strictEqual(n.view().clips[0].fixed, true); assert.deepStrictEqual(h.files(), ['f1.jpg', 'f1.mp4']); await assert.rejects(n.mend('f1'), /won't play/); await assert.rejects(n.mend('nope'), /gone/);
 });
+
+// "Go through every camera app and merge their UI and features into mine" (1 January 2027)
+test('looking for something in words: who or what, where and when; the same for Nova', async () => {
+  const { n } = home(() => '{}'), at = (back, h, m) => { const d = new Date(); d.setDate(d.getDate() - back); d.setHours(h, m || 0, 0, 0); return d.getTime(); }, put = (id, t, name, kinds, what, more) => n.book.clips.push(Object.assign({ id, at: t, len: 9, cam: name, name, kinds, kind: kinds[0], what, film: id + '.mp4' }, more));
+  n.lookout.d.name = 'green van';
+  put('a', at(2, 14), 'Doorbell', ['person'], 'a courier puts a box down'); put('b', at(2, 15), 'Front Lawn', ['animal'], 'a dog runs across'); put('c', at(3, 23), 'Front Lawn', ['person', 'animal'], 'a man walks a dog'); put('d', at(3, 10), 'Garage', ['car'], 'a red hatchback drives past', { keep: true }); put('e', at(3, 9), 'Garage', ['car'], 'a silver car reverses'); put('f', at(1, 23), 'Front Lawn', ['animal'], 'a cat sits down'); put('g', at(4, 12), 'Garage', ['truck'], 'the truck drives past', { truck: 'x' }); put('h', at(4, 13), 'Patio', ['other'], 'a dog barks', { none: true });
+  const is = (w, ...l) => assert.deepStrictEqual(n.find(w).map((c) => c.id).sort(), l, w); is('When did the courier come?', 'a'); is('parcel', 'a'); is('dogs', 'b', 'c'); is('dog night', 'c'); is('dog front lawn afternoon', 'b'); is('people', 'a', 'c'); is('red car', 'd'); is('grey car', 'e'); is('cat last night', 'f'); is('starred', 'd'); is('green van', 'g'); is('vehicle garage morning', 'd', 'e');
+  is('red dog', 'b', 'c', 'd'); is('elephant'); is('elephant night'); is('the'); is('');
+  is('dog ' + new Date(at(2, 15)).toLocaleDateString('en-NZ', { weekday: 'long' }), 'b'); const v = n.view('find: courier '); assert.strictEqual(v.night, 'find:courier'); assert.deepStrictEqual([v.nights[0].key, v.nights[0].n, v.nights[1].key], ['find:courier', 1, 'truck']); assert.deepStrictEqual(v.clips.map((c) => c.id), ['a']); assert.strictEqual(n.view('find:').night, n.view().night);
+  const t = n.tell('dog'); assert.strictEqual(t.found, 2); assert.match(t.newest_first[0], /2:00|3:00.*Front Lawn: a dog runs across/); await assert.rejects(n.picture('zz', 1), /gone/);
+});
