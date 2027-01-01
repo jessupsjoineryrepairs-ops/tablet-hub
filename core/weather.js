@@ -70,6 +70,8 @@ function together(h) {
   });
 }
 const WET = { rain: 1, storm: 1, snow: 1 };
+// How many of the five have rain in that hour, 0 to 1.
+const soaked = (x) => { let n = 0, d = 0; for (const e of x.each) if (e) { d += e.w; if (e.mm >= 0.1) n += e.w; } return d ? Math.round(n / d * 100) / 100 : 0; };
 // The picture of some of those hours: wet or dry first, then which. wet: how many percent of them have rain in it. part: see pictureOf.
 function seen(hours, part) {
   const votes = {}; let wet = 0, all = 0;
@@ -91,7 +93,7 @@ function pictures(h, now) {
   }
   const night = now ? one(all.filter((x) => x.t >= now.slice(0, 13)).slice(0, 13)) : null;
   const left = now ? one(on(now.slice(0, 10), Number(now.slice(11, 13)) + 1, 21)) : null; // this morning's rain is no longer a chance of rain (an hour's rain is that of the hour before it)
-  return { days, night, left, hours: now ? all.filter((x) => x.t > now.slice(0, 13) + ':00').slice(0, 27).map((x) => ({ t: x.t, temp: x.temp, chance: x.chance, gust: x.gust })) : [] };
+  return { days, night, left, hours: now ? all.filter((x) => x.t > now.slice(0, 13) + ':00').slice(0, 27).map((x) => ({ t: x.t, temp: x.temp, chance: x.chance, gust: x.gust, wet: soaked(x) })) : [] };
 }
 // The station's forecast with Open-Meteo's pictures on it: the temperatures stay the station's. sky.today / sky.evening: the place's date, and is it the evening.
 function withPictures(f, sky) {
@@ -236,6 +238,8 @@ class Weather extends EventEmitter {
     return this.sky && Date.now() - this.sky.at < 6 * 3600000 ? this.sky : null;
   }
 
+  // How many of the weather services have rain here in the next three hours: 0 to 1, or null. For "dry for hours" on the home page (core/radar.js).
+  wetSoon(now) { const k = this.sky, t = now || Date.now(); if (!k || t - k.at > 6 * 3600000) return null; const from = Date.parse(k.from + 'Z') + t - k.at, l = (k.hours || []).filter((h) => { const u = Date.parse(h.t + 'Z'); return u > from && u - 3600000 < from + 3 * 3600000; }); return l.length ? Math.max(...l.map((h) => h.wet || 0)) : null; } // (an hour's rain is that of the hour before it)
   // Today's hourly forecast, so the detail view can show the forecast peak alongside what the station recorded.
   async fetchHourly(o, q, s) {
     if (o.lat == null || Date.now() - this.lastHourly < 30 * 60000) return;

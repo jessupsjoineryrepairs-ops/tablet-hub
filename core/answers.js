@@ -71,6 +71,7 @@ function soon(t) {
   if ((m = /^(.+) now$/.exec(t))) return 'Yes, ' + (/^(raining|spitting)$/i.test(m[1]) ? 'it\'s ' : 'there\'s ') + m[1].toLowerCase() + ' now.';
   if ((m = /^(.+?) (?:in (\d+) min|any minute|in an hour)$/.exec(t))) return 'Yes, ' + (/^spitting$/i.test(m[1]) ? 'a bit of spitting' : m[1].toLowerCase()) + (m[2] ? ' in about ' + m[2] + ' minutes' : /minute$/.test(t) ? ' any minute now' : ' in about an hour') + '.';
   if ((m = /^Rain in (an hour|\d+ hours?)\?$/.exec(t))) return 'Maybe, in about ' + m[1] + '.';
+  if (/^(light )?rain about$/i.test(t)) return 'It might. There\'s ' + t.toLowerCase() + ', but none on its way here that I can see.';
   return /^(might|showers about|drizzle on)/i.test(t) ? 'It might, quite soon.' : /^dry for/i.test(t) ? 'Not for the next three hours.' : '';
 }
 
