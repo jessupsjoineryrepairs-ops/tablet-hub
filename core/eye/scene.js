@@ -2,11 +2,13 @@
 // What moved in a recording, and what went past a camera: worked out on the tablet itself from what its own eye sees (run.js). This runs in the eye's own process.
 const { spawn } = require('child_process'), { shifted, W, H } = require('../shifted');
 
+// Some Arlos keep a wide picture squeezed into a square, and say how wide it has to be shown. First that, then: otherwise everybody is half as wide as they are, and a small picture over the film doesn't fit it.
+const SQUARE = 'scale=trunc(iw*sar/2)*2:ih,setsar=1,';
 // ---- Pictures as plain numbers ----
 function ppm(b) { const m = /^P6\s+(\d+)\s+(\d+)\s+255\s/.exec(b.toString('latin1', 0, 40)); if (!m) throw new Error('No picture there'); const w = Number(m[1]), h = Number(m[2]), px = b.subarray(m[0].length, m[0].length + w * h * 3); if (px.length < w * h * 3) throw new Error('No picture there'); return { px, w, h }; }
 function ff(args, input) {
   return new Promise((ok, no) => {
-    const p = spawn(process.env.HUB_FFMPEG || 'ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-threads', '2'].concat(args, ['-frames:v', '1', '-vf', 'scale=w=-2:h=min(1080\\,ih)', '-f', 'image2pipe', '-c:v', 'ppm', 'pipe:1']), { stdio: [input ? 'pipe' : 'ignore', 'pipe', 'ignore'] }), l = [], t = setTimeout(() => p.kill('SIGKILL'), 20000);
+    const p = spawn(process.env.HUB_FFMPEG || 'ffmpeg', ['-hide_banner', '-loglevel', 'error', '-nostdin', '-threads', '2'].concat(args, ['-frames:v', '1', '-vf', SQUARE + 'scale=w=-2:h=min(1080\\,ih)', '-f', 'image2pipe', '-c:v', 'ppm', 'pipe:1']), { stdio: [input ? 'pipe' : 'ignore', 'pipe', 'ignore'] }), l = [], t = setTimeout(() => p.kill('SIGKILL'), 20000);
     try { require('os').setPriority(p.pid, 10); } catch (e) { /* not allowed here: fine */ } if (input) { p.stdin.on('error', () => {}); p.stdin.end(input); } p.stdout.on('data', (d) => l.push(d)); p.on('error', (e) => { clearTimeout(t); no(e); }); p.on('close', () => { clearTimeout(t); try { ok(ppm(Buffer.concat(l))); } catch (e) { no(e); } });
   });
 }
@@ -30,34 +32,84 @@ function colour(p, d) {
   const top = Object.keys(n).sort((a, b) => n[b] - n[a])[0]; return { name: !all || grey > whole.length * 0.95 ? '' : n[top] > all * 0.34 ? top : '', dark: all ? dark / all : 1, light: here.length ? half(here) / half(whole) : 0, strong: half(sat) };
 }
 
-const CARS = ['car', 'truck'], PETS = ['dog', 'cat', 'horse', 'sheep'], sortOf = (d) => (d.is === 'bike' ? 'person' : CARS.includes(d.is) ? d.is : PETS.includes(d.is) ? 'animal' : d.is);
+const SURE = 0.75, SLIM = 0.42, CARS = ['car', 'truck'], PETS = ['dog', 'cat', 'horse', 'sheep'], sortOf = (d) => (d.is === 'bike' || d.is === 'board' ? 'bike' : CARS.includes(d.is) ? d.is : PETS.includes(d.is) ? 'animal' : d.is);
 const mid = (d) => [d.x + d.w / 2, d.y + d.h / 2], within = (d, v, m) => { const [x, y] = mid(d); return x > v.x - m && x < v.x + v.w + m && y > v.y - m && y < v.y + v.h + m; };
+// Does the picture still show the same in that place? Looked at in six by six parts: most of them as they were, whoever stands in front of the rest. What is drawn round a large van near the camera jumps about, the van doesn't.
+function stays(a, b, d, g) {
+  const N = 6, M = 5, sx = b.w * g.x, sy = b.h * g.y, x0 = Math.max(0.005, d.x), x1 = Math.min(0.995, d.x + d.w), y0 = Math.max(0.005, d.y), y1 = Math.min(0.995, d.y + d.h), dot = (p, x, y) => { let n = 0; for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const o = (Math.max(0, Math.min(p.h - 1, y + j * 2)) * p.w + Math.max(0, Math.min(p.w - 1, x + i * 2))) * 3; n += p.px[o] * 3 + p.px[o + 1] * 6 + p.px[o + 2]; } return n / 90; };
+  if (x1 - x0 < 0.02 || y1 - y0 < 0.02) return false; const A = [], B = []; for (let j = 0; j < N * M; j++) for (let i = 0; i < N * M; i++) { const x = x0 + (x1 - x0) * (i + 0.5) / (N * M), y = y0 + (y1 - y0) * (j + 0.5) / (N * M); A.push(dot(a, Math.round(x * a.w), Math.round(y * a.h))); B.push(dot(b, Math.round(x * b.w + sx), Math.round(y * b.h + sy))); }
+  const light = B.map((v, i) => v - A[i]).sort((p, q) => p - q)[A.length >> 1]; let same = 0, rough = 0; if (Math.abs(light) > 30) return false;
+  for (let n = 0; n < N * N; n++) {
+    let ma = 0, mb = 0, off = 0; const l = []; for (let j = 0; j < M; j++) for (let i = 0; i < M; i++) { const k = (Math.floor(n / N) * M + j) * N * M + (n % N) * M + i; l.push(k); ma += A[k] / M / M; mb += B[k] / M / M; off += Math.abs(B[k] - A[k] - light) / M / M; }
+    let ab = 0, aa = 0, bb = 0; for (const k of l) { ab += (A[k] - ma) * (B[k] - mb); aa += (A[k] - ma) ** 2; bb += (B[k] - mb) ** 2; } const flat = aa < 25 * 30 && bb < 25 * 30, ok = flat ? off < 7 : off < 30 && ab > 0.75 * Math.sqrt(aa * bb); if (ok) { same++; if (!flat) rough++; } else if (!flat) rough += 0;
+  }
+  return same >= N * N * 0.55 && rough >= 3;
+}
 // shots: [{ t, l: what was seen, views: where something moved just then, turn(o): how far the whole picture went between it and another }] -> what really moved. A car that is in the same place twice is
 // parked, whatever moves in front of it; a person counts as well when they stand there.
+// Is it the same one in the same place? Somebody who walks in front of it hides a part of it, so two sides of it will do (not one that is cut off by the edge of the picture).
+function stands(d, e, g, lim) {
+  const a = { l: d.x + g.x, r: d.x + d.w + g.x, t: d.y + g.y, b: d.y + d.h + g.y }, c = { l: e.x, r: e.x + e.w, t: e.y, b: e.y + e.h }, same = (k) => Math.abs(a[k] - c[k]) < lim && a[k] > 0.01 && a[k] < 0.99;
+  const w = Math.min(a.r, c.r) - Math.max(a.l, c.l), h = Math.min(a.b, c.b) - Math.max(a.t, c.t); return (same('l') || same('r')) && (same('t') || same('b')) && w > 0 && h > 0 && w * h > Math.min(d.w * d.h, e.w * e.h) * 0.7 && Math.max(d.w, e.w) < Math.min(d.w, e.w) * 2;
+}
 function movers(shots) {
   const out = []; shots.forEach((s, n) => { for (const d of s.l) {
     const car = CARS.includes(d.is), near = s.views.some((v) => within(d, v, 0.01) && d.w < v.w * 2.2); let still = 0, moved = 0;
-    shots.forEach((o, m) => { if (m === n || Math.abs(o.t - s.t) < 0.3) return; const g = s.turn ? s.turn(o) : { x: 0, y: 0 }; if (!g) return; const lim = Math.max(g.x || g.y ? 0.03 : 0.012, d.w * 0.07), same = o.l.filter((e) => e.is === d.is || (CARS.includes(e.is) && car)), go = same.map((e) => Math.max(Math.abs(e.x - d.x - g.x), Math.abs(e.x + e.w - d.x - d.w - g.x), Math.abs(e.y - d.y - g.y), Math.abs(e.y + e.h - d.y - d.h - g.y))); if (go.some((x) => x < lim)) still++; else if (go.some((x) => x < 0.5)) moved++; });
-    if (car ? still || !(near || (moved && d.sure > 0.55)) || (!moved && d.sure < 0.5) : d.is === 'person' ? !(near || (moved && d.sure > 0.5) || d.sure > 0.7) : still || !(near || moved) || d.sure < 0.5) continue; out.push(Object.assign({ shot: n, near }, d));
+    shots.forEach((o, m) => { if (m === n || Math.abs(o.t - s.t) < 0.3) return; const g = s.turn ? s.turn(o) : { x: 0, y: 0 }; if (!g) return; const lim = Math.max(g.x || g.y ? 0.03 : 0.012, d.w * 0.07), same = o.l.filter((e) => e.is === d.is || (CARS.includes(e.is) && car)); if (car && (same.some((e) => stands(d, e, g, lim)) || (s.pic && o.pic && stays(s.pic, o.pic, d, g)))) { still++; return; } const go = same.map((e) => Math.max(Math.abs(e.x - d.x - g.x), Math.abs(e.x + e.w - d.x - d.w - g.x), Math.abs(e.y - d.y - g.y), Math.abs(e.y + e.h - d.y - d.h - g.y))); if (go.some((x) => x < lim)) still++; else if (go.some((x) => x < 0.5)) moved++; });
+    if (car && still) out.parked = true;
+    if (car ? still || !(near || (moved && d.sure > 0.55)) || (!moved && d.sure < 0.5) : d.is === 'person' ? !(near || (moved && d.sure > 0.5) || d.sure > 0.7) : still || !(near || moved) || d.sure < 0.5) continue; out.push(Object.assign({ shot: n, at: s.t, near }, d));
   } });
-  return out.filter((d) => !(PETS.includes(d.is) && out.some((p) => p.shot === d.shot && p.is === 'person' && within(d, p, 0) && d.h > p.h * 0.6))); // (somebody who bends down isn't a dog)
+  const all = out; const l = out.filter((d) => !(PETS.includes(d.is) && out.some((p) => p.shot === d.shot && p.is === 'person' && within(d, p, 0) && d.h > p.h * 0.6))); l.parked = !!all.parked && !l.some((d) => CARS.includes(d.is)); return l; // (somebody who bends down isn't a dog)
 }
 // In a few words, for the list: "White car", "2 people and a dog".
-function words(l, shots, dim) {
-  const by = {}; for (const d of l) { const k = d.is === 'bike' ? 'person' : d.is, n = by[k] = by[k] || {}; if (d.is !== 'bike') (n[d.shot] = n[d.shot] || []).push(d); else n.bike = 1; } const out = [];
+function words(l, shots, dim, ride) {
+  const by = {}; for (const d of l) { const k = d.is === 'bike' ? 'person' : d.is, n = by[k] = by[k] || {}; if (d.is !== 'bike') (n[d.shot] = n[d.shot] || []).push(d); else n.bike = 1; } if (ride && by.person && !by.person.bike) by.person.bike = 2; const out = [];
   for (const k of ['person', 'truck', 'car', 'dog', 'cat', 'horse', 'sheep']) { const n = by[k]; if (!n) continue; const bike = n.bike; delete n.bike; const some = Object.values(n).sort((a, b) => b.length - a.length)[0] || [], most = Math.max(1, some.length);
     if (k === 'truck' && by.car && l.filter((d) => d.is === 'car').length > l.filter((d) => d.is === 'truck').length) continue; if (k === 'car' && by.truck && out.some((t) => /truck/.test(t))) continue; // (the same one, taken for a car in one picture and a truck in the next)
-    const big = l.filter((d) => d.is === k).sort((a, b) => b.w * b.h - a.w * a.h)[0], c = big && CARS.includes(k) && !dim && most === 1 ? colour(shots[big.shot].pic, big).name : ''; out.push(k === 'person' ? (most > 1 ? most + ' people' : 'person') + (bike ? (most > 1 ? ' on bikes' : ' on a bike') : '') : most > 1 ? most + ' ' + (k === 'sheep' ? k : k + 's') : (c ? c + ' ' : '') + k); }
+    const big = l.filter((d) => d.is === k).sort((a, b) => b.w * b.h - a.w * a.h)[0], c = big && CARS.includes(k) && !dim && most === 1 ? colour(shots[big.shot].pic, big).name : ''; out.push(k === 'person' ? (most > 1 ? most + ' people' : 'person') + (bike ? (most > 1 ? ' on bikes' : ' on a bike') + (bike > 1 ? ' or scooter' + (most > 1 ? 's' : '') : '') : '') : most > 1 ? most + ' ' + (k === 'sheep' ? k : k + 's') : (c ? c + ' ' : '') + k); }
   const t = out.map((x, i) => (i && !/^\d/.test(x) ? (/^[aeiou]/.test(x) ? 'an ' : 'a ') + x : x)); return t.length > 1 ? t.slice(0, -1).join(', ') + ' and ' + t[t.length - 1] : t[0] || '';
 }
+const size = (d) => Math.max(0.0001, (Math.min(1, d.x + d.w) - Math.max(0, d.x)) * (Math.min(1, d.y + d.h) - Math.max(0, d.y)));
 // A recording: views are the places and moments something moved ({ t, x, y, w, h }, in shares of the picture). Gives back { kinds, what, l }.
-async function recording(look, { file, views, len, dim }) {
+// all: look through the whole of it as well. An Arlo only starts when somebody is there already: when they stand at the door the whole time, nothing seems to move but the door behind them
+// ("we walked past the doorbell a lot tonight and there's none", 1 January 2027).
+async function recording(look, { file, views, len, dim, all }) {
   const at = [], put = (t) => { const o = at.find((x) => Math.abs(x.t - t) < 0.12); if (o) return o; const n = { t, views: [] }; at.push(n); return n; }, end = Math.max(0.1, len - 0.3); for (const v of views) put(Math.max(0, Math.min(end, v.t))).views.push(v);
-  const m = views[views.length >> 1] || { t: len / 2 }, first = put(Math.max(0, Math.min(end, m.t))), other = at.filter((x) => Math.abs(x.t - first.t) > 0.8).sort((a, b) => Math.abs(b.t - first.t) - Math.abs(a.t - first.t))[0] || put(m.t > len / 2 ? len * 0.25 : len * 0.8); first.all = other.all = true;
+  const m = views[views.length >> 1] || { t: len / 2 }, first = put(Math.max(0, Math.min(end, m.t))), other = at.filter((x) => Math.abs(x.t - first.t) > 0.8).sort((a, b) => Math.abs(b.t - first.t) - Math.abs(a.t - first.t))[0] || put(m.t > len / 2 ? len * 0.25 : len * 0.8); first.all = other.all = true; if (all) for (let i = 0, n = Math.max(3, Math.min(6, Math.round(len / 4))); i < n; i++) { const t = end * (i + 0.5) / n, near = at.find((x) => Math.abs(x.t - t) < 0.8); (near || put(t)).all = true; }
   const shots = []; for (const s of at.sort((a, b) => a.t - b.t)) { let pic; try { pic = await frame(file, s.t); } catch (e) { continue; } const sq = s.views.filter((v) => v.w < 0.9).map((v) => around(v, pic.w, pic.h)).concat(s.all ? tiles(pic.w, pic.h) : []); if (!sq.length) continue; shots.push(Object.assign(s, { pic, grey: small(pic), l: await look(pic, sq) })); } if (!shots.length) throw new Error('No picture there');
   const turned = new Map(), turn = (a) => (b) => { const k = shots.indexOf(a) * 99 + shots.indexOf(b); if (!turned.has(k)) turned.set(k, moved(a.grey, b.grey)); return turned.get(k); }; for (const s of shots) s.turn = turn(s);
-  const l = movers(shots), kinds = [...new Set(l.map(sortOf))]; if (kinds.includes('car') && kinds.includes('truck')) kinds.splice(kinds.indexOf(l.filter((d) => d.is === 'truck').length * 2 > l.filter((d) => d.is === 'car').length ? 'car' : 'truck'), 1);
-  const say = words(l, shots, dim); const sure = {}; for (const d of l) { const k = sortOf(d); if (kinds.includes(k) || CARS.includes(k)) sure[kinds.includes(k) ? k : kinds.find((y) => CARS.includes(y))] = Math.max(sure[kinds.includes(k) ? k : kinds.find((y) => CARS.includes(y))] || 0, Math.round(d.sure * 100) / 100); } return { kinds, sure, what: say ? say[0].toUpperCase() + say.slice(1) : '', l };
+  const was = movers(shots), l = await real(look, file, shots, was, len), ride = await riding(look, shots, l), kinds = [...new Set(l.filter((d) => d.is !== 'board').map(sortOf))]; if (ride && !kinds.includes('bike')) kinds.push('bike'); if (kinds.includes('bike') && !kinds.includes('person')) kinds.push('person'); if (kinds.includes('car') && kinds.includes('truck')) kinds.splice(kinds.indexOf(l.filter((d) => d.is === 'truck').length * 2 > l.filter((d) => d.is === 'car').length ? 'car' : 'truck'), 1);
+  const say = words(l.filter((d) => d.is !== 'board'), shots, dim, ride); const sure = ride ? { bike: Math.round(ride * 100) / 100 } : {}; for (const d of l) { const k = sortOf(d); if (kinds.includes(k) || CARS.includes(k)) sure[kinds.includes(k) ? k : kinds.find((y) => CARS.includes(y))] = Math.max(sure[kinds.includes(k) ? k : kinds.find((y) => CARS.includes(y))] || 0, Math.round(d.sure * 100) / 100); } // Where it's to be seen best: for the picture in the list.
+  const main = ['person', 'bike', 'animal', 'car', 'truck'].find((k) => l.some((d) => sortOf(d) === k)), top = l.filter((d) => sortOf(d) === main).sort((a, b) => b.sure * Math.sqrt(size(b)) - a.sure * Math.sqrt(size(a)))[0]; return { kinds, sure, at: top && { t: shots[top.shot].t, x: Math.max(0, top.x), y: Math.max(0, top.y), w: Math.min(1, top.x + top.w) - Math.max(0, top.x), h: Math.min(1, top.y + top.h) - Math.max(0, top.y) }, what: say ? say[0].toUpperCase() + say.slice(1) : '', l, parked: was.parked, doubt: l.length < was.length };
+}
+// "Front lawn picked up a bug and classed it as a person, can you filter out the bugs" (1 January 2027). A moth in front of the lens or a spider on it can have the shape of somebody in one picture. Somebody
+// real is still there a moment before and after, in the same shape: so when it isn't sure, it looks again just there. Gives back the ones that are real.
+// (Tried with a hundred real insects cut out of photos and put in front of a lens, and a hundred people: somebody is slim and upright, or plain to see every time; an insect is broad, and there one moment and gone
+// the next. "wide" is the width in heights; "two" how sure it was at the two best of the other looks.)
+const unsure = (d, wide) => (PETS.includes(d.is) ? d.sure < 0.9 : d.is === 'person' ? d.sure < (wide < SLIM ? 0.7 : 0.9) : false), edge = (d) => d.x < 0.01 || d.x + d.w > 0.99 || d.y + d.h > 0.99;
+const holds = (d, wide, two) => (PETS.includes(d.is) ? two >= 0.6 : wide < SLIM ? two >= 0.4 : edge(d) ? two >= 0.5 && d.sure + 2 * two >= 1.6 : d.sure + 2 * two >= 1.89);
+async function real(look, file, shots, l, len) {
+  const out = [], good = new Set(), wide = (d) => d.w * shots[d.shot].pic.w / (d.h * shots[d.shot].pic.h), tried = {}; for (const d of l) if (!unsure(d, wide(d))) good.add(sortOf(d));
+  for (const d of l.slice().sort((a, b) => b.sure - a.sure)) {
+    if (good.has(sortOf(d))) { out.push(d); continue; } tried[sortOf(d)] = (tried[sortOf(d)] || 0) + 1; if (tried[sortOf(d)] > 4) continue; const s = shots[d.shot], seen = [];
+    for (const dt of [-0.35, 0.35, -0.7, 0.7]) {
+      const t = s.t + dt; if (t < 0 || t > len - 0.2) continue; let p; try { p = await frame(file, t); } catch (e) { continue; } const side = Math.min(Math.max(p.w, p.h), Math.max(260, d.h * p.h * 1.7, d.w * p.w * 1.7)), x = (d.x + d.w / 2) * p.w - side / 2, y = (d.y + d.h / 2) * p.h - side / 2;
+      const same = (await look(p, [{ x, y, side }], 0.2)).filter((e) => sortOf(e) === sortOf(d) && Math.abs(Math.log(e.h / d.h)) < 0.5).sort((a, b) => b.sure - a.sure)[0]; seen.push(same ? same.sure : 0);
+    }
+    seen.sort((a, b) => b - a); const two = ((seen[0] || 0) + (seen[1] || 0)) / 2; d.again = two;
+    if (holds(d, wide(d), two)) { good.add(sortOf(d)); out.push(d); }
+  }
+  return l.filter((d) => out.includes(d));
+}
+// "Can I have a scooter and motorbike group too" (1 January 2027). Under somebody's feet: wheels? A scooter is thin, so it's looked at from close by, and it has to be there in two pictures (or to be plain).
+// (Shoes and their shadow look like a board as well, but a very flat one.)
+// Gives back how sure it is, or 0.
+async function riding(look, shots, l) {
+  const at = []; for (const d of l.filter((x) => x.is === 'person').sort((a, b) => b.w * b.h - a.w * a.h)) if (at.filter((x) => x.shot === d.shot).length < 2 && at.length < 6) at.push(d); const seen = new Map();
+  for (const d of at) {
+    const p = shots[d.shot].pic, side = Math.max(160, d.h * p.h * 1.5), low = d.y + d.h; for (const e of await look(p, [{ x: (d.x + d.w / 2) * p.w - side / 2, y: (d.y + d.h * 0.6) * p.h - side / 2, side }], 0.22)) {
+      if (e.is !== 'bike' && e.is !== 'board') continue; const x = e.x + e.w / 2, b = e.y + e.h; if (x < d.x - d.w * 0.3 || x > d.x + d.w * 1.3 || Math.abs(b - low) > d.h * 0.2 || e.h > d.h * 0.9 || e.h < d.h * 0.25 || e.w > Math.max(d.w * 2.6, d.h * p.h / p.w * 1.3)) continue; seen.set(d.shot, Math.max(seen.get(d.shot) || 0, e.sure)); } }
+  const s = [...seen.values()].sort((a, b) => b - a); return s[0] >= 0.5 || (s.length > 1 && s[1] >= 0.3) ? s[0] : 0;
 }
 // The camera itself turned between two pictures? Mostly it didn't: then that is quickly seen, and there is nothing to work out.
 function moved(a, b) { let s = 0, n = 0; for (let i = 0; i < a.length; i++) s += b[i] - a[i]; s = Math.max(-25, Math.min(25, s / a.length)); for (let i = 0; i < a.length; i++) if (Math.abs(b[i] - a[i] - s) < 9) n++; return n > a.length * 0.7 ? { x: 0, y: 0 } : shifted(a, b); }
@@ -66,4 +118,4 @@ async function vehicles(look, { pics, dim, wide }) {
   const out = []; for (let n = 0; n < pics.length && n < 3; n++) { const p = await jpeg(Buffer.from(pics[n])), long = Math.max(p.w, p.h), side = Math.min(p.w, p.h), at = (s) => ({ x: (p.w - s) / 2, y: (p.h - s) / 2, side: s }); let l = (await look(p, (wide ? tiles(p.w, p.h) : []).concat(at(long)), 0.22)).filter((d) => CARS.includes(d.is)); if (!l.length && !wide && long > side * 1.2) l = (await look(p, [at(side)], 0.22)).filter((d) => CARS.includes(d.is));
     for (const d of l) { const c = colour(p, d), k = (v) => Math.round(Math.max(0, Math.min(1, v)) * 1000); out.push({ n, body: d.is, sure: Math.round(d.sure * 100), box: [k(d.y), k(d.x), k(d.y + d.h), k(d.x + d.w)], colour: dim ? '' : c.name, dark: c.dark, light: c.light, strong: c.strong }); } } return out;
 }
-module.exports = { recording, vehicles, movers, words, colour, around, tiles, moved, ppm, jpeg, frame };
+module.exports = { SQUARE, unsure, holds, riding, stays, recording, vehicles, movers, words, colour, around, tiles, moved, ppm, jpeg, frame };

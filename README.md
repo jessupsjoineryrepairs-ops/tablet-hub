@@ -306,7 +306,7 @@ Swipe left on the home page (or tap **Cameras** at the bottom).
 
 **The Cameras app** (swipe up → **Cameras**) has everything about the cameras in four tabs: **Live**, **Recordings**, **Truck** and **Settings**. Swiping left from the home page shows the cameras only, without tabs.
 
-**Recordings** is what every camera saw move, day and night: people, cars, trucks and animals, each on a button of its own. A recording with somebody on foot and a car in it is under both. Rain, leaves and lights that nobody wants to see are left out and deleted after two days.
+**Recordings** is what every camera saw move, day and night: people, bikes (scooters, motorbikes and bicycles; whoever rides one is under people as well), cars (utes, vans and trucks too) and animals, each on a button of its own. A recording with somebody on foot and a car in it is under both. A parked car doesn't count, nor does an insect on the lens. What an Arlo recorded is always in the list, and one that didn't come through is fetched again later. Filed wrongly? The three dots, **Belongs under**: that stays. Rain, leaves and lights that nobody wants to see are left out and deleted after two days.
 
 - **Search**: type who or what, and if you like where and when: *courier*, *dog last night*, *red car garage*. Nova can do it too: "when did the courier come?"
 - The three dots: the other cameras that saw something at the same moment, **Not it** (for the truck), a brighter picture, sound (Arlo), that camera live now, delete, and on a phone saving the picture or the film. From a live camera the button at the top goes to its recordings.

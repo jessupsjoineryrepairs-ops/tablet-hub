@@ -4,7 +4,7 @@
 const fs = require('fs'), path = require('path');
 const half = (h) => { const s = h & 0x8000 ? -1 : 1, x = (h >> 10) & 31, f = h & 1023; return x === 0 ? s * f * Math.pow(2, -24) : x === 31 ? s * 65504 : s * (1 + f / 1024) * Math.pow(2, x - 15); };
 // What it is asked about, out of the ninety sorts of things it knows.
-const SORTS = [[0, 'person', 0.42], [1, 'bike', 0.45], [2, 'car', 0.4], [3, 'bike', 0.45], [5, 'truck', 0.45], [7, 'truck', 0.45], [16, 'cat', 0.45], [17, 'dog', 0.45], [18, 'horse', 0.5], [19, 'sheep', 0.5]];
+const SORTS = [[0, 'person', 0.42], [1, 'bike', 0.45], [2, 'car', 0.4], [3, 'bike', 0.45], [40, 'board', 0.6], [5, 'truck', 0.45], [7, 'truck', 0.45], [16, 'cat', 0.45], [17, 'dog', 0.45], [18, 'horse', 0.5], [19, 'sheep', 0.5]];
 let n = null;
 
 function load(dir) {
@@ -29,8 +29,9 @@ function look(px, w, h, sq, least) {
   return best(l);
 }
 // One thing is found at many places: the surest of them stays. (A ute is a car and a truck at once: the surer one.)
-function best(l) { const out = [], sort = (x) => (x.is === 'truck' ? 'car' : x.is === 'cat' ? 'dog' : x.is); for (const a of l.sort((p, q) => q.sure - p.sure)) if (!out.some((b) => sort(a) === sort(b) && (over(a, b) > 0.45 || inside(a, b) > 0.8))) out.push(a); return out; }
-const inside = (a, b) => { const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y); return w <= 0 || h <= 0 ? 0 : w * h / Math.min(a.w * a.h, b.w * b.h); };
+function best(l) { const out = [], sort = (x) => (x.is === 'truck' ? 'car' : x.is === 'cat' ? 'dog' : x.is === 'board' ? 'bike' : x.is); for (const a of l.sort((p, q) => q.sure - p.sure)) if (!out.some((b) => sort(a) === sort(b) && (over(a, b) > 0.45 || inside(a, b) > 0.8))) out.push(a); return out; }
+const cut = (d) => { const x = Math.max(0, d.x), y = Math.max(0, d.y); return { x, y, w: Math.max(0.001, Math.min(1, d.x + d.w) - x), h: Math.max(0.001, Math.min(1, d.y + d.h) - y) }; }; // (only what is in the picture of it)
+const inside = (p, q) => { const a = cut(p), b = cut(q), w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y); return w <= 0 || h <= 0 ? 0 : w * h / Math.min(a.w * a.h, b.w * b.h); };
 module.exports = { load, look, best, over };
 
 if (require.main === module) {

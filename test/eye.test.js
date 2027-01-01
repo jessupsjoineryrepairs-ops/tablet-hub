@@ -1,7 +1,7 @@
 'use strict';
 // The hub's own eye for people, cars and animals (core/eye.js, core/eye/): what it makes of what it sees, and that the hub goes on when it can't.
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), os = require('os'), path = require('path');
-const { Eye } = require('../core/eye'), R = require('../core/eye/run'), S = require('../core/eye/scene'), { even } = require('../core/evenly');
+const { Eye } = require('../core/eye'), R = require('../core/eye/run'), S = require('../core/eye/scene'), { even, sound } = require('../core/evenly');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-eye-')), make = (name, js) => { const f = path.join(dir, name); fs.writeFileSync(f, js); return f; };
 
 test('its network is whole, sees nothing in an empty picture, and gives the same answer with and without the newest sums', () => {
@@ -32,6 +32,30 @@ test('it sits in a process of its own: one that goes past right now doesn\'t wai
   await Promise.all([e.recording('a').then(did('a')), e.recording('b').then(did('b')), e.vehicles([]).then(did('now'))]); assert.deepStrictEqual(order, ['now', 'a', 'b']); await assert.rejects(e.recording('bad'), /No picture/); assert.ok(e.ok, 'that was the film, not the eye'); assert.ok(e.p); await new Promise((r) => setTimeout(r, 250)); assert.strictEqual(e.p, null, 'closed by itself when there is nothing to do'); assert.deepStrictEqual(Object.keys(await e.recording('c')), ['me'], 'and there again'); e.stop();
   const b = new Eye({ file: make('bad.js', 'process.exit(3)') }); await assert.rejects(b.recording('x'), /resting/); assert.strictEqual(b.ok, false); await assert.rejects(b.vehicles([]), /resting/); b.stop();
   const s = new Eye({ patience: 120, file: make('slow.js', 'process.send({ ready: true }); process.on("message", () => {}); process.on("disconnect", () => process.exit(0));') }); await assert.rejects(s.recording('x'), /eye/i); s.stop();
+});
+
+test('a van that stays where it is, though what is drawn round it jumps about; somebody in front of it changes nothing', () => {
+  const pic = (x, man) => { const w = 320, h = 180, px = Buffer.alloc(w * h * 3); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let c = 90 + ((i * 7 + j * 3) % 11); if (i >= x && i < x + 130 && j > 50 && j < 140) c = (i - x) % 26 < 9 || j > 120 ? 40 : 220; if (man && i > x + 20 && i < x + 45 && j > 60 && j < 160) c = 120 + (j % 9) * 8; px.fill(c, (j * w + i) * 3, (j * w + i) * 3 + 3); } return { px, w, h }; };
+  const box = (x, y) => ({ is: 'car', sure: 0.77, x: x / 320, y: 0.28 + (y || 0), w: 0.41, h: 0.5 }), g = { x: 0, y: 0 }; assert.ok(S.stays(pic(100), pic(100, true), box(100), g)); assert.ok(!S.stays(pic(100), pic(150), box(100), g)); assert.ok(!S.stays(pic(20), pic(260), box(20), g));
+  const a = S.movers([{ t: 1, l: [box(100)], views: [], pic: pic(100) }, { t: 5, l: [box(100, 0.08)], views: [], pic: pic(100, true) }]); assert.deepStrictEqual([a.length, a.parked], [0, true]); const b = S.movers([{ t: 1, l: [box(20)], views: [], pic: pic(20) }, { t: 5, l: [box(160)], views: [], pic: pic(160) }]); assert.deepStrictEqual([b.length, b.parked], [2, false]);
+});
+
+test('an insect in front of the lens isn\'t somebody', () => {
+  const d = (is, sure, x) => ({ is, sure, x: x === undefined ? 0.4 : x, y: 0.3, w: 0.1, h: 0.3 }); // (broad and flickering: a moth; slim, or plain every time: somebody)
+  assert.ok(S.unsure(d('person', 0.78), 0.6)); assert.ok(!S.unsure(d('person', 0.78), 0.35)); assert.ok(!S.unsure(d('person', 0.93), 0.9)); assert.ok(S.unsure(d('dog', 0.7), 1.2)); assert.ok(!S.unsure(d('car', 0.5), 2));
+  assert.deepStrictEqual([S.holds(d('person', 0.78), 0.66, 0.35), S.holds(d('person', 0.68), 0.66, 0.28), S.holds(d('person', 0.69), 0.69, 0.9), S.holds(d('person', 0.65), 0.33, 0.47), S.holds(d('person', 0.54, 0.95), 0.6, 0.1), S.holds(d('dog', 0.72), 1, 0.3), S.holds(d('dog', 0.72), 1, 0.7)], [false, false, true, true, false, false, true]);
+});
+
+test('wheels under somebody\'s feet: a scooter or a bike; not a wheel somewhere else, and not one faint sight of one', async () => {
+  const pic = { px: Buffer.alloc(0), w: 1280, h: 720 }, man = (shot) => ({ is: 'person', shot, x: 0.4, y: 0.3, w: 0.1, h: 0.5 }), bike = (sure, x) => ({ is: 'bike', sure, x: x || 0.38, y: 0.6, w: 0.14, h: 0.22 }), shots = [{ pic }, { pic }], go = (...l) => { let i = 0; return S.riding(async () => l[i++] || [], shots, [man(0), man(1)]); };
+  assert.ok(await go([bike(0.7)], [])); assert.ok(await go([bike(0.5)], [bike(0.35)])); assert.strictEqual(await go([bike(0.4)], []), 0); assert.strictEqual(await go([Object.assign(bike(0.9), { y: 0.78, h: 0.03 })], []), 0, 'shoes'); assert.strictEqual(await go([bike(0.9, 0.7)], [bike(0.9, 0.7)]), 0);
+  assert.strictEqual(S.words([man(0)], shots, true, 0.6), 'person on a bike or scooter');
+});
+
+test('is there sound in a film, and which', () => {
+  const box = (type, ...l) => { const b = Buffer.concat(l.map((x) => (Buffer.isBuffer(x) ? x : Buffer.from(x, 'latin1')))), h = Buffer.alloc(8); h.writeUInt32BE(b.length + 8, 0); h.write(type, 4, 'latin1'); return Buffer.concat([h, b]); }, z = (n) => Buffer.alloc(n), one = Buffer.from([0, 0, 0, 1]);
+  const trak = (kind, codec) => box('trak', box('mdia', box('hdlr', z(8), kind, z(12)), box('minf', box('stbl', box('stsd', z(4), one, box(codec, z(28))), box('stsz', z(8), one, z(4)))))), film = (...l) => { const f = path.join(dir, 'film.mp4'); fs.writeFileSync(f, Buffer.concat([box('ftyp', 'isom'), box('mdat', z(40)), box('moov', box('mvhd', z(20)), ...l)])); return sound(f); };
+  assert.strictEqual(film(trak('vide', 'avc1'), trak('soun', 'mp4a')), 'mp4a'); assert.strictEqual(film(trak('vide', 'avc1')), ''); assert.strictEqual(film(trak('soun', 'alaw')), 'alaw'); fs.writeFileSync(path.join(dir, 'no'), 'nothing'); assert.strictEqual(sound(path.join(dir, 'no')), null);
 });
 
 test('a film\'s pictures at even steps: the same length, and a real gap stays one', () => {
