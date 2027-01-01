@@ -7,7 +7,7 @@
 //   days:   what was talked about, a sentence for each conversation somebody may come back to
 //   Every word that was ever said with her is in a file of its own (nova-talk.json), for when somebody asks about it weeks later (recall).
 const fs = require('fs'), path = require('path');
-const store = require('./store');
+const store = require('./store'), { foreign } = require('./english');
 
 const DAY = 86400000, TALK_MS = DAY, TALK_LINES = 60, TALK_CHARS = 6000, MOST_FACTS = 600, SHOW_FACTS = 150, MOST_PEOPLE = 40, MOST_DAYS = 200, BOOK_LINES = 8000, BOOK_MS = 400 * DAY;
 const clean = (t, n) => String(t == null ? '' : t).replace(/[<>\n\r]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -74,12 +74,12 @@ function talking(now) {
 
 // ---- What was said ----
 function said(who, text) {
-  const t = clean(text, 400); if (!t) return;
+  const t = clean(text, 400); if (!t || foreign(t)) return; // (Spanish out of a noise is not something anybody said, and reading it again she would go on in it)
   jot(who, t); const m = mem(); m.talk.push({ who, text: t, at: Date.now() }); m.talk = m.talk.filter((x) => Date.now() - x.at < TALK_MS).slice(-TALK_LINES); store.save();
   if (who === 'They said') plainly(t);
 }
 function talk() {
-  const l = mem().talk.filter((x) => Date.now() - x.at < TALK_MS), out = []; let left = TALK_CHARS, last = null;
+  const l = mem().talk.filter((x) => Date.now() - x.at < TALK_MS && !foreign(x.text)), out = []; let left = TALK_CHARS, last = null;
   for (let i = l.length - 1; i >= 0 && left > 0; i--) { // the newest first, as much as fits
     if (last && last - l[i].at > 10 * 60000) out.unshift('(' + ago(last) + ')');
     last = l[i].at; out.unshift(l[i].who + ': ' + l[i].text); left -= l[i].text.length + 12;
