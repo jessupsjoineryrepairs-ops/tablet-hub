@@ -2191,7 +2191,7 @@
     if (!(page === 'rooms' && state.room)) setBg(homeBg());
     $('pageTitle').textContent = TITLES[page]; camBar(page === 'cameras');
     if ((page === 'home' || page === 'mail') && mailOn()) refreshMailSoon();
-    if (old === 'cameras') stopWall(); camsAt = Date.now();
+    clearTimeout(go.off); if (old === 'cameras') go.off = setTimeout(stopWall, 400); camsAt = Date.now(); // (putting the cameras away keeps their last pictures, which would hold up the page sliding in)
     if (old === 'rooms') stopRoomCams();
     anew = true; try { render(); } finally { anew = false; }
   }

@@ -24,6 +24,11 @@ test('nothing to go back to: the bottom edge; something off the screen: the edge
 test('a window is closed at once: only its picture stays, taps go through it, and less motion means none', () => {
   const js = read('minimise.js'), css = read('style.css'); assert.match(js, /prefers-reduced-motion: reduce/); assert.match(css, /\[data-away\], \[data-away\] \* \{ pointer-events: none !important; \}/); assert.ok(read('index.html').includes('src="minimise.js"'));
 });
+test('only windows shrink away: the pages you swipe between slide, home from the cameras just like the others', () => {
+  const js = read('minimise.js'), css = read('style.css');
+  assert.match(js, /\n  wins\.forEach\(function \(w\) \{ seen\.observe\(w,/); assert.ok(!/pages\b[^\n]*seen\.observe/.test(js), 'the pages are not watched');
+  assert.ok(!/\.page\[data-away\]/.test(css) && !/#pg-home\.slide-in/.test(css), 'the home page slides in too'); assert.match(css, /\.page\.slide-in-l \{ animation: inL/);
+});
 test('the PIN pad wears the neon look, in colours that go along with the theme', () => {
   assert.match(read('index.html'), /class="sheet-card pin-card neon"/); const css = read('style.css'), bit = css.slice(css.indexOf('/* The PIN pad: the same'), css.indexOf('/* A window on its way out')), out = require('../public/looks').tint(bit, 'forest');
   for (const c of ['139,124,255', '185,176,255', '109,94,240', '#8b7cff', '#cfc8ff', '#8f7fff', '#5b4de0']) assert.ok(bit.includes(c) && !out.includes(c), c);
