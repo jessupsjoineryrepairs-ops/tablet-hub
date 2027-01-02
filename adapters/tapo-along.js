@@ -43,9 +43,9 @@ const wayOf = (dev) => (dev.info && dev.info.strip && WAYS.includes((dev.config 
 // Does the strip run this one itself?
 const runs = (dev, value) => { const w = wayOf(dev), r = w && runOf(value); return !!r && !r.shots && (w !== 'c' || !!r.still); };
 // Painted by the hub: the colours at so many seconds, or null. Pictures that come one after the other always are.
-// Not further than one light from one picture to the next, and each melts into the next for as long as that takes: else it jumps.
+// Not further than one light from one picture to the next, and each melts into the next for longer than that takes: else it jumps, or stands still when the next one is late.
 const PAINT = 600, slowed = (r) => (r && !r.still && !r.shots ? Object.assign({}, r, { step: Math.max(r.step, PAINT * r.wide) }) : r);
 const runFor = (dev, value, k) => { const r = quicker(runOf(value), k); return wayOf(dev) === 'c' ? slowed(r) : r; }; // as this strip shows it
-const paints = (dev, value) => { const w = wayOf(dev), r = w && runFor(dev, value, tempo.of(dev, value)); return r && !r.still && (w === 'c' || r.shots) ? Object.assign((t) => E.strand(r, LIGHTS, t), { step: r.step, every: r.shots ? 200 : PAINT, fade: r.shots ? undefined : PAINT }) : null; };
+const paints = (dev, value) => { const w = wayOf(dev), r = w && runFor(dev, value, tempo.of(dev, value)); return r && !r.still && (w === 'c' || r.shots) ? Object.assign((t) => E.strand(r, LIGHTS, t), { step: r.step, every: r.shots ? 200 : PAINT, fade: r.shots ? undefined : PAINT * 1.4 }) : null; };
 
 module.exports = { WAYS, LIGHTS, PAINT, runOf, runFor, quicker, payload, still, runs, paints };

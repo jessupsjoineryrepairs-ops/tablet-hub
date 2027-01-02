@@ -59,7 +59,7 @@ test('what moves along a strip moves smoothly: every colour melts into the next,
   }
   assert.ok(n > 70);
   // Painted by the hub: from one picture to the next nothing goes further than one light.
-  const dev = { info: { strip: true }, config: { along: 'c' } }, p = A.paints(dev, 'tapo:ripples'); assert.ok(p.every === p.fade && A.runFor(dev, 'tapo:ripples').step / A.runFor(dev, 'tapo:ripples').wide >= p.every);
+  const dev = { info: { strip: true }, config: { along: 'c' } }, p = A.paints(dev, 'tapo:ripples'); assert.ok(p.fade > p.every && p.fade < 2 * p.every && A.runFor(dev, 'tapo:ripples').step / A.runFor(dev, 'tapo:ripples').wide >= p.every);
   const step = E.along({ for: 'strip', move: 'comet', colors: ['#ff0000'], speed: 6 }).step; assert.ok(E.along({ for: 'strip', move: 'comet', colors: ['#ff0000'], speed: 9 }).step < step, 'faster is still faster');
 });
 

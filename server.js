@@ -346,6 +346,7 @@ rules.on('change', (l) => broadcast('rules', l));
 rules.on('ran', (r) => broadcast('ruleRan', r));
 notes.on('change', (l) => broadcast('notes', l));
 lists.on('change', (l) => broadcast('lists', l));
+registry.on('tint', (t) => broadcast('tint', t)); // the next colour of an effect the hub plays on one light (public/live.js)
 registry.on('remove', (id) => broadcast('remove', { id }));
 automation.on('change', (a) => broadcast('automation', a));
 weather.on('change', (w) => broadcast('weather', w));
@@ -938,7 +939,7 @@ const server = http.createServer(async (req, res) => {
     }
     // What a light is playing, for its tile in the lights panel.
     m = /^\/api\/devices\/([^/]+)\/film$/.exec(p);
-    if (m) { const dev = registry.get(decodeURIComponent(m[1])); return dev ? send(res, 200, { film: require('./core/film').of(dev, registry.publicView(dev).state, registry.tree) }) : send(res, 404, { error: 'Not found' }); }
+    if (m) { const dev = registry.get(decodeURIComponent(m[1])); return dev ? send(res, 200, { film: require('./core/film').now(dev, registry.publicView(dev).state, registry) }) : send(res, 404, { error: 'Not found' }); }
     // What an effect made by the hub looks like on that light's own panels.
     m = /^\/api\/devices\/([^/]+)\/effect\.svg$/.exec(p);
     if (m) {

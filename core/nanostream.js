@@ -36,7 +36,7 @@ function start(dev, name, film, first, since, from) {
   stop(dev);
   // How often, in tenths of a second: ten times a second for a quick one, so every step of it is met exactly; half as often is plenty for a slow one.
   const least = Math.min(...film.map((p) => Math.min(999, ...p.frames.filter((f, i) => String(f[0]) !== String(p.frames[(i || p.frames.length) - 1][0])).map((f) => f[1]))));
-  const step = least >= 8 ? 2 : 1, over = least >= 5 ? 2 : least > 1 ? 1 : 0; // over: how much longer a fade takes than the time to the next message (a hop stays a hop)
+  const step = least >= 8 ? 2 : 1, over = least >= 5 ? 2 : least > 2 ? 1 : 0; // over: how much longer a fade takes than the time to the next message (a hop stays a hop)
   open();
   const x = { name, film, first, round, t0, timer: null, fade: again ? old.fade : from && from.film.length === film.length ? { film: from.film, t0: from.t0, at: Date.now(), ms: from.ms } : null }; running.set(dev.id, x);
   let tick = Math.floor((Date.now() - t0) / 100); // tenths of a second since it began: every message goes at a whole one, where the steps of the film are

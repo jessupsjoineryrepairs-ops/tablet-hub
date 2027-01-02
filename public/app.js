@@ -6988,6 +6988,7 @@
       if (a.remind) noticeCard({ key: 'remind ' + a.remind, icon: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 11h-6v-2h4V6h2z"/>', title: 'Reminder', text: a.remind.charAt(0).toUpperCase() + a.remind.slice(1), tap: function (card) { card.gone(); } });
     });
     on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); if (d.id === 'eero-account') { heldCards(); wifiLogLive(); } musicCard(d); });
+    on(es, 'tint', function (t) { if (window.HubLive) HubLive.tint(t); });
     on(es, 'remove', function (d) { delete state.devices[d.id]; queueRender(); });
     // The tablet is short of memory: refresh this page when nobody is using it, which gives the browser's memory back.
     on(es, 'relief', function () { if (Date.now() - lastTouch > 60000 && !doorbellOpen() && !state.sending && !state.selfie && !state.selfieKept) location.reload(); });

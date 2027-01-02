@@ -229,3 +229,15 @@ test('one "no" to being painted is asked again, and a real one is said in plain 
     for (const e of [new Error('Nanoleaf said 400'), (() => { try { (function f() { f(); })(); } catch (x) { return x; } })()]) assert.ok(!/\d|stack/i.test(friendlyError(e)), friendlyError(e));
   } finally { st.close(); }
 });
+
+test('the picture on the screen knows the step the Nanoleaf is at: picked again, and after the hub has started again', async () => {
+  const st = await nano('127.0.0.111', {}), film = D.live('Hub Pacific', PANELS, 0), long = film[0].frames.reduce((n, f) => n + f[1], 0) * 100;
+  const wall = () => frames(st.hub['Hub Pacific']).map((p) => D.colourAt(p.frames, ((Date.now() - st.selected) / 100) % (long / 100))), screen = (dev) => film.map((p) => D.colourAt(p.frames, ((((Date.now() - A.since(dev)) / 100) % (long / 100)) + long / 100) % (long / 100)));
+  const same = (dev, what) => { const a = wall(), b = screen(dev); a.forEach((c, i) => assert.ok(near(c, b[i], 14), what + ' ' + [c, b[i]])); };
+  try {
+    await st.play('Hub Pacific'); assert.ok(await until(() => st.effect === 'Hub Pacific' && !S.playing(st.dev))); same(st.dev, 'taken over');
+    await st.play('Hub Molten'); await sleep(80); await st.play('Hub Pacific'); assert.strictEqual(S.playing(st.dev), null); same(st.dev, 'picked again');
+    const again = { id: st.dev.id, name: 'N', ip: st.dev.ip, port: 16021, config: JSON.parse(JSON.stringify(st.dev.config)), info: {}, state: {} }; await A.refresh(again); same(again, 'after a restart');
+    await A.action(again, 'color', '#ff0000', {}); assert.ok(!again.config.film);
+  } finally { st.close(); }
+});
