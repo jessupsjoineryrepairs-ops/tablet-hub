@@ -96,7 +96,11 @@
   var CUT = 8; // looked at in squares of so many dots (some 8 km)
   // So it has the time of each picture, and not its own: three pictures with the very same rain under them look like rain that stands still (2 January 2027). Before the last hourly picture the one
   // before it melts into it. drift: the wind that carries it. When nobody knows which way it goes, .still says so.
-  function beneath(l, A, B, done, drift) { // (done: then it's worked out bit by bit, so that a finger on the screen isn't kept waiting)
+  // It's old rain, and it must look it. Held against MetService's own radar of 5:13 and 5:43 pm that day: half an hour later thick light rain was still there about three times in four, loose specks
+  // one time in two or less, and the map had painted all of it as one firm sheet over the Kaimais and Matamata, with every gauge under it at nothing. So specks count for little, the older it is by
+  // the time of a picture the fainter it gets (never gone: it may well be drizzle), and round gauges that stay dry fainter still.
+  // spots: what the gauges say at the time `at` (see core/radar.js).
+  function beneath(l, A, B, done, drift, spots, at) { // (done: then it's worked out bit by bit, so that a finger on the screen isn't kept waiting)
     var w = B.w, h = B.h, W = Math.ceil(w / CUT), H = Math.ceil(h / CUT), go = null, span = 3600000, KA = null, KB = null, got = [], older = A && A.t < B.t && l.some(function (f) { return f.t < B.t - 300000; });
     function count(px, from, R) { var a = new Float32Array(W * H); for (var y = 0; y < h; y += 2) for (var x = 0, r = y * w, q = (y / CUT | 0) * W; x < w; x += 2) if (px[r + x] >= from) a[q + (x / CUT | 0)]++; return around(a, R); }
     function around(a, R) { var b = new Float32Array(W * H), c = new Float32Array(W * H), x, y, i, n; for (y = 0; y < H; y++) for (x = 0; x < W; x++) { n = 0; for (i = Math.max(0, x - R); i <= Math.min(W - 1, x + R); i++) n += a[y * W + i]; b[y * W + x] = n; } for (x = 0; x < W; x++) for (y = 0; y < H; y++) { n = 0; for (i = Math.max(0, y - R); i <= Math.min(H - 1, y + R); i++) n += b[i * W + x]; c[y * W + x] = n; } return c; }
@@ -115,18 +119,26 @@
     function missing(P) { // -> what of this picture Rainbow hasn't got, or null
       var any = false, K = new Uint8Array(w * h), near = l.reduce(function (a, b) { return Math.abs(b.t - P.t) < Math.abs(a.t - P.t) ? b : a; });
       // How much of it is missing, by the one of Rainbow's that is nearest in time: 1 all, 0 nothing. (Looked for a good deal wider there: the two never have it in quite the same spot.) Apart for the harder rain: that isn't drawn twice when only the light rain round it is missing.
-      var was = lay(near.px, P.t - near.t, new Uint8Array(w * h)), miss = [[18, 15], [42, 36]].map(function (z) { var a = count(P.px, z[0], 4), b = count(was, z[1], 7), m = new Float32Array(W * H); for (var i = 0; i < m.length; i++) if (a[i]) { m[i] = 1 - Math.max(0, Math.min(1, (b[i] / a[i] - 0.3) / 0.3)); if (m[i]) any = true; } return m; });
+      var was = lay(near.px, P.t - near.t, new Uint8Array(w * h)), dens = count(P.px, 18, 0), miss = [[18, 15], [42, 36]].map(function (z) { var a = count(P.px, z[0], 4), b = count(was, z[1], 7), m = new Float32Array(W * H); for (var i = 0; i < m.length; i++) if (a[i]) { m[i] = 1 - Math.max(0, Math.min(1, (b[i] / a[i] - 0.3) / 0.3)); if (m[i]) any = true; } return m; });
       if (any) for (var y0 = 0; y0 < h; y0 += 2) for (var x0 = 0; x0 < w; x0 += 2) { // (in steps of two dots: from square to square it changes little by little)
         var n = y0 * w + x0, px = P.px, last = x0 + 1 < w, low = y0 + 1 < h; if (!(px[n] || (last && px[n + 1]) || (low && (px[n + w] || (last && px[n + w + 1]))))) continue;
         var cx = Math.max(0, Math.min(W - 1.001, (x0 + 1) / CUT - 0.5)), cy = Math.max(0, Math.min(H - 1.001, (y0 + 1) / CUT - 0.5)), i = cx | 0, j = cy | 0, p = cx - i, q = cy - j, c = j * W + i, a = miss[0], e = miss[1];
-        var light = Math.min(1, ((a[c] * (1 - p) + a[c + 1] * p) * (1 - q) + (a[c + W] * (1 - p) + a[c + W + 1] * p) * q) * 1.5), hard = (e[c] * (1 - p) + e[c + 1] * p) * (1 - q) + (e[c + W] * (1 - p) + e[c + W + 1] * p) * q; if (!light) continue;
+        var light = Math.min(1, ((a[c] * (1 - p) + a[c + 1] * p) * (1 - q) + (a[c + W] * (1 - p) + a[c + W + 1] * p) * q) * 1.5) * Math.max(0, Math.min(1, (((dens[c] * (1 - p) + dens[c + 1] * p) * (1 - q) + (dens[c + W] * (1 - p) + dens[c + W + 1] * p) * q) * 4 / CUT / CUT - 0.15) / 0.35)), hard = (e[c] * (1 - p) + e[c + 1] * p) * (1 - q) + (e[c + W] * (1 - p) + e[c + W + 1] * p) * q; if (!light) continue;
         for (var k = 0; k < 4; k++) { if ((k & 1 && !last) || (k & 2 && !low)) continue; var s = n + (k & 1) + (k & 2 ? w : 0), v = px[s]; K[s] = (v > 36 ? 36 + (v - 36) * hard : v) * light; }
       }
       return any ? K : null;
     }
+    // Older than it seems: fainter. K: the light rain, as it lies under a picture of the time t; from: when it was seen.
+    function faint(K, t, from) {
+      var age = Math.max(0.3, 1 - Math.max(0, Math.abs(t - from) - 600000) / 4800000), dry = at && at - t < 1800000 ? (spots || []).filter(function (s) { return !s.rate; }).map(function (s) { var p = spot(s.lat, s.lon); return [p[0] * w, p[1] * w, s.dry >= 45 ? 0.7 : s.dry >= 15 ? 0.45 : 0.25, s.dry >= 45 ? 5 : 1]; }) : [], r = Math.pow(12 * KM * w, 2);
+      for (var y0 = 0; y0 < h; y0 += 4) for (var x0 = 0; x0 < w; x0 += 4) {
+        var g = age, low = 15; dry.forEach(function (d) { var e = (Math.pow(x0 + 2 - d[0], 2) + Math.pow(y0 + 2 - d[1], 2)) / r; if (e < 4) { e = Math.exp(-e); g *= 1 - d[2] * e; low = Math.min(low, 15 - d[3] * e); } });
+        for (var y = y0; y < Math.min(h, y0 + 4); y++) for (var x = x0, i = y * w + x0; x < Math.min(w, x0 + 4); x++, i++) if (K[i] > low) K[i] = low + (K[i] - low) * g;
+      } return K;
+    }
     var jobs = [function () { if (A && A.t < B.t) { go = flow(A, B, Math.max(1, Math.round((B.t - A.t) / 600000)), drift); span = B.t - A.t; } else if (drift) go = drifted(drift, 1); }, function () { KB = missing(B); }, function () { if (older) KA = missing(A); }].concat(l.map(function (f) { return function () {
       var a = KA ? Math.max(0, Math.min(1, (B.t - f.t) / span)) : 0, o; if (!KB && !(a && KA)) return void got.push(f);
-      if (!a) o = lay(KB, f.t - B.t, new Uint8Array(f.px)); else { var p = lay(KA, f.t - A.t, new Uint8Array(w * h)), q = KB ? lay(KB, f.t - B.t, new Uint8Array(w * h)) : p; o = new Uint8Array(f.px); for (var i = 0; i < o.length; i++) { var v = p[i] * a + (KB ? q[i] * (1 - a) : 0); if (v > o[i]) o[i] = v; } }
+      var p = a ? faint(lay(KA, f.t - A.t, new Uint8Array(w * h)), f.t, A.t) : null, q = KB ? faint(lay(KB, f.t - B.t, new Uint8Array(w * h)), f.t, B.t) : null; o = new Uint8Array(f.px); for (var i = 0; i < o.length; i++) { var v = (p ? p[i] * a : 0) + (q ? q[i] * (1 - a) : 0); if (v > o[i]) o[i] = v; }
       got.push({ t: f.t, w: w, h: h, px: o, still: !(go && go.sure) });
     }; }));
     if (!done) { jobs.forEach(function (x) { x(); }); return got; }
@@ -286,7 +298,7 @@
       '<div class="rm-key"><span>' + (windy ? 'Calm' : 'Light') + '</span><i style="background:linear-gradient(90deg,' + (windy ? [0, 8, 16, 25, 35, 46, 58, 72, 90] : [8, 14, 20, 26, 31, 37, 43, 49, 56]).map(function (v) { return 'rgb(' + shade(v, windy && BLOWS).slice(0, 3).map(Math.round).join() + ')'; }).join() + ')"></i><span>' + (windy ? 'Gale' : 'Heavy') + '</span></div>' +
       '<div class="rm-bar"><button class="rm-play" aria-label="Play or pause"></button><input type="range" min="0" max="1000" value="0" aria-label="Time"><b></b></div>';
     var under = box.querySelector('.rm-rain'), low = box.querySelector('.rm-roads'), osm = box.querySelector('.rm-osm span'), ground = roads(low, function () { dirty = true; }), cv = box.querySelector('.rm-top'), g = cv.getContext('2d'), gl = screen(under, function () { dirty = true; }, windy), air = windy && box.querySelector('.rm-wind'), lines = windy && streaks(air), blow = null, say = box.querySelector('.rm-say'), play = box.querySelector('.rm-play'), bar = box.querySelector('input'), time = box.querySelector('.rm-bar b');
-    var on = true, going = true, held = 0, pos = 0, full = false, rest = 0, was = 0, frames = [], info = null, gauged = 0, asked = false, waited = 0, lit = [css('--rm-a', '#6d5ef0'), css('--rm-b', '#b9b0ff')], k = 0, mid = spot(home.lat, home.lon), at = mid.slice(), raf = 0, soon = 0, W = 0, H = 0, D = 1, dirty = true, label = '', st = 0, aim = null, skew = 0, FAR = (E0 - W0) / 360 * 256 * Math.pow(2, 16.5);
+    var on = true, going = true, held = 0, pos = 0, first = 2600, touched = Date.now(), aged = 0, quick = 0, full = false, rest = 0, was = 0, frames = [], info = null, gauged = 0, asked = false, waited = 0, lit = [css('--rm-a', '#6d5ef0'), css('--rm-b', '#b9b0ff')], k = 0, mid = spot(home.lat, home.lon), at = mid.slice(), raf = 0, soon = 0, W = 0, H = 0, D = 1, dirty = true, label = '', st = 0, aim = null, skew = 0, FAR = (E0 - W0) / 360 * 256 * Math.pow(2, 16.5);
     function css(n, or) { return (getComputedStyle(box).getPropertyValue(n) || '').trim() || or; }
     function icon() { play.innerHTML = going ? '<svg viewBox="0 0 24 24"><path d="M7 5h3.600v14H7zM13.400 5H17v14h-3.600z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>'; }
     function least() { return Math.min(W, (H - BAR) / TALL); } // all of the country, above the bar with the play button
@@ -314,7 +326,7 @@
         blow = function (x, y) { return blows(made[pa], made[pb], mixed, x, y); }; q = { A: pa, B: pb, mix: mixed, from: pa, to: pa, steps: 1, a: 0, b: 0 };
         var word = (later < 1 ? 'Now' : (day.getDate() === today.getDate() ? '' : day.toLocaleDateString([], { weekday: 'short' }) + ' ') + hm(Math.floor(at0 / 3600000) * 3600000).replace(':00', '')) + '<small>' + (later < 1 ? 'wind' : 'in ' + later + (later === 1 ? ' hour' : ' hours')) + '</small>'; if (word !== label) time.innerHTML = label = word;
       } else if (!windy && ready.length) {
-        var a = ready[0].t, last = ready[ready.length - 1], end = till(ready), when = a + (end - a) * pos, i = 0, A, B, f; while (i < ready.length - 2 && ready[i + 1].t <= when) i++;
+        var a = ready[0].t, last = ready[ready.length - 1], end = till(ready), i = 0; if (first > 0) pos = end > a ? (last.t - a) / (end - a) : 1; var when = a + (end - a) * pos, A, B, f; while (i < ready.length - 2 && ready[i + 1].t <= when) i++;
         if (when > last.t || ready.length < 2) { A = lead(ready) || last; f = (when - last.t) / (A === last ? 3600000 : last.t - A.t); q = { A: last.path, B: last.path, mix: 0, from: A.path, to: last.path, steps: steps(A, last), a: f, b: f, dry: (info || {}).spots, sure: Math.max(0, Math.min(1, (when - last.t) / Math.max(60000, end - last.t))) }; }
         else { A = ready[i]; B = ready[i + 1]; f = Math.max(0, Math.min(1, (when - A.t) / (B.t - A.t))); q = { A: A.path, B: B.path, mix: f, from: A.path, to: B.path, steps: steps(A, B), a: f, b: f - 1 }; }
         var ago = Math.round((Date.now() + skew - when) / 60000), txt = (ago < 2 ? 'Now' : hm(when)) + '<small>' + (when > last.t + 60000 ? (sure(ready) ? 'estimate from ' : 'picture of ') + hm(last.t).replace(/ .m$/, '') : ago < 2 ? 'radar' : (ago >= 60 ? Math.floor(ago / 60) + ' h ' : '') + ago % 60 + ' min ago' + (ready.some(function (f) { return Math.abs(f.t - when) <= 150000; }) ? '' : ', between')) + '</small>'; if (txt !== label) time.innerHTML = label = txt; q.drift = info && info.drift; gauged = Math.max(0, Math.min(1, 1.6 - ago / 25));
@@ -323,17 +335,18 @@
       g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, W, H); g.textBaseline = 'middle'; g.lineJoin = 'round';
       var close = k / 2.18 / Math.max(W, 700); g.font = '600 14px Inter, system-ui, sans-serif'; g.lineWidth = 3; g.strokeStyle = 'rgba(6,10,24,.55)'; g.shadowColor = 'rgba(0,0,0,.7)';
       var spots = !windy && gauged > 0 && info && info.spots || [], told = close > 1.25 ? spots.filter(function (s) { return !s.home; }) : [], took = [];
-      TOWNS.forEach(function (n) { if (close < n[3] * 0.98 || st > 0.5) return; if (gauged > 0.5 && (told.some(function (s) { return s.name === n[0]; }) || (told.length && Math.hypot(spot(n[1], n[2])[0] - mid[0], spot(n[1], n[2])[1] - mid[1]) * k < 12))) return; var p = spot(n[1], n[2]), x = W / 2 + (p[0] - at[0]) * k, y = H / 2 + (p[1] - at[1]) * k; if (x < -90 || y < -10 || x > W + 10 || y > H + 10) return; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 2.5, 0, 7); g.fill(); var o = Math.hypot(p[0] - mid[0], p[1] - mid[1]) * k < 12 ? 15 : 8; g.shadowBlur = 5; g.strokeText(n[0], x + o, y); g.shadowBlur = 0; g.fillText(n[0], x + o, y); });
+      TOWNS.forEach(function (n) { if (close < n[3] * 0.98 || st > 0.5 || (close > 1.25 && !windy && dryTown(n))) return; if (gauged > 0.5 && (told.some(function (s) { return s.name === n[0] && s.rate > 0; }) || (told.some(function (s) { return s.rate > 0 && s.name === n[0]; }) && Math.hypot(spot(n[1], n[2])[0] - mid[0], spot(n[1], n[2])[1] - mid[1]) * k < 12))) return; var p = spot(n[1], n[2]), x = W / 2 + (p[0] - at[0]) * k, y = H / 2 + (p[1] - at[1]) * k; if (x < -90 || y < -10 || x > W + 10 || y > H + 10) return; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 2.5, 0, 7); g.fill(); var o = Math.hypot(p[0] - mid[0], p[1] - mid[1]) * k < 12 ? 15 : 8; g.shadowBlur = 5; g.strokeText(n[0], x + o, y); g.shadowBlur = 0; g.fillText(n[0], x + o, y); });
       var hx = W / 2 + (mid[0] - at[0]) * k, hy = H / 2 + (mid[1] - at[1]) * k; g.fillStyle = '#ff5a4f'; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); g.arc(hx, hy, 7, 0, 7); g.fill(); g.stroke(); // home
-      // What really falls, by the gauges on the ground: at home, and close by in the towns too. Only for now: they say nothing about the hours before.
-      if (spots.length) { g.globalAlpha = gauged; spots.filter(function (s) { return s.home; }).concat(told.filter(function (s) { return s.rate > 0; }), told.filter(function (s) { return !(s.rate > 0); })).forEach(function (s) { // (where it rains goes first when there isn't room for all)
-        var p = spot(s.lat, s.lon), x = W / 2 + (p[0] - at[0]) * k, y = H / 2 + (p[1] - at[1]) * k, wet = s.rate > 0, a = s.name, b = fell(s); g.font = '600 13px Inter, system-ui, sans-serif'; var wa = g.measureText(a).width; g.font = '800 13px Inter, system-ui, sans-serif'; var w = wa + g.measureText(b).width + 32, bx = x - w / 2, by = y - (s.home ? 42 : 34);
-        var full = function () { return took.some(function (o) { return bx < o[0] + o[2] + 4 && bx + w + 4 > o[0] && Math.abs(by - o[1]) < 31; }) || (!s.home && bx < hx + 11 && bx + w > hx - 11 && by < hy + 11 && by + 26 > hy - 11); };
-        if (x < -w || y < -10 || x > W + w || y > H + 40) return; if (full()) { by = y + 9; if (full()) return; } took.push([bx, by, w]);
-        if (!s.home) { g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 2.5, 0, 7); g.fill(); }
-        var e = g.createLinearGradient(bx, by, bx + w, by + 26); e.addColorStop(0, lit[0]); e.addColorStop(0.35, wet ? '#fff' : lit[1]); e.addColorStop(1, lit[0]); g.beginPath(); if (g.roundRect) g.roundRect(bx, by, w, 26, 13); else g.rect(bx, by, w, 26);
-        g.fillStyle = 'rgba(10,11,20,.88)'; g.shadowColor = lit[0]; g.shadowBlur = wet ? 14 : 6; g.fill(); g.shadowBlur = 0; g.strokeStyle = e; g.lineWidth = 1.6; g.stroke();
-        g.font = '600 13px Inter, system-ui, sans-serif'; g.fillStyle = 'rgba(255,255,255,.85)'; g.fillText(a, bx + 12, by + 14); g.font = '800 13px Inter, system-ui, sans-serif'; g.fillStyle = wet ? '#7fd0ff' : lit[1]; g.fillText(b, bx + 20 + wa, by + 14);
+      // What really falls, by the gauges on the ground. Only for now: they say nothing about the hours before. A number only where it rains: "it sort of blocks where the rain's coming, can you make them transparent?"
+      // (2 January 2027). "If there's no rain in that town don't have it on there": then the town isn't on the map at all. The label is small, and the rain shows through it.
+      if (spots.length) { g.globalAlpha = gauged;
+      spots.filter(function (s) { return s.rate > 0 && (s.home || told.indexOf(s) >= 0); }).sort(function (a, b) { return (b.home ? 1 : 0) - (a.home ? 1 : 0); }).forEach(function (s) {
+        var p = spot(s.lat, s.lon), x = W / 2 + (p[0] - at[0]) * k, y = H / 2 + (p[1] - at[1]) * k, a = s.home ? '' : s.name, b = fell(s); g.font = '600 13px Inter, system-ui, sans-serif'; var wa = a ? g.measureText(a).width + 6 : 0; g.font = '800 13px Inter, system-ui, sans-serif'; var w = wa + g.measureText(b).width + 18, bx = x - w / 2, by = y - (s.home ? 36 : 29);
+        var full = function () { return took.some(function (o) { return bx < o[0] + o[2] + 3 && bx + w + 3 > o[0] && Math.abs(by - o[1]) < 25; }) || (!s.home && bx < hx + 11 && bx + w > hx - 11 && by < hy + 11 && by + 22 > hy - 11); };
+        if (x < -w || y < -10 || x > W + w || y > H + 40) return; if (full()) { by = y + 8; if (full()) return; } took.push([bx, by, w]);
+        if (!s.home) { g.fillStyle = '#7fd0ff'; g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fill(); }
+        g.beginPath(); if (g.roundRect) g.roundRect(bx, by, w, 22, 11); else g.rect(bx, by, w, 22); g.shadowBlur = 0; g.fillStyle = 'rgba(10,11,20,.38)'; g.fill(); g.strokeStyle = 'rgba(127,208,255,.75)'; g.lineWidth = 1.2; g.stroke();
+        g.shadowBlur = 4; g.lineWidth = 2.5; g.strokeStyle = 'rgba(6,10,24,.6)'; g.font = '600 13px Inter, system-ui, sans-serif'; if (a) { g.strokeText(a, bx + 9, by + 12); g.fillStyle = '#fff'; g.fillText(a, bx + 9, by + 12); } g.font = '800 13px Inter, system-ui, sans-serif'; g.strokeText(b, bx + 9 + wa, by + 12); g.fillStyle = '#9adcff'; g.fillText(b, bx + 9 + wa, by + 12);
       }); g.globalAlpha = 1; g.shadowColor = 'rgba(0,0,0,.7)'; }
       if (blow) { // how hard it blows there, and an arrow that goes with it
         var b = blow(mid[0], mid[1]), much = Math.round(Math.hypot(b[0], b[1])) + ' km/h', turn = Math.atan2(-b[1], b[0]); g.font = '700 16px Inter, system-ui, sans-serif'; var wide = g.measureText('00 km/h').width + 46, bx = hx - wide / 2, by = hy - 48;
@@ -350,7 +363,10 @@
       }
       var many = got().length;
       if (held && t - held > 1500) held = 0; // (not every finger that leaves the slider says so)
-      if (going && !held && many && full) {
+      // It opens on the newest picture there is, for a moment, and then plays from the start up to now. Once in a while it says again how old that picture is.
+      if (first > 0 && !windy) { if (full && !held) { first -= dt; if (first <= 0 && going) { pos = 0; rest = 0; } } bar.value = Math.round(pos * 1000); }
+      if (t - aged > 20000 && info && !windy) { aged = t; source(info); }
+      if (going && !held && many && full && (windy || first <= 0)) {
         if (rest > 0) { rest -= dt; if (rest <= 0) pos = 0; } else { pos += dt / (windy ? DAYS : LOOP); if (pos >= 1) { pos = 1; rest = REST; } }
         bar.value = Math.round(pos * 1000); dirty = true;
       }
@@ -371,7 +387,9 @@
           frames = l; Object.keys(made).forEach(function (p) { if (p.indexOf('wind ') === 0 && !l.some(function (f) { return f.path === p; })) delete made[p]; }); full = true; dirty = true; said(); soon = setTimeout(load, 1800000);
         })();
       }).catch(function () { if (!on) return; if (!got().length && without) { end(); return without(); } if (!got().length) { say.style.display = ''; say.textContent = 'The wind can\'t be reached just now. Trying again…'; } soon = setTimeout(load, 61000); });
-      fetch('/api/weather/radar/map').then(function (r) { return r.json(); }).then(fill).then(function (j) {
+      // Every minute: the hub only asks for a picture when there is a new one. Nobody touched the map for a quarter of an hour: then it says so (idle), and a new one comes less often; the first touch fetches the newest.
+      if (document.hidden) { soon = setTimeout(load, 5000); return; } var idle = Date.now() - touched > 900000;
+      fetch('/api/weather/radar/map' + (idle ? '?idle=1' : '')).then(function (r) { return r.json(); }).then(fill).then(function (j) {
         if (!on) return; if (j.error || !(j.frames || []).length) throw new Error(j.error || 'none');
         info = j; dirty = true; source(j); if (!(j.spots || []).some(function (x) { return !x.home; }) && !asked) { asked = true; setTimeout(function () { if (on) fetch('/api/weather/radar/map').then(function (r) { return r.json(); }).then(function (n) { if (on && info && n.spots) { info.spots = n.spots; dirty = true; } }).catch(function () {}); }, 9000); } frames = j.frames; skew = (j.now || Date.now()) - Date.now(); full = got().length > 1 || (!!j.drift && j.frames.length === 1 && got().length === 1); Object.keys(made).forEach(function (p) { if (!frames.some(function (f) { return f.path === p; })) { delete made[p]; Object.keys(ways).forEach(function (w) { if (w.split('>').indexOf(p) >= 0) delete ways[w]; }); } }); // no older ones kept: a small tablet
         // The newest first, so there is something to see; then back in time, two at once.
@@ -379,7 +397,7 @@
         (function next() {
           if (!on || info !== j) return;
           while (busy < 2 && todo.length && bad < 3) { busy++; getRain(todo.shift(), function (good) { busy--; if (!good) bad++; if (!on || info !== j) return; dirty = true; said(); next(); }); }
-          if (!busy) { plan(got()); said(); if (bad && !frames.some(function (f) { return made[f.path]; })) lost(); clearTimeout(soon); soon = setTimeout(load, bad ? 20000 : j.soon && waited++ < 3 ? 6000 : 240000); }
+          if (!busy) { plan(got()); said(); if (bad && !frames.some(function (f) { return made[f.path]; })) lost(); clearTimeout(soon); soon = setTimeout(load, bad ? 20000 : j.soon && waited++ < 4 ? 3000 : 60000); if (!j.soon) waited = 0; }
         })();
       }).catch(function () { if (!on) return; if (!frames.some(function (f) { return made[f.path]; })) lost(); soon = setTimeout(load, 20000); });
     }
@@ -391,7 +409,7 @@
         var todo = l.slice().reverse().concat(own.slice().reverse()), busy = 0, late = setTimeout(function () { over(false); }, 9000);
         function over(all) {
           clearTimeout(late); if (!ok) return; var say = ok; ok = null; if (!on) return; if (!all) { j.soon = true; l.forEach(function (f) { if (raw[f.path]) made[f.path] = raw[f.path]; }); return say(j); }
-          beneath(l.map(function (f) { return raw[f.path]; }), own.length > 1 ? raw[own[own.length - 2].path] : null, raw[own[own.length - 1].path], function (g) { if (!on) return; l.forEach(function (f, i) { made[f.path + tag] = g[i]; }); say(named()); }, j.drift);
+          beneath(l.map(function (f) { return raw[f.path]; }), own.length > 1 ? raw[own[own.length - 2].path] : null, raw[own[own.length - 1].path], function (g) { if (!on) return; l.forEach(function (f, i) { made[f.path + tag] = g[i]; }); say(named()); }, j.drift, j.spots, j.now);
         }
         (function next() { if (!on) return over(false); while (busy < 2 && todo.length) { busy++; getRain(todo.shift(), function (good) { busy--; if (!good) return over(false); next(); }, raw); } if (!busy && !todo.length) over(true); })();
       });
@@ -400,15 +418,20 @@
     function plan(l) { var i = l.length - 1, one = function () { if (!on) return; if (i < 1) { full = l.length > 1 || (!!l.length && !!info.drift); source(info); dirty = true; return said(); } if (made[l[i].path] && made[l[i - 1].path]) way(l[i - 1].path, l[i].path, steps(l[i - 1], l[i]), info.drift); i--; setTimeout(one, 30); }; one(); }
     // Whose picture it is and from when; and what Rainbow says for home. Their name goes with whatever is theirs.
     function source(j) {
-      var bw = box.querySelector('.rm-bow'), z = j.frames[j.frames.length - 1], theirs = j.src === 'rainbow', at = z ? hm(z.t) : ''; bw.style.display = '';
-      bw.querySelector('b').textContent = theirs ? 'Rainbow radar, ' + at : 'Hourly radar, ' + at; bw.querySelector('span').textContent = j.bow ? j.bow.charAt(0).toUpperCase() + j.bow.slice(1) : ''; bw.querySelectorAll('span')[1].textContent = j.laid ? 'Light rain: ' + hm(j.own[j.own.length - 1].t) + (j.still ? ', not moving yet' : ', moved on') : !theirs && full && !sure(got()) ? 'Can\'t tell yet which way it goes' : ''; bw.querySelector('small').style.display = theirs || j.bow ? '' : 'none';
+      var bw = box.querySelector('.rm-bow'), z = j.frames[j.frames.length - 1], theirs = j.src === 'rainbow', at = z ? hm(z.t) : '', old = z ? Math.max(0, Math.round((Date.now() + skew - z.t) / 60000)) : 0; bw.style.display = ''; if (z) at += ', ' + (old < 1 ? 'just now' : old < 60 ? old + ' min old' : Math.floor(old / 60) + ' h ' + old % 60 + ' min old');
+      bw.querySelector('b').textContent = theirs ? 'Rainbow radar, ' + at : 'Hourly radar, ' + at; bw.querySelector('span').textContent = j.bow ? j.bow.charAt(0).toUpperCase() + j.bow.slice(1) : ''; bw.querySelectorAll('span')[1].textContent = j.laid ? 'Faint: light rain from ' + hm(j.own[j.own.length - 1].t) + (j.still ? ', not moving yet' : '') : !theirs && full && !sure(got()) ? 'Can\'t tell yet which way it goes' : ''; if (j.slow) bw.querySelectorAll('span')[1].textContent += (bw.querySelectorAll('span')[1].textContent ? '. ' : '') + 'New every 20 min, to save free checks'; bw.querySelector('small').style.display = theirs || j.bow ? '' : 'none';
       box.querySelector('.rm-osm').firstChild.textContent = (theirs ? 'Radar: Rainbow.ai' + ((j.own || []).length ? ', RainViewer' : '') : 'Radar: RainViewer') + ' · Gauges: Weather Underground';
+    }
+    // Close by, a town is only on the map when it rains there: by its gauge, or when that says nothing, by the newest picture. (From far off the names stay: they say where you are.)
+    function dryTown(n) {
+      var s = (info && info.spots || []).filter(function (x) { return x.name === n[0]; })[0], l = got(), z = l.length && made[l[l.length - 1].path], p = spot(n[1], n[2]); if (s) return !(s.rate > 0); if (!z) return true;
+      for (var y = -4; y <= 4; y += 2) for (var x = -4; x <= 4; x += 2) if (z.px[(Math.round(p[1] * z.w) + y) * z.w + Math.round(p[0] * z.w) + x] >= 18) return false; return true;
     }
     function lost() { say.style.display = ''; say.textContent = 'The rain radar can\'t be reached just now. Trying again…'; }
     function end() { on = false; cancelAnimationFrame(raf); clearTimeout(soon); ground.end(); if (gl) gl.end(); if (now && now.end === end) now = null; }
-    ['touchstart', 'touchmove', 'pointerdown', 'mousedown'].forEach(function (e) { box.addEventListener(e, function (x) { x.stopPropagation(); }, { passive: true }); }); // a finger here moves the map, not the window
-    play.onclick = function () { going = !going; held = 0; if (going && pos >= 1) { pos = 0; rest = 0; } icon(); };
-    bar.oninput = function () { held = performance.now(); pos = bar.value / 1000; rest = 0; dirty = true; }; bar.onchange = function () { held = 0; rest = pos >= 1 ? REST : 0; };
+    ['touchstart', 'touchmove', 'pointerdown', 'mousedown'].forEach(function (e) { box.addEventListener(e, function (x) { x.stopPropagation(); var away = Date.now() - touched > 900000; touched = Date.now(); if (away && !windy && on) load(); }, { passive: true }); }); // a finger here moves the map, not the window
+    play.onclick = function () { first = 0; going = !going; held = 0; if (going && pos >= 1) { pos = 0; rest = 0; } icon(); };
+    bar.oninput = function () { first = 0; held = performance.now(); pos = bar.value / 1000; rest = 0; dirty = true; }; bar.onchange = function () { held = 0; rest = pos >= 1 ? REST : 0; };
     // From far off, closer means closer to home.
     box.querySelector('.rm-z').onclick = function (e) { var b = e.target.closest('[data-z]'), h = e.target.closest('[data-go]'); if (b) { var c = aim ? aim.k : k, up = b.getAttribute('data-z') > 0; fly(c * (up ? 2 : 0.5), up && c < near() * 0.9 ? mid.slice() : aim && aim.at); } else if (h) { if (h.getAttribute('data-go') === 'nz') fly(least(), [0.5, TALL / 2]); else fly(k > near() * 1.5 || k < near() * 0.8 ? near() : (E0 - W0) / 360 * 256 * Math.pow(2, 14), mid.slice()); } };
     var fingers = {};

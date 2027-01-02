@@ -1298,11 +1298,11 @@ const server = http.createServer(async (req, res) => {
     m = /^\/api\/weather\/history\/(\d{8})$/.exec(p);
     if (m) { try { return send(res, 200, { day: m[1], points: await weather.pastDay(m[1]) }); } catch (e) { return send(res, 502, { error: e.message }); } }
     if (p === '/api/weather/wind/map') { try { return send(res, 200, await require('./core/windmap').get()); } catch (e) { return send(res, 200, { error: e.message }); } }
-    if (p === '/api/weather/radar/map') { try { return send(res, 200, await rainWatch.map()); } catch (e) { return send(res, 200, { error: e.message }); } }
+    if (p === '/api/weather/radar/map') { try { return send(res, 200, await rainWatch.map(0, u.searchParams.get('idle') === '1')); } catch (e) { return send(res, 200, { error: e.message }); } }
     m = /^\/api\/weather\/radar\/tile\/(\d{13})\/(\d\d)\/(\d\d)\.png$/.exec(p);
     if (m) { let pic = null; try { pic = await rainWatch.tile(+m[1], +m[2], +m[3]); } catch (e) { /* asked again in a while */ } if (!pic) { res.writeHead(502); return res.end(); } res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=10800' }); return res.end(pic); }
     m = /^\/api\/weather\/rainbow\/tile\/(\d{13})\/([57])\/(\d{2,3})\/(\d{2,3})\.png$/.exec(p);
-    if (m) { let pic = null; try { pic = await rainbow.tile(+m[1], +m[2], +m[3], +m[4]); } catch (e) { /* gone */ } if (!pic) { res.writeHead(502); return res.end(); } res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=7200' }); return res.end(pic); }
+    if (m) { let pic = null; try { pic = await rainbow.tile(+m[1], +m[2], +m[3], +m[4]); } catch (e) { /* gone */ } if (!pic) { res.writeHead(502); return res.end(); } res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=600' }); return res.end(pic); }
     if (p === '/api/weather/lightning') return send(res, 200, Object.assign({ on: lightning.on_(), card: lightning.card(), error: lightning.error || null }, lightning.view()));
     if (p === '/api/weather/radar') return send(res, 200, { on: rainWatch.on_(), last: rainWatch.view(), card: rainWatch.card(), log: (store.load().rainLog || []).slice(-24), error: rainWatch.error || null });
     if (p === '/api/weather/history') return send(res, 200, weather.historyView());
