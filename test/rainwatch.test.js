@@ -365,13 +365,22 @@ test('light rain that Rainbow leaves out still counts: the home page and the map
   for (let r = 60; r < 120; r++) for (let c = 60; c < 70; c++) old.g[r * N + c] = 8; assert.equal(R.under(z, old, null), null); const p = R.under(z, old, { x: 40, y: 0 }); assert.equal(p[90 * N + 75], 8, 'half an hour on'); assert.equal(p[90 * N + 62], 0);
 });
 
-test('a swiped rain card stays away, and the next thing the hub says about the rain comes up again', () => {
-  const src = require('fs').readFileSync(require('path').join(__dirname, '../public/app.js'), 'utf8'), a = src.indexOf('  function rainSwiped()'), box = {}, clock = { t: 1e12 }; assert.ok(a > 0);
-  const f = new Function('localStorage', 'Date', src.slice(a, src.indexOf('  function rainCard(', a)) + 'return { gone: rainGone, hidden: rainHidden };')({ getItem: (k) => box[k] || null, setItem: (k, v) => { box[k] = String(v); } }, { now: () => clock.t });
-  const c = (title, id) => ({ id: id || 1, title }), min = (n) => { clock.t += n * 60000; };
-  assert.ok(!f.hidden(c('Rain is coming'))); f.gone(c('Rain is coming')); min(20); assert.ok(f.hidden(c('Rain is coming'))); assert.ok(!f.hidden(c('It\'s raining')), 'the next one'); assert.ok(!f.hidden(c('Rain is coming', 2)), 'the next spell');
-  f.gone(c('It\'s raining')); min(90); assert.ok(f.hidden(c('It\'s raining')), 'the same words, however long'); f.gone(c('Heavy rain')); min(1); assert.ok(!f.hidden(c('It\'s raining')), 'news again'); f.gone(c('It\'s raining')); f.gone(c('Heavy rain')); min(10); assert.ok(f.hidden(c('It\'s raining')), 'not to and fro');
-  box.rainGone = '1798000000000'; assert.ok(!f.hidden(c('Rain is coming')), 'as it was kept before');
+const shelf = (clock, box = {}) => { const src = require('fs').readFileSync(require('path').join(__dirname, '../public/app.js'), 'utf8'), a = src.indexOf('  var SHOWN = 15 * 60000;'); assert.ok(a > 0); // what a screen does with the card (public/app.js)
+  return new Function('localStorage', 'Date', 'state', src.slice(a, src.indexOf('  // Rain on an iron roof', a)) + 'return { gone: rainGone, hidden: rainHidden, late: rainLate };')({ getItem: (k) => box[k] || null, setItem: (k, v) => { box[k] = String(v); } }, { now: () => clock.t }, {}); };
+test('a rain card is up for a quarter of an hour, or until it is swiped away, and then only news brings one up again', () => {
+  const box = {}, clock = { t: 1e12 }, f = shelf(clock, box), min = (n) => { clock.t += n * 60000; }, c = (since, id) => ({ id: id || 1, since, title: 'x' }), t = clock.t;
+  assert.ok(!f.hidden(c(t))); min(14); assert.ok(!f.hidden(c(t))); min(1); assert.ok(f.hidden(c(t)), 'a quarter of an hour'); f.gone(c(t)); assert.ok(!f.hidden(c(clock.t)), 'news'); f.gone(c(clock.t)); min(1); assert.ok(f.hidden(c(clock.t - 60000)), 'swiped after a minute'); assert.ok(!f.hidden(c(clock.t, 2)), 'the next spell');
+  box.rainGone = JSON.stringify({ id: 1, said: { x: 5 } }); assert.ok(!f.hidden(c(clock.t)), 'as it was kept before');
+  // The hub says what is news: not the same words again within three quarters of an hour, nor a few minutes' difference.
+  const st = require('../core/store').load(), w = watch(() => HOME), say = (m, title, at, id) => { w.clock = T0 + m * 60000; w.keep(Object.assign({}, st.rainCard && !id ? st.rainCard : { id: T0 + m * 60000 }, { was: /coming/.test(title) ? 'coming' : 'here', title, at: at ? T0 + at * 60000 : 0 })); return (st.rainCard.since - T0) / 60000; };
+  st.rainCard = null; assert.equal(say(0, 'Rain is coming', 40, true), 0); assert.equal(say(5, 'Rain is coming', 36), 0, 'four minutes sooner'); assert.equal(say(10, 'Rain is coming', 28), 10, 'twelve minutes sooner than it said'); assert.equal(say(15, 'Rain is coming', 24), 10);
+  assert.equal(say(25, 'It\'s spitting'), 25); assert.equal(say(30, 'It\'s raining'), 30); assert.equal(say(35, 'It\'s spitting'), 30, 'not to and fro'); assert.equal(say(40, 'It\'s raining'), 30); assert.equal(say(90, 'It\'s spitting'), 90); assert.equal(say(95, 'Rain is coming', 130, true), 95, 'another spell'); st.rainCard = null; delete st.rainMind;
+});
+test('a whole spell of rain on one screen: never two cards, none up for longer than a quarter of an hour without news, and the sound once', async () => {
+  const st = require('../core/store').load(); st.rainCard = null; delete st.rainMind; let mm = 0; const clock = { t: T0 }, f = shelf(clock), w = watch(() => HOME, () => mm), log = [], real = shower(-62, 12, 45, -9, 22, 26); let up = null, drops = 0;
+  const take = (c, fresh) => { if (fresh && c.drops) drops++; if (up && !fresh) { up = c; return; } if (!f.hidden(c)) { up = Object.assign({ shown: clock.t }, c); log.push(c.title); } }; w.on('coming', (c) => take(c, true)); w.on('card', (c) => take(c)); n++; rain = real;
+  let most = 0; for (let m = 4; m <= 180; m += 1) { clock.t = T0 + m * 60000; if (m % 5 === 4) { frames = back(4 + Math.floor((m - 4) / 10) * 10); mm = real(0, 0, m) >= 0 ? 2.5 : 0; await w.check(clock.t); } if (up && f.late(up)) { f.gone(up); up = null; } if (up) most = Math.max(most, (clock.t - up.since) / 60000); }
+  assert.ok(log.some((t) => / is coming$/.test(t)), log.join()); assert.equal(drops, 1); assert.ok(most <= 15, String(most)); assert.ok(log.length >= 2 && log.length <= 6, log.join()); assert.equal(up, null, 'nothing left up at the end'); st.rainCard = null; delete st.rainMind;
 });
 
 test('no radar for half an hour: the card says so and goes, unless the gauge at home has it; switched off it goes at once', () => {
