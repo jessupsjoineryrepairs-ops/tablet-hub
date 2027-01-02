@@ -381,14 +381,18 @@ class Weather extends EventEmitter {
       if (r.status !== 200) throw new Error('it said ' + r.status);
       const j = JSON.parse(r.body), c = j.current, y = j.daily, h = j.hourly || {}, kind = wmoKind(c.weather_code);
       if (typeof c.temperature_2m !== 'number') throw new Error('no temperature');
-      const rain = (h.time || []).reduce((t, x, i) => (x.slice(0, 10) === c.time.slice(0, 10) && x <= c.time ? t + (h.precipitation[i] || 0) : t), 0);
+      // The stations round home measure it: better than a forecast for the area (2 January 2027). null when they can't be asked either.
+      const nb = this.beside ? this.beside(Date.now()) : null, deg = (v) => (us ? v * 1.8 + 32 : v), kmh = (v) => Math.round((s.units === 'm' ? v : v / 1.609344) * 10) / 10; if (nb && nb.temp != null) {
+        const t = Math.round(deg(nb.temp) * 10) / 10; c.apparent_temperature += t - c.temperature_2m; c.apparent_temperature = Math.round(c.apparent_temperature * 10) / 10; c.temperature_2m = t; if (nb.hum != null) c.relative_humidity_2m = Math.round(nb.hum); if (nb.wind != null) c.wind_speed_10m = kmh(nb.wind); if (nb.gust != null) c.wind_gusts_10m = kmh(nb.gust); if (nb.dir != null) c.wind_direction_10m = nb.dir;
+      }
+      const rain = nb && nb.total != null ? (us ? nb.total / 25.4 : nb.total) : (h.time || []).reduce((t, x, i) => (x.slice(0, 10) === c.time.slice(0, 10) && x <= c.time ? t + (h.precipitation[i] || 0) : t), 0);
       this.forecast = {
         high: y.temperature_2m_max[0], low: y.temperature_2m_min[0], text: WMO_TEXT[kind] || '', icon: kind, rainChance: y.precipitation_probability_max[0], night: !c.is_day,
         days: y.time.map((t, i) => ({ name: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(t + 'T12:00:00Z').getUTCDay()], high: y.temperature_2m_max[i], low: y.temperature_2m_min[i], icon: wmoKind(y.weather_code[i]) })),
       };
       this.lastForecast = 0; // the station's own forecast again as soon as it answers
       this.data = this.applyLocal(Object.assign(this.fromLocal(s), {
-        backup: true, lat: pl.lat, lon: pl.lon, temp: c.temperature_2m, feelsLike: c.apparent_temperature, humidity: c.relative_humidity_2m,
+        backup: true, round: nb && nb.temp != null ? nb.n : undefined, lat: pl.lat, lon: pl.lon, temp: c.temperature_2m, feelsLike: c.apparent_temperature, humidity: c.relative_humidity_2m,
         wind: c.wind_speed_10m, gust: c.wind_gusts_10m, windDir: c.wind_direction_10m, rainToday: Math.round(rain * 100) / 100,
       }));
     } catch (e) { console.warn('[weather] the backup did not answer either: ' + e.message); }
@@ -410,6 +414,8 @@ class Weather extends EventEmitter {
     return !s.apiKey ? '' : this.refusals >= 3 ? 'bad' : age > KEY_DAYS - 14 && age < KEY_DAYS + 7 ? 'soon' : '';
   }
 
+  // What this station says, for the stations round it to be held against, in °C and hPa; nothing when it's silent.
+  mine(now) { const d = this.data, s = settings(), e = s.units === 'e', c = (v) => (typeof v === 'number' ? (e ? (v - 32) / 1.8 : v) : undefined), id = s.stationId; return !d || d.backup || !((now || Date.now()) - Date.parse(d.at) < 30 * 60000) ? { id } : { id, temp: c(d.temp), hum: d.humidity, dew: c(d.dewPoint), press: e ? undefined : d.pressure, total: typeof d.rainToday === 'number' ? d.rainToday * (e ? 25.4 : 1) : undefined }; }
   view() { return { key: this.keyState(), data: this.data && Object.assign({}, this.data, { gustTop: this.topGust() }), error: this.error, configured: !!(settings().stationId && settings().apiKey) }; }
 
   // For Nova: the next 24 hours as they are forecast, and how old the station's readings are when they are old.

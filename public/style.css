@@ -2537,6 +2537,7 @@ body:has(> #sheet.studio:not(.hidden)) #pages, body:has(> #sheet.studio:not(.hid
 .nt-soon em { font-style: normal; font-size: 15px; }
 .wx-why { margin: 14px 0 0; }
 .wx-log { width: 100%; max-width: 760px; margin-top: 12px; border-collapse: collapse; font-size: 15px; background: rgba(8,12,34,.55); border-radius: 14px; overflow: hidden; }
+.wx-round { max-width: 760px; margin: 12px 0 0; padding: 10px 14px; border-radius: 14px; background: rgba(8,12,34,.55); font-size: 15px; line-height: 1.5; }
 .wx-log td, .wx-log th { padding: 9px 12px; text-align: left; border-bottom: 1px solid rgba(255,255,255,.1); } .wx-log th { font-size: 13px; opacity: .75; } .wx-log i { font-style: normal; opacity: .6; font-size: 13px; }
 
 /* Colour schemes (schemes.js), and choosing one for an effect (lights.js): the picture on the left shows it, the schemes are on the right. */
