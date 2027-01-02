@@ -518,13 +518,17 @@ class Registry extends EventEmitter {
   }
 }
 
+const OWN_FAULT = 'The hub couldn\'t do that, so the light wasn\'t changed.', SAID_NO = 'It didn\'t take that just now. Try it once more.';
 const NO_ANSWER = 'Not responding. Is it switched on?';
 function friendlyError(e) {
   const m = (e && e.message) || String(e);
+  // Something wrong in the hub itself, or a bare number from a light: nobody can do anything with that on the screen ("Maximum call stack size exceeded", "it said 400 or something", 2 January 2027). It's in the log.
+  if (e instanceof RangeError || e instanceof TypeError || e instanceof ReferenceError || e instanceof SyntaxError) { console.error('[hub] ' + (e.stack || m).split('\n').slice(0, 4).join(' | ')); return OWN_FAULT; }
+  if (/\bsaid [45]\d\d$/.test(m)) { console.warn('[hub] ' + m); return SAID_NO; }
   if (/ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|timeout|no reply|ETIMEDOUT|socket hang up/i.test(m)) {
     return NO_ANSWER;
   }
   return m.slice(0, 160);
 }
 
-module.exports = { Registry };
+module.exports = { Registry, friendlyError };
