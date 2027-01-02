@@ -2483,10 +2483,11 @@ body:has(> #sheet.studio:not(.hidden)) #pages, body:has(> #sheet.studio:not(.hid
 .rm-osm { position: absolute; right: 14px; bottom: 96px; padding: 3px 9px; border-radius: 8px; background: rgba(6,10,28,.7); color: #fff; font-size: 11px; pointer-events: none; }
 .rm-key { position: absolute; left: 14px; bottom: 94px; display: flex; align-items: center; gap: 9px; padding: 7px 14px; border-radius: 999px; background: rgba(6,10,28,.75); color: #fff; font-size: 12px; font-weight: 600; pointer-events: none; }
 .rm-key i { width: 120px; height: 8px; border-radius: 4px; }
-@media (max-width: 700px) { .rm-key { bottom: 102px; } .rm-key i { width: 70px; } .rm-osm { bottom: 142px; } }
+@media (max-width: 700px) { .rm-key { bottom: 102px; } .rm-key i { width: 70px; } .rm-osm { bottom: 142px; left: 8px; right: 8px; width: fit-content; margin-left: auto; padding: 3px 7px; font-size: 10px; letter-spacing: -.01em; } }
 
 .rm-say { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: 999px; background: rgba(6,10,28,.82); color: #fff; font-size: 15px; text-align: center; pointer-events: none; }
 .rm-bow { position: absolute; left: 14px; top: 14px; padding: 8px 14px; border-radius: 14px; border: 1.6px solid var(--rm-a); background: rgba(10,11,20,.88); color: #fff; font-size: 14px; } .rm-bow b, .rm-bow span, .rm-bow small { display: block; } .bow-by a { color: #8b7cff; } .rm-bow small { margin-top: 2px; font-size: 11px; opacity: .8; } .rm-bow a { color: var(--rm-b); }
+@media (max-width: 700px) { .rm-bow { box-sizing: border-box; max-width: calc(100% - 82px); padding: 7px 10px; font-size: 12.5px; } } /* beside the map's buttons, not over them */
 .rm-z { position: absolute; right: 14px; top: 14px; display: flex; flex-direction: column; gap: 8px; }
 .rm-z button { width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(6,10,28,.75); color: #fff; font-size: 24px; line-height: 1; padding: 0; display: grid; place-items: center; }
 .rm-z [data-go] { font-size: 15px; font-weight: 700; }

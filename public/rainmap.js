@@ -146,15 +146,6 @@
         for (var k = 0; k < 4; k++) { var X = x0 + (k & 1), Y = y0 + (k >> 1), g = X < w && Y < h ? f.px[Y * w + X] : 0; if (g) o[Y * w + X] = Math.min(225, g + up * Math.min(1, g / 54)); } } // (the thin edge of it stays thin)
       return hit;
     }
-    // A gauge that measures harder rain than the map has over it: then the rain round it is that hard too, less and less up to some 25 km off. Only where there is rain on the map, at most 12 dBZ, and only for the pictures of about now.
-    function felt(t, o) {
-      if (!at || Math.abs(at - t) > 1500000) return false; var hit = false; (spots || []).forEach(function (s) {
-        if (!(s.rate >= 0.5)) return; var p = spot(s.lat, s.lon), v = go ? go[Math.min(ROWS - 1, p[1] / TALL * ROWS | 0) * COLS + Math.min(COLS - 1, p[0] * COLS | 0)] : [0, 0], f = Math.max(-1, (t - at) / span), X = Math.round(p[0] * w + v[0] * f * w), Y = Math.round(p[1] * w + v[1] * f * h), R = Math.round(25 * KM * w), x, y, n = 0, wet = 0, mm = 0;
-        for (y = Y - 5; y <= Y + 5; y++) for (x = X - 5; x <= X + 5; x++) if (x >= 0 && y >= 0 && x < w && y < h) { n++; if (o[y * w + x] >= 15) { wet++; mm += MMS[o[y * w + x]]; } } if (wet < n * 0.5) return; mm /= wet; if (s.rate < mm * 1.4) return;
-        var up = Math.min(36, 48 * Math.log(Math.min(60, s.rate) / mm) / Math.LN10), r2 = Math.pow(12 * KM * w, 2);
-        for (y = Math.max(0, Y - R); y <= Math.min(h - 1, Y + R); y++) for (x = Math.max(0, X - R); x <= Math.min(w - 1, X + R); x++) { var i = y * w + x; if (o[i]) o[i] = Math.min(225, o[i] + up * Math.exp(-((x - X) * (x - X) + (y - Y) * (y - Y)) / r2) * Math.min(1, o[i] / 45)); } hit = true;
-      }); return hit;
-    }
     // Older than it seems: fainter. K: the light rain, as it lies under a picture of the time t; from: when it was seen.
     function faint(K, t, from) {
       var age = Math.max(0.3, Math.pow(0.75, Math.abs(t - from) / 1800000)) /* three in four of it is still there after half an hour */, dry = at && at - t < 1800000 ? (spots || []).filter(function (s) { return !s.rate; }).map(function (s) { var p = spot(s.lat, s.lon); var k = heard(B, go, span, p[0] * w, p[1] * w, at, s.dry || 0); return [p[0] * w, p[1] * w, (s.dry >= 45 ? 0.7 : s.dry >= 15 ? 0.45 : 0.25) * k, (s.dry >= 45 ? 5 : 1) * k]; }) : [], r = Math.pow(12 * KM * w, 2);
@@ -164,12 +155,36 @@
       } return K;
     }
     var jobs = [function () { if (A && A.t < B.t) { go = flow(A, B, Math.max(1, Math.round((B.t - A.t) / 600000)), drift); span = B.t - A.t; } else if (drift) go = drifted(drift, 1); }, function () { KB = missing(B); }, function () { if (older) KA = missing(A); }, function () { UP = lift(B); }].concat(l.map(function (f) { return function () {
-      var a = KA ? Math.max(0, Math.min(1, (B.t - f.t) / span)) : 0, o = new Uint8Array(f.px), up = stronger(f, o); if (!KB && !(a && KA)) { var g = felt(f.t, o); return void got.push(up || g ? { t: f.t, w: w, h: h, px: o, up: up } : f); }
+      var a = KA ? Math.max(0, Math.min(1, (B.t - f.t) / span)) : 0, o = new Uint8Array(f.px), up = stronger(f, o); if (!KB && !(a && KA)) return void got.push(up ? { t: f.t, w: w, h: h, px: o, up: up } : f);
       var p = a ? faint(lay(KA, f.t - A.t, new Uint8Array(w * h)), f.t, A.t) : null, q = KB ? faint(lay(KB, f.t - B.t, new Uint8Array(w * h)), f.t, B.t) : null; for (var i = 0; i < o.length; i++) { var v = (p ? p[i] * a : 0) + (q ? q[i] * (1 - a) : 0); if (v > o[i]) o[i] = v; }
-      felt(f.t, o); got.push({ t: f.t, w: w, h: h, px: o, still: !(go && go.sure), up: up });
+      got.push({ t: f.t, w: w, h: h, px: o, still: !(go && go.sure), up: up });
     }; }));
     if (!done) { jobs.forEach(function (x) { x(); }); return got; }
     (function next() { if (!jobs.length) return done(got); jobs.shift()(); setTimeout(next, 15); })();
+  }
+  // What the gauges measure, on the pictures of about now. Where one measures harder rain than the map has, the rain round it is that hard too: little by little less up to some 25 km off, at most 12 dBZ up,
+  // and close to it, for a few km, just as hard as it says. On 2 January 2027 at 11:34 pm the gauge at home said 39.6 mm an hour, MetService had its very heavy rain there, and the map light rain: a picture was
+  // done once, with what the gauges said at that moment, and 12 dBZ on top of light rain doesn't make heavy rain. So this is done apart, again each time they say something else.
+  // What fell in it in the last ten minutes has gone on since, the way the rain goes: so it isn't a round spot but a streak, from the gauge to where that rain is by now, a little less hard at the far end.
+  // p: a picture; go: the way the rain goes in `span` ms; spots: see core/radar.js (firm: it isn't one tip that makes it look hard); at: now. -> the picture with that in it, or the same one
+  var CORE = 0.48; // how many dBZ less, for each km off, squared: 12 less at 5 km
+  function felt(p, go, span, spots, at) {
+    var age = Math.abs(at - p.t), much = Math.min(1, (1800000 - age) / 900000), w = p.w, h = p.h, o = null; if (!(much > 0)) return p;
+    (spots || []).forEach(function (s) {
+      if (!(s.rate >= 0.5)) return; var c = spot(s.lat, s.lon), v = go && go.length ? go[Math.max(0, Math.min(ROWS - 1, c[1] / TALL * ROWS | 0)) * COLS + Math.max(0, Math.min(COLS - 1, c[0] * COLS | 0))] : [0, 0], f = Math.max(-1.5, Math.min(1.5, (p.t - at) / span)), X = Math.round(c[0] * w + v[0] * f * w), Y = Math.round(c[1] * w + v[1] * f * h), R = Math.round(25 * KM * w), px = o || p.px, x, y, i, d, n = 0, wet = 0, mm = 0;
+      for (y = Y - 5; y <= Y + 5; y++) for (x = X - 5; x <= X + 5; x++) if (x >= 0 && y >= 0 && x < w && y < h) { n++; if (px[y * w + x] >= 15) { wet++; mm += MMS[px[y * w + x]]; } }
+      var some = wet >= n * 0.5 && n; if (!some && !(s.home && s.rate >= 1)) return; mm = some ? mm / wet : 0; if (some && s.rate < mm * 1.4) return; // (no rain on the map at all: only the gauge at home is believed by itself)
+      if (!o) o = new Uint8Array(p.px); var hard = Math.min(150, 30 * Math.log(200 * Math.pow(s.rate, 1.6)) / Math.LN10), full = some ? 48 * Math.log(s.rate / mm) / Math.LN10 : 999, up = some ? Math.min(36, full) * much : 0, r2 = Math.pow(12 * KM * w, 2), km2 = Math.pow(KM * w, 2), top = s.home || s.firm || full <= 36 ? hard : 0, gx = s.home || s.firm ? v[0] * 600000 / span * w : 0, gy = s.home || s.firm ? v[1] * 600000 / span * h : 0, gg = gx * gx + gy * gy;
+      for (y = Math.max(0, Y - R); y <= Math.min(h - 1, Y + R); y++) for (x = Math.max(0, X - R); x <= Math.min(w - 1, X + R); x++) { i = y * w + x; d = (x - X) * (x - X) + (y - Y) * (y - Y); var was = o[i], to = was && up ? Math.min(225, was + up * Math.exp(-d / r2) * Math.min(1, was / 45)) : was, e = gg > 1 ? Math.max(0, Math.min(1, ((x - X) * gx + (y - Y) * gy) / gg)) : 0, near = top - 9 * e - 3 * CORE * (Math.pow(x - X - e * gx, 2) + Math.pow(y - Y - e * gy, 2)) / km2; if ((was || !some) && near > 15 && near > to) to += (near - to) * much; o[i] = to; }
+    }); return o ? { t: p.t, w: w, h: h, px: o, still: p.still, up: p.up } : p;
+  }
+  // The same as a few letters: another picture only when it makes a difference to see.
+  function says(spots) { return (spots || []).filter(function (s) { return s.rate >= 0.5; }).map(function (s) { return s.name + Math.round(Math.log(s.rate) * 3) + (s.firm ? '!' : ''); }).join(); }
+  // o: what was cooked, without the gauges -> the same with them
+  function gauge(o, spots, at) {
+    var z = o.frames[o.frames.length - 1], A = z && (lead(o.frames) || z), go = z && o.ways[A.path + '>' + z.path], tell = says(spots), names = {}, out = {}; Object.keys(o).forEach(function (k) { out[k] = o[k]; }); if (!z || !tell) return out;
+    out.pics = {}; out.ways = {}; out.frames = o.frames.map(function (f) { var was = o.pics[f.path], p = felt(was, go, A === z ? 3600000 : z.t - A.t, spots, at), path = p === was ? f.path : f.path + ' = ' + tell + ' ' + Math.round((at - f.t) / 300000); names[f.path] = path; out.pics[path] = p; return { t: f.t, id: f.id, path: path }; });
+    Object.keys(o.ways).forEach(function (k) { var q = k.split('>'); out.ways[names[q[0]] + '>' + names[q[1]]] = o.ways[k]; }); return out;
   }
   // One picture of the rain, put together from its squares -> a promise of { t, w, h, px }.
   function grab(url) { // one square
@@ -207,8 +222,8 @@
         o.frames = here.map(function (f, i) { var path = f.path + (under ? tag : ''), p = pics[i]; if (p.still != null) o.laid = true; if (p.still) o.still = true; if (p.up) o.up = true; o.pics[path] = p; return { t: f.t, id: f.id, path: path }; });
         var z = o.frames[o.frames.length - 1], pairs = o.frames.slice(1).map(function (f, i) { return [o.frames[i], f]; }).concat([[lead(o.frames) || z, z]]).reverse();
         (function next() {
-          var q = pairs.shift(); if (!q) { kept = o; even(o); return say('all', o); } var key = q[0].path + '>' + q[1].path;
-          if (!o.ways[key]) { var w = ways[key] && (ways[key].wind || !j.drift) ? ways[key] : q[0] === q[1] ? (j.drift ? drifted(j.drift, 1) : []) : flow(o.pics[q[0].path], o.pics[q[1].path], steps(q[0], q[1]), j.drift); w.wind = !!j.drift; o.ways[key] = w; } if (apart) next(); else setTimeout(next, 30);
+          var q = pairs.shift(); if (!q) { kept = o; even(o); return say('all', gauge(o, j.spots, j.now || Date.now())); } var key = q[0].path + '>' + q[1].path;
+          if (!o.ways[key]) { var old = ways[key] || (kept && kept.ways[key]), w = old && (old.wind || !j.drift) ? old : q[0] === q[1] ? (j.drift ? drifted(j.drift, 1) : []) : flow(o.pics[q[0].path], o.pics[q[1].path], steps(q[0], q[1]), j.drift); w.wind = !!j.drift; o.ways[key] = w; } if (apart) next(); else setTimeout(next, 30);
         })();
       };
       if (!under) return put(here.map(function (f) { return raw[f.path]; }));
@@ -551,5 +566,5 @@
       queue = queue.then(function () { return cook(d.j, d.have, tell); }).catch(function () { self.postMessage({ id: d.id, what: 'no' }); }); };
     return;
   }
-  window.HubRain = { mount: mount, dryAt: dryAt, fell: fell, heard: heard, even: even, shade: shade, flow: flow, beneath: beneath, field: field, wind: function (j, h, x, y) { var m = gust(j, h, 'test'); delete made.test; return blows(m, m, 0, x, y); }, spot: spot, look: function () { return now && now.look(); } };
+  window.HubRain = { mount: mount, dryAt: dryAt, fell: fell, heard: heard, even: even, shade: shade, flow: flow, beneath: beneath, gauge: gauge, field: field, wind: function (j, h, x, y) { var m = gust(j, h, 'test'); delete made.test; return blows(m, m, 0, x, y); }, spot: spot, look: function () { return now && now.look(); } };
 })();
