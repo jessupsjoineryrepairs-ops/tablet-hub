@@ -20,7 +20,7 @@
   function trying() { var el = $('handSay'); return !!el && el.offsetParent !== null; } // its settings are open: it can be tried there without music
   function can() { return U.onTablet() && window.HubMedia && HubMedia.hears() && U.musicVolume() != null; }
   function want() {
-    var t = Date.now(); if (!isOn() || !can() || document.hidden || U.camBusy() || U.state.selfie) return false; // (a photo is being taken: selfie.js)
+    var t = Date.now(); if (!isOn() || !can() || document.hidden || U.camBusy() || U.state.selfie || (window.HubRain && HubRain.look())) return false; // (a photo is being taken: selfie.js; or the live map is open, which needs the tablet's attention: a hand doesn't turn the music then)
     if (HubMedia.onTablet()) musicAt = t;
     return trying() || (t - musicAt < 8000 && !cover); // (between two songs it stays on. Also when the screen is dimmed for the night: with music on, somebody is there)
   }

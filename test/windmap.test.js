@@ -73,3 +73,8 @@ test('a dry gauge only speaks for rain that has been over it; and the rain is as
   const R = (t, v) => pic(t, [60 + t, 200, 260 + t, 400, v], [60 + t, 400, 260 + t, 600, 60]), A = R(-60, 105), B = R(0, 105), bow = [0, 20, 40, 60].map((t) => R(t, 60)), got = H.beneath(bow, A, B, null, WIND(85 * 14.4 * 88.1 / w, 0)), z = got[3];
   assert.ok(at(z, 220, 300) > 95 && at(z, 220, 300) < 115, String(at(z, 220, 300))); assert.ok(at(z, 220, 560) < 66, String(at(z, 220, 560))); assert.equal(at(z, 400, 300), 0); assert.ok(z.up); const same = [0, 20, 40, 60].map((t) => R(t, 105)); assert.ok(H.beneath(same, A, B, null, WIND(85 * 14.4 * 88.1 / w, 0)).every((p, i) => p === same[i]), 'as hard already: the very same pictures');
 });
+test('one steady speed: the pictures together say how fast it goes, and working it out again changes nothing', () => {
+  const box = { window: {}, Math, Uint8Array, Float32Array }; require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../public/rainmap.js'), 'utf8'), box); const H = box.window.HubRain, M = 60000;
+  const way = (x) => [[x, 0]], o = { frames: [0, 20, 40, 60].map((t) => ({ t: t * M, path: 'p' + t })), ways: { 'p0>p20': way(0.02), 'p20>p40': way(0.04), 'p40>p60': way(0.03), 'p20>p60': way(0.07) } }, tug = () => Math.abs(o.ways['p0>p20'][0][0] - o.ways['p20>p40'][0][0]);
+  const was = tug(); H.even(o); assert.ok(tug() < was * 0.4, String(tug())); assert.ok(Math.abs(o.ways['p20>p60'][0][0] - 0.0635) < 0.003, 'twice as long, twice as far: ' + o.ways['p20>p60'][0][0]); const k = JSON.stringify(o.ways); H.even(o); assert.equal(JSON.stringify(o.ways), k);
+});

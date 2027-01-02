@@ -203,7 +203,7 @@
         o.frames = here.map(function (f, i) { var path = f.path + (under ? tag : ''), p = pics[i]; if (p.still != null) o.laid = true; if (p.still) o.still = true; if (p.up) o.up = true; o.pics[path] = p; return { t: f.t, id: f.id, path: path }; });
         var z = o.frames[o.frames.length - 1], pairs = o.frames.slice(1).map(function (f, i) { return [o.frames[i], f]; }).concat([[lead(o.frames) || z, z]]).reverse();
         (function next() {
-          var q = pairs.shift(); if (!q) { kept = o; return say('all', o); } var key = q[0].path + '>' + q[1].path;
+          var q = pairs.shift(); if (!q) { kept = o; even(o); return say('all', o); } var key = q[0].path + '>' + q[1].path;
           if (!o.ways[key]) { var w = ways[key] && (ways[key].wind || !j.drift) ? ways[key] : q[0] === q[1] ? (j.drift ? drifted(j.drift, 1) : []) : flow(o.pics[q[0].path], o.pics[q[1].path], steps(q[0], q[1]), j.drift); w.wind = !!j.drift; o.ways[key] = w; } if (apart) next(); else setTimeout(next, 30);
         })();
       };
@@ -212,6 +212,12 @@
       var A = own.length > 1 ? raw[own[own.length - 2].path] : null, B = raw[own[own.length - 1].path], rs = here.map(function (f) { return raw[f.path]; });
       if (apart) put(beneath(rs, A, B, null, j.drift, j.spots, j.now)); else beneath(rs, A, B, put, j.drift, j.spots, j.now);
     });
+  }
+  // One steady speed: worked out from each two pictures by themselves it was a little different every time, and the rain gave a tug at each new one. So two thirds of it is that of all of them together.
+  function even(o) {
+    var l = o.frames, list = []; for (var i = 0; i < l.length; i++) for (var j = i; j < l.length; j++) { var w = o.ways[l[i].path + '>' + l[j].path]; if (w && w.length) list.push({ w: w, own: w.own || (w.own = w.map(function (v) { return v.slice(); })), n: i === j ? 6 : steps(l[i], l[j]), next: j === i + 1 }); }
+    var of = list.filter(function (x) { return x.next; }); if (of.length < 2) return;
+    list.forEach(function (x) { for (var p = 0; p < x.w.length; p++) for (var k = 0; k < 2; k++) { var all = 0; of.forEach(function (y) { all += y.own[p][k] / y.n; }); x.w[p][k] = (0.35 * x.own[p][k] / x.n + 0.65 * all / of.length) * x.n; } });
   }
   var kept = null, hand = null, asks = {}, asked_ = 0, rests = 0, ME = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '', shown = null; // kept: what was cooked last; hand: the worker; shown: what the map had on when it was closed: up at once the next time
   function kitchen(j, have, say) {
@@ -251,26 +257,35 @@
   function shade(v, SH) { SH = SH || SHADES; for (var i = 0; i < SH.length - 1; i++) if (v < SH[i + 1][0]) break; if (i > SH.length - 2) return SH[SH.length - 1].slice(1); var a = SH[i], b = SH[i + 1], f = Math.max(0, (v - a[0]) / (b[0] - a[0])); return [1, 2, 3, 4].map(function (n) { return a[n] + (b[n] - a[n]) * f; }); }
   function inset(w, e, n, s) { return [(w - W0) / (E0 - W0), (MN - merc(n)) / (MN - MS), (e - w) / (E0 - W0), (merc(n) - merc(s)) / (MN - MS)]; }
   var NI = inset(172.3, 178.9, -34.2, -41.9), BAY = inset(175.5, 176.9, -37.15, -38.25); // the finer pictures: the North Island, and round the Bay of Plenty (as in globe.js)
-  var VS = 'attribute vec2 a;varying vec2 u;uniform vec4 V;void main(){u=V.xy+(a*.5+.5)*V.zw;gl_Position=vec4(a.x,-a.y,0.,1.);}';
-  var FS = ['#ifdef GL_FRAGMENT_PRECISION_HIGH', 'precision highp float;', '#else', 'precision mediump float;', '#endif', 'varying vec2 u;uniform sampler2D land,form,ni,bay,A,B,ramp,wind;uniform vec4 G,Q;uniform vec2 T,go2;uniform vec4 D[9];uniform float mixing,has,dot1,fine,streets;',
-    // smooth in every direction, also far zoomed in (a cubic spline over the radar's dots)
-    'float cub(sampler2D s,vec2 p){vec2 c=p*T-.5,i=floor(c),f=c-i,g=1.-f,w0=g*g*g/6.,w1=2./3.-.5*f*f*(2.-f),w2=2./3.-.5*g*g*(2.-g),w3=f*f*f/6.,a=w0+w1,b=w2+w3,x=(i-.5+w1/a)/T,y=(i+1.5+w3/b)/T;',
-    ' return a.y*(a.x*texture2D(s,x).r+b.x*texture2D(s,vec2(y.x,x.y)).r)+b.y*(a.x*texture2D(s,vec2(x.x,y.y)).r+b.x*texture2D(s,y).r);}',
-    'vec2 oa,ob;float quick(vec2 p){return mix(texture2D(A,p-oa).r,texture2D(B,p-ob).r,mixing);}',
+  var VS = 'attribute vec2 a;varying vec2 u,w;uniform vec4 V;uniform float flip;void main(){vec2 p=a*.5+.5;u=V.xy+p*V.zw;w=p;gl_Position=vec4(a.x,a.y*flip,0.,1.);}';
+  // Drawn in three goes, so that playing it is little work (2 January 2027, on the wall tablet: "still a little bit glitchy"). The land with its hills and coast only when the map itself moves. The rain, which is
+  // the heavy part, as a small picture: it's smooth, so at two fifths of the size nobody sees it. And those two laid over each other, which takes no more than a few looks at a picture for every dot.
+  var START = ['#ifdef GL_FRAGMENT_PRECISION_HIGH', 'precision highp float;', '#else', 'precision mediump float;', '#endif', 'varying vec2 u;'].join('\n'), SMALL = 0.4;
+  var LAND = [START, 'uniform sampler2D land,form,ni,bay;uniform vec4 G,Q;uniform float dot1,fine,part;',
     'void main(){vec2 e=smoothstep(vec2(0.),vec2(.035),u)*(1.-smoothstep(vec2(.965),vec2(1.),u));float in1=e.x*e.y;vec3 f=texture2D(form,u).rgb,c0=texture2D(land,u).rgb;vec2 px=vec2(dot1,0.),py=vec2(0.,dot1*WIDER),bq=(u-G.xy)/G.zw,bd=abs(bq-.5)*2.,nq=(u-Q.xy)/Q.zw,nd=abs(nq-.5)*2.;',
     ' float mx=texture2D(form,u+px).b,my=texture2D(form,u+py).b,m=f.b;if(fine>1.5&&max(bd.x,bd.y)<.985){f=texture2D(bay,bq).rgb;m=f.b;mx=texture2D(bay,bq+px/G.zw).b;my=texture2D(bay,bq+py/G.zw).b;}',
     ' else if(fine>.5&&max(nd.x,nd.y)<.985){f=texture2D(ni,nq).rgb;m=f.b;mx=texture2D(ni,nq+px/Q.zw).b;my=texture2D(ni,nq+py/Q.zw).b;}',
     // the land in slate, with its hills lit from the north-west; the sea by how deep it is
     ' float ld=smoothstep(.3,.7,m);vec3 n=normalize(vec3(f.rg*2.-1.,max(f.b*2.-1.,.2)));float hill=dot(n,normalize(vec3(-.55,.55,.63)))-.63,deep=dot(c0,vec3(.2,.5,.3));',
-    ' vec3 c=mix(mix(vec3(.030,.052,.105),vec3(.075,.135,.215),smoothstep(.08,.62,deep)),vec3(.205,.225,.255)+vec3(.02,.03,.0)*(c0.g-c0.r)*3.+hill*.34,ld);c=mix(vec3(.045,.080,.145),c,in1);vec4 r=vec4(0.);vec3 rc=vec3(0.);',
+    ' vec3 c=mix(mix(vec3(.030,.052,.105),vec3(.075,.135,.215),smoothstep(.08,.62,deep)),vec3(.205,.225,.255)+vec3(.02,.03,.0)*(c0.g-c0.r)*3.+hill*.34,ld);c=mix(vec3(.045,.080,.145),c,in1);',
+    ' float sl=length(vec2(mx-m,my-m)),co=(1.-smoothstep(.5,1.5,abs(m-.5)/max(sl,.0001)))*smoothstep(.03,.12,sl);',
+    // part 1: how the hills light up the rain on them, the coast, and where the map ends
+    ' gl_FragColor=part>.5?vec4(hill*ld*.5+.5,co*.62*in1,in1,1.):vec4(c,1.);}'].join('\n').replace('WIDER', (1 / TALL).toFixed(6));
+  var RAINS = [START, 'uniform sampler2D A,B,wind;uniform vec2 T,go2;uniform vec4 D[9];uniform float mixing;',
+    // smooth in every direction, also far zoomed in (a cubic spline over the radar's dots)
+    'float cub(sampler2D s,vec2 p){vec2 c=p*T-.5,i=floor(c),f=c-i,g=1.-f,w0=g*g*g/6.,w1=2./3.-.5*f*f*(2.-f),w2=2./3.-.5*g*g*(2.-g),w3=f*f*f/6.,a=w0+w1,b=w2+w3,x=(i-.5+w1/a)/T,y=(i+1.5+w3/b)/T;',
+    ' return a.y*(a.x*texture2D(s,x).r+b.x*texture2D(s,vec2(y.x,x.y)).r)+b.y*(a.x*texture2D(s,vec2(x.x,y.y)).r+b.x*texture2D(s,y).r);}',
+    'vec2 oa,ob;float quick(vec2 p){return mix(texture2D(A,p-oa).r,texture2D(B,p-ob).r,mixing);}',
     // go2: how far A and B are moved along the way the rain goes, in times what it goes from one picture to the next
-    ' if(has>.5){vec2 go=(texture2D(wind,u).ra*255.-128.)/127.*.12;oa=go*go2.x;ob=go*go2.y;float v=mix(cub(A,u-oa),cub(B,u-ob),mixing);vec2 st=1.6/T;float gx=quick(u+vec2(st.x,0.))-quick(u-vec2(st.x,0.)),gy=quick(u+vec2(0.,st.y))-quick(u-vec2(0.,st.y));',
+    'void main(){vec2 go=(texture2D(wind,u).ra*255.-128.)/127.*.12;oa=go*go2.x;ob=go*go2.y;float v=mix(cub(A,u-oa),cub(B,u-ob),mixing);vec2 st=1.6/T;float gx=quick(u+vec2(st.x,0.))-quick(u-vec2(st.x,0.)),gy=quick(u+vec2(0.,st.y))-quick(u-vec2(0.,st.y));',
     // D: gauges that stay dry (where; how wide; how much): the rain that was only worked out to be there by now is thin round those, unless it is hard rain. Then
-    // its shadow on the land, its colour, and light on the side of the heavier rain that faces it: that gives it depth
-    '  float sh=smoothstep(.11,.17,quick(u+vec2(-2.,-3.)/T))*.20*in1;float up=1.;for(int i=0;i<9;i++){vec2 dd=(u-D[i].xy)*vec2(1.,TALLER);up*=1.-D[i].w*exp(-dot(dd,dd)*D[i].z);}up=mix(up,1.,smoothstep(32.,42.,v*85.));sh*=up;c*=1.-sh;r=texture2D(ramp,vec2(clamp(v*255./3./80.,0.,1.),.5));r.a*=in1*up;float li=clamp((gx+gy)*1.5,-.30,.30);rc=r.rgb*(1.+li)+max(li,0.)*.10;',
-    '  rc*=1.+hill*.30*ld*(1.-streets);c=mix(c,rc,r.a);}',
+    // its shadow on the land, and light on the side of the heavier rain that faces it: that gives it depth
+    ' float sh=smoothstep(.11,.17,quick(u+vec2(-2.,-3.)/T)),up=1.;for(int i=0;i<9;i++){vec2 dd=(u-D[i].xy)*vec2(1.,TALLER);up*=1.-D[i].w*exp(-dot(dd,dd)*D[i].z);}up=mix(up,1.,smoothstep(32.,42.,v*85.));',
+    ' gl_FragColor=vec4(v,clamp((gx+gy)*1.5,-.30,.30)/.6+.5,sh*up,up);}'].join('\n').replace('TALLER', TALL.toFixed(6));
+  var BOTH = [START, 'varying vec2 w;uniform sampler2D ground,more,rain,ramp;uniform float has,streets,show;',
+    'void main(){vec3 c=texture2D(ground,w).rgb,h=texture2D(more,w).rgb;vec4 r=vec4(0.);vec3 rc=vec3(0.);if(has>.5){vec4 q=texture2D(rain,w);c*=1.-q.b*.20*h.b*show;r=texture2D(ramp,vec2(clamp(q.r*255./3./80.,0.,1.),.5));r.a*=h.b*q.a*show;float li=(q.g-.5)*.6;rc=r.rgb*(1.+li)+max(li,0.)*.10;',
     // close by the streets lie under this: then only the rain is drawn, thin enough to read them
-    ' float sl=length(vec2(mx-m,my-m)),co=(1.-smoothstep(.5,1.5,abs(m-.5)/max(sl,.0001)))*smoothstep(.03,.12,sl);c=mix(c,vec3(.93,.96,1.),co*.62*in1);gl_FragColor=mix(vec4(c,1.),vec4(rc,1.)*r.a*.55,streets);}'].join('\n').replace('WIDER', (1 / TALL).toFixed(6)).replace('TALLER', TALL.toFixed(6));
+    ' rc*=1.+(h.r-.5)*.60*(1.-streets);c=mix(c,rc,r.a);}c=mix(c,vec3(.93,.96,1.),h.g);gl_FragColor=mix(vec4(c,1.),vec4(rc,1.)*r.a*.55,streets);}'].join('\n');
   // The dry gauges for the graphics chip: a patch of some nine kilometres round each. A gauge takes a while to notice drizzle, so an hour without a drop counts for more than a quarter of one.
   var KM = 1 / ((E0 - W0) * 111.32 * Math.cos(37.7 * RAD));
   function dryAt(spots, sure) {
@@ -280,20 +295,31 @@
   function fell(s) { return s.rate > 0 ? (s.rate < 0.1 ? '0.1' : s.rate) + ' mm/h' : s.dry >= 15 ? 'dry' : '0 mm/h'; }
   function screen(cv, redraw, windy) {
     var gl = cv.getContext('webgl', { antialias: false, alpha: true, powerPreference: 'high-performance' }); if (!gl) return null;
-    var p = gl.createProgram(), U = {}, texs = {}, count = 0, niHere = false, bayAsked = false, bayHere = false;
-    [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]].forEach(function (x) { var s = gl.createShader(x[0]); gl.shaderSource(s, x[1]); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error('rain map: ' + gl.getShaderInfoLog(s)); gl.attachShader(p, s); });
-    gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null; gl.useProgram(p);
-    ['land', 'form', 'ni', 'bay', 'A', 'B', 'ramp', 'wind', 'V', 'G', 'Q', 'T', 'go2', 'D', 'mixing', 'has', 'dot1', 'fine', 'streets'].forEach(function (n) { U[n] = gl.getUniformLocation(p, n); }); ['land', 'form', 'ni', 'bay', 'A', 'B', 'ramp', 'wind'].forEach(function (n, i) { gl.uniform1i(U[n], i); });
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.uniform4f(U.G, BAY[0], BAY[1], BAY[2], BAY[3]); gl.uniform4f(U.Q, NI[0], NI[1], NI[2], NI[3]);
+    var texs = {}, count = 0, niHere = false, bayAsked = false, bayHere = false, NAMES = ['land', 'form', 'ni', 'bay', 'A', 'B', 'ramp', 'wind'], now_ = null, before = '';
+    function make(fs) { // one of the three goes
+      var p = gl.createProgram(), o = { p: p, U: {} }; [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fs]].forEach(function (x) { var s = gl.createShader(x[0]); gl.shaderSource(s, x[1]); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.error('rain map: ' + gl.getShaderInfoLog(s)); gl.attachShader(p, s); });
+      gl.bindAttribLocation(p, 0, 'a'); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null; gl.useProgram(p);
+      NAMES.concat(['V', 'flip', 'G', 'Q', 'T', 'go2', 'D', 'mixing', 'has', 'dot1', 'fine', 'streets', 'part', 'show', 'ground', 'more', 'rain']).forEach(function (n) { o.U[n] = gl.getUniformLocation(p, n); }); NAMES.forEach(function (n, i) { if (o.U[n]) gl.uniform1i(o.U[n], i); }); return o;
+    }
+    function use(o, flip) { if (now_ !== o) { now_ = o; gl.useProgram(o.p); } gl.uniform1f(o.U.flip, flip); return o.U; }
+    var LA = make(LAND), RA = make(RAINS), BO = make(BOTH); if (!LA || !RA || !BO) return null; now_ = BO;
+    gl.uniform1i(BO.U.ground, 0); gl.uniform1i(BO.U.more, 1); gl.uniform1i(BO.U.rain, 2); use(LA, 1); gl.uniform4f(LA.U.G, BAY[0], BAY[1], BAY[2], BAY[3]); gl.uniform4f(LA.U.Q, NI[0], NI[1], NI[2], NI[3]);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    var maps = [], outs = {}; // maps: the pictures of the land, for the units 0 to 3; outs: what is drawn into
+    function bind(unit, t) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); }
+    function into(name, w, h) { // a picture to draw in, of that size
+      var o = outs[name]; if (!o) o = outs[name] = { t: tex(7, false), f: gl.createFramebuffer() }; gl.bindFramebuffer(gl.FRAMEBUFFER, o.f);
+      if (o.w !== w || o.h !== h) { o.w = w; o.h = h; bind(7, o.t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, o.t, 0); } gl.viewport(0, 0, w, h);
+    }
     function tex(unit, mip) { var t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]].forEach(function (x) { gl.texParameteri(gl.TEXTURE_2D, x[0], x[1]); }); return t; }
-    function picture(unit, name, got) { var t = tex(unit, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([20, 34, 60])); var put = function (img) { if (gl.isContextLost()) return; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); if (got) got(); redraw(); if (img.close) img.close(); }, plain = function () { var img = new Image(); img.onload = function () { put(img); }; img.src = '/globe/' + name; };
+    function picture(unit, name, got) { var t = maps[unit] = tex(unit, false); before = ''; gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([20, 34, 60])); var put = function (img) { if (gl.isContextLost()) return; gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); if (got) got(); before = ''; redraw(); if (img.close) img.close(); }, plain = function () { var img = new Image(); img.onload = function () { put(img); }; img.src = '/globe/' + name; };
       if (typeof createImageBitmap === 'undefined' || typeof fetch === 'undefined') return plain(); fetch('/globe/' + name).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); }).then(createImageBitmap).then(put).catch(plain); }
-    picture(0, 'nz-land.jpg'); picture(1, 'nz-form.jpg'); picture(2, 'ni-form.jpg', function () { niHere = true; }); tex(3, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(3)); tex(6, false);
+    picture(0, 'nz-land.jpg'); picture(1, 'nz-form.jpg'); picture(2, 'ni-form.jpg', function () { niHere = true; }); maps[3] = tex(3, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(3)); tex(6, false);
     var rm = new Uint8Array(1024); for (var i = 0; i < 256; i++) { var q = windy ? shade((i + 0.5) / 256 * WTOP, BLOWS) : shade((i + 0.5) / 256 * 80); rm[i * 4] = q[0]; rm[i * 4 + 1] = q[1]; rm[i * 4 + 2] = q[2]; rm[i * 4 + 3] = q[3] * 255; } gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, rm);
-    tex(7, false); var blown = '';
+    var way_ = tex(7, false), blown = '';
     function wind(A, B, steps, drift) {
       var key = A + '>' + B + !!drift; if (key === blown) return; blown = key; var f = way(A, B, steps, drift), b = new Uint8Array(COLS * ROWS * 2); for (var i = 0; i < COLS * ROWS; i++) { b[i * 2] = 128 + Math.round(Math.max(-1, Math.min(1, (f[i] ? f[i][0] : 0) / 0.12)) * 127); b[i * 2 + 1] = 128 + Math.round(Math.max(-1, Math.min(1, (f[i] ? f[i][1] : 0) / 0.12)) * 127); }
-      gl.activeTexture(gl.TEXTURE7); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, COLS, ROWS, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, b); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+      bind(7, way_); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, COLS, ROWS, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, b); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     }
     function rain(unit, path) {
       if (!texs[path]) { var m = made[path]; texs[path] = tex(unit, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, m.w, m.h, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, m.px); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); count++; if (count > 6) Object.keys(texs).forEach(function (k) { if (!made[k]) { gl.deleteTexture(texs[k]); delete texs[k]; count--; } }); }
@@ -302,11 +328,15 @@
     return {
       // l, t, s: where the map is on the canvas and how wide; st: how much of the land gives way to the streets under it.
       // q: { A, B: two pictures of the rain, mix: how much of B; from, to: the two pictures the way it goes is taken from, steps times ten minutes apart; a, b: how far along that way A and B are moved }
-      draw: function (l, t, s, st, q) {
-        if (gl.isContextLost()) return; var h = s * TALL; if (!bayAsked && s > 5600) { bayAsked = true; picture(3, 'bay-form.jpg', function () { bayHere = true; }); }
-        gl.viewport(0, 0, cv.width, cv.height); gl.uniform4f(U.V, -l / s, -t / h, cv.width / s, cv.height / h); gl.uniform1f(U.dot1, 1 / s); gl.uniform1f(U.has, q ? 1 : 0); gl.uniform1f(U.fine, bayHere ? 2 : niHere ? 1 : 0); gl.uniform1f(U.streets, st);
-        if (q) { rain(4, q.A); rain(5, q.B); wind(q.from, q.to, q.steps, q.drift); gl.uniform1f(U.mixing, q.mix); gl.uniform2f(U.go2, q.a, q.b); gl.uniform4fv(U.D, dryAt(q.dry, q.sure)); gl.uniform2f(U.T, made[q.A].w, made[q.A].h); }
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      // show: 0 to 1, for when it starts over: the rain goes and comes back, instead of jumping
+      draw: function (l, t, s, st, q, show) {
+        if (gl.isContextLost()) return; var h = s * TALL, w = cv.width, e = cv.height, U; if (!bayAsked && s > 5600) { bayAsked = true; picture(3, 'bay-form.jpg', function () { bayHere = true; }); }
+        var view = function (U) { gl.uniform4f(U.V, -l / s, -t / h, w / s, e / h); }, go = function () { gl.drawArrays(gl.TRIANGLES, 0, 3); }, key = [l, t, s, w, e, bayHere, niHere].join();
+        if (key !== before) { U = use(LA, 1); view(U); gl.uniform1f(U.dot1, 1 / s); gl.uniform1f(U.fine, bayHere ? 2 : niHere ? 1 : 0); ['ground', 'more'].forEach(function (n, k) { into(n, w, e); for (var i = 0; i < 4; i++) bind(i, maps[i]); gl.uniform1f(U.part, k); go(); }); before = key; }
+        if (q) {
+          into('rain', Math.ceil(w * SMALL), Math.ceil(e * SMALL)); U = use(RA, 1); view(U); rain(4, q.A); rain(5, q.B); wind(q.from, q.to, q.steps, q.drift); bind(7, way_); gl.uniform1f(U.mixing, q.mix); gl.uniform2f(U.go2, q.a, q.b); gl.uniform4fv(U.D, dryAt(q.dry, q.sure)); gl.uniform2f(U.T, made[q.A].w, made[q.A].h); go();
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, e); bind(0, outs.ground.t); bind(1, outs.more.t); bind(2, q ? outs.rain.t : maps[2]); bind(7, way_); U = use(BO, -1); view(U); gl.uniform1f(U.has, q ? 1 : 0); gl.uniform1f(U.streets, st); gl.uniform1f(U.show, show == null ? 1 : show); go();
       },
       end: function () { var x = gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); }
     };
@@ -364,7 +394,7 @@
       '<div class="rm-key"><span>' + (windy ? 'Calm' : 'Light') + '</span><i style="background:linear-gradient(90deg,' + (windy ? [0, 8, 16, 25, 35, 46, 58, 72, 90] : [8, 14, 20, 26, 31, 37, 43, 49, 56]).map(function (v) { return 'rgb(' + shade(v, windy && BLOWS).slice(0, 3).map(Math.round).join() + ')'; }).join() + ')"></i><span>' + (windy ? 'Gale' : 'Heavy') + '</span></div>' +
       '<div class="rm-bar"><button class="rm-play" aria-label="Play or pause"></button><input type="range" min="0" max="1000" value="0" aria-label="Time"><b></b></div>';
     var under = box.querySelector('.rm-rain'), low = box.querySelector('.rm-roads'), osm = box.querySelector('.rm-osm span'), ground = roads(low, function () { dirty = true; }), cv = box.querySelector('.rm-top'), g = cv.getContext('2d'), gl = screen(under, function () { dirty = true; }, windy), air = windy && box.querySelector('.rm-wind'), lines = windy && streaks(air), blow = null, say = box.querySelector('.rm-say'), play = box.querySelector('.rm-play'), bar = box.querySelector('input'), time = box.querySelector('.rm-bar b');
-    var on = true, going = true, held = 0, pos = 0, first = 2600, touched = Date.now(), aged = 0, pace = 12, slow = 0, full = false, rest = 0, was = 0, frames = [], info = null, gauged = 0, waited = 0, lit = [css('--rm-a', '#6d5ef0'), css('--rm-b', '#b9b0ff')], k = 0, mid = spot(home.lat, home.lon), at = mid.slice(), raf = 0, soon = 0, W = 0, H = 0, D = 1, dirty = true, label = '', st = 0, aim = null, skew = 0, FAR = (E0 - W0) / 360 * 256 * Math.pow(2, 16.5);
+    var on = true, going = true, held = 0, pos = 0, first = 2600, touched = Date.now(), aged = 0, dip = 0, show = 1, slid = -1, inked = '', pace = 12, slow = 0, full = false, rest = 0, was = 0, frames = [], info = null, gauged = 0, waited = 0, lit = [css('--rm-a', '#6d5ef0'), css('--rm-b', '#b9b0ff')], k = 0, mid = spot(home.lat, home.lon), at = mid.slice(), raf = 0, soon = 0, W = 0, H = 0, D = 1, dirty = true, label = '', st = 0, aim = null, skew = 0, FAR = (E0 - W0) / 360 * 256 * Math.pow(2, 16.5);
     function css(n, or) { return (getComputedStyle(box).getPropertyValue(n) || '').trim() || or; }
     function icon() { play.innerHTML = going ? '<svg viewBox="0 0 24 24"><path d="M7 5h3.600v14H7zM13.400 5H17v14h-3.600z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>'; }
     function least() { return Math.min(W, (H - BAR) / TALL); } // all of the country, above the bar with the play button
@@ -396,9 +426,11 @@
         var a = ready[0].t, last = ready[ready.length - 1], end = till(ready), i = 0; if (first > 0) pos = end > a ? (last.t - a) / (end - a) : 1; var when = a + (end - a) * pos, A, B, f; while (i < ready.length - 2 && ready[i + 1].t <= when) i++;
         if (when > last.t || ready.length < 2) { A = lead(ready) || last; f = (when - last.t) / (A === last ? 3600000 : last.t - A.t); q = { A: last.path, B: last.path, mix: 0, from: A.path, to: last.path, steps: steps(A, last), a: f, b: f, dry: heed(last, A), sure: Math.max(0, Math.min(1, (when - last.t) / Math.max(60000, end - last.t))) }; }
         else { A = ready[i]; B = ready[i + 1]; f = Math.max(0, Math.min(1, (when - A.t) / (B.t - A.t))); q = { A: A.path, B: B.path, mix: f, from: A.path, to: B.path, steps: steps(A, B), a: f, b: f - 1 }; }
-        var ago = Math.round((Date.now() + skew - when) / 60000), txt = (ago < 2 ? 'Now' : hm(when)) + '<small>' + (when > last.t + 60000 ? (sure(ready) ? 'estimate from ' : 'picture of ') + hm(last.t).replace(/ .m$/, '') : ago < 2 ? 'radar' : (ago >= 60 ? Math.floor(ago / 60) + ' h ' : '') + ago % 60 + ' min ago' + (ready.some(function (f) { return Math.abs(f.t - when) <= 150000; }) ? '' : ', between')) + '</small>'; if (txt !== label) time.innerHTML = label = txt; q.drift = info && info.drift; gauged = Math.max(0, Math.min(1, 1.6 - ago / 25));
+        var ago = Math.round((Date.now() + skew - when) / 60000), at5 = going && !held && when <= last.t ? Math.round(when / 300000) * 300000 : when, old5 = at5 === when ? ago : Math.round(ago / 5) * 5, txt = (ago < 2 ? 'Now' : hm(at5)) + '<small>' + (when > last.t + 60000 ? (sure(ready) ? 'estimate from ' : 'picture of ') + hm(last.t).replace(/ .m$/, '') : ago < 2 ? 'radar' : (old5 >= 60 ? Math.floor(old5 / 60) + ' h ' : '') + old5 % 60 + ' min ago' + (ready.some(function (f) { return Math.abs(f.t - when) <= 150000; }) ? '' : ', between')) + '</small>'; if (txt !== label) time.innerHTML = label = txt; q.drift = info && info.drift; gauged = Math.max(0, Math.min(1, 1.6 - ago / 25));
       }
-      gl.draw(l * d, t * d, k * d, st, q);
+      gl.draw(l * d, t * d, k * d, st, q, show);
+      // The names, home and the gauges only when something about them changes: writing them out again for every picture was a good part of the work.
+      var tag = [at[0], at[1], k, W, H, D, st > 0.5, windy ? Math.round(pos * 400) : Math.round(gauged * 12), frames.length && frames[frames.length - 1].path, windy || !info ? '' : (info.spots || []).map(function (s) { return s.name + s.rate; }).join()].join(); if (tag === inked) return; inked = tag;
       g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, W, H); g.textBaseline = 'middle'; g.lineJoin = 'round';
       var close = k / 2.18 / Math.max(W, 700); g.font = '600 14px Inter, system-ui, sans-serif'; g.lineWidth = 3; g.strokeStyle = 'rgba(6,10,24,.55)'; g.shadowColor = 'rgba(0,0,0,.7)';
       var spots = !windy && gauged > 0 && info && info.spots || [], told = close > 1.25 ? spots.filter(function (s) { return !s.home; }) : [], took = [];
@@ -421,6 +453,8 @@
         g.save(); g.translate(bx + 19, by + 16); g.rotate(turn); g.fillStyle = '#7fd0ff'; g.beginPath(); g.moveTo(9, 0); g.lineTo(-6, -6.5); g.lineTo(-3, 0); g.lineTo(-6, 6.5); g.closePath(); g.fill(); g.restore();
       }
     }
+    function again() { dip = 1; } // from the end to the start: the rain goes, it starts over, the rain comes back
+    function slide() { var v = Math.round(pos * 400) / 4; if (v === slid) return; slid = v; bar.value = Math.round(v * 10); bar.style.setProperty('--p', v + '%'); } // (a quarter of a percent is less than two dots)
     function tick(t) {
       if (!on) return; if (!document.body.contains(box)) return end();
       raf = requestAnimationFrame(tick); if (document.hidden || t - was < pace) return;
@@ -432,13 +466,14 @@
       var many = got().length;
       if (held && t - held > 1500) held = 0; // (not every finger that leaves the slider says so)
       // It opens on the newest picture there is, for a moment, and then plays from the start up to now. Once in a while it says again how old that picture is.
-      if (first > 0 && !windy) { if (full && !held) { first -= dt; if (first <= 0 && going) { pos = 0; rest = 0; } } bar.value = Math.round(pos * 1000); }
+      if (dip > 0) { var half = dip > 0.5; dip = Math.max(0, dip - dt / 560); if (held || !going) dip = 0; else if (half && dip <= 0.5) { pos = 0; first = 0; rest = 0; } show = dip ? Math.abs(dip * 2 - 1) : 1; dirty = true; }
+      if (first > 0 && !windy && !dip) { if (full && !held && going) { first -= dt; if (first <= 0) { first = 1; again(); } } slide(); }
       if (t - aged > 20000 && info && !windy) { aged = t; source(info); }
       if (going && !held && many && full && (windy || first <= 0)) {
-        if (rest > 0) { rest -= dt; if (rest <= 0) pos = 0; } else { pos += dt / (windy ? DAYS : LOOP); if (pos >= 1) { pos = 1; rest = REST; } }
-        bar.value = Math.round(pos * 1000); dirty = true;
+        if (dip) { /* starting over */ } else if (rest > 0) { rest -= dt; if (rest <= 0) again(); } else { pos += dt / (windy ? DAYS : LOOP); if (pos >= 1) { pos = 1; rest = REST; } }
+        dirty = true;
       }
-      if (dirty) { dirty = false; bar.style.setProperty('--p', pos * 100 + '%'); draw(); }
+      if (dirty) { dirty = false; slide(); draw(); }
       if (blow) { air.style.opacity = 1 - 0.55 * st; lines.draw(W, H, D, 0.5 * W - at[0] * k, 0.5 * H - at[1] * k, k, dt, blow); }
     }
     function said() {
@@ -487,7 +522,7 @@
     function end() { on = false; if (!windy) rested(); cancelAnimationFrame(raf); clearTimeout(soon); ground.end(); if (gl) gl.end(); if (now && now.end === end) now = null; }
     ['touchstart', 'touchmove', 'pointerdown', 'mousedown'].forEach(function (e) { box.addEventListener(e, function (x) { x.stopPropagation(); var away = Date.now() - touched > 900000; touched = Date.now(); if (away && !windy && on) load(); }, { passive: true }); }); // a finger here moves the map, not the window
     play.onclick = function () { first = 0; going = !going; held = 0; if (going && pos >= 1) { pos = 0; rest = 0; } icon(); };
-    bar.oninput = function () { first = 0; held = performance.now(); pos = bar.value / 1000; rest = 0; dirty = true; }; bar.onchange = function () { held = 0; rest = pos >= 1 ? REST : 0; };
+    bar.oninput = function () { first = 0; held = performance.now(); pos = bar.value / 1000; slid = -1; rest = 0; dirty = true; }; bar.onchange = function () { held = 0; rest = pos >= 1 ? REST : 0; };
     // From far off, closer means closer to home.
     box.querySelector('.rm-z').onclick = function (e) { var b = e.target.closest('[data-z]'), h = e.target.closest('[data-go]'); if (b) { var c = aim ? aim.k : k, up = b.getAttribute('data-z') > 0; fly(c * (up ? 2 : 0.5), up && c < near() * 0.9 ? mid.slice() : aim && aim.at); } else if (h) { if (h.getAttribute('data-go') === 'nz') fly(least(), [0.5, TALL / 2]); else fly(k > near() * 1.5 || k < near() * 0.8 ? near() : (E0 - W0) / 360 * 256 * Math.pow(2, 14), mid.slice()); } };
     var fingers = {};
@@ -510,5 +545,5 @@
       queue = queue.then(function () { return cook(d.j, d.have, tell); }).catch(function () { self.postMessage({ id: d.id, what: 'no' }); }); };
     return;
   }
-  window.HubRain = { mount: mount, dryAt: dryAt, fell: fell, heard: heard, flow: flow, beneath: beneath, field: field, wind: function (j, h, x, y) { var m = gust(j, h, 'test'); delete made.test; return blows(m, m, 0, x, y); }, spot: spot, look: function () { return now && now.look(); } };
+  window.HubRain = { mount: mount, dryAt: dryAt, fell: fell, heard: heard, even: even, flow: flow, beneath: beneath, field: field, wind: function (j, h, x, y) { var m = gust(j, h, 'test'); delete made.test; return blows(m, m, 0, x, y); }, spot: spot, look: function () { return now && now.look(); } };
 })();
