@@ -31,13 +31,15 @@ class Eye {
   hold(ms) { if (this.p && this.ready) this.p.send({ hold: ms }, () => {}); }
   _ask(what, a, turn) { return this.ok ? new Promise((ok, no) => { this.line.push({ id: ++this.no, what, a, ok, no, turn }); this._next(); }) : Promise.reject(new Error('The eye is resting')); }
   // A recording: what moved in it? -> { kinds: ['person', 'car', ...], sure: { person: 0.8 }, what: 'White car' } (views: where and when something moved, see core/lookout.js)
-  recording(file, views, len, dim, all, others, old) { return this._ask('recording', { file, views, len, dim, all, others }, old ? 2 : 1); } // all: look through the whole of it, not only where something moved; others: recordings of other hours, to tell the garden from people; old: it can wait
+  recording(file, views, len, dim, all, others, old, o) { return this._ask('recording', Object.assign({ file, views, len, dim, all, others }, o), old ? 2 : 1); } // all: look through the whole of it, not only where something moved; others: recordings of other hours, to tell the garden from people; old: it can wait
   // A first quick look at one that just came in, or is still being recorded: who is plain to see? -> { kinds: ['person'], at: where and when } (kinds is empty when that isn't plain: then only the whole look tells)
-  peek(file, views, len) { return this._ask('peek', { file, views, len }, 0); }
+  peek(file, views, len, spots) { return this._ask('peek', { file, views, len, spots }, 0); }
   // The animal in a recording that was sorted before: is it more like a dog (above nought) or a cat? at: the moments to look at -> { tell } (null: no animal to be seen there)
   which(file, at, len) { return this._ask('which', { file, at, len }, 2); }
   // Is what's in this place (box) at that moment something that always stands there, a bush perhaps? a: { file, t, len, box: { x, y, w, h }, is: 'person', others }
   stands(a) { return this._ask('stands', a, 1); }
+  // Where could somebody else have seen a person in this recording? (scene.js)
+  faint(file, len) { return this._ask('faint', { file, len }, 2); }
   // Sharp pictures of something that went past (JPEG): the vehicles in them -> [{ n: which picture, body, sure, box: [top, left, bottom, right, 0 to 1000], colour, dark }]
   vehicles(pics, dim, wide) { return this._ask('vehicles', { pics, dim, wide }, 0); } // wide: whole pictures, in which it may be small
 }
