@@ -86,5 +86,5 @@ test('"will it rain?": what it all comes to, when the radar has nothing to say',
 });
 test('a "might rain" card that next to no forecast has rain for isn\'t shown; with rain in the forecasts it is, and a real warning always', async () => {
   const c = await ask(make(), T0), W = require('../core/radar').RainWatch, w = new W(() => HOME, () => 0, null); assert.equal(w.doubt(T0), false, 'no forecasts to ask'); w.sky = (t) => c.apart(t); assert.ok(c.apart(T0) < 0.04, String(c.apart(T0))); assert.equal(w.doubt(T0), true);
-  rain = (n, h) => (h > 0 && h <= 2 && ['ecmwf_ifs', 'gem_global'].includes(n) ? 0.3 : 0); const d = await ask(make(), T0); w.sky = (t) => d.apart(t); assert.ok(d.apart(T0) > 0.04, String(d.apart(T0))); assert.equal(w.doubt(T0), false); assert.equal(make().apart(T0), null);
+  rain = (n, h) => (h > 0 && h <= 2 && ['ecmwf_ifs', 'gem_global', 'icon_global'].includes(n) ? 0.5 : 0); const d = await ask(make(), T0); w.sky = (t) => d.apart(t); assert.ok(d.apart(T0) > 0.08, String(d.apart(T0))); assert.equal(w.doubt(T0), false); assert.equal(make().apart(T0), null);
 });

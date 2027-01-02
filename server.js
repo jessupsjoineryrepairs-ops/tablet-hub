@@ -357,15 +357,16 @@ const rainbow = rainWatch.rainbow = new (require('./core/rainbow').Rainbow)(() =
 rainWatch.own = () => weather.mine(); weather.beside = (now) => rainWatch.gauges.beside(now); // the stations round home, and the one here
 // Everything that knows about the rain put together: is it coming, when, and how sure is that (core/raincast.js).
 const rainCast = new (require('./core/raincast').RainCast)({ place: () => rainWatch.place(), gauge: () => weather.rainNow(), caught: () => weather.rainCaught(), near: () => rainWatch.gauges.beside(Date.now()), radar: () => rainWatch.view(), bow: () => rainbow.last });
-rainWatch.sky = (now) => rainCast.apart(now);
-rainWatch.outlook = (now) => { const p = rainCast.soon(now); return p == null ? weather.wetSoon(now) : p; }; // what the forecasts have for the next hours
+const castSafely = (f) => { try { return f(); } catch (e) { rainCast.error = e.message; return null; } }; // (whatever goes wrong in there, the rain cards and the home page go on without it)
+rainWatch.sky = (now) => castSafely(() => rainCast.apart(now));
+rainWatch.outlook = (now) => { const p = castSafely(() => rainCast.soon(now)); return p == null ? weather.wetSoon(now) : p; }; // what the forecasts have for the next hours
 // The few words on the weather tile: what the radar and the gauge have to say, and when that's nothing, what it all comes to together.
-const rainWords = (n) => { n = n || rainWatch.next(); return n.text ? n : { at: Date.now(), text: rainCast.view().short }; };
+const rainWords = (n) => { n = n || rainWatch.next(); return n.text ? n : { at: Date.now(), text: (castSafely(() => rainCast.view()) || {}).short || '' }; };
 rainCast.on('change', () => broadcast('rainNext', rainWords()));
 rainWatch.on('coming', (c) => broadcast('rainComing', c));
 rainWatch.on('card', (c) => broadcast('rainCard', c));
 rainWatch.on('next', (n) => broadcast('rainNext', rainWords(n)));
-assistant.rain = voice.rain = () => rainWatch.next().text; assistant.rainAhead = voice.rainAhead = () => rainCast.spoken();
+assistant.rain = voice.rain = () => rainWatch.next().text; assistant.rainAhead = voice.rainAhead = () => castSafely(() => rainCast.spoken()) || { text: '', sure: '' };
 // Lightning on its way here, seen by a satellite (core/lightning.js).
 const lightning = new (require('./core/lightning').Lightning)(() => rainWatch.place(), { move: () => rainWatch.goes(Date.now()), rain: (x, y) => rainWatch.hardest(x, y, Date.now()), storms: () => weather.stormSoon() });
 lightning.on('coming', (c) => broadcast('lightningComing', c));
