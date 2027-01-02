@@ -749,6 +749,12 @@ input.search { width: 100%; box-sizing: border-box; margin: 8px 0; }
 @keyframes ntbar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 @media (max-width: 600px) { .ncard-top { gap: 11px; padding-right: 14px; } .nt-ic { width: 42px; height: 42px; } .nt-txt { grid-template-columns: auto minmax(0, 1fr); } .nt-txt b { font-size: 17px; max-width: 52vw; } .nt-sub { font-size: 13px; } .nt-body { font-size: 15px; } .nt-hint { display: none; } .ncard-top.open .nt-body { font-size: 18px; } }
 
+/* Phones: the rain and lightning cards in full, "Moderate rain is coming" and how far off it is; whose radar it is goes underneath, small. (Cut off on 2 January 2027.) */
+@media (max-width: 600px) {
+  .ncard-top:is([data-fx=rain], [data-fx=storm]) { gap: 9px; padding-right: 9px; } :is([data-fx=rain], [data-fx=storm]) .nt-txt { grid-template-columns: minmax(0, 1fr); } :is([data-fx=rain], [data-fx=storm]) .nt-txt b { max-width: none; letter-spacing: -.3px; white-space: normal; }
+  .ncard-top:is([data-fx=rain], [data-fx=storm]):not(.open) .nt-body { grid-column: 1; font-size: 14.5px; line-height: 1.25; white-space: normal; } :is([data-fx=rain], [data-fx=storm]) .nt-sub { grid-column: 1; grid-row: 3; font-size: 10.5px; line-height: 1.3; opacity: .85; }
+}
+
 /* ---- Weather detail ---- */
 .weather-card [data-wx] { cursor: pointer; }
 .w-grid [data-wx]:active, .w-now[data-wx]:active { opacity: .6; }
@@ -1876,6 +1882,7 @@ body:not(.night) .menu-card { background: #f4f5fb; }
   .w-mini { display: flex; align-items: center; color: #fff; } .w-mini .w-ic { flex: none; width: 38px; height: 38px; } .w-mini .w-ic svg { width: 100%; height: 100%; }
   .wm-t { font-size: 30px; font-weight: 300; letter-spacing: -1px; margin: 0 12px 0 8px; } .wm-x { flex: 1; min-width: 0; } .wm-w { flex: none; text-align: right; margin-left: 10px; }
   .wm-x, .wm-w { font-size: 12.5px; line-height: 1.3; color: #c8d2ee; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .w-mini b { display: block; font-size: 14px; color: #fff; overflow: hidden; text-overflow: ellipsis; }
+  .wm-x [data-wx=today] { display: block; white-space: normal; }
   .page-home .home-right { margin-right: 0; width: auto; } .page-home .home-right .card { padding: 9px 13px; margin-bottom: 8px; border-radius: 18px; } .page-home .home-right .card h3 { margin: 0 0 4px; font-size: 12px; }
   .page-home .today-card { border-top-width: 1px; } .mini-ev { padding: 3px 0; }
   .page-home .home-low { gap: 8px; } .page-home .home-low .card { flex: 1 1 0 !important; min-width: 0; max-width: none; margin: 0 !important; text-align: left; } .home-low .shop-peek { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
