@@ -16,6 +16,8 @@ app does. No extra box.
   shopping list", "what's on tomorrow?". Free, and it works offline: the listening happens on the tablet itself.
 - Light by day, **dark at night** (and dims itself), rescans for new devices every 15 minutes, and starts by itself when
   the tablet turns on. Works from your phone too: open `http://<tablet-address>:8080` on the same Wi-Fi.
+- **No sounds from 10 PM to 8 AM**, on any screen: cards, messages, announcements, camera alerts and the doorbell only show. Alarms, timers and
+  reminders you set still sound, and so does anything you start or ask for. Code: `public/hush.js`.
 
 ## Using it on your phone (Oppo foldable)
 

@@ -350,6 +350,8 @@
     var m = now.getHours() * 60 + now.getMinutes(), a = minutes(s.dimStart || '22:00'), b = minutes(s.dimEnd || '07:00');
     return a <= b ? (m >= a && m < b) : (m >= a || m < b);
   }
+  // No sound from 10 PM to 8 AM for what the hub does by itself (hush.js), by the hub's clock.
+  function hushed(what) { return HubHush.silent(what, new Date(Date.now() + (state.skew || 0))); }
   // The colour theme (looks.js). The hub hands out the style sheets already in the theme's colours; when it's changed, on this screen or
   // another, they are fetched again and the old ones go once the new ones are in, so nothing flashes.
   function tint(c) { return HubLooks.tint(c, state.settings.look); }
@@ -1681,7 +1683,7 @@
     if (k === 'bell' || k === 'timer') volHold(3500);
     if (k === 'bell') { var c = audio(); if (c && loud('bell')) dingDong(c, loud('bell'), 1); }
     else if (k === 'timer') { if (loud('timer')) timerChime('t0'); }
-    else if (k === 'message') chirp('message');
+    else if (k === 'message') chirp('message', 'asked');
     else speak('This is how loud I am.');
   }
   document.addEventListener('input', function (e) {
@@ -2068,7 +2070,8 @@
     $('vpActions').innerHTML = kind === 'ask' ? '<button class="btn primary" data-vp-yes="1">Yes</button><button class="btn" data-vp-yes="0">No</button>' : '';
     if (ms) pillTimer = setTimeout(function () { pill(null); }, ms);
   }
-  function chirp(kind) {
+  function chirp(kind, what) { // kind 'message': something came up (what: as in hush.js); without: Nova's own beep
+    if (kind && hushed(what || 'card')) return;
     var vol = kind ? loud(kind) : loud('nova'), l = vol ? volNow() : null;
     if (!vol) return;
     if (l && !l.held) { if (l.at) vol *= HubPlaying.boost(l); else volHold(1500, true); } // too short to turn the tablet up for: this pip has room to be made louder itself
@@ -3153,10 +3156,10 @@
   var roof = null, roofOn = null, roofAsk = 0;
   function roofStop() { clearTimeout(roofAsk); if (roofOn) { try { roofOn.stop(); } catch (e) {} roofOn = null; } }
   function roofPlay(tries) {
-    clearTimeout(roofAsk); if (!loud('message') || isNightTime() || !rainEl) return; if (doorbellOpen() || timerAlert || talking()) { if (tries < 12) roofAsk = setTimeout(function () { roofPlay(tries + 1); }, 5000); return; }
+    clearTimeout(roofAsk); if (!loud('message') || isNightTime() || hushed('card') || !rainEl) return; if (doorbellOpen() || timerAlert || talking()) { if (tries < 12) roofAsk = setTimeout(function () { roofPlay(tries + 1); }, 5000); return; }
     var ctx = audio(); if (!ctx) return; roof = roof || fetch('/rain-on-roof.mp3').then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(function (b) { return new Promise(function (ok, no) { ctx.decodeAudioData(b, ok, no); }); });
     roof.then(function (b) {
-      if (doorbellOpen() || timerAlert) return; var vol = loud('message'), l = volNow(); if (l && !l.held) { if (l.at) vol *= HubPlaying.boost(l); else volHold(3200, true); }
+      if (doorbellOpen() || timerAlert || hushed('card')) return; var vol = loud('message'), l = volNow(); if (l && !l.held) { if (l.at) vol *= HubPlaying.boost(l); else volHold(3200, true); }
       if (window.HubVoice && HubVoice.muteFor) HubVoice.muteFor(3200); var s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; g.gain.value = 0.7 * vol; s.connect(g); g.connect(ctx.destination); s.onended = function () { if (roofOn === s) roofOn = null; }; roofStop(); roofOn = s; s.start();
     }).catch(function () { roof = null; });
   }
@@ -5276,8 +5279,8 @@
     wakeUntil = Date.now() + 5 * 60000;
     if (window.HubVoice) HubVoice.pause(true); // the chime shouldn't count as talking
     try { if (window.fully) { if (fully.turnScreenOn) fully.turnScreenOn(); if (fully.bringToForeground) fully.bringToForeground(); } } catch (e) {}
-    if (ownLoud('bell')) volHold(11000);
-    chime().then(function (ok) { if (ok && isWall()) api('POST', '/api/doorbell/chimed', {}).catch(function () {}); });
+    if (ownLoud('bell') && !ev.quiet) volHold(11000); // quiet: between 10 PM and 8 AM (hush.js); the hub decides, as it has a chime of its own
+    if (!ev.quiet) chime().then(function (ok) { if (ok && isWall()) api('POST', '/api/doorbell/chimed', {}).catch(function () {}); });
     try { if (window.HubApp && HubApp.closeSite) HubApp.closeSite(); } catch (e) {} // YouTube's window would be in front
     closeCamFull();
     if (bell && bell.player) bell.player.stop();
@@ -5607,7 +5610,7 @@
     box.classList.toggle('slim', !!g && g.width < 520); box.style.width = g ? g.width + 'px' : ''; box.style.left = g ? g.mid + 'px' : ''; box.style.marginTop = down ? down + 'px' : '';
   }
   window.addEventListener('resize', noticePlace); setInterval(noticePlace, 1000);
-  function noticeCard(o) { // { key, icon, title, sub, text, hint, tap(card) }
+  function noticeCard(o) { // { key, icon, title, sub, text, hint, tap(card), quiet, sound (what it is for hush.js, when it isn't just a card) }
     var box = $('noticeCards'), c = document.createElement('div'), timer = 0, drag = null, moved = false;
     Array.prototype.slice.call(box.children).forEach(function (x) { if (x.getAttribute('data-key') === o.key) x.remove(); }); // the newest from the same person replaces the last
     c.className = 'ncard-top'; c.setAttribute('data-key', o.key); c.setAttribute('data-fx', o.key.split(' ')[0]);
@@ -5645,7 +5648,7 @@
     box.insertBefore(c, box.firstChild); noticePlace(); if (window.HubScene) HubScene.start(c, o.scene);
     while (box.children.length > 3) { var old = box.lastChild; if (old.classList.contains('stays')) old = old.previousSibling; old.remove(); }
     if (o.stays) c.classList.add('stays'); else c.stay(o.ms || CARD_MS);
-    if (!o.quiet) try { chirp('message'); } catch (e) {}
+    if (!o.quiet) try { chirp('message', o.sound); } catch (e) {}
     return c;
   }
   // Music starting on a speaker: what it is, with pause, play and stop. It follows along while it shows, then the speaker's own tile has the same buttons.
@@ -7109,12 +7112,14 @@
     on(es, 'timerSound', timerSound);
     on(es, 'timerStop', function () { if (timerAlert) { chimeStop(); clearInterval(timerRing); timerRing = null; timerAlert = null; ringBlocked = null; timerGone(); } });
     on(es, 'reminders', function (l) { state.reminders = l; if (settingsShow('schedules')) renderSettings(); });
-    on(es, 'announce', function (a) { wakeUp(); chirp('message'); noticeCard({ key: 'announce', quiet: true, icon: '<path d="M3 10v4h4l5 5V5L7 10zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>', title: 'Announcement', text: a.text, tap: function (card) { card.gone(); } }); speak(a.text); });
+    on(es, 'announce', function (a) { wakeUp(); chirp('message'); noticeCard({ key: 'announce', quiet: true, icon: '<path d="M3 10v4h4l5 5V5L7 10zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>', title: 'Announcement', text: a.text, tap: function (card) { card.gone(); } }); if (!hushed('announce')) speak(a.text); });
     on(es, 'lightningComing', function (c) { zapCard(c, true); }); on(es, 'lightningCard', function (c) { zapCard(c); }); on(es, 'rainComing', function (c) { rainCard(c, true); }); on(es, 'rainCard', function (c) { rainCard(c); }); on(es, 'rainNext', function (n) { state.rainNext = n; if (state.page === 'home') renderWeather(); });
     on(es, 'wallSay', wallSay);
     on(es, 'tabletCam', tabletCamMsg);
-    on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said);
-      if (a.remind) noticeCard({ key: 'remind ' + a.remind, icon: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 11h-6v-2h4V6h2z"/>', title: 'Reminder', text: a.remind.charAt(0).toUpperCase() + a.remind.slice(1), tap: function (card) { card.gone(); } });
+    on(es, 'actionDone', function (a) {
+      var what = a.remind && !a.late ? 'reminder' : 'plan', mute = hushed(what); // (a reminder that was missed hours ago isn't for this moment any more: at night its card waits without a sound)
+      pill(a.bad ? 'bad' : 'ok', a.said, 7000); if (!mute) speak(a.said); else if (!a.bad && !a.remind) toast(a.said); // (a bad one shows in words already)
+      if (a.remind) noticeCard({ key: 'remind ' + a.remind, sound: what, stays: mute, icon: '<path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 11h-6v-2h4V6h2z"/>', title: 'Reminder', text: a.remind.charAt(0).toUpperCase() + a.remind.slice(1), tap: function (card) { card.gone(); } });
     });
     on(es, 'device', function (d) { state.devices[d.id] = d; queueRender(); if (d.id === 'eero-account') { heldCards(); wifiLogLive(); } musicCard(d); });
     on(es, 'tint', function (t) { if (window.HubLive) HubLive.tint(t); });

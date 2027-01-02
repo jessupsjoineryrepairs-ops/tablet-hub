@@ -67,7 +67,7 @@
   function pop(s, loud) {
     var n = D ? D.seen.filter(function (x) { return !x.old && new Date(x.at).toDateString() === new Date(s.at).toDateString(); }).length : 0, late = Date.now() - s.at > 20000, name = cap(D && D.name);
     if (card && card.parentNode) card.remove();
-    card = U.noticeCard({ key: 'lookout', stays: true, quiet: !loud, icon: TRUCK, title: s.test ? 'Test: ' + name : s.sure === 'maybe' ? 'Might be the ' + name.toLowerCase() : late ? name + ' went past' : name + ' is going past', sub: '', text: s.name + ' · ' + (s.test ? 'this is how it looks' : when(s.at) + (n > 1 ? ' · ' + n + ' times today' : ' · Tap')) + (s.plate ? ' · ' + s.plate : ''),
+    card = U.noticeCard({ key: 'lookout', stays: true, quiet: !loud, sound: s.test ? 'asked' : 'card', icon: TRUCK, title: s.test ? 'Test: ' + name : s.sure === 'maybe' ? 'Might be the ' + name.toLowerCase() : late ? name + ' went past' : name + ' is going past', sub: '', text: s.name + ' · ' + (s.test ? 'this is how it looks' : when(s.at) + (n > 1 ? ' · ' + n + ' times today' : ' · Tap')) + (s.plate ? ' · ' + s.plate : ''),
       tap: function (c) { if (s.test) return c.gone(); see(s); c.gone(); }, gone: function () { card = null; if (!s.test) U.api('POST', '/api/lookout', { seenIt: Date.now() }).catch(function () {}); } });
     card.classList.add('lk-card'); if (s.pic) { var q = card.querySelector('.nt-ic'); q.classList.add('art'); q.style.backgroundImage = 'url("/lookout/' + s.pic + '")'; }
   }
