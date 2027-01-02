@@ -153,7 +153,7 @@ class Weather extends EventEmitter {
   histDue(now) {
     const every = this.pace(now).hist * MIN, last = this.lastLine(), since = now - this.lastHist;
     if (!last || this.histMissed || now - last > 2 * every + ROW) return since >= every - 10000;
-    return since >= every / 2 && now >= last + every + (this.histWait || 30000);
+    return since >= every - ROW / 2 && now >= last + every + (this.histWait || 30000);
   }
   lastLine() { return this.hist.length ? this.hist[this.hist.length - 1].t : 0; }
   // Since when today's lines are missing, or null when they are all there. After that moment only what was seen in passing is known: the day's strongest gust can have been stronger.
