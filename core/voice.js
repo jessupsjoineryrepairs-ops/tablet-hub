@@ -193,7 +193,7 @@ class Voice extends EventEmitter {
     if (body.picoClear === true) { s.picoKey = null; s.picoPpn = null; }
     if (typeof body.deepgramKey === 'string') s.deepgramKey = body.deepgramKey.trim() || null;
     if (body.volume != null && !isNaN(body.volume)) s.volume = clamp(Number(body.volume), 0, 1);
-    if (Array.isArray(body.aliases)) {
+    if (Array.isArray(body.aliases)) { // (nicknames: no page in Settings any more, 2 January 2027; the saved ones keep working)
       s.aliases = body.aliases.slice(0, 50).map((a) => ({
         name: String((a && a.name) || '').replace(/[^A-Za-z0-9' -]/g, '').trim().slice(0, 40),
         target: String((a && a.target) || '').slice(0, 120),
@@ -372,8 +372,7 @@ class Voice extends EventEmitter {
     return null;
   }
 
-  // Device, room and scene names with a word the recogniser can't hear, so the user can rename them
-  // or add a nickname.
+  // Device, room and scene names with a word the recogniser can't hear, so the user can rename them.
   unheardNames() {
     if (!this.knownWords()) return [];
     const ctx = this.context();
