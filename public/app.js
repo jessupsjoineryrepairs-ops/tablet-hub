@@ -107,6 +107,25 @@
     el.innerHTML = html; el.hubKey = key; el.hubTop = el.firstChild; draws++;
     return true;
   }
+  // The same, for a page with pictures that move in it: when only words, colours and sliders are different, just those are changed and the rest stays. 0: nothing to do, 1: changed, 2: drawn anew.
+  function patch(el, html) {
+    if (!anew && el.hubKey === html && el.firstChild === el.hubTop) return 0;
+    var to = document.createElement('div'); to.innerHTML = html;
+    if (anew || !el.firstChild || !alike(el, to)) { el.hubKey = null; put(el, html); return 2; }
+    for (var i = 0; i < to.childNodes.length; i++) turnInto(el.childNodes[i], to.childNodes[i]); el.hubKey = html; el.hubTop = el.firstChild; return 1;
+  }
+  function alike(a, b) {
+    var x = a.childNodes, y = b.childNodes, i; if (x.length !== y.length) return false;
+    for (i = 0; i < x.length; i++) if (x[i].nodeName !== y[i].nodeName || (x[i].nodeType === 1 && x[i].getAttribute('data-live') !== y[i].getAttribute('data-live')) || !alike(x[i], y[i])) return false;
+    return true;
+  }
+  function turnInto(a, b) {
+    if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; } if (a.nodeName === 'CANVAS') return;
+    var i, n, v; for (i = a.attributes.length - 1; i >= 0; i--) if (!b.hasAttribute(a.attributes[i].name)) a.removeAttribute(a.attributes[i].name);
+    for (i = 0; i < b.attributes.length; i++) { n = b.attributes[i].name; v = b.attributes[i].value; if (n === 'class' && b.hasAttribute('data-live')) ['live', 'shapes'].forEach(function (c) { if (a.classList.contains(c)) v += ' ' + c; }); if (a.getAttribute(n) !== v) a.setAttribute(n, v); } // (live, shapes: live.js)
+    if (a.nodeName === 'INPUT' && a.type === 'range' && a.value !== b.getAttribute('value')) a.value = b.getAttribute('value');
+    for (i = 0; i < b.childNodes.length; i++) turnInto(a.childNodes[i], b.childNodes[i]);
+  }
   function words(el, t) { if (el.textContent !== String(t)) el.textContent = t; }
   // What was tapped or dragged can look different from how it was drawn ("Connecting…", a slider): that is drawn again next time. Words being typed are left alone.
   ['click', 'input', 'change', 'pointerup'].forEach(function (n) {
@@ -2286,7 +2305,7 @@
     if (!$('lights').classList.contains('hidden')) {
       var all = allLights(), rooms = roomList().filter(function (r) { return r.id !== '*' && r.id !== 'net'; }).map(function (r) { return [r.name, r.devs.filter(function (d) { return all.indexOf(d) >= 0; })]; });
       rooms.push(['No room yet', all.filter(function (d) { return !d.room; })]);
-      var drawn = put($('lightsBody'), !all.length ? '<div class="muted">No lights found yet.</div>' : '<div class="lq-all"><div class="lq-line"><div><b>All lights</b><small>' + all.filter(isOn).length + ' of ' + all.length + ' on</small></div>' + lqOnOff('*', all) + '</div>' + lqDim('*', all) + '</div>' +
+      var drawn = patch($('lightsBody'), !all.length ? '<div class="muted">No lights found yet.</div>' : '<div class="lq-all"><div class="lq-line"><div><b>All lights</b><small>' + all.filter(isOn).length + ' of ' + all.length + ' on</small></div>' + lqOnOff('*', all) + '</div>' + lqDim('*', all) + '</div>' +
         rooms.filter(function (r) { return r[1].length; }).map(function (r) {
           return '<h4>' + esc(r[0]) + '</h4>' + r[1].map(function (d) {
             var on = isOn(d);
@@ -2294,7 +2313,7 @@
               (d.online ? '<button class="lq-tog" data-lq-' + (on ? 'off' : 'on') + '="' + esc(d.id) + '" aria-label="Switch ' + esc(d.name) + ' ' + (on ? 'off' : 'on') + '"><i></i></button>' : '') + '</div>';
           }).join('');
         }).join(''));
-      if (drawn) { lqFit(); if (window.HubLive) HubLive.mount($('lightsBody')); }
+      if (drawn === 2) lqFit(); if (drawn && window.HubLive) HubLive.mount($('lightsBody'));
     }
   }
   // How fast its effect goes: the middle is as it was made (core/tempo.js). Without one playing, or one with no speed of its own, it waits.
@@ -2302,13 +2321,16 @@
   function lqTempo(d) { var n = (d.state || {}).tempo, no = n == null || !isOn(d); return '<div class="cp-tempo' + (no ? ' none' : '') + '"><small>Speed</small>' + dimHtml('data-lq-tempo="' + esc(d.id) + '" aria-label="Speed"', no ? 50 : n, no ? '–' : tempoWord(n), no) + '</div>'; }
   // However many lights there are, they fill the panel from top to bottom.
   function lqFit() {
-    var b = $('lightsBody'), rows = b.querySelectorAll('.lq-row'); b.style.setProperty('--k', 1); b.style.setProperty('--gap', '0px');
-    if (!rows.length || document.body.classList.contains('phone')) return; // (a phone's rows have a size of their own: phone.css)
+    var b = $('lightsBody'), rows = b.querySelectorAll('.lq-row'), phone = document.body.classList.contains('phone'), sig = [phone, window.innerWidth, window.innerHeight, rows.length, b.querySelectorAll('.lq-row.off').length, b.querySelectorAll('h4').length, b.querySelectorAll('.lq-look').length].join();
+    if (lq.fit && lq.fit.sig === sig) { b.style.setProperty('--gap', lq.fit.gap); b.style.setProperty('--k', lq.fit.k); return; } // (trying out sizes takes the tablet a while: once is enough)
+    b.style.setProperty('--k', 1); b.style.setProperty('--gap', '0px');
+    if (!rows.length || phone) return; // (a phone's rows have a size of their own: phone.css)
     var lo = 0, hi = 70, set = function (each) { b.style.setProperty('--gap', each + 'px'); b.style.setProperty('--k', Math.min(1.45, 1 + each / 60).toFixed(2)); };
     // the biggest that still fits without scrolling
     while (hi - lo > 1) { var mid = (lo + hi) / 2; set(mid); if (b.scrollHeight > b.clientHeight + 1) hi = mid; else lo = mid; }
-    set(lo);
+    set(lo); lq.fit = { sig: sig, gap: b.style.getPropertyValue('--gap'), k: b.style.getPropertyValue('--k') };
   }
+  window.addEventListener('resize', function () { if (!$('lights').classList.contains('hidden')) lqFit(); });
   // While they're open the lights are read there and then, and every few seconds: a scene or the light's own app may have changed them.
   function lqLook() {
     var ids = (lq.w ? widgetDevs(lq.w) : $('lights').classList.contains('hidden') ? [] : allLights()).filter(function (d) { return d.kind === 'light'; }).map(function (d) { return d.id; });
@@ -2371,7 +2393,7 @@
   function popOpen(w, node) {
     lq.w = w; lq.held = false; $('wPop').className = 'wpop neon'; lqRender(); lqLook(); menuPlace($('wPop'), node); lqSoon();
   }
-  function openLights() { popClose(); $('lights').className = 'menu lights'; $('lightsBody').scrollTop = 0; $('lightsBody').hubKey = null; lq.held = false; if (window.HubLive) HubLive.fresh(); lqRender(); lqLook(); lqSoon(); }
+  function openLights() { popClose(); $('lights').className = 'menu lights'; $('lightsBody').scrollTop = 0; $('lightsBody').hubKey = null; lq.held = false; if (window.HubLive) HubLive.fresh(); lqRender(); lqFit(); lqLook(); lqSoon(); } // (hubKey: looked at again, and only what is different is changed)
   function closeLights() { colourClose(); $('lights').className = 'menu lights hidden'; }
   document.addEventListener('pointerdown', function (e) { // a tap anywhere else closes the pop-up; on its own widget it only closes
     if (!lq.w || e.target.closest('#wPop')) return;
