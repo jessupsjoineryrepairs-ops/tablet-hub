@@ -337,8 +337,17 @@ class RainWatch extends EventEmitter {
   taken(f) { return !f.unsure && (f.till - f.t >= 20 * 60000 || f.hourly) && f.t % 3600000 <= 35 * 60000 ? f.t - f.t % 3600000 : f.t; }
   // For the live rain map (public/rainmap.js): the real pictures of the last hours, and how much rain there is about.
   // idle: nobody has touched the map for a while (then it costs next to nothing).
+  // What it said the last time goes out at once, with the word that there is more to come (soon): "when I click on the live rain map, can you make it load quicker?" (2 January 2027). Everything it asks for, here or
+  // there, goes on meanwhile, once for all screens.
   async map(now, idle) {
-    now = now || Date.now(); const bow = this.rainbow && this.rainbow.map ? this.rainbow.map(this.place(), now, idle) : null, had = this.rainbow && this.rainbow.made, spots = this.spots(now, idle), drift = require('./drift').get(now); let failed = null; try { await this.pull(now); } catch (e) { failed = e; } const l = this.last && now - this.last.at < 20 * 60000 ? this.last : {};
+    const at = now || Date.now(), key = idle ? 'idle' : 'map', had = this.told; this.making_ = this.making_ || {};
+    const go = this.making_[key] = this.making_[key] || this.map_(now, idle).then((o) => { this.told = { at, o }; return o; }).finally(() => { this.making_[key] = null; });
+    let old = had && at - had.at < 60 * 60000 && at >= had.at ? had.o : null;
+    if (!old && this.rainbow && this.rainbow.again) { const l = this.rainbow.again(at); if (l) old = { src: 'rainbow', bow: '', spots: [], frames: l, move: null, about: null, drift: null }; } // (the hub has just started: the pictures it kept)
+    if (!old) return go; let late = null; const r = await Promise.race([go, new Promise((ok) => { late = setTimeout(ok, this.quick == null ? 120 : this.quick); })]).catch(() => null); clearTimeout(late); go.catch(() => {}); return r || Object.assign({}, old, { now: at, soon: true });
+  }
+  async map_(now, idle) {
+    now = now || Date.now(); const bow = this.rainbow && this.rainbow.map ? this.rainbow.map(this.place(), now, idle) : null, had = this.rainbow && this.rainbow.made, spots = this.spots(now, idle), drift = require('./drift').get(now); let failed = null; await Promise.race([this.pull(now).catch((e) => { failed = e; }), ...(bow ? [bow.then((b) => (b && b.length > 1 ? new Promise((r) => setTimeout(r, 1500)) : new Promise(() => {})))] : [])]); const l = this.last && now - this.last.at < 20 * 60000 ? this.last : {};
     const out = { now, src: 'radar', bow: this.rainbow ? this.bowSays(now, l) : '', spots: await spots, frames: this.known().map((f) => ({ t: this.taken(f), id: f.t, path: f.path })), move: l.move || null, about: l.about == null ? null : l.about }, mine = out.frames[out.frames.length - 1];
     // Rainbow's own radar pictures, when it has them for here and they are newer than ours. They take a moment: the map asks again for them soon.
     if (bow) { let late = null; const first = await Promise.race([bow, new Promise((r) => { late = setTimeout(() => r('wait'), had ? 700 : this.patience || 5000); })]); clearTimeout(late); let b = first; if (b === 'wait') { out.soon = true; b = had || null; } // (what there is goes up at once)
@@ -381,7 +390,7 @@ class RainWatch extends EventEmitter {
     Object.assign(o, { silent: true, box: (m.old = m.old || {}), lost: 0, last: null, seen: null, old: null, emit: () => false, pull: (n) => up.pull(n), times: (n) => up.times(n), known: () => up.known(), grid: (f, h) => up.grid(f, h) }); return o;
   }
   async check(now) {
-    const home = this.place(); if (!API || !home || home.lat == null || !this.on_()) return null; now = now || Date.now();
+    const home = this.place(); if (!API || !home || home.lat == null || !this.on_()) return null; now = now || Date.now(); if (!this.silent) require('./drift').get(now, 1).catch(() => {}); // (so that it's here when somebody opens the map)
     const bow = this.rainbow ? await this.rainbow.look(home, now, !!this.last && now - this.last.at < 20 * 60000 && this.last.about < 0.3 && !this.last.wet && !this.last.due && !this.last.coming && !this.last.maybe && !(this.gauge() > 0)) : null; // Rainbow.ai's look at it (core/rainbow.js): null without a key
     // Its radar pictures, new every ten minutes: only asked for when there's rain about by any of the others.
     let shots = null, was0 = null, blind = false; // blind: there is light rain about that Rainbow doesn't have

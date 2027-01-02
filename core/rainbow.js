@@ -53,8 +53,11 @@ class Rainbow {
   }
   // They are kept on the disk as well: the hub starts anew with every update, and each time the pictures of the last hour had to be paid for again.
   file() { return path.join(path.dirname(store.FILE), 'rainbow-pictures.json'); }
-  kept_(now) { if (this.opened) return; this.opened = true; try { const j = JSON.parse(fs.readFileSync(this.file(), 'utf8')); for (const k of Object.keys(j)) if (now - Number(k.split('/')[0]) < KEEP && !this.pics.has(k)) this.pics.set(k, Promise.resolve(Buffer.from(j[k], 'base64'))); } catch (e) { /* none yet */ } }
-  keepSoon() { if (this.saving) return; this.saving = setTimeout(async () => { const j = {}; for (const [k, v] of this.pics) { try { j[k] = (await v).toString('base64'); } catch (e) { /* not that one */ } } this.saving = null; try { fs.writeFileSync(this.file() + '.new', JSON.stringify(j)); fs.renameSync(this.file() + '.new', this.file()); } catch (e) { /* next time */ } }, 3000); this.saving.unref(); }
+  kept_(now) { if (this.opened) return; this.opened = true; try { const j = JSON.parse(fs.readFileSync(this.file(), 'utf8')); for (const k of Object.keys(j)) if (now - Number(k.split('/')[0]) < KEEP && !this.pics.has(k) && k[0] !== '#') this.pics.set(k, Promise.resolve(Buffer.from(j[k], 'base64')));
+      if (!this.frames && Array.isArray(j['#frames'])) { this.frames = j['#frames'].filter((f) => now - f.t < KEEP).map((f) => Object.assign(f, { sum: Buffer.from(String(f.t)) })); this.before = Array.isArray(j['#made']) ? j['#made'] : null; } } catch (e) { /* none yet */ } }
+  // The pictures the map had before the hub started again, as long as they say something.
+  again(now) { this.kept_(now); const l = this.made || this.before; return l && l.length > 1 && now - l[l.length - 1].t < 60 * MIN && l.every((f) => this.tile(f.t, 5, WIDE[0][1], WIDE[0][2])) ? l : null; }
+  keepSoon() { if (this.saving) return; this.saving = setTimeout(async () => { const j = { '#frames': (this.frames || []).map(({ sum, ...f }) => f), '#made': this.made || this.before || [] }; for (const [k, v] of this.pics) { try { j[k] = (await v).toString('base64'); } catch (e) { /* not that one */ } } this.saving = null; try { fs.writeFileSync(this.file() + '.new', JSON.stringify(j)); fs.renameSync(this.file() + '.new', this.file()); } catch (e) { /* next time */ } }, 3000); this.saving.unref(); }
   // Does Rainbow see this place by radar at all? Its mask shades where there is none: so when the same square is the same with and without that mask, there is. Looked at once a day.
   async covered(m, home, t, now) {
     const had = m.cover; if (had && now - had.at < (had.ok ? 7 * DAY : DAY)) return had.ok; const n = 64, fx = (Number(home.lon) + 180) / 360 * n, fy = tileY(Number(home.lat), n), sq = [6, Math.floor(fx), Math.floor(fy)];
@@ -67,7 +70,7 @@ class Rainbow {
   // The pictures of the last hour, oldest first: [{ t, id, path, bow: which colours, z7: the finer squares it has }], or null when there are none to be had.
   // idle: nobody has touched the map for a while. Then it's new every twenty minutes, and once an hour while it's dry.
   map(home, now, idle) {
-    now = now || Date.now(); const m = this.mem(); if (!API || !m.key || !home || home.lat == null || this.bad || now < (this.mapWait || 0)) return null;
+    now = now || Date.now(); const m = this.mem(); if (!API || !m.key || !home || home.lat == null || this.bad || now < (this.mapWait || 0)) return null; this.kept_(now);
     if (this.made && now - this.madeAt < 50000) return Promise.resolve(this.made);
     if (!this.making) this.making = this.pull(m, home, now, idle).then((l) => { this.madeAt = now; return (this.made = l); }, () => null).finally(() => { this.making = null; }); return this.making;
   }
