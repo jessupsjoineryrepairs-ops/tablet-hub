@@ -126,6 +126,13 @@ test('the card has the time it gets here, and keeps to it', () => {
 test('the hourly radar is read as strong as it is: RainViewer\'s own table', () => {
   const { dbz } = require('../core/radar'); for (const [v, c] of [[8, 0xcec087], [15, 0x88ddee], [15, 0x36bae5], [20, 0x00a3e0], [25, 0x0077aa], [30, 0x005588], [30, 0x004768], [35, 0xffee00], [40, 0xffaa00], [40, 0xff8100], [45, 0xff4400], [50, 0xc10000], [55, 0xffaaff]]) assert.equal(dbz(c), v, c.toString(16)); assert.equal(dbz(-1), 0);
 });
+// 2 January 2027, 10:10 pm: a trace had gone over home half an hour before, that nobody felt. It counted as a spell of rain, and the real rain behind it got its first card only when it was called moderate.
+test('a trace overhead that nobody feels does not keep the real rain behind it quiet', async () => {
+  const st = require('../core/store').load(); n++; st.rainCard = null; delete st.rainMind; const said = [], w = watch(() => HOME, () => false); let now = 0; w.on('coming', (c) => said.push(Object.assign({ m: now }, c)));
+  rain = (e, s, m) => { const x = e - 60 * m / 60, wob = Math.sin(x / 9) * Math.cos(s / 7); return Math.hypot((x + 19) / 5, s / 30) < 1 ? 0xcec087 : x < -84 + 4 * wob && x > -170 && Math.abs(s) < 80 ? (wob > 0.3 ? 0x005588 : 0x0077aa) : -1; }; // the trace is over home for some ten minutes, twenty minutes in, the rain gets here after some 84
+  for (now = 4; now <= 80; now += 5) { frames = back(4 + Math.floor((now - 4) / 10) * 10); await w.check(T0 + now * 60000); }
+  assert.ok(st.rainMind.wet > T0, 'the trace was seen'); assert.equal(said.length, 1, JSON.stringify(said.map((x) => [x.m, x.title, x.mins]))); assert.ok(said[0].drops && / is coming$/.test(said[0].title) && said[0].m >= 40 && said[0].m <= 64 && Math.abs(said[0].m + said[0].mins - 82) < 12, JSON.stringify([said[0].m, said[0].title, said[0].mins])); st.rainCard = null; delete st.rainMind;
+});
 test('harder rain behind the drizzle: a card of its own, with how hard, how far and when', async () => {
   const st = require('../core/store').load(), names = [[0x005588, 'Moderate rain'], [0xffaa00, 'Heavy rain'], [0xc10000, 'Intense rain']];
   for (const [colour, name] of names) {

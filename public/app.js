@@ -3077,7 +3077,7 @@
     // Phones: the whole card is one slim row (style.css); a tap opens the full weather.
     var wd = d.wind != null ? d.wind : d.windSpeed, gu = d.gust != null ? d.gust : d.windGust;
     h += '<div class="w-mini" data-wx="temp"><span class="w-ic">' + (WICON[ic] || WICON.cloud) + '</span><span class="wm-t">' + (d.temp != null ? Math.round(d.temp) : '–') + '°</span>' +
-      '<span class="wm-x"><b>' + esc(f.text || 'Today') + '</b>' + (f.high != null ? Math.round(f.high) + '° / ' : '') + (f.low != null ? Math.round(f.low) + '°' : '') + (rainNext(f) ? ' · <span data-wx="today">' + rainNext(f) + '</span>' : '') + '</span>' +
+      '<span class="wm-x"><b>' + esc(f.text || 'Today') + '</b>' + (f.high != null ? Math.round(f.high) + '° / ' : '') + (f.low != null ? Math.round(f.low) + '°' : '') + (rainNext(f) ? '<span data-wx="today">' + rainNext(f) + '</span>' : '') + '</span>' +
       (wd != null ? '<span class="wm-w"><b>' + Math.round(wd) + ' ' + esc(u.wind || '') + '</b>' + (gu != null ? 'gusts ' + Math.round(gu) : 'wind') + '</span>' : '') + '</div>';
     h += '<div class="w-grid">' +
       '<div data-wx="rain"><b>' + r1(d.rainToday) + '<small>' + esc(u.rain || '') + '</small></b>Rain today</div>' +
