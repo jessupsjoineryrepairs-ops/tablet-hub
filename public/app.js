@@ -879,7 +879,10 @@
   function fxAgain(id) { if (cw.id === id) colourFx(); if (state.sheetMode === 'device' && state.openId === id) renderSheet(); }
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-fxtab]'); if (!b) return; var id = b.closest('#cPop') ? cw.id : state.openId, x = b.parentNode.scrollLeft; if (!id) return;
+    var main = b.closest('.cp-main'), fx = main && main.querySelector('.cp-fx'), top = fx ? fx.offsetTop : 0, past = main && main.scrollTop > top; // on a phone, with the wheel scrolled away: the row of groups stays where it is, however few there are in the new one
+    if (fx) fx.style.minHeight = past ? main.clientHeight + 'px' : '';
     fxTab[id] = b.getAttribute('data-fxtab'); fxFor = ''; fxAgain(id); // (fxFor: begin at the top)
+    if (past) main.scrollTop = top;
     [].forEach.call(document.querySelectorAll('.fx-chips'), function (c) { c.scrollLeft = x; });
   });
 
@@ -2324,7 +2327,7 @@
       (can ? quick() + (has(d, 'onoff') ? lqOnOff(id, [d]) : '') + '<div class="cp-bright"><small>Brightness</small>' + lqDim(id, [d]) + '</div>' + lqTempo(d) : '') + '</div>' + (can ? '<div class="cp-fx"></div>' : '') + '</div>';
     if (can && window.innerWidth > 900) { p.style.left = p.style.top = ''; } // it fills the screen (style.css)
     else { var room = r.left - 24, left = room > p.offsetWidth ? r.left - p.offsetWidth - 16 : (window.innerWidth - p.offsetWidth) / 2; if (can) colourFx(); p.style.left = Math.round(left) + 'px'; p.style.top = Math.round((window.innerHeight - p.offsetHeight) / 2) + 'px'; }
-    if (can) { colourFx(); var on = p.querySelector('.fx-grid .sel'); if (on) p.querySelector('.fx-all').scrollTop = Math.max(0, on.offsetTop - 120); }
+    if (can) { colourFx(); var on = p.querySelector('.fx-grid .sel'); p.querySelector('.cp-main').scrollTop = 0; if (on) p.querySelector('.fx-all').scrollTop = Math.max(0, on.offsetTop - 120); } // (on a phone it's .cp-main that scrolls, and it opens with the wheel in sight: style.css)
     lqSoon();
   }
   function colourFx() { var d = state.devices[cw.id], box = $('cPop').querySelector('.cp-fx'); if (!d || !box) return; box.innerHTML = effectsHtml(d, d.state || {}); fxFit(box); fxMove(box, d.id, function () { return cw.id === d.id; }); }
