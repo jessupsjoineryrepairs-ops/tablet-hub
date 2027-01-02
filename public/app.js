@@ -897,7 +897,7 @@
   // They move, like in the Effect Lab.
   function fxMove(box, id, up) {
     var a = box.querySelector('.fxp'), d = state.devices[id], r = fxLab[id]; if (!a || !d || !r || !r.all || !r.all.list || !a.querySelector('canvas[data-fx]')) return;
-    window.HubLab.gallery(a, r.all, d, function () { return document.body.contains(a) && up(); });
+    window.HubLab.gallery(a, r.all, d, function () { return document.body.contains(a) && up(); }, function () { var w = fxPlays(state.devices[id] || {}); return w && { id: w.base.id, colors: w.set && w.set[1], speed: (state.devices[id].state || {}).tempo }; });
   }
   // ---- The colours and the speed of the effect that plays, on the light's own page ----
   // "When I pick an effect and I can choose the colour in the Effect Lab, can that be on when I just click on the light logo as well, so I don't have to go into the Effect Lab to do that?"
