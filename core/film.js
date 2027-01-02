@@ -4,6 +4,8 @@
 //   { panels: { svg, at: [[x, y], …] }, films: [[[colour, seconds to get there], …] for every panel] }
 //   { run: { list, step, wide, back, still } }   colours along a strip (public/effects.js strand)
 //   { one: [[colour, seconds it stays], …] }     one colour all over, then the next
+//   { follow: true, c, ms }                      one colour the hub sends moment by moment: the screen is told each of them ('tint')
+// since (with any of them): when it began, by the hub's clock.
 const E = require('../public/effects.js'), designs = require('./designs'), fx = require('./fx'), official = require('../adapters/tapo-official'), along = require('../adapters/tapo-along'), tempo = require('./tempo');
 const { hsvToRgb, hexToRgb } = require('./color');
 
@@ -52,6 +54,7 @@ function of(dev, state, tree) {
 function made(dev, state, tree) {
   const value = String((state && state.effect) || '');
   if (!value) return null;
+  if (dev.adapter === 'tuya' && (dev.config || {}).fades) { const l = require('../adapters/tuya').fades(value); if (l) return { one: l }; } // it fades through these by itself
   const panels = dev._panels && dev._panels.list.length > 1;
   if (panels && !/^(fx|tapo):/.test(value)) return ofPanels(dev, value, state.palette);
   if (dev.info && dev.info.strip) {
@@ -62,4 +65,16 @@ function made(dev, state, tree) {
   const one = ofHub(value, tree) || (state.palette && state.palette.map((c) => [rgb(c), 3]));
   return one ? { one } : null;
 }
-module.exports = { of, anim, ofOfficial, ofHub };
+// What this light itself plays now, for its tile. An effect the hub drives: from what the hub sends.
+function now(dev, state, registry) {
+  const fx = registry.fx, cur = fx && fx.current(dev.id), on = cur && fx.shows(dev.id), mirror = require('./mirror');
+  if (!cur) return of(dev, state, registry.tree);
+  if (mirror.is(cur) && (!on || !on.one) && mirror.rowed(dev)) { // beside a Nanoleaf: each part of it goes along with one panel
+    const src = registry.get(cur.slice(5)), a = src && registry.adapters[src.adapter], f = a && a.film && a.film(src); if (!f || !f.film.length) return null;
+    const at = mirror.spots(f.film); return { panels: { at: at.map((i, k) => [(k + 0.5) / at.length * 2 - 1, 0]) }, films: at.map((i) => f.film[i].frames.map(([c, t]) => [mirror.tone(c).map(Math.round), t / 10])), since: f.t0 || undefined };
+  }
+  if (on && on.one) return { follow: true, c: on.one, ms: on.ms };
+  if (!on) return null; // (its first colour is on its way: asked again in a moment)
+  const f = of(dev, state, registry.tree); return f && f.run && on && on.row ? Object.assign({ since: Math.round(on.row) }, f) : f;
+}
+module.exports = { of, now, anim, ofOfficial, ofHub };

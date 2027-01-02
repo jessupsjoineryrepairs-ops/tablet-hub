@@ -126,6 +126,8 @@ class Fx {
   list() { return this.registry.get('twinkly-tree') ? LIST : LIST.filter((x) => x.id !== 'fx:tree'); }
   isFx(v) { return !!find(v); }
   current(id) { const x = this.running.get(id); return x ? full(x.key) : null; }
+  // How it goes on this light, for its tile (core/film.js): { row: when its run along the strip began }, or { one: the colour it has now }, one at a time. null: nothing sent yet
+  shows(id) { const x = this.running.get(id); return !x || !x.shown ? null : x.shown.along ? { row: x.steps == null ? null : x.rowAt - x.steps * x.stepMs } : { one: x.shown.c, ms: x.shown.ms }; }
 
   _save() {
     const db = store.load();
@@ -141,6 +143,7 @@ class Fx {
     // Colours along a strip that the hub paints itself (adapters/tapo-along.js), looked up each time: it may be changed while it plays.
     const along = () => { const d = this.registry.get(id), a = d && this.registry.adapters && this.registry.adapters[d.adapter]; return a && a.paintsAlong ? a.paintsAlong(d, value) : null; };
     const x = { key, along, look: def.with ? mirror.follow(this.registry, id, value) : null, fn: def.tree ? null : def.make(r() * 6.28), every: def.every, least: 500, only: !def.tree && timed(def), t: 0, was: Date.now(), n: 0, next: 0, last: null, sent: null, fails: 0 };
+    if (x.only && !def.with) x.every = Math.min(x.every, 750); // (one that goes by the clock: twice as many colours, so each is half as far from the one before)
     const d = this.registry.get(id), a = (d && this.registry.adapters && this.registry.adapters[d.adapter]) || {};
     if (a.fxEvery && !def.with) {
       const colors = def.tree ? null : require('./palette').of(d, { effect: full(key) });
@@ -164,6 +167,15 @@ class Fx {
   _gap(x, dev) {
     const every = x.fn && x.fn.every ? x.fn.every() : x.every, k = tempo.of(dev, full(x.key));
     return k === 1 || (k < 1 && x.only) ? every : Math.max(Math.min(every, x.least), every / k);
+  }
+
+  // "They should play what the effect actually shows on the hub" (2 January 2027): a light of one colour gets its colours one by one, many of them by chance, so its tile goes along with what is sent.
+  _showed(id, x, c, now) {
+    if (c.along) { x.shown = { along: true }; return; }
+    const v = typeof c === 'string' ? 1 : Math.max(0, Math.min(100, c.level)) / 100, h = hexToRgb(typeof c === 'string' ? c : c.color), rgb = [h.r, h.g, h.b].map((n) => Math.round(n * v)), was = x.shown && x.shown.c;
+    const gap = x.sentAt ? now - x.sentAt : 600, far = was ? Math.max(...rgb.map((n, i) => Math.abs(n - was[i]))) : 0; x.sentAt = now;
+    x.shown = { c: rgb, ms: Math.round(Math.max(150, far > 110 ? Math.min(450, gap) : Math.min(2500, gap * 1.1))) }; // (a hop stays a hop)
+    this.registry.emit && this.registry.emit('tint', { id, c: rgb, ms: x.shown.ms });
   }
 
   // The tree is only watched while a light copies it.
@@ -210,14 +222,14 @@ class Fx {
       if (x.over && x.over(dev, full(x.key)) && this.registry.action) { x.over = null; this.registry.action(id, 'effect', full(x.key)).catch(() => {}); continue; }
       const row = x.look ? null : x.along();
       x.next = x.look ? 0 : now + (row ? row.every || 600 : this._gap(x, dev));
-      if (row && row.step) { x.steps = (x.steps || 0) + (x.rowAt ? (now - x.rowAt) / row.step : 0); x.rowAt = now; } // counted in steps, so it goes on from where it is when these get shorter
+      if (row && row.step) { x.steps = (x.steps || 0) + (x.rowAt ? (now - x.rowAt) / row.step : 0); x.rowAt = now; x.stepMs = row.step; } // counted in steps, so it goes on from where it is when these get shorter
       let c;
       try { c = x.look ? x.look(now) : row ? { along: row(row.step ? x.steps * row.step / 1000 : x.t), of: full(x.key), fade: row.fade } : x.fn ? x.fn(x.t, x.n++) : (this.tree ? this.tree.colorNow() : null); } catch (e) { c = null; }
       if (!c) continue;
       const key = typeof c === 'string' ? c : c.along ? String(c.along) : c.color + c.level;
       if (key === x.last) continue;
       x.last = key;
-      x.sent = this.registry.send(id, typeof c === 'string' ? 'color' : 'paint', c).then(() => { x.fails = 0; if (x.look) x.look.took(Date.now() - now); }, (e) => { x.last = null; if (x.look) { x.look.lost(e); x.next = Date.now() + 1000; } if (++x.fails === 3) console.warn('[fx] ' + (dev.name || id) + ' is not taking colours: ' + e.message); throw e; });
+      x.sent = this.registry.send(id, typeof c === 'string' ? 'color' : 'paint', c).then(() => { x.fails = 0; this._showed(id, x, c, now); if (x.look) x.look.took(Date.now() - now); }, (e) => { x.last = null; if (x.look) { x.look.lost(e); x.next = Date.now() + 1000; } if (++x.fails === 3) console.warn('[fx] ' + (dev.name || id) + ' is not taking colours: ' + e.message); throw e; });
       const done = () => { x.sent = null; };
       x.sent.then(done, done);
     }
