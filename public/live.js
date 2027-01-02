@@ -9,18 +9,21 @@
   function isOn(d) { return d.online && !!(d.state || {}).on; }
 
   // What to play for a light: { still } one look that stays, { twinkle } or what the hub said. null: nothing known, the tile stays plain.
+  // The same as at the last look: the very same one, or the tile would be drawn and faded in anew two or three times a second (2 January 2027: it was, for every light on a plain colour and for the tree).
+  var kept = {};
+  function keep(d, x) { var k = JSON.stringify(x), o = kept[d.id]; return o && o.k === k ? o.x : (kept[d.id] = { k: k, x: x }).x; }
   function filmOf(d) {
     var s = d.state || {}, pal = (s.palette || []).map(E.rgb);
     if (!isOn(d)) return null;
-    if (d.adapter === 'twinkly' && !s.color && !/^(fx|my):/.test(s.effect || '')) return { twinkle: pal.length ? pal : [[255, 214, 150], [255, 236, 200]] }; // (one of its built-in effects, whose colours it doesn't tell: warm white)
-    if (!s.effect) return { still: s.color ? [E.rgb(s.color)] : pal.length ? pal : [E.rgb(s.white || '#ffd2a0')] };
+    if (d.adapter === 'twinkly' && !s.color && !/^(fx|my):/.test(s.effect || '')) return keep(d, { twinkle: pal.length ? pal : [[255, 214, 150], [255, 236, 200]] }); // (one of its built-in effects, whose colours it doesn't tell: warm white)
+    if (!s.effect) return keep(d, { still: s.color ? [E.rgb(s.color)] : pal.length ? pal : [E.rgb(s.white || '#ffd2a0')] });
     var src = /^with:/.test(s.effect) && U.state.devices[s.effect.slice(5)], with_ = src && src.state && [src.state.effect, src.state.tempo, src.state.since]; // (it goes along with that one)
     var e = (s.effects || []).filter(function (x) { return x.id === s.effect; })[0] || {}, key = JSON.stringify([s.effect, with_, s.tempo, s.along, s.palette, e.colors, e.move]), f = films[d.id];
     if (!f || f.key !== key || f.old || (!f.film && Date.now() - f.at > 2500)) {
       f = films[d.id] = { key: key, at: Date.now(), film: f ? f.film : null }; // (the one before goes on until the new one is here)
       U.api('GET', '/api/devices/' + encodeURIComponent(d.id) + '/film').then(function (r) { f.film = r.film && ready(r.film); f.at = Date.now(); soon(); }, function () { f.film = null; f.at = Date.now(); });
     }
-    return f.film || (pal.length ? { still: pal } : s.color ? { still: [E.rgb(s.color)] } : null);
+    return f.film || (pal.length || s.color ? keep(d, { still: pal.length ? pal : [E.rgb(s.color)] }) : null);
   }
   // Once for every film: how much each panel counts at every spot across the tile, and the outlines for the small picture.
   function ready(f) {
@@ -121,7 +124,7 @@
     menu = root.closest('.menu');
     if (!same) rows = els.map(function (row) { return { id: row.getAttribute('data-live'), row: row, box: row.querySelector('.lq-play'), dim: row.querySelector('input[type=range]'), pic: row.querySelector('.lq-pic') }; });
     soon(); if (!open() || slow) return;
-    slow = setInterval(function () { if (!open()) return stop(); rows.forEach(look); }, 400); pics = setInterval(small, 83); setTimeout(hush, 300); if (window.HubSmooth) HubSmooth.watch(rows.length);
+    slow = setInterval(function () { if (!open()) return stop(); rows.forEach(look); }, 400); pics = setInterval(small, 83); setTimeout(hush, 300);
   }
   // The next colour of a light that the hub gives them one at a time: glide there.
   function tint(t) {

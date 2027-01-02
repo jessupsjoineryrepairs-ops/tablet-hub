@@ -42,6 +42,13 @@ test('drawn once: while it plays and when the panel is drawn again nothing is dr
   assert.strictEqual(top.anims[0].t.iterations, Infinity); assert.strictEqual(top.anims[0].t.easing, 'linear'); for (let i = 0; i < 5; i++) { p.tick(); p.live.mount(p.root); await p.settle(); } assert.strictEqual(p.drawn(), n);
   film = { run: A.runOf('tapo:ripples') }; p.d.state.effect = 'y'; p.tick(); await p.settle(); p.tick(); await p.settle(); const now = p.box.childNodes[p.box.childNodes.length - 1]; assert.notStrictEqual(now, top); assert.deepStrictEqual(copy(now.anims[1].k.map((x) => x.opacity > 0)), [false, true], 'comes up over the one before');
 });
+test('a light on a plain colour, and a tree with an effect of its own, are drawn once too', async () => { // (until 2 January 2027 they faded in anew at every look, two or three times a second)
+  for (const o of [{ effect: null, color: '#ff8800' }, { effect: null, white: '#ffd2a0' }, { effect: 'x', palette: ['#ff0000', '#00ff00'] }, { effect: 'abc', palette: ['#ff0000'], adapter: 'twinkly' }]) {
+    const p = panel(() => null, o); if (o.adapter) p.d.adapter = o.adapter; p.live.mount(p.root); await p.settle(); p.tick(); await p.settle(); const n = p.drawn(), top = p.box.childNodes[p.box.childNodes.length - 1]; assert.ok(n && top);
+    for (let i = 0; i < 6; i++) { p.tick(); await p.settle(); } assert.strictEqual(p.drawn(), n, JSON.stringify(o)); assert.strictEqual(p.box.childNodes[p.box.childNodes.length - 1], top);
+    p.d.state = Object.assign({}, p.d.state, { color: '#0000ff', palette: ['#0000ff'] }); p.tick(); await p.settle(); assert.ok(p.drawn() > n, 'another colour does come');
+  }
+});
 test('a light that gets its colours one by one glides from each to the next', async () => {
   const p = panel(() => ({ follow: true, c: [255, 0, 0], ms: 500 })); p.live.mount(p.root); await p.settle(); p.live.tint({ id: 'a', c: [0, 0, 255], ms: 800 });
   const l = p.box.childNodes, a = l[l.length - 1]; assert.match(a.style.cssText, /rgb\(0,0,255\)/); assert.strictEqual(a.anims[0].t.duration, 800);

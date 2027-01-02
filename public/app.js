@@ -2480,7 +2480,7 @@
     lq.w = w; lq.held = false; $('wPop').className = 'wpop neon'; lqRender(); lqLook(); menuPlace($('wPop'), node); lqSoon();
   }
   function openLights() { popClose(); $('lights').className = 'menu lights'; $('lightsBody').scrollTop = 0; $('lightsBody').hubKey = null; lq.held = false; if (window.HubLive) HubLive.fresh(); lqRender(); lqFit(); lqLook(); lqSoon(); } // (hubKey: looked at again, and only what is different is changed)
-  function closeLights() { colourClose(); $('lights').className = 'menu lights hidden'; if (window.HubLive) HubLive.closed(); }
+  function closeLights() { colourClose(); $('lights').className = 'menu lights hidden'; if (window.HubLive) HubLive.closed(); catchUp(); }
   document.addEventListener('pointerdown', function (e) { // a tap anywhere else closes the pop-up; on its own widget it only closes
     if (!lq.w || e.target.closest('#wPop')) return;
     var n = e.target.closest('[data-wid]'); if (n && n.getAttribute('data-wid') === lq.w.id) wNoClick = Date.now() + 500;
@@ -7041,9 +7041,17 @@
   var finger = 0;
   document.addEventListener('pointerdown', function () { finger = Date.now(); }, true);
   ['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, function () { var was = finger; setTimeout(function () { if (finger === was) finger = 0; }, 60); }, true); });
+  // While the lights panel is open only the panel itself is kept up to date: nobody uses the page behind it, and drawing all of that at every word from a device held the panel up (the wall tablet said so itself, 2 January 2027).
+  // The page behind is drawn the moment the panel closes, and it closes by itself after a minute.
+  var behind = false;
+  function lightsOpen() { return !$('lights').classList.contains('hidden'); }
+  function catchUp() { if (behind) { behind = false; setTimeout(render, 30); } }
   function queueRender() {
     if (renderQueued) return; renderQueued = true;
-    var go = function () { if (Date.now() - finger < 2000) return setTimeout(go, 80); renderQueued = false; render(); };
+    var go = function () {
+      if (Date.now() - finger < 2000) return setTimeout(go, 80); renderQueued = false; if (!lightsOpen()) return render();
+      behind = true; lqRender(); if (state.openId && state.sheetMode === 'device') renderSheet();
+    };
     setTimeout(go, 150);
   }
   function on(es, name, fn) { es.addEventListener(name, function (e) { try { fn(JSON.parse(e.data)); } catch (er) { console.error(er); } }); }
@@ -7147,7 +7155,7 @@
     camBar: camBar, camFull: openCamFull, ago: ago, wFree: wFree, corner: corner, homeRight: homeRight, frontCam: openFrontCam, camBusy: function () { return !!tcam; }, resting: function () { return !/hidden/.test($('dim').className); },
     $: $, put: put, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
     talking: talking, act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, menuFx: menuFx, menuHead: menuHead, menuPlace: menuPlace, noticeCard: noticeCard, wake: wakeUp, awake: function () { lastTouch = Date.now(); wakeUntil = Math.max(wakeUntil, Date.now() + 90000); }, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
-    openLights: function () { openLights(); }, effectsHtml: effectsHtml, fxTile: fxTile, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,
+    openLights: function () { openLights(); }, lightsOpen: lightsOpen, effectsHtml: effectsHtml, fxTile: fxTile, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,
     addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },
     mediaSettings: function (o) { MEDIA_SET = o; }, openSettings: openSettings,
     on: function (name, fn) { (window.__hubOn = window.__hubOn || []).push([name, fn]); if (window.__hubEs) on(window.__hubEs, name, fn); },
