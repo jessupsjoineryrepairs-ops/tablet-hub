@@ -2410,8 +2410,12 @@ body:has(> #sheet.studio:not(.hidden)) #pages, body:has(> #sheet.studio:not(.hid
   #weatherCard .w-grid > div { min-width: 0; max-width: none; padding-left: 10px !important; padding-right: 10px !important; white-space: nowrap; }
   #weatherCard .w-grid > div:first-child { justify-self: end; } #weatherCard .w-grid > div:last-child { justify-self: start; }
   #weatherCard .w-old { width: 0; min-width: 100%; }
-  .page-home .home-right #todayCard, .page-home .home-right #nowCard { align-self: flex-end; }
-  .page-home .home-right .home-low { justify-content: flex-end !important; }
+  /* Calendar, email, shopping and lists: a little narrower, and centred under the wind dial ("narrow the calendar and the lists ... keep it centered", 2 January 2027).
+     The column is as wide as the temperature row, its widest part, so its middle is the dial's. */
+  .page-home .home-right { width: max-content; max-width: 390px; }
+  .page-home .home-right #todayCard { width: 270px; align-self: center; } .page-home .home-right #nowCard { max-width: 270px; align-self: center; }
+  .page-home .home-right .home-low { justify-content: center !important; align-self: center; }
+  .page-home .home-low .card { width: 130px !important; min-width: 130px; max-width: 130px; padding-left: 9px !important; padding-right: 9px !important; }
 }
 
 /* The station page (28 December 2026): Outside and Wind higher up, and under them what today and the week have done. */
