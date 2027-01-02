@@ -1,8 +1,10 @@
 // The lights panel (swipe in from the right): every light's tile plays what that light is playing, over the whole tile. The hub says what that is (core/film.js);
-// it's drawn here, about thirty times a second, and only while the panel is open. A Nanoleaf also gets a small picture of its own panels.
+// A Nanoleaf also gets a small picture of its own panels.
+// "Still stuttering" (2 January 2027, on the wall tablet): every tile was drawn again thirty times a second, and stood still whenever the page had anything else to do. Now each is drawn once,
+// as a long picture that holds its whole round, and the graphics chip moves that past the tile by itself, at the full speed of the screen, also while the page is busy.
 (function () {
   'use strict';
-  var U = window.HubUI, E = window.HubEffects, G = window.HubGlow, films = {}, rows = [], WIDE = 64, HIGH = 3, LIGHTS = 32, SOFT = 110, menu = null, eye = null, turn = 0, last = 0, each = 16.7, count = 0, calm = 0, base = Date.now() - performance.now(), cost = 0, half = false, odd = false;
+  var U = window.HubUI, E = window.HubEffects, G = window.HubGlow, films = {}, rows = [], WIDE = 64, LIGHTS = 32, ROWS = 400, TALL = 1.5, MELT = 450, menu = null, slow = 0, pics = 0, queue = 0, held = [];
   function dice(a, b) { var x = Math.sin(a * 127.1 + b * 311.7 + 74.7) * 43758.5453; return x - Math.floor(x); }
   function isOn(d) { return d.online && !!(d.state || {}).on; }
 
@@ -16,17 +18,17 @@
     var e = (s.effects || []).filter(function (x) { return x.id === s.effect; })[0] || {}, key = JSON.stringify([s.effect, with_, s.tempo, s.along, s.palette, e.colors, e.move]), f = films[d.id];
     if (!f || f.key !== key || f.old || (!f.film && Date.now() - f.at > 2500)) {
       f = films[d.id] = { key: key, at: Date.now(), film: f ? f.film : null }; // (the one before goes on until the new one is here)
-      U.api('GET', '/api/devices/' + encodeURIComponent(d.id) + '/film').then(function (r) { f.film = r.film && ready(r.film); f.at = Date.now(); rows.forEach(function (x) { if (x.id === d.id) x.look = 0; }); }, function () { f.film = null; f.at = Date.now(); });
+      U.api('GET', '/api/devices/' + encodeURIComponent(d.id) + '/film').then(function (r) { f.film = r.film && ready(r.film); f.at = Date.now(); soon(); }, function () { f.film = null; f.at = Date.now(); });
     }
     return f.film || (pal.length ? { still: pal } : s.color ? { still: [E.rgb(s.color)] } : null);
   }
-  // Once for every film: how much each panel counts at every spot of the tile, and the outlines for the small picture.
+  // Once for every film: how much each panel counts at every spot across the tile, and the outlines for the small picture.
   function ready(f) {
     if (f.follow) { f.a = f.b = f.c; f.t0 = 0; return f; }
     if (!f.panels) return f;
-    var at = f.panels.at, x, y, wide = !f.panels.svg ? 50 : at.length < 16 ? 9 : 14; f.near = []; // (a few panels in a row reach into each other, so light that goes from one to the next slides over the tile)
-    for (y = 0; y < HIGH; y++) for (x = 0; x < WIDE; x++) {
-      var px = x / (WIDE - 1) * 2 - 1, py = 1 - y / (HIGH - 1) * 2, w = at.map(function (p) { var dx = p[0] - px, dy = (p[1] - py) * 0.6; return Math.exp(-(dx * dx + dy * dy) * wide); }), sum = w.reduce(function (a, b) { return a + b; }, 0) || 1;
+    var at = f.panels.at, x, wide = !f.panels.svg ? 50 : at.length < 16 ? 9 : 14; f.near = []; // (a few panels in a row reach into each other, so light that goes from one to the next slides over the tile)
+    for (x = 0; x < WIDE; x++) {
+      var px = x / (WIDE - 1) * 2 - 1, w = at.map(function (p) { var dx = p[0] - px, dy = p[1] * 0.35; return Math.exp(-(dx * dx + dy * dy) * wide); }), sum = w.reduce(function (a, b) { return a + b; }, 0) || 1;
       f.near.push(w.map(function (v, i) { return [i, v / sum]; }).filter(function (v) { return v[1] > 0.02; }));
     }
     f.at = G.filmed(f.films); if (!f.panels.svg) return f; // (a strip that goes along with a Nanoleaf: no picture of panels)
@@ -36,85 +38,95 @@
     f.paths = f.shapes.map(function (s) { var p = new Path2D(); s.forEach(function (q, m) { p[m ? 'lineTo' : 'moveTo'](x0 + q[0] * k, y0 + q[1] * k); }); p.closePath(); return p; });
     return f;
   }
+  function long(l) { return l.reduce(function (a, b) { return a + b[1]; }, 0); }
   function oneAt(list, t) { // from one colour into the next all the time, gently at both ends
-    var round = list.reduce(function (a, b) { return a + b[1]; }, 0); t = t % round;
+    t = t % long(list);
     for (var i = 0; i < list.length; i++) { var s = list[i][1], m = t / s; if (t < s) return E.mix(list[i][0], list[(i + 1) % list.length][0], m * m * (3 - 2 * m)); t -= s; }
     return list[0][0];
   }
-  // What runs along a strip slides over the tile, wherever it is between two lights. ("The colors don't glide along smoothly", 2 January 2027: it went from light to light, and a narrow
-  // colour faded out on one while it came up on the next.) One that is made to hop, and pictures one after the other, go as they do on the strip.
-  function slide(run, t, o) {
-    var on = t * 1000 / run.step, l = run.list, N = l.length, w = Math.max(1, run.wide), i, k, p, v, n, a, b;
-    for (i = 0; i < WIDE; i++) {
-      p = (i + 0.5) / WIDE * LIGHTS - 0.5; v = ((on - (run.back ? LIGHTS - 1 - p : p) / w) % N + N) % N; n = Math.floor(v); v -= n; a = l[n % N]; b = l[(n + 1) % N];
-      for (k = 0; k < 3; k++) o[i * 3 + k] = a[k] + (b[k] - a[k]) * v;
-    }
-    o.copyWithin(WIDE * 3, 0, WIDE * 3); o.copyWithin(WIDE * 6, 0, WIDE * 3);
-  }
-  // The tile, WIDE x HIGH spots of colour that the browser melts together: red, green and blue of each, one after the other, into `o`.
-  function spots(f, t, seed, o) {
-    var i, j, k, n = WIDE * HIGH, c, m, v, line;
-    if (f.films) {
-      var cs = f.now = f.at(t);
-      for (i = 0; i < n; i++) { var w = f.near[i], r = 0, g = 0, b = 0; for (k = 0; k < w.length; k++) { c = cs[w[k][0]]; m = w[k][1]; r += c[0] * m; g += c[1] * m; b += c[2] * m; } o[i * 3] = r; o[i * 3 + 1] = g; o[i * 3 + 2] = b; }
-      return;
-    }
-    if (f.follow) { v = Math.min(1, (performance.now() - f.t0) / f.ms); c = E.mix(f.a, f.b, v); for (i = 0; i < n; i++) set(o, i, c); return; }
-    if (f.twinkle) { for (i = 0; i < n; i++) { var p = t / 2.4 + dice(i, seed), q = Math.floor(p); set(o, i, E.mix([8, 14, 26], f.twinkle[Math.floor(dice(i, q) * f.twinkle.length)], Math.sin(Math.PI * (p - q)))); } return; }
-    if (f.run && !f.run.still && !f.run.shots && !f.run.hop) return slide(f.run, t, o);
-    if (f.run) line = f.run.still ? f.line || (f.line = E.strand(f.run, WIDE, 0)) : (f.go = f.go || G.running(f.run, LIGHTS))(t); else if (f.one) c = oneAt(f.one, t);
-    for (i = 0; i < WIDE; i++) {
-      if (line) c = line[Math.floor(i * line.length / WIDE)]; else if (f.still) { v = i / (WIDE - 1) * (f.still.length - 1); j = Math.min(f.still.length - 1, Math.floor(v)); c = E.mix(f.still[j], f.still[Math.min(f.still.length - 1, j + 1)], v - j); }
-      for (k = 0; k < HIGH; k++) set(o, i + k * WIDE, c);
-    }
-  }
-  function set(o, i, c) { o[i * 3] = c[0]; o[i * 3 + 1] = c[1]; o[i * 3 + 2] = c[2]; }
+  function picture(w, h) { var c = document.createElement('canvas'), g; c.width = w; c.height = h; g = c.getContext('2d'); return { c: c, g: g, px: g.createImageData(w, h) }; }
+  function dot(p, i, c) { var o = p.px.data; i *= 4; o[i] = c[0]; o[i + 1] = c[1]; o[i + 2] = c[2]; o[i + 3] = 255; }
 
-  // now: this moment in ms. Something else from here on, or the same one from another point: it melts into that, without a jump.
-  function draw(r, now) {
-    if (now >= r.look) { r.look = now + 400; r.d = U.state.devices[r.id]; r.f = r.d && filmOf(r.d); }
-    var f = r.f, row = r.row, i, n = WIDE * HIGH, px = r.px.data, o = r.o; if (!f) { if (r.was) { row.classList.remove('live', 'shapes'); r.was = null; r.p = null; } return; }
-    var since = f.films && (r.d.state || {}).since || f.since || 0, v = 0.4 + 0.6 * (r.dim ? r.dim.value : 100) / 100; // (as the panels are on the wall at this very moment, when the hub knows)
-    if (r.was && (r.was !== f || r.since !== since)) { r.from.set(r.s); r.melt = now; r.pics = f.shapes && r.cols && r.cols.length === f.shapes.length ? r.cols.map(function (c) { return c.slice(); }) : null; }
-    var soft = r.was && now > r.at ? 1 - Math.exp((r.at - now) / SOFT) : 1, s = r.s; r.at = now; r.v = r.was ? r.v + (v - r.v) * soft : v;
-    spots(f, since ? Math.max(0, (now + (U.state.skew || 0) - since) / 1000) : now / 1000 % 86400, r.i, o);
-    var k = Math.min(1, (now - r.melt) / 450), a = k < 1 ? r.from : null; if (a) for (i = 0; i < n * 3; i++) o[i] = a[i] + (o[i] - a[i]) * k;
-    for (i = 0; i < n * 3; i++) s[i] += (o[i] - s[i]) * soft; // nothing changes from one picture to the next in one go
-    for (i = 0; i < n; i++) { px[i * 4] = s[i * 3] * r.v; px[i * 4 + 1] = s[i * 3 + 1] * r.v; px[i * 4 + 2] = s[i * 3 + 2] * r.v; }
-    r.g.putImageData(r.px, 0, 0); if (!r.was) row.classList.add('live'); r.was = f; r.since = since;
-    if (!f.shapes || !r.pic) { if (r.p) { row.classList.remove('shapes'); r.p = null; } return; }
-    if (!r.p) { r.pic.width = 150; r.pic.height = 116; r.p = r.pic.getContext('2d'); row.classList.add('shapes'); }
-    var g = r.p, now1 = r.cols = f.now; g.clearRect(0, 0, 150, 116);
-    f.paths.forEach(function (p, m) { var c = now1[m]; if (a && r.pics) c = E.mix(r.pics[m], c, k); g.fillStyle = 'rgb(' + Math.round(14 + (c[0] - 14) * r.v) + ',' + Math.round(14 + (c[1] - 14) * r.v) + ',' + Math.round(24 + (c[2] - 24) * r.v) + ')'; g.fill(p); });
+  // The whole round of a film in one picture, and how it has to move: { c: the canvas, css, from, to: where it is at the start and the end of a round, ms: how long that takes }
+  // What runs along a strip lies there from left to right and slides by.
+  function sliding(run) {
+    var N = run.list.length, w = Math.max(1, run.wide), round = N * w, all = round + LIGHTS, wide = Math.max(all, Math.min(2048, Math.round(all * 2))), p = picture(wide, 1), i, v, n, q = all / wide;
+    for (i = 0; i < wide; i++) { v = (i + 0.5) * q - 0.5; v = ((run.back ? v - LIGHTS + 1 : -v) / w % N + N) % N; n = Math.floor(v); dot(p, i, E.mix(run.list[n % N], run.list[(n + 1) % N], v - n)); }
+    p.g.putImageData(p.px, 0, 0); var far = 'translate3d(' + (-round / all * 100) + '%,0,0)', here = 'translate3d(0,0,0)';
+    return { c: p.c, css: 'width:' + all / LIGHTS * 100 + '%;height:100%', from: run.back ? here : far, to: run.back ? far : here, ms: N * run.step, lag: 0 };
   }
-  // All in step with the screen, about thirty times a second and every time after as many of its pictures: with a timer one came after two of them and the next after
-  // three, and that looked jerky ("the effects are a little bit glitchy, can you make that smooth?", 2 January 2027). When drawing takes a tablet too long, half of them at a time.
-  function beat(at) {
-    if (!rows.length || !menu || menu.classList.contains('hidden') || !rows[0].row.isConnected) { turn = 0; return; } // closed
-    turn = requestAnimationFrame(beat);
-    var dt = at - last, i, t0, now; last = at; if (dt > 2 && dt < 50) each += (dt - each) * 0.05;
-    if (at < calm || document.body.classList.contains('fx-open') || ++count % Math.max(1, Math.round(31 / each))) return; // calm: it is still sliding in; fx-open: the effects cover it all
-    now = at + base; if (Math.abs(now - Date.now()) > 400) { base = Date.now() - at; now = at + base; }
-    half = half ? cost > 2.5 : cost > 7; odd = !odd; t0 = performance.now();
-    for (i = 0; i < rows.length; i++) if (rows[i].see && !(half && i % 2 === +odd)) draw(rows[i], now);
-    cost += (performance.now() - t0 - cost) * 0.1;
+  // Anything else lies there from top to bottom, a line for every moment, and goes by so stretched that the tile never shows more than one moment and a bit. at(t) -> the colours from left to right
+  function passing(at, wide, secs, melt) {
+    var n = Math.max(2, Math.min(ROWS, Math.ceil(secs / 0.1))), dt = secs / n, p = picture(wide, n + 3), y, x, l, m, k, tail = melt ? Math.min(3, secs / 4) : 0; // melt: one that doesn't come round by itself: its end melts into its beginning
+    for (y = -1; y < n + 2; y++) {
+      var t = ((y + n) % n) * dt, k = tail ? Math.max(0, (t - secs + tail) / tail) : 0; l = at(t).map(function (c) { return c.slice ? c.slice() : c; }); m = k ? at(0) : null;
+      for (x = 0; x < wide; x++) dot(p, (y + 1) * wide + x, m ? E.mix(l[x], m[x], k) : l[x]);
+    }
+    p.g.putImageData(p.px, 0, 0); var all = n + 3;
+    return { c: p.c, css: 'width:100%;height:' + all * TALL * 100 + '%', from: 'translate3d(0,' + -100 / all + '%,0)', to: 'translate3d(0,' + -100 * (n + 1) / all + '%,0)', ms: secs * 1000, lag: (0.5 - 0.5 / TALL) * dt * 1000 };
   }
+  function across(cs) { return function (near) { var r = 0, g = 0, b = 0, k, c, m; for (k = 0; k < near.length; k++) { c = cs[near[k][0]]; m = near[k][1]; r += c[0] * m; g += c[1] * m; b += c[2] * m; } return [r, g, b]; }; }
+  function reel(f) {
+    var i, p, round;
+    if (f.films) { round = long(f.films[0]); var even = f.films.every(function (l) { return Math.abs(long(l) - round) < 0.05; }); return passing(function (t) { return f.near.map(across(f.at(t))); }, WIDE, even ? round : Math.min(60, Math.max.apply(null, f.films.map(long)) * 6), !even); }
+    if (f.twinkle) return passing(function (t) { var l = []; for (i = 0; i < WIDE; i++) { var q = t / 2.4 + dice(i, 3), n = Math.floor(q); l.push(E.mix([8, 14, 26], f.twinkle[Math.floor(dice(i, n) * f.twinkle.length)], Math.sin(Math.PI * (q - n)))); } return l; }, WIDE, 24, true);
+    if (f.run && !f.run.still && !f.run.shots && !f.run.hop) return sliding(f.run);
+    if (f.run && !f.run.still) { var go = G.running(f.run, LIGHTS); return passing(function (t) { return go(t); }, LIGHTS, (f.run.shots || f.run.list).length * f.run.step / 1000 * (f.run.shots ? 1 : Math.max(1, f.run.wide))); }
+    if (f.one && f.one.length > 1) return passing(function (t) { var c = oneAt(f.one, t); return [c, c]; }, 2, long(f.one));
+    var l = f.run ? E.strand(f.run, LIGHTS, 0) : f.one ? [f.one[0][0]] : f.still; p = picture(Math.max(2, l.length), 1); for (i = 0; i < p.c.width; i++) dot(p, i, l[Math.min(i, l.length - 1)]); p.g.putImageData(p.px, 0, 0);
+    return { c: p.c, css: 'width:100%;height:100%' };
+  }
+
+  function bright(r) { return 0.4 + 0.6 * (r.dim ? r.dim.value : 100) / 100; }
+  // On top of what was there: it comes up over that, and then that goes.
+  function over(r, el, ms) {
+    var was = r.top; el.style.opacity = r.v; r.box.appendChild(el); r.top = el; if (!was) return;
+    el.animate([{ opacity: 0 }, { opacity: r.v }], { duration: ms, easing: 'linear' }); setTimeout(function () { [].slice.call(r.box.childNodes).forEach(function (x) { if (x !== r.top && x.hubAt < el.hubAt) x.remove(); }); }, ms + 60);
+  }
+  var born = 0;
+  function show(r, f, since) {
+    var el, now = Date.now(), c;
+    if (f.follow) { el = document.createElement('i'); c = f.b; el.style.cssText = 'width:100%;height:100%;background:rgb(' + c.map(Math.round).join() + ')'; } else {
+      var x = reel(f); el = x.c; el.style.cssText = x.css;
+      if (x.ms) { var run = el.animate([{ transform: x.from }, { transform: x.to }], { duration: x.ms, iterations: Infinity, easing: 'linear' }); run.currentTime = ((now + (U.state.skew || 0) - (since || 0) + x.lag) % x.ms + x.ms) % x.ms; }
+    }
+    el.hubAt = ++born; over(r, el, f.follow ? Math.max(120, f.ms) : MELT); r.f = f; r.since = since; r.row.classList.add('live');
+  }
+  function look(r) {
+    var d = r.d = U.state.devices[r.id], f = d && filmOf(d), since, v = bright(r);
+    if (!f) { if (r.f) { r.row.classList.remove('live', 'shapes'); r.box.textContent = ''; r.top = r.f = null; } return; }
+    if (Math.abs(v - (r.v || 0)) > 0.004) { r.v = v; if (r.top) r.top.style.opacity = v; }
+    since = f.films && (d.state || {}).since || f.since || 0; if (r.f !== f || Math.abs((r.since || 0) - since) > 120) show(r, f, since); // (something else from here on, or the same one from another point)
+    r.row.classList.toggle('shapes', !!(f.shapes && r.pic));
+  }
+  // One tile after the other, each with a picture of the screen of its own, so the panel slides in without a hitch.
+  function soon() { if (queue) { queue = 2; return; } if (!open()) return; var i = 0; queue = 1; (function next() { if (!open()) { queue = 0; return; } if (i < rows.length) { look(rows[i++]); return requestAnimationFrame(next); } if (queue === 2) { queue = 1; i = 0; return requestAnimationFrame(next); } queue = 0; })(); }
+  function open() { return rows.length && menu && !menu.classList.contains('hidden') && rows[0].row.isConnected; }
+  // The small picture of the panels: a dozen times a second is enough for that, and it's all the page itself still draws.
+  function small() {
+    if (!open()) return stop();
+    if (document.body.classList.contains('fx-open')) return;
+    rows.forEach(function (r) {
+      var f = r.f; if (!f || !f.shapes || !r.pic || (r.seen !== undefined && !r.seen)) return; if (!r.p) { r.pic.width = 150; r.pic.height = 116; r.p = r.pic.getContext('2d'); }
+      var cs = f.at(Math.max(0, r.since ? (Date.now() + (U.state.skew || 0) - r.since) / 1000 : Date.now() / 1000 % 86400)), key = cs.map(function (c) { return (c[0] >> 2) + ',' + (c[1] >> 2) + ',' + (c[2] >> 2); }).join() + r.v; if (r.key === key) return; r.key = key;
+      r.p.clearRect(0, 0, 150, 116); f.paths.forEach(function (p, m) { var c = cs[m]; r.p.fillStyle = 'rgb(' + Math.round(14 + (c[0] - 14) * r.v) + ',' + Math.round(14 + (c[1] - 14) * r.v) + ',' + Math.round(24 + (c[2] - 24) * r.v) + ')'; r.p.fill(p); });
+    });
+  }
+  // What moves for ever behind the open panel stands still meanwhile: nobody looks at it, and it takes as much of a tablet as all of this.
+  function hush() { if (!document.getAnimations) return; document.getAnimations().forEach(function (a) { var t = a.effect && a.effect.target; if (a.playState === 'running' && a.effect.getTiming().iterations === Infinity && t && !menu.contains(t) && !t.closest('#cPop, .pop, .sheet')) { a.pause(); held.push(a); } }); }
+  function stop() { clearInterval(slow); clearInterval(pics); slow = pics = 0; held.forEach(function (a) { try { if (a.playState === 'paused') a.play(); } catch (e) { /* its element is gone */ } }); held = []; }
   // The tiles are there, or something about them changed (public/app.js): those that were there already carry on where they were.
   function mount(root) {
-    var els = [].slice.call(root.querySelectorAll('[data-live]')), same = els.length === rows.length && els.every(function (e, i) { return rows[i].row === e; }), now = Date.now();
+    var els = [].slice.call(root.querySelectorAll('[data-live]')), same = els.length === rows.length && els.every(function (e, i) { return rows[i].row === e; });
     menu = root.closest('.menu');
-    if (!same) {
-      if (eye) eye.disconnect(); eye = window.IntersectionObserver ? new IntersectionObserver(function (l) { l.forEach(function (x) { rows.forEach(function (r) { if (r.row === x.target) r.see = x.isIntersecting; }); }); }) : null;
-      rows = els.map(function (row, i) {
-        var c = row.querySelector('.lq-play'), g, px; c.width = WIDE; c.height = HIGH; g = c.getContext('2d'); px = g.createImageData(WIDE, HIGH); for (var k = 3; k < px.data.length; k += 4) px.data[k] = 255; if (eye) eye.observe(row);
-        return { id: row.getAttribute('data-live'), i: i, row: row, g: g, px: px, o: new Float32Array(WIDE * HIGH * 3), s: new Float32Array(WIDE * HIGH * 3), at: 0, from: new Float32Array(WIDE * HIGH * 3), melt: 0, look: 0, see: true, dim: row.querySelector('input[type=range]'), pic: row.querySelector('.lq-pic') };
-      });
-    }
-    rows.forEach(function (r) { r.look = 0; }); // (looked at anew with the next picture)
-    if (!same || !turn) rows.forEach(function (r) { draw(r, now); });
-    if (rows.length && !turn) { last = performance.now(); calm = last + 260; turn = requestAnimationFrame(beat); }
+    if (!same) rows = els.map(function (row) { return { id: row.getAttribute('data-live'), row: row, box: row.querySelector('.lq-play'), dim: row.querySelector('input[type=range]'), pic: row.querySelector('.lq-pic') }; });
+    soon(); if (!open() || slow) return;
+    slow = setInterval(function () { if (!open()) return stop(); rows.forEach(look); }, 400); pics = setInterval(small, 83); setTimeout(hush, 300); if (window.HubSmooth) HubSmooth.watch(rows.length);
   }
   // The next colour of a light that the hub gives them one at a time: glide there.
-  function tint(t) { var f = (films[t.id] || {}).film, at = performance.now(); if (!f || !f.follow) return; f.a = E.mix(f.a, f.b, Math.min(1, (at - f.t0) / f.ms)); f.b = t.c; f.t0 = at; f.ms = t.ms; }
-  window.HubLive = { mount: mount, tint: tint, fresh: function () { Object.keys(films).forEach(function (k) { films[k].old = true; }); } };
+  function tint(t) {
+    var f = (films[t.id] || {}).film, at = performance.now(); if (!f || !f.follow) return; f.a = E.mix(f.a, f.b, Math.min(1, (at - f.t0) / f.ms)); f.b = t.c; f.t0 = at; f.ms = t.ms;
+    if (open()) rows.forEach(function (r) { if (r.id === t.id && r.f === f) { if (r.top) { r.top.style.background = 'rgb(' + f.a.map(Math.round).join() + ')'; if (r.top.getAnimations) r.top.getAnimations().forEach(function (a) { a.cancel(); }); } show(r, f, r.since); } });
+  }
+  window.HubLive = { mount: mount, tint: tint, closed: stop, _reel: reel, _ready: ready, fresh: function () { Object.keys(films).forEach(function (k) { films[k].old = true; }); } };
 })();

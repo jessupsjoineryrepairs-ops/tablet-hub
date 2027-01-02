@@ -57,7 +57,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camworker.js', 'night.js', 'camzoom.js', 'knows.js', 'lookout.js', 'nights.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'photoshape.js', 'selfie.js', 'face/worker.js', 'face/net.bin', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'fxlists.js', 'maker.js', 'globe.js', 'rainmap.js', 'nextrain.js', 'scene.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin', 'hands.js', 'minimise.js', 'hand/worker.js', 'hand/turn.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camworker.js', 'night.js', 'camzoom.js', 'knows.js', 'lookout.js', 'nights.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'photoshape.js', 'selfie.js', 'face/worker.js', 'face/net.bin', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'fxlists.js', 'maker.js', 'globe.js', 'rainmap.js', 'nextrain.js', 'scene.js', 'live.js', 'smooth.js', 'art.js', 'card.js', 'schemes.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin', 'hands.js', 'minimise.js', 'hand/worker.js', 'hand/turn.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -807,6 +807,9 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/timers/silence' && req.method === 'POST') { hush(); broadcast('timerStop', {}); return send(res, 200, { ok: true }); }
     if (p === '/api/reminders/remove' && req.method === 'POST') { const b = await readBody(req); return send(res, 200, { ok: true, removed: reminders.remove({ id: String(b.id || 'none') }).length }); }
     if (p === '/api/build' && req.method === 'GET') return send(res, 200, { build: BUILD });
+    // How smoothly the lights list ran on each screen (public/smooth.js, core/smooth.js).
+    if (p === '/api/smooth' && req.method === 'GET') return send(res, 200, { ok: true, version: updateStatus().commit, build: BUILD, screens: require('./core/smooth').view() });
+    if (p === '/api/smooth' && req.method === 'POST') { require('./core/smooth').note(await readBody(req)); return send(res, 200, { ok: true }); }
     if (p === '/api/update/status' && req.method === 'GET') return send(res, 200, updateStatus());
     if (p === '/api/state' && req.method === 'GET') return send(res, 200, snapshotState());
     if (p === '/api/lite' && req.method === 'GET') {

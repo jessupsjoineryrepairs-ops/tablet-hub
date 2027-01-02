@@ -2382,7 +2382,7 @@ body:has(> #sheet.studio:not(.hidden)) #pages, body:has(> #sheet.studio:not(.hid
 
 /* The lights panel: every tile plays what its light is playing (live.js). */
 #lightsBody .lq-row { position: relative; overflow: hidden; margin: 4px 0 0; padding: calc(3px + var(--gap, 0px) / 2) 12px calc(3px + var(--gap, 0px) / 2) 10px; border: 0; border-radius: 18px; background: rgba(255,255,255,.06); }
-.lq-row > * { position: relative; z-index: 1; } .lq-row > .lq-play { position: absolute; z-index: 0; inset: 0; width: 100%; height: 100%; opacity: 0; } .lq-row.live > .lq-play { opacity: 1; }
+.lq-row > * { position: relative; z-index: 1; } .lq-row > .lq-play { display: none; position: absolute; z-index: 0; inset: 0; overflow: hidden; background: #000; } .lq-row.live > .lq-play { display: block; } .lq-play > * { position: absolute; left: 0; top: 0; display: block; will-change: transform, opacity; }
 .lq-pic { display: none; } .lq-row.shapes .lq-pic { display: block; width: 92%; height: 92%; object-fit: contain; } .lq-row.shapes .ic svg { display: none; }
 #lightsBody .lq-row > div { padding: 1px 12px; border-radius: 14px; } #lightsBody .lq-row.live > div { background: rgba(9,8,34,.5); } .lq-row.live small { opacity: 1; }
 #lightsBody .lq-row.live .ic { background: rgba(9,8,34,.62); } #lightsBody .lq-row.live .lq-look { background: rgba(9,8,34,.5); border-color: rgba(255,255,255,.5); }

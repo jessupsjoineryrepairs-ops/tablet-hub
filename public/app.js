@@ -115,12 +115,12 @@
     for (var i = 0; i < to.childNodes.length; i++) turnInto(el.childNodes[i], to.childNodes[i]); el.hubKey = html; el.hubTop = el.firstChild; return 1;
   }
   function alike(a, b) {
-    var x = a.childNodes, y = b.childNodes, i; if (x.length !== y.length) return false;
+    if (a.nodeType === 1 && a.hasAttribute('data-own')) return b.hasAttribute('data-own'); var x = a.childNodes, y = b.childNodes, i; if (x.length !== y.length) return false;
     for (i = 0; i < x.length; i++) if (x[i].nodeName !== y[i].nodeName || (x[i].nodeType === 1 && x[i].getAttribute('data-live') !== y[i].getAttribute('data-live')) || !alike(x[i], y[i])) return false;
     return true;
   }
   function turnInto(a, b) {
-    if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; } if (a.nodeName === 'CANVAS') return;
+    if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; } if (a.nodeName === 'CANVAS' || a.hasAttribute('data-own')) return; // (data-own: what is in there is drawn by somebody else)
     var i, n, v; for (i = a.attributes.length - 1; i >= 0; i--) if (!b.hasAttribute(a.attributes[i].name)) a.removeAttribute(a.attributes[i].name);
     for (i = 0; i < b.attributes.length; i++) { n = b.attributes[i].name; v = b.attributes[i].value; if (n === 'class' && b.hasAttribute('data-live')) ['live', 'shapes'].forEach(function (c) { if (a.classList.contains(c)) v += ' ' + c; }); if (a.getAttribute(n) !== v) a.setAttribute(n, v); } // (live, shapes: live.js)
     if (a.nodeName === 'INPUT' && a.type === 'range' && a.value !== b.getAttribute('value')) a.value = b.getAttribute('value');
@@ -2387,7 +2387,7 @@
         rooms.filter(function (r) { return r[1].length; }).map(function (r) {
           return '<h4>' + esc(r[0]) + '</h4>' + r[1].map(function (d) {
             var on = isOn(d);
-            return '<div class="lq-row' + (on ? ' on' : '') + (d.online ? '' : ' off') + '" data-live="' + esc(d.id) + '"><canvas class="lq-play"></canvas>' + (d.online && has(d, 'color') ? '<button class="ic" data-lq-colour="' + esc(d.id) + '" style="--lc:' + esc(on && d.state.color || '') + '" aria-label="Colour of ' + esc(d.name) + '">' + devIcon(d) + '<canvas class="lq-pic"></canvas></button>' : '<span class="ic">' + devIcon(d) + '</span>') + '<div><div class="lq-nm"><b>' + esc(d.name) + '</b>' + (d.online && has(d, 'color') ? '<button class="lq-look" data-lq-colour="' + esc(d.id) + '">' + esc(on && lookName(d) || 'Colour, effects') + '</button>' : '') + '</div>' + (d.online ? lqDim(d.id, [d]) : '<small>Offline</small>') + '</div>' +
+            return '<div class="lq-row' + (on ? ' on' : '') + (d.online ? '' : ' off') + '" data-live="' + esc(d.id) + '"><span class="lq-play" data-own></span>' + (d.online && has(d, 'color') ? '<button class="ic" data-lq-colour="' + esc(d.id) + '" style="--lc:' + esc(on && d.state.color || '') + '" aria-label="Colour of ' + esc(d.name) + '">' + devIcon(d) + '<canvas class="lq-pic"></canvas></button>' : '<span class="ic">' + devIcon(d) + '</span>') + '<div><div class="lq-nm"><b>' + esc(d.name) + '</b>' + (d.online && has(d, 'color') ? '<button class="lq-look" data-lq-colour="' + esc(d.id) + '">' + esc(on && lookName(d) || 'Colour, effects') + '</button>' : '') + '</div>' + (d.online ? lqDim(d.id, [d]) : '<small>Offline</small>') + '</div>' +
               (d.online ? '<button class="lq-tog" data-lq-' + (on ? 'off' : 'on') + '="' + esc(d.id) + '" aria-label="Switch ' + esc(d.name) + ' ' + (on ? 'off' : 'on') + '"><i></i></button>' : '') + '</div>';
           }).join('');
         }).join(''));
@@ -2473,7 +2473,7 @@
     lq.w = w; lq.held = false; $('wPop').className = 'wpop neon'; lqRender(); lqLook(); menuPlace($('wPop'), node); lqSoon();
   }
   function openLights() { popClose(); $('lights').className = 'menu lights'; $('lightsBody').scrollTop = 0; $('lightsBody').hubKey = null; lq.held = false; if (window.HubLive) HubLive.fresh(); lqRender(); lqFit(); lqLook(); lqSoon(); } // (hubKey: looked at again, and only what is different is changed)
-  function closeLights() { colourClose(); $('lights').className = 'menu lights hidden'; }
+  function closeLights() { colourClose(); $('lights').className = 'menu lights hidden'; if (window.HubLive) HubLive.closed(); }
   document.addEventListener('pointerdown', function (e) { // a tap anywhere else closes the pop-up; on its own widget it only closes
     if (!lq.w || e.target.closest('#wPop')) return;
     var n = e.target.closest('[data-wid]'); if (n && n.getAttribute('data-wid') === lq.w.id) wNoClick = Date.now() + 500;
@@ -6592,8 +6592,9 @@
         '<div class="set-row"><div><b>This screen is showing the hub at</b><div class="muted">' + esc(isWall() || /^(localhost|127\.)/.test(location.hostname) ? 'this tablet' : location.host) + '</div></div></div>' + // two hubs on one Wi-Fi (an old tablet left running) look the same otherwise
         (sc.localIp ? '<div class="set-row"><div><b>On your phone at home</b><div class="muted">http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</div></div></div>' +
           '<div class="set-row"><div><b>Bedroom tablet</b><div class="muted">http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '/bedroom</div></div></div>' : '');
+      h += '<h3>How smoothly the lights play</h3><div id="smoothBox" class="muted small">' + (window.HubSmooth ? HubSmooth.html() : '') + '</div>';
       if (!broken) h += conn; // all well: last, and closed
-      setTimeout(updLine, 0);
+      setTimeout(updLine, 0); if (window.HubSmooth) setTimeout(HubSmooth.fill, 0);
     }
     var keep = [], el = $('setBody');
     for (var n = el; n && n !== document.body; n = n.parentElement) keep.push([n, n.scrollTop]);
