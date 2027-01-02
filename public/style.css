@@ -1611,6 +1611,12 @@ body .net-room .dtable, body.night .net-room .dtable, body .net-room .gcard, bod
 .netinfo { background: #161a3a; color: #fff; border-radius: 22px; padding: 22px 26px; width: min(520px, 92vw); max-height: 90vh; overflow-y: auto; border: 1px solid rgba(150,140,255,.25); }
 .netinfo h3 { margin: 0 0 10px; font-size: 24px; } .netinfo .nrow { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 16px; } .netinfo .nrow b { text-align: right; overflow-wrap: anywhere; }
 .netinfo #netInfoNew.hidden { display: none !important; }
+.ni-gl { margin-top: 12px; } .ni-gl small { display: block; margin: 2px 0 8px; font-size: 14px; font-weight: 500; opacity: .75; }
+.ni-grps { display: flex; flex-wrap: wrap; gap: 8px; } .ni-grps button { display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 8px 16px; border: 0; border-radius: 999px; background: rgba(150,140,255,.12); box-shadow: inset 0 0 0 1px rgba(150,140,255,.28); color: #dfe2ff; font: inherit; font-size: 16px; font-weight: 600; }
+.ni-grps button[aria-pressed]::before { content: ''; width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(190,185,255,.5); flex: none; }
+.ni-grps button[aria-pressed=true] { background: linear-gradient(135deg, #6d5dfc, #8b5cf6); box-shadow: none; color: #fff; }
+.ni-grps button[aria-pressed=true]::before { box-shadow: none; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23171a3a' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4 8-9'/%3E%3C/svg%3E") center / 15px no-repeat; }
+.ni-grps small { font-size: 12px; font-weight: 600; opacity: .85; color: #ffb4b4; } .ni-grps .new { background: none; box-shadow: inset 0 0 0 1px rgba(150,140,255,.45); } .netinfo .ni-gsave.hidden { display: none; }
 .netinfo select { width: 100%; margin-top: 6px; padding: 12px; font-size: 18px; } .netinfo .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 14px; }
 
 /* Your own room photo with the lights on it (Rooms → a room → Room photo). A light glows on the photo while it's on. */
