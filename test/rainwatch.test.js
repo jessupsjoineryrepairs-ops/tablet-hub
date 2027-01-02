@@ -386,3 +386,11 @@ test('the map has an answer at once: what it had last, while the newest is on it
   const b = await w.map(T0 + 15 * 60000); assert.deepEqual([b.frames, b.soon, b.now], [[1], true, T0 + 15 * 60000]); give({ frames: [2] }); await new Promise((r) => setTimeout(r, 5)); assert.deepEqual((await w.map(T0 + 16 * 60000)).frames, [2]);
   const c = new R.RainWatch(() => HOME, () => 0); c.quick = 20; c.map_ = () => new Promise(() => {}); c.rainbow = { again: () => [{ t: T0 }] }; const d = await c.map(T0 + 60000); assert.deepEqual([d.src, d.frames.length, d.soon], ['rainbow', 1, true], 'the hub has just started: the pictures it kept');
 });
+
+// 2 January 2027, 8 pm: a wide band in the west and a narrow one over the Kaimais, going south-east at 85 km an hour. Rainbow's picture had the first, all of it light, and next to nothing of the second.
+test('a narrow band that Rainbow leaves out is put in beside a big one that it has; and its rain is as hard as the radar had it', () => {
+  const { N } = R, box = (...l) => { const g = new Uint8Array(N * N); for (const [a, b, c, d, v] of l) for (let r = b; r < d; r++) for (let k = a; k < c; k++) g[r * N + k] = v; return g; }, v = { x: 60, y: 60 }, H = 3600000;
+  const old = { t: T0 - H, g: box([10, 10, 40, 110, 35], [62, 30, 72, 70, 15]) }, ref = { t: T0 - H, g: box([10, 10, 40, 110, 20]) }, z = { t: T0, g: box([40, 40, 70, 140, 20]) };
+  const u = R.under(z, old, v, ref); assert.ok(u); assert.equal(u[80 * N + 97], 15, 'an hour on'); assert.equal(u[80 * N + 50], 20, 'theirs as it was');
+  const s = R.strong(z, old, v, ref); assert.equal(s[80 * N + 55], 35); assert.equal(s[80 * N + 97], 0, 'no rain is added'); assert.equal(R.strong(z, { t: old.t, g: ref.g }, v, ref), null, 'the same strength: as it was'); assert.equal(R.strong(z, { t: old.t, g: box([10, 10, 40, 110, 10]) }, v, ref), null, 'never weaker'); assert.equal(R.strong(z, old, null, ref), null, 'nobody knows where it went');
+});
