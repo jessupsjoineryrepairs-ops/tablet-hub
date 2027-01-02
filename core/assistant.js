@@ -804,7 +804,7 @@ class Assistant {
         const text = String(input.text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
         if (!text) throw new Error('What should I announce?');
         if (!this.hub.announce(text)) throw new Error('No screens are open to announce it on');
-        return { done: 'Announced on the hub\'s screens' };
+        return { done: this.hub.hushed && this.hub.hushed('announce') ? 'It\'s on the hub\'s screens, without a sound. The hub is silent from 10 PM to 8 AM' : 'Announced on the hub\'s screens' };
       }
       case 'read_email': {
         const g = this._google(), q = String(input.from || '').toLowerCase();

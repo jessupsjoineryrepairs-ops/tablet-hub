@@ -57,7 +57,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camworker.js', 'night.js', 'camzoom.js', 'knows.js', 'lookout.js', 'nights.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'photoshape.js', 'selfie.js', 'face/worker.js', 'face/net.bin', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'fxlists.js', 'maker.js', 'globe.js', 'rainmap.js', 'nextrain.js', 'scene.js', 'live.js', 'art.js', 'card.js', 'schemes.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin', 'hands.js', 'minimise.js', 'snap.js', 'hand/worker.js', 'hand/turn.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camworker.js', 'night.js', 'hush.js', 'camzoom.js', 'knows.js', 'lookout.js', 'nights.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'photoshape.js', 'selfie.js', 'face/worker.js', 'face/net.bin', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'fxlists.js', 'maker.js', 'globe.js', 'rainmap.js', 'nextrain.js', 'scene.js', 'live.js', 'art.js', 'card.js', 'schemes.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin', 'hands.js', 'minimise.js', 'snap.js', 'hand/worker.js', 'hand/turn.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -189,14 +189,15 @@ live.on('change', (v) => broadcast('live', v));
 // The screen chimes at once and says so; if it couldn't (a browser stays silent until it has been touched), the hub plays it.
 // How loud each kind of sound is, 0 to 1, on top of the tablet's own volume (the speaker button at the top).
 const loud = (k) => { const v = (store.load().settings.volumes || {})[k]; return v == null ? 1 : v; };
+const hushed = (what) => require('./public/hush').silent(what, new Date()); // no sound from 10 PM to 8 AM for what the hub does by itself
 const BELL = { chimedAt: 0, by: null, at: 0 };
 function ring(id, test) {
-  const dev = registry.get(id), at = Date.now(), vol = store.load().settings.chimeVolume;
+  const dev = registry.get(id), at = Date.now(), vol = store.load().settings.chimeVolume, quiet = !test && hushed('bell');
   const quality = dev && live.canPlay(dev) ? live.bell(id) : 'main';
   Object.assign(BELL, { at, by: null });
   if (!test) { store.load().lastRing = { at, name: dev ? dev.name : 'Doorbell' }; store.save(); }
-  broadcast('doorbell', { id, name: dev ? dev.name : 'Doorbell', at, quality, test: !!test });
-  if (vol === 0) { BELL.by = 'off'; return; }
+  broadcast('doorbell', { id, name: dev ? dev.name : 'Doorbell', at, quality, test: !!test, quiet });
+  if (vol === 0 || quiet) { BELL.by = quiet ? 'quiet' : 'off'; return; }
   setTimeout(async () => {
     if (BELL.chimedAt >= at || BELL.at !== at) return;
     const ok = await hubSound.doorbell(vol).catch(() => false);
@@ -218,14 +219,14 @@ const lookout = new (require('./core/lookout').Lookout)({ store, registry, live,
 adapters.arlo.events.on('recordings', (l) => lookout.recordings(l.filter((r) => Date.now() - r.at < 2 * 86400000)));
 let lookSaid = null; lookout.on('change', () => { if (!lookSaid) { lookSaid = setTimeout(() => { lookSaid = null; broadcast('lookoutChange', {}); }, 400); lookSaid.unref(); } });
 async function truckAlarm(s, test) { // test: 'card' or 'light'
-  const night = test ? test === 'light' : lookout.night(), name = lookout.d.name || 'truck', late = Date.now() - s.at > 20000, said = (s.sure === 'maybe' ? 'The ' + name + ' might ' + (late ? 'have gone' : 'be going') : 'The ' + name + (late ? ' went' : ' is going')) + ' past the ' + s.name + ' camera.';
+  const night = test ? test === 'light' : lookout.night(), name = lookout.d.name || 'truck', late = Date.now() - s.at > 20000, said = (s.sure === 'maybe' ? 'The ' + name + ' might ' + (late ? 'have gone' : 'be going') : 'The ' + name + (late ? ' went' : ' is going')) + ' past the ' + s.name + ' camera.', quiet = !test && hushed('card');
   console.log('[lookout] ' + (test ? 'test: ' : '') + said + (night ? ' (lights)' : ''));
   broadcast('lookout', Object.assign({}, s, { night, test: !!test }));
-  const aloud = () => { if (!wallSay(test ? 'This is a test. ' + said : said, true)) hubSound.doorbell(store.load().settings.chimeVolume).catch(() => {}); };
+  const aloud = () => { if (!quiet && !wallSay(test ? 'This is a test. ' + said : said, true)) hubSound.doorbell(store.load().settings.chimeVolume).catch(() => {}); };
   if (Date.now() - s.at > 1800000) return; // (Google had no answer until now: the card says when it was, and nobody is woken for it)
   if (!night) return aloud();
   const l = lookout.light();
-  try { if (!l) throw new Error('no Nanoleaf found'); await adapters.nanoleaf.flash(l, 3000); } catch (e) { lookout.note('The lights couldn\'t flash (' + e.message + '), so the hub said it aloud'); broadcast('lookout', Object.assign({}, s, { night: false, test: !!test })); aloud(); if (test) throw e; }
+  try { if (!l) throw new Error('no Nanoleaf found'); await adapters.nanoleaf.flash(l, 3000); } catch (e) { lookout.note('The lights couldn\'t flash (' + e.message + '), ' + (quiet ? 'and the hub makes no sound from 10 PM to 8 AM, so only the card came up' : 'so the hub said it aloud')); broadcast('lookout', Object.assign({}, s, { night: false, test: !!test })); aloud(); if (test) throw e; }
 }
 lookout.on('seen', (s) => { truckAlarm(s).catch(() => {}); });
 // What every camera saw, day and night, for seven days (core/nights.js). It shares the lookout's watching.
@@ -288,7 +289,7 @@ const reminders = new (require('./core/reminders').Reminders)(store);
 voice.reminders = assistant.reminders = reminders;
 voice.phone = assistant.phone = phone;
 assistant.hub = {
-  announce: (text) => { broadcast('announce', { text }); return clients.size; },
+  announce: (text) => { broadcast('announce', { text }); return clients.size; }, hushed,
   volume: async (o) => { const level = await tabletVolume(o.level, o.change); if (level == null) throw new Error('I can\'t change my own volume until the newest Home app is on the tablet'); return level; },
 };
 // The tablet's own loudness, 0 to 100: read it, set it, or change it. null when the hub can't.
@@ -409,7 +410,7 @@ voice.on('silence', () => { hush(); broadcast('timerStop', {}); });
 reminders.on('change', (l) => broadcast('reminders', l));
 reminders.on('due', async (r) => {
   console.log('[reminders] ' + (r.alarm ? 'alarm' : 'reminder') + ' ' + r.when);
-  if (!r.alarm) return broadcast('actionDone', { label: 'Reminder', said: (r.late ? 'You missed a reminder: ' : 'Here\'s your reminder: ') + r.text + '.', remind: r.text });
+  if (!r.alarm) return broadcast('actionDone', { label: 'Reminder', said: (r.late ? 'You missed a reminder: ' : 'Here\'s your reminder: ') + r.text + '.', remind: r.text, late: r.late });
   hush(); rings(5 * 60000);
   const c = hubSound.pick(), play = (quiet) => hubSound.ring(c.kind, c.i, loud('timer'), quiet).catch(() => false);
   alarmTimer = setInterval(() => play(!hubSound.works() && clients.size > 0), 33000);
