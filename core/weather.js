@@ -193,6 +193,12 @@ class Weather extends EventEmitter {
     const d = this.data, mm = settings().units === 'e' ? 25.4 : 1; now = now || Date.now(); if (!d || d.backup || !(now - Date.parse(d.at) < 30 * 60000)) return null;
     return this.historyView().points.filter((p) => typeof p.rain === 'number' && now - p.t < 90 * 60000 && p.t <= now).map((p) => ({ t: p.t, total: p.rain * mm }));
   }
+  // How hard it rained at home in the last two hours, [[t, mm an hour]] (core/gauges.js), for the earlier pictures on the rain map. In the first hours of a day it needs the end of the day before too.
+  async rainPast(now) {
+    now = now || Date.now(); const mm = settings().units === 'e' ? 25.4 : 1, d = new Date(now), zero = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); let l = this.historyView().points.filter((p) => p.t >= zero);
+    if (now - zero < 170 * 60000) { const y = new Date(zero - 12 * 3600000); l = (await this.pastDay(y.getFullYear() + String(y.getMonth() + 1).padStart(2, '0') + String(y.getDate()).padStart(2, '0')).catch(() => [])).filter((p) => p.t < zero).concat(l); }
+    return require('./gauges').paces(l.filter((p) => typeof p.rain === 'number').map((p) => ({ t: p.t, total: p.rain * mm })), now);
+  }
   // Has it stopped at home? The gauge tips at a steady pace while it rains: when the next tip is long overdue, it's over. Only when it had a pace (three tips in this spell);
   // drizzle too fine for that says nothing. -> { at: the last tip, since: minutes ago } or null. "It has stopped raining here", and the card still said spitting (29 December 2026).
   rainStopped(now) {

@@ -408,13 +408,15 @@ class RainWatch extends EventEmitter {
     const dry = (pts) => { const l = pts || [], z = l[l.length - 1]; if (!z || now - z.t > 25 * 60000) return 0; let i = l.length - 1; while (i > 0 && l[i].total === l[i - 1].total) i--; return Math.round((z.t - l[i].t) / 60000); };
     // Did that much really fall there? Its own "rate" jumps up at a single tip, so it's held against what it caught between the last two looks.
     const firm = (g) => { const l = g.pts || [], z = l[l.length - 1], a = l.filter((p) => z.t - p.t >= 4 * 60000).pop(); return !!(g.rate > 0 && a && now - z.t < 20 * 60000 && z.t - a.t < 40 * 60000 && (z.total - a.total) * 3600000 / (z.t - a.t) >= g.rate * 0.4); };
-    const rate = this.gauge(); if (rate != null) out.push({ name: 'Home', lat: home.lat, lon: home.lon, rate: rate === true ? 1 : Math.round(rate * 10) / 10, dry: rate ? 0 : dry(this.caughtHere()), home: true });
+    // And how hard it rained before (past), for the earlier pictures. "It stands at 11:35", when 39.6 mm an hour fell, and the map had light rain there: by half past twelve the gauge said next to nothing (3 January 2027).
+    const past = (g) => { const p = require('./gauges').paces(g.pts, now, 32); return p && p.length ? { past: p } : {}; };
+    const rate = this.gauge(), before = this.pastHere ? await Promise.race([Promise.resolve().then(() => this.pastHere(now)).catch(() => null), new Promise((r) => { setTimeout(r, 800).unref(); })]) : null; if (rate != null) out.push(Object.assign({ name: 'Home', lat: home.lat, lon: home.lon, rate: rate === true ? 1 : Math.round(rate * 10) / 10, dry: rate ? 0 : dry(this.caughtHere()), home: true }, before ? { past: before } : {}));
     // The towns are asked again after a quarter of an hour; with nobody at the map after half an hour, only those close by, and only with rain about.
     const was = this.towns && now - this.towns.at < (idle ? 30 : 14) * 60000 ? this.towns.l : null; if (was) return out.concat(was); if (!this.gauges || !this.gauges.spare() || (idle && !((this.last || {}).near >= 0.03))) return out;
     const k = Math.cos(home.lat * Math.PI / 180), near = TOWNS.map(([name, lat, lon]) => ({ name, lat, lon, km: Math.hypot((lon - home.lon) * k, lat - home.lat) * 111 })).filter((t) => t.km > 6 && t.km < 170).sort((a, b) => a.km - b.km), far = idle ? [] : near.filter((t, i) => i >= 8 && FAR.includes(t.name)); near.splice(8); near.push(...far); // (further off, in the rest of the Bay and up to Auckland, only the bigger places)
     // Not waited for long: the map asks again in a few minutes, and by then they are here. A gauge that says nothing any more isn't a dry one: it isn't there.
     const got = []; let late = null, all = false; await Promise.race([Promise.all(near.map(async (t) => { for (const g of await this.gauges.look([t], now)) got.push(g); })).then(() => { all = true; }), new Promise((r) => { late = setTimeout(r, 2500); })]); clearTimeout(late);
-    const l = got.map((g) => ({ name: g.name, lat: g.lat, lon: g.lon, rate: Math.round(g.rate * 10) / 10, dry: g.rate ? 0 : dry(g.pts), firm: firm(g) })); if (all) this.towns = { at: now, l }; return out.concat(l);
+    const l = got.map((g) => Object.assign({ name: g.name, lat: g.lat, lon: g.lon, rate: Math.round(g.rate * 10) / 10, dry: g.rate ? 0 : dry(g.pts), firm: firm(g) }, past(g))); if (all) this.towns = { at: now, l }; return out.concat(l);
   }
   // Fetched before anybody looks, so that the map can play at once.
   async warm() {

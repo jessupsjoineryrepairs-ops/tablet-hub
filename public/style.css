@@ -2487,7 +2487,8 @@ body:has(> #sheet.studio:not(.hidden)) #pages, body:has(> #sheet.studio:not(.hid
 
 .rm-say { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: 999px; background: rgba(6,10,28,.82); color: #fff; font-size: 15px; text-align: center; pointer-events: none; }
 .rm-bow { position: absolute; left: 14px; top: 14px; padding: 8px 14px; border-radius: 14px; border: 1.6px solid var(--rm-a); background: rgba(10,11,20,.88); color: #fff; font-size: 14px; } .rm-bow b, .rm-bow span, .rm-bow small { display: block; } .bow-by a { color: #8b7cff; } .rm-bow small { margin-top: 2px; font-size: 11px; opacity: .8; } .rm-bow a { color: var(--rm-b); }
-@media (max-width: 700px) { .rm-bow { box-sizing: border-box; max-width: calc(100% - 82px); padding: 7px 10px; font-size: 12.5px; } } /* beside the map's buttons, not over them */
+.rm-bow { box-sizing: border-box; min-width: 300px; font-variant-numeric: tabular-nums; } /* (as wide with "4 min old" as with "13 min old") */
+@media (max-width: 700px) { .rm-bow { min-width: 0; width: calc(100% - 82px); padding: 7px 10px; font-size: 12.5px; } } /* beside the map's buttons, not over them */
 .rm-z { position: absolute; right: 14px; top: 14px; display: flex; flex-direction: column; gap: 8px; }
 .rm-z button { width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(6,10,28,.75); color: #fff; font-size: 24px; line-height: 1; padding: 0; display: grid; place-items: center; }
 .rm-z [data-go] { font-size: 15px; font-weight: 700; }
@@ -2501,10 +2502,24 @@ body:has(> #sheet.studio:not(.hidden)) #pages, body:has(> #sheet.studio:not(.hid
 .rm-play svg { width: 30px; height: 30px; fill: #fff; }
 .rm-bar input { flex: 1 1 0; min-width: 0; margin: 0; }
 .rm-bar b { flex: none; width: 148px; font-size: 18px; line-height: 1.2; text-align: right; font-variant-numeric: tabular-nums; }
-.rm-bar small { display: block; font-size: 12px; font-weight: 500; opacity: .75; }
-@media (max-width: 700px) { .rm-bar { display: grid; grid-template-columns: 54px 1fr; gap: 0 14px; border-radius: 35px; } .rm-play { grid-row: 1 / 3; } .rm-bar b { grid-area: 1 / 2; width: auto; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; white-space: nowrap; text-align: left; font-size: 17px; } .rm-bar input { grid-area: 2 / 2; width: 100%; } } /* a phone: the time above, so the bar has the whole width */
+.rm-bar small { display: block; font-size: 12px; white-space: nowrap; font-weight: 500; opacity: .75; }
+@media (max-width: 700px) { .rm-bar { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 0 14px; border-radius: 35px; } .rm-play { grid-row: 1 / 3; } .rm-bar b { grid-area: 1 / 2; width: auto; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; white-space: nowrap; text-align: left; font-size: 17px; } .rm-bar small { font-size: 11px; } .rm-bar input { grid-area: 2 / 2; width: 100%; } } /* a phone: the time above, so the bar has the whole width */
 .sheet.wx-full #sheetBody > .wx-map { flex: 1 1 0; min-height: 0; height: auto; }
-@media (max-width: 700px), (max-height: 520px) { .sheet.wx-full #sheetBody > .wx-map { flex: none; height: max(300px, calc(100vh - 210px)); } }
+/* On a phone too the whole map is on the screen at once, with its time bar: what the heading and the buttons leave of it. "The gauge is a little bit low on my phone" (3 January 2027): the map ran off the bottom. */
+@media (max-width: 849px), (max-height: 520px), (orientation: portrait) {
+  .sheet.wx-full:has(.wx-map) .sheet-card { display: flex; flex-direction: column; overflow: hidden; padding-bottom: max(14px, calc(8px + var(--sab, 0px))); }
+  .sheet.wx-full:has(.wx-map) #sheetBody { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .sheet.wx-full:has(.wx-map) #sheetBody > * { flex: none; }
+  .sheet.wx-full #sheetBody > .wx-map { flex: 1 1 0; min-height: 0; height: auto; }
+}
+/* A phone on its side: no heading, both rows of buttons in one, and the map's own buttons two by two. */
+@media (max-height: 520px) {
+  .sheet.wx-full:has(.wx-map) .sheet-card { padding-top: calc(8px + var(--sat, 0px)); padding-left: calc(14px + var(--sal, 0px)); padding-right: calc(14px + var(--sar, 0px)); }
+  .sheet.wx-full:has(.wx-map) #sheetBody > h2, .sheet.wx-full:has(.wx-map) #sheetBody > .sub { display: none; }
+  .sheet.wx-full:has(.wx-map) #sheetBody > .wx-tabs { margin: 0 0 0 58px; padding: 4px 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } .sheet.wx-full:has(.wx-map) .wx-tabs button { flex: none; } .sheet.wx-full #sheetBody > .wx-maps { margin: 4px 0 8px; } .wx-maps button { padding: 6px 22px; font-size: 14px; }
+  .rm-z { display: grid; grid-template-columns: 42px 42px; gap: 6px; } .rm-z button { width: 42px; height: 42px; }
+  .rm-bar { padding: 4px 16px 4px 5px; bottom: 8px; } .rm-play { width: 44px; height: 44px; } .rm-bar input { height: 34px; } .rm-key { bottom: 68px; } .rm-osm { bottom: 70px; }
+}
 
 /* The sun and the Moon over New Zealand (globe.js) */
 .globe { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 90; background: #03040c; color: #fff; overflow: hidden; }

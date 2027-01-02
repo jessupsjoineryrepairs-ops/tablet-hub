@@ -28,6 +28,17 @@ function together(list, own, now) {
   return out;
 }
 
+// How hard it rained at a gauge, every five minutes of the last two hours and a quarter: for the earlier pictures on the rain map. pts: [{ t, total }], oldest first, the total of that day so far: it starts again at midnight.
+// By what fell in the ten minutes before (it pours), or else in the half hour before, as Weather.rainNow() does. -> [[t, mm an hour]], only where it rained; null when nothing is known of that time.
+function paces(pts, now, apart) {
+  const l = (pts || []).filter((p) => p.t <= now && now - p.t < 200 * 60000); if (l.length < 2) return null; let add = 0; const sum = l.map((p, i) => { if (i && p.total < l[i - 1].total - 0.001) add += l[i - 1].total; return { t: p.t, v: p.total + add }; }), out = [], MIN = 60000, gap = (apart || 12) * MIN;
+  const at = (t) => { const i = sum.findIndex((p) => p.t >= t); if (i < 0) return null; if (!i) return sum[0].t - t < MIN ? sum[0].v : null; const a = sum[i - 1], b = sum[i]; return b.t - a.t > gap ? null : a.v + (b.v - a.v) * (t - a.t) / (b.t - a.t); };
+  for (let t = Math.ceil((now - 135 * MIN) / (5 * MIN)) * 5 * MIN; t <= now; t += 5 * MIN) {
+    const z = at(t), a = at(t - 10 * MIN), b = at(t - 30 * MIN); if (z == null || a == null) continue; const quick = (z - a) * 6, slow = b == null ? quick : (z - b) * 2, r = quick >= 4 ? Math.max(quick, slow) : slow; if (r >= 0.5) out.push([t, Math.round(r * 10) / 10]);
+  }
+  return out;
+}
+
 class Gauges {
   constructor(key) { this.key = key; this.read = new Map(); this.fell = new Map(); // fell: what each gauge had in all that day, look by look
     this.off = 0; } // key(): the Weather Underground key, or ''
@@ -89,4 +100,4 @@ class Gauges {
   // For each of these towns -> [{ name, rate, ... }], those that say something.
   async look(towns, now) { const out = []; for (const t of towns) { let rate = null; try { rate = await this.rain(t, now); } catch (e) { /* no answer: it doesn't count */ } if (rate != null) out.push(Object.assign({}, t, { rate, pts: this.points(t.name) })); } return out; }
 }
-module.exports = { Gauges, together };
+module.exports = { Gauges, together, paces };
