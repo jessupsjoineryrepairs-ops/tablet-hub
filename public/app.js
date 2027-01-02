@@ -816,12 +816,12 @@
     // The effects stay where they were scrolled to.
     var fxBox = $('sheetBody').querySelector('.fx-all'), fxAt = fxBox && fxFor === d.id ? fxBox.scrollTop : 0; fxFor = d.id;
     if (first) $('sheetBody').hubKey = null;
-    var fxcWas = $('sheetBody').querySelector('[data-fxc]'), fxcX = fxcWas && fxcWas.querySelector('.fxc-row'), fxcAt = fxcX ? fxcX.scrollLeft : 0;
+    var fxcWas = $('sheetBody').querySelector('[data-fxc]'), fxcX = fxcWas && fxcWas.querySelector('.fxc-row'), fxcAt = fxcX ? fxcX.scrollTop : 0;
     if (!put($('sheetBody'), h)) return fxcAll(d.id);
-    var fxcEl = $('sheetBody').querySelector('[data-fxc]'); if (fxcEl && window.innerWidth > 900) fxcEl.classList.add('open');
-    if (fxcEl && fxcWas && fxcWas.fxc && fxcWas.fxc.id === d.id) { fxcEl.parentNode.replaceChild(fxcWas, fxcEl); if (fxcX) fxcX.scrollLeft = fxcAt; } // (not drawn again: it stays where it was swiped to)
+    var fxcEl = $('sheetBody').querySelector('[data-fxc]');
+    if (fxcEl && fxcWas && fxcWas.fxc && fxcWas.fxc.id === d.id) { fxcEl.parentNode.replaceChild(fxcWas, fxcEl); } // (not drawn again: it stays where it was scrolled to)
     fxcAll(d.id);
-    fitSheet();
+    fitSheet(); if (fxcAt && fxcX.isConnected) fxcX.scrollTop = fxcAt;
     fxFit($('sheetBody'));
     if (!cw.id) fxMove($('sheetBody'), d.id, function () { return state.sheetMode === 'device' && state.openId === d.id && !$('sheet').classList.contains('hidden'); });
     if (fxAt && (fxBox = $('sheetBody').querySelector('.fx-all'))) fxBox.scrollTop = fxAt;
@@ -902,8 +902,8 @@
   }
   // ---- The colours and the speed of the effect that plays, on the light's own page ----
   // "When I pick an effect and I can choose the colour in the Effect Lab, can that be on when I just click on the light logo as well, so I don't have to go into the Effect Lab to do that?"
-  // (2 January 2027). A tap on an effect plays it, and its colours are under the list; whatever is picked there plays at once, like in the Lab. On a phone it folds away to one line as
-  // soon as the effects are scrolled, so that there's room for them.
+  // (2 January 2027). A tap on an effect plays it, and its colours are under the list; whatever is picked there plays at once, like in the Lab. The colours
+  // go down, a few rows at a time ("instead of scrolling across, can I scroll down?", that evening), and it folds away to one line as soon as the effects are scrolled, so that there's room for them.
   var fxHold = {}, fxcLate = {}; // what was just picked, until the light says so itself: { base, set, at }
   function fxIn(d, id) { return (((fxLab[d.id] || {}).list) || []).filter(function (x) { return x.id === id; })[0] || null; }
   function fxOf(d, id) { var x = id && fxIn(d, id), o = fxHold[d.id]; return x ? x.pick || id : o && !x && /^my:p/.test(id || '') ? o.base.id : id; } // the one it was made from: that is the tile to tick
@@ -924,7 +924,7 @@
         (can ? '<div class="lx-chips fxc-chips">' + ['All'].concat(HubSchemes.GROUPS.map(function (g) { return g[0]; }), own ? ['Made for it'] : []).map(function (g) { return '<button data-fxc-show="' + g + '" class="' + (g === show ? 'sel' : '') + '">' + g + '</button>'; }).join('') + '</div><div class="fxc-row">' +
           (show === 'All' ? one('', ['As it was made', HubLab.made(b)]) : '') + sets.map(function (s, i) { return [i, s]; }).filter(function (z) { return show === 'All' || (show === 'Made for it' ? z[1][2] === 'own' : z[1][2] !== 'own' && test.test(z[1][2])); }).map(function (z) { return one(z[0], z[1]); }).join('') + '</div>'
           : '<p>This one was made in the Nanoleaf app, so its colours can only be changed there.</p>') + '<div class="fxc-speed"></div></div>';
-      el.innerHTML = h; el.fxc = { key: key, id: d.id, sets: sets, seen: null }; if (can) HubSchemes.paint(el);
+      el.innerHTML = h; el.fxc = { key: key, id: d.id, sets: sets, seen: null }; if (can) HubSchemes.paint(el, el.querySelector('.fxc-row'));
     }
     el.fxc.now = w; var sel = null, mark = [set, can].join('|');
     el.querySelector('.fxc-top b').textContent = b.name; el.querySelector('.fxc-top span').textContent = w.set ? w.set[0] : '';
@@ -940,14 +940,21 @@
     if (cw.id === id) fxcPut($('cPop').querySelector('[data-fxc]'), d);
     if (state.sheetMode === 'device' && state.openId === id) fxcPut($('sheetBody').querySelector('[data-fxc]'), d);
   }
-  function fxcOpen(el, on) { if (!el) return; el.classList.toggle('open', on); el.fxcAt = Date.now(); el.fxcFrom = null; if (on) fxcSight(el); }
-  function fxcSight(el) { var t = el.querySelector('.sch.sel'); if (t) t.parentNode.scrollLeft = Math.max(0, t.offsetLeft - 60); } // the chosen one in sight
+  function fxcOpen(el, on) { if (!el) return; el.classList.toggle('open', on); el.fxcAt = Date.now(); el.fxcFrom = null; if (on) { fxcSight(el); fxcKeep(el); } }
+  function fxcSight(el) { // the chosen one in sight
+    var t = el.querySelector('.sch.sel'), row = el.querySelector('.fxc-row'); if (!row || !row.clientHeight) return;
+    if (t) row.scrollTop = Math.max(0, t.offsetTop - (row.clientHeight - t.offsetHeight) / 2); row.classList.toggle('few', row.scrollHeight <= row.clientHeight + 1); // few: nothing to scroll, and then the page under it must not take the finger either
+  }
+  function fxcKeep(el) { // the picture of the effect that plays stays in sight above it, to see each colour on
+    var t = (el.closest('#cPop') || $('sheetBody')).querySelector('.fx-grid [data-act="effect"].sel'), box = t && t.parentElement, a, b, c;
+    while (box && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement; if (!box) return;
+    a = t.getBoundingClientRect(); b = box.getBoundingClientRect(); c = box.querySelector('.cp-fx > .fx-chips'); c = b.top + (c ? c.offsetHeight : 0);
+    if (a.bottom + 8 > Math.min(b.bottom, el.getBoundingClientRect().top)) box.scrollTop += a.bottom + 8 - Math.min(b.bottom, el.getBoundingClientRect().top); else if (a.top < c) box.scrollTop -= c + 6 - a.top;
+  }
   // An effect was tapped: its colours open, and the tile that was tapped stays in sight above them.
   function fxcTapped(id, v, root) {
-    var d = state.devices[id], x = d && fxIn(d, v), el = root.querySelector('[data-fxc]'), t, box; fxHold[id] = x ? { base: x, set: null, at: Date.now() } : null; if (!el) return;
+    var d = state.devices[id], x = d && fxIn(d, v), el = root.querySelector('[data-fxc]'); fxHold[id] = x ? { base: x, set: null, at: Date.now() } : null; if (!el) return;
     fxcPut(el, d); fxcOpen(el, true);
-    t = [].filter.call(root.querySelectorAll('[data-act="effect"]'), function (b) { return b.getAttribute('data-val') === v; })[0]; box = t && t.parentElement; while (box && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement;
-    if (t && box) box.scrollTop += Math.max(0, t.getBoundingClientRect().bottom + 8 - Math.min(box.getBoundingClientRect().bottom, el.getBoundingClientRect().top));
   }
   function fxcSend(id, o) {
     clearTimeout(fxcLate[id]); fxcLate[id] = setTimeout(function () { // (a few taps in a hurry: only the last)
@@ -968,8 +975,8 @@
     if (el.closest('#cPop')) lqSoon(); e.target.style.setProperty('--p', v + '%'); e.target.nextElementSibling.textContent = tempoWord(v); if (d && d.adapter !== 'tuya') slideSend(id, 'tempo', v);
   });
   document.addEventListener('change', function (e) { var el = e.target.hasAttribute('data-fxc-tempo') && e.target.closest('[data-fxc]'); if (el && el.fxc) slideSend(el.fxc.id, 'tempo', Number(e.target.value)); });
-  document.addEventListener('scroll', function (e) { // on a phone: the effects need the room
-    var t = e.target, el = window.innerWidth <= 900 && t.classList && (t.classList.contains('cp-main') ? t.parentNode : t).querySelector(t.classList.contains('cp-main') ? '.fxc.open' : '#sheetBody .fxc.open'); if (!el || Date.now() - el.fxcAt < 500) return;
+  document.addEventListener('scroll', function (e) { // the effects need the room
+    var t = e.target, pop = t.closest && t.closest('#cPop'), el = pop ? (t.classList.contains('cp-main') || t.classList.contains('fx-all')) && pop.querySelector('.fxc.open') : state.sheetMode === 'device' && t.contains && t !== document && (t.classList.contains('fx-all') || t.contains($('sheetBody'))) && $('sheetBody').querySelector('.fxc.open'); if (!el || Date.now() - el.fxcAt < 500) return;
     if (el.fxcFrom == null) el.fxcFrom = t.scrollTop; else if (Math.abs(t.scrollTop - el.fxcFrom) > 40) fxcOpen(el, false);
   }, true);
   function fxAgain(id) { if (cw.id === id) colourFx(); if (state.sheetMode === 'device' && state.openId === id) renderSheet(); fxcAll(id); }
@@ -977,7 +984,7 @@
     var b = e.target.closest('[data-fxtab]'); if (!b) return; var id = b.closest('#cPop') ? cw.id : state.openId, x = b.parentNode.scrollLeft; if (!id) return;
     var main = b.closest('.cp-main'), fx = main && main.querySelector('.cp-fx'), top = fx ? fx.offsetTop : 0, past = main && main.scrollTop > top; // on a phone, with the wheel scrolled away: the row of groups stays where it is, however few there are in the new one
     if (fx) fx.style.minHeight = past ? main.clientHeight + 'px' : '';
-    fxTab[id] = b.getAttribute('data-fxtab'); fxFor = ''; fxAgain(id); // (fxFor: begin at the top)
+    fxTab[id] = b.getAttribute('data-fxtab'); fxFor = ''; cw.top = true; fxAgain(id); cw.top = false; // (fxFor, cw.top: begin at the top)
     if (past) main.scrollTop = top;
     [].forEach.call(document.querySelectorAll('.fx-chips'), function (c) { c.scrollLeft = x; });
   });
@@ -2427,10 +2434,10 @@
       (can ? quick() + (has(d, 'onoff') ? lqOnOff(id, [d]) : '') + '<div class="cp-bright"><small>Brightness</small>' + lqDim(id, [d]) + '</div>' + (big ? lqTempo(d) : '') : '') + '</div>' + (can ? big ? '<div class="cp-r"><div class="cp-fx"></div>' + fxcHtml() + '</div>' : '<div class="cp-fx"></div>' : '') + '</div>' + (can && !big ? fxcHtml() : '');
     if (can && window.innerWidth > 900) { p.style.left = p.style.top = ''; } // it fills the screen (style.css)
     else { var room = r.left - 24, left = room > p.offsetWidth ? r.left - p.offsetWidth - 16 : (window.innerWidth - p.offsetWidth) / 2; if (can) colourFx(); p.style.left = Math.round(left) + 'px'; p.style.top = Math.round((window.innerHeight - p.offsetHeight) / 2) + 'px'; }
-    if (can) { colourFx(); fxcAll(id); if (big) fxcOpen(p.querySelector('[data-fxc]'), true); var on = p.querySelector('.fx-grid .sel'); p.querySelector('.cp-main').scrollTop = 0; if (on) p.querySelector('.fx-all').scrollTop = Math.max(0, on.offsetTop - 120); } // (on a phone it's .cp-main that scrolls, and it opens with the wheel in sight: style.css)
+    if (can) { colourFx(); fxcAll(id); var on = p.querySelector('.fx-grid .sel'); p.querySelector('.cp-main').scrollTop = 0; if (on) p.querySelector('.fx-all').scrollTop = Math.max(0, on.offsetTop - 120); } // (on a phone it's .cp-main that scrolls, and it opens with the wheel in sight: style.css)
     lqSoon();
   }
-  function colourFx() { var d = state.devices[cw.id], box = $('cPop').querySelector('.cp-fx'); if (!d || !box) return; box.innerHTML = effectsHtml(d, d.state || {}); fxFit(box); fxMove(box, d.id, function () { return cw.id === d.id; }); }
+  function colourFx() { var d = state.devices[cw.id], box = $('cPop').querySelector('.cp-fx'); if (!d || !box) return; var a = box.querySelector('.fx-all'), at = a && !cw.top ? a.scrollTop : 0; cw.top = false; box.innerHTML = effectsHtml(d, d.state || {}); fxFit(box); if (at) box.querySelector('.fx-all').scrollTop = at; fxMove(box, d.id, function () { return cw.id === d.id; }); }
   function colourTick() { // the tick follows what the light says
     var d = cw.id && state.devices[cw.id]; if (!d) return;
     var plays = fxOf(d, (fxHold[d.id] && Date.now() - fxHold[d.id].at < 6000 ? fxHold[d.id].base.id : (d.state || {}).effect)); fxcAll(d.id);

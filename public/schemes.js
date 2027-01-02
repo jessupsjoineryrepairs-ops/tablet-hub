@@ -45,7 +45,9 @@
   function tile(attrs, s, cls, img) { return '<button ' + attrs + ' class="sch' + (cls ? ' ' + cls : '') + '"><span>' + (img ? '<img alt="" data-cs="' + esc(s[1].join()) + '">' : '<canvas data-cs="' + esc(s[1].join()) + '"></canvas>') + '</span><b>' + esc(s[0]) + '</b></button>'; }
   // img: a small picture that is made once and kept, for a row that is put on the page again and again (app.js, fxcPut).
   var PICS = {}; function picture(k) { if (!PICS[k]) { var c = document.createElement('canvas'); draw(c, k.split(',')); PICS[k] = c.toDataURL('image/jpeg', 0.85); } return PICS[k]; }
-  function paint(box) {
+  // row: a box that scrolls; then only those in sight, or nearly, get their picture.
+  function paint(box, row) {
+    if (row && window.IntersectionObserver) { var eye = new IntersectionObserver(function (e) { e.forEach(function (x) { var c = x.target; if (!x.isIntersecting) return; eye.unobserve(c); c.src = picture(c.getAttribute('data-cs')); c.removeAttribute('data-cs'); }); }, { root: row, rootMargin: '160px 0px' }); return [].forEach.call(row.querySelectorAll('img[data-cs]'), function (c) { eye.observe(c); }); }
     var l = [].slice.call(box.querySelectorAll('[data-cs]')), next = function () { var t = performance.now(), c; while (l.length && performance.now() - t < 7) { c = l.shift(); if (!c.isConnected || !c.hasAttribute('data-cs')) continue; if (c.tagName === 'IMG') c.src = picture(c.getAttribute('data-cs')); else draw(c, c.getAttribute('data-cs').split(',')); c.removeAttribute('data-cs'); } if (l.length) requestAnimationFrame(next); }; next();
   }
   function find(colors) { var k = colors.join(); return LIST.filter(function (s) { return s[1].join() === k; })[0] || null; }
