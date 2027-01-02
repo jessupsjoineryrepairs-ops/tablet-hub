@@ -121,7 +121,7 @@
     menu = root.closest('.menu');
     if (!same) rows = els.map(function (row) { return { id: row.getAttribute('data-live'), row: row, box: row.querySelector('.lq-play'), dim: row.querySelector('input[type=range]'), pic: row.querySelector('.lq-pic') }; });
     soon(); if (!open() || slow) return;
-    slow = setInterval(function () { if (!open()) return stop(); rows.forEach(look); }, 400); pics = setInterval(small, 83); setTimeout(hush, 300); if (window.HubSmooth) HubSmooth.watch(rows.length);
+    slow = setInterval(function () { if (!open()) return stop(); rows.forEach(look); }, 400); pics = setInterval(small, 83); setTimeout(hush, 300);
   }
   // The next colour of a light that the hub gives them one at a time: glide there.
   function tint(t) {

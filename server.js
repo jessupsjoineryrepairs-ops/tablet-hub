@@ -57,7 +57,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camworker.js', 'night.js', 'camzoom.js', 'knows.js', 'lookout.js', 'nights.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'photoshape.js', 'selfie.js', 'face/worker.js', 'face/net.bin', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'fxlists.js', 'maker.js', 'globe.js', 'rainmap.js', 'nextrain.js', 'scene.js', 'live.js', 'smooth.js', 'art.js', 'card.js', 'schemes.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin', 'hands.js', 'minimise.js', 'hand/worker.js', 'hand/turn.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camworker.js', 'night.js', 'camzoom.js', 'knows.js', 'lookout.js', 'nights.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'photoshape.js', 'selfie.js', 'face/worker.js', 'face/net.bin', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'fxlists.js', 'maker.js', 'globe.js', 'rainmap.js', 'nextrain.js', 'scene.js', 'live.js', 'art.js', 'card.js', 'schemes.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin', 'hands.js', 'minimise.js', 'hand/worker.js', 'hand/turn.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -128,6 +128,7 @@ safely('tablet camera widget', () => {
 });
 // Twinkly lights other than the Christmas tree are no longer part of the hub at all: remove any added before.
 safely('twinkly cleanup', () => { for (const d of registry.list()) if (d.adapter === 'twinkly' && d.id !== 'twinkly-tree') registry._drop(d.id); });
+safely('old measurements', () => { const s = store.load().settings; if (s.smooth) { delete s.smooth; store.save(); } }); // (how smoothly the lights list ran: taken out again on 2 January 2027)
 // Scenes and schedules must not mention any other Twinkly either (they would be refused, but they shouldn't be there).
 safely('automation cleanup', () => { forgetDevices(store.load(), (id) => /^twinkly-/.test(String(id)) && id !== 'twinkly-tree'); store.save(); });
 // Once: the Christmas tree is off the hub, asked for by its owner. The hub leaves it alone from here on (no scans, no signing in).
@@ -807,9 +808,6 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/timers/silence' && req.method === 'POST') { hush(); broadcast('timerStop', {}); return send(res, 200, { ok: true }); }
     if (p === '/api/reminders/remove' && req.method === 'POST') { const b = await readBody(req); return send(res, 200, { ok: true, removed: reminders.remove({ id: String(b.id || 'none') }).length }); }
     if (p === '/api/build' && req.method === 'GET') return send(res, 200, { build: BUILD });
-    // How smoothly the lights list ran on each screen (public/smooth.js, core/smooth.js).
-    if (p === '/api/smooth' && req.method === 'GET') return send(res, 200, { ok: true, version: updateStatus().commit, build: BUILD, screens: require('./core/smooth').view() });
-    if (p === '/api/smooth' && req.method === 'POST') { require('./core/smooth').note(await readBody(req)); return send(res, 200, { ok: true }); }
     if (p === '/api/update/status' && req.method === 'GET') return send(res, 200, updateStatus());
     if (p === '/api/state' && req.method === 'GET') return send(res, 200, snapshotState());
     if (p === '/api/lite' && req.method === 'GET') {
@@ -1536,12 +1534,12 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-// Updates from GitHub: on request, and by itself shortly after something new is merged (Settings → More can turn that off).
-// What the hub can tell you about updating (Settings → More): the version it runs, when it last looked and what went wrong.
+// Updates from GitHub: on request, and by itself shortly after something new is merged (the setting autoUpdate; Settings → More offers to turn it back on when it's off).
+// What the hub can tell you about updating (Settings → More says so when something is wrong): the version it runs, when it last looked and what went wrong.
 const UPD = { checkedAt: null, checkOk: null, pulledAt: null, error: null, behindSince: null, startedAt: Date.now() };
 function updateStatus() {
   const l = localCommit();
-  return { commit: l.sha ? l.sha.slice(0, 7) : null, branch: l.branch, startedAt: UPD.startedAt, checkedAt: UPD.checkedAt, checkOk: UPD.checkOk, updatedAt: UPD.pulledAt, error: UPD.error, rejected: UPD.rejected || null, everyMin: pace.wait() / 60000, auto: store.load().settings.autoUpdate !== false };
+  return { commit: l.sha ? l.sha.slice(0, 7) : null, branch: l.branch, startedAt: UPD.startedAt, checkedAt: UPD.checkedAt, checkOk: UPD.checkOk, updatedAt: UPD.pulledAt, error: UPD.error, rejected: UPD.rejected || null, failures: updFailures, everyMin: pace.wait() / 60000, auto: store.load().settings.autoUpdate !== false };
 }
 // ---- Safe updates -------------------------------------------------------------------------------------------------
 // 1. Download the new version (git fetch) without touching the running copy.

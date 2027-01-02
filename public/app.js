@@ -2036,7 +2036,7 @@
     if (!onTablet()) return '';
     var ip = state.scan && state.scan.localIp;
     return '<div class="help"><b>Quicker: paste the codes from your computer.</b> On your Mac (same Wi-Fi), open ' +
-      (ip ? '<b>http://' + esc(ip) + ':' + esc(location.port || 80) + '</b>' : 'this tablet\'s address (Settings ⚙ → More → Use it from your phone)') +
+      (ip ? '<b>http://' + esc(ip) + ':' + esc(location.port || 80) + '</b>' : 'this tablet\'s address (Settings ⚙ → More → Your phone → Set up a phone)') +
       ' in Chrome or Safari, go to Settings ⚙ → Google, paste the Client ID and secret and tap Save codes. Then come back to this tablet and tap Sign in with Google.</div>';
   }
   function setWall(on) { try { localStorage.setItem('hubWall', on ? '1' : '0'); } catch (e) {} }
@@ -5678,7 +5678,9 @@
       h += '<div class="sub" style="margin-top:12px">' + (on ? '✓ This phone sends its messages and calls to the hub.' : 'Not on yet. Tap the button, find <b>Home</b> in the list and allow it.') + '</div>' +
         '<div class="row"><button class="btn' + (on ? '' : ' primary') + '" data-phone-access>' + (on ? 'Notification access settings' : 'Turn on for this phone') + '</button></div>';
     } else {
-      h += how('phoneset', 'Set up a phone', 'Install the latest Home app on the phone, open the hub in it, then Settings ⚙ → More → Your phone → <b>Turn on for this phone</b>.');
+      var ip = state.scan && state.scan.localIp, at = ip ? 'http://' + esc(ip) + ':' + esc(location.port || 80) : '';
+      h += how('phoneset', 'Set up a phone', 'Install the latest Home app on the phone, open the hub in it, then Settings ⚙ → More → Your phone → <b>Turn on for this phone</b>.' +
+        (at ? '<div class="sub" style="margin-top:10px">If it asks for the hub\'s address: <b>' + at + '</b><br>For a bedroom tablet: <b>' + at + '/bedroom</b></div>' : ''));
     }
     var sc = (state.automation && state.automation.scenes) || [], picked = P.widget || sc.slice(0, 4).map(function (x) { return x.id; });
     h += how('phonewidget', 'Scenes widget for your phone', '<div class="sub">Long-press your phone\'s home screen → Widgets → <b>Home scenes</b>. Tick up to four scenes for it' + (P.widget ? '' : ' (until you choose, it shows the first four)') + '.</div>' +
@@ -6588,20 +6590,14 @@
         (D.error ? ' <span class="warn">' + esc(D.error) + '</span>' : '') + '</div></div>' + (M.ready || D.running ? '' : '<button class="btn primary" data-voice-model>Download</button>') + '</div>';
       if (AI.claudeKey) h += '<div class="set-row"><div><b>Claude key (paid)</b><div class="muted small">Only used if there is no Gemini key. Remove it to stay completely free.</div></div><button class="btn danger" data-ai-remove>Remove</button></div>';
     } else {
-      var sc = state.scan || {};
       var conn = connectionsHtml(), broken = connections().some(function (c) { return c.bad; });
-      h += (broken ? conn : '') + phoneHtml() + (MEDIA_SET.speakers ? MEDIA_SET.speakers() : '');
-      h += '<h3 class="adv">Hub health</h3>' +
+      // Updates look after themselves, so nothing is said about them here ("This hub, I don't really need that", 2 January 2027), only what is wrong, right under Update now.
+      h += '<div id="updLine">' + updBad + '</div>' + (broken ? conn : '') +
+        '<h3 class="adv">Hub health</h3>' +
         '<label class="check-inline' + (s.nightRestart ? '' : ' adv') + '"><input id="nightRestart" type="checkbox"' + (s.nightRestart ? ' checked' : '') + '> Fresh start every night at 3:30 am (keeps a low-memory tablet quick)</label>' +
-        homeAppHtml() +
-        '<h3>This hub</h3><label class="check-inline' + (s.autoUpdate !== false ? ' adv' : '') + '"><input id="autoUpdate" type="checkbox"' + (s.autoUpdate !== false ? ' checked' : '') + '> Update by itself</label>' +
-        '<p id="updLine" class="muted small">Wall Tablet Hub ' + esc(state.version) + '</p>' +
-        '<div class="set-row"><div><b>This screen is showing the hub at</b><div class="muted">' + esc(isWall() || /^(localhost|127\.)/.test(location.hostname) ? 'this tablet' : location.host) + '</div></div></div>' + // two hubs on one Wi-Fi (an old tablet left running) look the same otherwise
-        (sc.localIp ? '<div class="set-row"><div><b>On your phone at home</b><div class="muted">http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '</div></div></div>' +
-          '<div class="set-row"><div><b>Bedroom tablet</b><div class="muted">http://' + esc(sc.localIp) + ':' + esc(location.port || 80) + '/bedroom</div></div></div>' : '');
-      h += '<h3>How smoothly the lights play</h3><div id="smoothBox" class="muted small">' + (window.HubSmooth ? HubSmooth.html() : '') + '</div>';
+        phoneHtml() + (MEDIA_SET.speakers ? MEDIA_SET.speakers() : '') + homeAppHtml();
       if (!broken) h += conn; // all well: last, and closed
-      setTimeout(updLine, 0); if (window.HubSmooth) setTimeout(HubSmooth.fill, 0);
+      setTimeout(updLine, 0);
     }
     var keep = [], el = $('setBody');
     for (var n = el; n && n !== document.body; n = n.parentElement) keep.push([n, n.scrollTop]);
@@ -6705,6 +6701,7 @@
       dimTryUntil = Date.now() + 10000; tick(); setTimeout(tick, 10100);
       return;
     }
+    if (b.hasAttribute('data-upd-auto')) { b.disabled = true; return api('POST', '/api/settings', { autoUpdate: true }).then(function () { state.settings.autoUpdate = true; toast('The hub updates by itself again'); updLine(); }, function (er) { b.disabled = false; fail(er); }); }
     if (b.hasAttribute('data-inet-unlock')) return askPin('Kids\' internet needs the PIN.').then(function () { renderSettings(); }, function () {});
     if (b.hasAttribute('data-inet-set')) {
       var on = b.getAttribute('data-on') === '1';
@@ -6965,15 +6962,13 @@
       });
     }, 5000);
   })();
-  // "Version abc1234 · updated 5 min ago · last check 8 s ago" (or what went wrong).
+  // What is wrong with updating, if anything: shown at the top of Settings → More. Nothing wrong is no line at all.
+  var updBad = '';
   function updLine() {
-    var el = $('updLine'); if (!el) return;
+    if (!$('updLine')) return;
     api('GET', '/api/update/status').then(function (u) {
-      var ago = function (t) { if (!t) return 'not yet'; var s = Math.round((Date.now() - t) / 1000); return s < 90 ? s + ' s ago' : s < 5400 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; };
-      var e = $('updLine'); if (!e) return;
-      e.innerHTML = 'Wall Tablet Hub ' + esc(state.version) + (u.commit ? ' · version <b>' + esc(u.commit) + '</b>' : '') + ' · running for ' + ago(u.startedAt).replace(' ago', '') +
-        (u.updatedAt ? ' · updated ' + ago(u.updatedAt) : '') + ' · last check ' + ago(u.checkedAt) + (u.auto && u.everyMin ? ' · looking every ' + (u.everyMin < 1 ? Math.round(u.everyMin * 60) + ' s' : u.everyMin + ' min') : '') +
-        (u.checkOk === false ? '<br><b style="color:#d33">Can\'t get updates: ' + esc(u.error || 'unknown') + '</b>' : '') + (u.auto ? '' : '<br><b>Automatic updates are off.</b>');
+      updBad = !u.auto ? '<div class="error">The hub isn\'t updating by itself.<div class="row"><button class="btn primary" data-upd-auto>Turn updates on</button></div></div>' : u.checkOk === false && u.failures > 4 ? '<div class="error">The hub hasn\'t been able to get updates for a while: ' + esc(u.error || 'unknown') + '</div>' : ''; // (a moment without internet is no news)
+      if ($('updLine')) $('updLine').innerHTML = updBad;
     }, function () {});
   }
   var AUTO = [['[data-kind-on]', 'data-save-kinds'], ['[data-brand]', 'data-save-brands'], ['#vEnabled,#vWall,#vSpeak,#vWake,#vAny,#aiLive,#vVoice', 'data-save-voice'],
@@ -6990,7 +6985,6 @@
     }
     if (t.id === 'nightRestart') api('POST', '/api/settings', { nightRestart: t.checked }).then(function () { state.settings.nightRestart = t.checked; toast('Saved'); }, fail);
     if (t.id === 'lookDaily') api('POST', '/api/settings', { lookDaily: t.checked }).then(function () { state.settings.lookDaily = t.checked; toast(t.checked ? 'A new theme every morning' : 'It stays on this one'); }, fail);
-    if (t.id === 'autoUpdate') api('POST', '/api/settings', { autoUpdate: t.checked }).then(function () { state.settings.autoUpdate = t.checked; toast('Saved'); }, fail);
     if (t.id === 'photoFiles') return uploadPhotos(Array.prototype.slice.call(t.files || []));
     if (t.id === 'photoSecs') api('POST', '/api/photos/settings', { seconds: Number(t.value) }).then(function (r) { state.photos = r; startPhotos(); }, fail);
     if (t.hasAttribute('data-wall-on') && ce) {
