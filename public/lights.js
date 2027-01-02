@@ -243,10 +243,12 @@
   function parted(x) { return x.parts ? Object.keys(x.parts).map(function (k) { return x.parts[k]; }) : [x]; }
   function canColour(x) { return parted(x).some(function (p) { return p.tint || p.from; }); }
   function canChoose(x) { return canColour(x) || (!!L.tab && L.tab.kind === 'panels'); } // (one of a Nanoleaf's own: only its speed)
+  function setsOf(b) { return (b.own || []).map(function (o) { return [o[0], o[1], 'own']; }).concat(HubSchemes.LIST.filter(function (z) { return xmas() || z[2] !== 'x'; }), xmas() ? [] : HubSchemes.LIST.filter(function (z) { return z[2] === 'x'; })); }
+  function madeOf(x) { var lit = (x.colors || []).filter(function (c) { return Math.max.apply(null, E.rgb(c)) > 90; }); return lit.length ? lit.slice(0, 6) : ['#8b7cff', '#ff4d9d', '#ffb347']; }
   function choices(x) {
     var is = current().id === x.id && !together() ? (dev(first()).state || {}).tempo : null, b = x.pick && find(x.pick) || x, s = x.chosen && HubSchemes.find(x.chosen), speed = is || x.tempo || 50;
     L.pre = { x: b, was: x, set: x.chosen ? s || [x.name.split(' · ')[1] || 'My colours', x.chosen] : null, speed: speed, from: speed, show: 'All' }; L.shown = null;
-    if (!L.pre.sets) L.pre.sets = (b.own || []).map(function (o) { return [o[0], o[1], 'own']; }).concat(HubSchemes.LIST.filter(function (z) { return xmas() || z[2] !== 'x'; }), xmas() ? [] : HubSchemes.LIST.filter(function (z) { return z[2] === 'x'; })); // (the Christmas ones go last when it's over)
+    if (!L.pre.sets) L.pre.sets = setsOf(b); // (the Christmas ones go last when it's over)
     L.box.classList.add('choosing'); L.box.classList.remove('deep'); L.away = false; setHtml(); schemes(); L.box.querySelector('.lx-main').scrollTop = 0; run();
   }
   function setHtml() {
@@ -261,7 +263,7 @@
     if (!canColour(p.x)) { box.innerHTML = '<div class="lx-sch"><p class="lx-wait">This one was made in the Nanoleaf app, so its colours can only be changed there. You can still choose how fast it goes.</p></div>'; return; }
     var names = ['All'].concat(HubSchemes.GROUPS.map(function (g) { return g[0]; }), own ? ['Made for it'] : []), test = (HubSchemes.GROUPS.filter(function (g) { return g[0] === p.show; })[0] || [])[1], key = p.set && p.set[1].join(), done = false;
     var one = function (s, i) { var sel = !done && key === s[1].join(); if (sel) done = true; return HubSchemes.tile('data-lx="scheme" data-v="' + i + '"', s, sel ? 'sel' : ''); }, all = p.sets.map(function (s, i) { return [s, i]; }), of = function (f) { return all.filter(f).map(function (z) { return one(z[0], z[1]); }).join(''); }, ready = function (z) { return z[0][2] !== 'own'; }, mine = function (z) { return z[0][2] === 'own'; };
-    var lit = (p.x.colors || []).filter(function (c) { return Math.max.apply(null, E.rgb(c)) > 90; }), made = lit.length ? lit.slice(0, 6) : ['#8b7cff', '#ff4d9d', '#ffb347'], list = p.show === 'Made for it' ? of(mine) : p.show !== 'All' ? of(function (z) { return ready(z) && test.test(z[0][2]); }) : of(ready) + (own ? '<h4>Made for this effect</h4>' + of(mine) : '');
+    var made = madeOf(p.x), list = p.show === 'Made for it' ? of(mine) : p.show !== 'All' ? of(function (z) { return ready(z) && test.test(z[0][2]); }) : of(ready) + (own ? '<h4>Made for this effect</h4>' + of(mine) : '');
     box.innerHTML = '<div class="lx-chips">' + names.map(function (n) { return '<button data-lx="schemes" data-v="' + n + '" class="' + (n === p.show ? 'sel' : '') + '">' + n + '</button>'; }).join('') + '</div><div class="lx-sch">' +
       (p.set && !done && p.show === 'All' ? HubSchemes.tile('data-lx="scheme" data-v="now"', p.set, 'sel') : '') + (p.show === 'All' ? HubSchemes.tile('data-lx="scheme" data-v=""', ['As it was made', made], p.set ? '' : 'sel') : '') + list + '</div>';
     box.querySelector('.lx-sch').scrollTop = at; HubSchemes.paint(box);
@@ -326,5 +328,5 @@
     (together() ? L.on.filter(S.all.lit) : L.on.length ? L.on : [first()]).forEach(function (k) { U.slideSend(k, 'brightness', v); });
   });
 
-  window.HubLab = Object.assign(S, { gallery: gallery, ICON: ICON, dev: dev, allOf: allOf, isStrip: isStrip, kindOf: kindOf, kindName: kindName, clock: clock, open: open, run: run, watch: watch, drawBig: drawBig, lab: lab, closeLab: close, dress: dress, grid: grid, lab_: function () { return L; } });
+  window.HubLab = Object.assign(S, { gallery: gallery, ICON: ICON, dev: dev, allOf: allOf, isStrip: isStrip, kindOf: kindOf, kindName: kindName, clock: clock, open: open, run: run, watch: watch, drawBig: drawBig, lab: lab, closeLab: close, dress: dress, canColour: canColour, sets: setsOf, made: madeOf, grid: grid, lab_: function () { return L; } });
 })();
