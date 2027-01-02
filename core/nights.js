@@ -110,6 +110,11 @@ class Nights extends EventEmitter {
     const open = this.book.open || {}; this.book.open = {}; let l = []; try { l = fs.readdirSync(this.dir).filter((f) => /^tmp-/.test(f)); } catch (e) { /* nothing there yet */ }
     for (const f of l) { const id = f.slice(4, -4), o = open[id], film = id + '.mp4'; try { if (o) { await run(['-i', this.file(f), '-map', '0:v:0', '-c', 'copy', '-movflags', '+faststart', '-y', this.file(film)], null, null, 60000, true); await this._whole({ id, cam: o.cam, at: o.at, film }); } } catch (e) { this.drop(film); } this.drop(f); }
   }
+  // A film is played, right now, on the tablet itself (here) or on another screen; the page says so every few seconds. "Make sure the playback is correct as well and not laggy" (2 January 2027): what can wait does until it's
+  // over, so the tablet has its hands free for it. And a film that somebody is looking at isn't swapped for a louder one under their eyes.
+  plays(o) { const now = Date.now(); this.shown = o.on ? { id: String(o.id || ''), until: now + 9000 } : null; if (!o.here) return; this.held = o.on ? now + 9000 : 0; const eye = this.lookout.eye; if (eye && eye.hold) eye.hold(o.on ? 9000 : 0); }
+  async _free(secs) { for (let i = 0; (secs === undefined || i < secs) && this.held > Date.now(); i++) await wait(1000); }
+  async _unseen(id) { for (let i = 0; i < 120 && this.shown && this.shown.id === id && this.shown.until > Date.now(); i++) await wait(1000); }
   // What was recorded before the tablet could see for itself ("other are just other cars, I don't know why they're an other"), or before it knew a parked van from one that drives: gone through once more, the newest
   // first, while nobody watches a camera (but not waiting for that the whole evening).
   _todo(c) { const sure = c.eyed || {}; if (c.raw) return false; if (c.v === 2) return !c.truck && !c.mine && has(c, 'car', 'truck'); if (c.v === 3) return !c.truck && !c.mine && !has(c, 'bike') && this.outside(c) && ['person', 'animal'].some((k) => has(c, k) && !(sure[k] >= 0.8)); if (c.v === 4) return !c.truck && !c.mine && (!kindsOf(c).length || (!!c.parked && !has(c, 'car', 'truck'))); return !c.truck && !c.mine && !(c.v >= NOW) && (ofArlo(c) || !c.eyed || (has(c, 'car', 'truck') && has(c, 'person', 'animal')) || (has(c, 'person') && !(sure.person >= 0.9)) || (has(c, 'animal') && !(sure.animal >= 0.9)) || (!kindsOf(c).length && !c.none && !c.blind)); } // ("patio is thinking bugs are people", 2 January 2027; v 4: cats and dogs that it missed, and vans that drove past and were taken for parked)
@@ -117,8 +122,8 @@ class Nights extends EventEmitter {
     const eye = this.lookout.eye; if (!eye || this.sorting) return; this.sorting = true; let n = 0, waits = 60;
     try {
       for (;;) {
-        const l = this.book.clips.filter((c) => this._todo(c)), day = l.filter((c) => dayAt(c.at) === this.want), both = (c) => has(c, 'car', 'truck') && has(c, 'person', 'animal'), x = day.find(both) || day[0] || l.find(both) || l[0]; if (!eye.ok) break; if (!x) { const y = this.book.clips.find((c) => this._which(c)); if (!y) break; while (this.looking || this.fetching) await wait(1000); if (!this.book.clips.includes(y)) continue; if (!(await this._beast(y))) break; n++; this.save(n % 8 !== 0); await wait(SLOW_MS / 4); continue; } // (the day somebody is looking at goes first: "there's no cars on all cameras on the 27th"; and people that are under the cars as well before the rest)
-        while (waits-- > 0 && this.lookout.live && this.lookout.live.busy && this.lookout.live.busy()) await wait(5000); while (this.looking || this.fetching) await wait(1000); if (!this.book.clips.includes(x) || !this._todo(x)) continue; // (what just came goes first)
+        const l = this.book.clips.filter((c) => this._todo(c)), day = l.filter((c) => dayAt(c.at) === this.want), both = (c) => has(c, 'car', 'truck') && has(c, 'person', 'animal'), x = day.find(both) || day[0] || l.find(both) || l[0]; if (!eye.ok) break; if (!x) { const y = this.book.clips.find((c) => this._which(c)); if (!y) break; while (this.looking || this.fetching || this.held > Date.now()) await wait(1000); if (!this.book.clips.includes(y)) continue; if (!(await this._beast(y))) break; n++; this.save(n % 8 !== 0); await wait(SLOW_MS / 4); continue; } // (the day somebody is looking at goes first: "there's no cars on all cameras on the 27th"; and people that are under the cars as well before the rest)
+        while (waits-- > 0 && this.lookout.live && this.lookout.live.busy && this.lookout.live.busy()) await wait(5000); while (this.looking || this.fetching || this.held > Date.now()) await wait(1000); if (!this.book.clips.includes(x) || !this._todo(x)) continue; // (what just came goes first)
         if (x.best) { await this._eye(x); if (!x.eyed) break; x.v = NOW; } else if (!(await this._again(x))) break;
         this.save(++n % 8 !== 0); await wait(SLOW_MS / 4);
       }
@@ -144,13 +149,15 @@ class Nights extends EventEmitter {
   // "When I turn on sound there's nothing": is there any in this film, of a sort that plays everywhere, and can it be heard? An Arlo outside can be so quiet that it seems to have none: then it's made louder. The
   // pictures stay as they are.
   async _sound(x) {
-    const f = this.file(x.film); let k = null, up = 1; try { k = sound(f); } catch (e) { /* can't be told */ } if (k === null) return; x.heard = HEARD; x.sound = !!k; x.still = undefined; if (!k) return; const plays = /^mp4a|^Opus/.test(k);
+    const f = this.file(x.film); let k = null, up = 1; try { k = sound(f); } catch (e) { /* can't be told */ } if (k === null) return; x.heard = HEARD; x.sound = !!k; x.still = undefined; if (!k) return this._joined(x, f); const plays = /^mp4a|^Opus/.test(k);
     try { const l = loud(await run(['-i', f, '-map', '0:a:0', '-ac', '1', '-ar', '8000', '-f', 's16le', 'pipe:1'], null, 4e6, 60000, true)); if (l !== null && l < 10) { x.sound = false; x.still = 1; return; } if (l) up = Math.min(16, 4000 / l); } catch (e) { /* as loud as it is */ } // (still: there is a sound track, with nothing at all on it)
     if (plays && up < 1.8 && !inPieces(f)) return; const tmp = this.put('snd-' + x.id + '.mp4');
-    try { await run(['-i', f, '-map', '0:v:0', '-map', '0:a:0', '-c:v', 'copy'].concat(plays && up < 1.8 ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '64k'].concat(up < 1.8 ? [] : ['-af', 'volume=' + up.toFixed(2) + ',alimiter=limit=0.9']), ['-movflags', '+faststart', '-y', tmp]), null, null, 60000, true); if (sound(tmp)) { fs.renameSync(tmp, f); x.size = fs.statSync(f).size; x.up = (x.up || 0) + 1; } else if (!plays) x.sound = false; } catch (e) { if (!plays) x.sound = false; } finally { this.drop('snd-' + x.id + '.mp4'); }
+    try { await run(['-i', f, '-map', '0:v:0', '-map', '0:a:0', '-c:v', 'copy'].concat(plays && up < 1.8 ? ['-c:a', 'copy'] : ['-c:a', 'aac', '-b:a', '64k'].concat(up < 1.8 ? [] : ['-af', 'volume=' + up.toFixed(2) + ',alimiter=limit=0.9']), ['-movflags', '+faststart', '-y', tmp]), null, null, 60000, true); if (sound(tmp)) { await this._unseen(x.id); fs.renameSync(tmp, f); x.size = fs.statSync(f).size; x.up = (x.up || 0) + 1; } else if (!plays) x.sound = false; } catch (e) { if (!plays) x.sound = false; } finally { this.drop('snd-' + x.id + '.mp4'); }
   }
+  // One without sound that came in pieces: made into one, without touching the pictures. (A player doesn't know how long those are until it has read all of it, and its bar can't go along with it.)
+  async _joined(x, f) { if (!inPieces(f)) return; const tmp = this.put('snd-' + x.id + '.mp4'); try { await run(['-i', f, '-map', '0:v:0', '-c', 'copy', '-movflags', '+faststart', '-y', tmp], null, null, 60000, true); if (!inPieces(tmp)) { await this._unseen(x.id); fs.renameSync(tmp, f); x.size = fs.statSync(f).size; x.up = (x.up || 0) + 1; } } catch (e) { /* as it came */ } finally { this.drop('snd-' + x.id + '.mp4'); } }
   // The ones that came before it listened like that.
-  async _hear() { if (this.hearing) return; this.hearing = true; try { for (const c of this.book.clips.filter((x) => ofArlo(x) && !x.raw && x.heard !== HEARD)) { if (!this.book.clips.includes(c)) continue; try { await this._sound(c); } catch (e) { /* as it is */ } c.heard = HEARD; await wait(SLOW_MS / 20); this.save(true); } } finally { this.hearing = false; this.save(); } }
+  async _hear() { if (this.hearing) return; this.hearing = true; try { for (const c of this.book.clips.filter((x) => ofArlo(x) && !x.raw && x.heard !== HEARD)) { await this._free(); if (!this.book.clips.includes(c)) continue; try { await this._sound(c); } catch (e) { /* as it is */ } c.heard = HEARD; await wait(SLOW_MS / 20); this.save(true); } } finally { this.hearing = false; this.save(); } }
   // Their pictures at even steps, so they run smoothly (core/evenly.js); new ones are made that way.
   async _even() { for (const c of this.book.clips.filter((x) => !x.even && !x.raw)) { try { evenly(this.file(c.film)); } catch (e) { /* as it was */ } c.even = true; await wait(40); } this.save(true); }
   // The times the truck was seen before there were recordings: those films belong here as well.
@@ -207,7 +214,7 @@ class Nights extends EventEmitter {
   // A recording that is there: its picture, and what it was.
   async _add(x, best, dim) {
     const f = this.file(x.film), cam = this.registry.get(x.cam), mid = best[best.length >> 1];
-    await this._pic(x, best); if (ofArlo(x)) await this._sound(x).catch((e) => console.warn('[nights] sound: ' + e.message)); // (whatever is the matter with the sound: the recording is kept)
+    await this._pic(x, best); if (ofArlo(x)) { await this._sound(x).catch((e) => console.warn('[nights] sound: ' + e.message)); try { evenly(f); } catch (e) { /* as it came */ } x.even = true; } // (whatever is the matter with the sound: the recording is kept)
     x.name = cam ? cam.name : 'Camera'; x.size = fs.statSync(f).size; x.hit = Math.round(Math.max(0, mid.t - 1.5) * 10) / 10; x.dim = dim || undefined; if (!x.kind) x.kind = null;
     x.best = short(best); // (until it's known what it is)
     const b = this.book, s = (this.lookout.d.seen || []).filter((y) => this._same(x, y)); if (s.length) { this._mark(x, s[0]); for (const c of b.clips.filter((y) => s.some((z) => y.id === 's' + z.id))) { this.drop(c.film); this.drop(c.pic); b.clips = b.clips.filter((y) => y !== c); } }
@@ -343,7 +350,7 @@ class Nights extends EventEmitter {
     if (this.fetching) return; this.fetching = true; let waits = 4; // (somebody watches an Arlo live: that goes first, for twenty seconds at the most)
     try {
       for (let r; !this.full && (r = this.queue.shift());) {
-        this.getting = r.id; while (Date.now() - r.at > 600000 && waits-- > 0 && this.lookout.live && this.lookout.live.busy && this.lookout.live.busy()) await wait(5000);
+        this.getting = r.id; if (Date.now() - r.at > 600000) await this._free(60); while (Date.now() - r.at > 600000 && waits-- > 0 && this.lookout.live && this.lookout.live.busy && this.lookout.live.busy()) await wait(5000);
         const id = idOf(r), film = id + '.mp4', bad = this.bad.get(r.id) || { n: 0 }, was = this.book.clips.find((c) => c.id === id);
         try {
           const get = async (url, ms) => { const a = await within(net.request('GET', url, { raw: true, timeout: ms, followRedirect: true }), ms * 3); if (a.status !== 200 || a.body.length < 1000) throw new Error('Arlo didn\'t give it (' + a.status + ')'); return a.body; };
@@ -366,7 +373,7 @@ class Nights extends EventEmitter {
     try {
       for (let x; (x = this.book.clips.find((c) => c.raw && !(c.rest > Date.now())));) {
         for (this._first(); this.glancing;) await wait(50);
-        while (waits-- > 0 && !this.glancing && this.lookout.live && this.lookout.live.busy && this.lookout.live.busy()) await wait(5000); if (!this.book.clips.includes(x)) continue;
+        while (waits-- > 0 && !this.glancing && this.lookout.live && this.lookout.live.busy && this.lookout.live.busy()) await wait(5000); await this._free(Date.now() - x.at > 600000 ? 300 : 20); if (!this.book.clips.includes(x)) continue;
         try { await within(this._whole({ id: x.id, cam: x.cam, at: x.at, len: x.len || 0, film: x.film, kind: x.kind || null, keep: x.keep, pic: x.pic }, x.raw > 2), 6 * 60000); } catch (e) { console.warn('[nights] ' + e.message); if (this.book.clips.includes(x)) { if (x.raw === 1) this.book.done = this.book.done.filter((id) => id !== x.src); if (++x.raw > 4) delete x.raw; else x.rest = Date.now() + 60000 * x.raw; this.save(true); } }
         this.looked++; await wait(Date.now() - x.at > DAY ? SLOW_MS : 300);
       }

@@ -48,7 +48,7 @@
       '<button class="nv-ib tx" data-nv="rate" aria-label="Speed"></button><button class="nv-ib" data-nv="zoom" aria-label="Zoom in">' + svg(P.zoom) + '</button><button class="nv-ib" data-nv="keep" aria-label="Keep it">' + svg(P.star) + '</button><button class="nv-ib" data-nv="full" aria-label="Full screen">' + svg(P.full) + '</button><button class="nv-ib" data-nv="more" aria-label="More">' + svg(P.more) + '</button></div><div class="nv-more hidden"></div></div>' +
       '<div class="nv-line"></div></div><div class="nv-right"><div class="nv-chips"></div><div class="nv-list"></div></div></div>';
     document.body.appendChild(el); v = q('video'); zoom = window.HubZoom && HubZoom.make ? HubZoom.make(q('.nv-stage'), q('.nv-box'), null) : null;
-    v.addEventListener('timeupdate', pos); v.addEventListener('loadedmetadata', pos); v.addEventListener('play', state); v.addEventListener('pause', function () { state(); setTimeout(function () { if (stale && v.paused && !drag) fresh2(); }, 300); });
+    v.addEventListener('timeupdate', pos); v.addEventListener('loadedmetadata', pos); v.addEventListener('play', state); v.addEventListener('pause', function () { state(); tell(false); if (cur && v.currentTime > 0.5 && !v.ended) { clearTimeout(soon); soon = setTimeout(function () { if (cur) small(cur); }, 900); } setTimeout(function () { if (stale && v.paused && !drag) fresh2(); }, 300); });
     ['playing', 'pause', 'waiting', 'seeking', 'ratechange', 'emptied', 'ended'].forEach(function (n) { v.addEventListener(n, glide); }); new ResizeObserver(fit).observe(q('.nv-main')); v.addEventListener('ended', function () { if (!step(1)) state(); });
     v.addEventListener('playing', function () { if (!drag) quick(false); }); v.addEventListener('error', mend); v.addEventListener('seeked', seeked);
     el.addEventListener('click', click); bar(); line(); rub();
@@ -199,12 +199,17 @@
   function glide() {
     if (gl) { gl.l.forEach(function (a) { a.cancel(); }); gl = null; } var d = long2(), t = v.currentTime; if (drag === 'bar') return; bars(d ? Math.min(1, t / d) : 0);
     if (!cur || v.paused || v.seeking || v.ended || v.readyState < 3 || !d || d - t < 0.05 || !q('.nv-fill').animate) return; var o = { duration: (d - t) * 1000, easing: 'linear', fill: 'forwards' }, k = t / d * 100;
-    gl = { t: t, l: [q('.nv-fill').animate([{ transform: 'translateX(' + (k - 100) + '%)' }, { transform: 'translateX(0%)' }], o), q('.nv-slide').animate([{ transform: 'translateX(' + k + '%)' }, { transform: 'translateX(100%)' }], o)] }; gl.l.forEach(function (a) { a.playbackRate = v.playbackRate; });
+    gl = { t: t, at: Date.now(), r: 1, l: [q('.nv-fill').animate([{ transform: 'translateX(' + (k - 100) + '%)' }, { transform: 'translateX(0%)' }], o), q('.nv-slide').animate([{ transform: 'translateX(' + k + '%)' }, { transform: 'translateX(100%)' }], o)] }; gl.l.forEach(function (a) { a.playbackRate = v.playbackRate; });
   }
+  var said = null; function time(t) { if (said !== t) { said = t; q('.nv-time').textContent = t; } } // (only when it's another one: every change has the tablet work out the whole row again)
+  // While a film plays on the tablet itself, the hub's other work on recordings waits (core/nights.js, "busy").
+  function tell(on) { if (on ? Date.now() - told < 4000 && toldOf === cur.id : !told) return; told = on ? Date.now() : 0; toldOf = cur && cur.id; U.api('POST', '/api/nights/playing', { on: on, id: cur ? cur.id : '', here: U.onTablet() }).catch(function () {}); }
   function pos() {
     if (drag === 'bar') return; var d = long2(), off;
-    if (gl) { off = v.currentTime - gl.t - (gl.l[0].currentTime || 0) / 1000; if (Math.abs(off) > 0.6) glide(); else gl.l.forEach(function (a) { a.playbackRate = v.playbackRate * (1 + Math.max(-0.2, Math.min(0.2, off / 1.5))); }); } else glide();
-    q('.nv-time').textContent = cur ? long(v.currentTime) + ' / ' + long(d) : ''; if (!v.paused && Date.now() - awake > 20000) { awake = Date.now(); U.awake(); } // (the screen mustn't go dark in the middle of it)
+    // ("It isn't running real smooth, sort of glitchy", 2 January 2027: it was given another speed four times a second, and every time the tablet took it out of the graphics chip's hands for a moment. What nobody can see, a few
+    // dots ahead or behind, is left alone now; and a new speed is handed over without a stop.)
+    if (gl) { off = v.currentTime - gl.t - (gl.l[0].currentTime || 0) / 1000; if (Math.abs(off) > 0.8) glide(); else if (Date.now() - gl.at > 1500 && (Math.abs(off) > 0.15 || (gl.r !== 1 && Math.abs(off) < 0.05))) { var r = Math.abs(off) < 0.05 ? 1 : 1 + Math.max(-0.15, Math.min(0.15, off / 3)); gl.at = Date.now(); gl.r = r; gl.l.forEach(function (a) { if (a.updatePlaybackRate) a.updatePlaybackRate(v.playbackRate * r); else a.playbackRate = v.playbackRate * r; }); } } else glide();
+    time(cur ? long(v.currentTime) + ' / ' + long(d) : ''); coming(); if (cur && !v.paused) tell(true); if (!v.paused && Date.now() - awake > 20000) { awake = Date.now(); U.awake(); } // (the screen mustn't go dark in the middle of it)
   }
   var rate = 1, fixing = null;
   function mark() { all('.nv-track i').forEach(function (i) { i.classList.toggle('on', !!cur && i.getAttribute('data-i') === cur.id); }); }
@@ -212,24 +217,30 @@
     if (!c) return false; dots(false); var was = cur && cur.id === c.id && v.getAttribute('src'); cur = c;
     if (!was) { fixing = null; if (zoom) zoom.reset(); zoomed(); source(c); }
     if (!still) { var p = v.play(); if (p && p.catch) p.catch(function () {}); if (!c.seen) { c.seen = true; U.api('POST', '/api/nights', { id: c.id, seen: true, quiet: true }).catch(function () {}); } }
-    player(); mark(); calm(); ahead(c, still);
+    player(); mark(); calm(); ahead(c);
     var r = q('.nv-row.on'), b = q('.nv-list'); if (r) { if (!still) r.classList.add('seen'); if (r.offsetTop < b.scrollTop + 30 || r.offsetTop + r.offsetHeight > b.scrollTop + b.clientHeight - 10) b.scrollTop = r.offsetTop - b.clientHeight / 3; } return true;
   }
   function source(c) { v.poster = c.pic ? pic(c) : ''; v.src = film(c); v.defaultPlaybackRate = v.playbackRate = rate; want = null; }
   // While one is looked at: its small pictures, for pulling through it, and the film that comes next, so that it's there at once.
-  var strip = null, soon = 0;
-  function ahead(c, still) {
-    if (strip && strip.id === c.id) return; strip = null; quick(false); clearTimeout(soon); soon = setTimeout(function () {
-      if (cur !== c && !(cur && cur.id === c.id)) return; var i = new Image(); i.onload = function () { if (cur && cur.id === c.id) strip = { id: c.id, img: i, w: i.naturalWidth / 8, h: i.naturalHeight / 6, fps: 48 / ((c.len || 1) + 0.5) }; }; i.src = '/api/nights/strip?id=' + c.id;
-      var l = shown(), n = l[at(l) + 1]; if (!still && n && n.size < 2e7 && window.innerWidth >= 700 && window.fetch) fetch(film(n)).then(function (r) { return r.blob(); }).catch(function () {});
-    }, still ? 900 : 500);
+  var strip = null, soon = 0, asked = null, next = null, told = 0, toldOf = null;
+  function ahead(c) {
+    if (!strip || strip.id !== c.id) { strip = null; quick(false); } clearTimeout(soon); next = null;
+  }
+  // ("Make sure the playback is correct as well and not laggy", 2 January 2027: half a second into every film the tablet was made to go through all of it for the small pictures, and to fetch the whole next one, just
+  // while it had to play. Now the pictures are made when it's stopped or a finger comes to the bar, and only another screen fetches the next film, once it has all of this one.)
+  function small(c, now) {
+    if (!cur || cur.id !== c.id || (strip && strip.id === c.id) || asked === c.id || (!now && !v.paused)) return; asked = c.id; var i = new Image(); i.onerror = function () { if (asked === c.id) asked = null; }; i.onload = function () { if (asked === c.id) asked = null; if (cur && cur.id === c.id) strip = { id: c.id, img: i, w: i.naturalWidth / 8, h: i.naturalHeight / 6, fps: 48 / ((c.len || 1) + 0.5) }; }; i.src = '/api/nights/strip?id=' + c.id;
+  }
+  function coming() {
+    if (next || !cur || v.paused || v.currentTime < 3 || U.onTablet() || window.innerWidth < 700 || !window.fetch) return; var b = v.buffered; if (!b.length || b.end(b.length - 1) < long2() - 0.5) return;
+    var l = shown(), n = l[at(l) + 1]; next = n || true; if (n && n.size < 2e7) fetch(film(n)).then(function (r) { return r.blob(); }).catch(function () {});
   }
   function quick(on, t) {
     var c = q('.nv-quick'), n; if (!on || !strip) return c.classList.add('hidden'); n = Math.max(0, Math.min(47, Math.round(t * strip.fps))); var w = Math.round(v.videoWidth && v.videoHeight ? strip.h * v.videoWidth / v.videoHeight : strip.w), h = Math.round(strip.h); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } // (just the shape of the film under it)
    
     c.getContext('2d').drawImage(strip.img, n % 8 * strip.w, Math.floor(n / 8) * strip.h, strip.w, strip.h, 0, 0, c.width, c.height); c.classList.remove('hidden');
   }
-  function empty() { v.pause(); v.removeAttribute('src'); v.load(); v.poster = ''; cur = fixing = null; if (zoom) zoom.reset(); zoomed(); }
+  function empty() { tell(false); v.pause(); v.removeAttribute('src'); v.load(); v.poster = ''; cur = fixing = null; if (zoom) zoom.reset(); zoomed(); }
   // It wouldn't play: the hub makes it into one that does, and it goes on by itself.
   function mend() {
     var c = cur; if (!c || !v.getAttribute('src') || fixing === c.id) return; if (c.fixed) { q('.nv-none').textContent = 'This one won\'t play'; return; } fixing = c.id; q('.nv-none').textContent = 'Getting it ready…';
@@ -237,10 +248,12 @@
   }
   function step(n) { var l = shown(), i = at(l); return play(i < 0 ? (n > 0 ? l[0] : null) : l[i + n]); }
   function toggle() { if (!cur) return step(1); if (v.paused) play(cur); else v.pause(); }
-  function shut() { if (/hidden/.test(el.className)) return; empty(); dots(false); finding = q('.nv-nights').nvFind = false; el.classList.remove('bright'); drawn = null; el.className = 'nv hidden'; }
+  function shut() { if (/hidden/.test(el.className)) return; empty(); dots(false); finding = q('.nv-nights').nvFind = false; el.classList.remove('bright'); drawn = null; behind(false); el.className = 'nv hidden'; }
+  // Nothing behind it moves or is drawn (body.nv-open, as with a camera on the whole screen), once it has come in over it.
+  var back = 0; function behind(rests) { clearTimeout(back); if (rests) back = setTimeout(function () { document.body.classList.add('nv-open'); }, 700); else document.body.classList.remove('nv-open'); }
   // n: which day, or 'truck' or 'kept'; sight: one of the times the truck was seen
   function open(n, sight, only) {
-    used = Date.now(); if (!el) build(); var fresh = /hidden/.test(el.className); if (!fresh && !n) return; if (fresh) { kind = cam = part = 'all'; night = drawn = null; el.className = 'nv'; } if (/^find:/.test(n || '')) finding = false; if (only) cam = only;
+    used = Date.now(); if (!el) build(); var fresh = /hidden/.test(el.className); if (!fresh && !n) return; if (fresh) { kind = cam = part = 'all'; night = drawn = null; el.className = 'nv'; behind(true); } if (/^find:/.test(n || '')) finding = false; if (only) cam = only;
     if (U.state.page === 'cameras') U.go('home'); // (the live cameras underneath rest meanwhile)
     if (fresh && D && !n) { night = D.night; } else if (!fresh) { empty(); drawn = null; }
     return load(n).then(function () { var c = sight && D.clips.filter(function (x) { return x.truck === sight; })[0]; if (c) play(c); return !!c; }, function (e) { U.toast(e.message, true); });
@@ -278,8 +291,8 @@
   function seek(t) { want = t; if (busy && v.seeking) return; busy = true; v.currentTime = want; want = null; }
   function seeked() { busy = false; if (want != null) return seek(want); if (!drag) { glide(); pos(); quick(false); } }
   function long2() { return v.duration && isFinite(v.duration) ? v.duration : (cur && cur.len) || 0; }
-  function grab() { went = !v.paused; v.pause(); drag = 'bar'; glide(); el.classList.add('pulling'); calm(); }
-  function pull(k) { var d = long2(); k = Math.max(0, Math.min(1, k)); bars(k); q('.nv-time').textContent = long(k * d) + ' / ' + long(d); q('.nv-at').textContent = long(k * d); clearTimeout(rest); if (!d) return; last = k * Math.max(0, d - 0.05); if (!strip) return seek(last); quick(true, last); rest = setTimeout(function () { seek(last); }, 140); } // (with the small pictures there, the film itself only follows when the finger rests)
+  function grab() { went = !v.paused; v.pause(); drag = 'bar'; if (cur) small(cur, true); glide(); el.classList.add('pulling'); calm(); }
+  function pull(k) { var d = long2(); k = Math.max(0, Math.min(1, k)); bars(k); time(long(k * d) + ' / ' + long(d)); q('.nv-at').textContent = long(k * d); clearTimeout(rest); if (!d) return; last = k * Math.max(0, d - 0.05); if (!strip) return seek(last); quick(true, last); rest = setTimeout(function () { seek(last); }, 140); } // (with the small pictures there, the film itself only follows when the finger rests)
   var rest = 0, last = null;
   function letGo() { if (drag !== 'bar') return; drag = null; clearTimeout(rest); if (last != null) { if (Math.abs(v.currentTime - last) > 0.02) seek(last); else quick(false); last = null; } setTimeout(function () { if (!drag) quick(false); }, 1500); el.classList.remove('pulling'); q('.nv-at').classList.add('hidden'); if (went) { var p = v.play(); if (p && p.catch) p.catch(function () {}); } calm(); }
   function bar() {
@@ -336,5 +349,5 @@
   document.addEventListener('pointerdown', function () { used = Date.now(); }, true);
   // From a camera that is live to what it recorded.
   U.$('camFullRec').addEventListener('click', function () { var id = this.getAttribute('data-cam'); U.$('camFullClose').click(); open('', null, id); });
-  window.HubNights = { open: open, sight: sight, tab: tab, seg: seg, settings: settings, shut: function () { if (el) shut(); } };
+  window.HubNights = { open: open, sight: sight, tab: tab, seg: seg, settings: settings, shut: function () { if (el) shut(); }, plays: function () { return !!v && !v.paused && !v.ended; } };
 })();

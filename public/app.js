@@ -2992,7 +2992,7 @@
     setBg(homeBg());
     clearInterval(photoTimer);
     nextPhoto();
-    photoTimer = setInterval(function () { if (state.page === 'home' && !mapOver()) nextPhoto(); }, Math.max(5, state.photos.seconds || 30) * 1000);
+    photoTimer = setInterval(function () { if (state.page === 'home' && !mapOver() && !document.body.classList.contains('nv-open')) nextPhoto(); }, Math.max(5, state.photos.seconds || 30) * 1000);
   }
 
   // Weather from the Weather Underground station

@@ -116,6 +116,13 @@ test('is there sound in a film, and which', () => {
 });
 
 test('a film\'s pictures at even steps: the same length, and a real gap stays one', () => {
-  const sum = (l) => l.reduce((n, [c, d]) => n + c * d, 0), rough = Array.from({ length: 30 }, (_, i) => [1, [17, 117, 60, 73, 50, 83][i % 6]]), b = even(rough); assert.strictEqual(sum(b), sum(rough)); assert.ok(b.every(([, d]) => Math.abs(d - 400 / 6) < 1.5)); assert.strictEqual(even([[30, 66]]), null, 'even already');
-  const gap = even(rough.concat([[1, 4000]], rough)); assert.ok(gap.some(([, d]) => d === 4000)); assert.strictEqual(sum(gap), 2 * sum(rough) + 4000);
+  const sum = (l) => l.reduce((n, [c, d]) => n + c * d, 0), rough = Array.from({ length: 30 }, (_, i) => [1, [17, 117, 60, 73, 50, 83][i % 6]]), b = even(rough); assert.strictEqual(sum(b), sum(rough)); assert.ok(b.slice(0, -1).every(([, d]) => Math.abs(d - 400 / 6) < 1.5)); assert.strictEqual(even([[30, 66]]), null, 'even already');
+  const gap = even(rough.concat([[1, 4000]], rough)); assert.ok(gap.some(([, d]) => Math.abs(d - 4000) < 150)); assert.strictEqual(sum(gap), 2 * sum(rough) + 4000);
+});
+
+test('and true to what happened: a camera that slows down for the dark, and a second in which the Wi-Fi stood still', () => {
+  const wild = (i) => [0, 31, 9, 44, 18, 27, 3][i % 7], far = (taken, late) => { const came = []; taken.forEach((t, i) => came.push(Math.max((came[i - 1] || 0) + 1, Math.round(t + wild(i) + late(t))))); const d = came.slice(1).map((t, i) => [1, t - came[i]]).concat([[1, 66]]), l = even(d, d.length), sum = (r) => r.reduce((n, [c, t]) => n + c * t, 0); assert.strictEqual(sum(l), sum(d)); assert.ok(l.length < 20);
+    let at = came[0], i = 0, most = 0; for (const [c, t] of l) for (let k = 0; k < c; k++) { if (i < taken.length) most = Math.max(most, Math.abs(at - taken[i])); i++; at += t; } return most; };
+  const day = Array.from({ length: 300 }, (_, i) => i * 1000 / 15), dark = Array.from({ length: 160 }, (_, i) => 20000 + i * 125); let most = far(day.concat(dark), () => 0); assert.ok(most < 350, 'from 15 pictures a second to 8: ' + most);
+  most = far(day, (t) => (t > 12000 && t < 13000 ? 13000 - t : 0)); assert.ok(most < 250, 'a second late, and then all at once: ' + most); most = far(day.filter((t) => t < 8000 || t > 10000), () => 0); assert.ok(most < 250, 'two seconds that were never taken: ' + most);
 });

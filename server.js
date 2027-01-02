@@ -738,6 +738,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/nights/strip' && req.method === 'GET') { try { const b = await nights.strip(u.searchParams.get('id')); res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': b.length, 'Cache-Control': 'private, max-age=600' }); return res.end(b); } catch (e) { return send(res, 404, { ok: false, error: e.message }); } }
     if (p === '/api/nights/mend' && req.method === 'POST') { try { await nights.mend(String((await readBody(req)).id || '')); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
     if (p === '/api/nights/teach' && req.method === 'POST') { const b = await readBody(req), x = nights.book.clips.find((c) => c.id === b.id); try { if (x) await nights.teach(x, !!b.it); return send(res, 200, nights.view(b.night)); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } }
+    if (p === '/api/nights/playing' && req.method === 'POST') { nights.plays(await readBody(req)); return send(res, 200, { ok: true }); }
     if (p === '/api/nights' && req.method === 'POST') { const b = await readBody(req); nights.change(b); return send(res, 200, b.quiet ? { ok: true } : nights.view(b.night)); }
     if (p === '/api/lookout' && req.method === 'GET') return send(res, 200, lookout.view());
     if (p === '/api/lookout' && req.method === 'POST') { lookout.change(await readBody(req)); return send(res, 200, lookout.view()); }
