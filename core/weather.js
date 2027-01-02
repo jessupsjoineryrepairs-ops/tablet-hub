@@ -7,7 +7,7 @@ const EventEmitter = require('events');
 const net = require('./net');
 const store = require('./store');
 const calls = require('./wucalls');
-const { Days, points, full, keyOf, span, before } = require('./weatherdays');
+const { Days, points, full, missing, keyOf, span, before } = require('./weatherdays');
 
 const API = process.env.HUB_WU_API || 'https://api.weather.com';
 const WU_UPLOAD = process.env.HUB_WU_UPLOAD || 'https://rtupdate.wunderground.com';
@@ -113,6 +113,13 @@ function withPictures(f, sky) {
   return out;
 }
 
+// Until three in the morning Weather Underground's forecast still begins with the day before (its own pages say so), and the last one asked for does anyway: "Today, Sun, Mon" on a Sunday (3 January 2027).
+// So what is over goes, and today's high and low are those of today. Nothing is changed in what was asked for.
+function fromToday(f, now) {
+  const l = f && f.days, is = DOW[new Date(now || Date.now()).getDay()]; if (!l || l.length < 2 || l[0].name === is || l[1].name !== is) return f;
+  const t = l[1]; return Object.assign({}, f, { days: l.slice(1), high: t.high, low: t.low }, f.picturesFrom ? {} : { text: t.text || '', icon: t.icon, rainChance: t.rainChance, night: false });
+}
+
 class Weather extends EventEmitter {
   constructor() {
     super();
@@ -143,6 +150,7 @@ class Weather extends EventEmitter {
     const day = this.dayKey(), of = this.gustOf(); if (!this.histDay || (day === this.histDay && of === this.histOf)) return;
     const from = span(day)[0], w = this.win, next = day !== this.histDay && of === this.histOf; if (next && w) this.live.push({ t: from - 1000, wind: w.wind, gust: w.gust });
     this.win = null; this.keep(true); const asked = this.lastHist; this.open(of); if (next) this.lastHist = asked; this.days.tidy(Date.now());
+    this.hourly = null; this.lastHourly = 0; this.skyAt = 0; this.newDay = next; // (those were the hours of yesterday, and its pictures)
   }
   // Today's readings to the disk, every five minutes, at midnight and when the hub stops.
   keep(now) {
@@ -233,25 +241,39 @@ class Weather extends EventEmitter {
     }).filter((p) => p.t);
   }
 
-  // Asks Weather Underground for a finished day (YYYYMMDD) -> a promise while it is being asked, or null. Not again once all of it is here, and until then not before half an hour has gone by, and longer
-  // every time: the station may have been off. When there's no answer at all, one day at a time is tried, after 2 minutes, 4, 8 and so on up to half an hour. Every question counts for the key.
+  // Asks Weather Underground for a finished day (YYYYMMDD) -> a promise while it is being asked, or null. Until its answer reaches the end of that day: after half an hour, an hour, two, four and then every
+  // eight hours, for two days. What the hub has seen itself is enough at first: just after midnight the answer is an old one or half a day (on 3 January 2027 the whole of it was there at a quarter to one).
+  // With no answer at all, one day at a time is tried, after 2 minutes, 4, 8 and so on up to half an hour. Every question counts for the key.
   askDay(day, now) {
-    const s = settings(), of = this.gustOf(), r = this.days.get(day, of), to = span(day)[1]; if (r.asking) return r.asking;
+    const s = settings(), of = this.gustOf(), r = this.days.get(day, of), [from, to] = span(day); if (r.asking) return r.asking;
     if (r.whole || !s.stationId || !s.apiKey || now < to || now < r.next || now < (this.pastWait || 0) || (this.pastFails && this.pastProbe) || this.tooMany || this.refusals >= 3) return null;
-    const probe = this.pastProbe = !!this.pastFails;
+    if (now < to + 40 * MIN && full(r, from, to)) return null;
+    const probe = this.pastProbe = !!this.pastFails, q = '&numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + '&units=' + s.units + '&apiKey=' + encodeURIComponent(s.apiKey);
     return r.asking = (async () => {
       try {
-        const a = await this.ask('/v2/pws/history/all?format=json&numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + '&date=' + day + '&units=' + s.units + '&apiKey=' + encodeURIComponent(s.apiKey));
+        const a = await this.ask('/v2/pws/history/all?format=json&date=' + day + q);
         if (this.gustOf() !== of) return; // (another station was filled in meanwhile)
         if (a.status !== 200 && a.status !== 204) throw new Error('Weather Underground said ' + a.status);
         const lines = a.status === 200 ? this.readings(a.body, UNIT_KEY[s.units]) : [], last = Math.max(0, ...lines.filter((p) => p.t < to).map((p) => p.t)); this.pastFails = 0; r.tries++;
-        r.whole = last >= to - 11 * MIN || (now > to + 2 * HOUR && last >= to - HOUR) || (now > to + DAY && r.tries >= 3); // (just after midnight it can still be an old, half answer)
-        r.next = now + 30 * MIN * 2 ** Math.min(r.tries - 1, 4); this.days.add(day, of, { lines }); if (r.tries >= 2 && full(r, span(day)[0], to)) r.whole = true; this.days.write(day); // (the hub's own readings leave nothing out)
+        r.next = now + 30 * MIN * 2 ** Math.min(r.tries - 1, 4); this.days.add(day, of, { lines });
+        r.whole = last >= to - 11 * MIN || (now > to + 2 * HOUR && last >= to - HOUR) || (r.tries >= 2 && full(r, from, to)) || (now > to + 2 * DAY && r.tries >= 3); this.days.write(day); // (the last: the station was off, there is no more)
+        if (missing(r, from, to).gap) await this.askWeek(s, of, q, now).catch(() => {});
       } catch (e) { this.pastFails = (this.pastFails || 0) + 1; this.pastWait = Date.now() + Math.min(30, 2 ** this.pastFails) * MIN; } finally { r.asking = null; if (probe) this.pastProbe = false; }
     })();
   }
-  // How far a finished day is. asking: an answer is on its way; whole: there is no more to come.
-  pastState(day) { const r = this.days.get(day, this.gustOf()); return { day, asking: !!r.asking, whole: r.whole }; }
+  // A day with a piece missing: Weather Underground's list of the last seven days, a line for each hour. One question for all of them, every two hours at most.
+  async askWeek(s, of, q, now) {
+    if (now - (this.weekAt || 0) < 2 * HOUR) return; this.weekAt = now;
+    const a = await this.ask('/v2/pws/observations/hourly/7day?format=json' + q); if (a.status !== 200 || this.gustOf() !== of) return; const hours = this.readings(a.body, UNIT_KEY[s.units]);
+    for (const day of before(6, now)) if (missing(this.days.get(day, of), ...span(day)).gap && this.days.add(day, of, { hours })) this.days.write(day);
+  }
+  // By itself, also when nobody looks at the page: a day that isn't all there yet, the newest first, one in a quarter of an hour. Never when the questions of the day are nearly used up.
+  lookBack(now) {
+    if (now - (this.lookedAt || 0) < 15 * MIN || calls.room(now) < 5) return;
+    const of = this.gustOf(); for (const day of before(6, now)) { const r = this.days.get(day, of); if (!r.whole && !r.asking && now >= Math.max(r.next, span(day)[1] + 40 * MIN)) { this.lookedAt = now; this.askDay(day, now); return; } }
+  }
+  // How far a finished day is. asking: an answer is on its way; whole: there is no more to come; gap, share: see missing(); part: a piece of it is still to come, so it may not pass for all of that day.
+  pastState(day) { const r = this.days.get(day, this.gustOf()), m = missing(r, ...span(day)); return { day, asking: !!r.asking, whole: r.whole, part: !!m.gap && !r.whole, gap: m.gap, share: m.share }; }
   // One finished day's readings: what is here at once, and only when that is nothing is the answer waited for.
   async pastDay(day) {
     this.turn(); const now = Date.now(), here = () => points(this.days.get(day, this.gustOf())), ask = this.askDay(day, now); let l = here(); if (!l.length && ask) { await ask; l = here(); }
@@ -314,7 +336,7 @@ class Weather extends EventEmitter {
   }
 
   fromLocal(s) {
-    return { station: s.stationId, at: new Date().toISOString(), units: { temp: s.units === 'e' ? '°F' : '°C', wind: s.units === 'm' ? 'km/h' : 'mph', rain: s.units === 'e' ? 'in' : 'mm' }, forecast: this.forecast ? Object.assign({}, this.forecast) : null };
+    return { station: s.stationId, at: new Date().toISOString(), units: { temp: s.units === 'e' ? '°F' : '°C', wind: s.units === 'm' ? 'km/h' : 'mph', rain: s.units === 'e' ? 'in' : 'mm' }, forecast: this.forecast ? Object.assign({}, fromToday(this.forecast)) : null };
   }
 
   // Live readings pushed by the console itself (Ecowitt / Wunderground custom-server upload), as often as it sends them.
@@ -486,7 +508,7 @@ class Weather extends EventEmitter {
 
   // What this station says, for the stations round it to be held against, in °C and hPa; nothing when it's silent.
   mine(now) { const d = this.data, s = settings(), e = s.units === 'e', c = (v) => (typeof v === 'number' ? (e ? (v - 32) / 1.8 : v) : undefined), id = s.stationId; return !d || d.backup || !((now || Date.now()) - Date.parse(d.at) < 30 * 60000) ? { id } : { id, temp: c(d.temp), hum: d.humidity, dew: c(d.dewPoint), press: e ? undefined : d.pressure, total: typeof d.rainToday === 'number' ? d.rainToday * (e ? 25.4 : 1) : undefined }; }
-  view() { const g = this.topGust() || { v: null, t: null }; return { key: this.keyState(), data: this.data && Object.assign({}, this.data, { gustTop: g.v, gustTopAt: g.t, missing: this.missing(), every: Math.max(1, Math.round(this.pace().gap / 60)) }), error: this.error, configured: !!(settings().stationId && settings().apiKey) }; }
+  view() { const g = this.topGust() || { v: null, t: null }; return { key: this.keyState(), data: this.data && Object.assign({}, this.data, { forecast: fromToday(this.data.forecast), gustTop: g.v, gustTopAt: g.t, missing: this.missing(), every: Math.max(1, Math.round(this.pace().gap / 60)) }), error: this.error, configured: !!(settings().stationId && settings().apiKey) }; }
 
   // For Nova: the next 24 hours as they are forecast, and how old the station's readings are when they are old.
   ahead(now) {
@@ -533,13 +555,14 @@ class Weather extends EventEmitter {
               text: (dp.wxPhraseLong || [])[day] || '', icon: iconKind((dp.iconCode || [])[day]),
               rainChance: (dp.precipChance || [])[day], night: day === 1,
               days: (j.dayOfWeek || []).slice(0, 5).map((name, i) => ({
-                name: name.slice(0, 3), high: j.temperatureMax[i], low: j.temperatureMin[i], icon: iconKind((dp.iconCode || [])[i * 2] != null ? dp.iconCode[i * 2] : dp.iconCode[i * 2 + 1]),
+                name: name.slice(0, 3), high: j.temperatureMax[i], low: j.temperatureMin[i], icon: iconKind((dp.iconCode || [])[i * 2] != null ? dp.iconCode[i * 2] : (dp.iconCode || [])[i * 2 + 1]),
+                text: (dp.wxPhraseLong || [])[i * 2] || '', rainChance: (dp.precipChance || [])[i * 2],
               })),
             };
           }
         } catch (e) { /* forecast is a nice-to-have */ }
       }
-      d.forecast = this.forecast ? Object.assign({}, this.forecast) : null;
+      d.forecast = this.forecast ? Object.assign({}, fromToday(this.forecast)) : null;
       const t = Date.parse(o.obsTimeUtc) || Date.now();
       this.same = t === this.obsAt ? (this.same || 0) + 1 : 0; this.obsAt = t; // the station has sent nothing since: no hurry
       if (!this.localFresh()) this.take({ t, temp: u.temp, wind: u.windSpeed, gust: u.windGust, rain: u.precipTotal, rate: u.precipRate, hum: o.humidity, press: u.pressure, dew: u.dewpt, uv: o.uv, solar: o.solarRadiation });
@@ -592,7 +615,7 @@ class Weather extends EventEmitter {
   }
   // Every quarter of a minute: is it time for a reading, or is the next line of the history there?
   tick() {
-    this.turn(); const now = Date.now(), ago = now - (this.askedAt || 0) + 7000, p = this.pace(now), line = ago >= MIN && this.data && !this.error && !this.refusals && this.histDue(now);
+    this.turn(); const now = Date.now(); if (this.newDay) { this.newDay = false; return this.refresh(); } this.lookBack(now); const ago = now - (this.askedAt || 0) + 7000, p = this.pace(now), line = ago >= MIN && this.data && !this.error && !this.refusals && this.histDue(now);
     if (line || ago >= p.gap * (p.both ? 1500 : 1000)) return this.refresh();
   }
 
