@@ -354,6 +354,7 @@ const rainWatch = new (require('./core/radar').RainWatch)(() => { const d = weat
   () => weather.rainNow(),
   new (require('./core/gauges').Gauges)(() => { const w = store.load().weather || {}; return w.stationId && w.apiKey ? w.apiKey : ''; }), () => weather.rainStopped(), () => { const d = (weather.view() || {}).data; return d && d.humidity != null ? Number(d.humidity) : null; }, () => weather.rainCaught());
 const rainbow = rainWatch.rainbow = new (require('./core/rainbow').Rainbow)(() => weather.rainCaught());
+rainWatch.own = () => weather.mine(); weather.beside = (now) => rainWatch.gauges.beside(now); // the stations round home, and the one here
 rainWatch.outlook = (now) => weather.wetSoon(now); // what the forecasts have for the next hours
 rainWatch.on('coming', (c) => broadcast('rainComing', c));
 rainWatch.on('card', (c) => broadcast('rainCard', c));
@@ -1304,7 +1305,7 @@ const server = http.createServer(async (req, res) => {
     m = /^\/api\/weather\/rainbow\/tile\/(\d{13})\/([57])\/(\d{2,3})\/(\d{2,3})\.png$/.exec(p);
     if (m) { let pic = null; try { pic = await rainbow.tile(+m[1], +m[2], +m[3], +m[4]); } catch (e) { /* gone */ } if (!pic) { res.writeHead(502); return res.end(); } res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=7200' }); return res.end(pic); }
     if (p === '/api/weather/lightning') return send(res, 200, Object.assign({ on: lightning.on_(), card: lightning.card(), error: lightning.error || null }, lightning.view()));
-    if (p === '/api/weather/radar') return send(res, 200, { on: rainWatch.on_(), last: rainWatch.view(), card: rainWatch.card(), log: (store.load().rainLog || []).slice(-24), error: rainWatch.error || null });
+    if (p === '/api/weather/radar') return send(res, 200, { on: rainWatch.on_(), last: rainWatch.view(), card: rainWatch.card(), log: (store.load().rainLog || []).slice(-24), round: rainWatch.gauges.beside(Date.now()), mine: weather.mine(), error: rainWatch.error || null });
     if (p === '/api/weather/history') return send(res, 200, weather.historyView());
     m = /^\/api\/photos\/(add|remove|settings|sync)$/.exec(p);
     if (m && req.method === 'POST') {

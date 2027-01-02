@@ -30,6 +30,9 @@ test('weather survives a restart and a refusal', async () => {
   assert.strictEqual(v.data.forecast.high, 19); assert.strictEqual(v.data.forecast.icon, 'rain'); assert.deepStrictEqual(v.data.forecast.days.map((x) => x.name), ['Thu', 'Fri']);
   k.ingestLocal(new URLSearchParams({ tempf: '68' })); assert.strictEqual(k.view().data.temp, 20, 'the console comes first');
   refuse = false; const n = new Weather(); await n.configure({ apiKey: 'new' }); v = n.view(); assert.strictEqual(v.error, null); assert.ok(!v.data.backup); assert.strictEqual(v.data.temp, 18.4); assert.strictEqual(v.data.forecast.high, 21);
+  // The stations round home have it too: then theirs, not the forecast for the area.
+  refuse = 500; delete store.load().weatherLast; const near = new Weather(); near.beside = () => ({ n: 3, temp: 17.3, hum: 77, wind: 12, gust: 19, dir: 300, total: 2.4 }); await near.refresh(); v = near.view().data;
+  assert.deepStrictEqual([v.temp, v.humidity, v.wind, v.gust, v.windDir, v.rainToday, v.round, v.feelsLike], [17.3, 77, 12, 19, 300, 2.4, 3, 16.1]); assert.strictEqual(near.mine().temp, undefined, 'and those are not its own'); refuse = false;
   refuse = 429; delete store.load().weatherLast; delete store.load().weatherPlace;
   const c = new Weather(); await c.refresh(); assert.strictEqual(c.view().data, null);
   c.ingestLocal(new URLSearchParams({ tempf: '68', windspeedmph: '5', humidity: '50' })); // the console's own reading fills in

@@ -329,6 +329,9 @@ test('a "might" card takes a second one that has the rain: a gauge on the way, o
   assert.ok(!(await go(0)).some((t) => /^Might/.test(t)), 'the radar alone'); assert.ok((await go(0.25)).some((t) => /^Might/.test(t)), 'a gauge on the way caught some');
   const w = watch(() => HOME), t = Date.now(), says = (l) => { st.rainCard = null; w.last = Object.assign({ at: t }, l); return w.next(t).text; };
   assert.deepEqual([says({ nearer: 0.1, move: { x: 30, y: 0 }, speed: 30 }), says({ nearer: 0.1, move: { x: 30, y: 0 }, speed: 30, upwind: true }), says({ near: 0.2 }), says({ near: 0.2, move: { x: 30, y: 0 }, speed: 30 })], ['Rain passing by', 'Rain about', 'Light rain about', 'Light rain passing by']);
+  // The stations round home: with the one here silent, two that are wet say it rains; with a trace over home and two dry ones, no card out of the blue.
+  const near = async (mine, by, colour) => { const far = shower(-60, -120, 40, 0, 30, 30); n++; rain = (e, s, m) => (far(e, s, m) >= 0 ? far(e, s, m) : colour); st.rainCard = null; delete st.rainMind; const x = new R.RainWatch(() => HOME, () => mine, { look: async () => [], nearby: async (h, id, t) => Object.assign({ at: t, n: 3 }, by), spare: () => false }); for (const m of [4, 14, 24, 34, 44]) { frames = back(m); await x.check(T0 + m * 60000); } return (st.rainCard || {}).title; };
+  assert.equal(await near(null, { wet: 2, dry: 0, rate: 2.2 }, 0x0077aa), 'It\'s raining'); assert.equal(await near(0, { wet: 0, dry: 3, rate: 0 }, 0x0099cc), undefined); assert.equal(await near(0, { wet: 2, dry: 0, rate: 0.3 }, 0x0099cc), 'It\'s spitting');
   st.rainCard = null; delete st.rainMind;
 });
 

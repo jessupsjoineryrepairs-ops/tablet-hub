@@ -3079,6 +3079,11 @@
     fetch('/api/weather/days').then(function (r) { return r.json(); }).then(function (j) { mine.days = j.days || []; mine.stAt = 0; if (state.wx === mine && state.sheetMode === 'wx') renderWx(); }, function () { mine.days = []; });
     liveTimer = setInterval(loadWx, 60000);
   }
+  // The weather stations round home, beside the one here. And when the gauge here seems to miss rain that all the others have.
+  function wxRound(n, me) {
+    if (!n) return ''; var deg = function (v) { return v == null ? '–' : Math.round(v * 10) / 10 + '°C'; }, mm = function (v) { return v == null ? '–' : Math.round(v * 10) / 10 + ' mm'; };
+    return '<p class="wx-round"><b>' + n.n + ' other weather stations within ' + Math.ceil(n.km) + ' km</b><br>Today: ' + mm(n.total) + ' of rain, yours ' + mm(me.total) + '. Now: ' + deg(n.temp) + ', yours ' + deg(me.temp) + '.' + (n.total >= 4 && me.total != null && me.total < n.total * 0.2 ? '<br>Your gauge has caught far less than theirs today. Leaves or a cobweb may be in it.' : '') + '</p>';
+  }
   var wxRetry = null, wxCache = { points: null, hourly: null };
   function loadWx() {
     clearTimeout(wxRetry);
@@ -3326,7 +3331,7 @@
     if (e.target.closest('[data-rainwhy]')) { // what it said today and what it went by: for when it was wrong
       if (w.why) { w.why = ''; return renderWx(); }
       fetch('/api/weather/radar').then(function (r) { return r.json(); }).then(function (j) {
-        var amt = function (v) { return v == null ? '–' : v + ' mm/h'; }; w.why = '<table class="wx-log"><tr><th>Time</th><th>The card</th><th>Your gauge</th><th>Radar</th></tr>' + ((j.log || []).slice().reverse().map(function (l) { return '<tr><td>' + hm(new Date(l.at)) + '</td><td>' + esc(l.said) + '</td><td>' + amt(l.gauge) + '</td><td>' + amt(l.radar) + ' <i>' + (l.by === 'rainbow' ? 'Rainbow, ' : '') + l.old + ' min old' + (l.down < 60 ? ', little of it gets down' : '') + '</i></td></tr>'; }).join('') || '<tr><td colspan="4">Nothing yet.</td></tr>') + '</table>';
+        var amt = function (v) { return v == null ? '–' : v + ' mm/h'; }; w.why = '<table class="wx-log"><tr><th>Time</th><th>The card</th><th>Your gauge</th><th>Radar</th></tr>' + ((j.log || []).slice().reverse().map(function (l) { return '<tr><td>' + hm(new Date(l.at)) + '</td><td>' + esc(l.said) + '</td><td>' + amt(l.gauge) + '</td><td>' + amt(l.radar) + ' <i>' + (l.by === 'rainbow' ? 'Rainbow, ' : '') + l.old + ' min old' + (l.down < 60 ? ', little of it gets down' : '') + '</i></td></tr>'; }).join('') || '<tr><td colspan="4">Nothing yet.</td></tr>') + '</table>' + wxRound(j.round, j.mine || {});
         if (state.wx === w) renderWx();
       }).catch(function () {}); return;
     }
