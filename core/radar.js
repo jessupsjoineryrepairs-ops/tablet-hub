@@ -333,14 +333,14 @@ class RainWatch extends EventEmitter {
   taken(f) { return !f.unsure && (f.till - f.t >= 20 * 60000 || f.hourly) && f.t % 3600000 <= 35 * 60000 ? f.t - f.t % 3600000 : f.t; }
   // For the live rain map (public/rainmap.js): the real pictures of the last hours, and how much rain there is about.
   async map(now) {
-    now = now || Date.now(); const bow = this.rainbow && this.rainbow.map ? this.rainbow.map(this.place(), now) : null, spots = this.spots(now); let failed = null; try { await this.pull(now); } catch (e) { failed = e; } const l = this.last && now - this.last.at < 20 * 60000 ? this.last : {};
+    now = now || Date.now(); const bow = this.rainbow && this.rainbow.map ? this.rainbow.map(this.place(), now) : null, spots = this.spots(now), drift = require('./drift').get(now); let failed = null; try { await this.pull(now); } catch (e) { failed = e; } const l = this.last && now - this.last.at < 20 * 60000 ? this.last : {};
     const out = { now, src: 'radar', bow: this.rainbow ? this.bowSays(now, l) : '', spots: await spots, frames: this.known().map((f) => ({ t: this.taken(f), id: f.t, path: f.path })), move: l.move || null, about: l.about == null ? null : l.about }, mine = out.frames[out.frames.length - 1];
     // Rainbow's own radar pictures, when it has them for here and they are newer than ours. They take a moment: the map asks again for them soon.
     if (bow) { let late = null; const b = await Promise.race([bow, new Promise((r) => { late = setTimeout(() => r('wait'), this.patience || 5000); })]); clearTimeout(late);
       if (b === 'wait') out.soon = true; else if (b && b.length > 1 && (!mine || b[b.length - 1].t > mine.t)) {
         // Ours go along as long as they aren't too old: where Rainbow leaves out light rain that ours have, the map shows it all the same (2 January 2027: a dry map, and light rain from Auckland to Tauranga on MetService's).
         if (mine && b[b.length - 1].t - mine.t < OLD) out.own = out.frames.slice(-2); out.frames = b; out.src = 'rainbow'; out.about = null; } }
-    if (failed && !out.frames.length) throw failed; return out;
+    out.drift = await drift; if (failed && !out.frames.length) throw failed; return out; // (drift: what carries the rain along)
   }
   // Rainbow's line on the map. Not that it's dry for hours while there is rain about that it doesn't have.
   bowSays(now, l) { const t = this.rainbow.says(now); return /^(no rain|dry)/.test(t) && (l.blind || l.near >= 0.05 || l.wet || l.due || l.coming || this.gauge() > 0) ? '' : t; }
