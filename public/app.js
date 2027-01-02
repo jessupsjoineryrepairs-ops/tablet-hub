@@ -6596,14 +6596,6 @@
       if (window.HubKnows) h += HubKnows.html(name);
       h += '<h3>How easily it wakes</h3>' + '<div class="sens-row">' + [[1, 'Careful', 'fewest false wakes'], [2, 'Balanced', ''], [3, 'Very sensitive', 'hears you from further away']].map(function (o) { return '<button class="sens-btn' + ((V.wakeSensitivity || 2) === o[0] ? ' sel' : '') + '" data-sens="' + o[0] + '"><b>' + o[1] + '</b><small>' + o[2] + '</small></button>'; }).join('') + '</div><div class="muted small">Wakes when nobody called? Choose Careful. Misses you? Choose Very sensitive.</div>' + earTryHtml();
       h += '<h3>False alarms and microphone</h3><div id="vStatus" class="small">' + voiceStatusHtml() + '</div>';
-      var aliases = V.aliases || [];
-      var targets = visibleDevices().filter(function (d) { return d.kind !== 'camera' && d.kind !== 'bridge'; }).map(function (d) { return ['device:' + d.id, d.name]; })
-        .concat(state.rooms.map(function (r) { return ['room:' + r, 'Room: ' + r]; }), state.automation.scenes.map(function (x) { return ['scene:' + x.id, 'Scene: ' + x.name]; }));
-      var targetName = function (t) { var f = targets.filter(function (x) { return x[0] === t; })[0]; return f ? f[1] : t; };
-      h += '<h3>Nicknames</h3><div class="sub">Not needed for most things: "the lounge nanoleaf" works by itself.</div>' +
-        aliases.map(function (a, i) { return '<div class="set-row"><div><b>' + esc(a.name) + '</b> → ' + esc(targetName(a.target)) + '</div><button class="btn danger" data-alias-rm="' + i + '">Remove</button></div>'; }).join('') +
-        how('addalias', 'Add a nickname', '<div class="field-grid"><label>Nickname<input id="aliasName" autocomplete="off"></label><label>means<select id="aliasTarget">' + targets.map(function (t) { return opt(t[0], t[1], ''); }).join('') + '</select></label></div>' +
-        '<div class="row"><button class="btn" data-alias-add>Add nickname</button></div>');
       h += '<h3>Keys and set-up</h3>' +
         (AI.geminiKey && !brainBad ? '<div class="sub">✓ ' + (st && st.ok ? 'Working with ' + esc(st.model) : 'Gemini key saved') + '</div>' : '') +
         (AI.liveProblem ? '<div class="warn small">Live conversation didn\'t start at ' + hm(new Date(AI.liveProblem.at)) + ': ' + esc(AI.liveProblem.error) + ' The slower way was used instead.</div>' : '') +
@@ -6896,15 +6888,6 @@
         voiceConfirmId = r.confirm ? r.confirm.id : null;
         if (r.pin) voicePin(r.pin);
       }, fail);
-    }
-    if (b.hasAttribute('data-alias-add') || (v = b.getAttribute('data-alias-rm'))) {
-      var al = ((state.voice && state.voice.aliases) || []).slice();
-      if (v) al.splice(Number(v), 1);
-      else {
-        if (!$('aliasName').value.trim()) return toast('Type the nickname first', true);
-        al.push({ name: $('aliasName').value.trim(), target: $('aliasTarget').value });
-      }
-      return api('POST', '/api/voice/settings', { aliases: al }).then(function (r) { state.voice = r; renderSettings(); if (window.HubVoice) HubVoice.refresh(); }, fail);
     }
     if (b.hasAttribute('data-ai-save')) {
       var body2 = { geminiModel: $('aiModel').value };

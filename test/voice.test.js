@@ -312,3 +312,12 @@ test('"block" is off, whatever else came along with it, and needs no PIN; only "
     assert.deepStrictEqual(['block kids', 'set a lock the kids devices in 20 minutes', 'Kids devices off', 'turn the kids internet off', 'unblock kids', 'kids internet back on', 'kids bath', 'pasta'].map(P.wants), ['off', 'off', 'off', 'off', 'on', 'on', null, null]);
   } finally { store.load().security = had; }
 });
+
+test('nicknames saved before their page went out of Settings keep working, also after Nova\'s other settings are saved', async () => {
+  const h = home(), v = store.load().voice; v.aliases = [{ name: 'big light', target: 'device:a' }];
+  try {
+    await h.voice.command('turn on the big light', 'x'); assert.deepStrictEqual(h.calls, [['a', 'power', true]]);
+    h.voice.configure({ name: 'Nova', enabled: true, speak: true, wakeScreen: true }); assert.deepStrictEqual(store.load().voice.aliases, [{ name: 'big light', target: 'device:a' }]);
+    await h.voice.command('turn off the big light', 'x'); assert.deepStrictEqual(h.calls[1], ['a', 'power', false]);
+  } finally { v.aliases = []; }
+});
