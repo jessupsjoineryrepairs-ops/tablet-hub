@@ -50,8 +50,8 @@ test('rain that Rainbow leaves out is laid under its pictures, moved on; what it
   // Two fields of light rain that go 30 dots an hour east: Rainbow has neither. Three pictures of it, from ten minutes before to fifty after the last hourly one.
   const A = pic(0, [170, 300, 60, 24], [400, 650, 50, 24]), B = pic(60, [200, 300, 60, 24], [430, 650, 50, 24]), none = [50, 70, 110].map((t) => pic(t)), got = H.beneath(none, A, B), mid = (p, y) => { let l = w, r = 0; for (let x = 0; x < 320; x++) if (at(p, x, y)) { l = Math.min(l, x); r = Math.max(r, x); } return (l + r) / 2; };
   assert.equal(got.length, 3); got.forEach((p, i) => { assert.equal(p.t, none[i].t); assert.ok(at(p, 200, 300) >= (i < 2 ? 20 : 15) && at(p, 430, 650) >= (i < 2 ? 20 : 15), String(i)); }); assert.ok(at(got[2], 200, 300) < at(got[1], 200, 300) - 2, 'the older it is the fainter'); assert.ok(Math.abs(mid(got[2], 300) - mid(got[0], 300) - 30) < 7, mid(got[0], 300) + ' ' + mid(got[2], 300)); assert.ok(none.every((p) => !p.px.some((v) => v)), 'theirs are left as they are');
-  // Rainbow has the first one, a bit further on: that one stays just as it is. The other is still put in.
-  const some = [50, 70, 110].map((t) => pic(t, [215 + (t - 60) / 2, 306, 56, 26])), two = H.beneath(some, A, B); two.forEach((p, i) => { assert.ok(at(p, 430, 650) >= 15); for (let y = 200; y < 420; y += 4) for (let x = 100; x < 320; x += 4) assert.equal(at(p, x, y), at(some[i], x, y)); });
+  // Rainbow has the first one, a bit further on (7 km, as measured that evening): that one stays just as it is. The other is still put in.
+  const some = [50, 70, 110].map((t) => pic(t, [207 + (t - 60) / 2, 303, 57, 26])), two = H.beneath(some, A, B); two.forEach((p, i) => { assert.ok(at(p, 430, 650) >= 15); for (let y = 200; y < 420; y += 4) for (let x = 100; x < 320; x += 4) assert.equal(at(p, x, y), at(some[i], x, y)); });
   // It has all of it: the very same pictures. And only the core of a shower: the light rain round it is put in, the core isn't there twice.
   const all = [60, 80].map((t) => pic(t, [200 + (t - 60) / 2, 300, 60, 24], [430 + (t - 60) / 2, 650, 50, 24])); assert.ok(H.beneath(all, A, B).every((p, i) => p === all[i]));
   const core = H.beneath([60, 110].map((t) => pic(t, [225, 300, 18, 100])), pic(0, [170, 300, 60, 24], [170, 300, 16, 100]), pic(60, [200, 300, 60, 24], [200, 300, 16, 100])); assert.ok(core.every((p) => at(p, 212, 328) >= 15 && at(p, 225, 300) === 100 && at(p, 197, 300) < 60), core.map((p) => at(p, 197, 300)).join());
@@ -60,4 +60,16 @@ test('rain that Rainbow leaves out is laid under its pictures, moved on; what it
   // The colours of a real square of that day: from the thinnest to just below the first blue.
   const dust = [[142, 133, 111, 94], [158, 147, 117, 110], [170, 158, 121, 120], [194, 180, 130, 140], [214, 200, 143, 170], [222, 208, 151, 190]].map((c) => H.field(Uint8Array.from(Array(9).fill(c).flat()), 3, 3)[4]); assert.ok(dust.every((v, i) => v >= 17 && v <= 30 && (!i || v >= dust[i - 1])), dust.join());
   assert.ok(H.field(Uint8Array.from(Array(9).fill([136, 221, 238, 255]).flat()), 3, 3)[4] >= dust[5]); assert.equal(H.field(Uint8Array.from(Array(9).fill([133, 125, 106, 78]).flat()), 3, 3)[4], 0);
+});
+
+// The evening of 2 January 2027, held against MetService's radar: a band over the Kaimais had been wiped off by gauges that it had only just reached, and the heavy rain in the west was as pale as drizzle.
+test('a dry gauge only speaks for rain that has been over it; and the rain is as hard as the radar had it at the same time', () => {
+  const box = { window: {}, Math, Uint8Array, Float32Array }; require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../public/rainmap.js'), 'utf8'), box); const H = box.window.HubRain, w = 600, h = 900, M = 60000;
+  const pic = (t, ...l) => { const px = new Uint8Array(w * h); for (const [a, b, c, d, v] of l) for (let y = b; y < d; y++) for (let x = a; x < c; x++) px[y * w + x] = v; return { t: t * M, w, h, px }; }, go = Array(108).fill([85 / w, 0]), at = (p, x, y) => p.px[y * w + x];
+  const band = pic(0, [280, 200, 300, 600, 45]), all = pic(0, [20, 200, 420, 600, 45]); // 20 dots wide, and 400; both 85 dots an hour to the east
+  assert.ok(H.heard(band, go, 60 * M, 298, 400, 0, 60) < 0.2, 'there for a quarter of an hour at most'); assert.ok(H.heard(all, go, 60 * M, 298, 400, 0, 60) > 0.9, 'over it all that time, and not a drop'); assert.equal(H.heard(all, go, 60 * M, 298, 400, 0, 5), 0, 'dry for five minutes');
+  const gauge = (s) => H.dryAt([Object.assign({ lat: -37.7, lon: 176.2, rate: 0, dry: 60 }, s)])[3]; assert.equal(gauge({ heard: 0 }), 0); assert.ok(gauge({ heard: 0.5 }) < gauge({}) * 0.6);
+  // Rainbow: all of it light. The radar of an hour ago: the north half heavy. Rain that the radar has lighter, or not at all, stays as it is.
+  const R = (t, v) => pic(t, [60 + t, 200, 260 + t, 400, v], [60 + t, 400, 260 + t, 600, 60]), A = R(-60, 105), B = R(0, 105), bow = [0, 20, 40, 60].map((t) => R(t, 60)), got = H.beneath(bow, A, B, null, WIND(85 * 14.4 * 88.1 / w, 0)), z = got[3];
+  assert.ok(at(z, 220, 300) > 95 && at(z, 220, 300) < 115, String(at(z, 220, 300))); assert.ok(at(z, 220, 560) < 66, String(at(z, 220, 560))); assert.equal(at(z, 400, 300), 0); assert.ok(z.up); const same = [0, 20, 40, 60].map((t) => R(t, 105)); assert.ok(H.beneath(same, A, B, null, WIND(85 * 14.4 * 88.1 / w, 0)).every((p, i) => p === same[i]), 'as hard already: the very same pictures');
 });
