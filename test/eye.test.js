@@ -78,6 +78,8 @@ test('an insect in front of the lens isn\'t somebody', () => {
   const d = (is, sure, x) => ({ is, sure, x: x === undefined ? 0.4 : x, y: 0.3, w: 0.1, h: 0.3 }); // (broad and flickering: a moth; slim, or plain every time: somebody)
   assert.ok(S.unsure(d('person', 0.78), 0.6)); assert.ok(!S.unsure(d('person', 0.78), 0.35)); assert.ok(!S.unsure(d('person', 0.93), 0.9)); assert.ok(S.unsure(d('dog', 0.7), 1.2)); assert.ok(!S.unsure(d('car', 0.5), 2));
   assert.deepStrictEqual([S.holds(d('person', 0.78), 0.66, 0.35), S.holds(d('person', 0.68), 0.66, 0.28), S.holds(d('person', 0.69), 0.69, 0.9), S.holds(d('person', 0.65), 0.33, 0.47), S.holds(d('person', 0.54, 0.95), 0.6, 0.1), S.holds(d('dog', 0.72), 1, 0.3), S.holds(d('dog', 0.72), 1, 0.7)], [false, false, true, true, false, false, true]);
+  // Somebody on a bike is out of that place half a second later, but seen just as large in another picture. Something of another size there is something else.
+  const at = (shot, sure, x, o) => Object.assign(d('person', sure, x), { shot }, o), l = [at(0, 0.77, 0.1), at(1, 0.88, 0.5), at(1, 0.5, 0.5), at(2, 0.9, 0.8), at(3, 0.95, 0.2, { h: 0.5, w: 0.17 }), Object.assign(d('dog', 0.9, 0.3), { shot: 4 })]; assert.deepStrictEqual(S.others(l, l[0]), [0.88, 0.9]); assert.deepStrictEqual(S.others([l[0]], l[0]), []);
 });
 
 // "The front lawn camera is picking up a piece of a bush and classing it as a person" (2 January 2027)

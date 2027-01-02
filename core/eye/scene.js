@@ -108,10 +108,13 @@ async function recording(look, { file, views, len, dim, all, others }) {
 // the next. "wide" is the width in heights; "two" how sure it was at the two best of the other looks.)
 const unsure = (d, wide) => (PETS.includes(d.is) ? d.sure < 0.9 : d.is === 'person' ? d.sure < (wide < SLIM ? 0.7 : 0.9) : false), edge = (d) => d.x < 0.01 || d.x + d.w > 0.99 || d.y + d.h > 0.99;
 const holds = (d, wide, two) => (PETS.includes(d.is) ? two >= 0.6 : wide < SLIM ? two >= 0.4 : edge(d) ? two >= 0.5 && d.sure + 2 * two >= 1.6 : d.sure + 2 * two >= 1.89);
+// Somebody who runs or rides is out of that place half a second later: people on a bike were thrown away with the insects (2 January 2027). But they were seen somewhere else, just as large, in another picture: that counts
+// as a look. The surest of each of the other pictures.
+function others(l, d) { const by = new Map(); for (const e of l) if (e.shot !== d.shot && sortOf(e) === sortOf(d) && Math.abs(Math.log(e.h / d.h)) < 0.3 && Math.abs(Math.log(e.w / d.w)) < 0.45) by.set(e.shot, Math.max(by.get(e.shot) || 0, e.sure)); return [...by.values()]; }
 async function real(look, file, shots, l, len) {
   const out = [], good = new Set(), wide = (d) => d.w * shots[d.shot].pic.w / (d.h * shots[d.shot].pic.h), tried = {}; for (const d of l) if (!unsure(d, wide(d))) good.add(sortOf(d));
   for (const d of l.slice().sort((a, b) => b.sure - a.sure)) {
-    if (good.has(sortOf(d))) { out.push(d); continue; } tried[sortOf(d)] = (tried[sortOf(d)] || 0) + 1; if (tried[sortOf(d)] > 4) continue; const s = shots[d.shot], seen = [];
+    if (good.has(sortOf(d))) { out.push(d); continue; } tried[sortOf(d)] = (tried[sortOf(d)] || 0) + 1; if (tried[sortOf(d)] > 4) continue; const s = shots[d.shot], seen = others(l, d);
     for (const dt of [-0.35, 0.35, -0.7, 0.7]) {
       const t = s.t + dt; if (t < 0 || t > len - 0.2) continue; let p; try { p = await frame(file, t); } catch (e) { continue; } const side = Math.min(Math.max(p.w, p.h), Math.max(260, d.h * p.h * 1.7, d.w * p.w * 1.7)), x = (d.x + d.w / 2) * p.w - side / 2, y = (d.y + d.h / 2) * p.h - side / 2;
       const same = (await look(p, [{ x, y, side }], 0.2)).filter((e) => sortOf(e) === sortOf(d) && Math.abs(Math.log(e.h / d.h)) < 0.5).sort((a, b) => b.sure - a.sure)[0]; seen.push(same ? same.sure : 0);
@@ -138,4 +141,4 @@ async function vehicles(look, { pics, dim, wide }) {
   const out = []; for (let n = 0; n < pics.length && n < 3; n++) { const p = await jpeg(Buffer.from(pics[n])), long = Math.max(p.w, p.h), side = Math.min(p.w, p.h), at = (s) => ({ x: (p.w - s) / 2, y: (p.h - s) / 2, side: s }); let l = (await look(p, (wide ? tiles(p.w, p.h) : []).concat(at(long)), 0.22)).filter((d) => CARS.includes(d.is)); if (!l.length && !wide && long > side * 1.2) l = (await look(p, [at(side)], 0.22)).filter((d) => CARS.includes(d.is));
     for (const d of l) { const c = colour(p, d), k = (v) => Math.round(Math.max(0, Math.min(1, v)) * 1000); out.push({ n, body: d.is, sure: Math.round(d.sure * 100), box: [k(d.y), k(d.x), k(d.y + d.h), k(d.x + d.w)], colour: dim ? '' : c.name, dark: c.dark, light: c.light, strong: c.strong }); } } return out;
 }
-module.exports = { SQUARE, unsure, holds, riding, stays, alike, recording, vehicles, movers, emptied, words, colour, around, tiles, moved, ppm, jpeg, frame, stands: (look, a) => garden.stands({ frame, alike, moved, small }, look, a) };
+module.exports = { SQUARE, unsure, holds, others, riding, stays, alike, recording, vehicles, movers, emptied, words, colour, around, tiles, moved, ppm, jpeg, frame, stands: (look, a) => garden.stands({ frame, alike, moved, small }, look, a) };
