@@ -1,0 +1,38 @@
+'use strict';
+// A dog is called a dog, and the one of the house by its name (core/pets.js, core/eye/which.js). "On the doorbell it's being called a cat or a sheep" (2 January 2027)
+const test = require('node:test'), assert = require('node:assert');
+const P = require('../core/pets'), { which, again, sort } = require('../core/eye/which'), R = require('../core/eye/run');
+
+test('which animal it is: looked at from close by in all four directions; the picture as it is counts most, and what is plain twice isn\'t looked at a third time', async () => {
+  const pics = [{ w: 1000, h: 500, n: 0 }, { w: 1000, h: 500, n: 1 }, { w: 1000, h: 500, n: 2 }, { w: 1000, h: 500, n: 3 }], d = (shot, is, sure) => ({ shot, is, sure, x: 0.4, y: 0.4, w: 0.1, h: 0.2 }); let asked = [], say = () => null;
+  const look = async (p, [q]) => { asked.push([p.n, q.turn, q.side, q.x, q.y]); const r = say(p.n, q.turn); return r ? [{ is: 'pet', sure: r[0], tell: r[1], x: 0.41, y: 0.42, w: 0.08, h: 0.15 }, { is: 'pet', sure: 1, tell: -9, x: 0.8, y: 0.1, w: 0.05, h: 0.1 }, { is: 'dog', sure: 1, x: 0.4, y: 0.4, w: 0.1, h: 0.2 }] : []; };
+  say = (n, turn) => (turn === 2 ? [0.9, 3] : [0.5, -1]); const v = await which(look, pics, [d(0, 'cat', 0.5), d(0, 'sheep', 0.9), d(1, 'cat', 0.6)]); assert.ok(v > 0.2 && v < 3, 'upside down it was a dog, and plainly: ' + v); assert.strictEqual(sort(v), 'dog');
+  assert.strictEqual(asked.length, 8); assert.deepStrictEqual(asked.slice(0, 4).map((a) => a[1]), [0, 1, 2, 3]); assert.deepStrictEqual(asked[0].slice(2).map(Math.round), [135, 383, 183], 'close round it');
+  asked = []; say = () => [0.9, -4]; assert.strictEqual(await which(look, pics, [d(0, 'cat', 0.9), d(1, 'cat', 0.9), d(2, 'cat', 0.9)]), -4); assert.strictEqual(asked.length, 8); asked = []; say = () => null; assert.strictEqual(await which(look, pics, [0, 1, 2, 3].map((n) => d(n, 'pet', 0.5))), null); assert.strictEqual(asked.length, 12, 'three moments at most');
+  assert.deepStrictEqual([[1], [0], [0, true], [-1], [-1, true], [-2, true], [null, true], [undefined]].map((a) => sort(...a)), ['dog', 'pet', 'dog', 'pet', 'pet', 'cat', 'pet', 'pet'], 'what could be either is the dog, where there is one');
+  // One that was sorted before: first where it is.
+  const T = { frame: async (f, t) => { if (t > 5) throw new Error('no'); return { w: 1000, h: 500, n: 9, t }; }, tiles: () => [{ x: 0, y: 0, side: 1000 }] }, seen = async (p, [q]) => (q.turn === undefined ? (p.t > 2 ? [d(0, 'cat', 0.7), { is: 'car', sure: 0.9, x: 0, y: 0, w: 0.1, h: 0.1 }] : []) : [{ is: 'pet', sure: 0.6, tell: 1.5, x: 0.4, y: 0.4, w: 0.1, h: 0.2 }]); assert.strictEqual(await again(T, seen, 'f', [1, 3, 9, 4], 20), 1.5); assert.strictEqual(await again(T, async () => [], 'f', [1, 3], 20), null);
+});
+
+test('a turned picture: the same as when it\'s turned by hand, and what is found lies where it is in the picture itself', () => {
+  const w = 320, px = Buffer.alloc(w * w * 3); let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647, put = (cx, cy, rx, ry, c) => { for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 < 1) for (let k = 0; k < 3; k++) px[(y * w + x) * 3 + k] = Math.max(0, Math.min(255, c[k] + (rnd() - 0.5) * 40)); };
+  for (let i = 0; i < px.length; i += 3) { px[i] = 80 + rnd() * 20; px[i + 1] = 120 + rnd() * 20; px[i + 2] = 70; } const coat = [215, 195, 160], legs = [205, 185, 150], ear = [180, 150, 110], dark = [20, 20, 20]; // (a dog, more or less)
+  put(150, 170, 70, 38, coat); put(225, 130, 30, 27, coat); for (const x of [105, 125, 180, 198]) put(x, 226, 9, 40, legs); put(212, 112, 8, 18, ear); put(240, 112, 8, 18, ear); put(235, 128, 4, 4, dark); put(218, 128, 4, 4, dark); put(228, 142, 7, 5, dark); put(80, 145, 8, 26, coat);
+  const look = (p, turn) => R.look(p, w, w, { x: 0, y: 0, side: w, turn }, 0.05, true).filter((d) => d.is === 'pet')[0], near = (a, b) => ['sure', 'x', 'y', 'w', 'h'].forEach((k) => assert.ok(Math.abs(a[k] - b[k]) < 0.01, k + ' ' + a[k] + ' ' + b[k])); R.load();
+  const by = { 1: (x, y) => [y, w - 1 - x], 2: (x, y) => [w - 1 - x, w - 1 - y], 3: (x, y) => [w - 1 - y, x] }, back = { 1: (d) => ({ x: d.y, y: 1 - d.x - d.w, w: d.h, h: d.w }), 2: (d) => ({ x: 1 - d.x - d.w, y: 1 - d.y - d.h, w: d.w, h: d.h }), 3: (d) => ({ x: 1 - d.y - d.h, y: d.x, w: d.h, h: d.w }) };
+  const up = look(px, 0); near(up, look(px)); assert.ok(up.sure > 0.2 && typeof up.tell === 'number'); assert.strictEqual(look(px).tell, undefined, 'only when it\'s asked');
+  for (const turn of [1, 2, 3]) { const t = Buffer.alloc(px.length); for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) { const [X, Y] = by[turn](x, y); px.copy(t, (y * w + x) * 3, (Y * w + X) * 3, (Y * w + X) * 3 + 3); } const a = look(px, turn), b = look(t, 0); assert.ok(a && b, 'turned ' + turn); assert.strictEqual(a.tell, b.tell); near(a, Object.assign({ sure: b.sure }, back[turn](b))); }
+});
+
+test('the words: a dog is a dog, a cat stays a cat, and the dog of the house has its name', () => {
+  const h = { name: 'Biscuit', looks: 'a curly one' }, say = (what, o, home) => P.say(Object.assign({ what }, o), home === undefined ? h : home), tell = (n, o) => Object.assign({ pet: { tell: n } }, o), told = { told: 1 };
+  assert.deepStrictEqual([say('Cat', tell(2)), say('Sheep', tell(2)), say('Animal', tell(-0.5)), say('Cat', tell(-3)), say('Dog', tell(-1)), say('Person and a cat', tell(1)), say('Dog and a sheep', tell(1)), say('2 sheep', tell(1)), say('White car and an animal', tell(-2))], ['Biscuit', 'Biscuit', 'Biscuit', 'Cat', 'Animal', 'Person and Biscuit', 'Biscuit', '2 dogs', 'White car and a cat']);
+  assert.deepStrictEqual([say('Cat', tell(2), null), say('Sheep', tell(0), null), say('Animal', tell(-0.5), null), say('Sheep', {}, null), say('Cat', {}), say('', tell(2)), say('Person', tell(2))], ['Dog', 'Animal', 'Animal', 'Sheep', 'Cat', '', 'Person'], 'no dog in the house, or not looked at yet');
+  // What Google wrote: it can read a picture, so a cat stays one, unless the tablet is sure.
+  assert.deepStrictEqual([say('A white, fluffy dog walks across the porch', told), say('A man and a dog', told), say('A woman walks her small cream-coloured dog', told), say('A sheep stands at the door', told), say('A cat sits on the mat', tell(0.5, told)), say('A cat sits on the mat', tell(2, told)), say('The dog\'s tail goes past', told), say('Two dogs run past', told), say('A person eats a hot-dog', told), say('A golden retriever', told)],
+    ['Biscuit walks across the porch', 'A man and Biscuit', 'A woman walks Biscuit', 'Biscuit stands at the door', 'A cat sits on the mat', 'Biscuit sits on the mat', 'Biscuit\'s tail goes past', 'Two dogs run past', 'A person eats a hot-dog', 'Biscuit']);
+  // Another dog, says Google or somebody here; and the other way round.
+  assert.deepStrictEqual([say('A black dog', { told: 1, pet: { ours: false } }), say('Dog', { pet: { tell: 3, mine: false } }), say('A black dog', { told: 1, pet: { ours: false, mine: true } }), say('Cat', { pet: { tell: -4, mine: true } }), say('Person', { pet: { mine: true } }), say('', { pet: { mine: true } }), say('Dog', { pet: { mine: true } }, null)], ['A black dog', 'Dog', 'Biscuit', 'Biscuit', 'Person and Biscuit', 'Biscuit', 'Dog']);
+  assert.strictEqual(say('Dog', {}, { name: '$& $1', looks: '' }), '$& $1'); assert.strictEqual(P.clean('  <b>Bis"cuit</b>\n ', 30), 'b Bis cuit /b'); assert.strictEqual(P.clean('x'.repeat(99), 30).length, 30);
+  assert.ok(!P.hint(h).includes('Biscuit') && P.hint(h).includes('a curly one') && !/"ours"/.test(P.hint({ name: 'Biscuit', looks: '' })) && !/"ours"/.test(P.hint(null)), 'Google hears what it looks like, not its name');
+});
