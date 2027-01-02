@@ -2077,8 +2077,8 @@ body.night .ls-open small { color: #b9b0ff; }
 }
 
 /* A camera at full size: nothing behind it is drawn, so the tablet can keep up with the video. */
-body.cam-open > .pages, body.cam-open > .bg-photo { visibility: hidden; }
-body.cam-open > .pages *, body.cam-open > .bg-photo * { animation-play-state: paused !important; visibility: hidden !important; }
+body.cam-open > .pages, body.cam-open > .bg-photo, body.nv-open > .pages, body.nv-open > .bg-photo { visibility: hidden; }
+body.cam-open > .pages *, body.cam-open > .bg-photo *, body.nv-open > .pages *, body.nv-open > .bg-photo * { animation-play-state: paused !important; visibility: hidden !important; }
 
 /* One size of tile in every room, however many there are: a couple of devices don't stretch to fill the page. */
 @media (min-width: 901px) {
