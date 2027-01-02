@@ -16,8 +16,9 @@ const ZOOM = 6, TILE = 512, HALF = 200, CELL = 2; // a map of 400 km round home,
 const XS = [61, 62, 63], YS = [38, 39, 40, 41], KEEP = 3 * 3600000, OLD = 100 * 60000; // the tiles that show New Zealand; how long a picture is kept; from when it says nothing about now
 const N = 2 * HALF / CELL;
 const RAIN = 20, LIGHT = 15, SPIT = 8, WINDOW = 95; // dBZ from which it's rain you'd notice (about half a millimetre an hour); how many minutes ahead it looks
-// The colours of RainViewer's one colour scheme (Universal Blue): from how many dBZ.
-const COLOURS = [[10, 0x88ddee], [15, 0x0099cc], [20, 0x0077aa], [25, 0x005588], [30, 0xffee00], [35, 0xffaa00], [40, 0xff7700], [45, 0xff4400], [50, 0xee0000], [55, 0x990000], [60, 0xffaaff], [65, 0xff77ff], [70, 0xff44ff], [75, 0xff00ff]];
+// The colours of RainViewer's one colour scheme (Universal Blue), one for each dBZ from 0 up, as in their own table (https://www.rainviewer.com/files/rainviewer_api_colors_table.csv; also in public/rainmap.js).
+// Until 2 January 2027 every one of them was taken for 5 dBZ less than it is, and that is half the rain.
+const COLOURS = '827b69 857d6a 88806c 8b826d 8e856f 928871 9e9375 aa9e79 b6a97e c2b482 cec087 d2c48b d6c88f dacc93 ded097 88ddee 6cd1eb 51c5e8 36bae5 1baee2 00a3e0 009ad5 0091ca 0088bf 007fb4 0077aa 0070a3 00699c 006295 005b8e 005588 005180 004e78 004a70 004768 ffee00 ffe000 ffd200 ffc500 ffb700 ffaa00 ff9f00 ff9500 ff8b00 ff8100 ff4400 f23600 e62800 d91b00 cd0d00 c10000 a80000 8f0000 760000 5d0000 ffaaff ff9fff ff95ff ff8bff ff81ff ff77ff ff6cff ff62ff ff58ff ff4eff'.split(' ').map((c) => parseInt(c, 16)), known = new Map();
 const TOWNS = [['Hamilton', -37.787, 175.279], ['Matamata', -37.81, 175.773], ['Morrinsville', -37.657, 175.529], ['Cambridge', -37.888, 175.468], ['Te Aroha', -37.541, 175.711], ['Paeroa', -37.378, 175.671], ['Thames', -37.138, 175.54],
   ['Waihi', -37.392, 175.84], ['Katikati', -37.553, 175.916], ['Whangamatā', -37.21, 175.872], ['Whitianga', -36.833, 175.7], ['Tauranga', -37.687, 176.166], ['Mount Maunganui', -37.64, 176.185], ['Te Puke', -37.785, 176.325], ['Maketu', -37.76, 176.455],
   ['Whakatāne', -37.953, 176.99], ['Ōpōtiki', -38.005, 177.287], ['Rotorua', -38.137, 176.251], ['Tīrau', -37.978, 175.757], ['Putāruru', -38.05, 175.78], ['Tokoroa', -38.22, 175.871], ['Te Awamutu', -38.009, 175.326], ['Ōtorohanga', -38.184, 175.21], ['Te Kūiti', -38.334, 175.164],
@@ -53,10 +54,10 @@ function png(buf) {
 }
 // The colour it's nearest to. Dust-coloured is the lightest there is, SPIT: a few specks of it say nothing, but on 29 December 2026 a whole field of it
 // was the spitting rain that got to Tauranga at 1:20, as the pictures of 12:00 and of 1:00 both had it. Without it the hub said 1:50.
-function dbz(c) {
-  if (c < 0) return 0; const r = c >> 16, g = c >> 8 & 255, b = c & 255; let best = SPIT, far = Math.pow(r - 0xce, 2) + Math.pow(g - 0xc0, 2) + Math.pow(b - 0x87, 2);
-  for (const [v, k] of COLOURS) { const d = Math.pow(r - (k >> 16), 2) + Math.pow(g - (k >> 8 & 255), 2) + Math.pow(b - (k & 255), 2); if (d < far) { far = d; best = v; } }
-  return best;
+function dbz(c) { // in steps of 5
+  if (c < 0) return 0; let v = known.get(c); if (v) return v; let far = 1e9;
+  COLOURS.forEach((k, i) => { const d = Math.pow((c >> 16) - (k >> 16), 2) + Math.pow((c >> 8 & 255) - (k >> 8 & 255), 2) + Math.pow((c & 255) - (k & 255), 2); if (i >= 5 && d < far) { far = d; v = i; } });
+  v = v < 15 ? SPIT : v - v % 5; if (known.size > 4000) known.clear(); known.set(c, v); return v;
 }
 
 // Where a place is on the map of the whole world, in dots.

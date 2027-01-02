@@ -6,11 +6,13 @@
 const EventEmitter = require('events');
 const net = require('./net');
 const store = require('./store');
+const calls = require('./wucalls');
 
 const API = process.env.HUB_WU_API || 'https://api.weather.com';
 const WU_UPLOAD = process.env.HUB_WU_UPLOAD || 'https://rtupdate.wunderground.com';
 const BACKUP = process.env.HUB_WX_BACKUP || (process.env.HUB_WU_API ? '' : 'https://api.open-meteo.com'); // free, no key
 const DAY = 86400000, KEY_DAYS = 180; // owners say a Weather Underground key lasts about six months; it sends no warning itself
+const MIN = 60000, ROW = 5 * MIN; // Weather Underground keeps one line for every five minutes, with the strongest gust in them
 const UNIT_KEY = { m: 'metric', e: 'imperial', h: 'uk_hybrid' };
 
 function settings() {
@@ -128,29 +130,41 @@ class Weather extends EventEmitter {
     if (sv && sv.day === this.dayKey() && Array.isArray(sv.points)) { this.live = sv.points; this.histDay = sv.day; }
   }
 
+  // Every question to Weather Underground is counted: the key may only ask so many a day (core/wucalls.js).
+  ask(path) { calls.count(false); return net.request('GET', API + path, { timeout: 15000 }); }
+
   dayKey() {
     const n = new Date();
     return n.getFullYear() + String(n.getMonth() + 1).padStart(2, '0') + String(n.getDate()).padStart(2, '0');
   }
 
   // Today's readings for the detail charts: the station's own 5-minute history from Weather Underground
-  // (fetched every 10 minutes), plus each live reading we take in between.
+  // (how often: see pace()), plus each live reading we take in between.
   historyView() {
     const last = this.hist.length ? this.hist[this.hist.length - 1].t : 0;
     return { day: this.histDay, points: this.hist.concat(this.live.filter((p) => p.t > last)), hourly: this.hourly, histStatus: this.histStatus || null };
   }
 
+  // A reading holds the gust of that moment only: one that blew between two questions is first seen in this history, in the line for its five minutes. So it is asked for
+  // as soon as the next line should be there, and a little later each time it wasn't.
+  histDue(now) {
+    const every = this.pace(now).hist * MIN, last = this.hist.length ? this.hist[this.hist.length - 1].t : 0, since = now - this.lastHist;
+    if (this.grows || !last || this.histMissed || now - last > 2 * every + ROW) return since >= every - 10000;
+    return since >= every / 2 && now >= last + every + (this.histWait || 30000);
+  }
   async fetchHistory(s, q) {
-    const now = new Date();
-    const day = now.getFullYear() + String(now.getMonth() + 1).padStart(2, '0') + String(now.getDate()).padStart(2, '0');
+    const day = this.dayKey(), now = Date.now();
     if (day !== this.histDay) { this.hist = []; this.live = []; this.histDay = day; this.lastHist = 0; }
-    if (Date.now() - this.lastHist < 10 * 60000) return;
-    this.lastHist = Date.now();
+    if (!this.histDue(now)) return;
+    this.lastHist = now;
     try {
-      const r = await net.request('GET', API + '/v2/pws/history/all?numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + '&date=' + day + q, { timeout: 15000 });
+      const r = await this.ask('/v2/pws/history/all?numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + '&date=' + day + q);
       this.histStatus = r.status;
       if (r.status !== 200) return;
-      this.hist = this.readings(r.body, UNIT_KEY[s.units]);
+      const had = this.hist.length ? this.hist[this.hist.length - 1].t : 0, got = this.readings(r.body, UNIT_KEY[s.units]), last = got.length ? got[got.length - 1].t : 0;
+      if (had && last > had && !got.some((p) => p.t === had)) this.grows = true; // the line of the five minutes that aren't over yet is in it too, and changes: then it's worth asking more often
+      this.histMissed = !!had && last <= had; if (this.histMissed) this.histWait = Math.min(4 * MIN, (this.histWait || 30000) + 30000);
+      this.hist = got;
     } catch (e) { /* the charts still fill in from live readings */ }
   }
 
@@ -191,7 +205,7 @@ class Weather extends EventEmitter {
     const s = settings(), id = s.stationId + '|' + s.units + '|' + day, kept = this.past.get(id);
     if (kept) return kept;
     if (!s.stationId || !s.apiKey) return [];
-    const ask = net.request('GET', API + '/v2/pws/history/all?format=json&numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + '&date=' + day + '&units=' + s.units + '&apiKey=' + encodeURIComponent(s.apiKey), { timeout: 15000 }).then((r) => {
+    const ask = this.ask('/v2/pws/history/all?format=json&numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + '&date=' + day + '&units=' + s.units + '&apiKey=' + encodeURIComponent(s.apiKey)).then((r) => {
       if (r.status === 204) return [];
       if (r.status !== 200) throw new Error('Weather Underground said ' + r.status);
       return this.readings(r.body, UNIT_KEY[s.units]);
@@ -243,10 +257,10 @@ class Weather extends EventEmitter {
   wetSoon(now) { const k = this.sky, t = now || Date.now(); if (!k || t - k.at > 6 * 3600000) return null; const from = Date.parse(k.from + 'Z') + t - k.at, l = (k.hours || []).filter((h) => { const u = Date.parse(h.t + 'Z'); return u > from && u - 3600000 < from + 3 * 3600000; }); return l.length ? Math.max(...l.map((h) => h.wet || 0)) : null; } // (an hour's rain is that of the hour before it)
   // Today's hourly forecast, so the detail view can show the forecast peak alongside what the station recorded.
   async fetchHourly(o, q, s) {
-    if (o.lat == null || Date.now() - this.lastHourly < 30 * 60000) return;
+    if (o.lat == null || Date.now() - this.lastHourly < 60 * MIN) return;
     this.lastHourly = Date.now();
     try {
-      const r = await net.request('GET', API + '/v3/wx/forecast/hourly/2day?language=en-GB&format=json&geocode=' + o.lat + ',' + o.lon + '&units=' + s.units + '&apiKey=' + encodeURIComponent(s.apiKey), { timeout: 15000 });
+      const r = await this.ask('/v3/wx/forecast/hourly/2day?language=en-GB&format=json&geocode=' + o.lat + ',' + o.lon + '&units=' + s.units + '&apiKey=' + encodeURIComponent(s.apiKey));
       if (r.status !== 200) return;
       const j = JSON.parse(r.body), today = new Date().getDate(), out = [];
       (j.validTimeUtc || []).forEach((ts, i) => {
@@ -281,6 +295,8 @@ class Weather extends EventEmitter {
     };
     if (L.temp == null && L.wind == null) return false;
     this.local = L; this.localAt = Date.now();
+    const record = this.keepGust(L.gust, this.localAt);
+    if (record && Date.now() - (this.savedAt || 0) > MIN) { this.savedAt = Date.now(); store.save(); }
     // Largest gust and wind since the last stored point, so a short gust is never lost between points.
     const w = this.win || (this.win = { wind: null, gust: null });
     if (L.wind != null && (w.wind == null || L.wind > w.wind)) w.wind = L.wind;
@@ -294,7 +310,7 @@ class Weather extends EventEmitter {
     if (!this.data && s.stationId && s.apiKey) this.data = this.fromLocal(s); // Weather Underground hasn't answered yet: the console's own readings will do
     if (this.data) {
       this.applyLocal(this.data);
-      if (Date.now() - this.localEmit >= 900) { this.localEmit = Date.now(); this.emit('change', this.view()); }
+      if (record || Date.now() - this.localEmit >= 900) { this.localEmit = Date.now(); this.emit('change', this.view()); }
     }
     return true;
   }
@@ -306,7 +322,8 @@ class Weather extends EventEmitter {
     if (p.at && now - p.at < 10 * 60000) p.every = Math.round((now - p.at) / 1000);
     p.at = now;
     const id = String(settings().stationId || '').trim().toUpperCase();
-    if (!id || String(q.get('ID') || '').toUpperCase() !== id || !q.get('PASSWORD') || this.passing) return;
+    const from = String(q.get('ID') || '').toUpperCase(); p.other = !!from && from !== id; // (a console that can send to two places sends here under another name, and to Weather Underground itself)
+    if (!id || from !== id || !q.get('PASSWORD') || this.passing) return;
     this.passing = true;
     net.request('GET', WU_UPLOAD + '/weatherstation/updateweatherstation.php' + (path.indexOf('?') >= 0 ? path.slice(path.indexOf('?')) : ''), { timeout: 10000 })
       .then((r) => { if (r.status !== 200) throw new Error('it said ' + r.status); p.sentAt = Date.now(); p.error = ''; })
@@ -348,7 +365,7 @@ class Weather extends EventEmitter {
 
   publicSettings() {
     const s = settings();
-    return { stationId: s.stationId, units: s.units, hasKey: !!s.apiKey, consoleIp: s.consoleIp === undefined ? '192.168.7.97' : s.consoleIp, consoleStatus: this.console.status, push: this.push ? { ago: Math.round((Date.now() - this.push.at) / 1000), every: this.push.every, passedOn: !!this.push.sentAt && !this.push.error, error: this.push.error } : null };
+    return { stationId: s.stationId, units: s.units, hasKey: !!s.apiKey, consoleIp: s.consoleIp === undefined ? '192.168.7.97' : s.consoleIp, consoleStatus: this.console.status, push: this.push ? { ago: Math.round((Date.now() - this.push.at) / 1000), every: this.push.every, passedOn: !!this.push.sentAt && !this.push.error && !this.push.other, other: !!this.push.other, error: this.push.error } : null };
   }
 
   configure(body) {
@@ -398,13 +415,23 @@ class Weather extends EventEmitter {
     } catch (e) { console.warn('[weather] the backup did not answer either: ' + e.message); }
   }
 
-  // The strongest gust since midnight: the station's own history, the readings since, and the one just in.
+  // The strongest gust since midnight and when it was, { v, t }: the station's own history, the readings since, the one just in, and the strongest the hub has ever seen itself today.
+  // That last one is kept through a restart: a gust that the console sent here can be missing from Weather Underground's history.
   topGust() {
-    const from = new Date().setHours(0, 0, 0, 0), all = this.historyView().points.filter((p) => p.t >= from).map((p) => p.gust);
-    if (this.win) all.push(this.win.gust);
-    if (this.data) all.push(this.data.gust);
-    const g = all.filter((v) => typeof v === 'number');
-    return g.length ? Math.max(...g) : null;
+    const from = new Date().setHours(0, 0, 0, 0), d = this.data, k = store.load().gustToday; let top = null;
+    const see = (v, t) => { if (typeof v === 'number' && !(t < from) && (!top || v > top.v)) top = { v, t: t || Date.now() }; };
+    if (k && k.from === from && k.of === this.gustOf()) see(k.v, k.t);
+    for (const p of this.hist) see(p.gust, p.t);
+    for (const p of this.live) see(p.gust, p.t);
+    if (d) see(d.gust, d.at ? Date.parse(d.at) : undefined);
+    return top;
+  }
+  gustOf() { const s = settings(); return s.stationId + ' ' + s.units; }
+  // A reading of the station here (never one of the area): true when it is the strongest gust today.
+  keepGust(v, t) {
+    const from = new Date().setHours(0, 0, 0, 0), db = store.load(), k = db.gustToday, of = this.gustOf();
+    if (typeof v !== 'number' || t < from || (k && k.from === from && k.of === of && k.v >= v)) return false;
+    db.gustToday = { from, of, v, t }; return true;
   }
 
   // The key: 'bad' once it has been refused three times running (one refusal can be a hiccup), 'soon' for the three weeks around the day it
@@ -416,7 +443,7 @@ class Weather extends EventEmitter {
 
   // What this station says, for the stations round it to be held against, in °C and hPa; nothing when it's silent.
   mine(now) { const d = this.data, s = settings(), e = s.units === 'e', c = (v) => (typeof v === 'number' ? (e ? (v - 32) / 1.8 : v) : undefined), id = s.stationId; return !d || d.backup || !((now || Date.now()) - Date.parse(d.at) < 30 * 60000) ? { id } : { id, temp: c(d.temp), hum: d.humidity, dew: c(d.dewPoint), press: e ? undefined : d.pressure, total: typeof d.rainToday === 'number' ? d.rainToday * (e ? 25.4 : 1) : undefined }; }
-  view() { return { key: this.keyState(), data: this.data && Object.assign({}, this.data, { gustTop: this.topGust() }), error: this.error, configured: !!(settings().stationId && settings().apiKey) }; }
+  view() { const g = this.topGust() || { v: null, t: null }; return { key: this.keyState(), data: this.data && Object.assign({}, this.data, { gustTop: g.v, gustTopAt: g.t, every: Math.max(1, Math.round(this.pace().gap / 60)) }), error: this.error, configured: !!(settings().stationId && settings().apiKey) }; }
 
   // For Nova: the next 24 hours as they are forecast, and how old the station's readings are when they are old.
   ahead(now) {
@@ -432,10 +459,11 @@ class Weather extends EventEmitter {
     if (!s.keyAt) { s.keyAt = Date.now(); store.save(); } // saved before the hub kept count
     try {
       const q = '&format=json&units=' + s.units + '&apiKey=' + encodeURIComponent(s.apiKey);
-      const r = await net.request('GET', API + '/v2/pws/observations/current?numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + q, { timeout: 15000 });
+      const r = await this.ask('/v2/pws/observations/current?numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + q);
       this.refused = r.status === 401 || r.status === 403;
       this.refusals = this.refused ? (this.refusals || 0) + 1 : 0;
       if (this.refused) throw new Error('Weather Underground didn\'t accept the API key. Make a new one at wunderground.com/member/api-keys and paste it here');
+      this.tooMany = r.status === 429; if (this.tooMany) { store.load().rainTight = Date.now(); store.save(); } // (less from now on, for a week)
       if (r.status === 429) throw new Error('Weather Underground has had its 1,500 questions for today. It starts again by itself');
       if (r.status === 204) throw new Error('No readings for station ' + s.stationId + '. Check the station ID (it looks like IWELLI123) and that the station is online on wunderground.com');
       if (r.status !== 200) throw new Error('Weather Underground said ' + r.status);
@@ -448,11 +476,11 @@ class Weather extends EventEmitter {
         rainToday: u.precipTotal, rainRate: u.precipRate, pressure: u.pressure, uv: o.uv, solar: o.solarRadiation,
         units: { temp: s.units === 'e' ? '°F' : '°C', wind: s.units === 'm' ? 'km/h' : 'mph', rain: s.units === 'e' ? 'in' : 'mm' },
       };
-      // Today's forecast (high/low, picture) every 30 minutes, from the station's location.
-      if (Date.now() - this.lastForecast > 30 * 60000 && o.lat != null) {
+      // Today's forecast (high and low; the pictures are Open-Meteo's) every hour, from the station's location.
+      if (Date.now() - this.lastForecast > 60 * MIN && o.lat != null) {
         this.lastForecast = Date.now();
         try {
-          const f = await net.request('GET', API + '/v3/wx/forecast/daily/5day?language=en-GB&geocode=' + o.lat + ',' + o.lon + q, { timeout: 15000 });
+          const f = await this.ask('/v3/wx/forecast/daily/5day?language=en-GB&geocode=' + o.lat + ',' + o.lon + q);
           if (f.status === 200) {
             const j = JSON.parse(f.body);
             const dp = (j.daypart && j.daypart[0]) || {};
@@ -470,6 +498,7 @@ class Weather extends EventEmitter {
       }
       d.forecast = this.forecast ? Object.assign({}, this.forecast) : null;
       const t = Date.parse(o.obsTimeUtc) || Date.now();
+      this.same = t === this.obsAt ? (this.same || 0) + 1 : 0; this.obsAt = t; // the station has sent nothing since: no hurry
       if (!this.localFresh() && (!this.live.length || this.live[this.live.length - 1].t < t)) {
         this.live.push({ t, temp: u.temp, wind: u.windSpeed, gust: u.windGust, rain: u.precipTotal, rate: u.precipRate, hum: o.humidity, press: u.pressure, dew: u.dewpt, uv: o.uv, solar: o.solarRadiation });
         if (this.live.length > 1500) this.live.shift();
@@ -494,9 +523,11 @@ class Weather extends EventEmitter {
       d.forecast = withPictures(d.forecast, await this.pictures(o.lat, o.lon, s));
       this.applyLocal(d);
       this.data = d;
+      { const g = this.topGust(); if (g) this.keepGust(g.v, g.t); }
       this.error = null;
       if (o.lat != null) store.load().weatherPlace = { station: s.stationId, lat: o.lat, lon: o.lon }; // for the backup, should the key stop working
-      store.load().weatherLast = { at: Date.now(), station: s.stationId, units: s.units, data: d, forecast: this.forecast || null, forecastAt: this.lastForecast }; store.save();
+      store.load().weatherLast = { at: Date.now(), station: s.stationId, units: s.units, data: d, forecast: this.forecast || null, forecastAt: this.lastForecast };
+      if (Date.now() - (this.savedAt || 0) > 150000) { this.savedAt = Date.now(); store.save(); } // (not at every reading when it's windy)
     } catch (e) {
       this.error = e.message;
       await this.backup(s);
@@ -504,14 +535,37 @@ class Weather extends EventEmitter {
     this.emit('change', this.view());
   }
 
+  // How often to ask: { gap: seconds between two readings, hist: minutes between two histories }. "I just had a top gust of 30.4. When does that update on my hub? Can you make it as quick as
+  // possible without using all my usage?" (2 January 2027). Once a minute while it blows nearly as hard as it has today, for that is when a new top gust comes; least often when it's calm and no rain
+  // is about (the rain cards go by this gauge too). When it has been windy for so long that the questions of the day wouldn't last, the readings come slower first and the history, which misses no
+  // gust, last. With the console sending here itself, next to nothing has to be asked.
+  pace(now) {
+    now = now || Date.now(); const d = this.data, k = settings().units === 'm' ? 1 : 1.609344;
+    if (this.refusals >= 3) return { gap: 900, hist: 15 };
+    if (this.tooMany || this.localFresh()) return { gap: 600, hist: 30 };
+    let gap = 180, hist = 10;
+    if (d && !d.backup && !this.error) {
+      let gust = Date.parse(d.at) > now - 20 * MIN ? d.gust || 0 : 0; for (const l of [this.hist, this.live]) for (let i = l.length - 1; i >= 0 && l[i].t > now - 20 * MIN; i--) gust = Math.max(gust, l[i].gust || 0);
+      if (gust * k >= 12) { if (gust >= 0.6 * (this.topGust() || { v: 0 }).v) { gap = 60; hist = this.grows ? 2 : 5; } } else if (!(d.rainRate > 0) && !(this.wetSoon(now) > 0)) gap = 300;
+      if (this.same) gap = Math.max(gap, Math.min(180, gap * (1 + this.same)));
+    }
+    const can = calls.room(now) - 2, left = can - 90 / hist; // an hour. The forecasts take two; a history comes with a reading, half of which would have been asked for anyway
+    if (3600 / gap <= left) return { gap, hist };
+    if (left >= 12 && !this.grows) return { gap: Math.round(3600 / left), hist };
+    gap = Math.round(Math.max(gap, this.grows ? 0 : 300, Math.min(600, 7200 / Math.max(can, 1)))); return { gap, hist: gap / 60, both: true }; // the two together, each time a new line is there
+  }
+  // Every quarter of a minute: is it time for a reading, or is the next line of the history there?
+  tick() {
+    const now = Date.now(), ago = now - (this.askedAt || 0) + 7000, p = this.pace(now), line = ago >= MIN && this.data && !this.error && !this.refusals && this.histDue(now);
+    if (line || ago >= p.gap * (p.both ? 1500 : 1000)) return this.refresh();
+  }
+
   start() {
     clearInterval(this.timer);
     this.refresh();
     this.console.start();
     this.startRadio();
-    // Weather Underground allows 1,500 calls a day per key, history and forecasts included, and a second hub may share the key: ask every
-    // 3 minutes (15 once a key has been refused three times), or every 10 while the console sends its own readings straight here.
-    this.timer = setInterval(() => { if (Date.now() - (this.askedAt || 0) >= (this.refusals >= 3 ? 890000 : this.localFresh() ? 590000 : 170000)) this.refresh(); }, 30000);
+    this.timer = setInterval(() => this.tick(), 15000);
   }
 }
 
