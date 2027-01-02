@@ -2195,6 +2195,15 @@ body .playcard .btn { flex: none; margin: 0; width: 44px; height: 44px; min-widt
   .newdev .nd-btns { flex: none; margin: 0; } .newdev .nd-btns .btn { flex: none; min-width: 92px; padding: 11px 16px; font-size: 15.5px; border-radius: 99px; } .newdev .nd-btns.nd-who { flex: 1 1 100%; flex-wrap: nowrap; } .newdev .nd-btns.nd-who .btn { flex: 1 1 0; min-width: 0; padding: 8px 12px; font-size: 14.5px; }
 }
 
+/* Between the time and the temperature on the home page (app.js noticePlace): as narrow as that is, so what doesn't fit beside goes underneath. */
+.notice-cards.slim .ncard-top { padding-right: 14px; gap: 12px; } .slim .nt-txt { grid-template-columns: auto minmax(0, 1fr); } .slim .nt-hint { display: none; }
+.slim .ncard-top:not(.open) .nt-body { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.22; } .slim .nt-body:empty { display: none !important; }
+@media (min-width: 901px) {
+  .newdev.mid { right: auto; max-width: none; margin-right: 0; margin-left: 0; } .newdev.mid .nd-top { flex: 1 1 100%; } .newdev.mid .nd-addr { flex: 1 1 100%; display: flex; flex-wrap: nowrap; padding: 6px 13px; }
+  .newdev.mid .nd-btns { flex: 1 1 100%; } .newdev.mid .nd-btns .btn { flex: 1 1 0; min-width: 0; padding: 10px 8px; } .newdev.mid .nd-btns.nd-who { flex-wrap: wrap; gap: 7px; } .newdev.mid .nd-btns.nd-who .btn { flex: 1 1 40%; }
+}
+@media (max-width: 900px) { body.on-home .top { top: var(--cards, 0px); transition: top .25s; } #pg-home { top: var(--under, 0px); transition: top .25s; } }
+
 /* Three small boxes under the wind dial: rain, top gust, humidity */
 #weatherCard .w-grid > div { flex: 1 1 0 !important; width: auto !important; min-width: 0; padding: 8px 6px !important; } #weatherCard .w-grid { width: 100%; max-width: 330px; margin-left: auto; margin-right: auto; }
 #weatherCard .w-grid b { white-space: nowrap; } #weatherCard .w-grid b small { font-size: 12px; font-weight: 600; margin-left: 3px; }

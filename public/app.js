@@ -3708,7 +3708,7 @@
       '<div class="nd-btns">' + (n > 1 ? '<button class="btn" data-nd="all">Dismiss all</button>' : '') + '<button class="btn" data-nd="no">Dismiss</button><button class="btn primary" data-nd="yes">Allow</button></div>' +
       (function (who) { return oursToo(c).length ? '<div class="nd-btns nd-who">' + who.map(function (x) { return '<button class="btn" data-nd="same" data-was="' + esc(x.mac) + '">It\'s ' + esc(x.name) + '</button>'; }).join('') +
         '<button class="btn" data-nd="ours">' + (who.length ? 'Another one of ours ›' : 'It\'s one of our ' + (c.type === 'computer' ? 'computers' : 'phones') + ' ›') + '</button></div>' : ''; })(whoFor(c));
-    el.setAttribute('data-mac', c.mac); if (window.HubScene) HubScene.start(el);
+    el.setAttribute('data-mac', c.mac); noticePlace(); if (window.HubScene) HubScene.start(el);
   }
   $('newDev').addEventListener('click', function (e) {
     e.stopPropagation();
@@ -5428,17 +5428,26 @@
     return '<div class="cfx fx-' + kind + '" aria-hidden="true">' + h + (kind === 'tv' ? '<b></b>' : '') + '</div>';
   }
   function liveIcon(kind) { return (window.HubScene && HubScene.icons[kind]) || ''; }
-  // On the home page of the tablet the cards sit between the time and the temperature, in the middle of that: "so I can still see the time" (29 December 2026).
-  // (The music and TV card is as long as it is for its volume.)
+  // On the home page of the tablet the cards sit between the time and the temperature, in the middle of that: "so I can still see the time" (29 December 2026), and never
+  // over either of them, nor over the music and TV bar: "in between the time and the weather so it's not overlapping them" (2 January 2027).
+  function homeGap() {
+    var t = $('time'), w = window.innerWidth, left, right, q; if (state.page !== 'home' || w <= 900 || !t || !t.getClientRects().length) return null;
+    q = document.createRange(); q.selectNodeContents(t); q = q.getBoundingClientRect(); if (!q.width || q.top >= 90 || q.bottom <= 0) return null;
+    left = q.right - slid() + 14; right = homeRight(); right = right < w ? right - 12 : w - left;
+    if (w - 2 * left >= 380) right = Math.min(right, w - left); // as far from the right as from the left: in the middle of the screen (29 December 2026)
+    return right - left >= 240 ? { left: left, width: Math.min(700, right - left), mid: (left + right) / 2 } : null;
+  }
+  var pushed = '';
   function noticePlace() {
-    var box = $('noticeCards'), t = $('time'), w = window.innerWidth, left = 0, right = w, q; if (!box.firstChild) return;
-    if (state.page === 'home' && w > 900 && t && t.getClientRects().length) {
-      q = document.createRange(); q.selectNodeContents(t); q = q.getBoundingClientRect(); if (q.width && q.top < 90 && q.bottom > 0) left = q.right + 18;
-      right = Math.min(right, homeRight() - 16); left = Math.max(left, w - right);
-    }
-    if (left && w - 2 * left >= 380) right = Math.min(right, w - left); // as far from the right as from the left: in the middle of the screen (29 December 2026)
-    if (!left || right - left < 380) { box.style.left = box.style.width = ''; return; }
-    box.style.width = Math.min(700, right - left) + 'px'; box.style.left = (left + right) / 2 + 'px';
+    var box = $('noticeCards'), nd = $('newDev'), isNew = !nd.classList.contains('hidden'), any = box.firstChild || isNew; if (!any && !pushed) return;
+    var g = homeGap(), bar = g && document.querySelector('.playcard:not(.hidden)'), down = bar ? bar.offsetHeight + 7 : 0; // (the bar, and under it the cards)
+    // On a phone's home page a card that stays (rain, lightning) has the top to itself: everything else begins under it, and a new device waiting to be allowed under the buttons.
+    var up = 0, low = 0, now; if (!g && state.page === 'home' && window.innerWidth <= 900) { [].forEach.call(box.children, function (c) { if (c.classList.contains('stays') && !c.leaving && c.offsetHeight) up += c.offsetHeight + 8; }); if (isNew) low = nd.offsetHeight + 8; }
+    now = up || low ? up + ' ' + low : ''; if (now !== pushed) { pushed = now; document.body.style.setProperty('--cards', up + 'px'); document.body.style.setProperty('--under', up + low + 'px'); }
+    if (!any) return;
+    nd.classList.toggle('mid', !!g); nd.style.left = g ? g.mid - g.width / 2 + 'px' : ''; nd.style.width = g ? g.width + 'px' : ''; nd.style.marginTop = down || up ? (down || up) + 'px' : '';
+    if (g && isNew) down += nd.offsetHeight + 8;
+    box.classList.toggle('slim', !!g && g.width < 520); box.style.width = g ? g.width + 'px' : ''; box.style.left = g ? g.mid + 'px' : ''; box.style.marginTop = down ? down + 'px' : '';
   }
   window.addEventListener('resize', noticePlace); setInterval(noticePlace, 1000);
   function noticeCard(o) { // { key, icon, title, sub, text, hint, tap(card) }

@@ -28,7 +28,9 @@ class Eye {
   stop() { clearTimeout(this.late); clearTimeout(this.sleep); const p = this.p, e = new Error('The eye was closed'); this.p = null; this.ready = false; if (p) p.kill(); for (const j of [...this.jobs.values()].concat(this.line.splice(0))) { clearTimeout(j.late); j.no(e); } this.jobs.clear(); }
   _ask(what, a, first) { return this.ok ? new Promise((ok, no) => { this.line.push({ id: ++this.no, what, a, ok, no, first: !!first }); this._next(); }) : Promise.reject(new Error('The eye is resting')); }
   // A recording: what moved in it? -> { kinds: ['person', 'car', ...], sure: { person: 0.8 }, what: 'White car' } (views: where and when something moved, see core/lookout.js)
-  recording(file, views, len, dim, all) { return this._ask('recording', { file, views, len, dim, all }); } // all: look through the whole of it, not only where something moved
+  recording(file, views, len, dim, all, others) { return this._ask('recording', { file, views, len, dim, all, others }); } // all: look through the whole of it, not only where something moved; others: recordings of other hours, to tell the garden from people
+  // Is what's in this place (box) at that moment something that always stands there, a bush perhaps? a: { file, t, len, box: { x, y, w, h }, is: 'person', others }
+  stands(a) { return this._ask('stands', a); }
   // Sharp pictures of something that went past (JPEG): the vehicles in them -> [{ n: which picture, body, sure, box: [top, left, bottom, right, 0 to 1000], colour, dark }]
   vehicles(pics, dim, wide) { return this._ask('vehicles', { pics, dim, wide }, true); } // wide: whole pictures, in which it may be small
 }

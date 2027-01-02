@@ -37,6 +37,6 @@ module.exports = { load, look, best, over };
 if (require.main === module) {
   try { require('os').setPriority(0, 10); } catch (e) { /* not allowed here: fine */ }
   const scene = require('./scene'), see = (id) => { let said = Date.now(); return async (p, squares, least) => { const l = []; for (const q of squares) { l.push(...look(p.px, p.w, p.h, q, least)); if (Date.now() - said > 2000) { said = Date.now(); process.send({ id, on: 1 }); } await new Promise((ok) => setImmediate(ok)); } return best(l); }; }; // (one square at a time: something that goes past right now gets in between)
-  process.on('message', async (m) => { try { process.send({ id: m.id, got: await scene[m.what === 'vehicles' ? 'vehicles' : 'recording'](see(m.id), m.a) }); } catch (e) { process.send({ id: m.id, error: e.message }); } });
+  process.on('message', async (m) => { try { process.send({ id: m.id, got: await scene[['vehicles', 'stands'].includes(m.what) ? m.what : 'recording'](see(m.id), m.a) }); } catch (e) { process.send({ id: m.id, error: e.message }); } });
   process.on('disconnect', () => process.exit(0)); try { load(); process.send({ ready: true }); } catch (e) { process.send({ error: e.message }); process.exit(1); }
 }
