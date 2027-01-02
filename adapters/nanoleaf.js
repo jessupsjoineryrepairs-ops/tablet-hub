@@ -104,6 +104,11 @@ const put = (dev, path, body, timeout) => net.request('PUT', url(dev, path), { b
   if (r.status >= 300) throw Object.assign(new Error('Nanoleaf said ' + r.status), { status: r.status });
 });
 const selected = (i) => ((i.state || {}).on && i.state.on.value === false ? null : (i.effects || {}).select) || null; // what it says it plays; null while it's off
+const old = (dev) => /^NL22/i.test((dev.info || {}).model || ''); // the first Nanoleafs: the Light Panels, "the Triangles"
+// Does what it says it plays mean that it's being painted? The first ones don't say "*ExtControl*" but "*Dynamic*". The hub took that for a no: it painted for a few seconds, stood still, and began anew another way.
+const painting = (dev, as) => /ExtControl/i.test(as || '') || (old(dev) && /^\*Dynamic\*$/i.test(as || ''));
+// How what it plays got there, for the line on its page (how). way: run = its panels do it themselves, sent = the hub sends it over the Wi-Fi.
+const tells = (dev, o) => { dev._tells = Object.assign({ at: Date.now(), no: [] }, o); };
 const first = (dev) => !!(dev.config.shown || {}).first;
 const filmOf = (dev, name) => { const p = dev._panels; return p && p.list.length ? designs.live(name, p.list, p.turn, tempo.of(dev, name)) || theirFilm(dev, name) : null; };
 // One of the Nanoleaf's own, or made in its app, as far as it tells about it: the very colours of every panel, or else its colours, the kind of movement and how long that takes.
@@ -156,17 +161,22 @@ async function drop(dev) {
 }
 // Woken from off: with a Christmas effect of its own still in its memory, a plain colour first, so that effect doesn't show for a moment.
 async function wake(dev, film) { if (!(dev.state && dev.state.on) && below(dev)) { await clear(dev, film || []); return dev.config.under === 'plain'; } return false; }
+// The first ones say which port they listen to.
+async function openIt(dev, way) {
+  const r = await net.request('PUT', url(dev, '/effects'), { body: { write: LIVE[way] } }); if (r.status >= 300) throw Object.assign(new Error('Nanoleaf said ' + r.status), { status: r.status });
+  if (way === 'live 1') try { const p = Number(JSON.parse(r.body).streamControlPort); if (p > 1023 && p < 65536) dev._port1 = p; } catch (e) { /* no answer with it: the usual one */ }
+}
 // Painted by the hub from now on. False when it won't have that. gone(): something else was asked for meanwhile.
 async function paint(dev, name, film, gone, t0, from) {
-  const sure = dev.config.paints, ways = sure ? [sure.way] : /^NL22/i.test((dev.info || {}).model || '') ? ['live', 'live 1'] : ['live'];
+  const sure = dev.config.paints, ways = sure ? [sure.way] : old(dev) ? ['live', 'live 1'] : ['live'];
   for (const way of ways) {
     // A "no" can be one bad moment ("it said 400 or something", 2 January 2027): one that has always taken it is asked again before the hub does something else.
-    const open = async () => { for (let n = sure ? 2 : 0; ; n--) try { return await put(dev, '/effects', { write: LIVE[way] }); } catch (e) { if (!e.status || !n || gone()) throw e; await wait(SETTLE); } }, one = way === 'live 1';
+    const open = async () => { for (let n = sure ? 2 : 0; ; n--) try { return await openIt(dev, way); } catch (e) { if (!e.status || !n || gone()) throw e; await wait(SETTLE); } }, one = way === 'live 1';
     const under = below(dev); if (under) { await clear(dev, film); if (gone()) return true; }
     if (under || !(sure && stream.playing(dev))) try { await open(); } catch (e) { if (!e.status) throw e; if (sure) dev.config.paints = null; console.warn('[nanoleaf] ' + dev.name + ' won\'t be painted (' + way + '): ' + e.message); continue; }
     if (gone()) return true;
     dev.config.shown = { name, as: sure ? sure.as : '*ExtControl*', live: true, first: one, at: Date.now(), led: !!dev._led };
-    stream.start(dev, name, film, one, t0, from);
+    stream.start(dev, name, film, one, t0, from); tells(dev, { way: 'sent', name, no: (dev._noRun > Date.now() && dev._saidNo) || [] });
     if (sure) { // it has always done it: looked at a moment later, without anybody waiting for that
       clearTimeout(dev._look); dev._look = setTimeout(() => check(dev, name, open, gone).catch(() => {}), SETTLE); if (dev._look.unref) dev._look.unref();
       return true;
@@ -174,7 +184,7 @@ async function paint(dev, name, film, gone, t0, from) {
     for (let n = 0; n < 5; n++) { // the first time ever: only when it says so itself
       await wait(SETTLE); if (gone()) return true;
       const as = await net.getJson(url(dev)).then(selected, () => null); if (gone()) return true;
-      if (as && /ExtControl/i.test(as)) { dev.config.paints = { way, as }; dev.config.shown.as = as; return true; }
+      if (painting(dev, as)) { dev.config.paints = { way, as }; dev.config.shown.as = as; return true; }
     }
     console.warn('[nanoleaf] ' + dev.name + ' says yes to being painted (' + way + '), but isn\'t');
     stream.stop(dev); dev.config.shown = null;
@@ -210,8 +220,9 @@ async function keep(dev, name) {
   const film = filmOf(dev, name), id = mark(film), said = [];
   // Something else is being painted by now, and the word to play this one came after it: painting again (it would stay on the one before, deaf to the hub).
   const back = () => (stream.playing(dev) ? put(dev, '/effects', { write: LIVE[first(dev) ? 'live 1' : 'live'] }).catch(() => {}) : undefined);
+  const no = dev._noRun > Date.now() && dev._saidNo; if (no && /^my:/.test(name)) return; // (it has just said no to having it without a name)
   if (film.reduce((n, x) => n + x.frames.length, 0) > MOST) return; // too long for a Nanoleaf: the hub goes on painting it
-  let ways = designs.writes(name, p.list, p.turn).map((w) => w[0]).filter((w) => /design/.test(w)), full = false;
+  let ways = designs.writes(name, p.list, p.turn).map((w) => w[0]).filter((w) => (no ? /^saved design/ : /design/).test(w)), full = false;
   if (ways.includes(dev.config.takes)) ways = [dev.config.takes].concat(ways.filter((w) => w !== dev.config.takes));
   while (ways.length) {
     const way = ways.shift(), saved = /^saved/.test(way), lead = saved ? 1000 + (dev._wrote || 1000) : (dev._wrote || 500), from = stream.at(dev, lead); let due = Date.now() + lead;
@@ -227,7 +238,7 @@ async function keep(dev, name) {
       }
       let as = null;
       for (let n = 0; n < 3; n++) { await wait(SETTLE); if (gone()) return; as = await net.getJson(url(dev)).then(selected); if (gone()) return; if (saved ? as === name : as && as !== '*Solid*' && !/ExtControl/i.test(as)) break; if (n === 2) throw new Error('it plays ' + as); }
-      const t0 = stream._t0(dev); stream.stop(dev); plays(dev, { id, name, t0 });
+      const t0 = stream._t0(dev); stream.stop(dev); plays(dev, { id, name, t0 }); tells(dev, { way: 'kept', name });
       if (saved) { dev.config.shown = null; dev._names = (dev._names || []).filter((x) => x !== name).concat(name); } else dev.config.shown = { name, as, live: false, first: false };
       if (!/^my:/.test(name)) dev.config.takes = way;
       console.log('[nanoleaf] ' + dev.name + ' plays ' + name + ' by itself now (' + way + (said.length ? '; not: ' + said.join(', ') : '') + ')');
@@ -293,6 +304,36 @@ async function putOn(dev, name, gone) {
   return Object.assign(playing(dev, name), { note: painted && /movement/.test(how) ? 'Playing a simpler version (' + about + ')' : undefined });
 }
 
+// The panels run it themselves, from the first moment: all its steps go over at once and nothing has to come over the Wi-Fi in time any more. Shown only, so nothing is written on the
+// Nanoleaf and a full one (50 effects) takes it as well. "Just tried the triangles and they're still glitchy and laggy. You need to do a deep look into this" (2 January 2027): the hub
+// painted every effect over the Wi-Fi first and handed it over after 8 seconds, and on the first Nanoleafs that went wrong each time. One it says no to goes again in fewer steps.
+// t0: when it began, for one that is playing already. -> what playing() says, null: it won't have it.
+const LOOSE = [4, 16, 40];
+async function run(dev, name, gone, t0) {
+  if (dev._noRun > Date.now()) return null; const p = dev._panels, said = [], ways = ['shown design', 'shown design 1'], k = tempo.of(dev, name), film = filmOf(dev, name); let steps = Infinity; if (!film) return null;
+  // What it took and what it didn't is remembered: its way first, and nothing as long as what was too long before. (All of that is asked anew after a day.)
+  const had = dev.config.runs && Date.now() - dev.config.runs.at < 86400000 ? dev.config.runs : {}; if (had.way) ways.sort((a, b) => (b === had.way) - (a === had.way)); const plan = [].concat(...LOOSE.map((l) => ways.map((w) => [w, l])));
+  tells(dev, { way: 'wait', name });
+  for (const [way, loose] of plan) {
+    const lead = dev._ran || 300, from = t0 ? Math.max(0, Math.round((Date.now() + lead - t0) / 100)) : 0, w = (designs.writes(name, p.list, p.turn, from, k, loose).find((x) => x[0] === way) || [])[1]; if (!w) return null;
+    const asked = Date.now(), size = w.animData.length; if (had.most && size >= had.most && loose !== LOOSE[LOOSE.length - 1]) continue; dev._handing = true;
+    try { await put(dev, '/effects', { write: w }, 10000); } catch (e) {
+      if (gone()) return playing(dev, name); said.push({ code: e.status || 0, size }); if (!e.status) { if (said.filter((x) => !x.code).length > 1) throw e; await wait(SETTLE); } continue;
+    } finally { dev._handing = false; }
+    if (gone()) return { skipRefresh: true };
+    const now = Date.now(); dev._ran = Math.min(4000, now - asked); stream.stop(dev); clearTimeout(dev._keepT);
+    plays(dev, { id: mark(film), name, t0: now - from * 100 }); dev.config.shown = { name, as: '*Dynamic*', live: false, run: true, at: now }; const big = said.filter((x) => x.code && x.size > size).map((x) => x.size); if (said.length) dev.config.runs = { way, most: big.length ? Math.min(...big) : undefined, at: now };
+    steps = (w.animData.match(/ /g) || []).length; tells(dev, { way: 'run', name, no: said, size, ms: now - asked, steps: Math.round((steps - 2 * p.list.length) / 5) });
+    console.log('[nanoleaf] ' + dev.name + ' runs ' + name + ' itself: ' + Math.round(size / 1000) + ' KB, taken in ' + (now - asked) + ' ms' + (said.length ? ', after ' + said.map((x) => x.code || 'no answer').join(', ') : ''));
+    clearTimeout(dev._look); dev._look = setTimeout(async () => { // does it?
+      const fine = (x) => !x || (/^\*/.test(x) && x !== '*Solid*' && !/ExtControl/i.test(x)); let as = null; for (let n = 0; n < 2; n++) { as = await net.getJson(url(dev)).then(selected, () => null); if (gone() || fine(as)) break; await wait(SETTLE * 2); } // (a slow one says it a little later)
+      if (gone() || fine(as)) { if (as && !gone() && dev.config.shown) dev.config.shown.as = as; return; }
+      console.warn('[nanoleaf] ' + dev.name + ' took ' + name + ' but plays ' + as); dev._noRun = Date.now() + 600000; dev._saidNo = said.concat({ code: 'else', size }); dev._film = null; if (await paint(dev, name, film, gone).catch(() => false) && !gone()) later(dev, name);
+    }, SETTLE * 2); if (dev._look.unref) dev._look.unref();
+    return playing(dev, name);
+  }
+  dev._noRun = Date.now() + 600000; dev._saidNo = dev._tells.no = said; console.warn('[nanoleaf] ' + dev.name + ' won\'t run ' + name + ' itself: ' + said.map((x) => (x.code || 'no answer') + ' (' + Math.round(x.size / 1000) + ' KB)').join(', ')); return null;
+}
 const FADE = 1500; // ms: from one effect into the next, where strips go along
 async function design(dev, name, gone, from) {
   const film = filmOf(dev, name), again = { skipRefresh: true };
@@ -302,7 +343,7 @@ async function design(dev, name, gone, from) {
       if (!(dev.state && dev.state.on) && below(dev) && !kept(dev, name, film)) await clear(dev, film); // (on without a glimpse of what it had)
       else if (!(dev.state && dev.state.on)) await put(dev, '/state', { on: { value: true } }); // painting it, or picking an effect, doesn't wake every model
       if (gone()) return again;
-      const step = keptAt(dev, name, film); if (step !== null && !dev._led) try {
+      const step = keptAt(dev, name, film); if (step !== null && !dev._led && dev._noRun > Date.now()) try { // (one that runs what it is shown needs nothing saved on it)
         const asked = Date.now(); await put(dev, '/effects', { select: name }); if (gone()) return again;
         stream.stop(dev); dev.config.shown = null; plays(dev, { id, name, t0: Math.round((asked + Date.now()) / 2) - step * 100 });
         clearTimeout(dev._look); dev._look = setTimeout(async () => { // does it?
@@ -311,6 +352,7 @@ async function design(dev, name, gone, from) {
         }, SETTLE * 2); if (dev._look.unref) dev._look.unref();
         return playing(dev, name);
       } catch (e) { if (!e.status) throw e; delete dev.config.kept[name]; }
+      if (STAY && !dev._led && name !== 'my:try') { const r = await run(dev, name, gone, t0); if (r) return r; if (gone()) return again; }
     } else if (name === 'my:try') { stream.start(dev, name, film, first(dev)); return again; } // still being built: just other colours from now on
     if (await paint(dev, name, film, gone, t0, from)) { if (gone()) return again; later(dev, name); return playing(dev, name); }
   }
@@ -361,6 +403,7 @@ async function retime(dev, name, was, gone) {
     const p = dev._panels, long = (x) => x.length && x[0].frames.reduce((n, c) => n + c[1], 0) * 100, old = long(designs.live(name, p.list, p.turn, was)), now = long(film);
     if (old && now) t0 = Date.now() - (Date.now() - f.t0) % old / old * now;
   }
+  if (!dev._led && await run(dev, name, gone, t0 || (stream.playing(dev) === name ? stream._t0(dev) : undefined))) return again; if (gone()) return again;
   if (await paint(dev, name, film, gone, t0)) { if (!gone()) later(dev, name); return again; }
   return design(dev, name, gone);
 }
@@ -388,7 +431,7 @@ module.exports = {
     if (!dev.config.token) { dev.needs = 'pair'; return; }
     if (dev._flash) return; // (what it says now is only the signal)
     try {
-      const turn = dev._turn, late = () => dev._turn !== turn, info = await net.getJson(base(dev) + '/' + dev.config.token + '/');
+      const asked = dev._asked = Date.now(), turn = dev._turn, late = () => dev._turn !== turn, info = await net.getJson(base(dev) + '/' + dev.config.token + '/'); dev._took = Date.now() - asked;
       // It fell back by itself onto the effect it had before the hub began to paint (a hiccup of its Wi-Fi): painted again, once. A second time soon after that somebody wants it so.
       const paints = dev.config.shown, has = (info.effects || {}).select;
       if (!late() && paints && paints.live && stream.playing(dev) === paints.name && has && has === dev.config.under && has !== paints.as && selected(info) && !young(paints) && Date.now() - (dev._fell || 0) > 600000) {
@@ -465,6 +508,18 @@ module.exports = {
   },
   speeds: (dev, name) => (designs.byId(name) ? !!(dev._panels && dev._panels.list.length) : (dev._anim || {}).of === name && moves(dev._anim.raw) && !(dev._fixed || {})[name]),
   panels: (dev) => !!(dev._panels && dev._panels.list.length > 1), // takes a design for each panel
+  // While the hub paints it, it isn't asked what it plays all the time: a slow controller stands still for that, and the panels with it. Once a minute is enough.
+  resting: (dev) => !!stream.playing(dev) && dev.online !== false && Date.now() - (dev._asked || 0) < 60000,
+  // How what it plays gets to its panels, in plain words for its page: one picture of that says what is wrong when it isn't smooth.
+  how(dev) {
+    const s = dev.state || {}, x = stream.now(dev), t = dev._tells || {}, mine = t.name === s.effect ? t : {}, i = dev.info || {}, out = []; if (!dev.config.token || !s.on || !s.effect) return null;
+    const kb = (n) => (n / 1000).toFixed(1) + ' KB', no = (mine.no || []).filter((n) => n.size), why = [...new Set(no.map((n) => (n.code === 'else' ? 'it played something else' : n.code ? 'error ' + n.code : 'no answer')))].join(', '), big = no.map((n) => n.size);
+    const refused = no.length ? no.length + (no.length === 1 ? ' try' : ' tries') + ', ' + kb(Math.max(...big)) + (Math.min(...big) < Math.max(...big) ? ' down to ' + kb(Math.min(...big)) : '') + ': ' + why : '';
+    if (x) { out.push('Sent over Wi-Fi by the hub' + (dev._led ? ', so that the strips can go along' : x.name === 'my:try' ? ' while it is being made' : refused ? ', because the panels didn\'t take it (' + refused + ')' : '') + '.'); out.push('Late: ' + (x.late || 0) + ' of ' + (x.sent || 0) + ' messages, ' + (x.most || 0) + ' ms at most.'); }
+    else if (mine.way === 'wait') return 'On its way to the panels.';
+    else { out.push('The panels run this effect themselves.'); if (mine.way === 'run') out.push('Taken in ' + (mine.ms / 1000).toFixed(1) + ' s: ' + mine.steps + ' steps, ' + kb(mine.size) + '.' + (refused ? ' Before that they said no (' + refused + ').' : '')); }
+    out.push([i.model, i.firmware && 'software ' + i.firmware].filter(Boolean).join(', ') + (dev._took ? ', answers in ' + dev._took + ' ms' : '') + '.'); return out.join(' ');
+  },
   since: (dev) => (stream.playing(dev) ? stream._t0(dev) : dev._film && dev._film.name === (dev.state || {}).effect ? dev._film.t0 : undefined), // when what it plays began, so a picture of it can keep time with it
   // What its panels show: { film: [{ frames, x: -1 left to 1 right, y: the same from bottom to top }], t0 }. name: another effect than the one it plays. null: one the hub doesn't know from the inside. (core/mirror.js)
   film(dev, name) {

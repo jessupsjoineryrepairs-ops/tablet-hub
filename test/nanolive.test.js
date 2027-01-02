@@ -27,6 +27,7 @@ async function nano(ip, o) {
   }, st.slow || 0)); });
   await new Promise((r) => web.listen(16021, ip, r));
   st.dev = { id: 'nanoleaf-' + ip, name: 'N', ip, port: 16021, config: { token: 't' }, info: {}, state: {} };
+  if (!o.run) { st.dev._noRun = Infinity; } // (here: one whose panels don't run a design themselves straight away. Those that do: test/nanoreal.test.js)
   await A.refresh(st.dev);
   st.play = (v) => A.action(st.dev, 'effect', v, { save() { st.saved = true; } });
   st.close = () => { S.stop(st.dev); udp.close(); web.close(); };
@@ -103,7 +104,7 @@ test('full: the hub\'s own design from longest ago makes room, never one of the 
 });
 
 test('an effect built here is never saved on it by a name; when it can\'t be handed over it stays painted', async () => {
-  const st = await nano('127.0.0.97', {}), e = M.save({ for: 'panels', name: 'Mine', move: 'flow', colors: ['#ff0000', '#0000ff'], speed: 6 });
+  const st = await nano('127.0.0.116', {}), e = M.save({ for: 'panels', name: 'Mine', move: 'flow', colors: ['#ff0000', '#0000ff'], speed: 6 });
   try {
     await st.play(e.id); assert.strictEqual(S.playing(st.dev), e.id); assert.ok(await until(() => st.effect === '*Dynamic*' && !S.playing(st.dev))); assert.deepStrictEqual([Object.keys(st.hub), st.dev.config.shown.name], [[], e.id]);
     await A.refresh(st.dev); assert.strictEqual(st.dev.state.effect, e.id);
@@ -167,7 +168,7 @@ test('it says by itself that it plays something else, and that is looked at stra
 // "Can you remove Christmas Glow? It flicked on during a schedule on my Shapes" (30 December 2026).
 test('Christmas Glow is taken off the Nanoleaf once Christmas is over, and nothing else of its own', async () => {
   const season = require('../core/season'), was = season.off; let off = false; season.off = () => off;
-  const st = await nano('127.0.0.97', { own: ['Forest', 'Christmas Glow', 'Jingle Lights'], effect: 'Forest' });
+  const st = await nano('127.0.0.116', { own: ['Forest', 'Christmas Glow', 'Jingle Lights'], effect: 'Forest' });
   try {
     assert.deepStrictEqual(st.own, ['Forest', 'Christmas Glow', 'Jingle Lights'], 'in December it stays');
     off = true; st.dev.config.lastEffect = 'Christmas Glow'; await A.refresh(st.dev);

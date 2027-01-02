@@ -69,8 +69,8 @@ test('what a Nanoleaf is sent is what the screen shows, for every single effect'
   for (const list of [rings, row]) {
     const all = D.places(list, 0), kind = D.layout(list, 0), wrong = [];
     for (const d of D.offered(list, 0)) {
-      const f = D.framesOf(d, all), x = L.look(d.id, kind), sent = D.writes(d.id, list, 0)[0][1], n = sent.animData.split(' ').map(Number), long = f.map((l) => l.reduce((a, c) => a + c[1], 0)); let i = 1, same = n[0] === all.length, sum = 0;
-      f.forEach((l, k) => { same = same && n[i++] === all[k].id && n[i++] === l.length; for (const c of l) { same = same && [c[0][0], c[0][1], c[0][2], 0, c[1]].join() === n.slice(i, i + 5).join(); i += 5; } });
+      const f = D.framesOf(d, all), x = L.look(d.id, kind), sent = D.writes(d.id, list, 0)[0][1], n = sent.animData.split(' ').map(Number), long = f.map((l) => l.reduce((a, c) => a + c[1], 0)); let i = 1, same = n[0] === all.length, sum = 0; // in fewer steps, but nobody could see it
+      f.forEach((l, k) => { same = same && n[i++] === all[k].id; const many = n[i++], s = []; for (let m = 0; m < many; m++, i += 5) s.push([n.slice(i, i + 3), n[i + 4]]); same = same && many <= l.length && s.reduce((a, c) => a + c[1], 0) === long[k]; for (let t = 0; same && t < long[k]; t += 3) same = Math.max(...D.colourAt(l, t).map((v, j) => Math.abs(v - D.colourAt(s, t)[j]))) <= 5; });
       if (x.film) x.films = f.map((l) => l.map((c) => [c[0], c[1] / 10])); const p = G.player(x, { places: all.map(D.placed) }), at = (t) => f.map((l, k) => D.colourAt(l, (t * 10) % long[k]));
       for (let k = 1; k <= 30; k++) { const seen = p.at(k * 0.731).map((c) => c.slice()), t = k * 0.731 + (p.lead || 0); sum += Math.min(...[0, 0.05, 0.1].map((late) => off(at(t + late), seen))); } // (a tenth of a second is as fine as it goes)
       const pic = D.picture(d.id, list, 0).match(/fill="#[0-9a-f]{6}/gi).map((s) => E.rgb(s.slice(6))); let best = 99; for (let k = 0; k < 480; k++) best = Math.min(best, off(f.map((l, m) => D.colourAt(l, k / 480 * long[m])), pic));

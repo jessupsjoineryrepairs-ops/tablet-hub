@@ -199,7 +199,7 @@ class Registry extends EventEmitter {
       state = Object.assign({}, state, { fxKind: myfx.kindOf(adapter, dev), effects: myfx.LIST(adapter, dev).concat(state.effects || [], this.fx.list()) });
       if (dev.adapter === 'tapo' && (dev.info || {}).strip) state.effects = require('../adapters/tapo-short').mark(state.effects, state.along);
       const cur = this.fx.current(dev.id);
-      if (cur) { state.effect = cur; if (mirror.is(cur)) { state.effectName = mirror.nameOf(this, cur); state.step = mirror.stepOf(dev); } } else if (adapter.since) state.since = adapter.since(dev);
+      if (cur) { state.effect = cur; if (mirror.is(cur)) { state.effectName = mirror.nameOf(this, cur); state.step = mirror.stepOf(dev); } } else { if (adapter.since) state.since = adapter.since(dev); if (adapter.how) state.how = adapter.how(dev) || undefined; }
     }
     if (dev.kind === 'light' && state && state.on !== false && tempo.can(dev, state.effect, adapter, this.fx)) state = Object.assign({}, state, { tempo: tempo.at(dev, state.effect) });
     if (dev.kind === 'light' && state && (state.effect || state.palette || dev.adapter === 'twinkly')) state = Object.assign({}, state, { palette: mirror.is(state.effect) ? mirror.palette(this, state.effect) : palette.of(dev, state, this.tree) });
@@ -261,6 +261,7 @@ class Registry extends EventEmitter {
     if (this.busy.has(dev.id)) return force && adapter.waits ? this.running.get(dev.id) : undefined;
     // Cloud accounts (eero, Arlo) are checked less often.
     if (adapter.minRefreshMs && !force && Date.now() - (dev._refreshedAt || 0) < adapter.minRefreshMs) return;
+    if (!force && adapter.resting && adapter.resting(dev)) return;
     dev._refreshedAt = Date.now();
     if (dev.needs === 'pair' || dev.needs === 'credentials' || dev.needs === 'account') {
       // A saved "log in again" is re-checked when a login is still stored (it may only have been a hiccup).

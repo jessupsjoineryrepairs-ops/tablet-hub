@@ -42,10 +42,11 @@ function start(dev, name, film, first, since, from) {
   let tick = Math.floor((Date.now() - t0) / 100); // tenths of a second since it began: every message goes at a whole one, where the steps of the film are
   const paint = (fade) => { // where it should be when this fade is done
     if (!sock) return start(dev, name, film, first);
-    sock.send((first ? packet1 : packet)(film.map((p, i) => [p.id, x.fade ? colour(x, i, t0 + (tick + fade) * 100) : colourAt(p.frames, (tick + fade) % rounds[i])]), fade), first ? 60221 : PORT, dev.ip, () => {});
+    x.sent = (x.sent || 0) + 1;
+    sock.send((first ? packet1 : packet)(film.map((p, i) => [p.id, x.fade ? colour(x, i, t0 + (tick + fade) * 100) : colourAt(p.frames, (tick + fade) % rounds[i])]), fade), first ? dev._port1 || 60221 : PORT, dev.ip, () => {});
   };
   const next = () => {
-    x.timer = setTimeout(() => { tick = Math.max(tick, Math.floor((Date.now() - t0) / 100)); if (x.fade && Date.now() > x.fade.at + x.fade.ms) x.fade = null; const go = x.fade ? 1 : step; paint(go + (x.fade ? 1 : over)); if (running.get(dev.id) !== x) return; tick = Math.max(tick + go, Math.ceil((Date.now() - t0 + 30) / 100)); next(); }, Math.max(1, t0 + tick * 100 - Date.now()));
+    x.timer = setTimeout(() => { const slip = Date.now() - t0 - tick * 100; if (slip > 60) x.late = (x.late || 0) + 1; x.most = Math.max(x.most || 0, Math.round(slip)); tick = Math.max(tick, Math.floor((Date.now() - t0) / 100)); if (x.fade && Date.now() > x.fade.at + x.fade.ms) x.fade = null; const go = x.fade ? 1 : step; paint(go + (x.fade ? 1 : over)); if (running.get(dev.id) !== x) return; tick = Math.max(tick + go, Math.ceil((Date.now() - t0 + 80) / 100)); next(); }, Math.max(1, t0 + tick * 100 - Date.now()));
     if (x.timer.unref) x.timer.unref();
   };
   const soon = again || x.fade; paint(soon ? 1 : 3); tick += soon ? 2 : 3; next();
