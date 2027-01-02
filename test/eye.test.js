@@ -74,6 +74,12 @@ test('a van that drives past on a lawn isn\'t parked because the empty lawn look
   const on = { is: 'bike', sure: 0.6, x: 0.3, y: 0.4, w: 0.2, h: 0.3 }, v = { x: 0.28, y: 0.38, w: 0.25, h: 0.35 }; assert.deepStrictEqual(S.movers([{ t: 1, l: [on], views: [v] }]).map((d) => d.is), ['bike']); assert.deepStrictEqual(S.movers([{ t: 1, l: [Object.assign({}, on, { sure: 0.5 })], views: [v] }]).length, 0, 'hardly a bike, and nobody on it'); assert.deepStrictEqual(S.movers([{ t: 1, l: [on, Object.assign({}, on, { is: 'car', sure: 0.73 })], views: [v] }]).filter((d) => d.is === 'bike'), []);
 });
 
+// "I want them to be on the hub like as soon as possible" (2 January 2027)
+test('what is urgent goes first: a first look doesn\'t wait for a recording, and an old one stands still for a new one', async () => {
+  const say = 'const turns = []; process.send({ ready: true }); process.on("message", async (m) => { turns.push(m.turn); for (let i = 0; i < 4; i++) { while (turns.some((t) => t < m.turn)) await new Promise((r) => setTimeout(r, 3)); await new Promise((r) => setTimeout(r, 15)); } turns.splice(turns.indexOf(m.turn), 1); process.send({ id: m.id, got: m.what }); }); process.on("disconnect", () => process.exit(0));', e = new Eye({ rest: 80, file: make('turns.js', say) }), order = [], did = (k) => () => order.push(k);
+  const l = [e.recording('old', [], 9, false, true, [], true).then(did('old')), e.recording('old2', [], 9, false, true, [], true).then(did('old2')), e.recording('new', [], 9).then(did('new'))]; await new Promise((r) => setTimeout(r, 60)); l.push(e.peek('quick', null, 9).then(did('quick'))); await Promise.all(l); assert.deepStrictEqual(order.filter((k) => k !== 'quick'), ['new', 'old', 'old2']); assert.ok(order.indexOf('quick') < order.indexOf('old')); e.stop();
+});
+
 test('an insect in front of the lens isn\'t somebody', () => {
   const d = (is, sure, x) => ({ is, sure, x: x === undefined ? 0.4 : x, y: 0.3, w: 0.1, h: 0.3 }); // (broad and flickering: a moth; slim, or plain every time: somebody)
   assert.ok(S.unsure(d('person', 0.78), 0.6)); assert.ok(!S.unsure(d('person', 0.78), 0.35)); assert.ok(!S.unsure(d('person', 0.93), 0.9)); assert.ok(S.unsure(d('dog', 0.7), 1.2)); assert.ok(!S.unsure(d('car', 0.5), 2));

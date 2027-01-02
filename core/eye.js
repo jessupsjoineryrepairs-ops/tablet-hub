@@ -14,24 +14,27 @@ class Eye {
       if (this.p !== p) return; this.p = null; this.ready = false; clearTimeout(this.late); const why = String(e || err || 'it stopped').trim().slice(0, 200), l = [...this.jobs.values()], waits = l.length || this.line.length; this.jobs.clear(); for (const j of l) { clearTimeout(j.late); j.no(new Error('The eye: ' + why)); }
       if (waits) { this.error = why; if (++this.fails >= 3) { this.sick = Date.now() + 3600000; this.fails = 0; console.warn('[eye] resting for an hour: ' + why); for (const j of this.line.splice(0)) j.no(new Error('The eye is resting')); } } this._next();
     };
-    p.on('message', (m) => { if (m.ready) { this.ready = true; clearTimeout(this.late); return this._next(); } const j = this.jobs.get(m.id); if (j && m.on) { clearTimeout(j.late); j.late = this._limit(p, Math.min(this.patience, j.from + this.most - Date.now())); return; } if (!j) return m.error ? gone(m.error) : undefined; this.jobs.delete(m.id); clearTimeout(j.late); this.fails = 0; if (m.error) j.no(new Error(m.error)); else { this.looks++; j.ok(m.got); } this._next(); });
+    p.on('message', (m) => { if (m.ready) { this.ready = true; clearTimeout(this.late); return this._next(); } const j = this.jobs.get(m.id); if (j && m.on) { j.from += m.still || 0; clearTimeout(j.late); j.late = this._limit(p, Math.min(this.patience, j.from + this.most - Date.now())); return; } if (!j) return m.error ? gone(m.error) : undefined; this.jobs.delete(m.id); clearTimeout(j.late); this.fails = 0; if (m.error) j.no(new Error(m.error)); else { this.looks++; j.ok(m.got); } this._next(); });
     p.on('error', (e) => gone(e.message)); p.on('exit', () => gone()); this.late = this._limit(p);
   }
   // (patience: how long without a sign of life. A long recording on a busy tablet takes a minute or two: that isn't being stuck.)
   _limit(p, ms) { const t = setTimeout(() => { p.kill('SIGKILL'); }, Math.max(0, ms === undefined ? this.patience : ms)); t.unref(); return t; }
-  // One recording at a time; something that goes past right now doesn't wait for it. (With nothing to do it doesn't keep the hub from closing, and after five minutes it closes itself.)
+  // One of each sort at a time. Something that goes past right now, and a first look at what just came in, (turn 0) waits for nothing; a new recording (1) not for an old one that is gone through once more (2): that one
+  // stands still meanwhile (eye/run.js). "I want them to be on the hub as soon as possible" (2 January 2027). (With nothing to do it doesn't keep the hub from closing, and after five minutes it closes itself.)
   _next() {
     clearTimeout(this.sleep); const busy = !!(this.jobs.size || this.line.length); if (busy && !this.p) this._start(); const p = this.p; if (!p) return; for (const x of [p, p.channel]) if (x && x.ref) { if (busy) x.ref(); else x.unref(); }
     if (!busy) { this.sleep = setTimeout(() => this.stop(), this.rest); this.sleep.unref(); return; } if (!this.ready) return;
-    for (let i = 0; i < this.line.length;) { const j = this.line[i]; if (![...this.jobs.values()].every((x) => x.first !== j.first)) { i++; continue; } this.line.splice(i, 1); this.jobs.set(j.id, j); j.from = Date.now(); j.late = this._limit(p); p.send({ id: j.id, what: j.what, a: j.a }, () => {}); }
+    for (let i = 0; i < this.line.length;) { const j = this.line[i]; if (![...this.jobs.values()].every((x) => x.turn !== j.turn)) { i++; continue; } this.line.splice(i, 1); this.jobs.set(j.id, j); j.from = Date.now(); j.late = this._limit(p); p.send({ id: j.id, what: j.what, turn: j.turn, a: j.a }, () => {}); }
   }
   stop() { clearTimeout(this.late); clearTimeout(this.sleep); const p = this.p, e = new Error('The eye was closed'); this.p = null; this.ready = false; if (p) p.kill(); for (const j of [...this.jobs.values()].concat(this.line.splice(0))) { clearTimeout(j.late); j.no(e); } this.jobs.clear(); }
-  _ask(what, a, first) { return this.ok ? new Promise((ok, no) => { this.line.push({ id: ++this.no, what, a, ok, no, first: !!first }); this._next(); }) : Promise.reject(new Error('The eye is resting')); }
+  _ask(what, a, turn) { return this.ok ? new Promise((ok, no) => { this.line.push({ id: ++this.no, what, a, ok, no, turn }); this._next(); }) : Promise.reject(new Error('The eye is resting')); }
   // A recording: what moved in it? -> { kinds: ['person', 'car', ...], sure: { person: 0.8 }, what: 'White car' } (views: where and when something moved, see core/lookout.js)
-  recording(file, views, len, dim, all, others) { return this._ask('recording', { file, views, len, dim, all, others }); } // all: look through the whole of it, not only where something moved; others: recordings of other hours, to tell the garden from people
+  recording(file, views, len, dim, all, others, old) { return this._ask('recording', { file, views, len, dim, all, others }, old ? 2 : 1); } // all: look through the whole of it, not only where something moved; others: recordings of other hours, to tell the garden from people; old: it can wait
+  // A first quick look at one that just came in, or is still being recorded: who is plain to see? -> { kinds: ['person'], at: where and when } (kinds is empty when that isn't plain: then only the whole look tells)
+  peek(file, views, len) { return this._ask('peek', { file, views, len }, 0); }
   // Is what's in this place (box) at that moment something that always stands there, a bush perhaps? a: { file, t, len, box: { x, y, w, h }, is: 'person', others }
-  stands(a) { return this._ask('stands', a); }
+  stands(a) { return this._ask('stands', a, 1); }
   // Sharp pictures of something that went past (JPEG): the vehicles in them -> [{ n: which picture, body, sure, box: [top, left, bottom, right, 0 to 1000], colour, dark }]
-  vehicles(pics, dim, wide) { return this._ask('vehicles', { pics, dim, wide }, true); } // wide: whole pictures, in which it may be small
+  vehicles(pics, dim, wide) { return this._ask('vehicles', { pics, dim, wide }, 0); } // wide: whole pictures, in which it may be small
 }
 module.exports = { Eye };
