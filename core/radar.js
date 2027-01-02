@@ -336,29 +336,31 @@ class RainWatch extends EventEmitter {
   // fits the picture that came at 12:20 when that is moved on by three quarters of an hour.
   taken(f) { return !f.unsure && (f.till - f.t >= 20 * 60000 || f.hourly) && f.t % 3600000 <= 35 * 60000 ? f.t - f.t % 3600000 : f.t; }
   // For the live rain map (public/rainmap.js): the real pictures of the last hours, and how much rain there is about.
-  async map(now) {
-    now = now || Date.now(); const bow = this.rainbow && this.rainbow.map ? this.rainbow.map(this.place(), now) : null, spots = this.spots(now), drift = require('./drift').get(now); let failed = null; try { await this.pull(now); } catch (e) { failed = e; } const l = this.last && now - this.last.at < 20 * 60000 ? this.last : {};
+  // idle: nobody has touched the map for a while (then it costs next to nothing).
+  async map(now, idle) {
+    now = now || Date.now(); const bow = this.rainbow && this.rainbow.map ? this.rainbow.map(this.place(), now, idle) : null, had = this.rainbow && this.rainbow.made, spots = this.spots(now, idle), drift = require('./drift').get(now); let failed = null; try { await this.pull(now); } catch (e) { failed = e; } const l = this.last && now - this.last.at < 20 * 60000 ? this.last : {};
     const out = { now, src: 'radar', bow: this.rainbow ? this.bowSays(now, l) : '', spots: await spots, frames: this.known().map((f) => ({ t: this.taken(f), id: f.t, path: f.path })), move: l.move || null, about: l.about == null ? null : l.about }, mine = out.frames[out.frames.length - 1];
     // Rainbow's own radar pictures, when it has them for here and they are newer than ours. They take a moment: the map asks again for them soon.
-    if (bow) { let late = null; const b = await Promise.race([bow, new Promise((r) => { late = setTimeout(() => r('wait'), this.patience || 5000); })]); clearTimeout(late);
-      if (b === 'wait') out.soon = true; else if (b && b.length > 1 && (!mine || b[b.length - 1].t > mine.t)) {
+    if (bow) { let late = null; const first = await Promise.race([bow, new Promise((r) => { late = setTimeout(() => r('wait'), had ? 700 : this.patience || 5000); })]); clearTimeout(late); let b = first; if (b === 'wait') { out.soon = true; b = had || null; } // (what there is goes up at once)
+      if (b && b.length > 1 && (!mine || b[b.length - 1].t > mine.t)) {
         // Ours go along as long as they aren't too old: where Rainbow leaves out light rain that ours have, the map shows it all the same (2 January 2027: a dry map, and light rain from Auckland to Tauranga on MetService's).
         if (mine && b[b.length - 1].t - mine.t < OLD) out.own = out.frames.slice(-2); out.frames = b; out.src = 'rainbow'; out.about = null; } }
-    out.drift = await drift; if (failed && !out.frames.length) throw failed; return out; // (drift: what carries the rain along)
+    out.slow = !!(bow && this.rainbow.low && this.rainbow.low(now)); out.drift = await drift; if (failed && !out.frames.length) throw failed; return out; // (drift: what carries the rain along)
   }
   // Rainbow's line on the map. Not that it's dry for hours while there is rain about that it doesn't have.
   bowSays(now, l) { const t = this.rainbow.says(now); return /^(no rain|dry)/.test(t) && (l.blind || l.near >= 0.05 || l.wet || l.due || l.coming || this.gauge() > 0) ? '' : t; }
   // For the map: what the gauges on the ground say, at home and in the towns round it. dry: for how many minutes nothing fell, as far as is known.
   // -> [{ name, lat, lon, rate, dry, home }]
-  async spots(now) {
+  async spots(now, idle) {
     const home = this.place(), out = []; if (!home || home.lat == null) return out;
     const dry = (pts) => { const l = pts || [], z = l[l.length - 1]; if (!z || now - z.t > 25 * 60000) return 0; let i = l.length - 1; while (i > 0 && l[i].total === l[i - 1].total) i--; return Math.round((z.t - l[i].t) / 60000); };
     const rate = this.gauge(); if (rate != null) out.push({ name: 'Home', lat: home.lat, lon: home.lon, rate: rate === true ? 1 : Math.round(rate * 10) / 10, dry: rate ? 0 : dry(this.caughtHere()), home: true });
-    if (!this.gauges || !this.gauges.spare()) return out;
-    const k = Math.cos(home.lat * Math.PI / 180), near = TOWNS.map(([name, lat, lon]) => ({ name, lat, lon, km: Math.hypot((lon - home.lon) * k, lat - home.lat) * 111 })).filter((t) => t.km > 6 && t.km < 170).sort((a, b) => a.km - b.km), far = near.filter((t, i) => i >= 8 && FAR.includes(t.name)); near.splice(8); near.push(...far); // (further off, in the rest of the Bay and up to Auckland, only the bigger places; those are asked half as often)
-    // Not waited for long: the map asks again in a few minutes, and by then they are here.
-    const got = []; let late = null; await Promise.race([Promise.all(near.map(async (t) => { for (const g of await this.gauges.look([t], now)) got.push(g); })), new Promise((r) => { late = setTimeout(r, 2500); })]); clearTimeout(late);
-    for (const g of got) out.push({ name: g.name, lat: g.lat, lon: g.lon, rate: Math.round(g.rate * 10) / 10, dry: g.rate ? 0 : dry(g.pts) }); return out;
+    // The towns are asked again after a quarter of an hour; with nobody at the map after half an hour, only those close by, and only with rain about.
+    const was = this.towns && now - this.towns.at < (idle ? 30 : 14) * 60000 ? this.towns.l : null; if (was) return out.concat(was); if (!this.gauges || !this.gauges.spare() || (idle && !((this.last || {}).near >= 0.03))) return out;
+    const k = Math.cos(home.lat * Math.PI / 180), near = TOWNS.map(([name, lat, lon]) => ({ name, lat, lon, km: Math.hypot((lon - home.lon) * k, lat - home.lat) * 111 })).filter((t) => t.km > 6 && t.km < 170).sort((a, b) => a.km - b.km), far = idle ? [] : near.filter((t, i) => i >= 8 && FAR.includes(t.name)); near.splice(8); near.push(...far); // (further off, in the rest of the Bay and up to Auckland, only the bigger places)
+    // Not waited for long: the map asks again in a few minutes, and by then they are here. A gauge that says nothing any more isn't a dry one: it isn't there.
+    const got = []; let late = null, all = false; await Promise.race([Promise.all(near.map(async (t) => { for (const g of await this.gauges.look([t], now)) got.push(g); })).then(() => { all = true; }), new Promise((r) => { late = setTimeout(r, 2500); })]); clearTimeout(late);
+    const l = got.map((g) => ({ name: g.name, lat: g.lat, lon: g.lon, rate: Math.round(g.rate * 10) / 10, dry: g.rate ? 0 : dry(g.pts) })); if (all) this.towns = { at: now, l }; return out.concat(l);
   }
   // Fetched before anybody looks, so that the map can play at once.
   async warm() {
@@ -380,7 +382,7 @@ class RainWatch extends EventEmitter {
   }
   async check(now) {
     const home = this.place(); if (!API || !home || home.lat == null || !this.on_()) return null; now = now || Date.now();
-    const bow = this.rainbow ? await this.rainbow.look(home, now) : null; // Rainbow.ai's look at it (core/rainbow.js): null without a key
+    const bow = this.rainbow ? await this.rainbow.look(home, now, !!this.last && now - this.last.at < 20 * 60000 && this.last.about < 0.3 && !this.last.wet && !this.last.due && !this.last.coming && !this.last.maybe && !(this.gauge() > 0)) : null; // Rainbow.ai's look at it (core/rainbow.js): null without a key
     // Its radar pictures, new every ten minutes: only asked for when there's rain about by any of the others.
     let shots = null, was0 = null, blind = false; // blind: there is light rain about that Rainbow doesn't have
     if (!this.silent && this.rainbow && this.rainbow.near) {
@@ -467,7 +469,7 @@ class RainWatch extends EventEmitter {
     // rain is going to come to my address" (29 December 2026). It looks every five minutes, so it's told with about 30 to go. From an old picture
     // it's less sure, and a little sooner: the rain of that day came a quarter of an hour before the picture of noon had it.
     // What it said and when it last rained is kept, for when the hub starts again: at 2:17 that day, just updated, it said "coming" an hour after the rain had begun.
-    const age = (now - born) / 60000; l.felt = wet > 0 || (!wait && (l.wet || l.due) && (l.mm || 0) >= (wet == null || now - (mem.felt || 0) < 3 * 3600000 || (bow && bow.mins === 0) || (by && by.wet) ? HERE : by && by.dry >= 2 ? 2 * ALONE : ALONE) && age < 75);
+    const age = (now - born) / 60000; l.felt = wet > 0 || (!wait && (l.wet || l.due) && (l.mm || 0) >= (wet == null || now - (mem.felt || 0) < 3 * 3600000 || (bow && bow.mins === 0) || (by && by.wet) ? HERE : by && by.dry >= 2 ? Infinity : ALONE) && age < 75);
     if (!mem.wet) for (const back of [15, 30, 45]) if (age - back >= 0 && look(home, list, age - back).wet) { mem.wet = now - back * 60000; break; }
     if (!l.fine && l.coming && l.coming.mins <= 30 && now - mem.wet < 24 * 60000 && !(mem.over > mem.wet)) { l.gap = true; if (l.coming.level >= 1 && l.coming.level > (mem.level || 0)) l.more = l.coming; }
     if (l.wet || l.due) { if (now - mem.wet > 45 * 60000 || mem.over > mem.wet) mem.began = now; if (now - (mem.began || 0) < 10 * 60000) l.clear = null; } // first that it rains, then that it stops
