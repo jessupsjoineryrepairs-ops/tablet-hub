@@ -79,6 +79,7 @@
   var TABS = [['live', 'Live', 'M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z'], ['rec', 'Recordings', 'M4 4h16v2H4zm0 4h10v2H4zm0 4h7v2H4zm0 4h7v2H4zm10-4.5v8l6.5-4z'], ['truck', 'Truck', K.truck[2]], ['set', 'Settings', P.gear]];
   function seg(now) { return (now === 'live' ? '<button class="nv-x" data-camtab="out" aria-label="Close">×</button>' : '') + '<div class="cam-seg" role="tablist">' + TABS.map(function (t) { return '<button role="tab" data-camtab="' + t[0] + '" class="' + (t[0] === now ? 'on' : '') + '">' + svg(t[2]) + '<span>' + t[1] + '</span></button>'; }).join('') + '</div>'; }
   function tab(n, at) {
+    if (n !== 'out' && window.HubAway && HubAway.swap && !/hidden/.test(U.$('settings').className)) HubAway.swap();
     if (n === 'rec') { U.closeSheets(); return open(at); } if (el) shut();
     if (n === 'out') return U.go('home');
     if (n === 'live') { U.closeSheets(); document.body.classList.add('cam-app'); try { sessionStorage.setItem('hubCamApp', '1'); } catch (e) {} U.go('cameras'); return U.camBar(true); }

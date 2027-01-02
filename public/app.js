@@ -5189,7 +5189,7 @@
   }
   function weekTitle(d) {
     var w = weekDays(d), a = new Date(w[0] + 'T12:00:00'), z = new Date(w[6] + 'T12:00:00');
-    return a.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ' – ' + z.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' });
+    return a.toLocaleDateString([], { day: 'numeric', month: 'short' }) + (innerWidth < 700 ? '–' : ' – ') + z.toLocaleDateString([], innerWidth < 700 ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' });
   }
   // Day and week: all-day events across the top, then an hour grid with each event placed at its time.
   function timeGrid(days, byDay, todayStr) {
@@ -5249,8 +5249,9 @@
     start = new Date(start.getFullYear(), start.getMonth(), 1 - ((start.getDay() + 6) % 7)); // Monday on or before the 1st
     var weeks = Math.ceil((((new Date(m.getFullYear(), m.getMonth() + 1, 0)).getDate()) + ((new Date(m.getFullYear(), m.getMonth(), 1).getDay() + 6) % 7)) / 7);
     var view = state.calView || 'month', anchor = new Date(state.calDay + 'T12:00:00');
-    var title = view === 'month' ? m.toLocaleDateString([], { month: 'long', year: 'numeric' }) :
-      view === 'day' ? anchor.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) : weekTitle(anchor);
+    var long = innerWidth < 700 ? 'short' : 'long'; // (on a phone there is no room for "Saturday, 2 January" beside the buttons)
+    var title = view === 'month' ? m.toLocaleDateString([], { month: long, year: 'numeric' }) :
+      view === 'day' ? anchor.toLocaleDateString([], { weekday: long, day: 'numeric', month: long }) : weekTitle(anchor);
     var head = '<div class="mcal-head"><button class="btn" data-cal-prev aria-label="Previous">‹</button>' +
       '<h2>' + esc(title) + '</h2><button class="btn" data-cal-next aria-label="Next">›</button>' +
       '<button class="btn" data-cal-today>Today</button><span class="spacer"></span>' +

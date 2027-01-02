@@ -45,7 +45,7 @@
   var SIDE = { menu: function (w, h) { return { left: 0, top: h / 2 - 45, width: 10, height: 90 }; }, lights: function (w, h) { return { left: w - 10, top: h / 2 - 45, width: 10, height: 90 }; } };
   var OFF_PAGE = '.netinfo-bg, .rv-menu, .vol-pop, .selfie'; // windows that are taken off the page when they close
   var wins = ['sheet', 'settings', 'chat', 'pinPad', 'wPop', 'cPop', 'menu', 'lights', 'camFull', 'timerFull', 'timerDone', 'doorbell'].map($).concat([].slice.call(document.querySelectorAll('.ncard, .drawer, .app-view'))).filter(Boolean);
-  var pages = [].slice.call(document.querySelectorAll('#pages > .page')), last = null, live = new Map(), waiting = new Map();
+  var pages = [].slice.call(document.querySelectorAll('#pages > .page')), last = null, live = new Map(), waiting = new Map(), swap = false;
   function still() { return !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) || document.hidden || !document.body.animate; }
   function gone(c) { return /(^|\s)hidden(\s|$)/.test(c || ''); }
   function hostOf(n) { for (; n && n !== document.body; n = n.parentNode) if (wins.indexOf(n) >= 0 || pages.indexOf(n) >= 0 || (n.matches && n.matches(OFF_PAGE))) return n; return null; }
@@ -106,7 +106,7 @@
   }
 
   function look(list) {
-    var was = new Map(), left = [], came = false;
+    var was = new Map(), left = [], came = swap; swap = false;
     list.forEach(function (m) {
       if (m.type === 'attributes') { if (!was.has(m.target)) was.set(m.target, m.oldValue || ''); return; }
       [].forEach.call(m.addedNodes, function (n) { if (n.matches && n.matches(OFF_PAGE)) { opened(n); came = true; } });
@@ -128,5 +128,6 @@
   wins.forEach(function (w) { seen.observe(w, { attributes: true, attributeFilter: ['class'], attributeOldValue: true }); });
   seen.observe(document.body, { childList: true });
   // For a window that is emptied when it closes: do that once its picture has gone. Opened again before that, it has been filled anew, and it isn't done.
-  root.HubAway = { after: function (w, fn) { if (live.has(w) || (shows(w) && !still())) waiting.set(w, fn); else fn(); } };
+  // Another tab of the same app isn't a window that closes: swap() just before, and the one simply takes the place of the other.
+  root.HubAway = { swap: function () { swap = true; setTimeout(function () { swap = false; }, 0); }, after: function (w, fn) { if (live.has(w) || (shows(w) && !still())) waiting.set(w, fn); else fn(); } };
 })(typeof window !== 'undefined' ? window : this);
