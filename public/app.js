@@ -3081,7 +3081,7 @@
       (wd != null ? '<span class="wm-w"><b>' + Math.round(wd) + ' ' + esc(u.wind || '') + '</b>' + (gu != null ? 'gusts ' + Math.round(gu) : 'wind') + '</span>' : '') + '</div>';
     h += '<div class="w-grid">' +
       '<div data-wx="rain"><b>' + r1(d.rainToday) + '<small>' + esc(u.rain || '') + '</small></b>Rain today</div>' +
-      '<div data-wx="gust"><b>' + (d.gustTop != null ? Math.round(d.gustTop) + '<small>' + esc(u.wind || '') + '</small>' : '–') + '</b>Top gust</div>' +
+      '<div data-wx="gust"><b>' + (d.gustTop != null ? Math.round(d.gustTop) + (d.missing ? '+' : '') + '<small>' + esc(u.wind || '') + '</small>' : '–') + '</b>Top gust</div>' +
       '<div data-wx="hum"><b>' + (d.humidity != null ? Math.round(d.humidity) + '%' : '–') + '</b>Humidity</div>' +
       '</div>' + (w.key ? '<button class="w-old w-fix" data-wxkey>' + (w.key === 'bad' ? 'Your weather station\'s key has stopped working. Tap to fix' : 'Your weather station\'s key may run out soon. Tap to renew') + '</button>' : w.error && d.backup ? '<div class="w-old">' + (d.live ? 'Forecast' : 'Weather') + ' for your area. Your station isn\'t answering.</div>' : old > 45 * 60000 ? '<div class="w-old">Last reading ' + esc(ago(Date.parse(d.at))) + '</div>' : '');
     if (put(el, h)) topButtons();
@@ -3331,6 +3331,8 @@
   }
   // Today's strongest gust as the hub knows it this moment: the day's readings (loadWx) are up to a minute behind, and can lack a gust that the console sent here itself.
   function topGust(wd) { return wd.gustTop != null && wd.gustTopAt && new Date(wd.gustTopAt).toDateString() === new Date().toDateString() ? { t: wd.gustTopAt, gust: wd.gustTop } : null; }
+  // Part of today's readings didn't come (weather.missing in core/weather.js): then the strongest gust is the strongest the hub happened to see, and it says so.
+  function gustMore(wd) { return wd.missing ? 'It may have been stronger, because ' + (new Date(wd.missing).getHours() + new Date(wd.missing).getMinutes() ? 'today\'s full readings stopped coming at ' + hm(new Date(wd.missing)) : 'today\'s full readings aren\'t coming') + '.' : ''; }
   // Full station view, laid out like the Holman console.
   function renderStation(h, wd, u, units) {
     var f = wd.forecast || {}, ic = f.icon === 'clear' && f.night ? 'night' : f.icon || 'partly';
@@ -3385,14 +3387,14 @@
         '<div class="st-hero-top"><div class="st-ficon">' + (WICON[ic] || WICON.cloud) + '</div><div class="st-big xl">' + r1(wd.temp) + '<small>' + esc(u.temp || '°') + '</small></div></div>' +
         '<div class="st-fcast">' + esc(f.text || '') + (f.rainChance != null ? ' · ' + f.rainChance + '% chance of rain' : '') + '</div>' +
         '<div class="st-hl"><span><em>HIGH</em>' + (hiT != null ? r1(hiT) : (f.high != null ? Math.round(f.high) : '–')) + '°</span><span><em>LOW</em>' + (loT != null ? r1(loT) : (f.low != null ? Math.round(f.low) : '–')) + '°</span><span><em>FEELS</em>' + r1(wd.feelsLike != null ? wd.feelsLike : wd.temp) + '°</span></div></div>' +
-      box('WIND', windDial(wd, u) + '<div class="st-sub">' + (wd.windDir != null ? COMPASS[Math.round(wd.windDir / 45) % 8] + ' · ' + Math.round(wd.windDir) + '°' : '') + (peakG != null ? ' · top gust today ' + r1(peakG) + ' ' + esc(u.wind || '') : '') + '</div>', 'st-wind') +
+      box('WIND', windDial(wd, u) + '<div class="st-sub">' + (wd.windDir != null ? COMPASS[Math.round(wd.windDir / 45) % 8] + ' · ' + Math.round(wd.windDir) + '°' : '') + (peakG != null ? ' · top gust today ' + r1(peakG) + (wd.missing ? '+ ' : ' ') + esc(u.wind || '') : '') + '</div>', 'st-wind') +
       box('HUMIDITY', '<div class="st-big sm blue">' + (hum != null ? hum : '–') + '<small>%</small></div><div class="st-bar"><b style="width:' + (hum || 0) + '%"></b></div><div class="st-sub">' + (wd.dewPoint != null ? 'Dew point ' + r1(wd.dewPoint) + '°' : '') + '</div>', '') +
-      box('TOP GUST', '<div class="st-big sm teal">' + num(peakG) + '<small>' + esc(u.wind || '') + '</small></div><div class="st-sub">' + (gustAt ? 'Today ' + at(gustAt) : 'Today') + '</div><div class="st-sub">' + (yest && yest.top.gust ? 'Yesterday ' + r1(yest.top.gust.v) : '') + '</div>', '') +
+      box('TOP GUST', '<div class="st-big sm teal">' + num(peakG) + (wd.missing ? '+' : '') + '<small>' + esc(u.wind || '') + '</small></div><div class="st-sub">' + (gustAt ? 'Today ' + at(gustAt) : 'Today') + '</div><div class="st-sub">' + (wd.missing ? 'Maybe stronger' : yest && yest.top.gust ? 'Yesterday ' + r1(yest.top.gust.v) : '') + '</div>', '') +
       box('PRESSURE', '<div class="st-big sm">' + r1(wd.pressure) + '<small>' + pu + '</small></div><div class="st-sub">' + pTrend + '</div>', '') +
       box('RAIN TODAY', '<div class="st-big sm blue">' + r1(wd.rainToday) + '<small>' + esc(u.rain || '') + '</small></div><div class="st-sub">' + (wd.rainRate ? 'Raining now: ' + r1(wd.rainRate) + ' ' + esc(u.rain || '') + '/h' : state.rainNext && state.rainNext.text && Date.now() - state.rainNext.at < 20 * 60000 ? esc(state.rainNext.text) : 'Dry now') + '</div>', '') +
       more + '<div class="st-sunmoon">' + sunBox(sun, now, wd) + moonBox(now, wd) + '</div>' + strip +
       '</div>';
-    return h + g + '<div class="st-note">' + (wd.live ? '● Live from the console' : wd.backup ? 'For your area: your station isn\'t answering' : 'From Weather Underground, looked at every ' + (wd.every > 1 ? wd.every + ' minutes now, and more often when it\'s windy' : 'minute while it\'s windy') + ' (the console is not being read; see Settings → More → Connections)') + '. Tap a tab above for today\'s chart.</div>';
+    return h + g + '<div class="st-note">' + (wd.live ? '● Live from the console' : wd.backup ? 'For your area: your station isn\'t answering' : 'From Weather Underground, looked at every ' + (wd.every > 1 ? wd.every + ' minutes now, and more often when it\'s windy' : 'minute while it\'s windy') + ' (the console is not being read; see Settings → More → Connections)') + '. ' + (wd.missing ? 'Top gust: ' + gustMore(wd).replace('It', 'it') + ' ' : '') + 'Tap a tab above for today\'s chart.</div>';
   }
   function renderWx() {
     // Not under a finger that is swiping the chart: once it stands still.
@@ -3450,6 +3452,7 @@
     else if (m.mode === 'last') { var rp = pts.reduce(function (a, p) { return (p.rate || 0) > (a.rate || 0) ? p : a; }, pts[0]); says = (peak[m.key] ? 'Rain ' + on + ': ' + val(peak) + (rp.rate ? ', heaviest' + when(rp) + ' (' + r1(rp.rate) + ' ' + esc(unit) + ' an hour)' : '') : 'No rain ' + on) + '.'; }
     else says = 'Highest ' + on + ': ' + val(peak) + when(peak) + (m.lo ? '. Lowest: ' + val(low) + when(low) : '') + '.';
     if (!back && m.mode !== 'last') says += ' Now: ' + val(cur) + '.';
+    if (!back && m.key === 'gust' && wd.missing) says += ' ' + gustMore(wd);
     var fh = back ? [] : (w.hourly || []).filter(function (p) { return p[m.key] != null && p.t > Date.now(); });
     if (fh.length && (m.key === 'temp' || wind)) { var fp = best(fh, true); says += ' Still to come: up to ' + val(fp) + ' around <b>' + hm(new Date(fp.t)) + '</b>.'; }
     var whole = !wind || w.whole;

@@ -13,6 +13,9 @@ const WU_UPLOAD = process.env.HUB_WU_UPLOAD || 'https://rtupdate.wunderground.co
 const BACKUP = process.env.HUB_WX_BACKUP || (process.env.HUB_WU_API ? '' : 'https://api.open-meteo.com'); // free, no key
 const DAY = 86400000, KEY_DAYS = 180; // owners say a Weather Underground key lasts about six months; it sends no warning itself
 const MIN = 60000, ROW = 5 * MIN; // Weather Underground keeps one line for every five minutes, with the strongest gust in them
+// Today's lines. Weather Underground has two ways to ask for a day, and the one by date is for days that are over: asked for today it goes on giving the answer it gave first. "Why does hub say
+// strongest wind gust is 24", with 30.6 at the station (2 January 2027). So the one for the running day comes first, and the other is only tried when that one falls behind.
+const TODAY = [() => '/v2/pws/observations/all/1day?', (day) => '/v2/pws/history/all?date=' + day + '&'], BEHIND = 25 * MIN;
 const UNIT_KEY = { m: 'metric', e: 'imperial', h: 'uk_hybrid' };
 
 function settings() {
@@ -148,24 +151,31 @@ class Weather extends EventEmitter {
   // A reading holds the gust of that moment only: one that blew between two questions is first seen in this history, in the line for its five minutes. So it is asked for
   // as soon as the next line should be there, and a little later each time it wasn't.
   histDue(now) {
-    const every = this.pace(now).hist * MIN, last = this.hist.length ? this.hist[this.hist.length - 1].t : 0, since = now - this.lastHist;
-    if (this.grows || !last || this.histMissed || now - last > 2 * every + ROW) return since >= every - 10000;
-    return since >= every / 2 && now >= last + every + (this.histWait || 30000);
+    const every = this.pace(now).hist * MIN, last = this.lastLine(), since = now - this.lastHist;
+    if (!last || this.histMissed || now - last > 2 * every + ROW) return since >= every - 10000;
+    return since >= every - ROW / 2 && now >= last + every + (this.histWait || 30000);
   }
-  async fetchHistory(s, q) {
-    const day = this.dayKey(), now = Date.now();
+  lastLine() { return this.hist.length ? this.hist[this.hist.length - 1].t : 0; }
+  // Since when today's lines are missing, or null when they are all there. After that moment only what was seen in passing is known: the day's strongest gust can have been stronger.
+  missing() {
+    const d = this.data, from = Math.max(new Date().setHours(0, 0, 0, 0), this.histDay === this.dayKey() ? this.lastLine() : 0);
+    return d && this.lastHist && !d.backup && !this.localFresh() && Date.parse(d.at) - from > BEHIND ? from : null;
+  }
+  async fetchHistory(s, q, at) {
+    const day = this.dayKey(), now = Date.now(), from = new Date().setHours(0, 0, 0, 0);
     if (day !== this.histDay) { this.hist = []; this.live = []; this.histDay = day; this.lastHist = 0; }
     if (!this.histDue(now)) return;
-    this.lastHist = now;
-    try {
-      const r = await this.ask('/v2/pws/history/all?numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + '&date=' + day + q);
-      this.histStatus = r.status;
-      if (r.status !== 200) return;
-      const had = this.hist.length ? this.hist[this.hist.length - 1].t : 0, got = this.readings(r.body, UNIT_KEY[s.units]), last = got.length ? got[got.length - 1].t : 0;
-      if (had && last > had && !got.some((p) => p.t === had)) this.grows = true; // the line of the five minutes that aren't over yet is in it too, and changes: then it's worth asking more often
-      this.histMissed = !!had && last <= had; if (this.histMissed) this.histWait = Math.min(4 * MIN, (this.histWait || 30000) + 30000);
-      this.hist = got;
-    } catch (e) { /* the charts still fill in from live readings */ }
+    this.lastHist = now; const had = this.lastLine(), first = this.histFrom || 0;
+    for (const k of [first, 1 - first]) {
+      try {
+        const r = await this.ask(TODAY[k](day) + 'numericPrecision=decimal&stationId=' + encodeURIComponent(s.stationId) + q); this.histStatus = r.status;
+        const lines = new Map(this.hist.map((p) => [p.t, p])); if (r.status === 200) for (const p of this.readings(r.body, UNIT_KEY[s.units])) if (p.t >= from) lines.set(p.t, p);
+        this.hist = [...lines.values()].sort((a, b) => a.t - b.t);
+      } catch (e) { /* the charts still fill in from live readings */ }
+      if (!(at - Math.max(from, this.lastLine()) > BEHIND)) { this.histFrom = k; break; }
+      if (now - (this.otherAt || 0) < 30 * MIN) break; this.otherAt = now; // (the other way is a question too)
+    }
+    this.histMissed = !!had && this.lastLine() <= had; if (this.histMissed) this.histWait = Math.min(4 * MIN, (this.histWait || 30000) + 30000);
   }
 
   // How hard it really rains at home, in mm an hour: by what fell in the last half hour (or 10 minutes, when it pours). A gauge tips a quarter of a millimetre at a time,
@@ -212,7 +222,8 @@ class Weather extends EventEmitter {
     });
     this.past.set(id, ask);
     if (this.past.size > 24) this.past.delete(this.past.keys().next().value);
-    ask.then((pts) => { if (!pts.length) setTimeout(() => this.past.delete(id), 30 * 60000).unref(); }, () => this.past.delete(id)); // ask again later
+    const late = new Date(+day.slice(0, 4), day.slice(4, 6) - 1, +day.slice(6), 23).getTime(); // (just after midnight it can still be an old, half answer)
+    ask.then((pts) => { if (!pts.length || pts[pts.length - 1].t < late) setTimeout(() => this.past.delete(id), 30 * 60000).unref(); }, () => this.past.delete(id)); // ask again later
     return ask;
   }
 
@@ -443,7 +454,7 @@ class Weather extends EventEmitter {
 
   // What this station says, for the stations round it to be held against, in °C and hPa; nothing when it's silent.
   mine(now) { const d = this.data, s = settings(), e = s.units === 'e', c = (v) => (typeof v === 'number' ? (e ? (v - 32) / 1.8 : v) : undefined), id = s.stationId; return !d || d.backup || !((now || Date.now()) - Date.parse(d.at) < 30 * 60000) ? { id } : { id, temp: c(d.temp), hum: d.humidity, dew: c(d.dewPoint), press: e ? undefined : d.pressure, total: typeof d.rainToday === 'number' ? d.rainToday * (e ? 25.4 : 1) : undefined }; }
-  view() { const g = this.topGust() || { v: null, t: null }; return { key: this.keyState(), data: this.data && Object.assign({}, this.data, { gustTop: g.v, gustTopAt: g.t, every: Math.max(1, Math.round(this.pace().gap / 60)) }), error: this.error, configured: !!(settings().stationId && settings().apiKey) }; }
+  view() { const g = this.topGust() || { v: null, t: null }; return { key: this.keyState(), data: this.data && Object.assign({}, this.data, { gustTop: g.v, gustTopAt: g.t, missing: this.missing(), every: Math.max(1, Math.round(this.pace().gap / 60)) }), error: this.error, configured: !!(settings().stationId && settings().apiKey) }; }
 
   // For Nova: the next 24 hours as they are forecast, and how old the station's readings are when they are old.
   ahead(now) {
@@ -508,7 +519,7 @@ class Weather extends EventEmitter {
         }
       }
       await this.fetchHourly(o, q, s);
-      await this.fetchHistory(s, q);
+      await this.fetchHistory(s, q, t);
       // Weather Underground leaves today's forecast high empty once the day is under way, so fall back to
       // the highest temperature the station recorded (and the hourly forecast) so the home page never shows a dash.
       {
@@ -546,13 +557,13 @@ class Weather extends EventEmitter {
     let gap = 180, hist = 10;
     if (d && !d.backup && !this.error) {
       let gust = Date.parse(d.at) > now - 20 * MIN ? d.gust || 0 : 0; for (const l of [this.hist, this.live]) for (let i = l.length - 1; i >= 0 && l[i].t > now - 20 * MIN; i--) gust = Math.max(gust, l[i].gust || 0);
-      if (gust * k >= 12) { if (gust >= 0.6 * (this.topGust() || { v: 0 }).v) { gap = 60; hist = this.grows ? 2 : 5; } } else if (!(d.rainRate > 0) && !(this.wetSoon(now) > 0)) gap = 300;
+      if (gust * k >= 12) { if (gust >= 0.6 * (this.topGust() || { v: 0 }).v) { gap = 60; hist = 5; } } else if (!(d.rainRate > 0) && !(this.wetSoon(now) > 0)) gap = 300;
       if (this.same) gap = Math.max(gap, Math.min(180, gap * (1 + this.same)));
     }
     const can = calls.room(now) - 2, left = can - 90 / hist; // an hour. The forecasts take two; a history comes with a reading, half of which would have been asked for anyway
     if (3600 / gap <= left) return { gap, hist };
-    if (left >= 12 && !this.grows) return { gap: Math.round(3600 / left), hist };
-    gap = Math.round(Math.max(gap, this.grows ? 0 : 300, Math.min(600, 7200 / Math.max(can, 1)))); return { gap, hist: gap / 60, both: true }; // the two together, each time a new line is there
+    if (left >= 12) return { gap: Math.round(3600 / left), hist };
+    gap = Math.round(Math.max(gap, 300, Math.min(600, 7200 / Math.max(can, 1)))); return { gap, hist: gap / 60, both: true }; // the two together, each time a new line is there
   }
   // Every quarter of a minute: is it time for a reading, or is the next line of the history there?
   tick() {

@@ -3,18 +3,24 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('fs'), os = require('os'), path = require('path');
 process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-gust-')); process.env.HUB_WU_API = 'http://wu';
 const net = require('../core/net'), store = require('../core/store'), calls = require('../core/wucalls'), { Weather } = require('../core/weather');
-const Real = Date, MIN = 60000, HOUR = 60 * MIN; let NOW = 0, asked = [], now = {}, rows = [], code = 200;
+const Real = Date, MIN = 60000, HOUR = 60 * MIN; let NOW = 0, asked = [], now = {}, rows = [], code = 200, stuck = 0, dated = 0;
 class Clock extends Real { constructor(...a) { if (a.length) super(...a); else super(NOW); } static now() { return NOW; } }
 const day = new Real(2027, 0, 2, 9, 0).getTime(), iso = (t) => new Real(t).toISOString(), db = store.load();
+// One line of five minutes, field for field as Weather Underground gives it (copied from a real answer of observations/all/1day; the station, the place and the numbers are made up).
+const line = (r) => ({ stationID: 'ITEST1', tz: 'Pacific/Auckland', obsTimeUtc: iso(r.t).slice(0, 19) + 'Z', obsTimeLocal: '', epoch: Math.round(r.t / 1000), lat: -41, lon: 174, solarRadiationHigh: 0, uvHigh: 0, winddirAvg: 270, humidityHigh: 70, humidityLow: 69, humidityAvg: 69, qcStatus: 1,
+  metric: { tempHigh: 18, tempLow: 17, tempAvg: 17, windspeedHigh: Math.round(r.gust * 0.75), windspeedLow: 0, windspeedAvg: 6, windgustHigh: r.gust, windgustLow: 2, windgustAvg: 8, dewptHigh: 12, dewptLow: 12, dewptAvg: 12, windchillHigh: 18, windchillLow: 17, windchillAvg: 17, heatindexHigh: 18, heatindexLow: 17, heatindexAvg: 17, pressureMax: 1014, pressureMin: 1013, pressureTrend: 0, precipRate: 0, precipTotal: 0 } });
 test.before(() => { global.Date = Clock; store.save = () => {};
   net.request = async (m, url) => {
     const p = url.slice(9).split('?')[0]; asked.push({ p, t: NOW }); if (code !== 200) return { status: code, body: '' };
     if (/current/.test(p)) return { status: 200, body: JSON.stringify({ observations: [{ stationID: 'ITEST1', obsTimeUtc: iso(now.t || NOW), lat: -41, lon: 174, metric: Object.assign({ temp: 18, windSpeed: 5, windGust: 8, precipRate: 0, precipTotal: 0 }, now) }] }) };
-    if (/history\/all/.test(p)) { const l = rows.filter((r) => r.shown <= NOW); return l.length ? { status: 200, body: JSON.stringify({ observations: l.map((r) => ({ obsTimeUtc: iso(r.t), metric: { windgustHigh: r.gust } })) }) } : { status: 204, body: '' }; }
+    if (/all\/1day|history\/all/.test(p)) { // the running day; and a day by its date, which for today gives its first answer again and again, as the real one does
+      const upto = /history/.test(p) ? (dated = dated || NOW) : stuck || NOW, l = rows.filter((r) => r.shown <= upto); if (stuck === -1 && !/history/.test(p)) return { status: 500, body: '' };
+      return l.length ? { status: 200, body: JSON.stringify({ observations: l.map(line) }) } : { status: 204, body: '' };
+    }
     return { status: 404, body: '' };
   }; });
 test.after(() => { global.Date = Real; });
-const fresh = (at) => { NOW = at; asked = []; rows = []; now = {}; code = 200; for (const k of ['wuAsked', 'gustToday', 'rainTight', 'weatherLast', 'weatherLive', 'weatherPlace']) delete db[k]; db.weather = { stationId: 'ITEST1', apiKey: 'k', units: 'm', consoleIp: '' }; const w = new Weather(); w.wetSoon = () => 0; return w; };
+const fresh = (at) => { NOW = at; asked = []; rows = []; now = {}; code = 200; stuck = dated = 0; for (const k of ['wuAsked', 'gustToday', 'rainTight', 'weatherLast', 'weatherLive', 'weatherPlace']) delete db[k]; db.weather = { stationId: 'ITEST1', apiKey: 'k', units: 'm', consoleIp: '' }; const w = new Weather(); w.wetSoon = () => 0; return w; };
 const run = async (w, mins, each) => { for (const end = NOW + mins * MIN; NOW < end; NOW += 15000) { if (each) each(NOW); await w.tick(); } };
 const top = (w) => w.view().data.gustTop, count = (what) => asked.filter((a) => what.test(a.p)).length;
 
@@ -25,9 +31,26 @@ test('once a minute while it blows, every five minutes when it is calm, and in b
   now = { windGust: 14 }; await run(w, 25); assert.equal(w.pace().gap, 180, 'a good deal less than today\'s strongest: no new top gust is near');
 });
 test('a gust between two readings shows as soon as Weather Underground has its five minutes', async () => {
-  const w = fresh(day); now = { windGust: 20 }; for (let i = 0; i <= 12; i++) { const t = day + i * 5 * MIN - 2000; rows.push({ t, shown: t + 20000, gust: i === 8 ? 30.4 : 20 }); }
+  const w = fresh(day); now = { windGust: 20 }; rows = [{ t: day - 5 * MIN, shown: 0, gust: 20 }]; for (let i = 1; i <= 12; i++) { const t = day + i * 5 * MIN - 2000; rows.push({ t, shown: t + 20000, gust: i === 8 ? 30.4 : 20 }); }
   let saw = 0; await run(w, 55, () => { if (!saw && w.data && top(w) === 30.4) saw = NOW; }); assert.ok(saw, 'never'); assert.ok(saw - rows[8].t < 2 * MIN, (saw - rows[8].t) / MIN + ' minutes after the line was there'); assert.equal(w.view().data.gustTopAt, rows[8].t);
-  const h = count(/history/); assert.ok(h >= 10 && h <= 13, 'once for each line: ' + h);
+  const h = count(/all\/1day/); assert.equal(count(/history/), 0); assert.ok(h >= 10 && h <= 14, 'once for each line: ' + h);
+});
+// "Why does hub say strongest wind gust is 24": 30.6 at the station (2 January 2027). Lines at the real one's odd seconds, each there about four minutes after its five minutes.
+test('today is asked for in the way that is for today, so the day\'s strongest gust is there, also one from before the hub started', async () => {
+  const from = new Real(2027, 0, 2).getTime(), fill = (to) => { for (let t = from + 296000, i = 0; t < to; t += i % 2 ? 288000 : 304000, i++) rows.push({ t, shown: t + 240000, gust: i === 160 ? 30.6 : 9 + i % 12 }); };
+  const w = fresh(from + 15 * HOUR); fill(from + 24 * HOUR); now = { windGust: 17 }; await w.refresh(); assert.equal(top(w), 30.6); assert.equal(w.view().data.gustTopAt, rows[160].t); assert.equal(w.view().data.missing, null);
+  rows.find((r) => r.t > NOW + 2 * HOUR).gust = 34.2; await run(w, 150); assert.equal(top(w), 34.2, 'and it goes on coming'); assert.equal(count(/history/), 0); assert.equal(w.view().data.missing, null);
+});
+test('when the way for today falls behind, the other is tried; when both do, the hub says since when it doesn\'t know', async () => {
+  const from = new Real(2027, 0, 2).getTime(), all = (gust) => { for (let t = from + 296000; t < from + 24 * HOUR; t += 300000) rows.push({ t, shown: t + 60000, gust }); };
+  let w = fresh(day); all(12); rows[30].gust = 30.6; stuck = -1; now = { windGust: 8 }; await w.refresh(); assert.equal(top(w), 30.6, 'the day by its date'); assert.equal(w.view().data.missing, null);
+  await run(w, 60); const m = w.view().data.missing; assert.ok(m >= day - 10 * MIN && m <= day, 'it stood still: unknown since ' + new Real(m)); stuck = 0; rows[115].gust = 33; await run(w, 45); assert.equal(top(w), 33); assert.equal(w.view().data.missing, null, 'and back to the first');
+  w = fresh(day); now = { windGust: 24 }; stuck = -1; await w.refresh(); assert.equal(top(w), 24); assert.equal(w.view().data.missing, from, 'nothing of today at all'); asked = []; await run(w, 180); const n = count(/all\/1day/), h = count(/history/); assert.ok(h <= n && n + h <= 45, 'it isn\'t asked for over and over: ' + n + ' and ' + h);
+  w = fresh(day); all(12); await w.refresh(); for (const r of rows) r.gust = 5; w.ingestLocal(new URLSearchParams({ tempf: '64', windgustmph: '10' })); stuck = NOW; NOW += 40 * MIN; w.ingestLocal(new URLSearchParams({ tempf: '64', windgustmph: '10' })); assert.equal(w.view().data.missing, null, 'the console itself is heard');
+});
+test('just after midnight nothing is missing, and yesterday\'s strongest gust isn\'t today\'s', async () => {
+  const from = new Real(2027, 0, 3).getTime(), w = fresh(from - 30 * MIN); for (let t = from - 24 * HOUR + 296000; t < from + 2 * HOUR; t += 300000) rows.push({ t, shown: t + 60000, gust: t < from ? 40 : 11 }); now = { windGust: 9 };
+  await run(w, 29); assert.equal(top(w), 40); await run(w, 11); assert.equal(w.view().data.missing, null); assert.ok(top(w) <= 11, String(top(w))); await run(w, 60); assert.equal(top(w), 11); assert.equal(w.view().data.missing, null);
 });
 test('a gust that the console sends here shows at once, and stays the top gust when Weather Underground never heard of it, also after a restart', async () => {
   const w = fresh(day), seen = []; now = { windGust: 12 }; await w.refresh(); w.on('change', (v) => seen.push(v.data.gustTop)); const send = (gust, wind) => w.ingestLocal(new URLSearchParams({ ID: 'hub', windgustmph: String(gust / 1.609344), windspeedmph: String((wind || 5) / 1.609344), tempf: '64' }));

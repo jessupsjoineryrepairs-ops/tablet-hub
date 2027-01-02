@@ -258,7 +258,7 @@ main tablet does all the work, so it must be on. The exact address is in the hub
   Settings ⚙ → More → Connections → Weather station: enter your **station ID** (wunderground.com → My Profile → My Devices,
   e.g. `IWELLI123`) and your **API key** (wunderground.com → My Profile → API Keys; free for station owners, and the
   same key your TV uses works). The hub looks every 1 to 5 minutes: more often when it's windy, so that a new top gust shows soon, and less
-  when it's calm. The key may ask 1,500 times a day; the hub counts every question (`core/wucalls.js`) and stays under 1,300 in any 24 hours. The same page has **Faster updates straight
+  when it's calm. The key may ask 1,500 times a day; the hub counts every question (`core/wucalls.js`) and stays under 1,300 in any 24 hours. A **+** behind the top gust means that part of today's readings didn't come, so it may have been stronger. The same page has **Faster updates straight
   from the console**: a console whose upload address can be changed sends to the hub, which shows it at once and passes every reading on to Weather Underground.
 - **Rooms:** the buttons follow your room list (Settings ⚙ → Devices → Rooms). Put a device in a room with its
   right-hand button → *Name and room*. Devices without a room are under **No room yet**.
