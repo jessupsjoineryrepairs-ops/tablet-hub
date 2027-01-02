@@ -20,23 +20,18 @@
   function hm(t) { return new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?([ap])\.?m\.?/i, function (x, y) { return ' ' + y.toLowerCase() + 'm'; }); }
 
   // ---- How hard it rains, out of the colours of the radar pictures (RainViewer's "Universal Blue"): in dBZ, what a radar measures. ----
-  var STOPS = [[10, 0x88ddee], [15, 0x0099cc], [20, 0x0077aa], [25, 0x005588], [30, 0xffee00], [35, 0xffaa00], [40, 0xff7700], [45, 0xff4400], [50, 0xee0000], [55, 0x990000], [60, 0xffaaff], [65, 0xff77ff], [70, 0xff44ff], [75, 0xff00ff]], known = {};
-  function rgb(c) { return [c >> 16, c >> 8 & 255, c & 255]; }
-  function dbz(r, g, b) {
-    var key = r << 16 | g << 8 | b, best = 0, far = 1e9; if (known[key] !== undefined) return known[key];
-    var q = [r, g, b], dust = Math.pow(r - 0xce, 2) + Math.pow(g - 0xc0, 2) + Math.pow(b - 0x87, 2);
-    for (var i = 0; i < STOPS.length - 1; i++) { // the nearest spot on the line from one colour to the next
-      var a = rgb(STOPS[i][1]), z = rgb(STOPS[i + 1][1]), up = 0, len = 0, d = 0, n; for (n = 0; n < 3; n++) { up += (q[n] - a[n]) * (z[n] - a[n]); len += (z[n] - a[n]) * (z[n] - a[n]); }
-      var f = Math.max(0, Math.min(1, up / len)); for (n = 0; n < 3; n++) d += Math.pow(q[n] - a[n] - f * (z[n] - a[n]), 2);
-      if (d < far) { far = d; best = STOPS[i][0] + f * 5; }
-    }
-    return (known[key] = dust < far ? 4 : best);
+  // One for each dBZ, from 0 up: RainViewer's own table (https://www.rainviewer.com/files/rainviewer_api_colors_table.csv). Until 2 January 2027 every one of them was taken for 5 dBZ less than it is, and that is half the rain.
+  var STOPS = '827b69 857d6a 88806c 8b826d 8e856f 928871 9e9375 aa9e79 b6a97e c2b482 cec087 d2c48b d6c88f dacc93 ded097 88ddee 6cd1eb 51c5e8 36bae5 1baee2 00a3e0 009ad5 0091ca 0088bf 007fb4 0077aa 0070a3 00699c 006295 005b8e 005588 005180 004e78 004a70 004768 ffee00 ffe000 ffd200 ffc500 ffb700 ffaa00 ff9f00 ff9500 ff8b00 ff8100 ff4400 f23600 e62800 d91b00 cd0d00 c10000 a80000 8f0000 760000 5d0000 ffaaff ff9fff ff95ff ff8bff ff81ff ff77ff ff6cff ff62ff ff58ff ff4eff'.split(' ').map(function (c) { return parseInt(c, 16); }), known = {};
+  function dbz(r, g, b) { // the one it's nearest to; from 15, as the lighter ones are told by how solid they are
+    var key = r << 16 | g << 8 | b, best = 15, far = 1e9; if (known[key] !== undefined) return known[key];
+    for (var i = 5; i < STOPS.length; i++) { var c = STOPS[i], d = Math.pow(r - (c >> 16), 2) + Math.pow(g - (c >> 8 & 255), 2) + Math.pow(b - (c & 255), 2); if (d < far) { far = d; best = i; } }
+    return (known[key] = best);
   }
   // Pixels -> one byte each (dBZ times 3), a little softened: the radar's own dots are a kilometre wide.
   // code: Rainbow's pictures come as plain numbers: 32 more than the dBZ (and 128 more when it's snow).
   function field(px, w, h, code, soft) {
     var a = new Uint8Array(w * h), b = new Uint8Array(w * h), i, x, y; for (i = 0; i < a.length; i++) {
-      var al = px[i * 4 + 3], v = al < 90 ? 0 : code ? Math.min(80, Math.max(0, (px[i * 4] & 127) - 32)) : al < 196 ? 6 + Math.max(0, Math.min(1, (al - 100) / 90)) * 4 : dbz(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]);
+      var al = px[i * 4 + 3], v = al < 90 ? 0 : code ? Math.min(80, Math.max(0, (px[i * 4] & 127) - 32)) : al < 196 ? 5 + Math.max(0, Math.min(1, (al - 100) / 90)) * 9 : dbz(px[i * 4], px[i * 4 + 1], px[i * 4 + 2]);
       // (half see-through, in the colour of dust: the lightest rain, the more solid the more of it. What MetService's own radar has in yellow. Its thinnest was once taken for the green of steady rain:
       // that gave every patch of it a green rim, 2 January 2027.)
       a[i] = v * 3;
@@ -151,6 +146,15 @@
         for (var k = 0; k < 4; k++) { var X = x0 + (k & 1), Y = y0 + (k >> 1), g = X < w && Y < h ? f.px[Y * w + X] : 0; if (g) o[Y * w + X] = Math.min(225, g + up * Math.min(1, g / 54)); } } // (the thin edge of it stays thin)
       return hit;
     }
+    // A gauge that measures harder rain than the map has over it: then the rain round it is that hard too, less and less up to some 25 km off. Only where there is rain on the map, at most 12 dBZ, and only for the pictures of about now.
+    function felt(t, o) {
+      if (!at || Math.abs(at - t) > 1500000) return false; var hit = false; (spots || []).forEach(function (s) {
+        if (!(s.rate >= 0.5)) return; var p = spot(s.lat, s.lon), v = go ? go[Math.min(ROWS - 1, p[1] / TALL * ROWS | 0) * COLS + Math.min(COLS - 1, p[0] * COLS | 0)] : [0, 0], f = Math.max(-1, (t - at) / span), X = Math.round(p[0] * w + v[0] * f * w), Y = Math.round(p[1] * w + v[1] * f * h), R = Math.round(25 * KM * w), x, y, n = 0, wet = 0, mm = 0;
+        for (y = Y - 5; y <= Y + 5; y++) for (x = X - 5; x <= X + 5; x++) if (x >= 0 && y >= 0 && x < w && y < h) { n++; if (o[y * w + x] >= 15) { wet++; mm += MMS[o[y * w + x]]; } } if (wet < n * 0.5) return; mm /= wet; if (s.rate < mm * 1.4) return;
+        var up = Math.min(36, 48 * Math.log(Math.min(60, s.rate) / mm) / Math.LN10), r2 = Math.pow(12 * KM * w, 2);
+        for (y = Math.max(0, Y - R); y <= Math.min(h - 1, Y + R); y++) for (x = Math.max(0, X - R); x <= Math.min(w - 1, X + R); x++) { var i = y * w + x; if (o[i]) o[i] = Math.min(225, o[i] + up * Math.exp(-((x - X) * (x - X) + (y - Y) * (y - Y)) / r2) * Math.min(1, o[i] / 45)); } hit = true;
+      }); return hit;
+    }
     // Older than it seems: fainter. K: the light rain, as it lies under a picture of the time t; from: when it was seen.
     function faint(K, t, from) {
       var age = Math.max(0.3, Math.pow(0.75, Math.abs(t - from) / 1800000)) /* three in four of it is still there after half an hour */, dry = at && at - t < 1800000 ? (spots || []).filter(function (s) { return !s.rate; }).map(function (s) { var p = spot(s.lat, s.lon); var k = heard(B, go, span, p[0] * w, p[1] * w, at, s.dry || 0); return [p[0] * w, p[1] * w, (s.dry >= 45 ? 0.7 : s.dry >= 15 ? 0.45 : 0.25) * k, (s.dry >= 45 ? 5 : 1) * k]; }) : [], r = Math.pow(12 * KM * w, 2);
@@ -160,9 +164,9 @@
       } return K;
     }
     var jobs = [function () { if (A && A.t < B.t) { go = flow(A, B, Math.max(1, Math.round((B.t - A.t) / 600000)), drift); span = B.t - A.t; } else if (drift) go = drifted(drift, 1); }, function () { KB = missing(B); }, function () { if (older) KA = missing(A); }, function () { UP = lift(B); }].concat(l.map(function (f) { return function () {
-      var a = KA ? Math.max(0, Math.min(1, (B.t - f.t) / span)) : 0, o = new Uint8Array(f.px), up = stronger(f, o); if (!KB && !(a && KA)) return void got.push(up ? { t: f.t, w: w, h: h, px: o, up: true } : f);
+      var a = KA ? Math.max(0, Math.min(1, (B.t - f.t) / span)) : 0, o = new Uint8Array(f.px), up = stronger(f, o); if (!KB && !(a && KA)) { var g = felt(f.t, o); return void got.push(up || g ? { t: f.t, w: w, h: h, px: o, up: up } : f); }
       var p = a ? faint(lay(KA, f.t - A.t, new Uint8Array(w * h)), f.t, A.t) : null, q = KB ? faint(lay(KB, f.t - B.t, new Uint8Array(w * h)), f.t, B.t) : null; for (var i = 0; i < o.length; i++) { var v = (p ? p[i] * a : 0) + (q ? q[i] * (1 - a) : 0); if (v > o[i]) o[i] = v; }
-      got.push({ t: f.t, w: w, h: h, px: o, still: !(go && go.sure), up: up });
+      felt(f.t, o); got.push({ t: f.t, w: w, h: h, px: o, still: !(go && go.sure), up: up });
     }; }));
     if (!done) { jobs.forEach(function (x) { x(); }); return got; }
     (function next() { if (!jobs.length) return done(got); jobs.shift()(); setTimeout(next, 15); })();
@@ -230,9 +234,11 @@
 
   // ---- The drawing ----
   // How the rain is coloured: [dBZ, red, green, blue, how solid]. Also the little scale on the map.
-  // The faintest (below 12: a tenth of a millimetre an hour, most of which never reaches the ground) is a thin veil: plain to see, as on MetService's map, and plainly less than rain. It was no more
-  // than a breath of colour once, and then a whole Waikato full of it looked like nothing at all (2 January 2027).
-  var SHADES = [[3, 110, 188, 255, 0], [6, 104, 184, 255, 0.30], [10, 96, 178, 255, 0.46], [13, 84, 162, 246, 0.56], [16, 72, 144, 233, 0.68], [20, 48, 122, 226, 0.78], [26, 34, 178, 170, 0.84], [31, 74, 200, 84, 0.88], [37, 246, 222, 72, 0.92], [43, 250, 146, 40, 0.94], [49, 232, 48, 44, 0.95], [56, 190, 32, 136, 0.96], [66, 240, 200, 255, 0.97]];
+  // MetService's colours, at the strengths where MetService has them (the scale on their own radar pictures): yellow to 16, orange to 20, blue to 30, light blue to 40, red to 45, purple to 50, then white and green.
+  // "The Met Service one looks like it's quite heavy right around that whole band ... there's blue, like real wide, and on my one it was just some little bits of blue in the middle" (2 January 2027). It had its own
+  // colours until then, and light rain was a pale blue veil: blue wasn't the same rain on the two.
+  var SHADES = [[3, 122, 120, 8, 0], [5, 138, 136, 8, 0.34], [8, 176, 174, 12, 0.58], [12, 226, 222, 18, 0.74], [15.5, 255, 246, 22, 0.84], [18, 255, 200, 8, 0.88], [19.8, 255, 152, 0, 0.9], [20.2, 24, 62, 190, 0.9], [25, 28, 84, 232, 0.92], [29.8, 44, 116, 255, 0.93], [30.2, 26, 158, 204, 0.93], [34, 56, 206, 228, 0.94], [39.8, 132, 246, 248, 0.95],
+    [40.2, 168, 14, 20, 0.96], [44.8, 246, 30, 24, 0.97], [45.2, 112, 22, 176, 0.97], [49.8, 176, 74, 255, 0.97], [50.2, 206, 206, 214, 0.97], [54.8, 255, 255, 255, 0.97], [55.2, 20, 140, 20, 0.97], [60, 60, 240, 40, 0.97], [60.5, 236, 30, 230, 0.97]];
   // And the wind: [km/h, red, green, blue, how solid].
   var BLOWS = [[0, 70, 98, 190, 0.42], [8, 62, 128, 214, 0.5], [16, 42, 164, 186, 0.56], [25, 60, 182, 104, 0.6], [35, 170, 196, 60, 0.64], [46, 238, 178, 52, 0.68], [58, 238, 112, 50, 0.72], [72, 218, 52, 78, 0.76], [90, 172, 52, 178, 0.8], [115, 236, 190, 246, 0.84]], WTOP = 115;
   // One hour of the wind on the map -> made[path]: how hard it blows as a picture for the graphics chip, and which way for the streaks.
@@ -391,7 +397,7 @@
     home = home && home.lat != null && home.lat < -34 && home.lat > -47.5 && home.lon > W0 && home.lon < E0 ? home : { lat: -37.69, lon: 176.17 };
     box.innerHTML = '<canvas class="rm-roads"></canvas><canvas class="rm-rain"></canvas>' + (windy ? '<canvas class="rm-wind"></canvas>' : '') + '<canvas class="rm-top"></canvas><div class="rm-say">' + (windy ? 'Getting the wind…' : 'Getting the rain…') + '</div><div class="rm-z"><button data-z="1" aria-label="Closer">+</button><button data-z="-1" aria-label="Further off">−</button><button data-go="nz" aria-label="All of New Zealand">NZ</button><button data-go="home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M12 3.500 3 11.200h2.600V20h4.900v-5.400h3V20h4.900v-8.800H21z"/></svg></button>' + (windy ? '' : '<button id="rainBell" data-rainwatch="" aria-label="Tell me when rain is coming"><svg viewBox="0 0 24 24"><path d="M12 22a2.300 2.300 0 0 0 2.300-2.300H9.700A2.300 2.300 0 0 0 12 22zm6.800-6.300V11a6.800 6.800 0 0 0-5.400-6.700v-.6a1.400 1.400 0 0 0-2.800 0v.6A6.800 6.800 0 0 0 5.200 11v4.700l-1.700 1.700v.9h17v-.9z"/></svg></button>') + '</div><div class="rm-osm">' + (windy ? 'Wind: Open-Meteo.com' : 'Radar: RainViewer · Gauges: Weather Underground') + '<span> · © OpenStreetMap contributors</span></div>' +
       (windy ? '' : '<div class="rm-bow" style="display:none"><b></b><span></span><span></span><small>Powered by <a href="https://rainbow.ai" target="_blank" rel="noopener">Rainbow.ai</a></small></div>') +
-      '<div class="rm-key"><span>' + (windy ? 'Calm' : 'Light') + '</span><i style="background:linear-gradient(90deg,' + (windy ? [0, 8, 16, 25, 35, 46, 58, 72, 90] : [8, 14, 20, 26, 31, 37, 43, 49, 56]).map(function (v) { return 'rgb(' + shade(v, windy && BLOWS).slice(0, 3).map(Math.round).join() + ')'; }).join() + ')"></i><span>' + (windy ? 'Gale' : 'Heavy') + '</span></div>' +
+      '<div class="rm-key"><span>' + (windy ? 'Calm' : 'Light') + '</span><i style="background:linear-gradient(90deg,' + (windy ? [0, 8, 16, 25, 35, 46, 58, 72, 90] : [8, 15.5, 19.8, 20.2, 29.8, 30.2, 39.8, 40.2, 44.8, 45.2, 49.8]).map(function (v) { return 'rgb(' + shade(v, windy && BLOWS).slice(0, 3).map(Math.round).join() + ')' + (windy ? '' : ' ' + Math.round((v - 8) / 41.8 * 100) + '%'); }).join() + ')"></i><span>' + (windy ? 'Gale' : 'Heavy') + '</span></div>' +
       '<div class="rm-bar"><button class="rm-play" aria-label="Play or pause"></button><input type="range" min="0" max="1000" value="0" aria-label="Time"><b></b></div>';
     var under = box.querySelector('.rm-rain'), low = box.querySelector('.rm-roads'), osm = box.querySelector('.rm-osm span'), ground = roads(low, function () { dirty = true; }), cv = box.querySelector('.rm-top'), g = cv.getContext('2d'), gl = screen(under, function () { dirty = true; }, windy), air = windy && box.querySelector('.rm-wind'), lines = windy && streaks(air), blow = null, say = box.querySelector('.rm-say'), play = box.querySelector('.rm-play'), bar = box.querySelector('input'), time = box.querySelector('.rm-bar b');
     var on = true, going = true, held = 0, pos = 0, first = 2600, touched = Date.now(), aged = 0, dip = 0, show = 1, slid = -1, inked = '', pace = 12, slow = 0, full = false, rest = 0, was = 0, frames = [], info = null, gauged = 0, waited = 0, lit = [css('--rm-a', '#6d5ef0'), css('--rm-b', '#b9b0ff')], k = 0, mid = spot(home.lat, home.lon), at = mid.slice(), raf = 0, soon = 0, W = 0, H = 0, D = 1, dirty = true, label = '', st = 0, aim = null, skew = 0, FAR = (E0 - W0) / 360 * 256 * Math.pow(2, 16.5);
@@ -545,5 +551,5 @@
       queue = queue.then(function () { return cook(d.j, d.have, tell); }).catch(function () { self.postMessage({ id: d.id, what: 'no' }); }); };
     return;
   }
-  window.HubRain = { mount: mount, dryAt: dryAt, fell: fell, heard: heard, even: even, flow: flow, beneath: beneath, field: field, wind: function (j, h, x, y) { var m = gust(j, h, 'test'); delete made.test; return blows(m, m, 0, x, y); }, spot: spot, look: function () { return now && now.look(); } };
+  window.HubRain = { mount: mount, dryAt: dryAt, fell: fell, heard: heard, even: even, shade: shade, flow: flow, beneath: beneath, field: field, wind: function (j, h, x, y) { var m = gust(j, h, 'test'); delete made.test; return blows(m, m, 0, x, y); }, spot: spot, look: function () { return now && now.look(); } };
 })();
