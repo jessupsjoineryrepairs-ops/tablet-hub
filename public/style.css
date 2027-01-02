@@ -2765,3 +2765,27 @@ body.cam-app.on-cams .brand, body.cam-app.on-cams .top-clock, body.cam-app.on-ca
 .mail-list, .mail-view, .shop-list, .mcal-side, .gcard, .rh-top .btn { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 body.night .mail-list, body.night .mail-view, body.night .shop-list, body.night .mcal-side { background: linear-gradient(160deg, rgba(30,34,84,.88), rgba(14,16,46,.9)); } body.night .gcard { background: linear-gradient(160deg, rgba(36,40,98,.9), rgba(14,16,46,.92)); } body.night .rh-top .btn { background: rgba(14,16,46,.86); }
 @media (max-width: 700px) { .mcal-head h2 { font-size: 17px !important; white-space: nowrap; } }
+/* Next rain: one answer, the next twelve hours, and who says what */
+.sheet.wx-full .nr { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 14px; margin-top: 14px; height: calc(100vh - 205px); min-height: 500px; }
+.sheet.wx-full .nr .st-box { display: block; min-height: 0; text-align: left; }
+.sheet.wx-full .nr-now { padding: 0; } .nr-in { display: grid; grid-template-columns: 74px minmax(0, 1fr) auto; align-items: center; gap: 18px; margin: 16px 20px; }
+.nr-ic svg { display: block; width: 74px; height: 74px; }
+.sheet.wx-full .nr-say h3 { margin: 0; font-size: 26px; line-height: 1.15; font-weight: 700; color: #fff; letter-spacing: -.3px; text-transform: none; } .nr-say p { margin: 6px 0 0; font-size: 16px; line-height: 1.35; color: #d5dcf5; }
+.nr-odds { display: flex; gap: 20px; text-align: center; font-size: 13px; color: #c3cdee; white-space: nowrap; } .nr-odds b { display: block; font-size: 38px; line-height: 1.1; font-weight: 400; color: #fff; }
+.sheet.wx-full .nr-hours { padding: 40px 18px 14px; }
+.nr-bars { position: relative; height: calc(100vh - 485px); min-height: 190px; display: flex; gap: 2px; } .nr-bars::before { content: '50%'; position: absolute; left: 0; top: calc(50% - 18px); font-size: 11px; color: #a9b5dc; }
+.nr-h { position: relative; flex: 1 1 0; min-width: 0; height: 100%; padding: 0; border: 0; background: none; color: #c3cdee; font: inherit; cursor: pointer; }
+.nr-h span { position: absolute; left: 0; right: 0; top: 20px; bottom: 24px; border-bottom: 1px solid rgba(200,210,255,.35); background: linear-gradient(rgba(200,210,255,.16), rgba(200,210,255,.16)) 0 50% / 100% 1px no-repeat; }
+.nr-h em { position: absolute; left: -6px; right: -6px; bottom: 100%; margin-bottom: 3px; font-style: normal; font-size: 14px; font-weight: 700; color: #fff; text-align: center; } .nr-h b { position: absolute; left: 0; right: 0; bottom: 0; font-size: 13px; font-weight: 500; text-align: center; white-space: nowrap; }
+.nr-h i { position: absolute; left: 22%; right: 22%; bottom: 0; border-radius: 4px 4px 0 0; background: rgba(74,163,255,.72); } .nr-h.on i { background: #4aa3ff; } .nr-h.on b { color: #fff; font-weight: 700; }
+.nr-tip { margin-top: 12px; font-size: 16px; color: #e6ebff; } .nr-rec { margin-top: 8px; font-size: 13px; line-height: 1.35; color: #b4c0e6; }
+.sheet.wx-full .nr-who { grid-column: 2; grid-row: 1 / 3; padding: 38px 16px 12px; overflow-y: auto; }
+.nr-s { display: grid; grid-template-columns: 15px 122px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; line-height: 1.25; color: #d5dcf5; border-bottom: 1px solid rgba(200,210,255,.12); }
+.nr-s svg { display: block; } .nr-s.no { opacity: .65; }
+.nr-s b { font-weight: 600; color: #fff; } .nr-s u { text-decoration: none; color: #b4c0e6; } .nr-s small, .nr-sky small { font-size: 12px; color: #a9b5dc; white-space: nowrap; }
+.nr-sky { display: block; margin: 12px 0 2px; font-size: 14px; color: #d5dcf5; } .nr-sky b { color: #fff; } .nr-sky small { float: right; }
+.nr-by { margin-top: 10px; font-size: 11.5px; line-height: 1.35; color: #a9b5dc; } .nr-by a { color: #cfe0ff; }
+@media (max-width: 760px) {
+  .sheet.wx-full .nr { display: block; height: auto; } .sheet.wx-full .nr .st-box { margin-bottom: 12px; } .nr-in { grid-template-columns: 52px minmax(0, 1fr); gap: 12px; } .nr-ic svg { width: 52px; height: 52px; } .sheet.wx-full .nr-say h3 { font-size: 23px; }
+  .nr-odds { grid-column: 1 / 3; justify-content: space-around; } .nr-bars { height: 190px; } .nr-h:nth-child(3n+2) b, .nr-h:nth-child(3n) b { visibility: hidden; } .nr-h b { left: -14px; right: -14px; }
+}

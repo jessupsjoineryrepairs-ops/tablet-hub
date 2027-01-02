@@ -2985,7 +2985,7 @@
     // Phones: the whole card is one slim row (style.css); a tap opens the full weather.
     var wd = d.wind != null ? d.wind : d.windSpeed, gu = d.gust != null ? d.gust : d.windGust;
     h += '<div class="w-mini" data-wx="temp"><span class="w-ic">' + (WICON[ic] || WICON.cloud) + '</span><span class="wm-t">' + (d.temp != null ? Math.round(d.temp) : '–') + '°</span>' +
-      '<span class="wm-x"><b>' + esc(f.text || 'Today') + '</b>' + (f.high != null ? Math.round(f.high) + '° / ' : '') + (f.low != null ? Math.round(f.low) + '°' : '') + (rainNext(f) ? ' · ' + rainNext(f) : '') + '</span>' +
+      '<span class="wm-x"><b>' + esc(f.text || 'Today') + '</b>' + (f.high != null ? Math.round(f.high) + '° / ' : '') + (f.low != null ? Math.round(f.low) + '°' : '') + (rainNext(f) ? ' · <span data-wx="today">' + rainNext(f) + '</span>' : '') + '</span>' +
       (wd != null ? '<span class="wm-w"><b>' + Math.round(wd) + ' ' + esc(u.wind || '') + '</b>' + (gu != null ? 'gusts ' + Math.round(gu) : 'wind') + '</span>' : '') + '</div>';
     h += '<div class="w-grid">' +
       '<div data-wx="rain"><b>' + r1(d.rainToday) + '<small>' + esc(u.rain || '') + '</small></b>Rain today</div>' +
@@ -3091,7 +3091,7 @@
   function zapLoad() { fetch('/api/weather/lightning').then(function (r) { return r.json(); }).then(function (j) { zapCard(j.card, false, true); }).catch(function () {}); }
   function rainLoad() { zapLoad(); fetch('/api/weather/radar').then(function (r) { return r.json(); }).then(function (j) { rainCard(j.card, false, true); }).catch(function () {}); }
   function openWeatherDetail(metric, map) {
-    if (metric === 'today') metric = 'station';
+    if (metric === 'today') metric = 'next'; // the weather with the few words about rain: whether it's coming, and how sure that is
     closeSheets();
     state.sheetMode = 'wx'; state.openId = '_'; state.wx = { metric: metric, points: null, map: map };
     $('sheet').className = 'sheet wx-full';
@@ -3106,9 +3106,13 @@
     if (!n) return ''; var deg = function (v) { return v == null ? '–' : Math.round(v * 10) / 10 + '°C'; }, mm = function (v) { return v == null ? '–' : Math.round(v * 10) / 10 + ' mm'; };
     return '<p class="wx-round"><b>' + n.n + ' other weather stations within ' + Math.ceil(n.km) + ' km</b><br>Today: ' + mm(n.total) + ' of rain, yours ' + mm(me.total) + '. Now: ' + deg(n.temp) + ', yours ' + deg(me.temp) + '.' + (n.total >= 4 && me.total != null && me.total < n.total * 0.2 ? '<br>Your gauge has caught far less than theirs today. Leaves or a cobweb may be in it.' : '') + '</p>';
   }
+  var nextRain = null; // what /api/weather/next said last
+  function loadNext() {
+    fetch('/api/weather/next').then(function (r) { return r.json(); }).then(function (j) { nextRain = j; if (state.sheetMode === 'wx' && state.wx.metric === 'next') renderWx(); }, function () {});
+  }
   var wxRetry = null, wxCache = { points: null, hourly: null };
   function loadWx() {
-    clearTimeout(wxRetry);
+    clearTimeout(wxRetry); if (state.wx.metric === 'next') loadNext();
     var ctl = window.AbortController ? new AbortController() : null, to = setTimeout(function () { if (ctl) ctl.abort(); }, 30000);
     fetch('/api/weather/history', ctl ? { signal: ctl.signal } : undefined).then(function (r) { return r.json(); }).then(function (j) {
       clearTimeout(to);
@@ -3284,9 +3288,9 @@
     var w = state.wx, wd = (state.weather && state.weather.data) || {}, u = wd.units || {}, units = (state.weatherSettings || {}).units || 'm';
     var m = WX[w.metric] || WX.temp, unit = m.unit(u, units);
     var skyc = 'sheet wx-full sky-' + skyKind(wd); if ($('sheet').className !== skyc) $('sheet').className = skyc;
-    var tabs = ['station', 'temp', 'gust', 'wind', 'rain', 'hum', 'press', 'maps'];
+    var tabs = ['station', 'next', 'temp', 'gust', 'wind', 'rain', 'hum', 'press', 'maps'];
     var h = '<h2>Weather</h2><div class="sub">' + esc(wd.station || 'Your station') + ' · ' + new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) + ((wd.forecast || {}).picturesFrom ? ' · forecast pictures: ' + esc(wd.forecast.picturesFrom) : '') + '</div>' +
-      '<div class="wx-tabs">' + tabs.map(function (k) { var kk = k === w.metric || (w.metric === 'rate' && k === 'rain'); return '<button data-wxm="' + k + '" class="' + (kk ? 'sel' : '') + '">' + esc(k === 'maps' ? 'Live maps' : WX[k].label) + '</button>'; }).join('') + '</div>';
+      '<div class="wx-tabs">' + tabs.map(function (k) { var kk = k === w.metric || (w.metric === 'rate' && k === 'rain'); return '<button data-wxm="' + k + '" class="' + (kk ? 'sel' : '') + '">' + esc(k === 'maps' ? 'Live maps' : k === 'next' ? 'Next rain' : WX[k].label) + '</button>'; }).join('') + '</div>';
     if (w.metric === 'maps') {
       // The rain and the wind are the hub's own map (rainmap.js). Only built anew when the other map is picked: it would start over.
       var over = w.map === 'wind' || w.map === 'strikes' ? w.map : 'radar';
@@ -3296,6 +3300,10 @@
       if (maps !== w.lastHtml || !$('sheetBody').querySelector('.wx-map')) { w.lastHtml = maps; $('sheetBody').innerHTML = maps; if (over === 'strikes') zapBell(); else { var mb = $('sheetBody').querySelector('.rm'); HubRain.mount(mb, wd, over, over === 'wind' && function () { // no wind to be had: Windy's map, which was here before
         mb.innerHTML = '<iframe class="wx-map" style="height:100%" title="Live wind map" src="https://embed.windy.com/embed2.html?lat=-37.69&lon=176.17&zoom=8&level=surface&overlay=wind&product=ecmwf&metricWind=km%2Fh&metricTemp=%C2%B0C&metricRain=mm&message=true&calendar=now&type=map&location=coordinates"></iframe>'; }); if (over === 'radar') rainBell(); } }
       return;
+    }
+    if (w.metric === 'next') {
+      var nx = h + (nextRain && Math.abs(Date.now() - nextRain.at) < 30 * 60000 ? HubNextRain.html(nextRain, w.hour, function (k) { return WICON[k]; }) : '<div class="empty-hint">Loading…</div>');
+      if (nx !== w.lastHtml) { w.lastHtml = nx; $('sheetBody').innerHTML = nx; } return;
     }
     if (w.metric === 'station') {
       if (w.stAt && Date.now() - w.stAt < 25000) return; // live readings arrive every few seconds: don't rebuild (and flash) the page each time
@@ -3370,9 +3378,10 @@
   });
   $('sheetBody').addEventListener('click', function (e) {
     var b = e.target.closest('[data-wxm]');
-    if (b && state.sheetMode === 'wx') { state.wx.metric = b.getAttribute('data-wxm'); state.wx.stAt = 0; state.wx.lastHtml = null; state.wx.pick = state.wx.view = null; state.wx.swiped = 0; renderWx(); }
+    if (b && state.sheetMode === 'wx') { state.wx.metric = b.getAttribute('data-wxm'); if (state.wx.metric === 'next') loadNext(); state.wx.hour = null; state.wx.stAt = 0; state.wx.lastHtml = null; state.wx.pick = state.wx.view = null; state.wx.swiped = 0; renderWx(); }
     // The sun or the Moon: the live view of it over the North Island and round the Earth (globe.js).
     if ((b = e.target.closest('[data-sky]')) && state.sheetMode === 'wx') window.HubGlobe.show(b.getAttribute('data-sky'), state.weather && state.weather.data, function () { return state.sheetMode === 'wx'; });
+    if ((b = e.target.closest('[data-nrh]')) && state.sheetMode === 'wx') { state.wx.hour = +b.getAttribute('data-nrh'); renderWx(); }
     if ((b = e.target.closest('[data-wxback]')) && state.sheetMode === 'wx') wxGo(+b.getAttribute('data-wxback'));
     if ((b = e.target.closest('[data-wxwhole]')) && state.sheetMode === 'wx') { state.wx.whole = !!b.getAttribute('data-wxwhole'); state.wx.pick = state.wx.view = null; state.wx.swiped = 0; renderWx(); }
     if ((b = e.target.closest('[data-zapwatch]'))) { b.disabled = true; api('POST', '/api/settings', { lightningWatch: !!b.getAttribute('data-zapwatch') }).then(function () { zapBell(true); }, function (er) { b.disabled = false; toast(er.message, true); }); }
