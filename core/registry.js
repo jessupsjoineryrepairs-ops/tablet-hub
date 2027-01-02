@@ -393,9 +393,10 @@ class Registry extends EventEmitter {
       // Christmas looks only in December, or when somebody picks one (core/season.js).
       const other = this.season && ['power', 'effect'].includes(action) && !(o && o.look) && this.season.guard(this, dev, action, value);
       if (other) { console.log('[season] ' + dev.name + ': ' + other[1] + ' instead of a Christmas look'); dev.config.lastFx = null; return by.by(by.who() ? by.who() + ' (not the Christmas look)' : this.season.WHY, () => this.action(id, other[0], other[1])); }
-      let result;
+      let result; const upTo = (this.lookAt || {})[dev.id] || 0;
       if (['power', 'effect', 'color'].includes(action)) (this.lookAt = this.lookAt || {})[dev.id] = Math.max(Date.now(), (this.lookAt[dev.id] || 0) + 1); const told = ['power', 'effect', 'color'].includes(action) && this.lookAt[dev.id]; // when it was last told what to show (Automation._keep gives way to that)
-      const wasOn = !!(dev.state && dev.state.on);
+      const wasOn = !!(dev.state && dev.state.on), still = () => !told || this.lookAt[dev.id] === told, off = () => (dev._offFor || 0) > (told || upTo); // still: nobody has told it something else since. off: it was switched off since
+      if (action === 'power' && !value) { dev._offFor = told; clearTimeout(dev._wantT); dev._want = null; } // (checking a dimming must not bring it back on while it's being switched off)
       if (this.fx) {
         // One built here is painted on by Nanoleaf's own adapter, panel by panel; any other light gets its colours from the hub.
         if (action === 'effect' && this.fx.isFx(value) && !(myfx.is(value) && (myfx.get(value) || {}).for === 'panels' && myfx.kindOf(adapter, dev) === 'panels' && !(o && o.hub)) && !(adapter.runs && adapter.runs(dev, value) && !(o && o.hub))) {
@@ -403,6 +404,7 @@ class Registry extends EventEmitter {
           try {
             await this.fx.stop(dev.id);
             await adapter.action(dev, 'power', true, this.ctx(dev));
+            if (off()) return { ok: true }; // it stays off
             dev.state = Object.assign({}, dev.state, { on: true });
             await this.fx.start(dev.id, value);
             dev.config.lastFx = null; this._logLook(dev, by.who() || 'the hub', action, value);
@@ -441,16 +443,16 @@ class Registry extends EventEmitter {
         const again = this.fx.start(dev.id, dev.config.lastFx);
         if (again) again.catch(() => {}); // the light is on either way; the next colour tries again
       }
-      if (action === 'power' && !value && wasOn && dev.kind === 'light') this.emit('lightOff', dev.id, require('./bywhom').who() || 'the hub');
+      if (action === 'power' && !value && wasOn && still() && dev.kind === 'light') this.emit('lightOff', dev.id, require('./bywhom').who() || 'the hub');
       if (action === 'power') (this.switchedAt = this.switchedAt || {})[id] = Date.now(); // (a schedule trying again gives way to whoever came after it)
       // Pairing can add child devices (e.g. Hue lights).
       if (result && Array.isArray(result.children)) for (const c of result.children) this.upsert(c);
       if (result && result.removeChild) this.remove(result.removeChild);
       // Show the new value straight away; the real state is read back in the background afterwards,
       // so the screen (and a dragged brightness slider) never waits for a second round trip to the light.
-      if (action === 'brightness' && value != null) this._holdBrightness(dev, Math.round(Number(value)), adapter);
-      if (action === 'brightness' && value != null && dev.state) dev.state = Object.assign({}, dev.state, { on: true, brightness: Math.round(Number(value)) });
-      else if (action === 'power' && dev.state) dev.state = Object.assign({}, dev.state, { on: !!value });
+      if (action === 'brightness' && value != null && !off()) this._holdBrightness(dev, Math.round(Number(value)), adapter);
+      if (action === 'brightness' && value != null && dev.state && !off()) dev.state = Object.assign({}, dev.state, { on: true, brightness: Math.round(Number(value)) });
+      else if (action === 'power' && dev.state && still()) dev.state = Object.assign({}, dev.state, { on: !!value });
       if (told && !(o && o.look) && this.lookAt[dev.id] === told) this._logLook(dev, by.who() || 'the hub', action, value); // (not when something else was asked for meanwhile)
       if (!(result && result.skipRefresh)) {
         const target = dev.parentId ? this.devices.get(dev.parentId) || dev : dev;

@@ -53,10 +53,10 @@ function start(dev, name, film, first, since, from) {
 }
 function open() { if (!sock) { sock = dgram.createSocket('udp4'); sock.on('error', () => { try { sock.close(); } catch (e) { /* closed already */ } sock = null; }); if (sock.unref) sock.unref(); } }
 // A signal (core/lookout.js): every panel bright red and white in turn, twice a second, for so many ms. What the hub was painting then goes on from where it would have been by now.
-async function flash(dev, ids, first, ms) {
+async function flash(dev, ids, first, ms, gone) { // gone(): it was told something else, off for one, and nothing may light it after that
   const x = running.get(dev.id), from = Date.now(); if (x) clearTimeout(x.timer);
-  while (Date.now() - from < ms) {
-    open(); const c = Math.floor((Date.now() - from) / 250) % 2 ? [255, 255, 255] : [255, 0, 0]; sock.send((first ? packet1 : packet)(ids.map((id) => [id, c]), 0), first ? 60221 : PORT, dev.ip, () => {});
+  while (Date.now() - from < ms && !(gone && gone())) {
+    open(); const c = Math.floor((Date.now() - from) / 250) % 2 ? [255, 255, 255] : [255, 0, 0]; sock.send((first ? packet1 : packet)(ids.map((id) => [id, c]), 0), first ? dev._port1 || 60221 : PORT, dev.ip, () => {});
     await new Promise((ok) => setTimeout(ok, 80)); if (running.get(dev.id) !== x) return; // something else was picked meanwhile
   }
   if (x) start(dev, x.name, x.film, x.first);

@@ -4,12 +4,14 @@
 // play the same thing, matched to it: sort of the same colour and speed" (core/match.js finds it, and they change together). The hub keeps it going, also when no screen is open and after a restart.
 // It goes before the schedules (Automation.held): one that comes by meanwhile leaves its lights alone, and has them back when the playlist is stopped.
 // It never switches a light on by itself, and a light that somebody switched off or gave something else (a tap, Nova, its own app) is out of it until it's played again.
+// "These should have turned off with my schedule, right? I did change the effect before it ended" (2 January 2027): at the end of its hours its lights go off all the same, whatever they were given
+// since, also when it was stopped. Not one that was switched off in the meantime (somebody who switched it on again after that wants it on), nor one that a schedule or another playlist has by then.
 const { by } = require('./bywhom'), themes = require('./themes'), match = require('./match'), myfx = require('./myfx'), mirror = require('./mirror');
 const MOST = 60, LEAD_MS = 1500, GRACE_MS = 6000, AGAIN_MS = Number(process.env.HUB_LIST_AGAIN_MS) || 4000, TRIES = 3; // (a light that fades in may say it's off for a moment)
 const mix = (l) => { for (let i = l.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [l[i], l[j]] = [l[j], l[i]]; } return l; };
 
 // "I need to be able to set a time for when it plays and stops" (30 December 2026). at: { on: '18:00', off: '22:00' or '', days: [0-6] }. -> the time it is in now: { key, until }, or null
-const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/, LATE_MS = 3 * 60000;
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/, LATE_MS = 3 * 60000, LATEST_MS = 2 * 3600000; // (the hub was off for hours: too late to do anything about it)
 function inside(at, now) {
   if (!at) return null; const t = now || new Date(), put = (day, hm) => new Date(t.getFullYear(), t.getMonth(), t.getDate() + day, +hm.slice(0, 2), +hm.slice(3));
   for (const day of [0, -1]) { // (from ten until two belongs to the evening it began)
@@ -22,8 +24,8 @@ function inside(at, now) {
 
 class LightLists {
   constructor(store, registry, tell) {
-    this.store = store; this.registry = registry; this.tell = tell || (() => {}); this.busy = new Set(); this.known = new Map(); this.turn = new Set(); this.fresh = new Set(this.on().map((r) => r.id)); // fresh: carried over from before a restart
-    registry.on('change', (d) => { if (d && d.kind === 'light') this.gone(d.id); });
+    this.store = store; this.registry = registry; this.tell = tell || (() => {}); this.busy = new Set(); this.known = new Map(); this.turn = new Set(); this.ending = new Set(); this.fresh = new Set(this.on().map((r) => r.id)); // fresh: carried over from before a restart
+    registry.on('change', (d) => { if (d && d.kind === 'light') this.gone(d.id); }); registry.on('lightOff', (id, who) => { if (who) this._free([id]); }); // (who: switched off here. One that says it's off: gone)
   }
   // "Can you make sure that the effects on the playlist are playing for 5 minutes" (31 December 2026): the ones that were there already too, once. After that it's as it is set.
   five() {
@@ -33,6 +35,17 @@ class LightLists {
   start(ms) { this.five(); this.born = Date.now(); this.timer = setInterval(() => this.tick().catch((e) => console.warn('[playlist] ' + e.message)), ms || 1000); if (this.timer.unref) this.timer.unref(); }
   all() { const db = this.store.load(); return Array.isArray(db.lightLists) ? db.lightLists : (db.lightLists = []); }
   on() { const db = this.store.load(); return Array.isArray(db.lightListsOn) ? db.lightListsOn : (db.lightListsOn = []); }
+  // Which lights go off at the end of the hours they were switched on in: [{ id: the playlist, until, lights: [device ids] }]. Kept apart from what plays, as that forgets a light that was given something else.
+  ends() { const db = this.store.load(); return Array.isArray(db.lightListsEnds) ? db.lightListsEnds : (db.lightListsEnds = []); }
+  _hours(id, until, lights) {
+    const was = this.ends().find((e) => e.id === id), mine = Array.from(new Set(lights.concat(was && was.until === until ? was.lights : []))), rest = this.ends().filter((e) => e !== was).map((e) => Object.assign({}, e, { lights: until ? e.lights.filter((x) => !lights.includes(x)) : e.lights })).filter((e) => e.lights.length); // (each light has one end)
+    this.store.load().lightListsEnds = until && mine.length ? rest.concat({ id, until, lights: mine }) : rest;
+  }
+  // These have nothing to do with it any more. only: with this playlist
+  _free(ids, only) {
+    if (!this.ends().some((e) => (!only || e.id === only) && e.lights.some((x) => ids.includes(x)))) return;
+    this.store.load().lightListsEnds = this.ends().map((e) => (only && e.id !== only ? e : Object.assign({}, e, { lights: e.lights.filter((x) => !ids.includes(x)) }))).filter((e) => e.lights.length); this.store.save();
+  }
   get(id) { const p = this.all().find((x) => x.id === id); if (!p) throw new Error('That playlist was deleted in the meantime'); return p; }
   run(id) { return this.on().find((r) => r.id === id); }
   view() { return this.all().map((p) => { const r = this.run(p.id); return Object.assign({}, p, { on: r ? { item: r.now, next: r.next, devices: Object.keys(r.told), wont: Object.keys(r.wont || {}).map((i) => (p.items[i] || {}).name).filter(Boolean) } : null }); }); }
@@ -51,17 +64,17 @@ class LightLists {
       if (!CLOCK.test(on)) throw new Error('Pick a time for it to start'); if (off && !CLOCK.test(off)) throw new Error('Pick a time for it to stop');
       if (on === off) throw new Error('It can\'t start and stop at the same time'); if (!days.length) throw new Error('Pick at least one day'); at = { on, off, days };
     }
-    const moved = !old || JSON.stringify(old.at || null) !== JSON.stringify(at); if (old && moved) { delete old.ran; const r = this.run(old.id); if (r) r.until = (inside(at) || {}).until || 0; } // (other times: they count from now on)
+    const moved = !old || JSON.stringify(old.at || null) !== JSON.stringify(at); if (old && moved) { delete old.ran; const r = this.run(old.id), e = this.ends().find((x) => x.id === old.id), until = (inside(at) || {}).until || 0; if (r) r.until = until; if (e) e.until = until; if (r || e) this._hours(old.id, until, r ? Object.keys(r.told) : []); } // (other times: they count from now on)
     const p = Object.assign(old || { id: 'pl' + require('crypto').randomBytes(5).toString('hex') }, { name, tab: text(b.tab, 80), items, devices, follow, seconds: Math.max(10, Math.min(14400, Math.round(Number(b.seconds)) || 300)), mixed: !!b.mixed, at });
     if (!old) this.all().push(p);
     this._saved(); return p;
   }
-  remove(id) { const r = this.run(id); this._drop(id); const db = this.store.load(); db.lightLists = this.all().filter((x) => x.id !== id); this._saved(); return this._back(r); }
-  // Stopped by hand: what plays now stays, unless a schedule has been waiting for these lights.
-  stop(id) { const r = this.run(id); this._drop(id); return this._back(r); }
+  remove(id) { const r = this.run(id); this._drop(id); this._hours(id, 0, []); const db = this.store.load(); db.lightLists = this.all().filter((x) => x.id !== id); this._saved(); return this._back(r); }
+  // Stopped by hand: what plays now stays until the end of its hours, unless a schedule has been waiting for these lights.
+  async stop(id) { const r = this.run(id); this._drop(id); const back = await this._back(r); this._free(back); return back; }
   async _back(r, but) { return (r && r.missed && this.release && await this.release(Object.fromEntries(Object.entries(r.missed).filter(([id]) => r.told[id] && !(but || []).includes(id))))) || []; }
   // A schedule is about to set these lights: -> those it must leave alone
-  held(s, ids) { const out = []; for (const r of this.on()) for (const id of ids) if (r.told[id]) { (r.missed = r.missed || {})[id] = { id: s.id, at: Date.now() }; out.push(id); } if (out.length) this.store.save(); return out; }
+  held(s, ids) { const out = []; for (const r of this.on()) for (const id of ids) if (r.told[id]) { (r.missed = r.missed || {})[id] = { id: s.id, at: Date.now() }; out.push(id); } if (out.length) this.store.save(); this._free(ids.filter((id) => !out.includes(id))); return out; } // (the others are that schedule's from now on)
   _drop(id) { const db = this.store.load(); if (!this.run(id)) return; db.lightListsOn = this.on().filter((r) => r.id !== id); this.fresh.delete(id); this._saved(); } // (what plays now stays: only the changing stops)
 
   // What one light plays for an entry; null: nothing it has. p: the playlist, for a light that goes along with another
@@ -89,10 +102,12 @@ class LightLists {
     return this._look(id) === t.look && !(d.online && (d.state || {}).on === false && Date.now() - t.at > GRACE_MS);
   }
   gone(id) {
+    const at = this._look(id), here = at && (this.registry.lookSeen || {})[id] !== at, d = this.registry.get(id); // here: it was told something by the hub since that started
     for (const r of this.on().slice()) {
-      if (!r.told[id] || this.busy.has(r.id) || this.fresh.has(r.id) || this._mine(r, id)) continue;
+      if (!r.told[id] || this.busy.has(r.id) || (this.fresh.has(r.id) && !here) || this._mine(r, id)) continue;
       delete r.told[id]; if (this._left(r)) this._saved(); else this._drop(r.id);
     }
+    if (d && d.online && (d.state || {}).on === false && Date.now() - at > GRACE_MS && !this.busy.size) this._free([id]); // switched off somewhere else
   }
   // Somebody asked for it: every light of it comes on.
   async play(id, now) {
@@ -116,7 +131,7 @@ class LightLists {
       for (let n = 0; n < p.items.length; n++) { // one that none of them has any more is skipped
         if (++r.i >= r.order.length) { const was = r.now, l = p.items.map((x, i) => i); r.order = p.mixed ? mix(l) : l; if (p.mixed && r.order.length > 1 && r.order[0] === was && r.next) r.order.push(r.order.shift()); r.i = 0; }
         const item = p.items[r.order[r.i]], todo = item ? lights.map((id) => [id, this._of(item, this.registry.get(id), p)]).filter((x) => x[1]) : []; if (!todo.length) continue;
-        r.now = r.order[r.i]; r.next = Date.now() + p.seconds * 1000;
+        r.now = r.order[r.i]; r.next = Date.now() + p.seconds * 1000; if (r.until) this._hours(r.id, r.until, todo.map((x) => x[0]));
         const led = new Set(todo.map((x) => x[1]).filter(mirror.is)), plays = (id) => this.registry.fx && this.registry.fx.current(id); // the Nanoleafs that strips go along with
         // They change at the same moment: the ones that are slow to answer (Tapo) are told first, and the others when those have it, or after a second or so.
         const leads = (id) => !!((this.registry.adapters || {})[(this.registry.get(id) || {}).adapter] || {}).leads, first = todo.filter(([id]) => leads(id)), has = {}, all = Promise.all(first.map(([id]) => new Promise((ok) => { has[id] = ok; })));
@@ -157,18 +172,36 @@ class LightLists {
   }
   // Its time is over: the lights that still play it are for the schedule that is going now, or else they go off.
   async finish(p, r, now) {
-    await this._still(r); const ids = Object.keys(r.told); this._drop(r.id); if (now - r.until > 2 * 3600000 || !ids.length) return; // (the hub was off for hours: too late to do anything about it)
-    const taken = this.handBack ? await this.handBack(ids, new Date(now)) : []; taken.push(...await this._back(r, taken)); // (or to one that came by meanwhile and has no end)
-    await Promise.all(ids.filter((id) => !taken.includes(id)).map((id) => by('the end of the playlist “' + p.name + '”', () => this.registry.action(id, 'power', false)).catch((e) => console.warn('[playlist] ' + id + ': ' + e.message))));
+    let ids = []; this.ending.add(p.id);
+    try {
+      await this._still(r); ids = Object.keys(r.told); this._drop(r.id); if (now - r.until > LATEST_MS || !ids.length) return;
+      const taken = this.handBack ? await this.handBack(ids, new Date(now)) : []; taken.push(...await this._back(r, taken)); // (or to one that came by meanwhile and has no end)
+      await this._off(ids.filter((id) => !taken.includes(id)), p.name);
+    } finally { this._free(ids, p.id); this.ending.delete(p.id); }
+  }
+  // And its other lights: the ones that were given something else within its hours, or that went on after it was stopped.
+  async _over(e, now) {
+    const p = this.all().find((x) => x.id === e.id), r = this.run(e.id); if (this.ending.has(e.id) || (r && r.until && now >= r.until)) return; // (finish is first)
+    this.ending.add(e.id);
+    try {
+      const has = () => new Set([].concat(...this.on().map((x) => Object.keys(x.told)))), lit = (id) => !!((this.registry.get(id) || {}).state || {}).on; let ids = p && now - e.until <= LATEST_MS ? e.lights.filter((id) => this.registry.get(id) && !has().has(id)) : [];
+      await Promise.all(ids.map((id) => Promise.resolve(this.registry.refresh(this.registry.get(id), true)).catch(() => {}))); ids = ids.filter((id) => lit(id) && !has().has(id));
+      const stay = this.going ? this.going(ids, new Date(now)) : []; await this._off(ids.filter((id) => !stay.includes(id)), p && p.name);
+    } finally { this.store.load().lightListsEnds = this.ends().filter((x) => x.id !== e.id || x.until !== e.until); this.store.save(); this.ending.delete(e.id); }
+  }
+  async _off(ids, name) {
+    if (!ids.length) return; console.log('[playlist] ' + name + ': its time is over, ' + ids.length + (ids.length === 1 ? ' light goes off' : ' lights go off'));
+    await by('the end of the playlist “' + name + '”', () => (this.dark ? this.dark(ids, name) : Promise.all(ids.map((id) => this.registry.action(id, 'power', false).catch((e) => console.warn('[playlist] ' + id + ': ' + e.message))))));
   }
   async tick(when) {
     const now = when || Date.now();
     for (const p of this.all().slice()) {
       const time = inside(p.at, new Date(now)); if (!time || p.ran === time.key || this.turn.has(p.id)) continue;
-      const r = this.run(p.id); p.ran = time.key; if (r) { r.until = time.until; this._saved(); continue; } // it plays already: from now on it keeps to its hours
+      const r = this.run(p.id); p.ran = time.key; if (r) { r.until = time.until; this._hours(p.id, r.until, Object.keys(r.told)); this._saved(); continue; } // it plays already: from now on it keeps to its hours
       this.turn.add(p.id); try { await by('the playlist “' + p.name + '”', () => this.play(p.id, new Date(now))); } catch (e) { console.warn('[playlist] ' + p.name + ': ' + e.message); } finally { this.turn.delete(p.id); }
     }
     await Promise.all(this.on().slice().filter((r) => !this.turn.has(r.id)).map(async (r) => { this.turn.add(r.id); try { await this._turn(r, now); } finally { this.turn.delete(r.id); } })); // (one that takes long mustn't get a second turn meanwhile)
+    await Promise.all(this.ends().filter((e) => now >= e.until).map((e) => this._over(e, now)));
   }
   async _turn(r, now) {
     const p = this.all().find((x) => x.id === r.id); if (!p) return this._drop(r.id);

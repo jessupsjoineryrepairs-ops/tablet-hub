@@ -1,13 +1,13 @@
 'use strict';
 // Playlists of effects for the lights (core/lightlists.js).
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), os = require('os'), path = require('path');
-process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-lists-')); process.env.HUB_OWN_LOOK_MS = '20';
+process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-lists-')); process.env.HUB_OWN_LOOK_MS = '20'; process.env.HUB_SCENE_AGAIN_MS = '20';
 const store = require('../core/store'), { Registry } = require('../core/registry'), { Fx } = require('../core/fx'), { LightLists } = require('../core/lightlists'), S = require('../core/season'), { by } = require('../core/bywhom');
 const EFF = ['One', 'Two', 'Three', 'My Christmas'].map((n) => ({ id: n, name: n }));
 function home() {
   const real = { a: { on: false }, b: { on: false } }, adapter = { name: 'nanoleaf', async refresh(d) { d.state = Object.assign({}, d.state, real[d.id], { effects: d.id === 'b' ? EFF.slice(0, 2) : EFF }); },
     async action(d, a, v) { const r = real[d.id]; if (a === 'power') r.on = v; if (a === 'effect') { r.on = true; r.effect = v; } if (a === 'color') { r.on = true; r.effect = null; r.color = v; } } };
-  Object.assign(store.load(), { devices: {}, lightLists: [], lightListsOn: [] }); const r = new Registry({ nanoleaf: adapter }); r.fx = new Fx(r, null); r.season = S;
+  Object.assign(store.load(), { devices: {}, lightLists: [], lightListsOn: [], lightListsEnds: [] }); const r = new Registry({ nanoleaf: adapter }); r.fx = new Fx(r, null); r.season = S;
   for (const id of ['a', 'b']) { r.upsert({ id, adapter: 'nanoleaf', kind: 'light', name: 'Light ' + id, ip: '127.0.0.1', caps: ['onoff', 'color', 'effects'], config: { token: 't' } }); Object.assign(r.get(id), { online: true, state: { on: false, effects: id === 'b' ? EFF.slice(0, 2) : EFF } }); }
   return { r, real, l: new LightLists(store, r) };
 }
@@ -51,7 +51,7 @@ test('what a playlist needs, changing one, deleting one, themes', async () => {
 });
 test('the strips go along: something of their own in the same colours, changing at the same moment', async () => {
   const D = require('../core/designs'), T = require('../adapters/tapo-effects'), my = require('../core/myfx'), rings = require('../simulator/panels'), did = [], adapter = (name) => ({ name, async refresh() {}, async action(d, a, v) { d.state = Object.assign({}, d.state, a === 'effect' ? { on: true, effect: v } : { on: !!v }); if (a === 'effect') did.push(d.id + ' ' + v); } });
-  Object.assign(store.load(), { devices: {}, lightLists: [], lightListsOn: [] }); const r = new Registry({ nanoleaf: Object.assign(adapter('nanoleaf'), { panels: () => true }), tapo: Object.assign(adapter('tapo'), { runs: () => true }) }); r.fx = new Fx(r, null); r.season = S;
+  Object.assign(store.load(), { devices: {}, lightLists: [], lightListsOn: [], lightListsEnds: [] }); const r = new Registry({ nanoleaf: Object.assign(adapter('nanoleaf'), { panels: () => true }), tapo: Object.assign(adapter('tapo'), { runs: () => true }) }); r.fx = new Fx(r, null); r.season = S;
   r.upsert({ id: 'shapes', adapter: 'nanoleaf', kind: 'light', name: 'Shapes', ip: '127.0.0.1', caps: ['onoff', 'color', 'effects'], config: { token: 't' } }); r.upsert({ id: 'strip', adapter: 'tapo', kind: 'light', name: 'Strip', ip: '127.0.0.2', caps: ['onoff', 'color', 'effects'], info: { strip: true }, config: { along: 'a' } });
   const list = D.offered(rings, 0).map((d) => ({ id: d.id, name: d.name, by: 'hub', about: d.about, colors: d.colours })); Object.assign(r.get('shapes'), { online: true, _panels: { list: rings, turn: 0 }, _layout: D.layout(rings, 0), state: { on: true, effects: list } }); Object.assign(r.get('strip'), { online: true, state: { on: true, along: 'a', effects: T.LIST } });
   const l = new LightLists(store, r), p = l.save({ name: 'Living room', items: of('Hub Pacific', 'Hub Volcano'), devices: ['shapes'], follow: ['strip', 'shapes', 'gone'], seconds: 30 }); assert.deepStrictEqual([p.devices, p.follow, p.seconds], [['shapes'], ['strip'], 30]);
@@ -80,7 +80,7 @@ test('its own times: it starts and stops by itself', async () => {
   assert.deepStrictEqual([at(18), at(18, 2), at(18, 4)].map((t) => !!inside({ on: '18:00', off: '', days: ALL }, t)), [true, true, false]);
   const { l, r, real } = home(), base = { name: 'P', items: of('One', 'Two'), devices: ['a', 'b'] }; for (const [a, why] of [[{ on: '', days: ALL }, /start/], [{ on: '18:00', off: '18:00', days: ALL }, /same time/], [{ on: '18:00', off: '', days: [] }, /day/]]) assert.throws(() => l.save(Object.assign({}, base, { at: a })), why);
   const p = l.save(Object.assign({}, base, { at: eve })); await l.tick(T(17)); assert.strictEqual(l.on().length, 0); await l.tick(T(18)); assert.strictEqual(real.a.effect, 'One'); assert.strictEqual(l.run(p.id).until, T(22));
-  await by('Nova', () => r.action('b', 'effect', 'Two')); await l.tick(T(22)); assert.deepStrictEqual([real.a.on, real.b.on, l.on().length], [false, true, 0], 'over: off, but not the one that shows something else');
+  await by('Nova', () => r.action('b', 'effect', 'Two')); await l.tick(T(22)); assert.deepStrictEqual([real.a.on, real.b.on, l.on().length], [false, false, 0], 'over: off, also the one that shows something else');
   await l.tick(T(18, 0, 6)); assert.strictEqual(l.on().length, 1, 'the next day again'); await l.stop(p.id); await l.tick(T(19, 0, 6)); assert.strictEqual(l.on().length, 0, 'stopped by hand: not again that evening');
   // played by hand before its time: from then on it keeps to its hours
   await l.play(p.id, at(17, 0, 7)); assert.strictEqual(l.run(p.id).until, 0); await l.tick(T(18, 0, 7)); assert.strictEqual(l.run(p.id).until, T(22, 0, 7)); l.handBack = async (ids) => ids.filter((x) => x === 'a'); await l.tick(T(22, 0, 7)); assert.deepStrictEqual([real.a.on, real.b.on], [true, false], 'a schedule has the first one now');
@@ -117,4 +117,48 @@ test('one that a light misses is asked again until it plays, and has its whole t
   wont = 'Two'; await due(l, p.id); for (let n = 0; n < 3 && l.run(p.id).owed; n++) await soon(); assert.deepStrictEqual(l.view()[0].on.wont, ['Two']); await l.tick(); assert.strictEqual(real.a.effect, 'Three', 'on to the next'); wont = null;
   await due(l, p.id); await due(l, p.id); assert.strictEqual(real.a.effect, 'Two'); assert.deepStrictEqual(l.view()[0].on.wont, [], 'and it plays now');
   real.a.effect = 'My Christmas'; await new Promise((ok) => setTimeout(ok, 40)); await r.refresh(r.get('a'), true); assert.strictEqual(l.view()[0].on, null, 'picked in its own app: it stays that way');
+});
+// "These should have turned off with my schedule, right? I did change the effect before it ended" (2 January 2027)
+test('at the end of its hours its lights go off, whatever they were given since', async () => {
+  const ALL = [0, 1, 2, 3, 4, 5, 6], T = (h, m, d) => new Date(2027, 0, d || 5, h, m || 0).getTime(), hand = (r, id, a, v) => by('the hub tablet', () => r.action(id, a, v));
+  const mk = async (o) => { const h = home(), p = h.l.save(Object.assign({ name: 'P', items: of('One', 'Two', 'Three'), devices: ['a', 'b'], at: { on: '18:00', off: '22:00', days: ALL } }, o)); await h.l.tick(T(18)); assert.ok(h.real.a.on && h.real.b.on); return Object.assign(h, { p, lit: () => [h.real.a.on, h.real.b.on] }); };
+  // another effect, a colour, another brightness; both of them, so that nothing of the playlist is left
+  for (const [what, v] of [['effect', 'Two'], ['color', '#ffc58f']]) { const h = await mk(); await hand(h.r, 'a', what, v); await hand(h.r, 'b', what, v); assert.strictEqual(h.l.view()[0].on, null, 'it has stopped changing'); await h.l.tick(T(21, 59)); assert.deepStrictEqual(h.lit(), [true, true]); await h.l.tick(T(22)); assert.deepStrictEqual(h.lit(), [false, false], what); assert.strictEqual(h.l.ends().length, 0);
+    await hand(h.r, 'a', 'effect', 'One'); await h.l.tick(T(22, 1)); await h.l.tick(T(23)); assert.deepStrictEqual(h.lit(), [true, false], 'switched on after that: it stays on'); await h.l.tick(T(18, 0, 6)); assert.ok(h.l.view()[0].on, 'and the next evening it plays again'); await h.l.tick(T(22, 0, 6)); assert.deepStrictEqual(h.lit(), [false, false]); }
+  // picked in its own app, where the hub only sees it
+  let h = await mk(); h.r.adapters.nanoleaf.tellsLook = 'its own app'; await h.r.refresh(h.r.get('a')); h.real.a.effect = 'Three'; await new Promise((ok) => setTimeout(ok, 40)); await h.r.refresh(h.r.get('a')); assert.deepStrictEqual(h.l.view()[0].on.devices, ['b']); await h.l.tick(T(22)); assert.deepStrictEqual(h.lit(), [false, false]);
+  // stopped by hand: what plays stays, until the end of its hours
+  h = await mk(); await h.l.stop(h.p.id); await hand(h.r, 'a', 'effect', 'Three'); await h.l.tick(T(21)); assert.deepStrictEqual(h.lit(), [true, true]); await h.l.tick(T(22)); assert.deepStrictEqual(h.lit(), [false, false]);
+  // other hours while it's on: those count
+  h = await mk(); await hand(h.r, 'a', 'effect', 'Two'); const now = new Date(), two = (d) => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'), until = new Date(now.getTime() + 3 * 3600000); h.l.save(Object.assign({}, h.p, { at: { on: two(new Date(now - 3600000)), off: two(until), days: ALL } })); assert.ok(Math.abs(h.l.ends()[0].until - until) < 61000); assert.deepStrictEqual(h.l.ends()[0].lights.slice().sort(), ['a', 'b']);
+  // played by hand, without hours: nothing goes off by itself
+  h = home(); const q = h.l.save({ name: 'Q', items: of('One', 'Two'), devices: ['a'] }); await h.l.play(q.id, new Date(T(18))); await hand(h.r, 'a', 'effect', 'Two'); await h.l.tick(T(23)); assert.ok(h.real.a.on); assert.strictEqual(h.l.ends().length, 0);
+});
+test('but not one that was switched off and on again, nor one that a schedule or another playlist has by then', async () => {
+  const { Automation } = require('../core/automation'), ALL = [0, 1, 2, 3, 4, 5, 6], at = (h, m) => new Date(2027, 0, 5, h, m || 0), T = (h, m) => at(h, m).getTime(), hand = (r, id, a, v) => by('the hub tablet', () => r.action(id, a, v)), wait = () => new Promise((ok) => setTimeout(ok, 30));
+  const mk = async (on, off, more) => { const h = home(); store.load().automation = { scenes: [], schedules: [] }; const A = h.A = new Automation(h.r); A.held = (x, ids) => h.l.held(x, ids); h.l.release = (m) => A.release(m); h.l.handBack = (i, n) => A.handBack(i, n); h.l.going = (i, n) => A.going(i, n); h.l.dark = (i, n) => A.dark(i, n);
+    if (on) { const s = h.s = A.saveScene({ name: 'Red', actions: [{ deviceId: 'a', action: 'power', value: true }, { deviceId: 'a', action: 'color', value: '#ff0000' }] }); A.saveSceneTimes(s.id, { on, off, days: ALL }); A.list().schedules.forEach((x) => { x.armedAt = 1; }); }
+    h.p = h.l.save({ name: 'P', items: of('One', 'Two', 'Three'), devices: ['a', 'b'], at: { on: '18:00', off: '22:00', days: ALL } }); await h.l.tick(T(18)); return h; };
+  let h = await mk(); await hand(h.r, 'a', 'power', false); await hand(h.r, 'a', 'power', true); await h.l.tick(T(22)); assert.deepStrictEqual([h.real.a.on, h.real.b.on], [true, false], 'off and on again by hand');
+  h = await mk(); await hand(h.r, 'a', 'effect', 'Two'); h.r.lookAt.a -= 60000; h.real.a.on = false; await h.r.refresh(h.r.get('a')); h.real.a.on = true; await h.r.refresh(h.r.get('a')); await h.l.tick(T(22)); assert.deepStrictEqual([h.real.a.on, h.real.b.on], [true, false], 'off and on again at the light itself');
+  // a schedule that goes on until one: the light stays as it was picked, and goes off with that one
+  h = await mk('17:00', '23:00'); await hand(h.r, 'a', 'effect', 'Two'); await h.l.tick(T(22)); assert.deepStrictEqual([h.real.a.on, h.real.a.effect, h.real.b.on], [true, 'Two', false]); h.A.tick(at(23)); await wait(); assert.strictEqual(h.real.a.on, false);
+  // one that came by after the effect was changed has it from then on, also without an end of its own
+  h = await mk('21:00', ''); await hand(h.r, 'a', 'effect', 'Two'); h.A.tick(at(21)); await wait(); assert.strictEqual(h.real.a.color, '#ff0000'); await h.l.tick(T(22)); assert.deepStrictEqual([h.real.a.on, h.real.b.on], [true, false]);
+  // another playlist, played by hand
+  h = await mk(); const q = h.l.save({ name: 'Q', items: of('Two', 'One'), devices: ['a'] }); await h.l.play(q.id, at(20)); await h.l.tick(T(22)); assert.deepStrictEqual([h.real.a.on, h.real.b.on], [true, false]); assert.ok(h.l.run(q.id));
+  // deleted: nothing of it is left
+  h = await mk(); await hand(h.r, 'a', 'effect', 'Two'); await h.l.remove(h.p.id); assert.strictEqual(h.l.ends().length, 0); await h.l.tick(T(22)); assert.deepStrictEqual([h.real.a.on, h.real.b.on], [true, true]);
+});
+test('the hub started again between the change and the end, or just at the end, and a light that doesn\'t answer then', async () => {
+  const { Automation } = require('../core/automation'), ALL = [0, 1, 2, 3, 4, 5, 6], at = (h, m) => new Date(2027, 0, 5, h, m || 0), T = (h, m) => at(h, m).getTime(), hand = (r, id, a, v) => by('the hub tablet', () => r.action(id, a, v));
+  const again = (h) => { store.load().lightListsEnds = JSON.parse(JSON.stringify(h.l.ends())); store.load().lightListsOn = JSON.parse(JSON.stringify(h.l.on())); h.r.removeAllListeners('change'); h.r.removeAllListeners('lightOff'); h.r.lookAt = {}; h.r.lookSeen = {}; h.l = new LightLists(store, h.r); };
+  const mk = async () => { const h = home(); h.p = h.l.save({ name: 'P', items: of('One', 'Two', 'Three'), devices: ['a', 'b'], at: { on: '18:00', off: '22:00', days: ALL } }); await h.l.tick(T(18)); return h; };
+  let h = await mk(); await hand(h.r, 'a', 'effect', 'Two'); again(h); await h.l.tick(T(21, 59)); await h.l.tick(T(22)); assert.deepStrictEqual([h.real.a.on, h.real.b.on, h.l.ends().length], [false, false, 0], 'changed, started again, over');
+  h = await mk(); again(h); await hand(h.r, 'a', 'effect', 'Two'); assert.deepStrictEqual(h.l.view()[0].on.devices, ['b'], 'changed just after it: no longer the playlist\'s'); await h.l.tick(T(22)); assert.deepStrictEqual([h.real.a.on, h.real.b.on], [false, false]);
+  h = await mk(); await hand(h.r, 'a', 'color', '#00ff00'); again(h); await h.l.tick(T(22, 3)); assert.deepStrictEqual([h.real.a.on, h.real.b.on], [false, false], 'its time went by while the hub was starting');
+  h = await mk(); await hand(h.r, 'a', 'effect', 'Two'); again(h); await h.l.tick(T(24, 30)); assert.deepStrictEqual([h.real.a.on, h.real.b.on, h.l.ends().length, h.l.on().length], [true, true, 0, 0], 'hours later: too late to do anything about it');
+  // No answer at the end: told again until it does.
+  h = await mk(); store.load().automation = { scenes: [], schedules: [] }; const A = new Automation(h.r), a = h.r.adapters.nanoleaf, act = a.action; h.l.dark = (i, n) => A.dark(i, n); await hand(h.r, 'a', 'effect', 'Two'); let deaf = true; a.action = async (d, x, v) => { if (deaf && d.id === 'a') throw new Error('timeout'); return act(d, x, v); };
+  await h.l.tick(T(22)); assert.deepStrictEqual([h.real.a.on, h.real.b.on], [true, false]); deaf = false; await A._keep(Date.now() + 16000); assert.strictEqual(h.real.a.on, false);
 });

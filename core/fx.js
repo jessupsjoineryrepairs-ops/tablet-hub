@@ -137,12 +137,13 @@ class Fx {
     store.save();
   }
 
-  start(id, value, noSave) {
+  // waits: nothing is sent until the light itself has said that it's on
+  start(id, value, noSave, waits) {
     const key = String(value).replace(/^fx:/, ''), def = find(value);
     if (!def) throw new Error('Unknown effect');
     // Colours along a strip that the hub paints itself (adapters/tapo-along.js), looked up each time: it may be changed while it plays.
     const along = () => { const d = this.registry.get(id), a = d && this.registry.adapters && this.registry.adapters[d.adapter]; return a && a.paintsAlong ? a.paintsAlong(d, value) : null; };
-    const x = { key, along, look: def.with ? mirror.follow(this.registry, id, value) : null, fn: def.tree ? null : def.make(r() * 6.28), every: def.every, least: 500, only: !def.tree && timed(def), t: 0, was: Date.now(), n: 0, next: 0, last: null, sent: null, fails: 0 };
+    const x = { key, along, look: def.with ? mirror.follow(this.registry, id, value) : null, fn: def.tree ? null : def.make(r() * 6.28), every: def.every, least: 500, only: !def.tree && timed(def), t: 0, was: Date.now(), n: 0, next: 0, last: null, sent: null, fails: 0, waits: !!waits };
     if (x.only && !def.with) x.every = Math.min(x.every, 750); // (one that goes by the clock: twice as many colours, so each is half as far from the one before)
     const d = this.registry.get(id), a = (d && this.registry.adapters && this.registry.adapters[d.adapter]) || {};
     if (a.fxEvery && !def.with) {
@@ -202,7 +203,7 @@ class Fx {
       const dev = this.registry.get(id);
       if (!dev || !find(full(m[id]))) continue;
       if (dev._plain === undefined) dev._plain = true; // it had a colour from the hub until just now: a strip told to stop its own effect first goes dark for a moment
-      this.start(id, full(m[id]), true);
+      this.start(id, full(m[id]), true, true);
     }
   }
 
@@ -218,6 +219,7 @@ class Fx {
       if (x.sent || now < x.next) continue;
       if (!dev) { this.running.delete(id); continue; }
       if (dev.state && dev.state.on === false) { x.last = null; continue; } // switched off somewhere else: it waits until the light is on again
+      if (x.waits && !(dev.online && dev.state && dev.state.on)) continue; x.waits = false; // (just after a start: a light that was off must not come on by a colour for an effect it had once)
       // It turns out the light can do this one itself (known once it has been read, after a restart).
       if (x.over && x.over(dev, full(x.key)) && this.registry.action) { x.over = null; this.registry.action(id, 'effect', full(x.key)).catch(() => {}); continue; }
       const row = x.look ? null : x.along();

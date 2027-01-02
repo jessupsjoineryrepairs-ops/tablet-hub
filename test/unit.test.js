@@ -678,10 +678,14 @@ test('an effect the hub plays starts again when the light is switched back on, u
 // Seen in the living room: after an update the strips went off and on. Told to stop an effect they weren't playing, they go dark for a moment.
 test('after a restart a strip carries on with its colours without being told to stop an effect first, unless it says it plays one', async () => {
   const { Fx } = require('../core/fx'), store = require('../core/store'), had = store.load().settings.fxRunning, seen = {};
-  const devs = { a: { id: 'a' }, b: { id: 'b', _plain: false } };
+  const on = { online: true, state: { on: true } }, devs = { a: Object.assign({ id: 'a' }, on), b: Object.assign({ id: 'b', _plain: false }, on), c: { id: 'c', state: {} }, d: { id: 'd', online: true, state: { on: false } } };
   const fx = new Fx({ get: (id) => devs[id], send: async (id) => { seen[id] = devs[id]._plain; } }, null);
-  store.load().settings.fxRunning = { a: 'ocean', b: 'ocean', gone: 'ocean' };
-  try { fx.restore(); await new Promise((r) => setTimeout(r, 20)); assert.deepStrictEqual(seen, { a: true, b: false }); } finally { await fx.stop('a'); await fx.stop('b'); store.load().settings.fxRunning = had; }
+  store.load().settings.fxRunning = { a: 'ocean', b: 'ocean', c: 'ocean', d: 'ocean', gone: 'ocean' };
+  try {
+    fx.restore(); await new Promise((r) => setTimeout(r, 20)); assert.deepStrictEqual(seen, { a: true, b: false });
+    // One that hasn't said yet whether it's on, and one that is off, get nothing: a colour would switch them on ("the Triangles came back on", 3 January 2027). Once it says it's on it carries on.
+    await new Promise((r) => setTimeout(r, 250)); assert.deepStrictEqual(Object.keys(seen), ['a', 'b']); Object.assign(devs.c, on); await new Promise((r) => setTimeout(r, 250)); assert.deepStrictEqual(Object.keys(seen), ['a', 'b', 'c']);
+  } finally { for (const id of ['a', 'b', 'c', 'd']) await fx.stop(id); store.load().settings.fxRunning = had; }
 });
 
 test('the effects made for the strips: played by the hub, never standing still, never through a pale in-between colour', () => {
