@@ -57,7 +57,7 @@ const VERSION = require('./package.json').version;
 // Fingerprint of the dashboard files: when an update changes them, open screens reload themselves.
 function computeBuild() {
   const h = require('crypto').createHash('sha1');
-  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camworker.js', 'night.js', 'camzoom.js', 'knows.js', 'lookout.js', 'nights.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'photoshape.js', 'selfie.js', 'face/worker.js', 'face/net.bin', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'fxlists.js', 'maker.js', 'globe.js', 'rainmap.js', 'scene.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin', 'hands.js', 'minimise.js', 'hand/worker.js', 'hand/turn.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
+  for (const f of ['index.html', 'shell.html', 'app.js', 'pace.js', 'camworker.js', 'night.js', 'camzoom.js', 'knows.js', 'lookout.js', 'nights.js', 'style.css', 'voice.js', 'media.js', 'lists.js', 'notes.js', 'noteshapes.js', 'photoshape.js', 'selfie.js', 'face/worker.js', 'face/net.bin', 'drawer.js', 'bike.js', 'nova-live.js', 'bedroom.html', 'bedroom.js', 'mic-worklet.js', 'phone.js', 'phone.css', 'looks.js', 'playing.js', 'effects.js', 'moves.js', 'glow.js', 'lights.js', 'all.js', 'fxlists.js', 'maker.js', 'globe.js', 'rainmap.js', 'nextrain.js', 'scene.js', 'live.js', 'plan.js', 'ear/worker.js', 'ear/nova.bin', 'hands.js', 'minimise.js', 'hand/worker.js', 'hand/turn.js']) { try { h.update(fs.readFileSync(path.join(__dirname, 'public', f))); } catch (e) { /* missing file */ } }
   return h.digest('hex').slice(0, 12);
 }
 let BUILD = computeBuild();
@@ -355,11 +355,18 @@ const rainWatch = new (require('./core/radar').RainWatch)(() => { const d = weat
   new (require('./core/gauges').Gauges)(() => { const w = store.load().weather || {}; return w.stationId && w.apiKey ? w.apiKey : ''; }), () => weather.rainStopped(), () => { const d = (weather.view() || {}).data; return d && d.humidity != null ? Number(d.humidity) : null; }, () => weather.rainCaught());
 const rainbow = rainWatch.rainbow = new (require('./core/rainbow').Rainbow)(() => weather.rainCaught());
 rainWatch.own = () => weather.mine(); weather.beside = (now) => rainWatch.gauges.beside(now); // the stations round home, and the one here
-rainWatch.outlook = (now) => weather.wetSoon(now); // what the forecasts have for the next hours
+// Everything that knows about the rain put together: is it coming, when, and how sure is that (core/raincast.js).
+const rainCast = new (require('./core/raincast').RainCast)({ place: () => rainWatch.place(), gauge: () => weather.rainNow(), caught: () => weather.rainCaught(), near: () => rainWatch.gauges.beside(Date.now()), radar: () => rainWatch.view(), bow: () => rainbow.last });
+const castSafely = (f) => { try { return f(); } catch (e) { rainCast.error = e.message; return null; } }; // (whatever goes wrong in there, the rain cards and the home page go on without it)
+rainWatch.sky = (now) => castSafely(() => rainCast.apart(now));
+rainWatch.outlook = (now) => { const p = castSafely(() => rainCast.soon(now)); return p == null ? weather.wetSoon(now) : p; }; // what the forecasts have for the next hours
+// The few words on the weather tile: what the radar and the gauge have to say, and when that's nothing, what it all comes to together.
+const rainWords = (n) => { n = n || rainWatch.next(); return n.text ? n : { at: Date.now(), text: (castSafely(() => rainCast.view()) || {}).short || '' }; };
+rainCast.on('change', () => broadcast('rainNext', rainWords()));
 rainWatch.on('coming', (c) => broadcast('rainComing', c));
 rainWatch.on('card', (c) => broadcast('rainCard', c));
-rainWatch.on('next', (n) => broadcast('rainNext', n)); // a few words for the weather tile
-assistant.rain = voice.rain = () => rainWatch.next().text;
+rainWatch.on('next', (n) => broadcast('rainNext', rainWords(n)));
+assistant.rain = voice.rain = () => rainWatch.next().text; assistant.rainAhead = voice.rainAhead = () => castSafely(() => rainCast.spoken()) || { text: '', sure: '' };
 // Lightning on its way here, seen by a satellite (core/lightning.js).
 const lightning = new (require('./core/lightning').Lightning)(() => rainWatch.place(), { move: () => rainWatch.goes(Date.now()), rain: (x, y) => rainWatch.hardest(x, y, Date.now()), storms: () => weather.stormSoon() });
 lightning.on('coming', (c) => broadcast('lightningComing', c));
@@ -534,7 +541,7 @@ function snapshotState() {
     rooms: db.rooms, settings: db.settings, scan: scanState, dropWaiting: drops.waiting().length,
     timers: timers.list(), reminders: reminders.list(), phone: phone.view(), rules: rules.list(), notes: notes.list(), lists: lists.list(), automation: automation.list(), assistant: assistant.publicSettings(), voice: voice.publicSettings(),
     live: live.view(), security: { pin: security.hasPin(), digits: security.digits() },
-    weather: weather.view(), weatherSettings: weather.publicSettings(), rainbow: rainbow.view(), rainNext: rainWatch.next(), lightLists: lightLists.view(), photos: photos.view(), google: google.view(), media: media.view(),
+    weather: weather.view(), weatherSettings: weather.publicSettings(), rainbow: rainbow.view(), rainNext: rainWords(), lightLists: lightLists.view(), photos: photos.view(), google: google.view(), media: media.view(),
     treeStatus: registry.tree ? registry.tree.status : null,
     twinklyOthers: adapters.twinkly.others ? adapters.twinkly.others() : [],
     brands: Object.values(adapters).filter((a) => a.name && a.label && !a.account).map((a) => ({ name: a.name, label: a.label })),
@@ -1065,7 +1072,7 @@ const server = http.createServer(async (req, res) => {
       await Promise.all((Array.isArray(b.items) ? b.items : []).slice(0, 60).map(async (x) => {
         const dev = registry.get(String((x || {}).device || '')); if (!dev || dev.kind !== 'light') return;
         if (security.internetLocked(dev, 'effect', x.id) && !security.allowed(req)) return failed.push((dev.name || dev.id) + ': this one needs the PIN');
-        try { const id = choices.value(dev, String(x.id || ''), b); await W1(req, () => registry.action(dev.id, 'effect', id)); out.push({ device: dev.id, id }); } catch (e) { failed.push((dev.name || dev.id) + ': ' + e.message); }
+        try { const id = choices.value(dev, String(x.id || ''), b); await W1(req, () => registry.action(dev.id, 'effect', id)); out.push({ device: dev.id, id }); } catch (e) { failed.push((dev.name || dev.id) + ': ' + require('./core/registry').friendlyError(e)); }
       }));
       return send(res, out.length ? 200 : 400, { ok: !!out.length, playing: out, failed, error: out.length ? undefined : failed.join('. ') || 'Pick a light first' });
     }
@@ -1304,6 +1311,7 @@ const server = http.createServer(async (req, res) => {
     if (m) { let pic = null; try { pic = await rainWatch.tile(+m[1], +m[2], +m[3]); } catch (e) { /* asked again in a while */ } if (!pic) { res.writeHead(502); return res.end(); } res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=10800' }); return res.end(pic); }
     m = /^\/api\/weather\/rainbow\/tile\/(\d{13})\/([57])\/(\d{2,3})\/(\d{2,3})\.png$/.exec(p);
     if (m) { let pic = null; try { pic = await rainbow.tile(+m[1], +m[2], +m[3], +m[4]); } catch (e) { /* gone */ } if (!pic) { res.writeHead(502); return res.end(); } res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=600' }); return res.end(pic); }
+    if (p === '/api/weather/next') return send(res, 200, rainCast.view());
     if (p === '/api/weather/lightning') return send(res, 200, Object.assign({ on: lightning.on_(), card: lightning.card(), error: lightning.error || null }, lightning.view()));
     if (p === '/api/weather/radar') return send(res, 200, { on: rainWatch.on_(), last: rainWatch.view(), card: rainWatch.card(), log: (store.load().rainLog || []).slice(-24), round: rainWatch.gauges.beside(Date.now()), mine: weather.mine(), error: rainWatch.error || null });
     if (p === '/api/weather/history') return send(res, 200, weather.historyView());
@@ -1856,6 +1864,7 @@ server.listen(PORT, HOST, async () => {
   setTimeout(() => registry.fx.restore(), 8000);
   weather.start();
   rainWatch.start();
+  rainCast.start();
   lightning.start();
   photos.start();
   setTimeout(() => { for (const id of Object.keys(icons.SITES)) icons.icon(id).catch(() => {}); }, 20000); // fetch the drawer icons once, ready for when they're needed

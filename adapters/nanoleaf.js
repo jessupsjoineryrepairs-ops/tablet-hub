@@ -155,7 +155,8 @@ async function wake(dev, film) { if (!(dev.state && dev.state.on) && below(dev))
 async function paint(dev, name, film, gone, t0, from) {
   const sure = dev.config.paints, ways = sure ? [sure.way] : /^NL22/i.test((dev.info || {}).model || '') ? ['live', 'live 1'] : ['live'];
   for (const way of ways) {
-    const open = () => put(dev, '/effects', { write: LIVE[way] }), one = way === 'live 1';
+    // A "no" can be one bad moment ("it said 400 or something", 2 January 2027): one that has always taken it is asked again before the hub does something else.
+    const open = async () => { for (let n = sure ? 2 : 0; ; n--) try { return await put(dev, '/effects', { write: LIVE[way] }); } catch (e) { if (!e.status || !n || gone()) throw e; await wait(SETTLE); } }, one = way === 'live 1';
     const under = below(dev); if (under) { await clear(dev, film); if (gone()) return true; }
     if (under || !(sure && stream.playing(dev))) try { await open(); } catch (e) { if (!e.status) throw e; if (sure) dev.config.paints = null; console.warn('[nanoleaf] ' + dev.name + ' won\'t be painted (' + way + '): ' + e.message); continue; }
     if (gone()) return true;
@@ -257,7 +258,7 @@ async function putOn(dev, name, gone) {
   if (best > 0) ways.unshift(ways.splice(best, 1)[0]);
   const live = ways.findIndex((w) => w[0] === 'live');
   if (live >= 0 && /^NL22/i.test(info.model || (dev.info || {}).model || '')) { ways[live].push(true); ways.splice(live + 1, 0, ['live 1', LIVE['live 1']]); }
-  let how = null;
+  let how = null, full = false;
   dev._palFor = null; dev.config.shown = null;
   await put(dev, '/state', { on: { value: true } });
   for (const [way, w, sure] of ways) { // sure: only when it says so itself
@@ -274,12 +275,13 @@ async function putOn(dev, name, gone) {
         if (as && (painting ? !sure || /ExtControl/i.test(as) : as !== '*Solid*' && (as !== before || /^\*/.test(as)))) { how = way; dev.config.shown = { name, as, live: painting, first: way === 'live 1' }; }
       }
       if (!how) throw new Error('nothing happened');
-    } catch (e) { said.push(way + ' ' + (e.status || e.message)); console.warn('[nanoleaf] ' + dev.name + ' would not take ' + name + ' (' + way + '): ' + e.message); }
+    } catch (e) { if (save && e.status === 400 && !full && await room(dev, name)) { full = true; ways.splice(ways.findIndex((x) => x[0] === way) + 1, 0, [way, w, sure]); } // (it was full: once more, now that there is room)
+      said.push(way + ' ' + (e.status || e.message)); console.warn('[nanoleaf] ' + dev.name + ' would not take ' + name + ' (' + way + '): ' + e.message); }
     if (how) break;
   }
   if (gone()) return null;
   const about = said.join(', ') + '; firmware ' + (info.firmwareVersion || '?') + ', ' + ((info.effects || {}).effectsList || []).length + ' effects saved';
-  if (!how) throw Object.assign(new Error('The Nanoleaf didn\'t take "' + d.name + '" (' + about + ')'), { refused: true });
+  if (!how) { console.warn('[nanoleaf] ' + dev.name + ' didn\'t take ' + name + ' at all (' + about + ')'); throw Object.assign(new Error('The Nanoleaf didn\'t take "' + d.name + '" just now. Try it once more.'), { refused: true, why: about }); }
   if (/^live/.test(how)) stream.start(dev, name, designs.live(name, panels(info), turned(info), tempo.of(dev, name)), how === 'live 1');
   if (/^my:/.test(name)) { /* one built here is never saved on it: says nothing about the others */ } else if (!painted) dev.config.takesMove = how; else if (!/movement/.test(how)) dev.config.takes = how;
   console.log('[nanoleaf] ' + dev.name + ' plays ' + name + ' (' + how + (said.length ? '; not: ' + about : '') + ')');

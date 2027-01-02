@@ -10,10 +10,12 @@ let trying = null;
 const all = () => { const s = store.load().settings; return Array.isArray(s.myFx) ? s.myFx : (s.myFx = []); };
 const is = (id) => /^my:/.test(String(id));
 // Effects of the hub in other colours or at another speed (core/choices.js): played by their id like the ones people build, but not among those.
-const MOST = 80, picks = () => { const s = store.load().settings; return Array.isArray(s.fxPicks) ? s.fxPicks : (s.fxPicks = []); };
+const MOST = 80, looped = (x) => !x || x.of === x.id || !/^my:p[0-9a-f]{10}$/.test(x.id); // (kept wrongly until 2 January 2027, under the name of the effect it was made from: that one itself is still there)
+const picks = () => { const s = store.load().settings; if (!Array.isArray(s.fxPicks)) s.fxPicks = []; if (s.fxPicks.some(looped)) s.fxPicks = s.fxPicks.filter((x) => !looped(x)); return s.fxPicks; };
 const pick = (id) => (is(id) && picks().find((x) => x.id === id)) || null;
 const get = (id) => (id === TRY ? trying : (is(id) && (all().find((x) => x.id === id) || pick(id))) || null);
 function keep(e) {
+  e = Object.assign({}, e); delete e.id;
   const id = 'my:p' + crypto.createHash('sha1').update(JSON.stringify(e)).digest('hex').slice(0, 10), l = picks(), i = l.findIndex((x) => x.id === id);
   l.unshift(i < 0 ? Object.assign({ id }, e) : l.splice(i, 1)[0]);
   if (l.length > MOST) { // the oldest that nothing uses: no light, schedule, scene or favourite

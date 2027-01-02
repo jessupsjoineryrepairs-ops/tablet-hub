@@ -252,6 +252,9 @@ main tablet does all the work, so it must be on. The exact address is in the hub
   album's shared page: if Google changes that page, it may need an update.)
 - **Weather:** your Holman station sends its readings to Weather Underground, and the hub reads them from there.
   The pictures and the chance of rain are five forecasts put together (European, British, German, American and Canadian, through Open-Meteo); the next three hours come from the rain radar.
+  **Next rain** (a tap on the few words about rain) is everything put together (`core/raincast.js`): your gauge, the stations near it, the rain radar, Rainbow, and seven weather services (those five, and the French and Japanese ones),
+  asked together once every half hour: some 1,500 questions a month, free, without a key. One answer on top (is it coming, when, how hard), the chance for each of the next twelve hours, and what each of them says by itself.
+  Your gauge keeps the score: a service that keeps being wrong counts for less by itself, and the page says how often it was right. It never says that anything is certain. A "might rain" card that next to none of those forecasts has rain for isn't shown.
   Settings ⚙ → More → Connections → Weather station: enter your **station ID** (wunderground.com → My Profile → My Devices,
   e.g. `IWELLI123`) and your **API key** (wunderground.com → My Profile → API Keys; free for station owners, and the
   same key your TV uses works). It updates about once a minute and shows today's forecast too. The same page has **Faster updates straight

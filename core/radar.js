@@ -124,6 +124,10 @@ function townNear(home, x, y) {
 // "Only when rain is coming" (2 January 2027). In made-up weather half the quiet "might" cards came to nothing, and with light rain hanging on the hills nearly all of them. So the radar's word alone is no longer enough for
 // one: a gauge on the way must have caught some, or Rainbow's own look must have it coming too. And out of the blue, with a gauge at home that feels nothing, it takes ALONE on the radar before it says that it's spitting.
 const ALONE = 0.3;
+// "Just make sure that rain warnings on my tiles and the cards are accurate for only when rain is coming" (2 January 2027). A "might" isn't worth a card either when next to no forecast has any rain for it (core/raincast.js).
+// By the real rain at the nearest airport over 22 months: of the dry hours in unsettled weather nearly eight out of ten are below DOUBT, of the hours before rain one in four. With how often a "might" comes true in made-up weather, those below it
+// would be right about one time in five. "It's spitting", out of the blue and by the radar alone with a gauge that feels nothing, stays away below NONE (six out of ten, and one in eight). A real warning is never held back by either.
+const DOUBT = 0.08, NONE = 0.04;
 const SURE = 0.25, KEEPS = 0.18, AGAIN = 0.4, MIGHT = 0.11, HERE = 0.16;
 function sureOf(g, from, m) { let top = 0; const at = (i) => { const p = from(i); return p.far > HALF - 10 ? 0 : amount(g, p.x, p.y, 5 + p.far * 0.05); }; for (let i = m; i <= m + 10; i += 5) top = Math.max(top, (at(i - 5) + at(i) + at(i + 5)) / 3); return top; }
 const FAR = ['Whakatāne', 'Ōpōtiki', 'Rotorua', 'Taupō', 'Hamilton', 'Thames', 'Whitianga', 'Tokoroa', 'Auckland'];
@@ -471,6 +475,7 @@ class RainWatch extends EventEmitter {
     const wait = thin && l.asked > 1 && !l.ground && !l.down && now - mem.thinAt < 18 * 60000;
     if (!l.maybe && !l.coming && !l.aloft && !(l.ground && l.ground.much < 0.5) && (!l.move || l.upwind || l.speed < 6)) l.maybe = unsettled(list[list.length - 1].g, (now - born) / 60000, now - (mem.wet || 0) < 3 * 3600000, this.damp());
     if (bow && bow.dry && !blind && l.maybe && !l.coming) l.maybe = null; // a trace that only one of the two sees isn't worth a card. (A real warning it never takes back.)
+    if (l.maybe && !l.coming && !(by && by.wet) && this.doubt(now)) { l.maybe = null; l.held = true; }
     // How much rain there is within 45 km just now, for the weather on the home page: it doesn't say dry with that round the house.
     if (now - born < OLD) { const h = l.move ? (now - born) / 3600000 : 0, g = list[list.length - 1].g, x = l.move ? -l.move.x * h : 0, y = l.move ? -l.move.y * h : 0; if (Math.hypot(x, y) < HALF - 50) Object.assign(l, { near: round(g, x, y, 45, SPIT).share, nearer: round(g, x, y, 45, RAIN).share }); }
     this.last = Object.assign({ at: now, picture: born, by: shots ? 'rainbow' : 'radar', blind }, l);
@@ -478,7 +483,7 @@ class RainWatch extends EventEmitter {
     // rain is going to come to my address" (29 December 2026). It looks every five minutes, so it's told with about 30 to go. From an old picture
     // it's less sure, and a little sooner: the rain of that day came a quarter of an hour before the picture of noon had it.
     // What it said and when it last rained is kept, for when the hub starts again: at 2:17 that day, just updated, it said "coming" an hour after the rain had begun.
-    const age = (now - born) / 60000; l.felt = wet > 0 || (!wait && (l.wet || l.due) && (l.mm || 0) >= (wet == null || now - (mem.felt || 0) < 3 * 3600000 || (bow && bow.mins === 0) || (by && by.wet) ? HERE : by && by.dry >= 2 ? Infinity : ALONE) && age < 75);
+    const age = (now - born) / 60000; l.felt = wet > 0 || (!wait && (l.wet || l.due) && (l.mm || 0) >= (wet == null || now - (mem.felt || 0) < 3 * 3600000 || (bow && bow.mins === 0) || (by && by.wet) ? HERE : (by && by.dry >= 2) || this.doubt(now, NONE) ? Infinity : ALONE) && age < 75);
     if (!mem.wet) for (const back of [15, 30, 45]) if (age - back >= 0 && look(home, list, age - back).wet) { mem.wet = now - back * 60000; break; }
     if (!l.fine && l.coming && l.coming.mins <= 30 && now - mem.wet < 24 * 60000 && !(mem.over > mem.wet)) { l.gap = true; if (l.coming.level >= 1 && l.coming.level > (mem.level || 0)) l.more = l.coming; }
     if (l.wet || l.due) { if (now - mem.wet > 45 * 60000 || mem.over > mem.wet) mem.began = now; if (now - (mem.began || 0) < 10 * 60000) l.clear = null; } // first that it rains, then that it stops
@@ -508,6 +513,8 @@ class RainWatch extends EventEmitter {
   goes(now) { const s = this.shot; return s && now - s.born < OLD ? s.move : null; }
   hardest(x, y, now) { const s = this.shot; if (!s || now - s.born > OLD) return 0; const h = s.move ? (now - s.born) / 3600000 : 0, px = x - (s.move ? s.move.x * h : 0), py = y - (s.move ? s.move.y * h : 0); return Math.hypot(px, py) > HALF - 20 ? 0 : round(s.g, px, py, 20, RAIN).top; }
   // What to expect, in a few words, for the weather on the home page and for Nova: what the card says when there is one, else Rainbow's look at the next four hours. { at, text }
+  // sky(now): the chance of rain in the next hour or two by the forecasts alone (core/raincast.js), or null. Do they all but rule it out?
+  doubt(now, than) { const p = this.sky ? this.sky(now) : null; return p != null && p < (than || DOUBT); }
   next(now) {
     now = now || Date.now(); const c = this.card(now), up = c && c.was !== 'over' && this.last && now - this.last.at < 20 * 60000 ? c : null, g = this.gauge(), out = (text) => ({ at: now, text });
     if (up) {
@@ -519,7 +526,7 @@ class RainWatch extends EventEmitter {
      if (!b) return out(about || ''); const m = b.mins;
     // Dry for hours only when nobody has any rain: not the radar round here, and not the forecasts for those hours either.
     // ("Might rain soon" takes two answers on end, as for the cards.)
-    if (m == null) return out(about || (b.dry && !l.blind && !l.maybe && !l.coming && !l.due && !(this.outlook && this.outlook(now) >= 0.34) ? 'Dry for 3 h+' : '')); if (m <= 45) return out(twice ? 'Might rain soon' : about || ''); return out(m < 75 ? 'Rain in an hour?' : 'Rain in ' + Math.round(m / 60) + ' hours?');
+    if (m == null) return out(about || (b.dry && !l.blind && !l.maybe && !l.coming && !l.due && !(this.outlook && this.outlook(now) >= 0.34) ? 'Dry for 3 h+' : '')); if (this.doubt(now)) return out(about || ''); if (m <= 45) return out(twice ? 'Might rain soon' : about || ''); return out(m < 75 ? 'Rain in an hour?' : 'Rain in ' + Math.round(m / 60) + ' hours?');
   }
   start() { const go = () => this.check().then(() => { this.error = null; }, (e) => { this.error = e.message; }).then(() => this.warm()); clearInterval(this.timer); setTimeout(go, 40000).unref(); this.timer = setInterval(go, 5 * 60000); this.timer.unref(); }
 }
