@@ -759,6 +759,7 @@
         h += colourHtml(s);
       }
       if (has(d, 'effects') && s.effects && s.effects.length) {
+        if (s.how) h += '<div class="sub" data-how style="margin-top:12px"><b>How it plays:</b> ' + esc(s.how) + '</div>';
         h += effectsHtml(d, s) + (d.kind === 'light' ? fxcHtml() : '');
       }
       if (has(d, 'playpause')) {

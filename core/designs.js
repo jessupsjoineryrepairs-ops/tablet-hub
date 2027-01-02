@@ -533,10 +533,10 @@ const filmOf = (d, all) => (d.other ? filmOf(Object.assign({}, d, { other: null 
 // The ways to put a design on a Nanoleaf, best first: [name, what to send]. Models and firmwares differ in what they take, and one with 50 saved
 // effects answers a bare "400" to every new one, so: saved, then only shown (nothing is stored), and the hub painting it live ('live', core/nanostream.js).
 // Last, Nanoleaf's own movement in the same colours. from: which step of it to begin with, in tenths of a second. k: how many times as fast.
-function writes(id, positions, orientation, from, k) {
+function writes(id, positions, orientation, from, k, loose) {
   const d = byId(id), all = places(positions, orientation), out = [];
   if (!d || !all.length) return [];
-  let f = framesOf(d, all, k); if (f && from) f = f.map((x) => since(x, from));
+  let f = framesOf(d, all, k); if (f) f = f.map((x) => thin(x, loose || 4)); if (f && from) f = f.map((x) => since(x, from));
   const both = (what, w) => {
     const plain = Object.assign({}, w, { version: '1.0' }); delete plain.hasOverlay;
     // (someone's own effect stays on the hub: nothing with a made-up name is left behind in the Nanoleaf app)
@@ -549,6 +549,18 @@ function writes(id, positions, orientation, from, k) {
   }
   both('movement', moving(d, (d.mine ? { move: MINE[d.mine.move], trans: Math.max(5, Math.round(66 - d.mine.speed * 6)) } : { move: (PAINTED[d.key] || { move: 'highlight' }).move }), k));
   return out;
+}
+// The same movement in fewer steps, for panels that run it themselves: a step that lies on the way from the one before to the one after says nothing new. loose: how far off a colour may
+// be (0-255). Half of them go without anybody seeing it, and that is half as much for a slow controller to read and to pass on to its panels ("still glitchy and laggy", 2 January 2027).
+function thin(frames, loose) {
+  const n = frames.length; if (n < 3) return frames;
+  const P = [[0, frames[n - 1][0]]], keep = new Set([0, n]); let t = 0; for (const [c, d] of frames) P.push([t += d, c]);
+  const go = (a, b) => {
+    let worst = loose, at = 0; const [ta, ca] = P[a], [tb, cb] = P[b];
+    for (let i = a + 1; i < b; i++) { const k = (P[i][0] - ta) / (tb - ta); for (let j = 0; j < 3; j++) { const e = Math.abs(P[i][1][j] - ca[j] - (cb[j] - ca[j]) * k); if (e > worst) { worst = e; at = i; } } }
+    if (at) { keep.add(at); go(a, at); go(at, b); }
+  };
+  go(0, n); const l = [...keep].sort((a, b) => a - b); return l.slice(1).map((i, k) => [P[i][1], P[i][0] - P[l[k]][0]]);
 }
 // The same round, begun so many tenths of a second further on.
 function since(frames, from) {
@@ -603,4 +615,4 @@ const canvas = (all) => (all.length ? draw(all, () => [18, 18, 30]) : null);
 const moveKey = (uuid) => Object.keys(MOVES).find((k) => MOVES[k].id === String(uuid || '').toLowerCase()) || null;
 // Painted panel by panel, not made with a recipe?
 const painted = (d) => !d.mine;
-module.exports = { placed, painted, moveKey, moodOf, LIST, SHAPES, TRIANGLES, offered, layout, MOVES, byId, places, canvas, moveName, writes, since, live, quicker, picture, framesOf, colourAt, route };
+module.exports = { placed, painted, moveKey, moodOf, LIST, SHAPES, TRIANGLES, offered, layout, MOVES, byId, thin, places, canvas, moveName, writes, since, live, quicker, picture, framesOf, colourAt, route };

@@ -211,7 +211,7 @@
   function drawLab() {
     if (L.pre) return drawPre();
     var c = current(), x = c.id && find(c.id); if (!x && L.o && /^my:p/.test(c.id || '') && L.asked !== c.id) { L.asked = c.id; load(); } // (one that was just chosen in other colours: the list learns it, so that it has a name and a picture)
-    var sig = JSON.stringify([c.id, tempoOf(), c.on, !x && c.color, L.on, c.online, L.loved, (S.lists.running(L) || {}).name, !!(L.mk && L.mk.see), !!L.want]);
+    var sig = JSON.stringify([c.id, tempoOf(), c.on, !x && c.color, L.on, c.online, L.loved, (S.lists.running(L) || {}).name, !!(L.mk && L.mk.see), !!L.want, ((dev(first()) || {}).state || {}).how]);
     if (sig !== L.sig) { L.sig = sig; now(c, x); }
     if (!together() && (!L.play || !L.o)) return;
     var v = c.on ? 0.35 + 0.65 * (c.bri == null ? 100 : c.bri) / 100 : 0.12, range = L.box.querySelector('.lx-bri input'); if (range && c.on && !L.sliding && c.bri != null && Number(range.value) !== c.bri) { range.value = c.bri; range.style.setProperty('--p', c.bri + '%'); }
@@ -230,7 +230,7 @@
     var heart = x ? '<button class="lx-love' + (love ? ' on' : '') + '" data-lx="love" aria-label="' + (love ? 'Not a favourite any more' : 'Make it a favourite') + '">' + ICON.heart + '</button>' : '';
     if (!L.mk) box.querySelector('.lx-mini').innerHTML = x ? '<b>' + esc(x.name) + '</b>' + heart + (canChoose(x) ? '<button class="lx-love" data-lx="tune" aria-label="Colours and speed">' + ICON.brush + '</button>' : x.like ? '<button class="lx-love" data-lx="edit" aria-label="' + (x.by === 'me' ? 'Change it' : 'Make my own version') + '">' + ICON.pen + '</button>' : '') : '';
     box.querySelector('.lx-now').innerHTML = '<div class="lx-name"><h3>' + esc(x ? x.name : together() ? (c.on ? 'Each plays its own' : 'All off') : c.on ? (c.id ? 'An effect from another app' : 'One plain colour') : 'Off') + '</h3>' + heart + '</div>' +
-      '<p>' + esc(x ? x.about || (x.like && (E.moveOf(x.like) || {}).about) || 'Tap another to change it.' : together() ? 'Tap the lights you want, then a theme.' : 'Tap one of the pictures to play it.') + '</p>' +
+      '<p>' + esc(x ? x.about || (x.like && (E.moveOf(x.like) || {}).about) || 'Tap another to change it.' : together() ? 'Tap the lights you want, then a theme.' : 'Tap one of the pictures to play it.') + '</p>' + (!together() && ((dev(first()) || {}).state || {}).how ? '<p class="lx-how">' + esc(dev(first()).state.how) + '</p>' : '') +
       '<label class="lx-bri"><span>Brightness</span><input type="range" min="1" max="100" value="' + (c.bri || 100) + '" style="--p:' + (c.bri || 100) + '%" data-lx-bri></label>' +
       (many ? '<div class="lx-on"><span>Play on</span>' + L.tab.ids.map(function (k) { return '<button data-lx="on" data-v="' + esc(k) + '" class="' + (L.on.indexOf(k) >= 0 ? 'sel' : '') + '"' + (dev(k).online ? '' : ' disabled') + '>' + esc(dev(k).name) + '</button>'; }).join('') + '</div>' : '') +
       '<div class="lx-acts">' + (x && canChoose(x) ? '<button class="btn" data-lx="tune">' + ICON.brush + 'Colours and speed</button>' : x && x.like ? '<button class="btn" data-lx="edit">' + ICON.pen + 'Change it</button>' : '') + '<button class="btn" data-lx="dice">' + ICON.dice + 'Surprise me</button>' + (together() ? '' : '<button class="btn primary" data-lx="new">' + ICON.plus + 'Make your own</button>') + '</div>';

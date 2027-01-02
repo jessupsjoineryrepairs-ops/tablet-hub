@@ -51,7 +51,8 @@ test('Nanoleaf: a design changes speed from the step it is at, and one of its ow
     s.end(JSON.stringify(o || {})); }); });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const reg = new Registry({ nanoleaf: nano }); reg.fx = new Fx(reg, null); reg.upsert({ id: 'n', adapter: 'nanoleaf', kind: 'light', name: 'Shapes', ip: '127.0.0.1', port: srv.address().port, caps: ['onoff', 'color', 'effects'], config: { token: 't' } });
-  const d = reg.get('n'); d.ip = '127.0.0.1'; d.port = srv.address().port; const tempo = () => reg.publicView(d).state.tempo;
+  const d = reg.get('n'); d._noRun = Infinity; // (painted by the hub)
+  d.ip = '127.0.0.1'; d.port = srv.address().port; const tempo = () => reg.publicView(d).state.tempo;
   try {
     await reg.refresh(d, true); assert.strictEqual(tempo(), 50);
     await reg.action('n', 'tempo', 100); assert.strictEqual(st.writes.pop().animData, '2 1 2 0 0 255 0 3 255 0 0 0 7 2 1 0 255 0 0 5'); await reg.refresh(d, true); assert.strictEqual(d.state.effect, 'Lake', 'still the same effect'); assert.strictEqual(tempo(), 100);
