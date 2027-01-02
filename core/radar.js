@@ -231,15 +231,30 @@ function ground(g, move, born, now, places) {
 // page said dry as well. So the light rain of the hourly radar is laid under them, moved on to the time of theirs, where they have next to none of it. (The live map does the same: beneath in
 // public/rainmap.js.) Never more than light: harder rain they do have, and when it isn't on theirs it has gone.
 // z, old: { t, g }; move: km an hour. -> the squares with that in it, or null when there is nothing to put in
-const WIN = 18, MOSTLY = 0.25;
-function under(z, old, move) {
-  const h = (z.t - old.t) / 3600000, still = !move && Math.abs(h) > 0.4, dx = move ? Math.round(move.x * h / CELL) : 0, dy = move ? Math.round(move.y * h / CELL) : 0, m = new Uint8Array(N * N), w = N + 1, A = new Int32Array(w * w), B = new Int32Array(w * w);
-  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const y = r - dy, x = c - dx, k = r * N + c, i = (r + 1) * w + c + 1; if (y >= 0 && x >= 0 && y < N && x < N) m[k] = old.g[y * N + x]; A[i] = A[i - 1] + A[i - w] - A[i - w - 1] + (m[k] >= SPIT ? 1 : 0); B[i] = B[i - 1] + B[i - w] - B[i - w - 1] + (z.g[k] >= SPIT ? 1 : 0); }
+// ref: theirs of about the same time as the hourly one. What they leave out is looked for there, close by: on that evening a big band in the west had made up for the narrow one over the Kaimais that
+// theirs didn't have, twenty kilometres from home. Without it, with an hour between the two, in a wide circle.
+const WIN = 18, CLOSE = 9, MOSTLY = 0.25;
+const go_ = (move, h) => [move ? Math.round(move.x * h / CELL) : 0, move ? Math.round(move.y * h / CELL) : 0];
+function moved(g, dx, dy) { const m = new Uint8Array(N * N); for (let r = Math.max(0, dy); r < Math.min(N, N + dy); r++) for (let c = Math.max(0, dx); c < Math.min(N, N + dx); c++) m[r * N + c] = g[(r - dy) * N + c - dx]; return m; }
+function sums(f) { const w = N + 1, S = new Float64Array(w * w); for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const i = (r + 1) * w + c + 1; S[i] = S[i - 1] + S[i - w] - S[i - w - 1] + f(r * N + c); } return (r, c, k) => { const t = Math.max(0, r - k), b = Math.min(N, r + k + 1), l = Math.max(0, c - k), e = Math.min(N, c + k + 1); return S[b * w + e] - S[t * w + e] - S[b * w + l] + S[t * w + l]; }; }
+function under(z, old, move, ref) {
+  const near = ref && Math.abs(ref.t - old.t) <= 25 * 60000 ? ref : null, h = (z.t - old.t) / 3600000, still = !move && Math.abs(h) > 0.4, [dx, dy] = go_(move, h), m = moved(old.g, dx, dy), [ex, ey] = near ? go_(move, (old.t - near.t) / 3600000) : [0, 0], by = near ? moved(near.g, ex, ey) : z.g, win = near ? CLOSE : WIN;
+  const P = near ? old.g : m, had = sums((k) => (P[k] >= SPIT ? 1 : 0)), has = sums((k) => (by[k] >= SPIT ? 1 : 0)), full = (2 * win + 1) * (2 * win + 1);
   let g = null, n = 0; for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
-    const k = r * N + c; if (m[k] < SPIT || z.g[k]) continue; const t = Math.max(0, r - WIN), b = Math.min(N, r + WIN + 1), l = Math.max(0, c - WIN), e = Math.min(N, c + WIN + 1), sum = (S) => S[b * w + e] - S[t * w + e] - S[b * w + l] + S[t * w + l], had = sum(A);
-    if (had < (b - t) * (e - l) * (still ? 0.7 : 0.04) || sum(B) >= had * MOSTLY) continue; if (!g) g = Uint8Array.from(z.g); g[k] = Math.min(RAIN, m[k]); n++;
+    const k = r * N + c; if (m[k] < SPIT || z.g[k]) continue; const y = near ? r - dy : r, x = near ? c - dx : c, a = had(y, x, win); // (near: counted where it was then)
+    if (a < full * (still ? 0.7 : 0.04) || has(y, x, win) >= a * MOSTLY) continue; if (!g) g = Uint8Array.from(z.g); g[k] = Math.min(RAIN, m[k]); n++;
   }
   return n >= 60 ? g : null;
+}
+// How hard it rains. The same evening: heavy rain off Raglan on MetService's radar, and all of Rainbow's in one light blue. Where it rains is Rainbow's word, the newer one; where the hourly radar had that same
+// rain harder at the same time, by the mm of it within some ten kilometres, it's made as hard, moved along with it. Never less hard. -> the squares, or null when there is nothing to change. (The live map: lift.)
+const MMH = Array.from({ length: 128 }, (_, d) => (d < 5 ? 0 : Math.pow(Math.pow(10, d / 10) / 200, 0.625)));
+function strong(z, old, move, ref) {
+  if (!ref || Math.abs(ref.t - old.t) > 25 * 60000) return null; const by = moved(ref.g, ...go_(move, (old.t - ref.t) / 3600000)), h = (z.t - old.t) / 3600000, [dx, dy] = go_(move, h), fade = Math.max(0, 1 - Math.max(0, Math.abs(h) - 1.25) / 1.5); if (!fade || (!move && Math.abs(h) > 0.4)) return null;
+  const both = (k) => old.g[k] >= SPIT && by[k] >= SPIT, n = sums((k) => (both(k) ? 1 : 0)), a = sums((k) => (both(k) ? MMH[old.g[k]] : 0)), b = sums((k) => (both(k) ? MMH[by[k]] : 0)); let g = null;
+  for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) { const k = r * N + c; if (z.g[k] < SPIT) continue; const y = r - dy, x = c - dx; if (y < 0 || x < 0 || y >= N || x >= N || n(y, x, 4) < 12) continue;
+    const up = 16 * Math.log10(a(y, x, 4) / b(y, x, 4)) * fade; if (up < 4) continue; if (!g) g = Uint8Array.from(z.g); g[k] = Math.min(60, Math.round((z.g[k] + Math.min(25, up) * Math.min(1, z.g[k] / 18)) / 5) * 5); } // (in steps of five, as they come)
+  return g;
 }
 const howHard = (rate) => (rate >= 50 ? 4 : rate >= 10 ? 3 : rate >= 2.5 ? 2 : 1); // mm an hour
 const NAMES = { 2: 'Moderate rain', 3: 'Heavy rain', 4: 'Intense rain' };
@@ -417,8 +432,8 @@ class RainWatch extends EventEmitter {
       const z = shots && shots[shots.length - 1]; if (!z || shots.length < 2 || now - z.t > 32 * 60000 || (was0 && was0.picture >= z.t)) shots = null;
       else if (was0 && was0.about >= 2 && now - was0.picture < 80 * 60000 && !z.g.some((x) => x >= 15)) { shots = null; blind = true; } // nothing at all where the other has a lot of rain: something is wrong with it
       else if (was0 && now - was0.picture < OLD) {
-        const f = this.known().slice(-1)[0], old = f && await this.grid(f, home), key = f && shots.map((s) => s.t).join() + f.path + JSON.stringify(was0.move || 0); if (f && (!this.mix || this.mix.key !== key)) this.mix = { key, l: shots.map((s) => ({ t: s.t, g: under(s, old, was0.move) || s.g })) };
-        if (f) { blind = this.mix.l.some((s, i) => s.g !== shots[i].g); if (blind) shots = this.mix.l; }
+        const f = this.known().slice(-1)[0], old = f && await this.grid(f, home), key = f && shots.map((s) => s.t).join() + f.path + JSON.stringify(was0.move || 0); if (f && (!this.mix || this.mix.key !== key)) { const ref = (this.rainbow.shots || shots).reduce((a, b) => (Math.abs(b.t - old.t) < Math.abs(a.t - old.t) ? b : a)); let low = false; const l = shots.map((s) => { const g = strong(s, old, was0.move, ref) || s.g, u = under({ t: s.t, g }, old, was0.move, ref); if (u) low = true; return { t: s.t, g: u || g }; }); this.mix = { key, low, l }; }
+        if (f) { blind = this.mix.low; shots = this.mix.l; }
       }
     }
     this.byBow = !!shots; let list = [], top, born;
@@ -544,4 +559,4 @@ class RainWatch extends EventEmitter {
   start() { const go = () => this.check().then(() => { this.error = null; }, (e) => { this.error = e.message; }).then(() => { this.stale(); return this.warm(); }); clearInterval(this.timer); setTimeout(go, 40000).unref(); this.timer = setInterval(go, 5 * 60000); this.timer.unref(); }
 }
 
-module.exports = { RainWatch, png, dbz, motion, look, under, words, onTheWay, settle, ground, caught, tiles, grid, townNear, N, CELL, HALF, TILE, ZOOM };
+module.exports = { RainWatch, png, dbz, motion, look, under, strong, words, onTheWay, settle, ground, caught, tiles, grid, townNear, N, CELL, HALF, TILE, ZOOM };
