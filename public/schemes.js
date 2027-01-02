@@ -42,9 +42,11 @@
   }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   // attrs: what is on the button; s: [name, colours, …]. paint() draws the pictures of those in the box, a few at a time.
-  function tile(attrs, s, cls) { return '<button ' + attrs + ' class="sch' + (cls ? ' ' + cls : '') + '"><span><canvas data-cs="' + esc(s[1].join()) + '"></canvas></span><b>' + esc(s[0]) + '</b></button>'; }
+  function tile(attrs, s, cls, img) { return '<button ' + attrs + ' class="sch' + (cls ? ' ' + cls : '') + '"><span>' + (img ? '<img alt="" data-cs="' + esc(s[1].join()) + '">' : '<canvas data-cs="' + esc(s[1].join()) + '"></canvas>') + '</span><b>' + esc(s[0]) + '</b></button>'; }
+  // img: a small picture that is made once and kept, for a row that is put on the page again and again (app.js, fxcPut).
+  var PICS = {}; function picture(k) { if (!PICS[k]) { var c = document.createElement('canvas'); draw(c, k.split(',')); PICS[k] = c.toDataURL('image/jpeg', 0.85); } return PICS[k]; }
   function paint(box) {
-    var l = [].slice.call(box.querySelectorAll('canvas[data-cs]')), next = function () { var t = performance.now(), c; while (l.length && performance.now() - t < 7) { c = l.shift(); if (!c.isConnected || !c.hasAttribute('data-cs')) continue; draw(c, c.getAttribute('data-cs').split(',')); c.removeAttribute('data-cs'); } if (l.length) requestAnimationFrame(next); }; next();
+    var l = [].slice.call(box.querySelectorAll('[data-cs]')), next = function () { var t = performance.now(), c; while (l.length && performance.now() - t < 7) { c = l.shift(); if (!c.isConnected || !c.hasAttribute('data-cs')) continue; if (c.tagName === 'IMG') c.src = picture(c.getAttribute('data-cs')); else draw(c, c.getAttribute('data-cs').split(',')); c.removeAttribute('data-cs'); } if (l.length) requestAnimationFrame(next); }; next();
   }
   function find(colors) { var k = colors.join(); return LIST.filter(function (s) { return s[1].join() === k; })[0] || null; }
   window.HubSchemes = { LIST: LIST, GROUPS: GROUPS, tile: tile, paint: paint, find: find };

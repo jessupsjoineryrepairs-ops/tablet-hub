@@ -12,8 +12,9 @@
     if (!isOn(d)) return null;
     if (d.adapter === 'twinkly' && !s.color && !/^(fx|my):/.test(s.effect || '')) return { twinkle: pal.length ? pal : [[255, 214, 150], [255, 236, 200]] }; // (one of its built-in effects, whose colours it doesn't tell: warm white)
     if (!s.effect) return { still: s.color ? [E.rgb(s.color)] : pal.length ? pal : [E.rgb(s.white || '#ffd2a0')] };
-    var e = (s.effects || []).filter(function (x) { return x.id === s.effect; })[0] || {}, key = JSON.stringify([s.effect, s.tempo, s.along, s.palette, e.colors, e.move]), f = films[d.id];
-    if (!f || f.key !== key || f.old || (!f.film && Date.now() - f.at > 10000)) {
+    var src = /^with:/.test(s.effect) && U.state.devices[s.effect.slice(5)], with_ = src && src.state && [src.state.effect, src.state.tempo, src.state.since]; // (it goes along with that one)
+    var e = (s.effects || []).filter(function (x) { return x.id === s.effect; })[0] || {}, key = JSON.stringify([s.effect, with_, s.tempo, s.along, s.palette, e.colors, e.move]), f = films[d.id];
+    if (!f || f.key !== key || f.old || (!f.film && Date.now() - f.at > 2500)) {
       f = films[d.id] = { key: key, at: Date.now(), film: f ? f.film : null }; // (the one before goes on until the new one is here)
       U.api('GET', '/api/devices/' + encodeURIComponent(d.id) + '/film').then(function (r) { f.film = r.film && ready(r.film); f.at = Date.now(); rows.forEach(function (x) { if (x.id === d.id) x.look = 0; }); }, function () { f.film = null; f.at = Date.now(); });
     }
@@ -21,17 +22,18 @@
   }
   // Once for every film: how much each panel counts at every spot of the tile, and the outlines for the small picture.
   function ready(f) {
+    if (f.follow) { f.a = f.b = f.c; f.t0 = 0; return f; }
     if (!f.panels) return f;
-    var at = f.panels.at, x, y, wide = at.length < 16 ? 9 : 14; f.near = []; // (a few panels in a row reach into each other, so light that goes from one to the next slides over the tile)
+    var at = f.panels.at, x, y, wide = !f.panels.svg ? 50 : at.length < 16 ? 9 : 14; f.near = []; // (a few panels in a row reach into each other, so light that goes from one to the next slides over the tile)
     for (y = 0; y < HIGH; y++) for (x = 0; x < WIDE; x++) {
       var px = x / (WIDE - 1) * 2 - 1, py = 1 - y / (HIGH - 1) * 2, w = at.map(function (p) { var dx = p[0] - px, dy = (p[1] - py) * 0.6; return Math.exp(-(dx * dx + dy * dy) * wide); }), sum = w.reduce(function (a, b) { return a + b; }, 0) || 1;
       f.near.push(w.map(function (v, i) { return [i, v / sum]; }).filter(function (v) { return v[1] > 0.02; }));
     }
+    f.at = G.filmed(f.films); if (!f.panels.svg) return f; // (a strip that goes along with a Nanoleaf: no picture of panels)
     f.box = (/viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(f.panels.svg) || [0, 100, 100]).slice(1).map(Number);
     f.shapes = (f.panels.svg.match(/points="[^"]+"/g) || []).map(function (p) { return p.slice(8, -1).split(' ').map(function (q) { return q.split(',').map(Number); }); });
     var k = Math.min(150 / f.box[0], 116 / f.box[1]), x0 = (150 - f.box[0] * k) / 2, y0 = (116 - f.box[1] * k) / 2;
     f.paths = f.shapes.map(function (s) { var p = new Path2D(); s.forEach(function (q, m) { p[m ? 'lineTo' : 'moveTo'](x0 + q[0] * k, y0 + q[1] * k); }); p.closePath(); return p; });
-    f.at = G.filmed(f.films);
     return f;
   }
   function oneAt(list, t) { // from one colour into the next all the time, gently at both ends
@@ -57,6 +59,7 @@
       for (i = 0; i < n; i++) { var w = f.near[i], r = 0, g = 0, b = 0; for (k = 0; k < w.length; k++) { c = cs[w[k][0]]; m = w[k][1]; r += c[0] * m; g += c[1] * m; b += c[2] * m; } o[i * 3] = r; o[i * 3 + 1] = g; o[i * 3 + 2] = b; }
       return;
     }
+    if (f.follow) { v = Math.min(1, (performance.now() - f.t0) / f.ms); c = E.mix(f.a, f.b, v); for (i = 0; i < n; i++) set(o, i, c); return; }
     if (f.twinkle) { for (i = 0; i < n; i++) { var p = t / 2.4 + dice(i, seed), q = Math.floor(p); set(o, i, E.mix([8, 14, 26], f.twinkle[Math.floor(dice(i, q) * f.twinkle.length)], Math.sin(Math.PI * (p - q)))); } return; }
     if (f.run && !f.run.still && !f.run.shots && !f.run.hop) return slide(f.run, t, o);
     if (f.run) line = f.run.still ? f.line || (f.line = E.strand(f.run, WIDE, 0)) : (f.go = f.go || G.running(f.run, LIGHTS))(t); else if (f.one) c = oneAt(f.one, t);
@@ -71,7 +74,7 @@
   function draw(r, now) {
     if (now >= r.look) { r.look = now + 400; r.d = U.state.devices[r.id]; r.f = r.d && filmOf(r.d); }
     var f = r.f, row = r.row, i, n = WIDE * HIGH, px = r.px.data, o = r.o; if (!f) { if (r.was) { row.classList.remove('live', 'shapes'); r.was = null; r.p = null; } return; }
-    var since = (f.films && (r.d.state || {}).since) || 0, v = 0.4 + 0.6 * (r.dim ? r.dim.value : 100) / 100; // (as the panels are on the wall at this very moment, when the hub knows)
+    var since = f.films && (r.d.state || {}).since || f.since || 0, v = 0.4 + 0.6 * (r.dim ? r.dim.value : 100) / 100; // (as the panels are on the wall at this very moment, when the hub knows)
     if (r.was && (r.was !== f || r.since !== since)) { r.from.set(r.s); r.melt = now; r.pics = f.shapes && r.cols && r.cols.length === f.shapes.length ? r.cols.map(function (c) { return c.slice(); }) : null; }
     var soft = r.was && now > r.at ? 1 - Math.exp((r.at - now) / SOFT) : 1, s = r.s; r.at = now; r.v = r.was ? r.v + (v - r.v) * soft : v;
     spots(f, since ? Math.max(0, (now + (U.state.skew || 0) - since) / 1000) : now / 1000 % 86400, r.i, o);
@@ -111,5 +114,7 @@
     if (!same || !turn) rows.forEach(function (r) { draw(r, now); });
     if (rows.length && !turn) { last = performance.now(); calm = last + 260; turn = requestAnimationFrame(beat); }
   }
-  window.HubLive = { mount: mount, fresh: function () { Object.keys(films).forEach(function (k) { films[k].old = true; }); } };
+  // The next colour of a light that the hub gives them one at a time: glide there.
+  function tint(t) { var f = (films[t.id] || {}).film, at = performance.now(); if (!f || !f.follow) return; f.a = E.mix(f.a, f.b, Math.min(1, (at - f.t0) / f.ms)); f.b = t.c; f.t0 = at; f.ms = t.ms; }
+  window.HubLive = { mount: mount, tint: tint, fresh: function () { Object.keys(films).forEach(function (k) { films[k].old = true; }); } };
 })();

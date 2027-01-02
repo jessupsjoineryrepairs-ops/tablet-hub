@@ -200,6 +200,11 @@ function sceneFor(look, bright, sc) {
   const pace = Math.max(1, Math.round(look.pace / 100 * sc.quick));
   return { scene_num: sc.num, scene_units: list.map((x) => Object.assign({ unit_change_mode: 'gradient', unit_switch_duration: pace, unit_gradient_duration: pace, h: x[0], s: x[1], v: x[2] }, sc.white ? { bright: 0 } : {}, sc.temp ? { temperature: 0 } : {})) };
 }
+// The same for its tile on the screen: [[colour, seconds], …]. Nothing says how long a speed takes; about a tenth of a second for each step below 105 is what these lights are known to do.
+function fades(value) {
+  const look = lookOf(value); if (!look) return null;
+  return sceneFor(look, 100, { num: 8, s: 1000, v: 1000, quick: 100 }).scene_units.map((u) => { const c = hsvToRgb(u.h, u.s / 1000, u.v / 1000); return [[c.r, c.g, c.b], (105 - u.unit_gradient_duration) / 10]; });
+}
 const scenes = () => { const d = tuyaData(); return d.scenes || (d.scenes = {}); }; // light id -> { value, bright }: the effect it was given last
 const refusals = () => { const d = tuyaData(); return d.noScenes || (d.noScenes = {}); };
 const inScene = (id, m) => (scenes()[id] && (!has(m, 'work_mode') || m.work_mode === 'scene') ? scenes()[id] : null);
@@ -371,5 +376,6 @@ module.exports = {
     return { skipRefresh: true }; // no need to ask again: saves calls
   },
 
+  fades,
   _test: { isBar, sign, commandsFor, stateFrom, isLight, toDevice, remember, withSent, specs, loadSpec, times, sceneFor, sceneSpec, lookOf },
 };
