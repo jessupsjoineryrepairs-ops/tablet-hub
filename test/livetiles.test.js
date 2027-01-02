@@ -1,32 +1,52 @@
 'use strict';
-// The lights panel (public/live.js): the colours on a light's tile glide. "The colors don't glide along smoothly" (2 January 2027).
-const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), path = require('path'), vm = require('vm');
-const E = require('../public/effects.js'), A = require('../adapters/tapo-along'), read = (f) => fs.readFileSync(path.join(__dirname, '../public', f), 'utf8');
-
-function panel(film, hz) { // one light on a panel that is open, on a screen with so many pictures a second
-  let at = 1000, next = null; const seen = [], start = Date.now(), cls = new Set();
-  const canvas = { getContext: () => ({ createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: (p) => seen.push({ at, px: Array.from(p.data) }) }) };
-  const row = { isConnected: true, classList: { add: (c) => cls.add(c), remove: (...c) => c.forEach((x) => cls.delete(x)) }, getAttribute: () => 'a', querySelector: (q) => (q === '.lq-play' ? canvas : null) };
-  const root = { querySelectorAll: () => [row], closest: () => ({ classList: { contains: () => false } }) };
-  const d = { id: 'a', online: true, state: { on: true, effect: 'x', effects: [] } };
+// The lights panel (public/live.js): every tile is drawn once and then moved by the graphics chip, so it glides whatever the page is doing. "The colors don't glide along smoothly", "Still stuttering" (2 January 2027).
+const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), os = require('os'), path = require('path'), vm = require('vm'); process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-tiles-'));
+const E = require('../public/effects.js'), A = require('../adapters/tapo-along'), F = require('../core/film'), D = require('../core/designs'), read = (f) => fs.readFileSync(path.join(__dirname, '../public', f), 'utf8');
+const ROW = [[75, 217], [150, 173], [225, 217], [300, 173], [300, 87], [375, 43], [450, 87], [525, 43], [600, 87]].map(([x, y], i) => ({ panelId: i + 1, x, y }));
+function panel(film, o) { // one light on an open panel
+  const el = (name) => { const e = { nodeName: name, style: {}, width: 0, height: 0, anims: [], getContext: () => ({ createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: (p) => { e.px = p.data; drawn++; } }), getAnimations: () => e.anims, remove() { box.childNodes = box.childNodes.filter((x) => x !== e); }, animate(k, t) { const a = { k, t, currentTime: 0, cancel() {} }; e.anims.push(a); return a; } }; return e; };
+  let drawn = 0, queue = []; const box = { childNodes: [], appendChild(e) { this.childNodes = this.childNodes.concat(e); } }, cls = new Set(), timers = [];
+  const row = { isConnected: true, classList: { add: (c) => cls.add(c), remove: (...c) => c.forEach((x) => cls.delete(x)), toggle: (c, v) => (v ? cls.add(c) : cls.delete(c)) }, getAttribute: () => 'a', querySelector: (q) => (q === '.lq-play' ? box : null) };
+  const root = { querySelectorAll: () => [row], closest: () => ({ contains: () => true, classList: { contains: () => false } }) }, d = { id: 'a', online: true, state: Object.assign({ on: true, effect: 'x', effects: [] }, o) };
   const win = { HubEffects: E, HubUI: { state: { devices: { a: d } }, api: () => Promise.resolve({ film: film() }) } };
-  const ctx = { window: win, document: { body: { classList: { contains: () => false } } }, performance: { now: () => at }, Date: { now: () => start + at }, requestAnimationFrame: (f) => { next = f; return 1; }, Path2D: class { moveTo() {} lineTo() {} closePath() {} }, Promise, Math, JSON, Object, Float32Array, console };
+  const ctx = { window: win, document: { createElement: el, body: { classList: { contains: () => false } } }, performance, Date, requestAnimationFrame: (f) => queue.push(f), setInterval: (f) => { timers.push(f); return timers.length; }, clearInterval() {}, setTimeout: (f) => { timers.late = f; }, Path2D: class { moveTo() {} lineTo() {} closePath() {} }, Promise, Math, JSON, Object, Uint8ClampedArray, console };
   vm.runInNewContext(read('glow.js'), ctx); vm.runInNewContext(read('live.js'), ctx);
-  return { live: win.HubLive, root, seen, cls, run: async (ms) => { for (const end = at + ms; at < end;) { await null; at += 1000 / hz; const f = next; next = null; if (f) f(at); } } };
+  const settle = async () => { for (let i = 0; i < 8; i++) { await null; await new Promise((r) => setImmediate(r)); const q = queue; queue = []; q.forEach((f) => f(0)); } };
+  return { live: win.HubLive, root, box, cls, d, settle, tick: () => timers.forEach((f) => f()), drawn: () => drawn, G: win.HubGlow };
 }
-const steps = (seen) => seen.slice(1).map((x, i) => x.px.reduce((n, v, k) => n + Math.abs(v - seen[i].px[k]), 0) / x.px.length);
+// What a tile shows at a moment (0-1 across, in its middle), from where its picture is then: as the graphics chip does it.
+function seen(x, ms) {
+  const k = (((ms + (x.lag || 0)) % x.ms) + x.ms) % x.ms / x.ms, n = (s, i) => Number(/translate3d\(([^,]+),([^,]+),/.exec(s)[i].replace('%', '')) / 100, W = x.c.width, H = x.c.height, wide = Number(/width:([\d.]+)%/.exec(x.css)[1]) / 100, high = Number(/height:([\d.]+)%/.exec(x.css)[1]) / 100;
+  const dx = n(x.from, 1) + (n(x.to, 1) - n(x.from, 1)) * k, dy = n(x.from, 2) + (n(x.to, 2) - n(x.from, 2)) * k, at = (a, b) => { a = Math.max(0, Math.min(W - 1, a)); b = Math.max(0, Math.min(H - 1, b)); return [0, 1, 2].map((c) => x.c.px[(b * W + a) * 4 + c]); };
+  return (u) => { const a = (u / wide - dx) * W - 0.5, b = (0.5 / high - dy) * H - 0.5, i = Math.floor(a), j = Math.floor(b); return E.mix(E.mix(at(i, j), at(i + 1, j), a - i), E.mix(at(i, j + 1), at(i + 1, j + 1), a - i), b - j); };
+}
+const copy = (x) => JSON.parse(JSON.stringify(x)), far = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
 
-test('colours that run along a strip slide over its tile, as evenly on every screen, and a redraw of the panel doesn\'t make them jump', async () => {
-  for (const hz of [60, 90, 120]) for (const id of ['tapo:lagoon', 'tapo:ripples']) {
-    const p = panel(() => JSON.parse(JSON.stringify({ run: A.runOf(id) })), hz); p.live.mount(p.root); await p.run(1500); p.seen.length = 0; await p.run(3000);
-    const gaps = p.seen.slice(1).map((x, i) => x.at - p.seen[i].at); assert.ok(Math.max(...gaps) - Math.min(...gaps) < 1 && gaps[0] > 24 && gaps[0] < 42, hz + ': every time after as many pictures of the screen: ' + gaps.slice(0, 5));
-    const all = steps(p.seen).sort((a, b) => a - b); assert.ok(all[0] > 0 && all[all.length - 1] < 2 * all[all.length >> 1], hz + ' ' + id + ': ' + all.map((v) => v.toFixed(2)));
-    p.seen.length = 0; for (let i = 0; i < 5; i++) { p.live.fresh(); p.live.mount(p.root); await p.run(400); } // something about the light changed, and its film was asked for again
-    assert.ok(Math.max(...steps(p.seen)) < 2.5 * all[all.length >> 1], hz + ' ' + id + ': no jump'); assert.ok(p.cls.has('live'));
+test('what slides along a strip is at the right place at every moment, both ways, and comes round without a jump', () => {
+  const p = panel(() => null);
+  for (const id of ['tapo:lagoon', 'tapo:ripples']) for (const back of [false, true]) {
+    const run = Object.assign({}, A.runOf(id), { back }), x = p.live._reel(copy({ run }));
+    for (const ms of [0, 333, 2500, 9999, x.ms - 1, x.ms + 1]) { const s = seen(x, ms), N = run.list.length; for (const l of [0, 7, 16, 31]) { const v = ((ms / run.step - (back ? 31 - l : l) / run.wide) % N + N) % N, n = Math.floor(v), want = E.mix(run.list[n], run.list[(n + 1) % N], v - n); assert.ok(far(s((l + 0.5) / 32), want) < 14, [id, back, ms, l, s((l + 0.5) / 32), want].join(' ')); } }
   }
 });
-
-test('a light of one colour goes from one into the next without standing still and jumping', async () => {
-  const p = panel(() => ({ one: [[[255, 0, 0], 3], [[0, 0, 255], 3]] }), 60); p.live.mount(p.root); await p.run(1000); p.seen.length = 0; await p.run(6000);
-  assert.ok(Math.max(...steps(p.seen)) < 4, 'it took a whole colour in half a second: ' + Math.max(...steps(p.seen)));
+test('panels and single colours: the tile is at the same step as the light, all the way round', () => {
+  const p = panel(() => null), dev = { adapter: 'nanoleaf', config: {}, info: {}, _panels: { list: ROW, turn: 0 } };
+  for (const id of ['Hub Northern Ribbon', 'Hub Pacific']) {
+    const f = p.live._ready(copy(F.of(dev, { effect: id }))), x = p.live._reel(f); assert.strictEqual(x.c.width, 64);
+    for (const s of [0.5, 3.3, 7.77, 15.1]) { const cs = f.at(s).map((c) => c.slice()), l = seen(x, s * 1000); for (const u of [0, 20, 40, 63]) { const want = f.near[u].reduce((a, [i, m]) => a.map((v, k) => v + cs[i][k] * m), [0, 0, 0]); assert.ok(far(l((u + 0.5) / 64), want) < 16, [id, s, u, l((u + 0.5) / 64).map(Math.round), want.map(Math.round)].join(' ')); } }
+  }
+  const one = p.live._reel(copy({ one: [[[255, 0, 0], 3], [[0, 0, 255], 3]] })); assert.ok(far(seen(one, 1500)(0.5), [127.5, 0, 127.5]) < 6); assert.ok(far(seen(one, 5990)(0.5), [255, 0, 0]) < 6);
+});
+test('drawn once: while it plays and when the panel is drawn again nothing is drawn anew; another effect melts in over it', async () => {
+  let film = { run: A.runOf('tapo:lagoon') }; const p = panel(() => copy(film)); p.live.mount(p.root); await p.settle(); assert.ok(p.cls.has('live')); const n = p.drawn(), top = p.box.childNodes[p.box.childNodes.length - 1];
+  assert.strictEqual(top.anims[0].t.iterations, Infinity); assert.strictEqual(top.anims[0].t.easing, 'linear'); for (let i = 0; i < 5; i++) { p.tick(); p.live.mount(p.root); await p.settle(); } assert.strictEqual(p.drawn(), n);
+  film = { run: A.runOf('tapo:ripples') }; p.d.state.effect = 'y'; p.tick(); await p.settle(); p.tick(); await p.settle(); const now = p.box.childNodes[p.box.childNodes.length - 1]; assert.notStrictEqual(now, top); assert.deepStrictEqual(copy(now.anims[1].k.map((x) => x.opacity > 0)), [false, true], 'comes up over the one before');
+});
+test('a light that gets its colours one by one glides from each to the next', async () => {
+  const p = panel(() => ({ follow: true, c: [255, 0, 0], ms: 500 })); p.live.mount(p.root); await p.settle(); p.live.tint({ id: 'a', c: [0, 0, 255], ms: 800 });
+  const l = p.box.childNodes, a = l[l.length - 1]; assert.match(a.style.cssText, /rgb\(0,0,255\)/); assert.strictEqual(a.anims[0].t.duration, 800);
+});
+test('what a screen measured is kept for Settings: numbers and the hub\'s own file names, nothing else', () => {
+  const S = require('../core/smooth'); S.note({ screen: 'tablet', secs: 15.2, hz: 120.1, tiles: 7, frames: 1800, late: 12, worst: 140, build: 'abc', busy: [{ what: 'the home screen (app.js, render)', ms: 130 }, { what: '<b>http://192.168.1.4/?key=1', ms: 1 }], other: 'x' }); S.note({ screen: 'elsewhere' });
+  const v = S.view(); assert.deepStrictEqual(Object.keys(v), ['tablet']); assert.ok(!/[<:/?=]/.test(v.tablet.busy.map((b) => b.what).join()) && !('other' in v.tablet)); assert.deepStrictEqual([v.tablet.hz, v.tablet.late, v.tablet.busy[0].what], [120, 12, 'the home screen (app.js, render)']);
 });
