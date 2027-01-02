@@ -1479,8 +1479,8 @@ const server = http.createServer(async (req, res) => {
         setTimeout(runScan, 1000); // brings back anything switched on again
       }
       if (typeof body.autoUpdate === 'boolean') db.settings.autoUpdate = body.autoUpdate;
-      if (typeof body.rainWatch === 'boolean') db.settings.rainWatch = body.rainWatch;
-      if (typeof body.lightningWatch === 'boolean') db.settings.lightningWatch = body.lightningWatch;
+      if (typeof body.rainWatch === 'boolean') { db.settings.rainWatch = body.rainWatch; rainWatch.stale(); }
+      if (typeof body.lightningWatch === 'boolean') { db.settings.lightningWatch = body.lightningWatch; lightning.stale(); }
       if (typeof body.nightRestart === 'boolean') db.settings.nightRestart = body.nightRestart;
       if (body.arloDirect === null || typeof body.arloDirect === 'boolean') db.settings.arloDirect = body.arloDirect;
       if (body.arloOpen === 'web' || body.arloOpen === 'app') db.settings.arloOpen = body.arloOpen;

@@ -72,7 +72,7 @@ class Rainbow {
   map(home, now, idle) {
     now = now || Date.now(); const m = this.mem(); if (!API || !m.key || !home || home.lat == null || this.bad || now < (this.mapWait || 0)) return null; this.kept_(now);
     if (this.made && now - this.madeAt < 50000) return Promise.resolve(this.made);
-    if (!this.making) this.making = this.pull(m, home, now, idle).then((l) => { this.madeAt = now; return (this.made = l); }, () => null).finally(() => { this.making = null; }); return this.making;
+    if (!this.making) this.making = this.pull(m, home, now, idle).then((l) => { this.madeAt = now; if (l) this.keepSoon(); return (this.made = l); }, () => null).finally(() => { this.making = null; }); return this.making;
   }
   async pull(m, home, now, idle) {
     const top = await this.newest(m, now); if (!top) return null; if (!await this.covered(m, home, top, now)) return null;

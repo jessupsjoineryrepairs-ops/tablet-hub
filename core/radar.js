@@ -128,6 +128,7 @@ const ALONE = 0.3;
 // By the real rain at the nearest airport over 22 months: of the dry hours in unsettled weather nearly eight out of ten are below DOUBT, of the hours before rain one in four. With how often a "might" comes true in made-up weather, those below it
 // would be right about one time in five. "It's spitting", out of the blue and by the radar alone with a gauge that feels nothing, stays away below NONE (six out of ten, and one in eight). A real warning is never held back by either.
 const DOUBT = 0.08, NONE = 0.04;
+const BLIND = 30 * 60000; // how long a card stands without a look at the radar
 const SURE = 0.25, KEEPS = 0.18, AGAIN = 0.4, MIGHT = 0.11, HERE = 0.16;
 function sureOf(g, from, m) { let top = 0; const at = (i) => { const p = from(i); return p.far > HALF - 10 ? 0 : amount(g, p.x, p.y, 5 + p.far * 0.05); }; for (let i = m; i <= m + 10; i += 5) top = Math.max(top, (at(i - 5) + at(i) + at(i + 5)) / 3); return top; }
 const FAR = ['Whakatāne', 'Ōpōtiki', 'Rotorua', 'Taupō', 'Hamilton', 'Thames', 'Whitianga', 'Tokoroa', 'Auckland'];
@@ -259,7 +260,7 @@ function clearing(x, now, c) {
 
 class RainWatch extends EventEmitter {
   // place(): { lat, lon } or null; gauge(): how hard it rains by the gauge of the weather station at home, in mm an hour, or null when it can't say; gauges: those of the towns round here (core/gauges.js); stopped(): the gauge at home says it's over (weather.rainStopped)
-  constructor(place, gauge, gauges, stopped, damp, caughtHere) { super(); this.caughtHere = caughtHere || (() => null); // caughtHere(): what the gauge at home had in all, [{ t, total }] in mm
+  constructor(place, gauge, gauges, stopped, damp, caughtHere) { super(); this.born = Date.now(); this.caughtHere = caughtHere || (() => null); // caughtHere(): what the gauge at home had in all, [{ t, total }] in mm
     this.damp = damp || (() => null); // damp(): how damp the air is at home, in %
     this.stopped = stopped || (() => null); this.place = place; this.gauge = gauge || (() => null); this.gauges = gauges || null; this.real = []; this.grids = new Map(); this.tiles = new Map(); this.lost = 0; this.last = null; this.most = 75; }
   on_() { return store.load().settings.rainWatch !== false; }
@@ -269,6 +270,15 @@ class RainWatch extends EventEmitter {
   card(now) { const c = this.db().rainCard; return c && (now || Date.now()) - c.id < 24 * 3600000 ? c : null; }
   keep(c) { if (c && c.title && this.byBow) c.bow = true; // (their name goes with what is theirs)
     this.db().rainCard = c; store.save(); }
+  // No radar for a good while (it's down, or there's no internet), or nobody wants to be told any more: what the card says can't be checked, and an old warning is worse than none (2 January 2027).
+  stale(now) {
+    now = now || Date.now(); const c = this.card(now), off = !this.on_(), seen = this.last ? this.last.at : this.born; if (!c || c.was === 'over' || (!off && now - seen < BLIND)) return false;
+    const g = off ? null : this.gauge(), on = g === true || g > 0; let n = { title: off ? 'Rain warnings are off' : 'Can\'t see the rain now', text: off ? 'The bell on the rain map turns them on' : 'The radar isn\'t answering', was: 'over', soon: 0 };
+    if (on) n = Object.assign({ was: 'here', soon: 0, heavy: false }, g === true || g < 1.2 ? { title: 'It\'s spitting', text: 'Just light rain at home', light: true } : { title: 'It\'s raining', text: 'By your own gauge', light: false });
+    else if (!off && g === 0 && (c.was === 'here' || c.was === 'clearing')) n = { title: 'The rain has passed', text: 'Your own gauge is dry', was: 'over', soon: 0 };
+    if (n.title === c.title && n.was === c.was) return false; const mind = this.db().rainMind; if (mind && n.was === 'over') { mind.over = now; mind.told = 0; }
+    this.keep(Object.assign({}, c, { at: 0 }, n)); this.emit('card', this.card(now)); this.emit('next', this.next(now)); return true;
+  }
   follow(l, now, fresh) {
     const c = this.db().rainCard; if (!c || c.was === 'over') return;
     let n = null;
@@ -528,7 +538,7 @@ class RainWatch extends EventEmitter {
     // ("Might rain soon" takes two answers on end, as for the cards.)
     if (m == null) return out(about || (b.dry && !l.blind && !l.maybe && !l.coming && !l.due && !(this.outlook && this.outlook(now) >= 0.34) ? 'Dry for 3 h+' : '')); if (this.doubt(now)) return out(about || ''); if (m <= 45) return out(twice ? 'Might rain soon' : about || ''); return out(m < 75 ? 'Rain in an hour?' : 'Rain in ' + Math.round(m / 60) + ' hours?');
   }
-  start() { const go = () => this.check().then(() => { this.error = null; }, (e) => { this.error = e.message; }).then(() => this.warm()); clearInterval(this.timer); setTimeout(go, 40000).unref(); this.timer = setInterval(go, 5 * 60000); this.timer.unref(); }
+  start() { const go = () => this.check().then(() => { this.error = null; }, (e) => { this.error = e.message; }).then(() => { this.stale(); return this.warm(); }); clearInterval(this.timer); setTimeout(go, 40000).unref(); this.timer = setInterval(go, 5 * 60000); this.timer.unref(); }
 }
 
 module.exports = { RainWatch, png, dbz, motion, look, under, words, onTheWay, settle, ground, caught, tiles, grid, townNear, N, CELL, HALF, TILE, ZOOM };
