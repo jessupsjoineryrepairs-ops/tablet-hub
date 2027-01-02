@@ -166,9 +166,16 @@
   // Its picture is about to be seen: painted ones first need their frames from the hub, one at a time.
   function meet(c) { meetIn(L, c); }
   function meetIn(me, c) {
-    var got = function () { c.play = G.quick(G.player(c.x, c.o || me.o), c.x.films ? 1 : paceOf(c.x.tempo)); if (c.play.still && !c.own) c.el.parentNode.classList.add('stands'); }; // (one that is made to stand still says so)
+    var got = function () { c.play = G.quick(G.player(c.x, c.o || me.o), c.x.films ? 1 : paceOf(c.x.tempo)); if (c.play.still && !c.own) c.el.parentNode.classList.add('stands'); wornBy(me, c); }; // (one that is made to stand still says so)
     if (c.play) return; if (!c.x.film || c.x.films) return got(); if (!c.asked) { c.asked = true; fetchFilm(me, c.x, got, c.id); }
   }
+  // The one that plays in other colours or at another speed: its picture has those as well, for as long as it does ("make sure that they're all playing what the effect actually shows on the
+  // hub", 2 January 2027). me.wear: { id: whose picture, colors: none = as it was made, speed }
+  function wornBy(me, c) {
+    var w = me.wear, x = c.x, key = w && w.id === x.id && (w.colors || (w.speed || 50) !== (x.tempo || 50)) ? JSON.stringify([w.colors, w.speed]) : ''; if (!c.play || (c.worn || '') === key) return;
+    if (!c.worn) c.plain = c.play; c.play = key ? dress(x, c.o || me.o, { set: w.colors && ['', w.colors], speed: w.speed || 50 }) : c.plain; c.worn = key; c.drawn = false;
+  }
+  function wear(me, w) { me.wear = w; me.cards.forEach(function (c) { wornBy(me, c); }); }
   // The frames of painted ones come from the hub, two at a time: what was asked for last goes first, as that is what is in sight now. ahead: only when there is nothing else to get.
   function fetchFilm(me, x, then, id, ahead) { // id: the light it's for, when they're not all the same
     var w = { me: me, x: x, then: then, id: id, ahead: ahead }; me.line = me.line || { wait: [], ahead: [], busy: 0 }; if (ahead) me.line.ahead.push(w); else me.line.wait.push(w); nextFilm(me.line);
@@ -181,12 +188,13 @@
   }
   // The same moving pictures on another page (plan.js, and a light's effects in app.js): every canvas in the box with an effect's name on it (data-fx). r: what the hub said about this light's
   // effects, up: is that page still there? When a page is only written anew, the pictures it had are put back, so they don't blink.
-  function gallery(box, r, d, up) {
+  function gallery(box, r, d, up, worn) { // worn: gives what it plays now, as in wornBy
     var was = S.guest, me = { cards: [], board: r.svg ? G.board(r.svg) : null, lamp: r.kind === 'strip' && !isStrip(d), o: { places: r.kind === 'panels' ? r.places : null, one: r.one }, tab: { ids: [d.id] }, draw: function () {}, up: up, r: r }, had = {};
     if (was && was.r === r) was.cards.forEach(function (c) { had[c.x.id] = c; });
     if (was && was.eye) was.eye.disconnect(); if (was) me.line = was.line; S.guest = me;
     [].forEach.call(box.querySelectorAll('canvas[data-fx]'), function (c) { var x = r.list.filter(function (y) { return y.id === c.getAttribute('data-fx'); })[0], k = had[c.getAttribute('data-fx')]; if (!x) return; delete had[x.id];
-      if (k) { c.parentNode.replaceChild(k.el, c); me.cards.push({ el: k.el, x: x, play: k.play, see: false }); } else me.cards.push({ el: c, x: x, see: false }); });
+      if (k) { c.parentNode.replaceChild(k.el, c); me.cards.push({ el: k.el, x: x, play: k.play, plain: k.plain, worn: k.worn, see: false }); } else me.cards.push({ el: c, x: x, see: false }); });
+    if (worn) { me.wear = worn(); me.draw = function () { var t = performance.now(); if (t - (me.looked || 0) < 200) return; me.looked = t; wear(me, worn()); }; me.cards.forEach(function (c) { wornBy(me, c); }); }
     watch(me, function (c) { meetIn(me, c); }); run();
   }
   // What it plays now, or was just told to. While a playlist is made: the one that was tapped last (L.mk.see), which is only shown here.
@@ -213,8 +221,10 @@
     drawBig(L.stage, L, L.play.at(Math.max(0, clock() - (c.since ? c.since / 1000 : L.from) - (L.play.lead || 0))), { v: v });
   }
   function now(c, x) {
+    var tile = x && x.pick && !L.cards.some(function (y) { return y.x && y.x.id === c.id; }) ? x.pick : c.id; // (in other colours: the one it was made from)
+    if (!together()) wear(L, c.on && x && !(L.mk && L.mk.see) ? { id: tile, colors: tile === c.id ? null : x.chosen, speed: (dev(first()).state || {}).tempo } : null);
     var box = L.box, love = x && L.loved.indexOf(x.id) >= 0, many = L.tab.ids.length > 1 && !together(), look;
-    [].forEach.call(box.querySelectorAll('.lx-card[data-v]'), function (b) { b.classList.toggle('sel', b.getAttribute('data-v') === c.id); });
+    [].forEach.call(box.querySelectorAll('.lx-card[data-v]'), function (b) { b.classList.toggle('sel', b.getAttribute('data-v') === tile); });
     box.querySelector('.lx-pow').classList.toggle('on', c.on); box.querySelector('.lx-tag').textContent = L.mk && L.mk.see ? 'Preview' : !c.online ? 'Not answering' : L.want ? 'Starting…' : c.on ? (S.lists.running(L) ? 'Playlist: ' + S.lists.running(L).name : 'Playing now') : 'Off'; box.querySelector('.lx-tag').className = 'lx-tag' + (c.on && c.online && !L.want ? ' on' : '');
     if (L.o) { look = x || { still: E.rgb(c.color || '#1a1a28') }; if (x && x.films && x.at !== tempoOf()) x.films = null; L.play = x && x.films ? G.player(look, L.o) : G.quick(G.player(look, L.o), tempoOf()); if (x && x.film && !x.films) (function (me) { fetchFilm(me, x, function () { me.sig = null; }); })(L); }
     var heart = x ? '<button class="lx-love' + (love ? ' on' : '') + '" data-lx="love" aria-label="' + (love ? 'Not a favourite any more' : 'Make it a favourite') + '">' + ICON.heart + '</button>' : '';
@@ -269,8 +279,8 @@
     box.querySelector('.lx-sch').scrollTop = at; HubSchemes.paint(box);
   }
   // How it looks like that. x: what the hub said of it, or its part on one kind of light
-  function dress(x, o) {
-    var p = L.pre || { speed: x.tempo || 50 }, set = p.set && p.set[1], k = paceOf(p.speed), f;
+  function dress(x, o, q) { // q: these colours and this speed, instead of those that are being chosen
+    var p = q || L.pre || { speed: x.tempo || 50 }, set = p.set && p.set[1], k = paceOf(p.speed), f;
     if (x.films) { f = set && x.from ? E.recolour(x.from, set) : null; return G.quick(G.player({ films: f ? x.films.map(function (l) { return l.map(function (c) { return [f(c[0]), c[1]]; }); }) : x.films }, o), k / (x.at || 1)); }
     return G.quick(G.player(set && x.tint ? { like: E.tint(x.tint === true ? x.like : x.tint, set) } : x, o), k);
   }
