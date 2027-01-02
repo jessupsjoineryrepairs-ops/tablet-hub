@@ -203,7 +203,7 @@
   function drawLab() {
     if (L.pre) return drawPre();
     var c = current(), x = c.id && find(c.id); if (!x && L.o && /^my:p/.test(c.id || '') && L.asked !== c.id) { L.asked = c.id; load(); } // (one that was just chosen in other colours: the list learns it, so that it has a name and a picture)
-    var sig = JSON.stringify([c.id, tempoOf(), c.on, !x && c.color, L.on, c.online, L.loved, (S.lists.running(L) || {}).name, !!(L.mk && L.mk.see)]);
+    var sig = JSON.stringify([c.id, tempoOf(), c.on, !x && c.color, L.on, c.online, L.loved, (S.lists.running(L) || {}).name, !!(L.mk && L.mk.see), !!L.want]);
     if (sig !== L.sig) { L.sig = sig; now(c, x); }
     if (!together() && (!L.play || !L.o)) return;
     var v = c.on ? 0.35 + 0.65 * (c.bri == null ? 100 : c.bri) / 100 : 0.12, range = L.box.querySelector('.lx-bri input'); if (range && c.on && !L.sliding && c.bri != null && Number(range.value) !== c.bri) { range.value = c.bri; range.style.setProperty('--p', c.bri + '%'); }
@@ -215,7 +215,7 @@
   function now(c, x) {
     var box = L.box, love = x && L.loved.indexOf(x.id) >= 0, many = L.tab.ids.length > 1 && !together(), look;
     [].forEach.call(box.querySelectorAll('.lx-card[data-v]'), function (b) { b.classList.toggle('sel', b.getAttribute('data-v') === c.id); });
-    box.querySelector('.lx-pow').classList.toggle('on', c.on); box.querySelector('.lx-tag').textContent = L.mk && L.mk.see ? 'Preview' : !c.online ? 'Not answering' : c.on ? (S.lists.running(L) ? 'Playlist: ' + S.lists.running(L).name : 'Playing now') : 'Off'; box.querySelector('.lx-tag').className = 'lx-tag' + (c.on && c.online ? ' on' : '');
+    box.querySelector('.lx-pow').classList.toggle('on', c.on); box.querySelector('.lx-tag').textContent = L.mk && L.mk.see ? 'Preview' : !c.online ? 'Not answering' : L.want ? 'Starting…' : c.on ? (S.lists.running(L) ? 'Playlist: ' + S.lists.running(L).name : 'Playing now') : 'Off'; box.querySelector('.lx-tag').className = 'lx-tag' + (c.on && c.online && !L.want ? ' on' : '');
     if (L.o) { look = x || { still: E.rgb(c.color || '#1a1a28') }; if (x && x.films && x.at !== tempoOf()) x.films = null; L.play = x && x.films ? G.player(look, L.o) : G.quick(G.player(look, L.o), tempoOf()); if (x && x.film && !x.films) (function (me) { fetchFilm(me, x, function () { me.sig = null; }); })(L); }
     var heart = x ? '<button class="lx-love' + (love ? ' on' : '') + '" data-lx="love" aria-label="' + (love ? 'Not a favourite any more' : 'Make it a favourite') + '">' + ICON.heart + '</button>' : '';
     if (!L.mk) box.querySelector('.lx-mini').innerHTML = x ? '<b>' + esc(x.name) + '</b>' + heart + (canChoose(x) ? '<button class="lx-love" data-lx="tune" aria-label="Colours and speed">' + ICON.brush + '</button>' : x.like ? '<button class="lx-love" data-lx="edit" aria-label="' + (x.by === 'me' ? 'Change it' : 'Make my own version') + '">' + ICON.pen + '</button>' : '') : '';
@@ -273,7 +273,8 @@
     return G.quick(G.player(set && x.tint ? { like: E.tint(x.tint === true ? x.like : x.tint, set) } : x, o), k);
   }
   function drawPre() {
-    var p = L.pre, tag = L.box.querySelector('.lx-tag'); if (tag.textContent !== 'Playing now') { tag.textContent = 'Playing now'; tag.className = 'lx-tag on'; }
+    // "Playing now" only once the light has taken it: it said so on top of an error (2 January 2027).
+    var p = L.pre, tag = L.box.querySelector('.lx-tag'), says = p.is || (L.want && current().id ? 'Starting…' : 'Playing now'); if (tag.textContent !== says) { tag.textContent = says; tag.className = 'lx-tag' + (says === 'Playing now' ? ' on' : ''); }
     if (together()) return S.all.draw(L);
     var key = JSON.stringify([p.x.id, p.set && p.set[1], p.speed, !!p.x.films, p.x.at]); if (!L.o) return;
     if (p.key !== key) { p.key = key; p.play = dress(p.x, L.o); p.began = p.began || clock(); if (p.x.film && !p.x.films) fetchFilm(L, p.x, function () {}); }
@@ -297,7 +298,8 @@
     if (!ids.length) { var on = L.box.querySelector(all ? '.lx-lights' : '.lx-set .lx-on'); if (on) { on.classList.remove('nudge'); void on.offsetWidth; on.classList.add('nudge'); } return U.toast(L.tab.ids.length > 1 ? 'First tap which of them it should play on.' : 'It isn\'t answering right now.', true); }
     body = { items: ids.map(function (k) { return { device: k, id: all ? x.parts[L.kinds[k].kind].id : x.id }; }), colors: p.set ? p.set[1] : undefined, scheme: p.set ? p.set[0] : undefined, speed: all && p.speed === p.from ? undefined : p.speed };
     if (!all) pref('on', L.tab.kind === 'strip' ? ids : pref('on') || []);
-    U.api('POST', '/api/effects/play', body).then(function (r) { if (r.failed && r.failed.length) U.toast(r.failed.join('. '), true); if (all && L === me) { L.want = null; L.sig = null; } }, function (e) { U.toast(e.message, true); });
+    var turn = p.turn = (p.turn || 0) + 1, is = function (t) { if (p.turn === turn) p.is = t; }; is('Starting…');
+    U.api('POST', '/api/effects/play', body).then(function (r) { is('Playing now'); if (r.failed && r.failed.length) U.toast(r.failed.join('. '), true); if (all && L === me) { L.want = null; L.sig = null; } }, function (e) { is('Not playing'); U.toast(e.message, true); });
   }
 
   function close() { if (!L) return; if (L.eye) L.eye.disconnect(); L.eye = null; L.draw = null; L.cards = []; }

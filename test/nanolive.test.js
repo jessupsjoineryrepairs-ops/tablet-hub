@@ -205,3 +205,27 @@ test('switched off while the hub was just looking at it: nothing is painted on i
     await A.action(st.dev, 'power', false); await A.action(st.dev, 'power', true); await sleep(200); assert.strictEqual(st.on, true, 'on again at once: it stays on');
   } finally { season.off = was; st.close(); }
 });
+
+test('an effect built here, at another speed and in other colours, again and again: it plays, under its own name, and never an endless round', async () => {
+  const C = require('../core/choices'), store = require('../core/store'), T = require('../core/tempo'), own = M.save({ for: 'panels', name: 'My Stained Glass', move: 'flow', colors: ['#0000ff', '#00c8ff'], speed: 4 });
+  const st = await nano('127.0.0.108', {});
+  try {
+    let id = own.id; const seen = new Set();
+    for (const o of [{ speed: 57 }, { speed: 70 }, { speed: 30, colors: ['#ff0000', '#ffaa00'], scheme: 'Fire' }, { speed: 50, colors: ['#00ff00'] }, { speed: 50 }]) {
+      id = C.value(st.dev, id, o); seen.add(id); await st.play(id); assert.strictEqual(S.playing(st.dev), id); assert.ok(D.live(id, PANELS, 0, T.of(st.dev, id)).length); assert.strictEqual(C.base(id).id, own.id);
+    }
+    assert.ok(seen.size >= 4); assert.deepStrictEqual(M.get(own.id).colors, ['#0000ff', '#00c8ff'], 'the one that was built stays as it is'); assert.ok(store.load().settings.fxPicks.every((p) => /^my:p/.test(p.id) && p.of === own.id));
+    // What went wrong before is still in the settings: it's out of the way, and the effect itself plays.
+    store.load().settings.fxPicks.unshift(Object.assign({}, M.get(own.id), { of: own.id, tempo: 57 })); assert.strictEqual(M.pick(own.id), null); assert.strictEqual(C.base(own.id).recipe.name, 'My Stained Glass');
+    await st.play(C.value(st.dev, own.id, { speed: 57 })); assert.strictEqual(M.LIST({ panels: () => true }, st.dev).filter((e) => e.id === own.id).length, 1);
+  } finally { st.close(); }
+});
+
+test('one "no" to being painted is asked again, and a real one is said in plain words', async () => {
+  const st = await nano('127.0.0.109', {}), { friendlyError } = require('../core/registry');
+  try {
+    await st.play('Hub Pacific'); S.stop(st.dev); st.noLive = true; setTimeout(() => { st.noLive = false; }, 60); await st.play('Hub Molten'); assert.strictEqual(S.playing(st.dev), 'Hub Molten', 'painted after all');
+    S.stop(st.dev); st.noLive = st.noAdd = st.noShow = true; await assert.rejects(st.play('Hub Velvet'), (e) => e.refused && /didn't take "Velvet"/.test(e.message) && !/\d/.test(e.message));
+    for (const e of [new Error('Nanoleaf said 400'), (() => { try { (function f() { f(); })(); } catch (x) { return x; } })()]) assert.ok(!/\d|stack/i.test(friendlyError(e)), friendlyError(e));
+  } finally { st.close(); }
+});
