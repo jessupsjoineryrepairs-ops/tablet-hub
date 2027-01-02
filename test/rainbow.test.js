@@ -18,7 +18,7 @@ const srv = http.createServer((q, r) => {
 });
 test.before(async () => { await new Promise((ok) => srv.listen(0, '127.0.0.1', ok)); process.env.HUB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'hub-bow-')); process.env.HUB_RAINBOW = 'http://127.0.0.1:' + srv.address().port; B = require('../core/rainbow').Rainbow; st = require('../core/store').load(); });
 test.after(() => srv.close());
-test.beforeEach(() => { asked = []; status = 200; at = T0; rate = () => 0; junk = null; delete st.rainbow; });
+test.beforeEach(() => { asked = []; status = 200; at = T0; rate = () => 0; junk = null; delete st.rainbow; fs.rmSync(path.join(process.env.HUB_DATA_DIR, 'rainbow-pictures.json'), { force: true }); });
 
 test('without a key nothing is asked; with one: the right question, the key in the header, and never in what a screen gets', async () => {
   const b = new B(); assert.equal(await b.look(HOME, T0), null); assert.equal(asked.length, 0); rate = (i) => (i >= 40 && i < 70 ? 1.2 : 0);
@@ -49,7 +49,7 @@ const pic = () => asked.filter((q) => /radars\//.test(q.url)).length;
 test('the map: Rainbow\'s radar pictures of the last hour, finer round home when it rains about there, each square asked for once', async () => {
   const b = new B(); radar = { cover: true, numbers: true, wet: rainAt(-20, 25) }; top = T0; await b.configure(KEY, HOME, T0); const l = await b.map(HOME, T0); assert.deepEqual(l.map((f) => (T0 - f.t) / MIN), [60, 40, 20, 0]); assert.ok(l.every((f) => f.bow === 'dbz_u8' && f.z7.length === 2 && f.path === '/bow/' + f.t));
   const n = pic(); assert.equal(n, 3 + 4 * 6); assert.equal(st.rainbow.cover.ok, true); assert.ok((await b.tile(T0, 5, 31, 19)).length > 100); assert.equal(b.tile(T0, 5, 1, 1), null, 'a screen can\'t have it ask for more'); await b.map(HOME, T0 + 4 * MIN); assert.equal(pic(), n, 'no new picture yet');
-  top = T0 + 10 * MIN; const k = await b.map(HOME, top); assert.equal(k[k.length - 1].t, top); assert.equal(pic(), n + 6, 'only the new one'); assert.equal(b.used(top), 1 + n + 6);
+  top = T0 + 10 * MIN; const k = await b.map(HOME, top); assert.equal(k[k.length - 1].t, top); assert.equal(pic(), n + 3, 'only the new one, and only round home'); assert.equal(b.used(top), 1 + n + 3); assert.ok(b.tile(top, 5, 30, 20), 'the rest of the country: as it was');
   const d = new B(); radar.wet = () => false; delete st.rainbow; await d.configure(KEY, HOME, T0); asked = []; top = T0; assert.ok((await d.map(HOME, T0)).every((f) => !f.z7.length)); assert.equal(pic(), 3 + 4 * 4, 'dry: the big squares will do');
 });
 test('the map: no radar for here, or no plain numbers, or new only once an hour', async () => {
@@ -57,10 +57,21 @@ test('the map: no radar for here, or no plain numbers, or new only once an hour'
   delete st.rainbow; radar = { cover: true, numbers: false, wet: rainAt(0, 30) }; top = T0; const c = new B(); await c.configure(KEY, HOME, T0); assert.ok((await c.map(HOME, T0)).every((f) => f.bow === '8')); assert.equal(st.rainbow.cover.color, '8');
   delete st.rainbow; const w = rainAt(0, 30); radar = { cover: true, numbers: true, wet: (x, y) => w(x, y, T0) }; const e = new B(); await e.configure(KEY, HOME, T0); assert.equal(await e.map(HOME, T0), null, 'the same rain in every picture: our own knows better when it was taken'); assert.equal(e.view().map, 'slow');
 });
-test('the map: open day and night it stays within its own purse, and the answer for home always goes first', async () => {
-  const b = new B(); radar = { cover: true, numbers: false, wet: () => true }; b.square = async function (t, s, now, q, who) { const m = this.mem(), mine = this.purse(m, now, who), p = mine.n < 1 && who === 'card' ? this.purse(m, now) : mine, k = [t, ...s, q || ''].join('/'); if (this.pics.has(k)) return this.pics.get(k); if (p.n < 1) throw new Error('empty'); p.n--; this.count(m, now); const which = t / (10 * MIN) % 12, all = this.all = this.all || {}, x = all[which] = all[which] || draw(() => [57 + which, 255]); this.pics.set(k, x); return x; };
-  st.rainbow = { key: KEY, cover: { at: T0 + 40 * 864e5, ok: true, color: 'dbz_u8' } }; let most = 0, home = 0, cards = 0; const ask = b.ask; b.ask = function (m, h, now) { if (this.used(now) < 9999) { home++; this.triedAt = now; this.count(m, now); } return Promise.resolve(); };
-  for (let t = T0; t < T0 + 33 * 864e5; t += 10 * MIN) { top = t; await b.look(HOME, t); b.snap = t; b.snapAt = t; if (await b.near(HOME, t, true)) cards++; b.madeAt = 0; await b.map(HOME, t); most = Math.max(most, b.used(t)); } assert.ok(most <= 9999 && most > 9000, String(most)); assert.equal(home, 33 * 144, 'never skipped'); assert.ok(cards > 1500, 'rain for a month on end, and the map open: ' + cards);
+// "As up to date as it can be, without my API stuff running out too quick" (2 January 2027).
+test('the questions: never over the free ones in any month, not even with rain every day and the map open; a dry day costs little; and it never goes dark', async () => {
+  const days = async (n, sky, looked) => { // sky(day): does it rain; looked(hour): is somebody at the map, else it stands open. -> per day
+    const b = new B(), out = []; let most = 0, worst = 0, last = 0; st.rainbow = { key: KEY, cover: { at: T0 + 400 * 864e5, ok: true, color: 'dbz_u8' } }; const wets = Array.from({ length: 12 }, (_, i) => draw(() => [50 + i, 255])), dry = draw(() => [0, 0]);
+    b.square = function (t, s, now, q, who) { const k = [t, ...s, q || ''].join('/'), had = this.pics.get(k); if (had) return had; if (!this.pay(this.mem(), now, who || 'map')) return Promise.reject(new Error('empty')); const x = Buffer.from(sky(Math.floor((now - T0) / 864e5)) ? wets[t / (10 * MIN) % 12] : dry); const p = Promise.resolve(x); this.pics.set(k, p); return p; };
+    b.ask = async function (m, h, now) { if (this.pay(m, now, 'home')) { const r = sky(Math.floor((now - T0) / 864e5)); this.last = { at: now, list: Array.from({ length: 240 }, (_, i) => ({ t: now + i * MIN, mm: r ? 1 : 0 })) }; } this.triedAt = now; };
+    for (let d = 0; d < n; d++) { const from = b.used(T0 + d * 864e5); let spent = 0; for (let m = 0; m < 1440; m += 10) { const t = T0 + d * 864e5 + m * MIN, r = sky(d), u = b.used(t); b.snap = t; b.snapAt = t; await b.look(HOME, t, !r); await b.near(HOME, t, r); b.madeAt = 0; const l = await b.map(HOME, t, !looked(m / 60)); if (l) last = l[l.length - 1].t; worst = Math.max(worst, last ? (t - last) / MIN : 0); const v = b.used(t); spent += Math.max(0, v - u); most = Math.max(most, v); } out.push(spent); }
+    return { out, most, worst };
+  };
+  const dry = await days(2, () => false, (h) => h > 7 && h < 8), rain = await days(2, () => true, (h) => h > 7 && h < 9), all = await days(36, () => true, () => true), mixed = await days(36, (d) => d % 7 < 3, (h) => h > 7 && h < 10);
+  assert.ok(dry.out[1] < 200 && rain.out[1] < 650, dry.out + ' ' + rain.out); assert.ok(all.most <= 9999 && mixed.most < 9999, all.most + ' ' + mixed.most); assert.ok(all.worst <= 75 && mixed.worst <= 75, 'how old the newest picture ever got: ' + all.worst + ' ' + mixed.worst);
+});
+test('the pictures are there again after an update of the hub, without paying twice', async () => {
+  await new Promise((r) => setTimeout(r, 3300)); fs.rmSync(path.join(process.env.HUB_DATA_DIR, 'rainbow-pictures.json'), { force: true }); // (those of the tests before)
+  const b = new B(); radar = { cover: true, numbers: true, wet: rainAt(-20, 25) }; top = T0; await b.configure(KEY, HOME, T0); assert.equal((await b.map(HOME, T0)).length, 4); await new Promise((r) => setTimeout(r, 3300)); assert.ok(fs.existsSync(path.join(process.env.HUB_DATA_DIR, 'rainbow-pictures.json'))); const n = pic(), c = new B(); assert.equal((await c.map(HOME, T0)).length, 4); assert.equal(pic(), n);
 });
 
 test('for the cards: one square a picture, twenty minutes apart, once an hour when it\'s dry, and the map has the same square for nothing', async () => {
