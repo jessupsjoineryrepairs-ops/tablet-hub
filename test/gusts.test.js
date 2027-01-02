@@ -20,7 +20,7 @@ test.before(() => { global.Date = Clock; store.save = () => {};
     return { status: 404, body: '' };
   }; });
 test.after(() => { global.Date = Real; });
-const fresh = (at) => { NOW = at; asked = []; rows = []; now = {}; code = 200; stuck = dated = 0; for (const k of ['wuAsked', 'gustToday', 'rainTight', 'weatherLast', 'weatherLive', 'weatherPlace']) delete db[k]; db.weather = { stationId: 'ITEST1', apiKey: 'k', units: 'm', consoleIp: '' }; const w = new Weather(); w.wetSoon = () => 0; return w; };
+const fresh = (at) => { NOW = at; asked = []; rows = []; now = {}; code = 200; stuck = dated = 0; for (const k of ['wuAsked', 'gustToday', 'rainTight', 'weatherLast', 'weatherLive', 'weatherPlace']) delete db[k]; fs.rmSync(path.join(process.env.HUB_DATA_DIR, 'weather'), { recursive: true, force: true }); db.weather = { stationId: 'ITEST1', apiKey: 'k', units: 'm', consoleIp: '' }; const w = new Weather(); w.wetSoon = () => 0; return w; };
 const run = async (w, mins, each) => { for (const end = NOW + mins * MIN; NOW < end; NOW += 15000) { if (each) each(NOW); await w.tick(); } };
 const top = (w) => w.view().data.gustTop, count = (what) => asked.filter((a) => what.test(a.p)).length;
 

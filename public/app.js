@@ -3205,11 +3205,22 @@
     state.sheetMode = 'wx'; state.openId = '_'; state.wx = { metric: metric, points: null, map: map };
     $('sheet').className = 'sheet wx-full';
     renderWx();
-    loadWx();
-    var mine = state.wx;
-    fetch('/api/weather/days').then(function (r) { return r.json(); }).then(function (j) { mine.days = j.days || []; mine.stAt = 0; if (state.wx === mine && state.sheetMode === 'wx') renderWx(); }, function () { mine.days = []; });
+    loadWx(); loadDays();
     liveTimer = setInterval(loadWx, 60000);
   }
+  // The days before today. The hub gives what it has at once; while it is still asking Weather Underground for more, and when it couldn't be reached, it is asked again in a few seconds, and after that
+  // along with the minute's readings (loadWx) until every day is whole. "It shows nothing for yesterday, make sure it's always there" (3 January 2027).
+  var wxDaysAgain = null;
+  function loadDays(tries) {
+    var mine = state.wx, n = tries || 0, again = function () { if (n < 8) wxDaysAgain = setTimeout(function () { if (state.wx === mine && state.sheetMode === 'wx') loadDays(n + 1); }, 4000); }; clearTimeout(wxDaysAgain);
+    fetch('/api/weather/days').then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); }).then(function (j) {
+      if (state.wx !== mine || state.sheetMode !== 'wx') return; var next = mine.daysOf && mine.daysOf !== j.today;
+      mine.days = j.days || []; mine.daysOf = j.today; mine.stAt = 0; if (next && mine.back) { mine.past = null; return wxGo(mine.back); } // (midnight went by with the page open: yesterday is another day now)
+      renderWx(); if (mine.days.some(function (d) { return d.asking; })) again();
+    }, again);
+  }
+  // Nothing of that day yet, in a few words: what is the matter, and that nobody has to do anything about it.
+  function wxNoDay(name, d) { return d && d.whole ? 'The station has no readings for ' + name + '.' : 'No readings for ' + name + ' yet. The hub keeps asking for them, and they show here by themselves.'; }
   // The weather stations round home, beside the one here. And when the gauge here seems to miss rain that all the others have.
   function wxRound(n, me) {
     if (!n) return ''; var deg = function (v) { return v == null ? '–' : Math.round(v * 10) / 10 + '°C'; }, mm = function (v) { return v == null ? '–' : Math.round(v * 10) / 10 + ' mm'; };
@@ -3227,6 +3238,7 @@
       clearTimeout(to);
       if (state.sheetMode !== 'wx') return;
       state.wx.points = j.points || []; state.wx.hourly = j.hourly || null; state.wx.failed = false; state.wx.status = j.histStatus; wxCache.points = state.wx.points; wxCache.hourly = state.wx.hourly; state.wx.stAt = 0; renderWx();
+      var w = state.wx; if (!w.days || (w.daysOf && w.daysOf !== j.day) || w.days.some(function (d) { return !d.whole; })) loadDays(); if (w.back && w.past && !w.past.whole) loadPast(w);
     }, function () {
       clearTimeout(to);
       if (state.sheetMode !== 'wx') return;
@@ -3337,6 +3349,7 @@
   function renderStation(h, wd, u, units) {
     var f = wd.forecast || {}, ic = f.icon === 'clear' && f.night ? 'night' : f.icon || 'partly';
     var pts = (state.wx.points || []);
+    if (!pts.some(function (p) { return p.temp != null; }) && wd.temp != null && !wd.backup && Date.now() - new Date(wd.at).getTime() < 900000) pts = pts.concat([{ t: Date.now(), temp: wd.temp, wind: wd.wind }]); // the first minutes of a day: what it is now
     function ext(k, hi) { var v = null; pts.forEach(function (p) { if (p[k] != null && (v == null || (hi ? p[k] > v : p[k] < v))) v = p[k]; }); return v; }
     var peakG = ext('gust', true), hiT = ext('temp', true), loT = ext('temp', false);
     var sun = sunTimes(wd.lat, wd.lon), now = new Date();
@@ -3372,7 +3385,7 @@
     var more = '<div class="st-box st-more"><span class="st-l">TODAY AND THIS WEEK</span>' +
       stat('WARMEST TODAY', num(hiT), '°', at(hiAt)) + stat('COOLEST TODAY', num(loT), '°', at(loAt)) +
       stat('AVERAGE TODAY', tn ? r1(tsum / tn) : '–', '°') + stat('RAIN CHANCE', f.rainChance != null ? f.rainChance : '–', '%') +
-      stat('YESTERDAY', yest && yest.top.temp ? r1(yest.top.temp.v) + '°' : '–', '', yest && yest.low.temp ? 'low ' + r1(yest.low.temp.v) + '°' : '') +
+      stat('YESTERDAY', yest && yest.top.temp ? r1(yest.top.temp.v) + '°' : !yest || yest.asking ? '…' : '–', '', yest && yest.low.temp ? 'low ' + r1(yest.low.temp.v) + '°' : !yest || yest.asking ? 'loading' : yest.whole ? 'no readings' : 'trying again') +
       stat('RAIN, 7 DAYS', num(weekRain), u.rain || '') + stat('TOP GUST, 7 DAYS', num(weekGust), u.wind || '') +
       stat('AVERAGE WIND', wn ? r1(wsum / wn) : '–', u.wind || '') + '</div>';
     function pic(k, night) { return WICON[night && k === 'clear' ? 'night' : night && k === 'partly' ? 'nightpartly' : k] || WICON.cloud; }
@@ -3439,13 +3452,13 @@
     h += '<div class="wx-days">' + [0, 1, 2, 3, 4, 5, 6].map(function (i) {
       var d = (w.days || [])[i - 1], hi = null, lo = null;
       if (!i) { var a = best(todays, true), z = best(todays, false); if (a) { hi = { v: a[m.key], t: a.t }; lo = { v: z[m.key], t: z.t }; } } else if (d) { hi = d.top[m.key]; lo = d.low[m.key]; }
-      var big = hi ? (m.lo ? r1(hi.v) + ' <i>/ ' + r1(lo.v) + '</i>' : r1(hi.v) + (unit ? ' <i>' + esc(unit) + '</i>' : '')) : i && !w.days ? '…' : '–';
-      return '<button data-wxback="' + i + '" class="' + (i === back ? 'sel' : '') + '"><span>' + dayName(i) + '</span><b>' + big + '</b><small>' + (!hi ? '' : m.mode === 'last' ? 'total' : m.lo ? 'high / low' : 'at ' + hm(new Date(hi.t))) + '</small></button>';
+      var big = hi ? (m.lo ? r1(hi.v) + ' <i>/ ' + r1(lo.v) + '</i>' : r1(hi.v) + (unit ? ' <i>' + esc(unit) + '</i>' : '')) : i && (!d || d.asking) ? '…' : '–';
+      return '<button data-wxback="' + i + '" class="' + (i === back ? 'sel' : '') + '"><span>' + dayName(i) + '</span><b>' + big + '</b><small>' + (!hi ? i && d && !d.asking ? d.whole ? 'no readings' : 'trying again' : '' : m.mode === 'last' ? 'total' : m.lo ? 'high / low' : 'at ' + hm(new Date(hi.t))) + '</small></button>';
     }).join('') + '</div>';
     var pts = back ? w.past && w.past.back === back && w.past.points && w.past.points.filter(has) : w.points && todays;
     var show = function (body) { var all = h + body; if (all !== w.lastHtml || !$('wxPlot')) { w.lastHtml = all; $('sheetBody').innerHTML = all; } };
-    if (!pts) return show('<div class="empty-hint">' + (w.failed || (back && w.past && w.past.failed) ? 'Couldn\'t get those readings just now. Tap the day to try again.' : 'Loading…') + '</div>');
-    if (!pts.length) return show('<div class="empty-hint">' + (back ? 'The station has no readings for ' + dayName(back) + '.' : 'No readings for today yet. They fill in as the station reports' + (w.status && w.status !== 200 ? ' (Weather Underground history said ' + w.status + ')' : '') + '.') + '</div>');
+    if (!pts) return show('<div class="empty-hint">' + ((back ? w.past && w.past.failed : w.failed) ? 'The hub can\'t be reached just now. This tries again by itself.' : 'Loading…') + '</div>');
+    if (!pts.length) return show('<div class="empty-hint">' + (back ? w.past.asking ? 'Loading…' : wxNoDay(back === 1 ? 'yesterday' : dayName(back), w.past) : 'No readings for today yet. They fill in as the station reports' + (w.status && w.status !== 200 ? ' (Weather Underground history said ' + w.status + ')' : '') + '.') + '</div>');
     var peak = best(pts, true), low = best(pts, false), cur = pts[pts.length - 1], on = back === 0 ? 'today' : back === 1 ? 'yesterday' : 'on ' + dayName(back), says;
     var val = function (p) { return '<b>' + r1(p[m.key]) + ' ' + esc(unit) + '</b>'; }, when = function (p) { return ' at <b>' + hm(new Date(p.t)) + '</b>'; };
     if (m.key === 'gust') says = 'Strongest gust ' + on + ': ' + val(peak) + when(peak) + '.';
@@ -3464,13 +3477,15 @@
   }
   function wxGo(back) { // look at another day
     var w = state.wx; w.back = back; w.pick = w.view = null; w.swiped = 0;
-    if (back && !(w.past && w.past.back === back && w.past.points)) {
-      var d = new Date(); d = new Date(d.getFullYear(), d.getMonth(), d.getDate() - back);
-      var ask = w.past = { back: back };
-      fetch('/api/weather/history/' + ymd(d).replace(/-/g, '')).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-        .then(function (j) { ask.points = j.points || []; }, function () { ask.failed = true; }).then(function () { if (state.sheetMode === 'wx' && state.wx === w && w.past === ask) renderWx(); });
-    }
+    if (back && !(w.past && w.past.back === back && w.past.points)) { w.past = { back: back }; loadPast(w); }
     renderWx();
+  }
+  // The readings of the day that is picked. What the hub has of it shows at once; when it is still asking for the rest, or can't be reached, again in a few seconds.
+  function loadPast(w) {
+    var ask = w.past, n = ask.n = (ask.n || 0) + 1, d = new Date(), here = function () { return state.sheetMode === 'wx' && state.wx === w && w.past === ask && ask.n === n; }; d = (w.days && w.days[ask.back - 1] || {}).day || ymd(new Date(d.getFullYear(), d.getMonth(), d.getDate() - ask.back)).replace(/-/g, '');
+    fetch('/api/weather/history/' + d).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (j) { ask.points = j.points || []; ask.asking = j.asking; ask.whole = j.whole; ask.failed = false; }, function () { ask.failed = true; })
+      .then(function () { if (!here()) return; renderWx(); if (ask.failed || ask.asking) setTimeout(function () { if (here()) loadPast(w); }, 4000); });
   }
   $('sheetBody').addEventListener('click', function (e) {
     if (state.sheetMode !== 'wx') return; var w = state.wx, c = e.target.closest('.wx-chart');

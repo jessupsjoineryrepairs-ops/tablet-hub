@@ -1781,7 +1781,9 @@ body.phone .note-layer { display: none; }
 .sheet.wx-full .wx-ax { fill: #dbe4ff; font-size: 13px; }
 .sheet.wx-full .wx-peakline { stroke: #ffb020; } .sheet.wx-full .wx-peakdot { fill: #ffb020; }
 .sheet.wx-full .wx-peaktxt { fill: #ffd07a; font-size: 16px; }
+.wx-days + .empty-hint { font-size: 16px; margin-top: 14px; }
 @media (max-width: 700px) { .wx-days { display: flex; overflow-x: auto; } .wx-days button { flex: 0 0 104px; } }
+@media (min-width: 701px) and (max-width: 900px) { .wx-days { gap: 6px; } .wx-days button { padding: 9px 2px; } .wx-days b { font-size: 18px; } .wx-days b i { font-size: 12px; } .wx-days small { font-size: 12px; } } /* a folding phone, opened: "24.6 / 13.8" ran out of its box */
 @media (min-width: 850px) and (orientation: landscape) {
   .sheet.wx-full .sheet-card { display: flex; flex-direction: column; overflow: hidden; padding-top: calc(12px + var(--sat, 0px)); padding-bottom: calc(12px + var(--sab, 0px)); }
   .sheet.wx-full #sheetBody { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -2450,6 +2452,12 @@ body:has(> #sheet.studio:not(.hidden)) #pages, body:has(> #sheet.studio:not(.hid
 .st-more b { display: block; font-size: min(30px, 4vh, 2.6vw); font-weight: 400; line-height: 1.15; white-space: nowrap; } .st-more b small { font-size: .5em; color: #9fb0d0; margin-left: 2px; }
 .st-more > div > span { display: block; font-size: 12px; color: #c3cdee; line-height: 1.2; }
 .st-big.teal + .st-sub { margin-top: 6px; }
+/* On a phone those figures were smaller than the words over them: "I can't read the temperature" (3 January 2027). Two beside each other, as big as on the tablet. */
+@media (max-width: 849px) { .st-more b { font-size: 26px; } }
+@media (max-width: 700px) {
+  .sheet.wx-full .st-more { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 8px; padding-top: 48px; padding-bottom: 18px; }
+  .st-more b { font-size: 30px; } .st-more em { font-size: 12px; } .st-more > div > span { font-size: 15px; }
+}
 @media (min-width: 1101px), (min-width: 850px) and (orientation: landscape) {
   .sheet.wx-full .st-grid .st-hero, .sheet.wx-full .st-grid .st-wind { grid-row: 1 / 3; }
   .sheet.wx-full .st-grid .st-more { grid-column: 1 / 3; grid-row: 3; }
