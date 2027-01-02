@@ -1,14 +1,15 @@
 'use strict';
 // Is it really raining over there? The rain gauges of other people's weather stations in the towns round home, by the same Weather Underground key as the
 // station here. "I get a notification like when it's in Matamata or at the Kaimais. It has to be accurate." (29 December 2026): the radar is new only once an hour.
-// A key may ask 1,500 times a day and the station here takes some 700 of them (half that while the console sends its own readings): this takes 450 at most, and only 200 for a week after that was too much.
+// A key may ask 1,500 times a day, and the station here needs most of that: this takes 450, and only 200 for a week after that was too much (core/wucalls.js keeps the count for both).
 // And the stations round home (2 January 2027: "can you grab the information from their ones and bring it into mine so I have more accurate weather?"): all of what they measure, not only the rain. The station at home
 // stays the truth for home. The others are there to check it, to fill in when it's silent, and to tell whether the rain on the radar gets down round here.
 
 const net = require('./net');
 const store = require('./store');
+const calls = require('./wucalls');
 
-const API = process.env.HUB_WU_API || 'https://api.weather.com', DAY = 86400000, MOST = 450, FEW = 200, NEAR = 9, EVERY = 9 * 60000;
+const API = process.env.HUB_WU_API || 'https://api.weather.com', DAY = 86400000, NEAR = 9, EVERY = 9 * 60000;
 const ROUND = 10, THREE = 3, FRESH = 25 * 60000; // the stations round home: within how many km, how many of them, how old a reading may be
 // What can't be true of a place in New Zealand isn't a reading: [least, most], and how far off the middle of the others it may be (when there are three or more to tell).
 const SANE = { temp: [-15, 45, 3.5], hum: [1, 100, 20], dew: [-25, 30, 4], press: [930, 1060, 6], wind: [0, 200], gust: [0, 250], rate: [0, 300], total: [0, 600] };
@@ -29,10 +30,9 @@ function together(list, own, now) {
 
 class Gauges {
   constructor(key) { this.key = key; this.read = new Map(); this.fell = new Map(); // fell: what each gauge had in all that day, look by look
-    this.day = ''; this.used = 0; this.off = 0; } // key(): the Weather Underground key, or ''
+    this.off = 0; } // key(): the Weather Underground key, or ''
   async ask(path, now) {
-    const d = new Date(now).toDateString(); if (d !== this.day) { this.day = d; this.used = 0; } const k = this.key();
-    if (!k || now < this.off || this.used >= this.most(now)) return null; this.used++;
+    const k = this.key(); if (!k || now < this.off || calls.spare(now) <= 0) return null; calls.count(true, now);
     const r = await net.request('GET', API + path + '&format=json&apiKey=' + encodeURIComponent(k), { timeout: 12000 });
     if (r.status === 429) { store.load().rainTight = now; store.save(); } if (r.status === 401 || r.status === 403 || r.status === 429) { this.off = now + 3 * 3600000; return null; } // refused, or enough for today
     return r.status === 200 ? JSON.parse(r.body) : {};
@@ -59,7 +59,6 @@ class Gauges {
     if (total > 0) { const all = store.load().rainGauges, w = all && all[name] && (all[name].works = all[name].works || {}); if (w && !(t - w[id] < DAY)) { w[id] = t; store.save(); } }
     const last = had.pts[had.pts.length - 1]; if (last && t <= last.t) return; had.pts.push({ t, total }); while (t - had.pts[0].t > 90 * 60000) had.pts.shift();
   }
-  most(now) { return now - (store.load().rainTight || 0) < 7 * DAY ? FEW : MOST; }
   // The stations round home, all but its own: looked up once a month. The place is asked for to about a kilometre.
   async round(home, own, now) {
     const s = store.load(), had = s.nearStations; if (had && now - had.at < 30 * DAY && had.own === own) return had.list;
@@ -84,7 +83,7 @@ class Gauges {
   }
   // What they said the last time, as long as that isn't too long ago.
   beside(now) { return this.group && now - this.group.at < 45 * 60000 ? this.group : null; }
-  spare() { return !!this.key() && this.used < this.most(Date.now()) - 120; } // the map may ask too, as long as enough is left for the warnings
+  spare() { return !!this.key() && calls.spare(Date.now()) > 120; } // the map may ask too, as long as enough is left for the warnings
   // Only of a gauge that has caught rain in the last two months: plenty of them are blocked or broken, and those would call every shower a false one.
   points(name) { const f = this.fell.get(name), w = ((store.load().rainGauges || {})[name] || {}).works || {}; return f && f.pts[f.pts.length - 1].t - w[f.id] < 60 * DAY ? f.pts.slice() : []; }
   // For each of these towns -> [{ name, rate, ... }], those that say something.

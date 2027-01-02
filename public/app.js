@@ -3329,6 +3329,8 @@
       '<svg viewBox="0 0 100 100" class="st-moonshade"><path d="' + shadow + '" transform="' + (waxing ? '' : 'translate(100 0) scale(-1 1)') + '"/></svg></div></div>' +
       '<div class="st-cap"><div class="st-sub"><b class="st-mname">' + m.name + '</b> · ' + Math.round(m.illum * 100) + '% lit</div><div class="st-sub">Full in ' + d(m.toFull) + ' days · New in ' + d(m.toNew) + ' days</div></div></div>';
   }
+  // Today's strongest gust as the hub knows it this moment: the day's readings (loadWx) are up to a minute behind, and can lack a gust that the console sent here itself.
+  function topGust(wd) { return wd.gustTop != null && wd.gustTopAt && new Date(wd.gustTopAt).toDateString() === new Date().toDateString() ? { t: wd.gustTopAt, gust: wd.gustTop } : null; }
   // Full station view, laid out like the Holman console.
   function renderStation(h, wd, u, units) {
     var f = wd.forecast || {}, ic = f.icon === 'clear' && f.night ? 'night' : f.icon || 'partly';
@@ -3355,6 +3357,7 @@
     if (pT && pLast && wd.pressure != null) { var dp = wd.pressure - pT.press, lim = units === 'e' ? 0.03 : 1; pTrend = dp > lim ? '↑ Rising' : dp < -lim ? '↓ Falling' : '→ Steady'; }
     var wsum = 0, wn = 0, tsum = 0, tn = 0, gustAt = null, hiAt = null, loAt = null;
     pts.forEach(function (p) { if (p.wind != null) { wsum += p.wind; wn++; } if (p.temp != null) { tsum += p.temp; tn++; if (p.temp === hiT) hiAt = p.t; if (p.temp === loT) loAt = p.t; } if (p.gust != null && p.gust === peakG) gustAt = p.t; });
+    var tg = topGust(wd); if (tg && !(peakG >= tg.gust)) { peakG = tg.gust; gustAt = tg.t; }
     // The days before (asked for when the weather opens): yesterday, and the week's rain and strongest gust.
     var past = state.wx.days || [], yest = past[0], weekRain = null, weekGust = peakG;
     if (past.length) {
@@ -3389,7 +3392,7 @@
       box('RAIN TODAY', '<div class="st-big sm blue">' + r1(wd.rainToday) + '<small>' + esc(u.rain || '') + '</small></div><div class="st-sub">' + (wd.rainRate ? 'Raining now: ' + r1(wd.rainRate) + ' ' + esc(u.rain || '') + '/h' : state.rainNext && state.rainNext.text && Date.now() - state.rainNext.at < 20 * 60000 ? esc(state.rainNext.text) : 'Dry now') + '</div>', '') +
       more + '<div class="st-sunmoon">' + sunBox(sun, now, wd) + moonBox(now, wd) + '</div>' + strip +
       '</div>';
-    return h + g + '<div class="st-note">' + (wd.live ? '● Live from the console' : 'From Weather Underground, about once a minute (the console is not being read; see Settings → More → Connections)') + '. Tap a tab above for today\'s chart.</div>';
+    return h + g + '<div class="st-note">' + (wd.live ? '● Live from the console' : wd.backup ? 'For your area: your station isn\'t answering' : 'From Weather Underground, looked at every ' + (wd.every > 1 ? wd.every + ' minutes now, and more often when it\'s windy' : 'minute while it\'s windy') + ' (the console is not being read; see Settings → More → Connections)') + '. Tap a tab above for today\'s chart.</div>';
   }
   function renderWx() {
     // Not under a finger that is swiping the chart: once it stands still.
@@ -3427,6 +3430,7 @@
     if (w.points) { // what the station says right now, at the time it is now
       var WK = { temp: 'temp', gust: 'gust', wind: 'wind', rain: 'rainToday', rate: 'rainRate', hum: 'humidity', press: 'pressure', uv: 'uv', solar: 'solar' }, nowV = wd[WK[m.key]], fresh = !wd.at || Date.now() - new Date(wd.at).getTime() < 900000;
       if (nowV != null && (fresh || !todays.length)) { var np = { t: Date.now() }; np[m.key] = nowV; todays = todays.filter(function (p) { return p.t < np.t; }).concat([np]); }
+      var tg = m.key === 'gust' && topGust(wd); if (tg && !todays.some(function (p) { return p.gust >= tg.gust; })) todays = todays.concat([tg]).sort(function (a, b) { return a.t - b.t; });
     }
     var best = function (list, hi) { return list.reduce(function (a, p) { return !a || (hi ? p[m.key] > a[m.key] : p[m.key] < a[m.key]) ? p : a; }, null); };
     // A button for each of the last seven days, with that day's highest reading and when it was.
@@ -6436,10 +6440,13 @@
     h += '<div>' + (W.push && W.push.ago < 600 ? '' : '<div class="sub"><b>Live console:</b> ' + esc(W.consoleStatus || 'starting…') + '</div>');
     var pu = W.push, addr = (state.scan && state.scan.localIp) || location.hostname, port = location.port || '80';
     if (pu) h += '<div class="sub"><b>Sent by the console itself:</b> ' + (pu.ago < 600 ? 'working, last one ' + pu.ago + ' seconds ago' + (pu.every ? ', about every ' + pu.every + ' seconds' : '') : 'nothing for ' + Math.round(pu.ago / 60) + ' minutes') + '. ' +
-      (pu.error ? '<span class="warn">Could not pass it on to Weather Underground: ' + esc(pu.error) + '</span>' : pu.passedOn ? 'Passed on to Weather Underground too.' : 'Not passed on to Weather Underground: check the Station ID above is the same as in the console.') + '</div>';
+      (pu.error ? '<span class="warn">Could not pass it on to Weather Underground: ' + esc(pu.error) + '</span>' : pu.passedOn ? 'Passed on to Weather Underground too.' : pu.other ? 'The hub doesn\'t pass these on: they come with another Station ID, so the console sends to Weather Underground itself.' : 'Not passed on to Weather Underground: check the Station ID above is the same as in the console.') + '</div>';
     h += how('wxlive', 'Faster updates straight from the console' + (w.data && w.data.live ? ' (on)' : ''),
-      '<div class="sub">Instead of waiting for Weather Underground (about once a minute), the console can send its readings straight to the hub.</div>' +
-      '<div class="sub"><b>Holman Aspect Wi-Fi</b> (worth a try: not every one accepts it). Write down or photograph every box first. Hold the console\'s <b>SENSOR / Wi-Fi</b> key for 6 seconds, join the Wi-Fi called <b>PWS-…</b> on your phone and open <b>192.168.1.1</b>. Change only <b>Web server URL</b>, from rtupdate.wunderground.com to <b>' + esc(addr + ':' + port) + '</b>, and save. The hub passes every reading on to Weather Underground. If nothing arrives here within 10 minutes, put rtupdate.wunderground.com back.</div>' +
+      '<div class="sub">The hub looks at Weather Underground every 1 to 5 minutes as a rule, and not more often, because your key may only ask so many times a day. The console can send its readings straight to the hub instead: then a gust shows the moment it is sent, and far fewer of those questions are used.</div>' +
+      '<div class="sub"><b>Holman Aspect Wi-Fi</b> (worth a try: not every one accepts it). Photograph every box first. Hold the console\'s <b>SENSOR / Wi-Fi</b> key for 6 seconds, join the Wi-Fi called <b>PWS-…</b> on your phone and open <b>http://192.168.1.1</b>. Then, by what the page shows:</div>' +
+      '<div class="sub"><b>A third weather server with its own URL box</b> (the MKii): leave Wunderground as it is, and fill in only the third. URL <b>http://' + esc(addr + ':' + port) + '</b>, Station ID <b>hub</b>, Station key <b>hub</b>. Press <b>Apply</b>. To undo it, empty those three boxes.</div>' +
+      '<div class="sub"><b>One box called Web server URL</b>: change only that, from rtupdate.wunderground.com to <b>' + esc(addr + ':' + port) + '</b>, and press <b>Apply</b>. The hub passes every reading on to Weather Underground. To undo it, put <b>rtupdate.wunderground.com</b> back.</div>' +
+      '<div class="sub">If nothing arrives here within 10 minutes, undo it.</div>' +
       '<div class="sub"><b>Ecowitt type</b>, in the <b>WS View Plus</b> app: pick the station → <b>Weather Services</b> → <b>Customized</b>. Protocol <b>Ecowitt</b>, Server/IP <b>' + esc(addr) + '</b>, Path <b>/data/report/</b>, Port <b>' + esc(port) + '</b>, upload interval as short as it allows (16 seconds or less). Enable it and save.</div>', false);
     h += '</div>';
     return h;
@@ -7150,7 +7157,11 @@
       if (v.source === 'wall-' + convId || v.source === convId) return;
       if (isWall() && v.reply) pill(v.ok ? 'ok' : 'bad', v.reply, 5000);
     });
-    on(es, 'weather', function (w) { state.weather = w; if (state.page === 'home') renderWeather(); if (state.sheetMode === 'wx' && state.wx && state.wx.metric === 'station') renderWx(); });
+    on(es, 'weather', function (w) {
+      var top = function (x) { return x && x.data ? x.data.gustTop : null; }, more = top(w) !== top(state.weather); state.weather = w; if (state.page === 'home') renderWeather();
+      if (state.sheetMode !== 'wx' || !state.wx) return; if (more) state.wx.stAt = 0; // a new top gust shows at once, on the page that is open too
+      if (state.wx.metric === 'station' || (more && state.wx.metric === 'gust' && !state.wx.back)) renderWx();
+    });
     on(es, 'photos', function (p) {
       var first = !(state.photos.photos || []).length;
       state.photos = p;
