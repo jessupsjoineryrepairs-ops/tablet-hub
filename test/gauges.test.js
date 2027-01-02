@@ -20,8 +20,8 @@ test('the nearest good station that answers says how hard it rains; asked again 
 test('never without a key, not for a while after a refusal, and 450 times a day at most, 200 for a week after a refusal', async () => {
   asked = []; assert.deepEqual(await new G(() => '').look([TOWN], T0), []); assert.equal(asked.length, 0);
   const g = new G(() => 'k1'); status = 429; await g.look([TOWN], T0); const n = asked.length; await g.look([TOWN], T0 + 3600000); assert.equal(asked.length, n); status = 200; await g.look([TOWN], T0 + 4 * 3600000); assert.ok(asked.length > n);
-  const h = new G(() => 'k1'); asked = []; for (let i = 0; i < 400; i++) { h.read.clear(); await h.rain(TOWN, T0 + i); } assert.equal(asked.length, 200);
-  const k = new G(() => 'k1'), week = T0 + 9 * 86400000; asked = []; late = T0 - week; for (let i = 0; i < 600; i++) { k.read.clear(); await k.rain(TOWN, week + i); } assert.equal(asked.length, 450); late = 0;
+  const db = require('../core/store').load(), h = new G(() => 'k1'); db.wuAsked = {}; asked = []; for (let i = 0; i < 400; i++) { h.read.clear(); await h.rain(TOWN, T0 + i); } assert.equal(asked.length, 200);
+  const k = new G(() => 'k1'), week = T0 + 9 * 86400000; db.wuAsked = { [Math.floor(week / 3600000)]: [850, 0] }; asked = []; late = T0 - week; for (let i = 0; i < 600; i++) { k.read.clear(); await k.rain(TOWN, week + i); } assert.equal(asked.length, 450); late = 0;
 });
 test('which towns the rain passes: from the west Matamata, the Kaimais, not Rotorua; from the south-east others', () => {
   const w = R.onTheWay(HOME, { x: 50, y: -8 }); assert.ok(w.length >= 2 && w.length <= 6); const names = w.map((t) => t.name); assert.ok(names.includes('Matamata'), names.join()); { const e = R.onTheWay({ lat: -37.7, lon: 176.17 }, { x: 48, y: 13 }).map((t) => t.name); assert.ok(e.includes('Matamata') && e.includes('the Kaimais') && e.includes('Te Aroha'), 'the rain of 29 December 2026: ' + e.join()); } assert.ok(!names.includes('Rotorua') && !names.includes('Whakatāne')); assert.ok(w.every((t, i) => !i || t.mins >= w[i - 1].mins));
