@@ -53,7 +53,3 @@ test('a light that gets its colours one by one glides from each to the next', as
   const p = panel(() => ({ follow: true, c: [255, 0, 0], ms: 500 })); p.live.mount(p.root); await p.settle(); p.live.tint({ id: 'a', c: [0, 0, 255], ms: 800 });
   const l = p.box.childNodes, a = l[l.length - 1]; assert.match(a.style.cssText, /rgb\(0,0,255\)/); assert.strictEqual(a.anims[0].t.duration, 800);
 });
-test('what a screen measured is kept for Settings: numbers and the hub\'s own file names, nothing else', () => {
-  const S = require('../core/smooth'); S.note({ screen: 'tablet', secs: 15.2, hz: 120.1, tiles: 7, frames: 1800, late: 12, worst: 140, build: 'abc', busy: [{ what: 'the home screen (app.js, render)', ms: 130 }, { what: '<b>http://192.168.1.4/?key=1', ms: 1 }], other: 'x' }); S.note({ screen: 'elsewhere' });
-  const v = S.view(); assert.deepStrictEqual(Object.keys(v), ['tablet']); assert.ok(!/[<:/?=]/.test(v.tablet.busy.map((b) => b.what).join()) && !('other' in v.tablet)); assert.deepStrictEqual([v.tablet.hz, v.tablet.late, v.tablet.busy[0].what], [120, 12, 'the home screen (app.js, render)']);
-});

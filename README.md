@@ -217,7 +217,7 @@ changes the `-` in it, use the `-` key on the row above Termux's keyboard.
    Termux to *Display over other apps*. If the LG TV asks *Allow Wall Tablet Hub?* or the Fire Stick asks *Allow USB
    debugging?*, choose Allow / Always allow. If the Cameras tab asks you to connect Arlo, link it again there.
 10. **Point your phone at the new tablet:** the phone app's *Change address* takes the new tablet's address (the hub
-    shows it under Settings ⚙ → More → Use it from your phone). If you use Tailscale, install it on the new tablet too.
+    shows it under Settings ⚙ → More → Your phone → *Set up a phone*). If you use Tailscale, install it on the new tablet too.
 11. **Hub buttons on the home screen (Termux:Widget):** long-press the home screen → Widgets → **Termux:Widget**, and drop it
     on the screen. It lists **Restart hub** and **Update hub**: one tap each, no typing. (If the list is empty, open Termux
     once and type `bash tablet-hub/tools/keep-running.sh`.)
@@ -235,7 +235,7 @@ changes the `-` in it, use the `-` key on the row above Termux's keyboard.
 
 `http://<main tablet's address>:8080/bedroom` is a small page of its own for a 2 GB tablet: clock, weather, scenes and one
 room's lights, heat pump, fan, TV and speakers. It loads no cameras, photos or voice, and shows no doorbell pop-ups. The
-main tablet does all the work, so it must be on. The exact address is in the hub under Settings ⚙ → More → Bedroom tablet.
+main tablet does all the work, so it must be on. The exact address is in the hub under Settings ⚙ → More → Your phone → *Set up a phone*.
 
 1. In Chrome on the old tablet open that address, then ⋮ → **Add to Home screen**. Open it from the icon and tap once for full screen.
 2. Developer options → **Stay awake** on, and leave it on the charger.
@@ -364,7 +364,7 @@ It needs your own free Google "app" so the hub can sign in. One-time setup, abou
    **Publish app** → Confirm (it should say *In production*). Without that, Google logs the hub out every 7 days.
 5. Google Auth Platform → **Clients** → **Create client** (older screens: *Credentials → Create credentials → OAuth
    client ID*), type **Desktop app**, name "Home hub tablet" → Create. Copy the **Client ID** and **Client secret**.
-6. Paste both codes into the hub: easiest from the Mac itself. Open `http://<tablet-address>:8080` in its browser (the address is in Settings ⚙ → More → Use it from your phone), go to Settings ⚙ → Google, paste both and tap **Save codes**. Then, **on the tablet**, Settings ⚙ → More → Connections → Google → **Sign in with Google**. It opens a Chrome
+6. Paste both codes into the hub: easiest from the Mac itself. Open `http://<tablet-address>:8080` in its browser (the address is in Settings ⚙ → More → Your phone → *Set up a phone*), go to Settings ⚙ → Google, paste both and tap **Save codes**. Then, **on the tablet**, Settings ⚙ → More → Connections → Google → **Sign in with Google**. It opens a Chrome
    window (do this before pinning the tablet, or unpin it first: a pinned tablet can't open another window). Choose your account. Google warns *"Google hasn't verified
    this app"*: that's expected, because it's your own app. Tap **Advanced → Go to Home hub** and allow access. Chrome then
    shows *Signed in ✓*; switch back to the hub.
@@ -632,7 +632,7 @@ updates now* (`core/updatepace.js`). It updates itself, but never installs a ver
 
 1. When `main` changes, it waits until `main` has been quiet for 2 minutes (a burst of merges causes one restart).
 2. It downloads the new version and starts it in a scratch folder on a spare port (`HUB_BOOT_CHECK=1`: empty data, no device or network activity). It must answer `/health`.
-3. Only then does it switch over and restart. If the check fails, the running version keeps serving, the bad commit is remembered in `.bad-sha`, and Settings → More shows why.
+3. Only then does it switch over and restart. If the check fails, the running version keeps serving, the bad commit is remembered in `.bad-sha`, and **Update now** in Settings says why.
 4. The start script (`tools/start.sh`) restarts a crashed hub within seconds. Three quick crashes in a row roll back to the last known good commit (`.good-sha`, or the previous commit if none is recorded).
 5. Startup migrations run inside `safely(...)` so a bad migration can't stop the hub booting. CI (`.github/workflows/ci.yml`) runs the tests on every PR.
 
