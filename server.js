@@ -1065,7 +1065,7 @@ const server = http.createServer(async (req, res) => {
       await Promise.all((Array.isArray(b.items) ? b.items : []).slice(0, 60).map(async (x) => {
         const dev = registry.get(String((x || {}).device || '')); if (!dev || dev.kind !== 'light') return;
         if (security.internetLocked(dev, 'effect', x.id) && !security.allowed(req)) return failed.push((dev.name || dev.id) + ': this one needs the PIN');
-        try { const id = choices.value(dev, String(x.id || ''), b); await W1(req, () => registry.action(dev.id, 'effect', id)); out.push({ device: dev.id, id }); } catch (e) { failed.push((dev.name || dev.id) + ': ' + e.message); }
+        try { const id = choices.value(dev, String(x.id || ''), b); await W1(req, () => registry.action(dev.id, 'effect', id)); out.push({ device: dev.id, id }); } catch (e) { failed.push((dev.name || dev.id) + ': ' + require('./core/registry').friendlyError(e)); }
       }));
       return send(res, out.length ? 200 : 400, { ok: !!out.length, playing: out, failed, error: out.length ? undefined : failed.join('. ') || 'Pick a light first' });
     }
