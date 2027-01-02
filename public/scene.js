@@ -155,7 +155,6 @@
   A.call = function () { return A.voice({ call: true }); }; A.say = function () { return A.voice({}); };
 
   function fit(s) { // its size, looked at now and then: a card opens up for a long message
-    if (document.body.classList.contains('nv-open') && s.el.closest('.pages')) { s.w = 0; return; } // (behind the recordings)
     var w = s.el.clientWidth, h = s.el.clientHeight, d = Math.min(1.5, window.devicePixelRatio || 1); s.w = w; s.h = h; s.d = d;
     if (w && (s.el.width !== Math.round(w * d) || s.el.height !== Math.round(h * d))) { s.el.width = Math.round(w * d); s.el.height = Math.round(h * d); }
   }
