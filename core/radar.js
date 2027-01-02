@@ -128,6 +128,9 @@ const ALONE = 0.3;
 // By the real rain at the nearest airport over 22 months: of the dry hours in unsettled weather nearly eight out of ten are below DOUBT, of the hours before rain one in four. With how often a "might" comes true in made-up weather, those below it
 // would be right about one time in five. "It's spitting", out of the blue and by the radar alone with a gauge that feels nothing, stays away below NONE (six out of ten, and one in eight). A real warning is never held back by either.
 const DOUBT = 0.08, NONE = 0.04;
+// And a "might" on the radar alone must be nearly as sure as a real warning. In made-up weather (16 half days) 14 of 22 such cards came to nothing at MIGHT, and 1 of 6 at CARD; every shower that was felt was told all the same.
+// What's below it is still on the weather tile ("Light rain about"). So is "drizzle on and off", which was most of those that came to nothing. And Rainbow's own look, twice on end, still counts.
+const CARD = 0.18;
 const BLIND = 30 * 60000; // how long a card stands without a look at the radar
 const SURE = 0.25, KEEPS = 0.18, AGAIN = 0.4, MIGHT = 0.11, HERE = 0.16;
 function sureOf(g, from, m) { let top = 0; const at = (i) => { const p = from(i); return p.far > HALF - 10 ? 0 : amount(g, p.x, p.y, 5 + p.far * 0.05); }; for (let i = m; i <= m + 10; i += 5) top = Math.max(top, (at(i - 5) + at(i) + at(i + 5)) / 3); return top; }
@@ -512,7 +515,7 @@ class RainWatch extends EventEmitter {
     if (l.felt) mem.shown = now;
     // Drizzle that may get here: a quiet card, once in a while, and not over another one. Only with a second one that has it.
     const up = this.db().rainCard, backed = l.maybe && ((!this.gauges && !this.rainbow) || l.maybe.bow || l.wetOn || (by && by.wet) || (bow && bow.mins != null && bow.mins <= 60));
-    if (backed && !wait && l.maybe.mins <= 45 && !l.wet && !l.due && !l.coming && (!up || up.was === 'over') && now - (mem.over || 0) > 4 * 60000 && (now - (mem.mightAt || 0) > 90 * 60000 || (mem.wet > mem.mightAt && mem.over > mem.mightAt))) { mem.mightAt = now; this.lost = 0; this.keep(Object.assign({ id: now }, might(l.maybe))); this.emit('card', this.card(now)); }
+    if (backed && (l.maybe.bow || (l.maybe.sure || 0) >= CARD) && !wait && l.maybe.mins <= 45 && !l.wet && !l.due && !l.coming && (!up || up.was === 'over') && now - (mem.over || 0) > 4 * 60000 && (now - (mem.mightAt || 0) > 90 * 60000 || (mem.wet > mem.mightAt && mem.over > mem.mightAt))) { mem.mightAt = now; this.lost = 0; this.keep(Object.assign({ id: now }, might(l.maybe))); this.emit('card', this.card(now)); }
     this.said = !!(l.wet || l.due || l.more || (l.coming && l.coming.mins <= 45)); if (this.rainbow && !this.silent) this.rainbow.note(now, this.said, this.old ? this.old.said : null);
     // Why it says what it says, for the Rainfall page: so that can be looked at when it's wrong.
     const shown = this.db().rainCard, line = { at: now, said: shown && shown.was !== 'over' ? shown.title : shown && now - (mem.over || 0) < 60000 ? shown.title : 'Nothing', gauge: typeof wet === 'number' ? Math.round(wet * 10) / 10 : null, radar: l.mm == null ? null : Math.round(l.mm * 10) / 10, old: Math.round(age), down: l.ground ? Math.round(l.ground.much * 100) : undefined, by: shots ? 'rainbow' : undefined }, log = db.rainLog = db.rainLog || [], end1 = log[log.length - 1];

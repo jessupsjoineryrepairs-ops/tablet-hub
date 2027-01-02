@@ -252,10 +252,11 @@ test('which way the rain went, for each part of the map: north one way, south an
 
 // "I got a rain thing saying it was coming from the Kaimais, then near the Mount, but it actually hasn't rained here. It just has to be certain." (29 December 2026)
 test('only rain that is as good as certain is told; a gauge over the hills alone is not', async () => {
-  const st = require('../core/store').load(), by = shower(-60, -120, 40, 0, 30, 30), band = shower(-60, 0, 40, 0, 25, 40), go = async (colour) => { // heavy rain that goes by, and a band of that colour that heads this way
+  const st = require('../core/store').load(), by = shower(-60, -120, 40, 0, 30, 30), go = async (colour, thin) => { // heavy rain that goes by, and a band of that colour that heads this way (thin: only a strip of it)
+    const band = shower(-60, 0, 40, 0, 25, thin ? 5 : 40);
     const w = watch(() => HOME), said = []; w.on('coming', (c) => said.push(c.title)); st.rainCard = null; n++; rain = (e, s, m) => (band(e, s, m) >= 0 ? colour : by(e, s, m)); for (const m of [4, 14, 24, 34, 44]) { frames = back(m); await w.check(T0 + m * 60000); } return said;
   };
-  assert.deepEqual(await go(0xcec087), [], 'a trace: no pop-up'); assert.equal(st.rainCard.title, 'Might drizzle'); assert.match(st.rainCard.text, /maybe here within the hour/); assert.deepEqual(await go(0x0099cc), ['Spitting is coming']); assert.deepEqual(await go(0x005588), ['Rain is coming']);
+  assert.deepEqual(await go(0xcec087), [], 'a trace: no pop-up'); assert.equal(st.rainCard, null, 'and no card: too seldom it gets here'); assert.deepEqual(await go(0x0099cc, true), []); assert.equal(st.rainCard.title, 'Might drizzle'); assert.match(st.rainCard.text, /maybe here within the hour/); assert.deepEqual(await go(0x0099cc), ['Spitting is coming']); assert.deepEqual(await go(0x005588), ['Rain is coming']);
   const g = (l, all) => R.settle(Object.assign({ wet: false, speed: 40 }, l), all.map((name) => ({ name, rate: 1, mins: 30, km: 30, side: 'west', since: 0 })), 30).coming.sure;
   assert.equal(g({}, ['Matamata']), 0); assert.equal(g({}, ['Matamata', 'Morrinsville']), 1); assert.equal(g({ coming: { mins: 30, sure: 0.2 } }, ['Matamata']), 1); st.rainCard = null; delete st.rainMind;
 });
@@ -277,9 +278,9 @@ test('might drizzle: it comes, comes to more, or stays away', () => {
 test('rain close by that goes nowhere in particular: it does not promise that it stays dry', async () => {
   const st = require('../core/store').load(), go = async (sky, damp, wet) => { let mm = wet ? 0.6 : 0; const w = new R.RainWatch(() => HOME, () => mm, null, null, () => damp); st.rainCard = null; st.rainMind = { said: 0, wet: 0, mightAt: 0 }; n++; rain = sky; for (const m of [4, 14]) { frames = back(m); await w.check(T0 + m * 60000); } mm = 0; for (const m of [24, 34, 44, 54, 64]) { frames = back(m); await w.check(T0 + m * 60000); } return [(st.rainCard || {}).title, w]; };
   const blobs = (far) => (e, s, m) => { const a = Math.floor(m / 10) * 2.1; return [0, 1, 2, 3].some((i) => Math.hypot(e - Math.cos(a + i * 1.6) * far, s - Math.sin(a + i * 1.6) * far) < 7) ? 0x0099cc : -1; };
-  assert.equal((await go(blobs(16), 70))[0], 'Showers about'); assert.equal((await go(blobs(16), 95, true))[0], 'Drizzle on and off'); assert.equal((await go(blobs(36), 95, true))[0], 'Drizzle on and off');
-  assert.notEqual((await go(blobs(36), 60, true))[0], 'Drizzle on and off', 'the air is dry'); assert.equal((await go(blobs(36), 95))[0], undefined, 'it has not rained here');
-  const w = (await go(blobs(16), 70))[1], t = Date.now(); w.follow({}, t, true); w.follow({}, t, false); assert.equal(st.rainCard.title, 'Clearing up'); st.rainCard = null; delete st.rainMind;
+  assert.equal((await go(blobs(16), 70))[0], undefined, 'rain about isn\'t rain coming: that\'s for the tile'); const more = async (...a) => !!((await go(...a))[1].last.maybe || {}).recent; assert.ok(await more(blobs(16), 95, true)); assert.ok(await more(blobs(36), 95, true));
+  assert.ok(!(await more(blobs(36), 60, true)), 'the air is dry'); assert.ok(!(await more(blobs(36), 95)), 'it has not rained here');
+  const w = (await go(blobs(16), 95, true))[1], t = Date.now(); st.rainCard = { id: t, was: 'maybe', title: 'Might drizzle', text: '' }; w.lost = 0; w.follow({}, t, true); w.follow({}, t, false); assert.equal(st.rainCard.title, 'It stayed dry'); st.rainCard = null; delete st.rainMind;
 });
 
 test('rain on the radar that never gets down: no card says it is spitting, and the same with wet gauges does', async () => {
@@ -295,9 +296,9 @@ test('rain on the radar that never gets down: no card says it is spitting, and t
 });
 
 test('Rainbow as a second look: it backs up a "might", keeps one quiet that only the radar sees, and never takes back or gives a warning by itself', async () => {
-  const st = require('../core/store').load(), by = shower(-60, -120, 40, 0, 30, 30), band = shower(-60, 0, 40, 0, 25, 40), faint = (e, s, m) => (band(e, s, m) >= 0 ? 0xcec087 : by(e, s, m)), real = shower(-62, 12, 45, -9, 22, 26);
+  const st = require('../core/store').load(), by = shower(-60, -120, 40, 0, 30, 30), band = shower(-60, 0, 40, 0, 25, 5), faint = (e, s, m) => (band(e, s, m) >= 0 ? 0x0099cc : by(e, s, m)), real = shower(-62, 12, 45, -9, 22, 26);
   const go = async (f, bow) => { n++; rain = f; st.rainCard = null; const got = [], w = watch(() => HOME); let now = 0; if (bow) w.rainbow = { look: async () => bow(now), note() {}, says: () => '' }; for (const e of ['coming', 'card']) w.on(e, (c) => { if (got[got.length - 1] !== c.title) got.push(c.title); }); for (now = 4; now <= 44; now += 10) { frames = back(now); await w.check(T0 + now * 60000); } return got; };
-  const alone = await go(faint); assert.ok(alone.includes('Might drizzle') && !alone.includes('Spitting is coming'), alone.join()); assert.ok((await go(faint, (m) => ({ mins: Math.max(0, 50 - m), dry: false }))).includes('Spitting is coming')); assert.deepEqual((await go(faint, () => ({ mins: null, dry: true }))).filter((t) => t === 'Might drizzle' || / is coming/.test(t)), []);
+  const alone = await go(faint); assert.ok(alone.includes('Might drizzle') && !alone.includes('Spitting is coming'), alone.join()); const trace = shower(-60, 0, 40, 0, 25, 40); assert.ok((await go((e, s, m) => (trace(e, s, m) >= 0 ? 0xcec087 : by(e, s, m)), (m) => ({ mins: Math.max(0, 50 - m), dry: false }))).includes('Spitting is coming')); assert.deepEqual((await go(faint, () => ({ mins: null, dry: true }))).filter((t) => t === 'Might drizzle' || / is coming/.test(t)), []);
   const plain = await go(real); assert.ok(plain.some((t) => / is coming/.test(t))); assert.deepEqual(await go(real, () => ({ mins: null, dry: true })), plain, 'a real warning stays'); assert.deepEqual(await go(() => -1, () => ({ mins: 10, dry: false })), [], 'and none by itself');
   st.rainCard = null;
 });
@@ -324,9 +325,9 @@ test('rain that only Rainbow\'s own look sees: a quiet "might" once it has said 
 
 // "Make sure that rain warnings on my tiles and the cards are accurate for only when rain is coming" (2 January 2027).
 test('a "might" card takes a second one that has the rain: a gauge on the way, or Rainbow; the tile says when rain goes by', async () => {
-  const st = require('../core/store').load(), by = shower(-60, -120, 40, 0, 30, 30), band = shower(-60, 0, 40, 0, 25, 40), faint = (e, s, m) => (band(e, s, m) >= 0 ? 0xcec087 : by(e, s, m));
-  const go = async (fell, bow) => { n++; rain = faint; st.rainCard = null; delete st.rainMind; const got = [], w = new R.RainWatch(() => HOME, () => 0, { look: async (l) => l.slice(0, 2).map((t) => Object.assign({}, t, { rate: 0, pts: [0, 1].map((i) => ({ t: clock - 30 * 60000 * (1 - i), total: i * fell })) })), spare: () => false }); let clock = 0; if (bow) w.rainbow = { look: async () => bow, note() {}, says: () => '' }; w.on('card', (c) => got.push(c.title)); for (const m of [4, 14, 24, 34]) { clock = T0 + m * 60000; frames = back(m); await w.check(clock); } return got; };
-  assert.ok(!(await go(0)).some((t) => /^Might/.test(t)), 'the radar alone'); assert.ok((await go(0.25)).some((t) => /^Might/.test(t)), 'a gauge on the way caught some');
+  const st = require('../core/store').load(), by = shower(-60, -120, 40, 0, 30, 30), band = shower(-60, 0, 40, 0, 25, 5), faint = (e, s, m) => (band(e, s, m) >= 0 ? 0x0099cc : by(e, s, m));
+  const go = async (fell, bow, sky) => { n++; rain = sky || faint; st.rainCard = null; delete st.rainMind; const got = [], w = new R.RainWatch(() => HOME, () => 0, { look: async (l) => l.slice(0, 2).map((t) => Object.assign({}, t, { rate: 0, pts: [0, 1].map((i) => ({ t: clock - 30 * 60000 * (1 - i), total: i * fell })) })), spare: () => false }); let clock = 0; if (bow) w.rainbow = { look: async () => bow, note() {}, says: () => '' }; w.on('card', (c) => got.push(c.title)); for (const m of [4, 14, 24, 34]) { clock = T0 + m * 60000; frames = back(m); await w.check(clock); } return got; };
+  assert.ok(!(await go(0)).some((t) => /^Might/.test(t)), 'the radar alone'); assert.ok((await go(0.25)).some((t) => /^Might/.test(t)), 'a gauge on the way caught some'); assert.ok(!(await go(0.25, null, (e, s, m) => (band(e, s, m) >= 0 ? 0xcec087 : by(e, s, m)))).some((t) => /^Might/.test(t)), 'next to nothing on the radar');
   const w = watch(() => HOME), t = Date.now(), says = (l) => { st.rainCard = null; w.last = Object.assign({ at: t }, l); return w.next(t).text; };
   assert.deepEqual([says({ nearer: 0.1, move: { x: 30, y: 0 }, speed: 30 }), says({ nearer: 0.1, move: { x: 30, y: 0 }, speed: 30, upwind: true }), says({ near: 0.2 }), says({ near: 0.2, move: { x: 30, y: 0 }, speed: 30 })], ['Rain passing by', 'Rain about', 'Light rain about', 'Light rain passing by']);
   // The stations round home: with the one here silent, two that are wet say it rains; with a trace over home and two dry ones, no card out of the blue.
@@ -371,4 +372,17 @@ test('a swiped rain card stays away, and the next thing the hub says about the r
   assert.ok(!f.hidden(c('Rain is coming'))); f.gone(c('Rain is coming')); min(20); assert.ok(f.hidden(c('Rain is coming'))); assert.ok(!f.hidden(c('It\'s raining')), 'the next one'); assert.ok(!f.hidden(c('Rain is coming', 2)), 'the next spell');
   f.gone(c('It\'s raining')); min(90); assert.ok(f.hidden(c('It\'s raining')), 'the same words, however long'); f.gone(c('Heavy rain')); min(1); assert.ok(!f.hidden(c('It\'s raining')), 'news again'); f.gone(c('It\'s raining')); f.gone(c('Heavy rain')); min(10); assert.ok(f.hidden(c('It\'s raining')), 'not to and fro');
   box.rainGone = '1798000000000'; assert.ok(!f.hidden(c('Rain is coming')), 'as it was kept before');
+});
+
+test('no radar for half an hour: the card says so and goes, unless the gauge at home has it; switched off it goes at once', () => {
+  const st = require('../core/store').load(), t = T0, up = (was) => { st.rainMind = { said: t, wet: 0 }; st.rainCard = { id: t, was, title: was === 'here' ? 'It\'s raining' : 'Rain is coming', text: '', soon: 20, at: t + 20 * 60000 }; }, go = (g) => { const said = [], w = watch(() => HOME, () => g); w.born = t; w.last = { at: t }; w.on('card', (c) => said.push([c.was, c.title])); return { w, said }; };
+  up('coming'); let { w, said } = go(0); assert.equal(w.stale(t + 25 * 60000), false); assert.equal(w.stale(t + 31 * 60000), true); assert.equal(w.stale(t + 36 * 60000), false, 'once'); assert.deepEqual(said, [['over', 'Can\'t see the rain now']]); assert.equal(st.rainCard.at, 0);
+  up('here'); ({ w, said } = go(0)); w.stale(t + 31 * 60000); assert.deepEqual(said, [['over', 'The rain has passed']]); up('coming'); ({ w, said } = go(3)); w.stale(t + 31 * 60000); assert.equal(w.stale(t + 40 * 60000), false); assert.deepEqual(said, [['here', 'It\'s raining']]);
+  up('coming'); ({ w, said } = go(null)); w.last = null; w.born = t + 30 * 60000; assert.equal(w.stale(t + 40 * 60000), false, 'the hub has only just started'); w.on_ = () => false; assert.equal(w.stale(t + 40 * 60000), true); assert.deepEqual(said, [['over', 'Rain warnings are off']]); st.rainCard = null; delete st.rainMind;
+});
+
+test('the map has an answer at once: what it had last, while the newest is on its way', async () => {
+  const w = new R.RainWatch(() => HOME, () => 0); let give; w.quick = 20; w.map_ = () => new Promise((ok) => { give = ok; }); const a = w.map(T0); give({ frames: [1] }); assert.deepEqual(await a, { frames: [1] });
+  const b = await w.map(T0 + 15 * 60000); assert.deepEqual([b.frames, b.soon, b.now], [[1], true, T0 + 15 * 60000]); give({ frames: [2] }); await new Promise((r) => setTimeout(r, 5)); assert.deepEqual((await w.map(T0 + 16 * 60000)).frames, [2]);
+  const c = new R.RainWatch(() => HOME, () => 0); c.quick = 20; c.map_ = () => new Promise(() => {}); c.rainbow = { again: () => [{ t: T0 }] }; const d = await c.map(T0 + 60000); assert.deepEqual([d.src, d.frames.length, d.soon], ['rainbow', 1, true], 'the hub has just started: the pictures it kept');
 });

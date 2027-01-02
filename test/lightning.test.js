@@ -63,6 +63,12 @@ test('switched off, or no answer from the satellite: nothing is made up', async 
   const store = require('../core/store'); store.load().settings.lightningWatch = false; let r = await run(10, storm(-20, 0, 30, 0)); assert.strictEqual(asked.list, 0); assert.deepStrictEqual(r.said, []); store.load().settings.lightningWatch = true;
   r = await run(20, () => []); off = true; now_ += 20 * MIN; await assert.rejects(r.w.check(now_), /satellite answered 503/); off = false; assert.strictEqual(r.w.next(now_), '');
 });
+test('the satellite goes quiet with a card up: after half an hour the card goes, and switched off it goes at once', async () => {
+  const { w, said } = await run(60, storm(-60, 10, 45, -5)); const n = said.length, up = w.card(now_); assert.notStrictEqual(up.was, 'over'); const last = Math.max(up.last, w.at);
+  w.born = T0; assert.strictEqual(w.stale(now_), false, 'news a moment ago'); assert.strictEqual(w.stale(last + 20 * MIN), false); assert.strictEqual(w.stale(last + 45 * MIN), true);
+  assert.strictEqual(said.length, n + 1); assert.deepStrictEqual([said[n].was, said[n].title, said[n].id], ['over', 'Can\'t see the lightning now', up.id]); assert.strictEqual(w.stale(last + 50 * MIN), false, 'once');
+  const b = await run(60, storm(-60, 10, 45, -5)); b.w.on_ = () => false; assert.strictEqual(b.w.stale(now_), true); assert.strictEqual(b.w.card(now_).title, 'Lightning warnings are off');
+});
 test('Nova says it when asked', () => {
   const { answer } = require('../core/answers'), o = { lightning: 'No lightning within 400 km.' };
   for (const q of ['Is there any lightning about?', 'is there lightning coming', 'how close is the lightning', 'any thunderstorms about']) assert.strictEqual(answer(q, o), o.lightning, q); assert.notStrictEqual(answer('will there be thunder tomorrow', o), o.lightning);
