@@ -413,3 +413,9 @@ test('a narrow band that Rainbow leaves out is put in beside a big one that it h
   const u = R.under(z, old, v, ref); assert.ok(u); assert.equal(u[80 * N + 97], 15, 'an hour on'); assert.equal(u[80 * N + 50], 20, 'theirs as it was');
   const s = R.strong(z, old, v, ref); assert.equal(s[80 * N + 55], 35); assert.equal(s[80 * N + 97], 0, 'no rain is added'); assert.equal(R.strong(z, { t: old.t, g: ref.g }, v, ref), null, 'the same strength: as it was'); assert.equal(R.strong(z, { t: old.t, g: box([10, 10, 40, 110, 10]) }, v, ref), null, 'never weaker'); assert.equal(R.strong(z, old, null, ref), null, 'nobody knows where it went');
 });
+
+// For the map: a gauge's own rate jumps up at one tip. Only when that much really fell between two looks is the rain round it drawn as hard as it says.
+test('a hard rate in a town counts as firm only when that much fell there', async () => {
+  const now = Date.now(), go = async (mm) => { const w = watch(() => HOME, () => 0, { look: async (l) => l.map((t) => Object.assign({}, t, { rate: 30, pts: [{ t: now - 12 * 60000, total: 2 }, { t: now - 2 * 60000, total: 2 + mm }] })), spare: () => true }); return (await w.spots(now)).filter((s) => !s.home); };
+  const one = await go(0.3), lots = await go(4); assert.ok(one.length && one.every((s) => !s.firm)); assert.ok(lots.length && lots.every((s) => s.firm));
+});
