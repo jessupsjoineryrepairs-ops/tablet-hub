@@ -2405,8 +2405,10 @@ body:has(> #sheet.studio:not(.hidden)) #pages, body:has(> #sheet.studio:not(.hid
   #weatherCard .w-dialwrap { width: 250px; max-width: 250px; margin: 4px auto; align-self: center; }
   .fit1 #weatherCard .w-dialwrap { width: 185px; max-width: 185px; }
   .fit3 #weatherCard .w-dialwrap { width: 140px; max-width: 140px; min-height: 140px; }
-  #weatherCard .w-grid { width: max-content; gap: 10px; margin-left: auto; margin-right: auto; align-self: center; }
-  #weatherCard .w-grid > div { width: 100px !important; min-width: 100px; max-width: 100px; padding-left: 0 !important; padding-right: 0 !important; }
+  /* Top gust in the middle, rain and humidity close beside it whatever the numbers ("bring the outside ones closer together to the center", 2 January 2027) */
+  #weatherCard .w-grid { display: grid; grid-template-columns: 1fr auto 1fr; width: max-content; gap: 0; margin-left: auto; margin-right: auto; align-self: center; }
+  #weatherCard .w-grid > div { min-width: 0; max-width: none; padding-left: 10px !important; padding-right: 10px !important; white-space: nowrap; }
+  #weatherCard .w-grid > div:first-child { justify-self: end; } #weatherCard .w-grid > div:last-child { justify-self: start; }
   #weatherCard .w-old { width: 0; min-width: 100%; }
   .page-home .home-right #todayCard, .page-home .home-right #nowCard { align-self: flex-end; }
   .page-home .home-right .home-low { justify-content: flex-end !important; }
