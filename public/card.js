@@ -1,6 +1,6 @@
 // The control card that pops up when Nova changes a device: a dial for the heat pump's temperature, brightness for lights,
 // volume for TVs and speakers, plus the other things you're likely to want (modes, colours, effects). It closes by itself
-// after 10 seconds without a touch (the heat pump's after 20). Its widget on the home screen opens it too. Colours come from the hub's shared styles, so it follows the theme.
+// after 10 seconds without a touch (the heat pump's after 20), without a bar that counts down ("I don't want that little bar going down", 2 January 2027). Its widget on the home screen opens it too. Colours come from the hub's shared styles, so it follows the theme.
 (function () {
   'use strict';
   var U = window.HubUI;
@@ -17,9 +17,7 @@
   function has(d, c) { return d.caps && d.caps.indexOf(c) >= 0; }
   function poke() { // any touch keeps the card up for as long again
     clearTimeout(timer);
-    timer = setTimeout(hide, idle()); card.style.setProperty('--idle', idle() + 'ms');
-    var bar = card.querySelector('.ncard-bar i');
-    if (bar) { bar.style.animation = 'none'; void bar.offsetWidth; bar.style.animation = ''; }
+    timer = setTimeout(hide, idle());
   }
   function hide() { clearTimeout(timer); var empty = function () { box.innerHTML = ''; }; if (window.HubAway) HubAway.after(card, empty); else empty(); card.className = 'ncard neon hidden'; cur = null; from = null; }
   document.addEventListener('pointerdown', function (e) { // opened from its widget: a tap anywhere else closes it again
@@ -83,7 +81,6 @@
       h += '<div class="ndial-wrap" data-dial="volume">' + dialHtml({ min: 0, max: 100, value: v, big: String(v), small: 'Volume' }) + '</div>';
       if (has(d, 'playpause')) h += '<div class="ncard-row"><button data-ncard-play="' + (s.playing ? 'pause' : 'play') + '">' + (s.playing ? 'Pause' : 'Play') + '</button>' + (has(d, 'next') ? '<button data-ncard-play="next">Next</button>' : '') + '</div>';
     }
-    h += '<div class="ncard-bar"><i></i></div>';
     box.innerHTML = h;
   }
 
@@ -108,15 +105,14 @@
     if (wid && from === wid && cur) return hide();
     ids = (list || []).filter(function (i) { return state.devices[i]; });
     if (!ids.length) return;
-    cur = ids[0]; from = wid; lastPoke = Date.now();
+    cur = ids[0]; from = wid;
     if (set) want = { id: cur, set: set, until: Date.now() + 8000 };
     card.className = 'ncard neon';
     card.removeAttribute('style'); render(); if (node) U.menuPlace(card, node); poke(); // from its widget: right above that; otherwise where it always comes up
   }
   // Follow the device while the card is up (it changes as the hub confirms), but never while a finger is on the dial.
-  setInterval(function () { if (cur && !dragging && !pressed && !card.classList.contains('hidden')) { var y = box.scrollTop; render(); box.scrollTop = y; var bar = card.querySelector('.ncard-bar i'); if (bar) bar.style.animationDelay = '-' + Math.min(idle(), Date.now() - lastPoke) + 'ms'; } }, 900);
-  var lastPoke = Date.now();
-  ['pointerdown', 'pointermove', 'touchstart', 'input', 'click'].forEach(function (ev) { card.addEventListener(ev, function () { lastPoke = Date.now(); poke(); }, { passive: true }); });
+  setInterval(function () { if (cur && !dragging && !pressed && !card.classList.contains('hidden')) { var y = box.scrollTop; render(); box.scrollTop = y; } }, 900);
+  ['pointerdown', 'pointermove', 'touchstart', 'input', 'click'].forEach(function (ev) { card.addEventListener(ev, poke, { passive: true }); });
 
   card.addEventListener('pointerdown', function () { pressed = true; }); // never redrawn under a finger: the tap would be lost
   ['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, function () { setTimeout(function () { pressed = false; }, 60); }); });

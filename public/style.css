@@ -937,9 +937,6 @@ body.night .wx-line { stroke: #8b7cff; } body.night .wx-area { fill: #8b7cff; }
 .ncard-sw { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 8px; }
 .ncard-sw button { width: 38px; height: 38px; border-radius: 50%; border: 3px solid transparent; }
 .ncard-sw button.sel { border-color: #fff; box-shadow: 0 0 0 2px var(--brand); }
-.ncard-bar { height: 3px; border-radius: 2px; background: var(--line); margin-top: 14px; overflow: hidden; }
-.ncard-bar i { display: block; height: 100%; background: var(--brand); transform-origin: left; animation: ncardBar var(--idle, 10s) linear forwards; }
-@keyframes ncardBar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
 /* ======================================================================
    Redesign: deep navy and violet, glass cards, big room titles, stat chips, dial gauge, device table
    ====================================================================== */
@@ -2602,7 +2599,7 @@ body:has(> #sheet.studio:not(.hidden)) #pages, body:has(> #sheet.studio:not(.hid
 .neon .ndial .big { font-size: 54px; } .neon .ndial .small { fill: rgba(255,255,255,.8); } .neon .ncard-turn { margin-top: 2px; } .neon .ncard-turn .ndial { width: min(226px, 48vw); margin-bottom: -20px; } .neon .ncard-turn > button { width: 68px; height: 68px; font-weight: 400; background: rgba(139,124,255,.14); box-shadow: inset 0 0 0 1.4px rgba(185,176,255,.5); }
 .neon .lq-btns button { background: var(--hover); } .neon .lq-btns button:active, .neon .ncard-chips button:active, .neon .ncard-turn > button:active { background: rgba(255,255,255,.22); }
 .ncard-lab { margin: 12px 2px 6px; font-size: 13px; font-weight: 600; color: rgba(255,255,255,.72); } .neon .ncard-chips button { border-radius: 14px; } .ncard-chips.even { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 7px; margin: 0; overflow: visible; max-height: none; } .ncard-chips.even button { min-height: 42px; padding: 4px 2px; font-size: 14px; }
-.neon.ncard .lq-btns { margin: 6px 0 0; } .neon .ncard-bar i { background: linear-gradient(90deg, #6d5ef0, #b9b0ff); }
+.neon.ncard .lq-btns { margin: 6px 0 0; }
 #wPop { width: min(372px, 94vw); padding: 0; } #wPop:not(.hidden) { display: flex; flex-direction: column; } .wp-in { position: relative; min-height: 0; box-sizing: border-box; overflow-y: auto; padding: 18px 20px 20px; } #wPop .lq-make small { font-size: 15px; color: #fff; } #wPop .lq-every { border-top-color: rgba(185,176,255,.25); color: rgba(255,255,255,.8); }
 #wPop .dimr input[type=range]::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; background: linear-gradient(90deg, #6d5ef0, #b9b0ff var(--p), rgba(255,255,255,.14) var(--p)); box-shadow: 0 0 12px -2px rgba(139,124,255,.7); } #wPop .dimr input[type=range]::-webkit-slider-thumb { width: 30px; height: 30px; margin-top: -10px; background: #fff; box-shadow: 0 0 14px rgba(185,176,255,.95), 0 2px 6px rgba(0,0,0,.5); } #wPop.all-off .dimr input[type=range]::-webkit-slider-runnable-track { box-shadow: none; }
 @media (max-width: 900px) { #homeWidgets .wdg.w.info { gap: 0; padding: 4px 10px; } #homeWidgets .wdg.w.info .wbig { font-size: 1.7em; } #homeWidgets .wdg.w.info .wtop .wi { font-size: 1.1em; } #homeWidgets .wdg.w.info .wtop .wn, #homeWidgets .wdg.w.info .ws { font-size: .76em; } }
