@@ -20,7 +20,7 @@ test.before(() => { global.Date = Clock; store.save = () => {};
     return { status: 404, body: '' };
   }; });
 test.after(() => { global.Date = Real; });
-const fresh = (at) => { NOW = at; asked = []; rows = []; now = {}; code = 200; stuck = dated = 0; for (const k of ['wuAsked', 'gustToday', 'rainTight', 'weatherLast', 'weatherLive', 'weatherPlace']) delete db[k]; db.weather = { stationId: 'ITEST1', apiKey: 'k', units: 'm', consoleIp: '' }; const w = new Weather(); w.wetSoon = () => 0; return w; };
+const fresh = (at) => { NOW = at; asked = []; rows = []; now = {}; code = 200; stuck = dated = 0; for (const k of ['wuAsked', 'gustToday', 'rainTight', 'weatherLast', 'weatherLive', 'weatherPlace']) delete db[k]; fs.rmSync(path.join(process.env.HUB_DATA_DIR, 'weather'), { recursive: true, force: true }); db.weather = { stationId: 'ITEST1', apiKey: 'k', units: 'm', consoleIp: '' }; const w = new Weather(); w.wetSoon = () => 0; w.lookedAt = Infinity; return w; }; // (it doesn't look for the days before by itself here: that's test/yesterday.test.js)
 const run = async (w, mins, each) => { for (const end = NOW + mins * MIN; NOW < end; NOW += 15000) { if (each) each(NOW); await w.tick(); } };
 const top = (w) => w.view().data.gustTop, count = (what) => asked.filter((a) => what.test(a.p)).length;
 
@@ -56,7 +56,7 @@ test('a gust that the console sends here shows at once, and stays the top gust w
   const w = fresh(day), seen = []; now = { windGust: 12 }; await w.refresh(); w.on('change', (v) => seen.push(v.data.gustTop)); const send = (gust, wind) => w.ingestLocal(new URLSearchParams({ ID: 'hub', windgustmph: String(gust / 1.609344), windspeedmph: String((wind || 5) / 1.609344), tempf: '64' }));
   send(14); NOW += 300; send(30.4); assert.deepEqual(seen, [14, 30.4], 'also within a second of the one before'); assert.equal(w.view().data.gust, 30.4); NOW += 12000; send(9); assert.equal(top(w), 30.4); assert.equal(w.view().data.gust, 9);
   for (let i = 0; i < 30; i++) { NOW += MIN; send(10); } rows = [{ t: NOW - MIN, shown: 0, gust: 15 }]; w.lastHist = 0; await w.refresh(); assert.equal(top(w), 30.4, 'the history is newer and lacks it'); assert.equal(w.view().data.gustTopAt, day + 300);
-  const again = new Weather(); again.wetSoon = () => 0; await again.refresh(); assert.equal(top(again), 30.4, 'the hub restarted');
+  const again = new Weather(); again.wetSoon = () => 0; again.lookedAt = Infinity; await again.refresh(); assert.equal(top(again), 30.4, 'the hub restarted');
   asked = []; for (let i = 0; i < 240; i++) { NOW += 15000; send(20); await w.tick(); } assert.ok(asked.length <= 12, 'next to nothing is asked meanwhile: ' + asked.length);
   NOW = new Real(2027, 0, 3, 0, 1).getTime(); send(7); assert.equal(top(w), 7, 'a new day');
 });

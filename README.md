@@ -250,7 +250,8 @@ main tablet does all the work, so it must be on. The exact address is in the hub
   themselves (the hub checks every 3 hours) and photos you remove disappear. The pictures are saved on the tablet, so
   the slideshow keeps going if the internet drops. (Google has no official way to read albums any more, so this reads the
   album's shared page: if Google changes that page, it may need an update.)
-- **Weather:** your Holman station sends its readings to Weather Underground, and the hub reads them from there.
+- **Weather:** your Holman station sends its readings to Weather Underground, and the hub reads them from there. The last week's readings also stay on the tablet
+  (`data/weather/`), so yesterday is there straight after midnight, whatever Weather Underground has by then.
   The pictures and the chance of rain are five forecasts put together (European, British, German, American and Canadian, through Open-Meteo); the next three hours come from the rain radar.
   **Next rain** (a tap on the few words about rain) is everything put together (`core/raincast.js`): your gauge, the stations near it, the rain radar, Rainbow, and seven weather services (those five, and the French and Japanese ones),
   asked together once every half hour: some 1,500 questions a month, free, without a key. One answer on top (is it coming, when, how hard), the chance for each of the next twelve hours, and what each of them says by itself.
