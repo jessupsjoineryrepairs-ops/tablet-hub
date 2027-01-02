@@ -651,8 +651,8 @@ function weatherCloud(ip) {
       return reply(200, { observations: [{ stationID: st.station, neighborhood: 'Home', obsTimeUtc: new Date().toISOString(), lat: -41.29, lon: 174.78,
         humidity: 62, winddir: 225, uv: 3, solarRadiation: 410.2, metric }] });
     }
-    if (u.pathname === '/v2/pws/history/all') { // a reading every 5 minutes; the strongest gust is at 3:40 pm, and stronger on later dates
-      const q = u.searchParams.get('date'), y = +q.slice(0, 4), mo = +q.slice(4, 6) - 1, dd = +q.slice(6), obs = [];
+    if (u.pathname === '/v2/pws/history/all' || u.pathname === '/v2/pws/observations/all/1day') { // a reading every 5 minutes; the strongest gust is at 3:40 pm, and stronger on later dates
+      const n = new Date(), q = u.searchParams.get('date') || String(n.getFullYear() * 10000 + (n.getMonth() + 1) * 100 + n.getDate()), y = +q.slice(0, 4), mo = +q.slice(4, 6) - 1, dd = +q.slice(6), obs = [];
       for (let k = 0; k < 288; k++) {
         const at = new Date(y, mo, dd, 0, k * 5); if (at > new Date()) break;
         const day = Math.max(0, Math.sin((k - 72) / 144 * Math.PI)), g = k === 188 ? 40 + dd : Math.round((6 + 22 * day + (k * 37 % 11)) * 10) / 10;
