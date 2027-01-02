@@ -67,6 +67,8 @@ const SAY = { bike: 'bike scooter motorbike', person: 'person people somebody so
 const ALSO = { courier: ['courier', 'deliver', 'parcel', 'package', 'postie', 'box '], man: ['man ', 'men ', 'guy'], woman: ['woman', 'women', 'lady'], kid: ['kid', 'child', 'boy', 'girl'], dog: ['dog', 'pupp'], cat: ['cat ', 'cats ', 'kitten'], bike: ['bike', 'bicycl', 'cycl', 'scooter', 'motorb'], ute: ['ute', 'pickup', 'pick up'], truck: ['truck', 'ute ', 'van ', 'lorry'], van: ['van ', 'vans ', 'minivan', 'truck '], scooter: ['scooter', 'moped'], motorbike: ['motorb', 'motorc', 'dirt bike', 'mini bike', 'minibike'], grey: ['grey', 'gray', 'silver'], rubbish: ['rubbish', 'bin ', 'bins '] };
 Object.assign(ALSO, { delivery: ALSO.courier, deliveries: ALSO.courier, parcel: ALSO.courier, package: ALSO.courier, post: ALSO.courier, postie: ALSO.courier, mail: ALSO.courier.concat('mail'), men: ALSO.man, women: ALSO.woman, lady: ALSO.woman, child: ALSO.kid, children: ALSO.kid, boy: ALSO.kid, girl: ALSO.kid, bicycle: ALSO.bike, scooter: ALSO.bike, pickup: ALSO.ute, gray: ALSO.grey, silver: ALSO.grey, people: ['person'], bin: ALSO.rubbish, star: ['star '], starred: ['star '] });
 // An Arlo's recording: Arlo itself thought it worth keeping, so it's always in the list, whatever was in it.
+const box = (d) => [d.x, d.y, d.w, d.h].map((v) => Math.round(v * 1000) / 1000), unbox = (l) => (l ? { x: l[0], y: l[1], w: l[2], h: l[3] } : null);
+const near = (a, b) => { const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y); return w > 0 && h > 0 && w * h > 0.3 * Math.min(a.w * a.h, b.w * b.h); };
 const ofArlo = (x) => String(x.id)[0] === 'a', idOf = (r) => 'a' + Number(r.at).toString(36) + require('crypto').createHash('sha1').update(String(r.id)).digest('hex').slice(0, 5);
 // How often a recording was gone through: 2 is with parked cars and insects known for what they are, 3 with cars only when they're seen to drive, 4 with the bushes of the garden known for what they are. HEARD: the same for its sound.
 const NOW = 5, HEARD = 2, VEHICLE = '(?:van|ute|truck|car|vehicle|pickup|suv|bus|sedan|hatchback|wagon|lorry)s?';
@@ -122,12 +124,35 @@ class Nights extends EventEmitter {
     const eye = this.lookout.eye; if (!eye || this.sorting) return; this.sorting = true; let n = 0, waits = 60;
     try {
       for (;;) {
-        const l = this.book.clips.filter((c) => this._todo(c)), day = l.filter((c) => dayAt(c.at) === this.want), both = (c) => has(c, 'car', 'truck') && has(c, 'person', 'animal'), x = day.find(both) || day[0] || l.find(both) || l[0]; if (!eye.ok) break; if (!x) { const y = this.book.clips.find((c) => this._which(c)); if (!y) break; while (this.looking || this.fetching || this.held > Date.now()) await wait(1000); if (!this.book.clips.includes(y)) continue; if (!(await this._beast(y))) break; n++; this.save(n % 8 !== 0); await wait(SLOW_MS / 4); continue; } // (the day somebody is looking at goes first: "there's no cars on all cameras on the 27th"; and people that are under the cars as well before the rest)
+        const l = this.book.clips.filter((c) => this._todo(c)), day = l.filter((c) => dayAt(c.at) === this.want), both = (c) => has(c, 'car', 'truck') && has(c, 'person', 'animal'), x = day.find(both) || day[0] || l.find(both) || l[0]; if (!eye.ok) break; if (!x) { const z = this.book.clips.find((c) => this._leafy(c)), y = z || this.book.clips.find((c) => this._which(c)); if (!y) break; while (this.looking || this.fetching || this.held > Date.now()) await wait(1000); if (!this.book.clips.includes(y)) continue; if (!(z ? await this._leaves(y) : await this._beast(y))) break; if (z) this.save(); n++; this.save(n % 8 !== 0); await wait(SLOW_MS / 4); continue; } // (the day somebody is looking at goes first: "there's no cars on all cameras on the 27th"; and people that are under the cars as well before the rest)
         while (waits-- > 0 && this.lookout.live && this.lookout.live.busy && this.lookout.live.busy()) await wait(5000); while (this.looking || this.fetching || this.held > Date.now()) await wait(1000); if (!this.book.clips.includes(x) || !this._todo(x)) continue; // (what just came goes first)
         if (x.best) { await this._eye(x); if (!x.eyed) break; x.v = NOW; } else if (!(await this._again(x))) break;
         this.save(++n % 8 !== 0); await wait(SLOW_MS / 4);
       }
     } finally { this.sorting = false; if (n) this.save(); }
+  }
+  // Somebody in a recording that was sorted before it was known that a bush at dusk is a bush, or before somebody said so of that place: looked at once more, quietly, after everything else. Nobody is taken away there who goes
+  // anywhere or is seen anywhere but where a bush stands. (No question to Google: what it said stays, unless it's plain that it was the bush.)
+  _leafy(c) { return !c.leaf && !c.raw && !c.best && !c.truck && !c.mine && !c.blind && !!c.film && has(c, 'person') && !has(c, 'bike') && this.outside(c) && (!ofArlo(c) || this._spots(c.cam).length > 0); }
+  async _leaves(x) {
+    const eye = this.lookout.eye, o = { early: !ofArlo(x), spots: this._spots(x.cam) }, others = this._others(x), y = { len: x.len }; let r, bush = false;
+    try {
+      this._moved(y, await goThrough(this.file(x.film), true)); const v = long(y.best); r = await eye.recording(this.file(x.film), v.concat(long(y.more)), x.len, !!x.dim, ofArlo(x), others, true, o); if (!r.kinds.includes('person') && !y.went) {
+        const m = v[v.length >> 1], b = r.bush || [], l = (x.who ? [Object.assign({ t: m.t }, unbox(x.who))] : await this._perhaps(x, m)).filter((d) => !b.some((e) => near(d, e))); bush = b.length + l.length > 0; for (const d of l) if (bush) bush = !!(await eye.stands(Object.assign({ file: this.file(x.film), t: Math.max(0, Math.min(x.len - 0.2, d.t)), len: x.len, box: { x: d.x, y: d.y, w: d.w, h: d.h }, is: 'person', others }, o))); } // (all of them: one that doesn't just stand there may be who was meant)
+    } catch (e) { if (!eye.ok || /^The eye/.test(e.message)) return false; } x.leaf = 1; if (!r || !this.book.clips.includes(x) || x.mine) return true; for (const b of r.bush || []) if (b.sure) this._spot(x, b);
+    if (r.kinds.includes('person')) { if (r.at && r.at.is === 'person') x.who = box(r.at); return true; } if (!bush) return true; const l = kindsOf(x).filter((k) => k !== 'person'); set(x, l); x.eyed = Object.assign({}, x.eyed, { person: 0 }); x.what = l.length ? r.what || '' : ''; if (!l.length) this._nothing(x); return true;
+  }
+  // Where the person could be that somebody saw in it: where it looks a little like one, and else where it moved most.
+  async _perhaps(x, m) { const eye = this.lookout.eye, l = eye.faint ? await eye.faint(this.file(x.film), x.len) : []; return l.length ? l : m && m.w * m.h < 0.4 ? [m] : []; }
+  // "Not a person": it goes out of the list, and the hub knows from then on that a bush stands there. The other recordings of that camera are held against it as well, quietly.
+  _nobody(x) {
+    const l = kindsOf(x).filter((k) => k !== 'person' && k !== 'bike'); set(x, x.truck ? l.concat(x.kind || []) : l); if (!x.truck) x.what = l.length && x.what ? String(x.what).replace(/^.*?\b(?:person|people)\b[^,]*?(?:,| and )\s*/i, '') : ''; if (/\b(?:person|people|man|men|woman|women|somebody|someone|boy|girl|child|kid)\b/i.test(x.what || '')) x.what = ''; else if (x.what) x.what = x.what[0].toUpperCase() + x.what.slice(1); if (!l.length) this._nothing(x); x.mine = Date.now(); x.not = 1; this._done(x);
+    const learn = async () => {
+      let d = unbox(x.who); const eye = this.lookout.eye;
+      if (!d && eye && eye.ok) try { const r = await eye.recording(this.file(x.film), [], x.len, !!x.dim, true); if (r.at && r.at.is === 'person') d = r.at; } catch (e) { /* then by what moved */ }
+      if (!d && eye && eye.ok) try { const y = { len: x.len }; this._moved(y, await goThrough(this.file(x.film), true)); const v = long(y.best), m = v[v.length >> 1], l = await this._perhaps(x, m); d = (m.w * m.h < 0.4 && l.find((e) => near(e, m))) || l[0]; } catch (e) { /* not to be told */ } // (the one that moves, when there are several)
+      if (!d || !x.not) return; x.who = box(d); this._spot(x, d, true); for (const c of this.book.clips) if (c.cam === x.cam && c !== x && c.leaf && !c.mine && has(c, 'person') && (!c.who || near(unbox(c.who), d))) c.leaf = undefined; this.save(); this._sort();
+    }; this.taught = learn().catch((e) => console.warn('[nights] ' + e.message));
   }
   // An animal that was called something before the tablet could tell a dog from above from a cat (core/eye/which.js): looked at once more, after everything else, and only for that.
   _which(c) { return !c.raw && !c.best && !c.truck && !c.blind && !c.pet && !!c.film && has(c, 'animal') && !/\bdogs?\b/i.test(c.what || '') && !!this.lookout.eye.which; }
@@ -140,7 +165,7 @@ class Nights extends EventEmitter {
   async _again(x) {
     const y = { id: x.id, at: x.at, cam: x.cam, name: x.name, film: x.film, len: x.len, kind: null, again: true }; try { const g = await goThrough(this.file(x.film), true); this._moved(y, g); y.dim = g.dim || undefined; await this._eye(y); } catch (e) { y.eyed = {}; y.blind = true; } if (!y.eyed) return false;
     const was = kindsOf(x), old = x.eyed, now = kindsOf(y), late = x.v === 2, leafy = x.v === 3, more = x.v === 4, keeps = was.filter((k) => (k === 'car' || k === 'truck' ? !(y.parked || (this._lot(x.cam) && has(x, 'person', 'animal'))) : late || more ? true : leafy && !(old && old[k]) ? true : k === 'bike' ? wheels(x.what) : wheels(x.what) || (!y.doubt && !old))), l = now.concat(keeps.filter((k) => !(k === 'car' && now.includes('truck')))), gone = was.filter((k) => !l.includes(k));
-    x.eyed = late || more ? Object.assign({}, old, y.eyed) : y.eyed; x.v = NOW; x.lot = y.lot; x.blind = y.blind; if (y.pet) x.pet = Object.assign({}, x.pet, y.pet); set(x, l); if (gone.some((k) => k === 'car' || k === 'truck') && !l.some((k) => k === 'car' || k === 'truck')) x.what = without(x.what); if (!l.length || gone.some((k) => k !== 'car' && k !== 'truck')) x.what = y.what || '';
+    x.eyed = late || more ? Object.assign({}, old, y.eyed) : y.eyed; x.v = NOW; x.leaf = 1; x.who = y.who || x.who; x.lot = y.lot; x.blind = y.blind; if (y.pet) x.pet = Object.assign({}, x.pet, y.pet); set(x, l); if (gone.some((k) => k === 'car' || k === 'truck') && !l.some((k) => k === 'car' || k === 'truck')) x.what = without(x.what); if (!l.length || gone.some((k) => k !== 'car' && k !== 'truck')) x.what = y.what || '';
     if (l.length) { x.none = undefined; if (!x.what || !was.length) x.what = y.what || x.what || ''; } else if (y.none) x.none = true;
     // Nothing it knows, or somebody that it isn't sure of: Google is asked, together with others.
     const faint = l.some((k) => (k === 'person' || k === 'animal') && !((x.eyed[k] || 0) >= 0.75)); if (!late && !x.none && y.best && this.outside(x) && (faint || (!l.length && y.went))) Object.assign(x, { best: y.best, more: y.more, went: y.went, bush: y.bush });
@@ -239,13 +264,13 @@ class Nights extends EventEmitter {
   // What is still to be looked at comes when it's known what it is. But nothing gets lost: what can't be looked at, because its film can't be read or the eye rests, is in the list.
   _looked(c) { return !!c.told || (!!c.eyed && !c.blind); }
   _waits(c) { const eye = this.lookout.eye; return !!(eye && eye.ok) && !!(c.raw || (c.best && !c.eyed) || this._todo(c)); }
-  _only(c) { return !c.none && !kindsOf(c).length && !c.truck && !c.keep && (c.mine ? !(Date.now() - c.mine < 600000) : this._looked(c)); } // (only movement. Put under nothing by hand: it goes too, but not while somebody still chooses)
+  _only(c) { return !c.none && !kindsOf(c).length && !c.truck && !c.keep && (c.mine ? !!c.not || !(Date.now() - c.mine < 600000) : this._looked(c)); } // (only movement. Put under nothing by hand: it goes too, but not while somebody still chooses)
   _fits(c) { return !c.none && (!!c.keep || !!c.truck || (dayAt(c.at) > daysAgo(NIGHTS) && (!!sofar(c).length || (!this._only(c) && !this._waits(c))))); }
   // ---- The first look ---- "I want them to be on the hub like as soon as possible" (2 January 2027). What just came in is in the list as soon as somebody in it is plain to see; all of it is gone through after that.
   // views: where and when something moved (none: whole pictures, from the beginning).
   async _peek(x, film, views, len) {
     const eye = this.lookout.eye; if (!eye || !eye.ok || !eye.peek || x.eyed) return; x.peeked = (x.peeked || 0) + 1;
-    try { const r = await eye.peek(film, views, len); if (r.kinds.length && !x.eyed) { x.peek = r.kinds; x.peekAt = short([r.at])[0]; this._there(x); if (x.film) this.save(); } } catch (e) { /* then the whole look tells */ }
+    try { const r = await eye.peek(film, views, len, this._spots(x.cam)); if (r.kinds.length && !x.eyed) { x.peek = r.kinds; x.peekAt = short([r.at])[0]; this._there(x); if (x.film) this.save(); } } catch (e) { /* then the whole look tells */ }
   }
   // How long after its end was it in the list? For the settings: the last ten of each camera.
   _there(x) { if (x.lag !== undefined || !x.film || !sofar(x).length) return; const ms = Date.now() - x.at - (x.len || 0) * 1000; x.lag = ms > -5000 && ms < 1800000 ? Math.max(0, Math.round(ms / 1000)) : null; }
@@ -271,18 +296,28 @@ class Nights extends EventEmitter {
   // Nothing that anybody wants to see.
   _nothing(x) { x.none = ofArlo(x) ? undefined : true; }
   // Recordings of the same camera at other hours, the nearest first: what stands there in those as well is the garden. (By night it looks for others of the night.)
-  _others(x) { const l = []; for (const c of this.book.clips.filter((y) => y.cam === x.cam && y.id !== x.id && !y.raw && y.film && !!y.dim === !!x.dim && Math.abs(y.at - x.at) > 45 * 60000).sort((a, b) => Math.abs(a.at - x.at) - Math.abs(b.at - x.at))) if (l.length < 10 && l.every((y) => Math.abs(y.at - c.at) > 45 * 60000)) l.push(c); return l.map((c) => this.file(c.film)); }
+  // (In the last light of the day there are none that are as dark: then the ones of about that time on the days before, and after those the others. 2 January 2027.)
+  _others(x) {
+    const l = [], off = (c) => { const h = Math.abs(c.at - x.at) % DAY; return Math.min(h, DAY - h); }, rank = (c) => (off(c) < 40 * 60000 ? 0 : !!c.dim === !!x.dim ? 1 : 2);
+    for (const c of this.book.clips.filter((y) => y.cam === x.cam && y.id !== x.id && !y.raw && y.film && Math.abs(y.at - x.at) > 45 * 60000).sort((a, b) => rank(a) - rank(b) || Math.abs(a.at - x.at) - Math.abs(b.at - x.at))) if (l.length < 10 && l.every((y) => Math.abs(y.at - c.at) > 45 * 60000)) l.push(c); return l.map((c) => this.file(c.film));
+  }
+  // Where bushes are known to stand in this camera's picture: what the hub found at two different hours at least, and what somebody said isn't a person. (Forgotten when none was seen there for a month.)
+  _spots(cam) { return ((this.book.spots || {})[cam] || []).filter((s) => s.you || s.n > 1).map(({ x, y, w, h }) => ({ x, y, w, h })); }
+  _spot(x, d, you) {
+    if (!d) return; const all = this.book.spots = this.book.spots || {}, now = x.at || Date.now(), l = all[x.cam] = (all[x.cam] || []).filter((s) => now - s.at < 30 * DAY), lap = (a, b) => { const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x), h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y); return w > 0 && h > 0 ? w * h / (a.w * a.h + b.w * b.h - w * h) : 0; }, r = (v) => Math.round(v * 1000) / 1000;
+    let s = l.find((y) => lap(y, d) > 0.45); if (!s) { s = { x: r(d.x), y: r(d.y), w: r(d.w), h: r(d.h), n: 0, at: 0 }; l.push(s); } if (you) s.you = 1; if (Math.abs(now - s.at) > 45 * 60000) s.n++; s.at = Math.max(s.at, now); while (l.length > 12) l.splice(l.reduce((a, y, i) => ((y.you ? 1e6 : 0) + y.n < (l[a].you ? 1e6 : 0) + l[a].n ? i : a), 0), 1);
+  }
   // Google sees somebody and the tablet saw nobody: is that a bush that stands there at other hours as well? Then it goes, and what was said about it. a.box: where, [top, left, bottom, right] of the whole picture, 0 to 1000.
   async _bush(x, a) {
     const eye = this.lookout.eye, all = [].concat(a.kinds || a.kind || []).map((k) => String(k).toLowerCase().trim()), is = ['person', 'animal'].filter((k) => all.includes(k)), b = a.box; if (!x.eyed || is.length !== 1 || all.includes('bike') || x.eyed[is[0]] >= 0.75 || !Array.isArray(b) || b.length !== 4 || !eye || !eye.ok || !eye.stands || !this.outside(x)) return a;
-    const [t, l, d, r] = b.map((v) => Math.max(0, Math.min(1, Number(v) / 1000))), others = this._others(x), v = long(x.best); if (!(d - t > 0.02 && r - l > 0.01) || (d - t) * (r - l) > 0.5 || !others.length) return a;
-    try { if (!(await eye.stands({ file: this.file(x.film), t: Math.max(0, Math.min(x.len - 0.2, v[v.length >> 1].t)), len: x.len, box: { x: l, y: t, w: r - l, h: d - t }, is: is[0] === 'person' ? 'person' : 'dog', others }))) return a; } catch (e) { return a; }
-    if (x.eyed[is[0]]) x.eyed = Object.assign({}, x.eyed, { [is[0]]: 0 }); const kinds = all.filter((k) => k !== is[0]); return { kinds, what: kinds.length ? x.what || '' : '' };
+    const [t, l, d, r] = b.map((v) => Math.max(0, Math.min(1, Number(v) / 1000))), others = this._others(x), spots = this._spots(x.cam), early = !ofArlo(x), v = long(x.best); if (!(d - t > 0.02 && r - l > 0.01) || (d - t) * (r - l) > 0.5 || !(others.length || early || spots.length)) return a;
+    if (is[0] === 'person') x.who = box({ x: l, y: t, w: r - l, h: d - t }); try { if (!(await eye.stands({ file: this.file(x.film), t: Math.max(0, Math.min(x.len - 0.2, v[v.length >> 1].t)), len: x.len, box: { x: l, y: t, w: r - l, h: d - t }, is: is[0] === 'person' ? 'person' : 'dog', others, early, spots }))) return a; } catch (e) { return a; }
+    this._spot(x, { x: l, y: t, w: r - l, h: d - t }); x.who = undefined; if (x.eyed[is[0]]) x.eyed = Object.assign({}, x.eyed, { [is[0]]: 0 }); const kinds = all.filter((k) => k !== is[0]); return { kinds, what: kinds.length ? x.what || '' : '' };
   }
   async _eye(x) {
     const eye = this.lookout.eye, said = x.said = x.said || kindsOf(x); let r = null, l = said; // (said: what Arlo says it was)
-    if (eye && eye.ok) try { r = await eye.recording(this.file(x.film), long(x.best).concat(long(x.more), x.peekAt ? long([x.peekAt]) : []), x.len, !!x.dim, ofArlo(x), this.outside(x) ? this._others(x) : undefined, !!x.again); } catch (e) { if (eye.ok && !/^The eye/.test(e.message)) { x.eyed = {}; x.blind = true; } } // (a film it can't read: not tried again)
-    if (r) { if (r.tell !== undefined) x.pet = Object.assign({}, x.pet, { tell: r.tell }); x.eyed = r.sure || {}; x.v = NOW; x.blind = undefined; x.lot = r.parked ? 1 : undefined; x.parked = r.parked || (!r.kinds.some((k) => k === 'car' || k === 'truck') && r.kinds.some((k) => k === 'person' || k === 'animal') && this._lot(x.cam)) || undefined; if (r.doubt) x.doubt = x.went = true; x.bush = r.bush; if (r.unsure) for (const k of ['person', 'animal']) if (x.eyed[k] > 0.7) x.eyed[k] = 0.7; l = r.kinds.concat(said.filter((k) => !(k === 'car' && (r.kinds.includes('truck') || r.parked)))); if (!x.truck && r.what) x.what = r.what; if (r.at && ofArlo(x)) { x.hit = Math.round(Math.max(0, r.at.t - 1.5) * 10) / 10; if (!x.again && await this._pic(x, [r.at])) x.shape = (x.shape || 0) + 1; else x.seenAt = r.at; } } else if (!l.length && x.cars) l = ['car']; // (by its shape, then)
+    if (eye && eye.ok) try { r = await eye.recording(this.file(x.film), long(x.best).concat(long(x.more), x.peekAt ? long([x.peekAt]) : []), x.len, !!x.dim, ofArlo(x), this.outside(x) ? this._others(x) : undefined, !!x.again, { early: !ofArlo(x), spots: this._spots(x.cam) }); } catch (e) { if (eye.ok && !/^The eye/.test(e.message)) { x.eyed = {}; x.blind = true; } } // (a film it can't read: not tried again)
+    if (r) { if (r.tell !== undefined) x.pet = Object.assign({}, x.pet, { tell: r.tell }); x.eyed = r.sure || {}; x.v = NOW; x.blind = undefined; x.lot = r.parked ? 1 : undefined; x.parked = r.parked || (!r.kinds.some((k) => k === 'car' || k === 'truck') && r.kinds.some((k) => k === 'person' || k === 'animal') && this._lot(x.cam)) || undefined; if (r.doubt) x.doubt = x.went = true; x.bush = r.bush && r.bush.map((b) => Math.round((b.x + b.w / 2) * 100) / 100); for (const b of r.bush || []) if (b.sure) this._spot(x, b); x.leaf = 1; x.who = r.at && r.at.is === 'person' ? box(r.at) : undefined; if (r.unsure) for (const k of ['person', 'animal']) if (x.eyed[k] > 0.7) x.eyed[k] = 0.7; l = r.kinds.concat(said.filter((k) => !(k === 'car' && (r.kinds.includes('truck') || r.parked)))); if (!x.truck && r.what) x.what = r.what; if (r.at && ofArlo(x)) { x.hit = Math.round(Math.max(0, r.at.t - 1.5) * 10) / 10; if (!x.again && await this._pic(x, [r.at])) x.shape = (x.shape || 0) + 1; else x.seenAt = r.at; } } else if (!l.length && x.cars) l = ['car']; // (by its shape, then)
     this._is(x, l); this._there(x); if (x.eyed) x.peek = x.peekAt = undefined; if (!this.outside(x)) return this._done(x); if (r && !l.length && !x.went) { this._nothing(x); return this._done(x); } this.save(); // (rain, leaves, a light: nothing that anybody wants to see)
   }
   // Does a car stand in this camera's picture most of the time? Then somebody who walks there close by can hide it altogether, and "a car" from anybody else (Arlo, Google) is that one.
@@ -398,7 +433,9 @@ class Nights extends EventEmitter {
     if (b.pet) { const name = pets.clean(b.pet.name, 30), looks = pets.clean(b.pet.looks, 90); if (name || looks) d.pet = { name, looks }; else delete d.pet; }
     if (x && b.ours !== undefined) { x.pet = Object.assign({}, x.pet, { mine: !!b.ours }); if (b.ours && !has(x, 'animal')) this._is(x, kindsOf(x).concat('animal')); }
     if (x && b.keep !== undefined) x.keep = b.keep ? true : undefined; if (x && b.seen) x.seen = true;
-    if (x && Array.isArray(b.kinds)) { const l = KINDS.filter((k) => b.kinds.includes(k)); this._is(x, l); if (!x.truck && x.what && !l.some((k) => (k === 'bike' ? wheels(x.what) : false))) x.what = String(without(x.what) || x.what); x.mine = Date.now(); x.none = undefined; this._done(x); } // (put right by hand: that stays)
+    if (x && b.nobody) this._nobody(x);
+    if (x && Array.isArray(b.kinds)) { const l = KINDS.filter((k) => b.kinds.includes(k)); if (x.not && l.includes('person')) { x.not = undefined; const d = unbox(x.who), s = (this.book.spots || {})[x.cam] || []; if (d) this.book.spots[x.cam] = s.filter((y) => !(y.you && near(y, d))); } // (it was somebody after all)
+      this._is(x, l); if (!x.truck && x.what && !l.some((k) => (k === 'bike' ? wheels(x.what) : false))) x.what = String(without(x.what) || x.what); x.mine = Date.now(); x.none = undefined; this._done(x); } // (put right by hand: that stays)
     if (x && b.remove) { const s = x.truck && (this.lookout.d.seen || []).some((y) => y.id === x.truck); if (s) this.lookout.change({ id: x.truck, remove: true }); this._gone(x); }
     if (b.id && b.seen && b.keep === undefined && !b.kind && !b.remove) return this.save(true); this.store.save(); this.save(); this.lookout.sync();
   }
