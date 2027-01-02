@@ -18,7 +18,7 @@ function data() {
   db.automation.schedules = db.automation.schedules || [];
   return db.automation;
 }
-const RETRY_MS = 30 * 60000, CATCH_UP_MS = 12 * 3600000, OFF_KINDS = ['light', 'plug', 'fan', 'climate'], AGAIN_MS = Number(process.env.HUB_SCENE_AGAIN_MS) || 2500;
+const RETRY_MS = 30 * 60000, CATCH_UP_MS = 12 * 3600000, OFF_KINDS = ['light', 'plug', 'fan', 'climate'], AGAIN_MS = Number(process.env.HUB_SCENE_AGAIN_MS) || 2500, SOON_MS = Number(process.env.HUB_SCENE_SOON_MS) || 10000;
 const newId = () => crypto.randomBytes(4).toString('hex');
 const pad = (n) => String(n).padStart(2, '0');
 const hhmm = (d) => pad(d.getHours()) + ':' + pad(d.getMinutes());
@@ -215,7 +215,9 @@ class Automation extends EventEmitter {
       else if (old && old.enabled) this.setScheduleEnabled(old.id, false);
     };
     if (scene.show && typeof t.show === 'boolean') { if (t.show) delete scene.show.off; else { scene.show.off = true; delete scene.showing; } }
-    put(was.on, on, days, 'on');
+    // Just for once, and changed while it is on: it has begun already. It would come on once more the next day, with nothing left to switch it off.
+    const begun = !!was.on && !was.on.enabled && !was.on.days.length && !days.length && was.on.time === on && !!off && this._going(scene, new Date());
+    put(was.on, on, days, 'on'); if (begun) was.on.enabled = false;
     put(was.off, off, offDays, 'off');
     this._changed();
     return scene;
@@ -278,7 +280,14 @@ class Automation extends EventEmitter {
   // Whoever gave it something else since then goes first.
   _watch(todo, { failed, left, last }, scene) {
     const ids = Array.from(new Set(todo.map((x) => x.deviceId))).filter((id) => !left.includes(id) && (last.get(id) || 0) === ((this.registry.lookAt || {})[id] || 0));
-    for (const id of ids) if ((this.registry.get(id) || {}).kind === 'light') this.watched.set(id, { scene, steps: todo.filter((x) => x.deviceId === id), off: todo.some((x) => x.deviceId === id && x.action === 'power' && !x.value), failed: failed.some((x) => x.id === id), at: Math.max(Date.now(), (this.registry.lookAt || {})[id] || 0), tries: 0, until: Date.now() + 600000 });
+    const lights = ids.filter((id) => (this.registry.get(id) || {}).kind === 'light'), isOff = (x) => x.action === 'power' && !x.value;
+    // One that was switched off is looked at after ten seconds already. Left any longer, one that came on again by itself counts as switched on by somebody (registry.js: lookSeen).
+    const dark = lights.filter((id) => todo.some((x) => x.deviceId === id && isOff(x))); if (dark.length) { const t = setTimeout(() => this._dark(dark).catch((e) => console.error('[scene] ' + e.message)), SOON_MS); if (t.unref) t.unref(); }
+    for (const id of lights) this.watched.set(id, { scene, steps: todo.filter((x) => x.deviceId === id), off: todo.some((x) => x.deviceId === id && isOff(x)), failed: failed.some((x) => x.id === id), at: Math.max(Date.now(), (this.registry.lookAt || {})[id] || 0), tries: 0, until: Date.now() + 600000 });
+  }
+  async _dark(ids) {
+    const r = this.registry, todo = ids.filter((id) => (this.watched.get(id) || {}).off); if (!todo.length) return;
+    if (r.refresh) await Promise.all(todo.map((id) => Promise.resolve(r.refresh(r.get(id), true)).catch(() => {}))); return this._keep(Date.now());
   }
   // Told a colour, but it goes on with an effect, or (a Tapo light, which says exactly what it shows) has another one.
   _otherColour(d, col) {
@@ -294,7 +303,7 @@ class Automation extends EventEmitter {
         const d = this.registry.get(id), want = (w.steps.find((x) => x.action === 'effect') || {}).value, fx = this.registry.fx;
         const on = w.failed && now > w.until && w.scene && !w.off && this._going(w.scene, new Date(now)); // still its hours, and it never answered: once a minute until it does
         if (!d || (now > w.until && !on) || (!w.failed && w.tries >= 3) || ((this.registry.lookAt || {})[id] || 0) > w.at) return this.watched.delete(id);
-        if (now - w.at < (on ? 60000 : 15000)) return;
+        if (now - w.at < (on ? 60000 : w.off && !w.failed && d.online !== false && (d.state || {}).on ? SOON_MS * 0.9 : 15000)) return;
         // Only where it's certain what plays: an effect from the hub, or a strip, which says it itself.
         const s = d.state || {}, plays = (fx && fx.current(id)) || (want && (d.info || {}).strip && !['tapo:other', 'strip:rainbow'].includes(s.effect) ? s.effect || null : undefined); // (those two may be ours, dressed up: see tapo-along.js)
         if (w.off && !w.failed && s.on === false) return this.watched.delete(id); // it's off: whoever switches it on from now on may
@@ -334,12 +343,13 @@ class Automation extends EventEmitter {
   }
 
   // Two light schedules that want the same lights at the same time: the one that was saved last has them, until it goes off itself. -> the lights schedule s must leave alone
-  _newer(s, now) {
+  // ends: schedule s switches them off. One that the other schedule keeps off as well is no reason to leave it on, and nothing would ever switch it off then.
+  _newer(s, now, ends) {
     const mine = s.offOf || s.sceneId, out = new Set();
     for (const y of data().scenes) {
       const t = this.sceneSchedules(y), off = this.offScene(y); if (!t.on || t.on === s || t.off === s || y.id === mine || (off && off.id === mine) || !((t.on.armedAt || 0) > (s.armedAt || 0))) continue;
       if (!this._going(y, now) && !(t.on.enabled && !(t.off && t.off.enabled) && t.on.time === s.time && t.on.days.includes(now.getDay()))) continue;
-      for (const st of y.actions) if ((this.registry.get(st.deviceId) || {}).kind === 'light') out.add(st.deviceId);
+      for (const st of y.actions) if ((this.registry.get(st.deviceId) || {}).kind === 'light' && !(ends && y.actions.some((x) => x.deviceId === st.deviceId && x.action === 'power' && !x.value))) out.add(st.deviceId);
     }
     return out;
   }
@@ -495,7 +505,7 @@ class Automation extends EventEmitter {
       s.lastRun = Date.now();
       if (!s.days.length) s.enabled = false;
     }
-    const skip = this._newer(s, now), free = (x) => !skip.has(x.deviceId); let result;
+    const skip = this._newer(s, now, this._ends(s)), free = (x) => !skip.has(x.deviceId); let result;
     // "When a playlist is running, it has to override schedules" (30 December 2026): core/lightlists.js says which lights those are, and gives them back when it's stopped.
     if (only) { for (const d of this.registry.list()) if (!only.has(d.id)) skip.add(d.id); } else if (this.held) for (const id of this.held(s, Array.from(this._uses(s)).filter((x) => !skip.has(x)))) skip.add(id);
     const ends = s.offOf && this.scene(s.offOf) ? this.offSteps(this.scene(s.offOf)) : s.sceneId && this.scene(s.sceneId) ? this.scene(s.sceneId).actions.filter((x) => x.action === 'power' && !x.value) : [];
@@ -543,11 +553,20 @@ class Automation extends EventEmitter {
     return did;
   }
 
+  _ends(s) { return !!s.offOf || (!!s.sceneId && data().scenes.some((x) => (this.offScene(x) || {}).id === s.sceneId)); } // does it switch a scene off?
+  // The hours of a playlist are over, and somebody had given these lights something else. Which of them does a schedule want on now? Those keep it. -> their ids
+  going(ids, now) { const on = data().scenes.filter((y) => this._going(y, now)); return ids.filter((id) => on.some((y) => y.actions.some((x) => x.deviceId === id && x.action === 'power' && x.value))); }
+  // These go off, and are looked at afterwards like those of a schedule: one that didn't answer, or is on again, is told once more. what: whose lights they were
+  async dark(ids, what) {
+    const steps = ids.map((deviceId) => ({ deviceId, action: 'power', value: false })); ids.forEach((id) => this.watched.delete(id));
+    const did = await this._do(steps); this._watch(steps, did, { name: what }); return did;
+  }
+
   // Checked every 20 s. Looks back 3 minutes so a busy moment doesn't skip a schedule.
   tick(now) {
     now = now || new Date();
     // What begins goes before what ends: one until ten and the next from ten, with the same lights, and the one that ends must know they are taken (_heirs).
-    const ends = (s) => (s.offOf || (s.sceneId && data().scenes.some((x) => (this.offScene(x) || {}).id === s.sceneId)) ? 1 : 0), all = data().schedules.map((s) => [ends(s), s]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+    const ends = (s) => (this._ends(s) ? 1 : 0), all = data().schedules.map((s) => [ends(s), s]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
     for (const s of all) {
       if (!s.enabled) { if (s.retry) this._retry(s, now.getTime()); continue; } // a one-off is switched off as it runs
       for (let back = 0; back <= 3; back++) {
