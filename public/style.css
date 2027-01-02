@@ -2451,8 +2451,10 @@ body:has(> #sheet.studio:not(.hidden)) #pages, body:has(> #sheet.studio:not(.hid
 .rm-z { position: absolute; right: 14px; top: 14px; display: flex; flex-direction: column; gap: 8px; }
 .rm-z button { width: 46px; height: 46px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(6,10,28,.75); color: #fff; font-size: 24px; line-height: 1; padding: 0; display: grid; place-items: center; }
 .rm-z [data-go] { font-size: 15px; font-weight: 700; }
-#rainBell.off { opacity: .55; }
-#rainBell.off svg { fill: #9aa3bd; }
+#rainBell.off, #zapBell.off { opacity: .55; }
+#rainBell.off svg, #zapBell.off svg { fill: #9aa3bd; }
+.rm-z.zap { top: 108px; } /* under the map's own buttons */
+.rm iframe { display: block; width: 100%; height: 100%; border: 0; }
 .rm-z svg { width: 22px; height: 22px; fill: #fff; }
 .rm-bar { position: absolute; left: 14px; right: 14px; bottom: 14px; display: flex; align-items: center; gap: 14px; padding: 8px 18px 8px 8px; border-radius: 999px; background: rgba(6,10,28,.82); color: #fff; }
 .rm-play { flex: none; width: 54px; height: 54px; border-radius: 50%; border: 0; padding: 0; background: linear-gradient(135deg, #5b4de0, #2a7fff); display: grid; place-items: center; }
@@ -2486,6 +2488,8 @@ body:has(> #sheet.studio:not(.hidden)) #pages, body:has(> #sheet.studio:not(.hid
 .ncard-top.stays .nt-bar { display: none; }
 
 /* The cards at the top: a living scene behind the words (scene.js), icons that do what they are about, and the way they come in */
+[data-fx=storm] { --a: #a78bff; --b: #ffe27a; --ag: rgba(167,139,255,.32); --bg: rgba(255,226,122,.14); } [data-fx=storm].clear { --a: #ffb648; --b: #ffe08a; }
+.li-zap path { animation: lizap 2.6s linear infinite; } @keyframes lizap { 0%, 30%, 36%, 44%, 100% { opacity: 1; } 33%, 40% { opacity: .25; } }
 [data-fx=rain] { --a: #4aa8ff; --b: #9be0ff; --ag: rgba(74,168,255,.3); --bg: rgba(155,224,255,.14); } [data-fx=rain].clear { --a: #ffb648; --b: #ffe08a; }
 .cfx .f1 { animation-delay: -.750s; } .cfx .f2 { animation-delay: -1.500s; } .cfx .f3 { animation-delay: -2.250s; }
 [data-fx=msg] .nt-body, [data-fx=mail] .nt-body { max-width: 440px; } .ncard-top.open .nt-body { max-width: none; }

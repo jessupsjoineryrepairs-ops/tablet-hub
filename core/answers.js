@@ -61,6 +61,7 @@ function answer(text, o) {
     if (/^(when|what)/.test(s)) return k === 0 ? name + ' is today!' : name + ' is on a ' + DAYN[d.getDay()] + ', ' + (k === 1 ? 'tomorrow' : 'in ' + k + ' days') + '.';
     return k === 0 ? 'It\'s today!' : k === 1 ? 'Just one more sleep!' : k + ' days.';
   }
+  if (o.lightning && /\b(lightning|thunder|thunderstorms?)\b/.test(s) && /^(is there|is the|any|are there|whats|hows|how (close|far)|where|will there be|is it)\b/.test(s) && !/\b(tomorrow|tonight|week|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/.test(s)) return o.lightning;
   return weather(s, o.weather, now, o.rain);
 }
 

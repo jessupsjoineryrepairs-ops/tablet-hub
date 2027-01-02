@@ -569,6 +569,7 @@ class Assistant {
       const ahead = this.weather.ahead ? this.weather.ahead() : { hours: [] };
       lines.push((d.backup ? 'The station isn\'t answering, so this is for the area: ' : ahead.old ? 'Measured at the house ' + ahead.old + ' minutes ago (say so): ' : 'Measured at the house just now: ') + JSON.stringify({ outside_temp: d.temp, feels_like: d.feelsLike, humidity: d.humidity, wind: d.wind, gust: d.gust, rain_today: d.rainToday, raining_now: !!d.rainRate, uv: d.uv, units: u }));
       const soon = this.rain ? this.rain() : ''; if (soon) lines.push('Rain at home, by the live radar and the gauge: ' + soon);
+      const zap = this.lightning ? this.lightning() : ''; if (zap) lines.push('Lightning, seen live by a weather satellite: ' + zap);
       if (d.forecast) lines.push('Forecast for ' + (d.forecast.night ? 'tonight' : 'the rest of today') + ' (five weather services put together): ' + JSON.stringify({ high: d.forecast.high, low: d.forecast.low, summary: d.forecast.text, rain_chance_percent: d.forecast.rainChance }));
       if (ahead.hours.length) lines.push('Hour by hour: ' + JSON.stringify(ahead.hours));
       if (d.forecast && d.forecast.days) lines.push('Next days (parts: morning, afternoon, evening): ' + JSON.stringify(d.forecast.days));

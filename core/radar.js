@@ -399,6 +399,7 @@ class RainWatch extends EventEmitter {
       born = this.taken(top); if (!dry && now - born > OLD) return null; // (without any rain every picture is the same)
     }
     const fresh = this.seen !== top.path, l = look(home, list, (now - born) / 60000), wet = this.gauge(), db = this.db(), mem = db.rainMind = Object.assign({ said: 0, wet: 0 }, db.rainMind); this.seen = top.path;
+    this.shot = { g: list[list.length - 1].g, born, move: l.move || null };
     const wide = Math.cos(home.lat * Math.PI / 180) * 111.32, place = (t) => ({ x: (t.lon - home.lon) * wide, y: (home.lat - t.lat) * 110.95, pts: t.pts }), here = { x: 0, y: 0, pts: this.caughtHere() };
     if (wet > 0) { // the gauge at home knows best, also how much: "the hub says it's raining now when it's actually just spitting" (29 December 2026)
       const r = wet === true ? 1 : wet; mem.felt = now; l.wet = true; l.coming = null;
@@ -486,6 +487,9 @@ class RainWatch extends EventEmitter {
     if (!end1 || end1.said !== line.said || now - end1.at > 28 * 60000) { log.push(line); if (log.length > 40) log.splice(0, log.length - 40); }
     this.emit('next', this.next(now)); return this.last;
   }
+  // For the lightning (core/lightning.js): how the rain goes, and the hardest of it within 20 km of a place x km east and y km south of home, in dBZ.
+  goes(now) { const s = this.shot; return s && now - s.born < OLD ? s.move : null; }
+  hardest(x, y, now) { const s = this.shot; if (!s || now - s.born > OLD) return 0; const h = s.move ? (now - s.born) / 3600000 : 0, px = x - (s.move ? s.move.x * h : 0), py = y - (s.move ? s.move.y * h : 0); return Math.hypot(px, py) > HALF - 20 ? 0 : round(s.g, px, py, 20, RAIN).top; }
   // What to expect, in a few words, for the weather on the home page and for Nova: what the card says when there is one, else Rainbow's look at the next four hours. { at, text }
   next(now) {
     now = now || Date.now(); const c = this.card(now), up = c && c.was !== 'over' && this.last && now - this.last.at < 20 * 60000 ? c : null, g = this.gauge(), out = (text) => ({ at: now, text });
