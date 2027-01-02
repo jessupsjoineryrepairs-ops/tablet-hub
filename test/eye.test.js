@@ -52,6 +52,28 @@ test('a car only counts when it\'s seen to go: not one that somebody hides, nor 
   assert.deepStrictEqual(go([1, [car(100), man(0)], pic(100, { man: 0 }), all], [5, [man(0)], pic(null, { man: 0 }), all]), ['car+person', false]); assert.deepStrictEqual(go([1, [car(10)], pic(10), all], [2, [car(170)], pic(170), all]), ['car', false]);
 });
 
+// "Make sure it's picking up the right object" (2 January 2027)
+test('a cat or a dog, small and running: it counts when it\'s there at two moments in the same size; an insect, a branch or somebody small doesn\'t', async () => {
+  const { animals } = require('../core/eye/animal'), T = { around: S.around, frame: async (f, t) => ({ w: 1000, h: 500, t }) }, box = (x, y, w, h) => ({ x, y, w, h });
+  // seen: at which moment what is to be seen: [is, sure from close by, sure from further away, its place]
+  const go = async (seen, o) => { const at = (t) => seen.filter((e) => Math.abs(e[0] - t) < 0.05), shots = seen.filter((e) => !e[5]).map((e) => ({ t: e[0], pic: { w: 1000, h: 500, t: e[0] }, views: [box(e[4].x - 0.02, e[4].y - 0.02, e[4].w + 0.04, e[4].h + 0.04)], pets: [Object.assign({ is: 'pet', sure: e[2] }, e[4])] })).filter((e, i, l) => l.findIndex((q) => q.t === e.t) === i); let looks = 0;
+    const r = await animals(T, async (p, [q], least, pets) => { looks++; assert.ok(least <= 0.2 && pets); return at(p.t).map((e) => Object.assign({ is: e[1], sure: q.side > 400 ? e[3] : e[2] }, e[4])); }, 'film', shots, 9); return o ? looks : [r.length, ...new Set(r.map((d) => d.is))]; };
+  assert.deepStrictEqual(await go([[1, 'pet', 0.8, 0.6, box(0.2, 0.7, 0.07, 0.12)], [2, 'pet', 0.6, 0.5, box(0.6, 0.72, 0.06, 0.13)]]), [2, 'pet'], 'it ran across'); assert.deepStrictEqual(await go([[1, 'pet', 0.8, 0.6, box(0.2, 0.7, 0.07, 0.12)], [2, 'pet', 0.6, 0.5, box(0.6, 0.72, 0.2, 0.06)]]), [0], 'another size a moment later');
+  const large = (b) => [[1, 'pet', 0.85, 0.8, box(0.2, 0.3, 0.3, 0.5)], [2, 'pet', b, b, box(0.4, 0.3, 0.3, 0.5)], [3, 'pet', 0.8, 0.8, box(0.4, 0.3, 0.3, 0.5)]];
+  assert.deepStrictEqual([await go(large(0.6)), await go(large(0.8))], [[0], [3, 'pet']], 'an insect is large, and plain one moment and not the next; a cat at the door is plain every time'); const cat = [1, 2].map((t) => ['pet', 'cat'].map((is) => [t, is, is === 'cat' ? 0.6 : 0.8, 0.6, box(t / 5, 0.7, 0.07, 0.12)])).flat(); assert.deepStrictEqual(await go(cat), [2, 'cat'], 'and which one, when that is plain');
+  assert.deepStrictEqual(await go([[1, 'pet', 0.6, 0.5, box(0.2, 0.7, 0.07, 0.12)], [2, 'pet', 0.6, 0.5, box(0.3, 0.7, 0.07, 0.12)]]), [0], 'never plain');
+  assert.deepStrictEqual(await go([[1, 'pet', 0.8, 0.7, box(0.2, 0.7, 0.07, 0.2)], [1, 'person', 0.9, 0.8, box(0.2, 0.7, 0.07, 0.2)], [2, 'pet', 0.8, 0.7, box(0.3, 0.7, 0.07, 0.2)], [2, 'person', 0.9, 0.8, box(0.3, 0.7, 0.07, 0.2)]]), [0], 'rather somebody, far away');
+  const out = [[5, 'pet', 0.8, 0.7, box(0.4, 0.7, 0.07, 0.12)], [5.4, 'pet', 0.7, 0.6, box(0.5, 0.7, 0.07, 0.12), true]]; assert.deepStrictEqual(await go(out), [1, 'pet'], 'it came out of the bushes'); assert.deepStrictEqual(await go(out.slice(0, 1)), [0], 'there for one moment only'); assert.strictEqual(await go([[1, 'pet', 0.1, 0.1, box(0.2, 0.7, 0.07, 0.12)]], true), 0, 'nothing like it: not looked at twice');
+  assert.strictEqual(S.words([{ is: 'person', shot: 0 }, { is: 'pet', shot: 0 }], [{}], false), 'person and an animal');
+});
+
+test('a van that drives past on a lawn isn\'t parked because the empty lawn looks a little like it; and no bike either', async () => {
+  const pic = (x, w = 320, h = 180) => { const px = Buffer.alloc(w * h * 3); for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { let c = 60 + ((i * 7 + j * 3) % 11) + ((i >> 4) + (j >> 4)) % 2 * 40; if (i >= x && i < x + 100 && j > 84 && j < 130) c = (i - x) % 26 < 9 ? 40 : 200; px.fill(c, (j * w + i) * 3, (j * w + i) * 3 + 3); } return { px, w, h }; };
+  const van = (x) => ({ is: 'truck', sure: 0.8, x: x / 320, y: 0.28, w: 100 / 320, h: 0.5 }), still = () => ({ x: 0, y: 0 }), run = async (there) => { const shots = [{ t: 1, l: [van(10)], views: [], pic: pic(10), turn: still }, { t: 2, l: [van(200)], views: [], pic: pic(200), turn: still }], asked = [], bare = await S.emptied(async (p, sq, least) => { asked.push(least); return there; }, shots); for (const s of shots) s.bare = bare(s); return [S.movers(shots).length, asked.length]; };
+  const like = S.alike(pic(10), pic(200), van(10), { x: 0, y: 0 }); assert.ok(like >= 0.3 && like < 0.8, 'the empty place looks a little like it: ' + like); assert.deepStrictEqual(await run([]), [2, 2]); assert.deepStrictEqual(await run([van(10), van(200)]), [0, 2], 'a vehicle faintly seen there after all: parked');
+  const on = { is: 'bike', sure: 0.6, x: 0.3, y: 0.4, w: 0.2, h: 0.3 }, v = { x: 0.28, y: 0.38, w: 0.25, h: 0.35 }; assert.deepStrictEqual(S.movers([{ t: 1, l: [on], views: [v] }]).map((d) => d.is), ['bike']); assert.deepStrictEqual(S.movers([{ t: 1, l: [Object.assign({}, on, { sure: 0.5 })], views: [v] }]).length, 0, 'hardly a bike, and nobody on it'); assert.deepStrictEqual(S.movers([{ t: 1, l: [on, Object.assign({}, on, { is: 'car', sure: 0.73 })], views: [v] }]).filter((d) => d.is === 'bike'), []);
+});
+
 test('an insect in front of the lens isn\'t somebody', () => {
   const d = (is, sure, x) => ({ is, sure, x: x === undefined ? 0.4 : x, y: 0.3, w: 0.1, h: 0.3 }); // (broad and flickering: a moth; slim, or plain every time: somebody)
   assert.ok(S.unsure(d('person', 0.78), 0.6)); assert.ok(!S.unsure(d('person', 0.78), 0.35)); assert.ok(!S.unsure(d('person', 0.93), 0.9)); assert.ok(S.unsure(d('dog', 0.7), 1.2)); assert.ok(!S.unsure(d('car', 0.5), 2));

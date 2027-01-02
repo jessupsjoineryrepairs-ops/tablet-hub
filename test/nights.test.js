@@ -154,7 +154,11 @@ test('a bush is nobody, whoever says so: the tablet holds it against recordings 
   sees = { kinds: ['person'], sure: { person: 0.78 }, what: 'Person', unsure: true, doubt: true }; assert.ok((await add('n7')).none);
   // Filed by the version before this one: only who isn't plainly somebody, outside, is gone through again. What Google alone saw stays until it's asked again.
   n.ask = async () => { throw new Error('busy'); }; const v3 = (id, x) => put(h, id, t - DAY, Object.assign({ kind: 'person', what: 'Person', v: 3 }, x)), leaf = v3('p1', { eyed: { person: 0.6 } }), man = v3('p2', { eyed: { person: 0.9 } }), told = v3('p3', { eyed: {}, what: 'A man walks by' }), bed = v3('p4', { eyed: { person: 0.6 }, cam: 'bed' }), bike = v3('p5', { kinds: ['person', 'bike'], eyed: {} });
-  sees = { kinds: [], sure: {}, what: '', bush: [0.1] }; n._moved = (x) => { x.best = [[3, 0, 0, 1, 1]]; }; await n._sort(); assert.deepStrictEqual([leaf.none, is(leaf), man.v, bed.v, bike.v, is(told), told.what, !!told.best, told.v], [true, [], 3, 3, 3, ['person'], 'A man walks by', true, 4]);
+  sees = { kinds: [], sure: {}, what: '', bush: [0.1] }; n._moved = (x) => { x.best = [[3, 0, 0, 1, 1]]; }; await n._sort(); assert.deepStrictEqual([leaf.none, is(leaf), man.v, bed.v, bike.v, is(told), told.what, !!told.best, told.v], [true, [], 3, 3, 3, ['person'], 'A man walks by', true, 5]);
+  // "Make sure it's picking up the right object" (2 January 2027). Filed by the version after that: where it found nothing, or took a van for parked, it looks once more. Who was seen there stays.
+  const v4 = (id, x) => put(h, id, t - DAY, Object.assign({ v: 4 }, x)), cat = v4('q1', { kind: null, none: true, what: '' }), van = v4('q2', { kinds: ['person'], kind: 'person', what: 'A man walks by', eyed: { person: 0.9 }, parked: true }), man4 = v4('q3', { kind: 'person', what: 'Person', eyed: { person: 0.6 } }); delete told.best;
+  n._moved = (x) => { x.best = [[3, 0, 0, 1, 1]]; }; look.eye.recording = async (f) => (/q1/.test(f) ? { kinds: ['animal'], sure: { animal: 0.7 }, what: 'Cat' } : { kinds: ['truck'], sure: { truck: 0.8 }, what: 'White truck' }); await n._sort();
+  assert.deepStrictEqual([is(cat), cat.what, cat.none, !!cat.best, cat.v], [['animal'], 'Cat', undefined, true, 5], 'and Google is asked about it'); assert.deepStrictEqual([is(van).slice().sort(), van.eyed.person, man4.v], [['person', 'truck'], 0.9, 4]);
 });
 
 // "Microphones are on for garage but no audio" (2 January 2027)
