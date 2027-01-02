@@ -209,8 +209,7 @@ function settle(l, gauges, age) {
   if (wet && l.coming && l.coming.mins < left(wet) - 15) { l.coming.sure = Math.max(l.coming.sure || 0, SURE); return l; }
   // Rain in one gauge isn't rain at home: the hills are in between. The radar must have some for here too, or a second gauge.
   if (wet) l.coming = { sure: gauges.filter((g) => g.rate >= 0.2).length > 1 || (l.coming && l.coming.sure >= KEEPS) ? 1 : 0, mins: Math.min(left(wet), l.coming ? l.coming.mins : 999), km: wet.km, where: wet.name, side: wet.side, level: howHard(wet.rate), speed: l.speed, gauge: true };
-  // (A gauge that the front of it only now gets to can't have any yet: it must be a quarter of an hour behind it. Until 2 January 2027 those that it hadn't reached counted too.)
-  else if (l.coming && !l.coming.light && age > 15 && gauges.some((g) => g.mins >= l.coming.mins + 15 && g.mins <= l.coming.mins + 40)) { l.coming = null; l.dry = true; }
+  else if (l.coming && !l.coming.light && age > 15 && gauges.some((g) => g.mins >= l.coming.mins - 15 && g.mins <= l.coming.mins + 25)) { l.coming = null; l.dry = true; }
   return l;
 }
 // Does the rain on the radar get to the ground? A radar looks a kilometre or more above it, and thin rain often dries up on the way down: on the map it's a shower, and nobody feels a drop.
