@@ -36,7 +36,8 @@ test('painted panels: when the hub was late it says where they should be by now,
   const dgram = require('dgram'), sock = dgram.createSocket('udp4'), got = [], dev = { id: 'late', ip: '127.0.0.110' }; await new Promise((ok) => sock.bind(S.PORT, dev.ip, ok)); sock.on('message', (b) => got.push([Date.now(), b[4], b.readUInt16BE(8)]));
   const film = [{ id: 1, frames: [[[0, 0, 0], 50], [[250, 0, 0], 50]] }], at = (t) => S.colour({ film, t0: S._t0(dev) }, 0, t)[0];
   try {
-    S.start(dev, 'x', film); await sleep(900); for (const end = Date.now() + 700; Date.now() < end;); await sleep(700);
+    S.start(dev, 'x', film); await sleep(900); await new Promise((ok) => sock.once('message', ok)); // (held up from right after a message: one that was still on its way was written down 0.7 seconds late, by this test)
+    for (const end = Date.now() + 700; Date.now() < end;); await sleep(700);
     for (const [t, v, fade] of got.slice(2)) assert.ok(Math.abs(at(t + fade * 100) - v) <= 9, 'at most a tenth of a second off: ' + [at(t + fade * 100), v]);
     const gaps = got.slice(3).map((g, i) => g[0] - got[i + 2][0]).sort((a, b) => a - b); assert.ok(got.slice(2).every((g) => g[2] * 100 > gaps[gaps.length >> 1] + 90));
   } finally { S.stop(dev); sock.close(); }
