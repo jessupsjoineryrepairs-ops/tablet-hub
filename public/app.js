@@ -2748,6 +2748,7 @@
   // Who makes the sound turned out differently: the hub has it after all, or it couldn't.
   function timerSound(m) { if (!timerAlert || timerAlert.id !== m.id || timerAlert.hubSound === m.hub) return; timerAlert.hubSound = m.hub; if (m.hub) chimeStop(); if (!m.hub && timerAlert.ring) timerAlert.ring(); }
   function timerRang(t) {
+    roofStop();
     timerAlert = t;
     wakeUp(); if (loud('timer')) volHold(t.alarm ? 300000 : 31000);
     $('timerDone').className = 'timer-done neon'; var others = (state.timers || []).filter(function (x) { return x.id !== t.id; });
@@ -3124,7 +3125,7 @@
       if (said === true) toast(j.on ? 'The hub tells you when rain is coming' : 'No more rain warnings');
     }, function () {});
   }
-  // The card stays on the home page while it rains, or until it's swiped away on this screen, and what it says is kept right by the hub. fresh: it was only just seen on the radar.
+  // The card stays on the home page for a quarter of an hour (SHOWN), or until it's swiped away on this screen, and what it says is kept right by the hub. fresh: it was only just seen on the radar.
   var rainSays = null, rainEl = null, rainAt = 0, rainScene = {};
   // Its words, the minutes to go with a ring that fills as the rain gets nearer, and how the scene behind looks: on its way, here or gone.
   // Where it is, and how far it still has to come: that gets less with the minutes.
@@ -3140,25 +3141,40 @@
     if (rainEl.rainIcon !== ic) { rainEl.rainIcon = ic; box.innerHTML = liveIcon(ic) || box.innerHTML; rainEl.classList.toggle('clear', over); }
     q.style.display = c.soon ? '' : 'none'; if (q.rainN === n + '|' + c.soon) return; q.rainN = n + '|' + c.soon; q.innerHTML = c.soon ? '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21.500"/><circle class="on" cx="24" cy="24" r="21.500" pathLength="100" style="stroke-dashoffset:' + (100 - near * 100).toFixed(0) + '"/></svg><b>' + (n > 90 ? '1+' : n || '<em>Soon</em>') + '</b>' + (n ? '<small>' + (n > 90 ? 'hour' : 'min') + '</small>' : '') : '';
   }
-  // "When I swipe a weather card away, the next one that pops up I want to pop up" (31 December 2026). All of one spell of rain is one card for the hub, so what was swiped away is remembered by its words:
-  // the next thing it says comes up again. Something it said before comes back when it's news again: other words in between, and three quarters of an hour later.
-  function rainSwiped() { try { var g = JSON.parse(localStorage.getItem('rainGone')); return g && g.said ? g : {}; } catch (e) { return {}; } }
-  function rainGone(c) { var g = rainSwiped(); if (g.id !== c.id) g = { id: c.id, said: {} }; g.said[c.title] = Date.now(); g.last = c.title; try { localStorage.setItem('rainGone', JSON.stringify(g)); } catch (e) {} }
-  function rainHidden(c) { var g = rainSwiped(); return g.id === c.id && (g.last === c.title || Date.now() - (g.said[c.title] || 0) < 45 * 60000); }
+  // One card at a time, for a quarter of an hour or until it's swiped away ("whatever the latest one's up there is only for like 15 minutes, and then they get removed unless I swipe them", 2 January 2027). What is
+  // news the hub says (since: core/radar.js, keep): what was up before doesn't come back by itself, the next news does ("the next one that pops up I want to pop up", 31 December 2026).
+  var SHOWN = 15 * 60000;
+  function rainSince(c) { return c.since || c.id || 0; }
+  function rainTold() { try { var g = JSON.parse(localStorage.getItem('rainGone')); return g && g.id ? g : {}; } catch (e) { return {}; } }
+  function rainGone(c) { try { localStorage.setItem('rainGone', JSON.stringify({ id: c.id, since: rainSince(c) })); } catch (e) {} }
+  function rainHidden(c) { var g = rainTold(); return (g.id === c.id && rainSince(c) <= (g.since || 0)) || rainLate(c); }
+  function rainLate(c) { return Date.now() + (state.skew || 0) - rainSince(c) >= SHOWN; }
+  // Rain on an iron roof for a few seconds, when rain is really on its way: once for each spell (drops), on the tablet on the wall, as loud as the other pop-ups, and never at night or over the doorbell, a timer or Nova.
+  var roof = null, roofOn = null, roofAsk = 0;
+  function roofStop() { clearTimeout(roofAsk); if (roofOn) { try { roofOn.stop(); } catch (e) {} roofOn = null; } }
+  function roofPlay(tries) {
+    clearTimeout(roofAsk); if (!loud('message') || isNightTime() || !rainEl) return; if (doorbellOpen() || timerAlert || talking()) { if (tries < 12) roofAsk = setTimeout(function () { roofPlay(tries + 1); }, 5000); return; }
+    var ctx = audio(); if (!ctx) return; roof = roof || fetch('/rain-on-roof.mp3').then(function (r) { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(function (b) { return new Promise(function (ok, no) { ctx.decodeAudioData(b, ok, no); }); });
+    roof.then(function (b) {
+      if (doorbellOpen() || timerAlert) return; var vol = loud('message'), l = volNow(); if (l && !l.held) { if (l.at) vol *= HubPlaying.boost(l); else volHold(3200, true); }
+      if (window.HubVoice && HubVoice.muteFor) HubVoice.muteFor(3200); var s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; g.gain.value = 0.7 * vol; s.connect(g); g.connect(ctx.destination); s.onended = function () { if (roofOn === s) roofOn = null; }; roofStop(); roofOn = s; s.start();
+    }).catch(function () { roof = null; });
+  }
   function rainCard(c, fresh, had) { // had: it was there already when this screen came on
     if (!c) return;
     if (rainEl && rainEl.parentNode && !fresh) { rainFill(c); if (c.was === 'over') setTimeout(function () { if (rainEl && rainSays.was === 'over') rainEl.gone(); }, 60000); return; } // the sun comes out, and after a minute it goes
-    if (rainHidden(c) || (c.was === 'over' && (had || rainSwiped().id !== c.id))) return;
-    if (c.was === 'over') setTimeout(function () { if (rainEl && rainSays.was === 'over') rainEl.gone(); }, 60000); // (the one before was swiped away: this one shows for its minute)
+    if (rainHidden(c) || (c.was === 'over' && (had || rainTold().id !== c.id || c.title === 'It stayed dry'))) return;
+    if (c.was === 'over') setTimeout(function () { if (rainEl && rainSays.was === 'over') rainEl.gone(); }, 60000); // (the one before has gone: this one shows for its minute)
     if (fresh && !isNightTime()) { wakeUp(); rainAt = Date.now(); } else rainAt = 0; // nobody wants waking for it
-    rainEl = noticeCard({ key: 'rain', stays: true, quiet: !rainAt, icon: '<path d="M12 2.500c3.500 4.500 6 7.700 6 11a6 6 0 0 1-12 0c0-3.300 2.500-6.500 6-11z"/>', title: c.title, sub: c.bow ? 'Rain radar · Powered by Rainbow.ai' : 'Rain radar', text: c.text, scene: rainScene, more: '<span class="nt-soon"></span>',
+    var sound = !!c.drops && !!rainAt && (isWall() || onTablet());
+    rainEl = noticeCard({ key: 'rain', stays: true, quiet: !rainAt || sound, icon: '<path d="M12 2.500c3.500 4.500 6 7.700 6 11a6 6 0 0 1-12 0c0-3.300 2.500-6.500 6-11z"/>', title: c.title, sub: c.bow ? 'Rain radar · Powered by Rainbow.ai' : 'Rain radar', text: c.text, scene: rainScene, more: '<span class="nt-soon"></span>',
       tap: function () { rainAt = 0; openWeatherDetail('maps'); rainPlace(); }, gone: function () { rainEl = null; rainGone(rainSays || c); } });
-    rainFill(c); rainPlace();
+    rainFill(c); rainPlace(); if (sound) roofPlay(0);
   }
   // On the other pages it shows for half a minute, then waits on the home page.
   // With nothing heard from the hub for a quarter of an hour, nobody knows whether it's still so: then it's out of sight, until the hub is back.
   var hubQuiet = 0; function unheard() { return hubQuiet && Date.now() - hubQuiet > 15 * 60000; }
-  function rainPlace() { if (rainEl && rainSays && rainSays.at) rainFill(rainSays); if (rainEl) rainEl.style.display = !unheard() && (Date.now() - rainAt < 30000 || (state.page === 'home' && !state.openId && $('settings').classList.contains('hidden'))) ? '' : 'none'; }
+  function rainPlace() { if (rainEl && rainSays && !rainEl.leaving && rainLate(rainSays)) return rainEl.gone(); if (rainEl && rainSays && rainSays.at) rainFill(rainSays); if (rainEl) rainEl.style.display = !unheard() && (Date.now() - rainAt < 30000 || (state.page === 'home' && !state.openId && $('settings').classList.contains('hidden'))) ? '' : 'none'; }
   setInterval(rainPlace, 1000);
   // Lightning on its way here (core/lightning.js): a card of its own, above the one of the rain. It stays on the home page until it has passed or is swiped away; swiped away it only comes back when the lightning is close.
   var zapSays = null, zapEl = null, zapAt = 0, zapScene = {};
@@ -5249,6 +5265,7 @@
   function stopChime() { if (bellOut) { try { bellOut.disconnect(); } catch (e) {} bellOut = null; } }
   function doorbellOpen() { return $('doorbell').className === 'doorbell'; }
   function ring(ev) {
+    roofStop();
     wakeUntil = Date.now() + 5 * 60000;
     if (window.HubVoice) HubVoice.pause(true); // the chime shouldn't count as talking
     try { if (window.fully) { if (fully.turnScreenOn) fully.turnScreenOn(); if (fully.bringToForeground) fully.bringToForeground(); } } catch (e) {}
