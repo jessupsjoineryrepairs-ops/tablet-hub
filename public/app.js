@@ -3403,7 +3403,7 @@
     var m = WX[w.metric] || WX.temp, unit = m.unit(u, units);
     var skyc = 'sheet wx-full sky-' + skyKind(wd); if ($('sheet').className !== skyc) $('sheet').className = skyc;
     var tabs = ['station', 'next', 'temp', 'gust', 'wind', 'rain', 'hum', 'press', 'maps'];
-    var h = '<h2>Weather</h2><div class="sub">' + esc(wd.station || 'Your station') + ' · ' + new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) + ((wd.forecast || {}).picturesFrom ? ' · forecast pictures: ' + esc(wd.forecast.picturesFrom) : '') + '</div>' +
+    var h = '<h2>Weather</h2><div class="sub">' + esc(wd.station || 'Your station') + ' · ' + new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' }) + ((wd.forecast || {}).picturesFrom && w.metric !== 'maps' ? ' · forecast pictures: ' + esc(wd.forecast.picturesFrom) : '') + '</div>' +
       '<div class="wx-tabs">' + tabs.map(function (k) { var kk = k === w.metric || (w.metric === 'rate' && k === 'rain'); return '<button data-wxm="' + k + '" class="' + (kk ? 'sel' : '') + '">' + esc(k === 'maps' ? 'Live maps' : k === 'next' ? 'Next rain' : WX[k].label) + '</button>'; }).join('') + '</div>';
     if (w.metric === 'maps') {
       // The rain and the wind are the hub's own map (rainmap.js). Only built anew when the other map is picked: it would start over.

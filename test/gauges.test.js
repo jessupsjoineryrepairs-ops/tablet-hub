@@ -57,3 +57,11 @@ test('they are asked three at a time, not the one at home, and one that is silen
   rates = { S37700a: 0.5, S37700c: 0.5 }; asked = []; const h = new G(() => 'k1'); delete db.nearStations; const two = await h.nearby(HOME, 'mine', T0, false, {}); assert.equal(two.n, 2); assert.equal(two.wet, 2); const n = asked.length; await h.nearby(HOME, 'mine', T0 + 10 * 60000, true, {}); assert.equal(asked.length, n); late = -15 * 60000; await h.nearby(HOME, 'mine', T0 + 15 * 60000, true, {}); assert.equal(asked.length, n + 2); late = 0; assert.equal(h.beside(T0 + 70 * 60000), null);
   assert.ok(!asked.some((u) => /-37\.70\d|176\.20\d/.test(u)), 'no nearer than a kilometre');
 });
+
+// 3 January 2027, 0:13: at 11:35 pm on the map it rained lightly at home, and the gauge had measured 39.6 mm an hour then. What it says now is no use for that, and its total had started again at midnight.
+test('how hard it rained before, from what a gauge caught, over midnight too', () => {
+  const { paces } = require('../core/gauges'), M = 60000, zero = Date.UTC(2027, 0, 2, 11), pts = []; let sum = 10;
+  for (let m = -150; m <= 30; m += 5) { if (m === 0) sum = 0; sum += m > -35 && m <= -25 ? 3.3 : m > 0 ? 0.25 : 0; pts.push({ t: zero + m * M, total: sum }); }
+  const l = paces(pts, zero + 30 * M), at = (m) => (l.find((x) => x[0] === zero + m * M) || [0, 0])[1]; assert.equal(at(-25), 39.6); assert.equal(at(-60), 0); assert.ok(at(30) > 2 && at(30) < 4, String(at(30))); assert.ok(l.every((x) => x[1] < 45), 'midnight is no cloudburst');
+  assert.equal(paces([], zero), null); assert.equal(paces(pts.slice(0, 1), zero), null); assert.ok(paces([pts[0], pts[20]], pts[20].t).length === 0, 'nothing known in between: nothing said');
+});

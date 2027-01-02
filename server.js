@@ -356,7 +356,7 @@ const rainWatch = new (require('./core/radar').RainWatch)(() => { const d = weat
   () => weather.rainNow(),
   new (require('./core/gauges').Gauges)(() => { const w = store.load().weather || {}; return w.stationId && w.apiKey ? w.apiKey : ''; }), () => weather.rainStopped(), () => { const d = (weather.view() || {}).data; return d && d.humidity != null ? Number(d.humidity) : null; }, () => weather.rainCaught());
 const rainbow = rainWatch.rainbow = new (require('./core/rainbow').Rainbow)(() => weather.rainCaught());
-rainWatch.own = () => weather.mine(); weather.beside = (now) => rainWatch.gauges.beside(now); // the stations round home, and the one here
+rainWatch.own = () => weather.mine(); rainWatch.pastHere = (now) => weather.rainPast(now); weather.beside = (now) => rainWatch.gauges.beside(now); // the stations round home, and the one here
 // Everything that knows about the rain put together: is it coming, when, and how sure is that (core/raincast.js).
 const rainCast = new (require('./core/raincast').RainCast)({ place: () => rainWatch.place(), gauge: () => weather.rainNow(), caught: () => weather.rainCaught(), near: () => rainWatch.gauges.beside(Date.now()), radar: () => rainWatch.view(), bow: () => rainbow.last });
 const castSafely = (f) => { try { return f(); } catch (e) { rainCast.error = e.message; return null; } }; // (whatever goes wrong in there, the rain cards and the home page go on without it)
