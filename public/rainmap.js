@@ -62,28 +62,47 @@
     var fine = function (l, m, q) { var d = l - 2 * m + q; return d > 1e-6 && l < 9 && q < 9 ? Math.max(-0.5, Math.min(0.5, (l - q) / (2 * d))) : 0; }, at = function (x, y) { var v = sc[(top.x + x) + ',' + (top.y + y)]; return v === undefined ? 9 : v; };
     return top.e > 0.95 ? null : { x: top.x + fine(at(-1, 0), top.e, at(1, 0)), y: top.y + fine(at(0, -1), top.e, at(0, 1)) };
   }
-  function flow(ma, mb, steps) { // steps: how many times ten minutes lie between them
-    var A = small(ma), B = small(mb), w = A.w, h = A.h, all = [], i, x, y; for (i = 0; i < A.a.length; i++) if (A.a[i]) all.push(i);
-    var g = best(A, B, all, 0, 0, Math.min(36, 7 + 5 * Math.max(0, steps - 1)), 900) || { x: 0, y: 0 }, gx = Math.round(g.x), gy = Math.round(g.y), part = [], out = [], R = 26;
-    for (y = 0; y < ROWS; y++) for (x = 0; x < COLS; x++) { var cx = (x + 0.5) / COLS * w, cy = (y + 0.5) / ROWS * h; part.push(best(A, B, all.filter(function (n) { return Math.abs(n % w - cx) < R && Math.abs(Math.floor(n / w) - cy) < R; }), gx, gy, 5, 300)); }
-    for (y = 0; y < ROWS; y++) for (x = 0; x < COLS; x++) { // each a bit like its neighbours; where it's dry like the whole
-      var sx = g.x * 0.5, sy = g.y * 0.5, n = 0.5; for (var j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) { var q = x + i >= 0 && x + i < COLS && y + j >= 0 && y + j < ROWS && part[(y + j) * COLS + x + i], k = i || j ? 0.5 : 3; if (q) { sx += q.x * k; sy += q.y * k; n += k; } } out.push([sx / n / w, sy / n / h]);
-    }
-    return out;
+  // drift: how the wind goes up where the rain is ({ lats, lons, u, v } in km/h). Rain that hangs on the hills, and the radar's own blind spots, are at the same place in both pictures: looked for
+  // all over, "it didn't move" fits best then, and all the rain stood still while the time went on (2 January 2027). So it's looked for round where the wind would have taken it. Where the pictures
+  // are no help, the wind it is. Without that wind it's looked for all over, as before; .sure says whether it is known at all.
+  function blown(d, lat, lon) { // the wind at a place
+    var r = Math.max(0, Math.min(d.lats.length - 1.001, (d.lats[0] - lat) / (d.lats[0] - d.lats[1]))), c = Math.max(0, Math.min(d.lons.length - 1.001, (lon - d.lons[0]) / (d.lons[1] - d.lons[0]))), j = Math.floor(r), i = Math.floor(c), q = r - j, p = c - i, n = d.lons.length, o = j * n + i;
+    return [d.u, d.v].map(function (a) { return (a[o] * (1 - p) + a[o + 1] * p) * (1 - q) + (a[o + n] * (1 - p) + a[o + n + 1] * p) * q; });
   }
-  // The same, worked out once for two pictures.
-  function way(A, B, steps) { var key = A + '>' + B; return (ways[key] = ways[key] || (A === B ? [] : flow(made[A], made[B], steps))); }
+  function drifted(d, hours) { // how far that is for each part of the map, in shares of its width and height
+    var out = [], y, x; for (y = 0; y < ROWS; y++) for (x = 0; x < COLS; x++) { var lat = Math.atan(Math.exp((MN - (y + 0.5) / ROWS * (MN - MS)) * RAD)) * 2 / RAD - 90, lon = W0 + (x + 0.5) / COLS * (E0 - W0), b = blown(d, lat, lon), km = (E0 - W0) * 111.32 * Math.cos(lat * RAD); out.push([b[0] * hours / km, -b[1] * hours / km / TALL]); }
+    out.sure = true; return out;
+  }
+  // Is that the rain going along with the wind, or something that hangs about? (x, y: what was found; u, v: what the wind says) In a light wind it may be anything.
+  function along(x, y, u, v) { var w = u * u + v * v, k = w ? (x * u + y * v) / w : 1; return w < 2.25 || (k > 0.6 && k < 1.7 && Math.abs(x * v - y * u) / w < 0.7); }
+  function flow(ma, mb, steps, drift) { // steps: how many times ten minutes lie between them
+    var A = small(ma), B = small(mb), w = A.w, h = A.h, all = [], i, x, y; for (i = 0; i < A.a.length; i++) if (A.a[i]) all.push(i);
+    var D = drift ? drifted(drift, steps / 6) : null, mean = function (n) { var s = 0; D.forEach(function (v) { s += v[n]; }); return s / D.length; }, R = 26, found = null, off = [0, 0], r = D ? Math.min(8, 2 + Math.round(steps * 0.6)) : 0;
+    if (D) { // how much it differs from the wind, by all of the map at once; then each part by itself, close to that
+      var mx = Math.round(mean(0) * w), my = Math.round(mean(1) * h); found = best(A, B, all, mx, my, r, 900); if (found && !along(found.x, found.y, mx, my)) found = null; if (found) off = [(found.x - mx) / w, (found.y - my) / h];
+    } else found = best(A, B, all, 0, 0, Math.min(36, 7 + 5 * Math.max(0, steps - 1)), 900);
+    var g = found || { x: 0, y: 0 }, part = [], out = [], base = function (n) { return D ? [(D[n][0] + off[0]) * w, (D[n][1] + off[1]) * h] : [g.x, g.y]; };
+    for (y = 0; y < ROWS; y++) for (x = 0; x < COLS; x++) { var cx = (x + 0.5) / COLS * w, cy = (y + 0.5) / ROWS * h, e = base(y * COLS + x), one = best(A, B, all.filter(function (n) { return Math.abs(n % w - cx) < R && Math.abs(Math.floor(n / w) - cy) < R; }), Math.round(e[0]), Math.round(e[1]), D ? Math.max(2, r >> 1) : 5, 300); part.push(one && (!D || along(one.x, one.y, D[y * COLS + x][0] * w, D[y * COLS + x][1] * h)) ? one : null); }
+    for (y = 0; y < ROWS; y++) for (x = 0; x < COLS; x++) { // each a bit like its neighbours; where it's dry like the whole, or the wind
+      var z = base(y * COLS + x), own = D ? 1.5 : 0.5, sx = z[0] * own, sy = z[1] * own, n = own; for (var j = -1; j <= 1; j++) for (i = -1; i <= 1; i++) { var q = x + i >= 0 && x + i < COLS && y + j >= 0 && y + j < ROWS && part[(y + j) * COLS + x + i], k = i || j ? 0.5 : 3; if (q) { sx += q.x * k; sy += q.y * k; n += k; } } out.push([sx / n / w, sy / n / h]);
+    }
+    out.sure = !!D || !!found && Math.hypot(found.x, found.y) >= steps * 0.5; return out; // (no wind known, and it seems to hang still: then nobody knows)
+  }
+  // The same, worked out once for two pictures. For one alone (A is B): where the wind takes it in an hour.
+  function way(A, B, steps, drift) { var key = A + '>' + B; if (!ways[key] || (drift && !ways[key].wind)) { ways[key] = A === B ? (drift ? drifted(drift, 1) : []) : flow(made[A], made[B], steps, drift); ways[key].wind = !!drift; } return ways[key]; }
   // ---- What Rainbow's pictures leave out ----
   // On 2 January 2027 at 11:50 MetService's radar had light rain from Auckland to Tauranga, and Rainbow's not a drop of it. The hourly radar had it too. So where that one has rain and Rainbow
   // has next to none, its rain is laid under Rainbow's, moved on along the way it was going. Where Rainbow does have it, only Rainbow's counts: that is the newer one.
   var CUT = 8; // looked at in squares of so many dots (some 8 km)
-  function beneath(l, A, B, done) { // (done: then it's worked out bit by bit, so that a finger on the screen isn't kept waiting)
-    var w = B.w, h = B.h, W = Math.ceil(w / CUT), H = Math.ceil(h / CUT), near = l.reduce(function (a, b) { return Math.abs(b.t - B.t) < Math.abs(a.t - B.t) ? b : a; }), go = null, K = new Uint8Array(w * h), got = [], any = false;
+  // So it has the time of each picture, and not its own: three pictures with the very same rain under them look like rain that stands still (2 January 2027). Before the last hourly picture the one
+  // before it melts into it. drift: the wind that carries it. When nobody knows which way it goes, .still says so.
+  function beneath(l, A, B, done, drift) { // (done: then it's worked out bit by bit, so that a finger on the screen isn't kept waiting)
+    var w = B.w, h = B.h, W = Math.ceil(w / CUT), H = Math.ceil(h / CUT), go = null, span = 3600000, KA = null, KB = null, got = [], older = A && A.t < B.t && l.some(function (f) { return f.t < B.t - 300000; });
     function count(px, from, R) { var a = new Float32Array(W * H); for (var y = 0; y < h; y += 2) for (var x = 0, r = y * w, q = (y / CUT | 0) * W; x < w; x += 2) if (px[r + x] >= from) a[q + (x / CUT | 0)]++; return around(a, R); }
     function around(a, R) { var b = new Float32Array(W * H), c = new Float32Array(W * H), x, y, i, n; for (y = 0; y < H; y++) for (x = 0; x < W; x++) { n = 0; for (i = Math.max(0, x - R); i <= Math.min(W - 1, x + R); i++) n += a[y * W + i]; b[y * W + x] = n; } for (x = 0; x < W; x++) for (y = 0; y < H; y++) { n = 0; for (i = Math.max(0, y - R); i <= Math.min(H - 1, y + R); i++) n += b[i * W + x]; c[y * W + x] = n; } return c; }
     // Lays a picture, as it must be (or have been) so much later or earlier, on another one: the most of the two counts.
     function lay(px, t, o) {
-      var f = go ? Math.max(-1.5, Math.min(2, t / (B.t - A.t))) : 0, wet = new Uint8Array(W * H), x, y, i, j; for (y = 0; y < h; y++) for (x = 0, i = y * w, j = (y / CUT | 0) * W; x < w; x++) if (px[i + x]) wet[j + (x / CUT | 0)] = 1;
+      var f = go ? Math.max(-1.5, Math.min(2, t / span)) : 0, wet = new Uint8Array(W * H), x, y, i, j; for (y = 0; y < h; y++) for (x = 0, i = y * w, j = (y / CUT | 0) * W; x < w; x++) if (px[i + x]) wet[j + (x / CUT | 0)] = 1;
       for (var y0 = 0; y0 < h; y0 += CUT) for (var x0 = 0; x0 < w; x0 += CUT) {
         var dx = 0, dy = 0; if (f) { var u = Math.max(0, Math.min(COLS - 1.001, (x0 + CUT / 2) / w * COLS - 0.5)), v = Math.max(0, Math.min(ROWS - 1.001, (y0 + CUT / 2) / h * ROWS - 0.5)), p, q, n; i = Math.floor(u); j = Math.floor(v); p = u - i; q = v - j; n = j * COLS + i;
           dx = Math.round(((go[n][0] * (1 - p) + go[n + 1][0] * p) * (1 - q) + (go[n + COLS][0] * (1 - p) + go[n + COLS + 1][0] * p) * q) * f * w); dy = Math.round(((go[n][1] * (1 - p) + go[n + 1][1] * p) * (1 - q) + (go[n + COLS][1] * (1 - p) + go[n + COLS + 1][1] * p) * q) * f * h); }
@@ -93,16 +112,23 @@
       }
       return o;
     }
-    var jobs = [function () { if (A && A.t < B.t) go = flow(A, B, Math.max(1, Math.round((B.t - A.t) / 600000))); }, function () {
+    function missing(P) { // -> what of this picture Rainbow hasn't got, or null
+      var any = false, K = new Uint8Array(w * h), near = l.reduce(function (a, b) { return Math.abs(b.t - P.t) < Math.abs(a.t - P.t) ? b : a; });
       // How much of it is missing, by the one of Rainbow's that is nearest in time: 1 all, 0 nothing. (Looked for a good deal wider there: the two never have it in quite the same spot.) Apart for the harder rain: that isn't drawn twice when only the light rain round it is missing.
-      var was = lay(near.px, B.t - near.t, new Uint8Array(w * h)), miss = [[18, 15], [42, 36]].map(function (z) { var a = count(B.px, z[0], 4), b = count(was, z[1], 7), m = new Float32Array(W * H); for (var i = 0; i < m.length; i++) if (a[i]) { m[i] = 1 - Math.max(0, Math.min(1, (b[i] / a[i] - 0.3) / 0.3)); if (m[i]) any = true; } return m; });
+      var was = lay(near.px, P.t - near.t, new Uint8Array(w * h)), miss = [[18, 15], [42, 36]].map(function (z) { var a = count(P.px, z[0], 4), b = count(was, z[1], 7), m = new Float32Array(W * H); for (var i = 0; i < m.length; i++) if (a[i]) { m[i] = 1 - Math.max(0, Math.min(1, (b[i] / a[i] - 0.3) / 0.3)); if (m[i]) any = true; } return m; });
       if (any) for (var y0 = 0; y0 < h; y0 += 2) for (var x0 = 0; x0 < w; x0 += 2) { // (in steps of two dots: from square to square it changes little by little)
-        var n = y0 * w + x0, px = B.px, last = x0 + 1 < w, low = y0 + 1 < h; if (!(px[n] || (last && px[n + 1]) || (low && (px[n + w] || (last && px[n + w + 1]))))) continue;
+        var n = y0 * w + x0, px = P.px, last = x0 + 1 < w, low = y0 + 1 < h; if (!(px[n] || (last && px[n + 1]) || (low && (px[n + w] || (last && px[n + w + 1]))))) continue;
         var cx = Math.max(0, Math.min(W - 1.001, (x0 + 1) / CUT - 0.5)), cy = Math.max(0, Math.min(H - 1.001, (y0 + 1) / CUT - 0.5)), i = cx | 0, j = cy | 0, p = cx - i, q = cy - j, c = j * W + i, a = miss[0], e = miss[1];
         var light = Math.min(1, ((a[c] * (1 - p) + a[c + 1] * p) * (1 - q) + (a[c + W] * (1 - p) + a[c + W + 1] * p) * q) * 1.5), hard = (e[c] * (1 - p) + e[c + 1] * p) * (1 - q) + (e[c + W] * (1 - p) + e[c + W + 1] * p) * q; if (!light) continue;
         for (var k = 0; k < 4; k++) { if ((k & 1 && !last) || (k & 2 && !low)) continue; var s = n + (k & 1) + (k & 2 ? w : 0), v = px[s]; K[s] = (v > 36 ? 36 + (v - 36) * hard : v) * light; }
       }
-    }].concat(l.map(function (f) { return function () { got.push(any ? { t: f.t, w: w, h: h, px: lay(K, f.t - B.t, new Uint8Array(f.px)) } : f); }; }));
+      return any ? K : null;
+    }
+    var jobs = [function () { if (A && A.t < B.t) { go = flow(A, B, Math.max(1, Math.round((B.t - A.t) / 600000)), drift); span = B.t - A.t; } else if (drift) go = drifted(drift, 1); }, function () { KB = missing(B); }, function () { if (older) KA = missing(A); }].concat(l.map(function (f) { return function () {
+      var a = KA ? Math.max(0, Math.min(1, (B.t - f.t) / span)) : 0, o; if (!KB && !(a && KA)) return void got.push(f);
+      if (!a) o = lay(KB, f.t - B.t, new Uint8Array(f.px)); else { var p = lay(KA, f.t - A.t, new Uint8Array(w * h)), q = KB ? lay(KB, f.t - B.t, new Uint8Array(w * h)) : p; o = new Uint8Array(f.px); for (var i = 0; i < o.length; i++) { var v = p[i] * a + (KB ? q[i] * (1 - a) : 0); if (v > o[i]) o[i] = v; } }
+      got.push({ t: f.t, w: w, h: h, px: o, still: !(go && go.sure) });
+    }; }));
     if (!done) { jobs.forEach(function (x) { x(); }); return got; }
     (function next() { if (!jobs.length) return done(got); jobs.shift()(); setTimeout(next, 15); })();
   }
@@ -187,8 +213,8 @@
     picture(0, 'nz-land.jpg'); picture(1, 'nz-form.jpg'); picture(2, 'ni-form.jpg', function () { niHere = true; }); tex(3, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array(3)); tex(6, false);
     var rm = new Uint8Array(1024); for (var i = 0; i < 256; i++) { var q = windy ? shade((i + 0.5) / 256 * WTOP, BLOWS) : shade((i + 0.5) / 256 * 80); rm[i * 4] = q[0]; rm[i * 4 + 1] = q[1]; rm[i * 4 + 2] = q[2]; rm[i * 4 + 3] = q[3] * 255; } gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, rm);
     tex(7, false); var blown = '';
-    function wind(A, B, steps) {
-      var key = A + '>' + B; if (key === blown) return; blown = key; var f = way(A, B, steps), b = new Uint8Array(COLS * ROWS * 2); for (var i = 0; i < COLS * ROWS; i++) { b[i * 2] = 128 + Math.round(Math.max(-1, Math.min(1, (f[i] ? f[i][0] : 0) / 0.12)) * 127); b[i * 2 + 1] = 128 + Math.round(Math.max(-1, Math.min(1, (f[i] ? f[i][1] : 0) / 0.12)) * 127); }
+    function wind(A, B, steps, drift) {
+      var key = A + '>' + B + !!drift; if (key === blown) return; blown = key; var f = way(A, B, steps, drift), b = new Uint8Array(COLS * ROWS * 2); for (var i = 0; i < COLS * ROWS; i++) { b[i * 2] = 128 + Math.round(Math.max(-1, Math.min(1, (f[i] ? f[i][0] : 0) / 0.12)) * 127); b[i * 2 + 1] = 128 + Math.round(Math.max(-1, Math.min(1, (f[i] ? f[i][1] : 0) / 0.12)) * 127); }
       gl.activeTexture(gl.TEXTURE7); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, COLS, ROWS, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, b); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     }
     function rain(unit, path) {
@@ -201,7 +227,7 @@
       draw: function (l, t, s, st, q) {
         if (gl.isContextLost()) return; var h = s * TALL; if (!bayAsked && s > 5600) { bayAsked = true; picture(3, 'bay-form.jpg', function () { bayHere = true; }); }
         gl.viewport(0, 0, cv.width, cv.height); gl.uniform4f(U.V, -l / s, -t / h, cv.width / s, cv.height / h); gl.uniform1f(U.dot1, 1 / s); gl.uniform1f(U.has, q ? 1 : 0); gl.uniform1f(U.fine, bayHere ? 2 : niHere ? 1 : 0); gl.uniform1f(U.streets, st);
-        if (q) { rain(4, q.A); rain(5, q.B); wind(q.from, q.to, q.steps); gl.uniform1f(U.mixing, q.mix); gl.uniform2f(U.go2, q.a, q.b); gl.uniform4fv(U.D, dryAt(q.dry, q.sure)); gl.uniform2f(U.T, made[q.A].w, made[q.A].h); }
+        if (q) { rain(4, q.A); rain(5, q.B); wind(q.from, q.to, q.steps, q.drift); gl.uniform1f(U.mixing, q.mix); gl.uniform2f(U.go2, q.a, q.b); gl.uniform4fv(U.D, dryAt(q.dry, q.sure)); gl.uniform2f(U.T, made[q.A].w, made[q.A].h); }
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       },
       end: function () { var x = gl.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); }
@@ -256,7 +282,7 @@
     if (now) now.end();
     home = home && home.lat != null && home.lat < -34 && home.lat > -47.5 && home.lon > W0 && home.lon < E0 ? home : { lat: -37.69, lon: 176.17 };
     box.innerHTML = '<canvas class="rm-roads"></canvas><canvas class="rm-rain"></canvas>' + (windy ? '<canvas class="rm-wind"></canvas>' : '') + '<canvas class="rm-top"></canvas><div class="rm-say">' + (windy ? 'Getting the wind…' : 'Getting the rain…') + '</div><div class="rm-z"><button data-z="1" aria-label="Closer">+</button><button data-z="-1" aria-label="Further off">−</button><button data-go="nz" aria-label="All of New Zealand">NZ</button><button data-go="home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M12 3.500 3 11.200h2.600V20h4.900v-5.400h3V20h4.900v-8.800H21z"/></svg></button>' + (windy ? '' : '<button id="rainBell" data-rainwatch="" aria-label="Tell me when rain is coming"><svg viewBox="0 0 24 24"><path d="M12 22a2.300 2.300 0 0 0 2.300-2.300H9.700A2.300 2.300 0 0 0 12 22zm6.800-6.300V11a6.800 6.800 0 0 0-5.400-6.700v-.6a1.400 1.400 0 0 0-2.800 0v.6A6.800 6.800 0 0 0 5.200 11v4.700l-1.700 1.700v.9h17v-.9z"/></svg></button>') + '</div><div class="rm-osm">' + (windy ? 'Wind: Open-Meteo.com' : 'Radar: RainViewer · Gauges: Weather Underground') + '<span> · © OpenStreetMap contributors</span></div>' +
-      (windy ? '' : '<div class="rm-bow" style="display:none"><b></b><span></span><small>Powered by <a href="https://rainbow.ai" target="_blank" rel="noopener">Rainbow.ai</a></small></div>') +
+      (windy ? '' : '<div class="rm-bow" style="display:none"><b></b><span></span><span></span><small>Powered by <a href="https://rainbow.ai" target="_blank" rel="noopener">Rainbow.ai</a></small></div>') +
       '<div class="rm-key"><span>' + (windy ? 'Calm' : 'Light') + '</span><i style="background:linear-gradient(90deg,' + (windy ? [0, 8, 16, 25, 35, 46, 58, 72, 90] : [8, 14, 20, 26, 31, 37, 43, 49, 56]).map(function (v) { return 'rgb(' + shade(v, windy && BLOWS).slice(0, 3).map(Math.round).join() + ')'; }).join() + ')"></i><span>' + (windy ? 'Gale' : 'Heavy') + '</span></div>' +
       '<div class="rm-bar"><button class="rm-play" aria-label="Play or pause"></button><input type="range" min="0" max="1000" value="0" aria-label="Time"><b></b></div>';
     var under = box.querySelector('.rm-rain'), low = box.querySelector('.rm-roads'), osm = box.querySelector('.rm-osm span'), ground = roads(low, function () { dirty = true; }), cv = box.querySelector('.rm-top'), g = cv.getContext('2d'), gl = screen(under, function () { dirty = true; }, windy), air = windy && box.querySelector('.rm-wind'), lines = windy && streaks(air), blow = null, say = box.querySelector('.rm-say'), play = box.querySelector('.rm-play'), bar = box.querySelector('input'), time = box.querySelector('.rm-bar b');
@@ -273,7 +299,9 @@
     function steps(a, b) { return Math.max(1, Math.round((b.t - a.t) / 600000)); }
     // The way the rain goes after the last picture: from the one at least half an hour before it, or else the one before it.
     function lead(l) { var z = l[l.length - 1]; for (var i = l.length - 2; i > 0; i--) if (z.t - l[i].t >= 1700000) break; return i >= 0 ? l[i] : null; }
-    function till(l) { var z = l[l.length - 1]; return l.length < 2 ? z.t : Math.max(z.t, Math.min(Date.now() + skew, z.t + AHEAD)); }
+    // Is it known which way it goes after the last picture? If not it stays put, and then the time says whose picture that is.
+    function sure(l) { var z = l[l.length - 1], o = lead(l) || z, w = ways[o.path + '>' + z.path]; return o === z ? !!(info || {}).drift : !w || w.sure !== false; }
+    function till(l) { var z = l[l.length - 1]; return l.length < 2 && !(info || {}).drift ? z.t : Math.max(z.t, Math.min(Date.now() + skew, z.t + AHEAD)); }
     // From one radar picture to the next: both move along the way the rain went between them, while the one melts into the other. So the rain glides instead of hopping, and grows and shrinks on the way. After the last one that one moves on.
     function draw() {
       var ready = got(), d = under.width / W, l = 0.5 * W - at[0] * k, t = 0.5 * H - at[1] * k, q = null, z = Math.log(k / (E0 - W0) * 360 / 256) / Math.LN2, want = 0;
@@ -287,9 +315,9 @@
         var word = (later < 1 ? 'Now' : (day.getDate() === today.getDate() ? '' : day.toLocaleDateString([], { weekday: 'short' }) + ' ') + hm(Math.floor(at0 / 3600000) * 3600000).replace(':00', '')) + '<small>' + (later < 1 ? 'wind' : 'in ' + later + (later === 1 ? ' hour' : ' hours')) + '</small>'; if (word !== label) time.innerHTML = label = word;
       } else if (!windy && ready.length) {
         var a = ready[0].t, last = ready[ready.length - 1], end = till(ready), when = a + (end - a) * pos, i = 0, A, B, f; while (i < ready.length - 2 && ready[i + 1].t <= when) i++;
-        if (when > last.t || ready.length < 2) { A = lead(ready) || last; f = A === last ? 0 : (when - last.t) / (last.t - A.t); q = { A: last.path, B: last.path, mix: 0, from: A.path, to: last.path, steps: steps(A, last), a: f, b: f, dry: (info || {}).spots, sure: Math.max(0, Math.min(1, (when - last.t) / Math.max(60000, end - last.t))) }; }
+        if (when > last.t || ready.length < 2) { A = lead(ready) || last; f = (when - last.t) / (A === last ? 3600000 : last.t - A.t); q = { A: last.path, B: last.path, mix: 0, from: A.path, to: last.path, steps: steps(A, last), a: f, b: f, dry: (info || {}).spots, sure: Math.max(0, Math.min(1, (when - last.t) / Math.max(60000, end - last.t))) }; }
         else { A = ready[i]; B = ready[i + 1]; f = Math.max(0, Math.min(1, (when - A.t) / (B.t - A.t))); q = { A: A.path, B: B.path, mix: f, from: A.path, to: B.path, steps: steps(A, B), a: f, b: f - 1 }; }
-        var ago = Math.round((Date.now() + skew - when) / 60000), txt = (ago < 2 ? 'Now' : hm(when)) + '<small>' + (when > last.t + 60000 ? 'estimate from ' + hm(last.t).replace(/ .m$/, '') : ago < 2 ? 'radar' : (ago >= 60 ? Math.floor(ago / 60) + ' h ' : '') + ago % 60 + ' min ago') + '</small>'; if (txt !== label) time.innerHTML = label = txt; gauged = Math.max(0, Math.min(1, 1.6 - ago / 25));
+        var ago = Math.round((Date.now() + skew - when) / 60000), txt = (ago < 2 ? 'Now' : hm(when)) + '<small>' + (when > last.t + 60000 ? (sure(ready) ? 'estimate from ' : 'picture of ') + hm(last.t).replace(/ .m$/, '') : ago < 2 ? 'radar' : (ago >= 60 ? Math.floor(ago / 60) + ' h ' : '') + ago % 60 + ' min ago' + (ready.some(function (f) { return Math.abs(f.t - when) <= 150000; }) ? '' : ', between')) + '</small>'; if (txt !== label) time.innerHTML = label = txt; q.drift = info && info.drift; gauged = Math.max(0, Math.min(1, 1.6 - ago / 25));
       }
       gl.draw(l * d, t * d, k * d, st, q);
       g.setTransform(D, 0, 0, D, 0, 0); g.clearRect(0, 0, W, H); g.textBaseline = 'middle'; g.lineJoin = 'round';
@@ -322,7 +350,7 @@
       }
       var many = got().length;
       if (held && t - held > 1500) held = 0; // (not every finger that leaves the slider says so)
-      if (going && !held && many > 1 && full) {
+      if (going && !held && many && full) {
         if (rest > 0) { rest -= dt; if (rest <= 0) pos = 0; } else { pos += dt / (windy ? DAYS : LOOP); if (pos >= 1) { pos = 1; rest = REST; } }
         bar.value = Math.round(pos * 1000); dirty = true;
       }
@@ -331,7 +359,7 @@
     }
     function said() {
       if (windy) { say.style.display = got().length ? 'none' : ''; return; }
-      var have = got().length, s = !have ? 'Getting the rain…' : !full && have < frames.length ? 'Getting the last hours: ' + have + ' of ' + frames.length : frames.length < 2 ? 'Only one radar picture so far: it moves after the next one' : info.about != null && info.about < 0.3 ? 'Hardly any rain about just now' : ''; say.textContent = s; say.style.display = s ? '' : 'none';
+      var have = got().length, s = !have ? 'Getting the rain…' : !full && have < frames.length ? 'Getting the last hours: ' + have + ' of ' + frames.length : frames.length < 2 && !info.drift ? 'Only one radar picture so far: it moves after the next one' : info.about != null && info.about < 0.3 ? 'Hardly any rain about just now' : ''; say.textContent = s; say.style.display = s ? '' : 'none';
     }
     function load() {
       clearTimeout(soon); if (!on) return;
@@ -345,7 +373,7 @@
       }).catch(function () { if (!on) return; if (!got().length && without) { end(); return without(); } if (!got().length) { say.style.display = ''; say.textContent = 'The wind can\'t be reached just now. Trying again…'; } soon = setTimeout(load, 61000); });
       fetch('/api/weather/radar/map').then(function (r) { return r.json(); }).then(fill).then(function (j) {
         if (!on) return; if (j.error || !(j.frames || []).length) throw new Error(j.error || 'none');
-        info = j; dirty = true; source(j); if (!(j.spots || []).some(function (x) { return !x.home; }) && !asked) { asked = true; setTimeout(function () { if (on) fetch('/api/weather/radar/map').then(function (r) { return r.json(); }).then(function (n) { if (on && info && n.spots) { info.spots = n.spots; dirty = true; } }).catch(function () {}); }, 9000); } frames = j.frames; skew = (j.now || Date.now()) - Date.now(); full = got().length > 1; Object.keys(made).forEach(function (p) { if (!frames.some(function (f) { return f.path === p; })) { delete made[p]; Object.keys(ways).forEach(function (w) { if (w.split('>').indexOf(p) >= 0) delete ways[w]; }); } }); // no older ones kept: a small tablet
+        info = j; dirty = true; source(j); if (!(j.spots || []).some(function (x) { return !x.home; }) && !asked) { asked = true; setTimeout(function () { if (on) fetch('/api/weather/radar/map').then(function (r) { return r.json(); }).then(function (n) { if (on && info && n.spots) { info.spots = n.spots; dirty = true; } }).catch(function () {}); }, 9000); } frames = j.frames; skew = (j.now || Date.now()) - Date.now(); full = got().length > 1 || (!!j.drift && j.frames.length === 1 && got().length === 1); Object.keys(made).forEach(function (p) { if (!frames.some(function (f) { return f.path === p; })) { delete made[p]; Object.keys(ways).forEach(function (w) { if (w.split('>').indexOf(p) >= 0) delete ways[w]; }); } }); // no older ones kept: a small tablet
         // The newest first, so there is something to see; then back in time, two at once.
         var todo = frames.slice().reverse(), busy = 0, bad = 0; said();
         (function next() {
@@ -357,23 +385,23 @@
     }
     // Rainbow's pictures, with what they leave out out of the hourly ones. Those are only waited for a little; without them it starts with Rainbow's alone.
     function fill(j) {
-      var l = j.frames || [], own = j.src === 'rainbow' && j.own || [], tag = own.length ? ' + ' + own[own.length - 1].id : '', named = function () { j.frames = l.map(function (f) { return Object.assign({}, f, { path: f.path + tag }); }); return j; };
+      var l = j.frames || [], own = j.src === 'rainbow' && j.own || [], tag = own.length ? ' + ' + own[own.length - 1].id + (j.drift ? '' : ' ?') : '', named = function () { j.frames = l.map(function (f) { return Object.assign({}, f, { path: f.path + tag }); }); var d = l.map(function (f) { return made[f.path + tag]; }); j.laid = d.some(function (x) { return x && x.still != null; }); j.still = d.some(function (x) { return x && x.still; }); return j; };
       Object.keys(raw).forEach(function (p) { if (!l.concat(own).some(function (f) { return f.path === p; })) delete raw[p]; }); if (!own.length || l.every(function (f) { return made[f.path + tag]; })) return own.length ? named() : j;
       return new Promise(function (ok) {
         var todo = l.slice().reverse().concat(own.slice().reverse()), busy = 0, late = setTimeout(function () { over(false); }, 9000);
         function over(all) {
           clearTimeout(late); if (!ok) return; var say = ok; ok = null; if (!on) return; if (!all) { j.soon = true; l.forEach(function (f) { if (raw[f.path]) made[f.path] = raw[f.path]; }); return say(j); }
-          beneath(l.map(function (f) { return raw[f.path]; }), own.length > 1 ? raw[own[own.length - 2].path] : null, raw[own[own.length - 1].path], function (g) { if (!on) return; l.forEach(function (f, i) { made[f.path + tag] = g[i]; }); say(named()); });
+          beneath(l.map(function (f) { return raw[f.path]; }), own.length > 1 ? raw[own[own.length - 2].path] : null, raw[own[own.length - 1].path], function (g) { if (!on) return; l.forEach(function (f, i) { made[f.path + tag] = g[i]; }); say(named()); }, j.drift);
         }
         (function next() { if (!on) return over(false); while (busy < 2 && todo.length) { busy++; getRain(todo.shift(), function (good) { busy--; if (!good) return over(false); next(); }, raw); } if (!busy && !todo.length) over(true); })();
       });
     }
     // The ways are worked out before it plays: one at a time, so a finger on the map isn't kept waiting.
-    function plan(l) { var i = l.length - 1, one = function () { if (!on) return; if (i < 1) { full = l.length > 1; dirty = true; return said(); } if (made[l[i].path] && made[l[i - 1].path]) way(l[i - 1].path, l[i].path, steps(l[i - 1], l[i])); i--; setTimeout(one, 30); }; one(); }
+    function plan(l) { var i = l.length - 1, one = function () { if (!on) return; if (i < 1) { full = l.length > 1 || (!!l.length && !!info.drift); source(info); dirty = true; return said(); } if (made[l[i].path] && made[l[i - 1].path]) way(l[i - 1].path, l[i].path, steps(l[i - 1], l[i]), info.drift); i--; setTimeout(one, 30); }; one(); }
     // Whose picture it is and from when; and what Rainbow says for home. Their name goes with whatever is theirs.
     function source(j) {
       var bw = box.querySelector('.rm-bow'), z = j.frames[j.frames.length - 1], theirs = j.src === 'rainbow', at = z ? hm(z.t) : ''; bw.style.display = '';
-      bw.querySelector('b').textContent = theirs ? 'Rainbow radar, ' + at : 'Hourly radar, ' + at; bw.querySelector('span').textContent = j.bow ? j.bow.charAt(0).toUpperCase() + j.bow.slice(1) : ''; bw.querySelector('small').style.display = theirs || j.bow ? '' : 'none';
+      bw.querySelector('b').textContent = theirs ? 'Rainbow radar, ' + at : 'Hourly radar, ' + at; bw.querySelector('span').textContent = j.bow ? j.bow.charAt(0).toUpperCase() + j.bow.slice(1) : ''; bw.querySelectorAll('span')[1].textContent = j.laid ? 'Light rain: ' + hm(j.own[j.own.length - 1].t) + (j.still ? ', not moving yet' : ', moved on') : !theirs && full && !sure(got()) ? 'Can\'t tell yet which way it goes' : ''; bw.querySelector('small').style.display = theirs || j.bow ? '' : 'none';
       box.querySelector('.rm-osm').firstChild.textContent = (theirs ? 'Radar: Rainbow.ai' + ((j.own || []).length ? ', RainViewer' : '') : 'Radar: RainViewer') + ' · Gauges: Weather Underground';
     }
     function lost() { say.style.display = ''; say.textContent = 'The rain radar can\'t be reached just now. Trying again…'; }

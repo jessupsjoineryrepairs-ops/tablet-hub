@@ -23,6 +23,26 @@ test('the rain map: thin round gauges that stay dry, and what they say in a few 
   assert.deepEqual([at({ rate: 1.4 }), at({ rate: 0.04 }), at({ dry: 40 }), at({})].map(M.fell), ['1.4 mm/h', '0.1 mm/h', 'dry', '0 mm/h']);
 });
 
+const WIND = (u, v) => ({ lats: [-34, -36.5, -39, -41.5, -44, -46.5], lons: [166, 168.8, 171.6, 174.4, 177.2, 180], u: Array(36).fill(u), v: Array(36).fill(v) });
+// "The scroll bar plays but the rain just stays still" (2 January 2027). Drizzle with a good part of it hanging on the hills: in two pictures an hour apart it seemed to have stayed where it was, so the same
+// rain was laid under every picture.
+test('light rain that hangs on the hills moves on with the time, picture after picture, and it says so when nobody knows which way', () => {
+  const box = { window: {}, Math, Uint8Array, Float32Array }; require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../public/rainmap.js'), 'utf8'), box); const H = box.window.HubRain, w = 660, h = 855, KM = 14.4 * 88.1 / w;
+  const hash = (a, b, c) => { let n = Math.imul((a * 374761393 + b * 668265263 + c * 982451653) | 0, 1274126177); n = Math.imul(n ^ (n >>> 13), 1103515245); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; }, soft = (t) => t * t * (3 - 2 * t), noise = (x, y, k) => { const a = Math.floor(x), b = Math.floor(y), p = soft(x - a), q = soft(y - b); return (hash(a, b, k) * (1 - p) + hash(a + 1, b, k) * p) * (1 - q) + (hash(a, b + 1, k) * (1 - p) + hash(a + 1, b + 1, k) * p) * q; };
+  const pic = (min, dry) => { const px = new Uint8Array(w * h), e = 40 * min / 60, s = 15 * min / 60; if (!dry) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = 0.5 * noise((x * KM - e) / 30, (y * KM - s) / 30, 1) + 0.5 * noise(x * KM / 25, y * KM / 25, 2) - 0.55; if (v > 0) px[y * w + x] = Math.min(36, 18 + v * 100); } return { t: min * 60000, w, h, px }; };
+  const A = pic(0), B = pic(60), bow = [60, 80, 100, 120].map((t) => pic(t, true)), moved = (l) => { const n = (a, b) => { let k = 0; for (let i = 0; i < a.px.length; i++) if (a.px[i] && !b.px[i]) k++; return k / a.px.filter(Boolean).length; }; return l.slice(1).map((p, i) => n(l[i], p)); };
+  const before = H.beneath(bow, A, B), now = H.beneath(bow, A, B, null, WIND(44, -10)); assert.ok(before.every((p) => p.still), 'without the wind it can\'t tell'); assert.ok(now.every((p) => !p.still)); assert.ok(moved(now).every((n) => n > 0.1), moved(now).join());
+  const f = H.flow(A, B, 6, WIND(44, -10)), c = f[2 * 9 + 6]; assert.ok(Math.abs(c[0] * w * KM - 40) < 14 && Math.abs(c[1] * h * KM - 15) < 12, [c[0] * w * KM, c[1] * h * KM].join());
+});
+test('what carries the rain: the wind at two heights, kept an hour; without it the map goes on', async () => {
+  let asked = 0, down = false; const web = http.createServer((q, r) => { asked++; if (down) { r.writeHead(500); return r.end(); } const n = new URL(q.url, 'http://x').searchParams.get('latitude').split(',').length; r.end(JSON.stringify(Array.from({ length: n }, () => ({ hourly: { time: [0, 3600], wind_speed_850hPa: [30, 30], wind_direction_850hPa: [270, 270], wind_speed_700hPa: [50, null], wind_direction_700hPa: [270, null] } })))); });
+  await new Promise((r) => web.listen(0, '127.0.0.1', r)); process.env.HUB_WX_BACKUP = 'http://127.0.0.1:' + web.address().port; delete require.cache[require.resolve('../core/drift')]; const D = require('../core/drift'), t = Date.now();
+  try {
+    down = true; assert.equal(await D.get(t), null); down = false; assert.equal(await D.get(t + 60000), null, 'not asked again at once'); const d = await D.get(t + 180000); assert.equal(d.u.length, d.lats.length * d.lons.length); assert.ok(Math.abs(d.u[0] - 110 / 3) < 0.1 && Math.abs(d.v[0]) < 0.1, d.u[0] + ' ' + d.v[0]);
+    const n = asked; await D.get(t + 600000); assert.equal(asked, n); assert.equal(D.parts([{ hourly: {} }]), null); assert.equal(D.parts([]), null);
+  } finally { web.close(); }
+});
+
 // 2 January 2027, 11:50: MetService's radar had light rain from Auckland to Tauranga, the live map not a drop. Rainbow's picture had left it out, and the hourly one, that had it, wasn't used.
 test('rain that Rainbow leaves out is laid under its pictures, moved on; what it does have is not drawn twice; and the thinnest rain is light', () => {
   const box = { window: {}, Math, Uint8Array, Float32Array }; require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../public/rainmap.js'), 'utf8'), box); const H = box.window.HubRain;
@@ -35,7 +55,8 @@ test('rain that Rainbow leaves out is laid under its pictures, moved on; what it
   // It has all of it: the very same pictures. And only the core of a shower: the light rain round it is put in, the core isn't there twice.
   const all = [60, 80].map((t) => pic(t, [200 + (t - 60) / 2, 300, 60, 24], [430 + (t - 60) / 2, 650, 50, 24])); assert.ok(H.beneath(all, A, B).every((p, i) => p === all[i]));
   const core = H.beneath([60, 110].map((t) => pic(t, [225, 300, 18, 100])), pic(0, [170, 300, 60, 24], [170, 300, 16, 100]), pic(60, [200, 300, 60, 24], [200, 300, 16, 100])); assert.ok(core.every((p) => at(p, 212, 328) >= 20 && at(p, 225, 300) === 100 && at(p, 197, 300) < 60), core.map((p) => at(p, 197, 300)).join());
-  assert.ok(at(H.beneath([pic(110)], null, B)[0], 200, 300) >= 20, 'with one hourly picture: where it was');
+  // With one hourly picture: along with the wind up there; and when that isn't known either it stays where it was, and says so.
+  const one = H.beneath([pic(110)], null, B)[0], blows = H.beneath([pic(110)], null, B, null, WIND(40, 0))[0]; assert.ok(at(one, 200, 300) >= 20 && one.still); assert.ok(!blows.still && mid(blows, 300) - mid(B, 300) > 10, mid(B, 300) + ' ' + mid(blows, 300));
   // The colours of a real square of that day: from the thinnest to just below the first blue.
   const dust = [[142, 133, 111, 94], [158, 147, 117, 110], [170, 158, 121, 120], [194, 180, 130, 140], [214, 200, 143, 170], [222, 208, 151, 190]].map((c) => H.field(Uint8Array.from(Array(9).fill(c).flat()), 3, 3)[4]); assert.ok(dust.every((v, i) => v >= 17 && v <= 30 && (!i || v >= dust[i - 1])), dust.join());
   assert.ok(H.field(Uint8Array.from(Array(9).fill([136, 221, 238, 255]).flat()), 3, 3)[4] >= dust[5]); assert.equal(H.field(Uint8Array.from(Array(9).fill([133, 125, 106, 78]).flat()), 3, 3)[4], 0);
