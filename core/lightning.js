@@ -105,7 +105,7 @@ function words(o, now) {
 class Lightning extends EventEmitter {
   // place(): { lat, lon } or null. o.move(): how the rain goes by the radar, { x, y } km an hour, or null. o.rain(x, y): the hardest rain the radar has round there (km east and south of home), in dBZ.
   // o.storms(): how many weather services have thunder here in the next hours.
-  constructor(place, o) { super(); this.place = place; this.o = Object.assign({ move: () => null, rain: () => 0, storms: () => 0 }, o); this.hits = []; this.key = ''; this.seen = 0; this.asked = 0; this.at = 0; this.now_ = null; this.sure = 0; }
+  constructor(place, o) { super(); this.place = place; this.o = Object.assign({ move: () => null, rain: () => 0, storms: () => 0 }, o); this.hits = []; this.key = ''; this.seen = 0; this.asked = 0; this.at = 0; this.now_ = null; this.sure = 0; this.born = Date.now(); }
   on_() { return store.load().settings.lightningWatch !== false; }
   db() { return this.box || store.load(); }
   card(now) { const c = this.db().lightningCard; return c && (now || Date.now()) - c.id < 24 * 3600000 ? c : null; }
@@ -150,12 +150,17 @@ class Lightning extends EventEmitter {
     this.sure = 0;
     if (up && now - up.last > (up.was === 'close' ? 30 : 20) * MIN) this.keep({ id: up.id, last: up.last, was: 'over', title: up.was === 'close' ? 'Lightning has passed' : 'The lightning missed us', text: up.was === 'close' ? 'None close by for half an hour' : 'It\'s no longer heading here', soon: 0, at: 0 });
   }
+  // No news from the satellite for half an hour, or nobody wants to be told any more: then the card goes too. An old warning is worse than none.
+  stale(now) {
+    now = now || Date.now(); const c = this.card(now), off = !this.on_(); if (!c || c.was === 'over' || (!off && (now - this.at <= 12 * MIN || now - Math.max(c.last || c.id, this.born) < 30 * MIN))) return false;
+    this.now_ = null; this.sure = 0; this.keep({ id: c.id, last: c.last, was: 'over', title: off ? 'Lightning warnings are off' : 'Can\'t see the lightning now', text: off ? 'The bell on the lightning map turns them on' : 'The satellite isn\'t answering', soon: 0, at: 0 }); return true;
+  }
   // In a few words, for Nova.
   next(now) {
     now = now || Date.now(); if (!this.at || now - this.at > 12 * MIN) return ''; const c = this.card(now), o = this.now_; if (c && c.was !== 'over') return c.title + '. ' + c.text + '.';
     return o ? 'There is lightning about ' + about(o.km) + ' km ' + o.side + ' of here, not heading this way.' : this.hits.length ? 'There was a flash of lightning far off in the last hour, nothing close.' : 'No lightning within ' + FAR + ' km.';
   }
-  start() { let busy = false; const go = () => { if (busy) return; busy = true; this.check().then(() => { this.error = null; }, (e) => { this.error = e.message; }).then(() => { busy = false; }); }; clearInterval(this.timer); setTimeout(go, 50000).unref(); this.timer = setInterval(go, 20000); this.timer.unref(); }
+  start() { let busy = false; const go = () => { if (busy) return; busy = true; this.check().then(() => { this.error = null; }, (e) => { this.error = e.message; }).then(() => { busy = false; this.stale(); }); }; clearInterval(this.timer); setTimeout(go, 50000).unref(); this.timer = setInterval(go, 20000); this.timer.unref(); }
 }
 
 module.exports = { Lightning, field, flashes, mirror, storms, going, look, judge, words, place, far, timeOf, keyAt, SUN, FAR, HERE };

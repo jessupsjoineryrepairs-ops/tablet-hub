@@ -3069,7 +3069,7 @@
       '<div data-wx="rain"><b>' + r1(d.rainToday) + '<small>' + esc(u.rain || '') + '</small></b>Rain today</div>' +
       '<div data-wx="gust"><b>' + (d.gustTop != null ? Math.round(d.gustTop) + '<small>' + esc(u.wind || '') + '</small>' : '–') + '</b>Top gust</div>' +
       '<div data-wx="hum"><b>' + (d.humidity != null ? Math.round(d.humidity) + '%' : '–') + '</b>Humidity</div>' +
-      '</div>' + (w.key ? '<button class="w-old w-fix" data-wxkey>' + (w.key === 'bad' ? 'Your weather station\'s key has stopped working. Tap to fix' : 'Your weather station\'s key may run out soon. Tap to renew') + '</button>' : w.error && d.backup ? '<div class="w-old">' + (d.live ? 'Forecast' : 'Weather') + ' for your area. Your station isn\'t answering.</div>' : w.error && old > 45 * 60000 ? '<div class="w-old">Last reading ' + esc(ago(Date.parse(d.at))) + '</div>' : '');
+      '</div>' + (w.key ? '<button class="w-old w-fix" data-wxkey>' + (w.key === 'bad' ? 'Your weather station\'s key has stopped working. Tap to fix' : 'Your weather station\'s key may run out soon. Tap to renew') + '</button>' : w.error && d.backup ? '<div class="w-old">' + (d.live ? 'Forecast' : 'Weather') + ' for your area. Your station isn\'t answering.</div>' : old > 45 * 60000 ? '<div class="w-old">Last reading ' + esc(ago(Date.parse(d.at))) + '</div>' : '');
     if (put(el, h)) topButtons();
   }
 
@@ -3143,7 +3143,9 @@
     rainFill(c); rainPlace();
   }
   // On the other pages it shows for half a minute, then waits on the home page.
-  function rainPlace() { if (rainEl && rainSays && rainSays.at) rainFill(rainSays); if (rainEl) rainEl.style.display = Date.now() - rainAt < 30000 || (state.page === 'home' && !state.openId && $('settings').classList.contains('hidden')) ? '' : 'none'; }
+  // With nothing heard from the hub for a quarter of an hour, nobody knows whether it's still so: then it's out of sight, until the hub is back.
+  var hubQuiet = 0; function unheard() { return hubQuiet && Date.now() - hubQuiet > 15 * 60000; }
+  function rainPlace() { if (rainEl && rainSays && rainSays.at) rainFill(rainSays); if (rainEl) rainEl.style.display = !unheard() && (Date.now() - rainAt < 30000 || (state.page === 'home' && !state.openId && $('settings').classList.contains('hidden'))) ? '' : 'none'; }
   setInterval(rainPlace, 1000);
   // Lightning on its way here (core/lightning.js): a card of its own, above the one of the rain. It stays on the home page until it has passed or is swiped away; swiped away it only comes back when the lightning is close.
   var zapSays = null, zapEl = null, zapAt = 0, zapScene = {};
@@ -3164,10 +3166,10 @@
       tap: function () { zapAt = 0; openWeatherDetail('maps', 'strikes'); zapPlace(); }, gone: function () { zapEl = null; zapGone(zapSays || c); } });
     zapFill(c); zapPlace();
   }
-  function zapPlace() { if (!zapEl) return; if (zapSays && zapSays.at) zapFill(zapSays); zapEl.style.display = Date.now() - zapAt < 30000 || (state.page === 'home' && !state.openId && $('settings').classList.contains('hidden')) ? '' : 'none'; }
+  function zapPlace() { if (!zapEl) return; if (zapSays && zapSays.at) zapFill(zapSays); zapEl.style.display = !unheard() && (Date.now() - zapAt < 30000 || (state.page === 'home' && !state.openId && $('settings').classList.contains('hidden'))) ? '' : 'none'; }
   setInterval(zapPlace, 1000);
-  function zapLoad() { fetch('/api/weather/lightning').then(function (r) { return r.json(); }).then(function (j) { zapCard(j.card, false, true); }).catch(function () {}); }
-  function rainLoad() { zapLoad(); fetch('/api/weather/radar').then(function (r) { return r.json(); }).then(function (j) { rainCard(j.card, false, true); }).catch(function () {}); }
+  function zapLoad() { fetch('/api/weather/lightning').then(function (r) { return r.json(); }).then(function (j) { if (!j.card && zapEl) return zapEl.gone(); zapCard(j.card, false, true); }).catch(function () {}); }
+  function rainLoad() { zapLoad(); fetch('/api/weather/radar').then(function (r) { return r.json(); }).then(function (j) { if (!j.card && rainEl) return rainEl.gone(); rainCard(j.card, false, true); }).catch(function () {}); }
   function openWeatherDetail(metric, map) {
     if (metric === 'today') metric = 'next'; // the weather with the few words about rain: whether it's coming, and how sure that is
     closeSheets();
@@ -7125,9 +7127,9 @@
       if (d) { d.state = Object.assign({}, d.state, { lastMotion: m.at }); }
       if (state.page === 'cameras' && d && isBattery(d) && canLive(d)) arloGoLive(m.id, 2 * 60000);
     });
-    es.onopen = function () { openAt = Date.now(); load().catch(function () {}); }; // catch up after the server restarts
+    es.onopen = function () { hubQuiet = 0; openAt = Date.now(); load().catch(function () {}); }; // catch up after the server restarts
     // The browser gives up for good when the hub answers with an error (while it restarts): nothing on this screen would change any more. Connect again.
-    es.onerror = function () { if (es.readyState === 2 && es === liveEs) setTimeout(function () { if (es === liveEs) connect(); }, 3000); };
+    es.onerror = function () { if (es === liveEs) hubQuiet = hubQuiet || Date.now(); if (es.readyState === 2 && es === liveEs) setTimeout(function () { if (es === liveEs) connect(); }, 3000); };
     liveEs = es;
   }
 
