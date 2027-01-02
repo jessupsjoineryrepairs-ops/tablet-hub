@@ -2589,9 +2589,9 @@
   // With a live map open over the whole screen nobody sees the page behind it, and putting that together held the map up ("still a little bit glitchy", 2 January 2027; on the wall tablet the home screen was what kept
   // it busiest). So it waits until the map is closed.
   var unseen = false;
-  function behind() { if (state.sheetMode !== 'wx' || !state.wx || state.wx.metric !== 'maps' || $('sheet').classList.contains('hidden')) return false; unseen = true; return true; }
+  function mapOver() { if (state.sheetMode !== 'wx' || !state.wx || state.wx.metric !== 'maps' || $('sheet').classList.contains('hidden')) return false; unseen = true; return true; }
   function render() {
-    heldCards(); if (behind()) return; if (window.HubPlaying) HubPlaying.draw();
+    heldCards(); if (mapOver()) return; if (window.HubPlaying) HubPlaying.draw();
     if (state.page === 'home') renderHome();
     else if (state.page === 'rooms') renderRooms();
     else if (state.page === 'cameras') renderWall();
@@ -2993,7 +2993,7 @@
     setBg(homeBg());
     clearInterval(photoTimer);
     nextPhoto();
-    photoTimer = setInterval(function () { if (state.page === 'home' && !behind()) nextPhoto(); }, Math.max(5, state.photos.seconds || 30) * 1000);
+    photoTimer = setInterval(function () { if (state.page === 'home' && !mapOver()) nextPhoto(); }, Math.max(5, state.photos.seconds || 30) * 1000);
   }
 
   // Weather from the Weather Underground station
@@ -3057,7 +3057,7 @@
       '<text x="60" y="87" text-anchor="middle" class="wd-gust">' + (d.gust != null ? 'gust ' + Math.round(d.gust) : '') + '</text></svg></div>';
   }
   function renderWeather() {
-    if (behind()) return;
+    if (mapOver()) return;
     renderChips();
     var w = state.weather || {}, d = w.data;
     var el = $('weatherCard');
@@ -5799,7 +5799,7 @@
 
   // ---------- Family message board (core/notes.js), drawn by notes.js; and the Lists card ----------
   function renderNotes() {
-    if (behind()) return;
+    if (mapOver()) return;
     var ll = state.lists || []; setTimeout(homeFit, 0); // (which draws the notes: notes.js)
     put($('listsCard'), '<h3>Lists</h3>' + (ll.length ? '<div class="shop-peek">' + esc(ll.slice(0, 5).map(function (l) { return l.name; }).join(', ')) + '</div>' : '<div class="shop-peek">+ New list</div>'));
   }
@@ -5964,7 +5964,7 @@
     return h + '</div>';
   }
   function renderWidgets() {
-    var el = $('homeWidgets'); if (!el || wDrag || wPress || behind()) return; // not while a finger is down on one: a redraw would pull it from under the finger
+    var el = $('homeWidgets'); if (!el || wDrag || wPress || mapOver()) return; // not while a finger is down on one: a redraw would pull it from under the finger
     var list = (state.settings.widgets || []).filter(function (w) { return !document.body.classList.contains('phone') ? w.tap !== 'tabletcam' : ['calendar', 'mail', 'shopping'].indexOf(w.tap === 'page' ? w.page : w.tap) < 0; }), box = $('placedWidgets'), placed = wFree() ? list.filter(function (w) { return w.pos; }) : [];
     var html = list.map(function (w) { return widgetHtml(w); }).join(''), nb = $('homeNotes');
     if (!placed.length) { if (box.firstChild) box.innerHTML = ''; put(el, html); nb.style.marginTop = ''; return; }

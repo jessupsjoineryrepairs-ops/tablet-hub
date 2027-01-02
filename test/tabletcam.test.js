@@ -88,7 +88,7 @@ test('tablet camera: its widget is drawn on a phone and never on the tablet, whe
   const drawn = (phone, free) => {
     const seen = [], el = () => ({ style: {}, children: [], clientWidth: 0, clientHeight: 0, getBoundingClientRect: () => ({ top: 0 }) }), els = { homeWidgets: el(), placedWidgets: el(), homeNotes: el() };
     const list = [{ id: 'a', tap: 'tabletcam', pos: free && { x: 1, y: 1 } }, { id: 'b', tap: 'scene', pos: free && { x: 5, y: 5 } }];
-    new Function('$', 'state', 'document', 'widgetHtml', 'put', 'wFree', 'wDrag', 'wPress', part + ';renderWidgets();')((id) => els[id], { settings: { widgets: list } }, { body: { classList: { contains: () => phone } } }, (w) => { seen.push(w.id); return ''; }, () => false, () => free, null, false);
+    new Function('$', 'state', 'document', 'widgetHtml', 'put', 'wFree', 'wDrag', 'wPress', 'mapOver', part + ';renderWidgets();')((id) => els[id], { settings: { widgets: list } }, { body: { classList: { contains: () => phone } } }, (w) => { seen.push(w.id); return ''; }, () => false, () => free, null, false, () => false);
     return seen.join('');
   };
   assert.strictEqual(drawn(true, false), 'ab'); assert.strictEqual(drawn(false, false), 'b'); assert.strictEqual(drawn(false, true), 'b');
