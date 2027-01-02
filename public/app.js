@@ -2480,7 +2480,7 @@
     lq.w = w; lq.held = false; $('wPop').className = 'wpop neon'; lqRender(); lqLook(); menuPlace($('wPop'), node); lqSoon();
   }
   function openLights() { popClose(); $('lights').className = 'menu lights'; $('lightsBody').scrollTop = 0; $('lightsBody').hubKey = null; lq.held = false; if (window.HubLive) HubLive.fresh(); lqRender(); lqFit(); lqLook(); lqSoon(); } // (hubKey: looked at again, and only what is different is changed)
-  function closeLights() { colourClose(); $('lights').className = 'menu lights hidden'; if (window.HubLive) HubLive.closed(); }
+  function closeLights() { colourClose(); $('lights').className = 'menu lights hidden'; if (window.HubLive) HubLive.closed(); catchUp(); }
   document.addEventListener('pointerdown', function (e) { // a tap anywhere else closes the pop-up; on its own widget it only closes
     if (!lq.w || e.target.closest('#wPop')) return;
     var n = e.target.closest('[data-wid]'); if (n && n.getAttribute('data-wid') === lq.w.id) wNoClick = Date.now() + 500;
@@ -6012,12 +6012,6 @@
     for (var d = 8; d < 1600; d += 8) for (var k = 0; k < 32; k++) { p = fit(x + d * Math.cos(k * Math.PI / 16), y + d * Math.sin(k * Math.PI / 16)); if (!hit(p)) return p; }
     return first; // no room anywhere: leave it where it was dropped
   }
-  // Line up with a neighbour when it's nearly there anyway.
-  function wSnap(x, y, w, h, taken) {
-    var near = function (v, opts) { var best = v, bd = 13; opts.forEach(function (o) { if (Math.abs(o - v) < bd) { bd = Math.abs(o - v); best = o; } }); return best; }, xs = [], ys = [];
-    taken.forEach(function (t) { xs.push(t.left, t.right - w, t.right + 12, t.left - w - 12); ys.push(t.top, t.bottom - h, t.bottom + 12, t.top - h - 12); });
-    return { x: near(x, xs), y: near(y, ys) };
-  }
   // The + Note button moves down out of the way of placed widgets.
   function wNotesClear(nodes) {
     var nb = $('homeNotes'), gap = 16, i = 0, moved = true; nb.style.marginTop = '';
@@ -6099,16 +6093,16 @@
       wHold = setTimeout(function () {
         n = box.querySelector('[data-wid="' + wid + '"]') || n;
         wDrag = { node: n, id: id, x0: x0, y0: y0, over: null, base: n.style.transform || '', free: wFree() };
-        n.classList.add('drag');
+        n.classList.add('drag'); if (wDrag.free) wGrid(wDrag);
         try { n.setPointerCapture(id); } catch (er) {}
       }, 380);
       var cancel = function () { clearTimeout(wHold); if (!wDrag) { wPress = false; setTimeout(renderWidgets, 300); } };
       var mv = function (ev) {
         if (!wDrag) { if (Math.abs(ev.clientX - x0) > 24 || Math.abs(ev.clientY - y0) > 24) cancel(); return; }
         ev.preventDefault();
-        wDrag.node.style.transform = 'translate(' + (ev.clientX - wDrag.x0) + 'px,' + (ev.clientY - wDrag.y0) + 'px) ' + wDrag.base;
         wDrag.x = ev.clientX; wDrag.y = ev.clientY;
-        if (wDrag.free) return;
+        if (wDrag.free) { if (!wDrag.frame) wDrag.frame = requestAnimationFrame(wMove); return; } // once for every picture, however often the finger reports
+        wDrag.node.style.transform = 'translate(' + (ev.clientX - wDrag.x0) + 'px,' + (ev.clientY - wDrag.y0) + 'px) ' + wDrag.base;
         var o = wNearest(wDrag.node, ev.clientX, ev.clientY);
         if (wDrag.over && wDrag.over !== o) wDrag.over.classList.remove('drop');
         wDrag.over = o;
@@ -6120,7 +6114,7 @@
         if (!wDrag) return;
         var d = wDrag; wDrag = null; wPress = false; wNoClick = Date.now() + 400;
         $('homeWidgets').hubKey = $('placedWidgets').hubKey = null; // it was pulled about: drawn again wherever it lands
-        if (d.free) return d.x == null ? renderWidgets() : wDropFree(d.node);
+        if (d.free) return wDropFree(d);
         if (d.x != null) d.over = wNearest(d.node, d.x, d.y); // dropping anywhere works: it goes to the nearest widget's place
         var list = (state.settings.widgets || []).slice(), from = -1, to = -1;
         list.forEach(function (w, i) { if (w.id === d.node.getAttribute('data-wid')) from = i; if (d.over && w.id === d.over.getAttribute('data-wid')) to = i; });
@@ -6130,18 +6124,37 @@
       document.addEventListener('pointermove', mv, { passive: false }); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
     });
   });
-  function wDropFree(node) {
-    var a = $('placedWidgets').getBoundingClientRect(), r = node.getBoundingClientRect(), rects = {}, taken = [];
-    ['homeWidgets', 'placedWidgets'].forEach(function (bx) { Array.prototype.forEach.call($(bx).children, function (n) { var q = n.getBoundingClientRect(); rects[n.getAttribute('data-wid')] = q; if (n !== node) taken.push(q); }); });
-    if (corner()) taken.push(corner());
-    var s = wSnap(r.left, r.top, r.width, r.height, taken), p = wClear(s.x, s.y, r.width, r.height, taken, a), id = node.getAttribute('data-wid');
+  // All there is to know about the screen is measured once, when a widget is picked up. While it moves, only it and the mark of where it will land are moved, by the graphics chip.
+  function wGrid(d) {
+    var slot = d.slot = document.createElement('div'), box = $('placedWidgets'), look = getComputedStyle(d.node).borderTopLeftRadius;
+    d.area = box.getBoundingClientRect(); d.r = d.node.getBoundingClientRect(); d.rects = {}; d.others = [];
+    ['homeWidgets', 'placedWidgets'].forEach(function (bx) { [].forEach.call($(bx).children, function (n) { var q = n.getBoundingClientRect(); d.rects[n.getAttribute('data-wid')] = q; if (n !== d.node && q.width) d.others.push(q); }); });
+    d.solid = wKept(); [$('time'), $('date')].forEach(function (n) { var q = document.createRange(); q.selectNodeContents(n); q = q.getBoundingClientRect(); if (q.width) d.solid.push(q); });
+    d.home = box.parentNode.getBoundingClientRect();
+    slot.className = 'wslot'; slot.style.width = d.r.width + 'px'; slot.style.height = d.r.height + 'px'; if (parseFloat(look)) slot.style.borderRadius = look;
+    box.parentNode.insertBefore(slot, box);
+  }
+  function wMove() {
+    var d = wDrag; if (!d || !d.free) return; d.frame = 0;
+    var dx = d.x - d.x0, dy = d.y - d.y0; d.node.style.transform = 'translate(' + dx + 'px,' + dy + 'px) ' + d.base;
+    if (!d.moved && Math.hypot(dx, dy) < 10) return; // a finger that only holds it isn't quite still
+    d.moved = true; var p = HubSnap.land({ x: d.r.left + dx, y: d.r.top + dy, w: d.r.width, h: d.r.height }, d.others, d.solid, d.area);
+    if (!p || (d.to && p.x === d.to.x && p.y === d.to.y)) return;
+    d.slot.style.transform = 'translate(' + (p.x - d.home.left) + 'px,' + (p.y - d.home.top) + 'px)'; if (!d.to) { void d.slot.offsetWidth; d.slot.classList.add('on'); } d.to = p;
+  }
+  function wDropFree(d) {
+    if (d.frame) { cancelAnimationFrame(d.frame); wDrag = d; wMove(); wDrag = null; } // where the finger was last
+    if (d.slot) d.slot.remove();
+    if (!d.to) return renderWidgets();
     // The others stay exactly where they are now, instead of closing up the gap.
-    var list = (state.settings.widgets || []).map(function (w) {
-      var q = rects[w.id], o = Object.assign({}, w);
-      if (w.id === id) o.pos = wShare(p, r, a); else if (!w.pos && q) o.pos = wShare({ x: q.left, y: q.top }, q, a);
+    var id = d.node.getAttribute('data-wid'), list = (state.settings.widgets || []).map(function (w) {
+      var q = d.rects[w.id], o = Object.assign({}, w);
+      if (w.id === id) o.pos = wShare(d.to, d.r, d.area); else if (!w.pos && q) o.pos = wShare({ x: q.left, y: q.top }, q, d.area);
       return o;
     });
     state.settings.widgets = list; renderWidgets(); saveWidgets(list);
+    var n = document.querySelector('#placedWidgets [data-wid="' + id + '"]'), q = n && n.getBoundingClientRect(); // it is there; it is only seen to slide the last bit
+    if (q && n.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) n.animate([{ transform: 'translate(' + (d.r.left + d.x - d.x0 - q.left) + 'px,' + (d.r.top + d.y - d.y0 - q.top) + 'px) ' + n.style.transform }, { transform: n.style.transform }], { duration: 180, easing: 'cubic-bezier(.2,.8,.3,1)' });
   }
   function saveWidgets(list, msg) {
     return api('POST', '/api/settings', { widgets: list }).then(function () { state.settings.widgets = list; renderWidgets(); if (msg) toast(msg); }, fail);
@@ -7064,9 +7077,17 @@
   var finger = 0;
   document.addEventListener('pointerdown', function () { finger = Date.now(); }, true);
   ['pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, function () { var was = finger; setTimeout(function () { if (finger === was) finger = 0; }, 60); }, true); });
+  // While the lights panel is open only the panel itself is kept up to date: nobody uses the page behind it, and drawing all of that at every word from a device held the panel up (the wall tablet said so itself, 2 January 2027).
+  // The page behind is drawn the moment the panel closes, and it closes by itself after a minute.
+  var behind = false;
+  function lightsOpen() { return !$('lights').classList.contains('hidden'); }
+  function catchUp() { if (behind) { behind = false; setTimeout(render, 30); } }
   function queueRender() {
     if (renderQueued) return; renderQueued = true;
-    var go = function () { if (Date.now() - finger < 2000) return setTimeout(go, 80); renderQueued = false; render(); };
+    var go = function () {
+      if (Date.now() - finger < 2000) return setTimeout(go, 80); renderQueued = false; if (!lightsOpen()) return render();
+      behind = true; lqRender(); if (state.openId && state.sheetMode === 'device') renderSheet();
+    };
     setTimeout(go, 150);
   }
   function on(es, name, fn) { es.addEventListener(name, function (e) { try { fn(JSON.parse(e.data)); } catch (er) { console.error(er); } }); }
@@ -7170,7 +7191,7 @@
     camBar: camBar, camFull: openCamFull, ago: ago, wFree: wFree, corner: corner, homeRight: homeRight, frontCam: openFrontCam, camBusy: function () { return !!tcam; }, resting: function () { return !/hidden/.test($('dim').className); },
     $: $, put: put, api: api, esc: esc, toast: toast, go: go, state: state, pill: pill, speak: speak, onTablet: onTablet, how: how, queueRender: queueRender, settingsTyping: settingsTyping, renderSettings: renderSettings,
     talking: talking, act: act, has: has, closeSheets: closeSheets, hexHS: hexHS, hsHex: hsHex, knobPos: knobPos, wheelPoint: wheelPoint, slideSend: slideSend, openSheet: openSheet, cardFx: cardFx, menuFx: menuFx, menuHead: menuHead, menuPlace: menuPlace, noticeCard: noticeCard, wake: wakeUp, awake: function () { lastTouch = Date.now(); wakeUntil = Math.max(wakeUntil, Date.now() + 90000); }, talking: function () { return !!(window.NovaLive && (NovaLive.active() || NovaLive.playing())) || !!(speakAudio && !speakAudio.paused && !speakAudio.ended) || !!(window.speechSynthesis && window.speechSynthesis.speaking); }, musicVolume: function (v) { if (v != null) musicSet(v); var l = volNow(); return l ? l.at : null; }, homeLists: renderNotes, COLORS: COLORS,
-    openLights: function () { openLights(); }, effectsHtml: effectsHtml, fxTile: fxTile, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,
+    openLights: function () { openLights(); }, lightsOpen: lightsOpen, effectsHtml: effectsHtml, fxTile: fxTile, sceneTimes: sceneTimes, sceneOffOf: sceneOffOf, stepText: stepText, clock12: clock12, daysText: daysText, daysHtml: daysHtml, wakeName: wakeName,
     addPage: function (name, title, draw) { if (PAGES.indexOf(name) < 0) PAGES.push(name); TITLES[name] = title; EXTRA_PAGE[name] = draw; },
     mediaSettings: function (o) { MEDIA_SET = o; }, openSettings: openSettings,
     on: function (name, fn) { (window.__hubOn = window.__hubOn || []).push([name, fn]); if (window.__hubEs) on(window.__hubEs, name, fn); },

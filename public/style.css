@@ -1752,7 +1752,10 @@ body.phone .note-layer { display: none; }
    fit any screen: 0% is hard left/top, 100% hard right/bottom. */
 .placed { position: absolute; left: 14px; right: 14px; top: 66px; bottom: 16px; z-index: 6; pointer-events: none; }
 .placed .wdg { position: absolute; pointer-events: auto; }
-.placed .wdg.drag, .widgets .wdg.drag { z-index: 30; }
+.placed .wdg.drag, .widgets .wdg.drag { z-index: 30; will-change: transform; }
+/* Where the widget that is being moved will land (snap.js) */
+.wslot { position: absolute; left: 0; top: 0; z-index: 1; box-sizing: border-box; border-radius: 22px; border: 2px solid rgba(185,176,255,.85); background: rgba(139,124,255,.24); opacity: 0; pointer-events: none; will-change: transform; }
+.wslot.on { opacity: 1; transition: transform .14s ease-out, opacity .14s; } @media (prefers-reduced-motion: reduce) { .wslot.on { transition: none; } }
 
 /* Weather on a tablet lying down: everything fits the screen, whatever its shape. Sizes follow the height, so nothing needs scrolling. */
 .wx-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin: 10px 0 0; }

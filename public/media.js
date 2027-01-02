@@ -123,8 +123,9 @@
   var told = '', toldAt = 0;
   if (hears()) { try { if (HubApp.dimMusic) HubApp.dimMusic(false); } catch (e) {} dimmed(false); } // this page was reloaded while the music was down
   if (hears()) document.addEventListener('visibilitychange', function () { if (!document.hidden) { HubMedia.look(); setTimeout(HubMedia.look, 1200); } }); // back from Spotify; by the second look it's clear what plays
+  var skipped = 0;
   if (hears()) setInterval(function () {
-    if (document.hidden) return;
+    if (document.hidden || (U.lightsOpen() && ++skipped % 3)) return; // (seldom while the lights panel is open: its colours glide by there)
     var l = here(), k = JSON.stringify(l); plays = !!(l && l.playing) || !!(M.youtube.current && JSON.parse(HubApp.music()).active);
     var t = JSON.stringify(l ? { on: true, playing: !!l.playing, title: l.title, artist: l.artist } : { on: false });
     try { if (l && l.playing) sessionStorage.setItem(UP, String(Date.now())); else sessionStorage.removeItem(UP); } catch (e) { /* private mode */ }

@@ -8,6 +8,9 @@
   var worker = null, ready = false, cam = null, asking = 0, busy = false, timer = 0, musicAt = 0, wait = 0, bad = 0, cover = false, problem = '', aim = null, was = 0, first = 0, shownAt = 0, seenAt = 0, movedAt = 0, going = 0, slow = [], sees = '';
   // A hand that touches the screen is busy with the screen: while it does, and for a moment after, no hand turns the music. ("I just got a false alert on the volume, I was just fiddling with the cameras", 31 December 2026)
   var TOUCHED = 1300, touchAt = 0, anew = false, beganAt = 0;
+  // While the lights panel is open whoever is there has their hand on the screen, and following a hand in the air takes the tablet's strength from the colours that glide by there. So it waits until the panel
+  // closes (by itself after a minute), unless a hand is turning the music right now. The camera stays as it is, or it would have to start anew each time. (2 January 2027)
+  function waits() { return U.lightsOpen() && !shownAt; }
   function touching() { return Date.now() - touchAt < TOUCHED; }
   ['touchstart', 'touchmove', 'touchend', 'pointerdown'].forEach(function (ev) { document.addEventListener(ev, function () {
     touchAt = Date.now(); if (anew) return; anew = true; if (!shownAt) return;
@@ -34,7 +37,7 @@
     worker.onmessage = function (e) { heard(e.data); }; worker.onerror = function (e) { heard({ error: e.message || 'the worker stopped' }); };
   }
   function start() {
-    if (cam || asking || Date.now() < wait) return;
+    if (cam || asking || Date.now() < wait || waits()) return;
     var no = asking = Date.now(); wake();
     U.frontCam({ frameRate: { ideal: 30, max: 30 } }).then(function (st) {
       if (asking !== no) return st.getTracks().forEach(function (t) { t.stop(); }); // no longer wanted
@@ -55,6 +58,7 @@
     clearTimeout(timer); timer = setTimeout(function () {
       var c = cam; if (!c) return;
       if (busy || !ready || !c.video.videoWidth || touching()) return shoot(50);
+      if (waits()) return shoot(300);
       if (!c.news) { c.due = true; timer = setTimeout(function () { c.news = true; shoot(); }, 120); return; } // (a browser that doesn't say when one comes)
       busy = true; c.due = false;
       if (c.video.requestVideoFrameCallback) { c.news = false; c.video.requestVideoFrameCallback(function () { c.news = true; if (c.due && cam === c) { c.due = false; shoot(); } }); }
@@ -150,8 +154,8 @@
   }
   function hide() { if (shownAt && Date.now() - shownAt > 700) { shownAt = 0; var el = $('handDial'); el.className = 'hand-dial bye'; clearTimeout(hide.o); hide.o = setTimeout(function () { if (!shownAt) el.className = 'hand-dial hidden'; }, 220); } else if (shownAt) { clearTimeout(hide.t); hide.t = setTimeout(hide, 720); } }
 
-  function check() { if (want()) start(); else if (cam || asking) stop(); else if (!worker && isOn() && can() && !document.hidden && Date.now() > wait) wake(); say(); }
-  setInterval(check, 300);
+  function check() { if (want()) start(); else if (cam || asking) stop(); else if (!worker && !waits() && isOn() && can() && !document.hidden && Date.now() > wait) wake(); say(); }
+  var skipped = 0; setInterval(function () { if (waits() && ++skipped % 10) return; check(); }, 300); // (asking the tablet what plays and how loud takes it a moment each time)
   window.addEventListener('focus', function () { cover = false; }); // the window that lay over the hub was closed
   document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); else check(); }); // (back on the hub: the camera comes on at once)
   document.addEventListener('hubselfie', function (e) { if (e.detail && e.detail.on) stop(); else { wait = Date.now() + 250; setTimeout(check, 260); } }); // before the photo's own camera starts, and right after it
