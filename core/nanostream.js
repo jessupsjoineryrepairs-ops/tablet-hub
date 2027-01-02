@@ -1,7 +1,8 @@
 'use strict';
 // Painting a design on Nanoleaf panels live: one just picked or being built shows at once this way, and one that a Nanoleaf won't take as an effect all the
 // time. The Nanoleaf is put in its streaming mode ("extControl" v2) and is told each panel's colour over UDP. A quick effect goes ten times a second, which
-// is how fine its steps are; in a slower one a fade takes a little longer than the time to the next message, so nothing stands still when one is late.
+// is how fine its steps are, a slower one five times. "They're just sort of laggy and glitchy a bit" (2 January 2027): a fade takes longer than the time to the
+// next message, so nothing stands still when one is late over the Wi-Fi, and a message the hub itself is late with says where the panels should be by now.
 const dgram = require('dgram');
 const { colourAt } = require('./designs');
 const PORT = 60222;
@@ -33,9 +34,9 @@ function start(dev, name, film, first, since, from) {
   let t0 = again ? old.t0 : since || Date.now();
   if (again && round && old.round && old.round !== round) t0 = Date.now() - (Date.now() - t0) % old.round / old.round * round; // faster or slower, from the same step
   stop(dev);
-  // How often, in tenths of a second: ten times a second for a quick one, so every step of it is met exactly; once a second is plenty for a slow one.
+  // How often, in tenths of a second: ten times a second for a quick one, so every step of it is met exactly; half as often is plenty for a slow one.
   const least = Math.min(...film.map((p) => Math.min(999, ...p.frames.filter((f, i) => String(f[0]) !== String(p.frames[(i || p.frames.length) - 1][0])).map((f) => f[1]))));
-  const step = least >= 20 ? 10 : least >= 8 ? 4 : 1, over = step > 1 || least > 2 ? 1 : 0; // over: how much longer a fade takes than the time to the next message (a hop stays a hop)
+  const step = least >= 8 ? 2 : 1, over = least >= 5 ? 2 : least > 1 ? 1 : 0; // over: how much longer a fade takes than the time to the next message (a hop stays a hop)
   open();
   const x = { name, film, first, round, t0, timer: null, fade: again ? old.fade : from && from.film.length === film.length ? { film: from.film, t0: from.t0, at: Date.now(), ms: from.ms } : null }; running.set(dev.id, x);
   let tick = Math.floor((Date.now() - t0) / 100); // tenths of a second since it began: every message goes at a whole one, where the steps of the film are
@@ -44,7 +45,7 @@ function start(dev, name, film, first, since, from) {
     sock.send((first ? packet1 : packet)(film.map((p, i) => [p.id, x.fade ? colour(x, i, t0 + (tick + fade) * 100) : colourAt(p.frames, (tick + fade) % rounds[i])]), fade), first ? 60221 : PORT, dev.ip, () => {});
   };
   const next = () => {
-    x.timer = setTimeout(() => { if (x.fade && Date.now() > x.fade.at + x.fade.ms) x.fade = null; const go = x.fade ? 1 : step; paint(go + (x.fade ? 1 : over)); if (running.get(dev.id) !== x) return; tick = Math.max(tick + go, Math.ceil((Date.now() - t0 + 30) / 100)); next(); }, Math.max(1, t0 + tick * 100 - Date.now()));
+    x.timer = setTimeout(() => { tick = Math.max(tick, Math.floor((Date.now() - t0) / 100)); if (x.fade && Date.now() > x.fade.at + x.fade.ms) x.fade = null; const go = x.fade ? 1 : step; paint(go + (x.fade ? 1 : over)); if (running.get(dev.id) !== x) return; tick = Math.max(tick + go, Math.ceil((Date.now() - t0 + 30) / 100)); next(); }, Math.max(1, t0 + tick * 100 - Date.now()));
     if (x.timer.unref) x.timer.unref();
   };
   const soon = again || x.fade; paint(soon ? 1 : 3); tick += soon ? 2 : 3; next();
