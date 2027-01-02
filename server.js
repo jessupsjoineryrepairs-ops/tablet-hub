@@ -1307,7 +1307,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/weather/days') return send(res, 200, await weather.pastDays());
     m = /^\/api\/weather\/history\/(\d{8})$/.exec(p);
-    if (m) return send(res, 200, await weather.pastDay(m[1]));
+    if (m) return send(res, 200, await weather.pastView(m[1]));
     if (p === '/api/weather/wind/map') { try { return send(res, 200, await require('./core/windmap').get()); } catch (e) { return send(res, 200, { error: e.message }); } }
     if (p === '/api/weather/radar/map') { try { return send(res, 200, await rainWatch.map(0, u.searchParams.get('idle') === '1')); } catch (e) { return send(res, 200, { error: e.message }); } }
     m = /^\/api\/weather\/radar\/tile\/(\d{13})\/(\d\d)\/(\d\d)\.png$/.exec(p);

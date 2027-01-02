@@ -255,8 +255,10 @@ class Weather extends EventEmitter {
   // One finished day's readings: what is here at once, and only when that is nothing is the answer waited for.
   async pastDay(day) {
     this.turn(); const now = Date.now(), here = () => points(this.days.get(day, this.gustOf())), ask = this.askDay(day, now); let l = here(); if (!l.length && ask) { await ask; l = here(); }
-    return Object.assign(this.pastState(day), { points: l });
+    return l;
   }
+  // The same for the page, which asks again while there is more to come.
+  async pastView(day) { const l = await this.pastDay(day); return Object.assign(this.pastState(day), { points: l }); }
 
   // The six days before today, newest first, each with its highest and lowest readings and when they happened. Never waits long: the page asks again while there is more to come.
   async pastDays() {
