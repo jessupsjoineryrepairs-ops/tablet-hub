@@ -7,8 +7,8 @@ const half = (h) => { const s = h & 0x8000 ? -1 : 1, x = (h >> 10) & 31, f = h &
 const SORTS = [[0, 'person', 0.42], [1, 'bike', 0.45], [2, 'car', 0.4], [3, 'bike', 0.45], [40, 'board', 0.6], [5, 'truck', 0.45], [7, 'truck', 0.45], [16, 'cat', 0.45], [17, 'dog', 0.45], [18, 'horse', 0.5], [19, 'sheep', 0.5]];
 // A cat that is a small dot in the picture could be a dog as well, or a sheep: it's an animal all the same. So how sure it is of any of them together counts too (scene.js makes sure of it).
 const PETS = [16, 17, 18, 19, 20, 22], PET = 0.25;
-// Is it more like a dog, or like a cat? What was found for either round the place where it's plainest: above nought a dog (or what a woolly one is taken for: a sheep, a horse, a cow, a bear), below it a cat (which.js).
-function tell(i, s, place) { const { F } = n, at = place(i); let dog = -7, cat = -7; for (let j = 0; j < n.many; j++) { const o = s + j * 90; if (!PETS.some((id) => F[o + id] > -3) || over(place(j), at) < 0.5) continue; cat = Math.max(cat, F[o + 16]); for (const id of PETS) if (id !== 16) dog = Math.max(dog, F[o + id]); } return Math.round((Math.min(4, dog) - Math.min(4, cat)) * 100) / 100; }
+// Is it more like a dog, or like a cat? What was found for either round the place where it's plainest: above nought a dog (or what a woolly one is taken for, which counts a little less: a sheep, a horse, a cow, a bear), below it a cat (which.js).
+function tell(i, s, place) { const { F } = n, at = place(i); let dog = -7, cat = -7; for (let j = 0; j < n.many; j++) { const o = s + j * 90; if (!PETS.some((id) => F[o + id] > -3) || over(place(j), at) < 0.5) continue; cat = Math.max(cat, F[o + 16]); for (const id of PETS) if (id !== 16) dog = Math.max(dog, F[o + id] - (id === 17 ? 0 : 1)); } return Math.round((Math.min(4, dog) - Math.min(4, cat)) * 100) / 100; }
 let n = null;
 
 function load(dir) {
