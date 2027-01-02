@@ -93,7 +93,7 @@ function pictures(h, now) {
   }
   const night = now ? one(all.filter((x) => x.t >= now.slice(0, 13)).slice(0, 13)) : null;
   const left = now ? one(on(now.slice(0, 10), Number(now.slice(11, 13)) + 1, 21)) : null; // this morning's rain is no longer a chance of rain (an hour's rain is that of the hour before it)
-  return { days, night, left, hours: now ? all.filter((x) => x.t > now.slice(0, 13) + ':00').slice(0, 27).map((x) => ({ t: x.t, temp: x.temp, chance: x.chance, gust: x.gust, wet: soaked(x) })) : [] };
+  return { days, night, left, hours: now ? all.filter((x) => x.t > now.slice(0, 13) + ':00').slice(0, 27).map((x) => ({ t: x.t, temp: x.temp, chance: x.chance, gust: x.gust, wet: soaked(x), storm: x.each.filter((e) => e && wmoKind(e.code) === 'storm').length })) : [] };
 }
 // The station's forecast with Open-Meteo's pictures on it: the temperatures stay the station's. sky.today / sky.evening: the place's date, and is it the evening.
 function withPictures(f, sky) {
@@ -239,6 +239,7 @@ class Weather extends EventEmitter {
   }
 
   // How many of the weather services have rain here in the next three hours: 0 to 1, or null. For "dry for hours" on the home page (core/radar.js).
+  stormSoon(now) { const k = this.sky, t = now || Date.now(); if (!k || t - k.at > 6 * 3600000) return 0; const from = Date.parse(k.from + 'Z') + t - k.at; return Math.max(0, ...(k.hours || []).filter((h) => { const u = Date.parse(h.t + 'Z'); return u > from - 3600000 && u < from + 4 * 3600000; }).map((h) => h.storm || 0)); } // how many of the services have thunder here in the next hours (core/lightning.js)
   wetSoon(now) { const k = this.sky, t = now || Date.now(); if (!k || t - k.at > 6 * 3600000) return null; const from = Date.parse(k.from + 'Z') + t - k.at, l = (k.hours || []).filter((h) => { const u = Date.parse(h.t + 'Z'); return u > from && u - 3600000 < from + 3 * 3600000; }); return l.length ? Math.max(...l.map((h) => h.wet || 0)) : null; } // (an hour's rain is that of the hour before it)
   // Today's hourly forecast, so the detail view can show the forecast peak alongside what the station recorded.
   async fetchHourly(o, q, s) {

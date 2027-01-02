@@ -56,6 +56,24 @@
         }
       };
     },
+    // A storm: a bank of cloud lit up from inside, and bolts that branch down to the ground. The nearer it is, the bigger and the more often; when it has passed the light breaks through.
+    storm: function (o) {
+      var cloud = soft(64, '92,98,150'), dark = soft(64, '18,18,40'), lit = soft(64, '205,196,255'), sun = soft(64, '255,214,140'), puffs = many(18, function (i) { return { x: i / 17, y: rnd(-0.3, 0.12), r: rnd(0.9, 1.6), v: rnd(0.5, 1.3) }; }), drops = many(70, function () { return { x: Math.random(), y: Math.random(), z: Math.random() }; }), bolts = [], next = 0.4;
+      function line(x0, y0, x1, y1, wild) { var l = [[x0, y0]], n = 9, i; for (i = 1; i < n; i++) l.push([x0 + (x1 - x0) * i / n + rnd(-wild, wild), y0 + (y1 - y0) * i / n]); l.push([x1, y1]); return l; }
+      return function (x, w, h, t, dt) {
+        var over = o.mood === 'over', near = o.near == null ? 0.5 : o.near, g, i, d, k, a;
+        g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, over ? '#1b2548' : '#14132b'); g.addColorStop(1, over ? '#3d3450' : '#0c0b1c'); x.fillStyle = g; x.fillRect(0, 0, w, h);
+        if (over) { glow(x, sun, w * 0.82, h * 0.3, h * (1.9 + 0.1 * Math.sin(t)), 0.75); glow(x, sun, w * 0.82, h * 0.3, h * 0.42, 1); }
+        for (i = 0; i < puffs.length; i++) { d = puffs[i]; var cx = (d.x + t * 0.008 * d.v) % 1.1 - 0.05; glow(x, dark, cx * w, (d.y + 0.14) * h, h * d.r * 1.25, over ? 0.15 : 0.85); glow(x, cloud, cx * w + 6, d.y * h, h * d.r * 0.85, over ? 0.3 : 0.5); }
+        next -= dt; if (!over && next < 0) { next = rnd(0.9, 2.6) * (1.5 - near); var bx = rnd(w < 500 ? 0.3 : 0.42, 0.97) * w, end = h * (0.72 + near * 0.32), b = line(bx, h * 0.02, bx + rnd(-0.5, 0.5) * h, end, h * 0.13), f = b[3 + (Math.random() * 4 | 0)]; bolts.push({ a: 1, x: bx, l: [b, line(f[0], f[1], f[0] + rnd(-1, 1) * h * 0.8, end * rnd(0.75, 1), h * 0.08)], again: Math.random() < 0.6 }); }
+        for (i = bolts.length - 1; i >= 0; i--) {
+          d = bolts[i]; d.a -= dt * 2.6; if (d.a <= 0) { if (d.again) { d.again = false; d.a = 0.8; } else { bolts.splice(i, 1); continue; } } a = d.a * d.a;
+          x.fillStyle = rgba('190,180,255', a * 0.16 * (0.5 + near)); x.fillRect(0, 0, w, h); glow(x, lit, d.x, h * 0.05, h * (1.1 + near * 0.8), a * 0.8);
+          x.lineJoin = x.lineCap = 'round'; for (k = 0; k < d.l.length; k++) { x.beginPath(); d.l[k].forEach(function (p) { x.lineTo(p[0], p[1]); }); x.strokeStyle = rgba('150,130,255', a * 0.5); x.lineWidth = (k ? 4 : 7) * (0.5 + near * 0.6); x.stroke(); x.strokeStyle = rgba('255,250,225', a); x.lineWidth = (k ? 1 : 2) * (0.6 + near * 0.6); x.stroke(); }
+        }
+        x.strokeStyle = 'rgba(170,185,255,.3)'; x.lineWidth = 1; x.beginPath(); if (!over) for (i = 0; i < 70 * near; i++) { d = drops[i]; d.y += dt * (1.3 + d.z); if (d.y > 1.1) { d.y = -0.2; d.x = Math.random(); } x.moveTo(d.x * w, d.y * h); x.lineTo(d.x * w + 3, d.y * h + 9 + d.z * 8); } x.stroke();
+      };
+    },
     // Letters of light gliding in to the icon, each with its trail.
     mail: function () {
       var l = many(5, function (i) { return { p: i / 5, y: rnd(0.2, 0.8), z: rnd(0.55, 1), s: rnd(0, 6) }; }), dot = soft(24, '150,200,255');
@@ -164,6 +182,7 @@
   // The icons, each doing what it is about (style.css .li-)
   var ICONS = {
     rain: '<svg viewBox="0 0 48 48" class="li li-rain"><path d="M14 27a8 8 0 0 1 .7-16A11.500 11.500 0 0 1 36.600 14 6.700 6.700 0 0 1 36 27z"/><g><path d="M16 32l-2 6"/><path d="M25 32l-2 6"/><path d="M34 32l-2 6"/></g></svg>',
+    storm: '<svg viewBox="0 0 48 48" class="li li-zap"><path d="M27 4 10 27h11l-3 17 20-25H26z"/></svg>',
     sun: '<svg viewBox="0 0 48 48" class="li li-sun"><circle cx="24" cy="24" r="8.500"/><g><path d="M24 5v5M24 38v5M5 24h5M38 24h5M10.600 10.600l3.500 3.500M33.900 33.900l3.500 3.500M10.600 37.400l3.500-3.500M33.900 14.100l3.500-3.500"/></g></svg>',
     mail: '<svg viewBox="0 0 48 48" class="li li-mail"><path class="bk" d="M7 19h34v20H7z"/><path class="lt" d="M12 14h24v18H12z"/><path class="ln" d="M17 19h14M17 24h9"/><path class="fr" d="M7 19l17 12 17-12v18a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3z"/></svg>',
     msg: '<svg viewBox="0 0 48 48" class="li li-msg"><path d="M12 8h24a6 6 0 0 1 6 6v14a6 6 0 0 1-6 6H22l-9 8v-8h-1a6 6 0 0 1-6-6V14a6 6 0 0 1 6-6z"/><circle cx="16" cy="21" r="2.700"/><circle cx="24" cy="21" r="2.700"/><circle cx="32" cy="21" r="2.700"/></svg>',

@@ -359,6 +359,11 @@ rainWatch.on('coming', (c) => broadcast('rainComing', c));
 rainWatch.on('card', (c) => broadcast('rainCard', c));
 rainWatch.on('next', (n) => broadcast('rainNext', n)); // a few words for the weather tile
 assistant.rain = voice.rain = () => rainWatch.next().text;
+// Lightning on its way here, seen by a satellite (core/lightning.js).
+const lightning = new (require('./core/lightning').Lightning)(() => rainWatch.place(), { move: () => rainWatch.goes(Date.now()), rain: (x, y) => rainWatch.hardest(x, y, Date.now()), storms: () => weather.stormSoon() });
+lightning.on('coming', (c) => broadcast('lightningComing', c));
+lightning.on('card', (c) => broadcast('lightningCard', c));
+assistant.lightning = voice.lightning = () => lightning.next();
 photos.on('change', (p) => broadcast('photos', p));
 google.on('change', (g) => broadcast('google', g));
 google.on('mail-new', (m) => broadcast('mail', m));
@@ -1298,6 +1303,7 @@ const server = http.createServer(async (req, res) => {
     if (m) { let pic = null; try { pic = await rainWatch.tile(+m[1], +m[2], +m[3]); } catch (e) { /* asked again in a while */ } if (!pic) { res.writeHead(502); return res.end(); } res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=10800' }); return res.end(pic); }
     m = /^\/api\/weather\/rainbow\/tile\/(\d{13})\/([57])\/(\d{2,3})\/(\d{2,3})\.png$/.exec(p);
     if (m) { let pic = null; try { pic = await rainbow.tile(+m[1], +m[2], +m[3], +m[4]); } catch (e) { /* gone */ } if (!pic) { res.writeHead(502); return res.end(); } res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'private, max-age=7200' }); return res.end(pic); }
+    if (p === '/api/weather/lightning') return send(res, 200, Object.assign({ on: lightning.on_(), card: lightning.card(), error: lightning.error || null }, lightning.view()));
     if (p === '/api/weather/radar') return send(res, 200, { on: rainWatch.on_(), last: rainWatch.view(), card: rainWatch.card(), log: (store.load().rainLog || []).slice(-24), error: rainWatch.error || null });
     if (p === '/api/weather/history') return send(res, 200, weather.historyView());
     m = /^\/api\/photos\/(add|remove|settings|sync)$/.exec(p);
@@ -1465,6 +1471,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (typeof body.autoUpdate === 'boolean') db.settings.autoUpdate = body.autoUpdate;
       if (typeof body.rainWatch === 'boolean') db.settings.rainWatch = body.rainWatch;
+      if (typeof body.lightningWatch === 'boolean') db.settings.lightningWatch = body.lightningWatch;
       if (typeof body.nightRestart === 'boolean') db.settings.nightRestart = body.nightRestart;
       if (body.arloDirect === null || typeof body.arloDirect === 'boolean') db.settings.arloDirect = body.arloDirect;
       if (body.arloOpen === 'web' || body.arloOpen === 'app') db.settings.arloOpen = body.arloOpen;
@@ -1848,6 +1855,7 @@ server.listen(PORT, HOST, async () => {
   setTimeout(() => registry.fx.restore(), 8000);
   weather.start();
   rainWatch.start();
+  lightning.start();
   photos.start();
   setTimeout(() => { for (const id of Object.keys(icons.SITES)) icons.icon(id).catch(() => {}); }, 20000); // fetch the drawer icons once, ready for when they're needed
   google.start();

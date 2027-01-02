@@ -2996,6 +2996,12 @@
   // What the rain does next, by the radar (RainWatch.next in core/radar.js). When that isn't known: the chance of rain today.
   function rainNext(f) { var n = state.rainNext; return n && n.text && Date.now() - n.at < 20 * 60000 ? esc(n.text) : f.rainChance != null ? f.rainChance + '% rain' : ''; }
   // The bell on the rain map: may the hub say so when rain is coming. (No words above the map: asked for on 29 December 2026.)
+  function zapBell(said) {
+    fetch('/api/weather/lightning').then(function (r) { return r.json(); }).then(function (j) {
+      var el = $('zapBell'); if (!el) return; el.disabled = false; el.setAttribute('data-zapwatch', j.on ? '' : '1'); el.classList.toggle('off', !j.on); el.setAttribute('aria-label', 'Tell me when lightning is coming: ' + (j.on ? 'on' : 'off'));
+      if (said === true) toast(j.on ? 'The hub tells you when lightning is coming' : 'No more lightning warnings');
+    }, function () {});
+  }
   function rainBell(said) {
     fetch('/api/weather/radar').then(function (r) { return r.json(); }).then(function (j) {
       var el = $('rainBell'); if (!el) return; el.disabled = false; el.setAttribute('data-rainwatch', j.on ? '' : '1'); el.classList.toggle('off', !j.on); el.setAttribute('aria-label', 'Tell me when rain is coming: ' + (j.on ? 'on' : 'off'));
@@ -3030,17 +3036,39 @@
     if (c.was === 'over') setTimeout(function () { if (rainEl && rainSays.was === 'over') rainEl.gone(); }, 60000); // (the one before was swiped away: this one shows for its minute)
     if (fresh && !isNightTime()) { wakeUp(); rainAt = Date.now(); } else rainAt = 0; // nobody wants waking for it
     rainEl = noticeCard({ key: 'rain', stays: true, quiet: !rainAt, icon: '<path d="M12 2.500c3.500 4.500 6 7.700 6 11a6 6 0 0 1-12 0c0-3.300 2.500-6.500 6-11z"/>', title: c.title, sub: c.bow ? 'Rain radar · Powered by Rainbow.ai' : 'Rain radar', text: c.text, scene: rainScene, more: '<span class="nt-soon"></span>',
-      tap: function () { openWeatherDetail('maps'); }, gone: function () { rainEl = null; rainGone(rainSays || c); } });
+      tap: function () { rainAt = 0; openWeatherDetail('maps'); rainPlace(); }, gone: function () { rainEl = null; rainGone(rainSays || c); } });
     rainFill(c); rainPlace();
   }
   // On the other pages it shows for half a minute, then waits on the home page.
   function rainPlace() { if (rainEl && rainSays && rainSays.at) rainFill(rainSays); if (rainEl) rainEl.style.display = Date.now() - rainAt < 30000 || (state.page === 'home' && !state.openId && $('settings').classList.contains('hidden')) ? '' : 'none'; }
   setInterval(rainPlace, 1000);
-  function rainLoad() { fetch('/api/weather/radar').then(function (r) { return r.json(); }).then(function (j) { rainCard(j.card, false, true); }).catch(function () {}); }
-  function openWeatherDetail(metric) {
+  // Lightning on its way here (core/lightning.js): a card of its own, above the one of the rain. It stays on the home page until it has passed or is swiped away; swiped away it only comes back when the lightning is close.
+  var zapSays = null, zapEl = null, zapAt = 0, zapScene = {};
+  function zapGone(c) { try { localStorage.setItem('zapGone', c.id + c.was); } catch (e) {} }
+  function zapHidden(c) { var g = ''; try { g = localStorage.getItem('zapGone') || ''; } catch (e) {} return g === c.id + c.was || (g === c.id + 'close' && c.was !== 'over'); }
+  function zapFill(c) {
+    var n = c.at ? Math.max(0, Math.ceil((c.at - Date.now()) / 60000)) : 0, over = c.was === 'over', q = zapEl.querySelector('.nt-soon'), near = over ? 0 : c.was === 'close' ? 1 : Math.max(0.1, Math.min(0.9, 1 - (c.km || 30) / 60));
+    zapSays = c; zapScene.mood = over ? 'over' : c.was; zapScene.near = near; zapEl.classList.toggle('clear', over);
+    zapEl.querySelector('.nt-txt b').textContent = c.title; zapEl.querySelector('.nt-body').textContent = c.at ? c.text.split(', here ')[0] : c.text;
+    q.style.display = c.at ? '' : 'none'; if (q.rainN === n) return; q.rainN = n; q.innerHTML = c.at ? '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="21.500"/><circle class="on" cx="24" cy="24" r="21.500" pathLength="100" style="stroke-dashoffset:' + Math.min(100, n / 60 * 100).toFixed(0) + '"/></svg><b>' + (n || '<em>Soon</em>') + '</b>' + (n ? '<small>min</small>' : '') : '';
+  }
+  function zapCard(c, fresh, had) {
+    if (!c) return; var bye = function () { setTimeout(function () { if (zapEl && zapSays.was === 'over') zapEl.gone(); }, 60000); };
+    if (zapEl && zapEl.parentNode && !fresh) { zapFill(c); if (c.was === 'over') bye(); return; }
+    if (zapHidden(c) || c.was === 'over') return;
+    if (fresh && !isNightTime()) { wakeUp(); zapAt = Date.now(); } else zapAt = 0;
+    zapEl = noticeCard({ key: 'storm', stays: true, quiet: !zapAt, icon: '<path d="M13 2 5 13.500h5.500L9 22l9-12.500h-5.500z"/>', title: c.title, sub: 'Live', text: c.text, scene: zapScene, more: '<span class="nt-soon"></span>',
+      tap: function () { zapAt = 0; openWeatherDetail('maps', 'strikes'); zapPlace(); }, gone: function () { zapEl = null; zapGone(zapSays || c); } });
+    zapFill(c); zapPlace();
+  }
+  function zapPlace() { if (!zapEl) return; if (zapSays && zapSays.at) zapFill(zapSays); zapEl.style.display = Date.now() - zapAt < 30000 || (state.page === 'home' && !state.openId && $('settings').classList.contains('hidden')) ? '' : 'none'; }
+  setInterval(zapPlace, 1000);
+  function zapLoad() { fetch('/api/weather/lightning').then(function (r) { return r.json(); }).then(function (j) { zapCard(j.card, false, true); }).catch(function () {}); }
+  function rainLoad() { zapLoad(); fetch('/api/weather/radar').then(function (r) { return r.json(); }).then(function (j) { rainCard(j.card, false, true); }).catch(function () {}); }
+  function openWeatherDetail(metric, map) {
     if (metric === 'today') metric = 'station';
     closeSheets();
-    state.sheetMode = 'wx'; state.openId = '_'; state.wx = { metric: metric, points: null };
+    state.sheetMode = 'wx'; state.openId = '_'; state.wx = { metric: metric, points: null, map: map };
     $('sheet').className = 'sheet wx-full';
     renderWx();
     loadWx();
@@ -3234,8 +3262,8 @@
       var over = w.map === 'wind' || w.map === 'strikes' ? w.map : 'radar';
       var maps = h + '<div class="wx-maps"><button data-wxmap="radar" class="' + (over === 'radar' ? 'sel' : '') + '">Rain</button><button data-wxmap="strikes" class="' + (over === 'strikes' ? 'sel' : '') + '">Lightning</button><button data-wxmap="wind" class="' + (over === 'wind' ? 'sel' : '') + '">Wind</button></div>' +
         (over === 'radar' ? '<div class="wx-map rm"></div>' : over === 'strikes' ? // Blitzortung.org's live map, the way it gives it to other pages to show (map.blitzortung.org/mapexample.html). Its rules: not for warnings, so the hub never tells anything from it.
-          '<iframe class="wx-map" title="Live lightning map" referrerpolicy="strict-origin-when-cross-origin" src="https://map.blitzortung.org/index.php?interactive=1&NavigationControl=1&FullScreenControl=0&Cookies=0&InfoDiv=0&MenuButtonDiv=0&ScaleControl=0&Advertisment=0&LightningCheckboxChecked=1&CirclesCheckboxChecked=1&MapStyle=0#' + (window.innerWidth < 700 ? '3.9' : '4.5') + '/-40.9/173.5"></iframe>' : '<div class="wx-map rm"></div>');
-      if (maps !== w.lastHtml || !$('sheetBody').querySelector('.wx-map')) { w.lastHtml = maps; $('sheetBody').innerHTML = maps; if (over !== 'strikes') { var mb = $('sheetBody').querySelector('.rm'); HubRain.mount(mb, wd, over, over === 'wind' && function () { // no wind to be had: Windy's map, which was here before
+          '<div class="wx-map rm"><iframe title="Live lightning map" referrerpolicy="strict-origin-when-cross-origin" src="https://map.blitzortung.org/index.php?interactive=1&NavigationControl=1&FullScreenControl=0&Cookies=0&InfoDiv=0&MenuButtonDiv=0&ScaleControl=0&Advertisment=0&LightningCheckboxChecked=1&CirclesCheckboxChecked=1&MapStyle=0#' + (window.innerWidth < 700 ? '3.9' : '4.5') + '/-40.9/173.5"></iframe><div class="rm-z zap"><button id="zapBell" data-zapwatch="" aria-label="Tell me when lightning is coming"><svg viewBox="0 0 24 24"><path d="M12 22a2.300 2.300 0 0 0 2.300-2.300H9.700A2.300 2.300 0 0 0 12 22zm6.800-6.300V11a6.800 6.800 0 0 0-5.400-6.700v-.6a1.400 1.400 0 0 0-2.800 0v.6A6.800 6.800 0 0 0 5.200 11v4.700l-1.700 1.700v.9h17v-.9z"/></svg></button></div></div>' : '<div class="wx-map rm"></div>');
+      if (maps !== w.lastHtml || !$('sheetBody').querySelector('.wx-map')) { w.lastHtml = maps; $('sheetBody').innerHTML = maps; if (over === 'strikes') zapBell(); else { var mb = $('sheetBody').querySelector('.rm'); HubRain.mount(mb, wd, over, over === 'wind' && function () { // no wind to be had: Windy's map, which was here before
         mb.innerHTML = '<iframe class="wx-map" style="height:100%" title="Live wind map" src="https://embed.windy.com/embed2.html?lat=-37.69&lon=176.17&zoom=8&level=surface&overlay=wind&product=ecmwf&metricWind=km%2Fh&metricTemp=%C2%B0C&metricRain=mm&message=true&calendar=now&type=map&location=coordinates"></iframe>'; }); if (over === 'radar') rainBell(); } }
       return;
     }
@@ -3317,6 +3345,7 @@
     if ((b = e.target.closest('[data-sky]')) && state.sheetMode === 'wx') window.HubGlobe.show(b.getAttribute('data-sky'), state.weather && state.weather.data, function () { return state.sheetMode === 'wx'; });
     if ((b = e.target.closest('[data-wxback]')) && state.sheetMode === 'wx') wxGo(+b.getAttribute('data-wxback'));
     if ((b = e.target.closest('[data-wxwhole]')) && state.sheetMode === 'wx') { state.wx.whole = !!b.getAttribute('data-wxwhole'); state.wx.pick = state.wx.view = null; state.wx.swiped = 0; renderWx(); }
+    if ((b = e.target.closest('[data-zapwatch]'))) { b.disabled = true; api('POST', '/api/settings', { lightningWatch: !!b.getAttribute('data-zapwatch') }).then(function () { zapBell(true); }, function (er) { b.disabled = false; toast(er.message, true); }); }
     if ((b = e.target.closest('[data-rainwatch]'))) { b.disabled = true; api('POST', '/api/settings', { rainWatch: !!b.getAttribute('data-rainwatch') }).then(function () { rainBell(true); }, function (er) { b.disabled = false; toast(er.message, true); }); }
     if ((b = e.target.closest('[data-wxmap]')) && state.sheetMode === 'wx') { state.wx.map = b.getAttribute('data-wxmap'); renderWx(); }
   });
@@ -5388,7 +5417,7 @@
   // Cards that drop in at the top for new emails, messages and calls: swipe one away, tap it to read it, or it goes by itself.
   var CARD_MS = 10000, READ_MS = 60000;
   // The moving picture behind each kind of card: a scene of its own (scene.js), or for music and TV things sliding and fading (style.css .cfx).
-  var SCENE = { mail: 'mail', msg: 'msg', call: 'call', newdev: 'net', announce: 'say', rain: 'rain', remind: 'clock' };
+  var SCENE = { mail: 'mail', msg: 'msg', call: 'call', newdev: 'net', announce: 'say', rain: 'rain', storm: 'storm', remind: 'clock' };
   var NOTE = '<svg viewBox="0 0 24 24"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z"/></svg>';
   function cardFx(kind) {
     var h = '', i;
@@ -6912,7 +6941,7 @@
     on(es, 'timerStop', function () { if (timerAlert) { chimeStop(); clearInterval(timerRing); timerRing = null; timerAlert = null; ringBlocked = null; timerGone(); } });
     on(es, 'reminders', function (l) { state.reminders = l; if (settingsShow('schedules')) renderSettings(); });
     on(es, 'announce', function (a) { wakeUp(); chirp('message'); noticeCard({ key: 'announce', quiet: true, icon: '<path d="M3 10v4h4l5 5V5L7 10zm13.5 2a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4z"/>', title: 'Announcement', text: a.text, tap: function (card) { card.gone(); } }); speak(a.text); });
-    on(es, 'rainComing', function (c) { rainCard(c, true); }); on(es, 'rainCard', function (c) { rainCard(c); }); on(es, 'rainNext', function (n) { state.rainNext = n; if (state.page === 'home') renderWeather(); });
+    on(es, 'lightningComing', function (c) { zapCard(c, true); }); on(es, 'lightningCard', function (c) { zapCard(c); }); on(es, 'rainComing', function (c) { rainCard(c, true); }); on(es, 'rainCard', function (c) { rainCard(c); }); on(es, 'rainNext', function (n) { state.rainNext = n; if (state.page === 'home') renderWeather(); });
     on(es, 'wallSay', wallSay);
     on(es, 'tabletCam', tabletCamMsg);
     on(es, 'actionDone', function (a) { pill(a.bad ? 'bad' : 'ok', a.said, 7000); speak(a.said);
