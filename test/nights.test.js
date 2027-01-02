@@ -271,6 +271,12 @@ test('a film that won\'t play here is made into one that does, once', async () =
   const h = home(() => '{}'), { n } = h; put(h, 'f1', Date.now(), {}); fs.writeFileSync(n.file('f1.mp4'), Buffer.alloc(3000, 7)); await Promise.all([n.mend('f1'), n.mend('f1')]); assert.strictEqual(fs.readFileSync(n.file('f1.mp4')).length, 3000); assert.strictEqual(n.view().clips[0].fixed, true); assert.deepStrictEqual(h.files(), ['f1.jpg', 'f1.mp4']); await assert.rejects(n.mend('f1'), /won't play/); await assert.rejects(n.mend('nope'), /gone/);
 });
 
+test('while a film plays on the tablet, what can wait does; and nobody\'s film is swapped while they look at it', async () => {
+  const h = home(() => '{}'), { n } = h, told = [], left = async (p) => (await Promise.race([p.then(() => 'goes on'), sleep(60).then(() => 'waits')])); h.look.eye = { ok: true, hold: (ms) => told.push(ms) };
+  assert.strictEqual(await left(n._free()), 'goes on'); n.plays({ on: true, here: true, id: 'f1' }); const a = n._free(), b = n._unseen('f1'); assert.deepStrictEqual([await left(a), await left(b), await left(n._unseen('f2'))], ['waits', 'waits', 'goes on']); assert.strictEqual(await left(n._free(0)), 'goes on', 'what just came waits for so long at the most');
+  n.plays({ on: false, here: true }); await Promise.all([a, b]); assert.deepStrictEqual(told, [9000, 0]); n.plays({ on: true, here: false, id: 'f1' }); assert.deepStrictEqual([await left(n._free()), await left(n._unseen('f1'))], ['goes on', 'waits'], 'on a phone: the tablet has its hands free'); n.plays({ on: false }); assert.strictEqual(told.length, 2);
+});
+
 // "Go through every camera app and merge their UI and features into mine" (1 January 2027)
 test('looking for something in words: who or what, where and when; the same for Nova', async () => {
   const { n } = home(() => '{}'), at = (back, h, m) => { const d = new Date(); d.setDate(d.getDate() - back); d.setHours(h, m || 0, 0, 0); return d.getTime(); }, put = (id, t, name, kinds, what, more) => n.book.clips.push(Object.assign({ id, at: t, len: 9, cam: name, name, kinds, kind: kinds[0], what, film: id + '.mp4' }, more));

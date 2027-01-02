@@ -27,6 +27,8 @@ class Eye {
     for (let i = 0; i < this.line.length;) { const j = this.line[i]; if (![...this.jobs.values()].every((x) => x.turn !== j.turn)) { i++; continue; } this.line.splice(i, 1); this.jobs.set(j.id, j); j.from = Date.now(); j.late = this._limit(p); p.send({ id: j.id, what: j.what, turn: j.turn, a: j.a }, () => {}); }
   }
   stop() { clearTimeout(this.late); clearTimeout(this.sleep); const p = this.p, e = new Error('The eye was closed'); this.p = null; this.ready = false; if (p) p.kill(); for (const j of [...this.jobs.values()].concat(this.line.splice(0))) { clearTimeout(j.late); j.no(e); } this.jobs.clear(); }
+  // A film is played on the tablet: what can wait (turn 2) stands still for so long, also in the middle of it.
+  hold(ms) { if (this.p && this.ready) this.p.send({ hold: ms }, () => {}); }
   _ask(what, a, turn) { return this.ok ? new Promise((ok, no) => { this.line.push({ id: ++this.no, what, a, ok, no, turn }); this._next(); }) : Promise.reject(new Error('The eye is resting')); }
   // A recording: what moved in it? -> { kinds: ['person', 'car', ...], sure: { person: 0.8 }, what: 'White car' } (views: where and when something moved, see core/lookout.js)
   recording(file, views, len, dim, all, others, old) { return this._ask('recording', { file, views, len, dim, all, others }, old ? 2 : 1); } // all: look through the whole of it, not only where something moved; others: recordings of other hours, to tell the garden from people; old: it can wait

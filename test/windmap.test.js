@@ -58,7 +58,7 @@ test('rain that Rainbow leaves out is laid under its pictures, moved on; what it
   // With one hourly picture: along with the wind up there; and when that isn't known either it stays where it was, and says so.
   const one = H.beneath([pic(110)], null, B)[0], blows = H.beneath([pic(110)], null, B, null, WIND(40, 0))[0]; assert.ok(at(one, 200, 300) >= 15 && one.still); assert.ok(!blows.still && mid(blows, 300) - mid(B, 300) > 10, mid(B, 300) + ' ' + mid(blows, 300));
   // The colours of a real square of that day: from the thinnest to just below the first blue.
-  const dust = [[142, 133, 111, 94], [158, 147, 117, 110], [170, 158, 121, 120], [194, 180, 130, 140], [214, 200, 143, 170], [222, 208, 151, 190]].map((c) => H.field(Uint8Array.from(Array(9).fill(c).flat()), 3, 3)[4]); assert.ok(dust.every((v, i) => v >= 17 && v <= 30 && (!i || v >= dust[i - 1])), dust.join());
+  const dust = [[142, 133, 111, 94], [158, 147, 117, 110], [170, 158, 121, 120], [194, 180, 130, 140], [214, 200, 143, 170], [222, 208, 151, 190]].map((c) => H.field(Uint8Array.from(Array(9).fill(c).flat()), 3, 3)[4]); assert.ok(dust.every((v, i) => v >= 14 && v <= 42 && (!i || v >= dust[i - 1])) && dust[0] <= 18 && dust[5] >= 40, dust.join()); // (from 5 to 14 dBZ)
   assert.ok(H.field(Uint8Array.from(Array(9).fill([136, 221, 238, 255]).flat()), 3, 3)[4] >= dust[5]); assert.equal(H.field(Uint8Array.from(Array(9).fill([133, 125, 106, 78]).flat()), 3, 3)[4], 0);
 });
 
@@ -77,4 +77,18 @@ test('one steady speed: the pictures together say how fast it goes, and working 
   const box = { window: {}, Math, Uint8Array, Float32Array }; require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../public/rainmap.js'), 'utf8'), box); const H = box.window.HubRain, M = 60000;
   const way = (x) => [[x, 0]], o = { frames: [0, 20, 40, 60].map((t) => ({ t: t * M, path: 'p' + t })), ways: { 'p0>p20': way(0.02), 'p20>p40': way(0.04), 'p40>p60': way(0.03), 'p20>p60': way(0.07) } }, tug = () => Math.abs(o.ways['p0>p20'][0][0] - o.ways['p20>p40'][0][0]);
   const was = tug(); H.even(o); assert.ok(tug() < was * 0.4, String(tug())); assert.ok(Math.abs(o.ways['p20>p60'][0][0] - 0.0635) < 0.003, 'twice as long, twice as far: ' + o.ways['p20>p60'][0][0]); const k = JSON.stringify(o.ways); H.even(o); assert.equal(JSON.stringify(o.ways), k);
+});
+// "On my one it was just some little bits of blue in the middle" (2 January 2027): every colour of the hourly radar was taken for 5 dBZ less than it is. Each against RainViewer's own table.
+test('the colours of the hourly radar are read as strong as they are, and the map has MetService\'s colours at MetService\'s strengths', () => {
+  const box = { window: {}, Math, Uint8Array, Float32Array }; require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../public/rainmap.js'), 'utf8'), box); const H = box.window.HubRain;
+  const read = (c) => H.field(Uint8Array.from(Array(9).fill([c >> 16, c >> 8 & 255, c & 255, 255]).flat()), 3, 3)[4] / 3;
+  for (const [v, c] of [[15, 0x88ddee], [20, 0x00a3e0], [25, 0x0077aa], [30, 0x005588], [35, 0xffee00], [40, 0xffaa00], [45, 0xff4400], [50, 0xc10000], [55, 0xffaaff], [60, 0xff77ff]]) assert.equal(read(c), v, c.toString(16));
+  const is = (v) => { const [r, g, b] = H.shade(v); return r > 200 && g > 120 && b < 60 ? 'yellow' : b > 180 && r < 60 && g < 130 ? 'blue' : b > 200 && g > 150 && r < 140 ? 'light blue' : r > 160 && g < 40 && b < 40 ? 'red' : b > 170 && g < 80 ? 'purple' : '?'; };
+  assert.equal([12, 16, 19, 21, 25, 29, 31, 35, 39, 41, 44, 46, 49].map(is).join(), 'yellow,yellow,yellow,blue,blue,blue,light blue,light blue,light blue,red,red,purple,purple');
+});
+test('a gauge that measures harder rain than the map has lifts the rain round it, and only the rain that is there', () => {
+  const box = { window: {}, Math, Uint8Array, Float32Array }; require('vm').runInNewContext(fs.readFileSync(path.join(__dirname, '../public/rainmap.js'), 'utf8'), box); const H = box.window.HubRain, w = 600, h = 900, M = 60000;
+  const p = H.spot(-37.7, 176.2), X = Math.round(p[0] * w), Y = Math.round(p[1] * w), pic = (t) => { const px = new Uint8Array(w * h); for (let y = Y - 60; y < Y + 60; y++) for (let x = X - 60; x < X + 6; x++) px[y * w + x] = 60; return { t: t * M, w, h, px }; }, B = pic(0), at = (q, x, y) => q.px[y * w + x];
+  const go = (rate) => H.beneath([pic(0), pic(40)], null, B, null, null, [{ lat: -37.7, lon: 176.2, rate, dry: 0 }], 45 * M), on = go(6);
+  assert.ok(at(on[1], X, Y) > 80 && at(on[1], X, Y) <= 105, String(at(on[1], X, Y))); assert.equal(at(on[1], X - 40, Y), 60, 'far off'); assert.equal(at(on[1], X + 8, Y), 0, 'dry stays dry'); assert.equal(at(on[0], X, Y), 60, 'not in the older picture'); assert.equal(at(go(0.6)[1], X, Y), 60, 'no harder than the map has it');
 });

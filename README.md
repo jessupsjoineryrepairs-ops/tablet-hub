@@ -541,9 +541,8 @@ A bubble at the bottom of the screen shows what it heard and what it did, and it
 - **The speech model** (about 40 MB) is downloaded when you install. If that didn't work, press **Download** in
   Settings ⚙ → Assistant. It stays on the tablet.
 - **It uses your names.** Say devices, rooms and scenes the way they're named in the hub. If a name is odd
-  ("Twinkly_Tree", "Strip 2"), rename it, or add a **nickname** in Settings ⚙ → Assistant (for example "big light" →
-  Lounge ceiling, "telly" → Samsung TV). Settings also lists any names the recogniser can't hear, such as brand names
-  like "Sensibo". Use a nickname for those.
+  ("Twinkly_Tree", "Strip 2"), rename it, or tell Nova what you call it ("remember the big light is the lounge ceiling").
+  Nicknames saved in Settings before 2 January 2027 keep working; the page for them is gone.
 - Rooms work too: "turn off the kitchen" switches the kitchen's lights, plugs, TV and speakers; "kitchen lights"
   only the lights. "Everything off" and "outside lights on" work as well.
 - **Before it turns off anyone's internet or disarms the cameras** it asks "Say yes or no", and listens for your answer
